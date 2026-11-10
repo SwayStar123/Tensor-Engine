@@ -846,6 +846,50 @@ def _tracked_property(recorder):
     return cached_property
 
 
+class Settings:
+    """The process-wide settings a test can leave changed for the tests after it."""
+
+    def __init__(self):
+        import numpy
+        import torch
+        mpmath = sys.modules.get("mpmath")
+        self.values = {
+            "dtype": torch.get_default_dtype(), "threads": torch.get_num_threads(), "grad": torch.is_grad_enabled(),
+            "deterministic": torch.are_deterministic_algorithms_enabled(),
+            "matmul": torch.get_float32_matmul_precision(), "errors": numpy.geterr(),
+            "printing": numpy.get_printoptions(), "cwd": os.getcwd(), "path": list(sys.path),
+            "recursion": sys.getrecursionlimit(), "decimal": decimal.getcontext().copy(),
+            "mpmath": mpmath.mp.prec if mpmath else None}
+
+    def portable(self) -> dict:
+        """The values comparable between runs and checkouts (paths relative to the repository; the decimal context's
+        configuration, not the flags its arithmetic raised)."""
+        context = self.values["decimal"]
+        return {**self.values, "errors": sorted(self.values["errors"].items()),
+                "printing": str(self.values["printing"]), "cwd": _portable(self.values["cwd"]),
+                "path": [_portable(entry) for entry in self.values["path"]],
+                "decimal": (context.prec, context.rounding, context.Emin, context.Emax, context.capitals,
+                            context.clamp, sorted(str(trap) for trap, on in context.traps.items() if on))}
+
+    def restore(self):
+        import numpy
+        import torch
+        values = self.values
+        torch.set_default_dtype(values["dtype"])
+        torch.set_num_threads(values["threads"])
+        torch.set_grad_enabled(values["grad"])
+        torch.use_deterministic_algorithms(values["deterministic"])
+        torch.set_float32_matmul_precision(values["matmul"])
+        numpy.seterr(**values["errors"])
+        numpy.set_printoptions(**values["printing"])
+        os.chdir(values["cwd"])
+        sys.path[:] = values["path"]
+        sys.setrecursionlimit(values["recursion"])
+        decimal.setcontext(values["decimal"].copy())
+        if values["mpmath"] is not None and "mpmath" in sys.modules:
+            sys.modules["mpmath"].mp.prec = values["mpmath"]
+
+
 class State:
     """The process-wide settings a test may change for later tests, the environment, and the states of python's and
     numpy's global generators (seeded from the operating system: a test drawing from them unseeded differs per run)."""
@@ -856,15 +900,7 @@ class State:
 
     def _read(self):
         import numpy
-        import torch
-        mpmath = sys.modules.get("mpmath")
-        self.settings = {
-            "dtype": torch.get_default_dtype(), "threads": torch.get_num_threads(), "grad": torch.is_grad_enabled(),
-            "deterministic": torch.are_deterministic_algorithms_enabled(),
-            "matmul": torch.get_float32_matmul_precision(), "errors": sorted(numpy.geterr().items()),
-            "printing": str(numpy.get_printoptions()), "cwd": _portable(os.getcwd()),
-            "path": [_portable(entry) for entry in sys.path], "recursion": sys.getrecursionlimit(),
-            "decimal": str(decimal.getcontext()), "mpmath": mpmath.mp.prec if mpmath else None}
+        self.settings = Settings().portable()
         self.environment = environment_digest("*")
         self.random = (random.getstate(), numpy.random.get_state(legacy=False))
         self.seeds = SEEDS[0]

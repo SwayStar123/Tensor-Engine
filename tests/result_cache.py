@@ -273,8 +273,28 @@ def pytest_runtest_setup(item):
         torch.default_generator.manual_seed(FRESH_SEED[0])
 
 
+class FileSettings:
+    """In every run, plain or not: after a test file's last test (its fixtures torn down), the process-wide settings
+    return to what they were at its first, so no file starts from what another file's tests left changed."""
+
+    def __init__(self):
+        self.start = None
+
+    @pytest.hookimpl(wrapper=True, tryfirst=True)
+    def pytest_runtest_protocol(self, item, nextitem):
+        if self.start is None:
+            self.start = result_record.Settings()
+        try:
+            return (yield)
+        finally:
+            if nextitem is None or nextitem.path != item.path:
+                self.start.restore()
+                self.start = None
+
+
 @pytest.hookimpl(trylast=True)       # after the temporary-directory plugin
 def pytest_configure(config):
+    config.pluginmanager.register(FileSettings(), "file settings")
     if config is not OWNER:
         return
     result_record.patch_seeds()
