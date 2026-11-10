@@ -14,13 +14,14 @@ from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, Memor
                        horizon_power,
                        transform_rule_data)
 from .claims import (ADAM_CLOCK_BOUND, SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
-                     SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_FROZEN_LIFETIME,
-                     SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS,
-                     SDE_TRANSFORM_RESPONSE)
+                     SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_FROZEN_FILTER_RMS,
+                     SDE_FROZEN_LIFETIME, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS,
+                     SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .errors import DerivationError
 from .exponents import Mono
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
 from .graph import Graph
+from .linear_filter import one_pole
 
 if TYPE_CHECKING:
     from .solve import Derivation
@@ -678,6 +679,23 @@ def _filter_rms(scale: TrainingScale, first_clock: Mono, step_noise: Mono,
     return (None, error) if error else (first + gain, None)
 
 
+def _frozen_linear_filter(data: TransformRuleData, scale: TrainingScale) -> bool:
+    """Whether `FILTERED_RMS` is proved at this use (claim SDE_FROZEN_FILTER_RMS, every base beta in [0, 1)): a linear,
+    undamped first-moment readout whose executed weights are powers of its first beta (bias-corrected, so they sum to 1,
+    or uncorrected with leading weight 1: the heavy ball) under declared iid Gaussian innovations. Any other filter
+    stays stated."""
+    grade = data.output.grade
+    if not (data.transform.linear and data.transform.executable and data.damping is None
+            and (grade.first, grade.second) == (1, 0) and scale.innovations is Innovations.GAUSSIAN):
+        return False
+    betas = Gaps.betas()
+    try:
+        filt = data.momentum_filter(betas)
+    except (NotImplementedError, NotEvaluated):
+        return False
+    return one_pole(filt, betas[:1]) and (data.bias_corrected or as_gaps(filt.taps[0]) == as_gaps(1))
+
+
 def _clock_powers(clocks) -> tuple[list[Fraction] | None, str | None]:
     """Each clock's exponent p in (B/D)^p."""
     powers = []
@@ -1216,7 +1234,12 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         if error:
             update = Undetermined(f"step RMS: {error}")
         else:
-            if grade.first:
+            if grade.first and _frozen_linear_filter(data, scale):
+                assumptions.append(replace(FILTERED_RMS, proved=(SDE_FROZEN_FILTER_RMS.name,)))
+                if not any(item.name == INNOVATION_MODEL for item in assumptions):
+                    assumptions.append(_gaussian_response_assumption(
+                        data, None, betas, " The memory class's moving-parameter limit stays assumed (stated above)."))
+            elif grade.first:
                 assumptions.append(FILTERED_RMS)
             update = SDE_STEP_RMS.exponent(lr=lr, first_contribution=grade.first * first,
                                            second_contribution=grade.second * b)[0]

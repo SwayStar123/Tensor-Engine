@@ -19,7 +19,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .symbolic_betas import Gaps
+from .symbolic_betas import Gaps, as_gaps
 
 
 def _value(x):
@@ -165,3 +165,10 @@ class Filter:
         r = self.slowest
         n = len(self.taps) + (0 if r == 0 else math.ceil(math.log(np.finfo(float).eps) / (p * math.log(r))))
         return float(np.sum(np.abs(self(np.arange(n + 1))) ** p))
+
+
+def one_pole(filt: Filter, betas) -> bool:
+    """Whether the filter is m_t = beta m_{t-1} + c g_t (heavy ball, an EMA, or no memory): h_k = h_0 beta^k, with
+    the pole beta one of ``betas`` (declared in [0, 1))."""
+    return len(filt.taps) == 1 and all(len(filt.tails) == 1 and as_gaps(c) == as_gaps(filt.taps[0])
+                                       and any(as_gaps(r) == b for b in betas) for c, r in filt.tails)
