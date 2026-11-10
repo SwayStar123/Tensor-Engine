@@ -13,6 +13,7 @@ from tests.derivation_grid import (ASSUMPTIONS, GRAPHS, OPTIMIZERS, RULE_SETTING
 from tools import assumption_reach as reach
 
 MODELS = [(graph, optimizer) for graph in ("mlp2_relu", "attn_plain") for optimizer in ("sgd", "adam")]
+CAPTURE_MODELS = [("mlp2_relu", "muon")]
 LABELS = [f"{graph} / {optimizer} / default" for graph, optimizer in MODELS]
 
 
@@ -26,7 +27,7 @@ def by_rung(data):
     return {rung: sum(1 for a in data.values() if a["rung"] == rung) for rung in Rung}
 
 
-@pytest.mark.parametrize("graph, optimizer", MODELS)
+@pytest.mark.parametrize("graph, optimizer", MODELS + CAPTURE_MODELS)
 def test_tool_output_is_consistent_with_the_derivation(graph, optimizer):
     d, rules_list = derived(graph, optimizer)
     _, data = reach.analyse(f"grid:{graph} / {optimizer} / default")
@@ -38,11 +39,16 @@ def test_tool_output_is_consistent_with_the_derivation(graph, optimizer):
         for param, rule in rules.items():
             for s in rule.assumes:
                 assert param in data[s.name]["params"]
+    for param, capture in d.capture.items():
+        for s in capture.stated:
+            assert param in data[s.name]["params"]
     for name, a in data.items():
         for param in a["params"]:
             assert (name in {s.name for s in d.param_stated.get(param, ())}
+                    or (param in d.capture and name in {s.name for s in d.capture[param].stated})
                     or any(name in {s.name for s in rules[param].assumes} for rules in rules_list if param in rules))
     stated = {s.name: s for s in (*d.stated, *(s for items in d.param_stated.values() for s in items),
+                                  *(s for capture in d.capture.values() for s in capture.stated),
                                   *(s for rules in rules_list for rule in rules.values() for s in rule.assumes))}
     assert data.keys() == stated.keys()
     assert reach.unchecked(data) == sum(1 for s in stated.values() if s.rung is Rung.STATED)
@@ -153,3 +159,40 @@ def test_compare_reports_the_difference_of_two_dumps():
     assert h1["unchecked"] < h0["unchecked"]
     for name, family in reach.family_reach(before).items():
         assert f"| {name} | {len(family['models'])} | " in text
+
+
+def test_capture_premises_are_attributed_to_their_parameters():
+    d, _ = derived("mlp2_relu", "muon")
+    assert d.capture
+    _, data = reach.analyse("grid:mlp2_relu / muon / default")
+    for param, capture in d.capture.items():
+        assert capture.stated
+        for s in capture.stated:
+            assert param in data[s.name]["params"]
+
+
+def dump_of(*entries):
+    """{model: {assumption: described}} from (model, assumption, parameters) triples, all in one inventory family."""
+    name = next(n for n in reach.inventory() if n.endswith(reach.PREFIX_MARK))
+    dump = {}
+    for model, instance, params in entries:
+        dump.setdefault(model, {})[name.removesuffix(reach.PREFIX_MARK) + instance] = {
+            "rung": Rung.STATED.value, "family": name, "params": params}
+    return name, dump
+
+
+def test_family_parameters_are_distinct_per_model():
+    name, dump = dump_of(("m", "first", ["shared"]), ("m", "second", ["shared", "other"]), ("n", "first", ["shared"]))
+    assert reach.family_reach(dump)[name]["params"] == 2 + 1
+
+
+def test_every_inventory_family_has_a_row_and_unexercised_ones_are_marked():
+    name, dump = dump_of(("m", "first", ["p"]))
+    rows = reach.family_reach(dump)
+    assert rows.keys() == set(reach.inventory())
+    assert all(not e["models"] and not e["params"] for f, e in rows.items() if f != name)
+    text = reach.report(dump, True)
+    unexercised = [f for f in reach.inventory() if f != name]
+    assert unexercised
+    for f in unexercised:
+        assert f"| {f} | unexercised | 0 | 0 |" in text
