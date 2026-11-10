@@ -9,9 +9,9 @@ from tensor_engine import derive_for, parameterize, validate
 from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE, Rung, Stated
 from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE
 from tensor_engine.claims import CLAIMS, SDE_FROZEN_FILTER_RMS
+from tensor_engine.sde import FILTERED_RMS, _proved
 from tests.derivation_grid import (ASSUMPTIONS, GRAPHS, OPTIMIZERS, RULE_SETTINGS, derivation_cases,
                                    rank_cases)
-from tensor_engine.sde import FILTERED_RMS, _proved
 from tools import assumption_reach as reach
 
 MODELS = [(graph, optimizer) for graph in ("mlp2_relu", "attn_plain") for optimizer in ("sgd", "adam")]
