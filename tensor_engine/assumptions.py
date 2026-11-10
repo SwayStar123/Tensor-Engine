@@ -394,8 +394,7 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "(claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from the backward signal g's dependence on W0 neither exceeds "
     "the CLT term nor cancels it. It is proved (Gaussian init, width limit, differentiable nonlinearities) only where "
     "the unrolled program uses the matrix at most once forward, then at most once transposed: one forward and "
-    "backward pass at init. Training reuses W0, and the ordered constants do not carry over (x trained one SGD step, "
-    "lr 1/3, on |W0 x|^2 / 2 from x = 1: E ms(W0 x_1) / E ms(x_1) -> 2/5, a fresh input's 1; P48 6.4). Elsewhere "
+    "backward pass at init. Training reuses W0, and the ordered constants do not carry over (P48 6.4). Elsewhere "
     "the operator norm bounds W0^T g above when fan-out <= fan-in (claims.PROPAGATION_SPLIT).",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot"),
 )

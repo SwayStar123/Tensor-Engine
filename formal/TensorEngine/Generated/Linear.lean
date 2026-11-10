@@ -158,7 +158,7 @@ def linear_backward_random_identity : Prop :=
       = k ^ 2 * (s ^ 2 * ∑ i, ∫ ω, (g i ω) ^ 2)
 
 /-- Exponent reading of `linear_backward_random_identity` (coefficients generated from the engine).
-    Conditional: The backward product W0^T g of a random init matrix is read at its CLT size over fan-out (claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from the backward signal g's dependence on W0 neither exceeds the CLT term nor cancels it. It is proved (Gaussian init, width limit, differentiable nonlinearities) only where the unrolled program uses the matrix at most once forward, then at most once transposed: one forward and backward pass at init. Training reuses W0, and the ordered constants do not carry over (x trained one SGD step, lr 1/3, on |W0 x|^2 / 2 from x = 1: E ms(W0 x_1) / E ms(x_1) -> 2/5, a fresh input's 1; P48 6.4). Elsewhere the operator norm bounds W0^T g above when fan-out <= fan-in (claims.PROPAGATION_SPLIT). -/
+    Conditional: The backward product W0^T g of a random init matrix is read at its CLT size over fan-out (claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from the backward signal g's dependence on W0 neither exceeds the CLT term nor cancels it. It is proved (Gaussian init, width limit, differentiable nonlinearities) only where the unrolled program uses the matrix at most once forward, then at most once transposed: one forward and backward pass at init. Training reuses W0, and the ordered constants do not carry over (P48 6.4). Elsewhere the operator norm bounds W0^T g above when fan-out <= fan-in (claims.PROPAGATION_SPLIT). -/
 def linear_backward_random_scaling : Prop :=
   ∀ (N f σ γ κ : ℝ), 0 < N →
     (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ f * (N ^ γ) ^ 2))

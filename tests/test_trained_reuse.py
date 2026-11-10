@@ -29,33 +29,64 @@ def _energies(n: int) -> tuple[float, float, float]:
     return tuple(float((mass * e).sum()) for e in torch.func.vmap(one)(entries))
 
 
-def _in_inverse_width(values: dict[int, Fraction]) -> tuple[Fraction, ...]:
-    """(a, b, c) with a + b/n + c/n^2 through the three points: each energy is a polynomial of degree <= 2 in 1/n (the
-    Wishart moments E tr(B^k) / n, B = W W^T, of degree k - 1, k <= 3)."""
-    rows = [[Fraction(1), Fraction(1, n), Fraction(1, n * n), values[n]] for n in sorted(values)]
-    for i in range(3):
-        rows[i] = [v / rows[i][i] for v in rows[i]]
-        for j in range(3):
-            if j != i:
-                rows[j] = [a - rows[j][i] * b for a, b in zip(rows[j], rows[i])]
-    return tuple(row[3] for row in rows)
+def _pairings(items: tuple[int, ...]):
+    if not items:
+        yield ()
+        return
+    for i in range(1, len(items)):
+        for rest in _pairings(items[1:i] + items[i + 1:]):
+            yield ((items[0], items[i]),) + rest
+
+
+def _wishart_exponents(k: int) -> list[int]:
+    """The power of n each pairing of tr(B^k) / n contributes, B = W^T W, W_ij ~ N(0, 1/n) n x n, by Wick: tr B^k = sum W[a_t, b_t] W[a_t, b_{t+1}]
+    over t < k; a pairing of the 2k entries identifies their row and column indices (union-find) and contributes
+    n^(row classes + column classes - k - 1). No fitted coefficients."""
+    exponents = []
+    for pairing in _pairings(tuple(range(2 * k))):
+        rows, cols = list(range(k)), list(range(k))
+
+        def find(parent, i):
+            while parent[i] != i:
+                i = parent[i]
+            return i
+
+        for p, q in pairing:
+            (ap, bp), (aq, bq) = (p // 2, (p // 2 + p % 2) % k), (q // 2, (q // 2 + q % 2) % k)
+            rows[find(rows, ap)] = find(rows, aq)
+            cols[find(cols, bp)] = find(cols, bq)
+        classes = len({find(rows, i) for i in range(k)}) + len({find(cols, i) for i in range(k)})
+        exponents.append(classes - k - 1)
+    return exponents
+
+
+def _wishart_moment(k: int, n: int) -> Fraction:
+    return sum((Fraction(n) ** e for e in _wishart_exponents(k)), Fraction(0))
+
+
+def _closed_forms(n: int) -> tuple[Fraction, Fraction, Fraction]:
+    """E ms(x_1), E ms(W x_1), E ms(W 1) for x_1 = (I - B/3) 1: W's right-orthogonal invariance gives
+    E 1^T B^k 1 / n = mu_k, so the energies are 1 - 2 mu_1 / 3 + mu_2 / 9, mu_1 - 2 mu_2 / 3 + mu_3 / 9 and mu_1."""
+    mu = {k: _wishart_moment(k, n) for k in (1, 2, 3)}
+    return 1 - Fraction(2, 3) * mu[1] + mu[2] / 9, mu[1] - Fraction(2, 3) * mu[2] + mu[3] / 9, mu[1]
 
 
 def test_training_reuse_breaks_the_ordered_constant_the_engine_reads_through_random_backward_independence():
     """P48 6.4 through the shipped linear op: a fresh input keeps E ms(W x) = ms(x), but after one SGD step on the
     frozen W the ratio's limit is 2/5. The engine reads exactly this graph's backward W^T g with the stated random
     backward independence, whose statement scopes its proof to one unrolled pass at init."""
-    trained, reused, fresh = {}, {}, {}
+    assert [_wishart_moment(k, 2) for k in (1, 2, 3)] == [1, Fraction(5, 2), 9]    # 2 + 1/n, 5 + 6/n + 4/n^2 at n = 2
     for n in (1, 2, 3):
-        values = _energies(n)
-        exact = [Fraction(v).limit_denominator(10 ** 4) for v in values]
-        assert all(abs(float(e) - v) < 1e-12 for e, v in zip(exact, values))
-        trained[n], reused[n], fresh[n] = exact
-    assert (trained[2], reused[2]) == (Fraction(11, 18), Fraction(1, 3))       # the referee's n = 2 check
-    assert _in_inverse_width(fresh) == (1, 0, 0)
-    assert _in_inverse_width(trained) == (Fraction(5, 9), Fraction(1, 9), 0)
-    assert _in_inverse_width(reused) == (Fraction(2, 9), 0, Fraction(4, 9))
-    assert _in_inverse_width(reused)[0] / _in_inverse_width(trained)[0] == Fraction(2, 5)
+        for exact, value in zip(_closed_forms(n), _energies(n)):
+            assert abs(float(exact) - value) < 1e-12
+    trained, reused, fresh = _closed_forms(2)
+    assert (trained, reused, fresh) == (Fraction(11, 18), Fraction(1, 3), 1)       # the referee's n = 2 check
+    limit = [Fraction(sum(e == 0 for e in _wishart_exponents(k))) for k in (1, 2, 3)]   # leading counts 1, 2, 5
+    assert limit == [1, 2, 5]
+    assert all(e <= 0 for k in (1, 2, 3) for e in _wishart_exponents(k))
+    mu1, mu2, mu3 = limit
+    assert (1 - 2 * mu1 / 3 + mu2 / 9, mu1 - 2 * mu2 / 3 + mu3 / 9) == (Fraction(5, 9), Fraction(2, 9))
+    assert Fraction(2, 9) / Fraction(5, 9) == Fraction(2, 5)
 
     g = Graph()
     x = g.linear(g.input("i", g.dim("one", width=0)), g.dim("n", width=1), "X")
@@ -63,5 +94,4 @@ def test_training_reuse_breaks_the_ordered_constant_the_engine_reads_through_ran
     g.freeze("W")
     d = derive_for(g, SGD)
     assert {name for name, found in d.param_stated.items() if RANDOM_BACKWARD_INDEPENDENCE in found} == {"X"}
-    assert "the unrolled program uses the matrix at most once forward, then at most once transposed" in (
-        RANDOM_BACKWARD_INDEPENDENCE.statement)
+    assert "at most once forward, then at most once transposed" in RANDOM_BACKWARD_INDEPENDENCE.statement  # pin: P48 6.4 scope

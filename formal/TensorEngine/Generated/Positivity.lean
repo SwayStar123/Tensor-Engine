@@ -39,7 +39,8 @@ def noncancel_sum_identity : Prop :=
       ∀ i, ∫ ω, (X i ω) ^ 2 ≤ ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2
 
 /-- K vectors a_j on a finite index set with pairwise disjoint supports (for i != j, every coordinate e has a_i e = 0 or a_j e = 0) have sum_e (sum_j a_j e)^2 = sum_j sum_e (a_j e)^2 (the sum as executed: `Ops.sumFin`, coordinatewise), hence >= sum_e (a_i e)^2 for every i. Deterministic, exact. `noncancel_disjoint_support_witness`: two nonzero disjoint vectors with equality at the value 2, and overlapping a, -a summing to zero (the hypothesis is needed).
-    Used by: noncancellation.ORTHOGONAL_SUPPORT (co-leading contributions written to pairwise disjoint coordinates of the summed tensor do not cancel: the sum's energy is the sum of theirs). -/
+    Used by: noncancellation.ORTHOGONAL_SUPPORT (co-leading contributions written to pairwise disjoint coordinates of the summed tensor do not cancel: the sum's energy is the sum of theirs).
+    Read by (generated): noncancellation._disjoint_support. -/
 def noncancel_disjoint_support_identity : Prop :=
   ∀ (K n : ℕ) (a : Fin K → Fin n → ℝ),
     (∀ i j, i ≠ j → ∀ e, a i e = 0 ∨ a j e = 0) →
