@@ -255,11 +255,11 @@ theorem rope_pair_zero_cross_moment_identity_holds : rope_pair_zero_cross_moment
   exact ⟨NoiseSpace 2 2, inferInstance, inferInstance, noise 2 2 0 0, noise 2 2 0 1, noise 2 2 1 0, noise 2 2 1 1,
     m00.1, sq hL0, sq hL1, m00.2, by rw [hv0, hv1], hv0, m02.1, m03.1, m12.1, m13.1, m02.2, m03.2, m12.2, m13.2⟩
 
-universe u v
+universe u v w x
 
 theorem rope_pair_zero_cross_moment_rotation_keeps_zero_cross_moments_holds :
-    rope_pair_zero_cross_moment_rotation_keeps_zero_cross_moments.{u, v} :=
-  ⟨rope_pair_zero_cross_moment_identity_holds.{u, v, 0, 0}.1,
-    rope_pair_zero_cross_moment_identity_holds.{u, v, 0, 0}.2.1⟩
+    rope_pair_zero_cross_moment_rotation_keeps_zero_cross_moments.{u, v, w, x} :=
+  let h := rope_pair_zero_cross_moment_identity_holds.{u, v, w, x}
+  ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1⟩
 
 end TensorEngine

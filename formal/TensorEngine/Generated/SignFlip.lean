@@ -7,8 +7,8 @@ open ProbabilityTheory
 
 namespace TensorEngine
 
-/-- Real random variables X, Y with (X, Y) =d (-X, Y) (negating the parameter slice that X reads alone preserves the init law and leaves Y unchanged) and X Y integrable have the raw cross moment E[X Y] = 0 (no means are subtracted: the engine's second moments expand in raw cross moments). Integrability of the product is a hypothesis per data value: finite for the engine's init laws (Gaussian, uniform, orthogonal) through ops of polynomial growth, recorded here and not checked per graph. Non-vacuous: X ~ N(0, 1), Y = X^2 (zero cross moment yet dependent, E X^2 = 1, E Y = 1) meets every hypothesis.
-    Used by: measurable (`flip_zero_cross_moment`: a slice-flipped tensor's entries have zero pairwise cross moments, entries differing along one axis of a multi-axis grid: `measurable.uncorrelated_along`).
+/-- Real random variables X, Y with (X, Y) =d (-X, Y) (negating the parameter slice that X reads alone preserves the init law and leaves Y unchanged) and X Y integrable have the raw cross moment E[X Y] = 0 (no means are subtracted: the engine's second moments expand in raw cross moments). The engine's second-moment readings all presume finite second moments; integrability of the products is that presumption per data value, not checked per graph. Non-vacuous: X ~ N(0, 1), Y = X^2 (zero cross moment yet dependent, E X^2 = 1, E Y = 1) meets every hypothesis.
+    Used by: measurable (`flip_zero_cross_moment`: a slice-flipped tensor's entries have zero pairwise cross moments; a grid's flip negates exactly the entries at one coordinate of each grid axis, so two entries differing along one axis have one flipped and the other fixed: `measurable.uncorrelated_along`).
     Read by (generated): measurable._uncorrelated. -/
 def slice_flip_zero_cross_moment_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
@@ -60,8 +60,8 @@ def norm_odd_in_slice_l2_clamp_odd_in_slice : Prop :=
     (Ops.l2normClamp eps x' i = if i ∈ S then -Ops.l2normClamp eps x i else Ops.l2normClamp eps x i) ∧
     (Ops.l2normClampGain eps g x' i = if i ∈ S then -Ops.l2normClampGain eps g x i else Ops.l2normClampGain eps g x i)
 
-/-- Raw moments, no means needed; integrability of the products (finite second moments of the init draws) is a hypothesis per data value, as in `slice_flip_zero_cross_moment`. (1), (2) are on the executed `Ops.rope` over ℝ (rotate-half: pair i = entries i and i + h, angle t * base^(-2 i / d), c^2 + s^2 = 1 by `Real.cos_sq_add_sin_sq`), for any base and position. (1) For a pair (a, b) with a b, a^2, b^2 integrable, E[a b] = 0, E a^2 = E b^2: the output pair (p, q) has E[p q] = 0 and E p^2 = E q^2 = E a^2. (2) For pair i of x at position t and pair i' of x' at position t' (any i, i', t, t'; x' = x allowed) with every cross moment between the pairs' entries zero (products integrable): every cross moment between the output pairs' entries is zero. (3) The same for any rotation (a, b) -> (c a - s b, s a + c b) with c^2 + s^2 = 1, which includes the inverse RoPE (`torch_ops.rope` with inverse=True: the forward map with sin negated, i.e. (c, -s)). Non-vacuous: four independent N(0, 1) (two pairs) meet every hypothesis on the pairs.
-    Used by: primitives.rope.Rope.entry_maps (`rotation_keeps_zero_cross_moments`, (1) and (2): a rotation keeps pairs with zero cross moments and equal second moments so).
+/-- Raw moments, no means needed; integrability of the products (finite second moments of the init draws) is a hypothesis per data value, as in `slice_flip_zero_cross_moment`. (1), (2) are on the executed `Ops.rope` over ℝ (the fact's first two conjuncts; rotate-half: pair i = entries i and i + h, angle t * base^(-2 i / d), c^2 + s^2 = 1 by `Real.cos_sq_add_sin_sq`), for any base and position. (1) For a pair (a, b) with a b, a^2, b^2 integrable, E[a b] = 0, E a^2 = E b^2: the output pair (p, q) has E[p q] = 0 and E p^2 = E q^2 = E a^2. (2) For pair i of x at position t and pair i' of x' at position t' (any i, i', t, t'; x' = x allowed) with every cross moment between the pairs' entries zero (products integrable): every cross moment between the output pairs' entries is zero. (3) The same (the fact's last two conjuncts, what the reader applies to every rope op) for any rotation (a, b) -> (c a - s b, s a + c b) with c^2 + s^2 = 1, across pairs any two rotations (c, s), (c', s'): this covers `torch_ops.rope` with inverse=True ((c, -s)), position_scale and a frequency buffer (all only change the angle). Non-vacuous: four independent N(0, 1) (two pairs) meet every hypothesis on the pairs.
+    Used by: primitives.rope.Rope.entry_maps (`rotation_keeps_zero_cross_moments`: any rotation, whatever its base, position scale, frequencies or direction, keeps pairs with zero cross moments and equal second moments so; the within-pair hypothesis is the `alike` grid flag: the pair's entries identically distributed given the rest, from iid / exchangeable parameter rows).
     Read by (generated): primitives.rope.Rope.entry_maps. -/
 def rope_pair_zero_cross_moment_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {h : ℕ} (X : Fin (h + h) → Ω → ℝ)
@@ -138,6 +138,20 @@ def rope_pair_zero_cross_moment_rotation_keeps_zero_cross_moments : Prop :=
     ∫ ω, Y (Fin.castAdd h i) ω * Y' (Fin.castAdd h i') ω = 0 ∧
     ∫ ω, Y (Fin.castAdd h i) ω * Y' (Fin.natAdd h i') ω = 0 ∧
     ∫ ω, Y (Fin.natAdd h i) ω * Y' (Fin.castAdd h i') ω = 0 ∧
-    ∫ ω, Y (Fin.natAdd h i) ω * Y' (Fin.natAdd h i') ω = 0)
+    ∫ ω, Y (Fin.natAdd h i) ω * Y' (Fin.natAdd h i') ω = 0) ∧
+  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (a b : Ω → ℝ) (c s : ℝ),
+    Integrable (fun ω => a ω * b ω) → Integrable (fun ω => a ω ^ 2) → Integrable (fun ω => b ω ^ 2) →
+    ∫ ω, a ω * b ω = 0 → ∫ ω, a ω ^ 2 = ∫ ω, b ω ^ 2 → c ^ 2 + s ^ 2 = 1 →
+    ∫ ω, (c * a ω - s * b ω) * (s * a ω + c * b ω) = 0 ∧
+      ∫ ω, (c * a ω - s * b ω) ^ 2 = ∫ ω, (s * a ω + c * b ω) ^ 2 ∧
+      ∫ ω, (c * a ω - s * b ω) ^ 2 = ∫ ω, a ω ^ 2) ∧
+  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (a b a' b' : Ω → ℝ) (c s c' s' : ℝ),
+    Integrable (fun ω => a ω * a' ω) → Integrable (fun ω => a ω * b' ω) →
+    Integrable (fun ω => b ω * a' ω) → Integrable (fun ω => b ω * b' ω) →
+    ∫ ω, a ω * a' ω = 0 → ∫ ω, a ω * b' ω = 0 → ∫ ω, b ω * a' ω = 0 → ∫ ω, b ω * b' ω = 0 →
+    ∫ ω, (c * a ω - s * b ω) * (c' * a' ω - s' * b' ω) = 0 ∧
+    ∫ ω, (c * a ω - s * b ω) * (s' * a' ω + c' * b' ω) = 0 ∧
+    ∫ ω, (s * a ω + c * b ω) * (c' * a' ω - s' * b' ω) = 0 ∧
+    ∫ ω, (s * a ω + c * b ω) * (s' * a' ω + c' * b' ω) = 0)
 
 end TensorEngine
