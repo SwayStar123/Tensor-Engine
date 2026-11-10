@@ -192,9 +192,9 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
     cases hes with | cons hx _ =>
     obtain ⟨m, hm, hU⟩ := forward_softmax_sound hr op hk _ hkeys _ _ _ ctx {} ts eff hrun _ _ hn K hid
     exact fin m hm hU
-  | attend hk hkeys heff hn h0 Km hcommon K hid =>
+  | attend hk hkeys heff hao hn h0 Km hcommon K hid =>
     cases hes with | cons hw hes => cases hes with | cons hs _ =>
-    obtain ⟨m, hm, hU⟩ := forward_attend_sound hr op hk _ _ hkeys ctx heff _ _ _ _ {} ts eff hrun _ _ _ _ _ hw
+    obtain ⟨m, hm, hU⟩ := forward_attend_sound hr op hk _ _ hkeys ctx heff hao _ _ _ _ {} ts eff hrun _ _ _ _ _ hw
       (upper_common hs Km hcommon h0.2.2) hs hn h0 K hid
     exact fin m hm hU
   | lerp hk hw h0 K hid =>

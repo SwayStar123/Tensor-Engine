@@ -19,7 +19,7 @@ namespace TensorEngine.Rules
 inductive Var
   | sigma | mu | grown | grad | factor | paramFanIn | paramFanOut | outputSize | inputSize | overSize | kernelSize
   | routedOutput | supportOverSize | group | activeMembers | rank | share | broadcastMean | dominantInputSize
-  | stackDepth | blockSize | rowsSize | copyAxisSize | targetsSize | readShare
+  | stackDepth | blockSize | rowsSize | copyAxisSize | targetsSize | readShare | acrossOverlap
 
 /-- `rulelang.ATTRS`: monomial attributes of the op (absent if not set). -/
 inductive Attr
@@ -178,6 +178,7 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
     | none => return []
   | .share => pure (shareOf env.op env.ctx.assumptions).toList
   | .broadcastMean => do return (← broadcastMeanOf env.op env.ctx.assumptions).toList
+  | .acrossOverlap => pure (acrossOverlapOf env.op env.ctx.assumptions).toList
   | .dominantInputSize => do return [← dominantInputSize env.op]
   | .stackDepth => pure env.op.stackDepth.toList
   | .rowsSize => do return [← need env.op.rows "attrs[rows].size"]

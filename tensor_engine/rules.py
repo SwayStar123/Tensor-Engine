@@ -516,13 +516,14 @@ def ranked(op: Op) -> Tensor | None:
 
 
 def operands(op: Op) -> tuple:
-    """The tensors op's change rule reads (`delta`'s ``xs`` and ``dxs``): its inputs, then for a rule set that ranks an
-    input (`ranked`) that input's `ranking_tensor`, or the input itself where a selection bias offsets the ranking
-    (``selection_bias``)."""
-    x = ranked(op)
-    if x is None:
-        return tuple(op.inputs)
-    return (*op.inputs, x if op.attrs.get("selection_bias") else ranking_tensor(x))
+    """The tensors op's forward and change rules read (their ``xs``, and `delta`'s ``dxs``): its inputs, then for a rule
+    set that ranks an input (`ranked`) that input's `ranking_tensor`, or the input itself where a selection bias offsets
+    the ranking (``selection_bias``), then for one that reads its weights' logits (`rulelang.RuleSet.reads_logits`)
+    those (`Dependence.logits`)."""
+    x, rs = ranked(op), primitives.of(op).rule_set
+    ranking = () if x is None else (x if op.attrs.get("selection_bias") else ranking_tensor(x),)
+    logits = (primitives.of(op).dependence(op).logits,) if rs is not None and rs.reads_logits else ()
+    return (*op.inputs, *ranking, *logits)
 
 
 def reselects(op: Op) -> bool:

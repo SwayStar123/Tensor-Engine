@@ -6,12 +6,14 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Assumptions, Graph, Mono, derive, derive_for, parameterize, validate
+from tensor_engine.exponents import mono_max
 
 from tensor_engine.model_zoo.models import attention_block
 
 from .slope_checks import ratio_check
 
 T = lambda p: Mono.of(seq=p)  # noqa: E731
+N = lambda p: Mono.of(width=p)  # noqa: E731
 
 
 @pytest.mark.parametrize("beta,shrink", [("1", "-1/2"), ("13/20", "-13/40"), ("0", "0")])
@@ -23,15 +25,22 @@ def test_attention_output_at_init_shrinks_with_independent_values(beta, shrink):
     assert d.issues == [] and d.lazy() == {}
 
 
-@pytest.mark.parametrize("beta", ["1", "13/20", "0"])
-def test_attention_over_maps_of_one_token_input_reads_its_values_scale(beta):
-    """q, k and v of one token input meet across the keys (`Dependence.across`): the read keeps the values' scale
-    whatever beta; through ids, whose Gram decays with beta, that is an upper bound where the width grows with seq (an
-    issue unless beta is 0)."""
+@pytest.mark.parametrize("beta, common", [("1", "-1/2"), ("13/20", "-13/40"), ("0", "0")])
+def test_attention_over_maps_of_one_token_input_reads_its_score_value_covariance(beta, common):
+    """q, k and v of one normed token lookup meet across the keys (`Dependence.across`): the read is the values' common
+    part (seq^-beta/2) or the score-value covariance sd(scores) P^1/2, P^1/2 = d_model^-1/2 over the lookup's rows
+    (P36, `provenance.gram_overlap`), Theta(1) scores here: max(seq^-beta/2, width^-1/2), decided (no issue)."""
     d = derive(attention_block(), Assumptions(value_independence=beta))
-    assert d.forward["attn"] == d.forward["W_v"]
-    assert [i.split(":")[0] for i in d.issues] == ([] if beta == "0" else ["attn"])
-    assert all("through 'tokens' only: ids" in i for i in d.issues)
+    assert d.forward["scores"] == Mono()
+    assert d.forward["attn"] - d.forward["W_v"] == mono_max([T(common), N("-1/2")])
+    assert d.issues == []
+
+
+def test_attention_over_one_token_input_falls_with_its_scores_where_seq_grows_with_width():
+    """On the ray seq ~ width the score-value covariance falls with the lookup's width: o ~ max(T^-beta/2,
+    sd(scores) d^-1/2) v = width^-1/2 (measured -0.39, causal rows' log T), no longer reported as an upper bound."""
+    d = derive(attention_block(seq=N(1)))
+    assert d.forward["attn"] - d.forward["W_v"] == N("-1/2") and d.issues == []
 
 
 def test_width_rules_do_not_depend_on_sequence_length():
@@ -69,9 +78,9 @@ def test_fully_correlated_values_need_no_correction():
 
 def test_averaged_value_change_keeps_the_values_common_part():
     """One position-shared W_v change acts on every key's input, so the attention average of the values' change keeps
-    their common part (seq^-beta/2), not a CLT sum over the keys (seq^-1/2): the change matches the output's scale."""
+    their common part (seq^-beta/2), not a CLT sum over the keys (seq^-1/2), at the values' change scale."""
     d = derive_for(attention_block(), ADAM, Assumptions(activation_alignment="independent", value_independence="1/2"))
-    assert d.delta["attn"] == d.forward["attn"] == T("-1/4")
+    assert d.delta["attn"] - d.delta["W_v"] == T("-1/4")
     assert d.lazy() == {}
 
 
@@ -116,7 +125,7 @@ def test_attention_sequence_exponents_exclude_the_clt_reading_on_the_shipped_pat
 @pytest.mark.xfail(strict=True, reason=(
     "open (findings 2026-11-08 'Attention over one input's maps reads its values' scale'): tokens over seq^1/2 ids "
     "(beta = 1/2 data) at d = 64 are below the crossover, seq^-beta > var(scores) / width, so the read keeps "
-    "seq^-1/4 (measured -0.21) where the engine reads the values' scale (the ids issue); P36 (#143)"))
+    "seq^-1/4 (measured -0.21) where the engine reads its asymptote along seq, max(seq^-1/4, width^-1/2): flat; P36"))
 def test_attention_over_beta_half_tokens_follows_the_derived_read():
     """The read attn / W_v and the attention output follow the derivation along seq (slack 0.1)."""
     fits, d = _beta_half_fit()
@@ -124,11 +133,12 @@ def test_attention_over_beta_half_tokens_follows_the_derived_read():
     assert fits["rms attn"] == pytest.approx(float(d.forward["attn"].get("seq")), abs=0.1)
 
 
-def _normed_attention(own_values: bool, seq: Mono, normed: bool = True) -> Graph:
-    """q, k, v maps of one fixed-size input, ``normed`` (``own_values``: v of an input of their own), scores contracted
-    over a growing head dim at a derived multiplier, softmax over ``seq`` positions."""
+def _normed_attention(own_values: bool, seq: Mono, normed: bool = True, features: int = 0) -> Graph:
+    """q, k, v maps of one input of ``features`` width powers (0: fixed size), ``normed`` (``own_values``: v of an
+    input of their own), scores contracted over a growing head dim at a derived multiplier, softmax over ``seq``
+    positions."""
     g = Graph(seq=seq)
-    feats, d, heads, hd = g.dim("feats"), g.dim("d", width=1), g.dim("heads"), g.dim("hd", width=1)
+    feats, d, heads, hd = g.dim("feats", width=features), g.dim("d", width=1), g.dim("heads"), g.dim("hd", width=1)
 
     def stream(name):
         h = g.linear(g.input(name, feats, encoding="dense"), d, f"W_{name}")
@@ -180,15 +190,11 @@ def _normed_joint_read(own_values: bool, normed: bool = True):
 @pytest.mark.usefixtures("one_thread")
 def test_attention_over_maps_of_one_normed_input_falls_with_its_scores_where_seq_grows_with_width():
     """The derived score multiplier makes the scores width^-1/2, so where seq grows with width the score-value
-    covariance falls with them: o ~ max(T^-1/2, sd(z) rank^-1/2) v, T^-1/2 on this ray (measured -0.37 +- 0.02), below
-    the coherent read, which the derivation reports as an upper bound there; values of their own, the control, shrink
-    as derived (measured -0.50 +- 0.04)."""
+    covariance falls with them: the engine reads o ~ max(T^-1/2, sd(z) P^1/2) v = width^-1/2 (P36; measured
+    -0.37 +- 0.02), as for values of their own, the control (measured -0.50 +- 0.04)."""
     (shared_d, shared), (own_d, own) = _normed_joint_read(False), _normed_joint_read(True)
-    (issue,) = shared_d.issues
-    assert issue.startswith("o: attend reads its operands coherent") and "logits scores (n^(-1/2))" in issue
-    assert own_d.issues == [] and validate.off([own], NORMED_ATTENTION_SIZES) == []
-    assert validate.fired([shared], NORMED_ATTENTION_SIZES)
-    assert validate.off([replace(shared, engine=own.engine)], NORMED_ATTENTION_SIZES) == []
+    assert shared_d.issues == own_d.issues == []
+    assert validate.off([shared, own], NORMED_ATTENTION_SIZES) == []
 
 
 @pytest.mark.slow
@@ -204,25 +210,51 @@ def test_attention_over_maps_of_one_input_meeting_at_the_same_positions_reports_
     assert validate.fired([shared], NORMED_ATTENTION_SIZES)
 
 
-@pytest.mark.parametrize("beta", ["0", "1/2"])
-def test_attention_whose_logits_shrink_falls_only_by_the_values_common_part(beta):
-    """Where the scores shrink as seq grows, the read falls to max(seq^-beta/2, sd(scores) rank^-1/2) of the values':
-    at beta 0 (repeated tokens: one value) the read holds, no issue; at beta 1/2 it falls to seq^-1/4 at most."""
-    d = derive_for(_normed_attention(False, Mono.of(width=1)), ADAM, Assumptions(value_independence=beta))
-    assert d.issues == ([] if beta == "0" else [
-        "o: attend reads its operands coherent across its growing count, attained at Theta(1) logits; its weights' "
-        "logits scores (n^(-1/2)) shrink on the ray width=1, where the read falls to max(count^-1/4 (the values' "
-        "common part at value_independence 1/2), sd(logits) rank^-1/2) of the values': an upper bound there"])
+@pytest.mark.parametrize("beta, read", [("0", "0"), ("1/2", "-1/4"), ("1", "-1/2")])
+def test_attention_whose_logits_shrink_reads_their_scale(beta, read):
+    """One fixed-size normed input, seq ~ width, derived scores width^-1/2: the read is max(seq^-beta/2, sd(scores)
+    P^1/2) of the values', P Theta(1) over a fixed-size input (P36), decided (no issue); values of their own, the
+    control, read their common part alone."""
+    for own, want in ((False, mono_max([N(read), N("-1/2")])), (True, N(read))):
+        d = derive_for(_normed_attention(own, N(1)), ADAM, Assumptions(value_independence=beta))
+        assert d.forward["scores"] == N("-1/2")
+        assert d.forward["o"] - d.forward["W_v"] == want and d.issues == []
+
+
+def test_attention_over_an_unnormed_input_keeps_its_coherent_upper_bound():
+    """Without a norm between the input and the maps P36's model does not hold (|h|^2 = n): the read stays coherent and
+    the shrinking scores are reported."""
+    d = derive_for(_normed_attention(False, N(1), normed=False), ADAM)
+    assert d.forward["o"] == d.forward["W_v"]
+    assert [i.split(";")[0] for i in d.issues] == [
+        "o: attend reads its operands coherent across its growing count, attained at Theta(1) logits"]
+
+
+def test_attention_over_growing_features_keeps_its_coherent_upper_bound():
+    """Features that grow with the width leave P to the data law: the read stays coherent and the issue says so."""
+    d = derive_for(_normed_attention(False, T(1), features=1), ADAM)
+    assert d.forward["o"] == d.forward["W_v"]
+    assert [i.split(":")[0] for i in d.issues] == ["o"] and "whose features grow" in d.issues[0]
 
 
 def test_a_falling_read_leaves_the_eps_of_norms_downstream_uncertified():
-    """Norm on the attention output over ids, seq ~ width: no eps crossover is derived at the coherent read, and the
-    upper-bound issue says the norms downstream are not certified where it falls."""
-    d = derive(attention_block("norm", True, seq=Mono.of(width=1)))
+    """A norm on the output of attention over growing features, seq ~ width: no eps crossover is derived at the coherent
+    read, and the upper-bound issue says the norm downstream is not certified where it falls."""
+    g = _normed_attention(False, N(1), features=1)
+    o = g.tensors["o"]
+    g.loss(g.norm(g.reshape(o, (g.dim("hn", width=1),), "merged"), "o_norm"))
+    d = derive_for(g, ADAM)
     (issue,) = d.issues
     assert d.eps_crossovers() == set() and issue.endswith(
-        "; the eps dominance of attn_norm, ln_f downstream (`norm eps dominance`), its crossovers read at that bound, "
+        "; the eps dominance of o_norm downstream (`norm eps dominance`), its crossovers read at that bound, "
         "is not certified where the read falls below it")
+
+
+def test_a_decided_read_derives_the_eps_crossover_of_norms_downstream():
+    """Norm on the output of attention over ids, seq ~ width: the read is decided (width^-1/2), so the norm's eps
+    crossover is derived and no issue is reported."""
+    d = derive(attention_block("norm", True, seq=N(1)))
+    assert d.issues == [] and d.eps_crossovers() == {("attn_norm", "width")}
 
 
 # Tokens uniform over 4096 ids (independent positions, beta = 1): the ids' Gram decays like 1 / T, so past it the read
@@ -269,9 +301,6 @@ def test_attention_over_maps_of_one_token_input_shrinks_where_seq_grows_with_wid
 @pytest.mark.slow
 @pytest.mark.usefixtures("one_thread")
 @pytest.mark.parametrize("output", OUTPUTS)
-@pytest.mark.xfail(strict=True, reason=(
-    "open (findings 2026-11-08 'Attention over one input's maps reads its values' scale'): on the joint ray seq ~ "
-    "d_model the read over token ids shrinks like T^-1/2 (measured -0.39) where the engine reads the values' scale (an "
-    "upper bound, reported as the ids issue): the rule needs the scores' scale and the Gram's width part; P36 (#143)"))
 def test_attention_over_maps_of_one_token_input_follows_the_derived_read_where_seq_grows_with_width(output):
+    """On the joint ray the engine reads the lookup's overlap, sd(scores) d_model^-1/2 (P36): measured -0.39."""
     assert validate.off([_token_attention_read(output, False, True)], NORMED_ATTENTION_SIZES) == []

@@ -111,11 +111,12 @@ theorem forward_softmax_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kin
     the scale the model gives it (value scale shifted by -K_eff/2, `hm`: the value_independence assumption, or K_eff = 1
     for an average read coherent, `averageCoherence`, whose `hid` `fwdHyp_attend_coherent_of_claim` derives from
     claims.ATTEND_COHERENT_BOUND for a causal softmax row of bounded scores), and the model's
-    prune (a dominated term is dropped). `heff`: the model's K_eff for these keys. -/
+    prune (a dominated term is dropped). `heff`: the model's K_eff for these keys; `hao`: no score-value covariance
+    read (`Assumptions.across_overlaps`, P36: not modelled here). -/
 theorem forward_attend_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "attend") (kx eff : Exp)
     (hkeys : op.keys = some kx) (ctx : Ctx)
     (heff : effectiveCount kx (averageCoherence op ctx.assumptions ctx.assumptions.valueIndependence) = pure eff)
-    (w v : Exp) (rest : List Exp)
+    (hao : acrossOverlapOf op ctx.assumptions = none) (w v : Exp) (rest : List Exp)
     (p : Option ParamScales) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op (w :: v :: rest) p ctx).run s = .ok (ts, s'))
     (qz qw qm qs n : ℝ → ℝ) (hw : Upper A r qw w) (hm : Upper A r qm (v.add ((eff.neg).smul (1 / 2))))
@@ -127,8 +128,8 @@ theorem forward_attend_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind
           ("mean", v.add (eff.smul (-1 / 2)))]).run s := by
     by_cases hc : op.outputName ∈ ctx.assumptions.coherentAverages <;>
       simp [averageCoherence, hc] at heff <;>
-      simp [forwardPrim, hk, hkeys, averageCoherence, hc, heff, nth, need, Gen.softmaxVisible, Claim.coef,
-        EQUICORRELATED_SUM]
+      simp [forwardPrim, hk, hkeys, averageCoherence, hc, heff, hao, nth, need, Gen.softmaxVisible,
+        Gen.attendValuesCommon, Claim.coef, EQUICORRELATED_SUM]
   rw [heq] at h
   replace hm : Upper A r qm (v.add (eff.smul (-1 / 2))) := upper_of_val_eq hm (by simp; ring)
   obtain ⟨ts0, h0', rfl⟩ := run_map_ok _ _ _ _ _ h

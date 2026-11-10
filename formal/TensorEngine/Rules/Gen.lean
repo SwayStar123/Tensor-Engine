@@ -116,6 +116,14 @@ open TensorEngine.Rules
 def attendSummed : Expr :=
   (.sub (.var .outputSize) (.var .inputSize))
 
+/-- `primitives.softmax.VISIBLE` -/
+def softmaxVisible : Expr :=
+  (.need (.attr .keys) "attrs[keys]")
+
+/-- `primitives.attend.VALUES_COMMON` -/
+def attendValuesCommon : Expr :=
+  (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount softmaxVisible (.var .valueIndependence)))
+
 /-- `primitives.concat.FORWARD` -/
 def concatForward : Expr :=
   (.each 0 (.claim Claims.CONCAT_FORWARD (.cons "a" (.item .input none) (.cons "size_a" (.item .size none) (.cons "total" (.var .dominantInputSize) .nil))) true))
@@ -484,10 +492,6 @@ def shortconvDelta : Expr :=
 def shortconvBackward : Expr :=
   (.letE "taps" (.var .kernelSize) (.cat (.ite (.not (.absent (.var .sigma))) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .sigma) (.cons "taps" (.ref "taps") (.cons "x" (.var .grad) .nil))) false) 1 none) .none) (.ite (.and (.not (.absent (.var .grown))) (.or (.strIn (.var .gradientScale) ["training"]) (.absent (.var .sigma)))) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .grown) (.cons "taps" (.ref "taps") (.cons "x" (.var .grad) .nil))) false) 0 none) .none)))
 
-/-- `primitives.softmax.VISIBLE` -/
-def softmaxVisible : Expr :=
-  (.need (.attr .keys) "attrs[keys]")
-
 /-- `primitives.sink_softmax.WEIGHT` -/
 def sinkSoftmaxWeight : Expr :=
   (.term (.claim Claims.SINK_SOFTMAX_NORMALISATION (.cons "keys" softmaxVisible .nil) false) 0 (some 1))
@@ -508,7 +512,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `attend` -/
 @[simp] def attend : RuleSet where
-  forward := (.prune (.claim Claims.ATTEND_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "weight" (.input 0) (.cons "noise" (.input 1) (.cons "mean" (.sum (.input 1) (.ite (.flag .coherentAverage) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount softmaxVisible (.lit "aligned"))) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount softmaxVisible (.var .valueIndependence))))) .nil)))) false))
+  forward := (.prune (.claim Claims.ATTEND_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "weight" (.input 0) (.cons "noise" (.input 1) (.cons "mean" (.sum (.input 1) (.ite (.flag .coherentAverage) (.ite (.absent (.var .acrossOverlap)) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount softmaxVisible (.lit "aligned"))) (.cat attendValuesCommon (.sum (.input 2) (.var .acrossOverlap)))) attendValuesCommon)) .nil)))) false))
   delta := (.letE "moved" (.change 0) (.letE "gain" (.term (.sumGains softmaxVisible (.var .activationAlignment)) 0 (some 1)) (.cat (.cat (.sum (.claim Claims.MUL_DELTA (.cons "da" (.ref "moved") (.cons "b" (.input 1) .nil)) true) (.ref "gain")) (.sum (.claim Claims.MUL_DELTA (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "db" (.change 1) .nil))) true) (.prune (.cat (.sumGains softmaxVisible (.var .activationAlignment)) (.sumGains softmaxVisible (.var .valueIndependence)))))) (.sum (.claim Claims.MUL_DELTA (.cons "da" (.ref "moved") (.cons "db" (.change 1) .nil)) true) (.ref "gain")))))
   backward := .inputs [(.claim Claims.ATTEND_BACKWARD_PROBS (.cons "grad" (.var .grad) (.cons "count" attendSummed (.cons "noise" (.input 1) (.cons "mean" (.sum (.input 1) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount attendSummed (.var .gradientCoherence)))) .nil)))) false), (.claim Claims.ATTEND_BACKWARD_VALUES (.cons "weight" (.input 0) (.cons "count" (.need (.attr .queries) "attrs[queries]") (.cons "noise" (.var .grad) (.cons "mean" (.sum (.var .grad) (.ite (.strIn (.var .gradientScale) ["training"]) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount (.need (.attr .queries) "attrs[queries]") (.lit "aligned"))) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount (.need (.attr .queries) "attrs[queries]") (.var .valueIndependence))))) .nil)))) false)]
   paramActivation := none

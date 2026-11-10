@@ -493,6 +493,10 @@ class RuleSet:
     # selection never changes, `rules.reselects`), ``attrs["top"]`` (how k grows, a `Mono`) and
     # ``attrs["exposure_constant"]`` (k / N at the base build)
     ranks: int | None = None
+    # its forward reads the score-value covariance of an average over one shared input (P36): after the inputs (and a
+    # ranking tensor) its rules read its weights' logits (`Dependence.logits`, `rules.operands`), and it reads that
+    # input's Gram overlap (`Assumptions.across_overlaps`)
+    reads_logits: bool = False
 
     def __post_init__(self):
         if isinstance(self.backward, Each) and self.backward.first:
