@@ -92,7 +92,9 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
     from .param_geometry import param_geometry
     graph, base = (model, {}) if isinstance(model, Graph) else (model.graph, model.base_sizes)
     unused = _unused(model)
-    buffers = sorted({op.attrs["buffer"] for op in graph.ops if "buffer" in op.attrs})
+    # a buffer with a declared width family is sampled by the executor; only a loaded one has no values without a trace
+    buffers = sorted({op.attrs["buffer"] for op in graph.ops
+                      if "buffer" in op.attrs and "buffer_family" not in op.attrs})
     if buffers:
         return [*unused, Finding("unchecked", (), f"liveness: the graph loads module buffers {buffers}, which a trace "
                                  "does not keep", "dead parameters not checked", "none yet: liveness of a graph that "

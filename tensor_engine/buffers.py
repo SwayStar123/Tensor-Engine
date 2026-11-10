@@ -1,11 +1,9 @@
-"""Declared deterministic buffer laws for width limits."""
+"""Declared deterministic buffer laws for width limits (torch is imported where a sample is drawn)."""
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
 from typing import Callable
-
-import torch
 
 
 @dataclass(frozen=True)
@@ -47,6 +45,7 @@ class RotaryFrequencies(BufferFamily):
         if op.kind != "rope":
             raise ValueError("RotaryFrequencies requires a rotary position embedding op")
         width = ctx.size(op.attrs["over"])
+        import torch
         return self.base ** (-torch.arange(0, width, 2, dtype=torch.float64) / width)
 
 
@@ -78,6 +77,7 @@ class AlibiSlopes(BufferFamily):
         if ctx.runtime_size is None:
             raise ValueError("AlibiSlopes needs the run's position extent")
         heads = ctx.size(op.output.dims[0])
+        import torch
         slopes = 2.0 ** (-self.span * torch.arange(1, heads + 1, dtype=torch.float64) / heads)
         positions = torch.arange(ctx.runtime_size(*self.positions), dtype=torch.float64)
         return (positions[None, :] - positions[:, None])[..., None] * slopes
