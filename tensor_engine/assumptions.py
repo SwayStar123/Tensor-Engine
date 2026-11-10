@@ -827,7 +827,8 @@ SPREAD_ATTENTION = Stated(
     "1 / (2 beta), beta the scores' averaged-loss lr exponent along keys (sharp over all realizable Grams, not shown "
     "per Gram family); after T >= 2 steps only a conservative gamma < 1 / (2 beta e_T) is proved, the sharp one open "
     "(P42)",
-    special_cases=("softmax_uniform_init",))
+    consequence=("softmax_derivative_noncancellation",),
+    special_cases=("softmax_uniform_init", "softmax_repeated_key_spread"))
 
 KEY_COUNT_SCORE_RATE = Stated(
     "key-count score rate",
