@@ -10,6 +10,12 @@ A transposed use of W0 is within [1, 1 + ρ] of its CLT size when its matrix's f
 can exceed the CLT term for ρ > 1) and can cancel it out of order; a norm's output gradient at init can have a Θ(1)
 radial share, up to 1 − Π(1 + ρ_w)⁻¹ (P39; [log](findings_log.md#2026-11-10--a-transposed-uses-z-dot-term-can-exceed-its-clt-term-and-out-of-order-cancel-it), [log](findings_log.md#2026-11-10--a-norms-output-gradient-at-init-can-have-a-theta1-radial-share-not-1-over-n)).
 
+No lr exponent along a growing key count holds for every token Gram and loss (`KEY_COUNT_SCORE_RATE`); Gaussian scores
+spread with a largest weight keys^(-1+o(1)); converged scores need not spread: at the critical rate trained attention concentrates after three updates ([P49](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t), [log](findings_log.md#2026-11-10--no-lr-exponent-along-the-keys-holds-for-every-token-gram-and-loss-gaussian-scores-spread-without-c--keys), [noncancellation](findings_log.md#2026-11-10--spread-attentions-derivative-needs-an-exact-noncancellation-condition-uniformly-over-realizable-grams-one-step-convergence-over-keys--widthgamma-holds-iff-gamma--12-beta)).
+
+Over growing heads the exponents read head averages, which converge; maxima over heads grow polylogarithmically
+(`head-averaged scores`, [log](findings_log.md#2026-11-10--uniform-head-scores-are-refuted-as-stated-head-averages-converge-maxima-over-heads-grow-polylogarithmically)).
+
 Measured slopes at small sizes sit off the engine's exponents by more than their seed-set band, gated at offsets recorded on held-out seed sets or as strict expected misses ([findings log](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)). SGD W_r's 0.47 against the engine's 1.0 is not finite-size: a worst-case bound W_r does not attain (embed does).
 
 An EMA of gap (B/D)^a (a ≤ 1) sets lr ∝ (B/D)^((1+a)/2) for sign-like readouts (measured −0.785 vs −3/4 at a = 1/2; the finite-K excess is attributed to finite memory, [log](findings_log.md#2026-11-06--signs-k0--512-excess-is-attributed-to-finite-memory-fixed-lion)), (B/D)^1/2 for a normalised linear one (Adam), B^1/2 (B/D)^(1/2+a) for heavy ball; Lion's class follows its readout ([log](findings_log.md#2026-11-06--an-ema-clock-between-fixed-and-slow-sets-the-lr-through-its-accumulated-covariance-lions-β1-decides-its-class)).
@@ -549,6 +555,11 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [The Lean ordered sandwich reaches no engine graph: the loss end is outside the moment-free class](findings_log.md#2026-11-10--the-lean-ordered-sandwich-reaches-no-engine-graph-the-loss-end-is-outside-the-moment-free-class)
+- [Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t)
+- [Spread attention's derivative needs an exact noncancellation condition; uniformly over realizable Grams, one-step convergence over keys <= width^gamma holds iff gamma < 1/(2 beta)](findings_log.md#2026-11-10--spread-attentions-derivative-needs-an-exact-noncancellation-condition-uniformly-over-realizable-grams-one-step-convergence-over-keys--widthgamma-holds-iff-gamma--12-beta)
+- [No lr exponent along the keys holds for every token Gram and loss; Gaussian scores spread without C / keys](findings_log.md#2026-11-10--no-lr-exponent-along-the-keys-holds-for-every-token-gram-and-loss-gaussian-scores-spread-without-c--keys)
+- [Fully trained head-score maxima are polylogarithmic at every fixed step; stable queries are not automatic](findings_log.md#2026-11-10--fully-trained-head-score-maxima-are-polylogarithmic-at-every-fixed-step-stable-queries-are-not-automatic)
+- [Uniform head scores are refuted as stated: head averages converge, maxima over heads grow polylogarithmically](findings_log.md#2026-11-10--uniform-head-scores-are-refuted-as-stated-head-averages-converge-maxima-over-heads-grow-polylogarithmically)
 - [Step-one attainment is tr(A B_x) > 0, not a nonzero gradient; the rank window is non-strict](findings_log.md#2026-11-10--step-one-attainment-is-tra-b_x--0-not-a-nonzero-gradient-the-rank-window-is-non-strict)
 - [Structure alone certifies no refutation of boundary avoidance](findings_log.md#2026-11-10--structure-alone-certifies-no-refutation-of-boundary-avoidance)
 - [A transposed use's Z-dot term can exceed its CLT term and, out of order, cancel it](findings_log.md#2026-11-10--a-transposed-uses-z-dot-term-can-exceed-its-clt-term-and-out-of-order-cancel-it)

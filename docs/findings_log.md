@@ -12,6 +12,86 @@ backward independence stays stated on all 195 models (1867 uses), as do the trai
 radial share (P51 Theorem 1B unformalised). P51's tied embedding/unembedding (T, Tᵀ, T, Tᵀ: ratios 5/2, 14/5 above the
 ordered end 2) and P39's alternation (2/terms) are executed controls (`tests/test_backward_chronology.py`).
 
+## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
+
+P49 (gpt-6-pro, pro_answers/p49.txt; referee pro_answers/verify/p49.md: 14 correct, one gap repaired by sigma_0 = 1),
+folded into `SPREAD_ATTENTION`.
+- **Refuted: spread at the critical rate for all T.** beta = 2/3 (keys^-1/3 at the sum loss, which normalises the
+  two-step scores), equicorrelated tokens (rho = 1/2), squared targets equal to 1 (zero targets keep the trajectory
+  at 0), eta = 1/100. In the deterministic limit the third update's simultaneous query/key cross term gives the last
+  row a nonconstant score profile of scale keys^(59/3), so K_eff / keys -> 0 and keys P_max -> infinity on every row
+  p + 1 >= delta keys (fixed 0 < delta <= 1), while those rows spread through t = 2. At finite width, for every
+  T >= 3, the final executed row concentrates in probability along keys = n^(3 / (8 zeta_T)), where the scores converge.
+  The engine stated no such discharge; the keys^-1/3 normalisation (P42) holds for two steps only.
+  Tests: the shipped plain SGD (momentum off: the engine's SGD executes heavy-ball at base_betas[0], which the first
+  harness left at 0.9) resolves the limit's third update at width 8192 (paired increment: present, its sign; its
+  coefficient only to 1.04 +- 0.18, so not x0.8 vs x1.25), and at S = 8, theta = 1.6 its final row's K_eff drops after the third update,
+  not the second, on every seed: a finite-size drop, not an executed refutation of asymptotic spread.
+- **Comparison theorem for every fixed T.** At beta = 2/3, over realizable normalised Grams (PSD, unit diagonal,
+  rank <= width) and losses with |l'(0)| <= 1 and a common Lipschitz constant L on l', the scores' error after T
+  steps is O_P((1 + theta)^zeta_T sqrt(log(S + 1) / n)) in probability under P49's (57), theta = eta keys^(2/3),
+  zeta_T = (15 (5^T - 1) - 8 T^2 - 52 T + 16) / 16 (zeta_2 = 15; P42's e_2 = 146 stays for other beta), so
+  gamma < 3 / (4 zeta_T) suffices, without the log for boundedly many distinct tokens. A theorem over the whole loss
+  class needs both: l_S(f) = -e^S f (L = 0) has unbounded steps, and P42's explosive-curvature losses need the common
+  L. Sufficient only: antipodal tokens
+  fail from gamma >= 3 / (4 T); the sharp thresholds stay open.
+- **Not discharged:** repeated-key spread and the one-token case need token facts the graph does not decide.
+Tests: tests/test_spread_attention.py. Lean: `softmax_score_comparison`, `softmax_concentration`.
+
+## 2026-11-10 — Spread attention's derivative needs an exact noncancellation condition; uniformly over realizable Grams, one-step convergence over keys <= width^gamma holds iff gamma < 1/(2 beta)
+
+P42's open-item answers (pro_answers_open/P42.md; referee: no WRONG or GAP), folded into `SPREAD_ATTENTION`.
+- **Noncancellation.** With every weight in [a/k, b/k], a/k |v - mean v| <= |J v| <= b/k |v - mean v|, so the
+  two-sided derivative needs |v - mean v| >= eps |v| exactly. Spread does not give it (constant v), nor does
+  repeated-key spread replace the weight bounds (two types: ratio 4 delta (1 - delta)). Replaces the old clause.
+- **Premise.** K_eff = Theta(keys) supports only the aggregate reading; the per-entry derivative v - keys (softmax,
+  sink_softmax rules) needs every weight in [a/keys, b/keys] (p_1 = keys^-1/2, the rest uniform: K_eff ~ keys / 2,
+  |J e_1| ~ keys^-1/2). `SPREAD_ATTENTION` tied v - keys to K_eff; it now names these bounds.
+- **Uniform convergence.** For beta > 0 (the averaged-loss score rate, 1 at the derived rate), after T = 1 SGD step
+  the fixed-keys limits hold uniformly over realizable normalised Grams and over losses with |l'(0)| <= 1 and
+  a common Lipschitz constant L on l', over keys <= width^gamma, iff gamma < 1/(2 beta), the boundary excluded
+  (antipodal tokens). Sharp over that class, not for each model; beta <= 0 is not covered. For T >= 2 only
+  gamma < 1/(2 beta e_T) is proved, with e_T = T + (8T+2)(7^T-1)/6 (e_2 = 146).
+- **Conditional tail, refuted:** two steps at the equicorrelated critical rate give conditional score variance
+  Omega(S/n), not polylog(n)/n (not stated by the engine).
+
+## 2026-11-10 — No lr exponent along the keys holds for every token Gram and loss; Gaussian scores spread without C / keys
+
+P42 (pro_answers_compare/P42.md) against the engine's attention readings over a growing key count.
+- **Score rate (F1-F2).** One causal head on frozen tokens, two SGD steps, sum loss: at the engine's derived lr
+  (keys^0 on every weight) equicorrelated tokens move the scores Theta(1) under a linear loss and Theta(keys) under
+  squared targets (keys^-1/3 normalises them); orthogonal tokens need keys^1/3 (ln keys)^-1/2, repeated vocabulary
+  tokens keys^-1. `KEY_COUNT_SCORE_RATE` (any softmax whose count grows; grid: attn_plain / attn_scaled /
+  attn_norm_unit) states the rate undetermined in general.
+- **Max weight (F7).** `SPREAD_ATTENTION` read K_eff = Theta(keys) as every weight ~1/keys. Theta(1) Gaussian scores
+  give K_eff / keys -> e^(-sigma^2) but a largest weight keys^(-1+o(1)); the text now asks a bounded score range for
+  that. Per-weight exponents are unchanged (the gap is keys^o(1)).
+- **Not stated by the engine, so unchanged:** an unconditional discharge of spread from the Gram (F4) and its
+  persistence from a spread init (F8).
+Tests: tests/test_spread_attention.py.
+
+## 2026-11-10 — Fully trained head-score maxima are polylogarithmic at every fixed step; stable queries are not automatic
+
+pro_answers_open/P43.md (refereed CORRECT, verify/P43.md) sets in `HEAD_AVERAGED_SCORES`, for
+fully trained SGD at t ≥ 3, the unconditional power k_t = 3(5^(t-1)+1)/2 (2t+1 under SG or frozen output layers).
+Its new counterexample: SG is not automatic, a raw query-history Gram eigenvalue is positive but O_P(1/n)
+(`test_stable_query_hypothesis_is_not_automatic`). Powers 3 and 5 at t = 1, 2 are attained by examples (t = 1 at a
+bounded initial readout norm; S = 2 gives 2 at t = 1); 39 and 189 at t = 3, 4 are not known sharp. Open: the optimal powers (5 ≤ k_t* ≤ k_t) and tail orders.
+
+## 2026-11-10 — Uniform head scores are refuted as stated: head averages converge, maxima over heads grow polylogarithmically
+
+P43 (pro_answers_compare/P43.md, task 114c) refutes `UNIFORM_HEAD_SCORES` (now `HEAD_AVERAGED_SCORES`) literally:
+maxima over heads of scores, score changes and shares grow polylogarithmically, also from changes alone with a linear
+backward signal. The smallest weight over heads in row p is, at init, H^(-beta_p + o_P(1)), not H^-o(1); after t
+steps it is at least (p + 1)^-1 exp(-O_P(ln^k_t H)), with -log P_min = Theta_P(ln^3 H) at t = 1 and Theta_P(ln^5 H) at
+t = 2 in the attaining examples. All at fixed positions S, d and T, on frozen tokens, under canonical-rate SGD. `trained_attention_heads_finding`'s
+√(2 ln HT) init maximum was wrong (a product of Gaussians). Head averages, what the exponents read, converge; the
+assumption now states that and the maxima (`tests/test_head_score_tails.py`). `rule_model_attn_plain_adam_trained`
+(+ natural, `head_share_sup`) keep N-independent `HeadSup`, M0, M1: refuted at growing heads, so no longer cited as
+this assumption; their polylog-in-H restatement is open. Not stated by the engine: exact
+conditional independence of head blocks, one-hot equivalence including P_00; maximality of a_X = 1 rests on the stated
+`unit loss gradient per coordinate`, which P43's a_X = 5/4 example (ℓ'(f_0) → 0) violates. Open: the positions axis.
+
 ## 2026-11-10 — Step-one attainment is tr(A B_x) > 0, not a nonzero gradient; the rank window is non-strict
 
 P40 (task 114b). Step-one entry attainment is tr(A B_x) > 0, strictly between spectral (m^T A m > 0) and Frobenius
