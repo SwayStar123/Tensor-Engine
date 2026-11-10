@@ -7,7 +7,7 @@ from contextvars import ContextVar
 from fractions import Fraction
 from math import gcd, lcm
 
-from .exponents import Envelope, Mono
+from .exponents import ZERO, Envelope, Mono
 from .lp import TOL, Polyhedron, exact_dual, infeasibility_witness, rational_point
 from .parametric import (Affine, Bound, ParameterRegion, ParametricBranch, ParametricFamily,
                          ParametricPin, ParametricRow)
@@ -30,12 +30,48 @@ def _charge_work() -> None:
     if budget[0] >= budget[1]:
         raise WorkBudgetExceeded(budget[0])
     budget[0] += 1
-def _affine_add(left: Affine, right: Affine) -> Affine:
-    return left[0] + right[0], tuple(a + b for a, b in zip(left[1], right[1]))
 
 
 def _affine_scale(value: Fraction, form: Affine) -> Affine:
     return value * form[0], tuple(value * coefficient for coefficient in form[1])
+
+
+def _affine_combination(terms: Sequence[tuple[Fraction | int, Affine]], k: int) -> Affine:
+    """Σ coefficient·form over the shortest of k and the forms' lengths, each entry summed as integers over a running
+    common denominator and normalised once; zero coefficients and entries are skipped (most entries are zero)."""
+    size = min([k] + [len(form[1]) for _, form in terms]) + 1
+    numerators = [0] * size
+    denominators = [1] * size
+    for coefficient, (constant, coefficients) in terms:
+        if not coefficient:
+            continue
+        top, bottom = coefficient.as_integer_ratio()
+        for index, value in enumerate((constant, *coefficients[:size - 1])):
+            if not value:
+                continue
+            numerator, denominator = value.as_integer_ratio()
+            denominator *= bottom
+            current = denominators[index]
+            if denominator == current:
+                numerators[index] += top * numerator
+            else:
+                common = gcd(current, denominator)
+                numerators[index] = (numerators[index] * (denominator // common)
+                                     + top * numerator * (current // common))
+                denominators[index] = current // common * denominator
+    values = [ZERO if not numerator else Fraction(numerator) if denominator == 1 else Fraction(numerator, denominator)
+              for numerator, denominator in zip(numerators, denominators)]
+    return values[0], tuple(values[1:])
+
+
+def _affine_difference(x: Affine, y: Affine) -> Affine:
+    return _affine_combination(((1, x), (-1, y)), len(x[1]))
+
+
+def _affine_slack(row: ParametricRow, forms: Sequence[Affine], k: int) -> Affine:
+    """The row's bound minus its form evaluated on the affine map ``forms``."""
+    return _affine_combination([(1, row.bound)] + [(-coefficient, forms[variable])
+                                                   for variable, coefficient in row.form.items()], k)
 
 
 def _affine_zero(k: int) -> Affine:
@@ -79,9 +115,9 @@ def _bound_cell(value: Bound, parameters: Sequence[str], point: Sequence[Fractio
     winner_index = max(range(len(minima)), key=lambda index: minima[index][1])
     winner = minima[winner_index][0]
     guards = []
-    guards.extend(_affine_add(term, _affine_scale(-1, winner))
+    guards.extend(_affine_difference(term, winner)
                   for term, _ in groups[winner_index])
-    guards.extend(_affine_add(winner, _affine_scale(-1, minimum))
+    guards.extend(_affine_difference(winner, minimum)
                   for index, (minimum, _) in enumerate(minima) if index != winner_index)
     return tuple(dict.fromkeys(_primitive(guard) for guard in guards if any(guard[1])))
 

@@ -32,7 +32,7 @@ value-mapped parameter keeps its traced constant. BatchNorm's batch rules hold a
 Seed noise in the gates' cross-width contrasts is cut mostly by the data stream the registered design already shares;
 nested init gives no gate-level gain ([findings log](findings_log.md#2026-11-07--coupled-widths-the-shared-data-stream-gives-most-of-the-seed-noise-cut-nesting-gives-no-gate-level-gain)). Gate 1a.1's exact two-cone null halves
 DeepSeek's seed count; Llama's is set by its 7-seed pilot's uncertainty, not the null. Gate 2.1 is valid under any
-divergence but has almost no power where a compared run diverges at 16 seeds ([findings log](findings_log.md#2026-11-09--exact-gate-nulls-the-two-cone-lack-of-fit-halves-deepseeks-gate-1a1-seeds-llamas-count-is-set-by-its-pilot-the-divergence-valid-drift-gate-is-valid-but-powerless-under-divergence-at-16-seeds)).
+divergence; its local estimand keeps power where runs diverge (0.95 at 31–58 seeds) ([findings log](findings_log.md#2026-11-09--exact-gate-nulls-the-two-cone-lack-of-fit-halves-deepseeks-gate-1a1-seeds-llamas-count-is-set-by-its-pilot-the-divergence-valid-drift-gate-is-valid-but-powerless-under-divergence-at-16-seeds)).
 
 Slow-memory SGD (heavy ball) needs lr B^2 D^-3/2: its undamped sum carries a 1/(1 - beta1) = D/B gain. Precision
 effects are exponent crossings of format constants; their sizes need the caller's base values ([findings log](findings_log.md#2026-10-27--low-precision-update-stagnation-follows-the-stall-law)).
@@ -184,8 +184,9 @@ then decide dominance or expose a crossover.
 
 Normalised updates are diagnosed by their actual-transform response, with all uses summed before the transform and
 an explicit conditional-state average that retains intercepts. Covariance overlap is only a conditionally Gaussian
-special case (with factor `2/pi` for a sign step at zero epsilon); nonlinear RMS-normalised inputs can have coherent
-covariance but incoherent sign action. A checked conditional claim tied to the probe remains open.
+special case (with factor `2/pi` for a sign step at zero epsilon); for activated coordinates it errs in both
+directions and in sign. Tested-use noncancellation holds in root second moment and with fixed probability, not per
+draw (2026-11-10).
 
 Every component whose state a composite advances with shared betas must use the same memory class; incompatible
 compositions are errors rather than a clock inferred from only one component.
@@ -253,7 +254,7 @@ non-Newton-Schulz direction and manifold parameters state the uncertified captur
 AdaMuon rest on it for their own post-moment eps, except a rows moment of full row rank decided by a strict exponent
 order (`unit_row_moment`). A step falling with the gradient (Shampoo2) is capped only by its damping, at a constant
 large where eps is a guard (`step falling with the gradient`).
-Trained attainment reduces to a nonvanishing width limit, open. A CPU gain-only sweep's optimum settles from width 256 on
+Step-one entry attainment is tr(A B_x) > 0, not a nonzero gradient ([log](findings_log.md#2026-11-10--step-one-attainment-is-tra-b_x--0-not-a-nonzero-gradient-the-rank-window-is-non-strict)). Trained attainment reduces to a nonvanishing width limit, open. A CPU gain-only sweep's optimum settles from width 256 on
 ([log](findings_log.md#2026-10-29--gain-only-lr-transfer-across-width-cpu-short-horizon)). The reference-cotangent
 premise fails for trained weights
 ([log](findings_log.md#2026-10-28--gain-lr-rests-on-attained-step-magnitude-not-cotangent-alignment)).
@@ -278,9 +279,9 @@ before they are relied on.
   (Lean on the executed route; β stated, 1 for Gaussian margins; calibrated 6-seed checks). It sets the routed change
   along tokens (D^-1/4, not D^-1/2). Along width the engine's router (margin n^-1/2, step Θ(1)) re-selects a rising
   fraction, so the old "vanishing fraction" was false; whether the routed exponent 0 holds is not resolved at CPU widths
-  32-256 (+0.085, preasymptotic). Boundary avoidance on such a vanishing-margin ray with N - k >= 2 stays stated, with
-  task 95's measured caveat (the tie survives on the engine's own router); not certified: biases or a common update
-  keep the margin, a task-loss probe separated it (2026-11-06).
+  32-256 (+0.085, preasymptotic). Boundary avoidance stays stated on every route: on a vanishing-margin ray with
+  N - k >= 2 the tie survives on p25's model (task 95), but structure alone certifies no refutation (fixed member
+  values, a softmax denominator, a loss before a ranking transform keep the cutoff; 2026-11-06, 2026-11-10).
 - A routed matrix use's members' own changes add as √k (member-private input), not aligned; at init the weights' change
   splits along the output gradient (aligned, D^-1/2) and off it (√k), a crossover near k ~ D (2026-10-31); its
   centred moments are proved, and the centering lowers the off part by (k − 1)/k in mean square (2026-11-04).
@@ -545,6 +546,9 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Step-one attainment is tr(A B_x) > 0, not a nonzero gradient; the rank window is non-strict](findings_log.md#2026-11-10--step-one-attainment-is-tra-b_x--0-not-a-nonzero-gradient-the-rank-window-is-non-strict)
+- [Structure alone certifies no refutation of boundary avoidance](findings_log.md#2026-11-10--structure-alone-certifies-no-refutation-of-boundary-avoidance)
+- [Gate 2.1's cost: a joint t across widths and a local estimand cut the seeds for 0.95 power 2–4×, at the double well's expense](findings_log.md#2026-11-10--gate-21s-cost-a-joint-t-across-widths-and-a-local-estimand-cut-the-seeds-for-095-power-24-at-the-double-wells-expense)
 - [Exact gate nulls: the two-cone lack of fit halves DeepSeek's gate-1a.1 seeds; Llama's count is set by its pilot; the divergence-valid drift gate is valid but powerless under divergence at 16 seeds](findings_log.md#2026-11-09--exact-gate-nulls-the-two-cone-lack-of-fit-halves-deepseeks-gate-1a1-seeds-llamas-count-is-set-by-its-pilot-the-divergence-valid-drift-gate-is-valid-but-powerless-under-divergence-at-16-seeds)
 - [Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention](findings_log.md#2026-11-09--attentions-across-meeting-is-in-its-init-moments-rho-term-refusing-it-dropped-unit-gauge-attention)
 - [A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a score t on spline optima can test the wrong well](findings_log.md#2026-11-07--a-grid-read-optimums-shape-bias-makes-per-seed-drift-tests-over-pass-more-as-seeds-grow-a-score-t-on-spline-optima-can-test-the-wrong-well)
@@ -560,6 +564,7 @@ before they are relied on.
 - [A write repeated in every block adds coherently; its mean-zero rest does not](findings_log.md#2026-11-08--a-write-repeated-in-every-block-adds-coherently-its-mean-zero-rest-does-not)
 - [A tied head's own fraction fixes Gemma's init logits; its embedding init is set by non_lazy](findings_log.md#2026-11-08--a-tied-heads-own-fraction-fixes-gemmas-init-logits-its-embedding-init-is-set-by-non_lazy)
 - [The stream sweep's least fixed point is solved exactly where the threshold rule decides it; DeepSeek-V4.1's unsettled sweeps are jumps](findings_log.md#2026-11-08--the-stream-sweeps-least-fixed-point-is-solved-exactly-where-the-threshold-rule-decides-it-deepseek-v41s-unsettled-sweeps-are-jumps)
+- [The sign update's coherence is its actual response; tested-use noncancellation held on no draw-by-draw reading](findings_log.md#2026-11-10--the-sign-updates-coherence-is-its-actual-response-tested-use-noncancellation-held-on-no-draw-by-draw-reading)
 - [A random linear map of a sub-Gaussian input is not sub-Gaussian at every size](findings_log.md#2026-11-08--a-random-linear-map-of-a-sub-gaussian-input-is-not-sub-gaussian-at-every-size)
 - [Fuzzer C1 / C2: a loss over a scaled dim is not Θ(1) per coordinate; a trace's example sets the rank](findings_log.md#2026-11-07--fuzzer-c1--c2-a-loss-over-a-scaled-dim-is-not-θ1-per-coordinate-a-traces-example-sets-the-rank)
 - [The TP limit reads dims per index space, not per name](findings_log.md#2026-11-07--the-tp-limit-reads-dims-per-index-space-not-per-name)

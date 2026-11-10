@@ -748,7 +748,7 @@ def test_coord_low_side_requires_the_crossover_laws_leading_term():
     assert fit["threshold"] == pytest.approx(stats.t.isf(fit["level"], 2)) and fit["t"] >= fit["threshold"]
     reached = derivation.crossover_reach("width")[key]
     assert {k: v for k, v in fit["mix"].items() if k != "lead"} == coord.mix_atoms(reached)
-    assert float(Fraction(fit["mix"]["lead"])) == fit["exponents"][0]
+    assert fit["mix"]["lead"] == fit["exponents"][0]
     assert len(fit["centre"]) == 2 and fit["D2_reading"] == "numerical"
     assert fit["D2_threshold"] == pytest.approx(stats.t.isf(fit["level"] / 2, 2) ** 2)    # T²(1, n - 1) = t²
     assert fit["D2"] <= fit["D2_threshold"]
@@ -771,8 +771,9 @@ def test_coord_reads_a_row_on_a_gain_one_cycle_as_a_mix():
     through RMS^2 to the order its widths identify. The mHC stream's changes (mu = 1 on claims of power 2 and gap 1/2)
     get the derived power 2 and, at Llama's registered widths, drops 1/2, 1, 3/2 and 2: RMS^2 = a + b1/n + ... + b4/n^4.
     A row whose only mix is a cycle is fitted with that law, stating both; its pilot supports a plug-in seed count, its
-    decay power flagged unpowered exactly where its n^-DECAY row's mean lies in the gate's null set (`seeds.in_null`,
-    `seeds.seed_count`; the 3-seed pilot's region is too wide for a bound)."""
+    decay power flagged unpowered exactly where its decayed seeds' mean lies in the gate's null set along both candidate
+    functionals (`seeds.decay_bound` at its estimates, `seeds.seed_count`; the 3-seed pilot's region is too wide for a
+    bound)."""
     d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
     for key in (("delta", "res"), ("delta", "collapse")):
         reached = d.crossover_reach("width")[key]
@@ -793,15 +794,16 @@ def test_coord_reads_a_row_on_a_gain_one_cycle_as_a_mix():
     assert row["passed"] is True and row["undetermined"] is None
     assert {crossover.CYCLE_RATE.name, crossover.PATH_MIX.name} <= set(row["stated"])
     count, (effect,) = seed_count([{**row, "arm": "mup", "reported": False}], coord.test_level(1), confidence=None)
-    assert count is not None and effect["decay_unpowered"] is seeds.in_null(seeds.decayed(fit))
+    found, _, _ = seeds.decay_bound(fit, None)
+    assert count is not None and effect["decay_unpowered"] is found["unpowered"]
 
 
 def test_a_mix_of_five_reaches_sets_no_decay_power():
     """The power consequence of `crossover.PATH_MIX`'s products at a real row's shape (llama's residual stream change:
     four tied reaches crossing at 12.57, one at 4.57, coefficient 1, power 2, gap 1/2): the change 0.05 + 0.15/r
-    times n^-DECAY lies inside the wide null wedge, so its pilot's plug-in seed count claims no decay power
-    (``decay_unpowered``, no ``decay_power``; the count rests on its other tests), where one of those reaches
-    powers the same decay to POWER."""
+    times n^-DECAY lies inside the wide null wedge, so its pilot's plug-in seed count (10 seeds: the plug-in reads the
+    seeds' decayed mean) claims no decay power (``decay_unpowered``, no ``decay_power``; the count rests on its other
+    tests), where one of those reaches powers the same decay to POWER."""
     key = ("delta", "out.weight")
     derivation = _derivation("mup")[1]
 
@@ -815,7 +817,8 @@ def test_a_mix_of_five_reaches_sets_no_decay_power():
                                                              ("w2", 4.569589314312427)))
     found = {}
     for name, reaches in (("one", five[:1]), ("five", five)):
-        row = _law_row(_reached(derivation, key, *reaches), key, lambda r: 0.05 + 0.15 / r, 3, np.random.default_rng(0))
+        row = _law_row(_reached(derivation, key, *reaches), key, lambda r: 0.05 + 0.15 / r, 10,
+                       np.random.default_rng(0))
         assert row["passed"] is True
         count, (effect,) = seed_count([{**row, "arm": "mup", "reported": False}], coord.test_level(1), confidence=None)
         assert count is not None
@@ -850,12 +853,13 @@ def test_coord_reads_a_row_without_a_mix_to_first_order():
     (fit,) = row["low_side"]
     assert fit["law"] == "RMS^2 = a n^0 + b n^-1" and fit["order"] == 1 and row["passed"] is True
     ys = np.array([row["rms"][str(w)] for w in LLAMA_WIDTHS]).T ** 2
-    z = ys / ys.mean(axis=0) @ coord.lack_of_fit_basis(fit["exponents"], fit["ratios"], ys.mean(axis=0))
+    z = ys @ coord.lack_of_fit_basis(fit["exponents"], fit["ratios"], np.ones(len(LLAMA_WIDTHS)))     # v = r^0
     centre = z.mean(axis=0)
     assert "mix" not in fit and fit["D2_reading"] == "Hotelling's T², exact"
     assert fit["p"] == len(LLAMA_WIDTHS) - 2
     assert fit["D2"] == pytest.approx(len(z) * centre @ np.linalg.solve(np.cov(z, rowvar=False), centre), rel=1e-9)
-    assert fit["scale"] is None and fit["normaliser"] == pytest.approx(ys.mean(axis=0).tolist())
+    assert "normaliser" not in fit and np.asarray(fit["map"]) == pytest.approx(coord.lack_of_fit_basis(
+        fit["exponents"], fit["ratios"], np.ones(len(LLAMA_WIDTHS))))
     assert crossover.PATH_MIX.name not in row["stated"]
     mixed = _slope_criteria("mup", _derivation("mup")[1], key, -0.5)
     assert mixed["passed"] is False and mixed["low_side"] == []
@@ -908,21 +912,17 @@ def _drops(arch):
     return coord.law_drops((Fraction(1, 2),), True, len(_ratios(arch)))[0]
 
 
-def _pilot_scale(ys):
-    """The `coord.low_side` scale of a pilot's per-seed RMS^2 ``ys`` (seeds x widths)."""
-    return {"mean": ys.mean(axis=0).tolist()}
-
-
-def _mixed_fit(arch, rms, paths=2, scale=None):
+def _mixed_fit(arch, rms, paths=2, recorded=None):
     """The low-side fit of ``rms`` (per seed, the RMS at ``arch``'s widths) on a mix of ``paths`` paths
-    (`_mix_reaches`), against its null family, normalised by ``scale`` (`coord.low_side`; None: the seeds' own mean,
-    a pilot's)."""
-    return _fit_on(arch, rms, _mix_reaches(paths), scale)
+    (`_mix_reaches`), against its null family, with a count's ``recorded`` fit (`coord.low_side`; None: none, a
+    pilot's)."""
+    return _fit_on(arch, rms, _mix_reaches(paths), recorded)
 
 
-def _fit_on(arch, rms, reached, scale=None):
+def _fit_on(arch, rms, reached, recorded=None):
     """The low-side fit of ``rms`` at ``arch``'s widths against the null family of the ``reached`` crossovers."""
-    return coord.low_side(0.0, 2, [float(x) for x in _drops(arch)], _ratios(arch), rms, coord.mix_atoms(reached), scale)
+    return coord.low_side(0.0, 2, [float(x) for x in _drops(arch)], _ratios(arch), rms, coord.mix_atoms(reached),
+                          recorded)
 
 
 def _cov(arch, correlated):
@@ -932,19 +932,15 @@ def _cov(arch, correlated):
     return NOISE ** 2 * ((0.1 * np.eye(k) + 0.9) if correlated else np.eye(k))
 
 
-def _mixed_rates(arch, rms, seeds, draws, rng, level=None, correlated=False):
+def _mixed_rates(arch, rms, seeds, draws, rng, level=None, correlated=False, recorded=None):
     """The rate at which ``rms`` (of the width ratio), measured at ``arch``'s registered widths with multiplicative
     Gaussian noise (`_cov`), fails the low side of a tie of power 2 and gap 1/2 at ``level`` (default: the level
-    `judge` gives one fit), normalised as the gate is by a disjoint pilot of `coord.pilot_seeds` seeds drawn the same
-    way."""
+    `judge` gives one fit), with a count's ``recorded`` fit (`seeds.record`: its map and functionals) where given."""
     mean = np.array([rms(r) for r in _ratios(arch)])
     cov = _cov(arch, correlated)
-    pilot_size = len(coord.pilot_seeds(len(mean)))
     failed = 0
     for _ in range(draws):
-        pilot = mean * (1 + rng.multivariate_normal(np.zeros(len(mean)), cov, size=pilot_size))
-        fit = _mixed_fit(arch, mean * (1 + rng.multivariate_normal(np.zeros(len(mean)), cov, size=seeds)), 2,
-                         _pilot_scale(pilot ** 2))
+        fit = _mixed_fit(arch, mean * (1 + rng.multivariate_normal(np.zeros(len(mean)), cov, size=seeds)), 2, recorded)
         failed += not coord.fit_passes(fit, coord.test_level(1) if level is None else level)
     return failed / draws
 
@@ -1066,17 +1062,16 @@ REGISTERED_LEVEL = 1.15e-4
 def test_coord_mixed_lack_of_fit_holds_its_level_at_random_points_of_its_null_family(arch, paths):
     """p37 Theorem 9 through the shipped path (`coord.low_side`, `coord.fit_passes`): rows whose mean is a random point
     of the null family (random beta and Gram weights, singletons and mixtures, `_null_point`), 10 seeds of strongly
-    correlated multiplicative noise, normalised by a disjoint pilot, fail the lack of fit at most at the level within
+    correlated multiplicative noise, fail the lack of fit at most at the level within
     four binomial standard errors, at 0.05, 0.01 and about the registered per-test level, 4000 draws each (the
     rejections certified, `coord.lack_of_fit`). The detector fires: the tie times n^-DECAY at 16 seeds fails the same
     family's lack of fit at 0.05 in at least 90 % of 500 draws."""
     rng = np.random.default_rng(21)
     ratios, cov = _ratios(arch), _cov(arch, True)
-    pilot = len(coord.pilot_seeds(len(ratios)))
 
     def fitted(mean, seeds):
-        noisy = [mean * (1 + rng.multivariate_normal(np.zeros(len(mean)), cov, size=k)) for k in (seeds, pilot)]
-        return _mixed_fit(arch, np.sqrt(noisy[0]), paths, _pilot_scale(noisy[1]))
+        return _mixed_fit(arch, np.sqrt(mean * (1 + rng.multivariate_normal(np.zeros(len(mean)), cov, size=seeds))),
+                          paths)
 
     draws, levels = 4000, (0.05, 0.01, REGISTERED_LEVEL)
     rejected = dict.fromkeys(levels, 0)
@@ -1277,7 +1272,7 @@ def test_coord_mixed_null_set_contains_a_path_reading_several_reaches():
     ratios = np.asarray(_ratios("llama"))
     law = (1 + (1 + 4 / ratios) ** 1.5 * (1 + 9 / ratios) ** 1.5) ** 2
     ys = law * (1 + 0.001 * np.random.default_rng(0).standard_normal((30, len(ratios))))
-    why, (fit,) = coord.law_fit(tuple(reached), Fraction(0), ratios.tolist(), np.sqrt(ys), _pilot_scale(law[None]))
+    why, (fit,) = coord.law_fit(tuple(reached), Fraction(0), ratios.tolist(), np.sqrt(ys), None)
     assert why is None
     mapping = np.asarray(fit["map"])
     assert seeds.in_null((coord.cone_generators(fit, mapping), mapping.T @ law, None, mapping))
@@ -1300,7 +1295,7 @@ def test_coord_mixed_lack_of_fit_rejects_only_on_a_certified_bound_below_the_exa
         law = np.array([tie(r) ** 2 for r in ratios])
         for decay in (0.0, 0.02, 0.05, 0.1, 0.2, 0.3):
             ys = law * np.asarray(ratios) ** (-2 * decay) * (1 + NOISE * rng.standard_normal((10, len(ratios))))
-            fit = _fit_on(arch, np.sqrt(ys), FAMILIES[family], _pilot_scale(law[None]))
+            fit = _fit_on(arch, np.sqrt(ys), FAMILIES[family])
             found = coord.lack_of_fit(fit, 0.05)
             generators = coord.cone_generators(fit, fit["map"])
             numerical = 10 * float(coord.two_cone_distance(fit["centre"], fit["cov"], generators))
@@ -1369,8 +1364,8 @@ def test_polar_support_bounds_the_dense_max_and_polar_makes_c_polar():
         c[-1] -= Fraction(float(_dense_support(c, fit, 201)))       # about polar
         dense = _dense_support(c, fit)
         bound = coord.polar_support(c, fit, 0.0, math.inf)
-        assert bound >= Fraction(str(dense)) - Fraction(1, 10 ** 25)
-        assert bound <= Fraction(str(dense)) + Fraction(1, 10 ** 4) * sum(abs(x) for x in c)
+        assert bound >= Fraction(*libmp.to_rational(dense._mpf_)) - Fraction(1, 10 ** 25)
+        assert bound <= Fraction(*libmp.to_rational(dense._mpf_)) + Fraction(1, 10 ** 4) * sum(abs(x) for x in c)
         assert _dense_support(coord.polar(c, fit, 0.0, math.inf), fit) <= 0
 
 
@@ -1389,7 +1384,7 @@ def test_certified_distance_is_at_most_each_sides_exact_distance(family):
     law = np.array([tie(r) ** 2 for r in ratios])
     for decay in (0.0, 0.1, 0.3):
         ys = law * np.asarray(ratios) ** (-2 * decay) * (1 + NOISE * rng.standard_normal((10, len(ratios))))
-        fit = _fit_on(arch, np.sqrt(ys), FAMILIES[family], _pilot_scale(law[None]))
+        fit = _fit_on(arch, np.sqrt(ys), FAMILIES[family])
         generators = coord.cone_generators(fit, fit["map"])
         samples = [[Fraction(y) for y in seed] for seed in fit["samples"]]
         outer = _outer_two_cone(fit)
@@ -1404,18 +1399,18 @@ def test_certified_distance_is_at_most_each_sides_exact_distance(family):
                 if most is not None:
                     assert _dense_support(coord.polar(c, fit, coord.CERTIFY_SHARE * most, most), fit) <= 0
             else:
-                assert bound <= Fraction(str(outer[k])) + Fraction(1, 10 ** 30)
+                assert bound <= Fraction(*libmp.to_rational(outer[k]._mpf_)) + Fraction(1, 10 ** 30)
                 if d2 > 0:
                     assert bound > 0.99 * float(d2) * (1 - 1e-9)
 
 
 @EACH_MODEL
-def test_coord_mixed_lack_of_fit_holds_its_level_whatever_the_pilots_scale(arch):
+def test_coord_mixed_lack_of_fit_holds_its_level_whatever_the_seeds_common_scale(arch):
     """p37 Lemma 7's counterexample shape: a row on an edge of its null cone (`_boundary_tie`), seeds y = X m* + ε
-    (X ~ N(1, 0.01²) common to the widths, ε 0.1 % independent), 100 seeds, a pilot normaliser c m* with c < 1 (c
-    drawn N(1, 0.01² / 9) below 1), which inflated #148's plug-in null. The test's statistic does not depend on the
-    normaliser (`coord.low_side`: M's span is fixed), so D² is the same normalised by c m*, by m* or by the seeds' own
-    mean, and the rejection rate is at most the level within four binomial standard errors (4000 draws, 0.05)."""
+    (X ~ N(1, 0.01²) common to the widths, ε 0.1 % independent), 100 seeds, which inflated #148's plug-in null under a
+    pilot normaliser. The normaliser is fixed by design (`coord.low_side`: the law's leading power), and K is a cone,
+    so D² is unchanged by a common scale c of the seeds (c drawn N(1, 0.01² / 9) below 1), and the rejection rate is
+    at most the level within four binomial standard errors (4000 draws, 0.05)."""
     edge = _boundary_tie(arch, 1)
     ratios = _ratios(arch)
     mean = np.array([edge(r) ** 2 for r in ratios])
@@ -1423,22 +1418,21 @@ def test_coord_mixed_lack_of_fit_holds_its_level_whatever_the_pilots_scale(arch)
     rng = np.random.default_rng(29)
     for k in range(draws):
         ys = mean * (1 + 0.01 * rng.standard_normal((100, 1))) * (1 + 1e-3 * rng.standard_normal((100, len(mean))))
-        c = 1 - abs(0.01 / 3 * rng.standard_normal())
-        found = coord.lack_of_fit(_mixed_fit(arch, np.sqrt(ys), 2, _pilot_scale(c * mean[None])), level)
+        found = coord.lack_of_fit(_mixed_fit(arch, np.sqrt(ys)), level)
         rejected += found["D2_rejects"]
         if k < 20:
-            for scale in (_pilot_scale(mean[None]), None):
-                other = coord.lack_of_fit(_mixed_fit(arch, np.sqrt(ys), 2, scale), level)
-                assert other["D2"] == pytest.approx(found["D2"], rel=1e-8, abs=1e-12)
+            c = 1 - abs(0.01 / 3 * rng.standard_normal())
+            other = coord.lack_of_fit(_mixed_fit(arch, np.sqrt(c * ys)), level)
+            assert other["D2"] == pytest.approx(found["D2"], rel=1e-8, abs=1e-12)
     assert rejected / draws <= level + 4 * math.sqrt(level * (1 - level) / draws)
 
 
 @EACH_MODEL
 @pytest.mark.parametrize("correlated", [False, True], ids=["independent", "correlated"])
 def test_coord_unmixed_low_side_is_hotellings_t2_at_its_level(arch, correlated):
-    """An exact law (null set {0}, `coord.low_side` without a mix), normalised by a disjoint pilot as the gate is,
-    fails the lack of fit at the level, within four binomial standard errors, at 10 seeds and level 0.05, whatever the
-    widths' correlation: E z = Qᵀ(m / m_p) = 0 whatever the pilot, so D² is Hotelling's T²."""
+    """An exact law (null set {0}, `coord.low_side` without a mix) fails the lack of fit at the level, within four
+    binomial standard errors, at 10 seeds and level 0.05, whatever the widths' correlation: E z = Qᵀ(m / v) = 0, so
+    D² is Hotelling's T²."""
     draws, level = 4000, 0.05
     ratios = np.asarray(_ratios(arch))
     law = np.sqrt(0.1 + 0.1 / ratios)
@@ -1447,9 +1441,7 @@ def test_coord_unmixed_low_side_is_hotellings_t2_at_its_level(arch, correlated):
     failed = 0
     for _ in range(draws):
         rms = law * (1 + rng.multivariate_normal(np.zeros(len(law)), cov, size=10))
-        pilot = law * (1 + rng.multivariate_normal(np.zeros(len(law)), cov, size=len(coord.pilot_seeds(len(law)))))
-        failed += coord.lack_of_fit(coord.low_side(0.0, 2, [0.5], ratios.tolist(), rms, None,
-                                                   _pilot_scale(pilot ** 2)), level)["D2_rejects"]
+        failed += coord.lack_of_fit(coord.low_side(0.0, 2, [0.5], ratios.tolist(), rms), level)["D2_rejects"]
     assert abs(failed / draws - level) <= 4 * math.sqrt(level * (1 - level) / draws)
 
 
@@ -1501,27 +1493,25 @@ def test_certified_threshold_is_at_least_the_exact_quantile(level, seeds):
 
 
 def test_coord_exact_law_rejects_on_its_exact_hotelling_statistic():
-    """An exact law is decided on Hotelling's T² at its exact complement (`coord.exact_hotelling`'s enclosure, against
-    `coord.certified_threshold`): RMS ~ n^-0.3 against RMS^2 = a + b / n at Llama's widths, 10 seeds, rejects, the
-    enclosure tight around the float statistic; a law that holds does not."""
+    """An exact law's float T² past the threshold is decided again in exact rationals (`coord.exact_hotelling`, against
+    `coord.certified_threshold`): RMS ~ n^-0.3 against RMS^2 = a + b / n at Llama's widths, 10 seeds, rejects with the
+    exact statistic, which matches the float one; a law that holds stays on the float accept path."""
     ratios = np.asarray(_ratios("llama"))
     rng = np.random.default_rng(9)
     noise = 1 + NOISE * rng.standard_normal((10, len(ratios)))
     fit = coord.low_side(0.0, 2, [0.5], ratios.tolist(), ratios ** -0.3 * noise)
     found = coord.lack_of_fit(fit, 0.05)
     statistic = 10 * np.asarray(fit["centre"]) @ np.linalg.solve(fit["cov"], fit["centre"])
-    low, high = coord.exact_hotelling(fit)
     assert found["D2_rejects"] and found["D2_reading"] == "Hotelling's T², exact"
-    assert low <= high < low * (1 + Fraction(1, 10 ** 60)) and float(low) == pytest.approx(statistic, rel=1e-9)
-    assert low > coord.certified_threshold(0.05, fit["p"], 10)
+    assert found["D2"] == pytest.approx(statistic, rel=1e-9) == float(coord.exact_hotelling(fit))
     held = coord.lack_of_fit(coord.low_side(0.0, 2, [0.5], ratios.tolist(), np.sqrt(0.1 + 0.1 / ratios) * noise), 0.05)
-    assert not held["D2_rejects"] and held["D2_reading"] == "Hotelling's T², exact"
+    assert not held["D2_rejects"] and held["D2_reading"] == "Hotelling's T²"
 
 
 def test_coord_exact_law_keeps_its_level_at_rounding_noise():
-    """Data on an exact law up to noise of a few ulps (RMS = 1 + 1 / (2r), every value and the law exact floats, a
-    pilot's normaliser fixed at the law; 100 seeds) reject at most at the level plus four binomial standard errors:
-    a float complement of the law's columns would leave a rounding bias in z's mean that such noise does not hide."""
+    """Data on an exact law up to noise of a few ulps (RMS = 1 + 1 / (2r), every value and the law exact floats; 100
+    seeds) reject at most at the level plus four binomial standard errors: a float complement of the law's columns
+    would leave a rounding bias in z's mean that such noise does not hide."""
     ratios = 2.0 ** np.arange(5)
     law = 1 + 0.5 / ratios
     rng = np.random.default_rng(0)
@@ -1529,7 +1519,7 @@ def test_coord_exact_law_keeps_its_level_at_rounding_noise():
     rejected = 0
     for _ in range(draws):
         rms = law + 2.0 ** -52 * np.round(3 * rng.standard_normal((100, len(ratios))))
-        fit = coord.low_side(0.0, 1, [1.0], ratios.tolist(), rms, None, {"mean": law.tolist()})
+        fit = coord.low_side(0.0, 1, [1.0], ratios.tolist(), rms)
         rejected += coord.lack_of_fit(fit, level)["D2_rejects"]
     assert rejected / draws <= level + 4 * math.sqrt(level * (1 - level) / draws)
 
@@ -1549,7 +1539,9 @@ def test_coord_low_side_needs_more_seeds_than_lack_of_fit_df(arch):
 @EACH_MODEL
 def test_coord_mixed_low_side_detects_the_decay_at_its_derived_count(arch):
     """At the count `seeds.seed_count` derives from a pilot of the in-family tie (2000 seeds: the formula, not the
-    3-seed plug-in), the gate fails the tie times n^-DECAY at least at POWER less four binomial standard errors."""
+    3-seed plug-in), the gate with the count's recorded functionals (`seeds.record`) fails the tie times n^-DECAY
+    at least at the count's decay power (`seeds.directional_power`, a lower bound) less four binomial standard
+    errors, and that power reaches POWER."""
     rng = np.random.default_rng(6)
     tie = _gram_mix(*MIXES["tie"])
     law = np.array([tie(r) for r in _ratios(arch)])
@@ -1560,8 +1552,9 @@ def test_coord_mixed_low_side_detects_the_decay_at_its_derived_count(arch):
     count, (effect,) = seed_count(coord.judge([row], 0), level)
     assert not effect["decay_unpowered"] and effect["decay_power"] >= coord.POWER
     draws = 2000
-    rate = _mixed_rates(arch, lambda r: tie(r) * r ** -coord.DECAY, count["n"], draws, rng, level)
-    assert rate >= coord.POWER - 4 * math.sqrt(coord.POWER * (1 - coord.POWER) / draws)
+    rate = _mixed_rates(arch, lambda r: tie(r) * r ** -coord.DECAY, count["n"], draws, rng, level,
+                        recorded=effect["recorded"])
+    assert rate >= effect["decay_power"] - 4 * math.sqrt(coord.POWER * (1 - coord.POWER) / draws)
 
 
 @pytest.mark.parametrize("rms, seeds", [(lambda r: r ** -0.3, 16), (lambda r: r ** -0.5, 3), (lambda r: r ** -0.5, 10),
@@ -1570,8 +1563,8 @@ def test_coord_mixed_low_side_detects_the_decay_at_its_derived_count(arch):
 @EACH_MODEL
 def test_coord_mixed_low_side_fails_an_update_vanishing_with_width(arch, rms, seeds):
     """A change vanishing with width fails the mixed row's law at each model's registered widths (fourth order at
-    Llama's six, third at DeepSeek's five): RMS ~ n^-0.3 (RMS^2 ~ n^-0.6, which the law cannot carry: the lack of fit,
-    normalised by a `coord.pilot_seeds` pilot) at 16 seeds (12 suffice at five widths, not at six); RMS ~
+    Llama's six, third at DeepSeek's five): RMS ~ n^-0.3 (RMS^2 ~ n^-0.6, which the law cannot carry: the lack of fit)
+    at 16 seeds (12 suffice at five widths, not at six); RMS ~
     n^-0.5 and RMS^2 ~ n^-2 are the law's own terms with a = 0, so the t-test fails them at 1 - level at 3 and 10
     seeds: within four binomial standard errors of it, or above."""
     draws = 2000
@@ -1696,7 +1689,7 @@ def test_coord_reads_an_exponent_without_a_finite_value_as_undetermined():
 def test_coord_fails_a_result_missing_an_arms_rows(tmp_path):
     criteria = coord.criteria
 
-    def without_engine_delta(arm, derivation, widths, rms, steps, scales=None):    # every row it keeps passes
+    def without_engine_delta(arm, derivation, widths, rms, steps, recorded=None):    # every row it keeps passes
         return [{**row, "undetermined": None, "reported": False, **_ON_THE_EXPONENT, "low_side": []}
                 for row in criteria(arm, derivation, widths, rms, steps)
                 if (arm, row["quantity"]) != ("engine", "delta")]
@@ -1710,7 +1703,7 @@ def test_coord_fails_a_result_missing_an_arms_rows(tmp_path):
 _CRITERIA = coord.criteria    # `_all_pass` replaces coord.criteria
 
 
-def _all_pass(arm, derivation, widths, rms, steps, scales=None):
+def _all_pass(arm, derivation, widths, rms, steps, recorded=None):
     return [{**row, "undetermined": None, "reported": False, **_ON_THE_EXPONENT, "low_side": []}
             for row in _CRITERIA(arm, derivation, widths, rms, steps)]
 
@@ -1723,19 +1716,19 @@ def _count_file(tmp_path, widths=(128, 256), steps=1, arch="llama", seeds=2, dev
     return path
 
 
-def test_coord_refuses_a_count_without_the_pilots_normaliser(tmp_path, capsys):
-    """The gate's lack-of-fit test is normalised by the pilot's per-width mean (`coord.low_side`): a count whose effect
-    records none is refused before anything runs; a fitted row the count has no normaliser for is undetermined."""
+def test_coord_refuses_a_count_without_its_low_side_records(tmp_path, capsys):
+    """A mix's lack-of-fit test runs on the count's recorded functionals (`seeds.record`): a count whose effect records
+    none is refused before anything runs; a fitted row the count has no record for is undetermined."""
     count = _count_file(tmp_path, effects=[{"arm": "engine", "quantity": "delta", "tensor": "x"}])
     with pytest.raises(SystemExit) as exit_info:
         _invoke_coord(tmp_path, "128,256", 1, ["--count", str(count)], WIDTHS=PAIR, STEPS=1, **_ALL_PASS)
-    assert exit_info.value.code == 2 and "records no pilot normaliser" in capsys.readouterr().err
+    assert exit_info.value.code == 2 and "records no functionals for some low-side fit" in capsys.readouterr().err
     derivation = _derivation("mup")[1]
     key = ("delta", "out.weight")
     rms = {width: {k: [1.0 + 0.005 * j for j in range(3)] for k in KEYS} for width in LLAMA_WIDTHS}
     rows = {(row["quantity"], row["tensor"]): row
             for row in coord.criteria("mup", derivation, list(LLAMA_WIDTHS), rms, coord.STEPS, {})}
-    assert rows[key]["undetermined"] == "the count's pilot has no normaliser for its low-side fit (`low_side`)"
+    assert rows[key]["undetermined"] == "the count has no record of its low-side fit (`seeds.record`)"
 
 
 _ALL_PASS = dict(ARMS=("engine",), criteria=_all_pass, engine_conformance=lambda cfg, **options: _CHECKS)
@@ -1782,7 +1775,7 @@ def test_coord_refuses_a_cpu_pilots_count_for_the_gate_but_runs_it_as_a_cpu_chec
 
 
 def test_coord_at_a_count_fails_when_a_check_fails(tmp_path):
-    def failing(arm, derivation, widths, rms, steps, scales=None):
+    def failing(arm, derivation, widths, rms, steps, recorded=None):
         return [{**row, "measured": 10.0} for row in _all_pass(arm, derivation, widths, rms, steps)]
 
     code, result = _run_coord(tmp_path, "128,256", 1, count=_count_file(tmp_path), WIDTHS=PAIR, STEPS=1,
@@ -2213,3 +2206,144 @@ def test_coord_refuses_a_checkpoint_of_another_run(tmp_path, capsys):
         _invoke_coord(tmp_path, "128,256", 1, ["--seeds", "3", *seeding])
     err = capsys.readouterr().err
     assert "'seeds': [1, 2]" in err and "'seeds': [1, 2, 3]" in err
+
+
+DOUBLINGS = [1, 2, 4, 8, 16, 32]    # the review's ratios: its float annihilator misses the constant by 2⁻⁵⁶..2⁻⁵⁴
+
+
+def _constant_null_fit(seed, shift=0.0, seeds=200):
+    """`coord.low_side` of RMS = 1 + ``shift`` (r / 32)² + 2⁻⁵² noise against RMS = a + b / r at DOUBLINGS (its
+    normaliser r⁰ = 1): ``shift`` 0 is an exact null (a constant lies in the law's span)."""
+    rng = np.random.default_rng(seed)
+    rms = 1 + shift * (np.asarray(DOUBLINGS) / 32.0) ** 2 + 2.0 ** -52 * rng.standard_normal((seeds, len(DOUBLINGS)))
+    return coord.low_side(0.0, 1, [1.0], DOUBLINGS, rms)
+
+
+def test_exact_hotelling_rejects_a_null_whose_noise_is_below_the_float_annihilators_error_at_its_level():
+    """A constant mean is in span(1, 1/r) exactly; at noise 2⁻⁵² and 200 seeds the float QR annihilator's error
+    (Mᵀ1 ≠ 0) gave noncentrality ~90, rejecting every draw. The GLS statistic needs no annihilator: over 40 draws it
+    rejects at most 6 times at level 0.05 (P(Bin(40, 0.05) ≥ 7) < 0.007)."""
+    found = [coord.lack_of_fit(_constant_null_fit(seed), 0.05) for seed in range(40)]
+    assert sum(f["D2_rejects"] for f in found) <= 6, [f["D2"] for f in found]
+
+
+def test_exact_hotelling_rejects_an_alternative_at_the_nulls_noise():
+    """The detector fires at that operating point: a 2⁻⁴⁶ quadratic bump (outside span(1, 1/r)) under the same 2⁻⁵²
+    noise and 200 seeds rejects in every draw, certified."""
+    for seed in range(5):
+        found = coord.lack_of_fit(_constant_null_fit(seed, shift=2.0 ** -46), 0.05)
+        assert found["D2_rejects"] and found["D2_reading"] == "Hotelling's T², exact", found
+
+
+@pytest.mark.parametrize("seeds", [40, len(DOUBLINGS) - 1])
+def test_exact_hotelling_is_hotellings_t2_on_an_exact_annihilator(seeds):
+    """On a bump outside span(1, 1/r), `coord.exact_hotelling` (its annihilator enclosed in intervals) is Hotelling's
+    T² of Bᵀy for an exact rational annihilator B of X = [1, 1/r] (row i: (1/r₁ − 1/r₂, 1/r₂ − 1/r₀, 1/r₀ − 1/r₁) on
+    widths i..i+2, BᵀX = 0 checked exactly), down to W − 1 seeds (one more than its W − 2 lack-of-fit df)."""
+    fit = _constant_null_fit(3, shift=2.0 ** -46, seeds=seeds)
+    r = [Fraction(x) for x in DOUBLINGS]
+    rows = []
+    for i in range(len(r) - 2):
+        row = [Fraction(0)] * len(r)
+        row[i], row[i + 1], row[i + 2] = 1 / r[i + 1] - 1 / r[i + 2], 1 / r[i + 2] - 1 / r[i], 1 / r[i] - 1 / r[i + 1]
+        assert sum(row) == 0 and sum(k / x for k, x in zip(row, r)) == 0
+        rows.append(row)
+    zs = [[sum(k * Fraction(y) for k, y in zip(row, seed)) for row in rows] for seed in fit["samples"]]
+    mean = [sum(z[j] for z in zs) / seeds for j in range(len(rows))]
+    cov = [[sum((z[i] - mean[i]) * (z[j] - mean[j]) for z in zs) / (seeds - 1) for j in range(len(rows))]
+           for i in range(len(rows))]
+    system = [row + [m] for row, m in zip(cov, mean)]
+    for i in range(len(system)):        # exact Gauss–Jordan on [S | z̄] (S positive definite)
+        system[i] = [x / system[i][i] for x in system[i]]
+        for other in range(len(system)):
+            if other != i:
+                system[other] = [x - system[other][i] * y for x, y in zip(system[other], system[i])]
+    reference = seeds * sum(m * row[-1] for m, row in zip(mean, system))
+    found = coord.exact_hotelling(fit)
+    assert found <= reference and float(found) == pytest.approx(float(reference), rel=1e-9)
+    assert coord.lack_of_fit(fit, 0.05)["D2_rejects"]
+
+
+def test_the_selector_pilot_and_gate_seed_ranges_are_disjoint():
+    """PROTOCOL 1a.1: the pilot that chose `coord.PILOT_SIZES` (from 10⁶), the confidence pilot the count is read from
+    (`--pilot`, from 2·10⁶, rows at the registered size and module_conformance) and the gate's 1..n (n < 10⁶) never
+    share a seed, at every model's registered widths: model construction reseeds the same init from a seed."""
+    assert (coord.SELECTOR_FIRST_SEED, coord.PILOT_FIRST_SEED) == (10 ** 6, 2 * 10 ** 6)
+    for arch, widths in coord.WIDTHS.items():
+        selector = coord.selector_seeds(len(widths))
+        pilot = set(coord.rows_pilot_seeds(arch, list(widths))) | set(coord.pilot_seeds(len(widths)))
+        assert selector == range(10 ** 6, 10 ** 6 + len(widths) + 1)
+        assert min(pilot) == 2 * 10 ** 6 and not set(selector) & pilot
+
+
+def test_coord_pilot_starts_at_two_million_and_the_selector_at_one_million(tmp_path):
+    """`--pilot` runs its rows and module_conformance from 2·10⁶; `--selector` runs `coord.selector_seeds` (rows and
+    module_conformance) from 10⁶, recorded as kind "selector" (no count is read from it: `seeds.py` wants a pilot)."""
+    seen = []
+
+    def conformance(cfg, **options):
+        seen.append(options)
+        return {"width": [Check("forward", "powered", 0.0, 0.1, 0.002, 3)]}
+
+    _, pilot = _run_coord(tmp_path / "pilot", "128,256", 1, None, ARMS=("engine",), pilot=True,
+                          engine_conformance=conformance)
+    code, out = _invoke_coord(tmp_path / "selector", "128,256", 1, ["--selector"], ARMS=("engine",),
+                              engine_conformance=conformance)
+    selector = json.loads(out.read_text())
+    assert pilot["seeds"] == list(range(2 * 10 ** 6, 2 * 10 ** 6 + 3))
+    assert selector["kind"] == "selector" and selector["seeds"] == list(range(10 ** 6, 10 ** 6 + 3)) and code == 0
+    assert [(o["seeds"], o["first_seed"]) for o in seen] == [(3, 2 * 10 ** 6), (3, 10 ** 6)]
+
+
+@pytest.mark.parametrize("flag", ["--pilot", "--selector"])
+def test_coord_refuses_a_selector_range_reaching_the_confidence_pilots(tmp_path, flag):
+    """The confidence pilot patched to start inside the selector's range (10⁶ + 2, the selector running 3 seeds at
+    two widths): both pilots are refused before any measurement."""
+    with pytest.raises(SystemExit) as exit_info:
+        _invoke_coord(tmp_path, "128,256", 1, [flag], PILOT_FIRST_SEED=10 ** 6 + 2, measure=_unreachable)
+    assert exit_info.value.code == 2 and not (tmp_path / "coord.json").exists()
+
+
+@pytest.mark.parametrize("level", [1e-7, 3e-7, 1.15e-4, 0.05])
+@pytest.mark.parametrize("p, seeds", [(1, 3), (2, 7), (4, 7), (4, 200), (3, 2400), (1, 20001)])
+def test_certified_threshold_is_an_outward_certified_hotelling_quantile(level, p, seeds):
+    """`coord.certified_threshold` is the shared outward-certified F quantile (`experiments.quantiles.f_isf`) times
+    Hotelling's p (n − 1) / (n − p): at least the exact quantile (60-digit mpmath reference) and within 10⁻⁹ of it."""
+    from experiments.quantiles import f_isf
+
+    found = coord.certified_threshold(level, p, seeds)
+    assert found == f_isf(level, p, seeds - p) * Fraction(p * (seeds - 1), seeds - p)
+    with mp.workdps(60):
+        d1, d2 = mp.mpf(p), mp.mpf(seeds - p)
+
+        def excess(t):
+            return mp.betainc(d2 / 2, d1 / 2, 0, d2 / (d2 + d1 * t), regularized=True) - mp.mpf(level)
+
+        guess = mp.mpf(float(stats.f.isf(level, p, seeds - p)))
+        exact = mp.findroot(excess, (guess * (1 - mp.mpf(10) ** -6), guess * (1 + mp.mpf(10) ** -6)),
+                            solver="anderson") * p * (seeds - 1) / (seeds - p)
+        value = mp.mpf(found.numerator) / found.denominator
+        assert exact <= value <= exact * (1 + mp.mpf(10) ** -9)
+
+
+CUBES = [1, 8, 64, 512]    # r^(-2/3) = 1, 1/4, 1/16, 1/64: a non-dyadic exponent whose terms floats hold exactly
+
+
+def _two_thirds_null(seed, floats=False):
+    """`coord.low_side` of 200 seeds of RMS = 2⁻²⁰ + r^(-2/3) (exactly on the law a + b r^(-2/3), power 1, drop 2/3)
+    times 1 + 2⁻⁵² noise at CUBES; ``floats``: its exponents read as their floats' binary values (the old record)."""
+    rng = np.random.default_rng(seed)
+    mean = 2.0 ** -20 + np.array([1, 1 / 4, 1 / 16, 1 / 64])
+    fit = coord.low_side(0, 1, [Fraction(2, 3)], CUBES, mean * (1 + 2.0 ** -52 * rng.standard_normal((200, 4))))
+    return fit | {"exponents": [str(Fraction(float(Fraction(x)))) for x in fit["exponents"]]} if floats else fit
+
+
+def test_low_side_records_its_exponents_exactly_so_the_certified_null_is_the_law():
+    """A gap of 2/3 is not dyadic: `coord.low_side` records the exponents as exact fractions ("-2/3"), so
+    `coord.exact_hotelling`'s X is the law and an exact null at noise 2⁻⁵² is rejected at most 6 times in 40 draws at
+    level 0.05 (P(Bin(40, 0.05) ≥ 7) < 0.007); read as floats (r^-0.666…63 misses r^(-2/3) by about one ulp at 512)
+    the same draws are rejected in at least 35."""
+    assert _two_thirds_null(0)["exponents"] == ["0", "-2/3"]
+    for floats, rejected in ((False, lambda k: k <= 6), (True, lambda k: k >= 35)):
+        found = [coord.lack_of_fit(_two_thirds_null(seed, floats), 0.05) for seed in range(40)]
+        assert rejected(sum(f["D2_rejects"] for f in found)), (floats, [f["D2"] for f in found])

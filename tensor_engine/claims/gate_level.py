@@ -16,7 +16,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Matrix")
 TWO_CONE_LEVEL = Claim(
     name="two_cone_level",
     used_by=("gate 1a.1's mixed-row rejection, `lack_of_fit` in experiments/release/coord.py (both signs certified by "
-             "`certified_distance` above `certified_threshold`)"),
+             "the count's recorded functionals or `certified_distance` above `certified_threshold`)"),
     statement=("A certified two-cone rejection has level at most eta. z: the seeds' mean coordinates, S their sample "
                "covariance (symmetric) with inverse Sinv (symmetric, positive semidefinite), K a cone holding the "
                "true mean mu (the PATH_MIX family). The gate rejects only when, for each sign sigma, some w polar to K "
@@ -71,15 +71,16 @@ CERTIFIED_DISTANCE = Claim(
 
 DRIFT_LEVEL = Claim(
     name="drift_level",
-    used_by=("gate 2.1's bounds, `optimum_drift` in experiments/verdicts.py (its shares `DRIFT_LEVELS` read slope, gap, "
-             "sign and joint)"),
+    used_by=("gate 2.1's bounds, `optimum_drift` and `argmin_reach` in experiments/verdicts.py (its shares "
+             "`DRIFT_LEVELS` read slope, gap, sign and joint)"),
     statement=("Gate 2.1's one-sided bound on theta = sum_k a_k m*_k has level at most slope + gap + sign + joint (= "
-               "LEVEL) under any divergence. Per width k with a_k != 0 (W' of them) the reach toward sign(a_k) is the "
-               "tighter of the t reach (its slope and gap tests: missing m*_k with probability at most (slope + gap) / "
-               "W') and the sign reach (at most sign / W', `sign_reach_level`): a_k reach_k >= min(a_k t_k, a_k s_k), "
-               "t_k the reach on the latent complete data where a loss is missing. The bound is sum_k a_k reach_k, or, "
-               "where every loss is finite, `joint_reach` over the box from each width's opposite grid end to its reach, "
-               "which is at least theta whenever every reach holds and the joint t (at joint) does not cut m*: the "
+               "LEVEL) under any divergence. Per width k with a_k != 0 (W' of them) reach_k toward sign(a_k) is the far end "
+               "of the m no test cuts, each slope and gap test a t where every seed observes its support, else "
+               "certified signs. t_k (s_k): below both m*_k and reach_k (in a_k's order) where a t (sign) test cuts "
+               "m*_k, else the farther of them; a t cuts it with probability at most (slope + gap) / W' (on the latent "
+               "complete data), a sign test at most sign / W' (`sign_reach_level`). Where neither cuts m*_k, reach_k "
+               "is past it, so a_k reach_k >= min(a_k t_k, a_k s_k) always. The bound is `joint_reach` over the box from each width's opposite grid end to "
+               "its reach, at least theta whenever every reach holds and the joint t (at joint) does not cut m*: the "
                "event J. Then the bound is below theta with probability at most the four shares' sum (each test's law: "
                "`assumptions.GAUSSIAN_DRIFT_SEEDS`). The other side is the same statement at -a."),
     terms=(),
@@ -135,7 +136,8 @@ PROJECTED_FORM = Claim(
 CERTIFIED_REJECTION_LEVEL = Claim(
     name="certified_rejection_level",
     used_by=("gate 1a.1's mixed-row rejection as `lack_of_fit` computes it in experiments/release/coord.py: per sign, "
-             "c = `polar`(M w), x_s = sign c.y_s, n `certified_distance` above `certified_threshold`"),
+             "c = `polar`(M w) (or the count's recorded c, `recorded_polar`: shift 0), x_s = sign c.y_s, n "
+             "`certified_distance` (`directional`) above `certified_threshold`"),
     statement=("The rejection exactly as coded has level at most eta. Seeds y_s (n >= 2, W widths), M (W x d) with its "
                "amplitude column e_W / v (v > 0), Z_s = M' y_s, zbar and S their mean and sample covariance (Sinv: S's "
                "inverse, symmetric positive semidefinite), the null cone K = M' hull(G) of the law's atoms G holding "
@@ -166,8 +168,9 @@ CERTIFIED_REJECTION_LEVEL = Claim(
 EXACT_LAW_LEVEL = Claim(
     name="exact_law_level",
     used_by="gate 1a.1's exact-law rejection, `lack_of_fit` / `exact_hotelling` in experiments/release/coord.py",
-    statement=("An exact law's rejection (K = {0}: the lower end of `exact_hotelling`'s enclosure of n zbar' S^-1 "
-               "zbar above `certified_threshold` >= q, z = C'y with C'X = 0 exactly for the law's columns X) has level "
+    statement=("An exact law's rejection (K = {0}: `exact_hotelling`'s lower bound on n zbar' S^-1 zbar above "
+               "`certified_threshold` >= q, z = B'y with B'X = 0 exactly for the law's columns X, B enclosed in "
+               "interval arithmetic; the float T^2 only accepts) has level "
                "at most eta given the Hotelling tail at the true mean 0 (`assumptions.GAUSSIAN_GATE_SEEDS`)."),
     terms=(),
     lean_identity=PROBABILITY + """
@@ -179,8 +182,8 @@ EXACT_LAW_LEVEL = Claim(
 
 SIGN_REACH_LEVEL = Claim(
     name="sign_reach_level",
-    used_by=("`sign_reach` in experiments/verdicts.py: a null point is cut by its slope test or one of its g gap tests "
-             "(counts `sign_count` at level / 2 and level / (2 g))"),
+    used_by=("`argmin_reach`'s sign tests in experiments/verdicts.py: a null point is cut by its slope test or one of "
+             "its g gap tests (counts `sign_count` at level / 2 and level / (2 g))"),
     statement=("A sign reach cuts a null point with probability at most the sum of its tests' levels: tests j (the "
                "slope and the g gaps), each count at most the number of its independent events of probability <= 1/2 "
                "(`sign_tail_domination`), its threshold k_j with b_n(k_j) <= l_j (`sign_count`); then some test "

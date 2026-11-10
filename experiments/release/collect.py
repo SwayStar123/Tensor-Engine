@@ -298,8 +298,8 @@ def _seed_curves(runs, arch, arm, compared):
     """One arm's gate-2.1 input over W's widths: per width (seed 1's grid, its extension included, cut to the finite
     block around its best point (`sweep.finite_block`); the compared seeds' losses there, a diverged run's inf passed
     through as missing). ValueError (naming the curve) when a width with every compared loss finite has no interior
-    minimum of its seed-mean spline (`verdicts.point_optimum`), a known failure that beats missing runs elsewhere; else
-    Pending (the first width's) while runs are missing."""
+    minimum of its seed-mean interpolant (`verdicts.point_optimum`), a known failure that beats missing runs elsewhere;
+    else Pending (the first width's) while runs are missing."""
     curves, pending = [], []
     for width in sweep.PROTOCOL["widths"]:
         name = f"{arch} {arm} W d{width}"
@@ -336,13 +336,13 @@ def _seed_curves(runs, arch, arm, compared):
 def _arm21(runs, arch, arm):
     """One arm's gate-2.1 decision as (status, note, `verdicts.optimum_drift`'s record or None): the compared seeds
     (`sweep.w_compared_seeds`) on each W width's seed-1 block (`_seed_curves`; a compared seed's divergence there is a
-    missing loss, a complete width whose seed-mean spline has no interior minimum fails); the Engine's drift slope shown within
-    ±τ, SP's below 0 (`verdicts.optimum_drift`: per-width t and sign argmin reaches and the joint t over
-    widths, exact, PROTOCOL 2.1)."""
+    missing loss, a complete width whose seed-mean interpolant has no interior minimum fails); the Engine's drift slope
+    shown within ±τ, SP's below 0 (`verdicts.optimum_drift`: per-width t and sign argmin reaches and the joint t over
+    widths, a test reading a missing loss by certified signs, exact, PROTOCOL 2.1)."""
     tau = analyze.drift_tolerance(arch)
     try:
-        found = verdicts.optimum_drift(_seed_curves(runs, arch, arm, sweep.w_compared_seeds()),
-                                       [math.log2(width) for width in sweep.PROTOCOL["widths"]], tau)
+        curves = _seed_curves(runs, arch, arm, sweep.w_compared_seeds())
+        found = verdicts.optimum_drift(curves, [math.log2(width) for width in sweep.PROTOCOL["widths"]], tau)
     except analyze.Pending as error:
         return "MISSING", str(error), None
     except ValueError as error:
@@ -351,7 +351,8 @@ def _arm21(runs, arch, arm):
     slope = "undetermined" if found["slope"] is None else f"{found['slope']:+.3g}"
     note = f"{arch} {arm}: slope {slope} in [{low:+.3g}, {high:+.3g}]"
     note += f", τ {tau:.3g}" if arm == "engine" else ""
-    note += " (a compared run diverged: sign reaches alone at its width)" if found["t_bounds"] is None else ""
+    diverged = not all(math.isfinite(loss) for _, table in curves for row in table for loss in row)
+    note += " (a compared run diverged: the tests reading its loss use certified signs)" if diverged else ""
     note += f"; level resting on {GAUSSIAN_DRIFT_SEEDS.name} (`assumptions.GAUSSIAN_DRIFT_SEEDS`)"
     return ("PASS" if found["fixed" if arm == "engine" else "falls"] else "FAIL"), note, found
 
@@ -506,8 +507,8 @@ def _stage2(runs, root):
         (
             "2.1 engine optimum fixed",
             "Engine's optimum slope within ±τ per doubling (TOST 0.05), SP's below 0 (one-sided 0.05); seeds "
-            f"2..{sweep.w_compared_seeds()[-1]} on seed 1's grid, bounds on the slope of their expected-loss splines' "
-            "argmins (Bonferroni argmin reaches, exact; PROTOCOL 2.1)" + gate21_detail,
+            f"2..{sweep.w_compared_seeds()[-1]} on seed 1's grid, bounds on the slope of their expected-loss "
+            "interpolants' argmins (argmin reaches and the joint t, exact; PROTOCOL 2.1)" + gate21_detail,
             gate21,
         ),
         ("2.2 parity", "parity test loss below GPT-2 reference" + parity_detail, parity),

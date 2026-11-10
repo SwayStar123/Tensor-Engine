@@ -2,10 +2,29 @@
 - **The gates' levels in Lean (task 107 goal 1, 2026-11-10).** On task 104's gates: 1a.1's certified two-cone
   rejection (`two_cone_level`, `polar_shift`, `certified_distance_formula`) and 2.1's drift bounds under any divergence
   (`drift_level`, `sign_tail_domination`), each given its Gaussian law as a stated assumption the reports print.
+- **P40 / P41 acted on (task 114b, 2026-11-10).** `tested-use noncancellation`'s universal reading was false
+  (Pr(y=0)=1/2): restated as the root second moment and a fixed probability under named hypotheses. Covariance P_eff
+  is a sign update's only for Gaussian coordinates (tanh, ReLU, GELU err both ways and in sign). Attainment,
+  damping-floor and rank-window texts sharpened. Lean areas StepShare (5) and SignStein (8), cited as special cases.
+- **Lean build cache on R2 (task 109, 2026-11-09).** `tools/lean_cache.py build` shares Lake's
+  artifact cache module by module through a private bucket (signing proxy for `lake cache get`, SigV4 uploads, 30-day
+  gc); the git-branch store is gone. Fresh VM to full build 4181 s -> 248-333 s, to a one-leaf check 689 s -> 79 s.
+- **Fast tier −28 to −37 % (task 103, 2026-11-10: 39:05 -> 24:44, 51:58 -> 36:48 on a slower host).** Two process-wide
+  leaks: fx's autowrap marks made every recompile register its globals in fx's patch table, so each later trace
+  patched them all (a trace after `test_routing` cost 4x; `frontend._unregistered`), and experiments' `main` left
+  torch at 2 threads (conftest restores each test's count). After each module, survivors are frozen out of GC. Engine:
+  step results reused across restarted share iterations, one rule memo scope per `derive_for`, `onset.orders`' shared
+  start, frontend graph-check and trace overhead; tools: test_select / claim_readers parse once per file; verdicts'
+  scipy.special power; per-class file times for the scheduler; within-file repeated derivations shared. DeepSeek V4
+  replica mhc cases (Adam, dual, hyperp) to slow: `test_mhc_depth` traces V4's own mHC block (fused gate and mixing
+  projection, MLP body) under every frontier optimizer; the replica's attention and MoE bodies stay covered fast by
+  the Muon case only. Exact-LP layer, atlas affine sums, release-gate statistics (cached t quantiles, `argmin_reach`
+  reuse, a BVLS bound screen) with identical results. Derivation golden byte-identical.
 - **Exact gate nulls (task 104, 2026-11-09).** Gate 1a.1: P37's two-cone lack-of-fit test against the exact path-mix
-  cone, certified rejections, power rule re-derived; registered pilots minimise pilot + count (Llama 7 + 274 → 24 +
-  56, DeepSeek 2800 + 17419 → 2313 + 7916).
-  Gate 2.1: a divergence-valid drift gate (P38's certified signs on the reach tests, OR-ed with the t reach); the interim
+  cone, certified rejections, power rule re-derived; registered pilots minimise pilot + count (Llama 7 + 274 → 40 +
+  68, DeepSeek 2800 + 17419 → 22364 + 8415).
+  Gate 2.1: a divergence-valid drift gate on a local C⁰ estimand (t where a test's support is observed, P38's
+  certified signs elsewhere) with a joint t across widths (cubic 0.95 at 21 seeds, was 39; mnar 31, was refused); the interim
   refusal removed. P37 / P38 checked (`experiments/p37_checks.py`, `p38_checks.py`); findings 2026-11-09.
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,

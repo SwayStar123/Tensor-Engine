@@ -8,28 +8,29 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 ## Now: the library path and the release
 
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
-  - Llama: registered 24-seed pilot minimising pilot + count (expected count 56, total 80). → PROTOCOL change log
+  - Llama: registered 40-seed pilot (planned count 68, total 108). → PROTOCOL change log
     2026-11-10 (pilot size)
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its coord run stops at SP
     (`solve.Unsettled`, task 102); its decoder stream cannot be shown free of a slow decay; its straddling decay rows
-    get a registered 2313-seed pilot (expected count 7916, ≈ 0.36 GPU-h with the gate; PROTOCOL change log 2026-11-10,
+    get a registered 22364-seed pilot (expected count 8415, ≈ 1.1 GPU-h with the gate; set by Engine keymask_1's decayed
+    mean ≈ 0.02 per seed inside K: resolving it is the registered rule, the user's to revisit; PROTOCOL change log 2026-11-10,
     pilot size); its conformance count needs a pilot in more than 15 GB. P37's Gram restriction (Lemma 13,
     implied by PATH_MIX) would shrink K further (an SDP per β), not implemented.
-  - Gate 2.1 (task 96, PROTOCOL "Gate 2.1, size and power"): 16 compared seeds registered (user, 2026-11-09; drift-0
-    power 0.12–0.36 on the synthetic laws); divergence-valid (task 104) but ≈ 0 power where a compared run diverges
-    inside the block: the global spline makes one missing loss uncertify its seed; power there needs a local estimand
-    or certified bounds on diverged losses (P38 §3). P38's joint sign-flip refinement gains nothing here (p38_checks).
-    A test using the widths' joint law instead of Bonferroni would need fewer seeds. It tests the spline argmin's
-    drift, the true argmin's only up to unbounded interpolation errors; the toy optimum drift's open items (findings
-    2026-11-07).
+  - Gate 2.1 (PROTOCOL "Gate 2.1, size and power"): 16 compared seeds registered (user, 2026-11-09); local C⁰
+    estimand and a joint t across widths (task 104): 0.95 drift-0 power at 11 (toy) / 21 / 23 / 31 (mnar) / 42
+    (double well) / 58 (diverge) seeds. Open, P50 (`results/pro_prompts/`): an interpolant with C⁰ locality and the
+    not-a-knot spline's accuracy (the double well and the toy's widths 64 / 128 read 1.5–3× worse); the best exact cut
+    at a masked grid end (signs need k + m); a test within 1 + o(1) of the delta-method oracle. The joint t is conservative
+    at a dropped end and at a knot (a box bounds both terms / pieces; split the box there: power only). P38's joint sign-flip
+    refinement gains nothing here (p38_checks). It tests the interpolant's argmin drift, the true argmin's only up to
+    unbounded interpolation errors; the toy optimum drift's open items (findings 2026-11-07).
     `hf_transfer` / `hdit_transfer` / HDiT JUPITER: no drift decision (never PASS; fail only when undetermined) until a
     registered design runs compared seeds on seed 1's whole window at a count with power (their change logs
     2026-11-08). Gate 1a.1: PATH_MIX's path count N would shrink K by 1 − 1/N if stated
     for multi-claim rows.
   - Gate levels in Lean (task 107, on task 104's gates): proved given the Gaussian laws (`assumptions.GAUSSIAN_GATE_SEEDS`
-    / `GAUSSIAN_DRIFT_SEEDS`, hypotheses). Open: `certified_threshold` ≥ the Hotelling quantile is mpmath at 50 digits,
-    not interval-certified; `polar_support`'s, `exact_hotelling`'s and the t cuts' interval bounds are Python only;
-    the seed count's mix power is a lower bound (undecided draws count as accepted); `law_fit` floats the drops' gaps.
+    / `GAUSSIAN_DRIFT_SEEDS`, hypotheses). Open: `polar_support`'s, `exact_hotelling`'s,
+    `experiments.quantiles`' and the t cuts' interval bounds are Python only; `law_fit` floats the drops' gaps.
   - Seed-noise cut (task 94, findings 2026-11-07): P28 Thm 21's ratio-free test needs verified evaluation of its pencil
     (no certified decision
     in floating point, not in the code); P28's optimal couplings (Thms 7–8), Stein controls (Thm 25) and multilevel
@@ -78,8 +79,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   input, so `Reshape.axis_links` refuses every 2-D conv to token front-end (hf_vit, timm-ViT, the UNet; out of the
   limit's reach before too): record a spatial linear's executed layout (`Linear.output_layout`).
   → `research/tp_calculator.md` "The limit as the reference"
-- **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 89 on this box: fast 27 min); `_couplings` (54 % of
-  derive), then the fuzzer calibrations and torch statistics. → `research/engine_speed.md`
+- **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 103: fast tier −28 to −37 % against master on two
+  4-core hosts, 39:05 -> 24:44 and 51:58 -> 36:48; #148's release-gate Monte Carlo adds ~13 CPU-min at its counts);
+  `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;
+  `tests/file_times.json`'s slow / lean classes are estimates until a complete `--write-file-times` run.
+  → `research/engine_speed.md`
 - **(C) Attention's score-scale floor.** q, k, v of one input read o ~ max(T^-β/2, sd(z)·rank^-½) v; attend reads
   Θ(1) (`Dependence.across`), exact along seq at a fixed width, an over-estimate below the crossover and on joint rays
   seq ~ d (the ids issue; strict xfails), and wherever the derived logits shrink (the logits issue). Its rule needs the
@@ -174,7 +178,13 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   practical η₀, today ≈ 2⁻⁵³¹³), uniqueness / certification (7.5), first-step constants.
 - **P0.8.1–8.4 Engine–formalization gap.** Coverage, one source (43 of 43 kinds generated; Python-only parts left),
   statement review per round, map follow-ups.
+- **P40 / P41 open parts (task 114b).** Measure-theoretic: fixed-P entry-share convergence, Gaussian ReLU F(0), the
+  small-ball transfer bounds, the scalar sign response (1) with its log-concave constants and the kernel criterion,
+  tanh / GELU asymptotics. Discharge needs graph-decided fan-in independence, conditional symmetry and fixed κ, C.
 - **Lean refactors.** Helper duplicates, TorchLean / FloatLib. → `formalization.md` "Open Lean refactors and tooling"
+- **Lean build tooling (task 109 leftovers).** A plain `lake build` does not upload (only `lean_cache.py build`
+  does); `lean_cache.py` has not run on Windows (needs `R2_*` there; the lock and `.cmd` paths are untested); every warm build
+  re-reads 2,408 module objects (~40 s).
 
 ## Later
 

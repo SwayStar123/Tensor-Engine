@@ -1,4 +1,4 @@
-# An exact equivalence test for a slope of spline argmins when some Gaussian losses are missing not at random
+# An exact equivalence test for a slope of interpolant argmins when some Gaussian losses are missing not at random
 
 Please give complete proofs or explicit counterexamples. Label each part PROVED, REFUTED (with the counterexample), or
 OPEN (with what you could show). State every extra hypothesis you need. Every level claim must be exact in finite
@@ -11,9 +11,10 @@ A hyperparameter-transfer release gate must show that the optimal log learning r
 |θ| < τ, θ the OLS slope over log₂ width of the per-width argmins. Each compared seed costs a full training sweep at
 every width and learning rate, so the number of seeds the gate needs for power 0.95 at θ = 0 is the release's cost
 driver. Two defects remain. (A) A run that diverges leaves its loss missing, and divergence happens at the high-lr end
-and may depend on the loss itself; one missing loss currently removes its seed from every t test at its width, and in
-practice fails the gate. (B) Without divergence the gate's size is ≈ 0.000 against its level 0.05: Bonferroni over
-widths and tests is very conservative. The end goal is the test below, or a proof that it cannot exist with the
+and may depend on the loss itself. With a local interpolant (shipped, below) a missing loss now costs only the tests
+that read it, but the pieces next to the diverged end can only be cut by certified signs, and the local interpolant's
+kinks bias its argmin. (B) Without divergence the gate's size is ≈ 0.004 against its level 0.05: the union bound over
+the per-width tests and the joint t is conservative. The end goal is the test below, or a proof that it cannot exist with the
 weakest condition under which it does.
 
 ## Setting
@@ -30,11 +31,14 @@ weakest condition under which it does.
   latent value is a modelling counterfactual; see question A2). In the calibration laws divergence hits only the top
   grid point(s) of a width: each run at the top point independently with probability 0.15 ("diverge"), or exactly
   when its latent loss exceeds its mean by 1.645 sd ("mnar").
-- Estimand: per width, S_k(x; μ) the not-a-knot cubic spline through (x_{k,g}, μ_{k,g}); m*_k a global argmin of S_k
-  over [x_{k,1}, x_{k,G_k}] (any tie rule); θ = Σ_k a_k m*_k. The gate declares "fixed" (θ ∈ (−τ, τ), TOST, τ = 0.125)
+- Estimand (shipped): per width, S_k(x; μ) the local C⁰ piecewise cubic through (x_{k,g}, μ_{k,g}): on
+  [x_{k,j}, x_{k,j+1}] the cubic through the four points j−1..j+2 (shifted inside the grid); m*_k a global argmin of
+  S_k over [x_{k,1}, x_{k,G_k}] (any tie rule); θ = Σ_k a_k m*_k. It reproduces cubics; it is kinked at the knots.
+  (Before: the not-a-knot spline, global, so one missing loss touched every test of its seed.) The gate declares "fixed" (θ ∈ (−τ, τ), TOST, τ = 0.125)
   and, for the other arm, "falls" (θ < 0), each one-sided at α = 0.05.
-- Seed s's spline through its own losses at width k is S_{s,k}; S'_{s,k}(m) and S_{s,k}(m) − Y_{s,k,g} are linear in
-  Y_s, so Gaussian with means S'_k(m; μ) and S_k(m; μ) − μ_{k,g}.
+- Seed s's interpolant through its own losses at width k is S_{s,k}; S'_{s,k}(m) (on a piece; at a knot one-sided)
+  and S_{s,k}(m) − Y_{s,k,g} are linear in Y_s and read at most five grid points (the test's support), so Gaussian
+  with means S'_k(m; μ) and S_k(m; μ) − μ_{k,g}.
 
 ## Given (you may use)
 
@@ -59,34 +63,37 @@ From an earlier answer (P38), proved:
 From P37, proved: Theorem 9: for centred Gaussian vectors Z_s ∈ ℝ^p with positive definite covariance and n > p + 1,
 n Z̄ᵀ Ŝ⁻¹ Z̄ is Hotelling, ≤ q = p(n−1)/(n−p) F⁻¹_{p,n−p}(1 − η) with probability ≥ 1 − η.
 
-## The current gates and what they measure
+## The current gate and what it measures
 
-Gate "box" (shipped before this prompt): per width and side, the reach r_k is the farthest m from the opposite grid
-end surviving one-sided t's on per-seed splines (slope ±S'(m) > 0 at α/(2W), each gap S(m) − S(x_g) > 0 at
-α/(2GW), α = 0.045, run only where every loss of the width is finite) or certified sign tests (Lemma 4, α = 0.005; a
-seed with any missing loss at the width is not counted, as the spline is global). U = Σ a_k r_k(sign a_k) < τ and
-L = Σ a_k r_k(−sign a_k) > −τ pass. Level ≤ 0.05 by a union bound.
-
-Gate "joint" (shipped with this prompt): the per-width t's at slope 0.006 and gaps 0.024 (over W, and G), signs at
-0.005, plus one joint t at 0.015: at a candidate m = (m_k), T_s(m) = Σ_k σ a_k S'_{s,k}(m_k) (σ = ±1 the side; a
-width's term dropped where m_k is its grid end opposite sign(σ a_k)), iid N(ν(m), v(m)) with ν(m*) ≤ 0; the bound is
-the sup of σ Σ a_k m_k over the box from each width's opposite end to its reach minus the m the joint t rejects
-(certified branch and bound). Only where every loss is finite. Level ≤ 0.05 per side.
+Shipped (`experiments/verdicts.py`, `optimum_drift`): per width and side, the reach r_k is the farthest m from the
+opposite grid end surviving the per-m tests slope ±S'(m) > 0 and gap S(m) − S(x_g) > 0. Each test is a one-sided t on
+all n seeds (slope 0.006/W, gaps 0.024/(WG)) where every seed has every loss of its support, and in any case a certified
+sign test (P38 Lemma 4, 0.005/W split as before; a seed counts only if its support is observed; denominator n). A knot
+is kept if either adjacent piece keeps it (the piece before it, toward the reach's direction, has mean slope ≤ 0 at a
+kinked minimum). Then one joint t at 0.015: at a candidate m = (m_k), T_s(m) = Σ_k σ a_k S'_{s,k}(m_k) (σ = ±1 the
+side, a width's term dropped at its grid end opposite sign(σ a_k)), run only on boxes whose pieces' slope supports are
+observed in every seed; the bound is the sup of σ Σ a_k m_k over the box from each width's opposite end to its reach
+minus the m the joint t certifiably rejects (branch and bound). Level ≤ 0.05 per side by a union bound under any mask.
 
 Measured (1000 draws per cell, Monte Carlo se 0.0069 at 0.05; size: pass rate at θ = ±τ, and of "falls" at θ = 0;
-power: pass at θ = 0; 2 / 3 / 4 / 8 / 16 / 32 / 64 compared seeds; the seed count for 0.95):
+power: pass at θ = 0; 2 / 3 / 4 / 8 / 16 / 32 / 64 compared seeds; the seed count for 0.95). "box": the not-a-knot
+Bonferroni gate before the joint t; "joint": not-a-knot with the joint t; "local": shipped.
 
-| law | box: size max (+τ / −τ / falls) | box: drift-0 pass | box: 0.95 at | joint: size max (+τ / −τ / falls) | joint: drift-0 pass | joint: 0.95 at |
-|---|---|---|---|---|---|---|
-| toy (CPU Llama, 3 widths, measured covariance) | 0.000 / 0.000 / 0.001 | 0.00 / 0.00 / 0.02 / 0.79 / 1.00 / 1.00 / 1.00 | 11 | 0.002 / 0.000 / 0.002 | 0.00 / 0.00 / 0.01 / 0.80 / 1.00 / 1.00 / 1.00 | 11 |
-| cubic | 0.000 / 0.000 / 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.12 / 0.84 / 1.00 | 39 | 0.003 / 0.001 / 0.002 | 0.00 / 0.00 / 0.00 / 0.03 / 0.60 / 0.99 / 1.00 | 26 |
-| quartic (double well) | 0.000 / 0.000 / 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.36 / 0.98 / 1.00 | 28 | 0.002 / 0.002 / 0.003 | 0.00 / 0.00 / 0.00 / 0.01 / 0.42 / 0.98 / 1.00 | 30 |
-| edge (seed 1's best on the grid edge) | 0.000 / 0.000 / 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.12 / 0.94 / 1.00 | 34 | 0.003 / 0.007 / 0.003 | 0.00 / 0.00 / 0.00 / 0.01 / 0.57 / 0.99 / 1.00 | 24 |
-| diverge | 0.000 / 0.000 / 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 / 0.01 / 0.06 | > 256 | 0.000 / 0.000 / 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.01 / 0.01 / 0.05 | > 256 |
-| mnar | 0.000 / 0.000 / 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.01 / 0.04 / 0.22 | 123 | 0.000 / 0.000 / 0.000 | 0.00 / 0.00 / 0.00 / 0.01 / 0.05 / 0.02 / 0.21 | 128 |
+| law | box: drift-0 pass / 0.95 at | joint: drift-0 pass / 0.95 at | local (shipped): size max (+τ / −τ / falls) | local: drift-0 pass | local: 0.95 at |
+|---|---|---|---|---|---|
+| toy (CPU Llama, 3 widths, measured covariance) | 0.00 / 0.00 / 0.02 / 0.79 / 1.00 / 1.00 / 1.00; 11 | 0.00 / 0.00 / 0.01 / 0.80 / 1.00 / 1.00 / 1.00; 11 | 0.001 / 0.000 / 0.002 | 0.00 / 0.00 / 0.02 / 0.80 / 1.00 / 1.00 / 1.00 | 11 |
+| cubic | 0.00 / 0.00 / 0.00 / 0.00 / 0.12 / 0.84 / 1.00; 39 | 0.00 / 0.00 / 0.00 / 0.03 / 0.60 / 0.99 / 1.00; 26 | 0.004 / 0.002 / 0.000 | 0.00 / 0.00 / 0.00 / 0.04 / 0.79 / 1.00 / 1.00 | 21 |
+| quartic (double well; local: wells placed by their own argmins, estimand θ ±0.150 at the ±τ laws) | 0.00 / 0.00 / 0.00 / 0.00 / 0.36 / 0.98 / 1.00; 28 | 0.00 / 0.00 / 0.00 / 0.01 / 0.42 / 0.98 / 1.00; 30 | 0.000 / 0.000 / 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.03 / 0.74 / 1.00 | 42 |
+| edge (seed 1's best on the grid edge) | 0.00 / 0.00 / 0.00 / 0.00 / 0.12 / 0.94 / 1.00; 34 | 0.00 / 0.00 / 0.00 / 0.01 / 0.57 / 0.99 / 1.00; 24 | 0.003 / 0.007 / 0.003 | 0.00 / 0.00 / 0.00 / 0.02 / 0.68 / 1.00 / 1.00 | 23 |
+| diverge | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 / 0.01 / 0.06; > 256 | 0.00 / 0.00 / 0.00 / 0.00 / 0.01 / 0.01 / 0.05; > 256 | 0.004 / 0.002 / 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.01 / 0.36 / 0.98 | 58 [58, 60] |
+| mnar | 0.00 / 0.00 / 0.00 / 0.00 / 0.01 / 0.04 / 0.22; 123 | 0.00 / 0.00 / 0.00 / 0.01 / 0.05 / 0.02 / 0.21; 128 | 0.004 / 0.002 / 0.000 | 0.00 / 0.00 / 0.00 / 0.01 / 0.19 / 0.97 / 1.00 | 31 |
 
-A prototype of question A's local estimand (below; box gate only, no joint): drift-0 pass on "diverge" 0.00 / 0.37 /
-0.98 at 16 / 32 / 64 seeds (60 draws each; the global spline: 0.00 / 0.00 / 0.07), "mnar" 0.65 at 32 (global 0.02).
+Interpolation error of the argmin against a smooth curve (max over 41 sub-grid shifts |d| ≤ h/2 of the curve read at
+the grid; octaves): not-a-knot / C⁰ local: CPU toy widths 32, 64, 128 0.074 / 0.076, 0.040 / 0.059, 0.015 / 0.028 (natural-spline curves through its seed means); double well 0.029 / 0.097; 1 + 2u² + cu³ + 0.3u⁴ 0.001 / 0.018. The C⁰ interpolant's argmin jumps across a knot where the two adjacent cubics' slopes
+there have opposite signs the wrong way round (on the double well at a knot: from 0.40 to 0.61 as the curve shifts
+by 0.05), so it cannot express a smooth drift there; a C¹ Hermite interpolant with 5-point slopes has the not-a-knot
+spline's accuracy (0.010 on the double well) but reads the top point from the middle piece on, and its divergence
+power is lost (box prototype at 64 seeds on "diverge": 0.17, C⁰ 0.98, not-a-knot 0.07).
 
 ## The end goal
 
@@ -97,17 +104,16 @@ is at least that of the best exact no-divergence test (question B) at ⌈n(1 −
 
 ## Questions
 
-A1. (Estimand.) P38's Counterexample 1 shows the not-a-knot argmin is unidentified when the top point is missing in
-    every seed. Replace S_k by the local C⁰ piecewise cubic L_k: on [x_{k,j}, x_{k,j+1}] the cubic interpolating the
-    four points j−1..j+2 (shifted to stay inside the grid). It reproduces cubics, its argmin on the CPU toy curves is
-    as close to a smooth curve's as not-a-knot's (max 0.0735 vs 0.0736 octave over sub-grid shifts of their natural-spline curves), and m ↦ L'(m),
-    L(m) − y_g read at most five grid points. Prove that per-m tests whose support has no missing value in any seed are
-    exact t tests on all n seeds, that tests on the left and right pieces at a knot can be combined so the kink keeps
-    its level (use the left derivative toward +, the right toward −), and that the joint t over widths stays exact when
-    restricted to the m whose supports are complete. Then: under a mask confined to the top point, the reach toward the
-    top must be cut in the top two pieces by tests that see the missing point; prove the best exact cut there is the
-    sign count k + m (Theorem 8), or give a better exact test (e.g. a trimmed or rank statistic calibrated by its
-    pivotal Gaussian law) with its power against the t.
+A1. (Estimand, top end.) Shipped and proved (report of P50's implementation): tests whose support is observed in
+    every seed are exact t's on all n seeds (completion lifting, the observed contrast equals the latent one); at a
+    knot the reach keeps m* through the piece before it, whose one-sided slope at a minimum has mean ≤ 0; the joint t
+    restricted to boxes with observed supports stays exact. Open: (i) under a mask confined to the top point the top
+    two pieces can be cut only by tests that read it; prove the best exact cut there is the sign count k + m
+    (Theorem 8), or give a better exact test (e.g. a trimmed or rank statistic calibrated by its pivotal Gaussian law)
+    with its power against the t. (ii) Give a local interpolant with the C⁰ one's locality (a value and slope at m
+    reading at most four points, cubics reproduced) whose argmin is continuous under shifts and whose argmin error on
+    smooth curves is within a constant of the not-a-knot spline's, or prove none exists (the C⁰ one's error on the
+    double well is 0.097 octave against 0.029).
 A2. (Completions.) Which observable, registered per-run outcome would bound a diverged run's latent final loss by
     construction (for example: the loss is defined as the final loss of a run restarted from its last finite checkpoint
     at a registered lower lr; or the latent loss is declared ≥ the run's last logged finite training loss), and for
@@ -123,4 +129,4 @@ B1. (No divergence.) The joint t uses fixed weights a_k, so where the curvatures
 B2. (Joint vs Bonferroni.) Quantify, for W = 4 and n = 16, how much of the level 0.05 the best exact construction can
     spend on the single direction a: prove an upper bound on its power at θ = 0 for the "cubic" law
     (1 + 2u² + c_k u³, c = (0.8, 0, −0.8, 0.4), iid noise sd 0.3 per run plus a per-seed tilt sd 0.1 per octave common to
-    all widths), so we know how far the joint gate (power 0.60 at 16 seeds) is from optimal.
+    all widths), so we know how far the shipped gate (power 0.79 at 16 seeds) is from optimal.

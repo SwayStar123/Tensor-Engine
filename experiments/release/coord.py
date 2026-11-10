@@ -25,8 +25,9 @@ from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.frontend import _symbolic_trace
 from tensor_engine.validate import (STACK_RATIOS, Check, HeldSelection, UnsupportedMeasurementError, _change,
                                     _ModuleRecorder, _node_positions, _ratios, _recorded_values, _rms,
-                                    _structural_position, compare, gate, held_reading, n_tests)
+                                    _structural_position, compare, gate, held_reading, n_tests, t_isf)
 
+from ..quantiles import f_isf, iv_precision
 from .arms import TRACE_BATCH, _builders, _engine_key, build, engine_conformance, predicted
 from .config import RunConfig
 from .train import _sync, _write_durable, git_commit, git_edits, training_loss
@@ -47,11 +48,15 @@ ERROR_RATE = 0.05
 # CPU check, not the gate
 WIDTHS = {"llama": (128, 256, 512, 1024, 2048, 4096), "deepseek": (128, 256, 512, 1024, 2048)}
 STEPS = 10    # PROTOCOL 1a.1
-PILOT_FIRST_SEED = 10 ** 6    # PROTOCOL 1a.1: the pilot's first seed (`pilot_seeds`); `main` keeps the gate's 1..n below
+# PROTOCOL 1a.1: disjoint seed ranges (model construction reseeds the same init from a seed; `main` refuses runs where
+# they meet): the gate's 1..n below SELECTOR_FIRST_SEED, the pilot that chose PILOT_SIZES from it (`selector_seeds`,
+# `--selector`), the confidence pilot the count is read from at PILOT_FIRST_SEED (`--pilot`)
+SELECTOR_FIRST_SEED = 10 ** 6
+PILOT_FIRST_SEED = 2 * 10 ** 6
 # PROTOCOL 1a.1, per model at its registered widths: the rows' pilot size (`rows_pilot_seeds`; other widths and
 # module_conformance keep `pilot_seeds`), the size minimising pilot + count read from the model's CPU pilot
-# (`seeds.pilot_size`, `seed_options.py --pilot-size`); a row still straddling at it leaves no count (`seeds.bounded`)
-PILOT_SIZES = {"llama": 24, "deepseek": 2313}
+# (`seeds.pilot_size`, `seed_options.py --pilot-size`); a row still unresolved at it leaves no count (`seeds.bounded`)
+PILOT_SIZES = {"llama": 40, "deepseek": 22364}
 POWER = 0.95    # PROTOCOL 1a.1: the power each low-side test and slope margin must reach at the count its pilot derives
 # PROTOCOL 1a.1: the slowest vanishing the low side must detect at that count, RMS ~ its law times n^-DECAY
 DECAY = 0.3
@@ -59,8 +64,8 @@ BETA_POINTS = 1025    # `beta_grid`'s points per atom: a product grid over its f
 SUPPORT_TOLERANCE = 1e-10    # `polar_support` stops within this of the max, relative to its terms' size at beta = 0
 SUPPORT_ORDER = 4    # `polar_support`'s Taylor models: the total degree whose monomials join the remainder
 SUPPORT_SPLITS = 1000    # `polar_support`'s guard on its splits per atom: past it, its bound is the leaves' largest
+HOTELLING_BITS = (128, 512, 2048, 8192)    # `exact_hotelling`'s interval precisions, tried in turn
 CERTIFY_SHARE = 0.5    # `certified_distance`'s budget: this share of the shift that would bring its bound to the target
-EXACT_PRECISION = 256    # `exact_hotelling`'s interval arithmetic, in bits
 ARMS = ("sp", "mup", "engine")
 ARCHS = tuple(WIDTHS)
 # PROTOCOL 1a.1: arms outside the theory's domain, whose rows resting on violated requirements are reported, not gated
@@ -68,11 +73,19 @@ UNSOUND_REPORTED = ("sp",)
 QUANTITIES = ("forward", "delta")
 
 
-def pilot_seeds(widths):
+def pilot_seeds(widths, first=None):
     """PROTOCOL 1a.1: module_conformance's pilot seeds at ``widths`` widths (and by default the rows',
-    `rows_pilot_seeds`), p_max + 3 of them, p_max = widths − 2 the most lack-of-fit df a gated law has (two terms), so
-    every row's Hotelling test has at least 3 denominator df (its F's mean finite)."""
-    return range(PILOT_FIRST_SEED, PILOT_FIRST_SEED + widths - 2 + 3)
+    `rows_pilot_seeds`), p_max + 3 of them from ``first`` (default PILOT_FIRST_SEED), p_max = widths − 2 the most
+    lack-of-fit df a gated law has (two terms), so every row's Hotelling test has at least 3 denominator df (its F's
+    mean finite)."""
+    first = PILOT_FIRST_SEED if first is None else first
+    return range(first, first + widths - 2 + 3)
+
+
+def selector_seeds(widths):
+    """PROTOCOL 1a.1: the pilot-size selector's seeds (`--selector`, rows and module_conformance; what registered
+    PILOT_SIZES ran): `pilot_seeds` from SELECTOR_FIRST_SEED."""
+    return pilot_seeds(widths, SELECTOR_FIRST_SEED)
 
 
 def rows_pilot_seeds(arch, widths):
@@ -277,10 +290,10 @@ def _unsound_reason(quantity, unsound):
 
 
 def lack_of_fit_basis(exponents, ratios, mean):
-    """Q: an orthonormal basis of the complement of the law's term columns r^x relative to ``mean`` (`low_side`'s), so
-    Qᵀ(y / mean) is a seed's lack-of-fit residual."""
+    """Q: an orthonormal basis of the complement of the law's term columns r^x relative to ``mean`` (`low_side`'s; x
+    numbers or exact strings), so Qᵀ(y / mean) is a seed's lack-of-fit residual."""
     r = np.asarray(ratios, dtype=float)
-    terms = np.stack([r ** x for x in exponents], axis=1) / np.asarray(mean, dtype=float)[:, None]
+    terms = np.stack([r ** float(Fraction(x)) for x in exponents], axis=1) / np.asarray(mean, dtype=float)[:, None]
     return np.linalg.qr(terms, mode="complete")[0][:, len(exponents):]
 
 
@@ -539,7 +552,13 @@ def certified_distance(fit, samples, direction, sign, target):
     most = _shift_room(np.array([float(x) for x in c]), np.asarray(fit["samples"], dtype=float), sign, target)
     if most is None:
         return Fraction(0)
-    c = polar(c, fit, CERTIFY_SHARE * most, most)
+    return directional(polar(c, fit, CERTIFY_SHARE * most, most), samples, sign)
+
+
+def directional(c, samples, sign=1):
+    """mean(x)² / var(x) (ddof 1) over the seeds' x = sign c·y (``samples``, Fractions; c exact) where the mean is
+    positive, else 0: for c = M w polar to K, a lower bound on d²(sign Z̄, K) per seed (Mahalanobis
+    Cauchy–Schwarz)."""
     xs = [sign * sum(k * y for k, y in zip(c, seed)) for seed in samples]
     n, total = len(xs), sum(xs)
     spread = sum(x * x for x in xs) - total * total / n
@@ -569,43 +588,30 @@ def _shift_room(c, ys, sign, target):
     return low
 
 
-@cache
 def certified_threshold(level, p, seeds):
-    """A Fraction at least Hotelling's T²(p, seeds − 1) quantile at ``level`` (`lack_of_fit_threshold`): the F(p, seeds
-    − p) quantile solved at 50 digits (mpmath's regularised incomplete beta, P(F > t) = I_{d₂/(d₂ + d₁t)}(d₂/2, d₁/2))
-    and stepped up until its tail there is at most ``level``."""
-    with mp.workdps(50):
-        d1, d2 = mp.mpf(p), mp.mpf(seeds - p)
-
-        def excess(t):
-            return mp.betainc(d2 / 2, d1 / 2, 0, d2 / (d2 + d1 * t), regularized=True) - mp.mpf(level)
-
-        guess = mp.mpf(float(stats.f.isf(level, p, seeds - p)))
-        t = mp.findroot(excess, (guess * (1 - mp.mpf(10) ** -6), guess * (1 + mp.mpf(10) ** -6)), solver="anderson")
-        t *= 1 + mp.mpf(10) ** -30
-        while excess(t) > 0:
-            t *= 1 + mp.mpf(10) ** -20
-        return Fraction(*libmp.to_rational(t._mpf_)) * Fraction(p * (seeds - 1), seeds - p)
+    """A Fraction at least Hotelling's T²(p, seeds − 1) quantile at ``level`` (`lack_of_fit_threshold`): the outward
+    certified F(p, seeds − p) quantile (`quantiles.f_isf`, cached) times p (seeds − 1) / (seeds − p)."""
+    return f_isf(level, p, seeds - p) * Fraction(p * (seeds - 1), seeds - p)
 
 
-def low_side(e, power, drops, ratios, seeds, mix=None, scale=None):
+def low_side(e, power, drops, ratios, seeds, mix=None, recorded=None):
     """The law a row's crossovers declare (`row_law`, `law_drops`), RMS^power = a r^(power e) + sum_i b_i
     r^(power (e − drops_i)), r the width over the base width, fitted per seed (``seeds``: per seed, the RMS at each
-    ratio) by least squares relative to a per-width normaliser v: ``scale``'s "mean" (a disjoint pilot's seed mean of
-    RMS^power) or None, these seeds' own mean (a pilot or a diagnostic). Records a's mean, standard error and df; the
-    largest cosine between the leading term and another; ``terms``, the law's exponents exact (Fractions of the
-    arguments); ``curve``, the law at the seed means; ``sigma``, the seeds' covariance of y / v (y = RMS^power;
-    ``sigma_df`` its df); ``mean``, these seeds' mean of y (a later gate's normaliser); the seeds' y (``samples``); and
-    the lack-of-fit coordinates Z = Mᵀy (``map``; their mean ``centre``, covariance ``cov``, ddof 1): M = diag(1/v) Q
-    (Q `lack_of_fit_basis` at v, p columns) for an exact law (`lack_of_fit` tests it on ``samples`` and ``terms``,
-    `exact_hotelling`), diag(1/v) [e_W, Q] for a mix (``mix``, `mix_atoms`, with lead = power e added; p = 1 only, as
-    `law_drops` reads a one-gap mix: other orders are refused). M's span does not depend on v; a's t has its level only
-    with v fixed by a pilot. Unidentifiable (a reason, not a fit) without more widths than terms, with no more seeds
-    than Z's dimension, or seeds that do not vary. A term the law omits biases a with its own sign (not derived)."""
+    ratio) by least squares relative to the law's leading power v = r^(power e): fixed by design, so each seed's a is
+    a fixed linear map of its y = RMS^power and a's t is exact. Records a's mean, standard error and df; the largest
+    cosine between the leading term and another; ``curve``, the law at the seed means; ``sigma``, the seeds'
+    covariance of y / v (``sigma_df`` its df); the seeds' y (``samples``); and the lack-of-fit coordinates Z = Mᵀy
+    (``map``; their mean ``centre``, covariance ``cov``, ddof 1) for `lack_of_fit`: M = diag(1/v) Q (Q
+    `lack_of_fit_basis` at v, p columns) for an exact law, diag(1/v) [e_W, Q] for a mix (``mix``, `mix_atoms`, with
+    lead = power e added; p = 1 only, as `law_drops` reads a one-gap mix: other orders are refused), or the count's
+    ``recorded`` map with its chosen polar ``functionals`` (`seeds.record`). Unidentifiable (a reason, not a fit)
+    without more widths than terms, with no more seeds than Z's dimension, or seeds that do not vary. A term the law
+    omits biases a with its own sign (not derived). The exponents are recorded exactly (fraction strings: e, power and
+    drops read as exact, a float as its binary value), so `exact_hotelling`'s X is the law's own."""
     exact = [Fraction(power) * Fraction(e), *(Fraction(power) * (Fraction(e) - Fraction(drop)) for drop in drops)]
     exponents = [float(x) for x in exact]
     names = ["b"] if len(drops) == 1 else [f"b{i}" for i in range(1, len(drops) + 1)]
-    law = f"RMS^{power:g} = a n^{exponents[0] + 0.0:g}" + "".join(f" + {b} n^{x + 0.0:g}"     # + 0.0: no -0
+    law = f"RMS^{float(power):g} = a n^{exponents[0] + 0.0:g}" + "".join(f" + {b} n^{x + 0.0:g}"     # + 0.0: no -0
                                                                  for b, x in zip(names, exponents[1:]))
     if len(set(ratios)) <= len(exponents):
         return {"law": law, "unidentifiable": f"{law}: {len(exponents)} coefficients leave no fit to test at "
@@ -620,15 +626,16 @@ def low_side(e, power, drops, ratios, seeds, mix=None, scale=None):
     if not (np.isfinite(ys).all() and (ys > 0).all()):
         return {"law": law, "unidentifiable": f"{law}: an RMS is zero or not finite"}
     mean = ys.mean(axis=0)
-    normaliser = mean if scale is None else np.asarray(scale["mean"], dtype=float)
+    normaliser = r ** exponents[0]
     terms = np.stack([r ** x for x in exponents], axis=1) / normaliser[:, None]
     relative = ys / normaliser
     a = np.linalg.lstsq(terms, relative.T, rcond=None)[0][0]
     se = float(a.std(ddof=1) / math.sqrt(len(a)))
-    if not (se > 0 and math.isfinite(se)):
+    if not (se > 0 and math.isfinite(se)) or not np.ptp(ys, axis=0).any():
         return {"law": law, "unidentifiable": f"{law}: the seeds do not vary, so a has no standard error"}
     q = lack_of_fit_basis(exponents, r, normaliser)
-    mapping = (q if mix is None else np.column_stack([np.eye(len(r))[-1], q])) / normaliser[:, None]
+    mapping = (np.asarray(recorded["map"], dtype=float) if recorded and "map" in recorded
+               else (q if mix is None else np.column_stack([np.eye(len(r))[-1], q])) / normaliser[:, None])
     dims = mapping.shape[1]
     if len(a) <= dims:
         return {"law": law, "unidentifiable": f"{law}: {len(a)} seeds leave the covariance of the {dims} lack-of-fit "
@@ -639,99 +646,146 @@ def low_side(e, power, drops, ratios, seeds, mix=None, scale=None):
         return {"law": law, "unidentifiable": f"{law}: the seeds' lack-of-fit coordinates do not vary"}
     fitted = terms @ np.linalg.lstsq(terms, mean / normaliser, rcond=None)[0]     # the law at the seed means
     unit = terms / np.linalg.norm(terms, axis=0)
-    return {"law": law, "power": float(power), "exponents": exponents, "terms": [str(x) for x in exact],
-            "ratios": list(ratios),
+    return {"law": law, "power": float(power), "exponents": [str(x) for x in exact], "ratios": list(ratios),
             "curve": (fitted * normaliser).tolist(), "a": float(a.mean()), "se": se, "df": len(a) - 1,
-            "p": q.shape[1], "scale": scale, "normaliser": normaliser.tolist(), "mean": mean.tolist(),
-            "sigma": np.cov(relative, rowvar=False, ddof=1).tolist(), "sigma_df": len(a) - 1,
+            "p": q.shape[1], "sigma": np.cov(relative, rowvar=False, ddof=1).tolist(), "sigma_df": len(a) - 1,
             "centre": z.mean(axis=0).tolist(), "cov": cov.tolist(),
             "cosine": float(max(unit[:, 0] @ unit[:, i] for i in range(1, len(exponents)))),
             "map": mapping.tolist(), "samples": ys.tolist(),
-            **({} if mix is None else {"mix": {**mix, "lead": str(Fraction(power) * Fraction(e))}})}
+            **({} if mix is None else {"mix": {**mix, "lead": str(exact[0])}}),
+            **({"functionals": recorded["functionals"]} if recorded and "functionals" in recorded else {})}
 
 
-def _interval_solve(matrix, rhs, what):
-    """X with ``matrix`` X = ``rhs`` (lists of mpmath intervals; Gauss–Jordan, no pivoting); ValueError naming
-    ``what`` where a pivot's enclosure holds 0."""
-    system = [[*row, *extra] for row, extra in zip(matrix, rhs)]
-    for i in range(len(system)):
-        if 0 in system[i][i]:
-            raise ValueError(f"{what}: a pivot's enclosure holds 0 at {iv.prec} bits")
-        system[i] = [x / system[i][i] for x in system[i]]
-        for other in range(len(system)):
+def _gauss_jordan(matrix, columns):
+    """The solutions X of ``matrix`` X = ``columns`` (lists of `iv` intervals), pivoting on the first entry of each
+    column that excludes 0; None where none does."""
+    rows = [list(row) + [column[i] for column in columns] for i, row in enumerate(matrix)]
+    size = len(rows)
+    for i in range(size):
+        pivot = next((j for j in range(i, size) if 0 not in rows[j][i]), None)
+        if pivot is None:
+            return None
+        rows[i], rows[pivot] = rows[pivot], rows[i]
+        rows[i] = [x / rows[i][i] for x in rows[i]]
+        for other in range(size):
             if other != i:
-                system[other] = [x - system[other][i] * y for x, y in zip(system[other], system[i])]
-    return [row[len(matrix):] for row in system]
+                rows[other] = [x - rows[other][i] * y for x, y in zip(rows[other], rows[i])]
+    return [[row[size + k] for row in rows] for k in range(len(columns))]
+
+
+def _integers(samples):
+    """The float ``samples`` (seeds × widths) times one power of two that makes every one an exact integer."""
+    ratios = [[float(y).as_integer_ratio() for y in seed] for seed in samples]
+    scale = max(d for seed in ratios for _, d in seed)
+    return [[m * (scale // d) for m, d in seed] for seed in ratios]
 
 
 def exact_hotelling(fit):
-    """(lower, upper) Fractions around Hotelling's n z̄ᵀS⁻¹z̄ of an exact-law ``fit`` at z = Cᵀy (``samples``), C a
-    basis of the exact complement of the law's columns X = r^x (``terms``, ``ratios`` read exactly): CᵀX = 0, so z's
-    mean is 0 on the law (float `lack_of_fit_basis` annihilates X only to rounding, a bias that dominates tiny noise),
-    and T² is the same at any basis. Rows A, the first k distinct ratios (X_A a nonsingular generalised Vandermonde),
-    and the rest B: C_A = −X_A⁻ᵀX_Bᵀ, C_B = I. T² = (n − 1) aᵀH⁻¹a, a = Cᵀ∑y, H = Cᵀ(n ∑yyᵀ − ∑y ∑yᵀ)C, the sums
-    exact (integers), C, a and H in outward interval arithmetic at EXACT_PRECISION bits."""
-    samples = [[Fraction(y) for y in seed] for seed in fit["samples"]]
-    scale = math.lcm(*(y.denominator for seed in samples for y in seed))
-    ys = np.array([[int(y * scale) for y in seed] for seed in samples], dtype=object)
-    n, total = len(ys), ys.sum(axis=0)
-    gram = n * (ys.T @ ys) - np.outer(total, total)
-    ratios = [Fraction(r) for r in fit["ratios"]]
-    terms = [Fraction(x) for x in fit["terms"]]
-    a_rows = [ratios.index(r) for r in list(dict.fromkeys(ratios))[:len(terms)]]
-    b_rows = [i for i in range(len(ratios)) if i not in a_rows]
-    precision = iv.prec
-    iv.prec = EXACT_PRECISION
-    try:
-        logs = [iv.log(_interval(r)) for r in ratios]
-        law = [[iv.exp(_interval(x) * log) for x in terms] for log in logs]
-        solved = _interval_solve([[law[i][j] for i in a_rows] for j in range(len(terms))],
-                                 [[law[i][j] for i in b_rows] for j in range(len(terms))], f"{fit['law']}: X_A")
-        basis = [[iv.mpf(0)] * len(b_rows) for _ in ratios]       # C, widths x p
-        for row, i in zip(solved, a_rows):
-            basis[i] = [-x for x in row]
-        for column, i in enumerate(b_rows):
-            basis[i][column] = iv.mpf(1)
-        a = [sum((c[j] * int(t) for c, t in zip(basis, total)), iv.mpf(0)) for j in range(len(b_rows))]
-        spread = [[sum((c[j] * int(g) for c, g in zip(basis, row)), iv.mpf(0)) for j in range(len(b_rows))]
-                  for row in gram]                                 # G C, widths x p
-        h = [[sum((basis[w][i] * spread[w][j] for w in range(len(ratios))), iv.mpf(0)) for j in range(len(b_rows))]
-             for i in range(len(b_rows))]
-        solved = _interval_solve(h, [[x] for x in a], f"{fit['law']}: the seeds' lack-of-fit covariance")
-        found = (n - 1) * sum((x * row[0] for x, row in zip(a, solved)), iv.mpf(0))
-        return _fraction(found._mpi_[0]), _fraction(found._mpi_[1])
-    finally:
-        iv.prec = precision
+    """A lower bound (a Fraction) on Hotelling's T² of an exact-law ``fit``'s null E y ∈ span(X) (X's rows r^x at its
+    ratios and exponents, each recorded value read as exact), or None where its covariance's enclosure stays singular
+    (no certified rejection). The annihilator is enclosed, not rounded: Bᵀ = [−X₂X₁⁻¹, I] (X₁ the first k widths'
+    rows) annihilates X exactly, and T² is the same for every exact annihilator and unchanged by a fixed per-width
+    normaliser or a common scale of y; the seeds' sums and scatter are exact from the recorded floats, B in `iv`,
+    raised through HOTELLING_BITS until the bound is within 2⁻⁴⁰ of the upper one."""
+    ints = _integers(fit["samples"])
+    n, k = len(ints), len(fit["exponents"])
+    total = [sum(column) for column in zip(*ints)]
+    scatter = [[n * sum(x[i] * x[j] for x in ints) - total[i] * total[j] for j in range(len(total))]
+               for i in range(len(total))]                                        # n (n − 1) S
+    bound = None
+    for bits in HOTELLING_BITS:
+        with iv_precision(bits):
+            logs = [iv.log(_interval(Fraction(r))) for r in fit["ratios"]]
+            rows = [[iv.exp(_interval(Fraction(x)) * log) for x in fit["exponents"]] for log in logs]
+            lead = _gauss_jordan([list(column) for column in zip(*rows[:k])], rows[k:])
+            if lead is None:
+                continue
+            annihilator = [[-c for c in solved] + [iv.mpf(int(i == j)) for j in range(len(lead))]
+                           for i, solved in enumerate(lead)]
+            moment = [_dot(b, [iv.mpf(t) for t in total]) for b in annihilator]
+            spread = [[iv.mpf(c) for c in row] for row in scatter]
+            gram = [[_dot(b, [_dot(row, other) for row in spread]) for other in annihilator] for b in annihilator]
+            solved = _gauss_jordan(gram, [moment])
+            if solved is None:
+                continue
+            statistic = ((n - 1) * _dot(moment, solved[0]))._mpi_     # n z̄ᵀS_z⁻¹z̄ = (n − 1) mᵀ(BᵀCB)⁻¹m
+            low, high = _fraction(statistic[0]), _fraction(statistic[1])
+            bound = max(low, Fraction(0))
+            if high - low <= Fraction(1, 2 ** 40) * abs(high):
+                break
+    return bound
+
+
+def _dot(a, b):
+    """Σ aᵢbᵢ of two `iv` vectors."""
+    return sum((x * y for x, y in zip(a, b)), iv.mpf(0))
 
 
 def law_arguments(fit):
-    """(e, drops) `low_side` was called with to give ``fit``: e exact where a mix carries it."""
-    e = Fraction(fit["mix"]["lead"]) / Fraction(fit["power"]) if "mix" in fit else fit["exponents"][0] / fit["power"]
-    return e, [float(e) - x / fit["power"] for x in fit["exponents"][1:]]
+    """(e, drops) `low_side` was called with to give ``fit``, exact (Fractions) from its exact exponents."""
+    power = Fraction(fit["power"])
+    e = Fraction(fit["exponents"][0]) / power
+    return e, [e - Fraction(x) / power for x in fit["exponents"][1:]]
+
+
+def _recorded(fit):
+    """The recorded functionals c = M w (exact; M ``fit["map"]`` as its floats, w ``fit["functionals"]``), K's side
+    first."""
+    mapping = [[Fraction(m) for m in row] for row in fit["map"]]
+    return [[sum(m * Fraction(x) for m, x in zip(row, w)) for row in mapping] for w in fit["functionals"]]
+
+
+def recorded_polar(fit):
+    """Whether the recorded functionals are certified polar at the gate (`polar_support` ≤ 0 for the first and for
+    minus the second, the −K side's): a count file is data, so its functionals are checked, not trusted."""
+    return _polar_check(json.dumps([fit["functionals"], fit["map"], fit["mix"], fit["ratios"], fit["exponents"][0]]))
+
+
+@cache
+def _polar_check(key):
+    """`recorded_polar` on its fields as JSON (cached: a gate's simulations reuse one count's functionals)."""
+    functionals, mapping, mix, ratios, lead = json.loads(key)
+    fit = {"functionals": functionals, "map": mapping, "mix": mix, "ratios": ratios, "exponents": [lead]}
+    k_side, other = _recorded(fit)
+    return all(polar_support(c, fit, 0, 0) <= 0 for c in (k_side, [-x for x in other]))
 
 
 def lack_of_fit(fit, level):
     """{"D2", "D2_threshold", "D2_reading", "D2_rejects"} of ``fit``'s lack-of-fit test at ``level`` (threshold
-    `lack_of_fit_threshold` at p). An exact law: Hotelling's T² at the law's exact complement (`exact_hotelling`),
-    rejected where its enclosure's lower end exceeds `certified_threshold`. A mix: p37's two-cone T± = n min(d²(Z̄,
-    K), d²(−Z̄, K)) (Theorem 9; level `claims.CERTIFIED_REJECTION_LEVEL`, an exact law's `claims.EXACT_LAW_LEVEL`, given
-    `assumptions.GAUSSIAN_GATE_SEEDS`), rejected only on a certified bound: the numerical cone's T± (an upper bound)
-    within the threshold passes ("numerical"); else each side's `certified_distance` (from −e₀, polar to K as it
-    stands, else from its numerical direction) times n must exceed `certified_threshold` ("certified lower bound", their
-    smaller); a numerical rejection not certified passes."""
+    `lack_of_fit_threshold` at p). An exact law: Hotelling's T², a float rejection decided again on an enclosed exact
+    annihilator (`exact_hotelling`) against `certified_threshold`. A mix: p37's two-cone T± = n min(d²(Z̄, K), d²(−Z̄,
+    K)) (Theorem 9), rejected only on a certified lower bound past `certified_threshold`. Levels:
+    `claims.CERTIFIED_REJECTION_LEVEL`, an exact law's `claims.EXACT_LAW_LEVEL`, given `assumptions.GAUSSIAN_GATE_SEEDS`. First, where the count recorded
+    two functionals (``functionals``: c = M w, fixed before the gate's seeds) that `recorded_polar` certifies, both
+    sides' n `directional` statistics ("certified lower bound, the count's functionals": each at most its side's part
+    of T±; the rejection the count's power rests on, `seeds.directional_power`). Else
+    the numerical cone's T± (an upper bound) within the threshold passes ("numerical"); else each side's
+    `certified_distance` (from −e₀, polar to K as it stands, else from its numerical direction) ("certified lower
+    bound", their smaller); a numerical rejection not certified passes."""
     n = fit["df"] + 1
     threshold = lack_of_fit_threshold(level, fit["p"], n)
     if "mix" not in fit:
-        low, high = exact_hotelling(fit)
-        return {"D2": float((low + high) / 2), "D2_threshold": threshold, "D2_reading": "Hotelling's T², exact",
-                "D2_rejects": low > certified_threshold(level, fit["p"], n)}
+        d2 = float(n * cone_distance(fit["centre"], fit["cov"], None)[0])
+        if d2 <= threshold * (1 - 1e-6):      # clear of the threshold by far more than the float error
+            return {"D2": d2, "D2_threshold": threshold, "D2_reading": "Hotelling's T²", "D2_rejects": False}
+        exact = exact_hotelling(fit)
+        if exact is None:
+            return {"D2": d2, "D2_threshold": threshold, "D2_rejects": False, "D2_reading": "Hotelling's T², no "
+                    "certified rejection (`exact_hotelling`: its covariance's enclosure is singular)"}
+        return {"D2": float(exact), "D2_threshold": threshold, "D2_reading": "Hotelling's T², exact",
+                "D2_rejects": exact > certified_threshold(level, fit["p"], n)}
+    target = certified_threshold(level, fit["p"], n)
+    samples = [[Fraction(y) for y in seed] for seed in fit["samples"]]
+    if "functionals" in fit and recorded_polar(fit):
+        recorded = [n * directional(c, samples) for c in _recorded(fit)]
+        if min(recorded) > target:
+            return {"D2": float(min(recorded)), "D2_threshold": threshold,
+                    "D2_reading": "certified lower bound, the count's functionals", "D2_rejects": True}
     generators = cone_generators(fit, fit["map"])
     sides = [cone_distance(sign * np.asarray(fit["centre"]), fit["cov"], generators) for sign in (1, -1)]
     numerical = n * min(float(d2) for d2, _ in sides)
     if numerical <= threshold:
         return {"D2": numerical, "D2_threshold": threshold, "D2_reading": "numerical", "D2_rejects": False}
-    samples = [[Fraction(y) for y in seed] for seed in fit["samples"]]
-    target = certified_threshold(level, fit["p"], n)
     bounds = []
     for sign, (_, w) in zip((1, -1), sides):
         for direction in (-np.eye(len(w))[0], w):        # −e₀ first: it needs no support search
@@ -807,12 +861,12 @@ def law_drops(gaps, mixed, widths):
     return tuple(drops), order, None
 
 
-def law_fit(reached, engine, ratios, seeds, scale):
+def law_fit(reached, engine, ratios, seeds, recorded):
     """(why the low side is undetermined, else None; its fits) of a row of derived width exponent ``engine`` (a
     Fraction: a mix's atoms carry it exactly) that the crossovers ``reached`` reach one-sidedly (`row_law`), its RMS
-    per seed at ``ratios`` (``seeds``), normalised by ``scale`` (`low_side`): the law to the order `law_drops` reads, a
-    mix's with its null family (`mix_atoms`); a mix of several gaps or an unknown crossover, or a law the widths and
-    seeds cannot identify, is undetermined."""
+    per seed at ``ratios`` (``seeds``), with the count's ``recorded`` fit (`low_side`): the law to the order
+    `law_drops` reads, a mix's with its null family (`mix_atoms`); a mix of several gaps or an unknown crossover, or a
+    law the widths and seeds cannot identify, is undetermined."""
     _, power, gaps, _, mixed = row_law(reached)
     drops, order, unidentified = law_drops(gaps, mixed, len(ratios))
     if unidentified:
@@ -824,13 +878,13 @@ def law_fit(reached, engine, ratios, seeds, scale):
     if mixed and mix is None:
         return ("a reaching crossover's ratio is unknown, so its path mix's null family has no bound "
                 "(`crossover.PATH_MIX`)"), []
-    fit = low_side(engine, float(power), [float(g) for g in drops], ratios, seeds, mix, scale)
+    fit = low_side(engine, power, list(drops), ratios, seeds, mix, recorded)
     if "unidentifiable" in fit:
         return f"the low-side law is unidentifiable at the measured widths and seeds: {fit['unidentifiable']}", []
     return None, [{**fit, "order": order}]
 
 
-def criteria(arm, derivation, widths, rms, steps, scales=None):
+def criteria(arm, derivation, widths, rms, steps, recorded=None):
     """One row per measured quantity (``rms``: width -> quantity -> its RMS per seed): the derived width exponent e
     (forward: `Derivation.forward`, delta: the one-step `Derivation.delta`, read by `validate.compare`) and the
     measured slope over all widths, the mean of per-seed slopes with its standard error (``slope``; an undetermined
@@ -851,10 +905,10 @@ def criteria(arm, derivation, widths, rms, steps, scales=None):
     reported (None only where the RMS is zero). Rows of a `UNSOUND_REPORTED` arm undetermined only by violated
     requirements are reported, not gated. Each "above" crossover's own minimum width (`Crossover.min_ratio` at
     SLOPE_TOLERANCE times ``widths[0]``, the traced base width) and each "below" one's maximum (`Crossover.max_ratio`)
-    are reported, not gated: they bound nothing about the row. ``scales``: {(quantity, tensor): the pilot's normaliser
-    of the row's fit (`low_side`)}, a gate's; a fitted row missing from it is undetermined. None: each fit normalised by
-    its own seeds (a pilot or a diagnostic). ``passed`` is set by `judge`. `measure` holds the selections, so every row
-    reads the derivation's `held_reading`."""
+    are reported, not gated: they bound nothing about the row. ``recorded``: {(quantity, tensor): the count's
+    record of the row's fit (`seeds.record`: a mix's map and chosen functionals)}, a gate's; a fitted row missing from
+    it is undetermined. None: no record (a pilot or a diagnostic). ``passed`` is set by `judge`. `measure` holds the
+    selections, so every row reads the derivation's `held_reading`."""
     derivation = held_reading(derivation)
     ratios = tuple(width / widths[0] for width in widths)
     keys = list(rms[widths[0]])
@@ -909,12 +963,12 @@ def criteria(arm, derivation, widths, rms, steps, scales=None):
         direction, mixed = laws[key][0], laws[key][4]
         reached = reach.get(key, ())
         seeds = [[rms[width][key][seed] for width in widths] for seed in range(len(rms[widths[0]][key]))]
-        if reason is None and direction is not None and scales is not None and key not in scales:
-            reason = "the count's pilot has no normaliser for its low-side fit (`low_side`)"
+        if reason is None and direction is not None and recorded is not None and key not in recorded:
+            reason = "the count has no record of its low-side fit (`seeds.record`)"
         if reason is None and direction is not None:
             exponent = (derivation.forward if key[0] == "forward" else derivation.delta)[key[1]]
             reason, fits = law_fit(reached, exponent.at({"width": Fraction(1)}), ratios, seeds,
-                                   None if scales is None else scales[key])
+                                   None if recorded is None else recorded[key])
         else:
             fits = []
         rows.append({
@@ -954,6 +1008,7 @@ def n_row_tests(rows):
     return sum((row["slope"] is not None) + len(row["low_side"]) for row in rows)
 
 
+@cache
 def lack_of_fit_threshold(level, p, seeds):
     """The lack-of-fit D²'s rejection threshold at ``level`` (`lack_of_fit`): Hotelling's T²(p, seeds − 1) quantile,
     p (seeds − 1) / (seeds − p) times the F(p, seeds − p) quantile."""
@@ -964,7 +1019,7 @@ def fit_passes(fit, level):
     """Whether a low-side fit passes at ``level``: a / se reaches the one-sided Student-t quantile and the lack-of-fit
     test does not reject (`lack_of_fit`; each recorded on ``fit``)."""
     fit["level"] = level
-    fit["threshold"] = float(stats.t.isf(level, fit["df"]))
+    fit["threshold"] = t_isf(level, fit["df"])
     fit.update(lack_of_fit(fit, level))
     fit["t"] = fit["a"] / fit["se"]
     fit["passed"] = fit["t"] >= fit["threshold"] and not fit["D2_rejects"]
@@ -1052,6 +1107,8 @@ def main():
     seeding = parser.add_mutually_exclusive_group(required=True)
     seeding.add_argument("--pilot", action="store_true", help="run `rows_pilot_seeds` (module_conformance at "
                          "`pilot_seeds`): the power rule's input")
+    seeding.add_argument("--selector", action="store_true", help="run `selector_seeds`: the pilot that sizes "
+                         "`PILOT_SIZES` (`seed_options.py --pilot-size`), disjoint from --pilot's")
     seeding.add_argument("--count", type=Path, help="the seed count `seeds.py` derived from this run's pilot")
     seeding.add_argument("--seeds", type=int, help="a diagnostic at seeds 1..N: no gate verdict")
     parser.add_argument("--steps", type=int, default=STEPS)
@@ -1074,24 +1131,32 @@ def main():
         if (count["arch"], count["widths"], count["steps"]) != run:
             parser.error(f"{args.count} was derived for (arch, widths, steps) "
                          f"{(count['arch'], count['widths'], count['steps'])}, not this run's {run}")
-        if any("scale" not in effect for effect in count["effects"]):
-            parser.error(f"{args.count} records no pilot normaliser for some low-side fit: the gate's lack-of-fit "
-                         "test needs it (`low_side`)")
-        scales = {(e["arm"], e["quantity"], e["tensor"]): e["scale"] for e in count["effects"]}
-    kind = ("pilot" if args.pilot else "diagnostic" if args.seeds is not None
+        if any("recorded" not in effect for effect in count["effects"]):
+            parser.error(f"{args.count} records no functionals for some low-side fit: a mix's lack-of-fit test needs "
+                         "them (`seeds.record`)")
+        records = {(e["arm"], e["quantity"], e["tensor"]): e["recorded"] for e in count["effects"]}
+    piloting = args.pilot or args.selector
+    kind = ("pilot" if args.pilot else "selector" if args.selector else "diagnostic" if args.seeds is not None
             else "gate" if (tuple(widths), args.steps) == (WIDTHS[args.arch], STEPS) and on_gpu(args.device)
             else "CPU check")
     if kind == "gate" and args.skip_conformance:
         parser.error("the gate runs module_conformance: --skip-conformance is for a CPU check only")
     if kind == "gate" and (count.get("device") is None or not on_gpu(count["device"])):
         parser.error(f"{args.count} was derived from a pilot on {count.get('device')}: a CPU count supports no gate")
-    seeds = (rows_pilot_seeds(args.arch, widths) if args.pilot
+    selector = selector_seeds(len(widths))
+    pilot = range(PILOT_FIRST_SEED, max(rows_pilot_seeds(args.arch, widths).stop, pilot_seeds(len(widths)).stop))
+    if selector.start < pilot.stop and pilot.start < selector.stop:
+        parser.error(f"the selector's seeds {selector.start}..{selector.stop - 1} meet the pilot's "
+                     f"{pilot.start}..{pilot.stop - 1}: the pilots' seed ranges are disjoint")
+    seeds = (rows_pilot_seeds(args.arch, widths) if args.pilot else selector if args.selector
              else range(1, (args.seeds if args.seeds is not None else count["seeds"]) + 1))
-    conformance_seeds = (pilot_seeds(len(widths)) if args.pilot else range(1, args.seeds + 1) if args.seeds is not None
+    conformance_seeds = (pilot_seeds(len(widths)) if args.pilot else selector if args.selector
+                         else range(1, args.seeds + 1) if args.seeds is not None
                          else range(1, (count.get("conformance_seeds") or 0) + 1))
-    if not args.pilot and max(seeds.stop, conformance_seeds.stop) > PILOT_FIRST_SEED:
-        parser.error(f"seeds 1..{max(seeds.stop, conformance_seeds.stop) - 1} reach the pilot's, from "
-                     f"{PILOT_FIRST_SEED}: the gate's seeds stay below them")
+    lowest = min(selector.start, pilot.start)
+    if not piloting and max(seeds.stop, conformance_seeds.stop) > lowest:
+        parser.error(f"seeds 1..{max(seeds.stop, conformance_seeds.stop) - 1} reach the pilots', from {lowest}: the "
+                     "gate's seeds stay below them")
     if not args.skip_conformance and len(conformance_seeds) < 2:
         parser.error("module_conformance needs a standard error, so at least two seeds: " + (
             f"--seeds {args.seeds}" if args.seeds is not None
@@ -1121,7 +1186,7 @@ def main():
                 append_sample(checkpoint, (arm, width, seed), samples[-1])
             rms[width] = {key: [sample[key] for sample in samples] for key in samples[0]}
         rows += criteria(arm, derivation, widths, rms, args.steps, None if args.count is None else
-                         {(quantity, tensor): scale for (by, quantity, tensor), scale in scales.items() if by == arm})
+                         {(quantity, tensor): found for (by, quantity, tensor), found in records.items() if by == arm})
     # module_conformance reruns on resume: one call, its checks are not trivially serialisable
     record = failures = underpowered = None        # None: not run, or (failures) not judged by a pilot
     checks = []
@@ -1130,7 +1195,7 @@ def main():
     judge(rows, n_tests(checks))
     level = test_level(n_row_tests(rows) + n_tests(checks))
     if not args.skip_conformance:
-        if args.pilot:
+        if piloting:
             record = conformance_record(checks, error, level)
         else:
             failing, underpowered = gate(checks, TOLERANCE, level)
@@ -1164,8 +1229,7 @@ def main():
             print(f"{tag}       low side {fit['law']}: a = {fit['a']:.4g} ± {fit['se']:.2g}, t = {fit['t']:.2f} "
                   f"vs ≥ {fit['threshold']:.2f} (df {fit['df']}); lack-of-fit D² = {fit['D2']:.3g} "
                   f"({fit['D2_reading']}) vs ≤ {fit['D2_threshold']:.3g} "
-                  f"({'two-cone T±' if 'mix' in fit else 'Hotelling T²'}, p {fit['p']}, df {fit['df']}, normalised by "
-                  f"{'the pilot' if fit['scale'] else 'these seeds: the t-test has no level'}); level "
+                  f"({'two-cone T±' if 'mix' in fit else 'Hotelling T²'}, p {fit['p']}, df {fit['df']}); level "
                   f"{fit['level']:.2g} (resting on {GAUSSIAN_GATE_SEEDS.name}, `assumptions.GAUSSIAN_GATE_SEEDS`), term "
                   f"cosine {fit['cosine']:.3f}: {'PASS' if fit['passed'] else 'FAIL'}")
     missing = sorted({(arm, quantity, tensor) for arm in ARMS for quantity in QUANTITIES for tensor in gated[arm]}
@@ -1174,12 +1238,12 @@ def main():
         print(f"{tag}{arm:6s} {quantity:7s} {tensor:24s} MISSING")
     rows_passed = all(gated.values()) and not missing and all(row["passed"] or row["reported"] for row in rows)
     # without module_conformance a run has no check result, only its rows'
-    checks_passed = None if args.pilot or args.skip_conformance else rows_passed and not failures and not underpowered
+    checks_passed = None if piloting or args.skip_conformance else rows_passed and not failures and not underpowered
     if args.skip_conformance:
         print(f"{kind}: NO RESULT, module conformance NOT run (--skip-conformance); the slope and low-side rows "
               f"{'all pass' if rows_passed else 'do not all pass'} at seeds 1..{len(seeds)}, widths {widths}, "
               f"{args.steps} steps (not the registered gate: no verdict)")
-    elif not args.pilot:
+    elif not piloting:
         print(f"{kind}: {'PASS' if checks_passed else 'FAIL'} at seeds 1..{len(seeds)}, widths {widths}, "
               f"{args.steps} steps" + ("" if kind == "gate" else " (not the registered gate: no verdict)"))
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -1210,7 +1274,7 @@ def main():
         + "\n"
     )
     checkpoint.unlink()
-    return 0 if args.pilot else int(not checks_passed)    # a run without module_conformance exits 1
+    return 0 if piloting else int(not checks_passed)    # a run without module_conformance exits 1
 
 
 if __name__ == "__main__":

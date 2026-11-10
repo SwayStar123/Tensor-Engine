@@ -23,12 +23,14 @@ Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale pe
     python -m pytest -n 4 --dist loadfile --write-file-times   # complete run: update tests/file_times.json
     ... --write-file-times --expect-failure NODEID             # same, the run failing exactly NODEID (repeatable)
 Under `--dist loadfile` the files of `HEAVY` (peak RSS above 2 GB) share one work scope: one worker, one after another;
-work units go out longest first (by file_times.json, as `--shard` weighs them), so the heavy scope starts first,
+work units go out longest first (by file_times.json: per file the seconds of the test classes fast / slow / lean the
+selection collects of it; `--shard` weighs a file by all its classes), so the heavy scope starts first,
 except the files with a test that reads a shared build (it requests the build's fixture, `tests.prebuild`): they go
 last, while the build runs in the background.
 Lean tests need `lake` on PATH, otherwise they skip.
 """
 import ctypes
+import gc
 import importlib.metadata
 import json
 import os
@@ -36,7 +38,7 @@ import platform
 import statistics
 import subprocess
 import sys
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from pathlib import Path
 
 # An xdist worker gets its share of the cores (every worker with every core's threads oversubscribes the machine);
@@ -51,12 +53,15 @@ import torch
 from packaging.requirements import Requirement
 
 from tests import cached, disk_cache, prebuild
-from tests.prebuild import READERS, Prebuild, cache_root, file_of, shared_build
+from tests.prebuild import READERS, Prebuild, cache_root, file_of, published, shared_build
 from tests.lean_runner import LEAN_SKIP_REASON
 from tools import test_select
 
 ROOT = Path(__file__).parent.parent
+CLASSES = pytest.StashKey[dict]()     # the xdist controller's {file: classes of its collected tests}, from its workers
 CHANGED_SELECTION = pytest.StashKey[list]()     # --changed-since: the test files to collect
+# whether this run freezes survivors (`module_boundary`): only if nothing was frozen when it configured
+FREEZING = pytest.StashKey[bool]()
 FILE_TIMES = Path(__file__).with_name("file_times.json")
 CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 
@@ -141,6 +146,11 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_frontend.py::test_gpt_depth_from_plain_residual_code",
     "test_frontend.py::test_param_groups_cover_every_block_of_a_deeper_model",
     "test_frontend.py::test_shape_assert_uses_export_fallback_and_matches_fx_graph",
+    # the same reading of V4's fused mHC block (replica classes, MLP body) is fast under every optimizer in
+    # test_mhc_depth.py::test_fused_mhc_projection_has_no_upper_bound_gradient_under_every_frontier_optimizer;
+    # the replica's attention / MoE bodies stay fast only in the Muon replica's case
+    "test_frontier_replicas_deepseek_v4_adam.py::test_mhc_mixing_only_gradients_are_upper_bounds",
+    "test_frontier_replicas_deepseek_v4_dual_hyperp.py::test_mhc_mixing_only_gradients_are_upper_bounds",
     "test_frontier_replicas_deepseek_v41_adam.py::test_deepseek_v41_rules_export_the_exposure_the_clocks_use",
     "test_frontier_replicas_deepseek_v41_adam.py::test_deepseek_v41_topk_changes_the_exported_exposure_constant",
     "test_frontier_replicas_deepseek_v41_adam.py::test_mhc_mixing_only_gradients_are_upper_bounds",
@@ -221,13 +231,16 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_release_dryrun.py::test_hard_kill_resume_equals_the_uninterrupted_run",
     "test_release_dryrun.py::test_stop_resume_is_bitwise_and_passes_gate_1a3",
     "test_release_ladder.py::test_small_then_medium_ladder_in_one_root_gates_each_variant",
+    "test_release_seeds.py::test_seed_options_names_a_binding_slope_and_scales_its_noise",
     "test_release_seeds.py::test_the_bound_covers_the_true_count_and_the_plug_in_does_not",
+    "test_release_seeds.py::test_the_count_bound_covers_an_exact_law_truth[off its law]",
+    "test_release_seeds.py::test_the_plug_in_count_powers_the_shipped_certified_gate",
     "test_release_slurm.py::test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory",
     "test_release_slurm.py::test_usr1_to_the_batch_shell_checkpoints_requeues_and_the_rerun_finishes",
     "test_release_stage1.py::test_certified_distance_is_at_most_each_sides_exact_distance[cycle]",
     "test_release_stage1.py::test_certified_distance_is_at_most_each_sides_exact_distance[two reaches]",
     "test_release_stage1.py::test_coord_mixed_lack_of_fit_holds_its_level_at_random_points_of_its_null_family",
-    "test_release_stage1.py::test_coord_mixed_lack_of_fit_holds_its_level_whatever_the_pilots_scale",
+    "test_release_stage1.py::test_coord_mixed_lack_of_fit_holds_its_level_whatever_the_seeds_common_scale",
     "test_release_stage1.py::test_coord_mixed_lack_of_fit_rejects_only_on_a_certified_bound_below_the_exact_statistic",
     "test_release_stage1.py::test_coord_mixed_low_side_detects_the_decay_at_its_derived_count",
     "test_release_stage1.py::test_coord_mixed_low_side_fails_an_update_vanishing_with_width",
@@ -348,7 +361,7 @@ def rulecheck_corpus():  # test-select: tests.rulecheck_differential_shared (the
 def pytest_addoption(parser):
     parser.addoption("--shard", metavar="I/N", help="run the I-th of N file shards (1-based, by file_times.json)")
     parser.addoption("--write-file-times", action="store_true",
-                     help="merge this run's durations per file into tests/file_times.json (a complete run)")
+                     help="merge this run's durations per file and class into tests/file_times.json (a complete run)")
     parser.addoption("--expect-failure", action="append", default=[], metavar="NODEID",
                      help="with --write-file-times: a test that is known to fail here; the run must fail exactly these")
     parser.addoption("--replicas", choices=("full", "reduced"), default="full",
@@ -369,16 +382,18 @@ PARTIAL_RUN_OPTIONS = (("--shard", "shard"), ("-m", "markexpr"), ("-k", "keyword
 
 
 class FileTimes:
-    """Sums the durations of every test report per file and merges them into the table at session end, provided
-    the run completed, every collected test reported, and the tests that failed (in their call phase) are exactly
-    ``expected``."""
+    """Sums the durations of every test report per file and test class and merges them into the table at session
+    end, provided the run completed, every collected test reported, and the tests that failed (in their call phase)
+    are exactly ``expected``. A class none of whose tests ran (lean tests without `lake` skip in no time) is not a
+    measurement: its recorded value stays."""
 
     def __init__(self, expected):
         self.expected = set(expected)
         self.failed = set()     # (node id, phase)
         self.collected = set()
         self.reported = set()
-        self.seconds = {}
+        self.seconds = {}       # file -> class -> seconds
+        self.ran = set()        # (file, class) with a test whose call ran
 
     def pytest_collection_finish(self, session):
         self.collected.update(item.nodeid for item in session.items)
@@ -388,8 +403,12 @@ class FileTimes:
         self.collected.update(ids)      # the xdist controller collects nothing itself
 
     def pytest_runtest_logreport(self, report):
-        file = file_of(report.nodeid)
-        self.seconds[file] = self.seconds.get(file, 0.0) + report.duration
+        classes = self.seconds.setdefault(file_of(report.nodeid), {})
+        kind = time_class(report.keywords)
+        classes[kind] = classes.get(kind, 0.0) + report.duration
+        # a call ran unless skipped (an xfail ran: "skipped" with wasxfail); a skipped test's teardown still passes
+        if report.when == "call" and (report.outcome != "skipped" or hasattr(report, "wasxfail")):
+            self.ran.add((file_of(report.nodeid), kind))
         self.reported.add(report.nodeid)
         if report.failed:
             self.failed.add((report.nodeid, report.when))
@@ -423,18 +442,30 @@ class FileTimes:
         if refusal:
             writer.line(f"--write-file-times: {refusal}, tests/file_times.json not written", yellow=True)
             return
-        FILE_TIMES.write_text(json.dumps(merged_times(json.loads(FILE_TIMES.read_text()), self.seconds),
+        FILE_TIMES.write_text(json.dumps(merged_times(json.loads(FILE_TIMES.read_text()), self.seconds, self.ran),
                                          indent=1) + "\n")
         if self.expected:
             writer.line(f"--write-file-times: written, expected failures: {sorted(self.expected)}", yellow=True)
 
 
-def merged_times(table, seconds):
-    """``table`` with the entries of the files that ran (``seconds``) replaced, in path order."""
-    return dict(sorted({**table, **{file: round(value, 1) for file, value in seconds.items()}}.items()))
+def time_class(keywords):
+    """The class of a test: lean, else slow, else fast (`keywords` holds node names too: none may be named so)."""
+    return "lean" if "lean" in keywords else "slow" if "slow" in keywords else "fast"
+
+
+def merged_times(table, seconds, ran):
+    """``table`` with each file of ``seconds`` (file -> class -> s) rebuilt: measured where the class ran, the old value
+    where it was collected but all skipped, and no entry for a class the file no longer has; in path order."""
+    merged = {file: dict(classes) for file, classes in table.items()}
+    for file, classes in seconds.items():
+        old = table.get(file, {})
+        merged[file] = {kind: round(value, 1) if (file, kind) in ran else old[kind]
+                        for kind, value in classes.items() if (file, kind) in ran or kind in old}
+    return dict(sorted(merged.items()))
 
 
 def pytest_configure(config):
+    config.stash[FREEZING] = gc.get_freeze_count() == 0     # a caller's own freeze (an outer run's) is left alone
     for line in ("lean: runs Lean (`lake`); deselect with -m 'not lean'",
                  "slow: takes more than ~10 s; deselect with -m 'not slow'",
                  "corpus: needs tests/requirements-corpus.txt (aborts when missing)",
@@ -478,9 +509,34 @@ def changed_selection(ref):
 
 
 @pytest.hookimpl(wrapper=True)
-def pytest_runtest_protocol(item):
+def pytest_runtest_protocol(item, nextitem):
+    """After a module's last item, once its fixtures are released: `module_boundary` (freezing the survivors spares
+    later collections walking them: ~9 % of a derivation-heavy file's time)."""
     with prebuild.running(item):
-        return (yield)
+        result = yield
+    if nextitem is None or nextitem.module is not item.module:
+        module_boundary(item.config)
+    return result
+
+
+def pytest_unconfigure(config):
+    if config.stash.get(FREEZING, False):
+        gc.unfreeze()       # `module_boundary`'s freezes end with the run
+
+
+def module_boundary(config):
+    """A module's end, in every run: cached values and a failure's frames dropped, every cyclic garbage collected (also
+    among survivors of earlier boundaries since released), the freed pages returned; in a run that owns its freezes
+    (`FREEZING`), the survivors frozen out of later collections."""
+    sys.last_exc = sys.last_type = sys.last_value = sys.last_traceback = None
+    cached.clear()
+    freezing = config.stash[FREEZING]
+    if freezing:
+        gc.unfreeze()
+    gc.collect()
+    if freezing:
+        gc.freeze()
+    release_freed_memory()
 
 
 @pytest.hookimpl(optionalhook=True)
@@ -507,12 +563,15 @@ def parse_shard(text):
     return index, count
 
 
-def file_weights(times, files):
-    """Seconds per file; a file missing from the table weighs the median of the table's files (1.0 if none).
-    Table entries without a file are ignored."""
-    known = [times[file] for file in files if file in times]
-    default = statistics.median(known) if known else 1.0
-    return {file: times.get(file, default) for file in files}
+def file_weights(times, files, classes=None):
+    """Seconds per file: the sum over its ``classes`` (file -> class names; default every class the table has of it).
+    A file with none of them in the table weighs the median of the others (1.0 if none). Table entries without a
+    file are ignored."""
+    kept = {file: [seconds for kind, seconds in times[file].items() if classes is None or kind in classes.get(file, ())]
+            for file in files if file in times}
+    known = {file: sum(seconds) for file, seconds in kept.items() if seconds}
+    default = statistics.median(known.values()) if known else 1.0
+    return {file: known.get(file, default) for file in files}
 
 
 def assign_shards(weights, count):
@@ -593,15 +652,22 @@ def scope_of(nodeid):
 
 
 @pytest.hookimpl(optionalhook=True)
+def pytest_xdist_node_collection_finished(node, ids):
+    """Every worker's time classes (they must agree), kept for `LongestScopeFirst`'s first assignment."""
+    found = json.loads(published(node.config, node.workerinput["workerid"], "classes").read_text())
+    assert node.config.stash.setdefault(CLASSES, found) == found, "the workers' collections differ in test classes"
+
+
+@pytest.hookimpl(optionalhook=True)
 def pytest_xdist_make_scheduler(config, log):
     if config.getvalue("dist") != "loadfile":
         return None
     from xdist.scheduler import LoadFileScheduling
 
     class LongestScopeFirst(LoadFileScheduling):
-        """Heavy files share a scope; scopes are handed out longest first (as `--shard` weighs files), the scopes
-        reading a shared build last (the workers' `READERS`), whatever `--loadscope-reorder` says; a crashed test is
-        not re-run, so the rest of its scope continues."""
+        """Heavy files share a scope; scopes are handed out longest first (by the classes of the collected tests),
+        the scopes reading a shared build last (the workers' `READERS`), whatever `--loadscope-reorder` says; a
+        crashed test is not re-run, so the rest of its scope continues."""
 
         def _split_scope(self, nodeid):
             return scope_of(nodeid)
@@ -612,7 +678,8 @@ def pytest_xdist_make_scheduler(config, log):
         def _assign_work_unit(self, node):
             if self.weights is None:
                 files = {*suite_files(), *(file_of(nodeid) for nodeid in self.collection)}
-                self.weights = file_weights(json.loads(FILE_TIMES.read_text()), sorted(files))
+                self.weights = file_weights(json.loads(FILE_TIMES.read_text()), sorted(files),
+                                            self.config.stash[CLASSES])
                 self.last = {scope_of(nodeid) for nodeids in self.config.stash[READERS].values()
                              for nodeid in nodeids}
 
@@ -658,8 +725,21 @@ def missing_corpus_packages():
     return missing
 
 
+def classes_of(items):
+    """File -> the time classes of its items."""
+    found: dict = {}
+    for item in items:
+        found.setdefault(file_of(item.nodeid), set()).add(time_class(item.keywords))
+    return {file: sorted(kinds) for file, kinds in found.items()}
+
+
+@pytest.hookimpl(tryfirst=True)     # a worker publishes before xdist reports its collection
 def pytest_collection_finish(session):
-    """Abort the run (never skip) when a selected ``corpus`` test lacks a package of `requirements-corpus.txt`."""
+    """An xdist worker publishes the time classes of its collection; aborts the run (never skips) when a selected
+    ``corpus`` test lacks a package of `requirements-corpus.txt`."""
+    config = session.config
+    if hasattr(config, "workerinput"):
+        published(config, config.workerinput["workerid"], "classes").write_text(json.dumps(classes_of(session.items)))
     if any(item.get_closest_marker("corpus") for item in session.items) and (missing := missing_corpus_packages()):
         raise pytest.UsageError(f"corpus tests are selected but {missing} are not installed: "
                                 "pip install -r tests/requirements-corpus.txt")
@@ -701,12 +781,14 @@ def one_thread():
 
 @pytest.fixture(autouse=True)
 def _marked_torch_threads(request):
-    """`@pytest.mark.torch_threads(n)` on a test, or `pytestmark` on a module: that test runs with n threads."""
+    """`@pytest.mark.torch_threads(n)` on a test, or `pytestmark` on a module: that test runs with n threads. Any test's
+    own setting is undone after it (an experiment's ``main`` sets its own count; kept, it oversubscribes the worker's
+    cores for every later test)."""
     marker = request.node.get_closest_marker("torch_threads")
     if marker:
         assert len(marker.args) == 1 and isinstance(marker.args[0], int) and not marker.kwargs, (
             f"torch_threads takes exactly one int (the thread count), got {marker.args} {marker.kwargs}")
-    with torch_threads(marker.args[0]) if marker else nullcontext():
+    with torch_threads(marker.args[0] if marker else torch.get_num_threads()):
         yield
 
 
@@ -729,10 +811,3 @@ def release_freed_memory():
     grows over its files: after a module the live objects are the same, but the heap keeps ~3x as many pages."""
     if sys.platform == "linux" and platform.libc_ver()[0] == "glibc":
         ctypes.CDLL("libc.so.6").malloc_trim(0)
-
-
-@pytest.fixture(autouse=True, scope="module")
-def _clear_caches_after_module():
-    yield
-    cached.clear()
-    release_freed_memory()

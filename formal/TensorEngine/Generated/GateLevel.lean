@@ -9,7 +9,7 @@ open Matrix
 namespace TensorEngine
 
 /-- A certified two-cone rejection has level at most eta. z: the seeds' mean coordinates, S their sample covariance (symmetric) with inverse Sinv (symmetric, positive semidefinite), K a cone holding the true mean mu (the PATH_MIX family). The gate rejects only when, for each sign sigma, some w polar to K (w.k <= 0 on K) has w.(sigma z) > 0 and n (w.(sigma z))^2 / (w' S w) > thr (Mahalanobis Cauchy-Schwarz: then n d^2(sigma z, K) > thr), with thr at least the Hotelling quantile q. As K and -K hold the line through mu, the rejection forces n inf_t (z - t mu)' Sinv (z - t mu) > q (p37 (27)-(28)); given that statistic's law (its tail above q at most eta: the central T^2(p, n-1) law for Gaussian seeds, `assumptions.GAUSSIAN_GATE_SEEDS`), the rejection's probability is at most eta.
-    Used by: gate 1a.1's mixed-row rejection, `lack_of_fit` in experiments/release/coord.py (both signs certified by `certified_distance` above `certified_threshold`). -/
+    Used by: gate 1a.1's mixed-row rejection, `lack_of_fit` in experiments/release/coord.py (both signs certified by the count's recorded functionals or `certified_distance` above `certified_threshold`). -/
 def two_cone_level_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (d : ℕ) (n thr q η : ℝ) (K : Set (Fin d → ℝ)) (μ : Fin d → ℝ) (z : Ω → Fin d → ℝ)
@@ -38,8 +38,8 @@ def certified_distance_formula_identity : Prop :=
     let spread := ∑ s, (w ⬝ᵥ Z s) ^ 2 - total ^ 2 / m
     total ^ 2 * (m - 1) / (m ^ 2 * spread) = (w ⬝ᵥ zbar) ^ 2 / (w ⬝ᵥ (S *ᵥ w))
 
-/-- Gate 2.1's one-sided bound on theta = sum_k a_k m*_k has level at most slope + gap + sign + joint (= LEVEL) under any divergence. Per width k with a_k != 0 (W' of them) the reach toward sign(a_k) is the tighter of the t reach (its slope and gap tests: missing m*_k with probability at most (slope + gap) / W') and the sign reach (at most sign / W', `sign_reach_level`): a_k reach_k >= min(a_k t_k, a_k s_k), t_k the reach on the latent complete data where a loss is missing. The bound is sum_k a_k reach_k, or, where every loss is finite, `joint_reach` over the box from each width's opposite grid end to its reach, which is at least theta whenever every reach holds and the joint t (at joint) does not cut m*: the event J. Then the bound is below theta with probability at most the four shares' sum (each test's law: `assumptions.GAUSSIAN_DRIFT_SEEDS`). The other side is the same statement at -a.
-    Used by: gate 2.1's bounds, `optimum_drift` in experiments/verdicts.py (its shares `DRIFT_LEVELS` read slope, gap, sign and joint). -/
+/-- Gate 2.1's one-sided bound on theta = sum_k a_k m*_k has level at most slope + gap + sign + joint (= LEVEL) under any divergence. Per width k with a_k != 0 (W' of them) reach_k toward sign(a_k) is the far end of the m no test cuts, each slope and gap test a t where every seed observes its support, else certified signs. t_k (s_k): below both m*_k and reach_k (in a_k's order) where a t (sign) test cuts m*_k, else the farther of them; a t cuts it with probability at most (slope + gap) / W' (on the latent complete data), a sign test at most sign / W' (`sign_reach_level`). Where neither cuts m*_k, reach_k is past it, so a_k reach_k >= min(a_k t_k, a_k s_k) always. The bound is `joint_reach` over the box from each width's opposite grid end to its reach, at least theta whenever every reach holds and the joint t (at joint) does not cut m*: the event J. Then the bound is below theta with probability at most the four shares' sum (each test's law: `assumptions.GAUSSIAN_DRIFT_SEEDS`). The other side is the same statement at -a.
+    Used by: gate 2.1's bounds, `optimum_drift` and `argmin_reach` in experiments/verdicts.py (its shares `DRIFT_LEVELS` read slope, gap, sign and joint). -/
 def drift_level_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (W : ℕ) (a mstar : Fin W → ℝ) (t s reach : Ω → Fin W → ℝ) (bound : Ω → ℝ) (J : Set Ω),
@@ -70,7 +70,7 @@ def projected_form_identity : Prop :=
     ⨅ t : ℝ, (z - t • μ) ⬝ᵥ (Sinv *ᵥ (z - t • μ)) = z ⬝ᵥ (Sinv *ᵥ z) - (μ ⬝ᵥ (Sinv *ᵥ z)) ^ 2 / (μ ⬝ᵥ (Sinv *ᵥ μ))
 
 /-- The rejection exactly as coded has level at most eta. Seeds y_s (n >= 2, W widths), M (W x d) with its amplitude column e_W / v (v > 0), Z_s = M' y_s, zbar and S their mean and sample covariance (Sinv: S's inverse, symmetric positive semidefinite), the null cone K = M' hull(G) of the law's atoms G holding the true mean M' theta. The gate rejects when for each sign some w and shift s >= the atoms' bound (c.g <= s g_W, c = M w) give, for c' = c - s e_W and x_s = sign c'.y_s, a positive total and n total^2 (n - 1) / (n^2 spread) > thr >= q. Composed from `polar_shift`, `certified_distance_formula` and `two_cone_level`; the hypothesis is p37 (28)'s statistic's tail (`projected_form`).
-    Used by: gate 1a.1's mixed-row rejection as `lack_of_fit` computes it in experiments/release/coord.py: per sign, c = `polar`(M w), x_s = sign c.y_s, n `certified_distance` above `certified_threshold`. -/
+    Used by: gate 1a.1's mixed-row rejection as `lack_of_fit` computes it in experiments/release/coord.py: per sign, c = `polar`(M w) (or the count's recorded c, `recorded_polar`: shift 0), x_s = sign c.y_s, n `certified_distance` (`directional`) above `certified_threshold`. -/
 def certified_rejection_level_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (W d n : ℕ) (thr q η v : ℝ) (M : Matrix (Fin W) (Fin d) ℝ) (last : Fin W) (amp : Fin d)
@@ -89,7 +89,7 @@ def certified_rejection_level_identity : Prop :=
           (n ^ 2 * (∑ k, (σ * ((M *ᵥ w - sh • Pi.single last 1) ⬝ᵥ y ω k)) ^ 2 -
             (∑ k, σ * ((M *ᵥ w - sh • Pi.single last 1) ⬝ᵥ y ω k)) ^ 2 / n)))} ≤ ENNReal.ofReal η
 
-/-- An exact law's rejection (K = {0}: the lower end of `exact_hotelling`'s enclosure of n zbar' S^-1 zbar above `certified_threshold` >= q, z = C'y with C'X = 0 exactly for the law's columns X) has level at most eta given the Hotelling tail at the true mean 0 (`assumptions.GAUSSIAN_GATE_SEEDS`).
+/-- An exact law's rejection (K = {0}: `exact_hotelling`'s lower bound on n zbar' S^-1 zbar above `certified_threshold` >= q, z = B'y with B'X = 0 exactly for the law's columns X, B enclosed in interval arithmetic; the float T^2 only accepts) has level at most eta given the Hotelling tail at the true mean 0 (`assumptions.GAUSSIAN_GATE_SEEDS`).
     Used by: gate 1a.1's exact-law rejection, `lack_of_fit` / `exact_hotelling` in experiments/release/coord.py. -/
 def exact_law_level_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
@@ -98,7 +98,7 @@ def exact_law_level_identity : Prop :=
     volume {ω | thr < n * (z ω ⬝ᵥ (Sinv ω *ᵥ z ω))} ≤ ENNReal.ofReal η
 
 /-- A sign reach cuts a null point with probability at most the sum of its tests' levels: tests j (the slope and the g gaps), each count at most the number of its independent events of probability <= 1/2 (`sign_tail_domination`), its threshold k_j with b_n(k_j) <= l_j (`sign_count`); then some test reaches its threshold with probability at most sum_j l_j (= level, so `drift_level`'s sign hypothesis).
-    Used by: `sign_reach` in experiments/verdicts.py: a null point is cut by its slope test or one of its g gap tests (counts `sign_count` at level / 2 and level / (2 g)). -/
+    Used by: `argmin_reach`'s sign tests in experiments/verdicts.py: a null point is cut by its slope test or one of its g gap tests (counts `sign_count` at level / 2 and level / (2 g)). -/
 def sign_reach_level_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n g : ℕ) (A : Fin (g + 1) → Fin n → Set Ω) (count : Fin (g + 1) → Ω → ℕ) (kk : Fin (g + 1) → ℕ)

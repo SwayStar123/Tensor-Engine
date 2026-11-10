@@ -7,7 +7,6 @@ from fractions import Fraction
 import numpy as np
 import pytest
 from scipy import integrate, stats
-from scipy.interpolate import CubicSpline
 
 from experiments.paired_power import (KAPPA, VARIANTS, anchor_tables, binomial_interval, draws, non_inferior_passes, rate,
                                       ratio_delta)
@@ -302,21 +301,31 @@ def test_drift_slope_is_the_vertex_weighted_slope():
 GRID = [-8 + STEP * i for i in range(-3, 4)]    # a registered W grid
 
 
+def basis(grid, xs, derivative=0):
+    """The interpolant's cardinal functions (`verdicts.exact_pieces`) or their slopes at ``xs`` (none a knot but the
+    ends): xs × points."""
+    j = np.clip(np.searchsorted(grid, xs, side="right") - 1, 0, len(grid) - 2)
+    t = np.asarray(xs) - np.asarray(grid)[j]
+    powers = np.arange(4)
+    terms = powers * t[:, None] ** np.maximum(powers - 1, 0) if derivative else t[:, None] ** powers
+    return np.einsum("xk,xkg->xg", terms, verdicts._pieces(tuple(grid))[j])
+
+
 def cubic(x, optimum, asymmetry):
     """1 + 2u² + c u³, u = x − optimum: its minimum is ``optimum`` while |c| < 2 / (3 · 1.5) keeps the grid one-dipped."""
     u = np.asarray(x, dtype=float) - optimum
     return 1 + 2 * u**2 + asymmetry * u**3
 
 
-def test_spline_optimum_is_a_cubics_argmin():
+def test_interpolant_optimum_is_a_cubics_argmin():
     for asymmetry in (0.0, 0.8, -0.8):    # exact on a cubic, asymmetric or not
-        assert verdicts.spline_optimum(GRID, cubic(GRID, -7.83, asymmetry)) == pytest.approx(-7.83, abs=1e-9)
+        assert verdicts.interpolant_optimum(GRID, cubic(GRID, -7.83, asymmetry)) == pytest.approx(-7.83, abs=1e-9)
     for flat in ([1 - x / 100 for x in GRID], cubic(GRID, -9.6, 0.0)):    # monotone; a minimum past the edge
         with pytest.raises(ValueError, match="no interior minimum"):
-            verdicts.spline_optimum(GRID, flat)
+            verdicts.interpolant_optimum(GRID, flat)
     for short in (GRID[:1], GRID[:2]):    # a block cut down by divergences
         with pytest.raises(ValueError, match=f"has {len(short)} finite point"):
-            verdicts.spline_optimum(short, cubic(short, -8.0, 0.0))
+            verdicts.interpolant_optimum(short, cubic(short, -8.0, 0.0))
 
 
 def drifting_seeds(rng, slope, seeds, noise):
@@ -333,21 +342,37 @@ def quartic(x):
     return 1 + x**4 / 4 - 1.4 * x**3 / 3 + 0.2 * x**2
 
 
-def test_optimum_drift_reads_the_spline_optima_slope_and_decides_clear_cases():
+def test_optimum_drift_reads_the_interpolant_optima_slope_and_decides_clear_cases():
     rng = np.random.default_rng(5)
     for slope, fixed, falls in ((0.0, True, False), (-0.5, False, True), (2 * TAU, False, False)):
         curves = drifting_seeds(rng, slope, 6, 0.01)
         found = verdicts.optimum_drift(curves, AXIS, TAU)
-        optima = [verdicts.spline_optimum(grid, np.mean(table, axis=0)) for grid, table in curves]
+        optima = [verdicts.interpolant_optimum(grid, np.mean(table, axis=0)) for grid, table in curves]
         assert found["slope"] == pytest.approx(np.polyfit(AXIS, optima, 1)[0])
         low, high = found["bounds"]
         assert low < slope < high and (found["fixed"], found["falls"]) == (fixed, falls)
 
 
 @pytest.mark.parametrize("grid", [tuple(GRID), (0.0, 0.5, 1.25), (0.1, 0.3, 0.8, 1.0), (0.0, 0.35, 0.5, 1.2, 1.3, 2.0)])
-def test_pieces_are_scipys_not_a_knot_spline(grid):
-    expected = CubicSpline(grid, np.eye(len(grid))).c[::-1].transpose(1, 0, 2)    # pieces × ascending power × points
-    assert np.abs(verdicts._pieces(grid) - expected).max() < 1e-12
+def test_pieces_are_the_local_cubics(grid):
+    """Exactly: piece j is the cubic through the four points j − 1..j + 2 (shifted inside the grid; at 3 points the
+    parabola through all), zero on every other point, so it is continuous at the knots and reproduces quadratics, and
+    cubics from 4 points on."""
+    x = [Fraction(v) for v in grid]
+    pieces = verdicts.exact_pieces(grid)
+    stencils = {3: [(0, 1, 2)] * 2, 4: [(0, 1, 2, 3)] * 3,
+                6: [(0, 1, 2, 3), (0, 1, 2, 3), (1, 2, 3, 4), (2, 3, 4, 5), (2, 3, 4, 5)],
+                7: [(0, 1, 2, 3), (0, 1, 2, 3), (1, 2, 3, 4), (2, 3, 4, 5), (3, 4, 5, 6), (3, 4, 5, 6)]}[len(x)]
+    for j, (rows, stencil) in enumerate(zip(pieces, stencils, strict=True)):
+        for g in range(len(x)):
+            values = [sum(rows[k][g] * (x[c] - x[j]) ** k for k in range(4)) for c in stencil]
+            assert values == [int(c == g) for c in stencil] if g in stencil else all(row[g] == 0 for row in rows)
+    for f in (lambda v: 3 * v**2 + 1, lambda v: v**3 - 2 * v)[:2 if len(x) > 3 else 1]:
+        y = [f(v) for v in x]
+        for j, rows in enumerate(pieces):
+            c = [sum(r * v for r, v in zip(row, y)) for row in rows]
+            for u in (Fraction(0), Fraction(1, 3), x[j + 1] - x[j]):
+                assert sum(c[k] * u**k for k in range(4)) == f(x[j] + u)
 
 
 def test_argmin_reach_is_the_farthest_point_every_t_test_keeps():
@@ -355,36 +380,33 @@ def test_argmin_reach_is_the_farthest_point_every_t_test_keeps():
     level / (2 · points)): never short of a kept scan point, and within the scan's spacing."""
     rng = np.random.default_rng(1)
     xs = np.linspace(GRID[0], GRID[-1], 20001)
-    basis = CubicSpline(GRID, np.eye(len(GRID)))
     for _ in range(100):
         n, sign = int(rng.integers(2, 10)), int(rng.choice([-1, 1]))
         mean = quartic(rng.uniform(0.3, 1.5) * (np.asarray(GRID) + 8) + rng.uniform(-0.5, 1.5))
         table = mean + rng.normal(0, rng.uniform(0.003, 0.3), (n, len(GRID)))
-        spline = table @ basis(xs).T
-        tests = [(sign * table @ basis(xs, 1).T, LEVEL / 2),
+        spline = table @ basis(GRID, xs).T
+        tests = [(sign * table @ basis(GRID, xs, 1).T, LEVEL / 2),
                  *((spline - table[:, [g]], LEVEL / (2 * len(GRID))) for g in range(len(GRID)))]
         kept = np.all([(d.mean(0) <= 0) | (n * d.mean(0) ** 2 <= stats.t.isf(level, n - 1) ** 2 * d.var(0, ddof=1))
                        for d, level in tests], axis=0)
         kept[0 if sign > 0 else -1] = True
         scan = xs[kept].max() if sign > 0 else xs[kept].min()
-        reach = verdicts.argmin_reach(GRID, table, sign, LEVEL / 2, LEVEL / 2)
+        reach = verdicts.argmin_reach(GRID, table, sign, LEVEL / 2, LEVEL / 2, 0)
         assert sign * (reach - scan) >= 0 and reach == pytest.approx(scan, abs=2e-4)
 
 
 @pytest.mark.parametrize("shift", [-0.6, 0.2, 0.9, 1.8])
 def test_argmin_reach_passes_the_argmin_at_most_at_its_level_on_a_double_well(shift):
-    """A double well (depth gap 0.017, noise sd 0.01) shifted so the spline's argmin is the deeper well, the deeper well
+    """A double well (depth gap 0.017, noise sd 0.01) shifted so the interpolant's argmin is the deeper well, the deeper well
     near the right end, the shallower well (the deeper one past the grid) and the right end: the reach toward each
     side falls short of the true argmin at most at the level (`argmin_reach`'s exactness)."""
     rng = np.random.default_rng(2)
     mean = quartic(np.asarray(GRID) + 8 - shift)
-    spline = CubicSpline(GRID, np.eye(len(GRID)))
-    xs = np.linspace(GRID[0], GRID[-1], 20001)
-    truth = xs[np.argmin(spline(xs) @ mean)]
+    truth = verdicts.interpolant_minimum(GRID, mean)[0]
     for sign in (1, -1):
         for n in (2, 8, 64):
             misses = sum(sign * (verdicts.argmin_reach(GRID, mean + 0.01 * rng.standard_normal((n, len(GRID))), sign,
-                                                       LEVEL / 2, LEVEL / 2) - truth) < 0 for _ in range(DRAWS // 3))
+                                                       LEVEL / 2, LEVEL / 2, 0) - truth) < 0 for _ in range(DRAWS // 3))
             assert misses / (DRAWS // 3) <= LEVEL + 4 * math.sqrt(LEVEL * (1 - LEVEL) / (DRAWS // 3))
 
 
@@ -401,7 +423,8 @@ def test_optimum_drift_holds_its_level_at_the_tolerance_on_asymmetric_curves(slo
 
 
 def test_optimum_drift_bounds_close_on_noise_free_seeds():
-    """Identical seeds (variance 0): each kept set is the argmin alone, so both bounds are the spline optima's slope."""
+    """Identical seeds (variance 0): each kept set is the argmin alone, so both bounds are the interpolant optima's
+    slope."""
     found = verdicts.optimum_drift(drifting_seeds(np.random.default_rng(8), 0.1, 2, 0.0), AXIS, TAU)
     assert found["bounds"] == pytest.approx([found["slope"]] * 2, abs=1e-6) and found["slope"] == pytest.approx(0.1)
 
@@ -430,18 +453,16 @@ def test_argmin_reach_is_scale_free_at_extreme_scales(scale):
     """The review's case (2026-11-08): squared deviations at 1e-170 underflowed and cut x = 0.6, which every t keeps
     (the reach fell from 0.6714 to 0.4474; at 1e170 they overflowed). Scaled by powers of two, the reaches match."""
     table = 1 + (np.asarray(REVIEW_GRID) - 0.173) ** 2 + 0.4 * np.random.default_rng(21).standard_normal((8, 7))
-    spline = table @ CubicSpline(REVIEW_GRID, np.eye(7))(np.array([0.6]), 0).T    # seeds × 1 at x = 0.6
-    slope = table @ CubicSpline(REVIEW_GRID, np.eye(7))(np.array([0.6]), 1).T
+    spline = table @ basis(REVIEW_GRID, np.array([0.6])).T    # seeds × 1 at x = 0.6
+    slope = table @ basis(REVIEW_GRID, np.array([0.6]), 1).T
     n, level = 8, 0.025
     for d, alpha in ((slope, level / 2), *((spline - table[:, [g]], level / 14) for g in range(7))):
         assert d.mean() <= stats.t.isf(alpha, n - 1) * d.std(ddof=1) / math.sqrt(n)    # x = 0.6 is kept
     for sign in (1, -1):
-        reach = verdicts.argmin_reach(REVIEW_GRID, table, sign, level / 2, level / 2)
-        moved = verdicts.argmin_reach(REVIEW_GRID, scale * table, sign, level / 2, level / 2)
+        reach = verdicts.argmin_reach(REVIEW_GRID, table, sign, level / 2, level / 2, 0)
+        moved = verdicts.argmin_reach(REVIEW_GRID, scale * table, sign, level / 2, level / 2, 0)
         assert moved == pytest.approx(reach, abs=1e-12)
-    assert verdicts.argmin_reach(REVIEW_GRID, scale * table, 1, level / 2, level / 2) >= 0.6
-    with pytest.raises(ValueError, match="finite losses"):
-        verdicts.argmin_reach(REVIEW_GRID, np.where(np.eye(8, 7) > 0, np.inf, table), 1, level / 2, level / 2)
+    assert verdicts.argmin_reach(REVIEW_GRID, scale * table, 1, level / 2, level / 2, 0) >= 0.6
 
 
 def test_optimum_drift_decisions_are_scale_and_offset_free():
@@ -460,13 +481,14 @@ def test_optimum_drift_decisions_are_scale_and_offset_free():
 @pytest.mark.parametrize("seeds", [2, 16, 256])
 def test_optimum_drift_fails_a_drift_that_jumps_wells(seeds):
     """The review's counterexample to the score test (which passed it 400 / 400): f(−x), 1 + x², f(x) on seven
-    half-octave points, f the double well, noise sd 1e-6: the spline optima drift 0.946 per doubling, never fixed."""
+    half-octave points, f the double well, noise sd 1e-6: the interpolant optima drift 0.903 per doubling, never
+    fixed."""
     rng = np.random.default_rng(7)
     grid = tuple(STEP * i for i in range(-3, 4))
     means = [quartic(-np.asarray(grid)), 1 + np.asarray(grid) ** 2, quartic(grid)]
     curves = [(grid, mean + 1e-6 * rng.standard_normal((seeds, len(grid)))) for mean in means]
     found = verdicts.optimum_drift(curves, [0.0, 1.0, 2.0], TAU)
-    assert found["slope"] == pytest.approx(0.946, abs=1e-3) and found["bounds"][1] > 0.9 and not found["fixed"]
+    assert found["slope"] == pytest.approx(0.903, abs=1e-3) and found["bounds"][1] > 0.85 and not found["fixed"]
 
 
 def test_sign_tails_and_the_shipped_counts():
@@ -478,59 +500,48 @@ def test_sign_tails_and_the_shipped_counts():
     assert verdicts.sign_count(4, Fraction(1, 20)) == 5    # 2⁻⁴ > 0.05: no count of 4 seeds cuts
 
 
-def test_a_hidden_high_endpoint_moves_the_spline_optimum_and_the_sign_reach_certifies_neither():
-    """p38's Counterexample 1 through the shipped spline (`exact_pieces`, exact rationals): on x = 0, ½, …, 3 (t = 2x),
-    q = t³ and f = t³ + (9072/11) B (B the last knot's cardinal spline) agree on the first six grid points, f's last
-    above every other. q's spline is t³ itself (minimum at the end x = 0); f's is (−16t³ + 81t² − 54t)/11 on the first
-    two pieces, with f' = 0, f'' > 0 and f = −621/704 at x = 3/16, its global minimum (p38; scipy's spline agrees). With
-    the last point missing for 16 identical seeds of q the sign reaches keep the whole span (every seed incomplete, so
-    nothing is certified): the data cannot tell."""
+def test_a_hidden_high_endpoint_leaves_the_local_argmin_and_no_test_reading_it_certified():
+    """p38's Counterexample 1 against the shipped interpolant (`exact_pieces`, exact rationals): on x = 0, ½, …, 3,
+    q = (2x)³ and f = q with its last point raised by 9072/11 (above every other) moved the not-a-knot spline's argmin
+    from 0 to 3/16 (p38). The local pieces 0..3 never read the last point, so f's equal q's there, and both argmins are
+    x = 0. With the last point missing for 16 identical seeds of q the sign tests certify everything but the top two
+    pieces, which read it (a low hidden mean could put the argmin there): the reaches are 3 and 0."""
     grid = tuple(Fraction(j, 2) for j in range(7))
     pieces = verdicts.exact_pieces(grid)
     q = [Fraction(j) ** 3 for j in range(7)]
     f = q[:6] + [q[6] + Fraction(9072, 11)]
-
-    def spline(y, j, u):    # the spline through y at grid[j] + u: value, first and second derivative
-        c = [sum(k * v for k, v in zip(row, y)) for row in pieces[j]]
-        return (sum(c[k] * u**k for k in range(4)), sum(k * c[k] * u ** (k - 1) for k in range(1, 4)),
-                sum(k * (k - 1) * c[k] * u ** (k - 2) for k in range(2, 4)))
-
-    for j in range(6):
-        for u in (Fraction(0), Fraction(1, 8), Fraction(1, 4), Fraction(3, 8)):    # four points fix a cubic
-            t = 2 * (grid[j] + u)
-            assert spline(q, j, u)[0] == t**3
-            if j < 2:
-                assert spline(f, j, u)[0] == (-16 * t**3 + 81 * t**2 - 54 * t) / 11
-    value, slope, curvature = spline(f, 0, Fraction(3, 16))
-    assert (value, slope) == (Fraction(-621, 704), 0) and curvature > 0
+    for j in range(4):
+        assert all(sum(k * v for k, v in zip(row, f)) == sum(k * v for k, v in zip(row, q)) for row in pieces[j])
     floats = [float(x) for x in grid]
-    assert verdicts.spline_optimum(floats, [float(y) for y in f]) == pytest.approx(3 / 16, abs=1e-12)
+    for y in (q, f):
+        assert verdicts.interpolant_minimum(floats, [float(v) for v in y]) == (0.0, 0.0)
     table = np.array([[float(y) for y in q[:6]] + [math.inf]] * 16)
-    assert [verdicts.sign_reach(floats, table, sign, Fraction(1, 20)) for sign in (1, -1)] == [3.0, 0.0]
+    assert [verdicts.argmin_reach(floats, table, sign, 0, 0, Fraction(1, 20)) for sign in (1, -1)] == [3.0, 0.0]
 
 
 @pytest.mark.parametrize("n", [16, 17])
-def test_sign_reach_holds_its_level_at_its_binomial_edge(n):
-    """Quadratic means, noise a per-seed tilt only: each seed's slope at the argmin m* is its tilt, so the slope test cuts
-    m* (and every m past it) exactly when at least `sign_count`(n, level / 2) tilts are positive. The reach falls short
-    of m* at that binomial rate b_n(k) (0.0106 at 16 seeds, 0.0245 at 17), within four Monte Carlo se on both sides: a
-    count off by one (b_16(12) = 0.038) fails it."""
+def test_sign_tests_hold_their_level_at_the_binomial_edge(n):
+    """Quadratic means, noise a per-seed tilt only: each seed's slope at the argmin m* is its tilt, so the slope sign test
+    cuts m* (and every m past it) exactly when at least `sign_count`(n, level / 2) tilts are positive. The sign reach
+    falls short of m* at that binomial rate b_n(k) (0.0106 at 16 seeds, 0.0245 at 17), within four Monte Carlo se on
+    both sides: a count off by one (b_16(12) = 0.038) fails it."""
     rng = np.random.default_rng(n)
     x, optimum, draws = np.asarray(GRID), -7.83, 2000
     edge = float(verdicts.sign_tail(n, verdicts.sign_count(n, Fraction(1, 40))))
     band = 4 * math.sqrt(edge * (1 - edge) / draws)
     for sign in (1, -1):
-        misses = np.mean([sign * (verdicts.sign_reach(GRID, 1 + (x - optimum) ** 2 + rng.standard_normal((n, 1))
-                                                      * (x - optimum), sign, Fraction(1, 20)) - optimum) < 0
+        misses = np.mean([sign * (verdicts.argmin_reach(GRID, 1 + (x - optimum) ** 2 + rng.standard_normal((n, 1))
+                                                        * (x - optimum), sign, 0, 0, Fraction(1, 20)) - optimum) < 0
                           for _ in range(draws)])
         assert abs(misses - edge) <= band
 
 
-def test_sign_reach_holds_its_edge_when_missingness_depends_on_the_signs():
-    """The binomial-edge law at 16 seeds with one run hidden in every seed whose tilt is negative (missing not at random:
-    exactly the seeds that argue against a cut). The shipped reach, n counting every seed, still falls short of m* at
-    b_16(13) = 0.0106; counting only the complete seeds (the hidden ones dropped) every complete seed's slope is positive
-    at m*, so it cuts m* whenever enough tilts are positive: well above the level."""
+def test_sign_tests_hold_their_edge_when_missingness_depends_on_the_signs():
+    """The binomial-edge law at 16 seeds with the run at x = −7.5, which every test near m* = −7.83 reads, hidden in
+    every seed whose tilt is negative (missing not at random: exactly the seeds that argue against a cut). The shipped
+    sign reach, n counting every seed, still falls short of m* at b_16(13) = 0.0106; counting only the complete seeds
+    (the hidden ones dropped) every complete seed's slope is positive at m*, so it cuts m* whenever enough tilts are
+    positive: well above the level."""
     rng = np.random.default_rng(16)
     x, optimum, draws, n = np.asarray(GRID), -7.83, 2000, 16
     edge = float(verdicts.sign_tail(n, verdicts.sign_count(n, Fraction(1, 40))))
@@ -538,16 +549,16 @@ def test_sign_reach_holds_its_edge_when_missingness_depends_on_the_signs():
     for _ in range(draws):
         tilt = rng.standard_normal((n, 1))
         table = 1 + (x - optimum) ** 2 + tilt * (x - optimum)
-        table[tilt[:, 0] < 0, 0] = math.inf
-        shipped += verdicts.sign_reach(GRID, table, 1, Fraction(1, 20)) < optimum
-        dropped += verdicts.sign_reach(GRID, table[tilt[:, 0] > 0], 1, Fraction(1, 20)) < optimum
+        table[tilt[:, 0] < 0, 4] = math.inf
+        shipped += verdicts.argmin_reach(GRID, table, 1, 0, 0, Fraction(1, 20)) < optimum
+        dropped += verdicts.argmin_reach(GRID, table[tilt[:, 0] > 0], 1, 0, 0, Fraction(1, 20)) < optimum
     assert abs(shipped / draws - edge) <= 4 * math.sqrt(edge * (1 - edge) / draws)
     assert dropped / draws > 0.5
 
 
-def test_a_missing_loss_never_helps_the_sign_reach():
-    """Completion lifting: with losses hidden (inf or nan), the sign reach is never tighter than on the full data or on
-    any completion of the hidden values (huge, tiny or random); the t reach refuses hidden losses."""
+def test_a_missing_loss_never_helps_a_reach():
+    """Completion lifting: with losses hidden (inf or nan), the t reach, the sign reach and the shipped mix are never
+    tighter than on the full data or on any completion of the hidden values (huge, tiny or random)."""
     rng = np.random.default_rng(13)
     x = np.asarray(GRID)
     interior = looser = 0
@@ -556,57 +567,72 @@ def test_a_missing_loss_never_helps_the_sign_reach():
         table = 1 + 2 * (x + 8 - rng.uniform(-0.5, 0.5)) ** 2 + rng.normal(0, rng.uniform(0.01, 0.3), (n, len(GRID)))
         hidden = rng.random(table.shape) < rng.uniform(0.01, 0.1)
         observed = np.where(hidden, rng.choice([math.inf, math.nan]), table)
-        reach = verdicts.sign_reach(GRID, observed, sign, Fraction(1, 20))
-        full = verdicts.sign_reach(GRID, table, sign, Fraction(1, 20))
-        interior += GRID[0] < full < GRID[-1]
-        looser += sign * (reach - full) > 0
-        for fill in (table, 1e6, -1e6, table + rng.normal(0, 10, table.shape)):
-            assert sign * (reach - verdicts.sign_reach(GRID, np.where(hidden, fill, table), sign, Fraction(1, 20))) >= 0
-    assert interior >= 50 and looser >= 30    # the reaches cut, and hiding costs: the comparison is not vacuous
-    with pytest.raises(ValueError, match="finite losses"):
-        verdicts.argmin_reach(GRID, observed, sign, LEVEL / 2, LEVEL / 2)
+        for levels in ((LEVEL / 2, LEVEL / 2, 0), (0, 0, Fraction(1, 20)), (0.02, 0.02, Fraction(1, 100))):
+            reach = verdicts.argmin_reach(GRID, observed, sign, *levels)
+            full = verdicts.argmin_reach(GRID, table, sign, *levels)
+            interior += GRID[0] < full < GRID[-1]
+            looser += sign * (reach - full) > 0
+            for fill in (table, 1e6, -1e6, table + rng.normal(0, 10, table.shape)):
+                assert sign * (reach - verdicts.argmin_reach(GRID, np.where(hidden, fill, table), sign, *levels)) >= 0
+    assert interior >= 150 and looser >= 60    # the reaches cut, and hiding costs: the comparison is not vacuous
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_argmin_reach_holds_its_level_at_a_kinked_minimum(sign):
+    """Means V-shaped about the knot x₃ = −8: the interpolant's argmin is the knot, its slope −1/6 from the left and
+    +1/6 from the right (a kink). The slope test at the knot from the piece past it (+1/6 toward +, toward − the left
+    piece's −1/6) cuts it in most draws; the reach falls short of the knot at most at the level, since the piece
+    before it keeps it."""
+    rng = np.random.default_rng(19 + sign)
+    mean = 1 + 0.5 * np.abs(np.asarray(GRID) + 8)
+    pieces = verdicts._pieces(tuple(GRID))
+    assert verdicts.interpolant_minimum(GRID, mean) == (-8.0, 1.0)
+    assert pieces[2][1:] @ mean @ [1, 2 * STEP, 3 * STEP**2] == pytest.approx(-1 / 6)
+    assert pieces[3][1] @ mean == pytest.approx(1 / 6)
+    misses = far_cuts = 0
+    for _ in range(DRAWS // 3):
+        table = mean + 0.05 * rng.standard_normal((8, len(GRID)))
+        far = sign * table @ (pieces[3][1] if sign > 0 else pieces[2][1:].T @ [1, 2 * STEP, 3 * STEP**2])
+        far_cuts += math.sqrt(8) * far.mean() > stats.t.isf(LEVEL / 2, 7) * far.std(ddof=1)
+        misses += sign * (verdicts.argmin_reach(GRID, table, sign, LEVEL / 2, LEVEL / 2, Fraction(1, 100)) + 8) < 0
+    assert far_cuts / (DRAWS // 3) > 0.5
+    assert misses / (DRAWS // 3) <= LEVEL + 4 * math.sqrt(LEVEL * (1 - LEVEL) / (DRAWS // 3))
 
 
 def test_optimum_drift_leaves_the_slope_undetermined_on_a_width_whose_finite_mean_has_no_interior_minimum():
     """A width whose compared losses are missing at one grid point for every seed has no seed-mean curve: its point
-    slope is None and the bounds decide (here: no sign certified there, so not fixed); the same width complete but
-    monotone raises (no interior minimum, a FAIL)."""
+    slope is None and the bounds decide (here: no test reading that point cuts, so not fixed); the same width complete
+    but monotone raises (no interior minimum, a FAIL)."""
     curves = drifting_seeds(np.random.default_rng(15), 0.0, 32, 0.01)
     grid, table = curves[1]
     curves[1] = grid, np.where(np.arange(len(grid)) == 0, math.inf, table)
     found = verdicts.optimum_drift(curves, AXIS, TAU)
-    assert found["slope"] is None and found["t_bounds"] is None and not found["fixed"]
+    assert found["slope"] is None and not found["fixed"]
     curves[1] = grid, np.broadcast_to(1 - np.asarray(grid) / 100, table.shape)
     with pytest.raises(ValueError, match="no interior minimum"):
         verdicts.optimum_drift(curves, AXIS, TAU)
 
 
-def test_optimum_drift_takes_each_widths_tighter_reach_and_reads_a_diverged_width_by_its_sign_reach():
-    """32 seeds, noise 0.01, no drift; at width 1 one seed carries a tilt of 5 per octave, which widens the t's but moves
-    one sign of 32: per width and side the sign reach is the tighter at width 1, the t reach at the others. All losses
-    finite, the joint t decides. One other seed's run diverging at width 1 drops the t's there (no t bounds, no joint):
-    the bounds are Σ a_k times each width's tighter reach, strictly inside the sign reaches' alone, and still fixed."""
+def test_optimum_drift_reads_a_missing_loss_by_signs_only_in_the_tests_that_read_it():
+    """32 seeds, noise 0.01, no drift; one seed's run at width 1's top point diverges. The t tests near the optimum
+    never read that point: width 1's reach toward the bottom is the full data's, toward the top no tighter, and the
+    reaches with signs are never looser than the t's alone. The t's alone leave the top two pieces, which read it, so
+    they do not show the drift fixed; with the slope's certified signs (31 of 32) the gate does."""
     curves = drifting_seeds(np.random.default_rng(14), 0.0, 32, 0.01)
+    levels = [float(verdicts.DRIFT_LEVELS[key] / len(AXIS)) for key in ("slope", "gap")]
+    sign_level = verdicts.DRIFT_LEVELS["sign"] / len(AXIS)
     grid, table = curves[1]
-    curves[1] = grid, table + 5 * np.eye(32, 1) * (np.asarray(grid) - np.mean(grid))
-    levels = {key: level / len(AXIS) for key, level in verdicts.DRIFT_LEVELS.items()}
-    a = (np.asarray(AXIS) - np.mean(AXIS)) / ((np.asarray(AXIS) - np.mean(AXIS)) ** 2).sum()
-    tighter = {}
-    for k, (grid, table) in enumerate(curves):
-        for direction in (-1, 1):
-            t = verdicts.argmin_reach(grid, table, direction, float(levels["slope"]), float(levels["gap"]))
-            s = verdicts.sign_reach(grid, table, direction, levels["sign"])
-            assert direction * (s - t) < 0 if k == 1 else direction * (t - s) < 0
-            tighter[k, direction] = s if k == 1 else t
-    assert verdicts.optimum_drift(curves, AXIS, TAU)["fixed"]
-    hidden = curves[1][1].copy()
-    hidden[3, 5] = math.inf
-    curves[1] = curves[1][0], hidden
-    tighter[1, -1], tighter[1, 1] = (verdicts.sign_reach(curves[1][0], hidden, d, levels["sign"]) for d in (-1, 1))
+    hidden = table.copy()
+    hidden[3, -1] = math.inf
+    for direction in (-1, 1):
+        full = verdicts.argmin_reach(grid, table, direction, *levels, 0)
+        reach = verdicts.argmin_reach(grid, hidden, direction, *levels, 0)
+        assert reach == full if direction < 0 else reach >= full
+        assert direction * (verdicts.argmin_reach(grid, hidden, direction, *levels, sign_level) - reach) <= 0
+    curves[1] = grid, hidden
     found = verdicts.optimum_drift(curves, AXIS, TAU)
-    box = [sum(a_k * tighter[k, side * np.sign(a_k)] for k, a_k in enumerate(a)) for side in (-1, 1)]
-    assert found["t_bounds"] is None and found["fixed"] and found["bounds"] == pytest.approx(box, abs=1e-12)
-    assert found["sign_bounds"][0] < box[0] and box[1] < found["sign_bounds"][1]
+    t_only = verdicts.optimum_drift(curves, AXIS, TAU, {**verdicts.DRIFT_LEVELS, "sign": 0})
+    assert found["fixed"] and not t_only["fixed"]
 
 
 def joint_scan(curves, weights, level, points=161):
@@ -615,7 +641,7 @@ def joint_scan(curves, weights, level, points=161):
     axes, slopes = [], []
     for (grid, table), w in zip(curves, weights):
         xs = np.linspace(grid[0], grid[-1], points)
-        slope = w * table @ CubicSpline(grid, np.eye(len(grid)))(xs, 1).T    # seeds × points
+        slope = w * table @ basis(grid, xs, 1).T    # seeds × points
         slope[:, 0 if w > 0 else -1] = 0
         axes.append(xs)
         slopes.append(slope)
@@ -663,6 +689,56 @@ def test_joint_reach_cuts_the_argmin_at_its_level():
     assert abs(misses - level) <= 4 * math.sqrt(level * (1 - level) / draws)
 
 
+def joint_t_rejects(slopes, level):
+    """The one-sided t of T_s = Σ_k slopes[k][s] > 0 at ``level`` (seeds × widths' slope terms)."""
+    t = np.sum(slopes, axis=0)
+    return math.sqrt(len(t)) * t.mean() > stats.t.isf(level, len(t) - 1) * t.std(ddof=1)
+
+
+@pytest.mark.parametrize("scales", [(0.1, 1.0), (1.0, 0.1)])
+def test_joint_reach_holds_its_level_at_kinked_minima_at_knots(scales):
+    """V-shaped means of two scales at two widths, minima at the knots −8.5 and −7.5 (kinks), 8 seeds, noise 0.05, the
+    regions the single point m*: the bound falls below θ only where every piece pair holding m* is cut. The pair the
+    joint t reads validly (w_k > 0 the piece before the knot, w_k < 0 the one after) has a negative mean, so the level
+    holds; reading one fixed piece per width instead (both after the knot, or both before) rejects in most draws for
+    one of the two scale orders, so a one-piece bug fails this test."""
+    rng = np.random.default_rng(23)
+    x, optima, weights, level, draws = np.asarray(GRID), (-8.5, -7.5), np.array([-0.5, 0.5]), 0.05, 1000
+    pieces = verdicts._pieces(tuple(GRID))
+    after = [pieces[GRID.index(m)][1] for m in optima]    # slope at t = 0 of the piece after the knot
+    before = [pieces[GRID.index(m) - 1][1:].T @ [1, 2 * STEP, 3 * STEP**2] for m in optima]    # at t = h before it
+    theta, misses, one_piece = weights @ optima, 0, 0
+    for _ in range(draws):
+        curves = [(GRID, 1 + c * np.abs(x - m) + 0.05 * rng.standard_normal((8, len(GRID))))
+                  for c, m in zip(scales, optima)]
+        misses += verdicts.joint_reach(curves, weights, [(m, m) for m in optima], level, (theta,)) < theta
+        one_piece += max(joint_t_rejects([w * table @ side[k] for k, (w, (_, table)) in enumerate(zip(weights, curves))],
+                                         level) for side in (after, before))
+    assert misses / draws <= level + 4 * math.sqrt(level * (1 - level) / draws)
+    assert one_piece / draws > 0.5
+
+
+def test_joint_reach_holds_its_level_with_an_argmin_at_its_dropped_end():
+    """Width 0 (w < 0) falls over the whole span, so m*_0 is its top end, where its slope is −1 and w_0·S'_0 > 0; width
+    1 is a quadratic with per-seed tilts. With width 0 at its end the joint t drops its term: the bound falls below θ
+    only when the t of width 1's tilts rejects, so at most at the level, and it fires (the box holding the end also
+    holds points just inside it, so its bounds cover both statistics: conservative); keeping the term rejects in most
+    draws."""
+    rng = np.random.default_rng(24)
+    x, weights, level, draws = np.asarray(GRID), np.array([-0.5, 0.5]), 0.05, 2000
+    top, optimum = GRID[-1], -7.9
+    theta, misses, kept = weights @ (top, optimum), 0, 0
+    slope_at_top = verdicts._pieces(tuple(GRID))[-1][1:].T @ [1, 2 * STEP, 3 * STEP**2]
+    for _ in range(draws):
+        tilt = rng.standard_normal((8, 1))
+        curves = [(GRID, 1 - x + 0.05 * rng.standard_normal((8, len(GRID)))),
+                  (GRID, 1 + (x - optimum) ** 2 + tilt * (x - optimum))]
+        misses += verdicts.joint_reach(curves, weights, [(top, top), (GRID[0], GRID[-1])], level, (theta,)) < theta
+        kept += joint_t_rejects([weights[0] * curves[0][1] @ slope_at_top, weights[1] * tilt[:, 0]], level)
+    assert level / 4 <= misses / draws <= level + 4 * math.sqrt(level * (1 - level) / draws)
+    assert kept / draws > 0.5
+
+
 def test_drift_interval_is_the_t_interval_of_each_seeds_weighted_slope():
     rng = np.random.default_rng(3)
     vertices = rng.standard_normal((6, 4))
@@ -703,3 +779,37 @@ def test_an_inaccurate_power_integral_raises_instead_of_steering_the_seed_count(
     monkeypatch.setattr(verdicts.integrate, "quad", warns)
     with pytest.raises(integrate.IntegrationWarning):
         verdicts.equivalence_power(0.1, 1.0, 100)
+
+
+def _exact_t_quantile(level, df):
+    """Student t(df)'s upper ``level`` quantile at 60 digits (P(T > t) = I_{df/(df + t²)}(df/2, ½) / 2)."""
+    from mpmath import mp
+
+    with mp.workdps(60):
+        d = mp.mpf(df)
+        guess = mp.mpf(float(stats.t.isf(level, df)))
+        return mp.findroot(lambda t: mp.betainc(d / 2, mp.mpf(1) / 2, 0, d / (d + t * t), regularized=True) / 2
+                           - mp.mpf(level), (guess * (1 - mp.mpf(10) ** -6), guess * (1 + mp.mpf(10) ** -6)),
+                           solver="anderson")
+
+
+@pytest.mark.parametrize("level", [1e-7, 1e-6, 1e-4, 0.025, 0.05])
+@pytest.mark.parametrize("df", [1, 2, 3, 7, 30, 1000, 20000])
+def test_the_t_cuts_use_an_outward_certified_quantile(level, df):
+    """`experiments.quantiles.t_isf` is at least the exact quantile and within 10⁻⁹ of it; `verdicts._kappa` is
+    √(n(n − 1)) over it rounded down to a float, so at most the exact κ and within 10⁻⁹ of it."""
+    from mpmath import mp
+
+    from experiments.quantiles import t_isf
+
+    found = t_isf(level, df)
+    exact = _exact_t_quantile(level, df)
+    with mp.workdps(60):
+        assert exact <= mp.mpf(found.numerator) / found.denominator <= exact * (1 + mp.mpf(10) ** -9)
+        n = df + 1
+        (kappa,) = verdicts._kappa(n, [level])
+        bound = mp.sqrt(n * (n - 1)) / exact
+        assert mp.mpf(float(kappa)) <= mp.sqrt(n * (n - 1)) / (mp.mpf(found.numerator) / found.denominator)
+        assert mp.mpf(math.nextafter(float(kappa), math.inf)) > mp.sqrt(n * (n - 1)) / (mp.mpf(found.numerator)
+                                                                                           / found.denominator)
+        assert bound * (1 - mp.mpf(10) ** -9) <= mp.mpf(float(kappa)) <= bound
