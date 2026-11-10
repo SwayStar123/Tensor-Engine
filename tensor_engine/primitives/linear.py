@@ -203,10 +203,9 @@ class Linear(Primitive):
         rows = _row_law(op).stated if _selects(op) else ()       # the gradient's `read_share`
         if provenance.zero_at_init(op.param):
             return self.assumes + update + rows
-        if not drawn(op.param):
-            return self.assumes + (UNDRAWN_INIT_READING,) + update + rows
         forward = (VANISHING_Z_DOT,) if not _selects(op) and input_may_depend_on_weight(op) else ()
-        return self.assumes + forward + update + rows
+        undrawn = () if drawn(op.param) else (UNDRAWN_INIT_READING,)
+        return self.assumes + forward + undrawn + update + rows
 
     def decided(self, op):
         if (provenance.zero_at_init(op.param) or not drawn(op.param) or _selects(op)
