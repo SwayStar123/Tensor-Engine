@@ -442,7 +442,9 @@ def _eval_Under(node, env) -> list:
     if node.upper is None:
         _premises(node.stated, count, env)
         return evaluate(node.e, env)
-    if _named(node.stated, count, env):
+    # read without: the upper bound whatever the count, so a graph and its single-axis restriction read alike (``e``
+    # can differ from it even where the count is fixed)
+    if _named(node.stated, None, env):
         return evaluate(node.upper, env)
     read_under(*node.stated, over=count)
     terms = evaluate(node.e, env)

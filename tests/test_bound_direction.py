@@ -304,3 +304,15 @@ def test_an_upper_use_without_an_assumption_free_reading_derives_no_safe_rule():
             d.safe_rule(name)
         errors.append(error.value)
     assert errors[0] is not errors[1] and str(errors[0]) == str(errors[1])
+
+
+@pytest.mark.parametrize("model", ["moe", "moe_unnormalized"])
+@pytest.mark.parametrize("optimizer", ["muon", "hyperp"])
+def test_the_safe_rule_reads_the_upper_bound_alike_on_the_cone_and_its_rays(model, optimizer):
+    """Without backward alignment the transposed gains read their Frobenius bound whatever the summed count: a
+    routed expert's flat update over growing positions reads above that bound at a fixed fan-out, so reading it only
+    where the count grows made the single-axis graphs' gradients differ from the cone's (no certificate)."""
+    from tests.derivation_grid import OPTIMIZERS
+    d = derive_for(GRAPHS[model](), OPTIMIZERS[optimizer], ASSUMPTIONS["default"])
+    safe = d.safe_rule(BACKWARD_ALIGNMENT.name)
+    assert safe.settled and BACKWARD_ALIGNMENT not in safe.stated
