@@ -701,7 +701,8 @@ def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
             derivation.evaluated_factors, optimizer, reading)
     key = (*map(id, read), damping)
     if key not in derivation.orders_memo:
-        derivation.orders_memo[key] = read, _orders(derivation, optimizer, damping, reading)
+        with provenance.scoped(provenance.zero_set(derivation)):
+            derivation.orders_memo[key] = read, _orders(derivation, optimizer, damping, reading)
     return derivation.orders_memo[key][1]
 
 

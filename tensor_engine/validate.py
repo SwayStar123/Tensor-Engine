@@ -43,6 +43,7 @@ from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
 from .rules import reselects
 from .primitives.keymask import objective
+from .provenance import scoped, zero_set
 from .solve import Derivation, derive_for, evaluate_resolved
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
@@ -726,8 +727,9 @@ def held_reading(d: Derivation) -> Derivation:
     if d.assumptions.held_selection or not any(map(reselects, d.graph.ops)):
         return d
     assumptions = replace(d.assumptions, held_selection=True)
-    held = evaluate_resolved(d.graph, d.scales, assumptions, d.evaluated_factors)
-    free = evaluate_resolved(d.graph, d.scales, d.assumptions, d.evaluated_factors)
+    with scoped(zero_set(d)):
+        held = evaluate_resolved(d.graph, d.scales, assumptions, d.evaluated_factors)
+        free = evaluate_resolved(d.graph, d.scales, d.assumptions, d.evaluated_factors)
     dropped = set(free.stated) - set(held.stated)
 
     def changes(field: str) -> dict:
@@ -760,8 +762,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     grads = d
     # the other reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, step_damping.py)
     if gradient_scale != d.assumptions.gradient_scale:
-        grads = evaluate_resolved(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale(gradient_scale)),
-                                   d.evaluated_factors)
+        with scoped(zero_set(d)):
+            other = replace(d.assumptions, gradient_scale=GradientScale(gradient_scale))
+            grads = evaluate_resolved(graph, d.scales, other, d.evaluated_factors)
     d = held_reading(d)
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)

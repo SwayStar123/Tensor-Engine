@@ -606,6 +606,16 @@ def test_a_weight_trained_through_differently_exposed_uses_is_refused():
         parameter_schedules(d, ADAM, TrainingScale())
 
 
+def test_every_stepped_parameter_has_a_trained_use_read_off_its_own_gradient():
+    """multi_stream's pre-projections get their gradient only with the copies broken (`solve._param_uses`' re-read):
+    their uses are trained all the same, so every stepped parameter has an exposure and the rules render."""
+    from tensor_engine.model_zoo.models import multi_stream
+    d = derive_for(multi_stream(), ADAM)
+    assert any(d.grad[op.output.name] is None for op in d.graph.ops if op.output.name in d.trained_uses)
+    assert set(parameter_exposures(d.graph, d.trained_uses)) == d.stepped
+    parameterize(d, ADAM, training=TrainingScale())
+
+
 @pytest.mark.parametrize("uses", ["router", ("not_a_use",)], ids=["bare str", "unknown name"])
 def test_exposures_of_names_that_are_not_parameter_uses_are_refused(uses):
     with pytest.raises(ValueError, match="not parameter uses of the graph"):

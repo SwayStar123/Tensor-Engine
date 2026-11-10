@@ -286,6 +286,21 @@ def memoized_state() -> dict | None:
 
 
 @contextmanager
+def scoped(init: dict):
+    """`memoized` at ``init`` unless a scope is already open (a derive's own zero set wins)."""
+    if _memo.get() is not None:
+        yield
+        return
+    with memoized(init):
+        yield
+
+
+def zero_set(d) -> dict:
+    """The zero set derivation ``d`` was derived under (`derive`'s ``init``; none for an evaluation)."""
+    return d.derived_with[1] if d.derived_with else {}
+
+
+@contextmanager
 def memoized(init: dict):
     """Within it (one derive, the graph unchanged), `init_provenance` and `correlated_operands` run once per graph, for
     the parameters ``init`` zeroes."""

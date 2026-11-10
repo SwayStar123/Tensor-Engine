@@ -345,6 +345,8 @@ class Derivation(DesiderataReport):
     deviation: dict[tuple[str, str], Mono | None] = field(default_factory=dict)
     # each residual stream's accumulated change per propagated channel (PROP, PROP_GROWN), the fixed point `_sweep` ends at
     streams: dict[str, dict] = field(default_factory=dict)
+    # the output names of the parameter uses a gradient reaches (`_param_uses`, the copies-broken reading included)
+    gradient_uses: frozenset[str] = frozenset()
     # derive's own arguments (init_independent_of, init), so `uniqueness.report` can re-run the solves it made
     derived_with: tuple = ()
     # the graph `derive` was given (``graph``: its copy without the steps it does not take), and the parameters given no
@@ -393,10 +395,10 @@ class Derivation(DesiderataReport):
 
     @property
     def trained_uses(self) -> frozenset[str]:
-        """The output names of the stepped parameters' uses that a gradient reaches (the uses their steps are built from)."""
+        """The output names of the stepped parameters' uses their steps are built from (`gradient_uses`)."""
         stepped = self.stepped
         return frozenset(op.output.name for op in self.graph.ops if op.param is not None
-                         and op.param.name in stepped and self.grad.get(op.output.name) is not None)
+                         and op.param.name in stepped and op.output.name in self.gradient_uses)
 
     def unsound_along(self, rates: dict[str, Fraction]) -> dict[tuple[str, str], tuple[Violation, ...]]:
         """`unsound` on the ray ``rates`` (`Mono.at`): only the violations failing there."""
@@ -4344,20 +4346,9 @@ def evaluate_with_shares(graph: Graph, scales: dict[str, ParamScales], assumptio
     """`evaluate_resolved` at the built shares its result implies where ``assumptions`` leave them None
     (`_derived_propagation`; unsettled shares are an issue starting `UNSETTLED_SHARES`), returned unsettled as a
     diagnostic (`Derivation.unsettled`): the caller reads `Derivation.settled`."""
-    with _provenance_scope():
+    from .provenance import scoped     # cycle: provenance imports solve
+    with scoped({}):     # outside a derivation's scope: its init provenance once, not per forward op
         return _derived_propagation(assumptions, lambda a: evaluate_resolved(graph, scales, a, factors, unsettled=True))
-
-
-@contextmanager
-def _provenance_scope():
-    """An evaluation outside a derivation's `provenance.memoized` scope opens one at no zero set (the default it reads
-    anyway), so the init provenance its stream updates' write means read is computed once, not per evaluation."""
-    from .provenance import memoized, memoized_state     # cycle: provenance imports solve
-    if memoized_state() is not None:
-        yield
-        return
-    with memoized({}):
-        yield
 
 
 UNSETTLED_SHARES = "the built shares of the changes "
@@ -4807,7 +4798,8 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
     """`evaluate` at assumptions already resolved, e.g. a derivation's own with another gradient scale: its shipped
     scales re-read with nothing re-derived and nothing reported. Refused where it did not settle (`_settled`) unless
     ``unsettled``."""
-    with _provenance_scope():
+    from .provenance import scoped     # cycle: provenance imports solve
+    with scoped({}):     # outside a derivation's scope: its init provenance once, not per forward op
         return _resolved(graph, scales, assumptions, factors, unsettled)
 
 
@@ -4843,7 +4835,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     if null:
         # zero at the copies' symmetric point only: the rule is the reading with the copies broken
         uses.update(_param_uses(graph, _backward(graph, acts, scales, ctx)[0], acts, ctx, names=null))
-    param_grads = {name: mono_max(values) for name, values in uses.items()}
+    param_grads = {name: mono_max(values.values()) for name, values in uses.items()}
     from .onset import gradient_free, loss_read, untrained            # cycle: onset imports solve
     read, held, free = loss_read(graph), untrained(graph), gradient_free(graph)
     for name, param in graph.params.items():
@@ -4868,6 +4860,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    attained_delta=ctx.attained_change, unattained_delta=ctx.unattained_change,
                    own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                    grad={t.name: v for t, v in grad.items()},
+                   gradient_uses=frozenset(use for by in uses.values() for use in by),
                    issues=ctx.issues, unsound=_unsound(graph, ctx.violations, assumptions),
                    crossovers=crossovers,
                    assumed=_own_row_notes(graph, own_fractions),
@@ -4912,9 +4905,9 @@ def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str,
 
 
 def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: set[str] | None = None) -> dict:
-    """The gradient entry scale contributed by each use of a parameter (a shared parameter sums its uses), for
-    ``names`` (default: all)."""
-    uses: dict[str, list[Mono]] = {}
+    """By parameter, the gradient entry scale each of its uses a gradient reaches contributes (by the use's output name;
+    a shared parameter sums its uses), for ``names`` (default: all)."""
+    uses: dict[str, dict[str, Mono]] = {}
     tied = _tied_gradient_gains(graph, ctx.assumptions)
     for op in graph.ops:
         if op.param is None or (names is not None and op.param.name not in names) or op.attrs.get("parameter_detached"):
@@ -4923,7 +4916,7 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: 
         if g is not None:
             activation = rules.param_activation(op, [acts[t] for t in op.inputs], ctx.assumptions,
                                                 ctx.factor(op) if op.has_factor else ONE)
-            uses.setdefault(op.param.name, []).append(g + activation + tied.get(op.param.name, ONE))
+            uses.setdefault(op.param.name, {})[op.output.name] = g + activation + tied.get(op.param.name, ONE)
     return uses
 
 
@@ -4931,7 +4924,7 @@ def _param_grads(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext) -> dic
     """Each parameter's gradient entry scale (the largest of its uses'). A parameter none of whose uses gets a gradient
     is absent."""
     uses = _param_uses(graph, grad, acts, ctx)
-    return {name: mono_max(values) for name, values in uses.items()}
+    return {name: mono_max(values.values()) for name, values in uses.items()}
 
 
 def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions,

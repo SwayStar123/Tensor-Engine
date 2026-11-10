@@ -50,7 +50,7 @@ def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure
         raise ValueError(f"exposures asked for names that are not parameter uses of the graph: {unknown}")
     found: dict[str, list[tuple[str, Exposure]]] = {}
     for op in graph.ops:
-        if op.output.name not in uses or op.attrs.get("parameter_detached"):
+        if op.output.name not in uses:
             continue
         over = op.attrs.get("support_over")
         exposure = Exposure()
@@ -63,7 +63,7 @@ def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure
         if len(distinct) > 1:
             details = ", ".join(f"{op}={exposure}" for op, exposure in entries)
             raise ValueError(f"{name}: parameter uses have different data exposures: {details}")
-        result[name] = next(iter(distinct), Exposure())
+        result[name] = distinct.pop()
     return result
 
 

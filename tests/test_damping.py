@@ -274,6 +274,16 @@ def test_an_evaluation_outside_a_derivation_reads_the_init_provenance_once(monke
     assert calls == [provenance.zero_params(graph, {})]
 
 
+def test_a_provenance_scope_opens_only_where_none_is_open():
+    """`provenance.scoped` keeps an enclosing scope (a derive's own zero set) and opens one where none is."""
+    assert provenance.memoized_state() is None
+    with provenance.scoped({"w": "zero"}):
+        outer = provenance.memoized_state()
+        with provenance.scoped({}):
+            assert provenance.memoized_state() is outer and outer["init"] == {"w": "zero"}
+    assert provenance.memoized_state() is None
+
+
 def test_undamped_steps_reproduce_the_derivation():
     """gpt's key biases are untrained (`onset.untrained`): unstepped, they take no damped steps."""
     d = derive_for(gpt(), ADAM)
