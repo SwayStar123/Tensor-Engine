@@ -605,7 +605,8 @@ def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE)
 
 # The claims the shared helpers above read (imported above); each primitive declares its own (`Primitive.claims`).
 HELPER_CLAIMS = ("SUM_OF_MEAN_PLUS_NOISE", "EQUICORRELATED_SUM", "FLAT_UPDATE_ACTION", "ALIGNED_UPDATE_ACTION",
-                 "SIGN_UPDATE_COHERENCE", "INDEPENDENT_UPDATE_ACTION", "LINEAR_INIT_FORWARD", "PROPAGATION_SPLIT")
+                 "SIGN_UPDATE_COHERENCE", "INDEPENDENT_UPDATE_ACTION", "LINEAR_INIT_FORWARD", "PROPAGATION_SPLIT",
+                 "NORMALIZED_UPDATE_OPERATOR")
 
 
 def bind_claims(names) -> None:
