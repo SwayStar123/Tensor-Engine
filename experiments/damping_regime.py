@@ -99,14 +99,14 @@ def rms(x) -> float:
     return x.double().pow(2).mean().sqrt().item()
 
 
-def run(case, d, rules, opt, r, seed, steps, lr, eps):
+def run(case, d, rules, opt, r, seed, steps, lr):
     """Per step k = 1 .. steps: per followed parameter (summed over layers by RMS) its stored gradient g_k, g_k - g_1,
     sqrt(v_hat) / eps (Adam state) and update; per followed tensor its change since init after k updates."""
     params, tensors = case.params, case.tensors
     torch.manual_seed(seed)
     shape = Shape(case.base, AxisRatios({**case.ratios, "width": float(r)}), case.depth)
     model = GraphModel(case.graph, d, rules, shape)
-    opt_t = EngineOptimizer(param_groups(model, lr, eps, optimizer=opt, base_betas=(0.9, 0.99)), momentum=0.95)
+    opt_t = EngineOptimizer(param_groups(model, lr, optimizer=opt), momentum=0.95)
     keys = {p: [k for k in model.params if k.rsplit("__", 1)[0] == p] for p in params}
     group = {id(q): g for g in opt_t.param_groups for q in g["params"]}
     tokens, targets = data(*case.data)
@@ -149,9 +149,10 @@ def _tail_slope(runs, rs, key, step):
     return slopes(rs, ys)[1][0]
 
 
-def _configuration_runs(case, d, rules, rs, seeds, seed0, steps, opt_name, lr, eps):
-    opt = OPTS[opt_name]
-    return {r: [run(case, d, rules, opt, r, seed0 + seed, steps, lr, eps) for seed in range(seeds)]
+def _configuration_runs(case, d, opt, rs, seeds, seed0, steps, lr):
+    """The runs at ``opt``'s base eps (the configuration's)."""
+    rules = parameterize(d, opt) if case.gauge is None else parameterize(d, opt, case.gauge)
+    return {r: [run(case, d, rules, opt, r, seed0 + seed, steps, lr) for seed in range(seeds)]
             for r in rs}
 
 
@@ -327,12 +328,10 @@ def main(argv=None):
     rs = np.array(args.ratios)
     configurations = {}
     for opt_name, lr, eps in sorted(_comparison_configurations(args.case)):
-        comparison_d = d if opt_name == args.opt else derive_for(case.graph, OPTS[opt_name])
-        comparison_rules = (rules if opt_name == args.opt else
-                            parameterize(comparison_d, OPTS[opt_name]) if case.gauge is None else
-                            parameterize(comparison_d, OPTS[opt_name], case.gauge))
+        comparison = OPTS[opt_name].with_base((0.9, 0.99), eps)
+        comparison_d = d if opt_name == args.opt else derive_for(case.graph, comparison)
         configurations[(opt_name, lr, eps)] = _configuration_runs(
-            case, comparison_d, comparison_rules, rs, args.seeds, args.seed0, args.steps, opt_name, lr, eps)
+            case, comparison_d, comparison, rs, args.seeds, args.seed0, args.steps, lr)
     runs = configurations[("adam", 0.02, 1.0)]
     tag = f"{args.case}_{args.opt}_lr{args.lr:g}_eps{args.eps:g}_k{args.steps}_s{args.seed0}"
     os.makedirs("results", exist_ok=True)

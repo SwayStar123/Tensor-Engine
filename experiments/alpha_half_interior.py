@@ -34,7 +34,7 @@ def run(d, rules, depth, distinct, steps=10, lr=3e-3, seeds=2):
         gen = torch.Generator(device="cuda").manual_seed(1234)
         tok = torch.randint(0, distinct, (8, 32), device="cuda", generator=gen)
         tgt = (tok * 7 + 3) % 256
-        opt = torch.optim.Adam(param_groups(m, lr, 1e-12, base_betas=(0.9, 0.99)))
+        opt = torch.optim.Adam(param_groups(m, lr))
         with torch.no_grad():
             _, before = m(tok, record=True)
         for _ in range(steps):

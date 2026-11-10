@@ -20,7 +20,8 @@ from tensor_engine.torch_optim import EngineOptimizer
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "results" / "lora_coord_check"
 RANK, SEQ, HEAD, DEPTH = 8, 128, 32, 4
-LR, EPS = 2.0 ** -8, 1e-8
+LR = 2.0 ** -8
+ADAM_EPS = ADAM.with_base((0.9, 0.99), 1e-8)
 ARMS = ("pretrained", "upstream-first", "fresh base", "full")
 
 
@@ -67,8 +68,8 @@ def engine(arm: str):
     init = None
     if arm == "upstream-first":
         init = {name: Mono.of(width="-1/2") for name in t.graph.params if name.endswith(".A.weight")}
-    d = derive_for(t.graph, ADAM, init=init)
-    return t, d, parameterize(d, ADAM)
+    d = derive_for(t.graph, ADAM_EPS, init=init)
+    return t, d, parameterize(d, ADAM_EPS)
 
 
 def bases_dir(path: str | None) -> Path:
@@ -92,7 +93,7 @@ def run(arm: str, setup, width: int, seed: int, steps: int, data, bases: Path | 
     traced.init_(model, rules, scale)
     if arm != "fresh base" and bases is not None:
         load_base(model, torch.load(bases / f"gpt_w{width}_d{DEPTH}.pt", map_location="cpu"))
-    groups = [g for g in traced.param_groups(model, rules, scale, LR, EPS, optimizer=ADAM, base_betas=(0.9, 0.99))
+    groups = [g for g in traced.param_groups(model, rules, scale, LR, optimizer=ADAM_EPS)
               if g["params"][0].requires_grad]
     opt = EngineOptimizer(groups)
     outputs = {}

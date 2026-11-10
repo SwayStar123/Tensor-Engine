@@ -52,14 +52,13 @@ def train(kind: str, width: float, lr: float, seed: int, steps: int, split, base
     """``kind`` may be "<optimizer>@<rules>": run one optimizer with another descriptor's derived rules
     (e.g. "soap@adam": SOAP with Adam's lr/eps exponents, the dense-rotated-gradient limit)."""
     kind, _, rules_from = kind.partition("@")
-    descriptor = OPTIMIZERS[rules_from or kind]
+    descriptor = OPTIMIZERS[rules_from or kind].with_base((0.9, 0.99), base_eps)
     graph = deep_transformer(modern=True)
     d = derive_for(graph, descriptor, init_independent_of=("depth",))
     rules = parameterize(d, descriptor)
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, Shape(BASE, {"width": width, "depth": 1.0}, BASE_DEPTH)).cuda()
-    opt = EngineOptimizer(chain_groups(param_groups(model, lr, base_eps,
-                                                    base_betas=(0.9, 0.99)), graph, kind, base_eps, precondition_every))
+    opt = EngineOptimizer(chain_groups(param_groups(model, lr), graph, kind, base_eps, precondition_every))
     rng = np.random.default_rng(seed)
     warmup = max(1, steps // 20)
     base = [g["lr"] for g in opt.param_groups]

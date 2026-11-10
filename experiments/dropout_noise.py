@@ -43,7 +43,8 @@ from tensor_engine.validate import _mean_loss, measure_noise_layers
 from tensor_engine.model_zoo.models import dropout_mlp, dropout_stack
 
 D_IN, D_OUT, VOCAB = 32, 10, 64
-BASE_LR, BASE_EPS = 3e-3, 1e-8                     # eps negligible against the mean loss's gradient at any seq here
+BASE_LR = 3e-3
+ADAM_EPS = ADAM.with_base((0.9, 0.99), 1e-8)       # eps negligible against the mean loss's gradient at any seq here
 TEACHER_SEED = 1234
 OUT = Path("results") / "dropout_noise"
 
@@ -51,8 +52,8 @@ OUT = Path("results") / "dropout_noise"
 # ----- the shipped path ---------------------------------------------------------------------------------------------
 def derive(graph, init=None, independent=()):
     """(derivation, rules) through derive_for -> parameterize (ADAM, the engine's rules)."""
-    d = derive_for(graph, ADAM, init_independent_of=independent, init=init)
-    return d, parameterize(d, ADAM)
+    d = derive_for(graph, ADAM_EPS, init_independent_of=independent, init=init)
+    return d, parameterize(d, ADAM_EPS)
 
 
 def build(graph, d, rules, base: dict, ratios: dict, base_depth: dict | None = None, seed: int = 0):
@@ -64,7 +65,7 @@ def build(graph, d, rules, base: dict, ratios: dict, base_depth: dict | None = N
 def train(model, batches, steps: int, base_lr: float = BASE_LR):
     """``steps`` Adam steps (EngineOptimizer on param_groups) of the mean loss (`validate._mean_loss`, the engine's
     use-mean step) on ``batches(step) -> (inputs, targets)``; dropout on (the model's training mode)."""
-    opt = EngineOptimizer(param_groups(model, base_lr, BASE_EPS, optimizer=ADAM, base_betas=(0.9, 0.99)))
+    opt = EngineOptimizer(param_groups(model, base_lr, optimizer=ADAM_EPS))
     model.train()
     for step in range(steps):
         inputs, targets = batches(step)

@@ -26,13 +26,14 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, SGD, Mono, derive_for, parameterize
+from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.compare import by_tensor, lead_over_layers, width_exp
 from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.model_zoo.models import deep_transformer
 
 BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
-OPTS = {"sgd": (SGD, 0.5), "adam": (ADAM, 0.02)}
+OPTS = {"sgd": (SGD, 0.5), "adam": (ADAM.with_base((0.9, 0.99), BASE_EPS), 0.02)}
 SHOW = ["stream", "W_o", "W_down", "res_attn", "res_mlp", "ln_f", "unembed", "q_norm", "act"]
 READINGS = ("mean", "last")
 PERMUTATIONS = 10000

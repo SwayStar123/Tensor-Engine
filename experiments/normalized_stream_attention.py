@@ -40,6 +40,8 @@ FIXED_DEPTH = 4     # the fixed-step null holds each block's init step at this d
 COLUMNS = ("sup", "sup_length", "suffix_median", "suffix_max", "endpoint", "attn_branch", "mlp_branch", "attn_pre",
            "mlp_pre")
 
+ADAM_EPS = ADAM.with_base((0.9, 0.99), BASE_EPS)
+
 
 def derive(corner: str = "derived"):
     """The alpha = 1/2 normalised transformer graph and its derivation at the derived Q/K gains or at unit gains (both
@@ -49,7 +51,7 @@ def derive(corner: str = "derived"):
         raise ValueError(f"unknown corner {corner!r}")
     graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth="-1/2"))
     unit = {op.param.name: Mono.of() for op in gain_ops(graph)} if corner == "unit" else {}
-    derivation = derive_for(graph, ADAM, init=unit or None)
+    derivation = derive_for(graph, ADAM_EPS, init=unit or None)
     if derivation.issues != EXPECTED_ISSUES[corner]:
         raise RuntimeError("; ".join(derivation.issues) or "the expected issue is missing")
     return graph, derivation
@@ -61,10 +63,10 @@ def build(width: int, depth: int, seed: int, base_lr: float, corner: str = "deri
     graph, derivation = derive(corner)
     shape = Shape(BASE, {"width": width / BASE["d_model"], "depth": float(depth)}, {"stream": 1})
     torch.manual_seed(seed)
-    model = GraphModel(graph, derivation, parameterize(derivation, ADAM), shape).to(D)
+    model = GraphModel(graph, derivation, parameterize(derivation, ADAM_EPS), shape).to(D)
     inputs = {k: v.to(D) if v.is_floating_point() else v for k, v in _inputs(graph, shape, 1, T).items()}
     targets = torch.randint(0, BASE["vocab"], (1, T))
-    return model, inputs, targets, param_groups(model, base_lr, BASE_EPS, optimizer=ADAM, base_betas=(0.9, 0.99))
+    return model, inputs, targets, param_groups(model, base_lr, optimizer=ADAM_EPS)
 
 
 def residuals(model) -> list:

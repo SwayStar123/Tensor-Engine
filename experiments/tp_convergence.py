@@ -75,7 +75,7 @@ def mean_rms(runs: list[dict]) -> dict:
 
 def run(graph: str, opt: str, ratios, steps: int, lim_seeds: int, fin_seeds: int, virtual: int, sample: int):
     g, base, base_depth, tokens, targets = setup(graph)
-    o = OPTS[opt]
+    o = OPTS[opt].with_base((0.9, 0.99), BASE_EPS)
     d = derive_for(g, o, init_independent_of=("depth",))
     rules = parameterize(d, o)
     lims = [LimitModel(g, d, rules, o, base, base_depth, base_lr=LR[opt], virtual=virtual, sample=sample,
@@ -84,7 +84,7 @@ def run(graph: str, opt: str, ratios, steps: int, lim_seeds: int, fin_seeds: int
     for r in ratios:
         lim = mean_rms([stats_limit(t, steps, r) for t in lims])
         fin = mean_rms([stats_finite(finite_trace(g, d, rules, o, base, {"width": float(r)}, tokens, targets, steps,
-                                                  base_depth=base_depth, base_lr=LR[opt], base_eps=BASE_EPS, seed=s), steps)
+                                                  base_depth=base_depth, base_lr=LR[opt], seed=s), steps)
                         for s in range(fin_seeds)])
         rows[r] = (lim, fin)
     return rows, {t.name for t in g.tensors.values() if t.producer is None}

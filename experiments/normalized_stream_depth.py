@@ -32,8 +32,9 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.normalized_stream_common import D, block_values, forward, stream_states, train_step
-from experiments.prenorm_depth_alpha import BASE_EPS, BASE_LR, mean_square, slope_with_se
+from experiments.prenorm_depth_alpha import BASE_LR, mean_square, slope_with_se
 from tensor_engine import ADAM, Assumptions, Mono, derive_for, parameterize
+from tensor_engine.calculus import BaseHyperparameters
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
@@ -74,7 +75,7 @@ def build_case(n: int, depth: int, seed: int, arm: str, base_lr: float = BASE_LR
                   {"width": float(n), "depth": float(depth)}, {"stream": 1})
     torch.manual_seed(seed)
     model = GraphModel(graph, derivation, rules, shape).to(D)
-    groups = param_groups(model, base_lr, BASE_EPS, optimizer=ADAM, base_betas=(0.9, 0.99))
+    groups = param_groups(model, base_lr, optimizer=ADAM)
     for group in groups:
         base = group["name"].rsplit("__", 1)[0]
         if base in {"W_e", "W_out"}:
@@ -135,7 +136,7 @@ def width_limit_movement(depth: int, base_lr: float, seed: int = 0,
     graph, derivation, rules = _derive_limit()
     model = LimitModel(graph, derivation, rules, ADAM,
                        {"in": 1, "d_model": 1, "d_ff": 1, "out": 1}, {"stream": 1},
-                       {"depth": float(depth)}, base_lr=base_lr, base_eps=BASE_EPS,
+                       {"depth": float(depth)}, base_lr=base_lr, base_eps=BaseHyperparameters().eps,
                        virtual=virtual, sample=sample, seed=seed)
     x = torch.ones(1, 1, 1, dtype=D)
     trace = model.train(torch.zeros(1, 1, dtype=torch.long), torch.zeros(1, 1, dtype=torch.long), 1,

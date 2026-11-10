@@ -37,6 +37,7 @@ sys.path.insert(0, str(REPO))  # this checkout, not the editable install
 
 GOLDEN = REPO / "tests" / "golden"
 FROZEN_RULES = GOLDEN / "execution_rules.json"
+EXECUTION_BASE = ((0.9, 0.99), 1e-8)      # the base betas and eps of the execution dump's groups
 
 
 # ======================================================================================================
@@ -191,7 +192,7 @@ def _model_cases():
 def _optimizers():
     from tensor_engine.calculus import ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Kronecker, Sphere
     from tensor_engine.update_norms import ADAFACTOR
-    return {
+    optimizers = {
         "sgd": SGD, "adam": ADAM, "lion": LION, "muon": MUON, "shampoo": SHAMPOO, "shampoo2": SHAMPOO2,
         "shampoo_asym": Chain(Kronecker(0.5, 0.25), "shampoo_asym"), "soap": SOAP, "adafactor": ADAFACTOR,
         "hyperp": Sphere(MUON, edge=ADAM, exclude_input=True),
@@ -200,6 +201,7 @@ def _optimizers():
         "sphere_lion_rows": Sphere(LION, per="row"),
         "sphere_shampoo": Sphere(SHAMPOO),
     }
+    return {name: optimizer.with_base(*EXECUTION_BASE) for name, optimizer in optimizers.items()}
 
 
 # ----- frozen rules ------------------------------------------------------------------------------------
@@ -276,6 +278,7 @@ def format_frozen_rules() -> None:
 
 
 def _load_frozen():
+    from tensor_engine.calculus import BaseHyperparameters
     from tensor_engine.parameterization import Rule, Status
     from tensor_engine.roles import ParamRole
     raw = json.loads(FROZEN_RULES.read_text(encoding="utf-8"))
@@ -286,7 +289,8 @@ def _load_frozen():
             continue
         rules = {n: Rule(n, r["shape"], role=ParamRole(tuple(r["role"]["key"]), tuple(r["role"]["gates"])),
                          plain_step=r["plain_step"], **{f: _mono(r[f]) for f in RULE_FIELDS},
-                         status=Status.STEPPED if r["lr"] is not None else Status.FROZEN)  # unrecorded; unread
+                         status=Status.STEPPED if r["lr"] is not None else Status.FROZEN,   # unrecorded; unread
+                         base=BaseHyperparameters(*EXECUTION_BASE) if r["lr"] is not None else None)
                  for n, r in entry["rules"].items()}
         scales = {(op, attribute): (_mono(scale), reason) for op, attribute, scale, reason in entry["numeric_scales"]}
         out[key] = (SimpleNamespace(factors={n: _mono(m) for n, m in entry["factors"].items()},
@@ -446,7 +450,7 @@ def model_section(frozen) -> list[str]:
                 torch.manual_seed(0)
                 try:
                     model = GraphModel(graph, d, rules, shape, unit=unit, seq_len=8 if unit else None)
-                    groups = param_groups(model, 0.01, 1e-8, optimizer=opt, base_betas=(0.9, 0.99))
+                    groups = param_groups(model, 0.01, optimizer=opt)
                 except Exception as e:
                     out.append(f"  model ERROR {type(e).__name__}: {e}")
                     continue

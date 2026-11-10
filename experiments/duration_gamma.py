@@ -44,6 +44,7 @@ from experiments.duration_stats import (
     trajectories,
 )
 from tensor_engine import derive_for, parameterize
+from tensor_engine.calculus import BaseHyperparameters
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_schedules
 from tensor_engine.geometry import PRESETS
 from tensor_engine.model_zoo.models import deep_transformer
@@ -80,12 +81,17 @@ def load(path, repair=False):
     return rows
 
 
+def _optimizer(preset, betas):
+    return PRESETS[preset].optimizer.with_base(betas, BaseHyperparameters().eps)
+
+
 @functools.lru_cache(maxsize=None)
-def _derived(preset):
+def _derived(preset, betas=(0.9, 0.99)):
     geometry = PRESETS[preset]
+    optimizer = _optimizer(preset, betas)
     graph = deep_transformer(stream=geometry.stream, modern=True)
-    d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))
-    return geometry, graph, d, parameterize(d, geometry.optimizer, geometry.gauge)
+    d = derive_for(graph, optimizer, init_independent_of=("depth",))
+    return geometry, graph, d, parameterize(d, optimizer, geometry.gauge)
 
 
 def engine_gamma(preset):
@@ -131,10 +137,10 @@ def setup(key, betas=(0.9, 0.99)):
     """The sweep's model and engine groups (base lr 1: each group's lr is its ratio to the peak)."""
     from experiments.geometry_presets import BASE, BASE_DEPTH
 
-    geometry, graph, d, rules = _derived(key["preset"])
+    _, graph, d, rules = _derived(key["preset"], betas)
     torch.manual_seed(key["seed"])
     model = GraphModel(graph, d, rules, Shape(BASE, {"width": key["width"], "depth": key["depth"]}, BASE_DEPTH))
-    return model, param_groups(model, 1.0, 1e-12, optimizer=geometry.optimizer, base_betas=betas)
+    return model, param_groups(model, 1.0, optimizer=_optimizer(key["preset"], betas))
 
 
 def train(key, hook=None):

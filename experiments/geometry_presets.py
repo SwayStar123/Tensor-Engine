@@ -55,7 +55,7 @@ def train(preset: str, width: float, lr: float, seed: int, steps: int, split,
     model = GraphModel(graph, d, rules, Shape(BASE, {"width": width, "depth": 1.0}, BASE_DEPTH), unit=geometry.unit,
                        base_std={"embed": embed_std} if embed_std else None,
                        seq_len=SEQ - 1 if geometry.unit else None).cuda()
-    groups = param_groups(model, lr, 1e-12, optimizer=geometry.optimizer, base_betas=(0.9, 0.99))
+    groups = param_groups(model, lr, optimizer=geometry.optimizer)
     opt = EngineOptimizer(groups)
     rng = np.random.default_rng(seed)
     warmup = max(1, steps // 20)

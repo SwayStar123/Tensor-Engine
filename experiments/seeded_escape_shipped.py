@@ -101,7 +101,7 @@ def saddle(width: int, seed: int, dtype=torch.float32) -> Saddle:
         w2.copy_(u[:, :1].expand(-1, COPIES))
         (f,), _ = model(None, inputs={"x": xi})
     kappa = (u[:, 0] @ f[:, 0].T @ xi[:, 0] @ v[:, 0] / BATCH).item() / COPIES   # f = kappa sum_c W2_c (W1_c . x)
-    groups = param_groups(model, BASE_LR, optimizer=SGD, base_betas=(0.9, 0.99))
+    groups = param_groups(model, BASE_LR, optimizer=SGD)
     lrs = {group["name"].rsplit("__", 1)[0]: group["lr"] for group in groups}
     beta = (S1 ** 2 * lrs["W_1"] / (COPIES * kappa * p.norm()) ** 2 / lrs["W_2"]).item() ** 0.25
     with torch.no_grad():
@@ -113,7 +113,7 @@ def saddle(width: int, seed: int, dtype=torch.float32) -> Saddle:
     seed_var = (((u[:, 1] * w2[:, 0]) ** 2).sum() / lrs["W_2"]
                 + ((e / e.norm() * w1[0]) ** 2).sum() / lrs["W_1"]).item()
     model = model.to(dtype)
-    optimizer = EngineOptimizer(param_groups(model, BASE_LR, optimizer=SGD, base_betas=(0.9, 0.99)))
+    optimizer = EngineOptimizer(param_groups(model, BASE_LR, optimizer=SGD))
     beta1 = optimizer.param_groups[0]["betas"][0]
     mode = (math.sqrt(lrs["W_1"]) * e / e.norm(), math.sqrt(lrs["W_2"]) * u[:, 1])
     return Saddle(model, optimizer, xi.to(dtype), y.to(dtype), u[:, 1], v[:, 1], x, beta1, 0.5 * math.sqrt(seed_var),

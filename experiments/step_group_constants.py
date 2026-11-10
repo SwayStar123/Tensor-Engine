@@ -38,7 +38,8 @@ from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, fixed_fan
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import ENCODINGS
-from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
+from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.validate import _mean_loss, _ratios_of, measure_first_step
 from tensor_engine.model_zoo.models import gpt, mlp
@@ -90,8 +91,7 @@ class Gpt:
 
     def predicted(self, batch, data=None):
         return step_constants(GraphModel(self.graph, self.derivation, self.rules, self.shape), self.optimizer, batch=batch,
-                              seq_len=self.seq, data=data,
-                              betas=DEFAULT_BETAS)
+                              seq_len=self.seq, data=data)
 
     def inputs(self, ids):
         out = {}
@@ -121,7 +121,7 @@ class Gpt:
         keys = {k: p for k, p in model.params.items() if p.grad is not None}
         saved = {k: p.detach().clone() for k, p in keys.items()}
         grads = {k: p.grad.clone() for k, p in keys.items()}
-        pgroups = param_groups(model, lr, DEFAULT_EPS, optimizer=self.optimizer, base_betas=DEFAULT_BETAS)
+        pgroups = param_groups(model, lr, optimizer=self.optimizer)
         for g in pgroups:
             if g["name"].rsplit("__", 1)[0] not in set(names):
                 g["lr"] = 0.0
@@ -165,10 +165,11 @@ def tp_limit_table(optimizer, ratios, draws, batch=4, base=None, act="tanh", lr=
     softmax(0) - onehot and the logits' change is the limit's order-1 term). The gain is -<dL/df, df> / lr summed over
     the batch of single-position inputs; every number averages ``draws`` random (inputs, targets)."""
     from tensor_engine.tp.program import LimitModel
+    damped = optimizer.with_base((0.9, 0.99), BASE_EPS)     # the limit and the finite runs share the engine-scale eps
     graph = mlp(depth=2, act=act)
     base = base or {"in": 8, "hidden": 16, "out": 8}
-    derivation = derive_for(graph, optimizer, init_independent_of=("depth",))
-    rules = parameterize(derivation, optimizer)
+    derivation = derive_for(graph, damped, init_independent_of=("depth",))
+    rules = parameterize(derivation, damped)
     classes = base["out"]
     key = (graph.loss_inputs[0].name, 0)                         # the logits
     data = []
@@ -181,7 +182,7 @@ def tp_limit_table(optimizer, ratios, draws, batch=4, base=None, act="tanh", lr=
 
     limit = []
     for seed, (tokens, targets) in enumerate(data):
-        trace = LimitModel(graph, derivation, rules, optimizer, base, base_lr=lr, virtual=256, sample=1024,
+        trace = LimitModel(graph, derivation, rules, damped, base, base_lr=lr, virtual=256, sample=1024,
                            seed=seed).train(tokens, targets, 1)
         change = (trace.values[1][key] - trace.values[0][key]).coef(0)
         # width -> infinity: the logits vanish at init, so the mean loss's dL/df = (1/V - onehot) / (batch x positions)
@@ -191,10 +192,10 @@ def tp_limit_table(optimizer, ratios, draws, batch=4, base=None, act="tanh", lr=
     out = {"limit": float(np.mean(limit)), "limit_sd": float(np.std(limit) / math.sqrt(draws)), "widths": {}}
     for ratio in ratios:
         model = GraphModel(graph, derivation, rules, Shape(base, _ratios_of({"width": ratio}), {}))
-        predicted = step_constants(model, optimizer, batch=batch, seq_len=1, betas=DEFAULT_BETAS).gain()
+        predicted = step_constants(model, damped, batch=batch, seq_len=1).gain()
         measured, paired = [], []
         for seed, (tokens, targets) in enumerate(data):
-            run = finite_trace(graph, derivation, rules, optimizer, base, {"width": ratio}, tokens, targets, 1,
+            run = finite_trace(graph, derivation, rules, damped, base, {"width": ratio}, tokens, targets, 1,
                                base_lr=lr, seed=seed)
             paired.append(gain_of(run["values"][0][key].double(), run["values"][1][key].double(),
                                   run["grads"][0][key].double()))

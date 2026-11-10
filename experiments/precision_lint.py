@@ -53,7 +53,7 @@ from tensor_engine.precision.range import ZERO_INIT, Kind, Regime, stored_tensor
 from tensor_engine.precision.stagnation import ratio, unchanged_fraction
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
-from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
+from tensor_engine.torch_optim import EngineOptimizer
 
 BATCH, SEQ, STEPS = 32, 4, 40
 NOISE = 0.5                 # fraction of targets replaced by uniform labels: the loss stays away from zero
@@ -64,7 +64,7 @@ RANGE_FORMAT = E4M3
 SETUPS = {"mlp": (lambda: mlp(2), {"in": 32, "hidden": 64, "out": 16}, {}),
           "stack": (prenorm_mlp_stack, {"in": 32, "d_model": 64, "d_ff": 64, "out": 16}, {"stream": 1})}
 GAUGES = {"mup": MultiplierFree(), "unit": UnitInit()}
-OPTIMIZERS = {"adam": ADAM, "sgd": SGD}
+OPTIMIZERS = {"adam": ADAM.with_base((0.9, 0.99), 1e-8), "sgd": SGD}
 DTYPES = {BF16: torch.bfloat16, FP16: torch.float16}
 LR_UNITS = {("adam", "mup"): 1.0, ("adam", "unit"): 4.0, ("sgd", "mup"): 128.0, ("sgd", "unit"): 128.0}   # x u_F
 # (setup, row) -> why the measurement contradicts lint; row = (kind, tensor, regime), or ("ratio", parameter)
@@ -99,7 +99,7 @@ def train(graph, d, rules, setup, gauge, optimizer, base_lr, width, seed, dtype,
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, Shape(base, {"width": float(width), "depth": 1.0}, depth),
                        unit=isinstance(gauge, UnitInit))
-    opt = EngineOptimizer(param_groups(model, base_lr, 1e-8, optimizer=optimizer, base_betas=DEFAULT_BETAS))
+    opt = EngineOptimizer(param_groups(model, base_lr, optimizer=optimizer))
     copies: dict[str, list[str]] = {}
     for key in model.params.keys():
         copies.setdefault(key.rsplit("__", 1)[0], []).append(key)

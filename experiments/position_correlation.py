@@ -123,7 +123,7 @@ def run_corpus(name: str, data: np.ndarray) -> list[str]:
     rules = parameterize(d, ADAM)
     torch.manual_seed(0)
     model = GraphModel(graph, d, rules, Shape(BASE, {"width": 4.0, "depth": 4.0}, BASE_DEPTH)).cuda()
-    opt = torch.optim.Adam(param_groups(model, 3e-3, 1e-12, base_betas=(0.9, 0.99)))
+    opt = torch.optim.Adam(param_groups(model, 3e-3))
     rng = np.random.default_rng(0)
     lines, trained, loss = [], 0, None
     for step in CHECKPOINTS:
