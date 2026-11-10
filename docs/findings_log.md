@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — Fixed-K Newton-Schulz: the upper half is proved for every input, the saturated premise fails past a^(2K)
+
+Task 120. `muon_frobenius_bound`: the executed quintic has ||O||_F^2 <= (121/100)^2 min(m, n) and, rank-free,
+<= a^(2K) (a = 3.4445; 2.35e5 at K = 5) for every input, so at most a^(2K) / lo^2 directions sit in the band: the
+saturated branch's Theta(1) fraction of r is false past r of order a^(2K) (a flat spectrum leaves the band near
+r = 4.4e5). A plain Muon matrix's lr reads only the operator norm (r cancels between entry and flat gain); its entry
+scale still feeds trained scales and crossovers, where nothing records the bound side, so the lower half stays stated
+except at a fixed stored fan, where kappa_in <= ||O||_op^2 <= ||O||_F^2 makes the stated capture entail it.
+
 ## 2026-11-10 — Step-one attainment is tr(A B_x) > 0, not a nonzero gradient; the rank window is non-strict
 
 P40 (task 114b). Step-one entry attainment is tr(A B_x) > 0, strictly between spectral (m^T A m > 0) and Frobenius

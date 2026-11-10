@@ -99,6 +99,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   or check it on the user's module; the rest are irreducible with a reason. Counted per model by a tool.
   Batches #164 #167-#169 in review; general mechanisms next: attainment by dominance (task 112), dependence and
   symmetry analysis (task 113), theorems P39-P47 (gpt-6-pro).
+  - Muon's spectrum statements (task 120) stay at growing fans: a plain lr reads only the operator norm, but the
+    entry scale feeds trained scales and crossovers with no recorded bound side (needs #180's side log per reading).
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.

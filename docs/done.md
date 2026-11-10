@@ -1,4 +1,8 @@
 # Done
+- **Orthogonalised-update Frobenius bound (task 120, 2026-11-10).** `muon_frobenius_bound` (Lean, executed quintic):
+  ||O||_F^2 <= 1.21^2 min(m, n) and <= a^(2K) for every input. At a fixed stored fan the certified capture entails the
+  saturated-branch and flat-spectrum statements (`Orthogonal.capture_entailed`): 468 -> 429 and 466 -> 428 uses,
+  68 -> 65 models each.
 - **P40 / P41 acted on (task 114b, 2026-11-10).** `tested-use noncancellation`'s universal reading was false
   (Pr(y=0)=1/2): restated as the root second moment and a fixed probability under named hypotheses. Covariance P_eff
   is a sign update's only for Gaussian coordinates (tanh, ReLU, GELU err both ways and in sign). Attainment,
