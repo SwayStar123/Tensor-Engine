@@ -9,7 +9,8 @@ Refines 2026-10-29 "Init transport is proved at fixed width ...". `NORMALIZED_ST
 Jacobian bound is evaluated: at the streams the training inputs execute, at every interpolation point. Over the whole
 sphere it is false for smooth activations: one block with φ = sin(x^k) has a spherical Jacobian norm of order
 c n^((k−1)/2), c = L^-α (p32 Thm 4.1, Cor 4.2, every α > 0). For ReLU at α = ½ the whole-sphere init bound holds at
-fixed width (p31 Thm 3; no width uniformity). Init transport along the training inputs is depth-uniform and subpolynomial in width
+fixed width (p31 Thm 3; no width uniformity). Init transport along the training inputs is depth-uniform and subpolynomial in
+width
 (p32 Thm 2.1; hypotheses: iid moving frame, stream ε = 0, branch floor ρ > 0; constants ∝ ρ^-p, so at ρ = 1e-6, an
 inference, very large). The Duhamel reading needs only the executed streams (p32 Lemma 8.1). Trained transport does
 not follow from Adam's movement cap: the same φ gives n^((k−1)/2) along one interpolated training input after one Adam
