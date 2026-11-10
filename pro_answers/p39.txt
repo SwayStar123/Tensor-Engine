@@ -1,0 +1,1115 @@
+**The ordered sandwich in Question 1 is true, with the sharp mean-square factor \(1+\rho_w\).** Two surrounding statements need correction:
+
+1. **The rectangular row map is incorrect for a forward use following a transposed use.** Its direct Ż multiplier must be
+   \[
+   \eta_k=\frac{\rho(k)}{\sqrt{n_{\mathrm{out}(k)}/n_{I(w(k))}}}.
+   \]
+   For transposed uses, this is exactly \(\rho_w\), so the ordered sandwich is unaffected.
+
+2. **The multiple-consumer radial bound in Question 3 is false under only per-matrix ordering.** The sharp replacement under your stated assumptions is
+   \[
+   \boxed{\displaystyle
+   s\le 1-\prod_{\text{distinct consumers }w}(1+\rho_w)^{-1}.
+   }
+   \]
+   Your proposed \(R/(1+R)\) bound holds under an additional separation condition, including the usual situation where all relevant forward uses finish before any relevant transpose begins.
+
+I take your square master theorem as given. All \(L^2\) norms below are **uncentered**:
+\[
+\langle U,V\rangle=\mathbb E[UV],\qquad \|U\|_2^2=\mathbb E[U^2].
+\]
+In particular, a deterministic component of Ż contributes to the mean square.
+
+---
+
+# 0. Normal forms
+
+## 0(a). Rectangular transcription — REFUTED as written; corrected theorem PROVED
+
+For a use \(k\), define
+\[
+v_k=\rho(k)=\frac{n_{\mathrm{in}(k)}}{n_{I(w(k))}},\qquad
+b_k=\frac{n_{\mathrm{out}(k)}}{n_{I(w(k))}},
+\]
+and
+\[
+\tau_k=\sqrt{\frac{v_k}{b_k}}
+=\sqrt{\frac{n_{\mathrm{in}(k)}}{n_{\mathrm{out}(k)}}},
+\qquad
+\eta_k=\sqrt{v_k}\,\tau_k=\frac{v_k}{\sqrt{b_k}}.
+\]
+
+For a matrix with aspect ratio \(\rho=\rho_w\), these factors are:
+
+| Orientation | \(v_k\) | \(\tau_k\) | \(\eta_k\) |
+|---|---:|---:|---:|
+| Forward | \(1\) | \(\rho^{-1/2}\) | \(\rho^{-1/2}\) |
+| Transposed | \(\rho\) | \(\rho^{1/2}\) | \(\rho\) |
+
+The corrected recursion is
+\[
+\boxed{
+\gamma_s
+=\lambda_s\left(
+L^*_{ss}\xi_s+
+\tau_s\sum_{\substack{t<s\\t\text{ opposite to }s}}
+c^*_{ts}\operatorname{dir}_t
+\right)
+}
+\tag{0.1}
+\]
+and
+\[
+\boxed{
+Z_k=
+\sqrt{v_k}\left(
+\sum_{\substack{s<k\\s\text{ same class}}}L^*_{ks}\gamma_s
++L^*_{kk}\xi_k
+\right)
++\eta_k\sum_{\substack{t<k\\t\text{ opposite class}}}
+c^*_{tk}\operatorname{dir}_t.
+}
+\tag{0.2}
+\]
+
+All your other definitions remain unchanged. In particular,
+\[
+\widehat Z_k
+=\sqrt{v_k}\sum_{\substack{s\le k\\s\text{ same class}}}L^*_{ks}\xi_s.
+\]
+
+### Counterexample 0.1: transpose first
+
+Write \(N=n_I\), \(P=n_O=\rho N\), and \(B=W/\sqrt N\). Execute
+\[
+g^0=B^\top\mathbf 1_P,\qquad g^1=Bg^0.
+\]
+
+The proposed recursion gives
+\[
+Z_0=\sqrt\rho\,\xi_0,\qquad
+Z_1=\sqrt\rho+\sqrt\rho\,\xi_1.
+\]
+But the actual empirical mean of \(g^1\) is
+\[
+\frac1P\mathbf1_P^\top g^1
+=\frac{\|W^\top\mathbf1_P\|^2}{NP}
+=\frac1N\sum_{j=1}^N H_j^2
+\xrightarrow{\mathbb P}1,
+\]
+where the \(H_j\) are iid standard Gaussians.
+
+Thus the proposed mean \(\sqrt\rho\) is wrong whenever \(\rho\ne1\). The corrected row law is
+\[
+Z_1=1+\sqrt\rho\,\xi_1.
+\]
+
+### Lemma 0.2: rectangular master theorem by square-block reduction — PROVED
+
+**Statement.** With (0.1)–(0.2), for each space \(a\) and every pseudo-Lipschitz \(\psi\),
+\[
+\frac1{n_a}\sum_{j=1}^{n_a}
+\psi\bigl((g^u_j)_{\mathrm{out}(u)=a}\bigr)
+\xrightarrow{\mathbb P}
+\mathbb E\psi\bigl((Z_u)_{\mathrm{out}(u)=a}\bigr).
+\tag{0.3}
+\]
+No nondegeneracy hypothesis is needed.
+
+**Proof.** Split space \(a\) into \(r_a\) blocks of length \(m\), and split \(W_w\) into independent \(m\times m\) matrices \(W_{w,pq}\).
+
+A forward multiplication becomes
+\[
+g^k_p
+=\sum_{q=1}^{r_I}
+m^{-1/2}W_{w,pq}
+\frac{\widetilde x^k_q}{\sqrt{r_I}},
+\]
+and a transposed multiplication becomes
+\[
+g^k_q
+=\sum_{p=1}^{r_O}
+m^{-1/2}W_{w,pq}^{\top}
+\frac{\widetilde x^k_p}{\sqrt{r_I}}.
+\]
+
+Replace each parent instruction by these finitely many square instructions. Substitute the displayed sums into all later coordinate functions. Composition with these fixed linear sums preserves pseudo-Lipschitzness, so this is a program covered by the supplied square theorem. No coordinate masks or additional initial-vector assumptions are required.
+
+For a parent use \(k\), put
+\[
+d_i=r_{\mathrm{in}(k)},\qquad d_o=r_{\mathrm{out}(k)},\qquad q=r_{I(w(k))}.
+\]
+Let \(\zeta_{k,b,c}\) be the square theorem’s Gaussian for the child with output block \(b\) and input block \(c\), and define
+\[
+\xi_{k,b}=\frac1{\sqrt{d_i}}\sum_{c=1}^{d_i}\zeta_{k,b,c}.
+\]
+These aggregates are independent standard Gaussians.
+
+We inductively identify each parent output block as the claimed row function of the aggregates in that space and block. The induction has three calculations.
+
+First, the child inputs are parent inputs divided by \(\sqrt q\), so
+\[
+\Gamma^{\mathrm{child}}=\frac{\Gamma}{q},\qquad
+L^{\mathrm{child}}=\frac{L^*}{\sqrt q},\qquad
+\lambda^{\mathrm{child}}=\sqrt q\,\lambda.
+\]
+Consequently,
+\[
+\mathrm{res}^{\mathrm{child}}=\frac{\mathrm{res}}{\sqrt q},
+\qquad
+\mathrm{dir}^{\mathrm{child}}=\mathrm{dir}.
+\]
+These statements include zero pivots: positive rescaling preserves which pivots vanish, and both Cholesky algorithms set the same columns to zero.
+
+Second, an opposite child Gaussian is one of the \(d_o\) summands making up the relevant opposite aggregate. Gaussian orthogonal decomposition therefore gives
+\[
+c^{\mathrm{child}}_{tk}
+=
+\frac{c^*_{tk}}{\sqrt{q\,d_o}}.
+\tag{0.4}
+\]
+Indeed, the parent residual depends only on aggregate coordinates, and the component of the child Gaussian orthogonal to its aggregate is centered and independent of those coordinates.
+
+Third, the square child gamma is
+\[
+\gamma^{\mathrm{child}}_{s,b,c}
+=
+\lambda_s\left(
+L^*_{ss}\zeta_{s,b,c}
++\frac1{\sqrt{d_o}}
+\sum_{t<s,\mathrm{opp}}c^*_{ts}\operatorname{dir}_{t,b}
+\right).
+\]
+Summing over \(c\) gives
+\[
+\sum_c\gamma^{\mathrm{child}}_{s,b,c}
+=
+\sqrt{d_i}\lambda_s\left(
+L^*_{ss}\xi_{s,b}
++\sqrt{\frac{d_i}{d_o}}
+\sum_{t<s,\mathrm{opp}}c^*_{ts}\operatorname{dir}_{t,b}
+\right).
+\]
+Thus summing the child outputs produces the Gaussian factor
+\[
+\sqrt{\frac{d_i}{q}}=\sqrt{v_k}
+\]
+and direct correction factor
+\[
+\frac{d_i}{\sqrt{q\,d_o}}=\eta_k,
+\]
+exactly as in (0.1)–(0.2). This also completes the induction that parent rows depend only on the local aggregates.
+
+Apply the square theorem to each block’s test, expressed as a test of the child outputs. Average the finitely many block convergences to obtain (0.3). ∎
+
+As a consistency check,
+\[
+\eta_k^2
+=
+\frac{\mathrm{inD}}{d_I}
+\frac{\mathrm{inD}}{\mathrm{outD}},
+\]
+which is precisely the coefficient in your supplied innovation bound.
+
+---
+
+## 0(b)–(c). Total coefficients and Yang’s form
+
+Write \(X_k=\widetilde x^k\), and suppress the stars on \(L,c\).
+
+### Lemma 0.3: Gram–Schmidt and unused Gaussians — PROVED
+
+For each class,
+\[
+L_{ks}=\langle X_k,\operatorname{dir}_s\rangle,\qquad
+\|\mathrm{res}_k\|_2^2=L_{kk}^2,
+\]
+and its nonzero directions are orthonormal. In particular,
+\[
+X_k=\sum_{\substack{s\le k\\s\text{ same class}}}
+L_{ks}\operatorname{dir}_s,
+\qquad
+\|X_k\|_2^2=\sum_{\substack{s\le k\\s\text{ same class}}}L_{ks}^2.
+\tag{0.5}
+\]
+
+These follow by the ordinary Gram–Schmidt induction. When a residual has zero norm, it is zero in \(L^2\), so the corresponding direction and subsequent coefficients in its column vanish.
+
+Furthermore:
+
+> If \(L_{tt}=0\), then every row variable and every later input is independent of the unused coordinate \(\xi_t\).
+
+To prove this, induct through the program. The term introducing \(\xi_t\) at time \(t\) vanishes. Every later same-class coefficient \(L_{kt}\) vanishes. If all preceding rows avoid \(\xi_t\), the next residual avoids it, so
+\[
+c_{tk}=\mathbb E[\xi_t\mathrm{res}_k]=0
+\]
+whenever \(t\) is an opposite predecessor. Thus \(\xi_t\) never enters a later row. ∎
+
+### Lemma 0.4: total coefficient identity — PROVED in corrected form
+
+For **every ordering**,
+\[
+\boxed{
+\dot Z_k
+=
+\eta_k
+\sum_{\substack{t<k\\t\text{ opposite class}}}
+\mathbb E[\xi_tX_k]\operatorname{dir}_t.
+}
+\tag{0.6}
+\]
+
+Thus the factor \(\rho(k)\) requested in 0(c) is:
+
+- correct for every transposed use;
+- correct for square matrices;
+- incorrect in general for forward uses after transposes.
+
+**Proof.** Expanding the carried gamma terms in (0.2), the coefficient of \(\operatorname{dir}_t\) is \(\eta_k h_{tk}\), where
+\[
+h_{tk}
+=
+c_{tk}
++
+\sum_{\substack{t<s<k\\s\text{ same class as }k}}
+L_{ks}\lambda_s c_{ts}.
+\tag{0.7}
+\]
+Here \(\sqrt{v_k}\tau_s=\eta_k\) because \(s,k\) belong to the same class. Zero-pivot columns cause no extra terms: \(L_{ks}=0\) whenever \(L_{ss}=0\).
+
+On the other hand,
+\[
+X_k=\mathrm{res}_k+
+\sum_{\substack{s<k\\s\text{ same class}}}
+L_{ks}\operatorname{dir}_s.
+\]
+For \(s<t\), causality makes \(\operatorname{dir}_s\) independent of the centered Gaussian \(\xi_t\), so their inner product is zero. For \(t<s\),
+\[
+\mathbb E[\xi_t\operatorname{dir}_s]
+=\lambda_s c_{ts}.
+\]
+Taking the inner product with \(\xi_t\) proves
+\[
+\mathbb E[\xi_tX_k]=h_{tk},
+\]
+and hence (0.6). ∎
+
+The zero-pivot lemma now gives the useful exact identities
+\[
+\boxed{
+\begin{aligned}
+\|\widehat Z_k\|_2^2&=v_k\|X_k\|_2^2,\\
+\|\dot Z_k\|_2^2
+&=\eta_k^2
+\sum_{\substack{t<k\\t\text{ opposite class}}}
+\bigl(\mathbb E[\xi_tX_k]\bigr)^2.
+\end{aligned}}
+\tag{0.8}
+\]
+Inactive directions contribute zero, and their Gaussian coefficients also vanish. Bessel therefore yields
+\[
+\|\dot Z_k\|_2^2\le \eta_k^2\|X_k\|_2^2.
+\tag{0.9}
+\]
+
+### Lemma 0.5: explicit coefficients in \(\dot Z=\sum\beta X\) — PROVED
+
+Order the opposite predecessors of \(k\). On that class let \(\Lambda=\operatorname{diag}(\lambda_t)\), and let \(L_<\) be the strictly lower triangular part of \(L\). Define
+\[
+D=(I+\Lambda L_<)^{-1}\Lambda.
+\tag{0.10}
+\]
+This inverse always exists: its inverse series is finite because \(\Lambda L_<\) is strictly lower triangular.
+
+The direction recursion says
+\[
+\operatorname{dir}_t=\sum_{u\le t}D_{tu}X_u.
+\]
+Consequently,
+\[
+\boxed{
+\beta_{uk}
+=
+\eta_k\sum_{\substack{t<k,\ \mathrm{opp}\\u\le t}}
+h_{tk}D_{tu},
+\qquad
+\dot Z_k=\sum_{\substack{u<k\\u\mathrm{\ opposite}}}\beta_{uk}X_u,
+}
+\tag{0.11}
+\]
+where \(h_{tk}\) is computed from \(L,c\) by (0.7). This is a coefficient formula entirely in the requested data, valid with zero pivots. ∎
+
+---
+
+# 1. Ordered sandwich — PROVED
+
+Assume all forward uses of each matrix precede all its transposed uses.
+
+Fix a transposed use \(k\) of \(w\), and write \(\rho=\rho_w\). Let \(F_w\) be all forward uses of \(w\), and put
+\[
+Q=\|X_k\|_2^2,\qquad
+P=\sum_{t\in F_w}\bigl(\mathbb E[\xi_tX_k]\bigr)^2.
+\]
+
+## Theorem 1.1: independence and exact mean-square identity — PROVED
+
+We have
+\[
+\widehat Z_k\ \perp\!\!\!\perp\
+(\operatorname{dir}_t)_{t\in F_w},
+\]
+and
+\[
+\boxed{
+\mathbb E[Z_k^2]=\rho Q+\rho^2P,
+\qquad 0\le P\le Q.
+}
+\tag{1.1}
+\]
+
+**Proof.** Every forward direction of \(w\) is a function of Gaussian coordinates occurring before that forward use. Every transpose Gaussian of \(w\) occurs after all those forward uses.
+
+The Gaussian part \(\widehat Z_k\) is a deterministic linear combination of precisely these transpose Gaussians. It is therefore independent of the entire collection of forward directions. Since \(\widehat Z_k\) is centered,
+\[
+\mathbb E[\widehat Z_k\dot Z_k]=0.
+\]
+
+For a transpose, \(v_k=\rho\) and \(\eta_k=\rho\). Equation (0.8) gives
+\[
+\|\widehat Z_k\|_2^2=\rho Q,\qquad
+\|\dot Z_k\|_2^2=\rho^2P.
+\]
+Adding the orthogonal components proves (1.1); Bessel gives \(P\le Q\). ∎
+
+Therefore
+\[
+\boxed{
+\rho\,\mathbb E[X_k^2]
+\le
+\mathbb E[Z_k^2]
+\le
+\rho(1+\rho)\,\mathbb E[X_k^2].
+}
+\tag{1.2}
+\]
+
+### Equality conditions — PROVED
+
+The lower equality holds iff
+\[
+\mathbb E[\xi_tX_k]=0\qquad\text{for every }t\in F_w.
+\]
+
+The upper equality holds iff
+\[
+X_k\in\operatorname{span}_{L^2}\{\xi_t:t\in F_w\}.
+\]
+
+Indeed, lower equality is exactly \(P=0\). Upper equality is exactly equality in Bessel, equivalently
+\[
+X_k=\sum_{t\in F_w}\mathbb E[\xi_tX_k]\xi_t
+\quad\text{in }L^2.
+\]
+The unused-Gaussian lemma handles zero pivots, so no qualifications to these equivalences are needed.
+
+### Sharp witnesses — PROVED
+
+Let \(B=W/\sqrt{n_I}\).
+
+- **Lower equality:** forward input \(\mathbf1\), then transpose input \(\mathbf1\). The transpose input has zero projection on the forward Gaussian, and
+  \[
+  Z_{\mathrm{back}}=\sqrt\rho\,\xi_{\mathrm{back}}.
+  \]
+
+- **Upper equality:** forward input \(\mathbf1\), then transpose input equal to the forward output:
+  \[
+  g^0=B\mathbf1,\qquad g^1=B^\top g^0.
+  \]
+  Here
+  \[
+  X_1=\xi_0,\qquad
+  Z_1=\rho+\sqrt\rho\,\xi_1,
+  \]
+  so \(\mathbb E Z_1^2=\rho(1+\rho)\). This is the gradient of \(\frac12\|B y\|^2\) at \(y=\mathbf1\).
+
+## Corollary 1.2: finite-width sandwich — PROVED
+
+Let
+\[
+Q_m=\frac{\|\widetilde x^k\|^2}{n_{\mathrm{in}(k)}},
+\qquad
+S_m=\frac{\|g^k\|^2}{n_{\mathrm{out}(k)}}.
+\]
+The rectangular master theorem gives \(Q_m\to_{\mathbb P}Q\), and
+\[
+S_m=\rho Q_m+\rho^2P+o_{\mathbb P}(1).
+\]
+Thus
+\[
+\boxed{
+\rho Q_m-o_{\mathbb P}(1)
+\le S_m\le
+\rho(1+\rho)Q_m+o_{\mathbb P}(1).
+}
+\tag{1.3}
+\]
+Equivalently, the distance from \(S_m\) to the indicated random interval tends to zero in probability.
+
+These are mean-square factors. The corresponding RMS factors relative to the CLT prediction are \(1\) and \(\sqrt{1+\rho}\).
+
+---
+
+# 2. Without ordering
+
+## 2(a). Both original bounds — REFUTED
+
+Take a square normalized Gaussian matrix \(B\), and execute
+\[
+g^0=B\mathbf1,\qquad
+g^1=B^\top g^0,\qquad
+g^2=B(g^1-c\mathbf1).
+\]
+The row laws are
+\[
+Z_0=\xi_0,\qquad
+Z_1=1+\xi_1,
+\]
+and
+\[
+X_2=1-c+\xi_1,\qquad
+Z_2=(2-c)\xi_0+\xi_2.
+\]
+Hence
+\[
+\mathbb E X_2^2=1+(1-c)^2,\qquad
+\mathbb E Z_2^2=1+(2-c)^2.
+\]
+
+- With \(c=2\),
+  \[
+  \mathbb E X_2^2=2,\qquad \mathbb E Z_2^2=1.
+  \]
+  This refutes the CLT lower bound.
+
+- With \(c=0\),
+  \[
+  \mathbb E X_2^2=2,\qquad \mathbb E Z_2^2=5>4.
+  \]
+  This refutes the ordered upper factor \(2\).
+
+The first example exhibits actual cancellation:
+\[
+\widehat Z_2=-\xi_0+\xi_2,\qquad \dot Z_2=\xi_0.
+\]
+
+For any rectangular aspect ratio \(\rho\), the analogous program with final input \(g^1-(\rho+1)\mathbf1\) gives
+\[
+X_2=\sqrt\rho\,\xi_1-1,\qquad Z_2=\sqrt\rho\,\xi_2,
+\]
+so the forward CLT lower bound fails:
+\[
+\mathbb E Z_2^2=\rho<\rho+1=\mathbb E X_2^2.
+\]
+
+## Theorem 2.1: sharp unrestricted constants — PROVED
+
+Define
+\[
+\chi_k=\frac{n_{\mathrm{in}(k)}}{n_{\mathrm{out}(k)}}.
+\]
+For every use, with arbitrary orientation ordering,
+\[
+\boxed{
+\rho(k)(1-\sqrt{\chi_k})_+^2\,\mathbb E X_k^2
+\le
+\mathbb E Z_k^2
+\le
+\rho(k)(1+\sqrt{\chi_k})^2\,\mathbb E X_k^2.
+}
+\tag{2.1}
+\]
+
+For a physical matrix of aspect ratio \(\rho\), this reads:
+
+| Use | Lower coefficient multiplying \(\mathbb E X_k^2\) | Upper coefficient |
+|---|---:|---:|
+| Forward | \((1-\rho^{-1/2})_+^2\) | \((1+\rho^{-1/2})^2\) |
+| Transposed | \(\rho(1-\sqrt\rho)_+^2\) | \(\rho(1+\sqrt\rho)^2\) |
+
+**Proof of the bounds.** Equations (0.8)–(0.9) give
+\[
+\|\widehat Z_k\|_2=\sqrt{\rho(k)}\|X_k\|_2,\qquad
+\|\dot Z_k\|_2\le
+\sqrt{\rho(k)}\sqrt{\chi_k}\|X_k\|_2.
+\]
+Apply the triangle and reverse-triangle inequalities, and square. ∎
+
+For forward uses, \(\rho(k)=1\) alone does not encode the aspect ratio; \(\chi_k\) is necessary.
+
+### Lemma 2.2: sharpness over finite programs of arbitrary length — PROVED
+
+The constants in (2.1) are sharp uniformly over \(K\). An individual finite program need not attain an endpoint.
+
+It suffices to consider a matrix \(F:\mathbb R^d\to\mathbb R^e\) with entries \(N(0,1/d)\), and put \(r=e/d\). Define
+\[
+q_0=\mathbf1,\qquad p_0=Fq_0,
+\]
+and recursively
+\[
+q_{j+1}=\frac{F^\top p_j-rq_j}{\sqrt r},
+\qquad
+p_{j+1}=Fq_{j+1}-\frac{p_j}{\sqrt r}.
+\tag{2.2}
+\]
+These are legal affine constructions.
+
+Induction using the corrected row map gives:
+
+- \(q_0=1\);
+- the rows of \(q_j\), \(j\ge1\), are distinct independent standard transpose Gaussians;
+- the rows of all \(p_j\) are distinct independent standard forward Gaussians.
+
+To see the induction directly, the \(q_j\) are orthonormal forward inputs, and the \(p_j\) are orthonormal transpose inputs. The next transpose has row
+\[
+F^\top p_j=rq_j+\sqrt r\,\xi_{\mathrm{new}},
+\]
+so \(q_{j+1}\) is the fresh Gaussian. Its next forward use has row
+\[
+Fq_{j+1}=\frac{p_j}{\sqrt r}+\xi'_{\mathrm{new}},
+\]
+so \(p_{j+1}\) is fresh as well.
+
+The exact finite-vector identities are
+\[
+Fq_j=p_j+\frac{p_{j-1}}{\sqrt r},\qquad p_{-1}=0.
+\]
+Consequently, for a final input \(X=\sum_{j=0}^N c_jq_j\), with \(a=r^{-1/2}\),
+\[
+\frac{\mathbb E(FX)^2}{\mathbb EX^2}
+=
+\frac{\displaystyle
+\sum_{j=0}^{N-1}(c_j+a c_{j+1})^2+c_N^2}
+{\displaystyle\sum_{j=0}^N c_j^2}.
+\tag{2.3}
+\]
+
+Choose:
+
+- \(c_j=1\): the ratio is
+  \[
+  \frac{N(1+a)^2+1}{N+1}\longrightarrow(1+a)^2.
+  \]
+
+- \(c_j=(-1)^j\), when \(a\le1\): the ratio tends to \((1-a)^2\).
+
+- \(c_j=(-1/a)^j\), when \(a>1\): the ratio is
+  \[
+  \frac{a^{-2N}}{\sum_{j=0}^N a^{-2j}}\longrightarrow0.
+  \]
+
+For an arbitrary current orientation, divide its operator by \(\sqrt{\rho(k)}\). The resulting matrix has exactly the normalization used for \(F\), and \(a=\sqrt{\chi_k}\). Multiplying the ratios back by \(\rho(k)\) proves sharpness of every constant in (2.1). ∎
+
+---
+
+# 3. Radial share
+
+## 3(a). The proposed multiple-consumer bound — REFUTED
+
+Here is a counterexample with an actual smooth loss, with the differentiation input entering only linear consumers.
+
+Take three independent square normalized Gaussian matrices \(C,A,B\). Let \(h=\mathbf1\), and define
+\[
+y=h+\frac14 Ch.
+\]
+Construct pilots independently of the differentiation variable \(v\):
+\[
+u_1=h,\qquad
+g_1=A^\top Au_1,\qquad
+u_2=h-\frac12g_1,\qquad
+g_2=B^\top Bu_2.
+\]
+
+Execute both forward uses \(Au_1,Ay\) before the transpose of \(A\); then execute \(Bu_2,By\) before the transpose of \(B\). Every matrix obeys per-matrix forward-before-transpose ordering.
+
+Define
+\[
+\mathcal L(v)
+=
+\langle Av,Au_1\rangle
++
+\langle Bv,Bu_2\rangle.
+\tag{3.1}
+\]
+The pilots are fixed functions of \(h,A,B\), independent of \(v\). Therefore
+\[
+\nabla_v\mathcal L(y)=g_1+g_2.
+\]
+There is no omitted derivative: \(\mathcal L\) is a linear function of \(v\), and \(v\) appears only through \(Av,Bv\).
+
+For independent standard Gaussians \(H,\xi,\zeta\), the row laws are
+\[
+Y=1+\frac14H,\qquad
+G_1=1+\xi,\qquad
+U_2=\frac12-\frac12\xi,
+\]
+and
+\[
+G_2=U_2+\sqrt{\mathbb EU_2^2}\,\zeta
+=\frac12-\frac12\xi+\frac1{\sqrt2}\zeta.
+\]
+Thus
+\[
+G=\frac32+\frac12\xi+\frac1{\sqrt2}\zeta.
+\]
+It follows that
+\[
+\mathbb EY^2=\frac{17}{16},\qquad
+\mathbb EGY=\frac32,\qquad
+\mathbb EG^2=3,
+\]
+and hence
+\[
+\boxed{
+s=\frac{12}{17}>\frac23.
+}
+\tag{3.2}
+\]
+
+There are two square consumers, so your proposed \(R/(1+R)\) is \(2/3\).
+
+The failure comes from the later consumer’s Ż term containing \(-\xi/2\), which cancels part of the earlier consumer’s Gaussian component.
+
+---
+
+## Theorem 3.1: sharp radial bound under per-matrix ordering — PROVED
+
+Let \(\mathcal W\) be the distinct consuming matrices. Under exactly the per-matrix ordering in your question,
+\[
+\boxed{
+s\le
+1-\prod_{w\in\mathcal W}(1+\rho_w)^{-1}.
+}
+\tag{3.3}
+\]
+
+Zero contributions can be omitted from the product. For one consumer, this is your proposed bound.
+
+### Lemma 3.2: Hilbert-space addition inequality — PROVED
+
+Let \(e\) be a unit vector in a real Hilbert space, and suppose
+\[
+a\perp e,\qquad a\perp x,\qquad a\perp d,
+\qquad
+\|d\|^2\le \rho\|a\|^2,\qquad \rho>0.
+\]
+Set
+\[
+s_e(z)=\frac{\langle z,e\rangle^2}{\|z\|^2},
+\qquad s_e(0)=0.
+\]
+Then
+\[
+\boxed{
+s_e(x+d+a)\le\frac{\rho+s_e(x)}{1+\rho}.
+}
+\tag{3.4}
+\]
+
+**Proof.** If \(x=0\), the result follows from
+\[
+s_e(d+a)\le
+\frac{\|d\|^2}{\|d\|^2+\|a\|^2}
+\le\frac{\rho}{1+\rho}.
+\]
+
+Otherwise write
+\[
+x=pe+v,\qquad d=be+u,\qquad v,u\perp e,
+\]
+and put \(q=\|v\|^2\). If \(q=0\), the right side of (3.4) is \(1\).
+
+For \(q>0\), the orthogonality and norm assumptions give
+\[
+\|x+d+a\|^2
+\ge
+(p+b)^2+\|v+u\|^2+\frac{b^2+\|u\|^2}{\rho}.
+\]
+Completing the square,
+\[
+\|v+u\|^2+\frac{\|u\|^2}{\rho}
+=
+\frac{q}{1+\rho}
++\frac{1+\rho}{\rho}
+\left\|u+\frac{\rho}{1+\rho}v\right\|^2.
+\]
+Therefore
+\[
+s_e(x+d+a)
+\le
+\frac{(p+b)^2}
+{(p+b)^2+b^2/\rho+q/(1+\rho)}.
+\]
+Weighted Cauchy–Schwarz gives
+\[
+(p+b)^2
+\le
+\left(\frac{(1+\rho)p^2}{q}+\rho\right)
+\left(\frac{q}{1+\rho}+\frac{b^2}{\rho}\right).
+\]
+Substitution yields
+\[
+s_e(x+d+a)
+\le
+\frac{\rho q+(1+\rho)p^2}{(1+\rho)(p^2+q)}
+=
+\frac{\rho+s_e(x)}{1+\rho}.
+\]
+The zero-output case follows from the quotient convention. ∎
+
+### Proof of Theorem 3.1
+
+Write each consumer’s selected transpose output as
+\[
+Z_w=H_w+D_w,\qquad
+H_w=\widehat Z_{k_w},\quad D_w=\dot Z_{k_w}.
+\]
+The ordered sandwich decomposition gives
+\[
+\|D_w\|_2^2\le \rho_w\|H_w\|_2^2.
+\tag{3.5}
+\]
+
+Order the consumers \(w_1,\ldots,w_J\) by their **first transposed-use times**.
+
+Let the base sigma-field contain every Gaussian seed except transpose seeds of consuming matrices. Put all transpose seeds of \(w_j\) into block \(j\). Then:
+
+- \(Y\) is base measurable: its defining expression is available before each consumer’s first transpose.
+- \(D_{w_j}\) is measurable using the base field and blocks \(1,\ldots,j-1\): all its forward directions precede its first transpose.
+- \(H_{w_j}\) is a centered Gaussian linear combination of block \(j\), independent of the preceding field.
+
+Grouping all transpose seeds of an earlier matrix together is harmless, even if some occur later in chronological time. The Gaussian blocks remain independent.
+
+Thus
+\[
+H_{w_j}\perp
+Y,\quad D_{w_j},\quad
+\sum_{i<j}Z_{w_i}.
+\]
+For \(\|Y\|_2>0\), apply Lemma 3.2 with \(e=Y/\|Y\|_2\). If \(s_j\) is the share of the first \(j\) consumers,
+\[
+s_j\le\frac{\rho_{w_j}+s_{j-1}}{1+\rho_{w_j}},
+\qquad s_0=0.
+\]
+Equivalently,
+\[
+1-s_j\ge\frac{1-s_{j-1}}{1+\rho_{w_j}}.
+\]
+Iterating proves (3.3). If \(\|Y\|_2=0\), the share is zero by convention. ∎
+
+### Lemma 3.3: sharpness for arbitrary aspect ratios — PROVED
+
+Let \(B_j=W_j/\sqrt{n_a}\) be independent maps with common input space and ratios \(\rho_j\). Take \(h=\mathbf1\), and recursively construct pilots
+\[
+S_0=0,\qquad
+U_j=\frac{h-S_{j-1}}{1+\rho_j},
+\qquad
+z_j=B_j^\top B_jU_j,
+\qquad
+S_j=S_{j-1}+z_j.
+\tag{3.6}
+\]
+Also execute \(B_jv\) before the transpose of \(B_j\), and define
+\[
+\mathcal L(v)=\sum_{j=1}^J\langle B_jv,B_jU_j\rangle,
+\]
+with the pilots constructed from fixed \(h\), independently of \(v\). Its gradient is \(S_J\).
+
+The row recursion is
+\[
+S_j=\frac{S_{j-1}+\rho_j}{1+\rho_j}+H_j,
+\]
+where \(H_j\) is centered Gaussian independent of the past and
+\[
+\mathbb EH_j^2
+=
+\frac{\rho_j}{(1+\rho_j)^2}
+\mathbb E(1-S_{j-1})^2.
+\]
+
+Inductively,
+\[
+\mathbb ES_j^2=\mathbb ES_j=p_j,
+\qquad
+p_0=0,\qquad
+p_j=\frac{p_{j-1}+\rho_j}{1+\rho_j}.
+\]
+Indeed, if the preceding first and second moments both equal \(p\), then
+\[
+\mathbb E(1-S_{j-1})^2=1-p,
+\]
+and
+\[
+\mathbb ES_j^2
+=
+\frac{p+2\rho_jp+\rho_j^2+\rho_j(1-p)}
+{(1+\rho_j)^2}
+=
+\frac{p+\rho_j}{1+\rho_j}.
+\]
+
+At \(y=h\),
+\[
+s=\frac{p_J^2}{p_J}=p_J
+=1-\prod_{j=1}^J(1+\rho_j)^{-1}.
+\]
+This attains the bound exactly. ∎
+
+A consequence using only \(R=\sum_w\rho_w\) is
+\[
+s\le1-e^{-R},
+\]
+because \(\prod_w(1+\rho_w)\le e^R\).
+
+---
+
+## Theorem 3.4: when the proposed \(R/(1+R)\) bound holds — PROVED
+
+A sufficient additional hypothesis is:
+
+> \(Y\) and all forward directions of all consuming matrices are jointly independent of all transpose Gaussian seeds of those matrices.
+
+In particular, it suffices that **all forward uses of all consumers precede every transposed use of every consumer**.
+
+Under this condition, with
+\[
+H=\sum_wH_w,\qquad D=\sum_wD_w,\qquad
+V=\sum_w\|H_w\|_2^2,
+\]
+we have
+\[
+H\perp D,\qquad H\perp Y,\qquad \|H\|_2^2=V.
+\]
+Moreover,
+\[
+\|D\|_2
+\le\sum_w\|D_w\|_2
+\le\sum_w\sqrt{\rho_w}\|H_w\|_2
+\le\sqrt{RV}.
+\]
+Therefore
+\[
+s
+\le
+\frac{\|D\|_2^2}{V+\|D\|_2^2}
+\le
+\boxed{\frac{R}{1+R}}.
+\tag{3.7}
+\]
+
+**Sharpness.** Use each matrix forward on \(y=\mathbf1\), finish all forwards, and then transpose on \(B_wy\). These are gradients of
+\[
+\frac12\sum_w\|B_wy\|^2.
+\]
+The row decomposition has
+\[
+D=RY,\qquad \|H\|_2^2=R\|Y\|_2^2,
+\]
+giving equality in (3.7).
+
+For one consumer, the additional independence is already implied by per-matrix ordering. Hence the single-square-consumer \(s\le1/2\) claim is fully proved under your original assumptions.
+
+---
+
+## Corollary 3.5: executed radial share — PROVED
+
+The master theorem gives
+\[
+\frac{\langle g,y\rangle}{n_a}
+\xrightarrow{\mathbb P}\mathbb E[GY],
+\]
+\[
+\frac{\|g\|^2}{n_a}
+\xrightarrow{\mathbb P}\mathbb E[G^2],
+\qquad
+\frac{\|y\|^2}{n_a}
+\xrightarrow{\mathbb P}\mathbb E[Y^2].
+\]
+The relevant products and squares are pseudo-Lipschitz functions of the finite row history.
+
+When
+\[
+\mathbb E[G^2]\mathbb E[Y^2]>0,
+\]
+continuity of the quotient gives
+\[
+\boxed{
+\cos^2(g,y)\xrightarrow{\mathbb P}
+\frac{\mathbb E[GY]^2}{\mathbb E[G^2]\mathbb E[Y^2]}.
+}
+\tag{3.8}
+\]
+
+This convergence holds whether the applicable upper bound is the product bound or the stronger bound (3.7).
+
+---
+
+# 4. Moments and RMS normalization
+
+## 4(a). A self-contained moment extension sufficient for RMS — PROVED under explicit hypotheses
+
+The row-space arguments above remain unchanged once moments freeze to deterministic limits. The additional task is proving that freezing is valid.
+
+Here is a sufficient theorem using only your supplied master theorem and an elementary Gaussian operator-norm bound.
+
+Assume, locally around the recursively defined deterministic scalar limits:
+
+1. Every row map satisfies
+   \[
+   |\phi(z,\theta)-\phi(z',\theta')|
+   \le
+   C\left(
+   |z-z'|+(1+|z'|)|\theta-\theta'|
+   \right).
+   \tag{4.1}
+   \]
+2. Every moment test satisfies
+   \[
+   |\psi(z)-\psi(z')|
+   \le C|z-z'|(1+|z|+|z'|).
+   \tag{4.2}
+   \]
+3. There are finitely many causal instructions and moments, with fixed aspect ratios.
+4. Every singular scalar operation is evaluated at a nonsingular deterministic limit.
+
+Condition (4.1) is a sufficient stability condition, stronger than arbitrary pseudo-Lipschitzness in the row variables. Condition (4.2) includes means, second moments, and cross moments.
+
+### Lemma 4.1: freezing by normalized \(L^2\) comparison — PROVED
+
+Run the original moment program and its frozen-moment program using the same matrices. Then every corresponding pair of vectors differs by \(o_{\mathbb P}(1)\) in normalized \(L^2\).
+
+**Proof.** Induct in instruction and moment order.
+
+At a moment instruction, Cauchy–Schwarz and (4.2) give
+\[
+\left|
+\frac1n\sum_i\psi(z_i)
+-\frac1n\sum_i\psi(\bar z_i)
+\right|
+\le
+C\|z-\bar z\|_{2,n}
+\left(1+\|z\|_{2,n}+\|\bar z\|_{2,n}\right).
+\]
+Frozen norms are tight by the supplied master theorem. By the inductive \(L^2\) comparison, actual norms are tight as well. Thus the difference tends to zero, and the frozen empirical moment converges to its specified deterministic limit.
+
+At a row-map instruction, (4.1) gives
+\[
+\|x-\bar x\|_{2,n}
+\le
+C\left(
+\|z-\bar z\|_{2,n}
++(1+\|\bar z\|_{2,n})|\theta-\bar\theta|
+\right)
+=o_{\mathbb P}(1).
+\]
+
+At a matrix instruction, multiplication preserves this conclusion because every normalized Gaussian matrix has \(O_{\mathbb P}(1)\) operator norm at fixed aspect ratio. For completeness, \(1/4\)-nets of the two unit spheres have sizes at most \(9^{n_I}\) and \(9^{n_O}\), and yield
+\[
+\mathbb P\!\left(\left\|\frac W{\sqrt{n_I}}\right\|_{\mathrm{op}}>2t\right)
+\le
+2\exp\left(
+(n_I+n_O)\log9-\frac{n_It^2}{2}
+\right).
+\]
+Choosing a sufficiently large fixed \(t\) proves the needed bound. The conversion between Euclidean norms and normalized \(L^2\) norms introduces only a fixed aspect-ratio factor.
+
+The local scalar neighborhoods in (4.1) have probability tending to one by the preceding moment convergence. This completes the induction. ∎
+
+All quadratic norms and cross moments therefore converge to the frozen row quantities. Consequently, the ordered sandwich, both valid radial bounds, and radial-share convergence extend under these hypotheses.
+
+### RMS specialization — PROVED
+
+For
+\[
+\phi(x,\mu)=\frac{x}{\sqrt{\mu+\varepsilon}},
+\]
+assume
+\[
+\bar\mu+\varepsilon>0.
+\tag{4.3}
+\]
+On a neighborhood where both denominators are at least \(c>0\),
+\[
+\left|
+\frac{x}{\sqrt{\mu+\varepsilon}}
+-\frac{x'}{\sqrt{\mu'+\varepsilon}}
+\right|
+\le
+\frac{|x-x'|}{\sqrt c}
++
+\frac{|x'|\,|\mu-\mu'|}{2c^{3/2}}.
+\]
+This is (4.1), and the RMS moment \(\psi(x)=x^2\) satisfies (4.2).
+
+Thus:
+
+- \(\varepsilon>0\) suffices for a nonnegative RMS moment;
+- for \(\varepsilon=0\), require \(\bar\mu>0\).
+
+## 4(b). Full jointly pseudo-Lipschitz NETSOR\({}^{\top+}\) extension — PROVED with an additional master-theorem dependency
+
+For the broader class where all row and moment maps are jointly pseudo-Lipschitz, the needed additional result is the NETSOR\({}^{\top+}\) master theorem. Yang’s Theorem E.15 provides this without a rank-stability assumption. Combined with the square-block reduction above, it supplies the frozen-moment limit and hence all the proved conclusions. This is a separate theorem dependency for a Lean development; Lemma 4.1 supplies the displayed RMS case directly from your given theorem. [arxiv.org](https://arxiv.org/pdf/2009.10685?utm_source=chatgpt.com)
+
+## 4(c). Unregularized RMS at a zero limit — REFUTED without an extra condition
+
+The convention \(0/0=0\) does not justify freezing a singular normalization.
+
+Take fresh independent square normalized Gaussian matrices \(C,A,B\), and execute
+\[
+g^0=C\mathbf1,\qquad
+\mu=\frac1n\sum_i g_i^0,
+\]
+\[
+g^1=A(\mu\mathbf1),\qquad
+q=\frac1n\|g^1\|^2,
+\]
+\[
+g^2=B\left(\frac{g^1}{\sqrt q}\right).
+\]
+Almost surely \(q>0\), and the final input has normalized squared norm exactly \(1\). Since \(B\) is fresh,
+\[
+\frac1n\|g^2\|^2\xrightarrow{\mathbb P}1.
+\]
+
+But \(\mu\to_{\mathbb P}0\) and \(q\to_{\mathbb P}0\). Freezing them at zero and using \(0/0=0\) predicts the zero vector and final mean square zero.
+
+This example is outside joint pseudo-Lipschitz regularity at the limiting denominator. It shows precisely why the positive-denominator condition is necessary for an unqualified RMS freezing argument.
+
+---
+
+# Consequences for the engine
+
+**PROVED:** under per-matrix forward-before-transpose ordering, every transposed read has CLT mean-square size within the sharp factor \(1+\rho_w\). This covers arbitrary numbers of uses and zero pivots.
+
+**PROVED:** the normalization gradient retains a positive radial gap for a fixed collection of consumers. Under your original ordering,
+\[
+1-s\ge\prod_w(1+\rho_w)^{-1}.
+\]
+Under the additional separation condition,
+\[
+1-s\ge\frac1{1+\sum_w\rho_w}.
+\]
+
+For the normalization identity you quoted, with \(r\in[0,1]\),
+\[
+1-s\,r(2-r)\ge1-s,
+\]
+so either gap gives the required two-sided constant bound. A single square consumer gives the desired \(1/2\) lower factor.
+
+**Exact GIA requires an additional check:**
+\[
+\mathbb E[\xi_tX_k]=0
+\quad\text{for every opposite predecessor }t.
+\]
+The sandwich certifies squared-size scaling; these coefficient conditions certify that the entire Ż correction vanishes. Therefore assumptions named “gradient independence” should be matched to whether they require size control or actual disappearance of the correction.
+
+Once orientation ordering is lost, the square case has the sharp universal mean-square range \([0,4]\) relative to its CLT prediction. The positive CLT lower bound cannot be carried into that setting.

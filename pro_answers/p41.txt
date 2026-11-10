@@ -1,0 +1,1453 @@
+# Results
+
+**The widening in Parts 1–2 is valid. Part 3 gives an explicit, fixed positive probability of noncancellation; arbitrarily high probability requires an additional condition. The uniform nonlinear claim in Part 5 is false, already for two \(\tanh\) positions with standardized fourth moment at most \(3\).**
+
+| Part | Status | Result |
+|---|---|---|
+| 1. Symmetric log-concave remainder | **PROVED** | Explicit constants \(a=2/(3\sqrt{3\kappa C})\), \(b=\sqrt{1+2C}\). The \(\kappa^{-1/2}\) dependence is necessary. |
+| 2. Conditional small-ball assumptions | **PROVED** | \(a=q_1/\sqrt\kappa\), \(b=\sqrt{1+q_2^2}\). |
+| 2. Replacing symmetry by a median bound | **REFUTED as stated** | Even median zero is insufficient under radial small-ball assumptions alone. Exact median zero **does suffice if log-concavity is retained**. A nonzero median gives an additive error. |
+| 3. Independent-coordinate sum | **PROVED** | Explicit second-moment bounds and a fixed positive small-ball probability. Uniformly arbitrarily high confidence is **REFUTED**. |
+| 4. Gaussian model | **PROVED with degeneracies separated** | The stated regression formula and \(P_{\rm eff}\) formula hold. |
+| 5. Nonlinear Gaussian features | **REFUTED** | Explicit \(\tanh\) families give response-to-prediction ratios tending to \(0\) and \(\infty\), and can reverse the predicted sign. |
+| Dependent coordinates | **REFUTED under marginal hypotheses alone** | Conditional independence, or explicit aggregate dependence bounds, gives a valid replacement. |
+
+## Conventions and hypotheses
+
+Write
+\[
+r=\frac{|c|}{\sqrt{c^2+v}},\qquad
+D_n=n+n^2r^2.
+\]
+For \(c=0\), define \(P_{\rm eff}=\infty\), so \(P_{\rm eff}^{-1}=0\). For \(c\ne0\), \(P_{\rm eff}=r^{-2}\).
+
+Throughout Parts 1–3, \(v>0\), \(n\ge1\), and necessarily \(\kappa\ge1\). No centering assumption on \(x\) is needed.
+
+I use “log-concave” in the continuous sense: the conditional law has a log-concave Lebesgue density. This is the usual nondegenerate one-dimensional log-concave probability-law setting. It is distinct from discrete log-concavity of a probability mass function.
+
+All conditional assertions are understood on a common probability-one set. For the small-ball assumptions, imposing the bounds at positive rational thresholds suffices to obtain the required versions at all thresholds.
+
+---
+
+# 1–2. Scalar bounds — PROVED
+
+It is useful to prove the small-ball version first.
+
+## Lemma 1: Exact symmetric sign response, including atoms
+
+Let \(R\mid x\) be symmetric about zero. For \(t>0\), define
+\[
+H_x(t)
+=
+\mathbb P(|R|<t\mid x)
++\frac12\mathbb P(|R|=t\mid x),
+\qquad H_x(0)=0.
+\]
+Then
+\[
+\mathbb E[\operatorname{sign}(a+R)\mid x]
+=
+\operatorname{sign}(a)H_x(|a|).
+\]
+
+**Proof.** For \(a>0\), symmetry gives
+\[
+\begin{aligned}
+\mathbb E[\operatorname{sign}(a+R)\mid x]
+&=\mathbb P(R>-a\mid x)-\mathbb P(R<-a\mid x)\\
+&=\mathbb P(|R|<a\mid x)
++\frac12\mathbb P(|R|=a\mid x).
+\end{aligned}
+\]
+The negative case follows by symmetry; the response at zero is zero. ∎
+
+Consequently,
+\[
+\boxed{
+\mu
+=
+\operatorname{sign}(c)\,
+\mathbb E\!\left[|x|H_x(|c||x|)\right].
+}
+\tag{1}
+\]
+
+The half-weight at the boundary is needed under Part 2’s assumptions, which permit atoms away from zero.
+
+## Lemma 2: Bounded fourth moment controls the truncated response
+
+Suppose
+\[
+\mathbb E x^2=1,\qquad \mathbb E x^4\le\kappa.
+\]
+For every \(s\ge0\),
+\[
+\boxed{
+\frac{s}{\sqrt{1+\kappa s^2}}
+\le
+\mathbb E\!\left[|x|\min(1,s|x|)\right]
+\le \min(s,1).
+}
+\tag{2}
+\]
+
+**Proof.** The upper bounds follow from
+\[
+|x|\min(1,s|x|)\le sx^2,
+\qquad
+|x|\min(1,s|x|)\le |x|,
+\]
+and \(\mathbb E|x|\le1\).
+
+For the lower bound, use
+\[
+\min(1,z)\ge \frac{z}{\sqrt{1+z^2}}
+\quad(z\ge0).
+\]
+Thus
+\[
+\mathbb E[|x|\min(1,s|x|)]
+\ge
+s\,\mathbb E\frac{x^2}{\sqrt{1+s^2x^2}}.
+\]
+The probability measure with density \(x^2\) relative to the original law has total mass one. Under that measure, the mean of \(x^2\) is \(\mathbb E x^4\). Since
+\[
+u\longmapsto (1+s^2u)^{-1/2}
+\]
+is convex and decreasing, Jensen’s inequality gives
+\[
+\mathbb E\frac{x^2}{\sqrt{1+s^2x^2}}
+\ge
+\frac1{\sqrt{1+s^2\mathbb E x^4}}
+\ge
+\frac1{\sqrt{1+\kappa s^2}}.
+\]
+This proves (2). ∎
+
+In particular, because \(\kappa\ge1\),
+\[
+\mathbb E[|x|\min(1,s|x|)]
+\ge
+\frac1{\sqrt\kappa}\frac{s}{\sqrt{1+s^2}}.
+\tag{3}
+\]
+
+## Theorem 1: Conditional small-ball version
+
+Assume conditional symmetry and, for every \(t>0\),
+\[
+q_1\min\left(1,\frac{t}{\sqrt v}\right)
+\le
+\mathbb P(|R|\le t\mid x)
+\le
+q_2\min\left(1,\frac{t}{\sqrt v}\right).
+\tag{4}
+\]
+Necessarily \(0<q_1\le1\le q_2\).
+
+Then
+\[
+\boxed{
+\frac{q_1}{\sqrt\kappa}\,
+\frac{|c|}{\sqrt{c^2+v}}
+\le |\mu|
+\le
+\sqrt{1+q_2^2}\,
+\frac{|c|}{\sqrt{c^2+v}},
+}
+\tag{5}
+\]
+and
+\[
+\boxed{\operatorname{sign}\mu=\operatorname{sign}c.}
+\tag{6}
+\]
+
+**Proof.** Let \(s=|c|/\sqrt v\).
+
+Taking thresholds increasing to \(t\) in the lower bound in (4) gives
+\[
+\mathbb P(|R|<t\mid x)
+\ge q_1\min(1,t/\sqrt v).
+\]
+Therefore the same lower bound holds for \(H_x(t)\); the upper bound follows from \(H_x(t)\le\mathbb P(|R|\le t\mid x)\).
+
+Using (1)–(3),
+\[
+|\mu|
+\ge
+q_1\frac{s}{\sqrt{1+\kappa s^2}}
+\ge
+\frac{q_1}{\sqrt\kappa}\frac{s}{\sqrt{1+s^2}}.
+\]
+For the upper bound,
+\[
+|\mu|\le \min(q_2s,1)
+\le
+\sqrt{1+q_2^2}\frac{s}{\sqrt{1+s^2}}.
+\]
+The last inequality follows by considering \(s\le1/q_2\) and \(s\ge1/q_2\).
+
+When \(c\ne0\), the lower bound is strictly positive, and (1) supplies its sign. At \(c=0\), conditional symmetry gives \(\mu=0\). ∎
+
+This version needs **no moment assumption on \(R\)**. Here \(v\) can simply be the scale appearing in (4).
+
+## Lemma 3: Explicit small-ball bounds for symmetric log-concave laws
+
+Let \(R\) have an even log-concave density \(f\), with variance \(\sigma^2>0\). Then, for every \(t>0\),
+\[
+\boxed{
+\frac{2}{3\sqrt3}\min\left(1,\frac t\sigma\right)
+\le
+\mathbb P(|R|\le t)
+\le
+\sqrt2\min\left(1,\frac t\sigma\right).
+}
+\tag{7}
+\]
+
+**Proof of the lower bound.** An even log-concave density is nonincreasing on \([0,\infty)\). Hence
+\[
+F_0(t)=\mathbb P(|R|\le t)
+\]
+is concave on \([0,\infty)\), with \(F_0(0)=0\).
+
+Chebyshev gives
+\[
+F_0(\sqrt3\,\sigma)\ge\frac23.
+\]
+Concavity therefore gives
+\[
+F_0(t)\ge \frac{2t}{3\sqrt3\,\sigma}
+\quad(0\le t\le\sqrt3\,\sigma).
+\]
+For larger \(t\), use monotonicity. These inequalities imply the lower bound in (7).
+
+**Proof of the upper bound.** Put \(M=f(0)\) and
+\[
+H(t)=\int_t^\infty f(u)\,du.
+\]
+Concavity of \(\log f\) implies, for \(t,u\ge0\),
+\[
+f(t+u)M\le f(t)f(u).
+\]
+Integrating in \(u\), and using \(H(0)=1/2\), gives
+\[
+MH(t)\le \frac12 f(t).
+\]
+Thus, almost everywhere,
+\[
+H'(t)=-f(t)\le-2MH(t),
+\]
+so
+\[
+H(t)\le\frac12e^{-2Mt}.
+\]
+Consequently,
+\[
+\sigma^2
+=4\int_0^\infty tH(t)\,dt
+\le \frac1{2M^2}.
+\]
+Therefore
+\[
+M\le\frac1{\sqrt2\,\sigma},
+\]
+and
+\[
+F_0(t)=2\int_0^t f(u)\,du
+\le 2Mt\le\frac{\sqrt2\,t}{\sigma}.
+\]
+Combining with \(F_0(t)\le1\) proves (7). ∎
+
+The density–variance estimate used here is classical; it also appears in Bobkov–Ledoux, Proposition B.2. The argument above supplies the particular version needed here. [www-users.cse.umn.edu](https://www-users.cse.umn.edu/~bobko001/preprints/2016_BL_Order.statistics_Revised.version.pdf?utm_source=chatgpt.com)
+
+## Corollary 1: Answer to Part 1
+
+Under Part 1’s conditional variance assumptions,
+\[
+\sigma_x\in[\sqrt{v/C},\sqrt{Cv}].
+\]
+Lemma 3 implies (4) with
+\[
+q_1=\frac{2}{3\sqrt{3C}},
+\qquad
+q_2=\sqrt{2C}.
+\]
+Applying Theorem 1 gives
+\[
+\boxed{
+a(\kappa,C)=\frac{2}{3\sqrt{3\kappa C}},
+\qquad
+b(C)=\sqrt{1+2C}.
+}
+\tag{8}
+\]
+
+Thus the requested scalar statement and sign statement are **PROVED**.
+
+## Necessity of the kurtosis dependence — PROVED
+
+For \(K\ge3\), let
+\[
+\mathbb P(x=\sqrt K)=\mathbb P(x=-\sqrt K)=\frac1{2K},
+\qquad
+\mathbb P(x=0)=1-\frac1K.
+\]
+Then
+\[
+\mathbb E x^2=1,\qquad \mathbb E x^4=K.
+\]
+Take \(c=v=1\), and independently let
+\[
+R\sim\operatorname{Unif}[-\sqrt3,\sqrt3].
+\]
+Whenever \(x\ne0\), \(|x|\ge\sqrt3\), so
+\[
+x\operatorname{sign}(x+R)=|x|
+\quad\text{almost surely}.
+\]
+Therefore
+\[
+\mu=\frac1{\sqrt K},
+\qquad
+\frac{|\mu|\sqrt{c^2+v}}{|c|}
+=\sqrt{\frac2K}\longrightarrow0.
+\]
+This also establishes that the \(\kappa^{-1/2}\) order of the lower constant is necessary.
+
+## Variance alone cannot replace log-concavity — REFUTED
+
+Let \(x\) be an independent Rademacher variable.
+
+For failure of the upper bound, take
+\[
+\mathbb P(R=0)=\frac12,\qquad
+\mathbb P(R=\sqrt2)=\mathbb P(R=-\sqrt2)=\frac14.
+\]
+Then \(R\) is symmetric and \(\operatorname{Var}R=1\), but for \(0<c<\sqrt2\),
+\[
+\mu=\frac12,
+\qquad
+\frac{|\mu|\sqrt{1+c^2}}c\longrightarrow\infty
+\quad(c\downarrow0).
+\]
+
+For failure of the lower bound, take \(R\) to be an independent Rademacher. For \(0<c<1\),
+\[
+\operatorname{sign}(cx+R)=R,
+\qquad
+\mu=\mathbb E[xR]=0.
+\]
+
+---
+
+# 2. What can replace symmetry?
+
+## 2.1 Radial small-ball bounds and median zero are insufficient — REFUTED
+
+Take \(x\equiv1\), \(v=1\), and let \(R\) have density
+\[
+f(r)=
+\begin{cases}
+-r,&-1\le r<0,\\
+1/2,&0\le r\le1,\\
+0,&\text{otherwise}.
+\end{cases}
+\]
+Each half-line has probability \(1/2\), and the median is uniquely zero.
+
+For \(0<t\le1\),
+\[
+\mathbb P(|R|\le t)=\frac{t+t^2}{2};
+\]
+for \(t\ge1\), this probability is one. Thus (4) holds with
+\[
+q_1=\frac12,\qquad q_2=1.
+\]
+Also
+\[
+\operatorname{Var}R=\frac{59}{144},
+\]
+so the variance condition holds with \(v=1,C=3\).
+
+Nevertheless, for \(0<c\le1\),
+\[
+\mu
+=2\mathbb P(-c<R<0)
+=2\int_{-c}^0(-r)\,dr
+=c^2.
+\]
+Hence
+\[
+\frac{|\mu|\sqrt{1+c^2}}c
+=c\sqrt{1+c^2}\longrightarrow0.
+\]
+
+The missing condition is **directional mass near zero**. A radial lower bound controls the sum of the mass on the two sides; the sign response can sample the side carrying much less mass.
+
+A sufficient replacement for symmetry is exact conditional median zero together with the same two-sided bounds on both directional responses
+\[
+h_x(t)=\mathbb E[\operatorname{sign}(t+R)\mid x],
+\qquad
+-h_x(-t).
+\]
+The proof of Theorem 1 then applies unchanged.
+
+## 2.2 Exact median zero with log-concavity retained — PROVED
+
+Suppose \(R\mid x\) has a log-concave density, conditional median exactly zero, and variance in \([v/C,Cv]\). Symmetry is unnecessary in this case.
+
+Define
+\[
+q_{\rm med}(C)
+=
+1-\exp\!\left(-\frac1{2\sqrt{3C}}\right).
+\]
+Then
+\[
+\boxed{
+\frac{q_{\rm med}(C)}{\sqrt\kappa}\,r
+\le|\mu|
+\le\sqrt{1+8C}\,r,
+\qquad
+\operatorname{sign}\mu=\operatorname{sign}c.
+}
+\tag{9}
+\]
+
+Here is a proof of the additional density estimates.
+
+Let \(f\) be a log-concave density with median zero, variance \(\sigma^2>0\), and put
+\[
+d=f(0),\qquad M=\sup f.
+\]
+
+First,
+\[
+M\le2d.
+\tag{10}
+\]
+Indeed, for \(z>0,r\le0\), concavity of \(\log f\) gives
+\[
+f(r+z)d\ge f(r)f(z).
+\]
+Integrating over \(r\le0\) gives
+\[
+F(z)\ge\frac{f(z)}{2d},
+\]
+so \(f(z)\le2d\). Reflection gives the same bound for negative \(z\).
+
+The tail argument in Lemma 3, applied separately to both half-lines, gives
+\[
+\mathbb P(R>t),\ \mathbb P(R<-t)
+\le\frac12e^{-2dt}.
+\]
+It follows that
+\[
+\sigma^2\le\mathbb ER^2\le\frac1{2d^2},
+\qquad
+d\le\frac1{\sqrt2\,\sigma}.
+\tag{11}
+\]
+
+Conversely, any density bounded by \(M\), with mean \(a\), satisfies
+\[
+\begin{aligned}
+\sigma^2
+&=\int_0^\infty2t\,\mathbb P(|R-a|>t)\,dt\\
+&\ge\int_0^{1/(2M)}2t(1-2Mt)\,dt
+=\frac1{12M^2}.
+\end{aligned}
+\]
+Together with (10), this yields
+\[
+\frac1{4\sqrt3\,\sigma}\le d,
+\qquad
+M\le\frac{\sqrt2}{\sigma}.
+\tag{12}
+\]
+
+Because zero is the median, for \(t>0\),
+\[
+h(t)=2\mathbb P(-t<R<0),\qquad
+-h(-t)=2\mathbb P(0<R<t).
+\]
+Each quantity is therefore bounded below and above by
+\[
+1-e^{-t/(2\sqrt3\,\sigma)}
+\quad\text{and}\quad
+\min\left(1,\frac{2\sqrt2\,t}{\sigma}\right),
+\]
+respectively.
+
+Using \(\sigma\in[\sqrt{v/C},\sqrt{Cv}]\) and
+\[
+1-e^{-au}\ge(1-e^{-a})\min(1,u),
+\]
+we obtain directional small-ball constants
+\[
+q_1=q_{\rm med}(C),\qquad q_2=2\sqrt{2C}.
+\]
+Lemma 2 now proves (9). ∎
+
+## 2.3 A nonzero median gives an additive error — PROVED replacement
+
+Retain log-concavity and the variance bounds, but suppose the conditional median \(m(x)\) obeys
+\[
+|m(x)|\le\theta\sqrt v.
+\]
+Set
+\[
+\widetilde R=R-m(x),\qquad
+\widetilde\mu=\mathbb E[x\operatorname{sign}(cx+\widetilde R)].
+\]
+The conditional density maximum is at most \(\sqrt{2C}/\sqrt v\), by (12). Moving a sign threshold by \(m(x)\) therefore changes its conditional expectation by at most
+\[
+2\frac{\sqrt{2C}}{\sqrt v}|m(x)|.
+\]
+Since \(\mathbb E|x|\le1\),
+\[
+|\mu-\widetilde\mu|
+\le
+D(C,\theta):=\min\{2,\,2\sqrt{2C}\theta\}.
+\]
+
+With
+\[
+a_0=\frac{q_{\rm med}(C)}{\sqrt\kappa},
+\qquad b_0=\sqrt{1+8C},
+\]
+the corrected bounds are
+\[
+\boxed{
+\max\{0,a_0r-D(C,\theta)\}
+\le|\mu|
+\le b_0r+D(C,\theta).
+}
+\tag{13}
+\]
+For \(c\ne0\), the stronger directional statement is
+\[
+\operatorname{sign}(c)\mu\ge a_0r-D(C,\theta).
+\]
+Thus the sign is guaranteed whenever \(a_0r>D(C,\theta)\).
+
+### No homogeneous multiplicative bound for any \(\theta>0\) — REFUTED
+
+Let
+\[
+x\equiv1,\quad v=C=\kappa=1,\quad
+m=\min\{\theta/2,1/2\}>0,
+\]
+and
+\[
+R\sim\operatorname{Unif}[m-\sqrt3,m+\sqrt3].
+\]
+This law is log-concave, has variance one, and has median \(m\). Whenever \(|c+m|\le\sqrt3\),
+\[
+\mu(c)=\frac{c+m}{\sqrt3}.
+\]
+Consequently:
+
+- The normalized ratio diverges as \(c\to0\).
+- At \(c=-m\ne0\), \(\mu=0\).
+- For \(-m<c<0\), \(\mu>0\), so the predicted sign is wrong.
+
+It even satisfies uniform radial small-ball bounds
+\[
+\frac1{\sqrt3}\min(1,t)
+\le\mathbb P(|R|\le t)
+\le\min(1,t).
+\]
+Thus retaining those radial bounds does not fix the problem.
+
+---
+
+# 3. Independent-coordinate sum — PROVED
+
+Let
+\[
+Z_j=x_j\operatorname{sign}(cx_j+R_j),\qquad
+\mu_j=\mathbb EZ_j,\qquad y=\sum_{j=1}^n Z_j.
+\]
+Assume independence of the pairs across \(j\), with common \(c,v,\kappa\) and scalar constants
+\[
+ar\le|\mu_j|\le br,
+\qquad
+\operatorname{sign}\mu_j=\operatorname{sign}c.
+\]
+
+Define
+\[
+\tau=
+\begin{cases}
+1,&\text{the conditional remainder laws are atomless},\\
+1/2,&\text{only Part 2's symmetric small-ball assumptions are imposed}.
+\end{cases}
+\]
+
+## Lemma 4: One-coordinate moments
+
+For every \(j\),
+\[
+\tau\le\mathbb EZ_j^2\le1,
+\qquad
+\mathbb EZ_j^4\le\kappa.
+\tag{14}
+\]
+
+**Proof.** Atomlessness gives \(Z_j^2=x_j^2\) almost surely.
+
+Under the general small-ball hypothesis, the upper bound excludes an atom at zero. If \(cx_j\ne0\), symmetry gives
+\[
+\mathbb P(R_j=-cx_j\mid x_j)\le\frac12.
+\]
+Thus ties can remove at most half of the conditional squared contribution. The fourth-moment bound follows from \(|Z_j|\le|x_j|\). ∎
+
+## Theorem 2: Second-moment bounds
+
+Set
+\[
+\boxed{
+A=\min\{\tau/2,a^2\},
+\qquad
+B=\max\{1,b^2\}.
+}
+\tag{15}
+\]
+Then
+\[
+\boxed{A D_n\le\mathbb Ey^2\le B D_n.}
+\tag{16}
+\]
+
+**Proof.** Independence and the common sign of the means give
+\[
+\begin{aligned}
+\mathbb Ey^2
+&=\sum_j\mathbb EZ_j^2+\sum_{j\ne k}\mu_j\mu_k\\
+&\ge\tau n+a^2n(n-1)r^2,
+\end{aligned}
+\]
+and
+\[
+\mathbb Ey^2\le n+b^2n(n-1)r^2.
+\]
+Since \(r^2\le1\),
+\[
+D_n\le2n+n(n-1)r^2.
+\]
+The constants in (15) prove both inequalities. ∎
+
+For Part 1’s log-concave assumptions, this gives the particularly simple constants
+\[
+\boxed{
+A=\frac4{27\kappa C},
+\qquad B=1+2C.
+}
+\tag{17}
+\]
+
+For Part 2 alone, take
+\[
+\boxed{
+A=\min\left\{\frac14,\frac{q_1^2}{\kappa}\right\},
+\qquad B=1+q_2^2.
+}
+\tag{18}
+\]
+If those conditional laws are also atomless, \(1/4\) can be replaced by \(1/2\).
+
+## Theorem 3: Explicit small-ball probability
+
+Define
+\[
+K_0=\frac{\kappa+3}{\tau^2},
+\qquad
+K=K_0+2\sqrt{K_0}+3.
+\tag{19}
+\]
+For every \(0<\lambda<1\),
+\[
+\boxed{
+\mathbb P(y^2\ge\lambda A D_n)
+\ge\frac{(1-\lambda)^2}{K}.
+}
+\tag{20}
+\]
+In particular, the requested pair can be chosen as
+\[
+\boxed{
+A'=\frac A2,\qquad
+\delta=1-\frac1{4K}.
+}
+\tag{21}
+\]
+
+For Part 1,
+\[
+\boxed{
+A'=\frac2{27\kappa C},\qquad
+\delta
+=
+1-\frac1{4\bigl(\kappa+6+2\sqrt{\kappa+3}\bigr)}.
+}
+\tag{22}
+\]
+
+### Proof
+
+Put
+\[
+\xi_j=Z_j-\mu_j,\qquad
+W=\sum_j\xi_j,\qquad
+M=\sum_j\mu_j,\qquad
+H=\mathbb Ey^2=M^2+\mathbb EW^2.
+\]
+
+Conditional symmetry implies that \(\mathbb EZ_j^3\) has the sign of \(c\), just as \(\mu_j\) does. Indeed,
+\[
+\mathbb E[Z_j^3\mid x_j]
+=x_j^3\,\mathbb E[\operatorname{sign}(cx_j+R_j)\mid x_j].
+\]
+Consequently, \(\mu_j\mathbb EZ_j^3\ge0\). Writing \(u=\mu_j^2\le1\), we get
+\[
+\begin{aligned}
+\mathbb E\xi_j^4
+&=\mathbb EZ_j^4-4\mu_j\mathbb EZ_j^3
++6\mu_j^2\mathbb EZ_j^2-3\mu_j^4\\
+&\le\kappa+6u-3u^2
+\le\kappa+3.
+\end{aligned}
+\]
+Also \(\mathbb E\xi_j^2\le1\). Independence and centering therefore yield
+\[
+\begin{aligned}
+\mathbb EW^4
+&=\sum_j\mathbb E\xi_j^4
++6\sum_{j<k}\mathbb E\xi_j^2\,\mathbb E\xi_k^2\\
+&\le n(\kappa+3)+3n(n-1)\\
+&\le(\kappa+3)n^2.
+\end{aligned}
+\]
+Because \(H\ge\tau n\),
+\[
+\mathbb EW^4\le K_0H^2.
+\]
+
+Write \(V=\mathbb EW^2\). Cauchy–Schwarz gives
+\[
+|\mathbb EW^3|\le\sqrt{V\mathbb EW^4},
+\]
+and \(2|M|\sqrt V\le H\) gives
+\[
+4|M|\,|\mathbb EW^3|
+\le2\sqrt{K_0}H^2.
+\]
+Moreover,
+\[
+M^4+6M^2V\le3(M^2+V)^2=3H^2.
+\]
+Expanding \((M+W)^4\) proves
+\[
+\mathbb Ey^4\le KH^2.
+\tag{23}
+\]
+
+Finally, for any nonnegative \(Y\) with mean \(H>0\),
+\[
+H
+\le\lambda H+
+\sqrt{\mathbb EY^2\,\mathbb P(Y\ge\lambda H)}.
+\]
+Apply this to \(Y=y^2\), use (23), and then \(H\ge AD_n\). This proves (20). ∎
+
+## Uniformly arbitrarily high confidence — REFUTED
+
+Take \(n=2\), independent Rademacher \(x_j\), independent \(R_j\sim N(0,1)\), and \(c=0\). Then \(Z_1,Z_2\) are independent Rademachers, so
+\[
+\mathbb P(y=0)=\frac12.
+\]
+Thus no positive threshold can have success probability greater than \(1/2\) uniformly over these hypotheses.
+
+This obstruction persists for nonzero \(c\): in the same example,
+\[
+\mathbb P(y=0)=\frac{1-\mu(c)^2}{2}\longrightarrow\frac12
+\quad(c\downarrow0).
+\]
+
+## High probability in the coherent regime — PROVED
+
+Since
+\[
+\operatorname{Var}(y)\le n,\qquad |M|\ge anr,
+\]
+Chebyshev gives
+\[
+\mathbb P\left(|y|\ge\frac{|M|}{2}\right)
+\ge1-\frac4{a^2nr^2}.
+\]
+If \(nr^2\ge1\), the event implies
+\[
+y^2\ge\frac{a^2}{8}D_n.
+\]
+Therefore, for any prescribed \(0<\delta<1\),
+\[
+\boxed{
+\frac n{P_{\rm eff}}\ge\frac4{a^2\delta}
+\quad\Longrightarrow\quad
+\mathbb P\left(y^2\ge\frac{a^2}{8}D_n\right)\ge1-\delta.
+}
+\tag{24}
+\]
+
+Under Part 1, this becomes
+\[
+\boxed{
+\frac n{P_{\rm eff}}\ge\frac{27\kappa C}{\delta}
+\quad\Longrightarrow\quad
+\mathbb P\left(y^2\ge\frac{D_n}{54\kappa C}\right)\ge1-\delta.
+}
+\tag{25}
+\]
+
+---
+
+# 4. Gaussian positions and the engine’s \(P_{\rm eff}\) — PROVED
+
+Let \(X=(X_1,\ldots,X_P)\) be centered Gaussian with covariance \(\Sigma\). Assume
+\[
+\Sigma_{11}>0,
+\qquad
+Q:=g^\top\Sigma g>0.
+\]
+Set
+\[
+x=\frac{X_1}{\sqrt{\Sigma_{11}}},
+\qquad
+G=g^\top X.
+\]
+Define
+\[
+c=\mathbb E[xG]
+=\frac{(\Sigma g)_1}{\sqrt{\Sigma_{11}}},
+\qquad
+R=G-cx.
+\]
+Then
+\[
+\mathbb E[xR]=0,
+\]
+and
+\[
+\boxed{
+v=\operatorname{Var}R
+=
+g^\top\left(
+\Sigma-\frac{\Sigma e_1e_1^\top\Sigma}{\Sigma_{11}}
+\right)g
+=Q-c^2.
+}
+\tag{26}
+\]
+
+The pair \((x,R)\) is jointly centered Gaussian. Its characteristic function is
+\[
+\mathbb E e^{i(sx+tR)}
+=
+\exp\left(-\frac12(s^2+vt^2)\right),
+\]
+which factors into its marginal characteristic functions. Thus \(x\) and \(R\) are independent.
+
+When \(v>0\), Parts 1–3 apply with \(\kappa=3,C=1\). In fact, your supplied Gaussian identity gives the sharper exact result
+\[
+\mu=\sqrt{\frac2\pi}\frac c{\sqrt Q}.
+\]
+
+For \(c\ne0\),
+\[
+\boxed{
+P_{\rm eff}
+=
+\frac Q{c^2}
+=
+\frac{(g^\top\Sigma g)\Sigma_{11}}{(\Sigma g)_1^2}.
+}
+\tag{27}
+\]
+Cauchy–Schwarz gives \(P_{\rm eff}\ge1\).
+
+This is a **regression split**. With correlated positions, the correlated component of the other positions must be absorbed into \(c x\).
+
+## Degenerate cases
+
+- **\(c=0,v>0\):** \(P_{\rm eff}=\infty\), \(\mu=0\), and \(\mathbb Ey^2=n\).
+- **\(v=0,c\ne0\):** \(G=cx\), so
+  \[
+  \mu=\sqrt{2/\pi}\operatorname{sign}c,\qquad P_{\rm eff}=1.
+  \]
+  The \(v>0\) theorem is unnecessary; direct calculation gives the result.
+- **\(c=v=0\):** \(G=0\) and \(y=0\). A lower bound containing a positive \(n\) term is false.
+- **\(\Sigma_{11}=0\):** the tested input cannot be normalized as required.
+
+Also, \((\Sigma g)_1\to0\) forces \(P_{\rm eff}\to\infty\) only if the numerator does not vanish proportionally. Scaling all of \(g\) toward zero leaves \(P_{\rm eff}\) unchanged.
+
+For an explicit divergence example, take \(\Sigma=I_2\), \(g=(\varepsilon,1)\). Then
+\[
+P_{\rm eff}=1+\varepsilon^{-2}.
+\]
+
+## Uncorrelated positions: explicit \(\Theta(P)\) conditions
+
+If
+\[
+\Sigma=\operatorname{diag}(\sigma_1^2,\ldots,\sigma_P^2),
+\qquad g_1\sigma_1\ne0,
+\]
+then
+\[
+P_{\rm eff}
+=
+\sum_{p=1}^P
+\frac{(g_p\sigma_p)^2}{(g_1\sigma_1)^2}.
+\]
+Thus, if
+\[
+0<\ell\le
+\frac{|g_p|\sigma_p}{|g_1|\sigma_1}
+\le u
+\quad\text{for every }p,
+\]
+then
+\[
+\boxed{\ell^2P\le P_{\rm eff}\le u^2P.}
+\tag{28}
+\]
+Comparability of \(|g_p|\) alone suffices when the position variances are also comparable.
+
+## Positive equicorrelation and coefficients of one sign
+
+Suppose
+\[
+\Sigma=(1-\rho)I+\rho\mathbf1\mathbf1^\top,
+\qquad
+\rho\in[\rho_0,1],\quad \rho_0>0,
+\]
+and all \(g_p\) have one sign, with \(g\ne0\). After flipping their common sign, take \(g_p\ge0\). Let
+\[
+S=\sum_p g_p,\qquad Q_g=\sum_p g_p^2.
+\]
+Then
+\[
+P_{\rm eff}
+=
+\frac{(1-\rho)Q_g+\rho S^2}
+{\bigl((1-\rho)g_1+\rho S\bigr)^2}.
+\]
+Since \(Q_g\le S^2\),
+\[
+\boxed{1\le P_{\rm eff}\le\rho_0^{-2}.}
+\tag{29}
+\]
+For equal nonzero coefficients,
+\[
+\boxed{
+P_{\rm eff}
+=\frac{P}{1+(P-1)\rho}
+\le\rho_0^{-1}.
+}
+\tag{30}
+\]
+
+The sign restriction matters. For \(P=2\), \(0<\rho<1\), and \(g=(-\rho,1)\), one has \(c=0\) and \(Q=1-\rho^2>0\), hence \(P_{\rm eff}=\infty\).
+
+---
+
+# 5. Nonlinear Gaussian features — REFUTED
+
+The following centered \(\tanh\) family gives both requested failures.
+
+## 5.1 Explicit family and covariance quantities
+
+Let \(Z\sim N(0,1)\), fix \(k>0\), and let \(\varepsilon>0\). Take
+\[
+h_1=\varepsilon Z,\qquad h_2=2\varepsilon Z,
+\qquad
+g=(2k\varepsilon^2-2,\ 1).
+\]
+Thus
+\[
+\Sigma_h=\varepsilon^2
+\begin{pmatrix}1&2\\2&4\end{pmatrix}.
+\]
+Put
+\[
+X_\varepsilon=\tanh(\varepsilon Z),\qquad
+s_\varepsilon^2=\mathbb EX_\varepsilon^2,\qquad
+x_\varepsilon=X_\varepsilon/s_\varepsilon.
+\]
+Using \(\tanh(2t)=2\tanh t/(1+\tanh^2t)\),
+\[
+\boxed{
+G_\varepsilon
+=
+2X_\varepsilon
+\left(
+k\varepsilon^2-\frac{X_\varepsilon^2}{1+X_\varepsilon^2}
+\right).
+}
+\tag{31}
+\]
+
+All variables are centered. Therefore the covariance-based regression quantities for the **activated** positions are
+\[
+c_\varepsilon=\mathbb E[x_\varepsilon G_\varepsilon],
+\qquad
+v_\varepsilon=\mathbb EG_\varepsilon^2-c_\varepsilon^2,
+\qquad
+\rho_\varepsilon
+=\frac{c_\varepsilon}{\sqrt{c_\varepsilon^2+v_\varepsilon}}.
+\]
+Here \(v_\varepsilon>0\): equality in Cauchy–Schwarz would require \(G_\varepsilon/X_\varepsilon\) to be constant almost surely, whereas (31) shows it varies with \(X_\varepsilon^2\).
+
+## 5.2 Limiting response and covariance prediction — PROVED
+
+As \(\varepsilon\downarrow0\),
+\[
+\boxed{
+\rho_\varepsilon\longrightarrow
+\frac{k-3}{\sqrt{(k-3)^2+6}},
+}
+\tag{32}
+\]
+while
+\[
+\boxed{
+\mu_\varepsilon
+:=
+\mathbb E[x_\varepsilon\operatorname{sign}G_\varepsilon]
+\longrightarrow
+M(k):=
+\sqrt{\frac2\pi}\left(1-2e^{-k/2}\right).
+}
+\tag{33}
+\]
+
+**Proof.** Since \(|\tanh t|\le|t|\),
+\[
+X_\varepsilon/\varepsilon\to Z
+\quad\text{in every finite }L^p,
+\qquad s_\varepsilon/\varepsilon\to1.
+\]
+Equation (31) gives
+\[
+\frac{G_\varepsilon}{2\varepsilon^3}
+\longrightarrow Z(k-Z^2).
+\]
+The absolute value of the left side is bounded by
+\[
+k|Z|+|Z|^3,
+\]
+so convergence holds in \(L^2\). Consequently,
+\[
+\frac{c_\varepsilon}{2\varepsilon^3}\to
+\mathbb E[Z^2(k-Z^2)]=k-3,
+\]
+and
+\[
+\frac{\mathbb EG_\varepsilon^2}{4\varepsilon^6}
+\to
+\mathbb E[Z^2(k-Z^2)^2]
+=(k-3)^2+6.
+\]
+This proves (32).
+
+Except at the probability-zero set \(Z=0,\pm\sqrt k\),
+\[
+\operatorname{sign}G_\varepsilon
+\to\operatorname{sign}\bigl(Z(k-Z^2)\bigr).
+\]
+Using \(x_\varepsilon\to Z\) in \(L^1\), followed by dominated convergence,
+\[
+\mu_\varepsilon
+\to
+\mathbb E[|Z|\operatorname{sign}(k-Z^2)].
+\]
+Finally,
+\[
+\mathbb E|Z|=\sqrt{2/\pi},
+\qquad
+\mathbb E[|Z|\mathbf1_{\{|Z|>\sqrt k\}}]
+=\sqrt{2/\pi}e^{-k/2},
+\]
+which proves (33). ∎
+
+## 5.3 Ratio tending to zero — PROVED counterexample
+
+Choose
+\[
+k=2\log2.
+\]
+Then \(M(k)=0\), whereas
+\[
+|\rho_\varepsilon|
+\longrightarrow
+\frac{3-2\log2}{\sqrt{(3-2\log2)^2+6}}>0.
+\]
+Therefore
+\[
+\boxed{\frac{|\mu_\varepsilon|}{|\rho_\varepsilon|}\longrightarrow0.}
+\tag{34}
+\]
+
+## 5.4 Ratio tending to infinity — PROVED counterexample
+
+Choose \(k=3\). Then
+\[
+\mu_\varepsilon\to
+m_*:=\sqrt{\frac2\pi}(1-2e^{-3/2})>0.
+\]
+Moreover,
+\[
+\boxed{
+c_\varepsilon\sim58\varepsilon^5,
+\qquad
+\rho_\varepsilon\sim\frac{29}{\sqrt6}\varepsilon^2.
+}
+\tag{35}
+\]
+Hence
+\[
+\boxed{
+\frac{|\mu_\varepsilon|}{|\rho_\varepsilon|}
+\sim
+\frac{\sqrt6}{29}m_*\varepsilon^{-2}
+\longrightarrow\infty.
+}
+\tag{36}
+\]
+
+**Proof of (35).** At \(k=3\),
+\[
+\mathbb E[X_\varepsilon G_\varepsilon]
+=
+6\varepsilon^2\mathbb EX_\varepsilon^2
+-2\mathbb E\frac{X_\varepsilon^4}{1+X_\varepsilon^2}.
+\]
+The expansion \(\tanh t=t-t^3/3+o(t^3)\) gives
+\[
+\tanh^2t=t^2-\frac23t^4+o(t^4),
+\]
+and
+\[
+\frac{\tanh^4t}{1+\tanh^2t}
+=t^4-\frac73t^6+o(t^6).
+\]
+
+To justify integration, the following global bounds suffice:
+\[
+0\le t^2-\tanh^2t\le\frac23t^4,
+\]
+\[
+0\le t^4-\frac{\tanh^4t}{1+\tanh^2t}
+\le\frac73t^6.
+\]
+For \(t\ge0\), the first follows from
+\[
+0\le t-\tanh t
+=\int_0^t\tanh^2u\,du\le t^3/3.
+\]
+The second follows by writing its left side as
+\[
+(t^4-\tanh^4t)+\frac{\tanh^6t}{1+\tanh^2t}.
+\]
+Both inequalities extend to negative \(t\) by evenness.
+
+Dominated convergence and the Gaussian fourth and sixth moments now give
+\[
+\mathbb EX_\varepsilon^2
+=\varepsilon^2-2\varepsilon^4+o(\varepsilon^4),
+\]
+\[
+\mathbb E\frac{X_\varepsilon^4}{1+X_\varepsilon^2}
+=3\varepsilon^4-35\varepsilon^6+o(\varepsilon^6).
+\]
+Thus
+\[
+\mathbb E[X_\varepsilon G_\varepsilon]
+=58\varepsilon^6+o(\varepsilon^6).
+\]
+Divide by \(s_\varepsilon\sim\varepsilon\), and use
+\[
+\sqrt{\mathbb EG_\varepsilon^2}\sim2\sqrt6\,\varepsilon^3.
+\]
+This proves (35). ∎
+
+The covariance effective count consequently satisfies
+\[
+P_{\rm eff}\sim\frac6{841}\varepsilon^{-4},
+\]
+while the actual coherent response approaches the positive constant \(m_*\).
+
+Multiplying \(g\) by \((2\varepsilon^3)^{-1}\) leaves both \(\mu_\varepsilon\) and \(\rho_\varepsilon\) unchanged, while making the gradient variance converge to \((k-3)^2+6>0\). Thus shrinking gradient magnitude is inessential.
+
+Also, for every
+\[
+2\log2<k<3,
+\]
+the limiting response is positive while the limiting covariance prediction is negative. **Even the predicted sign can fail.**
+
+## 5.5 These inputs have \(\kappa\le3\) uniformly — PROVED
+
+Let
+\[
+U=Z^2,\qquad f(u)=\tanh^2(\varepsilon\sqrt u),\qquad A=\mathbb Ef(U).
+\]
+Then \(f\) is increasing, and \(f(u)/u\) strictly decreases from \(\varepsilon^2\) to zero. Indeed, \(\tanh t/t\) strictly decreases because
+\[
+\tanh t=\int_0^t\operatorname{sech}^2s\,ds
+>t\operatorname{sech}^2t.
+\]
+
+Since \(0<A<\varepsilon^2\), there is a unique \(a>0\) with \(f(a)=Aa\). Put \(h=f/A\). Then \(h(u)-u\) is nonnegative below \(a\) and nonpositive above \(a\), while \(h(u)+u\) is increasing and equals \(2a\) at \(a\). Therefore
+\[
+h(u)^2-u^2\le2a(h(u)-u).
+\]
+Taking expectations, using \(\mathbb Eh(U)=\mathbb EU=1\), gives
+\[
+\boxed{
+\mathbb E x_\varepsilon^4
+=\mathbb Eh(U)^2
+\le\mathbb EU^2=3.
+}
+\tag{37}
+\]
+
+## 5.6 Exact response fraction for this family
+
+When \(0<k\varepsilon^2<1/2\), define
+\[
+z_\varepsilon
+=
+\frac1\varepsilon
+\operatorname{artanh}
+\sqrt{\frac{k\varepsilon^2}{1-k\varepsilon^2}}.
+\]
+Solving the sign change in (31) gives the exact formula
+\[
+\boxed{
+\mu_\varepsilon
+=
+\frac{
+\mathbb E|X_\varepsilon|
+-2\mathbb E[
+|X_\varepsilon|\mathbf1_{\{|Z|>z_\varepsilon\}}
+]
+}{s_\varepsilon}.
+}
+\tag{38}
+\]
+This is the actual transform response.
+
+For independent copies across coordinates, \(G_\varepsilon=0\) has probability zero, so
+\[
+\boxed{
+\mathbb Ey^2=n+n(n-1)\mu_\varepsilon^2.
+}
+\tag{39}
+\]
+Thus an effective count defined from the sign response itself would be
+\[
+P_{\rm sign}=\mu_\varepsilon^{-2},
+\]
+with \(P_{\rm sign}=\infty\) at zero response.
+
+### Positive-definite preactivation covariance is possible
+
+Replace
+\[
+h_2=2\varepsilon Z
+\quad\text{by}\quad
+h_2=2\varepsilon Z+\varepsilon^5U,
+\]
+where \(U\sim N(0,1)\) is independent. Then
+\[
+\Sigma_h=
+\begin{pmatrix}
+\varepsilon^2&2\varepsilon^2\\
+2\varepsilon^2&4\varepsilon^2+\varepsilon^{10}
+\end{pmatrix},
+\qquad \det\Sigma_h=\varepsilon^{12}>0.
+\]
+The gradient perturbation satisfies
+\[
+|\Delta G|\le\varepsilon^5|U|.
+\]
+Hence all limits above persist. For the coefficient in (35), the bound
+\[
+|\tanh(a+b)-\tanh a-b\operatorname{sech}^2a|\le b^2
+\]
+and conditioning on \(Z\) give
+\[
+|\mathbb E[X_\varepsilon\Delta G]|
+\le\varepsilon^{10}\mathbb E|X_\varepsilon|
+\le\sqrt{\frac2\pi}\varepsilon^{11},
+\]
+which is negligible compared with \(58\varepsilon^6\).
+
+---
+
+# 6. Dependence across coordinates
+
+## 6.1 Marginal scalar hypotheses are insufficient — REFUTED
+
+This remains false even when the tested coordinates themselves are iid.
+
+Let \(n\) be even. Take iid Rademachers \(X_1,\ldots,X_n\), and an independent shared variable
+\[
+R\sim\operatorname{Unif}[-\sqrt3,\sqrt3].
+\]
+Choose deterministic \(\epsilon_j=+1\) for half the coordinates and \(-1\) for the other half, and set
+\[
+x_j=X_j,\qquad R_j=\epsilon_jX_jR.
+\]
+Every conditional law \(R_j\mid x_j\) is uniform on \([-\sqrt3,\sqrt3]\). Thus every coordinate satisfies Part 1 with
+\[
+\kappa=C=v=1.
+\]
+
+Nevertheless,
+\[
+Z_j
+=X_j\operatorname{sign}\bigl(X_j(c+\epsilon_jR)\bigr)
+=\operatorname{sign}(c+\epsilon_jR).
+\]
+For \(0<c<\sqrt3\),
+\[
+\boxed{y=n\,\mathbf1_{\{|R|<c\}}\quad\text{almost surely}.}
+\]
+Therefore
+\[
+\mathbb P(y\ne0)=\frac c{\sqrt3},
+\qquad
+\mathbb Ey^2=\frac{n^2c}{\sqrt3}.
+\]
+Choose \(c=n^{-1/2}\). Then
+\[
+P_{\rm eff}=n+1,\qquad
+D_n=n+\frac{n^2}{n+1},
+\]
+but
+\[
+\mathbb P(y\ne0)=\frac1{\sqrt{3n}}\to0,
+\qquad
+\mathbb Ey^2=\frac{n^{3/2}}{\sqrt3}.
+\]
+Both the uniform upper moment bound and a fixed positive noncancellation probability fail. At \(c=0\), this construction has \(y=0\), so the lower moment bound also fails.
+
+## 6.2 Conditional independence — PROVED replacement
+
+Let \(\mathcal F\) be a shared sigma-field. The entire sum theorem holds conditionally if:
+
+- \(c,v\) are \(\mathcal F\)-measurable, with \(v>0\);
+- the pairs are independent conditional on \(\mathcal F\);
+- \(\mathbb E[x_j^2\mid\mathcal F]=1\) and \(\mathbb E[x_j^4\mid\mathcal F]\le\kappa\);
+- the remainder hypotheses hold conditional on \((\mathcal F,x_j)\), with uniform constants.
+
+Every preceding inequality can then be applied to the conditional law. In particular,
+\[
+\mathbb P\left(
+y^2\ge\frac A2
+\left[n+n^2\frac{c^2}{c^2+v}\right]
+\,\middle|\,\mathcal F
+\right)\ge\frac1{4K}.
+\]
+Integrating gives the unconditional statement with this random benchmark.
+
+Conditioning on backward coefficients or a common input does **not itself establish** these hypotheses.
+
+## 6.3 An explicit certificate for dependent coordinates — PROVED replacement
+
+Let
+\[
+C_{\rm sum}
+=\sum_{j\ne k}\operatorname{Cov}(Z_j,Z_k).
+\]
+Suppose the scalar hypotheses hold and, for named constants
+\[
+0\le\eta<\tau,\qquad \Lambda\ge0,\qquad K_4>0,
+\]
+assume
+\[
+-\eta n\le C_{\rm sum}\le\Lambda n,
+\qquad
+\mathbb E[(y-\mathbb Ey)^4]\le K_4n^2.
+\tag{40}
+\]
+Then use
+\[
+\widetilde A=\min\{(\tau-\eta)/2,a^2\},
+\qquad
+\widetilde B=\max\{1+\Lambda,b^2\},
+\]
+and
+\[
+\widetilde K_0=\frac{K_4}{(\tau-\eta)^2},
+\qquad
+\widetilde K=\widetilde K_0+2\sqrt{\widetilde K_0}+3.
+\]
+The conclusions are
+\[
+\boxed{
+\widetilde A D_n\le\mathbb Ey^2\le\widetilde B D_n,
+\qquad
+\mathbb P(y^2\ge\widetilde A D_n/2)
+\ge\frac1{4\widetilde K}.
+}
+\tag{41}
+\]
+
+**Proof.** Insert \(C_{\rm sum}\) into the exact second-moment identity:
+\[
+\mathbb Ey^2
+=\sum_j\mathbb EZ_j^2+\sum_{j\ne k}\mu_j\mu_k+C_{\rm sum}.
+\]
+The proof of Theorem 2 applies with the diagonal lower coefficient \(\tau-\eta\) and upper coefficient \(1+\Lambda\). For the fourth-moment proof, (40) directly replaces the estimate on \(\mathbb EW^4\); all subsequent algebra and the small-ball argument are unchanged. ∎
+
+---
+
+# What this discharges for the engine
+
+For the laws in Parts 1–2, with constants uniform in width and with the coordinate assumptions of Part 3, the result proves
+\[
+\mathbb Ey^2\asymp n+\frac{n^2}{P_{\rm eff}}
+\]
+with the explicit constants above. Consequently, for \(n=N^f\) and \(P_{\rm eff}=N^p\), the **root-second-moment exponent** remains
+\[
+\boxed{\max(f/2,\ f-p/2).}
+\]
+
+There is also a literal version using the random RMS factors in your stated noncancellation assumption. Let
+\[
+U_j=\operatorname{sign}(cx_j+R_j),\quad
+r_x^2=\frac1n\sum_jx_j^2,\quad
+r_U^2=\frac1n\sum_jU_j^2\le1.
+\]
+Since \(\mathbb Er_x^2=1\), Markov gives
+\[
+\mathbb P(r_x^2>8K)\le\frac1{8K}.
+\]
+Intersect this with Theorem 3’s event at \(\lambda=1/2\). The intersection has probability at least \(1/(8K)\), and on it,
+\[
+\boxed{
+y^2\ge\frac{A}{16K}\,
+r_U^2r_x^2
+\left(n+\frac{n^2}{P_{\rm eff}}\right).
+}
+\tag{42}
+\]
+
+Thus the results discharge a **fixed-probability, direct-use noncancellation statement** under the stated hypotheses. They do not establish almost-sure noncancellation, simultaneous success for every row, or arbitrarily high confidence in the incoherent regime. Equation (25) supplies a high-confidence version when \(n/P_{\rm eff}\) is sufficiently large.
+
+For the Gaussian model, \(g\) must be fixed, or the required Gaussian and independence properties must hold after conditioning. For nonlinear features, covariance-derived \(P_{\rm eff}\) alone cannot certify the sign response: the explicit \(\tanh\) examples require the actual response \(\mu\), or additional assumptions that control it.

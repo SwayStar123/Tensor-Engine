@@ -1,0 +1,1060 @@
+**The literal `UNIFORM_HEAD_SCORES` premise is false. The correction is larger than one log factor after training.** In this model:
+
+- The canonical maximal-update exponents are
+  \[
+  \boxed{a_Q=a_K=a_V=a_O=a_v=1.}
+  \]
+  They keep fixed-head features and all outputs bounded in probability for every fixed number of steps.
+- At the first step, the worst-case score-change maximum is
+  \[
+  \boxed{\Theta_P((\log H)^3),}
+  \]
+  and the corresponding maximum share is
+  \[
+  \boxed{\Theta_P((\log H)^6).}
+  \]
+- At the second step, the worst-case powers increase to
+  \[
+  \boxed{\Theta_P((\log H)^5)}
+  \quad\text{and}\quad
+  \boxed{\Theta_P((\log H)^{10}).}
+  \]
+  Both are attained by explicit examples below, with positive learning rates for all five parameter groups.
+- For arbitrary fixed \(t\), I prove the upper powers \(2t+1\) for scores and \(4t+2\) for shares **under an additional, explicitly stated Gaussian-query nondegeneracy condition**. I do not establish that condition automatically. Without it, a Gaussian Tensor Programs theorem gives \(H^{o_P(1)}\) bounds, but does not supply the requested log powers.
+- Softmax does **not** preserve this distinction harmlessly: already at initialization the smallest weight is generally \(H^{-\beta+o_P(1)}\), with an explicit \(\beta>0\). After one step, weights as small as \(\exp[-\Theta_P((\log H)^3)]\) occur in the sharp example.
+
+Thus there is a remaining **OPEN** part here: unconditional, explicit log powers for arbitrary \(T\), and their sharpness for arbitrary \(T\). The proofs below separate that gap from the statements that can be established.
+
+Throughout, \(d=d_h\), the learning-rate constants are fixed independently of \(H\), and \(C\) is fixed. No positive-definiteness assumption on \(C\) is needed for the upper bounds.
+
+---
+
+# 1. Scale
+
+## 1.1 PROVED: exact reduced dynamics and the canonical exponents
+
+Write
+\[
+M_t=\frac{W_O^t}{\sqrt n},\qquad
+b_t=M_t^\top v_t,
+\]
+and let \(a_p^t\in\mathbb R^n\) denote the concatenation of the head outputs. Then
+\[
+f_p^t=\frac1n b_t^\top a_p^t.
+\]
+
+Set
+\[
+e_p=\ell_p'(f_p),\qquad
+g=\sum_p e_pa_p,\qquad
+r=\frac{\|v\|^2}{n},\qquad
+\theta=\frac{b^\top g}{n}=\sum_pe_pf_p.
+\]
+For arbitrary exponents, define the effective rates
+\[
+\lambda_X=\eta_Xn^{a_X-1}.
+\]
+
+Within a head, regard \(Q,K,V\) as \(S\times d\) matrices, and define
+\[
+E_{pq}
+=
+e_pP_{pq}\langle b_h,V_q-A_p\rangle,
+\]
+with \(E_{pq}=0\) for \(q>p\).
+
+Direct differentiation gives the exact simultaneous updates
+\[
+\boxed{
+\begin{aligned}
+Q^+&=Q-\frac{\lambda_Q}{\sqrt d}\,CEK,\\
+K^+&=K-\frac{\lambda_K}{\sqrt d}\,CE^\top Q,\\
+V^+&=V-\lambda_V(CP^\top e)b_h^\top,\\
+M^+&=M-\frac{\lambda_O}{n}vg^\top,\\
+v^+&=v-\lambda_vMg.
+\end{aligned}}
+\tag{1}
+\]
+
+In particular,
+\[
+\boxed{
+b^+
+=b-\lambda_vM^\top Mg-\lambda_Org
++\lambda_O\lambda_v\theta g.
+}
+\tag{2}
+\]
+
+Every effective learning-rate factor is therefore \(n^{a_X-1}\). The choice that makes all five factors order one is
+\[
+\boxed{a_Q=a_K=a_V=a_O=a_v=1.}
+\]
+
+This is the canonical maximal choice when requiring the effective features, including \(Q,K\) and scores, to remain order one for a fixed head. It is not a unique solution to the bare requirement that *some* score change be order one: for example, keeping \(a_Q=1\) while taking \(a_K<1\) can also produce a nonvanishing score change.
+
+Also, output boundedness alone does not impose the same restriction on \(Q,K\): very large scores can saturate softmax while its value average stays bounded.
+
+---
+
+## 1.2 PROVED: no output blows up at these rates
+
+This requires no propagation-of-chaos or Gaussian-query nondegeneracy hypothesis.
+
+Let
+\[
+m=\|M\|_{\mathrm{op}},\qquad
+u=\max_p\frac{\|V_p^{\mathrm{concat}}\|}{\sqrt n},\qquad
+w=\frac{\|v\|}{\sqrt n},
+\]
+and put \(L_*=\max_p\operatorname{Lip}(\ell_p')\).
+
+Convexity of each head’s value average gives
+\[
+\frac{\|a_p\|}{\sqrt n}\le\sqrt S\,u.
+\]
+Consequently,
+\[
+\frac{\|b\|}{\sqrt n}\le mw,\qquad
+|f_p|\le mw\sqrt S\,u,
+\]
+and
+\[
+|e_p|\le D:=1+L_*mw\sqrt S\,u.
+\]
+Also,
+\[
+\frac{\|g\|}{\sqrt n}\le G:=S\sqrt S\,Du.
+\]
+
+Since \(C\) is a correlation matrix, \(|C_{pq}|\le1\). The coefficient multiplying \(b_h\) in each value update has absolute value at most \(SD\). Therefore, whenever \(\lambda_X\le\eta_X\),
+\[
+\boxed{
+\begin{aligned}
+m^+&\le m+\eta_OwG,\\
+w^+&\le w+\eta_vmG,\\
+u^+&\le u+\eta_VSDmw.
+\end{aligned}}
+\tag{3}
+\]
+
+These are finite polynomial recurrences. Initially \(m,w,u=O_P(1)\), by Gaussian operator-norm and norm bounds. Thus they remain \(O_P(1)\) through any fixed \(T\).
+
+Head exchangeability, proved below, turns these RMS bounds into fixed-head bounds. For example, on a permutation-invariant event where \(\|b\|^2\le nB^2\),
+\[
+\Pr(\|b_h\|>K,\text{ event})\le\frac{dB^2}{K^2}.
+\]
+The same argument applies to the values.
+
+Finally, if
+\[
+R_h=\max_p\{\|Q_p^h\|,\|K_p^h\|\},
+\qquad U_h=\max_p\|V_p^h\|,
+\]
+then (1) implies
+\[
+R_h^+
+\le
+R_h\left(
+1+\frac{2SD\max(\eta_Q,\eta_K)}{\sqrt d}
+\|b_h\|U_h
+\right).
+\tag{4}
+\]
+A fixed number of products of tight random variables is tight. This proves the fixed-head score bounds.
+
+The resulting orders are:
+
+| Quantity | Initialization | Change after a fixed number of steps |
+|---|---:|---:|
+| Fixed-head \(Q,K,V\) | \(O_P(1)\) | \(O_P(1)\) |
+| Fixed-head scores | \(O_P(1)\) | \(O_P(1)\) |
+| Fixed-head outputs \(A_p^h\) | \(O_P(1)\) | \(O_P(1)\) |
+| \(Y_p\), in RMS or at a fixed output coordinate | \(O_P(1)\) | \(O_P(1)\) |
+| \(f_p\) | \(O_P(n^{-1/2})\) | \(O_P(1)\) |
+
+These are universal **upper bounds**. Nondegeneracy is needed for corresponding \(\Theta_P(1)\) assertions.
+
+---
+
+## 1.3 REFUTED: an unconditional nonzero score-change theorem
+
+Two explicit counterexamples suffice.
+
+**Constant loss.** If every \(\ell_p\) is constant, every update vanishes, for every choice of exponents.
+
+**Identical tokens.** If \(C=\mathbf1\mathbf1^\top\), all deterministic tokens are equal. At every parameter value,
+\[
+Q_p=Q,\qquad K_q=K,\qquad V_q=V.
+\]
+Hence
+\[
+P_{pq}=\frac1{p+1},\qquad A_p=V.
+\]
+The loss is independent of \(W_Q,W_K\), so
+\[
+s^{h,t}_{pq}-s^{h,0}_{pq}=0
+\]
+for every \(h,t,p,q\).
+
+Thus distinguishable tokens and an active score gradient are necessary for nonzero changes. Merely requiring that some \(\ell_p'(0)\ne0\) is insufficient: that loss could occur only at position zero.
+
+---
+
+## 1.4 PROVED: order-one two-step changes are attainable with all five rates positive
+
+Here is a sufficient, explicit nondegenerate setting:
+\[
+d=1,\qquad S=2,\qquad C=I_2,\qquad
+\ell_0=0,\quad \ell_1(f)=f,
+\]
+with all \(\eta_X>0\) and \(a_X=1\).
+
+Put \(a=A_1^0\), and
+\[
+\sigma^2=\mathbb E(a_h^2)\in[1/2,1].
+\]
+A one-probe Gaussian calculation gives, jointly with the initial local head variables,
+\[
+b_h^1
+\ \Longrightarrow\
+B-(\eta_v+\eta_O)a_h-\eta_v\sigma Z,
+\tag{5}
+\]
+where \(B,Z\) are independent standard Gaussians, independent of the initial \(Q,K,V\).
+
+For completeness, take \(x=a\), \(\xi=x/\|x\|\), and decompose
+\[
+M_0=w\xi^\top+M_\perp,\qquad w=M_0\xi.
+\]
+Then
+\[
+M_0^\top M_0x=x\|w\|^2+\|x\|M_\perp^\top w,
+\]
+while
+\[
+b_0=\xi(w^\top v_0)+M_\perp^\top v_0.
+\]
+Conditional on \(x,w,v_0\), the latter Gaussian terms have limiting variances \(\sigma^2\) and \(1\), and their covariance tends to zero. Moreover,
+\[
+\|w\|^2\to1,\quad \|v_0\|^2/n\to1,\quad \theta_0\to0.
+\]
+Substitution into (2) proves (5).
+
+At step one write
+\[
+q=Q_1^1,\quad l=K_1^1-K_0^1,\quad
+x=V_1^1-V_0^1,\quad J=P_{11}^1P_{10}^1.
+\]
+With \(X=b_h^1xJ\), the next score gap is
+\[
+q^+l^+
+=
+ql-(\eta_Ql^2+2\eta_Kq^2)X
++2\eta_Q\eta_KqlX^2.
+\tag{6}
+\]
+Conditional on the old local variables, \(X\) has a nondegenerate Gaussian limiting law almost surely. The polynomial in (6) is nonconstant almost surely. Thus its difference from the initial gap has no atom at zero and is finite almost surely.
+
+The same argument applies to either row-one score. Hence
+\[
+\boxed{s_{1q}^{h,2}-s_{1q}^{h,0}=\Theta_P(1),\qquad q=0,1.}
+\]
+Together with (3), this answers the existence question without output blow-up.
+
+---
+
+# 2. Exchangeability and the correct meaning of weak dependence
+
+## 2.1 PROVED: exact exchangeability of the full head blocks
+
+Permute the \(Q,K,V\) heads and apply the same permutation to the corresponding columns of \(W_O\). The concatenated head output is permuted, and the column permutation cancels it. Thus \(Y,f,L\) are unchanged.
+
+The gradient transforms under the same permutation. Equal learning rates across heads make SGD equivariant, and the initialization law is permutation-invariant. Induction proves exchangeability of the entire head-block trajectories.
+
+---
+
+## 2.2 REFUTED: exact conditional independence given the natural shared scalars
+
+Equation (2) contains
+\[
+M^\top Mg,
+\]
+a dense Wishart interaction. It cannot be reduced exactly to a head-local function of that head’s initial variables and the output scalars.
+
+There is a more elementary obstruction. Conditioning independent nondegenerate variables \(X_h\) on their sum generally destroys independence. If they remained conditionally independent, then
+\[
+0=\operatorname{Var}\!\left(\sum_hX_h\mid\sum_hX_h\right)
+=\sum_h\operatorname{Var}\!\left(X_h\mid\sum_hX_h\right),
+\]
+forcing each summand to become conditionally deterministic. This applies to conditioning the initial head contributions on their aggregate output.
+
+For the **full output-column blocks**, there is also an \(n\)-dimensional shared direction:
+\[
+\Delta W_O^h=-\eta_O\frac{v(g_h)^\top}{\sqrt n}.
+\]
+All these updates use the same \(v\). A finite-dimensional effective-head theorem should not be restated as independence of these full growing-dimensional blocks.
+
+Strictly speaking, “a sigma-algebra generated by finitely many scalars” needs a restriction on which scalars are allowed: one real number can measurably encode an entire array. Such an encoding would not express weak dependence.
+
+---
+
+## 2.3 PROVED: asymptotic independence of fixed-dimensional effective heads
+
+Here I use one additional established theorem: the **Gaussian Tensor Programs master theorem with averaged scalars**, rather than the supplied Ż second-moment bound. Its hypotheses permit Gaussian matrices and their transposes, averaged scalars, and pseudo-Lipschitz nonlinearities. [arxiv.org](https://arxiv.org/pdf/2308.01814?utm_source=chatgpt.com)
+
+Its application here is exact:
+
+1. Replace the initial projected \(Q,K,V\) fields by iid Gaussian vectors indexed by heads, followed by the fixed linear map \(C^{1/2}\).
+2. Split \(M_0\) into \(d^2\) independent \(H\times H\) Gaussian blocks.
+3. Eliminate trained matrices using
+   \[
+   M_t=M_0-\sum_{j<t}\eta_O\frac{v_jg_j^\top}{n}.
+   \tag{7}
+   \]
+4. Every remaining operation is a fixed-matrix multiplication, a coordinatewise operation on finitely many head coordinates, or an empirical average.
+5. All nonlinearities are pseudo-Lipschitz. Softmax and its derivatives are bounded; their composition with finite-dimensional inner products has polynomially bounded derivatives. The loss derivatives are Lipschitz.
+
+Consequently, for the fixed-dimensional effective head state \(X_h\) containing its \(Q,K,V,b\) trajectory,
+\[
+\frac1H\sum_h\varphi(X_h)
+\xrightarrow{P}
+\mathbb E\varphi(X)
+\tag{8}
+\]
+for every pseudo-Lipschitz test function, including every fixed polynomial moment.
+
+Exchangeability and (8) imply
+\[
+\boxed{
+(X_{h_1},\ldots,X_{h_m})\Longrightarrow
+(X^{(1)},\ldots,X^{(m)})
+}
+\tag{9}
+\]
+for distinct fixed heads, where the limiting states are iid.
+
+Indeed, for bounded test functions, the expectation over \(m\) distinct sampled indices differs from sampling with replacement by \(O(m^2/H)\). The latter is a product of empirical averages, which converges to the product of deterministic limits.
+
+This is a precise weak-dependence statement. It is **asymptotic independence**, not exact conditional independence.
+
+An immediate consequence, useful later, is
+\[
+\boxed{
+\max_{h,p,q}|s_{pq}^{h,t}|=H^{o_P(1)}
+\quad\text{for every fixed }t.
+}
+\tag{10}
+\]
+To see this, for any \(\varepsilon>0\), choose an integer \(m>1/\varepsilon\) and use
+\[
+\max_h|s_h|
+\le\left(H\,\frac1H\sum_h|s_h|^m\right)^{1/m}.
+\]
+The empirical moment is tight by (8).
+
+**This argument does not identify a power of \(\log H\).**
+
+---
+
+# 3. Uniform tails and their log powers
+
+## 3.1 PROVED under an extra hypothesis: the upper power \(2t+1\)
+
+The additional hypothesis concerns the finitely many adaptive queries to \(M_0\).
+
+> **Stable-query hypothesis (SG).** At every query history needed through time \(T\), every nonzero eigenvalue of each normalized query Gram matrix is bounded below by a deterministic \(c>0\), with probability tending to one. Exact linear dependencies are allowed and handled with pseudoinverses.
+
+Here are the precise matrices and the proof.
+
+Suppose previous queries have revealed
+\[
+M_0X=U,\qquad M_0^\top Y=V.
+\]
+Conditional Gaussian projection gives
+\[
+M_0\overset d=
+UX^\dagger+
+Y(Y^\top Y)^\dagger
+\bigl[V^\top-Y^\top UX^\dagger\bigr]
++
+P_Y^\perp\widetilde M P_X^\perp.
+\tag{11}
+\]
+This follows by projecting an isotropic Gaussian matrix onto the affine space of the observed linear constraints. Its residual linear space is exactly
+\[
+\{A:AX=0,\ A^\top Y=0\}
+=\{P_Y^\perp AP_X^\perp\}.
+\]
+Adaptivity causes no problem: at each stage, the next query is measurable from the already conditioned history.
+
+For a new query \(x\), let
+\[
+a=X^\dagger x,\qquad r_x=P_X^\perp x,\qquad
+\sigma=\|r_x\|/\sqrt n.
+\]
+Then
+\[
+M_0x=Ua+Yb+\sigma z-Yc,
+\tag{12}
+\]
+where \(z\) is fresh iid standard Gaussian and
+\[
+b=(Y^\top Y)^\dagger V^\top r_x,\qquad
+c=\sigma(Y^\top Y)^\dagger Y^\top z.
+\]
+
+If at most \(N\) history columns occur and their RMS norms are at most \(B\), SG gives
+\[
+\|a\|_2,\|b\|_2\le\frac{\sqrt N B^2}{c},
+\qquad \sigma\le B,
+\qquad
+\mathbb E(\|c\|_2^2\mid\text{history})
+\le\frac{B^2N}{nc}.
+\tag{13}
+\]
+The transpose formula is identical with the two sides exchanged.
+
+By (7), only finitely many queries are needed. All their RMS norms are tight by Section 1. A transpose-query output is therefore a finite linear combination, with tight scalar coefficients, of earlier transpose outputs, vectors \(g_j\), and fresh Gaussians. Since
+\[
+\|g_j^h\|\le SD\max_q\|V_q^{h,j}\|,
+\]
+and the value updates multiply \(b_h\) by bounded coefficients, induction yields
+\[
+\|b_t^h\|+\max_q\|V_q^{h,t}\|
+\le K_HE_h,
+\tag{14}
+\]
+where \(K_H=O_P(1)\) and \(E_h\ge1\) is an envelope of finitely many Gaussian variables, iid across heads.
+
+Equation (4) now gives
+\[
+\max_p\{\|Q_p^{h,t}\|,\|K_p^{h,t}\|\}
+\le K'_HE_h^{2t+1}.
+\]
+Therefore
+\[
+|s_{pq}^{h,t}|+|s_{pq}^{h,t}-s_{pq}^{h,0}|
+\le K''_HE_h^{4t+2}.
+\tag{15}
+\]
+Gaussian maxima satisfy \(\max_hE_h=O_P(\sqrt{\log H})\), proving
+\[
+\boxed{
+\max_{h,p,q}|s_{pq}^{h,t}-s_{pq}^{h,0}|
+=O_P((\log H)^{2t+1}).
+}
+\tag{16}
+\]
+
+On events where the common envelope coefficient is bounded, (15) gives a tail bound of the form
+\[
+\Pr(|\Delta s_h|>x,\ K''_H\le A)
+\le B_A\exp[-c_Ax^{1/(2t+1)}].
+\tag{17}
+\]
+
+This is a **sub-Weibull envelope**, not a sub-exponential one. Nor is the trained variable literally a finite Gaussian chaos: softmax is not polynomial.
+
+The Gaussian innovations in this proof are independent before conditioning on the eventual empirical coefficients. Conditioning on those coefficients does not preserve exact independence.
+
+**SG is sufficient, not necessary.** For example, a query can vanish asymptotically and violate SG without causing large head fluctuations. I do not prove SG automatically for the general trained model.
+
+---
+
+## 3.2 PROVED without SG: the first two upper powers are \(3\) and \(5\)
+
+At initialization,
+\[
+\max_h\bigl(\|b_h^0\|+\|Q_h^0\|+\|K_h^0\|+\|V_h^0\|\bigr)
+=O_P(\sqrt{\log H}).
+\]
+Thus (1) immediately gives
+\[
+\max_h(\|Q_h^1\|+\|K_h^1\|)
+=O_P((\log H)^{3/2}),
+\]
+and hence a score bound \((\log H)^3\).
+
+For the next step, it remains to bound \(b_1\). Each initial vector \(a_p^0\) is independent of \(M_0\). For any such vector \(x\), the decomposition used in Section 1 gives
+\[
+M_0^\top M_0x
+=x\|w\|^2+
+\frac{\|x\|\|w\|}{\sqrt n}
+(I-\xi\xi^\top)z.
+\tag{18}
+\]
+Here
+\[
+\max_i|x_i|=O_P(\sqrt{\log H}),\quad
+\|x\|/\sqrt n=O_P(1),\quad
+\|w\|=O_P(1).
+\]
+Therefore
+\[
+\max_i|(M_0^\top M_0a_p^0)_i|
+=O_P(\sqrt{\log H}).
+\]
+This holds for all \(S\) probes. Although \(e_p^0\) can depend on \(M_0\), it is tight, and
+\[
+M_0^\top M_0g_0
+=\sum_pe_p^0M_0^\top M_0a_p^0.
+\]
+Equation (2) consequently gives
+\[
+\max_h\|b_h^1\|=O_P(\sqrt{\log H}).
+\]
+Values through step two obey the same bound. Applying (1) again proves
+\[
+\boxed{
+\begin{aligned}
+\max_{h,p,q}|\Delta s_{pq}^{h,1}|
+&=O_P((\log H)^3),\\
+\max_{h,p,q}|\Delta s_{pq}^{h,2}|
+&=O_P((\log H)^5).
+\end{aligned}}
+\tag{19}
+\]
+
+---
+
+## 3.3 REFUTED: sub-exponential changes at the first step
+
+The following example also proves sharpness of the first power in (19).
+
+Take
+\[
+d=1,\quad S=3,\quad C=I_3,\quad
+\eta_Q=\eta_K=1,
+\]
+and
+\[
+\ell_0=0,\qquad \ell_1(f)=\ell_2(f)=f.
+\]
+The other three learning-rate constants may be any positive constants.
+
+For large \(R\), require one head’s initial variables to lie in boxes of radius \(R^{-3}\) around
+\[
+Q_1=0,\quad Q_2=R,
+\]
+\[
+K_0=K_2=R,\quad K_1=-R,
+\]
+\[
+V_0=R,\quad V_1=V_2=-R,\quad b=R.
+\tag{20}
+\]
+Uniformly on these boxes,
+\[
+P_{10},P_{11}\to\tfrac12,\qquad
+P_{20},P_{22}\to\tfrac12,\qquad P_{21}\to0.
+\]
+Hence
+\[
+R^{-2}E_{10},R^{-2}E_{20}\to\tfrac12,\qquad
+R^{-2}E_{11},R^{-2}E_{22}\to-\tfrac12.
+\]
+The updates give
+\[
+Q_1^1/R^3\to-1,\qquad K_0^1/R^3\to-\tfrac12,
+\]
+so
+\[
+\boxed{
+(s_{10}^1-s_{10}^0)/R^6\to\tfrac12.
+}
+\tag{21}
+\]
+
+Conditional on \(v_0\), the head fields are iid, and \(b_h\sim N(0,r)\), where \(r=\|v_0\|^2/n\to1\). On \(r\in[1/2,2]\), the probability of (20) is at least
+\[
+cR^{-27}e^{-20R^2}
+\tag{22}
+\]
+for a fixed \(c>0\). Choosing \(R^2=(\log H)/40\) makes \(H\) times this probability diverge. Thus some head realizes (21) with probability tending to one.
+
+Combining with (19),
+\[
+\boxed{
+\max_{h,p,q}|\Delta s_{pq}^{h,1}|
+=\Theta_P((\log H)^3).
+}
+\tag{23}
+\]
+
+For a single head, the same construction supplies a lower tail
+\[
+\Pr(|\Delta s|>x)\ge c'x^{-M}e^{-C'x^{1/3}}
+\]
+for large \(x\), conditional on any fixed \(r\in[1/2,2]\). This excludes every sub-exponential bound \(Ae^{-cx}\).
+
+The simultaneous update is crucial:
+\[
+s^+-s
+=\frac{\langle\Delta Q,K\rangle+\langle Q,\Delta K\rangle
++\langle\Delta Q,\Delta K\rangle}{\sqrt d}.
+\]
+The last term is quadratic in the backward signal.
+
+---
+
+## 3.4 PROVED: the second-step power \(5\) is also attained
+
+Here is an explicit construction. It is larger because it must arrange active ties after the first update.
+
+Take
+\[
+S=4,\quad d=8,\quad C=I_4,\quad
+\eta_Q=\eta_K=\sqrt d,\quad\eta_V=1,
+\]
+with arbitrary positive \(\eta_O,\eta_v\), and losses
+\[
+\ell_0=0,\qquad \ell_1(f)=\ell_2(f)=\ell_3(f)=f.
+\]
+
+Let \(u\) be a unit vector and prescribe
+\[
+b=Ru,\quad V_0=Ru,\quad V_1=V_2=V_3=-Ru.
+\]
+Put \(\tau=20\), \(a=1/2\), and
+\[
+y_R=2+\frac{2\tau}{a}R^{-2}-a^{-2}R^{-4},
+\qquad
+x_R=2+\frac{2\tau}{a}R^{-2}-a^{-2}y_RR^{-4},
+\]
+\[
+Z_R=
+\begin{pmatrix}
+0&0&0&0\\
+0&0&1&-x_R\\
+0&-1&0&1\\
+0&-1&-y_R&0
+\end{pmatrix}.
+\]
+For sufficiently large \(R\), choose
+\[
+Q=\sqrt\tau R[I_4,0],\qquad
+K=R\left[
+Z_R^\top/\sqrt\tau,\
+(\tau I_4-Z_R^\top Z_R/\tau)^{1/2}
+\right].
+\]
+Then
+\[
+QQ^\top=KK^\top=\tau R^2I_4,\qquad QK^\top=R^2Z_R.
+\]
+
+Let \(A_0=0\) and \(A_p=e_0-e_p\) for \(p=1,2,3\). Initially each nontrivial row ties keys \(0,p\), with other causal keys exponentially suppressed. Thus
+\[
+E^0=aR^2A+O(R^2e^{-cR^2}).
+\]
+The unnormalized first-step score matrix is
+\[
+Q^1(K^1)^\top
+=
+R^2Z_R-2\tau aR^4A+a^2R^6\Phi_R+o(1),
+\qquad
+\Phi_R=AZ_R^\top A.
+\tag{24}
+\]
+Its nonzero rows are
+\[
+(\Phi_R)_1=(2,0,-1,-1),
+\]
+\[
+(\Phi_R)_2=(y_R-1,1,0,-y_R),
+\]
+\[
+(\Phi_R)_3=(x_R-1,-x_R,1,0).
+\]
+The definitions of \(x_R,y_R\) make the first-step ties exact in the main expression:
+\[
+(Q^1(K^1)^\top)_{20}-(Q^1(K^1)^\top)_{21}=o(1),
+\]
+\[
+(Q^1(K^1)^\top)_{30}-(Q^1(K^1)^\top)_{32}=o(1).
+\]
+All other causal competitors are lower by order \(R^6\).
+
+The value update gives
+\[
+V_0^1/R\to-\tfrac12u,\qquad
+V_i^1/R\to-\tfrac32u\quad(i=1,2,3).
+\]
+If \(b^1/R\to u\), then
+\[
+E^1/R^2\to\tfrac14B,
+\]
+where \(B_2=e_0-e_1\), \(B_3=e_0-e_2\), and the other rows vanish.
+
+Writing \(\Phi_\infty=\lim_R\Phi_R\), direct multiplication gives
+\[
+(B\Phi_\infty^\top B)_2=3(e_0-e_2).
+\]
+The quadratic cross term in the second update consequently yields
+\[
+\boxed{
+s_{20}^2/R^{10}\to\frac{3}{64\sqrt d}>0.
+}
+\tag{25}
+\]
+
+It remains to justify \(b^1/R\to u\) for at least one candidate head despite training \(v\). Conditional on \(v,b,Q,K,V\), write
+\[
+M_0=\frac{vb^\top}{\|v\|^2}+U,
+\]
+where \(U\) is independent Gaussian on \(v^\perp\). Then
+\[
+b^1=(1-\eta_v\theta/r)b-\eta_vU^\top Ug-\eta_Org
++\eta_O\eta_v\theta g.
+\]
+For each candidate head, \(g_h=o(1)\); globally,
+\[
+\theta=O_P(n^{-1/2}),\qquad \|g\|^2/n=O_P(1).
+\]
+Moreover,
+\[
+\mathbb E\left[
+\left\|(U^\top Ug)_h-\frac{n-1}{n}g_h\right\|^2
+\mid v,b,Q,K,V
+\right]
+\le d\|g\|^2/n+\|g_h\|^2/n.
+\tag{26}
+\]
+Thus the expected fraction of candidate heads having
+\[
+\|b_h^1-b_h\|>R^{3/4}
+\]
+tends to zero. Markov’s inequality ensures a good candidate exists with probability tending to one.
+
+Boxes of radius \(R^{-10}\) around the prescribed initial fields preserve the first-step ties up to \(O(R^{-3})\). Their probability is at least \(cR^{-M}e^{-CR^2}\), with fixed finite \(M,C\). Taking \(R=\varepsilon\sqrt{\log H}\) for sufficiently small fixed \(\varepsilon\), and combining (25) with (19), proves
+\[
+\boxed{
+\max_{h,p,q}|\Delta s_{pq}^{h,2}|
+=\Theta_P((\log H)^5).
+}
+\tag{27}
+\]
+
+---
+
+## 3.5 PROVED: the sharp power can depend on \(S\)
+
+For \(S=2\), the first-step bound improves to \((\log H)^2\).
+
+Write
+\[
+q=Q_1,\quad k=K_1-K_0,\quad u=V_1-V_0,\quad
+z=q^\top k/\sqrt d,
+\]
+and
+\[
+\alpha=e_1\sigma(z)(1-\sigma(z))\frac{b^\top u}{\sqrt d}.
+\]
+Then
+\[
+\Delta Q_r=-\eta_QC_{r1}\alpha k,\qquad
+\Delta K_j=-\eta_K(C_{j1}-C_{j0})\alpha q.
+\]
+The quadratic score term contains \(\alpha^2z\), and
+\[
+|z|[\sigma(z)(1-\sigma(z))]^2\le\frac1{2e}.
+\]
+It therefore has only four Gaussian-envelope factors, rather than six. The linear terms also have four. Hence
+\[
+\max_{h,p,q}|\Delta s_{pq}^{h,1}|
+=O_P((\log H)^2).
+\]
+This is attained, for example, by taking \(b,u,k\) of size \(R\) and \(q\) near zero.
+
+Thus \(2t+1\) is a worst-case upper power, not the exact answer for every fixed \(S,d,C,\ell\).
+
+### OPEN here
+
+For arbitrary \(T\), I have not established either:
+
+- the unconditional finite-\(H\) bound \((\log H)^{2t+1}\) without SG; or
+- sharpness of that power for every \(t\).
+
+The supplied Ż sandwich is a second-moment statement. It does not fill either gap.
+
+---
+
+# 4. Shares
+
+## 4.1 PROVED with the necessary denominator hypothesis
+
+Assume
+\[
+\boxed{
+\frac1H\sum_hD_t^h\xrightarrow{P}\mu_t>0.
+}
+\tag{28}
+\]
+Under the effective-head moment theorem of Section 2, the convergence holds with
+\[
+\mu_t=\mathbb E D_t,
+\]
+but positivity must still be checked.
+
+A score-change bound with power \(k_t\) gives
+\[
+\max_hD_t^h=O_P((\log H)^{2k_t}),
+\]
+since \(S\) is fixed. Therefore:
+
+| Time / hypotheses | Maximum share |
+|---|---:|
+| \(t=1\), no SG | \(O_P((\log H)^6)\) |
+| \(t=2\), no SG | \(O_P((\log H)^{10})\) |
+| General \(t\), under SG | \(O_P((\log H)^{4t+2})\) |
+| General \(t\), without SG, using Section 2 | \(H^{o_P(1)}\) |
+
+The first two powers are sharp in the constructions above:
+\[
+\boxed{
+\frac{\max_hD_1^h}{H^{-1}\sum_hD_1^h}
+=\Theta_P((\log H)^6),
+}
+\]
+and
+\[
+\boxed{
+\frac{\max_hD_2^h}{H^{-1}\sum_hD_2^h}
+=\Theta_P((\log H)^{10}).
+}
+\]
+
+For the first example, conditional iid heads and a conditional LLN prove (28) directly. For the second, the one-Wishart representation used in (26) gives a local limit with an additional iid Gaussian innovation; the same LLN proves convergence of the empirical squared changes. The limiting means are finite by the polynomial envelopes and positive by the displayed nonzero-change events.
+
+---
+
+## 4.2 REFUTED: an unconditional “not \(O_P(1)\)” statement
+
+With constant loss or identical tokens, all \(D_t^h=0\), and the stated ratio is undefined. These cases must be excluded.
+
+A useful sufficient condition for divergence is:
+\[
+\mu_t>0,\qquad D_t\text{ has unbounded support}.
+\]
+For any fixed \(B\), choose a continuity point \(x>B\mu_t\) with \(\Pr(D_t>x)>0\). Empirical-law convergence implies that some head has \(D_t^h>x\) with probability tending to one. Since the denominator tends to \(\mu_t\), the maximum share exceeds \(B\) with probability tending to one.
+
+Thus under these conditions the maximum share actually tends to infinity.
+
+---
+
+## 4.3 REFUTED: removing initialization makes the first-step share uniform
+
+The sharp first-step example already uses
+\[
+D_1^h=\sum_{p,q}(s_{pq}^{h,1}-s_{pq}^{h,0})^2,
+\]
+so initialization has already been removed.
+
+Also, the premise that the first-step score changes are linear in the backward signal is incorrect when both \(Q\) and \(K\) update: \(\langle\Delta Q,\Delta K\rangle\) is quadratic.
+
+Even if one freezes \(K\) to make the score change genuinely linear in the backward reader, uniform shares do not follow. The random coefficient contains values and keys. In the binary example one can obtain
+\[
+\max_h|\Delta s_h|=\Theta_P((\log H)^2),
+\qquad
+\text{maximum share}=\Theta_P((\log H)^4).
+\]
+Even a deterministic nonzero coefficient times an iid Gaussian backward signal would already produce squared-change shares of order \(\log H\).
+
+---
+
+# 5. Softmax consequences
+
+Take
+\[
+K_{\mathrm{eff}}(P)=\frac1{\sum_qP_q^2}.
+\]
+
+## 5.1 PROVED: the exact initialization exponent for the smallest weight
+
+For causal row \(p\), define
+\[
+\boxed{
+\beta_p=
+\max_{q,r\le p}\sqrt{\frac{2(1-C_{qr})}{d}}.
+}
+\]
+Then
+\[
+\boxed{
+\min_{h\le H,\ q\le p}P_{pq}^{h,0}
+=
+H^{-\beta_p+o_P(1)}.
+}
+\tag{29}
+\]
+Globally, replace \(\beta_p\) by
+\[
+\beta=\max_{q,r<S}\sqrt{\frac{2(1-C_{qr})}{d}}.
+\]
+
+### Proof
+
+For a pair \(q,r\), the score gap has distribution
+\[
+Z=\frac{\sigma}{\sqrt d}\sum_{i=1}^dU_iV_i,
+\qquad \sigma^2=2(1-C_{qr}),
+\]
+with independent standard Gaussian \(U,V\). Put \(b=\sigma/\sqrt d\). Its mgf is
+\[
+\mathbb Ee^{\lambda Z}=(1-b^2\lambda^2)^{-d/2},
+\qquad |\lambda|<1/b.
+\]
+Chernoff’s inequality gives the upper exponential tail rate \(1/b\).
+
+For the matching lower rate,
+\[
+Z\overset d=\frac b2(X-Y),
+\]
+where \(X,Y\) are independent \(\chi_d^2\). Restricting to \(Y\le1\) and
+\[
+X\in[2x/b+1,\,2x/b+2]
+\]
+and integrating the chi-square density gives
+\[
+\log\Pr(Z>x)=-x/b+O(\log x).
+\]
+The iid-head extreme-value calculation therefore gives
+\[
+\max_{h\le H}Z_h/\log H\xrightarrow{P}b.
+\]
+Taking the maximum over finitely many key pairs gives the row score-range constant \(\beta_p\).
+
+Finally, if \(R_h\) is that row’s score range,
+\[
+R_h\le-\log\min_qP_{pq}^h\le R_h+\log(p+1).
+\]
+This proves (29). ∎
+
+For example, if \(S=2,C=I_2\),
+\[
+\min_{h,q\le1}P_{1q}^{h,0}
+=
+H^{-\sqrt{2/d}+o_P(1)}.
+\]
+
+Thus the proposed \(H^{-o(1)}\) lower bound is already false at initialization whenever that row contains distinct tokens.
+
+---
+
+## 5.2 PROVED: exponentiating the trained score bound gives a much weaker weight bound
+
+If
+\[
+\max_{h,p,q}|s_{pq}^{h,t}|=O_P((\log H)^{k_t}),
+\]
+then
+\[
+\boxed{
+-\log\min_{h,p,q\le p}P_{pq}^{h,t}
+=O_P((\log H)^{k_t}).
+}
+\tag{30}
+\]
+Equivalently, with arbitrarily high probability, for a suitable fixed \(A\),
+\[
+P_{pq}^{h,t}\ge
+\frac1{p+1}\exp[-2A(\log H)^{k_t}].
+\]
+
+For \(k_t>1\), this is
+\[
+\frac1{p+1}H^{-2A(\log H)^{k_t-1}},
+\]
+not \(H^{-o(1)}\).
+
+The sharp constructions attain the corresponding severity:
+
+- In the first-step example, row one has a winning gap of order \(R^6\), so
+  \[
+  \boxed{P_{\min}^{1}=\exp[-\Theta_P((\log H)^3)].}
+  \]
+- In the second-step example, a causal row has range of order \(R^{10}\), so
+  \[
+  \boxed{P_{\min}^{2}=\exp[-\Theta_P((\log H)^5)].}
+  \]
+
+Both examples contain heads that are correspondingly close to one-hot.
+
+---
+
+## 5.3 PROVED: effective-key-count extrema and the exact degeneracy condition
+
+For a fixed causal row, partition its keys into identical-token groups:
+\[
+q\sim r\quad\Longleftrightarrow\quad C_{qr}=1.
+\]
+Let the group sizes be \(r_1,\ldots,r_J\), and set \(r_{\min}=\min_jr_j\), \(m=p+1\).
+
+At initialization,
+\[
+\boxed{
+\max_hK_{\mathrm{eff}}(P_{p,\cdot}^{h,0})\to m,
+\qquad
+\min_hK_{\mathrm{eff}}(P_{p,\cdot}^{h,0})\to r_{\min},
+}
+\tag{31}
+\]
+and
+\[
+\boxed{
+\max_{h,q\le p}P_{pq}^{h,0}\to1/r_{\min}.
+}
+\tag{32}
+\]
+
+Identical keys have identical weights. If group \(j\) has total mass \(a_j\),
+\[
+\sum_qP_q^2=\sum_j\frac{a_j^2}{r_j}\le\frac1{r_{\min}},
+\]
+while Cauchy–Schwarz gives \(K_{\mathrm{eff}}\le m\).
+
+To attain the endpoints, factor \(C_{qr}=u_q^\top u_r\) with unit \(u_q\). Each distinct unit vector is exposed by its own direction:
+\[
+u_j^\top u_j=1>u_j^\top u_k\quad(k\not\sim j).
+\]
+The Gaussian score law therefore has positive probability of arbitrarily strong concentration on any chosen group. It also has positive probability arbitrarily close to equal scores. Iid heads attain both types of neighborhoods with probability tending to one.
+
+These qualitative extrema persist at every fixed training time at the canonical rates. Here is the argument, using the subpolynomial effective-coordinate bounds from Section 2.
+
+Choose an initial Gaussian configuration in the covariance support where every nontrivial row has a unique winning **group**, and the desired group wins in the row of interest. Such configurations have positive probability. Scaling \(Q,K\) by \(R\) produces margins at least \(cR^2\), on an event with probability at least \(e^{-CR^2}\) times a polynomial factor. Taking \(R^2=\varepsilon\log H\), sufficiently small \(\varepsilon>0\), supplies such a head with probability tending to one.
+
+At that head, softmax derivatives are \(O(e^{-cR^2})\). This remains true with duplicated keys: within a winning group, the values are identical, and their difference from the attention average is controlled by the probability mass outside the group. All other factors in the update are \(H^{o_P(1)}\). Therefore the \(Q,K\) changes over fixed \(T\) are \(o_P(1)\), and the margins persist.
+
+Conversely, a neighborhood of zero initial \(Q,K\), together with bounded Gaussian innovations in the finite-dimensional limiting process, produces scores arbitrarily close to equal after any fixed \(T\). Empirical-law convergence supplies heads in these neighborhoods.
+
+Thus (31)–(32) hold with \(0\) replaced by every fixed \(t\).
+
+In particular:
+
+- A fixed row has individually nearly one-hot heads **iff it contains a singleton token group**.
+- Across all causal rows, \(C\ne\mathbf1\mathbf1^\top\) guarantees such a row: take the first token differing from token zero. Its own key is a singleton among its prefix.
+- If \(C=\mathbf1\mathbf1^\top\), attention remains exactly uniform forever.
+
+The largest effective key count and nearly one-hot heads therefore coexist. Looking only at \(\max_hK_{\mathrm{eff}}\) misses the concentrated heads.
+
+---
+
+# What this establishes for the engine
+
+| Proposed reading | Verdict |
+|---|---|
+| Every head score and score change is \(O_P(1)\) uniformly over heads | **REFUTED** |
+| First-step changes are uniformly sub-exponential | **REFUTED** |
+| No head has more than a constant multiple of average squared change | **REFUTED** |
+| Canonical rates are \(n\) for all five groups | **PROVED**, with nondegeneracy needed for nonzero changes |
+| Effective heads become asymptotically independent | **PROVED** using the verified Gaussian TP master theorem |
+| Exact conditional iid given output scalars | **REFUTED** |
+| First-step score/share powers \(3,6\) | **PROVED and sharp in the stated class** |
+| Second-step score/share powers \(5,10\) | **PROVED and sharp in the stated class** |
+| General powers \(2t+1,4t+2\) | **PROVED under SG**, and positive mean change for shares |
+| General unconditional explicit log powers | **OPEN here** |
+| General unconditional \(H^{o_P(1)}\) score/share reading | **PROVED using TP**, with positive mean change for shares |
+| Softmax weights uniformly at least \(H^{-o(1)}/(p+1)\) | **REFUTED already at initialization** |
+
+The engine can preserve a **power-exponent-level** statement about scores and nondegenerate shares, subject to the stated theorem dependencies. It cannot carry that statement through softmax as uniform attention: logarithmic score extremes become polynomial or superpolynomially small weights.

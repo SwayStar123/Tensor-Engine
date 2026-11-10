@@ -1,0 +1,1439 @@
+## Main conclusions
+
+**The fixed-\(P\) convergence statements are provable. Several of the proposed nondegeneracy implications are false.** In particular, three different conditions govern the three premises you want to discharge.
+
+Write
+\[
+A=\Sigma_U=\mathbb E[UU^\top],\qquad
+B=\Sigma_V=\mathbb E[VV^\top],\qquad
+q=\mathbb E X^2,
+\]
+and define
+\[
+B_X=\mathbb E[X^2VV^\top],\qquad m=\mathbb E[VX].
+\]
+These are **uncentered second moments**, as in the question.
+
+Under the finite-moment hypotheses stated below, the exact conditions are:
+
+| Desired conclusion, for some fixed positive threshold and share | Necessary and sufficient condition |
+|---|---|
+| Positive limiting Frobenius scale; hence a positive floor for positive damping at that scale | \(\operatorname{tr}(AB)>0\) |
+| Positive \(x^2\)-weighted share of entries above a fixed multiple of their RMS | \(\operatorname{tr}(AB_X)>0\) |
+| Positive tested-input energy on a fixed positive normalized singular-value band | \(m^\top A m>0\) |
+
+The first condition does **not** imply either of the others. Also:
+
+- The directional small-ball hypothesis in 1(c) is **false for ReLU when \(P\ge2\)**, even after conditioning on \(U\ne0\).
+- That hypothesis alone does **not** give a polynomial rate for an arbitrary new tested input; a weighted negative moment of \(\|V\|\), or an alternative condition near \(V=0\), is needed.
+- Covariance nondegeneracy alone gives neither uniform-in-\(P\) anti-concentration nor the proposed growing-\(P\) extension.
+
+All proofs below use the master theorem in the question as a premise.
+
+---
+
+# 0. Hypotheses and an extension lemma
+
+Throughout the fixed-\(P\) arguments, assume \(P<\infty\), \(0<q<\infty\), and use \(s>0\) wherever normalization by \(s\) occurs.
+
+I use the supplied moment variants for the finitely many moments appearing below. An explicit sufficient formulation is this: if
+\[
+\|V(r)\|\le C(1+\|r\|^{d_V}),\quad
+|X(r)|\le C(1+\|r\|^{d_X}),\quad
+\|\widetilde U(s)\|\le C(1+\|s\|^{d_U}),
+\]
+assume convergence to finite limits of raw-row moments of orders
+\[
+r_R>2d_X+4d_V,\qquad r_S>4d_U.
+\]
+These orders suffice even for the fourth-moment attainment bound below. Smaller orders suffice for individual claims. Mere \(W_2\) convergence of the **raw** rows would not suffice for arbitrary polynomial-growth maps.
+
+At finite widths, define a quotient arbitrarily when its denominator is zero if the limiting denominator is positive. Such exceptional events have probability tending to zero.
+
+## Lemma 0.1 — Extension to almost-everywhere continuous observables: **PROVED**
+
+Suppose empirical probability measures \(\lambda_n\) converge weakly in probability to \(\lambda\), and their moments of some order \(r>d\) converge to a finite limit. If \(f\) is continuous \(\lambda\)-almost everywhere and
+\[
+|f(z)|\le C(1+\|z\|^d),
+\]
+then
+\[
+\int f\,d\lambda_n\ \xrightarrow{\mathbb P}\ \int f\,d\lambda.
+\]
+
+**Proof.** First suppose \(f\) is bounded. Its envelopes
+\[
+f_L^-(z)=\inf_y\{f(y)+L\|z-y\|\},\qquad
+f_L^+(z)=\sup_y\{f(y)-L\|z-y\|\}
+\]
+are bounded \(L\)-Lipschitz functions and satisfy
+\[
+f_L^-\le f\le f_L^+.
+\]
+At every continuity point of \(f\), both envelopes tend to \(f\) as \(L\to\infty\). Applying empirical convergence to the envelopes and then dominated convergence sandwiches the empirical integral.
+
+For general \(f\), multiply by a continuous cutoff supported on the radius-\(2K\) ball and equal to one on the radius-\(K\) ball. For \(K\ge1\), the discarded integral is bounded by
+\[
+2C K^{d-r}\int \|z\|^r\,d\lambda_n(z),
+\]
+with the analogous population bound. The moment assumption makes this uniformly small in probability as \(K\to\infty\). Apply the bounded case and then let \(K\to\infty\). \(\square\)
+
+This handles the permitted gates: boundedness of \(D\) preserves polynomial growth, and its assumed almost-everywhere continuity makes \(D\widetilde U\) almost-everywhere continuous.
+
+---
+
+# 1. Entry shares
+
+Put \(N=n_{\rm out}\), \(M=n_{\rm in}\), and define
+\[
+A_n=\frac1N\sum_i u_i u_i^\top,\qquad
+B_n=\frac1M\sum_j v_jv_j^\top,
+\]
+\[
+q_n=\frac1M\sum_j x_j^2,\qquad
+m_n=\frac1M\sum_jv_jx_j.
+\]
+Lemma 0.1 gives
+\[
+(A_n,B_n,q_n,m_n)\xrightarrow{\mathbb P}(A,B,q,m).
+\tag{1.1}
+\]
+
+Define the tested-input-weighted probability law
+\[
+\omega(C)=\frac{\mathbb E[X^2\mathbf1_{\{V\in C\}}]}q.
+\]
+When writing \(\mathbb P_*\) or \(\mathbb E_*\), I mean the product of the law of \(U\) and \(\omega\). Thus, with \(Y=U^\top V\),
+\[
+F(c)=\mathbb P_*(|Y|\le cs).
+\]
+
+## 1(a). Empirical convergence: **PROVED**
+
+There is the exact identity
+\[
+\operatorname{rms}(G)^2
+=\frac1{NM}\sum_{i,j}(u_i^\top v_j)^2
+=\operatorname{tr}(A_nB_n).
+\tag{1.2}
+\]
+Consequently,
+\[
+\operatorname{rms}(G)^2\xrightarrow{\mathbb P}
+\operatorname{tr}(AB)
+=\mathbb E(U^\top V)^2=s^2.
+\tag{1.3}
+\]
+
+Define empirical probability measures
+\[
+\nu_n=\frac1N\sum_i\delta_{u_i},\qquad
+\omega_n=\frac1{Mq_n}\sum_jx_j^2\delta_{v_j}.
+\]
+Lemma 0.1, applied to bounded continuous tests after composition with \(U\), and to \(X^2f(V)\), gives
+\[
+\nu_n\Rightarrow\mathcal L(U),\qquad \omega_n\Rightarrow\omega
+\]
+in probability. Therefore
+\[
+\nu_n\otimes\omega_n
+\Rightarrow \mathcal L(U)\otimes\omega.
+\tag{1.4}
+\]
+No independence between the two finite-width arrays is needed. The empirical product is exact because all pairs \((i,j)\) are used. Product convergence follows, for example, by approximating continuous tests on compact sets by finite sums \(f(u)g(v)\), with tightness controlling the complement.
+
+Here is the indicator sandwich, including the moving RMS. Fix \(c>0\), put \(a=cs\), and choose \(0<2h<a\). Let \(L_h,U_h:[0,\infty)\to[0,1]\) be continuous piecewise-linear functions such that
+\[
+L_h=1\text{ on }[0,a-2h],\quad L_h=0\text{ on }[a-h,\infty),
+\]
+\[
+U_h=1\text{ on }[0,a+h],\quad U_h=0\text{ on }[a+2h,\infty).
+\]
+On the event
+\[
+|c\,\operatorname{rms}(G)-a|<h,
+\]
+we have
+\[
+\int L_h(|u^\top v|)\,d(\nu_n\otimes\omega_n)
+\le F_n(c)
+\le
+\int U_h(|u^\top v|)\,d(\nu_n\otimes\omega_n).
+\]
+The outer integrals converge by (1.4). At a continuity point \(c\) of \(F\),
+\[
+\mathbb P_*(|Y|=cs)=0,
+\]
+so both limiting integrals tend to \(F(c)\) as \(h\downarrow0\). The event used in the sandwich has probability tending to one by (1.3). Hence
+\[
+\boxed{F_n(c)\xrightarrow{\mathbb P}F(c)}
+\]
+at every positive continuity point of \(F\). \(\square\)
+
+---
+
+## 1(b). Zero mass, gating, and attainment
+
+### Zero-threshold limit and hyperplane characterization: **PROVED**
+
+Continuity from above of a probability measure gives
+\[
+\boxed{F(c)\downarrow F(0)=\mathbb P_*(U^\top V=0)}
+\qquad(c\downarrow0).
+\tag{1.5}
+\]
+
+For \(v\in\mathbb R^P\), let \(H_v=\{u:u^\top v=0\}\), with \(H_0=\mathbb R^P\). Then
+\[
+F(0)=\int \mathbb P(U\in H_v)\,\omega(dv).
+\]
+The integrand is nonnegative, so
+\[
+\boxed{
+F(0)=0
+\iff
+\mathbb P(U\in H_v)=0
+\quad\text{for }\omega\text{-almost every }v.
+}
+\tag{1.6}
+\]
+This includes the necessary condition \(\omega(\{0\})=0\).
+
+### What the atom at \(U=0\) contributes: **PROVED**
+
+Let \(p_0=\mathbb P(U=0)<1\). Then
+\[
+\boxed{
+F(0)=p_0+(1-p_0)\omega(\{0\})
++(1-p_0)\int_{v\ne0}
+\mathbb P(U^\top v=0\mid U\ne0)\,\omega(dv).
+}
+\tag{1.7}
+\]
+Thus the zero-row atom is a lower bound for \(F(0)\), but generally does not determine it.
+
+If \(U\mid U\ne0\) charges no proper hyperplane, this simplifies to
+\[
+F(0)=p_0+(1-p_0)\omega(\{0\}).
+\tag{1.8}
+\]
+
+### Exact ReLU formula: **PROVED**
+
+Assume
+\[
+U_p=\mathbf1_{\{\Gamma_p>0\}}\Gamma'_p,
+\]
+where \((\Gamma,\Gamma')\in\mathbb R^{2P}\) is jointly Gaussian with positive-definite covariance.
+
+For later use, write its conditional representation as
+\[
+\Gamma'=\mu'+C^\top Q^{-1}(\Gamma-\mu)+\eta,
+\tag{1.9}
+\]
+where
+\[
+Q=\operatorname{Cov}(\Gamma),\qquad
+C=\operatorname{Cov}(\Gamma,\Gamma'),
+\]
+and \(\eta\) is independent of \(\Gamma\), with covariance
+\[
+K_g=\operatorname{Cov}(\Gamma')-C^\top Q^{-1}C\succ0.
+\]
+Indeed, the residual in (1.9) is jointly Gaussian and uncorrelated with \(\Gamma\), hence independent; positivity of \(K_g\) follows by evaluating the joint covariance quadratic form on \((-Q^{-1}Cz,z)\).
+
+For a fixed \(v\), conditional on \(\Gamma\), \(U^\top v\) has positive Gaussian variance exactly when some coordinate in \(\operatorname{supp}(v)\) is active. Otherwise it is identically zero. Therefore
+\[
+\boxed{
+F(0)=
+\int
+\mathbb P\!\left(
+\Gamma_p\le0\ \text{for every }p\in\operatorname{supp}(v)
+\right)\,\omega(dv).
+}
+\tag{1.10}
+\]
+These probabilities are ordinary finite-dimensional Gaussian orthant integrals.
+
+In particular,
+\[
+\mathbb P(U=0)=\mathbb P(\Gamma_1\le0,\ldots,\Gamma_P\le0).
+\]
+If the coordinates of \(\Gamma\) are independent and centered,
+\[
+\boxed{
+F(0)=\mathbb E_\omega\!\left[2^{-|\operatorname{supp}(V)|}\right].
+}
+\tag{1.11}
+\]
+It equals \(2^{-P}\) when \(V\) has full support \(\omega\)-almost surely. For \(V=e_1\), it instead equals \(1/2\), regardless of \(P\).
+
+### “\(1-F(0)>0\) iff the limiting gradient is nonzero”: **REFUTED**
+
+The failure can occur even when the tested input is one of the gradient inputs and both backward signals are nonzero.
+
+Let \(Z\sim N(0,1)\), and take
+\[
+P=2,\qquad
+U=(1,-1),\qquad
+V=(|Z|,(-Z)_+),\qquad X=V_2=(-Z)_+.
+\]
+All maps are pseudo-Lipschitz. But
+\[
+U^\top V=Z_+,\qquad s^2=q=\frac12.
+\]
+Whenever \(X\ne0\), the summed gradient entry is zero. Hence
+\[
+\boxed{F(c)=1\quad\text{for every }c\ge0,}
+\]
+despite \(s^2>0\). This is cancellation in the summed gradient on the support of the tested input.
+
+### Correct positivity criterion: **PROVED**
+
+For each fixed \(v\),
+\[
+\mathbb P(U^\top v\ne0)>0
+\iff
+\mathbb E(U^\top v)^2>0
+\iff
+v^\top Av>0
+\iff v\notin\ker A.
+\]
+Integrating with respect to \(\omega\) proves
+\[
+\boxed{
+1-F(0)>0
+\iff
+\omega(\mathbb R^P\setminus\ker A)>0
+\iff
+\operatorname{tr}(AB_X)>0.
+}
+\tag{1.12}
+\]
+
+By comparison,
+\[
+s^2>0\iff\mathbb P(V\notin\ker A)>0.
+\]
+The difference is exactly the tested-input weighting.
+
+Two useful sufficient cases are:
+
+- If \(X\) is independent of \(V\) and \(q>0\), then \(\omega=\mathcal L(V)\), so \(s^2>0\) suffices.
+- If \(A\succ0\), \(X=V_p\), and \(q>0\), then \(X\ne0\) forces \(V\ne0\), so attainment holds.
+
+### Positive shares uniformly across sufficiently large widths: **PROVED**
+
+At a continuity point \(c>0\), a constant \(\eta>0\) satisfying
+\[
+\mathbb P(1-F_n(c)\ge\eta)\longrightarrow1
+\]
+exists exactly when \(F(c)<1\).
+
+Moreover,
+\[
+\boxed{
+1-F(0)>0
+\iff
+\exists c_0,\eta>0:
+\mathbb P\!\left(
+\inf_{0<c\le c_0}(1-F_n(c))\ge\eta
+\right)\longrightarrow1.
+}
+\tag{1.13}
+\]
+For sufficiency, choose a sufficiently small continuity point \(c_0\) with
+\[
+1-F(c_0)>\tfrac12(1-F(0)),
+\]
+apply 1(a), and use monotonicity in \(c\). Necessity follows because \(F(0)=1\) implies \(F(c)=1\) for every \(c>0\).
+
+This is a constant uniform across widths **in probability**. The stated master theorem does not supply a single almost-sure event controlling every sufficiently large width.
+
+### Explicit attainment constants without small-ball estimates: **PROVED**
+
+This is useful for the engine. Put
+\[
+\mu_2=\mathbb E_*Y^2=\frac{\operatorname{tr}(AB_X)}q>0,\qquad
+\mu_4=\mathbb E_*Y^4<\infty.
+\]
+Then the explicit choices
+\[
+\boxed{
+c_0=\frac{\sqrt{\mu_2}}{2s},\qquad
+\eta_0=\frac{\mu_2^2}{16\mu_4}
+}
+\tag{1.14}
+\]
+satisfy (1.13).
+
+**Proof.** The empirical weighted second and fourth moments converge to \(\mu_2,\mu_4\). For the fourth moment this follows by expanding
+\[
+(u_i^\top v_j)^4
+=\sum_{p_1,\ldots,p_4}
+u_{i,p_1}\cdots u_{i,p_4}
+v_{j,p_1}\cdots v_{j,p_4}
+\]
+and factoring the all-pairs average into output-row and input-row averages.
+
+For a nonnegative random variable \(T\), Cauchy–Schwarz gives
+\[
+\mathbb P(T>\tfrac12\mathbb ET)
+\ge \frac{(\mathbb ET)^2}{4\mathbb ET^2}.
+\tag{1.15}
+\]
+Apply this to \(T=G_{ij}^2\) under the empirical weighted probability measure.
+
+With probability tending to one, its second and fourth moments, denoted \(\mu_{2,n},\mu_{4,n}\), satisfy
+\[
+\mu_{2,n}\ge\tfrac34\mu_2,\qquad
+\mu_{4,n}\le2\mu_4,\qquad
+\operatorname{rms}(G)^2\le\tfrac32s^2.
+\]
+Then
+\[
+c_0^2\operatorname{rms}(G)^2
+\le\tfrac38\mu_2\le\tfrac12\mu_{2,n},
+\]
+and the share above this threshold is at least
+\[
+\frac{\mu_{2,n}^2}{4\mu_{4,n}}
+\ge\frac{9\mu_2^2}{128\mu_4}
+>\eta_0.
+\]
+Monotonicity covers all \(c\le c_0\). \(\square\)
+
+Thus **positive weighted second moment plus finite weighted fourth moment already certifies an attained entry share**.
+
+---
+
+## 1(c). Quantitative small-ball estimates
+
+### General transfer theorem: **PROVED with an additional weighted negative moment**
+
+Assume, for every unit \(e\) and every \(\varepsilon>0\),
+\[
+\mathbb P(|U^\top e|\le\varepsilon\mid U\ne0)
+\le C\varepsilon^\theta,
+\qquad C,\theta>0.
+\tag{SB}
+\]
+Sending \(\varepsilon\downarrow0\) shows that \(U\mid U\ne0\) charges no proper hyperplane. Hence (1.8) applies.
+
+Conditioning on \(V=v\ne0\) gives
+\[
+\boxed{
+F(c)-F(0)
+\le(1-p_0)\int_{v\ne0}
+\min\!\left\{1,C\left(\frac{cs}{\|v\|}\right)^\theta\right\}
+\,\omega(dv).
+}
+\tag{1.16}
+\]
+
+For any \(0<\beta\le\theta\), define
+\[
+H_\beta=
+\frac{\mathbb E[X^2\|V\|^{-\beta}\mathbf1_{\{V\ne0\}}]}q.
+\]
+If \(H_\beta<\infty\), then
+\[
+\boxed{
+F(c)-F(0)
+\le
+(1-p_0)C^{\beta/\theta}s^\beta H_\beta\,c^\beta.
+}
+\tag{1.17}
+\]
+Indeed, \(\min(1,Ct^\theta)\le C^{\beta/\theta}t^\beta\). Thus one can take
+\[
+\theta'=\beta,\qquad C'=(1-p_0)C^{\beta/\theta}s^\beta H_\beta.
+\]
+
+An alternative sufficient condition is
+\[
+\omega(0<\|V\|\le r)\le Lr^\alpha\quad(r>0).
+\]
+Splitting (1.16) at
+\[
+r=\left(\frac{C(cs)^\theta}{L}\right)^{1/(\alpha+\theta)}
+\]
+gives
+\[
+\boxed{
+F(c)-F(0)
+\le
+2(1-p_0)L^{\theta/(\alpha+\theta)}
+C^{\alpha/(\alpha+\theta)}
+(cs)^{\alpha\theta/(\alpha+\theta)}.
+}
+\tag{1.18}
+\]
+
+### Tested batch inputs automatically supply a negative moment: **PROVED**
+
+If \(X=a^\top V\), then, for \(0<\beta\le2\),
+\[
+X^2\|V\|^{-\beta}\mathbf1_{\{V\ne0\}}
+\le \|a\|^2\|V\|^{2-\beta}.
+\]
+Consequently, for \(0<\beta<2\),
+\[
+H_\beta
+\le
+\frac{\|a\|^2(\mathbb E\|V\|^2)^{1-\beta/2}}q,
+\tag{1.19}
+\]
+and \(H_2\le\|a\|^2/q\).
+
+In particular, under (SB), a polynomial rate follows from second moments when the tested input is one of the gradient inputs, or a fixed linear combination of them.
+
+### A polynomial rate from (SB) alone for arbitrary tested inputs: **REFUTED**
+
+Take \(P=1\), independent standard Gaussians \(U,Z\), and
+\[
+X=1,\qquad
+V=
+\begin{cases}
+e^{-1/Z^2},&Z\ne0,\\
+0,&Z=0.
+\end{cases}
+\]
+The map defining \(V\) is globally Lipschitz. We have \(s^2=\mathbb EV^2>0\), \(F(0)=0\), and standard Gaussian \(U\) satisfies (SB) with
+\[
+\theta=1,\qquad C=\sqrt{2/\pi}.
+\]
+
+For \(cs\le e^{-1}\), put \(r=[\log(1/(cs))]^{-1/2}\le1\). Then
+\[
+F(c)\ge \mathbb P(|U|\le1)\mathbb P(|Z|\le r)
+\ge
+\frac{2\varphi(1)\mathbb P(|U|\le1)}
+{\sqrt{\log(1/(cs))}},
+\tag{1.20}
+\]
+where \(\varphi\) is the standard Gaussian density. This decreases more slowly than every positive power of \(c\). Thus no \(C'<\infty,\theta'>0\) need exist.
+
+---
+
+## Gaussian activation gates
+
+Use the conditional representation (1.9), and set
+\[
+\lambda=\lambda_{\min}(K_g)>0,\qquad
+a_g=\frac{\sqrt{2/\pi}}{\sqrt\lambda}.
+\]
+For \(d_p=\phi'(\Gamma_p)\), conditional Gaussian density bounds give
+\[
+\mathbb P(|U^\top e|\le\varepsilon\mid\Gamma)
+\le
+\min\left\{1,\frac{a_g\varepsilon}{\|e\odot d\|}\right\}
+\tag{1.21}
+\]
+whenever the denominator is nonzero.
+
+For \(0<\beta\le1\), Jensen's inequality gives the useful dimension-independent estimate
+\[
+\|e\odot d\|^{-\beta}
+=\left(\sum_p e_p^2d_p^2\right)^{-\beta/2}
+\le\sum_p e_p^2|d_p|^{-\beta}.
+\tag{1.22}
+\]
+Thus, when \(U\ne0\) almost surely,
+\[
+\boxed{
+\mathbb P(|U^\top e|\le\varepsilon)
+\le
+a_g^\beta
+\max_p\mathbb E|\phi'(\Gamma_p)|^{-\beta}
+\,\varepsilon^\beta.
+}
+\tag{1.23}
+\]
+
+### ReLU: **REFUTED for \(P\ge2\); PROVED for \(P=1\)**
+
+For \(P\ge2\), choose \(e=e_1\). The event
+\[
+\{\Gamma_1\le0,\ \Gamma_2>0\}
+\]
+has positive probability because \(\Gamma\) has a positive Gaussian density. On this event, \(U_1=0\) and \(U\ne0\) almost surely. Hence
+\[
+\mathbb P(U^\top e_1=0\mid U\ne0)>0,
+\]
+contradicting (SB) for every \(\theta>0\).
+
+For \(P=1\), \(U\ne0\) is, up to a null set, the event \(\Gamma_1>0\). Conditional on each such \(\Gamma_1\), the density bound is uniform. Therefore (SB) holds with
+\[
+\boxed{\theta=1,\qquad C=a_g.}
+\tag{1.24}
+\]
+
+For arbitrary \(P\), the correct replacement is mask-dependent. Let
+\[
+\pi_J=\mathbb P(\{p:\Gamma_p>0\}=J),\qquad J\subseteq[P].
+\]
+Then
+\[
+F(0)=\sum_J\pi_J\,\omega(v_J=0),
+\]
+and (1.21), integrated over each mask, gives
+\[
+\boxed{
+F(c)-F(0)
+\le
+\sum_J\pi_J
+\int_{\|v_J\|>0}
+\min\left\{1,\frac{a_gcs}{\|v_J\|}\right\}\omega(dv).
+}
+\tag{1.25}
+\]
+In particular, a linear rate follows if
+\[
+\sum_J\pi_J
+\int_{\|v_J\|>0}\|v_J\|^{-1}\,\omega(dv)<\infty.
+\]
+This bound retains the subspace atoms produced by partial inactivity.
+
+### Tanh: **PROVED with exponent \(1\)**
+
+Here \(\phi'(t)=\operatorname{sech}^2t>0\), so \(U\ne0\) almost surely. If
+\[
+\Gamma_p\sim N(\mu_p,\sigma_p^2),
+\]
+then
+\[
+\mathbb E|\phi'(\Gamma_p)|^{-1}
+=\mathbb E\cosh^2\Gamma_p
+=\frac{1+e^{2\sigma_p^2}\cosh(2\mu_p)}2.
+\]
+Therefore
+\[
+\boxed{
+\theta=1,\qquad
+C=a_g\max_p
+\frac{1+e^{2\sigma_p^2}\cosh(2\mu_p)}2.
+}
+\tag{1.26}
+\]
+The displayed Gaussian expectation follows directly from
+\(\cosh^2t=(1+\cosh2t)/2\) and the Gaussian moment-generating function.
+
+### Exact GELU: **PROVED with explicit positive exponents**
+
+Here GELU means \(\phi(t)=t\Phi(t)\), the original Gaussian-CDF definition. [arxiv.org](https://arxiv.org/abs/1606.08415?utm_source=chatgpt.com) Thus
+\[
+h(t)=\phi'(t)=\Phi(t)+t\varphi(t).
+\]
+
+Choose
+\[
+0<\beta<\min\left\{1,\frac1{\max_p\sigma_p^2}\right\}.
+\tag{1.27}
+\]
+For example, \(\beta=[2\max(1,\max_p\sigma_p^2)]^{-1}\) works.
+
+Define
+\[
+b_*=\varphi(1)-\Phi(-1)>0
+\]
+and
+\[
+\begin{aligned}
+H_\beta(\mu,\sigma)
+={}&2^\beta+b_*^{-\beta}
++\frac{2^\beta\varphi(1)^{-\beta}}
+{(1-\beta)\sigma\sqrt{2\pi}}\\
+&+(4\pi)^{\beta/2}
+(1-\beta\sigma^2)^{-1/2}
+\exp\!\left(
+\frac{\beta\mu^2}{2(1-\beta\sigma^2)}
+\right).
+\end{aligned}
+\tag{1.28}
+\]
+Then (SB) holds with
+\[
+\boxed{
+\theta=\beta,\qquad
+C=a_g^\beta\max_p H_\beta(\mu_p,\sigma_p).
+}
+\tag{1.29}
+\]
+
+**Proof of the negative-moment bound.** The derivative
+\[
+h'(t)=(2-t^2)\varphi(t)
+\]
+shows, together with the elementary Mills bound
+\(\Phi(-a)<\varphi(a)/a\), that \(h\) has exactly one zero \(z_*\in(-1,0)\).
+
+Partition the line:
+
+1. For \(t\ge0\), \(h(t)\ge1/2\).
+2. For \(-\sqrt2\le t\le-1\), \(|h(t)|\ge b_*\).
+3. For \(-1\le t\le0\),
+   \[
+   |h(t)|\ge\varphi(1)|t-z_*|,
+   \]
+   because \(h'(t)\ge\varphi(1)\). A \(N(\mu,\sigma^2)\) density is at most \(1/(\sigma\sqrt{2\pi})\), and
+   \[
+   \int_{-1}^0|t-z_*|^{-\beta}\,dt
+   \le\frac{2^\beta}{1-\beta}.
+   \]
+4. For \(t\le-\sqrt2\), Mills' bound gives
+   \[
+   |h(t)|\ge(|t|-|t|^{-1})\varphi(t)
+   \ge\frac{\varphi(t)}{\sqrt2}.
+   \]
+   Hence the negative moment on this region is bounded by
+   \[
+   (4\pi)^{\beta/2}\mathbb E e^{\beta\Gamma^2/2}.
+   \]
+   Completing the square gives
+   \[
+   \mathbb E e^{\beta\Gamma^2/2}
+   =(1-\beta\sigma^2)^{-1/2}
+   \exp\!\left(
+   \frac{\beta\mu^2}{2(1-\beta\sigma^2)}
+   \right).
+   \]
+
+Summing proves (1.28), and (1.23) proves (1.29). \(\square\)
+
+The restriction below exponent \(1\) is substantive: for independent standard \(\Gamma,\Gamma'\), the simple zero of \(h\) produces a lower bound of order
+\(\varepsilon\log(1/\varepsilon)\). To see this, take a small fixed interval \(t=\Gamma-z_*>0\), on which \(|h(\Gamma)|\le Mt\), and integrate the positive joint Gaussian density over
+\[
+\varepsilon/M\le t\le d,\qquad
+|\Gamma'|\le\frac{\varepsilon}{Mt}.
+\]
+Its probability is bounded below by a positive constant times
+\(\varepsilon\int_{\varepsilon/M}^d dt/t\). Thus a general linear bound is false.
+
+---
+
+## 1(d). Uniformity in \(P\)
+
+### Covariance nondegeneracy alone: **REFUTED**
+
+Let \(Z,V\) be independent \(N(0,I_P)\) vectors, let \(B_0\) be an independent fair Bernoulli variable, and set \(X=1\),
+\[
+U=a_P(B_0)Z,
+\]
+where
+\[
+a_P(0)=e^{-P},\qquad
+a_P(1)=\sqrt{2-e^{-2P}}.
+\]
+Then
+\[
+A=B=I_P,\qquad s^2=P,\qquad F_P(0)=0.
+\]
+This is permitted by the gate assumption: realize \(B_0\) as the sign of an independent Gaussian. The scalar gate is bounded by \(\sqrt2\) and continuous off a null set.
+
+Put \(a=e^{-P}\), \(c_P=\sqrt a\). Conditional on \(B_0=0\), Chebyshev gives
+\[
+\mathbb P(|U^\top V|>c_P\sqrt P\mid B_0=0)
+\le\frac{a^2P}{aP}=a.
+\]
+Therefore
+\[
+\boxed{F_P(c_P)\ge\tfrac12(1-a),\qquad c_P\downarrow0.}
+\tag{1.30}
+\]
+There is no modulus \(F_P(c)-F_P(0)\le\omega(c)\), with \(\omega(c)\to0\), based only on even exact identity second-moment matrices.
+
+### A dimension-independent Gaussian theorem: **PROVED**
+
+Assume
+\[
+U\sim N(0,A),
+\]
+\(V\) is centered Gaussian, \((V,X)\) is jointly Gaussian, and \(U\) is independent of \((V,X)\). The tested \(X\) may have nonzero mean; constants such as \(X=1\) are allowed. Assume \(q>0\) and
+\[
+a_0I\preceq A\preceq a_1I,\qquad
+b_0I\preceq B\preceq b_1I,
+\]
+with positive bounds independent of \(P\).
+
+For every \(0<\beta<1\),
+\[
+\boxed{
+F(c)\le
+\left[
+\sqrt{\frac2\pi}
+\sqrt{\frac{a_1b_1}{a_0b_0}}
+\right]^\beta
+M_\beta c^\beta,\qquad F(0)=0,
+}
+\tag{1.31}
+\]
+uniformly in \(P\), where
+\[
+M_\beta=\mathbb E|N(0,1)|^{-\beta}
+=2^{-\beta/2}\frac{\Gamma((1-\beta)/2)}{\sqrt\pi}.
+\]
+
+**Proof.** Conditional Gaussian small-ball bounds and
+\(s^2=\operatorname{tr}(AB)\le a_1b_1P\) reduce the claim to
+\[
+\mathbb E_\omega\left(\frac{\sqrt P}{\|V\|}\right)^\beta
+\le b_0^{-\beta/2}M_\beta.
+\tag{1.32}
+\]
+
+Write
+\[
+V=B^{1/2}Z,\qquad X=\mu+h^\top Z+\zeta,
+\]
+where \(Z\sim N(0,I_P)\) and \(\zeta\) is centered Gaussian independent of \(Z\). Put \(d=\mu^2+\mathbb E\zeta^2\), so \(q=\|h\|^2+d\). Radial symmetry and cancellation of odd terms give
+\[
+\begin{aligned}
+\mathbb E_\omega\left(\frac{\sqrt P}{\|V\|}\right)^\beta
+\le b_0^{-\beta/2}\bigg[
+&\frac{\|h\|^2}{q}P^{\beta/2-1}\mathbb E\|Z\|^{2-\beta}\\
+&+\frac d q P^{\beta/2}\mathbb E\|Z\|^{-\beta}
+\bigg].
+\end{aligned}
+\]
+The first radial factor is at most \(1\) by concavity. For the second, Jensen gives
+\[
+\left(P^{-1}\sum_pZ_p^2\right)^{-\beta/2}
+\le P^{-1}\sum_p|Z_p|^{-\beta},
+\]
+so it is at most \(M_\beta\ge1\). This proves (1.32) and the theorem. \(\square\)
+
+More generally, (1.17) gives a uniform bound whenever its constants are uniform; for example, uniform (SB), \(s_P^2/P\le S^2\), and
+\[
+\sup_P\mathbb E_{\omega_P}
+\left[
+\left(\frac{\sqrt P}{\|V\|}\right)^\beta
+\mathbf1_{\{V\ne0\}}
+\right]<\infty
+\]
+suffice.
+
+---
+
+## Growing \(P\): the extension from the stated hypotheses is **REFUTED**
+
+The meaningful triangular-array assertion is
+\[
+F_{n,P(n)}(c)-F_{P(n)}(c)\xrightarrow{\mathbb P}0.
+\]
+It can fail even with \(A_P=B_P=I_P\), independent rows, and continuity at every positive threshold.
+
+Fix \(\gamma>0\). For each \(P\), put
+\[
+\rho_P=(P+1)^{-1/\gamma},
+\]
+choose \(t_P\) with \(\mathbb P(R>t_P)=\rho_P\), \(R\sim N(0,1)\), and define
+\[
+f_P(r)=
+\frac{(r-t_P)_+}{\sqrt{\mathbb E(R-t_P)_+^2}}.
+\]
+Take independent iid row samples with population laws
+\[
+U\sim N(0,I_P),\qquad
+V=f_P(R)Z,\qquad
+X=\sqrt{1+f_P(R)^2},
+\tag{1.33}
+\]
+where \(Z\sim N(0,I_P)\), independent of \(R,U\).
+
+For every fixed \(P\), these maps are pseudo-Lipschitz and all required empirical moment limits hold. Moreover,
+\[
+A_P=B_P=I_P,\qquad q_P=2,\qquad s_P^2=P.
+\]
+
+Set \(N=M=n\) and \(P_n=\lfloor n^\gamma\rfloor\). The event that every sampled \(f_{P_n}(R_j)\) is zero has probability
+\[
+(1-\rho_{P_n})^n\longrightarrow e^{-1}.
+\]
+On that event, \(G=0\), \(x_j=1\), and
+\[
+F_{n,P_n}(c)=1.
+\]
+
+But \(F_P(c)\to1/2\) for every fixed \(c>0\). To prove this, let
+\[
+W_P=\frac{U^\top Z}{\sqrt P}.
+\]
+Then
+\[
+F_P(c)=\frac12\mathbb E\left[
+(1+f_P^2)\mathbf1_{\{|f_PW_P|\le c\}}
+\right].
+\]
+The part without \(f_P^2\) tends to \(1\), since \(f_P=0\) with probability \(1-\rho_P\). By the isotropic case of (1.31), for any \(0<\beta<1\),
+\[
+\mathbb E\left[f_P^2\mathbf1_{\{|f_PW_P|\le c\}}\right]
+\le C_\beta c^\beta\mathbb E f_P^{2-\beta}
+\le C_\beta c^\beta\rho_P^{\beta/2}\longrightarrow0.
+\]
+The last inequality is Hölder, using \(\mathbb Ef_P^2=1\).
+
+Thus the empirical share stays near \(1\) with probability bounded away from zero while its population target tends to \(1/2\).
+
+The missing hypothesis is uniform concentration or uniform integrability. The fixed-\(P\) theorem imposes no uniform bound on these maps' constants or normalized fourth moments.
+
+### A sufficient growing-\(P\) replacement: **PROVED**
+
+Suppose the output rows are iid, the input pairs \((V_j,X_j)\) are iid, and the two samples are independent. Allow arbitrary \(P=P(n)\). Assume
+\[
+\sup_n\frac{\mathbb EX^4}{q_P^2}<\infty,\qquad
+\sup_n\frac{\mathbb E(U^\top V)^4}{s_P^4}<\infty,
+\tag{1.34}
+\]
+and, at the tested \(c>0\),
+\[
+\lim_{\eta\downarrow0}\sup_n
+\frac{\mathbb E\!\left[
+X^2\mathbf1_{\{c(1-\eta)<|U^\top V|/s_P\le c(1+\eta)\}}
+\right]}{q_P}=0.
+\tag{1.35}
+\]
+Then
+\[
+F_{n,P(n)}(c)-F_{P(n)}(c)\xrightarrow{\mathbb P}0.
+\]
+
+**Proof.** For a square-integrable two-sample kernel \(h\),
+\[
+\operatorname{Var}\left(\frac1{NM}\sum_{i,j}h(U_i,R_j)\right)
+\le \mathbb Eh^2\left(\frac1N+\frac1M\right).
+\tag{1.36}
+\]
+Pairs with different output and input indices are independent; bounding covariances of the remaining pairs proves the inequality.
+
+Apply it to \((U^\top V)^2/s_P^2\) and to
+\[
+\frac{X^2}{q_P}
+\mathbf1_{\{|U^\top V|\le c(1\pm\eta)s_P\}}.
+\]
+Apply the ordinary sample-mean variance bound to \(X^2/q_P\). Conditions (1.34) make the errors vanish. The moving-RMS sandwich and (1.35) finish the proof. \(\square\)
+
+This theorem permits any growth rate of \(P\), but its iid and uniform assumptions are additional assumptions, not consequences of the supplied Tensor Program theorem.
+
+---
+
+# 2. Singular-value statements
+
+Let \(\mathcal U_n\in\mathbb R^{N\times P}\) and \(\mathcal V_n\in\mathbb R^{M\times P}\) have rows \(u_i^\top,v_j^\top\). Then
+\[
+G=\mathcal U_n\mathcal V_n^\top.
+\]
+
+Define
+\[
+K=A^{1/2}BA^{1/2},\qquad
+K_n=A_n^{1/2}B_nA_n^{1/2},\qquad
+b=A^{1/2}m.
+\tag{2.1}
+\]
+
+## 2(a). Frobenius and normalized singular-value limits: **PROVED**, with \(s^2>0\) for the normalization
+
+The Frobenius identity (1.2) proves, without a positivity assumption,
+\[
+\boxed{
+\frac{\|G\|_F^2}{NM}\xrightarrow{\mathbb P}\operatorname{tr}(AB).
+}
+\tag{2.2}
+\]
+
+Set
+\[
+L_n=\frac{\mathcal V_n}{\sqrt M}A_n^{1/2}.
+\]
+Then
+\[
+\frac{G^\top G}{NM}=L_nL_n^\top,\qquad
+K_n=L_n^\top L_n.
+\tag{2.3}
+\]
+For \(\lambda>0\), the map
+\[
+w\longmapsto \frac{L_nw}{\sqrt\lambda}
+\]
+is an isometry between the corresponding eigenspaces of \(K_n\) and \(G^\top G/(NM)\), with inverse \(p\mapsto L_n^\top p/\sqrt\lambda\). Thus their positive eigenvalues, with multiplicity, agree.
+
+The PSD square-root map is continuous: for a convergent sequence of PSD matrices, their square roots are bounded, and every subsequential limit is the unique PSD square root of the limiting matrix. Hence \(K_n\to K\) in probability. The min–max characterization gives
+\[
+|\lambda_k(K_n)-\lambda_k(K)|\le\|K_n-K\|_{\rm op}.
+\]
+Therefore, if \(s^2=\operatorname{tr}K>0\),
+\[
+\boxed{
+t_k\ \xrightarrow{\mathbb P}\
+\tau_k=
+\sqrt{\frac{\lambda_k(K)}{\operatorname{tr}K}},
+\qquad 1\le k\le P.
+}
+\tag{2.4}
+\]
+
+**Without \(s^2>0\), a normalized-shape conclusion is false.** For example,
+\[
+G_n=a_n\mathbf1_N\mathbf1_M^\top,\qquad a_n>0,\ a_n\downarrow0,
+\]
+has vanishing normalized Frobenius scale but \(t_1=1\). Assigning zero to the limiting \(0/0\) would give the wrong answer.
+
+---
+
+## 2(b). Tested-input spectral energy: **PROVED**
+
+For each distinct positive eigenvalue \(\lambda\) of \(K\), let \(E_\lambda\) be its orthogonal spectral projector. For \(\delta>0\), define
+\[
+\boxed{
+Q(\delta)=
+\frac1q
+\sum_{\substack{\lambda\in\operatorname{spec}(K)\\
+\lambda\ge\delta^2s^2}}
+\frac{\|E_\lambda b\|^2}{\lambda}.
+}
+\tag{2.5}
+\]
+Equivalently,
+\[
+Q(\delta)=
+\frac1q b^\top K^\dagger
+\mathbf1_{[\delta^2s^2,\infty)}(K)b.
+\tag{2.6}
+\]
+
+Then, at every positive continuity point of \(Q\),
+\[
+\boxed{
+\sum_{k=1}^P
+\frac{\langle p_k,x\rangle^2}{\|x\|^2}
+\mathbf1_{\{t_k\ge\delta\}}
+\xrightarrow{\mathbb P}Q(\delta).
+}
+\tag{2.7}
+\]
+
+### Exact finite-width identity
+
+Put
+\[
+b_n=A_n^{1/2}m_n=L_n^\top\frac{x}{\sqrt M}.
+\]
+If \(w\) is a unit eigenvector of \(K_n\) with eigenvalue \(\lambda>0\), its corresponding right singular vector is \(p=L_nw/\sqrt\lambda\). Thus
+\[
+\frac{\langle p,x\rangle^2}{\|x\|^2}
+=\frac{|\langle w,b_n\rangle|^2}{q_n\lambda}.
+\]
+The left side of (2.7) is therefore exactly
+\[
+\frac1{q_n}
+\sum_{\lambda\ge\delta^2\operatorname{tr}K_n}
+\frac{\|E_{\lambda,n}b_n\|^2}{\lambda}.
+\tag{2.8}
+\]
+
+### Proof of convergence
+
+It suffices to prove the deterministic statement along sequences on which the moments converge; the subsequence characterization then gives convergence in probability.
+
+Along any subsequence, choose ordered orthonormal eigenbases of \(K_n\). Compactness of the orthogonal group gives a further subsequence whose eigenbases converge to an eigenbasis of \(K\).
+
+For eigenvalues different from \(\delta^2s^2\), the indicators in (2.8) are eventually correct. At a threshold eigenvalue \(\lambda=\delta^2s^2>0\), continuity of \(Q\) means exactly
+\[
+E_\lambda b=0.
+\]
+The corresponding numerators tend to zero, while the denominators stay bounded away from zero. Summing the finitely many terms proves (2.7). \(\square\)
+
+No distinct-eigenvalue assumption or rank-stability assumption is needed.
+
+**The restriction \(\delta>0\) matters.** At \(\delta=0\), arbitrary right singular vectors in the nullspace may be included. Even finite-width positive singular directions that vanish in the limit can retain input energy. The displayed limiting moments do not determine those zero-threshold contributions.
+
+---
+
+## 2(c). Exact nondegeneracy and damping consequences
+
+### Moment geometry: **PROVED**
+
+The block moment matrix
+\[
+\begin{pmatrix}B&m\\m^\top&q\end{pmatrix}
+=\mathbb E
+\begin{pmatrix}V\\X\end{pmatrix}
+\begin{pmatrix}V\\X\end{pmatrix}^{\!\top}
+\]
+is PSD. Consequently,
+\[
+m\in\operatorname{range}B,\qquad m^\top B^\dagger m\le q.
+\tag{2.9}
+\]
+For the first claim, \(a\in\ker B\) implies \(a^\top V=0\) almost surely, hence \(a^\top m=0\). For the second, expand
+\(\mathbb E(X-a^\top V)^2\ge0\) at \(a=B^\dagger m\).
+
+Let
+\[
+T=A^{1/2}B^{1/2},\qquad y=B^{\dagger/2}m.
+\]
+Then \(b=Ty\), \(K=TT^\top\), so
+\[
+b\in\operatorname{range}K
+\]
+and, by a singular-value decomposition of \(T\),
+\[
+b^\top K^\dagger b
+=\|\operatorname{Proj}_{\operatorname{range}T^\top}y\|^2
+\le m^\top B^\dagger m\le q.
+\tag{2.10}
+\]
+In particular,
+\[
+0\le Q(\delta)\le Q(0+)
+=\frac{b^\top K^\dagger b}{q}\le1.
+\tag{2.11}
+\]
+
+### Nonzero Frobenius scale: **PROVED**
+
+The necessary and sufficient condition is
+\[
+\boxed{
+\operatorname{tr}(AB)>0
+\iff A^{1/2}B^{1/2}\ne0
+\iff \operatorname{range}B\not\subseteq\ker A.
+}
+\tag{2.12}
+\]
+This follows from
+\(\operatorname{tr}(AB)=\|A^{1/2}B^{1/2}\|_F^2\).
+
+Neither matrix needs to be positive definite.
+
+### Positive tested-input spectral energy: **PROVED**
+
+There exist \(\delta,\eta>0\) such that
+\[
+\mathbb P\left(
+\sum_k\frac{\langle p_k,x\rangle^2}{\|x\|^2}
+\mathbf1_{\{t_k\ge\delta\}}\ge\eta
+\right)\longrightarrow1
+\]
+if and only if
+\[
+\boxed{m^\top A m>0.}
+\tag{2.13}
+\]
+
+Indeed, \(b\in\operatorname{range}K\) implies
+\[
+Q(0+)>0\iff b\ne0\iff m^\top A m>0.
+\]
+If positive, choose \(\delta\) strictly below the smallest positive \(\tau_k\), and use (2.7). Conversely, if \(b=0\), every positive continuity threshold has zero limiting energy. Any other positive threshold is bounded above by a slightly smaller continuity threshold, so cannot carry an eventual positive share.
+
+At a **specified** positive continuity threshold, the exact criterion is
+\[
+\boxed{
+\mathbf1_{[\delta^2s^2,\infty)}(K)b\ne0.
+}
+\tag{2.14}
+\]
+
+Even \(A,B\succ0\) are insufficient for an arbitrary tested input: \(m\) can be zero. For example, take independent standard Gaussian \(U,V,X\) with \(P=1\). Then \(A=B=q=1\), but \(m=0\).
+
+### Training-input strengthening: **PROVED**
+
+If \(A^{1/2}\) is injective on \(\operatorname{range}B\)—in particular, if \(A\succ0\)—then
+\[
+\operatorname{range}T^\top=\operatorname{range}B^{1/2},
+\]
+so equality holds in the first inequality of (2.10):
+\[
+\boxed{Q(0+)=\frac{m^\top B^\dagger m}{q}.}
+\tag{2.15}
+\]
+
+For \(X=V_p\),
+\[
+m=Be_p,\qquad q=B_{pp}.
+\]
+Hence, if \(q>0\) and the injectivity condition holds,
+\[
+Q(0+)=1.
+\]
+Since \(P\) is fixed, this gives \(Q(\delta)=1\) for all sufficiently small positive \(\delta\).
+
+Without injectivity, the exact positivity condition for that training input is
+\[
+e_p^\top BABe_p>0.
+\tag{2.16}
+\]
+
+### Frobenius damping floor: **PROVED with positive damping at a specified deterministic scale**
+
+Make “the scale of the entries” precise by choosing a deterministic \(a_n>0\). In the displayed setting, \(a_n=1\); more generally apply the preceding results to a physical gradient \(\mathcal G_n=a_nG_n\).
+
+Let
+\[
+\varepsilon_n=\widetilde\varepsilon\,a_n\sqrt{NM},
+\qquad \widetilde\varepsilon>0.
+\]
+Then
+\[
+\boxed{
+\frac{\|\mathcal G_n\|_F}
+{\|\mathcal G_n\|_F+\varepsilon_n}
+\xrightarrow{\mathbb P}
+\rho:=\frac{s}{s+\widetilde\varepsilon}.
+}
+\tag{2.17}
+\]
+Therefore a positive deterministic floor holds with probability tending to one **iff** \(s>0\).
+
+An explicit choice when \(s>0\) is
+\[
+\boxed{v_0=\frac{s}{s+2\widetilde\varepsilon},}
+\tag{2.18}
+\]
+because the empirical normalized Frobenius norm is at least \(s/2\) with probability tending to one.
+
+Two qualifications are necessary:
+
+- **Zero damping:** for an individual choice \(\widetilde\varepsilon=0\), the converse is false. The ratio is \(1\) whenever the finite-width gradient is nonzero, even if its limiting scale vanishes.
+- **Quantifiers:** \(v_0\) depends on the fixed damping constant. No positive floor is uniform over arbitrarily large \(\widetilde\varepsilon\).
+
+If damping is instead defined using the *actual random RMS*, the ratio can become an algebraic constant; that is a different statement from a floor at a specified predicted entry scale.
+
+### Damped singular-value bands: **PROVED**
+
+Define
+\[
+\widehat t_k=\frac{s_k}{\|G\|_F+\widetilde\varepsilon\sqrt{NM}}.
+\]
+For \(s>0\),
+\[
+\widehat t_k=\rho_n t_k,\qquad \rho_n\xrightarrow{\mathbb P}\rho.
+\]
+Thus the tested-input energy above a damped threshold \(\delta>0\) converges to
+\[
+\boxed{Q(\delta/\rho)}
+\tag{2.19}
+\]
+at its continuity points. Existence of some positive attained damped band is still exactly \(m^\top A m>0\).
+
+---
+
+## 2(d). Growing-\(P\) rank fractions
+
+### A condition-number assumption on \(B\) alone: **REFUTED**
+
+Take
+\[
+B=I_P,\qquad
+A=\operatorname{diag}(1,P^{-3},\ldots,P^{-3}).
+\]
+Both are positive definite and \(B\) has condition number \(1\). Nevertheless,
+\[
+\tau_1^2=\frac1{1+(P-1)P^{-3}},
+\qquad
+\tau_k^2=\frac{P^{-3}}{1+(P-1)P^{-3}},\quad k\ge2.
+\]
+For every fixed \(\delta>0\), exactly one singular ratio is at least
+\(\delta/\sqrt P\) for all sufficiently large \(P\). The fraction is \(1/P\to0\).
+
+This already fails at the population spectrum. It can be realized with Gaussian row laws; choosing width sufficiently large for each \(P\) gives a growing sequence satisfying any prescribed bound \(P\le n^\gamma\).
+
+There is also the elementary obstruction
+\[
+\frac{\operatorname{rank}G}{P}
+\le\frac{\min(N,M)}P,
+\]
+which tends to zero if \(P\gg n\).
+
+### Deterministic sufficient replacements: **PROVED**
+
+If both empirical Grams are positive definite, then
+\[
+\lambda_{\min}(K_n)
+\ge\lambda_{\min}(A_n)\lambda_{\min}(B_n),
+\]
+while
+\[
+\operatorname{tr}K_n
+\le P\lambda_{\max}(A_n)\lambda_{\max}(B_n).
+\]
+Therefore
+\[
+\boxed{
+\min_k t_k
+\ge\frac1{\sqrt{P\,\kappa(A_n)\kappa(B_n)}}.
+}
+\tag{2.20}
+\]
+Uniformly bounded condition numbers of both empirical Grams put **all** \(P\) singular values above a suitable constant times \(P^{-1/2}\).
+
+A weaker condition sufficient for a positive fraction is
+\[
+\lambda_{\max}(K_n)\le L\,\frac{\operatorname{tr}K_n}{P}.
+\tag{2.21}
+\]
+For \(0<\delta<1\), let \(r\) count the \(t_k\ge\delta/\sqrt P\). Splitting the trace between the two sets gives
+\[
+\operatorname{tr}K_n
+\le rL\frac{\operatorname{tr}K_n}{P}
++(P-r)\delta^2\frac{\operatorname{tr}K_n}{P}.
+\]
+Thus
+\[
+\boxed{\frac rP\ge\frac{1-\delta^2}{L-\delta^2}.}
+\tag{2.22}
+\]
+This allows zero eigenvalues and does not require a lower bound on the smallest eigenvalue.
+
+### An explicit Gaussian growing-\(P\) theorem: **PROVED under additional iid row assumptions**
+
+Suppose the rows of \(\mathcal U_n\) are iid \(N(0,A)\), and those of \(\mathcal V_n\) are iid \(N(0,B)\), with \(A,B\succ0\). Independence between the two arrays is unnecessary for this claim.
+
+For \(0<\epsilon<1\),
+\[
+\begin{aligned}
+\mathbb P\big[&
+(1-\epsilon)A\preceq A_n\preceq(1+\epsilon)A,\\
+&(1-\epsilon)B\preceq B_n\preceq(1+\epsilon)B
+\big]
+\ge
+1-4\exp\!\left(
+P\log9-\frac{\min(N,M)\epsilon^2}{32}
+\right).
+\end{aligned}
+\tag{2.23}
+\]
+
+**Proof.** Whiten each sample. For a fixed unit vector, its empirical quadratic form is \(\chi_N^2/N\). The moment-generating function
+\[
+\mathbb E e^{t\chi_N^2}=(1-2t)^{-N/2}
+\]
+and Chernoff's inequality give, for \(0<a<1\),
+\[
+\mathbb P(|\chi_N^2/N-1|>a)\le2e^{-Na^2/8}.
+\]
+A \(1/4\)-net of the unit sphere has at most \(9^P\) points, by the usual disjoint-ball volume argument. For a symmetric matrix, its operator norm is at most twice the maximum absolute quadratic form on this net: approximate a maximizing unit vector and bound the error by \(2(1/4)\) times the operator norm. Use \(a=\epsilon/2\) and union-bound over the net and the two arrays. \(\square\)
+
+On this event, (2.20) yields
+\[
+\boxed{
+\min_k t_k
+\ge
+\frac{1-\epsilon}{1+\epsilon}
+\frac1{\sqrt{P\,\kappa(A)\kappa(B)}}.
+}
+\tag{2.24}
+\]
+In particular, \(P=o(n)\), together with bounded condition numbers of both population matrices, suffices in this iid Gaussian model. The fixed-\(P\) Tensor Program theorem alone does not supply (2.23).
+
+### What the stated “rank window” actually guarantees
+
+If the finite-width rank is \(r\), then
+\[
+\sum_{k=1}^r t_k^2=1
+\quad\Longrightarrow\quad
+\max_k t_k\ge r^{-1/2}.
+\]
+A damping floor \(\rho_n\ge v_0\) therefore gives
+\[
+\max_k\widehat t_k\ge v_0/\sqrt r.
+\]
+Thus
+\[
+r\le v_0^2\delta^{-2}
+\]
+guarantees **at least one** damped singular value above \(\delta\). It does not guarantee a positive fraction, and it does not place tested-input energy on that singular direction.
+
+If the condition number of the positive spectrum of \(K_n\) is at most \(\kappa\), then every positive damped singular ratio satisfies
+\[
+\widehat t_k\ge\frac{v_0}{\sqrt{\kappa r}}.
+\]
+A sufficient full-band window is then
+\[
+\boxed{r\le\frac{v_0^2}{\kappa\delta^2},}
+\tag{2.25}
+\]
+together with the tested-input energy condition.
+
+---
+
+# 3. What these results discharge at step one
+
+The mathematical premises can be made explicit as follows.
+
+### Entrywise Adam/sign attainment
+
+The checked condition is
+\[
+\boxed{\operatorname{tr}(AB_X)>0.}
+\]
+The limiting available share is \(1-F(0)\), including the ReLU orthant/mask contribution. The explicit moment certificate (1.14) supplies a positive threshold and share without requiring a polynomial small-ball estimate.
+
+For example, consider the first-step entrywise map
+\[
+D_{ij}=\frac{G_{ij}}{|G_{ij}|+\varepsilon_{\rm entry}},
+\qquad
+\varepsilon_{\rm entry}\le d\,\operatorname{rms}(G).
+\]
+If \(1-F_n(c)\ge\eta\), then
+\[
+\boxed{
+\frac{\sum_{i,j}x_j^2D_{ij}^2}{N\|x\|^2}
+\ge
+\eta\left(\frac{c}{c+d}\right)^2.
+}
+\tag{3.1}
+\]
+This follows term by term on the entries above the threshold. Sign updates have magnitude one on those entries.
+
+This certifies an **entrywise weighted magnitude premise**. A lower bound on a coherent sum such as \(Dx\) requires a separate noncancellation statement.
+
+### Frobenius normalization floor
+
+The checked condition is
+\[
+\boxed{\operatorname{tr}(AB)>0,}
+\]
+with damping specified at a deterministic entry scale and with the zero-damping qualification above.
+
+### Muon or Newton–Schulz spectral attainment on the tested input
+
+The checked condition for some positive band is
+\[
+\boxed{m^\top A m>0.}
+\]
+For a particular branch threshold, use the explicit projector expression (2.5) or its damped version (2.19).
+
+Indeed, if a spectral update has the form
+\[
+H=\sum_k f(\widehat t_k)\,\ell_kp_k^\top
+\]
+and \(|f(t)|\ge a_0\) on \(t\ge\delta\), orthogonality of the left singular vectors gives
+\[
+\frac{\|Hx\|^2}{\|x\|^2}
+\ge
+a_0^2
+\sum_k\frac{\langle p_k,x\rangle^2}{\|x\|^2}
+\mathbf1_{\{\widehat t_k\ge\delta\}}.
+\tag{3.2}
+\]
+Thus the spectral energy theorem directly gives attainment for such a branch.
+
+These conditions have the implication chain
+\[
+m^\top A m>0
+\ \Longrightarrow\
+\operatorname{tr}(AB_X)>0
+\ \Longrightarrow\
+\operatorname{tr}(AB)>0,
+\]
+while both converses fail. The first implication follows from
+\[
+\|A^{1/2}\mathbb E[VX]\|^2
+\le\mathbb E\|A^{1/2}VX\|^2;
+\]
+the second follows because zero unweighted gradient energy forces \(U^\top V=0\) almost surely.
+
+That separation is essential: **a nonzero first-step gradient proves a Frobenius floor, but attainment on a specified input needs the corresponding input-overlap condition.**

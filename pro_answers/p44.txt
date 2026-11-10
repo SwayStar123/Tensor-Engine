@@ -1,0 +1,1219 @@
+**The sign model admits a matching operator-norm theorem with no logarithmic loss.** The controlling quantity is the best coherent **linear combination of the positions**, which can be much better aligned than every original position separately.
+
+Write \(n=f_i\), \(m=f_o\). Under the stated Gaussian sign model, with a nonzero bilinear form, I prove below that
+\[
+\boxed{
+\|\operatorname{sign}(G)\|_{\mathrm{op}}
+\asymp
+\sqrt{\frac{mn}{P_*}}+\sqrt m+\sqrt n,
+}
+\]
+uniformly over the dimensions, aspect ratios, and covariance matrices. The constants are universal, and the probability of failure decreases exponentially in \(\min(m,n)\). Thus
+\[
+\boxed{
+\|\operatorname{sign}(G)\|_{\mathrm{RMS}\to\mathrm{RMS}}
+\asymp
+\max\!\left\{
+\frac n{\sqrt{P_*}},
+\sqrt n\left(1+\sqrt{\frac nm}\right)
+\right\}.
+}
+\]
+
+Here is the status of the requested parts.
+
+| Part | Status |
+|---|---|
+| 1. Aligned and flat | **PROVED**, exactly and deterministically. |
+| 2. Independent | **PROVED** for Gaussian draws followed by RMS normalization, and for the literal iid/exact-normalization case, which forces Rademacher entries. The broader variance-only iid interpretation is **REFUTED**. |
+| 3(a). Fixed \(P\) | **PROVED**: exact kernel-operator limit, explicit isotropic answer, and an exact characterization of maximizing directions. |
+| 3(b). Best coherence | **PROVED** with the precise definition of \(P_*\) below. Replacing \(P_*\) by an arbitrary tested position’s \(P_{\mathrm{eff}}\) is **REFUTED**. |
+| 3(c). Growing \(P\) | **PROVED**, including \(P\asymp n\), without log factors. |
+| 4. Block | **PROVED** for the displayed \(J\). Treating the omitted activation-derivative change as higher order is **REFUTED**. A full-Jacobian sufficient condition is given below. |
+
+The sign results require the Gaussian factor model itself. They do not establish that this model continues to describe actual gradients after training.
+
+---
+
+## 1. Aligned and flat — PROVED
+
+Assume \(m,n\ge1\), and let the singular values of \(A\) be
+\(\sigma_1\ge\sigma_2\ge\cdots\). Exact entry RMS normalization gives
+\[
+\sum_j\sigma_j^2=\|A\|_F^2=mn.
+\]
+Therefore
+\[
+\|A\|_{\mathrm{RMS}\to\mathrm{RMS}}
+=\sqrt{\frac nm}\,\sigma_1
+\le \sqrt{\frac nm}\sqrt{mn}
+=n.
+\]
+Equality holds exactly when \(\sigma_j=0\) for every \(j\ge2\), equivalently when \(A\) has rank one.
+
+For a flat update with \(r\ge1\) equal nonzero singular values \(s\),
+\[
+rs^2=mn,
+\]
+so
+\[
+\boxed{\|A\|_{\mathrm{RMS}\to\mathrm{RMS}}=\frac n{\sqrt r}.}
+\]
+
+A useful complementary bound is
+\[
+\boxed{
+\|A\|_{\mathrm{op}}\ge\sqrt{\max(m,n)},\qquad
+\|A\|_{\mathrm{RMS}\to\mathrm{RMS}}
+\ge\max\!\left(\sqrt n,\frac n{\sqrt m}\right).
+}
+\tag{1}
+\]
+Indeed, \(\|A\|_F^2\le\operatorname{rank}(A)\|A\|_{\mathrm{op}}^2\), and
+\(\operatorname{rank}(A)\le\min(m,n)\).
+
+Thus the fan-ratio obstruction is present for **every** exactly normalized matrix.
+
+---
+
+## 2. Independent updates
+
+### 2.1 Gaussian version — PROVED, with uniform exponential tails
+
+Let \(G\in\mathbb R^{m\times n}\) have iid \(N(0,1)\) entries, and set
+\[
+s=\sqrt m+\sqrt n.
+\]
+For every \(m,n\ge1\) and \(t\ge0\),
+\[
+\boxed{
+\Pr\{s-3-t\le\|G\|_{\mathrm{op}}\le s+t\}
+\ge1-2e^{-t^2/2}.
+}
+\tag{2}
+\]
+
+Here and below, a negative lower endpoint is harmless.
+
+#### Proof
+
+Gaussian comparison gives
+\[
+\mathbb E\|G\|_{\mathrm{op}}\le\sqrt m+\sqrt n.
+\]
+For completeness, compare the Gaussian processes
+\[
+X_{u,v}=u^\top Gv,\qquad Y_{u,v}=g^\top u+h^\top v
+\]
+on the product of unit spheres. The increment variance of \(Y\) minus that of \(X\) is
+\[
+2(1-\langle u,u'\rangle)(1-\langle v,v'\rangle)\ge0,
+\]
+so the Sudakov–Fernique inequality gives the claimed expectation bound. Gaussian concentration applies because spectral norm is \(1\)-Lipschitz in Frobenius norm. These are the standard Gaussian norm comparison and concentration results. [webapps.math.uci.edu](https://webapps.math.uci.edu/~rvershyn/papers/HDP-book/HDP-2.pdf?utm_source=chatgpt.com)
+
+Here is an explicit lower expectation bound. Assume \(m\ge n\). Successive Gaussian Householder reductions give a bidiagonal matrix with the same singular values, diagonal entries
+\(\chi_{m-i+1}\), and superdiagonal entries \(\chi_{n-i}\). Rotational invariance leaves a fresh Gaussian submatrix at each reduction. This is the usual Gaussian bidiagonalization. [math.mit.edu](https://math.mit.edu/~edelman/publications/eigenvalues_and_condition_numbers.pdf?utm_source=chatgpt.com)
+
+For \(d>1\), integration by parts and Cauchy–Schwarz give
+\[
+\mathbb E\chi_d=(d-1)\mathbb E\chi_d^{-1}
+\quad\Longrightarrow\quad
+\mathbb E\chi_d\ge\sqrt{d-1}.
+\]
+The \(d=1\) inequality is immediate.
+
+Put \(k=\lfloor\sqrt n\rfloor\). Test the bidiagonal matrix with vectors whose first \(k\) entries are \(1/\sqrt k\) and whose remaining entries vanish:
+\[
+\mathbb E\|G\|
+\ge \sqrt{m-k}+\left(1-\frac1k\right)\sqrt{n-k}.
+\]
+Writing \(q=\sqrt n/k\in[1,2)\), its gap from \(s\) is at most
+\[
+\frac{k}{\sqrt m}+\frac{k}{\sqrt n}+\frac{\sqrt n}{k}
+\le\frac2q+q\le3.
+\]
+Hence
+\[
+s-3\le\mathbb E\|G\|\le s.
+\]
+Gaussian concentration around the mean now proves (2). ∎
+
+To enforce **exact** entry RMS one, define
+\[
+U=\frac{\sqrt{mn}}{\|G\|_F}G.
+\]
+The chi-square moment-generating function gives, for \(0<\delta<1\),
+\[
+\Pr\left\{\left|\frac{\|G\|_F}{\sqrt{mn}}-1\right|>\delta\right\}
+\le2e^{-mn\delta^2/8}.
+\]
+Combining this with (2),
+\[
+\boxed{
+\Pr\left\{
+\frac{s-3-t}{1+\delta}\le\|U\|_{\mathrm{op}}
+\le\frac{s+t}{1-\delta}
+\right\}
+\ge1-2e^{-t^2/2}-2e^{-mn\delta^2/8}.
+}
+\tag{3}
+\]
+
+For example, if \(0<\varepsilon\le1\) and \(s\ge12/\varepsilon\), choose
+\(t=\varepsilon s/4\) and \(\delta=\varepsilon/4\). Then
+\[
+\boxed{
+\Pr\left\{
+\left|\frac{\|U\|_{\mathrm{op}}}{\sqrt m+\sqrt n}-1\right|>\varepsilon
+\right\}
+\le
+2e^{-\varepsilon^2(\sqrt m+\sqrt n)^2/32}
++
+2e^{-\varepsilon^2mn/128}.
+}
+\tag{4}
+\]
+
+This is uniform over aspect ratios. Consequently,
+\[
+\boxed{
+\|U\|_{\mathrm{RMS}\to\mathrm{RMS}}
+=
+\left(1+\sqrt{\frac nm}\right)\sqrt n\,(1+o_{\mathbb P}(1)).
+}
+\tag{5}
+\]
+Its ratio to the engine gain \(\sqrt n\) is bounded precisely when \(n=O(m)\).
+
+### 2.2 Exact normalization and iid entries: a necessary distinction
+
+If the entries are genuinely iid, mean zero, variance one, **and**
+\[
+\sum_{i,j}U_{ij}^2=mn\quad\text{almost surely},
+\]
+then they must be Rademacher.
+
+Indeed, \(U_{ij}^2\le mn\), so these squares have finite variance. Independence gives
+\[
+0=\operatorname{Var}\!\left(\sum_{i,j}U_{ij}^2\right)
+=mn\,\operatorname{Var}(U_{11}^2).
+\]
+Thus \(U_{11}^2=1\) almost surely, and mean zero forces probabilities \(1/2,1/2\) for the two signs.
+
+The sharp asymptotic (5) also holds for this literal Rademacher case. Here are details covering arbitrary aspect ratios.
+
+Let \(R\) be Rademacher, \(d=\min(m,n)\), and \(s=\sqrt m+\sqrt n\). Expanding trace powers and comparing entry moments with a Gaussian matrix gives
+\[
+\mathbb E\|R\|^{2p}
+\le d\,\mathbb E\|G\|^{2p}
+\le d\left(s+\sqrt{2p}\right)^{2p}.
+\tag{6}
+\]
+Use the smaller Gram matrix for the trace. Every monomial in its expansion has positive coefficient; odd moments vanish, and Gaussian even moments dominate Rademacher even moments. The last inequality follows by integrating the Gaussian upper tail in (2) and applying Minkowski.
+
+Taking \(p=\lceil\log^2(s+e)\rceil\), Markov’s inequality proves
+\[
+\Pr\{\|R\|>(1+\varepsilon)s\}\longrightarrow0
+\]
+uniformly as \(s\to\infty\). If the aspect ratio tends to zero or infinity, the deterministic lower bound \(\sqrt{\max(m,n)}\) is asymptotically \(s\). For aspect ratios tending to a positive finite limit, the classical iid spectral-edge theorem applies: mean zero, variance one, and finite fourth moment imply the largest sample-covariance eigenvalue converges to \((1+\sqrt y)^2\). [doi.org](https://doi.org/10.1214/aop/1176989118?utm_source=chatgpt.com) Subsequence extraction covers all aspect ratios.
+
+There is also a uniform exponential version. Convex concentration on the Rademacher cube gives, for a median \(M_{m,n}\),
+\[
+\Pr\{|\|R\|-M_{m,n}|>t\}\le4e^{-t^2/16}.
+\]
+This is Talagrand’s convex-Lipschitz inequality, with the constant adjusted from the \(\{0,1\}\) cube to the \(\{-1,1\}\) cube. [arxiv.org](https://arxiv.org/abs/math/9201208?utm_source=chatgpt.com) Since \(M_{m,n}/s\to1\) uniformly, for every \(\varepsilon>0\), all sufficiently large \(m,n\) satisfy
+\[
+\Pr\left\{\left|\frac{\|R\|}{s}-1\right|>\varepsilon\right\}
+\le4e^{-\varepsilon^2s^2/64}.
+\tag{7}
+\]
+The dimension threshold depends on \(\varepsilon\); the tail constants do not depend on dimensions.
+
+### 2.3 Variance-only iid draws followed by normalization — REFUTED
+
+Mean zero and variance one alone are insufficient under the usual convention “draw iid entries, then normalize their realized RMS.”
+
+Let
+\[
+X=\frac{\epsilon Y}{\sqrt3},
+\qquad
+\Pr(Y>t)=t^{-3}\quad(t\ge1),
+\]
+where \(\epsilon\) is an independent random sign. Then
+\(\mathbb EX=0\) and \(\mathbb EX^2=1\).
+
+For an \(n\times n\) iid matrix \(B_n\), every fixed \(K>0\) satisfies
+\[
+\Pr\left\{\max_{i,j}|B_{ij}|\le K\sqrt n\right\}
+\le
+\exp\!\left[-3^{-3/2}K^{-3}n^{1/2}\right]\to0.
+\]
+Therefore \(\|B_n\|_{\mathrm{op}}/\sqrt n\to\infty\) in probability. But
+\(\|B_n\|_F/n\to1\), so the exactly normalized matrix
+\[
+U_n=\frac{nB_n}{\|B_n\|_F}
+\]
+still has \(\|U_n\|_{\mathrm{op}}/\sqrt n\to\infty\).
+
+After this normalization its entries are no longer independent. That is why this is a counterexample to the variance-only **draw-and-normalize** interpretation, rather than to the literal Rademacher class.
+
+---
+
+## 3. Sign updates
+
+### 3.1 Precise definitions and the relevant effective rank
+
+Write
+\[
+a_i=\Sigma_a^{1/2}g_i,\qquad
+b_j=\Sigma_b^{1/2}h_j,
+\qquad
+C=\Sigma_a^{1/2}\Sigma_b^{1/2},
+\]
+where the \(g_i,h_j\) are independent standard Gaussian vectors. Then
+\[
+S_{ij}:=\operatorname{sign}(G_{ij})
+=\operatorname{sign}(g_i^\top Ch_j).
+\]
+
+Assume \(C\ne0\). Otherwise \(S=0\), which cannot have entry RMS one. Under this assumption every entry of \(S\) is \(\pm1\) almost surely.
+
+Define
+\[
+M=C^\top C,\qquad
+u(g)=\frac{C^\top g}{\|C^\top g\|},\qquad
+Q=\mathbb E[u(g)u(g)^\top],
+\qquad
+\theta=\|Q\|_{\mathrm{op}}.
+\]
+The nonzero eigenvalues of \(M\) are also those of
+\(\Sigma_a^{1/2}\Sigma_b\Sigma_a^{1/2}\), the matrix in your question.
+
+For a standardized linear input \(x_v(h)=v^\top h\), \(\|v\|=1\), Gaussian regression gives
+\[
+\mathbb E_h[x_v(h)\operatorname{sign}(g^\top Ch)]
+=\sqrt{\frac2\pi}\,v^\top u(g).
+\]
+Therefore its row-averaged squared coherence is exactly
+\[
+\mathbb E_g\left[
+\mathbb E_h[x_v(h)\operatorname{sign}(g^\top Ch)]^2
+\right]
+=\frac2\pi\,v^\top Qv.
+\tag{8}
+\]
+
+I use the regression-fraction convention
+\[
+\boxed{
+P_{\mathrm{eff}}(v)=\frac1{v^\top Qv},
+\qquad
+P_*=\frac1{\theta}.
+}
+\tag{9}
+\]
+A zero denominator means \(+\infty\). If “coherent fraction” includes the Gaussian factor \(2/\pi\), its inverse is instead \((\pi/2)P_{\mathrm{eff}}\).
+
+The optimization defining \(P_*\) is over deterministic linear combinations of positions. Allowing arbitrary \(L^2\) functions would produce a different, essentially operator-norm-based definition.
+
+For an original input \(t^\top b\), its whitened direction is
+\[
+v=\frac{\Sigma_b^{1/2}t}{\sqrt{t^\top\Sigma_b t}},
+\]
+provided its variance is nonzero.
+
+#### Lemma 3.1 — PROVED: \(P_*\) differs from spectral effective rank by at most two
+
+Let
+\[
+r_{\mathrm{eff}}=\frac{\operatorname{tr}M}{\|M\|_{\mathrm{op}}},
+\qquad q=\operatorname{rank}M.
+\]
+Then
+\[
+\boxed{
+r_{\mathrm{eff}}\le P_*
+\le\min\{q,r_{\mathrm{eff}}+2\}.
+}
+\tag{10}
+\]
+
+**Proof.** Diagonalize \(M\), with \(\lambda_1\ge\cdots\ge\lambda_q>0\). Sign symmetry makes \(Q\) diagonal, with
+\[
+q_i=\mathbb E\frac{\lambda_i Z_i^2}{\sum_j\lambda_jZ_j^2}.
+\]
+Laplace integration gives
+\[
+q_i=
+\int_0^\infty
+\frac{\lambda_i}{1+2t\lambda_i}
+\prod_j(1+2t\lambda_j)^{-1/2}\,dt.
+\tag{11}
+\]
+The integrand shows that \(q_i\) is ordered with \(\lambda_i\), while \(q_i/\lambda_i\) has the opposite ordering. Since \(\sum_iq_i=1\),
+\[
+\theta=q_1\le\frac{\lambda_1}{\sum_i\lambda_i}
+=\frac1{r_{\mathrm{eff}}}.
+\]
+Writing \(D=\sum_i\lambda_iZ_i^2\), Cauchy–Schwarz gives
+\[
+1=(\mathbb EZ_1^2)^2
+\le
+\mathbb E\frac{Z_1^2}{D}\,
+\mathbb E[Z_1^2D]
+=
+\frac{q_1}{\lambda_1}
+\left(\operatorname{tr}M+2\lambda_1\right).
+\]
+Hence \(\theta\ge1/(r_{\mathrm{eff}}+2)\). Finally, \(\operatorname{tr}Q=1\) and \(\operatorname{rank}Q=q\) imply \(\theta\ge1/q\). ∎
+
+In particular, the best **linear** input direction is a principal eigenvector of \(M\).
+
+The participation ratio
+\[
+\frac{(\operatorname{tr}M)^2}{\operatorname{tr}(M^2)}
+\]
+is not interchangeable with \(r_{\mathrm{eff}}\). For eigenvalues
+\[
+1,\underbrace{P^{-1/2},\ldots,P^{-1/2}}_{P-1},
+\]
+the former is of order \(P\), while \(r_{\mathrm{eff}}\) is of order \(\sqrt P\). Using the participation ratio would underestimate the coherent operator scale by order \(P^{1/4}\).
+
+---
+
+### 3.2 Part (a): fixed \(P\) — PROVED
+
+For this limit, keep the covariance matrices fixed. Define the integral operator
+\[
+(Tf)(g)=\mathbb E_h[\operatorname{sign}(g^\top Ch)f(h)]
+\]
+between the corresponding Gaussian \(L^2\) spaces. Then
+\[
+\boxed{
+\frac{\|S\|_{\mathrm{op}}}{\sqrt{mn}}
+\xrightarrow{\mathbb P}\tau,
+\qquad \tau=\|T\|.
+}
+\tag{12}
+\]
+Only \(m,n\to\infty\) is needed; a fixed aspect ratio is unnecessary.
+
+#### Proof of the sampled-kernel limit
+
+Approximate the bounded kernel \(k(g,h)=\operatorname{sign}(g^\top Ch)\) in \(L^2\) by
+\[
+k_N(g,h)=\sum_{\ell=1}^N\phi_\ell(g)\psi_\ell(h).
+\]
+For fixed \(N\), the singular values of its normalized sampled matrix converge to those of its integral operator: the two finite empirical Gram matrices converge by the law of large numbers.
+
+For the residual sampled matrix \(R\),
+\[
+\mathbb E\frac{\|R\|_F^2}{mn}
+=\|k-k_N\|_{L^2}^2.
+\]
+Thus
+\[
+\Pr\left\{\frac{\|R\|_{\mathrm{op}}}{\sqrt{mn}}>\varepsilon\right\}
+\le\frac{\|k-k_N\|_{L^2}^2}{\varepsilon^2}.
+\]
+Also \(\|T-T_N\|\le\|k-k_N\|_{L^2}\). Take \(m,n\to\infty\), then \(N\to\infty\). ∎
+
+#### Lemma 3.2 — PROVED: population operator norm versus best linear coherence
+
+The exact dimension-independent sandwich is
+\[
+\boxed{
+\frac2\pi\,\theta\le\tau^2\le\theta.
+}
+\tag{13}
+\]
+Equivalently,
+\[
+\boxed{
+\sqrt{\frac2\pi}\frac1{\sqrt{P_*}}
+\le\tau\le\frac1{\sqrt{P_*}}.
+}
+\tag{14}
+\]
+
+**Proof.** For unit vectors \(u,v\), Gaussian rotational symmetry gives
+\[
+\mathbb E_h[\operatorname{sign}(u^\top h)\operatorname{sign}(v^\top h)]
+=\frac2\pi\arcsin(u^\top v).
+\tag{15}
+\]
+Indeed, if their angle is \(\alpha\), the signs disagree on an angular fraction \(\alpha/\pi\).
+
+Consequently \(TT^*\) has kernel
+\[
+\frac2\pi\arcsin(u(g)^\top u(g')).
+\]
+Expand
+\[
+\frac2\pi\arcsin t
+=\sum_{k=0}^\infty c_k t^{2k+1},
+\quad
+c_k=\frac2\pi\frac{\binom{2k}{k}}{4^k(2k+1)}.
+\]
+All coefficients are nonnegative, \(\sum_kc_k=1\), and \(c_0=2/\pi\).
+
+For every integer \(r\ge1\), the power kernel
+\((u^\top v)^r\) is positive semidefinite. Its norm equals that of its feature covariance
+\[
+M_r=\mathbb E[(uu^\top)^{\otimes r}].
+\]
+Since \(uu^\top\preceq I\),
+\[
+M_r\preceq Q\otimes I^{\otimes(r-1)},
+\]
+so \(\|M_r\|\le\theta\). Summing the series proves the upper bound. Retaining its first positive-semidefinite term proves the lower bound. ∎
+
+Combining (10) and (14),
+\[
+\sqrt{\frac2\pi}\frac1{\sqrt{r_{\mathrm{eff}}+2}}
+\le\tau\le\frac1{\sqrt{r_{\mathrm{eff}}}}.
+\tag{16}
+\]
+
+#### Exact isotropic answer and maximizing directions
+
+If the nonzero singular values of \(C\) are equal, with active rank \(q\), then
+\[
+\boxed{
+\tau=\alpha_q
+:=\frac{\Gamma(q/2)}{\sqrt\pi\,\Gamma((q+1)/2)}.
+}
+\tag{17}
+\]
+For every unit \(v\in\mathbb R^q\), a normalized maximizing function is
+\[
+\boxed{
+f_v(h)=\sqrt q\,\frac{v^\top h}{\|h\|}.
+}
+\tag{18}
+\]
+Thus the maximizing functions are angular coordinates. In particular,
+\[
+\alpha_q\sim\sqrt{\frac2{\pi q}},
+\qquad \alpha_1=1.
+\]
+
+Here is a proof that also identifies anisotropic maximizers.
+
+After an SVD, the kernel becomes
+\[
+k(z,w)=\operatorname{sign}\!\left(\sum_{i=1}^q\sigma_i z_iw_i\right),
+\qquad \sigma_i>0,
+\]
+on two standard Gaussian spaces. This operator is self-adjoint.
+
+Write \(z=\epsilon\odot r\), \(w=\delta\odot s\), separating independent signs and half-normal magnitudes. For \(J\subseteq\{1,\ldots,q\}\), define
+\[
+k_J(r,s)
+=
+2^{-q}\sum_{\eta\in\{-1,1\}^q}
+\operatorname{sign}\!\left(\sum_i\sigma_i r_i s_i\eta_i\right)
+\prod_{j\in J}\eta_j.
+\tag{19}
+\]
+The finite Walsh decomposition in the sign variables splits \(T\) into the integral operators \(T_J\) with these kernels. Even-cardinality blocks vanish.
+
+For \(j\in J\), averaging first over \(\eta_j\) gives
+\[
+\frac{\operatorname{sign}(R+c_j)-\operatorname{sign}(R-c_j)}2\in[0,1],
+\qquad c_j=\sigma_jr_js_j.
+\]
+Therefore
+\[
+|k_J(r,s)|\le k_{\{j\}}(r,s),
+\qquad k_{\{j\}}(r,s)\ge0.
+\]
+Pointwise domination implies
+\[
+\boxed{\|T\|=\max_j\|T_{\{j\}}\|.}
+\tag{20}
+\]
+Each singleton operator is compact, symmetric, and has a nonnegative kernel. Its norm is attained at a nonnegative eigenfunction \(\psi_j\): this follows from
+\[
+|\langle f,T_{\{j\}}f\rangle|
+\le\langle |f|,T_{\{j\}}|f|\rangle
+\]
+and the compact self-adjoint spectral theorem.
+
+Hence an anisotropic maximizing direction has the exact form
+\[
+\boxed{
+f(w)=\operatorname{sign}(w_j)\psi_j(|w|),
+}
+\tag{21}
+\]
+where \(j\) maximizes the explicitly defined positive integral operators in (19). The original left and right coordinates are recovered through the SVD.
+
+In the isotropic case, rotational symmetry gives
+\[
+T\!\left(\frac{w_j}{\|w\|}\right)
+=\alpha_q\frac{z_j}{\|z\|}.
+\]
+Thus \(\psi_j(r)=r_j/\|r\|>0\) satisfies
+\(T_{\{j\}}\psi_j=\alpha_q\psi_j\). Weighted Cauchy–Schwarz gives
+\[
+|T_{\{j\}}f(r)|^2
+\le
+\alpha_q\psi_j(r)
+\int k_{\{j\}}(r,s)\frac{|f(s)|^2}{\psi_j(s)}\,d\rho(s).
+\]
+Integrating and using symmetry proves
+\(\|T_{\{j\}}f\|^2\le\alpha_q^2\|f\|^2\). This proves (17)–(18).
+
+A population singular pair yields asymptotically maximizing sampled vectors
+\(f(h_j)/\sqrt n\) and \(g(g_i)/\sqrt m\). For example,
+\[
+\mathbb E\frac1m\sum_i
+\left|
+\frac1n\sum_j k(g_i,h_j)f(h_j)-Tf(g_i)
+\right|^2
+\le\frac{\|f\|_2^2}{n}.
+\]
+Together with the law of large numbers for the vector norms, this establishes the claimed sampled directions.
+
+#### The expected coefficient at large effective rank — PROVED
+
+For the **population** operator, uniformly over anisotropy,
+\[
+\boxed{
+\frac{2/\pi}{r_{\mathrm{eff}}+2}
+\le\tau^2
+\le
+\frac{2/\pi}{r_{\mathrm{eff}}}
++
+\frac{180(1-2/\pi)}{r_{\mathrm{eff}}^2}.
+}
+\tag{22}
+\]
+In particular,
+\[
+\tau=\sqrt{\frac2{\pi r_{\mathrm{eff}}}}
+\left(1+O(r_{\mathrm{eff}}^{-1})\right).
+\]
+
+To prove the upper refinement, normalize \(\|M\|=1\), put
+\(r=\operatorname{tr}M\), \(Y=M^{1/2}Z\), and \(U=Y/\|Y\|\).
+For a symmetric unit-Frobenius third-order tensor \(A\), the fifteen Gaussian pairings give
+\[
+\mathbb E\langle A,Y^{\otimes3}\rangle^2
+\le6+9\operatorname{tr}(M^2)\le6+9r.
+\]
+The six completely cross-paired terms contribute at most \(6\); the remaining nine contribute at most \(\operatorname{tr}(M^2)\) each.
+
+On \(\|Y\|^2\ge r/2\), division by \(\|Y\|^6\) gives
+\(72/r^2+48/r^3\). A Laplace bound gives
+\[
+\Pr(\|Y\|^2<r/2)
+\le e^{-cr},
+\qquad c=\frac{\log2}{2}-\frac14,
+\]
+and \(r^2e^{-cr}<60\). Thus \(\|M_3\|\le180/r^2\). Every higher odd tensor covariance is bounded by \(M_3\otimes I\), so the higher-order arcsine terms contribute at most
+\(180(1-2/\pi)/r^2\). The first term and (10) finish the proof.
+
+This population refinement does not claim the same leading constant in the joint regime \(P\asymp n\), where sampling noise remains of leading order.
+
+---
+
+### 3.3 Parts (b) and (c): a finite-dimensional theorem — PROVED
+
+Define
+\[
+F_{m,n}
+=
+\max\!\left\{\sqrt{mn/P_*},\,\sqrt m+\sqrt n\right\},
+\qquad k=\min(m,n).
+\]
+
+For every nonzero \(C\), including dimension-dependent covariance matrices,
+\[
+\boxed{
+\Pr\left\{
+\frac{F_{m,n}}{64\pi^{3/2}}
+\le\|S\|_{\mathrm{op}}
+\le512F_{m,n}
+\right\}
+\ge
+1-6e^{-k/(128\pi^2)}.
+}
+\tag{23}
+\]
+There is no restriction \(P\le n\), and **no logarithmic factor**.
+
+Multiplication by \(\sqrt{n/m}\) proves the requested RMS upper and matching lower bounds.
+
+The proof has three ingredients.
+
+#### Lemma 3.3 — Gaussian signs have a conditional subgaussian bound
+
+Let \(z_1,\ldots,z_a\) be unit vectors, let \(Z\) have those vectors as rows, and set
+\[
+K=\|Z\|_{\mathrm{op}}^2.
+\]
+For standard Gaussian \(h\), every \(w\in\mathbb R^a\), and every \(t\in\mathbb R\),
+\[
+\boxed{
+\mathbb E\exp\!\left(t\sum_iw_i\operatorname{sign}(z_i^\top h)\right)
+\le e^{Kt^2\|w\|^2/2}.
+}
+\tag{24}
+\]
+
+This is a special case of Gaussian Hölder/Brascamp–Lieb; the covariance criterion is the one established by Chen–Dafnis–Paouris. [arxiv.org](https://arxiv.org/pdf/1306.2410?utm_source=chatgpt.com) The following proves precisely the needed case.
+
+**Proof.** Put \(c=1/K\), so
+\[
+\sum_i c z_i z_i^\top\preceq I.
+\]
+For bounded positive smooth \(f_i\), let \(P_s\) be the one-dimensional Ornstein–Uhlenbeck semigroup, \(h_i=\log P_sf_i\), and
+\[
+H(s,x)=\sum_i c\,h_i(s,z_i^\top x).
+\]
+Using \(\partial_sh_i=Lh_i+(h_i')^2\), Gaussian integration by parts yields
+\[
+\frac{d}{ds}\mathbb E e^{H(s,g)}
+=
+\mathbb E e^{H(s,g)}
+\left[
+\sum_i c(h_i')^2
+-\left\|\sum_i c h_i'z_i\right\|^2
+\right]\ge0.
+\]
+The final inequality follows from the displayed matrix inequality. Letting \(s\to\infty\),
+\[
+\mathbb E\prod_i f_i(z_i^\top g)^c
+\le\prod_i(\mathbb Ef_i(N(0,1)))^c.
+\]
+Use \(f_i(x)=e^{Kt w_i\operatorname{sign}x}\), justified by bounded smooth approximation. Then
+\[
+\prod_i\cosh(Ktw_i)^{1/K}
+\le e^{Kt^2\|w\|^2/2}.
+\]
+∎
+
+Condition on the angular rows
+\[
+z_i=\frac{C^\top g_i}{\|C^\top g_i\|}.
+\]
+The columns of \(S\) are conditionally independent. Applying (24), followed by \(1/4\)-nets of sizes at most \(9^m\) and \(9^n\), gives
+\[
+\Pr\left\{
+\|S\|>
+2\sqrt{2K((m+n)\log9+s)}
+\;\middle|\; Z
+\right\}\le2e^{-s}.
+\]
+In particular,
+\[
+\boxed{
+\Pr\{\|S\|>6\sqrt{K(m+n)}\mid Z\}
+\le2e^{-(m+n)}.
+}
+\tag{25}
+\]
+
+#### Lemma 3.4 — Angular Gaussian sample matrices need no logarithmic loss
+
+Let \(U_a\) have \(a\) independent rows
+\[
+u_i=\frac{M^{1/2}g_i}{\sqrt{g_i^\top Mg_i}}.
+\]
+Put
+\[
+\tau_M=\operatorname{tr}M,\qquad
+\lambda=\|M\|,\qquad
+\alpha=\lambda/\tau_M.
+\]
+Then
+\[
+\boxed{
+\Pr\{\|U_a\|^2>16+128a\alpha\}\le2e^{-a}.
+}
+\tag{26}
+\]
+
+**Proof.** Let \(X=GM^{1/2}\), where \(G\) has the Gaussian rows \(g_i^\top\).
+For a fixed unit \(v\in\mathbb R^a\),
+\[
+\|X^\top v\|^2\overset d=\sum_j\lambda_jg_j^2.
+\]
+At moment-generating parameter \(1/(4\lambda)\), the inequality
+\(-\log(1-x)\le2x\) for \(0\le x\le1/2\) gives
+\[
+\Pr\{\|X^\top v\|^2>2\tau_M+4\lambda t\}\le e^{-t}.
+\]
+A \(1/2\)-net of size at most \(5^a\), with \(t=3a\), gives
+\[
+\Pr\{\|X\|^2>8\tau_M+48a\lambda\}\le e^{-a}.
+\tag{27}
+\]
+
+Call a row bad if \(g_i^\top Mg_i<\tau_M/2\). The lower-tail moment-generating function gives
+\[
+p_{\mathrm{bad}}\le e^{-1/(16\alpha)}.
+\]
+For example, apply
+\[
+\log\mathbb E e^{-s(g^\top Mg-\tau_M)}
+\le s^2\operatorname{tr}(M^2)\le s^2\lambda\tau_M
+\]
+with \(s=1/(4\lambda)\).
+
+Let \(N\) count bad rows. Then
+\[
+\Pr\{N>32a\alpha\}\le e^{-a}.
+\tag{28}
+\]
+If \(\alpha\ge1/32\), the bound is deterministic. Otherwise put
+\(y=1/(16\alpha)>2\). At threshold \(b=32a\alpha=2a/y\), the binomial Chernoff exponent is at least \(a\), because
+\[
+\log\frac{b}{ea p_{\mathrm{bad}}}
+\ge y-1+\log(2/y)\ge y/2.
+\]
+
+On the good rows, normalization multiplies the squared operator norm by at most \(2/\tau_M\). Bad rows have norm one and contribute at most their count. Therefore, on (27)–(28),
+\[
+\|U_a\|^2
+\le\frac2{\tau_M}(8\tau_M+48a\lambda)+32a\alpha
+=16+128a\alpha.
+\]
+∎
+
+Condition on whichever sample family has fewer members, \(k=\min(m,n)\). Swapping the families preserves \(\alpha\) and \(\theta\), since \(C^\top C\) and \(CC^\top\) have the same nonzero eigenvalues.
+
+By (10), \(\alpha\le3\theta\). Combining (25)–(26), except with probability
+\(2e^{-k}+2e^{-(m+n)}\),
+\[
+\begin{aligned}
+\|S\|
+&\le6\sqrt{(m+n)(16+128k\alpha)}\\
+&\le24(\sqrt m+\sqrt n)+96\sqrt{mn\alpha}\\
+&\le256\left(\sqrt m+\sqrt n+\sqrt{mn\theta}\right).
+\end{aligned}
+\tag{29}
+\]
+This proves the upper bound in (23).
+
+#### Lemma 3.5 — Matching coherent lower bound
+
+One has
+\[
+\boxed{
+\Pr\left\{
+\|S\|<
+\frac{\sqrt{mn\theta}}{64\pi^{3/2}}
+\right\}
+\le e^{-m/32}+e^{-n/(128\pi^2)}.
+}
+\tag{30}
+\]
+
+**Proof.** Condition on the angular row matrix \(Z\), with \(K=\|Z\|^2\). By (15), one sign column \(s(h)\) has covariance
+\[
+\mathbb E[s(h)s(h)^\top\mid Z]
+=\frac2\pi\arcsin(ZZ^\top),
+\]
+where arcsine is entrywise. The nonnegative arcsine coefficients and the Schur product theorem give
+\[
+\frac2\pi\arcsin(ZZ^\top)\succeq\frac2\pi ZZ^\top.
+\]
+Let \(w\) be a unit top eigenvector of \(ZZ^\top\), and put \(X=w^\top s(h)\). Then
+\[
+\mathbb EX^2\ge\frac{2K}{\pi}.
+\]
+From (24),
+\[
+\Pr(|X|>t)\le2e^{-t^2/(2K)},
+\qquad
+\mathbb EX^4\le16K^2.
+\]
+Paley–Zygmund therefore gives
+\[
+\Pr(X^2\ge K/\pi)\ge\frac1{16\pi^2}.
+\]
+The columns are conditionally independent. A binomial lower-tail bound yields
+\[
+\|S\|^2\ge\|w^\top S\|^2
+\ge\frac{nK}{32\pi^3}
+\tag{31}
+\]
+except with probability \(e^{-n/(128\pi^2)}\).
+
+It remains to lower-bound \(K\). Choose a top eigenvector \(v\) of \(M\). The event
+\[
+|g_v|\ge\frac12,\qquad g^\top Mg\le4\tau_M
+\]
+has probability at least \(1/4\): the two failure probabilities are at most
+\(1/\sqrt{2\pi}\) and \(1/4\), respectively. On this event,
+\[
+(v^\top u)^2\ge\frac{\alpha}{16}\ge\frac{\theta}{16}.
+\]
+Except with probability \(e^{-m/32}\), at least \(m/8\) rows satisfy it. Hence
+\[
+K\ge\|Zv\|^2\ge\frac{m\theta}{128}.
+\]
+Substitution into (31) proves (30). ∎
+
+Finally, \(\|S\|_F^2=mn\), so (1) gives
+\[
+\|S\|\ge\frac{\sqrt m+\sqrt n}{2}.
+\]
+Combining this deterministic lower bound with (29)–(30) proves (23), including its stated constants and failure probability.
+
+---
+
+### 3.4 Relation to the tested input — PROVED; automatic comparability — REFUTED
+
+With the same row-averaged definition on both sides,
+\[
+\boxed{P_*\le P_{\mathrm{eff}}(v).}
+\tag{32}
+\]
+They are comparable with factor \(1/c\) precisely when
+\[
+v^\top Qv\ge c\,\|Q\|.
+\tag{33}
+\]
+
+For example, if \(v\) lies in the active subspace and the nonzero eigenvalues of \(M\) have condition number at most \(\kappa\), then
+\[
+P_{\mathrm{eff}}(v)\le\kappa P_*.
+\]
+This follows from (11), which gives
+\[
+q_{\min}/q_{\max}\ge\lambda_{\min}/\lambda_{\max}.
+\]
+
+If instead \(P_{\mathrm{eff}}\) denotes the **rowwise random**
+inverse regression correlation, then (32) is not a pointwise statement about every row. In an isotropic model, \(P_*=P\), while a particular row can happen to align almost completely with one position and have rowwise effective count close to one.
+
+The connection with tested action is especially explicit. For \(x_j=v^\top h_j\),
+\[
+\boxed{
+\frac{\mathbb E\|Sx\|^2/m}{\mathbb E\|x\|^2/n}
+=
+n+\frac2\pi\,\frac{n(n-1)}{P_{\mathrm{eff}}(v)}.
+}
+\tag{34}
+\]
+To prove this, condition on a row: diagonal summands contribute \(n\mathbb Ex_j^2=n\), and the \(n(n-1)\) cross terms contribute the square of its coherent mean. Then use (8).
+
+#### Counterexample: every original position misses the large operator direction
+
+Let
+\[
+v=P^{-1/2}(1,\ldots,1),\qquad
+\Sigma_b=I_P,\qquad
+\Sigma_a=vv^\top.
+\]
+Then \(a_i=\xi_i v\), so
+\[
+S_{ij}
+=\operatorname{sign}(\xi_i)\operatorname{sign}(v^\top b_j).
+\]
+Thus \(S\) is exactly rank one:
+\[
+\boxed{\|S\|_{\mathrm{RMS}\to\mathrm{RMS}}=n,\qquad P_*=1.}
+\]
+Every original position \(x_{p,j}=b_{p,j}\), however, satisfies
+\[
+P_{\mathrm{eff}}(e_p)=P.
+\]
+
+Taking \(P=n\), every original position has engine gain \(\sqrt n\), while the operator RMS norm is \(n\): a factor \(\sqrt n\).
+
+The gap can also hold simultaneously for all **realized** tested actions, without relying only on expected gains. Take \(m=n=P^3\). For every \(p\),
+\[
+\mathbb E\sum_j\operatorname{sign}(v^\top b_j)b_{p,j}
+=n\sqrt{\frac2{\pi P}},
+\]
+and the variance is at most \(n\). A union bound and Chebyshev give uniform relative convergence over all \(P\) positions, since \(P^2/n\to0\). Their input RMSs also converge to one uniformly. Therefore
+\[
+\frac{\operatorname{rms}(Sx_p)}{\operatorname{rms}(x_p)}
+=
+\left(\sqrt{\frac2\pi}+o_{\mathbb P}(1)\right)\frac n{\sqrt P}
+\]
+simultaneously for every \(p\). The operator norm exceeds every one of these actions by a factor asymptotic to \(\sqrt{\pi P/2}\).
+
+Full-rank covariances can exhibit the same order gap: replace \(\Sigma_a\) by
+\(vv^\top+\varepsilon_P I\), with \(P\varepsilon_P\to0\). Permutation symmetry keeps all coordinate \(P_{\mathrm{eff}}\) equal to \(P\), while \(P_*\) stays bounded.
+
+---
+
+### 3.5 Growing \(P\), including \(P\asymp n\) — PROVED
+
+For isotropic covariances on \(P\) active dimensions,
+\[
+Q=I_P/P,\qquad P_*=P.
+\]
+Thus
+\[
+\boxed{
+\|S\|_{\mathrm{op}}
+\asymp \sqrt m+\sqrt n+\sqrt{\frac{mn}{P}}.
+}
+\tag{35}
+\]
+At fixed fan ratio,
+\[
+\|S\|_{\mathrm{op}}\asymp\sqrt n+\frac n{\sqrt P}.
+\]
+
+| Isotropic regime, \(m\asymp n\) | Operator-norm order |
+|---|---:|
+| \(P\) fixed | \(n/\sqrt P\) |
+| \(1\ll P\ll n\) | \(n/\sqrt P\) |
+| \(P\asymp n\) | \(\sqrt n\) |
+
+All these bounds carry **\((\log n)^0\)**.
+
+Without a covariance condition, nominal \(P\) alone does not determine the answer. The rank-one example gives norm of order \(n\) even when \(P=n\).
+
+There is an exact first Gaussian-chaos decomposition, conditional on the angular matrix \(Z\):
+\[
+S=\sqrt{\frac2\pi}\,ZH+R,
+\tag{36}
+\]
+where \(H\) has the Gaussian columns \(h_j\), and
+\[
+\mathbb E[R_jh_j^\top\mid Z]=0,
+\]
+\[
+\operatorname{Cov}(R_j\mid Z)
+=
+\frac2\pi\bigl(\arcsin(ZZ^\top)-ZZ^\top\bigr).
+\tag{37}
+\]
+The residual entries need not be independent. Their individual variance is \(1-2/\pi\). Also, when \(P\asymp m\asymp n\), the coherent term can have rank of order \(n\). Thus “independent random signs plus a low-rank term” should not be used as an unproved approximation; (35) follows directly without it.
+
+---
+
+## 4. The grown map of a block
+
+### 4.1 The displayed \(J\) — PROVED
+
+Let the dimensions be
+\[
+n\longrightarrow h\longrightarrow m.
+\]
+Separate normalized update directions from step sizes:
+\[
+W_i=W_i^0+\eta_iU_i,
+\qquad
+q_i=\|U_i\|_{\mathrm{RMS}\to\mathrm{RMS}},
+\qquad a_i=|\eta_i|q_i,
+\]
+and write
+\[
+g_1=\|W_1^0\|_{\mathrm{RMS}\to\mathrm{RMS}},
+\qquad
+g_2=\|W_2^0\|_{\mathrm{RMS}\to\mathrm{RMS}}.
+\]
+
+RMS operator norms compose:
+\[
+\|BC\|_{\mathrm{RMS}\to\mathrm{RMS}}
+\le
+\|B\|_{\mathrm{RMS}\to\mathrm{RMS}}
+\|C\|_{\mathrm{RMS}\to\mathrm{RMS}},
+\]
+because the intermediate-dimension factors cancel. Since \(\|D\|\le\beta\),
+\[
+\boxed{
+\|J\|_{\mathrm{RMS}\to\mathrm{RMS}}
+\le\beta(a_2g_1+g_2a_1+a_2a_1).
+}
+\tag{38}
+\]
+No independence between updates, activation derivatives, and initialization is needed.
+
+Gaussian initialization gives
+\[
+g_1\le1+\sqrt{\frac nh}+\frac{t_1}{\sqrt h},
+\qquad
+g_2\le1+\sqrt{\frac hm}+\frac{t_2}{\sqrt m},
+\tag{39}
+\]
+with failure probability at most
+\(e^{-t_1^2/2}+e^{-t_2^2/2}\).
+
+For a residual block \(m=n\), RMS and Euclidean operator norms coincide. Suppose the per-structure results certify
+\[
+q_i\le C_i\gamma_i.
+\]
+Then a sufficient condition for the displayed grown map is
+\[
+\boxed{
+|\kappa_\ell|\beta
+\left[
+|\eta_{2,\ell}|C_2\gamma_2\,g_1
++
+g_2|\eta_{1,\ell}|C_1\gamma_1
++
+|\eta_{1,\ell}\eta_{2,\ell}|C_1C_2\gamma_1\gamma_2
+\right]
+\le\frac K L
+}
+\tag{40}
+\]
+for every layer, with one dimension-independent \(K\).
+
+For a nonsquare branch, conversion to Euclidean operator norm contributes \(\sqrt{m/n}\); the maps enclosing the branch must be specified before adding it to an identity.
+
+For several updates,
+\[
+\Delta W_i=\sum_t\eta_{i,t}U_{i,t},
+\]
+one may use
+\[
+a_i\le\sum_t|\eta_{i,t}|q_{i,t}.
+\]
+Cancellation along a tested input does not justify cancellation in this operator bound.
+
+### 4.2 Initialization fan ratios also matter
+
+Even aligned and flat updates do not eliminate the factors in (39).
+
+For example, consider \(d\to h\to d\), linear activation, and \(\Delta W_2=0\). Choose
+\[
+U_1=\sqrt{hd}\,uv^\top,
+\]
+where \(u\) is a top right singular vector of \(W_2^0\) and \(v\) is unit. This aligned update has \(q_1=\gamma_1=d\), but
+\[
+\|W_2^0U_1\|_{\mathrm{op}}
+=\sqrt{hd}\,\|W_2^0\|_{\mathrm{op}}
+\sim d+\sqrt{hd}.
+\]
+The ratio to \(\gamma_1\) is \(1+\sqrt{h/d}\).
+
+Thus, when both mixed terms are active, treating both initialization RMS operator norms as dimension-independent constants requires \(h\asymp d\), or explicit compensation for the factors in (39).
+
+### 4.3 Omitting the change in \(D\) as higher order — REFUTED
+
+Let
+\[
+D_0=\operatorname{diag}\phi'(W_1^0x).
+\]
+The actual Jacobian difference is
+\[
+Db(x)-Db_0(x)
+=
+J+W_2^0(D-D_0)W_1^0.
+\tag{41}
+\]
+Put \(\rho=\|D-D_0\|_{\mathrm{op}}\). Then
+\[
+\boxed{
+\|Db(x)-Db_0(x)\|_{\mathrm{RMS}\to\mathrm{RMS}}
+\le
+\beta(a_2g_1+g_2a_1+a_2a_1)+g_2g_1\rho.
+}
+\tag{42}
+\]
+
+The omitted term is generally first order. In dimension one, take
+\[
+\phi(z)=\sin z,\quad W_1^0=a,\quad W_2^0=b,\quad x=1,
+\quad\Delta W_1=\varepsilon,\quad\Delta W_2=0.
+\]
+It equals
+\[
+ab[\cos(a+\varepsilon)-\cos a]
+=-ab\sin(a)\varepsilon+o(\varepsilon),
+\]
+which is nonzero at first order almost surely for Gaussian \(a,b\).
+
+Bounded \(\phi'\) alone gives only \(\rho\le2\beta\). If \(\phi'\) is \(M_\phi\)-Lipschitz,
+\[
+\rho\le\min\{2\beta,M_\phi\|\Delta W_1x\|_\infty\}.
+\tag{43}
+\]
+An RMS operator bound alone gives
+\[
+\|\Delta W_1x\|_\infty
+\le\sqrt h\,a_1\operatorname{rms}(x),
+\]
+which can introduce width dependence. For ReLU, unchanged gates give \(\rho=0\); otherwise a separate gate-change argument is needed.
+
+The sufficient condition for the **full** Jacobian is therefore (40) with the extra term \(g_2g_1\rho\) included inside the \(|\kappa_\ell|\) budget.
+
+### 4.4 Uniformity over layers and depths
+
+A per-block \(O_{\mathbb P}(1)\) statement does not supply one constant controlling every block at every depth.
+
+For \(2L\) Gaussian initialization matrices, choose
+\[
+t=\sqrt{2\log(2L/\delta)}.
+\]
+A union bound controls all their norms with probability at least \(1-\delta\). The extra initialization factors are consequently
+\[
+\sqrt{\frac{\log(L/\delta)}{\text{fan-out}}}.
+\]
+
+For at most \(2L\) sign updates, (23) supplies a simultaneous event of probability at least \(1-\delta\) when their minimum fan dimensions satisfy
+\[
+\min(f_i,f_o)\ge128\pi^2\log(12L/\delta).
+\tag{44}
+\]
+These logarithms come from simultaneous control across layers; the individual sign-matrix theorem has none.
+
+To obtain one event covering every depth, allocate, for example,
+\[
+\delta_L=\frac{6\delta}{\pi^2L^2}
+\]
+and apply the preceding bounds at each \(L\). Alternatively, certify the realized matrix norms directly and impose (40) or (42) deterministically.
+
+---
+
+## 5. Exactly when the engine gain controls the operator norm
+
+For normalized update directions, the conclusions are:
+
+| Structure | RMS operator norm | When the stated engine gain controls it |
+|---|---:|---|
+| Aligned | \(n\) | Always, exactly. |
+| Flat | \(n/\sqrt r\) | Always, exactly. |
+| Independent Gaussian / literal Rademacher | \(\asymp\sqrt n(1+\sqrt{n/m})\) | Precisely when \(n=O(m)\). |
+| Sign, Gaussian factor model | \(\asymp\max\{n/\sqrt{P_*},\sqrt n,n/\sqrt m\}\) | Requires control of both best coherence and the fan-ratio term. |
+
+For sign updates there is a concise necessary-and-sufficient scale condition. The tested-input engine gain is
+\[
+\gamma_{\mathrm{test}}
+=\max(n/\sqrt{P_{\mathrm{eff}}},\sqrt n)
+=\frac n{\sqrt{\min(P_{\mathrm{eff}},n)}}.
+\]
+The operator scale is, within universal constants,
+\[
+\gamma_{\mathrm{op}}
+=\frac n{\sqrt{\min(P_*,m,n)}}.
+\]
+Hence
+\[
+\boxed{
+\gamma_{\mathrm{op}}\lesssim\gamma_{\mathrm{test}}
+\quad\Longleftrightarrow\quad
+\min(P_{\mathrm{eff}},n)
+\lesssim\min(P_*,m,n).
+}
+\tag{45}
+\]
+
+A simple sufficient condition is
+\[
+P_{\mathrm{eff}}\lesssim P_*,
+\qquad n\lesssim m.
+\]
+The fan-ratio condition can be relaxed when coherent action already dominates the rectangular noise scale—for example, \(P_*=P_{\mathrm{eff}}=1\) works at every aspect ratio.
+
+For the engine described in the question, the operator-norm assumption is therefore discharged by combining:
+
+1. The appropriate per-matrix operator bounds above.
+2. The initialization factors in (39).
+3. The activation-derivative term when the grown map uses the full Jacobian.
+4. The explicit \(L^{-1}\) budget in (40) or (42), imposed uniformly over layers and depths.
+
+On that common event, the supplied `forced_response_near_identity` theorem applies with \(p=-1\) and the certified \(K\). The same \(L^{-1}\) requirement applies to `hyper_residual` and `depth_push`; a structure label or a bound along one propagated direction does not remove it.

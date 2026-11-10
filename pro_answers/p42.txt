@@ -1,0 +1,1289 @@
+**The general certification is false, including for equicorrelated tokens and uniformly Lipschitz losses.** There are also useful positive results, but the learning-rate normalization and the data assumptions must be separated.
+
+The decisive counterexample is
+\[
+C=(1-\rho)I+\rho\mathbf1\mathbf1^\top,\qquad 0<\rho<1,
+\qquad \ell_p(f)=-f.
+\]
+Here the exponent requested in question 1 exists and is **\(\beta^*=1\)**. Nevertheless, after two steps,
+\[
+\max_p\Delta_p^{*,2}\asymp(\log S)^2,
+\qquad
+P_{S-1,0}^{*,2}\longrightarrow1,
+\qquad
+K_{\rm eff}^{*,2}(S-1)\longrightarrow1.
+\]
+Below I prove a quantitative finite-width theorem that transfers this counterexample to polynomially growing \(S\). Thus the failure survives even in a regime where the uniform-convergence premise is proved.
+
+There are two strong replacements:
+
+- With a common Lipschitz constant for the loss derivatives and **\(\beta\le0\)**, spread holds for every token Gram matrix in the question, at every fixed training horizon. No row-sum hypothesis is needed.
+- With repeated frozen tokens, if every represented token type occupies at least a fraction \(\delta\) of each relevant prefix, then
+  \[
+  K_{\rm eff}(p)\ge\delta(p+1),\qquad
+  \max_qP_{pq}\le\frac1{\delta(p+1)}
+  \]
+  **exactly, at every width and every training step**, irrespective of score ranges or learning rates.
+
+Here is the status of the questions.
+
+| Part | Status |
+|---|---|
+| 1. A pure exponent giving the stated \(\Theta(1)\) score criterion | **REFUTED in general**, even for \(C=I\) and squared targets all equal to \(1\). Explicit exponents are proved for other examples. |
+| 2. Uniform convergence under the stated assumptions | **REFUTED** without uniform control of the loss derivatives. With a common Lipschitz constant, a quantitative replacement is **PROVED** below. |
+| 3. Bounded score ranges from the proposed Gram classes | **REFUTED** at the relevant positive exponents. The causal column effect can produce \((\log S)^2\), not merely \(\log S\). |
+| 4. General trained spread | **REFUTED**. The two replacement theorems above are **PROVED**. |
+| 5. Standard-scaling initialization | **PROVED** for orthogonal/equicorrelated distinct keys. Its universal formulation is **REFUTED** by repeated keys. General training persistence is **OPEN here**. |
+
+I use the fixed-\(S\) results in the question as given. In particular, no uniform-in-\(S\) Tensor Programs theorem is assumed.
+
+---
+
+# 0. Normalization and an exact two-step identity — PROVED
+
+Write
+\[
+a=\eta S^{\beta-1},\qquad \theta=aS=\eta S^\beta,
+\]
+and let
+\[
+U_{pq}=\frac{\mathbf1_{\{q\le p\}}}{p+1}.
+\]
+The mean-loss update with learning rate \(\eta nS^\beta\) equals the sum-loss update with learning rate \(an\).
+
+Normalize the parameters and tokens by
+\[
+M_X=\frac{W_X}{\sqrt n},\qquad
+r=\frac v{\sqrt n},\qquad h_p=\frac{H_p}{\sqrt n}.
+\]
+Thus \(\|h_p\|=1\), \(\langle h_p,h_q\rangle=C_{pq}\), and
+\[
+q_p=M_Qh_p,\quad k_p=M_Kh_p,\quad z_p=M_Vh_p,\quad O=M_O,
+\]
+\[
+s_{pq}=q_p^\top k_q,\qquad
+f_p=r^\top O\sum_qP_{pq}z_q.
+\]
+SGD on these normalized parameters has step size \(\theta\) for the mean loss, or \(a\) for the sum loss.
+
+A realizable Gram matrix necessarily satisfies \(\operatorname{rank}C\le n\). In particular, \(C=I\) and equicorrelation with fixed \(\rho<1\) require \(S\le n\).
+
+## Lemma 0.1: Two-step identity
+
+Let
+\[
+e_p=\ell_p'(0),\qquad w=CU^\top e,\qquad m=Uw.
+\]
+Then the fixed-\(S\) limits satisfy
+\[
+s^{*,0}=s^{*,1}=0,\qquad f^{*,1}=-3am.
+\]
+Define
+\[
+e_p^1=\ell_p'(-3am_p),
+\]
+and
+\[
+D_{pq}=-3a\,e_p^1U_{pq}(w_q-m_p).
+\]
+Then
+\[
+\boxed{s^{*,2}=-2aCDC.} \tag{0.1}
+\]
+
+For squared loss \(\ell_p(f)=\frac12(f-y_p)^2\), put
+\[
+z=CU^\top y,\qquad m=Uz.
+\]
+The formula becomes
+\[
+\boxed{
+s^{*,2}
+=-6a^2 C
+\left[U_{pq}(3am_p-y_p)(z_q-m_p)\right]C.
+} \tag{0.2}
+\]
+
+### Proof
+
+At initialization, fixed-\(S\) attention tends to \(U\), and all value readouts tend to zero. Let
+\[
+g=\sum_p e_p\sum_qU_{pq}h_q,\qquad z=M_Vg,\qquad u=O^\top r.
+\]
+The first value-path updates, up to terms vanishing in the fixed-\(S\) limit, are
+\[
+M_V^1=M_V-au g^\top,\qquad
+O^1=O-arz^\top,\qquad
+r^1=r-aOz.
+\]
+Consequently,
+\[
+(O^1)^\top r^1
+=u-aO^\top Oz-a\|r\|^2z+a^2(r^\top Oz)z.
+\]
+The initial Gaussian contractions give
+\[
+\|r\|^2\to1,\quad \|u\|^2\to1,\quad
+z^\top M_Vh_q\to g^\top h_q=w_q,
+\]
+\[
+(O^\top Oz)^\top M_Vh_q\to w_q,
+\]
+while the mixed readout contractions, including \(r^\top Oz\), tend to zero. Expanding
+\[
+((O^1)^\top r^1)^\top M_V^1h_q
+\]
+therefore gives \(-3aw_q\). Averaging with \(U\) gives \(f^{*,1}=-3am\).
+
+The initial score gradients vanish in the fixed-\(S\) limit, so the first Q/K update leaves their limiting Gram matrices unchanged. At the second update,
+\[
+Q^2=Q-aKD^\top C+o_{\rm Gram}(1),\qquad
+K^2=K-aQDC+o_{\rm Gram}(1).
+\]
+Using
+\[
+\frac{Q^\top Q}{n}\to C,\qquad
+\frac{K^\top K}{n}\to C,\qquad
+\frac{Q^\top K}{n}\to0
+\]
+gives two contributions \(-aCDC\), proving (0.1). Equation (0.2) follows by substitution. ∎
+
+The factor \(3\) matters: it includes training of \(W_V,W_O\), and \(v\).
+
+---
+
+# 1. Learning-rate exponent — REFUTED in general; explicit replacements PROVED
+
+Let
+\[
+\mathcal E_S=\frac1{S^2}\sum_{q\le p}(s_{pq}^{*,2})^2.
+\]
+
+There cannot be an exponent determined by the Gram matrix alone. The allowed zero loss already gives \(\mathcal E_S=0\) for every exponent. More substantially, **nonzero, fixed losses can require logarithmic corrections**, and squared and linear losses give different exponents on the same equicorrelated data.
+
+For the examples proved below:
+
+| Gram and loss | Result |
+|---|---|
+| \(C=I,\ \ell_p(f)=-f\) | No pure exponent. \(\mathcal E_S\sim36\eta^4S^{4\beta-6}\log S\). |
+| \(C=I,\ \ell_p(f)=\frac12(f-1)^2\) | No pure exponent. Critical power \(\beta=4/3\) leaves a \((\log S)^3\) divergence. |
+| Fixed \(0<\rho<1\), equicorrelation, \(\ell_p(f)=-f\) | \(\boxed{\beta^*=1}\). |
+| Fixed \(0<\rho<1\), equicorrelation, squared targets \(1\) | \(\boxed{\beta^*=2/3}\). |
+| Two orthogonal vocabulary types with unequal positive frequencies, squared targets \(1\) | Generically \(\boxed{\beta^*=0}\), with an explicit nondegeneracy condition below. |
+
+## 1.1 Harmonic identities
+
+Write
+\[
+H_k=\sum_{j=1}^k\frac1j,\qquad H_0=0,\qquad
+H_k^{(2)}=\sum_{j=1}^k\frac1{j^2}.
+\]
+These \(H_k\) are harmonic numbers, not the token vectors.
+
+Define
+\[
+G_{pq}=
+\frac{\mathbf1_{\{q\le p\}}}{p+1}
+\left(H_{p+1}-H_q-1\right),
+\qquad
+F_{S,q}=\sum_{p=q}^{S-1}G_{pq}.
+\]
+The following identities are exact:
+\[
+\sum_{q=0}^{k-1}(H_k-H_q-1)=0,
+\]
+\[
+\sum_{q=0}^{k-1}(H_k-H_q-1)^2=k-H_k, \tag{1.1}
+\]
+and
+\[
+F_{S,q}
+=\frac12(H_S-H_q)^2-(H_S-H_q)
++\frac12(H_S^{(2)}-H_q^{(2)}). \tag{1.2}
+\]
+
+For completeness, (1.1) follows by induction: when \(k\) increases to \(k+1\), each old term increases by \(1/(k+1)\), and the new term is \(-k/(k+1)\). The sum remains zero and the sum of squares increases by \(k/(k+1)\). Equation (1.2) follows by splitting the square of \(\sum_{j=q+1}^S1/j\) into its diagonal and two triangular sums.
+
+Consequently,
+\[
+\frac1{S^2}\sum_{q\le p}G_{pq}^2
+=\frac1{S^2}\sum_{k=1}^S\frac{k-H_k}{k^2}
+\sim\frac{\log S}{S^2}. \tag{1.3}
+\]
+Also,
+\[
+\frac1{S^2}\sum_{q\le p}F_{S,q}^2
+\longrightarrow \frac{31}{16}. \tag{1.4}
+\]
+Indeed, the limit is
+\[
+\int_0^1(1-x)
+\left(\frac12\log^2\frac1x-\log\frac1x\right)^2dx
+=\frac{31}{16},
+\]
+using
+\[
+\int_0^1(1-x)\log^j(1/x)\,dx=j!(1-2^{-j-1}).
+\]
+The improper Riemann limit is justified by the integrable envelope \(1+\log^4(1/x)\); the \(q=0\) contribution is \(O(\log^4S/S)\).
+
+## 1.2 Orthogonal tokens, linear loss
+
+Take \(C=I\), \(\ell_p(f)=-f\). Equation (0.1) gives
+\[
+s_{pq}^{*,2}=6a^2G_{pq}.
+\]
+Therefore
+\[
+\boxed{\mathcal E_S
+\sim36\eta^4S^{4\beta-6}\log S.} \tag{1.5}
+\]
+
+Thus \(\mathcal E_S\to0\) for \(\beta<3/2\), diverges logarithmically at \(\beta=3/2\), and diverges polynomially above it. **No pure exponent works.**
+
+The corrected mean-loss learning rate
+\[
+\boxed{\eta n S^{3/2}(\log S)^{-1/4}}
+\]
+does give \(\mathcal E_S\to36\eta^4\).
+
+## 1.3 Orthogonal tokens, squared targets all \(1\)
+
+Now let \(C=I\), \(y_p=1\), and \(k=p+1\). Put
+\[
+m_k=1+H_S-H_k.
+\]
+Equation (0.2) gives
+\[
+s_{pq}^{*,2}
+=-\frac{6a^2}{k}(3am_k-1)(H_k-H_q-1), \tag{1.6}
+\]
+hence
+\[
+\boxed{
+\mathcal E_S=
+\frac{36a^4}{S^2}
+\sum_{k=1}^S(3am_k-1)^2\frac{k-H_k}{k^2}.
+} \tag{1.7}
+\]
+
+Integral comparison gives, for \(j=0,1,2\),
+\[
+\sum_{k=1}^Sm_k^j\frac{k-H_k}{k^2}
+\sim\frac{(\log S)^{j+1}}{j+1}.
+\]
+For example, replacing \(m_k\) by \(1+\log(S/k)\) changes only lower-order terms, and
+\[
+\int_1^S\frac{\log^j(S/x)}x\,dx
+=\frac{(\log S)^{j+1}}{j+1}.
+\]
+
+For \(a=\eta S^\delta\), \(\delta\ge0\), this yields
+\[
+\mathcal E_S\sim108\eta^6S^{6\delta-2}(\log S)^3.
+\]
+For \(\delta<0\), \(a\max_km_k\to0\), and (1.7) instead has leading term \(36a^4\log S/S^2\). It follows that:
+
+- \(\beta<4/3\): \(\mathcal E_S\to0\);
+- \(\beta=4/3\): \(\mathcal E_S\sim108\eta^6(\log S)^3\);
+- \(\beta>4/3\): \(\mathcal E_S\to\infty\).
+
+Again, **no pure exponent works**. The corrected rate is
+\[
+\boxed{\eta nS^{4/3}(\log S)^{-1/2},}
+\]
+for which \(\mathcal E_S\to108\eta^6\).
+
+## 1.4 Equicorrelation
+
+Fix \(0<\rho<1\), and write \(c=1-\rho\).
+
+For linear loss, the exact formula is
+\[
+\boxed{
+s_{pq}^{*,2}=A_SF_{S,q}+B_SG_{pq},
+\quad
+A_S=6a^2\rho c^2,\quad B_S=6a^2c^3.
+} \tag{1.8}
+\]
+To see this, use \(G\mathbf1=0\) and
+\[
+C G C=c^3G+\rho c^2\mathbf1(\mathbf1^\top G).
+\]
+Equations (1.3)–(1.4) imply
+\[
+\mathcal E_S\sim\frac{31}{16}A_S^2,
+\]
+so the unique exponent is \(\beta^*=1\).
+
+For squared targets \(1\), define
+\[
+m_k=\rho S+c(1+H_S-H_k),\qquad E_k=3am_k-1.
+\]
+Exactly,
+\[
+s^{*,2}=-6a^2c^2
+\left[c\,\operatorname{diag}(E)G+
+\rho\mathbf1\mathbf1^\top\operatorname{diag}(E)G\right]. \tag{1.9}
+\]
+At \(a=\eta S^{-1/3}\), or \(\beta=2/3\), let
+\[
+K=18\eta^3\rho^2c^2,\qquad B=18\eta^3\rho c^3.
+\]
+Then
+\[
+\boxed{s_{pq}^{*,2}=-KF_{S,q}-BG_{pq}+R_{S,pq},} \tag{1.10}
+\]
+where, with \(H=H_S\),
+\[
+\begin{aligned}
+\max_{p,q}|R_{S,pq}|
+\le{}&6\eta^2S^{-2/3}c^2
+\left[1+3\eta cS^{-1/3}(1+H)\right]\\
+&\times\left[c+\rho\left(\frac{H^2}{2}+\frac{3H}{2}\right)\right]
+\longrightarrow0.
+\end{aligned} \tag{1.11}
+\]
+This follows directly from (1.9), \(|G_{pq}|\le1\), and
+\[
+\sum_p|G_{pq}|\le\frac{H_S^2}{2}+\frac{3H_S}{2}.
+\]
+Therefore
+\[
+\mathcal E_S\longrightarrow\frac{31}{16}K^2>0.
+\]
+For any \(\beta>0\), the leading scale in (1.9) is \(a^3S\), so its squared scale is \(S^{6\beta-4}\). For \(\beta\le0\), the score size vanishes. Hence \(\beta^*=2/3\) is unique in this example.
+
+These statements assume fixed \(\rho\). If \(\rho=\rho_S\to0\), the exact formulas remain valid, but additional crossover scales appear.
+
+---
+
+# 2. Uniform finite-width convergence
+
+## 2.1 Under the assumptions as written — REFUTED for every \(\gamma>0\)
+
+The condition “each \(\ell_p'\) is Lipschitz” does not supply a uniform Lipschitz constant. That omission permits failure at every polynomial growth bound, even with a fixed per-position loss family.
+
+Let
+\[
+\lambda_p=2^{2^p},\qquad
+\ell_p(f)=\frac12\lambda_pf^2.
+\]
+Every derivative is Lipschitz, and \(\ell_p'(0)=0\).
+
+At size \(S\), take
+\[
+H_0=\cdots=H_{S-2}=\sqrt n\,e_1,\qquad
+H_{S-1}=\sqrt n\,e_2,
+\]
+and choose widths
+\[
+n_S=\left\lceil\eta\lambda_{S-1}S^{\beta-2}\right\rceil.
+\]
+For every \(\gamma>0\), \(S\le n_S^\gamma\) eventually.
+
+Call the two token types \(A,B\). Every row preceding the last contains identical values, so its score gradients vanish **exactly**. Let \(a_A,a_B\) be the initial value readouts. Then
+\[
+\sqrt n(a_A,a_B)\Rightarrow(Z_A,Z_B),
+\]
+where \(Z_A,Z_B\) are independent standard normals. In the final row, the aggregate weights satisfy
+\[
+w_A\to1,\qquad Sw_B\to1,
+\]
+and \(\sqrt nf\Rightarrow Z_A\).
+
+The exact first Q/K update is
+\[
+Q_B'=Q_B-b(K_A-K_B),\quad
+K_A'=K_A-bQ_B,\quad
+K_B'=K_B+bQ_B,
+\]
+where
+\[
+b=\eta S^{\beta-1}\lambda_{S-1}
+f\,w_Aw_B(a_A-a_B).
+\]
+The choice of \(n_S\) gives
+\[
+b\Rightarrow Z_A(Z_A-Z_B).
+\]
+Initial Gaussian Gram convergence therefore implies
+\[
+s^1_{B,A}\Rightarrow-2Z_A(Z_A-Z_B),\qquad
+s^1_{B,B}\Rightarrow2Z_A(Z_A-Z_B).
+\]
+For each fixed \(S\), both deterministic first-step limits are zero.
+
+Thus uniform convergence fails for every \(\gamma>0\) under the literal loss hypotheses.
+
+A common Lipschitz constant is a sufficient repair. Some uniform control of loss growth is necessary for a theorem over the whole allowed loss class; a common Lipschitz constant is not logically necessary for every particular family.
+
+## 2.2 Quantitative replacement with a common Lipschitz constant — PROVED
+
+Assume henceforth
+\[
+|\ell_p'(x)-\ell_p'(y)|\le L|x-y|,
+\qquad |\ell_p'(0)|\le1, \tag{2.1}
+\]
+with \(L\) independent of \(n,S,p\).
+
+**No additional hypothesis on \(C\) is needed** beyond realizability, positive semidefiniteness, and \(C_{pp}=1\).
+
+### Theorem 2.1: Uniform comparison with the fixed-\(S\) limit
+
+Let \(T\ge1\). Define
+\[
+J=T+1,\quad h=4\,8^{2J},\quad
+\beta_+=\max(\beta,0),\quad \bar\theta=\eta S^{\beta_+},
+\]
+\[
+d_0=1+Lh,\qquad r_T=\frac{7^T-1}{6},
+\]
+\[
+A_S=1+2\bar\theta h d_0,\quad B_S=A_S^{r_T},
+\quad D_S=1+LhB_S^3,
+\]
+\[
+U_S=1+34\bar\theta D_Sh^2B_S^5,
+\]
+\[
+\Lambda_S=B_S^2+
+28T\bar\theta D_Sh^2B_S^7U_S^{T-1}.
+\]
+Also put
+\[
+N=(J+3)(S+1),\qquad x=\log(4N^2n),
+\]
+\[
+\varepsilon_{n,S}
+=
+2\,8^{2J}\left(\sqrt{\frac xn}+\frac xn\right)
++\frac{(2J-1)!!}{n}
++\frac{2J^{3/2}\sqrt{(4J-3)!!}}{\sqrt n}.
+\]
+Then
+\[
+\boxed{
+\Pr\!\left(
+\max_{t\le T}\max_{p,q<S}
+|s^t_{pq}-s^{*,t}_{pq}|
+\le\Lambda_S\varepsilon_{n,S}
+\right)
+\ge
+1-\frac2n-(3S+1)e^{-n/2}-2e^{-3n}.
+} \tag{2.2}
+\]
+
+In particular:
+
+- **If \(\beta\le0\), every finite \(\gamma\) is allowed.**
+- If \(\beta>0\), define
+  \[
+  e_T=T+(8T+2)\frac{7^T-1}{6}.
+  \]
+  The proof gives convergence whenever
+  \[
+  \boxed{\gamma<\frac1{2\beta e_T}.} \tag{2.3}
+  \]
+
+For \(T=2\), \(e_T=146\), so the sufficient range is
+\[
+\boxed{\gamma<\frac1{292\beta}.}
+\]
+This is deliberately conservative. It is the threshold of the proof below, not a claim of optimality.
+
+### Proof: exact dynamics and finite dictionary
+
+Set
+\[
+b_q=r^\top Oz_q,\quad f_p=\sum_qP_{pq}b_q,\quad
+d_p=\ell_p'(f_p),
+\]
+\[
+\mathcal G_{pq}=d_pP_{pq}(b_q-f_p),
+\]
+\[
+m=\frac1S\sum_{p,q}d_pP_{pq}z_q,\qquad
+c_a=\frac1S\sum_{p,q}d_pP_{pq}C_{qa}.
+\]
+The exact simultaneous updates are
+\[
+q_a'=q_a-\frac{\theta}{S}
+\sum_{p,q}\mathcal G_{pq}C_{pa}k_q,
+\]
+\[
+k_a'=k_a-\frac{\theta}{S}
+\sum_{p,q}\mathcal G_{pq}C_{qa}q_p,
+\]
+\[
+z_a'=z_a-\theta O^\top r\,c_a,\quad
+r'=r-\theta Om,\quad
+O'=O-\theta rm^\top. \tag{2.4}
+\]
+Thus Q/K remain in the span of their initial vectors. Their dependence on each other is retained exactly.
+
+For the value path, embed \(r\) in the first half and \(z_q\) in the second half of \(\mathbb R^{2n}\), and define
+\[
+\mathcal D_0=
+\begin{pmatrix}0&O_0\\O_0^\top&0\end{pmatrix}.
+\]
+Use the dictionary
+\[
+\mathcal D_0^j(r^0,0),\qquad
+\mathcal D_0^j(0,z_q^0),\qquad 0\le j\le J,
+\]
+together with the initial Q/K vectors in a separate auxiliary space.
+
+The learned block operator satisfies
+\[
+\mathcal D'=\mathcal D-\theta(rm^\top+mr^\top).
+\]
+Induction on the training steps shows that vectors through time \(T\) need dictionary degree at most \(T\), and scalar outputs need degree at most \(T+1\). The entire computation is therefore an exact coefficient recursion whose random inputs are only the dictionary’s initial Gram entries.
+
+For two value seeds, their limiting Gram entry is
+\[
+C_{pq}\operatorname{Cat}_{(j+k)/2}
+\]
+when \(j+k\) is even, and zero when it is odd. For two readout seeds, replace \(C_{pq}\) by \(1\). Cross readout/value entries have limit zero. Initial Q/Q and K/K Grams tend to \(C\), and Q/K cross Grams to zero. Here
+\[
+\operatorname{Cat}_l=\frac1{l+1}\binom{2l}{l}.
+\]
+
+### Proof: concentration of the initial dictionary
+
+Conditional on \(O_0\), the dictionary entries are Gaussian quadratic or bilinear forms. Their conditional means involve
+\[
+\mu_l=\frac1n\operatorname{tr}(O_0^\top O_0)^l,\qquad 0\le l\le J.
+\]
+On \(\|O_0\|_{\rm op}\le8\), their matrices have operator norm at most \(8^{2J}\). Diagonalization of a Gaussian quadratic form gives
+\[
+\log\mathbb E e^{t(g^\top Ag-\operatorname{tr}A)}
+\le
+\frac{t^2\|A\|_F^2}{1-2|t|\|A\|_{\rm op}}.
+\]
+Chernoff’s bound, and polarization for bilinear forms, therefore give entrywise error
+\[
+2\,8^{2J}\left(\sqrt{x/n}+x/n\right)
+\]
+with failure probability at most \(4e^{-x}\) per entry.
+
+The trace estimates needed here follow from the elementary Wick expansion and Gaussian Poincaré inequality, standard ingredients in Wishart moment analysis. [arxiv.org](https://arxiv.org/abs/1710.10864?utm_source=chatgpt.com) Explicitly,
+\[
+0\le\mathbb E\mu_l-\operatorname{Cat}_l
+\le\frac{(2l-1)!!}{n}, \tag{2.5}
+\]
+\[
+\operatorname{Var}(\mu_l)
+\le\frac{4l^2(4l-3)!!}{n^2}. \tag{2.6}
+\]
+
+Here are proofs of the particular estimates. Expand the trace into \(2l\) Gaussian entries and apply Wick’s formula. Each pairing gives a connected quotient graph with at most \(l\) edges, hence at most \(l+1\) free vertices. Pairings with \(l+1\) vertices are tree pairings, counted by \(\operatorname{Cat}_l\). Every remaining pairing contributes at most \(1/n\), proving (2.5).
+
+If \(W=\sqrt n\,O_0\), differentiation gives
+\[
+\|\nabla_W\mu_l\|_F^2
+=\frac{4l^2}{n^2}\mu_{2l-1}.
+\]
+Gaussian Poincaré and the Wick bound
+\(\mathbb E\mu_{2l-1}\le(4l-3)!!\) prove (2.6). For polynomials, Poincaré itself follows by expansion in multivariate Hermite polynomials: differentiation multiplies each nonconstant component’s squared norm by its total degree, which is at least one.
+
+Union bounding the conditional quadratic-form estimates costs \(1/n\). Applying Chebyshev to (2.6), simultaneously over \(l\le J\), costs another \(1/n\) and produces the last term of \(\varepsilon_{n,S}\).
+
+A \(1/4\)-net of the sphere with at most \(9^n\) points gives
+\[
+\Pr(\|O_0\|_{\rm op}>8)\le2e^{-3n}.
+\]
+All \(3S+1\) Gaussian seed norms are at most \(2\), except with probability \((3S+1)e^{-n/2}\). On this event every dictionary Gram entry is bounded by \(h\).
+
+### Proof: coefficient stability
+
+Use coefficient \(\ell^1\) norm for dictionary vectors and its induced operator norm for the coefficient representation of \(\mathcal D\). The fixed operator \(\mathcal D_0\) is a shift of dictionary degree and has coefficient norm at most one.
+
+If all coefficient norms at a time are at most \(B\ge1\), then
+\[
+|b_q|\le hB^3,\qquad
+|d_p|\le(1+Lh)B^3,\qquad
+\sum_q|\mathcal G_{pq}|\le2(1+Lh)hB^6.
+\]
+Equation (2.4) gives
+\[
+B_{t+1}\le[1+2\bar\theta h(1+Lh)]B_t^7.
+\]
+Starting from \(B_0=1\), all norms are at most \(B_S\).
+
+Now compare two initial Gram arrays, each bounded by \(h\), at maximum-entry distance \(\varepsilon\). Let \(E\) be their current maximum coefficient discrepancy, and write \(B=B_S,D=D_S\). Product differences give
+\[
+|\Delta s|\le2hBE+B^2\varepsilon,
+\]
+\[
+\|\Delta P_{p,\cdot}\|_1\le4hBE+2B^2\varepsilon,
+\]
+\[
+|\Delta b|\le3hB^2E+B^3\varepsilon,
+\]
+\[
+|\Delta f|\le7h^2B^4E+3hB^5\varepsilon.
+\]
+The second inequality uses the global bound
+\[
+\|\operatorname{softmax}(x)-\operatorname{softmax}(y)\|_1
+\le2\|x-y\|_\infty.
+\]
+Applying (2.1) and the product rule to
+\(d_pP_{pq}(b_q-f_p)\) gives
+\[
+\sum_q|\Delta\mathcal G_{pq}|
+\le32Dh^2B^4E+14DhB^5\varepsilon.
+\]
+Substitution into all five updates yields the common bound
+\[
+E'\le
+(1+34\bar\theta Dh^2B^5)E+
+14\bar\theta DhB^6\varepsilon.
+\]
+Since \(E_0=0\), the score discrepancy is at most \(\Lambda_S\varepsilon\). This proves (2.2).
+
+For fixed \(S\), evaluating this recursion at the limiting initial Gram must give the supplied \(s^{*,t}\), by uniqueness of limits in probability.
+
+Finally, \(\Lambda_S\le G_TS^{\beta_+e_T}\), where an explicit \(S\)-independent constant is
+\[
+\begin{gathered}
+A=1+2\eta h(1+Lh),\qquad
+U_0=1+34\eta h^2(1+Lh),\\
+G_T=
+\left[1+28T\eta(1+Lh)h^2U_0^{T-1}\right]
+A^{r_T(8T+2)}.
+\end{gathered}
+\]
+For \(S\le n^\gamma\), \(\varepsilon_{n,S}=O_{T,\gamma}(\sqrt{\log n/n})\), proving (2.3). ∎
+
+## 2.3 The conditional tail statement, including Ż terms
+
+**PROVED in a localized form.** Condition on the precisely specified initial environment
+\[
+\mathcal A=\sigma(W_Q^0,W_V^0,W_O^0,v^0).
+\]
+On the preceding good event for this environment, let
+\[
+E_K=\{W_K:\max_q\|k_q^0\|\le2\}.
+\]
+This is a closed convex set.
+
+On \(E_K\), the initial Q/K Gram map is \(4/\sqrt n\)-Lipschitz in the Frobenius norm of the unnormalized \(W_K\). For example,
+\[
+\|\nabla_{W_K}\langle k_p,k_q\rangle\|_F
+\le\frac{\|k_p\|+\|k_q\|}{\sqrt n}
+\le\frac4{\sqrt n}.
+\]
+The coefficient-stability proof therefore makes each trained score \(4\Lambda_S/\sqrt n\)-Lipschitz on \(E_K\). This includes its dependence on the trained query.
+
+Compose with Euclidean projection onto \(E_K\), obtaining an extension \(\widetilde s\). Gaussian Lipschitz concentration gives
+\[
+\boxed{
+\mathbb E\!\left[
+e^{\lambda(\widetilde s-\mathbb E[\widetilde s\mid\mathcal A])}
+\mid\mathcal A
+\right]
+\le
+\exp\left(\frac{8\lambda^2\Lambda_S^2}{n}\right).
+} \tag{2.7}
+\]
+The actual score equals the extension except with conditional probability at most \(Se^{-n/2}\).
+
+For completeness, the Gaussian Lipschitz bound follows from the Ornstein–Uhlenbeck semigroup identity
+\[
+\operatorname{Ent}_\gamma(g)
+=\int_0^\infty
+\mathbb E\frac{|\nabla P_tg|^2}{P_tg}\,dt
+\le\frac12\mathbb E\frac{|\nabla g|^2}{g}.
+\]
+Apply this to \(g=e^{\lambda F}\), use \(|\nabla F|\le L_F\), and integrate
+\(\lambda H'(\lambda)-H(\lambda)\le\lambda^2L_F^2/2\), where
+\(H=\log\mathbb E e^{\lambda F}\).
+
+Thus:
+
+- For \(\beta\le0\), the localized conditional variance proxy is \(O_{T,\eta,L}(1/n)\).
+- At positive \(\beta\), this proof gives \(O(S^{2\beta e_T}/n)\), **not** the requested \(O(\operatorname{polylog}(n)/n)\).
+- Conditioning on the **trained queries** is not an independence argument. The exact recursion, rather than such independence, accounts for the Ż terms.
+
+A blanket, unlocalized sub-exponential assertion is false. For example, with two antipodal tokens and only the second row’s linear loss, write
+\[
+s=q^\top k,\quad b=r^\top Oz,\quad c=\operatorname{sech}^2s.
+\]
+The exact first update gives
+\[
+s'=s+abc(\|q\|^2+\|k\|^2)+a^2b^2c^2s.
+\]
+Conditional on initial \(q,k\) with \(s>0\), the coefficient of \(b^2\) is positive. The trilinear Gaussian variable \(b\) has no exponential moment of \(b^2\): scaling one contributing coordinate in each of \(r,O,z\) by \(R\) makes \(b^2\) grow as \(R^6\), while the Gaussian probability decays as \(e^{-O(R^2)}\). Hence \(\mathbb E e^{t|s'|}=\infty\) for every \(t>0\). This argument applies at each finite width.
+
+## 2.4 Failure at large \(\gamma\), even for bounded-target squared loss — PROVED counterexample
+
+For every \(\beta>0\), a uniform theorem over all allowed Grams is false when
+\[
+\boxed{\gamma\ge\frac1{2\beta}.} \tag{2.8}
+\]
+
+Take
+\[
+\sigma_p=(-1)^p,\qquad
+H_p=\sigma_p\sqrt n\,e_1,\qquad
+\ell_p(f)=\frac12(f+\sigma_p)^2.
+\]
+Here \(C_{pq}=\sigma_p\sigma_q\), the targets are bounded, and \(L=1\).
+
+Let \(Q,K,V\) be the initial features for the positive token and set
+\[
+z=\frac{Q^\top K}{n},\qquad
+b=\frac{v^\top W_OV}{n\sqrt n}.
+\]
+Then \(\sqrt nb\Rightarrow Z\sim N(0,1)\). Let
+\[
+m_p(z)=\sum_{q\le p}P_{pq}\sigma_q.
+\]
+Since \(f_p=bm_p(z)\) and
+\[
+m_p'(z)=\sigma_p(1-m_p(z)^2),
+\]
+the sum-loss derivative is
+\[
+\frac{\partial L_{\rm sum}}{\partial z}
+=bF_S(z)+b^2G_S(z),
+\]
+where
+\[
+F_S(z)=\sum_p(1-m_p(z)^2),\qquad |G_S(z)|\le S.
+\]
+The bounds \(|m_p(0)|\le1/(p+1)\), \(|m_p'|\le1\) imply
+\[
+1-\frac4S-2z^2\le\frac{F_S(z)}S\le1.
+\]
+Thus \(F_S(z)/S\to1\).
+
+The exact first update is
+\[
+Q'=Q-BK,\qquad K'=K-BQ,
+\]
+\[
+B=\eta S^{\beta-1}[bF_S(z)+b^2G_S(z)].
+\]
+Choose even \(S_n\) with \(S_n^\beta/\sqrt n\to1\). Then \(B\Rightarrow\eta Z\), and
+\[
+z'=(1+B^2)z-B\frac{\|Q\|^2+\|K\|^2}{n}
+\Rightarrow-2\eta Z.
+\]
+The fixed-\(S\) first-step limit is zero, so convergence fails already at step one. ∎
+
+**OPEN:** The sharp positive-\(\beta\) growth threshold lies beyond the coarse sufficient bound (2.3). The bounds above do not close the gap to (2.8), nor establish the smaller localized variance proxy requested for particular equicorrelated families.
+
+---
+
+# 3. Ranges and causal concentration
+
+## 3.1 Equicorrelation can create a first-key sink — PROVED
+
+Use the linear-loss example (1.8) at its genuine exponent \(\beta^*=1\). Set
+\[
+A=6\eta^2\rho(1-\rho)^2>0,\qquad
+B=6\eta^2(1-\rho)^3.
+\]
+Then
+\[
+s_{pq}^{*,2}=AF_{S,q}+BG_{pq},
+\]
+and
+\[
+\boxed{\max_p\Delta_p^{*,2}
+\sim\frac A2(\log S)^2.} \tag{3.1}
+\]
+
+The column-sum effect is quadratic logarithmic. To see its attention consequence, subtract the first key:
+\[
+\begin{aligned}
+s_{p0}^{*,2}-s_{pq}^{*,2}
+={}&A\left[
+H_q\left(H_S-1-\frac{H_q}{2}\right)
++\frac{H_q^{(2)}}2
+\right]
++\frac B{p+1}H_q. \tag{3.2}
+\end{aligned}
+\]
+For \(q=1\), the gap is exactly \(A(H_S-1)+B/(p+1)\).
+
+In fact, uniformly over \(p\ge1\),
+\[
+\boxed{
+1-P_{p0}^{*,2}
+=
+e^{-A(H_S-1)-B/(p+1)}(1+o(1)).
+} \tag{3.3}
+\]
+Consequently,
+\[
+K_{\rm eff}^{*,2}(p)\longrightarrow1.
+\]
+
+### Proof of the tail estimate
+
+Let \(D_q=F_{S,0}-F_{S,q}\). For \(2\le q\le\sqrt S\),
+\[
+AD_q\ge t_SH_q,\qquad
+t_S=A\left(H_S-1-\frac{H_{\lfloor\sqrt S\rfloor}}2\right)
+=\left(\frac{3A}{4}+o(1)\right)\log S.
+\]
+Since
+\[
+H_q\ge\frac32+\log\frac{q+1}{3},
+\]
+\[
+\sum_{q=2}^{\lfloor\sqrt S\rfloor}e^{-AD_q}
+\le e^{-3t_S/2}\left(1+\frac3{t_S-1}\right)
+=o(S^{-A}).
+\]
+For \(q>\sqrt S\),
+\[
+D_q\ge H_q(H_S/2-1)
+\ge(1/4+o(1))(\log S)^2,
+\]
+so the remaining total is smaller than every fixed inverse power of \(S\). Thus the \(q=1\) term dominates, proving (3.3). The formula
+\[
+K_{\rm eff}
+=\frac{(1+\sum_{q\ge1}e^{s_{pq}-s_{p0}})^2}
+{1+\sum_{q\ge1}e^{2(s_{pq}-s_{p0})}}
+\]
+then gives \(K_{\rm eff}\to1\). ∎
+
+This is stronger than a weight of size \(S^{-1+c}\): the first key receives asymptotically all the mass.
+
+## 3.2 Bounded row sums do not suffice — PROVED counterexample with \(M=1\)
+
+Take \(C=I\), squared targets all \(1\), and first consider \(\beta=1\), so \(a=\eta\). Equation (1.6) gives
+\[
+\Delta_p^{*,2}
+=
+6\eta^2|3\eta m_k-1|\frac{H_{k-1}}k,\qquad k=p+1.
+\]
+Since
+\[
+\max_{k\ge2}\frac{H_{k-1}}k=\frac12
+\]
+(attained at \(k=2,3\)),
+\[
+\boxed{\max_p\Delta_p^{*,2}\sim9\eta^3\log S.} \tag{3.4}
+\]
+
+This is actual concentration in a growing row. Choose
+\[
+k=\lfloor(\log S)^{1/3}\rfloor.
+\]
+The scores increase with the key index, and the last adjacent gap is
+\[
+s_{p,p}^{*,2}-s_{p,p-1}^{*,2}
+=\frac{6\eta^2(3\eta m_k-1)}{k(k-1)}
+\sim18\eta^3(\log S)^{1/3}.
+\]
+Therefore
+\[
+1-P_{p,p}^{*,2}
+\le k\exp\left[-\frac{6\eta^2(3\eta m_k-1)}{k(k-1)}\right]
+\longrightarrow0.
+\]
+So \(K_{\rm eff}(p)/(p+1)\to0\).
+
+The same failure holds at the logarithmically corrected rate that makes \(\mathcal E_S=\Theta(1)\). There \(a=\eta S^{1/3}/\sqrt{\log S}\), and
+\[
+\max_p\Delta_p^{*,2}\sim9\eta^3\frac S{\sqrt{\log S}}.
+\]
+
+Thus bounded absolute row sums alone, even \(M=1\), cannot guarantee trained spread at these learning rates.
+
+## 3.3 Equicorrelation with squared loss: the sign matters — PROVED
+
+At \(\beta^*=2/3\), equation (1.10) has the opposite sign:
+\[
+s_{pq}^{*,2}=-KF_{S,q}-BG_{pq}+o(1).
+\]
+Hence
+\[
+\boxed{\max_p\Delta_p^{*,2}
+\sim\frac K2(\log S)^2.} \tag{3.5}
+\]
+Early keys are suppressed.
+
+This still defeats uniform spread over all growing prefixes. Choose
+\[
+p=\lfloor\sqrt{\log S}\rfloor.
+\]
+Using
+\[
+F_{S,q-1}-F_{S,q}
+=\frac{H_S-H_{q-1}-1}{q},
+\]
+the final adjacent score gap is asymptotic to \(K\log S/p\), which dominates \(\log p\). Thus \(P_{p,p}^{*,2}\to1\).
+
+However, **both strong spread conclusions survive on macroscopic rows**. Fix \(\epsilon>0\) and restrict to \(k=p+1\ge\epsilon S\). We have \(F_{S,q}\ge-1/2\). For at least the final half of the keys,
+\[
+F_{S,q}\le\frac12\log^2(2/\epsilon).
+\]
+Using \(|G|\le1\) and the error bound (1.11), for all sufficiently large \(S\),
+\[
+\max_qP_{pq}^{*,2}\le\frac{C_\epsilon}{k},
+\qquad
+K_{\rm eff}^{*,2}(p)\ge\frac{k}{C_\epsilon},
+\]
+where one explicit choice is
+\[
+\boxed{
+C_\epsilon=
+2\exp\left[
+\frac K2\bigl(1+\log^2(2/\epsilon)\bigr)+2B+2
+\right].
+} \tag{3.6}
+\]
+The proof is simply that at least \(k/2\) scores are bounded below by
+\(-\frac K2\log^2(2/\epsilon)-B-1\), while every score is bounded above by \(K/2+B+1\).
+
+Thus a divergent range does not, by itself, determine whether spread fails in a particular row.
+
+## 3.4 Fixed vocabulary: exponent and range — PROVED
+
+Here is a nondegenerate example where \(\beta^*=0\).
+
+Take two orthogonal unit vocabulary embeddings, iid type probabilities
+\[
+\pi=(r,1-r),\qquad 0<r<1,\quad r\ne\tfrac12,
+\]
+and squared targets all \(1\). Define
+\[
+h=r^2+(1-r)^2,\qquad d=r(1-r)(2r-1).
+\]
+At \(\beta=0\), the two-step score between query type \(a\) and key type \(b\) converges almost surely over the token sequence to
+\[
+\boxed{
+s_{ab}^{*,2}\longrightarrow
+-6\eta^2(3\eta h-1)\pi_a d\,\sigma_b,
+\qquad \sigma=(1,-1).
+} \tag{3.7}
+\]
+Therefore, provided
+\[
+\boxed{\eta\ne\frac1{3h},}
+\]
+\[
+\mathcal E_S\longrightarrow
+18\eta^4(3\eta h-1)^2d^2
+\left[r^3+(1-r)^3\right]>0.
+\]
+
+### Proof
+
+Let \(N_a(k)\) be prefix counts and
+\[
+M_a^S=\frac1S\sum_{q=0}^{S-1}(H_S-H_q)\mathbf1_{\{Z_q=a\}}
+=\frac1S\sum_{k=1}^S\frac{N_a(k)}k.
+\]
+The strong law and Cesàro convergence give \(M^S\to\pi\).
+
+More generally, for vocabulary Gram \(G\), put
+\[
+m=G\pi,\quad h=\pi^\top G\pi,\quad
+u=G\operatorname{diag}(\pi)(m-h\mathbf1).
+\]
+Substituting type counts into (0.2), with \(\lambda=aS\), gives
+\[
+s_{ab}^{*,2}
+=-6\lambda^2\frac1S\sum_i
+G_{a,Z_i}(3\lambda h_i-1)
+\sum_c\nu_{i,c}(m_c^S-h_i)G_{cb},
+\]
+where
+\[
+\nu_{i,c}=\frac{N_c(i+1)}{i+1},\quad
+m^S=GM^S,\quad h_i=\nu_i^\top m^S.
+\]
+All these quantities are bounded. The strong law and Cesàro convergence therefore imply, at \(\lambda=\eta\),
+\[
+s_{ab}^{*,2}\to-6\eta^2(3\eta h-1)m_au_b.
+\]
+For the two orthogonal types, \(m=\pi\) and \(u=(d,-d)\), proving (3.7). Triangular pair frequencies tend to \(\pi_a\pi_b/2\), giving the displayed mean square. ∎
+
+The same expression shows that for \(\beta>0\),
+\[
+\frac{s_{ab}^{*,2}}{(\eta S^\beta)^3}
+\longrightarrow-18h\pi_ad\,\sigma_b.
+\]
+So the range grows as \(\Theta(S^{3\beta})\). Nevertheless, repeated-key spread still holds, as proved next.
+
+The nondegeneracy conditions are necessary for this particular \(\Theta(1)\) assertion: at \(r=1/2\), or at the displayed resonant \(\eta\), its leading coefficient vanishes.
+
+---
+
+# 4. The theorem the engine can use
+
+## 4.1 General certification at positive critical exponents — REFUTED at finite width
+
+Take the equicorrelated linear-loss example with \(\beta^*=1\), and choose
+\[
+S=\lfloor n^\gamma\rfloor,\qquad 0<\gamma<1/292.
+\]
+Theorem 2.1, applied with \(T=2\), proves
+\[
+\max_{t\le2,p,q}|s^t_{pq}-s^{*,t}_{pq}|\to0
+\]
+in probability.
+
+If two score rows differ by at most \(\varepsilon\), then
+\[
+e^{-2\varepsilon}\le\frac{P_q}{P_q^*}\le e^{2\varepsilon},
+\qquad
+e^{-4\varepsilon}\le
+\frac{K_{\rm eff}}{K_{\rm eff}^*}
+\le e^{4\varepsilon}. \tag{4.1}
+\]
+Combining (4.1) with (3.3) proves
+\[
+\boxed{
+P^2_{S-1,0}\to1,\qquad K_{\rm eff}^2(S-1)\to1
+}
+\]
+in probability.
+
+Thus both proposed conclusions fail:
+\[
+K_{\rm eff}\ge cS,
+\qquad
+\max_qP_q\le S^{-1+o(1)}.
+\]
+This failure occurs with a common loss Lipschitz constant \(L=0\), a valid \(\beta^*\), and proved uniform finite-width convergence.
+
+## 4.2 Bounded mean-loss step size — PROVED, with no extra Gram assumption
+
+### Theorem 4.1
+
+Assume (2.1), \(\beta\le0\), and fixed \(T\). Define
+\[
+B_0=8,\qquad
+B_{t+1}=B_t+2\eta B_t^4(1+LB_t^3).
+\]
+Then, with probability at least \(1-9e^{-3n}\), simultaneously for every row and every \(t\le T\),
+\[
+\Delta_p^t\le2B_T^2,
+\]
+\[
+\boxed{
+\frac{e^{-2B_T^2}}{p+1}\le P_{pq}^t
+\le\frac{e^{2B_T^2}}{p+1},
+}
+\]
+\[
+\boxed{K_{\rm eff}^t(p)\ge e^{-2B_T^2}(p+1).} \tag{4.2}
+\]
+
+This holds for arbitrary finite \(S\), without a polynomial-growth restriction.
+
+### Proof
+
+With probability at least \(1-9e^{-3n}\), the four initial normalized matrix operator norms and \(\|r^0\|\) are at most \(8\). The matrix bound follows from the net argument above; the vector bound follows from the chi-square exponential moment.
+
+Suppose all five norms are at most \(B\ge1\). Then
+\[
+|f_p|\le B^3,\qquad |d_p|\le1+LB^3.
+\]
+Since each pooled token is a convex combination of unit tokens,
+\[
+\|\nabla_{M_V}L\|_{\rm op},
+\|\nabla_OL\|_{\rm op},
+\|\nabla_rL\|
+\le B^2(1+LB^3).
+\]
+Also
+\[
+\sum_q|\mathcal G_{pq}|
+\le2B^3(1+LB^3),
+\]
+so
+\[
+\|\nabla_{M_Q}L\|_{\rm op},
+\|\nabla_{M_K}L\|_{\rm op}
+\le2B^4(1+LB^3).
+\]
+Because \(\theta=\eta S^\beta\le\eta\), the recurrence for \(B_t\) follows.
+
+Now \(|s_{pq}|\le B_T^2\), so the range is at most \(2B_T^2\). The weight bounds follow immediately. Finally,
+\[
+\sum_qP_{pq}^2\le\max_qP_{pq},
+\]
+which proves the effective-key bound. ∎
+
+The same bound applies to the deterministic fixed-\(S\) limits. Thus **all Gram classes in the question have uniformly bounded limit ranges when \(\beta\le0\)** under (2.1).
+
+## 4.3 Repeated frozen keys — PROVED exactly
+
+Suppose the distinct frozen token embeddings are \(E_1,\dots,E_r\). In a prefix of length \(k=p+1\), let \(N_a(k)\) count type \(a\).
+
+At every training step, all copies of a type have the same key and therefore the same row score. If \(w_a\) is the total attention mass of type \(a\), then each copy has weight
+\[
+P_{pq}=\frac{w_a}{N_a(k)}.
+\]
+Consequently,
+\[
+\max_qP_{pq}\le\frac1{\min_aN_a(k)},
+\]
+and
+\[
+\sum_qP_{pq}^2
+=\sum_a\frac{w_a^2}{N_a(k)}
+\le\frac1{\min_aN_a(k)}.
+\]
+Therefore the deterministic hypothesis
+\[
+\boxed{
+N_a(k)\ge\delta k
+\quad\text{for every type }a\text{ and every }k\ge k_0
+} \tag{4.3}
+\]
+implies
+\[
+\boxed{
+K_{\rm eff}(p)\ge\delta(p+1),\qquad
+\max_qP_{pq}\le\frac1{\delta(p+1)}
+}
+\]
+for all relevant rows, all widths, all steps, and all learning rates.
+
+For a guarantee uniform over possible type scores, the frequency condition is necessary in substance: concentrating type mass on a type with \(N_a(k)=o(k)\) gives
+\[
+K_{\rm eff}\to N_a(k),\qquad \max_qP_q\to1/N_a(k).
+\]
+Identical embeddings should first be merged into one type.
+
+### IID vocabulary: explicit probability
+
+If types are iid with \(\pi_a>0\), let \(\pi_{\min}=\min_a\pi_a\). A binomial Chernoff bound gives
+\[
+\Pr\left(N_a(k)<\frac{\pi_ak}{2}\right)\le e^{-\pi_ak/8}.
+\]
+For example, applying Markov’s inequality to \(2^{-N_a(k)}\) gives exponent
+\(-\pi_ak(1-\log2)/2\le-\pi_ak/8\).
+
+A union bound over types and all \(k\ge k_0\) yields
+\[
+\Pr\left(\exists a,k\ge k_0:
+N_a(k)<\frac{\pi_ak}{2}\right)
+\le\frac{16r}{\pi_{\min}}e^{-\pi_{\min}k_0/8}. \tag{4.4}
+\]
+Hence, with the complementary probability,
+\[
+\boxed{
+K_{\rm eff}(p)\ge\frac{\pi_{\min}}2(p+1),\qquad
+\max_qP_{pq}\le\frac2{\pi_{\min}(p+1)}.
+} \tag{4.5}
+\]
+
+Any \(k_0(S)\to\infty\) makes this probability tend to one. For failure at most \(S^{-c}\), take
+\[
+k_0=
+\left\lceil
+\frac8{\pi_{\min}}
+\left[\log\frac{16r}{\pi_{\min}}+c\log S\right]
+\right\rceil.
+\]
+
+A fixed \(k_0\) does not give a probability tending to one from iid frequencies alone when score scales are unrestricted: a fixed prefix containing many copies of one type and one copy of a favored type has positive probability independent of \(S\). The bounded-step theorem covers fixed early rows when \(\beta\le0\).
+
+## 4.4 What these results discharge
+
+The engine can use these distinct clauses:
+
+1. **Bounded-step clause:** common loss Lipschitz constant, fixed training horizon, frozen unit-normalized tokens, and \(\beta\le0\). This proves bounded range and two-sided \(P_{pq}\asymp1/k\).
+2. **Repeated-key clause:** every key-equivalence class present in the relevant prefixes has frequency at least \(\delta\). This proves \(K_{\rm eff}\ge\delta k\) and \(\max P\le1/(\delta k)\), without a score-range condition.
+3. **Positive-exponent clause:** an additional verified condition is needed. Bounded Gram row sums or equicorrelation alone are insufficient.
+
+The repeated-key clause does **not** give a lower bound on every weight: disfavored types can receive arbitrarily small mass. It therefore cannot by itself certify a two-sided exponent for every softmax derivative entry.
+
+Even with two-sided weight bounds, a lower bound on the response to an arbitrary backward signal needs noncancellation: the softmax Jacobian annihilates constant vectors.
+
+---
+
+# 5. Optional standard \(1/\sqrt n\) scaling
+
+## Initialization for orthogonal/equicorrelated distinct keys — PROVED
+
+Fix a growing row of length \(k\). For
+\[
+C=(1-\rho)I+\rho\mathbf1\mathbf1^\top,\qquad 0\le\rho<1,
+\]
+condition on its query \(Q_p\) and write
+\[
+\tau_p=\frac{\|Q_p\|^2}{n}.
+\]
+The standard-scaled scores have the exact conditional representation
+\[
+s_{pq}=\sqrt{\tau_p}
+\left(\sqrt\rho\,Z_0+\sqrt{1-\rho}\,Z_q\right),
+\]
+with independent standard normals \(Z_q\). The common term cancels from softmax. Put
+\[
+\sigma^2=(1-\rho)\tau_p.
+\]
+Then
+\[
+P_q=\frac{e^{\sigma Z_q}}{\sum_j e^{\sigma Z_j}}.
+\]
+
+The lognormal law of large numbers gives
+\[
+\frac1k\sum_qe^{\sigma Z_q}\to e^{\sigma^2/2},
+\qquad
+\frac1k\sum_qe^{2\sigma Z_q}\to e^{2\sigma^2}.
+\]
+Since \(\tau_p\to1\),
+\[
+\boxed{
+\frac{K_{\rm eff}(p)}k\to e^{-(1-\rho)}
+}
+\]
+in probability.
+
+These laws can also be made uniform over rows \(k\ge k_0\to\infty\). On \(\max_p\tau_p\le2\), fourth-moment expansion for the normalized lognormal sums gives, for either exponent \(a=1,2\),
+\[
+\Pr\left(
+\left|\frac1k\sum_qe^{a\sigma Z_q-a^2\sigma^2/2}-1\right|>\epsilon
+\right)
+\le\frac{12e^{48}}{\epsilon^4k^2}.
+\]
+Union bounding over the two sums and all \(k\ge k_0\) costs at most
+\[
+\frac{24e^{48}}{\epsilon^4(k_0-1)}.
+\]
+The event \(\max_p\tau_p\le2\) has probability tending to one for polynomial \(S\).
+
+For the largest weight,
+\[
+k\max_qP_q
+=\frac{e^{\sigma\max_qZ_q}}
+{k^{-1}\sum_je^{\sigma Z_j}}.
+\]
+When \(1-\rho>0\), \(\max_qZ_q\to\infty\), so
+\[
+\boxed{k\max_qP_q\to\infty}
+\]
+in probability. Thus a fixed \(C'/k\) upper bound fails.
+
+On the other hand, for every \(\epsilon>0\),
+\[
+\Pr(\max_qZ_q>\epsilon\log k)
+\le k\,e^{-\epsilon^2\log^2k/2}\to0.
+\]
+Together with the denominator law,
+\[
+\boxed{\max_qP_q=k^{-1+o_{\mathbb P}(1)}.}
+\]
+
+## General Grams and training
+
+**REFUTED as a universal “not \(O(1/k)\)” statement:** repeated keys satisfy the exact theorem (4.5) under either score normalization. If all tokens are identical, attention is exactly uniform at every step.
+
+**OPEN here for general trained distinct keys:** the Gaussian initialization calculation does not persist automatically after training. Changing the score multiplier to \(1/\sqrt n\) also multiplies the Q/K score-gradient factor by \(\sqrt n\); the learning-rate analysis must be redone for that parameterization. The repeated-key theorem persists exactly, but no general post-training lognormal theorem for orthogonal or equicorrelated distinct keys has been established above.
+
+The central implication for `SPREAD_ATTENTION` is therefore precise: **it is derivable for bounded mean-loss step sizes, or from sufficiently frequent repeated-key classes; it is false as a general consequence of orthogonality, bounded Gram row sums, or equicorrelation at a score-normalizing positive learning-rate exponent.**

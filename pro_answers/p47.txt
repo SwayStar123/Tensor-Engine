@@ -1,0 +1,2339 @@
+# The combined target is false under the stated oracle assumptions
+
+Several failures affect the proposed conclusions:
+
+- The slow-class bound \(\sup_k\mathbb E|u_k/\sqrt h|^p<\infty\) fails at the **first executed step**, including for Gaussian innovations.
+- The proposed hybrid SDE omits the second-moment bias correction.
+- Fixed-memory Adam can acquire a **nonzero drift from the moving parameter**, even with bounded, symmetric innovations.
+- Adam’s stationary susceptibility can be **negative** for a centered, finite-support innovation law.
+- A fast second-moment clock can leave its prefactor in the limiting parameter dynamics even though \(v\) itself becomes adiabatic.
+- Convergence in law does not imply the requested polynomial terminal-risk convergence. There is an explicit fixed-Adam example where the parameter converges to Brownian motion while its terminal eighth moment diverges.
+
+There is nevertheless a substantial corrected theorem package. In particular, the slow Adam limit is valid, with an integrable initial layer and a useful replacement for the step bound that holds for every \(\kappa=c_2/c_1>0\).
+
+I use **PROVED**, **REFUTED**, and **OPEN** below. “OPEN” means not established here under the stated generality; it is not a claim that the question is open in the literature.
+
+Throughout, set \(s=1\) by the supplied scale invariance. At \(e=0\), I explicitly adopt the convention \(0/0=0\). Without that convention, some permitted innovation laws make executed Adam undefined.
+
+---
+
+# 1. Slow Adam
+
+## 1.1 The requested uniform step bound is REFUTED
+
+Take one dimension, \(F=0\), \(\Sigma=1\), and Gaussian innovations. At the first step, bias correction gives
+
+\[
+\widehat m_1=\xi_0,\qquad \widehat v_1=\xi_0^2,
+\qquad
+u_1=\frac{\xi_0}{|\xi_0|+e}.
+\]
+
+Consequently, for every fixed \(e\ge0\) and \(p>0\),
+
+\[
+\mathbb E|u_1/\sqrt h|^p
+=
+h^{-p/2}
+\mathbb E\left|\frac{\xi_0}{|\xi_0|+e}\right|^p
+\longrightarrow\infty.
+\]
+
+This is unrelated to \(\kappa<2\) versus \(\kappa\ge2\).
+
+The correct estimate is
+
+\[
+\boxed{\|u_k\|_p\le C\bigl(\sqrt h+k^{-1/2}\bigr).}
+\]
+
+It implies the desired \(O(\sqrt h)\) bound uniformly after any positive normalized time.
+
+## 1.2 Corrected stochastic step bound — PROVED, every \(\kappa>0\), uniformly in \(e\ge0\)
+
+Here is an explicit scalar version. The vector extension follows by applying the same argument to all coordinates, as described below.
+
+Assume
+
+\[
+h\le \min\{1,(2c_1)^{-1},(2c_2)^{-1}\},\qquad k\le h^{-1},
+\]
+
+and, conditionally on the past,
+
+\[
+\mathbb E\xi_j=0,\qquad
+\lambda_*\le\mathbb E\xi_j^2\le S^2,\qquad
+\mathbb E\xi_j^4\le S^4C_4.
+\]
+
+Let \(F\) be \(L\)-Lipschitz. Define
+
+\[
+q_*=\frac{\lambda_*^2}{32S^4C_4},
+\qquad
+v_*=\frac{\exp(-2c_2)\lambda_*q_*}{4},
+\qquad
+a_*=v_*^{-1/2},
+\]
+
+\[
+D_*=\exp(c_1+c_2),
+\qquad
+A_*=S\exp(c_1)(\sqrt{C_4}+\sqrt2)^{1/2}.
+\]
+
+For \(1\le p\le4\), put
+
+\[
+C_p=a_*A_*+
+D_*\sqrt{\frac{4p}{q_*\mathrm e}},
+\]
+
+where \(\mathrm e\) is Euler’s number, and
+
+\[
+\Theta_*=
+\left(
+|\theta_0|+ca_*|F(0)|+2cC_p
+\right)
+\exp(\ell+ca_*L).
+\]
+
+Then
+
+\[
+\boxed{
+\left\|\max_{j\le h^{-1}}|\theta_j|\right\|_p\le\Theta_*,
+}
+\]
+
+and
+
+\[
+\boxed{
+\|u_k\|_p
+\le
+a_*\sqrt h\bigl(|F(0)|+L\Theta_*\bigr)
++\frac{C_p}{\sqrt k}.
+}
+\tag{1.1}
+\]
+
+All constants are independent of \(h\) and \(e\ge0\). No restriction \(\kappa<2\) appears.
+
+In particular, for \(\delta>0\),
+
+\[
+\boxed{
+\sup_{kh\ge\delta}\|u_k/\sqrt h\|_p
+\le
+a_*\bigl(|F(0)|+L\Theta_*\bigr)+\frac{C_p}{\sqrt\delta}.
+}
+\tag{1.2}
+\]
+
+For \(0<p<1\), use monotonicity of \(L^p\) norms.
+
+### Proof
+
+Write the normalized numerator and denominator weights as \(w_{1,j}\) and \(w_{2,j}\). For \(k\le h^{-1}\),
+
+\[
+\max_j w_{1,j}\le\frac{\exp(2c_1)}k,
+\qquad
+\sum_jw_{1,j}^2\le\frac{\exp(2c_1)}k,
+\qquad
+\min_jw_{2,j}\ge\frac{\exp(-2c_2)}k.
+\]
+
+Weighted Cauchy–Schwarz therefore gives the deterministic finite-horizon bound
+
+\[
+|u_k|
+\le
+\left(\sum_j\frac{w_{1,j}^2}{w_{2,j}}\right)^{1/2}
+\le D_*.
+\tag{1.3}
+\]
+
+This bound alone is insufficient for the \(\sqrt h\) scale, but it controls exceptional small denominators.
+
+For any predictable shift \(r\), conditional Paley–Zygmund gives
+
+\[
+\Pr\bigl((r+\xi)^2\ge\lambda_*/2\mid\mathcal F\bigr)\ge q_*.
+\tag{1.4}
+\]
+
+Indeed,
+
+\[
+\mathbb E(r+\xi)^2\ge r^2+\lambda_*,
+\qquad
+\mathbb E(r+\xi)^4\le8(r^4+S^4C_4),
+\]
+
+and
+
+\[
+\frac{(r^2+\lambda_*)^2}{r^4+S^4C_4}
+\ge\frac{\lambda_*^2}{S^4C_4}.
+\]
+
+A conditional Bernoulli Chernoff bound now yields
+
+\[
+\Pr\left(
+\#\{j<k:g_j^2\ge\lambda_*/2\}<q_*k/2
+\right)
+\le \exp(-q_*k/8).
+\]
+
+Outside this event,
+
+\[
+\widehat v_k\ge v_*.
+\]
+
+Next, for the weighted martingale sum \(Z=\sum_jw_j\xi_j\), the identity
+
+\[
+Z^2=\sum_jw_j^2\xi_j^2+
+2\sum_jZ_{j-1}w_j\xi_j
+\]
+
+and martingale orthogonality imply
+
+\[
+\|Z\|_4^2
+\le S^2(\sqrt{C_4}+\sqrt2)\sum_jw_j^2.
+\tag{1.5}
+\]
+
+Thus
+
+\[
+\|\widehat m_k\|_p
+\le
+\sqrt h\sum_jw_{1,j}\|F(\theta_j)\|_p+
+A_*k^{-1/2}.
+\]
+
+On the good-denominator event use \(|u_k|\le a_*|\widehat m_k|\); on its complement use (1.3). Since
+
+\[
+\exp(-q_*k/(8p))
+\le
+\sqrt{\frac{4p}{q_*\mathrm e}}\,k^{-1/2},
+\]
+
+we obtain
+
+\[
+\|u_k\|_p
+\le
+a_*\sqrt h\bigl(|F(0)|+L\Theta_{k-1}\bigr)+C_pk^{-1/2}.
+\]
+
+Finally,
+
+\[
+\sqrt h\sum_{k\le h^{-1}}k^{-1/2}\le2,
+\]
+
+so discrete Gronwall proves (1.1). ∎
+
+For dimension \(d\), use the \(\ell^1\) norm, take a union of the \(d\) bad-denominator events, and replace \(A_*\) by \(dA_*\) and \(D_*\) in \(C_p\) by \(d^{1+1/p}D_*\). Use an \(\ell^1\)-Lipschitz constant for \(F\). This gives fully explicit dimension-dependent constants.
+
+**Comparison with P45.** This is a stochastic, finite-normalized-horizon result. Its constants can depend on \(c_1,c_2\). It does not assert the adversarial, all-time bound that fails when \(\kappa\ge2\).
+
+## 1.3 Slow Adam limit from time zero — PROVED
+
+Under the oracle assumptions in the question, with fixed \(c,c_1,c_2>0\), the executed process converges in \(D([0,1])\), with the \(J_1\) topology, to the continuous process
+
+\[
+\boxed{
+\begin{aligned}
+d\theta_t
+&=
+-c\frac{M_t/\gamma_1(t)}
+{\sqrt{V_t/\gamma_2(t)}+e}\,dt-\ell\theta_t\,dt,\\
+dM_t
+&=c_1(F(\theta_t)-M_t)\,dt
++c_1\Sigma(\theta_t)^{1/2}\,dW_t,\\
+dV_t
+&=c_2\bigl(\operatorname{diag}\Sigma(\theta_t)-V_t\bigr)\,dt,
+\end{aligned}}
+\tag{1.6}
+\]
+
+with \(M_0=V_0=0\), deterministic \(\theta_0\), and
+
+\[
+\gamma_i(t)=1-e^{-c_it}.
+\]
+
+This holds for \(e>0\), and also for \(e=0\) with the convention stated above.
+
+The equation for \(\theta\) is interpreted as an improper integral at zero. It is integrable there. In particular, **\(\theta\) has finite variation**; the Brownian noise enters through \(M\). Calling this a diffusion in the joint state is appropriate, but it is not an Itô diffusion in \(\theta\) alone.
+
+### Proof
+
+The exact rescaled recurrences are
+
+\[
+\begin{aligned}
+M_k-M_{k-1}
+&=c_1h(F(\theta_{k-1})-M_{k-1})
++c_1\sqrt h\,\xi_{k-1},\\
+V_k-V_{k-1}
+&=c_2h\left[
+(\xi_{k-1}+\sqrt hF(\theta_{k-1}))^{\odot2}
+-V_{k-1}\right],\\
+\theta_k-\theta_{k-1}
+&=-ch\,
+\frac{M_k/\gamma_{1,h}(k)}
+{\sqrt{V_k/\gamma_{2,h}(k)}+e}
+-\ell h\theta_{k-1},
+\end{aligned}
+\]
+
+where
+
+\[
+\gamma_{i,h}(k)=1-(1-c_ih)^k.
+\]
+
+The proof has four steps.
+
+**First: the initial layer is negligible.** From (1.1),
+
+\[
+\left\|
+\sup_{k\le\delta/h}|\theta_k-\theta_0|
+\right\|_p
+\le C(\sqrt\delta+\delta).
+\tag{1.7}
+\]
+
+The corresponding bounds for \(M\) and \(V\) follow from the martingale maximal inequality and their recurrences. Thus the singular bias-correction factors do not create a jump at zero.
+
+**Second: tightness and martingale limits.** The numerator martingale has predictable quadratic variation
+
+\[
+c_1^2h\sum_{j<t/h}\Sigma(\theta_j).
+\]
+
+The fourth-moment bound gives its Lindeberg condition. For the denominator,
+
+\[
+h\sum_{j<t/h}
+\left(\xi_j^{\odot2}
+-\operatorname{diag}\Sigma(\theta_j)\right)
+\longrightarrow0
+\]
+
+in \(L^2\), uniformly in time, because its second moment is \(O(h)\). The force-square and force-noise terms vanish. The moment bound above supplies localization and tightness of \(\theta\).
+
+**Third: identify the limit away from zero.** On every \([\delta,1]\),
+
+\[
+\gamma_{i,h}(\lfloor t/h\rfloor)\longrightarrow\gamma_i(t)
+\]
+
+uniformly. Every subsequential limit therefore satisfies (1.6) there.
+
+Moreover,
+
+\[
+V_{t,i}
+=c_2\int_0^t e^{-c_2(t-s)}
+\Sigma_{ii}(\theta_s)\,ds,
+\]
+
+so
+
+\[
+\boxed{\frac{V_{t,i}}{\gamma_2(t)}\ge\lambda_{\min}.}
+\tag{1.8}
+\]
+
+This also handles \(e=0\). Estimate (1.7) lets \(\delta\downarrow0\).
+
+**Fourth: well-posedness at zero.** Put \(Q_t=V_t/\gamma_2(t)\). It is a weighted average of \(\operatorname{diag}\Sigma(\theta_s)\), and its dependence on the path \(\theta\) is Lipschitz in the supremum norm. By (1.8), the reciprocal denominator and its derivative in \(Q\) are bounded.
+
+For completeness, the apparent \(1/t\) singularity in the numerator does not destroy uniqueness. For two solutions driven by the same Brownian motion, stop where
+
+\[
+|M_t|+|M'_t|\le Nt^\alpha,\qquad 0<\alpha<1/2.
+\]
+
+Such stops increase to the full interval. If
+
+\[
+X(t)=\mathbb E\sup_{s\le t}|\theta_s-\theta'_s|^2,
+\]
+
+the numerator equation gives
+
+\[
+\mathbb E|M_t-M'_t|^2\le C\int_0^tX(s)\,ds.
+\]
+
+The denominator difference contributes an integrable coefficient \(CNt^{\alpha-1}\). Absorb this term on a sufficiently short interval. Weighted Cauchy–Schwarz then gives
+
+\[
+X(t)
+\le
+C t^{1/2}
+\int_0^t
+\frac{\int_0^sX(r)\,dr}{s^{3/2}}\,ds
+\le CtX(t).
+\]
+
+For small \(t\), this forces \(X(t)=0\). At positive times, ordinary local Lipschitz uniqueness applies. Linear growth of \(F\), bounded noise coefficients, and the same integral estimates rule out explosion.
+
+Thus the limit is unique, and all subsequences converge. ∎
+
+### Moment and skewness requirements
+
+**PROVED:** low skewness and moments of every order are unnecessary for this convergence theorem. The fourth-moment assumption suffices, including for triangular innovation laws \(\mu_{B_K}\) that do not themselves converge.
+
+**REFUTED:** an \(O(h)\) weak rate under these assumptions.
+
+Already for the numerator with \(F=0,\Sigma=1\), if \(\kappa_3=\mathbb E\xi^3\ne0\),
+
+\[
+\mathbb EM_K^3
+=
+c_1^3h^{3/2}\kappa_3
+\frac{1-(1-c_1h)^{3K}}{1-(1-c_1h)^3}
+\]
+
+and therefore
+
+\[
+\mathbb EM_K^3
+=
+\frac{c_1^2\kappa_3}{3}
+(1-e^{-3c_1})\sqrt h+O(h^{3/2}).
+\tag{1.9}
+\]
+
+The limiting OU variable is centered Gaussian and has third moment zero.
+
+Malladi et al.’s theorem is an \(O(\eta^2)=O(h)\) weak approximation from a positive start time, under smoothness, low-skewness, and all-moment assumptions. Their theorem also uses the preceding second-moment state in the parameter update. Those are stronger requirements for a stronger conclusion than the qualitative convergence proved above. [arxiv.org](https://arxiv.org/html/2205.10287v3?utm_source=chatgpt.com)
+
+**Rate proved in a restricted subclass.** For scalar constant \(F=f\), constant \(\Sigma=\sigma^2\), Gaussian innovations, and \(e>0\), coupling innovations to Brownian increments gives
+
+\[
+\|\theta_K-\theta_1\|_{L^p}
+\le C_p\sqrt h\log(\mathrm e/h)
+\]
+
+for each fixed finite \(p\). The denominator error at step \(k\) is \(O_{L^{2p}}(k^{-1/2}+h)\); multiplied by \(M/\gamma_1=O_{L^{2p}}((kh)^{-1/2})\), its accumulated contribution is \(O(\sqrt h\sum_{k\le K}k^{-1})\). Brownian quadrature has the same bound. This also gives that rate for polynomial-growth terminal losses in this subclass.
+
+**OPEN here:** a general quantitative rate for (1.6) under only the original Lipschitz and fourth-moment assumptions.
+
+## 1.4 Slow sign dynamics — PROVED for a stated subclass
+
+At \(\eta=ch\), the candidate is
+
+\[
+\boxed{
+d\theta=-c\,\operatorname{sign}(M)\,dt-\ell\theta\,dt,
+\qquad
+dM=c_1(F(\theta)-M)\,dt+c_1\Sigma(\theta)^{1/2}\,dW.
+}
+\tag{1.10}
+\]
+
+This is well posed in law, and the executed scheme converges, under either:
+
+- constant positive-definite \(\Sigma\); or
+- positive diagonal \(\Sigma^{1/2}=\operatorname{diag}(\sigma_i)\), with \(\sigma_i\in C^1\), bounded away from zero, and locally bounded derivatives.
+
+Here is a proof for the second, broader subclass.
+
+Set \(Z_i=M_i/\sigma_i(\theta)\). Then
+
+\[
+\theta_t[Z]
+=e^{-\ell t}\theta_0
+-c\int_0^t e^{-\ell(t-s)}\operatorname{sign}(Z_s)\,ds,
+\]
+
+so \(\theta\) remains in a deterministic compact set. The product rule gives
+
+\[
+dZ_i=c_1\,dW_i+
+\left[
+\frac{c_1F_i(\theta)}{\sigma_i(\theta)}
+-c_1Z_i
++
+Z_i\sum_a\partial_a\log\sigma_i(\theta)
+\bigl(c\,\operatorname{sign}Z_a+\ell\theta_a\bigr)
+\right]dt.
+\]
+
+After substituting the displayed functional \(\theta[Z]\), the drift is a progressively measurable functional of \(Z\), with at most linear growth. Stopped Girsanov against \(c_1W\) gives weak existence and uniqueness; linear-growth moment estimates remove the stops.
+
+For convergence, tightness follows from bounded parameter increments and the numerator martingale estimates. Every limiting coordinate \(M_i\) has quadratic variation density bounded below. The occupation-density formula implies
+
+\[
+\int_0^1\mathbf1_{\{M_i(t)=0\}}\,dt=0
+\quad\text{a.s.}
+\]
+
+Thus uniform convergence of continuous-limit paths implies convergence of their integrated signs, by dominated convergence. Weak uniqueness identifies the whole sequence. ∎
+
+**OPEN here:** weak uniqueness for arbitrary moving, non-diagonal, merely Lipschitz \(\Sigma^{1/2}\). The diagonal transformation above does not establish that case.
+
+---
+
+# 2. Hybrid Adam
+
+## 2.1 Proposed equation — REFUTED; corrected equation — PROVED for \(e>0\)
+
+With the question’s definition \(V=v/s^2\), the correct equation is
+
+\[
+\boxed{
+\begin{aligned}
+d\theta_t
+&=-c\,q(t,V_t)F(\theta_t)\,dt
+-c\,q(t,V_t)\Sigma(\theta_t)^{1/2}\,dW_t
+-\ell\theta_t\,dt,\\
+dV_t
+&=c_2\bigl(\operatorname{diag}\Sigma(\theta_t)-V_t\bigr)\,dt,\\
+q(t,V)&=\left(\sqrt{V/\gamma_2(t)}+e\right)^{-1}.
+\end{aligned}}
+\tag{2.1}
+\]
+
+All products and divisions are entrywise where appropriate.
+
+Equivalently, for \(U=V/\gamma_2\),
+
+\[
+dU_t=
+\frac{c_2}{\gamma_2(t)}
+\bigl(\operatorname{diag}\Sigma(\theta_t)-U_t\bigr)\,dt,
+\qquad
+U_{0+}=\operatorname{diag}\Sigma(\theta_0).
+\]
+
+One cannot simultaneously omit \(\gamma_2\) from the denominator and retain the uncorrected ODE for \(V\).
+
+### Exact counterexample to the proposed equation
+
+Let \(F=\ell=0\), \(\Sigma=\sigma^2\), \(\beta_1=0\), and \(\xi_k=\pm\sigma\) equiprobably. Then, at every executed step,
+
+\[
+\widehat v_k=\sigma^2,
+\qquad
+u_k=\frac{\sigma}{\sigma+e}\zeta_{k-1}.
+\]
+
+Hence
+
+\[
+\theta_{\lfloor t/h\rfloor}
+\Rightarrow
+\theta_0-\frac{c\sigma}{\sigma+e}W_t.
+\]
+
+But \(V_t=\sigma^2\gamma_2(t)\), so the proposed equation has a different quadratic variation.
+
+### Proof of the corrected limit and absence of a numerator correction
+
+Write \(b=\beta_1<1\). Ignoring its summably small bias correction for the moment,
+
+\[
+m_k=g_{k-1}+\frac b{1-b}(m_{k-1}-m_k).
+\]
+
+Therefore
+
+\[
+\sum_{k=1}^nq_km_k
+=
+\sum_{k=1}^nq_kg_{k-1}
++\frac b{1-b}
+\left[
+-q_nm_n+
+\sum_{k=1}^{n-1}(q_{k+1}-q_k)m_k
+\right].
+\tag{2.2}
+\]
+
+On every \([\delta,1]\), localization and the squared-gradient martingale law of large numbers give a denominator bounded away from zero. The bracketed term, multiplied by \(\sqrt h\), tends to zero. Indeed, its variation term has expected size \(O(\sqrt h)\), using bounded fourth moments. Replacing \(q_k\) in the first sum by its predictable predecessor also costs \(O(\sqrt h)\). The resulting martingale has the covariance in (2.1).
+
+Near zero, for \(e>0\),
+
+\[
+\left|
+\frac1{\sqrt x+e}-\frac1{\sqrt y+e}
+\right|
+\le e^{-2}\sqrt{|x-y|},
+\]
+
+and the bias-corrected denominator recurrence has gain
+
+\[
+\frac{c_2h}{1-(1-c_2h)^k}\le \frac Ck.
+\]
+
+These give
+
+\[
+\mathbb E\bigl[|q_{k+1}-q_k|\,|m_k|\bigr]\le Ck^{-1/2}.
+\]
+
+Thus the initial part of (2.2), after multiplying by \(\sqrt h\), is \(O(\sqrt\delta)\). The predictable martingale part has the same bound. The first-moment bias correction contributes a summable \(O(\sqrt h)\) error.
+
+Finally, \(U_t\) is a normalized weighted average of \(\operatorname{diag}\Sigma(\theta_s)\). It is bounded below and is Lipschitz as a functional of the past path. Standard Picard estimates for this nonanticipating SDE give uniqueness, first for bounded \(F\), then by localization for globally Lipschitz \(F\). ∎
+
+A nonlinear readout such as \(\operatorname{sign}(m_k)\) does not satisfy (2.2). It requires fast-state homogenization; the DC-gain identity for the linear numerator is insufficient.
+
+---
+
+# 3. Fixed memory
+
+## 3.1 Invariant law — PROVED in Wasserstein distance; total-variation ergodicity is REFUTED
+
+Let \(A_\theta=\Sigma(\theta)^{1/2}\), with
+
+\[
+\|A_\theta\|_{\mathrm{op}}\le M,
+\qquad
+\|A_\theta-A_{\theta'}\|_{\mathrm{op}}
+\le L_A|\theta-\theta'|.
+\]
+
+Write \(b=\beta_1\), \(q=\beta_2\), and \(\rho=\max(b,q)<1\). The stationary state is
+
+\[
+m_\infty=(1-b)\sum_{j\ge0}b^jA_\theta\zeta_{-j},
+\]
+
+\[
+v_\infty=(1-q)\sum_{j\ge0}q^j(A_\theta\zeta_{-j})^{\odot2}.
+\tag{3.1}
+\]
+
+Both series converge in \(L^2\). Synchronous coupling gives
+
+\[
+|X_n^x-X_n^y|\le\rho^n|x-y|,
+\]
+
+and hence
+
+\[
+\boxed{
+W_2(P_\theta^n(x,\cdot),\pi_\theta)
+\le
+\rho^n
+\left(
+|x|+
+\sqrt{M^2d\frac{1-b}{1+b}+M^4C_4}
+\right).
+}
+\]
+
+This proves existence, uniqueness, and geometric Wasserstein convergence. Coupling the series (3.1) at two parameter values gives
+
+\[
+\boxed{
+W_2(\pi_\theta,\pi_{\theta'})
+\le
+L_A\sqrt{
+d\frac{1-b}{1+b}+4M^2C_4
+}\,|\theta-\theta'|.
+}
+\tag{3.2}
+\]
+
+The numerator bound follows by orthogonality. For the denominator, use
+
+\[
+|x^{\odot2}-y^{\odot2}|
+\le(|x|+|y|)|x-y|
+\]
+
+and Minkowski.
+
+Total-variation convergence need not occur. With scalar Rademacher innovations of magnitude \(\sigma\), the stationary law has \(v=\sigma^2\), whereas zero initialization gives
+
+\[
+v_n=\sigma^2(1-q^n)\ne\sigma^2
+\]
+
+at every finite \(n\). The total-variation distance is one.
+
+## 3.2 “No correction drift” — REFUTED
+
+Here is an exact counterexample satisfying bounded innovations, symmetry, smoothness, ellipticity, and positive susceptibility.
+
+Take
+
+\[
+F=\ell=0,\qquad
+\sigma(\theta)=2+\tanh\theta,\qquad
+\xi_k=\sigma(\theta_k)\zeta_k,\qquad
+\Pr(\zeta_k=\pm1)=\tfrac12.
+\]
+
+For fixed \(b=\beta_1,q=\beta_2\in(0,1)\), the actual limit is
+
+\[
+\boxed{
+d\theta_t=B(\theta_t)\,dt+
+\frac{c\sigma(\theta_t)}{\sigma(\theta_t)+e}\,dW_t,
+}
+\tag{3.3}
+\]
+
+where
+
+\[
+\boxed{
+B(\theta)=
+-\frac{
+c^2\sigma'(\theta)\sigma(\theta)^2\,b(1-q)
+}{
+(1+b)(1-bq)(\sigma(\theta)+e)^3
+}.
+}
+\tag{3.4}
+\]
+
+This is nonzero.
+
+### Derivation, including the homogenization correction
+
+Let \(x=(m,v)\) be the post-update fast state, \(P_\theta\) its frozen transition, and
+
+\[
+f(x)=-c\frac m{\sqrt v+e}.
+\]
+
+Define the post-update corrector
+
+\[
+\chi_\theta=\sum_{j\ge1}P_\theta^jf.
+\]
+
+Then
+
+\[
+(I-P_\theta)\chi_\theta=P_\theta f.
+\tag{3.5}
+\]
+
+For a smooth test function \(\varphi\), use
+
+\[
+\varphi_h(\theta,x)
+=
+\varphi(\theta)+\sqrt h\,
+\chi_\theta(x)\varphi'(\theta).
+\]
+
+Taylor expansion of one transition cancels the order-\(\sqrt h\) term by (3.5). The effective drift contains
+
+\[
+\boxed{B(\theta)=\pi_\theta[f\,\partial_\theta\chi_\theta].}
+\tag{3.6}
+\]
+
+The diffusion covariance is
+
+\[
+\pi_\theta[f^2+2f\chi_\theta]
+=
+c^2\sum_{j\in\mathbb Z}
+\operatorname{Cov}_{\pi_\theta}(u_0,u_j).
+\tag{3.7}
+\]
+
+For this Rademacher model, frozen \(v\) evolves deterministically:
+
+\[
+v_j=q^jv+(1-q^j)\sigma^2,
+\qquad
+\mathbb E[m_j\mid m_0=m]=b^jm.
+\]
+
+Thus
+
+\[
+\chi_\theta(m,v)
+=
+-cm\sum_{j\ge1}
+\frac{b^j}{\sqrt{q^jv+(1-q^j)\sigma^2}+e}.
+\tag{3.8}
+\]
+
+At stationarity,
+
+\[
+v=\sigma^2,\qquad
+\mathbb Em^2=\sigma^2\frac{1-b}{1+b}.
+\]
+
+Differentiating (3.8) with \(m,v\) held fixed gives
+
+\[
+\partial_\theta\chi_\theta
+=
+\frac{cm\sigma'}{(\sigma+e)^2}
+\sum_{j\ge1}b^j(1-q^j).
+\]
+
+Since
+
+\[
+\sum_{j\ge1}b^j(1-q^j)
+=
+\frac{b(1-q)}{(1-b)(1-bq)},
+\]
+
+equation (3.6) gives (3.4). Likewise,
+
+\[
+\operatorname{Cov}(u_0,u_j)
+=
+\frac{\sigma^2(1-b)}{(1+b)(\sigma+e)^2}b^{|j|},
+\]
+
+whose sum is \(\sigma^2/(\sigma+e)^2\).
+
+### Why this calculation proves convergence
+
+After the first step, the fast states lie in a compact set with \(v\ge1-q\). The corrector and its derivatives are uniformly bounded there. Geometric contraction makes every centered smooth fast observable have a bounded Poisson resolvent.
+
+Telescoping that resolvent along the moving chain decomposes its time average into:
+
+1. an \(O(h)\) endpoint term;
+2. an \(O_{L^2}(\sqrt h)\) martingale;
+3. an \(O(\sqrt h)\) parameter-change term.
+
+The corrected parameter \(\theta+\sqrt h\,\chi_\theta(x)\) has a martingale increment of size \(O(\sqrt h)\), bounded drift of size \(O(h)\), and summable Taylor remainder. Its martingale problem is therefore (3.3). The limiting coefficients are bounded and Lipschitz, giving uniqueness. Fixed-beta bias corrections are summably small and do not alter the argument.
+
+For especially simple constants, take \(b=q=1/2\) and \(c=e=1\). Then
+
+\[
+B(0)=-\frac8{243}.
+\]
+
+Indeed \(B(\theta)<0\) everywhere. Starting at zero, the actual limiting mean is negative for every positive time, whereas the proposed driftless Itô SDE has mean zero.
+
+The frozen susceptibility is nevertheless positive:
+
+\[
+J(\theta)
+=
+\frac1{\sigma+e}
+-\frac{\sigma(1-b)(1-q)}
+{(1-bq)(\sigma+e)^2}>0.
+\]
+
+Thus differentiability and positive susceptibility do not remove the correction.
+
+### Correct general formulation
+
+**PROVED under smooth, summable corrector hypotheses:** the fixed-memory limit has drift
+
+\[
+-cJ(\theta)F(\theta)-\ell\theta+B(\theta),
+\]
+
+with
+
+\[
+B_i(\theta)
+=
+\int\sum_a f_a(x)\,
+\partial_{\theta_a}\chi_{\theta,i}(x)\,\pi_\theta(dx),
+\]
+
+and covariance given by the long-run covariance of the readout.
+
+Differentiability of \(R_\theta\) alone is insufficient to justify this theorem.
+
+Also, if \(\mu_{B_K}\) moves with \(K\), one needs convergence of the relevant frozen responses, covariances, and correctors. Uniform fourth moments alone do not supply it for fixed memory.
+
+## 3.3 Offsets and third cumulants — REFUTED as a universal statement
+
+Let \(X\) have probabilities
+
+| \(X\) | \(-2\) | \(-1\) | \(1\) | \(3\) |
+|---|---:|---:|---:|---:|
+| Probability | \(0.20\) | \(0.25\) | \(0.50\) | \(0.05\) |
+
+Then
+
+\[
+\mathbb EX=\mathbb EX^3=0,\qquad
+\mathbb EX^2=2,\qquad
+\mathbb EX^4=8,
+\]
+
+but
+
+\[
+\mathbb E\operatorname{sign}X=0.1.
+\]
+
+For Adam, standardize \(\xi=X/\sqrt2\) and choose
+
+\[
+\beta_1=0,\qquad \beta_2=e=10^{-3}.
+\]
+
+Since \(v,\xi^2\in[1/2,9/2]\) and \(|v-\xi^2|\le4\beta_2\),
+
+\[
+\left|
+\frac{\xi}{\sqrt v+e}-\operatorname{sign}\xi
+\right|
+\le4\beta_2+\sqrt2e.
+\]
+
+Therefore
+
+\[
+R(0)>0.0945,
+\]
+
+despite zero third cumulant.
+
+An expansion
+
+\[
+b_B=C\kappa_3B^{-1/2}+o(B^{-1/2})
+\]
+
+requires an actual Edgeworth/local expansion for the stationary functional, including any lattice corrections.
+
+**PROVED, conditional algebra:** if such an expansion holds with nonzero coefficient, then
+
+\[
+\frac{b_B}{\sqrt h}
+\sim C\kappa_3\frac{\sqrt D}{B}.
+\]
+
+This gives the proposed threshold at \(B\asymp\sqrt D\).
+
+More generally, \(b_B=O(\sqrt h)\) is the condition for a bounded local offset coefficient at the proposed normalization. For convergence, one needs \(b_B/\sqrt h\) to converge, not merely remain bounded. It is not an unconditional equivalence with tightness of every state-dependent process.
+
+## 3.4 Malladi’s fixed-beta SignGD sentence
+
+The paper does contain the informal fixed-beta SignGD statement. It cannot be a theorem for the present weak-force family on time \(k\eta^2\): the constant-variance Rademacher example already gives a nondegenerate Brownian limit. [arxiv.org](https://arxiv.org/html/2205.10287v3?utm_source=chatgpt.com)
+
+On drift time \(k\eta\), with a fixed nonvanishing force-to-noise ratio, fast averaging instead gives a deterministic equation with stationary drift \(R_\theta(r)\). That drift equals literal SignGD only under additional conditions, such as noiseless gradients with \(e=0\). Both the time scale and the oracle family must be specified.
+
+---
+
+# 4. Fast clocks and the centered response law
+
+## 4.1 What the exponent calculation actually proves — PROVED conditionally
+
+Use \(g\) for the exponent of the integrated covariance, to avoid confusing it with the small number \(h\).
+
+Suppose, separately proved,
+
+\[
+\mathbb Eu_h\asymp h^m,
+\qquad
+\Gamma_h\asymp h^g,
+\]
+
+with nonzero limiting coefficients and a valid functional averaging theorem. Then
+
+\[
+\text{drift scale}=h^{\gamma+m-1},
+\qquad
+\text{variance scale}=h^{2\gamma+g-1}.
+\]
+
+Both survive precisely when
+
+\[
+\boxed{2m-g=1,\qquad \gamma=1-m.}
+\tag{4.1}
+\]
+
+Under the additional susceptibility and correlation assumptions behind the engine’s calculation,
+
+\[
+f=b+\gamma_f+\frac v2,
+\]
+
+\[
+m=A+\gamma_f+(p_a-1)f+p_bb,
+\qquad
+g=2(p_af+p_bb)-v.
+\]
+
+Substitution gives
+
+\[
+2m-g=2A-2b.
+\]
+
+Thus \(A=1/2,b=0\) yields (4.1).
+
+**REFUTED:** homogeneity alone supplies those susceptibility and covariance assumptions.
+
+For example, \(Q(f)=|f|\) is homogeneous and has a positive zero-force offset. A centered counterexample in the genuinely multivariate H class is
+
+\[
+Q(f)=\operatorname{sign}(f_1)
+\operatorname{sign}(f_2)
+\operatorname{sign}(f_3),
+\]
+
+with three independent Gaussian EMA coordinates of gap \(h^a\). With equal nonzero force components,
+
+\[
+\mathbb EQ\asymp h^{3(1-a)/2},
+\]
+
+while
+
+\[
+\Gamma_h=\Theta(h^{-a}),
+\]
+
+because its lag covariance is
+
+\[
+\left[\frac2\pi\arcsin(\beta^{|j|})\right]^3.
+\]
+
+Diffusion requires \(\gamma=(1+a)/2\), at which the drift vanishes. Drift preservation requires \(\gamma=(3a-1)/2\), at which the variance diverges. No exponent preserves both.
+
+Also, Adam with \(e>0\) is not literally homogeneous in \(v\):
+
+\[
+\frac f{\lambda\sqrt v+e}
+\ne
+\lambda^{-1}\frac f{\sqrt v+e}.
+\]
+
+Its exponent calculation can remain valid when \(v\) and \(e\) stay at order one, but exact homogeneity should not be asserted.
+
+## 4.2 Fast Gaussian sign EMA — PROVED, including exact constants
+
+Assume one dimension, \(\Sigma=1\), constant force \(F=f\), Gaussian innovations, zero initialization, and
+
+\[
+1-\beta=c_1h^a,\qquad 0<a<1,
+\qquad
+\eta=ch^{(1+a)/2}.
+\]
+
+Then
+
+\[
+\boxed{
+d\theta_t
+=
+-\left(\frac{2cf}{\sqrt{\pi c_1}}+\ell\theta_t\right)dt
++c\sqrt{\frac{2\log2}{c_1}}\,dW_t.
+}
+\tag{4.2}
+\]
+
+### Proof
+
+The stationary EMA variance is
+
+\[
+q_h=\frac{1-\beta}{1+\beta}.
+\]
+
+Its mean response is
+
+\[
+2\Phi\left(\frac{\sqrt h f}{\sqrt{q_h}}\right)-1
+=
+\frac{2f}{\sqrt{\pi c_1}}
+h^{(1-a)/2}+o(h^{(1-a)/2}).
+\]
+
+For normalized stationary EMA noise, the correlation is \(\beta^{|j|}\), so
+
+\[
+\Gamma_\beta
+=
+1+\frac4\pi\sum_{j\ge1}\arcsin(\beta^j).
+\]
+
+A Riemann sum gives
+
+\[
+(1-\beta)\Gamma_\beta\longrightarrow2\log2,
+\]
+
+using
+
+\[
+\int_0^\infty\arcsin(e^{-s})\,ds
+=\frac\pi2\log2.
+\]
+
+To establish the functional CLT, let \(P_\beta\) be the standard Gaussian AR(1) transition and \(T_h\) the centered, slightly shifted sign function. Its Poisson solution
+
+\[
+\psi_h=\sum_{j\ge0}P_\beta^jT_h
+\]
+
+has smooth remainder with Lipschitz constant at most
+
+\[
+\frac{\sqrt{\pi/2}}{1-\beta}.
+\]
+
+For its martingale differences \(D_k\), conditional independent copies give
+
+\[
+\mathbb ED_k^4\le128+96\pi^2(1-\beta)^{-2}.
+\]
+
+Thus the scaled Lindeberg sum is \(O(h)\). The normalized conditional variance has bounded \(L^2\) norm; Gaussian maximal correlation bounds its lag covariance by \(\beta^{|j|}\) times its variance. The bracket fluctuation is therefore \(O_{L^2}(h^{(1-a)/2})\).
+
+The endpoint corrector vanishes because
+
+\[
+\mathbb E\max_{k\le1/h}|\eta\psi_h(X_k)|^2
+\le Ch^{1-a}\log(1/h)\to0.
+\]
+
+The small mean shift changes \((1-\beta)\Gamma_\beta\) by \(o(1)\), by the \(L^2\) spectral bound for \(P_\beta\).
+
+Finally, coupling the zero-start and stationary EMAs bounds the expected total sign discrepancy by \(C/(1-\beta)\). Multiplication by \(\eta\) gives \(O(h^{(1-a)/2})\to0\). This proves (4.2), including the executed start. ∎
+
+This proves the sign exponent in a nontrivial subclass. It also shows that \(c_1\) survives in the limiting coefficients for every \(a\in(0,1)\).
+
+## 4.3 Fast Adam with a moving force — PROVED for a bounded-noise subclass
+
+Assume scalar \(\Sigma=1\), Rademacher innovations, bounded Lipschitz \(F\), and
+
+\[
+1-\beta_1=c_1h^a,\qquad 0<a<1,\qquad \eta=c\sqrt h.
+\]
+
+The second-moment schedule may be arbitrary in \([0,1)\). For every fixed \(e\ge0\),
+
+\[
+\boxed{
+d\theta_t
+=
+-\frac c{1+e}F(\theta_t)\,dt-\ell\theta_t\,dt
++\frac c{1+e}\,dW_t.
+}
+\tag{4.3}
+\]
+
+### Proof
+
+Let \(L=\|F\|_\infty\). Every executed gradient satisfies
+
+\[
+1-\sqrt hL\le |g_k|\le1+\sqrt hL.
+\]
+
+Therefore every bias-corrected second-moment square root lies in the same interval, and
+
+\[
+\left|u_k-\frac{\widehat m_k}{1+e}\right|
+\le2L\sqrt h\,|\widehat m_k|
+\]
+
+for small \(h\), uniformly in \(e\ge0\).
+
+The normalized numerator weights have squared sum
+
+\[
+q_k=
+\frac{1-\beta_1}{1+\beta_1}
+\frac{1+\beta_1^k}{1-\beta_1^k}
+\le2\max(k^{-1},1-\beta_1).
+\]
+
+Thus
+
+\[
+\mathbb E|\widehat m_k|\le\sqrt hL+\sqrt{q_k}.
+\]
+
+The accumulated denominator replacement error tends to zero. Removing numerator bias correction costs at most
+
+\[
+cL\frac h{1-\beta_1}
++
+2\sqrt2c\sqrt{\frac h{1-\beta_1}}
+\longrightarrow0.
+\]
+
+The exact identity
+
+\[
+\sum_{k=1}^nm_k
+=
+\sum_{j<n}g_j-\frac{\beta_1}{1-\beta_1}m_n
+\]
+
+reduces the process to a random walk plus its force integral. The scaled boundary term is an exponentially localized convolution of the Donsker random walk, with physical memory \(h/(1-\beta_1)\to0\); its supremum tends to zero in probability. The remaining equation is the integral equation for (4.3), with a uniformly vanishing remainder. ∎
+
+## 4.4 Fast moving variance can produce a correction — PROVED for \(0<a<1/4\)
+
+This is stronger than merely observing that a general fast theorem is missing.
+
+Take scalar Rademacher innovations, \(F=\ell=0\),
+
+\[
+\sigma(\theta)=2+\tanh\theta,\qquad
+1-\beta_i=c_ih^a,\qquad 0<a<1/4,
+\qquad \eta=c\sqrt h.
+\]
+
+Then executed Adam converges to
+
+\[
+\boxed{
+d\theta_t=
+-\frac{c^2c_2}{2(c_1+c_2)}
+\frac{\sigma'(\theta_t)\sigma(\theta_t)^2}
+{(\sigma(\theta_t)+e)^3}\,dt
++
+\frac{c\sigma(\theta_t)}
+{\sigma(\theta_t)+e}\,dW_t.
+}
+\tag{4.4}
+\]
+
+Meanwhile,
+
+\[
+v^{(h)}\longrightarrow\sigma(\theta)^2
+\]
+
+uniformly on every \([\delta,1]\).
+
+### Proof
+
+Use the explicit corrector (3.8), now with moving betas. Put \(\delta=h^a\). On a compact fast-state region bounded away from \(v=0\), the corrector and its fixed-order derivatives are \(O(\delta^{-1})\).
+
+For the corrected parameter,
+
+\[
+\bar\theta=\theta+\sqrt h\,\chi_\theta(x),
+\]
+
+one step has the form
+
+\[
+\Delta\bar\theta
+=
+\sqrt h\,D+h\,f(x')\partial_\theta\chi_\theta(x')
++O(h^{3/2}\delta^{-1}),
+\]
+
+where \(D\) is a martingale difference. Although \(\chi=O(\delta^{-1})\), its one-step change is \(O(1)\), since the fast state changes by \(O(\delta)\). Thus \(D\) and its required derivatives are uniformly bounded.
+
+The conditional variance observable has bounded derivatives. The drift observable has derivatives \(O(\delta^{-1})\). Frozen contraction gives centered Poisson resolvents of sizes \(O(\delta^{-1})\) and \(O(\delta^{-2})\), respectively. Telescoping these resolvents along the moving parameter bounds the largest averaging error by
+
+\[
+O(\sqrt h\,\delta^{-2})=O(h^{1/2-2a})\to0.
+\]
+
+At frozen stationarity, the martingale difference simplifies exactly to
+
+\[
+D=-\frac{c\sigma}{\sigma+e}\zeta.
+\]
+
+The averaged drift is exactly (3.4), with the moving betas, and
+
+\[
+\frac{\beta_1(1-\beta_2)}
+{(1+\beta_1)(1-\beta_1\beta_2)}
+\longrightarrow
+\frac{c_2}{2(c_1+c_2)}.
+\]
+
+This yields (4.4).
+
+To restore the executed start, discard \(O(h^{-a}\log(1/h))\) steps. Their physical duration and parameter displacement tend to zero, because each bias-corrected update is bounded by \(3\). Thereafter \(v\ge1/2\) and the bias-correction errors are \(O(h^2)\). The corrector proof applies.
+
+Finally, the second moment is an exponential average over physical memory \(h^{1-a}\). The continuity of the limiting parameter path makes it track \(\sigma(\theta)^2\). ∎
+
+**OPEN extension; conjecture:** the same formula should hold for the full common-clock range \(0<a<1\). The restriction \(a<1/4\) is sufficient for the explicit uniform-corrector proof above; I am not claiming it is sharp.
+
+## 4.5 Lion: variance exponent — PROVED; diffusion conclusion from that exponent alone — REFUTED
+
+Let \(\delta_i=1-\beta_i\). Lion’s stationary argument has taps
+
+\[
+a_0=\delta_1,\qquad
+a_j=\beta_1\delta_2\beta_2^{j-1},\quad j\ge1.
+\]
+
+They sum to one, and
+
+\[
+\boxed{
+\sum_ja_j^2
+=
+\delta_1^2+\frac{\beta_1^2\delta_2}{2-\delta_2}.
+}
+\]
+
+Hence, for positive clock exponents,
+
+\[
+\boxed{v=\min(2p_1,p_2).}
+\]
+
+But this does not say that every relevant memory is fast.
+
+For an explicit counterexample, take Gaussian unit innovations, \(F=0\),
+
+\[
+p_2=1,\qquad 0<p_1<1/2,
+\qquad
+\eta=ch^{1/2+p_1}.
+\]
+
+Then \(v=2p_1<1\), but the limit retains the slow state:
+
+\[
+\boxed{
+\begin{aligned}
+d\theta_t
+&=-\frac{c}{c_1}\sqrt{\frac2\pi}\,M_t\,dt-\ell\theta_t\,dt,\\
+dM_t&=-c_2M_t\,dt+c_2\,dW_t.
+\end{aligned}}
+\tag{4.5}
+\]
+
+Indeed, conditionally on the previous EMA,
+
+\[
+\mathbb E[\operatorname{sign}(c_k)\mid M]
+=
+2\Phi\left(\frac{\beta_1\sqrt hM}{c_1h^{p_1}}\right)-1.
+\]
+
+Its linear term gives (4.5); the accumulated cubic remainder is \(O(h^{1-2p_1})\). The parameter martingale has variance at most
+
+\[
+K\eta^2=O(h^{2p_1})\to0.
+\]
+
+Thus \(\theta\) has a colored, finite-variation limit, not a diffusion in \(\theta\) alone.
+
+## 4.6 Mehler sandwich — PROVED with precise hypotheses
+
+Suppose \(R_0,R_j\) are standard Gaussian vectors with cross-covariance \(\rho_jI\), \(0\le\rho_j\le1\), and \(T\in L^2\) is centered. Then
+
+\[
+\boxed{
+\operatorname{Cov}(T(R_0),T(R_j))
+=
+\sum_{k\ge1}\rho_j^k\|J_kT\|_2^2.
+}
+\tag{4.6}
+\]
+
+For Hermite polynomials this follows from their generating function; orthogonal \(L^2\) approximation proves it for general \(T\). Consequently,
+
+\[
+\rho_j^{k_0}\|J_{k_0}T\|_2^2
+\le
+\operatorname{Cov}(T(R_0),T(R_j))
+\le
+\rho_j\operatorname{Var}T.
+\]
+
+For a scalar nonnegative-tap Gaussian filter with DC gain \(D\) and squared-weight sum \(q\),
+
+\[
+\sum_{j\in\mathbb Z}\rho_j=\frac{D^2}{q}.
+\]
+
+If the first chaos is nonzero, its integrated covariance is therefore comparable to \(D^2/q\).
+
+**REFUTED for arbitrary non-Gaussian innovations.** Let
+
+\[
+R_t=\varepsilon_t+b\varepsilon_{t-1},
+\qquad 0<b<1,
+\]
+
+with iid Rademachers, and define
+
+\[
+T(x)=\frac{x[x^2-(1-b)^2]}{2b(1+b)}.
+\]
+
+On the four-point support,
+
+\[
+T(R_t)=\varepsilon_t+\varepsilon_{t-1}.
+\]
+
+Thus
+
+\[
+\operatorname{Var}T=2,\qquad
+\operatorname{Cov}(T_t,T_{t+1})=1,
+\]
+
+whereas the Pearson correlation of \(R_t,R_{t+1}\) is \(b/(1+b^2)\). The proposed upper bound would require
+
+\[
+1\le\frac{2b}{1+b^2},
+\]
+
+which is false. A replacement needs an actual maximal-correlation or transition-operator bound; Pearson correlation is insufficient.
+
+---
+
+# 5. Susceptibility
+
+## 5.1 Adam is \(C^1\) for \(e>0\), but positive susceptibility is REFUTED
+
+For one coordinate, let
+
+\[
+M=\sum_{j\ge0}a_jX_j,\qquad
+A=\sum_{j\ge0}b_jX_j,\qquad
+V=\sum_{j\ge0}b_jX_j^2,
+\]
+
+where \(a_j=(1-\beta_1)\beta_1^j\) and \(b_j=(1-\beta_2)\beta_2^j\). Then
+
+\[
+R(r)=
+\mathbb E
+\frac{r+M}{\sqrt{r^2+2rA+V}+e}.
+\]
+
+The infinite iid history is almost surely nonconstant. Also,
+
+\[
+\left|
+\partial_r
+\frac{r+M}{\sqrt{r^2+2rA+V}+e}
+\right|
+\le
+\frac1e+\frac{|r|+|M|}{e^2}.
+\]
+
+Dominated differentiation proves \(R\in C^1\), with
+
+\[
+\boxed{
+J=
+\mathbb E\left[
+\frac1{\sqrt V+e}
+-
+\frac{MA}{\sqrt V(\sqrt V+e)^2}
+\right].
+}
+\tag{5.1}
+\]
+
+### Positive replacement under symmetry — PROVED
+
+If the innovation marginal is symmetric, conditioning on magnitudes eliminates the off-diagonal terms in \(MA\). Since \(a_j\le1\),
+
+\[
+J\ge
+\mathbb E\frac e{(\sqrt V+e)^2}
+\ge
+\boxed{\frac e{(\tau+e)^2}},
+\qquad \tau^2=\mathbb EX^2.
+\tag{5.2}
+\]
+
+The last inequality follows from Jensen and \(\mathbb E\sqrt V\le\tau\).
+
+The same bound holds without symmetry when \(\beta_1=\beta_2\), because then \(M=A\) and \(A^2\le V\) pathwise.
+
+For the entrywise optimizer, \(J\) is diagonal; apply (5.2) to each marginal. Coordinate independence is unnecessary for this conclusion.
+
+### Explicit negative-susceptibility counterexample
+
+Let the raw innovation satisfy
+
+\[
+X\in\{1,10,-1000\},
+\qquad
+\Pr(X=1,10,-1000)
+=
+\frac{(8990,1001,19)}{10010}.
+\]
+
+Then
+
+\[
+\mathbb EX=0,\qquad \mathbb EX^2=1909.
+\]
+
+Choose
+
+\[
+\beta_1=\frac15,\qquad
+\beta_2=b=10^{-5},\qquad e_{\rm raw}=10^{-3}.
+\]
+
+To match unit variance, use
+
+\[
+\xi=X/\sqrt{1909},
+\qquad
+e=\frac1{1000\sqrt{1909}}.
+\]
+
+The standardized derivative is \(\sqrt{1909}\) times the raw derivative.
+
+Here is a finite rational certificate that the raw derivative is negative. For the two newest innovations \(x,y\), define
+
+\[
+M_2=\frac45x+\frac4{25}y,
+\]
+
+\[
+A_2=(1-b)(x+by)+b^2,
+\qquad
+V_2=(1-b)(x^2+by^2)+b^2.
+\]
+
+Let \(J_2\) be the expectation of the expression in (5.1), replacing \(M,A,V\) by these quantities. The following are upper bounds on its probability-weighted contributions:
+
+| Histories | Upper bound |
+|---|---:|
+| \((1,1)\) | \(0.034\) |
+| \((1,10)\) | \(-0.124\) |
+| \((1,-1000)\) | \(0.008\) |
+| \((10,1)\) | \(0.002\) |
+| \((10,10)\) | \(0.0001\) |
+| \((10,-1000)\) | \(0.0003\) |
+| All \(x=-1000\) histories together | \(0.000002\) |
+
+These give \(J_2<-0.079598\). All decimals are exact rational bounds. They can be checked using:
+
+\[
+\begin{array}{c|c}
+(x,y)&\text{bounds for }s=\sqrt{V_2}\\ \hline
+(1,1)&s=1\\
+(1,10)&1\le s<1.001\\
+(1,-1000)&s>3.316\\
+(10,1),(10,10)&9.999<s<10\\
+(10,-1000)&s>10.48\\
+x=-1000&s>999.
+\end{array}
+\]
+
+For example, the negative contribution is at most
+
+\[
+0.0898\left[
+1-\frac{2.4}{1.001(1.002)^2}
+\right]<-0.124.
+\]
+
+The two positive contributions involving \(y=-1000\) are bounded by
+
+\[
+0.00171\left(\frac1{3.316}+\frac{159.2}{3.316^3}\right)<0.008
+\]
+
+and
+
+\[
+0.00019\left(\frac1{10.48}+\frac{1520}{10.48^3}\right)<0.0003.
+\]
+
+For the omitted tail, on \(V\ge1,A^2\le V\),
+
+\[
+\left|\partial_V(\sqrt V+e)^{-1}\right|\le\tfrac12,
+\]
+
+and for \(H(A,V)=A/[\sqrt V(\sqrt V+e)^2]\),
+
+\[
+|\partial_AH|\le1,\qquad |\partial_VH|\le\tfrac32.
+\]
+
+Furthermore,
+
+\[
+|A-A_2|\le1001b^2,\qquad
+|V-V_2|\le999999b^2,
+\qquad
+\mathbb E|M|\le\frac{3800}{1001}.
+\]
+
+The omitted numerator tail is centered and independent of \((A_2,V_2)\). Hence
+
+\[
+|J-J_2|
+\le
+b^2\left[
+\frac{999999}{2}
++\frac{3800}{1001}
+\left(1001+\frac{3(999999)}2\right)
+\right]
+<0.00062.
+\]
+
+Therefore
+
+\[
+\boxed{J_{\rm raw}<-0.078978<0.}
+\]
+
+The innovation law has finite support and every moment finite. Stronger moment assumptions alone cannot repair the positivity claim.
+
+## 5.2 Sign response — PROVED, with the atom/gap distinction corrected
+
+With \(F_X\) the CDF,
+
+\[
+R(r)=1-F_X(-r)-F_X(-r-).
+\]
+
+Then
+
+\[
+\boxed{
+R'(0)\in(0,\infty)
+\iff
+F_X'(0)\in(0,\infty),
+\qquad
+R'(0)=2F_X'(0).
+}
+\]
+
+For the converse, differentiability of \(R\) gives differentiability of the midpoint CDF
+
+\[
+H(x)=\frac{F_X(x)+F_X(x-)}2.
+\]
+
+Monotonicity brackets \(F_X(x)\) between
+\(H(x-\varepsilon|x|)\) and \(H(x+\varepsilon|x|)\). Let \(x\to0\), then \(\varepsilon\downarrow0\).
+
+Rademacher sign descent has a **gap around zero**, not an atom at zero.
+
+For symmetric \(X\), if
+
+\[
+\Pr(|X|\le r)\sim Cr^\alpha,
+\]
+
+then
+
+\[
+R(r)\sim C\,\operatorname{sign}(r)|r|^\alpha.
+\]
+
+Assuming finite positive fixed-memory integrated covariance, drift preservation requires
+
+\[
+\gamma=1-\alpha/2,
+\]
+
+whereas diffusion preservation requires \(\gamma=1/2\). Both survive only for \(\alpha=1\).
+
+- An atom at zero gives a response jump: \(\gamma=1\) preserves a deterministic sign drift.
+- A gap gives zero weak-force drift; \(\gamma=1/2\) can still give a pure diffusion.
+- If \(\alpha\ne1\), no exponent preserves both finite nonzero drift and diffusion.
+- If the local mass oscillates between power laws, even a unique response exponent or drift constant can fail.
+
+For Rademacher signum with \(\beta<1/2\),
+
+\[
+X=(1-\beta)\sum_{j\ge0}\beta^j\varepsilon_j
+\quad\Longrightarrow\quad
+|X|\ge1-2\beta.
+\]
+
+Thus its response is exactly zero near zero.
+
+A concrete singular example without a gap is \(B=2,\beta=1/3\). Then
+
+\[
+\xi\in\{-\sqrt2,0,\sqrt2\},
+\qquad
+\Pr=(1/4,1/2,1/4),
+\]
+
+and
+
+\[
+X=\frac23\sum_{j\ge0}3^{-j}\xi_j.
+\]
+
+Writing \(G(r)=\Pr(|X|\le r)\), for \(0<r<\sqrt2/3\),
+
+\[
+G(r)=\tfrac12G(3r).
+\]
+
+Consequently,
+
+\[
+G(\sqrt2\,3^{-n})=2^{-n},
+\qquad
+G(r)=\Theta\!\left(r^{\log2/\log3}\right).
+\]
+
+The coefficient can be log-periodic. Singularity of a Bernoulli convolution by itself does not determine its response at zero; local mass behavior is the relevant quantity.
+
+## 5.3 Lattice batch condition — PROVED as sufficient, sharp for sign descent, not necessary for signum
+
+Let the per-sample third absolute moment be \(\rho_3\). Berry–Esseen, with the conservative constant \(1\), gives
+
+\[
+\sup_x|F_{\xi_B}(x)-\Phi(x)|
+\le\frac{\rho_3}{\sqrt B}.
+\]
+
+The constant \(1\) is safely above established universal iid constants. [arxiv.org](https://arxiv.org/abs/1111.6554?utm_source=chatgpt.com)
+
+Therefore
+
+\[
+\left|R_B(r)-[2\Phi(r)-1]\right|
+\le\frac{2\rho_3}{\sqrt B}.
+\]
+
+At \(r=\phi\sqrt{B/D}\),
+
+\[
+\frac{R_B(r)}r
+=
+\sqrt{\frac2\pi}
++O(r^2)+O\!\left(\frac{\sqrt D}{B}\right).
+\]
+
+Hence
+
+\[
+\boxed{B/\sqrt D\to\infty}
+\]
+
+recovers Gaussian susceptibility.
+
+For fixed-\(\beta\) signum, regroup the stationary filter as
+
+\[
+X_B=B^{-1/2}\sum_{b=1}^B Y_b,
+\qquad
+Y_b=(1-\beta)\sum_{j\ge0}\beta^j\zeta_{j,b}.
+\]
+
+Here
+
+\[
+q_\beta=\operatorname{Var}Y_b=\frac{1-\beta}{1+\beta},
+\qquad
+\mathbb E|Y_b|^3\le\rho_3.
+\]
+
+The same argument gives the error bound
+
+\[
+\frac{2\rho_3}{q_\beta^{3/2}\sqrt B},
+\]
+
+and the same sufficient condition.
+
+For Rademacher sign descent the obstruction is sharp:
+
+- Odd \(B\): a gap of radius \(1/\sqrt B\), so the response is zero when \(B/\sqrt D\to0\).
+- Even \(B\): an atom at zero of mass asymptotic to \(\sqrt{2/(\pi B)}\), producing normalized drift of order \(\sqrt D/B\).
+- At \(B\asymp\sqrt D\): parity and staircase effects can survive.
+
+For signum the condition is not necessary. With per-sample Rademacher noise and \(\beta=1/2\), each \(Y_b\) is uniform on \([-1,1]\). The densities of \(B^{-1/2}\sum_bY_b\) converge uniformly to the \(N(0,1/3)\) density. This follows by \(L^1\) convergence of
+
+\[
+\left[\frac{\sin(t/\sqrt B)}{t/\sqrt B}\right]^B
+\]
+
+to \(e^{-t^2/6}\). Hence Gaussian susceptibility holds for any \(B\to\infty\), however slowly relative to \(D\).
+
+## 5.4 Adam at \(e=0\) with continuous innovations — PROVED for the stationary fixed-beta response
+
+Assume the innovation marginal is atomless and \(0<\beta_2<1\) is fixed. Then stationary Adam has a \(C^1\) response under the stated fourth-moment assumption.
+
+Let
+
+\[
+q(a)=\sup_x\Pr(|X-x|\le a).
+\]
+
+Atomlessness implies \(q(a)\to0\). Given \(p>0\), choose \(a>0\) with \(q(a)\le\beta_2^p\), and set \(C=(1-\beta_2)a^2\). Independence of the recent innovations gives, uniformly in \(r\),
+
+\[
+\Pr(V(r)\le t)\le(t/C)^p,\qquad 0<t\le C.
+\]
+
+Indeed, \(V(r)\le t\) forces the first
+
+\[
+N=\left\lfloor
+\frac{\log(C/t)}{|\log\beta_2|}
+\right\rfloor+1
+\]
+
+innovations into the interval of radius \(a\) around \(-r\). Thus, for \(0<q<p\),
+
+\[
+\boxed{
+\sup_r\mathbb E[V(r)^{-q}]
+\le\frac p{p-q}C^{-q}.
+}
+\]
+
+Every inverse moment is finite. At \(e=0\),
+
+\[
+|Q'(r)|\le V(r)^{-1/2}+|r+M|V(r)^{-1}.
+\]
+
+The inverse-moment bounds and \(\mathbb E|M|^4<\infty\) give locally uniform integrability of the derivatives, proving \(C^1\).
+
+This is an infinite-history stationary result. The first executed step is sign, and an atomless singular law can make its response nondifferentiable.
+
+---
+
+# 6. Exponents, clocks, one-step RMS, and innovation lifetime
+
+## 6.1 Learning-rate uniqueness — PROVED conditionally, REFUTED universally
+
+When the mean and integrated covariance have nonzero finite leading coefficients, equation (4.1) gives uniqueness.
+
+It yields:
+
+| Proven setting | Learning-rate exponent |
+|---|---:|
+| Slow Adam | \(1/2\) |
+| Corrected hybrid Adam | \(1/2\) |
+| Regular centered fixed-memory homogenization | \(1/2\) |
+| Fast Adam subclasses above | \(1/2\) |
+| Gaussian fast sign EMA, gap \(h^a\) | \((1+a)/2\) |
+| Slow sign subclass above | \(1\) |
+
+A universal uniqueness claim fails when susceptibility vanishes, an offset survives, the first response is nonlinear, or the integrated covariance is degenerate. The counterexamples in Sections 3–5 cover these failures.
+
+## 6.2 Epsilon scaling — PROVED as a matching condition, not a global uniqueness theorem
+
+Keeping a specified finite positive
+
+\[
+e=\varepsilon/s
+\]
+
+fixed gives
+
+\[
+\varepsilon\propto B^{-1/2},
+\]
+
+with duration exponent zero under the stated noise model.
+
+But “matching runs forces this uniquely” is too strong:
+
+- Any family with \(\varepsilon/s\to0\) has the same \(e=0\) limit when that limit exists.
+- In (4.3), \(c,e\) enter only through \(c/(1+e)\). Changing both can preserve the entire limit.
+- Constant covariance can make some other parameters unidentifiable from \(\theta\) alone.
+
+Complete(d)P’s table does prescribe the multiplier \(\sqrt{m_D/m_B}\) for epsilon. Its duration discussion frames a different transfer objective involving the SDE signal-to-noise parameter. [arxiv.org](https://arxiv.org/html/2512.22382v1?utm_source=chatgpt.com)
+
+Under the oracle in this question, that multiplier changes \(e\) by \(\sqrt{m_D}\). To read it as preservation of \(e\), one would need a different hypothesis, such as duration-dependent per-sample noise scale \(\sigma_D\propto\sqrt D\), or a denominator scale growing as \(s\sqrt D\). It does not follow from the present scale invariance.
+
+## 6.3 Decay — PROVED
+
+For nontrivial finite retention,
+
+\[
+(1-\eta\lambda)^{t/h}\to e^{-\ell t}
+\]
+
+when
+
+\[
+\eta\lambda=\ell h+o(h).
+\]
+
+Thus
+
+\[
+\lambda\sim(\ell/c)h^{1-\gamma}.
+\]
+
+For Adam, this is \(h^{1/2}\); for slow sign, it is order one. The case \(\ell=0\) gives retention one and is allowed.
+
+## 6.4 Clock assertions — partly PROVED, partly REFUTED
+
+A gap of order \(h\) leaves a finite relaxation state on normalized time. A gap \(h^a\), \(0<a<1\), has vanishing physical memory.
+
+However:
+
+- Equation (4.2) retains \(c_1\) for every fast sign clock.
+- Equation (4.4) retains \(c_2/(c_1+c_2)\) even though \(v\to\operatorname{diag}\Sigma(\theta)\).
+- With constant covariance, even a slow second moment can disappear from the \(\theta\) equation because \(V/\gamma_2\) is constant.
+
+Therefore “the limit keeps \(c_i\) iff \(a_i=1\)” is false.
+
+For a fixed clock multiplier \(r>0\),
+
+\[
+(1-\delta)^r
+=
+1-r\delta+\frac{r(r-1)}2\delta^2+O(\delta^3).
+\]
+
+So gap transfer and power transfer have relative clock-rate discrepancy \(O(h^a)\) when \(\delta\asymp h^a\). **This algebraic statement is proved.** A solution-level weak-error bound of that order requires a separate stability argument; it does not follow from the expansion alone.
+
+There is also a moment issue with the quoted uniform-concentration criterion. Under only fourth moments, \(\delta_2\log N\to0\) is not sufficient. If
+
+\[
+\Pr(|\xi|>x)\asymp x^{-p},\qquad p>4,
+\qquad
+\delta_2=N^{-a},\quad a<2/p,
+\]
+
+then with probability tending to one, some update has \(\delta_2\xi_k^2>2\). The second moment therefore has an order-one spike despite \(\delta_2\log N\to0\). Conversely, Rademacher squared noise is constant and needs no averaging to concentrate.
+
+## 6.5 One-step RMS — PROVED in the stated convergent subclasses
+
+These are interior-time statements, \(t>0\).
+
+For slow Adam,
+
+\[
+\boxed{
+\mathbb E|\Delta\theta+\ell h\theta|^2
+=
+c^2h^2\,
+\mathbb E
+\frac{(M_t/\gamma_1(t))^2}
+{(\sqrt{V_t/\gamma_2(t)}+e)^2}
++o(h^2).
+}
+\tag{6.1}
+\]
+
+For scalar constant force \(f\) and variance \(\sigma^2\), the coefficient is
+
+\[
+\boxed{
+\frac{c^2}{(\sigma+e)^2}
+\left[
+f^2+\frac{c_1\sigma^2}{2}
+\coth\left(\frac{c_1t}{2}\right)
+\right].
+}
+\]
+
+It diverges as \(1/t\) near zero. The first executed step instead has squared size \(\Theta(h)\).
+
+For fixed memory,
+
+\[
+\mathbb E|\Delta\theta+\ell h\theta|^2
+=
+c^2h\,\mathbb E_{\pi_{\theta_t}}|u|^2+o(h).
+\]
+
+The constant is the **instantaneous second moment**, not the integrated covariance \(\Gamma\).
+
+For hybrid scalar Adam with \(b=\beta_1\),
+
+\[
+\mathbb E|\Delta\theta+\ell h\theta|^2
+=
+c^2h\,
+\mathbb E\left[
+\frac{1-b}{1+b}
+\frac{\Sigma(\theta_t)}
+{(\sqrt{V_t/\gamma_2(t)}+e)^2}
+\right]+o(h).
+\]
+
+For fast Adam in (4.3),
+
+\[
+\mathbb E|\Delta\theta+\ell h\theta|^2
+\sim
+\frac{c^2c_1}{2(1+e)^2}h^{1+a}.
+\]
+
+For atomless scalar sign readouts, \(\operatorname{sign}^2=1\), so the squared increments are exactly \(c^2h\), \(c^2h^{1+a}\), and \(c^2h^2\) in the fixed, matched fast-EMA, and slow cases, respectively.
+
+These formulas also show why “evaluate the readout at the states’ RMS” is generally insufficient: nonlinear expectations and temporal covariance remain separate quantities.
+
+### Literal innovation derivative — REFUTED
+
+For constant-force sign descent with continuous innovations and finite \(K\), the executed trajectory is locally constant in each innovation almost surely. Therefore
+
+\[
+\boxed{\frac{\partial\theta_K}{\partial\xi_k}=0\quad\text{a.s.}}
+\]
+
+The statistical susceptibility and limiting diffusion can both be nonzero. They cannot be identified with this pathwise derivative.
+
+Even for a linear readout, the bias-corrected EMA lifetime weight is
+
+\[
+L_{K,k}
+=
+\sum_{t=k+1}^K
+\frac{\delta\beta^{t-1-k}}{1-\beta^t},
+\]
+
+rather than one. For \(\delta=c_1h\), \(k\sim s/h\), \(0<s<1\),
+
+\[
+\boxed{
+L_{K,k}\longrightarrow
+e^{c_1s}
+\log\left(
+\frac{1-e^{-c_1}}{1-e^{-c_1s}}
+\right).
+}
+\]
+
+It tends to zero at the run’s end. For the first innovation, \(L_{K,0}\sim\log K\). A lifetime weight tending to one is an interior, fast-memory statement.
+
+## 6.6 Stronger-than-weak force — corrected statement PROVED conditionally
+
+Let \(r_h=A/s\), with
+
+\[
+\sqrt h\ll r_h\ll1,
+\]
+
+and suppose the centered fixed-memory response is \(R(r)=Jr+o(r)\), \(J\ne0\). Choosing
+
+\[
+\eta_h=h/r_h
+\]
+
+preserves drift, while the variance scale is
+
+\[
+h/r_h^2\to0.
+\]
+
+Thus fixed memory also has a deterministic averaged ODE limit. What fails is simultaneous preservation of nonzero drift and diffusion.
+
+The analogous slow and hybrid scalings suppress the noise, while retaining their appropriate deterministic moment states. If \(r_h\) does not tend to zero, the full nonlinear response and the force contribution to the second moment must be retained. The inequality \(r_h\gg\sqrt h\) alone does not determine one universal ODE.
+
+---
+
+# 7. Terminal-risk transfer
+
+## 7.1 The requested theorem for polynomial-growth losses — REFUTED
+
+The following example has a valid Brownian parameter limit but divergent terminal eighth moments.
+
+Let \(a=\sqrt{6/5}\), let \(Y\) have Pareto tail
+
+\[
+\Pr(Y>y)=(a/y)^5,\qquad y\ge a,
+\]
+
+and define \(\zeta\) to be zero with probability \(1/2\), otherwise \(+Y\) or \(-Y\) equiprobably. Then
+
+\[
+\mathbb E\zeta=0,\qquad
+\mathbb E\zeta^2=1,\qquad
+\mathbb E\zeta^4=\frac{18}{5}.
+\]
+
+Take
+
+\[
+F=0,\quad \Sigma=1,\quad\ell=0,\quad\theta_0=0,
+\]
+
+\[
+b=\beta_1=0.9,\qquad
+q=\beta_2=0.1,\qquad e=1,\qquad
+\eta=z/\sqrt K.
+\]
+
+Set \(R=q^{-(K-1)/2}\) and consider
+
+\[
+E_K=\{\zeta_0\in[R,2R],\ \zeta_1=\cdots=\zeta_{K-1}=0\}.
+\]
+
+Its probability is
+
+\[
+\Pr(E_K)
+=
+\frac{31a^5}{128}\,
+2^{-(K-1)}q^{5(K-1)/2}.
+\]
+
+On this event all updates have the same sign, and
+
+\[
+\widehat m_K\ge(1-b)b^{K-1}R,\qquad
+\widehat v_K\le4.
+\]
+
+Therefore
+
+\[
+|\theta_K|
+\ge
+\frac{z(1-b)}{3\sqrt K}
+\left(\frac b{\sqrt q}\right)^{K-1}.
+\]
+
+It follows that
+
+\[
+\boxed{
+\mathbb E|\theta_K|^8
+\ge
+Cz^8K^{-4}
+\left(\frac{b^8}{2q^{3/2}}\right)^{K-1},
+}
+\tag{7.1}
+\]
+
+where
+
+\[
+C=\frac{31a^5}{128}\left(\frac{1-b}{3}\right)^8>0.
+\]
+
+The exponential base exceeds \(6.8\). Thus the eighth moment diverges, uniformly for \(z\) in compact subsets of \((0,\infty)\).
+
+### The parameter nevertheless converges to Brownian motion
+
+Let \(U_j\) be the stationary readout, and replace innovation \(\zeta_0\) by an independent copy to obtain \(U_j^*\). Since \(e=1\),
+
+\[
+|U_j-U_j^*|
+\le
+|m_j-m_j^*|
++
+|m_j^*|\sqrt{|v_j-v_j^*|}.
+\]
+
+The EMA recurrences and fourth moments imply
+
+\[
+\|U_j-U_j^*\|_2
+\le C_1b^j+C_2q^{j/2}.
+\tag{7.2}
+\]
+
+This summable dependence bound gives an \(L^2\) martingale-coboundary decomposition
+
+\[
+U_j=D_j+H_{j-1}-H_j,
+\]
+
+with stationary ergodic martingale differences \(D_j\) and \(H_j\in L^2\). Its boundary is negligible uniformly after division by \(\sqrt K\), because
+
+\[
+K\Pr(|H_0|>\varepsilon\sqrt K)\to0.
+\]
+
+The martingale functional CLT gives
+
+\[
+K^{-1/2}\sum_{j\le Kt}U_j
+\Rightarrow\sqrt\Gamma\,W_t.
+\]
+
+Here \(0<\Gamma<\infty\). Positivity follows by conditioning on innovation magnitudes: the readouts are linear combinations of independent symmetric signs with nonnegative coefficients, so all autocovariances are nonnegative.
+
+The same coupling bound removes the stationary initialization and fixed-beta bias corrections. Hence
+
+\[
+\theta_{\lfloor Kt\rfloor}\Rightarrow-z\sqrt\Gamma W_t,
+\]
+
+whose terminal eighth moment is finite, while (7.1) diverges.
+
+Thus no \(\varepsilon_K\to0\) of the requested generality exists. This is a failure of uniform integrability, not of process convergence.
+
+## 7.2 What suffices for uniform risk convergence — PROVED
+
+A useful replacement is:
+
+> Suppose every sequence \(z_K\to z\) in a compact interval satisfies  
+> \(\theta_K^{z_K}\Rightarrow\theta_1^z\), the limiting law is continuous in \(z\), and the terminal losses are uniformly integrable over that interval. Then \(R_K\to R_\infty\) uniformly there.
+
+Proof: otherwise choose \(z_K\) witnessing failure, extract a convergent subsequence, and use weak convergence plus uniform integrability.
+
+For slow Adam, the explicit fourth-moment bound above supplies uniform integrability for losses growing strictly slower than fourth order, uniformly over compact positive \(z\)-intervals. This gives qualitative uniform convergence for that subclass.
+
+Quantitative rates require a quantitative weak approximation in a loss-compatible norm and sufficient moment control. The frozen Gaussian slow-Adam subclass described in Section 1 supplies
+
+\[
+\varepsilon_K=O\!\left(\sqrt h\log(\mathrm e/h)\right).
+\]
+
+**OPEN here:** general quantitative risk rates for the other proved classes under minimal assumptions. The universal polynomial-loss statement is already refuted.
+
+## 7.3 Argmin transfer — PROVED with an identification condition
+
+A local quadratic lower bound alone does not identify the global minimizer. For example, a function can have equal strict minima at \(z=1\) and \(z=\mathrm e\).
+
+Assume, therefore, that \(z_*\) is the uniquely identified minimizer on the compact search interval, or that the selected minimizers are known to lie in its basin. If
+
+\[
+\sup_z|R_K(z)-R_\infty(z)|\le\varepsilon_K
+\]
+
+and
+
+\[
+R_\infty(z)-R_\infty(z_*)
+\ge m\left(\log\frac z{z_*}\right)^2
+\]
+
+near \(z_*\), then an exact minimizer \(\widehat z_K\) satisfies, eventually,
+
+\[
+\boxed{
+\left|\log\frac{\widehat z_K}{z_*}\right|
+\le\sqrt{\frac{2\varepsilon_K}{m}}.
+}
+\]
+
+Indeed,
+
+\[
+R_\infty(\widehat z_K)
+\le R_K(\widehat z_K)+\varepsilon_K
+\le R_K(z_*)+\varepsilon_K
+\le R_\infty(z_*)+2\varepsilon_K.
+\]
+
+Uniqueness on the compact interval first forces \(\widehat z_K\) into the local neighborhood. For a \(\delta_K\)-approximate minimizer, replace \(2\varepsilon_K\) by \(2\varepsilon_K+\delta_K\).
+
+## 7.4 A strict optimum for a noisy quadratic — PROVED
+
+There is a sign issue in the proposed example: because the optimizer subtracts \(F\), the stable quadratic uses \(F(\theta)=+H\theta\), \(H>0\).
+
+The corrected hybrid limit with constant covariance gives, after absorbing constants,
+
+\[
+d\theta_t=-za\theta_t\,dt+zb\,dW_t,
+\qquad a,b>0,\quad\theta_0=x\ne0.
+\]
+
+For \(L(\theta)=\theta^2\),
+
+\[
+R(z)=x^2e^{-2az}
++\frac{zb^2}{2a}(1-e^{-2az}).
+\]
+
+Put
+
+\[
+t=2az,\qquad C=\frac{b^2}{4a^2},\qquad r=x^2/C.
+\]
+
+Then
+
+\[
+R_t'(t)=Ce^{-t}(e^t+t-1-r).
+\]
+
+There is exactly one positive minimizer \(t_*\), determined by
+
+\[
+\boxed{e^{t_*}+t_*=1+r.}
+\]
+
+Moreover,
+
+\[
+R_{tt}(t_*)=C(1+e^{-t_*})>0.
+\]
+
+An explicit log-quadratic bound is
+
+\[
+\boxed{
+R(z)-R(z_*)
+\ge
+\frac{Ct_*^2}{4}e^{-2t_*}
+\left(\log\frac z{z_*}\right)^2,
+\qquad
+\left|\log\frac z{z_*}\right|\le\log2.
+}
+\]
+
+To verify it, note that on \(t\in[t_*/2,2t_*]\),
+
+\[
+R_{tt}(t)=Ce^{-t}(2+r-t)\ge2Ce^{-2t_*},
+\]
+
+and use \(|e^u-1|\ge|u|/2\) for \(|u|\le\log2\).
+
+---
+
+# 8. Blockwise exposure — PROVED under joint oracle hypotheses
+
+For finitely many parameter blocks, let
+
+\[
+g_k^{(p)}
+=
+s_p\left(\sqrt hF_p(\theta_k)+\xi_k^{(p)}\right),
+\qquad
+\varepsilon_p=e_ps_p.
+\]
+
+If the **joint** innovation vector satisfies the corresponding conditional mean, covariance, Lipschitz, and moment assumptions, the preceding joint-state arguments apply after blockwise rescaling. All blocks share the same clock \(h=1/K\), while their \(s_p\) and dimensionless \(e_p\) may differ.
+
+Cross-block covariance must remain in the joint Brownian covariance; blockwise treatment does not imply independence.
+
+An exposure count such as \(Ba/N\) alone does not prove these hypotheses. Random routing can change conditional covariance, dependence, and degeneracy. Those must be supplied or derived.
+
+---
+
+# Consequences for the engine’s stated assumptions
+
+Using your labels, the results support the following changes:
+
+| Claim | What can be certified |
+|---|---|
+| `SLOW_MEMORY_RESPONSE` | Slow Adam under the stated fourth-moment oracle; slow sign for the covariance subclasses proved above |
+| `MOVING_BETA_STEP_BOUND` | Replace the false all-startup scaled bound by \(u_k=O_{L^p}(\sqrt h+k^{-1/2})\), uniformly in \(e\ge0\), every \(\kappa>0\) |
+| `HYBRID_LIMIT` | The corrected limit must retain \(V/\gamma_2(t)\) |
+| `FIXED_MEMORY_RESPONSE` | Include the moving-parameter corrector drift; stationary \(J,\Gamma\) alone are insufficient |
+| `CENTRED_RESPONSE_LAW` | Require centering, nonzero susceptibility, covariance scaling, and a valid averaging theorem separately |
+| `CENTRED_RESPONSE_SUSCEPTIBILITY` | Positive Adam susceptibility follows under symmetry or matching numerator/denominator weights; it is false for arbitrary centered noise |
+| `BETA_CLOCK_KEPT` | Gap and power transfers agree at the clock level; their solution-level weak-error rate needs proof |
+| `STEP_DIFFUSION_RESPONSE` | Distinguish instantaneous RMS, integrated covariance, statistical response, and pathwise innovation derivatives |
+| `OPTIMUM_TRANSFER` | Requires uniform integrability and quantitative risk approximation in addition to process convergence, plus identification of the limiting optimum |
+
+The most consequential remaining theorem is a general fast-state homogenization result that controls the corrector uniformly along moving beta clocks. Equations (3.4) and (4.4) show that such a theorem must retain the correction drift: it cannot certify the proposed moving-parameter SDEs merely from frozen \(J\) and \(\Gamma\).

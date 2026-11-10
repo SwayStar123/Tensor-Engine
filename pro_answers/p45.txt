@@ -1,0 +1,1090 @@
+**The exact constants are available, and the scheduled AdEMAMix case is REFUTED by an explicit counterexample.** C0 needs one correction: \(\kappa<2\) is the small-clock threshold, while the exact finite-clock threshold is \(h<2-\kappa\).
+
+There is also an important qualification for the engine: failure of an **all-time** bound does not imply failure when the allowed training horizons satisfy \(Th\le L\). I give an explicit bound for that regime at the end.
+
+| Part | Status |
+|---|---|
+| 1. Exactness, including \(\varepsilon>0\) | **PROVED** |
+| 2. C0 as displayed | **REFUTED**; an additional restriction on \(h_0\) is necessary |
+| 2. Corrected C0, exact supremum, clock profile | **PROVED** |
+| 3. Time-varying betas | **PROVED** under the proposed pointwise inequality; no slow variation is needed |
+| 3. Monotonicity and safe targets alone | **REFUTED** as a uniform warmup guarantee |
+| 4(a). Exact slow and whole-numerator constants | **PROVED** |
+| 4(b). Small-clock criterion \(\mu\kappa<2\) | **PROVED**; the default all-time bound is **REFUTED** |
+| 4(c). Paper’s schedulers, uniformly in \(T\) | **REFUTED**, including for gradients bounded by \(1\) when \(\varepsilon=0\) |
+
+All proofs below are deterministic. Betas are specified schedules, and no assumption is imposed on the gradients unless explicitly stated.
+
+---
+
+# 1. Exactness — PROVED
+
+## Lemma 1: exact weighted ratio
+
+Let \(u_k>0\), let \(d_k\in\mathbb R\), and set
+\[
+D^2=\sum_{k<t}\frac{d_k^2}{u_k}.
+\]
+Then, with the stated zero-denominator convention,
+\[
+\boxed{
+\sup_{g\in\mathbb R^t}
+\frac{\left|\sum_{k<t}d_kg_k\right|}
+{\sqrt{\sum_{k<t}u_kg_k^2}+\varepsilon}
+=D
+}
+\qquad(\varepsilon\ge0).
+\]
+
+**Proof.** Weighted Cauchy–Schwarz gives
+\[
+\left|\sum_kd_kg_k\right|
+\le
+\left(\sum_k\frac{d_k^2}{u_k}\right)^{1/2}
+\left(\sum_ku_kg_k^2\right)^{1/2}.
+\]
+This proves the upper bound for every \(\varepsilon\ge0\).
+
+If \(D=0\), the assertion is immediate. Otherwise choose
+\[
+g_k=\lambda\frac{d_k}{u_k},\qquad \lambda>0.
+\]
+The ratio becomes
+\[
+\frac{\lambda D^2}{\lambda D+\varepsilon}.
+\]
+It equals \(D\) when \(\varepsilon=0\), and converges to \(D\) as \(\lambda\to\infty\) when \(\varepsilon>0\). \(\square\)
+
+For Adam,
+\[
+w_k=\frac{(1-\beta_1)\beta_1^{t-1-k}}{1-\beta_1^t},
+\qquad
+u_k=\frac{(1-\beta_2)\beta_2^{t-1-k}}{1-\beta_2^t}.
+\]
+Thus
+\[
+\frac{w_k}{u_k}
+=
+\frac{(1-\beta_1)(1-\beta_2^t)}
+{(1-\beta_1^t)(1-\beta_2)}
+\left(\frac{\beta_1}{\beta_2}\right)^{t-1-k}.
+\]
+The prefactor is independent of \(k\), proving the proposed equality direction:
+\[
+\boxed{
+g_k\propto
+\left(\frac{\beta_1}{\beta_2}\right)^{t-1-k}.
+}
+\]
+
+When \(\beta_1=0\), interpret this as a nonzero latest gradient and zero earlier gradients. Therefore
+\[
+\boxed{\sup_g|a_t|=S_t}
+\]
+for every \(\varepsilon\ge0\). For \(\varepsilon>0\), the supremum is approached by scaling and is not attained by a finite gradient vector.
+
+---
+
+# 2. Constant-beta clocks
+
+## 2.1 C0 as written — REFUTED
+
+Take
+\[
+\kappa_-=\kappa_+=\frac32,\qquad h_0=\frac12.
+\]
+These satisfy the stated assumptions, including
+\[
+\kappa_+h_0=\frac34<1.
+\]
+At \(h=h_0\),
+\[
+\beta_1=\frac12,\qquad
+\beta_2=\frac14,\qquad
+\frac{\beta_1^2}{\beta_2}=1.
+\]
+Consequently,
+\[
+\boxed{
+S_t^2=\frac t3\,\frac{1-4^{-t}}{(1-2^{-t})^2}
+\longrightarrow\infty.
+}
+\]
+The single sequence \(g_k=2^{-k}\) attains this constant at every \(t\).
+
+There is also a domain restriction missing from C0: to include every \(h\in(0,h_0]\) while retaining \(\beta_1\ge0\), one needs \(h_0\le1\).
+
+The substantive additional restriction is
+\[
+\boxed{h_0<2-\kappa_+.}
+\]
+
+## 2.2 Exact all-time constant for any fixed betas — PROVED
+
+Write
+\[
+a=\beta_1,\qquad b=\beta_2,\qquad r=\frac{a^2}{b}.
+\]
+For \(a^2<b\), define
+\[
+\mathcal K(a,b)
+:=
+\frac{(1-a)^2}{(1-b)(1-a^2/b)}
+=
+\frac{(1-a)^2b}{(1-b)(b-a^2)}.
+\]
+
+Then
+\[
+\boxed{
+\sup_{t\ge1}S_t(a,b)^2=
+\begin{cases}
+\mathcal K(a,b),&a^2<b,\\[1ex]
++\infty,&a^2\ge b.
+\end{cases}
+}
+\tag{2.1}
+\]
+
+**Proof in the stable case.** Summing the geometric progression gives
+\[
+S_t^2
+=
+\mathcal K(a,b)
+\frac{(1-b^t)(1-r^t)}{(1-a^t)^2}.
+\]
+Because \(br=a^2\),
+\[
+b^t+r^t\ge2a^t.
+\]
+Equivalently,
+\[
+(1-b^t)(1-r^t)\le(1-a^t)^2.
+\]
+Hence \(S_t^2\le\mathcal K(a,b)\). Since \(a,b,r<1\), the quotient tends to \(1\) as \(t\to\infty\), proving exactness.
+
+Equality at a finite \(t\) requires \(b=r\), hence \(a=b\). Thus, unless the betas are equal, the supremum is approached only as \(t\to\infty\).
+
+**Proof in the unstable case.** The prefactor in
+\[
+S_t^2
+=
+\frac{(1-a)^2}{1-b}
+\frac{1-b^t}{(1-a^t)^2}
+\sum_{j<t}r^j
+\]
+converges to a strictly positive number. The sum diverges linearly when \(r=1\), and geometrically when \(r>1\). \(\square\)
+
+This is substantially sharper than the given uniform \(\ell^1\) estimate.
+
+## 2.3 Exact finite-clock threshold — PROVED
+
+Assume
+\[
+0<h\le1,\qquad \kappa h<1.
+\]
+Then
+\[
+b-a^2
+=
+1-\kappa h-(1-h)^2
+=
+h(2-\kappa-h).
+\]
+Therefore
+\[
+\boxed{
+\sup_{t\ge1}S_t(1-h,1-\kappa h)^2
+=
+\begin{cases}
+\displaystyle
+K(h,\kappa):=
+\frac{1-\kappa h}{\kappa(2-\kappa-h)},
+&h<2-\kappa,\\[2ex]
++\infty,&h\ge2-\kappa.
+\end{cases}
+}
+\tag{2.2}
+\]
+
+In the finite case, the supremum is approached at \(t\to\infty\). There is no intermediate-time overshoot. For \(\kappa=1\), every \(S_t=1\).
+
+## 2.4 Corrected C0, with the optimal constant — PROVED
+
+Assume
+\[
+0<\kappa_-\le\kappa_+<2,
+\]
+\[
+0<h_0\le1,\qquad
+\kappa_+h_0<1,\qquad
+h_0<2-\kappa_+.
+\]
+Then the exact optimal bound for the whole box is
+\[
+\boxed{
+B^2
+=
+\max_{\kappa\in\{\kappa_-,\kappa_+\}}
+\frac{1-\kappa h_0}
+{\kappa(2-\kappa-h_0)}.
+}
+\tag{2.3}
+\]
+
+**Proof.** Direct differentiation gives
+\[
+\partial_h K
+=
+\frac{(\kappa-1)^2}
+{\kappa(2-\kappa-h)^2}\ge0
+\]
+and
+\[
+\partial_\kappa K
+=
+\frac{(\kappa-1)\,[2-h(\kappa+1)]}
+{\kappa^2(2-\kappa-h)^2}.
+\]
+The bracket is positive because \(h\le1\) and \(\kappa h<1\). Thus \(K\) is maximized at \(h=h_0\), and its maximum over a \(\kappa\)-interval occurs at an endpoint. Equation (2.2) proves optimality. \(\square\)
+
+A simpler, less sharp bound is
+\[
+\boxed{
+B\le
+\frac1{\sqrt{\kappa_-(2-\kappa_+-h_0)}}.
+}
+\tag{2.4}
+\]
+
+For a theorem stated only for sufficiently small clocks, define explicitly
+\[
+h_*=
+\min\left\{
+\frac12,\frac1{2\kappa_+},\frac{2-\kappa_+}{2}
+\right\}.
+\]
+Then
+\[
+\boxed{
+0<h\le h_*,\quad \kappa\in[\kappa_-,\kappa_+]
+\quad\Longrightarrow\quad
+\sup_tS_t\le
+\sqrt{\frac{2}{\kappa_-(2-\kappa_+)}}.
+}
+\tag{2.5}
+\]
+
+Thus the intended small-clock C0 is proved. The additional finite-box stability restriction is necessary.
+
+## 2.5 Clock-limit profile and its maximum — PROVED
+
+Fix \(0<\kappa<2\). For \(\tau>0\),
+\[
+\boxed{
+\lim_{h\downarrow0}
+S_{\lfloor\tau/h\rfloor}(1-h,1-\kappa h)^2
+=
+P_\kappa(\tau)^2
+:=
+\frac{(1-e^{-\kappa\tau})
+      (1-e^{-(2-\kappa)\tau})}
+{\kappa(2-\kappa)(1-e^{-\tau})^2}.
+}
+\tag{2.6}
+\]
+Its continuous extension at zero is \(P_\kappa(0)=1\).
+
+Indeed,
+\[
+(1-h)^{\lfloor\tau/h\rfloor}\to e^{-\tau},
+\qquad
+(1-\kappa h)^{\lfloor\tau/h\rfloor}\to e^{-\kappa\tau},
+\]
+and
+\[
+\left(\frac{(1-h)^2}{1-\kappa h}\right)^{\lfloor\tau/h\rfloor}
+\to e^{-(2-\kappa)\tau}.
+\]
+Substitution into the exact finite-\(h\) expression proves (2.6).
+
+For every finite \(\tau>0\) and \(\kappa\ne1\),
+\[
+P_\kappa(\tau)^2<
+\frac1{\kappa(2-\kappa)},
+\]
+by the same arithmetic–geometric mean inequality used above. As \(\tau\to\infty\), equality is approached. In particular,
+\[
+\boxed{
+\lim_{h\downarrow0}\sup_{t\ge1}S_t
+=
+\frac1{\sqrt{\kappa(2-\kappa)}}.
+}
+\tag{2.7}
+\]
+This follows from the exact supremum (2.2), so no exchange of a limit and a supremum is being assumed.
+
+For completeness, the profile for **any** fixed \(\kappa>0\) is
+\[
+P_\kappa(\tau)^2
+=
+\frac{1-e^{-\kappa\tau}}
+{\kappa(1-e^{-\tau})^2}
+\int_0^\tau e^{(\kappa-2)s}\,ds.
+\tag{2.8}
+\]
+To obtain it, use
+\[
+h\sum_{j<\lfloor\tau/h\rfloor}
+\left(\frac{(1-h)^2}{1-\kappa h}\right)^j
+\longrightarrow
+\int_0^\tau e^{(\kappa-2)s}\,ds.
+\]
+At the boundary,
+\[
+\boxed{P_2(\tau)^2=\frac{\tau}{2}\coth\frac{\tau}{2}.}
+\]
+
+## 2.6 Sharpness at the ends — PROVED
+
+If \(\kappa\ge2\), then
+\[
+(1-h)^2-(1-\kappa h)=h(\kappa-2+h)>0
+\]
+for every admissible \(h>0\). Hence \(\sup_tS_t=\infty\).
+
+At the other end,
+\[
+\frac1{\sqrt{\kappa(2-\kappa)}}
+\sim\frac1{\sqrt{2\kappa}}
+\qquad(\kappa\downarrow0).
+\]
+For the finite box, with \(h_0,\kappa_+\) fixed and admissible,
+\[
+B\sim\frac1{\sqrt{(2-h_0)\kappa_-}}
+\qquad(\kappa_-\downarrow0).
+\]
+Thus the \(\kappa^{-1/2}\) divergence is exact.
+
+---
+
+# 3. Time-varying betas
+
+Use steps \(i=1,\ldots,t\), with gradient \(g_{i-1}\), and assume
+\[
+a_i=\beta_{1,i}\in[0,1),\qquad
+b_i=\beta_{2,i}\in(0,1).
+\]
+Throughout this section, bias corrections are the specified **product** corrections.
+
+## 3.1 Exact constant — PROVED
+
+Define
+\[
+P_t=\prod_{i=1}^t a_i,\qquad
+Q_t=\prod_{i=1}^t b_i,
+\]
+and the uncorrected coefficients
+\[
+p_{t,i}=(1-a_i)\prod_{\ell=i+1}^t a_\ell,
+\qquad
+q_{t,i}=(1-b_i)\prod_{\ell=i+1}^t b_\ell.
+\]
+Empty products equal \(1\). Telescoping gives
+\[
+\sum_i p_{t,i}=1-P_t,\qquad
+\sum_i q_{t,i}=1-Q_t.
+\]
+Therefore
+\[
+w_{t,i}=\frac{p_{t,i}}{1-P_t},
+\qquad
+u_{t,i}=\frac{q_{t,i}}{1-Q_t},
+\]
+and Lemma 1 gives the exact constant
+\[
+\boxed{
+S_t^2
+=
+\frac{1-Q_t}{(1-P_t)^2}
+\sum_{i=1}^t
+\frac{(1-a_i)^2}{1-b_i}
+\prod_{\ell=i+1}^t\frac{a_\ell^2}{b_\ell}.
+}
+\tag{3.1}
+\]
+An equality direction is
+\[
+g_{i-1}\propto
+\frac{1-a_i}{1-b_i}
+\prod_{\ell=i+1}^t\frac{a_\ell}{b_\ell}.
+\]
+For \(\varepsilon>0\), scaling again gives the same supremum.
+
+## 3.2 The proposed local condition needs no slow variation — PROVED
+
+**Theorem.** Suppose one constant \(C>0\), independent of time and of the clock, satisfies
+\[
+\boxed{
+(1-a_i)^2
+\le
+C(1-b_i)\left(1-\frac{a_i^2}{b_i}\right)
+\quad\text{at every step}.
+}
+\tag{3.2}
+\]
+Then
+\[
+\boxed{S_t\le\sqrt C\quad\text{for every }t.}
+\tag{3.3}
+\]
+
+No monotonicity or slow-variation assumption is needed.
+
+**Proof.** Put
+\[
+r_i=\frac{a_i^2}{b_i},\qquad
+d_i=\frac{(1-a_i)^2}{1-b_i},
+\]
+and
+\[
+D_t=\sum_{i=1}^t d_i\prod_{\ell=i+1}^t r_\ell.
+\]
+Condition (3.2) implies \(r_i<1\) and \(d_i\le C(1-r_i)\). Thus
+\[
+D_t
+\le
+C\sum_{i=1}^t(1-r_i)\prod_{\ell=i+1}^t r_\ell
+=
+C\left(1-\prod_{i=1}^t r_i\right)
+=
+C\left(1-\frac{P_t^2}{Q_t}\right).
+\]
+Using (3.1),
+\[
+S_t^2
+\le
+C\frac{(1-Q_t)(1-P_t^2/Q_t)}{(1-P_t)^2}.
+\]
+The final factor is at most \(1\), by the exact identity
+\[
+\boxed{
+(1-P)^2-(1-Q)(1-P^2/Q)=\frac{(Q-P)^2}{Q}\ge0.
+}
+\tag{3.4}
+\]
+All denominators are positive. \(\square\)
+
+The product bias corrections therefore introduce no additional loss in this bound.
+
+## 3.3 Optimality for arbitrary switching — PROVED
+
+Let \(E\) be a nonempty allowed set of beta pairs, and allow every schedule with values in \(E\). Define
+\[
+\mathcal K(a,b)=+\infty\quad\text{when }a^2\ge b.
+\]
+Then
+\[
+\boxed{
+\sup_{\substack{t\ge1\\(a_i,b_i)\in E}}S_t
+=
+\sqrt{\sup_{(a,b)\in E}\mathcal K(a,b)}.
+}
+\tag{3.5}
+\]
+
+If the right side is finite, (3.2) proves the upper bound. Conversely, constant schedules using any pair in \(E\) have the exact supremum (2.1). This proves necessity and optimality.
+
+Thus the local condition is an exact criterion for an unrestricted switching class.
+
+## 3.4 Monotone warmups covered by explicit hypotheses — PROVED
+
+### Moving-clock warmups
+
+Suppose at every step
+\[
+a_i=1-h_i,\qquad b_i=1-\kappa_i h_i,
+\]
+where
+\[
+0<h_i\le h_0,\qquad
+\kappa_i\in[\kappa_-,\kappa_+],
+\]
+and the corrected C0 hypotheses hold. Then
+\[
+\mathcal K(a_i,b_i)=K(h_i,\kappa_i)\le B^2,
+\]
+so
+\[
+\boxed{S_t\le B}
+\]
+for arbitrary variation of both clocks.
+
+This includes coordinated monotone warmups. For example, if the two deficits are interpolated using a common \(s_i\in[0,1]\),
+\[
+h_i=(1-s_i)h_{\rm start}+s_i h_{\rm target},
+\]
+\[
+1-b_i=(1-s_i)\ell_{\rm start}+s_i\ell_{\rm target},
+\]
+then \((1-b_i)/h_i\) lies between the two endpoint deficit ratios: it is their weighted average with weights proportional to \((1-s_i)h_{\rm start}\) and \(s_i h_{\rm target}\).
+
+### Independently timed warmups
+
+Suppose
+\[
+a_i\in[a_-,a_+],\qquad
+b_i\in[b_-,b_+],
+\]
+with
+\[
+0\le a_-\le a_+<1,\qquad
+0<b_-\le b_+<1,\qquad
+a_+^2<b_-.
+\]
+Then
+\[
+\boxed{
+C_{\rm rect}
+=
+\frac{(1-a_-)^2}
+{(1-b_+)(1-a_+^2/b_-)}
+}
+\tag{3.6}
+\]
+satisfies (3.2), so \(S_t\le\sqrt{C_{\rm rect}}\).
+
+Indeed,
+\[
+\frac{(1-a_i)^2}{1-b_i}
+\le\frac{(1-a_-)^2}{1-b_+},
+\qquad
+1-\frac{a_i^2}{b_i}\ge1-\frac{a_+^2}{b_-}.
+\]
+This covers either direction of monotone movement and arbitrary relative timing. The cross-endpoint condition is sufficient, not necessary; checking (3.2) on the actual path is less restrictive.
+
+For a moving-clock family, the displayed \(C\) must itself remain bounded across that family.
+
+## 3.5 Safe targets and monotonicity alone — REFUTED
+
+For an arbitrary warmup length \(N\), take
+\[
+a_i=\frac12\quad\text{for every }i,
+\]
+\[
+b_i=
+\begin{cases}
+\frac18,&i\le N,\\
+\frac12,&i>N.
+\end{cases}
+\]
+Both schedules are nondecreasing, and their final targets are equal.
+
+During the first \(N\) steps,
+\[
+r_i=2,\qquad d_i=\frac27,
+\]
+so
+\[
+D_N=\frac27(2^N-1).
+\]
+Since \(1-Q_N\ge7/8\) and \((1-P_N)^2\le1\),
+\[
+\boxed{S_N^2\ge\frac{2^N-1}{4}.}
+\]
+There is no bound independent of warmup length based only on the safe targets.
+
+## 3.6 The local condition is not necessary for one prescribed schedule
+
+For clarity, a finite unsafe prefix can be harmless. Take
+\[
+a_1=\frac34,\quad b_1=\frac14,
+\qquad
+a_i=b_i=\frac12\quad(i\ge2).
+\]
+The first step violates \(a_1^2<b_1\), so (3.2) is impossible there. Nevertheless,
+\[
+D_t=1-\frac{11}{12}2^{-(t-1)}\le1.
+\]
+For \(t\ge2\),
+\[
+P_t=\frac34\,2^{-(t-1)}\le\frac38,
+\]
+and consequently
+\[
+S_t^2\le\frac1{(5/8)^2}=\frac{64}{25}.
+\]
+Together with \(S_1=1\), this proves
+\[
+\boxed{\sup_tS_t\le\frac85.}
+\]
+The necessity statement in (3.5) concerns classes permitting arbitrary repetition of their allowed pairs.
+
+---
+
+# 4. AdEMAMix
+
+The paper’s displayed updates and schedulers agree with your transcription: the slow moment is uncorrected, and the usual scheduler choice uses the total duration \(T\) for both warmups, starting \(\beta_3\) from \(\beta_1\). [arxiv.org](https://arxiv.org/html/2409.03137?utm_source=chatgpt.com)
+
+Assume \(\alpha\ge0\). Statements asserting divergence of the multiplied slow term require \(\alpha>0\), as at the defaults.
+
+## 4(a). Exact constants — PROVED
+
+Write
+\[
+a=\beta_1,\qquad b=\beta_2,\qquad c=\beta_3,
+\qquad 0\le c<1.
+\]
+The uncorrected slow weights are
+\[
+w^{(3)}_k=(1-c)c^{t-1-k}.
+\]
+Lemma 1 gives
+\[
+\boxed{
+\sup_g\frac{\alpha|m_2^{(t)}|}{\sqrt{\widehat v_t}}
+=\alpha S_t^{(3)},
+}
+\]
+where
+\[
+\boxed{
+(S_t^{(3)})^2
+=
+\frac{(1-c)^2(1-b^t)}{1-b}
+\sum_{j<t}\left(\frac{c^2}{b}\right)^j.
+}
+\tag{4.1}
+\]
+
+For the whole numerator,
+\[
+\boxed{
+\sup_g
+\frac{|\widehat m_{1,t}+\alpha m_{2,t}|}{\sqrt{\widehat v_t}}
+=
+\left[
+\sum_{k<t}\frac{(w_k+\alpha w^{(3)}_k)^2}{u_k}
+\right]^{1/2}.
+}
+\tag{4.2}
+\]
+Its equality direction is
+\[
+g_k\propto\frac{w_k+\alpha w^{(3)}_k}{u_k}.
+\]
+
+Writing this whole constant as \(A_t\),
+\[
+A_t^2=S_t(a,b)^2+2\alpha X_t+\alpha^2(S_t^{(3)})^2,
+\tag{4.3}
+\]
+where
+\[
+X_t=
+\frac{(1-a)(1-c)(1-b^t)}
+{(1-a^t)(1-b)}
+\sum_{j<t}\left(\frac{ac}{b}\right)^j.
+\tag{4.4}
+\]
+Every term is nonnegative. In particular, slow-term divergence forces whole-numerator divergence.
+
+All these supremum identities remain true with a fixed \(\varepsilon>0\) added to the denominator, by scaling.
+
+## 4(b). Exact slow-clock criterion — PROVED
+
+Both factors in (4.1) are nondecreasing in \(t\). Therefore
+\[
+\boxed{
+\sup_{t\ge1}(S_t^{(3)})^2
+=
+\begin{cases}
+\displaystyle
+\frac{(1-c)^2b}{(1-b)(b-c^2)},&c^2<b,\\[2ex]
++\infty,&c^2\ge b.
+\end{cases}
+}
+\tag{4.5}
+\]
+At \(c^2=b\), the square grows linearly in \(t\); at \(c^2>b\), it grows geometrically.
+
+Now fix \(\mu\ge1,\kappa>0\), and use
+\[
+c=1-\frac h\mu,\qquad b=1-\kappa h.
+\]
+Then
+\[
+b-c^2
+=
+\frac h{\mu^2}\left[\mu(2-\mu\kappa)-h\right].
+\]
+The exact finite-clock stability condition is therefore
+\[
+\boxed{h<\mu(2-\mu\kappa).}
+\tag{4.6}
+\]
+When it holds,
+\[
+\boxed{
+\sup_t(S_t^{(3)})^2
+=
+\frac{1-\kappa h}
+{\kappa[\mu(2-\mu\kappa)-h]}.
+}
+\tag{4.7}
+\]
+
+Consequently, for fixed \(\mu,\kappa\),
+\[
+\boxed{
+\text{a bound uniform in \(t\) and all sufficiently small \(h>0\) exists}
+\iff \mu\kappa<2.
+}
+\]
+The sharp limit is
+\[
+\boxed{
+\lim_{h\downarrow0}\sup_tS_t^{(3)}
+=
+\frac1{\sqrt{\mu\kappa(2-\mu\kappa)}}.
+}
+\tag{4.8}
+\]
+
+An explicit interval bound is obtained by assuming
+\[
+0<h_0\le1,\qquad
+\kappa h_0<1,\qquad
+h_0<\mu(2-\mu\kappa).
+\]
+Then the exact supremum over \(0<h\le h_0\) and \(t\ge1\) is
+\[
+\boxed{
+B_3=
+\left[
+\frac{1-\kappa h_0}
+{\kappa[\mu(2-\mu\kappa)-h_0]}
+\right]^{1/2}.
+}
+\tag{4.9}
+\]
+To verify the maximum over \(h\), put \(D=\mu(2-\mu\kappa)\). Then
+\[
+\frac{d}{dh}\frac{1-\kappa h}{\kappa(D-h)}
+=
+\frac{(\mu\kappa-1)^2}{\kappa(D-h)^2}\ge0.
+\]
+
+If \(\mu\) and \(\kappa\) also vary across a family, their displayed constants must be uniformly bounded; the fixed-parameter “iff” alone does not supply that additional uniformity.
+
+### Defaults: the all-time bound is REFUTED
+
+At the defaults,
+\[
+h=0.1,\qquad \kappa=0.01,\qquad \mu=1000,
+\]
+so
+\[
+\mu\kappa=10,
+\qquad
+c^2=0.99980001>0.999=b.
+\]
+
+A single bounded geometric gradient sequence attains the exact slow constant at every time:
+\[
+\boxed{
+g_k=\left(\frac bc\right)^k
+=\left(\frac{1110}{1111}\right)^k.
+}
+\tag{4.10}
+\]
+Indeed, at any fixed \(t\),
+\[
+g_k=
+\left(\frac bc\right)^{t-1}
+\left(\frac cb\right)^{t-1-k},
+\]
+which is proportional to \(w_k^{(3)}/u_k\). Hence
+\[
+\frac{\alpha|m_2^{(t)}|}{\sqrt{\widehat v_t}}
+=\alpha S_t^{(3)}\longrightarrow\infty.
+\]
+
+The directional wording in the question needs reversal: at these betas, the extremizer **grows into the past**, equivalently decays in forward time.
+
+An even simpler counterexample is \(g_0=1\), \(g_k=0\) for \(k\ge1\):
+\[
+\frac{\alpha|m_2^{(t)}|}{\sqrt{\widehat v_t}}
+=
+\alpha(1-c)
+\sqrt{\frac{1-b^t}{1-b}}
+\left(\frac c{\sqrt b}\right)^{t-1}
+\longrightarrow\infty.
+\tag{4.11}
+\]
+
+### What \(\varepsilon>0\) changes
+
+For every gradient sequence,
+\[
+\boxed{
+\frac{\alpha|m_2^{(t)}|}
+{\sqrt{\widehat v_t}+\varepsilon}
+\le
+\frac{\alpha|m_2^{(t)}|}{\varepsilon}
+\le
+\frac{\alpha(1-c^t)}{\varepsilon}
+\max_{k<t}|g_k|.
+}
+\tag{4.12}
+\]
+Thus a uniform gradient bound \(|g_k|\le G\) gives \(\alpha G/\varepsilon\).
+
+Without that extra amplitude hypothesis, positive \(\varepsilon\) does not restore a universal bound: for each \(t\), scaling approaches the \(\varepsilon=0\) supremum.
+
+## A sharper whole-numerator constant — PROVED
+
+The engine’s \(\mu\ge1\) implies \(c\ge a\). Assume
+\[
+0\le a\le c<1,\qquad c^2<b<1.
+\]
+Define
+\[
+K_1=\mathcal K(a,b),\qquad
+K_3=\mathcal K(c,b),
+\]
+\[
+J=\frac{(1-a)(1-c)b}{(1-b)(b-ac)}.
+\]
+Then
+\[
+\boxed{
+\sup_{t,g}
+\frac{|\widehat m_{1,t}+\alpha m_{2,t}|}
+{\sqrt{\widehat v_t}+\varepsilon}
+=
+\sqrt{K_1+2\alpha J+\alpha^2K_3}.
+}
+\tag{4.13}
+\]
+
+**Proof.** We already have \(S_t^2\le K_1\) and \((S_t^{(3)})^2\le K_3\). With \(q=ac/b<1\),
+\[
+\frac{X_t}{J}
+=
+\frac{(1-b^t)(1-q^t)}{1-a^t}.
+\]
+Arithmetic–geometric mean gives
+\[
+(1-b^t)(1-q^t)
+\le[1-(ac)^{t/2}]^2
+\le(1-a^t)^2,
+\]
+where the second inequality uses \(c\ge a\). Thus \(X_t\le J\). Every term converges to its bound as \(t\to\infty\), proving exactness; Lemma 1 handles \(\varepsilon>0\). \(\square\)
+
+On the engine clocks, this yields
+\[
+\boxed{
+\lim_{h\downarrow0}\sup_{t,g}
+\frac{|\widehat m_{1,t}+\alpha m_{2,t}|}
+{\sqrt{\widehat v_t}+\varepsilon}
+=
+\left[
+\frac1{\kappa(2-\kappa)}
++\frac{2\alpha}{\kappa(\mu+1-\mu\kappa)}
++\frac{\alpha^2}{\mu\kappa(2-\mu\kappa)}
+\right]^{1/2}
+}
+\tag{4.14}
+\]
+when \(\mu\kappa<2\).
+
+## 4(c). The paper’s schedulers do not rescue uniformity in \(T\) — REFUTED
+
+This has a direct counterexample, without an asymptotic approximation to the scheduler.
+
+Let
+\[
+a=0.9,\qquad b=0.999,\qquad c=0.9999,
+\]
+and put
+\[
+A=-\log a,\qquad C=-\log c.
+\]
+For step \(i\in\{1,\ldots,T\}\), the scheduled slow beta is
+\[
+c_i=
+\exp\left(
+-\frac{AC}{C+(A-C)i/T}
+\right).
+\tag{4.15}
+\]
+The cap at \(c\) is inactive on this interval.
+
+If \(i/T\ge1/2\), then
+\[
+-\log c_i
+\le\frac{2AC}{A+C}<2C,
+\]
+so
+\[
+\boxed{c_i\ge c^2.}
+\tag{4.16}
+\]
+Also \(c_i\le c\), hence \(1-c_i\ge1-c\).
+
+Now choose an even duration \(T=2N\), and a unit impulse halfway through:
+\[
+\boxed{
+g_{N-1}=1,\qquad g_k=0\quad(k\ne N-1).
+}
+\tag{4.17}
+\]
+At the final step,
+\[
+m_{2,2N}
+=(1-c_N)\prod_{i=N+1}^{2N}c_i
+\ge(1-c)c^{2N}.
+\]
+The second moment is exactly
+\[
+\widehat v_{2N}
+=
+\frac{(1-b)b^N}{1-b^{2N}},
+\]
+and \(\alpha(2N)=\alpha\). Therefore
+\[
+\boxed{
+\frac{\alpha(2N)|m_{2,2N}|}{\sqrt{\widehat v_{2N}}}
+\ge
+\alpha(1-c)
+\sqrt{\frac{1-b^{2N}}{1-b}}
+\left(\frac{c^2}{\sqrt b}\right)^N.
+}
+\tag{4.18}
+\]
+
+The exponential base is greater than \(1\), because
+\[
+c^4=(0.9999)^4
+=0.9996000599960001
+>0.999=b.
+\]
+The square-root factor is at least \(1\). Hence the right side diverges.
+
+Explicitly, let
+\[
+\rho=\frac{c^2}{\sqrt b}>1.
+\]
+To exceed any prescribed \(M>0\), choose an integer
+\[
+N>
+\max\left\{
+0,\frac{\log(M/[\alpha(1-c)])}{\log\rho}
+\right\},
+\]
+set \(T=2N\), and use (4.17).
+
+Thus
+\[
+\boxed{
+\sup_{T\ge1}\sup_{1\le t\le T}\sup_g
+\frac{\alpha(t)|m_2^{(t)}|}{\sqrt{\widehat v_t}}
+=+\infty.
+}
+\tag{4.19}
+\]
+This already holds for the displayed family with \(|g_k|\le1\). It also refutes the whole-numerator bound, since both moments are nonnegative for this impulse.
+
+The obstruction is explicit: throughout the latter half of training, the slow moment retains this impulse faster than the square root of the second moment does.
+
+---
+
+# 5. What this discharges—and the necessary horizon qualification
+
+For the **all-time, arbitrary-gradient** assumptions in the question:
+
+- `MOVING_BETA_STEP_BOUND` is proved on compact \(\kappa\)-subsets of \((0,2)\), for sufficiently small \(h\), with the exact finite-box correction in (2.3).
+- The time-varying version is proved under (3.2), including arbitrary switching and the warmups covered above.
+- `ADEMAMIX_SLOW_BOUND` is proved for fixed \(\mu\kappa<2\), for sufficiently small \(h\), and refuted for \(\mu\kappa\ge2\).
+- The paper’s default slow-moment bound remains refuted under its specified warmups as \(T\to\infty\).
+- A uniformly bounded \(\alpha\), together with the stable moment conditions, gives a whole-step bound; (4.13) supplies its exact constant.
+
+However, **a duration rule restricted to bounded accumulated clock time can be certified outside those all-time stability ranges.**
+
+## Finite accumulated-clock theorem — PROVED
+
+Assume
+\[
+0<h\le1,\qquad \kappa h\le\frac12,\qquad th\le L,
+\]
+where \(\kappa>0\) and \(L>0\) are fixed. No restriction \(\kappa<2\) is needed. Then
+\[
+\boxed{S_t\le(1+L)e^{\kappa L}.}
+\tag{5.1}
+\]
+For the uncorrected slow moment with \(\mu\ge1\),
+\[
+\boxed{S_t^{(3)}\le\frac L\mu e^{\kappa L}.}
+\tag{5.2}
+\]
+Consequently,
+\[
+\boxed{
+\sup_g
+\frac{|\widehat m_1+\alpha m_2|}
+{\sqrt{\widehat v}+\varepsilon}
+\le
+e^{\kappa L}\left(1+L+\frac{\alpha L}{\mu}\right).
+}
+\tag{5.3}
+\]
+
+**Proof.** First,
+\[
+1-(1-h)^t\ge\frac{th}{1+th}.
+\]
+For \(h<1\), this follows from
+\[
+(1-h)^{-t}\ge(1+h)^t\ge1+th;
+\]
+for \(h=1\), it is immediate. Also,
+\[
+1-(1-\kappa h)^t\le\kappa ht
+\]
+and, since \(\kappa h\le1/2\),
+\[
+\frac{(1-h)^2}{1-\kappa h}
+\le\frac1{1-\kappa h}\le e^{2\kappa h}.
+\]
+Therefore
+\[
+\sum_{j<t}
+\left(\frac{(1-h)^2}{1-\kappa h}\right)^j
+\le t e^{2\kappa L}.
+\]
+Substitution gives
+\[
+S_t^2
+\le
+\frac h\kappa
+\frac{\kappa ht}{(th)^2/(1+th)^2}
+t e^{2\kappa L}
+\le(1+L)^2e^{2\kappa L}.
+\]
+
+For the slow moment,
+\[
+\frac{(1-h/\mu)^2}{1-\kappa h}\le e^{2\kappa h},
+\]
+so the same calculation without numerator bias correction gives
+\[
+(S_t^{(3)})^2
+\le
+\frac{h}{\kappa\mu^2}\,
+(\kappa ht)\,t e^{2\kappa L}
+\le\frac{L^2}{\mu^2}e^{2\kappa L}.
+\]
+The triangle inequality yields (5.3). \(\square\)
+
+**Therefore the engine should distinguish the two certificates:** unrestricted time requires the stability thresholds proved above; a duration family with \(Th\le L\) has the separate deterministic certificate (5.3), even when \(\mu\kappa\ge2\). The paper’s fixed-beta, increasing-\(T\) scheduler counterexample has \(Th\to\infty\), so this qualification does not weaken that refutation.
