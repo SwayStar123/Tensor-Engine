@@ -57,6 +57,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
+- **Solver certificates, open (task 117).** Held inits: constants an earlier solve derived at them (built shares,
+  grown starts, previous-solve reads, exchanges) keep the statement on 107 of 115 grid models (a fixed-point argument
+  like `frozen_reads` over those constants), 7 exceed the atlas budget; no Lean checker for parametric atlases.
+  Previous-solve fixed point: enforced desiderata, MoE's attained-change rows, reads below 1. Exchange midpoint: no
+  Lean certificate; Sphere / clipped steps kept stated. `attainment step undetermined` not attempted.
 - **Generality audit 2 (task 88), wrong results and silent overreach.** Pool position counts, delta-rule memory,
   unchecked rank "full", BatchNorm SCALE, unstated sampled rules, claims cited outside their domain; each has a strict
   xfail. → `research/generality_audit.md` "1.", "2."
