@@ -190,7 +190,8 @@ class GroupExponents:
     accumulate: Mono                # one micro-batch's share of the step, 1 / M = b / B at a fixed micro-batch b
     freeze: Mono | Undetermined | None     # 1 - beta2
     flush: Mono | Undetermined | None      # one step's stored gradient RMS over the flush gradient: g (1 - beta2)^(1/2)
-    eps: Mono | Undetermined | None        # eps over the flush gradient: eps (1 - beta2)^(1/2)
+    eps: Mono | Undetermined | None        # eps's root (inside v: eps^(1/2)) over the flush gradient
+    eps_in_v: bool = False                 # eps enters v as its own term (`MomentStatistic.damped`), not its root
     assumes: tuple[Stated, ...] = ()
 
 
@@ -225,6 +226,19 @@ def _update(name: str, rule, r, optimizer: Optimizer, gradient: Mono | Undetermi
                 weight if isinstance(weight, Undetermined) else -weight)
 
 
+def _flush_and_eps(name: str, statistics, gradient: Mono | Undetermined, eps: Mono | Undetermined,
+                   half: Mono | Undetermined) -> tuple[Mono | Undetermined, Mono | Undetermined]:
+    """The flush and eps exponents of a parameter's v (`GroupExponents`), from where its damping sits. Both read one
+    square's law: v must be one statistic of one square. eps on the root has g's units; eps inside v (its own term)
+    g^2's, so its root is compared with the flush gradient."""
+    if len(statistics) > 1 or statistics[0].terms != ONE:
+        what = ", ".join(f"{s.label} of {s.terms} squares" for s in statistics)
+        return (Undetermined(f"{name}: its v adds several squares ({what}); one square's flush law does not apply"),) * 2
+    (statistic,) = statistics
+    root = eps / 2 if statistic.damped and not isinstance(eps, Undetermined) else eps
+    return _sum(gradient, half), _sum(root, half)
+
+
 def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
               training: TrainingScale | Mapping[str, TrainingScale] | None = None) -> dict[str, GroupExponents]:
     """Per trainable parameter, from `parameterize`. One step's stored gradient is the effective gradient times the
@@ -246,21 +260,18 @@ def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree
             _, b, dominance, error = scale.moments(batch=B + exposure, tokens=D + exposure, require_first=False)
             gradient = _sum(gradient, Undetermined(error) if error else b)
             assumes.append(dominance)
-        moments = (None, None, None)
+        moments, eps_in_v = (None, None, None), False
         statistics = optimizer.transform_for(r.param, r.geometry).second_moment_statistics(r.geometry)
         if isinstance(statistics, str):
             moments = (Undetermined(f"{name}: {statistics}; its v's scale and clock are not derived"),) * 3
         elif statistics:
-            # freezing reads 1 - beta2 alone; flush and eps read one square's law, which a sum of several does not have
+            # freezing reads 1 - beta2 alone, as Adam's
             decay = _exponent(rule.one_minus_beta2, f"{name}: 1 - beta2")
             half = decay if isinstance(decay, Undetermined) else decay / 2
-            summed = ", ".join(f"{label} of {count} squares" for label, count in statistics if count != ONE)
-            flush, eps = ((_sum(gradient, half), _sum(_exponent(rule.eps, f"{name}: eps"), half)) if not summed else
-                          (Undetermined(f"{name}: its v sums squares ({summed}); one square's flush law does not "
-                                        "apply"),) * 2)
-            moments = (decay, flush, eps)
+            moments = (decay, *_flush_and_eps(name, statistics, gradient, _exponent(rule.eps, f"{name}: eps"), half))
+            eps_in_v = all(s.damped for s in statistics)
             assumes.insert(0, GAUSSIAN_GRADIENT_ENTRIES)
-        out[name] = GroupExponents(_update(name, rule, r, optimizer, gradient, gain), -B, *moments,
+        out[name] = GroupExponents(_update(name, rule, r, optimizer, gradient, gain), -B, *moments, eps_in_v,
                                    tuple(dict.fromkeys(assumes)))
     return out
 
@@ -282,26 +293,42 @@ def onsets(e: GroupExponents, base: Base, sizes: Mapping[str, float], grid: Form
     RMS-size entries at a binade's foot stop moving (all by u/2), and ``quantise``: at 2u, below which they step a full
     spacing (up to 2x their lr; `update_bias`). ``accumulate``: 1/M at u, past which structured micro-batch increments
     are lost (all by M = 2/u; noise delays it, `accumulation_path`). ``freeze``: 1 - beta2 = u/2, below which normal v
-    can no longer decrease. ``flush``: a fraction ``level`` of first v entries stays zero (v ~ g^2 is then also under
-    `freezes`). ``eps``: eps equals the flush gradient; below it a flushed entry's step m / eps exceeds lr."""
+    can no longer decrease. ``eps``: eps's root equals the flush gradient; below it a flushed entry's step m / eps
+    exceeds lr (eps on sqrt(v)), or eps no longer keeps a zero gradient's v above zero (eps inside v, `eps_in_v`).
+    ``flush``: a fraction ``level`` of first v entries stays zero (v ~ g^2 is then also under `freezes`); with eps
+    inside v, only once eps flushes too (the executor adds it as its own rounded term). Every condition holds below its
+    threshold; one of several (flush with eps inside v) holds where all do: from the most restrictive onset, or only
+    between two sizes (undetermined: no one onset)."""
     _, edge = rise_band(1, 1, grid.unit_roundoff, Execution.TWO_STEP)
-    conditions = {"stall": (e.update, base.update, float(edge)),
-                  "quantise": (e.update, base.update, float(2 * edge)),
-                  "accumulate": (e.accumulate, 1 / base.micro_batches, float(edge))}
+    conditions = {"stall": ((e.update, base.update, float(edge)),),
+                  "quantise": ((e.update, base.update, float(2 * edge)),),
+                  "accumulate": ((e.accumulate, 1 / base.micro_batches, float(edge)),)}
     if e.freeze is not None:
         if None in (base.one_minus_beta2, base.gradient_rms, base.eps):
             raise ValueError("a second-moment parameter needs base one_minus_beta2, gradient_rms and eps")
         flush = flush_gradient(base.one_minus_beta2, grid.min_subnormal)
-        conditions |= {"freeze": (e.freeze, base.one_minus_beta2, float(grid.unit_roundoff) / 2),
-                       "flush": (e.flush, base.gradient_rms / flush, 1 / NormalDist().inv_cdf((1 + level) / 2)),
-                       "eps": (e.eps, base.eps / flush, 1.0)}
-    out = {}
-    for name, (exponent, value, threshold) in conditions.items():
-        out[name] = {}
-        for axis, size in sizes.items():
-            if isinstance(exponent, Undetermined):
-                out[name][axis] = exponent
-                continue
-            power = exponent.get(axis)     # 0 for an axis the monomial lacks
-            out[name][axis] = None if power == 0 else size * (threshold / value) ** (1 / float(power))
-    return out
+        eps = (e.eps, (math.sqrt(base.eps) if e.eps_in_v else base.eps) / flush, 1.0)
+        gradient = (e.flush, base.gradient_rms / flush, 1 / NormalDist().inv_cdf((1 + level) / 2))
+        conditions |= {"freeze": ((e.freeze, base.one_minus_beta2, float(grid.unit_roundoff) / 2),),
+                       "flush": (gradient, eps) if e.eps_in_v else (gradient,),
+                       "eps": (eps,)}
+    return {name: {axis: _onset(atoms, axis, size) for axis, size in sizes.items()}
+            for name, atoms in conditions.items()}
+
+
+def _onset(atoms, axis: str, size: float) -> float | Undetermined | None:
+    """Where every (exponent, base value, threshold) of ``atoms`` holds (value below threshold) along ``axis``, from
+    ``size`` at the base; None where that does not move along it."""
+    above, below = [], []      # holds from each onset up (a falling value), or up to it
+    for exponent, value, threshold in atoms:
+        if isinstance(exponent, Undetermined):
+            return exponent
+        power = exponent.get(axis)     # 0 for an axis the monomial lacks
+        if power == 0:
+            if value > threshold:      # never holds along the axis
+                return None
+            continue
+        (below if power > 0 else above).append(size * (threshold / value) ** (1 / float(power)))
+    if above and below:
+        return Undetermined(f"holds along {axis} only from {max(above):g} to {min(below):g} (none if reversed)")
+    return max(above) if above else min(below) if below else None

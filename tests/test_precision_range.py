@@ -10,7 +10,7 @@ from tensor_engine import Graph, Mono, derive, derive_for, parameterize
 from tensor_engine.assumptions import GAUSSIAN_ENTRIES
 from tensor_engine.calculus import ADAM, SGD, SHAMPOO2, Chain, Elementwise, Orthogonal, Sphere
 from tensor_engine.formats import BF16, E4M3, E5M2, FORMATS, FP16, FP32, MXFP8_E4M3, MXFP8_E5M2
-from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
+from tensor_engine.model_zoo.models import attention_block, deep_transformer, lookup_mlp, mlp
 from tensor_engine.parameterization import MultiplierFree, UnitInit
 from tensor_engine.precision.range import (
     EMPTY, INSTANTANEOUS_SQUARE, MEAN_LOSS, READOUT_ENTRIES, ZERO_INIT, Kind, Regime, Stored, Threshold,
@@ -151,17 +151,43 @@ def test_factored_statistics_are_stored_as_the_sums_the_executor_keeps():
     widths = (64, 256)
     for name in ("W_in", "W_h1", "W_out"):
         r = d.params[name]
-        statistics = dict(transform.second_moment_statistics(r.geometry))
+        statistics = {s.label: s.read for s in transform.second_moment_statistics(r.geometry)}
         grad = rows[Kind.GRADIENT, name, TRAINED].rms
         size = {"W_in": lambda n: (n, 8), "W_h1": lambda n: (n, n), "W_out": lambda n: (8, n)}[name]
         executed = [_executed_statistics(transform, *size(n)) for n in widths]
         # the executed (out, in) matrix: R sums each row over the fan-in, C each column over the fan-out
-        for label, key in (("fan-in sums", "r"), ("fan-out sums", "c")):
+        for label, key in (("row sums", "r"), ("column sums", "c")):
             v = rows[Kind.SECOND_MOMENT, f"{name} {label}", TRAINED]
             slope = math.log(executed[1][key] / executed[0][key]) / math.log(widths[1] / widths[0])
             assert v.power == 2 and v.rms - grad == statistics[label] * Fraction(1, 2)
             assert abs(slope - float(statistics[label].get("width"))) < 0.05
         assert (Kind.SECOND_MOMENT, name, TRAINED) not in rows
+
+
+def test_a_damped_factored_moment_on_a_sparse_lookup_sums_eps_over_its_stored_fan():
+    """A lookup's step reads a fixed number of columns, but eps on g^2 (power 2) enters every stored term: R's entry
+    sums the read g^2 and the whole vocabulary's eps. Executed on a gradient of the derived scale on 4 read columns,
+    with the derived eps: each stored statistic's width slope is its row's."""
+    transform = Elementwise(power=2, moment="factored")
+    optimizer = Chain(transform)
+    d = derive_for(lookup_mlp(vocab_grows=True), optimizer)
+    tensors = stored_tensors(d, optimizer)[0]
+    grad = by_key(tensors)[Kind.GRADIENT, "embed", TRAINED].rms
+    eps = parameterize(d, optimizer)["embed"].eps
+    assert eps == 2 * grad and d.params["embed"].geometry.read_fan_in == Mono()     # eps co-scaled; fixed reads
+    rows = [t for t in tensors if t.kind is Kind.SECOND_MOMENT and t.param == "embed" and t.regime is TRAINED]
+    widths, executed = (256, 1024), []
+    for n in widths:
+        g = torch.zeros(n, n, dtype=torch.float64)
+        g[:, :4] = n ** float(grad.get("width")) * torch.randn(n, 4, dtype=torch.float64,
+                                                                 generator=torch.Generator().manual_seed(0))
+        state = {}
+        transform.execute(g, state, 1, (0.9, 0.95), n ** float(eps.get("width")))
+        executed.append([state[key].square().mean().sqrt().item() for key in ("r", "c")])
+    assert len(rows) == 2       # R, then C
+    for i, row in enumerate(rows):
+        slope = math.log(executed[1][i] / executed[0][i]) / math.log(widths[1] / widths[0])
+        assert abs(slope - float(row.power * row.rms.get("width"))) < 0.05, row
 
 
 def test_init_gradient_behind_a_normaliser_is_its_own_row():

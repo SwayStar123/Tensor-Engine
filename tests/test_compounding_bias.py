@@ -345,7 +345,40 @@ def test_a_factored_moment_s_sums_have_no_one_square_flush_law():
     adam = exponents(derive_for(mlp(biases=False), ADAM), ADAM, training=training)["W_h1"]
     assert isinstance(e.freeze, Mono) and e.freeze == parameterize(d, optimizer, training=training)["W_h1"].one_minus_beta2
     assert isinstance(adam.flush, Mono)
-    assert all(isinstance(x, Undetermined) and "sums squares" in x.reason for x in (e.flush, e.eps))
+    assert all(isinstance(x, Undetermined) and "adds several squares" in x.reason for x in (e.flush, e.eps))
+
+
+def _first_v(transform, gradient, eps: float, one_minus_beta2: float):
+    """The fp16 v state after one executed step on ``gradient``."""
+    state = {}
+    transform.execute(gradient.to(torch.float16), state, 1, (0.9, 1 - one_minus_beta2), eps)
+    return state["v"]
+
+
+def test_eps_inside_v_flushes_only_with_it():
+    """Adam with eps on g^2 (power 2) executes v <- b2 v + (1 - b2) g^2, then + (1 - b2) eps, each rounded: an entry
+    stays zero only where both terms flush. At the derived onsets along width (gradient and eps at their derived
+    exponents, eps in g^2's units), executed in fp16: a fraction ``level`` of first v entries is zero just past the
+    flush onset, fewer just before it; a zero gradient's v flushes just past the eps onset and not before."""
+    transform = Elementwise(power=2)
+    optimizer = Sphere(Chain(transform))
+    d = derive_for(mlp(biases=False), optimizer)
+    e, rule = exponents(d, optimizer)["W_h1"], parameterize(d, optimizer)["W_h1"]
+    store, decay, width, level = FORMAT_OF[torch.float16], 0.05, 64.0, 0.5
+    flush = flush_gradient(decay, store.min_subnormal)
+    base = Base(update=1e-3, micro_batches=1, one_minus_beta2=decay, gradient_rms=flush / 2, eps=(2 * flush) ** 2)
+    found = onsets(e, base, {"width": width}, store, level)
+    gradient = float((e.flush - rule.one_minus_beta2 / 2).get("width"))
+    sample = torch.randn(64, 64, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
+
+    def zeros(size, g):
+        ratio = size / width
+        v = _first_v(transform, base.gradient_rms * ratio ** gradient * g, base.eps * ratio ** float(rule.eps.get("width")),
+                     decay)
+        return (v == 0).double().mean().item()
+    eps_at, flush_at = found["eps"]["width"], found["flush"]["width"]
+    assert zeros(flush_at * 1.2, sample) >= level > zeros(flush_at / 1.2, sample)
+    assert zeros(eps_at * 1.2, torch.zeros(1)) == 1 and zeros(eps_at / 1.2, torch.zeros(1)) == 0
 
 
 def test_onsets_solve_their_conditions():

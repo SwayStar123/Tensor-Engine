@@ -16,7 +16,7 @@ from statistics import NormalDist
 from scipy.integrate import quad
 
 from ..assumptions import GAUSSIAN_ENTRIES, Stated
-from ..calculus import Optimizer
+from ..calculus import MomentStatistic, Optimizer
 from ..exponents import Mono, Scale
 from ..formats import BlockScaled, Format, floor_log2
 from ..parameterization import Gauge, MultiplierFree
@@ -29,10 +29,10 @@ READOUT_ENTRIES = Stated(
     "to the readout's tensors (the loss gradient, softmax minus one-hot, and what is affine in it), where it does not "
     "hold.")
 INSTANTANEOUS_SQUARE = Stated(
-    "instantaneous second moment", "Adam's v is read as one step's squared gradient, v ~ g^2 entrywise (a factored "
-    "statistic: the sum of its fan's squares, n g^2; exact at the first step up to the factor 1 - beta2); its time "
-    "average over ~1 / (1 - beta2) steps and a sum's average narrow the spread of v, which this law does not credit, "
-    "so v's fractions and windows are those of a square of the gradient law.")
+    "instantaneous second moment", "Adam's v is read as one step's squared gradient, v ~ g^2 entrywise (a statistic "
+    "over a fan: its mean or sum of squares; exact at the first step up to the factor 1 - beta2); its time average over "
+    "~1 / (1 - beta2) steps, a fan's average and eps inside v (a floor) narrow the spread of v, which this law does not "
+    "credit, so v's fractions and windows are those of a square of the gradient law at v's RMS.")
 MEAN_LOSS = Stated(
     "mean loss", "The loss is the mean over the step's B tokens: backward tensors carry 1/B on the derivation's "
     "per-token scale, and a parameter gradient's batch/token factor is the root second moment of its minibatch mean "
@@ -120,6 +120,19 @@ def _stored(name: str, kind: Kind, regime: Regime, rms: Scale | Undetermined, fa
             else Stored(row, kind, regime, q.exponent, name, power, q.open, assumes))
 
 
+def _moment(name: str, regime: Regime, s: MomentStatistic, gradient: Mono | Undetermined, batch: Mono | Undetermined,
+            eps: Mono | Undetermined | None, axes, assumes: tuple[Stated, ...], label: str | None) -> Stored:
+    """The row of statistic ``s`` of the stored ``gradient`` (times its schedule ``batch``), eps (in g^2's units, with
+    its own schedule) inside it where it is damped there."""
+    if not s.damped:
+        v = gradient if isinstance(gradient, Undetermined) else s.scale(gradient, None)
+        return _stored(name, Kind.SECOND_MOMENT, regime, v, batch, axes, assumes, 2, label)
+    open_part = next((x for x in (gradient, batch, eps) if isinstance(x, Undetermined)), None)
+    v = (Undetermined(f"{name}: eps sits inside its second moment beside g^2, whose leading term is open: "
+                      f"{open_part.reason}") if open_part is not None else s.scale(gradient + batch, eps))
+    return _stored(name, Kind.SECOND_MOMENT, regime, v, Mono(), axes, assumes, 2, label)
+
+
 def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
                    training: TrainingScale | Mapping[str, TrainingScale] | None = None
                    ) -> tuple[tuple[Stored, ...], tuple[Stated, ...]]:
@@ -171,6 +184,10 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
         if r.grad_init is not None and r.grad_init != r.grad:
             grads[Regime.INIT] = r.grad_init
         statistics = optimizer.transform_for(r.param, r.geometry).second_moment_statistics(r.geometry)
+        eps = None
+        if not isinstance(statistics, str) and any(s.damped for s in statistics):
+            eps = alpha if isinstance(alpha, Undetermined) else optimizer.eps(r, alpha)
+            eps = _times(eps, schedules[name].eps) if name in schedules else eps
         for regime, grad in grads.items():
             stored_grad = _times(grad, alpha)
             out.append(_stored(name, Kind.GRADIENT, regime, stored_grad, batch, axes, moments))
@@ -178,10 +195,9 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
                 v = Undetermined(f"{name}: {statistics}; its scale is not derived")
                 out.append(_stored(name, Kind.SECOND_MOMENT, regime, v, batch, axes, moments, power=2))
                 continue
-            for label, summed in statistics:     # a sum of `summed` squares: the root's law variable is sqrt(summed) g
-                v = _times(stored_grad, summed * Fraction(1, 2))
-                out.append(_stored(name, Kind.SECOND_MOMENT, regime, v, batch, axes, moments, power=2,
-                                   label=label if len(statistics) > 1 else None))
+            for s in statistics:
+                label = s.label if len(statistics) > 1 else None
+                out.append(_moment(name, regime, s, stored_grad, batch, eps, axes, moments, label))
         if statistics and not isinstance(statistics, str):
             stated.append(INSTANTANEOUS_SQUARE)
         out.append(_stored(name, Kind.UPDATE, Regime.TRAINED, _times(r.mu, over_alpha), step, axes, schedule))

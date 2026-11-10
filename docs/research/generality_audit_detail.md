@@ -41,25 +41,24 @@ in `tests/test_generality_audit_<area>.py`.
 - **evidence**: `test_batch_statistics_are_not_per_position_scale_invariant`.
 - **files**: `primitives/norm.py`.
 ## O-1a
-- **fixed:** Whether a transform executes a running second moment is declared per transform (`keeps_second_moment`);
-  Grafted composes it, PostSecondMoment declares it, other wrappers forward it; range and compounding read it
-  independently of `second_moment_sized`. A stored EMA v <- beta2 v + (1-beta2) g^2 still has scale g^2 when an outer
-  normalisation cancels its contribution to the final step size. Thus Sphere (raw or normalised) and LAMB
-  retain the same second-moment range as their inner transform, under `INSTANTANEOUS_SQUARE`; normalising Q / RMS(Q)
-  changes neither the executed EMA nor its stored scale. Review (PR #175) fixes: the schedule's refusal reads, part
-  by part, whether an uncorrected V sits in its damping (`uncorrected_damped_moment`, from
-  `second_moment_bias_corrected`: default False, checked against the executed step); Grafted ORs its parts (sizing
-  stays the norm's), so a corrected direction moment no longer refuses and an uncorrected one is no longer hidden by an Adam
-  norm. Each transform declares its stored statistics (`second_moment_statistics`: per statistic, how many squares
-  one entry sums; or why it is not a sum of the gradient's squares: PostSecondMoment's Q(G)^2, Shampoo / SOAP Grams,
-  then an `Undetermined` range row and compounding conditions). Re-review (r2) fix: Adafactor's executor stores R and
-  C as sums of g^2 over the fan-in and fan-out, so each is a range row of law variable sqrt(n) g (the hidden matrix's
-  n^-1/2, not g's n^-1, matching the executed width slope 1 of each sum); compounding keeps its freeze onset (1 -
-  beta2 alone) and leaves flush / eps undetermined (one square's law). Open: derive the non-square moments' input
-  scale and clock.
-- **covers**: nGPT preset (Adam on `ROW_SPHERE_RAW`), HyperP / synthesis sphere edges, LAMB.
-- **evidence**: `test_range_lists_the_executed_second_moment[sphere(adam, raw)|sphere(adam)|lamb]`.
-- **files**: `calculus.py`, `relative.py`, `precision/range.py`, `compounding.py:248`.
+- **fixed:** Each transform declares whether it executes a running second moment (`keeps_second_moment`; Grafted ORs
+  its parts, wrappers forward it) and its stored statistics (`second_moment_statistics`), read by range and
+  compounding independently of `second_moment_sized`: normalising Q / RMS(Q) changes neither the executed EMA nor its
+  scale (spheres, LAMB keep their inner's rows, under `INSTANTANEOUS_SQUARE`). A `MomentStatistic` entry adds `terms`
+  squares, `read` of them nonzero, summed or averaged, with eps inside each term where the damping sits there (power
+  2): its root is max(g sqrt(read), sqrt(terms eps)) (over sqrt(terms) for a mean). A sparse lookup's Adafactor R
+  sums 1 read square but vocab eps: with eps ~ g^2 its scale is n g^2, not g^2. Compounding reads flush and eps from
+  the damping's place: one square only (a sum or mean of several has no one-square flush law); eps on sqrt(v)
+  compares eps with the flush gradient, eps inside v its root, and the executor adds it to v as its own rounded term,
+  so an entry flushes only where eps flushes too (`onsets` intersects both conditions). The schedule's refusal reads
+  `uncorrected_damped_moment` part by part.
+- **open**: input scale and clock of moments of other than the raw gradient's squares (post-moment Q(G)^2, Shampoo /
+  SOAP Grams: undetermined rows and conditions).
+- **evidence**: `test_range_lists_the_executed_second_moment`, `test_declared_second_moment_is_the_executed_state`
+  (`tests/test_generality_audit_calculus.py`); `test_factored_statistics_are_stored_as_the_sums_the_executor_keeps`,
+  `test_a_damped_factored_moment_on_a_sparse_lookup_sums_eps_over_its_stored_fan`
+  (`tests/test_precision_range.py`); `test_eps_inside_v_flushes_only_with_it` (`tests/test_compounding_bias.py`).
+- **files**: `calculus.py`, `relative.py`, `precision/range.py`, `compounding.py`.
 ## O-1b
 - **fixed:** SDE reads `second_moment_sized`. A raw retraction takes the inner Q before retraction, so its second-
   moment clock and moving-beta step-bound assumption carry over. A normalised sphere fixes the step to lr times
@@ -160,27 +159,17 @@ in `tests/test_generality_audit_<area>.py`.
 - **files**: `primitives/base.py`, `attend.py`, `softmax.py`, `claims/`.
 ## A2-2
 - **fixed:** `rank_one_lifts` compares total gain at rank one against the resolved transform: the step's entry per unit
-  lr read through the optimizer's own lr (stored update - lr: a chain's transform entry, a normalised sphere's radius
-  whatever the rank, a raw sphere's inner entry), plus `update_gains`, along the requested axis. Only the rank varies:
-  P_eff stays the declared one (a one-use run of a larger declared P_eff is a misdeclaration the gate must catch,
-  `test_update_reading_bound`), so it cancels; a reading pair that changes to or from sign is refused. A flat
-  unit-entry action gains fan_in - rank/2, but entries can also depend on rank. Polar Muon's entry contributes
-  rank/2, cancelling the action difference; Shampoo2's inverse singular map instead makes the rank-one total gain
-  smaller, hence an upper bound. On a normalised sphere the radius fixes the entry, so the action difference stands:
-  Sphere(Shampoo2) and Sphere(Muon) get +1/2 (lower bound; executed rank-one / full-rank action ratio slope matches
-  at widths 32 / 128). Only the rank-one control moves settings with the rank (`with_settings(moving=True)`,
-  `Transform.at_rank`: linear-branch Orthogonal is polar, `resolved`'s rule); a user's setting is still refused. AdaMuon keeps its lower bound; one-position Adam
-  has zero difference. Controls use rank-one derivations, not hand exponents. Each `Bound` names the parameters and
-  lifts it rests on and carries the resolved rank reading's premise as `stated`. Re-review (r2) fix: the rank-one
-  control reads its own eps, the execution the resolved one; where the resolved eps outgrows the quantity it damps at
-  rank one (`Optimizer.eps` at both readings) and the step reads that quantity's size (`Expression.powers_of` of a
-  damped node nonzero), the lift is refused: Grafted(PostSecondMoment(exact polar), SGD) at rank one has eps n^-1/2
-  over sqrt(V) ~ n^-1, executed entries n^-1/2 where the control keeps O(1). AdaMuon's renormalised step reads no
-  damped size (powers 0), so its lift stands.
+  lr read through the optimizer's own lr (a chain's transform entry, a normalised sphere's radius, a raw sphere's inner
+  entry), plus `update_gains`, along the requested axis, with P_eff the declared one. Only the rank-one control moves
+  settings tied to the rank (`Transform.at_rank`); a reading pair that changes to or from sign is refused, and so is a
+  lift where the resolved eps outgrows the quantity it damps at rank one while the step reads that quantity's size
+  (`Expression.powers_of`). Each `Bound` names its parameters and lifts and states the rank reading's premise.
+- **open**: no executed first-step check of unconstrained or raw-sphere Shampoo2, or of unit-RMS / Adam at their
+  declared P_eff (`docs/todo.md`).
 - **evidence**: `tests/test_bounds_rank.py` (control derivations incl. spheres and linear Muon; executed action ratio;
   the damping-regime refusal with its executed slope), `tests/test_grades.py`
   (`test_a_step_reads_its_damped_quantity_at_its_power`).
-- **files**: `bounds.py`, `calculus.py`, `assumptions.py`, `update_norms.py`, `tests/test_bounds_rank.py`, `tests/test_conformance.py`.
+- **files**: `bounds.py`, `calculus.py`, `assumptions.py`, `update_norms.py`.
 ## F-1
 - **narrow**: `validate.py:824` module conformance backprops the output sum (rank-one head gradient; measured 1 vs 4
   under CE), the graph path uses CE (`:401`). Documented in `_ModuleRecorder.loss`; = UD10. No verdict divergence shown.

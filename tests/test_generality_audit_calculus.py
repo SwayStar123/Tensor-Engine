@@ -9,11 +9,13 @@ from tensor_engine.calculus import (SHAMPOO2, Chain, Elementwise, Grafted, Ident
                                     executed_transforms)
 from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo.models import lookup_mlp, mlp
+from tensor_engine.param_geometry import param_geometry
 from tensor_engine.precision.range import stored_tensors
 from tensor_engine.relative import LAMB, Relative
 from tensor_engine.sde import parameter_schedules, schedule
 from tensor_engine.torch_optim import EngineOptimizer
 from tests.rank_counts import with_base_counts
+from tests.test_rank_reading import FEW, _expected, _graph, _matches, _muon_ends, _rank_crossovers
 
 HYBRID_ADAM = Chain(Elementwise(memory_class=MemoryClass.HYBRID))
 
@@ -95,10 +97,20 @@ def _rule_or_refused(graph, optimizer, param: str):
 
 
 def test_slow_orthogonal_lag_response_is_not_the_fixed_momentum():
-    """Slow memory executes the emitted beta1 (`Orthogonal._mu`), so its lag response is undetermined or not the fixed momentum's."""
-    fixed = Orthogonal(rank="auto").lag_response(16, 64.0)
-    slow = Orthogonal(rank="auto", memory_class="slow").lag_response(16, 64.0)
-    assert slow is None or not np.allclose(slow, fixed)
+    """Slow memory executes the emitted beta1 (`Orthogonal._mu`), so its lag response is undetermined or not the fixed
+    momentum's; the derived rank crossovers past step one are then the unknown lift's (the two-term oracle with no
+    ends: an unknown crossing), where fixed memory's are its lag count's."""
+    fixed, slow = Orthogonal(rank="auto"), Orthogonal(rank="auto", memory_class="slow")
+    assert slow.lag_response(16, 64.0) is None or not np.allclose(slow.lag_response(16, 64.0),
+                                                                  fixed.lag_response(16, 64.0))
+    geometry = param_geometry(_graph(FEW))["W"]
+    found = {}
+    for transform, ends in ((fixed, _muon_ends), (slow, None)):
+        found[transform.memory_class] = _rank_crossovers(derive_for(_graph(FEW), Chain(transform)))
+        _matches(found[transform.memory_class], _expected(geometry, ends)[1])
+    unknown = {key for key, (ratio, _) in found[MemoryClass.SLOW].items() if ratio is None}
+    assert unknown and all(key[2] == "past step one" and found[MemoryClass.FIXED][key][0] is not None
+                           for key in unknown)
 
 
 @pytest.mark.xfail(strict=True, raises=ValueError,

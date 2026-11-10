@@ -55,6 +55,12 @@ and Sphere(Muon) are lower bounds (+1/2; executed action-ratio slope 0.50 / 0.51
 other than the raw gradient (post-moment Q(G)^2, Shampoo / SOAP Grams) have no derived range scale: a 10x gradient
 leaves a post-moment's executed V unchanged where Adam's grows 100x.
 
+Re-review (r3): eps on g^2 enters every stored term, read or not: a sparse lookup's Adafactor R sums 1 read square
+and vocab eps, scale n g^2 with eps ~ g^2 (executed slope 1), not g^2. With eps inside v, torch adds (1-beta2) eps as
+its own rounded term, so a first v entry stays zero only where eps flushes too, and eps's condition compares its root
+with the flush gradient (both executed in fp16 at the derived onsets). A mean of several squares (Adam-mini) has no
+one-square flush law: its flush and eps conditions are now undetermined.
+
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 
 fdfe0a445 recorded attend's (probabilities, values) meeting across positions through one input's Gram as a dependent

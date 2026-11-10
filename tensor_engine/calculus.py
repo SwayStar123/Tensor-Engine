@@ -51,7 +51,7 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
 from .errors import DerivationError
-from .exponents import ONE, Mono, mono_min
+from .exponents import ONE, Mono, Scale, mono_min
 from .grades import Expression, Grade, Norm, State
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .linear_filter import Filter
@@ -419,6 +419,26 @@ def transform_rule_data(transform: "Transform", *, memory_class=None, output=Non
 GRAM_STATISTICS = "its Gram statistics (G G^T, G^T G) sum gradient products over a fan"
 
 
+@dataclass(frozen=True)
+class MomentStatistic:
+    """One stored running second-moment statistic (`Transform.second_moment_statistics`): each entry adds ``terms``
+    squared gradient entries, ``read`` of them nonzero (a lookup's unread columns are zero), summed or averaged
+    (``mean``); ``damped``: eps is added to each term (inside the moment), not to its root."""
+    label: str
+    read: Mono
+    terms: Mono
+    mean: bool = False
+    damped: bool = False
+
+    def scale(self, gradient: Mono, eps: Mono | None) -> Scale:
+        """Its root's exponent, of read g^2 (+ terms eps, damped; the max on every ray: an envelope where neither
+        leads) over terms for a mean; ``eps`` in g^2's units."""
+        root = gradient + self.read / 2
+        if self.damped:
+            root = root.max((eps + self.terms) / 2)
+        return root - self.terms / 2 if self.mean else root
+
+
 class Transform:
     """A gradient transform Q: one optimizer (see module docstring for what a subclass states)."""
     structure = Structure.ALIGNED
@@ -570,10 +590,9 @@ class Transform:
         matrix it executes on (`torch_bridge`; ``transposed``: stored (in, out)): its out dims (in dims)."""
         return len(param.in_dims if transposed else param.out_dims)
 
-    def second_moment_statistics(self, geometry: ParamGeometry) -> tuple[tuple[str, Mono], ...] | str:
-        """Each running second-moment statistic it stores (`keeps_second_moment`): a label and how many squared gradient
-        entries one of its entries sums (a mean: one); a str: why some statistic is not a sum of the gradient's
-        squares."""
+    def second_moment_statistics(self, geometry: ParamGeometry) -> tuple[MomentStatistic, ...] | str:
+        """Each running second-moment statistic it stores (`keeps_second_moment`); a str: why some statistic is not a
+        sum of the gradient's squares."""
         return "its running second moment's statistics are not declared" if self.keeps_second_moment else ()
 
     def execute(self, g, state: dict, t: int, betas, eps: float, *, weight=None):
@@ -935,12 +954,19 @@ class SecondMoment(Choice):
         rows = State("r", Grade(second=2))
         return rows * State("c", Grade(second=2)) / Norm(rows, "sum r")
 
-    def statistics(self, geometry: ParamGeometry) -> tuple[tuple[str, Mono], ...]:
-        """`Transform.second_moment_statistics`: one mean of squares, or the factored R and C, the sums of g^2 over the
-        fan-in and over the fan-out (a vector, one stored row: R's one entry sums its fan-out, C's entries one square)."""
-        if self is SecondMoment.FACTORED:
-            return ("fan-in sums", geometry.read_fan_in), ("fan-out sums", geometry.fan_out)
-        return (("v", ONE),)
+    def statistics(self, geometry: ParamGeometry, damped: bool) -> tuple[MomentStatistic, ...]:
+        """`Transform.second_moment_statistics` of the executed (rows, cols) matrix (a vector: one row): one square, a
+        row's or a column's mean, or the factored R and C, the sums over each row and each column."""
+        rows, cols, read = ((ONE, geometry.fan_out, geometry.fan_out) if geometry.vector else
+                            (geometry.fan_out, geometry.fan_in, geometry.read_fan_in))
+        resolved = self.resolved(geometry)
+        if resolved is SecondMoment.FACTORED:
+            return (MomentStatistic("row sums", read, cols, damped=damped),
+                    MomentStatistic("column sums", rows, rows, damped=damped))
+        if resolved is SecondMoment.ENTRY:
+            return (MomentStatistic("v", ONE, ONE, damped=damped),)
+        averaged = (read, cols) if resolved is SecondMoment.ROWS else (rows, rows)
+        return (MomentStatistic("v", *averaged, mean=True, damped=damped),)
 
     def mean(self, square):
         """The (rows, cols) torch ``square`` averaged over each block of an entry, rows or columns estimator."""
@@ -1157,7 +1183,7 @@ class Elementwise(Transform):
         return self.damped
 
     def second_moment_statistics(self, geometry):
-        return self.moment.statistics(geometry) if self.damped else ()
+        return self.moment.statistics(geometry, damped=self.power == 2) if self.damped else ()
 
     @property
     def second_moment_sized(self):
@@ -2595,7 +2621,8 @@ class Grafted(Transform):
         parts = {key: part.second_moment_statistics(geometry) for key, part in (("norm", self.norm),
                                                                                  ("direction", self.direction))}
         reason = next((found for found in parts.values() if isinstance(found, str)), None)
-        return reason or tuple((f"{key} {label}", summed) for key, found in parts.items() for label, summed in found)
+        return reason or tuple(dataclasses.replace(statistic, label=f"{key} {statistic.label}")
+                               for key, found in parts.items() for statistic in found)
 
     @property
     def damping(self):
