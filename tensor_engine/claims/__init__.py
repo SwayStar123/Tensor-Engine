@@ -220,8 +220,8 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              adam_sde_variants, stream_transport, uniform_in_time, clt, block_depth_two, vardim,
                              lr_transfer, precision, vardim_poincare, vardim_uniform, vardim_pl, absint,
                              sinkhorn_sensitivity, hyper_feedback, hyper_depth, readouts, decay,
-                             route_flips, filter_kernels, beta_clock_kernel, frozen_filter_rms, filter_witnesses, filter_states,
-                             frozen_lifetime, frozen_ratio_rms, step_share, sign_stein)}
+                             route_flips, filter_kernels, beta_clock_kernel, frozen_filter_rms, filter_witnesses,
+                             filter_states, frozen_lifetime, frozen_ratio_rms, step_share, sign_stein)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():

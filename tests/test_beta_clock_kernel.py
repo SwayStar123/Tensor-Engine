@@ -1,7 +1,6 @@
 """The clock-level half of `sde.BETA_CLOCK_KEPT` (claim `sde_beta_clock_equivalence`) through the shipped ops:
 `torch_bridge.param_groups` renders the gap transfer, `EngineOptimizer` executes the filter, and the impulse response
-at two transferred scales is checked against the theorem's kernel bounds; the deduplication that bound licenses
-(`sde._clock_constants_kept`) fires on slow clocks and not where the convention does not keep the constants."""
+at two transferred scales is checked against the theorem's kernel bounds; the convention stays stated at every use."""
 import math
 from fractions import Fraction
 
@@ -11,10 +10,9 @@ import torch
 from tensor_engine import ADAM, SGD, Mono, derive_for, parameterize
 from tensor_engine.calculus import Chain, Elementwise, Identity, MemoryClocks, transform_rule_data
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.sde import (BETA_CLOCK_KEPT, HYBRID_LIMIT, SLOW_MEMORY_RESPONSE, TrainingScale, schedule)
+from tensor_engine.sde import BETA_CLOCK_KEPT, HYBRID_LIMIT, SLOW_MEMORY_RESPONSE, TrainingScale, schedule
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tools import assumption_reach as reach
 
 GRAPH = mlp(biases=False)
 BASE_STEPS = 8                  # the base scale's horizon D/B, so its h = 1/8 and c = (1 - beta) / h
@@ -86,8 +84,9 @@ def test_bias_corrected_ema_kernels_of_kept_c_scales_are_within_the_theorem_boun
             assert low - bound(c, h) <= kernel(c, t) <= high + bound(c, h)
     big, small = RATIOS
     for t in READS:
-        gap = abs(scaled[big][t][0] - scaled[small][t][0])
-        assert gap <= bound(c, 1 / (BASE_STEPS * big)) + bound(c, 1 / (BASE_STEPS * small)) + sum(scaled[ratio][t][0] / EPS for ratio in RATIOS)
+        (low_big, high_big), (low_small, high_small) = scaled[big][t], scaled[small][t]
+        apart = max(low_big - high_small, low_small - high_big, 0)      # the distance between the two brackets
+        assert apart <= bound(c, 1 / (BASE_STEPS * big)) + bound(c, 1 / (BASE_STEPS * small))
 
 
 def test_negative_control_keeping_beta_instead_of_the_gap_does_not_keep_the_kernel():
@@ -118,29 +117,14 @@ def test_negative_control_a_clock_off_b_over_d_does_not_keep_the_kernel_and_keep
     assert not any(a.entails for a in derived.assumes)
 
 
-def _entailing(derived):
-    return {a.name: tuple(e.name for e in a.entails) for a in derived.assumes if a.entails}
-
-
 @pytest.mark.parametrize("transform, limit", [(Identity(), SLOW_MEMORY_RESPONSE), (Elementwise(), SLOW_MEMORY_RESPONSE),
                                               (Elementwise(memory_class="hybrid"), HYBRID_LIMIT)])
 @pytest.mark.parametrize("betas", [None, (0.9, 0.99)])
-def test_slow_clocks_deduplicate_the_convention_under_the_limit_that_includes_it(transform, limit, betas):
+def test_slow_clocks_state_the_convention_beside_the_limit(transform, limit, betas):
+    """No Lean implication joins the convention to the joint limit, and the executed float32 state's pole drifts from
+    the rendered beta at long horizons, so the convention stays stated at the use."""
     derived = schedule(transform, weak(), betas=betas)
     assert BETA_CLOCK_KEPT in derived.assumes and limit in derived.assumes
-    assert _entailing(derived) == {limit.name: (BETA_CLOCK_KEPT.name,)}
-    assert "Includes `BETA_CLOCK_KEPT`" in limit.statement
+    assert not any(a.entails for a in derived.assumes)
     assert BETA_CLOCK_KEPT.rung.value == "stated" and not BETA_CLOCK_KEPT.proved
-
-
-@pytest.mark.parametrize("betas", [(0.9, 1.0), (1.0, 0.99), (-0.1, 0.99)])
-def test_a_given_base_beta_outside_zero_one_keeps_the_convention_stated(betas):
-    assert not _entailing(schedule(Identity(), weak(), betas=betas))
-
-
-def test_the_deduplicated_convention_is_reported_apart_from_what_rests_on_a_use():
-    for optimizer in ("sgd", "adam"):
-        _, rests, deduplicated = reach.analyse(f"grid:mlp2_relu / {optimizer} / default")
-        assert BETA_CLOCK_KEPT.name not in rests and BETA_CLOCK_KEPT.name in deduplicated
-        assert deduplicated[BETA_CLOCK_KEPT.name]["params"]
-        assert SLOW_MEMORY_RESPONSE.name in rests
+    assert BETA_CLOCK_KEPT.special_cases == ("sde_beta_clock_equivalence",)

@@ -10,12 +10,11 @@ import numpy as np
 import torch
 
 from tensor_engine import Assumptions, Mono, MultiplierFree, TrainingScale, derive_for, parameterize
-from tensor_engine.calculus import (SGD, Assignment, Identity, Manifold, MemoryClocks, Momentum, SpectralBall, Stiefel,
-                                    is_matrix, transform_rule_data)
-from tensor_engine.update_norms import Clipped, UnitRMS
+from tensor_engine.calculus import SGD, Identity, MemoryClocks, Momentum, transform_rule_data
 from tensor_engine.claims import CLAIMS, SDE_FROZEN_FILTER_RMS
 from tensor_engine.filter_transforms import Corrected
 from tensor_engine.model_zoo import models as M
+from tests.frozen_filter_guard import outside_the_guard
 from tensor_engine.sde import FILTERED_RMS, INNOVATION_MODEL, Innovations, _filter_gain, _filter_rms, schedule
 
 WEAK = TrainingScale.weak_force()
@@ -149,25 +148,12 @@ def test_an_uncorrected_ema_stays_stated(monkeypatch):
     measured, error = _second_moment(_run(Identity(), _iid, steps=steps, betas=(beta, 0.99), mean=mean, sigma=sigma))
     partial, squared = _heavy_ball(beta, steps)
     assert abs(measured - (1 - beta) ** 2 * (partial ** 2 * mean ** 2 + sigma ** 2 * squared)) < 4 * error
+    # (1 - beta)^2 (P^2 r^2 + s^2 V) = 1e-4 (4.9^2 + 0.01 * 4.9) ~ 2.4e-3 < 0.01 r^2, with P ~ 4.9 and V ~ 4.9
     assert measured < 0.01 * mean ** 2
     assert FILTERED_RMS in schedule(Identity(), WEAK).assumes
 
 
-def _outside_the_guard():
-    """Linear SGD uses just outside the frozen readout's hypotheses: no torch execution, a gradient-coupled L2, a
-    manifold or constraint retraction after the step, a clip of the step (`Clipped` is not linear)."""
-    d = derive_for(M.mlp(2), SGD, Assumptions())
-    r = d.params["W_h1"]
-    uses = {"not executable": (UnitRMS(Identity()), {}), "clipped": (Clipped(inner=Identity()), {}),
-            "coupled L2": (Identity(), {"parameter_scale": Mono()})}
-    for name, constraint in (("sphere", Manifold(step="raw")),
-                             ("stiefel", Stiefel(step="raw")), ("spectral ball", SpectralBall())):
-        optimizer = Assignment([(is_matrix, SGD, constraint), (lambda *_: True, SGD, None)], name)
-        uses[name] = (optimizer.rule_data_for(r.param, r.geometry), {})
-    return uses
-
-
 def test_a_step_that_is_not_the_filtered_gradient_alone_keeps_the_family_stated():
-    for name, (transform, kwargs) in _outside_the_guard().items():
+    for name, (transform, kwargs) in outside_the_guard().items():
         used = schedule(transform, WEAK, **kwargs)
         assert not any(a.proved for a in used.assumes if a.name == FILTERED_RMS.name), name

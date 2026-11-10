@@ -6,7 +6,8 @@ from functools import cache
 import pytest
 
 from tensor_engine import derive_for, parameterize, validate
-from tensor_engine.assumptions import Rung, Stated
+from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE, Rung, Stated
+from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE
 from tensor_engine.claims import CLAIMS
 from tests.derivation_grid import (ASSUMPTIONS, GRAPHS, OPTIMIZERS, RULE_SETTINGS, derivation_cases,
                                    rank_cases)
@@ -249,3 +250,13 @@ def test_compare_reports_a_family_removed_from_the_inventory():
     other = {"m": {}}
     out = reach.compare(dump, other)
     assert "| gone assumption (removed from the inventory) | 1 | - |" in out
+
+
+def test_an_assumption_another_stated_one_entails_is_reported_as_deduplicated_not_as_resting():
+    """Muon's orthogonal capture entails attained step magnitude (`Stated.entails`) on the matrices it states beside;
+    only the biases, which state it unentailed, count as resting on it."""
+    _, rests, deduplicated = reach.analyse("grid:mlp2_relu / muon / default")
+    assert ATTAINED_STEP_MAGNITUDE in ORTHOGONAL_INPUT_CAPTURE.entails
+    name = ATTAINED_STEP_MAGNITUDE.name
+    assert ORTHOGONAL_INPUT_CAPTURE.name in rests and name in deduplicated and name in rests
+    assert not set(deduplicated[name]["params"]) & set(rests[name]["params"])

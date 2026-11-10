@@ -15,16 +15,10 @@ FROZEN_RATIO_RMS = Claim(
     used_by=("sde.schedule, `sde._ratio_rms_proved`: discharges `filtered step RMS` for Adam's executed step "
              "m / (sqrt v + eps) (both moments bias-corrected EMAs, base eps > 0, base betas 0 <= b1, b1^2 < b2 < 1 "
              "with b2's clock moving) under iid Gaussian innovations at a frozen parameter"),
-    statement=("Lean. (1) Abstract sandwich: m, v >= 0 random with m^2 <= W^2 v, P(|v - s^2| > 3/4 s^2) <= p, "
-               "E m^4 <= K (E m^2)^2 give, for u = m / (sqrt v + e), (1 - sqrt(K p)) E m^2 / (2 s + e)^2 <= E u^2 <= "
-               "E m^2 / (s/2 + e)^2 + min(W^2 p, sqrt(K p) E m^2 / e^2). (2) EMA weights a = emaWeights b1 n, c = "
-               "emaWeights b2 n, 0 <= b1, b1^2 < b2 < 1: (sum a^2/c)(sum c^2) <= M0 sum a^2, M0 = 2 (1 - b1^2)/(b2 - "
-               "b1^2) (one clock b1 = 1 - h, b2 = 1 - kappa h, kappa < 1, h <= 1: M0 <= 2/(1 - kappa); b1 fixed, b2 "
-               "-> 1: M0 -> 2). (3) The executed Ops.adamUpdate at step n under gradients r + sigma xi_k, xi_k iid "
-               "N(0, 1), eps > 0, 2 max(1/n, 1 - b2) <= 3/128: with A = r^2 + sigma^2 sum a^2 (the first moment's "
-               "E m^2, `sde_frozen_filter_moments`) and s^2 = r^2 + sigma^2, A / (8 (s + e)^2) <= E step^2 <= (4 + "
-               "15 M0) A / (s + e)^2. Frozen parameter and Gaussian innovations only; the moving-parameter limit is "
-               "not covered."),
+    statement=("Lean: sandwich bounds for u = m / (sqrt v + e), EMA weight algebra (M0 = 2 (1 - b1^2)/(b2 - b1^2)) and "
+               "the executed Ops.adamUpdate under gradients r + sigma xi_k, xi_k iid N(0, 1), eps > 0, 2 max(1/n, "
+               "1 - b2) <= 3/128: A/(8 (s + e)^2) <= E step^2 <= (4 + 15 M0) A/(s + e)^2, A the first moment's E m^2. "
+               "Frozen parameter only."),
     terms=(),
     lean_identity="""
 (∀ {n : ℕ} {b1 b2 : ℝ}, 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 →

@@ -688,7 +688,7 @@ OUTSIDE_THE_DERIVATION = frozenset({
     "query cross-row correlation unconfirmed"})
 
 RESEARCH_AREA_REASONS = {
-    "BetaClockKernel": "clock-level equivalence of a frozen slow-clock EMA (P47 6(d)); special case of sde.SLOW_MEMORY_RESPONSE, deduplicates sde.BETA_CLOCK_KEPT",
+    "BetaClockKernel": "clock-level equivalence of a frozen slow-clock EMA (P47 6(d)); special case of sde.BETA_CLOCK_KEPT (stated)",
     "FilterStates": "finite-step facts for sde.FIXED_MEMORY_RESPONSE / SLOW_MEMORY_RESPONSE (P47); cited, not read by a rule",
     "FilterWitnesses": "counterexamples to universal response readings (P47); cited by assumptions, not read by a rule",
     "Solver": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
