@@ -1,4 +1,9 @@
 # Done
+- **Exchange midpoint certified (task 117, 2026-11-10).** `exchange.certify` re-derives at each order's maximal point
+  and checks exactly that the forward rescaling rests on no stated rule, each moved step is covariant (`grades`: one
+  grade; no manifold, clip or gradient-coupled L2) and every rule is the midpoint's moved by `rescaling.moved_rule`;
+  then the statement is dropped (`Derivation.exchange_certificates`). Grid: 10 -> 0 cases, rules unchanged; torch
+  trajectories agree to roundoff; NorMuon (one eps on two grades) stays stated and trains apart.
 - **P40 / P41 acted on (task 114b, 2026-11-10).** `tested-use noncancellation`'s universal reading was false
   (Pr(y=0)=1/2): restated as the root second moment and a fixed probability under named hypotheses. Covariance P_eff
   is a sign update's only for Gaussian coordinates (tanh, ReLU, GELU err both ways and in sign). Attainment,
