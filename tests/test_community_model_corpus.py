@@ -503,9 +503,9 @@ def test_tied_head_resolves_through_every_setup_entry(name):
 @pytest.mark.slow
 def test_gemma3_eps_dominated_norms_read_width_constant_moments():
     """Gemma 3's absolute init std (0.02) at the base width 8 puts the norms after o_proj and down_proj below eps at
-    init (`validate.norm_eps_dominance` refutes there); each refuted norm's moment has symbolic exponent 0 on every axis
-    and no eps crossover, so its eps regime does not change along the family. Whether the forward attains its scale
-    without dominance is not checked (no moment control; findings 2026-11-09)."""
+    init on its example ids, read as the data (`validate.norm_eps_dominance` refutes there); each refuted norm's moment
+    has symbolic exponent 0 on every axis and no eps crossover, so its eps regime does not change along the family.
+    Whether the forward attains its scale without dominance is not checked (no moment control; findings 2026-11-09)."""
     case = next(case for case in CASES if case.name == "hf_gemma3")
     require_pinned(case.package)
     traced = traced_case(case.name)

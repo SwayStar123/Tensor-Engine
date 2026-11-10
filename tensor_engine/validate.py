@@ -1321,7 +1321,9 @@ class ShippedModel:
     """The shipped model (`GraphModel`) of ``derivation`` at its base build at init, on random batches of ``data``'s
     laws: each dim's declared ``base_size`` updated by ``base``, ``base_depth`` blocks (None: the graph's).
     ``data`` and ``init_law`` are the user's, which the derivation does not record: by default uniform tokens and
-    targets (`DataLaw`) and Gaussian entries (the law the init claims are proved for)."""
+    targets (`DataLaw`) and Gaussian entries (the law the init claims are proved for). ``inputs_are_data``: the user
+    declares the drawn inputs (standard normal dense entries, ids i.i.d. from ``data``) their data; otherwise a check
+    reads only what does not depend on their law (`law_free`)."""
     derivation: Derivation
     optimizer: object
     base: Mapping[str, int] | None = None
@@ -1330,6 +1332,7 @@ class ShippedModel:
     seq: int = SEQ
     data: object = None
     init_law: InitLaw | str = InitLaw.GAUSSIAN
+    inputs_are_data: bool = False
 
     def executions(self, ops, seed: int) -> dict:
         """Per op of ``ops``: its executions at ``seed``, (inputs, used parameter, ctx) each, or why none is read."""
@@ -1354,6 +1357,10 @@ class ShippedModel:
         return {op: [(xs, None if op.param is None else model.used_parameter(op, layer), model.ctx)
                      for found, layer, xs, _ in tape if found is op] for op in ops}
 
+    def undeclared(self, op) -> str | None:
+        """Why ``op``'s inputs as executed are no evidence about the user's data (`law_free`); None: they are."""
+        return None if self.inputs_are_data else law_free(op)
+
 
 @dataclass(frozen=True)
 class UserModule:
@@ -1367,6 +1374,9 @@ class UserModule:
     rules: Mapping
     device: str = "cpu"
     init_law: InitLaw | str = InitLaw.GAUSSIAN
+    inputs_are_data: bool = True        # False: a synthetic example (`ShippedModel.inputs_are_data`)
+
+    undeclared = ShippedModel.undeclared
 
     def _build(self):
         base = {name: self.traced.bases[name] for name in self.traced.build_axes}
@@ -1430,6 +1440,22 @@ class UserModule:
         return out
 
 
+def law_free(op) -> str | None:
+    """None where ``op``'s inputs at init depend on the data only through ids each selecting its own position's rows
+    (every op upstream, and ``op``, position-wise: `PositionMap.rows`), or on none; else why a drawn law decides
+    them: a dense input upstream, or an op mixing positions of ids (their joint law)."""
+    from .graph import Graph
+    from .torch_ops import ENCODINGS
+    upstream = list(Graph.upstream_ops(tuple(op.inputs)))
+    leaves = {t.name: ENCODINGS[t.encoding] for o in (op, *upstream) for t in o.inputs if t.producer is None}
+    if dense := sorted(name for name, enc in leaves.items() if enc.build is None):
+        return f"reads dense input {', '.join(dense)}, whose law is not declared"
+    mixing = [o.output.name for o in (op, *upstream) if of(o).position_map(o).rows is None]
+    if mixing and (ids := sorted(name for name, enc in leaves.items() if enc.from_ids)):
+        return (f"{', '.join(mixing)} mixes positions of ids {', '.join(ids)}, whose joint law is not declared")
+    return None
+
+
 def _smallest_ratio(op, executions) -> tuple[float, int, int] | str:
     """(the smallest ratio of a read row's normalising moment to its epsilon over ``executions`` of ``op``, inf for a
     zero epsilon; the rows sampled; those not read: a moment at most the statistic's rounding floor, exactly zero for
@@ -1461,14 +1487,15 @@ def _smallest_ratio(op, executions) -> tuple[float, int, int] | str:
 def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> Verdict:
     """`assumptions.NORM_EPS_DOMINANCE` checked at init: per op stating it, each seed's smallest ratio of a sampled
     row's normalising moment to its epsilon (`_smallest_ratio`; the claim's eps <= ms holds at 1); an op whose
-    sampled rows include zero ones (data-dependent: not the claim's) is partial. It validates; it sets no
-    coefficient."""
+    sampled rows include zero ones (data-dependent: not the claim's) is partial; one whose inputs as executed are no
+    evidence about the user's data (`model.undeclared`) is unmeasured. It validates; it sets no coefficient."""
     d = model.derivation
-    ops = [op for op in d.graph.ops if NORM_EPS_DOMINANCE in of(op).stated(op, d.assumptions)]
+    stating = [op for op in d.graph.ops if NORM_EPS_DOMINANCE in of(op).stated(op, d.assumptions)]
+    unmeasured = {op.output.name: why for op in stating if (why := model.undeclared(op)) is not None}
+    ops = [op for op in stating if op.output.name not in unmeasured]
     margins: dict[str, list[float]] = {op.output.name: [] for op in ops}
-    unmeasured: dict[str, str] = {}
     zero_rows = {op.output.name: [0, 0] for op in ops}
-    for seed in range(first_seed, first_seed + seeds):
+    for seed in range(first_seed, first_seed + seeds) if ops else ():
         try:
             executed = model.executions(ops, seed)
         except UnsupportedMeasurementError as error:

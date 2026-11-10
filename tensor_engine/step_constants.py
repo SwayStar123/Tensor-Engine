@@ -1069,7 +1069,8 @@ class StepConstants:
         probes = (Stated("validation-only spectra", "measured spectra affect diagnostic gains; group constants use unprobed theory"),) if self.validation_probe else ()
         ratios = (FIRST_STEP_COHERENCE_RATIOS,) if any(p.ratio_closure for p in self.params.values()) else ()
         betas = Stated("first-step betas",
-                       f"first steps rendered at betas={self.betas}; a momentum filter's first step reads them",
+                       f"base betas={self.betas}, rendered per group by its clock rules; a momentum filter's first "
+                       "step reads them",
                        irreducible="the betas are the user's choice")
         return self.data.statements() + self.rules_stated + ratios + inputs + probes + self.init_stated + (betas,)
 
@@ -1274,9 +1275,9 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                                           "(`Transform.first_step`)")
             transform = group["transform"]
             jacobian = g.rms ** 2 * model.op_scale.get((op, layer), 1.0) ** 2 / loss_unit if loss_unit else 0.0
-            betas = group["betas"]
+            rendered = group["betas"]                       # the user's, by the group's clock rules
             in_context = replace(law, context=sc)          # a step read on its draw states DRAWN_STEP in sc
-            response, ratio = transform.first_step(in_context, betas), transform.action_ratio(in_context, betas)
+            response, ratio = transform.first_step(in_context, rendered), transform.action_ratio(in_context, rendered)
             out[key] = ParamStep(op.param.name, layer, law, response, group["lr"] / base_lr,
                                  bool(group["sphere"]) and group["step"] == "normalized", transform.name, jacobian,
                                  ratio, g.mixed, g.share, law.coherence, transform.spectral,

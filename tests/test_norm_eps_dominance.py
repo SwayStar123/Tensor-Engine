@@ -52,9 +52,15 @@ def _stating(d, kind):
     (attnres_graph, dict(ATTNRES_BASE), {"stack": 2}),                                # and a depth read's keys
 ], ids=["prenorm", "normalized", "attnres"])
 def test_default_epsilons_are_dominated_on_every_op_resting_on_it(graph, base, depth):
-    found = norm_eps_dominance(_shipped(graph(), base, depth, batch=2, seq=8), seeds=SEEDS)
+    """On drawn inputs declared the data every op is read and confirms; undeclared, the ops after a position mix of
+    the ids are unmeasured (their joint law decides them) and the ids-wise ones still read."""
+    found = norm_eps_dominance(_shipped(graph(), base, depth, batch=2, seq=8, inputs_are_data=True), seeds=SEEDS)
     assert found.margins and found.confirmed and not found.unmeasured
     assert all(len(seeds) == SEEDS for seeds in found.margins.values())
+    undeclared = norm_eps_dominance(_shipped(graph(), base, depth, batch=2, seq=8), seeds=SEEDS)
+    assert undeclared.unmeasured and not undeclared.confirmed
+    assert undeclared.unmeasured.keys() | undeclared.margins.keys() == found.margins.keys()
+    assert all("joint law is not declared" in why for why in undeclared.unmeasured.values())
 
 
 def _bracket(read, eps, names, power=1):
@@ -121,7 +127,7 @@ def test_a_width_constant_moment_keeps_its_eps_regime_at_every_width(base_factor
 def test_the_check_fires_on_a_fixed_epsilon_the_model_executes(graph, base, depth, kind, module, constant,
                                                                 monkeypatch):
     """Each fixed epsilon changed where the model executes it (and its statistic reads it): its ops alone refute."""
-    model = _shipped(graph(), base, depth, batch=2, seq=8)
+    model = _shipped(graph(), base, depth, batch=2, seq=8, inputs_are_data=True)
     names = _stating(model.derivation, kind)
     assert names
 
@@ -139,6 +145,9 @@ class Replayed:
 
     def executions(self, ops, seed):
         return self.executions_of(ops, seed)
+
+    def undeclared(self, op):
+        return None
 
 
 def test_an_op_with_no_nonzero_row_is_unmeasured_not_confirmed():
@@ -387,7 +396,8 @@ def test_the_recorded_stream_is_each_blocks_input(depth):
 @pytest.mark.parametrize("depth", [1, 3])
 def test_the_graph_check_reads_the_stream_entering_each_block(depth):
     d = _pre_norm_stack("rms_small_multiplier")[3]
-    found = norm_eps_dominance(ShippedModel(d, ADAM, base_depth={s: depth for s in roles.blocks(d.graph)}),
+    found = norm_eps_dominance(ShippedModel(d, ADAM, base_depth={s: depth for s in roles.blocks(d.graph)},
+                                            inputs_are_data=True),
                                seeds=SEEDS)
     assert len(found.margins) == 1 and found.refuted == tuple(found.margins) and not found.confirmed
 
@@ -422,9 +432,6 @@ def _executed_attenuation(shipped: ShippedModel, input_rms: float, seed: int = 0
     return (with_eps / _normalise(op, xs[0], None, model.ctx, eps=0.0).pow(2).mean(-1)).min().item()
 
 
-@pytest.mark.xfail(strict=True, reason="validate.ShippedModel.executions (_draw_inputs) draws dense inputs standard "
-                   "normal, a data law nobody declared; norm_eps_dominance confirms on it although the norm's moment "
-                   "is the data's scale (guard: validate.norm_eps_dominance / Verdict.confirmed)")
 def test_the_shipped_check_does_not_confirm_on_an_undeclared_dense_input_law():
     shipped = ShippedModel(derive_for(_dense_norm_mlp(), ADAM), ADAM, DENSE_BASE, batch=4, seq=4)
     assert _executed_attenuation(shipped, 1.0) > 0.99 and _executed_attenuation(shipped, 1e-3) < 0.5
@@ -478,13 +485,12 @@ def _module_attenuation(traced, d, example) -> float:
     return (out.pow(2).mean(-1) / exact.pow(2).mean(-1)).min().item()
 
 
-@pytest.mark.xfail(strict=True, reason="validate.ShippedModel executes in float64 and Norm.eps_statistic reads a "
-                   "default eps at ctx.dtype (primitives.norm._eps): finfo(float64).eps, not the traced float32 eps "
-                   "the user's module runs at; the check confirms where the module's norm is eps-dominated")
 def test_the_shipped_check_reads_a_default_eps_at_the_dtype_the_module_runs():
     example, traced, d = _default_eps_case()
     assert _module_attenuation(traced, d, example) < 0.5
     assert not norm_eps_dominance(ShippedModel(d, ADAM, batch=8, seq=1), seeds=SEEDS).confirmed
+    declared = norm_eps_dominance(ShippedModel(d, ADAM, batch=8, seq=1, inputs_are_data=True), seeds=SEEDS)
+    assert declared.refuted and not declared.unmeasured       # the float64 executor reads the module's float32 eps
 
 
 def test_negative_control_the_module_check_refutes_a_default_eps_the_module_attenuates_at():

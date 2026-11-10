@@ -294,7 +294,7 @@ class Norm(Primitive):
 
         def per_statistic(t, reduce):       # one entry per statistic
             return per_group(t, reduction.executed(t.dim()), reduction.split(t.dim()), reduce)
-        x, kind, eps, floor = xs[0].double(), op.attrs.get("norm_kind", "rms"), _eps(op, ctx), 0.0
+        x, kind, eps, floor = xs[0].double(), op.attrs.get("norm_kind", "rms"), _eps(op), 0.0
         if kind == "layer":
             # centring n entries in the recorded dtype (unit roundoff u) errs by at most n u max|x| per entry: below
             # that squared, a statistic is indistinguishable from a constant row's zero

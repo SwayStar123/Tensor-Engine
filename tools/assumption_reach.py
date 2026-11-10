@@ -113,7 +113,7 @@ def _corpus_cases() -> dict:
 def _derive(model: str):
     """(derivation, optimizer, the (gauge, training scale) settings its rules are rendered at, what its checks run on),
     as the derivation golden renders it (rank cases at the defaults only): grid and rank models on the shipped model,
-    corpus models on their module, traced as the corpus test traces it."""
+    corpus models on their module, traced as the corpus test traces it, their synthetic examples not the data."""
     kind, name = model.split(":", 1)
     if kind == "grid":
         make, optimizer, assumptions, (base, base_depth) = _grid_cases()[name]
@@ -129,7 +129,8 @@ def _derive(model: str):
         require_pinned(case.package)
         traced = traced_case(name)
         d = derive_for(traced.graph, ADAM)
-        return d, ADAM, RULE_SETTINGS, validate.UserModule(case.build, case.example, traced, d, parameterize(d, ADAM))
+        return d, ADAM, RULE_SETTINGS, validate.UserModule(case.build, case.example, traced, d, parameterize(d, ADAM),
+                                                              inputs_are_data=False)
     raise ValueError(f"unknown model kind {kind!r} in {model!r}")
 
 
@@ -218,15 +219,7 @@ def report(dump: dict[str, dict], golden_only: bool) -> str:
     return "\n".join(out) + "\n"
 
 
-def with_status(dump: dict[str, dict]) -> dict[str, dict]:
-    """``dump`` with every record's status: an earlier tool's (none) its rung, a checked one stated (no check ran)."""
-    def status(a):
-        return a["status"] if "status" in a else Rung.STATED.value if a["rung"] == Rung.CHECKED.value else a["rung"]
-    return {m: {name: dict(a, status=status(a)) for name, a in data.items()} for m, data in dump.items()}
-
-
 def compare(before: dict[str, dict], after: dict[str, dict]) -> str:
-    before = with_status(before)
     out = ["# Before / after", ""]
     h0, h1 = headline(before), headline(after)
     out += _table(["headline", "before", "after"], [[k, f"{h0[k]:.2f}" if k.startswith("mean") else h0[k],

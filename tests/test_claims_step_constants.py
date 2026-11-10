@@ -329,7 +329,8 @@ def test_the_data_law_is_an_explicit_structural_input():
     law = DataLaw.from_counts([4, 3, 2, 1])
     assert law.tokens == pytest.approx((0.4, 0.3, 0.2, 0.1)) and law.targets == law.tokens
     statement, independence = law.statements()
-    assert "collision probability 0.3" in statement.statement and statement.irreducible
+    assert "collision probability 0.3" in statement.statement and not statement.irreducible     # targets filled in
+    assert DataLaw.from_counts([4, 3, 2, 1], [4, 3, 2, 1]).statements()[0].irreducible
     assert independence.name == "independent tokens and targets" and not independence.irreducible
     assert "uniform" in DataLaw().statements()[0].statement and not DataLaw().statements()[0].irreducible
     assert DataLaw.from_counts([1, 1], [3, 1]).targets == pytest.approx((0.75, 0.25))
@@ -514,3 +515,20 @@ def test_coherence_ratios_are_stated_only_when_a_factor_reads_them():
     assert FIRST_STEP_COHERENCE_RATIOS.name not in stated(mlp(depth=0, biases=False), ADAM)
     readout = next(p for key, p in constants(mlp(depth=1, biases=False), MUON).params.items() if key[0] == "W_out")
     assert readout.spectral and not readout.mixed and readout.ratio_closure   # the divided-difference branch alone
+
+
+def test_the_reported_betas_are_the_users_not_a_groups_rendered_ones():
+    """Off the base the groups' betas are rendered from the user's by their clock rules: the first steps read each
+    group's, the report and the probe's theory the user's."""
+    from tensor_engine import MultiplierFree
+    from tensor_engine.model_zoo.models import mlp
+    from tensor_engine.torch_model import param_groups
+    from tests.derivation_grid import TRAINING_SCALES
+    g = mlp(depth=2)
+    d = derive_for(g, ADAM)
+    model = GraphModel(g, d, parameterize(d, ADAM, MultiplierFree(), TRAINING_SCALES[1]),
+                       Shape(MLP_BASE, _ratios_of({"tokens": 4.0, "batch": 2.0}), {}))
+    betas = (0.9, 0.99)
+    rendered = {tuple(group["betas"]) for group in param_groups(model, 1.0, 1e-8, optimizer=ADAM, base_betas=betas)}
+    assert betas not in rendered
+    assert sc.step_constants(model, ADAM, batch=4, betas=betas).betas == betas

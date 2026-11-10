@@ -255,7 +255,8 @@ def test_a_check_counts_as_checked_only_where_it_confirms():
     assert refuted[NORM_EPS_DOMINANCE.name]["refuted"] == ["norm"]
     assert reach.unchecked(refuted) == reach.unchecked(confirmed) + 1
     d = derive_for(GRAPHS["deep"](), ADAM)
-    unbuilt = reach.assess(d, [parameterize(d, ADAM)], validate.ShippedModel(d, ADAM))[NORM_EPS_DOMINANCE.name]
+    unbuilt = reach.assess(d, [parameterize(d, ADAM)],
+                           validate.ShippedModel(d, ADAM, inputs_are_data=True))[NORM_EPS_DOMINANCE.name]
     assert unbuilt["status"] == "unmeasured" and unbuilt["unmeasured"]
     assert all("no base build" in reason for reason in unbuilt["unmeasured"].values())
     report = reach.report({"confirmed": confirmed, "refuted": refuted}, golden_only=True)
@@ -263,10 +264,12 @@ def test_a_check_counts_as_checked_only_where_it_confirms():
 
 
 def test_a_grid_model_is_checked_at_its_declared_base_build():
-    """The grid declares each graph's base build (`derivation_grid.BASE_BUILDS`): the tool runs the check there."""
+    """The grid declares each graph's base build (`derivation_grid.BASE_BUILDS`): the tool runs the check there, and
+    the norms after attention, which its drawn ids' joint law decides, stay unmeasured, so the assumption unchecked."""
     _, data = reach.analyse("grid:attn_plain / adam / default")
     found = data[NORM_EPS_DOMINANCE.name]
-    assert found["status"] == "checked" and not found["unmeasured"] and not found["partial"]
+    assert found["status"] == "unmeasured" and found["unmeasured"] and not found["partial"]
+    assert all("joint law is not declared" in why for why in found["unmeasured"].values())
 
 
 def test_every_family_reported_is_in_the_inventory():
@@ -300,15 +303,6 @@ def test_compare_reports_the_difference_of_two_dumps():
     assert h1["unchecked"] < h0["unchecked"]
     for name, family in reach.family_reach(before).items():
         assert f"| {name} | {len(family['models'])} | " in text
-
-
-def test_compare_reads_an_earlier_dump_without_statuses():
-    """An earlier tool's records carry only a rung: each counts at it, a checked one (no confirming execution then)
-    as unchecked."""
-    legacy = {"m": {name: {"rung": rung, "family": name, "params": ["w"]}
-                    for name, rung in (("a", "checked"), ("b", "irreducible"), ("c", "stated"))}}
-    text = reach.compare(legacy, {"m": {}})
-    assert "| m | 2 | 0 |" in text
 
 
 def test_capture_premises_are_attributed_to_their_parameters():

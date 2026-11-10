@@ -1035,9 +1035,11 @@ class DataLaw:
     cross-entropy gradient is independent of the others'); a skewed law gives every use the same mean gradient 1/V - pi, whose
     shared part sums coherently across uses (the table of text laws against the random-target one: docs/findings_log.md).
     Both are independent of the inputs by assumption: a language model's next token depends on its context, which a unigram
-    law does not see, so the measured text law is a bound on how much the target law can matter."""
+    law does not see, so the measured text law is a bound on how much the target law can matter. ``targets_filled``: the
+    targets' law is the tokens' (`from_counts` without target counts), not declared."""
     tokens: tuple[float, ...] | None = None
     targets: tuple[float, ...] | None = None
+    targets_filled: bool = False
 
     @classmethod
     def from_counts(cls, tokens=None, targets=None) -> "DataLaw":
@@ -1047,14 +1049,16 @@ class DataLaw:
             total = sum(counts)
             return tuple(c / total for c in counts)
         return cls(None if tokens is None else law(tokens),
-                   law(targets if targets is not None else tokens) if (targets is not None or tokens is not None) else None)
+                   law(targets if targets is not None else tokens) if (targets is not None or tokens is not None) else None,
+                   targets_filled=targets is None and tokens is not None)
 
     def statements(self) -> tuple[Stated, ...]:
         """What the constants assume about the data, for the report."""
         def describe(law):
             return "uniform" if law is None else f"a given law (collision probability {sum(p * p for p in law):.3g})"
-        declared = self.tokens is not None and self.targets is not None
-        return (Stated("data law", f"token inputs {describe(self.tokens)}; targets {describe(self.targets)}",
+        declared = self.tokens is not None and self.targets is not None and not self.targets_filled
+        targets = "the tokens' law (filled in)" if self.targets_filled else describe(self.targets)
+        return (Stated("data law", f"token inputs {describe(self.tokens)}; targets {targets}",
                        irreducible="the token and target laws are the user's, declared" if declared else ""),
                 INDEPENDENT_TOKENS)
 

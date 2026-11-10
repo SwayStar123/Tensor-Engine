@@ -155,16 +155,13 @@ def test_an_irreducible_assumption_is_neither_proved_nor_checked(evidence):
 def test_the_data_law_reports_its_declared_laws_apart_from_the_independence_it_models():
     from tensor_engine.assumptions import INDEPENDENT_TOKENS, DataLaw, Rung
 
-    laws, independence = DataLaw.from_counts(tokens=(3, 1)).statements()
+    laws, independence = DataLaw.from_counts(tokens=(3, 1), targets=(3, 1)).statements()
     assert laws.rung is Rung.IRREDUCIBLE and "collision probability" in laws.statement
     assert independence is INDEPENDENT_TOKENS and independence.rung is Rung.STATED
     default, _ = DataLaw().statements()
     assert default.rung is Rung.STATED and "uniform" in default.statement     # the engine's reading, not declared
 
 
-@pytest.mark.xfail(strict=True, reason="DataLaw.statements marks the data law irreducible ('the token and target laws "
-                   "are the user's, declared') when from_counts filled the targets from the tokens' counts: the target "
-                   "law is a convention there, not declared (guard: assumptions.DataLaw.statements `declared`)")
 def test_a_target_law_filled_in_from_the_token_counts_is_not_declared():
     from tensor_engine.assumptions import DataLaw, Rung
     law = DataLaw.from_counts(tokens=(3, 1))
