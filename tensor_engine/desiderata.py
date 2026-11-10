@@ -203,7 +203,7 @@ def split_groups(choices, index: dict[Var, int], weights) -> list[list[tuple[Des
     from .lp import merged
     forms = _alternative_forms(choices, index, weights)
     return [[(choices[k], forms[k]) for k in group]
-            for group in merged([[(form, bound) for form, bound, *_ in alternatives] for alternatives in forms])]
+            for group in merged([[(form, bound) for form, bound, _, _ in alternatives] for alternatives in forms])]
 
 
 def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budget: list[int]):
@@ -296,7 +296,7 @@ def complete(rows, index: dict[Var, int], weights, order, pinned, choices, solut
     forms = _row_forms([expr for expr, _ in rows], index, weights)
     forms += [min(alternatives, key=lambda form: _value(form, point))
               for alternatives in _alternative_forms(choices, index, weights)]
-    exact = [(form, bound) for form, bound, *_ in forms]
+    exact = [(form, bound) for form, bound, _, _ in forms]
     fixed = {index[v]: value for v, value in solution.items() if v in index and (v in order or v in pinned)}
     pins = {index[v]: value for v, value in pinned.items() if v in index}
     candidate = rational_point(exact[:len(rows)], pins, point)       # it satisfies those rows
