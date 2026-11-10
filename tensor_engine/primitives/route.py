@@ -54,7 +54,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
                         present, present_, str_eq)
 from ..rulelang import semantics
 from ..sde import Exposure
-from .base import (ALL, LOCAL, POSITION_WISE, SCALE, Accumulation, Dependence, Primitive, RegimeRead, Sums,
+from .base import (ALL, LOCAL, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, Primitive, RegimeRead, Sums,
                    backward_sum, derived_factor, gradient_formed, passes, product_sum, rescaled)
 
 SPREAD_ROUTING = Stated(
@@ -90,6 +90,16 @@ def _trained_router(op: Op) -> bool:
     """Whether a trained parameter is upstream of the route's scores."""
     from ..solve import upstream_ops
     return any(o.param is not None and o.param.trainable for o in upstream_ops([op.inputs[0]]))
+
+
+def _fresh_readout(t: Tensor) -> bool:
+    """Whether ranking tensor ``t`` reads each member's own parameter row against a shared input (p34 Lemma 1): a use
+    linear in its input and its parameter whose input lacks the member axis (the last), so that axis is the
+    parameter's fan-out side and a never-selected member's init row gives a fresh Gaussian readout."""
+    from . import of                    # cycle: the registry imports this module
+    p = t.producer
+    return (p is not None and p.param is not None and {0, PARAM} <= set(of(p).linear_inputs(p))
+            and t.dims[-1] not in p.inputs[0].dims)
 
 
 def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
@@ -239,13 +249,17 @@ class Route(Primitive):
         return sums
 
     def declared_regime_reads(self, op):
-        """The selection margin at the ranking tensor, init against trained scale: where it vanishes on a ray a
-        never-selected member's coarse score is surely 0 and the selection is two-scale (p34 Theorem 8), its width
-        limit discontinuous at lr -> 0 (p34 Propositions 17-18), so boundary avoidance is replaced."""
+        """The selection margin at the ranking tensor (where a selection bias is equal across the members, as at init,
+        the order is formed there too), init against trained scale. Where it vanishes on a ray on a fresh readout
+        (`_fresh_readout`) a never-selected member's coarse score is surely 0 and the selection is two-scale (p34
+        Theorem 8), its width limit discontinuous at lr -> 0 (Propositions 17-18); a selection bias decides coarse ties
+        once unequal, so there boundary avoidance stays beside it."""
         if not rules.reselects(op):
             return ()
-        return (RegimeRead(None, "selection margin", False, ratio_of=rules.operands(op)[-1], diagnostic=True,
-                           vanishing=(BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION)),)
+        t = rules.ranking_tensor(rules.ranked(op))
+        return (RegimeRead(None, "selection margin", False, ratio_of=t, diagnostic=True,
+                           vanishing=(BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION if _fresh_readout(t) else None),
+                           replaces=not op.attrs["selection_bias"]),)
 
     def stated(self, op, assumptions=None):
         # the weights' change splits on member-private values at the init reading (`WEIGHTS`)

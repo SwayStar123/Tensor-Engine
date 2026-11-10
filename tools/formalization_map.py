@@ -496,8 +496,8 @@ ASSUMPTION_DISPOSITIONS = {
                                 "output's maximality does not force it (p22 Theorem 13)"),
     "boundary avoidance": ("conditional modelling assumption, not proved — trained scores keep a positive selection "
                            "margin (p22 Theorem 14, at init only; Counterexamples A and B)"),
-    "two-scale selection": ("conditional modelling assumption, not proved — p34 Theorem 8's hypotheses for a "
-                            "vanishing init margin"),
+    "two-scale selection": ("conditional modelling assumption, not proved — p34 Theorem 8's hypotheses on a ray "
+                            "where the init margin of a linear per-member readout vanishes"),
     "router's own descent": ("conditional modelling assumption — the weights' change takes its exponents from the "
                              "router's per-position descent step; claims.ROUTE_WEIGHTS_SPLIT proves its consequence "
                              "for i.i.d. Gaussian values only"),

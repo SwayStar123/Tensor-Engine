@@ -528,6 +528,16 @@ def vanishes_where_grows(x: Scale, count: Mono) -> dict[str, Fraction] | None:
     return None if ray is None else dict(ray)
 
 
+def vanishes_on_every_ray(x: Scale, axes: Iterable[str]) -> bool:
+    """Whether ``x`` vanishes on every nonzero nonnegative ray over ``axes``: by Ville's alternative, each group of its
+    max of mins has a convex combination of its monomials negative along every one of them."""
+    axes = sorted(axes)
+    answer = bool(axes) and all(
+        _positive_ray(tuple(Mono.from_dict({str(i): -m.get(a) for i, m in enumerate(g)}) for a in axes)) is not None
+        for g in _groups(x))
+    return _read(answer, x, by_difference=False) if _SWEPT.get() else answer
+
+
 def without_axes(x: Scale, prefix: str) -> Scale:
     """``x`` where every axis named with ``prefix`` is 0 (it drops from each monomial): alike on every slice of the
     swept axes not so named."""

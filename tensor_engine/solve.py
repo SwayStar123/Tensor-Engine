@@ -83,7 +83,7 @@ from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARA
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
                         freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping,
-                        vanishes_where_grows, without_axes)
+                        vanishes_on_every_ray, vanishes_where_grows, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
 from .exponents import normal as normal_scale
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
@@ -4829,15 +4829,19 @@ def _ratio_read(op: Op, read, attained: bool) -> Read:
 
 
 def _vanishing_replaced(d: Derivation) -> tuple:
-    """``d.stated`` with each ratio read's `RegimeRead.vanishing` replacement in place of the stated it replaces where
-    that read vanishes on a ray (both while another op's read keeps it)."""
+    """``d.stated`` with each ratio read's `RegimeRead.vanishing` alternative beside the stated where that read vanishes
+    on a ray, in its place where it vanishes on every ray of the graph's axes and ``replaces`` (the stated stays while
+    another op's read keeps it)."""
     by_stated: dict = {}
     for op in d.graph.ops:
         for read in primitives.of(op).regime_reads(op):
             if read.vanishing is not None:
-                kept, replacement = read.vanishing
-                vanishes = _ratio_read(op, read, False).vanishing_ray(d) is not None
-                by_stated.setdefault(kept, {})[replacement if vanishes else kept] = None
+                kept, alternative = read.vanishing
+                r = _ratio_read(op, read, False)
+                every = read.replaces and vanishes_on_every_ray(r.scale(d), d.graph.scaling_axes)
+                found = () if alternative is None or r.vanishing_ray(d) is None else (alternative,) if every else (
+                    kept, alternative)
+                by_stated.setdefault(kept, {}).update(dict.fromkeys(found or (kept,)))
     return tuple(dict.fromkeys(r for s in d.stated for r in by_stated.get(s, (s,))))
 
 

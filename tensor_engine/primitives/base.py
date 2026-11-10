@@ -147,8 +147,9 @@ class RegimeRead:
     reads, as a diagnostic only (``ratio_of``: that tensor's init scale relative to its trained scale, reported apart
     from derivation failures if ``diagnostic``). ``divisor`` marks a reciprocal read even when that rule's change term
     is inactive on the current graph. ``desideratum`` makes a non-saturating read a nondegeneracy desideratum (its
-    upper bound, if any, is a requirement of the rule's own). ``vanishing``: (a stated, its replacement) the derivation
-    states in place of it where this ratio read vanishes on a ray (`solve._vanishing_replaced`)."""
+    upper bound, if any, is a requirement of the rule's own). ``vanishing``: (a stated, its alternative or None) the
+    derivation adds where this ratio read vanishes on a ray, in place of the stated where it vanishes on every ray and
+    ``replaces`` (`solve._vanishing_replaced`)."""
     input_index: int | None
     what: str
     saturates: bool = True
@@ -158,7 +159,8 @@ class RegimeRead:
     diagnostic: bool = False
     divisor: bool = False
     desideratum: bool = False
-    vanishing: tuple[Stated, Stated] | None = None
+    vanishing: tuple[Stated, Stated | None] | None = None
+    replaces: bool = True
 
 
 def weights_logits(t: Tensor) -> Tensor | None:

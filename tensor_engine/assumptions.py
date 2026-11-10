@@ -754,23 +754,29 @@ BOUNDARY_AVOIDANCE = Stated(
     "boundary avoidance",
     "trained scores keep a positive selection margin almost surely (p22 Theorem 14, eq. 38): stated, not established "
     "(training can collapse the scores onto a boundary, Counterexample A; unequal selection biases or a common score "
-    "update keep the margin, task 95); where the init margin vanishes `two-scale selection` replaces it. Checked at "
-    "init: a ranking zero or identical across the members at any query (the first block's included) is refused "
-    "(`DegenerateInit`; with a selection bias, while the bias is equal across members). Of p25's certificates, the "
-    "Gaussian contrast is checkable only at init, the analytic score difference only partly from structure, the "
-    "margin exponent not at all")
+    "update keep the margin, task 95). On a ray where the init margin vanishes against its trained scale (the "
+    "`selection margin` diagnostic) on a fresh readout, `two-scale selection` holds instead; on any other ray where it "
+    "vanishes it is unestablished (task 95 measured the tie surviving). Checked at init: a ranking zero or identical "
+    "across the members at any query (the first block's included) is refused (`DegenerateInit`; with a selection "
+    "bias, while the bias is equal across members). Of p25's certificates, the Gaussian contrast is checkable only at "
+    "init, the analytic score difference only partly from structure, the margin exponent not at all")
 
 TWO_SCALE_SELECTION = Stated(
     "two-scale selection",
-    "the ranking's init vanishes against its trained scale, so a never-selected member keeps its init row and a coarse "
-    "score surely 0 (the tie task 95 measured): the selection is the lexicographic top-k of (coarse score, the fresh "
-    "readout (U_e - U_f).h / sqrt(fan_in)), p34 Theorem 8 at fixed lr. Assumed, not checked: frozen-program "
-    "convergence (p34 works it out for router SGD; Adam's requirements differ, section 7 and Counterexample 4, so "
-    "other optimizers rest on it by assumption) and the fresh fields' joint convergence with it; the router input's "
-    "trained RMS positive a.s. (eq. 44; Counterexample 7 collapses it), which gives the nonzero limiting contrast "
-    "(Lemmas 6, 9); a strict coarse cutoff wherever its tie class holds a trained row, as boundary avoidance assumes; "
-    "Lemma 5's row exclusion (no decoupled weight decay, cross-row update or score regulariser). "
-    "Its lr -> 0 limit differs (Propositions 17-18)",
+    "on a ray where the ranking's init vanishes against its trained scale and the ranking reads each member's own "
+    "parameter row against a shared input (checked from the graph), a never-selected member keeps its init row and a "
+    "coarse score surely 0 (the tie task 95 measured): the selection is the lexicographic top-k (bottom-k through a "
+    "decreasing map) of (coarse score, the fresh readout (U_e - U_f).h / sqrt(fan_in)), p34 Theorem 8 at fixed lr. "
+    "With a selection bias only while the bias is equal across the members (unequal, it decides coarse ties: "
+    "`boundary avoidance`). Assumed, not checked: "
+    "frozen-program convergence (p34 works it out for router SGD; Adam's requirements differ, section 7 and "
+    "Counterexample 4, so other optimizers rest on it by assumption) and the fresh fields' joint convergence with it; "
+    "the router input's trained RMS positive a.s. (eq. 44; Counterexample 7 collapses it), which gives the nonzero "
+    "limiting contrast (Lemmas 6, 9); a strict coarse cutoff wherever its tie class holds a trained row, as boundary "
+    "avoidance assumes; Lemma 5's row exclusion (a zero gradient gives a zero step; no parameter sharing, cross-row "
+    "update, score regulariser or other reader of the scores), taken to extend to a rescaling common to the "
+    "never-selected rows (a sphere retraction's, decoupled weight decay's), which scales their fresh field by one "
+    "positive factor and keeps its order: not proved. Its lr -> 0 limit differs (Propositions 17-18)",
     consequence=("route_two_scale",))
 
 SUMMED_ROUTER_UPDATE = Stated(
