@@ -8,9 +8,10 @@ import pytest
 from tensor_engine import derive_for, parameterize, validate
 from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE, Rung, Stated
 from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE
-from tensor_engine.claims import CLAIMS
+from tensor_engine.claims import CLAIMS, SDE_FROZEN_FILTER_RMS
 from tests.derivation_grid import (ASSUMPTIONS, GRAPHS, OPTIMIZERS, RULE_SETTINGS, derivation_cases,
                                    rank_cases)
+from tensor_engine.sde import FILTERED_RMS, _proved
 from tools import assumption_reach as reach
 
 MODELS = [(graph, optimizer) for graph in ("mlp2_relu", "attn_plain") for optimizer in ("sgd", "adam")]
@@ -69,6 +70,19 @@ def test_rests_on_raises_on_a_conflicting_duplicate_name():
     clash = replace(d, stated=(*d.stated, replace(first, irreducible="a fact about the data", proved=(), check="")))
     with pytest.raises(ValueError, match="named"):
         reach.rests_on(clash, rules_list)
+
+
+def test_an_assumption_proved_at_some_uses_and_stated_at_others_rests_on_the_model():
+    """The same assumption discharged at one parameter keeps its weakest rung over the model: still unchecked."""
+    d, rules_list = derived("attn_plain", "adam")
+    rules = rules_list[0]
+    proved_param, stated_param = list(rules)[:2]
+    mixed = {**rules,
+             proved_param: replace(rules[proved_param], assumes=(_proved(FILTERED_RMS, SDE_FROZEN_FILTER_RMS, []),)),
+             stated_param: replace(rules[stated_param], assumes=(FILTERED_RMS,))}
+    found = reach.describe(reach.rests_on(d, [mixed])[0])
+    assert found[FILTERED_RMS.name]["rung"] == Rung.STATED
+    assert {proved_param, stated_param} <= set(found[FILTERED_RMS.name]["params"])
 
 
 def test_main_writes_json_and_report_for_the_models_it_is_given(monkeypatch, tmp_path, capsys):

@@ -62,8 +62,11 @@ def rests_on(derivation, rules_list) -> tuple[dict[str, tuple[Stated, list[str]]
 
     def add(into: dict, item: Stated, param: str | None) -> None:
         first = into.setdefault(item.name, (item, set()))[0]
-        if replace(first, statement="") != replace(item, statement=""):  # the text names the parameters it covers
+        # the text names the parameters it covers; one assumption may be proved at some uses and stated at others
+        if replace(first, statement="", proved=()) != replace(item, statement="", proved=()):
             raise ValueError(f"two different stated assumptions are named {item.name!r}")
+        if RUNGS.index(item.rung) < RUNGS.index(first.rung):     # the weakest rung over its uses is the model's
+            into[item.name] = (item, into[item.name][1])
         if param is not None:
             into[item.name][1].add(param)
 
