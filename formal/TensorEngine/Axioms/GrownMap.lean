@@ -9,6 +9,7 @@ namespace TensorEngine
 #print axioms normalized_update_operator_identity_holds
 #print axioms normalized_update_operator_scaling_holds
 #print axioms grown_block_jacobian_identity_holds
+#print axioms grown_step_certificate_identity_holds
 #print axioms grown_depth_certificate_identity_holds
 
 end TensorEngine

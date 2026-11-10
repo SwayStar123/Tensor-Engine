@@ -138,6 +138,65 @@ theorem jacChange_le (W1 U1 : E →L[ℝ] F) (W2 U2 : F →L[ℝ] E) (D D0 : F �
         ‖(η2 • U2).comp (D.comp (η1 • U1))‖ + ‖W2.comp ((D - D0).comp W1)‖ := norm_add₄_le
     _ ≤ _ := by linarith
 
+/-- The step-size certificate: first-layer update operator `≤ 1/(L s)` (`s = √h`), second `≤ 1/L`, init operators
+`≤ G`, `|κ| ≤ κ₀` and a gate change `≤ M s α₁ R` give `‖κ J_full‖ ≤ κ₀ (β (2G + 1) + G² M R) / L`. -/
+theorem step_certificate (W1 U1 : E →L[ℝ] F) (W2 U2 : F →L[ℝ] E) (D D0 : F →L[ℝ] F)
+    {η1 η2 κ κ0 β G M R s L : ℝ} (hL : 1 ≤ L) (hs : 1 ≤ s) (hβ : 0 ≤ β) (hM : 0 ≤ M) (hR : 0 ≤ R)
+    (hD : ‖D‖ ≤ β) (hG1 : ‖W1‖ ≤ G) (hG2 : ‖W2‖ ≤ G) (hκ : |κ| ≤ κ0)
+    (h1 : |η1| * ‖U1‖ ≤ 1 / (L * s)) (h2 : |η2| * ‖U2‖ ≤ 1 / L)
+    (hρ : ‖D - D0‖ ≤ M * s * (|η1| * ‖U1‖) * R) :
+    ‖κ • jacChange W1 U1 W2 U2 D D0 η1 η2‖ ≤ κ0 * (β * (2 * G + 1) + G ^ 2 * M * R) / L := by
+  have hL0 : 0 < L := by linarith
+  have hG : 0 ≤ G := (norm_nonneg _).trans hG1
+  have ha1 : 0 ≤ |η1| * ‖U1‖ := by positivity
+  have ha2 : 0 ≤ |η2| * ‖U2‖ := by positivity
+  have h1' : |η1| * ‖U1‖ ≤ 1 / L := h1.trans (one_div_le_one_div_of_le hL0 (by nlinarith))
+  have h1s : s * (|η1| * ‖U1‖) ≤ 1 / L := by
+    rw [le_div_iff₀ hL0]; rw [le_div_iff₀ (by positivity)] at h1; nlinarith
+  have hJ := jacChange_le W1 U1 W2 U2 D D0 η1 η2 β hD
+  have hprod : |η1 * η2| * ‖U1‖ * ‖U2‖ ≤ 1 / L := by
+    rw [abs_mul]
+    calc |η1| * |η2| * ‖U1‖ * ‖U2‖ = (|η1| * ‖U1‖) * (|η2| * ‖U2‖) := by ring
+      _ ≤ (1 / L) * 1 := mul_le_mul h1' (h2.trans (by rw [div_le_one hL0]; exact hL)) ha2 (by positivity)
+      _ = 1 / L := by ring
+  have hblock : β * (|η2| * ‖U2‖ * ‖W1‖ + |η1| * ‖W2‖ * ‖U1‖ + |η1 * η2| * ‖U1‖ * ‖U2‖) ≤ β * (2 * G + 1) / L := by
+    have e1 : |η2| * ‖U2‖ * ‖W1‖ ≤ G / L := by
+      calc _ ≤ (1 / L) * G := mul_le_mul h2 hG1 (norm_nonneg _) (by positivity)
+        _ = G / L := by ring
+    have e2 : |η1| * ‖W2‖ * ‖U1‖ ≤ G / L := by
+      calc _ = (|η1| * ‖U1‖) * ‖W2‖ := by ring
+        _ ≤ (1 / L) * G := mul_le_mul h1' hG2 (norm_nonneg _) (by positivity)
+        _ = G / L := by ring
+    have : β * (|η2| * ‖U2‖ * ‖W1‖ + |η1| * ‖W2‖ * ‖U1‖ + |η1 * η2| * ‖U1‖ * ‖U2‖) ≤ β * (G / L + G / L + 1 / L) :=
+      mul_le_mul_of_nonneg_left (by linarith) hβ
+    calc _ ≤ β * (G / L + G / L + 1 / L) := this
+      _ = β * (2 * G + 1) / L := by field_simp; ring
+  have hgate : ‖W2‖ * ‖W1‖ * ‖D - D0‖ ≤ G ^ 2 * M * R / L := by
+    have hρ' : ‖D - D0‖ ≤ M * R / L := by
+      calc _ ≤ M * R * (s * (|η1| * ‖U1‖)) := by linarith [hρ]
+        _ ≤ M * R * (1 / L) := mul_le_mul_of_nonneg_left h1s (by positivity)
+        _ = M * R / L := by ring
+    calc _ ≤ G * G * (M * R / L) :=
+          mul_le_mul (mul_le_mul hG2 hG1 (norm_nonneg _) hG) hρ' (norm_nonneg _) (by positivity)
+      _ = G ^ 2 * M * R / L := by ring
+  rw [norm_smul, Real.norm_eq_abs]
+  calc |κ| * ‖jacChange W1 U1 W2 U2 D D0 η1 η2‖
+      ≤ κ0 * (β * (2 * G + 1) / L + G ^ 2 * M * R / L) :=
+        mul_le_mul hκ (hJ.trans (by linarith)) (norm_nonneg _) ((abs_nonneg _).trans hκ)
+    _ = κ0 * (β * (2 * G + 1) + G ^ 2 * M * R) / L := by field_simp
+
+/-- Necessity of the sandwiched gate budget: the full change splits as the displayed `J` plus `W₂⁰ (D - D₀) W₁⁰`, so a
+`K / L` full bound and a `B / L` bound on `κ J` force `‖κ W₂⁰ (D - D₀) W₁⁰‖ ≤ (K + B) / L`. -/
+theorem gate_budget_necessary (W1 U1 : E →L[ℝ] F) (W2 U2 : F →L[ℝ] E) (D D0 : F →L[ℝ] F) {η1 η2 κ K B L : ℝ}
+    (hfull : ‖κ • jacChange W1 U1 W2 U2 D D0 η1 η2‖ ≤ K / L)
+    (hJ : ‖κ • (jacChange W1 U1 W2 U2 D D0 η1 η2 - W2.comp ((D - D0).comp W1))‖ ≤ B / L) :
+    ‖κ • W2.comp ((D - D0).comp W1)‖ ≤ (K + B) / L := by
+  have e : κ • W2.comp ((D - D0).comp W1) = κ • jacChange W1 U1 W2 U2 D D0 η1 η2 -
+      κ • (jacChange W1 U1 W2 U2 D D0 η1 η2 - W2.comp ((D - D0).comp W1)) := by
+    rw [smul_sub, sub_sub_cancel]
+  rw [e, add_div]
+  exact (norm_sub_le _ _).trans (add_le_add hfull hJ)
+
 end Block
 
 /-- A diagonal gate change `d - d₀` with `|d_k - d₀_k| ≤ M |z_k - z₀_k|` and `|z_k - z₀_k| ≤ s` has operator norm at

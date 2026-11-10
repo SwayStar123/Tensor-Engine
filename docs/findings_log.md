@@ -15,8 +15,12 @@ not certify it (rank-one sign update: P_* = 1, P_eff(e_p) = P, ||S||_R = n again
 assumption states the K/L full-Jacobian hypothesis (Lean: `grown_depth_certificate`, `grown_block_jacobian`); the
 per-matrix part is stated per structure only for sign / independent / fractional grown maps; where every tested gain
 is below the deterministic floor max(√n, n/√m) (`normalized_update_operator`) the derivation reports it as an issue.
-Open: random-matrix asymptotics (Bai–Yin, sign concentration), g_i and ρ sizes, the simultaneous-depth event, and
-hyper_residual / depth_push's missing L⁻¹ check (`tests/test_grown_map.py`).
+A 1/L update-gain budget does not give it either (open answer, refereed): tanh, balanced Gaussian blocks and an
+aligned rank-one update with gain·lr = 1/L at N = L² leave ||J_full|| ≥ 0.13 w.p. → 1 through W2⁰(D − D0)W1⁰,
+whose own K/L budget is necessary; sufficient is first-layer operator ≤ 1/(L√h), second ≤ 1/L, K = κ0(β(2G+1) +
+G²MR) (Lean `grown_step_certificate`). Marginal init bounds give no common event over independent layers unless
+width grows like log L. Open: random-matrix asymptotics (Bai–Yin, sign concentration), g_i and the gate term's size,
+the common event, and hyper_residual / depth_push's missing L⁻¹ check (`tests/test_grown_map.py`).
 
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 

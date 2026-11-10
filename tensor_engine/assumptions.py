@@ -425,16 +425,18 @@ GROWN_MAP_ATTAINMENT = Stated(
 
 GROWN_MAP_NEAR_IDENTITY = Stated(
     "grown-map near identity",
-    "For one K fixed over every depth L and block l, the block's grown map has ||A_l^(L) - I|| <= K / L, the "
-    "hypothesis of claims.FORCED_RESPONSE_NEAR_IDENTITY at p = -1. claims.GROWN_DEPTH_CERTIFICATE gives it from |kappa| "
-    "times the full Jacobian change's bound (claims.GROWN_BLOCK_JACOBIAN) at most K / L for all L and l at once; that "
-    "bound reads each update's operator q_i (the engine's tested gain only within `grown update operator`), the init "
-    "factors g_i = ||W_i^0||_R and the gate change ||D - D0||, which is first order, not negligible. The engine "
-    "computes none of g_i, ||D - D0|| or the simultaneous event, and even with q_i at its gain the bound exceeds the "
-    "gain by a constant. A residual checks the L^-1 budget at its tested change; hyper_residual and depth_push sum "
-    "their grown-map changes coherently without that check, so there the compounded response is assumed, not bounded.",
+    "For one K fixed over every depth L and block l, on one common event, the block's grown map has ||A_l^(L) - I|| <= "
+    "K / L, the hypothesis of claims.FORCED_RESPONSE_NEAR_IDENTITY at p = -1 (claims.GROWN_DEPTH_CERTIFICATE). The "
+    "engine's L^-1 check on a block's tested change does not give it: a 1/L update-gain budget leaves the full Jacobian "
+    "change O(1) through the sandwiched gate term W2^0 (D - D0) W1^0 (refuted: tanh, an aligned rank-one update, N = "
+    "L^2), whose own K / L budget is necessary. Sufficient (claims.GROWN_STEP_CERTIFICATE): first-layer update operator "
+    "<= 1 / (L sqrt(h)), second <= 1 / L, init operators <= G, phi' Lipschitz, giving K = kappa0 (beta (2G + 1) + G^2 "
+    "M R); each update's operator is its tested gain only within `grown update operator`. The engine decides none of "
+    "these (marginal init bounds do not give a common event over independent layers unless width grows like log L). "
+    "hyper_residual and depth_push sum their grown-map changes without even the tested L^-1 check: there the compounded "
+    "response is assumed, not bounded.",
     consequence=("forced_response_near_identity",),
-    special_cases=("grown_depth_certificate", "grown_block_jacobian"),
+    special_cases=("grown_depth_certificate", "grown_step_certificate", "grown_block_jacobian"),
 )
 
 # The update-operator part of `GROWN_MAP_NEAR_IDENTITY`, per update structure (`rules.grown_operator_stated`)

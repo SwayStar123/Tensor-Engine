@@ -73,6 +73,36 @@ GROWN_BLOCK_JACOBIAN = Claim(
 """,
 )
 
+GROWN_STEP_CERTIFICATE = Claim(
+    name="grown_step_certificate",
+    used_by=("assumptions.GROWN_MAP_NEAR_IDENTITY (special case: the corrected step-size certificate, and the budget a "
+             "1/L update-gain check misses)"),
+    statement=("Deterministic, any normed spaces as in claims.GROWN_BLOCK_JACOBIAN, L >= 1, s >= 1 (s = sqrt(h), h the "
+               "hidden width): first-layer update operator |eta1| q1 <= 1 / (L s), second |eta2| q2 <= 1 / L, init "
+               "operators <= G, |kappa| <= kappa0, ||D|| <= beta and a gate change ||D - D0|| <= M s |eta1| q1 R (an "
+               "M-Lipschitz phi' and input RMS R: claims.GROWN_BLOCK_JACOBIAN's diagonal bound with ||Delta W1 x||_inf <= "
+               "sqrt(h) |eta1| q1 R) give ||kappa J_full|| <= kappa0 (beta (2G + 1) + G^2 M R) / L. The first-layer "
+               "budget is 1 / (L sqrt(h)), not 1 / L: a 1/L update-gain budget alone is refuted (balanced Gaussian "
+               "blocks, tanh, an aligned rank-one update with gain * lr = 1/L at N = L^2 leave ||J_full|| >= 0.13 with "
+               "probability -> 1, `tests/test_grown_map.py`). Necessity: with ||kappa J|| <= B / L for the displayed J "
+               "(J_full minus the sandwiched gate term W2 (D - D0) W1), ||kappa J_full|| <= K / L forces the sandwiched "
+               "term <= (K + B) / L."),
+    terms=(),
+    lean_identity="""
+(∀ {E F : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] [NormedAddCommGroup F] [NormedSpace ℝ F]
+    (W1 U1 : E →L[ℝ] F) (W2 U2 : F →L[ℝ] E) (D D0 : F →L[ℝ] F) (η1 η2 κ κ0 β G M R s L : ℝ),
+    1 ≤ L → 1 ≤ s → 0 ≤ β → 0 ≤ M → 0 ≤ R → ‖D‖ ≤ β → ‖W1‖ ≤ G → ‖W2‖ ≤ G → |κ| ≤ κ0 →
+    |η1| * ‖U1‖ ≤ 1 / (L * s) → |η2| * ‖U2‖ ≤ 1 / L → ‖D - D0‖ ≤ M * s * (|η1| * ‖U1‖) * R →
+    ‖κ • ((W2 + η2 • U2).comp (D.comp (W1 + η1 • U1)) - W2.comp (D0.comp W1))‖ ≤
+      κ0 * (β * (2 * G + 1) + G ^ 2 * M * R) / L) ∧
+∀ {E F : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] [NormedAddCommGroup F] [NormedSpace ℝ F]
+    (W1 U1 : E →L[ℝ] F) (W2 U2 : F →L[ℝ] E) (D D0 : F →L[ℝ] F) (η1 η2 κ K B L : ℝ),
+    ‖κ • ((W2 + η2 • U2).comp (D.comp (W1 + η1 • U1)) - W2.comp (D0.comp W1))‖ ≤ K / L →
+    ‖κ • (((W2 + η2 • U2).comp (D.comp (W1 + η1 • U1)) - W2.comp (D0.comp W1)) - W2.comp ((D - D0).comp W1))‖ ≤ B / L →
+    ‖κ • W2.comp ((D - D0).comp W1)‖ ≤ (K + B) / L
+""",
+)
+
 GROWN_DEPTH_CERTIFICATE = Claim(
     name="grown_depth_certificate",
     used_by=("assumptions.GROWN_MAP_NEAR_IDENTITY (special case: its hypothesis, with p = -1, from per-block bounds "
@@ -100,6 +130,6 @@ GROWN_DEPTH_CERTIFICATE = Claim(
 """,
 )
 
-CLAIMS = (NORMALIZED_UPDATE_OPERATOR, GROWN_BLOCK_JACOBIAN, GROWN_DEPTH_CERTIFICATE)
+CLAIMS = (NORMALIZED_UPDATE_OPERATOR, GROWN_BLOCK_JACOBIAN, GROWN_STEP_CERTIFICATE, GROWN_DEPTH_CERTIFICATE)
 
 __all__ = claim_exports(globals())

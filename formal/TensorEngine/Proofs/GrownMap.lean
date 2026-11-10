@@ -38,6 +38,11 @@ theorem grown_block_jacobian_identity_holds : grown_block_jacobian_identity := b
   calc ‖D - D0‖ ≤ ‖D‖ + ‖D0‖ := norm_sub_le _ _
     _ ≤ 2 * β := by linarith
 
+theorem grown_step_certificate_identity_holds : grown_step_certificate_identity :=
+  ⟨fun W1 U1 W2 U2 D D0 _ _ _ _ _ _ _ _ _ _ hL hs hβ hM hR hD hG1 hG2 hκ h1 h2 hρ =>
+    GrownMap.step_certificate W1 U1 W2 U2 D D0 hL hs hβ hM hR hD hG1 hG2 hκ h1 h2 hρ,
+   fun W1 U1 W2 U2 D D0 _ _ _ _ _ _ hfull hJ => GrownMap.gate_budget_necessary W1 U1 W2 U2 D D0 hfull hJ⟩
+
 theorem grown_depth_certificate_identity_holds : grown_depth_certificate_identity := by
   intro E F _ _ _ _ W1 U1 W2 U2 D D0 κ η1 η2 β K hK hD hB A hA L hL d u hu m hm
   exact GrownMap.depth_certificate W1 U1 W2 U2 D D0 κ η1 η2 β hK hD hB A hA hL d u hu hm

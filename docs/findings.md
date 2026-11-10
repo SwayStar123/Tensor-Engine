@@ -7,8 +7,9 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 ## Current beliefs (summary; updated 2026-11-08)
 
 A residual block's grown map is near identity only under the full-Jacobian certificate (init factors, update
-operators, a first-order gate change, one K over all depths); an update's tested gain bounds its operator only for
-aligned and flat structure, not for sign (P_* ≤ P_eff) or independent ones ([log](findings_log.md#2026-11-10--the-grown-map-near-identity-read-a-blocks-operator-at-its-tested-update-gain-only-aligned-and-flat-gains-are-operator-bounds)).
+operators, a first-order gate change, one K over all depths), which a 1/L update-gain budget does not give (the
+first layer needs 1/(L√h)); an update's tested gain bounds its operator only for aligned and flat structure, not for
+sign (P_* ≤ P_eff) or independent ones ([log](findings_log.md#2026-11-10--the-grown-map-near-identity-read-a-blocks-operator-at-its-tested-update-gain-only-aligned-and-flat-gains-are-operator-bounds)).
 
 Measured slopes at small sizes sit off the engine's exponents by more than their seed-set band, gated at offsets recorded on held-out seed sets or as strict expected misses ([findings log](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)). SGD W_r's 0.47 against the engine's 1.0 is not finite-size: a worst-case bound W_r does not attain (embed does).
 

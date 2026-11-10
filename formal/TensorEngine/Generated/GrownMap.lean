@@ -5,7 +5,8 @@ import TensorEngine.Proofs.GrownMap.Core
 namespace TensorEngine
 
 /-- Deterministic, every m x n matrix U with m, n > 0 and sum U_ij^2 = m n: (a) ||U u||^2 <= m n ||u||^2 for every u (RMS operator <= n); (b) some unit u has ||U u||^2 >= m (a column carries the average: RMS >= sqrt(n)); (c) some unit u has ||U u||^2 >= n (a row carries the average: RMS >= n / sqrt(m)); (d) a unit u attains m n iff U = a b^T (rank at most one), and such U exist at every m, n. A flat rank-r spectrum has RMS operator exactly n / sqrt(r) (claims.FLAT_UPDATE_ACTION: equality on the row space, ||Q||_F^2 = r). Exponent reading (n = N^f, m = N^o): the RMS operator is at least N^max(f/2, f - o/2). Not covered: the random-matrix asymptotics of independent or sign updates (Bai-Yin, sign concentration), which are stated, not formalised.
-    Used by: rules.grown_operator_stated: an update normalised to entries of RMS 1 (||U||_F^2 = m n) has RMS operator norm in [max(sqrt(n), n / sqrt(m)), n] whatever its law, so the 'aligned' gain n bounds every grown map's update operator, and a tested gain below the floor is refuted as an operator bound. -/
+    Used by: rules.grown_operator_stated: an update normalised to entries of RMS 1 (||U||_F^2 = m n) has RMS operator norm in [max(sqrt(n), n / sqrt(m)), n] whatever its law, so the 'aligned' gain n bounds every grown map's update operator, and a tested gain below the floor is refuted as an operator bound.
+    Read by (generated): rules.operator_floor. -/
 def normalized_update_operator_identity : Prop :=
   (∀ (m n : ℕ) (U : Fin m → Fin n → ℝ), 0 < m → 0 < n → ∑ i, ∑ j, U i j ^ 2 = (m : ℝ) * n →
     (∀ u : Fin n → ℝ, ∑ i, (∑ j, U i j * u j) ^ 2 ≤ ((m : ℝ) * n) * ∑ j, u j ^ 2) ∧
@@ -33,6 +34,21 @@ def grown_block_jacobian_identity : Prop :=
     (∀ k, |z k - z0 k| ≤ s) → ∀ v : Fin h → ℝ, ∑ k, ((d k - d0 k) * v k) ^ 2 ≤ (M * s) ^ 2 * ∑ k, v k ^ 2) ∧
   (∀ w1 w2 : ℝ, HasDerivAt (fun ε => w2 * (Real.cos (w1 + ε) - Real.cos w1) * w1) (-(w2 * w1 * Real.sin w1)) 0) ∧
   ∃ w1 w2 : ℝ, w2 * w1 * Real.sin w1 ≠ 0
+
+/-- Deterministic, any normed spaces as in claims.GROWN_BLOCK_JACOBIAN, L >= 1, s >= 1 (s = sqrt(h), h the hidden width): first-layer update operator |eta1| q1 <= 1 / (L s), second |eta2| q2 <= 1 / L, init operators <= G, |kappa| <= kappa0, ||D|| <= beta and a gate change ||D - D0|| <= M s |eta1| q1 R (an M-Lipschitz phi' and input RMS R: claims.GROWN_BLOCK_JACOBIAN's diagonal bound with ||Delta W1 x||_inf <= sqrt(h) |eta1| q1 R) give ||kappa J_full|| <= kappa0 (beta (2G + 1) + G^2 M R) / L. The first-layer budget is 1 / (L sqrt(h)), not 1 / L: a 1/L update-gain budget alone is refuted (balanced Gaussian blocks, tanh, an aligned rank-one update with gain * lr = 1/L at N = L^2 leave ||J_full|| >= 0.13 with probability -> 1, `tests/test_grown_map.py`). Necessity: with ||kappa J|| <= B / L for the displayed J (J_full minus the sandwiched gate term W2 (D - D0) W1), ||kappa J_full|| <= K / L forces the sandwiched term <= (K + B) / L.
+    Used by: assumptions.GROWN_MAP_NEAR_IDENTITY (special case: the corrected step-size certificate, and the budget a 1/L update-gain check misses). -/
+def grown_step_certificate_identity : Prop :=
+  (∀ {E F : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] [NormedAddCommGroup F] [NormedSpace ℝ F]
+      (W1 U1 : E →L[ℝ] F) (W2 U2 : F →L[ℝ] E) (D D0 : F →L[ℝ] F) (η1 η2 κ κ0 β G M R s L : ℝ),
+      1 ≤ L → 1 ≤ s → 0 ≤ β → 0 ≤ M → 0 ≤ R → ‖D‖ ≤ β → ‖W1‖ ≤ G → ‖W2‖ ≤ G → |κ| ≤ κ0 →
+      |η1| * ‖U1‖ ≤ 1 / (L * s) → |η2| * ‖U2‖ ≤ 1 / L → ‖D - D0‖ ≤ M * s * (|η1| * ‖U1‖) * R →
+      ‖κ • ((W2 + η2 • U2).comp (D.comp (W1 + η1 • U1)) - W2.comp (D0.comp W1))‖ ≤
+        κ0 * (β * (2 * G + 1) + G ^ 2 * M * R) / L) ∧
+  ∀ {E F : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] [NormedAddCommGroup F] [NormedSpace ℝ F]
+      (W1 U1 : E →L[ℝ] F) (W2 U2 : F →L[ℝ] E) (D D0 : F →L[ℝ] F) (η1 η2 κ K B L : ℝ),
+      ‖κ • ((W2 + η2 • U2).comp (D.comp (W1 + η1 • U1)) - W2.comp (D0.comp W1))‖ ≤ K / L →
+      ‖κ • (((W2 + η2 • U2).comp (D.comp (W1 + η1 • U1)) - W2.comp (D0.comp W1)) - W2.comp ((D - D0).comp W1))‖ ≤ B / L →
+      ‖κ • W2.comp ((D - D0).comp W1)‖ ≤ (K + B) / L
 
 /-- Block maps A_l^(L) = I + kappa J_full (claims.GROWN_BLOCK_JACOBIAN) with ||D|| <= beta and |kappa| (beta (|eta2| q2 g1 + |eta1| g2 q1 + |eta1 eta2| q1 q2) + g2 g1 ||D - D0||) <= K / L for EVERY depth L >= 1 and block l < L, one fixed K >= 0: the forced response u_(l+1) = A_l u_l + d_l has ||u_m|| <= sqrt(2) e^K sqrt(||u_0||^2 + L sum ||d_l||^2) for all m <= L. Not covered: that the bounds hold at once over all depths (individual high-probability bounds do not give that event), and the sizes of g_i and ||D - D0||, which the engine does not compute.
     Used by: assumptions.GROWN_MAP_NEAR_IDENTITY (special case: its hypothesis, with p = -1, from per-block bounds holding simultaneously over depths; then claims.FORCED_RESPONSE_NEAR_IDENTITY). -/

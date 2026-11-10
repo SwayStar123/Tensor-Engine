@@ -103,3 +103,32 @@ def test_gate_change_is_first_order():
     assert math.isclose(slope, -w2 * w1 * math.sin(w1), rel_tol=1e-5)
     assert math.isclose(-w2 * w1 * math.sin(w1), -0.5862380954, rel_tol=1e-9)
     assert "-(w2 * w1 * Real.sin w1)" in GROWN_BLOCK_JACOBIAN.lean_identity
+
+
+def test_inverse_depth_update_gain_budget_leaves_the_full_jacobian_change_order_one():
+    """P44 open answer: balanced Gaussian blocks, tanh, an aligned rank-one update whose engine gain (fan_in) times lr is
+    1/L at N = L^2 keep ||J_full|| >= (sech^2(1/4) - sech^2(1)) / 4 > 0.13, through the sandwiched gate term; the
+    gate-omitting J stays <= 3/L. So SGD's certified aligned operator does not discharge the near-identity."""
+    rng = np.random.default_rng(3)
+    big_l = 12
+    n = big_l ** 2
+    gain = mono_max(rules.update_gains(N, N, Structure.ALIGNED))
+    assert gain == N                                       # the aligned gain n: lr 1 / (L n) makes gain * lr = 1/L
+    w1, w2 = (rng.standard_normal((n, n)) / math.sqrt(n) for _ in range(2))
+    x = np.ones(n)
+    v = x / math.sqrt(n)
+    pre = w1 @ x
+    i = int(np.flatnonzero((pre >= 0) & (pre <= 0.25))[0])
+    update = n * np.outer(np.eye(n)[i], v)                 # normalised rank one: ||U||_F^2 = n^2, ||U||_R = n
+    assert math.isclose(np.linalg.norm(update), n) and math.isclose(_rms_operator(update), n)
+    step = update / (big_l * n)
+    sech2 = lambda z: 1 / np.cosh(z) ** 2                  # noqa: E731  (tanh')
+    d, d0 = np.diag(sech2((w1 + step) @ x)), np.diag(sech2(pre))
+    full = w2 @ d @ (w1 + step) - w2 @ d0 @ w1
+    displayed = full - w2 @ (d - d0) @ w1
+    c0 = sech2(0.25) - sech2(1.0)
+    assert max(np.linalg.norm(w1, 2), np.linalg.norm(w2, 2)) <= 3
+    assert np.linalg.norm(displayed, 2) <= 3 / big_l
+    assert np.linalg.norm(full, 2) >= c0 / 4 > 0.13
+    d_sgd = _zero_init_stack(SGD)
+    assert GROWN_MAP_NEAR_IDENTITY in d_sgd.stated and "sandwiched gate term" in GROWN_MAP_NEAR_IDENTITY.statement
