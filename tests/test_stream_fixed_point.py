@@ -149,13 +149,14 @@ def test_an_init_scale_evaluation_outgrowing_the_scale_cap_leaves_the_derivation
 def test_a_copy_sum_read_alone_outgrowing_the_scale_cap_states_its_reading_for_every_parameter(monkeypatch):
     """The coherent reading of the copy sum is stated for each parameter whose gradient changes when the sum alone is
     read as independent; where that evaluation outgrows the scale cap, for every parameter (as where it does not
-    settle), with the cap's message (an engine limit, not a completed comparison)."""
+    settle), the cap's message an issue (an engine limit, not a completed comparison), the statement kept once."""
     _capped_inside(monkeypatch, "_copy_param_stated", lambda a: True)
     d = derive_for(M.copy_sum(), ADAM)
     site = solve._copy_stated("v_rep")
-    capped = replace(site, statement=f"{site.statement} Read so because an evaluation was refused: ScaleTooComplex: "
-                                     f"{CAPPED}")
-    assert d.params and all(capped in d.param_stated.get(name, ()) for name in d.params)
+    assert d.params and all(site in d.param_stated.get(name, ()) for name in d.params)
+    assert [s for s in d.stated if s.name == site.name] == [site]
+    assert [i for i in d.issues if i.startswith(site.name)] == [
+        f"{site.name}: the reading without it was refused ({CAPPED}): stated for every trained parameter"]
 
 
 def test_an_unsettled_derivation_s_coefficients_are_refused():

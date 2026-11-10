@@ -5074,7 +5074,7 @@ def _copy_param_stated(d: Derivation) -> dict[str, tuple[Stated, ...]]:
     """`_copy_stated` for each trained parameter whose training-scale gradient the coherent reading of a copy sum sets:
     its gradient's order changes when that sum alone is read as independent (CLT). One evaluation per such sum; none
     off an unsettled derivation, and every trained parameter where that reading does not settle (`Unsettled`) or
-    outgrows the scale cap (stated with the cap's message, `Stated.refused_by`)."""
+    outgrows the scale cap (its message an issue of ``d``)."""
     a = d.assumptions
     result: dict[str, tuple[Stated, ...]] = {}
     if a.gradient_scale == GradientScale.INIT or not d.settled:
@@ -5084,12 +5084,13 @@ def _copy_param_stated(d: Derivation) -> dict[str, tuple[Stated, ...]]:
         try:
             evaluated = evaluate_resolved(d.graph, d.scales, alone, d.evaluated_factors, unsettled=True)
             unread, without = not evaluated.settled, evaluated.params
-            stated = _copy_stated(site)
         except ScaleTooComplex as error:
-            unread, without, stated = True, d.params, _copy_stated(site).refused_by(error)
+            unread, without = True, d.params
+            d.issues.append(f"{_copy_stated(site).name}: the reading without it was refused ({error}): stated for "
+                            "every trained parameter")
         for name in sorted(n for n, r in d.params.items()
                            if n in without and (unread or without[n].grad != r.grad)):
-            result[name] = result.get(name, ()) + (stated,)
+            result[name] = result.get(name, ()) + (_copy_stated(site),)
     return result
 
 

@@ -316,8 +316,10 @@ def test_a_step_read_at_capped_shares_keeps_its_reason_and_reads_its_changes_as_
         calls.append(result)
         if len(calls) != 2:
             return result
-        return replace(result, issues=result.issues + [f"{UNSETTLED_SHARES}read by W_k are not derived (cap)"],
-                       capped_shares={"W_k": "cap"})
+        # `solve._derived_propagation`'s pin issue
+        pin = (f"{UNSETTLED_SHARES}read by W_k are not derived (a reduced scale of 33 monomials (more than 32)): "
+               "read as the whole change built (the operator-norm bound)")
+        return replace(result, issues=result.issues + [pin], capped_shares={"W_k": pin})
 
     monkeypatch.setattr(step_damping, "evaluate_with_shares", capped)
     graph = attention_graph(scale_heads=False)
@@ -325,8 +327,8 @@ def test_a_step_read_at_capped_shares_keeps_its_reason_and_reads_its_changes_as_
         p.trainable = name in ("W_q", "W_k")
     r = _report(graph, ADAM)
     assert [i for i in r.derivation.issues if i.startswith("step damping")] == [
-        f"step damping at step 2: {UNSETTLED_SHARES}read by W_k are not derived (cap)",
-        "step damping at step 2: the built share of W_k outgrew the scale cap (cap): read as the whole change built"]
+        f"step damping at step 2: {UNSETTLED_SHARES}read by W_k are not derived (a reduced scale of 33 monomials (more "
+        "than 32)): read as the whole change built (the operator-norm bound)"]
     assert {c.status for c in r.change[0].values() if c is not None} == {"exact"}
     assert {c.status for c in r.change[1].values() if c is not None} == {"upper_bound"}
     assert r.update("W_q", 3).status == "upper_bound"
