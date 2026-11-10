@@ -1,4 +1,5 @@
 """Every derivation checks the exact certificate of the LP result it returns."""
+import copy
 import json
 from fractions import Fraction
 
@@ -7,6 +8,7 @@ import pytest
 from tensor_engine import ADAM, Mono, derive, derive_for, format_table, parameterize
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.lp import Certificate, rational_point, verify
+from tensor_engine.parameterization import PRODUCT_COEFFICIENTS
 from tensor_engine.rules_data import export_rules, load_rules
 import tensor_engine.solve as solver
 
@@ -132,15 +134,32 @@ def test_returned_rule_evaluation_outgrowing_the_scale_cap_keeps_the_product(mon
     assert all("outgrew the scale cap" in r.product_kept[0].statement for r in rules.values() if r.product_kept)
     assert [line.split()[0] for line in format_table(rules).splitlines()[2:]] == ["W_in", "W_h*", "W_out*", "*"]
     data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32, "positions": 16})))
-    statuses = {name: {entry["status"] for entry in p["entries"].values() if entry["status"] != "not_applicable"}
+    # only the coefficients computed from sigma / mu / alpha are qualified; the 1 - beta clocks stay exponents
+    kept = ["per-axis product kept"]
+    statuses = {name: {c: entry["status"] for c, entry in p["entries"].items() if entry["status"] != "not_applicable"}
                 for name, p in data["parameters"].items()}
-    assert statuses == {"W_in": {"exponent"}, "W_h": {"per_axis_product"}, "W_out": {"per_axis_product"}}
-    assert all(entry["premises"] == ["per-axis product kept"] for name in ("W_h", "W_out")
-               for entry in data["parameters"][name]["entries"].values() if entry["status"] == "per_axis_product")
+    assert set(statuses["W_in"].values()) == {"exponent"}
+    for name in ("W_h", "W_out"):
+        valued = [c for c in PRODUCT_COEFFICIENTS if getattr(rules[name], c) is not None]
+        assert {"lr", "multiplier"} <= set(valued)
+        assert statuses[name] == {**{c: "per_axis_product" for c in valued},
+                                  "one_minus_beta1": "exponent", "one_minus_beta2": "exponent"}
+        assert all(data["parameters"][name]["entries"][c]["premises"] == kept for c in valued)
     assert load_rules(data).rules == rules
-    data["parameters"]["W_h"]["entries"]["lr"]["status"] = "exponent"      # the qualification cannot be dropped
-    with pytest.raises(ValueError, match=r"W_h\.lr: invalid status 'exponent'"):
-        load_rules(data)
+
+    def refused(coefficient, change, message):
+        corrupt = copy.deepcopy(data)
+        change(corrupt["parameters"]["W_h"]["entries"][coefficient])
+        with pytest.raises(ValueError, match=message):
+            load_rules(corrupt)
+
+    # the qualification cannot be dropped, given to a clock, lost or changed
+    refused("lr", lambda entry: entry.update(status="exponent"), r"W_h\.lr: invalid status 'exponent'")
+    refused("one_minus_beta1", lambda entry: entry.update(status="per_axis_product", premises=kept),
+            r"W_h\.one_minus_beta1: invalid status 'per_axis_product'")
+    refused("lr", lambda entry: entry.pop("premises"), r"W_h\.lr: missing premises")
+    refused("lr", lambda entry: entry.update(premises=["crossed-fan inits held"]),
+            r"W_h\.lr: premises \['crossed-fan inits held'\] are not its rests_on's \['per-axis product kept'\]")
 
 
 def test_corrupted_gradient_evaluation_and_sample_are_rejected(monkeypatch):

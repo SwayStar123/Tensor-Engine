@@ -382,8 +382,12 @@ ALIGNMENT_NOTE = (f"{TRAINED_ALIGNMENT.name}: the fixed point's order rests on t
 
 
 def _alignment_note(ahead) -> str:
-    """`ALIGNMENT_NOTE`, with the refusal's reason where the orders read the alignment as refused (`Stated.refused_by`)."""
-    stated = next((s for s in ahead.stated if s.name == TRAINED_ALIGNMENT.name), TRAINED_ALIGNMENT)
+    """`ALIGNMENT_NOTE`, with the refusal's reason where the orders read the alignment as refused
+    (`Stated.refused_by`)."""
+    stated = next((s for s in ahead.stated if s.name == TRAINED_ALIGNMENT.name), None)
+    if stated is None:
+        raise ValueError("a row rests on the trained alignment, but the orders do not state "
+                         f"{TRAINED_ALIGNMENT.name!r}")
     reason = stated.statement.removeprefix(TRAINED_ALIGNMENT.statement).strip()
     return f"{ALIGNMENT_NOTE} ({reason})" if reason else ALIGNMENT_NOTE
 
