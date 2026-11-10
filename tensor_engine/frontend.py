@@ -83,6 +83,7 @@ from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param,
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
 from .param_geometry import contracted
+from .calculus import BaseHyperparameters
 from .parameterization import Rule, Status, unreached_stated
 from .primitives import PRIMITIVES, of
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
@@ -1434,7 +1435,8 @@ def _build_check_graph(traced: Traced, model: nn.Module, ratios: Mapping[str, fl
     # Roles are not derived: the check graph is multi-axis and a projection's roles are not its roles.
     rules = {name: Rule(name, "check", ONE, ONE, ONE if param.trainable else None,
                         ONE if param.trainable else None, role=None, plain_step=True,
-                        status=Status.STEPPED if param.trainable else Status.FROZEN)
+                        status=Status.STEPPED if param.trainable else Status.FROZEN,
+                        base=BaseHyperparameters() if param.trainable else None)
              for name, param in traced.graph.params.items()}
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     blocks = {stream: 1 for stream in roles.blocks(traced.graph)}

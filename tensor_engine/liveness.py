@@ -26,6 +26,7 @@ from . import roles
 from .assumptions import Stated
 from .exponents import ONE
 from .graph import Dim
+from .calculus import BaseHyperparameters
 from .parameterization import Rule, Status
 from .primitives import of
 from .primitives.base import ALL, ANY
@@ -291,7 +292,8 @@ def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth
     where the trace recorded no count (default: more than twice every dim, so a block, window or kernel of positions
     fits twice with an incomplete tail). Structure only: plain unit rules, multipliers 1."""
     rules = {name: Rule(name, "liveness", ONE, ONE, ONE if p.trainable else None, ONE if p.trainable else None,
-                        role=None, plain_step=True, status=Status.STEPPED if p.trainable else Status.FROZEN)
+                        role=None, plain_step=True, status=Status.STEPPED if p.trainable else Status.FROZEN,
+                        base=BaseHyperparameters() if p.trainable else None)
              for name, p in graph.params.items()}
     sizes = dict(sizes or {})
     shape = Shape({d: sizes.get(d, size) for d in graph.dims}, dict.fromkeys(graph.scaling_axes, 1.0),
