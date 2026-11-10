@@ -442,16 +442,21 @@ GROWN_MAP_NEAR_IDENTITY = Stated(
 SIGN_UPDATE_OPERATOR = Stated(
     "grown update operator: sign",
     "A sign-like update's RMS operator norm is within a constant of its tested gain n / sqrt(t), t = min(P_eff, n). In "
-    "the Gaussian sign model it is n / sqrt(min(P_*, m, n)), P_* <= P_eff the best-direction coherence, so this needs "
-    "t = O(P_*) and t = O(fan_out); tested positions do not certify it.",
+    "the Gaussian sign model (S_ij = sign(g_i^T Lambda^1/2 h_j), iid Gaussian g_i, h_j, Lambda != 0) a theorem (not "
+    "formalised) gives, with probability >= 1 - 6 exp(-min(m, n) / (128 pi^2)), F / (64 pi^1.5) <= ||S||_op <= 512 F, "
+    "F = max(sqrt(m n / P_*), sqrt(m) + sqrt(n)), P_* <= P_eff the best-direction coherence; so this needs t = O(P_*) "
+    "and t = O(fan_out), and tested positions do not certify it. That event is per matrix, not the common one over "
+    "depths `grown-map near identity` assumes.",
     special_cases=("normalized_update_operator",),
 )
 
 INDEPENDENT_UPDATE_OPERATOR = Stated(
     "grown update operator: independent",
     "An independent update's RMS operator norm is within a constant of its tested gain sqrt(n): for iid Rademacher or "
-    "normalised Gaussian entries it is sqrt(n) (1 + sqrt(n / m)) (Bai-Yin, not formalised), so this needs fan_in = "
-    "O(fan_out); entries drawn iid and then normalised can be heavy-tailed and outgrow it.",
+    "normalised Gaussian entries it is sqrt(n) (1 + sqrt(n / m)) (1 + o_P(1)) as sqrt(m) + sqrt(n) -> infinity, "
+    "uniformly in the aspect ratio (Bai-Yin, not formalised; a distributional limit, not a samplewise bound nor the "
+    "common event over depths `grown-map near identity` assumes), so this needs fan_in = O(fan_out); entries drawn iid "
+    "and then normalised can be heavy-tailed and outgrow it.",
     special_cases=("normalized_update_operator",),
 )
 
