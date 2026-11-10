@@ -11,7 +11,7 @@ from typing import Any, Callable, Mapping, NamedTuple
 
 from ..assumptions import Stated
 from ..errors import NoUpperReading
-from ..exponents import ONE, ZERO, Affine, Envelope, Mono, exact_key, sweeping, unswept, without_axes
+from ..exponents import ONE, ZERO, Affine, Envelope, Mono, exact_key, mono_max, sweeping, unswept, without_axes
 
 F = Fraction
 
@@ -321,6 +321,15 @@ def read_side(stated: tuple[Stated, ...], terms: list, over: Mono | None, upper_
     return out
 
 
+def _at_most_others(out: list, resting: list[int]) -> bool:
+    """Whether the terms of ``out`` at ``resting`` are at most its others on every ray (exactly; not shown for others)."""
+    if not all(isinstance(t, (Mono, Envelope)) for t in out):
+        return False
+    with unswept():
+        return mono_max([t for k, t in enumerate(out) if k in resting]).le(
+            mono_max([t for k, t in enumerate(out) if k not in resting]))
+
+
 def unmarked(term):
     """``term`` without its lower marks."""
     if isinstance(term, Affine):
@@ -352,8 +361,9 @@ class Claim:
     (`solve._attained_terms`); its readings the ATTAINS table does not list read upper_only (`attainment.Table`).
     ``regime``: the condition under which the exponent reading describes the executed op; a
     `Stated` assumption shared with the rule, written into the scaling doc comment and logged on every read
-    (`regimes_read`). ``upper_terms``: terms that are upper bounds without ``regime``, which only attains them
-    (`read_side`, `Assumptions.without`). ``over``: the exponent argument counting the terms of the sum the regime's premise is about; a
+    (`regimes_read`). ``regime_terms``: the terms resting on it (None: every term); a read whose terms resting on it
+    are at most its other terms on every ray rests on nothing. ``upper_terms``: terms that are upper bounds without
+    ``regime``, which only attains them (`read_side`, `Assumptions.without`). ``over``: the exponent argument counting the terms of the sum the regime's premise is about; a
     read at a count that does not grow logs nothing (`read_under`). None: the premise is not about a growing sum.
     ``facts``: named exact consequences that non-exponent rules consume (``"<fact>" in claim.facts``): fact -> Lean
     Prop template, generated as ``<name>_<fact>`` and proved as a corollary of ``<name>_identity_holds``.
@@ -377,6 +387,7 @@ class Claim:
     constants: tuple[tuple[str, Fraction], ...] = ()
     unattained: str = ""
     regime: Stated | None = None
+    regime_terms: tuple[int, ...] | None = None
     upper_terms: tuple[int, ...] = ()
     over: str | None = None
     activation: str | None = None                    # executed activation instantiated by an activation-specific claim
@@ -402,10 +413,12 @@ class Claim:
         if len(self.terms) > 1 and self.terms_kind not in TERMS_KINDS:
             raise ValueError(f"claim {self.name}: a claim with several terms declares its terms_kind, one of "
                              f"{TERMS_KINDS} (not {self.terms_kind!r})")
-        if self.upper_terms and self.regime is None:
-            raise ValueError(f"claim {self.name}: upper_terms without a regime")
-        if not self.term_indices and not set(self.upper_terms) <= set(range(len(self.terms))):     # else the whole's
-            raise ValueError(f"claim {self.name}: upper_terms {self.upper_terms} are not term indices")
+        if (self.upper_terms or self.regime_terms is not None) and self.regime is None:
+            raise ValueError(f"claim {self.name}: upper_terms or regime_terms without a regime")
+        if not self.term_indices and not set(self.upper_terms) | set(self.regime_terms or ()) <= set(
+                range(len(self.terms))):     # else the whole's
+            raise ValueError(f"claim {self.name}: upper_terms {self.upper_terms} or regime_terms {self.regime_terms} "
+                             "are not term indices")
         if self.identity_under is not None and self.terms_kind != "identity":
             raise ValueError(f"claim {self.name}: identity_under needs terms_kind 'identity'")
         if set(self.counts or ()) - arguments:
@@ -420,7 +433,6 @@ class Claim:
         log = _USED.get()
         if log is not None:
             log.append(self)
-        self._read_regime(inputs)
         read_log = _READS.get()
         if read_log is not None:
             read_log.append((self, tuple(inputs.items())))
@@ -429,8 +441,7 @@ class Claim:
             out = list(_reading(_ById(self), tuple((name, exact_key(m)) for name, m in inputs.items())))
         else:
             out = _evaluate(self, inputs)
-        if self.regime is not None and direction_active() and self.regime.name not in _WITHOUT.get():
-            out = read_side((self.regime,), out, self._over(inputs), self._upper_free())
+        out = self._read_regime(inputs, self.term_indices or tuple(range(len(self.terms))), out)
         if (shift := _SHIFT.get()) is not None:
             out = shift(self, inputs, out)
         if (recorder := _ATTRIBUTION.get()) is not None:
@@ -442,31 +453,37 @@ class Claim:
         return _restricted(_ById(self), indices)
 
     def coef(self, term: int, name: str) -> Fraction:
-        self._read_regime(None)
+        self._read_regime(None, (self.term_indices[term] if self.term_indices else term,))
         if (recorder := _ATTRIBUTION.get()) is not None:
             recorder.coef(self.name, self.term_indices[term] if self.term_indices else term)
         return dict(self.terms[term]).get(name, ZERO)
 
-    def _upper_free(self) -> bool:
-        """Whether every term read is one of `upper_terms`."""
-        return set(self.term_indices or range(len(self.terms))) <= set(self.upper_terms)
-
     def _over(self, inputs: Mapping[str, Mono] | None) -> Mono | None:
         return None if self.over is None or inputs is None else inputs[self.over]
 
-    def _read_regime(self, inputs: Mapping[str, Mono] | None) -> None:
-        """Log `regime`, gated on the read's ``over`` count; a `coef` read (``inputs`` None) has no count to gate on.
-        Read without it (`reading_without`): nothing, if every term read bounds without it; else raises."""
+    def _read_regime(self, inputs: Mapping[str, Mono] | None, read: tuple[int, ...], out: list | None = None):
+        """``out``, the terms ``read`` (by index; None for a `coef` read): log `regime` where one rests on it, gated on
+        the read's ``over`` count (a `coef` read has none to gate on), and give an open `bound_sides` its side, those
+        terms marked where upper-free. Read without it (`reading_without`): not logged where upper-free, else raises."""
         if self.regime is None:
-            return
+            return out
+        resting = [k for k, i in enumerate(read) if self.regime_terms is None or i in self.regime_terms]
+        if not resting or (out is not None and len(resting) < len(read) and _at_most_others(out, resting)):
+            return out
         if self.over is not None and inputs is None and _REGIMES.get() is not None:
             raise ValueError(f"claim {self.name}: a coefficient read gives no {self.over!r} to gate its regime on; "
                              "read `exponent`")
-        if self.regime.name in _WITHOUT.get():
-            if growing(self._over(inputs)) and not self._upper_free():
-                raise NoUpperReading(f"claim {self.name}: no reading without {self.regime.name!r}")
-            return
-        read_under(self.regime, over=self._over(inputs))
+        over, upper_free = self._over(inputs), {read[k] for k in resting} <= set(self.upper_terms)
+        if self.regime.name not in _WITHOUT.get():
+            read_under(self.regime, over=over)
+        elif growing(over) and not upper_free:
+            raise NoUpperReading(f"claim {self.name}: no reading without {self.regime.name!r}")
+        if out is None or not direction_active():
+            return out
+        out = list(out)
+        for k, term in zip(resting, read_side((self.regime,), [out[k] for k in resting], over, upper_free)):
+            out[k] = term
+        return out
 
     def value(self, name: str) -> Fraction:
         if (recorder := _ATTRIBUTION.get()) is not None:

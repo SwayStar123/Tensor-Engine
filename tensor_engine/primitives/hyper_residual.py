@@ -66,7 +66,7 @@ DEVIATION_DELTA = Let("sources", SOURCES, Cat(THROUGH, Sum(K, WRITE_CHANGE), mix
 # for a stream on a copy flow, else the stream) and on its mean through the column sums; the transport is by the
 # mixing's init part, a fixed matrix rather than an independent mean-zero draw, so it keeps the incoming channel
 # (the mixing's own change is the grown map)
-DEPTH_DELTA = Let("sources", SOURCES, Let("over_depth", SumGains(DEPTH, Str("depth_how")), Cat(
+DEPTH_DELTA = Let("sources", SOURCES, Let("over_depth", rulelang.depth_gains(DEPTH), Cat(
     Sum(Ref("over_depth"), K, WRITE_CHANGE),
     Acting(Cat(THROUGH, Sum(Ref("over_depth"), mixed(SEEN_DEVIATION, TRAINED))),
            init=(0,), grown=(1,), decorrelates=False))))

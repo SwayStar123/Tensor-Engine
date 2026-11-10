@@ -302,6 +302,16 @@ READOUT_COHERENCE = "readout coherence"
 READOUT_COHERENCE_GENERIC = "readout coherence, generic constants"
 
 
+# claims.PROPAGATION_SPLIT's term 0, an upper bound for any built part, read as attained (`readout_coherence` states it
+# per readout, with the sign argument where one is derived)
+READOUT_COHERENCE_REGIME = Stated(
+    READOUT_COHERENCE_GENERIC,
+    "An init weight W acting on its input's change dx with the coherent gain (claims.PROPAGATION_SPLIT, term 0: an "
+    "upper bound for any built part) reads it as attained, and W's derived init maximal, only while the coherence "
+    "coefficient (1/n) sum_j Z_W,j dx_j stays bounded away from zero (Lean `Soundness.Coherence k`, "
+    "claims.SOUNDNESS_STAGE1); with no sign argument derived, for generic base constants only.")
+
+
 def readout_coherence(readouts: dict[str, tuple[str, ...]]) -> tuple[Stated, ...]:
     """The coherence condition of the readouts read with the coherent gain (`provenance.coherent_readouts`: parameter ->
     why a term's sign can flip): at every base constant for those with no reason, generically for the others."""

@@ -49,7 +49,8 @@ def propagation_split_identity : Prop :=
           + 2 * (k ^ 2 * ((m : ℝ) * ((∑ j, ∫ ω, (e j ω) ^ 2) / m)))) ∧
     volume (Rules.Trained.OpEv Z)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (m + p))
 
-/-- Exponent reading of `propagation_split_identity` (coefficients generated from the engine). -/
+/-- Exponent reading of `propagation_split_identity` (coefficients generated from the engine).
+    Conditional (terms [0] bound it without; attained under): An init weight W acting on its input's change dx with the coherent gain (claims.PROPAGATION_SPLIT, term 0: an upper bound for any built part) reads it as attained, and W's derived init maximal, only while the coherence coefficient (1/n) sum_j Z_W,j dx_j stays bounded away from zero (Lean `Soundness.Coherence k`, claims.SOUNDNESS_STAGE1); with no sign argument derived, for generic base constants only. -/
 def propagation_split_scaling : Prop :=
   ∀ (N κ σ fi fo ε ς : ℝ), 1 ≤ N → 1 ≤ N ^ fi → 1 ≤ N ^ fo → ς ≤ 0 →
     (N ^ ((1 : ℝ) * σ + (1 : ℝ) * fi + ((-1 : ℝ) / 2) * fo + (1 : ℝ) * ε + (1 : ℝ) * κ + (1 : ℝ) * ς)) ^ 2

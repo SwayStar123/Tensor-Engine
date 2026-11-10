@@ -435,6 +435,8 @@ def _unrecorded():
 
 
 def _eval_Under(node, env) -> list:
+    if node.when is not None and not holds(node.when, env):
+        return evaluate(node.e, env)
     count = None
     if node.over is not None:
         with _unrecorded():
@@ -443,7 +445,7 @@ def _eval_Under(node, env) -> list:
         _premises(node.stated, count, env)
         return evaluate(node.e, env)
     if _named(node.stated, count, env):
-        return evaluate(node.upper, env)
+        return read_side(node.stated, evaluate(node.upper, env), count, True)
     read_under(*node.stated, over=count)
     terms = evaluate(node.e, env)
     if not direction_active():

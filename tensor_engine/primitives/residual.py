@@ -59,7 +59,7 @@ GROWN_RESPONSE = Let("per_block", Sum(BRANCH_FACTOR, Change(1)), Do(
             "per-block grown-map action through {name} must be at most L^-1 relative to its incoming stream change",
             bound=Change(0)),
     Cat(Sum(Change(0), claim("FORCED_RESPONSE_NEAR_IDENTITY", depth=DEPTH, per_block=Sub(Ref("per_block"), Change(0)))),
-        Sum(Ref("per_block"), SumGains(DEPTH, "aligned")))))
+        Sum(Ref("per_block"), rulelang.depth_gains(DEPTH, "aligned")))))
 
 
 def _normalized(op) -> bool:
@@ -104,7 +104,7 @@ class Residual(Primitive):
         # normalised residual (nGPT) divides by the stream's unit scale, so the same terms are its relative change; its
         # learned step a adds its own update times (branch - stream). A stream change acted on by grown maps compounds
         # through them (`GROWN_RESPONSE`).
-        delta=Let("over_depth", SumGains(DEPTH, Str("depth_how")),
+        delta=Let("over_depth", rulelang.depth_gains(DEPTH),
                   Cat(Change(0),
                       If(GROWN_RESPONSE_READ, GROWN_RESPONSE, Sum(BRANCH_FACTOR, Ref("over_depth"), Change(1))),
                       Sum(K, UPDATE, Ref("over_depth"), Cat(STREAM, BRANCH)))),

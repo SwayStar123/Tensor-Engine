@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
-from ..assumptions import ACTIVATION_ALIGNMENT
+from ..assumptions import ACTIVATION_ALIGNMENT, GROWN_MAP_ATTAINMENT
 
 class Expr:
     """A rule expression; its value is a list of exponent terms."""
@@ -274,12 +274,14 @@ class Under(Expr):
     """``e``, a reading that rests on the ``stated`` assumptions (`claims.core.read_under`); ``over`` (one term): the
     count of the sum they are statements about, if they are. ``upper``: an upper bound of ``e`` resting on none of them
     (possibly larger): ``e`` at least it is upper-free (`claims.core.read_side`), and read without any of them
-    (`Assumptions.without`) the reading is ``upper``. Lean reads ``e``: its model states no assumptions."""
+    (`Assumptions.without`) the reading is ``upper``. ``when``: where ``e`` rests on them (None: always; elsewhere it
+    rests on none). Lean reads ``e``: its model states no assumptions."""
     stated: tuple
     e: Expr
     over: Expr | None = None
     upper: Expr | None = None
-    python_only: ClassVar[tuple[str, ...]] = ("over", "upper")      # fields `walk(lean=True)` skips
+    when: Cond | None = None
+    python_only: ClassVar[tuple[str, ...]] = ("over", "upper", "when")      # fields `walk(lean=True)` skips
 
 
 @dataclass(frozen=True, eq=False)
@@ -459,6 +461,14 @@ def activation_gains(size: Expr) -> Expr:
     `ACTIVATION_ALIGNMENT` where ``size`` grows; the aligned gain bounds any sum (the triangle inequality)."""
     return Under((ACTIVATION_ALIGNMENT,), SumGains(size, Str("activation_alignment")), over=size,
                  upper=SumGains(size, "aligned"))
+
+
+def depth_gains(depth: Expr, how=Str("depth_how")) -> Expr:
+    """The gains of a stream channel's per-block changes summed over ``depth`` blocks with coherence ``how``
+    (`rules.depth_coherence`): on the grown-map channel the coherent sum, an upper bound (the triangle inequality),
+    attained under `GROWN_MAP_ATTAINMENT`."""
+    return Under((GROWN_MAP_ATTAINMENT,), SumGains(depth, how), over=depth, upper=SumGains(depth, "aligned"),
+                 when=str_eq(Str("channel"), "prop_grown"))
 
 
 def activation_gain(size: Expr) -> Expr:

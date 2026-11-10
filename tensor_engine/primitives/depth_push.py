@@ -17,7 +17,7 @@ from ..capture import join_scaled, leading_indices
 from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
-from ..rulelang import G, Cat, Change, Do, Input, Need, Require, Str, Sub, Sum, SumGains, Var
+from ..rulelang import G, Cat, Change, Do, Input, Need, Require, Sub, Sum, Var
 from ..rulelang import semantics
 from .base import (MOVES_COORDINATES, POSITION_WISE, Dependence, DepthShare, Primitive, Sums, backward_sum,
                    gradient_formed, own_sum, same_axes)
@@ -81,7 +81,7 @@ class DepthPush(Gather, Primitive):
         # the stack's scale is its entries' (the start's): the representative block reads it before this push
         forward=Do(Require(Sub(ENTRY, STACK), "{name}: the pushed entry stays within the stack's entry scale"), STACK),
         # the n blocks' sums, each 1/n of the mixture, summed over the blocks with the channel's depth coherence
-        delta=Cat(Change(0), Sum(Change(1), SumGains(DEPTH, Str("depth_how")), uniform_weight(DEPTH))),
+        delta=Cat(Change(0), Sum(Change(1), rulelang.depth_gains(DEPTH), uniform_weight(DEPTH))),
         backward=(G, G))                    # the stack's gradient, and the new entry's (an entry's: the stack's)
     claims = rule_set.claims()
 
