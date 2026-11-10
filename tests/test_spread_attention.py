@@ -5,6 +5,9 @@
     squared losses.
   * `test_score_rate_depends_on_loss_and_gram`: at the derived keys rate, linear and squared losses grow differently.
   * `test_non_attention_softmax_states_the_rate`: a growing-count softmax over per-position logits states it too.
+  * `test_rate_needs_trained_logits`: it is stated only where a trained parameter's gradient reaches the logits.
+  * `test_pool_states_the_rate`, `test_feature_softmax_states_the_rate`: so do softmax pooling over a growing block
+    and a feature softmax over growing entries.
   * `test_gaussian_scores_spread_without_c_over_keys`: Gaussian scores keep K_eff ~ keys while keys p_max grows.
   * `test_derivative_needs_noncancellation`: the executed backward's two-sided bound and its counterexamples.
 """
@@ -13,6 +16,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
+import pytest
 import torch
 
 from experiments.attn_step2 import closed_form
@@ -200,3 +204,44 @@ def test_derivative_needs_noncancellation():
         v = torch.tensor([1.0] * m + [-1.0] * m, dtype=torch.float64)
         ratio = _vjp(scores, v).norm().item() / (v.norm().item() / keys)
         assert abs(ratio - 4 * delta * (1 - delta)) < 1e-12
+
+
+def _keys_softmax(logits: str):
+    """A growing-key softmax pooling trained values; its logits trained, data, a frozen map of data, or trained behind
+    a stop_gradient."""
+    g = Graph(seq=Mono.of(seq=1))
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    source = g.input("raw", vocab) if logits == "frozen" else h
+    scores = g.input("scores", heads, encoding="dense") if logits == "data" else g.linear(source, heads, "W_score")
+    if logits == "cut":
+        scores = g.stop_gradient(scores, "detached")
+    pooled = g.attend(g.softmax(scores, "probs"), g.linear(h, (heads, head_dim), "W_v"), "pool")
+    g.loss(g.linear(g.reshape(pooled, (d,), "merge"), vocab, "unembed"))
+    if logits == "frozen":
+        g.freeze("W_score")
+    return g
+
+
+@pytest.mark.parametrize("logits, stated", [("trained", True), ("data", False), ("frozen", False), ("cut", False)])
+def test_rate_needs_trained_logits(logits, stated):
+    assert (KEY_COUNT_SCORE_RATE in derive_for(_keys_softmax(logits), SGD).stated) is stated
+
+
+def test_pool_states_the_rate():
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    block = g.dim("block", compression=1)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    pooled = g.pool(g.linear(x, d, "W_v"), g.linear(x, d, "W_z"), block, "pooled", bias=False)
+    g.loss(g.linear(pooled, vocab, "W_out"))
+    assert KEY_COUNT_SCORE_RATE in derive_for(g, SGD).stated
+
+
+def test_feature_softmax_states_the_rate():
+    g = Graph()
+    vocab, d, experts = g.dim("vocab"), g.dim("d", width=1), g.dim("experts", base_size=4, experts=1)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    g.loss(g.linear(g.feature_softmax(g.linear(x, experts, "W_router"), experts, "p"), vocab, "W_out"))
+    assert KEY_COUNT_SCORE_RATE in derive_for(g, SGD).stated

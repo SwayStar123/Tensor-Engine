@@ -49,11 +49,9 @@ class SinkSoftmax(Primitive):
         return same_axes(op, [0]) + [[("param", "out_dims", k), ("in", 0, k)] for k in range(rank)]
 
     assumes = (SPREAD_ATTENTION,)
+    normalises = (softmax.VISIBLE, (0,))       # the sink logit, its parameter, is one more trained logit
 
     builders = ("sink_softmax",)
-
-    def stated(self, op, assumptions=None):
-        return super().stated(op, assumptions) + softmax.grown_keys_stated(op)
 
     sums = Sums.DECLARED
 
