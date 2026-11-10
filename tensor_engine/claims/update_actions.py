@@ -28,7 +28,7 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.HasLaw",
                                  "TensorEngine.Proofs.UpdateActions.Statements")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = (
-    "Rules.Actions.nsIter_opBound", "Rules.Actions.exists_orth_diag", "Rules.Actions.actions_of_opBound",
+    "Rules.Actions.nsIter_opBound", "Rules.Actions.orthogonalise_frobenius", "Rules.Actions.exists_orth_diag", "Rules.Actions.actions_of_opBound",
     "Rules.Actions.actions_of_frobenius", "Rules.Actions.actions_of_directions", "Rules.Actions.actions_of_adam",
     "Rules.Actions.actions_of_lion", "Rules.Actions.actions_of_muon", "Rules.Actions.actions_of_sgd",
     "Rules.Actions.actions_of_sign_coherent", "Rules.Actions.EQ_linRV_coherent_le",
@@ -109,6 +109,28 @@ MUON_OPERATOR_NORM = Claim(
     lean_identity="""
 ∀ (m n steps : ℕ) (eps : ℝ), 0 ≤ eps → ∀ (g : Fin m → Fin n → ℝ) (u : Fin n → ℝ),
   ∑ i, (∑ j, Ops.orthogonalise steps eps g i j * u j) ^ 2 ≤ (121 / 100) ^ 2 * ∑ j, u j ^ 2
+""",
+)
+
+MUON_FROBENIUS_BOUND = Claim(
+    name="muon_frobenius_bound",
+    used_by=("`calculus.Orthogonal`'s fixed-fan entailment (at a use whose min(fan_in, fan_out) is fixed, ||O||_F^2 = "
+             "Theta(1) = Theta(r): (a) above, and below from the stated capture kappa_in = H_U / tr C <= ||O||_op^2 <= "
+             "||O||_F^2, `bounded_matrix_action` (a)); `newton_schulz.orthogonal_saturated_branch` ((b): at fixed K at "
+             "most a^(2K)/lo^2 normalised directions can sit in the band [lo, hi], so the saturated premise's Theta(1) "
+             "fraction of r directions is false past r of order a^(2K) = 2.35e5 at K = 5)"),
+    statement=("The executed Muon direction `Ops.orthogonalise steps eps g` (as in `muon_operator_norm`) has, for EVERY "
+               "matrix g : m x n (any entries, including zero), steps and eps >= 0: (a) ||O||_F^2 <= (121/100)^2 "
+               "min(m, n); (b) ||O||_F^2 <= 3.4445^(2 steps), with no rank assumption. Proof: on the Gram eigenvalues d "
+               "of the normalised input (sum <= 1) one step maps d to phi(d) = d (a + b d + c d^2)^2, so ||O||_F^2 = "
+               "Sum phi^k(d); (a) is phi^k(d) <= 1.21^2 over min(m, n) eigenvalues (the step commutes with "
+               "transposition), (b) is p(s) <= a s on [0, 1.21] (b + c s^2 <= 0), hence phi^k(d) <= a^(2k) d. Upper "
+               "bounds only."),
+    terms=(),
+    lean_identity="""
+∀ (m n steps : ℕ) (eps : ℝ), 0 ≤ eps → ∀ (g : Fin m → Fin n → ℝ),
+  ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2 ≤ (121 / 100) ^ 2 * (min m n : ℕ) ∧
+  ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2 ≤ (3.4445 : ℝ) ^ (2 * steps)
 """,
 )
 
@@ -299,7 +321,7 @@ SGD_ACTIONS = Claim(
     lean_identity="Rules.Actions.SgdActionsStatement",
 )
 
-CLAIMS = (BOUNDED_MATRIX_ACTION, MUON_OPERATOR_NORM, ADAM_DIRECTION_BOUND, SIGN_ROW_ACTION, SIGN_GAUSSIAN_MODEL,
+CLAIMS = (BOUNDED_MATRIX_ACTION, MUON_OPERATOR_NORM, MUON_FROBENIUS_BOUND, ADAM_DIRECTION_BOUND, SIGN_ROW_ACTION, SIGN_GAUSSIAN_MODEL,
           UPDATE_GAINS_COVER,
           ADAM_ACTIONS, SIGN_COHERENT_ACTIONS, MUON_ACTIONS, SGD_ACTIONS)
 

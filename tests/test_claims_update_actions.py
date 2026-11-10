@@ -8,6 +8,7 @@ No engine rule computes from these claims (no exponent reading). The tests check
   * the proved bounds hold for the steps the shipped `EngineOptimizer` takes (Adam, Lion, Muon, SGD with momentum) on
     random and adversarial inputs, and are attained up to constants by an aligned input (so the reading is tight);
   * `muon_operator_norm` for every input (tiny singular values, zero matrix, tall / wide, any step count);
+  * `muon_frobenius_bound` (a) and (b) on the same inputs, a 2000 x 2000 flat spectrum, and (b)'s in-band count cap;
   * the sign structure's row action `sign_row_action` against the Gaussian sign model (the exact value
     n^2 mu^2 + n (1 - mu^2) of `sign_update_coherence`), and that the worst case is NOT the engine's sign gain when
     the positions grow (the engine finding the claims record; several test graphs grow them);
@@ -17,6 +18,7 @@ No engine rule computes from these claims (no exponent reading). The tests check
 from __future__ import annotations
 
 import math
+import re
 
 import numpy as np
 import pytest
@@ -25,10 +27,11 @@ import torch
 from tensor_engine import ADAM, LION, MUON, SGD, Mono, rules
 from tensor_engine.calculus import Orthogonal
 from tensor_engine.claims import (ADAM_ACTIONS, ADAM_DIRECTION_BOUND, BOUNDED_MATRIX_ACTION, MUON_ACTIONS,
-                                  MUON_OPERATOR_NORM, SGD_ACTIONS, SIGN_COHERENT_ACTIONS, SIGN_GAUSSIAN_MODEL, SIGN_ROW_ACTION,
+                                  MUON_FROBENIUS_BOUND, MUON_OPERATOR_NORM, SGD_ACTIONS, SIGN_COHERENT_ACTIONS, SIGN_GAUSSIAN_MODEL, SIGN_ROW_ACTION,
                                   UPDATE_GAINS_COVER)
+from tensor_engine.claims.updates import NEWTON_SCHULZ_BAND
 from tensor_engine.exponents import ONE
-from tensor_engine.newton_schulz import orthogonalise
+from tensor_engine.newton_schulz import NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.calculus import Elementwise, Identity
 
@@ -102,12 +105,13 @@ def _sequences(rng, T):
 # ----- the claims' statements --------------------------------------------------------------------------------------
 
 def test_claims_statements():
-    claims = (BOUNDED_MATRIX_ACTION, MUON_OPERATOR_NORM, ADAM_DIRECTION_BOUND, SIGN_ROW_ACTION, SIGN_GAUSSIAN_MODEL,
+    claims = (BOUNDED_MATRIX_ACTION, MUON_OPERATOR_NORM, MUON_FROBENIUS_BOUND, ADAM_DIRECTION_BOUND, SIGN_ROW_ACTION, SIGN_GAUSSIAN_MODEL,
               UPDATE_GAINS_COVER,
               ADAM_ACTIONS, SIGN_COHERENT_ACTIONS, MUON_ACTIONS, SGD_ACTIONS)
     for claim in claims:
         assert claim.terms == () and claim.lean_scaling is None and claim.constants == ()
     assert "Ops.orthogonalise steps eps g i j" in MUON_OPERATOR_NORM.lean_identity
+    assert "Ops.orthogonalise steps eps g i j" in MUON_FROBENIUS_BOUND.lean_identity
     assert "Rules.Actions.AdamActionsStatement" in ADAM_ACTIONS.lean_identity
     assert "Rules.Actions.LionActionsStatement" in ADAM_ACTIONS.lean_identity
     assert MUON_ACTIONS.lean_identity == "Rules.Actions.MuonActionsStatement"
@@ -265,6 +269,70 @@ def test_muon_flat_spectrum_is_attained_in_the_band():
     c = torch.tensor(rng.standard_normal(64), dtype=D)
     s1 = torch.linalg.svdvals(orthogonalise(torch.outer(r, c), 5, 1e-7))
     assert 0.68 <= float(s1.max()) <= 1.21                       # a rank-one gradient: one singular value in the band
+
+
+# ----- muon_frobenius_bound ----------------------------------------------------------------------------------------
+
+def _frobenius_constants():
+    """(a)'s op-norm bound and (b)'s base, read from the claim's Lean statement."""
+    text = MUON_FROBENIUS_BOUND.lean_identity
+    num, den = re.search(r"\((\d+) / (\d+)\) \^ 2 \* \(min m n", text).groups()
+    base = re.search(r"\(([\d.]+) : ℝ\) \^ \(2 \* steps\)", text).group(1)
+    return int(num) / int(den), float(base)
+
+
+def _frobenius_cases(rng, m, n):
+    r = min(m, n)
+    U, _ = np.linalg.qr(rng.standard_normal((m, r)))
+    V, _ = np.linalg.qr(rng.standard_normal((n, r)))
+    spectra = [np.ones(r), np.eye(r)[0] + 1e-12, np.logspace(0, -9, r), np.logspace(0, -2, r)[::-1]]
+    cases = [torch.zeros(m, n, dtype=D), torch.tensor(rng.standard_normal((m, n)), dtype=D) * 1e-30,
+             torch.tensor(rng.standard_normal((m, n)), dtype=D)]
+    return cases + [torch.tensor(U @ np.diag(sp) @ V.T, dtype=D) for sp in spectra]
+
+
+def test_muon_frobenius_bound_every_input():
+    op, base = _frobenius_constants()
+    rng = np.random.default_rng(6)
+    worst_a = worst_b = 0.0
+    for m, n in [(1, 1), (1, 9), (9, 1), (5, 5), (8, 30), (30, 8), (64, 64), (200, 7)]:
+        for steps in (1, 3, 5, 8):
+            for eps in (0.0, 1e-7, 1.0):
+                for g in _frobenius_cases(rng, m, n):
+                    O = orthogonalise(g, steps, eps)
+                    if not torch.isfinite(O).all():
+                        assert float(g.norm()) + eps == 0.0              # torch's 0/0 at the zero matrix (Lean: 0)
+                        continue
+                    f2 = float((O ** 2).sum())
+                    assert f2 <= op ** 2 * min(m, n)
+                    assert f2 <= base ** (2 * steps)
+                    worst_a = max(worst_a, f2 / (op ** 2 * min(m, n)))
+                    worst_b = max(worst_b, f2 / base ** (2 * steps))
+    assert worst_a > 0.3 and worst_b > 0.5 * base ** -2         # (a) is nearly attained by flat spectra; (b) at one step
+
+
+@pytest.mark.parametrize("size", [512, 2000])
+def test_muon_frobenius_bound_flat_spectrum_large(size):
+    op, base = _frobenius_constants()
+    rng = np.random.default_rng(7)
+    Q1, _ = np.linalg.qr(rng.standard_normal((size, size)))
+    Q2, _ = np.linalg.qr(rng.standard_normal((size, size)))
+    for steps in (1, 5):
+        O = orthogonalise(torch.tensor(Q1 @ Q2.T, dtype=D), steps, 1e-7)       # flat spectrum of full rank
+        f2 = float((O ** 2).sum())
+        assert f2 <= op ** 2 * size and f2 <= base ** (2 * steps)
+
+
+def test_muon_frobenius_bound_band_count():
+    """(b)'s reading: a flat normalised spectrum of rank r has all r directions in the band [lo, hi] only up to
+    r <= a^(2K) / lo^2, and the bound is the right order (the last in-band rank is within 100x of it)."""
+    _, base = _frobenius_constants()
+    lo = float(NEWTON_SCHULZ_BAND.value("lo"))
+    cap = base ** (2 * NEWTON_SCHULZ_STEPS) / lo ** 2
+    ranks = np.unique(np.logspace(0, 7, 400).astype(np.int64))
+    in_band = np.array([bool(newton_schulz_polynomial(1.0 / math.sqrt(r)) >= lo) for r in ranks])
+    assert not in_band[ranks > cap].any()
+    assert in_band[0] and ranks[in_band].max() >= cap / 100
 
 
 # ----- the shipped optimizer's steps satisfy the proved bounds -----------------------------------------------------

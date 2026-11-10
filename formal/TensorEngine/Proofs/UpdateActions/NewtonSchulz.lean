@@ -154,16 +154,26 @@ theorem nsIter_gram {p q : ℕ} (Y : Matrix (Fin p) (Fin q) ℝ) {V : Matrix (Fi
     simp only [Function.iterate_succ_apply', phi]
     rfl
 
-/-- **The iterate of the executed Newton-Schulz step on an input with Frobenius norm at most 1 has operator norm
-    at most 1.21** (every shape, every step count). -/
-theorem nsIter_opBound {p q : ℕ} (X : Matrix (Fin p) (Fin q) ℝ) (hF : ∑ i, ∑ j, X i j ^ 2 ≤ 1) (k : ℕ) :
-    OpBound (fun i j => ((Ops.nsStepMatrix Ops.nsA Ops.nsB Ops.nsC)^[k] X) i j) ((121 / 100) ^ 2) := by
+/-- Frobenius norm squared as a trace. -/
+theorem frob_eq_trace {p q : ℕ} (Z : Matrix (Fin p) (Fin q) ℝ) : ∑ i, ∑ j, Z i j ^ 2 = (Zᵀ * Z).trace := by
+  simp only [Matrix.trace, Matrix.diag, Matrix.mul_apply, Matrix.transpose_apply, sq]
+  exact Finset.sum_comm
+
+theorem trace_orth_diag {q : ℕ} {V : Matrix (Fin q) (Fin q) ℝ} (hV : Vᵀ * V = 1) (e : Fin q → ℝ) :
+    (V * diagonal e * Vᵀ).trace = ∑ l, e l := by
+  rw [Matrix.mul_assoc, Matrix.trace_mul_comm, Matrix.mul_assoc, hV, Matrix.mul_one,
+    Matrix.trace_diagonal]
+
+/-- The Gram matrix XᵀX of an input with Frobenius norm at most 1 is V diag(d) Vᵀ with the eigenvalues d_j in
+    [0, 1] and summing to at most 1. -/
+theorem gram_spectrum {p q : ℕ} (X : Matrix (Fin p) (Fin q) ℝ) (hF : ∑ i, ∑ j, X i j ^ 2 ≤ 1) :
+    ∃ (V : Matrix (Fin q) (Fin q) ℝ) (d : Fin q → ℝ), Vᵀ * V = 1 ∧ Xᵀ * X = V * diagonal d * Vᵀ ∧
+      (∀ j, 0 ≤ d j ∧ d j ≤ 1) ∧ ∑ j, d j ≤ 1 := by
   have hsym : (Xᵀ * X)ᵀ = Xᵀ * X := by simp
   obtain ⟨V, d, hV, hB⟩ := exists_orth_diag (Xᵀ * X) hsym
   have hV' : V * Vᵀ = 1 := mul_eq_one_comm.1 hV
-  -- the eigenvalues d_j lie in [0, 1]
-  have hd : ∀ j, 0 ≤ d j ∧ d j ≤ 1 := by
-    intro j
+  refine ⟨V, d, hV, hB, ?_, ?_⟩
+  · intro j
     set u : Fin q → ℝ := V *ᵥ Pi.single j 1 with hu
     have hw : Vᵀ *ᵥ u = Pi.single j 1 := by
       rw [hu, Matrix.mulVec_mulVec, hV, Matrix.one_mulVec]
@@ -179,6 +189,14 @@ theorem nsIter_opBound {p q : ℕ} (X : Matrix (Fin p) (Fin q) ℝ) (hF : ∑ i,
     rw [hq] at h0 h1
     rw [show ∑ l, u l ^ 2 = u ⬝ᵥ u by simp [dotProduct, sq], huu] at h1
     exact ⟨h0, by linarith⟩
+  · rw [← trace_orth_diag hV, ← hB, ← frob_eq_trace]
+    exact hF
+
+/-- **The iterate of the executed Newton-Schulz step on an input with Frobenius norm at most 1 has operator norm
+    at most 1.21** (every shape, every step count). -/
+theorem nsIter_opBound {p q : ℕ} (X : Matrix (Fin p) (Fin q) ℝ) (hF : ∑ i, ∑ j, X i j ^ 2 ≤ 1) (k : ℕ) :
+    OpBound (fun i j => ((Ops.nsStepMatrix Ops.nsA Ops.nsB Ops.nsC)^[k] X) i j) ((121 / 100) ^ 2) := by
+  obtain ⟨V, d, hV, hB, hd, -⟩ := gram_spectrum X hF
   apply opBound_of_gram
   intro u
   rw [nsIter_gram X d hV hB k, quad_orth_diag hV]
