@@ -3,13 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-10 — float32 optimizer states drift the executed beta from the rendered clock at long horizons
+## 2026-11-10 — float32 states run a different beta: the executed clock is fp32(beta), off by up to u / (2 (1 - beta))
 
-Task 119 break test. `m.mul_(beta).add_(g, alpha=1 - beta)` rounds beta to float32, so the executed gap 1 - beta
-departs from the rendered one as it shrinks: Adam (0.9, 0.99) base, 8 base steps, horizon ratio 2^14: beta2's gap
--8.5 %; 2^17: +22 %; beta1 at 2^20: +56 %, at 2^23 no forgetting. float64 matches exactly. The frozen kernel at t = 1
-drifts from its limit (0.787 vs 0.797 at 2^17) instead of converging, so "beta clock kept" fails on float32 states
-past ~1e5 steps; it stays stated. Fix candidate: execute the EMA as `lerp_(g, 1 - beta)`.
+Task 119. `m.mul_(beta)` rounds beta to fp32, so the executed gap is 1 - fp32(beta), relative error up to u/(2(1 - beta))
+(u = 2^-24): predicted / executed (a `mul_` chain): -2.3 / -2.6 % at gap 6.1e-7, -22 / -14 % at 7.6e-8, +25 / +27 % at
+9.5e-8; state rounding adds at the smallest gaps; at gap <= u/2 the state freezes (-100 %). Through Adam (0.9, 0.99, 8
+base steps): beta2 -8.5 % at horizon ratio 2^14, +22 % at 2^17; the frozen kernel drifts (0.787 vs 0.797 at 2^17).
+float64 matches. So "beta clock kept" fails on fp32 states past ~1e5 steps and stays stated. `compounding` predicts
+only the freeze (`freezes`, beta2 only), not this distortion before it (todo). `lerp_(g, 1 - beta)` would run gap
+fp32(1 - beta), relative error <= u/2.
+
+## 2026-11-10 — Open: is the frozen lifetime's exponent kept under curvature on the iso-horizon family?
+
+Task 119. Under curvature at fixed lr x curvature, one step's lifetime is damped below lr L_j by a factor growing with
+K (`test_frozen_filter_lifetime`); the frozen premise in the innovation model carries it. On the iso-horizon family
+curvature is fixed in normalised time, so the damping e^{-H (t - s)} should be Theta(1) and the exponent kept: argued,
+not proved or measured.
 
 ## 2026-11-10 — The frozen-filter readings are exact for heavy ball and bracketed for slow one-clock Adam
 

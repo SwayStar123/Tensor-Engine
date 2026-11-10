@@ -550,7 +550,8 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [float32 optimizer states drift the executed beta from the rendered clock at long horizons](findings_log.md#2026-11-10--float32-optimizer-states-drift-the-executed-beta-from-the-rendered-clock-at-long-horizons)
+- [float32 states run a different beta: the executed clock is fp32(beta), off by up to u / (2 (1 - beta))](findings_log.md#2026-11-10--float32-states-run-a-different-beta-the-executed-clock-is-fp32beta-off-by-up-to-u--2-1---beta)
+- [Open: is the frozen lifetime's exponent kept under curvature on the iso-horizon family?](findings_log.md#2026-11-10--open-is-the-frozen-lifetimes-exponent-kept-under-curvature-on-the-iso-horizon-family)
 - [The frozen-filter readings are exact for heavy ball and bracketed for slow one-clock Adam](findings_log.md#2026-11-10--the-frozen-filter-readings-are-exact-for-heavy-ball-and-bracketed-for-slow-one-clock-adam)
 - [Independent gradients hold the decay radius only when centred](findings_log.md#2026-11-10--independent-gradients-hold-the-decay-radius-only-when-centred)
 - [Centring does not make Adam's susceptibility positive: a centred three-point law makes it negative](findings_log.md#2026-11-10--centring-does-not-make-adams-susceptibility-positive-a-centred-three-point-law-makes-it-negative)

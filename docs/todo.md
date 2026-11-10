@@ -111,11 +111,17 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     four-cycle and invariant-sigma-field accumulation (probabilistic).
   - `declared P_eff` (119): not derivable at fixed P (P_eff unbounded when the tested coefficient is small); needs
     a data statement or a check.
-  - Schedule readings (task 119): `filtered step RMS` / `linear step-diffusion response` are proved only for linear
-    heavy-ball readouts; slow one-clock Adam's step RMS (`frozen_ratio_rms`) needs base betas and eps in the descriptor
-    (task 118) to reach any model; hybrid Adam, nonlinear readouts and the joint slow / hybrid limits (P47 1-2, needs
-    stochastic-process Lean) open; `beta clock kept` stays stated (float32 state drift, findings 2026-11-10); `two-moment
-    dominance` rests on declared A / sigma scalings and P_noise / B fixed along width and depth (not derived).
+  - Schedule readings (task 119), open:
+    - `slow-memory OU limit` / `hybrid two-moment limit`: Lean for the joint (theta, M, V) weak convergence (P47 1-2:
+      martingale CLT, Gronwall, entrance at t = 0); Mathlib has no SDE / Ito calculus.
+    - Hybrid Adam's step RMS: `frozen_ratio_rms` needs executed b2 > b1^2; with beta1 fixed a transferred b2 falls
+      below b1^2 at clock factors > 1, and no condition decided at the use rules it out.
+    - Per-entry dominance: `update` reads one A/sigma per layer; a layer with 2 % mean- and 98 % noise-dominated
+      entries measures +0.14 / -0.14 against the engine's +0.5 / -0.5 (`two-moment dominance` says nothing per entry).
+    - `two-moment dominance`: declared A / sigma scalings and P_noise / B fixed along width and depth (not derived).
+    - `beta clock kept` on fp32 states (findings 2026-11-10); `compounding` should flag the clock distortion
+      u / (2 (1 - beta)) before the freeze, for beta1 and beta2.
+    - Nonlinear readouts (sign, Lion, Muon) and the moving-parameter RMS (P47 item 2 subclasses only).
   - P42/P43/P49 (114c, 114f): open are the positions axis of `head-averaged scores`, the optimal k_t, the sharp
     T >= 2 score-convergence thresholds (P49 at beta = 2/3: gamma < 3/(4 zeta_T) vs failure from 3/(4T)), spread
     at the engine's derived keys rate past t = 2, and any `spread attention` discharge (data and loss facts).
