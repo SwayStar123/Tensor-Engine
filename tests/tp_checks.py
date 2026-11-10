@@ -40,11 +40,11 @@ def data(batch=2, positions=8, vocab=16, dense=None, seed=0):
     return tokens, targets, inputs
 
 
-def assert_matches(cmp, ratio, names=None, at_least=3, issues=(), slack: float = 0.0):
+def assert_matches(cmp, ratio, names=None, at_least=3, issues=(), slack: float = 0.0, floor: float = 1e-3):
     """No converged tensor differs from the limit by more than its sampling tolerance (+ ``slack``); enough tensors
     were compared."""
-    assert len(cmp.errors(ratio, names)) >= at_least, "too few converged tensors compared"
-    assert [(key, round(err, 3), round(tol + slack, 3)) for key, err, tol in cmp.errors(ratio, names)
+    assert len(cmp.errors(ratio, names, floor)) >= at_least, "too few converged tensors compared"
+    assert [(key, round(err, 3), round(tol + slack, 3)) for key, err, tol in cmp.errors(ratio, names, floor)
             if abs(err) > tol + slack] == []
     assert [i for i in cmp.issues if not any(s in i for s in issues)] == []
 

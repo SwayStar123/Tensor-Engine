@@ -77,12 +77,14 @@ def test_run_case_moves_and_responds_to_learning_rate(arm):
     assert full["movement_1"] != pytest.approx(half["movement_1"])
 
 
+@pytest.mark.usefixtures("shared_derivation")
 def test_run_case_movement_is_the_final_state_change():
     """The first step's movement of h_L, not h_L - h_0."""
     result = experiment.run_case(8, 4, 0, "alpha_half", base_lr=0.05)
     assert result["movement_1"] == pytest.approx(experiment.movement_profile(8, 4, 0, 0.05)[-1] * 0.05)
 
 
+@pytest.mark.usefixtures("shared_derivation")
 def test_paired_movements_and_ratio_of_means():
     seeds = range(3)
     rates = (0.05, 0.005, 0.0005)
@@ -238,6 +240,7 @@ def test_analyse_drift_needs_two_widths_to_declare_a_finite_correction():
     assert verdict["verdict"] == "inconclusive"
 
 
+@pytest.mark.usefixtures("shared_derivation")
 def test_width_limit_movement_requires_and_uses_base_lr():
     with pytest.raises(TypeError):
         experiment.width_limit_movement(4)
@@ -246,6 +249,7 @@ def test_width_limit_movement_requires_and_uses_base_lr():
     assert large > 3 * small
 
 
+@pytest.mark.usefixtures("shared_derivation")
 def test_width_limit_movement_matches_the_one_layer_closed_form():
     """The TP calculator at L = 1 against ``_one_layer_movement``, which is exact in lr (no O(lr^2) allowance): the
     only error is the calculator's seed noise, per-seed sd 4-5% at lr = 0.05 and not shrinking with ``virtual``
@@ -323,6 +327,7 @@ def test_movement_slope_recursion_has_its_depth_limit_and_half_power_correction(
         theory.movement_slope_depth_limit(corrections=("width",))
 
 
+@pytest.mark.usefixtures("shared_derivation")
 @pytest.mark.parametrize("n, depth, seeds, rel", [(1024, 4, 2, 0.12), (512, 16, 3, 0.08)])
 def test_movement_slope_recursion_matches_the_shipped_path(n, depth, seeds, rel):
     """Small lr, every stream state. rel is about 2.5 standard errors of the seed mean: the measured seed sd of m is
@@ -531,6 +536,7 @@ def test_flip_curvature_matches_the_exact_in_lr_width_limit(depth):
         theory.movement_flip_curvature(depth, terms=("width",))
 
 
+@pytest.mark.usefixtures("shared_derivation")
 def test_sign_step_movements_is_the_shipped_first_step():
     n, depth, seed = 32, 3, 1
     params = sign_step.parameters(experiment.build_case(n, depth, seed, "alpha_half")[0])
@@ -546,6 +552,7 @@ def test_sign_step_movements_is_the_shipped_first_step():
     assert not np.allclose(masked, free, rtol=1e-3)
 
 
+@pytest.mark.usefixtures("shared_derivation")
 def test_init_parameters_have_the_build_case_layout_and_law():
     built = sign_step.parameters(experiment.build_case(16, 2, 0, "alpha_half")[0])
     drawn = sign_step.init_parameters(16, 2, 0)
@@ -571,6 +578,7 @@ def test_kink_coefficient_matches_a_finite_width_monte_carlo(depth, seeds):
     assert fit["k_se"] < 0.055
 
 
+@pytest.mark.usefixtures("shared_derivation")
 @pytest.mark.parametrize("n, depth, seed", [(64, 4, 0), (128, 16, 3)])
 def test_linear_movement_is_the_small_lr_limit_of_the_shipped_step(n, depth, seed):
     """At lr = 1e-7 the shipped step's kink term is below 1e-7 relative."""
@@ -661,6 +669,7 @@ def _run_main(monkeypatch, capsys, *args):
     return capsys.readouterr().out.splitlines()
 
 
+@pytest.mark.usefixtures("shared_derivation")
 def test_main_runs_each_mode_on_a_tiny_stack(monkeypatch, capsys, tmp_path):
     """Default (rules and the three arms), --structured, --drift with --out, then --analyse and --tp-compare on it."""
     tiny = ["--n", "8", "--depths", "2", "4", "--seeds", "1"]

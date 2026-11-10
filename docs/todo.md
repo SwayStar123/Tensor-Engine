@@ -72,8 +72,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   input, so `Reshape.axis_links` refuses every 2-D conv to token front-end (hf_vit, timm-ViT, the UNet; out of the
   limit's reach before too): record a spatial linear's executed layout (`Linear.output_layout`).
   → `research/tp_calculator.md` "The limit as the reference"
-- **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 89 on this box: fast 27 min); `_couplings` (54 % of
-  derive), then the fuzzer calibrations and torch statistics. → `research/engine_speed.md`
+- **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 103: fast tier −28 to −37 % against master on two
+  4-core hosts, 39:05 -> 24:44 and 51:58 -> 36:48; #148's release-gate Monte Carlo adds ~13 CPU-min at its counts);
+  `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;
+  `tests/file_times.json`'s slow / lean classes are estimates until a complete `--write-file-times` run.
+  → `research/engine_speed.md`
 - **(C) Attention's score-scale floor.** q, k, v of one input read o ~ max(T^-β/2, sd(z)·rank^-½) v; attend reads
   Θ(1) (`Dependence.across`), exact along seq at a fixed width, an over-estimate below the crossover and on joint rays
   seq ~ d (the ids issue; strict xfails), and wherever the derived logits shrink (the logits issue). Its rule needs the
@@ -99,7 +102,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   symmetry analysis (task 113), theorems P39-P47 (gpt-6-pro).
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
-- **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.
+- **P0.5 TP limit calculator.** Scan: a growing scan axis needs a separate process limit; the `cumsum_state` grad row is compared only at r=16 with floor 0. Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.
   Own fraction (task 97): the Lean rule model reads linear's coherent branch at the input's full scale (the split
   is `solve._forward`'s, unmodelled); own rows through attention or contractions are underived (issue, full reading);
   uses reading copies of the rows from different blocks are underived (issue, full reading); own rows written over

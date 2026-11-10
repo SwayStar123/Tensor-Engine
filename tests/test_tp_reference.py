@@ -58,6 +58,35 @@ def test_mlp_rows_are_compares_at_a_small_limit(optimizer):
     assert_rows_are_compares(run(d, base, base_depth=base_depth, **CHEAP), reference_rows(d, base, base_depth, **CHEAP))
 
 
+def fixed_scan_graph():
+    g = Graph()
+    x = g.input("x", g.dim("in"), encoding="dense")
+    h = g.linear(x, g.dim("width", width=1), "W_in")
+    g.loss(g.linear(g.add(g.scan(h, "cumsum_positions", "sum", 1), g.scan(g.act(h, "sigmoid", "gate"),
+                                                                       "cumprod_positions", "prod", 1), "both"),
+                    g.dim("out"), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=lambda o: o.name)
+def test_fixed_scan_rows_are_compares(optimizer):
+    base = {"in": 4, "width": 4, "out": 3}
+    d = derive_in_limit_regime(fixed_scan_graph(), optimizer, base)
+    result = run(d, base, **CHEAP)
+    assert_rows_are_compares(result, reference_rows(d, base, **CHEAP))
+    for name in ("cumsum_positions", "cumprod_positions"):
+        assert {r.quantity for r in result.rows if r.name == name} >= {"forward", "grad", "delta"}
+
+
+def test_muon_refuses_the_rank_regime_of_a_growing_by_fixed_grid_linear():
+    from tensor_engine.primitives.scan import conformance_graph
+
+    base = {"in": 4, "width": 4, "state": 3, "out": 3}
+    d = derive_in_limit_regime(conformance_graph(), MUON, base)
+    with pytest.raises(NotImplementedError, match="rank regime mismatch: W_grid"):
+        reference_rows(d, base, **CHEAP)
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
 def test_mlp_rows_are_compares(optimizer):
