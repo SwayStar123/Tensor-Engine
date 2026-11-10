@@ -228,6 +228,8 @@ def reductions(graph: Graph, name: str) -> dict[str, Mono]:
     times the use's positions (P_eff, as `linear` reads its ``positions``) times its data exposure
     (`sde.parameter_exposures`, B a / N for a routed expert)."""
     op = _use(graph, name)
+    if op.attrs.get("parameter_detached"):
+        raise ValueError(f"{name}: its use is detached, so no weight gradient sums over its examples")
     examples = BATCH + op.attrs.get("positions", Mono()) + parameter_exposures(graph, (op.output.name,))[name].scale
     if not of(op).applies_matrix:
         return {"examples": examples}

@@ -457,6 +457,13 @@ def test_reduction_seed_counts_the_reductions_between_the_factors():
     assert path_reductions(shipped.bottleneck("mean"), "W_1", "W_2") == summed
 
 
+def test_a_detached_use_has_no_weight_gradient_reduction():
+    g = _linear_chain()
+    next(op for op in g.ops if op.param is not None and op.param.name == "W_2").attrs["parameter_detached"] = True
+    with pytest.raises(ValueError, match="W_2: its use is detached"):
+        reductions(g, "W_2")
+
+
 def test_reduction_seed_counts_positions_and_exposure():
     g = Graph(positions=Mono.of(positions=1))
     d = g.dim("d", width=1)

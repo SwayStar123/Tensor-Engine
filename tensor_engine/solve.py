@@ -3087,8 +3087,8 @@ def _at_returned_rules(graph: Graph, d: Derivation, refuse: bool = False) -> Der
             f"than the returned rule on the whole cone; {PRODUCT_KEPT}" for label in d.coupled]
         d.coupled = {}
         return d
-    for name in ("params", "forward", "delta", "own", "grad", "noise", "issues", "unsound", "crossovers", "scales",
-                 "evaluated_factors"):
+    for name in ("params", "forward", "delta", "own", "grad", "gradient_uses", "noise", "issues", "unsound",
+                 "crossovers", "scales", "evaluated_factors"):
         setattr(d, name, getattr(returned, name))
     d.stated += tuple(s for s in crossover.stated(c for cs in returned.crossovers.values() for c in cs)
                       if s not in d.stated)
@@ -4346,9 +4346,15 @@ def evaluate_with_shares(graph: Graph, scales: dict[str, ParamScales], assumptio
     """`evaluate_resolved` at the built shares its result implies where ``assumptions`` leave them None
     (`_derived_propagation`; unsettled shares are an issue starting `UNSETTLED_SHARES`), returned unsettled as a
     diagnostic (`Derivation.unsettled`): the caller reads `Derivation.settled`."""
-    from .provenance import scoped     # cycle: provenance imports solve
-    with scoped({}):     # outside a derivation's scope: its init provenance once, not per forward op
+    with _scoped({}):
         return _derived_propagation(assumptions, lambda a: evaluate_resolved(graph, scales, a, factors, unsettled=True))
+
+
+def _scoped(init: dict):
+    """`provenance.scoped`: an evaluation outside a derivation's scope reads its init provenance once (at ``init``),
+    not once per forward op."""
+    from .provenance import scoped     # cycle: provenance imports solve
+    return scoped(init)
 
 
 UNSETTLED_SHARES = "the built shares of the changes "
@@ -4798,8 +4804,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
     """`evaluate` at assumptions already resolved, e.g. a derivation's own with another gradient scale: its shipped
     scales re-read with nothing re-derived and nothing reported. Refused where it did not settle (`_settled`) unless
     ``unsettled``."""
-    from .provenance import scoped     # cycle: provenance imports solve
-    with scoped({}):     # outside a derivation's scope: its init provenance once, not per forward op
+    with _scoped({}):
         return _resolved(graph, scales, assumptions, factors, unsettled)
 
 

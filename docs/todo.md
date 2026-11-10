@@ -78,6 +78,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Per-axis built shares.** `provenance.derive_propagation` reads a share whose evaluation does not settle per axis
   and keeps the product, checking neither joint optimality nor joint stability: the product can under-read the joint
   share (DeepSeek-V4's experts: g^-½ per axis, 1 at n = g). Derive the joint share or bound it soundly.
+- **Copies-broken uses of a parameter reached at the symmetric point.** `solve._param_uses` re-reads only parameters
+  none of whose uses a gradient reaches at the copies' symmetric point; another use of the same parameter reached
+  only with the copies broken is left out of `Derivation.gradient_uses` (its exposure unchecked). Re-read per use.
 - **Geometric stream approaches, proved.** A stream approaching its fixed point geometrically while the exact solve
   refuses (its pass outgrows the 32-monomial cap) runs to the 200-sweep cap, twice per built sweep: test_damping_regime's
   DeepSeek case takes over an hour (step 1's built sweeps). An observed geometric phase can still meet a hidden piece

@@ -11,7 +11,7 @@ from tensor_engine.assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCEL
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo.models import deep_transformer, gpt, readout_into_stack
-from tensor_engine.onset import untrained
+from tensor_engine.onset import orders, untrained
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
 from tensor_engine.step_damping import Estimate, _built_deficit, damping
@@ -274,14 +274,15 @@ def test_an_evaluation_outside_a_derivation_reads_the_init_provenance_once(monke
     assert calls == [provenance.zero_params(graph, {})]
 
 
-def test_a_provenance_scope_opens_only_where_none_is_open():
-    """`provenance.scoped` keeps an enclosing scope (a derive's own zero set) and opens one where none is."""
-    assert provenance.memoized_state() is None
-    with provenance.scoped({"w": "zero"}):
-        outer = provenance.memoized_state()
-        with provenance.scoped({}):
-            assert provenance.memoized_state() is outer and outer["init"] == {"w": "zero"}
-    assert provenance.memoized_state() is None
+def test_a_reader_of_a_derivation_evaluates_at_its_zero_set(monkeypatch):
+    """`onset.orders` at another reading, outside any scope, evaluates at the derivation's zero set
+    (`provenance.zero_set`), not at none."""
+    graph, init = deep_transformer(), {"W_o": "zero"}
+    d = derive_for(graph, ADAM, init=init)
+    calls, real = [], provenance._init_provenance
+    monkeypatch.setattr(provenance, "_init_provenance", lambda g, zero: calls.append(zero) or real(g, zero))
+    orders(d, ADAM, reading=d.assumptions)
+    assert calls == [provenance.zero_params(graph, init)] != [provenance.zero_params(graph, {})]
 
 
 def test_undamped_steps_reproduce_the_derivation():

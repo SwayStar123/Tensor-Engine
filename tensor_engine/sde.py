@@ -42,8 +42,8 @@ class Exposure:
 
 
 def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure]:
-    """Per-parameter data factors read by batch/duration clocks from routed supports, over the parameter ``uses`` (op
-    output names) their gradients come from (`Derivation.trained_uses`): a use no gradient reaches sees no data."""
+    """Per-parameter data factors read by batch/duration clocks from routed supports, over the given parameter
+    ``uses`` (op output names): the caller passes those the gradients come from (`Derivation.trained_uses`)."""
     uses = frozenset(uses)
     params = {op.output.name: op.param.name for op in graph.ops if op.param is not None}
     if unknown := sorted(uses - params.keys()):
