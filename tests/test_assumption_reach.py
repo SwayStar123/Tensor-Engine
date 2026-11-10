@@ -429,3 +429,29 @@ def test_a_check_that_raises_is_never_confirmed(monkeypatch):
     monkeypatch.setattr(validate, "norm_eps_dominance", broken)
     with pytest.raises(RuntimeError, match="failed to run"):
         _assessed(1e-12)
+
+
+def test_a_counterfactual_zero_mean_is_never_reported_declared():
+    """`onset.common_parts` reads each inferred broadcast mean at zero (exponent None): that mean stays unsupplied, its
+    reading states nothing irreducible, and the derivation's own report keeps the mean stated. A mean the user gives
+    is declared."""
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import Assumptions, BroadcastMean
+    from tensor_engine.model_zoo.models import deep_transformer
+    from tensor_engine.onset import common_parts, orders
+    from tensor_engine.solve import BROADCAST_MEAN_PREFIX
+    graph = deep_transformer()
+    d = derive_for(graph, SGD)
+    parts = [p for p in common_parts(d) if p.stated.startswith(BROADCAST_MEAN_PREFIX)]
+    assert parts
+    data = reach.assess(d, [parameterize(d, SGD)], validate.ShippedModel(d, SGD))
+    for part in parts:
+        site = part.stated.removeprefix(BROADCAST_MEAN_PREFIX)
+        zero = dict(part.without.broadcast_means)[site]
+        assert zero.exponent is None and not any(mean.supplied for _, mean in part.without.broadcast_means)
+        assert all(s.rung is not Rung.IRREDUCIBLE for s in orders(d, SGD, True, reading=part.without).stated)
+        assert data[part.stated]["rung"] == data[part.stated]["status"] == Rung.STATED.value
+    site = parts[0].stated.removeprefix(BROADCAST_MEAN_PREFIX)
+    given = derive_for(graph, SGD, Assumptions(broadcast_means=((site, BroadcastMean(None, "a declared zero")),)))
+    (declared,) = {s for items in given.param_stated.values() for s in items if s.name == parts[0].stated}
+    assert declared.rung is Rung.IRREDUCIBLE

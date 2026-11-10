@@ -261,6 +261,11 @@ DENSE = (NormMLP, lambda model: (torch.randn(8, 16),), {"x": "BF"})
 CONV = (NormConv, lambda model: (torch.randn(4, 3, 6, 6),), {"x": "BCHW"})
 
 
+def _declared(build, example, traced, d) -> UserModule:
+    """The module on its example, declared the user's data."""
+    return UserModule(build, example, traced, d, parameterize(d, ADAM), inputs_are_data=True)
+
+
 def _module_read(norm, net=DENSE):
     module, example, layout = net
 
@@ -269,7 +274,7 @@ def _module_read(norm, net=DENSE):
             return module(width, lambda n: norm(n, eps=eps))
         traced = trace(build, example, (16, 32), layout)
         d = derive(traced.graph)
-        return norm_eps_dominance(UserModule(build, example, traced, d, parameterize(d, ADAM)), seeds=SEEDS)
+        return norm_eps_dominance(_declared(build, example, traced, d), seeds=SEEDS)
     return read
 
 
@@ -295,7 +300,7 @@ def test_a_module_op_without_a_recorded_layout_is_unmeasured():
     traced = trace(build, example, (16, 32), layout)
     traced.executed_layouts.clear()
     d = derive(traced.graph)
-    found = norm_eps_dominance(UserModule(build, example, traced, d, parameterize(d, ADAM)), seeds=1)
+    found = norm_eps_dominance(_declared(build, example, traced, d), seeds=1)
     assert not found.margins and not found.confirmed
     assert all("no recorded layout" in reason for reason in found.unmeasured.values()) and found.unmeasured
 
@@ -372,7 +377,7 @@ def _pre_norm_stack(kind):
 @pytest.mark.parametrize("kind", SMALL_STREAMS)
 def test_the_module_check_reads_the_stream_entering_a_block_not_leaving_it(kind):
     build, example, traced, d = _pre_norm_stack(kind)
-    found = norm_eps_dominance(UserModule(build, example, traced, d, parameterize(d, ADAM)), seeds=SEEDS)
+    found = norm_eps_dominance(_declared(build, example, traced, d), seeds=SEEDS)
     assert len(found.margins) == 1 and found.refuted == tuple(found.margins) and not found.confirmed
 
 
@@ -448,7 +453,7 @@ def test_negative_control_the_module_check_refutes_on_the_users_small_dense_data
             return (torch.randn(8, 16) * scale,)
         traced = trace(build, example, (16, 32), {"x": "BF"})
         d = derive(traced.graph)
-        return norm_eps_dominance(UserModule(build, example, traced, d, parameterize(d, ADAM)), seeds=SEEDS)
+        return norm_eps_dominance(_declared(build, example, traced, d), seeds=SEEDS)
     assert read(1.0).confirmed
     small = read(1e-3)
     assert small.refuted and not small.confirmed
@@ -496,7 +501,7 @@ def test_the_shipped_check_reads_a_default_eps_at_the_dtype_the_module_runs():
 def test_negative_control_the_module_check_refutes_a_default_eps_the_module_attenuates_at():
     example, traced, d = _default_eps_case()
     assert _module_attenuation(traced, d, example) < 0.5
-    found = norm_eps_dominance(UserModule(_ScaledDefaultEps, example, traced, d, parameterize(d, ADAM)), seeds=SEEDS)
+    found = norm_eps_dominance(_declared(_ScaledDefaultEps, example, traced, d), seeds=SEEDS)
     assert found.refuted and not found.confirmed
 
 
@@ -563,9 +568,6 @@ def _near_constant(batch: int, seq: int, vocab: int) -> torch.Tensor:
     return ids
 
 
-@pytest.mark.xfail(strict=True, reason="validate.law_free reads the norm's upstream in the representative block "
-                                       "only: at a later executed block the stream holds earlier blocks' position "
-                                       "mixes of the ids, whose joint law decides the norm's rows")
 def test_law_free_does_not_confirm_a_norm_reading_a_stream_an_earlier_block_mixed():
     shipped = ShippedModel(derive_for(_centring_stream(0.2, upstream=False), ADAM, init_independent_of=("depth",)),
                            ADAM, ID_BASE, {"s": 3}, batch=4, seq=8)
@@ -583,9 +585,6 @@ def test_negative_control_a_position_mix_upstream_of_the_norm_leaves_it_unmeasur
     assert "ln" in found.unmeasured and "joint law is not declared" in found.unmeasured["ln"] and not found.confirmed
 
 
-@pytest.mark.xfail(strict=True, reason="validate.law_free reads each id input's law alone: two id inputs at one "
-                                       "position are drawn independent, but their joint law (b repeating a) decides "
-                                       "a row reading both through one tied table")
 def test_law_free_does_not_confirm_a_norm_reading_two_id_inputs_jointly():
     vocab = 4096                # the independent draws (3 seeds, 32 positions) never put b on a's row
     shipped = ShippedModel(derive_for(_tied_difference(0.1, vocab, mixed=False), ADAM), ADAM,
@@ -603,8 +602,6 @@ def test_negative_control_a_tied_difference_through_a_position_mix_is_unmeasured
     assert "ln" in found.unmeasured and "joint law is not declared" in found.unmeasured["ln"] and not found.confirmed
 
 
-@pytest.mark.xfail(strict=True, reason="UserModule defaults inputs_are_data=True: the example a module is traced "
-                                       "with (shapes only) is taken as the user's declared data law, undeclared")
 def test_a_module_traced_on_a_synthetic_example_is_not_confirmed_by_default():
     def build(width):
         return NormMLP(width, lambda n: nn.RMSNorm(n, eps=1e-5))

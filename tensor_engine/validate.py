@@ -1359,14 +1359,15 @@ class ShippedModel:
 
     def undeclared(self, op) -> str | None:
         """Why ``op``'s inputs as executed are no evidence about the user's data (`law_free`); None: they are."""
-        return None if self.inputs_are_data else law_free(op)
+        return None if self.inputs_are_data else law_free(self.derivation.graph, op)
 
 
 @dataclass(frozen=True)
 class UserModule:
     """The user's module at the trace's base build, initialised by ``rules`` (a fresh instance per seed), on its own
     example inputs: an op's inputs are read at the FX nodes the trace maps them to (`module_conformance`'s), each
-    permuted into the executor's layout (`Traced.executed_layouts`); no used parameter is read (``w`` None)."""
+    permuted into the executor's layout (`Traced.executed_layouts`); no used parameter is read (``w`` None). A tracing
+    example is no data law: ``inputs_are_data`` declares it the user's data (else `ShippedModel.undeclared`)."""
     build: Callable
     example: Callable
     traced: object
@@ -1374,7 +1375,7 @@ class UserModule:
     rules: Mapping
     device: str = "cpu"
     init_law: InitLaw | str = InitLaw.GAUSSIAN
-    inputs_are_data: bool = True        # False: a synthetic example (`ShippedModel.inputs_are_data`)
+    inputs_are_data: bool = False       # True: the example is the user's data, declared (`ShippedModel`'s)
 
     undeclared = ShippedModel.undeclared
 
@@ -1440,19 +1441,36 @@ class UserModule:
         return out
 
 
-def law_free(op) -> str | None:
-    """None where ``op``'s inputs at init depend on the data only through ids each selecting its own position's rows
-    (every op upstream, and ``op``, position-wise: `PositionMap.rows`), or on none; else why a drawn law decides
-    them: a dense input upstream, or an op mixing positions of ids (their joint law)."""
+def _executed_upstream(graph, op) -> list:
+    """``op`` and the ops its inputs are computed from at any executed block: a repeated block's ops count upstream of
+    the stream it writes (`roles.blocks`), so of whatever reads that stream or the block's tensors."""
     from .graph import Graph
+    found = {id(o): o for o in (op, *Graph.upstream_ops(tuple(op.inputs)))}
+    pending = list(roles.blocks(graph).values())
+    while reached := [b for b in pending if id(b.stream) in {id(t) for o in found.values() for t in o.inputs}
+                      or any(id(o) in found for o in b.ops)]:
+        for block in reached:
+            pending.remove(block)
+            inputs = tuple(t for o in block.ops for t in o.inputs)
+            found |= {id(o): o for o in (*block.ops, *Graph.upstream_ops(inputs))}
+    return list(found.values())
+
+
+def law_free(graph, op) -> str | None:
+    """None where ``op``'s inputs at init depend on the data only through one id input, each id selecting its own
+    position's rows (``op`` and every op upstream at any executed block position-wise: `PositionMap.rows`), or on none;
+    else why a drawn law decides them: a dense input, several id inputs (their joint law), or an op mixing positions
+    of ids."""
     from .torch_ops import ENCODINGS
-    upstream = list(Graph.upstream_ops(tuple(op.inputs)))
-    leaves = {t.name: ENCODINGS[t.encoding] for o in (op, *upstream) for t in o.inputs if t.producer is None}
+    upstream = _executed_upstream(graph, op)
+    leaves = {t.name: ENCODINGS[t.encoding] for o in upstream for t in o.inputs if t.producer is None}
     if dense := sorted(name for name, enc in leaves.items() if enc.build is None):
         return f"reads dense input {', '.join(dense)}, whose law is not declared"
-    mixing = [o.output.name for o in (op, *upstream) if of(o).position_map(o).rows is None]
-    if mixing and (ids := sorted(name for name, enc in leaves.items() if enc.from_ids)):
-        return (f"{', '.join(mixing)} mixes positions of ids {', '.join(ids)}, whose joint law is not declared")
+    ids = sorted(name for name, enc in leaves.items() if enc.from_ids)
+    if len(ids) > 1:
+        return f"reads ids {', '.join(ids)} together, whose joint law is not declared"
+    if ids and (mixing := [o.output.name for o in upstream if of(o).position_map(o).rows is None]):
+        return f"{', '.join(mixing)} mixes positions of ids {ids[0]}, whose joint law is not declared"
     return None
 
 

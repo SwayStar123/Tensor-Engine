@@ -129,8 +129,7 @@ def _derive(model: str):
         require_pinned(case.package)
         traced = traced_case(name)
         d = derive_for(traced.graph, ADAM)
-        return d, ADAM, RULE_SETTINGS, validate.UserModule(case.build, case.example, traced, d, parameterize(d, ADAM),
-                                                              inputs_are_data=False)
+        return d, ADAM, RULE_SETTINGS, validate.UserModule(case.build, case.example, traced, d, parameterize(d, ADAM))
     raise ValueError(f"unknown model kind {kind!r} in {model!r}")
 
 
