@@ -851,7 +851,7 @@ def main() -> int:
     parser.add_argument("targets", nargs="*", help="`build` only: the Lake targets")
     parser.add_argument("--no-cache", action="store_true",
                         help="`build` only: delete formal/.lake/build, elaborate every module locally, no "
-                             "fetch or upload (the toolchain is still guarded: unsupported or changed ones are refused)")
+                             "fetch or upload (the toolchain guard still refuses unsupported or changed ones)")
     args = parser.parse_args()
     if args.command == "build":
         return build(args.targets, args.no_cache)
