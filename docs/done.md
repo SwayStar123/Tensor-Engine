@@ -1,6 +1,7 @@
 # Done
 - **P48 acted on (task 114e, 2026-11-10).** Non-cancellation certificates at gradient sums (`noncancellation.py`):
-  disjoint support and init innovation, each with a Lean claim, two break-it rounds (one guard narrowed). `random
+  disjoint support and init innovation (gradient sums) and forward innovation (plain sums), Lean claims, break-it
+  rounds (two guards narrowed). `random
   backward independence` scoped to one pass at init (P48 6.4). Reach 1549 -> 1538 uses; no coefficient moves.
 - **P40 / P41 acted on (task 114b, 2026-11-10).** `tested-use noncancellation`'s universal reading was false
   (Pr(y=0)=1/2): restated as the root second moment and a fixed probability under named hypotheses. Covariance P_eff
