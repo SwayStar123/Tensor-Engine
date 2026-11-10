@@ -159,7 +159,7 @@ class Scale(Primitive):
     limit_masked = True
 
     def limit(self, op, model, xs, layer, name):
-        if "table_value" in op.attrs or "buffer" in op.attrs:
+        if "table_value" in op.attrs:
             raise NotImplementedError(f"scale {op.output.name}: fixed table statistics are not implemented")
         return model.tape.scale(xs[0], model.factor(op), name)
 

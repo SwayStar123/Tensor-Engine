@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 from collections import Counter
 from fractions import Fraction
+from numbers import Integral
 
 import numpy as np
 
@@ -472,16 +473,13 @@ class Reshape(Gather, Primitive):
         from ..tp.tape import regroup
         fn = model.fn(op)
         if op.inputs[0].physical_layout is None and xs[0].axes[:3] == ("B", "P", "K"):
-            prefix = ["B", "P", "K"]
-            for key in ("physical_index", "position_index"):
-                if key in op.attrs:
-                    axis, index = op.attrs[key]
-                    if isinstance(index, int) and axis % len(xs[0].axes) < 3:
-                        prefix.pop(axis % len(xs[0].axes))
-            axes = (*prefix, *op.output.dims)
-            order = op.attrs.get("order")
-            if order is not None and tuple(order[:3]) != (0, 1, 2):
+            if "physical_index" in op.attrs:
+                raise NotImplementedError(f"{name}: a pairwise tensor's physical index requires a physical layout")
+            if tuple(op.attrs.get("order", (0, 1, 2))[:3]) != (0, 1, 2):
                 raise NotImplementedError(f"{name}: moving pairwise position axes requires a physical layout")
+            selected = op.attrs.get("position_index")      # an integer index removes its axis
+            removed = {selected[0] % len(xs[0].axes)} if selected and _is_integer(selected[1]) else set()
+            axes = (*(a for i, a in enumerate(("B", "P", "K")) if i not in removed), *op.output.dims)
             model_axes = ("B", "P", "K", *op.inputs[0].dims)
             out = model.fixed_map(xs[0], fn, axes, name, expected_axes=model_axes,
                                   segments=regroup(op, model.layout.base))
@@ -493,6 +491,10 @@ class Reshape(Gather, Primitive):
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef
+
+
+def _is_integer(index) -> bool:
+    return isinstance(index, Integral) and not isinstance(index, bool)
 
 
 def _base_count(dims) -> int | None:

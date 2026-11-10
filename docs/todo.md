@@ -110,6 +110,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   through a depth-tied matrix (no carrying rule), a per-layer buffer; a hyper-residual's per-block write weights and
   an added constant (a bias, a table: read at its op's output scale) bound the identical part from above. `Primitive.init`
   draws a graph-built "const"-law random-kind parameter (a const bias) as Gaussian; the split is unchecked against TP.
+  Open in the G1/G6/G14 limits: a score table over growing positions (row-exposure law), pairwise reshape or select
+  through a physical layout (refused), a masked op without a limit rule (refused), grouped softmax with a growing group axis.
   A random bias whose entries another use reads is a parity source (`provenance.reread_params`): sound, but slices of
   it read apart (a packed random `in_proj_bias`) are then read coherently, an upper bound (a joint flip of apart
   sources is not modelled). `Bias.law` reads a random bias as Gaussian under every init law.

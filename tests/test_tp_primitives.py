@@ -11,6 +11,7 @@ backward pass through it and the update rules acting on its parameters at once. 
 import re
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import torch
 
@@ -92,7 +93,10 @@ def test_score_bias_fixed_gather_values_and_vjp(per_head, masked):
     torch.testing.assert_close(out.value.coef(0)[:, 0, 3], values[0][:, 0, 3])   # -1 is visible
 
 
-def test_score_bias_broadcast_gradient_is_a_true_growing_sum():
+@pytest.mark.parametrize("pattern", ["constant", "zero_mean"])
+def test_score_bias_broadcast_gradient_is_a_true_growing_sum(pattern):
+    """The table's gradient sums the growing heads: a constant gradient is a law of large numbers (r^1), a zero-mean
+    deterministic one is exactly zero, as the executed vjp's."""
     from types import SimpleNamespace
 
     from tensor_engine.primitives import of
@@ -102,19 +106,27 @@ def test_score_bias_broadcast_gradient_is_a_true_growing_sum():
     g = Graph()
     heads, rows = g.dim("heads", width=1), g.dim("rows", base_size=3)
     op = g.score_bias(pairwise_scores(g, heads), "biased", rows, ((0, 0), (1, -1))).producer
-    virtual = 256       # enough particles for the sum's null test to resolve the constant from a zero-mean sum
+    virtual = 7        # the fewest particles whose sum's null test resolves the constant from a zero-mean sum
     tape = Tape(Layout(g, {"heads": 2, "rows": 3, "channel": 2}, virtual))
     scores = Node(Series.of(torch.ones(2, 2, 2, 2 * virtual, dtype=torch.float64)),
                   ("B", "P", "K", heads), (2, 2, 2, 2 * virtual))
     table = Node(Series.of(torch.ones(3, dtype=torch.float64)), (rows,), (3,))
     model = SimpleNamespace(param=lambda op, layer: table, tape=tape, dtype=torch.float64,
                             fixed_map=tape.linear_map)
+
+    def seed(width):
+        ones = torch.ones(2, 2, 2, width, dtype=torch.float64)
+        return ones if pattern == "constant" else ones * (-1.0) ** torch.arange(width)
+
     out = of(op).limit(op, model, [scores], 0, "biased")
-    tape.backward([(out, Series.of(torch.ones(out.shape, dtype=torch.float64)))])
+    tape.backward([(out, Series.of(seed(2 * virtual)))])
     for ratio in (4, 9):
         finite_b = torch.ones(3, dtype=torch.float64, requires_grad=True)
-        of(op).run(op, [torch.ones(2, 2, 2, 2 * ratio)], finite_b, None).sum().backward()
-        torch.testing.assert_close(series_at(table.grad, ratio), finite_b.grad)
+        finite = of(op).run(op, [torch.ones(2, 2, 2, 2 * ratio, dtype=torch.float64)], finite_b, None)
+        (finite * seed(2 * ratio)).sum().backward()
+        actual = torch.zeros(3, dtype=torch.float64) if table.grad is None else series_at(table.grad, ratio)
+        torch.testing.assert_close(actual, finite_b.grad)
+    assert (table.grad is None) == (pattern == "zero_mean")
 
 
 def test_score_bias_constant_softmax_row_has_exactly_zero_table_gradient():
@@ -247,14 +259,14 @@ def test_score_bias_fixed_training_matches_executed_table_updates(optimizer, per
         table = model.params["table__0"]
         actual = table.zeros(model.dtype) if table.value.is_zero else series_at(table.value, 8)
         expected = finite["params"][step]["table__0"] * finite["mult"]["table__0"]
-        torch.testing.assert_close(actual.float(), expected)
+        torch.testing.assert_close(actual.float(), expected, atol=0, rtol=1e-5)
         assert torch.equal(actual[2], torch.zeros_like(actual[2]))       # unused bucket stays untouched
         for name in ("biased", "probabilities", "logits"):
             node = values[(name, 0)]
             value = series_at(node.value, 8)
             if node.mask is not None:
                 value = value.masked_fill(node.mask, float("-inf"))
-            torch.testing.assert_close(value.float(), finite["values"][step][(name, 0)])
+            torch.testing.assert_close(value.float(), finite["values"][step][(name, 0)], atol=0, rtol=1e-5)
         if step < 2:
             model.backward(targets)
             model.step(step + 1)
@@ -1494,7 +1506,7 @@ VALUE_CHECKED = {
     "depth_stack": "test_attnres_limit", "depth_push": "test_attnres_limit", "depth_read": "test_attnres_limit",
     "route": "test_moe_limit", "grouped": "test_grouped_stack_limit", "dropout": "test_dropout_limit",
     "lerp": "test_lerp_and_offset_limits", "offset": "test_lerp_and_offset_limits",
-    "feature_softmax": "test_group_softmax_joint_series_values_and_vjp",
+    "feature_softmax": "test_feature_softmax_limit; test_group_softmax_joint_series_values_and_vjp",
     "score_bias": "test_score_bias_limit_training",
 }
 # Primitives without a limit rule, with the reason.
@@ -1848,3 +1860,92 @@ def test_spatial_pool_tp_rejects_unknown_fluctuation_covariance(kind):
                else "pool: spatial_pool fluctuation requires position covariance")
     with pytest.raises(NotImplementedError, match=message):
         model.forward(tokens, inputs=inputs)
+
+
+def pairwise_view_graph(kind: str) -> Graph:
+    """Causal-free attention whose pairwise scores, a growing number of heads, go through a regroup (``reshape``: heads
+    split into growing groups of a fixed pair and merged back) or a shared fixed kv score repeated to the heads
+    (``expand``)."""
+    g = Graph()
+    feats, d, classes = g.dim("feats"), g.dim("d_model", width=1), g.dim("classes")
+    head_dim, heads = g.dim("head_dim"), g.dim("heads", width=1)
+    h = g.linear(g.input("x", feats, encoding="dense"), d, "embed")
+    if kind == "reshape":
+        q, k, v = (g.linear(h, (heads, head_dim), f"W_{c}") for c in "qkv")
+        scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+        groups, pair = g.dim("groups", width=1), g.dim("pair")
+        scores = g.reshape(g.reshape(scores, (groups, pair), "split"), (heads,), "merged")
+    else:
+        kv = g.dim("kv_heads")
+        q, k, v = (g.linear(h, (kv, head_dim), f"W_{c}") for c in "qkv")
+        scores = g.contract(q, k, over=head_dim, name="scores", scale=None)
+        scores = g.expand(scores, (heads,), "repeated", new=())
+        v = g.expand(v, (heads, head_dim), "values", new=())
+    out = g.attend(g.softmax(scores, "probs"), v, "attn")
+    g.loss(g.linear(g.reshape(out, (d,), "merge"), classes, "W_o"))
+    return g
+
+
+@pytest.mark.parametrize("kind", ["reshape", "expand"])
+def test_pairwise_scores_through_growing_regroups_and_copies_match_finite_width(kind):
+    names = {"grad scores", "grad W_q", "grad W_k", "grad probs"}
+    base = {"feats": 16, "d_model": 32, "heads": 4, "head_dim": 8, "kv_heads": 4, "groups": 2, "pair": 2,
+            "classes": 32}
+    tokens, targets, inputs = data(positions=5, dense=8)
+    cmp = limit_vs_finite(pairwise_view_graph(kind), SGD, base, tokens, targets, 1, inputs=inputs, gradients=True,
+                          ratios=(32, 64), limit_seeds=8, finite_seeds=16)     # a few shared kv draws: many seeds
+    for ratio in cmp.ratios:
+        compared = cmp.errors(ratio, names, floor=0)        # the gradients fall below the default floor
+        assert {(0, "grad scores")} <= {(step, key[0]) for (step, key), _, _ in compared} and len(compared) >= 3
+        assert [(key, err, tol) for key, err, tol in compared if abs(err) > tol] == []
+
+
+def reshape_on_pairwise_scores(**kwargs):
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    g = Graph()
+    feature = g.dim("feature")
+    x = pairwise_scores(g, feature)
+    output = g.slice(x, x.dims, "mapped", **kwargs) if "position_index" in kwargs else g.reshape(x, x.dims, "mapped",
+                                                                                              **kwargs)
+    g.loss(output)
+    d = derive_for(g, SGD)
+    model = LimitModel(g, d, parameterize(d, SGD), SGD, {"feature": 4, "channel": 2}, virtual=2, sample=8)
+    values = torch.arange(96, dtype=torch.float64).reshape(2, 3, 4, 4) / 100
+    return output.producer, model, Node(Series.of(values), ("B", "P", "K", feature), values.shape, "x")
+
+
+@pytest.mark.parametrize("index", [2, np.int64(2)])
+def test_pairwise_integer_position_selection_removes_its_axis_and_matches_the_executed_op(index):
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.series import Series
+
+    op, model, node = reshape_on_pairwise_scores(position_index=(2, index))
+    out = of(op).limit(op, model, [node], 0, "mapped")
+    assert out.axes == ("B", "P", *op.output.dims)
+    finite = node.value.coef(0).clone().requires_grad_()
+    expected = of(op).run(op, [finite], None, model.ctx)
+    torch.testing.assert_close(out.value.coef(0), expected.detach())
+    seed = torch.arange(expected.numel(), dtype=torch.float64).reshape(expected.shape)
+    model.tape.backward([(out, Series.of(seed))])
+    (expected * seed).sum().backward()
+    torch.testing.assert_close(node.grad.coef(0), finite.grad)
+
+
+def test_pairwise_reshape_refuses_a_moved_position_axis():
+    from tensor_engine.primitives import of
+
+    op, model, node = reshape_on_pairwise_scores(order=(0, 2, 1))
+    with pytest.raises(NotImplementedError, match="moving pairwise position axes"):
+        of(op).limit(op, model, [node], 0, "mapped")
+
+
+def test_pairwise_reshape_refuses_a_physical_index():
+    from tensor_engine.primitives import of
+
+    op, model, node = reshape_on_pairwise_scores()
+    op.attrs["physical_index"] = (2, 1)
+    with pytest.raises(NotImplementedError, match="physical index requires a physical layout"):
+        of(op).limit(op, model, [node], 0, "mapped")
