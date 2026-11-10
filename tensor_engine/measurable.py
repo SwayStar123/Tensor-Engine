@@ -9,16 +9,16 @@ this layer's. Per tensor the analysis keeps
 * ``atoms``: the atoms it may depend on (a union over inputs: may-dependence); None means it may depend on all;
 * ``parity``: under each *certified flip* (negating a parameter drawn from a sign-symmetric law with a growing
   dimension: its law is unchanged and it is independent of every other atom) whether the tensor is exactly odd (-1),
-  unknown (0) or invariant (absent), at every width (`Primitive.flip_parity`; `provenance.Parity` is the algebra; a
-  masked score's -inf is its own negation's limit);
+  unknown (0) or invariant (absent), at every width (`Primitive.flip_parity`; `provenance.Parity` is the algebra);
 * ``sliced``: per certified flip, the pairs (axis, parameter axis) along which negating the parameter's slice e negates
   the tensor's entries at index e and leaves the rest unchanged (a positional coordinate map: `Primitive.axis_links`
   and `Primitive.local_along`); a slice fact implies odd parity.
 
-Independence and zero covariance are separate predicates: atoms decide the first, an odd product the second (X^2 is
-even in X yet depends on it). A symmetric law is certified entry by entry, by a slice along a growing axis: a flip
-reaching a tensor through a fixed-size quantity (a fixed-size draw, or a scalar contraction of a growing one) is shared
-by every term of a width average, which it does not make symmetric. Init only: a reading discharged here must be one
+Independence and zero covariance are separate predicates: atoms decide the first, an odd product (`par_mul`) the second
+(X^2 is even in X yet depends on it). A symmetric law is certified entry by entry, by slices growing along every axis
+the tensor grows along: a flip reaching it through a fixed-size quantity (a fixed-size draw, a scalar contraction of a
+growing one, a per-head gain under width scaling) is shared by every term of a width average, which it does not make
+symmetric. Init only: a reading discharged here must be one
 the rules read at init alone (`Primitive.certificates`); nothing here sets a coefficient.
 """
 from __future__ import annotations
@@ -48,19 +48,17 @@ class Facts:
         atoms = self.atoms[t.name]
         return atoms is not None and atom not in atoms
 
-    def uncorrelated(self, a: Tensor, b: Tensor) -> frozenset[str]:
-        """The certified flips the product a b is odd under: each makes E[a b] = 0 (not independence)."""
-        p = par_mul(self.parity[a.name], self.parity[b.name])
-        return frozenset(k for k in self.flips if p.get(k) == -1)
-
     def sliced_along(self, t: Tensor, axis: int) -> frozenset[str]:
         """The certified flips whose slices negate ``t``'s entries one index of ``axis`` at a time."""
         return frozenset(k for k, pairs in self.sliced[t.name].items() if any(a == axis for a, _ in pairs))
 
     def symmetric(self, t: Tensor) -> bool:
-        """Whether every entry of ``t`` is symmetric in law given all but its own slice, along a growing axis: each
-        entry's sign flips alone under a law-preserving flip."""
-        return any(provenance.count_grows(d.size) and self.sliced_along(t, k) for k, d in enumerate(t.dims))
+        """Whether each entry's sign flips alone under a law-preserving slice flip, with as many independent signs as
+        entries along every scaling axis ``t`` grows along (a sliced dim growing along each): a width average of it
+        then reads the symmetric law, not one shared sign."""
+        sizes = [d.size for k, d in enumerate(t.dims) if self.sliced_along(t, k)]
+        grows = {a for d in t.dims for a in d.size.axes if d.size.get(a) > 0}
+        return bool(grows) and all(any(size.get(a) > 0 for size in sizes) for a in grows)
 
 
 def analyse(graph: Graph, init: dict | None = None) -> Facts:
@@ -68,14 +66,14 @@ def analyse(graph: Graph, init: dict | None = None) -> Facts:
     return provenance.cached("measurable", graph, init, lambda given: _analyse(graph, given))
 
 
-def param_atom(op: Op, zero: frozenset) -> str | None:
+def _param_atom(op: Op, zero: frozenset) -> str | None:
     """The atom of ``op``'s parameter: its name, or None where its value is known (zero, constant)."""
     from .primitives.base import unknown_value
     p = op.param
     return None if p is None or p.name in zero or unknown_value(op) is None else p.name
 
 
-def random_draws(graph: Graph, zero: frozenset) -> frozenset[str]:
+def _random_draws(graph: Graph, zero: frozenset) -> frozenset[str]:
     """The parameters every use of which reads a random sign-symmetric draw (`unknown_value`: Gaussian, uniform or
     orthogonal, each invariant under negation and under negating any slice)."""
     from .primitives.base import unknown_value
@@ -87,7 +85,7 @@ def random_draws(graph: Graph, zero: frozenset) -> frozenset[str]:
                      if name not in zero and all(unknown_value(o) == "random draw" for o in ops))
 
 
-def certified_flips(graph: Graph, draws: frozenset[str]) -> frozenset[str]:
+def _certified_flips(graph: Graph, draws: frozenset[str]) -> frozenset[str]:
     """The draws with a dimension growing along some axis (a fixed-size one is shared by every term of a width sum)."""
     return frozenset(name for name in draws if any(provenance.count_grows(d.size) for d in graph.params[name].shape))
 
@@ -97,8 +95,8 @@ def _analyse(graph: Graph, init: dict) -> Facts:
     from .roles import blocks
     zero = provenance.zero_params(graph, init)
     zeros = onset.zero_at_init(graph, zero)[1]
-    draws = random_draws(graph, zero)
-    flips = certified_flips(graph, draws)
+    draws = _random_draws(graph, zero)
+    flips = _certified_flips(graph, draws)
     streams = blocks(graph)
     local = {name: provenance.local_sources(graph, block) for name, block in streams.items()}
     written: dict[str, tuple] = {}
@@ -148,7 +146,7 @@ def _sweep(graph: Graph, written: dict, zero: frozenset, zeros: dict, draws: fro
     for op in graph.ops:
         name = op.output.name
         prim = of(op)
-        own = param_atom(op, zero)
+        own = _param_atom(op, zero)
         ins = [atoms[t.name] for t in op.inputs]
         if zeros.get(name):                             # exactly zero: a function of nothing
             atoms[name], parity[name], sliced[name] = frozenset(), Parity(), {}
@@ -227,18 +225,9 @@ def summed(xs: list[Mapping | None], w: Mapping | None) -> Parity:
 # ----- per-use readings (`Primitive.certificates`) -------------------------------------------------------------------
 def stated(op: Op, facts: Facts, assumptions=None) -> tuple:
     """``op``'s stated readings (`Primitive.stated`) without those its certificates discharge at this use."""
-    found = discharged(op, facts)
-    return tuple(s for s in _of(op).stated(op, assumptions) if s not in found)
-
-
-def discharged(op: Op, facts: Facts) -> frozenset:
-    """The readings ``op``'s certificates (`Primitive.certificates`) discharge at this use."""
-    return frozenset(s for s, holds in _of(op).certificates(op).items() if holds(facts, op))
-
-
-def _of(op: Op):
     from .primitives import of
-    return of(op)
+    found = {s for s, holds in of(op).certificates(op).items() if holds(facts, op)}
+    return tuple(s for s in of(op).stated(op, assumptions) if s not in found)
 
 
 def independent_of_weight(facts: Facts, op: Op) -> bool:

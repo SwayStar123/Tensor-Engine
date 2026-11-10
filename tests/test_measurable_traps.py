@@ -1,11 +1,12 @@
-"""Traps of `measurable`: each unsound discharge is refused on its graph and fires on a contrasting graph that
-differs only in the trap's feature (X^2 even yet dependent, zero covariance without independence, conditioning on a
-selection, scalar moments, detach, fixed-size draws, trained values)."""
+"""Traps of `measurable`: each unsound discharge or fact is refused on its graph, and a contrasting graph differing only
+in the trap's feature shows the check can fire (X^2 even yet dependent, zero covariance without independence,
+conditioning on a selection, scalar moments, detach, fixed-size draws, flips shared along a growing axis)."""
 from __future__ import annotations
 
 import pytest
 
 from tensor_engine import ADAM, Graph, derive_for, measurable
+from tensor_engine.provenance import par_mul
 from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT, VANISHING_Z_DOT
 from tensor_engine.primitives.route import UNCORRELATED_MEMBERS
 
@@ -64,7 +65,7 @@ def _pair(dependent: bool):
 def test_zero_covariance_is_not_independence():
     g, a, b = _pair(dependent=True)
     f = measurable.analyse(g)
-    assert "W2" in f.uncorrelated(a, b)
+    assert par_mul(f.parity[a.name], f.parity[b.name]).get("W2") == -1      # E[a b] = 0
     assert "W1" in f.atoms[b.name] and f.atoms[a.name] & f.atoms[b.name] > {measurable.DATA}
     assert not f.independent(b, "W1")
     assert VANISHING_Z_DOT in _stated(g, "use")
@@ -73,7 +74,8 @@ def test_zero_covariance_is_not_independence():
 def test_independent_pair_discharges():
     g, a, b = _pair(dependent=False)
     f = measurable.analyse(g)
-    assert {"W1", "W2"} <= f.uncorrelated(a, b)
+    product = par_mul(f.parity[a.name], f.parity[b.name])
+    assert product.get("W1") == product.get("W2") == -1
     assert f.independent(b, "W1")
     assert VANISHING_Z_DOT not in _stated(g, "use")
 
@@ -272,3 +274,20 @@ def test_average_pool_keeps_parity_and_slices():
     g, pooled = _pooled("avg")
     f = measurable.analyse(g)
     assert f.sliced_along(pooled, 0) == {"W"} and f.parity[pooled.name]["W"] == -1
+
+
+def test_a_slice_growing_along_another_axis_keeps_symmetric_input_stated():
+    """A gain over heads (or over d) alone shares each sign along the other growing axis, so its slices do not grow
+    along every axis the input grows along; contrast a gain over both."""
+    def build(over):
+        g = Graph()
+        h, d = g.dim("h", base_size=2, heads=1), g.dim("d", width=1)
+        g.init_laws["gn"] = "normal"
+        a = g.gain(g.input("x", (h, d)), "gn", tuple({"h": h, "d": d}[k] for k in over))
+        return _finish(g, g.act(a, "silu", "y"), g.dim("vocab")), a
+    for over in ("h", "d", "hd"):
+        g, a = build(over)
+        f = measurable.analyse(g)
+        assert all(f.sliced_along(a, "hd".index(k)) == {"gn"} for k in over)
+        assert f.symmetric(a) is (over == "hd")
+        assert (SYMMETRIC_ACT_INPUT in derive_for(g, ADAM).stated) is (over != "hd")

@@ -132,7 +132,7 @@ def gather_constants(index: list, inserted: torch.Tensor, constants: list) -> to
 class Gather:
     """The liveness rules of an op without a parameter whose executed function is a gather (`copies`); a mixin listed
     before `Primitive`."""
-    flip_sum = True             # each output entry is an input entry (`Primitive.flip_sum`)
+    flip_sum = True             # each output entry is a sum of input entries (`Primitive.flip_sum`)
 
     def constants(self, op, step):
         index, inserted = copies(lambda xs: step.run(xs, None), step.shapes)
