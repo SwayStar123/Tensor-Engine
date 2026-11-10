@@ -1238,7 +1238,7 @@ def test_previous_solve_reads_are_stated():
     assert any(isinstance(why, solve.Frozen) for _, why in built.rows) and built.frozen_reads
     reads = [sorted(v.owner for v in built.frozen_reads if v.kind == kind) for kind in ("F", "T")]
     assert set(reads[0]) <= built.divided           # a saturation's held divisor is one the rules divide by
-    fixed_point = previous_solve_fixed_point(*reads)
+    fixed_point = previous_solve_fixed_point(*reads, {})
     assert [s for s in d.stated if s.name == fixed_point.name] == [fixed_point]
     assert built.frozen_params and all(fixed_point in d.param_stated[name] for name in built.frozen_params)
     assert all(fixed_point not in stated for name, stated in d.param_stated.items() if name not in built.frozen_params)

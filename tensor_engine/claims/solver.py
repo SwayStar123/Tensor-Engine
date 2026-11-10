@@ -116,18 +116,20 @@ FIXED_POINT_CERTIFICATE = Claim(
     statement=("What `Solver.fixedPointCheck` (exact `Rat` arithmetic) certifies about `frozen_reads.greatest`'s data: "
                "the formal build (each frozen read on a formal axis t of its own, a read at r^-t, at most 1 for t >= 0; "
                "its rows, case splits, and the exact minimums whose pieces read t, each at most every piece and at "
-               "least one) and the final solve's rows and splits. Rows read on a ray w >= 0 of the scaling axes, with "
+               "least one of them) and the final solve's rows and splits. Rows read on a ray w >= 0 of the scaling axes, with "
                "envelope constants as uninterpreted values. If the sign table holds (rows and splits get no looser as t "
-               "grows and no higher where a minimum falls; each such minimum's pieces only grow, read no other such "
-               "minimum and have it with coefficient 1) and each final-solve constraint is a formal one at t = 0 (or "
+               "grows, and no other row has a negative coefficient on a minimum; each such minimum's pieces only grow, "
+               "read no other such minimum and have it with coefficient 1) and each final-solve constraint is a formal one at t = 0 (or "
                "nonpositive given the formal bound rows x_i <= 0), with each minimum the final solve has no variable "
                "for replaced by its first piece (checked to be its least piece at t = 0), then on every ray, every "
                "point feasible for the formal build at some reads t >= 0, with each such minimum lowered to its value "
                "at t = 0, meets every final-solve constraint; only those minima move, and only down. Certified per "
                "derivation where `greatest` holds. Not covered: that the formal build is the concrete build at each "
                "read <= 1 (`solve.formal`'s sweep, and the exempt `saturate` / `_proved` choices), that the final "
-               "solve's lexicographic optimum is over these rows (`lp_certificate`, `uniqueness_certificate`; the "
-               "lowered minimums are none of its variables, checked in Python)."),
+               "solve's lexicographic optimum is over these rows (`lp_certificate`, `uniqueness_certificate`; `holds` "
+               "rejects a lowered minimum that is a variable of its rows), that every self-consistent point reads "
+               "at most 1 (t >= 0), that the returned point is self-consistent (`frozen_reads.mismatched`, Python), "
+               "and that the same other pins bind both points."),
     terms=(),
     lean_identity="""
 ∀ c : Solver.FixedPoint, Solver.fixedPointCheck c = true → c.Sound

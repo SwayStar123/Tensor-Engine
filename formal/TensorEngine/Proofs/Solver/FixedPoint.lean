@@ -5,7 +5,8 @@ The final solve reads some scales (saturation divisors, trained stream reads) at
 formal build puts each read on a formal axis of its own: a read at `r^-t`, at most 1 for `t ≥ 0`, so a row's exponent
 along `t` is how the row moves as that read falls. `signsOk` checks the sign table `greatest` asks for (`_monotone`):
 rows and case splits get no looser as `t` grows, and each exact minimum whose pieces read `t` has pieces that only grow,
-reads no other such minimum, and is bounded from above by every other constraint. `lower_feasible` is the argument:
+reads no other such minimum, and every other row has a nonnegative coefficient on it (no looser where it falls).
+`lower_feasible` is the argument:
 every point feasible at some `t ≥ 0`, with each such minimum lowered to its pieces' minimum at `t = 0`, is feasible at
 `t = 0`. `containsOk` checks that every constraint of the final solve is a formal one at `t = 0` (`_at_one`, `_system`),
 with each minimum the final solve has no variable for replaced by its first piece, which it checks is the least piece
@@ -38,8 +39,9 @@ def FRow.sub (a : FRow) (k : ℚ) (b : FRow) : FRow :=
 /-- `-r`: a piece row `x_m - p` as the case `p - x_m ≤ 0` that the minimum attains. -/
 def FRow.neg (r : FRow) : FRow := ⟨smul (-1) r.form, smul (-1) r.base, smul (-1) r.reads, smul (-1) r.kappa⟩
 
-/-- An exact minimum whose pieces read the formal axes: its variable and its piece rows `x_var - p_i` (at most every
-piece, at least one). `substituted`: the final solve has no variable for it and reads its first piece instead. -/
+/-- An exact minimum whose pieces read the formal axes: its variable and its piece rows `x_var - p_i` (the variable is
+at most every piece and at least one of them). `substituted`: the final solve has no variable for it and reads its
+first piece instead. -/
 structure Minimum where
   var : ℕ
   pieces : List FRow

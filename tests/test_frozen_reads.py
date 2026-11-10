@@ -16,6 +16,12 @@ from tensor_engine.model_zoo.models import attention_block, readout_into_stack, 
 FIXED_POINT = "previous-solve fixed point"
 
 
+def _statement(d) -> str:
+    """The text of the derivation's one previous-solve fixed point statement."""
+    (statement,) = {s.statement for s in d.stated if s.name == FIXED_POINT}
+    return statement
+
+
 def _stated(d) -> bool:
     return any(s.name == FIXED_POINT for s in d.stated) or any(
         s.name == FIXED_POINT for stated in d.param_stated.values() for s in stated)
@@ -75,9 +81,9 @@ def test_a_certified_fixed_point_states_nothing_and_keeps_its_rules(monkeypatch)
     assert all(any(s.name == FIXED_POINT for s in uncertified.param_stated[name]) for name in built.frozen_params)
 
 
-def test_a_read_off_the_returned_point_is_an_issue_and_stays_stated(monkeypatch):
-    """The returned point's own scale of a held read, corrupted, no longer matches what the final solve read: an issue
-    naming it, and the statement stays. Uncorrupted, the same check is silent."""
+def test_a_read_off_the_returned_point_is_named_in_the_statement(monkeypatch):
+    """The returned point's own scale of a held read, corrupted, no longer matches what the final solve read: the
+    statement stays and names it, with no issue. Uncorrupted, the same check is silent."""
     d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, transformer(), ADAM)
     built = solve._built(graph, assumptions, known, zero, grown)
     name = next(iter(built.known_read))
@@ -86,16 +92,15 @@ def test_a_read_off_the_returned_point_is_an_issue_and_stays_stated(monkeypatch)
     corrupted = Mono.of(width=-1)
     d.forward = {**d.forward, name: corrupted}
     solve._check_previous_solve(graph, assumptions, known, zero, grown, d, built)
-    assert len(d.issues) == 1 and d.issues[0].startswith("previous-solve fixed point not exact")
-    assert f"{name} at 1, its scale at the returned point is {corrupted}" in d.issues[0] and _stated(d)
+    assert not d.issues
+    assert f"not exact for {name}: held at 1, its scale at the returned point is {corrupted}" in _statement(d)
 
 
-def test_a_fixed_point_exact_only_on_the_axes_is_reported():
+def test_a_fixed_point_exact_only_on_the_axes_is_stated():
     """readout_into_stack(final_norm=True): the final solve read mid.res at outer^-1/2, the coupled rules' own scale
     is min(1, inner^1/2 outer^-1/2); they agree on each axis, not inside the cone."""
     d = derive_for(readout_into_stack(final_norm=True), ADAM)
-    (issue,) = [i for i in d.issues if i.startswith("previous-solve fixed point not exact")]
-    assert "mid.res at outer^(-1/2)" in issue and _stated(d)
+    assert "not exact for mid.res: held at outer^(-1/2)" in _statement(d) and not d.issues
 
 
 def test_desiderata_that_read_a_held_divisor_keep_the_statement(monkeypatch):

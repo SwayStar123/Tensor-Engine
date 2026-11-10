@@ -3173,20 +3173,16 @@ MAX_FIXED_POINT_ITERATIONS = 10
 def _check_previous_solve(graph: Graph, assumptions: Assumptions, known: dict[str, Mono], zero: set[str],
                           grown: dict[str, Mono], d: Derivation, built: Build) -> None:
     """The reads the final solve (``built``, its build) took from the previous one (`Frozen` rows), re-read at the
-    returned point: an issue where they differ (no exact fixed point), and stated unless `frozen_reads.greatest`
+    returned point: stated (naming the reads that differ: no exact fixed point) unless `frozen_reads.greatest`
     certifies the hold."""
     from . import frozen_reads           # (it imports solve)
     if not built.frozen_reads:
         return
     off = frozen_reads.mismatched(built.known_read, known, _known(graph, d))
-    if off:
-        reads = "; ".join(f"{name} at {read}, its scale at the returned point is {returned}"
-                          for name, (read, returned) in off.items())
-        d.issues.append(f"previous-solve fixed point not exact: the final solve read {reads}")
-    elif not d.enforced and frozen_reads.greatest(graph, assumptions, known, zero, grown, built):
+    if not off and not d.enforced and frozen_reads.greatest(graph, assumptions, known, zero, grown, built):
         return
     fixed_point = previous_solve_fixed_point(*(sorted(v.owner for v in built.frozen_reads if v.kind == kind)
-                                               for kind in ("F", "T")))
+                                               for kind in ("F", "T")), off)
     d.stated += (fixed_point,)
     for name in sorted(built.frozen_params):
         d.param_stated[name] = d.param_stated.get(name, ()) + (fixed_point,)

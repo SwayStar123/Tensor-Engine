@@ -36548,7 +36548,7 @@ W_out     out x b  inner^-1                                 1         B^2 inner 
   grad tanh(W_in): outer^-1
   grad W_in: outer^-1
   grad x: 1
-  issues=['previous-solve fixed point not exact: the final solve read mid.res at outer^(-1/2), its scale at the returned point is min(1, inner^(1/2) outer^(-1/2))']
+  issues=[]
   stated=['uniform ids', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'norm eps dominance', 'bounded radial share', 'grown-map near identity', 'grown-map attainment', "streams read at their start's change", 'unit crossover constant', 'canonical built part', 'symmetric activation input', 'non-lazy tensors', 'nondegenerate reads', 'previous-solve fixed point', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'one-sided gradient coefficients', 'conditionally Gaussian update coherence', 'attained step magnitude', 'attainment unknown: recurrence refused', 'adam_eps_above_noise', 'exact zero products', 'readout coherence', 'readout coherence, generic constants']
   crossover final forward: norm eps dominance's exponent -1 along outer holds below ~1e12x the base outer, 0 past it (set by no count; constant unit, not derived; the moment's base value read at 1)
   crossover mid.norm forward: norm eps dominance's exponent -1 along outer holds below ~1e12x the base outer, 0 past it (set by no count; constant unit, not derived; the moment's base value read at 1)
@@ -36690,7 +36690,7 @@ W_out     out x b  inner^-1                                 1         B D^-1    
   grad tanh(W_in): outer^-1
   grad W_in: outer^-1
   grad x: 1
-  issues=['previous-solve fixed point not exact: the final solve read mid.res at outer^(-1/2), its scale at the returned point is min(1, inner^(1/2) outer^(-1/2))']
+  issues=[]
   stated=['uniform ids', 'vanishing Z-dot', 'norm eps dominance', 'bounded radial share', 'grown-map near identity', 'grown-map attainment', "streams read at their start's change", 'unit crossover constant', 'canonical built part', 'symmetric activation input', 'non-lazy tensors', 'nondegenerate reads', 'previous-solve fixed point', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'one-sided gradient coefficients', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'attainment unknown: recurrence refused', 'exact zero products', 'row-space share', 'damped normalisation floor', 'depth residual-support share', 'depth cone geometry', 'dictionary frame gap', 'readout coherence', 'readout coherence, generic constants']
   crossover final forward: norm eps dominance's exponent -1 along outer holds below ~1e12x the base outer, 0 past it (set by no count; constant unit, not derived; the moment's base value read at 1)
   crossover mid.norm forward: norm eps dominance's exponent -1 along outer holds below ~1e12x the base outer, 0 past it (set by no count; constant unit, not derived; the moment's base value read at 1)
@@ -36832,7 +36832,7 @@ W_out     out x b  inner^-1                                 1         undetermin
   grad tanh(W_in): outer^-1
   grad W_in: outer^-1
   grad x: 1
-  issues=['previous-solve fixed point not exact: the final solve read mid.res at outer^(-1/2), its scale at the returned point is min(1, inner^(1/2) outer^(-1/2))']
+  issues=[]
   stated=['uniform ids', 'vanishing Z-dot', 'norm eps dominance', 'bounded radial share', 'tested-use noncancellation', 'declared P_eff', 'grown-map near identity', 'grown-map attainment', "streams read at their start's change", 'unit crossover constant', 'canonical built part', 'symmetric activation input', 'non-lazy tensors', 'nondegenerate reads', 'previous-solve fixed point', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'one-sided gradient coefficients', 'conditionally Gaussian update coherence', 'attained step magnitude', 'attainment unknown: recurrence refused', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'full_rank_gradient', 'exact zero products', 'orthogonal input-covariance capture', 'row-space share', 'damped normalisation floor', 'depth residual-support share', 'depth cone geometry', 'readout coherence, generic constants']
   crossover final forward: norm eps dominance's exponent -1 along outer holds below ~1e12x the base outer, 0 past it (set by no count; constant unit, not derived; the moment's base value read at 1)
   crossover mid.norm forward: norm eps dominance's exponent -1 along outer holds below ~1e12x the base outer, 0 past it (set by no count; constant unit, not derived; the moment's base value read at 1)
@@ -36974,7 +36974,7 @@ W_out     out x b  inner^-1                                 1         undetermin
   grad tanh(W_in): outer^-1
   grad W_in: outer^-1
   grad x: 1
-  issues=['previous-solve fixed point not exact: the final solve read mid.res at outer^(-1/2), its scale at the returned point is min(1, inner^(1/2) outer^(-1/2))']
+  issues=[]
   stated=['uniform ids', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'norm eps dominance', 'bounded radial share', 'grown-map near identity', 'grown-map attainment', "streams read at their start's change", 'unit crossover constant', 'canonical built part', 'symmetric activation input', 'non-lazy tensors', 'nondegenerate reads', 'previous-solve fixed point', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'one-sided gradient coefficients', 'conditionally Gaussian update coherence', 'attained step magnitude', 'attainment unknown: recurrence refused', 'adam_eps_above_noise', 'exact zero products', 'readout coherence, generic constants']
   crossover final forward: norm eps dominance's exponent -1 along outer holds below ~1e12x the base outer, 0 past it (set by no count; constant unit, not derived; the moment's base value read at 1)
   crossover mid.norm forward: norm eps dominance's exponent -1 along outer holds below ~1e12x the base outer, 0 past it (set by no count; constant unit, not derived; the moment's base value read at 1)

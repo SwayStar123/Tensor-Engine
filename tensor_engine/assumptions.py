@@ -255,13 +255,16 @@ def one_sided_gradient_coefficients(readers) -> Stated:
                   "and epsilon is larger than the gradient it tracks.")
 
 
-def previous_solve_fixed_point(saturations, trained) -> Stated:
-    """Rows of the final solve built from the previous solve's scales (`solve.Frozen`)."""
+def previous_solve_fixed_point(saturations, trained, off: dict) -> Stated:
+    """Rows of the final solve built from the previous solve's scales (`solve.Frozen`); ``off``: the reads whose scale
+    at the returned point differs from the one held (`frozen_reads.mismatched`)."""
     reads = [f"{label} {', '.join(sorted(names))}" for label, names in
              (("saturation divisors", saturations), ("trained scales", trained)) if names]
     return Stated("previous-solve fixed point",
                   f"{len(saturations) + len(trained)} reads ({'; '.join(reads)}) are held at the previous solve's "
-                  "value; the fixed point is self-consistent, not proved maximal or start-independent (todo P0.10 (b))")
+                  "value; the fixed point is self-consistent, not proved maximal or start-independent (todo P0.10 (b))"
+                  + "".join(f"; not exact for {name}: held at {read}, its scale at the returned point is {returned}"
+                            for name, (read, returned) in off.items()))
 
 
 READOUT_COHERENCE = "readout coherence"

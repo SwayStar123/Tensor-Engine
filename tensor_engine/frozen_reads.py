@@ -62,8 +62,11 @@ def formal_system(graph, assumptions, known: dict, zero, grown, built: solve.Bui
 
 
 def holds(system: Formal, built: solve.Build) -> bool:
-    """Whether the formal system tightens as reads fall and, at reads 1, holds each constraint of ``built``."""
+    """Whether the formal system tightens as reads fall and, at reads 1, holds each constraint of ``built``, which has
+    no variable for any touched minimum."""
     formal, formal_axes, touched = system.build, system.axes, system.touched
+    if touched.keys() & {v for expr, _ in built.rows for v, _ in expr.coeffs}:
+        return False        # a lowered minimum would be a variable of the final solve
     if not _monotone(formal.rows, _splits(formal), formal_axes, touched):
         return False
     rows, splits = _at_one(formal, formal_axes, touched, built)
@@ -100,14 +103,13 @@ def _monotone(rows, splits, axes, touched: dict) -> bool:
 
 
 def _at_one(formal: solve.Build, axes, touched: dict, built: solve.Build) -> tuple[Counter, Counter]:
-    """``formal``'s system with every read at 1, each touched minimum the final solve has no variable for replaced by
-    its first piece (`_LPContext.saturate` proved it below the second there)."""
+    """``formal``'s system with every read at 1, each touched minimum replaced by its first piece
+    (`_LPContext.saturate` proved it below the second there)."""
     def at_one(expr: Affine) -> Affine:
         moves = {axis: expr.const.get(axis) for axis in axes if axis in expr.const.axes}
         return expr - Mono.of(**moves) if moves else expr
 
-    kept = {v for expr, _ in built.rows for v, _ in expr.coeffs}
-    values = {m: Affine.var(m) - at_one(pieces[0]) for m, pieces in touched.items() if m not in kept}
+    values = {m: Affine.var(m) - at_one(pieces[0]) for m, pieces in touched.items()}
     rows = [(solve._substitute(at_one(expr), values), why) for expr, why in formal.rows]
     splits = [Desideratum(d.family, tuple(solve._substitute(at_one(a), values) for a in d.alternatives), d.why,
                           d.frozen) for d in _splits(formal)]

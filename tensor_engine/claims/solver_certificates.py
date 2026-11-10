@@ -45,6 +45,7 @@ def capture(run) -> list[LexSolve]:
     the uncertified probes of its order (`solve._order_choices`)."""
     calls, state = [], {"final": False}
     solve_axis, solve_ = solve._solve_axis, solve._solve
+    greatest, formal_system = frozen_reads.greatest, frozen_reads.formal_system
 
     def recording_axis(rows, variables, order, axis, pinned, desiderata=()):
         solution = solve_axis(rows, variables, order, axis, pinned, desiderata)
@@ -61,14 +62,18 @@ def capture(run) -> list[LexSolve]:
         state["derivation"] = derivation
         return derivation
 
-    def recording_greatest(graph, assumptions, known, zero, grown, built):
-        system = frozen_reads.formal_system(graph, assumptions, known, zero, grown, built)
-        held = system is not None and frozen_reads.holds(system, built)
-        state["fixed_point"] = (system, built) if held else None
+    def recording_formal_system(*args):
+        state["system"] = formal_system(*args)
+        return state["system"]
+
+    def recording_greatest(*args):
+        held = greatest(*args)
+        state["fixed_point"] = (state["system"], args[-1]) if held else None
         return held
 
     with (mock.patch.object(solve, "_solve_axis", recording_axis),
           mock.patch.object(solve, "_solve", recording_solve),
+          mock.patch.object(frozen_reads, "formal_system", recording_formal_system),
           mock.patch.object(frozen_reads, "greatest", recording_greatest)):
         run()
     # Each solve once, the last of its repeats. A solve with desiderata is `derive`'s attempt to do better than the order

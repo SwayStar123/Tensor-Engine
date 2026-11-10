@@ -2,8 +2,8 @@
 - **Held inits floated (task 117, 2026-11-10).** `solve._float_held` floats them over the whole cone (certified atlas);
   where it takes every returned rule and no row constant was derived at them, the statement is dropped (grid: 1 of 115
   models, 13 of 1300 uses); where it moves past them, a `NotMaximal` gives the gap.
-- **Previous-solve fixed point certified (task 117, 2026-11-10).** Held reads re-read at the returned point (an issue
-  where they differ); `frozen_reads.greatest` certifies the greatest fixed point where reads are 1 and the formal build
+- **Previous-solve fixed point certified (task 117, 2026-11-10).** Held reads re-read at the returned point (the statement
+  names those that differ); `frozen_reads.greatest` certifies the greatest fixed point where reads are 1 and the formal build
   is monotone in them. Grid: 93 -> 29 models, 190 -> 25 uses.
   Checked in Lean per certified derivation (`Solver.<Name>.fixed_point_greatest`, 4 derivations).
 - **Exchange midpoint certified (task 117, 2026-11-10).** `exchange.certify` checks each order's maximal point is the

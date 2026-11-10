@@ -9,6 +9,7 @@ current, every certificate verifies in exact arithmetic, the certified optima ar
 and the certifier catches rounding errors. The uniqueness data (order independence, trade-offs, face bounds) is
 checked in tests/test_uniqueness.py."""
 import dataclasses
+from collections import Counter
 import re
 from fractions import Fraction
 from types import SimpleNamespace
@@ -493,11 +494,23 @@ def _frow(cert, expr):
                    {cert.reads.index(a): e for a, e in powers.items() if a in cert.reads}, {})
 
 
+def _assert_formal_at_zero(system, built, call):
+    """The call's returned point is the formal system's lexicographic maximum at t = 0 (each touched minimum at its
+    first piece, the least there): the system is not vacuous."""
+    rows, splits = frozen_reads._at_one(system.build, system.axes, system.touched, built)
+    variables = sorted({v for e in (*rows, *(a for d in splits for a in d)) for v, _ in e.coeffs}
+                       | set(call.solution), key=str)
+    desiderata = tuple(solve.Desideratum("formal", tuple(d), "formal") for d in splits)
+    point = solve._enforce([*call.rows, *((e, "formal") for e in rows)], variables, call.order, call.axis, call.pinned, desiderata)
+    assert all(point[v] == x for v, x in call.solution.items())     # the formal set is inside the call's: equal iff it holds x
+
+
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_fixed_point_certificates_are_greatests(name):
     """Where `frozen_reads.greatest` certified the final solve's frozen reads (the derivation then states no fixed
-    point), the emitted data is its formal build and final build, the checker Lean runs accepts it, and the lowered
-    minimums are no solve's variables."""
+    point), the emitted data is its formal build and final build, the checker Lean runs accepts it, the data is the
+    certified LP's rows and splits, the lowered minimums are no solve's variables, and the returned point is in the
+    formal system at t = 0."""
     _, derivation, calls, _ = certificates(name)
     assert not any(s.name == "previous-solve fixed point" for s in derivation.stated)
     found = _fixed_point(name)
@@ -521,6 +534,13 @@ def test_fixed_point_certificates_are_greatests(name):
     assert any(q.reads for _, pieces, _ in cert.minima for q in pieces)     # the reads move something
     lowered = {cert.names[m] for m in cert.vars}
     assert not lowered & {sc._name(v) for call in calls for v in call.variables}
+    solved = Counter(map(repr, (r for r, _ in cert.solved_rows)))
+    solved_splits = Counter(frozenset(map(repr, d)) for d in cert.solved_splits)
+    for call in calls:      # the Lean data is the certified LP: its rows, and splits among its desiderata
+        assert Counter(repr(_frow(cert, e)) for e, _ in call.rows) == solved
+        assert not solved_splits - Counter(frozenset(repr(_frow(cert, a)) for a in d.alternatives)
+                                           for d in call.desiderata)
+        _assert_formal_at_zero(system, built, call)
     assert "theorem fixed_point_check : fixedPointCheck fixedPoint = true := by decide +kernel" in lean_file(name)
 
 
