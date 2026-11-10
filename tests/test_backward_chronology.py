@@ -3,7 +3,9 @@ executed through the shipped ops (float64 `torch_ops`, torch autograd): a use's 
 size s^2 fan_out ms(g) (claims.LINEAR_BACKWARD_RANDOM) over ``SEEDS`` draws, tolerance ``SIGMAS`` standard errors.
 Where a finite-width value is known it is the real Wishart moment E tr (G^T G)^k (G Gaussian, k <= 4), compared as a
 ratio of seed means (delta-method standard error). No rule reads the bounds (no graph's loss end is in the Lean class,
-docs/todo.md), so every program here keeps the statement.
+docs/todo.md), so the assumption stays stated on every program here.
+Null calibration of the SIGMAS band: a ratio of S seed means is normal to first order (delta method), so SIGMAS = 4
+standard errors from S = SEEDS draws is two-sided about 6e-5 per check (Student-t at S - 1 degrees is looser).
 """
 from __future__ import annotations
 
@@ -40,11 +42,6 @@ def _clt_terms(product: torch.Tensor, g: torch.Tensor, s: float) -> tuple[float,
     return float(product.pow(2).sum() / product.shape[-1]), float(s ** 2 * g.pow(2).sum())
 
 
-def _clt_ratio(product: torch.Tensor, g: torch.Tensor, s: float) -> float:
-    num, den = _clt_terms(product, g, s)
-    return num / den
-
-
 def _gaussian(rows: int, cols: int, gen: torch.Generator) -> torch.Tensor:
     return torch.randn(rows, cols, generator=gen, dtype=torch.float64) / math.sqrt(cols)
 
@@ -70,20 +67,21 @@ def _ordered_graph(act: str, rho: int) -> Graph:
 
 @pytest.mark.parametrize("act, rho", [("identity", 2), ("tanh", 2), ("tanh", 1)])
 def test_an_ordered_program_lies_in_the_sandwich(act, rho):
-    """The ratio of seed means is in [1, 1 + rho + 1/n] of the CLT size at every width (1/n: the identity case's exact
-    excess, slack for tanh); the quadratic loss (g = W x) attains the upper end as a ratio of expectations,
-    E ms(W^T W x) = (1 + rho + 1/n) s^2 fan_out E ms(W x) (Wishart: E (G^T G)^2 = m (m + n + 1) I, G m x n), so the band can fire. The graph's loss gradient is not given, so the engine
-    states the reading."""
+    """The ratio of seed means is in [1, 1 + rho] of the CLT size, the limit band (P39), up to the seed band. The
+    identity case has the exact finite-width upper end 1 + rho + 1/n (E (G^T G)^2 = m (m + n + 1) I, G m x n) and the
+    quadratic loss (g = W x) attains it as a ratio of expectations, so the band can fire; tanh has no derived finite-n
+    value, only the limit check. The graph's loss gradient is not given, so the engine states the reading."""
     for n in WIDTHS:
         ratio, se = _ratio_of_means([_backward_terms(n, rho, act, seed) for seed in range(SEEDS)])
-        assert 1 - SIGMAS * se <= ratio <= 1 + rho + 1 / n + SIGMAS * se, (n, ratio, se)
+        upper = 1 + rho + (1 / n if act == "identity" else 0)
+        assert 1 - SIGMAS * se <= ratio <= upper + SIGMAS * se, (n, ratio, se)
         if act == "identity":
-            assert abs(ratio - (1 + rho + 1 / n)) <= SIGMAS * se, (n, ratio, se)
+            assert abs(ratio - upper) <= SIGMAS * se, (n, ratio, se)
     # W^T g is the backward signal E's gradient reads (W's own gradient does not use it)
     assert RANDOM_BACKWARD_INDEPENDENCE in derive_for(_ordered_graph(act, rho), SGD, INIT).param_stated["E"]
 
 
-def _alternation_ratio(n: int, terms: int, seed: int) -> float:
+def _alternation_terms(n: int, terms: int, seed: int) -> tuple[float, float]:
     """P39's alternating construction: xi_j = T eta_{j-1} - xi_{j-1}, eta_j = T^T xi_j - eta_{j-1} (eta_{-1} = 1,
     xi_{-1} = 0), then T^T X on X = sum_j (-1)^j xi_j: 2 / terms of its CLT size in the limit."""
     gen = torch.Generator().manual_seed(seed)
@@ -94,7 +92,7 @@ def _alternation_ratio(n: int, terms: int, seed: int) -> float:
         xi = torch_ops.linear(eta, W, 1, 1) - xi
         eta = torch_ops.linear(xi, W, 1, 1, transpose=True) - eta
         x = x + (-1) ** j * xi
-    return _clt_ratio(torch_ops.linear(x, W, 1, 1, transpose=True), x, 1 / math.sqrt(n))
+    return _clt_terms(torch_ops.linear(x, W, 1, 1, transpose=True), x, 1 / math.sqrt(n))
 
 
 def _alternating() -> Graph:
@@ -110,9 +108,12 @@ def _alternating() -> Graph:
 
 @pytest.mark.parametrize("terms, limit", [(4, 0.5), (8, 0.25)])
 def test_alternating_uses_cancel_below_the_ordered_lower_end_and_stay_stated(terms, limit):
+    """Ratio of seed means against the limit 2 / terms. The finite-n value is a ratio of Wishart moments up to
+    E tr A^(4 terms) (beyond the k <= 4 `_wishart_moments`), not derived: its O(terms^2 / n) bias is not bounded by the
+    seed SE at these widths (terms = 8, n = 128: 400 seeds give 0.40 against 0.25), so this is a coarse limit check."""
     for n in WIDTHS:
-        mean, se = _mean_se([_alternation_ratio(n, terms, seed) for seed in range(SEEDS)])
-        assert abs(mean - limit) <= SIGMAS * se, (n, mean, se)
+        ratio, se = _ratio_of_means([_alternation_terms(n, terms, seed) for seed in range(SEEDS)])
+        assert abs(ratio - limit) <= SIGMAS * se, (n, ratio, se)
     # W's backward products reach E's gradient, so E's coefficients carry the reading
     assert RANDOM_BACKWARD_INDEPENDENCE in derive_for(_alternating(), SGD, INIT).param_stated["E"]
 
