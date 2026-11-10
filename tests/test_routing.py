@@ -2296,7 +2296,8 @@ def test_counterexample_routers_stay_on_a_vanishing_margin_and_state_boundary_av
         scales = {**d.scales, "b": replace(d.scales["b"], sigma=Mono.of(width=-1))}
         d = evaluate(d.graph, scales, d.assumptions)
     assert _vanishing_ops(d) == {"routed"}
-    assert [s.name for s in d.stated].count("boundary avoidance") == 1
+    names = [s.name for s in d.stated]
+    assert names.count("boundary avoidance") == 1 and not any("refuted" in n for n in names)
 
 
 def _one_step(case: str, n: int, seed: int, sign: float, optimizer: str):
@@ -2362,4 +2363,5 @@ def test_held_reading_states_boundary_avoidance_once(case):
     """`validate.held_reading` merges the held evaluation's statements with the derivation's: boundary avoidance of a
     re-selecting route appears once."""
     d = derive_for(_counterexample(case), ADAM)
-    assert [s.name for s in held_reading(d).stated].count("boundary avoidance") == 1
+    names = [s.name for s in held_reading(d).stated]
+    assert names.count("boundary avoidance") == 1 and not any("refuted" in n for n in names)
