@@ -429,7 +429,8 @@ GROWN_MAP_NEAR_IDENTITY = Stated(
     "(claims.FORCED_RESPONSE_NEAR_IDENTITY at p = -1). The engine checks only a block's tested change against L^-1, "
     "which does not bound the sandwiched gate term W2^0 (D - D0) W1^0, the init factors or each update's operator "
     "(`grown update operator`); claims.GROWN_STEP_CERTIFICATE's sufficient budgets (first layer 1 / (L sqrt(h))) are "
-    "not checked. hyper_residual and depth_push lack even the tested L^-1 check.",
+    "not checked. hyper_residual and depth_push lack even the tested L^-1 check, and their transport normalisation does "
+    "not supply it (an exact consensus mix still compounds (1 + a)^L).",
     consequence=("forced_response_near_identity",),
     special_cases=("grown_depth_certificate", "grown_step_certificate", "grown_block_jacobian"),
 )
