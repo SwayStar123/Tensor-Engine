@@ -755,7 +755,8 @@ BOUNDARY_AVOIDANCE = Stated(
     "boundary avoidance",
     "trained scores keep a positive selection margin almost surely (p22 Theorem 14, eq. 38): stated, not established "
     "(training can collapse the scores onto a boundary, Counterexample A); where the init margin vanishes against its "
-    "trained scale with N - k >= 2 and no selection bias it is stated refuted (`BOUNDARY_AVOIDANCE_REFUTED`). Checked "
+    "trained scale with N - k >= 2, no selection bias and only the route moving the ranking it is stated refuted "
+    "(`BOUNDARY_AVOIDANCE_REFUTED`). Checked "
     "at init: a ranking zero or identical across the members at any query (the first block's included) is refused "
     "(`DegenerateInit`; with a selection bias, while the bias is equal across members). Of p25's certificates, the "
     "Gaussian contrast is checkable only at init, the analytic score difference only partly from structure, the "
@@ -764,12 +765,12 @@ BOUNDARY_AVOIDANCE = Stated(
 BOUNDARY_AVOIDANCE_REFUTED = Stated(
     "boundary avoidance refuted",
     "where a re-selecting op's init margin vanishes against its trained scale (`margin_reads`), at least two ranked "
-    "members go unselected (N - k >= 2) and no selection bias offsets the ranking, boundary avoidance after training "
-    "is refuted with positive probability at fixed T as measured on the engine's default router over token embeddings "
-    "(median gap slope in log d -0.46 SGD, -0.50 Adam, against -1/2; nulls ~0; 3 seeds, d = 256..65536; task 95), not "
-    "proved: a common score update or a Theta(1) Gram of the ranking's input across positions can keep the margin, "
-    "and a task-loss SGD probe separated the cutoff (findings 2026-11-06). A fluctuation-resolved theorem is open "
-    "(P34)")
+    "members go unselected (N - k >= 2), no selection bias offsets the ranking, and only the route moves it (no other "
+    "reader of the ranking or use of its parameter, over ids or inputs whose features grow), boundary avoidance after "
+    "training is refuted with positive probability at fixed T as measured on the engine's default router over token "
+    "embeddings (median gap slope in log d -0.46 SGD, -0.50 Adam, against -1/2; nulls ~0; 3 seeds, d = 256..65536; "
+    "task 95), not proved: a common score update can keep the margin, and a task-loss SGD probe separated the cutoff "
+    "(findings 2026-11-06). A fluctuation-resolved theorem is open (P34)")
 
 RESONANT_BASE_CONSTANTS = Stated(
     "resonant base constants",

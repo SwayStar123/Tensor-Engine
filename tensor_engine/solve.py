@@ -94,7 +94,7 @@ from .lp import TOL, FeasibleRows, adjusted, dot, exact_dual, farkas_support, in
 from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .overdrive import overdrive_issues
-from .param_geometry import ParamGeometry, param_geometry, use_norm
+from .param_geometry import ParamGeometry, is_lookup_input, param_geometry, use_norm
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
@@ -4262,9 +4262,10 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
 
 
 def _report_boundaries(graph: Graph, derivation: Derivation) -> None:
-    """States boundary avoidance refuted (`BOUNDARY_AVOIDANCE_REFUTED`) for each re-selecting op whose margin read
-    (`margin_reads`) vanishes on some ray of the final scales, with no selection bias and at least two ranked members
-    unselected at the base build; where some are, each statement names the ops it covers."""
+    """States boundary avoidance (`BOUNDARY_AVOIDANCE`) for every re-selecting op, a report on the final scales, refuted
+    (`BOUNDARY_AVOIDANCE_REFUTED`) where task 95's tie applies: the margin read (`margin_reads`) vanishes on some ray,
+    no selection bias, at least two ranked members unselected at the base build, and only the route moving the ranking
+    (`_ranking_moved_by_route_only`); where routes differ, each statement names the ops it covers."""
     reselecting = {op.output.name: op for op in graph.ops if rules.reselects(op)}
     if not reselecting:
         return
@@ -4272,13 +4273,33 @@ def _report_boundaries(graph: Graph, derivation: Derivation) -> None:
     vanishing = {read.op for read, ray in derivation.regimes().items()
                  if (read.op, read.tensor) in margins and read.diagnostic and ray not in (None, "unknown")}
     refuted = sorted(name for name, op in reselecting.items()
-                     if name in vanishing and not op.attrs.get("selection_bias") and _unselected(graph, op) >= 2)
-    if not refuted:
-        return
+                     if name in vanishing and not op.attrs.get("selection_bias") and _unselected(graph, op) >= 2
+                     and _ranking_moved_by_route_only(graph, op))
     kept = sorted(reselecting.keys() - set(refuted))
-    derivation.stated = tuple(s for s in derivation.stated if s is not BOUNDARY_AVOIDANCE) + tuple(
-        replace(s, statement=f"{', '.join(names)}: {s.statement}")
+    derivation.stated += tuple(
+        s if names == sorted(reselecting) else replace(s, statement=f"{', '.join(names)}: {s.statement}")
         for s, names in ((BOUNDARY_AVOIDANCE, kept), (BOUNDARY_AVOIDANCE_REFUTED, refuted)) if names)
+
+
+def _ranking_moved_by_route_only(graph: Graph, op: Op) -> bool:
+    """Whether only ``op``'s own step moves its ranking's unselected members: the order-preserving chain from the ranking
+    tensor to the ranked input read by nothing else (no loss either), its producer a trained parameter's only use, and
+    the ranking reading only ids or inputs whose features grow (a fixed-size input's Gram across positions is Theta(1),
+    a common score update)."""
+    chain, t = [rules.ranked(op)], rules.ranked(op)
+    while t is not rules.ranking_tensor(rules.ranked(op)):
+        t = t.producer.inputs[0]
+        chain.append(t)
+    readers = {name: [o for o in graph.ops if any(x.name == name for x in o.inputs)] for name in (x.name for x in chain)}
+    expected = [op] + [x.producer for x in chain[:-1]]
+    if any(readers[x.name] != [reader] or x in graph.loss_inputs for x, reader in zip(chain, expected)):
+        return False
+    param = chain[-1].producer.param if chain[-1].producer is not None else None
+    if param is None or not param.trainable or sum(o.param is param for o in graph.ops) != 1:
+        return False
+    from .provenance import count_grows, init_provenance      # cycle: provenance imports solve
+    inputs = init_provenance(graph).reads[chain[-1].name]
+    return all(is_lookup_input(graph.tensors[name]) or count_grows(graph.tensors[name].size) for name in inputs)
 
 
 def _unselected(graph: Graph, op: Op) -> int:

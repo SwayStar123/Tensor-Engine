@@ -31,9 +31,9 @@ from scipy.stats import binom, poisson
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation, copies,
                            derive_for, export_rules, rules)
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
-from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EXACT_CANCELLATION,
-                                       LOSS_INVARIANT_PARAMETER, ROUTED_SELECTION, ROUTED_SIGN_COHERENCE,
-                                       SUMMED_ROUTER_UPDATE, UNSPLIT_ROUTER_UPDATE, ExactRank)
+from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, BOUNDARY_AVOIDANCE_REFUTED,
+                                       EXACT_CANCELLATION, LOSS_INVARIANT_PARAMETER, ROUTED_SELECTION,
+                                       ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE, UNSPLIT_ROUTER_UPDATE, ExactRank)
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import RANK_READING, Assignment, Chain, Orthogonal, _outer_products
 from tensor_engine.capture import ROW_SPACE_SHARE
@@ -921,10 +921,8 @@ def test_a_route_selecting_every_member_has_no_flip_term(every):
     assert (terms(False) == terms(True)) == every, (terms(False), terms(True))
     flips = {"route margin", "route crossing", "expert contrast"}
     names = {s.name for s in of(op).stated(op, Assumptions())}
-    if every:
-        assert flips.isdisjoint(names) and "boundary avoidance" not in names
-    else:
-        assert flips | {"boundary avoidance"} <= names
+    assert flips.isdisjoint(names) if every else flips <= names
+    assert ("boundary avoidance" in {s.name for s in derive_for(graph, ADAM).stated}) is not every   # a report
 
 
 def test_held_reading_takes_the_held_changes_and_keeps_the_gradients():
@@ -2292,7 +2290,7 @@ def _dense_router() -> Graph:
 
 def _boundary(d) -> dict[str, str]:
     """The boundary statements of ``d`` by name, each with the ops it names ("every" unnamed: it covers them all)."""
-    return {s.name: "every" if s is BOUNDARY_AVOIDANCE else s.statement.split(":")[0]
+    return {s.name: "every" if s in (BOUNDARY_AVOIDANCE, BOUNDARY_AVOIDANCE_REFUTED) else s.statement.split(":")[0]
             for s in d.stated if s.name.startswith("boundary avoidance")}
 
 
@@ -2301,7 +2299,7 @@ BOUNDARY_CASES = {"N=4, k=2": ((4, 2),), "N=3, k=2": ((3, 2),), "dense router": 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
 @pytest.mark.parametrize("case, expected", [
-    ("N=4, k=2", {"boundary avoidance refuted": "routed0"}), ("N=3, k=2", {"boundary avoidance": "every"}),
+    ("N=4, k=2", {"boundary avoidance refuted": "every"}), ("N=3, k=2", {"boundary avoidance": "every"}),
     ("dense router", {"boundary avoidance": "every"}),
     ("mixed", {"boundary avoidance": "routed1", "boundary avoidance refuted": "routed0"})])
 def test_boundary_avoidance_is_refuted_on_a_vanishing_margin_with_two_unselected(case, expected, optimizer):
@@ -2327,4 +2325,47 @@ def test_a_selection_bias_keeps_boundary_avoidance_stated(selection_bias):
     d = derive_for(_stream_router((4, 2), raw=True, selection_bias=selection_bias), ADAM)
     assert {r.op for r, ray in d.regimes().items() if r.diagnostic and ray not in (None, "unknown")} == {"routed0"}
     assert _boundary(d) == ({"boundary avoidance": "every"} if selection_bias
-                            else {"boundary avoidance refuted": "routed0"})
+                            else {"boundary avoidance refuted": "every"})
+
+
+def _aux_router(variant: str) -> Graph:
+    """The vanishing-margin router of `_stream_router` (N = 4, k = 2) with one more gradient path into its ranking:
+    ``"aux"`` an auxiliary loss reading the scores (#177 review: c . scores moves every member's score), ``"shared"``
+    the router weight used once more on its own, ``"dense"`` the router reading a normalised width map of a fixed-size
+    dense input (a Theta(1) Gram across positions, its margin vanishing too) instead of the token stream."""
+    g = Graph()
+    hidden, vocab = g.dim("d_model", width=1), g.dim("vocab")
+    experts = g.dim("experts0", base_size=4, experts=1)
+    x = g.norm(g.linear(g.input("tokens", vocab), hidden, "embed"), "ln")
+    source = (g.norm(g.linear(g.input("features", g.dim("feats"), encoding="dense"), hidden, "W_in"), "ln_in")
+              if variant == "dense" else x)
+    logits = g.linear(source, experts, "W_router0")
+    scores = g.act(logits, "sigmoid", "scores0")
+    routed = g.route(scores, g.grouped(x, experts, hidden, "W_experts0"), experts, g.dim("topk0", base_size=2),
+                     "routed0", normalize=False)
+    g.loss(g.linear(g.norm(routed, "ln_f"), vocab, "unembed"))
+    if variant == "aux":
+        g.loss(g.linear(scores, g.dim("aux"), "W_aux"))
+    if variant == "shared":
+        g.loss(g.linear(g.linear(x, experts, "again", shared="W_router0"), g.dim("aux"), "W_aux"))
+    return g
+
+
+@pytest.mark.parametrize("variant", ["aux", "shared", "dense"])
+def test_boundary_avoidance_stays_stated_where_the_ranking_moves_off_the_route(variant):
+    """task 95's tie needs the unselected members' scores to stay at their vanishing init: the route the only gradient
+    path into its ranking (no other reader of the ranking chain, no other use of its parameter) over inputs whose Gram
+    across positions vanishes. An auxiliary loss on the scores (review of #177: one SGD step leaves a cutoff gap
+    >= 4.7 eta through `torch_ops.route`), a shared router weight or a fixed-size dense input keeps it stated."""
+    d = derive_for(_aux_router(variant), ADAM)
+    assert {r.op for r, ray in d.regimes().items() if r.diagnostic and ray not in (None, "unknown")} == {"routed0"}
+    assert _boundary(d) == {"boundary avoidance": "every"}
+
+
+def test_the_held_reading_keeps_the_derivations_boundary_statements():
+    """`validate.held_reading` merges `evaluate_resolved`'s statements (review of #177): the boundary statement is a
+    report on the final scales, so the held reading keeps the derivation's, per route."""
+    d = derive_for(_stream_router((4, 2), (3, 2)), ADAM)
+    held = held_reading(d)
+    assert held is not d and _boundary(held) == _boundary(d) == {"boundary avoidance": "routed1",
+                                                                 "boundary avoidance refuted": "routed0"}
