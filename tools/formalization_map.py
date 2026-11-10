@@ -627,7 +627,8 @@ ASSUMPTION_DISPOSITIONS = {
                          "non-Gaussian law only for square hidden matrices in NETSOR⊤-form programs (`init_law.stated`); "
                          "vector-like parameters, rectangular matrices, softmax / norm ops and Adam / Muon training are "
                          "not covered; no derived exponent depends on the law"),
-    "probed effective positions": ("diagnostic — finite-size joint-gradient P_eff for the supplied examples, stored "
+    "probed effective positions": ("diagnostic — finite-size joint-gradient covariance P_eff (a sign update's only "
+                                   "for jointly Gaussian coordinates) for the supplied examples, stored "
                                    "on the ops by `frontend._probe_effective_positions`; no rule reads it"),
     "regular map of a constant parameter": ("frontend representation — an elementwise map of a constant-initialised "
                                             "parameter (f, f' finite and nonzero there) is read as that parameter"),
@@ -680,6 +681,8 @@ RESEARCH_AREA_REASONS = {
     "DepthRay": "joint width-depth research verifying the derived depth exponents (tested against derive_for); no rule reads it",
     "Steps": "worked training-step theory, not a shipped rule",
     "Gaussian": "probability infrastructure, not a shipped rule",
+    "StepShare": "special cases of the step-one attainment, damping-floor and rank-window assumptions (P40); no rule reads them",
+    "SignStein": "special cases of the sign-update coherence and noncancellation assumptions (P41); no rule reads them",
     "Programs": "Tensor Programs research semantics, not a shipped rule",
     "ProgramsAS": "almost-sure forms of the Tensor Programs limits, not a shipped rule",
     "AdamNet": "Tensor Programs limits of Adam-trained networks (generic IR), not a shipped rule",
