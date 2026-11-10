@@ -338,27 +338,15 @@ theorem delta_rule_backward_decay_scaling_holds : delta_rule_backward_decay_scal
 
 /-! ### delta_rule_decay_weights -/
 
-theorem delta_rule_decay_weights_identity_holds : delta_rule_decay_weights_identity := by
-  refine ⟨fun T dk dv q k v β t j => ⟨fun decay => DecayWeights.deltaRuleScan_read q k v decay β t j,
-    fun a => DecayWeights.deltaRuleScan_read_scalar q k v a β t j⟩, ?_, ?_, ?_⟩
-  · intro a t ρ h0 h1 h
-    obtain ⟨b1, b2, b3, b4⟩ := DecayWeights.effective_count_bounds h0 h1 h
-    obtain ⟨l1, l2⟩ := DecayWeights.lag_sums_le h0 h1 h
-    exact ⟨b1, b2, b3, b4, l1, l2⟩
-  · intro a t ρ₀ h0 h1 h
-    exact DecayWeights.effective_count_lower h0 h1 h
-  · intro α t h0 h1
-    exact ⟨fun s => by simp, DecayWeights.constant_decay h0 h1 t⟩
+theorem delta_rule_decay_weights_identity_holds : delta_rule_decay_weights_identity :=
+  ⟨fun T dk dv q k v β t j => ⟨fun decay => DecayWeights.deltaRuleScan_read q k v decay β t j,
+    fun a => DecayWeights.deltaRuleScan_read_scalar q k v a β t j⟩,
+    fun _ _ _ h0 h1 h => DecayWeights.weight_sums_le h0 h1 h⟩
 
 theorem delta_rule_decay_weights_scaling_holds : delta_rule_decay_weights_scaling := by
-  intro N g ρ _ h0 h1 h
-  have hpos : 0 < 1 - ρ := by linarith
-  have key : (1 + ρ) / (1 - ρ) ≤ 2 * N ^ g :=
-    calc (1 + ρ) / (1 - ρ) ≤ 2 * (1 / (1 - ρ)) := by
-          rw [← mul_div_assoc, div_le_div_iff_of_pos_right hpos]
-          linarith
-      _ ≤ 2 * N ^ g := by linarith
-  simpa using key
+  intro N g ρ K H₁ H₂ hK h1 h2
+  rw [one_mul]
+  exact ⟨h1.trans hK, h2.trans (h1.trans hK)⟩
 
 /-! ### delta_rule_state_cap -/
 
@@ -366,15 +354,15 @@ theorem delta_rule_state_cap_identity_holds : delta_rule_state_cap_identity :=
   write_erasure_telescope
 
 theorem delta_rule_state_cap_scaling_holds : delta_rule_state_cap_scaling := by
-  intro N g dk b c Q θ₀ hN hdk hθ h1 h2 hg
+  intro N g dk b c Q θ₀ K hdk hθ h1 h2 hg
   have hθc : 0 < b * c := by linarith
   have hgap : 0 < 2 - b * c := by linarith
   have hh : θ₀ ^ 2 ≤ b * c * (2 - b * c) := by nlinarith
   refine ⟨by field_simp, ?_⟩
   rw [one_mul]
-  calc dk / (b * c * (2 - b * c)) ≤ N ^ g / θ₀ ^ 2 :=
+  calc dk / (b * c * (2 - b * c)) ≤ K * N ^ g / θ₀ ^ 2 :=
         div_le_div₀ (by linarith) hg (by positivity) hh
-    _ = 1 / θ₀ ^ 2 * N ^ g := by ring
+    _ = K / θ₀ ^ 2 * N ^ g := by ring
 
 /-! ### shortconv_window -/
 

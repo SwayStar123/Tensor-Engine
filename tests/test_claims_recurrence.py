@@ -137,6 +137,7 @@ def test_memory_sum_reads_the_readout_claim(monkeypatch):
 
 
 def test_decay_horizon_reads_the_decay_weights_claim():
+    """The decay horizon is read from the claim (logged); its value ONE does not depend on the claim's coefficient."""
     from tensor_engine.claims.core import claims_used
     from tensor_engine.primitives.delta_rule import effective_memory
     seq = Mono.of(seq=1)
@@ -357,20 +358,9 @@ def test_decay_weights_are_the_executed_scans_and_obey_their_bounds():
             want = sum(w[s] * beta[0, s] * (q[0, t] @ k[0, s]) * v[0, s] for s in range(t + 1))
             assert torch.allclose(out[t], want, rtol=1e-10, atol=1e-12)
             h1, h2 = sum(w), sum(x * x for x in w)
-            n = h1 * h1 / h2
-            assert 1 <= n <= min(t + 1, (1 + rho) / (1 - rho)) * (1 + 1e-12)
-            assert n <= 2 * min(t + 1, 1 / (1 - rho))
-            assert sum((t - s) * w[s] for s in range(t + 1)) <= rho / (1 - rho) ** 2
-    for alpha, t in ((0.5, 3), (0.9, 25), (0.99, 400)):
-        w = [alpha ** (t - s) for s in range(t + 1)]
-        h1, h2 = sum(w), sum(x * x for x in w)
-        m = min(t + 1, 1 / (1 - alpha))
-        assert math.isclose(h1 * h1 / h2, (1 + alpha) / (1 - alpha) * (1 - alpha ** (t + 1)) / (1 + alpha ** (t + 1)),
-                            rel_tol=1e-9)
-        assert (1 - math.exp(-1)) * m <= h1 * h1 / h2 <= 2 * m
-    alpha, t = 0.9, 400
-    lag = sum((t - s) * alpha ** (t - s) for s in range(t + 1))
-    assert 0.999 * alpha / (1 - alpha) ** 2 <= lag <= alpha / (1 - alpha) ** 2          # (36) is attained: M^2
+            assert h2 <= h1 <= min(t + 1, 1 / (1 - rho))
+    alpha, t = 0.9, 400                                  # a constant decay attains the horizon as t grows
+    assert 0.999 / (1 - alpha) <= sum(alpha ** (t - s) for s in range(t + 1)) <= 1 / (1 - alpha)
 
 
 def test_bounded_decay_identity():

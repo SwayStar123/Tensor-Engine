@@ -1479,14 +1479,15 @@ def _weak_bulk_reads(T, n, p, bulk_rate, runs, gen):
 def test_trained_keys_may_remember_longer_than_the_isotropic_horizon():
     """Keys on p spike axes, rarely in the bulk (anisotropic): the executed read's mean square at T = 64 >> dk / h = 16
     is Lemma 12's closed form b / N M_T(1 - h b / N) (theta = 1: h = 1), within 4 standard errors of the mean (the
-    null: the sample sd of the reads over sqrt(runs)), and below half the isotropic read variance at T from
-    `DeltaRule.predict` (0.42 of it): the memory is longer than the random-key horizon (`EFFECTIVE_MEMORY`)."""
+    null: the sample sd of the reads over sqrt(runs)), whose horizon N / (h b) = 120 exceeds the random-key dk / h = 16
+    (`EFFECTIVE_MEMORY`); the read itself is below half the isotropic read variance at T (`DeltaRule.predict`)."""
     n, p, T, runs, rate = 16, 4, 64, 5000, 0.1
     bulk = n - p
     ratio = 1 - rate / bulk
     exact = rate / bulk * (1 - ratio ** T) / (1 - ratio)
     reads = _weak_bulk_reads(T, n, p, rate, runs, torch.Generator().manual_seed(0))
     assert reads.mean().item() == pytest.approx(exact, abs=4 * reads.std().item() / runs ** 0.5)
+    assert 1 / (1 - ratio) > n               # Lemma 12's horizon 120 against the random-key dk / h = 16
     op, ctx = _delta_op(True, n, T)
     law = {"q": (n ** -0.5, 0.0), "k": (n ** -0.5, 0.0), "v": (1.0, 0.0), "beta": (1.0, 1.0), "decay": (1.0, 1.0)}
 

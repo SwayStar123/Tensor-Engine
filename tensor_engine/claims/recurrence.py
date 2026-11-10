@@ -23,7 +23,7 @@ gate). Every exact fact the delta-rule rules use is one claim:
   and, for pairwise uncorrelated weights (random-sign scores at init), has second moment sum_s v_s^2 E[a_s^2] whatever
   the values' correlation across positions (CLT);
 * `delta_rule_decay_weights`: the read's position weights with erase = false are the decay products w_s = prod a_j on
-  the executed scan; their effective count (sum w)^2 / sum w^2 is at most (1 + rho) / (1 - rho) for a decay in (0, rho];
+  the executed scan; for a decay in [0, rho] their sum is at most min(T, 1 / (1 - rho)) and their squares' sum at most it;
 * `delta_rule_state_cap`: with erasure, the read's squared weights sum to at most C ||q||^2 (C = b^2 c / h at a
   constant write strength b and key norm^2 c, h = b c (2 - b c)) for any keys (write-erasure telescoping): the
   erasure horizon dk / h of the energy;
@@ -409,38 +409,22 @@ DELTA_RULE_BACKWARD_DECAY = Claim(
 # the decay weights w_s = prod_{s<j<=t} a_j of `delta_rule_decay_weights`, written out in its statement
 _DW_H1 = "(∑ s ∈ Finset.range (t + 1), ∏ j ∈ Finset.Ioc s t, a j)"
 _DW_H2 = "(∑ s ∈ Finset.range (t + 1), (∏ j ∈ Finset.Ioc s t, a j) ^ 2)"
-_DW_GAP = "(∀ j, 0 < j → j ≤ t → 0 < a j ∧ a j ≤ ρ)"
-_DW_C1 = "(∑ s ∈ Finset.range (t + 1), α ^ (t - s))"
-_DW_C2 = "(∑ s ∈ Finset.range (t + 1), (α ^ (t - s)) ^ 2)"
-_DW_MIN = "min ((t : ℝ) + 1) (1 / (1 - α))"
 
 DELTA_RULE_DECAY_WEIGHTS = Claim(
     name="delta_rule_decay_weights",
-    used_by=("primitives.delta_rule.effective_memory (the decay horizon: the effective count of a decay certified "
-             "below rho is at most its horizon (1 + rho) / (1 - rho), read as the horizon's scale in the memory's "
-             "min) and, as prose only (no rule computes from it), the memory sum of delta_rule_backward_decay"),
+    used_by=("primitives.delta_rule.effective_memory (the decay horizon: the weights' sum H1, which the aligned memory "
+             "sum reads, and their squares' sum H2, which the independent one reads, are at most the horizon "
+             "1 / (1 - rho), read as its scale in the memory's min; at a fixed gap the horizon is Theta(1) whatever "
+             "the claim's coefficient, so the reading is invariant to it)"),
     statement=("The decay weights of the executed scan with erase = false (`Ops.deltaRuleScan`, scalar decay a_j on "
                "every key channel, write strength beta): the read at t is exactly sum_{s <= t} w_s beta_s v_s[j] "
                "(q_t . k_s) with w_s = prod_{s < j <= t} a_j (a per-channel decay gives each channel's own weights "
-               "inside the key-channel sum). For any a_j in (0, rho], 0 <= rho < 1, with H1 = sum_s w_s and H2 = "
-               "sum_s w_s^2 over the t + 1 positions: H2 <= H1^2 <= (t + 1) H2 (Cauchy-Schwarz) and H1^2 <= "
-               "(1 + rho) / (1 - rho) H2, uniformly in t (the effective count N = H1^2 / H2 is at most min(t + 1, "
-               "(1 + rho) / (1 - rho)), so at most twice min(t + 1, 1 / (1 - rho))); with a floor rho0 <= a_j <= 1, "
-               "N >= (1 - e^-1) min(t + 1, 1 / (1 - rho0)); a constant decay alpha has H1 = (1 - alpha^(t+1)) / "
-               "(1 - alpha), H2 = (1 - alpha^(2(t+1))) / (1 - alpha^2), N = (1 + alpha) / (1 - alpha) (1 - "
-               "alpha^(t+1)) / (1 + alpha^(t+1)) and (1 - e^-1) min(t + 1, 1 / (1 - alpha)) <= N <= 2 min(t + 1, "
-               "1 / (1 - alpha)). The lag-weighted sums are bounded (the gate-tangent sums of the decay gradient): for "
-               "any tangents |tau_j| <= L, sum_s w_s |sum_{s<j<=t} tau_j| <= L rho / (1 - rho)^2, and "
-               "sum_s (t - s) w_s itself is at most rho / (1 - rho)^2, attained as t grows for a constant "
-               "decay: Theta(M^2) with M = 1 / (1 - rho) the horizon, the square that `delta_rule_backward_decay`'s "
-               "2 memory_sum carries (the shipped gate `bounded_decay_forward` has |tau_j| <= |g_min| / 4). "
-               "Exponent reading: with the horizon M = 1 / (1 - rho) of scale N^g the effective count is at most "
-               "(1 + rho) M <= 2 M, scale N^g; at the shipped certificate (`activations.DECAY_FLOAT32_GAP` = 2^-24) "
-               "the horizon constant is about 2^25, so Theta(1) is an exponent statement at a fixed gap and the "
-               "binding bound at realistic lengths is N_eff <= t + 1. The floor bound is weaker than N >= 1 at the "
-               "shipped floor e^-5 (it gives about 0.64). Deterministic; a bound on the weights, not on the read: "
-               "with `delta_rule_readout_moment` it gives the read's second moment O(H2) when the scores are "
-               "uncorrelated; the contraction gap is a hypothesis on the trained decay, not derived."),
+               "inside the key-channel sum). For any a_j in [0, rho], 0 <= rho < 1, H1 = sum_s w_s <= min(t + 1, "
+               "1 / (1 - rho)) and H2 = sum_s w_s^2 <= H1, uniformly in t. Exponent reading: a horizon "
+               "1 / (1 - rho) <= K N^g bounds H1 and H2 by K N^g; at the shipped certificate "
+               "(`activations.DECAY_FLOAT32_GAP` = 2^-24) K is about 2^24, so Theta(1) is an exponent statement and "
+               "the binding bound at realistic lengths is t + 1. Deterministic; the contraction gap is a hypothesis "
+               "on the trained decay, not derived."),
     terms=((("horizon", F(1)),),),
     lean_identity="""
 (∀ (T dk dv : ℕ) (q k : Fin T → Fin dk → ℝ) (v : Fin T → Fin dv → ℝ) (β : Fin T → ℝ) (t : Fin T) (j : Fin dv),
@@ -450,28 +434,12 @@ DELTA_RULE_DECAY_WEIGHTS = Claim(
   (∀ a : ℕ → ℝ,
     Ops.deltaRuleScan false q k v (fun p _ => a p.val) β t j
       = ∑ s ∈ Finset.Iic t, (∏ n ∈ Finset.Ioc s.val t.val, a n) * (β s * v s j * ∑ i, q t i * k s i))) ∧
-(∀ (a : ℕ → ℝ) (t : ℕ) (ρ : ℝ), 0 ≤ ρ → ρ < 1 → """ + _DW_GAP + """ →
-  """ + _DW_H2 + """ ≤ """ + _DW_H1 + """ ^ 2 ∧
-  """ + _DW_H1 + """ ^ 2 ≤ ((t : ℝ) + 1) * """ + _DW_H2 + """ ∧
-  """ + _DW_H1 + """ ^ 2 ≤ """ + _DW_H2 + """ * ((1 + ρ) / (1 - ρ)) ∧
-  """ + _DW_H1 + """ ^ 2 ≤ 2 * min ((t : ℝ) + 1) (1 / (1 - ρ)) * """ + _DW_H2 + """ ∧
-  (∑ s ∈ Finset.range (t + 1), ((t - s : ℕ) : ℝ) * ∏ j ∈ Finset.Ioc s t, a j) ≤ ρ / (1 - ρ) ^ 2 ∧
-  ∀ (L : ℝ) (τ : ℕ → ℝ), (∀ j, |τ j| ≤ L) →
-    (∑ s ∈ Finset.range (t + 1), (∏ j ∈ Finset.Ioc s t, a j) * |∑ j ∈ Finset.Ioc s t, τ j|)
-      ≤ L * (ρ / (1 - ρ) ^ 2)) ∧
-(∀ (a : ℕ → ℝ) (t : ℕ) (ρ₀ : ℝ), 0 < ρ₀ → ρ₀ < 1 → (∀ j, 0 < j → j ≤ t → ρ₀ ≤ a j ∧ a j ≤ 1) →
-  (1 - Real.exp (-1)) * min ((t : ℝ) + 1) (1 / (1 - ρ₀)) * """ + _DW_H2 + """ ≤ """ + _DW_H1 + """ ^ 2) ∧
-(∀ (α : ℝ) (t : ℕ), 0 < α → α < 1 →
-  (∀ s, ∏ n ∈ Finset.Ioc s t, α = α ^ (t - s)) ∧
-  """ + _DW_C1 + """ = (1 - α ^ (t + 1)) / (1 - α) ∧
-  """ + _DW_C2 + """ = (1 - (α ^ (t + 1)) ^ 2) / (1 - α ^ 2) ∧
-  """ + _DW_C1 + """ ^ 2 / """ + _DW_C2 + """ = (1 + α) / (1 - α) * ((1 - α ^ (t + 1)) / (1 + α ^ (t + 1))) ∧
-  (1 - Real.exp (-1)) * """ + _DW_MIN + """ ≤ """ + _DW_C1 + """ ^ 2 / """ + _DW_C2 + """ ∧
-  """ + _DW_C1 + """ ^ 2 / """ + _DW_C2 + """ ≤ 2 * """ + _DW_MIN + """)
+(∀ (a : ℕ → ℝ) (t : ℕ) (ρ : ℝ), 0 ≤ ρ → ρ < 1 → (∀ j, 0 < j → j ≤ t → 0 ≤ a j ∧ a j ≤ ρ) →
+  """ + _DW_H1 + """ ≤ (t : ℝ) + 1 ∧ """ + _DW_H1 + """ ≤ 1 / (1 - ρ) ∧ """ + _DW_H2 + """ ≤ """ + _DW_H1 + """)
 """,
     lean_scaling="""
-∀ (N g ρ : ℝ), 0 < N → 0 ≤ ρ → ρ < 1 → 1 / (1 - ρ) ≤ N ^ g →
-  (1 + ρ) / (1 - ρ) ≤ 2 * N ^ ({c0_horizon} * g)
+∀ (N g ρ K H₁ H₂ : ℝ), 1 / (1 - ρ) ≤ K * N ^ g → H₁ ≤ 1 / (1 - ρ) → H₂ ≤ H₁ →
+  H₁ ≤ K * N ^ ({c0_horizon} * g) ∧ H₂ ≤ K * N ^ ({c0_horizon} * g)
 """,
 )
 
@@ -520,9 +488,9 @@ _WE_SQUARES = "∑ s : Fin T, (if s ≤ t then (β s * " + _WE_X + ") ^ 2 else 0
 DELTA_RULE_STATE_CAP = Claim(
     name="delta_rule_state_cap",
     used_by=("primitives.delta_rule.effective_memory (the erasure horizon: the read's squared weights at a constant "
-             "write strength b and key norm^2 c are at most dk / h one random-key position's b^2 c ||q||^2 / dk, for "
-             "any keys and uniformly in T, read as the horizon's scale dk in the memory's min; an energy horizon, "
-             "no aligned count)"),
+             "write strength b and key norm^2 c are at most dk / h times one random-key position's b^2 c ||q||^2 / "
+             "dk, for any keys and uniformly in T, read as the horizon's scale dk in the memory's min; an energy "
+             "horizon, no aligned count)"),
     statement=("Write-erasure telescoping of the executed erasing scan (`Ops.deltaRuleScan` with erase = true, decay "
                "first then erasure, A_s x = alpha_s (.) x - beta_s k_s (k_s . (alpha_s (.) x))), for any keys, "
                "queries, values, write strengths and decay, with the transition products Phi (Phi(t, t) = id, "
@@ -546,8 +514,8 @@ DELTA_RULE_STATE_CAP = Claim(
                "values) are not covered, and value orthogonality fails at init wherever the input Gram across "
                "positions is Theta(1) (`UNCORRELATED_SCORES`); keys that read the values (k = sign(v)) are not "
                "covered and can exceed the cap. Exponent reading: the cap is dk / h times one random-key position's "
-               "b^2 c ||q||^2 / dk, and dk / h <= dk / theta0^2 for b c in [theta0, 2 - theta0]: the energy horizon "
-               "has dk's scale."),
+               "b^2 c ||q||^2 / dk, and dk <= K N^g gives dk / h <= (K / theta0^2) N^g for b c in [theta0, "
+               "2 - theta0]: the energy horizon has dk's scale."),
     terms=((("key", F(1)),),),
     lean_identity="""
 ∀ {T n m : ℕ} (q k : Fin T → Fin n → ℝ) (v : Fin T → Fin m → ℝ) (α : Fin T → Fin n → ℝ) (β : Fin T → ℝ)
@@ -573,9 +541,9 @@ DELTA_RULE_STATE_CAP = Claim(
         ∫ ω, (Ops.deltaRuleScan true q k (fun s i => V s i ω) α β t j) ^ 2 ≤ ν2 * (C * ∑ i, q t i ^ 2)))
 """,
     lean_scaling="""
-∀ (N g dk b c Q θ₀ : ℝ), 0 < N → 0 < dk → 0 < θ₀ → θ₀ ≤ b * c → b * c ≤ 2 - θ₀ → dk ≤ N ^ g →
+∀ (N g dk b c Q θ₀ K : ℝ), 0 < dk → 0 < θ₀ → θ₀ ≤ b * c → b * c ≤ 2 - θ₀ → dk ≤ K * N ^ g →
   b ^ 2 * c / (b * c * (2 - b * c)) * Q = dk / (b * c * (2 - b * c)) * (b ^ 2 * c * Q / dk) ∧
-  dk / (b * c * (2 - b * c)) ≤ 1 / θ₀ ^ 2 * N ^ ({c0_key} * g)
+  dk / (b * c * (2 - b * c)) ≤ K / θ₀ ^ 2 * N ^ ({c0_key} * g)
 """,
 )
 
