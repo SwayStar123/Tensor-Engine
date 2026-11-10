@@ -1,7 +1,7 @@
 """Reach of every stated assumption over the derivation grid and the community corpus: the models and rules resting
 on it, its ladder rung and its status, and the obligations the engine decided itself (`Derivation.decided`). The
-headline is the count still unchecked: every status but a confirmed check or a declared irreducible fact, plus each
-failed decision; computed, never hand-kept. No check runs at this head, so a declared check is unmeasured. A coefficient
+headline is the count still unchecked: every status but irreducible, plus each failed decision; computed, never
+hand-kept. No check runs at this head, so a declared check is unmeasured. A coefficient
 whose capture obligation is undetermined does not rest on that obligation's premises (`Capture.stated`, as
 `derivation_rests_on` exports); it is reported undetermined instead.
 
@@ -27,12 +27,9 @@ from tests.derivation_grid import RULE_SETTINGS, derivation_cases, rank_cases  #
 from tools.formalization_map import PREFIX_MARK, stated_sites  # noqa: E402
 
 RUNGS = tuple(Rung)
-STATUSES = ("stated", "referenced", "checked", "irreducible", "refuted", "unmeasured", "partial")
-DISCHARGED = ("checked", "irreducible")     # a confirmed check, a declared fact: the only statuses not unchecked
+STATUSES = ("stated", "referenced", "unmeasured", "irreducible")     # `describe`: no check runs, so none confirms
+DISCHARGED = ("irreducible",)       # the statuses not counted unchecked
 COLUMNS = ("assumptions", *STATUSES, *(d.value for d in Decision), "unchecked")     # `counts`, per model and in total
-# a dump from before statuses: evidence that confirms nothing counts unchecked (rung, status)
-LEGACY = {"proved": ("referenced", "referenced"), "checked": ("checked", "unmeasured"),
-          "irreducible": ("stated", "stated")}
 
 
 @cache
@@ -97,17 +94,6 @@ def assess(derivation, rules_list) -> dict:
     """What ``derivation`` and its rules rest on (`describe`), and the obligations it decided."""
     return {"stated": describe(rests_on(derivation, rules_list)),
             "decided": [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason} for o in derivation.decided]}
-
-
-def normalized(data: dict) -> dict:
-    """A model's data in the current shape; a legacy one (assumptions only, maybe without statuses) per `LEGACY`."""
-    if set(data) == {"stated", "decided"} and isinstance(data["decided"], list):
-        return data
-    stated = {}
-    for name, a in data.items():
-        rung, status = LEGACY.get(a["rung"], (a["rung"], a["rung"])) if "status" not in a else (a["rung"], a["status"])
-        stated[name] = {**a, "rung": rung, "status": status}
-    return {"stated": stated, "decided": []}
 
 
 @cache
@@ -214,7 +200,6 @@ def report(dump: dict[str, dict], golden_only: bool) -> str:
 
 
 def compare(before: dict[str, dict], after: dict[str, dict]) -> str:
-    before, after = ({m: normalized(d) for m, d in dump.items()} for dump in (before, after))
     out = ["# Before / after", ""]
     h0, h1 = headline(before), headline(after)
     out += _table(["headline", "before", "after"], [[k, f"{h0[k]:.2f}" if k.startswith("mean") else h0[k],
@@ -238,6 +223,7 @@ def main(argv=None) -> None:
     parser.add_argument("--json", type=Path, help="write the per-model data here")
     parser.add_argument("--compare", type=Path, help="print a before/after table against this earlier --json file")
     args = parser.parse_args(argv)
+    inventory()  # forked workers inherit the scan; spawned ones each repeat it once
     labels = models(args.golden_only)
     with ProcessPoolExecutor(args.jobs) as pool:
         dump = dict(pool.map(analyse, heaviest_first(labels)))

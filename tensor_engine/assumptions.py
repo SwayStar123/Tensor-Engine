@@ -9,7 +9,7 @@ selecting another branch.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import MISSING, dataclass, field, fields, is_dataclass, replace
 from enum import StrEnum
 from fractions import Fraction
 from statistics import NormalDist
@@ -158,36 +158,68 @@ def structure(value) -> Structure | Beta:
 
 
 class Rung(Choice):
-    """How far a stated assumption is discharged (`Stated.rung`). A proof reference does not discharge it: no check
-    decides that a claim's setting covers the use."""
+    """The evidence a stated assumption carries (`Stated.rung`)."""
     STATED = "stated"               # taken on trust
-    REFERENCED = "referenced"       # claims prove it in a setting not checked to cover the use (`Stated.references`)
-    CHECKED = "checked"             # a `validate` check reads it per model; only its confirmation discharges it
-    IRREDUCIBLE = "irreducible"     # a declared fact of the user's data or choice (`Irreducible`)
+    REFERENCED = "referenced"       # claims prove it; their setting is not checked to cover the use: unchecked
+    CHECKED = "checked"             # a `validate` check reads it; only a confirmation discharges it
+    IRREDUCIBLE = "irreducible"     # rests on a supplied user input (`Irreducible`)
 
 
 class Declared(Choice):
-    """What a declaration an irreducible assumption rests on fixes: a fact no rung can reach from the graph."""
-    DATA = "data"                       # a law, range or statistic of the user's data, declared by the user
-    HYPERPARAMETER = "hyperparameter"   # a training hyperparameter the user chose
-    DESCRIPTOR = "descriptor"           # a field of an optimizer or primitive descriptor the user declared
+    """What the user-input type an irreducible assumption rests on declares (`declaring_types`)."""
+    DATA = "data"                   # the data's laws (`DataLaw`)
+    MODELLING = "modelling"         # a modelling choice (`Assumptions`)
+    DESCRIPTOR = "descriptor"       # an optimizer transform's field (`calculus.Transform`)
+
+
+def declaring_types() -> dict[type, Declared]:
+    """The closed registry of user-input types an irreducible mark can rest on, with the kind each declares."""
+    from .calculus import Transform
+    return {DataLaw: Declared.DATA, Assumptions: Declared.MODELLING, Transform: Declared.DESCRIPTOR}
 
 
 @dataclass(frozen=True)
 class Irreducible:
-    """The supplied declaration an irreducible assumption rests on: its ``kind`` and where it is supplied."""
-    kind: Declared
-    declaration: str
+    """The user-input field an irreducible assumption rests on: a field ``attribute`` of ``owner``, a dataclass in
+    `declaring_types`. Built by `of` from the supplied input."""
+    owner: type
+    attribute: str
 
     def __post_init__(self):
-        object.__setattr__(self, "kind", _parse(self.kind, Declared, False, "irreducible kind"))
-        if not self.declaration:
-            raise ValueError("an irreducible assumption names the declaration it rests on")
+        if not (isinstance(self.owner, type) and any(issubclass(self.owner, t) for t in declaring_types())
+                and is_dataclass(self.owner) and self.attribute in {f.name for f in fields(self.owner)}):
+            raise ValueError(f"{self.owner!r}.{self.attribute}: not a field of a user-input type (`declaring_types`)")
+
+    @property
+    def kind(self) -> Declared:
+        return next(kind for t, kind in declaring_types().items() if issubclass(self.owner, t))
+
+    @property
+    def declaration(self) -> str:
+        return f"{self.owner.__qualname__}.{self.attribute}"
 
     @classmethod
-    def of(cls, kind: Declared, declaration: str, value) -> "Irreducible | None":
-        """The mark when ``value`` (the declaration's supplied value) is supplied; None when it is not."""
-        return None if value is None else cls(kind, declaration)
+    def of(cls, source, attribute: str) -> "Irreducible | None":
+        """The mark resting on ``source.attribute``; None when it is not supplied (None or its field's default)."""
+        mark = cls(type(source), attribute)
+        spec = next(f for f in fields(source) if f.name == attribute)
+        default = (spec.default if spec.default is not MISSING else
+                   spec.default_factory() if spec.default_factory is not MISSING else MISSING)
+        value = getattr(source, attribute)
+        return None if value is None or (default is not MISSING and value == default) else mark
+
+    @classmethod
+    def named(cls, declaration: str) -> "Irreducible":
+        """The mark `declaration` names ("Owner.attribute", the owner a registered type or a subclass)."""
+        owner, _, attribute = declaration.rpartition(".")
+        types, found = list(declaring_types()), []
+        while types:
+            t = types.pop()
+            found += [t] if t.__qualname__ == owner else []
+            types += t.__subclasses__()
+        if len(set(found)) != 1:
+            raise ValueError(f"{declaration!r}: names no single user-input type (`declaring_types`)")
+        return cls(found[0], attribute)
 
 
 @dataclass(frozen=True)
@@ -206,10 +238,8 @@ class Stated:
     step (a first step with one use) is larger by that rank's square root (`bounds`); declared on the assumption, not
     derived; not part of its identity.
 
-    Evidence (`rung`, which raises on a reference that fails its condition): ``references``: claims declaring that they
-    prove it (it is in their `Claim.discharges`, never among their `Claim.premises`). ``check``: the `validate`
-    function that reads it on the user's module (its ``checks`` attribute lists this name). ``irreducible``: the
-    supplied declaration it rests on; never a premise of a claim's reading, which a check can reach."""
+    Evidence (`rung` validates it): ``references``: claims listing it in `Claim.discharges`. ``check``: a `validate`
+    function listing it in ``checks``. ``irreducible``: the user input it rests on; never a claim's premise."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()

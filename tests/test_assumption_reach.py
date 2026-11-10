@@ -6,7 +6,8 @@ from functools import cache
 import pytest
 
 from tensor_engine import derive_for, parameterize, validate
-from tensor_engine.assumptions import NORM_EPS_DOMINANCE, Decided, Declared, Irreducible, Decision, Rung, Stated
+from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, NORM_EPS_DOMINANCE, Assumptions, DataLaw, Decided, Decision,
+                                       Declared, Irreducible, Rung, Stated)
 from tensor_engine.claims import CLAIMS
 from tensor_engine.claims.norm import RMS_NORM_OUTPUT
 from tests.derivation_grid import (ASSUMPTIONS, GRAPHS, OPTIMIZERS, RULE_SETTINGS, derivation_cases,
@@ -164,7 +165,7 @@ def test_a_declared_check_still_counts_unchecked_at_this_head(monkeypatch):
 
 
 def _declared():
-    return Irreducible(Declared.DATA, "Assumptions.broadcast_means")
+    return Irreducible.of(DataLaw(tokens=(0.5, 0.5)), "tokens")
 
 
 def test_one_irreducible_assumption_moves_exactly_that_one():
@@ -195,15 +196,26 @@ def test_a_premise_of_a_claims_reading_is_not_irreducible():
         reach.describe({marked.name: (marked, [])})
 
 
-def test_an_irreducible_mark_needs_a_supplied_declaration():
-    assert Irreducible.of(Declared.DATA, "Assumptions.broadcast_means", None) is None
-    assert Irreducible.of(Declared.DATA, "Assumptions.broadcast_means", {"x": 0}) == _declared()
-    with pytest.raises(ValueError, match="declaration"):
-        Irreducible(Declared.DATA, "")
-    with pytest.raises(ValueError, match="kind"):
-        Irreducible("a fact about the data", "Assumptions.broadcast_means")
+def test_an_irreducible_mark_rests_on_a_supplied_user_input_field():
+    mark = _declared()
+    assert (mark.owner, mark.attribute, mark.kind, mark.declaration) == (DataLaw, "tokens", Declared.DATA,
+                                                                       "DataLaw.tokens")
+    assert Irreducible.of(DataLaw(), "tokens") is None                  # not supplied: None
+    assert Irreducible.of(Assumptions(), "broadcast_means") is None     # at its default: not supplied
+    assert Irreducible.named("DataLaw.tokens") == mark
+    for owner, attribute in ((DataLaw, "no such field"), (Stated, "statement"), ("DataLaw", "tokens")):
+        with pytest.raises(ValueError, match="user-input"):
+            Irreducible(owner, attribute)
+    with pytest.raises(ValueError, match="user-input"):
+        Irreducible.named("a fact about the data")
 
 
+def test_a_mathematical_assumption_cannot_be_marked_without_a_supplied_field():
+    with pytest.raises(TypeError, match="Irreducible"):
+        replace(DECAY_EQUILIBRIUM, irreducible="the decay is at its equilibrium")
+    with pytest.raises(ValueError, match="user-input"):
+        replace(DECAY_EQUILIBRIUM, irreducible=Irreducible(DataLaw, "decay equilibrium"))
+    assert replace(DECAY_EQUILIBRIUM, irreducible=Irreducible.of(DataLaw(), "tokens")).rung is Rung.STATED
 def test_decided_obligations_are_counted_and_a_failed_one_is_unchecked():
     d, rules_list = derived("attn_plain", "adam")
     found = reach.rests_on(d, rules_list)
@@ -216,14 +228,6 @@ def test_decided_obligations_are_counted_and_a_failed_one_is_unchecked():
     counts = reach.counts(data)
     assert (counts["derived"], counts["bounded"], counts["failed"]) == (1, 1, 1)
     assert reach.unchecked(data) == reach.unchecked(plain) + 1
-
-
-def test_compare_counts_legacy_evidence_without_confirmation_as_unchecked():
-    legacy = {"m": {f"a {rung}": {"rung": rung, "family": "x", "params": []}
-                    for rung in ("stated", "proved", "checked", "irreducible")}}
-    assert reach.unchecked(reach.normalized(legacy["m"])) == 4
-    out = reach.compare(legacy, {"m": {"stated": {}, "decided": []}})
-    assert "| m | 4 | 0 |" in out
 
 
 def test_every_family_reported_is_in_the_inventory():
@@ -247,7 +251,7 @@ def test_prefix_instances_resolve_to_their_longest_family(monkeypatch):
 def test_compare_reports_the_difference_of_two_dumps():
     dumps = [reach.analyse(f"grid:{label}")[1] for label in LABELS[:2]]
     before = {"m": dumps[0], "gone": dumps[1]}
-    after = {"m": {"stated": {name: dict(a, status="checked") for name, a in dumps[0]["stated"].items()},
+    after = {"m": {"stated": {name: dict(a, status="irreducible") for name, a in dumps[0]["stated"].items()},
                    "decided": []}, "new": dumps[1]}
     text = reach.compare(before, after)
     assert f"| m | {reach.unchecked(before['m'])} | {reach.unchecked(after['m'])} |" in text
@@ -299,7 +303,8 @@ def test_every_inventory_family_has_a_row_and_unexercised_ones_are_marked():
 
 
 def test_compare_reports_a_family_removed_from_the_inventory():
-    dump = {"m": {"gone assumption": {"rung": "stated", "family": "gone assumption", "params": ["w"]}}}
-    other = {"m": {}}
+    gone = {"rung": "stated", "status": "stated", "family": "gone assumption", "params": ["w"]}
+    dump = {"m": {"stated": {"gone assumption": gone}, "decided": []}}
+    other = {"m": {"stated": {}, "decided": []}}
     out = reach.compare(dump, other)
     assert "| gone assumption (removed from the inventory) | 1 | - |" in out

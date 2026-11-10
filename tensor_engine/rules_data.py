@@ -60,8 +60,8 @@ def _expression(value: Mono | Envelope) -> dict:
 
 
 def _stated(item: Stated) -> dict:
-    irreducible = item.irreducible and {"kind": item.irreducible.kind.value,
-                                        "declaration": item.irreducible.declaration}
+    irreducible = item.irreducible and {"declaration": item.irreducible.declaration,
+                                        "kind": item.irreducible.kind.value}
     return {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
             "special_cases": list(item.special_cases), "references": list(item.references), "check": item.check,
             "irreducible": irreducible}
@@ -78,9 +78,13 @@ def _load_stated(item, where: str) -> Stated:
                          "lists consequence, special_cases and references, and irreducible")
     irreducible = item["irreducible"]
     if irreducible is not None:
-        if not isinstance(irreducible, Mapping) or set(irreducible) != {"kind", "declaration"}:
-            raise ValueError(f"{where}.irreducible: expected null or {{kind, declaration}}")
-        irreducible = Irreducible(irreducible["kind"], irreducible["declaration"])
+        if not isinstance(irreducible, Mapping) or set(irreducible) != {"declaration", "kind"}:
+            raise ValueError(f"{where}.irreducible: expected null or {{declaration, kind}}")
+        mark = Irreducible.named(irreducible["declaration"])
+        if mark.kind != irreducible["kind"]:
+            raise ValueError(f"{where}.irreducible: {mark.declaration} declares {mark.kind}, "
+                             f"not {irreducible['kind']!r}")
+        irreducible = mark
     return Stated(item["name"], item["statement"], tuple(item["consequence"]), tuple(item["special_cases"]),
                   references=tuple(item["references"]), check=item["check"], irreducible=irreducible)
 
