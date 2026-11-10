@@ -275,3 +275,229 @@ def test_a_sliced_step_read_slice_by_slice_states_the_band_it_reads():
         geometry = d.params[name].geometry
         assert MUON.transform_for(d.graph.params[name], geometry).capture_entailed(geometry), name
         assert all(n in {s.name for s in d.param_stated[name]} for n in ENTAILED), name
+
+
+# ----- break-it 3: conv members, stacked experts, slow memory, eps = 0, scans -----------------------------------
+
+def _tagged(monkeypatch):
+    """The shipped quintic's output per `EngineOptimizer` group name (one entry per member matrix)."""
+    calls, quintic, step_matrix, tag = {}, newton_schulz.orthogonalise, EngineOptimizer._step_matrix, [None]
+
+    def record(x, *args, **kwargs):
+        out = quintic(x, *args, **kwargs)
+        calls.setdefault(tag[0], []).append(out.detach().double())
+        return out
+
+    def tagged(self, group, *args):
+        tag[0] = group["name"]
+        return step_matrix(self, group, *args)
+
+    monkeypatch.setattr(newton_schulz, "orthogonalise", record)
+    monkeypatch.setattr(EngineOptimizer, "_step_matrix", tagged)
+    return calls
+
+
+def _bounded(o, c, name):
+    """||O||_F^2 <= (121/100)^2 min(m, n) (claim muon_frobenius_bound (a)) and ||O||_F^2 >= ||O||_op^2 >= kappa_in."""
+    frobenius, operator = o.square().sum().item(), torch.linalg.matrix_norm(o, ord=2).item() ** 2
+    assert frobenius <= HI ** 2 * min(o.shape), name
+    assert frobenius >= operator or frobenius == pytest.approx(operator, rel=1e-12), name      # equal at rank one
+    if c is not None:
+        assert operator >= (torch.trace(o @ c @ o.T) / torch.trace(c)).item(), name
+
+
+def _member_shape(param, size):
+    """A member's (fan_out, fan_in) at the dim sizes ``size`` (dim name -> size)."""
+    import math
+    return tuple(math.prod(size(dim.name) for dim in dims) for dims in (param.out_dims, param.in_dims))
+
+
+class _ConvNet(torch.nn.Module):
+    """A fixed-fan-in stem, depthwise and four-channel-group convs (fixed fans per member), a full conv (both fans
+    grow) and a fixed-fan_out conv into a head."""
+
+    def __init__(self, width):
+        super().__init__()
+        conv = lambda c_in, c_out, k, groups=1: torch.nn.Conv2d(c_in, c_out, k, padding=k // 2, groups=groups,  # noqa: E731
+                                                                bias=False)
+        self.stem, self.dw, self.g4 = conv(3, width, 3), conv(width, width, 3, width), conv(width, width, 3, width // 4)
+        self.mid, self.fix, self.head = conv(width, width, 3), conv(width, 4, 5), torch.nn.Linear(4, 10, bias=False)
+
+    def forward(self, x):
+        for layer in (self.stem, self.dw, self.g4, self.mid):
+            x = torch.relu(layer(x))
+        return self.head(self.fix(x).mean((2, 3)))
+
+
+def test_conv_members_execute_a_fixed_min_dimension_where_the_guard_drops(monkeypatch):
+    """Convs (grouped, depthwise, kernel-wide fan-in): each executed member matrix is (fan_out, fan_in) of the geometry,
+    so where a stored fan is fixed its min(m, n) stays fixed and ||O||_F^2 lies between kappa_in (unfolded inputs) and
+    the bound at every width."""
+    import math
+
+    from tensor_engine import trace
+    traced = trace(_ConvNet, lambda m: (torch.randn(2, 3, 6, 6),), (8, 16), {"x": "BCHW"})
+    d, stated = _stated(traced.graph, MUON)
+    geometry = param_geometry(traced.graph)
+    dropped = {n for n, g in geometry.items() if not g.vector and not any(s in stated[n] for s in ENTAILED)}
+    assert dropped == {f"{n}.weight" for n in ("stem", "dw", "g4", "fix", "head")}
+    rules = parameterize(d, MUON)
+    for width in (16, 64):
+        ratios = {"width": width / traced.bases["width"]}
+        torch.manual_seed(0)
+        model = _ConvNet(width)
+        traced.init_(model, rules, {"width": width})
+        inputs = {}
+        for n in ("stem", "dw", "g4", "fix"):
+            getattr(model, n).register_forward_hook(lambda m, i, o, n=n: inputs.__setitem__(n, i[0].detach()))
+        optimizer = EngineOptimizer(traced.param_groups(model, rules, {"width": width}, 0.02, 1e-8, optimizer=MUON,
+                                                        base_betas=(0.9, 0.99)))
+        calls = _tagged(monkeypatch)
+        for _ in range(2):
+            optimizer.zero_grad()
+            model(torch.randn(8, 3, 6, 6)).pow(2).mean().backward()
+            optimizer.step()
+        size = lambda dim: round(traced.base_sizes[dim] * traced.graph.dims[dim].size.value(ratios))  # noqa: E731
+        for name in dropped:
+            param, conv = traced.graph.params[name], getattr(model, name.split(".")[0])
+            outs = calls[name]
+            assert len(outs) == 2 * math.prod(size(dim.name) for dim in param.group_dims), name
+            assert {tuple(o.shape) for o in outs} == {_member_shape(param, size)}, name
+            fixed = [base for base, fan in ((geometry[name].base_fan_out, param.fan_out),
+                                            (geometry[name].base_fan_in, param.fan_in)) if fan == ONE]
+            assert min(outs[0].shape) <= min(fixed), name       # rank(O) <= the fixed fan at every width
+            for member, o in enumerate(outs[-len(outs) // 2:]):
+                c = None
+                if isinstance(conv, torch.nn.Conv2d):
+                    per = conv.in_channels // conv.groups
+                    x = inputs[name.split(".")[0]][:, member * per:(member + 1) * per]
+                    flat = torch.nn.functional.unfold(x, conv.kernel_size, padding=conv.padding).transpose(1, 2)
+                    flat = flat.reshape(-1, o.shape[1]).double()
+                    c = flat.T @ flat
+                _bounded(o, c, name)
+
+
+def _fixed_ff_moe():
+    """Top-2 of a growing stack of experts whose hidden size is fixed: each member's fan_out (up) / fan_in (down) is."""
+    from tensor_engine import Graph
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    experts, ff, top = g.dim("experts", base_size=4, width=1), g.dim("ff", base_size=8), g.dim("topk", base_size=2)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    x = g.norm(h, "ln")
+    scores = g.act(g.linear(x, experts, "gate"), "sigmoid", "scores")
+    hidden = g.act(g.grouped(x, experts, ff, "expert_up"), "relu", "expert_hidden")
+    routed = g.route(scores, g.grouped(hidden, experts, d, "expert_down"), experts, top, "routed")
+    g.loss(g.linear(g.norm(g.add(h, routed, "res"), "ln_f"), vocab, "head"))
+    return g
+
+
+def test_stacked_experts_orthogonalise_each_member_at_its_fixed_fan(monkeypatch):
+    """Experts growing with width at a fixed hidden size: the guard drops at both stacks (member fans), each member is
+    its own executed (fan_out, fan_in) matrix, and ||O||_F^2 per member lies between kappa_in on the positions routed
+    to it and the bound; a member with no routed position is what `ROUTED_SELECTION` (stated) excludes."""
+    from tensor_engine.assumptions import ROUTED_SELECTION
+    graph = _fixed_ff_moe()
+    d, stated = _stated(graph, MUON)
+    for name in ("expert_up", "expert_down"):
+        assert not any(s in stated[name] for s in ENTAILED) and ROUTED_SELECTION.name in stated[name], name
+    base = {"vocab": 32, "d_model": 16, "experts": 4, "ff": 8, "topk": 2}
+    for width in (1, 8):
+        torch.manual_seed(0)
+        model = GraphModel(graph, d, parameterize(d, MUON), Shape(base, {"width": width}, {}))
+        optimizer = EngineOptimizer(param_groups(model, 0.01, 1e-8, optimizer=MUON, base_betas=(0.9, 0.99)))
+        calls = _tagged(monkeypatch)
+        optimizer.zero_grad()
+        (y,), tensors = model(torch.randint(0, 32, (16, 8)), record=True, retain_grad=True)
+        y.pow(2).mean().backward()
+        optimizer.step()
+        members = base["experts"] * width
+        for name, x_name in (("expert_up", "ln"), ("expert_down", "expert_hidden")):
+            op = next(op for op in graph.ops if op.param is graph.params[name])
+            x, out = tensors[x_name][0], tensors[op.output.name][0]
+            outs = calls[f"{name}__0"]
+            size = lambda dim: model.shape.size(graph, dim)  # noqa: E731
+            assert len(outs) == members and {tuple(o.shape) for o in outs} == {_member_shape(graph.params[name], size)}
+            assert min(outs[0].shape) <= base["ff"]
+            axis = out.dim() - 2
+            for member, o in enumerate(outs):
+                routed = out.grad.select(axis, member).abs().sum(-1).reshape(-1) > 0
+                xs = (x.select(axis, member) if op.attrs["batched"] else x).reshape(len(routed), -1)[routed].double()
+                _bounded(o, xs.T @ xs if routed.any() else None, name)
+
+
+@pytest.mark.parametrize("label, optimizer, eps, durations", [
+    ("slow memory", Chain(Orthogonal(memory_class="slow"), "muon_slow"), None, (1, 64)),
+    ("eps = 0", MUON, 0.0, (1,)),
+])
+def test_slow_memory_and_zero_eps_keep_the_fixed_fan_reading(monkeypatch, label, optimizer, eps, durations):
+    """Slow memory (beta1 on the duration clock, two durations) and an undamped Newton-Schulz normalisation (``eps``
+    on the Muon groups; the bias groups' Adam keeps its own, which eps = 0 turns into 0 / 0 at a dead unit) leave the
+    guard as it is and the fixed-fan readout's executed ||O||_F^2 between kappa_in and the bound, at two widths."""
+    from tensor_engine.sde import TrainingScale
+    graph = GRAPHS["mlp2_relu"]()
+    d, stated = _stated(graph, optimizer)
+    assert not any(s in stated["W_out"] for s in ENTAILED) and all(s in stated["W_h1"] for s in ENTAILED), label
+    rules = parameterize(d, optimizer, training=TrainingScale.weak_force() if len(durations) > 1 else None)
+    for width in (1, 8):
+        for duration in durations:
+            torch.manual_seed(0)
+            model = GraphModel(graph, d, rules, Shape({"in": 8, "hidden": 32, "out": 4},
+                                                      {"width": width, "tokens": duration, "batch": 1}, {}))
+            groups = param_groups(model, 0.01, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99))
+            for group in groups:
+                if eps is not None and group["direction"] == "muon":
+                    group["eps"] = eps
+            optimizer_ = EngineOptimizer(groups)
+            calls = _tagged(monkeypatch)
+            for _ in range(20):
+                optimizer_.zero_grad()
+                (y,), tensors = model(None, record=True, inputs={"x": torch.randn(32, 1, 8)})
+                y.pow(2).mean().backward()
+                optimizer_.step()
+            op = next(op for op in graph.ops if op.param is graph.params["W_out"])
+            x = tensors[op.inputs[0].name][0].detach().reshape(-1, 32 * width).double()
+            (o,) = calls["W_out__0"][-1:]
+            assert tuple(o.shape) == _member_shape(graph.params["W_out"], lambda dim: model.shape.size(graph, dim))
+            _bounded(o, x.T @ x, (label, width, duration))
+
+
+def _fixed_state_scan():
+    """A gated delta-rule scan whose heads and key / value sizes are fixed while the model width grows: every
+    projection into the state has a fixed fan_out."""
+    from tensor_engine import Graph
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("d", width=1)
+    heads, dk, dv = g.dim("heads", base_size=2), g.dim("dk", base_size=4), g.dim("dv", base_size=4)
+    h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "h")
+    q, k = (g.norm(g.linear(h, (heads, dk), n), f"{n}_l2", gain=False, over=(dk,), kind="l2") for n in ("W_q", "W_k"))
+    beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
+    decay = g.act(g.linear(h, (heads, dk), "W_decay"), "bounded_decay", "decay")
+    o = g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), decay, beta, "o")
+    g.loss(g.linear(g.reshape(o, (g.dim("hv", base_size=8),), "merge"), g.dim("out"), "W_out"))
+    return g
+
+
+def test_scan_projections_into_a_fixed_state_keep_the_fixed_fan_reading(monkeypatch):
+    """The scan's input projections (fixed state size) drop the statements; along width and sequence length each
+    executed O is (fan_out, fan_in) with ||O||_F^2 between kappa_in on the normalised stream and the bound."""
+    graph = _fixed_state_scan()
+    d, stated = _stated(graph, MUON)
+    projections = ("W_q", "W_k", "W_v", "W_beta", "W_decay")
+    assert not any(s in stated[n] for n in projections for s in ENTAILED)
+    base = {"in": 4, "d": 16, "heads": 2, "dk": 4, "dv": 4, "hv": 8, "out": 4}
+    for width, seq in ((1, 8), (8, 8), (8, 32)):
+        torch.manual_seed(0)
+        model = GraphModel(graph, d, parameterize(d, MUON), Shape(base, {"width": width, "seq": seq / 8}, {}))
+        optimizer = EngineOptimizer(param_groups(model, 0.01, 1e-8, optimizer=MUON, base_betas=(0.9, 0.99)))
+        calls = _tagged(monkeypatch)
+        for _ in range(3):
+            optimizer.zero_grad()
+            (y,), tensors = model(None, record=True, inputs={"x": torch.randn(4, seq, 4)})
+            y.pow(2).mean().backward()
+            optimizer.step()
+        x = tensors["h"][0].detach().reshape(-1, 16 * width).double()
+        for name in projections:
+            (o,) = calls[f"{name}__0"][-1:]
+            assert tuple(o.shape) == _member_shape(graph.params[name], lambda dim: model.shape.size(graph, dim)), name
+            _bounded(o, x.T @ x, (name, width, seq))
