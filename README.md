@@ -499,18 +499,19 @@ modules together, and conftest reaches the corpus builder).
 
 A run reuses unchanged passes (`tests/result_cache.py`): a test whose recorded dependencies all hash as they did when it
 passed, starting from the same settings, markers and earlier tests of its file, is reported `cached` instead of run;
-within a file only a prefix is reused (once one test runs, every later one does). While a test runs,
+a test file is reused whole or not at all. While a test runs,
 `tests/result_record.py` records what it depended on: each function and method that ran (by content; `sys.monitoring`),
 the whole import-time part of every module it touches, the files it read, stat'ed or listed, the environment variables
-it read, its fixtures, and what earlier frames left that it read (cache entries, module globals, fixture values, files).
-A test that runs a subprocess, uses the network, reads the clock itself, copies the whole environment or draws unseeded
+it read, its fixtures, the configure and collection hooks, and what earlier frames left that it read (cache entries,
+module globals, fixture values, files, variables). A test that runs a subprocess, uses the network, reads the clock or a
+file time itself, reads a file outside the repository it did not write, copies the whole environment or draws unseeded
 randomness is untrackable and always runs; failures and flaky outcomes are never reused. Every run, plain or not,
 starts each test with torch's global generator in its fresh-process state. Records live in the R2 bucket
 (`test-results/`, the same credentials; a directory with `RESULT_CACHE_STORE`); without credentials or on a transfer
 error the run says so loudly and runs everything. Task PRs run the fast tier with the cache; integration trains and
 releases pass `--no-result-cache`, a plain pytest run. Reading a summary: `120 passed, 17100 cached` means 120 tests
 really ran; the line above it, `result cache: 120 ran, 17100 cached (...)`, says why each ran (changed, with the first
-changed file; no record; untrackable, with the reason; start differs; an earlier test of its file ran; failed or flaky
+changed file; no record; untrackable, with the reason; start differs; another test of its file runs; failed or flaky
 last time). `python tools/result_cache_check.py` checks the cache cannot hide a failure (generated mutants, isolated
 re-records).
 

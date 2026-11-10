@@ -1,8 +1,8 @@
 # Done
 - **Test-result cache (task 111, 2026-11-10).** `tests/result_cache.py` reuses a pass when everything the test ran
   (units by content, touched modules' import-time parts, files, environment variables, fixtures, cache entries and
-  module state earlier frames left) hashes the same, the file's earlier tests were reused and its settings match;
-  untrackable tests (subprocess, network, clock, unseeded randomness) always run. Records on R2 (`tools/r2.py`, shared
+  module state earlier frames left, the collection hooks) hashes the same, its whole file is reused and its settings
+  match; untrackable tests (subprocess, network, clock, unseeded randomness, outside files) always run. Records on R2 (`tools/r2.py`, shared
   with the Lean cache); checked by generated mutants and isolated re-records (`tools/result_cache_check.py`).
 - **Fast tier 32:39 -> 20:06 (task 103, 2026-11-09).** Two process-wide leaks: fx's autowrap marks made every
   recompile register its globals in fx's patch table, so each later trace patched them all (a trace after

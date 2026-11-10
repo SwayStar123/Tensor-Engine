@@ -335,7 +335,8 @@ def test_changing_a_table_reruns_the_tests_that_touch_its_module_only(work):
     edit(work, "tabs.py", '"a": 1', '"a": 1, "z": 0')
     only_ran(run(work), {"test_table.py::test_table"})
     edit(work, "others.py", '"b": 2', '"b": 2, "z": 0')
-    assert ran_tests(run(work)) == {"test_other.py::test_other"}      # test_table's record now holds the new tables
+    # test_table ran after reused files of this serial run, so its new record was not stored: it runs again
+    assert ran_tests(run(work)) == {"test_other.py::test_other", "test_table.py::test_table"}
 
 
 @pytest.mark.parametrize("module, filler, reader", [
@@ -777,7 +778,7 @@ def test_a_selection_that_changes_the_tests_before_it_is_a_new_start(tmp_path):
     assert selected.status == {"test_sel.py::test_t": "PASSED"}
 
 
-def test_a_hook_adding_a_marker_changes_the_start(tmp_path):
+def test_a_hook_adding_a_marker_reruns_the_test(tmp_path):
     # guards: markers (a conftest hook may add xfail, skip, ...) are part of what a pass was recorded with
     project = fresh(tmp_path, {"pytest.ini": "[pytest]\n", "sample_tests/conftest.py": '''\
 import pytest
@@ -793,7 +794,7 @@ def pytest_collection_modifyitems(items):
     assert run(project).why == "1 no record"
     edit(project, "sample_tests/conftest.py", "XFAIL = []", 'XFAIL = ["test_x"]')
     result = run(project)
-    assert (result.ran, result.cached, result.why) == (1, 0, "1 start differs")
+    assert (result.ran, result.cached, result.why) == (1, 0, "1 changed")   # the hook's frame is a dependency
     assert result.status == {"test_h.py::test_x": "FAILED"}      # the strict xfail of a passing test
 
 
@@ -946,8 +947,8 @@ def test_x():
     assert (second.ran, second.cached, second.why) == (1, 0, "1 changed")
 
 
-def test_a_marker_keyword_value_changes_the_start(tmp_path):
-    # guards review 7: `data(expected=1)` and `data(expected=2)` are different markers (the hook's input is not a piece)
+def test_a_hook_marker_from_a_variable_reruns_on_a_new_value(tmp_path):
+    # guards review 7: a hook adding `data(expected=N)` from a variable: the hook frame and the variable are dependencies
     project = fresh(tmp_path, {"pytest.ini": "[pytest]\nmarkers =\n    data: a datum\n",
                                "sample_tests/conftest.py": '''\
 import os
@@ -968,7 +969,7 @@ def expected(request):
     same = run(project, env={"DATA_N": "1"})
     assert (same.ran, same.cached) == (0, 1)
     changed = run(project, env={"DATA_N": "2"})
-    assert (changed.ran, changed.cached, changed.why) == (1, 0, "1 start differs")
+    assert (changed.ran, changed.cached, changed.why) == (1, 0, "1 changed")   # the variable the hook read
     assert changed.status == {"test_d.py::test_x": "PASSED"}
 
 
@@ -986,6 +987,158 @@ def test_x():
     assert (second.ran, second.cached, second.why) == (1, 0, "1 untrackable")
     assert "result cache: untrackable: 1 reads a file time" in second.out
 
+
+# ---- review 3: each case hid a plain failure behind a cached pass (`change` is made after the recording run)
+def _utime(seconds):
+    return lambda root, outside: os.utime(root / "sample_tests/data.txt", (seconds, seconds))
+
+
+def _write_outside(text):
+    return lambda root, outside: outside.write_text(text)
+
+
+CYCLE = "import functools\n\n\n@functools.cache\ndef h():\n    return 1\n\n\n@functools.cache\ndef g():\n    return h() + 10\n"
+HOOK = "def pytest_collection_modifyitems(items):\n    for item in items:\n        item.expected = 1\n"
+FRACTION = """\
+from fractions import Fraction
+
+import pytest
+
+
+def pytest_collection_modifyitems(items):
+    for item in items:
+        item.add_marker(pytest.mark.data(v=Fraction(1, 2)))
+"""
+STATE = {   # module state written through compute() by a test of one file, read by a test of another
+    "class attribute": ("class C:\n    cache = {}\n", "st.C.cache['k'] = st.compute()", "C", "C.cache['k']"),
+    "four levels deep": ("STORE = {'a': {'b': {'c': {'d': 0}}}}\n", "st.STORE['a']['b']['c']['d'] = st.compute()",
+                         "STORE", "STORE['a']['b']['c']['d']"),
+    "slots": ("class Box:\n    __slots__ = ('v',)\n\n\nBOX = Box()\n", "st.BOX.v = st.compute()", "BOX", "BOX.v"),
+    "closure cell": ("def make():\n    box = []\n    return box.append, lambda: box\n\n\nADD, GET = make()\n",
+                     "st.ADD(st.compute())", "GET", "GET()[0]"),
+}
+REVIEW3 = {
+    # 1: a filler deferred while it closed (an lru cycle through a late module fixture) keeps its deferral
+    "cycle": ({"cm.py": CYCLE, "sample_tests/test_t.py": """\
+import pytest
+
+import cm
+
+
+@pytest.fixture
+def early(request):
+    cm.h()
+    return request.getfixturevalue("late")
+
+
+@pytest.fixture(scope="module")
+def late():
+    return cm.g()
+
+
+def test_t(early):
+    assert cm.g() == early
+""", "sample_tests/test_u.py": "import cm\n\n\ndef test_u():\n    assert cm.g() == 11\n"},
+        {"cm.py": CYCLE.replace("return 1\n", "return 2\n")}, set()),
+    # 2: a cache filled by a frame that inherits a flag when it closes (a variable an untrackable test wrote)
+    "flags through a cache": (
+        {"cm.py": "import functools\nimport os\n\n\n@functools.cache\ndef f():\n    return os.environ['RESP']\n",
+         "sample_tests/test_a.py": "import os\n\n\ndef test_a():\n    os.environ['RESP'] = open(OUTSIDE).read()\n",
+         "sample_tests/test_b.py": "import cm\n\n\ndef test_b():\n    cm.f()\n",
+         "sample_tests/test_c.py": "import cm\n\n\ndef test_c():\n    assert cm.f() == 'x'\n"},
+        _write_outside("y"), {"test_c.py::test_c"}),
+    # 3: a session fixture drawing from the unseeded global generator flags its readers
+    "unseeded fixture": (
+        {"sample_tests/conftest.py": "import random\n\nimport pytest\n\n\n@pytest.fixture(scope='session')\n"
+                                     "def draw():\n    return random.random()\n",
+         "sample_tests/test_1.py": "def test_1(draw):\n    pass\n",
+         "sample_tests/test_2.py": "def test_2(draw):\n    assert 0 <= draw < 1\n"},
+        {}, {"test_2.py::test_2"}),
+    # 4: configure and collection hooks are a dependency of every test
+    "collection hook": ({"sample_tests/conftest.py": HOOK,
+                         "sample_tests/test_h.py": "def test_x(request):\n    assert request.node.expected == 1\n"},
+                        {"sample_tests/conftest.py": HOOK.replace("= 1", "= 2")}, set()),
+    "hook marker": ({"sample_tests/conftest.py": FRACTION, "sample_tests/test_f.py": """\
+from fractions import Fraction
+
+
+def test_f(request):
+    assert request.node.get_closest_marker("data").kwargs["v"] == Fraction(1, 2)
+"""}, {"sample_tests/conftest.py": FRACTION.replace("Fraction(1, 2)", "Fraction(1, 3)")}, set()),
+    # 5: module state past the old fingerprints, and a submodule changed through its package
+    **{name: ({"st.py": state + "\n\ndef compute():\n    return 1\n",
+               "sample_tests/test_a.py": f"import st\n\n\ndef test_a():\n    {write}\n",
+               "sample_tests/test_b.py": f"from st import {read}\n\n\ndef test_b():\n    assert {expression} == 1\n"},
+              {"st.py": state + "\n\ndef compute():\n    return 2\n"}, set())
+       for name, (state, write, read, expression) in STATE.items()},
+    "submodule": ({"pkg/sub.py": "STORE = {}\n", "hh.py": "def compute():\n    return 1\n",
+                   "sample_tests/test_a.py": "import hh\nimport pkg.sub\n\n\ndef test_a():\n"
+                                             "    pkg.sub.STORE['k'] = hh.compute()\n",
+                   "sample_tests/test_b.py": "from pkg.sub import STORE\n\n\ndef test_b():\n    assert STORE['k'] == 1\n"},
+                  {"hh.py": "def compute():\n    return 2\n"}, set()),
+    # 6: a file outside the repository and the installed system
+    "outside file": ({"sample_tests/test_o.py": "def test_o():\n    assert open(OUTSIDE).read() == 'x'\n"},
+                     _write_outside("y"), set()),
+    # 7: a process multiprocessing spawns
+    "spawn": ({"mpm.py": "def f(x):\n    return x + 1\n", "sample_tests/test_p.py": """\
+import multiprocessing
+
+import mpm
+
+
+def test_p():
+    with multiprocessing.get_context("spawn").Pool(1) as pool:
+        assert pool.map(mpm.f, [1]) == [2]
+"""}, {"mpm.py": "def f(x):\n    return x + 2\n"}, set()),
+    # 8: a module reached by name
+    "import by name": (
+        {"tables.py": "TABLE = {'a': 1}\n",
+         "sample_tests/test_a.py": "import tables\n\n\ndef test_a():\n    assert tables is not None\n",
+         "sample_tests/test_b.py": "import importlib\n\n\ndef test_b():\n"
+                                   "    assert importlib.import_module('tables').TABLE['a'] == 1\n"},
+        {"tables.py": "TABLE = {'a': 2}\n"}, set()),
+    # 9: a file time read through os.path
+    "file time": ({"sample_tests/data.txt": "x\n", "sample_tests/test_m.py": """\
+import os
+
+
+def test_m():
+    assert os.path.getmtime(os.path.join(os.path.dirname(__file__), "data.txt")) == 1e9
+"""}, _utime(2e9), set()),
+    # 10: a source read again through linecache (a comment of the same length changes no unit)
+    "linecache": ({"m.py": "def f(x):\n    # doubles\n    return 2 * x\n",
+                   "sample_tests/test_a.py": "import inspect\n\nimport m\n\n\ndef test_a():\n"
+                                             "    assert 'return' in inspect.getsource(m.f)\n",
+                   "sample_tests/test_b.py": "import inspect\n\nimport m\n\n\ndef test_b():\n"
+                                             "    assert 'doubles' in inspect.getsource(m.f)\n"},
+                  {"m.py": "def f(x):\n    # trebles\n    return 2 * x\n"}, set()),
+    # 11: a serial run's test that ran after a reused file (it missed that file's state)
+    "skipped producer": ({"reg.py": "REG = []\n",
+                          "sample_tests/test_a.py": "import reg\n\n\ndef test_a():\n    reg.REG.append(1)\n",
+                          "sample_tests/test_b.py": "import reg\n\n\ndef test_b():\n    assert len(reg.REG) == 1\n"},
+                         {"sample_tests/test_b.py": "import reg\n\n\ndef test_b():\n    assert len(reg.REG) <= 0\n"},
+                         set()),
+}
+
+
+@pytest.mark.parametrize("files, change, runs", REVIEW3.values(), ids=REVIEW3)
+def test_a_cached_pass_never_hides_a_plain_failure(tmp_path, files, change, runs):
+    # record, change, then two cached runs (the second reads what the first stored), each against a plain run
+    outside = tmp_path / "outside.txt"
+    outside.write_text("x")
+    project = fresh(tmp_path, PKG | {name: text.replace("OUTSIDE", repr(str(outside))) for name, text in files.items()})
+    if "sample_tests/data.txt" in files:
+        _utime(1e9)(project.root, outside)
+    first = run(project)
+    assert first.why == f"{len(first.status)} no record"
+    if callable(change):
+        change(project.root, outside)
+    else:
+        write(project.root, change)
+    plain = run(project, "--no-result-cache", plain=True).status
+    for cached in (run(project), run(project)):
+        assert runs <= ran_tests(cached)
+        assert [name for name, word in cached.status.items() if word == "CACHED" and plain[name] != "PASSED"] == []
 
 # ---- tests.source_index
 SOURCE = '''\

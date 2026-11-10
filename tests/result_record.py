@@ -7,24 +7,28 @@ A record is a set of pieces (`tests.source_index`), each with its content hash:
     part whole (all its bindings and unbound statements, its packages' too);
   * files read, stat'ed or listed in the repository, environment variables read (an audit hook; os.stat and
     os.environ wrapped);
-  * what other frames left behind and this one read, as that frame's pieces: a module's import, a fixture's setup, an
-    `functools.lru_cache` entry or `functools.cached_property` it read, a module global (by object, two levels deep)
-    changed in an earlier frame, a file an earlier frame wrote.
+  * what other frames left behind and this one read, as that frame's pieces: a module's import, a fixture's setup, the
+    configure and collection hooks, an `functools.lru_cache` entry or `functools.cached_property` it read, a module
+    global or fixture value (`_fingerprint`, three levels deep; what cannot be seen whole charges every frame that may
+    have changed it) changed in an earlier frame, a file or variable an earlier frame wrote.
 What cannot be recorded makes the test untrackable (a flag): a subprocess (unless declared, `declared`), the network,
-the clock read by repository code, an unseeded random source, a file another process wrote under the run's temporary
-directory. A frame's flags reach every frame that reads what it left (state, files, variables, fixtures, imports); a
-cache entry brings the flags raised while it was computed.
+the clock or a file time read by repository code, an unseeded random source, a file outside the repository and the
+installed system that no frame of this process wrote. A frame's flags reach every frame that reads what it left.
 """
+import _posixsubprocess
 import atexit
 import collections
 import contextlib
 import decimal
+import enum
+import fractions
 import functools
 import hashlib
+import importlib
 import hmac
-import itertools
 import os
 import random
+import site
 import sys
 import threading
 import time
@@ -46,10 +50,13 @@ EARLY = frozenset({"tests/__init__.py"})    # imported before recording can begi
 TOOL = 3
 EVENTS = sys.monitoring.events
 DISABLE = sys.monitoring.DISABLE
-SIZED = 256
+SIZED = 4096
+IMMUTABLE = (str, bytes, int, float, complex, bool, type(None), range, fractions.Fraction, decimal.Decimal, type(...),
+             enum.Enum)
 DEPTH = 3
+NODES = 20000      # values one fingerprint visits
 ARRAY_BYTES = 1 << 20
-CONTAINERS = (dict, list, set, collections.deque, weakref.WeakKeyDictionary, weakref.WeakValueDictionary)
+CONTAINERS = (bytearray, dict, list, set, collections.deque, weakref.WeakKeyDictionary, weakref.WeakValueDictionary)
 SPAWNS = {"subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty",
           "pty.spawn"}
 NETWORK = {"socket.connect", "socket.getaddrinfo", "socket.sendto", "socket.sendmsg"}
@@ -59,6 +66,9 @@ SHELL_VARIABLES = {"_", "OLDPWD", "PWD", "SHLVL"}         # the shell's bookkeep
 DIGEST_KEY = os.environ.get("R2_SECRET_ACCESS_KEY", "result cache").encode()    # whoever reads the store has it
 CLOCKS = ("time", "time_ns", "perf_counter", "perf_counter_ns", "monotonic", "monotonic_ns")
 LOCAL_CLOCKS = {"localtime": 0, "gmtime": 0, "ctime": 0, "asctime": 0, "strftime": 1}   # read the clock without a time
+SYSTEM = tuple({os.path.join(root, "") for root in (sys.prefix, sys.base_prefix, sys.exec_prefix, *site.getsitepackages(),
+                                                    site.getusersitepackages())} | {"/usr/", "/proc/", "/sys/", "/dev/",
+                                                                                  "/etc/", "/lib/", "/lib64/"})
 WRITE = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
 
 
@@ -111,7 +121,7 @@ def stat_digest(rel: str) -> str:
         found = os.stat(REPO / rel)
     except OSError:
         return "absent"
-    return "dir" if os.path.isdir(REPO / rel) else f"file {found.st_size} {found.st_mode:o}"
+    return "dir" if os.path.isdir(REPO / rel) else f"file {found.st_mode:o} {file_digest(rel)}"   # content: caches
 
 
 def listing_digest(rel: str) -> str:
@@ -160,7 +170,7 @@ class Record:
         self.flags = set()
         self.files = set()      # the files whose code ran (whose module state it may have changed)
         self.links = set()      # records it depends on, flags included (fixtures, imports, collections, module state)
-        self.fills = set()      # cache fills it read (`Fills`): their records' pieces; their flags are added on read
+        self.fills = set()      # cache fills and hand-offs it read (`Fills`): their records' pieces and flags
         self.watching = set()   # the fixtures whose values it read (changes earlier frames made to them)
         self.closure = None     # (bits, flags) once closed
 
@@ -333,7 +343,6 @@ class Recorder:
         self.stack: list[Record] = []
         self.importing: list[tuple[dict, Record]] = []     # (module globals, record) of the imports in progress
         self.imports: dict[str, Record] = {}            # module file -> the record of its import
-        self.filling: list[set] = []        # the flags of the cache entries being computed now
         self.property_fills: dict[tuple[int, str], Fills] = {}
         self.state: dict[tuple[str, str], tuple[int, int]] = {}    # (module file, global) -> (id, size)
         self.owners: dict[int, set[str]] = {}       # id of a tracked object -> the modules (or fixtures) holding it
@@ -346,8 +355,8 @@ class Recorder:
         self.declared = 0
         self.local = threading.local()      # per thread: its quiet (recorder's own) work
         self.stopped = False
-        self.temp: str | None = None        # the run's temporary root: files there are handed between frames
-        self.written: dict[str, Record] = {}    # a file under it -> the frame that wrote it
+        self.base: Record | None = None     # the first frame below the tests: configure and collection hooks
+        self.written: dict[str, Record] = {}    # a file outside the repository -> the frame that wrote it
         self.env_writers: dict[str, Record] = {}    # an environment variable -> the frame that last wrote it
         self.preloaded = {rel for m in list(sys.modules.values())
                           if (rel := relative(getattr(m, "__file__", None) or ""))}
@@ -376,6 +385,10 @@ class Recorder:
             setattr(time, name, self._clock(getattr(time, name), position))
         os.urandom = self._unseeded(os.urandom)
         self._track_environment()
+        _posixsubprocess.fork_exec = self._spawning(_posixsubprocess.fork_exec)     # multiprocessing's spawn
+        importlib.import_module = self._importing(importlib.import_module)
+        for name in ("getmtime", "getatime", "getctime"):
+            setattr(os.path, name, self._clock(getattr(os.path, name)))
 
     @property
     def busy(self) -> bool:
@@ -412,6 +425,7 @@ class Recorder:
         if len(self.stack) == 1:
             bottom = self.pop(self.stack[0])
             self.close(bottom)
+            self.base = self.base or bottom
             self.push(Record())
 
     def pop(self, record: Record) -> Record:
@@ -431,30 +445,31 @@ class Recorder:
             self.namespaces = {rel: vars(m) for m in list(sys.modules.values())
                                if (rel := relative(getattr(m, "__file__", None) or ""))}
         ran = set().union(*(frame.files for frame in self.stack)) if files is None else files
-        names = {relative(name) for name in ran}
-        for rel in list(names):
-            names |= self._held_modules(rel)
+        names, pending = set(), {relative(name) for name in ran}
+        while pending:      # the modules held, and the ones those hold (a submodule through its package)
+            names |= pending
+            pending = set().union(*(self._held_modules(rel) for rel in pending)) - names
         for rel in names:
             namespace = self.namespaces.get(rel)
             for name, value in list(namespace.items()) if namespace is not None else ():
                 # the import system's (a submodule bound to its package, __loader__, __spec__, ...) is no state
                 if type(value) is not ModuleType and not (name.startswith("__") and name.endswith("__")):
-                    self._compare(top, rel, name, value, namespace)
+                    self._compare(top, rel, name, value)
         for owner, value in list(self.watched.items()):
-            self._compare(top, owner, "", value, {})
+            self._compare(top, owner, "", value)
 
     def watch(self, owner: str, value):
         """Track a higher-scope fixture's value from now (its first user's changes to it count)."""
         self.watched[owner] = value
         with self.quiet():
-            self._compare(None, owner, "", value, {})
+            self._compare(None, owner, "", value)
 
-    def _compare(self, top, owner, name, value, namespace):
+    def _compare(self, top, owner, name, value):
         """Charge ``top`` with a change of ``owner``'s global ``name`` (or watched value) since the last look."""
         try:
-            now = id(value), _fingerprint(value, namespace)
+            now = id(value), _fingerprint(value)
         except (RuntimeError, TypeError):       # resized while read (another thread), or not iterable after all
-            now = id(value), None
+            now = id(value), object()
         owners = self.owners.setdefault(id(value), set())
         owners.add(owner)
         seen = self.state.get((owner, name))
@@ -521,7 +536,9 @@ class Recorder:
             rel = relative(path)
             writing = (mode and any(c in mode for c in "wax+")) or (mode is None and flags & WRITE)
             if rel is None:
-                self._handed(os.path.abspath(os.fsdecode(path)), writing)
+                full = os.path.abspath(os.fsdecode(path))
+                if not (full.startswith(PREFIX) and "__pycache__" in full):     # bytecode of a tracked source
+                    self._handed(full, writing)
                 return
             if writing:
                 self.flag(f"writes {rel}")
@@ -549,9 +566,10 @@ class Recorder:
                 reads[kind, rel] = INPUTS[kind](rel)
 
     def _handed(self, path: str, writing: bool):
-        """A file outside the repository: under the run's temporary root, a write makes the frame its writer and a read
-        depends on the writer (another process's file, unless declared, is a flag)."""
-        if self.temp is None or not path.startswith(self.temp):
+        """A file outside the repository and the installed system: a write makes the frame its writer and a read
+        depends on the writer; a file no frame of this process wrote (another process's, a cache's, the user's) is an
+        input the record cannot hash, so reading it is a flag (unless a declared child reads it)."""
+        if path.startswith(SYSTEM):
             return
         top = self.stack[-1]
         if writing:
@@ -560,7 +578,7 @@ class Recorder:
             if writer is not top:
                 top.fills.add(_handed_by(writer))
         elif not self.declared:
-            self.flag("reads a file another process wrote")
+            self.flag("reads a file outside the repository")
 
     def _track_environment(self):
         """Record the environment variables read while repository code runs: one no frame of this process wrote is an
@@ -606,6 +624,25 @@ class Recorder:
             return iterate(env)
         environ.__getitem__, environ.__iter__ = read, every
         environ.__setitem__, environ.__delitem__ = written(setitem), written(delitem)
+
+    def _spawning(self, spawn):
+        """``spawn`` (a process start no audit event reports), flagged unless the child is declared."""
+        @functools.wraps(spawn)
+        def spawned(*args, **kwargs):
+            if self.stack and not self.busy and not self.declared and _caused_by_repo():
+                self.flag("runs a subprocess")
+            return spawn(*args, **kwargs)
+        return spawned
+
+    def _importing(self, import_module):
+        """``import_module``: a repository module imported by name is reached (its import and import-time part)."""
+        @functools.wraps(import_module)
+        def imported(*args, **kwargs):
+            module = import_module(*args, **kwargs)
+            if self.stack and not self.busy and (rel := relative(getattr(module, "__file__", None) or "")):
+                self.stack[-1].codes.add(("<module>", rel))
+            return module
+        return imported
 
     def _unseeded(self, source, anywhere=False):
         """``source`` (a source of fresh randomness), flagged when repository code calls it directly (``anywhere``: when
@@ -669,24 +706,13 @@ class Recorder:
         """``function(*args, **kwargs)`` computing a cache entry: the frame running is its filler."""
         if self.stack:
             fills.records.append(self.stack[-1])
-        self.filling.append(fills.flags)
-        try:
-            return function(*args, **kwargs)
-        finally:
-            self.filling.pop()
+        return function(*args, **kwargs)
 
     def read(self, fills):
-        top = self.stack[-1]
-        top.fills.add(fills)
-        if fills.flags:
-            top.flags |= fills.flags
-            for active in self.filling:
-                active |= fills.flags
+        self.stack[-1].fills.add(fills)
 
     def flag(self, text):
         self.stack[-1].flags.add(text)
-        for active in self.filling:
-            active.add(text)
 
     # ---- closure
     def close(self, record: Record):
@@ -696,14 +722,17 @@ class Recorder:
             bits, flags, deferred = self._close(record)
             groups = [self.folded[group][3] for group in deferred]
             bits, flags, still = self._fold(groups, record, (bits, set(flags), frozenset()))
-            for group in still:     # a frame still running (the one below the tests): read as it is now
+            still = set(still)
+            seen = set()
+            while still - seen:     # a frame still running (the one below the tests): read as it is now
+                group = next(iter(still - seen))
+                seen.add(group)
                 total = self.folded[group]
-                carries = total[3].handed if isinstance(total[3], Fills) else True
                 fillers = list(total[3].records if isinstance(total[3], Fills) else total[3].values())
                 for other in fillers[total[0]:]:
                     if other is not record and other.closure is not CLOSING:
-                        other_bits, other_flags, _ = self._close(other)
-                        bits, flags = bits | other_bits, flags | (other_flags if carries else set())
+                        other_bits, other_flags, other_deferred = self._close(other)
+                        bits, flags, still = bits | other_bits, flags | other_flags, still | other_deferred
             return bits, frozenset(flags)
 
     def _fold(self, groups, record, found):
@@ -714,8 +743,7 @@ class Recorder:
         bits, flags, deferred = found
         for group in groups:
             fillers = list(group.records if isinstance(group, Fills) else group.values())
-            total = self.folded.setdefault(id(group), [0, 0, frozenset(), group, False])
-            carries = group.handed if isinstance(group, Fills) else True
+            total = self.folded.setdefault(id(group), [0, 0, frozenset(), group, False, frozenset()])
             if not total[4]:        # not already folding it further up this closure
                 total[4] = True
                 try:
@@ -723,11 +751,12 @@ class Recorder:
                             is not CLOSING and not any(frame is fillers[total[0]] for frame in self.stack):
                         other = self._close(fillers[total[0]])
                         total[1] |= other[0]
-                        total[2] = total[2] | other[1] if carries else total[2]
+                        total[2] |= other[1]
+                        total[5] |= other[2]       # what that filler deferred, every reader of the group folds
                         total[0] += 1
                 finally:
                     total[4] = False
-            bits, flags = bits | total[1], flags | total[2]
+            bits, flags, deferred = bits | total[1], flags | total[2], deferred | total[5]
             if any(other is not record for other in fillers[total[0]:]):
                 deferred = deferred | {id(group)}
         return bits, flags, deferred
@@ -751,8 +780,7 @@ class Recorder:
                     roots.add(("u", rel, at[1]))
                 else:
                     roots |= {("b", rel, name) for name in at[1]} or {("e", rel)}
-        # a cache entry brings the flags raised computing it (added on read); every other link and hand-off (module
-        # state, fixture values, files, environment variables) its frame's flags
+        # every link, cache entry and hand-off (module state, fixture values, files, variables) brings its frames' flags
         found = self.pieces.closure(roots), set(record.flags), frozenset()
         found = self._fold([self.module_fills.setdefault(owner, {}) for owner in record.watching], record, found)
         found = self._fold(list(record.fills), record, found)
@@ -805,14 +833,11 @@ CLOSING = (0, frozenset(), frozenset())     # a record's closure while it is bei
 
 
 class Fills:
-    """The frames that computed a cache's entries and the flags raised while computing them, or (``handed``) the frame
-    that handed a file or an environment variable on, all of whose flags travel with it."""
-    __slots__ = ("records", "flags", "handed")
+    """The frames that computed a cache's entries, or the frame that handed a file or a variable on."""
+    __slots__ = ("records",)
 
-    def __init__(self, handed=False):
+    def __init__(self):
         self.records: list[Record] = []
-        self.flags: set[str] = set()
-        self.handed = handed
 
 
 class _Timed:
@@ -850,7 +875,7 @@ class _Timed:
 
 
 def _handed_by(writer: Record) -> Fills:
-    handed = Fills(handed=True)
+    handed = Fills()
     handed.records.append(writer)
     return handed
 
@@ -892,50 +917,62 @@ def _initializing(namespace) -> bool:
     return bool(getattr(namespace.get("__spec__"), "_initializing", False))
 
 
-def _fingerprint(value, namespace, depth=DEPTH):
+def _fingerprint(value, depth=DEPTH, budget=None):
     """What a change of a module global (or a fixture's value) changes, besides its identity, ``DEPTH`` levels deep:
-    a container's items (keys too), a tuple's, an object's attributes (a class's: in its own module), a tensor's
-    in-place version, an array's bytes (a larger array: a fresh token, so every frame that may have changed it is
-    charged). Past the depth, or in a container of more than ``SIZED`` items, an item is its identity."""
+    a container's or tuple's items (keys too), an object's, a class's or slots' attributes, a function's closure cells, a
+    tensor's in-place version, an array's bytes. What cannot be seen whole (deeper, more than ``SIZED`` items or
+    ``NODES`` values in all, a larger array) is a fresh token each look, so every frame that may have changed it is
+    charged. C types without attributes (descriptors, patterns, locks) count as values."""
     kind = _kind(type(value))
-    if kind == "container":
+    if kind == "value":
+        return id(value)
+    budget = budget if budget is not None else [NODES]
+    budget[0] -= 1
+    if depth == 0 or budget[0] < 0:
+        return object()
+    if kind in ("container", "tuple"):
+        if len(value) > SIZED:
+            return object()
         pairs = value.items() if isinstance(value, (dict, weakref.WeakKeyDictionary, weakref.WeakValueDictionary)) \
-            else enumerate(value) if not isinstance(value, set) else ((0, item) for item in value)
-        inner = depth > 1 and len(value) <= SIZED
-        return len(value), tuple((id(key), _fingerprint(item, namespace, depth - 1) if inner else id(item))
-                                 for key, item in pairs)
-    if kind == "tuple":
-        return tuple(_fingerprint(item, namespace, depth - 1) if depth > 1 else id(item) for item in value)
-    if kind == "class":
-        own = value.__module__ == namespace.get("__name__")
-        return tuple(map(id, vars(value).values())) if own else id(value)
+            else ((0, item) for item in value) if isinstance(value, (set, frozenset)) else enumerate(value)
+        return tuple((id(key), _fingerprint(item, depth - 1, budget)) for key, item in pairs)
+    if kind == "function":
+        return id(value), tuple(_fingerprint(cell.cell_contents, depth - 1, budget)
+                                for cell in value.__closure__ or () if cell.cell_contents is not cell)
     if kind == "tensor":
         return id(value), value._version
     if kind == "array":
         return (value.shape, str(value.dtype), hashlib.sha256(value.tobytes()).hexdigest()[:20]) \
-            if value.nbytes <= ARRAY_BYTES else object()     # a new token each look: every frame may have changed it
-    if kind == "object" and depth > 1:
-        return tuple((name, _fingerprint(item, namespace, depth - 1))
-                     for name, item in itertools.islice(vars(value).items(), SIZED))
-    return id(value)
+            if value.nbytes <= ARRAY_BYTES else object()
+    if kind == "slots":
+        return tuple(_fingerprint(getattr(value, name, None), depth - 1, budget)
+                     for cls in type(value).__mro__ for name in cls.__dict__.get("__slots__", ()))
+    attributes = vars(value)
+    if len(attributes) > SIZED:
+        return object()
+    return tuple((name, _fingerprint(item, depth - 1, budget)) for name, item in list(attributes.items()))
 
 
 @functools.cache
 def _kind(kind: type) -> str:
     """How a value of type ``kind`` is fingerprinted (`_fingerprint`)."""
+    if issubclass(kind, IMMUTABLE) or issubclass(kind, (ModuleType, types.BuiltinFunctionType, types.MethodType,
+                                                         functools.partial, property, staticmethod, classmethod)):
+        return "value"
     if issubclass(kind, CONTAINERS):
         return "container"
     if issubclass(kind, (tuple, frozenset)):
         return "tuple"
-    if issubclass(kind, type):
-        return "class"
+    if issubclass(kind, types.FunctionType):
+        return "function"
     if kind.__module__.split(".")[0] == "torch" and kind.__name__ in ("Tensor", "Parameter"):
         return "tensor"
     if kind.__module__ == "numpy" and kind.__name__ == "ndarray":
         return "array"
-    plain = not issubclass(kind, (ModuleType, functools.partial, types.FunctionType, types.BuiltinFunctionType,
-                                  types.MethodType)) and hasattr(kind, "__dict__") and "__dict__" in dir(kind)
-    return "object" if plain else "opaque"
+    if "__dict__" in dir(kind) or issubclass(kind, type):
+        return "object"
+    # a Python class with slots; else a C type without attributes of its own (descriptors, patterns, locks): a value
+    return "slots" if any("__slots__" in vars(cls) for cls in kind.__mro__) else "value"
 
 
 _MISSING = object()

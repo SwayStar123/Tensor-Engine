@@ -1,10 +1,10 @@
 """Test-result cache: a test whose recorded dependencies (`tests.result_record`) all hash as they did when it passed,
 starting from the same process-wide settings, markers and earlier tests of its file, is reported ``cached`` instead of
 run. Only passes are reused; a failure, a flaky outcome (a pass and a failure on the same dependencies) or an
-untrackable test always runs. Within a file only a prefix is reused: once a test of the file runs, every later one runs
-too, so a test that runs sees exactly the state its file's earlier tests leave in a plain run. Every run
-records the tests it ran and stores one blob: the new records plus the reused ones carried over, so the newest blob of
-an environment holds every reusable pass.
+untrackable test always runs. A test file is reused whole or not at all, so a test that runs sees exactly the state its
+file's earlier tests leave in a plain run. In a serial run, a test that runs after a reused file is not stored (it missed
+that file's state). Every run records the tests it ran and stores one blob: the new records plus the reused ones carried
+over, so the newest blob of an environment holds every reusable pass.
 
     --no-result-cache               a plain run: nothing recorded, read or stored (trains, releases)
     --result-cache-verify hits|all  run the tests the cache would reuse (``hits``) or every test, for real; a failing
@@ -12,9 +12,9 @@ an environment holds every reusable pass.
 
 The store is ``RESULT_CACHE_STORE`` (a directory) or the R2 bucket (`tools.r2`). A missing store or a failed transfer
 prints a loud line and runs everything. Blobs live under ``test-results/<environment>/``; one older than ``EXPIRY`` is
-deleted by the run that stores a blob after it. A pytest run started inside a test is a plain run. Out of reach (the
-plain suite is order-dependent there too): state a test of another file leaves outside what `tests.result_record`
-tracks.
+deleted by the run that stores a blob after it. A pytest run started inside a test is a plain run. Out of reach: under
+xdist, state a test of another file leaves in its worker when that file is reused (the plain suite's file-to-worker
+order varies there too).
 """
 import hashlib
 import importlib.metadata
@@ -152,6 +152,7 @@ class Cache:
         self.whole: dict[str, bool] = {}        # test file -> whether all of it is reused (else all of it runs)
         self.reusable: set[str] = set()         # the tests reused (in a verify run: that would have been)
         self.hidden = []
+        self.skipped = False        # a file of this serial process was reused: later tests miss its state
         self.store = None
         self.segments: list[Segment] = []
         self.reused: dict[str, tuple[int, int]] = {}
@@ -296,7 +297,6 @@ def pytest_configure(config):
         return
     result_record.patch_seeds()
     cache = config.stash[CACHE] = Cache(config)
-    RECORDER.temp = str(cache.shared.parent)       # the run's temporary root, the workers' directories included
     config.pluginmanager.register(Recording(cache), "result cache recording")
     with RECORDER.quiet():
         if cache.worker is None:
@@ -344,6 +344,7 @@ def pytest_collection_modifyitems(config, items):
     dropped = [item for item in items if not cache.whole[str(item.path)]]
     if dropped:
         config.hook.pytest_deselected(items=dropped)
+        cache.skipped = cache.worker is None
     items[:] = [item for item in items if cache.whole[str(item.path)]]
 
 
@@ -398,7 +399,7 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
         write(f"result cache verify: {reasons[HIT]} would-be hits ran for real, {ran} other tests ran ({why or 'none'})")
     else:
         write(f"result cache: {ran} ran, {reasons[HIT]} cached ({why or 'no misses'})")
-    for kind in ("changed", "untrackable", "start differs", "leaks global state"):
+    for kind in ("changed", "untrackable", "start differs", "leaks global state", "not stored"):
         detail = sum((Counter(found.get(kind, {})) for found in gathered("details")), Counter())
         if detail:
             write(f"result cache: {kind}: " + ", ".join(f"{n} {d}" for d, n in detail.most_common(12)))
@@ -434,7 +435,7 @@ class Recording:
         finally:
             RECORDER.pop(record)
             self.cache.collected[str(collector.path)] = record
-            self.leaked(before, f"collecting {collector.nodeid}")
+            record.flags |= result_record.random_flags(before, self.leaked(before, f"collecting {collector.nodeid}"))
 
     def leaked(self, before, what):
         """Report a frame that left process-wide settings or the environment changed. A later test reads such state
@@ -464,6 +465,7 @@ class Recording:
         cache.count(reason)
         item.stash[REASON] = HIT if reused else "runs"     # a verify run runs its would-be hits
         if reused:
+            cache.skipped = cache.worker is None
             return (yield)
         RECORDER.rotate()
         record = RECORDER.push(result_record.Record())
@@ -475,13 +477,16 @@ class Recording:
                 if (linked := getattr(fixturedef, "result_record", None)) is not None:
                     record.links.add(linked)
                     record.watching.add(f"fixture {fixturedef.argname} {id(fixturedef)}")
-            if (collected := cache.collected.get(str(item.path))) is not None:
-                record.links.add(collected)
+            for linked in (cache.collected.get(str(item.path)), RECORDER.base):    # its module's, the hooks' frames
+                if linked is not None:
+                    record.links.add(linked)
             bits, flags = RECORDER.close(record)
             after = self.leaked(before, item.nodeid)
             flags = set(flags) | result_record.random_flags(before, after)
             outcome = outcome_of(cache.phases.pop(item.nodeid, {}))
-            if flags:
+            if cache.skipped:   # a plain run would have run the reused file before it
+                cache.details.setdefault("not stored", Counter())["ran after a reused file"] += 1
+            elif flags:
                 cache.entries.append((item.nodeid, "untrackable", "; ".join(sorted(flags)), "", 0))
             elif outcome is not None:
                 cache.entries.append((item.nodeid, outcome, "", f"{settings}|{item.stash[START]}", bits))
@@ -497,11 +502,13 @@ class Recording:
     def pytest_fixture_setup(self, fixturedef, request):
         if fixturedef.scope == "function":
             return (yield)
+        before = result_record.State()
         record = RECORDER.push(result_record.Record())
         try:
             return (yield)
         finally:
             RECORDER.pop(record)
+            record.flags |= result_record.random_flags(before, result_record.State())
             fixturedef.result_record = record
             if fixturedef.cached_result is not None:    # its value: what a test changes in it, a later one reads
                 RECORDER.watch(f"fixture {fixturedef.argname} {id(fixturedef)}", fixturedef.cached_result[0])
@@ -516,10 +523,11 @@ def start_digest(item, before) -> str:
 
 
 def _marker_value(value):
-    """``value`` with every part that is not a plain constant replaced by its type's name (no object addresses)."""
+    """``value`` with every part whose repr holds an object address replaced by its type's name (the code that made
+    it is a recorded piece: the test module's or, for a hook's, the frame below the tests)."""
     if isinstance(value, (list, tuple)):
         return [_marker_value(part) for part in value]
-    return value if isinstance(value, (str, int, float, bool, type(None))) else type(value).__name__
+    return repr(value) if " at 0x" not in repr(value) else type(value).__name__
 
 
 def outcome_of(phases: dict) -> str | None:
