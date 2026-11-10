@@ -36,7 +36,9 @@ class PhysicalLayout:
     def __init__(self, tensor, model, shape=None, sizes=()):
         self.tensor, self.model = tensor, model
         self.recorded = tensor.physical_layout
-        self.shape = tuple(self.recorded if self.recorded is not None else shape or ("batch", None, *tensor.dims))
+        if self.recorded is None and not shape:
+            raise NotImplementedError(f"{tensor.name}: the physical layout is not recorded")
+        self.shape = tuple(self.recorded if self.recorded is not None else shape)
         self.axes = expanded(self.shape)
         self.sizes = sizes
         if self.axes.count("batch") != 1 or tuple(a for a in self.axes if isinstance(a, Dim)) != tensor.dims:

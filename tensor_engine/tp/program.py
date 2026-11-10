@@ -53,8 +53,8 @@ from ..calculus import Transform, with_settings
 from ..exponents import Envelope
 from ..graph import Dim, Graph, Op, Tensor
 from ..param_geometry import param_geometry
-from ..physical_layout import expanded
 from ..parameterization import rule_for
+from ..physical_layout import expanded
 from ..primitives import of
 from ..primitives.base import weight_std
 from ..provenance import source

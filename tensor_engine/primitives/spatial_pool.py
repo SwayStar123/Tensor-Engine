@@ -2,8 +2,8 @@
 import math
 
 from .. import provenance, rulelang
-from ..physical_layout import PhysicalLayout, factors, fixed_extent
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
+from ..physical_layout import PhysicalLayout, factors, fixed_extent
 from .base import Dependence, PositionMap, Primitive, Sums, passes, same_axes
 from .reshape import Reshape
 from .position_reduce import fixed_reduction_dims, reduction_shape

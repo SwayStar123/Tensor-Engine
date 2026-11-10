@@ -3,13 +3,18 @@ from __future__ import annotations
 
 from .. import provenance, rulelang
 from ..graph import Dim
-from ..physical_layout import PhysicalLayout, expanded
 from ..lipschitz import OpBound, const, feature_axes, no_rule
+from ..physical_layout import PhysicalLayout, expanded
 from .base import Dependence, PositionMap, Primitive, Sums, passes
 from .reshape import Reshape, _linked
 from .spatial_pool import _pair
 
 EXTENT_DEFAULTS = {"kernel_size": 1, "stride": 1, "padding": 0, "dilation": 1}
+
+
+def _require_layouts(op, *layouts):
+    if any(layout is None for layout in layouts):
+        raise NotImplementedError(f"{op.output.name}: the unfold's executed layouts are not recorded")
 
 
 class Unfold(Reshape):
@@ -34,7 +39,7 @@ class Unfold(Reshape):
         """Kept feature coordinates, including the channel factor of merged channel/tap storage."""
         config = op.attrs["unfold"]
         before, after = op.inputs[0].physical_layout, self.output_layout(op)
-        self.require_layouts(op, before, after)
+        _require_layouts(op, before, after)
         if config["kind"] == "tensor":
             kept = [p for p in range(len(before)) if p != config["dimension"] % len(before)]
             return _linked(op, tuple(before), tuple(after), [(p, p) for p in kept])
@@ -117,13 +122,8 @@ class Unfold(Reshape):
     def first_step(self, op, xs, y, sc):
         raise NotImplementedError(f"{op.output.name}: unfold requires first-step gradient statistics")
 
-    @staticmethod
-    def require_layouts(op, *layouts):
-        if any(layout is None for layout in layouts):
-            raise NotImplementedError(f"{op.output.name}: the unfold's executed layouts are not recorded")
-
     def limit(self, op, model, xs, layer, name):
-        self.require_layouts(op, op.inputs[0].physical_layout, op.output.physical_layout)
+        _require_layouts(op, op.inputs[0].physical_layout, op.output.physical_layout)
         source = PhysicalLayout(op.inputs[0], model)
         target = PhysicalLayout(op.output, model)
         fn = lambda value: target.tape(self.run(op, [source.physical(value)], None, model.ctx))

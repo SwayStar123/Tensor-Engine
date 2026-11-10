@@ -1268,7 +1268,8 @@ def test_unfold_keeps_its_other_hooks_refusals():
     rule = of(op)
     covariance = "sliding-window position covariance"
     calls = {
-        "predict": (lambda: rule.predict(op, [], None), f"{op.output.name}: unfold moment statistics are not implemented"),
+        "predict": (lambda: rule.predict(op, [], None),
+                    f"{op.output.name}: unfold moment statistics are not implemented"),
         "first_step": (lambda: rule.first_step(op, [], None, None),
                        f"{op.output.name}: unfold requires first-step gradient statistics"),
         "limit_fluctuation": (lambda: rule.limit_fluctuation(op, None, 0, None, None),
@@ -1816,6 +1817,35 @@ def test_spatial_map_rejects_conflicting_verified_storage():
     node = Node(Series.of(coefficients), model.act_axes(x), tuple(coefficients.shape))
     with pytest.raises(ValueError, match="physical layout disagrees"):
         of(out.producer).limit(out.producer, model, [node], 0, "pad@0")
+
+
+@pytest.mark.parametrize("transform", [("pad", (1, 1), 0), ("pad", (0, 0), 0)])
+def test_spatial_transform_with_unrecorded_layout_is_refused_by_name(transform):
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    graph = Graph()
+    feature = graph.dim("feature")
+    x = _stored(None, feature)
+    out = graph.spatial_transform(x, "pad", transform)
+    model = _fixed_map_model(graph, {"feature": 2})
+    coefficients = torch.ones(1, 2, 2, dtype=torch.float64)
+    node = Node(Series.of(coefficients), model.act_axes(x), tuple(coefficients.shape))
+    with pytest.raises(NotImplementedError, match="x: the physical layout is not recorded"):
+        of(out.producer).limit(out.producer, model, [node], 0, "pad@0")
+
+
+def test_spatial_unfold_over_a_non_spatial_recorded_layout_is_refused():
+    from tensor_engine.primitives import of
+
+    graph = Graph()
+    feature, taps = graph.dim("feature"), graph.dim("taps")
+    output = graph.unfold(_stored(("batch", 7, feature), feature), (feature, taps), "windows",
+                          {"kind": "spatial", "kernel_size": 2})
+    assert output.physical_layout is None
+    with pytest.raises(NotImplementedError, match="windows: the unfold's executed layouts are not recorded"):
+        of(output.producer).axis_links(output.producer)
 
 
 def test_resize_layout_uses_executed_float_rounding():
