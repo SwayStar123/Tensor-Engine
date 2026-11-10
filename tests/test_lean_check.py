@@ -321,7 +321,7 @@ def test_compiler_content_is_part_of_the_identity(project, capsys, monkeypatch):
     check(project, capsys)
     assert check(project, capsys) == (0, "lean_check: loaded\n")
     compiler.write_text("two")
-    monkeypatch.setattr(lean_cache, "guard_toolchain", lambda clear: None)      # its in-place refusal has its own test
+    monkeypatch.setattr(lean_cache, "guard_toolchain", lambda clear: lean_cache.identity())      # its in-place refusal has its own test
     assert check(project, capsys) == (0, "lean_check: stale-resaved\n")
     assert check(project, capsys) == (0, "lean_check: loaded\n")
 
@@ -475,10 +475,32 @@ def test_same_size_rewrite_of_the_deps_keeping_its_mtime_is_rejected(project, ca
     assert check(project, capsys) == (0, "lean_check: stale-resaved\n")
 
 
-def test_snapshot_modified_during_a_load_discards_the_result(project, monkeypatch, capsys):
+def other_snapshot(project):
+    """A valid snapshot of B (another content, same flags and imports) that Lean can load."""
+    text = (project / "B.lean").read_text()
+    (project / "B.lean").write_text(text + "\ntheorem w : a = 1 := t\n")
+    other = project / "other.snap"
+    subprocess.run([lean_identity.lake_path(), "env", "lean", f"--incr-save={other}", "B.lean"], cwd=project, check=True)
+    (project / "B.lean").write_text(text)
+    return other
+
+
+def test_snapshot_swapped_for_a_valid_one_during_a_load_discards_the_result(project, monkeypatch, capsys):
     check(project, capsys)
-    monkeypatch.setattr(lean_check, "lean", changing_lean(lambda: rewrite_in_place(incr_file(project), flip_last_byte)))
+    other = other_snapshot(project)
+    monkeypatch.setattr(lean_check, "lean", changing_lean(lambda: shutil.copy(other, incr_file(project))))
     assert check(project, capsys) == (3, "lean_check: loaded\n" + RACE_MESSAGE)
+
+
+def test_snapshot_swapped_for_a_valid_one_during_a_rolled_save_publishes_nothing(project, monkeypatch, capsys):
+    check(project, capsys)
+    other = other_snapshot(project)
+    before = incr_state(project)
+    monkeypatch.setattr(lean_check, "lean", changing_lean(lambda: shutil.copy(other, incr_file(project))))
+    assert check(project, capsys, "--save") == (3, "lean_check: saved (rolled forward)\n" + RACE_MESSAGE)
+    assert {k: v for k, v in incr_state(project).items() if not k.endswith(".snap")} == {
+        k: v for k, v in before.items() if not k.endswith(".snap")}
+    assert incr_file(project).read_bytes() == other.read_bytes()      # the swapped file is left, never fingerprinted
 
 
 def test_snapshots_of_foo_slash_bar_and_foo_dot_bar_differ():
@@ -698,13 +720,14 @@ def fail_on_setup_file(monkeypatch):
     return seen
 
 
-def test_a_compiler_changed_in_place_is_refused_before_lake_setup_file(project, monkeypatch, capsys):
+@pytest.mark.parametrize("flags", [(), ("--save",)])
+def test_a_compiler_changed_in_place_is_refused_before_lake_setup_file(project, monkeypatch, capsys, flags):
     record = project / ".lake" / "compiler.json"
     recorded = json.loads(record.read_text())
     record.write_text(json.dumps({**recorded, "compiler": "0" * 64}))      # same toolchain directory, other compiler
     seen = fail_on_setup_file(monkeypatch)
     with pytest.raises(SystemExit) as refused:
-        check(project, capsys)
+        check(project, capsys, *flags)
     assert "changed since the last build" in str(refused.value)
     assert (seen, incr_state(project)) == ([], {})
 
@@ -735,3 +758,12 @@ def test_the_normal_path_keeps_the_compiler_record(project, capsys):
     assert check(project, capsys) == (0, "lean_check: saved\n")
     assert check(project, capsys) == (0, "lean_check: loaded\n")
     assert record.read_text() == before
+
+
+def test_a_compiler_that_differs_from_the_guarded_one_is_refused_before_lake_setup_file(project, monkeypatch, capsys):
+    real = lean_cache.guard_toolchain
+    monkeypatch.setattr(lean_cache, "guard_toolchain", lambda clear: (*real(clear)[:2], "0" * 64))
+    seen = fail_on_setup_file(monkeypatch)
+    with pytest.raises(SystemExit, match="compiler changed"):
+        check(project, capsys)
+    assert (seen, incr_state(project)) == ([], {})

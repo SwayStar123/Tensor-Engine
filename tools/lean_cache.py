@@ -328,10 +328,10 @@ def clear_build(why: str) -> None:
         raise SystemExit(f"cannot delete {BUILD}: {error}")
 
 
-def check_record(toolchain: str, compiler: str) -> None:
+def check_record(toolchain: str, compiler: str, clear: bool) -> None:
     """Compare `compiler.json` with the running compiler before building, then record it (every output made afterwards
     comes from it): refuse a toolchain changed in place; empty the build of a switched toolchain or of unknown
-    provenance. Lake's cache is never touched (elan keeps it per toolchain, immutable). The record names only the last
+    provenance (``clear`` False: refused while a build directory exists, nothing deleted). Lake's cache is never touched (elan keeps it per toolchain, immutable). The record names only the last
     toolchain, so one reinstalled with other binaries while another was in use is outside this check."""
     record = record_path()
     try:
@@ -356,6 +356,8 @@ def check_record(toolchain: str, compiler: str) -> None:
         why = f"the toolchain changed ({before} -> {toolchain})"
     else:
         why = None
+    if why and not clear and BUILD.exists():
+        raise SystemExit(f"{why}: run `python tools/lean_cache.py build` first (it deletes {BUILD})")
     if why:
         clear_build(why)
     try:
@@ -367,14 +369,15 @@ def check_record(toolchain: str, compiler: str) -> None:
         raise SystemExit(f"cannot write {record}: {error}")
 
 
-def guard_toolchain() -> tuple[str, str, str]:
+def guard_toolchain(clear: bool = True) -> tuple[str, str, str]:
     """`identity()` of the toolchain a build is about to use, after refusing (SystemExit) one elan did not install, one
-    that cannot be identified and one changed in place; clears a switched or unrecorded build and writes the record."""
+    that cannot be identified and one changed in place; clears a switched or unrecorded build and writes the record.
+    ``clear`` False deletes nothing: it refuses where a build would clear, and still writes the record otherwise."""
     try:
         known = identity()
     except CacheError as error:
         raise SystemExit(f"refusing to build: {error}")
-    check_record(*known[1:])
+    check_record(*known[1:], clear)
     return known
 
 

@@ -1723,6 +1723,31 @@ def test_a_compiler_that_cannot_be_re_identified_after_the_build_exits_4_with_it
     assert store.puts == []
 
 
+@pytest.mark.parametrize("scenario", ["switch", "unrecorded"])
+def test_guard_without_clearing_refuses_where_a_build_would_delete_and_deletes_nothing(
+        project, tmp_path, monkeypatch, scenario):
+    if scenario == "switch":
+        compiler(tmp_path, monkeypatch, b"lean", "nightly")
+    else:
+        (lean_cache.BUILD.parent / "compiler.json").unlink()
+    before = sorted(lean_cache.BUILD.rglob("*"))
+    with pytest.raises(SystemExit, match="python tools/lean_cache.py build"):
+        lean_cache.guard_toolchain(clear=False)
+    assert sorted(lean_cache.BUILD.rglob("*")) == before
+
+
+def test_guard_without_clearing_records_a_build_that_needs_no_clearing(project):
+    (lean_cache.BUILD.parent / "compiler.json").unlink()
+    lean_cache.BUILD.rename(lean_cache.BUILD.with_name("moved"))
+    assert lean_cache.guard_toolchain(clear=False)[1] == "fake" and record(project)["toolchain"] == "fake"
+
+
+def test_guard_without_clearing_records_a_switch_when_there_is_no_build_to_clear(project, tmp_path, monkeypatch):
+    compiler(tmp_path, monkeypatch, b"lean", "nightly")
+    lean_cache.BUILD.rename(lean_cache.BUILD.with_name("moved"))
+    assert lean_cache.guard_toolchain(clear=False)[1] == "nightly" and record(project)["toolchain"] == "nightly"
+
+
 def test_an_unidentifiable_compiler_refusal_names_the_cause_and_a_missing_lake_is_a_refusal(project, monkeypatch):
     def failing(formal):
         raise subprocess.CalledProcessError(1, ["lake"], stderr="warning\nerror: no toolchain installed\n")
