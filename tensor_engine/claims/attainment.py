@@ -7,6 +7,7 @@ from fractions import Fraction
 from typing import NamedTuple
 
 from .. import primitives, provenance, roles, rules
+from ..init_law import SIGN_SYMMETRIC_BASE
 from ..exponents import Affine, Envelope, Mono, Var, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
@@ -234,7 +235,8 @@ class InitStructure:
         """Each tensor's loss gradient at init: its parity under the exact flips (absent: identically zero), swept
         back from the loss (`Primitive.backward_parity`). A loss input of no growing dim is finitely many moments,
         deterministic in the width limit (stated: `DETERMINISTIC_LOSS_GRADIENT`): an even gradient; one that grows has a
-        gradient generic in it. A stream's other layers apply Jacobians generic in it."""
+        gradient generic in it. A stream's other layers apply Jacobians generic in it. A parameter is a flip source only
+        where its init law is sign symmetric (a traced base: `SIGN_SYMMETRIC_BASE`); otherwise its Jacobian is even."""
         if self._gradients is not None:
             return self._gradients
         exact = {name: provenance.without_own(p) for name, p in self.parity.items()}
@@ -248,8 +250,9 @@ class InitStructure:
                 g = provenance.par_mul(g, provenance.par_generic(exact[op.output.name]))
             cut, _ = primitive.backward_zero(op, [self.zeros[t.name] for t in op.inputs],
                                              None if p is None else p.name in self.zero)
-            random = p is not None and self.fresh(p) and not primitive.constant_param
-            param = provenance.without_own(provenance.source(p.name)) if random else provenance.Parity()
+            flips = p is not None and self.fresh(p) and (p.init_law in SIGN_SYMMETRIC_BASE if p.init_law is not None
+                                                          else not primitive.constant_param)
+            param = provenance.without_own(provenance.source(p.name)) if flips else provenance.Parity()
             parts = primitive.backward_parity(op, g, [exact[t.name] for t in op.inputs], param)
             for t, zero, part in zip(op.inputs, cut, parts):
                 if not zero:

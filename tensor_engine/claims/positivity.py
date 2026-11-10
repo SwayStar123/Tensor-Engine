@@ -238,7 +238,7 @@ L2_NORM_OUTPUT_LOWER = Claim(
 RMS_NORM_BACKWARD_LOWER_INIT = Claim(
     name="rms_norm_backward_lower_init",
     used_by=("ATTAINS (norm backward, rms kind, at init: the term g + gain - x of `rms_norm_backward` is attained), "
-             "per norm where STRUCTURAL's 'gradient odd against the input' holds"),
+             "per norm where STRUCTURAL's conditions hold"),
     statement=("For a gradient uncorrelated across coordinates the RMSNorm backward (`Ops.rmsnormVjp`, the executed "
                "vector-Jacobian product) removes only a 1/n share of its energy with the radial component: for a fixed "
                "input x (n > 0, eps >= 0, "
@@ -282,7 +282,7 @@ RMS_NORM_BACKWARD_LOWER_INIT = Claim(
 L2_NORM_BACKWARD_LOWER_INIT = Claim(
     name="l2_norm_backward_lower_init",
     used_by=("ATTAINS (norm backward, l2 kind, at init: the term of `l2_norm_backward` is attained), per norm where "
-             "STRUCTURAL's 'gradient odd against the input' holds"),
+             "STRUCTURAL's conditions hold"),
     statement=("The unit-L2 analogue of `rms_norm_backward_lower_init` (`Ops.l2normVjp`, S = sum_j x_j^2, "
                "S + eps > 0, n > 0): for u with pairwise uncorrelated L^2 coordinates of second moment s^2 and a fixed "
                "x: E[ms(dx)] = (1 - r (2 - r) / n) s^2 / (S + eps), r = S/(S + eps), exactly, hence "
@@ -594,6 +594,15 @@ def _gradient_odd_against_input(op, init) -> bool:
     return init.gradient_odd_against_input(op)
 
 
+def _growing_statistic(op, init) -> bool:
+    """The statistic sums over feature dims only (no batch or position count) and they grow: the radial moment is a
+    width-limit average (a norm over a fixed head dim keeps a Theta(1) share whatever the gradient's parity)."""
+    from ..graph import Dim
+    from ..provenance import grows
+    extents = op.attrs["over"].extents
+    return all(isinstance(e, Dim) for e in extents) and grows(extents)
+
+
 # Lower entries whose side conditions are structural: condition name -> predicate (op, `attainment.InitStructure`);
 # where one fails the entry reads as upper_only for that op. READINGS: what an attained entry rests on, stated where an
 # op of its kind (and activation) meets its structural conditions.
@@ -601,7 +610,8 @@ STRUCTURAL = {
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
-    **{('norm', 'backward', source, 0, role): {"gradient odd against the input": _gradient_odd_against_input}
+    **{('norm', 'backward', source, 0, role): {"gradient odd against the input": _gradient_odd_against_input,
+                                                "growing statistic": _growing_statistic}
        for source in ('rms_norm_backward', 'l2_norm_backward') for role in ('in0: g-x0', 'in0: g+sigma-x0')},
 }
 

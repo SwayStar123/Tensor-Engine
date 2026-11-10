@@ -122,7 +122,7 @@ def l2_norm_output_lower_scaling : Prop :=
     (N ^ γ) ^ 2 / N ^ f / 2 = (N ^ ((1 : ℝ) * γ + ((-1 : ℝ) / 2) * f)) ^ 2 / 2
 
 /-- For a gradient uncorrelated across coordinates the RMSNorm backward (`Ops.rmsnormVjp`, the executed vector-Jacobian product) removes only a 1/n share of its energy with the radial component: for a fixed input x (n > 0, eps >= 0, ms + eps > 0) and a random gradient u at the normalised output (u = gain * dy) whose coordinates are in L^2, pairwise uncorrelated (E[u_i u_j] = 0 for i != j: e.g. independent and mean zero, as for u = W^T delta with W random and independent of x and delta) with E[u_j^2] = s^2: E[ms(dx)] = (1 - r (2 - r) / n) s^2 / (ms + eps), r = ms/(ms + eps), exactly, hence E[ms(dx)] >= (1 - 1/n) s^2 / (ms + eps) (r (2 - r) <= 1). (E[(sum_j u_j x_j)^2] = s^2 sum_j x_j^2: the radial share is ~ 1/n.) So, under these hypotheses, the rule's reading mean(u^2)/(ms + eps), exponent g + gain - x, is attained at init with constant 1 - 1/n >= 1/2 (n >= 2). At init u need not be uncorrelated (delta built from W applied to the normalised output, e.g. a loss on it): the share can be Theta(1), the constant then `radial_share_bound`'s. The engine reads this claim for a norm only where the graph shows the width-limit counterpart: u flips under a random source's sign that leaves x even (a fresh readout's), so E[U X] = 0 and cos^2(u, x) -> 0 (P39's executed radial share; a loss input of no growing dim read as deterministic moments, the stated `deterministic loss gradient at init`); elsewhere the term is upper_only. In TRAINING the radial share is not controlled (a gradient aligned with x cancels): there the term is an upper bound only (the assumption stated in `rms_norm_backward`).
-    Used by: ATTAINS (norm backward, rms kind, at init: the term g + gain - x of `rms_norm_backward` is attained), per norm where STRUCTURAL's 'gradient odd against the input' holds. -/
+    Used by: ATTAINS (norm backward, rms kind, at init: the term g + gain - x of `rms_norm_backward` is attained), per norm where STRUCTURAL's conditions hold. -/
 def rms_norm_backward_lower_init_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),
@@ -144,7 +144,7 @@ def rms_norm_backward_lower_init_scaling : Prop :=
       = (N ^ ((1 : ℝ) * β + (1 : ℝ) * γ + (-1 : ℝ) * ξ)) ^ 2 / 2
 
 /-- The unit-L2 analogue of `rms_norm_backward_lower_init` (`Ops.l2normVjp`, S = sum_j x_j^2, S + eps > 0, n > 0): for u with pairwise uncorrelated L^2 coordinates of second moment s^2 and a fixed x: E[ms(dx)] = (1 - r (2 - r) / n) s^2 / (S + eps), r = S/(S + eps), exactly, hence >= (1 - 1/n) s^2 / (S + eps). Exponent g + gain - size/2 - x attained with constant 1 - 1/n under these hypotheses; at init u need not be uncorrelated (see `rms_norm_backward_lower_init`); an upper bound only in training (radial gradients).
-    Used by: ATTAINS (norm backward, l2 kind, at init: the term of `l2_norm_backward` is attained), per norm where STRUCTURAL's 'gradient odd against the input' holds. -/
+    Used by: ATTAINS (norm backward, l2 kind, at init: the term of `l2_norm_backward` is attained), per norm where STRUCTURAL's conditions hold. -/
 def l2_norm_backward_lower_init_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),

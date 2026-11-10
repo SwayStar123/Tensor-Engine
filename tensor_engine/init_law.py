@@ -19,6 +19,9 @@ from typing import Callable
 from .assumptions import Choice, Stated
 
 ZERO_MEAN_ALPHA = 1e-9      # `base_law`'s per-parameter false-detection rate under i.i.d. zero-mean Gaussian entries
+# the base laws (`base_law`) redrawn as i.i.d. zero-mean entries, whose sign flip is a symmetry of the init law; a
+# kept "const" or "rescaled" base is none
+SIGN_SYMMETRIC_BASE = frozenset({"normal"})
 
 
 class InitLaw(Choice):

@@ -13,6 +13,7 @@ rule routing for this area.
 from __future__ import annotations
 
 import inspect
+import math
 import types
 import typing
 from contextlib import contextmanager
@@ -1038,6 +1039,89 @@ def test_the_norm_backward_lower_bound_is_read_only_where_the_gradient_is_odd_ag
     for key in NORM_BACKWARD_KEYS:
         how, reason = attainment.gated(key, attains(*key), lambda: init.met(norm))
         assert how == ("lower" if readout == "fresh" else "upper_only"), (key, reason)
+
+
+def _guarded(g: Graph) -> set[str]:
+    init = attainment.InitStructure(g, *zero_at_init(g))
+    norm = next(op for op in g.ops if op.kind == "norm")
+    return {attainment.gated(key, attains(*key), lambda: init.met(norm))[0] for key in NORM_BACKWARD_KEYS}
+
+
+BAND_TAIL = 20.0       # Bernstein bands fail with probability 2 e^-20 on a correct op
+CHEBYSHEV = 1e-3       # a Chebyshev band's false-failure probability
+
+
+@pytest.mark.parametrize("law", ["const", "rescaled"])
+def test_a_readout_whose_init_is_not_sign_symmetric_is_no_flip_source(law):
+    """relu(W_in x) -> RMSNorm -> readout V traced with a kept base init ("const" 1/n, "rescaled" U(0, 2/n)): V's sign
+    flip is no symmetry of its law, so the gradient's oddness under it certifies nothing. Executed (const): u = V^T r is
+    parallel to 1, so share = mean(y)^2 / ms(y) = A^2 / B, A, B the mean and mean square of relu(g), g ~ N(0, I_n):
+    Theta(1) (limit 1/pi). The contrast Z = A^2 - B / 4 has exact mean and variance from relu's moments
+    (mu_k = E relu(g)^k: 1/sqrt(2 pi), 1/2, 2/sqrt(2 pi), 3/2) and a Chebyshev band; its mean is positive beyond it."""
+    g = Graph()
+    d_in, n, classes = g.dim("in"), g.dim("hidden", width=1), g.dim("classes")
+    g.init_laws["V"] = law
+    y = g.norm(g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu", name="r"), "n", gain=False)
+    g.loss(g.linear(y, classes, "V"))
+    assert _guarded(g) == {"upper_only"}
+    if law != "const":
+        return
+    width, inputs, outputs, draws = 512, 8, 4, 128
+    generator, contrasts = torch.Generator().manual_seed(4), []
+    for _ in range(draws):
+        x = torch.randn(inputs, generator=generator, dtype=torch.float64)
+        h = torch_ops.linear(x, torch.randn(width, inputs, generator=generator, dtype=torch.float64), 1, 1,
+                             inputs ** -0.5)
+        y = torch_ops.norm(torch.relu(h), (-1,), eps=1e-12).requires_grad_()
+        out = torch_ops.linear(y, torch.full((outputs, width), 1 / width, dtype=torch.float64), 1, 1)
+        (u,) = torch.autograd.grad(((out - torch.randn(outputs, generator=generator, dtype=torch.float64)) ** 2).sum()
+                                   / 2, y)
+        ones = torch.ones(width, dtype=torch.float64)
+        assert math.isclose(torch.dot(u, ones).item() ** 2, u.pow(2).sum().item() * width, rel_tol=1e-9)
+        r = torch.relu(h / (x.norm() / inputs ** 0.5))
+        a, b = r.mean().item(), r.pow(2).mean().item()
+        share = torch.dot(u, y).item() ** 2 / (u.pow(2).sum().item() * y.pow(2).sum().item())
+        assert math.isclose(share, a * a / b, rel_tol=1e-9)
+        contrasts.append(a * a - b / 4)
+    m1, m2, m3, m4 = (2 * math.pi) ** -0.5, 0.5, 2 * (2 * math.pi) ** -0.5, 1.5
+    k = width
+    p1p1 = k * m2 + k * (k - 1) * m1 ** 2
+    p1p1p1p1 = (k * m4 + 4 * k * (k - 1) * m1 * m3 + 3 * k * (k - 1) * m2 ** 2
+                + 6 * k * (k - 1) * (k - 2) * m1 ** 2 * m2 + k * (k - 1) * (k - 2) * (k - 3) * m1 ** 4)
+    p1p1p2 = k * m4 + k * (k - 1) * (m2 ** 2 + 2 * m1 * m3) + k * (k - 1) * (k - 2) * m1 ** 2 * m2
+    p2p2 = k * m4 + k * (k - 1) * m2 ** 2
+    mean = p1p1 / k ** 2 - m2 / 4
+    variance = p1p1p1p1 / k ** 4 - p1p1p2 / (2 * k ** 3) + p2p2 / (16 * k ** 2) - mean ** 2
+    half = math.sqrt(variance / (draws * CHEBYSHEV))
+    assert abs(sum(contrasts) / draws - mean) <= half and mean > half, (sum(contrasts) / draws, mean, half)
+
+
+def test_a_norm_over_a_fixed_head_dim_keeps_a_theta1_share_and_states_the_radial_assumption():
+    """y = RMSNorm over a fixed hd = 2 per growing head, read by a fresh readout: the gradient is odd against y, yet
+    per head the share is cos^2 of two independent isotropic 2-vectors, Beta(1/2, 1/2) (mean 1/2): no width-limit
+    average. The reader needs a growing statistic, and the derivation keeps the norm's `bounded radial share` stated
+    (not the certified reading's `deterministic loss gradient at init`). Executed: Bernstein band over heads x draws."""
+    g = Graph()
+    d_in, heads, hd, classes = g.dim("in"), g.dim("heads", width=1), g.dim("hd"), g.dim("classes")
+    y = g.norm(g.linear(g.input("x", d_in), (heads, hd), "W_in"), "n", gain=False, over=(hd,))
+    g.loss(g.linear(y, classes, "V"))
+    assert _guarded(g) == {"upper_only"}
+    stated = {s.name for s in derive_for(g, ADAM).stated}
+    assert "bounded radial share" in stated and "deterministic loss gradient at init" not in stated
+    count, inputs, outputs, draws = 256, 8, 4, 32
+    generator, shares = torch.Generator().manual_seed(5), []
+    for _ in range(draws):
+        x = torch.randn(inputs, generator=generator, dtype=torch.float64)
+        h = torch_ops.linear(x, torch.randn(2 * count, inputs, generator=generator, dtype=torch.float64), 1, 1,
+                             inputs ** -0.5).reshape(count, 2)
+        y = torch_ops.norm(h, (-1,), eps=1e-12).requires_grad_()
+        v = torch.randn(outputs, 2 * count, generator=generator, dtype=torch.float64)
+        out = torch_ops.linear(y.reshape(-1), v, 1, 1, (2 * count) ** -0.5)
+        (u,) = torch.autograd.grad((out * torch.randn(outputs, generator=generator, dtype=torch.float64)).sum(), y)
+        shares += ((u * y).sum(-1) ** 2 / (u.pow(2).sum(-1) * y.pow(2).sum(-1))).tolist()
+    linear = 2 * BAND_TAIL / 3
+    half = (linear + math.sqrt(linear ** 2 + 8 * len(shares) * BAND_TAIL / 8)) / (2 * len(shares))
+    assert abs(sum(shares) / len(shares) - 0.5) <= half < 0.25, (sum(shares) / len(shares), half)
 
 
 def test_normalized_residual_stack_keeps_its_lower_bound_over_depth():
