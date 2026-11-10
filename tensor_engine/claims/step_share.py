@@ -53,10 +53,11 @@ ENTRY_ATTAINMENT_CRITERION = Claim(
 DAMPED_ENTRY_SHARE = Claim(
     name="damped_entry_share",
     used_by="assumptions.ATTAINED_STEP_MAGNITUDE (a special case: the damped step-one entries' weighted magnitude)",
-    statement=("Executed step-one damped entries D_k = g_k / (|g_k| + eps) (Adam's first step, any bias correction): "
-               "for weights w >= 0, a scale r > 0 (e.g. rms(G)), c > 0, d >= 0 and eps <= d r, a weight share eta "
-               "on the entries with |g_k| >= c r gives sum_k w_k D_k^2 >= eta (c / (c + d))^2. Sharp: one entry, "
-               "g = r = c = d = eps = eta = w = 1 meets the hypotheses and attains 1/4."),
+    statement=("Executed step-one damped entries D_k = g_k / (|g_k| + eps) (Adam's bias-corrected first step; "
+               "uncorrected moments add beta-dependent factors): for weights w >= 0, a scale r > 0 (e.g. rms(G)), "
+               "c > 0, d >= 0 and eps <= d r, a weight share eta on the entries with |g_k| >= c r gives sum_k w_k "
+               "D_k^2 >= eta (c / (c + d))^2. Sharp: one entry, g = r = c = d = eps = eta = w = 1 meets the "
+               "hypotheses and attains 1/4."),
     terms=(),
     lean_identity="""
 (∀ {n : ℕ} (w g : Fin n → ℝ) (r c d ε η : ℝ), (∀ k, 0 ≤ w k) → 0 < r → 0 < c → 0 ≤ d → 0 ≤ ε → ε ≤ d * r →

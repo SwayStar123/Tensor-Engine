@@ -26,7 +26,7 @@ def entry_attainment_criterion_identity : Prop :=
    let X : Fin 2 → ℝ := ![1, -1]
    Matrix.trace ((∑ i, Matrix.vecMulVec (U i) (U i)) * (∑ j, X j ^ 2 • Matrix.vecMulVec (V j) (V j))) = 2 ∧ (∑ j, X j • V j) ⬝ᵥ Matrix.mulVec (∑ i, Matrix.vecMulVec (U i) (U i)) (∑ j, X j • V j) = 0)
 
-/-- Executed step-one damped entries D_k = g_k / (|g_k| + eps) (Adam's first step, any bias correction): for weights w >= 0, a scale r > 0 (e.g. rms(G)), c > 0, d >= 0 and eps <= d r, a weight share eta on the entries with |g_k| >= c r gives sum_k w_k D_k^2 >= eta (c / (c + d))^2. Sharp: one entry, g = r = c = d = eps = eta = w = 1 meets the hypotheses and attains 1/4.
+/-- Executed step-one damped entries D_k = g_k / (|g_k| + eps) (Adam's bias-corrected first step; uncorrected moments add beta-dependent factors): for weights w >= 0, a scale r > 0 (e.g. rms(G)), c > 0, d >= 0 and eps <= d r, a weight share eta on the entries with |g_k| >= c r gives sum_k w_k D_k^2 >= eta (c / (c + d))^2. Sharp: one entry, g = r = c = d = eps = eta = w = 1 meets the hypotheses and attains 1/4.
     Used by: assumptions.ATTAINED_STEP_MAGNITUDE (a special case: the damped step-one entries' weighted magnitude). -/
 def damped_entry_share_identity : Prop :=
   (∀ {n : ℕ} (w g : Fin n → ℝ) (r c d ε η : ℝ), (∀ k, 0 ≤ w k) → 0 < r → 0 < c → 0 ≤ d → 0 ≤ ε → ε ≤ d * r →

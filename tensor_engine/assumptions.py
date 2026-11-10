@@ -323,9 +323,9 @@ def declared_positions(positions: Mono) -> Stated:
                   "as declared or derived from the declared positions (the graph's or the use's `positions`), not "
                   "from the data: it is fixed along every axis it does not name. For jointly Gaussian positions P_eff = "
                   "Q S_ii / (S g)_i^2; content partly independent along a growing axis (value_independence > 0 "
-                  "along seq) makes it grow there only while the positions' contributions |g_p| sigma_p stay "
-                  "comparable (vanishing covariance alone does not). For non-Gaussian coordinates the sign "
-                  "response's mu^-2, not covariance, is what the gain reads.")
+                  "along seq) makes it Theta(P) there if the positions' contributions |g_p| sigma_p stay comparable "
+                  "under diagonal covariance (sufficient, not necessary; vanishing covariance alone does not). For "
+                  "non-Gaussian coordinates the sign response's mu^-2, not covariance, is what the gain reads.")
 
 
 ACTIVATION_ALIGNMENT = Stated(
@@ -653,8 +653,9 @@ ATTAINED_STEP_MAGNITUDE = Stated(
     "when tr(A B_x) > 0 (given rms(G) -> s > 0, E x^2 > 0 and converging moments; uniform over small thresholds in "
     "probability, not almost surely): only its finite form is formalised (`entry_attainment_criterion`), whose "
     "witness has a nonzero gradient on a training input (tr(A B) > 0) and zero share. Spectral attainment implies it "
-    "(m^T A m <= M tr(A B_x), formalised); the m^T A m > 0 band criterion is open. A share eta of entries with "
-    "|g| >= c rms(G), eps <= d rms(G), gives the damped magnitude eta (c / (c + d))^2 (`damped_entry_share`).",
+    "(m^T A m <= M tr(A B_x), formalised); the m^T A m > 0 band criterion is not formalised (the reconciliation "
+    "proves it). A share eta of entries with |g| >= c rms(G), eps <= d rms(G), gives the damped magnitude "
+    "eta (c / (c + d))^2 (`damped_entry_share`).",
     special_cases=("entry_attainment_criterion", "damped_entry_share"))
 
 DECAY_EQUILIBRIUM = Stated(
@@ -667,7 +668,9 @@ DECAY_EQUILIBRIUM = Stated(
 CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
     "conditionally Gaussian update coherence",
     "A sign-like update's coherence is the actual response mu = E[x sign G] of a tested coordinate to its gradient "
-    "entry (P_sign = mu^-2; E y^2 = n + n (n - 1) mu^2 for independent coordinates, `sign_response_sum`). The "
+    "entry (P_sign = mu^-2; E y^2 = n + n (n - 1) mu^2 for coordinates independent across j with E x_j^2 = 1, a "
+    "common mu and G_j != 0 almost surely, `sign_response_sum`; ties, zero-gradient atoms with sign(0) = 0, lower "
+    "the n term). The "
     "covariance-based P_eff gives mu^2 = (2/pi) / P_eff only for conditionally Gaussian coordinates; for activated "
     "coordinates (tanh, ReLU, exact GELU; centred gradients, bounded kurtosis and positive-definite latent covariance "
     "included) covariance can call the action coherent when it is not, incoherent when it is, or give it the wrong "
@@ -676,8 +679,9 @@ CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
     "conditionally symmetric with small-ball bounds, or median zero and log-concave (not formalised); a nonzero median "
     "costs an additive loss, and median zero with radial small-ball bounds alone fails (mu = c^2). Uniformly over a "
     "class of conditional remainder laws (every normalised x), that order with sign mu = sign c holds iff every law's "
-    "kernel h(t) = E sign(t + R) has h(0) = 0 and q_1 min(1, t/sqrt v) <= h(t), -h(-t) <= q_2 min(1, t/sqrt v) for t > 0, "
-    "up to the constant conversion q_1 = a/sqrt 2, q_2 = b. v is a variance scale only under a tail-energy bound.",
+    "kernel h(t) = E sign(t + R) has h(0) = 0 and both h(t) and -h(-t) lie in [q_1 min(1, t/sqrt v), q_2 min(1, "
+    "t/sqrt v)] for t > 0, up to the constant conversion q_1 = a/sqrt 2, q_2 = b. v is a variance scale only under "
+    "a tail-energy bound.",
     consequence=("sign_response_sum",),
     special_cases=("sign_update_coherence", "gaussian_effective_positions"),
 )
@@ -694,10 +698,12 @@ UPDATE_INPUT_ALIGNMENT = Stated(
 
 TESTED_USE_NONCANCELLATION = Stated(
     "tested-use noncancellation",
-    "A sign-like matrix update U acting on a tested input x (fan-in n, P_eff = (c^2 + v)/c^2 from each gradient "
-    "entry's split G = c x + R) has an action whose root second moment over the joint law is at least a fixed "
+    "A sign-like matrix update U acting on a tested input x (fan-in n, coordinates normalised to E x_j^2 = 1, "
+    "P_eff = (c^2 + v)/c^2 from each gradient entry's split G_j = c x_j + R_j) has an action whose root second "
+    "moment over the joint law is at least a fixed "
     "fraction of the rule's diluted prediction rms(U) rms(x) sqrt(n + n^2/P_eff), fluctuation term included, and "
-    "exceeds a fixed fraction of it with fixed probability. Not on every draw: independent Rademacher inputs at "
+    "exceeds a fixed fraction of it with fixed probability (kappa, C, a, b, tau uniform in width). Not on every "
+    "draw: independent Rademacher inputs at "
     "P_eff = infinity cancel with probability 1/2 (n = 2). Proved (claims `sign_sum_second_moment`, "
     "`sign_sum_small_ball`, `sign_sum_coherent`) for coordinates independent across the fan-in with common c and v, R "
     "conditionally symmetric given x with small-ball (or log-concave, constant C) bounds, E x^4 <= kappa, and the "
