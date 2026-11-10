@@ -13,9 +13,9 @@ import torch
 from scipy import stats
 
 from tensor_engine import (ADAM, MUON, SGD, EngineOptimizer, Graph, Mono, TrainingScale, calculus, derive_for,
-                           parameterize, rules as R, torch_ops, validate)
-from tensor_engine.assumptions import (INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS, Assumptions, GradientScale,
-                                       NotMaximal)
+                           parameterize, rules as R, solve, torch_ops, validate)
+from tensor_engine.assumptions import (CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS, Assumptions,
+                                       GradientScale, NotMaximal)
 from tensor_engine.calculus import Elementwise
 from tensor_engine.claims import CONTRACT_BACKWARD_KEYS, GAIN_DELTA, LERP_DELTA, SDE_MOMENT_CANDIDATE
 from tensor_engine.claims.core import gradient_of
@@ -1135,16 +1135,17 @@ def test_concat_training_slice_follows_the_consumers_column_response(frozen, opt
     differing by x_c - x_h: right when the consumer's update columns respond to its input's with c = 1 (SGD: dW = -lr
     sum g y^T), so the slices are in the ratio of y's entries; with c = 0 (Adam normalises each input coordinate: dW
     is invariant to rescaling a column of y) its slices are alike (slope 0). The measured slope is c times the
-    engine's gap. Exact for one step (no lr or step count to tune). Diluted (W_h frozen): engine gap 1/2, which a
-    c = 0 consumer's derivation reports as a `NotMaximal` over-read on W_c; null (W_c frozen, x_h = x_c): gap 0,
-    nothing reported. A consumer with no declared response (Muon) is `test_concat_training_backward_states_...`'s."""
+    engine's gap. Exact for one step (no lr or step count to tune). Diluted (W_h frozen): engine gap 1/2, reported as a
+    `NotMaximal` over-read on W_c (alike columns, or W_out's alike init part setting G above its grown part); null
+    (W_c frozen, x_h = x_c): gap 0, nothing reported. A consumer with no declared response (Muon) is `test_concat_training_backward_states_...`'s;
+    whether the grown part sizes the whole gradient, `test_an_sgd_head_attains_...`'s."""
     c = _consumer_response(optimizer)
     graph = _concat_graph({}, frozen)
     d = derive_for(graph, optimizer, init_independent_of=("depth",))
     gap = float(d.grad["W_c"].get("width") - d.grad["hh"].get("width"))
     assert gap == (0.5 if frozen == "W_h" else 0.0)
     reported = [issue for issue in d.issues if isinstance(issue, NotMaximal) and "feature concat" in issue]
-    assert [issue.params for issue in reported] == ([("W_c",)] if gap and c == 0 else [])
+    assert [issue.params for issue in reported] == ([("W_c",)] if gap else [])
     assert all(f"slice at {d.grad['W_c']}" in issue for issue in reported)
     energies = [sum(_trained_slices(graph, optimizer, d, r, seed) for seed in range(3)) for r in CONCAT_RATIOS]
     ratios = [math.sqrt(on_c / on_h) for on_h, on_c in energies]    # rms of c's slice over h's, pooled over seeds
@@ -1182,37 +1183,130 @@ def test_a_consumer_without_a_declared_response_keeps_the_statement():
     assert not [i for i in d.issues if isinstance(i, NotMaximal) and "feature concat" in i]
 
 
-def test_the_first_matrix_on_each_path_decides_the_concat_reading():
-    """The slices' grown part is the first matrix's (W_mid) acting on cat(xs); a deeper one (W_out) reaches them only
-    through W_mid's transpose. So an SGD W_mid under an Adam W_out attains the reading (nothing stated or reported),
-    and the reverse reports the over-read on the lifted part."""
-    g = Graph()
-    d_in, d_out = g.dim("in"), g.dim("out")
-    h = g.act(g.linear(g.input("x", d_in, encoding="dense"), g.dim("h", width=1), "W_h"), "relu", name="hh")
-    c = g.linear(g.input("t", d_in, encoding="dense"), g.dim("c"), "W_c")
-    mid = g.act(g.linear(g.concat([h, c], (g.dim("cat", width=1),), "y"), g.dim("m", width=1), "W_mid"), "relu")
-    g.loss(g.linear(mid, d_out, "W_out"))
-    g.freeze("W_h")
-    geometry = param_geometry(g)
-    for first, rest in ((SGD, ADAM), (ADAM, SGD)):
-        optimizer = calculus.Assignment([(lambda p, _: p.name == "W_mid", first, None),
-                                         (lambda p, _: True, rest, None)], f"{first.name} first")
-        d = derive_for(g, optimizer, init_independent_of=("depth",))
-        c_mid = optimizer.column_response(g.params["W_mid"], geometry["W_mid"])
-        reported = [i.params for i in d.issues if isinstance(i, NotMaximal) and "feature concat" in i]
-        assert INPUT_PROPORTIONAL_UPDATE not in d.stated
-        assert reported == ([("W_c",)] if c_mid == 0 else []), (first.name, reported)
-
-
 def _diluted_concat() -> tuple[Graph, Tensor, Dim]:
-    """``_concat_graph``'s concat y with W_h frozen, and its out dim, with no consumer yet."""
+    """cat(n^-1/2 x, W_c t): a width part held at RMS n^-1/2 (whatever its readers) next to a fixed trained part c,
+    and the out dim, with no reader yet."""
     g = Graph()
     d_in, d_out = g.dim("in"), g.dim("out")
-    h = g.act(g.linear(g.input("x", d_in, encoding="dense"), g.dim("h", width=1), "W_h"), "relu", name="hh")
+    h = g.scale(g.input("x", g.dim("h", width=1), encoding="dense"), Mono.of(width=Fraction(-1, 2)), name="hh")
     c = g.linear(g.input("t", d_in, encoding="dense"), g.dim("c"), "W_c")
-    y = g.concat([h, c], (g.dim("cat", width=1),), "y")
-    g.freeze("W_h")
-    return g, y, d_out
+    return g, g.concat([h, c], (g.dim("cat", width=1),), "y"), d_out
+
+
+def _gradient_slices(graph, optimizer, d, batch: int = 4, positions: int = 8) -> np.ndarray:
+    """Rms of y's gradient at init and of its change after one engine step on the same batch (the grown part), on h's
+    and c's slice (rows: init, change; columns: h, c), pooled over 3 seeds, at each of `CONCAT_RATIOS`."""
+    out = []
+    for ratio in CONCAT_RATIOS:
+        shape = _SumShape({**CONCAT_BASE, "m": CONCAT_BASE["h"], "c": 8, "cat": CONCAT_BASE["h"] + 8},
+                          validate._ratios("width", ratio), {})
+        n, energy = shape.size(graph, "h"), np.zeros((2, 2))
+        for seed in range(3):
+            torch.manual_seed(seed)
+            model = GraphModel(graph, d, parameterize(d, optimizer), shape)
+            opt = EngineOptimizer(param_groups(model, 1e-3, validate.BASE_EPS / positions, optimizer=optimizer,
+                                               base_betas=(0.9, 0.99)))
+            inputs = validate._inputs(graph, shape, batch, positions)
+            targets = torch.randint(0, shape.size(graph, "out"), (batch, positions))
+
+            def gradient():
+                opt.zero_grad()
+                logits, rec = model(None, inputs=inputs, record=True, retain_grad=True)
+                validate._mean_loss(graph, logits, targets, batch).backward()
+                return rec["y"][0].grad.detach().clone()
+
+            before = gradient()
+            opt.step()
+            for row, part in enumerate((before, gradient() - before)):
+                energy[row] += [part[..., :n].pow(2).mean().item(), part[..., n:].pow(2).mean().item()]
+        out.append(np.sqrt(energy))
+    return np.array(out)
+
+
+def _slopes(slices: np.ndarray) -> np.ndarray:
+    """The width slopes of `_gradient_slices`' entries, and (last column) of the change's c over h."""
+    rows = [[log_slope(CONCAT_RATIOS, slices[:, row, col]) for col in (0, 1)] for row in (0, 1)]
+    return np.array(rows + [[log_slope(CONCAT_RATIOS, slices[:, 1, 1] / slices[:, 1, 0])] * 2])
+
+
+def _concat_gaps(d) -> list:
+    return [i.params for i in d.issues if isinstance(i, NotMaximal) and "feature concat" in i]
+
+
+def _two_heads(scaled: bool) -> Graph:
+    """The diluted concat read by W_out (SGD) and W_out2 (Adam), W_out's output scaled by n^-1 if ``scaled``."""
+    g, y, d_out = _diluted_concat()
+    head = g.linear(y, d_out, "W_out")
+    g.loss(g.scale(head, Mono.of(width=-1)) if scaled else head)
+    g.loss(g.linear(y, d_out, "W_out2"))
+    return g
+
+
+SGD_HEAD = calculus.Assignment([(lambda p, _: p.name == "W_out", SGD, None), (lambda p, _: True, ADAM, None)],
+                               "SGD head")
+
+
+def _sigmoid_reader() -> Graph:
+    g, y, d_out = _diluted_concat()
+    g.loss(g.linear(g.act(y, "sigmoid"), d_out, "W_out"))
+    return g
+
+
+def _frozen_reader() -> Graph:
+    """y -> frozen square A (entries n^-1/2) -> SGD readout: its update reaches y through A^T A y."""
+    g, y, d_out = _diluted_concat()
+    g.loss(g.linear(g.linear(y, g.dim("m", width=1), "A"), d_out, "W_out"))
+    g.freeze("A")
+    return g
+
+
+def test_a_reader_behind_a_nonlinearity_keeps_the_statement():
+    """The reading lifts c's slice over h's by the engine's gap (1/2), but behind a sigmoid the SGD reader's input
+    slices are alike: measured, the grown part's c over h stays flat (slope 0), so the reading is not attained, and
+    a reader that is not a matrix use decides nothing: stated, no gap reported."""
+    graph = _sigmoid_reader()
+    d = derive_for(graph, SGD, init_independent_of=("depth",))
+    gap = float(d.grad["W_c"].get("width") - d.grad["hh"].get("width"))
+    assert gap == 0.5
+    assert INPUT_PROPORTIONAL_UPDATE in d.stated and _concat_gaps(d) == []
+    assert _slopes(_gradient_slices(graph, SGD, d))[2, 0] < gap - 0.3
+
+
+def test_a_frozen_reader_does_not_make_the_concat_slices_alike():
+    """A frozen A reading y adds no grown part, but the readout's update reaches y through A^T A y, whose diagonal keeps
+    y's slice structure: measured, the grown gradient's c slice rises over h's (slope above 0), so an over-read is not
+    shown: stated, no gap reported."""
+    graph = _frozen_reader()
+    d = derive_for(graph, SGD, init_independent_of=("depth",))
+    assert INPUT_PROPORTIONAL_UPDATE in d.stated and _concat_gaps(d) == []
+    assert _slopes(_gradient_slices(graph, SGD, d))[2, 0] > 0.15
+
+
+def _one_head() -> Graph:
+    g, y, d_out = _diluted_concat()
+    g.loss(g.linear(y, d_out, "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("build,optimizer,init", [
+    (_one_head, SGD, {"W_out": "zero"}), (_one_head, SGD, None), (lambda: _two_heads(True), SGD_HEAD, None),
+    (lambda: _two_heads(False), ADAM, None)], ids=["zero-sgd", "random-sgd", "scaled-sgd-beside-adam", "adam"])
+def test_direct_readers_decide_the_concat_slices(build, optimizer, init):
+    """Readers on the diluted concat itself decide each part's slice as they build it (`solve._concat_built`): a
+    zero-init SGD head's grown part is the whole gradient, proportional to y, so c sits n^1/2 above h, the reading
+    attained; a random-init head's alike init part, an SGD head scaled n^-1 beside an Adam head, or Adam heads (alike
+    columns) build both slices at G, below the reading's c, a `NotMaximal` on W_c. Measured, each slice (the larger of
+    its init and grown parts) has the built exponent."""
+    graph = build()
+    d = derive_for(graph, optimizer, init_independent_of=("depth",), init=init)
+    op = d.graph.tensors["y"].producer
+    built = [float(b.get("width")) for b in solve._concat_built(d, optimizer, param_geometry(d.graph), op)]
+    read = [float(d.grad[t].get("width")) for t in ("hh", "W_c")]
+    assert INPUT_PROPORTIONAL_UPDATE not in d.stated
+    assert _concat_gaps(d) == ([("W_c",)] if read[1] > built[1] else []) and read[0] == built[0]
+    slopes = _slopes(_gradient_slices(graph, optimizer, d))
+    measured = slopes[1] if init else np.maximum(slopes[0], slopes[1])
+    assert np.abs(measured[:2] - built).max() < 0.1, (measured, built)
 
 
 def test_a_loss_on_the_concat_keeps_the_statement():
@@ -1224,21 +1318,6 @@ def test_a_loss_on_the_concat_keeps_the_statement():
         d = derive_for(g, optimizer)
         assert INPUT_PROPORTIONAL_UPDATE in d.stated
         assert not [i for i in d.issues if isinstance(i, NotMaximal) and "feature concat" in i]
-
-
-def test_one_input_proportional_consumer_attains_the_concat_reading():
-    """Two heads on the diluted concat, W_out under SGD (response 1) and W_out2 under Adam (0): the SGD head's
-    proportional columns attain the slice (the sum of the heads' slices is at least its), so the reading is decided
-    with no gap; with both under Adam the gap is reported on W_c."""
-    g, y, d_out = _diluted_concat()
-    g.loss(g.linear(y, d_out, "W_out"))
-    g.loss(g.linear(y, d_out, "W_out2"))
-    for head, reported in ((SGD, []), (ADAM, [("W_c",)])):
-        optimizer = calculus.Assignment([(lambda p, _: p.name == "W_out", head, None),
-                                         (lambda p, _: True, ADAM, None)], f"{head.name} head")
-        d = derive_for(g, optimizer, init_independent_of=("depth",))
-        assert INPUT_PROPORTIONAL_UPDATE not in d.stated
-        assert [i.params for i in d.issues if isinstance(i, NotMaximal) and "feature concat" in i] == reported
 
 
 def test_a_shared_input_proportional_consumer_keeps_the_statement():
@@ -1256,6 +1335,170 @@ def test_a_shared_input_proportional_consumer_keeps_the_statement():
     g.freeze("W_2")
     for optimizer in (SGD, ADAM):
         assert (INPUT_PROPORTIONAL_UPDATE in derive_for(g, optimizer).stated) == (optimizer is SGD)
+
+
+def _step_change_slopes(graph, optimizer, d, names: tuple[str, ...], steps: int = 4) -> list[float]:
+    """Width slopes of the rms change of each tensor in ``names`` over the last of ``steps`` engine steps on one batch,
+    pooled over 3 seeds, at each of `CONCAT_RATIOS`."""
+    energy = np.zeros((len(CONCAT_RATIOS), len(names)))
+    for row, ratio in enumerate(CONCAT_RATIOS):
+        shape = _SumShape({**CONCAT_BASE, "c": 8, "cat": CONCAT_BASE["h"] + 8}, validate._ratios("width", ratio), {})
+        for seed in range(3):
+            torch.manual_seed(seed)
+            model = GraphModel(graph, d, parameterize(d, optimizer), shape)
+            opt = EngineOptimizer(param_groups(model, 1e-2, validate.BASE_EPS / 8, optimizer=optimizer,
+                                               base_betas=(0.9, 0.99)))
+            inputs = validate._inputs(graph, shape, 4, 8)
+            targets = torch.randint(0, shape.size(graph, "out"), (4, 8))
+            seen = []
+            for _ in range(steps):
+                opt.zero_grad()
+                logits, rec = model(None, inputs=inputs, record=True)
+                seen.append([rec[name][0].detach().clone() for name in names])
+                validate._mean_loss(graph, logits, targets, 4).backward()
+                opt.step()
+            energy[row] += [(after - before).pow(2).mean().item() for before, after in zip(seen[-2], seen[-1])]
+    return [log_slope(CONCAT_RATIOS, np.sqrt(energy[:, col])) for col in range(len(names))]
+
+
+def _lifting_shared_reader(deciding_heads: bool) -> Graph:
+    """W2 reads y = cat(W_a x, W_b t) and, at multiplier n^1/2, z = cat(n^-1/2 x2, t2): under SGD its columns on b's
+    coordinates carry z's undiluted t2, n^1/2 above its columns on a's, so its update lifts y's b slice above the
+    reading. ``deciding_heads``: y and z also read by unshared SGD heads W_out, W_zout (zero-init with W2)."""
+    g = Graph()
+    d_in, d_out = g.dim("in"), g.dim("out")
+    n, k, cat = g.dim("h", width=1), g.dim("c"), g.dim("cat", width=1)
+    y = g.concat([g.linear(g.input("x", d_in, encoding="dense"), n, "W_a"),
+                  g.linear(g.input("t", d_in, encoding="dense"), k, "W_b")], (cat,), "y")
+    p = g.scale(g.input("x2", n, encoding="dense"), Mono.of(width=Fraction(-1, 2)), name="p")
+    z = g.concat([p, g.input("t2", k, encoding="dense")], (cat,), "z")
+    out = g.add(g.linear(y, d_out, "W2"), g.linear(z, d_out, "head", shared="W2", scale=Mono.of(width=Fraction(1, 2))))
+    if deciding_heads:
+        out = g.add(out, g.add(g.linear(y, d_out, "W_out"), g.linear(z, d_out, "W_zout")))
+    g.loss(out)
+    return g
+
+
+def test_a_shared_reader_beside_a_deciding_head_keeps_the_statement():
+    """Beside W2 (shared, `_lifting_shared_reader`), unshared zero-init SGD heads on y and z reach their gradients,
+    but W2's columns carry z's undiluted part and lift y's b slice, a contribution no reader's response bounds: the
+    reading stays stated. It really fails: measured, b's change per step grows with width above the engine's delta."""
+    graph = _lifting_shared_reader(True)
+    d = derive_for(graph, SGD, init_independent_of=("depth",), init=dict.fromkeys(("W2", "W_out", "W_zout"), "zero"))
+    assert INPUT_PROPORTIONAL_UPDATE in d.stated
+    (measured,) = _step_change_slopes(graph, SGD, d, ("W_b",))
+    assert measured > float(d.delta["W_b"].get("width")) + 0.3, measured
+
+
+def test_a_lifting_shared_reader_alone_keeps_the_statement():
+    """Negative control: W2 alone (shared, so undecided) keeps `INPUT_PROPORTIONAL_UPDATE` stated, and the reading
+    really fails: measured, b's change per step grows with width above the engine's delta."""
+    graph = _lifting_shared_reader(False)
+    d = derive_for(graph, SGD, init_independent_of=("depth",), init={"W2": "zero"})
+    assert INPUT_PROPORTIONAL_UPDATE in d.stated
+    (measured,) = _step_change_slopes(graph, SGD, d, ("W_b",))
+    assert measured > float(d.delta["W_b"].get("width")) + 0.3, measured
+
+
+def _trained_diluted_part() -> Graph:
+    """loss(W_out cat(W_h x, n^-1/2 tanh(W_c t))): a fixed part c diluted below the width part, behind a trained W_c."""
+    g = Graph()
+    d_in, d_out = g.dim("in"), g.dim("out")
+    n, k, cat = g.dim("h", width=1), g.dim("c"), g.dim("cat", width=1)
+    c = g.scale(g.act(g.linear(g.input("t", d_in, encoding="dense"), k, "W_c"), "tanh"),
+                Mono.of(width=Fraction(-1, 2)), name="cc")
+    g.loss(g.linear(g.concat([g.linear(g.input("x", d_in, encoding="dense"), n, "W_h"), c], (cat,), "y"), d_out,
+                    "W_out"))
+    return g
+
+
+MUON_HEAD = calculus.Assignment([(lambda p, _: p.name == "W_out", MUON, None), (lambda p, _: True, SGD, None)],
+                                "Muon head")
+
+
+def test_a_diluted_part_under_a_deciding_head_is_reported():
+    """A zero-init SGD head decides the reading (not stated), but the backward reads c's slice at the whole gradient G
+    (`concat.SLICE`'s floor), while the head's grown part, proportional to y, builds it at G times c's dilution n^-1/2:
+    W_c's gradient is over-read, a `NotMaximal` on W_c by that gap. Measured, W_c's change per step sits below the
+    engine's delta by it (its gradient-linear lr low by the over-read)."""
+    graph = _trained_diluted_part()
+    d = derive_for(graph, SGD, init_independent_of=("depth",), init={"W_out": "zero"})
+    op = d.graph.tensors["y"].producer
+    built = solve._concat_built(d, SGD, param_geometry(d.graph), op)[1]
+    gap = float((d.grad["cc"] - built).get("width"))
+    assert INPUT_PROPORTIONAL_UPDATE not in d.stated and _concat_gaps(d) == [("W_c",)] and gap == 0.5
+    (measured,) = _step_change_slopes(graph, SGD, d, ("W_c",))
+    assert abs(measured - (float(d.delta["W_c"].get("width")) - gap)) < 0.15, measured
+
+
+def test_a_diluted_part_under_an_undeclared_head_keeps_the_statement():
+    """Negative control: a Muon head (no declared column response) leaves the reading stated, and it really fails:
+    measured, W_c's change per step falls with width below the engine's delta."""
+    graph = _trained_diluted_part()
+    d = derive_for(graph, MUON_HEAD, init_independent_of=("depth",), init={"W_out": "zero"})
+    assert INPUT_PROPORTIONAL_UPDATE in d.stated
+    (measured,) = _step_change_slopes(graph, MUON_HEAD, d, ("W_c",))
+    assert measured < float(d.delta["W_c"].get("width")) - 0.3, measured
+
+
+def _row_weighted_reader() -> Graph:
+    """y = cat(x, W_c t) along rows (cat, out), read by W over its other axis (out), then summed over the rows with
+    detached weights cat(n^-1/2 u, v): the c rows' output gradients sit n^1/2 above the h rows', and W, contracting
+    out, carries that to y's slices (W^T delta_r per row) instead of making them alike."""
+    g = Graph()
+    d_in, d_out = g.dim("in"), g.dim("out")
+    n, k, cat = g.dim("h", width=1), g.dim("c"), g.dim("cat", width=1)
+    c = g.linear(g.input("t", (k, d_in), encoding="dense"), d_out, "W_c", over=(d_in,))
+    y = g.concat([g.input("x", (n, d_out), encoding="dense"), c], (cat, d_out), "y")
+    weights = g.concat([g.scale(g.input("u", n, encoding="dense"), Mono.of(width=Fraction(-1, 2)), name="uu"),
+                        g.input("v", k, encoding="dense")], (cat,), "s")
+    g.loss(g.mix(g.stop_gradient(weights, name="sd"), g.linear(y, d_in, "W", over=(d_out,)), cat, "red"))
+    return g
+
+
+ADAM_W = calculus.Assignment([(lambda p, _: p.name == "W", ADAM, None), (lambda p, _: True, SGD, None)], "Adam W")
+
+
+@pytest.mark.parametrize("optimizer,init", [(SGD, None), (ADAM_W, None), (SGD, {"W": "zero"})],
+                         ids=["sgd", "adam-reader", "zero-sgd-reader"])
+def test_a_reader_contracting_another_axis_keeps_the_statement(optimizer, init):
+    """W reads y over out, not over the joined rows, so neither its init part nor its grown one is alike over the
+    parts: the rows' downstream weights put c's slice n^1/2 above the reading. Nothing is stated, and it really fails:
+    measured, W_c's change per step grows with width above the engine's delta (its SGD lr sized by the under-read
+    gradient)."""
+    graph = _row_weighted_reader()
+    d = derive_for(graph, optimizer, init_independent_of=("depth",), init=init)
+    (measured,) = _step_change_slopes(graph, optimizer, d, ("W_c",))
+    assert measured > float(d.delta["W_c"].get("width")) + 0.3, measured
+    assert INPUT_PROPORTIONAL_UPDATE in d.stated
+
+
+@pytest.mark.parametrize("scale", [GradientScale.INIT, GradientScale.TRAINING], ids=lambda s: s.value)
+def test_a_reader_passing_the_joined_axis_states_it_at_every_gradient_scale(scale):
+    """The slice reading needs readers contracting the joined axis at init too: W over out passes the rows through,
+    so `CONTRACTED_CONCAT_AXIS` is stated (on W_c) at either scale, and it really fails: measured, W_c's change per
+    step grows with width above the engine's delta. A head contracting the joined axis (the diluted concat's W_out)
+    states nothing."""
+    graph = _row_weighted_reader()
+    d = derive_for(graph, SGD, Assumptions(gradient_scale=scale), init_independent_of=("depth",))
+    assert CONTRACTED_CONCAT_AXIS in d.stated and CONTRACTED_CONCAT_AXIS in d.param_stated["W_c"]
+    (measured,) = _step_change_slopes(graph, SGD, d, ("W_c",))
+    assert measured > float(d.delta["W_c"].get("width")) + 0.3, measured
+    head = derive_for(_one_head(), SGD, Assumptions(gradient_scale=scale), init_independent_of=("depth",))
+    assert CONTRACTED_CONCAT_AXIS not in head.stated
+
+
+MUON_W = calculus.Assignment([(lambda p, _: p.name == "W", MUON, None), (lambda p, _: True, SGD, None)], "Muon W")
+
+
+def test_a_row_weighted_reader_without_a_declared_response_keeps_the_statement():
+    """Negative control: W on Muon (no declared column response) leaves the reading stated, and it really fails:
+    measured, W_c's change per step grows with width above the engine's delta."""
+    graph = _row_weighted_reader()
+    d = derive_for(graph, MUON_W, init_independent_of=("depth",))
+    assert INPUT_PROPORTIONAL_UPDATE in d.stated
+    (measured,) = _step_change_slopes(graph, MUON_W, d, ("W_c",))
+    assert measured > float(d.delta["W_c"].get("width")) + 0.3, measured
 
 
 def test_concat_dim_must_carry_the_parts_leading_order():

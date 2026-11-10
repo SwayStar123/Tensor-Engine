@@ -26,7 +26,7 @@ NORM_MLP = {"in": 16, "hidden": 32, "out": 8}
 
 
 def test_the_init_part_is_checked_and_the_remainder_stated_beside_it():
-    assert NORM_EPS_DOMINANCE.rung is Rung.CHECKED and NORM_EPS_DOMINANCE_BEYOND_SAMPLE.rung is Rung.STATED
+    assert NORM_EPS_DOMINANCE.rung is Rung.CHECKABLE and NORM_EPS_DOMINANCE_BEYOND_SAMPLE.rung is Rung.STATED
     names = [s.name for s in derive(deep_transformer(modern=True)).stated]
     assert NORM_EPS_DOMINANCE.name in names and NORM_EPS_DOMINANCE_BEYOND_SAMPLE.name in names
 

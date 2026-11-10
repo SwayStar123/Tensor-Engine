@@ -32,7 +32,7 @@ FORWARD = Each(_share("input"))
 # (at init: g = W^T delta with W random). The size-weighted identity ms(g) = sum size_i ms(g_i) / total fixes only the
 # slices' weighted mean. In training a downstream grown weight adds a part of g proportional to the forward activation
 # cat(xs), whose slice i has relative scale x_i - x_cat, if the consumer's update is proportional to its input (an upper
-# bound where its columns are alike; `solve._concat_consumers` decides which, or states it).
+# bound where its columns are alike; `solve._concat_built` decides which, or states it).
 SLICE = MaxOf(claim("RESHAPE_FORWARD", x=G))
 
 

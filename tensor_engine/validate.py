@@ -1306,6 +1306,11 @@ class Verdict:
         object.__setattr__(self, "unmeasured", self.unmeasured | {name: "no observation" for name in empty})
 
     @property
+    def observations(self) -> int:
+        """The margins read, over ops and seeds."""
+        return sum(map(len, self.margins.values()))
+
+    @property
     def refuted(self) -> tuple[str, ...]:
         return tuple(name for name, found in self.margins.items()
                      if any(not margin >= 1 for margin in found))       # a NaN margin refutes

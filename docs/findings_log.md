@@ -22,12 +22,10 @@ renormalisation needs a per-draw bound. Every norm keeps the forward reading, so
 
 ## 2026-11-09 — Three bounds the assumption triage tightened: eps above the noise, route crossings, the peak convention
 
-`adam_eps_above_noise` is a case of `exact zero products` (Adam's eps matters only where structural onset finds an exactly
-absent gradient), so it is no separate statement. A route crossing or an expert contrast moves only the lower, unread side of
-the bound it touches, so it reports a `NotMaximal` gap and states nothing. The peak convention (an update linear in the
-gradient sized at the larger of the init-scale and training-scale gradients) is one-directional: it over-steps nothing, and
-leaves the step below its derived update where the gradient sits at the smaller scale (`NotMaximal`, `solve.peak_sized_step`);
-only the training-scale step that falls below its attained reading rests on `SGD_PEAK`.
+`adam_eps_above_noise` is a case of `exact zero products`. A route crossing and an expert contrast bound only the flip
+term's lower side, which `route_flip` never reads (`upper_only` rows): neither is stated. The SGD peak convention
+over-steps nothing; a step below its derived update is a `NotMaximal` (`solve.peak_sized_step`), and only a trained step
+below its attained reading rests on `SGD_PEAK`.
 
 ## 2026-11-09 — Vanishing Z-dot was over-stated; spread routing is decided only over fixed members with positive, unbiased-selected scores
 
@@ -38,6 +36,8 @@ routing weights are size-independent at fixed member count N for positive scores
 bias can select scores far below their RMS (score gradient ~ n), signed scores' sum can cancel (weights ~ n); the
 per-position weight-ratio premise of P_eff = Theta(M) moved into `routed sign coherence` (stated where M grows), and
 `selected-mean centering` carries its own uniformity premise. Non-lazy tensors whose attained change reaches their natural scale now state `attained change not cancelled`.
+A desideratum the derived point violates (a lazy tensor, a read vanishing on a ray: the half-depth stacks' softmax
+scores) stays stated, its members named `failed`, never dropped as derived.
 
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 

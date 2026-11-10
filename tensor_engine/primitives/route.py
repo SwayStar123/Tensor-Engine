@@ -38,10 +38,11 @@ import math
 from fractions import Fraction
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE,
-                           JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, ROUTE_MARGIN,
+from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
+                           JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, ROUTE_CROSSING, ROUTE_MARGIN,
                            ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
-                           UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, GradientScale, JointLaw, Stated, Structure)
+                           UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, JointLaw,
+                           Stated, Structure)
 from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
 from ..exponents import ONE, Mono
@@ -69,14 +70,18 @@ SPREAD_ROUTING = Stated(
 
 
 def spreads(op: Op) -> tuple[Stated, ...]:
-    """`SPREAD_ROUTING` unless route ``op``'s members are fixed in number, its scores positive (a positive floor, or
-    nonnegative and noncancelling: `entry_floor`, `Primitive.noncancelling`) and selected without a bias."""
+    """`SPREAD_ROUTING` unless `spread_decided`."""
+    return () if spread_decided(op) else (SPREAD_ROUTING,)
+
+
+def spread_decided(op: Op) -> bool:
+    """Whether route ``op``'s members are fixed in number, its scores positive (a positive floor, or nonnegative and
+    noncancelling: `entry_floor`, `Primitive.noncancelling`) and selected without a bias."""
     from . import of
     scores = op.inputs[0]
     floor, producer = entry_floor(scores), scores.producer
     positive = floor == POSITIVE or floor == NONNEGATIVE and of(producer).noncancelling(producer)
-    decided = not provenance.count_grows(scores.dims[0].size) and positive and not op.attrs["selection_bias"]
-    return () if decided else (SPREAD_ROUTING,)
+    return not provenance.count_grows(scores.dims[0].size) and positive and not op.attrs["selection_bias"]
 
 
 def _centering(op: Op, size, uses: int, degrees) -> float:
@@ -204,6 +209,11 @@ D_SCORES = Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), claim(
 D_VALUES = claim("ROUTE_BACKWARD_VALUES", scale=K, weight=WEIGHT, g=G, top=TOP, over=MEMBERS)
 
 
+def _flips(op, assumptions) -> bool:
+    """Whether ``op``'s rules read a flip term (`FLIP`): it re-selects, and the selection is not held."""
+    return not op.attrs["selects_all"] and (assumptions is None or not assumptions.held_selection)
+
+
 class Route(Primitive):
     kind = "route"
     carries_copies = True                   # one selection per position for every slice of the values' axes
@@ -252,13 +262,20 @@ class Route(Primitive):
                 sums += (backward_sum("normaliser gradient", top, d),)
         return sums
 
+    def decided(self, op, assumptions=None):
+        spread = (Decided(SPREAD_ROUTING.name, Decision.DERIVED, f"{op.output.name}: fixed members, positive scores "
+                          "selected without a bias"),) if spread_decided(op) else ()
+        if not _flips(op, assumptions):
+            return spread
+        # the flip term's lower sides: route_flip is unattained (`Claim.unattained`), so no rule reads them
+        unread = f"{op.output.name}: route_flip reads only its upper side (`Claim.unattained`)"
+        return spread + tuple(Decided(s.name, Decision.DERIVED, unread) for s in (ROUTE_CROSSING, EXPERT_CONTRAST))
+
     def stated(self, op, assumptions=None):
         # the weights' change splits on member-private values at the init reading (`WEIGHTS`)
         split = op.attrs["member_values"] and (assumptions is None
                                                or assumptions.gradient_scale != GradientScale.TRAINING)
-        # the flip term (`FLIP`) and what its upper side rests on: its lower side (the crossing, the Gram contrast) is
-        # never read, route_flip being unattained (`Claim.unattained`: its readings read upper_only)
-        flips = not op.attrs["selects_all"] and (assumptions is None or not assumptions.held_selection)
+        flips = _flips(op, assumptions)         # the flip term (`FLIP`): its upper side rests on these, `decided`
         return (spreads(op) + self.assumes
                 + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
                 + ((ROUTE_MARGIN,) if flips else ())
