@@ -212,7 +212,9 @@ def test_ball_rules_are_the_unconstrained_optimizers(optimizer):
             assert set(ball_rules[name].assumes) == (set(free.assumes) - {ORTHOGONAL_INPUT_CAPTURE}) | {
                 UNCERTIFIED_INPUT_CAPTURE, ATTAINED_STEP_MAGNITUDE}
             assert free.capture is not None and ball_rules[name].capture is None
-            expected = replace(expected, assumes=ball_rules[name].assumes, capture=None)
+            # no certified capture, so no floor premise to deduplicate beside attainment
+            assert free.deduplicated and ball_rules[name].deduplicated == ()
+            expected = replace(expected, assumes=ball_rules[name].assumes, capture=None, deduplicated=())
         assert ball_rules[name] == expected, name
     assert bool(kept) == (optimizer is MUON)
     for name, g in param_geometry(graph).items():
