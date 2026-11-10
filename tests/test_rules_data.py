@@ -576,10 +576,10 @@ def test_existing_propagation_share_is_also_flipped():
 
 
 def test_a_derivation_note_does_not_block_provenance():
-    """An eps crossover (here `attn_norm`'s fixed eps along seq) is no failure of an ablation: none is blocked by it,
-    and the coefficients keep their dependencies."""
+    """An eps crossover (here `attn_norm`'s fixed eps along seq, over values of their own tokens) is no failure of an
+    ablation: none is blocked by it, and the coefficients keep their dependencies."""
     from tensor_engine.model_zoo.models import attention_block
-    d = derive_for(attention_block(output="norm", unit=True), ADAM)
+    d = derive_for(attention_block(output="norm", unit=True, own_values=True), ADAM)
     assert d.eps_crossovers()
     data = export_rules(d, parameterize(d, ADAM), optimizer=ADAM, base_sizes={"width": 32, "seq": 8},
                         include_provenance=True)

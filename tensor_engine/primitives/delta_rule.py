@@ -28,7 +28,7 @@ from __future__ import annotations
 import math
 from itertools import combinations
 
-from .. import provenance, rulelang, rules
+from .. import coordinates, provenance, rulelang, rules
 from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, JointLaw,
                            Stated)
 from .. import claims as claim_registry
@@ -46,9 +46,10 @@ UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
     "at init the delta rule's scores q_t . Phi(t, s) k_s are pairwise uncorrelated across the positions s they "
     "weight, and the sums over the key and value channels are sums of independent mean-zero terms, so all three "
-    "sums are CLT sums (claims.DELTA_RULE_READOUT_MOMENT's hypothesis); q and k computed from the same, causally "
-    "correlated input stream (repeated tokens, the short convolution's overlapping windows) correlate them, so this is "
-    "an approximation; once trained the sums are read as aligned")
+    "sums are CLT sums (claims.DELTA_RULE_READOUT_MOMENT's hypothesis; keys and values of one input are read coherent, "
+    "`Dependence.across`); once trained they are read aligned. With q and k one tensor the key sum is read aligned at "
+    "every position: exact at its own (claims.DELTA_RULE_SELF_READ), and at the others while the keys' Gram across "
+    "positions is Theta(1), an upper bound for keys reading only inputs whose features grow")
 
 EFFECTIVE_MEMORY = Stated(
     "effective memory",
@@ -204,7 +205,9 @@ def _paths(name: str, **args) -> Under:
 
 _GRADIENT = dict(beta=WRITE, q=QUERY, k=KEY, v=VALUE, g=G, key_sum=Ref("key"), value_sum=Ref("value"),
                  memory_sum=Ref("memory"))
-GRADIENT = Let("key", _gain(KEY_SIZE, Str("gradient_coherence")),
+# q and k one tensor (or coherent at init): the key sum is aligned at every gradient scale, as in the forward (the
+# score of a position's own key is |k|^2, claims.DELTA_RULE_SELF_READ)
+GRADIENT = Let("key", If(COHERENT, _gain(KEY_SIZE, "aligned"), _gain(KEY_SIZE, Str("gradient_coherence"))),
                Let("value", _gain(VALUE_SIZE, Str("gradient_coherence")),
                    Let("memory", _memory_gain(Str("gradient_coherence")),
                        Case(Str("slot"), (
@@ -220,21 +223,47 @@ WRITE_ERASURE_NONCANCELLATION = Stated(
     "write/erasure path noncancellation",
     "to leading order the write and erasure paths of an erasing delta rule's key, write-strength and decay gradients "
     "do not cancel; the two paths tie in exponent for L2 keys and sigmoid beta, and the beta gradient is the "
-    "prediction error (G^T k) . (v - X^T k), which the rule's inner regression reduces")
+    "prediction error (G^T k) . (v - X^T k), which the rule's inner regression reduces. It fails in particular when q "
+    "is k and beta ||k||^2 = 1 identically (no write strength, a unit key): then o_t = v_t and the key's gradient is "
+    "zero (claims.DELTA_RULE_SELF_READ; reported, `DeltaRule.issues`)")
 
 
-def _contraction_certificate(tensor: Tensor):
-    """Follow value-preserving primitive rules to a rule that establishes a uniform executed gap."""
+def _upstream(tensor: Tensor, fact):
+    """Follow value-preserving primitive rules to the first producer whose ``fact(primitive, op)`` is not None."""
     from . import of
     producer = tensor.producer
     if producer is None:
         return None
     primitive = of(producer)
-    certificate = primitive.contraction_certificate(producer)
-    if certificate is not None:
-        return certificate
-    return next((certificate for index in primitive.value_preserving_inputs(producer)
-                 if (certificate := _contraction_certificate(producer.inputs[index])) is not None), None)
+    found = fact(primitive, producer)
+    if found is not None:
+        return found
+    return next((found for index in primitive.value_preserving_inputs(producer)
+                 if (found := _upstream(producer.inputs[index], fact)) is not None), None)
+
+
+def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
+    """The tensor whose values ``tensor`` holds, followed up value-preserving primitive rules, the root coordinate each
+    of its feature coordinates holds (`coordinates`, composed from the rules' exact index maps), and whether the loss
+    gradient passes back along the path (each op's `backward_zero`: an exact map's transpose, or cut); None where a rule
+    on the path has no exact map (not guessed)."""
+    from . import of
+    path = []
+    while tensor.producer is not None and (kept := of(tensor.producer).value_preserving_inputs(tensor.producer)):
+        path.append((tensor.producer, kept[0]))
+        tensor = tensor.producer.inputs[kept[0]]
+    held, passes = coordinates.source(tensor.name, tensor.dims), True
+    for op, index in reversed(path):
+        if (held := of(op).held_coordinates(op, held)) is None:
+            return None
+        zero, _ = of(op).backward_zero(op, [False] * len(op.inputs), None if op.param is None else False)
+        passes = passes and not zero[index]
+    return tensor, held, passes
+
+
+def _contraction_certificate(tensor: Tensor):
+    """A rule upstream that establishes a uniform executed gap."""
+    return _upstream(tensor, lambda primitive, op: primitive.contraction_certificate(op))
 
 
 def _state(op, step):
@@ -288,7 +317,8 @@ class DeltaRule(Primitive):
         erase = op.attrs["erase"]
         coherent = op.inputs[0] is op.inputs[1] or rules.init_coherent(op, d.assumptions)
         keys = Coherence.ALIGNED if coherent else Coherence.INDEPENDENT
-        sums = (_read_sum("memory", memory, Coherence.INDEPENDENT, op, d), _read_sum("read", key_size, keys, op, d))
+        positions = rules.average_coherence(op, d.assumptions, Coherence.INDEPENDENT)
+        sums = (_read_sum("memory", memory, positions, op, d), _read_sum("read", key_size, keys, op, d))
         if erase:
             sums += (_read_sum("erasure", key_size, keys, op, d),)
         if not any(slots.values()):
@@ -359,6 +389,30 @@ class DeltaRule(Primitive):
     claims = rule_set.claims()
 
     def issues(self, op):
+        return self._self_read_issues(op) + self._decay_issues(op)
+
+    def _self_read_issues(self, op):
+        # q and k hold one root's coordinates by equal exact maps, erasing, no write strength, and k's last axis holds
+        # exactly a unit-L2 root's normalised axes (its trailing extents): theta = ||k||^2 = 1, so o_t = v_t
+        # (claims.DELTA_RULE_SELF_READ). The unit root's gradient is the maps' transpose of do/dq + do/dk, which is radial
+        # (nonzero), so the normalisation's pullback annihilates it and the gradient into the norm's input is zero; only
+        # if the gradient passes back along both paths: a cut one (a detached q or k) leaves the other's nonzero term
+        from . import of
+        k = op.inputs[1]
+        q_held, k_held = _held(op.inputs[0]), _held(k)
+        if not (op.attrs["erase"] and "beta" not in op.attrs["slots"] and None not in (q_held, k_held)
+                and q_held[0] is k_held[0] and q_held[1] == k_held[1] and q_held[2] and k_held[2]):
+            return ()
+        root, held, _ = k_held
+        unit = None if root.producer is None else of(root.producer).unit_l2_over(root.producer)
+        axes = range(len(root.dims) - len(unit or ()), len(root.dims))
+        if not unit or not coordinates.covers(held[-1], tuple(coordinates.Root(root.name, a) for a in axes)):
+            return ()
+        return (f"{op.output.name}: delta_rule reads its unit key {k.name} as its query with no write strength: "
+                "theta = ||k||^2 = 1 (up to the norm's eps), so o_t = v_t and the read does not depend on the keys "
+                "(claims.DELTA_RULE_SELF_READ): their gradient is zero, and what only they read is degenerate",)
+
+    def _decay_issues(self, op):
         memory = op.attrs["memory"]
         if "decay" not in op.attrs["slots"]:
             return ()
@@ -389,10 +443,12 @@ class DeltaRule(Primitive):
     def dependence(self, op):
         # claims.DELTA_RULE_READOUT_MOMENT: values and gates independent of the scores (and, over a fixed memory, the
         # input they share, as attend's), read over its memory; q . k is a contraction whose coherence provenance
-        # derives (UNCORRELATED_SCORES)
+        # derives (UNCORRELATED_SCORES). Its second moment pairs the keys' covariance across positions with the
+        # values' (claims.DELTA_RULE_SHARED_PROJECTION); a self-query's scores are its keys' Gram
         memory = op.attrs["memory"]
         return Dependence(tuple(pair for pair in combinations(range(len(op.inputs)), 2) if pair != (0, 1)),
-                          averaged=memory, given_input=not provenance.count_grows(memory))
+                          averaged=memory, given_input=not provenance.count_grows(memory),
+                          across=((1, 2),) + (((0, 1),) if op.inputs[0] is op.inputs[1] else ()))
 
     # ----- structural zeros: o = sum_s beta_s (q . Phi k_s) v_s (a product in q, k, v, beta; the decay never zeroes it)
     def forward_zero(self, op, z, pz):
@@ -546,7 +602,10 @@ class DeltaRule(Primitive):
         channels exchangeable and sign-symmetric, ||k|| fixed; source correlations across positions are read as 0 (a
         lower rho). E[S_t S_t^T] = sigma_t I, sigma_t = g sigma_(t-1) + E[beta^2] k^2 v^2, g = E[alpha^2] psi;
         E[S_u | S_t] = (E[alpha] phi)^(u - t) S_t; erasure: psi = 1 - 2 E[beta] k^2 + E[beta^2] dk k^4,
-        phi = 1 - E[beta] k^2 (else 1); a gate's mean is rho^1/2 rms. g > 1 (a state growing with T) is refused."""
+        phi = 1 - E[beta] k^2 (else 1); a gate's mean is rho^1/2 rms. The sigma recursion is verified in Lean for
+        random gates and a fixed key norm (`DeltaMemory.erasure_predict_sigma`, under its hypotheses: isotropic
+        unit-key directions, inputs independent across positions, centred values, one E[A^2] per channel); the
+        iterated mean and the aggregation are not. g > 1 (a state growing with T) is refused."""
         s = dict(zip(op.attrs["slots"], xs))
         dk = ctx.numel(op.inputs[0].dims[-1:])
         (q, rho_q), (k, rho_k), (v, rho_v) = s["q"], s["k"], s["v"]
@@ -616,7 +675,8 @@ class DeltaRule(Primitive):
                        "readout is the loss's only consumer, so its share is 0, and a built part keeps its size through "
                        "the read's pooling over the memory (a scalar score times a value: its dependence on W_out^T y "
                        "vanishes coordinatewise in the Tensor Programs limit, which the engine does not model). The K3 "
-                       "regime (heads grow, head dim fixed) has no such deviation (tests/test_delta_rule.py)"),))
+                       "regime (heads grow, head dim fixed) has no such deviation (tests/test_recurrence.py::"
+                       "test_heads_regime_conforms)"),))
 
 
 def conformance_graph() -> Graph:

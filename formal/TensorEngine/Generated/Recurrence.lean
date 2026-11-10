@@ -63,7 +63,7 @@ def delta_rule_state_bound_scaling : Prop :=
   ∀ (N μ ω : ℝ), 0 < N →
     N ^ μ * N ^ ω = N ^ ((1 : ℝ) * μ + (1 : ℝ) * ω)
 
-/-- A sum over T positions of weights times values, o = sum_s a_s v_s (the read of `delta_rule_unroll` with a_s = beta_s (q . Phi k_s), or the value gradient sum_t a_ts do_t). (1) Deterministic, any weights and values: o^2 <= T sum_s (a_s v_s)^2 (Cauchy-Schwarz): at most T times a term, attained when the terms align (training). (2) For random weights a_s in L^2 that are pairwise uncorrelated, E[a_s a_s'] = 0 for s != s' (mean-zero scores of random sign: at init q_t . Phi k_s is a sum of independent mean-zero products, and its correlation across s needs keys correlated across positions), and fixed values (the values conditioned on, e.g. independent of the weights): exactly E[o^2] = sum_s v_s^2 E[a_s^2]. The values' own correlation across positions does not enter: unlike softmax attention's positive weights (`attend_mean_plus_noise`), random-sign weights decorrelate a common part of the values. Exponent reading with T = N^size terms of scales N^weight, N^value: size + weight + value (aligned) or size/2 + weight + value (uncorrelated weights).
+/-- A sum over T positions of weights times values, o = sum_s a_s v_s (the read of `delta_rule_unroll` with a_s = beta_s (q . Phi k_s), or the value gradient sum_t a_ts do_t). (1) Deterministic, any weights and values: o^2 <= T sum_s (a_s v_s)^2 (Cauchy-Schwarz): at most T times a term, attained when the terms align (training). (2) For random weights a_s in L^2 that are pairwise uncorrelated, E[a_s a_s'] = 0 for s != s' (mean-zero scores of random sign: at init q_t . Phi k_s is a sum of independent mean-zero products, and its correlation across s needs keys correlated across positions), and fixed values (the values conditioned on, e.g. independent of the weights): exactly E[o^2] = sum_s v_s^2 E[a_s^2]. Under that hypothesis the values' own correlation across positions does not enter (unlike softmax attention's positive weights, `attend_mean_plus_noise`, random-sign weights decorrelate a common part of the values); weights correlated across positions, as keys and values of one input are (`delta_rule_shared_projection`), break it. Exponent reading with T = N^size terms of scales N^weight, N^value: size + weight + value (aligned) or size/2 + weight + value (uncorrelated weights).
     Used by: the delta_rule primitive's sum over the memory's positions (forward at init: CLT, or (1) where scores and values meet, `Assumptions.coherent_averages`; delta, and backward at the training scale: aligned).
     Read by (generated): primitives.delta_rule.DeltaRule.rule_set.forward, primitives.delta_rule.DeltaRule.rule_set.delta, primitives.delta_rule.DeltaRule.rule_set.backward. -/
 def delta_rule_readout_moment_identity : Prop :=
@@ -79,6 +79,29 @@ def delta_rule_readout_moment_scaling : Prop :=
   ∀ (N t w ξ : ℝ), 0 < N →
     N ^ t * (N ^ t * ((N ^ w) ^ 2 * (N ^ ξ) ^ 2)) = (N ^ ((1 : ℝ) * t + (1 : ℝ) * w + (1 : ℝ) * ξ)) ^ 2 ∧
     N ^ t * ((N ^ w) ^ 2 * (N ^ ξ) ^ 2) = (N ^ (((1 : ℝ) / 2) * t + (1 : ℝ) * w + (1 : ℝ) * ξ)) ^ 2
+
+/-- (1) The state entry S_ij = sum_s w_s k_s[i] v_s[j] of keys and values whose fourth moments factor across the two maps, E[k_s k_r v_s v_r] = Ck_sr Cv_sr (covariances Ck, Cv across positions): exactly E[S_ij^2] = sum_{s, r} w_s w_r Ck_sr Cv_sr. (2) Deterministic: for a Gram C_sr = y_s . y_r of unit vectors y_s in R^r and weights w >= 0, sum_s w_s^2 <= w^T (C o C) w <= (sum_s w_s)^2 <= r w^T (C o C) w (w^T (C o C) w = ||sum_s w_s y_s y_s^T||_F^2, at least its diagonal's square sum, at least its trace's square / r). So over T positions of a Gram of rank r the sum is at least T^2 / r. Proved on the executed no-erase, no-decay scan (`DeltaMemory.shared_projection_state_moment`, `_state_floor`, `_read_moment`, p26 Theorem 9, Lean-only): W_k independent of W_v with covariances delta_ab sigma^2 / d, state E[S_ij^2] = sigma_k^2 sigma_v^2 w^T (C o C) w (C = Gram / d), read with an independent query E[o_j^2] = n sigma_q^2 sigma_k^2 sigma_v^2 w^T (C o C) w, and w^T (C o C) w >= (sum w)^2 / d for any weights (erasing or decayed scans not covered). Cited, not proved: i.i.d. inputs on the sphere give E[w^T (C o C) w] = (1 - 1/d) H2 + H1^2 / d.
+    Used by: the delta_rule primitive's memory sum where keys and values read one graph input (`Dependence.across`, `provenance.correlated_operands`: read coherent, the Cauchy-Schwarz reading of `delta_rule_readout_moment`, attained over a fixed-size input; an issue over inputs whose features grow). -/
+def delta_rule_shared_projection_identity : Prop :=
+  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (T : ℕ) (w : Fin T → ℝ) (k v : Fin T → Ω → ℝ) (Ck Cv : Fin T → Fin T → ℝ),
+    (∀ s r, Integrable (fun ω => k s ω * k r ω * (v s ω * v r ω))) →
+    (∀ s r, ∫ ω, k s ω * k r ω * (v s ω * v r ω) = Ck s r * Cv s r) →
+    ∫ ω, (∑ s, w s * k s ω * v s ω) ^ 2 = ∑ s, ∑ r, w s * w r * (Ck s r * Cv s r)) ∧
+  ∀ (T r : ℕ) (w : Fin T → ℝ) (y : Fin T → Fin r → ℝ) (C : Fin T → Fin T → ℝ),
+    (∀ s, 0 ≤ w s) → (∀ s, ∑ i, y s i ^ 2 = 1) → (∀ s t, C s t = ∑ i, y s i * y t i) →
+    ∑ s, w s ^ 2 ≤ ∑ s, ∑ t, w s * w t * C s t ^ 2 ∧
+    ∑ s, ∑ t, w s * w t * C s t ^ 2 ≤ (∑ s, w s) ^ 2 ∧
+    (∑ s, w s) ^ 2 ≤ r * ∑ s, ∑ t, w s * w t * C s t ^ 2
+
+/-- One step of the scan as executed (`delta_rule_unroll`'s), S'[i, j] = alpha_i S_ij - e beta k_i sum_l k_l alpha_l S_lj + beta k_i v_j, read by the key itself: exactly sum_i k_i S'[i, j] = (1 - e theta) sum_l k_l alpha_l S_lj + theta v_j with theta = beta ||k||^2 (p26 Theorem 7, for any decay, state and erasure switch). So with q = k the read's own position enters with the aligned score ||k||^2 and the earlier positions through k . alpha (.) S; with erasure and theta = 1 (no write strength and a unit key) o_t = v_t at every step (corollary, not in the Lean statement: the read does not depend on the keys, whose gradient is zero). Deterministic; on the executed scan: `DeltaMemory.deltaRuleScan_self_read`.
+    Used by: the delta_rule primitive's key sum with q and k one tensor (or coherent at init): read aligned in the forward and backward (the own position's score ||k||^2); write/erasure path noncancellation fails at beta ||k||^2 = 1. -/
+def delta_rule_self_read_identity : Prop :=
+  ∀ (n m : ℕ) (e β : ℝ) (α k : Fin n → ℝ) (v : Fin m → ℝ) (S : Fin n → Fin m → ℝ) (j : Fin m),
+    ∑ i, k i * (α i * S i j - e * β * k i * ∑ l, k l * (α l * S l j) + β * k i * v j)
+        = (1 - e * β * ∑ i, k i ^ 2) * ∑ l, k l * (α l * S l j) + β * (∑ i, k i ^ 2) * v j ∧
+    (e = 1 → β * ∑ i, k i ^ 2 = 1 →
+      ∑ i, k i * (α i * S i j - e * β * k i * ∑ l, k l * (α l * S l j) + β * k i * v j) = v j)
 
 /-- The read o = S^T q as executed has the query gradient dq = S do: the derivative at 0 of t -> sum_j do_j sum_i (q_i + t u_i) S_ij is sum_i (S do)_i u_i (any S, q, u, do); and with the unrolled state of `delta_rule_unroll`, S_ij = sum_{s < t} beta_s v_s[j] P_s[i] (P_s = Phi(t, s + 1) k_s), exactly (S do)_i = sum_{s < t} beta_s (v_s . do) P_s[i]: a contraction over the m value channels (v_s . do) summed over the memory's positions. Deterministic. Exponent reading: beta + k + v + g + value_sum + memory_sum (P_s at most k_s's scale, `delta_rule_contraction`).
     Used by: the delta_rule primitive's backward (the query's gradient).
