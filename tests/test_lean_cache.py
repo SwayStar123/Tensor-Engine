@@ -1866,3 +1866,24 @@ def test_a_link_is_refused_by_its_lstat_and_a_file_swapped_after_it_by_its_inode
     for fake in (link, swapped):
         monkeypatch.setattr(os, "lstat", fake)
         assert lean_cache.local_artifact(tmp_path, "f") is None
+
+
+@pytest.mark.parametrize("name", lean_cache.CREDENTIALS)
+def test_a_credential_with_a_newline_is_refused_without_showing_it_or_a_signature(s3, monkeypatch, name):
+    value = os.environ[name]
+    monkeypatch.setenv(name, value + "\n")
+    with pytest.raises(lean_cache.CacheError) as error:
+        lean_cache.Store().get("k")
+    text = f"{error.value}{error.value.__cause__ or ''}"
+    assert f"{name} has whitespace or control characters" in text
+    assert value not in text.replace(name, "") and "Credential=" not in text and "Signature" not in text
+
+
+def test_a_request_failure_carries_no_chained_error_that_could_show_the_signed_headers(s3, monkeypatch):
+    with pytest.raises(lean_cache.CacheError) as error:
+        s3.request("GET", "k", extra={"range": "bytes=0-0\nx"})
+    assert "Signature" not in str(error.value) and error.value.__cause__ is None
+    monkeypatch.setenv("R2_ENDPOINT", "https://localhost:1")
+    with pytest.raises(lean_cache.CacheError) as refused:
+        lean_cache.Store().get("k")
+    assert refused.value.__cause__ is None and refused.value.__suppress_context__
