@@ -28,7 +28,7 @@ SOFTMAX_REPEATED_KEY_SPREAD = Claim(
                "one class (cls j = cls k) get equal scores and every class present among the unmasked keys has at "
                "least delta K members (delta > 0), then every weight is at most 1 / (delta K) and K_eff = 1 / sum_k "
                "P_k^2 >= delta K, at any scores, so at every width, step and lr when the classes are token types "
-               "whose scores the network cannot tell apart. No lower bound on each weight follows. (2) A score "
+               "whose scores the network cannot tell apart (identical tokens without positional encoding). No lower bound on each weight follows. (2) A score "
                "range at most 2M on the unmasked keys gives K_eff >= e^{-2M} K (the weights' bounds are "
                "`softmax_uniform_init`). (3) Witness and sharpness: K = 2m keys in two types of m, scores t and 0, "
                "satisfy (1)'s hypotheses with delta = 1/2 for every t; their weights are e^t / (m (e^t + 1)) and "
