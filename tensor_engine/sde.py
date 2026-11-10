@@ -12,7 +12,7 @@ from .assumptions import BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, MOVING_BETA_
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Momentum,
                        Optimizer, ResponseScope, StepForm, Transform, TransformRuleData, clip_binds, horizon_power,
                        transform_rule_data)
-from .claims import (ADAM_CLOCK_BOUND, FROZEN_RATIO_RMS, SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM,
+from .claims import (ADAM_CLOCK_BOUND, FROZEN_RATIO_RMS, Claim, SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM,
                      SDE_FILTERED_NOISE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE,
                      SDE_FROZEN_FILTER_RMS, SDE_FROZEN_LIFETIME, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE,
                      SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
@@ -246,7 +246,12 @@ FORGETTING_CONDITION = Stated(
 )
 
 
-INNOVATION_MODEL = "iid Gaussian innovations, frozen parameter"
+INNOVATION_MODEL = Stated(
+    "iid Gaussian innovations, frozen parameter",
+    "The gradient innovations are iid Gaussian at a frozen parameter (per entry: mean r, variance sigma^2); the "
+    "frozen-filter claims read the gradient law as frozen over the filter's memory, and its motion over the run is not "
+    "covered. The memory class's moving-parameter limit stays stated.",
+)
 _PROVED_STATEMENT = {
     SDE_FROZEN_FILTER_RMS.name: "Proved in Lean under the frozen innovation model: a linear readout's step RMS^2 is "
                                 "mean^2 plus noise^2 times the EMA's squared-weight sum (heavy ball: its partial "
@@ -258,13 +263,15 @@ _PROVED_STATEMENT = {
                            "two-moment dominance.",
     SDE_FROZEN_LIFETIME.name: "Proved in Lean under the frozen innovation model: one step's innovation moves the "
                               "parameter by lr times its heavy-ball lifetime weight times its RMS, exactly (read at "
-                              "the late run, t of order K).",
+                              "the late run, t of order K); decoupled weight decay multiplies it by a factor in "
+                              "[(1 - lr wd)^K, 1], bounded below (exponent 0) at lr wd K of order 1.",
 }
 
 
-def _proved(stated: Stated, claim: str) -> Stated:
+def _proved(stated: Stated, claim: Claim) -> Stated:
     """The assumption discharged by ``claim``, saying only what the claim proves."""
-    return replace(stated, proved=(claim,), statement=_PROVED_STATEMENT[claim])
+    assert stated.name in claim.discharges, f"{claim.name} does not discharge {stated.name}"
+    return replace(stated, proved=(claim.name,), statement=_PROVED_STATEMENT[claim.name])
 
 
 class StationaryResponse(Choice):
@@ -531,26 +538,20 @@ def _response_stays_stated(scale: TrainingScale, scope: ResponseScope, betas, ep
     return None
 
 
-def _gaussian_response_assumption(data: TransformRuleData, scope: ResponseScope | None, betas, joint: str) -> Stated:
-    """The one stated innovation model (iid Gaussian innovations at a frozen parameter), with what the transform's
-    response claims prove under it (``scope``; None: a transform without them, whose frozen-filter claims read it) and
-    what stays assumed (``joint``: the memory class's moving-parameter limit)."""
-    if scope is None:
-        return Stated(INNOVATION_MODEL, "The gradient innovations are iid Gaussian at a frozen parameter (per entry: "
-                                        "mean r, variance sigma^2); the frozen-filter claims read the gradient law as "
-                                        "frozen over the filter's memory, and its motion over the run is not covered. "
-                                        "The memory class's moving-parameter limit stays stated.")
+def _gaussian_response_assumption(data: TransformRuleData, scope: ResponseScope, betas, joint: str) -> Stated:
+    """The innovation model with what the transform's response claims prove under it (``scope``) and what stays
+    assumed (``joint``: the memory class's moving-parameter limit)."""
     checked = "betas not given, so not checked" if betas is None else f"checked at betas {betas}"
-    return Stated(INNOVATION_MODEL,
-                  f"Proved in Lean for the executed step under iid Gaussian innovations: {scope.proved} "
-                  f"({_claim_names(data.response_claims)}). Uniform over the window when {scope.window} "
-                  f"({checked}): {scope.window_why}. {scope.gaps}{joint}")
+    statement = (f"Proved in Lean for the executed step under iid Gaussian innovations: {scope.proved} "
+                 f"({_claim_names(data.response_claims)}). Uniform over the window when {scope.window} "
+                 f"({checked}): {scope.window_why}. {scope.gaps}{joint}")
+    return replace(INNOVATION_MODEL, statement=statement)
 
 
-def _state_innovation_model(assumptions: list[Stated], data: TransformRuleData, betas) -> None:
+def _state_innovation_model(assumptions: list[Stated]) -> None:
     """Appends the innovation model at a use whose frozen-filter claim reads it, unless it is already stated there."""
-    if not any(item.name == INNOVATION_MODEL for item in assumptions):
-        assumptions.append(_gaussian_response_assumption(data, None, betas, ""))
+    if not any(item.name == INNOVATION_MODEL.name for item in assumptions):
+        assumptions.append(INNOVATION_MODEL)
 
 
 def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, betas,
@@ -653,13 +654,13 @@ def _filter_gain(data: TransformRuleData, clocks: tuple[Mono, Mono],
     return H * total.order, None
 
 
-def _step_diffusion_stated(data: TransformRuleData, scale: TrainingScale, betas, joint: bool,
+def _step_diffusion_stated(data: TransformRuleData, scale: TrainingScale, joint: bool,
                            parameter_scale: Mono | None) -> Stated:
     """The step-diffusion reading's statement: proved for a frozen linear readout of an executed heavy-ball filter
     (claim SDE_FROZEN_LIFETIME), which needs the innovation model stated at the use."""
-    heavy_ball = _executed_pole(data) is Momentum.HEAVY_BALL
-    if not joint and heavy_ball and _frozen_linear_readout(data, scale, parameter_scale):
-        return _proved(STEP_DIFFUSION_RESPONSE, SDE_FROZEN_LIFETIME.name)
+    if (not joint and _executed_pole(data) is Momentum.HEAVY_BALL
+            and _frozen_linear_readout(data, scale, parameter_scale)):
+        return _proved(STEP_DIFFUSION_RESPONSE, SDE_FROZEN_LIFETIME)
     return STEP_DIFFUSION_RESPONSE
 
 
@@ -1256,11 +1257,15 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             update = Undetermined(f"step RMS: {error}")
         else:
             if grade.first:
-                claim = (FROZEN_RATIO_RMS if ratio_rms_proved else SDE_FROZEN_FILTER_RMS
-                         if _frozen_linear_readout(data, scale, parameter_scale) else None)
-                assumptions.append(FILTERED_RMS if claim is None else _proved(FILTERED_RMS, claim.name))
+                if ratio_rms_proved:
+                    claim = FROZEN_RATIO_RMS
+                elif _frozen_linear_readout(data, scale, parameter_scale):
+                    claim = SDE_FROZEN_FILTER_RMS
+                else:
+                    claim = None
+                assumptions.append(FILTERED_RMS if claim is None else _proved(FILTERED_RMS, claim))
                 if claim is not None:
-                    _state_innovation_model(assumptions, data, betas)
+                    _state_innovation_model(assumptions)
             update = SDE_STEP_RMS.exponent(lr=lr, first_contribution=grade.first * first,
                                            second_contribution=grade.second * b)[0]
         # the noise passes through the same filter gain lr absorbs; an integrated covariance already sums it
@@ -1268,10 +1273,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         if isinstance(response, Undetermined):
             step_diffusion = response
         else:
-            diffusion = _step_diffusion_stated(data, scale, betas, joint, parameter_scale)
+            diffusion = _step_diffusion_stated(data, scale, joint, parameter_scale)
             assumptions.append(diffusion)
             if diffusion.proved:
-                _state_innovation_model(assumptions, data, betas)
+                _state_innovation_model(assumptions)
             step_diffusion = SDE_STEP_DIFFUSION.exponent(lr=lr, response=response, gain=lifetime)[0]
     if (cap := data.transform.clip_premise) is not None and isinstance(lr, Mono):
         if (binds := clip_binds(data.transform, update - lr if isinstance(update, Mono) else update)) is not None:

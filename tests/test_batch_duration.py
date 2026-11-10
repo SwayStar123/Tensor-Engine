@@ -796,11 +796,11 @@ def test_a_linear_fixed_readout_changes_only_by_the_frozen_filter_discharge_unde
     scale = ranged(Mono.of(tokens="-1/2"), stationary_response="centred")
     before = schedule(transform, with_innovations(scale, innovations), betas=(0.9, 0.99))
     gaussian = schedule(transform, scale, betas=(0.9, 0.99))
-    assert not any(item.name == INNOVATION_MODEL for item in before.assumes)
-    assert sum(item.name == INNOVATION_MODEL for item in gaussian.assumes) == 1
+    assert not any(item.name == INNOVATION_MODEL.name for item in before.assumes)
+    assert sum(item.name == INNOVATION_MODEL.name for item in gaussian.assumes) == 1
     stated = {item.name: item for item in gaussian.assumes}
     assert stated[FILTERED_RMS.name].proved == (SDE_FROZEN_FILTER_RMS.name,)
-    rest = tuple(item for item in gaussian.assumes if item.name not in (INNOVATION_MODEL, FILTERED_RMS.name))
+    rest = tuple(item for item in gaussian.assumes if item.name not in (INNOVATION_MODEL.name, FILTERED_RMS.name))
     assert rest == tuple(item for item in before.assumes if item.name != FILTERED_RMS.name)
     assert replace(gaussian, assumes=before.assumes) == before
 
