@@ -292,10 +292,11 @@ def _load_crossovers(data) -> dict[tuple[str, str], tuple[Crossover, ...]]:
             for entry in data}
 
 
-def _diagnostics(derivation: Derivation) -> list[str]:
-    """Its issues but those of rules maximal under a stated-like assumption (`NotMaximal.stated`), and its unmet
-    desiderata."""
-    diagnostics = [i for i in derivation.issues if not (isinstance(i, NotMaximal) and i.stated is not None)]
+def _diagnostics(derivation: Derivation, maximal_under: bool = True) -> list[str]:
+    """Its issues and unmet desiderata; without ``maximal_under``, not the rules maximal under an assumption
+    (`NotMaximal.stated`: like a stated one, no failure of an ablation)."""
+    diagnostics = [i for i in derivation.issues
+                   if maximal_under or not (isinstance(i, NotMaximal) and i.stated is not None)]
     diagnostics.extend(f"unmet {family}: {bad}" for family, bad in derivation.unmet().items())
     return diagnostics
 
@@ -324,7 +325,7 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
         except DerivationError as error:
             requires[label] = [f"solver failure: {error}"]
             continue
-        diagnostics = _diagnostics(ablated)
+        diagnostics = _diagnostics(ablated, maximal_under=False)
         if diagnostics:
             requires[label] = diagnostics
             continue
@@ -430,8 +431,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "entries": entries,
             "safe": safe[name],
         }
-    stated = tuple(dict.fromkeys((*derivation.stated,
-                                 *(item for rule in rules.values() for item in rule.assumes))))
+    stated = tuple(dict.fromkeys((*derivation.stated, *(item for rule in rules.values() for item in rule.assumes),
+                                 *(i.stated for i in derivation.issues if isinstance(i, NotMaximal) and i.stated))))
     rests_on = [_stated(item) for item in stated]
     numeric_scales = [{"op": op, "attribute": attribute, "expression": _mono_data(scale), "reason": reason}
                       for (op, attribute), (scale, reason) in sorted(derivation.numeric_scales.items())]

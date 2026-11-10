@@ -470,7 +470,8 @@ DEPTH_COHERENCE = Stated(
 
 GROWN_MAP_ATTAINMENT = Stated(
     "grown-map attainment",
-    "Nondegeneracy reads the coherent grown-map (PROP_GROWN) depth sum as attained.",
+    "The coherent grown-map (PROP_GROWN) depth sum over the L blocks, an upper bound by the triangle inequality "
+    "(`rulelang.depth_gains`), is attained: stated where a consumer reads that lower side (`lower_sides`).",
 )
 
 GROWN_MAP_NEAR_IDENTITY = Stated(
