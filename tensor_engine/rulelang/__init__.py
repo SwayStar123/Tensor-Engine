@@ -274,9 +274,10 @@ class Under(Expr):
     """``e``, a reading that rests on the ``stated`` assumptions (`claims.core.read_under`); ``over`` (one term): the
     count of the sum they are statements about, if they are. ``upper``: an upper bound of ``e`` resting on none of them
     (possibly larger), read from the claim proving it: ``e`` at least it is upper-free (`claims.core.read_side`), and
-    read without any of them (`Assumptions.without`) the reading is ``upper``. Lean reads ``e``: its model states no
-    assumptions. ``upper_rests_on``: the premises ``upper`` itself needs: stated where it replaces the reading
-    (`Assumptions.without`), logged two-sided where a reading is upper-free."""
+    read without any of them (`Assumptions.without`) the reading is ``upper``, unattained (`claims.core.read_upper`).
+    Lean reads ``e``: its model states no assumptions. ``upper_rests_on``: the premises ``upper`` itself needs, about
+    the kept axes (whatever ``over``): stated where it replaces the reading (`Assumptions.without`), logged two-sided
+    where a reading is upper-free."""
     stated: tuple
     e: Expr
     over: Expr | None = None

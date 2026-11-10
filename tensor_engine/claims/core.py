@@ -82,8 +82,8 @@ def helper_call(fn, args, kwargs, gain: bool):
 
 @contextmanager
 def claims_used():
-    """The claims whose exponent reading (`Claim.exponent`) is evaluated inside the block, in order: what a rule
-    used (`solve._build` reads their `unattained`)."""
+    """The claims whose exponent reading (`Claim.exponent`) is evaluated inside the block and the `UpperReading`s, in
+    order: what a rule used (`solve._build` reads their `unattained`)."""
     log: list = []
     token = _USED.set(log)
     try:
@@ -321,6 +321,31 @@ def read_side(stated: tuple[Stated, ...], terms: list, over: Mono | None, upper_
     return out
 
 
+class UpperReading(NamedTuple):
+    """An upper bound read in place of a reading resting on ``stated`` (`Assumptions.without`), for input ``input``'s
+    gradient (None: every result of its rule): logged as an unattained claim (`claims_used`, `Claim.unattained`)."""
+    stated: tuple[Stated, ...]
+    input: int | None
+    terms: tuple = ()           # no exponent reading of its own (`crossover.crossovers` reads none)
+
+    @property
+    def name(self) -> str:
+        return f"upper bound without {', '.join(r.name for r in self.stated)}"
+
+    @property
+    def unattained(self) -> str:
+        return f"an upper bound, attained only under {', '.join(r.name for r in self.stated)}, read without it"
+
+
+def read_upper(stated: tuple[Stated, ...], terms: list) -> list:
+    """``terms``, an upper bound read in place of a reading resting on ``stated``: logged as its `UpperReading` in an
+    open `claims_used` and shifted in an open `shifted` (`solve._split_terms` tags it unattained)."""
+    reading = UpperReading(tuple(stated), _GRADIENT_OF.get())
+    if (log := _USED.get()) is not None:
+        log.append(reading)
+    return terms if (shift := _SHIFT.get()) is None else shift(reading, {}, terms)
+
+
 def unmarked(term):
     """``term`` without its lower marks."""
     if isinstance(term, Affine):
@@ -353,8 +378,8 @@ class Claim:
     ``regime``: the condition under which the exponent reading describes the executed op; a
     `Stated` assumption shared with the rule, written into the scaling doc comment and logged on every read
     (`regimes_read`). ``upper_terms``: terms that are upper bounds without ``regime`` (by convention proved as an
-    unconditional conjunct of ``lean_identity``; not checked mechanically), which only attains them (`read_side`,
-    `Assumptions.without`). ``over``: the exponent argument counting the terms of the sum the regime's premise is
+    unconditional conjunct of ``lean_identity``; not checked mechanically), which only attains them (`read_side`; read
+    without it, unattained: `read_upper`, `Assumptions.without`). ``over``: the exponent argument counting the terms of the sum the regime's premise is
     about; a read at a count that does not grow logs nothing (`read_under`). None: the premise is not about a growing
     sum.
     ``facts``: named exact consequences that non-exponent rules consume (``"<fact>" in claim.facts``): fact -> Lean
@@ -422,7 +447,7 @@ class Claim:
         log = _USED.get()
         if log is not None:
             log.append(self)
-        self._read_regime(inputs)
+        upper = self._read_regime(inputs)
         read_log = _READS.get()
         if read_log is not None:
             read_log.append((self, tuple(inputs.items())))
@@ -433,6 +458,8 @@ class Claim:
             out = _evaluate(self, inputs)
         if self.regime is not None and direction_active() and self.regime.name not in _WITHOUT.get():
             out = read_side((self.regime,), out, self._over(inputs), self._upper_free())
+        if upper:
+            out = read_upper((self.regime,), out)
         if (shift := _SHIFT.get()) is not None:
             out = shift(self, inputs, out)
         if (recorder := _ATTRIBUTION.get()) is not None:
@@ -444,7 +471,8 @@ class Claim:
         return _restricted(_ById(self), indices)
 
     def coef(self, term: int, name: str) -> Fraction:
-        self._read_regime(None)
+        if self._read_regime(None):
+            read_upper((self.regime,), [])
         if (recorder := _ATTRIBUTION.get()) is not None:
             recorder.coef(self.name, self.term_indices[term] if self.term_indices else term)
         return dict(self.terms[term]).get(name, ZERO)
@@ -456,21 +484,23 @@ class Claim:
     def _over(self, inputs: Mapping[str, Mono] | None) -> Mono | None:
         return None if self.over is None or inputs is None else inputs[self.over]
 
-    def _read_regime(self, inputs: Mapping[str, Mono] | None) -> None:
+    def _read_regime(self, inputs: Mapping[str, Mono] | None) -> bool:
         """Log `regime`, gated on the read's ``over`` count; a `coef` read (``inputs`` None) has no count to gate on.
-        Read without it (`reading_without`): nothing, if every term read bounds without it; else raises."""
+        Read without it (`reading_without`): an upper reading (True) if every term read bounds without it, whatever
+        the count (as `rulelang.Under.upper`); else raises where the count grows."""
         if self.regime is None:
-            return
+            return False
         if self.over is not None and inputs is None and _REGIMES.get() is not None:
             raise ValueError(f"claim {self.name}: a coefficient read gives no {self.over!r} to gate its regime on; "
                              "read `exponent`")
         if self.regime.name in _WITHOUT.get():
-            if growing(self._over(inputs)) and not self._upper_free():
+            if not self._upper_free() and growing(self._over(inputs)):
                 raise NoUpperReading(f"claim {self.name}: no reading without {self.regime.name!r}")
-            return
+            return self._upper_free()
         read_under(self.regime, over=self._over(inputs))
         if inputs is None:      # a coefficient read: its use is unknown (both sides) and it has no count to gate on
             read_side((self.regime,), [], None, False)
+        return False
 
     def value(self, name: str) -> Fraction:
         if (recorder := _ATTRIBUTION.get()) is not None:

@@ -73,7 +73,7 @@ from .primitives.base import unknown_value
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
-from .claims.core import Use, bound_sides, claim_reads, claims_used, regimes_read, shifted
+from .claims.core import UpperReading, Use, bound_sides, claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, input_names, sym
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
                           GROWN_MAP_NEAR_IDENTITY, INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER,
@@ -980,10 +980,13 @@ def _imposed_ancestors(graph: Graph) -> set[Tensor]:
 
 
 def _unattained_inputs(graph: Graph, op, used) -> frozenset[int]:
-    """The inputs of ``op`` resting on an unattained claim among ``used``, where it fails (`Primitive.unattained_inputs`)."""
+    """The inputs of ``op`` resting on an unattained claim among ``used``, where it fails (`Primitive.unattained_inputs`;
+    an `UpperReading` read for one input's gradient: that input)."""
     found: set[int] = set()
     for claim in dict.fromkeys(used):
-        if claim.unattained:
+        if isinstance(claim, UpperReading) and claim.input is not None:
+            found.add(claim.input)
+        elif claim.unattained:
             found |= primitives.of(op).unattained_inputs(op, claim, graph)
     return frozenset(found)
 

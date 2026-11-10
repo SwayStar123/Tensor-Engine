@@ -11,7 +11,7 @@ from typing import Any, Callable
 from .. import claims as claims_package
 from .. import rules
 from ..claims.core import (direction_active, effect_regimes, gradient_of, growing, held_regimes, log_regimes,
-                           read_side, read_under, reading_at, reading_without, unlogged, unmarked)
+                           read_side, read_under, read_upper, reading_at, reading_without, unlogged, unmarked)
 from ..errors import DerivationError, NoUpperReading
 from ..exponents import ONE, Envelope, Mono, mono_max
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
@@ -443,10 +443,10 @@ def _eval_Under(node, env) -> list:
         _premises(node.stated, count, env)
         return evaluate(node.e, env)
     # read without: the upper bound whatever the count, so a graph and its single-axis restriction read alike (``e``
-    # can differ from it even where the count is fixed)
-    if _named(node.stated, None, env):
-        _premises(node.upper_rests_on, count, env)      # the upper replaces the reading: its premises are stated
-        return evaluate(node.upper, env)
+    # can differ from it even where the count is fixed): never shown attained, so an unattained reading
+    if named := _named(node.stated, None, env):
+        _premises(node.upper_rests_on, None, env)       # the upper replaces the reading: its premises are stated
+        return read_upper(tuple(r for r in node.stated if r.name in named), evaluate(node.upper, env))
     read_under(*node.stated, over=count)
     terms = evaluate(node.e, env)
     if not direction_active():
@@ -454,8 +454,10 @@ def _eval_Under(node, env) -> list:
     with unlogged(comparison=True), _unrecorded():
         upper = evaluate(node.upper, env)
         upper_free = _at_most(upper, [unmarked(t) for t in terms])      # a nested mark is no part of the comparison
-    if upper_free:                      # the base rule still states the regime: the upper's premises only log a side
-        read_side(node.upper_rests_on, [], count, False)
+    # the base rule still states the regime: the upper's premises only log a side, whatever the contracted count (they
+    # are about the kept axes)
+    if upper_free:
+        read_side(node.upper_rests_on, [], None, False)
     return read_side(node.stated, terms, count, upper_free)
 
 

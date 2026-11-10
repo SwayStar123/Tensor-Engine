@@ -2,11 +2,13 @@
 regime-free upper bound is upper-free, its regime only attains it; read without the regime it takes that upper bound,
 and a reading with none refuses."""
 from dataclasses import replace
+from fractions import Fraction
 
 import numpy as np
 import pytest
+import torch
 
-from tensor_engine import ADAM, MUON, SGD, claims, derive_for, parameterize, rules
+from tensor_engine import ADAM, MUON, SGD, Graph, claims, derive_for, parameterize, rules
 from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, COEFFICIENT_GRADIENT_INDEPENDENCE,
                                        PRODUCT_CHANGE_MOMENTS, TESTED_USE_NONCANCELLATION, Assumptions, Stated)
 from tensor_engine.claims.core import LOWER_MARK, bound_sides, reading_at, reading_without, regimes_read, unmarked
@@ -15,7 +17,8 @@ from tensor_engine.primitives import linear
 from tensor_engine.exponents import ONE, Mono, axes_carried, mono_max, swept
 from tensor_engine.rulelang import DX, G, Var, X, RuleSet, Sum, Under, activation_gains, semantics
 from tensor_engine.rules_data import COEFFICIENTS
-from tensor_engine.solve import evaluate_resolved
+from tensor_engine.bounds import UPPER, bounds
+from tensor_engine.solve import evaluate_resolved, gradient_attainment
 from tests.derivation_grid import ASSUMPTIONS, GRAPHS
 from tests.rulecheck_differential_shared import growing_shortconv_graph
 
@@ -368,3 +371,69 @@ def test_a_coefficient_read_of_a_regime_claim_is_a_two_sided_reading():
     assert [(use.stated, use.op, use.phase, free) for use, free in sides] == [((regime,), "op", "delta", False)]
     with bound_sides(), pytest.raises(RuntimeError, match="outside a rule"):
         claim.coef(0, "grad")
+
+
+# ----- an upper read without its assumption: unattained, its premises stated (executed) -----------------------------
+
+def _through(conv: bool) -> Graph:
+    """x -> W_in -> W (``conv``: a one-tap shortconv, else a width x width linear) -> W_out: W_in's gradient is W's
+    transposed action on W_out's."""
+    g = Graph()
+    width = g.dim("width", width=1)
+    h = g.linear(g.input("x", g.dim("in")), width, "W_in")
+    h = g.shortconv(h, g.dim("kernel", base_size=1), "W") if conv else g.linear(h, width, "W")
+    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    return g
+
+
+def _grown_backward(d, name: str, grown: Mono) -> Mono:
+    """Op ``name``'s input gradient read on a grown part of entry scale ``grown`` alone, at unit g and factor."""
+    op = next(op for op in d.graph.ops if op.output.name == name)
+    (read,) = rules.backward(op, [ONE], ONE, rules.ParamScales(None, ONE, grown), ONE if op.has_factor else None,
+                             d.assumptions)
+    return read
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD])
+def test_an_upper_read_without_its_assumption_certifies_no_gradient_attained(optimizer):
+    """Without backward alignment W's transposed action reads its Frobenius bound N rms(W) rms(g), which W = I does not
+    attain (autograd: rms(W^T g) = rms(g), sqrt(N) below it). The gradients resting on such a read, W_in's (and W's,
+    through W_out's bound at its fixed fan-out), are weak, reported upper bounds and stated one-sided; W_out's is
+    attained."""
+    d = derive_for(_through(conv=False), optimizer, Assumptions(without=(BACKWARD_ALIGNMENT.name,)))
+    weak, _ = gradient_attainment(d)
+    assert {name for kind, name in weak if kind == "param"} == {"W_in", "W"}
+    assert {name for (kind, name), bound in bounds(d, d, "width", False).items()
+            if kind == "param" and bound.side == UPPER} == {"W_in", "W"}
+    assert sorted(name for name, stated in d.param_stated.items()
+                  if any(s.name == "one-sided gradient coefficients" for s in stated)) == ["W", "W_in"]
+    reading = _grown_backward(d, "W", Mono.of(width=Fraction(-1, 2)))      # rms(I) = N^-1/2
+    torch.manual_seed(0)
+    for size in SIZES:
+        w, g = torch.eye(size), torch.randn(1, size)
+        h = torch.randn(1, size, requires_grad=True)
+        torch.nn.functional.linear(h, w).backward(g)
+        actual, frobenius = _rms(h.grad.numpy()), size * _rms(w.numpy()) * _rms(g.numpy())
+        assert reading.value({"width": size}) == pytest.approx(size * _rms(w.numpy()), rel=1e-6)
+        assert actual == pytest.approx(_rms(g.numpy()), rel=1e-6)
+        assert actual == pytest.approx(frobenius / size ** 0.5, rel=1e-6)
+
+
+def test_the_tensorwide_upper_states_its_premises_at_one_tap():
+    """A one-tap conv's grown window reads tap x cotangent per channel tensor-wide (`Under.upper_rests_on`), resting on
+    product change moments though no growing count is summed: with both peaked on one channel autograd's rms(w g) is
+    sqrt(N) at rms(w) = rms(g) = 1, above the read bound 1. Read without backward alignment the premise is stated on
+    W_in's gradient; without it too the reading refuses."""
+    without = (BACKWARD_ALIGNMENT.name,)
+    d = derive_for(_through(conv=True), SGD, Assumptions(without=without))
+    assert PRODUCT_CHANGE_MOMENTS in d.stated and PRODUCT_CHANGE_MOMENTS in d.param_stated["W_in"]
+    with pytest.raises(NoUpperReading, match=f"no reading without {PRODUCT_CHANGE_MOMENTS.name}$"):
+        derive_for(_through(conv=True), SGD, Assumptions(without=without + (PRODUCT_CHANGE_MOMENTS.name,)))
+    reading = _grown_backward(d, "W", ONE)
+    for size in SIZES:
+        peak = torch.zeros(1, size, 1)
+        peak[0, 0, 0] = size ** 0.5
+        x = torch.randn(1, size, 1, requires_grad=True)
+        torch.nn.functional.conv1d(x, peak.reshape(size, 1, 1), groups=size).backward(peak)
+        assert _rms(peak.numpy()) == pytest.approx(1.0) and reading.value({"width": size}) == 1
+        assert _rms(x.grad.numpy()) == pytest.approx(size ** 0.5, rel=1e-6)
