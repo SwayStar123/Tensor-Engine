@@ -4,6 +4,17 @@
   `HeadScores` on the executed softmax; no discharge.
 - **Assumption reach and triage (task 110, 2026-11-09).** `Stated.rung` evidence and `tools/assumption_reach.py`
   (reach per family, unchecked per model, checks run per model); a triage table of all 277 families (#155's description; evidence lands in the later batches).
+- **Fast tier −28 to −37 % (task 103, 2026-11-10: 39:05 -> 24:44, 51:58 -> 36:48 on a slower host).** Two process-wide
+  leaks: fx's autowrap marks made every recompile register its globals in fx's patch table, so each later trace
+  patched them all (a trace after `test_routing` cost 4x; `frontend._unregistered`), and experiments' `main` left
+  torch at 2 threads (conftest restores each test's count). After each module, survivors are frozen out of GC. Engine:
+  step results reused across restarted share iterations, one rule memo scope per `derive_for`, `onset.orders`' shared
+  start, frontend graph-check and trace overhead; tools: test_select / claim_readers parse once per file; verdicts'
+  scipy.special power; per-class file times for the scheduler; within-file repeated derivations shared. DeepSeek V4
+  replica mhc cases (Adam, dual, hyperp) to slow: `test_mhc_depth` traces V4's own mHC block (fused gate and mixing
+  projection, MLP body) under every frontier optimizer; the replica's attention and MoE bodies stay covered fast by
+  the Muon case only. Exact-LP layer, atlas affine sums, release-gate statistics (cached t quantiles, `argmin_reach`
+  reuse, a BVLS bound screen) with identical results. Derivation golden byte-identical.
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
   `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: exact bounds on the drift of the spline argmins

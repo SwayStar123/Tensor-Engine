@@ -750,8 +750,9 @@ ROUTE_MARGIN = Stated(
     "a route's flip term reads the margin at the ranking tensor (`rules.ranking_tensor`), at its forward scale sigma, "
     "and the step there at its RMS (Lemma 3 needs its oscillation over the members), re-selecting a fraction "
     "min(1, (r / sigma)^beta) of the k selected: the cutoff gap's power modulus (p22 eq. 17, Theorem 16), beta "
-    "`Assumptions.route_margin_exponent` (default 1: Gaussian scores at fixed N and k, p22 Lemmas 8-9); a part common "
-    "to the members makes sigma over-read",
+    "`Assumptions.route_margin_exponent` (default 1: Gaussian scores at fixed N and k, p22 Lemmas 8-9, a reading at "
+    "init only: after training beta needs a quantitative non-collapse certificate, and an analytic non-vanishing "
+    "contrast can have no power modulus at all, p25); a part common to the members makes sigma over-read",
     consequence=("route_flip",))
 
 ROUTE_CROSSING = Stated(
@@ -775,14 +776,23 @@ ROUTER_MAXIMALITY = Stated(
 
 BOUNDARY_AVOIDANCE = Stated(
     "boundary avoidance",
-    "trained scores keep a positive selection margin almost surely (p22 Theorem 14, eq. 38): stated, not established "
-    "(training can collapse the scores onto a boundary, Counterexample A). On a ray where the init margin vanishes "
-    "against its trained scale with N - k >= 2, task 95 measured the tie surviving training on the engine's own router "
-    "(task 86's addendum); not certified from structure: unequal selection biases or a common score update keep the "
-    "margin, and a task-loss SGD probe separated the cutoff. Checked at init: a ranking zero or identical across the "
-    "members at any query (the first block's included) is refused (`DegenerateInit`; with a selection bias, while the "
-    "bias is equal across members). Of p25's certificates, the Gaussian contrast is checkable only at init, the "
-    "analytic score difference only partly from structure, the margin exponent not at all")
+    "trained scores keep a positive selection margin almost surely (p22 Theorem 14, eq. 38): stated, neither "
+    "established nor refuted in general (training can collapse the scores onto a boundary, Counterexample A). Known "
+    "evidence: where the init margin vanishes with N - k >= 2, under p25's model the k-th slot is contested by two "
+    "vanishing-score members, measured with gap slopes -0.46 SGD / -0.50 Adam against -1/2 (task 95); fixed member "
+    "values, a shared softmax denominator or a loss before a ranking transform keep an uncontested cutoff there "
+    "(`test_routing`'s counterexamples). Checked at init: a ranking zero or identical across the members at any query "
+    "(the first block's included) is refused (`DegenerateInit`; with a selection bias, while the bias is equal across "
+    "members). Of p25's certificates, the Gaussian contrast is checkable only at init, the analytic score difference "
+    "only partly from structure, the margin exponent not at all")
+
+RESONANT_BASE_CONSTANTS = Stated(
+    "resonant base constants",
+    "boundary avoidance and the margin reading take the base constants off p25's resonances, each a choice of base "
+    "constants of codimension one, not of exponents, so stated, not refused: lr * lambda = 1 where decoupled weight "
+    "decay is on (1 - lr lambda annihilates the scores' initial random component), a router lr at which a trained "
+    "contrast is identically zero (p25's G4A), and a base lr at which another trained component sends the stream the "
+    "scores read to 0 (every score then vanishes at every router lr)")
 
 SUMMED_ROUTER_UPDATE = Stated(
     "summed router update",
