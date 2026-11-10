@@ -153,7 +153,8 @@ def test_bias_shared_storage_slices_match_run_and_limit_with_gradients(width):
         shape=shape,
         graph=g,
         tape=tape,
-        fixed_map=lambda node, fn, axes, name="", sums=(): tape.linear_map(node, fn, axes, name, sums),
+        fixed_map=lambda node, fn, axes, name="", sums=(), same_sign=False: tape.linear_map(node, fn, axes, name, sums,
+                                                                                        same_sign=same_sign),
     )
     limit = [of(op).limit(op, model, [x_node], 0, f"limit_{i}") for i, op in enumerate(ops)]
     for i, output in enumerate(limit):
