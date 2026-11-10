@@ -1,7 +1,8 @@
 """Grown-map operator norms (P44), executed: each update is the step its optimizer descriptor runs
-(`torch_optim.update_config`, `EngineOptimizer`) on an executed use (`torch_ops.linear`), each block Jacobian is autograd's
-through `torch_ops`, and each example is checked against the derivation's per-use decision (`Derivation.grown_operators`:
-() certified at the tested gain, the stated readings, None refuted) and `grown-map near identity` staying stated."""
+(`torch_optim.update_config`, `EngineOptimizer`) on an executed use (`torch_ops.linear`), each block Jacobian is
+autograd's through `torch_ops`, and each example is checked against the derivation's per-use decision
+(`Derivation.grown_operators`: () certified at the tested gain, the stated readings, None refuted) and against
+`grown-map near identity` staying stated."""
 import math
 import sys
 
@@ -142,8 +143,8 @@ def test_rank_one_sign_update_exceeds_its_tested_gain_and_stays_stated():
 
 def test_aligned_and_flat_updates_are_their_operator_scale():
     """Every normalised update has max(sqrt(n), n / sqrt(m)) <= ||U||_R <= n, n attained by rank one (SGD's executed
-    step at one position); an executed exact-polar step on a rank-r gradient has ||U||_R = n / sqrt(r), the engine's flat
-    gain at rank cap r. SGD's and Muon's grown maps state no operator reading."""
+    step at one position); an executed exact-polar step on a rank-r gradient has ||U||_R = n / sqrt(r), the engine's
+    flat gain at rank cap r. SGD's and Muon's grown maps state no operator reading."""
     gen = torch.Generator().manual_seed(1)
     m, n = 24, 96
     for u in (torch.randn(m, n, generator=gen, **DOUBLE), torch.randint(0, 2, (m, n), generator=gen).double() * 2 - 1):
@@ -184,8 +185,8 @@ def _contraction_branch(tied: bool = False) -> Graph:
 
 def test_independent_update_on_a_contraction_is_refuted_as_its_operator_scale():
     """An independent update's tested gain sqrt(n) is below the floor n / sqrt(m) every normalised update has when
-    fan_in outgrows fan_out (a Rademacher one too): refuted at that use only, stated where fan_in = O(fan_out), certified
-    for aligned updates."""
+    fan_in outgrows fan_out (a Rademacher one too): refuted at that use only, stated where fan_in = O(fan_out),
+    certified for aligned updates."""
     gen = torch.Generator().manual_seed(2)
     m, n = 8, 512
     u = torch.randint(0, 2, (m, n), generator=gen).double() * 2 - 1
