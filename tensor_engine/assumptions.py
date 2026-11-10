@@ -885,7 +885,7 @@ SPREAD_ATTENTION = Stated(
     "(antipodal tokens fail from gamma >= 3 / (4 T)). Converged scores need not spread: at beta = 2/3, equicorrelated "
     "tokens and squared targets equal to 1, the deterministic limit spreads on rows p + 1 >= delta keys (fixed "
     "0 < delta <= 1) through t = 2 but concentrates at t = 3, the last row included (rho = 1/2, eta = 1/100: "
-    "K_eff / keys -> 0), and at every T >= 3 the executed rows concentrate in probability along keys = "
+    "K_eff / keys -> 0), and at every T >= 3 the final executed row concentrates in probability along keys = "
     "n^(3 / (8 zeta_T)), where the scores converge",
     special_cases=("softmax_uniform_init", "softmax_repeated_key_spread", "softmax_derivative_noncancellation"))
 

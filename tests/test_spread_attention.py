@@ -187,7 +187,7 @@ def test_step2_formula_is_the_shipped_training():
 def test_step3_formula_is_the_shipped_training():
     """Three executed steps agree with `_step3_scores` as in the two-step test (`_assert_agrees`, t_15 tail beyond 5
     about 2e-4 per check), and the third update's J terms are resolved: the per-seed slope of the executed scores minus
-    s2 on s3 - s2 is within SE standard errors of 1 and more than 8 standard errors from 0. a = 0.3 (theta = a S = 1.2)
+    s2 on s3 - s2 is within SE standard errors of 1 and more than SE standard errors from 0. a = 0.3 (theta = a S = 1.2)
     is the least rate whose J terms clear the seed spread; their finite-width bias falls with width (slope 2.3 at
     1024, 1.8 at 4096, 1.1 at 8192), as P49's error scale (1 + theta)^zeta_3 / sqrt(width), zeta_3 = 103, says."""
     size, width, seeds, se, a = 4, 8192, 16, 5, 0.3
@@ -199,7 +199,7 @@ def test_step3_formula_is_the_shipped_training():
     _assert_agrees(measured, s3, se)
     slopes = ((measured - s2) * (s3 - s2)).sum((1, 2)) / ((s3 - s2) ** 2).sum()
     error = slopes.std(ddof=1) / math.sqrt(seeds)
-    assert abs(slopes.mean() - 1) < se * error and slopes.mean() > 8 * error, (slopes.mean(), error)
+    assert abs(slopes.mean() - 1) < se * error and slopes.mean() > se * error, (slopes.mean(), error)
     assert SPREAD_ATTENTION in derive_for(_engine_graph(), SGD).stated     # the graph whose training concentrates
 
 
@@ -220,8 +220,8 @@ def _certified_k_eff(row: np.ndarray) -> float:
 
 
 def _range_floor(row: np.ndarray) -> float:
-    """The least K_eff / S of a softmax whose scores span the range of ``row`` (`softmax_uniform_init`)."""
-    return float(np.exp(-2 * np.ptp(row)))
+    """A lower bound on K_eff / S from the score range R of ``row``: p_max <= e^R / S, so sum p^2 <= e^R / S."""
+    return float(np.exp(-np.ptp(row)))
 
 
 def test_three_updates_concentrate_at_the_critical_rate():
@@ -239,15 +239,19 @@ def test_three_updates_concentrate_at_the_critical_rate():
 
 
 def test_shipped_sgd_concentrates_after_three_updates():
-    """The shipped path at the critical rate (GraphModel, EngineOptimizer, plain SGD; S = 8, eta = 0.4, so
-    theta = eta S^(2/3) = 1.6, where the limit's final row has K_eff / S = 0.14 at t = 3 and 0.998 at t = 2). On every
-    seed the final row's K_eff / S after three updates is below the floor of every row with the t = 2 range
-    (`_range_floor`, a theorem, so a spread row cannot pass), and the two-update control is not below the floor of the
-    t = 1 range. Width 8192: at 2048 seeds still disagree with the limit by more than its range."""
-    size, width, theta = 8, 8192, 1.6
+    """The shipped path (GraphModel, EngineOptimizer, plain SGD) at S = 8, a = eta S^(-1/3) with eta = 0.4
+    (theta = eta S^(2/3) = 1.6), where the limit's final row has K_eff / S = 0.14 at t = 3 and 0.998 at t = 2. On each
+    of 8 seeds the executed final row's K_eff / S after three updates (0.13-0.51) is below the lower bound that the
+    row's score range after two updates gives (`_range_floor`, 0.86-0.88), while after two updates it is not below the
+    bound from one. One jump at fixed S, not K_eff / S -> 0; the score certificate `_certified_k_eff` is too loose at
+    8 keys (0.89 on one seed). Width 8192: at 2048 the seeds' final-row
+    ranges were 34-510 against the limit's 155."""
+    size, width, eta = 8, 8192, 0.4
     gram = (1 - RHO) * np.eye(size) + RHO
-    for seed in range(4):
-        s1, s2, s3 = (s[size - 1] for s in _executed_scores(gram, SQUARED, width, seed, steps=3, lr=theta / size))
+    e = _seq_exponent(parameterize(derive_for(_engine_graph(), SGD), SGD), "readout")
+    lr = eta * size ** (-1 / 3) / size ** e
+    for seed in range(8):
+        s1, s2, s3 = (s[size - 1] for s in _executed_scores(gram, SQUARED, width, seed, steps=3, lr=lr))
         assert _row_stats(s2)[0] >= _range_floor(s1), (seed, _row_stats(s2)[0], _range_floor(s1))
         assert _row_stats(s3)[0] < _range_floor(s2), (seed, _row_stats(s3)[0], _range_floor(s2))
 

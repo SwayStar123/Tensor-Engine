@@ -12,17 +12,18 @@ folded into `SPREAD_ATTENTION`.
   at 0), eta = 1/100. In the deterministic limit the third update's simultaneous query/key cross term gives the last
   row a nonconstant score profile of scale keys^(59/3), so K_eff / keys -> 0 and keys P_max -> infinity on every row
   p + 1 >= delta keys (fixed 0 < delta <= 1), while those rows spread through t = 2. At finite width, for every
-  T >= 3, the executed rows concentrate in probability along keys = n^(3 / (8 zeta_T)), where the scores converge.
+  T >= 3, the final executed row concentrates in probability along keys = n^(3 / (8 zeta_T)), where the scores converge.
   The engine stated no such discharge; the keys^-1/3 normalisation (P42) holds for two steps only.
   Tests: the shipped plain SGD (momentum off: the engine's SGD executes heavy-ball at base_betas[0], which the first
-  harness left at 0.9) matches the three-step limit at width 8192, and at S = 8, theta = 1.6 its final row
-  concentrates after three updates and not after two, on every seed.
+  harness left at 0.9) matches the three-step limit at width 8192, and at S = 8, theta = 1.6 its final row's
+  certified K_eff drops after the third update, not the second, on every seed.
 - **Comparison theorem for every fixed T.** At beta = 2/3, over realizable normalised Grams (PSD, unit diagonal,
   rank <= width) and losses with |l'(0)| <= 1 and a common Lipschitz constant L on l', the scores' error after T
   steps is O_P((1 + theta)^zeta_T sqrt(log(S + 1) / n)) in probability under P49's (57), theta = eta keys^(2/3),
   zeta_T = (15 (5^T - 1) - 8 T^2 - 52 T + 16) / 16 (zeta_2 = 15; P42's e_2 = 146 stays for other beta), so
-  gamma < 3 / (4 zeta_T) suffices, without the log for boundedly many distinct tokens. Both loss conditions are
-  needed: l_S(f) = -e^S f has a zero Lipschitz constant on l' but unbounded steps. Sufficient only: antipodal tokens
+  gamma < 3 / (4 zeta_T) suffices, without the log for boundedly many distinct tokens. A theorem over the whole loss
+  class needs both: l_S(f) = -e^S f (L = 0) has unbounded steps, and P42's explosive-curvature losses need the common
+  L. Sufficient only: antipodal tokens
   fail from gamma >= 3 / (4 T); the sharp thresholds stay open.
 - **Not discharged:** repeated-key spread and the one-token case need token facts the graph does not decide.
 Tests: tests/test_spread_attention.py. Lean: `softmax_score_comparison`, `softmax_concentration`.
