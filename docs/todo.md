@@ -75,10 +75,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 103: fast 20:06 on a 4-core cloud VM, no margin);
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;
   `tests/file_times.json`'s slow / lean classes are estimates until a complete `--write-file-times` run.
-  Result cache (task 111): recording costs a cold run ~40 %; an untrackable test or a rerun reruns its whole file. Open:
+  Result cache (task 111): an untrackable, skipped or rerun test reruns its whole file. Open:
   under xdist, state a reused file would have left in its worker is out of reach (per-file processes would close it);
   unpatched fresh randomness and clocks (`RandomState()`, unseeded `PCG64`, `Generator.seed`, `datetime.now`); variables
-  read by native or import-time code outside `NATIVE`; `DirEntry.stat` / `fstat` times; existence checks outside the
+  read by native code outside `NATIVE` (`TORCH_*`, ...); `DirEntry.stat` / `fstat` times; existence checks outside the
   repository (`shutil.which`); module state deeper than four levels or past the node budget, and methods' closure
   cells, compare by identity (a fresh token there charged every frame and coupled every test).
   → `research/engine_speed.md`
