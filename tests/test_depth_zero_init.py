@@ -42,9 +42,9 @@ def _stream_updates(monkeypatch, graph=None, **kwargs):
     seen = []
     stated = solve._stated
 
-    def spy(graph, assumptions, change):
+    def spy(graph, assumptions, change, required):
         seen.append([change[op.output] for op in graph.ops if primitives.of(op).stream_role == "update"])
-        return stated(graph, assumptions, change)
+        return stated(graph, assumptions, change, required)
 
     monkeypatch.setattr(solve, "_stated", spy)
     graph = graph or prenorm_mlp_stack(Mono.of(depth="-1/2"))
@@ -145,19 +145,24 @@ def test_a_near_identity_check_skipped_by_an_unaligned_grown_sum_is_stated_unche
     assert fired == [] and unchecked == [", ".join(updates)]
 
 
-@pytest.mark.parametrize("graph, checks", [(conformance_graph, True), (depth_read.attnres_graph, False)])
+@pytest.mark.parametrize("graph, checks", [(lambda: prenorm_mlp_stack(Mono.of(depth=-1)), True),
+                                           (conformance_graph, True), (depth_read.attnres_graph, False)])
 def test_a_grown_response_is_checked_near_identity_or_stated_unchecked(monkeypatch, graph, checks):
-    """A multi-stream residual bounds its blocks' grown actions summed over depth by its incoming stream change (the
-    residual's L^-1 row; its transport is nonexpansive); a depth stack's push has no such row, so its grown response
-    is stated, for that update only."""
-    checked = []
+    """A residual, or a multi-stream one, bounds its blocks' grown actions summed over depth by its incoming stream
+    change (the L^-1 row; a multi-stream transport is nonexpansive): the derived changes meet it, and the same rule at
+    each block's change raised by L^1/2 (an excessive action, below the L a row without the depth sum would allow)
+    fails it. A depth stack's push has no such row, so its grown response is stated, for that update only."""
+    checked, excessive, stored = [], [], []
     require = semantics._EVALUATORS[Require]
 
     def record(node, env):
         if isinstance(node.bound, Change) and node.bound.index == 0:
             (stream,) = semantics.evaluate(node.bound, env)
-            checked.extend((t, stream) for t in semantics.evaluate(node.e, env)
-                           if isinstance(t, Mono) and isinstance(stream, Mono))
+            pairs = [(t, stream) for t in semantics.evaluate(node.e, env)
+                     if isinstance(t, Mono) and isinstance(stream, Mono)]
+            (excessive if stored and stored[-1] is None else checked).extend(pairs)
+            if pairs and (not stored or stored[-1] is not None):      # an evaluation's, at exact scales
+                stored.append(replace(env, dxs=list(env.dxs), bound={}, held={}))
         return require(node, env)
 
     monkeypatch.setitem(semantics._EVALUATORS, Require, record)
@@ -168,6 +173,13 @@ def test_a_grown_response_is_checked_near_identity_or_stated_unchecked(monkeypat
     assert GROWN_MAP_NEAR_IDENTITY in derivation.stated
     assert bool(checked) == checks and all(t.le(stream) for t, stream in checked)
     assert [s.statement.split(":")[0] for s in unchecked] == ([] if checks else [", ".join(pushes)])
+    envs, excess = list(stored), Mono.of(depth="1/2")
+    stored.append(None)
+    for env in envs:        # each check the derivation applied fails at the excessive action
+        raised = [dx if i == 0 or not isinstance(dx, Mono) else dx + excess for i, dx in enumerate(env.dxs)]
+        excessive.clear()
+        semantics.evaluate(env.rule_set.delta, replace(env, dxs=raised))
+        assert any(not t.le(stream) for t, stream in excessive), env.op.output.name
 
 
 def test_grown_map_attainment_is_stated_only_for_nondegeneracy():

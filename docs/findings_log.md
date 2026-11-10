@@ -7,7 +7,9 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 Task 110. `unsplit router update` stated a reading the 2026-10-31 entry measures failing (Muon's router-only change
 above the rule beyond its finite-size factors; `test_muon_router_change_exceeds_its_rises`). The route now reports
-those parameters' coefficients `NotDerived`. Golden: moe / muon and moe / hyperp at init_grads; no rule changes.
+those parameters' coefficients `NotDerived` where the split lies below the coherent sum over the k members (k
+growing); over a fixed k the two coincide, a bound, stated `fixed-count router update`. Golden: moe / muon and
+moe / hyperp at init_grads; no rule changes.
 
 ## 2026-11-09 — A parameter zero only by a cancellation in one use and cut in another was stepped
 
@@ -25,7 +27,10 @@ whose row does not fire (a non-aligned grown sum), states `grown response unchec
 
 Task 110. Writes differing only through a per-layer buffer (values not in the graph) were read as √L; coinciding
 buffers add as L. They are now read coherently, the stability bound: `NotMaximal` for the loss, stated `per-layer
-buffers coincide` where a divisor or nondegenerate / non-lazy row reads the sum as attained.
+buffers coincide` where a divisor or nondegenerate / non-lazy row reads the sum as attained. A write mixing such a
+buffer with a random branch is tracked too (`roles.buffered_parts`); `depth_share` reads its attained init with the
+buffers differing, so frozen blocks writing L^-1 (r_l + b_l) report their fading (executed: L^-1/2, L^0 if they
+coincide).
 
 ## 2026-11-09 — Gemma 3's sandwich norms run eps-dominated at a width-constant moment: base constants, not exponents
 

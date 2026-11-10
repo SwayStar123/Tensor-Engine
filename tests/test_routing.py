@@ -32,8 +32,8 @@ from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, 
                            derive_for, export_rules, primitives, provenance, rules)
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
 from tensor_engine.assumptions import (BALANCED_EXPOSURE, EXACT_CANCELLATION, LOSS_INVARIANT_PARAMETER,
-                                       ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
-                                       ExactRank, NotDerived)
+                                       FIXED_COUNT_ROUTER_UPDATE, ROUTED_SELECTION, ROUTED_SIGN_COHERENCE,
+                                       SUMMED_ROUTER_UPDATE, ExactRank, NotDerived)
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import RANK_READING, Assignment, Chain, Orthogonal, _outer_products
 from tensor_engine.capture import ROW_SPACE_SHARE
@@ -522,6 +522,20 @@ def test_spread_routing_is_stated_unless_its_brackets_are_decided(case):
     assert routed and all((SPREAD_ROUTING in support_stated(op)) == stated for op in routed)
     assert (SPREAD_ROUTING in primitives.of(route_op).stated(route_op)) == stated
     assert (SPREAD_ROUTING in derive_for(graph, ADAM).stated) == stated
+
+
+@pytest.mark.parametrize("case", ["fixed", "growing", "growing k"])
+def test_a_flat_router_update_is_refused_only_where_the_split_is_below_the_coherent_bound(case):
+    """Muon at the init reading on member-private values: over a fixed k (fixed or growing N) the split weights'
+    change, max(term - size / 2, term), is the coherent sum over the k members, a bound (stated); a k growing with
+    width splits below that sum, so the router's coefficients are not derived."""
+    graph = (topk_moe(True, growing_topk=True, normalize=True, top=2) if case == "growing k"
+             else _spread_route(*SPREAD_CASES[case]))
+    d = derive_for(graph, MUON, Assumptions(gradient_scale="init"))
+    refused = [i for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i]
+    grows = case == "growing k"
+    assert [set(i.params) for i in refused] == ([{"gate", "embed"}] if grows else [])
+    assert (FIXED_COUNT_ROUTER_UPDATE in d.stated) == (not grows)
 
 
 @pytest.mark.parametrize("n", [8, 64, 512])

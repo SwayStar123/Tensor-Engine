@@ -498,6 +498,9 @@ ASSUMPTION_DISPOSITIONS = {
     "router's own descent": ("conditional modelling assumption — the weights' change takes its exponents from the "
                              "router's per-position descent step; claims.ROUTE_WEIGHTS_SPLIT proves its consequence "
                              "for i.i.d. Gaussian values only"),
+    "fixed-count router update": ("conditional modelling approximation — an unsplit router update over a fixed k "
+                                  "reads the weights' change at the members' term, the coherent bound over k; "
+                                  "attained only without cancellation"),
     "summed router update": ("conditional modelling approximation — a sign or aligned router update keeps the descent "
                              "step's exponents, the part along the output gradient as an upper bound not derived"),
     "selection fixed over a step": ("conditional modelling assumption — a top-k key mask omits its re-selection term "

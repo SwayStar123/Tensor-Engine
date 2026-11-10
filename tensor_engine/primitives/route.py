@@ -41,10 +41,11 @@ from .. import provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, ROUTE_MARGIN,
                            ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
-                           UNSPLIT_ROUTED_UPDATE, GradientScale, JointLaw, NotDerived, Stated, Structure)
+                           FIXED_COUNT_ROUTER_UPDATE, UNSPLIT_ROUTED_UPDATE, GradientScale, JointLaw, NotDerived,
+                           Stated, Structure)
 from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
-from ..exponents import ONE, Mono
+from ..exponents import ONE, Mono, witness
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
 from ..param_geometry import op_share, routed_share, use_terms
@@ -113,6 +114,13 @@ def _weights_split(op: Op, assumptions) -> bool:
     return op.attrs["member_values"] and (assumptions is None or assumptions.gradient_scale != GradientScale.TRAINING)
 
 
+def _split_below_bound(op: Op) -> bool:
+    """Whether the split weights' change (claims.ROUTE_WEIGHTS_SPLIT: term + max(top - size / 2, top / 2)) lies below
+    the coherent sum over the k selected members (term + top) on some ray: never where k is fixed (top = 0)."""
+    top = op.attrs["top"]
+    return witness(top, (top - op.output.size / 2).max(top / 2)) is not None
+
+
 def _trained_uses(op: Op, index: int, assumptions, routed: bool) -> dict[str, Structure | str]:
     """The trained parameters upstream of the route's input ``index`` (``routed``: the routed members' only), by
     update structure."""
@@ -125,20 +133,22 @@ def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
     """What the route's reading of the trained uses upstream rests on, by their update structure (`rules.update_gains`
     splits only a sign update into coherent and own parts; an aligned one is coherent by assumption): a routed
     member's (values) without that split is summed aligned (an upper bound); where the weights' change splits, a
-    router's (scores) sign or aligned update is read as a bound (`summed router update`); any other is not derived
-    (`_unsplit_router`)."""
+    router's (scores) sign or aligned update is read as a bound (`summed router update`); any other is the coherent
+    bound where the split reaches it (`fixed-count router update`), else not derived (`_unsplit_router`)."""
     members = set(_trained_uses(op, 1, assumptions, True).values())
     router = set(_trained_uses(op, 0, assumptions, False).values()) if split else set()
     return (((UNSPLIT_ROUTED_UPDATE,) if members - SPLIT_STRUCTURES else ())
-            + ((SUMMED_ROUTER_UPDATE,) if router & SPLIT_STRUCTURES else ()))
+            + ((SUMMED_ROUTER_UPDATE,) if router & SPLIT_STRUCTURES else ())
+            + ((FIXED_COUNT_ROUTER_UPDATE,) if router - SPLIT_STRUCTURES and not _split_below_bound(op) else ()))
 
 
 def _unsplit_router(op: Op, assumptions) -> tuple[NotDerived, ...]:
     """The router parameters whose update (flat, independent, a fraction, e.g. Muon's polar update) has no derived
-    coherent / own split where the route's weights' change splits: not the router's own descent, so the init reading
-    of the weights' change is neither derived nor a bound for it, and under Muon the router-only change measures above
-    it (findings 2026-10-31): their coefficients are not derived."""
-    if not _weights_split(op, assumptions):
+    coherent / own split where the route's weights' change splits below the coherent sum over its members
+    (`_split_below_bound`): not the router's own descent, so the init reading of the weights' change is neither derived
+    nor a bound for it, and under Muon the router-only change measures above it (findings 2026-10-31): their
+    coefficients are not derived."""
+    if not _weights_split(op, assumptions) or not _split_below_bound(op):
         return ()
     unsplit = {name: how for name, how in _trained_uses(op, 0, assumptions, False).items()
                if how not in SPLIT_STRUCTURES}

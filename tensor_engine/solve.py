@@ -328,6 +328,9 @@ class Derivation(DesiderataReport):
     own_fractions: dict[str, OwnFraction] = field(default_factory=dict)   # by use output (`_own_fractions`)
     # by stream update, the scale of its writes' part identical in every block (`_write_means`)
     write_means: dict[str, Mono] = field(default_factory=dict)
+    # by stream update whose coherent reading rests on per-layer buffers coinciding (`_buffered_updates`), the scale of
+    # its writes' part identical in every block with the buffers read as differing (None: none, `_write_means`)
+    buffered_means: dict[str, Mono | None] = field(default_factory=dict)
     factors: dict[str, Mono] = field(default_factory=dict)  # derived free multipliers, by tensor name
     # Numeric op attributes whose value must transfer with the graph axes: (output, attribute) -> (scale, reason).
     numeric_scales: dict[tuple[str, str], tuple[Mono, str]] = field(default_factory=dict)
@@ -4344,8 +4347,11 @@ class _EvalContext(_Channels):
         self.weak_params: set[str] = set()                    # parameters with no attained update (`_sweep` fills it)
         self.unattained: set[Tensor] = set()                  # tensors with no attained gradient (`_sweep` fills it)
         self.certified_map = False      # a pass on `exponents.free` axes through the rule language only (`_pass`)
+        self.required: dict[tuple[str, str], set[str]] = {}   # by `reading`, the requirements its rule applied
 
     def require_le(self, expr: Mono, bound: Mono, why: str) -> None:
+        if self.reading is not None:
+            self.required.setdefault(self.reading, set()).add(why)
         if self.checking and not expr.le(bound):
             issue = f"violated: {why} (scale {expr})"
             self.issues.append(issue)
@@ -4940,8 +4946,12 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
             if value is not None:                # None: nothing changes the stream (e.g. all of it frozen)
                 ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step")
     own_fractions, own_issues = _own_fractions(graph, fwd, scales, ctx)
-    write_means = {op.output.name: mono_max(t for terms in means.values() for t in terms) for op in graph.ops
-                   if (means := _write_means(graph, op, fwd, OwnExponents(scales, ctx))) is not None}
+
+    def mean_scale(op, buffers_differ=False):
+        means = _write_means(graph, op, fwd, OwnExponents(scales, ctx), buffers_differ)
+        return None if means is None else mono_max(t for terms in means.values() for t in terms)
+    write_means = {op.output.name: mean for op in graph.ops if (mean := mean_scale(op)) is not None}
+    buffered_means = {op.output.name: mean_scale(op, True) for op in _buffered_updates(graph, assumptions)}
     ctx.issues.extend(own_issues.values())
     ctx.issues.extend(issue for op in graph.ops for issue in primitives.of(op).issues(op, assumptions))
     ctx.issues.extend(_across_issues(graph, fwd, assumptions))
@@ -4986,10 +4996,11 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
                    issues=ctx.issues, unsound=_unsound(graph, ctx.violations, assumptions),
                    crossovers=crossovers,
                    assumed=_own_row_notes(graph, own_fractions),
-                   own_fractions=own_fractions, write_means=write_means,
+                   own_fractions=own_fractions, write_means=write_means, buffered_means=buffered_means,
                    factors=factors,
                    numeric_scales=ctx.numeric_records,
-                   stated=_stated(graph, assumptions, change) + ctx.regimes + _tied_stated(graph, assumptions)
+                   stated=_stated(graph, assumptions, change, ctx.required) + ctx.regimes
+                   + _tied_stated(graph, assumptions)
                    + _copies_stated(assumptions) + _grown_starts_stated(assumptions)
                    + crossover.stated(c for cs in crossovers.values() for c in cs),
                    noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
@@ -5133,12 +5144,15 @@ def _tied_gradient_gains(graph: Graph, a: Assumptions) -> dict[str, Mono]:
 
 
 def _buffered_updates(graph: Graph, a: Assumptions) -> list[Op]:
-    """The stream updates read as one vector over depth only because their per-layer buffers are read as coinciding
-    (`roles.buffered_writes`)."""
+    """The stream updates whose writes are read coherently over depth, whole (`Assumptions.depth_tied`,
+    `roles.buffered_writes`) or in part (`_write_means`, `roles.buffered_parts`), only because their per-layer buffers
+    are read as coinciding."""
     def compute():
         from . import roles
-        coherent = set(roles.buffered_writes(graph)) & set(a.depth_tied or ())
-        return [op for op in graph.ops if op.output.name in coherent]
+        tied = set(a.depth_tied or ())
+        whole, parts = set(roles.buffered_writes(graph)) & tied, set(roles.buffered_parts(graph)) - tied
+        return [op for op in graph.ops if op.output.name in whole
+                or (op.output.name in parts and _mean_parts(graph, op, a) is not None)]
     return rule_memo.once(("buffered updates", graph, tuple(a.depth_tied or ())), graph, compute)
 
 
@@ -5147,19 +5161,23 @@ def _buffer_issues(graph: Graph, a: Assumptions) -> list[NotMaximal]:
     parameters are those the writes are computed from and those reading the stream they write (their scale sets the
     sum's, and the rows it bounds)."""
     from .roles import depends_on
-    out = []
+    out, tied = [], a.depth_tied or ()
     for update in _buffered_updates(graph, a):
         writes = update.inputs[1:]
         params = tuple(dict.fromkeys(o.param.name for o in graph.ops
                                      if o.param is not None and (any(depends_on(w, o.output) for w in writes)
                                                                  or depends_on(o.output, update.output))))
         out.append(NotMaximal(f"{update.output.name}: the per-layer fixed buffers its writes read are read as "
-                              "coinciding across blocks (the graph does not hold their values), so the writes add "
-                              "coherently over depth (L), the bound the stability rows read; a sign-symmetric "
-                              "per-block draw would give sqrt L (an attained reading of the sum is stated: "
+                              "coinciding across blocks (the graph does not hold their values), so the writes (or "
+                              "their part read as identical in every block) add coherently over depth (L), the bound "
+                              "the stability rows read; a sign-symmetric per-block draw would give sqrt L (an "
+                              "attained reading of the sum is stated: "
                               "`per-layer buffers coincide`)", params,
                               "if the buffers' values are a sign-symmetric per-block draw, leave these writes out of "
-                              "`Assumptions.depth_tied` (stated: per-layer buffers differ)"))
+                              "`Assumptions.depth_tied` (stated: per-layer buffers differ)"
+                              if update.output.name in tied else
+                              "none in the Assumptions yet: only a part of the writes reads the buffers, and the graph "
+                              "does not hold their values"))
     return out
 
 
@@ -5176,9 +5194,9 @@ def _buffers_attained(d: Derivation, divided: frozenset[str]) -> tuple[Stated, .
     readers = [*(f"divisor {name}" for name in dict.fromkeys(divisors)), *(f"the {f} rows" for f in rows)]
     return (Stated("per-layer buffers coincide",
                    f"{', '.join(op.output.name for op in updates)}: their per-layer fixed buffers are read as the same "
-                   f"in every block, so the writes add coherently over depth (L), which {', '.join(readers)} read as "
-                   "attained; it is attained only if the buffers' values coincide (a sign-symmetric per-block draw "
-                   "gives sqrt L)"),)
+                   "in every block, so the writes (or their part read as identical in every block) add coherently "
+                   f"over depth (L), which {', '.join(readers)} read as attained; it is attained only if the buffers' "
+                   "values coincide (a sign-symmetric per-block draw gives sqrt L)"),)
 
 
 def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
@@ -5278,9 +5296,10 @@ def _grown_starts_off(streams: tuple[str, ...]) -> Stated:
                   "bound: not derived, non-maximal after the first step")
 
 
-def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) -> tuple:
+def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], required: dict) -> tuple:
     """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
-    order, then those the ops reading correlated operands as independent rest on (`provenance.correlated_operands`)."""
+    order, then those the ops reading correlated operands as independent rest on (`provenance.correlated_operands`);
+    ``required``: the requirements each rule applied (`_EvalContext.required`)."""
     copied = (copies.COPY_DEVIATION,) if copies.flows(graph) else ()
     stated = [*graph.stated, *copied, *(s for op in graph.ops for s in primitives.of(op).stated(op, assumptions)),
               *correlated_operands(graph)[1],
@@ -5293,7 +5312,7 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) 
     grown = [op for op in growing if change[op.output][Channel.PROP_GROWN] is not None]
     if grown:
         stated.append(GROWN_MAP_NEAR_IDENTITY)
-    if unchecked := [op.output.name for op in grown if not _bounds_grown_response(op, assumptions)]:
+    if unchecked := [op.output.name for op in grown if not _bounds_grown_response(op, required)]:
         stated.append(_grown_response_unchecked(unchecked))
     # Reliance is not tracked per desideratum row: any requested nondegeneracy on a growing stream with a grown term.
     if "nondegenerate" in assumptions.desiderata and grown:
@@ -5301,15 +5320,16 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) 
     return tuple(dict.fromkeys(stated))
 
 
-def _bounds_grown_response(op: Op, a: Assumptions) -> bool:
-    """Whether the stream update's change rule bounds what it adds by its incoming stream change (a `Require` against
-    ``Change(0)``: the per-block grown action at most L^-1 relative to it, `GROWN_MAP_NEAR_IDENTITY`), and applies it:
-    both rules gate it on the grown channel's depth sum read aligned (`rules.depth_coherence`)."""
+def _bounds_grown_response(op: Op, required: dict) -> bool:
+    """Whether the stream update's change rule applied (``required``, `_EvalContext.required`) a bound of what it adds
+    by its incoming stream change (a `Require` against ``Change(0)``: the per-block grown action at most L^-1 relative
+    to it, `GROWN_MAP_NEAR_IDENTITY`)."""
     from .rulelang import Change, Require, walk
     rule_set = primitives.of(op).rule_set
-    aligned = rules.depth_coherence(Channel.PROP_GROWN, rules.stream_depth_tied(op, a)) == Coherence.ALIGNED
-    return aligned and rule_set is not None and any(isinstance(node, Require) and isinstance(node.bound, Change)
-                                                    and node.bound.index == 0 for node in walk(rule_set.delta))
+    checks = set() if rule_set is None else {
+        node.why.format(kind=op.kind, name=op.output.name) for node in walk(rule_set.delta)
+        if isinstance(node, Require) and isinstance(node.bound, Change) and node.bound.index == 0}
+    return bool(checks & required.get((op.output.name, "delta"), set()))
 
 
 def _grown_response_unchecked(updates: list[str]) -> Stated:
@@ -5824,18 +5844,27 @@ def _one_vector(a: Assumptions, op: Op) -> Assumptions:
         a, depth_tied=(*(a.depth_tied or ()), op.output.name)))
 
 
-def _write_means(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents) -> dict | None:
-    """By summed write of the stream update ``op`` (its input index, `roles.summed_writes`), the scales of its part
-    identical in every block (`roles.write_means`: tensors computed outside the block or from nothing that differs
-    across blocks, carried by exact linear own rules, `Primitive.own_gains`, read on exponents at ``fwd``). None: a
-    write without such a part, or writes identical whole (`Assumptions.depth_tied` reads those)."""
+def _mean_parts(graph: Graph, op: Op, a: Assumptions, buffers_differ: bool = False) -> dict | None:
+    """`roles.write_means` of the stream update ``op`` where every summed write carries a part identical in every block
+    and not all are identical whole (`Assumptions.depth_tied` reads those, unless ``buffers_differ``: then no
+    `roles.buffered_writes` update is one vector); None otherwise."""
     from . import roles             # cycle: roles imports the primitives, which import this module's readers
-    if rules.stream_depth_tied(op, algebra.ctx.assumptions) or (found := roles.write_means(graph, op)) is None:
+    if (rules.stream_depth_tied(op, a) and not buffers_differ) or (
+            found := roles.write_means(graph, op, buffers_differ)) is None:
+        return None
+    writes = [found.get(id(op.inputs[i]), roles.WHOLE) for i in roles.summed_writes(op)]
+    return None if not all(w.carries for w in writes) or all(w == roles.WHOLE for w in writes) else found
+
+
+def _write_means(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents, buffers_differ: bool = False) -> dict | None:
+    """By summed write of the stream update ``op`` (its input index, `roles.summed_writes`), the scales of its part
+    identical in every block (`_mean_parts`: tensors computed outside the block or from nothing that differs across
+    blocks, carried by exact linear own rules, `Primitive.own_gains`, read on exponents at ``fwd``). None: no such
+    part."""
+    from . import roles
+    if (found := _mean_parts(graph, op, algebra.ctx.assumptions, buffers_differ)) is None:
         return None
     indices = roles.summed_writes(op)
-    writes = [found.get(id(op.inputs[i]), roles.WHOLE) for i in indices]
-    if not all(w.carries for w in writes) or all(w == roles.WHOLE for w in writes):
-        return None                 # (whole writes: `roles.identical_writes`, read through `Assumptions.depth_tied`)
     scales: dict[Tensor, tuple] = {}
     for o in graph.ops[:graph.ops.index(op)]:
         mean = found.get(id(o.output))

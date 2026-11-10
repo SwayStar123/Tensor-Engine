@@ -1195,6 +1195,29 @@ def identical_share(op: Op, d: Derivation) -> Mono | None:
     return mono_max(required) + d.forward[op.inputs[0].name]
 
 
+BUFFERS_DIFFER = ("the per-layer buffers read as differing across blocks (a sign-symmetric per-block draw): read as "
+                  "coinciding, their part adds coherently, the bound the stability rows read (`per-layer buffers "
+                  "coincide`)")
+
+
+def buffers_differ(op: Op, d: Derivation) -> Derivation | None:
+    """``d`` with the per-layer buffers feeding the stream update ``op``'s writes read as differing across blocks
+    (`Derivation.buffered_means`), the attained reading of its init sum where the coherent one rests on their values
+    coinciding; None where it does not."""
+    from .. import rules
+    name = op.output.name
+    if name not in d.buffered_means:
+        return None
+    means = {k: v for k, v in d.write_means.items() if k != name}
+    if d.buffered_means[name] is not None:
+        means[name] = d.buffered_means[name]
+    a = d.assumptions
+    if rules.stream_depth_tied(op, a):
+        a = replace(a, depth_tied=tuple(n for n in a.depth_tied if n != name))
+    return replace(d, assumptions=a, write_means=means,
+                   buffered_means={k: v for k, v in d.buffered_means.items() if k != name})
+
+
 def derived_factor(op: Op, d: Derivation) -> Mono:
     """The op's multiplier exponent: its fixed one, else the derivation's."""
     return op.factor if op.factor is not None else d.evaluated_factors[op.output.name]

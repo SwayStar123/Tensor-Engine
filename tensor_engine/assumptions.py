@@ -770,8 +770,8 @@ ROUTER_OWN_DESCENT = Stated(
     "comparable, sum c_e ~ k c) and <g^, v_e - u> a CLT sum over the D value coordinates (coefficient-gradient "
     "independence). claims.ROUTE_WEIGHTS_SPLIT proves its consequence for i.i.d. Gaussian values: raw values (u = 0) "
     "with per-member rates, and values centred at their mean under uniform weights (k - 1 members' worth). Other "
-    "router updates read the same exponents as a bound (`summed router update`) or not at all (`unsplit router "
-    "update`)",
+    "router updates read the same exponents as a bound (`summed router update`, `fixed-count router update`) or not "
+    "at all (their coefficients not derived)",
     consequence=("route_weights_split",), entails=(COEFFICIENT_GRADIENT_INDEPENDENCE,))
 
 ROUTE_MARGIN = Stated(
@@ -808,6 +808,13 @@ SUMMED_ROUTER_UPDATE = Stated(
     "it over several; a sign update's sign map breaks the descent's proportionality at any count. A toy layer "
     "measures the along part 40x below the members' term at k = 128, D = 32 (findings 2026-10-31), far below the unit "
     "constants")
+
+FIXED_COUNT_ROUTER_UPDATE = Stated(
+    "fixed-count router update",
+    "a router whose update has no derived coherent / own split (flat, independent or a fraction, e.g. Muon's polar "
+    "update) on a route whose selected count k is fixed: the init reading of the weights' change (claims."
+    "ROUTE_WEIGHTS_SPLIT at top = 0) is the members' term, the coherent sum over the k members up to the constant k, "
+    "an upper bound; attained only if the k members' terms do not cancel")
 
 JOINT_CAPTURE_INDEPENDENCE = Stated(
     "joint capture independence",

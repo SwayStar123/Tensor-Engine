@@ -278,7 +278,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - spread attention — conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys); special case proved: `Attention.softmax_uniform_init` (rule). At `assumptions.SPREAD_ATTENTION`, `primitives.attend.SPREAD_ATTENTION`, `primitives.attend.Attend.assumes`, `primitives.sink_softmax.SPREAD_ATTENTION`, `primitives.sink_softmax.SinkSoftmax.assumes`, `primitives.softmax.SPREAD_ATTENTION`, `primitives.softmax.Softmax.assumes`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish; special case proved: `TrainedRules.propagation_zdot` (research), `Programs.netsor_transpose_zdot` (research). At `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 
-*(c) Explicit assumption, nothing proved* (229):
+*(c) Explicit assumption, nothing proved* (230):
 
 - Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
 - Gaussian response not derived — conditional transfer regime — a fixed-memory transform's response claims under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests on the stated response law it names. At `sde.schedule`
@@ -358,6 +358,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - first-order change — conditional modelling assumption — neglecting higher-order update products requires a small-step regime. At `primitives.delta_rule.FIRST_ORDER_CHANGE`, `primitives.delta_rule.DeltaRule.assumes`
 - first-step betas — user input, stated — the betas the first steps were rendered at. At `step_constants.StepConstants.stated`
 - first-step coherence ratios — conditional modelling assumption, not proved: ratio-of-expectations closures and the matrix Daleckii-Krein step of the first-step diagnostics. At `assumptions.FIRST_STEP_COHERENCE_RATIOS`, `step_constants.FIRST_STEP_COHERENCE_RATIOS`
+- fixed-count router update — conditional modelling approximation — an unsplit router update over a fixed k reads the weights' change at the members' term, the coherent bound over k; attained only without cancellation. At `assumptions.FIXED_COUNT_ROUTER_UPDATE`, `primitives.route.FIXED_COUNT_ROUTER_UPDATE`
 - fixed-memory offset condition — conditional transfer regime — the centred limit needs b_B = o(sqrt(h)); a sufficient scalar condition is checked over stated ranges when its inputs are given, else left unchecked. At `sde._fixed_offset_assumption`
 - fixed-memory stationary response — conditional transfer regime — fixed-memory factors require a stationary averaged response and integrated covariance. At `sde.FIXED_MEMORY_RESPONSE`
 - full_rank_gradient — conditional modelling assumption — whether per-step batch x positions exceed the fans, and the inputs and backward signals span them, at the trained sizes is not fixed by the graph's use count. At `calculus.FULL_RANK_GRADIENT`, `update_norms.FULL_RANK_GRADIENT`

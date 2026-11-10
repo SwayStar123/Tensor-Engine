@@ -255,12 +255,26 @@ def _update_means(graph: Graph):
                        [means.get(id(op.inputs[i]), WHOLE) for i in others])
 
 
-def write_means(graph: Graph, op: Op) -> dict[int, _Mean] | None:
-    """`_block_means` of the block whose stream the update ``op`` sums its writes into (`summed_writes`; None: none)."""
+def write_means(graph: Graph, op: Op, buffers_differ: bool = False) -> dict[int, _Mean] | None:
+    """`_block_means` of the block whose stream the update ``op`` sums its writes into (`summed_writes`; None: none),
+    a per-layer buffer read as the same in every block unless ``buffers_differ``."""
     if not summed_writes(op):
         return None
     block = blocks(graph).get(Graph.stream_of(op.output).name)
-    return None if block is None or op not in block.updates else _block_means(graph, block, False)
+    return None if block is None or op not in block.updates else _block_means(graph, block, buffers_differ)
+
+
+def buffered_parts(graph: Graph) -> list[str]:
+    """The stream updates whose summed writes' `write_means` change when the per-layer buffers feeding them are read as
+    differing across blocks: a part of the writes is read as identical in every block (a coherent sum, L) only
+    because the buffers' values are read as coinciding; a sign-symmetric per-block draw gives sqrt L."""
+    out = []
+    for block in blocks(graph).values():
+        same, differ = _block_means(graph, block, False), _block_means(graph, block, True)
+        out += [op.output.name for op in block.updates
+                if any(same.get(id(op.inputs[i]), WHOLE) != differ.get(id(op.inputs[i]), WHOLE)
+                       for i in summed_writes(op))]
+    return out
 
 
 def unproved_writes(graph: Graph) -> dict[str, str]:

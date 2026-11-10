@@ -20,7 +20,7 @@ from tensor_engine.assumptions import GradientScale, NotMaximal
 from tensor_engine.solve import DerivationError, evaluate
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import differs_at_init, of
-from tensor_engine.primitives.base import IDENTICAL_PART
+from tensor_engine.primitives.base import BUFFERS_DIFFER, IDENTICAL_PART, identical_share
 from tests.patching import patch_depth_coherence
 from tests.cached import copied
 from tests import slope_null
@@ -237,6 +237,62 @@ def test_a_per_layer_buffer_or_noise_draw_makes_writes_differ(source):
         assert not any(isinstance(issue, NotMaximal) and issue.startswith("res_c") for issue in clt.issues)
 
 
+def _buffered_branch() -> Graph:
+    """Frozen blocks writing L^-1 (W_l c + b_l): a per-block random branch shifted by a per-layer buffer."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    w = g.offset(g.linear(g.input("c", g.dim("cond"), encoding="dense"), d, "W"), "b_shift", table="shift")
+    w.producer.attrs.update(buffer="shift", buffer_axis=-1, physical_rank=3)
+    g.loss(g.linear(g.norm(g.residual(h, w, "res", scale=Mono.of(depth=-1)), "ln_f"), g.dim("out"), "W_out"))
+    g.freeze("W")
+    return g
+
+
+def _buffered_sum_slope(g: Graph, d, coincide: bool) -> float:
+    """The executed blocks' write sum's RMS, its log-slope along depth (L = 16 .. 256), per-layer buffers drawn per
+    block (sign-symmetric) or one draw shared by every block."""
+    import math
+    import torch
+    from tensor_engine import parameterize
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.validate import _inputs
+    rms = []
+    for depth in (16, 256):
+        torch.manual_seed(0)
+        shape = Shape({"in": 8, "d": 256, "cond": 8, "out": 4}, AxisRatios({"depth": depth}), {"stream": 1})
+        model = GraphModel(g, d, parameterize(d, ADAM), shape).double()
+        shared = torch.randn(256, dtype=torch.float64)
+        for layer in range(depth):
+            setattr(model, model._fixed_buffer_names["shift", layer],
+                    shared if coincide else torch.randn(256, dtype=torch.float64))
+        inputs = {k: v.double() for k, v in _inputs(g, shape, 4, 2).items()}
+        _, recorded = model(None, record=True, inputs=inputs)
+        rms.append((recorded["res"][-1] - recorded["stream"][0]).pow(2).mean().sqrt().item())
+    return math.log(rms[1] / rms[0]) / math.log(16)
+
+
+def test_a_buffered_part_of_a_random_write_is_a_bound_and_its_fading_is_reported():
+    """The coherent sum of per-layer buffers read as coinciding is the bound the stability rows read, not attained:
+    executed, sign-symmetric per-block buffers sum as sqrt L (the blocks' share Theta(L^-1/2), the attained reading
+    `depth_share` gives, so the fading is reported), coinciding ones as L (the bound, Theta(1)); its reading by ln_f is
+    stated and the rows are reported not maximal."""
+    from tensor_engine.linting import lint
+    g = _buffered_branch()
+    d = derive_for(g, ADAM)
+    op = g.tensors["res"].producer
+    attained = of(op).depth_share(op, d).init - d.forward["stream"]
+    bound = identical_share(op, d) - d.forward["stream"]
+    assert attained.strictly_below(bound)
+    assert roles.buffered_parts(g) == ["res"]
+    assert abs(_buffered_sum_slope(g, d, False) - float(attained.get("depth"))) < 0.1
+    assert abs(_buffered_sum_slope(g, d, True) - float(bound.get("depth"))) < 0.1
+    (fading,) = [f for f in lint(g, derivation=d) if f.kind == "fading"]
+    assert fading.params == ("W",)
+    assert any(s.name == "per-layer buffers coincide" and "divisor" in s.statement for s in d.stated)
+    assert any(isinstance(i, NotMaximal) and i.startswith("res: the per-layer") for i in d.issues)
+
+
 def _two_streams(b_first: bool) -> Graph:
     """Stream ``sb`` adds the normalised ``sb`` itself (its own evolving write ``res_b``); stream ``sa`` adds a projection
     of ``res_b`` shared across depth, so ``res_b`` is an op of ``sa``'s block. Both streams start from parameter-free
@@ -423,16 +479,25 @@ def _split_write(kind: str, scale: Mono = Mono.of(depth=-1)) -> Graph:
 def test_a_write_splits_into_its_part_identical_in_every_block_and_a_mean_zero_rest(kind, carries, mean_zero, unproved):
     """`roles.write_means`: a tensor computed before the stream is read whole by every block, a dropout mask passes its
     mean, each block's own sign-symmetric draw (or a zero init) leaves its product mean zero; a per-layer buffer, whose
-    values the graph does not hold, is read as the same in every block (the coherent upper bound); the stream itself is
-    not shown either, and is stated."""
+    values the graph does not hold, is read as the same in every block (the coherent upper bound: the attained init sum
+    reads the buffers differing, and ln_f's division by the bound is stated); the stream itself is not shown either, and
+    is stated."""
     g = _split_write(kind)
     op = g.tensors["res"].producer
     mean = roles.write_means(g, op)[id(op.inputs[1])]
     assert mean.carries == carries
     assert (op.output.name in roles.mean_zero_writes(g)) == mean_zero
     assert roles.unproved_writes(g).get("res") == unproved
-    stated = [s.statement for s in derive_for(g, ADAM).stated if s.name == "writes mean zero over depth"]
+    d = derive_for(g, ADAM)
+    stated = [s.statement for s in d.stated if s.name == "writes mean zero over depth"]
     assert bool(stated) == (unproved is not None)
+    buffered = kind == "buffer"
+    assert roles.buffered_parts(g) == (["res"] if buffered else [])
+    assert any(s.name == "per-layer buffers coincide" for s in d.stated) == buffered
+    share = of(op).depth_share(op, d)
+    assert (BUFFERS_DIFFER in share.init_reading) == buffered
+    # the shifted input e_norm is the same in every block whatever the buffers hold: its coherent part stays attained
+    assert not buffered or share.init == identical_share(op, d)
 
 
 @pytest.mark.parametrize("kind", ["injected", "projected"])

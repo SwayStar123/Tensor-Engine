@@ -19,9 +19,10 @@ from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
 from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
-from .base import (IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare, OwnGains, Primitive,
-                   Sums, backward_sum, constant_start, derived_factor, equal, identical_share, mix, passes, rescaled,
-                   stream_depth_sums, undeclared, weight_gradient, param_axes, same_axes, suffix_axes)
+from .base import (BUFFERS_DIFFER, IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare,
+                   OwnGains, Primitive, Sums, backward_sum, buffers_differ, constant_start, derived_factor, equal,
+                   identical_share, mix, passes, rescaled, stream_depth_sums, undeclared, weight_gradient, param_axes,
+                   same_axes, suffix_axes)
 
 
 def _floored_end(branch):
@@ -224,6 +225,9 @@ class Residual(Primitive):
         if (identical := identical_share(op, derivation)) is not None:
             init = mono_max([init, identical])
             reading = IDENTICAL_PART
+        if (differ := buffers_differ(op, derivation)) is not None:
+            attained = self.depth_share(op, differ)
+            init, reading = attained.init, f"{attained.init_reading}; {BUFFERS_DIFFER}"
         return DepthShare(stream, (branch,), each, each_change, init, change, reading, bound)
 
     def base_counts(self, op, graph):
