@@ -817,10 +817,9 @@ def test_the_pilot_size_minimises_pilot_plus_count():
 def test_the_pilot_size_starts_where_the_confidence_pilot_resolves_every_region_with_probability_power():
     """`seeds.pilot_size` scans from the smallest size whose confidence pilot resolves every region with probability
     at least POWER under the plan (`seeds.resolution`); one seed short it does not. That size is past the one the
-    plan's own estimates name (they resolve it only about half the time there), no smaller size is evaluated, and the
-    minimiser has a count. The probability is a lower bound: 200 simulated confidence pilots of that size, Gaussian at
-    the plan (the law curve, the selector's covariance), resolve at least that often less two binomial standard
-    errors."""
+    plan's own estimates name, no smaller size is evaluated, and the minimiser has a count. The probability is a lower
+    bound: 200 simulated confidence pilots of that size, Gaussian at the plan (the law curve, the selector's
+    covariance), resolve at least that often less two binomial standard errors."""
     rows = _unresolved()
     small = len(rows[0]["rms"]["100"])
     (reason,) = _count(seeds.at_pilot(rows, small), seeds.CONFIDENCE)[1]
@@ -1220,3 +1219,43 @@ def test_the_count_bound_covers_a_mixed_truth():
             power = min(power, seeds.directional_power(gaps, n, level))
         covered += power >= coord.POWER
     assert counted >= 0.9 * pilots and covered / pilots >= _coverage_floor(pilots), (counted, covered)
+
+
+@pytest.mark.parametrize("factor, branch", [(2.0, "unpowered"), (0.25, "powered")])
+def test_resolution_of_a_mix_is_at_most_its_simulated_rate(factor, branch):
+    """`seeds.resolution`'s mix branch is a lower bound: a seven-seed selector of a mixed row at 2 % noise, its family
+    bound ``factor`` times `_boundary` (2: the plan's decayed mean inside K, both K gaps negative, resolved as
+    unpowered, a union over the K candidates; 0.25: outside, one K gap positive, resolved as powered, Fréchet over
+    the two sides). 300 confidence pilots of 150 seeds, Gaussian at the plan (its law curve, the selector's
+    covariance), resolve at least as often as the bound less three binomial standard errors."""
+    selector = _decay_runs(np.random.default_rng(0), 7, 0.0, 0.02)
+    bound = factor * _boundary(coord.judge([_mixed_row("x", selector, 1.0) | {"slope": None}], 0)[0]["low_side"][0])
+    rows = coord.judge([_mixed_row("x", selector, bound) | {"slope": None}], 0)
+    fit = rows[0]["low_side"][0]
+    _, (k_gaps, _) = seeds.decay_statistics(seeds.at_pilot(rows, 150)[0]["low_side"][0])
+    assert bool(max(k_gaps) < 0) == (branch == "unpowered")
+    n, trials = 150, 300
+    p = seeds.resolution(rows, n)
+    curve, cov = np.asarray(fit["curve"]), np.cov(np.asarray(fit["samples"]), rowvar=False)
+    rng = np.random.default_rng(7)
+    resolved = 0
+    for _ in range(trials):
+        pilot = coord.judge([_mixed_row("x", np.sqrt(rng.multivariate_normal(curve, cov, n)), bound) | {"slope": None}],
+                            0)
+        resolved += not seeds.bounded_effects(pilot)[2]
+    assert 0.5 < p <= resolved / trials + 3 * math.sqrt(p * (1 - p) / trials), (p, resolved)
+
+
+def test_pilot_size_refuses_a_run_that_is_not_a_selector(tmp_path, monkeypatch):
+    """`seed_options.py --pilot-size` reads only a selector run (kind "selector" at `coord.selector_seeds`): a
+    confidence pilot, or a selector at other seeds, is refused before anything is derived."""
+    seeds_ = list(coord.selector_seeds(6))
+    assert seed_options.selector_run({"kind": "selector", "seeds": seeds_, "widths": list(range(6))})
+    for kind, run in (("pilot", seeds_), ("selector", list(coord.pilot_seeds(6)))):
+        path = tmp_path / f"{kind}.json"
+        path.write_text(json.dumps({"kind": kind, "seeds": run, "widths": list(range(6))}))
+        monkeypatch.setattr("sys.argv", ["seed_options", str(path), "--pilot-size", "--out", str(tmp_path / "x")])
+        monkeypatch.setattr(seed_options, "rejudge", lambda *args: pytest.fail("derived a non-selector run"))
+        with pytest.raises(SystemExit) as exit_info:
+            seed_options.main()
+        assert exit_info.value.code == 2

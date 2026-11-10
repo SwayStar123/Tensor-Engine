@@ -29,7 +29,8 @@ BUDGET = 1e-6
 # PROTOCOL 1a.1: the count is an upper confidence bound at this level on the count the true effects need (`seed_count`)
 CONFIDENCE = 0.95
 HOTELLING_SLACK = Fraction(1, 10 ** 9)    # the shipped critical value's margin over `coord.exact_hotelling`'s enclosure
-CRITICAL_SLACK = 1e-6    # `critical`: scipy's F quantile raised by this, past the shipped critical value (`check_critical`)
+# `critical`: scipy's F quantile raised by this, past the shipped critical value (`check_critical`)
+CRITICAL_SLACK = 1e-6
 NCT_SCIPY = 1000.0    # |nc| up to which scipy's noncentral t matches `nct_cdf`'s quadrature to 1e-10 (df 1..1e5)
 
 
@@ -164,10 +165,10 @@ def in_null(found):
 
 
 def candidates(fit):
-    """A mixed ``fit``'s candidate weights w in Z = Mᵀy, data-free (family and map only), exact (Fractions): (K's, −K's).
-    K's: the numerical cone's polar extreme rays (−high, 1), (low, −1), each shifted on the amplitude column past its
-    certified `polar_support` plus POLAR_MARGIN, so c = M w is negative on every atom. −K's: their negatives and the
-    amplitude e₀ (positive on every atom; interior to −K's polar cone, where the extreme rays are weak)."""
+    """A mixed ``fit``'s candidate weights w in Z = Mᵀy, data-free (family and map only), exact (Fractions): (K's,
+    −K's). K's: the numerical cone's polar extreme rays (−high, 1), (low, −1), each shifted on the amplitude column
+    past its certified `polar_support` plus POLAR_MARGIN, so c = M w is negative on every atom. −K's: their negatives
+    and the amplitude e₀ (positive on every atom; interior to −K's polar cone, where the extreme rays are weak)."""
     return _candidates(json.dumps([fit["map"], fit["mix"], fit["ratios"]]))
 
 
@@ -231,10 +232,10 @@ def record(fit, functionals):
 
 def decay_statistics(fit):
     """The decay test's standardized statistics under the decay model (`decay_factor`: the gate's row is d ⊙ y per
-    seed), at the seeds' mean, or at the fitted law curve × d for a ``planned`` fit (`at_pilot`): an exact law's
-    (p, λ̂), λ̂ = x̄ᵀS⁻¹x̄ of x_s = Bᵀ diag(d) y_s, from the seeds' samples `coord.exact_hotelling`'s certified lower bound
-    on its exact annihilator B (conservative), a planned fit's in floats on M; a mix's (`candidate_gaps` at the
-    seeds' covariance). A str where they are degenerate."""
+    seed), with the seeds' covariance and the seeds' mean (a ``planned`` fit, `at_pilot`: the fitted law curve × d).
+    An exact law: (p, λ̂), λ̂ = x̄ᵀS⁻¹x̄ of x_s = Bᵀ diag(d) y_s; from the seeds' mean, `coord.exact_hotelling`'s
+    certified lower bound on an exact annihilator B divided by n (conservative); planned, in floats on M. A mix:
+    `candidate_gaps`. A str where they are degenerate."""
     ys = np.asarray(fit["samples"], dtype=float) * decay_factor(fit)
     cov = np.atleast_2d(np.cov(ys, rowvar=False, ddof=1))
     mean = decay_factor(fit) * np.asarray(fit["curve"], dtype=float) if fit.get("planned") else ys.mean(axis=0)
@@ -260,8 +261,8 @@ def decay_bound(fit, gamma):
     pilot size whose estimates would resolve it or None); the estimates where ``gamma`` is None. Every gate statistic
     is a pilot one's of x_s, linear in d ⊙ y_s (`decay_statistics`), so the pilot bounds it exactly in law (Gaussian
     seeds; the inversions are floats, not certified). An exact law: λ's lower bound inverting the noncentral F of the
-    pilot's Hotelling T² (`ncf_lower`); unresolved at 0. A mix: each candidate's gap bounded below at γ / 5 (K's two,
-    −K's three; a K candidate's upper bound is minus its negative's lower one; Bonferroni), each side recording its
+    pilot's Hotelling T² (`ncf_lower`); unresolved at 0. A mix: each candidate's gap bounded below at `mix_share` (K's
+    two, −K's three; a K candidate's upper bound is minus its negative's lower one; Bonferroni), each side recording its
     best (`chosen`); powered where both are positive, unpowered where both K candidates' upper bounds are ≤ 0 (the
     decayed mean then lies where every shifted K functional is ≤ 0: K, widened by the shifts of `candidates`), else
     unresolved (the signs, and the pilot size resolving them, from the central t)."""
@@ -283,7 +284,7 @@ def decay_bound(fit, gamma):
         return (None, f"the decayed row's noncentrality's lower bound is 0 (λ̂ {lam:.3g} per seed)",
                 smallest(lambda k: statistic(k) > stats.f.isf(gamma, p, k - p), n, CAP))
     sides, deltas = found
-    inside = max(-deltas[1][:len(sides[0])])     # K's candidates' gaps are minus the −K side's first ones
+    inside = max(deltas[0])     # the larger K gap: unpowered where even it is confidently ≤ 0
     if gamma is None:
         gaps, functionals = chosen(sides, deltas)
         if inside <= 0 or min(gaps) > 0:
@@ -291,7 +292,7 @@ def decay_bound(fit, gamma):
             return ({"gaps": None if unpowered else gaps, "functionals": functionals, "unpowered": unpowered,
                      "estimate": None if unpowered else min(gaps) ** 2}, None, None)
         return None, f"its decayed row is undetectable along the candidates (gaps {_listed(deltas[0])} per seed)", None
-    share = mix_share(gamma)
+    share = mix_share(sides, gamma)
 
     def resolves(k):    # each bound's sign at k seeds, from the central t: lower > 0 ⇔ √k δ̂ > t_{k − 1}(1 − share)
         edge = t_isf(share, k - 1) / math.sqrt(k)
@@ -309,9 +310,10 @@ def decay_bound(fit, gamma):
              "estimate": None if unpowered else min(chosen(sides, deltas)[0]) ** 2}, None, None)
 
 
-def mix_share(gamma):
-    """Each of a mix's five one-sided gap bounds' share of its region's ``gamma`` (Bonferroni)."""
-    return gamma / 5
+def mix_share(sides, gamma):
+    """Each of a mix's one-sided gap bounds' share of its region's ``gamma``: one per candidate of ``sides``
+    (`candidates`; a K candidate's upper bound is its negative's lower one), Bonferroni."""
+    return gamma / (len(sides[0]) + len(sides[1]))
 
 
 def _listed(values):
@@ -397,9 +399,10 @@ def margin_power(spread, seeds, level, one_sided, tolerance):
 def bounded_effects(rows, confidence=CONFIDENCE, conformance=False):
     """`seed_count`'s plug-ins: (the low-side effects of the pilot's ``rows``, each with its ``bound`` (`bounded` at
     `region_gamma`; the estimates where ``confidence`` is None), its ``recorded`` fit (`record`, checked by
-    `coord.recorded_polar` as the gate checks it; {} for an exact law, whose map is fixed by design) and ``decay_distance`` (the decayed row's λ̂, or a mix's smaller chosen gap² per
-    seed; None where unpowered); the slope checks with their spreads (`upper_spread` at that γ); the reasons the pilot
-    cannot support a count, each with the pilot size whose estimates would resolve it (None: none does))."""
+    `coord.recorded_polar` as the gate checks it; {} for an exact law, whose map is fixed by design) and
+    ``decay_distance`` (the decayed row's λ̂, or a mix's smaller chosen gap² per seed; None where unpowered); the
+    slope checks with their spreads (`upper_spread` at that γ); the reasons the pilot cannot support a count, each
+    with the pilot size whose estimates would resolve it (None: none does))."""
     reasons = [(f"{row['arm']} {row['quantity']} {row['tensor']}: undetermined: {row['undetermined']}", None)
                for row in rows if row["undetermined"] and not row["reported"]]
     fits = [(row, fit) for row in rows for fit in row["low_side"]]
@@ -520,10 +523,10 @@ def resolution(rows, n, conformance=False):
             p, lam = found
             failure += 1 - ncf_sf(stats.f.isf(gamma, p, n - p), p, n - p, n * lam)
             continue
-        _, deltas = found
-        edge = t_isf(mix_share(gamma), df)
+        sides, deltas = found
+        edge = t_isf(mix_share(sides, gamma), df)
         past = [[1 - nct_cdf(edge, df, root * g) for g in side] for side in deltas]
-        below = [nct_cdf(-edge, df, root * g) for g in -deltas[1][:len(deltas[0])]]     # K's, as −(their negatives)
+        below = [nct_cdf(-edge, df, root * g) for g in deltas[0]]     # each K gap's t confidently below 0
         failure += 1 - max(max(past[0]) + max(past[1]) - 1, 1 - sum(1 - b for b in below), 0.0)
     return max(0.0, 1 - failure)
 
@@ -633,7 +636,8 @@ def main():
     count = {"arch": pilot["arch"], "widths": pilot["widths"], "steps": pilot["steps"], "pilot": str(args.pilot),
              "device": pilot.get("device"), "seeds": seeds, "conformance_seeds": conformance, "confidence": CONFIDENCE,
              "plug_in_seeds": plug_in, "plug_in_conformance_seeds": plug_in_conformance,
-             **({"reasons": effects} if found is None else {"search": found, "effects": effects, "conformance": checks})}
+             **({"reasons": effects} if found is None
+                else {"search": found, "effects": effects, "conformance": checks})}
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(count, indent=2) + "\n")
     plugged = f"the pilot's estimates plugged in: {plug_in} seeds, conformance {plug_in_conformance}"

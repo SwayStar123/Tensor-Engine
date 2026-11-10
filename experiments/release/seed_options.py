@@ -158,10 +158,11 @@ def coverage(rows, tests, pilot, pilots, rng, reps=2000, cap=CAP):
     ``tests`` conformance tests, each gate with the record of its own simulated pilot (`pilot_record`: a mix's
     functionals). {"level"; "truth": the count the shipped gate needs (`gate_rates` over ``reps`` draws,
     the smallest count where every rate reaches POWER, `seeds.estimate`; a decay test is required where the true
-    decayed mean lies outside its null set, `seeds.in_null`), None where not reached by ``cap``; "rates": `gate_rates` there; "bound", "plug_in": per simulated
-    pilot of ``pilot`` seeds (``pilots`` of them) its counts (None: undetermined); "reasons": the bound's first reason
-    where it is undetermined; "unpowered": the truth's decay tests not required, and per pilot those its plug-in
-    leaves unpowered}. The gated rows are the truth's in every pilot."""
+    decayed mean lies outside its null set, `seeds.in_null`), None where not reached by ``cap``; "rates":
+    `gate_rates` there; "bound", "plug_in": per simulated pilot of ``pilot`` seeds (``pilots`` of them) its counts
+    (None: undetermined; the bound with conformance's share of the confidence where ``tests``, as shipped);
+    "reasons": the bound's first reason where it is undetermined; "unpowered": the truth's decay tests not required,
+    and per pilot those its plug-in leaves unpowered}. The gated rows are the truth's in every pilot."""
     gated = [row for row in rows if row["undetermined"] is None]
     logs = np.log([list(row["rms"].values()) for row in gated]).transpose(2, 0, 1)    # seeds x rows x widths
     flat = logs.reshape(len(logs), -1)
@@ -191,7 +192,7 @@ def coverage(rows, tests, pilot, pilots, rng, reps=2000, cap=CAP):
     decay_tested = [fit is not None and not in_null(decayed(fit)) for fit in true_fits]
     memo = {}
     rates = cache(lambda n: gate_rates(gated, lambda rep, count, stream: draw(count, np.random.default_rng(
-        [stream, rep])), pilot, level, n, reps, decay_tested, memo, region_gamma(gated, CONFIDENCE)))
+        [stream, rep])), pilot, level, n, reps, decay_tested, memo, region_gamma(gated, CONFIDENCE, tests > 0)))
     start = max([2] + [len(fit["centre"]) + 1 for row in gated for fit in row["low_side"]])     # S_z invertible
     true = estimate(lambda n: min(rates(n).values()), POWER, reps, start, cap)
     found = {"level": level, "truth": true, "rates": true and rates(true["n"]), "bound": [], "plug_in": [],
@@ -200,7 +201,7 @@ def coverage(rows, tests, pilot, pilots, rng, reps=2000, cap=CAP):
                                                           if fit is not None and not tested), "pilots": []}}
     for _ in range(pilots):
         sample = judge_at(resampled(gated, draw(pilot)), level)
-        bound, why = seed_count(sample, level)
+        bound, why = seed_count(sample, level, conformance=tests > 0)
         plugged, effects = seed_count(sample, level, None)
         found["bound"].append(bound and bound["n"])
         found["plug_in"].append(plugged and plugged["n"])
@@ -211,10 +212,8 @@ def coverage(rows, tests, pilot, pilots, rng, reps=2000, cap=CAP):
 
 
 def selector_run(pilot):
-    """Whether ``pilot`` is a selector run: kind "selector", or kind "pilot" at `coord.selector_seeds` (the CPU pilots
-    that registered PILOT_SIZES ran as pilots in that range before `coord.py --selector` existed)."""
-    seeds = list(selector_seeds(len(pilot["widths"])))
-    return pilot["seeds"] == seeds and pilot.get("kind") in ("selector", "pilot")
+    """Whether ``pilot`` is a selector run: kind "selector" at `coord.selector_seeds`."""
+    return pilot.get("kind") == "selector" and pilot["seeds"] == list(selector_seeds(len(pilot["widths"])))
 
 
 def print_pilot_size(pilot, rows, conformance, out):
