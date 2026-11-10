@@ -547,7 +547,7 @@ before they are relied on.
 - [Sign's susceptibility exists iff the filtered state's law has a positive density at zero](findings_log.md#2026-11-10--signs-susceptibility-exists-iff-the-filtered-states-law-has-a-positive-density-at-zero)
 - [A readout's homogeneity does not fix its response degree](findings_log.md#2026-11-10--a-readouts-homogeneity-does-not-fix-its-response-degree)
 - [Fixed-memory and fast-state limits carry a nonzero Poisson-corrector drift](findings_log.md#2026-11-10--fixed-memory-and-fast-state-limits-carry-a-nonzero-poisson-corrector-drift)
-- [Mixed-clock Lion has a coloured limit; its squared-weight exponent no longer derives a rule](findings_log.md#2026-11-10--mixed-clock-lion-has-a-coloured-limit-its-squared-weight-exponent-no-longer-derives-a-rule)
+- [A run-clock tail carrying the filter's DC gain blocks a parameter-only diffusion](findings_log.md#2026-11-10--a-run-clock-tail-carrying-the-filters-dc-gain-blocks-a-parameter-only-diffusion)
 - [A converging Adam run can have a divergent terminal eighth moment](findings_log.md#2026-11-10--a-converging-adam-run-can-have-a-divergent-terminal-eighth-moment)
 - [Slow and hybrid limits read the second moment over its bias correction](findings_log.md#2026-11-10--slow-and-hybrid-limits-read-the-second-moment-over-its-bias-correction)
 - [Step RMS, step diffusion and the beta clock are readings, not identities](findings_log.md#2026-11-10--step-rms-step-diffusion-and-the-beta-clock-are-readings-not-identities)

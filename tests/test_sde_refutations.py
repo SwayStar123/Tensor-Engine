@@ -91,16 +91,18 @@ def test_the_executed_sign_response_has_no_susceptibility_without_a_density_at_z
 
 def test_a_centred_degree_zero_readout_can_respond_cubically():
     """P47 4: Q(x) = cos(3 arg x) of a 2-d standard Gaussian state is centred, bounded and degree 0, yet
-    E Q(Z + r e1) = exp(-r^2/2) int rho exp(-rho^2/2) I_3(r rho) drho = E|Z|^3 r^3 / 48 + O(r^5), E|Z|^3 = 3 sqrt(pi/2):
-    no linear susceptibility, so `CENTRED_RESPONSE_LAW` is an assumption, not a consequence of the grade."""
+    E Q(Z + r e1) = exp(-r^2/2) int rho exp(-rho^2/2) I_3(r rho) drho = c3 r^3 + c5 r^5 + O(r^7) with
+    c3 = E|Z|^3 / 48, c5 = E|Z|^5 / 768 - E|Z|^3 / 96 (I_3's series times exp(-r^2/2); E|Z|^3 = 3 sqrt(pi/2),
+    E|Z|^5 = 15 sqrt(pi/2)), whose r^7 coefficient is below 1/100: no linear susceptibility, so
+    `CENTRED_RESPONSE_LAW` is an assumption, not a consequence of the grade."""
     def response(r):
         value, _ = integrate.quad(lambda rho: rho * math.exp(-rho * rho / 2) * special.iv(3, r * rho), 0, np.inf,
                                   epsabs=1e-16, epsrel=1e-12)
         return math.exp(-r * r / 2) * value
-    cubic = 3 * math.sqrt(math.pi / 2) / 48
-    for r in (1e-2, 3e-2):
-        assert response(r) / r ** 3 == pytest.approx(cubic, rel=r)
-        assert abs(response(r) / r) < r      # the linear coefficient vanishes
+    root = math.sqrt(math.pi / 2)
+    cubic, quintic = 3 * root / 48, root * (15 / 768 - 3 / 96)
+    for r in (1e-2, 3e-2, 1e-1):
+        assert abs(response(r) / r ** 3 - cubic - quintic * r * r) <= r ** 4 / 100
     assert "does not imply it" in CENTRED_RESPONSE_LAW.statement
 
 
@@ -124,7 +126,7 @@ def test_the_executed_fixed_adam_carries_a_corrector_drift_under_symmetric_noise
     assert float(step.mean()) / h == pytest.approx(float(drift), rel=1e-4)
     rule = schedule(FIXED_ADAM, replace(WEAK, innovations=Innovations.SIGN_SYMMETRIC), betas=(0.5, 0.5))
     assert rule.offset_certificate_status.value == "passed" and FIXED_MEMORY_RESPONSE in rule.assumes
-    assert "-8/243" in FIXED_MEMORY_RESPONSE.statement
+    assert "Poisson-corrector drift B, not zero in general" in FIXED_MEMORY_RESPONSE.statement
 
 
 def test_the_executed_hybrid_step_reads_its_second_moment_over_its_bias_correction():
@@ -140,28 +142,31 @@ def test_the_executed_hybrid_step_reads_its_second_moment_over_its_bias_correcti
         assert float(state["v"].sqrt()) + eps == pytest.approx(math.sqrt(1 - betas[1] ** t) * sigma + eps, rel=1e-12)
 
 
-@pytest.mark.parametrize("p1, p2, coloured", [
-    (Fraction(1, 4), 1, True), (Fraction(1, 3), Fraction(5, 4), True),   # the DC gain rides a tail as slow as the run
-    (Fraction(1, 4), Fraction(1, 2), False),                            # a tail faster than the run averages out
-    (Fraction(3, 4), 1, False),                                          # v = B/D: the slow OU class
+@pytest.mark.parametrize("p1, p2, refused", [
+    (Fraction(1, 4), 1, True),                  # P47 4: the limit is coloured (proved)
+    (Fraction(1, 3), Fraction(5, 4), True),     # a tail beyond the run carries the sum: a parameter-only limit unproved
+    (Fraction(1, 4), Fraction(1, 2), False),    # a tail faster than the run averages out
+    (Fraction(3, 4), 1, False),                 # v = B/D: the slow OU class
 ])
-def test_mixed_clock_lion_has_no_parameter_only_diffusion(p1, p2, coloured):
-    """P47 4: Lion's argument (1 - b1) g + b1 m with 1 - b1 = c1 h^p1, 1 - b2 = c2 h, p1 < 1/2: v = 2 p1 < 1, yet the
-    parameter's limit is d theta = -(c / c1) sqrt(2/pi) M dt with M an OU on the run's clock, coloured; refused."""
+def test_a_run_clock_tail_carrying_the_dc_gain_is_refused(p1, p2, refused):
+    """Lion's argument (1 - b1) g + b1 m with 1 - b1 = c1 h^p1, 1 - b2 = c2 h^p2. At p2 = 1, p1 < 1/2, v = 2 p1 < 1
+    yet the parameter's limit is d theta = -(c / c1) sqrt(2/pi) M dt with M an OU on the run's clock (P47 4): no
+    parameter-only diffusion. Beyond the run (p2 > 1) none is proved either, so the same refusal stands as unproved."""
     clocks = MemoryClocks(H * p1, H * p2)
     data = transform_rule_data(Elementwise(damped=False, memory_class="slow"), memory_clocks=clocks)
     rule = schedule(data, WEAK)
-    assert isinstance(rule.lr, Undetermined) == coloured
-    if coloured:
-        assert "not a parameter-only diffusion" in rule.lr.reason
+    assert isinstance(rule.lr, Undetermined) == refused
+    if refused:
+        assert "a parameter-only diffusion is not established" in rule.lr.reason
 
 
 def test_a_converging_adam_run_can_have_a_divergent_terminal_eighth_moment():
     """P47 7: zeta = 0 w.p. 1/2, else +-Y with P(Y > y) = (a/y)^5, a = sqrt(6/5) (E zeta^2 = 1, E zeta^4 = 18/5);
     betas (0.9, 0.1), e = 1, lr z / sqrt(K). On E_K = {zeta_0 in [R, 2R], then zeros}, R = q^-(K-1)/2, of probability
     31 a^5 / 128 2^-(K-1) q^(5(K-1)/2), the executed steps share a sign and grow in zeta_0, so E theta_K^8 >=
-    P(E_K) theta_K(R)^8, whose log grows by log(b^8 / (2 q^(3/2))) > log 6.8 per step: risk transfer needs uniform
-    integrability the parameter's limit does not give (`OPTIMUM_TRANSFER`)."""
+    P(E_K) theta_K(R)^8 >= C z^8 K^-4 (b^8 / (2 q^(3/2)))^(K-1), C = 31 a^5 / 128 ((1 - b) / 3)^8, base > 6.8: checked
+    on the executed steps at every K, so risk transfer needs uniform integrability the parameter's limit does not give
+    (`OPTIMUM_TRANSFER`)."""
     a, b, q, z = math.sqrt(6 / 5), 0.9, 0.1, 1.0
 
     def log_bound(steps):
@@ -177,7 +182,7 @@ def test_a_converging_adam_run_can_have_a_divergent_terminal_eighth_moment():
 
     rate = math.log(b ** 8 / (2 * q ** 1.5))
     assert rate > math.log(6.8)
-    growth = log_bound(41) - log_bound(40)
-    assert growth == pytest.approx(rate, abs=0.2)
-    assert log_bound(60) > 0       # the bound alone already exceeds 1 and keeps growing
+    constant = math.log(31 * a ** 5 / 128 * ((1 - b) / 3) ** 8 * z ** 8)
+    for steps in range(2, 61):
+        assert log_bound(steps) >= constant - 4 * math.log(steps) + (steps - 1) * rate
     assert "uniformly integrable" in OPTIMUM_TRANSFER.statement

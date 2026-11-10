@@ -5,60 +5,54 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-10 — Centring does not make Adam's susceptibility positive: a centred three-point law makes it negative
 
-P47 5(a). X in {1, 10, -1000} with p ~ (8990, 1001, 19) is centred with every moment, yet stationary Adam at betas
-(1/5, 1e-5), eps 1e-3 has J < -2/25 (exact rational certificate; the executed step gives -0.0823). Positive under sign
-symmetry (J >= e/(tau + e)^2) or equal betas. `CENTRED_RESPONSE_SUSCEPTIBILITY` now states positivity as assumed and
-`NONDEGENERATE_INNOVATIONS` says Gaussianity, not covariance plus moments, is what the certificates read
-(`tests/test_sde_refutations.py`).
+P47 5(a). X in {1, 10, -1000}, p ~ (8990, 1001, 19), betas (1/5, 1e-5), eps 1e-3: J < -2/25 (executed: -0.0823).
+Positive under sign symmetry or equal betas. `CENTRED_RESPONSE_SUSCEPTIBILITY`, `NONDEGENERATE_INNOVATIONS` corrected.
 
 ## 2026-11-10 — Sign's susceptibility exists iff the filtered state's law has a positive density at zero
 
-P47 5(b). R(r) = 1 - F(-r) - F(-r-) has R'(0) in (0, inf) iff F'(0) is: Rademacher noise under Lion's argument at
-beta1 < 1/2 has a gap (R flat), a two-draw batch mean an atom (R jumps), singular laws no universal exponent. The
-executed Lion step reproduces both; `SIGN_SUSCEPTIBILITY` states the criterion and the Gaussian-only reading (lattice
-batch means recover it once B/sqrt(D) -> inf).
+P47 5(b)-(c). R(r) = 1 - F(-r) - F(-r-): an atom at 0 makes R jump, a gap (Rademacher under Lion's argument at beta1 <
+1/2) makes it flat, a singular law has no universal exponent; a lattice batch mean recovers the Gaussian slope once
+B/sqrt(D) -> inf. Both failures reproduced on executed Lion; `SIGN_SUSCEPTIBILITY` reads Gaussian laws only.
 
 ## 2026-11-10 — A readout's homogeneity does not fix its response degree
 
-P47 4. cos(3 arg x) of a 2-d Gaussian state is centred, bounded and degree 0 with E Q(Z + r e1) = E|Z|^3 r^3/48 +
-O(r^5): no linear susceptibility. `CENTRED_RESPONSE_LAW` is now conditional exponent algebra over assumed nonzero
-response and covariance asymptotics; the user-stated response degree says the same.
+P47 4. cos(3 arg x) of a 2-d Gaussian state is centred and degree 0 with a cubic response. `CENTRED_RESPONSE_LAW` is
+now conditional exponent algebra.
 
 ## 2026-11-10 — Fixed-memory and fast-state limits carry a nonzero Poisson-corrector drift
 
-P47 3(b), (C), (FV). With F = 0 and Rademacher noise of scale 2 + tanh theta, fixed Adam (betas 1/2, e = 1) drifts at
-B(0) = -8/243 per unit time although each frozen step is exactly centred; the executed step matches to 1e-4. Uniform
-fourth moments do not make J, Gamma converge across scales. `FIXED_MEMORY_RESPONSE`, `FAST_STATE_DIFFUSION_LIMIT`,
-`DECLARED_RESPONSE`, `ISO_HORIZON` and the Gaussian frozen-parameter assumption now state the drift and the
-convergence they need; exponents unchanged (the drift is at the drift's order).
+P47 3(b), (C). F = 0, Rademacher noise of scale 2 + tanh theta, fixed Adam at betas (1/2, 1/2), e = 1, lr sqrt(h):
+drift B(0) = -8/243 per unit time although each frozen step is centred (executed: within 1e-4). Uniform fourth moments
+do not make J, Gamma converge across scales. Fast-state diffusion is proved on paper only for Gaussian fast sign
+(constant force and covariance), bounded-force Rademacher fast Adam (P47 4), and Rademacher Adam under a moving noise
+scale on one clock (B/D)^a: a < 1/4 in P47 (FV), every 0 < a < 1 in pro_answers_open/P47 item 2; general fast Adam
+fails (skewed noise escapes, item 3). That the exponents stand (B = Theta(1)) is assumed.
 
-## 2026-11-10 — Mixed-clock Lion has a coloured limit; its squared-weight exponent no longer derives a rule
+## 2026-11-10 — A run-clock tail carrying the filter's DC gain blocks a parameter-only diffusion
 
-P47 4. Lion with 1 - b1 = c1 h^p1 (p1 < 1/2), 1 - b2 = c2 h has v = 2 p1 < 1, yet its parameter limit is driven by the
-run-clock state M (d theta = -(c/c1) sqrt(2/pi) M dt), not a parameter-only diffusion. `_squared_weight_ratio` now
-refuses a fast ratio whose DC gain rides a tail as slow as the run (previously lr = (B/D)^(1/2 + p1) under the fast-
-state certificate).
+P47 4. Lion with 1 - b1 = c1 h^p1 (p1 < 1/2), 1 - b2 = c2 h has v = 2 p1 < 1, yet d theta = -(c/c1) sqrt(2/pi) M dt
+with M an OU on the run's clock. `schedule` now refuses any fast readout whose DC gain rides a tail as slow as the run
+(previously lr = (B/D)^(1/2 + p1)); beyond that proved case (p2 > 1, other filters) the refusal is for an unproved
+limit, not a refuted one.
 
 ## 2026-11-10 — A converging Adam run can have a divergent terminal eighth moment
 
-P47 7. zeta = 0 w.p. 1/2 else Pareto(5) +-Y (E zeta^4 = 18/5), betas (0.9, 0.1), e = 1: the parameter converges to
-Brownian motion while E theta_K^8 grows like 6.8^K (checked on the executed step). `OPTIMUM_TRANSFER` now requires
-uniformly integrable losses, an identified global minimiser and a tuning tolerance.
+P47 7. zeta = 0 w.p. 1/2 else Pareto(5) +-Y, betas (0.9, 0.1), e = 1: E theta_K^8 >= C K^-4 6.8^K on the executed
+steps. `OPTIMUM_TRANSFER` now requires uniformly integrable losses, an identified minimiser and a tuning tolerance.
 
 ## 2026-11-10 — Slow and hybrid limits read the second moment over its bias correction
 
-P47 1-2. The hybrid limit's denominator is sqrt(V/g2(t)) + e, not sqrt(V) + e (constant-magnitude Rademacher noise:
-the executed divisor is sigma + e from step one); slow Adam's limit includes its entrance at t = 0 and holds at e = 0
-with 0/0 = 0; slow sign's holds under moving Lipschitz covariance with Sigma_ii >= lambda > 0 (P47 open item 1).
-`HYBRID_LIMIT` and `SLOW_MEMORY_RESPONSE` state the corrected equations (on paper, not formalised).
+P47 1-2. Hybrid's denominator is sqrt(V/g2(t)) + e (executed divisor sigma + e from step one under constant-magnitude
+noise); slow Adam's limit includes its entrance and e = 0 with 0/0 = 0; slow sign's holds under moving Lipschitz
+covariance with Sigma_ii >= lambda > 0 (pro_answers_open/P47 item 1).
 
 ## 2026-11-10 — Step RMS, step diffusion and the beta clock are readings, not identities
 
 P47 6(d)-(e). State RMS does not substitute into a nonlinear readout; a sign step's pathwise innovation derivative
-vanishes while its statistical response does not; the EMA lifetime weight is exp(c1 t) log((1 - e^-c1)/(1 - e^-c1 t)),
-not one; a clock constant can survive at a < 1, no nonlinear weak-error rate is established, and a Borel
-homogeneous readout gets different limits under the two clock renderings (P47 open item 4). `FILTERED_RMS`,
-`STEP_DIFFUSION_RESPONSE` and `BETA_CLOCK_KEPT` say so; exponents unchanged.
+vanishes while its statistical response does not; the EMA lifetime weight is exp(c1 t) log((1 - e^-c1)/(1 - e^-c1 t)).
+The two clock renderings differ by O(h^(2a)) in beta and O(h^a) in kernel l1, but no nonlinear weak-error rate is
+established, a clock constant can survive at a < 1 (P47 (FV)), and a Borel homogeneous readout gets different limits
+under them (pro_answers_open/P47 item 4).
 
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 

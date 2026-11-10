@@ -258,9 +258,9 @@ ASSUMPTION_DISPOSITIONS = {
                                                      "must react linearly, with positive susceptibility, to a weak force; "
                                                      "centring does not give it (P47 5(a))"),
     "fast-state diffusion limit": ("conditional transfer regime — a readout of a filter faster than the run converges "
-                                   "jointly with the parameters to a diffusion with a corrector drift; P47 4 proves it "
-                                   "on paper in subclasses only; refused where a run-clock tail carries the filter's "
-                                   "DC gain"),
+                                   "jointly with the parameters to a diffusion with a corrector drift; proved on paper "
+                                   "in subclasses only (P47 4, (FV) for a < 1/4; pro_answers_open/P47 item 2 for every "
+                                   "a < 1); refused where a run-clock tail carries the filter's DC gain"),
     "nondegenerate Gaussian innovations": ("conditional modelling assumption — iid Gaussian innovations with "
                                            "lambda_min(Sigma) > 0 and a Lipschitz mean gradient, read by the "
                                            "fixed-memory readout certificate"),

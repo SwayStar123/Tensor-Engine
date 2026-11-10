@@ -134,12 +134,11 @@ OPTIMUM_TRANSFER = Stated(
 )
 FIXED_MEMORY_RESPONSE = Stated(
     "fixed-memory stationary response",
-    "At each scale the fixed-memory state has a unique stationary law (geometrically attracting in W2 and Lipschitz in "
-    "the parameter under fourth moments, P47 3(a), on paper) with averaged response J and integrated covariance Gamma. "
-    "The moving-parameter limit is d theta = (-c J F - l theta + B) dt + c Gamma^1/2 dW: its Poisson-corrector drift B "
-    "is not zero in general (Rademacher noise of scale 2 + tanh theta: B(0) = -8/243, P47 (C)) but sits at the drift's "
-    "order, so the exponents stand; it needs a regular, summable corrector and J, Gamma and B convergent across "
-    "scales (uniform fourth moments alone do not give it), all assumed.",
+    "At each scale the fixed-memory state has a unique stationary law (W2-attracting, Lipschitz in the parameter "
+    "under fourth moments: P47 3(a), on paper) with averaged response J and integrated covariance Gamma. Its "
+    "moving-parameter limit adds a Poisson-corrector drift B, not zero in general (P47 (C)); assumed: B is Theta(1) "
+    "in normalised time (so the exponents stand), the corrector regular and summable, and J, Gamma, B convergent "
+    "across scales (uniform fourth moments alone do not give it).",
 )
 DECLARED_RESPONSE = Stated(
     "declared transform response",
@@ -157,9 +156,9 @@ SLOW_MEMORY_RESPONSE = Stated(
     "converges jointly with the parameters from its zero init, entrance included: d theta = -c (M / g1) / (sqrt(V / "
     "g2) + e) dt - l theta dt, dM = c1 (F - M) dt + c1 Sigma^1/2 dW, dV = c2 (diag Sigma - V) dt, g_i = 1 - exp(-c_i "
     "t), M0 = V0 = 0. Adam: proved on paper for e >= 0 (0/0 read as 0 where e = 0 meets V = 0) under Lipschitz F, "
-    "bounded elliptic Lipschitz Sigma^1/2 and uniform fourth moments (P47 1), not yet formalised; sign: with d theta "
-    "= -c sign(M) dt - l theta dt, for bounded Lipschitz Sigma^1/2 with Sigma_ii >= lambda > 0 (P47 open-problem item "
-    "1, on paper); any other readout assumes it.",
+    "bounded elliptic Lipschitz Sigma^1/2 and uniform fourth moments (P47 1), not yet formalised; sign (d theta = -c "
+    "sign(M) dt - l theta dt): on paper for bounded Lipschitz Sigma^1/2 with Sigma_ii >= lambda > 0 "
+    "(pro_answers_open/P47 item 1, refereed); any other readout assumes it.",
 )
 CENTRED_RESPONSE_SUSCEPTIBILITY = Stated(
     "centred response with nonzero susceptibility",
@@ -183,12 +182,9 @@ BETA_CLOCK_KEPT = Stated(
     "beta clock kept",
     "Convention: each 1 - beta transfers by its clock's factor r'/r, keeping heavy ball's gain 1/(1 - beta) exactly "
     "and the memory rate -log beta to within a factor 1/beta (claim sde_beta_clock); beta^(r'/r) (pro answer p15 eq. "
-    "4.1, unverified) would keep the rate exactly instead. On a clock (B/D)^a the two differ by O((B/D)^(2a)) in beta "
-    "and their geometric kernels by O((B/D)^a) in l1 (P47 6(d), on paper); no weak-error rate of the nonlinear "
-    "solution is established (for a general homogeneous readout the two can give different limits, P47 open-problem "
-    "item 4), and a clock's constant can survive in the limit at a < 1 (P47 (FV)). No identity proves either optimal. "
-    "The rate follows the clock's exponent while beta stays off 0 (automatic on a moving clock); at beta = 0 the rate "
-    "has no clock.",
+    "4.1, unverified) would keep the rate exactly instead. Neither is proved to give the same nonlinear limit, at any "
+    "rate (findings 2026-11-10). The rate follows the clock's exponent while beta stays off 0 (automatic on a moving "
+    "clock); at beta = 0 the rate has no clock.",
     consequence=("sde_beta_clock",),
 )
 HYBRID_LIMIT = Stated(
@@ -223,14 +219,10 @@ FILTERED_RMS = Stated(
 FAST_STATE_DIFFUSION_LIMIT = Stated(
     "fast-state diffusion limit",
     "A readout of a filter faster than the run (fixed memory, or a clock between fixed and B/D) converges jointly "
-    "with the parameters to a diffusion in the parameter alone, its fast state averaged, with a Poisson-corrector "
-    "drift at the drift's order (not zero in general: P47 (FV)) and convergent effective coefficients. Proved on "
-    "paper only in subclasses (P47 4: Gaussian fast sign at constant force and covariance, bounded-force Rademacher "
-    "fast Adam, Adam under a moving Rademacher noise scale on one clock (B/D)^a, every 0 < a < 1); it fails for "
-    "general fast Adam under the fourth-moment oracle (skewed noise escapes, P47 open-problem item 3); the "
-    "squared-weight exponent does not imply it (refused where a run-clock tail carries the filter's DC gain, "
-    "`_squared_weight_ratio`). At finite K the readout's filtered mean-to-noise ratio, vanishing only as (B/D)^((1 - "
-    "a)/2) on a clock (B/D)^a, moves the optimal lr (measured on sign: findings 2026-11-06).",
+    "with the parameters to a diffusion in the parameter alone, with a Poisson-corrector drift and convergent "
+    "effective coefficients: proved on paper only in subclasses, false for general fast Adam (findings 2026-11-10). "
+    "At finite K the readout's filtered mean-to-noise ratio, vanishing only as (B/D)^((1 - a)/2) on a clock (B/D)^a, "
+    "moves the optimal lr (measured on sign: findings 2026-11-06).",
 )
 NONDEGENERATE_INNOVATIONS = Stated(
     "nondegenerate Gaussian innovations",
@@ -242,14 +234,11 @@ NONDEGENERATE_INNOVATIONS = Stated(
 )
 SIGN_SUSCEPTIBILITY = Stated(
     "sign susceptibility closed form",
-    "The readout is the sign, the l-infinity ball's LMO. Entry i's response R(r) = E sign(r + X_i) = 1 - F(-r) - "
-    "F(-r-), F the law of its centred filtered state, has R'(0) in (0, infinity) iff F'(0) is (P47 5(b)): an atom at 0 "
-    "makes R jump, a gap (Lion's argument of Rademacher innovations at beta1 < 1/2) makes it flat, a singular law "
-    "scales as |r|^alpha with no universal alpha; so it is read only under Gaussian innovations (a lattice per-example "
-    "law's batch mean recovers it once B / sqrt(D) -> infinity, P47 5(c)), where a state of marginal sd s_i has "
-    "E sign(mu_i + R_i) = 2 Phi(mu_i / s_i) - 1 (stated; claim post_filter_sign_response proves only its derivative "
-    "2 phi(0) / s_i at mu = 0); each entry reads its own state, so the mean susceptibility diag(2 phi(0) / s_i) is "
-    "positive definite.",
+    "The readout is the sign, the l-infinity ball's LMO, read under Gaussian innovations only: its response has a "
+    "finite positive slope iff the filtered state's law has a positive density at 0 (P47 5(b); findings 2026-11-10). "
+    "A Gaussian state of marginal sd s_i has E sign(mu_i + R_i) = 2 Phi(mu_i / s_i) - 1 (stated; claim "
+    "post_filter_sign_response proves only its derivative 2 phi(0) / s_i at mu = 0); each entry reads its own state, "
+    "so the mean susceptibility diag(2 phi(0) / s_i) is positive definite.",
 )
 NORM_GRADIENT_SUSCEPTIBILITY = Stated(
     "norm-gradient susceptibility",
@@ -715,8 +704,7 @@ def _squared_weight_ratio(data: TransformRuleData, clocks: tuple[Mono, Mono],
     sum f is the heads plus the tails' sums over the run, sum f^2 the heads squared plus each tail pair's
     c_j c_l (r_j r_l)^L / (1 - r_j r_l) over the run (`_run_sum`), its order read only where a square of a term of
     certain sign sets it. EMA and heavy ball on (B/D)^p: v = min(p, 1) h; Lion's argument on (p1, p2 <= 1):
-    min(2 p1, p2) h (pro answer p15 (7.20); P47 4), its tail truncated by the run beyond it. Refused where v < h and a
-    tail of gap order >= 1 carries the leading sum: the limit then keeps that state (P47 4, mixed-clock Lion)."""
+    min(2 p1, p2) h (pro answer p15 (7.20); P47 4), its tail truncated by the run beyond it."""
     name = data.transform.name
     powers, error = _clock_powers(clocks)
     if error:
@@ -742,7 +730,7 @@ def _squared_weight_ratio(data: TransformRuleData, clocks: tuple[Mono, Mono],
     negative = True if -1 in signs else None if None in signs or 0 in signs else False
     if not any(powers):
         return Mono(), negative, None
-    total = _leading([head for head in (head_sum,) if head] + [_run_sum(*tail) for tail in tails], "its sum")
+    total = _filter_sum(head_sum, tails)
     # a diagonal pair c_j^2 is positive whatever c_j's sign; 1 - r_j r_l's order is the least of its two decays'
     pairs = [_run_sum(Lead(first.order + second.order,
                            1 if j == l else None if None in (first.sign, second.sign) else first.sign * second.sign),
@@ -763,12 +751,27 @@ def _squared_weight_ratio(data: TransformRuleData, clocks: tuple[Mono, Mono],
     exponent = squares.order - 2 * total.order
     if exponent < 0:
         return None, None, f"transform {name}: its squared-weight ratio grows with the run"
-    if exponent < 1 and any(decay >= 1 and _run_sum(coefficient, decay).order == total.order
-                            for coefficient, decay in tails):
-        return None, None, (f"transform {name}: a tail as slow as the run carries its filter's DC gain while its "
-                            "squared-weight ratio is faster, so the parameter's limit is driven by that slow state "
-                            "(coloured, not a parameter-only diffusion: P47's mixed-clock Lion)")
     return H * min(exponent, Fraction(1)), negative, None
+
+
+def _filter_sum(head_sum: Lead | None, tails: list[tuple[Lead, Fraction]]) -> Lead | str:
+    """The leading part of a filter's sum over the run: its heads' sum and each tail's truncated sum (`_run_sum`)."""
+    return _leading([head for head in (head_sum,) if head] + [_run_sum(*tail) for tail in tails], "its sum")
+
+
+def _run_clock_carrier(data: TransformRuleData, clocks: tuple[Mono, Mono], betas) -> str | None:
+    """Why a readout of a filter faster than the run has no established parameter-only diffusion: a tail as slow as the
+    run (gap order >= 1) carries the filter's leading sum. For Lion's argument at p2 = 1, 0 < p1 < 1/2 the limit is
+    coloured (P47 4); elsewhere (p2 > 1, other filters) a parameter-only limit is unproved, not refuted. Called where
+    `_squared_weight_ratio` read the same filter, so its parts are read."""
+    powers, _ = _clock_powers(clocks)
+    _, head_sum, tails = _filter_parts(data.momentum_filter(Gaps.betas()), powers, _base_gaps(betas)[0])
+    total = _filter_sum(head_sum, tails)
+    if any(decay >= 1 and _run_sum(coefficient, decay).order == total.order for coefficient, decay in tails):
+        return (f"transform {data.transform.name}: a tail as slow as the run carries its filter's DC gain while its "
+                "squared-weight ratio is faster, so a parameter-only diffusion is not established (P47 4: it fails "
+                "for Lion's argument at p2 = 1, 0 < p1 < 1/2; unproved elsewhere)")
+    return None
 
 
 def _filtered_state(b: Mono, gain: Mono, v: Mono) -> Mono:
@@ -1019,6 +1022,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     elif weak:
         assumptions += [item for item in declared_filter if item not in assumptions]
         v, negative_tap, v_error = _squared_weight_ratio(data, (beta1, beta2), betas)
+        if not v_error and v != horizon:
+            v_error = _run_clock_carrier(data, (beta1, beta2), betas)
         if v_error:
             moment_error = moment_error or f"readout filter: {v_error}"
     if v is None:
