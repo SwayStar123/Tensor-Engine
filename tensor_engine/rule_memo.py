@@ -12,7 +12,7 @@ from dataclasses import dataclass, fields, is_dataclass
 from fractions import Fraction
 
 from .claims.core import (attribution, captured_regimes, change_regimes_active, claim_reads, claims_used,
-                          log_claim_reads, log_regimes, reads_active, regimes_active, shifting)
+                          direction_active, log_claim_reads, log_regimes, reads_active, regimes_active, shifting)
 from .exponents import Envelope, Mono, exact_key, maxes_hooked
 from .rulelang import semantics
 from .rules import CHANGE_CHANNELS, operands
@@ -253,8 +253,9 @@ def _restart_at(bound: int, memo: dict, *pools: dict) -> None:
 
 def _live() -> bool:
     """Whether a call must run, not replay: a replay would skip the backward regimes read (by gradient index), the
-    shift of the readings, or an attribution's tags and reported maxes (`claims.attainment.Symbolic`)."""
-    return regimes_active() or shifting() or attribution() is not None or maxes_hooked()
+    shift of the readings, an attribution's tags and reported maxes (`claims.attainment.Symbolic`), or the lower marks
+    and bound sides (`claims.core.bound_sides`)."""
+    return regimes_active() or shifting() or attribution() is not None or maxes_hooked() or direction_active()
 
 
 def once(key: tuple, kept, compute):

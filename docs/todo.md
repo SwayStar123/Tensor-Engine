@@ -95,10 +95,21 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 
 - **Test-result cache (task 111).** The fast tier is 20 min of real computing per PR: reuse a pass only when all the test
   ran is unchanged, shown by mutation checks; trains and release always run in full.
-- **Fewer assumptions (task 110).** Each `Stated` is trust the user must supply: derive it, make it unneeded, prove it
-  or check it on the user's module; the rest are irreducible with a reason. Counted per model by a tool.
-  Batches #164 #167-#169 in review; general mechanisms next: attainment by dominance (task 112), dependence and
-  symmetry analysis (task 113), theorems P39-P47 (gpt-6-pro).
+- **Fewer assumptions (task 110).** `tools/assumption_reach.py` counts them (195 models, 7296 unchecked before
+  #164 / #167 / #168 / #169; triage in #155). Open, by reach:
+  - Lower sides (task 112): gradient attainment is decided by dominance, readings know their bound side and the
+    assumption-free safe rule is reported; per-consumer attribution (draft, branch `w45-attribution`) cuts ~1:
+    under muP attained and upper-only terms tie, so a non-cancellation result is the next lever. The solve and
+    the desiderata witnesses still read the structural `unattained_gradients`; Muon / HyperP residual stacks
+    derive no safe rule without backward alignment (unsettled: flat parts lack an operator-norm upper bound).
+  - P48 (gpt-6-pro, open; `results/pro_prompts/P48_coleading_gradient_noncancellation.md`): co-leading attained
+    gradient contributions do not cancel; until then they tie (`solve._summed_rest`) and rest on `attained part not
+    cancelled`.
+  - Proofs behind P39–P46 (#166): random backward independence, radial share, step-one attainment, sign coherence,
+    spread attention, head scores, grown-map norm, EMA step bound, decay equilibrium.
+  - `declared P_eff` (119): not derivable at fixed P (P_eff unbounded when the tested coefficient is small); needs
+    a data statement or a check.
+  - Gemma3's sandwich norms refute norm eps dominance at init (#168): the norm rule's reading fails there.
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.

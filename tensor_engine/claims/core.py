@@ -2,15 +2,16 @@
 from __future__ import annotations
 
 import re
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from functools import lru_cache
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Mapping, NamedTuple
 
 from ..assumptions import Stated
-from ..exponents import ONE, ZERO, Envelope, Mono, exact_key, sweeping
+from ..errors import NoUpperReading
+from ..exponents import ONE, ZERO, Affine, Envelope, Mono, exact_key, sweeping, unswept, without_axes
 
 F = Fraction
 
@@ -30,6 +31,11 @@ _SHIFT: ContextVar[Callable | None] = ContextVar("claim_shift", default=None)
 
 _GRADIENT_OF: ContextVar[int | None] = ContextVar("gradient_of", default=None)
 _ATTRIBUTION: ContextVar[Any] = ContextVar("claim_attribution", default=None)
+# (sides, marks or None) of an open `bound_sides`; the rule reading inside (`reading_at`); the regimes a claim is read
+# without (`reading_without`)
+_SIDES: ContextVar[tuple[list, list | None] | None] = ContextVar("bound_sides", default=None)
+_SITE: ContextVar[tuple[str, str] | None] = ContextVar("reading_site", default=None)
+_WITHOUT: ContextVar[frozenset[str]] = ContextVar("reading_without", default=frozenset())
 
 
 @contextmanager
@@ -46,14 +52,19 @@ def attributing(recorder):
 
 
 @contextmanager
-def unlogged():
-    """Inside the block no claim reading is logged in an enclosing `claims_used`, `claim_reads` or `regimes_read`
-    block (an analysis re-running a rule, `attainment.Symbolic`)."""
-    tokens = [var.set(None) for var in (_USED, _READS, _REGIMES)]
+def unlogged(comparison: bool = False):
+    """Inside the block no claim reading is logged in an enclosing `claims_used`, `claim_reads`, `regimes_read` or
+    `bound_sides` block (an analysis re-running a rule, `attainment.Symbolic`). ``comparison``: nor shifted, attributed,
+    read without a regime or per swept slice: a reading only compared, on every ray (`rulelang.Under.upper`)."""
+    cleared = [(var, None) for var in (_USED, _READS, _REGIMES, _SIDES, _SITE)]
+    if comparison:
+        cleared += [(_SHIFT, None), (_ATTRIBUTION, None), (_WITHOUT, frozenset())]
+    tokens = [(var, var.set(value)) for var, value in cleared]
     try:
-        yield
+        with unswept() if comparison else nullcontext():
+            yield
     finally:
-        for var, token in zip((_REGIMES, _READS, _USED), reversed(tokens)):
+        for var, token in reversed(tokens):
             var.reset(token)
 
 
@@ -71,8 +82,8 @@ def helper_call(fn, args, kwargs, gain: bool):
 
 @contextmanager
 def claims_used():
-    """The claims whose exponent reading (`Claim.exponent`) is evaluated inside the block, in order: what a rule
-    used (`solve._build` reads their `unattained`)."""
+    """The claims whose exponent reading (`Claim.exponent`) is evaluated inside the block and the `UpperReading`s, in
+    order: what a rule used (`solve._build` reads their `unattained`)."""
     log: list = []
     token = _USED.set(log)
     try:
@@ -237,6 +248,111 @@ def growing(count: Mono | None) -> bool:
     return count is None or count != ONE
 
 
+# ----- bound direction: which side of a reading rests on its regime ------------------------------------------------
+# A reading resting on a regime at a growing count is upper-free where its regime-free upper bound is at most it on
+# every ray (`Claim.upper_terms`, `rulelang.Under.upper`): the regime only attains it. Regimes are logged either way.
+
+LOWER_MARK = "?lower"   # the axis prefix `bound_sides(marked=True)` tags an upper-free reading's terms with
+
+
+class Use(NamedTuple):
+    """A reading resting on ``stated`` in op ``op``'s rule ``phase``, for input ``input``'s gradient (None: none)."""
+    stated: tuple[Stated, ...]
+    op: str
+    phase: str
+    input: int | None
+
+
+@contextmanager
+def bound_sides(marked: bool = False):
+    """(sides, marks): (`Use`, upper-free) of each reading inside resting on a regime; ``marked``: each upper-free
+    reading's terms tagged with the axis ``LOWER_MARK<k>``, ``marks[k]`` its `Use` (else marks is None). Recorded rule
+    calls are not replayed inside (`rule_memo`)."""
+    found: tuple[list, list | None] = ([], [] if marked else None)
+    token = _SIDES.set(found)
+    try:
+        yield found
+    finally:
+        _SIDES.reset(token)
+
+
+def direction_active() -> bool:
+    """Whether a `bound_sides` block is open."""
+    return _SIDES.get() is not None
+
+
+@contextmanager
+def reading_at(op: str, phase: str):
+    """The readings inside are op ``op``'s rule ``phase`` (a `Use`'s)."""
+    token = _SITE.set((op, phase))
+    try:
+        yield
+    finally:
+        _SITE.reset(token)
+
+
+@contextmanager
+def reading_without(names: frozenset[str]):
+    """A claim read inside whose regime is named reads only its `upper_terms`, or raises (`Assumptions.without`)."""
+    token = _WITHOUT.set(names)
+    try:
+        yield
+    finally:
+        _WITHOUT.reset(token)
+
+
+def read_side(stated: tuple[Stated, ...], terms: list, over: Mono | None, upper_free: bool) -> list:
+    """``terms``, a reading resting on ``stated``, its side logged in an open `bound_sides` where ``over`` grows (and,
+    upper-free in a marked one, each term tagged with a fresh lower mark)."""
+    found = _SIDES.get()
+    if found is None or not stated or not growing(over):
+        return terms
+    if (site := _SITE.get()) is None:
+        raise RuntimeError(f"{', '.join(r.name for r in stated)} read outside a rule (`reading_at`)")
+    use = Use(stated, *site, _GRADIENT_OF.get() if site[1] == "backward" else None)
+    sides, marks = found
+    sides.append((use, upper_free))
+    if not upper_free or marks is None:
+        return terms
+    out = []
+    for t in terms:
+        out.append(t + Mono.of(**{f"{LOWER_MARK}{len(marks)}": 1}))
+        marks.append(use)
+    return out
+
+
+class UpperReading(NamedTuple):
+    """An upper bound read in place of a reading resting on ``stated`` (`Assumptions.without`), for input ``input``'s
+    gradient (None: every result of its rule): logged as an unattained claim (`claims_used`, `Claim.unattained`)."""
+    stated: tuple[Stated, ...]
+    input: int | None
+    terms: tuple = ()           # no exponent reading of its own (`crossover.crossovers` reads none)
+
+    @property
+    def name(self) -> str:
+        return f"upper bound without {', '.join(r.name for r in self.stated)}"
+
+    @property
+    def unattained(self) -> str:
+        return f"an upper bound, attained only under {', '.join(r.name for r in self.stated)}, read without it"
+
+
+def read_upper(stated: tuple[Stated, ...], terms: list) -> list:
+    """``terms``, an upper bound read in place of a reading resting on ``stated``: logged as its `UpperReading` in an
+    open `claims_used` and shifted in an open `shifted` (`solve._split_terms` tags it unattained)."""
+    reading = UpperReading(tuple(stated), _GRADIENT_OF.get())
+    if (log := _USED.get()) is not None:
+        log.append(reading)
+    return terms if (shift := _SHIFT.get()) is None else shift(reading, {}, terms)
+
+
+def unmarked(term):
+    """``term`` without its lower marks."""
+    if isinstance(term, Affine):
+        return Affine(without_axes(term.const, LOWER_MARK), term.coeffs)
+    return without_axes(term, LOWER_MARK)
+
+
 # a claim about averaged inputs, stated for weights summing to 1 (`primitives.base.Averaging`)
 PROBABILITY_WEIGHTS = "probability_weights"
 TERMS_KINDS = ("identity", "bound", "alternatives", "lower")     # `Claim.terms_kind`
@@ -261,8 +377,11 @@ class Claim:
     (`solve._attained_terms`); its readings the ATTAINS table does not list read upper_only (`attainment.Table`).
     ``regime``: the condition under which the exponent reading describes the executed op; a
     `Stated` assumption shared with the rule, written into the scaling doc comment and logged on every read
-    (`regimes_read`). ``over``: the exponent argument counting the terms of the sum the regime's premise is about; a
-    read at a count that does not grow logs nothing (`read_under`). None: the premise is not about a growing sum.
+    (`regimes_read`). ``upper_terms``: terms that are upper bounds without ``regime`` (by convention proved as an
+    unconditional conjunct of ``lean_identity``; not checked mechanically), which only attains them (`read_side`; read
+    without it, unattained: `read_upper`, `Assumptions.without`). ``over``: the exponent argument counting the terms of
+    the sum the regime's premise is about; a read at a count that does not grow logs nothing (`read_under`). None: the premise is not about a growing
+    sum.
     ``facts``: named exact consequences that non-exponent rules consume (``"<fact>" in claim.facts``): fact -> Lean
     Prop template, generated as ``<name>_<fact>`` and proved as a corollary of ``<name>_identity_holds``.
     ``evaluator``: optional executable reading whose exact constants come from ``constants``.
@@ -285,6 +404,7 @@ class Claim:
     constants: tuple[tuple[str, Fraction], ...] = ()
     unattained: str = ""
     regime: Stated | None = None
+    upper_terms: tuple[int, ...] = ()
     over: str | None = None
     activation: str | None = None                    # executed activation instantiated by an activation-specific claim
     facts: Mapping[str, str] = field(default_factory=dict, hash=False)
@@ -309,6 +429,10 @@ class Claim:
         if len(self.terms) > 1 and self.terms_kind not in TERMS_KINDS:
             raise ValueError(f"claim {self.name}: a claim with several terms declares its terms_kind, one of "
                              f"{TERMS_KINDS} (not {self.terms_kind!r})")
+        if self.upper_terms and self.regime is None:
+            raise ValueError(f"claim {self.name}: upper_terms without a regime")
+        if not self.term_indices and not set(self.upper_terms) <= set(range(len(self.terms))):     # else the whole's
+            raise ValueError(f"claim {self.name}: upper_terms {self.upper_terms} are not term indices")
         if self.identity_under is not None and self.terms_kind != "identity":
             raise ValueError(f"claim {self.name}: identity_under needs terms_kind 'identity'")
         if set(self.counts or ()) - arguments:
@@ -323,7 +447,7 @@ class Claim:
         log = _USED.get()
         if log is not None:
             log.append(self)
-        self._read_regime(inputs)
+        upper = self._read_regime(inputs)
         read_log = _READS.get()
         if read_log is not None:
             read_log.append((self, tuple(inputs.items())))
@@ -332,6 +456,10 @@ class Claim:
             out = list(_reading(_ById(self), tuple((name, exact_key(m)) for name, m in inputs.items())))
         else:
             out = _evaluate(self, inputs)
+        if self.regime is not None and direction_active() and self.regime.name not in _WITHOUT.get():
+            out = read_side((self.regime,), out, self._over(inputs), self._upper_free())
+        if upper:
+            out = read_upper((self.regime,), out)
         if (shift := _SHIFT.get()) is not None:
             out = shift(self, inputs, out)
         if (recorder := _ATTRIBUTION.get()) is not None:
@@ -343,19 +471,36 @@ class Claim:
         return _restricted(_ById(self), indices)
 
     def coef(self, term: int, name: str) -> Fraction:
-        self._read_regime(None)
+        if self._read_regime(None):
+            read_upper((self.regime,), [])
         if (recorder := _ATTRIBUTION.get()) is not None:
             recorder.coef(self.name, self.term_indices[term] if self.term_indices else term)
         return dict(self.terms[term]).get(name, ZERO)
 
-    def _read_regime(self, inputs: Mapping[str, Mono] | None) -> None:
-        """Log `regime`, gated on the read's ``over`` count; a `coef` read (``inputs`` None) has no count to gate on."""
+    def _upper_free(self) -> bool:
+        """Whether every term read is one of `upper_terms`."""
+        return set(self.term_indices or range(len(self.terms))) <= set(self.upper_terms)
+
+    def _over(self, inputs: Mapping[str, Mono] | None) -> Mono | None:
+        return None if self.over is None or inputs is None else inputs[self.over]
+
+    def _read_regime(self, inputs: Mapping[str, Mono] | None) -> bool:
+        """Log `regime`, gated on the read's ``over`` count; a `coef` read (``inputs`` None) has no count to gate on.
+        Read without it (`reading_without`): an upper reading (True) if every term read bounds without it, whatever
+        the count (as `rulelang.Under.upper`); else raises where the count grows."""
         if self.regime is None:
-            return
+            return False
         if self.over is not None and inputs is None and _REGIMES.get() is not None:
             raise ValueError(f"claim {self.name}: a coefficient read gives no {self.over!r} to gate its regime on; "
                              "read `exponent`")
-        read_under(self.regime, over=None if self.over is None or inputs is None else inputs[self.over])
+        if self.regime.name in _WITHOUT.get():
+            if not self._upper_free() and growing(self._over(inputs)):
+                raise NoUpperReading(f"claim {self.name}: no reading without {self.regime.name!r}")
+            return self._upper_free()
+        read_under(self.regime, over=self._over(inputs))
+        if inputs is None:      # a coefficient read: its use is unknown (both sides) and it has no count to gate on
+            read_side((self.regime,), [], None, False)
+        return False
 
     def value(self, name: str) -> Fraction:
         if (recorder := _ATTRIBUTION.get()) is not None:
@@ -392,7 +537,8 @@ class Claim:
         out = (f"/-- {self.statement}\n    Used by: {self.used_by}.{read} -/\n"
                f"def {self.name}_identity : Prop :=\n{indent(self._fill(self.lean_identity))}\n")
         if self.lean_scaling is not None:
-            regime = "" if self.regime is None else f"\n    Conditional: {self.regime.statement}"
+            upper = f" (terms {list(self.upper_terms)} bound it without; attained under)" if self.upper_terms else ""
+            regime = "" if self.regime is None else f"\n    Conditional{upper}: {self.regime.statement}"
             out += (f"\n/-- Exponent reading of `{self.name}_identity` (coefficients generated from the engine)."
                     f"{regime} -/\n"
                     f"def {self.name}_scaling : Prop :=\n{indent(self._fill(self.lean_scaling))}\n")

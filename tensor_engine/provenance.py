@@ -287,12 +287,21 @@ def memoized_state() -> dict | None:
 @contextmanager
 def memoized(init: dict):
     """Within it (one derive, the graph unchanged), `init_provenance` and `correlated_operands` run once per graph, for
-    the parameters ``init`` zeroes."""
-    token = _memo.set({"init": init})
+    the parameters ``init`` zeroes. Nested, it shares the outer one's results (they are keyed by that zero set) and
+    reads its own ``init`` by default."""
+    outer = _memo.get()
+    if outer is None:
+        token = _memo.set({"init": init})
+        try:
+            yield
+        finally:
+            _memo.reset(token)
+        return
+    previous, outer["init"] = outer["init"], init
     try:
         yield
     finally:
-        _memo.reset(token)
+        outer["init"] = previous
 
 
 def _cached(kind: str, graph: Graph, init: dict | None, compute):

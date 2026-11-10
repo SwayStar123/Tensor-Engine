@@ -34,7 +34,8 @@ import functools
 import math
 
 from .. import provenance, rulelang, rules
-from ..assumptions import NORM_EPS_DOMINANCE, TRAINED_GAIN_READING, Coherence, Stated
+from ..assumptions import (NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, TRAINED_GAIN_READING, Coherence,
+                           Stated)
 from ..capture import join_scaled, leading_indices
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
@@ -179,10 +180,14 @@ class DepthRead(Primitive):
         """Conditions behind depth mixing and the query update's action on tested keys."""
         update = (() if assumptions is None else rules.tested_use_stated(
             rules.param_structure(op, assumptions), op.attrs.get("positions", ONE), op.output.size))
-        return self.assumes + update
+        return self.assumes + (NORM_EPS_DOMINANCE_BEYOND_SAMPLE,) + update
 
     def eps_moment(self, op, ins):
         return functools.reduce(Mono.min, ins) * 2, KEY_EPS      # each source's keys divide by sqrt(ms + eps)
+
+    def eps_statistic(self, op, xs, w, ctx):
+        values = source_values(xs[0], xs[1] if _partial(op) else None)
+        return values.pow(2).mean(tuple(range(3, values.dim())), keepdim=True), KEY_EPS     # as `source_keys`
 
     @staticmethod
     def depth_read(graph: Graph, stack: Tensor, name: str, partial: Tensor | None = None, query: str | None = None,
@@ -280,7 +285,7 @@ class DepthRead(Primitive):
         return values.pow(2).mean(tuple(range(3, values.dim()))).sqrt()
 
     def run(self, op, xs, w, ctx):
-        return depth_read(xs[0], w, xs[1] if _partial(op) else None)
+        return depth_read(xs[0], w, xs[1] if _partial(op) else None, KEY_EPS)
 
     def predict(self, op, xs, ctx):
         count = ctx.notes.get(_count_key(op.inputs[0]), 1)

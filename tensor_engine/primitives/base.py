@@ -447,6 +447,13 @@ class Primitive:
         quantity's base value with every base constant at 1, None: unknown), None: no epsilon."""
         return None
 
+    def eps_statistic(self, op: Op, xs: list, w, ctx) -> tuple | None:
+        """`eps_moment` executed (`validate.norm_eps_dominance`): (per entry of each statistic, the quantity the op adds
+        its fixed epsilon to, from its executed inputs ``xs`` and used parameter ``w``; that epsilon at ``ctx``), None
+        where `eps_moment` is. On a user's module ``w`` and ``ctx`` are None (the traced epsilon); a statistic that
+        needs ``w`` then raises `errors.UnsupportedMeasurementError`."""
+        return None
+
     def floored(self, op: Op) -> bool | None:
         """Whether the norm this op divides by is bounded below by a positive constant (None: it divides by none)."""
         return None

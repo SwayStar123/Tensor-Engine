@@ -75,6 +75,18 @@ def swept(axes: Iterable[str]):
 
 
 @contextmanager
+def unswept():
+    """No axis swept or free inside: a comparison answers on every ray of the extended axes too, which holds on every
+    slice (a slice is such a ray)."""
+    tokens = [(var, var.set(frozenset())) for var in (_SWEPT, _FREE)]
+    try:
+        yield
+    finally:
+        for var, token in reversed(tokens):
+            var.reset(token)
+
+
+@contextmanager
 def free(axes: Iterable[str]):
     """`swept` along ``axes`` whose slices are (r, s(r)) for any scale s >= 0, envelopes formed from them allowed: a
     slice of such an envelope can be a monomial or another envelope, so outside this module a type test telling `Mono`

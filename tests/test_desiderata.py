@@ -14,12 +14,13 @@ import pytest
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, parameterize, solve
 from tensor_engine import desiderata as desiderata_module
 from tensor_engine.solve import evaluate
-from tensor_engine.assumptions import DESIDERATA, STATED_DESIDERATA, Coherence
+from tensor_engine.assumptions import DESIDERATA, Coherence, attained_part_uncancelled
 from tensor_engine.exponents import ONE, Affine, Var
 from tensor_engine.lp import FeasibleRows
 from tensor_engine.rules import ParamScales
 from tensor_engine.lp import SearchCertificate, SearchNode, verify as verify_certificate
-from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp, prenorm_tanh_stack, transformer
+from tensor_engine.model_zoo.models import (attention_block, deep_transformer, mlp, prenorm_tanh_stack,
+                                            readout_into_stack, transformer)
 from tests.tp_models import attention_graph, unit
 from tests.patching import patch_depth_coherence
 
@@ -64,9 +65,38 @@ def test_a_derived_parameterization_is_non_lazy_and_nondegenerate():
     assert d.unmet() == {} and d.lazy() == {} and d.degenerate() == {}
     assert _reads(d) == [("norm", "stream"), ("norm", "W_q"), ("norm", "W_k"), ("softmax", "scores"),
                          ("norm", "res_attn"), ("act", "W_up"), ("norm", "res_mlp")]
-    assert {s.name for s in d.stated} >= {"non-lazy tensors", "nondegenerate reads"}
-    assert all(STATED_DESIDERATA[f] not in derive_for(deep_transformer(), ADAM, OFF, init_independent_of=("depth",)).stated
-               for f in DESIDERATA)
+    off = derive_for(deep_transformer(), ADAM, OFF, init_independent_of=("depth",))
+    assert not {s.name for s in off.stated} & set(STATED)
+
+
+STATED = ("non-lazy tensors", "nondegenerate reads")
+
+
+@pytest.mark.parametrize("graph, opens", [(deep_transformer, False), (readout_into_stack, True)],
+                         ids=["deep_transformer", "readout_stack"])
+def test_the_desiderata_are_stated_only_where_the_derived_point_leaves_them_open(graph, opens):
+    """Each named tensor is non-lazy by its change bound while part of that change is unattained, and no tensor whose
+    change is wholly attained is named; each named read lacks an attained alternative of scale Theta(1), and every
+    enforced read with one is not named. ``opens``: the graph leaves some open (the statements can fire)."""
+    d = derive_for(graph(), ADAM)
+    lazy = d.lazy()
+    named = {s.name: s.statement.split(": ")[0] for s in d.stated if s.name in STATED}
+    tensors = set(named["non-lazy tensors"].split(", ")) if "non-lazy tensors" in named else set()
+    for name in tensors:
+        t = d.graph.tensors[name]
+        assert t.producer is not None and name not in lazy and name not in d.exempt
+        assert d.forward[name].min(ONE).le(d.delta[name]) and d.unattained_delta[name] is not None
+    assert not tensors & {name for name, rest in d.unattained_delta.items() if rest is None}
+    assert not tensors & {t.name for t in d.graph.tensors.values() if t.name not in d.unattained_delta}
+    reads = set(named["nondegenerate reads"].split("; ")) if "nondegenerate reads" in named else set()
+    for r in d.reads:
+        attained = r.attained_scale(d)
+        if r.enforced and attained is not None and ONE.le(attained):
+            assert f"{r.tensor} (read by {r.op})" not in reads
+    for r in (r for r in d.reads if f"{r.tensor} (read by {r.op})" in reads):
+        assert r.enforced and (r.attained_scale(d) is None or not ONE.le(r.attained_scale(d)))
+        assert ONE.le(r.scale(d))          # its bound reaches Theta(1): open, not degenerate
+    assert bool(tensors and reads) == opens
 
 
 def _reads(d) -> list[tuple[str, str]]:
@@ -557,13 +587,24 @@ def _held_renamed(s, params):
     return dataclasses.replace(s, statement=", ".join(sorted(params[n] for n in names.split(", "))) + ": " + rest)
 
 
+def _uncancelled_renamed(s, tensors, params):
+    """A non-cancellation statement with each use's parameter (a gradient) or tensor and op (a read) renamed, re-sorted."""
+    uses = s.statement.split(": each reads ", 1)[0].split("; ")
+    gradient = [re.fullmatch(r"(.+)('s gradient \(read by .+\))", use) for use in uses]
+    return attained_part_uncancelled([params[m[1]] + m[2] if m else _renamed(use, tensors)
+                                      for use, m in zip(uses, gradient)])
+
+
 def _rule_renamed(rule, tensors, params):
-    """``rule`` with the tensor named by its broadcast-mean assumption, the parameters its held-init statement names
-    (the other statements name neither) and its gating parameters renamed."""
+    """``rule`` with the tensor named by its broadcast-mean assumption, the parameters its held-init statement names,
+    the uses its non-cancellation statement names (the other statements name none) and its gating parameters
+    renamed."""
     gates = tuple(sorted(params[gate] for gate in rule.role.gates))
     return dataclasses.replace(rule, role=dataclasses.replace(rule.role, gates=gates), assumes=tuple(
         _renamed(s, tensors) if s.name.startswith("broadcast gradient mean at")
-        else _held_renamed(s, params) if s.name == "inits held on joint rays" else s for s in rule.assumes))
+        else _held_renamed(s, params) if s.name == "inits held on joint rays"
+        else _uncancelled_renamed(s, tensors, params) if s.name == "attained part not cancelled" else s
+        for s in rule.assumes))
 
 
 def test_half_depth_attention_result_does_not_depend_on_names():

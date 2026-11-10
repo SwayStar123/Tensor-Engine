@@ -24,8 +24,8 @@ from ..capture import averaged
 from ..crossover import BaseCount
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, least
-from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTestedInput, Ref, Str, Sum, Term, Under,
-                        Var, claim, present_, str_eq)
+from ..rulelang import (CAUCHY_SCHWARZ_TENSORWIDE, DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTestedInput,
+                        Ref, Str, Sum, Term, Under, Var, claim, present_, str_eq)
 from ..rulelang import semantics
 from . import linear
 from .base import (PARAM, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, product_sum, rescaled,
@@ -51,10 +51,16 @@ def tested(sigma: Expr, taps: Expr = Ref("taps")) -> Expr:
     return OnTestedInput(window(sigma, X, 0, taps), fan_in=taps)
 
 
-def aligned_window(coherent: Expr, clt: Expr) -> Expr:
-    """``coherent`` if the activations contract aligned, else ``clt`` (`ACTIVATION_ALIGNMENT`)."""
-    return Under((ACTIVATION_ALIGNMENT,), If(str_eq(Str("activation_alignment"), "aligned"), coherent, clt),
-                 over=Ref("taps"))
+def aligned_window(sigma: Expr, x: Expr, coherent: Expr | None = None) -> Expr:
+    """The window of ``x`` under taps ``sigma``: ``coherent`` (default its coherent term) if the activations contract
+    aligned, else the CLT term (`ACTIVATION_ALIGNMENT`)."""
+    aligned = window(sigma, x, 0) if coherent is None else coherent
+    read = If(str_eq(Str("activation_alignment"), "aligned"), aligned, window(sigma, x, 1))
+    # the coherent term bounds each window by its own mean squares (claims.SHORTCONV_WINDOW (2); tensor-wide where
+    # they are uncorrelated with the taps'); ``coherent`` reads its value, its tested use (`tested`) only what
+    # attains it
+    return Under((ACTIVATION_ALIGNMENT,), read, over=Ref("taps"), upper=window(sigma, x, 0),
+                 upper_rests_on=CAUCHY_SCHWARZ_TENSORWIDE)
 
 
 def with_taps(rule: Expr) -> Expr:
@@ -68,14 +74,18 @@ FORWARD = If(present_(SIGMA), window(SIGMA, X, 1, TAPS), tested(GROWN, TAPS))
 # backprop through them (`Propagation`, relative size ``share``) Cauchy-Schwarz, as a matrix by its operator norm
 INIT_ON_CHANGE = Cat(window(SIGMA, DX, 1), If(present_(SHARE), window(SIGMA, Sum(DX, SHARE), 0), NOTHING))
 DELTA = with_taps(Acting(
-    Cat(If(present_(MU), aligned_window(tested(MU), window(MU, X, 1)), NOTHING),   # the taps' update on the window
+    Cat(If(present_(MU), aligned_window(MU, X, tested(MU)), NOTHING),      # the taps' update on the window
         If(And(present_(DX), present_(SIGMA)), INIT_ON_CHANGE, NOTHING),
-        If(And(present_(DX), present_(GROWN)), aligned_window(window(GROWN, DX, 0), window(GROWN, DX, 1)), NOTHING)),
+        If(And(present_(DX), present_(GROWN)), aligned_window(GROWN, DX), NOTHING)),
     init=(1,), grown=(2,), decorrelates=True))
 # the transposed convolution with the random taps: CLT (tap independence); `linear.GROWN_ACTS` (a grown part acts on
-# the gradient in training or when it is the only part, backward alignment) is shared by linear, grouped and this rule
+# the gradient in training or when it is the only part, backward alignment) is shared by linear, grouped and this rule;
+# the grown taps' coherent term is Cauchy-Schwarz's bound per window for any taps (claims.SHORTCONV_WINDOW (2);
+# tensor-wide where the windows' mean squares are uncorrelated with the taps'): its own upper
 BACKWARD = with_taps(Cat(If(present_(SIGMA), Under((TAP_INDEPENDENCE,), window(SIGMA, G, 1), Ref("taps")), NOTHING),
-                         If(linear.GROWN_ACTS, Under((BACKWARD_ALIGNMENT,), window(GROWN, G, 0), Ref("taps")), NOTHING)))
+                         If(linear.GROWN_ACTS, Under((BACKWARD_ALIGNMENT,), window(GROWN, G, 0), Ref("taps"),
+                                                     upper=window(GROWN, G, 0),
+                                                     upper_rests_on=CAUCHY_SCHWARZ_TENSORWIDE), NOTHING)))
 
 
 class ShortConv(Primitive):

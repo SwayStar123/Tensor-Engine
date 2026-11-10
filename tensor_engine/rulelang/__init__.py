@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
-from ..assumptions import ACTIVATION_ALIGNMENT
+from ..assumptions import ACTIVATION_ALIGNMENT, PRODUCT_CHANGE_MOMENTS
 
 class Expr:
     """A rule expression; its value is a list of exponent terms."""
@@ -272,11 +272,18 @@ class Do(Expr):
 @dataclass(frozen=True, eq=False)
 class Under(Expr):
     """``e``, a reading that rests on the ``stated`` assumptions (`claims.core.read_under`); ``over`` (one term): the
-    count of the sum they are statements about, if they are. Lean reads ``e``: its model states no assumptions."""
+    count of the sum they are statements about, if they are. ``upper``: an upper bound of ``e`` resting on none of them
+    (possibly larger), read from the claim proving it: ``e`` at least it is upper-free (`claims.core.read_side`), and
+    read without any of them (`Assumptions.without`) the reading is ``upper``, unattained (`claims.core.read_upper`).
+    Lean reads ``e``: its model states no assumptions. ``upper_rests_on``: the premises ``upper`` itself needs, about
+    the kept axes (whatever ``over``): stated where it replaces the reading (`Assumptions.without`), logged two-sided
+    where a reading is upper-free."""
     stated: tuple
     e: Expr
     over: Expr | None = None
-    python_only: ClassVar[tuple[str, ...]] = ("over",)      # fields `walk(lean=True)` skips
+    upper: Expr | None = None
+    upper_rests_on: tuple = ()
+    python_only: ClassVar[tuple[str, ...]] = ("over", "upper", "upper_rests_on")      # fields `walk(lean=True)` skips
 
 
 @dataclass(frozen=True, eq=False)
@@ -445,10 +452,23 @@ def aligned_gain(size: Expr, how) -> Expr:
     return Term(SumGains(size, how), 0, 1)
 
 
+# a Cauchy-Schwarz bound of one inner product, read tensor-wide, needs uncorrelated slice mean squares
+CAUCHY_SCHWARZ_TENSORWIDE = (PRODUCT_CHANGE_MOMENTS,)
+
+
+def gradient_reading(stated: tuple, read, over: Expr, coherent=Str("gradient_coherence"), aligned="aligned") -> Under:
+    """``read(coherent)``, a sum over ``over`` of a gradient's terms, resting on ``stated``; its upper bound is
+    ``read(aligned)``, the aligned sum: Cauchy-Schwarz bounds each inner product by its own slices' mean squares, for
+    any gradient; read tensor-wide it needs the slices' mean squares uncorrelated (`product change moments`)."""
+    return Under(stated, read(coherent), over, upper=read(aligned), upper_rests_on=CAUCHY_SCHWARZ_TENSORWIDE)
+
+
 def activation_gains(size: Expr) -> Expr:
     """The gains of a sum of ``size`` activation changes at `Assumptions.activation_alignment`, resting on
-    `ACTIVATION_ALIGNMENT` where ``size`` grows."""
-    return Under((ACTIVATION_ALIGNMENT,), SumGains(size, Str("activation_alignment")), over=size)
+    `ACTIVATION_ALIGNMENT` where ``size`` grows; the aligned gain bounds any sum (claims.EQUICORRELATED_SUM's
+    (sum x)^2 <= K sum x^2)."""
+    return Under((ACTIVATION_ALIGNMENT,), SumGains(size, Str("activation_alignment")), over=size,
+                 upper=SumGains(size, "aligned"))
 
 
 def activation_gain(size: Expr) -> Expr:

@@ -6,9 +6,9 @@ import pytest
 
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import Mono, derive_for, parameterize
-from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNMENT, ExactRank,
+from tensor_engine.assumptions import (ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNMENT, ExactRank,
                                        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, RANDOM_BACKWARD_INDEPENDENCE,
-                                       READOUT_COHERENCE, STATED_DESIDERATA, TESTED_USE_NONCANCELLATION,
+                                       READOUT_COHERENCE, TESTED_USE_NONCANCELLATION,
                                        UNIFORM_IDS, UPDATE_INPUT_ALIGNMENT, Structure, VANISHING_Z_DOT, declared_positions)
 from tensor_engine.calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Identity,
                                    Kronecker, Momentum, Orthogonal, Rotated)
@@ -409,16 +409,16 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     from tensor_engine.newton_schulz import orthogonal_saturated_branch
     orthogonal = (FLAT_SPECTRUM, orthogonal_saturated_branch(), ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal().assumes == orthogonal
-    assert Elementwise().assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE)
+    assert Elementwise().assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
     assert Elementwise(power=2).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
     with pytest.raises(ValueError, match="no damping to place"):
         Elementwise(power=2, damped=False)
     assert Elementwise(damped=False).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
     assert Grafted(Elementwise(), Orthogonal()).assumes == (      # one eps on sqrt(v) and ||M||_F
-        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE, *orthogonal, SHARED_DAMPING)
+        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, *orthogonal, SHARED_DAMPING)
     def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
         primitive = {VANISHING_Z_DOT, RANDOM_BACKWARD_INDEPENDENCE, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION,
-                     UNIFORM_IDS, UPDATE_INPUT_ALIGNMENT, declared_positions(Mono()), *STATED_DESIDERATA.values()}
+                     UNIFORM_IDS, UPDATE_INPUT_ALIGNMENT, declared_positions(Mono())}
         d = derive_for(mlp(), optimizer)
         capture = {s for c in d.capture.values() for s in c.stated}
         assert capture <= set(d.stated)
@@ -442,21 +442,6 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     assert transforms(Chain(Kronecker(rank="one"))) == (RANK_ONE_GRADIENT, ATTAINED_STEP_MAGNITUDE,
                                                         CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
     assert FACTORED_SECOND_MOMENT in transforms(ADAFACTOR)
-
-
-def test_adam_noise_assumption_follows_structural_gradient_onset_not_names():
-    from tensor_engine import Graph
-
-    def graph(prefix, zero_readout):
-        g = Graph()
-        xdim, hidden, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-        h = g.act(g.linear(g.input("x", xdim), hidden, prefix + "first"), "relu")
-        g.loss(g.linear(h, out, prefix + "last", zero_init=zero_readout))
-        return g
-
-    for prefix in ("ordinary_", "completely_renamed_"):
-        assert ADAM_EPS_ABOVE_NOISE in derive_for(graph(prefix, True), ADAM).stated
-        assert ADAM_EPS_ABOVE_NOISE not in derive_for(graph(prefix, False), ADAM).stated
 
 
 @pytest.mark.parametrize("spread", [Fraction(-1, 4), Fraction(5, 4), (Fraction(1, 2), Fraction(3, 2))])

@@ -61,13 +61,18 @@ EQUICORRELATED_SUM = Claim(
                "2: only these two cases are covered. A fraction beta (K_eff = K^beta) is a value of c the rule "
                "assumes; the identity holds for every c, the choice of c is the rule's assumption. The constants' "
                "routing (the rule reading aligned_fraction / independent_fraction from this claim) is a consistency "
-               "check, not a derivation of c."),
+               "check, not a derivation of c. The aligned gain (term 0 at K_eff = K^aligned_fraction, squared: K^2) "
+               "bounds every sum, deterministically: (sum_j x_j)^2 <= K^2 ms(x) for any x (so in expectation for any "
+               "joint law), and one inner product (sum_j x_j y_j)^2 <= K^2 ms(x) ms(y) (Cauchy-Schwarz; ms the mean "
+               "square over the K terms). That bounds each inner product by its own slices' mean squares; a "
+               "tensor-wide reading (the mean over many inner products, K^2 ms(x) ms(y) of the whole tensors) holds "
+               "where the slices' mean squares are uncorrelated across them (`product change moments`)."),
     terms=((("size", F(1)), ("effective", F(-1, 2))), (("size", F(1, 2)),)),
     constants=(("aligned_fraction", F(0)), ("independent_fraction", F(1))),
     constant_terms=(("aligned_fraction", (0,)), ("independent_fraction", (0,))),     # K_eff: term 0's `effective`
     counts=("size",),                   # effective = 1/c: the rule's correlation, not a traced count
     terms_kind="identity",
-    lean_identity=PROBABILITY + """
+    lean_identity="(" + PROBABILITY + """
   (K : ℕ) (v c : ℝ) (X : Fin K → Ω → ℝ),
   (∀ j, MemLp (X j) 2) →
   ∑ j, ∫ ω, (X j ω) ^ 2 = (K : ℝ) * v →
@@ -80,7 +85,13 @@ EQUICORRELATED_SUM = Claim(
   (K : ℝ) + (K : ℝ) * ((K : ℝ) - 1) * (K : ℝ) ^ (-{k_aligned_fraction}) = (K : ℝ) ^ 2 ∧
   (1 ≤ K →
     ((K : ℝ) + (K : ℝ) ^ 2 * (K : ℝ) ^ (-{k_independent_fraction})) / 2 ≤ (K : ℝ) ∧
-    (K : ℝ) ≤ (K : ℝ) + (K : ℝ) ^ 2 * (K : ℝ) ^ (-{k_independent_fraction}))
+    (K : ℝ) ≤ (K : ℝ) + (K : ℝ) ^ 2 * (K : ℝ) ^ (-{k_independent_fraction}))) ∧
+∀ (K : ℕ) (x y : Fin K → ℝ),
+  (Ops.sumFin K x) ^ 2
+    ≤ (K : ℝ) ^ (2 * ({c0_size} + {c0_effective} * {k_aligned_fraction})) * ((∑ j, x j ^ 2) / K) ∧
+  (Ops.sumFin K fun j => x j * y j) ^ 2
+    ≤ (K : ℝ) ^ (2 * ({c0_size} + {c0_effective} * {k_aligned_fraction}))
+      * ((∑ j, x j ^ 2) / K) * ((∑ j, y j ^ 2) / K)
 """,
     lean_scaling="""
 ∀ (N k e : ℝ), 0 < N →
@@ -126,7 +137,7 @@ CLAIMS = (SUM_OF_MEAN_PLUS_NOISE, EQUICORRELATED_SUM, CENTRED_MEAN_SQUARE)
 EXTRA_THEOREMS: tuple[str, ...] = ("Ops.sumFin_eq_sum", "integral_sq_sum", "uncorrelated_of_iIndepFun",
                                    "second_moment_random_weights", "second_moment_weighted_uncorr",
                                    "weighted_mean_plus_noise_uncorr", "sum_of_mean_plus_noise_independent",
-                                   "equicorrelated_sum_uniform")
+                                   "equicorrelated_sum_uniform", "sq_sum_mul_le_rpow_ms", "sq_sum_le_rpow_ms")
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

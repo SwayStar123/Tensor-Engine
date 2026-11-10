@@ -17,6 +17,14 @@
   projection, MLP body) under every frontier optimizer; the replica's attention and MoE bodies stay covered fast by
   the Muon case only. Exact-LP layer, atlas affine sums, release-gate statistics (cached t quantiles, `argmin_reach`
   reuse, a BVLS bound screen) with identical results. Derivation golden byte-identical.
+- **Bound direction and dominance (task 112, 2026-11-10).** Gradient attainment decided by dominance at the returned
+  rules (ties state non-cancellation); upper-free readings (`Claim.upper_terms`, `Under.upper`, Lean upper
+  bounds); `Assumptions.without` and the safe rule beside the maximal one (`Derivation.safe_rule`, rules_data).
+  First review's fixes: upper readings without their assumption are unattained (`read_upper`), the upper's premises are
+  read at any count, co-leading attained contributions tie (`_summed_rest`), copy gradients read the backward rule,
+  safe rules export their own premises. Reach 36.51 → 37.24 per model; no coefficient moves.
+- **Assumption reach and triage (task 110, 2026-11-09).** `Stated.rung` evidence and `tools/assumption_reach.py`
+  (reach per family, unchecked per model, checks run per model); all 277 families triaged (#155).
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
   `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: exact bounds on the drift of the spline argmins

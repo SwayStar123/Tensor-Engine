@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import copy
-import functools
+import inspect
 import itertools
 import math
 from dataclasses import dataclass
@@ -174,7 +174,13 @@ def init_statistics(model, x):
 def stream_eps(eps: float):
     """Run the shipped normalised residual with stream renormalisation ``eps`` (shipped: its 1e-12 default); a
     process-global patch of ``torch_ops.normalized_residual``, restored on exit."""
-    patched = functools.partial(torch_ops.normalized_residual, eps=eps)
+    shipped = torch_ops.normalized_residual
+
+    def patched(*args, **kwargs):
+        call = inspect.signature(shipped).bind(*args, **kwargs)
+        call.arguments["eps"] = eps
+        return shipped(*call.args, **call.kwargs)
+
     return mock.patch.object(torch_ops, "normalized_residual", patched)
 
 

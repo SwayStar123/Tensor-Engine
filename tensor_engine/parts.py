@@ -76,7 +76,8 @@ def check(d, slices: Slices | None = None, shifts: dict[str, dict[str, Mono]] | 
             f"the slice {part.reader} could raise its {'init' if kind == 'sigma' else 'update'} scale from "
             f"{axis}^{at} {to}")
     return [NotMaximal(f"{name}'s one rule binds only some of its row slices: {'; '.join(items)} (the rest held: "
-                       f"what it would take as its own parameter){_moved(shifts.get(name))}", (name,))
+                       f"what it would take as its own parameter){_moved(shifts.get(name))}", (name,),
+                       f"split {name} into one parameter per slice (separate modules)")
             for name, items in by_param.items()], stated
 
 

@@ -199,18 +199,19 @@ def delta_rule_backward_decay_scaling : Prop :=
       = N ^ ((1 : ℝ) * ξq + (1 : ℝ) * γ + (2 : ℝ) * b + (3 : ℝ) * ξk + (1 : ℝ) * ξv + (1 : ℝ) * gv
           + (1 : ℝ) * gk + (2 : ℝ) * gm + (1 : ℝ) * gc)
 
-/-- A window sum o = sum_{j<K} w_j u_j of one channel's K taps w (the short causal convolution `primitives.shortconv.short_conv`, zero-padded: u_j = x_{t-j}, 0 before the first position; its input gradient, the transposed convolution, is the same sum over u_j = g_{t+j}). (1) For random taps at init, pairwise orthogonal (E[w_j w_j'] = 0 for j != j', e.g. independent mean-zero) of second moment s^2, the tap vector independent of the window vector, all in L^2: exactly E[o^2] = s^2 sum_j E[u_j^2]; the window's correlation across positions does not enter (the random taps decorrelate it). (2) Deterministic, any taps and window: o^2 <= (sum_j w_j^2)(sum_j u_j^2) (Cauchy-Schwarz), attained for taps aligned with the window (grown taps). Exponent reading with K = N^taps, taps of scale N^sigma, window entries N^x: sigma + taps + x (aligned) or sigma + taps/2 + x (random taps). K is fixed for a short convolution, so both read sigma + x: the op passes its input's scale times its taps'.
+/-- A window sum o = sum_{j<K} w_j u_j of one channel's K taps w (the short causal convolution `primitives.shortconv.short_conv`, zero-padded: u_j = x_{t-j}, 0 before the first position; its input gradient, the transposed convolution, is the same sum over u_j = g_{t+j}). (1) For random taps at init, pairwise orthogonal (E[w_j w_j'] = 0 for j != j', e.g. independent mean-zero) of second moment s^2, the tap vector independent of the window vector, all in L^2: exactly E[o^2] = s^2 sum_j E[u_j^2]; the window's correlation across positions does not enter (the random taps decorrelate it). (2) Deterministic, any taps and window: o^2 <= K^2 ms(w) ms(u) (Cauchy-Schwarz, per window; tensor-wide where the windows' mean squares are uncorrelated with the taps'), attained for taps aligned with the window (grown taps). Exponent reading with K = N^taps, taps of scale N^sigma, window entries N^x: sigma + taps + x (aligned) or sigma + taps/2 + x (random taps). K is fixed for a short convolution, so both read sigma + x: the op passes its input's scale times its taps'.
     Used by: the shortconv primitive's forward (y_t = sum_{j<K} w_j x_{t-j}: the window of past inputs), backward (the transposed convolution dx_s = sum_{j<K} w_j g_{s+j}: the window of later output gradients) and delta (a change of the input or of the weights through the same window).
     Read by (generated): primitives.shortconv.ShortConv.rule_set.forward, primitives.shortconv.ShortConv.rule_set.delta, primitives.shortconv.ShortConv.rule_set.backward. -/
 def shortconv_window_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (K : ℕ) (s : ℝ) (w u : Fin K → Ω → ℝ),
     (∀ j, MemLp (w j) 2) → (∀ j, MemLp (u j) 2) →
     (∀ j j', j ≠ j' → ∫ ω, w j ω * w j' ω = 0) →
     (∀ j, ∫ ω, (w j ω) ^ 2 = s ^ 2) →
     IndepFun (fun ω j => w j ω) (fun ω j => u j ω) →
-    ∫ ω, (∑ j, w j ω * u j ω) ^ 2 = s ^ 2 * ∑ j, ∫ ω, (u j ω) ^ 2 ∧
-    ∀ ω, (∑ j, w j ω * u j ω) ^ 2 ≤ (∑ j, (w j ω) ^ 2) * ∑ j, (u j ω) ^ 2
+    ∫ ω, (∑ j, w j ω * u j ω) ^ 2 = s ^ 2 * ∑ j, ∫ ω, (u j ω) ^ 2) ∧
+  ∀ (K : ℕ) (w u : Fin K → ℝ),
+    (∑ j, w j * u j) ^ 2 ≤ (K : ℝ) ^ (2 * (1 : ℝ)) * ((∑ j, w j ^ 2) / K) * ((∑ j, u j ^ 2) / K)
 
 /-- Exponent reading of `shortconv_window_identity` (coefficients generated from the engine). -/
 def shortconv_window_scaling : Prop :=

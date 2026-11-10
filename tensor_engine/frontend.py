@@ -659,6 +659,8 @@ class Traced:
     # where they are not located: module conformance then raises)
     loss_roles: dict[str, tuple[str, ...]] = field(default_factory=dict)
     stored_shapes: dict[str, tuple[int, ...]] = field(default_factory=dict)   # engine parameter -> base-build shape
+    # engine tensor -> the executed axis of each torch axis of the value its FX node (or stack stream) records
+    executed_layouts: dict[str, tuple[int, ...]] = field(default_factory=dict)
     # module path -> the training flag that selects its traced function (BatchNorm: batch or running statistics)
     held_modes: dict[str, bool] = field(default_factory=dict)
 
@@ -3147,6 +3149,7 @@ class _Builder:
         else:
             self.streams[prefix] = replace(x, tensor=self.g.stream(x.tensor, stack_stream(prefix), depth=depth))
         self.g.base_depths[self.streams[prefix].tensor.name] = 1     # the base build has one block per stack
+        self.record_layout(self.streams[prefix])
 
     def _updated(self, start: Tensor) -> bool:
         """Whether some stream op already updates the stream ``start`` starts."""
@@ -3259,6 +3262,7 @@ class _Builder:
             if isinstance(value, Value) and value.tensor is not None:
                 name = value.tensor.name
                 self.traced.tensor_nodes[name] = n1.name
+                self.record_layout(value)
                 self.observe(name)
         self.current_stack = None
         streams = {stack_stream(prefix) for prefix in self.stacks}      # measured at the stack (`validate`)
@@ -5765,6 +5769,12 @@ class _Builder:
         if axis.runtime_position is None and len(set(sizes)) != 1:
             raise FrontendError(f"{n.name}: a reduction over a position axis of unknown count")
         return Count(self.factor(*sizes), sizes[0] if axis.runtime_position is None else axis.runtime_position)
+
+    def record_layout(self, x: Value) -> None:
+        """`Traced.executed_layouts` of ``x``'s tensor, where each torch axis is one executed axis."""
+        roles = [axis.role for axis in x.axes]
+        if list(x.part_roles()) == roles and sorted(x.physical_axes or x.storage_axes) == sorted(roles):
+            self.traced.executed_layouts[x.tensor.name] = tuple(self.executed_axes(None, x))
 
     @staticmethod
     def executed_axes(n, x: Value) -> list[int]:

@@ -16,7 +16,7 @@ from ..exponents import Mono
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
 from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
-                        averaged_product_delta, claim, common_part, semantics, trained_common)
+                        averaged_product_delta, claim, common_part, gradient_reading, semantics, trained_common)
 from . import softmax
 from .base import (RELEASED, ZERO, Accumulation, Averaging, Dependence, Primitive, RegimeRead, Sums,
                    UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, rescaled, same_axes,
@@ -26,6 +26,13 @@ from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain
 
 
 SUMMED = Sub(Var("output_size"), Var("input_size"))     # the output has the values' dims: those the probabilities lack
+
+
+def probs_gradient(how):
+    """The weights' gradient dp = sum g v over the value dims, the values' common part read ``how``
+    (claims.ATTEND_BACKWARD_PROBS)."""
+    return claim("ATTEND_BACKWARD_PROBS", grad=G, count=SUMMED, noise=Input(1),
+                 mean=Sum(Input(1), common_part(SUMMED, how)))
 
 
 class Attend(Primitive):
@@ -124,9 +131,7 @@ class Attend(Primitive):
         backward=(
             # d(probs) sums g * v over v's trailing dims (claims.ATTEND_BACKWARD_PROBS): aligned in training, else
             # independent terms
-            Under((COEFFICIENT_GRADIENT_INDEPENDENCE,),
-                  claim("ATTEND_BACKWARD_PROBS", grad=G, count=SUMMED, noise=Input(1),
-                        mean=Sum(Input(1), common_part(SUMMED, Str("gradient_coherence")))), SUMMED),
+            gradient_reading((COEFFICIENT_GRADIENT_INDEPENDENCE,), probs_gradient, SUMMED),
             # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): aligned in
             # training, else a common part of relative size T^-beta/2 (value_independence)
             Under((VALUES_GRADIENT_INDEPENDENCE,),

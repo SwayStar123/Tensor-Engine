@@ -38,9 +38,9 @@ import math
 from fractions import Fraction
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
-                           JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
-                           ROUTE_MARGIN, ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
+from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE,
+                           JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_MARGIN,
+                           ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
                            UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, GradientScale, JointLaw, Stated, Structure)
 from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
@@ -48,9 +48,9 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
 from ..param_geometry import op_share, routed_share, use_terms
-from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input,
-                        Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Times, Under, Var, activation_gain, claim,
-                        present, present_, str_eq)
+from ..rulelang import (CAUCHY_SCHWARZ_TENSORWIDE, COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr,
+                        Cat, Change, Expr, Flag, If, Input, Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Times,
+                        Under, Var, activation_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
 from ..sde import Exposure
 from .base import (ALL, LOCAL, POSITION_WISE, SCALE, Accumulation, Dependence, Primitive, Sums,
@@ -61,8 +61,15 @@ SPREAD_ROUTING = Stated(
     "the selected members' scores are comparable (their ratio bounded, as for positive router scores of O(1) logits "
     "at init): each normalised weight is Theta(1/k) and an unnormalised one Theta(score) (claims.ROUTE_NORMALIZER's "
     "bounds); a router that has sharpened onto fewer than k members (one weight ~ 1) makes the rules under-estimate "
-    "the routed output and its gradients",
+    "the routed output and its gradients. Stated only where the members N grow (`spreads`): over a fixed N the "
+    "weights' RMS (sqrt(sum w^2) in [k^-1/2, 1]), S / s_max in [1, k] and s_max over the scores' RMS in [1, N^1/2] "
+    "are size-independent",
     consequence=("route_normalizer",))
+
+
+def spreads(over: Dim) -> tuple[Stated, ...]:
+    """`SPREAD_ROUTING` where a route's members ``over`` grow on some axis."""
+    return (SPREAD_ROUTING,) if provenance.count_grows(over.size) else ()
 
 
 def _centering(op: Op, size, uses: int, degrees) -> float:
@@ -180,12 +187,25 @@ FLIP = If(And(present_(STEP), Not(Or(Flag("held_selection"), Flag("selects_all")
           claim("ROUTE_FLIP", jump=FORWARD, excess=SWAPPED), NOTHING)
 HELD = Sum(Cat(WEIGHTS, MEMBERS_CHANGE, Sum(DA_DB, GAIN)), K)      # the change at the selection held
 DELTA = Cat(HELD, FLIP)
+
+
 # c <g, v_e - u> / S summed over the value coordinates: aligned in training, else independent terms
 SUMMED = SumGains(Var("output_size"), Str("gradient_coherence"))
 PER_MEMBER = Sum(K, G, VALUES, SUMMED)
-D_SCORES = Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), claim(
-    "SPARSE_RMS", x=If(NORMALIZE, claim("ROUTE_WEIGHT_CHANGE", dscore=PER_MEMBER, normalizer=NORMALIZER), PER_MEMBER),
-    active=TOP, total=MEMBERS), Var("output_size"))
+
+
+def scores_gradient(per_member: Expr) -> Expr:
+    """The scores' gradient from each member's ``per_member``, on the k selected of the N members."""
+    return claim("SPARSE_RMS", x=If(NORMALIZE, claim("ROUTE_WEIGHT_CHANGE", dscore=per_member, normalizer=NORMALIZER),
+                                    per_member), active=TOP, total=MEMBERS)
+
+
+# the aligned sum bounds each member's <g, v_e - u> by its own slices' mean squares (Cauchy-Schwarz:
+# claims.EQUICORRELATED_SUM's inner-product conjunct; rms(v_e - u) <= 2 max rms(v)); read tensor-wide it needs the
+# slices' mean squares uncorrelated (`product change moments`)
+D_SCORES = Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), scores_gradient(PER_MEMBER), Var("output_size"),
+                 upper=scores_gradient(Sum(K, G, VALUES, SumGains(Var("output_size"), "aligned"))),
+                 upper_rests_on=CAUCHY_SCHWARZ_TENSORWIDE)
 D_VALUES = claim("ROUTE_BACKWARD_VALUES", scale=K, weight=WEIGHT, g=G, top=TOP, over=MEMBERS)
 
 
@@ -197,7 +217,7 @@ class Route(Primitive):
         "parameters are used at batch x seq x top / experts positions, not the uniform batch x seq of "
         "`StepContext.uses`, and the selected weights depend on the router's scores")
     output_factor = True
-    assumes = (SPREAD_ROUTING, UNCORRELATED_MEMBERS, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
+    assumes = (UNCORRELATED_MEMBERS, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
 
     def axis_links(self, op):
         # scores (over,), values (over, *d), output (*d)
@@ -230,7 +250,7 @@ class Route(Primitive):
         sums = (product_sum("forward", top, term, op, d, (UNCORRELATED_MEMBERS,)),)
         if op.attrs["normalize"]:
             normaliser = semantics.quantity(NORMALIZER, op, [d.forward[scores]])
-            sums += (Accumulation("normaliser", top, normaliser - d.forward[scores], (SPREAD_ROUTING,)),)
+            sums += (Accumulation("normaliser", top, normaliser - d.forward[scores], spreads(op.inputs[0].dims[0])),)
         if gradient_formed(op, d, 0):
             sums += (backward_sum("score gradient", op.output.size, d),)
             if op.attrs["normalize"]:
@@ -241,10 +261,12 @@ class Route(Primitive):
         # the weights' change splits on member-private values at the init reading (`WEIGHTS`)
         split = op.attrs["member_values"] and (assumptions is None
                                                or assumptions.gradient_scale != GradientScale.TRAINING)
-        # the flip term (`FLIP`) and what it rests on
+        # the flip term (`FLIP`) and what its upper side rests on: its lower side (the crossing, the Gram contrast) is
+        # never read, route_flip being unattained (`Claim.unattained`: its readings read upper_only)
         flips = not op.attrs["selects_all"] and (assumptions is None or not assumptions.held_selection)
-        return (self.assumes + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
-                + ((ROUTE_MARGIN, ROUTE_CROSSING, EXPERT_CONTRAST) if flips else ())
+        return (spreads(op.inputs[0].dims[0]) + self.assumes
+                + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
+                + ((ROUTE_MARGIN,) if flips else ())
                 + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
                 + ((BOUNDARY_AVOIDANCE, RESONANT_BASE_CONSTANTS) if rules.reselects(op) else ())  # free steps re-select
                 + ((ROUTER_MAXIMALITY,) if _trained_router(op) else ())
@@ -545,7 +567,9 @@ def refresh_routed_support(graph: Graph) -> None:
 def support_stated(op: Op) -> tuple[Stated, ...]:
     """What a parameter use carrying a route's selection rests on: the route's balance (its exposure and routed count),
     its members' selection at every step and spread weights."""
-    return (BALANCED_EXPOSURE, ROUTED_SELECTION, SPREAD_ROUTING) if "support_over" in op.attrs else ()
+    if "support_over" not in op.attrs:
+        return ()
+    return (BALANCED_EXPOSURE, ROUTED_SELECTION, *spreads(op.attrs["support_over"]))
 
 
 def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:

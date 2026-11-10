@@ -62,7 +62,10 @@ def routed_grown(active: Expr, blocks: Expr, block_fan_out: Expr, fan_in: Expr) 
 def transposed_gains(fan_out: Expr, fan_in: Expr) -> Expr:
     """The gains of the grown part acting on g, its tested input, with the fans swapped (backward alignment)."""
     gains = OnTestedInput(UpdateGains(fan_out, fan_in, STRUCTURE, BACKWARD_POSITIONS, RANK), BACKWARD_READS_M)
-    return Under((BACKWARD_ALIGNMENT,), gains, fan_out)
+    # Frobenius (claims.LINEAR_BACKWARD_ALIGNED's conjunct): rms(W^T g) <= fan_out rms(W) rms(g) over the fan_out
+    # summed here; in `routed_grown` per block, with the block's own rms (the whole-tensor reading there rests on
+    # PER_BLOCK_ACTION and SPARSE_ALIGNED_SUM). Not a `Scale` of the claim: a coefficient read logs its regime
+    return Under((BACKWARD_ALIGNMENT,), gains, fan_out, upper=fan_out)
 
 
 BACKWARD = Cat(
@@ -203,7 +206,7 @@ class Linear(Primitive):
         rows = _row_law(op).stated if _selects(op) else ()       # the gradient's `read_share`
         if provenance.zero_at_init(op.param):
             return self.assumes + update + rows
-        forward = () if _selects(op) else (VANISHING_Z_DOT,)   # a coherent use's remainder is a CLT reading too
+        forward = (VANISHING_Z_DOT,) if not _selects(op) and input_may_depend_on_weight(op) else ()
         return self.assumes + forward + update + rows
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
@@ -572,6 +575,18 @@ class Linear(Primitive):
     def limit(self, op, model, xs, layer, name):
         f = model.factor(op)
         return model.tape.scale(_product(op, model, xs[0], layer, name, f), f, name)
+
+
+def input_may_depend_on_weight(op) -> bool:
+    """Whether a use's input may depend on its weight at init: the weight is pretrained (not drawn independently of the
+    data), another use of it lies upstream of the input (tied or recurrent), or it is shared by every layer of its block
+    (`Graph.tie_depth`) and the input comes from that block's stream, whose typical layer carries the earlier layers'
+    uses. Otherwise W is independent of x, so the CLT reading of W x at init is exact at every width
+    (`VANISHING_Z_DOT`)."""
+    from . import of
+    p, upstream = op.param, list(Graph.upstream_ops(op.inputs))
+    return (bool(p.pretrained) or any(u.param is not None and u.param.name == p.name for u in upstream)
+            or p.depth_tied and any(of(u).stream_role is not None for u in upstream))
 
 
 def _selects(op) -> bool:

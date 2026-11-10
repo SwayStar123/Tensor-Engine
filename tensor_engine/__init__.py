@@ -34,7 +34,7 @@ _EXPORTS = {
     "solve": ("Derivation", "DerivationError", "ParamResult", "derive", "derive_for"),
     "step_damping": ("Damping", "damping"),
     "frontend": ("trace", "Traced"),
-    "errors": ("FrontendError",),
+    "errors": ("FrontendError", "NoUpperReading"),
     "torch_optim": ("EngineOptimizer",),
     "probes": ("linear_effective_positions", "optimizer_response_fraction"),
     "linting": ("lint",),

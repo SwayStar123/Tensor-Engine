@@ -238,8 +238,8 @@ theorem shortconv_ems {μ : Measure Ω} [IsProbabilityMeasure μ] {B T Ch d K : 
     exacts [integral_nonneg fun _ => sq_nonneg _, le_rfl]
   have hY : ∀ tc, ∫ ω, Y tc ω ^ 2 ∂μ = s N ^ 2 * ∑ j : Fin (K N),
       (if (j : ℕ) ≤ tc.1.2 then e tc.2 tc.1.1 (tc.1.2 - j) else 0) := fun tc => by
-    refine (shortconv_window_identity_holds (K N) (s N) (fun j ω => W N ω tc.2 j) (u tc) (hrow tc.2).1 (hu tc)
-      (hrow tc.2).2.1 (hrow tc.2).2.2 (hind tc.1 tc.2)).1.trans ?_
+    refine (shortconv_window_identity_holds.1 (K N) (s N) (fun j ω => W N ω tc.2 j) (u tc) (hrow tc.2).1 (hu tc)
+      (hrow tc.2).2.1 (hrow tc.2).2.2 (hind tc.1 tc.2)).trans ?_
     congr 1
     refine Finset.sum_congr rfl fun j _ => ?_
     simp only [u, shortconvWindow, e]

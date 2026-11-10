@@ -29,6 +29,35 @@ behind a trained bias. So boundary avoidance stays stated on every route, with t
 -1/2) as evidence on p25's model only; `tests/test_routing.py` executes each counterexample. Also p25's items:
 ROUTE_MARGIN's beta = 1 is an init reading; RESONANT_BASE_CONSTANTS states lr lambda = 1, G4A's resonant contrast and
 the stream collapse (not refused). The exact-copy ranking refusal is `Onset.copied` (#150).
+## 2026-11-10 — Co-leading attained gradient contributions can cancel: 143 more models state non-cancellation
+
+Two attained backward contributions of the same exponent can cancel exactly (h = Wx read as h + (u − h): torch's
+W.grad ≡ 0, though each path is attained). The engine now certifies a summed gradient attained only where one
+contribution is strictly above the rest on every growing axis; otherwise it states `attained part not cancelled`
+(12 → 155 of 195 models, mean 36.51 → 37.24 per model). No coefficient, maximal or safe, moves on the derivation grid.
+Discharging it needs a graph-decidable non-cancellation theorem (P48, open).
+
+## 2026-11-10 — Under muP an assumption's lower side is rarely unneeded: attained and upper-only terms tie
+
+Task 112 estimated about 2.5 fewer stated assumptions per model from reading lower-only assumptions upper-only
+(backward alignment, readout coherence, activation alignment, grown-map attainment). Measured on the 195 models of
+`tools/assumption_reach.py`: the upper sides are unconditional where Lean proves them (Frobenius for a grown part's
+W^T g, the aligned-sum and Cauchy-Schwarz bounds), and in the grid every backward-alignment reading is upper-free in 82
+of 140 models, activation alignment in 50 of 65. But attributing each lower side to its consumers (gradient dominance,
+non-lazy witnesses, attained-change reads, requirement bounds, tight rows; branch `w45-attribution`) discharges one
+model-family pair and reclassifies five as maximal-under (7119 -> 7113 stated): at the muP point the attained term
+almost always ties the upper-only one in exponent, so without the assumption a lower bound rests on non-cancellation,
+and a requirement's bound or a downstream witness reads it. The mechanism pays only once a non-cancellation result
+turns those ties into discharges.
+
+Dominance-aware gradient attainment (`solve.gradient_attainment`) found no gradient on the grid or the corpus that an
+upper-only path strictly dominates, but 12 models (41 parameter uses) where the attained part only ties the rest: their
+non-cancellation was assumed silently and is now stated ("attained part not cancelled", 7109 -> 7119 stated). Reading
+without an assumption gives an assumption-free safe rule (`Derivation.safe_rule`): coefficients move without backward
+alignment in 28 grid cases (Muon / HyperP eps; Adam lr where positions grow), without coefficient-gradient independence
+in 10 (init-scale gradients) and without activation alignment in 10 (`indep_act_beta_half`). The Cauchy-Schwarz upper
+readings hold tensor-wide only under product change moments (one inner product per kept index), now stated where they
+replace a reading.
 
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 

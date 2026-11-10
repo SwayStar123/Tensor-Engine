@@ -325,10 +325,11 @@ def test_the_coherent_energy_factor_reads_its_claim(monkeypatch):
 
 
 def test_the_data_law_is_an_explicit_structural_input():
-    from tensor_engine.assumptions import DataLaw
+    from tensor_engine.assumptions import INDEPENDENT_TOKENS, DataLaw
     law = DataLaw.from_counts([4, 3, 2, 1])
     assert law.tokens == pytest.approx((0.4, 0.3, 0.2, 0.1)) and law.targets == law.tokens
-    (statement,) = law.statements()
+    statement, independence = law.statements()
+    assert independence is INDEPENDENT_TOKENS
     assert "collision probability 0.3" in statement.statement
     assert "uniform" in DataLaw().statements()[0].statement
     assert DataLaw.from_counts([1, 1], [3, 1]).targets == pytest.approx((0.75, 0.25))

@@ -29,7 +29,7 @@ from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, factor, least
 from ..rulelang import (DX, G, K, NOTHING, X, Absent, Attr, Cat, Change, DeviatingAlong, Deviation, FixedSums, Flag, If,
                         Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, Under, Var, activation_gain, aligned_gain,
-                        claim, common_part, present, semantics, str_eq)
+                        claim, common_part, gradient_reading, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
 from .base import (ALL, POSITION_WISE, SCALE, Dependence, OwnGains, PositionMap, Primitive, Sums, backward_sum,
                    derived_factor, gradient_formed, passes, product_sum, rescaled)
@@ -51,6 +51,13 @@ GAIN = Sum(activation_gain(OVER), K)
 # the product's change (claims.MUL_DELTA), summed; its part through the values' change alone
 CHANGE = Sum(present("MUL_DELTA", a=X, da=DX, b=VALUES, db=Change(1)), Ref("gain"))
 VALUES_CHANGE = Sum(present("MUL_DELTA", a=X, b=VALUES, db=Change(1)), Ref("gain"))
+
+
+def weight_gradient(how):
+    """The weights' gradient dw_i = s sum_r g_r x_ir, the values' common part read ``how``
+    (claims.COEFFICIENT_GRADIENT)."""
+    return claim("COEFFICIENT_GRADIENT", grad=G, count=SUMMED, mean=Sum(VALUES, common_part(SUMMED, how)), noise=VALUES,
+                 factor=K)
 
 
 def annihilated(seen):
@@ -126,10 +133,7 @@ class Mix(Primitive):
         # claims.COEFFICIENT_GRADIENT, aligned in training, CLT at init (formula: claims.WEIGHTED_SUM_VJP); values:
         # dx_ir = s w_ik g_kr, exactly (claims.WEIGHTED_SUM_VJP), summed over the targets k: aligned in training,
         # independent terms at init
-        backward=(Under((COEFFICIENT_GRADIENT_INDEPENDENCE,),
-                        claim("COEFFICIENT_GRADIENT", grad=G, count=SUMMED,
-                              mean=Sum(VALUES, common_part(SUMMED, Str("gradient_coherence"))), noise=VALUES, factor=K),
-                        SUMMED),
+        backward=(gradient_reading((COEFFICIENT_GRADIENT_INDEPENDENCE,), weight_gradient, SUMMED),
                   Under((VALUES_GRADIENT_INDEPENDENCE,), Sum(claim("WEIGHTED_SUM_VJP", grad=G, weight=X, factor=K),
                                                              aligned_gain(Var("targets_size"), Str("gradient_coherence"))),
                         Var("targets_size"))))
@@ -221,12 +225,11 @@ class Mix(Primitive):
         cen = copies.centered(self, op, xs, grads, p, factor, a, sym)
         over = {d.name for d in op.attrs["over"]}
         targets = {d.name for d in op.attrs.get("targets", ())}
-        count = semantics.quantity(SUMMED, op)
-        common = rules.gradient_common(count, a)       # backward's reading of the same gradient, under its regime
         for axis in sym.axes[0]:
             grad, dev = (g, sym.devs[1].get(axis)) if axis in over else (sym.centered.get(axis), xs[1])
-            cen[0][axis] = None if grad is None or dev is None else mono_max(
-                COEFFICIENT_GRADIENT.exponent(grad=grad, count=count, mean=dev + common, noise=dev, factor=factor))
+            # the backward rule's own reading (its bound direction, read without its regime) on the centered operands
+            read = grad is not None and dev is not None
+            cen[0][axis] = rules.backward(op, [xs[0], dev], grad, p, factor, a)[0] if read else None
         if not targets and over <= sym.axes[1] and SCALE in sym.invariance:
             found = [cen[0][axis] for axis in over if cen[0][axis] is not None]
             grads[0] = mono_max(found) if found else None

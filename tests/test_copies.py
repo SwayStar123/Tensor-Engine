@@ -5,6 +5,7 @@ from fractions import Fraction
 
 import pytest
 import torch
+from torch import nn
 
 from tensor_engine import Graph, copies, derive_for, solve
 from tensor_engine.calculus import ADAM
@@ -13,6 +14,7 @@ from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.add import Add
 from tensor_engine.primitives.expand import expand_copies
 from tensor_engine.primitives.lerp import Lerp
+from tensor_engine.primitives.mix import mix
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.rules import Channel, ParamScales
@@ -61,6 +63,105 @@ def test_feature_reduction_annihilates_centered_gradient_in_derive_for(monkeypat
     assert derivation.deviation[("copies", "n")] is None
     assert derivation.deviation[("mixed", "n")] == ONE
     assert derivation.grad["mixed"] == Mono.of(width=Fraction(-1, 2))
+
+
+class CopyMix(nn.Module):
+    """Two copies of an embedding v offset by a parameter's rows, mixed by sigmoid weights read off v and normalised."""
+
+    def __init__(self, width: int, n: int = 2, vocab: int = 64):
+        super().__init__()
+        self.n = n
+        self.embed = nn.Embedding(vocab, width)
+        self.offset = nn.Parameter(torch.randn(n, width))
+        self.read = nn.Linear(width, n, bias=False)
+        self.norm = nn.RMSNorm(width)
+
+    def forward(self, idx):
+        v = self.embed(idx)
+        return self.norm(mix(torch.sigmoid(self.read(v)), v.unsqueeze(2).expand(-1, -1, self.n, -1) + self.offset))
+
+
+def _copy_mix_ratio(width: int) -> float:
+    """rms(dw) / (rms(g) rms(delta)) by autograd at values v + delta, v - delta, uniform weights (read = 0, so the
+    mix is v) and a tangent cotangent parallel to delta: the mix weights' gradient read at its two copies' deviation."""
+    generator = torch.Generator().manual_seed(width)
+    model = CopyMix(width)
+    delta = torch.randn(width, generator=generator)
+    with torch.no_grad():
+        model.embed.weight.copy_(torch.randn(model.embed.weight.shape, generator=generator))
+        model.read.weight.zero_()
+        model.offset.copy_(torch.stack([delta, -delta]))
+    seen = {}
+    model.read.register_forward_hook(lambda m, args, out: seen.update(logits=out))
+    model.norm.register_forward_pre_hook(lambda m, args: seen.update(mixed=args[0]))
+    out = model(torch.randint(0, 64, (2, 8), generator=generator))
+    unit = seen["mixed"] / seen["mixed"].norm(dim=-1, keepdim=True)
+    tangent = delta - (delta * unit).sum(-1, keepdim=True) * unit
+    dlogits, g = torch.autograd.grad(out, (seen["logits"], seen["mixed"]), tangent)
+    rms = lambda t: t.square().mean().sqrt().item()     # noqa: E731
+    return rms(dlogits) / (rms(g) * rms(delta))         # dlogits = sigmoid'(0) dw: a constant factor
+
+
+def test_copy_mix_weight_gradient_without_its_independence_takes_the_aligned_gain():
+    """Without coefficient-gradient independence the mix weights' gradient over copies v +- delta read up to a rescaling
+    (`Mix.copy_backward`) is the backward rule's assumption-free upper reading, its gain over rms(g) rms(delta) the
+    width D the executed tangent cotangent parallel to delta attains; the init reading, resting on the assumption,
+    gives sqrt(D)."""
+    from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, Assumptions
+    from tensor_engine.frontend import trace
+    graph = trace(CopyMix, lambda m: (torch.randint(0, 64, (2, 8)),), (32, 64), {"idx": "BT"}).graph
+    (op,) = (o for o in graph.ops if o.kind == "mix")
+    weights, values = op.inputs
+
+    def gain(without):
+        d = derive_for(graph, ADAM, Assumptions(gradient_scale=INIT, without=without))
+        excess = d.grad[weights.name] - d.grad[op.output.name] - d.deviation[(values.name, op.attrs["over"][0].name)]
+        return (COEFFICIENT_GRADIENT_INDEPENDENCE in d.stated), excess.get("width")
+
+    widths = (128, 512, 2048)
+    measured = log_slope(widths, [_copy_mix_ratio(width) for width in widths])
+    stated, reading = gain(())
+    assert stated and reading < measured - Fraction(1, 4)
+    stated, safe = gain((COEFFICIENT_GRADIENT_INDEPENDENCE.name,))
+    assert not stated and float(safe) == pytest.approx(measured, abs=0.05)
+
+
+def _hyper_mixing_ratio(width: int) -> float:
+    """rms of the mixing's source-centered gradient <g_k, X_j - mean X> over rms(g) rms(delta), by autograd through
+    `torch_ops.hyper_update` at streams v +- delta and a cotangent parallel to delta in every stream."""
+    from tensor_engine.torch_ops import hyper_update
+    generator = torch.Generator().manual_seed(width)
+    v, delta = torch.randn(2, width, generator=generator)
+    mixing = torch.rand(2, 2, generator=generator, requires_grad=True)
+    out = hyper_update(torch.stack([v + delta, v - delta]), mixing, torch.rand(2, generator=generator),
+                       torch.randn(width, generator=generator))
+    g = torch.randn(2, 1, generator=generator) * delta
+    (dm,) = torch.autograd.grad(out, mixing, g)
+    rms = lambda t: t.square().mean().sqrt().item()     # noqa: E731
+    return rms(dm - dm.mean(0)) / (rms(g) * rms(delta))
+
+
+def test_hyper_mixing_centered_gradient_without_its_independence_takes_the_aligned_gain():
+    """`HyperResidual.copy_backward`'s mixing gradient centered over the source streams is the backward rule's reading
+    on the streams' deviation: without coefficient-gradient independence its assumption-free upper reading, the gain D
+    the executed cotangent parallel to the deviation attains; the init reading resting on the assumption gives
+    sqrt(D)."""
+    from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, Assumptions
+    op = next(o for o in conformance_graph().ops if o.kind == "hyper_residual")
+    axis = op.inputs[0].dims[0].name
+    axes = (frozenset({axis}),) * 3 + (frozenset(),)
+    sym = copies.OpSymmetry(axes, ({axis: ONE}, {axis: None}, {axis: None}, {}), frozenset({axis}), {axis: ONE}, ONE,
+                            {axis: ONE}, {}, frozenset())
+
+    def gain(without):
+        a = Assumptions(gradient_scale=INIT, without=without)
+        _, centered = PRIMITIVES["hyper_residual"].copy_backward(op, [ONE] * 4, ONE, None, ONE, a, {}, sym)
+        return centered[1][axis].get("width")
+
+    widths = (128, 512, 2048)
+    measured = log_slope(widths, [_hyper_mixing_ratio(width) for width in widths])
+    assert gain(()) < measured - Fraction(1, 4)
+    assert float(gain((COEFFICIENT_GRADIENT_INDEPENDENCE.name,))) == pytest.approx(measured, abs=0.05)
 
 
 WIDTHS = (16, 32, 64, 128, 256)
@@ -470,8 +571,8 @@ def test_stream_change_nonconvergence_is_reported(monkeypatch):
 def test_centered_backward_nonconvergence_is_reported(monkeypatch):
     graph = conformance_graph()
     stream_output = next(op.output for op in graph.ops if solve._in_stream(op))
-    grad = {op.output: None for op in graph.ops}
-    centered = {(stream_output, "copies"): ONE}
+    grad = {op.output: (None,) for op in graph.ops}           # one lane (`_backward_sweep` without a split)
+    centered = {(stream_output, "copies"): (ONE,)}
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
     monkeypatch.setattr(solve, "_backward_sweep", lambda *args: (grad, centered))
     ctx = solve._EvalContext(graph, solve.Assumptions(), {})

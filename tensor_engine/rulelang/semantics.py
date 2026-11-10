@@ -10,9 +10,10 @@ from typing import Any, Callable
 
 from .. import claims as claims_package
 from .. import rules
-from ..claims.core import effect_regimes, gradient_of, held_regimes, log_regimes, read_under
-from ..errors import DerivationError
-from ..exponents import ONE
+from ..claims.core import (direction_active, effect_regimes, gradient_of, growing, held_regimes, log_regimes,
+                           read_side, read_under, read_upper, reading_at, reading_without, unlogged, unmarked)
+from ..errors import DerivationError, NoUpperReading
+from ..exponents import ONE, Envelope, Mono, mono_max
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
                EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
                OnCopies, OnTestedInput, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
@@ -55,6 +56,8 @@ class _Env:
     bound: dict = field(default_factory=dict)
     held: dict = field(default_factory=dict)        # the regimes each bound value's reading read (`_eval_Let`)
     item: int | None = None     # the input an `Each` is at
+    # the assumptions read without (`Assumptions.without`); none outside a rule (an op's quantities, its declarations)
+    without: Callable = frozenset
 
     @property
     def a(self):
@@ -102,9 +105,17 @@ def _claim_combinations(node: Claim, env) -> tuple:
 def _claim(node: Claim, env) -> list:
     c, combos = _claim_combinations(node, env)
     out = []
-    for combo in combos:
-        out += rules._present(c, **combo) if node.present else c.exponent(**combo)
+    with _without(c, env):
+        for combo in combos:
+            out += rules._present(c, **combo) if node.present else c.exponent(**combo)
     return out
+
+
+def _without(c, env):
+    """The regimes the claim ``c`` is read without (`Assumptions.without`, `claims.core.reading_without`)."""
+    if c.regime is None or c.regime.name not in env.without():
+        return contextlib.nullcontext()
+    return reading_without(frozenset(env.without()))
 
 
 def _components(e: Expr, env) -> list[tuple[int, list]]:
@@ -116,7 +127,8 @@ def _components(e: Expr, env) -> list[tuple[int, list]]:
     if c.counts:
         raise ValueError(f"claim {c.name}: an Acting reads each term as a single-term claim, which would drop its "
                          "crossovers (it declares counts)")
-    return [(i, rules._present_terms(c, (i,), **combo)) for combo in combos for i in range(len(c.terms))]
+    with _without(c, env):
+        return [(i, rules._present_terms(c, (i,), **combo)) for combo in combos for i in range(len(c.terms))]
 
 
 def _effect(evaluator):
@@ -427,8 +439,49 @@ def _eval_Under(node, env) -> list:
     if node.over is not None:
         with _unrecorded():
             count = _one(evaluate(node.over, env), "summed count")
+    if node.upper is None:
+        _premises(node.stated, count, env)
+        return evaluate(node.e, env)
+    # read without: the upper bound whatever the count, so a graph and its single-axis restriction read alike (``e``
+    # can differ from it even where the count is fixed): never shown attained, so an unattained reading
+    if named := _named(node.stated, None, env):
+        _premises(node.upper_rests_on, None, env)       # the upper replaces the reading: its premises are stated
+        return read_upper(tuple(r for r in node.stated if r.name in named), evaluate(node.upper, env))
     read_under(*node.stated, over=count)
-    return evaluate(node.e, env)
+    terms = evaluate(node.e, env)
+    if not direction_active():
+        return terms
+    with unlogged(comparison=True), _unrecorded():
+        upper = evaluate(node.upper, env)
+        upper_free = _at_most(upper, [unmarked(t) for t in terms])      # a nested mark is no part of the comparison
+    # the base rule still states the regime: the upper's premises only log a side, whatever the contracted count (they
+    # are about the kept axes)
+    if upper_free:
+        read_side(node.upper_rests_on, [], None, False)
+    return read_side(node.stated, terms, count, upper_free)
+
+
+def _named(stated: tuple, count, env) -> list[str]:
+    """The names of ``stated`` the rules are read without (`Assumptions.without`), where ``count`` grows."""
+    return sorted({r.name for r in stated} & set(env.without())) if growing(count) else []
+
+
+def _premises(stated: tuple, count, env) -> None:
+    """Read ``stated``, which no reading bounds without: logged with both sides, refused without one of them."""
+    if named := _named(stated, count, env):
+        raise NoUpperReading(f"{env.op.kind} {env.op.output.name}: no reading without {', '.join(named)}")
+    read_under(*stated, over=count)
+    read_side(tuple(stated), [], count, False)
+
+
+def _at_most(upper: list, terms: list) -> bool:
+    """Whether the max of ``upper`` is at most that of ``terms`` on every ray: exactly for scales, by a constant
+    difference for `Affine` terms (else not shown: False)."""
+    if not upper:
+        return True
+    if all(isinstance(t, (Mono, Envelope)) for t in upper + terms):
+        return bool(terms) and mono_max(upper).le(mono_max(terms))
+    return all(any(rules.below_by_constant(u, t) for t in terms) for u in upper)
 
 
 def _update_gains_args(node, env) -> tuple:
@@ -447,10 +500,11 @@ def _eval_OnTestedInput(node, env) -> list:
             fan_in = _one(evaluate(node.fan_in, env), "fan_in")
             positions = ONE if node.positions is None else _one(evaluate(node.positions, env), "positions")
         routed = node.routed is not None and holds(node.routed, env)
-        read_under(*rules.tested_use_stated(rules.param_structure(env.op, env.a), positions, fan_in, routed))
+        _premises(rules.tested_use_stated(rules.param_structure(env.op, env.a), positions, fan_in, routed), None, env)
         return evaluate(node.e, env)
     fan_in, fan_out, how, positions, rank = _update_gains_args(node.e, env)
-    read_under(*rules.tested_use_stated(how, positions, fan_in, node.routed is not None and holds(node.routed, env)))
+    _premises(rules.tested_use_stated(how, positions, fan_in, node.routed is not None and holds(node.routed, env)),
+              None, env)
     return rules.update_gains(fan_in, fan_out, how, positions, rank, node.e.part)
 
 
@@ -586,8 +640,9 @@ def regime_reads(rs: RuleSet, op) -> tuple:
     p = None if op.param is None else rules.ParamScales(ONE, ONE, ONE)
     env = _Env(rs, "forward", op, [ONE] * len(op.inputs), [], None, p, recorder, lambda: recorder.assumptions,
                lambda: recorder.factor(op))
-    for effect in effects:
-        evaluate(effect, env)
+    with unlogged():        # a declaration on unit scales, not a reading the derivation rests on
+        for effect in effects:
+            evaluate(effect, env)
     marked = [(n, (_regime_input(n, op), n.what)) for n in walk(rs.forward) if isinstance(n, Regime)]
     divisors = {key for n, key in marked if n.divisor}
     desiderata = {key for n, key in marked if n.desideratum}
@@ -596,27 +651,39 @@ def regime_reads(rs: RuleSet, op) -> tuple:
 
 
 def forward(rs: RuleSet, op, xs: list, p, ctx) -> list:
-    env = _Env(rs, "forward", op, xs, [], None, p, ctx, lambda: ctx.assumptions, lambda: ctx.factor(op))
-    return evaluate(rs.forward, env)
+    env = _Env(rs, "forward", op, xs, [], None, p, ctx, lambda: ctx.assumptions, lambda: ctx.factor(op),
+               without=lambda: ctx.assumptions.without)
+    with _sited(env):
+        return evaluate(rs.forward, env)
 
 
 def delta(rs: RuleSet, op, xs: list, dxs: list, p, ctx) -> list:
-    env = _Env(rs, "delta", op, xs, dxs, None, p, ctx, lambda: ctx.assumptions, lambda: ctx.factor(op))
-    return evaluate(rs.delta, env)
+    env = _Env(rs, "delta", op, xs, dxs, None, p, ctx, lambda: ctx.assumptions, lambda: ctx.factor(op),
+               without=lambda: ctx.assumptions.without)
+    with _sited(env):
+        return evaluate(rs.delta, env)
 
 
 def backward(rs: RuleSet, op, xs: list, g, p, factor, a) -> list:
-    env = _Env(rs, "backward", op, xs, [], g, p, None, lambda: a, lambda: factor)
+    env = _Env(rs, "backward", op, xs, [], g, p, None, lambda: a, lambda: factor, without=lambda: a.without)
     each = isinstance(rs.backward, Each)
     out = []
-    for i in _items(0, env) if each else range(len(rs.backward)):
-        with gradient_of(i):        # the readings of input i's gradient
-            out.append(_max(evaluate(rs.backward.body if each else rs.backward[i], env)))
+    with _sited(env):
+        for i in _items(0, env) if each else range(len(rs.backward)):
+            with gradient_of(i):        # the readings of input i's gradient
+                out.append(_max(evaluate(rs.backward.body if each else rs.backward[i], env)))
     return out
 
 
 def param_activation(rs: RuleSet, op, xs: list, a, factor=ONE):
     if rs.param_activation is None:
         raise NotImplementedError(f"{op.kind} has no parameter")
-    env = _Env(rs, "param_activation", op, xs, [], None, None, None, lambda: a, lambda: factor)
-    return _one(evaluate(rs.param_activation, env), "param_activation")
+    env = _Env(rs, "param_activation", op, xs, [], None, None, None, lambda: a, lambda: factor,
+               without=lambda: a.without)
+    with _sited(env):
+        return _one(evaluate(rs.param_activation, env), "param_activation")
+
+
+def _sited(env):
+    """The site of ``env``'s readings in an open `bound_sides` block (`claims.core.reading_at`)."""
+    return reading_at(env.op.output.name, env.direction) if direction_active() else contextlib.nullcontext()

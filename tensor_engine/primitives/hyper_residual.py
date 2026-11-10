@@ -6,11 +6,11 @@ from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOME
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Graph, Tensor, total_size
+from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, factor, least
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong,
                         Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
-                        Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
+                        Under, Var, activation_gain, claim, common_part, gradient_reading, present, present_, str_eq)
 from ..rulelang import semantics
 from .base import (ALL, IDENTICAL_PART, POSITION_WISE, Accumulation, Dependence, DepthShare, OwnGains, Primitive, Sums,
                    backward_sum, gradient_formed, identical_share, mix, passes, rescaled, stream_depth_sums, same_axes)
@@ -81,9 +81,12 @@ DEPTH_BOUND = If(Flag("depth_tied"),
 
 
 def coefficient_gradient(operand, factor):
-    return Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), MaxOf(claim(
-        "COEFFICIENT_GRADIENT", grad=G, count=FEATURES, mean=Sum(operand, GRADIENT_MEAN), noise=operand,
-        factor=factor)), FEATURES)
+    """A coefficient's gradient over the stream's features (claims.COEFFICIENT_GRADIENT)."""
+    def read(mean):
+        return MaxOf(claim("COEFFICIENT_GRADIENT", grad=G, count=FEATURES, mean=Sum(operand, mean), noise=operand,
+                           factor=factor))
+    return gradient_reading((COEFFICIENT_GRADIENT_INDEPENDENCE,), read, FEATURES, GRADIENT_MEAN,
+                            common_part(FEATURES, "aligned"))
 
 
 class HyperResidual(Primitive):
@@ -278,15 +281,12 @@ class HyperResidual(Primitive):
         if axis not in sym.out_axes:
             return grads, cen
         c, dev = sym.centered[axis], sym.devs[0][axis]
-        count = total_size(op.inputs[0].dims[1:])
-        common = rules.gradient_common(count, a)       # backward's reading of the same gradients, under its regime
         cen[0][axis] = grads[0]
+        # the backward rule's own readings (their bound direction, read without their regime) on the centered operands
         if axis in sym.axes[1]:
-            cen[1][axis] = None if dev is None else mono_max(
-                COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=dev + common, noise=dev, factor=ONE))
+            cen[1][axis] = None if dev is None else rules.backward(op, [dev, *xs[1:]], g, p, factor, a)[1]
         if axis in sym.axes[2]:
-            cen[2][axis] = None if c is None else mono_max(
-                COEFFICIENT_GRADIENT.exponent(grad=c, count=count, mean=xs[3] + common, noise=xs[3], factor=factor))
+            cen[2][axis] = None if c is None else rules.backward(op, xs, c, p, factor, a)[2]
         return grads, cen
 
     # ----- structure -----------------------------------------------------------------------------------------------

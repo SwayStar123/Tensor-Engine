@@ -229,39 +229,26 @@ def stream_depth_tied(op, assumptions) -> bool:
     return assumptions.depth_tied is not None and op.output.name in assumptions.depth_tied
 
 
+def below_by_constant(a, b) -> bool:
+    """Whether ``a`` is at most ``b`` on every ray, through their difference: scales or `Affine` terms in any mix, an
+    `Affine` difference shown only when constant (the same unknowns in each; else False)."""
+    diff = b - a
+    if isinstance(diff, Affine):
+        if diff.coeffs:
+            return False
+        diff = diff.const
+    return ONE.le(diff)
+
+
 def _prune(terms: list) -> list:
-    """Drop terms another term dominates on every ray (of two equal ones, the first is kept).
-
-    Terms are compared through their difference, so this also works on `Affine` terms that differ by a
-    constant (the same unknowns in each)."""
-    def le(a, b) -> bool:
-        diff = b - a
-        if isinstance(diff, Affine):
-            if diff.coeffs:
-                return False
-            diff = diff.const
-        return ONE.le(diff)
-
+    """Drop terms another term dominates on every ray (`below_by_constant`; of two equal ones, the first is kept)."""
     kept = []
     for i, t in enumerate(terms):
-        if any(le(t, u) and (j < i or not le(u, t)) for j, u in enumerate(terms) if j != i):
+        if any(below_by_constant(t, u) and (j < i or not below_by_constant(u, t))
+               for j, u in enumerate(terms) if j != i):
             continue
         kept.append(t)
     return kept
-
-
-def gradient_common(count: Mono, a: Assumptions, init: Coherence | str = Coherence.INDEPENDENT) -> Mono:
-    """-K_eff/2, the relative size of the common part of the terms a gradient sums over ``count`` coordinates
-    (`sum_gains`): aligned once training correlates them, ``init`` at init (the reading's gradient-independence
-    regime)."""
-    count = _effective_count(count, Coherence.ALIGNED if a.gradient_scale == GradientScale.TRAINING else init)
-    return _common_size(count)
-
-
-@constant_read
-def _common_size(effective: Mono) -> Mono:
-    """K_eff^-1/2: claims.EQUICORRELATED_SUM's first term's `effective` coefficient."""
-    return effective * EQUICORRELATED_SUM.coef(0, "effective")
 
 
 def aligned_gain(size: Mono, how: Coherence | str) -> Mono:
