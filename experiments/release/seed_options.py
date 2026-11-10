@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 from .arms import predicted
 from tensor_engine.validate import fit as slope_fit
 from .coord import (ARCHS, ARMS, DECAY, ERROR_RATE, SLOPE_TOLERANCE, _config, criteria, fit_passes, judge_at,
-                    law_arguments, low_side, n_row_tests, pilot_seeds, slope_check, test_level)
+                    law_arguments, low_side, n_row_tests, pilot_seeds, selector_seeds, slope_check, test_level)
 from .seeds import (CAP, CONFIDENCE, POWER, conformance_count, decay_bound, decayed, estimate, expected_count, in_null,
                     margin_power, pilot_size, record, region_gamma, seed_count)
 
@@ -60,9 +60,9 @@ def option(rows, conformance, split, noise):
     if conformance is not None:
         record = {**conformance, "checks": [{**c, "se": c["se"] * math.sqrt(noise)} for c in conformance["checks"]]}
         check_level = level if split == 1.0 else (1 - split) * whole / tests
-        found["conformance"] = conformance_count(record, check_level)[0]
+        found["conformance"] = conformance_count(record, check_level, region_gamma(scaled, CONFIDENCE, True))[0]
         found["conformance_plug_in"] = conformance_count(record, check_level, None)[0]
-    count, effects = seed_count(scaled, level)
+    count, effects = seed_count(scaled, level, conformance=conformance is not None)
     if count is None:
         return {**found, "count": None, "reasons": effects}
     n = count["n"]
@@ -210,6 +210,13 @@ def coverage(rows, tests, pilot, pilots, rng, reps=2000, cap=CAP):
     return found
 
 
+def selector_run(pilot):
+    """Whether ``pilot`` is a selector run: kind "selector", or kind "pilot" at `coord.selector_seeds` (the CPU pilots
+    that registered PILOT_SIZES ran as pilots in that range before `coord.py --selector` existed)."""
+    seeds = list(selector_seeds(len(pilot["widths"])))
+    return pilot["seeds"] == seeds and pilot.get("kind") in ("selector", "pilot")
+
+
 def print_pilot_size(pilot, rows, conformance, out):
     """`seeds.pilot_size` of the pilot's ``rows`` at the registered level (their tests and ``conformance``'s), from
     `coord.pilot_seeds`' size (its planning reading, `seeds.at_pilot`), with ``sampled``: the count at that size read
@@ -218,8 +225,9 @@ def print_pilot_size(pilot, rows, conformance, out):
     level = test_level(n_row_tests(rows) + (0 if conformance is None else conformance["tests"]))
     judge_at(rows, level)
     start = len(pilot_seeds(len(pilot["widths"])))
-    found = pilot_size(rows, level, start)
-    sampled = found and expected_count(rows, level, found["n"], planned=False)
+    shared = conformance is not None
+    found = pilot_size(rows, level, start, shared)
+    sampled = found and expected_count(rows, level, found["n"], planned=False, conformance=shared)
     sampled = sampled and (sampled[0] and sampled[0]["n"], None if sampled[0] else sampled[1])
     out.write_text(json.dumps({"level": level, "pilot_seeds": len(pilot["seeds"]), "start": start, **(found or {}),
                                "sampled": sampled}, indent=1) + "\n")
@@ -229,7 +237,8 @@ def print_pilot_size(pilot, rows, conformance, out):
         return 1
     n, count = found["n"], found["count"]
     print(f"{name}: pilot {n} seeds, count {count['n']}, total {n + count['n']}; every region resolved from "
-          f"{found['first']} seeds")
+          f"{found['first']} seeds with probability >= {found['resolution']:.3f} under the plan (a union over the "
+          "fits, `seeds.resolution`)")
     print("  totals on the grid: " + ", ".join(f"{m}: {found['totals'][m]}" for m in found["grid"]))
     print("  totals refined: " + ", ".join(f"{m}: {t}" for m, t in found["totals"].items() if m not in found["grid"]))
     print(f"  at {n} seeds read at the seeds' own means (the gate's bound, were they reproduced): count {sampled[0]}"
@@ -277,6 +286,9 @@ def main():
             print(f"  e.g. {reason}")
         return 0
     pilot = json.loads(args.pilot.read_text())
+    if args.pilot_size and not selector_run(pilot):
+        parser.error(f"{args.pilot} is not a selector run (`coord.py --selector`, seeds from SELECTOR_FIRST_SEED): "
+                     f"{pilot.get('kind')}, seeds from {pilot['seeds'][:1]}")
     rows = rejudge(pilot, args.arms.split(","))
     conformance = (json.loads(args.conformance_from.read_text()) if args.conformance_from else pilot)["conformance"]
     if args.pilot_size:

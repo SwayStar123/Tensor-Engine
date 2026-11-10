@@ -589,8 +589,9 @@ def test_main_writes_the_conformance_count_and_prints_the_worst_checks(tmp_path,
     record = _record(checks, fits=coord.n_row_tests(rows))
     code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows, conformance=record))
     level = coord.test_level(coord.n_row_tests(rows) + n_tests(checks))    # one family: rows' tests and checks together
-    expected = seeds.conformance_count(record, level)[0]
-    assert code == 0 and count["conformance_seeds"] == expected and count["seeds"] == seeds.seed_count(rows, level)[0]["n"]
+    expected = seeds.conformance_count(record, level, seeds.region_gamma(rows, seeds.CONFIDENCE, True))[0]
+    assert code == 0 and count["conformance_seeds"] == expected
+    assert count["seeds"] == seeds.seed_count(rows, level, conformance=True)[0]["n"]
     assert [c["name"] for c in count["conformance"]] == ["easy", "hard"]
     out = capsys.readouterr().out
     assert f"module_conformance seed count {expected}" in out
@@ -636,13 +637,14 @@ def test_seed_options_registered_split_is_seed_count_and_its_levels_split_the_fa
     found = seed_options.option(rows, conformance, 1.0, 1.0)
     level = coord.test_level(row_tests + conformance["tests"])
     assert found["level"] == level
-    assert found["count"] == seeds.seed_count(rows, level)[0]
-    assert found["conformance"] == seeds.conformance_count(conformance, level)[0]
+    assert found["count"] == seeds.seed_count(rows, level, conformance=True)[0]
+    gamma = seeds.region_gamma(rows, seeds.CONFIDENCE, True)     # the rows' regions and conformance's share 1 − 0.95
+    assert found["conformance"] == seeds.conformance_count(conformance, level, gamma)[0]
     whole = coord.ERROR_RATE / len(coord.ARCHS)
     split = seed_options.option(rows, conformance, 0.9, 1.0)
     assert split["level"] == pytest.approx(0.9 * whole / row_tests)
     assert split["count"]["n"] < found["count"]["n"]    # a larger low-side level: fewer seeds
-    assert split["conformance"] == seeds.conformance_count(conformance, 0.1 * whole / conformance["tests"])[0]
+    assert split["conformance"] == seeds.conformance_count(conformance, 0.1 * whole / conformance["tests"], gamma)[0]
 
 
 def test_seed_options_noise_factor_scales_the_count_like_the_information():
@@ -812,19 +814,34 @@ def test_the_pilot_size_minimises_pilot_plus_count():
     assert not set(found["totals"]) <= set(found["grid"])     # the integer search refined the grid
 
 
-def test_the_pilot_size_skips_the_sizes_leaving_a_region_unresolved():
-    """`seeds.pilot_size` scans from the size the unresolved row names under its planning reading (`seeds.at_pilot`
-    at the pilot's own size; one seed short it is still unresolved, as in
-    `test_a_row_unresolved_at_the_small_pilot_is_resolved_by_the_pilot_size_it_names`): no smaller size is evaluated,
-    and the minimiser has a count."""
+def test_the_pilot_size_starts_where_the_confidence_pilot_resolves_every_region_with_probability_power():
+    """`seeds.pilot_size` scans from the smallest size whose confidence pilot resolves every region with probability
+    at least POWER under the plan (`seeds.resolution`); one seed short it does not. That size is past the one the
+    plan's own estimates name (they resolve it only about half the time there), no smaller size is evaluated, and the
+    minimiser has a count. The probability is a lower bound: 200 simulated confidence pilots of that size, Gaussian at
+    the plan (the law curve, the selector's covariance), resolve at least that often less two binomial standard
+    errors."""
     rows = _unresolved()
-    (reason,) = _count(seeds.at_pilot(rows, len(rows[0]["rms"]["100"])), seeds.CONFIDENCE)[1]
-    needed = int(reason.rsplit("a pilot of ", 1)[1].split()[0])
+    small = len(rows[0]["rms"]["100"])
+    (reason,) = _count(seeds.at_pilot(rows, small), seeds.CONFIDENCE)[1]
+    named = int(reason.rsplit("a pilot of ", 1)[1].split()[0])
     level = coord.test_level(coord.n_row_tests(rows))
-    found = seeds.pilot_size(rows, level, len(rows[0]["rms"]["100"]))
-    assert found["first"] == needed == found["grid"][0] == min(found["totals"])
+    found = seeds.pilot_size(rows, level, small)
+    first = found["first"]
+    assert found["resolution"] == seeds.resolution(rows, first) >= coord.POWER > seeds.resolution(rows, first - 1)
+    assert first > named and first == found["grid"][0] == min(found["totals"])
     assert found["totals"][found["n"]] == found["n"] + found["count"]["n"] == min(
         t for t in found["totals"].values() if t is not None)
+    fit = rows[0]["low_side"][0]
+    curve = np.asarray(fit["curve"])
+    cov = np.cov(np.asarray(fit["samples"]), rowvar=False)
+    rng = np.random.default_rng(3)
+    trials = 200
+    resolved = sum(not seeds.bounded_effects(coord.judge(
+        [_row("x", np.sqrt(rng.multivariate_normal(curve, cov, first)).tolist()) | {"slope": None}], 0))[2]
+        for _ in range(trials))
+    p = found["resolution"]
+    assert resolved / trials >= p - 2 * math.sqrt(p * (1 - p) / trials), (resolved, p)
 
 
 def test_an_effect_whose_lower_bound_is_not_positive_gives_no_bound():
@@ -1134,8 +1151,8 @@ def test_the_count_bound_covers_an_exact_law_truth(off):
     correlated noise, m on the law a + b / r or (``off``) off it along the decayed annihilator, so the decay model's
     λ (of Bᵀ diag(d) y) is (1 − off)² that of its law curve. Over 400 pilots of 20 seeds the count reaches the count
     the truth needs in at least CONFIDENCE less two binomial standard errors of them (no count counts as covered: it
-    claims nothing). A bound reading λ off the pilot's law curve (the decay model at the curve, not at the mean) covers
-    the truth off its law in none."""
+    claims nothing). A bound reading λ off the pilot's law curve (the decay model at the curve, not at the mean: the
+    planning reading, `seeds.at_pilot`) covers the truth off its law in none."""
     r = np.asarray(DECAY_RATIOS)
     terms = np.stack([r ** 0, 1 / r], axis=1)
     basis = np.linalg.qr(terms, mode="complete")[0][:, 2:]
@@ -1155,12 +1172,16 @@ def test_the_count_bound_covers_an_exact_law_truth(off):
                    stats.ncf.sf(crit, 2, n - 2, n * lam)) >= coord.POWER
 
     needed = next(n for n in itertools.count(3) if powered(n))
-    pilots, covered, counted = 400, 0, 0
+    pilots, covered, counted, curve = 400, 0, 0, 0
     for rows in _exact_law_pilots(np.random.default_rng(1), pilots, 20, mean, cov):
         found = seeds.seed_count(rows, level)[0]
         counted += found is not None
         covered += found is None or found["n"] >= needed
+        if off:
+            planned = seeds.seed_count(seeds.at_pilot(rows, 20), level)[0]
+            curve += planned is None or planned["n"] >= needed
     assert counted >= pilots / 3 and covered / pilots >= _coverage_floor(pilots), (needed, counted, covered)
+    assert curve == 0 or not off, curve
 
 
 def test_the_count_bound_covers_a_mixed_truth():
@@ -1168,7 +1189,8 @@ def test_the_count_bound_covers_a_mixed_truth():
     β ≤ 4), 1 % correlated noise; over 400 pilots of 12 seeds, the gate's power at each pilot's count, computed from
     the truth (the t-test's noncentral t, and `seeds.directional_power` at the true gaps of the functionals the pilot
     recorded, `_true_gaps`), reaches POWER in at least CONFIDENCE less two binomial standard errors of them (no count
-    counts as covered); most pilots give one."""
+    counts as covered; a decay left unpowered only where the truth's decayed mean lies in K, `seeds.in_null`); most
+    pilots give one."""
     r = np.asarray(DECAY_RATIOS)
     mean = 1 + 1 / r + 1 / r ** 2
     cov = 0.01 ** 2 * CORRELATION * np.outer(mean, mean)
@@ -1177,6 +1199,8 @@ def test_the_count_bound_covers_a_mixed_truth():
     theta = alpha @ mean / math.sqrt(alpha @ cov @ alpha)
     level = coord.test_level(1)
     rng = np.random.default_rng(2)
+    truth = coord.low_side(0, 2, [0.5, 1.0], DECAY_RATIOS, np.sqrt(rng.multivariate_normal(mean, cov, 50)), _mix(4.0))
+    inside = seeds.in_null(seeds.decayed(truth | {"curve": mean.tolist(), "sigma": cov.tolist()}))     # v = r^0
     pilots, covered, counted = 400, 0, 0
     for _ in range(pilots):
         ys = rng.multivariate_normal(mean, cov, 12)
@@ -1189,6 +1213,8 @@ def test_the_count_bound_covers_a_mixed_truth():
         counted += 1
         n, (effect,) = found["n"], effects
         power = stats.nct.sf(stats.t.isf(level, n - 1), n - 1, math.sqrt(n) * theta)
+        if effect["decay_unpowered"] and not inside:
+            continue
         if not effect["decay_unpowered"]:
             gaps = _true_gaps(effect["recorded"], d * mean, np.diag(d) @ cov @ np.diag(d))
             power = min(power, seeds.directional_power(gaps, n, level))

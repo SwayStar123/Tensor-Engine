@@ -825,7 +825,7 @@ def test_coord_reads_a_row_without_a_mix_to_first_order():
     ys = np.array([row["rms"][str(w)] for w in LLAMA_WIDTHS]).T ** 2
     z = ys @ coord.lack_of_fit_basis(fit["exponents"], fit["ratios"], np.ones(len(LLAMA_WIDTHS)))     # v = r^0
     centre = z.mean(axis=0)
-    assert "mix" not in fit and fit["D2_reading"] == "Hotelling's T²"
+    assert "mix" not in fit and fit["D2_reading"] == "Hotelling's T², exact"
     assert fit["p"] == len(LLAMA_WIDTHS) - 2
     assert fit["D2"] == pytest.approx(len(z) * centre @ np.linalg.solve(np.cov(z, rowvar=False), centre), rel=1e-9)
     assert "normaliser" not in fit and np.asarray(fit["map"]) == pytest.approx(coord.lack_of_fit_basis(
@@ -1373,9 +1373,9 @@ def test_certified_threshold_is_at_least_the_exact_quantile(level, seeds):
 
 
 def test_coord_exact_law_rejects_on_its_exact_hotelling_statistic():
-    """An exact law's float T² past the threshold is decided again in exact rationals (`coord.exact_hotelling`, against
-    `coord.certified_threshold`): RMS ~ n^-0.3 against RMS^2 = a + b / n at Llama's widths, 10 seeds, rejects with the
-    exact statistic, which matches the float one; a law that holds stays on the float accept path."""
+    """An exact law is decided by its exact statistic (`coord.exact_hotelling`, against `coord.certified_threshold`):
+    RMS ~ n^-0.3 against RMS^2 = a + b / n at Llama's widths, 10 seeds, rejects with the exact statistic, which matches
+    the float one; a law that holds is accepted on the same exact statistic."""
     ratios = np.asarray(_ratios("llama"))
     rng = np.random.default_rng(9)
     noise = 1 + NOISE * rng.standard_normal((10, len(ratios)))
@@ -1385,7 +1385,7 @@ def test_coord_exact_law_rejects_on_its_exact_hotelling_statistic():
     assert found["D2_rejects"] and found["D2_reading"] == "Hotelling's T², exact"
     assert found["D2"] == pytest.approx(statistic, rel=1e-9) == float(coord.exact_hotelling(fit))
     held = coord.lack_of_fit(coord.low_side(0.0, 2, [0.5], ratios.tolist(), np.sqrt(0.1 + 0.1 / ratios) * noise), 0.05)
-    assert not held["D2_rejects"] and held["D2_reading"] == "Hotelling's T²"
+    assert not held["D2_rejects"] and held["D2_reading"] == "Hotelling's T², exact"
 
 
 @EACH_MODEL
@@ -2085,8 +2085,8 @@ def _constant_null_fit(seed, shift=0.0, seeds=200):
 
 def test_exact_hotelling_rejects_a_null_whose_noise_is_below_the_float_annihilators_error_at_its_level():
     """A constant mean is in span(1, 1/r) exactly; at noise 2⁻⁵² and 200 seeds the float QR annihilator's error
-    (Mᵀ1 ≠ 0) gave noncentrality ~90, rejecting every draw. The GLS statistic needs no annihilator: over 40 draws it
-    rejects at most 6 times at level 0.05 (P(Bin(40, 0.05) ≥ 7) < 0.007)."""
+    (Mᵀ1 ≠ 0) gave noncentrality ~90, rejecting every draw. The exact annihilator's statistic (`coord.exact_hotelling`)
+    does not drift: over 40 draws it rejects at most 6 times at level 0.05 (P(Bin(40, 0.05) ≥ 7) < 0.007)."""
     found = [coord.lack_of_fit(_constant_null_fit(seed), 0.05) for seed in range(40)]
     assert sum(f["D2_rejects"] for f in found) <= 6, [f["D2"] for f in found]
 
