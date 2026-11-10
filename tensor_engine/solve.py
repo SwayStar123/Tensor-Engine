@@ -70,6 +70,7 @@ from . import copies, crossover, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
 from .primitives.base import unknown_value
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
+from .roles import refresh_tied_reads
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
@@ -2955,6 +2956,7 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
     """`_derive_with` with `Assumptions.propagation` derived when it is None: each derivation fixes the shares the next one
     is solved with (`_derived_propagation`, from ``start``)."""
     refresh_routed_support(graph)
+    refresh_tied_reads(graph)
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
     # the frozen weights' pretraining derivations, which no share changes: derived once, by their own `derive` (which
@@ -3246,8 +3248,8 @@ def _at_returned_rules(graph: Graph, d: Derivation, refuse: bool = False) -> Der
             f"than the returned rule on the whole cone; {PRODUCT_KEPT}" for label in d.coupled]
         d.coupled = {}
         return d
-    for name in ("params", "forward", "delta", "own", "grad", "noise", "issues", "unsound", "crossovers", "scales",
-                 "evaluated_factors"):
+    for name in ("params", "forward", "delta", "own", "attained_delta", "unattained_delta", "attained_own", "grad",
+                 "noise", "issues", "unsound", "crossovers", "scales", "evaluated_factors"):
         setattr(d, name, getattr(returned, name))
     d.stated += tuple(s for s in crossover.stated(c for cs in returned.crossovers.values() for c in cs)
                       if s not in d.stated)
@@ -4405,6 +4407,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     An evaluation whose fixed points are not reached is refused (`Unsettled`); ``unsettled`` returns it as a diagnostic
     (`Derivation.unsettled`, its rows the last iterate's: no prediction).
     """
+    refresh_tied_reads(graph)
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
     _check_averages(graph, assumptions)

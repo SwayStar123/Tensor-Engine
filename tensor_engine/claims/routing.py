@@ -32,7 +32,7 @@ ROUTE_NORMALIZER = Claim(
                "sqrt(softplus) of O(1) logits): the normaliser S = sum_j s_j lies in [k a, k b]; the normalised "
                "weights w_j = s_j / S sum to 1 exactly, so c w sums to the route scale c exactly, and each lies in "
                "[a / (k b), b / (k a)]. Deterministic. Exponent reading with k = N^top and the scores of scale N^score "
-               "at a fixed ratio b / a (spread routing weights, stated by the route primitive where N grows): S has "
+               "at a fixed ratio b / a (spread routing weights, stated by the route primitive unless decided): S has "
                "scale top + score, so each weight has scale score - (top + score) = -top."),
     terms=((("top", F(1)), ("score", F(1))),),
     lean_identity="""

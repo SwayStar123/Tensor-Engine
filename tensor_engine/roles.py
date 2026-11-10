@@ -105,6 +105,21 @@ def depth_tied_streams(graph: Graph) -> list[str]:
     return out
 
 
+def refresh_tied_reads(graph: Graph) -> None:
+    """Mark each use of a depth-tied parameter (`Graph.tie_depth`) with ``tied_stream_input``: whether its input depends
+    on the start of a stream whose block uses the parameter, so that it carries the earlier layers' uses of it
+    (`linear.input_may_depend_on_weight`). `solve.derive` and `solve.evaluate` re-run it, so a later op counts."""
+    owners: dict[str, set[int]] = {}
+    for block in blocks(graph).values():
+        for op in block.ops:
+            if op.param is not None and op.param.name in graph.depth_tied:
+                owners.setdefault(op.param.name, set()).add(id(block.stream.producer))
+    for op in graph.ops:
+        if op.param is not None and op.param.name in graph.depth_tied:
+            upstream = {id(u) for u in Graph.upstream_ops(op.inputs)}
+            op.attrs["tied_stream_input"] = bool(owners.get(op.param.name, set()) & upstream)
+
+
 def depth_tied_residuals(graph: Graph) -> list[str]:
     """The output names of the stream updates whose L writes are read as one vector, so that their forward sum,
     propagated changes and tied weights' gradients are coherent over depth: those of every depth-tied stream
