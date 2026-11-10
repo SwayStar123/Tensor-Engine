@@ -15,7 +15,7 @@ from scipy.optimize import linprog
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, solve
 from tensor_engine._parametric_affine import WorkBudgetExceeded
-from tensor_engine.assumptions import Checked, Verdict, previous_solve_fixed_point
+from tensor_engine.assumptions import STATED_DESIDERATA, Checked, Verdict, previous_solve_fixed_point
 from tensor_engine.calculus import SGD
 from tensor_engine.exponents import Affine, Envelope, Var
 from tensor_engine.graph import Param
@@ -470,6 +470,55 @@ def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
     assert rule.at({"a": F(5), "b": F(2), "c": F(7), "d": F(3)}) == 5
     assert "(a, b): certified fixed-support atlas" in derivation.coupled[str(variable)].reason
     assert "(c, d): sampled-on-budget: budget exhausted after 0 work units" in derivation.coupled[str(variable)].reason
+
+
+@pytest.mark.parametrize("bounds, adopted", [((Mono.of(a=3), Mono.of(b=3)), False), ((Mono.of(a=1, b=1),), True)])
+def test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned(monkeypatch, bounds, adopted):
+    """mu <= -a, mu <= -b, desideratum mu <= -bound for some bound: the order violates it on the joint rays. Enforced
+    under the disjunction (-3a or -3b), the rays' maxima min(-max(a, b), max(-3a, -3b)) are no min or max of linear
+    pieces: the per-axis product is kept, so the rays' binding records go with the discarded solutions. Under -(a + b)
+    the enforced maximum is the product itself: returned, it binds where enforced."""
+    graph = Graph()
+    graph.params["weight"] = Param("weight", ())
+    x, sigma = Var("mu", "weight"), Var("sigma", "weight")
+    rows = [(Affine(Mono.of(a=1), ((x, F(1)),)), "mu <= -a"), (Affine(Mono.of(b=1), ((x, F(1)),)), "mu <= -b"),
+            (Affine(Mono(), ((sigma, F(1)),)), "sigma <= 0"), (Affine(Mono(), ((sigma, F(-1)),)), "sigma >= 0")]
+    lazy = solve.Desideratum("non_lazy", tuple(Affine(bound, ((x, F(1)),)) for bound in bounds), "mu")
+    order = [x, sigma]
+    built = solve.Build(rows=rows, stability=(), desiderata=(lazy,), reads=(), exempt=(), divided=frozenset(),
+                        forward_attainment={}, imposed=(), pruning=solve.Pruning((), (), ()), terms={},
+                        frozen_terms=frozenset(), pieces={}, held=frozenset(), frozen_reads=frozenset(),
+                        frozen_params=frozenset(), capped=frozenset(), known_read=frozenset())
+    real_along = solve.along_graph
+
+    def along(g, rates):
+        out = real_along(g, rates)
+        out.rates = rates           # the ray an evaluation is along, for `violates`
+        return out
+
+    def evaluated(g, scales, assumptions, factors, unsettled=False):
+        return solve.Derivation(g, assumptions, {"weight": SimpleNamespace(mu=scales["weight"].mu, grad=Mono())},
+                                {}, {}, {}, {})
+
+    def violates(d, reads, exempt, assumptions, weights):
+        rates = getattr(d.graph, "rates", weights)
+        value = d.params["weight"].mu.get(next(iter(weights)))
+        return ("non_lazy",) if all(value > -bound.at(rates) for bound in bounds) else ()
+
+    monkeypatch.setattr(solve, "_build", lambda *args, **kwargs: built)
+    monkeypatch.setattr(solve, "_objective_segments", lambda *args: [(None, list(order))])
+    monkeypatch.setattr(solve, "PARAMETRIC_REGION_BUDGET", 0)
+    monkeypatch.setattr(solve, "along_graph", along)
+    monkeypatch.setattr(solve, "_violates", violates)
+    monkeypatch.setattr(solve, "_evaluated", evaluated)
+    d = solve._at_returned_rules(graph, solve._solve(graph, solve.Assumptions(), (), {}, set(), {}, {}, frozenset(),
+                                                     couplings=True))
+    assert d.params["weight"].mu == Mono.of(a=-1, b=-1)
+    assert bool(d.enforced) is adopted and set(d.enforced) <= {"non_lazy"}
+    assert (STATED_DESIDERATA["non_lazy"] in d.param_stated.get("weight", ())) is adopted
+    for label in d.enforced.get("non_lazy", ()):
+        rates = {axis: F(rate) for axis, rate in (item.split("=") for item in label.split(", "))}
+        assert d.params["weight"].mu.at(rates) == max(-bound.at(rates) for bound in bounds) < -max(rates.values())
 
 
 def test_coupled_piece_slopes_remain_exact_above_denominator_64(monkeypatch):

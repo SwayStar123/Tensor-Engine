@@ -68,9 +68,11 @@ in `tests/test_generality_audit_<area>.py`.
 - **covers**: multi-axis rules whose atlas fails certification (MoE granularity x width, deep transformers).
 - **evidence**: `test_a_sampled_coupled_rule_is_stated_on_its_rule`.
 - **files**: `solve.py` (`derive`, `_held_stated`), `rules_data.py`.
-- **fixed**: a sampled coupled rule is a `Verdict(SAMPLED)`; `_held_stated` states `coupled rules sampled` for
-  its owner (`Rule.assumes`, exported `rests_on`) and in `Derivation.stated`; a kept product stays `per-axis product
-  kept`.
+- **fixed**: a sampled coupled rule is a `Verdict(SAMPLED)` naming its variable; `_held_stated` states `coupled
+  rules sampled` for every rule that reads it (`Rule.assumes`, exported `rests_on`) and in `Derivation.stated`; a
+  kept product stays `per-axis product kept`. Readers (`solve._sampled_readers`): the parameters whose init, update
+  or gradient (training and init scale) moves when that rule alone takes its per-axis product, e.g. MoE's W_up /
+  W_gate gradients (so lr, eps) through mu[W_down].
 ## P-3a
 - **narrow**: `attend.py:49` `_score_sizes` requires the softmax's producer to be `contracts_pairs`; one scale op
   (temperature, 1/sqrt(d), softcap) between drops `uniform head scores`.
@@ -337,8 +339,11 @@ in `tests/test_generality_audit_<area>.py`.
 - **fixed**: a desideratum binds, on an axis or joint ray whose enforced solution was kept, the rule variables
   the solve without it puts elsewhere (the order's point while its pins and order hold, else an uncertified probe;
   where no family alone moves one but dropping all does, every family), and on an axis left at the order's point
-  those an order choice's probe moves by meeting them. `Derivation.enforced` maps it to those axes / rays, the
-  rules moved rest on its statement and only bound desiderata are stated. An axis whose desiderata conflict with
+  those an order choice's probe moves by meeting it (per desideratum, `_bound_by`, as on enforced axes).
+  `Derivation.enforced` maps it to those axes / rays, the rules moved rest on its statement and only bound
+  desiderata are stated. A joint ray's record counts only where the returned rule takes its enforced solution: one
+  whose component falls back to the per-axis product (unidentified pieces, inits held, failed evaluation) is dropped
+  (`Derivation.ray_binding`, `_adopted_bound`). An axis whose desiderata conflict with
   stability keeps the order's point: nothing binds there. Sound side: a probe with no point counts as bound.
 ## A2-7
 - **narrow**: row provenance is still recorded by patching: `nondegeneracy.py:215-220` (`rules.forward` / `delta`,

@@ -375,6 +375,9 @@ class Derivation(DesiderataReport):
     # variables dropping it moves (`_bound_by`); on an axis at the order's point, those it moved in an order choice's
     # probe (`_solve_rows`' ``probe``)
     enforced: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    # the joint rays' binding records (`_couplings`: ray, rates, enforced solution, `_bound_by`), committed to
+    # ``enforced`` where the returned rules take that solution (`_at_returned_rules`)
+    ray_binding: list = field(default_factory=list, repr=False, compare=False)
     coupled_unmet: dict[str, str] = field(default_factory=dict)  # ray (an axis or sampled) -> why enforcement failed
     desiderata_conflicts: dict[str, DesiderataConflict] = field(default_factory=dict)  # rays stability makes infeasible
     desiderata_builder: Callable[[], tuple] | None = field(default=None, repr=False, compare=False)
@@ -3163,15 +3166,21 @@ MAX_FIXED_POINT_ITERATIONS = 10
 
 
 def _at_returned_rules(graph: Graph, d: Derivation, refuse: bool = False) -> Derivation:
-    """``d`` with every evaluated quantity (scales, gradients, issues) taken exactly at the rules it returns. Its solves
-    evaluated the product of the per-axis solutions; the sampled rules (`_couplings`) are returned only if the exact
-    evaluation at them has no issue the product's lacks, else the product is kept (`joint_optimality_unchecked`), or,
-    with ``refuse``, the rules are refused (`_UnverifiedInits`: a crossed fan's coupled init is not returned)."""
-    if not d.coupled:
-        return d
-    scales = {name: replace(s, sigma=d.params[name].sigma) if s.mu is None else
-              replace(s, sigma=d.params[name].sigma, mu=d.params[name].mu, grown=d.params[name].mu)
-              for name, s in d.scales.items()}
+    """``d`` with every evaluated quantity (scales, gradients, issues) and every joint ray's binding record
+    (`_adopted_bound`) taken exactly at the rules it returns. Its solves evaluated the product of the per-axis
+    solutions; the sampled rules (`_couplings`) are returned only if the exact evaluation at them has no issue the
+    product's lacks, else the product is kept (`joint_optimality_unchecked`), or, with ``refuse``, the rules are
+    refused (`_UnverifiedInits`: a crossed fan's coupled init is not returned). A sampled rule rests every rule that
+    reads it (`_sampled_readers`) on its statement."""
+    if d.coupled:
+        _evaluate_returned(graph, d, refuse)
+    _state_bound(graph, d, _adopted_bound(d))
+    return d
+
+
+def _evaluate_returned(graph: Graph, d: Derivation, refuse: bool) -> None:
+    """`_at_returned_rules`' evaluation of ``d`` (with coupled rules), in place."""
+    scales = {name: _returned_scales(s, d.params[name].sigma, d.params[name].mu) for name, s in d.scales.items()}
     try:
         returned = _evaluated(graph, scales, d.assumptions, dict(d.factors), unsettled=True)
         failed = list(returned.unsettled) + [
@@ -3197,13 +3206,67 @@ def _at_returned_rules(graph: Graph, d: Derivation, refuse: bool = False) -> Der
                                                   "per-axis product is provably no larger than the returned rule on "
                                                   "the whole cone") for label, verdict in d.coupled.items()]
         d.coupled = {}
-        return d
+        d.ray_binding = []      # the joint solutions are discarded
+        return
+    readers = _sampled_readers(graph, d, scales, returned)
+    d.coupled = {label: replace(verdict, owners=tuple(dict.fromkeys(verdict.owners + readers[label])))
+                 if label in readers else verdict for label, verdict in d.coupled.items()}
     for name in ("params", "forward", "delta", "own", "grad", "noise", "issues", "unsound", "crossovers", "scales",
                  "evaluated_factors"):
         setattr(d, name, getattr(returned, name))
     d.stated += tuple(s for s in crossover.stated(c for cs in returned.crossovers.values() for c in cs)
                       if s not in d.stated)
-    return d
+
+
+def _returned_scales(s: ParamScales, sigma, mu) -> ParamScales:
+    """A parameter's scales ``s`` at the init ``sigma`` and update ``mu`` a derivation returns."""
+    return replace(s, sigma=sigma) if s.mu is None else replace(s, sigma=sigma, mu=mu, grown=mu)
+
+
+def _sampled_readers(graph: Graph, d: Derivation, scales: dict[str, ParamScales],
+                     returned: Derivation) -> dict[str, tuple[str, ...]]:
+    """By sampled rule of ``d`` (`Checked.SAMPLED`), the parameters whose init, update or gradient (at the training and
+    the init gradient scale, which the lr, eps and weight decay are read from) its returned value sets: those that
+    move when it alone takes its per-axis product (``d``'s evaluation, at ``scales`` and ``returned``)."""
+    def read(e: Derivation) -> dict[str, tuple]:
+        return {name: (r.sigma, r.mu, r.grad) for name, r in e.params.items()}
+
+    at_init = replace(d.assumptions, gradient_scale=GradientScale.INIT)
+    base = [read(returned)]
+    if d.assumptions.gradient_scale != GradientScale.INIT:
+        base.append(read(_evaluated(graph, scales, at_init, dict(d.factors), unsettled=True)))
+    readers = {}
+    for label, verdict in d.coupled.items():
+        if verdict.kind is not Checked.SAMPLED:
+            continue
+        kind, name = label[:-1].split("[", 1)
+        factors, moved = dict(d.factors), dict(scales)
+        if kind == "alpha":
+            factors[name] = d.evaluated_factors[name]
+        else:
+            product = getattr(d.scales[name], kind)
+            moved[name] = _returned_scales(scales[name], *((product, scales[name].mu) if kind == "sigma"
+                                                           else (scales[name].sigma, product)))
+        found = set()
+        for assumptions, before in zip((d.assumptions, at_init), base):
+            after = read(_evaluated(graph, moved, assumptions, factors, unsettled=True))
+            found |= {param for param, values in before.items() if after.get(param) != values}
+        readers[label] = tuple(sorted(found))
+    return readers
+
+
+def _adopted_bound(d: Derivation) -> dict[str, dict[str, frozenset[Var]]]:
+    """``d``'s joint rays' binding records (`Derivation.ray_binding`) on the rules it returns that take their enforced
+    solution's value on the ray."""
+    adopted: dict[str, dict[str, frozenset[Var]]] = {}
+    for label, rates, solution, found in d.ray_binding:
+        for family, moved in found.items():
+            kept = frozenset(v for v in moved if (rule := _returned(d, str(v))) is not None
+                             and rule.at(rates) == solution[v])
+            if kept:
+                by_family = adopted.setdefault(label, {})
+                by_family[family] = by_family.get(family, frozenset()) | kept
+    return adopted
 
 
 def _check_gradient_free_rays(graph: Graph) -> None:
@@ -3591,8 +3654,8 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     conflicts: dict[str, DesiderataConflict] = {}
     # axis -> (its pins, its order, its rules) when the order violated one; `solved` can drop streams from the order
     order_points: dict[str, tuple[dict, tuple, dict]] = {}
-    # axis -> the rule variables an order-choice probe on it moved by meeting the desiderata (`probe`)
-    probe_bound: dict[str, set[Var]] = {}
+    # axis -> by desideratum, the rule variables an order-choice probe on it moved by meeting it (`probe`)
+    probe_bound: dict[str, dict[str, set[Var]]] = {}
 
     def requested(axis) -> tuple[Desideratum, ...]:
         return stability + mandatory(axis) + (enforced() if mode[axis] == "enforced" else ())
@@ -3663,8 +3726,8 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         solution meets them exactly, but their LP relaxation can be infeasible at the held values (a frozen read): then
         over the solution's own constraints, which can only report more choices, never miss one. A search out of
         budget or an unbounded maximum concludes nothing (`OrderUnchecked`). On an axis the final solve leaves at the
-        order's point, the rules a kept probe puts elsewhere than the probe without the desiderata are where they
-        bind the order's choices (``probe_bound``)."""
+        order's point, the rules a kept probe puts elsewhere than the probe without each desideratum (`_bound_by`)
+        are where it binds the order's choices (``probe_bound``)."""
         pinned = {**pins(axis), **held}
         objectives = [v for v in objectives if v not in pinned]
         if not objectives:
@@ -3677,9 +3740,12 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
                     except Infeasible:
                         pass
                     else:
-                        if mode[axis] == "order" and (moved := _moved_rules(point, _probe(
-                                rows, variables, objectives, axis, pinned, requested(axis)))):
-                            probe_bound.setdefault(axis, set()).update(moved)
+                        if mode[axis] == "order" and _moved_rules(point, free := _probe(
+                                rows, variables, objectives, axis, pinned, requested(axis))):
+                            found = _bound_by(point, enforced(), lambda kept: free if not kept else _probe(
+                                rows, variables, objectives, axis, pinned, requested(axis) + kept))
+                            for family, moved in found.items():
+                                probe_bound.setdefault(axis, {}).setdefault(family, set()).update(moved)
                         return point
                 return _solve_axis(rows, variables, objectives, axis, pinned, requested(axis))
             except (CaseSplitLimitError, Unbounded) as error:
@@ -3771,10 +3837,8 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (fixed_point,)
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))
     _state_bound(graph, derivation, {axis: bound_on(axis) for axis, how in mode.items() if how == "enforced"})
-    if probe_bound:         # a probe asks every family at once: the rules it moved rest on each
-        families = tuple(dict.fromkeys(item.family for item in enforced() if item.family in DESIDERATA))
-        _state_bound(graph, derivation, {axis: dict.fromkeys(families, frozenset(moved))
-                                         for axis, moved in probe_bound.items()})
+    _state_bound(graph, derivation, {axis: {family: frozenset(moved) for family, moved in found.items()}
+                                     for axis, found in probe_bound.items()})
     derivation.coupled_unmet.update({ray_label({axis: Fraction(1)}): why for axis, why in abandoned.items()})
     derivation.desiderata_conflicts.update({ray_label({axis: Fraction(1)}): why for axis, why in conflicts.items()})
     derivation.desiderata_builder = desiderata
@@ -3803,12 +3867,10 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         solution = request[6]
         evaluated = evaluate_at({variable: {"t": value} for variable, value in solution.items()}, weights)
         request.append(_gradient_sampler(graph, variables, evaluate_at, weights, solution, evaluated))
-    ray_bound = {}
     envelopes, sampled, unchecked, floated = _couplings(
         graph, rows, stability, mandatory, variables, order, axes, values, pins, evaluate_at,
         enforced if assumptions.desiderata else None, violated, unmet=derivation.coupled_unmet,
-        conflicts=derivation.desiderata_conflicts, describe=conflict, held=hold_inits, bound=ray_bound)
-    _state_bound(graph, derivation, ray_bound)
+        conflicts=derivation.desiderata_conflicts, describe=conflict, held=hold_inits, bound=derivation.ray_binding)
     derivation.floated_inits = tuple(floated)
     if len(axes) > 1:
         derivation.held_inits = tuple(sorted(v.owner for v in order if v.kind == "sigma" and v.owner not in crossed))
@@ -4016,8 +4078,13 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
     init a joint-ray solve floated (none if ``held``: every init is held at its per-axis product).
 
     Fixed-support component atlases are exact; all fallback and cross-component compositions are labelled with the
-    sampling boundary that was checked before they are returned."""
+    sampling boundary that was checked before they are returned. ``bound`` receives the joint rays' binding records
+    (`Derivation.ray_binding`) of the solves the returned rules come from: a component kept at the per-axis product,
+    or re-solved with its inits held, drops those its solves made, a variable kept at its product its own."""
     envelopes, sampled, unchecked = {}, {}, []
+    records = []        # (the ray's axes, its inits held, its binding record) of each enforced ray solve
+    discarded: list[tuple[frozenset, bool]] = []      # the components (axes, inits held) whose solves are not returned
+    rejected: set[Var] = set()       # the variables kept at their products after their components were fitted
     candidates = [v for v in order if v.kind in RULE_KINDS]
 
     def owner(v: Var) -> tuple[str]:
@@ -4046,8 +4113,8 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                 if not failing:
                     found = _bound_by(enforced, desiderata(), lambda kept: solution if not kept else _probe(
                         rows, variables, order, w, pins(w, hold), stability + mandatory(w) + kept))
-                    if found and bound is not None:
-                        bound[ray] = found
+                    if found:
+                        records.append((frozenset(a for a, x in w.items() if x), hold, (ray, w, enforced, found)))
                     solution, d = enforced, e
                 else:
                     fallback = _still_violates(failing)
@@ -4149,6 +4216,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             for key in [key for key in failed if key <= set(comp)]:
                 del failed[key]
             held_axes.update(comp)
+            discarded.append((frozenset(comp), hold))
             crossing = tuple(name for name, gaps in _crossed_fans(graph).items() if _crosses(gaps, comp))
             unchecked.append(Verdict(Checked.HELD, crossing, f"every sigma over ({', '.join(comp)}): held, its "
                                                              f"coupling is returned from a certified atlas only "
@@ -4190,6 +4258,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                     if sum(p * x for p, x in zip(slope, ray)) == base[v]:
                         pieces[v].add(tuple(slope))
         if component_failed:
+            discarded.append((frozenset(comp), hold))
             unsolved = [why for along, why in failed.items() if along <= set(comp)]
             unchecked.append(Verdict(Checked.KEPT, None, f"every sigma / mu / alpha over ({', '.join(comp)}): no "
                                                          f"stable point along {unsolved[0]}"))
@@ -4199,6 +4268,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                 samples[ray] = solve({ax: Fraction(x) for ax, x in zip(comp, ray)}, hold)
         unsolved = [why for along, why in failed.items() if along <= set(comp)]
         if unsolved:
+            discarded.append((frozenset(comp), hold))
             unchecked.append(Verdict(Checked.KEPT, None, f"every sigma / mu / alpha over ({', '.join(comp)}): no "
                                                          f"stable point along {unsolved[0]}"))
             continue
@@ -4206,6 +4276,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                 if any(samples[ray][v] != product(v, dict(zip(comp, ray))) for ray in samples)}   # else exact
         unidentified = [str(v) for v, env in envs.items() if env is None]
         if unidentified:          # the rest alone, with these at the product, is a rule vector no sample certifies
+            discarded.append((frozenset(comp), hold))
             unchecked += [Verdict(Checked.KEPT, owner(v), f"{v}: {', '.join(comp)} coupled but pieces not identified"
                                   if env is None else f"{v}: {', '.join(comp)} coupled with {', '.join(unidentified)}, "
                                                       f"whose pieces are not identified") for v, env in envs.items()]
@@ -4231,10 +4302,12 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             solved = {ray: solve({ax: Fraction(x) for ax, x in zip(comp, ray)}, held or bool(held_axes & set(comp)))
                       for ray in _rays(len(comp), (1, 2))}
             if None in solved.values():
+                rejected.add(v)
                 unchecked.append(Verdict(Checked.KEPT, owner(v),
                                          f"{v}: coupled in axis groups whose joint rays have no stable point"))
                 continue
             if any(envelope.at(dict(zip(comp, ray))) != solution[v] for ray, solution in solved.items()):
+                rejected.add(v)
                 unchecked.append(Verdict(Checked.KEPT, owner(v), f"{v}: coupled in axis groups that do not add up"))
                 continue
         envelopes[(v.kind, v.owner)] = envelope
@@ -4244,9 +4317,13 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
         else:
             provenance = "; ".join(f"({', '.join(component)}): {ATLAS if atlas else ''}{checks}"
                                    for component, _, atlas, checks in found)
-            sampled[str(v)] = Verdict(Checked.SAMPLED, owner(v), f"composed rule in ({', '.join(comp)}), "
+            sampled[str(v)] = Verdict(Checked.SAMPLED, owner(v), f"{v}: composed rule in ({', '.join(comp)}), "
                                                                  f"certificate-checked on the samples: {envelope}; "
                                                                  f"{provenance}")
+    for along, hold, (ray, w, solution, found) in records:
+        if bound is not None and not any(along <= comp and hold == h for comp, h in discarded):
+            if kept := {family: moved - rejected for family, moved in found.items() if moved - rejected}:
+                bound.append((ray, w, solution, kept))
     return envelopes, sampled, unchecked, floated_inits
 
 

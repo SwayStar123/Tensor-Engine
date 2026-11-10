@@ -74,8 +74,8 @@ Effort: S < 1 day, M days, L a week+.
 
 ## Closed
 - Group 5 (task 108): S-3 (`assumptions.Verdict` built where a multi-axis check is decided, read by kind),
-  S-2 (`coupled rules sampled` on each sampled rule and its export), A2-5 (a desideratum stated, on an axis or ray
-  whose enforced solution was kept, on the rules dropping it moves; `Derivation.enforced` by desideratum), A2-7
+  S-2 (`coupled rules sampled` on each rule reading a sampled rule, and its export), A2-5 (a desideratum stated, on an axis
+  or ray whose enforced solution was returned, on the rules dropping it alone moves; `Derivation.enforced` by desideratum), A2-7
   (rows and rule calls logged by the LP context, `solve.row_log` / `solve_log`; no `mock.patch` or row regex).
 - A2-3: fixed by the init-coherence change (`provenance.without_fixed`: a fixed-size W is one shared draw in W(Wᵀc)).
 - A2-6: a vanishing norm input gets a crossover note (`solve._eps_crossovers`). S-4: not reproduced. L-4: a work item.

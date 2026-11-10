@@ -23,6 +23,7 @@ from tensor_engine.model_zoo.models import (attention_block, deep_transformer, d
                                            transformer)
 from tests.tp_models import attention_graph, unit
 from tests.patching import patch_depth_coherence
+from tests.test_op_order import equal_depth
 
 F = Fraction
 OFF = Assumptions(desiderata=())
@@ -1176,11 +1177,12 @@ def test_shifted_group_rejects_a_repeated_member():
 
 @pytest.mark.parametrize("graph, init, binds", [
     (lambda: dropout_mlp(p=0.2), {"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))}, True),
-    (lambda: mlp(), None, False)])
+    (lambda: mlp(), None, False),
+    (lambda: equal_depth(on_w=("tanh",), tied=False), None, False)])
 def test_non_laziness_is_stated_exactly_where_it_binds(graph, init, binds):
     """`non-lazy tensors` is stated, in the derivation and on a rule, on the rules dropping it moves where its enforced
     solution is kept: the SP-initialised dropout MLP, which the pure order leaves lazy, and the muP MLP, which it does
-    not."""
+    not; nor where nondegeneracy alone moves an order choice's probe (a tanh on one of two equal-depth branches)."""
     on = derive_for(graph(), ADAM, init=init)
     without = derive_for(graph(), ADAM, Assumptions(desiderata=("nondegenerate",)), init=init)
     params = {op.output.name: op.param.name for op in on.graph.ops if op.param is not None}
