@@ -23,6 +23,7 @@ from tensor_engine.filter_transforms import Corrected
 from tensor_engine.linear_filter import Filter
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
 from tensor_engine.primitives.route import route
+from tensor_engine.rules_data import _stated
 from tests.patching import patch_claim, without_facts
 
 A = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
@@ -379,9 +380,7 @@ def test_mlp_down_law(act, glu, law):
         assert contract in {item["name"] for item in exported["derivation_rests_on"]}
         alternative = exported["parameters"]["W_down"]["capture"]["population"]
         assert alternative["outcome"] == "undetermined"
-        assert alternative["rests_on"] == [{"name": DIFFUSE_LAW.name, "statement": DIFFUSE_LAW.statement,
-                                            "consequence": list(DIFFUSE_LAW.consequence),
-                                            "special_cases": list(DIFFUSE_LAW.special_cases)}]
+        assert alternative["rests_on"] == [_stated(DIFFUSE_LAW)]
     elif law is Law.MEAN:
         assert population.outcome is Outcome.CONDITIONAL
         assert population.stated == (COTANGENT_MEAN_SHARE, CENTERED_REMAINDER, NORMALISATION_FLOOR)
@@ -852,9 +851,7 @@ def test_sinkhorn_mean_law_states_its_bounded_logits_premise():
     assert derivation.capture["read"].law_stated == (BOUNDED_LOGITS,)
     exported = export_rules(derivation, parameterize(derivation, RANK_ONE), optimizer=RANK_ONE,
                             base_sizes={"width": 8})
-    assert exported["parameters"]["read"]["capture"]["law_rests_on"] == [
-        {"name": BOUNDED_LOGITS.name, "statement": BOUNDED_LOGITS.statement,
-         "consequence": list(BOUNDED_LOGITS.consequence), "special_cases": list(BOUNDED_LOGITS.special_cases)}]
+    assert exported["parameters"]["read"]["capture"]["law_rests_on"] == [_stated(BOUNDED_LOGITS)]
 
 
 def test_irrelevant_selector_premise_and_unknown_result_do_not_propagate():

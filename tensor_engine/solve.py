@@ -98,6 +98,7 @@ from .parametric import ParametricBranch, ParametricFamily, ParametricPin, Param
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
+from .calculus import flat_rank_premise
 from .provenance import (COHERENT_AVERAGE, averages, backward_regimes, broadcast_parameter_means, coherent_averages,
                          copy_common, correlated_operands, damp_propagation, derive_propagation,
                          extrapolate_propagation, init_coherence, stated_for, along_axis)
@@ -393,6 +394,12 @@ class Derivation(DesiderataReport):
     @property
     def settled(self) -> bool:
         return not self.unsettled
+
+    @property
+    def dropped(self) -> frozenset[str]:
+        """The unstepped parameters `unstepped_graph` drops: zero at init with an identically zero gradient (loss
+        invariance or a cut path, e.g. a stop_gradient); a nonzero-init one is kept, frozen."""
+        return frozenset(name for name in self.unstepped if name not in self.params and name not in self.unreached)
 
     def unsound_along(self, rates: dict[str, Fraction]) -> dict[tuple[str, str], tuple[Violation, ...]]:
         """`unsound` on the ray ``rates`` (`Mono.at`): only the violations failing there."""
@@ -4502,7 +4509,7 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         kept: it is tried once outside a proof). A cheaper solve of the changes that moved, the others held, filters
         first: its refusal refuses, its solution is discarded (the sweep's monotonicity in the held changes is
         unchecked). The concrete sweep at the solution checks only that it is a fixed point: that it is the least rests
-        on the certified extraction (`rules._certified`, `exponents.free`) and `fixpoint`'s elimination. Inside an
+        on the certified extraction (`exponents.free` over rule-set rules) and `fixpoint`'s elimination. Inside an
         enclosing proof (`swept`) a ``final`` refusal refuses that proof: a slice could solve."""
         if refusal:
             return None
@@ -5072,7 +5079,9 @@ def _growing_updates(graph: Graph) -> list[Op]:
 
 def _grown_maps(graph: Graph, a: Assumptions, change: dict[Tensor, dict]) -> list[tuple[Op, tuple[Stated, ...] | None]]:
     """The trained matrix uses in a growing stream's branches whose grown part acts on a propagated stream change (the
-    maps `GROWN_MAP_NEAR_IDENTITY` is about), each with its update operator's reading (`rules.grown_operator`)."""
+    maps `GROWN_MAP_NEAR_IDENTITY` is about), each with its update operator's reading (`rules.grown_operator`). A flat
+    structure no optimizer gave (a bare `derive`) has solved, rank-free entries: its counted rank is a premise
+    (`calculus.flat_rank_premise`)."""
     from .primitives.linear import read_fans
     branches = [t for op in _growing_updates(graph) if change[op.output][Channel.PROP_GROWN] is not None
                 for t in op.inputs[1:]]
@@ -5082,7 +5091,11 @@ def _grown_maps(graph: Graph, a: Assumptions, change: dict[Tensor, dict]) -> lis
         if (op.param is None or not op.param.trainable or not op.param.is_matrix or not primitives.of(op).applies_matrix
                 or x not in change or change[x][Channel.PROP] is None and change[x][Channel.PROP_GROWN] is None):
             continue
-        out.append((op, rules.grown_operator(*read_fans(op), rules.param_structure(op, a))))
+        how = rules.param_structure(op, a)
+        reading = rules.grown_operator(*read_fans(op), how)
+        if reading == () and how == Structure.FLAT and op.param.name not in dict(a.structures):
+            reading = (flat_rank_premise(rules.update_rank(op, a)),)
+        out.append((op, reading))
     return out
 
 

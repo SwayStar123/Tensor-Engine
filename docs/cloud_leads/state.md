@@ -16,7 +16,9 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
   Local agents now write code only; tests and builds run in the cloud, under a shared 24 GB cap (CLAUDE.md "Agents").
 - Task 109 (Lean cache on R2, incremental checks, lean-beam trial): cloud, running in the `tensor-engine` environment.
 - Fable 5.2 analysis done (cl-assume-ideas ideas/fable_analysis.md): honest drop ~3-5 per model. Tasks 117 (solver
-  certificates) and 118 (entailment, descriptor betas) running; P39 chronology after #179 / #189 merge (P51 depth theorem).
+  certificates) and 118 (entailment, descriptor betas) running. Tasks 119-122 (the rest of its mechanisms, 119.md):
+  cloud leads running (077cdab5, e712d728, 0c7793ad, e5374754). P51 (depth-uniform sandwich) waits on the user's
+  gpt-6-pro run; 121 keeps the depth reading stated until it is refereed.
 - #184 (incremental checker) closed by owner decision after seven review rounds; task 116 splits the largest Lean files
   instead. #159 (cache) merged.
 - After #174 merges: task 115, exact limits of geometrically converging stream sweeps (fixpoint.py), so

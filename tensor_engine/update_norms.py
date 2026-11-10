@@ -40,7 +40,7 @@ from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_D
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
                        _checked_rank, _entails_attainment, _linear_map, _rank_cap, read_rank)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
-from .errors import DerivationError
+from .errors import DerivationError, RankCapRefused
 from .exponents import ONE, Mono, mono_max, mono_min
 from .grades import Expression, Norm
 
@@ -447,7 +447,8 @@ class SignOrthogonal(Orthogonal):
     def __post_init__(self):
         super().__post_init__()
         if isinstance(self.rank, Mono) and self.rank != ONE:
-            raise ValueError(f"SignOrthogonal rank {self.rank}: Sign(M) keeps no rank cap; use 'one', 'full' or 'auto'")
+            raise RankCapRefused(f"SignOrthogonal rank {self.rank}: Sign(M) keeps no rank cap; use 'one', 'full' or "
+                                 "'auto'")
 
     @classmethod
     def variants(cls):
@@ -600,8 +601,8 @@ class PostSecondMoment(Wrapper):
                                  f"inner's filter, which has {tails}")
         if (self.block is SecondMoment.ENTRY and not self.inner.unresolved_rank
                 and self.inner.structure == Structure.FLAT and self.inner.cap is not None):
-            raise ValueError(f"PostSecondMoment of {self.inner.name} with rank {self.inner.cap}: an entrywise "
-                             "division of a flat update below full rank is not derived")
+            raise RankCapRefused(f"PostSecondMoment of {self.inner.name} with rank {self.inner.cap}: an entrywise "
+                                 "division of a flat update below full rank is not derived")
 
     @property
     def name(self):
