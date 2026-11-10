@@ -13,7 +13,7 @@ import pytest
 from experiments.tp_engine_check import base_lr
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, limit_reference, rules, solve
 from tensor_engine.errors import ScaleTooComplex
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, mono_max, mono_min
 from tensor_engine import provenance
 from tensor_engine.provenance import (built_parts, contractions, damp_propagation, derive_propagation,
                                       extrapolate_propagation)
@@ -123,6 +123,25 @@ def test_a_capped_share_in_an_unsettled_evaluation_is_not_read_per_axis(monkeypa
     assert derive_propagation(d) == Propagation()
     assert d.capped_shares == {"W_side": "a reduced scale of 33 monomials (more than 32)"}
     assert not [n for n in d.joint_optimality_unchecked if n.startswith("built share of W_side:")]
+
+
+def test_a_capped_share_is_the_bound_without_negating_its_change(monkeypatch):
+    """A capped use's share is the bound (ONE) as is: its change max(min(a^-1,b^-1), ..., min(g^-1,h^-1)) has 8
+    monomials, its negation 64 (over the scale cap), so subtracting it would raise and lose W_side's exact share."""
+    inverse = [Mono.of(**{axis: -1}) for axis in "abcdefgh"]
+    change = mono_max(mono_min(inverse[i:i + 2]) for i in range(0, 8, 2))
+    with pytest.raises(ScaleTooComplex):
+        -change
+    _, d = audited(W * F(-3, 2))
+    real = provenance.built_parts
+
+    def capped(derivation):
+        return [replace(p, change=change, built=change, capped="cap") if p.use == "W_main" else p
+                for p in real(derivation)]
+
+    monkeypatch.setattr(provenance, "built_parts", capped)
+    assert derive_propagation(d) == Propagation((("W_side", W * F(-1, 2)),))
+    assert d.capped_shares == {"W_main": "cap"}
 
 
 def test_the_derived_share_changes_the_audited_change_only_for_the_weak_consumer():

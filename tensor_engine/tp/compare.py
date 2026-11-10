@@ -392,7 +392,7 @@ STEP_QUANTITIES = {"delta": ("delta", 0), "update": ("update", 0), "grad": ("ten
 def _transient(ahead) -> str:
     """What a row reading the engine's transient orders (`onset.orders`) rests on, but `TRAINED_ALIGNMENT` (cited on
     the rows resting on it, `_first_steps`)."""
-    return "; ".join(s.name for s in ahead.stated if s is not TRAINED_ALIGNMENT)
+    return "; ".join(s.name for s in ahead.stated if s.name != TRAINED_ALIGNMENT.name)
 
 
 OPEN_KINDS = ("nondegeneracy", "bound", "crossover")     # rows neither agreement nor a disagreement (module docstring)
@@ -522,7 +522,7 @@ def _nondegeneracy(rows: list[Row], derivation, optimizer, damping: bool, floors
                          f"does not tell its mean from zero below {floor:.2g} sd at this step")
                 _add_note(r, f"open: rests on '{part.stated}'; the limit {below}")
                 for s in alternative.stated[1:]:        # past `TRANSIENT_PROPAGATION`: what the mean-zero reading adds
-                    if s is not TRAINED_ALIGNMENT:
+                    if s.name != TRAINED_ALIGNMENT.name:
                         _add_note(r, f"{s.name}: {s.statement}")
                 break
     return rows
