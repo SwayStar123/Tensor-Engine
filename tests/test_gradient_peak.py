@@ -15,7 +15,8 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize, rules
-from tensor_engine.assumptions import SGD_PEAK, UNIT_LOSS_GRADIENT, GradientScale, NotMaximal, Stated
+from tensor_engine.assumptions import (INIT_SIZED_STEP, SGD_PEAK, UNIT_LOSS_GRADIENT, Assumptions, GradientScale,
+                                       NotMaximal, Stated)
 from tensor_engine.claims.core import read_under
 from tensor_engine.geometry import PRESETS
 from tensor_engine.linting import lint
@@ -246,3 +247,28 @@ def test_the_unpeaked_first_sgd_step_attains_the_derived_exponent(quantity):
 @pytest.mark.parametrize("optimizer", [ADAM, MUON])
 def test_adam_and_muon_first_steps_are_the_same_with_or_without_the_peak_rule(optimizer):
     assert first_step_slope(optimizer, "W_r") == first_step_slope(optimizer, "W_r", peak=False)
+
+
+def _small_readout() -> Graph:
+    """loss(W_out relu(W_h x)): a width hidden layer under a readout whose init exponent the test pins."""
+    g = Graph()
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("h", width=1), "W_h"), "relu", name="hh")
+    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("readout", [-2, -1], ids=["below-its-growth", "at-it"])
+def test_init_scale_steps_state_their_over_step_where_training_grows_the_gradient(readout):
+    """Under `GradientScale.INIT` W_h's SGD lr is sized at its init-scale gradient. With W_out's init n^-2, below what
+    its updates grow it to, the training-scale gradient is n above it: `INIT_SIZED_STEP` is stated on W_h, and it is
+    real: measured, hh's change per step after 12 steps grows with width above the engine's delta. With W_out at n^-1
+    the two gradients agree: nothing stated, and the change stays at the delta."""
+    from tests.test_rule_findings import _step_change_slopes
+    graph = _small_readout()
+    d = derive_for(graph, SGD, Assumptions(gradient_scale=GradientScale.INIT), init_independent_of=("depth",),
+                   init={"W_out": Mono.of(width=readout)})
+    over = readout == -2
+    assert (INIT_SIZED_STEP in d.param_stated["W_h"]) == over and (INIT_SIZED_STEP in d.stated) == over
+    (measured,) = _step_change_slopes(graph, SGD, d, ("hh",), steps=12)
+    delta = float(d.delta["hh"].get("width"))
+    assert (measured > delta + 0.3) if over else abs(measured - delta) < 0.15, measured

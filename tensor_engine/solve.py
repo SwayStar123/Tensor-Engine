@@ -76,9 +76,9 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, input_names, sym
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
-                          GROWN_MAP_NEAR_IDENTITY, INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER,
-                          NORM_EPS_DOMINANCE, SGD_PEAK, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta,
-                          Coherence, ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure,
+                          GROWN_MAP_NEAR_IDENTITY, INIT_SIZED_STEP, INPUT_PROPORTIONAL_UPDATE,
+                          LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, SGD_PEAK, UNIT_LOSS_GRADIENT,
+                          UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Coherence, ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure,
                           attained_change_uncancelled, attained_divisors, entry_name, held, name_fields,
                           non_lazy_tensors, nondegenerate_reads,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
@@ -2569,6 +2569,17 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
                     below = (SGD_PEAK,) if above_somewhere(r.grad_init, r.grad) else ()
                     read = d.param_stated.get(name, ()) + init_regimes.get(name, ()) + below
                     d.param_stated[name] = tuple(dict.fromkeys(read))
+    elif d.assumptions.gradient_scale == GradientScale.INIT and steps_grow_with_gradient(graph, optimizer, geometry):
+        # the steps are sized at the init-scale gradient: where training grows it (or the reading is not settled) the
+        # same lr over-steps by their ratio
+        training = evaluate_resolved(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING),
+                                     d.evaluated_factors, unsettled=True)
+        for name, r in d.params.items():
+            if r.mu is None or r.grad is None or not optimizer.sized_by_peak(r.param, r.geometry):
+                continue
+            grown = training.params[name].grad if name in training.params else None
+            if not training.settled or grown is None or above_somewhere(grown, r.grad):
+                d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (INIT_SIZED_STEP,)))
     from .onset import alignment_params, onset
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
     on = onset(graph, zero)             # with the graph's zero inits (`onset.zero_params`)
@@ -2617,68 +2628,76 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     return d
 
 
-def _concat_reading(d: Derivation, optimizer, geometry, op: Op) -> bool | None:
-    """Whether ``op``'s training backward reading (`concat.SLICE`, slice i at G + x_i - x_cat) is attained (True) or
-    an over-read (False), or None where undecided. Decided only where every reader of cat(xs) is a trainable matrix
-    use (any other op reshapes the slices: a nonlinearity's, a gain's), read at its use's grown part (a frozen
-    matrix's init part carries what deeper updates build, `A^T A y`). Attained where a use with column response 1
-    (`Optimizer.column_response`: its columns proportional to the input's), its parameter's only use, has a grown
-    backward reaching G on every ray; else an over-read where every use responds 0 (columns alike: each slice ~ G) and
-    no parameter is applied after them (whose update would reach cat(xs) through their init part)."""
+def _concat_built(d: Derivation, optimizer, geometry, op: Op) -> list | None:
+    """The training gradient slice of each part of ``op`` (a feature concat) as its readers build it, against which its
+    reading (`concat.SLICE`) is attained or an upper bound; None where undecided. Decided only where every reader of
+    cat(xs) is a trainable matrix use (any other op reshapes the slices: a nonlinearity's, a gain's; a frozen matrix's
+    init part carries what deeper updates build, `A^T A y`), each with a declared column response
+    (`Optimizer.column_response`), a response-1 one used once (another use's inputs drive its columns too), and no
+    parameter is applied after them (its update would reach cat(xs) through their init parts). Each reader's grown part
+    then builds slices alike (response 0) or proportional to the parts' (1, at G_r + x_i - x_cat for its contribution
+    G_r), its init part alike: slice i is the largest of these, decided where the contributions reach G."""
     graph = d.graph
     readers = [r for r in graph.ops if op.output in r.inputs]
     if op.output in graph.loss_inputs or not all(r.param is not None and r.param.is_matrix and r.param.trainable
                                                  and r.param.name in d.params and d.params[r.param.name].mu is not None
-                                                 for r in readers):
+                                                 and d.grad[r.output.name] is not None for r in readers):
         return None
     responses = [optimizer.column_response(r.param, geometry[r.param.name]) for r in readers]
-    g = d.grad[op.output.name]
-    for r, response in zip(readers, responses):
-        g_out = d.grad[r.output.name]
-        if (response != 1 or g_out is None
-                or sum(u.param is not None and u.param.name == r.param.name for u in graph.ops) > 1):
-            continue
-        s = d.scales[r.param.name]
-        factor = _use_factor(r, d.evaluated_factors) if r.has_factor else None
-        grown = rules.backward(r, [d.trained(t.name) for t in r.inputs], g_out, ParamScales(None, s.mu, s.grown),
-                               factor, d.assumptions)[r.inputs.index(op.output)]
-        if grown is not None and g.le(grown):
-            return True
+    if any(c is None or c == 1 and sum(u.param is not None and u.param.name == r.param.name for u in graph.ops) > 1
+           for r, c in zip(readers, responses)):
+        return None
     reached = {r.output for r in readers}
     for later in graph.ops:
         if reached.intersection(later.inputs):
             if later.param is not None:
                 return None
             reached.add(later.output)
-    return False if all(response == 0 for response in responses) else None
+
+    def contribution(r: Op, scales: ParamScales):
+        factor = _use_factor(r, d.evaluated_factors) if r.has_factor else None
+        return rules.backward(r, [d.trained(t.name) for t in r.inputs], d.grad[r.output.name], scales, factor,
+                              d.assumptions)[r.inputs.index(op.output)]
+
+    alike, proportional = [], []
+    for r, c in zip(readers, responses):
+        s = d.scales[r.param.name]
+        alike.append(contribution(r, ParamScales(s.sigma, None, None) if c == 1 else s))
+        if c == 1:
+            proportional.append(contribution(r, ParamScales(None, s.mu, s.grown)))
+    alike = [a for a in alike if a is not None]
+    proportional = [p for p in proportional if p is not None]
+    g = d.grad[op.output.name]
+    if not g.le(mono_max(alike + proportional)):
+        return None
+    x_cat = d.trained(op.output.name)
+    return [mono_max(alike + [p + d.trained(t.name) - x_cat for p in proportional]) for t in op.inputs]
 
 
 def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
-    """Decide each feature concat's training backward reading (`_concat_reading`): an over-read is a `NotMaximal`
-    issue on the parameters upstream of each part it lifts (its slice read above the whole gradient's G). Any concat
-    undecided keeps `INPUT_PROPORTIONAL_UPDATE` stated and reports no gap."""
+    """Decide each feature concat's training backward reading against the slices its readers build (`_concat_built`):
+    a part read above its built slice on some ray is a `NotMaximal` issue on the parameters upstream of it (their
+    gradients over-read). Any concat undecided keeps `INPUT_PROPORTIONAL_UPDATE` stated and reports no gap."""
     graph = d.graph
     concats = [op for op in graph.ops if INPUT_PROPORTIONAL_UPDATE in primitives.of(op).stated(op, d.assumptions)]
     undecided = False
     for op in concats:
         g = d.grad[op.output.name]
-        attained = None if g is None else _concat_reading(d, optimizer, geometry, op)
-        undecided |= attained is None and g is not None
-        if attained is not False:
+        built = None if g is None else _concat_built(d, optimizer, geometry, op)
+        undecided |= built is None and g is not None
+        if built is None:
             continue
         xs = [d.trained(t.name) for t in op.inputs]
-        at_init = replace(d.assumptions, gradient_scale=GradientScale.INIT)
-        for t, read, alike_slice in zip(op.inputs, rules.backward(op, xs, g, None, None, d.assumptions),
-                                        rules.backward(op, xs, g, None, None, at_init)):
-            if read is None or not above_somewhere(read, alike_slice):
+        for t, read, slice_ in zip(op.inputs, rules.backward(op, xs, g, None, None, d.assumptions), built):
+            if read is None or not above_somewhere(read, slice_):
                 continue
             params = tuple(sorted(name for name in upstream_params([t]) if name in d.params))
             d.issues.append(NotMaximal(
                 f"the feature concat {op.output.name} reads its part {t.name}'s training gradient slice at {read}, "
-                f"{read - alike_slice} above a slice like the whole gradient's ({alike_slice}), which its readers "
-                "build (their update's columns are alike): the gradients upstream of that part are over-read by up "
-                "to that, their eps above and gradient-linear lrs below what they could be", params,
-                f"a reader of {op.output.name} with an input-proportional update (a step linear in the gradient)"))
+                f"above the {slice_} its readers build (their updates' columns alike or proportional to the parts', "
+                "their init parts alike): the gradients upstream of that part are over-read by up to "
+                f"{read - slice_}, their eps above and gradient-linear lrs below what they could be", params,
+                f"readers of {op.output.name} building that part's slice at the whole gradient"))
     if concats and not undecided:
         d.stated = tuple(s for s in d.stated if s is not INPUT_PROPORTIONAL_UPDATE)
 

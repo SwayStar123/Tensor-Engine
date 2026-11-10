@@ -4730,7 +4730,7 @@ unembed   vocab x d_model             n^-1        1         B D^-1           D^(
   grad embed: n^(-1/2)
   grad tokens: 1
   issues=[]
-  stated=['uniform ids', 'norm eps dominance', 'bounded radial share', 'update-input alignment', 'product change moments', 'spread attention', 'aligned head change', 'activation alignment', 'symmetric activation input', 'previous-solve fixed point', 'random backward independence', 'coefficient-gradient independence', 'attainment step undetermined']
+  stated=['uniform ids', 'norm eps dominance', 'bounded radial share', 'update-input alignment', 'product change moments', 'spread attention', 'aligned head change', 'activation alignment', 'symmetric activation input', 'previous-solve fixed point', 'random backward independence', 'coefficient-gradient independence', 'step sized at the init gradient', 'attainment step undetermined']
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -11336,7 +11336,7 @@ unembed  vocab x d_model             n^-1        1         B D^-1           D^(-
   grad embed: n^(-1/2)
   grad tokens: 1
   issues=[]
-  stated=['uniform ids', 'norm eps dominance', 'bounded radial share', 'update-input alignment', 'product change moments', 'spread attention', 'uniform head scores', 'depth coherence policy', 'grown-map near identity', 'grown-map attainment', 'symmetric activation input', 'inits held on joint rays', 'random backward independence', 'attainment step undetermined']
+  stated=['uniform ids', 'norm eps dominance', 'bounded radial share', 'update-input alignment', 'product change moments', 'spread attention', 'uniform head scores', 'depth coherence policy', 'grown-map near identity', 'grown-map attainment', 'symmetric activation input', 'inits held on joint rays', 'random backward independence', 'step sized at the init gradient', 'attainment step undetermined']
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -19589,7 +19589,7 @@ unembed  vocab x d_model             n^-1        1         B D^-1           D^(-
   grad embed: n^(-1/2)
   grad tokens: 1
   issues=["attn: attend reads probs and W_v across its growing count through 'tokens' only: ids, whose Gram across positions is its own mean (C o C = C), count^-beta (value_independence; position ids: count^-1); past it the operands meet only through their maps' overlap, ~ 1 / width: read coherent, exact along the count at a fixed width past the crossover, an upper bound below it and where the width grows with the count (attention: o ~ max(seq^-beta/2, sd(scores) width^-1/2) v, measured; P36 (#143)); the eps dominance of ln_f downstream (`norm eps dominance`), its crossovers read at that bound, is not certified where the read falls below it"]
-  stated=['uniform ids', 'norm eps dominance', 'bounded radial share', 'update-input alignment', 'product change moments', 'spread attention', 'uniform head scores', 'correlated operands do not cancel', "a shared input's Gram across positions", 'coherent averages', 'activation alignment', 'previous-solve fixed point', 'inits held on joint rays', 'random backward independence', 'gradient independence', 'values-gradient independence', 'attainment step undetermined']
+  stated=['uniform ids', 'norm eps dominance', 'bounded radial share', 'update-input alignment', 'product change moments', 'spread attention', 'uniform head scores', 'correlated operands do not cancel', "a shared input's Gram across positions", 'coherent averages', 'activation alignment', 'previous-solve fixed point', 'inits held on joint rays', 'random backward independence', 'gradient independence', 'values-gradient independence', 'step sized at the init gradient', 'attainment step undetermined']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -32097,7 +32097,7 @@ unembed        vocab x d_model         n^-1                        1         B D
   grad embed: n^(-1/2)
   grad tokens: 1
   issues=[]
-  stated=['uniform ids', 'norm eps dominance', 'bounded radial share', 'update-input alignment', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'balanced exposure', "uncorrelated members' own changes", 'route margin', 'boundary avoidance', "router's own maximality", "router's own descent", 'selected-mean centering', 'summed router update', 'activation alignment', 'unit crossover constant', 'symmetric activation input', 'previous-solve fixed point', 'attained change not cancelled', 'inits held on joint rays', 'coefficient-gradient independence', 'random backward independence', 'attainment step undetermined', 'routed member selected every step']
+  stated=['uniform ids', 'norm eps dominance', 'bounded radial share', 'update-input alignment', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'balanced exposure', "uncorrelated members' own changes", 'route margin', 'boundary avoidance', "router's own maximality", "router's own descent", 'selected-mean centering', 'summed router update', 'activation alignment', 'unit crossover constant', 'symmetric activation input', 'previous-solve fixed point', 'attained change not cancelled', 'inits held on joint rays', 'coefficient-gradient independence', 'random backward independence', 'step sized at the init gradient', 'attainment step undetermined', 'routed member selected every step']
   factors={}
   coupled=[]
   joint_optimality_unchecked=[]

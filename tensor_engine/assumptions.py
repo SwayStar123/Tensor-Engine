@@ -435,6 +435,12 @@ SGD_PEAK = Stated(
     "normaliser dividing by an activation that has not grown yet), the trained step is below the update mu the "
     "derivation reads as attained (nondegeneracy, attained changes read as lower bounds) by their ratio")
 
+INIT_SIZED_STEP = Stated(
+    "step sized at the init gradient",
+    "under `GradientScale.INIT` a step linear in the gradient is sized by its init-scale gradient; where the "
+    "training-scale gradient of the same parameterization exceeds it on some ray (or does not settle), the same lr "
+    "over-steps the derived update by their ratio once training grows the gradient: the rules hold only before then")
+
 UNIT_LOSS_GRADIENT = Stated(
     "unit loss gradient per coordinate",
     "the loss's input gradient is Theta(1) per coordinate (`Graph.loss`); cross-entropy over a scaled class dim is "
@@ -856,10 +862,10 @@ FIRST_STEP_COHERENCE_RATIOS = Stated(
 INPUT_PROPORTIONAL_UPDATE = Stated(
     "input-proportional consumer update",
     "a feature concatenation's training backward reads each part's gradient slice as its readers' updates build it "
-    "when their columns are proportional to the input's (`Optimizer.column_response` 1) and that grown part sizes the "
-    "whole gradient, an upper bound where they are alike (0); stated unless every reader is a trainable matrix use "
-    "and one such single-use response-1 reader's grown part reaches the gradient, or all respond 0 with no parameter "
-    "after them (`solve._concat_reading`): slices the reading is not shown to bound")
+    "(columns proportional to the input's, `Optimizer.column_response` 1, or alike, 0; init parts alike), the gaps "
+    "below the reading reported `NotMaximal`; stated unless every reader is a trainable matrix use of declared "
+    "response, a response-1 one used once, with no parameter after them and contributions reaching the gradient "
+    "(`solve._concat_built`): slices the reading is not shown to bound")
 
 
 # stated by `parameterize` for training scales on a graph with a positions axis

@@ -13,7 +13,7 @@ import torch
 from scipy import stats
 
 from tensor_engine import (ADAM, MUON, SGD, EngineOptimizer, Graph, Mono, TrainingScale, calculus, derive_for,
-                           parameterize, rules as R, torch_ops, validate)
+                           parameterize, rules as R, solve, torch_ops, validate)
 from tensor_engine.assumptions import (INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS, Assumptions, GradientScale,
                                        NotMaximal)
 from tensor_engine.calculus import Elementwise
@@ -1135,9 +1135,9 @@ def test_concat_training_slice_follows_the_consumers_column_response(frozen, opt
     differing by x_c - x_h: right when the consumer's update columns respond to its input's with c = 1 (SGD: dW = -lr
     sum g y^T), so the slices are in the ratio of y's entries; with c = 0 (Adam normalises each input coordinate: dW
     is invariant to rescaling a column of y) its slices are alike (slope 0). The measured slope is c times the
-    engine's gap. Exact for one step (no lr or step count to tune). Diluted (W_h frozen): engine gap 1/2, which a
-    c = 0 consumer's derivation reports as a `NotMaximal` over-read on W_c; null (W_c frozen, x_h = x_c): gap 0,
-    nothing reported. A consumer with no declared response (Muon) is `test_concat_training_backward_states_...`'s;
+    engine's gap. Exact for one step (no lr or step count to tune). Diluted (W_h frozen): engine gap 1/2, reported as a
+    `NotMaximal` over-read on W_c (alike columns, or W_out's alike init part setting G above its grown part); null
+    (W_c frozen, x_h = x_c): gap 0, nothing reported. A consumer with no declared response (Muon) is `test_concat_training_backward_states_...`'s;
     whether the grown part sizes the whole gradient, `test_an_sgd_head_attains_...`'s."""
     c = _consumer_response(optimizer)
     graph = _concat_graph({}, frozen)
@@ -1145,7 +1145,7 @@ def test_concat_training_slice_follows_the_consumers_column_response(frozen, opt
     gap = float(d.grad["W_c"].get("width") - d.grad["hh"].get("width"))
     assert gap == (0.5 if frozen == "W_h" else 0.0)
     reported = [issue for issue in d.issues if isinstance(issue, NotMaximal) and "feature concat" in issue]
-    assert [issue.params for issue in reported] == ([("W_c",)] if gap and c == 0 else [])
+    assert [issue.params for issue in reported] == ([("W_c",)] if gap else [])
     assert all(f"slice at {d.grad['W_c']}" in issue for issue in reported)
     energies = [sum(_trained_slices(graph, optimizer, d, r, seed) for seed in range(3)) for r in CONCAT_RATIOS]
     ratios = [math.sqrt(on_c / on_h) for on_h, on_c in energies]    # rms of c's slice over h's, pooled over seeds
@@ -1260,19 +1260,16 @@ def _frozen_reader() -> Graph:
     return g
 
 
-@pytest.mark.parametrize("build,optimizer", [(_sigmoid_reader, SGD), (lambda: _two_heads(True), SGD_HEAD)],
-                         ids=["sigmoid", "scaled-sgd-head"])
-def test_a_proportional_reader_short_of_the_gradient_does_not_attain_the_concat_reading(build, optimizer):
-    """The reading lifts c's slice over h's by the engine's gap (1/2). An SGD reader attains it only reading y itself
-    with a grown part at the whole gradient's scale: behind a sigmoid its input's slices are alike, and an SGD head
-    scaled by n^-1 next to an Adam head is dominated by it. Measured, the grown part's slices stay alike (c over h:
-    slope 0), so the reading is not attained: stated, no gap reported."""
-    graph = build()
-    d = derive_for(graph, optimizer, init_independent_of=("depth",))
+def test_a_reader_behind_a_nonlinearity_keeps_the_statement():
+    """The reading lifts c's slice over h's by the engine's gap (1/2), but behind a sigmoid the SGD reader's input
+    slices are alike: measured, the grown part's c over h stays flat (slope 0), so the reading is not attained, and
+    a reader that is not a matrix use decides nothing: stated, no gap reported."""
+    graph = _sigmoid_reader()
+    d = derive_for(graph, SGD, init_independent_of=("depth",))
     gap = float(d.grad["W_c"].get("width") - d.grad["hh"].get("width"))
     assert gap == 0.5
     assert INPUT_PROPORTIONAL_UPDATE in d.stated and _concat_gaps(d) == []
-    assert _slopes(_gradient_slices(graph, optimizer, d))[2, 0] < gap - 0.3
+    assert _slopes(_gradient_slices(graph, SGD, d))[2, 0] < gap - 0.3
 
 
 def test_a_frozen_reader_does_not_make_the_concat_slices_alike():
@@ -1285,31 +1282,31 @@ def test_a_frozen_reader_does_not_make_the_concat_slices_alike():
     assert _slopes(_gradient_slices(graph, SGD, d))[2, 0] > 0.15
 
 
-@pytest.mark.parametrize("init", [None, {"W_out": "zero"}], ids=["random", "zero"])
-def test_an_sgd_head_attains_the_concat_reading_only_where_its_grown_part_sizes_the_gradient(init):
-    """One SGD head on the diluted concat. Zero-init, its grown part is the whole gradient: decided, and the measured
-    slices match the engine's (h at `hh`'s gradient, c at `W_c`'s). Random-init, the init part W^T g (alike slices) sets
-    G above the grown part: the c slice measured at the larger of the two parts stays below the reading: stated."""
+def _one_head() -> Graph:
     g, y, d_out = _diluted_concat()
     g.loss(g.linear(y, d_out, "W_out"))
-    d = derive_for(g, SGD, init_independent_of=("depth",), init=init)
+    return g
+
+
+@pytest.mark.parametrize("build,optimizer,init", [
+    (_one_head, SGD, {"W_out": "zero"}), (_one_head, SGD, None), (lambda: _two_heads(True), SGD_HEAD, None),
+    (lambda: _two_heads(False), ADAM, None)], ids=["zero-sgd", "random-sgd", "scaled-sgd-beside-adam", "adam"])
+def test_direct_readers_decide_the_concat_slices(build, optimizer, init):
+    """Readers on the diluted concat itself decide each part's slice as they build it (`solve._concat_built`): a
+    zero-init SGD head's grown part is the whole gradient, proportional to y, so c sits n^1/2 above h, the reading
+    attained; a random-init head's alike init part, an SGD head scaled n^-1 beside an Adam head, or Adam heads (alike
+    columns) build both slices at G, below the reading's c, a `NotMaximal` on W_c. Measured, each slice (the larger of
+    its init and grown parts) has the built exponent."""
+    graph = build()
+    d = derive_for(graph, optimizer, init_independent_of=("depth",), init=init)
+    op = d.graph.tensors["y"].producer
+    built = [float(b.get("width")) for b in solve._concat_built(d, optimizer, param_geometry(d.graph), op)]
     read = [float(d.grad[t].get("width")) for t in ("hh", "W_c")]
-    slopes = _slopes(_gradient_slices(g, SGD, d))
-    if init is None:
-        assert INPUT_PROPORTIONAL_UPDATE in d.stated and _concat_gaps(d) == []
-        assert max(slopes[0, 1], slopes[1, 1]) < read[1] - 0.3
-    else:
-        assert INPUT_PROPORTIONAL_UPDATE not in d.stated and _concat_gaps(d) == []
-        assert np.abs(slopes[1] - read).max() < 0.1, (slopes, read)
-
-
-def test_adam_heads_report_the_concat_over_read():
-    """Two Adam heads read the diluted concat directly: each update's columns are alike, so the measured grown slices
-    are alike (c over h: slope 0) where the reading lifts c by 1/2: decided, the gap reported on W_c."""
-    graph = _two_heads(False)
-    d = derive_for(graph, ADAM, init_independent_of=("depth",))
-    assert INPUT_PROPORTIONAL_UPDATE not in d.stated and _concat_gaps(d) == [("W_c",)]
-    assert abs(_slopes(_gradient_slices(graph, ADAM, d))[2, 0]) < 0.1
+    assert INPUT_PROPORTIONAL_UPDATE not in d.stated
+    assert _concat_gaps(d) == ([("W_c",)] if read[1] > built[1] else []) and read[0] == built[0]
+    slopes = _slopes(_gradient_slices(graph, optimizer, d))
+    measured = slopes[1] if init else np.maximum(slopes[0], slopes[1])
+    assert np.abs(measured[:2] - built).max() < 0.1, (measured, built)
 
 
 def test_a_loss_on_the_concat_keeps_the_statement():
@@ -1382,17 +1379,15 @@ def _lifting_shared_reader(deciding_heads: bool) -> Graph:
     return g
 
 
-@pytest.mark.xfail(strict=True, reason="solve._concat_reading decides the reading attained on one unshared SGD head "
-                                       "reaching the gradient, skipping (not bounding) a shared reader's slices")
 def test_a_shared_reader_beside_a_deciding_head_keeps_the_statement():
-    """Beside W2 (shared, `_lifting_shared_reader`), unshared zero-init SGD heads on y and z reach their gradients:
-    the reading is decided attained and not stated, yet W2's update lifts y's b slice, so W_b's SGD step is sized
-    below its gradient: measured, b's change per step grows with width above the engine's delta."""
+    """Beside W2 (shared, `_lifting_shared_reader`), unshared zero-init SGD heads on y and z reach their gradients,
+    but W2's columns carry z's undiluted part and lift y's b slice, a contribution no reader's response bounds: the
+    reading stays stated. It really fails: measured, b's change per step grows with width above the engine's delta."""
     graph = _lifting_shared_reader(True)
     d = derive_for(graph, SGD, init_independent_of=("depth",), init=dict.fromkeys(("W2", "W_out", "W_zout"), "zero"))
-    if INPUT_PROPORTIONAL_UPDATE not in d.stated:
-        (measured,) = _step_change_slopes(graph, SGD, d, ("W_b",))
-        assert abs(measured - float(d.delta["W_b"].get("width"))) < 0.15, measured
+    assert INPUT_PROPORTIONAL_UPDATE in d.stated
+    (measured,) = _step_change_slopes(graph, SGD, d, ("W_b",))
+    assert measured > float(d.delta["W_b"].get("width")) + 0.3, measured
 
 
 def test_a_lifting_shared_reader_alone_keeps_the_statement():
@@ -1421,18 +1416,19 @@ MUON_HEAD = calculus.Assignment([(lambda p, _: p.name == "W_out", MUON, None), (
                                 "Muon head")
 
 
-@pytest.mark.xfail(strict=True, reason="solve._concat_reading reads a decided concat as attained on every slice, but "
-                                       "the backward floors a diluted part's slice at the whole gradient")
 def test_a_diluted_part_under_a_deciding_head_is_reported():
-    """A zero-init SGD head decides the reading attained (not stated), but the backward reads c's slice at the whole
-    gradient G (`concat.SLICE`'s floor), while the head's grown part gives it G times c's dilution n^-1/2: W_c's
-    gradient is over-read, its lr low. Measured, W_c's change per step falls with width below the engine's delta, with
-    no `NotMaximal` reporting it."""
+    """A zero-init SGD head decides the reading (not stated), but the backward reads c's slice at the whole gradient G
+    (`concat.SLICE`'s floor), while the head's grown part, proportional to y, builds it at G times c's dilution n^-1/2:
+    W_c's gradient is over-read, a `NotMaximal` on W_c by that gap. Measured, W_c's change per step sits below the
+    engine's delta by it (its gradient-linear lr low by the over-read)."""
     graph = _trained_diluted_part()
     d = derive_for(graph, SGD, init_independent_of=("depth",), init={"W_out": "zero"})
-    if INPUT_PROPORTIONAL_UPDATE not in d.stated and not [i for i in d.issues if "W_c" in getattr(i, "params", ())]:
-        (measured,) = _step_change_slopes(graph, SGD, d, ("W_c",))
-        assert abs(measured - float(d.delta["W_c"].get("width"))) < 0.15, measured
+    op = d.graph.tensors["y"].producer
+    built = solve._concat_built(d, SGD, param_geometry(d.graph), op)[1]
+    gap = float((d.grad["cc"] - built).get("width"))
+    assert INPUT_PROPORTIONAL_UPDATE not in d.stated and _concat_gaps(d) == [("W_c",)] and gap == 0.5
+    (measured,) = _step_change_slopes(graph, SGD, d, ("W_c",))
+    assert abs(measured - (float(d.delta["W_c"].get("width")) - gap)) < 0.15, measured
 
 
 def test_a_diluted_part_under_an_undeclared_head_keeps_the_statement():
