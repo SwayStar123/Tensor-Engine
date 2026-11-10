@@ -12,12 +12,13 @@ import pytest
 import torch
 import torch.nn as nn
 
-from tensor_engine import ADAM, codegen, derive, derive_for, lint, parameterize
+from tensor_engine import ADAM, codegen, derive, derive_for, lint, parameterize, validate
 from tensor_engine.assumptions import NotDerived, NotMaximal
 from tensor_engine.errors import FrontendError
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import runtime_mask_reason, trace
 from tensor_engine.parts import sliced
+from tensor_engine.primitives import of
 from tensor_engine.rescaling import placements
 from tests.cached import copied
 
@@ -497,3 +498,21 @@ def test_tied_head_resolves_through_every_setup_entry(name):
     assert codegen.generate(traced, model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99),
                             numeric_scales=derivation.numeric_scales).groups
     traced.apply_multipliers(model, rules, scale)
+
+
+@pytest.mark.slow
+def test_gemma3_eps_dominated_norms_read_width_constant_moments():
+    """Gemma 3's absolute init std (0.02) at the base width 8 puts the norms after o_proj and down_proj below eps at
+    init (`validate.norm_eps_dominance` refutes there); each refuted norm's moment has exponent 0 on every axis, so the
+    regime is the base constants', the same at every width of the family, and no exponent rests on it."""
+    case = next(case for case in CASES if case.name == "hf_gemma3")
+    require_pinned(case.package)
+    traced = traced_case(case.name)
+    d = derive_for(traced.graph, ADAM)
+    found = validate.norm_eps_dominance(validate.UserModule(case.build, case.example, traced, d,
+                                                            parameterize(d, ADAM)), seeds=1)
+    ops = {op.output.name: op for op in d.graph.ops}
+    assert found.refuted and not found.unmeasured
+    for name in found.refuted:
+        moment, _ = of(ops[name]).eps_moment(ops[name], [d.forward[t.name] for t in ops[name].inputs])
+        assert not moment.axes and not {tensor for tensor, _ in d.eps_crossovers()} & {name}

@@ -172,8 +172,9 @@ class Optimizer:
     def column_response(self, param, geometry: ParamGeometry) -> int | None:
         """c: the executed step's column j scales with its input's column j as x_j^c. 1: an entrywise step a positive
         multiple of its filtered gradient (SGD); 0: an entrywise step that is Sign(G) on a rank-one gradient (Adam,
-        Lion: each entry normalised by its own history, at its attained magnitude). None: not declared (a spectral step
-        whitens its input as far as its rank reaches; a constraint leaving the row space)."""
+        Lion: each entry normalised by its own history). Adam's 0 holds per column for a gradient of any rank (scale
+        invariance), broken only by eps, so it is read at the attained magnitude (`ATTAINED_STEP_MAGNITUDE`). None: not declared (a
+        spectral step whitens its input as far as its rank reaches; a constraint leaving the row space)."""
         transform = self.transform_for(param, geometry)
         if not (transform.entrywise and self.capture_kept(param, geometry)):
             return None
@@ -201,6 +202,9 @@ class Optimizer:
             assumptions += (FALLING_STEP,)
         if self.normalises_after_filter(param, geometry):
             assumptions += (POST_FILTER_NORMALISATION_MEMORY,)
+        reading = self.rank_reading(param, geometry)
+        if reading is not None and reading.rank == "one":     # read off the declared counts: stated by the reading
+            assumptions = tuple(s for s in assumptions if s != RANK_ONE_GRADIENT)
         return tuple(dict.fromkeys(assumptions))
 
     def lr(self, r: ParamResult, alpha: Mono) -> Mono:
@@ -1340,7 +1344,8 @@ RANK_ONE_GRADIENT = Stated(
     "rank_one_gradient",
     "Each step's gradient has rank Θ(1): a fixed number of examples and positions per step as the fans grow (Qiu et "
     "al.'s model; the Tensor Programs limit's fixed batch).",
-    irreducible="the examples and positions per step as the fans grow are the user's batch schedule")
+    irreducible="a declared rank one: the examples and positions per step as the fans grow are the user's batch "
+                "schedule (rank 'auto' reads them off declared counts, stated by its reading instead)")
 
 
 def _checked_rank(owner: str, rank, block=None):

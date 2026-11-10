@@ -1,7 +1,9 @@
 """Reach of every stated assumption over the derivation grid and the community corpus: the models and rules resting
 on it, its ladder rung, and its status on each model: the rung, or for one with a check (`Stated.check`) the check's
-verdict on that model (checked, refuted or unmeasured). The headline is the count still unchecked (status stated,
-refuted or unmeasured); computed, never hand-kept.
+verdict on that model (checked, refuted, unmeasured or partial). The headline is the count still unchecked (status
+stated, refuted, unmeasured or partial); computed, never hand-kept.
+A coefficient whose capture obligation is undetermined does not rest on that obligation's premises
+(`Capture.stated`, as `derivation_rests_on` exports); it is reported undetermined instead.
 
     python tools/assumption_reach.py [--golden-only] [--jobs N] [--json PATH] [--compare BEFORE.json]
 """
@@ -25,13 +27,14 @@ from tests.derivation_grid import RULE_SETTINGS, derivation_cases, rank_cases  #
 from tools.formalization_map import PREFIX_MARK, stated_sites  # noqa: E402
 
 RUNGS = tuple(Rung)
-STATUSES = (*(r.value for r in RUNGS), "refuted", "unmeasured")
-UNCHECKED = (Rung.STATED.value, "refuted", "unmeasured")
+STATUSES = (*(r.value for r in RUNGS), "refuted", "unmeasured", "partial")
+UNCHECKED = (Rung.STATED.value, "refuted", "unmeasured", "partial")
 
 
 @cache
 def _grid_cases() -> dict:
-    return {label: (make, optimizer, assumptions) for label, make, optimizer, assumptions in derivation_cases()}
+    return {label: (make, optimizer, assumptions, build) for label, make, optimizer, assumptions, build
+            in derivation_cases()}
 
 
 @cache
@@ -85,18 +88,20 @@ def verdicts(found: dict[str, tuple[Stated, list[str]]], model) -> dict:
 
 def describe(found: dict[str, tuple[Stated, list[str]]], checked: dict) -> dict[str, dict]:
     """Per assumption: its rung, status (``checked``: the verdict of each one with a check), family and parameters; a
-    check's refuted ops, and its unmeasured ops with their reasons."""
+    check's refuted ops, and its unmeasured and partial ops with their reasons."""
     out = {}
     for name, (item, params) in found.items():
         entry = out[name] = {"rung": item.rung.value, "status": item.rung.value, "family": family(name),
                              "params": params}
         if item.check:
             verdict = checked[name]
-            entry["status"] = "checked" if verdict.confirmed else "refuted" if verdict.refuted else "unmeasured"
-            entry.update(refuted=list(verdict.refuted), unmeasured=verdict.unmeasured)
+            entry["status"] = ("checked" if verdict.confirmed else "refuted" if verdict.refuted
+                               else "unmeasured" if verdict.unmeasured or not verdict.margins else "partial")
+            entry.update(refuted=list(verdict.refuted), unmeasured=verdict.unmeasured, partial=verdict.partial)
     return out
 
 
+@cache
 def _corpus_cases() -> dict:
     from tests.test_community_model_corpus import CASES
     return {case.name: case for case in CASES if case.expected is None}
@@ -108,9 +113,9 @@ def _derive(model: str):
     corpus models on their module, traced as the corpus test traces it."""
     kind, name = model.split(":", 1)
     if kind == "grid":
-        make, optimizer, assumptions = _grid_cases()[name]
+        make, optimizer, assumptions, (base, base_depth) = _grid_cases()[name]
         d = derive_for(make(), optimizer, assumptions)
-        return d, optimizer, RULE_SETTINGS, validate.ShippedModel(d, optimizer)
+        return d, optimizer, RULE_SETTINGS, validate.ShippedModel(d, optimizer, base, base_depth)
     if kind == "rank":
         make, optimizer = _rank_cases()[name]
         d = derive_for(make(), optimizer)
@@ -140,6 +145,15 @@ def analyse(model: str) -> tuple[str, dict]:
 def models(golden_only: bool) -> list[str]:
     grid = [f"grid:{label}" for label, *_ in derivation_cases()] + [f"rank:{label}" for label, *_ in rank_cases()]
     return grid if golden_only else grid + [f"corpus:{name}" for name in _corpus_cases()]
+
+
+def heaviest_first(labels: list[str]) -> list[str]:
+    """Corpus models (traced, slowest) first, then the grid by graph size, so the pool's tail is the cheap models."""
+    def size(label: str) -> int:
+        kind, name = label.split(":", 1)
+        return {"grid": lambda: len(_grid_cases()[name][0]().ops),
+                "rank": lambda: len(_rank_cases()[name][0]().ops)}.get(kind, lambda: 1 << 30)()
+    return sorted(labels, key=size, reverse=True)
 
 
 def unchecked(data: dict) -> int:
@@ -178,15 +192,16 @@ def report(dump: dict[str, dict], golden_only: bool) -> str:
             "(derivation-level statements count 0).", ""]
     out += _table(["family", "rung(s) seen", "models", "params"],
                   [[f, ", ".join(r for r in RUNGS if r in e["rungs"]), len(e["models"]), e["params"]] for f, e in rows])
-    out += ["", "## Checks not confirmed", "", "each refuted op set and unmeasured reason, and the models it holds on.",
-            ""]
+    out += ["", "## Checks not confirmed", "",
+            "each refuted op set and unmeasured or partial reason, and the models it holds on.", ""]
     found: dict[tuple, int] = defaultdict(int)
     for data in dump.values():
         for name, a in data.items():
             if a["status"] == "refuted":
                 found[name, "refuted", ", ".join(a["refuted"])] += 1
-            for op, reason in a.get("unmeasured", {}).items():
-                found[name, "unmeasured", f"{op}: {reason}"] += 1
+            for status in ("unmeasured", "partial"):
+                for op, reason in a.get(status, {}).items():
+                    found[name, status, f"{op}: {reason}"] += 1
     out += _table(["assumption", "status", "ops / reason", "models"], [[*key, n] for key, n in sorted(found.items())])
     out += ["", "## Models", ""]
     out += _table(["model", "stated", "unchecked", *STATUSES[1:]],
@@ -219,9 +234,10 @@ def main(argv=None) -> None:
     parser.add_argument("--json", type=Path, help="write the per-model data here")
     parser.add_argument("--compare", type=Path, help="print a before/after table against this earlier --json file")
     args = parser.parse_args(argv)
+    inventory()  # the AST scan runs once here, not once per forked worker
+    labels = models(args.golden_only)
     with ProcessPoolExecutor(args.jobs) as pool:
-        results = list(pool.map(analyse, models(args.golden_only)))
-    dump = dict(results)
+        dump = dict(pool.map(analyse, heaviest_first(labels)))
     if args.json:
         args.json.write_text(json.dumps(dump, indent=1, sort_keys=True), encoding="utf-8")
     if args.compare:

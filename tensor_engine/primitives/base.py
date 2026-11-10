@@ -450,7 +450,8 @@ class Primitive:
 
     def eps_statistic(self, op: Op, xs: list, w, ctx) -> tuple | None:
         """`eps_moment` executed (`validate.norm_eps_dominance`): (per entry of each statistic, the quantity the op adds
-        its fixed epsilon to, from its executed inputs ``xs`` and used parameter ``w``; that epsilon at ``ctx``), None
+        its fixed epsilon to, in float64 from its executed inputs ``xs`` as recorded and used parameter ``w``; that
+        epsilon at ``ctx``; the rounding floor at or below which a statistic is a zero one, per entry or 0.0), None
         where `eps_moment` is. On a user's module ``w`` and ``ctx`` are None (the traced epsilon); a statistic that
         needs ``w`` then raises `errors.UnsupportedMeasurementError`."""
         return None

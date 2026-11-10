@@ -179,8 +179,10 @@ class Stated:
     rules read at its asymptote 1, its closed form (op, size, uses, degrees) -> the factor (`crossover.Rise`).
     ``rank_one_lift``: the rule it accompanies reads an update flat over min(fan_in, fan_out) directions, so a rank-one
     step (a first step with one use) is larger by that rank's square root (`bounds`); declared on the assumption, not
-    derived; not part of its identity. ``proved``: claims proving it from weaker premises in the rule's setting; ``check``: the `validate` function that
-    reads it on a model (a `validate.ShippedModel` or `validate.UserModule`) and returns its `validate.Verdict`;
+    derived; not part of its identity.
+
+    ``proved``: claims proving it from weaker premises in the rule's setting. ``check``: the `validate` function that
+    reads it on a model (a `validate.ShippedModel` or `validate.UserModule`) and returns its `validate.Verdict`.
     ``irreducible``: why it is a fact of the user's data or intent. The rung is the kind of evidence that exists;
     whether a check confirmed it on a given model is that check's verdict."""
     name: str
@@ -249,12 +251,13 @@ class BroadcastMean:
 
     ``exponent`` is relative to the contribution's O(1) scale. ``None`` is an exact zero; ``statistic`` names a
     loss/data assumption that is reported with the affected parameter. ``training_only`` marks a graph-derived
-    mean that training builds: the initial-gradient reading (`GradientScale.INIT`) sees noise alone. A user-supplied
-    mean applies at every gradient scale.
+    mean that training builds: the initial-gradient reading (`GradientScale.INIT`) sees noise alone. ``supplied``
+    marks a mean the user gave in place of the graph-derived one (`solve._for`): it applies at every gradient scale.
     """
     exponent: Mono | None
     statistic: str | None = None
     training_only: bool = False
+    supplied: bool = False
 
 
 def attained_divisors(names) -> Stated:
@@ -266,8 +269,8 @@ def attained_divisors(names) -> Stated:
 
 
 def attained_change_uncancelled(uses) -> Stated:
-    """Readings of an attained change whose unattained part is not shown smaller (`solve.unattained_below`); ``uses``:
-    a description of each read."""
+    """Readings of an attained change (a read, or a tensor found non-lazy) whose unattained part is not shown smaller
+    (`solve.unattained_below`); ``uses``: a description of each."""
     return Stated("attained change not cancelled",
                   f"{'; '.join(sorted(uses))}: each reads the attained part of a change as a lower bound of the whole, "
                   "whose unattained part (a claim, update or input part) is not shown strictly below it on every axis "
@@ -375,10 +378,9 @@ VALUE_CHANGE_COHERENCE = Stated(
 
 VANISHING_Z_DOT = Stated(
     "vanishing Z-dot",
-    "The CLT reading of W x at init assumes every Z-dot coefficient vanishes: "
-    "E ∂Z^x/∂Ẑ^{Wᵀy} = 0. See `docs/papers/tp3.md` 9b. Stated only where x may depend on W at init "
-    "(`linear.input_may_depend_on_weight`): otherwise W is independent of x and the reading is exact. The trained "
-    "W0 dx is read by the propagation split (claims.PROPAGATION_SPLIT), not here.",
+    "The CLT reading of W x at init assumes every Z-dot coefficient vanishes: E ∂Z^x/∂Ẑ^{Wᵀy} = 0 "
+    "(`docs/papers/tp3.md` 9b). Stated where x may depend on W (`linear.input_may_depend_on_weight`); elsewhere "
+    "the reading is exact.",
     special_cases=("propagation_zdot", "netsor_transpose_zdot"),
 )
 
@@ -736,7 +738,9 @@ ROUTED_SIGN_COHERENCE = Stated(
     "routed sign coherence",
     "a routed member's sign update has coherence Theta(1 / M) over the M = 1 + Binomial(P - 1, k / N) positions "
     "selecting it (widened by O(1) through a fixed positional window), as a dense sign update has over its P positions "
-    "(claims.ROUTED_EFFECTIVE_POSITIONS: Lean proves M's law, this step is stated)")
+    "(claims.ROUTED_EFFECTIVE_POSITIONS: Lean proves M's law, this step is stated). It needs the M summands' sizes, "
+    "each scaled by its position's routing weight, to differ by bounded factors: a router whose weight on the member "
+    "concentrates on a few positions lowers the effective count below M at any member count N")
 
 UNSPLIT_ROUTED_UPDATE = Stated(
     "unsplit routed update",
@@ -845,7 +849,8 @@ PER_TOKEN_POSITIONS = Stated(
     "per-token positions",
     "the graph's `positions` (the sign-step P_eff) is per token, not grown with the tokens per step B: grown with B "
     "the lr counts B^1/2 twice (lr ~ B where sqrt(B) holds)",
-    irreducible="how the tokens per step grow (more sequences or longer ones) is the user's batch schedule")
+    irreducible="the user's declared positions: parameterize refuses positions naming the training's batch or tokens "
+                "axis, but one grown with them under another name (longer sequences) is not visible in the IR")
 
 # stated by `update_norms.UnitRMS(by="shape")` over an inner with no shape-fixed RMS (`Transform.full_rank_rms` None)
 NOMINAL_SHAPE_RMS = Stated(
@@ -880,7 +885,10 @@ LOADED_TABLE_ENTRIES = Stated(
 
 # Stated by every op that divides by sqrt(moment + eps) (norms, the normalised residual, a depth read's keys), on every
 # read of claims.RMS_NORM_OUTPUT_LOWER (eps <= ms; no `Claim.over`: it weighs epsilon against the moment, not the terms
-# of a growing sum). Along an axis the eps crossovers (`solve._eps_crossovers`) place where it stops.
+# of a growing sum). Along an axis the eps crossovers (`solve._eps_crossovers`) place where it stops. Eps only shrinks
+# the output and gradient, so the upper readings hold without it; at a moment of exponent 0 on every axis both branches
+# share every exponent and only the forward's attained constant (eps <= ms) rests on it, the backward's not (Jensen,
+# claims.RMS_NORM_BACKWARD_LOWER_INIT; findings 2026-11-09).
 NORM_EPS_DOMINANCE = Stated(
     "norm eps dominance",
     "at init, on the rows sampled at the base build, each row's normalising second moment (what the op adds its "

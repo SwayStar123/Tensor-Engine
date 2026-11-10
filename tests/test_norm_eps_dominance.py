@@ -9,13 +9,16 @@ from torch import nn
 
 from tensor_engine import ADAM, derive, derive_for, parameterize, torch_ops
 from tensor_engine.assumptions import NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Rung
+from tensor_engine.errors import UnsupportedMeasurementError
+from tensor_engine.exponents import ONE
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.primitives import PRIMITIVES, depth_read, of
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
-from tensor_engine.validate import ShippedModel, UserModule, norm_eps_dominance
+from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.validate import ShippedModel, UserModule, Verdict, norm_eps_dominance
 
 SEEDS = 3
 TRANSFORMER = {"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
@@ -85,6 +88,31 @@ def test_the_graph_check_fires_where_an_epsilon_passes_the_moment(kind, clamp):
     _assert_fires(*_bracket(read, 1e-12 if not clamp else 1e-6, ["norm"], 2 if clamp else 1), ["norm"])
 
 
+def _scaled_norm(base_factor: float) -> Graph:
+    """The norm reads its input through a fixed multiplier of exponent 0 executed at ``base_factor``."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), ONE, "scaled", base_factor=base_factor)
+    g.loss(g.linear(g.norm(h, "norm", eps=1e-6), d_out, "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("base_factor", [1.0, 1e-4], ids=["unit", "small"])
+def test_a_width_constant_moment_keeps_its_eps_regime_at_every_width(base_factor):
+    """A moment of exponent 0 on every axis has no eps crossover: the regime its base constant sets (the engine's
+    predicted moment against eps) is the check's verdict at the base build and at 4x its width alike."""
+    d = derive_for(_scaled_norm(base_factor), ADAM)
+    op = next(op for op in d.graph.ops if op.output.name == "norm")
+    moment, eps = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs])
+    assert not moment.axes and not {name for name, _ in d.eps_crossovers()} & {"norm"}
+    for k in (1, 4):
+        base = {**NORM_MLP, "hidden": NORM_MLP["hidden"] * k}
+        model = GraphModel(d.graph, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
+        dominated = model.predicted_rms(1)["scaled"][0] ** 2 < eps
+        found = norm_eps_dominance(_shipped(d.graph, base, batch=4, seq=4), seeds=SEEDS)
+        assert set(found.refuted) == ({"norm"} if dominated else set()) and found.confirmed is not dominated
+
+
 @pytest.mark.parametrize("graph, base, depth, kind, module, constant", [
     (lambda: deep_transformer(stream="normalized"), TRANSFORMER, {"stream": 2}, "residual", torch_ops,
      "NORMALIZED_EPS"),
@@ -118,7 +146,60 @@ def test_an_op_with_no_nonzero_row_is_unmeasured_not_confirmed():
     for executions in ([], [([torch.zeros(4, 4, 32)], None, None)]):
         found = norm_eps_dominance(Replayed(shipped.derivation, lambda ops, seed, e=executions: {op: e for op in ops}))
         assert not found.confirmed and not found.refuted
-        assert found.unmeasured == {"norm": "no row with a nonzero moment executed"}
+        assert found.unmeasured == {"norm": "no row with a moment above its rounding floor executed"}
+
+
+def test_an_empty_verdict_confirms_nothing():
+    assert not Verdict({}, {}).confirmed
+
+
+def test_an_op_the_model_returns_nothing_for_raises():
+    shipped = _shipped(_norm_mlp("rms", 1e-5), NORM_MLP, batch=4, seq=4)
+    with pytest.raises(ValueError, match="returned nothing for norm"):
+        norm_eps_dominance(Replayed(shipped.derivation, lambda ops, seed: {}), seeds=1)
+
+
+def test_a_model_the_executor_cannot_measure_leaves_every_op_unmeasured():
+    shipped = _shipped(_norm_mlp("rms", 1e-5), NORM_MLP, batch=4, seq=4)
+
+    def unsupported(ops, seed):
+        raise UnsupportedMeasurementError("no executor for it")
+    found = norm_eps_dominance(Replayed(shipped.derivation, unsupported), seeds=1)
+    assert found.unmeasured == {"norm": "no executor for it"} and not found.margins and not found.confirmed
+
+
+def test_a_non_finite_moment_raises():
+    shipped = _shipped(_norm_mlp("rms", 1e-5), NORM_MLP, batch=4, seq=4)
+    rows = torch.randn(4, 4, 32)
+    rows[0, 0, 0] = float("nan")
+    with pytest.raises(FloatingPointError, match="non-finite"):
+        norm_eps_dominance(Replayed(shipped.derivation, lambda ops, seed: {op: [([rows], None, None)] for op in ops}),
+                           seeds=1)
+
+
+def _with_constant_rows(dtype):
+    """Random rows, then rows of one value, every other entry one float32 ulp above it: constant before the float32
+    rounding, their centred mean square ~1e-17 (far below eps = 1e-5)."""
+    rows = torch.randn(2, 4, 32, dtype=dtype)
+    near = torch.full((2, 4, 32), 0.1, dtype=torch.float32)
+    near[..., ::2] = torch.nextafter(near[..., ::2], torch.tensor(1.0))
+    return torch.cat([rows, near.to(dtype)])
+
+
+def test_zero_rows_make_the_op_partial_and_a_centred_one_is_read_at_its_dtype():
+    """An exact zero row (an uncentred norm) and a layer norm's row constant up to the recorded dtype's rounding of
+    its centring are zero rows: counted and reported, the op partial (not confirmed); the same values recorded in
+    float64 are a real moment, below eps."""
+    def read(kind, rows):
+        shipped = _shipped(_norm_mlp(kind, 1e-5), NORM_MLP, batch=4, seq=4)
+        return norm_eps_dominance(Replayed(shipped.derivation, lambda ops, seed: {op: [([rows], None, None)]
+                                                                                  for op in ops}), seeds=1)
+    zero = torch.cat([torch.randn(3, 4, 32), torch.zeros(1, 4, 32)])
+    for found, zeros in ((read("rms", zero), 4), (read("layer", _with_constant_rows(torch.float32)), 8)):
+        assert found.partial.keys() == {"norm"}
+        assert found.partial["norm"].startswith(f"{zeros} of 16 sampled rows have a zero moment")
+        assert not found.refuted and not found.unmeasured and not found.confirmed
+    assert read("layer", _with_constant_rows(torch.float64)).refuted == ("norm",)
 
 
 def test_a_seed_left_unmeasured_keeps_the_other_seeds_margins_and_blocks_confirmation():

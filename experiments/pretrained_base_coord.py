@@ -72,8 +72,8 @@ def setup(optimizer, gauge, smoke=False, adapters=True):
     traced = trace(lambda w: builder(w, 1, smoke), lambda m: (torch.randint(0, 256, (2, seq)),), trace_widths,
                    {"idx": "BT"}, stacks=stacks, pretrained=True if adapters else None)
     derivation = derive_for(traced.graph, optimizer)
-    if derivation.issues:
-        raise RuntimeError(f"derivation issues: {derivation.issues}")
+    if derivation.unresolved:
+        raise RuntimeError(f"derivation issues: {derivation.unresolved}")
     return traced, derivation, parameterize(derivation, optimizer, gauge)
 
 
@@ -111,8 +111,8 @@ def run_contract(arm, width, depth=DEPTH, smoke=False):
     model = pretrain_build(width, depth, smoke)
     pre_groups = groups(traced, pre_rules, model, width, pre_optimizer, 2.0 ** -7, depth)
     adam_traced, adam_derivation, _ = setup(ADAM, PRESETS["mup"].gauge, smoke, adapters=True)
-    if adam_derivation.issues:
-        raise RuntimeError(f"Adam derivation issues: {adam_derivation.issues}")
+    if adam_derivation.unresolved:
+        raise RuntimeError(f"Adam derivation issues: {adam_derivation.unresolved}")
     adam_rules = parameterize(adam_derivation, ADAM, PRESETS["mup"].gauge)
     adapted = finetune_build(width, depth, smoke)
     adam_groups = groups(adam_traced, adam_rules, adapted, width, ADAM, LR, depth)
@@ -201,8 +201,8 @@ def run(arm, width, seed, pretrain_steps, finetune_steps, batch, depth=DEPTH, sm
         raise ValueError(f"{arm} base pretraining produced no update at width {width}, seed {seed}")
 
     adam_traced, adam_derivation, _ = setup(ADAM, PRESETS["mup"].gauge, smoke, adapters=True)
-    if adam_derivation.issues:
-        raise RuntimeError(f"Adam derivation issues: {adam_derivation.issues}")
+    if adam_derivation.unresolved:
+        raise RuntimeError(f"Adam derivation issues: {adam_derivation.unresolved}")
     adam_rules = parameterize(adam_derivation, ADAM, PRESETS["mup"].gauge)
     model = finetune_build(width, depth, smoke)
     adam_traced.init_(model, adam_rules, scale_of(adam_traced, width, depth))

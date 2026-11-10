@@ -1,12 +1,14 @@
 """The assumption-reach tool (`tools/assumption_reach.py`) counts what a derivation rests on, by rung and family."""
+import json
 from dataclasses import replace
+from functools import cache
 
 import pytest
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize, validate
 from tensor_engine.assumptions import NORM_EPS_DOMINANCE, Rung, Stated
 from tensor_engine.claims import CLAIMS
-from tests.derivation_grid import (ASSUMPTIONS, GRAPHS, OPTIMIZERS, RULE_SETTINGS, derivation_cases,
+from tests.derivation_grid import (ASSUMPTIONS, BASE_BUILDS, GRAPHS, OPTIMIZERS, RULE_SETTINGS, derivation_cases,
                                    rank_cases)
 from tools import assumption_reach as reach
 
@@ -14,6 +16,7 @@ MODELS = [(graph, optimizer) for graph in ("mlp2_relu", "attn_plain") for optimi
 LABELS = [f"{graph} / {optimizer} / default" for graph, optimizer in MODELS]
 
 
+@cache
 def derived(graph, optimizer):
     d = derive_for(GRAPHS[graph](), OPTIMIZERS[optimizer], ASSUMPTIONS["default"])
     return d, [parameterize(d, OPTIMIZERS[optimizer], gauge, ts) for gauge, ts in RULE_SETTINGS]
@@ -42,7 +45,7 @@ def test_tool_output_is_consistent_with_the_derivation(graph, optimizer):
     stated = {s.name: s for s in (*d.stated, *(s for items in d.param_stated.values() for s in items),
                                   *(s for rules in rules_list for rule in rules.values() for s in rule.assumes))}
     assert data.keys() == stated.keys()
-    run = validate.ShippedModel(d, OPTIMIZERS[optimizer])
+    run = validate.ShippedModel(d, OPTIMIZERS[optimizer], *BASE_BUILDS[graph])
     confirmed = {s.name for s in stated.values() if s.check and getattr(validate, s.check)(run).confirmed}
     assert reach.unchecked(data) == sum(1 for s in stated.values()
                                         if s.rung is Rung.STATED or (s.check and s.name not in confirmed))
@@ -59,6 +62,35 @@ def test_rests_on_raises_on_a_conflicting_duplicate_name():
     clash = replace(d, stated=(*d.stated, replace(first, irreducible="a fact about the data", proved=(), check="")))
     with pytest.raises(ValueError, match="named"):
         reach.rests_on(clash, rules_list)
+
+
+def test_main_writes_json_and_report_for_the_models_it_is_given(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(reach, "models", lambda golden_only: [f"grid:{label}" for label in LABELS[:2]])
+    path = tmp_path / "reach.json"
+    reach.main(["--golden-only", "--jobs", "1", "--json", str(path)])
+    dump = json.loads(path.read_text(encoding="utf-8"))
+    assert dump.keys() == {f"grid:{label}" for label in LABELS[:2]}
+    for model, data in dump.items():
+        assert data == reach.analyse(model)[1]
+    out = capsys.readouterr().out
+    assert "corpus: skipped (--golden-only)" in out
+    assert all(f"| {model} |" in out for model in dump)
+    reach.main(["--golden-only", "--jobs", "1", "--compare", str(path)])
+    assert f"| unchecked | {reach.headline(dump)['unchecked']} | {reach.headline(dump)['unchecked']} |" in \
+        capsys.readouterr().out
+
+
+def test_heaviest_first_puts_the_larger_graph_first_and_keeps_every_model():
+    graphs = {label: len(GRAPHS[label.split(" / ")[0]]().ops) for label in LABELS}
+    ordered = reach.heaviest_first([f"grid:{label}" for label in LABELS])
+    assert sorted(ordered) == sorted(f"grid:{label}" for label in LABELS)
+    sizes = [graphs[model.removeprefix("grid:")] for model in ordered]
+    assert sizes == sorted(sizes, reverse=True)
+
+
+def test_analyse_of_an_unknown_corpus_case_raises():
+    with pytest.raises(KeyError):
+        reach.analyse("corpus:no such case")
 
 
 def test_analyse_of_an_unknown_model_raises():
@@ -130,6 +162,13 @@ def test_a_check_counts_as_checked_only_where_it_confirms():
     assert all("no base build" in reason for reason in unbuilt["unmeasured"].values())
     report = reach.report({"confirmed": confirmed, "refuted": refuted}, golden_only=True)
     assert f"| {NORM_EPS_DOMINANCE.name} | refuted | norm | 1 |" in report
+
+
+def test_a_grid_model_is_checked_at_its_declared_base_build():
+    """The grid declares each graph's base build (`derivation_grid.BASE_BUILDS`): the tool runs the check there."""
+    _, data = reach.analyse("grid:attn_plain / adam / default")
+    found = data[NORM_EPS_DOMINANCE.name]
+    assert found["status"] == "checked" and not found["unmeasured"] and not found["partial"]
 
 
 def test_every_family_reported_is_in_the_inventory():

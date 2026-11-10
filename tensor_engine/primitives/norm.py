@@ -287,11 +287,22 @@ class Norm(Primitive):
         return moment + over.size, None if None in sizes else eps * over.groups / math.prod(sizes)
 
     def eps_statistic(self, op, xs, w, ctx):
-        x, kind, eps = xs[0], op.attrs.get("norm_kind", "rms"), _eps(op, ctx)
+        import torch
+
+        from ..torch_ops import per_group
+        reduction = op.attrs["over"]
+
+        def per_statistic(t, reduce):       # one entry per statistic
+            return per_group(t, reduction.executed(t.dim()), reduction.split(t.dim()), reduce)
+        x, kind, eps, floor = xs[0].double(), op.attrs.get("norm_kind", "rms"), _eps(op, ctx), 0.0
         if kind == "layer":
+            # centring n entries in the recorded dtype (unit roundoff u) errs by at most n u max|x| per entry: below
+            # that squared, a statistic is indistinguishable from a constant row's zero
+            size = per_statistic(x.abs(), lambda g, axes: g.amax(axes, keepdim=True))
+            floor = (x.numel() // size.numel() * torch.finfo(xs[0].dtype).eps / 2 * size) ** 2
             x = x - _per_statistic(op, x, lambda g, axes: g.mean(axes, keepdim=True))
-        moment = _per_statistic(op, x.pow(2), lambda g, axes: (g.sum if kind == "l2" else g.mean)(axes, keepdim=True))
-        return moment, eps * eps if op.attrs.get("clamp") else eps    # a clamp compares the root with eps
+        moment = per_statistic(x.pow(2), lambda g, axes: (g.sum if kind == "l2" else g.mean)(axes, keepdim=True))
+        return moment, eps * eps if op.attrs.get("clamp") else eps, floor    # a clamp compares the root with eps
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # x / rms(x) is odd; a gain multiplies, independent of x

@@ -14,10 +14,12 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize, rules
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize, rules
 from tensor_engine.assumptions import SGD_PEAK, UNIT_LOSS_GRADIENT, GradientScale, NotMaximal, Stated
 from tensor_engine.claims.core import read_under
 from tensor_engine.geometry import PRESETS
+from tensor_engine.linting import lint
+from tensor_engine.solve import above_somewhere
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.validate import SMALL_SIZES, conformance, fired
 from tests.slope_null import FINDING, SEEDS_PER_SET, SETS, Mean, expected_miss, predicted, shifted
@@ -77,7 +79,9 @@ def gated_mix(readout: bool = True) -> Graph:
 
 
 def peak_issues(d) -> dict[str, NotMaximal]:
-    return {issue.params[0]: issue for issue in d.issues if isinstance(issue, NotMaximal) and "grad_peak" in issue}
+    """The `NotMaximal` issues on the parameters whose init-scale and training-scale gradients differ."""
+    peaked = {n for n, r in d.params.items() if r.grad_init is not None and r.grad_init != r.grad}
+    return {issue.params[0]: issue for issue in d.issues if isinstance(issue, NotMaximal) and issue.params[0] in peaked}
 
 
 def test_a_peak_sized_step_reports_its_gap_where_its_two_gradients_differ():
@@ -86,7 +90,6 @@ def test_a_peak_sized_step_reports_its_gap_where_its_two_gradients_differ():
     steps are below maximal by the ratio: a `NotMaximal` issue naming it, no assumption (nothing over-steps). A
     normaliser's W_r and the parameters upstream of it (init gradient the larger) are below in training, where the derivation reads its update as
     attained: that rests on `SGD_PEAK`. W_out (the same gradient at both scales), the plain MLP and Adam: neither."""
-    from tensor_engine.linting import lint
     graph = gated_mix()
     d = derive_for(graph, SGD)
     gate = d.params["W_gate"]
@@ -109,8 +112,6 @@ def test_a_peak_sized_step_reports_its_gap_where_its_two_gradients_differ():
 
 def test_above_somewhere_is_above_on_some_ray():
     """The predicate behind the peak's two directions: above on one axis and below on another is above on some ray."""
-    from tensor_engine.exponents import Mono
-    from tensor_engine.solve import above_somewhere
     init = Mono.of(width=0, depth=0)
     assert above_somewhere(Mono.of(width=1, depth=-1), init)
     assert above_somewhere(Mono.of(width=0, depth=1), init)
