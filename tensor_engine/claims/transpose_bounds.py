@@ -57,8 +57,10 @@ TRANSPOSE_UNORDERED = Claim(
                "q (1 + √h)² ‖X‖². Witness (`TransposeBounds.unordered_witness`): the limit of a square W used "
                "transposed, forward, then transposed on X = h - c: ‖Z‖² / ‖X‖² = ((2 - c)² + 1) / ((1 - c)² + 1), "
                "1/2 at c = 2 (below the ordered lower end), 5/2 at c = 0 (above the ordered upper end). The lower "
-               "constant, 0 for h >= 1, is approached only as programs lengthen. Not formalised: the limit row map's form."),
+               "constant, 0 for h >= 1, is approached only as programs lengthen (P39, witnessed for square W). Not formalised: the limit row map's form."),
     terms=(),
+    # (lower, upper) bounds of ‖Z‖² / ‖X‖²
+    evaluator=lambda _, q, h: (q * max(1 - math.sqrt(h), 0) ** 2, q * (1 + math.sqrt(h)) ** 2),
     lean_identity=_SPACE + """ {ι : Type} [Fintype ι] (ξ dir : ι → E) (X H : E) (q h : ℝ),
   Orthonormal ℝ ξ → Orthonormal ℝ dir → 0 ≤ q → 0 ≤ h → ‖H‖ ^ 2 = q * ‖X‖ ^ 2 →
   q * max (1 - Real.sqrt h) 0 ^ 2 * ‖X‖ ^ 2 ≤ ‖H + Real.sqrt (q * h) • ∑ t, inner ℝ (ξ t) X • dir t‖ ^ 2 ∧
@@ -77,16 +79,15 @@ RADIAL_SHARE_BOUND = Claim(
                "to y, to D_j and to the earlier consumers' sum, and ‖D_j‖² ≤ ρ_j ‖H_j‖² (the ordered sandwich), "
                "then share ≤ 1 - Π_j (1 + ρ_j)^-1, so the norm's backward keeps at least Π_j (1 + ρ_j)^-1 of its "
                "bound (`rms_norm_backward`: one square consumer, 1/2). (3) Separated: H ⟂ y, D with ‖D‖² ≤ R ‖H‖² "
-               "gives share ≤ R / (1 + R), the sum bound, which needs every consumer's forward directions and y "
+               "gives share ≤ R / (1 + R), the sum bound (R = Σ_j ρ_j for the summed consumers), which needs every consumer's forward directions and y "
                "independent of every consumer's transpose Gaussians. Witnesses: `TransposeBounds.radial_witness`, the "
                "limit of P39's two square consumers, attains 3/4 = 1 - 1/4 > 2/3 = R / (1 + R) (under ordering alone "
                "the sum bound fails); `TransposeBounds.separated_witness` attains R / (1 + R) at R = 1. "
                "Not formalised: that the limit row map supplies these orthogonalities; fixed consumer set, fixed "
                "aspect ratios, width limit."),
     terms=(),
-    # the product bound over the consumers' ratios; separated: the sum bound R / (1 + R)
-    evaluator=lambda _, ratios, separated=False: (sum(ratios) / (1 + sum(ratios)) if separated
-                                                  else 1 - math.prod(1 / (1 + r) for r in ratios)),
+    # the product bound over the consumers' ratios, or the separated bound R / (1 + R)
+    evaluator=lambda _, ratios=None, R=None: R / (1 + R) if R is not None else 1 - math.prod(1 / (1 + r) for r in ratios),
     lean_identity=_SPACE + """,
   (∀ (y x d a : E) (ρ : ℝ), 0 < ρ → inner ℝ a y = 0 → inner ℝ a x = 0 → inner ℝ a d = 0 →
     ‖d‖ ^ 2 ≤ ρ * ‖a‖ ^ 2 →

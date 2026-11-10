@@ -251,6 +251,7 @@ RMS_NORM_BACKWARD_LOWER_INIT = Claim(
                "In TRAINING the radial share is not controlled (a gradient aligned with x cancels): "
                "there the term is an upper bound only (the assumption stated in `rms_norm_backward`)."),
     terms=RMS_NORM_BACKWARD.terms,
+    evaluator=lambda _, n, r: 1 - r * (2 - r) / n,      # the kept fraction E[ms(dx)] (ms + eps) / s^2
     lean_identity=PROBABILITY + """
   (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),
   0 < n → 0 ≤ eps → 0 < Ops.meanSquare n x + eps →

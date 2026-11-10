@@ -8,7 +8,8 @@ import pytest
 import torch
 
 from tensor_engine import torch_ops
-from tensor_engine.claims import RADIAL_SHARE_BOUND, TRANSPOSE_SANDWICH
+from tensor_engine.claims import (RADIAL_SHARE_BOUND, RMS_NORM_BACKWARD_LOWER_INIT, TRANSPOSE_SANDWICH,
+                                  TRANSPOSE_UNORDERED)
 
 TRIALS, WIDTH, EPS = 32, 512, 1e-12
 
@@ -68,8 +69,11 @@ def test_a_transposed_use_after_its_matrix_was_used_transposed_and_forward_leave
         delta = _linear(x0, w) - target
         (grad,) = torch.autograd.grad((delta.pow(2) / 2).sum(), x0)
         ratios.append(_ms(grad) / _ms(delta.detach()))
-    limit = ((2 - target) ** 2 + 1) / ((1 - target) ** 2 + 1)       # `TransposeBounds.unordered_witness`
-    ordered = [TRANSPOSE_SANDWICH.evaluate(rho=1.0, projected=p) for p in (0.0, 1.0)]
+    rho = 1.0
+    limit = ((2 - target) ** 2 + 1) / ((1 - target) ** 2 + 1)       # proved by `TransposeBounds.unordered_witness`
+    lower, upper = TRANSPOSE_UNORDERED.evaluate(q=rho, h=rho)
+    assert lower <= rho * limit <= upper
+    ordered = [TRANSPOSE_SANDWICH.evaluate(rho=rho, projected=p) / rho for p in (0.0, 1.0)]
     _within(ratios, limit, refuted=ordered[0] if target == 2.0 else ordered[1])
 
 
@@ -95,6 +99,7 @@ def test_a_norm_output_gradient_at_init_reaches_the_radial_product_bound(consume
         u, dx = torch.autograd.grad(loss, (y, x))
         shares.append(torch.dot(u, y).item() ** 2 / (u.pow(2).sum().item() * y.pow(2).sum().item()))
         kept.append(_ms(dx) * (_ms(x) + EPS) / _ms(u))
-    summed = RADIAL_SHARE_BOUND.evaluate(ratios=(1.0,) * consumers, separated=True)
-    _within(shares, bound, refuted=summed if consumers == 2 else 1 / WIDTH)
-    _within(kept, 1 - bound, refuted=1 - 1 / WIDTH)
+    uncorrelated = RMS_NORM_BACKWARD_LOWER_INIT.evaluate(n=WIDTH, r=1.0)      # the replaced "~1/n" reading
+    summed = RADIAL_SHARE_BOUND.evaluate(R=float(consumers))
+    _within(shares, bound, refuted=summed if consumers == 2 else 1 - uncorrelated)
+    _within(kept, 1 - bound, refuted=uncorrelated)

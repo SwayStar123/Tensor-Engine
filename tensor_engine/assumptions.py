@@ -358,7 +358,7 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "transposed one (a forward then a backward pass at init, any reuse): no cancellation, but the Z-dot term can "
     "reach rho times the CLT term; in any order within [(1 - rho^1/2)_+^2, (1 + rho^1/2)^2], so a square W0 reused "
     "on inputs built from W0^T (a training step, a transposed use in the forward pass) can cancel it, towards 0 as "
-    "programs lengthen (any fan_out >= fan_in). A fan ratio growing with width has only the operator-norm upper bound when fan-out <= fan-in "
+    "programs lengthen (the lower constant is 0 for every fan_out >= fan_in). A fan ratio growing with width has only the operator-norm upper bound when fan-out <= fan-in "
     "(claims.PROPAGATION_SPLIT).",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
                    "transpose_sandwich", "transpose_unordered"),

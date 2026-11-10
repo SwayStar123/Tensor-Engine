@@ -246,15 +246,15 @@ lemma orthonormal_e (i : Fin 4) : Orthonormal ℝ (fun _ : Fin 1 => e i) := by
 transposed use's fresh Gaussian e2. The upper end: the Z-dot term's mean square is ρ times the CLT term's. -/
 theorem sandwich_witness :
     Orthonormal ℝ (fun _ : Fin 1 => e 1) ∧ Orthonormal ℝ (fun _ : Fin 1 => e 0) ∧
-    (∀ _ : Fin 1, ⟪(2 : ℝ) • e 2, e 0⟫ = 0) ∧ ‖(2 : ℝ) • e 2‖ ^ 2 = 4 * ‖e 1‖ ^ 2 ∧
+    (∀ _ : Fin 1, ⟪(2 : ℝ) • e 2, e 0⟫ = 0) ∧ ‖(2 : ℝ) • e 2‖ ^ 2 = 4 * ‖e 1‖ ^ 2 ∧ ‖e 1‖ = 1 ∧
     ‖(4 : ℝ) • ∑ _t : Fin 1, ⟪e 1, e 1⟫ • e 0‖ ^ 2 = 4 * ‖(2 : ℝ) • e 2‖ ^ 2 ∧
     ‖(2 : ℝ) • e 2 + (4 : ℝ) • ∑ _t : Fin 1, ⟪e 1, e 1⟫ • e 0‖ ^ 2 = 4 * (1 + 4) * ‖e 1‖ ^ 2 := by
-  refine ⟨orthonormal_e 1, orthonormal_e 0, ?_, ?_, ?_, ?_⟩
+  refine ⟨orthonormal_e 1, orthonormal_e 0, ?_, ?_, ?_, ?_, ?_⟩
   all_goals try simp only [← real_inner_self_eq_norm_sq, Fin.sum_univ_one, inner_add_left, inner_add_right,
     real_inner_smul_left, real_inner_smul_right, inner_e]
   all_goals first
     | done
-    | (simp (config := { decide := true }) <;> norm_num)
+    | (simp (config := { decide := true }) [e] <;> norm_num)
 
 /-- P39's out-of-order program in the limit (square W: x0 = Wᵀ1, h = W x0, the transposed use on X = h - c), basis
 1 = e0, the uses' Gaussians e1, e2, e3: the forward use's Gaussian e2 and input direction e1, X = (1 - c) e0 + e2, its

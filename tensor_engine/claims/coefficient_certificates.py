@@ -1281,9 +1281,9 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=
 def _norm_backward(op: Op, g: Reading, fwd, cfg: Config):
     """Gradient at the input of an RMS norm over a growing dim (n entries), from the gradient g at its output and the input
     x (one sample): dx_j = u_j / r - x_j T / (n r^3), u = gain * g, T = sum_i u_i x_i, r^2 = ms(x) + eps (`rms_norm_backward`).
-    The radial term is O(n^-1/2) against u_j / r for g independent of x's direction (E T^2 = n^2 ... / n,
-    `rms_norm_backward_lower_init`); a g built from W y at init has a Theta(1) share (`radial_share_bound`), not covered,
-    so dx_j is the centred Gaussian u_j / r in the width limit, with ms = ms(u) / (ms(x) + eps): between ms(u) / (ms_hi(x) + eps)
+    Under `gradient_independence` (g independent of x's direction; not for a g built from W y, whose radial share is
+    Theta(1), `radial_share_bound`) the radial term is O(n^-1/2) against u_j / r (E T^2 = n^2 ... / n,
+    `rms_norm_backward_lower_init`), so dx_j is the centred Gaussian u_j / r in the width limit, with ms = ms(u) / (ms(x) + eps): between ms(u) / (ms_hi(x) + eps)
     and ms_hi(u) / (ms(x) + eps) (the upper end exactly, as an inequality for every draw: `rms_norm_backward`)."""
     x = fwd[op.inputs[0].name]
     unsupported = _unsupported_norm(op)
@@ -1699,7 +1699,9 @@ ASSUMPTION_TEXT = {
                              "`Reading.occurrences`; for a fresh weight this is the product space of "
                              "`fresh_weight_conditioning` (W independent of the other contributions, the multiplier "
                              "and the downstream map). The backward W is the forward W, so in a real network this is "
-                             "the Tensor Programs gradient-independence assumption, not exact",
+                             "the Tensor Programs gradient-independence assumption, not exact: it fails at Theta(1) "
+                             "for a gradient built from W's own forward output (a loss on W y: the Z-dot term, a norm's "
+                             "radial share; P39, `transpose_sandwich`, `radial_share_bound`)",
     "norm_gain_independence": "the gradient at a norm's output is independent of that norm's normalised input, "
                               "coordinate by coordinate (a width-limit reading: at finite width it depends on x_hat "
                               "through the later layers), and ms(delta), ms(x_hat) lower-bound every coordinate's "
