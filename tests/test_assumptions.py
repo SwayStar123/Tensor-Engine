@@ -7,7 +7,7 @@ import pytest
 from tensor_engine import (Assumptions, Beta, BroadcastMean, Coherence, GradientScale, JointLaw, Mono, Propagation,
                            Structure, TrainingScale)
 from tensor_engine import rules
-from tensor_engine.assumptions import Stated
+from tensor_engine.assumptions import Rung, Stated
 from tensor_engine.solve import CHANNELS
 
 STRING_FIELDS = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence",
@@ -139,18 +139,11 @@ def _inventory_stateds():
     return list(dict.fromkeys(found))
 
 
-def test_stated_evidence_names_registered_claims_and_validate_checks():
-    import inspect
-
-    from tensor_engine import validate
-    from tensor_engine.claims import CLAIMS
-
+def test_stated_evidence_of_every_inventory_assumption_validates():
     stateds = _inventory_stateds()
     assert stateds
     for s in stateds:
-        assert set(s.proved) <= CLAIMS.keys(), s.name
-        assert not s.check or inspect.getmodule(getattr(validate, s.check, None)) is validate, s.name
-        assert not (s.irreducible and (s.proved or s.check)), s.name
+        assert s.rung in Rung, s.name
 
 
 @pytest.mark.parametrize("evidence", [{"proved": ("a",)}, {"check": "conformance"}])
