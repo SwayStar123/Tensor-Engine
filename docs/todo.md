@@ -174,6 +174,9 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 - **P40 / P41 open parts (task 114b).** Measure-theoretic: fixed-P entry-share convergence, Gaussian ReLU F(0), the
   small-ball transfer bounds, the scalar sign response (1) with its log-concave constants and the kernel criterion,
   tanh / GELU asymptotics. Discharge needs graph-decided fan-in independence, conditional symmetry and fixed κ, C.
+- **ConcreteAttn's unreproduced `decide` failure.** #155 / #169 saw `RuleCheck/ConcreteAttn.lean:79,81,209` fail at
+  60c1846 (error text not recorded); its import closure is unchanged since, and a42bbef builds it with and without the
+  cache on Linux. Reproducing needs that session's command, host and log; Windows (`D:\Lean\locked`) is untried.
 - **Lean refactors.** Helper duplicates, TorchLean / FloatLib. → `formalization.md` "Open Lean refactors and tooling"
 - **Lean module splits left (task 116).** `Proofs/StreamMix.lean` (#180) and `Proofs/Elementwise.lean` (#179) were
   skipped because open PRs change them: split them after those merge. Not split (one-edit re-check ≤ 11 s):
