@@ -1765,7 +1765,7 @@ def _differences(base_d, d) -> list[tuple[str, object]]:
             continue
         if isinstance(after, dict) and isinstance(before, dict):
             out += [(f.name, k) for k in before.keys() | after.keys() if repr(before.get(k)) != repr(after.get(k))]
-        elif repr(before) != repr(after):
+        elif before != after if isinstance(after, frozenset) else repr(before) != repr(after):     # sets: unordered
             out.append((f.name, None))
     return out
 
