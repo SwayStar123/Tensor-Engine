@@ -4,6 +4,7 @@ from dataclasses import replace
 from functools import cache
 
 import pytest
+import torch
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize, validate
 from tensor_engine.assumptions import NORM_EPS_DOMINANCE, Rung, Stated
@@ -348,3 +349,83 @@ def test_compare_reports_a_family_removed_from_the_inventory():
     other = {"m": {}}
     out = reach.compare(dump, other)
     assert "| gone assumption (removed from the inventory) | 1 | - |" in out
+
+
+def _norm_mlp_unbuilt() -> Graph:
+    """`_norm_mlp` with no base build declared: the check cannot run."""
+    g = Graph()
+    g.loss(g.linear(g.norm(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W_in"), "norm", eps=1e-5),
+                    g.dim("out"), "W_out"))
+    return g
+
+
+def _shipped(graph) -> dict:
+    d = derive_for(graph, ADAM)
+    return reach.assess(d, [parameterize(d, ADAM)], validate.ShippedModel(d, ADAM))
+
+
+def _module(scale: float, inputs_are_data: bool = True) -> dict:
+    """A user's x -> Linear -> RMSNorm(eps 1e-5) -> Linear on its example of RMS ``scale``, assessed by the tool."""
+    from torch import nn
+
+    from tensor_engine import derive
+    from tensor_engine.frontend import trace
+    from tests.test_norm_eps_dominance import NormMLP
+
+    def build(width):
+        return NormMLP(width, lambda n: nn.RMSNorm(n, eps=1e-5))
+
+    def example(model):
+        return (torch.randn(8, 16) * scale,)
+    traced = trace(build, example, (16, 32), {"x": "BF"})
+    d = derive(traced.graph)
+    rules = parameterize(d, ADAM)
+    return reach.assess(d, [rules], validate.UserModule(build, example, traced, d, rules,
+                                                        inputs_are_data=inputs_are_data))
+
+
+def _reported_unchecked(dump: dict, model: str) -> int:
+    """The unchecked cell of ``model``'s row in the report's models table."""
+    text = reach.report(dump, golden_only=True)
+    (row,) = [line for line in text[text.index("## Models"):].splitlines() if line.startswith(f"| {model} |")]
+    return int(row.split("|")[3])
+
+
+def _availability(data: dict) -> dict:
+    """``data`` as a tool counting a check's existence (its rung) would: what the controls must tell apart."""
+    return {name: dict(a, status=a["rung"]) for name, a in data.items()}
+
+
+def _assert_counted_unchecked(control: dict, confirmed: dict, status: str):
+    """``control``'s check reads ``status``: unchecked in its report row and the totals, one more than the confirmed
+    model's, which a tool counting availability would not see."""
+    eps = NORM_EPS_DOMINANCE.name
+    assert confirmed[eps]["status"] == "checked" and control[eps]["status"] == status
+    assert control[eps]["rung"] == Rung.CHECKED.value
+    dump = {"control": control, "confirmed": confirmed}
+    assert _reported_unchecked(dump, "control") == reach.unchecked(control) == reach.unchecked(confirmed) + 1
+    assert reach.headline(dump)["unchecked"] == 2 * reach.unchecked(confirmed) + 1
+    assert reach.unchecked(_availability(control)) == reach.unchecked(control) - 1
+
+
+@pytest.mark.parametrize("path", ["shipped", "module"])
+def test_a_refuted_check_stays_unchecked_in_the_report_and_the_totals(path):
+    confirmed, refuted = ((_assessed(1e-12), _assessed(1e3)) if path == "shipped" else (_module(1.0), _module(1e-3)))
+    _assert_counted_unchecked(refuted, confirmed, "refuted")
+
+
+@pytest.mark.parametrize("path", ["shipped", "module"])
+def test_a_check_never_run_stays_unchecked_in_the_report_and_the_totals(path):
+    """No base build (shipped), or a synthetic example whose law decides the op (module): the check does not run."""
+    confirmed, unrun = ((_assessed(1e-12), _shipped(_norm_mlp_unbuilt())) if path == "shipped"
+                        else (_module(1.0), _module(1.0, inputs_are_data=False)))
+    _assert_counted_unchecked(unrun, confirmed, "unmeasured")
+
+
+def test_a_check_that_raises_is_never_confirmed(monkeypatch):
+    def broken(model, **_):
+        raise RuntimeError("the check failed to run")
+    broken.checks = validate.norm_eps_dominance.checks
+    monkeypatch.setattr(validate, "norm_eps_dominance", broken)
+    with pytest.raises(RuntimeError, match="failed to run"):
+        _assessed(1e-12)
