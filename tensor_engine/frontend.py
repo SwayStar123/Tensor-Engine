@@ -1349,7 +1349,8 @@ def _probe_effective_positions(builder, examples, loss_fn) -> None:
             op.attrs["probed_effective_positions"] = report
         assumption = Stated(
             "probed effective positions",
-            "Finite-size joint-gradient P_eff diagnostics for the supplied examples and loss.",
+            "Finite-size joint-gradient covariance P_eff diagnostics for the supplied examples and loss; a sign "
+            "update's P_eff only for jointly Gaussian coordinates (`probes.effective_positions`).",
         )
         if assumption not in builder.g.stated:
             builder.g.stated.append(assumption)
