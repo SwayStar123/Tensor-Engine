@@ -6,8 +6,8 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-11-09 — Three bounds the assumption triage tightened: eps above the noise, route crossings, the peak convention
 
 `adam_eps_above_noise` is a case of `exact zero products` (Adam's eps matters only where structural onset finds an exactly
-absent gradient), so it is no separate statement. A route crossing or an expert contrast moves only the lower, unread side of
-the bound it touches, so it reports a `NotMaximal` gap and states nothing. The peak convention (an update linear in the
+absent gradient), so it is no separate statement. A route crossing or an expert contrast bounds only the flip term's lower
+side, which `route_flip` never reads (`Claim.unattained`: its readings are `upper_only` attainment rows), so neither is stated. The peak convention (an update linear in the
 gradient sized at the larger of the init-scale and training-scale gradients) is one-directional: it over-steps nothing, and
 leaves the step below its derived update where the gradient sits at the smaller scale (`NotMaximal`, `solve.peak_sized_step`);
 only the training-scale step that falls below its attained reading rests on `SGD_PEAK`.

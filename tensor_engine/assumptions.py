@@ -855,11 +855,11 @@ FIRST_STEP_COHERENCE_RATIOS = Stated(
 # stated by the concat primitive (its training backward)
 INPUT_PROPORTIONAL_UPDATE = Stated(
     "input-proportional consumer update",
-    "a feature concatenation's training backward reads each part's gradient slice as its consumers' updates build it "
-    "when their columns are proportional to the input's (`Optimizer.column_response` 1), an upper bound where they are "
-    "alike (0); stated where a consumer downstream declares neither (a spectral step's whitening of its input depends "
-    "on its rank), where a response-1 consumer has other uses (their inputs drive its columns too), or where a path "
-    "reaches the loss through no matrix: slices the reading is not shown to bound")
+    "a feature concatenation's training backward reads each part's gradient slice as its readers' updates build it "
+    "when their columns are proportional to the input's (`Optimizer.column_response` 1) and that grown part sizes the "
+    "whole gradient, an upper bound where they are alike (0); stated unless every reader is a trainable matrix use "
+    "and one such single-use response-1 reader's grown part reaches the gradient, or all respond 0 with no parameter "
+    "after them (`solve._concat_reading`): slices the reading is not shown to bound")
 
 
 # stated by `parameterize` for training scales on a graph with a positions axis

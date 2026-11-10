@@ -2617,56 +2617,54 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     return d
 
 
-def _matrix_consumers(graph: Graph, tensor: Tensor) -> tuple[set[str], bool]:
-    """The matrix parameters first applied to ``tensor`` on each forward path from it, and whether some path reaches a
-    loss input through none."""
-    readers: dict[Tensor, list[Op]] = {}
-    for op in graph.ops:
-        for t in op.inputs:
-            readers.setdefault(t, []).append(op)
-    found, todo, seen = set(), [tensor], {tensor}
-    while todo:
-        for op in readers.get(todo.pop(), ()):
-            if op.param is not None and op.param.is_matrix:
-                found.add(op.param.name)
-            elif op.output not in seen:
-                seen.add(op.output)
-                todo.append(op.output)
-    return found, any(t in seen for t in graph.loss_inputs)
-
-
-def _column_response(d: Derivation, optimizer, geometry, name: str) -> int | None:
-    """A concat consumer's column response (`Optimizer.column_response`) as its grown part acts on the concat: 0 when
-    frozen (no grown part); 1 (columns proportional to its input's) only for a parameter with this one use, its
-    gradient then g y^T of the concat alone (another use's inputs drive its columns too: undecided, None); 0 (each
-    entry normalised on its own) for any uses."""
-    if name not in d.params or d.params[name].mu is None:
-        return 0
-    response = optimizer.column_response(d.graph.params[name], geometry[name])
-    uses = sum(op.param is not None and op.param.name == name for op in d.graph.ops)
-    return None if response == 1 and uses > 1 else response
+def _concat_reading(d: Derivation, optimizer, geometry, op: Op) -> bool | None:
+    """Whether ``op``'s training backward reading (`concat.SLICE`, slice i at G + x_i - x_cat) is attained (True) or
+    an over-read (False), or None where undecided. Decided only where every reader of cat(xs) is a trainable matrix
+    use (any other op reshapes the slices: a nonlinearity's, a gain's), read at its use's grown part (a frozen
+    matrix's init part carries what deeper updates build, `A^T A y`). Attained where a use with column response 1
+    (`Optimizer.column_response`: its columns proportional to the input's), its parameter's only use, has a grown
+    backward reaching G on every ray; else an over-read where every use responds 0 (columns alike: each slice ~ G) and
+    no parameter is applied after them (whose update would reach cat(xs) through their init part)."""
+    graph = d.graph
+    readers = [r for r in graph.ops if op.output in r.inputs]
+    if op.output in graph.loss_inputs or not all(r.param is not None and r.param.is_matrix and r.param.trainable
+                                                 and r.param.name in d.params and d.params[r.param.name].mu is not None
+                                                 for r in readers):
+        return None
+    responses = [optimizer.column_response(r.param, geometry[r.param.name]) for r in readers]
+    g = d.grad[op.output.name]
+    for r, response in zip(readers, responses):
+        g_out = d.grad[r.output.name]
+        if (response != 1 or g_out is None
+                or sum(u.param is not None and u.param.name == r.param.name for u in graph.ops) > 1):
+            continue
+        s = d.scales[r.param.name]
+        factor = _use_factor(r, d.evaluated_factors) if r.has_factor else None
+        grown = rules.backward(r, [d.trained(t.name) for t in r.inputs], g_out, ParamScales(None, s.mu, s.grown),
+                               factor, d.assumptions)[r.inputs.index(op.output)]
+        if grown is not None and g.le(grown):
+            return True
+    reached = {r.output for r in readers}
+    for later in graph.ops:
+        if reached.intersection(later.inputs):
+            if later.param is not None:
+                return None
+            reached.add(later.output)
+    return False if all(response == 0 for response in responses) else None
 
 
 def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
-    """A feature concatenation's training backward reads each part's gradient slice at G + max(0, x_i - x_cat)
-    (`concat.SLICE`): the grown part of the first matrix applied to it on each path acts on cat(xs) (a deeper weight's
-    reaches it through that matrix's transpose). Attained where some such matrix steps with column response 1 (its
-    column j proportional to the input's, `_column_response`); where all respond 0 (columns alike: each slice ~ G; a
-    frozen one adds no grown part) it is an upper bound over the parts it lifts, a `NotMaximal` issue on the parameters
-    upstream of them. Each such reading decides `INPUT_PROPORTIONAL_UPDATE`; it stays stated if a concat has a
-    consumer of undecided response or a path to the loss through no matrix (whose gradient slices the loss sets), and
-    that concat reports no gap."""
+    """Decide each feature concat's training backward reading (`_concat_reading`): an over-read is a `NotMaximal`
+    issue on the parameters upstream of each part it lifts (its slice read above the whole gradient's G). Any concat
+    undecided keeps `INPUT_PROPORTIONAL_UPDATE` stated and reports no gap."""
     graph = d.graph
     concats = [op for op in graph.ops if INPUT_PROPORTIONAL_UPDATE in primitives.of(op).stated(op, d.assumptions)]
     undecided = False
     for op in concats:
-        consumers, terminal = _matrix_consumers(graph, op.output)
-        responses = {name: _column_response(d, optimizer, geometry, name) for name in sorted(consumers)}
-        if terminal or None in responses.values():
-            undecided = True
-            continue
         g = d.grad[op.output.name]
-        if 1 in responses.values() or g is None:
+        attained = None if g is None else _concat_reading(d, optimizer, geometry, op)
+        undecided |= attained is None and g is not None
+        if attained is not False:
             continue
         xs = [d.trained(t.name) for t in op.inputs]
         at_init = replace(d.assumptions, gradient_scale=GradientScale.INIT)
@@ -2677,11 +2675,10 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
             params = tuple(sorted(name for name in upstream_params([t]) if name in d.params))
             d.issues.append(NotMaximal(
                 f"the feature concat {op.output.name} reads its part {t.name}'s training gradient slice at {read}, "
-                f"{read - alike_slice} above a slice like the whole gradient's ({alike_slice}), which its consumers "
-                f"{', '.join(responses)} build (their update's columns are alike, or they are frozen): the "
-                "gradients upstream of that part are over-read by up to that, their eps above and gradient-linear lrs "
-                "below what they could be", params,
-                f"a consumer of {op.output.name} with an input-proportional update (a step linear in the gradient)"))
+                f"{read - alike_slice} above a slice like the whole gradient's ({alike_slice}), which its readers "
+                "build (their update's columns are alike): the gradients upstream of that part are over-read by up "
+                "to that, their eps above and gradient-linear lrs below what they could be", params,
+                f"a reader of {op.output.name} with an input-proportional update (a step linear in the gradient)"))
     if concats and not undecided:
         d.stated = tuple(s for s in d.stated if s is not INPUT_PROPORTIONAL_UPDATE)
 
