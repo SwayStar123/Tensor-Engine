@@ -24,7 +24,7 @@ from ..capture import averaged
 from ..crossover import BaseCount
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, least
-from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTestedInput, Ref, Str, Sum, Term, Under,
+from ..rulelang import (CAUCHY_SCHWARZ_TENSORWIDE, DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTestedInput, Ref, Str, Sum, Term, Under,
                         Var, claim, present_, str_eq)
 from ..rulelang import semantics
 from . import linear
@@ -58,7 +58,8 @@ def aligned_window(sigma: Expr, x: Expr, coherent: Expr | None = None) -> Expr:
     read = If(str_eq(Str("activation_alignment"), "aligned"), aligned, window(sigma, x, 1))
     # the coherent term bounds any window (claims.SHORTCONV_WINDOW (2)); ``coherent`` reads its value, its tested use
     # (`tested`) only what attains it
-    return Under((ACTIVATION_ALIGNMENT,), read, over=Ref("taps"), upper=window(sigma, x, 0))
+    return Under((ACTIVATION_ALIGNMENT,), read, over=Ref("taps"), upper=window(sigma, x, 0),
+                 upper_rests_on=CAUCHY_SCHWARZ_TENSORWIDE)
 
 
 def with_taps(rule: Expr) -> Expr:
@@ -81,7 +82,8 @@ DELTA = with_taps(Acting(
 # the grown taps' coherent term is Cauchy-Schwarz's bound for any taps (claims.SHORTCONV_WINDOW (2)): its own upper
 BACKWARD = with_taps(Cat(If(present_(SIGMA), Under((TAP_INDEPENDENCE,), window(SIGMA, G, 1), Ref("taps")), NOTHING),
                          If(linear.GROWN_ACTS, Under((BACKWARD_ALIGNMENT,), window(GROWN, G, 0), Ref("taps"),
-                                                     upper=window(GROWN, G, 0)), NOTHING)))
+                                                     upper=window(GROWN, G, 0),
+                                                     upper_rests_on=CAUCHY_SCHWARZ_TENSORWIDE), NOTHING)))
 
 
 class ShortConv(Primitive):

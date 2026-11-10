@@ -1,4 +1,4 @@
-"""Dominance-aware gradient attainment (`solve.gradient_attainment`): a gradient is attained only where its attained
+"""Gradient attainment by dominance (`solve.gradient_attainment`): a gradient is attained only where its attained
 part (`solve.gradient_parts`) dominates the rest on the whole cone, not wherever an attained path reaches it."""
 from __future__ import annotations
 

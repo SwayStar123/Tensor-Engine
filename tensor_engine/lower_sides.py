@@ -38,8 +38,10 @@ def state_lower_sides(d: Derivation, optimizer=None, geometry=None, restate=lamb
         needs = {name: {("unsplit", "the evaluation")} for name in names}
     else:
         needs = _needs(d, base, names, readers)
-    for name, keys in sorted(needs.items()):
-        _state(d, found[name], keys, readers, restate)
+    for name in sorted(names):
+        d.lower_uses[name] = ()                 # no consumer needs it: not stated (the Unneeded rung)
+        if name in needs:
+            _state(d, found[name], needs[name], readers, restate)
 
 
 def _needs(d: Derivation, base, names: frozenset[str], readers: dict) -> dict[str, set]:

@@ -257,6 +257,14 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
     regime_claims = [claim for claim in CLAIMS.values() if claim.regime is not None]
     assert regime_claims
     for claim in regime_claims:
+        if _lower_only(claim):
+            reading = [derivation for _, derivation, read in read_in if claim.name in read]
+            assert reading, f"no graph here reads {claim.name}: extend the graphs"
+            resting = [derivation for derivation in reading if _rests_on(claim.regime, derivation)]
+            assert resting, f"no graph here reads {claim.name} resting on its regime: extend the graphs"
+            assert all(claim.regime.name in derivation.lower_uses for derivation in resting), \
+                f"a derivation reads {claim.name} upper-free without attributing `{claim.regime.name}` (`lower_sides`)"
+            continue
         for label in readers().get(claim.name, ()):
             area, module = label.split(".")[:2]
             assert area == "primitives", \
@@ -284,6 +292,18 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
                 for _, op, derivation in ops:
                     assert claim.regime in of(op).stated(op, derivation.assumptions), \
                         f"{op.output.name} ({label}) reads {claim.name} but states no `{claim.regime.name}`"
+
+
+def _lower_only(claim) -> bool:
+    """Whether every reading of ``claim`` resting on its regime is upper-free (`Claim.upper_terms`): its regime is
+    stated where a consumer needs its lower side (`lower_sides`, `Derivation.lower_uses`)."""
+    return set(claim.regime_terms or range(len(claim.terms))) <= set(claim.upper_terms)
+
+
+def _rests_on(regime, derivation) -> bool:
+    """Whether a reading of ``derivation``'s evaluation at its rules rests on ``regime`` (`claims.core.bound_sides`)."""
+    from tensor_engine.solve import lower_parts
+    return any(regime in use.stated for use, _ in lower_parts(derivation, frozenset()).rested.sides)
 
 
 def _inputs_reading(claim, op, derivation) -> list[int]:
@@ -325,7 +345,8 @@ def _regime_reaches(regime, params, graph, derivation) -> bool:
 
 def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
     """On the pre-norm, normalised-stream, hierarchical-DiT, softplus MLP and MoE test graphs under Adam and SGD, each
-    derivation that reads a claim with a `Claim.regime` (`claims_used`) lists that regime in `Derivation.stated`;
+    derivation that reads a claim with a `Claim.regime` (`claims_used`) lists that regime in `Derivation.stated` (one
+    read only upper-free: in `Derivation.lower_uses`);
     every such claim read by an engine function (`claim_readers.readers`) is read by one of these derivations,
     and the claims with no reader are the listed ones. Only claims read by forward readers only: a backward
     regime is stated only when a trained parameter is upstream
@@ -352,7 +373,8 @@ def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
         reading = [derivation for derivation, read in read_in if claim.name in read]
         assert reading, f"no graph here reads {claim.name} ({readers()[claim.name]}): extend the graphs"
         for derivation in reading:
-            assert claim.regime in derivation.stated, \
+            assert claim.regime in derivation.stated or (
+                _lower_only(claim) and claim.regime.name in derivation.lower_uses), \
                 f"a derivation reads {claim.name} without stating `{claim.regime.name}`"
 
 

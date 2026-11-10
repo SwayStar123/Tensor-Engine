@@ -445,6 +445,7 @@ def _eval_Under(node, env) -> list:
         _premises(node.stated, count, env)
         return evaluate(node.e, env)
     if _named(node.stated, count, env):
+        _premises(node.upper_rests_on, count, env)
         return read_side(node.stated, evaluate(node.upper, env), count, True)
     read_under(*node.stated, over=count)
     terms = evaluate(node.e, env)
@@ -453,6 +454,8 @@ def _eval_Under(node, env) -> list:
     with unlogged(comparison=True), _unrecorded():
         upper = evaluate(node.upper, env)
         upper_free = _at_most(upper, [unmarked(t) for t in terms])      # a nested mark is no part of the comparison
+    if upper_free:                      # the upper justifies the reading: its own premises are read, both sides
+        _premises(node.upper_rests_on, count, env)
     return read_side(node.stated, terms, count, upper_free)
 
 

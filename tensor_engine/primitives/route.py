@@ -48,7 +48,7 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
 from ..param_geometry import op_share, routed_share, use_terms
-from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Expr, Flag, If,
+from ..rulelang import (CAUCHY_SCHWARZ_TENSORWIDE, COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Expr, Flag, If,
                         Input, Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Times, Under, Var, activation_gain,
                         claim, present, present_, str_eq)
 from ..rulelang import semantics
@@ -202,7 +202,8 @@ def scores_gradient(per_member: Expr) -> Expr:
 
 # the aligned sum bounds any (Cauchy-Schwarz)
 D_SCORES = Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), scores_gradient(PER_MEMBER), Var("output_size"),
-                 upper=scores_gradient(Sum(K, G, VALUES, SumGains(Var("output_size"), "aligned"))))
+                 upper=scores_gradient(Sum(K, G, VALUES, SumGains(Var("output_size"), "aligned"))),
+                 upper_rests_on=CAUCHY_SCHWARZ_TENSORWIDE)
 D_VALUES = claim("ROUTE_BACKWARD_VALUES", scale=K, weight=WEIGHT, g=G, top=TOP, over=MEMBERS)
 
 

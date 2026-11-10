@@ -214,12 +214,20 @@ def test_coherent_tied_linear_use_reports_the_clt_forward_assumption_of_its_rema
 
 
 def _carriers(graph, stated=RANDOM_BACKWARD_INDEPENDENCE, optimizer=None, assumptions=Assumptions()):
-    """The parameters `derive_for` attaches ``stated`` to (default Adam), after checking the graph-level report."""
+    """The parameters `derive_for` attaches ``stated`` to (default Adam), after checking the graph-level report; for one
+    read only upper-free (`Derivation.lower_uses`), those whose gradient reads it, stated where a consumer needs its
+    lower side (`lower_sides`) and on no other."""
     from tensor_engine import ADAM, derive_for
+    from tensor_engine.provenance import backward_regimes
     d = derive_for(graph, optimizer or ADAM, assumptions)
     carry = {name for name, found in d.param_stated.items() if stated in found}
     assert (stated in d.stated) == bool(carry)
-    return carry
+    if stated.name not in d.lower_uses:
+        return carry
+    reading = {name for name, found in backward_regimes(d.graph, d.assumptions, d.scales, upper_free=True).items()
+               if stated in found}
+    assert carry <= reading
+    return reading
 
 
 def _readout_chain(cut=None, out_width=0, zero_init=True):
@@ -313,7 +321,7 @@ def test_a_regime_about_a_growing_sum_is_stated_only_where_the_sum_grows(out_wid
     from tensor_engine.provenance import backward_regimes
     graph = _readout_chain(out_width=out_width, zero_init=False)
     d = derive_for(graph, ADAM)
-    regimes = backward_regimes(graph, d.assumptions, d.scales)
+    regimes = backward_regimes(graph, d.assumptions, d.scales, upper_free=True)       # upper-free readings too
     for stated in (RANDOM_BACKWARD_INDEPENDENCE, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION):
         assert {name for name, found in regimes.items() if stated in found} == carriers, stated.name
 

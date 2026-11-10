@@ -9,7 +9,7 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, factor, least
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong,
-                        Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
+                        Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum,
                         Under, Var, activation_gain, claim, common_part, gradient_reading, present, present_, str_eq)
 from ..rulelang import semantics
 from .base import (ALL, IDENTICAL_PART, POSITION_WISE, Accumulation, Dependence, DepthShare, OwnGains, Primitive, Sums,
