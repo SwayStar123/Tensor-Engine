@@ -29,7 +29,7 @@ theorem adam_direction_bound_identity_holds : adam_direction_bound_identity :=
     fun b1 b2 g s => Rules.Actions.abs_lionDir_le b1 b2 g s, fun b g s => Rules.Actions.sgdBuf_eq b g s⟩
 
 theorem adam_clock_bound_identity_holds : adam_clock_bound_identity :=
-  ⟨fun _ _ _ _ hC hε _ ht ha0 ha1 hb0 hb1 hC' g => Rules.Actions.abs_adamDirS_le hC hε ht ha0 ha1 hb0 hb1 hC' g,
+  ⟨Rules.Actions.adamDir_eq_adamUpdate, Rules.Actions.adamDirS_const, fun _ _ _ _ hC hε _ ht ha0 ha1 hb0 hb1 hC' g => Rules.Actions.abs_adamDirS_le hC hε ht ha0 ha1 hb0 hb1 hC' g,
     fun _ _ _ _ hb0 hb1 hlam _ ht => Rules.Actions.adamDir_extremal hb0 hb1 hlam ht,
     fun _ _ _ hb0 hb1 hε _ ht _ hδ => Rules.Actions.adamCS_exact hb0 hb1 hε ht hδ,
     fun _ _ ha0 ha1 hb0 hb1 _ ht => Rules.Actions.adamCS_sq_eq ha0 ha1 hb0 hb1 ht,
@@ -40,7 +40,7 @@ theorem adam_clock_bound_identity_holds : adam_clock_bound_identity :=
     fun _ _ _ _ hm0 hmp hh1 hph hst hε _ _ _ ht hhi hκi g =>
       Rules.Actions.abs_adamDirS_box_le hm0 hmp hh1 hph hst hε ht hhi hκi g,
     fun _ _ hκ0 hκ1 hε _ _ ht hh0 hh1 hκh g => Rules.Actions.abs_adamDirS_clock_le hκ0 hκ1 hε ht hh0 hh1 hκh g,
-    Rules.Actions.c0_counterexamples, Rules.Actions.monotone_warmup_counterexample⟩
+    Rules.Actions.c0_counterexample, Rules.Actions.monotone_warmup_counterexample⟩
 
 theorem ademamix_slow_moment_identity_holds : ademamix_slow_moment_identity :=
   ⟨Rules.Actions.ademamixDir_eq,

@@ -5,6 +5,7 @@
    fixed-beta, clock and box bound below is that criterion at a constant or clocked schedule; their sharpness and the
    refutations come from the exact Cauchy-Schwarz constant `adamCS`, attained (`adamDir_extremal`). -/
 import Mathlib.Analysis.SpecificLimits.Basic
+import TensorEngine.OpsReal.Updates
 import TensorEngine.Proofs.UpdateActions.AdamSharp
 
 set_option linter.unusedSimpArgs false
@@ -197,6 +198,30 @@ theorem adamDirS_eq_adamDir {a b : ℕ → ℝ} {a' b' ε : ℝ} (g : ℕ → �
     rw [Finset.prod_congr rfl fun i hi => hb i (Finset.mem_range.1 hi), Finset.prod_const, Finset.card_range]
   unfold adamDirS adamDir
   rw [h1 t le_rfl, h2 t le_rfl, hpa, hpb]
+
+/-- The scheduled step at constant betas is Adam's. -/
+theorem adamDirS_const (a b ε : ℝ) (g : ℕ → ℝ) (t : ℕ) :
+    adamDirS (fun _ => a) (fun _ => b) ε g t = adamDir a b ε g t :=
+  adamDirS_eq_adamDir g (fun _ _ => rfl) (fun _ _ => rfl)
+
+/-- `adamDir` is the executable op `Ops.adamUpdate` on the 1-based gradients, which `primcheck_updates` checks against
+    `calculus.Elementwise.execute` (tests/test_lean_differential_updates.py). -/
+theorem adamDir_eq_adamUpdate (b1 b2 ε : ℝ) (g : ℕ → ℝ) (t : ℕ) :
+    adamDir b1 b2 ε g t = Ops.adamUpdate b1 b2 ε (fun k => g (k - 1)) t := by
+  have h1 : ∀ s, mom1 b1 g s = Ops.adamEma b1 (fun k => (1 - b1) * g (k - 1)) s := by
+    intro s
+    induction s with
+    | zero => rfl
+    | succ s ih => simp only [mom1, Ops.adamEma, ih, Nat.add_sub_cancel]
+  have h2 : ∀ s, mom2 b2 g s = Ops.adamEma b2 (fun k => (1 - b2) * g (k - 1) * g (k - 1)) s := by
+    intro s
+    induction s with
+    | zero => rfl
+    | succ s ih =>
+      simp only [mom2, Ops.adamEma, ih, Nat.add_sub_cancel]
+      ring
+  rw [adamDir, Ops.adamUpdate, ← h1, ← h2, Ops.biasCorrection_eq, Ops.biasCorrection_eq]
+  rfl
 
 /-! ### Fixed betas: the exact constant and the stability dichotomy -/
 
@@ -476,22 +501,23 @@ theorem abs_adamDirS_box_le {κm κp h0 ε : ℝ} (hm0 : 0 < κm) (hmp : κm ≤
 
 /-! ### Refutation witnesses -/
 
-/-- **C0 as first posed admits unstable pairs**: κ = 3/2 with h₀ = 1/2 (κ₊h₀ < 1) contains (β₁, β₂) = (1/2, 1/4), where
-    β₁² = β₂ and the step is unbounded; with h₀ = 3/5 it contains (2/5, 1/10), β₁² > β₂. -/
-theorem c0_counterexamples (M : ℝ) :
-    (∃ t g, 1 ≤ t ∧ M < |adamDir (1 / 2) (1 / 4) 0 g t|) ∧ (∃ t g, 1 ≤ t ∧ M < |adamDir (2 / 5) (1 / 10) 0 g t|) :=
-  ⟨adamDir_unbounded (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num) M,
-    adamDir_unbounded (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num) M⟩
+/-- **C0 as first posed admits unstable pairs**: its box (0 < κ₋ ≤ κ₊ < 2, h ∈ (0, h₀], h₀ ≤ 1, κ₊h₀ < 1) at κ₋ = κ₊ = 3/2,
+    h₀ = 1/2 contains the pair (1 - h, 1 - κh) = (1/2, 1/4), where β₁² = β₂ and the step is unbounded. -/
+theorem c0_counterexample :
+    ∃ κ h₀ : ℝ, 0 < κ ∧ κ < 2 ∧ 0 < h₀ ∧ h₀ ≤ 1 ∧ κ * h₀ < 1 ∧
+      ∀ M : ℝ, ∃ t g, 1 ≤ t ∧ M < |adamDir (1 - h₀) (1 - κ * h₀) 0 g t| :=
+  ⟨3 / 2, 1 / 2, by norm_num, by norm_num, by norm_num, by norm_num, by norm_num,
+    fun M => adamDir_unbounded (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num) M⟩
 
 /-- **A monotone warmup to safe targets does not certify a bound**: β₂ rising from 1/2 to 999/1000 after L steps at
-    β₁ = 9/10 (target (9/10)² < 999/1000) steps above any M for a long enough unstable prefix. -/
+    β₁ = 9/10 (target (9/10)² < 999/1000) steps above any M before its switch, for a long enough unstable prefix. -/
 theorem monotone_warmup_counterexample (M : ℝ) :
-    ∃ L t g, 1 ≤ t ∧ Monotone (fun i : ℕ => if i < L then (1 / 2 : ℝ) else 999 / 1000) ∧
+    ∃ L t g, 1 ≤ t ∧ t ≤ L ∧ Monotone (fun i : ℕ => if i < L then (1 / 2 : ℝ) else 999 / 1000) ∧
       M < |adamDirS (fun _ => 9 / 10) (fun i => if i < L then 1 / 2 else 999 / 1000) 0 g t| := by
   obtain ⟨t, g, ht, hM⟩ :=
     adamDir_unbounded (a := 9 / 10) (b := 1 / 2) (by norm_num) (by norm_num) (by norm_num) (by norm_num)
       (by norm_num) M
-  refine ⟨t, t, g, ht, fun i j hij => ?_, ?_⟩
+  refine ⟨t, t, g, ht, le_rfl, fun i j hij => ?_, ?_⟩
   · dsimp only
     split_ifs <;> first | omega | norm_num
   · rwa [adamDirS_eq_adamDir (a' := 9 / 10) (b' := 1 / 2) g (fun _ _ => rfl)

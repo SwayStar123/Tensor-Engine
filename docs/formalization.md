@@ -2052,8 +2052,8 @@ Done parts (rounds 1-6, wave 2 T9) are in `docs/done.md` and the sections above.
     `unattained_gradients` consult ATTAINS and require each upper-only reason to cite an emitted `Stated`;
   - unproved, stated: Muon's matrix Daleckii–Krein step (also "L2 — first-step coefficients") and `readout_coherence`'s
     concentration (`first-step coherence ratios`); the executed fixed-eps L2 norm's training (only its ε = 0 init is
-    proved); the O(1) step of a running second moment with b2 moving and b1 != b2 (`moving-beta step bound`, proved per use
-    on one clock with b1 < b2 by `adam_clock_bound`; false in the worst case at b1² ≥ b2); product change moments, both directions, for every product (`product change moments`);
+    proved); the O(1) step of a running second moment with b2 moving and b1 != b2 (`moving-beta step bound`; `adam_clock_bound`
+    proves it at `schedule(betas=)` with 0 ≤ b1 < b2 < 1 on one clock); product change moments, both directions, for every product (`product change moments`);
   - `act_lipschitz`'s quantitative constants used by `OpBound` are the declared, grid-checked ones (Lean proves finite
     constants ≥ them).
 - **Pinned-override certificates:** extend beyond the adapter residual / init: certify the per-parameter structures of

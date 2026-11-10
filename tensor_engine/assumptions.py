@@ -654,15 +654,10 @@ def bounded_data(name: str) -> Stated:
 MOVING_BETA_STEP_BOUND = Stated(
     "moving-beta step bound",
     "Every transform with a running second moment keeps its step O(1) when b2 moves with the duration rules and b1 "
-    "differs from it (as a clock or a base value), for the gradients training produces. Over every gradient history "
-    "(Lean, `adam_clock_bound`) Adam's step on one clock 1 - b1 = h, 1 - b2 = kappa h is at most kappa^-1/2 when b2 is "
-    "the slower (kappa <= 1, proved per use by `sde.schedule`); for 1 < kappa < 2 the bound sqrt K(b1, b2) holds only "
-    "toward h -> 0 from b1^2 < b2, and from b1^2 >= b2 (h >= 2 - kappa), on different clocks (kappa -> 0 or "
-    "infinity) or with b1 fixed (hybrid) the worst case is unbounded. A beta schedule is bounded by sqrt C if every "
-    "step has (1 - b1)^2 <= C (1 - b2)(1 - b1^2/b2); a monotone warmup to safe targets alone is not. For stochastic "
-    "gradients with conditionally elliptic noise and bounded fourth moments, ||u_k||_p <= C (sqrt h + k^-1/2) for every "
-    "kappa > 0, uniformly in eps >= 0 (pro answer p47, a paper proof): O(1), not O(sqrt h) from the start (u_1 = "
-    "g/(|g| + eps)).",
+    "differs from it (as a clock or a base value), for the gradients training produces. Proved over every gradient "
+    "history (`adam_clock_bound`) for Adam's step on one clock from base betas 0 <= b1 < b2 < 1, given to "
+    "`sde.schedule(betas=)`; elsewhere the worst case can be unbounded (b1^2 >= b2, different clocks, b1 fixed, a "
+    "warmup moving b2 alone).",
     special_cases=("adam_clock_bound",),
 )
 

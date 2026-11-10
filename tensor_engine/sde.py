@@ -882,8 +882,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         assumptions.append(BETA_CLOCK_KEPT)
     equal_betas = beta1 == beta2 and betas is not None and betas[0] == betas[1]
     if data.second_moment_normalised and second_moves and not equal_betas:
-        # proved for Adam's step on one clock with b2 the slower (kappa < 1, either direction): adam_clock_bound (e)
-        one_slow_clock = beta1 == beta2 and betas is not None and betas[0] < betas[1]
+        # adam_clock_bound (e): one clock keeps kappa = (1 - b2)/(1 - b1) < 1 of base betas 0 <= b1 < b2 < 1
+        # (BETA_CLOCK_KEPT), and `torch_bridge.param_groups` renders only betas in [0, 1): 0 < h <= 1, kappa h < 1
+        one_slow_clock = beta1 == beta2 and betas is not None and 0 <= betas[0] < betas[1] < 1
         proved = (ADAM_CLOCK_BOUND.name,) if one_slow_clock and data.transform.step_form is StepForm.ADAM else ()
         assumptions.append(replace(MOVING_BETA_STEP_BOUND, proved=proved))
     eps_response = scale.epsilon_response or EpsilonResponse.CO_SCALED

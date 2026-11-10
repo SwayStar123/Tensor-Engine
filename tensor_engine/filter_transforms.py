@@ -29,13 +29,8 @@ ADEMAMIX_CLOCK = Stated(
 ADEMAMIX_SLOW_BOUND = Stated(
     "ademamix slow-moment bound",
     "Entries are O(1) (degree 0) provided alpha |m2| / (sqrt(v_hat) + eps) stays O(1) for the gradients training "
-    "produces. Over every gradient history (Lean, `ademamix_slow_moment`) its exact constant is alpha (1 - beta3^t) "
-    "S_t(beta3, beta2), uniform in t iff beta3^2 < beta2: on the clocks 1 - beta3 = (1 - beta1)/memory, 1 - beta2 = "
-    "kappa (1 - beta1) with h = 1 - beta1, iff memory kappa < 2 and h < memory (2 - memory kappa). The paper's (0.9, "
-    "0.999, 0.9999) has memory kappa = 10: a history decaying forward in time, g_k ~ (beta2/beta3)^k, or a spike then "
-    "zeros makes it unbounded at eps = 0, and the alpha / beta3 warmups over T steps leave it growing like (beta3^2 / "
-    "sqrt(beta2))^(T/2) in T. Histories whose latest gradient is the largest keep it below alpha / sqrt(1 - beta2); "
-    "with eps > 0 and |g| <= G it is at most alpha G / eps.",
+    "produces. Over every gradient history it is bounded iff beta3^2 < beta2 (`ademamix_slow_moment`), which the "
+    "paper's (0.9, 0.999, 0.9999) breaks.",
     special_cases=("ademamix_slow_moment",),
 )
 MARS_APPROXIMATE = Stated(

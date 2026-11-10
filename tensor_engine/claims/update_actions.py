@@ -148,31 +148,29 @@ ADAM_DIRECTION_BOUND = Claim(
 
 ADAM_CLOCK_BOUND = Claim(
     name="adam_clock_bound",
-    used_by=("`sde.schedule`: proves `moving-beta step bound` for Adam's executed step when both betas run on one clock "
-             "from base betas with b1 < b2 (part (e)); `MOVING_BETA_STEP_BOUND`'s statement (the rest)"),
-    statement=("Adam's executed step with per-step betas a_i, b_i (Lean `Rules.Actions.adamDirS`: "
-               "`calculus.Elementwise.execute`, each moment corrected by 1 minus the product of its betas, "
-               "`calculus._bias_correction`; `adamDir` at constant betas), one entry, every gradient sequence, eps >= 0, "
-               "count t >= 1 (pro answer P45, reconciled). (a) Local criterion: if every step has 0 <= a_i < 1, "
-               "0 < b_i < 1 and (1 - a_i)^2 <= C (1 - b_i)(1 - a_i^2/b_i) (C >= 0), then |step| <= sqrt C; no "
-               "monotonicity or slow variation is needed. (b) Exactness at fixed betas: the history g_k = lam w_k/u_k "
-               "gives the step lam S_t^2/(lam S_t + eps), so S_t (`adam_direction_bound` (b)) is attained at eps = 0 "
-               "and approached within any delta > 0 for eps > 0; S_t^2 = (1 - a)^2 (1 - b^t)/((1 - a^t)^2 (1 - b)) "
-               "Sum_{j<t} (a^2/b)^j. (c) Dichotomy: a^2 < b gives |step| <= sqrt K(a, b), K = (1 - a)^2 b/((1 - b)(b "
-               "- a^2)), and S_t^2 -> K (sharp); b <= a^2 gives S_t^2 >= (1 - a)^2 t, so the step is unbounded over t "
-               "and histories. (d) Clocks a = 1 - h, b = 1 - kappa h: K = (1 - kappa h)/(kappa (2 - kappa - h)) "
-               "(b - a^2 = h (2 - kappa - h)); a schedule switching freely in the box kappa in [k-, k+], h in (0, h0] "
-               "with 0 < k-, h0 <= 1, k+ h0 < 1 and h0 < 2 - k+ keeps |step| <= sqrt max(K(k-, h0), K(k+, h0)) (sharp: "
-               "each endpoint is a limit of (c)). (e) One clock with 0 < kappa <= 1 (b2 at least as slow as b1): "
-               "|step| <= kappa^(-1/2) for every schedule of h with 0 < h_i <= 1, kappa h_i < 1, i.e. over the whole "
-               "beta domain of the clock in either direction (sharp: the limit of (c) at h = 1). (f) Refutations: the "
-               "box as first posed (0 < k- <= k+ < 2, k+ h0 < 1) contains (1/2, 1/4) (kappa = 3/2, h0 = 1/2) and "
-               "(2/5, 1/10) (h0 = 3/5), both unbounded; a monotone warmup b2: 1/2 for L steps, then 0.999, at b1 = 0.9 "
-               "(safe target) exceeds every M for some L. Not covered: kappa in (1, 2) toward larger h (it reaches "
-               "b1^2 >= b2 at h >= 2 - kappa), stochastic gradients (pro answer p47's L^p bound C (sqrt h + k^-1/2) "
-               "for every kappa > 0, a paper proof), bounded horizons t h <= L (P45 R8, a paper proof)."),
+    used_by=("`sde.schedule`: proves `moving-beta step bound` for Adam's step when both betas run on one clock from "
+             "base betas 0 <= b1 < b2 < 1 (part (e)); `MOVING_BETA_STEP_BOUND`'s statement (the rest)"),
+    statement=("Adam's step with per-step betas a_i, b_i, one entry, every gradient sequence, eps >= 0, count t >= 1 (pro "
+               "answer P45, reconciled). Lean `Rules.Actions.adamDir` is the executable `Ops.adamUpdate` "
+               "(differentially checked against `calculus.Elementwise.execute`); `adamDirS`, each moment corrected by "
+               "1 minus the product of its betas (`calculus._bias_correction`), is `adamDir` at constant betas and "
+               "with per-step betas a mirror of `Elementwise.execute` checked only in Python "
+               "(tests/test_adam_clock_bound.py). (a) If every step has 0 <= a_i < 1, 0 < b_i < 1 and (1 - a_i)^2 <= "
+               "C (1 - b_i)(1 - a_i^2/b_i), then |step| <= sqrt C. (b) At fixed betas S_t (`adam_direction_bound` "
+               "(b)) is attained at eps = 0 by g_k = w_k/u_k and approached for eps > 0; S_t^2 = (1 - a)^2 (1 - b^t)/"
+               "((1 - a^t)^2 (1 - b)) Sum_{j<t} (a^2/b)^j. (c) a^2 < b: |step| <= sqrt K, K = (1 - a)^2 b/((1 - b)(b "
+               "- a^2)), sharp; b <= a^2: unbounded. (d) On clocks a = 1 - h, b = 1 - kappa h, K = (1 - kappa h)/"
+               "(kappa (2 - kappa - h)); the box kappa in [k-, k+], h in (0, h0], k+ h0 < 1, h0 < 2 - k+ keeps |step| "
+               "<= sqrt max(K(k-, h0), K(k+, h0)). (e) One clock, 0 < kappa <= 1: |step| <= kappa^(-1/2) for every "
+               "schedule of h with 0 < h_i <= 1, kappa h_i < 1 (kappa fixed: a warmup moving b2 alone is outside it). "
+               "(f) Refutations: the box as first posed (k+ < 2, k+ h0 < 1, h0 <= 1) contains the unbounded pair "
+               "(1/2, 1/4); a monotone warmup b2: 1/2 for L steps, then 0.999, at b1 = 0.9 exceeds every M before its "
+               "switch. Not covered: kappa in (1, 2) toward larger h, stochastic gradients, bounded horizons."),
     terms=(),
     lean_identity="""
+(∀ (b1 b2 ε : ℝ) (g : ℕ → ℝ) (t : ℕ), Rules.Actions.adamDir b1 b2 ε g t = Ops.adamUpdate b1 b2 ε (fun k => g (k - 1)) t) ∧
+(∀ (a b ε : ℝ) (g : ℕ → ℝ) (t : ℕ),
+  Rules.Actions.adamDirS (fun _ => a) (fun _ => b) ε g t = Rules.Actions.adamDir a b ε g t) ∧
 (∀ (a b : ℕ → ℝ) (C ε : ℝ), 0 ≤ C → 0 ≤ ε → ∀ t : ℕ, 1 ≤ t → (∀ i < t, 0 ≤ a i) → (∀ i < t, a i < 1) →
   (∀ i < t, 0 < b i) → (∀ i < t, b i < 1) → (∀ i < t, (1 - a i) ^ 2 ≤ C * ((1 - b i) * (1 - a i ^ 2 / b i))) →
   ∀ g : ℕ → ℝ, |Rules.Actions.adamDirS a b ε g t| ≤ Real.sqrt C) ∧
@@ -198,9 +196,9 @@ ADAM_CLOCK_BOUND = Claim(
 (∀ (κ ε : ℝ), 0 < κ → κ ≤ 1 → 0 ≤ ε → ∀ (h : ℕ → ℝ) (t : ℕ), 1 ≤ t → (∀ i < t, 0 < h i) →
   (∀ i < t, h i ≤ 1) → (∀ i < t, κ * h i < 1) → ∀ g : ℕ → ℝ,
   |Rules.Actions.adamDirS (fun i => 1 - h i) (fun i => 1 - κ * h i) ε g t| ≤ (Real.sqrt κ)⁻¹) ∧
-(∀ M : ℝ, (∃ t g, 1 ≤ t ∧ M < |Rules.Actions.adamDir (1 / 2) (1 / 4) 0 g t|) ∧
-  (∃ t g, 1 ≤ t ∧ M < |Rules.Actions.adamDir (2 / 5) (1 / 10) 0 g t|)) ∧
-(∀ M : ℝ, ∃ (L t : ℕ) (g : ℕ → ℝ), 1 ≤ t ∧ Monotone (fun i : ℕ => if i < L then (1 / 2 : ℝ) else 999 / 1000) ∧
+(∃ κ h₀ : ℝ, 0 < κ ∧ κ < 2 ∧ 0 < h₀ ∧ h₀ ≤ 1 ∧ κ * h₀ < 1 ∧
+  ∀ M : ℝ, ∃ t g, 1 ≤ t ∧ M < |Rules.Actions.adamDir (1 - h₀) (1 - κ * h₀) 0 g t|) ∧
+(∀ M : ℝ, ∃ (L t : ℕ) (g : ℕ → ℝ), 1 ≤ t ∧ t ≤ L ∧ Monotone (fun i : ℕ => if i < L then (1 / 2 : ℝ) else 999 / 1000) ∧
   M < |Rules.Actions.adamDirS (fun _ => 9 / 10) (fun i => if i < L then 1 / 2 else 999 / 1000) 0 g t|)
 """,
 )
@@ -208,21 +206,17 @@ ADAM_CLOCK_BOUND = Claim(
 ADEMAMIX_SLOW_MOMENT = Claim(
     name="ademamix_slow_moment",
     used_by="`ADEMAMIX_SLOW_BOUND`'s statement (`filter_transforms.AdEMAMix`, its degree-0 entries)",
-    statement=("AdEMAMix's executed step past its warmup (Lean `Rules.Actions.ademamixDir`: `AdEMAMix.execute`, "
-               "(m_hat_1 + alpha m_2)/(sqrt(v_hat) + eps) with the uncorrected slow EMA m_2 of beta3 = c), one entry, "
-               "every gradient sequence, eps >= 0, t >= 1 (pro answer P45, reconciled). (a) It is Adam's step plus "
-               "alpha times the slow term m_2/(sqrt(v_hat) + eps), which is (1 - c^t) times Adam's step at (c, b); "
-               "the slow term's exact constant is S3_t = (1 - c^t) S_t(c, b), S3_t^2 = (1 - c)^2 (1 - b^t)/(1 - b) "
-               "Sum_{j<t} (c^2/b)^j, attained at eps = 0 by g_k ~ (c/b)^(t-1-k) (for c > b a history decaying forward "
-               "in time). (b) Clock threshold on 1 - beta3 = h/mu, 1 - beta2 = kappa h (0 < h <= mu, kappa h < 1): "
-               "mu kappa < 2 with h < mu (2 - mu kappa) bounds the slow term by sqrt((1 - kappa h)/(kappa (mu (2 - mu "
-               "kappa) - h))) at every count; mu kappa >= 2 leaves it unbounded at every h > 0. (c) A history whose "
-               "latest gradient is the largest (e.g. decaying into the past) keeps it at most (1 - b)^(-1/2), whatever "
-               "c. (d) With a^2 < b and c^2 < b the whole step is at most sqrt K(a, b) + alpha sqrt K(c, b) "
-               "(`adam_clock_bound`'s K); at the paper's defaults (0.9, 0.999, 0.9999, alpha = 5), c^2 > b, it is "
-               "unbounded at eps = 0. Not covered: the alpha / beta3 warmup schedulers (P45 R6 refutes their "
-               "uniformity in T; tests/test_filter_transforms.py runs it on the executed step), eps > 0 with bounded "
-               "gradients (alpha G / eps, P45 R5), stochastic gradients."),
+    statement=("AdEMAMix's step past its warmup, (m_hat_1 + alpha m_2)/(sqrt(v_hat) + eps) with the uncorrected slow "
+               "EMA m_2 of beta3 = c, one entry, every gradient sequence, eps >= 0, t >= 1 (pro answer P45, "
+               "reconciled). Lean `Rules.Actions.ademamixDir` and its slow term `slowDir` mirror `AdEMAMix.execute`, "
+               "checked only in Python (tests/test_adam_clock_bound.py). (a) The step is Adam's plus alpha times the "
+               "slow term, (1 - c^t) times Adam's step at (c, b); its exact constant S3_t = (1 - c^t) S_t(c, b) is "
+               "attained at eps = 0. (b) On 1 - beta3 = h/mu, 1 - beta2 = kappa h (0 < h <= mu, kappa h < 1): mu "
+               "kappa < 2 with h < mu (2 - mu kappa) bounds the slow term by sqrt((1 - kappa h)/(kappa (mu (2 - mu "
+               "kappa) - h))); mu kappa >= 2 leaves it unbounded. (c) A history whose latest gradient is the largest "
+               "keeps it at most (1 - b)^(-1/2). (d) a^2 < b, c^2 < b: |step| <= sqrt K(a, b) + alpha sqrt K(c, b); at "
+               "the paper's defaults (0.9, 0.999, 0.9999, alpha = 5) it is unbounded at eps = 0. Not covered: the "
+               "alpha / beta3 warmups, eps > 0 with bounded gradients, stochastic gradients."),
     terms=(),
     lean_identity="""
 (∀ (a c b α ε : ℝ) (g : ℕ → ℝ) (t : ℕ), Rules.Actions.ademamixDir a c b α ε g t

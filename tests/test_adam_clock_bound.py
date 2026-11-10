@@ -1,5 +1,5 @@
 """Adam and AdEMAMix step bounds along moving beta clocks (claims `adam_clock_bound`, `ademamix_slow_moment`; pro
-answer P45, and P47's startup-normalised bound), on the executed steps (`Elementwise.execute`, `AdEMAMix.execute`) with
+answer P45), on the executed steps (`Elementwise.execute`, `AdEMAMix.execute`) with
 per-step betas. Each refutation runs its counterexample; each bound is checked at the extremal history attaining it."""
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import torch
 from tensor_engine import Mono
 from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND
 from tensor_engine.calculus import Elementwise
+from tensor_engine.claims import ADAM_CLOCK_BOUND
 from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.sde import TrainingScale, schedule
 
@@ -23,6 +24,41 @@ def _steps(transform, gradients, betas, eps=0.0):
         pair = betas if isinstance(betas[0], float) else betas[t - 1]
         out.append(transform.execute(torch.tensor([[g]], dtype=torch.float64), state, t, pair, eps).item())
     return out
+
+
+def _adam_dir_s(gradients, betas, eps):
+    """Lean `adamDirS` at each count: per-step EMAs, each corrected by 1 minus the product of its betas."""
+    m = v = 0.0
+    pa = pb = 1.0
+    out = []
+    for g, (a, b) in zip(gradients, betas):
+        m, v, pa, pb = a * m + (1 - a) * g, b * v + (1 - b) * g * g, pa * a, pb * b
+        out.append(m / (1 - pa) / (math.sqrt(v / (1 - pb)) + eps))
+    return out
+
+
+def _ademamix_dir(gradients, a, c, b, alpha, eps):
+    """Lean `ademamixDir` at each count: (m_hat_1 + alpha m_2) / (sqrt(v_hat) + eps), m_2 the uncorrected slow EMA."""
+    m = m2 = v = 0.0
+    out = []
+    for t, g in enumerate(gradients, start=1):
+        m, m2, v = a * m + (1 - a) * g, c * m2 + (1 - c) * g, b * v + (1 - b) * g * g
+        out.append((m / (1 - a ** t) + alpha * m2) / (math.sqrt(v / (1 - b ** t)) + eps))
+    return out
+
+
+def test_the_lean_mirrors_are_the_executed_steps():
+    """`adamDirS` (per-step betas) and `ademamixDir` have no Lean differential: their recursions are checked here against
+    `Elementwise.execute` and `AdEMAMix.execute` (past the warmup)."""
+    rng = torch.Generator().manual_seed(2)
+    g = torch.randn(200, generator=rng).tolist()
+    pairs = [(0.5 + 0.49 * torch.rand(1, generator=rng).item(), 0.5 + 0.499 * torch.rand(1, generator=rng).item())
+             for _ in g]
+    for eps in (0.0, 1e-3):
+        assert _steps(Elementwise(), g, pairs, eps) == pytest.approx(_adam_dir_s(g, pairs, eps), rel=1e-12)
+        transform = AdEMAMix(alpha=5.0, memory=10.0)
+        assert _steps(transform, g, (0.9, 0.99), eps) == pytest.approx(
+            _ademamix_dir(g, 0.9, 1 - 0.1 / 10.0, 0.99, 5.0, eps), rel=1e-12)
 
 
 def _cs_squared(a, b, t):
@@ -71,7 +107,7 @@ def test_c0_as_first_posed_contains_unstable_pairs():
 
     for unstable in ((0.5, 0.25), (0.4, 0.1)):
         assert bound(unstable).proved == ()
-    assert bound((0.9, 0.999)).proved == ("adam_clock_bound",)
+    assert bound((0.9, 0.999)).proved == (ADAM_CLOCK_BOUND.name,)
 
 
 @pytest.mark.parametrize("kappa", [0.01, 0.5, 1.0])
@@ -94,7 +130,8 @@ def test_one_clock_with_beta2_slower_keeps_the_step_below_kappa_to_minus_half(ka
 
 def test_a_monotone_warmup_to_safe_targets_does_not_bound_the_step():
     """Refutation (f): b2 rising from 1/2 to 0.999 after L steps at b1 = 0.9 (target 0.81 < 0.999) steps above any M
-    for long enough L: at count L the executed step at the extremal history is S_L(0.9, 1/2) >= 0.1 sqrt(L)."""
+    before its switch for long enough L: at count L the executed step at the extremal history is S_L(0.9, 1/2) >=
+    0.1 sqrt(L)."""
     previous = 0.0
     for L in (10, 30, 60):
         pairs = [(0.9, 0.5 if i < L else 0.999) for i in range(L + 50)]
@@ -125,15 +162,6 @@ def test_the_local_criterion_bounds_a_switching_schedule():
         assert max(abs(u) for u in _steps(Elementwise(), g, pairs)) <= math.sqrt(c) * (1 + 1e-12)
     # sharp: a fixed endpoint pair approaches it
     assert _cs_squared(1 - h0, 1 - 1.5 * h0, 20_000) == pytest.approx(clock_k(1.5, h0), rel=1e-6)
-
-
-def test_the_first_step_is_not_order_sqrt_h():
-    """P47's refutation of the startup-normalised bound: u_1 = g/(|g| + eps) at any betas, so |u_1|/sqrt(h) diverges
-    as the clock h -> 0 (MOVING_BETA_STEP_BOUND states O(1), with C (sqrt h + k^-1/2) after the start)."""
-    for h in (1e-1, 1e-3, 1e-6):
-        u = _steps(Elementwise(), [0.7], (1 - h, 1 - 0.5 * h), eps=1e-3)[0]
-        assert u == pytest.approx(0.7 / 0.701, rel=1e-12)
-        assert abs(u) / math.sqrt(h) >= 0.99 / math.sqrt(h)
 
 
 def _slow(transform, gradients, betas):
