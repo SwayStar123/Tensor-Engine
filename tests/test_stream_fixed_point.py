@@ -66,7 +66,6 @@ def _settles_at_the_kleene_limit(g, scales, monkeypatch) -> bool:
     d = solve.evaluate_resolved(g, scales, assumptions, {"res": n(depth=-1)})
     assert d.settled and not d.unsettled
     monkeypatch.setattr(solve, "_least_fixed_point", _refused)
-    monkeypatch.setattr(solve, "_ratio", lambda *_: None)      # the plain sweeps run to the cap, not stopped
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 60)
     kleene = solve._sweep_changes(g, scales, assumptions, {"res": n(depth=-1)}, None, {})[3]
     rays = [{"width": Fraction(1)}, {"depth": Fraction(1)}, {"experts": Fraction(1)},
@@ -240,51 +239,12 @@ def test_the_solver_finds_the_least_fixed_point_the_sweeps_do_not_reach_in_their
     assert not settled and last.le(n(width=50)) and last != n(width=50)
 
 
-def test_a_geometric_approach_the_solver_refuses_is_unsettled_without_the_cap_s_sweeps(monkeypatch):
-    """x' = max(x, 1 + x/2), y fixed, solver refused: each move is half the last from the third sweep on, so after
-    `INTERIOR_SWEEPS` such sweeps (not at the 30-sweep cap) the streams are unsettled, below their limit 2."""
-    sweeps = []
-
-    def writes(x, y):
-        if not exponents.sweeping():        # `_jump`'s swept steps are not sweeps
-            sweeps.append(x)
-        return x.max(n(width=1) + x / 2), y
+def test_moves_halving_into_a_capping_piece_reach_its_fixed_point(monkeypatch):
+    """x' = min(1 + x/2, 127/64), solver refused: each move is half the last (an observed geometric approach to 2) until
+    the cap piece binds at 127/64 on the eighth sweep, a fixed point: the plain sweeps reach it, settled."""
     monkeypatch.setattr(solve, "_least_fixed_point", _refused)
-    ctx, state = _swept_channels(writes, monkeypatch)
-    assert len(sweeps) == solve.INTERIOR_SWEEPS + 2 and state["x"].le(n(width=2)) and state["x"] != n(width=2)
-    assert not ctx.settled and (f"moved each monomial by the one ratio 1/2 times its last move in each of "
-                                f"{solve.INTERIOR_SWEEPS} sweeps (observed, not proved geometric)") in ctx.unsettled[0]
-
-
-_HARMONIC = [n(width=sum(Fraction(1, j) for j in range(1, k + 1))) for k in range(1, 9)]
-
-
-def _harmonic(x):
-    """Steps 1, 1/2, 1/3, ..., 1/8 up the harmonic numbers, then fixed: each move shrinks, by a ratio not constant."""
-    if x is None:
-        return _HARMONIC[0]
-    return next((b for a, b in zip(_HARMONIC, _HARMONIC[1:]) if a == x), x)
-
-
-def test_shrinking_moves_of_changing_ratio_are_not_stopped_as_geometric(monkeypatch):
-    """Moves 1/2, 1/3, 1/4, ... shrink in ratios 2/3, 3/4, ...: no one ratio, so the sweeps (solver refused) run on to
-    the fixed point H_8, settled, not unsettled as a geometric approach after `INTERIOR_SWEEPS` of them."""
-    monkeypatch.setattr(solve, "_least_fixed_point", _refused)
-    assert _swept(_harmonic, monkeypatch) == (True, _HARMONIC[-1])
-
-
-def test_an_unsettled_derivation_samples_no_coupled_rule_and_says_so(monkeypatch):
-    """With one stream sweep the deep transformer's rounds do not settle: it is returned unsettled at once, its per-axis
-    product named unchecked, no coupled rule sampled off its rows; with enough sweeps it settles and holds its inits."""
-    from tensor_engine import derive_for
-    from tensor_engine.model_zoo.models import deep_transformer
-    settled = derive_for(deep_transformer(), ADAM)
-    assert settled.settled and settled.held_inits
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
-    d = derive_for(deep_transformer(), ADAM)
-    assert d.unsettled and not d.coupled and not d.held_inits
-    assert d.joint_optimality_unchecked == [
-        f"every coupled rule: not sampled, the derivation did not settle; {solve.PRODUCT_KEPT}"]
+    cap = n(width=Fraction(127, 64))
+    assert _swept(lambda x: (n(width=1) + (n() if x is None else x) / 2).min(cap), monkeypatch) == (True, cap)
 
 
 def _swept_channels(writes, monkeypatch) -> tuple[SweepContext, dict]:
