@@ -1,6 +1,6 @@
-"""Certificates that the co-leading attained gradient contributions summed at a tensor (or a parameter's uses) do not
-cancel: a proof at that sum from graph structure alone, read in place of `assumptions.attained_part_uncancelled` there
-(`solve._summed_rest`). Each kind cites the claim proving it.
+"""Certificates that the co-leading attained gradient contributions summed at a tensor do not cancel: a proof at that
+sum from graph structure alone, read in place of `assumptions.attained_part_uncancelled` there (`solve._summed_rest`).
+Each kind cites the claim proving it.
 
 The innovation kind reduces to NETSOR⊤'s master theorem (claims.NETSOR_TRANSPOSE_MASTER_THEOREM): at init a transposed
 use of a Gaussian W used once forward adds a fresh a* ξ that no other summed contribution reads, so the sum's second
@@ -13,39 +13,38 @@ from itertools import combinations
 
 from . import primitives, provenance
 from .assumptions import RANDOM_BACKWARD_INDEPENDENCE, Assumptions, GradientScale
+from .claims import NONCANCEL_DISJOINT_SUPPORT, NONCANCEL_INNOVATION
+from .claims.core import Claim
 from .graph import Op
 from .primitives.base import unknown_value
-
-# Lean claim of the support kind: contributions supported on pairwise disjoint coordinates have
-# ||sum||^2 = sum ||each||^2 >= max ||each||^2, at every size and gradient scale, under every law
-NONCANCEL_DISJOINT_SUPPORT = "NONCANCEL_DISJOINT_SUPPORT"
-# Lean claim of the innovation kind: E[(a ξ + F)^2] = a^2 + E F^2 >= a^2 for a standard ξ independent of F
-NONCANCEL_INNOVATION = "NONCANCEL_INNOVATION"
 
 
 @dataclass(frozen=True)
 class Certificate:
     kind: str
-    claim: str
+    claim: Claim
 
 
-# a contribution's consumer: (op, input index), or (op, None) for an op's use of its parameter
-Read = tuple[Op, int | None]
+# a contribution's consumer: (op, input index)
+Read = tuple[Op, int]
 
 
 def certificate(reads: list[Read | None], scales: dict, assumptions: Assumptions) -> Certificate | None:
-    """The first kind certifying that the contributions sent by ``reads`` (None: a seed, no consumer) do not cancel,
-    at the derivation's parameter ``scales`` and ``assumptions``."""
+    """The first kind certifying that the contributions sent by ``reads`` (None: no single consumer's, e.g. a seed) do
+    not cancel, at the derivation's parameter ``scales`` and ``assumptions``."""
     if len(reads) < 2 or None in reads:
         return None
     return _disjoint_support(reads) or _innovation(reads, scales, assumptions)
 
 
 def _disjoint_support(reads: list[Read]) -> Certificate | None:
-    """Every two reads' regions (`Primitive.read_region`) are disjoint at every size. A parameter use reads its whole
-    parameter."""
-    regions = [None if i is None else primitives.of(op).read_region(op, i) for op, i in reads]
-    if None in regions or not all(_apart(a, b) for a, b in combinations(regions, 2)):
+    """Every read's region (`Primitive.read_region`) is a nonempty fraction (lo < hi) and every two are disjoint at
+    every size. A region empty at a small size (round(lo n) = round(hi n)) has a zero contribution there, which the
+    claim covers (each other contribution is still at most the sum)."""
+    regions = [primitives.of(op).read_region(op, i) for op, i in reads]
+    if None in regions or any(not 0 <= lo < hi <= 1 for region in regions for lo, hi in region.values()):
+        return None
+    if not all(_apart(a, b) for a, b in combinations(regions, 2)):
         return None
     return Certificate("disjoint support", NONCANCEL_DISJOINT_SUPPORT)
 
@@ -65,7 +64,7 @@ def _innovation(reads: list[Read], scales: dict, assumptions: Assumptions) -> Ce
         return None
     for op, i in reads:
         p = op.param
-        if (i is not None and p is not None and primitives.of(op).transposed_input(op, i) and not p.tied
+        if (p is not None and primitives.of(op).transposed_input(op, i) and not p.tied
                 and unknown_value(op) == "random draw" and scales[p.name].sigma is not None
                 and RANDOM_BACKWARD_INDEPENDENCE in provenance.backward_reads(op, assumptions, scales)[i]):
             return Certificate("innovation", NONCANCEL_INNOVATION)

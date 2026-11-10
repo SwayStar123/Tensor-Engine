@@ -700,10 +700,10 @@ class Primitive:
         return False
 
     def read_region(self, op: Op, index: int) -> dict[int, tuple[Fraction, Fraction]] | None:
-        """A superset of the coordinates of input ``index`` the output depends on (so of the support of every gradient
-        the op sends it), exact at every size: per executed axis counted from the end (-1 the last), the half-open
-        fraction [lo, hi) of its extent n whose indices [round(lo n), round(hi n)) are read, every other axis whole
-        (`noncancellation`). None: not known (default)."""
+        """The coordinates of input ``index`` outside which the gradient the op sends it is exactly zero (a superset of
+        those its output depends on), at every size: per executed axis counted from the end (-1 the last), the
+        half-open fraction [lo, hi) of its extent n whose indices [round(lo n), round(hi n)) are read, every other
+        axis whole (`noncancellation`). None: not known (default)."""
         return None
 
     def transposed_input(self, op: Op, index: int) -> bool:
