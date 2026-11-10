@@ -677,6 +677,8 @@ RESEARCH_AREA_REASONS = {
     "DepthRay": "joint width-depth research verifying the derived depth exponents (tested against derive_for); no rule reads it",
     "Steps": "worked training-step theory, not a shipped rule",
     "Gaussian": "probability infrastructure, not a shipped rule",
+    "StepShare": "special cases of the step-one attainment, damping-floor and rank-window assumptions (P40); no rule reads them",
+    "SignStein": "special cases of the sign-update coherence and noncancellation assumptions (P41); no rule reads them",
     "Programs": "Tensor Programs research semantics, not a shipped rule",
     "ProgramsAS": "almost-sure forms of the Tensor Programs limits, not a shipped rule",
     "AdamNet": "Tensor Programs limits of Adam-trained networks (generic IR), not a shipped rule",
