@@ -11,8 +11,8 @@ import pytest
 import torch
 
 from tensor_engine import Assumptions, Mono, MultiplierFree, TrainingScale, derive_for, parameterize
-from tensor_engine.calculus import SGD, Identity, MemoryClocks, Momentum, transform_rule_data
-from tensor_engine.claims import CLAIMS, SDE_FROZEN_FILTER_RMS
+from tensor_engine.calculus import SGD, Elementwise, Identity, MemoryClocks, Momentum, transform_rule_data
+from tensor_engine.claims import CLAIMS, FROZEN_RATIO_RMS, SDE_FROZEN_FILTER_RMS, SDE_FROZEN_LIFETIME
 from tensor_engine.filter_transforms import Corrected
 from tensor_engine.model_zoo import models as M
 from tests.frozen_filter_guard import outside_the_guard
@@ -73,6 +73,21 @@ def test_the_engine_discharges_on_a_grid_model_with_sgd(gaussian):
         stated = {item.name: item for item in rule.assumes}
         assert (stated[FILTERED_RMS.name].proved == (SDE_FROZEN_FILTER_RMS.name,)) == gaussian, name
         assert (INNOVATION_MODEL.name in stated) == gaussian, name
+
+
+FROZEN_CLAIMS = {SDE_FROZEN_FILTER_RMS.name, SDE_FROZEN_LIFETIME.name, FROZEN_RATIO_RMS.name}
+
+
+@pytest.mark.parametrize("transform, betas, eps", [(Identity(), None, None), (Identity(), (0.9, 0.99), None),
+                                                   (Elementwise(), (0.9, 0.99), 1e-8)])
+def test_a_frozen_filter_discharge_never_outlives_its_innovation_model(transform, betas, eps):
+    """Each discharge by a frozen-filter claim carries the innovation model at the same use, and its proved text names
+    it, so removing the model alone would leave the family with no stated premise."""
+    assumes = schedule(transform, WEAK, betas=betas, eps=eps).assumes
+    proved = [item for item in assumes if FROZEN_CLAIMS & set(item.proved)]
+    assert proved
+    assert sum(item.name == INNOVATION_MODEL.name for item in assumes) == 1
+    assert all(f"`{INNOVATION_MODEL.name}` at this use" in item.statement for item in proved)
 
 
 def test_the_engines_exponents_are_the_theorems_orders():
