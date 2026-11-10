@@ -169,12 +169,13 @@ def stubbed(monkeypatch):
 @pytest.mark.parametrize("dist", [["-p", "no:xdist"], ["-n", "1"]], ids=["no-xdist", "xdist"])
 def test_changed_since_runs_only_the_selected_files(stubbed, dist):
     """Under xdist the workers collect with the controller's selection."""
-    assert stubbed(*dist, "--changed-since", "assumptions") == (pytest.ExitCode.OK, {"tests/test_assumptions.py"})
+    code, files = stubbed(*dist, "--changed-since", "claims_update_norms")
+    assert (code, files) == (pytest.ExitCode.OK, {"tests/test_claims_update_norms.py"})
 
 
 def test_a_test_file_named_on_the_command_line_runs_whatever_the_selection(stubbed):
-    code, files = stubbed("-p", "no:xdist", "--changed-since", "assumptions", "tests/test_markers.py")
-    assert (code, files) == (pytest.ExitCode.OK, {"tests/test_markers.py"})
+    code, files = stubbed("-p", "no:xdist", "--changed-since", "assumptions", "tests/test_adam_sde_variants.py")
+    assert (code, files) == (pytest.ExitCode.OK, {"tests/test_adam_sde_variants.py"})
 
 
 def test_an_unknown_ref_is_a_usage_error(monkeypatch, capsys):

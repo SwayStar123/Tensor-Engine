@@ -257,7 +257,7 @@ def test_a_reference_k_of_one_leaves_the_router_untrained_where_k_does_not_grow(
     axis from reference 1 derives with the issue that the reference cannot tune the router."""
     block = moe_block()
     assert not untrained(block) and not untrained(block.along({"experts": F_(1)}))
-    assert derive_for(block, ADAM).params["W_router"].mu is not None
+    assert _moe_derived("sigmoid")[0].params["W_router"].mu is not None
     one = _rebased(block, {"experts": 1, "topk": 1})
     assert untrained(one.along({"experts": F_(1)})) == {"W_router"} and not untrained(one)
     with pytest.raises(DerivationError, match="where only experts grows"):
@@ -952,7 +952,7 @@ def test_the_flip_term_is_an_upper_bound_beside_an_attained_held_part():
     leaves them uncited."""
     held = derive_for(moe_block(), ADAM, Assumptions(held_selection=True)).attained_delta["routed"]
     assert held is not None
-    assert derive_for(moe_block(), ADAM).attained_delta["routed"] == held
+    assert _moe_derived("sigmoid")[0].attained_delta["routed"] == held
     d, sets = nondegeneracy.witnesses(lambda: derive_for(moe_block(), ADAM, Assumptions(route_margin_exponent=2)))
     assert d.attained_delta["routed"] == held
     flips = [r for s in sets for r in s.rows if any(key.source == ROUTE_FLIP.name for key in r.cited)]
