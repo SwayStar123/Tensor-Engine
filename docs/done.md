@@ -9,6 +9,13 @@
   a torch.nn module is a leaf only with a module rule; stacks paired by block structure wherever they sit; a parameter
   tensor is one engine parameter however often read; expand copy axes from axis provenance (GQA with n_kv == n_rep,
   MQA); unsupported constructs raise FrontendError; encoding constants; multiplier markers free along depth (UD5).
+- **Attention over one input's maps reads its values' scale (2026-11-08).** attend declares `Dependence.across`
+  (probabilities, values); through ids only an issue (an upper bound on joint rays and below the crossover).
+- **Shared-input averages beyond the delta rule (2026-11-07).** pool's values and logits of one input read coherent
+  (`Dependence.across`); attention's score-scale floor and position_reduce's nonnegative means are strict xfails (P36 (#143)).
+- **Delta rule: shared-input memory sum and self-query score (p26, 2026-11-07).** Keys and values of one graph input
+  meet across positions (`Dependence.across`): read coherent, an issue through growing inputs only; q is k reads its own
+  score aligned in the backward. claims.DELTA_RULE_SHARED_PROJECTION / _SELF_READ, proved.
 - **Repeated writes accumulate coherently (task 101, 2026-11-08).** A stream write splits into its part identical in
   every block (`roles._block_means`: computed outside the block or from nothing differing, carried by exact linear own
   rules) and a rest shown mean zero by a block-local sign-symmetric draw; the first is read as one vector (L), the rest

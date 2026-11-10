@@ -8,6 +8,7 @@ from tensor_engine.primitives.attend import attend_moments
 
 import math
 import re
+from dataclasses import replace
 from types import SimpleNamespace
 from fractions import Fraction as F
 
@@ -16,7 +17,7 @@ import torch
 import torch.nn.functional as Fn
 from torch import nn
 
-from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize, rules
+from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize, rules, validate
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import KEPT, MASKED, ZERO, KeyRestriction
 from tensor_engine.primitives.keymask import SELECTION_FIXED, Visibility, keymask, objective, visible
@@ -26,6 +27,8 @@ from tensor_engine.primitives.softmax import noted_visibility
 from tensor_engine.primitives.stop_gradient import stop_gradient
 from tensor_engine.provenance import correlated_operands
 from tensor_engine.solve import resolve_assumptions
+
+from .slope_checks import ratio_check
 
 R = Mono.of(compression=1)
 N = Mono.of(width=1)
@@ -114,6 +117,45 @@ def test_pool_is_a_convex_combination_and_uniform_at_zero_logits():
 
 
 # ----- pool: rules -----------------------------------------------------------------------------------------------------
+
+def _shared_pool_graph(own_values: bool) -> Graph:
+    """Values and logits of one normed fixed-size input (``own_values``: the values of an input of their own) pooled
+    over a block growing along compression."""
+    g = Graph()
+    feats, d = g.dim("feats"), g.dim("d", width=1)
+
+    def stream(name):
+        return g.norm(g.linear(g.input(name, feats, encoding="dense"), d, f"W_{name}"), f"h_{name}")
+    h = stream("x")
+    pooled = g.pool(g.linear(stream("y") if own_values else h, d, "W_v"), g.linear(h, d, "W_z"),
+                    g.dim("block", compression=1), "pooled", bias=False)
+    g.loss(g.linear(pooled, g.dim("classes"), "W_out"))
+    return g
+
+
+# blocks of 16..256 positions over a 4-feature input: the 1 / r part of the shared read's mean square fades
+SHARED_POOL = dict(ratios=(1, 4, 16), base={"feats": 4, "d": 64, "block": 16, "classes": 4}, seq=256, batch=2)
+SHARED_POOL_SEEDS, SHARED_POOL_SIZES = 8, 0.1
+
+
+def _shared_pool_read(own_values: bool):
+    graph = _shared_pool_graph(own_values)
+    kw = dict(SHARED_POOL)
+    ratios, base = kw.pop("ratios"), kw.pop("base")
+    return ratio_check(graph, derive_for(graph, ADAM), ADAM, "compression", ratios, base, "forward", "pooled", "W_v",
+                       seeds=SHARED_POOL_SEEDS, **kw)
+
+
+@pytest.mark.usefixtures("one_thread")
+def test_values_and_logits_of_one_normed_input_pool_coherent():
+    """Through a norm lineage drops the input, but values and logits of one fixed-size input meet across the block
+    (`Dependence.across`): softmax(z) v ~ mean(v) + Cov_j(z_j, v_j), the covariance Theta(1) for Theta(1) logits, so the
+    read is coherent; values of their own input average down (CLT). Both conform; the shared read misses the CLT
+    reading the engine gave it before (executed: slope -0.04 against its -1/2)."""
+    shared, own = _shared_pool_read(False), _shared_pool_read(True)
+    assert validate.off([shared, own], SHARED_POOL_SIZES) == []
+    assert validate.fired([replace(shared, engine=own.engine)], SHARED_POOL_SIZES)
+
 
 def test_pool_forward_averages_independent_positions_down_by_the_block():
     g, op = _pool_graph()

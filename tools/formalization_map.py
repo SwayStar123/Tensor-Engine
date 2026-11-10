@@ -159,6 +159,7 @@ COMPUTED_LINKS = {"assumptions.bounded_input_range": _range_claims, "assumptions
 
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
+    "a shared input's Gram across positions": "conditional modelling assumption — averages meeting across positions through one input are read coherent while that input's Gram is Theta(1) in mean square; the rank bound it rests on is proved (claims.DELTA_RULE_SHARED_PROJECTION), its size is a data-law statistic",
     "ademamix slow clock": "conditional transfer regime — the slow EMA runs on the first-moment clock; the paper's mixed fast/slow memory is not a memory class",
     "ademamix slow-moment bound": "conditional modelling assumption, not proved: the step is O(1) by homogeneity; a bound uniform in the gradients needs beta3^2 < beta2 (counterexample tested)",
     "block_moments_comparable": "conditional modelling assumption, not proved: a row-normalised orthogonal step keeps comparable singular values (exact for an exact polar factor)",
@@ -416,8 +417,10 @@ ASSUMPTION_DISPOSITIONS = {
                                     "useless (w = n - 1 at every width evaluated); order-one eps is open; the Lean "
                                     "StreamTransport theorems are research steps (Doob over intervals, moving frame on "
                                     "an abstract equivariant block model, a nontrivial Householder instance), not tied "
-                                    "to the shipped block; its retraction, trained and attention bounds, the "
-                                    "branch-RMS lower bound and depth-uniform envelopes are open"),
+                                    "to the shipped block; at alpha = 1 the trained transport bound on the executed "
+                                    "block is proved given the K_l Lambda_l average clause (the linked special case), "
+                                    "which is open; its retraction, attention bounds, the branch-RMS lower bound and "
+                                    "depth-uniform envelopes are open"),
     "norm eps dominance": "conditional modelling assumption — the input mean square need not dominate the executor epsilon",
     "init stream/branch orthogonality": "width-limit reading, not proved at finite width — the stream/branch cross moment of a normalised residual is O(n^-1/2) per layer; width is taken before depth",
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
