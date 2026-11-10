@@ -2616,8 +2616,9 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     return d
 
 
-def _matrix_consumers(graph: Graph, tensor: Tensor) -> set[str]:
-    """The matrix parameters first applied to ``tensor`` on each forward path from it."""
+def _matrix_consumers(graph: Graph, tensor: Tensor) -> tuple[set[str], bool]:
+    """The matrix parameters first applied to ``tensor`` on each forward path from it, and whether some path reaches a
+    loss input through none."""
     readers: dict[Tensor, list[Op]] = {}
     for op in graph.ops:
         for t in op.inputs:
@@ -2630,30 +2631,41 @@ def _matrix_consumers(graph: Graph, tensor: Tensor) -> set[str]:
             elif op.output not in seen:
                 seen.add(op.output)
                 todo.append(op.output)
-    return found
+    return found, any(t in seen for t in graph.loss_inputs)
+
+
+def _column_response(d: Derivation, optimizer, geometry, name: str) -> int | None:
+    """A concat consumer's column response (`Optimizer.column_response`) as its grown part acts on the concat: 0 when
+    frozen (no grown part); 1 (columns proportional to its input's) only for a parameter with this one use, its
+    gradient then g y^T of the concat alone (another use's inputs drive its columns too: undecided, None); 0 (each
+    entry normalised on its own) for any uses."""
+    if name not in d.params or d.params[name].mu is None:
+        return 0
+    response = optimizer.column_response(d.graph.params[name], geometry[name])
+    uses = sum(op.param is not None and op.param.name == name for op in d.graph.ops)
+    return None if response == 1 and uses > 1 else response
 
 
 def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
     """A feature concatenation's training backward reads each part's gradient slice at G + max(0, x_i - x_cat)
     (`concat.SLICE`): the grown part of the first matrix applied to it on each path acts on cat(xs) (a deeper weight's
-    reaches it through that matrix's transpose). Attained where each such matrix steps with column response 1 (its
-    column j proportional to the input's, `Optimizer.column_response`); where some respond 0 (columns alike: each slice
-    ~ G; a frozen one adds no grown part) it is an upper bound over the parts it lifts, a `NotMaximal` issue on the
-    parameters upstream of them. Each such reading decides `INPUT_PROPORTIONAL_UPDATE`; it stays stated if a concat
-    has a consumer of undeclared response, and that concat reports no gap (that consumer may attain the read)."""
+    reaches it through that matrix's transpose). Attained where some such matrix steps with column response 1 (its
+    column j proportional to the input's, `_column_response`); where all respond 0 (columns alike: each slice ~ G; a
+    frozen one adds no grown part) it is an upper bound over the parts it lifts, a `NotMaximal` issue on the parameters
+    upstream of them. Each such reading decides `INPUT_PROPORTIONAL_UPDATE`; it stays stated if a concat has a
+    consumer of undecided response or a path to the loss through no matrix (whose gradient slices the loss sets), and
+    that concat reports no gap."""
     graph = d.graph
     concats = [op for op in graph.ops if INPUT_PROPORTIONAL_UPDATE in primitives.of(op).stated(op, d.assumptions)]
     undecided = False
     for op in concats:
-        responses = {name: optimizer.column_response(graph.params[name], geometry[name])
-                     if name in d.params and d.params[name].mu is not None else 0
-                     for name in sorted(_matrix_consumers(graph, op.output))}
-        if None in responses.values():
+        consumers, terminal = _matrix_consumers(graph, op.output)
+        responses = {name: _column_response(d, optimizer, geometry, name) for name in sorted(consumers)}
+        if terminal or None in responses.values():
             undecided = True
             continue
-        alike = [name for name, c in responses.items() if c == 0]
         g = d.grad[op.output.name]
-        if not alike or g is None:
+        if 1 in responses.values() or g is None:
             continue
         xs = [d.trained(t.name) for t in op.inputs]
         at_init = replace(d.assumptions, gradient_scale=GradientScale.INIT)
@@ -2665,10 +2677,10 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
             d.issues.append(NotMaximal(
                 f"the feature concat {op.output.name} reads its part {t.name}'s training gradient slice at {read}, "
                 f"{read - alike_slice} above a slice like the whole gradient's ({alike_slice}), which its consumers "
-                f"{', '.join(alike)} build (their update's columns are alike, or they are frozen): the "
+                f"{', '.join(responses)} build (their update's columns are alike, or they are frozen): the "
                 "gradients upstream of that part are over-read by up to that, their eps above and gradient-linear lrs "
                 "below what they could be", params,
-                f"consumers of {op.output.name} with an input-proportional update (a step linear in the gradient)"))
+                f"a consumer of {op.output.name} with an input-proportional update (a step linear in the gradient)"))
     if concats and not undecided:
         d.stated = tuple(s for s in d.stated if s is not INPUT_PROPORTIONAL_UPDATE)
 
@@ -3017,7 +3029,7 @@ def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[
         for param in names:
             by_param[param] = by_param.get(param, ()) + (each(param),)
 
-    issues = [_crossed_init_held(graph, name, d.params[name].sigma, reasons({name: why}))
+    issues = [_crossed_init_held(graph, d.evaluated_factors, name, d.params[name].sigma, reasons({name: why}))
               for name, why in sorted(held_crossed.items())]
     held_text = (": where several axes grow together each init keeps the product of its per-axis rules: stable, but "
                  "its joint maximality is not checked (the joint rays' learning rates and multipliers are solved at "
@@ -3033,13 +3045,15 @@ def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[
     return tuple(stated), by_param, issues
 
 
-def _crossed_init_held(graph: Graph, name: str, sigma: Mono | Envelope, why: str) -> NotMaximal | NotDerived:
+def _crossed_init_held(graph: Graph, factors: dict[str, Mono], name: str, sigma: Mono | Envelope,
+                       why: str) -> NotMaximal | NotDerived:
     """A crossed fan's init held at the product of its per-axis rules: each axis's exponent is at most the per-axis
-    minimum of its uses' stable bounds min(fan_in^-1/2, fan_out^1/2 / fan_in), and a sum of per-axis minima is at most
-    the minimum of the sums, so the product is below the joint bound (stable) and short of it where its fans grow on
-    different axes together: by at most their gap, the other rows of the joint solve not being read. Not derived where
-    the held init is not below that bound."""
-    bounds = [(-norm.fan_in / 2).min(norm.fan_out / 2 - norm.fan_in) for op in graph.ops
+    minimum of its uses' stable bounds on the stored init, min(fan_in^-1/2, fan_out^1/2 / fan_in) over the use's
+    multiplier (its fixed ``factor`` or derived one in ``factors``), and a sum of per-axis minima is at most the minimum
+    of the sums, so the product is below the joint bound (stable) and short of it where its fans grow on different axes
+    together: by at most their gap, the other rows of the joint solve not being read. Not derived where the held init
+    is not below that bound."""
+    bounds = [(-norm.fan_in / 2).min(norm.fan_out / 2 - norm.fan_in) - _use_factor(op, factors) for op in graph.ops
               if op.param is not None and op.param.name == name and (norm := use_norm(op)).kind == "spectral"]
     assert bounds, f"{name} is a crossed fan with no spectral use"
     bound = mono_min(bounds)
@@ -3051,6 +3065,13 @@ def _crossed_init_held(graph: Graph, name: str, sigma: Mono | Envelope, why: str
                       "the rays where its fans grow on different axes together; another binding row can hold its joint "
                       "maximal init lower, which is not derived", (name,),
                       f"uses of {name} whose fans grow on the same axes, or an init solved on the joint rays")
+
+
+def _use_factor(op: Op, factors: dict[str, Mono]) -> Mono:
+    """The multiplier ``op`` applies its parameter at: its fixed ``factor``, its derived one in ``factors``, or 1."""
+    if not op.has_factor:
+        return ONE
+    return op.factor if op.factor is not None else factors[op.output.name]
 
 
 class _UnverifiedInits(DerivationError):
