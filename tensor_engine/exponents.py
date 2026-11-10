@@ -92,8 +92,9 @@ def free(axes: Iterable[str]):
     slice of such an envelope can be a monomial or another envelope, so outside this module a type test telling `Mono`
     from `Envelope` on a scale carrying one of ``axes`` raises `NotUniform` (`_type_test`; the other reads are guarded
     as in `swept`). Type reads bypassing `isinstance` (``type(x) is``, ``match``, union types) are not guarded here: a
-    free pass runs only the rule language's primitive rules (`rules._certified`), and the modules it runs make no such
-    read but the reviewed ones (`tests/test_stream_sweeps.py`, `UNGUARDED_FORM_READS`)."""
+    free pass runs only the rule language's primitive rules (every kind's forward and delta are its rule set's,
+    checked as `primitives.PRIMITIVES` is built), and the modules it runs make no such read but the reviewed ones
+    (`tests/test_stream_sweeps.py`, `UNGUARDED_FORM_READS`)."""
     axes = frozenset(axes)
     token = _FREE.set(_FREE.get() | axes)
     with _HOOK_LOCK:        # installed while any thread is inside: other threads' `_FREE` is empty
