@@ -14,6 +14,12 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
   cl-audit-specs, never merge): moved to cloud Claude leads after the PC froze from RAM at ~19:45 on 2026-11-09.
   Local agents now write code only; tests and builds run in the cloud, under a shared 24 GB cap (CLAUDE.md "Agents").
 - Task 109 (Lean cache on R2, incremental checks, lean-beam trial): cloud, running in the `tensor-engine` environment.
+- Task 114a-d (act on P39-P47, reconciled gpt-6-pro vs Codex on origin/pro-answers): four cloud leads, running.
+  Task 106 re-dispatched (932988c4) after its 23 h session died; task 95 stops after #177; task 105 starts fresh.
+  TP calculator gaps: seven local Codex writers on cl-tp-g1..g7 (code only), then one cloud lead to test / PR.
+- Tasks 112 (dominance-aware attainment) and 113 (dependence / symmetry analysis): cloud, running; analyses on
+  cl-assume-ideas (never merge). Task 110's stack #155 -> #167 -> #164 -> #168 -> #169 in its self-check; prompts #166 (P39-P47).
+- #147 and #143 merged. Task 106's seven PRs (#157, #158, #160, #162, #163, #165, #173) in their self-check.
 - Task 111 (test-result cache, on cl-fast-tier): cloud, running. Task 103's #156 is in its self-check.
 - Task 110 (fewer assumptions): cloud, running; hard proofs go to a later local Codex batch or gpt-6-pro.
 - Later: audit group 9 and F-1 (cl-audit-frontend-f1, 33 checks to recalibrate); TP reference gaps (score_bias, scan,
