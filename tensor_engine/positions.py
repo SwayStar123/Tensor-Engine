@@ -178,15 +178,14 @@ def bind(graph) -> None:
 
 
 def loss_count(graph, op, reaching) -> Mono:
-    """The fewest positions of a loss the use reaches (of every loss when it reaches none, e.g. a seeded sweep; the
-    sequence with no loss): each loss is the mean over its own positions, so its gradient carries P_use / P_loss,
-    largest at the fewest. Refused when those counts are incomparable."""
+    """The position count of the losses the use reaches (of every loss when it reaches none, e.g. a seeded sweep; the
+    sequence with no loss). Each loss is the mean over its own positions, so its part of the gradient carries
+    P_use / P_loss; the per-use gradient is the max over the losses, which cannot carry several such ratios: refused."""
     counts = {loss for loss, upstream in reaching if id(op) in upstream} or {loss for loss, _ in reaching}
-    fewest = next((c for c in counts if all(c.le(other) for other in counts)), None if counts else graph.seq)
-    if fewest is None:
-        raise ValueError(f"{op.output.name}: parameter gradient reaches losses with incomparable position counts "
-                         f"{sorted(map(str, counts))}")
-    return fewest
+    if len(counts) > 1:
+        raise ValueError(f"{op.output.name}: its gradient reads several losses' means and its loss inputs have counts "
+                         f"{sorted(map(str, counts))}; one per-use gradient cannot carry each one's P_use / P_loss")
+    return next(iter(counts), graph.seq)
 
 
 def declared_positions(op, default: Mono) -> Mono:

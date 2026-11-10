@@ -531,7 +531,9 @@ CONFIGURATIONS = (
        for shared in (False, True) for erase in (True, False)})
 # configurations refused for a reason their builder or the derivation gives (not an attainment-table gap)
 REFUSED = {
-    "zero.zero[as built]": "identically zero at every step",          # a norm of an exact zero: an exact saddle
+    "zero.zero[as built]": (DegenerateInit, "identically zero at every step"),  # a norm of an exact zero: a saddle
+    # the unread logits' own loss has T positions, the pooled readouts T / r: W_in's gradient reads both means
+    "pool.pool[logits is values]": (ValueError, "W_in: its gradient reads several losses' means"),
 }
 
 
@@ -570,7 +572,8 @@ def test_every_configuration_with_a_downstream_divisor_derives(name):
     hardsigmoid, a delta rule without beta or with q = k, a zero-init shortconv); the refused ones give their derived
     reason. A divisor whose terms the table attains is not stated as read attained (`attained divisors`)."""
     if name in REFUSED:
-        with pytest.raises(DegenerateInit, match=REFUSED[name]):
+        error, reason = REFUSED[name]
+        with pytest.raises(error, match=reason):
             derive_for(CONFIGURATIONS[name](), ADAM)
         return
     d = derive_for(CONFIGURATIONS[name](), ADAM)

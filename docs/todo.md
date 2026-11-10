@@ -84,7 +84,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   elementwise operands (their backward sum; `research/generality_audit.md` "3."); per-input P_eff carried along the
   position lineage, each input its own declaration (today one declaration, refused over ambiguous input counts);
   whether added positions are copies or independent (a growing declaration read there refuses); the init forward
-  averages positions as independent whatever P_eff is declared (a mean-pooled readout's backward assumes P_eff).
+  averages positions as independent whatever P_eff is declared (a mean-pooled readout's backward assumes P_eff); a use
+  reaching losses of different position counts refuses (needs per-loss gradients, each with its own P_use / P_loss).
 - **Batch / duration critical path.** The axis with the weakest evidence.
   - γ ≈ 0.33 vs the weak-force ½ (task 93): neither p23 explanation excluded; needs noise-free q and ~40 seeds: P1.7;
   - a moving-parameter weak limit for concrete chains (p9 / p15's local-to-global lemma needs derived defects): P0.11;
