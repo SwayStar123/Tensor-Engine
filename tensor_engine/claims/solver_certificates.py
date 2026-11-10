@@ -888,7 +888,7 @@ def render_lean_modules(name: str, description: str, derivation, calls: list[Lex
     check, pruning = "TensorEngine.Proofs.Solver.Check", "TensorEngine.Proofs.Solver.Pruning"
     base = f"TensorEngine.Proofs.Solver.{name}"
     modules, searches = {}, []
-    for k, (cert, call, u) in enumerate(zip(certs, calls, uniqueness)):
+    for k, (cert, call, u) in enumerate(zip(certs, calls, uniqueness, strict=True)):
         body = "\n".join([_lean_cert(cert, call), _lean_pruning(k, call), _lean_uniqueness(u),
                           f"theorem unique{k}_check : uniqueOk {u.label} = true := by decide +kernel\n"])
         modules[f"{name}/Solve{k}.lean"] = _lean_module(

@@ -14,7 +14,6 @@ noncomputable section
 namespace TensorEngine.DepthRay
 
 open Programs (Idx stdG matsLaw)
-open Programs.Stab (ms_nonneg)
 
 section ReluMoments
 

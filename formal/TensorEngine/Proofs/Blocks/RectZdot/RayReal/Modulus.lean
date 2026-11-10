@@ -9,7 +9,6 @@ noncomputable section
 namespace TensorEngine.Blocks
 
 open Programs Programs.GenX
-open Limits (PseudoLipschitz)
 
 section Gap
 
