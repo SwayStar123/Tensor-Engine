@@ -94,3 +94,5 @@ import TensorEngine.Axioms.HyperDepth
 import TensorEngine.Axioms.Readouts
 import TensorEngine.Axioms.RouteFlips
 import TensorEngine.Axioms.FilterKernels
+import TensorEngine.Axioms.FilterWitnesses
+import TensorEngine.Axioms.FilterStates

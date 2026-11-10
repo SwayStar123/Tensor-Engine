@@ -7,5 +7,6 @@ import TensorEngine.Proofs.FilterKernels
 namespace TensorEngine
 
 #print axioms sde_beta_clock_kernel_identity_holds
+#print axioms sde_frozen_filter_moments_identity_holds
 
 end TensorEngine

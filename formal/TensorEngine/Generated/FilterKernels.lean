@@ -2,6 +2,10 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/FilterKernels.lean. -/
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import Mathlib.Analysis.SpecialFunctions.Log.Basic
+import Mathlib.Probability.Moments.Variance
+import TensorEngine.OpsReal.Updates
+open MeasureTheory
+open ProbabilityTheory
 
 namespace TensorEngine
 
@@ -17,5 +21,21 @@ def sde_beta_clock_kernel_identity : Prop :=
   ) ∧
   ∃ r q : ℝ, 0 < r ∧ 0 < q ∧ (8 * r + 4) * q ≤ 1 ∧
     0 < ∑ j ∈ Finset.range 1, |(r * q) * (1 - r * q) ^ j - (1 - (1 - q) ^ r) * (1 - (1 - (1 - q) ^ r)) ^ j|
+
+/-- Lean: at a frozen parameter, gradients f + s xi_k with pairwise independent, mean-zero, unit-variance (L2) noise xi_k, any linear filter a satisfies EXACTLY E (sum_k a_k (f + s xi_k))^2 = (f sum a)^2 + s^2 sum a_k^2. For the shipped bias-corrected EMA rows Ops.emaWeights b t (the numerator of Ops.adamUpdate, sum = 1) this is f^2 + s^2 W with W = sum of squared weights in [max(1/t, (1 - b)/2), 2 max(1/t, 1 - b)] (sde_filtered_noise); the uncorrected heavy-ball rows b^(t-1-k) are P times them, P = (1 - b^t)/(1 - b), so E m^2 = P^2 (f^2 + s^2 W). A linear first moment only: a nonlinear readout of the state is not covered (sde_rms_substitution). Reading: P47 6(e), frozen subclass.
+    Used by: sde.FILTERED_RMS (the bias-corrected first moment's RMS^2 = mean^2 + noise x squared-weight sum, and the heavy-ball partial-sum factor). -/
+def sde_frozen_filter_moments_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (ξ : Fin n → Ω → ℝ),
+    (∀ k, MemLp (ξ k) 2) → (∀ k, ∫ ω, ξ k ω = 0) → (∀ k, ∫ ω, ξ k ω ^ 2 = 1) →
+    (Pairwise fun i j => IndepFun (ξ i) (ξ j)) →
+    (∀ (a : Fin n → ℝ) (f s : ℝ),
+      ∫ ω, (∑ k, a k * (f + s * ξ k ω)) ^ 2 = (f * ∑ k, a k) ^ 2 + s ^ 2 * ∑ k, a k ^ 2) ∧
+    (1 ≤ n → ∀ (b f s : ℝ), 0 ≤ b → b < 1 →
+      let W := ∑ k, Ops.emaWeights b n k ^ 2
+      let P := (1 - b ^ n) / (1 - b)
+      (∫ ω, (∑ k, Ops.emaWeights b n k * (f + s * ξ k ω)) ^ 2 = f ^ 2 + s ^ 2 * W) ∧
+        max (1 / (n : ℝ)) ((1 - b) / 2) ≤ W ∧ W ≤ 2 * max (1 / (n : ℝ)) (1 - b) ∧
+        ∫ ω, (∑ k : Fin n, b ^ (n - 1 - (k : ℕ)) * (f + s * ξ k ω)) ^ 2 = P ^ 2 * (f ^ 2 + s ^ 2 * W))
 
 end TensorEngine

@@ -3,6 +3,9 @@
 import TensorEngine.Generated.FilterKernels
 import Mathlib.Analysis.SpecialFunctions.Log.Deriv
 import Mathlib.Analysis.SpecialFunctions.Exponential
+import TensorEngine.Proofs.Schedules
+
+open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine
 
@@ -111,5 +114,91 @@ theorem sde_beta_clock_kernel_identity_holds : sde_beta_clock_kernel_identity :=
         div_le_div₀ (by positivity) hnum (by positivity) hmin
     _ = (16 * r + 8) * q := by rw [hC]; field_simp; ring
   · norm_num [Real.rpow_two]
+
+/-- A linear filter of pairwise independent, mean-zero, unit-variance noise at a frozen parameter: the second moment
+    is the squared mean plus the noise variance times the squared weights. -/
+lemma frozen_filter_second_moment {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    {n : ℕ} (ξ : Fin n → Ω → ℝ) (hL2 : ∀ k, MemLp (ξ k) 2) (hm : ∀ k, ∫ ω, ξ k ω = 0)
+    (hv : ∀ k, ∫ ω, ξ k ω ^ 2 = 1) (hind : Pairwise fun i j => IndepFun (ξ i) (ξ j))
+    (a : Fin n → ℝ) (f s : ℝ) :
+    ∫ ω, (∑ k, a k * (f + s * ξ k ω)) ^ 2 = (f * ∑ k, a k) ^ 2 + s ^ 2 * ∑ k, a k ^ 2 := by
+  obtain ⟨Y, hY⟩ : ∃ Y : Fin n → Ω → ℝ, ∀ k ω, Y k ω = a k * s * ξ k ω := ⟨fun k ω => a k * s * ξ k ω, fun _ _ => rfl⟩
+  have hYm : ∀ k, MemLp (Y k) 2 := fun k => by
+    have : Y k = fun ω => (a k * s) * ξ k ω := funext (hY k)
+    rw [this]; exact (hL2 k).const_mul _
+  have hXY : ∀ ω, ∑ k, a k * (f + s * ξ k ω) = f * ∑ k, a k + ∑ k, Y k ω := fun ω => by
+    simp only [hY, Finset.mul_sum, ← Finset.sum_add_distrib]
+    exact Finset.sum_congr rfl fun k _ => by ring
+  have hEY : ∀ k, ∫ ω, Y k ω = 0 := fun k => by
+    simp only [hY, mul_assoc]
+    rw [integral_const_mul, integral_const_mul, hm k, mul_zero, mul_zero]
+  have hint : ∀ k, Integrable (Y k) := fun k => (hYm k).integrable one_le_two
+  have hEX : ∫ ω, (f * ∑ k, a k + ∑ k, Y k ω) = f * ∑ k, a k := by
+    rw [integral_add (integrable_const _) (integrable_finsetSum _ fun k _ => hint k),
+      integral_finsetSum _ fun k _ => hint k]
+    simp [hEY]
+  have hVY : ∀ k, variance (Y k) volume = (a k * s) ^ 2 := fun k => by
+    have : Y k = fun ω => (a k * s) * ξ k ω := funext (hY k)
+    rw [this, variance_const_mul, variance_eq_sub (hL2 k)]
+    simp only [Pi.pow_apply, hv k, hm k]
+    ring
+  have hSm : MemLp (fun ω => ∑ k, Y k ω) 2 := memLp_finsetSum _ fun k _ => hYm k
+  have hVX : variance (fun ω => f * ∑ k, a k + ∑ k, Y k ω) volume = s ^ 2 * ∑ k, a k ^ 2 := by
+    rw [variance_const_add hSm.aestronglyMeasurable]
+    have := IndepFun.variance_sum (μ := volume) (X := Y) (s := Finset.univ) (fun k _ => hYm k)
+      (fun i _ j _ hij => by
+        have h1 : ξ i ⟂ᵢ ξ j := hind hij
+        show Y i ⟂ᵢ Y j
+        have e1 : Y i = fun ω => (a i * s) * ξ i ω := funext (hY i)
+        have e2 : Y j = fun ω => (a j * s) * ξ j ω := funext (hY j)
+        rw [e1, e2]
+        exact IndepFun.comp (φ := fun x => (a i * s) * x) (ψ := fun x => (a j * s) * x) h1
+          (measurable_const_mul (a i * s)) (measurable_const_mul (a j * s)))
+    have hfun : (fun ω => ∑ k, Y k ω) = ∑ k, Y k := funext fun ω => (Finset.sum_apply ω Finset.univ Y).symm
+    have h5 : variance (fun ω => ∑ k, Y k ω) volume = ∑ k, variance (Y k) volume :=
+      (congrArg (fun F => variance F volume) hfun).trans this
+    rw [h5]
+    simp only [hVY, Finset.mul_sum, mul_pow]
+    refine Finset.sum_congr rfl fun k _ => ?_
+    ring
+  have hXm : MemLp (fun ω => f * ∑ k, a k + ∑ k, Y k ω) 2 := by
+    have := (memLp_const (f * ∑ k, a k) (μ := volume) (p := 2)).add hSm
+    exact this
+  have h2 := variance_eq_sub (μ := volume) hXm
+  have h3 : ∫ ω, (∑ k, a k * (f + s * ξ k ω)) ^ 2 = ∫ ω, (f * ∑ k, a k + ∑ k, Y k ω) ^ 2 := by
+    exact integral_congr_ae (Filter.Eventually.of_forall fun ω => by show (∑ k, a k * (f + s * ξ k ω)) ^ 2 = (f * ∑ k, a k + ∑ k, Y k ω) ^ 2; rw [hXY ω])
+  rw [h3]
+  have h2' : variance (fun ω => f * ∑ k, a k + ∑ k, Y k ω) volume =
+      (∫ ω, (f * ∑ k, a k + ∑ k, Y k ω) ^ 2) - (∫ ω, (f * ∑ k, a k + ∑ k, Y k ω)) ^ 2 := h2
+  rw [hEX, hVX] at h2'
+  linarith
+
+lemma emaWeights_sq_sum (b : ℝ) (n : ℕ) :
+    ∑ k : Fin n, Ops.emaWeights b n k ^ 2 = ∑ j ∈ Finset.range n, ((1 - b) * b ^ j / (1 - b ^ n)) ^ 2 := by
+  rw [← Finset.sum_range_reflect (fun j => ((1 - b) * b ^ j / (1 - b ^ n)) ^ 2) n,
+    ← Fin.sum_univ_eq_sum_range (fun k => ((1 - b) * b ^ (n - 1 - k) / (1 - b ^ n)) ^ 2) n]
+  refine Finset.sum_congr rfl fun k _ => ?_
+  simp only [Ops.emaWeights, Ops.emaWeight]
+  rw [show n - ((k : ℕ) + 1) = n - 1 - (k : ℕ) by omega]
+
+theorem sde_frozen_filter_moments_identity_holds : sde_frozen_filter_moments_identity := by
+  intro Ω _ _ n ξ hL2 hm hv hind
+  refine ⟨fun a f s => frozen_filter_second_moment ξ hL2 hm hv hind a f s, fun hn b f s hb0 hb1 => ?_⟩
+  have hsum := Ops.sum_emaWeights hb0 hb1 hn
+  have hW := (sde_filtered_noise_identity_holds b n hb0 hb1 hn).2
+  rw [← emaWeights_sq_sum] at hW
+  have hP : ∀ k : Fin n, b ^ (n - 1 - (k : ℕ)) =
+      (1 - b ^ n) / (1 - b) * Ops.emaWeights b n k := fun k => by
+    have h1 : (1 - b) ≠ 0 := by linarith
+    have h2 : (1 - b ^ n) ≠ 0 := by linarith [pow_lt_one₀ hb0 hb1 (by omega : n ≠ 0)]
+    simp only [Ops.emaWeights, Ops.emaWeight]
+    rw [show n - ((k : ℕ) + 1) = n - 1 - k by omega]
+    field_simp
+  refine ⟨?_, hW.1, hW.2, ?_⟩
+  · rw [frozen_filter_second_moment ξ hL2 hm hv hind, hsum]; ring
+  · simp only [hP]
+    rw [frozen_filter_second_moment ξ hL2 hm hv hind]
+    simp only [← Finset.mul_sum, mul_pow, hsum]
+    ring
 
 end TensorEngine
