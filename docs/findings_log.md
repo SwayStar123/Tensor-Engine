@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — No lr exponent along the keys holds for every token Gram and loss; Gaussian scores spread without C / keys
+
+P42 (pro_answers_compare/P42.md, task 114c) refutes two things the engine said about attention over a growing key count.
+- **Score rate (F1-F2).** One causal head on frozen tokens, two SGD steps, sum loss: at the engine's derived lr
+  (keys^0 on every weight) equicorrelated tokens move the scores Theta(1) under a linear loss and Theta(keys) under
+  squared targets (keys^-1/3 normalises them); orthogonal tokens need keys^1/3 (ln keys)^-1/2, repeated vocabulary
+  tokens keys^-1. The engine derived one exponent with nothing stated about the Gram or the loss; it now states
+  `KEY_COUNT_SCORE_RATE` wherever a softmax's keys grow (grid: attn_plain / attn_scaled / attn_norm_unit).
+- **Max weight (F7).** `SPREAD_ATTENTION` read K_eff = Theta(keys) as weights ~1/keys. Theta(1) Gaussian scores
+  (1/sqrt(d) init) give K_eff / keys -> e^(-sigma^2) but a largest weight keys^(-1+o(1)) (measured k p_max 5.4 -> 16 for
+  k = 2^8 -> 2^16 at sigma^2 = 1/2, matching e^(sigma m_k - sigma^2/2)); every weight ~1/keys needs a bounded score range.
+  The text now says so; the per-weight exponents are unchanged (the gap is k^o(1)).
+- Not stated by the engine, so unchanged: an unconditional discharge of spread from the Gram (F4; `SPREAD_ATTENTION` has
+  no proof or check and excludes sharpness learned through q.k) and its persistence from a spread init (F8). The
+  two-sided derivative's noncancellation condition was already stated. Tests: tests/test_spread_attention.py.
+
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 
 fdfe0a445 recorded attend's (probabilities, values) meeting across positions through one input's Gram as a dependent

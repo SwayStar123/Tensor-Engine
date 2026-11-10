@@ -816,12 +816,22 @@ JOINT_CAPTURE_INDEPENDENCE = Stated(
 # formalization")
 SPREAD_ATTENTION = Stated(
     "spread attention",
-    "K_eff = 1 / sum_k p_k^2 is Theta(keys) (a score range bounded independently of the scaling axes suffices): "
-    "weights ~1/keys, softmax derivative exponent v - keys. With K_eff = O(1) from a parameter-independent score "
+    "K_eff = 1 / sum_k p_k^2 is Theta(keys): weights ~1/keys on average, softmax derivative exponent v - keys. Every "
+    "weight within a constant of 1/keys needs more, a score range bounded independently of the scaling axes: Theta(1) "
+    "Gaussian scores of sd sigma (1/sqrt(d) at init) give K_eff / keys -> e^(-sigma^2) but a largest weight "
+    "keys^(-1+o(1)), above every C / keys (P42 F7). With K_eff = O(1) from a parameter-independent score "
     "offset (a sink) these per-entry readings under-estimate but the W_q / W_k lrs hold unless 1 - max p -> 0 (lazy); "
     "sharpness learned through q.k is not covered. The derivative readings also take the output gradient's per-key "
     "scores not concentrated on their weighted mean (their centred part at their own scale)",
     special_cases=("softmax_uniform_init",))
+
+KEY_COUNT_SCORE_RATE = Stated(
+    "key-count score rate",
+    "along a growing key count, the lr of the parameters a softmax's scores are computed from is read from per-op "
+    "exponents that see neither the token Gram nor the loss, but the trained score change's growth depends on both, so "
+    "no exponent from structure holds for all data (P42 F1-F2; one causal head, frozen tokens, two SGD steps, sum "
+    "loss: equicorrelated tokens move the scores Theta(1) at lr keys^0 under a linear loss, Theta(keys) under squared "
+    "targets, which need keys^-1/3; orthogonal tokens need keys^1/3 (ln keys)^-1/2, repeated vocabulary tokens keys^-1)")
 
 ALIGNED_HEAD_CHANGE = Stated(
     "aligned head change",

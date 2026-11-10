@@ -52,6 +52,9 @@ class SinkSoftmax(Primitive):
 
     builders = ("sink_softmax",)
 
+    def stated(self, op, assumptions=None):
+        return super().stated(op, assumptions) + softmax.grown_keys_stated(op)
+
     sums = Sums.DECLARED
 
     @staticmethod
