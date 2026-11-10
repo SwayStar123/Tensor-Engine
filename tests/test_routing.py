@@ -47,7 +47,7 @@ from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, is_matrix
 from tensor_engine.errors import DerivationError
 from tensor_engine.onset import cancelled, loss_ignored, orders, untrained
 from tensor_engine.primitives import of
-from tensor_engine.primitives import route as route_primitive
+from tensor_engine import roles
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.desiderata import _vanishing_ray
 from tensor_engine.exponents import ray_label
@@ -2135,7 +2135,9 @@ def test_muon_router_change_exceeds_its_rises(normalize):
         assert excess == fires, (optimizer, routed)
         route_op = next(op for op in d.graph.ops if op.kind == "route")
         refused = [i for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i]
-        assert refused == list(route_primitive._unsplit_router(route_op, d.assumptions)), optimizer
+        upstream = tuple(o.param.name for o in d.graph.ops if o.param is not None
+                         and roles.depends_on(route_op.inputs[0], o.output))
+        assert all(set(i.params) <= set(upstream) for i in refused) and all(i.params for i in refused), optimizer
         assert bool(refused) == fires, optimizer
         assert (SUMMED_ROUTER_UPDATE in d.stated) == (not fires), optimizer
 

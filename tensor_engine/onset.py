@@ -307,6 +307,7 @@ def gradient_free(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
 def gradient_cut(graph: Graph) -> frozenset[str]:
     """The `gradient_free` parameters whose every gradient path is cut by the graph's structure (a stop-gradient, a
     detached use), through no invariance: their gradient is zero in any arithmetic."""
+    # (cut is a subset of gradient_free, so no `zero` argument is needed)
     reached, _ = _live_gradients(graph, dict.fromkeys(graph.tensors, False), dict.fromkeys(graph.params, False))
     return loss_read(graph) - reached
 

@@ -5,7 +5,8 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, parameterize, primitives, rules, solve
-from tensor_engine.assumptions import DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, Coherence, Propagation
+from tensor_engine.assumptions import (
+    DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, Coherence, Propagation)
 from tensor_engine.claims.rule_bundles import FORCED_RESPONSE_NEAR_IDENTITY
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
 from tensor_engine.primitives import depth_read, residual

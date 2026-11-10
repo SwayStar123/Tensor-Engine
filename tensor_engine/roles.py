@@ -304,7 +304,7 @@ def tied_params(graph: Graph) -> dict[str, str]:
             if op.param is not None}
 
 
-def _depends_on(t: Tensor, source: Tensor) -> bool:
+def depends_on(t: Tensor, source: Tensor) -> bool:
     """Whether ``source`` is used to compute ``t``."""
     seen, todo = set(), [t]
     while todo:
@@ -325,7 +325,7 @@ def _skip_branch(op: Op) -> tuple[Tensor, Tensor] | None:
     if of(op).sums_operands:
         a, b = op.inputs
         for skip, branch in ((a, b), (b, a)):
-            if skip is not branch and _depends_on(branch, skip):
+            if skip is not branch and depends_on(branch, skip):
                 return skip, branch
     return None
 
@@ -456,8 +456,8 @@ class _RoleStructure:
         """A stream's identity from its connectivity to other streams and to the number of graph outputs."""
         if id(stream) not in self.identities:
             ancestors = sorted(self.stream_identity(other) for other in self.starts
-                               if other is not stream and _depends_on(stream, other))
-            outputs = sum(_depends_on(value, stream) for value in self.graph.return_inputs)
+                               if other is not stream and depends_on(stream, other))
+            outputs = sum(depends_on(value, stream) for value in self.graph.return_inputs)
             self.identities[id(stream)] = f"ancestors:{'|'.join(ancestors) or '-'};outputs:{outputs}"
         return self.identities[id(stream)]
 
@@ -572,9 +572,9 @@ def parameter_roles(graph: Graph) -> dict[str, ParamRole]:
                             if t.producer is None and t.encoding in LOOKUP_ENCODINGS})
         if encodings:
             reached = [start for start in structure.starts
-                       if any(_depends_on(start, op.output) for op in uses[name])]
+                       if any(depends_on(start, op.output) for op in uses[name])]
             started = sorted({structure.stream_identity(start) for start in reached
-                              if not any(other is not start and _depends_on(start, other) for other in reached)})
+                              if not any(other is not start and depends_on(start, other) for other in reached)})
             where = (f"input:{','.join(encodings)}", f"starts:{'|'.join(started) or '-'}")
         else:
             where = tuple(sorted({path for op in uses[name] for path in structure.destinations(op)}))

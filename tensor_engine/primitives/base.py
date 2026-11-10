@@ -64,7 +64,7 @@ from .. import lineage, provenance, rules
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, TRAINED_GAIN_READING,
-                           Coherence, GradientScale, Stated)
+                           Assumptions, Coherence, GradientScale, Stated)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, mono_max, mono_min
@@ -411,10 +411,10 @@ class Primitive:
         applies are `Regime` effects of its rule set."""
         return ()
 
-    def issues(self, op: Op, assumptions) -> tuple[str, ...]:
+    def issues(self, op: Op, assumptions: Assumptions) -> tuple[str, ...]:
         """Diagnostics of this op that depend on its graph and the resolved ``assumptions`` alone, reported once per
         derivation (`solve`): a warning that reads no scale or context (anything that does is a rule's, in its rule
-        set)."""
+        set). Entries may be typed `ParamIssue`s (`NotDerived`, `NotMaximal`)."""
         return ()
 
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:

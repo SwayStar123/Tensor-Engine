@@ -26,6 +26,7 @@ whose row does not fire (a non-aligned grown sum), states `grown response unchec
 Task 110. Writes differing only through a per-layer buffer (values not in the graph) were read as √L; coinciding
 buffers add as L. They are now read coherently, the stability bound: `NotMaximal` for the loss, stated `per-layer
 buffers coincide` where a divisor or nondegenerate / non-lazy row reads the sum as attained.
+
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 
 fdfe0a445 recorded attend's (probabilities, values) meeting across positions through one input's Gram as a dependent

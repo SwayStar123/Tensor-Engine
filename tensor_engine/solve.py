@@ -5077,20 +5077,24 @@ def _tied_gradient_gains(graph: Graph, a: Assumptions) -> dict[str, Mono]:
 def _buffered_updates(graph: Graph, a: Assumptions) -> list[Op]:
     """The stream updates read as one vector over depth only because their per-layer buffers are read as coinciding
     (`roles.buffered_writes`)."""
-    from . import roles
-    coherent = set(roles.buffered_writes(graph)) & set(a.depth_tied or ())
-    return [op for op in graph.ops if op.output.name in coherent]
+    def compute():
+        from . import roles
+        coherent = set(roles.buffered_writes(graph)) & set(a.depth_tied or ())
+        return [op for op in graph.ops if op.output.name in coherent]
+    return rule_memo.once(("buffered updates", graph, tuple(a.depth_tied or ())), graph, compute)
 
 
 def _buffer_issues(graph: Graph, a: Assumptions) -> list[NotMaximal]:
     """`_buffered_updates`: their coherent sum bounds the stability rows, maximal only if the values coincide; the
-    parameters are those the writes are computed from (their scale sets the sum's)."""
-    from .roles import _depends_on
+    parameters are those the writes are computed from and those reading the stream they write (their scale sets the
+    sum's, and the rows it bounds)."""
+    from .roles import depends_on
     out = []
     for update in _buffered_updates(graph, a):
         writes = update.inputs[1:]
-        params = tuple(dict.fromkeys(o.param.name for o in graph.ops[:graph.ops.index(update)]
-                                     if o.param is not None and any(_depends_on(w, o.output) for w in writes)))
+        params = tuple(dict.fromkeys(o.param.name for o in graph.ops
+                                     if o.param is not None and (any(depends_on(w, o.output) for w in writes)
+                                                                 or depends_on(o.output, update.output))))
         out.append(NotMaximal(f"{update.output.name}: the per-layer fixed buffers its writes read are read as "
                               "coinciding across blocks (the graph does not hold their values), so the writes add "
                               "coherently over depth (L), the bound the stability rows read; a sign-symmetric "
@@ -5105,9 +5109,9 @@ def _buffers_attained(d: Derivation, divided: frozenset[str]) -> tuple[Stated, .
     """Where a reading takes the coherent sum of `_buffered_updates` as attained: a rule dividing by a tensor computed
     from the stream they write (``divided``), or a requested nondegenerate / non-lazy row. Attained only if the
     buffers' values coincide."""
-    from .roles import _depends_on
+    from .roles import depends_on
     updates = _buffered_updates(d.graph, d.assumptions)
-    divisors = sorted(name for name in divided for op in updates if _depends_on(d.graph.tensors[name], op.output))
+    divisors = sorted(name for name in divided for op in updates if depends_on(d.graph.tensors[name], op.output))
     rows = [f for f in ("nondegenerate", "non_lazy") if f in d.assumptions.desiderata]
     if not updates or not (divisors or rows):
         return ()

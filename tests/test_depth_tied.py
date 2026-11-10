@@ -216,6 +216,7 @@ def test_a_per_layer_buffer_or_noise_draw_makes_writes_differ(source):
         if source == "buffer":
             w.producer.attrs.update(buffer="shift", buffer_axis=-1)
     h = g.residual(h, w, "res_c", scale=Mono.of(depth=-1))
+    h_res = h
     g.loss(g.linear(g.norm(h, "ln_f"), g.dim("out"), "W_out"))
     assert roles.identical_writes(g) == ([] if source == "noise" else ["res_c"])
     assert roles.buffered_writes(g) == (["res_c"] if source == "buffer" else [])
@@ -223,7 +224,9 @@ def test_a_per_layer_buffer_or_noise_draw_makes_writes_differ(source):
     assert d.assumptions.depth_tied == tuple(roles.identical_writes(g))
     assert "per-layer buffers differ" not in [item.name for item in d.stated]
     coherent = [issue for issue in d.issues if isinstance(issue, NotMaximal) and issue.startswith("res_c: the per-layer")]
-    assert [issue.params for issue in coherent] == ([()] if source == "buffer" else [])      # (the write reads none)
+    # (the write reads no parameter: the issue names those reading the stream it writes)
+    reading = tuple(o.param.name for o in g.ops if o.param is not None and roles.depends_on(o.output, h_res))
+    assert [issue.params for issue in coherent] == ([reading] if source == "buffer" else [])
     # ln_f divides by the stream the coherent sum sets: an attained reading of it, stated
     attained = [s.statement for s in d.stated if s.name == "per-layer buffers coincide"]
     assert [a.split(":")[0] for a in attained] == (["res_c"] if source == "buffer" else [])
