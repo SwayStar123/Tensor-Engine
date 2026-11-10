@@ -3342,7 +3342,7 @@ def along_graph(graph: Graph, rates: dict[str, Fraction]) -> Graph:
 def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                        graph: Graph, projected: Graph) -> Assumptions:
     """The assumptions' exponent-valued settings along a sampled direction, mapped as `Graph.along` maps the graph's
-    scales (the rank caps of flat updates)."""
+    scales (the rank caps of flat updates, the averages' score-value overlaps)."""
     prop = assumptions.propagation
     if prop is not None:
         def along(m):
@@ -3359,7 +3359,9 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
     return replace(assumptions, propagation=prop, init_coherent=coherent,
                    update_ranks=tuple((name, ExactRank(along_scale(m.r, rates)) if isinstance(m, ExactRank)
                                       else along_scale(m, rates)) for name, m in assumptions.update_ranks),
-                   sinkhorn_defect_decay=along_scale(assumptions.sinkhorn_defect_decay, rates))
+                   sinkhorn_defect_decay=along_scale(assumptions.sinkhorn_defect_decay, rates),
+                   across_overlaps=None if assumptions.across_overlaps is None else tuple(
+                       (name, along_scale(m, rates)) for name, m in assumptions.across_overlaps))
 
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
