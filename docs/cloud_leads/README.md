@@ -169,6 +169,20 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - tests that test what they claim;
   - code quality and bloat, including overlong docs.
   Fix every must-fix item and re-review. Discard items whose only concern is breakage or compatibility.
+- **Assumption-removal bar.** Any change that stops stating an assumption somewhere is a soundness claim, and most first
+  drafts of one have been false. Before you open the PR:
+  - **List every removal** in the PR body: the family, the guard that decides it, the theorem, derivation, bound or
+    check behind it, and how the graph or descriptor decides each of its hypotheses at the use.
+  - **Break it first.** A subagent that has not seen your reasoning tries to build a graph that passes the guard but
+    violates the assumption: shared or tied parameters, depth stacks, several streams, scans, detach, masks, biases,
+    every optimizer transform. It runs each attempt through the shipped ops (torch), never a hand formula. Every
+    counterexample it finds becomes a regression test, and the guard is narrowed until none survive.
+  - **Executed negative control** per family: a graph just outside the guard where the assumption really fails,
+    measured through shipped ops, on which the engine must still state it.
+  - **Failures are not removals.** A failed desideratum, an unmeasured or empty check, or an undeclared data fact stays
+    counted as unchecked. Report the counts split into derived, bounded, checked (confirmed), declared irreducible, and
+    failed.
+  - When in doubt, keep the statement. A removal that saves a little is never worth one that is false.
 - **Never end a turn waiting for a background job** (a build, a test run, a subagent, a Codex task). Its
   completion notice often doesn't wake a cloud or headless session, and the task sits idle for hours. Run long jobs in
   the foreground with the longest timeout, or wait in a foreground loop (`until <done-check>; do sleep 60; done`),
