@@ -10,9 +10,7 @@ import math
 from .core import Claim, claim_exports
 
 AREA = "TransposeBounds"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TransposeBounds.Core",
-                                 "TensorEngine.Proofs.TransposeBounds.Width",
-                                 "TensorEngine.Proofs.TransposeBounds.LimitWitness")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TransposeBounds.Limit", "TensorEngine.Proofs.VardimReal.Coupled")
 LEAN_OPENS = ("Finset", "MeasureTheory", "Filter", "Topology")
 EXTRA_THEOREMS: tuple[str, ...] = ("TransposeBounds.sandwich_witness", "TransposeBounds.unordered_witness",
                                    "TransposeBounds.radial_witness", "TransposeBounds.separated_witness",
@@ -109,6 +107,35 @@ TRANSPOSE_SANDWICH_LIMIT = Claim(
 """,
 )
 
+TRANSPOSE_EVENT_CORE = Claim(
+    name="transpose_event_core",
+    used_by="RANDOM_BACKWARD_INDEPENDENCE (the deterministic step of P51's depth-uniform init sandwich); read by no rule",
+    statement=("The deterministic core of P51 Theorem 1A (refereed constants), x = t / d: T the matrix, S the span of "
+               "its forward inputs, y = Tᵀ δ (⟨s, y⟩ = ⟨T s, δ⟩ on S), on the event of Lemma 3 for the forward "
+               "table (‖T s‖ ≤ (√ρ + 2 √x) ‖s‖ on S) and for the fresh transpose table Ξ (|‖P_S^⊥ Ξ c‖² - (1 - q) "
+               "‖c‖²| ≤ (4 √x + 4x) ‖c‖² for every c, q = dim S / d ≤ x), with Lemma 2's representation "
+               "y = p + P_S^⊥ Ξ c, p ∈ S, ‖c‖ = ‖δ‖: (1 - (5x + 4 √x)) ‖δ‖² ≤ ‖y‖² ≤ (1 + ρ + 4 (1 + √ρ) √x + 8x) "
+               "‖δ‖², i.e. (1 - ε) ρ Q ≤ R ≤ (1 + ρ + ε) ρ Q (R = ‖y‖² / d, ρ Q = ‖δ‖² / d); and condition (1.3), "
+               "x ≤ ε² / (1024 (1 + ρ)) with 0 < ε ≤ 1, makes both errors at most ε. Not formalised: Lemma 2 "
+               "(adaptive Gaussian conditioning: the representation and the fresh table's law), Lemma 3 (the "
+               "chi-square Gram tail with its 1/4-net, probability 2·9^r e^-u) and the union bound over sources and "
+               "sites, so the event's probability 1 - δ is P51's, unformalised."),
+    terms=(),
+    lean_identity="""
+(∀ {F G K : Type} [NormedAddCommGroup F] [InnerProductSpace ℝ F] [NormedAddCommGroup G] [InnerProductSpace ℝ G]
+    [NormedAddCommGroup K] [InnerProductSpace ℝ K] (S : Submodule ℝ F) (T : F →ₗ[ℝ] G) (Ξ : K →ₗ[ℝ] F)
+    (Pc : F →ₗ[ℝ] F) (δ : G) (y p : F) (c : K) (ρ x q : ℝ), 0 ≤ ρ → 0 ≤ x → 0 ≤ q → q ≤ x →
+  (∀ s ∈ S, inner ℝ s y = inner ℝ (T s) δ) → (∀ s ∈ S, ‖T s‖ ≤ (Real.sqrt ρ + 2 * Real.sqrt x) * ‖s‖) →
+  (∀ s ∈ S, ∀ u, inner ℝ s (Pc u) = 0) →
+  (∀ c', |‖Pc (Ξ c')‖ ^ 2 - (1 - q) * ‖c'‖ ^ 2| ≤ (4 * Real.sqrt x + 4 * x) * ‖c'‖ ^ 2) →
+  p ∈ S → y = p + Pc (Ξ c) → ‖c‖ = ‖δ‖ →
+  (1 - (5 * x + 4 * Real.sqrt x)) * ‖δ‖ ^ 2 ≤ ‖y‖ ^ 2 ∧
+    ‖y‖ ^ 2 ≤ (1 + ρ + (4 * (1 + Real.sqrt ρ) * Real.sqrt x + 8 * x)) * ‖δ‖ ^ 2) ∧
+  ∀ (ρ x ε : ℝ), 0 ≤ ρ → 0 ≤ x → 0 < ε → ε ≤ 1 → x ≤ ε ^ 2 / (1024 * (1 + ρ)) →
+    5 * x + 4 * Real.sqrt x ≤ ε ∧ 4 * (1 + Real.sqrt ρ) * Real.sqrt x + 8 * x ≤ ε
+""",
+)
+
 TRANSPOSE_UNORDERED = Claim(
     name="transpose_unordered",
     used_by="RANDOM_BACKWARD_INDEPENDENCE (special case: its upper side in any order of uses); read by no rule",
@@ -168,6 +195,6 @@ RADIAL_SHARE_BOUND = Claim(
 """,
 )
 
-CLAIMS = (TRANSPOSE_SANDWICH, TRANSPOSE_SANDWICH_LIMIT, TRANSPOSE_UNORDERED, RADIAL_SHARE_BOUND)
+CLAIMS = (TRANSPOSE_SANDWICH, TRANSPOSE_SANDWICH_LIMIT, TRANSPOSE_EVENT_CORE, TRANSPOSE_UNORDERED, RADIAL_SHARE_BOUND)
 
 __all__ = claim_exports(globals())

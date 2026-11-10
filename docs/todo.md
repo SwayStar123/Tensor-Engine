@@ -108,8 +108,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   logits is strictly positive without one (no such floor kind): Mixtral and Qwen3-MoE state it again.
   The act backward lower bounds pair phi'(z) with phi'(-z) on a Gaussian, but no input-law reading is stated for them
   (`positivity.READINGS` lists forward keys only): pre-existing, found in review.
-  P39 open: the sandwich and radial hypotheses on the limit row map (`GenX.zG`, rectangular) and a graph decision
-  of per-matrix use order; with both, their init readings discharge per use (fixed consumers and aspect ratios).
+  P39: the ordered sandwich holds for the engine's limit row map and at finite width (`transpose_sandwich_limit`,
+  fixed program); open: the radial hypotheses on that map and the graph decision of per-matrix use order (task 121).
+  P51 (depth-uniform): only Theorem 1A's deterministic step is in Lean (`transpose_event_core`); missing are Lemma 2
+  (adaptive Gaussian conditioning: representation Tᵀδ = p + P_S^⊥ Ξ c, ‖c‖ = ‖δ‖, Ξ a fresh iid table), Lemma 3
+  (chi-square Gram tail with a 1/4-net, 2·9^r e^-u, and the operator bound) and the union bound over sources and sites.
   The norm backward's attainment is gated by gradient parity (sign-symmetric flip sources, a growing statistic, the
   stated `deterministic loss gradient at init`); the coefficient certificate and first-step constant still read an
   uncorrelated gradient.

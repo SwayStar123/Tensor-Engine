@@ -2,7 +2,7 @@
    is the ordered sandwich's Gram-Schmidt form (`sandwich`): with g_i the opposite uses' Gaussians and x_i their
    inputs, of equal Gram matrices G, and b_i = ⟪g_i, X⟫, Σ_i (G⁺ b)_i x_i = Σ_t ⟪ξ_t, X⟫ dir_t for an orthonormal
    basis ξ of span g and the orthonormal dir_t in span x with the same coefficients. Zero pivots are allowed. -/
-import TensorEngine.Proofs.TransposeBounds.Core
+import Mathlib.Analysis.InnerProductSpace.PiL2
 import TensorEngine.Proofs.VardimReal.CfcPinv
 
 open scoped RealInnerProductSpace Matrix

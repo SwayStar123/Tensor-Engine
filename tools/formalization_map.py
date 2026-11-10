@@ -293,7 +293,7 @@ ASSUMPTION_DISPOSITIONS = {
         "fails for delta < 0, dropping a ~tau^2 p_X(20) E|d| floor"
     ),
     "LayerNorm uncorrelated coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes a zero off-diagonal sum sum_{i != j} E[x_i x_j]; moment propagation and the backward's centring term remain open (P0.10.1)",
-    "random backward independence": "conditional modelling assumption — the CLT size of W0^T g needs the backward signal's dependence on W0 neither to cancel it nor to exceed it by more than a constant; with every forward use of W0 before every transposed one it holds in the width limit within [1, 1 + rho] (P39, Lean: only its algebraic core), in any order a square W0 can cancel it; Lean proves width-limit special cases at Gaussian init",
+    "random backward independence": "conditional modelling assumption — the CLT size of W0^T g needs the backward signal's dependence on W0 neither to cancel it nor to exceed it by more than a constant; with every forward use of W0 before every transposed one it holds in the width limit within [1, 1 + rho] (P39, Lean for the engine's limit row map: TransposeBounds.transpose_sandwich_limit), in any order a square W0 can cancel it; Lean proves width-limit special cases at Gaussian init",
     "update-input alignment": ("conditional modelling assumption — the muP LLN reading (recipe step 3): an aligned "
                                "update acts on its tested input with gain fan_in; Lean proves the exact rank-one "
                                "action and, under a tight nonzero alignment law, the readout exponent 1/2"),
@@ -731,8 +731,9 @@ RESEARCH_AREA_REASONS = {
     "StreamTransport": ("generic normalised-stream transport lemmas behind the stated hypothesis "
                         "NORMALIZED_STREAM_TRANSPORT, not a shipped rule"),
     "CLT": "Gaussian limits of network statistics (central limit theorems), not a shipped rule",
-    "TransposeBounds": ("Hilbert-space cores of the P39 transposed-use and radial-share bounds behind the stated "
-                        "random backward independence and bounded radial share, not a shipped rule"),
+    "TransposeBounds": ("the P39 transposed-use and radial-share bounds (Hilbert-space cores, and the ordered sandwich "
+                        "for the engine's limit row map) behind the stated random backward independence and bounded "
+                        "radial share, not a shipped rule"),
 }
 
 
