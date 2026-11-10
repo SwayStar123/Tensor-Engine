@@ -16,9 +16,11 @@ deleted by the run that stores a blob after it. A pytest run started inside a te
 xdist, state a test of another file leaves in its worker when that file is reused (the plain suite's file-to-worker
 order varies there too).
 """
+import codecs
 import hashlib
 import importlib.metadata
 import json
+import locale
 import os
 import platform
 import sys
@@ -64,7 +66,10 @@ def environment(config) -> dict:
     distributions = sorted(f"{d.metadata['Name']}=={d.version}" for d in importlib.metadata.distributions())
     cpu = next((line for line in Path("/proc/cpuinfo").read_text().splitlines() if line.startswith("model name")),
                platform.processor()) if Path("/proc/cpuinfo").is_file() else platform.processor()
-    return {"python": (sys.version, repr(sys.flags), sys.warnoptions, sys._xoptions), "platform": (platform.system(), platform.libc_ver()), "machine": platform.machine(), "cpu": cpu,
+    flags = {name: getattr(sys.flags, name) for name in dir(sys.flags) if not name.startswith(("_", "n_", "utf8"))
+             and not callable(getattr(sys.flags, name))}
+    encoding = codecs.lookup(locale.getpreferredencoding(False)).name   # UTF-8 mode or a UTF-8 locale: the same
+    return {"python": (sys.version, sorted(flags.items()), sys.warnoptions, sys._xoptions, encoding), "platform": (platform.system(), platform.libc_ver()), "machine": platform.machine(), "cpu": cpu,
             "kernels": torch.backends.cpu.get_cpu_capability(), "cores": os.cpu_count(),
             "workers": str(getattr(config.option, "numprocesses", None) or 1),
             "native": {k: [result_record.portable_path(entry) for entry in os.environ[k].split(os.pathsep)]
