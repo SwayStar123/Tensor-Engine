@@ -200,7 +200,7 @@ def scores_gradient(per_member: Expr) -> Expr:
                                     per_member), active=TOP, total=MEMBERS)
 
 
-# the aligned sum bounds any (Cauchy-Schwarz)
+# the aligned sum bounds any (Cauchy-Schwarz: claims.EQUICORRELATED_SUM's sum-of-products conjunct)
 D_SCORES = Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), scores_gradient(PER_MEMBER), Var("output_size"),
                  upper=scores_gradient(Sum(K, G, VALUES, SumGains(Var("output_size"), "aligned"))))
 D_VALUES = claim("ROUTE_BACKWARD_VALUES", scale=K, weight=WEIGHT, g=G, top=TOP, over=MEMBERS)

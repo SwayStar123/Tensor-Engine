@@ -63,6 +63,14 @@ theorem equicorrelated_sum_scaling_holds : equicorrelated_sum_scaling := by
   congr 1 <;> congr 1 <;> ring
 
 theorem equicorrelated_sum_identity_holds : equicorrelated_sum_identity := by
+  refine ⟨?_, fun K x y => ?_⟩
+  swap
+  · -- the aligned bound and Cauchy-Schwarz, for every x, y
+    simp only [sumFin_eq_sum]
+    refine ⟨?_, Finset.sum_mul_sq_le_sq_mul_sq _ _ _⟩
+    have h := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ x fun _ => (1 : ℝ)
+    simp only [mul_one, one_pow, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] at h
+    exact h.trans_eq (mul_comm _ _)
   intro Ω _ _ K v c X hL2 hvar hcorr
   have hK : (0 : ℝ) ≤ K := Nat.cast_nonneg K
   have hdiag : ∀ i, ∫ ω, X i ω * X i ω = ∫ ω, (X i ω) ^ 2 := fun i => by simp only [sq]
@@ -135,7 +143,7 @@ theorem equicorrelated_sum_uniform {Ω : Type*} [MeasureSpace Ω] [IsProbability
     rw [sum_offdiag (fun _ _ => c)]
     simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
     ring
-  rw [(equicorrelated_sum_identity_holds K 1 c X hL2 hv hc).1]
+  rw [(equicorrelated_sum_identity_holds.1 K 1 c X hL2 hv hc).1]
   ring
 
 /-- LayerNorm's centring: the corollary of `equicorrelated_sum` at c = 0. -/
@@ -146,7 +154,7 @@ theorem centred_mean_square_identity_holds : centred_mean_square_identity := by
     simp
   have hn : (0 : ℝ) < n := by exact_mod_cast hpos
   -- E[(Σ X_j)²] = Σ E[X_j²]: `equicorrelated_sum` at c = 0, v the average second moment
-  have hS := (equicorrelated_sum_identity_holds n ((∑ i, ∫ ω, (X i ω) ^ 2) / n) 0 X hL2
+  have hS := (equicorrelated_sum_identity_holds.1 n ((∑ i, ∫ ω, (X i ω) ^ 2) / n) 0 X hL2
     (by field_simp) (by rw [hoff]; ring)).1
   simp only [sumFin_eq_sum, mul_zero, add_zero] at hS
   have hpt : ∀ ω, (∑ i, (X i ω - (∑ j, X j ω) / n) ^ 2) / n

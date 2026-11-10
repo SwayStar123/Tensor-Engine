@@ -61,13 +61,16 @@ EQUICORRELATED_SUM = Claim(
                "2: only these two cases are covered. A fraction beta (K_eff = K^beta) is a value of c the rule "
                "assumes; the identity holds for every c, the choice of c is the rule's assumption. The constants' "
                "routing (the rule reading aligned_fraction / independent_fraction from this claim) is a consistency "
-               "check, not a derivation of c."),
+               "check, not a derivation of c. The aligned reading bounds every sum, deterministically: (sum_j x_j)^2 "
+               "<= K sum_j x_j^2 for any x (so in expectation for any joint law), and a sum of products (sum_j x_j "
+               "y_j)^2 <= (sum_j x_j^2)(sum_j y_j^2) (Cauchy-Schwarz: K rms(x) rms(y), the aligned gain on terms of "
+               "scale rms(x) rms(y))."),
     terms=((("size", F(1)), ("effective", F(-1, 2))), (("size", F(1, 2)),)),
     constants=(("aligned_fraction", F(0)), ("independent_fraction", F(1))),
     constant_terms=(("aligned_fraction", (0,)), ("independent_fraction", (0,))),     # K_eff: term 0's `effective`
     counts=("size",),                   # effective = 1/c: the rule's correlation, not a traced count
     terms_kind="identity",
-    lean_identity=PROBABILITY + """
+    lean_identity="(" + PROBABILITY + """
   (K : ℕ) (v c : ℝ) (X : Fin K → Ω → ℝ),
   (∀ j, MemLp (X j) 2) →
   ∑ j, ∫ ω, (X j ω) ^ 2 = (K : ℝ) * v →
@@ -80,7 +83,10 @@ EQUICORRELATED_SUM = Claim(
   (K : ℝ) + (K : ℝ) * ((K : ℝ) - 1) * (K : ℝ) ^ (-{k_aligned_fraction}) = (K : ℝ) ^ 2 ∧
   (1 ≤ K →
     ((K : ℝ) + (K : ℝ) ^ 2 * (K : ℝ) ^ (-{k_independent_fraction})) / 2 ≤ (K : ℝ) ∧
-    (K : ℝ) ≤ (K : ℝ) + (K : ℝ) ^ 2 * (K : ℝ) ^ (-{k_independent_fraction}))
+    (K : ℝ) ≤ (K : ℝ) + (K : ℝ) ^ 2 * (K : ℝ) ^ (-{k_independent_fraction}))) ∧
+∀ (K : ℕ) (x y : Fin K → ℝ),
+  (Ops.sumFin K x) ^ 2 ≤ (K : ℝ) * ∑ j, x j ^ 2 ∧
+  (Ops.sumFin K fun j => x j * y j) ^ 2 ≤ (∑ j, x j ^ 2) * ∑ j, y j ^ 2
 """,
     lean_scaling="""
 ∀ (N k e : ℝ), 0 < N →

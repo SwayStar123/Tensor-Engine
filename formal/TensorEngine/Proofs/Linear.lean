@@ -288,7 +288,29 @@ theorem linear_backward_aligned_scaling_holds : linear_backward_aligned_scaling 
   simp only [← Real.rpow_add hN]
   congr 1; ring
 
+/-- Frobenius: ||linearT k W g||^2 <= k^2 ||W||_F^2 ||g||^2 for every W (Cauchy-Schwarz per column). -/
+theorem linearT_sq_sum_le (m n : ℕ) (k : ℝ) (W : Fin m → Fin n → ℝ) (g : Fin m → ℝ) :
+    ∑ j, Ops.linearT k W g j ^ 2 ≤ k ^ 2 * ((∑ i, ∑ j, W i j ^ 2) * ∑ i, g i ^ 2) := by
+  calc ∑ j, Ops.linearT k W g j ^ 2 ≤ ∑ j, k ^ 2 * ((∑ i, W i j ^ 2) * ∑ i, g i ^ 2) := by
+        refine Finset.sum_le_sum fun j _ => ?_
+        rw [linearT_apply, mul_pow, mul_comm ((∑ i, g i * W i j) ^ 2), mul_comm (∑ i, W i j ^ 2)]
+        exact mul_le_mul_of_nonneg_left (Finset.sum_mul_sq_le_sq_mul_sq _ _ _) (sq_nonneg k)
+    _ = k ^ 2 * ((∑ i, ∑ j, W i j ^ 2) * ∑ i, g i ^ 2) := by
+        rw [← Finset.mul_sum, ← Finset.sum_mul, Finset.sum_comm]
+
 theorem linear_backward_aligned_identity_holds : linear_backward_aligned_identity := by
+  refine ⟨?_, fun m n k W g => ?_⟩
+  swap
+  · -- the Frobenius bound in mean squares: the fan_out gain
+    rcases Nat.eq_zero_or_pos m with rfl | hm
+    · simp [linearT_apply]
+    rcases Nat.eq_zero_or_pos n with rfl | hn
+    · simp
+    have hm' : (0 : ℝ) < m := by exact_mod_cast hm
+    have hn' : (0 : ℝ) < n := by exact_mod_cast hn
+    calc (∑ j, Ops.linearT k W g j ^ 2) / n ≤ k ^ 2 * ((∑ i, ∑ j, W i j ^ 2) * ∑ i, g i ^ 2) / n :=
+          div_le_div_of_nonneg_right (linearT_sq_sum_le m n k W g) hn'.le
+      _ = _ := by field_simp
   intro m n k a g x c j
   have key : ∀ b : Fin m → ℝ, (∑ i, g i * (b i * x j)) * k = k * (x j * ∑ i, b i * g i) := by
     intro b

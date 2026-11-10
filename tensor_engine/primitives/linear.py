@@ -61,9 +61,9 @@ def routed_grown(active: Expr, blocks: Expr, block_fan_out: Expr, fan_in: Expr) 
 
 def transposed_gains(fan_out: Expr, fan_in: Expr) -> Expr:
     """The gains of the grown part acting on g, its tested input, with the fans swapped (backward alignment); fan_out
-    bounds any (rms(W^T g) <= fan_out rms(W) rms(g), Frobenius)."""
+    bounds any (claims.LINEAR_BACKWARD_ALIGNED's Frobenius conjunct, its upper term's gain)."""
     gains = OnTestedInput(UpdateGains(fan_out, fan_in, STRUCTURE, BACKWARD_POSITIONS, RANK), BACKWARD_READS_M)
-    return Under((BACKWARD_ALIGNMENT,), gains, fan_out, upper=fan_out)
+    return Under((BACKWARD_ALIGNMENT,), gains, fan_out, upper=Scale("LINEAR_BACKWARD_ALIGNED", "fan_out", fan_out, 0))
 
 
 BACKWARD = Cat(

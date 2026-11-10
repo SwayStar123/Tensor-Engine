@@ -251,12 +251,17 @@ LINEAR_BACKWARD_ALIGNED = Claim(
                "assumption, not derived) the sum is coherent: (linearT k W g)_j = k c x_j sum_i g_i^2. With "
                "m = N^f outputs, g of RMS N^g and c x_j of scale N^u (so W's entries c g_i x_j have scale "
                "grown = u + g), the gradient's exponent is grown + f + g + factor: the update action with the "
-               "fans swapped (fan_out replaces fan_in)."),
+               "fans swapped (fan_out replaces fan_in). Without the alignment it is an upper bound (`upper_terms`): "
+               "for every W, ms(linearT k W g) <= k^2 m^2 ms(W) ms(g) (Frobenius: Cauchy-Schwarz per column; ms the "
+               "mean square, of W over its m n entries), i.e. rms(W^T g) <= |k| fan_out rms(W) rms(g)."),
     terms=((("grown", F(1)), ("fan_out", F(1)), ("g", F(1)), ("factor", F(1))),),
     lean_identity="""
-∀ (m n : ℕ) (k : ℝ) (a g : Fin m → ℝ) (x : Fin n → ℝ) (c : ℝ) (j : Fin n),
+(∀ (m n : ℕ) (k : ℝ) (a g : Fin m → ℝ) (x : Fin n → ℝ) (c : ℝ) (j : Fin n),
   Ops.linearT k (fun i j' => a i * x j') g j = k * (x j * ∑ i, a i * g i) ∧
-  Ops.linearT k (fun i j' => c * g i * x j') g j = k * (c * x j * ∑ i, g i ^ 2)
+  Ops.linearT k (fun i j' => c * g i * x j') g j = k * (c * x j * ∑ i, g i ^ 2)) ∧
+∀ (m n : ℕ) (k : ℝ) (W : Fin m → Fin n → ℝ) (g : Fin m → ℝ),
+  (∑ j, Ops.linearT k W g j ^ 2) / n
+    ≤ k ^ 2 * (m : ℝ) ^ 2 * ((∑ i, ∑ j, W i j ^ 2) / ((m : ℝ) * n)) * ((∑ i, g i ^ 2) / m)
 """,
     lean_scaling="""
 ∀ (N f γ υ κ : ℝ), 0 < N →
@@ -264,7 +269,7 @@ LINEAR_BACKWARD_ALIGNED = Claim(
     = N ^ ({c0_grown} * (υ + γ) + {c0_fan_out} * f + {c0_g} * γ + {c0_factor} * κ)
 """,
     regime=BACKWARD_ALIGNMENT,
-    upper_terms=(0,),       # rms(W^T g) <= fan_out rms(W) rms(g) for any W (Frobenius): alignment only attains it
+    upper_terms=(0,),       # the identity's Frobenius conjunct: alignment only attains it
     over="fan_out",
 )
 

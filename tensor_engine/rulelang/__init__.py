@@ -272,8 +272,8 @@ class Do(Expr):
 @dataclass(frozen=True, eq=False)
 class Under(Expr):
     """``e``, a reading that rests on the ``stated`` assumptions (`claims.core.read_under`); ``over`` (one term): the
-    count of the sum they are statements about, if they are. ``upper``: a reading bounding it from above without them
-    (None: none known): where ``e`` is at least it on every ray, ``e`` is upper-free, the assumptions only make it
+    count of the sum they are statements about, if they are. ``upper``: a reading bounding it from above without them,
+    read from the claim proving that bound (None: none known): where ``e`` is at least it on every ray, ``e`` is upper-free, the assumptions only make it
     attained (`claims.core.read_upper_free`); read without them (`Assumptions.without`), ``upper`` is the reading.
     Lean reads ``e``: its model states no assumptions."""
     stated: tuple
@@ -451,7 +451,8 @@ def aligned_gain(size: Expr, how) -> Expr:
 
 def activation_gains(size: Expr) -> Expr:
     """The gains of a sum of ``size`` activation changes at `Assumptions.activation_alignment`, resting on
-    `ACTIVATION_ALIGNMENT` where ``size`` grows; the aligned gain bounds any sum (the triangle inequality)."""
+    `ACTIVATION_ALIGNMENT` where ``size`` grows; the aligned gain bounds any sum (claims.EQUICORRELATED_SUM's
+    (sum x)^2 <= K sum x^2)."""
     return Under((ACTIVATION_ALIGNMENT,), SumGains(size, Str("activation_alignment")), over=size,
                  upper=SumGains(size, "aligned"))
 
