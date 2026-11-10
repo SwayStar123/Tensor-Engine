@@ -1456,15 +1456,21 @@ def _row_weighted_reader() -> Graph:
     return g
 
 
+ADAM_W = calculus.Assignment([(lambda p, _: p.name == "W", ADAM, None), (lambda p, _: True, SGD, None)], "Adam W")
+
+
 @pytest.mark.xfail(strict=True, reason="solve._concat_built decides on a matrix reader that does not contract the "
-                   "concat's joined axis: its init part W^T delta_r follows the rows' output gradients, not alike")
-def test_a_reader_contracting_another_axis_keeps_the_statement():
-    """W reads y over out, not over the joined rows, so its init part is not alike over the parts: the rows'
-    downstream weights put c's slice n^1/2 above the reading. Nothing is stated, and it really fails: measured, W_c's
-    change per step grows with width above the engine's delta (its SGD lr sized by the under-read gradient)."""
+                   "concat's joined axis: its parts W^T delta_r follow the rows' output gradients, not alike")
+@pytest.mark.parametrize("optimizer,init", [(SGD, None), (ADAM_W, None), (SGD, {"W": "zero"})],
+                         ids=["sgd", "adam-reader", "zero-sgd-reader"])
+def test_a_reader_contracting_another_axis_keeps_the_statement(optimizer, init):
+    """W reads y over out, not over the joined rows, so neither its init part nor its grown one is alike over the
+    parts: the rows' downstream weights put c's slice n^1/2 above the reading. Nothing is stated, and it really fails:
+    measured, W_c's change per step grows with width above the engine's delta (its SGD lr sized by the under-read
+    gradient)."""
     graph = _row_weighted_reader()
-    d = derive_for(graph, SGD, init_independent_of=("depth",))
-    (measured,) = _step_change_slopes(graph, SGD, d, ("W_c",))
+    d = derive_for(graph, optimizer, init_independent_of=("depth",), init=init)
+    (measured,) = _step_change_slopes(graph, optimizer, d, ("W_c",))
     assert measured > float(d.delta["W_c"].get("width")) + 0.3, measured
     assert INPUT_PROPORTIONAL_UPDATE in d.stated
 
