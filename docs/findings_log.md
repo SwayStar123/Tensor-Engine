@@ -11,8 +11,11 @@ with bias (2, 2, 0) select S = 2/n and the normalised route's score gradient gro
 1000, executed); signed scores rank a small top the same way. It is now dropped only for an unbiased selection of
 scores with a derived nonnegative floor. (2) A growing count of slice flips does not spread the energy: a random gain
 on a one-hot position input is one draw, and hardswish of it is all zero with probability Phi(-3) at every width. The
-symmetry certificate now needs entries alike in law along the sliced axis (a linear map's rows). Neither changes the
-measured count (6696): no shipped model hit either case.
+symmetry certificate now needs entries alike in law along the sliced axis (a linear map's rows). Re-review: a
+nonnegative floor does not give S > 0 (relu scores of two members, both selected, are both 0 with probability 1/4,
+measured 0.248; the executed route returns NaN), so the bracket needs a floor at a positive constant; and a shared
+parameter's value is read where it is drawn (its first use), not per use. Count 6696 → 6698: Mixtral and Qwen3-MoE's
+softmax routers have no constant floor.
 
 ## 2026-11-09 — A dependence analysis discharges 0.56 assumptions per model, not the estimated 1.1–1.25
 
