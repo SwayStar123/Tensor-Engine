@@ -72,8 +72,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   input, so `Reshape.axis_links` refuses every 2-D conv to token front-end (hf_vit, timm-ViT, the UNet; out of the
   limit's reach before too): record a spatial linear's executed layout (`Linear.output_layout`).
   → `research/tp_calculator.md` "The limit as the reference"
-- **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 103: fast 39:05 -> 24:20 on a 4-core cloud VM; #148's
-  release-gate Monte Carlo adds ~13 CPU-min, ~3 min wall, at its registered counts);
+- **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 103: fast tier −28 to −37 % against master on two
+  4-core hosts, 39:05 -> 24:44 and 51:58 -> 37:39; #148's release-gate Monte Carlo adds ~13 CPU-min at its counts);
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;
   `tests/file_times.json`'s slow / lean classes are estimates until a complete `--write-file-times` run.
   → `research/engine_speed.md`
