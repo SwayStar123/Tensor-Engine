@@ -8,7 +8,7 @@ from .core import Claim, claim_exports
 AREA = "FilterWitnesses"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.SpecialFunctions.Sqrt", "Mathlib.Basic.Real.Sign", "Mathlib.MeasureTheory.Measure.Lebesgue.Basic",
                                  "Mathlib.MeasureTheory.Integral.Bochner.Basic",
-                                 "TensorEngine.OpsReal.Updates")
+                                 "TensorEngine.Ops.Updates", "TensorEngine.OpsReal")
 LEAN_OPENS = ("MeasureTheory",)
 
 ADAM_NEGATIVE_SUSCEPTIBILITY = Claim(

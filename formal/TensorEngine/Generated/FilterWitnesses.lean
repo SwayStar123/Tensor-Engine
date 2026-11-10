@@ -4,7 +4,8 @@ import Mathlib.Analysis.SpecialFunctions.Sqrt
 import Mathlib.Basic.Real.Sign
 import Mathlib.MeasureTheory.Measure.Lebesgue.Basic
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import TensorEngine.OpsReal.Updates
+import TensorEngine.Ops.Updates
+import TensorEngine.OpsReal
 open MeasureTheory
 
 namespace TensorEngine

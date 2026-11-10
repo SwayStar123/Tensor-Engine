@@ -3,7 +3,8 @@
 import Mathlib.Analysis.SpecialFunctions.Exp
 import Mathlib.Analysis.SpecialFunctions.Log.Basic
 import Mathlib.Topology.Algebra.InfiniteSum.Real
-import TensorEngine.OpsReal.Updates
+import TensorEngine.Ops.Updates
+import TensorEngine.OpsReal
 
 namespace TensorEngine
 

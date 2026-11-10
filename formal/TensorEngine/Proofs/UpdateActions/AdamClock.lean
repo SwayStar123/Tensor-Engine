@@ -5,7 +5,6 @@
    fixed-beta, clock and box bound below is that criterion at a constant or clocked schedule; their sharpness and the
    refutations come from the exact Cauchy-Schwarz constant `adamCS`, attained (`adamDir_extremal`). -/
 import Mathlib.Analysis.SpecificLimits.Basic
-import TensorEngine.OpsReal.Updates
 import TensorEngine.Proofs.UpdateActions.AdamSharp
 
 set_option linter.unusedSimpArgs false

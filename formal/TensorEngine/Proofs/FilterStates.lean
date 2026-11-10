@@ -1,6 +1,7 @@
 /- Proofs for `tensor_engine/claims/filter_states.py`: the stationary state of a fixed-memory EMA of the shipped
    `Ops.adamEma` recursion, and the executed Adam step's entrance and bias corrections at finite step. -/
 import TensorEngine.Generated.FilterStates
+import TensorEngine.OpsReal.Updates
 import Mathlib.Analysis.SpecialFunctions.Log.Deriv
 
 open Finset

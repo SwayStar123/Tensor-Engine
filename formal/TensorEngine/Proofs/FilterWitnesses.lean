@@ -1,6 +1,7 @@
 /- Proofs for `tensor_engine/claims/filter_witnesses.py`: counterexamples to universal readings of response
    assumptions. -/
 import TensorEngine.Generated.FilterWitnesses
+import TensorEngine.OpsReal.Updates
 import Mathlib.MeasureTheory.Integral.Bochner.Set
 import Mathlib.Analysis.Calculus.Deriv.Add
 import Mathlib.Analysis.Calculus.Deriv.Inv
