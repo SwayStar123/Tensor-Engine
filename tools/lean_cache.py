@@ -328,12 +328,11 @@ def clear_build(why: str) -> None:
         raise SystemExit(f"cannot delete {BUILD}: {error}")
 
 
-def check_record(toolchain: str, compiler: str, clear: bool) -> None:
+def check_record(toolchain: str, compiler: str) -> None:
     """Compare `compiler.json` with the running compiler before building, then record it (every output made afterwards
     comes from it): refuse a toolchain changed in place; empty the build of a switched toolchain or of unknown
-    provenance (refused instead unless ``clear``). Lake's cache is never touched: elan keeps it per toolchain, only that toolchain writes it, and elan
-    keeps toolchains immutable. The record names only the last toolchain, so a toolchain reinstalled with other
-    binaries while another was in use is outside this check."""
+    provenance. Lake's cache is never touched (elan keeps it per toolchain, immutable). The record names only the last
+    toolchain, so one reinstalled with other binaries while another was in use is outside this check."""
     record = record_path()
     try:
         recorded = json.loads(record.read_text(encoding="utf-8"))
@@ -357,8 +356,6 @@ def check_record(toolchain: str, compiler: str, clear: bool) -> None:
         why = f"the toolchain changed ({before} -> {toolchain})"
     else:
         why = None
-    if why and not clear:
-        raise SystemExit(f"{why}: run `python tools/lean_cache.py build` first (it deletes {BUILD})")
     if why:
         clear_build(why)
     try:
@@ -370,15 +367,14 @@ def check_record(toolchain: str, compiler: str, clear: bool) -> None:
         raise SystemExit(f"cannot write {record}: {error}")
 
 
-def guard_toolchain(clear: bool = True) -> tuple[str, str, str]:
+def guard_toolchain() -> tuple[str, str, str]:
     """`identity()` of the toolchain a build is about to use, after refusing (SystemExit) one elan did not install, one
-    that cannot be identified and one changed in place; clears a switched or unrecorded build (``clear`` False: refuses,
-    deleting nothing) and writes the record."""
+    that cannot be identified and one changed in place; clears a switched or unrecorded build and writes the record."""
     try:
         known = identity()
     except CacheError as error:
         raise SystemExit(f"refusing to build: {error}")
-    check_record(*known[1:], clear)
+    check_record(*known[1:])
     return known
 
 
@@ -628,13 +624,12 @@ def cache_artifacts() -> Path:
 def drop_missing(store, key: str, lost: set[str]) -> tuple[int | None, set[str]]:
     """Rewrite the module object without the entries naming a ``lost`` artifact, keeping every other entry, also
     those other writers added meanwhile (conditional, re-merged); (the new size, None if the object is gone; the
-    artifact keys dropped). Only artifacts still absent at the recheck are dropped; none: nothing is put."""
-    prefix, gone = key.split("/modules/")[0], None
+    artifact keys dropped). Each attempt rechecks ``lost`` and drops only what is still absent; none: nothing is put."""
+    prefix = key.split("/modules/")[0]
     for _ in range(TRIES):
         if (blob := store.get(key)) is None:
             return None, set()
-        if gone is None:
-            gone = {art_key for art_key in lost if store.head(art_key) is None}
+        gone = {art_key for art_key in lost if store.head(art_key) is None}
         if not gone:
             return len(blob.data), gone
         schema, entries = read_object(blob.data)
@@ -855,8 +850,8 @@ def main() -> int:
     parser.add_argument("command", choices=("build", "fetch", "gc"))
     parser.add_argument("targets", nargs="*", help="`build` only: the Lake targets")
     parser.add_argument("--no-cache", action="store_true",
-                        help="`build` only: delete formal/.lake/build, elaborate every module locally, no fetch or upload (the toolchain "
-                             "is still guarded: unsupported or changed-in-place ones are refused)")
+                        help="`build` only: delete formal/.lake/build, elaborate every module locally, no "
+                             "fetch or upload (the toolchain is still guarded: unsupported and changed-in-place ones are refused)")
     args = parser.parse_args()
     if args.command == "build":
         return build(args.targets, args.no_cache)

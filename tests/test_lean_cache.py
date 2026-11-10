@@ -1723,25 +1723,6 @@ def test_a_compiler_that_cannot_be_re_identified_after_the_build_exits_4_with_it
     assert store.puts == []
 
 
-@pytest.mark.parametrize("scenario", ["switch", "unrecorded"])
-def test_guard_without_clearing_refuses_where_a_build_would_delete_and_deletes_nothing(
-        project, tmp_path, monkeypatch, scenario):
-    if scenario == "switch":
-        compiler(tmp_path, monkeypatch, b"lean", "nightly")
-    else:
-        (lean_cache.BUILD.parent / "compiler.json").unlink()
-    before = sorted(lean_cache.BUILD.rglob("*"))
-    with pytest.raises(SystemExit, match="python tools/lean_cache.py build"):
-        lean_cache.guard_toolchain(clear=False)
-    assert sorted(lean_cache.BUILD.rglob("*")) == before
-
-
-def test_guard_without_clearing_records_a_build_that_needs_no_clearing(project):
-    (lean_cache.BUILD.parent / "compiler.json").unlink()
-    lean_cache.BUILD.rename(lean_cache.BUILD.with_name("moved"))
-    assert lean_cache.guard_toolchain(clear=False)[1] == "fake" and record(project)["toolchain"] == "fake"
-
-
 def test_an_unidentifiable_compiler_refusal_names_the_cause_and_a_missing_lake_is_a_refusal(project, monkeypatch):
     def failing(formal):
         raise subprocess.CalledProcessError(1, ["lake"], stderr="warning\nerror: no toolchain installed\n")
@@ -1756,6 +1737,24 @@ def test_an_unidentifiable_compiler_refusal_names_the_cause_and_a_missing_lake_i
     monkeypatch.setattr(lean_identity, "compiler_files", missing)
     with pytest.raises(SystemExit, match="`lake` is not on PATH"):
         lean_cache.guard_toolchain()
+
+
+def test_a_gc_repair_that_lost_a_put_race_rechecks_and_keeps_an_entry_restored_meanwhile(project, store, tmp_path):
+    uploaded(store, tmp_path)
+    key, art = module_key("Fake.A"), f"{lean_cache.scope()}/{h('a1')}.art"
+    data = store.read(art)
+    store.path(art).unlink()
+    store.strict = False
+    extra = (json.dumps([h("c9"), h("c9") + ".ltar"]) + "\n").encode()
+
+    def racing(kind, name):
+        if kind == "put_if" and name == key:                    # lose this put to another writer, who restores a1
+            store.on = None
+            store.write(key, store.read(key) + extra)
+            store.write(art, data)
+    store.on = racing
+    assert lean_cache.drop_missing(store, key, {art})[1] == set()
+    assert h("a1") in lean_cache.read_object(store.read(key))[1]
 
 
 def test_a_gc_repair_with_nothing_lost_puts_nothing(project, store, tmp_path):
