@@ -157,10 +157,11 @@ def test_no_loss_seed_cancels_the_certified_innovation():
     assert worst_seed_ratio(True, 16) < 1e-9
 
 
-def centred_mean_readers(bias: bool = False) -> Graph:
+def centred_mean_readers(bias: bool = False, reshape: bool = False) -> Graph:
     """h = W x read by W_a and by W_b twice (one weight, so not qualifying), each output normalised over ``mid`` and
-    averaged over it into the loss; W_a's norm is a LayerNorm (``bias``: then a bias), W_b's RMS. mean(LayerNorm(y)) is
-    0 identically (mean(b) with the bias), so W_a sends h exactly 0, which the engine read as co-leading."""
+    averaged over it into the loss; W_a's norm is a LayerNorm (``bias``: then a bias; ``reshape``: then an identity
+    reshape), W_b's RMS. mean(LayerNorm(y)) is 0 identically (mean(b) with the bias), so W_a sends h exactly 0, which
+    the engine read as co-leading."""
     g = Graph()
     k, mid = g.dim("k", base_size=2), g.dim("mid", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", width=1), "h")
@@ -168,13 +169,15 @@ def centred_mean_readers(bias: bool = False) -> Graph:
         y = g.linear(h, (k, mid), f"W_{side}", shared="W_b" if side == "c" else None)
         z = g.norm(y, f"z_{side}", gain=False, kind=kind, over=(mid,))
         z = g.bias(z, "b", zero_init=False) if bias and side == "a" else z
+        z = g.reshape(z, z.dims, "identity_a") if reshape and side == "a" else z
         g.loss(g.feature_reduce(z, (mid,), (k,), f"m_{side}", "mean", (-1,), False))
     return g
 
 
-def centred_mean_parts(width: int, optimizer, bias: bool) -> tuple[torch.Tensor, list[torch.Tensor]]:
+def centred_mean_parts(width: int, optimizer, bias: bool, reshape: bool = False) -> tuple[torch.Tensor,
+                                                                                         list[torch.Tensor]]:
     """h's gradient and its contributions (W_a, W_b, W_c) at init, the loss seeding m_c with m_b's seed negated."""
-    g = centred_mean_readers(bias)
+    g = centred_mean_readers(bias, reshape)
     d = derive_for(g, optimizer, INIT)
     torch.manual_seed(width)
     model = GraphModel(g, d, parameterize(d, optimizer), Shape({"in": 6, "hidden": 8, "mid": 8, "k": 2},
@@ -207,6 +210,19 @@ def test_an_innovation_whose_output_gradient_is_annihilated_does_not_floor_the_s
     assert not d.params["W_a"].param.trainable and d.params["W_a"].mu is None
     assert ("grad", "h") not in d.noncancelled
     assert h_statement(d)
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_an_innovation_read_through_a_reshape_whose_sum_is_fixed_does_not_floor_the_sum(optimizer):
+    """An identity reshape between W_a's LayerNorm and its mean: W_a still sends h exactly 0 (executed), while W_b's and
+    W_c's contributions cancel, so h's gradient vanishes; its warning stays."""
+    d = derive_for(centred_mean_readers(reshape=True), optimizer, INIT)
+    assert ("grad", "h") not in d.noncancelled
+    assert h_statement(d)
+    for width in (1, 4):
+        total, (a, b, c) = centred_mean_parts(width, optimizer, False, reshape=True)
+        assert float(a.abs().max()) < 1e-6 * float(b.abs().max()) and float(b.abs().max()) > 0
+        assert float(total.norm()) < 1e-6 * float(b.norm())
 
 
 def centred_readout(over: int, reduced: int, after: str | None) -> Graph:

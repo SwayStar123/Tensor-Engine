@@ -1,7 +1,7 @@
 """Non-cancellation certificates (`noncancellation`): co-leading attained gradient contributions read on disjoint
-coordinates of the summed tensor, or init-time transposed uses of Gaussian matrices used once (innovations) whose top
-is at least every sibling on every ray, cannot cancel, so the gradient there is attained, not tied
-(`solve._summed_rest`); coefficients do not move."""
+coordinates of the summed tensor, or init-time transposed uses of Gaussian matrices used once (innovations), their
+gradients the loss's through exact maps, whose top is at least every sibling on every ray, cannot cancel, so the
+gradient there is attained, not tied (`solve._summed_rest`); coefficients do not move."""
 from dataclasses import replace
 from fractions import Fraction as F
 
@@ -108,8 +108,8 @@ def test_a_zero_width_region_is_refused():
     h = g.input("x", g.dim("fused", width=1), encoding="dense")
     reads = [(g.slice(h, (g.dim(name, width=1),), name, select={0: kept}).producer, 0)
              for name, kept in (("empty", (F(1, 2), F(1, 2))), ("first", FIRST), ("second", SECOND))]
-    assert noncancellation.certificate(reads[:2], level(reads[:2]), {}, Assumptions()) is None
-    assert noncancellation.certificate(reads[1:], level(reads[1:]), {}, Assumptions()) == SUPPORT
+    assert noncancellation.certificate(g, reads[:2], level(reads[:2]), {}, Assumptions()) is None
+    assert noncancellation.certificate(g, reads[1:], level(reads[1:]), {}, Assumptions()) == SUPPORT
 
 
 def test_regions_are_the_executed_index_maps():
@@ -123,7 +123,7 @@ def test_regions_are_the_executed_index_maps():
     part = unknown.slice(unknown.input("x", unknown.dim("a", width=1), encoding="dense"),
                          (unknown.dim("b", width=1),), "part")
     assert of(part.producer).read_region(part.producer, 0) is None
-    assert noncancellation.certificate([(first, 0), None], level([(first, 0), None]), {}, Assumptions()) is None
+    assert noncancellation.certificate(g, [(first, 0), None], level([(first, 0), None]), {}, Assumptions()) is None
 
 
 def executed_parts(g: Graph, sizes: dict, width: int) -> tuple[list, torch.Tensor]:
@@ -262,16 +262,16 @@ def reads_at(graph: Graph, name: str) -> list:
     return [(op, op.inputs.index(t)) for op in graph.ops if t in op.inputs]
 
 
-@pytest.mark.parametrize("make, site", [(two_readers, "h"), (M.attention_block, "ln"), (moe_block, "ln")])
-def test_an_init_transposed_use_certifies_the_fan_out(make, site, monkeypatch):
-    """At init the transposed uses of untied Gaussian matrices (q / k / v, the experts and the router) read their own
-    innovation: tied without the certificate, attained with it; `random backward independence` stays stated, only the
-    tie moves (and with it `attained part not cancelled` where it was the only tie upstream); coefficients do not."""
-    graph = make()
+def test_an_init_transposed_use_certifies_the_fan_out(monkeypatch):
+    """At init the transposed uses of untied Gaussian matrices whose gradients come from the loss through exact maps
+    read their own innovation: tied without the certificate, attained with it; `random backward independence` stays
+    stated, only the tie moves (and with it `attained part not cancelled` where it was the only tie upstream);
+    coefficients do not."""
+    graph = two_readers()
     certified, plain = derive_for(graph, ADAM, INIT), uncertified(graph, monkeypatch, INIT)
-    assert certified.noncancelled == {("grad", site): INNOVATION}
-    assert ("grad", site) in gradient_attainment(plain)[1]
-    assert ("grad", site) not in gradient_attainment(certified)[1]
+    assert certified.noncancelled == {("grad", "h"): INNOVATION}
+    assert ("grad", "h") in gradient_attainment(plain)[1]
+    assert ("grad", "h") not in gradient_attainment(certified)[1]
     assert gradient_attainment(certified)[1] <= gradient_attainment(plain)[1]
     assert stated(certified, RANDOM_BACKWARD) is not None
     assert {s.name for s in set(plain.stated) ^ set(certified.stated)} <= {UNCANCELLED}
@@ -279,6 +279,18 @@ def test_an_init_transposed_use_certifies_the_fan_out(make, site, monkeypatch):
     rules, plain_rules = parameterize(certified, ADAM), parameterize(plain, ADAM)
     assert {name: replace(rule, assumes=()) for name, rule in rules.items()} == {
         name: replace(rule, assumes=()) for name, rule in plain_rules.items()}
+
+
+@pytest.mark.parametrize("make, site", [(M.attention_block, "ln"), (moe_block, "ln"), (M.deep_transformer, "ln_attn")])
+def test_a_cotangent_through_a_premised_backward_certifies_nothing(make, site):
+    """q / k / v and the experts are fresh transposed uses, but their outputs' gradients pass a backward whose lower
+    side rests on a premise (attention's contract or attend, an activation, a further random map) or a stream's sum
+    over depth: the innovation's size is read, not proved, so nothing is certified and the tie stays."""
+    d = derive_for(make(), ADAM, INIT)
+    reads = reads_at(d.graph, site)
+    assert any(noncancellation._fresh_transpose(op, i, d.scales, INIT) for op, i in reads)
+    assert not any(noncancellation._exact_path(d.graph, op.output, d.scales, INIT) for op, _ in reads)
+    assert d.noncancelled == {} and ("grad", site) in gradient_attainment(d)[1]
 
 
 def test_the_only_tie_drops_its_statement(monkeypatch):
@@ -289,15 +301,14 @@ def test_the_only_tie_drops_its_statement(monkeypatch):
     assert set(plain.stated) - set(certified.stated) == {stated(plain, UNCANCELLED)}
 
 
-@pytest.mark.parametrize("make, site", [(two_readers, "h"), (M.attention_block, "ln")])
-def test_training_gradient_scale_stays_tied(make, site):
+def test_training_gradient_scale_stays_tied():
     """After training the ordered bound does not carry over (P48 6.4): the same fan-out stays tied."""
-    d = derive_for(make(), ADAM, Assumptions())
+    d = derive_for(two_readers(), ADAM, Assumptions())
     assert d.noncancelled == {}
-    assert ("grad", site) in gradient_attainment(d)[1]
-    reads = reads_at(d.graph, site)
-    assert noncancellation.certificate(reads, level(reads), d.scales, Assumptions()) is None
-    assert noncancellation.certificate(reads, level(reads), d.scales, INIT) == INNOVATION
+    assert ("grad", "h") in gradient_attainment(d)[1]
+    reads = reads_at(d.graph, "h")
+    assert noncancellation.certificate(d.graph, reads, level(reads), d.scales, Assumptions()) is None
+    assert noncancellation.certificate(d.graph, reads, level(reads), d.scales, INIT) == INNOVATION
 
 
 def test_a_shared_weight_stays_tied():
@@ -307,28 +318,43 @@ def test_a_shared_weight_stays_tied():
     assert ("grad", "h") in gradient_attainment(d)[1]
 
 
-def test_a_depth_tied_block_stays_uncertified():
-    """A looped block's q / k / v are one draw used at every layer: not certified; the untied block's are."""
-    assert derive_for(M.deep_transformer(), ADAM, INIT).noncancelled == {("grad", "ln_attn"): INNOVATION}
-    assert derive_for(M.deep_transformer(tied_depth=True), ADAM, INIT).noncancelled == {}
+def test_a_depth_tied_block_is_no_innovation():
+    """A looped block's q / k / v are one draw used at every layer: no fresh transposed use; the untied block's are
+    (neither certifies: `test_a_cotangent_through_a_premised_backward_certifies_nothing`)."""
+    for tied, fresh in ((False, True), (True, False)):
+        d = derive_for(M.deep_transformer(tied_depth=tied), ADAM, INIT)
+        reads = reads_at(d.graph, "ln_attn")
+        assert [noncancellation._fresh_transpose(op, i, d.scales, INIT) for op, i in reads] == [fresh] * 3
+
+
+def fresh_and_readout() -> Graph:
+    """h = W x read by a fresh hidden map W_a into its readout, and by a readout W_r of fixed fan-out (no
+    innovation)."""
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", width=1), "h")
+    out = g.dim("out")
+    g.loss(g.linear(g.linear(h, g.dim("mid", width=1), "W_a"), out, "y_a"))
+    g.loss(g.linear(h, out, "W_r"))
+    return g
 
 
 def test_an_innovation_below_a_sibling_on_some_ray_is_refused():
-    """The lemma floors the sum at the certified read's own size: refused where a sibling (moe_block's router, no
+    """The lemma floors the sum at the certified read's own size: refused where a sibling (a fixed fan-out readout, no
     transposed use) exceeds it on some ray (depth here), certified where it is a top on every ray (break-it regression:
     `test_noncancellation_breakit`)."""
-    d = derive_for(moe_block(), ADAM, INIT)
-    reads = {op.output.name: (op, i) for op, i in reads_at(d.graph, "ln")}
-    pair, below = [reads["W_gate"], reads["W_router"]], Mono.of(depth=F(-1, 2))
-    assert noncancellation.certificate(pair, [below, Mono()], d.scales, INIT) is None
-    assert noncancellation.certificate(pair, [Mono(), below], d.scales, INIT) == INNOVATION
+    d = derive_for(fresh_and_readout(), ADAM, INIT)
+    reads = {op.output.name: (op, i) for op, i in reads_at(d.graph, "h")}
+    pair, below = [reads["W_a"], reads["W_r"]], Mono.of(depth=F(-1, 2))
+    assert noncancellation.certificate(d.graph, pair, [below, Mono()], d.scales, INIT) is None
+    assert noncancellation.certificate(d.graph, pair, [Mono(), below], d.scales, INIT) == INNOVATION
 
 
 def test_a_zero_init_reader_is_not_an_innovation():
     """Zero-init W_a, W_b have no random part: their reads certify nothing (the random readers' do)."""
     zero, random = (derive_for(two_readers(zero=z), ADAM, INIT) for z in (True, False))
-    assert noncancellation.certificate(reads_at(zero.graph, "h"), level(reads_at(zero.graph, "h")), zero.scales, INIT) is None
-    assert noncancellation.certificate(reads_at(random.graph, "h"), level(reads_at(random.graph, "h")), random.scales, INIT) == INNOVATION
+    for d, found in ((zero, None), (random, INNOVATION)):
+        reads = reads_at(d.graph, "h")
+        assert noncancellation.certificate(d.graph, reads, level(reads), d.scales, INIT) == found
 
 
 def two_users(use: str) -> Graph:
@@ -351,7 +377,7 @@ def test_a_fixed_fan_out_or_a_convolution_is_no_innovation(use):
     d = derive_for(two_users(use), ADAM, INIT)
     reads = reads_at(d.graph, "h")
     assert [of(op).matrix_input(op, i) and kind_of(op.param) == "nn" for op, i in reads] == [False, False]
-    assert noncancellation.certificate(reads, level(reads), d.scales, INIT) is None
+    assert noncancellation.certificate(d.graph, reads, level(reads), d.scales, INIT) is None
     assert d.noncancelled == {} and ("grad", "h") in gradient_attainment(d)[1]
 
 
@@ -364,7 +390,7 @@ def test_a_lookup_is_no_innovation():
     for op, _ in reads:
         op.attrs["embedding"] = {}
     assert [of(op).matrix_input(op, i) for op, i in reads] == [False, False]
-    assert noncancellation.certificate(reads, level(reads), d.scales, INIT) is None
+    assert noncancellation.certificate(d.graph, reads, level(reads), d.scales, INIT) is None
 
 
 @pytest.mark.parametrize("init", ["rescaled", "pretrained"])
@@ -378,19 +404,20 @@ def test_a_kept_or_pretrained_weight_is_no_innovation(init):
         for side in "ab":
             g.params[f"W_{side}"].init_law = init
     d = derive_for(g, ADAM, INIT)
-    assert noncancellation.certificate(reads_at(d.graph, "h"), level(reads_at(d.graph, "h")), d.scales, INIT) is None
+    reads = reads_at(d.graph, "h")
+    assert noncancellation.certificate(d.graph, reads, level(reads), d.scales, INIT) is None
     assert d.noncancelled == {}
 
 
-def test_a_grouped_use_is_an_innovation_a_fixed_fan_out_router_is_not():
-    """moe_block's ln: the experts' grouped up / gate maps (members growing on both sides) are transposed uses and
-    certify alone; the router (experts x d_model, its fan-out fixed in width) is not."""
+def test_a_grouped_use_is_a_transposed_use_a_fixed_fan_out_router_is_not():
+    """moe_block's ln: the experts' grouped up / gate maps (members growing on both sides) are fresh transposed uses;
+    the router (experts x d_model, its fan-out fixed in width) is not."""
     d = derive_for(moe_block(), ADAM, INIT)
     reads = {op.output.name: (op, i) for op, i in reads_at(d.graph, "ln")}
     gate, router = reads["W_gate"], reads["W_router"]
     assert gate[0].param.group_dims and of(gate[0]).matrix_input(*gate) and kind_of(gate[0].param) == "nn"
     assert of(router[0]).matrix_input(*router) and kind_of(router[0].param) != "nn"
-    assert noncancellation.certificate([gate, router], level([gate, router]), d.scales, INIT) == INNOVATION
+    assert [noncancellation._fresh_transpose(*read, d.scales, INIT) for read in (gate, router)] == [True, False]
 
 
 def contributions(width: int, seeds, opposite: float | None = None) -> list:
@@ -494,9 +521,9 @@ def test_innovations_peaking_on_different_rays_certify_their_envelope(width, mon
     larger one is the one the derivation says."""
     sizes = {}
 
-    def spy(reads, found, scales, assumptions):
+    def spy(graph, reads, found, scales, assumptions):
         sizes.update({op.param.name: size for (op, _), size in zip(reads, found)})
-        return certify(reads, found, scales, assumptions)
+        return certify(graph, reads, found, scales, assumptions)
     certify, g = noncancellation.certificate, two_rays()
     monkeypatch.setattr(noncancellation, "certificate", spy)
     d = derive_for(g, ADAM, INIT)
