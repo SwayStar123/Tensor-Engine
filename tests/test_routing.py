@@ -2199,6 +2199,37 @@ def test_muon_router_change_exceeds_its_rises(normalize):
         assert (SUMMED_ROUTER_UPDATE in d.stated) == (not fires), optimizer
 
 
+def _fixed_k_growing_experts(optimizer):
+    """The router-only MoE block along experts (N grows, k = 2 fixed), at 16 positions per step (32 seeds): the
+    derivation, the routed change's check and the most its exponent, TOL, finite-size factors and margin allow."""
+    graph = moe_block("sqrt_softplus", shared_act="softplus", normalize=True)
+    graph.freeze("embed", "ln", "W_gate", "W_up", "W_down", "W_shared_up", "W_shared_down")
+    graph = graph.along({"experts": Fraction(1)}, axis="t")
+    base, seeds, ratios = {**MOE_BASE, "experts": 16}, 32, (1, 2, 4)
+    d, _, checks = _measured(graph, optimizer, "t", ratios, base, seeds=seeds, batch=1, seq=16)
+    routed = checks["delta", "routed"]
+    engine = float(held_reading(d).delta["routed"].get("t"))
+    return d, routed, engine + TOL + _rise(d, "t", base, 16) + _band(routed, seeds, ratios)
+
+
+@pytest.mark.xfail(strict=True, reason="route._split_below_bound / _update_stated: a fixed k is read as making the "
+                                       "flat router update's init reading a bound (`fixed-count router update`), but "
+                                       "with N growing Muon's routed change grows ~N^0.44 above it")
+def test_a_fixed_k_flat_router_update_is_bounded_as_experts_grow():
+    """Where the derivation states `fixed-count router update` (Muon, k fixed, N growing) the routed change lies
+    within its exponent plus TOL, its finite-size factors and the slope's margin."""
+    d, routed, ceiling = _fixed_k_growing_experts(MUON)
+    assert FIXED_COUNT_ROUTER_UPDATE in d.stated
+    assert routed.measured <= ceiling, (routed, ceiling)
+
+
+def test_a_fixed_k_summed_router_update_is_bounded_as_experts_grow():
+    """Control for the test above: the same design and measurement under Adam (`summed router update`) conforms."""
+    d, routed, ceiling = _fixed_k_growing_experts(ADAM)
+    assert SUMMED_ROUTER_UPDATE in d.stated
+    assert routed.measured <= ceiling, (routed, ceiling)
+
+
 # seeds giving every check of the Muon granularity run k se within the allowance (`validate.gate`'s power rule)
 MUON_GRANULARITY_SEEDS = powered_seeds(13)
 
