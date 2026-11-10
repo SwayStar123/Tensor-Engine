@@ -39,10 +39,15 @@ and init factors; with tanh, balanced Gaussian blocks and an aligned rank-one up
 updates; Gaussian sign ones are ≍ n/√min(P_*, m, n) w.p. ≥ 1 − 6e^(−min(m,n)/(128π²)), P_* ≤ P_eff (rank-one sign
 update: P_eff(e_p) = P, ||S||_R = n vs gain √n), so certified iff (E) t = O(P_*), t = O(m); independent (Rademacher)
 ones √n(1 + √(n/m))(1 + o_P(1)), within a constant iff n = O(m). Not necessary: with unchanged gates (linear φ) a 1/L
-update operator gives an O(1/L) change. Now: the assumption states the K/L hypothesis on one event; sufficient
-certificates in Lean (`grown_step_certificate`: first layer 1/(L√h), second 1/L; `grown_depth_certificate`); operator readings stated per
-structure, refuted gains reported as issues. Open: Bai–Yin and sign asymptotics, init factors and the gate term on a
-common event (needs width ≳ log L over independent layers), hyper_residual / depth_push's missing L⁻¹ check.
+update operator gives an O(1/L) change. A flat step whose own norm pins its entries (graft, unit RMS, relative,
+normalised sphere) carries its actual rank: at rank one its operator is √(r_counted) above the flat gain, so its
+counted rank is a premise (`full_rank_gradient` / `capped_rank_gradient`), read where counts are declared. Stated
+flat readings measured off: AdaMuon at step 2 with one use (∝ √N, against `sign_full_rank`) and SOAP at a full-rank
+batch (1.05 / 1.30 / 2.05 at n = 128 / 512 / 2048). Now: the assumption states the K/L hypothesis on one event;
+sufficient certificates in Lean (`grown_step_certificate`: first layer 1/(L√h), second 1/L;
+`grown_depth_certificate`); operator readings stated per structure, refuted gains reported as issues. Open: Bai–Yin
+and sign asymptotics, init factors and the gate term on a common event (needs width ≳ log L over independent
+layers), hyper_residual / depth_push's missing L⁻¹ check.
 
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 
