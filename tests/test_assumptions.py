@@ -1,12 +1,14 @@
 """Typed assumptions: strings are coerced to enums / fractions, unknown values raise, and every coerced field
 equals and serialises as the string it replaces."""
 from fractions import Fraction
+from pathlib import Path
 
 import pytest
 
 from tensor_engine import (Assumptions, Beta, BroadcastMean, Coherence, GradientScale, JointLaw, Mono, Propagation,
                            Structure, TrainingScale)
 from tensor_engine import rules
+from tensor_engine.assumptions import HEAD_AVERAGED_SCORES, SPREAD_ATTENTION, Stated
 from tensor_engine.solve import CHANNELS
 
 STRING_FIELDS = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence",
@@ -97,7 +99,6 @@ def test_training_scale_dominance():
 def test_stated_assumptions_are_named_and_empty_by_default():
     from dataclasses import fields
 
-    from tensor_engine.assumptions import Stated
     from tensor_engine.solve import Derivation
     s = Stated("spread_attention", "softmax weights spread over K_eff ~ K keys")
     assert (s.name, s.statement) == ("spread_attention", "softmax weights spread over K_eff ~ K keys")
@@ -117,3 +118,73 @@ def test_propagation_shares_default_to_the_whole_change_built():
     assert Propagation((("a", Mono()), ("a", None))).share("a") is None            # the last entry of a use wins
     with pytest.raises(ValueError):
         Assumptions(propagation="independent")
+
+
+def _inventory_stateds():
+    """Every `Stated` held by a module constant, and those the small grid derivations and their rules state."""
+    import importlib
+    import pkgutil
+
+    import tensor_engine
+    from tensor_engine import derive_for, parameterize
+    from tests.derivation_grid import ASSUMPTIONS, GRAPHS, OPTIMIZERS
+
+    found = [value for info in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine.")
+             if not info.name.startswith("tensor_engine.claims")
+             for value in vars(importlib.import_module(info.name)).values() if isinstance(value, Stated)]
+    for graph in ("mlp2_relu", "attn_plain"):
+        for optimizer in OPTIMIZERS.values():
+            d = derive_for(GRAPHS[graph](), optimizer, ASSUMPTIONS["default"])
+            found += d.stated
+            found += (s for rule in parameterize(d, optimizer).values() for s in rule.assumes)
+    return list(dict.fromkeys(found))
+
+
+def test_stated_evidence_names_registered_claims_and_validate_checks():
+    import inspect
+
+    from tensor_engine import validate
+    from tensor_engine.claims import CLAIMS
+
+    stateds = _inventory_stateds()
+    assert stateds
+    for s in stateds:
+        assert set(s.proved) <= CLAIMS.keys(), s.name
+        assert not s.check or inspect.getmodule(getattr(validate, s.check, None)) is validate, s.name
+        assert not (s.irreducible and (s.proved or s.check)), s.name
+
+
+@pytest.mark.parametrize("evidence", [{"proved": ("a",)}, {"check": "conformance"}])
+def test_an_irreducible_assumption_is_neither_proved_nor_checked(evidence):
+    with pytest.raises(ValueError, match="irreducible"):
+        Stated("s", "statement", irreducible="a fact about the data", **evidence)
+
+
+FINDINGS_LOG = Path(__file__).resolve().parents[1] / "docs" / "findings_log.md"
+# P42 open §1 (pro_answers_open/P42.md): the hypotheses and quantifiers of the sharp first-step threshold
+SPREAD_THRESHOLD_SCOPE = ("beta > 0", "T = 1", "uniformly over realizable normalised Grams", "|l'(0)| <= 1",
+                          "a common Lipschitz constant L on l'", "the boundary excluded", "not for each model",
+                          "beta <= 0 is not covered")
+# P43 (pro_answers_compare/P43.md 4, 8; pro_answers_open/P43.md 1, 4): the smallest weight's regimes and scope
+SMALLEST_WEIGHT_REGIMES = ("at init, H^(-beta_p + o_P(1))", "(p + 1)^-1 exp(-O_P(ln^k_t H))",
+                           "Theta_P(ln^3 H) at t = 1", "Theta_P(ln^5 H) at t = 2", "fixed positions S, d and T",
+                           "frozen tokens", "canonical-rate SGD")
+
+
+def _findings_entry(title_start):
+    entries = [entry for entry in FINDINGS_LOG.read_text(encoding="utf-8").split("\n## ") if entry.startswith(title_start)]
+    assert len(entries) == 1, title_start
+    return " ".join(entries[0].split())
+
+
+@pytest.mark.parametrize("stated, entry, scope", [
+    (SPREAD_ATTENTION, "2026-11-10 — Spread attention's derivative", SPREAD_THRESHOLD_SCOPE),
+    (HEAD_AVERAGED_SCORES, "2026-11-10 — Uniform head scores are refuted", SMALLEST_WEIGHT_REGIMES)])
+def test_p42_p43_results_keep_their_source_scope(stated, entry, scope):
+    """The assumption and its findings entry name each hypothesis and regime of the source result they quote.
+
+    It guards against dropped hypotheses, not wrong values, which the source-anchored lists and the review cover."""
+    text = " ".join(stated.statement.split())
+    found = _findings_entry(entry)
+    assert [s for s in scope if s not in text] == []
+    assert [s for s in scope if s not in found] == []

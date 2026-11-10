@@ -1,0 +1,275 @@
+"""P42 (pro_answers_compare/P42.md, pro_answers_open/P42.md) against the engine's softmax readings.
+
+  * `test_step2_formula_is_the_shipped_training`: two executed SGD steps (`GraphModel`, `EngineOptimizer`, the engine's
+    lr rules) on the attention graph give the scores of the formula `_step2_scores`, for equicorrelated tokens, linear and
+    squared losses.
+  * `test_score_rate_depends_on_loss_and_gram`: at the derived keys rate, linear and squared losses grow differently.
+  * `test_non_attention_softmax_states_the_rate`: a growing-count softmax over per-position logits states it too.
+  * `test_rate_needs_trained_logits`: it is stated only where a trained parameter's gradient reaches the logits.
+  * `test_pool_states_the_rate`, `test_feature_softmax_states_the_rate`, `test_sink_softmax_states_the_rate_through_its_sink`,
+    `test_depth_read_states_the_rate`, `test_sinkhorn_states_the_rate_over_a_growing_count`: so do pooling over a growing
+    block, a feature softmax, a sink softmax (trained sink only), a depth read and Sinkhorn (not at a fixed count).
+  * `test_gaussian_scores_spread_without_c_over_keys`: Gaussian scores keep K_eff ~ keys while keys p_max grows.
+  * `test_derivative_needs_noncancellation`: the executed backward's two-sided bound and its counterexamples.
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pytest
+import torch
+
+from experiments.attn_step2 import closed_form
+from tensor_engine import SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine.assumptions import KEY_COUNT_SCORE_RATE
+from tensor_engine.model_zoo import models as M
+from tensor_engine.primitives.depth_read import attnres_graph
+from tensor_engine.primitives.softmax import softmax
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
+from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
+from tensor_engine.validate import _ratios_of
+from tests.test_claims_attention_limit import _engine_graph
+
+RHO = 0.5           # equicorrelation C = (1 - rho) I + rho 11^T
+D64 = torch.float64
+SQUARED, LINEAR = (lambda f: (f - 1) ** 2 / 2), (lambda f: -f)
+
+
+def _step2_scores(gram: np.ndarray, a: float, dloss) -> np.ndarray:
+    """Limit scores after two SGD steps, sum loss with coefficient ``a`` on every weight (P42 F1; `closed_form` takes
+    orthonormal tokens and squared targets only):
+    w = C U^T e, e_p = l_p'(0); D_pq = -3a l_p'(-3a (U w)_p) U_pq (w_q - (U w)_p); s = -2a C D C."""
+    size = len(gram)
+    window = np.tril(np.ones((size, size))) / np.arange(1, size + 1)[:, None]
+    w = gram @ (window.T @ dloss(np.zeros(size)))
+    uw = window @ w
+    d = -3 * a * dloss(-3 * a * uw)[:, None] * window * (w[None, :] - uw[:, None])
+    return -2 * a * gram @ d @ gram
+
+
+def _dloss(loss) -> callable:
+    def derivative(f: np.ndarray) -> np.ndarray:
+        x = torch.tensor(f, dtype=D64, requires_grad=True)
+        return torch.autograd.grad(loss(x).sum(), x)[0].numpy()
+    return derivative
+
+
+def _seq_exponent(rules, readout: str) -> float:
+    """The seq exponent of the one lr that every attention weight shares (P42 trains all of them at one lr)."""
+    along = {dict(rules[name].lr.powers).get("seq", 0) for name in ("W_q", "W_k", "W_v", "W_o", readout)}
+    assert len(along) == 1
+    return float(along.pop())
+
+
+def _executed_scores(gram: np.ndarray, loss, width: int, seed: int) -> np.ndarray:
+    """Scores after two executed SGD steps on sum_p loss(f_p) at the engine's lr rules (base lr 1, so a = S^e): the
+    shipped `GraphModel` on the attention graph with frozen tokens of Gram ``gram``, stepped by `EngineOptimizer`."""
+    size = len(gram)
+    graph = _engine_graph()
+    derivation = derive_for(graph, SGD)
+    shape = Shape({"d_in": size, "d_model": 1, "head_dim": 1, "heads": 1, "out": 1}, _ratios_of({"width": width, "seq": size}), {})
+    torch.default_generator.manual_seed(seed)
+    model = GraphModel(graph, derivation, parameterize(derivation, SGD), shape).double()
+    model.params["U__0"].requires_grad_(False)                       # frozen token representations
+    tokens = {"tokens": torch.tensor(np.linalg.cholesky(gram))[None]}
+    optimizer = EngineOptimizer(param_groups(model, 1.0, optimizer=SGD, base_betas=DEFAULT_BETAS))
+    for _ in range(2):
+        optimizer.zero_grad()
+        (f,), _ = model(None, inputs=tokens)
+        loss(f[0, :, 0]).sum().backward()
+        optimizer.step()
+    with torch.no_grad():
+        _, recorded = model(None, record=True, inputs=tokens)
+    return recorded["scores"][0][0, :, :, 0].numpy()
+
+
+def _mean_square(scores: np.ndarray) -> float:
+    """(1/S^2) sum_{q <= p} s_pq^2."""
+    return float((np.tril(scores) ** 2).sum() / len(scores) ** 2)
+
+
+def test_step2_formula_is_the_shipped_training():
+    """Over seeds, the executed scores (entries q <= p) agree with the formula's limit within SE standard errors of the
+    seed mean, for the two losses of the rate counterexample, entry by entry and in the per-seed slope of the measured
+    on the predicted scores (it pools the entries, so it resolves a rescaled update the entry bands do not). Width 1024
+    leaves an O(1/width) shift, far below the seed spread; a t_23 tail beyond 5 has probability 5e-5 per check."""
+    size, width, seeds, se = 4, 1024, 24, 5
+    gram = (1 - RHO) * np.eye(size) + RHO
+    a = size ** _seq_exponent(parameterize(derive_for(_engine_graph(), SGD), SGD), "readout")
+    for loss in (SQUARED, LINEAR):
+        predicted = np.tril(_step2_scores(gram, a, _dloss(loss)))
+        measured = np.stack([np.tril(_executed_scores(gram, loss, width, seed)) for seed in range(seeds)])
+        error = measured.std(0, ddof=1) / math.sqrt(seeds)
+        assert (np.abs(measured.mean(0) - predicted) < se * np.maximum(error, 1e-12)).all()
+        slopes = (measured * predicted).sum((1, 2)) / (predicted ** 2).sum()
+        assert abs(slopes.mean() - 1) < se * slopes.std(ddof=1) / math.sqrt(seeds), slopes.mean()
+
+
+def test_score_rate_depends_on_loss_and_gram():
+    y = np.random.default_rng(0).uniform(-1, 1, 6)
+    assert np.allclose(_step2_scores(np.eye(6), 0.7, lambda f: f - y), closed_form(0.7, y)["score2"], atol=1e-12)
+
+    d = derive_for(M.attention_block(), SGD)
+    rules = parameterize(d, SGD)
+    # P42's network trains every weight at one lr; the engine's sum-loss rule is it at fixed keys
+    # (tests/test_claims_attention_limit.py::test_program_is_sgd)
+    e = _seq_exponent(rules, "unembed")   # a = S^e; P42's beta (averaged loss) is 1 + e
+    c = 1 - RHO
+    squared = (lambda f: f - 1, 6 * (1 + e) - 4, 2511 / 4 * RHO ** 4 * c ** 4)       # (l', growth, limit)
+    linear = (lambda f: -np.ones_like(f), 4 * e, 31 / 16 * (6 * RHO * c ** 2) ** 2)
+    for dloss, growth, limit in (squared, linear):
+        gaps = []
+        for size in (256, 512, 1024, 2048):
+            gram = (1 - RHO) * np.eye(size) + RHO
+            gaps.append(abs(_mean_square(_step2_scores(gram, size ** e, dloss)) / size ** growth / limit - 1))
+        assert all(b < a for a, b in zip(gaps, gaps[1:])), gaps        # converges to the limit at this growth
+    # no exponent keeps both Theta(1) (squared: e = -1/3, linear: e = 0), so the derived one is stated
+    assert KEY_COUNT_SCORE_RATE in d.stated
+    assert KEY_COUNT_SCORE_RATE not in derive_for(M.transformer(), SGD).stated       # fixed keys
+
+
+def test_non_attention_softmax_states_the_rate():
+    g = Graph(seq=Mono.of(seq=1))
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    weights = g.softmax(g.linear(h, heads, "W_score"), "probs")            # trained per-key logits, no q . k
+    pooled = g.attend(weights, g.linear(h, (heads, head_dim), "W_v"), "pool")
+    g.loss(g.linear(g.reshape(pooled, (d,), "merge"), vocab, "unembed"))
+    assert KEY_COUNT_SCORE_RATE in derive_for(g, SGD).stated
+
+
+def _expected_max(keys: int) -> float:
+    """E max of ``keys`` standard normals (quadrature of x k phi(x) Phi(x)^(k-1))."""
+    x = torch.linspace(-8, 12, 200_001, dtype=torch.float64)
+    density = keys * torch.exp(-x ** 2 / 2) / math.sqrt(2 * math.pi) * torch.special.ndtr(x) ** (keys - 1)
+    return torch.trapezoid(x * density, x).item()
+
+
+def _finite_key_bias(keys: int, sigma: float) -> tuple[float, float]:
+    """Exact O(1/k) delta-method expectation biases of K_eff / k = (mean w)^2 / mean(w^2) and of -log(mean w),
+    w = e^(sigma Z), from the lognormal moments mu_m = E w^m = e^(m^2 sigma^2 / 2); the neglected remainder is the
+    third-order delta-method terms, O(k^-2)."""
+    m1, m2, m3, m4 = (math.exp(m * m * sigma ** 2 / 2) for m in (1, 2, 3, 4))
+    k_eff = ((m2 - m1 ** 2) / m2 - 2 * m1 * (m3 - m1 * m2) / m2 ** 2 + m1 ** 2 * (m4 - m2 ** 2) / m2 ** 3) / keys
+    return k_eff, (m2 - m1 ** 2) / (2 * m1 ** 2 * keys)
+
+
+def test_gaussian_scores_spread_without_c_over_keys():
+    """Per draw: K_eff / k -> e^(-sigma^2) and log(k p_max) = sigma max_k Z - sigma^2 / 2 + (log-normaliser fluctuation,
+    O_P(k^-1/2) per draw). The mean over draws has a shift from the limit, the O(1/k) expectation bias of
+    `_finite_key_bias` (remainder O(k^-2)). Each mean is checked within 4 standard errors (sample sd / sqrt(draws), which
+    covers the fluctuation) of its limit plus that shift, and log(k p_max) grows without bound."""
+    gen, draws = torch.Generator().manual_seed(0), 128
+    sigma = math.sqrt(1 - RHO)
+    logs = []
+    for power in (8, 12, 16):
+        keys = 2 ** power
+        scores = (math.sqrt(RHO) * torch.randn(draws, 1, 1, generator=gen, dtype=torch.float64)
+                  + sigma * torch.randn(draws, 1, keys, generator=gen, dtype=torch.float64))
+        p = softmax(scores, "none")[:, 0]
+        bias = _finite_key_bias(keys, sigma)
+        for values, expected, shift in ((1 / p.square().sum(-1) / keys, math.exp(-sigma ** 2), bias[0]),
+                                        (torch.log(keys * p.max(-1).values),
+                                         sigma * _expected_max(keys) - sigma ** 2 / 2, bias[1])):
+            error = values.std().item() / math.sqrt(draws)
+            assert abs(values.mean().item() - expected - shift) < 4 * error, (keys, values.mean().item(), expected, error)
+        logs.append(torch.log(keys * p.max(-1).values))
+    for low, high in zip(logs, logs[1:]):
+        error = math.sqrt((low.var() + high.var()).item() / draws)
+        assert high.mean().item() - low.mean().item() > 4 * error         # keys p_max grows: no C / keys
+
+
+def _vjp(scores: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+    """J v for the executed softmax over one row of keys (J symmetric: the backward is the Jacobian product)."""
+    s = scores.clone().view(1, 1, -1).requires_grad_(True)
+    (softmax(s, "none")[0, 0] @ v).backward()
+    return s.grad.view(-1)
+
+
+def test_derivative_needs_noncancellation():
+    keys, gen = 64, torch.Generator().manual_seed(0)
+    scores = torch.rand(keys, generator=gen, dtype=torch.float64)          # range 1: weights in [e^-1/k, e/k]
+    p = softmax(scores.view(1, 1, -1), "none").view(-1)
+    a, b = keys * p.min().item(), keys * p.max().item()
+    for _ in range(20):
+        v = torch.randn(keys, generator=gen, dtype=torch.float64)
+        ratio = _vjp(scores, v).norm().item() / (v - v.mean()).norm().item() * keys
+        assert a - 1e-12 <= ratio <= b + 1e-12
+    assert _vjp(torch.zeros(keys, dtype=torch.float64), torch.ones(keys, dtype=torch.float64)).abs().max() < 1e-15
+    m = keys // 2
+    for delta in (0.25, 1e-2, 1e-4):
+        scores = torch.tensor([math.log(1 - delta)] * m + [math.log(delta)] * m, dtype=torch.float64)
+        p = softmax(scores.view(1, 1, -1), "none").view(-1)
+        assert p.max() <= 2 / keys and 1 / p.square().sum() >= keys / 2
+        v = torch.tensor([1.0] * m + [-1.0] * m, dtype=torch.float64)
+        ratio = _vjp(scores, v).norm().item() / (v.norm().item() / keys)
+        assert abs(ratio - 4 * delta * (1 - delta)) < 1e-12
+
+
+def _keys_softmax(logits: str):
+    """A growing-key softmax pooling trained values; its logits trained, data, a frozen map of data, or trained behind
+    a stop_gradient."""
+    g = Graph(seq=Mono.of(seq=1))
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    source = g.input("raw", vocab) if logits == "frozen" else h
+    scores = g.input("scores", heads, encoding="dense") if logits == "data" else g.linear(source, heads, "W_score")
+    if logits == "cut":
+        scores = g.stop_gradient(scores, "detached")
+    pooled = g.attend(g.softmax(scores, "probs"), g.linear(h, (heads, head_dim), "W_v"), "pool")
+    g.loss(g.linear(g.reshape(pooled, (d,), "merge"), vocab, "unembed"))
+    if logits == "frozen":
+        g.freeze("W_score")
+    return g
+
+
+@pytest.mark.parametrize("logits, stated", [("trained", True), ("data", False), ("frozen", False), ("cut", False)])
+def test_rate_needs_trained_logits(logits, stated):
+    assert (KEY_COUNT_SCORE_RATE in derive_for(_keys_softmax(logits), SGD).stated) is stated
+
+
+def test_pool_states_the_rate():
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    block = g.dim("block", compression=1)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    pooled = g.pool(g.linear(x, d, "W_v"), g.linear(x, d, "W_z"), block, "pooled", bias=False)
+    g.loss(g.linear(pooled, vocab, "W_out"))
+    assert KEY_COUNT_SCORE_RATE in derive_for(g, SGD).stated
+
+
+def test_feature_softmax_states_the_rate():
+    g = Graph()
+    vocab, d, experts = g.dim("vocab"), g.dim("d", width=1), g.dim("experts", base_size=4, experts=1)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    g.loss(g.linear(g.feature_softmax(g.linear(x, experts, "W_router"), experts, "p"), vocab, "W_out"))
+    assert KEY_COUNT_SCORE_RATE in derive_for(g, SGD).stated
+
+
+def test_sink_softmax_states_the_rate_through_its_sink():
+    """Data-only scores: the trained sink logit is the one trained logit, over the growing keys."""
+    g = Graph(seq=Mono.of(seq=1))
+    heads = g.dim("heads", width=1)
+    g.loss(g.sink_softmax(g.input("scores", heads, encoding="dense"), "probs"))
+    assert KEY_COUNT_SCORE_RATE in derive_for(g, SGD).stated
+
+
+def test_depth_read_states_the_rate():
+    """The trained query reads the growing stack: every input is a source of its logits."""
+    assert KEY_COUNT_SCORE_RATE in derive_for(attnres_graph(layers=1), SGD).stated
+
+
+def _sinkhorn_graph(count: dict[str, int]):
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", **count)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    g.loss(g.sinkhorn(g.linear(x, (n, n), "W_res"), n, n, "B"))
+    return g
+
+
+@pytest.mark.parametrize("count, stated", [({"width": 1}, True), ({}, False)])
+def test_sinkhorn_states_the_rate_over_a_growing_count(count, stated):
+    assert (KEY_COUNT_SCORE_RATE in derive_for(_sinkhorn_graph(count), SGD).stated) is stated
