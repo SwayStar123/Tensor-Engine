@@ -14,8 +14,8 @@ from ..rulelang import Flag, Var, linear_reduction
 from ..rulelang import semantics
 from ..tp.claim_bridge import sum_power
 from .base import (NONNEGATIVE, POSITION_WISE, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums, Tail,
-                   ZeroSum, bounded, derived_factor, independent_along, passes, rescaled, restricted, scaled_tail,
-                   feature_axis)
+                   ZeroSum, bounded, derived_factor, from_end, independent_along, passes, rescaled, restricted,
+                   scaled_tail, feature_axis)
 
 
 ALIGNED_CHANGES = Stated(
@@ -33,13 +33,19 @@ FIXED_SUM_READ = Stated(
     "full-size.")
 
 
+def reduced(op) -> frozenset[int]:
+    """The executed axes it sums (`from_end`; the builder requires the input's recorded layout)."""
+    return from_end(op.attrs["reduce_axes"], len(op.inputs[0].physical_layout))
+
+
 def fixed_values(op) -> list[float]:
-    """The sums its input's producer fixes (`Primitive.fixed_sums`) over axis sets the reduction sums over whole: its
-    output is constant."""
+    """The sums its input's producer fixes (`Primitive.fixed_sums`) over executed axis sets the reduction sums over
+    whole: its output is constant."""
     from . import of
     producer = op.inputs[0].producer
-    over = {dim.name for dim in op.attrs["over"]}
-    return [] if producer is None else [v for axes, v in of(producer).fixed_sums(producer).items() if axes <= over]
+    if producer is None:
+        return []
+    return [v for axes, v in of(producer).fixed_sums(producer).items() if axes <= reduced(op)]
 
 
 def reduction_sum(op, d, size, assumes: tuple[Stated, ...]) -> Accumulation:
@@ -196,10 +202,8 @@ class FeatureReduce(Primitive):
         return Dependence(along=tuple((0, dim) for dim in op.attrs["over"]))     # `predict`'s CLT sum
 
     def invariance(self, op, out, copies):
-        # a change summing to 0 over the reduced dims leaves every output entry unchanged
-        dims, over = op.inputs[0].dims, op.attrs["over"]
-        once = all(dims.count(d) == 1 for d in over)
-        return [passes(out) | ({ZeroSum(frozenset(d.name for d in over))} if once else set())]
+        # a change summing to 0 over the executed reduced axes leaves every output entry unchanged
+        return [passes(out) | {ZeroSum(reduced(op))}]
 
     def stated(self, op, assumptions=None):
         return super().stated(op, assumptions) + ((FIXED_SUM_READ,) if fixed_values(op) else ())

@@ -168,9 +168,10 @@ class Sinkhorn(Primitive):
     claims = rule_set.claims() + ("SINKHORN_COLUMN_SENSITIVITY",)     # the copy rule reads its fact
 
     def fixed_sums(self, op):
-        # the final column step makes the sums over the row axis s / (s + eps): exactly one only for eps = 0
+        # the final column step makes the sums over the executed second-to-last axis s / (s + eps): exactly one only
+        # for eps = 0
         exact = "eps_zero_column_sums_one" in SINKHORN_EXECUTED.facts
-        return {frozenset({op.attrs["rows"].name}): 1.0} if op.attrs["eps"] == 0 and exact else {}
+        return {frozenset({-2}): 1.0} if op.attrs["eps"] == 0 and exact else {}
 
     def mixing_bound(self, op, source, composition_depth=None):
         if source != op.attrs["rows"].name:

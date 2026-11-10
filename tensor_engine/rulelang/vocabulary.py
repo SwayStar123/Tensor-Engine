@@ -116,14 +116,14 @@ def _gradient_coherence(env):
 
 
 def fixes_sums(op, index: int, attr: str) -> bool:
-    """Whether input ``index``'s producer fixes its sums over the dim the op records in ``attr`` exactly
-    (`Primitive.fixed_sums`); false if the op records none."""
+    """Whether input ``index``'s producer fixes its sums exactly (`Primitive.fixed_sums`) over the executed axis where
+    the op reads the dim it records in ``attr``: the op executes the input's dims at its trailing axes
+    (`lipschitz.trailing`), the first holding that dim; false if the op records none."""
     from ..primitives import of
-    axis = op.attrs.get(attr)
-    if axis is None:
+    axis, x = op.attrs.get(attr), op.inputs[index]
+    if axis is None or axis not in x.dims or x.producer is None:
         return False
-    producer = op.inputs[index].producer
-    return producer is not None and frozenset({axis.name}) in of(producer).fixed_sums(producer)
+    return frozenset({x.dims.index(axis) - len(x.dims)}) in of(x.producer).fixed_sums(x.producer)
 
 
 def _feature_size(env, index):

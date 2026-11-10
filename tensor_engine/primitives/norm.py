@@ -18,8 +18,8 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from .base import (PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap, Primitive, Sums,
-                   backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
-                   rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
+                   backward_sum, constant_start, from_end, gradient_formed, mapped_parameter, passes,
+                   refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
 
 
 def _per_statistic(op, t, reduce):
@@ -262,11 +262,14 @@ class Norm(Primitive):
         return z[0]
 
     def fixed_sums(self, op):
-        # a layer norm without a gain centres its one statistic over its trailing dims: their entries sum to exactly 0
-        over, dims = op.attrs["over"], op.inputs[0].dims
-        centred = (op.attrs.get("norm_kind", "rms") == "layer" and op.param is None and over.axes is None
-                   and over.groups == 1 and all(dims.count(d) == 1 for d in over.extents))
-        return {frozenset(d.name for d in over.extents): 0.0} if centred else {}
+        # a layer norm without a gain centres its statistic over the axes it executes: their entries sum to exactly 0
+        over, layout = op.attrs["over"], op.output.physical_layout
+        if op.attrs.get("norm_kind", "rms") != "layer" or op.param is not None or over.groups != 1:
+            return {}
+        if over.axes is None:                       # the trailing axes, at any rank
+            return {frozenset(range(-len(over.extents), 0)): 0.0}
+        # explicit axes are absolute: counted from the end only at the recorded rank
+        return {} if layout is None else {from_end(over.axes, len(layout)): 0.0}
 
     def unit_l2_over(self, op):
         over = op.attrs["over"]

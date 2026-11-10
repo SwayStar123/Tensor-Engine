@@ -366,8 +366,7 @@ def test_sinkhorn_exact_and_finite_residuals_match_theory():
 
     for eps, fixed in ((0.0, True), (1e-6, False)):
         sinkhorn_op = next(op for op in multi_stream(eps=eps).ops if op.kind == "sinkhorn")
-        rows = frozenset({sinkhorn_op.attrs["rows"].name})
-        assert Sinkhorn().fixed_sums(sinkhorn_op) == ({rows: 1.0} if fixed else {})
+        assert Sinkhorn().fixed_sums(sinkhorn_op) == ({frozenset({-2}): 1.0} if fixed else {})     # the rows' axis
 
 
 def test_positive_epsilon_sinkhorn_has_no_fixed_sum_derivative():
