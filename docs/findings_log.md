@@ -10,7 +10,9 @@ for a moment-free pseudo-Lipschitz program whose classes all grow. Every graph f
 input is a moment read whose gradient feeds back (ratio 0), a growing one has no gradient the IR gives. So random
 backward independence stays stated on all 195 models (1867 uses), as do the trained reading (P48 §6.4, 2/5) and the
 radial share (P51 Theorem 1B unformalised). P51's tied embedding/unembedding (T, Tᵀ, T, Tᵀ: ratios 5/2, 14/5 above the
-ordered end 2) and P39's alternation (2/terms) are executed controls (`tests/test_backward_chronology.py`).
+ordered end 2) and P39's alternation (2/terms) are executed controls (`tests/test_backward_chronology.py`). The
+blocker is the limit theorem's class, not the reading: P51 Theorem 1A (§1.1: inputs are "measurable functions of earlier
+observed outputs", moments allowed) covers the loss end and norms at finite width, and is the route (todo "Fewer assumptions").
 
 ## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
 

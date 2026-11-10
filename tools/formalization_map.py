@@ -689,7 +689,6 @@ RESEARCH_AREA_REASONS = {
     "ProgramsAS": "almost-sure forms of the Tensor Programs limits, not a shipped rule",
     "AdamNet": "Tensor Programs limits of Adam-trained networks (generic IR), not a shipped rule",
     "TransformerAdam": "the pre-norm transformer's limit and feature learning at the engine's exponents, not a shipped rule",
-    "Positivity": "nondegeneracy research, not an exponent computation",
     "PositionPairing": "first-step pairing research for gradients summed over positions; not yet consumed by the certificates (P0.3)",
     "ShiftExp": "coefficient-certificate expectation lemmas; certificate-to-runtime attribution is tracked in P0.8.4(c)",
     "Pairing": "update-pairing research, not a shipped rule",
@@ -736,9 +735,6 @@ RESEARCH_AREA_REASONS = {
     "StreamTransport": ("generic normalised-stream transport lemmas behind the stated hypothesis "
                         "NORMALIZED_STREAM_TRANSPORT, not a shipped rule"),
     "CLT": "Gaussian limits of network statistics (central limit theorems), not a shipped rule",
-    "ActLower": ("activation nondegeneracy lower bounds; the pairing identities feed the abstract-interpretation act "
-                 "moments (`AbsInt.Kinds.Act`), but each claim's scaling reading (via `ActLower.sym_scaling`) is used by "
-                 "no engine root, so no claim is credited; not a shipped rule"),
     "TransposeBounds": ("the P39 transposed-use and radial-share bounds (Hilbert-space cores, and the ordered sandwich "
                         "for the engine's limit row map) behind the stated random backward independence and bounded "
                         "radial share, not a shipped rule"),

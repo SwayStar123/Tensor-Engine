@@ -108,10 +108,13 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   logits is strictly positive without one (no such floor kind): Mixtral and Qwen3-MoE state it again.
   The act backward lower bounds pair phi'(z) with phi'(-z) on a Gaussian, but no input-law reading is stated for them
   (`positivity.READINGS` lists forward keys only): pre-existing, found in review.
-  Random backward independence (task 121), open: no graph meets `transpose_sandwich_limit` (moment-free, all classes
-  growing); needed: moment feedback with deterministic limits, the fixed-size ends, a per-source chronology guard
-  (aliases, ties, copies one source). Depth (P51 Theorem 1A): Lemma 2, Lemma 3 and the union bound around
-  `transpose_event_core`. The trained reading and the norm's bounded radial share stay stated.
+  Random backward independence (task 121), open: the route is P51 Theorem 1A, a realized-input band whose inputs may be
+  any measurable function of earlier outputs (moments, norms, the loss gradient), not the moment-free
+  `transpose_sandwich_limit`. Missing: Lean Lemma 2 (adaptive conditioning: representation and independence of S_w,
+  on `Programs.GenX.resampleGen_law`; rectangular by cropping), Lemma 3 (chi-square tails, 1/4-net) and the union bound
+  around `transpose_event_core`; a compile of a graph's init forward + reverse pass into that program; the per-use
+  audit (Gaussian law, one source per original, forward-before-transpose acyclic, rank caps, (1+rho*)(cap + log
+  sources) = o(n)). The trained reading and the norm's bounded radial share (Theorem 1B) stay stated.
   The norm backward's attainment is gated by gradient parity (sign-symmetric flip sources, a growing statistic, the
   stated `deterministic loss gradient at init`); the coefficient certificate and first-step constant still read an
   uncorrelated gradient.
