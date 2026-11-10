@@ -1,10 +1,13 @@
 """P39 (`claims.transpose_bounds`) on the executed ops at init (`torch_ops.linear`, `torch_ops.norm`, autograd): the
 ordered sandwich's upper end, a transposed use cancelled below its CLT size once its matrix's uses are out of order,
 and the radial share of a norm's output gradient at the product bound or, for a backward not built from the output,
-vanishing. The ordered sandwich and the vanishing share use their exact finite-width laws (chi-square, a bounded share);
-the other limits are checked within five standard errors over independent draws. Where a replaced statement predicted
-otherwise, that prediction lies outside the band."""
+vanishing. Every band is derived at the test's width: the ordered sandwich from its chi-square law, the vanishing share
+by Bernstein from an exact bound on its mean, the others by Chebyshev from exact finite-width moments (Wick's formula).
+Where a replaced statement predicted otherwise, that prediction lies outside the band."""
+import functools
+import itertools
 import math
+from fractions import Fraction
 
 import pytest
 import torch
@@ -14,7 +17,9 @@ from tensor_engine.claims import (RADIAL_SHARE_BOUND, RMS_NORM_BACKWARD_LOWER_IN
                                   TRANSPOSE_UNORDERED)
 
 TRIALS, WIDTH, EPS = 32, 512, 1e-12
-TAIL = 20.0         # each exact band below fails with probability at most 2 e^-TAIL ~ 4e-9 on a correct op
+DRAWS = 4 * TRIALS  # the bounded and Chebyshev bands' draws
+TAIL = 20.0         # the chi-square and Bernstein bands fail with probability at most 2 e^-TAIL ~ 4e-9 on a correct op
+CHEBYSHEV = 1e-3    # each Chebyshev band's false-failure probability (no higher moment is computed)
 
 
 def _chi2_band(dof: int) -> tuple[float, float]:
@@ -22,14 +27,98 @@ def _chi2_band(dof: int) -> tuple[float, float]:
     return dof - 2 * math.sqrt(dof * TAIL), dof + 2 * math.sqrt(dof * TAIL) + 2 * TAIL
 
 
-def _within(samples: list[float], limit: float, refuted: float | None = None) -> None:
-    """The mean of ``samples`` lies within five standard errors of ``limit`` and, if given, more than five beyond
-    ``refuted`` on the limit's side (the replaced statement's bound)."""
-    values = torch.tensor(samples, dtype=torch.float64)
-    mean, error = values.mean().item(), 5 * values.std().item() / math.sqrt(len(samples))
-    assert abs(mean - limit) < error, (mean, limit, error)
-    if refuted is not None:
-        assert (mean - refuted) * (limit - refuted) > 0 and abs(mean - refuted) > error, (mean, refuted, error)
+# ----- exact moments over independent standard Gaussian n x n matrices (Wick's formula) -----------------------------
+# A scalar is a list of terms (coefficient, power of n, chains); a chain ((name, transposed), ...) is the (1, 1) entry
+# of the product of those matrices, e_1 standing for any unit vector independent of them (their laws are rotation
+# invariant). A vector is a list of (coefficient, power of n, word), meaning (the word's product) e_1.
+
+def _matchings(items: tuple) -> list[tuple]:
+    if not items:
+        return [()]
+    first, rest = items[0], items[1:]
+    return [((first, rest[i]),) + m for i in range(len(rest)) for m in _matchings(rest[:i] + rest[i + 1:])]
+
+
+@functools.cache
+def _wick(chains: tuple) -> dict[int, int]:
+    """E of a product of chains as {power of n: pairings}: paired entries share both indices, each free index class
+    sums over n values (the class of the fixed index 1 over one)."""
+    entries, nodes = {}, 1
+    for chain in chains:
+        previous = 0
+        for position, (name, transposed) in enumerate(chain):
+            following, nodes = (0, nodes) if position == len(chain) - 1 else (nodes, nodes + 1)
+            entries.setdefault(name, []).append((following, previous) if transposed else (previous, following))
+            previous = following
+    if any(len(group) % 2 for group in entries.values()):
+        return {}
+    counts = {}
+    for choice in itertools.product(*(_matchings(tuple(group)) for group in entries.values())):
+        parent = list(range(nodes))
+
+        def find(i):
+            while parent[i] != i:
+                i = parent[i]
+            return i
+        for (r1, c1), (r2, c2) in itertools.chain.from_iterable(choice):
+            parent[find(r1)], parent[find(c1)] = find(r2), find(c2)
+        classes = len({find(i) for i in range(nodes)}) - 1
+        counts[classes] = counts.get(classes, 0) + 1
+    return counts
+
+
+def _transposed(word: tuple) -> tuple:
+    return tuple((name, not t) for name, t in reversed(word))
+
+
+def _apply(word: tuple, power: int, vector: list) -> list:
+    return [(c, p + power, word + w) for c, p, w in vector]
+
+
+def _inner(u: list, v: list) -> list:
+    return [(a * b, p + q, (_transposed(w1) + w2,)) for a, p, w1 in u for b, q, w2 in v]
+
+
+def _times(x: list, y: list) -> list:
+    return [(a * b, p + q, tuple(sorted(c1 + c2))) for a, p, c1 in x for b, q, c2 in y]
+
+
+def _combo(*parts) -> list:
+    return [(Fraction(k) * c, p, w) for k, terms in parts for c, p, w in terms]
+
+
+def _expect(x: list) -> dict[int, Fraction]:
+    """E x as a Laurent polynomial in n: {power: coefficient}."""
+    out = {}
+    for c, p, chains in x:
+        for k, count in _wick(chains).items():
+            out[p + k] = out.get(p + k, 0) + c * count
+    return out
+
+
+def _at(poly: dict[int, Fraction]) -> Fraction:
+    return sum((c * Fraction(WIDTH) ** p for p, c in poly.items()), Fraction(0))
+
+
+def _limit(poly: dict[int, Fraction]) -> Fraction:
+    assert max(poly) <= 0, poly
+    return poly.get(0, Fraction(0))
+
+
+def _contrast(x: list, y: list, observed: list[tuple[float, float]], limit: Fraction, refuted: Fraction) -> None:
+    """Z = X - s Y over the draws ``observed`` (X, Y): at s = ``limit`` its exact mean vanishes in the width limit (the
+    limit of E X / E Y, the concentrated ratio's), at s = ``refuted`` it has the limit's sign beyond the band. Each mean
+    over the draws lies within its Chebyshev band (exact variance at WIDTH) of its exact mean."""
+    for s in (limit, refuted):
+        z = _combo((1, x), (-s, y))
+        mean = _at(_expect(z))
+        half = math.sqrt((_at(_expect(_times(z, z))) - mean ** 2) / (len(observed) * CHEBYSHEV))
+        average = sum(a - float(s) * b for a, b in observed) / len(observed)
+        assert abs(average - float(mean)) <= half, (s, average, float(mean), half)
+        if s == limit:
+            assert _limit(_expect(z)) == 0, s
+        else:
+            assert mean * (limit - refuted) > 0 and abs(mean) > half, (s, float(mean), half)
 
 
 def _weight(generator, n_out: int, n_in: int) -> torch.Tensor:
@@ -78,19 +167,24 @@ def test_a_transposed_use_after_its_matrix_was_used_transposed_and_forward_leave
     |h - c|^2 / 2: the gradient W^T (h - c) over its CLT size tends to ((2 - c)^2 + 1) / ((1 - c)^2 + 1) (P39's
     limit row map). c = 2 cancels it to 1/2, below the ordered lower end 1; c = 0 gives 5/2, above the ordered upper end
     1 + rho = 2 (`transpose_unordered`)."""
-    generator, ratios = torch.Generator().manual_seed(1), []
-    for _ in range(TRIALS):
+    generator, observed = torch.Generator().manual_seed(1), []
+    for _ in range(DRAWS):
         w = _weight(generator, WIDTH, WIDTH)
         x0 = _linear(torch.ones(WIDTH, dtype=torch.float64), w, transpose=True).requires_grad_()
         delta = _linear(x0, w) - target
         (grad,) = torch.autograd.grad((delta.pow(2) / 2).sum(), x0)
-        ratios.append(_ms(grad) / _ms(delta.detach()))
+        observed.append((grad.pow(2).sum().item() / WIDTH, delta.detach().pow(2).sum().item() / WIDTH))
+    # e = 1 / sqrt(n), A = W W^T / n: delta = sqrt(n) d, d = A e - c e, the gradient W^T d; the ratio is N / D with
+    # N = d^T A d = |grad|^2 / n, D = |d|^2 = |delta|^2 / n
+    gram, c, e = ((("W", False), ("W", True)), -1), Fraction(target), [(Fraction(1), 0, ())]
+    d = _combo((1, _apply(*gram, e)), (-c, e))
     rho = 1.0
-    limit = ((2 - target) ** 2 + 1) / ((1 - target) ** 2 + 1)       # proved by `TransposeBounds.unordered_witness`
+    limit = Fraction((2 - c) ** 2 + 1, (1 - c) ** 2 + 1)       # proved by `TransposeBounds.unordered_witness`
     lower, upper = TRANSPOSE_UNORDERED.evaluate(q=rho, h=rho)
     assert lower <= rho * limit <= upper
     ordered = [TRANSPOSE_SANDWICH.evaluate(rho=rho, projected=p) / rho for p in (0.0, 1.0)]
-    _within(ratios, limit, refuted=ordered[0] if target == 2.0 else ordered[1])
+    _contrast(_inner(d, _apply(*gram, d)), _inner(d, d), observed, limit,
+              Fraction(ordered[0] if target == 2.0 else ordered[1]))
 
 
 @pytest.mark.parametrize("consumers", [1, 2])
@@ -101,8 +195,8 @@ def test_a_norm_output_gradient_at_init_reaches_the_radial_product_bound(consume
     above the sum bound R / (1 + R) = 2/3. The executed norm backward keeps 1 - cos^2 r (2 - r) of its bound
     (`rms_norm_backward`), here prod_w (1 + rho_w)^-1."""
     bound = RADIAL_SHARE_BOUND.evaluate(ratios=(1.0,) * consumers)
-    generator, shares, kept = torch.Generator().manual_seed(2), [], []
-    for _ in range(TRIALS):
+    generator, observed = torch.Generator().manual_seed(2), []
+    for _ in range(DRAWS):
         a, b = _weight(generator, WIDTH, WIDTH), _weight(generator, WIDTH, WIDTH)
         x = torch.randn(WIDTH, generator=generator, dtype=torch.float64, requires_grad=True)
         y = torch_ops.norm(x, (-1,), eps=EPS)
@@ -113,12 +207,20 @@ def test_a_norm_output_gradient_at_init_reaches_the_radial_product_bound(consume
             by = _linear(y, b)
             loss = loss + (by.pow(2) / 4).sum() - (by * _linear(pilot, b)).sum() / 2
         u, dx = torch.autograd.grad(loss, (y, x))
-        shares.append(torch.dot(u, y).item() ** 2 / (u.pow(2).sum().item() * y.pow(2).sum().item()))
-        kept.append(_ms(dx) * (_ms(x) + EPS) / _ms(u))
+        size, radial, energy = y.pow(2).sum().item(), torch.dot(u, y).item() ** 2, u.pow(2).sum().item()
+        r = _ms(x) / (_ms(x) + EPS)       # the norm backward keeps 1 - share r (2 - r) of its bound
+        assert math.isclose(_ms(dx) * (_ms(x) + EPS) / _ms(u), 1 - radial / (energy * size) * r * (2 - r), rel_tol=1e-9)
+        observed.append((radial / size ** 2, energy / size))
+    # u is linear in y: at e = y / |y|, u / |y| = P e (one consumer) or P e + Q e - Q P e / 2, P = A^T A / n,
+    # Q = B^T B / n; X = <u, e>^2 / |y|^2, Y = |u|^2 / |y|^2, share = X / Y
+    p, q = (("A", True), ("A", False)), (("B", True), ("B", False))
+    u = [(Fraction(1), -1, p)] + ([(Fraction(1), -1, q), (Fraction(-1, 2), -2, q + p)] if consumers == 2 else [])
     uncorrelated = RMS_NORM_BACKWARD_LOWER_INIT.evaluate(n=WIDTH, r=1.0)      # the replaced "~1/n" reading
     summed = RADIAL_SHARE_BOUND.evaluate(R=float(consumers))
-    _within(shares, bound, refuted=summed if consumers == 2 else 1 - uncorrelated)
-    _within(kept, 1 - bound, refuted=uncorrelated)
+    coordinate = [(c, k, (w,)) for c, k, w in u]
+    refuted = summed if consumers == 2 else 1 - uncorrelated
+    _contrast(_times(coordinate, coordinate), _inner(u, u), observed, Fraction(bound),
+              Fraction(refuted).limit_denominator())
 
 
 def test_a_backward_not_built_from_the_norm_output_has_a_vanishing_radial_share():
@@ -128,7 +230,7 @@ def test_a_backward_not_built_from_the_norm_output_has_a_vanishing_radial_share(
     |y|, h = A e, C = |P_e^perp A^T h^2|^2 / |h^2|^2 ~ chi2_(n-1) independent of h): share = S^2 / (S^2 + Q C) with
     S = sum h^3, Q = sum h^4 >= |h|^4 / n, so E share <= n E[S^2 / |h|^4] / (n - 3) = 15 n^2 / ((n + 2)(n + 4)(n - 3)).
     The share is in [0, 1], so its variance is at most its mean: Bernstein bounds the mean over the draws."""
-    trials, n, generator, shares = 4 * TRIALS, WIDTH, torch.Generator().manual_seed(3), []
+    trials, n, generator, shares = DRAWS, WIDTH, torch.Generator().manual_seed(3), []
     for _ in range(trials):
         a = _weight(generator, n, n)
         x = torch.randn(n, generator=generator, dtype=torch.float64, requires_grad=True)
@@ -140,3 +242,11 @@ def test_a_backward_not_built_from_the_norm_output_has_a_vanishing_radial_share(
     linear = 2 * TAIL / 3
     t = (linear + math.sqrt(linear ** 2 + 8 * trials * TAIL * mean)) / (2 * trials)
     assert sum(shares) / trials <= mean + t < RADIAL_SHARE_BOUND.evaluate(ratios=(1.0,)), (sum(shares) / trials, t)
+
+
+def test_the_wick_moments_reproduce_the_wishart_moments():
+    """The exact-moment helper against the known Wishart moments of A = W W^T / n (square W): E (A^2)_11 = 2 + 1/n,
+    E (A^3)_11 = 5 + 6/n + 4/n^2."""
+    gram = (("W", False), ("W", True))
+    assert _expect([(Fraction(1), -2, (gram * 2,))]) == {0: 2, -1: 1}
+    assert _expect([(Fraction(1), -3, (gram * 3,))]) == {0: 5, -1: 6, -2: 4}
