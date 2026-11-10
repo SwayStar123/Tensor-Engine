@@ -4641,7 +4641,8 @@ class SharedProjectedCausal(ProjectedCausal):
 
 def _projected_causal_model(query, key, own_values=True):
     """`ProjectedCausal` traced with ``query * length`` queries over ``key * length`` keys (``own_values``: values of an
-    input of their own; keys and values of one input meet across the keys, which no constant reads)."""
+    input of their own; keys and values of one input meet across the keys, which the init moment carries through the
+    values' position correlation and the first-step constant does not read)."""
     from tensor_engine.torch_model import GraphModel, Shape
 
     def example(m):
