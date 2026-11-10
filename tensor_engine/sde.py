@@ -9,12 +9,14 @@ from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from .assumptions import BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, MOVING_BETA_STEP_BOUND, Choice, Stated
-from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Optimizer,
-                       ResponseScope, StepForm, Transform, TransformRuleData, clip_binds, gap_order, horizon_power,
+from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Momentum,
+                       Optimizer, ResponseScope, StepForm, Transform, TransformRuleData, clip_binds, gap_order,
+                       horizon_power,
                        transform_rule_data)
 from .claims import (ADAM_CLOCK_BOUND, SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
-                     SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
-                     SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
+                     SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_FROZEN_LIFETIME,
+                     SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS,
+                     SDE_TRANSFORM_RESPONSE)
 from .errors import DerivationError
 from .exponents import Mono
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
@@ -648,6 +650,22 @@ def _filter_gain(data: TransformRuleData, clocks: tuple[Mono, Mono],
     return H * total.order, None
 
 
+def _step_diffusion_stated(data: TransformRuleData, scale: TrainingScale, grade, betas, joint: bool,
+                           assumptions: list[Stated]) -> list[Stated]:
+    """The step-diffusion reading's statements. A linear, undamped readout of an executed heavy-ball filter under
+    Gaussian innovations is proved at a frozen gradient law (claim SDE_FROZEN_LIFETIME), which the innovation model states."""
+    gaps = Gaps.betas()     # the base betas lie in [0, 1) (`_base_gaps`, `torch_bridge.param_groups`)
+    frozen = (not joint and scale.innovations is Innovations.GAUSSIAN and data.transform.linear
+              and grade.first == 1 and grade.second == 0 and grade.weight == 0 and data.damping is None
+              and not data.bias_corrected and data.momentum_filter(gaps) == Momentum.HEAVY_BALL.filter(gaps[0]))
+    if not frozen:
+        return [STEP_DIFFUSION_RESPONSE]
+    model = [] if any(item.name == INNOVATION_MODEL for item in assumptions) else [_gaussian_response_assumption(
+        data, None, betas, " The slow-memory limit stated above (the joint, moving-parameter limit of its filter state "
+                           "with the parameters) stays assumed.")]
+    return [replace(STEP_DIFFUSION_RESPONSE, proved=(SDE_FROZEN_LIFETIME.name,)), *model]
+
+
 def _filter_rms(scale: TrainingScale, first_clock: Mono, step_noise: Mono,
                 gain: Mono) -> tuple[Mono | None, str | None]:
     """RMS scale of the executed first moment, or why it is unresolved: the larger of the mean and the per-step noise
@@ -1207,7 +1225,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         if isinstance(response, Undetermined):
             step_diffusion = response
         else:
-            assumptions.append(STEP_DIFFUSION_RESPONSE)
+            assumptions += _step_diffusion_stated(data, scale, grade, betas, joint, assumptions)
             step_diffusion = SDE_STEP_DIFFUSION.exponent(lr=lr, response=response, gain=lifetime)[0]
     if (cap := data.transform.clip_premise) is not None and isinstance(lr, Mono):
         if (binds := clip_binds(data.transform, update - lr if isinstance(update, Mono) else update)) is not None:

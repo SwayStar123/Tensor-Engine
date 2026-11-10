@@ -98,5 +98,6 @@ import TensorEngine.Axioms.FilterKernels
 import TensorEngine.Axioms.BetaClockKernel
 import TensorEngine.Axioms.FilterWitnesses
 import TensorEngine.Axioms.FilterStates
+import TensorEngine.Axioms.FrozenLifetime
 import TensorEngine.Axioms.StepShare
 import TensorEngine.Axioms.SignStein
