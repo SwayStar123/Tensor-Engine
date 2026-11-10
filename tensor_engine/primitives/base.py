@@ -706,6 +706,11 @@ class Primitive:
         (`noncancellation`). None: not known (default)."""
         return None
 
+    def transposed_input(self, op: Op, index: int) -> bool:
+        """Whether the gradient the op sends input ``index`` is exactly a fixed scalar times W^T g, W its own parameter
+        as one matrix and g its output gradient: a NETSOR⊤ transposed use of W (`noncancellation`). Default: no."""
+        return False
+
     def entry_tail(self, op: Op, tails: list[Tail | None]) -> Tail | None:
         """The tail of every output entry at init at every size given its inputs' (`Tail`; None: none derived). Its
         ``along`` is what a sum over a growing count reads (`assumptions.subgaussian_input`'s induction); bounded data

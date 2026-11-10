@@ -1147,7 +1147,7 @@ def _gradient_parts(d: Derivation) -> tuple[dict, dict]:
     for name, values in uses.items():
         attained = [((op, None), v[0]) for op, v in values]
         top = _top([v for _, v in attained])
-        rest, found = _summed_rest(attained, top, _top([v[1] for _, v in values]))
+        rest, found = _summed_rest(attained, top, _top([v[1] for _, v in values]), d.scales, d.assumptions)
         parts["param", name] = top, rest
         if found is not None:
             certified["param", name] = found
@@ -6308,7 +6308,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         if t in split.unattained:      # the structural pre-pass bounds the attained part
             return None, _top(values)
         attained = [(read if certify else None, _top(terms)) for read, terms in found[0]]
-        rest, certificate = _summed_rest(attained, values[0], values[1])
+        rest, certificate = _summed_rest(attained, values[0], values[1], scales, ctx.assumptions)
         if certificate is not None:
             certified["grad", t.name] = certificate
         return values[0], rest
@@ -6383,7 +6383,7 @@ def _split_call(graph: Graph, op: Op, g: tuple, out: list, call, split: Attained
     return [lanes[:2], lanes[2:]]
 
 
-def _summed_rest(attained: list, top, rest) -> tuple:
+def _summed_rest(attained: list, top, rest, scales: dict, assumptions: Assumptions) -> tuple:
     """(``rest``, None), ``rest`` joined by ``top`` unless one of the ``attained`` contributions ((consumer, value)
     pairs, `noncancellation.Read`) is strictly above all others: co-leading ones may cancel (no general theorem,
     gpt-6-pro prompt P48), unless certified not to (`noncancellation.certificate`; the ones not strictly below the
@@ -6394,7 +6394,7 @@ def _summed_rest(attained: list, top, rest) -> tuple:
                             for i, c in enumerate(values)):
         return rest, None
     peak = _top(values)
-    found = noncancellation.certificate([read for read, v in kept if not _strictly_below(v, peak)])
+    found = noncancellation.certificate([read for read, v in kept if not _strictly_below(v, peak)], scales, assumptions)
     return (rest, found) if found is not None else (_top([rest, top]), None)
 
 
