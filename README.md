@@ -524,10 +524,21 @@ verification therefore runs `build --no-cache`, which re-elaborates and kernel-c
 (~70 min on 4 cores). A `leanchecker` kernel replay of the cached oleans costs more than that (~4.5 s per module), so
 it is not used.
 
-Trust boundary of `lean_cache.py`: the bucket's writers (our agents) are trusted, so a forged artifact with a matching
-mapping is out of scope; machines are single-user; toolchains are elan's and immutable (any other is refused). Within it
-the tool never reports success for code that does not elaborate and never exposes credentials; outside it, it refuses
-loudly.
+Trust boundary of both tools: the bucket's writers (our agents) are trusted, so a forged artifact with a matching mapping
+is out of scope; machines are single-user; toolchains are elan's and immutable (`lake env lean` from any other is
+refused). Within it the tools never report success for code that does not elaborate and never expose credentials;
+outside it they refuse loudly.
+
+Edit loop on one file: `python tools/lean_check.py <file> [--save]` keeps a Lean incremental snapshot
+(`--incr-save`/`--incr-load`) in `formal/.lake/incr/` and re-elaborates from the first changed command (a one-line
+edit at the end of `Proofs/Solver/NgptAdam.lean`: ~4 s instead of 45 s on Linux). On Windows the check hashes every
+guarding file in full (~12 s on the real project), because `st_ctime` there is the creation time, so no stat key proves a
+file unchanged. Each check first runs `lake setup-file`, which
+rebuilds stale imports as `lake build` would and gives the module's Lake options. A snapshot is reused only if the
+content of every file it was taken against, the toolchain, `lakefile.toml`, `lake-manifest.json`, the
+`LEAN_`/`LAKE_`/`ELAN_` environment, the setup options and plugins are unchanged; inputs changing during a run discard
+its result (exit 3). Lean itself would load a stale snapshot and can accept a false proof. Only `lake build` counts as
+checking a module.
 
 After editing a claim, run
 `python -m tensor_engine.claims --write` to regenerate the Lean statements.

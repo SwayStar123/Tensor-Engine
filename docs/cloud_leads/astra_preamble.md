@@ -17,7 +17,8 @@ exes: the repo's own modules take hours, and a verification lead runs the full b
   math while it runs, and check the log. Being able to check your proofs is what lets you go deep, so don't skip this.
 - Then build only what your work needs: `python tools/lean_cache.py build TensorEngine.Proofs.<YourModule>`, for each
   module you add or change. The closure is already built by then, so this is fast.
-- Iterate on a single file with `lake env lean <path/to/File.lean>` once its imports are built.
+- Iterate on a single file with `python tools/lean_check.py <path/to/File.lean>` once its imports are built (re-checks
+  from the first changed command).
 - Don't add your module to a root file, which would force more rebuilds, unless the task needs it.
 - If you add or change a claim: run `python -m tensor_engine.claims --write`, build the regenerated
   `Generated/<Area>` and `Axioms/<Area>` modules the same way, and run that area's claims test

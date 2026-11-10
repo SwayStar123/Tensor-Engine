@@ -184,7 +184,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - `python tools/behaviour_dump.py <section> --update`, only when every diff line is explained.
 - **Lean.** You are allowed to install it; don't ask. Install elan (the toolchain is in `formal/lean-toolchain`) and
   build only through `python tools/lean_cache.py build [targets]` (Mathlib cache, the shared module cache on R2, `lake
-  build`, upload; a fresh VM restores the full build in ~4 min). Then:
+  build`, upload; a fresh VM restores the full build in ~4 min). Iterate on one file with `python tools/lean_check.py
+  <file>` (incremental re-check). Then:
   - build every module you touch, plus all their transitive importers (`tools/lean_import_graph.py --changed <module>`);
   - build `rulecheck` (`python tools/lean_cache.py build rulecheck`);
   - run `python tools/lean_imports.py --write` after moving declarations.

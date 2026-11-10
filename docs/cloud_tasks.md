@@ -28,6 +28,7 @@ have landed on master; their brief says so.
 - **Lean on Linux:**
   - install elan with Lean 4.34.1;
   - build with `python tools/lean_cache.py build [targets]` (Mathlib cache, shared module cache, `lake build`, upload);
+    iterate on one file with `python tools/lean_check.py <file>`;
   - only the axioms propext, Classical.choice and Quot.sound are allowed, with no `sorry` and no `native_decide`;
   - the `/d/Lean/...` paths and the lake lock in CLAUDE.md are for the local Windows machine, not for you.
 - **Claims are single-source.** Each claim lives in `tensor_engine/claims/<area>.py`. Regenerate with
