@@ -662,13 +662,14 @@ def test_scan_limit_training_matches_finite_width(optimizer):
 
     tokens, targets, inputs = data(positions=4, dense=8)
     cmp = limit_vs_finite(conformance_graph(), optimizer, {"in": 16, "width": 16, "state": 4, "out": 8},
-                          tokens, targets, 1, inputs=inputs, gradients=True)
+                          tokens, targets, 1, inputs=inputs, gradients=True, ratios=(16, 64))
     scans = {"cumsum_positions", "cumprod_positions", "cumsum_state"}
-    names = scans | {f"grad {name}" for name in scans} | {"grad W_in", "grad W_grid"}
-    assert_matches(cmp, 32, names=names)
-    checked = {(step, name) for (step, (name, _)), _, _ in cmp.errors(32, names)}
-    assert {(step, name) for step in (0, 1) for name in scans} <= checked
-    assert {(0, f"grad {name}") for name in scans | {"W_in", "W_grid"}} <= checked
+    # the gradients shrink with the width: past the comparison floor at r = 64, and cumsum_state's already at r = 16
+    grads = {f"grad {name}" for name in ("cumsum_positions", "cumprod_positions", "W_in", "W_grid")}
+    for ratio, names, steps in ((64, scans, (0, 1)), (16, grads, (0,))):
+        assert_matches(cmp, ratio, names=names)
+        assert {(step, name) for (step, (name, _)), _, _ in cmp.errors(ratio, names)} == \
+            {(step, name) for step in steps for name in names}
 
 
 @pytest.mark.parametrize("fn", ["sum", "prod"])
@@ -705,6 +706,10 @@ def test_scan_limit_values_and_vjps(fn, axis, noncanonical, orders):
     assert actual.axes == model.act_axes(output)
     assert actual.shape == shape and actual.name == "prefix@0"
     seed = torch.linspace(-1, 1, 32, dtype=torch.float64).reshape(shape)
+    if orders == "separated":
+        # a gradient row mixing prefixes of orders further apart than the window is truncated by design: read the last only
+        seed = seed * torch.zeros(shape[axis]).index_fill_(0, torch.tensor([-1]), 1).reshape(
+            [-1 if i == axis % 3 else 1 for i in range(3)])
     model.tape.backward([(actual, Series.of(seed))])
     for ratio in (1, 4, 16):
         executed_input = series_at(value, ratio).detach().requires_grad_()
