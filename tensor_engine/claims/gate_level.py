@@ -74,15 +74,16 @@ DRIFT_LEVEL = Claim(
     used_by=("gate 2.1's bounds, `optimum_drift` and `argmin_reach` in experiments/verdicts.py (its shares "
              "`DRIFT_LEVELS` read slope, gap, sign and joint)"),
     statement=("Gate 2.1's one-sided bound on theta = sum_k a_k m*_k has level at most slope + gap + sign + joint (= "
-               "LEVEL) under any divergence. Per width k with a_k != 0 (W' of them) reach_k toward sign(a_k) is the far end "
-               "of the m no test cuts, each slope and gap test a t where every seed observes its support, else "
-               "certified signs. t_k (s_k): below both m*_k and reach_k (in a_k's order) where a t (sign) test cuts "
-               "m*_k, else the farther of them; a t cuts it with probability at most (slope + gap) / W' (on the latent "
-               "complete data), a sign test at most sign / W' (`sign_reach_level`). Where neither cuts m*_k, reach_k "
-               "is past it, so a_k reach_k >= min(a_k t_k, a_k s_k) always. The bound is `joint_reach` over the box from each width's opposite grid end to "
-               "its reach, at least theta whenever every reach holds and the joint t (at joint) does not cut m*: the "
-               "event J. Then the bound is below theta with probability at most the four shares' sum (each test's law: "
-               "`assumptions.GAUSSIAN_DRIFT_SEEDS`). The other side is the same statement at -a."),
+               "LEVEL) under any divergence. Per width k with a_k != 0 (W' of them) reach_k toward sign(a_k) is the "
+               "far end of the m no test cuts, each slope and gap test a t where every seed observes its support, "
+               "else certified signs. t_k (s_k): below both m*_k and reach_k (in a_k's order) where a t (sign) test "
+               "cuts m*_k, else the farther of them; a t cuts it with probability at most (slope + gap) / W' (on the "
+               "latent complete data), a sign test at most sign / W' (`sign_reach_level`). Where neither cuts m*_k, "
+               "reach_k is past it, so a_k reach_k >= min(a_k t_k, a_k s_k) always. The bound is `joint_reach` over "
+               "the box from each width's opposite grid end to its reach, at least theta whenever every reach holds "
+               "and the joint t (at joint) does not cut m*: the event J. Then the bound is below theta with "
+               "probability at most the four shares' sum (each test's law: `assumptions.GAUSSIAN_DRIFT_SEEDS`). The "
+               "other side is the same statement at -a."),
     terms=(),
     constants=(("slope", F(3, 500)), ("gap", F(3, 125)), ("sign", F(1, 200)), ("joint", F(3, 200))),
     lean_identity=PROBABILITY + """
