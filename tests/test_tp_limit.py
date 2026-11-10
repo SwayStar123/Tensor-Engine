@@ -1082,7 +1082,6 @@ def test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps(kind, v
 
 @pytest.mark.parametrize("kind", ["rms", "layer", "l2"])
 def test_grouped_norm_retained_series_match_executed_values_and_vjps(kind):
-
     graph = Graph()
     channel = graph.dim("channel", width=1 if kind == "l2" else 0)
     source = graph.input("x", channel, encoding="dense")
