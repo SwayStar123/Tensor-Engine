@@ -19,9 +19,8 @@ FORMAL = Path(__file__).parents[1] / "formal"
 # normalised-residual claims moved to area Norm. Task 72's per-kind obligations and graph witnesses (each stated about
 # the generated rule, their witnesses in their own modules) make them 116 / 134 / 133; measured now 120 / 138 / 137
 # (Model / Forward / Delta), so Rules.Model has no headroom left against its budget of 120.
-# Task 116 split AttnBall/Query and DepthRay/OneStepLimit into pieces (same declarations): Ops.Norm 202 -> 211.
 BUDGETS = {"TensorEngine.Rules.Model": 120, "TensorEngine.Rules.Forward": 140, "TensorEngine.Rules.Delta": 140,
-           "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 220}
+           "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 210}
 GENERATED_BUDGET = 130
 
 
