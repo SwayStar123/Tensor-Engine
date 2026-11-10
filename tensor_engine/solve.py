@@ -77,9 +77,9 @@ from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, conc
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
                           GROWN_MAP_NEAR_IDENTITY, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, STATED_DESIDERATA,
                           TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Coherence,
-                          ExactRank, GradientScale, Propagation, Stated, Structure, attained_change_uncancelled,
-                          attained_divisors, entry_name, held, name_fields, one_sided_gradient_coefficients,
-                          previous_solve_fixed_point, readout_coherence, with_held)
+                          ExactRank, GradientScale, NotMaximal, Propagation, Stated, Structure,
+                          attained_change_uncancelled, attained_divisors, entry_name, held, name_fields,
+                          one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
                         freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping,
@@ -296,6 +296,21 @@ class Violation:
     excess: Mono
 
 
+@dataclass(frozen=True)
+class HeldCheck:
+    """The held inits (``inits``, given ones aside) floated over the whole cone of ``axes``, everything else pinned as
+    on a joint ray (given inits, stream changes, restricted and pretrained multipliers): each rule's certified
+    lexicographic maximum there (``floated``, by variable label; ``certificate``: the family and its verified atlas)
+    and, where that differs from the rule returned then, with the inits held (``held``); or why there is none
+    (``unchecked``)."""
+    axes: tuple[str, ...]
+    inits: tuple[str, ...]
+    floated: dict[str, Envelope | Mono] | None = None
+    held: dict[str, Envelope | Mono] | None = None
+    unchecked: str = ""
+    certificate: tuple | None = field(default=None, compare=False, repr=False)
+
+
 @dataclass
 class Derivation(DesiderataReport):
     graph: Graph
@@ -332,6 +347,8 @@ class Derivation(DesiderataReport):
     coupled: dict[str, str] = field(default_factory=dict)
     floated_inits: tuple[str, ...] = ()   # the crossed fans whose init a joint-ray solve floated (`_crossed_fans`)
     held_inits: tuple[str, ...] = ()      # the other solved inits, held at their per-axis products on joint rays
+    held_check: HeldCheck | None = None   # those inits floated over the whole cone (`_float_held`)
+    held_maximal: tuple[str, ...] = ()    # the held inits it proves maximal on every joint ray (`_held_outcome`)
     joint_optimality_unchecked: list[str] = field(default_factory=list)  # coupled variables left at the product
     # Graph.stated plus the primitives' assumptions, each once in graph order, and the backward regimes (`derive`);
     # `derive_for` appends those of the transforms the trained parameters run (`calculus.Transform.assumes`).
@@ -2700,6 +2717,7 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
             derivation.param_stated[name] = regimes + derivation.param_stated.get(name, ())
         for name, items in steps.param_stated.items():      # each sliced step rests on its row-block statements
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
+        _held_outcome(graph, derivation)
         held, by_param = _held_stated(graph, derivation)
         derivation.stated = tuple(dict.fromkeys(
             derivation.stated + held + tuple(s for regimes in derivation.param_stated.values() for s in regimes)))
@@ -2849,6 +2867,32 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
             return derivation
 
 
+def _held_outcome(graph: Graph, d: Derivation) -> None:
+    """Where the held inits floated over the whole cone (`HeldCheck`) take every rule ``d`` returns, holding them lost
+    nothing on any joint ray: `Derivation.held_maximal` (with the given inits, which every ray pins). Where they take a
+    larger lexicographic maximum than the held one ``d`` returns, a `NotMaximal` gives the exact gap."""
+    check = d.held_check
+    if check is None or check.floated is None:
+        return
+
+    def moved(rules: dict[str, Envelope | Mono]) -> dict[str, Envelope | Mono]:
+        return {label: rule for label, rule in rules.items()
+                if (returned := _returned(d, label)) is None or not _same(rule, returned)}
+
+    gap = moved(check.floated)
+    if not gap:
+        d.held_maximal = d.held_inits
+    elif check.held is not None and not moved(check.held):
+        by_output = {op.output.name: op.param.name for op in graph.ops if op.param is not None}
+        owners = {by_output.get(name, name) if kind == "alpha" else name
+                  for kind, name in (label[:-1].split("[", 1) for label in gap)}
+        d.issues.append(NotMaximal(
+            f"the inits {', '.join(check.inits)} held on the joint rays of ({', '.join(check.axes)}): floated, the "
+            "certified lexicographic maximum over the whole cone moves "
+            + "; ".join(f"{label} to {rule} (returned {_returned(d, label)})" for label, rule in gap.items()),
+            tuple(sorted(owners & set(d.params)))))
+
+
 def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[str, tuple[Stated, ...]]]:
     """Every rule ``d`` returns at a per-axis product where several axes grow together, stated with the parameters it
     applies to (also by parameter, for their rules' provenance): crossed fans' inits held (`_crossed_fans`), the other
@@ -2898,7 +2942,7 @@ def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[
     held_text = (": where several axes grow together each init keeps the product of its per-axis rules: stable, but "
                  "its joint maximality is not checked (the joint rays' learning rates and multipliers are solved at "
                  "those inits)")
-    held = [name for name in d.held_inits if name not in held_crossed]
+    held = [name for name in d.held_inits if name not in held_crossed and name not in d.held_maximal]
     if held:
         add(Stated("inits held on joint rays", ", ".join(held) + held_text),
             lambda name: Stated("inits held on joint rays", name + held_text), held)
@@ -3649,6 +3693,19 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
             derivation.factors[name] = envelope
         elif name in derivation.params:
             setattr(derivation.params[name], kind, envelope)
+    if derivation.held_inits:
+        independent = sorted(set(axes) & set(init_independent_of))
+        # an init fixed along an axis cannot float; rows read at the held point (the previous solve's scales, an
+        # exchange's midpoint) do not move with it
+        unpinnable = "; ".join(why for why, applies in (
+            (f"the inits are independent of {', '.join(independent)}", independent),
+            (f"the rows read the previous solve's scales of {', '.join(sorted(built.known_read))}", built.known_read),
+            (f"an exchange fixes {', '.join(sorted(map(str, choices.moved)))} at its midpoint", choices.exchanges))
+            if applies)
+        derivation.held_check = _float_held(
+            rows, stability + mandatory(axes), variables, order, axes, lambda w: pins(w, hold_inits),
+            [name for name in derivation.held_inits if name not in fixed], set(fixed),
+            lambda v: envelopes.get((v.kind, v.owner), Mono.from_dict(values[v])), unpinnable)
     held = sorted(set(axes) & set(init_independent_of))
     unchecked += [f"sigma[{name}]: a crossed fan's init, held on the rays along {', '.join(held)} "
                   f"(init_independent_of); {PRODUCT_KEPT}" for name, gaps in crossed.items()
@@ -3858,36 +3915,14 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
     pending = [(c, held) for c in components if len(c) > 1]    # (axes, every init held)
     while pending:
         comp, hold = pending.pop(0)
-        index = {variable: i for i, variable in enumerate(variables)}
-
-        def parametric_row(expr):
-            bound = -expr.const
-            if isinstance(bound, Mono):
-                bound = Fraction(0), tuple(bound.get(axis) for axis in comp)
-            if not isinstance(bound, (Mono, Envelope, tuple)):
-                raise DerivationError(f"parametric row has non-symbolic bound {bound!r}")
-            return ParametricRow({index[v]: Fraction(c) for v, c in expr.coeffs}, bound)
-
         interior = pins({axis: Fraction(1) for axis in comp}, hold)
         floated = any(v.kind == "sigma" and v not in interior for v in order)     # an init is solved on its rays
 
         def certified():
             """(the rendered rules, None) of the component's certified atlas, or (None, why there is none)."""
-            base_pins = [pins({axis: Fraction(axis == chosen) for axis in comp}, hold) for chosen in comp]
-            pin_support = set(interior)
-            if not (all(set(item) == pin_support for item in base_pins) and all(
-                    interior[variable] == sum(item[variable] for item in base_pins) for variable in pin_support)):
+            family = _cone_family(variables, order, rows, stability + mandatory(comp), comp, lambda w: pins(w, hold))
+            if family is None:
                 return None, "sampled after pin support or value changes on a component face"
-            pin_values = {variable: (Fraction(0), tuple(item[variable] for item in base_pins))
-                          for variable in sorted(pin_support, key=lambda item: (item.kind, item.owner))}
-            family = ParametricFamily(
-                tuple(map(str, variables)), tuple(comp),
-                tuple(parametric_row(expr) for expr, _ in rows),
-                tuple(ParametricPin(index[variable], value) for variable, value in pin_values.items()),
-                tuple(index[variable] for variable in order if variable not in pin_values),
-                tuple(tuple(ParametricBranch(rows=(parametric_row(alternative),))
-                            for alternative in item.alternatives) for item in stability + mandatory(comp)),
-            )
             try:
                 # each floated init is a free variable more: the family gets twice the work (its label says so)
                 atlas = explore(family, max_regions=PARAMETRIC_REGION_BUDGET * (2 if floated else 1))
@@ -3898,8 +3933,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                     raise
                 return None, str(error)
             try:
-                with _memoised_feasibility():       # the variables' envelopes ask the same region questions
-                    rendered = {v: atlas_envelope(family, atlas, index[v]) for v in candidates}
+                rendered = _atlas_rules(family, atlas, variables, candidates)
             except ValueError as error:
                 return None, f"sampled after unrepresentable regional map: {error}"
             if desiderata and _off_atlas(comp, rendered, values, diagonals):
@@ -4007,6 +4041,79 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             sampled[str(v)] = (f"composed rule in ({', '.join(comp)}), certificate-checked on the samples: "
                                f"{envelope}; {provenance}")
     return envelopes, sampled, unchecked, floated_inits
+
+
+def _float_held(rows, branches, variables: list[Var], order: list[Var], axes: list[str], pins, inits: list[str],
+                given: set[str], returned, unpinnable: str) -> HeldCheck:
+    """The held ``inits`` floated over the whole cone of ``axes`` (`HeldCheck`): the family of ``rows`` and the case
+    splits ``branches`` with ``pins`` (a joint ray's) but for their sigmas; every other sigma pinned must be ``given``.
+    ``unpinnable``: why the inits cannot float, if they cannot. ``returned``: each rule as `_solve` returns it."""
+    check = HeldCheck(tuple(axes), tuple(inits))
+    floated = {Var("sigma", name) for name in inits}
+    held = sorted(v.owner for v in pins(dict.fromkeys(axes, Fraction(1)))
+                  if v.kind == "sigma" and v not in floated and v.owner not in given)
+    if unpinnable or held:
+        return replace(check, unchecked=unpinnable or f"the inits of {', '.join(held)} stay held")
+    candidates = [v for v in order if v.kind in RULE_KINDS]
+    maps = {}
+    for label, pin in (("floated", lambda w: {v: x for v, x in pins(w).items() if v not in floated}), ("held", pins)):
+        family = _cone_family(variables, order, rows, branches, axes, pin)
+        if family is None:
+            return replace(check, unchecked="a cone face changes the pins", **maps)
+        try:
+            atlas = explore(family, max_regions=PARAMETRIC_REGION_BUDGET * 2)
+            rules = _atlas_rules(family, atlas, variables, candidates)
+        except (WorkBudgetExceeded, ValueError) as error:    # AtlasUncertified and unrenderable maps are ValueErrors
+            return replace(check, unchecked=f"the {label} atlas: {error}", **maps)
+        maps[label] = {str(v): rule for v, rule in rules.items()}
+        if label == "floated":
+            maps["certificate"] = family, atlas
+            if all(_same(rule, returned(v)) for v, rule in rules.items()):
+                break
+    return replace(check, **maps)
+
+
+def _same(a: Envelope | Mono, b: Envelope | Mono) -> bool:
+    return a.le(b) and b.le(a)
+
+
+def _cone_family(variables: list[Var], order: list[Var], rows, branches, comp: list[str],
+                 pins) -> ParametricFamily | None:
+    """The lexicographic LP of ``rows`` and the case splits ``branches`` over the cone of ``comp``, with the pins
+    ``pins`` gives a ray (`_solve`'s), read linearly off the cone's faces; None if a face changes their support or
+    values."""
+    index = {variable: i for i, variable in enumerate(variables)}
+
+    def parametric_row(expr):
+        bound = -expr.const
+        if isinstance(bound, Mono):
+            bound = Fraction(0), tuple(bound.get(axis) for axis in comp)
+        if not isinstance(bound, (Mono, Envelope, tuple)):
+            raise DerivationError(f"parametric row has non-symbolic bound {bound!r}")
+        return ParametricRow({index[v]: Fraction(c) for v, c in expr.coeffs}, bound)
+
+    interior = pins({axis: Fraction(1) for axis in comp})
+    faces = [pins({axis: Fraction(axis == chosen) for axis in comp}) for chosen in comp]
+    if not (all(set(face) == set(interior) for face in faces)
+            and all(interior[v] == sum(face[v] for face in faces) for v in interior)):
+        return None
+    pinned = {v: (Fraction(0), tuple(face[v] for face in faces))
+              for v in sorted(interior, key=lambda item: (item.kind, item.owner))}
+    return ParametricFamily(
+        tuple(map(str, variables)), tuple(comp),
+        tuple(parametric_row(expr) for expr, _ in rows),
+        tuple(ParametricPin(index[v], value) for v, value in pinned.items()),
+        tuple(index[v] for v in order if v not in pinned),
+        tuple(tuple(ParametricBranch(rows=(parametric_row(alternative),)) for alternative in item.alternatives)
+              for item in branches),
+    )
+
+
+def _atlas_rules(family: ParametricFamily, atlas, variables: list[Var], candidates) -> dict:
+    """Each candidate's lexicographic maximum over ``family``'s cone, rendered from its certified ``atlas`` (ValueError
+    for a map no envelope renders)."""
+    with _memoised_feasibility():       # the variables' envelopes ask the same region questions
+        return {v: atlas_envelope(family, atlas, variables.index(v)) for v in candidates}
 
 
 RULE_KINDS = ("sigma", "mu", "alpha")

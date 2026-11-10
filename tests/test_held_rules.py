@@ -31,7 +31,7 @@ def test_every_unchecked_note_is_stated_for_its_parameters():
              f"alpha[W_a]: coupled in axis groups that do not add up; {KEPT}",
              "built share of W_out: its evaluation does not settle inside the cone; the per-axis share 1 is kept, "
              "joint optimality is not checked"]
-    d = SimpleNamespace(joint_optimality_unchecked=notes, held_inits=("W_in", "W_a", "W_b", "W_out"),
+    d = SimpleNamespace(joint_optimality_unchecked=notes, held_inits=("W_in", "W_a", "W_b", "W_out"), held_maximal=(),
                         params=dict.fromkeys(graph.params))
     items, by_param = solve._held_stated(graph, d)
     assert [s.name for s in items] == ["crossed-fan inits held", "inits held on joint rays", "per-axis product kept"]
@@ -46,7 +46,7 @@ def test_every_unchecked_note_is_stated_for_its_parameters():
     assert own["W_in"] == [held.statement.replace("W_in, W_a, W_b, W_out", "W_in")]
     whole = SimpleNamespace(joint_optimality_unchecked=[f"every sigma / mu / alpha over (inner, outer): no stable "
                                                         f"point along inner=1, outer=1 (probe); {KEPT}"],
-                            held_inits=(), params=dict.fromkeys(graph.params))
+                            held_inits=(), held_maximal=(), params=dict.fromkeys(graph.params))
     items, by_param = solve._held_stated(graph, whole)
     assert [s.name for s in items] == ["per-axis product kept"] and set(by_param) == set(graph.params)
 
@@ -96,10 +96,11 @@ def test_a_coupled_init_whose_evaluation_fails_is_held_and_stated(monkeypatch):
 
 
 def test_held_inits_name_only_the_inits_not_solved_jointly():
-    """hourglass's crossed fans are solved on joint rays (coupled); its other inits are held, stated by name."""
+    """hourglass's crossed fans are solved on joint rays (coupled); its other inits are held (and proved maximal there:
+    tests/test_held_init_certificates.py)."""
     d = derive_for(hourglass(), ADAM)
     assert not [s for s in d.stated if s.name == "crossed-fan inits held"]
-    assert stated(d, "inits held on joint rays").statement.startswith("W_a, W_b, W_in, W_out: ")
+    assert d.held_inits == ("W_a", "W_b", "W_in", "W_out") and d.floated_inits == ("merge", "split")
 
 
 @pytest.mark.slow
