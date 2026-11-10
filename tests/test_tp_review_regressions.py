@@ -600,7 +600,9 @@ def test_adam_damping_crossover_beyond_the_float_range_is_recorded_not_raised():
 
 def test_a_gradient_whose_leading_order_cancels_over_its_rows_updates_from_the_next():
     """Two rows with opposite leading output factors and one input: sum_rows D X^T cancels at r^0 (to rounding), so the
-    update's factors are the r^-1/2 ones (`updates.leading_common`), never the cancelled pair."""
+    update's factors are the r^-1/2 ones (`updates.leading_common`), never the cancelled pair. Rows cancelling in every
+    order kept (each factor holds orders down to its lead - `WINDOW`, so lower product orders are incomplete) are
+    refused, not read as no gradient; exactly zero factors are none."""
     from tensor_engine.tp.updates import leading_common
     gen = torch.Generator().manual_seed(0)
     d0, d1, x0 = (torch.randn(8, 1, generator=gen, dtype=torch.float64) for _ in range(3))
@@ -609,4 +611,19 @@ def test_a_gradient_whose_leading_order_cancels_over_its_rows_updates_from_the_n
     ds, xs, order = leading_common(pairs)[:3]
     assert order == half
     torch.testing.assert_close(ds @ xs.T, d1 @ x0.T)
-    assert leading_common([(Series.of(d0), Series.of(x0)), (Series.of(-d0), Series.of(x0))]) is None
+    d = Series.of(d0) + Series.of(d1, half) + Series.of(x0, Fraction(-1))
+    x = Series.of(x0) + Series.of(d1, half)
+    for rows in ([(Series.of(d0), Series.of(x0)), (Series.of(-d0), Series.of(x0))], [(d, x), (d.scale(-1.0), x)]):
+        with pytest.raises(NotImplementedError, match="below the kept window"):
+            leading_common(rows)
+    assert leading_common([(Series(), Series.of(x0))]) is None
+
+
+def test_adam_damped_coefficients_beyond_the_float_range_are_refused():
+    """eps = 1e-12 r^(1/32) over a gradient [1, 0] at r^0: the damped expansion's terms (m / eps) (sqrt(v) / eps)^j reach
+    1e12^33, beyond the float range: refused, never an inf (or a 0 * 0 / 0 nan where the truth is 0) in the step."""
+    from tensor_engine.tp.updates import AdamRunning, take_unreached
+    with pytest.raises(OverflowError, match="beyond the float range"):
+        AdamRunning((0.9, 0.99), Scalar(1e-12, Fraction(1, 32))).push(torch.tensor([1.0, 0.0], dtype=torch.float64),
+                                                                      Fraction(0))
+    take_unreached()

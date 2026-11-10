@@ -645,8 +645,8 @@ def test_a_selection_decided_by_monte_carlo_noise_is_reported(via):
         assert [i.startswith(expected) for i in model.issues] == ([True] if reported else []), (case, model.issues)
 
 
-@pytest.mark.slow
-def test_a_trained_runs_selection_decided_by_noise_is_reported_where_its_selector_is_tracked():
+@pytest.mark.parametrize("virtual, reported", [(64, True), pytest.param(16384, False, marks=pytest.mark.slow)])
+def test_a_trained_runs_selection_decided_by_noise_is_reported_where_its_selector_is_tracked(virtual, reported):
     """The same top-2 over h_i . h_j after one SGD step of a readout of h, W frozen: the selector's ancestors are not
     updated, so its noise is tracked (an updated parameter's is not: its gradient's sampled moments) and the step-1
     selection's gap is reported at 64 particles, not at 16384 (as at init, `test_a_selection_decided_by_...`)."""
@@ -663,13 +663,12 @@ def test_a_trained_runs_selection_decided_by_noise_is_reported_where_its_selecto
     der = derive_for(g, SGD)
     x = torch.tensor([[[1., 0, 0, 0], [.9, .4, 0, 0], [.5, .3, .8, 0], [.1, .2, .3, .9]]], dtype=torch.float64)
     tokens = torch.zeros(1, 4, dtype=torch.long)
-    for virtual, reported in ((64, True), (16384, False)):
-        model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1, "out": 2}, virtual=virtual)
-        trace = model.train(tokens, tokens, 1, inputs={"x": x})
-        assert trace.updates[0]["head__0"] is not None and trace.updates[0]["W__0"] is None
-        model.issues = []
-        model.forward(tokens, step=1, inputs={"x": x})
-        assert [i.startswith(f"kept: {NOISY_GAP}") for i in model.issues] == ([True] if reported else []), virtual
+    model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1, "out": 2}, virtual=virtual)
+    trace = model.train(tokens, tokens, 1, inputs={"x": x})
+    assert trace.updates[0]["head__0"] is not None and trace.updates[0]["W__0"] is None
+    model.issues = []
+    model.forward(tokens, step=1, inputs={"x": x})
+    assert [i.startswith(f"kept: {NOISY_GAP}") for i in model.issues] == ([True] if reported else [])
 
 
 def test_noise_crosses_only_maps_whose_coefficients_share_a_sign():
@@ -709,20 +708,24 @@ def test_a_shared_graphs_noise_is_computed_once_per_node():
     assert len(reads) == 1
 
 
-@pytest.mark.parametrize("fn, slope", [(torch.tanh, 1.0), (torch.sigmoid, 0.25)])
-def test_an_entrywise_maps_noise_is_its_slope_at_the_expansion_point(fn, slope):
-    """x = r^-1/2 [10, 11], each coefficient with standard error 1: a non-homogeneous map expands at 0 (`series.smooth`),
-    so f(x) = f(0) + f'(0) x + ..., and the noise stays at order -1/2, times |f'(0)| (not f' at the coefficient: tanh'(10)
-    ~ 1e-8), so the top-1 decided by the 1-apart coefficients is unresolved."""
+@pytest.mark.parametrize("fn, degree, x", [(torch.tanh, None, [10.0, 11.0]), (torch.sigmoid, None, [10.0, 11.0]),
+                                             (torch.relu, 1, [3.0, -0.5])])
+def test_an_entrywise_maps_noise_is_bounded_by_its_lipschitz_constant(fn, degree, x):
+    """x = r^-1/2 c, each coefficient with standard error 1: |f(x + d) - f(x)| <= L |d| whatever x, so f(x) carries
+    L at order -1/2 (the registry's sup |phi'|), not the slope at a point: tanh'(10) ~ 1e-8 (or at the expansion point
+    0 of a non-homogeneous map), and relu'(-0.5) = 0 although relu(-0.5 + N(0, 1)) > 0 with probability 0.31. So the
+    top-1, its gap within z of two errors, is unresolved in each case."""
+    from tensor_engine.activations import ACTIVATIONS
     from tensor_engine.tp.select import topk_mask
+    lipschitz = ACTIVATIONS[fn.__name__].lipschitz
     half = Fraction(-1, 2)
     tape = Tape(Layout(Graph(), {}, 1))
-    x = Node(Series.of(torch.tensor([[10.0, 11.0]], dtype=torch.float64), half), ("B", "F"), (1, 2), "x")
-    x.set_noise(lambda: Series.of(torch.ones(1, 2, dtype=torch.float64), half))
-    y = tape.smooth(fn, [x], [None], ("B", "F"), name="f", entrywise=True)
+    node = Node(Series.of(torch.tensor([x], dtype=torch.float64), half), ("B", "F"), (1, 2), "x")
+    node.set_noise(lambda: Series.of(torch.ones(1, 2, dtype=torch.float64), half))
+    y = tape.smooth(fn, [node], [degree], ("B", "F"), name="f", lipschitz=lipschitz)
     noise = y.noise()
-    torch.testing.assert_close(noise.coef(half), torch.full((1, 2), slope, dtype=torch.float64))
-    assert max(noise.terms) == half
+    assert set(noise.terms) == {half}
+    torch.testing.assert_close(noise.coef(half), torch.full((1, 2), lipschitz, dtype=torch.float64))
     assert topk_mask(y.value, 1, -1, (1, 2), noise=noise)[1:] == (0, 1)
 
 

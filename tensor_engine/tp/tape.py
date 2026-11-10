@@ -865,10 +865,10 @@ class Tape:
 
     def smooth(self, fn, inputs: list[Node], degrees: list, axes: tuple, shift=0, odd: bool = False,
                name: str = "", linear: int | None = None, radial: tuple | None = None,
-               active: list[bool] | None = None, entrywise: bool = False) -> Node:
+               active: list[bool] | None = None, lipschitz: float | None = None) -> Node:
         """Expand a smooth map and its VJP; ``radial`` supplies a normaliser's closed-form radial identity and
-        ``active`` (`series.smooth`) the inputs whose Gaussian families the result depends on; ``entrywise``: each
-        output entry reads only the input entry at its place, so the map carries its input's noise (`_smooth_noise`)."""
+        ``active`` (`series.smooth`) the inputs whose Gaussian families the result depends on; ``lipschitz``: L of an
+        entrywise map, |f(u) - f(v)| <= L |u - v| entry by entry, so the map carries its input's noise (`_smooth_noise`)."""
         likes = [x.zeros(self.dtype) for x in inputs]
         roles = [None] * len(inputs)
         if odd:
@@ -879,7 +879,7 @@ class Tape:
                               all_orders=radial is not None, name=name, active=active)
         shape = tuple(fn(*likes).shape)
         node = Node(value, axes, shape, name)
-        node.set_noise(lambda: self._smooth_noise(fn, inputs, node, degrees, shift, entrywise))
+        node.set_noise(lambda: self._smooth_noise(inputs, node, shift, lipschitz))
         if radial is not None and shift != 0:
             raise ValueError(f"{name}: a normaliser's radial identity is for an unshifted map")
         if radial is not None and inputs[0].value.lead == 0:
@@ -917,22 +917,18 @@ class Tape:
             return [self._rescale_broadcast(o, node, x) for o, x in zip(outs, inputs)]
         return self.record(node, list(inputs), vjp)
 
-    def _smooth_noise(self, fn, inputs: list, out: Node, degrees: list, shift, entrywise: bool) -> Series | Unknown:
-        """The noise of a smooth map's output: none of exact inputs; of one input through an entrywise map, to first
-        order in the noise, |fn'(x)| times it, fn'(x) expanded as the value is (same expansion point and window,
-        `series.smooth`) and each of its orders' magnitudes taken apart (a bound); else `Unknown`."""
+    @staticmethod
+    def _smooth_noise(inputs: list, out: Node, shift, lipschitz: float | None) -> Series | Unknown:
+        """The noise of a smooth map's output: none of exact inputs; of one input through an entrywise L-Lipschitz map,
+        L times it at its order (shifted): f is the executed map of the actual values (a homogeneous one's series is
+        f of them), so |f(x + r^e d) - f(x)| <= L r^e |d| whatever x, a bound at kinks and wherever f' varies over the
+        error (a slope at x would be a linearisation); else `Unknown`."""
         ns = noises(inputs)
         if isinstance(ns, Unknown) or all(n.is_zero for n in ns):
             return ns if isinstance(ns, Unknown) else Series()
-        x, noise = inputs[0], ns[0]
-        if len(inputs) > 1 or not entrywise or out.shape != x.shape:
+        if len(inputs) > 1 or lipschitz is None or out.shape != inputs[0].shape:
             return Unknown(out.name)
-        slope = series_smooth(lambda a: torch.func.jvp(fn, (a,), (torch.ones_like(a),))[1], [x.value],
-                              [None if degrees[0] is None else degrees[0] - 1], shift=shift,
-                              like=[x.zeros(self.dtype)], name=f"{out.name} noise")
-        moved = [Series.of(ts.coef.abs() * tn.coef, es + en) for es, ts in slope.terms.items()
-                 for en, tn in noise.terms.items()]
-        return bound(moved, out.shape)
+        return Series({e + Fraction(shift): Term(t.coef * lipschitz, {}) for e, t in ns[0].terms.items()})
 
     def _radial(self, fn, x: Node, out: Node, share, over: tuple) -> list:
         """The input gradient of a normaliser: J(x)^T g expanded at x's full series (every order, not only the leading

@@ -199,6 +199,7 @@ class GrownMatrix:
         self.step_updates: list[list] = []        # per update: the FiniteRank terms it added
         self.pairs: list = []                     # this step's (D, X) gradient factors, column series
         self.history: list = []                   # per step: its list of (D, X)
+        self.leads: list = []                     # `updates.leading_common` of the history's steps, as a rule reads them
         # the transform's update in the limit (`tp.limits`) and its own state term, if any (Adam's)
         self.rule = None if hyper.transform is None else hyper.transform.limit_rule()
         self.own = None if self.rule is None else self.rule.grown_state(self)
@@ -638,14 +639,15 @@ class LimitModel:
             return lambda *xs: run(op, list(xs), None, self.ctx)
         return lambda x, w: run(op, [x], w, self.ctx)
 
-    def smooth(self, fn, op: Op, x: Node, axes, name: str, shift=0, radial: tuple | None = None) -> Node:
-        """A single-input smooth map, its degree and oddness probed once per op (`symmetry`); ``radial``: a normaliser's
-        (`Tape.smooth`)."""
+    def smooth(self, fn, op: Op, x: Node, axes, name: str, shift=0, radial: tuple | None = None,
+               lipschitz: float | None = None) -> Node:
+        """A single-input smooth map, its degree and oddness probed once per op (`symmetry`); ``radial``: a normaliser's,
+        ``lipschitz``: an entrywise map's (`Tape.smooth`)."""
         if op not in self._symmetry:
             self._symmetry[op] = symmetry(fn, x.shape, self.dtype)
         degree, odd = self._symmetry[op]
         return self.tape.smooth(fn, [x], [degree], axes, shift=shift, odd=odd, name=name, radial=radial,
-                                entrywise=of(op).elementwise)
+                                lipschitz=lipschitz)
 
     def _run(self, op: Op, values: dict, layer: int, block: str | None) -> None:
         primitive = of(op)

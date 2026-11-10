@@ -134,6 +134,13 @@ def test_a_scale_invariant_balanced_step_moves_the_logits_at_order_one_as_execut
     assert abs(float(limit.mean() - executed.mean())) < 4 * standard_error, (limit.mean(), executed.mean())
 
 
+def test_a_grown_matrix_balanced_muon_step_is_finite_and_moves_the_logits_at_order_one():
+    """The fast check of the slow comparison above: through the grown W the Muon step reads the gradient's first order
+    that does not cancel, so every stepped logit coefficient is finite and the step moves them at r^0."""
+    for before, after in _limit_logits(MUON, 0.05, None, 2, grown=True):
+        assert Fraction(0) in after and all(torch.isfinite(torch.tensor(c)) for c in after.values()), after
+
+
 def _cubic_fit(x: torch.Tensor, y: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """Least squares y ~ b1 x + b3 x^3: coefficients and their standard errors."""
     design = torch.stack([x, x ** 3], 1)

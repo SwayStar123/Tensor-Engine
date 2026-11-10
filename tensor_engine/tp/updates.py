@@ -50,17 +50,23 @@ class Hyper:
 def leading_common(pairs: list[tuple[Series, Series]]):
     """The outer-product factors (D, X) of the largest order of the gradient sum_pairs D X^T that does not cancel (its
     norm within `ROUNDING` of its terms': balanced targets cancel the loss gradient's leading order over the rows), as
-    arrays. Returns arrays, exponents, parities and their shift origin, or None if every order is zero."""
+    arrays. Returns arrays, exponents, parities and their shift origin, or None if every factor is zero. Only orders
+    within `WINDOW` of the top are complete (each factor keeps its own window): cancellation through all of them is
+    refused, as the order a scale-invariant update reads is then not kept."""
     orders: dict = {}
     for d, x in pairs:
         for ed, td in d.terms.items():
             for ex, tx in x.terms.items():
                 orders.setdefault(ed + ex, []).append((td, tx))
-    for best in sorted(orders, reverse=True):
+    if not orders:
+        return None
+    top = max(orders)
+    for best in sorted((e for e in orders if e >= top - WINDOW), reverse=True):
         if not _cancels(orders[best]):
             break
     else:
-        return None
+        raise NotImplementedError(f"the gradient cancels (to rounding) in every order from r^{top} to r^{top - WINDOW}: "
+                                  "its leading order is below the kept window")
     ds, xs, pd, px, dd, dx, origins = [], [], None, None, Families(), Families(), []
     for td, tx in orders[best]:
         ds.append(td.coef)
@@ -85,7 +91,7 @@ def _cancels(products: list) -> bool:
     return float((r_d @ r_x.T).norm()) <= ROUNDING * scale
 
 
-PARALLEL = 1e-6        # 1 - cos^2 below which two columns are proportional (the series' rounding is ~1e-10)
+PARALLEL = 1e-6        # 1 - cos^2 below which two columns are proportional (the series' rounding is `ROUNDING`)
 
 
 def moment(left: torch.Tensor, right: torch.Tensor, base: float, resolution: Resolution | None, name: str,
@@ -168,6 +174,14 @@ REACH = 1e6        # a width ratio no run reaches: a regime that starts beyond i
 UNREACHED: list[float] = []     # crossover ratios of retained damping regimes beyond REACH (`take_unreached`)
 
 
+def representable(coefficient: torch.Tensor, what: str) -> torch.Tensor:
+    """``coefficient`` if finite; else refuse: a damped regime's expansion in powers of sqrt(v) / eps (or |G| / eps)
+    whose coefficients leave the float range starts beyond any reachable width, and inf or nan must not enter a move."""
+    if not bool(torch.isfinite(coefficient).all()):
+        raise OverflowError(f"{what}: a coefficient beyond the float range (its crossover is beyond REACH)")
+    return coefficient
+
+
 def crossover(ratio: float, power: float) -> float:
     """ratio ** power (ratio >= 0), the width ratio where two regimes cross: inf beyond the float range (its log)."""
     if ratio == 0:
@@ -236,7 +250,8 @@ def _damped_muon_core(core: torch.Tensor, a: torch.Tensor, b: torch.Tensor, norm
     terms = {}
     j = 0
     while j == 0 or j * gap <= WINDOW:
-        terms[-eps.exp + j * ratio_exp] = core * ((-norm) ** j / eps.coef ** (j + 1))
+        terms[-eps.exp + j * ratio_exp] = representable(core / eps.coef * (-norm / eps.coef) ** j,
+                                                        f"Muon's damped core at r^{-eps.exp + j * ratio_exp}")
         j += 1
 
     def add(*polys):
@@ -330,7 +345,8 @@ class AdamRunning:
             if reach > REACH:
                 UNREACHED.append(reach)
             while j == 0 or j * -gap <= self.window:
-                step[(j + 1) * gap] = (-1) ** j * m_hat * root ** j / eps.coef ** (j + 1)
+                step[(j + 1) * gap] = representable((-1) ** j * (m_hat / eps.coef) * (root / eps.coef) ** j,
+                                                    f"Adam's damped step at r^{(j + 1) * gap}")
                 j += 1
             return step
         eps_c = eps.coef if eps is not None and eps.exp == self.top else 0.0

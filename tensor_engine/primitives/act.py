@@ -412,4 +412,6 @@ class Act(Primitive):
         return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=out)
 
     def limit(self, op, model, xs, layer, name):
-        return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)
+        act = ACTIVATIONS[op.attrs["fn"]]      # sup |phi'| (`lipschitz`'s certificate) bounds the noise it carries
+        return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name,
+                            lipschitz=None if act.floored else act.lipschitz)
