@@ -57,7 +57,7 @@ NORM_ODD_IN_SLICE = Claim(
 
 ROPE_PAIR_ZERO_CROSS_MOMENT = Claim(
     name="rope_pair_zero_cross_moment",
-    used_by=("primitives.rope.Rope.uncorrelated_through (a rotation keeps pairs with zero cross moments and equal "
+    used_by=("primitives.rope.Rope.entry_maps (a rotation keeps pairs with zero cross moments and equal "
              "second moments so)"),
     statement=("Raw moments, no means needed; integrability of the products (finite second moments of the init draws) "
                "is a hypothesis per data value, not decided by the engine. (1), (2) are on the executed `Ops.rope` "

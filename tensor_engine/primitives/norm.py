@@ -172,7 +172,7 @@ class Norm(Primitive):
 
     def flip_local(self, op, dim, index):
         # out_i = g_i x_i / r(x) with r even in each entry (rms, l2): negating x_i negates out_i alone, whatever ``over``;
-        # centring moves every entry of its group
+        # centring moves every entry of its group (claims.NORM_ODD_IN_SLICE)
         if couples_slots(op) or op.attrs.get("clamp"):
             return None             # the clamped l2 form (``F.normalize``) is not covered by the sign-flip claim
         uncentred = op.attrs.get("norm_kind", "rms") in ("rms", "l2")

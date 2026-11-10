@@ -29,7 +29,7 @@ def norm_odd_in_slice_identity : Prop :=
     (Ops.l2normGain eps g x' i = if i ∈ S then -Ops.l2normGain eps g x i else Ops.l2normGain eps g x i)
 
 /-- Raw moments, no means needed; integrability of the products (finite second moments of the init draws) is a hypothesis per data value, not decided by the engine. (1), (2) are on the executed `Ops.rope` over ℝ (rotate-half: pair i = entries i and i + h, angle t * base^(-2 i / d), c^2 + s^2 = 1 by `Real.cos_sq_add_sin_sq`), for any base and position. (1) For a pair (a, b) with a b, a^2, b^2 integrable, E[a b] = 0, E a^2 = E b^2: the output pair (p, q) has E[p q] = 0 and E p^2 = E q^2 = E a^2. (2) For pair i of x at position t and pair i' of x' at position t' (any i, i', t, t'; x' = x allowed) with every cross moment between the pairs' entries zero (products integrable): every cross moment between the output pairs' entries is zero. (3) The same for any rotation (a, b) -> (c a - s b, s a + c b) with c^2 + s^2 = 1, which includes the inverse RoPE (`torch_ops.rope` with inverse=True: the forward map with sin negated, i.e. (c, -s)). Non-vacuous: four independent N(0, 1) (two pairs) meet every hypothesis on the pairs.
-    Used by: primitives.rope.Rope.uncorrelated_through (a rotation keeps pairs with zero cross moments and equal second moments so). -/
+    Used by: primitives.rope.Rope.entry_maps (a rotation keeps pairs with zero cross moments and equal second moments so). -/
 def rope_pair_zero_cross_moment_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {h : ℕ} (X : Fin (h + h) → Ω → ℝ)
     (base : ℝ) (t : ℕ) (i : Fin h),

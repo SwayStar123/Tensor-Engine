@@ -310,7 +310,8 @@ def independent_of_weight(facts: Facts, op: Op) -> bool:
 
 
 def uncorrelated_along(facts: Facts, t: Tensor, axis: int) -> bool:
-    """``t``'s entries along ``axis`` are pairwise uncorrelated given the data (`Facts.uncorrelated`)."""
+    """``t``'s entries along ``axis`` are pairwise uncorrelated given the data (`Facts.uncorrelated`;
+    claims.SLICE_FLIP_ZERO_CROSS_MOMENT)."""
     return axis in facts.uncorrelated[t.name]
 
 

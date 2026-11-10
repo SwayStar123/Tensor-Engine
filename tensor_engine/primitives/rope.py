@@ -35,7 +35,8 @@ class Rope(Primitive):
         return dim != op.attrs["over"]          # rotates pairs within ``over``
 
     def entry_maps(self, op):
-        return False, frozenset({op.output.dims.index(op.attrs["over"])})     # rotates fixed pairs within ``over``
+        # rotates fixed pairs within ``over`` (claims.ROPE_PAIR_ZERO_CROSS_MOMENT)
+        return False, frozenset({op.output.dims.index(op.attrs["over"])})
 
     def output_layout(self, op):
         return op.inputs[0].physical_layout
