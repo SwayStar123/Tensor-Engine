@@ -106,6 +106,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   - Muon's spectrum statements (task 120) stay at growing fans: a plain lr reads only the operator norm, but the
     entry scale feeds trained scales and crossovers with no recorded bound side (#180's `Under.upper_rests_on`).
     Once #180 lands: its Muon / HyperP safe rule's flat parts read `muon_operator_norm` / `muon_frobenius_bound`.
+    `EngineOptimizer` accepts eps = 0 on a damped transform: a zero (or underflowing) gradient then gives NaN through
+    the quintic's 0/0 (task 120's break-it), which spreads through a dense route: refuse it or say so.
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.

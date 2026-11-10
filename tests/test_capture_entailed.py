@@ -318,8 +318,9 @@ class _ConvNet(torch.nn.Module):
 
     def __init__(self, width):
         super().__init__()
-        conv = lambda c_in, c_out, k, groups=1: torch.nn.Conv2d(c_in, c_out, k, padding=k // 2, groups=groups,  # noqa: E731
-                                                                bias=False)
+        def conv(c_in, c_out, k, groups=1):
+            return torch.nn.Conv2d(c_in, c_out, k, padding=k // 2, groups=groups, bias=False)
+
         self.stem, self.dw, self.g4 = conv(3, width, 3), conv(width, width, 3, width), conv(width, width, 3, width // 4)
         self.mid, self.fix, self.head = conv(width, width, 3), conv(width, 4, 5), torch.nn.Linear(4, 10, bias=False)
 
