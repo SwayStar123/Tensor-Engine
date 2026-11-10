@@ -404,6 +404,9 @@ class Derivation(DesiderataReport):
     # case split each) where a longer search might have proved them non-binding
     proof_forms_capped: tuple[str, ...] = ()
     reach: dict[str, dict] = field(default_factory=dict, repr=False, compare=False)    # `crossover_reach`, by axis
+    exchanges: tuple[Exchange, ...] = ()    # the final solve's exchanges fixed at their midpoint (`_order_choices`)
+    # the `exchange.Certificate`s showing an exchange's midpoint trains as each order's maximal point (not stated)
+    exchange_certificates: tuple = ()
 
     @property
     def settled(self) -> bool:
@@ -1625,14 +1628,25 @@ class OrderUnchecked(Exception):
     """A probe of `_order_choices` that cannot conclude (its case split over the desiderata ran out of budget)."""
 
 
+@dataclass(frozen=True)
+class Exchange:
+    """An exchange `_order_choices` fixed at its midpoint: its statement, the parameters that trade, and how many
+    orders' maximal points (the walk's first) the midpoint is the mean of."""
+    stated: Stated
+    params: tuple[str, ...]
+    orders: int
+
+
 @dataclass
 class _Choices:
     """What `_order_choices` found: the rows fixing exchanges at their midpoint (``exchanges``, with the moves they
-    make, ``moved``) and automorphic ties at their symmetric point (``symmetric``; each group's parameters and each
-    variable's lowest and highest value over the group's orders, ``symmetric_groups``, stated once solved), the
-    statements, and the statements each parameter's rule rests on (``by_param``)."""
+    make, ``moved``, and each `Exchange`, ``exchanged``) and automorphic ties at their symmetric point (``symmetric``;
+    each group's parameters and each variable's lowest and highest value over the group's orders,
+    ``symmetric_groups``, stated once solved), the statements, and the statements each parameter's rule rests on
+    (``by_param``)."""
     exchanges: list = field(default_factory=list)
     moved: dict = field(default_factory=dict)
+    exchanged: list = field(default_factory=list)
     symmetric: list = field(default_factory=list)
     symmetric_groups: list = field(default_factory=list)
     stated: list = field(default_factory=list)
@@ -1646,6 +1660,7 @@ class _Choices:
     def merge(self, other: "_Choices") -> None:
         self.exchanges += other.exchanges
         self.moved.update(other.moved)
+        self.exchanged += other.exchanged
         self.symmetric += other.symmetric
         self.symmetric_groups += other.symmetric_groups
         self.stated += other.stated
@@ -1729,11 +1744,18 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
         return [op.param.name for op in ops if op.param is not None]
 
     def midpoint(group: list[Op], points) -> dict[Var, Mono]:
-        """Each moved variable's mean over the orders' solutions (``values`` the walk's)."""
+        """Each moved variable's mean over the orders' solutions (``values`` the walk's, then ``points``), or its value
+        at the order `_exchange_orders` names for the moved parameters."""
+        solutions = [values, *points]
         moved = [v for op in group for v in of_op[id(op)] if any(
             point[v][axis] != values[v][axis] for point in points for axis in axes)]
-        return {v: Mono.from_dict({axis: (values[v][axis] + sum(point[v][axis] for point in points))
-                                   / (len(points) + 1) for axis in axes}) for v in moved}
+        order = (_exchange_orders.get() or {}).get(tuple(sorted({v.owner for v in moved})))
+
+        def at(v: Var, axis: str) -> Fraction:
+            if order is None:
+                return sum(solution[v][axis] for solution in solutions) / len(solutions)
+            return solutions[order][v][axis]
+        return {v: Mono.from_dict({axis: at(v, axis) for axis in axes}) for v in moved}
 
     def symmetric(group: list[Op]) -> list[tuple[Op, Op]] | None:
         """Pairs of the group the graph's automorphisms exchange, connecting all of it; None if they do not."""
@@ -1756,15 +1778,18 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
             mean = midpoint(group, points)
             if not mean:
                 return
-            traded = ", ".join(sorted({v.owner for v in mean}))
+            owners = tuple(sorted({v.owner for v in mean}))
+            traded = ", ".join(owners)
             why = f"the exchange of {traded} at its midpoint"
             found.exchanges += [row for v, m in mean.items()
                                 for row in ((Affine.var(v) - m, why), (m - Affine.var(v), why))]
             found.moved.update(mean)
-            found.state(Stated(EXCHANGE_MIDPOINT, f"{traded}: they trade exactly (a rescaling of the loss) and only "
+            statement = Stated(EXCHANGE_MIDPOINT, f"{traded}: they trade exactly (a rescaling of the loss) and only "
                                f"the {how} ranks them; each is taken at the mean of its maximal points over every "
                                "order of the members that trade ("
-                               f"{', '.join(f'{v} = {m}' for v, m in sorted(mean.items(), key=str))})"), ())
+                               f"{', '.join(f'{v} = {m}' for v, m in sorted(mean.items(), key=str))})")
+            found.state(statement, ())
+            found.exchanged.append(Exchange(statement, owners, len(points) + 1))
             return
         pairs = symmetric(group)
         if pairs is not None:
@@ -1948,6 +1973,8 @@ _solve_certificates: ContextVar[list[SolveCertificate] | None] = ContextVar("_so
 _branch_requests: ContextVar[list | None] = ContextVar("_branch_requests", default=None)
 _gradient_evaluators: ContextVar[dict[int, object] | None] = ContextVar("_gradient_evaluators", default=None)
 probing: ContextVar[bool] = ContextVar("probing", default=False)      # inside `_order_choices`' probe solves
+# traded parameters -> the order (0: the walk's) whose maximal point `_order_choices` fixes instead of the orders' mean
+_exchange_orders: ContextVar[dict[tuple[str, ...], int] | None] = ContextVar("_exchange_orders", default=None)
 
 
 def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
@@ -2507,7 +2534,11 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     # the parameters' stated conditions read the derivation's zero set; one rule memo serves the derivation and the
     # readings of it after (`onset.orders`' recurrence repeats its rule calls)
     with memoized(dict(init or {})), rule_memo.scope():
-        return _derive_for(graph, optimizer, assumptions, init_independent_of, init)
+        d = _derive_for(graph, optimizer, assumptions, init_independent_of, init)
+        if d.exchanges:
+            from .exchange import certify     # cycle: exchange re-derives through this module
+            certify(d, optimizer, assumptions, init_independent_of, init)
+        return d
 
 
 def lifts_training_gradient(grad: Mono | Envelope, grad_init: Mono | Envelope) -> bool:
@@ -3695,6 +3726,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
                                  "orders' points; they take equal rules, the lexicographic maximum over the points it "
                                  f"fixes: {'; '.join(given)}"), [name for name in names if name not in held])
     derivation.stated += tuple(choices.stated)
+    derivation.exchanges = tuple(choices.exchanged)
     for name, items in choices.by_param.items():
         derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
     derivation.reads, derivation.exempt = reads, exempt

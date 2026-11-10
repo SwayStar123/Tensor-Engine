@@ -1,0 +1,165 @@
+"""Exchange certificates (`exchange.certify`): where an exchange midpoint provably trains as every order's maximal
+point, its statement is dropped and the coefficients stay; where a step is not covariant, it stays stated. Executed:
+the exchanged points' engine rules trained through `GraphModel` and `EngineOptimizer` give one loss trajectory (float64
+roundoff) exactly where the certificate fires, and part where the step's one eps damps quantities of two grades."""
+from dataclasses import replace
+
+import pytest
+import torch
+
+from tensor_engine import Assumptions, Mono, derive_for, parameterize
+from tensor_engine import exchange, solve
+from tensor_engine.assumptions import NORM_EPS_DOMINANCE
+from tensor_engine.calculus import ADAM, MUON, SGD, Chain
+from tensor_engine.graph import Graph
+from tensor_engine.rescaling import Rescalings
+from tensor_engine.solve import EXCHANGE_MIDPOINT
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
+from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.update_norms import NORMUON_STEP
+from tensor_engine.validate import _classes, _inputs, _mean_loss, _ratios
+from tests.derivation_grid import GRAPHS, OPTIMIZERS
+
+GRID = ("deep_alpha_half", "deep_normalized_alpha_half")    # the grid's models whose q / k norm gains trade
+BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
+NORMUON = Chain(NORMUON_STEP)   # one eps added to ||M||_F (gradient grade 1) and to a row moment of O (grade 0)
+ROUNDOFF = 1e-13
+
+
+def qk():
+    """One attention block whose W_q and W_k trade along width (head_dim grows)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    a = g.norm(h, "ln")
+    q, k = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qk")
+    o = g.reshape(g.attend(g.softmax(g.contract(q, k, over=head_dim, name="scores"), "probs"),
+                           g.linear(a, (heads, head_dim), "W_v"), "attn"), (d,), "merge")
+    g.loss(g.linear(g.norm(g.add(h, g.linear(o, d, "W_o"), "res"), "ln_f"), vocab, "unembed"))
+    return g
+
+
+def points(graph, optimizer):
+    """The derivation, and its exchange at each order's maximal point."""
+    d = derive_for(graph, optimizer)
+    (traded,) = d.exchanges
+    return d, [exchange.order_point(d, optimizer, Assumptions(), (), None, traded, k) for k in range(traded.orders)]
+
+
+def losses(d, rules, optimizer, shape, steps=6):
+    """The loss before each of ``steps`` steps (lr 0.1, eps 1e-3, decoupled weight decay 0.1), in float64."""
+    dtype = torch.get_default_dtype()
+    torch.set_default_dtype(torch.float64)
+    try:
+        torch.manual_seed(0)
+        model = GraphModel(d.graph, d, rules, shape)
+        opt = EngineOptimizer(param_groups(model, 0.1, 1e-3, optimizer=optimizer, base_weight_decay=0.1,
+                                           base_betas=(0.9, 0.99)))
+        out = []
+        for step in range(steps):
+            torch.manual_seed(100 + step)
+            inputs = _inputs(d.graph, shape, 2, 4)
+            targets = torch.randint(0, _classes(d.graph, shape), (2, 4))
+            opt.zero_grad()
+            loss = _mean_loss(d.graph, model(None, inputs=inputs)[0], targets, 2)
+            loss.backward()
+            opt.step()
+            out.append(loss.item())
+        return out
+    finally:
+        torch.set_default_dtype(dtype)
+
+
+def gap(a, b) -> float:
+    return max(abs(x - y) / abs(x) for x, y in zip(a, b))
+
+
+@pytest.mark.parametrize("optimizer", OPTIMIZERS)
+@pytest.mark.parametrize("graph", GRID)
+def test_the_certificate_drops_the_grid_models_statement_and_keeps_their_rules(graph, optimizer, monkeypatch):
+    """q_norm and k_norm trade exactly (L^(1/4) each way) and their vector steps are covariant: certified,
+    so not stated; the rules are those of the uncertified derivation, which states it."""
+    d = derive_for(GRAPHS[graph](), OPTIMIZERS[optimizer])
+    assert not [s for s in d.stated if s.name == EXCHANGE_MIDPOINT]
+    (certificate,) = d.exchange_certificates
+    assert certificate.params == ("k_norm", "q_norm")
+    assert sorted(map(str, certificate.shifts[0].values())) == ["L^(-1/4)", "L^(1/4)"]
+    monkeypatch.setattr(exchange, "certify", lambda *args: None)
+    uncertified = derive_for(GRAPHS[graph](), OPTIMIZERS[optimizer])
+    assert [s.name for s in uncertified.stated].count(EXCHANGE_MIDPOINT) == 1
+    assert parameterize(uncertified, OPTIMIZERS[optimizer]) == parameterize(d, OPTIMIZERS[optimizer])
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
+def test_certified_points_train_identically_at_two_depths(optimizer):
+    """The grid model's midpoint and each order's maximal point, run through torch at depth ratios 2 and 4: one loss
+    trajectory to roundoff. The check can fire: the order's point with one coefficient of a moved gain left at the
+    midpoint's departs."""
+    d, others = points(GRAPHS["deep_alpha_half"](), optimizer)
+    assert d.exchange_certificates
+    rules = parameterize(d, optimizer)
+    for ratio in (2, 4):
+        shape = Shape(BASE, _ratios("depth", ratio), {"stream": 2})
+        mid = losses(d, rules, optimizer, shape)
+        for other in others:
+            assert gap(mid, losses(other, parameterize(other, optimizer), optimizer, shape)) < ROUNDOFF
+    other = parameterize(others[0], optimizer)
+    broken = {**other, "q_norm": replace(other["q_norm"], lr=rules["q_norm"].lr)}
+    assert gap(mid, losses(others[0], broken, optimizer, shape)) > 1e-6
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_a_width_exchange_of_matrices_trains_identically_at_two_widths(optimizer):
+    d, others = points(qk(), optimizer)
+    assert [c.params for c in d.exchange_certificates] == [("W_k", "W_q")]
+    for ratio in (2, 3):
+        shape = Shape(BASE, _ratios("width", ratio), {})
+        mid = losses(d, parameterize(d, optimizer), optimizer, shape)
+        for other in others:
+            assert gap(mid, losses(other, parameterize(other, optimizer), optimizer, shape)) < ROUNDOFF
+
+
+def test_a_step_whose_eps_damps_two_grades_keeps_the_statement_and_trains_apart():
+    """Negative control: NorMuon's one eps damps ||M||_F (grade 1) and its rows' second moment (grade 0), so no eps
+    moves with the exchange: the certificate does not fire, the statement stays, and the exchanged points' trajectories
+    differ far above roundoff (they agree under Muon, `test_certified_points_train_identically_at_two_depths`)."""
+    d, others = points(qk(), NORMUON)
+    assert not d.exchange_certificates
+    assert [s.statement.split(":")[0] for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["W_k, W_q"]
+    assert not exchange._covariant(NORMUON, d.params["W_q"])
+    for ratio in (2, 3):
+        shape = Shape(BASE, _ratios("width", ratio), {})
+        mid = losses(d, parameterize(d, NORMUON), NORMUON, shape)
+        assert min(gap(mid, losses(other, parameterize(other, NORMUON), NORMUON, shape)) for other in others) > 1e-6
+
+
+def test_a_rescaling_through_a_norm_rests_on_its_eps():
+    """`Rescalings.rests_on`: moving the embedding rescales the norms' inputs (exact only while their moment dominates
+    eps); the W_q / W_k exchange rescales no norm input."""
+    rescalings = Rescalings.of(qk())
+    assert NORM_EPS_DOMINANCE in rescalings.rests_on({"embed": Mono.of(width=1)})
+    assert rescalings.rests_on({"W_q": Mono.of(width=1), "W_k": Mono.of(width=-1)}) == ()
+
+
+def test_order_point_fixes_the_named_order():
+    """`exchange.order_point` k = 0 is the operand walk's maximal point: the derivation with no exchange fixed."""
+    d, (walk, _) = points(qk(), ADAM)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(solve, "_order_choices", lambda *args, **kwargs: solve._Choices())
+        unfixed = derive_for(qk(), ADAM)
+    assert parameterize(walk, ADAM) == parameterize(unfixed, ADAM)
+
+
+def test_a_certificate_holds_for_its_optimizer_only():
+    """Rendered under another optimizer the certified exchange is stated again: the Adam-certified order points train
+    apart under NorMuon (`test_a_step_whose_eps_damps_two_grades_keeps_the_statement_and_trains_apart`)."""
+    d, others = points(qk(), ADAM)
+    assert d.exchange_certificates
+    own, foreign = parameterize(d, ADAM), parameterize(d, NORMUON)
+    traded = d.exchange_certificates[0]
+    assert all(traded.stated not in own[name].assumes for name in traded.params)
+    assert all(traded.stated in foreign[name].assumes for name in traded.params)
+    shape = Shape(BASE, _ratios("width", 2), {})
+    mid = losses(d, foreign, NORMUON, shape)
+    assert max(gap(mid, losses(o, parameterize(o, NORMUON), NORMUON, shape)) for o in others) > 1e-6
