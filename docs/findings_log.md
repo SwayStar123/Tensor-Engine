@@ -28,6 +28,9 @@ P42's open-item answers (pro_answers_open/P42.md; referee: no WRONG or GAP), fol
 - **Noncancellation.** With every weight in [a/k, b/k], a/k |v - mean v| <= |J v| <= b/k |v - mean v|, so the
   two-sided derivative needs |v - mean v| >= eps |v| exactly. Spread does not give it (constant v), nor does
   repeated-key spread replace the weight bounds (two types: ratio 4 delta (1 - delta)). Replaces the old clause.
+- **Premise.** K_eff = Theta(keys) supports only the aggregate reading; the per-entry derivative v - keys (softmax,
+  sink_softmax rules) needs every weight in [a/keys, b/keys] (p_1 = keys^-1/2, the rest uniform: K_eff ~ keys / 2,
+  |J e_1| ~ keys^-1/2). `SPREAD_ATTENTION` tied v - keys to K_eff; it now names these bounds.
 - **Uniform convergence.** For beta > 0 (the averaged-loss score rate, 1 at the derived rate), after T = 1 SGD step
   the fixed-keys limits hold uniformly over realizable normalised Grams and over losses with |l'(0)| <= 1 and
   a common Lipschitz constant L on l', over keys <= width^gamma, iff gamma < 1/(2 beta), the boundary excluded

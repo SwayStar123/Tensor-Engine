@@ -863,11 +863,15 @@ JOINT_CAPTURE_INDEPENDENCE = Stated(
 # formalization")
 SPREAD_ATTENTION = Stated(
     "spread attention",
-    "K_eff = 1 / sum_k p_k^2 is Theta(keys): weights ~1/keys on average, softmax derivative exponent v - keys. Every "
-    "weight within a constant of 1/keys needs a score range bounded independently of the scaling axes (Theta(1) "
-    "Gaussian scores give a largest weight keys^(-1+o(1))). With a sink (K_eff = O(1)) the per-entry readings "
-    "under-estimate but the W_q / W_k lrs hold unless 1 - max p -> 0; sharpness learned through q.k is not covered. "
-    "The two-sided derivative needs the output gradient noncancelling, |v - mean(v) 1| >= eps |v|. With keys ~ "
+    "K_eff = 1 / sum_k p_k^2 is Theta(keys) supports only the aggregate reading (weights ~1/keys on average). The "
+    "per-entry readings, weights -keys and the softmax derivative v - keys (the softmax and sink_softmax rules), need "
+    "every weight in [a/keys, b/keys] with a, b > 0 fixed: its upper side gives the derivative's upper bound, its lower "
+    "side with the output gradient noncancelling, |v - mean(v) 1| >= eps |v|, the lower bound (P42 open 3). "
+    "K_eff = Theta(keys) alone gives neither (p_1 = keys^-1/2, the rest uniform: K_eff ~ keys / 2, yet "
+    "|J e_1| ~ keys^-1/2, not keys^-1). The weight bounds need a score range bounded independently of the scaling "
+    "axes (Theta(1) Gaussian scores give a largest weight keys^(-1+o(1))). With a sink (K_eff = O(1)) the per-entry "
+    "readings under-estimate but the W_q / W_k lrs hold unless 1 - max p -> 0; sharpness learned through q.k is not "
+    "covered. With keys ~ "
     "width^gamma and beta > 0 the scores' averaged-loss lr exponent along keys (P42, SGD on frozen tokens): after "
     "T = 1 step the fixed-keys limits hold uniformly over realizable normalised Grams (PSD, unit diagonal) and over "
     "losses with bounded initial loss derivatives |l'(0)| <= 1 and a common Lipschitz constant L on l' iff "

@@ -1097,26 +1097,27 @@ def gets_gradient(op: Op, param_zero: bool | None) -> bool:
 
 
 def trains(op: Op, inputs) -> bool:
-    """Whether a gradient at ``op``'s output, passed to its parameter and its ``inputs``, reaches a trainable parameter
-    along `Primitive.backward_zero`'s flow at nonzero tensors (stop_gradient and detached uses cut it)."""
-    from . import of
-    todo, seen = [(op, tuple(inputs))], {id(op)}
+    """Whether training changes ``op``'s parameter or its ``inputs``: a stepped parameter is forward-upstream of them
+    along any path, stop_gradient and detached uses included (they cut the gradient, not the value). Stepped is
+    trainable on a derivation's graph: `solve.unstepped_graph` froze the trainable ones whose gradient is identically
+    zero (`onset.untrained`)."""
+    if op.param is not None and op.param.trainable:
+        return True
+    todo, seen = [op.inputs[i] for i in inputs], set()
     while todo:
-        op, inputs = todo.pop()
-        flags, param_zero = of(op).backward_zero(op, [False] * len(op.inputs), False if op.param else None)
-        if gets_gradient(op, param_zero) and op.param.trainable:
+        producer = todo.pop().producer
+        if producer is None or id(producer) in seen:
+            continue
+        if producer.param is not None and producer.param.trainable:
             return True
-        for i in inputs:
-            producer = op.inputs[i].producer
-            if not flags[i] and producer is not None and id(producer) not in seen:
-                seen.add(id(producer))
-                todo.append((producer, range(len(producer.inputs))))
+        seen.add(id(producer))
+        todo.extend(producer.inputs)
     return False
 
 
 def count_rate_stated(op: Op) -> tuple[Stated, ...]:
     """`KEY_COUNT_SCORE_RATE` where ``op`` normalises exp-logits (`Primitive.normalises`) over a count growing along a
-    scaling axis and its logits are trained (`trains`)."""
+    scaling axis and its logits change in training (`trains`)."""
     from . import of
     normalises = of(op).normalises
     if normalises is None:

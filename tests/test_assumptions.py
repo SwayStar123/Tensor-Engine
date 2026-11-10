@@ -169,6 +169,10 @@ SPREAD_THRESHOLD_SCOPE = ("beta > 0", "T = 1", "uniformly over realizable normal
 SPREAD_ALL_T_SCOPE = ("theta = eta keys^(2/3)", "zeta_2 = 15", "common L", "gamma >= 3 / (4 T)", "beta = 2/3",
                       "equicorrelated tokens", "constant squared targets", "rho = 1/2", "eta = 1/100",
                       "K_eff / keys -> 0")
+# P42 open §3: the per-entry derivative reading's premise, and the aggregate one K_eff gives (test_spread_attention.py
+# executes the counterexample)
+DERIVATIVE_PREMISE = ("K_eff = Theta(keys)", "supports only the aggregate reading", "every weight in [a/keys, b/keys]",
+                      "p_1 = keys^-1/2, the rest uniform")
 # P43 (pro_answers_compare/P43.md 4, 8; pro_answers_open/P43.md 1, 4): the smallest weight's regimes and scope
 SMALLEST_WEIGHT_REGIMES = ("at init, H^(-beta_p + o_P(1))", "(p + 1)^-1 exp(-O_P(ln^k_t H))",
                            "Theta_P(ln^3 H) at t = 1", "Theta_P(ln^5 H) at t = 2", "fixed positions S, d and T",
@@ -184,6 +188,7 @@ def _findings_entry(title_start):
 @pytest.mark.parametrize("stated, entry, scope", [
     (SPREAD_ATTENTION, "2026-11-10 — Spread attention's derivative", SPREAD_THRESHOLD_SCOPE),
     (SPREAD_ATTENTION, "2026-11-10 — Trained attention at the critical keys rate", SPREAD_ALL_T_SCOPE),
+    (SPREAD_ATTENTION, "2026-11-10 — Spread attention's derivative", DERIVATIVE_PREMISE),
     (HEAD_AVERAGED_SCORES, "2026-11-10 — Uniform head scores are refuted", SMALLEST_WEIGHT_REGIMES)])
 def test_pro_results_keep_their_source_scope(stated, entry, scope):
     """The assumption and its findings entry name each hypothesis and regime of the source result they quote.

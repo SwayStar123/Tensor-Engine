@@ -9,11 +9,13 @@
     concentrates after three updates on the final row, while two updates keep it spread.
   * `test_score_rate_depends_on_loss_and_gram`: at the derived keys rate, linear and squared losses grow differently.
   * `test_non_attention_softmax_states_the_rate`: a growing-count softmax over per-position logits states it too.
-  * `test_rate_needs_trained_logits`: it is stated only where a trained parameter's gradient reaches the logits.
+  * `test_rate_needs_trained_logits`: it is stated where the logits depend in value on a stepped
+    parameter (stop_gradient and detached uses included).
   * `test_pool_states_the_rate`, `test_feature_softmax_states_the_rate`, `test_sink_softmax_states_the_rate_through_its_sink`,
     `test_depth_read_states_the_rate`, `test_sinkhorn_states_the_rate_over_a_growing_count`: so do pooling over a growing
     block, a feature softmax, a sink softmax (trained sink only), a depth read and Sinkhorn (not at a fixed count).
   * `test_gaussian_scores_spread_without_c_over_keys`: Gaussian scores keep K_eff ~ keys while keys p_max grows.
+  * `test_derivative_reading_needs_every_weight_bounded`: K_eff ~ keys does not give the per-entry derivative.
   * `test_derivative_needs_noncancellation`: the executed backward's two-sided bound and its counterexamples.
 """
 from __future__ import annotations
@@ -26,13 +28,14 @@ import torch
 
 from experiments.attn_step2 import closed_form
 from tensor_engine import SGD, Graph, Mono, derive_for, parameterize
-from tensor_engine.assumptions import KEY_COUNT_SCORE_RATE
+from tensor_engine.assumptions import KEY_COUNT_SCORE_RATE, SPREAD_ATTENTION
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.softmax import softmax
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import _ratios_of
+from tests.test_assumptions import DERIVATIVE_PREMISE
 from tests.test_claims_attention_limit import _engine_graph
 
 RHO = 0.5           # equicorrelation C = (1 - rho) I + rho 11^T
@@ -300,6 +303,24 @@ def _vjp(scores: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
     return s.grad.view(-1)
 
 
+def test_derivative_reading_needs_every_weight_bounded():
+    """p_1 = k^-1/2, the rest uniform, v = e_1: K_eff / k > 1/2 and v is noncancelling, yet k |J v| / |v| >= sqrt(k) - 1
+    (exactly: (J v)_1 = p_1 (1 - p_1)) grows, so `SPREAD_ATTENTION` names the two-sided weight bounds, not K_eff."""
+    text = " ".join(SPREAD_ATTENTION.statement.split())
+    assert [s for s in DERIVATIVE_PREMISE if s not in text] == []
+    for keys in (2 ** 8, 2 ** 12, 2 ** 16):
+        top = keys ** -0.5
+        weights = torch.full((keys,), (1 - top) / (keys - 1), dtype=torch.float64)
+        weights[0] = top
+        scores = weights.log()
+        p = softmax(scores.view(1, 1, -1), "none").view(-1)
+        assert torch.allclose(p, weights, rtol=1e-12, atol=0)
+        v = torch.zeros(keys, dtype=torch.float64)
+        v[0] = 1
+        assert 1 / p.square().sum().item() / keys > 0.5 and (v - v.mean()).norm().item() >= 0.5 * v.norm().item()
+        assert keys * _vjp(scores, v).norm().item() / v.norm().item() >= (math.sqrt(keys) - 1) * (1 - 1e-12)
+
+
 def test_derivative_needs_noncancellation():
     keys, gen = 64, torch.Generator().manual_seed(0)
     scores = torch.rand(keys, generator=gen, dtype=torch.float64)          # range 1: weights in [e^-1/k, e/k]
@@ -321,24 +342,32 @@ def test_derivative_needs_noncancellation():
 
 
 def _keys_softmax(logits: str):
-    """A growing-key softmax pooling trained values; its logits trained, data, a frozen map of data, or trained behind
-    a stop_gradient."""
+    """A growing-key softmax pooling trained values; its logits trained, data, a frozen map of data, a stop_gradient of
+    the trained embedding (stepped through the values), a stop_gradient of a map of data stepped nowhere else, or a
+    detached use of a gain on data, the gain trained through a second use ("shared") or stepped nowhere ("lone")."""
     g = Graph(seq=Mono.of(seq=1))
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
     h = g.linear(g.input("tokens", vocab), d, "embed")
-    source = g.input("raw", vocab) if logits == "frozen" else h
-    scores = g.input("scores", heads, encoding="dense") if logits == "data" else g.linear(source, heads, "W_score")
-    if logits == "cut":
+    source = g.input("raw", vocab) if logits in ("frozen", "never") else h
+    on_data = logits in ("data", "shared", "lone")
+    scores = g.input("scores", heads, encoding="dense") if on_data else g.linear(source, heads, "W_score")
+    if logits in ("shared", "lone"):
+        scores = g.gain(scores, "gained", (heads,), param_name="G")
+        scores.producer.attrs["parameter_detached"] = True
+    if logits in ("cut", "never"):
         scores = g.stop_gradient(scores, "detached")
     pooled = g.attend(g.softmax(scores, "probs"), g.linear(h, (heads, head_dim), "W_v"), "pool")
+    if logits == "shared":
+        pooled = g.gain(pooled, "trained_gain", (heads,), param_name="G")
     g.loss(g.linear(g.reshape(pooled, (d,), "merge"), vocab, "unembed"))
     if logits == "frozen":
         g.freeze("W_score")
     return g
 
 
-@pytest.mark.parametrize("logits, stated", [("trained", True), ("data", False), ("frozen", False), ("cut", False)])
+@pytest.mark.parametrize("logits, stated", [("trained", True), ("data", False), ("frozen", False), ("cut", True),
+                                            ("never", False), ("shared", True), ("lone", False)])
 def test_rate_needs_trained_logits(logits, stated):
     assert (KEY_COUNT_SCORE_RATE in derive_for(_keys_softmax(logits), SGD).stated) is stated
 
