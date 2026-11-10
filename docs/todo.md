@@ -175,6 +175,11 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   small-ball transfer bounds, the scalar sign response (1) with its log-concave constants and the kernel criterion,
   tanh / GELU asymptotics. Discharge needs graph-decided fan-in independence, conditional symmetry and fixed κ, C.
 - **Lean refactors.** Helper duplicates, TorchLean / FloatLib. → `formalization.md` "Open Lean refactors and tooling"
+- **Lean module splits left (task 116).** `Proofs/StreamMix.lean` (#180) and `Proofs/Elementwise.lean` (#179) were
+  skipped because open PRs change them: split them after those merge. Not split (one-edit re-check ≈ 10 s, near Lake's
+  ≈ 5 s floor): `Blocks/RectZdot/RayTransfer`, `DepthRay/DriftHalf`, `BatchLimit/ReluWitness`. A solver solve module
+  is bounded by its one `unique<k>_check` kernel run (TransformerAdam Solve0: 28 s of 41 s); cutting it needs per-bound
+  checker lemmas, not a move.
 - **Lean build tooling (task 109 leftovers).** A plain `lake build` does not upload (only `lean_cache.py build`
   does); `lean_cache.py` has not run on Windows (needs `R2_*` there; the lock and `.cmd` paths are untested); every warm build
   re-reads 2,408 module objects (~40 s).

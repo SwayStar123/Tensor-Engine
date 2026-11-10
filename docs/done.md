@@ -1,4 +1,8 @@
 # Done
+- **Smaller Lean modules (task 116, 2026-11-10).** The solver-certificate generator writes one module per solve and
+  per retained search (umbrella keeps the lists and theorems); eight hand-written proof files split along their
+  sections. Names, statements and `#print axioms` unchanged; worst one-edit re-check 55.7 s -> 40.6 s (one indivisible
+  kernel check), most modules 5-15 s.
 - **P40 / P41 acted on (task 114b, 2026-11-10).** `tested-use noncancellation`'s universal reading was false
   (Pr(y=0)=1/2): restated as the root second moment and a fixed probability under named hypotheses. Covariance P_eff
   is a sign update's only for Gaussian coordinates (tanh, ReLU, GELU err both ways and in sign). Attainment,
