@@ -132,11 +132,24 @@ def test_the_executed_fixed_adam_carries_a_corrector_drift_under_symmetric_noise
         u = FIXED_ADAM.execute(((2 + torch.tanh(theta)) * zeta).reshape(1, -1), state, t + 1, (0.5, 0.5), 1.0)
         theta = theta - root_h * u.reshape(-1)
     u.mean().backward()
-    # the mean step per unit time is -lr E u / h = -dE u / d sqrt(h) at sqrt(h) = 0: exact, no step size. Truncation:
-    # the run's history stops at lag 18, where each of the three EMA kernels (and the bias correction) has mass
-    # 2^-18, summed over at most 18 lags: 3 * 18 * 2^-18 relative to |B|; rounding: 2^18 paths at one unit roundoff
-    budget = 3 * steps * 2.0 ** -steps * abs(float(drift)) + 2 ** steps * 2 ** -53
-    assert -float(root_h.grad) == pytest.approx(float(drift), rel=0, abs=budget)
+    # the mean step per unit time is -lr E u / h = -dE u / d sqrt(h) at sqrt(h) = 0: exact, no step size. At sqrt(h) = 0
+    # g = 2 zeta, V_hat = 4, u_n = m_hat_n / 3 and (equal betas, so one weight w_{n,i} = 2^-(n-i+1) / (1 - 2^-n) for
+    # m_hat and V_hat) dE u_n / d sqrt(h) = (4/27) sum_{i <= k < j <= n} w_{n,j} w_{n,i} w_{k,i} =: D_n, exactly
+    def weight(n, i, norm=True):
+        return Fraction(1, 2 ** (n - i + 1)) / (1 - Fraction(1, 2 ** n) if norm else 1)
+
+    triples = [(i, k, j) for j in range(1, steps + 1) for k in range(1, j) for i in range(1, k + 1)]
+    exact = Fraction(4, 27) * sum(weight(steps, j) * weight(steps, i) * weight(k, i) for i, k, j in triples)
+    kept = Fraction(4, 27) * sum(weight(steps, j, False) * weight(steps, i, False) * weight(k, i, False)
+                                 for i, k, j in triples)
+    # Truncation, exactly: the stationary sum over all lags is -B = 8/243 (sum_d 4^-d, sum_k 2^-(n-k), sum_a 4^-a),
+    # D_n is the same terms over the run's lags only with every weight divided by its bias correction (>= 1 each), so
+    # `kept` (the run's lags, no correction) is below both D_n and B and |D_n - B| <= max(D_n - kept, B - kept)
+    assert -drift == Fraction(4, 27) * Fraction(1, 6) * Fraction(4, 3) and kept <= min(exact, -drift)
+    truncation = float(max(exact - kept, -drift - kept))
+    # rounding of the executed float step: 2^18 paths at one unit roundoff on the unit-scale sum
+    assert float(root_h.grad) == pytest.approx(float(exact), rel=0, abs=2 ** steps * 2 ** -53)
+    assert -float(root_h.grad) == pytest.approx(float(drift), rel=0, abs=truncation + 2 ** steps * 2 ** -53)
     rule = schedule(FIXED_ADAM, replace(WEAK, innovations=Innovations.SIGN_SYMMETRIC), betas=(0.5, 0.5))
     assert rule.offset_certificate_status.value == "passed" and FIXED_MEMORY_RESPONSE in rule.assumes
     assert "Poisson-corrector drift B (not zero in general" in FIXED_MEMORY_RESPONSE.statement
