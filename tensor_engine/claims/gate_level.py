@@ -71,27 +71,30 @@ CERTIFIED_DISTANCE = Claim(
 
 DRIFT_LEVEL = Claim(
     name="drift_level",
-    used_by=("gate 2.1's bounds, `optimum_drift` in experiments/verdicts.py (its level split `DRIFT_LEVELS` reads "
-             "alpha_t and alpha_s)"),
-    statement=("Gate 2.1's one-sided bound on theta = sum_k a_k m*_k has level at most alpha_t + alpha_s under any "
-               "divergence. Per width k with a_k != 0 (W' of them) the reach toward sign(a_k) is the tighter of a t "
-               "reach and a sign reach (a_k reach_k >= min(a_k t_k, a_k s_k); on a width with a missing loss the code "
-               "reads the sign reach alone, which the same inequality covers with t_k the reach on the latent "
-               "complete data). Given each reach's level at its point (a_k t_k < a_k m*_k with probability at most "
-               "alpha_t / W', a_k s_k < a_k m*_k at most alpha_s / W': the t law and `sign_tail_domination`, "
-               "`assumptions.GAUSSIAN_DRIFT_SEEDS`), sum_k a_k reach_k < theta has probability at most alpha_t + "
-               "alpha_s. The other side is the same statement at -a."),
+    used_by=("gate 2.1's bounds, `optimum_drift` in experiments/verdicts.py (its shares `DRIFT_LEVELS` read slope, gap, "
+             "sign and joint)"),
+    statement=("Gate 2.1's one-sided bound on theta = sum_k a_k m*_k has level at most slope + gap + sign + joint (= "
+               "LEVEL) under any divergence. Per width k with a_k != 0 (W' of them) the reach toward sign(a_k) is the "
+               "tighter of the t reach (its slope and gap tests: missing m*_k with probability at most (slope + gap) / "
+               "W') and the sign reach (at most sign / W', `sign_reach_level`): a_k reach_k >= min(a_k t_k, a_k s_k), "
+               "t_k the reach on the latent complete data where a loss is missing. The bound is sum_k a_k reach_k, or, "
+               "where every loss is finite, `joint_reach` over the box from each width's opposite grid end to its reach, "
+               "which is at least theta whenever every reach holds and the joint t (at joint) does not cut m*: the "
+               "event J. Then the bound is below theta with probability at most the four shares' sum (each test's law: "
+               "`assumptions.GAUSSIAN_DRIFT_SEEDS`). The other side is the same statement at -a."),
     terms=(),
-    constants=(("alpha_t", F(9, 200)), ("alpha_s", F(1, 200))),
+    constants=(("slope", F(3, 500)), ("gap", F(3, 125)), ("sign", F(1, 200)), ("joint", F(3, 200))),
     lean_identity=PROBABILITY + """
-  (W : ℕ) (a mstar : Fin W → ℝ) (t s reach : Ω → Fin W → ℝ),
+  (W : ℕ) (a mstar : Fin W → ℝ) (t s reach : Ω → Fin W → ℝ) (bound : Ω → ℝ) (J : Set Ω),
   0 < (Finset.univ.filter fun k => a k ≠ 0).card →
   (∀ ω k, min (a k * t ω k) (a k * s ω k) ≤ a k * reach ω k) →
+  (∀ ω, (∀ k, a k * mstar k ≤ a k * reach ω k) → ω ∉ J → ∑ k, a k * mstar k ≤ bound ω) →
   (∀ k, a k ≠ 0 → volume {ω | a k * t ω k < a k * mstar k}
-    ≤ ENNReal.ofReal ({k_alpha_t} / (Finset.univ.filter fun k => a k ≠ 0).card)) →
+    ≤ ENNReal.ofReal (({k_slope} + {k_gap}) / (Finset.univ.filter fun k => a k ≠ 0).card)) →
   (∀ k, a k ≠ 0 → volume {ω | a k * s ω k < a k * mstar k}
-    ≤ ENNReal.ofReal ({k_alpha_s} / (Finset.univ.filter fun k => a k ≠ 0).card)) →
-  volume {ω | ∑ k, a k * reach ω k < ∑ k, a k * mstar k} ≤ ENNReal.ofReal ({k_alpha_t} + {k_alpha_s})
+    ≤ ENNReal.ofReal ({k_sign} / (Finset.univ.filter fun k => a k ≠ 0).card)) →
+  volume J ≤ ENNReal.ofReal {k_joint} →
+  volume {ω | bound ω < ∑ k, a k * mstar k} ≤ ENNReal.ofReal ({k_slope} + {k_gap} + {k_sign} + {k_joint})
 """,
 )
 

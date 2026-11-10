@@ -4,30 +4,31 @@ open MeasureTheory ProbabilityTheory Matrix
 namespace TensorEngine.GateLevel
 
 theorem drift_level : TensorEngine.drift_level_identity := by
-  intro Ω _ _ W a mstar t s reach hW hreach ht hs
+  intro Ω _ _ W a mstar t s reach bound J hW hreach hjoint ht hs hJ
   set F : Finset (Fin W) := Finset.univ.filter fun k => a k ≠ 0 with hF
-  have hsub : {ω | ∑ k, a k * reach ω k < ∑ k, a k * mstar k} ⊆
-      ⋃ k ∈ F, ({ω | a k * t ω k < a k * mstar k} ∪ {ω | a k * s ω k < a k * mstar k}) := by
+  have hsub : {ω | bound ω < ∑ k, a k * mstar k} ⊆
+      (⋃ k ∈ F, ({ω | a k * t ω k < a k * mstar k} ∪ {ω | a k * s ω k < a k * mstar k})) ∪ J := by
     intro ω hω
     by_contra hnot
-    simp only [Set.mem_iUnion, Set.mem_union, Set.mem_ofPred_eq, not_exists, not_or, not_lt] at hnot
-    refine absurd (show ∑ k, a k * reach ω k < ∑ k, a k * mstar k from hω) (not_lt.mpr (Finset.sum_le_sum fun k _ => ?_))
+    simp only [Set.mem_union, Set.mem_iUnion, Set.mem_ofPred_eq, not_or, not_exists, not_lt] at hnot
+    refine absurd (show bound ω < ∑ k, a k * mstar k from hω) (not_lt.mpr (hjoint ω (fun k => ?_) hnot.2))
     by_cases hk : a k = 0
     · simp [hk]
-    · have h := hnot k (by simp [hF, hk])
+    · have h := hnot.1 k (by simp [hF, hk])
       exact (le_min h.1 h.2).trans (hreach ω k)
-  calc volume {ω | ∑ k, a k * reach ω k < ∑ k, a k * mstar k}
-      ≤ volume (⋃ k ∈ F, ({ω | a k * t ω k < a k * mstar k} ∪ {ω | a k * s ω k < a k * mstar k})) :=
-        measure_mono hsub
-    _ ≤ ∑ k ∈ F, volume ({ω | a k * t ω k < a k * mstar k} ∪ {ω | a k * s ω k < a k * mstar k}) :=
-        measure_biUnion_finset_le _ _
-    _ ≤ ∑ k ∈ F, (ENNReal.ofReal (((9 : ℝ) / 200) / F.card) + ENNReal.ofReal (((1 : ℝ) / 200) / F.card)) :=
-        Finset.sum_le_sum fun k hk => (measure_union_le _ _).trans <|
-          add_le_add (ht k (by simpa [hF] using hk)) (hs k (by simpa [hF] using hk))
-    _ = ENNReal.ofReal (((9 : ℝ) / 200) + ((1 : ℝ) / 200)) := by
-        have hc : (0 : ℝ) < F.card := by exact_mod_cast hW
+  have hc : (0 : ℝ) < F.card := by exact_mod_cast hW
+  calc volume {ω | bound ω < ∑ k, a k * mstar k}
+      ≤ volume (⋃ k ∈ F, ({ω | a k * t ω k < a k * mstar k} ∪ {ω | a k * s ω k < a k * mstar k})) + volume J :=
+        (measure_mono hsub).trans (measure_union_le _ _)
+    _ ≤ ∑ k ∈ F, (ENNReal.ofReal ((3 / 500 + 3 / 125 : ℝ) / F.card) + ENNReal.ofReal ((1 / 200 : ℝ) / F.card))
+        + ENNReal.ofReal (3 / 200) := by
+        refine add_le_add ((measure_biUnion_finset_le _ _).trans (Finset.sum_le_sum fun k hk => ?_)) hJ
+        exact (measure_union_le _ _).trans
+          (add_le_add (ht k (by simpa [hF] using hk)) (hs k (by simpa [hF] using hk)))
+    _ = ENNReal.ofReal (3 / 500 + 3 / 125 + 1 / 200 + 3 / 200) := by
         rw [Finset.sum_const, nsmul_eq_mul, ← ENNReal.ofReal_add (by positivity) (by positivity),
-          ← ENNReal.ofReal_natCast, ← ENNReal.ofReal_mul (by positivity)]
+          ← ENNReal.ofReal_natCast, ← ENNReal.ofReal_mul (by positivity),
+          ← ENNReal.ofReal_add (by positivity) (by norm_num)]
         congr 1
         field_simp
 
@@ -47,7 +48,8 @@ private theorem vol_eq : (400 : ENNReal)⁻¹ = ENNReal.ofReal (1 / 400) := by
 private theorem a_ne (k : Fin 2) : (![-1, 1] : Fin 2 → ℝ) k ≠ 0 := by
   fin_cases k <;> simp
 
-/-- Two widths, a = (-1, 1), t and s each missing on one atom: the miss event has positive probability within its bound. -/
+/-- Two widths, a = (-1, 1), t and s each missing on one atom, the plain bound (no joint t): the miss event has positive
+    probability within LEVEL. -/
 theorem drift_level_witness :
     let a : Fin 2 → ℝ := ![-1, 1]
     let t : Fin 400 → Fin 2 → ℝ := fun ω k => if ω = 0 then -a k else a k
@@ -55,7 +57,7 @@ theorem drift_level_witness :
     let reach : Fin 400 → Fin 2 → ℝ := fun ω k => min (a k * t ω k) (a k * s ω k) / a k
     0 < volume {ω : Fin 400 | ∑ k, a k * reach ω k < ∑ k, a k * (0 : ℝ)} ∧
       volume {ω : Fin 400 | ∑ k, a k * reach ω k < ∑ k, a k * (0 : ℝ)}
-        ≤ ENNReal.ofReal (9 / 200 + 1 / 200) := by
+        ≤ ENNReal.ofReal (3 / 500 + 3 / 125 + 1 / 200 + 3 / 200) := by
   intro a t s reach
   have hF : (Finset.univ.filter fun k => a k ≠ 0) = Finset.univ :=
     Finset.filter_true_of_mem fun k _ => a_ne k
@@ -72,7 +74,8 @@ theorem drift_level_witness :
     have hne' : ω ≠ x := hne
     simp only [Set.mem_ofPred_eq, mul_zero, hne', ite_false] at hω
     nlinarith [mul_self_nonneg (a k)]
-  refine ⟨?_, drift_level (Ω := Fin 400) 2 a (fun _ => 0) t s reach (by rw [hcard]; norm_num) hreach ?_ ?_⟩
+  refine ⟨?_, drift_level (Ω := Fin 400) 2 a (fun _ => 0) t s reach (fun ω => ∑ k, a k * reach ω k) ∅
+    (by rw [hcard]; norm_num) hreach (fun ω h _ => Finset.sum_le_sum fun k _ => h k) ?_ ?_ (by simp)⟩
   · refine lt_of_lt_of_le ?_ (measure_mono (s := {0}) ?_)
     · rw [vol_single]
       simp
