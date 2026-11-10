@@ -61,7 +61,7 @@ CONTAINERS = (bytearray, dict, list, set, collections.deque, weakref.WeakKeyDict
 SPAWNS = {"subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty",
           "pty.spawn"}
 NETWORK = {"socket.connect", "socket.getaddrinfo", "socket.sendto", "socket.sendmsg"}
-WATCHED = {"os.listdir", "os.scandir", "os.rename", *SPAWNS, *NETWORK}
+WATCHED = {"os.listdir", "os.scandir", "os.rename", "import", *SPAWNS, *NETWORK}
 UNTRACKED_ENVIRONMENT = ("PYTEST_", "PY_COLORS", "RESULT_CACHE_")    # set per worker and test by pytest, xdist, this
 SHELL_VARIABLES = {"_", "OLDPWD", "PWD", "SHLVL"}         # the shell's bookkeeping (the working directory is a setting)
 DIGEST_KEY = os.environ.get("R2_SECRET_ACCESS_KEY", "result cache").encode()    # whoever reads the store has it
@@ -161,7 +161,7 @@ def module_file(name: str) -> str | None:
 
 class Record:
     """What one frame (a test, a fixture's setup, a module's import, a collection) ran, read and linked to."""
-    __slots__ = ("codes", "files", "reads", "environment", "flags", "links", "fills", "watching", "closure",
+    __slots__ = ("codes", "reads", "environment", "flags", "links", "fills", "watching", "closure",
                  "__weakref__")
 
     def __init__(self):
@@ -169,7 +169,6 @@ class Record:
         self.reads = {}         # ("f" | "s" | "d", relative path) -> its hash when first read, stat'ed or listed
         self.environment = {}   # environment variable read -> its hash when read (None: a frame wrote it)
         self.flags = set()
-        self.files = set()      # the files whose code ran (whose module state it may have changed)
         self.links = set()      # records it depends on, flags included (fixtures, imports, collections, module state)
         self.fills = set()      # cache fills and hand-offs it read (`Fills`): their records' pieces and flags
         self.watching = set()   # the fixtures whose values it read (changes earlier frames made to them)
@@ -349,7 +348,6 @@ class Recorder:
         self.owners: dict[int, set[str]] = {}       # id of a tracked object -> the modules (or fixtures) holding it
         self.watched: dict[str, object] = {}        # a higher-scope fixture -> its value
         self.folded: dict[int, list] = {}   # id of a fillers group -> [count folded, bits, flags, the group, folding]
-        self.held: dict[str, tuple[int, set[str]]] = {}
         self.module_fills: dict[str, dict[int, Record]] = {}     # module file -> the frames that changed its state
         self.namespaces: dict[str, dict] = {}
         self.module_count = 0
@@ -372,6 +370,7 @@ class Recorder:
         sys.addaudithook(self._audit)
         atexit.register(self.stop)      # the interpreter's shutdown clears the globals the hooks read
         os.stat, os.lstat = self._statting(os.stat), self._statting(os.lstat)
+        os.access = self._statting(os.access, timed=False)
         real_lru = functools.lru_cache
 
         def lru_cache(maxsize=128, typed=False):
@@ -437,23 +436,17 @@ class Recorder:
                 raise RuntimeError("result cache: frames closed out of order")
         return record
 
-    def _settle(self, files=None):
-        """Charge the module-state changes since the last settle to the frame running now: in the modules whose code
-        ran in an open frame (``files``: in those) and the repository modules those hold, transitively."""
+    def _settle(self):
+        """Charge the module-state changes since the last settle to the frame running now (any repository module's:
+        code reaches a module's state through objects, not only through the modules it runs or holds)."""
         top = self.stack[-1] if self.stack else None
         if len(sys.modules) != self.module_count:
             self.module_count = len(sys.modules)
             self.namespaces = {rel: vars(m) for m in list(sys.modules.values())
-                               if (rel := relative(getattr(m, "__file__", None) or ""))}
-        ran = set().union(*(frame.files for frame in self.stack)) if files is None else files
-        names, pending = set(), {relative(name) for name in ran} - OWN
-        while pending:      # the modules held, and the ones those hold (a submodule through its package)
-            names |= pending
-            pending = set().union(*(self._held_modules(rel) for rel in pending)) - names - OWN
+                               if (rel := relative(getattr(m, "__file__", None) or "")) and rel not in OWN}
         memo = {}       # nothing runs while settling: an object reached again has the same fingerprint
-        for rel in names:
-            namespace = self.namespaces.get(rel)
-            for name, value in list(namespace.items()) if namespace is not None else ():
+        for rel, namespace in list(self.namespaces.items()):
+            for name, value in list(namespace.items()):
                 # the import system's (a submodule bound to its package, __loader__, __spec__, ...) is no state
                 if type(value) is not ModuleType and not (name.startswith("__") and name.endswith("__")):
                     self._compare(top, rel, name, value, memo)
@@ -472,23 +465,13 @@ class Recorder:
             now = id(value), hash(_fingerprint(value, memo))     # a hash: kept fingerprints would burden the collector
         except (RuntimeError, TypeError):       # resized while read (another thread), or not iterable after all
             now = id(value), next(_TOKENS)
-        owners = self.owners.setdefault(id(value), set())
-        owners.add(owner)
+        owners = {owner} if isinstance(value, IMMUTABLE) else self.owners.setdefault(id(value), set())
+        owners.add(owner)       # an immutable changes only by rebinding: its id shared with other modules is no link
         seen = self.state.get((owner, name))
         if seen is not None and seen != now and top is not None:
             for reader in owners:       # every module (or fixture) holding the object reads the change
                 self.module_fills.setdefault(reader, {})[id(top)] = top
         self.state[owner, name] = now
-
-    def _held_modules(self, rel: str) -> set[str]:
-        """The repository modules module ``rel`` binds as globals (re-read when its globals grow)."""
-        namespace = self.namespaces.get(rel, {})
-        known = self.held.get(rel)
-        if known is None or known[0] != len(namespace):
-            known = self.held[rel] = len(namespace), {
-                r for value in list(namespace.values()) if type(value) is ModuleType
-                and (r := relative(getattr(value, "__file__", None) or ""))}
-        return known[1]
 
     # ---- imports
     def _end_imports(self, above=None):
@@ -496,7 +479,7 @@ class Recorder:
         while self.importing and self.stack[-1] is not above and (
                 above is not None or not _initializing(self.importing[-1][0])):
             namespace, record = self.importing.pop()
-            self._settle(record.files)      # the module's state as imported, and what its import changed
+            self._settle()      # the module's state as imported, and what its import changed
             if self.stack.pop() is not record:
                 raise RuntimeError("result cache: an import closed out of order")
             self.close(record)
@@ -518,14 +501,12 @@ class Recorder:
                 self._settle()
                 record = Record()
                 record.codes.add(("<module>", rel))
-                record.files.add(code.co_filename)
                 self.stack.append(record)
                 self.importing.append((namespace, record))
                 self.imports[rel] = record
                 sys.monitoring.restart_events()
             elif self.stack:    # a module run without the import system (reload, runpy, exec): its frame's code
                 self.stack[-1].codes.add(("<module>", rel) if code.co_name == "<module>" else code)
-                self.stack[-1].files.add(code.co_filename)
         return DISABLE
 
     def _audit(self, event, args):
@@ -550,6 +531,12 @@ class Recorder:
         elif event in ("os.listdir", "os.scandir"):
             if (rel := relative(args[0] if args[0] is not None else ".")) is not None:
                 self.read_input("d", rel)
+        elif event == "import":     # a module not yet imported: where it is found (or not) is a package's listing
+            name = args[0] if isinstance(args[0], str) else ""
+            package = sys.modules.get(name.rpartition(".")[0]) if "." in name else None
+            for folder in getattr(package, "__path__", None) or ():
+                if (rel := _directory(folder)) is not None:
+                    self.read_input("d", rel)
         elif event == "os.rename":
             source, target = (os.path.abspath(os.fsdecode(p)) for p in args[:2])
             if source in self.written:
@@ -566,6 +553,16 @@ class Recorder:
         if (kind, rel) not in reads:
             with self.quiet():
                 reads[kind, rel] = INPUTS[kind](rel)
+
+    def read_layout(self, folder: Path):
+        """What finds a test's code without its running any: the repository folders on ``sys.path`` (a new module
+        there shadows or satisfies an import) and each ``conftest.py`` from the repository down to ``folder``."""
+        for entry in list(sys.path):
+            if (rel := _directory(entry or ".")) is not None:
+                self.read_input("d", rel)
+        for parent in (folder, *folder.parents):
+            if (rel := relative(parent / "conftest.py")) is not None:
+                self.read_input("s", rel)
 
     def _handed(self, path: str, writing: bool):
         """A file outside the repository and the installed system: a write makes the frame its writer and a read
@@ -587,44 +584,47 @@ class Recorder:
         input (its value as read); one a frame wrote links that writer. Repository code iterating the whole environment
         (to start a child, mostly) makes the frame untrackable unless the child is declared."""
         recorder, environ = self, type(os.environ)
-        getitem, setitem, delitem, iterate = environ.__getitem__, environ.__setitem__, environ.__delitem__, \
-            environ.__iter__
+        getitem, setitem, delitem, iterate, size = environ.__getitem__, environ.__setitem__, environ.__delitem__, \
+            environ.__iter__, environ.__len__
 
-        def tracked(env, key) -> bool:
-            return env is os.environ and recorder.stack and not recorder.busy and tracked_variable(key)
+        def tracked(env, key) -> bool:      # os.environb holds the same variables, by bytes
+            return (env is os.environ or env is os.environb) and recorder.stack and not recorder.busy \
+                and tracked_variable(os.fsdecode(key))
 
         def read(env, key):
             # a read by an iteration (items(), values(), copy()) is part of the whole read: `every` decides
-            if (tracked(env, key) and key not in recorder.stack[-1].environment
+            if (tracked(env, key) and (name := os.fsdecode(key)) not in recorder.stack[-1].environment
                     and sys._getframe(1).f_code.co_name not in ("__iter__", "copy")
                     and _caused_by_repo()):
                 top = recorder.stack[-1]
-                if (writer := recorder.env_writers.get(key)) is not None:
-                    top.environment[key] = None
+                if (writer := recorder.env_writers.get(name)) is not None:
+                    top.environment[name] = None
                     if writer is not top:
                         top.fills.add(_handed_by(writer))
                 else:
                     with recorder.quiet():
-                        top.environment[key] = environment_digest(key)
+                        top.environment[name] = environment_digest(name)
             return getitem(env, key)
 
         def written(change):
             def write(env, key, *value):
                 if tracked(env, key) and _caused_by_repo():
-                    recorder.env_writers[key] = recorder.stack[-1]
+                    recorder.env_writers[os.fsdecode(key)] = recorder.stack[-1]
                 return change(env, key, *value)
             return write
 
-        def every(env):
-            caller = sys._getframe(1)
-            while caller.f_code.co_filename in ("<frozen os>", "<frozen _collections_abc>"):   # copy(), items()
-                caller = caller.f_back
-            # a copy for a declared child is its input; a library scanning for its own prefix is not seen
-            if (env is os.environ and recorder.stack and not recorder.busy and not recorder.declared
-                    and _called_from_repo(caller)):
-                recorder.flag("reads the whole environment")
-            return iterate(env)
-        environ.__getitem__, environ.__iter__ = read, every
+        def whole(read_all):
+            def every(env):
+                caller = sys._getframe(1)
+                while caller.f_code.co_filename in ("<frozen os>", "<frozen _collections_abc>"):   # copy(), items()
+                    caller = caller.f_back
+                # a copy for a declared child is its input; a library scanning for its own prefix is not seen
+                if ((env is os.environ or env is os.environb) and recorder.stack and not recorder.busy
+                        and not recorder.declared and _called_from_repo(caller)):
+                    recorder.flag("reads the whole environment")
+                return read_all(env)
+            return every
+        environ.__getitem__, environ.__iter__, environ.__len__ = read, whole(iterate), whole(size)
         environ.__setitem__, environ.__delitem__ = written(setitem), written(delitem)
 
     def _spawning(self, spawn):
@@ -656,7 +656,8 @@ class Recorder:
             return source(*args, **kwargs)
         return drawn
 
-    def _statting(self, stat):
+    def _statting(self, stat, timed=True):
+        """``stat`` (or ``os.access``): a repository path's stat is an input; its result's times are flagged when read."""
         @functools.wraps(stat)
         def recorded(path, *args, **kwargs):
             result = stat(path, *args, **kwargs)
@@ -664,7 +665,7 @@ class Recorder:
                     and (rel := relative(path)) is not None and _caused_by_repo()):
                 if ("s", rel) not in self.stack[-1].reads:
                     self.read_input("s", rel)
-                return _Timed(result, self)
+                return _Timed(result, self) if timed else result
             return result
         return recorded
 
@@ -806,12 +807,13 @@ class Recorder:
                     if rel in self.imports and self.imports[rel] is not record:
                         linked.append(self.imports[rel])
                     found = self._fold([self.module_fills.setdefault(rel, {})], record, found)
-            again = [self.folded[group][3] for group in found[2] - refolded]     # deferred by linked closures
-            refolded |= found[2]
+            fresh = found[2] - refolded     # deferred by linked closures: fold them (still deferred if still running)
+            refolded |= fresh
+            again = [self.folded[group][3] for group in fresh]
             if again:
-                kept = found[2]
+                kept = found[2] - fresh
                 found = self._fold(again, record, (found[0], found[1], frozenset()))
-                found = found[0], found[1], found[2] | (kept - refolded)
+                found = found[0], found[1], found[2] | kept
             if not linked and not again:
                 break
         closure = found[0], frozenset(found[1]), found[2]
@@ -876,6 +878,13 @@ class _Timed:
             self.recorder.flag("reads a file time")
 
 
+def _directory(path) -> str | None:
+    """The repository-relative name of folder ``path`` ("." for the repository), None outside it."""
+    if os.path.abspath(path) == str(REPO):
+        return "."
+    return relative(path) if os.path.isdir(path) else None
+
+
 def _handed_by(writer: Record) -> Fills:
     handed = Fills()
     handed.records.append(writer)
@@ -920,16 +929,18 @@ def _initializing(namespace) -> bool:
 
 
 def _fingerprint(value, memo, depth=DEPTH, budget=None):
-    """What a change of a module global (or a fixture's value) changes, besides its identity, ``DEPTH`` levels deep: a
-    container's or tuple's items (keys too), an object's or slots' attributes, a repository class's attributes but its
+    """What a change of a module global (or a fixture's value) changes, besides its identity, ``DEPTH`` levels deep: an
+    immutable's value, an object's type, a container's or tuple's items (keys too), an object's or slots' attributes, a repository class's attributes but its
     methods, a function's closure cells, a tensor's in-place version, an array's bytes. Past ``DEPTH`` levels or
     ``NODES`` values an object counts by identity; a container of more than ``SIZED`` items by its items' identities;
     a larger array is a new token each look (every frame that may have changed it is charged). C types without
     attributes (descriptors, patterns, locks), classes from outside the repository and the recorder's own functions
     and classes (its cache wrappers: their entries are fills) count as values."""
+    if isinstance(value, IMMUTABLE):    # by value: a freed object's id is reused
+        return type(value), value
     kind = _kind(type(value))
     if kind == "value" or _opaque(value):
-        return id(value)
+        return type(value), id(value)
     key = id(value), depth
     if key not in memo:
         memo[key] = _fingerprint_of(kind, value, memo, depth, budget if budget is not None else [NODES])
@@ -939,7 +950,7 @@ def _fingerprint(value, memo, depth=DEPTH, budget=None):
 def _fingerprint_of(kind, value, memo, depth, budget):
     budget[0] -= 1
     if depth == 0 or budget[0] < 0:
-        return id(value)
+        return type(value), id(value)
     if kind in ("container", "tuple"):
         pairs = value.items() if isinstance(value, (dict, weakref.WeakKeyDictionary, weakref.WeakValueDictionary)) \
             else ((0, item) for item in value) if isinstance(value, (set, frozenset)) else enumerate(value)
@@ -947,21 +958,22 @@ def _fingerprint_of(kind, value, memo, depth, budget):
             return tuple((id(key), id(item)) for key, item in pairs)
         return tuple((id(key), _fingerprint(item, memo, depth - 1, budget)) for key, item in pairs)
     if kind == "function":
-        return id(value), tuple(_fingerprint(cell.cell_contents, memo, depth - 1, budget)
-                                for cell in value.__closure__ or () if cell.cell_contents is not cell)
+        return id(value), value.__code__, _fingerprint(value.__defaults__, memo, depth - 1, budget), tuple(
+            _fingerprint(cell.cell_contents, memo, depth - 1, budget)
+            for cell in value.__closure__ or () if cell.cell_contents is not cell)
     if kind == "tensor":
         return id(value), value._version
     if kind == "array":
         return (value.shape, str(value.dtype), hashlib.sha256(value.tobytes()).hexdigest()[:20]) \
             if value.nbytes <= ARRAY_BYTES else next(_TOKENS)
     if kind == "slots":
-        return tuple(_fingerprint(getattr(value, name, None), memo, depth - 1, budget)
-                     for cls in type(value).__mro__ for name in cls.__dict__.get("__slots__", ()))
+        return type(value), tuple(_fingerprint(getattr(value, name, None), memo, depth - 1, budget)
+                                  for cls in type(value).__mro__ for name in cls.__dict__.get("__slots__", ()))
     attributes = [(name, item) for name, item in list(vars(value).items())
                   if not (isinstance(value, type) and isinstance(item, types.FunctionType))]     # methods: code
     if len(attributes) > SIZED:
-        return tuple((name, id(item)) for name, item in attributes)
-    return tuple((name, _fingerprint(item, memo, depth - 1, budget)) for name, item in attributes)
+        return type(value), tuple((name, id(item)) for name, item in attributes)
+    return type(value), tuple((name, _fingerprint(item, memo, depth - 1, budget)) for name, item in attributes)
 
 
 def _opaque(value) -> bool:
@@ -1037,15 +1049,17 @@ class Settings:
             "matmul": torch.get_float32_matmul_precision(), "errors": numpy.geterr(),
             "printing": numpy.get_printoptions(), "cwd": os.getcwd(), "path": list(sys.path),
             "recursion": sys.getrecursionlimit(), "decimal": decimal.getcontext().copy(),
-            "mpmath": mpmath.mp.prec if mpmath else None}
+            "mpmath": mpmath.mp.prec if mpmath else None, "device": str(torch.get_default_device()),
+            "tensor printing": dict(vars(torch._tensor_str.PRINT_OPTS))}
 
     def portable(self) -> dict:
         """The values comparable between runs and checkouts (paths relative to the repository; the decimal context's
         configuration, not the flags its arithmetic raised)."""
         context = self.values["decimal"]
         return {**self.values, "errors": sorted(self.values["errors"].items()),
-                "printing": str(self.values["printing"]), "cwd": _portable(self.values["cwd"]),
-                "path": [_portable(entry) for entry in self.values["path"]],
+                "printing": str(self.values["printing"]), "tensor printing": str(self.values["tensor printing"]),
+                "cwd": portable_path(self.values["cwd"]),
+                "path": [portable_path(entry) for entry in self.values["path"]],
                 "decimal": (context.prec, context.rounding, context.Emin, context.Emax, context.capitals,
                             context.clamp, sorted(str(trap) for trap, on in context.traps.items() if on))}
 
@@ -1060,6 +1074,9 @@ class Settings:
         torch.set_float32_matmul_precision(values["matmul"])
         numpy.seterr(**values["errors"])
         numpy.set_printoptions(**values["printing"])
+        if str(torch.get_default_device()) != values["device"]:     # setting it installs a mode on every op
+            torch.set_default_device(values["device"])
+        torch.set_printoptions(**values["tensor printing"])
         os.chdir(values["cwd"])
         sys.path[:] = values["path"]
         sys.setrecursionlimit(values["recursion"])
@@ -1091,7 +1108,7 @@ class State:
             {k: v for k, v in after.settings.items() if k != "path"}, after.environment)
 
 
-def _portable(path: str) -> str:
+def portable_path(path: str) -> str:
     """``path`` relative to the repository when inside it (records move between checkouts)."""
     if os.path.abspath(path or ".") == str(REPO):
         return "<repository>"

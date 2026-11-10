@@ -1007,7 +1007,7 @@ def test_plain():
     again = run(project)
     assert (again.ran, again.cached, again.why) == (1, 2, "1 no record")
 
-# ---- review 3: each case hid a plain failure behind a cached pass (`change` is made after the recording run)
+# ---- reviews 3 and 4: each case hid a plain failure behind a cached pass (`change` is made after the recording run)
 def _utime(seconds):
     return lambda root, outside: os.utime(root / "sample_tests/data.txt", (seconds, seconds))
 
@@ -1140,8 +1140,48 @@ def test_m():
 }
 
 
-@pytest.mark.parametrize("files, change, runs", REVIEW3.values(), ids=REVIEW3)
-def test_a_cached_pass_never_hides_a_plain_failure(tmp_path, files, change, runs):
+REVIEW4 = {     # (files, change, tests that must run, the environment of the runs after the change)
+    # 1: a module whose code did not run in the frame that changed its state (a local import)
+    "local import": ({"st.py": "REG = {}\n", "sample_tests/test_0.py": "import st\n\n\ndef test_0():\n    assert st.REG == {}\n",
+                      "sample_tests/test_a.py": "def test_a():\n    from st import REG\n    REG['k'] = 1\n",
+                      "sample_tests/test_b.py": "def test_b():\n    from st import REG\n    assert REG['k'] == 1\n"},
+                     {"sample_tests/test_a.py": "def test_a():\n    from st import REG\n    REG['k'] = 2\n"}, set(), None),
+    # 2: an immutable rebound to an equal-sized object at a reused address
+    "reused id": ({"st.py": "X = int('5000')\n",
+                   "sample_tests/test_a.py": "import st\n\n\ndef test_a():\n    st.X = int('6000')\n    st.X = int('7000')\n",
+                   "sample_tests/test_b.py": "import st\n\n\ndef test_b():\n    assert st.X == 7000\n"},
+                  {"sample_tests/test_a.py": "import st\n\n\ndef test_a():\n    st.X = int('6000')\n    st.X = int('8000')\n"},
+                  set(), None),
+    # 3: a new conftest.py above a test
+    "new conftest": ({"sample_tests/test_a.py": "def test_a():\n    assert True\n"},
+                     {"sample_tests/conftest.py": "import pytest\n\n\n@pytest.fixture(autouse=True)\ndef boom():\n"
+                                                  "    raise RuntimeError('x')\n"}, set(), None),
+    # 4: a new module that shadows or satisfies an import, and (5) os.access
+    "shadowing module": ({"sample_tests/test_a.py": "import tabnanny\n\n\ndef test_a():\n"
+                                                    "    assert hasattr(tabnanny, 'check')\n"},
+                         {"sample_tests/tabnanny.py": "X = 1\n"}, set(), None),
+    "optional import": ({"sample_tests/test_b.py": "def test_b():\n    try:\n        import optmod\n    except ImportError:\n"
+                                                   "        return\n    assert False\n",
+                         "sample_tests/test_c.py": "import os\n\n\ndef test_c():\n    assert not os.access('optmod.py', os.F_OK)\n"},
+                        {"optmod.py": "X = 1\n"}, set(), None),
+    "optional submodule": ({"sample_tests/test_b.py": "def test_b():\n    try:\n        import pkg.opt\n    except ImportError:\n"
+                                                      "        return\n    assert False\n"},
+                           {"pkg/opt.py": "X = 1\n"}, set(), None),
+    # 6: os.environb and len(os.environ)
+    "bytes environment": ({"sample_tests/test_a.py": "import os\n\n\ndef test_a():\n    assert os.environb.get(b'ZZ_VAR') is None\n",
+                           "sample_tests/test_d.py": "import os\n\n\ndef test_d():\n    assert os.getenvb(b'ZZ_VAR') is None\n"},
+                          {}, set(), {"ZZ_VAR": "1"}),
+    # 7: the ini file's own settings; 8: the interpreter's warning options
+    "ini setting": ({"sample_tests/test_w.py": "import warnings\n\n\ndef test_w():\n    warnings.warn('x')\n"},
+                    {"pytest.ini": "[pytest]\nfilterwarnings = error\n"}, set(), None),
+    "interpreter warnings": ({"sample_tests/test_w.py": "import warnings\n\n\ndef test_w():\n    warnings.warn('x', UserWarning)\n"},
+                             {}, set(), {"PYTHONWARNINGS": "error"}),
+}
+REVIEWED = {name: (*case, None) for name, case in REVIEW3.items()} | REVIEW4
+
+
+@pytest.mark.parametrize("files, change, runs, env", REVIEWED.values(), ids=REVIEWED)
+def test_a_cached_pass_never_hides_a_plain_failure(tmp_path, files, change, runs, env):
     # record, change, then two cached runs (the second reads what the first stored), each against a plain run
     outside = tmp_path / "outside.txt"
     outside.write_text("x")
@@ -1154,10 +1194,10 @@ def test_a_cached_pass_never_hides_a_plain_failure(tmp_path, files, change, runs
         change(project.root, outside)
     else:
         write(project.root, change)
-    plain = run(project, "--no-result-cache", plain=True).status
-    for cached in (run(project), run(project)):
+    plain = run(project, "--no-result-cache", plain=True, env=env).status
+    for cached in (run(project, env=env), run(project, env=env)):
         assert runs <= ran_tests(cached)
-        assert [name for name, word in cached.status.items() if word == "CACHED" and plain[name] != "PASSED"] == []
+        assert [name for name, word in cached.status.items() if word == "CACHED" and plain.get(name) != "PASSED"] == []
 
 # ---- tests.source_index
 SOURCE = '''\

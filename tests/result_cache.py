@@ -38,7 +38,7 @@ EXPIRY = timedelta(days=7)
 DECISIONS = "result-cache-decisions.json"
 OFF = "RESULT_CACHE_OFF"            # --no-result-cache, for the workers
 PARENT = "RESULT_CACHE_PARENT"      # the pid of the run whose workers (its children) record with it
-NATIVE = ("OMP_", "MKL_", "OPENBLAS_", "PYTHONHASHSEED")      # read by native code, not seen by the recorder
+NATIVE = ("OMP_", "MKL_", "OPENBLAS_", "PYTHON")      # read by native code or the interpreter, not seen by the recorder
 UNKEYED = {     # options that select, schedule or report; every other option is part of the environment key
     "basetemp", "cacheclear", "cacheshow", "code_highlight", "color", "collectonly", "confcutdir", "deselect",
     "durations", "durations_min", "failedfirst", "file_or_dir", "fold_skipped", "force_short_summary",
@@ -57,20 +57,24 @@ START = pytest.StashKey[str]()     # `start_digest` of the test in this run
 
 
 def environment(config) -> dict:
-    """What every record depends on: interpreter, platform, installed distributions, the recorder itself, pytest's
-    configuration file, every option that is not selection, scheduling or reporting, and the worker count."""
+    """What every record depends on: interpreter (its flags and warning options too), platform, installed
+    distributions, the recorder itself, pytest's configuration files, every option that is not selection, scheduling or
+    reporting, and the worker count."""
     import torch
     distributions = sorted(f"{d.metadata['Name']}=={d.version}" for d in importlib.metadata.distributions())
     cpu = next((line for line in Path("/proc/cpuinfo").read_text().splitlines() if line.startswith("model name")),
                platform.processor()) if Path("/proc/cpuinfo").is_file() else platform.processor()
-    return {"python": sys.version, "platform": (platform.system(), platform.libc_ver()), "machine": platform.machine(), "cpu": cpu,
+    return {"python": (sys.version, repr(sys.flags), sys.warnoptions, sys._xoptions), "platform": (platform.system(), platform.libc_ver()), "machine": platform.machine(), "cpu": cpu,
             "kernels": torch.backends.cpu.get_cpu_capability(), "cores": os.cpu_count(),
             "workers": str(getattr(config.option, "numprocesses", None) or 1),
-            "native": {k: v for k, v in sorted(os.environ.items()) if k.startswith(NATIVE)},
+            "native": {k: [result_record.portable_path(entry) for entry in os.environ[k].split(os.pathsep)]
+                       if k == "PYTHONPATH" else result_record.environment_digest(k)   # checkouts share records
+                       for k in sorted(os.environ) if k.startswith(NATIVE)},
             "distributions": hashlib.sha256("\n".join(distributions).encode()).hexdigest()[:20],
             "sources": {Path(path).name: hashlib.sha256(Path(path).read_bytes()).hexdigest()[:20]
                         for path in sorted(result_record.OWN_FILES)} | {"pyproject": result_record.file_digest(
-                            "pyproject.toml")},
+                            "pyproject.toml"), "ini": hashlib.sha256(Path(config.inipath).read_bytes()).hexdigest()[:20]
+                                                     if config.inipath else "none"},
             "options": {name: str(value) for name, value in sorted(vars(config.option).items())
                         if name not in UNKEYED}}
 
@@ -119,7 +123,10 @@ def open_store():
 
 def store_errors():
     from tools import r2
-    return r2.CacheError, OSError, ValueError, KeyError, SyntaxError    # SyntaxError: a malformed listing (XML)
+    import zipfile
+    import zlib
+    # SyntaxError: a malformed listing (XML); the rest: a truncated blob
+    return r2.CacheError, OSError, ValueError, KeyError, SyntaxError, zipfile.BadZipFile, EOFError, zlib.error
 
 
 def loud(config, message):
@@ -469,6 +476,7 @@ class Recording:
             return (yield)
         RECORDER.rotate()
         record = RECORDER.push(result_record.Record())
+        RECORDER.read_layout(item.path.parent)
         try:
             return (yield)
         finally:
