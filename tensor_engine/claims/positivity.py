@@ -739,7 +739,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('attend', 'forward', 'attend_mean_plus_noise', 1, 'x0+x1'): 'lower: attend_noise_lower',
     # the score-value covariance sd(logits) P^1/2 read as the mean term (`provenance.GRAM_ACROSS_POSITIONS`)
     ('attend', 'forward', 'attend_mean_plus_noise', 0, 'x0+x1+x2'):
-        'upper_only: P36 two-sided m + lambda P comparison is unverified and not formalised',
+        'upper_only: p36 (results/pro_checks/p36_check.md, verified) bounds E o^2 two-sided by m + lambda P at bounded '
+        'scores, but only the linearised output is formalised (attention_score_scale_moment); the exact output\'s '
+        'bound is cited, and m, the values\' common part, is a data assumption (value_independence)',
     ('attend', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+gain'):
         'upper_only: assumed alignment (activation_alignment aligned)',
     ('attend', 'delta', 'equicorrelated_sum', 0, 'dx0+gain+x1'):

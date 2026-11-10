@@ -6,6 +6,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Assumptions, Graph, Mono, derive, derive_for, parameterize, validate
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import mono_max
 
 from tensor_engine.model_zoo.models import attention_block
@@ -32,7 +33,7 @@ def test_attention_over_maps_of_one_token_input_reads_its_score_value_covariance
     (P36, `provenance.gram_overlap`), Theta(1) scores here: max(seq^-beta/2, width^-1/2), decided (no issue)."""
     d = derive(attention_block(), Assumptions(value_independence=beta))
     assert d.forward["scores"] == Mono()
-    assert d.forward["attn"] - d.forward["W_v"] == mono_max([T(common), N("-1/2")])
+    assert d.forward["attn"] - d.forward["W_v"] == mono_max([T(common), d.forward["scores"] + N("-1/2")])
     assert d.issues == []
 
 
@@ -215,9 +216,11 @@ def test_attention_whose_logits_shrink_reads_their_scale(beta, read):
     """One fixed-size normed input, seq ~ width, derived scores width^-1/2: the read is max(seq^-beta/2, sd(scores)
     P^1/2) of the values', P Theta(1) over a fixed-size input (P36), decided (no issue); values of their own, the
     control, read their common part alone."""
-    for own, want in ((False, mono_max([N(read), N("-1/2")])), (True, N(read))):
+    for own in (False, True):
         d = derive_for(_normed_attention(own, N(1)), ADAM, Assumptions(value_independence=beta))
-        assert d.forward["scores"] == N("-1/2")
+        scores = d.forward["scores"]
+        assert scores == N("-1/2")
+        want = N(read) if own else mono_max([N(read), scores])
         assert d.forward["o"] - d.forward["W_v"] == want and d.issues == []
 
 
@@ -228,6 +231,16 @@ def test_attention_over_an_unnormed_input_keeps_its_coherent_upper_bound():
     assert d.forward["o"] == d.forward["W_v"]
     assert [i.split(";")[0] for i in d.issues] == [
         "o: attend reads its operands coherent across its growing count, attained at Theta(1) logits"]
+
+
+def test_an_overlap_assumption_replaces_the_derived_one():
+    """`Assumptions.across_overlaps` overrides the structure's P^1/2 exponent in the rule's max, and names only an
+    average that reads its score-value covariance."""
+    override = N("-1/4")
+    d = derive(attention_block(), Assumptions(value_independence="1", across_overlaps=(("attn", override),)))
+    assert d.forward["attn"] - d.forward["W_v"] == mono_max([T("-1/2"), d.forward["scores"] + override])
+    with pytest.raises(DerivationError, match="across_overlaps names no average"):
+        derive(attention_block(), Assumptions(across_overlaps=(("scores", Mono()),)))
 
 
 def test_attention_over_growing_features_keeps_its_coherent_upper_bound():
@@ -258,7 +271,7 @@ def test_a_decided_read_derives_the_eps_crossover_of_norms_downstream():
 
 
 # Tokens uniform over 4096 ids (independent positions, beta = 1): the ids' Gram decays like 1 / T, so past it the read
-# keeps the maps' overlap across the width, var(scores) / d_model (the ids issue; P36 (#143))
+# keeps the maps' overlap across the width, var(scores) / d_model (`provenance.gram_overlap`)
 TOKEN_ATTENTION = dict(base={"vocab": 4096, "d_model": 16, "heads": 1, "head_dim": 16}, batch=1, seeds=6)
 # the derivation grid's three attention graphs (`tests/derivation_grid.py`): attn_plain, attn_scaled, attn_norm_unit
 OUTPUTS = {"plain": ("plain", False), "scaled": ("scaled", False), "norm_unit": ("norm", True)}
@@ -279,9 +292,9 @@ def _token_attention_read(output: str, own_values: bool, joint: bool):
 @pytest.mark.parametrize("output", OUTPUTS)
 def test_attention_over_maps_of_one_token_input_keeps_its_values_scale_along_seq(output):
     """Along seq at a fixed width, past the crossover (1 / T below var(scores) / d_model), the read over values of the
-    queries' tokens is flat as derived (plain: measured -0.08 +- 0.004), where values of tokens of their own shrink as
-    the engine reads them (T^-1/2; plain: measured -0.38 +- 0.02, causal rows' log T); the measurement tells the two
-    apart."""
+    queries' tokens is flat as derived, max(T^-1/2, sd(scores) d_model^-1/2) (P36; plain: measured -0.08 +- 0.004),
+    where values of tokens of their own shrink as the engine reads them (T^-1/2; plain: measured -0.38 +- 0.02,
+    causal rows' log T); the measurement tells the two apart."""
     shared, own = _token_attention_read(output, False, False), _token_attention_read(output, True, False)
     assert validate.off([shared], NORMED_ATTENTION_SIZES) == [] and validate.off([own], NORMED_ATTENTION_SIZES) == []
     assert validate.fired([replace(shared, engine=own.engine)], NORMED_ATTENTION_SIZES)
@@ -290,20 +303,12 @@ def test_attention_over_maps_of_one_token_input_keeps_its_values_scale_along_seq
 @pytest.mark.slow
 @pytest.mark.usefixtures("one_thread")
 @pytest.mark.parametrize("output", OUTPUTS)
-def test_attention_over_maps_of_one_token_input_shrinks_where_seq_grows_with_width(output):
-    """The measured law on the joint ray (seq ~ d_model): the overlap var(scores) / d_model shrinks with the width, so
-    the read over values of the queries' tokens shrinks like that of tokens of their own, (T^-1/2 up to causal rows'
-    log T; plain: measured -0.39 +- 0.02 and -0.36 +- 0.01)."""
-    shared, own = _token_attention_read(output, False, True), _token_attention_read(output, True, True)
-    assert validate.off([replace(shared, engine=own.engine), own], NORMED_ATTENTION_SIZES) == []
-
-
-@pytest.mark.slow
-@pytest.mark.usefixtures("one_thread")
-@pytest.mark.parametrize("output", OUTPUTS)
 def test_attention_over_maps_of_one_token_input_follows_the_derived_read_where_seq_grows_with_width(output):
-    """On the joint ray the engine reads the lookup's overlap, sd(scores) d_model^-1/2 (P36): measured -0.39."""
-    assert validate.off([_token_attention_read(output, False, True)], NORMED_ATTENTION_SIZES) == []
+    """On the joint ray (seq ~ d_model) the engine reads the lookup's overlap, max(T^-1/2, sd(scores) d_model^-1/2)
+    = d_model^-1/2 (P36), the same as for values of tokens of their own (plain: measured -0.39 +- 0.02 and
+    -0.36 +- 0.01, T^-1/2 up to causal rows' log T)."""
+    assert validate.off([_token_attention_read(output, False, True), _token_attention_read(output, True, True)],
+                        NORMED_ATTENTION_SIZES) == []
 
 
 @lru_cache(maxsize=None)

@@ -1533,6 +1533,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Engine
 
+- **Task 105 engine (2026-11-10):** attend reads its score-value covariance, o ~ max(m^½, sd(logits)·P^½) v, over one
+  normed shared input of fresh Gaussian q, k, v maps (`provenance.score_input`, `gram_overlap`,
+  `Assumptions.across_overlaps`, `RuleSet.reads_logits`); the #147 issues vanish where it decides (P36, verified).
 - **P0.10.3 (2026-10-09):** grouped/depthwise conv, hard activations and functional pooling; Conv2d, fixed tables,
   physical layouts, rotary signs and `F.linear` / `F.embedding` / `F.layer_norm` execute in `GraphModel`;
   `nn.MultiheadAttention` (self-attention), indexed repeated blocks and the `torch.export` path; torchvision ViT

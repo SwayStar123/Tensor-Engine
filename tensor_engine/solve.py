@@ -100,7 +100,7 @@ from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope, verify_atlas
 from .provenance import (COHERENT_AVERAGE, across_overlaps, averages, backward_regimes, broadcast_parameter_means,
                          coherent_averages, copy_common, correlated_operands, damp_propagation, derive_propagation,
-                         extrapolate_propagation, init_coherence, stated_for, along_axis)
+                         extrapolate_propagation, init_coherence, score_readers, stated_for, along_axis)
 from .rules import Assumptions, Channel, ParamScales
 
 STREAM_OPS = primitives.stream_kinds()       # ("stream", "residual"): the kinds with a `Primitive.stream_role`
@@ -3230,11 +3230,13 @@ def _check_broadcast_means(graph: Graph, assumptions: Assumptions) -> None:
 
 def _check_assumed_names(graph: Graph, assumptions: Assumptions) -> None:
     """Refuses assumptions naming an op the graph does not have."""
-    for field in ("coherent_averages", "across_overlaps"):
-        named = getattr(assumptions, field) or ()
-        unknown = sorted({entry if isinstance(entry, str) else entry[0] for entry in named} - set(averages(graph)))
+    for field, known, what in (("coherent_averages", averages(graph), "average of this graph (`Dependence.averaged`)"),
+                               ("across_overlaps", score_readers(graph),
+                                "average of this graph reading its score-value covariance (`RuleSet.reads_logits`)")):
+        unknown = sorted({entry if isinstance(entry, str) else entry[0] for entry in getattr(assumptions, field) or ()}
+                         - set(known))
         if unknown:
-            raise DerivationError(f"{field} names no average of this graph (`Dependence.averaged`): {unknown}")
+            raise DerivationError(f"{field} names no {what}: {unknown}")
     unknown_means = sorted(dict(assumptions.broadcast_means or ()).keys()
                            - dict(broadcast_parameter_means(graph)).keys())
     if unknown_means:
