@@ -5150,7 +5150,9 @@ def _buffered_updates(graph: Graph, a: Assumptions) -> list[Op]:
     def compute():
         from . import roles
         tied = set(a.depth_tied or ())
-        whole, parts = set(roles.buffered_writes(graph)) & tied, set(roles.buffered_parts(graph)) - tied
+        whole = set(roles.buffered_writes(graph))
+        parts = set(roles.buffered_parts(graph)) - tied - whole       # (a whole one left out reads them differing)
+        whole &= tied
         return [op for op in graph.ops if op.output.name in whole
                 or (op.output.name in parts and _mean_parts(graph, op, a) is not None)]
     return rule_memo.once(("buffered updates", graph, tuple(a.depth_tied or ())), graph, compute)
@@ -5208,9 +5210,9 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
     if buffered:
         stated.append(Stated("per-layer buffers differ", f"{', '.join(buffered)}: `Assumptions.depth_tied` leaves out "
                              "these writes, which differ across blocks only through a per-layer fixed buffer "
-                             "(`GraphModel.fixed_buffer`) the graph does not hold, so they are read as a CLT sum "
-                             "(sqrt L); if its values coincide they add coherently (L) and this reading under-estimates "
-                             "them"))
+                             "(`GraphModel.fixed_buffer`) the graph does not hold, so the buffers' part is read as a "
+                             "CLT sum (sqrt L; what is identical in every block whatever they hold adds coherently); "
+                             "if their values coincide it adds coherently (L) and this reading under-estimates it"))
     unproved = [f"{name} ({why})" for name, why in roles.unproved_writes(graph).items()
                 if name not in (a.depth_tied or ())]
     if unproved:
@@ -5845,15 +5847,19 @@ def _one_vector(a: Assumptions, op: Op) -> Assumptions:
 
 
 def _mean_parts(graph: Graph, op: Op, a: Assumptions, buffers_differ: bool = False) -> dict | None:
-    """`roles.write_means` of the stream update ``op`` where every summed write carries a part identical in every block
-    and not all are identical whole (`Assumptions.depth_tied` reads those, unless ``buffers_differ``: then no
-    `roles.buffered_writes` update is one vector); None otherwise."""
+    """`roles.write_means` of the stream update ``op`` not read as one vector (`Assumptions.depth_tied`) where every
+    summed write carries a part identical in every block (whole writes left out of `depth_tied` too: they still add
+    coherently); None otherwise. The buffers are read as differing where ``buffers_differ`` or where `depth_tied` leaves
+    out a `roles.buffered_writes` update (stated: `per-layer buffers differ`)."""
     from . import roles             # cycle: roles imports the primitives, which import this module's readers
-    if (rules.stream_depth_tied(op, a) and not buffers_differ) or (
-            found := roles.write_means(graph, op, buffers_differ)) is None:
+    tied = rules.stream_depth_tied(op, a)
+    if tied and not buffers_differ:
+        return None
+    differ = buffers_differ or op.output.name in roles.buffered_writes(graph)
+    if (found := roles.write_means(graph, op, differ)) is None:
         return None
     writes = [found.get(id(op.inputs[i]), roles.WHOLE) for i in roles.summed_writes(op)]
-    return None if not all(w.carries for w in writes) or all(w == roles.WHOLE for w in writes) else found
+    return found if all(w.carries for w in writes) else None
 
 
 def _write_means(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents, buffers_differ: bool = False) -> dict | None:

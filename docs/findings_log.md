@@ -30,7 +30,8 @@ buffers add as L. They are now read coherently, the stability bound: `NotMaximal
 buffers coincide` where a divisor or nondegenerate / non-lazy row reads the sum as attained. A write mixing such a
 buffer with a random branch is tracked too (`roles.buffered_parts`); `depth_share` reads its attained init with the
 buffers differing, so frozen blocks writing L^-1 (r_l + b_l) report their fading (executed: L^-1/2, L^0 if they
-coincide).
+coincide). A write left out of `depth_tied` keeps the part identical in every block whatever the buffers hold (and a
+wholly identical one stays coherent): before, `norm(c)` + b_l, or `norm(c)` alone, derived L^-1/2 and grew L^1/2.
 
 ## 2026-11-09 — Gemma 3's sandwich norms run eps-dominated at a width-constant moment: base constants, not exponents
 

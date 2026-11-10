@@ -154,8 +154,8 @@ def test_writes_identical_in_every_block_add_coherently(write):
     """A write built from nothing that differs across blocks at init (no stream, no per-block random parameter: a
     gain's ones and a zero bias are the same in every block) is one vector in every block: derived as depth-tied with
     no weight tie on the stream, it sums coherently, L. At the factor L^-1 the L writes are Theta(1) of the stream at
-    init (`depth_share`); at L^-1/2 they would outgrow it (L^1/2), which the forward rule's bound rejects (read as a
-    CLT sum, ``depth_tied=()``, it was accepted)."""
+    init (`depth_share`); at L^-1/2 they would outgrow it (L^1/2), which the forward rule's bound rejects, also with
+    the writes left out of ``depth_tied`` (their part identical in every block, here all of them, adds coherently)."""
     g = _added_every_block(write, Mono.of(depth=-1))
     assert roles.identical_writes(g) == ["res_c"] and roles.depth_tied_streams(g) == []
     d = derive_for(g, ADAM)
@@ -165,7 +165,8 @@ def test_writes_identical_in_every_block_add_coherently(write):
     assert (share.init - d.forward["stream"], share.init_reading) == (Mono(), ONE_VECTOR)
     with pytest.raises(DerivationError, match="'res_c' has imposed scale on input 1.*cannot be honoured"):
         derive_for(_added_every_block(write, HALF), ADAM)
-    assert derive_for(_added_every_block(write, HALF), ADAM, Assumptions(depth_tied=())).issues == []
+    with pytest.raises(DerivationError, match="'res_c' has imposed scale on input 1.*cannot be honoured"):
+        derive_for(_added_every_block(write, HALF), ADAM, Assumptions(depth_tied=()))
 
 
 @pytest.mark.parametrize("write", ["per block", "per block, zero bias"])
@@ -237,39 +238,71 @@ def test_a_per_layer_buffer_or_noise_draw_makes_writes_differ(source):
         assert not any(isinstance(issue, NotMaximal) and issue.startswith("res_c") for issue in clt.issues)
 
 
-@pytest.mark.xfail(strict=True, reason="solve._mean_parts / roles.write_means (buffers read as coinciding): with the "
-                   "buffered write left out of depth_tied, its part identical in every block whatever the buffers hold "
-                   "(c_norm) is read as a CLT sum under the stated `per-layer buffers differ`")
-def test_a_write_left_out_of_depth_tied_keeps_its_part_identical_whatever_the_buffers_hold():
-    """norm(c) + b_l written L times with a derived multiplier, `Assumptions.depth_tied` leaving it out (the stated
-    `per-layer buffers differ`). Executed with a sign-symmetric per-block buffer draw, the premise of that statement,
-    the shared norm(c) still adds coherently: the stream's RMS must stay within the derivation's forward exponent."""
+def _left_out(write) -> Graph:
+    """``write(g, c_norm)`` written L times into a stream at a derived multiplier."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    h = g.residual(h, write(g, g.norm(g.input("c", d, encoding="dense"), "c_norm", gain=False)), "res_c", scale=None,
+                   free_axes=("depth",))
+    g.loss(g.linear(g.norm(h, "ln_f"), g.dim("out"), "W_out"))
+    return g
+
+
+def _shifted(scale: Mono):
+    """norm(c) at ``scale`` plus a per-layer buffer."""
+    def write(g, x):
+        w = g.offset(g.scale(x, scale, "c_scaled"), "c_shift", table="shift")
+        w.producer.attrs.update(buffer="shift", buffer_axis=-1, physical_rank=3)
+        return w
+    return write
+
+
+def _stream_slope(g: Graph, derivation, coincide: bool | None = None) -> float:
+    """The executed stream's RMS, its log-slope along depth (L = 16 .. 256); per-layer buffers drawn per block
+    (sign-symmetric), or one draw every block shares (``coincide``)."""
     import math
     import torch
     from tensor_engine import parameterize
     from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
     from tensor_engine.validate import _inputs
-    g = Graph()
-    d = g.dim("d", width=1)
-    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
-    w = g.offset(g.norm(g.input("c", d, encoding="dense"), "c_norm", gain=False), "c_shift", table="shift")
-    w.producer.attrs.update(buffer="shift", buffer_axis=-1, physical_rank=3)
-    h = g.residual(h, w, "res_c", scale=None, free_axes=("depth",))
-    g.loss(g.linear(g.norm(h, "ln_f"), g.dim("out"), "W_out"))
-    derivation = derive_for(g, ADAM, Assumptions(depth_tied=()))
-    assert "per-layer buffers differ" in [s.name for s in derivation.stated]
     rms = []
     for depth in (16, 256):
         torch.manual_seed(0)
         shape = Shape({"in": 8, "d": 256, "out": 4}, AxisRatios({"depth": depth}), {"stream": 1})
         model = GraphModel(g, derivation, parameterize(derivation, ADAM), shape).double()
-        for layer in range(depth):
-            setattr(model, model._fixed_buffer_names["shift", layer], torch.randn(256, dtype=torch.float64))
+        shared = torch.randn(256, dtype=torch.float64)
+        for (name, layer), storage in model._fixed_buffer_names.items():
+            setattr(model, storage, shared if coincide else torch.randn(256, dtype=torch.float64))
         inputs = {k: v.double() for k, v in _inputs(g, shape, 4, 2).items()}
         _, recorded = model(None, record=True, inputs=inputs)
         rms.append(recorded["res_c"][-1].pow(2).mean().sqrt().item())
-    slope = math.log(rms[1] / rms[0]) / math.log(16)
-    assert slope < float(derivation.forward["res_c"].get("depth")) + 0.1, (slope, derivation.factors)
+    return math.log(rms[1] / rms[0]) / math.log(16)
+
+
+@pytest.mark.parametrize("kind", ["identical", "buffered"])
+def test_a_write_left_out_of_depth_tied_keeps_its_part_identical_whatever_the_buffers_hold(kind):
+    """norm(c), or norm(c) + b_l, written L times with a derived multiplier, `Assumptions.depth_tied` leaving it out
+    (for the buffered one the stated `per-layer buffers differ`): what is the same in every block (norm(c)) still adds
+    coherently, so the derived multiplier is L^-1 and the executed stream (buffers drawn per block, that statement's
+    premise) stays within the derivation's forward exponent."""
+    g = _left_out((lambda g, x: x) if kind == "identical" else _shifted(Mono()))
+    derivation = derive_for(g, ADAM, Assumptions(depth_tied=()))
+    assert ("per-layer buffers differ" in [s.name for s in derivation.stated]) == (kind == "buffered")
+    assert derivation.factors["res_c"] == derive_for(g, ADAM).factors["res_c"]
+    assert _stream_slope(g, derivation) < float(derivation.forward["res_c"].get("depth")) + 0.1
+
+
+def test_per_layer_buffers_differ_fails_where_they_coincide_and_stays_stated():
+    """Negative control: L^-1 norm(c) + b_l left out of `depth_tied`, the buffer dominating the write. Read as a
+    sign-symmetric per-block draw (stated `per-layer buffers differ`), its sum is sqrt L and the derived multiplier
+    L^-1/2 keeps the executed stream within its exponent; coinciding buffers add as L, so the stream grows (+1/2)."""
+    g = _left_out(_shifted(Mono.of(depth=-1)))
+    derivation = derive_for(g, ADAM, Assumptions(depth_tied=()))
+    assert "per-layer buffers differ" in [s.name for s in derivation.stated]
+    forward = float(derivation.forward["res_c"].get("depth"))
+    assert _stream_slope(g, derivation, coincide=False) < forward + 0.1
+    assert _stream_slope(g, derivation, coincide=True) > forward + 0.4
 
 
 def _buffered_branch() -> Graph:
