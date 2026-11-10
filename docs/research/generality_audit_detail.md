@@ -46,9 +46,10 @@ in `tests/test_generality_audit_<area>.py`.
   independently of `second_moment_sized`. A stored EMA v <- beta2 v + (1-beta2) g^2 still has scale g^2 when an outer
   normalisation cancels its contribution to the final step size. Thus Sphere (raw or normalised) and LAMB
   retain the same second-moment range as their inner transform, under `INSTANTANEOUS_SQUARE`; normalising Q / RMS(Q)
-  changes neither the executed EMA nor its stored scale. Review (PR #175) fixes: bias correction of retained moments
-  is its own declaration (`uncorrected_second_moment`), composed by Grafted from both parts (sizing stays the
-  norm's), so a corrected direction moment no longer refuses and an uncorrected one is no longer hidden by an Adam
+  changes neither the executed EMA nor its stored scale. Review (PR #175) fixes: the schedule's refusal reads, part
+  by part, whether an uncorrected V sits in its damping (`uncorrected_damped_moment`, from
+  `second_moment_bias_corrected`: default False, checked against the executed step); Grafted ORs its parts (sizing
+  stays the norm's), so a corrected direction moment no longer refuses and an uncorrected one is no longer hidden by an Adam
   norm. A moment of other than the raw gradient's squares (`nongradient_second_moment`: PostSecondMoment's Q(G)^2,
   Shampoo / SOAP Gram statistics with fan aggregation) gets an `Undetermined` range row and compounding conditions,
   not g^2. Open: derive each such moment's input scale and clock.
@@ -163,8 +164,8 @@ in `tests/test_generality_audit_<area>.py`.
   rank/2, cancelling the action difference; Shampoo2's inverse singular map instead makes the rank-one total gain
   smaller, hence an upper bound. On a normalised sphere the radius fixes the entry, so the action difference stands:
   Sphere(Shampoo2) and Sphere(Muon) get +1/2 (lower bound; executed rank-one / full-rank action ratio slope matches
-  at widths 32 / 128). The rank-one control sets its rank through `Transform.at_rank`, which moves linear-branch
-  Orthogonal to polar (as `resolved` does for a fixed counted rank). AdaMuon keeps its lower bound; one-position Adam
+  at widths 32 / 128). Only the rank-one control moves settings with the rank (`with_settings(moving=True)`,
+  `Transform.at_rank`: linear-branch Orthogonal is polar, `resolved`'s rule); a user's setting is still refused. AdaMuon keeps its lower bound; one-position Adam
   has zero difference. Controls use rank-one derivations, not hand exponents. Each `Bound` names the parameters and
   lifts it rests on and carries the resolved rank reading's premise as `stated`.
 - **evidence**: `tests/test_bounds_rank.py` (control derivations incl. spheres and linear Muon; executed action ratio).

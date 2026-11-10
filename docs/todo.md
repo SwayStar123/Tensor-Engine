@@ -60,8 +60,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Generality audit 2 (task 88), wrong results and silent overreach.** Pool position counts, delta-rule memory,
   unchecked rank "full", BatchNorm SCALE, unstated sampled rules, claims cited outside their domain; each has a strict
   xfail. → `research/generality_audit.md` "1.", "2."
-  Open (A2-2): an executed first-step check of unconstrained Shampoo2 and unit-RMS / Adam at their declared P_eff
-  (normalised spheres are checked, `test_bounds_rank.py`; unit-entry raw Shampoo2 measured -0.77 vs -1/2 at 32 / 128).
+  Open (A2-2): no executed first-step check of unconstrained or raw-sphere Shampoo2, or of unit-RMS / Adam at their
+  declared P_eff (only normalised spheres are checked, `test_bounds_rank.py`). Raw Shampoo2's per-seed slopes at
+  widths 32 / 128 spread from -1.35 to 0.66 over 8 seeds (unexplained; its s^-1 map weights the smallest singular
+  values), too wide to test -1/2 without a variance-controlled design.
   Open (O-1a): input scale and clock of second moments of other than the raw gradient (`nongradient_second_moment`:
   post-moment Q(G)^2, Shampoo / SOAP Grams), now undetermined in range and compounding.
 - **Optimizer-calculus upgrade follow-ups (task 79).** Grades, α, clocks, fixed-β certificates and exact polar landed;

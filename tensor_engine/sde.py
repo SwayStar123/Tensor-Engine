@@ -893,7 +893,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     # a clock outlasting the run averages the run's steps (`_averaging`); only an uncorrected running second moment
     # (whichever beta it runs on) is then set by its zero init, V ~ (D/B)^(1-a) E g^2, which b does not read
     # (zero-init V mis-sizes eps wherever V is in the damping, renormalised step or not)
-    uncorrected = data.uncorrected_second_moment and data.damping is not None
+    uncorrected = data.uncorrected_damped_moment and data.damping is not None
     if uncorrected and GapOrder.BEYOND in orders and not moment_error:
         moment_error = (f"transform {name}: its uncorrected running second moment under a clock outlasting the run "
                         "(gap order above 1 in D/B) is set by its zero init (pro answer p15 Lemma 3, unverified)")

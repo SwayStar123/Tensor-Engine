@@ -210,3 +210,29 @@ def test_tangent_group_needs_no_eps(transform):
     optimizer.step()
     assert "eps" not in optimizer.param_groups[0]
     assert not torch.equal(optimizer.param_groups[0]["params"][0], before)
+
+
+def _betas_corrected(state: dict) -> set[float]:
+    """The betas whose 1 - beta^t the executed step divided by (`calculus._bias_correction`'s record), at any depth."""
+    found = set()
+    for key, value in state.items():
+        if isinstance(value, dict):
+            found |= _betas_corrected(value)
+        elif isinstance(value, list):
+            found |= {b for item in value if isinstance(item, dict) for b in _betas_corrected(item)}
+        elif key.endswith("_constant_beta"):
+            found.add(value)
+    return found
+
+
+@pytest.mark.parametrize("transform", [t for t in executed_transforms() if t.keeps_second_moment],
+                         ids=lambda t: t.name)
+def test_second_moment_bias_correction_is_the_executed_one(transform):
+    """Two executed steps at distinct betas (0.9, 0.99): the step divides by 1 - beta2^t exactly where its transform
+    declares every kept second moment corrected (`second_moment_bias_corrected`; first moments run on beta1)."""
+    group = _group(transform, step="raw", eps=DEFAULT_EPS)
+    optimizer = EngineOptimizer([group])
+    for _ in range(2):
+        optimizer.step()
+    beta2 = group["betas"][1]
+    assert (beta2 in _betas_corrected(optimizer.state[group["params"][0]])) is transform.second_moment_bias_corrected

@@ -115,11 +115,12 @@ def rank_one_lifts(d, axis: str) -> dict[str, Fraction]:
     through the optimizer's own lr (stored update - lr: `Chain.lr`'s transform entry, or a manifold's, e.g. a normalised
     sphere's radius, whatever the rank). Only the rank varies: a one-use step's P_eff is the declared one under both
     readings (a run below it is a misdeclaration to catch, not a lift), so it cancels unless the readings differ in a
-    P_eff-diluted (sign) structure, refused."""
+    P_eff-diluted (sign) structure, refused. The rank-one reading moves the settings a transform's rules tie to its rank
+    (`Transform.at_rank`: linear-branch Orthogonal is polar at a fixed rank), which a user's own setting would not."""
     if d.row_steps is None:
         raise ValueError("rank-one first-step bounds need the derivation's executed optimizer")
     optimizer = d.row_steps[0]
-    one_optimizer = optimizer.with_settings(rank="one")
+    one_optimizer = optimizer.with_settings(moving=True, rank="one")
     lifted = {}
     for name, r in d.params.items():
         if r.mu is None:
@@ -127,8 +128,8 @@ def rank_one_lifts(d, axis: str) -> dict[str, Fraction]:
         fi, fo = r.geometry.read_fan_in, r.geometry.fan_out
         readings = [(opt, opt.structure_for(r.param, r.geometry), opt.rank_for(r.param, r.geometry))
                     for opt in (one_optimizer, optimizer)]
-        if one_optimizer.transform_for(r.param, r.geometry) == optimizer.transform_for(r.param, r.geometry):
-            continue        # the same executed step (a vector's, a rank-free transform's): no lift
+        if readings[0][1:] == readings[1][1:] and one_optimizer.lr(r, ONE) == optimizer.lr(r, ONE):
+            continue        # the same action and entry (a vector's, a rank-free transform's step): no lift
         if readings[0][1] != readings[1][1] and Structure.SIGN in (readings[0][1], readings[1][1]):
             raise ValueError(f"{name}: a rank-one step changes its structure to or from sign, whose action reads the "
                              "use's P_eff; its first-step lift is not derived")

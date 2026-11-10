@@ -84,7 +84,7 @@ class Optimizer:
         """The manifold this parameter is kept on (None: unconstrained)."""
         return None
 
-    def with_settings(self, **settings) -> Optimizer:
+    def with_settings(self, moving: bool = False, **settings) -> Optimizer:
         """This optimizer with ``settings`` reaching every transform it runs (`calculus.with_settings`): e.g. a preset
         with ``rank="auto"``, its rank read at the declared base counts (a conformance measurement's) instead of its
         default "full". A transform without such a field (no ``rank``: Adam) is left as it is."""
@@ -382,8 +382,12 @@ class TransformRuleData:
         return self.transform.bias_corrected
 
     @property
-    def uncorrected_second_moment(self) -> bool:
-        return self.transform.uncorrected_second_moment
+    def second_moment_bias_corrected(self) -> bool:
+        return self.transform.second_moment_bias_corrected
+
+    @property
+    def uncorrected_damped_moment(self) -> bool:
+        return self.transform.uncorrected_damped_moment
 
     def __str__(self):
         return str(self.transform)
@@ -425,7 +429,7 @@ class Transform:
     uses = ()               # (ParamNorm, ...): the uses' norms a step in their max is taken in (`dual.Dual`)
     entrywise = False       # each entry's update depends on its own gradient history only (the duration rule)
     bias_corrected = False  # the executed first moment is divided by its filter's partial sum (`momentum_filter`)
-    uncorrected_second_moment = False   # keeps a running second moment it does not divide by 1 - beta^t
+    second_moment_bias_corrected = False    # every running second moment it keeps is divided by 1 - beta^t
     # a stock torch optimizer given the param group's lr, eps, betas and weight decay reproduces the step (SGD, Adam,
     # Lion: `Rule.plain_step`, codegen); not one with settings or state of its own (AdEMAMix, MARS, Muon, ...)
     plain_step = False
@@ -529,8 +533,14 @@ class Transform:
         return self
 
     def at_rank(self, rank) -> Transform:
-        """This transform with its ``rank`` set and any setting its rules tie to the rank moved with it (`with_settings`)."""
+        """This transform with its ``rank`` set and any setting its rules tie to the rank moved with it (`with_settings`
+        with ``moving``)."""
         return dataclasses.replace(self, rank=rank)
+
+    @property
+    def uncorrected_damped_moment(self) -> bool:
+        """Whether an uncorrected running second moment sits in its damping (a zero-init V then mis-sizes eps)."""
+        return self.keeps_second_moment and not self.second_moment_bias_corrected and self.damping is not None
 
     @property
     def unresolved_rank(self) -> bool:
@@ -687,7 +697,7 @@ class Wrapper(Transform):
     executable = _inner("executable")
     entrywise = _inner("entrywise")
     bias_corrected = _inner("bias_corrected")
-    uncorrected_second_moment = _inner("uncorrected_second_moment")
+    second_moment_bias_corrected = _inner("second_moment_bias_corrected")
     normalises_after_filter = _inner("normalises_after_filter")
     weight_relative = _inner("weight_relative")
     keeps_second_moment = _inner("keeps_second_moment")
@@ -702,6 +712,11 @@ class Wrapper(Transform):
     unresolved_rank = _inner("unresolved_rank")
     spectral = _inner("spectral")
     input_law = _inner("input_law")
+
+    @property
+    def uncorrected_damped_moment(self):
+        # its own state's (a wrapper adding a V declares it) or the inner's, part by part
+        return super().uncorrected_damped_moment or self.inner.uncorrected_damped_moment
 
     entry = _inner_hook("entry")
     eps = _inner_hook("eps")
@@ -1132,6 +1147,10 @@ class Elementwise(Transform):
 
     @property
     def second_moment_sized(self):
+        return self.damped
+
+    @property
+    def second_moment_bias_corrected(self):
         return self.damped
 
     @property
@@ -1948,16 +1967,16 @@ class Orthogonal(Transform):
     def variants(cls):
         return (cls(),)
 
+    def _at(self, rank, fixed: bool) -> Transform:
+        # a fixed counted rank keeps its normalised singular values Theta(1): polar
+        return dataclasses.replace(self, rank=rank, branch="polar" if fixed else self.branch)
+
     def at_rank(self, rank) -> Transform:
-        # a fixed rank keeps its normalised singular values Theta(1): polar (as `resolved` reads a fixed counted rank)
-        one = _checked_rank("Orthogonal", rank) == "one"
-        return dataclasses.replace(self, rank=rank, branch="polar" if one else self.branch)
+        return self._at(rank, _checked_rank("Orthogonal", rank) == "one")
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
         rank = self._read_rank(geometry)
-        # a fixed counted rank keeps its normalised singular values Theta(1): polar
-        fixed = counted_rank(_rank_cap(rank), geometry.read_fan_in, geometry.fan_out) == ONE
-        return dataclasses.replace(self, rank=rank, branch="polar" if fixed else self.branch)
+        return self._at(rank, counted_rank(_rank_cap(rank), geometry.read_fan_in, geometry.fan_out) == ONE)
 
     @property
     def cap(self) -> Mono | None:
@@ -2125,6 +2144,7 @@ class Kronecker(Transform):
     keeps_second_moment = True
     nongradient_second_moment = GRAM_STATISTICS
     second_moment_sized = True
+    second_moment_bias_corrected = True
     keeps_sign = True       # each block's G times its own (lambda + eps)^-(e_left + e_right) > 0
 
     def __post_init__(self):
@@ -2318,6 +2338,7 @@ class Rotated(Transform):
     keeps_second_moment = True
     nongradient_second_moment = GRAM_STATISTICS
     second_moment_sized = True
+    second_moment_bias_corrected = True
 
     def __post_init__(self):
         try:
@@ -2542,8 +2563,14 @@ class Grafted(Transform):
         return self.norm.second_moment_sized
 
     @property
-    def uncorrected_second_moment(self):
-        return self.norm.uncorrected_second_moment or self.direction.uncorrected_second_moment
+    def second_moment_bias_corrected(self):
+        return all(part.second_moment_bias_corrected for part in (self.norm, self.direction)
+                   if part.keeps_second_moment)
+
+    @property
+    def uncorrected_damped_moment(self):
+        # per part: one part's uncorrected V reaches only its own damping
+        return self.norm.uncorrected_damped_moment or self.direction.uncorrected_damped_moment
 
     @property
     def nongradient_second_moment(self):
@@ -2689,20 +2716,21 @@ def executed_transforms() -> tuple[Transform, ...]:
     return tuple(t for cls in _TRANSFORMS for t in cls.variants())
 
 
-def with_settings(transform: Transform, **settings) -> Transform:
+def with_settings(transform: Transform, moving: bool = False, **settings) -> Transform:
     """``transform`` with those of ``settings`` that are its fields (and not None) replaced, e.g. Muon's momentum or
     Shampoo's exponents passed to an optimizer by keyword; the settings also reach the transforms it wraps (fields
-    holding a transform, e.g. `UnitRMS`'s inner one); a rank goes through `Transform.at_rank`. A no-op on a transform
-    with none of the named fields."""
+    holding a transform, e.g. `UnitRMS`'s inner one). A no-op on a transform with none of the named fields.
+    ``moving``: a rank goes through `Transform.at_rank`, moving the settings its rules tie to it (the rank-one control
+    of `bounds.rank_one_lifts`); otherwise each setting is taken as given and the constructor refuses a contradiction."""
     fields = dataclasses.fields(transform)
     changed = {k: v for k, v in settings.items() if k in {f.name for f in fields} and v is not None}
     for f in fields:
         value = getattr(transform, f.name)
         if f.name not in changed and isinstance(value, Transform):
-            inner = with_settings(value, **settings)
+            inner = with_settings(value, moving, **settings)
             if inner != value:
                 changed[f.name] = inner
-    rank = changed.pop("rank", None)
+    rank = changed.pop("rank", None) if moving else None
     out = dataclasses.replace(transform, **changed) if changed else transform
     return out if rank is None else out.at_rank(rank)
 
@@ -2792,9 +2820,9 @@ class Chain(Optimizer):
             return transform
         return with_settings(transform, rank="auto")
 
-    def with_settings(self, **settings) -> Chain:
+    def with_settings(self, moving: bool = False, **settings) -> Chain:
         out = copy.copy(self)
-        out.transform = with_settings(self.transform, **settings)
+        out.transform = with_settings(self.transform, moving, **settings)
         out.vectors = out.transform.vectors()
         return out
 
@@ -3098,9 +3126,9 @@ class Assignment(Optimizer):
                 return optimizer, manifold
         raise ValueError(f"assignment {self.name!r} has no rule for {param.name} ({geometry})")
 
-    def with_settings(self, **settings) -> Assignment:
+    def with_settings(self, moving: bool = False, **settings) -> Assignment:
         out = copy.copy(self)
-        out.rules = [(applies, optimizer.with_settings(**settings), manifold)
+        out.rules = [(applies, optimizer.with_settings(moving, **settings), manifold)
                      for applies, optimizer, manifold in self.rules]
         return out
 

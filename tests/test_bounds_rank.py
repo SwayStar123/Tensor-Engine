@@ -29,7 +29,7 @@ def _gain(d, name):
     (dense_tanh_mlp(), Chain(Orthogonal(branch="linear")))], ids=lambda x: getattr(x, "name", ""))
 def test_first_one_use_lift_is_the_control_rules_gain_difference(graph, optimizer):
     resolved = derive_for(graph, optimizer)
-    one = derive_for(graph, optimizer.with_settings(rank="one"))
+    one = derive_for(graph, optimizer.with_settings(moving=True, rank="one"))
     expected = _gain(one, "W_h1") - _gain(resolved, "W_h1")
     assert expected != 0
     assert rank_one_lifts(resolved, "width")["W_h1"] == expected
@@ -52,7 +52,7 @@ def test_adams_one_use_sign_gain_has_no_lift():
 def test_polar_entry_scale_cancels_the_rank_action_gain(optimizer):
     graph = mlp(biases=False)
     resolved = derive_for(graph, optimizer)
-    one = derive_for(graph, optimizer.with_settings(rank="one"))
+    one = derive_for(graph, optimizer.with_settings(moving=True, rank="one"))
     assert _gain(one, "W_h1") == _gain(resolved, "W_h1")
     assert rank_one_lifts(resolved, "width") == {}
 
@@ -76,8 +76,9 @@ def _action(optimizer, r, n: int, uses: int, seed: int) -> float:
 
 @pytest.mark.parametrize("optimizer", [Sphere(SHAMPOO2), Sphere(MUON)], ids=lambda o: o.name)
 def test_normalised_sphere_lift_matches_the_executed_action_ratio(optimizer):
-    """The rank-one / full-rank (4n well-conditioned uses) action ratio's width slope is the derived lift; 0.2 is
-    under half the gap to the nearest other half-integer."""
+    """The rank-one / full-rank (4n well-conditioned uses) action ratio's width slope is the derived lift. Measured
+    per-seed slopes 0.43-0.57 (Sphere(Shampoo2)) and 0.50-0.51 (Sphere(Muon)), 4-seed mean SD ~0.03: the 0.2
+    tolerance is over 6 SD and under half the gap to the nearest other half-integer."""
     d = derive_for(mlp(biases=False), optimizer)
     r = d.params["W_h1"]
     widths = (32, 128)
@@ -85,3 +86,10 @@ def test_normalised_sphere_lift_matches_the_executed_action_ratio(optimizer):
               for n in widths]
     slope = np.log(ratios[1] / ratios[0]) / np.log(widths[1] / widths[0])
     assert abs(slope - float(rank_one_lifts(d, "width")["W_h1"])) < 0.2
+
+
+def test_a_users_rank_one_linear_muon_is_refused():
+    """Only the rank-one control moves the branch (`moving`); a user's setting keeps the constructor's refusal."""
+    with pytest.raises(ValueError, match="only the polar branch applies"):
+        Chain(Orthogonal(branch="linear")).with_settings(rank="one")
+    assert Chain(Orthogonal(branch="linear")).with_settings(moving=True, rank="one").transform.branch == "polar"

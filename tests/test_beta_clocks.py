@@ -7,8 +7,8 @@ import pytest
 import torch
 
 from tensor_engine import Mono, derive_for, parameterize
-from tensor_engine.calculus import (Chain, Elementwise, GapOrder, Grafted, Identity, MemoryClass, MemoryClocks, Orthogonal,
-                                    gap_order, transform_rule_data)
+from tensor_engine.calculus import (Chain, Elementwise, GapOrder, Grafted, Identity, MemoryClass, MemoryClocks,
+                                    Orthogonal, gap_order, transform_rule_data)
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import TrainingScale, Undetermined, schedule
 from tensor_engine.torch_bridge import param_groups
@@ -53,7 +53,7 @@ def test_the_declared_class_is_reported_with_the_clocks_symbolic_betas():
 def test_a_clock_outlasting_the_run_derives_as_the_slow_clock_when_bias_corrected(clocks):
     """p15 Lemma 3 (unverified): a > 1 has a = 1's grade; bias correction reads the state."""
     data = transform_rule_data(Elementwise(), memory_clocks=clocks)
-    assert data.keeps_second_moment and not data.uncorrected_second_moment
+    assert data.second_moment_bias_corrected and not data.uncorrected_damped_moment
     result = schedule(data, _scale(**DECLARED))
     slow = schedule(transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(H, H)), _scale(**DECLARED))
     assert (result.lr, result.update) == (slow.lr, slow.update)
@@ -78,7 +78,7 @@ def test_a_graft_reads_bias_correction_from_both_parts():
 def test_an_uncorrected_second_moment_under_a_clock_outlasting_the_run_is_refused(clocks):
     """AdaMuon's V runs on beta1, uncorrected: either clock beyond the horizon leaves it set by its zero init."""
     transform = PostSecondMoment(inner=Orthogonal(memory_class="slow"), beta=None)
-    assert transform.second_moment_sized and transform.uncorrected_second_moment
+    assert transform.second_moment_sized and transform.uncorrected_damped_moment
     result = schedule(transform_rule_data(transform, memory_clocks=clocks), _scale(**DECLARED))
     assert isinstance(result.lr, Undetermined)
     assert "uncorrected running second moment under a clock outlasting the run" in result.lr.reason
