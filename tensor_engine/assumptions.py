@@ -1065,26 +1065,37 @@ class SpectralProbe:
 # parameterization unique?"). This order does not define a priority or minimize violations.
 DESIDERATA = ("non_lazy", "nondegenerate")
 
-def nondegenerate_reads(reads) -> Stated:
-    """The enforced reads whose nondegeneracy the derived point leaves "unknown" (`DesiderataReport.regimes`: no
-    attained alternative of scale Theta(1)); ``reads``: a description of each."""
+def desideratum_outcomes(open_members, failed) -> str:
+    """The members a desideratum statement names: ``open_members`` hold only through an unattained bound, ``failed``
+    the derived point violates (`DesiderataReport.unmet`): a failure, never a discharge."""
+    return " ".join(f"{label}: {'; '.join(sorted(members))}." for label, members in
+                    (("open", open_members), ("failed", failed)) if members)
+
+
+def nondegenerate_reads(open_reads, failed) -> Stated:
+    """The enforced reads the derived point does not make nondegenerate (`DesiderataReport.regimes`): ``open_reads``
+    "unknown" (no attained alternative of scale Theta(1)), ``failed`` vanishing on a ray (`degenerate`); each a
+    description."""
     return Stated(
         "nondegenerate reads",
-        f"{'; '.join(sorted(reads))}: each input an op reads against an O(1) scale of its own (`rules._regime`: a "
-        "bounded activation's knee, a softmax's temperature, a norm's eps) has trained scale Theta(1) (its init scale "
-        "or its change per step, whichever is larger), so the op is not linearised in training. Enforced as a "
-        "disjunction over the exact init scale (or its terms) and the change terms; on the derived point only an "
-        "unattained bound reaches Theta(1) for these, so it is stated, not derived.")
+        f"{desideratum_outcomes(open_reads, failed)} Each input an op reads against an O(1) scale of its own "
+        "(`rules._regime`: a bounded activation's knee, a softmax's temperature, a norm's eps) has trained scale "
+        "Theta(1) (its init scale or its change per step, whichever is larger), so the op is not linearised in "
+        "training. Enforced as a disjunction over the exact init scale (or its terms) and the change terms; on the "
+        "derived point an open read reaches Theta(1) only through an unattained bound and a failed one vanishes, so "
+        "it is stated, not derived.")
 
 
-def non_lazy_tensors(names) -> Stated:
-    """The tensors `Derivation.lazy` finds non-lazy only through a change with an unattained part
-    (`Derivation.unattained_non_lazy`)."""
+def non_lazy_tensors(open_names, failed) -> Stated:
+    """The tensors the derived point does not make non-lazy: ``open_names`` non-lazy only through a change with an
+    unattained part (`Derivation.unattained_non_lazy`, `Derivation.exempt_non_lazy`), ``failed`` lazy
+    (`Derivation.lazy`)."""
     return Stated(
         "non-lazy tensors",
-        f"{', '.join(sorted(names))}: each changes under its own parameters' updates at least as much as its init "
-        "scale, so the layer is not asymptotically linear in its parameters. On the derived point only a change with "
-        "an unattained part (`Derivation.unattained_delta`) reaches that scale, so it is stated, not derived.")
+        f"{desideratum_outcomes(open_names, failed)} Each changes under its own parameters' updates at least as much "
+        "as its init scale, so the layer is not asymptotically linear in its parameters. On the derived point an open "
+        "tensor reaches that scale only through a change with an unattained part (`Derivation.unattained_delta`) and "
+        "a failed one stays below it, so it is stated, not derived.")
 
 
 @dataclass(frozen=True)

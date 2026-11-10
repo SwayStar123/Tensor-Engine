@@ -12,6 +12,8 @@ routing weights are size-independent at fixed member count N for positive scores
 bias can select scores far below their RMS (score gradient ~ n), signed scores' sum can cancel (weights ~ n); the
 per-position weight-ratio premise of P_eff = Theta(M) moved into `routed sign coherence` (stated where M grows), and
 `selected-mean centering` carries its own uniformity premise. Non-lazy tensors whose attained change reaches their natural scale now state `attained change not cancelled`.
+A desideratum the derived point violates (a lazy tensor, a read vanishing on a ray: the half-depth stacks' softmax
+scores) stays stated, its members named `failed`, never dropped as derived.
 
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 

@@ -475,6 +475,13 @@ class Derivation(DesiderataReport):
         change is attained it is derived."""
         return [name for name in self._unattained_non_lazy() if not self._attained_non_lazy(name)]
 
+    def exempt_non_lazy(self) -> list[str]:
+        """The `exempt` tensors `lazy` does not find lazy: their change reads an unattained claim, so no desideratum is
+        enforced on them and their non-laziness rests on that bound alone."""
+        lazy = self.lazy()
+        return [name for name in self.exempt if name not in lazy and self.delta[name] is not None
+                and not _in_stream(self.graph.tensors[name].producer)]
+
     def uncancelled_non_lazy(self) -> list[str]:
         """The tensors of `_unattained_non_lazy` whose attained parts (total and own) reach the natural scale: non-lazy
         assuming the unattained part does not cancel them (`attained_change_uncancelled`). It is never shown smaller
@@ -3076,13 +3083,15 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             derivation.given_inits = fixed
             _state_uncancelled(graph, derivation, "non_lazy" in assumptions.desiderata)
             if "non_lazy" in assumptions.desiderata:
-                unattained = derivation.unattained_non_lazy()
-                derivation.stated += (non_lazy_tensors(unattained),) if unattained else ()
+                unattained = derivation.unattained_non_lazy() + derivation.exempt_non_lazy()
+                lazy = list(derivation.lazy())
+                derivation.stated += (non_lazy_tensors(unattained, lazy),) if unattained or lazy else ()
             if "nondegenerate" in assumptions.desiderata:
                 regimes = derivation.regimes()
                 unknown = [f"{r.tensor} (read by {r.op})" for r in derivation.reads
                            if r.enforced and regimes[r] == "unknown"]
-                derivation.stated += (nondegenerate_reads(unknown),) if unknown else ()
+                failed = [f"{r.tensor} (read by {r.op})" for r in derivation.degenerate()]
+                derivation.stated += (nondegenerate_reads(unknown, failed),) if unknown or failed else ()
             derivation.stated += exact_copies(graph)
             derivation.issues.extend(derivation.degenerate_issues())
             return derivation

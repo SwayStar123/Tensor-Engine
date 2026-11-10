@@ -22,7 +22,10 @@ from tensor_engine.lp import SearchCertificate, SearchNode, verify as verify_cer
 from tensor_engine.model_zoo.models import (attention_block, deep_transformer, mlp, prenorm_tanh_stack,
                                             readout_into_stack, transformer)
 from tests.tp_models import attention_graph, unit
+from tensor_engine.primitives.route import moe_block
+from tests.derivation_grid import derivation_cases
 from tests.patching import patch_depth_coherence
+from tools import assumption_reach as reach
 
 F = Fraction
 OFF = Assumptions(desiderata=())
@@ -73,32 +76,76 @@ STATED = ("non-lazy tensors", "nondegenerate reads")
 UNCANCELLED = "attained change not cancelled"
 
 
-@pytest.mark.parametrize("graph, opens", [(deep_transformer, False), (readout_into_stack, True)],
-                         ids=["deep_transformer", "readout_stack"])
-def test_the_desiderata_are_stated_only_where_the_derived_point_leaves_them_open(graph, opens):
+def _listed(d, name: str) -> tuple[set[str], set[str]]:
+    """The members a desideratum's statement names open and failed (`assumptions.desideratum_outcomes`); empty where it
+    is not stated."""
+    statement = next((s.statement for s in d.stated if s.name == name), None)
+    if statement is None:
+        return set(), set()
+    found = re.match(r"(?:open: (.*?)\. )?(?:failed: (.*?)\. )?Each ", statement)
+    assert found and any(found.groups()), statement
+    return tuple(set(group.split("; ")) if group else set() for group in found.groups())
+
+
+# graph -> (non-lazy only through an unattained bound, through an attained part not shown uncancelled, open reads): in
+# the readout stack every tensor fed by the stream, whose start is a readout of the outer level, rests on one
+LEFT_OPEN = {"deep_transformer": (set(), set(), set()),
+             "readout_stack": ({"mid.up", "gelu(mid.up)"}, {"mid.down", "split", "tanh(split)", "W_out"},
+                               {"split (read by tanh(split))"})}
+
+
+@pytest.mark.parametrize("graph", [deep_transformer, readout_into_stack], ids=list(LEFT_OPEN))
+def test_the_desiderata_are_stated_only_where_the_derived_point_leaves_them_open(graph, request):
     """A tensor non-lazy only through an unattained part of its change is named "non-lazy tensors" where its attained
     part stays below its natural scale, else "attained change not cancelled" (never both); a wholly attained change is
     named by neither. Each named read lacks an attained alternative of scale Theta(1) (`regimes` "unknown"), and an
-    enforced read with one is not named; both graphs have such a read. ``opens``: the graph leaves some open."""
+    enforced read with one is not named; both graphs have such a read. Nothing fails on either."""
     d = derive_for(graph(), ADAM)
-    lazy = d.lazy()
-    named = {s.name: s.statement.split(": ")[0] for s in d.stated if s.name in STATED + (UNCANCELLED,)}
-    tensors = set(named["non-lazy tensors"].split(", ")) if "non-lazy tensors" in named else set()
-    uncancelled = {use.removesuffix(" (non-lazy)") for use in named.get(UNCANCELLED, "").split("; ")
-                   if use.endswith(" (non-lazy)")}
-    assert tensors == set(d.unattained_non_lazy()) and uncancelled == set(d.uncancelled_non_lazy())
-    assert not tensors & uncancelled
+    expected_tensors, expected_uncancelled, expected_reads = LEFT_OPEN[request.node.callspec.id]
+    tensors, failed_tensors = _listed(d, "non-lazy tensors")
+    reads, failed_reads = _listed(d, "nondegenerate reads")
+    uses = next((s.statement.split(": ")[0] for s in d.stated if s.name == UNCANCELLED), "")
+    uncancelled = {use.removesuffix(" (non-lazy)") for use in uses.split("; ") if use.endswith(" (non-lazy)")}
+    assert tensors == expected_tensors and uncancelled == expected_uncancelled and reads == expected_reads
+    assert failed_tensors == failed_reads == set() and d.lazy() == {} and d.degenerate() == {}
     for name in tensors | uncancelled:
-        assert d.graph.tensors[name].producer is not None and name not in lazy and name not in d.exempt
         assert d.unattained_delta.get(name) is not None
-    reads = set(named["nondegenerate reads"].split("; ")) if "nondegenerate reads" in named else set()
     regimes = d.regimes()
     attained = [r for r in d.reads if r.enforced and r.attained_scale(d) is not None and ONE.le(r.attained_scale(d))]
     assert attained and not {f"{r.tensor} (read by {r.op})" for r in attained} & reads
     for r in (r for r in d.reads if f"{r.tensor} (read by {r.op})" in reads):
         assert r.enforced and regimes[r] == "unknown"
         assert ONE.le(r.scale(d))          # its bound reaches Theta(1): open, not degenerate
-    assert bool(tensors and uncancelled and reads) == opens
+
+
+HALF_DEPTH = [case for case in derivation_cases()
+              if case[0].split(" / ")[0] in ("deep_alpha_half", "deep_normalized_alpha_half")
+              and case[0].endswith(" / default")]
+
+
+@pytest.mark.parametrize("label, make, optimizer, assumptions", HALF_DEPTH, ids=[case[0] for case in HALF_DEPTH])
+def test_a_failed_desideratum_stays_stated_as_failed(label, make, optimizer, assumptions):
+    """A read the derived point makes vanish on a ray (`degenerate`: the half-depth stacks' softmax scores) and a lazy
+    tensor are failures, not discharges: each desideratum's statement names them failed and the reach tool still
+    counts it unchecked."""
+    d = derive_for(make(), optimizer, assumptions)
+    degenerate = {f"{r.tensor} (read by {r.op})" for r in d.degenerate()}
+    lazy = set(d.lazy())
+    assert degenerate and len(d.degenerate_issues()) == len(degenerate)
+    assert _listed(d, "nondegenerate reads")[1] == degenerate
+    assert _listed(d, "non-lazy tensors")[1] == lazy
+    found = reach.describe(reach.rests_on(d, []))
+    names = ["nondegenerate reads"] + (["non-lazy tensors"] if lazy else [])
+    assert reach.unchecked({name: found[name] for name in names}) == len(names)
+
+
+@pytest.mark.parametrize("optimizer", [SGD, MUON], ids=["sgd", "muon"])
+def test_a_tensor_the_desideratum_is_not_enforced_on_stays_open(optimizer):
+    """The routed output reads an unattained claim (`exempt`: no desideratum is enforced on it), so its non-laziness
+    rests on that bound: it stays named open, not dropped."""
+    d = derive_for(moe_block(), optimizer)
+    assert "routed" in d.exempt and "routed" not in d.lazy()
+    assert "routed" in _listed(d, "non-lazy tensors")[0]
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
@@ -208,6 +255,8 @@ def test_a_forced_laziness_is_derived_and_reported():
     assert all(reason.startswith(CONFLICT) for reason in unmet["conflict"].values())
     assert set(unmet["non_lazy"]) >= {"W_q", "W_up", "act", "W_down", "attn"}
     assert unmet["non_lazy"] == d.lazy()
+    assert _listed(d, "non-lazy tensors")[1] == set(unmet["non_lazy"])
+    assert _listed(d, "non-lazy tensors")[0] == set(d.unattained_non_lazy() + d.exempt_non_lazy())
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON])
@@ -232,6 +281,7 @@ def test_logits_unit_at_init_make_the_stream_into_attention_lazy(optimizer):
     unmet = d.unmet()
     assert set(unmet.pop("conflict")) == {"width=1"}
     assert unmet == {"non_lazy": {t: half for t in ("embed", "ln_attn", "W_q", "W_k")}}
+    assert _listed(d, "non-lazy tensors")[1] == {"embed", "ln_attn", "W_q", "W_k"}
     assert d.params["embed"].mu == half and d.params["ln_attn"].mu == half
 
 
