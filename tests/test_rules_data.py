@@ -851,7 +851,7 @@ def test_the_safe_rule_without_activation_alignment_is_exported_beside_the_maxim
     assert {n: p["safe"][name] for n, p in data["parameters"].items() if name in p["safe"]} == {
         n: {c: _value(aligned[n], c) for c in changed} for n, changed in expected.items()}
     assert {n: by[name] for n, by in loaded.safe.items() if name in by} == expected
-    assert loaded.safe_rules[name][0] and loaded.rules == rules
+    assert loaded.safe_rules[name].derived and loaded.rules == rules
 
 
 def test_the_exported_safe_rule_carries_the_premises_it_adds():
@@ -874,8 +874,8 @@ def test_the_exported_safe_rule_carries_the_premises_it_adds():
     assert entry["parameter_rests_on"] == {n: [_stated(item) for item in rule.assumes]
                                            for n, rule in safe_rules.items()}
     loaded = load_rules(json.loads(json.dumps(data))).safe_rules[name]
-    assert loaded[2] == tuple(dict.fromkeys((*safe.stated, *(i for r in safe_rules.values() for i in r.assumes))))
-    assert loaded[3] == {n: rule.assumes for n, rule in safe_rules.items()}
+    assert loaded.rests_on == tuple(dict.fromkeys((*safe.stated, *(i for r in safe_rules.values() for i in r.assumes))))
+    assert loaded.parameter_rests_on == {n: rule.assumes for n, rule in safe_rules.items()}
 
 
 def test_no_safe_rule_is_exported_where_no_reading_is_free_of_its_assumption():

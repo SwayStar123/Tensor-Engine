@@ -25,6 +25,15 @@ COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
 
+class SafeRule(typing.NamedTuple):
+    """The rule without one upper-used assumption: whether it was derived, its diagnostics or why not, the premises it
+    rests on and each parameter's own (`_safe`)."""
+    derived: bool
+    notes: tuple[str, ...]
+    rests_on: tuple[Stated, ...]
+    parameter_rests_on: dict[str, tuple[Stated, ...]]
+
+
 @dataclass(frozen=True)
 class LoadedRules:
     """Rules, reference sizes, and the assumptions supporting them."""
@@ -40,9 +49,7 @@ class LoadedRules:
     provenance_computed: bool
     provenance_requires: dict[str, tuple[str, ...]]
     numeric_scales: dict[tuple[str, str], tuple[Mono, str]]
-    # per upper-used assumption: (whether a rule without it was derived, its diagnostics or why not, the premises that
-    # derivation rests on, each parameter's own premises) (`_safe`)
-    safe_rules: dict[str, tuple[bool, tuple[str, ...], tuple[Stated, ...], dict[str, tuple[Stated, ...]]]]
+    safe_rules: dict[str, SafeRule]     # per upper-used assumption
     # parameter -> assumption -> the coefficients its safe rule changes; None: not computed (`include_safe`)
     safe: dict[str, dict[str, dict[str, Mono | Envelope | Undetermined | None]]] | None
 
@@ -635,13 +642,12 @@ def load_rules(data: Mapping) -> LoadedRules:
         if not isinstance(entry["derived"], bool) or not all(isinstance(n, str) and n for n in entry["notes"]):
             raise ValueError(f"safe_rules.{assumption}: expected a boolean derived and nonempty string notes")
         where = f"safe_rules.{assumption}"
-        safe_rules[assumption] = (
+        safe_rules[assumption] = SafeRule(
             entry["derived"], tuple(entry["notes"]),
             tuple(_load_stated(item, f"{where}.rests_on") for item in entry["rests_on"]),
             {name: tuple(_load_stated(item, f"{where}.parameter_rests_on.{name}") for item in items)
              for name, items in entry["parameter_rests_on"].items()})
-
-    if unlisted := {a for by in safe.values() for a in by if not safe_rules.get(a, (False,))[0]}:
+    if unlisted := {a for by in safe.values() for a in by if a not in safe_rules or not safe_rules[a].derived}:
         raise ValueError(f"safe: rules without {sorted(unlisted)}, which safe_rules does not list as derived")
     return LoadedRules(result, sizes, assumptions, notes["derivation_assumed"], notes["diagnostics"],
                        _load_unsound(data["unsound"]), _load_crossovers(data["crossovers"]), provenance,

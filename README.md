@@ -98,7 +98,8 @@ Record the optimizer and gauge beside the document.
 (`Rule.exposure`, exported under `exposure`); a Muon rule also carries its input-capture certificate (`Rule.capture`,
 exported under `capture`). The derivation's issues and unmet desiderata are exported under `diagnostics`.
 `include_safe=True` adds the rule without each upper-used assumption (`Derivation.safe_rule`): a parameter's `safe`
-lists the coefficients it moves (absent: unchanged, if `safe_rules` says one was derived; its issues are its `notes`, its premises `rests_on` and, per parameter, `parameter_rests_on`).
+lists the coefficients it moves (absent: unchanged, if `safe_rules` says one was derived).
+Each `safe_rules` entry gives its issues (`notes`) and premises (`rests_on`, `parameter_rests_on`).
 
 For a hand-built IR, the same path starts with a `Graph`:
 
