@@ -10,7 +10,7 @@ from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, factor, least
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong,
                         Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
-                        Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
+                        Under, Var, activation_gain, claim, common_part, gradient_reading, present, present_, str_eq)
 from ..rulelang import semantics
 from .base import (ALL, IDENTICAL_PART, POSITION_WISE, Accumulation, Dependence, DepthShare, OwnGains, Primitive, Sums,
                    backward_sum, gradient_formed, identical_share, mix, passes, rescaled, stream_depth_sums, same_axes)
@@ -81,13 +81,12 @@ DEPTH_BOUND = If(Flag("depth_tied"),
 
 
 def coefficient_gradient(operand, factor):
-    """A coefficient's gradient over the stream's features (claims.COEFFICIENT_GRADIENT); aligned, Cauchy-Schwarz's
-    bound for any g."""
+    """A coefficient's gradient over the stream's features (claims.COEFFICIENT_GRADIENT)."""
     def read(mean):
         return MaxOf(claim("COEFFICIENT_GRADIENT", grad=G, count=FEATURES, mean=Sum(operand, mean), noise=operand,
                            factor=factor))
-    return Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), read(GRADIENT_MEAN), FEATURES,
-                 upper=read(common_part(FEATURES, "aligned")))
+    return gradient_reading((COEFFICIENT_GRADIENT_INDEPENDENCE,), read, FEATURES, GRADIENT_MEAN,
+                            common_part(FEATURES, "aligned"))
 
 
 class HyperResidual(Primitive):

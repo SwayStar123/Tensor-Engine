@@ -165,6 +165,9 @@ class Rung(Choice):
     IRREDUCIBLE = "irreducible"     # a fact about the user's data or intent
 
 
+STATED_NAMES: set[str] = set()      # the name of every `Stated` built so far (`Assumptions.without`)
+
+
 @dataclass(frozen=True)
 class Stated:
     """A named assumption a rule makes that is not a modelling choice: fixed, owned by the primitive or transform
@@ -197,6 +200,7 @@ class Stated:
     def __post_init__(self):
         if self.irreducible and (self.proved or self.check):
             raise ValueError(f"{self.name}: an irreducible assumption is neither proved nor checked")
+        STATED_NAMES.add(self.name)
 
     @property
     def rung(self) -> Rung:
@@ -265,26 +269,24 @@ def attained_divisors(names) -> Stated:
                   "than derived.")
 
 
-def attained_change_uncancelled(uses) -> Stated:
-    """Readings of an attained change whose unattained part is not shown smaller (`solve.unattained_below`); ``uses``:
-    a description of each read."""
-    return Stated("attained change not cancelled",
-                  f"{'; '.join(sorted(uses))}: each reads the attained part of a change as a lower bound of the whole, "
-                  "whose unattained part (a claim, update or input part) is not shown strictly below it on every axis "
-                  "(`Derivation.unattained_delta`), assuming that part does not cancel it; where it does, the change "
-                  "can fall below its attained part.")
+def attained_part_uncancelled(uses) -> Stated:
+    """Reads of an attained change or gradient part whose rest is not shown strictly smaller; ``uses``: each read."""
+    return Stated("attained part not cancelled",
+                  f"{'; '.join(sorted(uses))}: each reads the attained part of a change or gradient as a lower bound "
+                  "of the whole, its rest not shown strictly below it on every axis; where the rest cancels it, the "
+                  "whole falls below it.")
 
 
 def one_sided_gradient_coefficients(readers) -> Stated:
-    """Coefficients read from a gradient that is only an upper bound (`solve.unattained_gradients`); ``readers`` maps a
-    parameter to those coefficients."""
+    """What is read from gradients whose attained part does not dominate (`solve.gradient_attainment`); ``readers``:
+    parameter -> those reads."""
     listed = "; ".join(f"{name}: {', '.join(coefficients)}" for name, coefficients in sorted(readers.items()))
     return Stated("one-sided gradient coefficients",
-                  "No attained backward path reaches these parameters' gradients (each path rests on an unattained "
-                  "claim, `Claim.unattained`, or passes a weight that is exactly zero at init), so their gradients are "
-                  f"upper bounds and the coefficients read from them are one-sided ({listed}): where the gradient is "
-                  "below its bound, a gradient-scaled step and the decay derived from its lr are off by the shortfall "
-                  "and epsilon is larger than the gradient it tracks.")
+                  "These parameters' gradients have no attained part dominating the rest (each path rests on an "
+                  "unattained claim or passes a weight exactly zero at init, or the paths that do outgrow the others), "
+                  f"so they are upper bounds and what is read from them is one-sided ({listed}): where a gradient is "
+                  "below its bound, a gradient-scaled step and its decay are off by the shortfall, epsilon exceeds the "
+                  "gradient it tracks, and an update the solve read as attained may not be.")
 
 
 def previous_solve_fixed_point(saturations, trained) -> Stated:
@@ -1162,9 +1164,9 @@ class Assumptions:
     route_margin_exponent: beta > 0 of the routes' margin law (`ROUTE_MARGIN`): a step r at the ranking tensor
         re-selects a fraction min(1, (r / sigma)^beta). Default 1, the Gaussian scores' (p22 Lemma 8); a stated
         modelling choice, not derived.
-    without: names of `Stated` assumptions the rules read without: a reading resting on one reads its upper bound
-        free of it (`rulelang.Under.upper`, `Claim.upper_terms`), or raises `errors.NoUpperReading`; a derivation
-        still stating one raises too (`solve.derive_for`). Default (): every assumption is read.
+    without: names of `Stated` assumptions read without: a reading resting on one reads its upper bound free of it
+        (`rulelang.Under.upper`, `Claim.upper_terms`) or raises `errors.NoUpperReading`, as does a derivation still
+        stating one. Default (): none.
 
     Strings are accepted for every choice ("aligned", "1/2", ...) and coerced; unknown values raise
     ValueError. A `Beta` must lie in [0, 1]; route_margin_exponent need only be positive (it may exceed 1).
@@ -1232,8 +1234,8 @@ class Assumptions:
         if beta <= 0:
             raise ValueError(f"route_margin_exponent = {beta} must be positive")
         put("route_margin_exponent", beta)
-        if isinstance(self.without, str) or not all(isinstance(name, str) for name in self.without):
-            raise ValueError(f"without must name assumptions, not {self.without!r}")
+        if isinstance(self.without, str) or not set(self.without) <= STATED_NAMES:
+            raise ValueError(f"without must name stated assumptions, not {self.without!r}")
         put("without", tuple(sorted(set(self.without))))
 
     def held_for(self, name: str) -> tuple:

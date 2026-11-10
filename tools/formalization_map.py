@@ -524,13 +524,13 @@ ASSUMPTION_DISPOSITIONS = {
     "vanishing Z-dot": "conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish",
     "attained divisors": ("conditional modelling assumption — a rule dividing by a forward scale whose claim is an "
                           "unattained upper bound reads it as attained (`solve._unattained_divisors`)"),
-    "attained change not cancelled": ("conditional modelling assumption — a read met through the attained part of a "
-                                      "change reads it as a lower bound of the whole, whose unattained part is not "
-                                      "shown strictly below it, assuming it does not cancel it "
-                                      "(`solve._uncancelled_reads`)"),
-    "one-sided gradient coefficients": ("conditional modelling assumption — the coefficients read from a gradient "
-                                        "no attained backward path reaches (an unattained claim or a zero-init "
-                                        "weight, `solve.unattained_gradients`) are one-sided"),
+    "attained part not cancelled": ("conditional modelling assumption — a read met through the attained part of a "
+                                    "change, or a gradient whose attained part ties its rest, reads that part as a "
+                                    "lower bound of the whole, assuming the rest does not cancel it "
+                                    "(`solve._uncancelled_reads`, `solve.gradient_attainment`)"),
+    "one-sided gradient coefficients": ("conditional modelling assumption — what is read from a gradient whose "
+                                        "attained part is not shown to dominate its rest (an unattained claim or a "
+                                        "zero-init weight on its paths, `solve.gradient_attainment`) is one-sided"),
     "previous-solve fixed point": ("solver approximation, not proved — the final solve's `solve.Frozen` rows read "
                                    "saturation divisors and trained scales at the previous solve's value; the fixed "
                                    "point is self-consistent, not shown maximal or start-independent (todo P0.10 (b))"),
