@@ -198,7 +198,7 @@ RESIDUAL_T_STEPS_LIMIT = Claim(
         "bounded, act' never 0, ℓ' never 0, any nondegeneracy, any relation between η's, any value of c, L, T, s0, σv. "
         "Then (1) every degree-1 pseudo-Lipschitz average (1/n) Σ_i f(g^0_i, ..., g^(K-1)_i) of the G-vars, K = `tK L T`, "
         "converges in probability to its Gaussian expectation under the limit row map `Programs.GenX.zG` (a pseudo-"
-        "Lipschitz map of a standard Gaussian with the Ż coefficients; not jointly Gaussian), (2) every moment m_b "
+        "Lipschitz map of a standard Gaussian with the Ż coefficients; in general not jointly Gaussian), (2) every moment m_b "
         "converges in probability to `momStar`, (3) for every t ≤ T the executed output after t SGD steps converges in "
         "probability to the limit moment `momStar … (iO t)`. Width n → ∞ at FIXED depth L and fixed c, η's (depth "
         "statements are about this limit's dependence on L, not a double limit). Proof: the program's inputs are mean-"

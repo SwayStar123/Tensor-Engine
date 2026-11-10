@@ -23,6 +23,10 @@
   fixed-member bracket now needs a positive score floor): 6806 → 6698 stated, 34.90 → 34.35 per model. Atoms, parity and
   slice signs checked bitwise on 14 executed graphs, odd slots on every primitive's tapes; the alike flag only through
   its energy spread at two widths (4 graphs), not as an exchangeability test.
+- **P39 transposed-use bounds (task 114a, 2026-11-10).** Random backward independence, the norm's radial share and
+  the limits' non-Gaussianity corrected to the reconciled statements (findings 2026-11-10); Lean cores of the ordered
+  sandwich, the unordered bounds and the radial product bound (`claims.transpose_bounds`); executed counterexamples
+  in `tests/test_transpose_bounds.py`.
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
   `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: exact bounds on the drift of the spline argmins

@@ -377,11 +377,17 @@ VANISHING_Z_DOT = Stated(
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
     "The backward product W0^T g of a random init matrix is read at its CLT size over fan-out "
-    "(claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from the backward signal g's dependence on W0 neither exceeds "
-    "the CLT term nor cancels it. It is proved (Gaussian init, width limit, differentiable nonlinearities) only for "
-    "a matrix used at most once forward and once transposed; elsewhere the operator norm bounds W0^T g above when "
-    "fan-out <= fan-in (claims.PROPAGATION_SPLIT).",
-    special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot"),
+    "(claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from g's dependence on W0 neither cancels the CLT term nor "
+    "exceeds it by more than a constant. Proved end to end (Gaussian init, width limit) for a matrix used at most once "
+    "forward then once transposed. In the width limit at fixed rho = fan_out / fan_in (P39, Lean: the algebraic "
+    "cores) the mean square is within [1, 1 + rho] of the CLT size when every forward use of W0 precedes every "
+    "transposed one (a forward then a backward pass at init, any reuse): no cancellation, but the Z-dot term can "
+    "reach rho times the CLT term; in any order within [(1 - rho^1/2)_+^2, (1 + rho^1/2)^2], so a square W0 reused "
+    "on inputs built from W0^T (a training step, a transposed use in the forward pass) can cancel it, towards 0 as "
+    "programs lengthen (the lower constant is 0 for every fan_out >= fan_in). A fan ratio growing with width has only the operator-norm upper bound when fan-out <= fan-in "
+    "(claims.PROPAGATION_SPLIT).",
+    special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
+                   "transpose_sandwich", "transpose_unordered"),
 )
 
 BACKWARD_ALIGNMENT = Stated(
@@ -972,6 +978,14 @@ INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
     "a normalised residual's stream and branch, whose product a per-layer random weight flips, are read at their "
     "width-limit cross moment 0 (width before depth): at width n it is O(n^-1/2) per layer, so at a fixed width a deep "
     "enough stack can break the depth-uniform lower bound on the stream (`normalized_residual_forward_lower`)")
+
+DETERMINISTIC_LOSS_GRADIENT = Stated(
+    "deterministic loss gradient at init",
+    "a loss input of no growing dim is read as finitely many moments, deterministic in the width limit (the Tensor "
+    "Programs readout), so its gradient flips under no random source: what lets a norm's output gradient be odd "
+    "against its input (`attainment.InitStructure.gradient_odd_against_input`) and its backward lower bound be read "
+    "(`rms_norm_backward_lower_init`); an output fluctuating at Theta(1) makes the loss gradient a random function of "
+    "the readout, outside this reading")
 
 SYMMETRIC_ACT_INPUT = Stated(
     "symmetric activation input",

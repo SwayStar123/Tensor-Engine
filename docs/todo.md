@@ -108,6 +108,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   logits is strictly positive without one (no such floor kind): Mixtral and Qwen3-MoE state it again.
   The act backward lower bounds pair phi'(z) with phi'(-z) on a Gaussian, but no input-law reading is stated for them
   (`positivity.READINGS` lists forward keys only): pre-existing, found in review.
+  P39 open: the sandwich and radial hypotheses on the limit row map (`GenX.zG`, rectangular) and a graph decision
+  of per-matrix use order; with both, their init readings discharge per use (fixed consumers and aspect ratios).
+  The norm backward's attainment is gated by gradient parity (sign-symmetric flip sources, a growing statistic, the
+  stated `deterministic loss gradient at init`); the coefficient certificate and first-step constant still read an
+  uncorrelated gradient.
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.

@@ -7,6 +7,7 @@ from fractions import Fraction
 from typing import NamedTuple
 
 from .. import measurable, primitives, provenance, roles, rules
+from ..init_law import SIGN_SYMMETRIC_BASE
 from ..exponents import Affine, Envelope, Mono, Var, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
@@ -166,7 +167,9 @@ class InitStructure:
     def __init__(self, graph: Graph, zero: frozenset[str], zeros: dict[str, bool]):
         self.graph = graph
         self.zero, self.zeros = zero, zeros
-        self.parity = provenance.init_provenance(graph).parity
+        self.provenance = provenance.init_provenance(graph)
+        self.parity = self.provenance.parity
+        self._gradients: dict[str, provenance.Parity] | None = None
         users: dict[str, list[Op]] = {}
         for o in graph.ops:
             if o.param is not None:
@@ -187,7 +190,7 @@ class InitStructure:
         failing = True
         while failing:
             failing = {o for o in graph.ops if o in self._renormalising
-                       and not all(holds(o, self) for holds in self._conditions(o).values())}
+                       and not all(holds(o, self) for holds in self._conditions(o, "forward").values())}
             self._renormalising -= failing
 
     def fresh(self, param) -> bool:
@@ -219,9 +222,47 @@ class InitStructure:
             return self.renormalised(op.inputs[0]) and all(o in self._renormalising for o in updates)
         return op in self._renormalising
 
-    def _conditions(self, op: Op) -> dict:
-        return {name: holds for key, conditions in STRUCTURAL.items() if key[0] == op.kind
-                for name, holds in conditions.items()}
+    def gradient_odd_against_input(self, op: Op) -> bool:
+        """Whether the loss gradient at op's output is odd under a random source's flip that leaves op's (nonzero)
+        input even: their moment over a growing dim is zero in the width limit (`provenance.odd_product`)."""
+        g = self._gradient_sweep().get(op.output.name)
+        x = op.inputs[0]
+        return (g is not None and self.nonzero(x) and provenance.odd_product(
+            provenance.summed_parity(g, self.provenance),
+            provenance.summed_parity(provenance.without_own(self.parity[x.name]), self.provenance)))
+
+    def _gradient_sweep(self) -> dict[str, provenance.Parity]:
+        """Each tensor's loss gradient at init: its parity under the exact flips (absent: identically zero), swept
+        back from the loss (`Primitive.backward_parity`). A loss input of no growing dim is finitely many moments,
+        deterministic in the width limit (stated: `DETERMINISTIC_LOSS_GRADIENT`): an even gradient; one that grows has a
+        gradient generic in it. A stream's other layers apply Jacobians generic in it. A parameter is a flip source only
+        where its init law is sign symmetric (a traced base: `SIGN_SYMMETRIC_BASE`); otherwise its Jacobian is even."""
+        if self._gradients is not None:
+            return self._gradients
+        exact = {name: provenance.without_own(p) for name, p in self.parity.items()}
+        grads = {t.name: provenance.par_generic(exact[t.name]) if provenance.grows(t.dims) else provenance.Parity()
+                 for t in self.graph.loss_inputs}
+        for op in reversed(self.graph.ops):
+            g, primitive, p = grads.get(op.output.name), primitives.of(op), op.param
+            if g is None:
+                continue
+            if primitive.stream_role is not None:
+                g = provenance.par_mul(g, provenance.par_generic(exact[op.output.name]))
+            cut, _ = primitive.backward_zero(op, [self.zeros[t.name] for t in op.inputs],
+                                             None if p is None else p.name in self.zero)
+            flips = p is not None and self.fresh(p) and (p.init_law in SIGN_SYMMETRIC_BASE if p.init_law is not None
+                                                          else not primitive.constant_param)
+            param = provenance.without_own(provenance.source(p.name)) if flips else provenance.Parity()
+            parts = primitive.backward_parity(op, g, [exact[t.name] for t in op.inputs], param)
+            for t, zero, part in zip(op.inputs, cut, parts):
+                if not zero:
+                    grads[t.name] = provenance.par_merge(grads[t.name], part) if t.name in grads else part
+        self._gradients = grads
+        return grads
+
+    def _conditions(self, op: Op, direction: str | None = None) -> dict:
+        return {name: holds for key, conditions in STRUCTURAL.items()
+                if key[0] == op.kind and direction in (None, key[1]) for name, holds in conditions.items()}
 
     def met(self, op: Op) -> frozenset[str]:
         """The structural side conditions of op's kind that op meets."""
