@@ -41,9 +41,9 @@ def _stream_updates(monkeypatch, graph=None, **kwargs):
     seen = []
     stated = solve._stated
 
-    def spy(graph, assumptions, change):
+    def spy(graph, assumptions, change, grown):
         seen.append([change[op.output] for op in graph.ops if primitives.of(op).stream_role == "update"])
-        return stated(graph, assumptions, change)
+        return stated(graph, assumptions, change, grown)
 
     monkeypatch.setattr(solve, "_stated", spy)
     graph = graph or prenorm_mlp_stack(Mono.of(depth="-1/2"))
