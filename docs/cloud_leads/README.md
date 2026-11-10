@@ -109,6 +109,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 112 | dominance-aware attainment: drop what a reading only needs for its unused side |
 | 113 | measurable dependence and sign-flip symmetry, decided from the graph |
 | 114 | act on P39-P47 (a: P39, P44; b: P40, P41; c: P42, P43; d: P45-P47): correct, formalise, discharge |
+| 116 | smaller Lean modules: split the largest generated and hand-written proof files |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
