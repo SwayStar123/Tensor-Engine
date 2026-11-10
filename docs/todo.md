@@ -125,6 +125,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   → `research/reference_audit.md`
 - **P0.13 Optimizer calculus follow-ups.** Memory classes (Adafactor, AdEMAMix), drawn first steps above
   `DRAWN_ENTRIES`, AdaMuon / NorMuon, capture on a manifold. → `research/optimizer_calculus.md`
+  - AdEMAMix first-moment correction: the whole-filter `bias_corrected` is inherited True, but the slow EMA α·ema(β3)
+    is uncorrected (constant-gradient step 0.56 off settled at t = 400). No exponent changes today (the corrected fast
+    EMA dominates `sde._filter_gain`, its only reader); False would break clocks beyond the run. Declare the uncorrected
+    part (`uncorrected_filter`, also giving `zero_state_term`), read it in `_filter_gain`, gate on an executed check.
 - **Theory Q2.** The zero-init depth read, the α = 1 stream `delta` decay (Q1, the fixed-filter sign / polar rule,
   is derived under stated assumptions: task 79). → `research/theory_fuzzer.md` "Theory"
 - **Frontier primitives.** MoE, mHC, delta rule, AttnRes open rules and conformance cases.
