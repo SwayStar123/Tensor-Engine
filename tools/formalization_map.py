@@ -731,8 +731,9 @@ RESEARCH_AREA_REASONS = {
     "StreamTransport": ("generic normalised-stream transport lemmas behind the stated hypothesis "
                         "NORMALIZED_STREAM_TRANSPORT, not a shipped rule"),
     "CLT": "Gaussian limits of network statistics (central limit theorems), not a shipped rule",
-    "TransposeBounds": ("Hilbert-space cores of the P39 transposed-use and radial-share bounds behind the stated "
-                        "random backward independence and bounded radial share, not a shipped rule"),
+    "TransposeBounds": ("Hilbert-space cores of the P39 transposed-use and radial-share bounds and the ordered "
+                        "sandwich on the limit row map, behind the stated random backward independence and bounded "
+                        "radial share, not a shipped rule"),
 }
 
 

@@ -108,8 +108,12 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   logits is strictly positive without one (no such floor kind): Mixtral and Qwen3-MoE state it again.
   The act backward lower bounds pair phi'(z) with phi'(-z) on a Gaussian, but no input-law reading is stated for them
   (`positivity.READINGS` lists forward keys only): pre-existing, found in review.
-  P39 open: the sandwich and radial hypotheses on the limit row map (`GenX.zG`, rectangular) and a graph decision
-  of per-matrix use order; with both, their init readings discharge per use (fixed consumers and aspect ratios).
+  Random backward independence (task 121): Lean has the ordered sandwich on the limit row map
+  (`transpose_sandwich_limit`) for a fixed moment-free program whose classes all grow. No graph reaches it: a
+  fixed-size loss input is a moment read fed back (its gradient), a growing one has no given gradient. Open: moment
+  feedback with deterministic limits, the fixed-size ends, then a per-source chronology guard. Depth is P51 Theorem
+  1A (unformalised): n >= C eps^-2 [L + log(L/delta)] at O(L) uses, bounded aspect ratio and consumers. The trained
+  reading and the norm's bounded radial share (P51 Theorem 1B) stay stated.
   The norm backward's attainment is gated by gradient parity (sign-symmetric flip sources, a growing statistic, the
   stated `deterministic loss gradient at init`); the coefficient certificate and first-step constant still read an
   uncorrelated gradient.
