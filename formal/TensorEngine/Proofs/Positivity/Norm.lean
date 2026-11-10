@@ -38,6 +38,131 @@ theorem rms_lower (n : ℕ) (eps lo : ℝ) (g x : Fin n → ℝ) (heps : 0 ≤ e
   have hr := half_le_ratio hms heps hle
   nlinarith [mul_le_mul_of_nonneg_left hr hlo]
 
+/-- a / (a + eps) ≥ min(1, a / eps) / 2 for 0 < a and 0 ≤ eps. -/
+lemma half_min_le_ratio {a eps : ℝ} (ha : 0 < a) (heps : 0 ≤ eps) : min 1 (a / eps) / 2 ≤ a / (a + eps) := by
+  rcases le_total eps a with hle | hle
+  · exact le_trans (by linarith [min_le_left 1 (a / eps)]) (half_le_ratio ha heps hle)
+  · have he : 0 < eps := lt_of_lt_of_le ha hle
+    have h1 : min 1 (a / eps) ≤ a / eps := min_le_right _ _
+    rw [div_le_div_iff₀ (by norm_num) (by linarith)]
+    have h2 : a / eps * eps = a := div_mul_cancel₀ a he.ne'
+    nlinarith [mul_le_mul_of_nonneg_right h1 he.le, mul_le_mul_of_nonneg_right h1 ha.le,
+      div_nonneg ha.le he.le, min_le_left 1 (a / eps)]
+
+/-- RMSNorm with a gain bounded below (lo ≤ g_i²), any eps ≥ 0: ms(out) ≥ (lo / 2) min(1, ms / eps). -/
+theorem rms_lower_min (n : ℕ) (eps lo : ℝ) (g x : Fin n → ℝ) (heps : 0 ≤ eps) (hms : 0 < meanSquare n x)
+    (hlo : 0 ≤ lo) (hg : ∀ i, lo ≤ g i ^ 2) :
+    lo / 2 * min 1 (meanSquare n x / eps) ≤ meanSquare n (rmsnormGain eps g x) := by
+  have h := rms_norm_output_nonuniform_identity_holds
+  unfold rms_norm_output_nonuniform_identity at h
+  have h3 := (h n eps lo lo g x heps hms).2.2.1 hg
+  have hr := half_min_le_ratio hms heps
+  nlinarith [mul_le_mul_of_nonneg_left hr hlo]
+
+/-- t / (t + eps) ≥ 2 l t - l² t (t + eps) for t ≥ 0, eps ≥ 0 and every l (equality at l = 1 / (t + eps)). -/
+lemma ratio_ge_tangent {t eps : ℝ} (ht : 0 ≤ t) (heps : 0 ≤ eps) (l : ℝ) :
+    2 * l * t - l ^ 2 * (t ^ 2 + eps * t) ≤ t / (t + eps) := by
+  rcases ht.eq_or_lt with h0 | hpos
+  · subst h0
+    simp
+  · rw [le_div_iff₀ (by linarith)]
+    nlinarith [mul_nonneg hpos.le (sq_nonneg (1 - l * (t + eps)))]
+
+/-- The moment form: for a random input, lo m² ≤ (M + eps m) E ms(out) with m = E ms(x), M = E ms(x)². -/
+theorem rms_lower_moment {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (eps lo : ℝ) (g : Fin n → ℝ) (X : Ω → Fin n → ℝ) (heps : 0 ≤ eps) (hlo : 0 ≤ lo)
+    (hg : ∀ i, lo ≤ g i ^ 2) (hm : Integrable (fun ω => meanSquare n (X ω)))
+    (hM : Integrable (fun ω => meanSquare n (X ω) ^ 2))
+    (hout : Integrable (fun ω => meanSquare n (rmsnormGain eps g (X ω)))) :
+    lo * (∫ ω, meanSquare n (X ω)) ^ 2
+      ≤ ((∫ ω, meanSquare n (X ω) ^ 2) + eps * ∫ ω, meanSquare n (X ω))
+        * ∫ ω, meanSquare n (rmsnormGain eps g (X ω)) := by
+  have h := rms_norm_output_nonuniform_identity_holds
+  unfold rms_norm_output_nonuniform_identity at h
+  set m := ∫ ω, meanSquare n (X ω)
+  set M := ∫ ω, meanSquare n (X ω) ^ 2
+  set E := ∫ ω, meanSquare n (rmsnormGain eps g (X ω))
+  -- pointwise: ms(out) ≥ lo (2 l t - l² (t² + eps t)), t = ms(x)
+  have hpt : ∀ l ω, lo * (2 * l * meanSquare n (X ω) - l ^ 2 * (meanSquare n (X ω) ^ 2
+      + eps * meanSquare n (X ω))) ≤ meanSquare n (rmsnormGain eps g (X ω)) := by
+    intro l ω
+    have ht := meanSquare_nonneg n (X ω)
+    have htan := mul_le_mul_of_nonneg_left (ratio_ge_tangent ht heps l) hlo
+    rcases ht.eq_or_lt with h0 | hpos
+    · rw [← h0]
+      have hz : lo * (2 * l * 0 - l ^ 2 * (0 ^ 2 + eps * 0)) = 0 := by ring
+      linarith [meanSquare_nonneg n (rmsnormGain eps g (X ω))]
+    · linarith [(h n eps lo lo g (X ω) heps hpos).2.2.1 hg]
+  have hint : ∀ l, lo * (2 * l * m - l ^ 2 * (M + eps * m)) ≤ E := by
+    intro l
+    have h1 : Integrable (fun ω => lo * (2 * l) * meanSquare n (X ω)) := hm.const_mul _
+    have h2 : Integrable (fun ω => lo * l ^ 2 * meanSquare n (X ω) ^ 2) := hM.const_mul _
+    have h3 : Integrable (fun ω => lo * l ^ 2 * eps * meanSquare n (X ω)) := hm.const_mul _
+    have h12 : Integrable (fun ω => lo * (2 * l) * meanSquare n (X ω) - lo * l ^ 2 * meanSquare n (X ω) ^ 2) :=
+      h1.sub h2
+    have hI : Integrable (fun ω => lo * (2 * l) * meanSquare n (X ω)
+        - lo * l ^ 2 * meanSquare n (X ω) ^ 2 - lo * l ^ 2 * eps * meanSquare n (X ω)) := h12.sub h3
+    have hle := integral_mono hI hout fun ω => by
+      have := hpt l ω
+      linarith
+    rw [integral_sub h12 h3, integral_sub h1 h2, integral_const_mul, integral_const_mul,
+      integral_const_mul] at hle
+    have hcalc : lo * (2 * l) * m - lo * l ^ 2 * M - lo * l ^ 2 * eps * m
+        = lo * (2 * l * m - l ^ 2 * (M + eps * m)) := by ring
+    linarith
+  have hm0 : 0 ≤ m := integral_nonneg fun ω => meanSquare_nonneg n (X ω)
+  have hM0 : 0 ≤ M := integral_nonneg fun ω => sq_nonneg _
+  have hK : 0 ≤ M + eps * m := by positivity
+  rcases hK.eq_or_lt with hK0 | hKpos
+  · -- M + eps m = 0: 2 l lo m ≤ E for every l forces lo m = 0
+    have hlm : lo * m = 0 := by
+      by_contra hne
+      have hp : 0 < lo * m := lt_of_le_of_ne (mul_nonneg hlo hm0) (Ne.symm hne)
+      have := hint ((|E| + 1) / (2 * (lo * m)))
+      rw [← hK0] at this
+      have hx : lo * (2 * ((|E| + 1) / (2 * (lo * m))) * m) = |E| + 1 := by
+        have hlo' : lo ≠ 0 := left_ne_zero_of_mul hp.ne'
+        have hm' : m ≠ 0 := right_ne_zero_of_mul hp.ne'
+        field_simp
+      nlinarith [le_abs_self E, hx]
+    rw [← hK0]
+    nlinarith [hlm]
+  · have := hint (m / (M + eps * m))
+    have hx : lo * (2 * (m / (M + eps * m)) * m - (m / (M + eps * m)) ^ 2 * (M + eps * m))
+        = lo * m ^ 2 / (M + eps * m) := by field_simp; ring
+    rw [hx, div_le_iff₀ hKpos] at this
+    linarith
+
+/-- Jensen for 1 / (t + eps): 1 ≤ (E ms(x) + eps) E[1 / (ms(x) + eps)] (eps > 0). -/
+theorem inv_moment_jensen {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (eps : ℝ) (X : Ω → Fin n → ℝ) (heps : 0 < eps) (hm : Integrable (fun ω => meanSquare n (X ω)))
+    (hinv : Integrable (fun ω => 1 / (meanSquare n (X ω) + eps))) :
+    1 ≤ ((∫ ω, meanSquare n (X ω)) + eps) * ∫ ω, 1 / (meanSquare n (X ω) + eps) := by
+  set a := (∫ ω, meanSquare n (X ω)) + eps
+  have ha : 0 < a := by
+    have hm0 : 0 ≤ ∫ ω, meanSquare n (X ω) := integral_nonneg fun ω => meanSquare_nonneg n (X ω)
+    linarith
+  -- the tangent at a: 1 / y ≥ 2 / a - y / a²
+  have hpt : ∀ ω, 2 / a - (meanSquare n (X ω) + eps) / a ^ 2 ≤ 1 / (meanSquare n (X ω) + eps) := by
+    intro ω
+    have hy : 0 < meanSquare n (X ω) + eps := by linarith [meanSquare_nonneg n (X ω)]
+    have hd : 1 / (meanSquare n (X ω) + eps) - (2 / a - (meanSquare n (X ω) + eps) / a ^ 2)
+        = (meanSquare n (X ω) + eps - a) ^ 2 / (a ^ 2 * (meanSquare n (X ω) + eps)) := by
+      field_simp
+      ring
+    have : 0 ≤ (meanSquare n (X ω) + eps - a) ^ 2 / (a ^ 2 * (meanSquare n (X ω) + eps)) := by positivity
+    linarith
+  have hadd : Integrable (fun ω => meanSquare n (X ω) + eps) := hm.add (integrable_const eps)
+  have hy : Integrable (fun ω => (meanSquare n (X ω) + eps) / a ^ 2) := hadd.div_const _
+  have hI : Integrable (fun ω => 2 / a - (meanSquare n (X ω) + eps) / a ^ 2) := (integrable_const _).sub hy
+  have hle := integral_mono hI hinv hpt
+  rw [integral_sub (integrable_const _) hy, integral_const, integral_div, integral_add hm (integrable_const eps),
+    integral_const] at hle
+  simp only [probReal_univ, one_smul] at hle
+  have hval : 2 / a - a / a ^ 2 = 1 / a := by field_simp; ring
+  rw [hval, div_le_iff₀ ha] at hle
+  linarith
+
 lemma pos_of_sumSq_pos {n : ℕ} {x : Fin n → ℝ} (hS : 0 < sumSq n x) : 0 < n := by
   rcases Nat.eq_zero_or_pos n with h | h
   · subst h

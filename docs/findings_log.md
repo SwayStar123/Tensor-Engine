@@ -12,6 +12,13 @@ v → o lands at ms ≈ 7e-6 and gelu(gate)·up → down at ≈ 2e-8 (measured).
 the same at every width of the family; with the moment's exponent 0, ms/(ms + eps) and 1/(ms + eps) are width
 constants: every exponent holds on both branches, only the attained readings' constant (eps ≤ ms) fails. At Gemma's
 own widths (fan_in σ² ≈ 0.46) the moments clear eps. The check stays refuted; the assumption stays stated.
+Proved since (`rms_norm_output_lower`, `rms_norm_backward_lower_init`): ms(out) ≥ (lo/2)·min(1, ms/eps) per draw,
+lo·m² ≤ (M + eps·m)·E ms(out) for a random input (m = E ms, M = E ms²), and 1 ≤ (E ms + eps)·E[1/(ms + eps)]. So at a
+moment of exponent 0 the backward's attained reading needs only the moment's upper bound, not dominance. The forward's
+does not move: attained bounds are expectations (the rule model's `Lower` on E ms), and E ms alone bounds
+E[ms/(ms + eps)] by nothing (ms ∈ {0, m/p} gives ≤ p). It needs M ≤ κm² with κ width-uniform, which the engine does
+not state, and the input attained, which the norm's term (no x) does not read; `InitStructure`'s per-draw
+renormalisation needs a per-draw bound. Every norm keeps the forward reading, so every norm still states it.
 
 ## 2026-11-07 — A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a score t on spline optima can test the wrong well
 
