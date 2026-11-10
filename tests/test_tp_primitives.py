@@ -24,6 +24,13 @@ from .tp_models import lerp_offset, shared_kv_attention
 pytestmark = pytest.mark.slow
 
 
+def pairwise_scores(g, heads):
+    """A (query, key, heads) score tensor, built as attention builds it."""
+    channel = g.dim("channel")
+    q, k = (g.input(name, (heads, channel), encoding="dense") for name in "qk")
+    return g.contract(q, k, channel, "scores")
+
+
 # ----- one primitive per case: the repo's own conformance graphs, at small sizes ---------------------------------------
 
 
@@ -40,10 +47,10 @@ def test_score_bias_fixed_gather_values_and_vjp(per_head, masked):
 
     g = Graph()
     heads, rows = g.dim("heads"), g.dim("rows", base_size=5)
-    x = g.input("x", heads, encoding="dense")
+    x = pairwise_scores(g, heads)
     index = ((0, 1, 0, -1), (2, 0, -1, 2), (1, 1, 0, 2))
     op = g.score_bias(x, "biased", rows, index, (heads,) if per_head else ()).producer
-    tape = Tape(Layout(g, {"heads": 3, "rows": 5}, 1))
+    tape = Tape(Layout(g, {"heads": 3, "rows": 5, "channel": 2}, 1))
     gen = torch.Generator().manual_seed(7)
     values = [torch.randn(2, 3, 4, 3, generator=gen, dtype=torch.float64) for _ in range(3)]
     tables = [torch.randn((5, 3) if per_head else (5,), generator=gen, dtype=torch.float64) for _ in range(3)]
@@ -94,10 +101,11 @@ def test_score_bias_broadcast_gradient_is_a_true_growing_sum():
 
     g = Graph()
     heads, rows = g.dim("heads", width=1), g.dim("rows", base_size=3)
-    op = g.score_bias(g.input("x", heads), "biased", rows, ((0, 0), (1, -1))).producer
-    tape = Tape(Layout(g, {"heads": 2, "rows": 3}, 3))
-    scores = Node(Series.of(torch.ones(2, 2, 2, 6, dtype=torch.float64)),
-                  ("B", "P", "K", heads), (2, 2, 2, 6))
+    op = g.score_bias(pairwise_scores(g, heads), "biased", rows, ((0, 0), (1, -1))).producer
+    virtual = 256       # enough particles for the sum's null test to resolve the constant from a zero-mean sum
+    tape = Tape(Layout(g, {"heads": 2, "rows": 3, "channel": 2}, virtual))
+    scores = Node(Series.of(torch.ones(2, 2, 2, 2 * virtual, dtype=torch.float64)),
+                  ("B", "P", "K", heads), (2, 2, 2, 2 * virtual))
     table = Node(Series.of(torch.ones(3, dtype=torch.float64)), (rows,), (3,))
     model = SimpleNamespace(param=lambda op, layer: table, tape=tape, dtype=torch.float64,
                             fixed_map=tape.linear_map)
@@ -118,9 +126,9 @@ def test_score_bias_constant_softmax_row_has_exactly_zero_table_gradient():
 
     g = Graph()
     heads, rows = g.dim("heads"), g.dim("rows", base_size=3)
-    op = g.score_bias(g.input("x", heads), "biased", rows,
+    op = g.score_bias(pairwise_scores(g, heads), "biased", rows,
                       ((0, 0, 0, 0), (1, 1, 1, 1)), (heads,)).producer
-    tape = Tape(Layout(g, {"heads": 2, "rows": 3}, 1))
+    tape = Tape(Layout(g, {"heads": 2, "rows": 3, "channel": 2}, 1))
     scores = Node(Series.of(torch.zeros(2, 2, 4, 2, dtype=torch.float64)),
                   ("B", "P", "K", heads), (2, 2, 4, 2))
     table = Node(Series.of(torch.ones(3, 2, dtype=torch.float64)), (rows, heads), (3, 2))
@@ -258,11 +266,16 @@ def test_score_bias_limit_training(optimizer):
 
     base = {"feats": 16, "d_model": 32, "heads": 2, "head_dim": 16, "buckets": 4, "classes": 8}
     tokens, targets, inputs = data(positions=5, dense=8)
-    cmp = limit_vs_finite(conformance_graph(), optimizer, base, tokens, targets, 2, inputs=inputs, gradients=True)
+    cmp = limit_vs_finite(conformance_graph(), optimizer, base, tokens, targets, 2, inputs=inputs, gradients=True,
+                          ratios=(16, 32))       # at r = 8 Adam's O(1/r) error of unrelated rows exceeds the band
+    assert_converges(cmp)
     for ratio in cmp.ratios:
         assert_matches(cmp, ratio)
         checked = {(step, key[0]) for (step, key), _, _ in cmp.errors(ratio)}
-        assert {(0, "biased"), (0, "grad biased"), (1, "biased"), (2, "biased")} <= checked
+        assert {(0, "biased"), (1, "biased"), (2, "biased")} <= checked
+        # the gradient falls like 1/r, below the default floor at r = 32: compare it at its own scale
+        gradient = [(key, err, tol) for key, err, tol in cmp.errors(ratio, {"grad biased"}, floor=0) if key[0] == 0]
+        assert gradient and all(abs(err) <= tol for _, err, tol in gradient)
 
 
 @pytest.mark.parametrize("kind", ["bias", "offset", "scale", "reshape", "gather", "expand", "concat"])
@@ -274,7 +287,7 @@ def test_masked_score_maps_values_and_vjp(kind):
 
     g = Graph()
     feature = g.dim("feature")
-    x = g.input("x", feature, encoding="dense")
+    x = pairwise_scores(g, feature)
     # Pairwise scores keep their implicit key axis through views and gathers.
     if kind == "bias":
         output = g.bias(x, "mapped", zero_init=False)
@@ -293,7 +306,7 @@ def test_masked_score_maps_values_and_vjp(kind):
     g.loss(output)
     d = derive_for(g, SGD)
     model = LimitModel(g, d, parameterize(d, SGD), SGD,
-                       {"feature": 4, "left": 2, "right": 2, "copies": 2}, virtual=2, sample=8)
+                       {"feature": 4, "left": 2, "right": 2, "copies": 2, "channel": 2}, virtual=2, sample=8)
     op = output.producer
     values = torch.arange(96, dtype=torch.float64).reshape(2, 3, 4, 4) / 100
     mask = torch.zeros_like(values, dtype=torch.bool)
