@@ -168,8 +168,8 @@ def coherent_reason(subject: str, p: Mapping, q: Mapping, pretrained: frozenset)
 def zero_mean(name: str, out) -> bool:
     """Whether tensor ``name``'s entries have mean zero at init: odd under a random source's flip, a Gaussian of a
     random matrix (`Primitive.law`), or a sum over a growing dim read independent (a `Contraction` of the output: its
-    CLT fluctuation, whose parity is the deterministic limit's); a sum over data entries only has mean zero as stated
-    (`INDEPENDENT_DATA`: no shared mean), not exactly."""
+    CLT fluctuation); a sum over data entries only has mean zero as stated (`INDEPENDENT_DATA`: no shared mean), not
+    exactly."""
     records = [c.coherent for c in out.contractions if c.op == name and c.of_output]
     return (out.law.get(name) == "gaussian" or bool(records) and not any(records)
             or odd_product(without_sources(out.parity[name], out.pretrained), {}))
@@ -247,7 +247,7 @@ class InitProvenance:
     inputs: frozenset = frozenset()                                  # graph inputs (sources of the data law)
     law: dict[str, str] = field(default_factory=dict)                # tensor -> its law at init, if known (`Primitive.law`)
     zero: frozenset = frozenset()                                    # parameters exactly zero at init (`zero_params`)
-    fixed: frozenset = frozenset()                                   # parameters of no growing dim (fixed-size draws)
+    grown: dict[str, frozenset] = field(default_factory=dict)        # parameter -> the axes its size grows along
     deterministic: frozenset = frozenset()  # tensors reading no lineage source at init: zero, or of such by an op
                                             # adding none (random biases and dropout masks are no lineage source)
     reads: dict[str, frozenset] = field(default_factory=dict)        # tensor -> the graph inputs it reads (by edges)
@@ -415,7 +415,7 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict]], zero: frozenset,
     out = InitProvenance(pretrained=frozenset(name for name, p in graph.params.items() if p.pretrained), zero=zero,
                          reread=reread_params(graph),
                          inputs=frozenset(t.name for t in graph.tensors.values() if t.producer is None),
-                         fixed=frozenset(name for name, p in graph.params.items() if not grows(p.shape)))
+                         grown={name: frozenset(growing_axes(p.shape)) for name, p in graph.params.items()})
     deterministic = set(zeros)
     par, trans, lin = out.parity, out.transposes, out.lineage
     sweep = Sweep(out)
@@ -472,18 +472,21 @@ def without_own(p: Mapping) -> Parity:
     return Parity.of(p).without(_SOURCES.marked)
 
 
-def without_fixed(parity: Mapping, out: InitProvenance) -> Parity:
-    """The part of ``parity`` that can zero a sum over a growing dim: a fixed-size parameter is one draw shared by every
-    term (whatever reshapes or broadcasts follow), so a part odd under it keeps a nonzero mean for that draw. Only
-    those are dropped: a growing source is kept even when the sum's dims do not name it (a reshape renames dims), and
-    keys of other sources are always kept (conservative: CLT)."""
-    return Parity.of(parity).without(source_mask(k for s in out.fixed for k in (s, s + OWN)))
+def without_fixed(parity: Mapping, out: InitProvenance, over) -> Parity:
+    """The part of ``parity`` that can zero a sum over the growing dims ``over``: a parameter whose size grows along
+    none of the axes they grow along is, along those, one draw shared by every term (whatever reshapes or broadcasts
+    follow), so a part odd under it keeps a nonzero mean for that draw. Only those are dropped: a source growing with
+    the sum is kept even when the sum's dims do not name it (a reshape renames dims), and keys of other sources are
+    always kept (conservative: CLT)."""
+    axes = growing_axes(over)
+    return Parity.of(parity).without(source_mask(k for s, grown in out.grown.items() if not grown & axes
+                                                 for k in (s, s + OWN)))
 
 
-def summed_parity(parity: Mapping, out: InitProvenance) -> Parity:
-    """An operand's parity as a coherence verdict over a growing dim reads it: without its pretrained sources (their
-    sign flip is no symmetry of their law) and its fixed-size ones (`without_fixed`)."""
-    return without_fixed(without_sources(parity, out.pretrained), out)
+def summed_parity(parity: Mapping, out: InitProvenance, over) -> Parity:
+    """An operand's parity as a coherence verdict over the growing dims ``over`` reads it: without its pretrained
+    sources (their sign flip is no symmetry of their law) and its fixed-size ones along them (`without_fixed`)."""
+    return without_fixed(without_sources(parity, out.pretrained), out, over)
 
 
 def zdot_parity(fed: Mapping, x: Mapping, fed_leaf: Mapping) -> Parity:

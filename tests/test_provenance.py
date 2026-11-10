@@ -445,7 +445,7 @@ def test_a_reshape_does_not_change_a_sum_s_coherence(monkeypatch):
     graph = head_scores(True)
     by_name = source_mask(k for name, p in graph.params.items() if "d_model" not in {d.name for d in p.shape}
                           for k in (name, name + OWN))
-    monkeypatch.setattr(provenance, "without_fixed", lambda parity, out: Parity.of(parity).without(by_name))
+    monkeypatch.setattr(provenance, "without_fixed", lambda parity, out, over: Parity.of(parity).without(by_name))
     assert verdict(graph) != expected
 
 
@@ -1250,3 +1250,30 @@ def test_a_matrix_is_gaussian_only_along_an_axis_both_sides_grow_on():
     along = g.along({axis: Fraction(1) for d in g.dims.values() for axis in d.size.axes})
     assert all(provenance.kind_of(p) == "nn" for p in along.params.values() if p.is_matrix and kinds[p.name] == "crossed")
     assert provenance.correlated_operands(g)[0] == []
+
+
+def test_a_crossed_matrix_keeps_its_dependence_through_its_own_transpose():
+    """z = W^T (W x) with W's sides growing along different axes (m along width, n along inner), x = ones(n) fixed
+    data: exactly E[z_j^2] = sigma^4 m (m + n + 1), the diagonal sum_i W_ij^2 a coherent sum over m. The CLT fluctuation
+    W x keeps W's parity, so the transposed use reads it as coherent."""
+    g = Graph()
+    n, m = g.dim("n", inner=1), g.dim("m", width=1)
+    y = g.linear(g.input("x", n, encoding="dense"), m, "W")
+    g.loss(g.linear(g.linear(y, n, "z", shared="W"), g.dim("classes"), "head"))
+    assert provenance.kind_of(g.params["W"]) == "crossed"
+    assert {c.op: c.coherent for c in init_coherence(g)} == {"W": False, "z": True, "head": False}
+    d = derive_for(g, ADAM)
+    assert d.forward["z"] == d.params["W"].sigma * 2 + Mono.of(width=1, inner=Fraction(1, 2))
+
+
+def test_a_sum_over_copies_of_a_source_growing_on_another_axis_is_coherent():
+    """out_e = sum_k a_e b_e / n over n copies (n along width) of independent Gaussian vectors a, b (along experts):
+    every term is the same, out_e = a_e b_e exactly. Along the axis the sum grows on, a and b are one fixed draw."""
+    g = Graph()
+    e, n = g.dim("e", experts=1), g.dim("n", width=1)
+    x = g.input("x", g.dim("one", base_size=1))
+    a, b = (g.expand(g.linear(x, e, name), (e, n), "copies_" + name, new=(1,)) for name in ("A", "B"))
+    g.loss(g.linear(g.contract(a, b, n, "out", scale=Mono.of(width=-1)), g.dim("classes"), "head"))
+    assert [c.coherent for c in init_coherence(g) if c.op == "out"] == [True]
+    d = derive_for(g, ADAM)
+    assert d.forward["out"] == d.forward["A"] + d.forward["B"]

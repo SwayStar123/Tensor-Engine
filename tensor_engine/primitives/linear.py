@@ -377,10 +377,14 @@ class Linear(Primitive):
                 y = provenance.par_merge(y, provenance.zdot_parity(fed, x, leaf))
             return y
         if provenance.grows(summed_side(op)):                  # a moment of the weight's vectors with x
-            coherent = not provenance.odd_product(src, provenance.without_fixed(x, sweep.out))
+            coherent = not provenance.odd_product(src, provenance.without_fixed(x, sweep.out, summed_side(op)))
             reason = f"input shares source {p.name}" if coherent else f"input independent of {p.name}"
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent, reason))
-            return {}                                          # an LLN limit is deterministic
+            # an LLN limit is deterministic; a CLT fluctuation is a Gaussian leaf of W (as the Gaussian part of W x),
+            # one fixed draw shared by every term of a later growing sum where it is of fixed size
+            if coherent or not provenance.grows(op.output.dims):
+                return {}
+            return provenance.par_mul(provenance.without_own(x), src)
         y = provenance.par_mul(x, src)                         # columns times fixed-size inputs
         if not after:
             return y

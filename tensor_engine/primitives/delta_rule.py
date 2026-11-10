@@ -474,7 +474,7 @@ class DeltaRule(Primitive):
         q, k = op.inputs[0], op.inputs[1]
         if not provenance.grows(q.dims[-1:]):
             return provenance.par_mul(provenance.par_mul(provenance.par_mul(s["q"], s["k"]), s["v"]), gates)
-        pq, pk = (provenance.summed_parity(s[slot], sweep.out) for slot in ("q", "k"))
+        pq, pk = (provenance.summed_parity(s[slot], sweep.out, q.dims[-1:]) for slot in ("q", "k"))
         coherent = q is k or not provenance.odd_product(pq, pk)
         if q is k:
             reason = "an operand with itself"

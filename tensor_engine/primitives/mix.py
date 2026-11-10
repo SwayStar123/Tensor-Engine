@@ -268,7 +268,7 @@ class Mix(Primitive):
     def init_parity(self, op, xs, sweep):
         out = provenance.par_mul(xs[0], xs[1])                  # each term's parity, kept by the sum
         if provenance.grows(op.attrs["over"]):
-            pw, pv = (provenance.summed_parity(x, sweep.out) for x in xs)
+            pw, pv = (provenance.summed_parity(x, sweep.out, op.attrs["over"]) for x in xs)
             # terms i != j: E[w_i w_j] E[x_i x_j], nonzero where each side reads one entry at both or may have a mean
             repeated = [sorted({k for dim in op.attrs["over"] if provenance.grows((dim,))
                                 for k in lineage.repeated_along(sweep.out.lineage[t.name], t.dims.index(dim),
