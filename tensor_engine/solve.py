@@ -958,9 +958,8 @@ def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[
 
 
 class AttainedPaths(NamedTuple):
-    """`unattained_gradients`' structure: an edge (consumer, input) is attained when the consumer's output is and its
-    backward call (read at O(1)) gives that input a gradient without an unattained claim failing there
-    (`Primitive.unattained_inputs`); a use when its output is and `param_activation` reads no such claim."""
+    """`unattained_gradients`' structure: edges and uses from an attained output whose O(1) call reads no unattained
+    claim failing there (`Primitive.unattained_inputs`)."""
     weak: frozenset[str]                  # parameters with no attained use
     unattained: frozenset[Tensor]         # tensors with no attained edge in
     edges: frozenset[tuple[str, int]]     # attained edges, (output name, input index)
@@ -1109,7 +1108,7 @@ def _gradient_parts(d: Derivation) -> dict[tuple[str, str], tuple[Scale | None, 
 def gradient_attainment(d: Derivation) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
     """(weak, tied) keys of `gradient_parts`: weak where the rest is not at most the attained part on every ray (or there
     is none), tied where it is but not strictly below it (`_strictly_below`): a lower bound if the rest does not cancel
-    it. Every other gradient is attained."""
+    it. Every other gradient is attained. Tensor-gradient verdicts reach the statements only through parameters'."""
     weak, tied = set(), set()
     for key, (attained, rest) in gradient_parts(d).items():
         if rest is None:
@@ -2708,7 +2707,7 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
 
 def _state_gradient_attainment(d: Derivation, optimizer=None, geometry=None) -> None:
     """State what is read from each trained parameter's gradient that `gradient_attainment` does not certify: a weak
-    one's coefficients (with an ``optimizer``) one-sided; a tied one's, and its update, as not cancelled."""
+    one's coefficients (with an ``optimizer``) and its update one-sided; a tied one's as not cancelled."""
     if not d.settled:
         d.issues.append("gradient attainment not certified: the derivation did not settle (`gradient_parts`)")
         return
@@ -2727,7 +2726,7 @@ def _state_gradient_attainment(d: Derivation, optimizer=None, geometry=None) -> 
             if read := read + (("update",) if name not in structural else ()):
                 found[name] = read
         return found
-    if optimizer is not None and (one_sided := readers(weak)):
+    if one_sided := readers(weak):
         stated = one_sided_gradient_coefficients(one_sided)
         d.stated += (stated,)
         for name in one_sided:
@@ -2753,10 +2752,10 @@ def _state_uncancelled(d: Derivation, tied: dict[str, tuple[str, ...]]) -> None:
     new = attained_part_uncancelled([f"{read.tensor} (read by {read.op})" for read in reads]
                                     + [f"{name}'s gradient (read by {', '.join(by)})" for name, by in tied.items()])
     old = next((s for s in d.stated if s.name == new.name), None)
-    d.stated = tuple(new if s is old else s for s in d.stated) + (() if old is not None else (new,))
+    d.stated = tuple(new if s == old else s for s in d.stated) + (() if old is not None else (new,))
     for name in sorted({p for read in reads for p in nearest_params(d.graph, read.tensor)} | set(tied)):
         held = d.param_stated.get(name, ())
-        d.param_stated[name] = tuple(new if s is old else s for s in held) + (() if old in held else (new,))
+        d.param_stated[name] = tuple(new if s == old else s for s in held) + (() if old in held else (new,))
 
 
 def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]:
@@ -6256,9 +6255,8 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
 
 
 def _split_call(graph: Graph, op: Op, g: tuple, out: list, call, split: AttainedPaths) -> list:
-    """``op``'s backward results (gradients, centered parts) on each of g's (attained part, rest). An input's whole
-    result is rest where its edge is not attained (``split``), its call reads an unattained claim for it, or the two do
-    not make up the call on the whole (a rule not additive in the gradient)."""
+    """``op``'s backward results (gradients, centered parts) on each of g's (attained, rest); an input's whole result is
+    rest where its edge is cut (``split``, an unattained claim) or the lanes do not make up the whole call."""
     with claims_used() as used:
         attained = call(op, g[0], out[0]) if g[0] is not None else None
     rest = call(op, g[1], out[1]) if g[1] is not None else None
