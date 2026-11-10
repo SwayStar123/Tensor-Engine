@@ -1396,6 +1396,8 @@ def _input_stat(t, sc) -> Stat:
     if not is_lookup_input(t):
         return Stat(rms, rho, positions=positions)
     if enc.from_ids and sc.token_probs is not None:
+        if len(sc.token_probs) != n:
+            raise ValueError(f"{t.name}: token_probs has {len(sc.token_probs)} entries for a vocabulary of {n}")
         rho = across = sum(float(p) ** 2 for p in sc.token_probs)
     else:
         across = enc.identical_across(n, positions)

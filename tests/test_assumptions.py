@@ -1,5 +1,6 @@
 """Typed assumptions: strings are coerced to enums / fractions, unknown values raise, and every coerced field
 equals and serialises as the string it replaces."""
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -7,7 +8,7 @@ import pytest
 from tensor_engine import (Assumptions, Beta, BroadcastMean, Coherence, GradientScale, JointLaw, Mono, Propagation,
                            Structure, TrainingScale)
 from tensor_engine import rules
-from tensor_engine.assumptions import DataLaw, Irreducible, Rung, Stated
+from tensor_engine.assumptions import DataLaw, Rung, Stated
 from tensor_engine.solve import CHANNELS
 
 STRING_FIELDS = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence",
@@ -125,22 +126,28 @@ def _held(value):
         [v for v in value if isinstance(v, Stated)] if isinstance(value, tuple) else []
 
 
-def _inventory_stateds():
-    """Every `Stated` a module constant or a class attribute holds (alone or in a tuple), and the instances the small
-    grid derivations and their rules state; a dynamic family (built by a function) only where those reach it."""
+def _held_stateds():
+    """Every `Stated` a module constant or a class attribute holds (alone or in a tuple)."""
     import importlib
     import inspect
     import pkgutil
 
     import tensor_engine
-    from tensor_engine import derive_for, parameterize
-    from tests.derivation_grid import ASSUMPTIONS, GRAPHS, OPTIMIZERS
-
     modules = [importlib.import_module(info.name) for info in pkgutil.walk_packages(tensor_engine.__path__,
                                                                                      "tensor_engine.")]
     found = [s for module in modules for value in vars(module).values() for s in _held(value)]
     found += [s for module in modules for cls in vars(module).values() if inspect.isclass(cls)
               for value in vars(cls).values() for s in _held(value)]
+    return list(dict.fromkeys(found))
+
+
+def _inventory_stateds():
+    """The held `Stated`s and the instances the small grid derivations and their rules state; a dynamic family (built
+    by a function) only where those reach it."""
+    from tensor_engine import derive_for, parameterize
+    from tests.derivation_grid import ASSUMPTIONS, GRAPHS, OPTIMIZERS
+
+    found = _held_stateds()
     for graph in ("mlp2_relu", "attn_plain"):
         for optimizer in OPTIMIZERS.values():
             d = derive_for(GRAPHS[graph](), optimizer, ASSUMPTIONS["default"])
@@ -158,7 +165,14 @@ def test_stated_evidence_of_every_held_and_exercised_assumption_validates():
         assert s.rung in Rung, s.name
 
 
+def test_no_held_assumption_carries_an_irreducible_mark():
+    held = _held_stateds()
+    assert held
+    assert [s.name for s in held if s.irreducible is not None] == []     # set only at a use (`Stated.supplied`)
+
+
 @pytest.mark.parametrize("evidence", [{"references": ("a",)}, {"check": "conformance"}])
 def test_an_irreducible_assumption_is_neither_referenced_nor_checked(evidence):
-    with pytest.raises(ValueError, match="irreducible"):
-        Stated("s", "statement", irreducible=Irreducible.of(DataLaw(tokens=(1.0,)), "tokens"), **evidence)
+    marked = DataLaw(tokens=(1.0,), targets=(1.0,)).statements()[0]
+    with pytest.raises(ValueError, match="one kind of evidence"):
+        replace(marked, **evidence)
