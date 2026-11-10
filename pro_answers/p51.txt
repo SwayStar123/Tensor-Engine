@@ -1,0 +1,1601 @@
+# Main conclusion
+
+**The realized-input versions of A and B admit a polynomial finite-width theorem, including depth-tied weights and zero Gram pivots.** A quantitative Tensor Programs approximation is not needed for those statements. The useful replacement is an exact Gaussian conditioning argument on the subspaces actually queried by the program.
+
+There are, however, three distinct obstructions:
+
+1. **Literal finite-width endpoints are false.** A tolerance is necessary.
+2. **Polynomial approximation to the deterministic, fixed-depth P39 row moments is false for the stated residual family.** Smooth residual programs can amplify a width fluctuation to order one at every polynomial width.
+3. **Unrestricted training-time sandwiches are false.** The given \(2/5\) example already destroys the lower bound with zero matrix drift; an explicit learned-matrix example below also destroys the upper bound and radial gap.
+
+Here is the status of the requested conclusions.
+
+| Conclusion | Status |
+|---|---|
+| Tolerated, simultaneous initialization sandwich under complete source ordering | **PROVED**, with explicit polynomial width |
+| Simultaneous radial product bound at eligible sites | **PROVED**, with explicit polynomial width |
+| Centering-aware LayerNorm bound at eligible sites | **PROVED**, by a separate subspace argument |
+| Exact finite-width endpoints with arbitrarily high probability | **REFUTED** |
+| Polynomial approximation to deterministic P39 moments throughout the stated residual family | **REFUTED** |
+| An individual-program iff based only on source/orientation/count metadata | **REFUTED** |
+| Exact schedule criterion for a maximally permissive class of causal matrix-query programs | **PROVED** below |
+| Unrestricted first-\(k\)-step training theorem | **REFUTED**, already at \(k=1\) |
+| Training a head over a frozen nonlinear residual trunk | **PROVED** |
+| A nonlinear family with trained matrices and a preserved Gaussian complement | **PROVED**, with a specified optimizer |
+| A comparable theorem for unrestricted, full-dimensional nonlinear residual training | **OPEN** here |
+
+I treat the supplied P39 results as GIVEN. All new probability estimates and geometric arguments used below are proved.
+
+---
+
+# 1. The assembled finite-width initialization theorem
+
+## 1.1 Certified programs
+
+Write
+\[
+T_w\in\mathbb R^{m_w\times d_w},
+\qquad
+(T_w)_{ij}\sim N(0,1/d_w),
+\qquad
+\rho_w=m_w/d_w.
+\]
+
+The following hypotheses define the class.
+
+**Source access.** The computation accesses each Gaussian source only through its declared matrix-vector uses. All aliases, exact copies and transposed views are resolved to the same original Gaussian source.
+
+**Causality.** Inputs to a matrix use are measurable functions of earlier observed outputs and initial data. Empirical moments and arbitrary finite deterministic computations are allowed.
+
+**Initial data.** Initial data and additional randomness are independent of the certified Gaussian sources and are almost surely finite. No concentration or moment assumption on that independent data is needed for the realized-vector conclusions below.
+
+**Ordering.** For each certified source, every forward use precedes every transpose use.
+
+**Rank budgets.** There are deterministic bounds
+\[
+\dim S_w\le f_w,\qquad
+\dim D_w\le b_w,
+\]
+where
+\[
+S_w=\operatorname{span}\{\text{all forward inputs to }w\},
+\]
+\[
+D_w=\operatorname{span}\{\text{all transpose inputs to }w\}.
+\]
+
+Forward and transpose occurrence counts are always valid choices for \(f_w,b_w\). Smaller, structurally certified rank bounds improve the theorem.
+
+These hypotheses encompass the complete initialization forward/reverse computation of ordinary nonlinear residual networks whenever their actual source chronology passes the ordering check. They do not impose positive Gram pivots.
+
+Let \(\mathcal T_L\) be **all transpose instructions of the certified sources in the complete unrolled initialization program**. This set is fixed before sampling.
+
+## 1.2 Eligible cotangents and target subspaces
+
+At each of \(V\) certified sites, require the complete local cotangent to be
+\[
+g_v=\sum_{w\in\mathcal C_v}T_w^\top\delta_{v,w}.
+\tag{1.1}
+\]
+
+Here:
+
+- \(\mathcal C_v\) contains **distinct original Gaussian sources**;
+- repeated local occurrences of one source have already been aggregated;
+- each aggregated \(\delta_{v,w}\) belongs to \(D_w\);
+- all consumers have the same input dimension \(d_v\).
+
+Allow a target subspace \(E_v\subseteq\mathbb R^{d_v}\), with deterministic dimension bound \(e_v\), provided \(E_v\) is completely determined **before the first transpose use of every source in \(\mathcal C_v\)**.
+
+For the requested radial estimate, take
+\[
+E_v=\operatorname{span}\{y_v\},\qquad e_v=1.
+\]
+For affine-free LayerNorm, we will instead take a subspace of dimension at most two.
+
+Define
+\[
+J_v=|\mathcal C_v|,\qquad
+H_v=e_v+\sum_{w\in\mathcal C_v}(f_w+b_w),
+\]
+\[
+\Delta_v=\prod_{w\in\mathcal C_v}(1+\rho_w)^{-1}.
+\]
+
+Let \(M\) be the number of certified sources and
+\[
+C_{\mathrm{tot}}=\sum_vJ_v,\qquad
+\rho_*=\max_w\rho_w.
+\]
+Set
+\[
+t=
+\max\{1,\max_w f_w,\max_w b_w\}\log 9
++\log\frac{16(M+C_{\mathrm{tot}}+V+1)}{\delta}.
+\tag{1.2}
+\]
+
+Assume every relevant \(d_w,d_v\ge n\).
+
+## Theorem 1 — **PROVED**
+
+For \(0<\epsilon\le1\), suppose
+\[
+\boxed{
+n\ge1024(1+\rho_*)\,t\,\epsilon^{-2}
+}
+\tag{1.3}
+\]
+and, for every site with \(J_v\ge1\),
+\[
+\boxed{
+n\ge4096J_v^2(H_v+t)\epsilon^{-2}.
+}
+\tag{1.4}
+\]
+
+Then, with probability at least \(1-\delta\), all the following hold simultaneously.
+
+### A. Every certified transpose use
+
+For every \(j\in\mathcal T_L\),
+\[
+\boxed{
+(1-\epsilon)\rho_wQ_{j,n}
+\le R_{j,n}
+\le(1+\rho_w+\epsilon)\rho_wQ_{j,n}.
+}
+\tag{1.5}
+\]
+
+This includes zero inputs exactly.
+
+### B. Every eligible target subspace
+
+\[
+\boxed{
+\|P_{E_v}g_v\|^2
+\le
+\bigl[1-(1-\epsilon)\Delta_v\bigr]\|g_v\|^2.
+}
+\tag{1.6}
+\]
+
+Consequently,
+\[
+\boxed{
+\cos^2(g_v,y_v)\le1-(1-\epsilon)\Delta_v.
+}
+\tag{1.7}
+\]
+
+If \(y_v=0\) or \(g_v=0\), the stipulated zero-quotient convention applies. If \(\mathcal C_v=\varnothing\), completeness of (1.1) gives \(g_v=0\).
+
+### What the constants do—and do not—depend on
+
+The displayed constants depend on:
+
+- source aspect ratios, through \(\rho_*\) in A;
+- per-source query-rank budgets;
+- the number of sources and sites, logarithmically;
+- local distinct-consumer counts and the associated rank budgets.
+
+They do **not** depend on activation derivative bounds, normalization floors, loss-gradient magnitudes, or positive energy margins.
+
+That absence is substantive: the theorem compares an output with its **actual input**, and permits arbitrary causal dependence of that input on previous observations. Regularity and denominator assumptions are still needed to ensure that the claimed backward computation is a genuine, well-defined derivative.
+
+---
+
+# 2. Proof of Theorem 1
+
+The proof uses Gaussian conditioning under adaptive matrix queries. This viewpoint also appears in Gaussian matrix-query analysis, but the estimates needed here are derived explicitly. [proceedings.neurips.cc](https://proceedings.neurips.cc/paper_files/paper/2022/file/e3abc125ecacb71786cefb9f67b08c5d-Paper-Conference.pdf?utm_source=chatgpt.com)
+
+## 2.1 Deferred Gaussian observations
+
+### Lemma 2 — **PROVED**
+
+For an ordered source \(T_w\), there is an exact representation of every transpose output, and every linear combination of its queried transpose outputs, as
+\[
+\boxed{
+T_w^\top\delta
+=p_w+P_{S_w}^\perp\Xi_wc_w,
+}
+\tag{2.1}
+\]
+where
+\[
+p_w=P_{S_w}T_w^\top\delta,\qquad
+\|c_w\|=\|\delta\|,
+\]
+and
+\[
+\Xi_w\in\mathbb R^{d_w\times b_w}
+\]
+is a raw table of iid \(N(0,1/d_w)\) entries.
+
+The raw tables can be chosen as mutually independent primitive Gaussian tables. Coefficients \(c_w\) may depend on subsequent computation; no independence of those coefficients is asserted.
+
+### Proof
+
+Condition on independent initial data. Proceed through the complete query transcript.
+
+Conditional on the transcript so far, all previously selected query vectors are fixed. Each source is Gaussian conditioned on its own revealed linear equations. The residual Gaussian parts of different sources remain conditionally independent: a new query to one source imposes a new constraint only on that source, because its input is already measurable from the preceding transcript.
+
+During a source’s forward phase, Gram–Schmidt its queried inputs. A genuinely new normalized direction \(q\), orthogonal to earlier forward inputs, satisfies
+\[
+T_wq\mid\text{past}\sim N(0,I_{m_w}/d_w).
+\]
+Thus the responses to successive new orthonormal directions are fresh independent Gaussian columns.
+
+After the forward phase, \(S_w\) is fixed and the observed restriction \(T_wP_{S_w}\) is known. The remaining conditional law is
+\[
+T_w=T_wP_{S_w}+B_wP_{S_w}^\perp,
+\]
+with an unobserved Gaussian complement.
+
+Now Gram–Schmidt the transpose inputs. For a new normalized transpose direction \(q\), orthogonal to preceding transpose-query directions, the unexplored residual output has conditional law
+\[
+P_{S_w}^\perp T_w^\top q
+\sim N(0,P_{S_w}^\perp/d_w).
+\]
+Generate it as \(P_{S_w}^\perp\xi_{w,a}\) using a fresh raw Gaussian column.
+
+A zero Gram–Schmidt residual reveals nothing new. Unused table columns are filled by independent dummy draws; they are not additional executed queries.
+
+Every queried transpose input is a linear combination of its orthonormal query directions. Its coefficient vector has the same Euclidean norm as the input. Linearity gives (2.1). The conditional-law induction proves equality in law of the entire simulated transcript and the original computation. ∎
+
+This proof discards zero directions exactly. It never asserts continuity of a pseudoinverse at a singularity.
+
+## 2.2 An explicit Gaussian Gram estimate
+
+### Lemma 3 — **PROVED**
+
+Let \(G\in\mathbb R^{D\times r}\) have iid \(N(0,1/d)\) entries. Then
+\[
+\Pr\left\{
+\left\|G^\top G-\frac DdI_r\right\|_{\rm op}
+>
+\frac{4\sqrt{Du}+4u}{d}
+\right\}
+\le2\,9^r e^{-u}.
+\tag{2.2}
+\]
+
+In particular, on the complementary event,
+\[
+\|G\|_{\rm op}\le\sqrt{D/d}+2\sqrt{u/d}.
+\tag{2.3}
+\]
+
+The same estimate holds conditionally after projecting an independent Gaussian table onto a random subspace of dimension \(D\).
+
+### Proof
+
+For a fixed unit vector \(a\),
+\[
+d\|Ga\|^2\sim\chi_D^2.
+\]
+Its centered moment-generating function is
+\[
+\mathbb E e^{\lambda(\chi_D^2-D)}
+=e^{-D\lambda}(1-2\lambda)^{-D/2}.
+\]
+Using
+\[
+-\log(1-2\lambda)-2\lambda
+\le \frac{2\lambda^2}{1-2\lambda}
+\]
+and Chernoff optimization gives
+\[
+\Pr\{\chi_D^2-D>2\sqrt{Du}+2u\}\le e^{-u}.
+\]
+The negative-\(\lambda\) calculation gives
+\[
+\Pr\{D-\chi_D^2>2\sqrt{Du}\}\le e^{-u}.
+\]
+
+A \(1/4\)-net of the unit sphere in \(\mathbb R^r\) has at most \(9^r\) elements, by the usual disjoint-ball volume argument. For symmetric \(A\),
+\[
+\|A\|_{\rm op}
+\le2\max_{a\text{ in the net}}|a^\top Aa|.
+\]
+The union bound proves (2.2). Squaring the right side of (2.3) proves its implication. ∎
+
+This establishes the logarithmic dependence on \(\delta^{-1}\); it is not assumed.
+
+## 2.3 Proof of A
+
+The images of the orthonormal forward-query directions are a prefix of an iid \(m_w\times f_w\) Gaussian table. Lemma 3 gives
+\[
+\|T_w|_{S_w}\|_{\rm op}
+\le\sqrt{\rho_w}+2\sqrt{t/d_w}.
+\tag{2.4}
+\]
+
+Let \(r_w=\dim S_w\le f_w\). Independently of the actual forward transcript, the raw transpose table satisfies
+\[
+\left\|
+\Xi_w^\top P_{S_w}^\perp\Xi_w
+-\left(1-\frac{r_w}{d_w}\right)I
+\right\|_{\rm op}
+\le\beta_w,
+\tag{2.5}
+\]
+where
+\[
+\beta_w=4\sqrt{t/d_w}+4t/d_w.
+\]
+
+The two terms in (2.1) are orthogonal. Hence every queried transpose input satisfies
+\[
+\|T_w^\top\delta\|^2
+\ge
+\left(1-\frac{f_w}{d_w}-\beta_w\right)\|\delta\|^2
+\tag{2.6}
+\]
+and
+\[
+\|T_w^\top\delta\|^2
+\le
+\left[
+1+\rho_w+\beta_w+
+4\sqrt{\rho_wt/d_w}+4t/d_w
+\right]\|\delta\|^2.
+\tag{2.7}
+\]
+
+Since \(f_w\le t\), condition (1.3) makes both error terms at most \(\epsilon\). Finally,
+\[
+\rho_wQ_{j,n}=\frac{\|\delta\|^2}{d_w},
+\qquad
+R_{j,n}=\frac{\|T_w^\top\delta\|^2}{d_w}.
+\]
+This proves (1.5).
+
+There is no union bound over individual transpose uses: the event controls their entire queried input subspace.
+
+## 2.4 Proof of B
+
+Fix a site. Order its distinct consumer sources by their **first transpose-use time**:
+\[
+w_1,\ldots,w_J.
+\]
+
+Write \(S_i=S_{w_i}\), \(\Xi_i=\Xi_{w_i}\), and define
+\[
+\mathcal H_i=
+\operatorname{span}
+\left(
+E_v,S_1,\ldots,S_i,
+\operatorname{cols}\Xi_1,\ldots,
+\operatorname{cols}\Xi_{i-1}
+\right).
+\tag{2.8}
+\]
+Then
+\[
+\dim\mathcal H_i\le H_v.
+\]
+
+### The required independence
+
+For \(j\le i\), the space \(S_j\) is fixed before the first transpose of \(w_j\), hence before the first transpose of \(w_i\). It cannot depend on any raw transpose innovation of \(w_i\).
+
+The **entire** earlier-source raw tables \(\Xi_1,\ldots,\Xi_{i-1}\), including columns revealed later in chronological time, are other independent primitive tables. Therefore
+\[
+\mathcal H_i\ \text{is independent of }\Xi_i.
+\]
+
+This distinction matters. Conditioning on actual later outputs of earlier sources could introduce dependence. Equation (2.8) uses their independent raw tables instead.
+
+For each aggregated contribution, write
+\[
+g_i=p_i+P_{S_i}^\perp\Xi_ic_i.
+\]
+Redistribute it exactly as
+\[
+q_i=P_{\mathcal H_i}^\perp\Xi_ic_i,
+\]
+\[
+p_i'=p_i+(P_{\mathcal H_i}-P_{S_i})\Xi_ic_i.
+\tag{2.9}
+\]
+Thus
+\[
+g_i=p_i'+q_i.
+\]
+
+We have:
+
+- \(p_i'\in\mathcal H_i\);
+- \(q_i\perp\mathcal H_i\);
+- every preceding \(g_j\), \(j<i\), belongs to \(\mathcal H_i\);
+- \(E_v\subseteq\mathcal H_i\).
+
+Set
+\[
+z=\sqrt{(H_v+t)/d_v}.
+\]
+Lemma 3 and (2.4) imply
+\[
+\|p_i'\|
+\le(\sqrt{\rho_i}+5z)\|\delta_i\|,
+\tag{2.10}
+\]
+\[
+\|q_i\|^2
+\ge(1-4z-5z^2)\|\delta_i\|^2.
+\tag{2.11}
+\]
+For example,
+\[
+\|P_{\mathcal H_i}\Xi_i\|_{\rm op}
+\le \sqrt{H_v/d_v}+2\sqrt{t/d_v}\le3z,
+\]
+which explains the additional \(3z\) in (2.10).
+
+Define
+\[
+\rho_i'=
+\frac{(\sqrt{\rho_i}+5z)^2}{1-4z-5z^2}.
+\]
+Then \(\|p_i'\|^2\le\rho_i'\|q_i\|^2\).
+
+### Triangular product geometry
+
+For any \(y\in E_v\), any scalar \(a\), and
+\[
+r_i=y-a\sum_{j\le i}g_j,
+\]
+orthogonality gives
+\[
+\|r_i\|^2
+=\|r_{i-1}-ap_i'\|^2+a^2\|q_i\|^2
+\ge\frac{\|r_{i-1}\|^2}{1+\rho_i'}.
+\tag{2.12}
+\]
+The last inequality follows from
+\[
+\|r_{i-1}\|
+\le \|r_{i-1}-ap_i'\|+|a|\sqrt{\rho_i'}\|q_i\|
+\]
+and Cauchy–Schwarz.
+
+Iterating and minimizing over \(a\) proves
+\[
+\|P_{E_v}g_v\|^2
+\le
+\left[1-\prod_i(1+\rho_i')^{-1}\right]\|g_v\|^2.
+\tag{2.13}
+\]
+
+For \(0\le z\le1/32\), direct algebra gives, uniformly in \(\rho_i\ge0\),
+\[
+\frac{1+\rho_i'}{1+\rho_i}
+\le1+12z.
+\tag{2.14}
+\]
+Indeed, its excess over one is at most
+\[
+\frac{9z+30z^2}{1-4z-5z^2}\le12z.
+\]
+
+Condition (1.4) gives \(z\le\epsilon/(64J)\). Therefore
+\[
+\prod_i(1+\rho_i')^{-1}
+\ge
+\Delta_v(1+12z)^{-J}
+\ge
+\Delta_ve^{-12Jz}
+\ge(1-\epsilon)\Delta_v.
+\]
+This proves B.
+
+### Probability bookkeeping
+
+There are:
+
+- \(M\) forward-restriction events;
+- \(M\) transpose-Gram events;
+- \(2C_{\mathrm{tot}}\) site/source projection events.
+
+Each has failure probability at most
+\[
+2\exp\left[-\log\frac{16(M+C_{\mathrm{tot}}+V+1)}{\delta}\right].
+\]
+Their total failure probability is less than \(\delta\). Theorem 1 is proved. ∎
+
+---
+
+# 3. Stronger identity, additive errors, zero energies, and exact endpoints
+
+## 3.1 A finite observable for the correction — **PROVED**
+
+Let \(X\) collect a source’s actual forward inputs and \(Z=T_wX\). Define
+\[
+\boxed{
+\Pi_{j,n}
+=
+\frac{\|P_{S_w}T_w^\top\delta_j\|^2}{d_w\rho_w^2}
+=
+\frac{
+\delta_j^\top Z(X^\top X)^+Z^\top\delta_j
+}{d_w\rho_w^2}.
+}
+\tag{3.1}
+\]
+
+The pseudoinverse here describes an orthogonal projection. No quantitative Gram conditioning is imposed.
+
+On the same event as Theorem 1,
+\[
+\boxed{
+|R_{j,n}-\rho_wQ_{j,n}-\rho_w^2\Pi_{j,n}|
+\le
+\rho_wQ_{j,n}
+\left(\frac{f_w}{d_w}+\beta_w\right).
+}
+\tag{3.2}
+\]
+
+This is a quantitative finite-width counterpart of the P39 identity. It compares **observable finite-width quantities**. It does not replace them by deterministic depth-dependent limits.
+
+For a fixed program, GIVEN 4 and (3.2) imply
+\[
+\Pi_{j,n}\xrightarrow{\mathbb P}P_j,
+\]
+including singular limiting Grams: \(Q_{j,n}\) is tight and the error in (3.2) vanishes.
+
+## 3.2 Expectations are a separate statement — **PROVED**
+
+For adaptive transpose inputs, one must not claim that the residual energy has its nominal conditional mean after conditioning on the selected input. That input can depend on earlier transpose responses.
+
+An explicit expectation estimate nevertheless follows if
+\[
+\mathbb E Q_{j,n}^2<\infty.
+\]
+
+Conditional on \(S_w\), the residual Gram matrix in an orthonormal basis has
+\[
+\mathbb E\left\|
+G^\top G-\left(1-\frac{r_w}{d_w}\right)I
+\right\|_F^2
+=
+\frac{b_w(b_w+1)(d_w-r_w)}{d_w^2}.
+\]
+Gaussian fourth moments give this directly: diagonal variances contribute \(2b_w(d_w-r_w)/d_w^2\), and off-diagonal variances contribute \(b_w(b_w-1)(d_w-r_w)/d_w^2\).
+
+Thus Cauchy–Schwarz gives
+\[
+\boxed{
+\begin{aligned}
+\mathbb E|R-\rho_wQ-\rho_w^2\Pi|
+\le {}&
+\rho_w\frac{f_w}{d_w}\mathbb EQ\\
+&+\rho_w\sqrt{\mathbb EQ^2}
+\sqrt{\frac{b_w(b_w+1)}{d_w}}.
+\end{aligned}
+}
+\tag{3.3}
+\]
+
+This neither assumes nor proves \(\mathbb EQ\approx Q_j\) or \(\mathbb E\Pi\approx P_j\).
+
+## 3.3 Residual factors and energy margins
+
+If a tested branch cotangent is
+\[
+\delta_j=L^{-\alpha}\bar\delta_j,
+\]
+then exactly
+\[
+Q_{j,n}=L^{-2\alpha}\bar Q_{j,n},\quad
+R_{j,n}=L^{-2\alpha}\bar R_{j,n},\quad
+\Pi_{j,n}=L^{-2\alpha}\bar\Pi_{j,n}.
+\tag{3.4}
+\]
+All error bounds retain this factor.
+
+For example, on a separately established event \(\bar Q_{j,n}\le B_{j,L}\), (3.2) gives the deterministic-scale additive bound
+\[
+|R-\rho Q-\rho^2\Pi|
+\le
+\rho L^{-2\alpha}B_{j,L}
+\left(f_w/d_w+\beta_w\right).
+\tag{3.5}
+\]
+
+Theorem 1 itself needs no such budget and no positive energy margin. If \(\delta_j=0\), then its output is exactly zero.
+
+For comparison, a **generic additive-to-relative transfer** does need a margin. Suppose
+\[
+Q_j\ge q_0>0,\quad |Q_{j,n}-Q_j|\le a<q_0,
+\]
+and \(R_{j,n}\) is within \(b\) of the limiting ordered interval. Then the desired relative error follows if
+\[
+\boxed{
+b+\rho_w(1+\rho_w)a
+\le\epsilon\rho_w(q_0-a).
+}
+\tag{3.6}
+\]
+This is an elementary interval calculation. It is not a substitute for proving the approximation estimates.
+
+Positive expected cotangent energy alone gives no realized margin. The given shared-sign cancellation example remains an obstruction to claiming an attained absolute scale.
+
+## 3.4 Literal endpoints — **REFUTED**
+
+Take a deterministic nonzero transpose input. Then
+\[
+\frac{\|T^\top\delta\|^2}{\|\delta\|^2}
+\sim\frac{\chi_d^2}{d}.
+\]
+Thus the exact lower endpoint fails whenever \(\chi_d^2<d\).
+
+There is a uniform elementary lower bound on that failure probability. For \(Y=\chi_d^2-d\),
+\[
+\mathbb EY=0,\quad
+\mathbb EY^2=2d,\quad
+\mathbb EY^4=12d^2+48d.
+\]
+Hölder gives
+\[
+\mathbb E|Y|
+\ge\frac{(\mathbb EY^2)^{3/2}}{(\mathbb EY^4)^{1/2}},
+\]
+and Cauchy applied to \(Y_-\), together with
+\(\mathbb EY_-=\mathbb E|Y|/2\), gives
+\[
+\Pr(Y<0)
+\ge\frac{(\mathbb EY^2)^2}{4\mathbb EY^4}
+=\frac{d}{12(d+4)}
+\ge\frac1{60}.
+\]
+Therefore no width threshold can make the literal lower endpoint hold with probability \(1-\delta\) for every \(\delta<1/60\).
+
+The tolerated theorem above is the appropriate replacement.
+
+---
+
+# 4. Residual networks, normalization, counts, and joint limits
+
+## 4.1 Pre-norm and post-norm matrix uses — **PROVED**
+
+Theorem 1 applies to both
+\[
+h_\ell=h_{\ell-1}+L^{-\alpha}F_\ell(N_\ell(h_{\ell-1}))
+\]
+and
+\[
+h_\ell=N_\ell(h_{\ell-1}+L^{-\alpha}F_\ell(h_{\ell-1})),
+\]
+for every \(\alpha\in[1/2,1]\), with the **same probability constants**.
+
+A substantive covered example is
+\[
+F_\ell(y)=B_\ell\phi_\ell(A_\ell y),
+\]
+with arbitrary \(C^1\) coordinatewise activations, RMS normalization with positive denominator, a differentiable scalar loss, and the complete reverse computation.
+
+Depth tying is allowed: repeated forward uses of \(A\) or \(B\) can all precede their reverse uses. The proof pays for their query ranks.
+
+For genuine classical gradients, require all evaluated maps to be differentiable with finite derivatives. No uniform derivative-size bound enters the geometric theorem.
+
+For an implemented ReLU backward convention, the same theorem applies to its exact measurable gate computation. If classical gradients are desired, kink avoidance must be justified. For a fresh Gaussian preactivation with conditional variance at least \(q>0\),
+\[
+\Pr\{\min_i|z_i|\le\tau\mid\text{input}\}
+\le\sqrt{\frac2\pi}\frac{m\tau}{\sqrt q}.
+\tag{4.1}
+\]
+This follows by bounding each Gaussian density by \((2\pi q)^{-1/2}\) and taking a union bound. Exact kink avoidance follows at \(\tau=0\) when the variance is positive. Tied or deterministically zero preactivations require their own differentiability analysis.
+
+No perturbation of gates is used in Theorem 1.
+
+## 4.2 Which normalization sites are eligible?
+
+### Pre-norm
+
+For
+\[
+y=N(h),\qquad h^+=h+cF(y),
+\]
+the skip bypasses \(y\). If every actual consumer of \(y\) starts with a Gaussian linear map, then
+\[
+g_y=c\sum_wT_w^\top\delta_w,
+\]
+after aggregation, and B applies.
+
+This includes Gaussian first-layer MLP consumers and Gaussian \(Q,K,V\) consumers. A direct loss, deterministic consumer, nonlinearity before the first matrix, or nonconstant diagonal gain must be accounted for separately.
+
+### Post-norm
+
+An interior post-norm output ordinarily feeds the next block’s identity skip. Its complete cotangent generally has the form
+\[
+g_y=u+c\sum_wT_w^\top\delta_w.
+\]
+The extra \(u\) prevents automatic application of B.
+
+This is a genuine obstruction. With \(y=e\) and actual scalar loss
+\[
+\mathcal L(y)=\frac12\|y\|^2+\lambda\langle Ty,e\rangle,
+\]
+the source is ordered, but
+\[
+G=1+\lambda\xi,\qquad
+s=\frac1{1+\lambda^2}.
+\]
+At \(\lambda=1/2\), \(s=4/5>1/2\), violating the single-square-consumer gap.
+
+Thus a blanket post-norm radial theorem is **REFUTED**.
+
+A useful deterministic replacement is available. If a certified subtotal \(g_0\) has radial gap \(D\), and
+\[
+\|u\|\le\theta\|g_0\|,\qquad \theta<\sqrt D,
+\]
+then
+\[
+\boxed{
+1-\cos^2(g_0+u,y)
+\ge
+\left(\frac{\sqrt D-\theta}{1+\theta}\right)^2.
+}
+\tag{4.2}
+\]
+Project onto \(y^\perp\) and apply the two triangle inequalities. This is a substantive dominance certificate, not an automatic property of skip paths.
+
+## 4.3 RMS/L2 backward factor — **PROVED**
+
+At an eligible RMS site, \(y\) is collinear with its input \(x\). Using GIVEN 7 and Theorem 1,
+\[
+\boxed{
+(1-\epsilon)\Delta_v
+\frac{\operatorname{ms}(g_v)}{m+\varepsilon_{\rm norm}}
+\le
+\operatorname{ms}(dx)
+\le
+\frac{\operatorname{ms}(g_v)}{m+\varepsilon_{\rm norm}}.
+}
+\tag{4.3}
+\]
+
+The denominator must be positive. A fixed positive regularizer suffices; unregularized normalization requires a nonzero input. This does not remove a separate engine premise about epsilon dominating the normalization scale.
+
+## 4.4 LayerNorm: a separate centering proof — **PROVED**
+
+For affine-free LayerNorm, let
+\[
+C=I-\frac{ee^\top}{n},\quad z=Cx,\quad
+m=\|z\|^2/n,\quad r=m/(m+\varepsilon_{\rm norm}).
+\]
+Its Jacobian acts as
+\[
+dx=\frac1{\sqrt{m+\varepsilon_{\rm norm}}}
+\left(Cg-rz\frac{\langle z,g\rangle}{\|z\|^2}\right).
+\tag{4.4}
+\]
+
+Take
+\[
+E_v=\operatorname{span}\{e,z\},\qquad e_v\le2.
+\]
+Both vectors are known before the consumer transposes. The Jacobian annihilates the constant direction, contracts the centered radial direction, and acts as
+\((m+\varepsilon_{\rm norm})^{-1/2}I\) on \(E_v^\perp\).
+
+The subspace estimate (1.6) therefore proves exactly the two-sided factor (4.3).
+
+A raw radial bound alone would not suffice: \(g=az+be\) can be annihilated by unregularized LayerNorm despite having small radial share relative to \(z\). The subspace theorem accounts for both directions.
+
+Nonconstant affine gains require a separate argument.
+
+## 4.5 Product versus sum
+
+Under mere per-source ordering, retain the product.
+
+If, at a site, **all consumer forward uses precede every consumer transpose use globally across the consumer set**, the stronger finite-width estimate is also **PROVED**:
+\[
+\boxed{
+\cos^2(g_v,y_v)
+\le1-\frac{1-\epsilon}{1+\sum_{w\in\mathcal C_v}\rho_w}.
+}
+\tag{4.5}
+\]
+
+For this optional estimate, replace the rank term in \(t\) by
+\[
+\max\left\{
+1,\max_w f_w,\max_w b_w,
+\max_v\sum_{w\in\mathcal C_v}b_w
+\right\}.
+\]
+This accounts for the concatenated transpose table.
+
+To prove it, let \(\mathcal H\) span all consumer forward-input spaces. It is independent of their concatenated raw transpose table. Writing
+\(D=\sum_w\|\delta_w\|^2\), the complement Gram estimate gives
+\[
+\|P_{\mathcal H}^\perp g\|^2\ge\nu^2D,
+\]
+where
+\[
+\nu^2\ge1-H_v/d_v-4\sqrt{t/d_v}-4t/d_v.
+\]
+Meanwhile,
+\[
+|\langle g,y\rangle|
+=\left|\sum_w\langle T_wy,\delta_w\rangle\right|
+\le\sqrt C\,\|y\|\sqrt D,
+\]
+with
+\[
+C\le R+4\sqrt{RJ_vt/d_v}+4J_vt/d_v,\qquad R=\sum_w\rho_w.
+\]
+Thus \(1-\cos^2(g,y)\ge\nu^2/(C+\nu^2)\). Condition (1.4) gives (4.5).
+
+## 4.6 Which counts enter?
+
+| Quantity | Role |
+|---|---|
+| All occurrences of source \(w\) | A convenient upper bound for \(f_w,b_w\) |
+| Actual forward/transpose query ranks | The sharper quantities in the width threshold |
+| Distinct consumers \(J_v\) | The product gap and the \(J_v^2\) tolerance cost |
+| Repeated local occurrences | Aggregated into one \(\delta_{v,w}\); not extra product factors |
+| Total sources/sites | Logarithmic union-bound cost |
+
+A fixed per-matrix occurrence count is unnecessary. Arbitrarily many duplicate queries can have \(f_w=b_w=1\).
+
+## 4.7 Uniform gaps and shrinking gaps
+
+The exact criterion for a uniform product certificate is the GIVEN condition
+\[
+\sup_{L,v}\sum_{w\in\mathcal C_v}\log(1+\rho_w)<\infty.
+\tag{4.6}
+\]
+
+Bounded consumer count and bounded aspect ratios are sufficient, not necessary. For instance,
+\[
+J_v=L,\qquad \rho_w=1/L
+\]
+gives \(\Delta_v\ge e^{-1}\).
+
+Conversely, finiteness at each depth gives no uniform positive gap.
+
+**The width threshold (1.4) contains no inverse power of \(\Delta_v\).** The proof retains the product multiplicatively. A shrinking \(\Delta_v\) makes the guaranteed backward factor smaller, but does not itself introduce an additional \(\Delta_v^{-1}\) width cost.
+
+## 4.8 Explicit depth exponents and a joint regime
+
+Suppose the complete program has at most \(\kappa(L+1)\) matrix uses and at most \(\nu(L+1)\) eligible normalization sites.
+
+For bounded aspect ratios:
+
+- bounded local \(J_v\) gives width
+  \[
+  O\!\left(\epsilon^{-2}[L+\log(L/\delta)]\right);
+  \]
+- allowing \(J_v=O(L)\) gives the conservative bound
+  \[
+  O\!\left(\epsilon^{-2}[L^3+L^2\log(L/\delta)]\right).
+  \]
+
+All constants are explicitly recoverable from (1.2)–(1.4), with \(\kappa,\nu,\rho_*\) as the only architecture bounds.
+
+An admissible regime even in the latter case is
+\[
+\boxed{
+L=\lfloor n^{1/5}\rfloor,\qquad
+\epsilon=n^{-1/10},\qquad
+\delta=n^{-1}.
+}
+\tag{4.7}
+\]
+The principal required width is \(O(n^{4/5})\), so the simultaneous event holds eventually.
+
+No fixed-\(L\)-first limit is being taken in this assertion.
+
+---
+
+# 5. Deterministic P39 moment approximation can require superpolynomial width
+
+This does not contradict Theorem 1.
+
+## 5.1 Pre-norm counterexample for every fixed \(\alpha<1\) — **REFUTED**
+
+Let \(A,B\) be independent square Gaussian sources and
+\[
+\mu=\frac1n\langle e,Ae\rangle\sim N(0,1/n),\qquad h_0=\mu e.
+\]
+Put \(c=L^{-\alpha}\), and use
+\[
+N(v)=\frac{v}{\sqrt{\operatorname{ms}(v)+1}},
+\qquad
+F(z)=z-2z^3
+\]
+coordinatewise.
+
+The pre-norm residual recursion reduces exactly to
+\[
+h_\ell=a_\ell e,\qquad
+a_{\ell+1}
+=a_\ell+c\frac{a_\ell(1-a_\ell^2)}{(1+a_\ell^2)^{3/2}}.
+\tag{5.1}
+\]
+
+For \(0\le a\le1\), the interval \([0,1]\) is invariant and \(a\) increases. Indeed,
+\[
+a(a+1)\le(1+a^2)^{3/2},
+\]
+because the difference of the squares is
+\[
+1+2a^2(a^2-a+1)+a^6>0.
+\]
+The same inequality prevents a value above one from jumping below one. Oddness handles negative inputs.
+
+For \(|a|\le1/2\),
+\[
+\frac{1-a^2}{(1+a^2)^{3/2}}
+\ge\frac{6}{5\sqrt5}>\frac12.
+\]
+Therefore
+\[
+\Pr\{|a_L|<1/2\}
+\le
+b_L:=
+\frac12\sqrt{\frac2\pi}\sqrt n\,
+e^{-L^{1-\alpha}/4}.
+\tag{5.2}
+\]
+
+The normalization floor is one. All evaluated normalized inputs lie in \([-1,1]\), where
+\[
+|F|\le1,\quad |F'|\le5,\quad |F''|\le12,\quad |F'''|=12.
+\]
+On \(|\mu|\le1\), all states remain bounded by one.
+
+Now use the actual readout and scalar loss
+\[
+y=(2+a_L)e,\qquad z=By,\qquad \mathcal L=\frac12\|z\|^2.
+\]
+For every fixed \(L\), the row map freezes \(a_L=0\), giving
+\[
+Q=P=4,\qquad R=8.
+\tag{5.3}
+\]
+
+Let \(V_n=\operatorname{ms}(Be)\). Its mean is one and variance \(2/n\). On
+\[
+|\mu|\le1,\quad |a_L|\ge1/2,\quad V_n\in[0.9,1.1],
+\]
+the actual transpose input energy satisfies:
+
+- \(Q_n\ge5.625\) if \(a_L\ge1/2\);
+- \(Q_n\le2.475\) if \(a_L\le-1/2\).
+
+Thus
+\[
+\boxed{
+\Pr\{|Q_n-4|\ge1.5\}
+\ge1-b_L-2e^{-n/2}-200/n.
+}
+\tag{5.4}
+\]
+There is also a realized margin \(Q_n\ge0.9\) on this event.
+
+Symmetry gives \(\mathbb Ea_L=0\), hence
+\[
+\mathbb EQ_n=4+\mathbb Ea_L^2
+\ge\frac{17}{4}-\frac{b_L}{4}.
+\]
+The GIVEN Wishart second moment gives
+\[
+\mathbb ER_n=(2+1/n)\mathbb EQ_n
+\ge\frac{17}{2}-\frac{b_L}{2}.
+\tag{5.5}
+\]
+
+For every polynomial \(n(L)\) and fixed \(\alpha<1\), \(b_L\to0\). Both expectation approximation and concentration around the deterministic P39 moments fail.
+
+The sources remain ordered. The realized sandwich remains valid.
+
+## 5.2 Post-norm counterexample, including \(\alpha=1\) — **REFUTED**
+
+Use the same \(\mu\), and
+\[
+h_\ell=
+\frac{h_{\ell-1}+c\tanh(h_{\ell-1})}
+{\sqrt{\operatorname{ms}(h_{\ell-1}+c\tanh(h_{\ell-1}))+1/4}}.
+\tag{5.6}
+\]
+
+Again \(h_\ell=a_\ell e\). While \(|a_\ell|\le1/2\),
+\[
+|a_{\ell+1}|\ge\sqrt2\,|a_\ell|.
+\]
+Once the magnitude reaches \(1/2\), it remains at least \(1/2\). Every normalized state has magnitude at most one. Therefore
+\[
+\boxed{
+\Pr\{|a_L|<1/2\}
+\le
+\frac12\sqrt{\frac2\pi}\sqrt n\,2^{-L/2}.
+}
+\tag{5.7}
+\]
+
+The same readout gives the preceding macroscopic moment discrepancies at every polynomial width, now for **all**
+\(\alpha\in[1/2,1]\).
+
+Thus local smoothness, bounded states, positive normalization floors, and positive energy margins do not establish polynomial deterministic-row approximation. A separate global stability theorem would be needed.
+
+Such a theorem under additional suitable stability hypotheses is **OPEN here**. It is not needed for Theorem 1.
+
+---
+
+# 6. Structural characterization and the mandatory tied test
+
+## 6.1 Tied embedding/unembedding — **REFUTED**
+
+Let \(T\) be square iid \(N(0,1/n)\). Use the genuine tied pair
+\[
+h=Tx,\qquad z=T^\top h,\qquad
+\mathcal L=\frac12\|z\|^2.
+\tag{6.1}
+\]
+
+One may take \(x=\sqrt n\,e_1\), a scaled one-hot lookup. Regard \(x\) as a differentiable token-mixture input if its cotangent is required.
+
+For the calculation, rotational invariance allows \(x=e\). An orthogonal change of input coordinates sends \(e\) to \(\sqrt n\,e_1\), preserves the Gaussian law, rotates logits and input cotangents, and preserves every norm below.
+
+The complete source chronology is
+\[
+\boxed{T,\ T^\top,\ T,\ T^\top}.
+\]
+The reverse uses are
+\[
+\delta_z=z,\qquad
+\delta_h=Tz,\qquad
+\delta_x=T^\top\delta_h.
+\]
+
+The GIVEN row recursion yields
+\[
+Z_h=\xi_0,\qquad Z_z=1+\xi_1,
+\]
+\[
+Z_{\delta_h}=2\xi_0+\xi_2.
+\]
+For the last transpose,
+\[
+\widehat Z_{\delta_x}=2\xi_1+\xi_3,\qquad
+\dot Z_{\delta_x}=2+\xi_1,
+\]
+so
+\[
+Z_{\delta_x}=2+3\xi_1+\xi_3.
+\]
+
+Consequently,
+\[
+\operatorname{ms}(z)\to2,\qquad
+\operatorname{ms}(\delta_h)\to5,\qquad
+\operatorname{ms}(\delta_x)\to14,
+\]
+and
+\[
+\boxed{
+\frac{\|\delta_h\|^2}{\|\delta_z\|^2}\to\frac52>2,\qquad
+\frac{\|\delta_x\|^2}{\|\delta_h\|^2}\to\frac{14}{5}>2.
+}
+\tag{6.2}
+\]
+
+Even with frozen one-hot input, the first violation is an actual backward unembedding use.
+
+A naive module-local checker can label the embedding \(E=T\) and unembedding \(U=T^\top\) as separate sources. Each module then appears to have forward-before-backward order. The actual source chronology fails the check.
+
+Rectangularity plays no role.
+
+## 6.2 Why metadata cannot classify an individual program
+
+On the same graph, change only the scalar loss to
+\[
+\mathcal L_c(z)=\frac c2\|z\|^2+(1-c)\langle e,z\rangle.
+\]
+At \(c=1\), (6.2) fails. At \(c=0\),
+\[
+\delta_z=e,\quad \delta_h=Te,\quad \delta_x=T^\top Te,
+\]
+and the backward ratios tend to \(1\) and \(2\).
+
+Thus source identities, laws, dimensions, orientation word, tying pattern and use counts do not give an iff for one numerical program. That proposed characterization is **REFUTED**.
+
+## 6.3 An exact schedule-level criterion in a specified class — **PROVED**
+
+Consider the maximally permissive class defined by a fixed matrix-use schedule, with arbitrary causal query maps and deterministic constants available. Fix the transpose targets to be certified.
+
+Then the following is necessary and sufficient for a universal asymptotic ordered sandwich over all numerical programs in that class:
+
+> For each target, its source’s schedule prefix through that target has all forward uses before all transpose uses.
+
+Sufficiency follows from Theorem 1 applied to those prefixes.
+
+For necessity, a violating prefix contains a transpose–forward–transpose subsequence. Set other queries to zero and realize
+\[
+u=T^\top e,\qquad v=Tu,\qquad
+g=T^\top(e-cv).
+\]
+For aspect ratio \(\rho\), the GIVEN row recursion gives
+\[
+Q=(1-c)^2+c^2\rho,
+\]
+\[
+R=\rho[1-c(1+\rho)]^2+c^2\rho^2.
+\]
+At \(c=1/(\rho+2)\),
+\[
+\boxed{
+\frac{R}{\rho Q}
+=\frac{\rho+1}{\rho^2+3\rho+1}<1.
+}
+\tag{6.3}
+\]
+
+This iff concerns a class allowing arbitrary causal inputs for the schedule. It is not a claim that every concrete residual graph with that orientation pattern fails. Rank restrictions or missing dataflow edges can prevent the counterexample.
+
+A complete structural classification of all such more restricted residual graph classes is **OPEN here**.
+
+## 6.4 Exact semantic certificate — **PROVED**
+
+For an individual compiled Gaussian-source transpose, set
+\[
+Q=\mathbb EX^2,\quad
+P=\sum_{t<j,\mathrm{opp}}(\mathbb E[\xi_tX])^2,\quad
+C=\mathbb E[\widehat Z\dot Z].
+\]
+GIVEN 2 yields
+\[
+\mathbb EZ^2=\rho Q+\rho^2P+2C.
+\]
+Therefore the ordered interval holds exactly iff
+\[
+\boxed{
+-\rho^2P\le2C\le\rho^2(Q-P).
+}
+\tag{6.4}
+\]
+
+This is a non-tautological certificate in terms of the supplied row recursion’s seed covariances and cross term. Ordering forces \(C=0\), but is not necessary.
+
+For a quantitative finite-width conclusion outside the ordered class, an additional finite-width certificate is still required. Fixed-program moment inequalities alone supply no uniform rate.
+
+---
+
+# 7. Training: what survives and what fails
+
+## 7.1 Unrestricted training — **REFUTED**
+
+The GIVEN trained-vector example has zero matrix drift and limiting ratio \(2/5\). It rules out repairing arbitrary adaptive reuse merely by controlling \(\|T_t-T_0\|\).
+
+The upper bound and radial gap can fail too. Train a Gaussian \(T_0\in\mathbb R^{m\times n}\) on
+\[
+\mathcal L(T)=-\frac1{2n}\|Te\|^2
+\]
+using ordinary SGD with \(\eta_t\ge0\). Let
+\[
+a_t=\prod_{s<t}(1+\eta_s),\qquad z_0=T_0e.
+\]
+Direct differentiation gives
+\[
+T_t=a_tz_0e^\top/n+B(I-P_e),
+\tag{7.1}
+\]
+with the original Gaussian complement unchanged.
+
+For the actual loss cotangent \(\delta_t=-T_te/n\),
+\[
+\boxed{
+\frac{\|T_t^\top\delta_t\|^2}{\|\delta_t\|^2}
+=
+\rho a_t^2\frac{\chi_m^2}{m}
++\frac{\chi_{n-1}^2}{n}.
+}
+\tag{7.2}
+\]
+The two chi-square variables are independent and shared across times.
+
+The limiting ratio and radial share are
+\[
+1+\rho a_t^2,\qquad
+\frac{\rho a_t^2}{1+\rho a_t^2}.
+\tag{7.3}
+\]
+For \(\rho=1,\eta_0=1\), the ratio is \(5\), exceeding even the frozen-source unordered upper coefficient \(4\).
+
+For constant \(\eta>0\), the dependence is explicitly \((1+\eta)^{2t}\). No horizon dependence is hidden.
+
+## 7.2 Training only a head over a frozen nonlinear trunk — **PROVED**
+
+Use an arbitrary nonlinear residual trunk satisfying Theorem 1 at initialization. Freeze its Gaussian matrices and other trunk parameters. Compute and cache the forward activations for fixed reused data.
+
+Train only a downstream \(C^1\) head by actual SGD:
+\[
+\theta_{t+1}
+=\theta_t-\eta_t\nabla_\theta\mathcal L_t(\theta_t;\text{cached features}),
+\]
+with any finite deterministic nonnegative step sizes. Initialize the head deterministically or independently of the trunk.
+
+The head trajectory depends only on cached forward observations. The genuine trunk cotangents for every snapshot \(\theta_0,\ldots,\theta_k\) can therefore be evaluated after the head history. This scheduling changes neither the head iterates nor any requested gradient.
+
+The compiled trunk-source chronology is forward-then-transpose. Hence Theorem 1 applies to all trunk backward uses and eligible sites at all times.
+
+If initialization uses rank caps \(f_w,b_w^{(0)}\), valid training-history caps are
+\[
+f_w,\qquad b_w\le(k+1)b_w^{(0)}.
+\tag{7.4}
+\]
+Use these caps and the total number of time-indexed sites in (1.2)–(1.4).
+
+This gives explicit polynomial dependence on \(L,k,\epsilon^{-1}\), and logarithmic dependence on \(\delta^{-1}\). No step-size or derivative-growth bound is hidden in the relative estimates.
+
+Learned head matrices are not certified by this statement.
+
+## 7.3 A preserved-complement theorem for trained matrices — **PROVED**
+
+Let all source input dimensions equal \(d\), and fix deterministic
+\[
+U\in\mathbb R^{d\times r},\qquad U^\top U=I_r,\qquad P=UU^\top.
+\]
+Initialize independent Gaussian \(T_{w,0}\), and suppose the actual training loss factors as
+\[
+\mathcal L_t=f_t(A_1,\ldots,A_J,\theta),
+\qquad A_w=T_wU.
+\tag{7.5}
+\]
+
+A direct graph certificate is that every source input is explicitly of the form \(Uc\), and the whole computation uses sources only through these products.
+
+For ordinary SGD,
+\[
+\nabla_{T_w}\mathcal L_t=(\nabla_{A_w}f_t)U^\top.
+\]
+Thus every update has right support in \(U\), and exactly
+\[
+\boxed{
+T_{w,t}=A_{w,t}U^\top+B_w(I-P).
+}
+\tag{7.6}
+\]
+The complements are independent of all initial \(A_{w,0}\), hence of the optimizer states.
+
+This follows from Gaussian orthogonal projection at time zero and induction on the actual updates.
+
+### Precise restriction on tested inputs
+
+Each tested \(\delta\) must be measurable from the observed \(A\)-state. Unrestricted feedback from recorded raw \(T^\top\delta\) outputs is excluded.
+
+The complement is not claimed independent after conditioning on those raw outputs. Tests may be evaluated retrospectively, or may occur internally provided their complement-dependent parts provably do not influence later states or tested inputs.
+
+### Exact conditional identity
+
+For \(\delta\ne0\),
+\[
+\boxed{
+\frac{\|T_{w,t}^\top\delta\|^2}{\|\delta\|^2}
+=
+H_{w,t}(\delta)+S,
+\quad
+H_{w,t}(\delta)=
+\frac{\|A_{w,t}^\top\delta\|^2}{\|\delta\|^2},
+\quad
+S\sim\chi_{d-r}^2/d.
+}
+\tag{7.7}
+\]
+The two spatial components are orthogonal.
+
+Consequently,
+\[
+\mathbb E[R\mid A_0]
+=\rho_wQ\left(H_{w,t}(\delta)+1-r/d\right),
+\]
+and
+\[
+\Pr\{|S-(1-r/d)|>\zeta\mid A_0\}
+\le\frac{2}{d\zeta^2}.
+\tag{7.8}
+\]
+
+### Complete cotangents
+
+For \(y=Uc\) and
+\[
+g=\sum_{w\in\mathcal C}T_{w,t}^\top\delta_w,
+\]
+aggregate by original source. If
+\[
+\|A_{w,t}\|_{\rm op}\le M_w
+\]
+and \(a=1-r/d-\zeta>0\), then
+\[
+\boxed{
+1-\cos^2(g,y)
+\ge\frac{a}{a+\sum_{w\in\mathcal C}M_w^2}.
+}
+\tag{7.9}
+\]
+
+Indeed, conditionally the summed complement is Gaussian in \(U^\perp\) with covariance
+\[
+\frac{\sum_w\|\delta_w\|^2}{d}(I-P),
+\]
+while the signal lies in \(U\). Cauchy–Schwarz bounds its energy by
+\(\sum_wM_w^2\sum_w\|\delta_w\|^2\). This proves (7.9).
+
+### One explicit simultaneous event
+
+Let \(M_{\rm test}\) count all single-source tests and complete-cotangent tests across \(0,\ldots,k\). Gaussian fourth moments give
+\[
+\mathbb E\|A_{w,0}^\top A_{w,0}-\rho_wI_r\|_F^2
+=\frac{r(r+1)\rho_w}{d}.
+\]
+Thus with probability at least
+\[
+\boxed{
+1-\frac{r(r+1)\sum_w\rho_w+2M_{\rm test}}{d\zeta^2},
+}
+\tag{7.10}
+\]
+all initial signal norms satisfy
+\[
+\|A_{w,0}\|_{\rm op}^2\le\rho_w+\zeta,
+\]
+and every innovation in (7.7), (7.9) lies within \(\zeta\) of \(1-r/d\).
+
+No independence between different tests is required.
+
+### Clipped SGD corollary
+
+Clip each actual matrix gradient to Frobenius norm at most \(G\), and let
+\[
+D=G\sum_{t<k}\eta_t.
+\]
+Then
+\[
+M_w\le\sqrt{\rho_w+\zeta}+D,
+\]
+so, on (7.10),
+\[
+\boxed{
+(1-r/d-\zeta)\rho_wQ
+\le R
+\le
+\left[1+\zeta+(\sqrt{\rho_w+\zeta}+D)^2\right]\rho_wQ.
+}
+\tag{7.11}
+\]
+
+This has a proved lower bound without a small-drift hypothesis. The upper constant and radial gap expose the cumulative displacement.
+
+To recover the original tolerated constants, let \(C\ge1\) bound local distinct consumers, \(\rho_w\le R_*\), and set
+\[
+\zeta=\frac{\epsilon}{16(C+1)}.
+\]
+It suffices that
+\[
+\boxed{
+d\ge
+\max\left\{
+\frac{16(C+1)r}{\epsilon},
+\frac{256(C+1)^2
+[r(r+1)\sum_w\rho_w+2M_{\rm test}]}
+{\delta\epsilon^2}
+\right\},
+}
+\tag{7.12}
+\]
+and
+\[
+D\le\frac{\epsilon}{64(C+1)\sqrt{R_*+1}}.
+\tag{7.13}
+\]
+These imply \(M_w^2\le\rho_w+2\zeta\), yielding both the requested sandwich and
+\[
+1-\cos^2(g,y)
+\ge\frac{1-\epsilon}{1+\sum_w\rho_w}
+\ge(1-\epsilon)\Delta.
+\]
+
+## 7.4 A nonlinear residual family with nonvanishing matrix learning
+
+The preceding class is not merely a linear example.
+
+Let \(U=e/\sqrt n\), \(h_0=a_0e\), and
+\[
+F_\ell(y)
+=e\,f_\ell\left(\frac1n\sum_i
+\phi_\ell((T_\ell y)_i)\right),
+\tag{7.14}
+\]
+for example \(f_\ell=\phi_\ell=\tanh\). Use either pre-norm or post-norm residual recursion, positive RMS regularization, and
+\[
+\mathcal L=n\Psi\left(\frac1n e^\top h_L\right),
+\qquad \Psi(a)=a^2/2.
+\]
+
+Every stream remains a scalar multiple of \(e\). The entire loss depends on each source only through \(T_we\). All true parameter gradients therefore have right support in \(e\), including with depth tying.
+
+The source-output cotangents are derivatives of this scalar recurrence. They depend only on the observed columns, proving the measurability required above. Each branch cotangent retains its explicit \(L^{-\alpha}\) factor.
+
+To permit substantial learning while keeping the original upper constants, use **projected SGD**. Put \(a_w=T_wU\), compute the true gradient \(b_w=\nabla_{a_w}\mathcal L\), and update
+\[
+v_w=a_w-\eta_t b_w,\qquad
+a_{w,t+1}
+=\frac{v_w}{\max\{1,\|v_w\|/\sqrt{\rho_w}\}},
+\]
+\[
+T_{w,t+1}
+=T_{w,t}+(a_{w,t+1}-a_{w,t})U^\top.
+\tag{7.15}
+\]
+
+This is projected SGD for the constraint \(\|T_wU\|\le\sqrt{\rho_w}\). It preserves the Gaussian complement and enforces
+\(\|a_{w,t}\|^2\le\rho_w\) for every \(t\ge1\).
+
+Consequently (7.12), with \(r=1\), gives the requested constants for all \(0,\ldots,k\), **without** the shrinking-displacement requirement (7.13).
+
+For the loss scaling above, choosing \(\eta_t=\bar\eta_t/n\) gives a usual finite row-scale unrolling. At fixed \(L,k\), the tanh, positive-floor normalization, empirical moments, and rank-one projection are compatible with a genuine NETSOR\({}^{\top+}\) compilation. The proof itself is finite-dimensional and does not invoke that master theorem.
+
+This is an engineered optimizer and a restricted nonlinear residual family. It is not a theorem about ordinary unrestricted full-dimensional SGD.
+
+For bounded \(C,R_*,r\), \(J=O(L)\), and
+\(M_{\rm test}=O(L(k+1))\), (7.12) is
+\[
+O\!\left(\frac{L(k+1)}{\delta\epsilon^2}\right).
+\]
+For example,
+\[
+L=k=\lfloor n^{1/8}\rfloor,\qquad
+\epsilon=\delta=n^{-1/8}
+\]
+is admissible: the threshold is \(O(n^{5/8})\).
+
+## 7.5 Ordinary SGD can also preserve the bounds for all times
+
+A useful unrestricted-optimizer example is
+\[
+\mathcal L(T)=\frac1{2n}\|Te-b\|^2,\qquad
+\|b\|^2/m\le1,\qquad 0\le\eta_t\le1.
+\]
+Actual SGD gives
+\[
+z_t=a_tz_0+(1-a_t)b,\qquad
+a_t=\prod_{s<t}(1-\eta_s),
+\]
+and all nonzero actual cotangents
+\[
+\delta_t=(z_t-b)/n
+\]
+have the same direction.
+
+Let \(U_0=\|z_0\|^2/m\sim\chi_m^2/m\), and let
+\(S=\chi_{n-1}^2/n\) be the shared complement energy. On
+\[
+|U_0-1|\le u,\qquad |S-(1-1/n)|\le u,
+\]
+with \(n\ge1/u\), simultaneously for every \(t\ge0\),
+\[
+1-2u
+\le\frac{\|T_t^\top\delta_t\|^2}{\|\delta_t\|^2}
+\le1+u+\rho(1+u),
+\]
+\[
+1-\cos^2(T_t^\top\delta_t,e)
+\ge\frac{1-3u}{1+\rho}.
+\]
+The event has probability at least
+\[
+1-\frac{2(1+\rho^{-1})}{nu^2}.
+\]
+Taking \(u=\epsilon/[4(1+\rho)]\), a sufficient threshold is
+\[
+\boxed{
+n\ge
+\max\left\{
+\frac{4(1+\rho)}{\epsilon},
+\frac{32(1+\rho)^2(1+\rho^{-1})}{\delta\epsilon^2}
+\right\}.
+}
+\tag{7.16}
+\]
+
+This allows nonvanishing learning and an unbounded horizon because the same two random quantities control every time.
+
+## 7.6 Cross terms, learned updates, and upper-only conclusions
+
+For a compiled Gaussian-source use,
+\[
+\mathbb EZ^2=\rho Q+\rho^2P+2C.
+\]
+The exact role of the cross term is (6.4).
+
+If the learned matrix adds a row contribution \(H\), then
+\[
+\boxed{
+\mathbb E(Z+H)^2
+=
+\rho Q+\rho^2P+2C
++2\mathbb E[ZH]+\mathbb EH^2.
+}
+\tag{7.17}
+\]
+The frozen-source upper bound does not bound these additional terms.
+
+A tested-input perturbation certificate
+\[
+\|H\|_2\le\theta\|Z\|_2
+\]
+gives
+\[
+(1-\theta)_+^2\mathbb EZ^2
+\le\mathbb E(Z+H)^2
+\le(1+\theta)^2\mathbb EZ^2.
+\tag{7.18}
+\]
+The lower conclusion requires an existing lower/noncancellation certificate for \(Z\) and \(\theta<1\). The analogous finite-vector statement follows from the same triangle inequalities.
+
+For arbitrary full-dimensional training, such certificates have not been derived here. That extension is **OPEN**.
+
+Updated matrices must always be compiled back to their original sources plus update terms. They are never fresh Gaussian sources. Separately trained copies initialized identically also share their original complement; treating their noises as independent is invalid.
+
+---
+
+# 8. Hypothesis ledger
+
+| Condition | Status and evidence |
+|---|---|
+| Correct original-source identity | Necessary bookkeeping for the universal certificate; tied embedding/unembedding gives a concrete failure if aliases are split |
+| Gaussian initialization with declared independence | Sufficient for the exact conditioning proof; not claimed necessary among all possible matrix laws |
+| Source information enters only through counted queries | Essential to this universal query certificate |
+| Independent initial data | Sufficient; correlated uncounted source information can destroy the lower bound |
+| Per-source ordering | Sufficient; necessary for the universal schedule class in §6.3; not necessary for an individual program |
+| Positive Gram pivots | **Not necessary**; exact subspaces and zero-residual deletion suffice |
+| No depth tying | **Not necessary** |
+| Fixed occurrence count per source | **Not necessary**; query-rank budgets replace it |
+| Fixed local consumer count | Sufficient for a uniform gap, not necessary |
+| Bounded \(\sum\log(1+\rho_w)\) | Necessary and sufficient for uniform positivity of the product certificate |
+| Positive realized energy margin | Not needed for the homogeneous A/B inequalities; needed for generic additive-to-relative transfers or an attained absolute scale |
+| Positive normalization denominator | Required for the displayed classical normalization derivative |
+| Fixed epsilon floor | Sufficient for that denominator condition, not necessary |
+| Bounded local derivatives | Not needed for realized-vector A/B; insufficient by itself for deterministic depth-uniform approximation |
+| Only Gaussian linear contributions to the complete cotangent | Sufficient for B; extra terms need a separate certificate such as (4.2) |
+| Global consumer ordering | Sufficient for the stronger sum bound; mere per-source ordering retains the product |
+| Fixed training horizon | Not necessary in the proved classes; the displayed \(k\)-dependence or shared-variable argument controls growing horizons |
+| Small matrix drift alone | Insufficient; the GIVEN \(2/5\) example has zero drift |
+| Preserved Gaussian complement | A proved mechanism in §7.3, not an assumption available for arbitrary training |
+
+For the source-information condition, an explicit square counterexample is instructive. Reveal the first \(n-1\) columns of \(T\) outside the declared transcript, and choose a unit vector \(v\) orthogonal to them. Take \(\delta=\sqrt n\,v\). Then
+\[
+Q=1,\qquad \|T^\top\delta\|^2\sim\chi_1^2,
+\]
+so \(R=\chi_1^2/n\to0\). If those observations are counted honestly, the forward rank budget is \(n-1\), and the small-rank width condition correctly fails.
+
+The same example explains why some quantitative control of query complexity is needed for a universal theorem, while a fixed use count is not.
+
+---
+
+# 9. Engine discharge
+
+The counts \(195/1867\) and \(150/491\) describe potential reach. They do not certify any particular use.
+
+| Reading | Initialization | Training |
+|---|---|---|
+| Linear random-backward size, lower and upper | **Discharged** for every use passing Theorem 1’s complete source/query audit | **Discharged** only in the proved history/complement classes or with explicit additional certificates |
+| Literal stochastic backward independence | **Not discharged** | **Not discharged** |
+| Vanishing matrix correction | Requires the separate covariance condition from GIVEN 2 | Requires its trained compiled analogue |
+| Exact CLT equality | **Not discharged** by the sandwich | **Not discharged** |
+| Radial product gap | **Discharged** at complete eligible cotangents | **Discharged** only at sites covered by the training theorem |
+| RMS/L2 backward lower factor | **Discharged** at eligible sites with a valid denominator | Same, within the certified training class |
+| LayerNorm backward lower factor | **Discharged** by the two-dimensional subspace theorem at eligible affine-free sites | Not claimed wholesale |
+| Arbitrary post-norm interior site | **Not discharged** because of the skip cotangent | **Not discharged** without an extra-cotangent certificate |
+| Unordered frozen Gaussian use | Retains the GIVEN unordered bounds; square lower bound may be zero | Same for a genuinely applicable compiled Gaussian-source use |
+| Arbitrary learned matrix | No initialization claim beyond its actual source law | Frozen-source upper bounds do not cover learned update terms |
+| Coefficient–gradient, contraction–gradient, values–gradient factorization | **Not discharged** | **Not discharged** |
+| An attained nonzero absolute gradient scale | Needs input/seed and denominator scale premises in addition to the relative theorem | Also needs a proved noncancellation/input-scale premise |
+
+The strongest conclusion is therefore substantial but specific: **complete source ordering and controlled query ranks suffice for depth-uniform, simultaneous finite-width initialization size and radial bounds, without quantitative Gram conditioning or a deterministic row-law approximation.** Training requires a new history-level argument; the initialization certificate alone does not persist through arbitrary updates.
