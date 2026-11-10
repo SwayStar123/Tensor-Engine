@@ -28,6 +28,7 @@ from tests.patching import patch_depth_coherence
 from tools import assumption_reach as reach
 
 F = Fraction
+SIZES = 0.15        # finite-size allowance on a width slope over 16x (tests/test_conformance.py MLP_SIZES)
 OFF = Assumptions(desiderata=())
 CONFLICT = "the stated desiderata conflict with stability"   # prefix of `Derivation.unmet()["conflict"]` reasons
 NORMALIZED_DECISIVE = {
@@ -147,6 +148,48 @@ def test_a_failed_desideratum_stays_stated_as_failed(label, make, optimizer, ass
     assert counts["unchecked"] == (sum(a["status"] != "irreducible" for a in assessed["stated"].values())
                                    + len(names))
     assert reach.unchecked({"stated": {name: assessed["stated"][name] for name in names}, "decided": []}) == len(names)
+
+
+def _width_checks(graph, derivation=None, **options):
+    """GraphModel's measured width slopes {(quantity, name): Check} (`validate.conformance`)."""
+    from tensor_engine.validate import conformance
+    return {(c.quantity, c.name): c for c in conformance(graph, ADAM, "width", derivation=derivation, seeds=4,
+                                                         gradient_scale="init", **options)}
+
+
+def test_a_failed_non_lazy_tensor_is_measured_lazy():
+    """Negative control for `solve._decide_desiderata`: scores required unit at init leave the embedding, the attention
+    norm and the query / key projections lazy; the derivation records non-lazy tensors FAILED naming them, and on
+    GraphModel each one's per-step change falls n^1/2 below its Theta(1) forward while the value path's does not."""
+    make = unit(lambda: attention_graph(scale_heads=False), "scores")
+    d = derive_for(make(), ADAM)
+    lazy = {"embed", "ln_attn", "W_q", "W_k"}
+    assert {o.name: o.reason for o in d.decided if o.outcome is Decision.FAILED} == {
+        "non-lazy tensors": "; ".join(sorted(lazy))}
+    checks = _width_checks(make(), ratios=(1, 2, 4, 8), base={"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16,
+                                                              "d_ff": 64}, batch=2, seq=4)
+    def gap(name):
+        return checks["forward", name].measured - checks["delta", name].measured
+    assert all(gap(name) > 0.5 - SIZES for name in lazy), {name: gap(name) for name in lazy}
+    assert abs(gap("W_v")) < SIZES
+
+
+def test_a_failed_nondegenerate_read_is_measured_degenerate():
+    """Negative control for `solve._decide_desiderata`: a frozen input matrix pinned at n^-1/2 leaves the tanh's input
+    vanishing with no change; the derivation records nondegenerate reads FAILED on it, and GraphModel measures it
+    shrinking like n^-1/2."""
+    def graph():
+        g = Graph()
+        d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+        h = g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "W_in"), "tanh", name="h0")
+        g.loss(g.linear(g.act(g.linear(h, n, "W_h"), "tanh", name="h1"), d_out, "W_out"))
+        g.freeze("W_in")
+        return g
+    d = derive_for(graph(), ADAM, init={"W_in": Mono.of(width=F(-1, 2))})
+    assert {o.name: o.reason for o in d.decided if o.outcome is Decision.FAILED} == {
+        "nondegenerate reads": "W_in (read by h0)"}
+    checks = _width_checks(graph(), d, ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32}, batch=1, seq=1)
+    assert ("delta", "W_in") not in checks and checks["forward", "W_in"].measured < -(0.5 - SIZES)
 
 
 @pytest.mark.parametrize("optimizer", [SGD, MUON], ids=["sgd", "muon"])
