@@ -168,7 +168,22 @@ def test_vanishing_z_dot_is_stated_where_an_input_may_depend_on_its_weight(case)
     stated = {op.output.name for op in graph.ops
               if op.kind == "linear" and VANISHING_Z_DOT in primitives.of(op).stated(op)}
     assert stated == expected(graph)
-    assert (VANISHING_Z_DOT in derive_for(graph, ADAM).stated) == bool(stated)
+    d = derive_for(graph, ADAM)
+    assert (VANISHING_Z_DOT in d.stated) == bool(stated)
+    decided = {op.output.name for op in graph.ops if op.kind == "linear" and primitives.of(op).decided(op)}
+    assert not decided & stated      # a use states it or records it derived, never both
+    assert ({o.outcome for o in d.decided if o.name == VANISHING_Z_DOT.name} == {"derived"}) == bool(decided)
+
+
+def test_an_undrawn_tied_weight_states_both_its_dependence_and_its_undrawn_init():
+    """A constant init does not settle whether a use's input carries the weight: Wf reads W^T c with W constant, so it
+    states vanishing Z-dot beside the undrawn init's reading."""
+    from tensor_engine.assumptions import UNDRAWN_INIT_READING
+    from tensor_engine.model_zoo.models import tied_roundtrip
+    graph = tied_roundtrip(True)
+    graph.params["W"].init_law = "const"
+    op = next(op for op in graph.ops if op.output.name == "Wf")
+    assert {VANISHING_Z_DOT, UNDRAWN_INIT_READING} <= set(primitives.of(op).stated(op))
 
 
 def test_tensor_program_assumptions_follow_the_linear_readings_that_use_them():

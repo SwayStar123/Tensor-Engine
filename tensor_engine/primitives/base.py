@@ -63,7 +63,7 @@ from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 from .. import lineage, provenance, rules
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
-from ..assumptions import (BATCH_COUPLED_STATISTICS, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, TRAINED_GAIN_READING,
+from ..assumptions import (BATCH_COUPLED_STATISTICS, Decided, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, TRAINED_GAIN_READING,
                            Coherence, GradientScale, Stated)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
@@ -435,6 +435,10 @@ class Primitive:
         """The assumptions this op's rules make (reported by `Derivation.stated`): ``assumes`` and `coupled_examples`,
         or fewer or more when they depend on the op's attributes (a variant of the kind)."""
         return self.assumes + coupled_examples(op)
+
+    def decided(self, op: Op, assumptions=None) -> tuple[Decided, ...]:
+        """The obligations this op's rules decide in place of stating them (`Derivation.decided`)."""
+        return ()
 
     def base_counts(self, op: Op, graph) -> tuple:
         """The counts its rules pass to claims (`crossover.BaseCount`), with their values at the trace's base build
