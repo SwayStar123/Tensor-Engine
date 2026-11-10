@@ -201,7 +201,7 @@ def test_a_stack_read_through_a_final_norm_is_compared_under_normalised_steps(op
     zero, not at its stand-in size. The recurrence is derived (no refused attainment) and every row agrees with the
     limit or is its onset or convention."""
     d = derive_for(readout_into_stack(final_norm=True), optimizer)
-    assert not any(REFUSED_RECURRENCE in stated for stated in d.param_stated.values())
+    assert not any(s.name == REFUSED_RECURRENCE.name for stated in d.param_stated.values() for s in stated)
     rows = kinds(reference(d, {"a": 32, "b": 32, "f": 64, "in": 8, "out": 8}, base_depth={"mid": 2}))
     assert {step for _, _, step in rows} == {0, 1, 2}
     assert set(rows.values()) == {"agree", "onset", "convention"}

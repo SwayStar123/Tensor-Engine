@@ -180,6 +180,12 @@ class Stated:
     rise: Callable | None = field(default=None, compare=False, repr=False)
     rank_one_lift: bool = field(default=False, compare=False, repr=False)
 
+    def refused_by(self, error: Exception) -> Stated:
+        """This statement read where an evaluation was refused, with the refusal's message (an engine limit, e.g. the
+        scale cap, is no derived result)."""
+        return replace(self, statement=f"{self.statement} Read so because an evaluation was refused: "
+                                       f"{type(error).__name__}: {error}")
+
 
 @dataclass(frozen=True)
 class Monotonicity:

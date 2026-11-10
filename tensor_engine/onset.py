@@ -560,14 +560,17 @@ class CommonPart:
 def alignment_params(derivation, optimizer) -> tuple[frozenset[str], Stated]:
     """(parameters, what they state): those whose gradient or update, or whose op's output change, holds at onset's
     fixed point only on `TRAINED_ALIGNMENT` (`Orders.trained_alignment`); every trained one, `REFUSED_RECURRENCE`,
-    where the recurrence refuses a state."""
+    where the recurrence refuses a state (`Stated.refused_by`: with the refusal's message, as is `TRAINED_ALIGNMENT`
+    where the init-coherence recurrence it is compared with refuses one)."""
     try:
-        rests = orders(derivation, optimizer).trained_alignment
-    except (InvalidState, NoLimit, ScaleTooComplex):
-        return derivation.stepped, REFUSED_RECURRENCE
+        out = orders(derivation, optimizer)
+    except (InvalidState, NoLimit, ScaleTooComplex) as error:
+        return derivation.stepped, REFUSED_RECURRENCE.refused_by(error)
+    rests = out.trained_alignment
     changed = {op.param.name for op in derivation.graph.ops
                if op.param is not None and op.output.name in rests.get("delta", ())}
-    return frozenset(rests.get("grad", frozenset()) | rests.get("update", frozenset()) | changed), TRAINED_ALIGNMENT
+    return (frozenset(rests.get("grad", frozenset()) | rests.get("update", frozenset()) | changed),
+            next((s for s in out.stated if s.name == TRAINED_ALIGNMENT.name), TRAINED_ALIGNMENT))
 
 
 def common_parts(derivation) -> tuple[CommonPart, ...]:
@@ -713,10 +716,11 @@ def _orders(derivation, optimizer, damping: bool, reading) -> Orders:
     def start():
         return rule_memo.once(("orders start", *map(id, read)), read, lambda: _start(derivation, optimizer, reading))
     out = _recurrence(derivation, optimizer, damping, start, aligned=True)
+    alignment = TRAINED_ALIGNMENT
     try:
         unaligned = _recurrence(derivation, optimizer, damping, start, aligned=False)
-    except (InvalidState, NoLimit, ScaleTooComplex):     # no order to compare with: every order rests on the alignment
-        unaligned = None
+    except (InvalidState, NoLimit, ScaleTooComplex) as error:   # no order to compare with: every order rests on it
+        unaligned, alignment = None, TRAINED_ALIGNMENT.refused_by(error)
     inputs = {t for t, tensor in derivation.graph.tensors.items() if tensor.producer is None}   # gradients unused
     rests = {q: frozenset(n for n, v in getattr(out, q)[-1].items()
                           if (v is not None if unaligned is None else getattr(unaligned, q)[-1][n] != v)
@@ -724,7 +728,7 @@ def _orders(derivation, optimizer, damping: bool, reading) -> Orders:
              for q in QUANTITIES}
     out.trained_alignment = {q: names for q, names in rests.items() if names}
     if out.trained_alignment:
-        out.stated += (TRAINED_ALIGNMENT,)
+        out.stated += (alignment,)
     return out
 
 

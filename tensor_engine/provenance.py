@@ -1012,6 +1012,8 @@ class BuiltPart:
         None (no built part, or no change)."""
         if self.change is None or self.built is None:
             return None
+        if self.capped is not None:     # the bound, unsubtracted: negating an envelope change can outgrow the cap
+            return ONE
         return (self.built - self.change).min(ONE)
 
     def __str__(self) -> str:

@@ -11,7 +11,7 @@ from .graph import Graph
 from .nondegeneracy import onset_of
 from .param_geometry import param_geometry
 from .provenance import scoped, zero_set
-from .solve import Derivation, evaluate_resolved, evaluate_with_shares
+from .solve import UNSETTLED_SHARES, Derivation, evaluate_resolved, evaluate_with_shares
 
 @dataclass(frozen=True)
 class Step:
@@ -176,6 +176,7 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
     least: dict[str, Mono] = {}               # smallest deficit so far per parameter (its accumulated updates')
     accumulated: dict[str, Estimate] = {}     # accumulated change deficit per tensor
     uncertain_updates: set[str] = set()
+    capped: list[str] = []                    # why a step's shares were read at the bound (its changes are then bounds)
     changes = []
     for k in range(1, steps + 1):
         for p in trained:
@@ -214,7 +215,11 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
                                   + "; ".join(evaluated.unsettled))
         uncertain_updates.update(p for p, history_p in history.items()
                                  if history_p[-1].deficit is not None and history_p[-1].status == "upper_bound")
-        step = {t: Estimate(v, "upper_bound" if update_dependencies[t] & uncertain_updates else "exact")
+        bounded = [f"step damping at step {k}: {i}" for i in evaluated.issues if i.startswith(UNSETTLED_SHARES)] + [
+            f"step damping at step {k}: the built share of {use} outgrew the scale cap ({why}): read as the whole "
+            f"change built" for use, why in evaluated.capped_shares.items()]
+        capped += bounded
+        step = {t: Estimate(v, "upper_bound" if bounded or update_dependencies[t] & uncertain_updates else "exact")
                 if v is not None and (c := on.change.get(t)) is not None and c <= k else None
                 for t, v in evaluated.delta.items()}
         changes.append(step)
@@ -227,4 +232,6 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
                 accumulated[t] = gap
     if any(step.built for steps_for_param in history.values() for step in steps_for_param):
         d = replace(d, stated=tuple(dict.fromkeys(d.stated + (BUILT_DERIVATIVE_ORDER,))))
+    if capped:
+        d = replace(d, issues=d.issues + list(dict.fromkeys(capped)))
     return Damping(d, G0, E, history, changes)

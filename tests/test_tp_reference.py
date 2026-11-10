@@ -229,14 +229,15 @@ def test_no_order_of_an_mlp_rests_on_the_training_alignment():
     for optimizer in (SGD, ADAM):
         d = derive_for(build(), optimizer)
         ahead = orders(d, optimizer)
-        assert ahead.trained_alignment == {} and TRAINED_ALIGNMENT not in ahead.stated
-        assert not any(TRAINED_ALIGNMENT in stated for stated in d.param_stated.values())
+        assert ahead.trained_alignment == {} and TRAINED_ALIGNMENT.name not in {s.name for s in ahead.stated}
+        assert not any(s.name == TRAINED_ALIGNMENT.name for stated in d.param_stated.values() for s in stated)
 
 
 @pytest.mark.parametrize("refusal", [InvalidState, NoLimit])
 def test_a_refused_unaligned_recurrence_leaves_every_fixed_point_order_on_the_alignment(monkeypatch, refusal):
     """Where only the init-scale recurrence (``aligned`` false) refuses a state, no fixed-point order is shown free of
-    the training-built alignment: every nonzero one rests on it, and the orders themselves are the aligned recurrence's."""
+    the training-built alignment: every nonzero one rests on it (stated with the refusal's message), and the orders
+    themselves are the aligned recurrence's."""
     import tensor_engine.onset as onset_module
 
     d = derive_for(mlp(), SGD)
@@ -249,7 +250,7 @@ def test_a_refused_unaligned_recurrence_leaves_every_fixed_point_order_on_the_al
         return recurrence(derivation, optimizer, damping, reading, aligned)
     monkeypatch.setattr(onset_module, "_recurrence", refusing)
     ahead = orders(derive_for(mlp(), SGD), SGD)
-    assert ahead.update == clean.update and TRAINED_ALIGNMENT in ahead.stated
+    assert ahead.update == clean.update and TRAINED_ALIGNMENT.refused_by(refusal("refused")) in ahead.stated
     assert all(ahead.rests_on_alignment("update", p) for p in clean.update[-1])
     zero = [n for n, v in ahead.delta[-1].items() if v is None]       # an exactly-zero order rests on nothing
     assert zero and not any(ahead.rests_on_alignment("delta", n) for n in zero)
@@ -306,16 +307,18 @@ _FORCED_START = (lambda: derive_for(readout_into_stack(), SGD, Assumptions(grown
 def test_a_recurrence_refusing_a_state_leaves_every_attainment_undetermined(case, settled, refusal, match):
     """Where onset's recurrence refuses a state (one passed through from an unsettled derivation's init-scale reading;
     a forward with no limit as a zero-init part vanishes, on a settled one), no order is shown attained at a fixed
-    step: every trained parameter states that refusal, not the training-built alignment. No settled zoo derivation
-    whose recurrence raises `InvalidState` is known."""
+    step: every trained parameter states that refusal, with its message, not the training-built alignment. No settled
+    zoo derivation whose recurrence raises `InvalidState` is known."""
     derived, optimizer = case
     d = derived()
     assert d.settled == settled
-    with pytest.raises(refusal, match=match):
+    with pytest.raises(refusal, match=match) as refused:
         orders(d, optimizer)
     trained = [name for name, r in d.params.items() if r.mu is not None]
-    assert trained and all(REFUSED_RECURRENCE in d.param_stated[name] for name in trained)
-    assert not any(TRAINED_ALIGNMENT in stated for stated in d.param_stated.values())
+    stated = REFUSED_RECURRENCE.refused_by(refused.value)
+    assert str(refused.value) in stated.statement
+    assert trained and all(stated in d.param_stated[name] for name in trained)
+    assert not any(s.name == TRAINED_ALIGNMENT.name for stated in d.param_stated.values() for s in stated)
 
 
 _CAP = ScaleTooComplex("a reduced scale of 4 monomials (more than 3)")
@@ -323,19 +326,22 @@ _CAP = ScaleTooComplex("a reduced scale of 4 monomials (more than 3)")
 
 def test_a_recurrence_state_outgrowing_the_scale_cap_leaves_every_attainment_undetermined(monkeypatch):
     """A recurrence state outgrowing the scale cap is refused as an unsettled one is (`InvalidState`): every trained
-    parameter states `REFUSED_RECURRENCE`; the derivation is not refused."""
+    parameter states `REFUSED_RECURRENCE` with the cap's message; the derivation is not refused."""
     def capped(*args, **kwargs):
         raise _CAP
     monkeypatch.setattr(onset, "state", capped)
     d = derive_for(mlp(2), ADAM)
     trained = [name for name, r in d.params.items() if r.mu is not None]
-    assert trained and all(REFUSED_RECURRENCE in d.param_stated[name] for name in trained)
+    stated = REFUSED_RECURRENCE.refused_by(_CAP)
+    assert str(_CAP) in stated.statement and REFUSED_RECURRENCE not in d.stated
+    assert trained and all(stated in d.param_stated[name] for name in trained)
 
 
 @pytest.mark.parametrize("refusal", [InvalidState("invalid training state"), _CAP])
 def test_an_unaligned_recurrence_outgrowing_the_scale_cap_has_no_order_to_compare_with(monkeypatch, refusal):
     """The init-coherence recurrence outgrowing the scale cap leaves every order resting on the alignment, as its
-    refusing a state does: the trained alignment is every order the aligned recurrence derives."""
+    refusing a state does: the trained alignment is every order the aligned recurrence derives, stated with the
+    refusal's message."""
     d = derive_for(mlp(2), ADAM)
     real = onset._recurrence
 
@@ -345,7 +351,8 @@ def test_an_unaligned_recurrence_outgrowing_the_scale_cap_has_no_order_to_compar
         return real(derivation, optimizer, damping, reading, aligned)
     monkeypatch.setattr(onset, "_recurrence", recurrence)
     out = onset._orders(d, ADAM, True, None)
-    assert out.trained_alignment and TRAINED_ALIGNMENT in out.stated
+    assert out.trained_alignment and TRAINED_ALIGNMENT.refused_by(refusal) in out.stated
+    assert str(refusal) in out.stated[-1].statement and TRAINED_ALIGNMENT not in out.stated
     assert out.trained_alignment["update"] == {n for n, v in out.update[-1].items() if v is not None}
 
 
