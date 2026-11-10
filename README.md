@@ -524,6 +524,11 @@ verification therefore runs `build --no-cache`, which re-elaborates and kernel-c
 (~70 min on 4 cores). A `leanchecker` kernel replay of the cached oleans costs more than that (~4.5 s per module), so
 it is not used.
 
+Trust boundary of both tools: the bucket's writers (our agents) are trusted, so a forged artifact with a matching mapping
+is out of scope; machines are single-user; toolchains are elan's and immutable (`lake env lean` from any other is
+refused). Within it the tools never report success for code that does not elaborate and never expose credentials;
+outside it they refuse loudly.
+
 Edit loop on one file: `python tools/lean_check.py <file> [--save]` keeps a Lean incremental snapshot
 (`--incr-save`/`--incr-load`) in `formal/.lake/incr/` and re-elaborates from the first changed command (a one-line
 edit at the end of `Proofs/Solver/NgptAdam.lean`: ~4 s instead of 45 s). Each check first runs `lake setup-file`, which
