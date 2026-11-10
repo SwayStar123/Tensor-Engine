@@ -41,6 +41,9 @@
 - **Theory-fuzzer fixes (task 77, 2026-11-07).** Fuzzer A1-A13, B1, C1 / C2 and M9 fixed, derived or stated;
   generality audit 2's O-2, Q-3, Q-4 / P-1, L-2 and L-1 (forward) closed. Merged with task 81's untrained parameters: one mechanism, `solve.unstepped_graph`
   freezes every `onset.untrained` one. Open: `research/theory_fuzzer.md`.
+- **TP limit: RoPE buffers and fixed tables (G5, 2026-11-10).** `LimitModel(buffers=)` takes fixed arrays or declared
+  `BufferFamily` laws (`RotaryFrequencies`; the frontend verifies a module's declared family against each buffer);
+  table scale / offset and buffer rope have limits.
 - **The TP limit as the reference (task 81, 2026-11-06).** `tp.reference.limit_reference` checks a derivation's
   exponents per row against the limit and lists what is out of reach; swept over the zoo, the corpus and 40 fuzz graphs
   (`results/tp_reference/REPORT.md`). Fixed from it: feature_reduce's limit and per-dim LLN / CLT sums, W(Wᵀc)

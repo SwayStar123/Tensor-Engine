@@ -46,6 +46,7 @@ import sys
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from types import SimpleNamespace
 from typing import Any, Callable, Mapping, Sequence
 
 import torch
@@ -72,6 +73,7 @@ class ProbedEffectivePositions:
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law
+from .buffers import BufferFamily
 from .errors import FrontendError
 from .exponents import ONE, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
@@ -3325,23 +3327,45 @@ class _Builder:
         values = [record[frequencies.name] for record in self.exact_records]
         if any(tuple(value.shape) != (size // 2,) for value, size in zip(values, sizes)):
             raise FrontendError(f"rope {node.name}: the frequency buffer does not hold one frequency per pair")
-        families = [getattr(model, "tensor_engine_buffer_families", {}).get(frequencies.target)
-                    for model in self.models]
-        if any(family is not None for family in families):
-            from .buffers import BufferFamily, RotaryFrequencies
-            if not all(isinstance(family, (BufferFamily, RotaryFrequencies)) and family == families[0]
-                       for family in families):
-                raise FrontendError(f"rope {node.name}: buffer family must be declared consistently between builds")
-            if isinstance(families[0], RotaryFrequencies):
-                for value, size in zip(values, sizes):
-                    expected = families[0].base ** (-torch.arange(0, size, 2, dtype=value.dtype,
-                                                                 device=value.device) / size)
-                    if not torch.allclose(value, expected, rtol=1e-6, atol=1e-12):
-                        raise FrontendError(f"rope {node.name}: frequency buffer differs from its declared family")
-            return {"buffer": frequencies.target, "buffer_family": families[0]}
-        if all(torch.equal(value, values[0]) for value in values[1:]):
-            return {"frequencies": tuple(values[0].tolist())}
-        return {"buffer": frequencies.target}
+        if self.declared_family(frequencies.target) is not None or not all(
+                torch.equal(value, values[0]) for value in values[1:]):
+            return {"buffer": frequencies.target}
+        return {"frequencies": tuple(values[0].tolist())}
+
+    def declared_family(self, target: str):
+        """The `BufferFamily` the modules declare for buffer ``target`` (None: none), identical in every build."""
+        families = [getattr(model, "tensor_engine_buffer_families", {}).get(target) for model in self.models]
+        if all(family is None for family in families):
+            return None
+        if not isinstance(families[0], BufferFamily) or any(family != families[0] for family in families):
+            raise FrontendError(f"buffer {target!r}: its family must be declared, identically, in every build")
+        return families[0]
+
+    def attach_family(self, producer, x: Value, x_node, target: str) -> None:
+        """Record buffer ``target``'s declared family on op ``producer`` (reading x) once it reproduces the buffer
+        at every traced size."""
+        family = self.declared_family(target)
+        if family is None:
+            return
+        features, dims = [k for k, axis in enumerate(x.axes) if axis.role == "feat"], producer.inputs[0].dims
+        if len(features) != len(dims):
+            raise FrontendError(f"buffer {target!r}: its declared family needs the input's feature axes to match "
+                                "its dims")
+        for k, model in enumerate(self.models):
+            sizes = {dim.name: self.sizes(x_node, axis)[k] for dim, axis in zip(dims, features)}
+            sample = torch.as_tensor(family.sample(producer, SimpleNamespace(size=lambda dim: sizes[dim.name])),
+                                     dtype=torch.float64)
+            value = model.get_buffer(target).detach().to(torch.float64)
+            if sample.shape != value.shape or not torch.allclose(sample, value, rtol=1e-6, atol=1e-12):
+                raise FrontendError(f"buffer {target!r}: it differs from its declared family in build {k}")
+        producer.attrs["buffer_family"] = family
+
+    def rope_tensor(self, x: Value, x_node, name: str, options: dict):
+        """The rope op over x with ``options``, carrying the declared family of its frequency buffer."""
+        tensor = self.g.rope(x.tensor, name, x.tensor.dims[-1], **options)
+        if "buffer" in options:
+            self.attach_family(tensor.producer, x, x_node, options["buffer"])
+        return tensor
 
     def rotary_rope(self, n) -> Value:
         """Rotary candidate ``n`` as the rope op over its x, times its tables' factor."""
@@ -3352,7 +3376,7 @@ class _Builder:
             options["base"] = law["base"]
         else:
             options.update(self.frequency_options(n, law["frequencies"], self.sizes(match["x"], -1)))
-        tensor = self.g.rope(x.tensor, n.name, x.tensor.dims[-1], **options)
+        tensor = self.rope_tensor(x, match["x"], n.name, options)
         if law["factor"] != 1:
             tensor = self.g.scale(tensor, Mono(), name=n.name + "_factor", base_factor=law["factor"])
         return replace(x, tensor=tensor)
@@ -4160,9 +4184,11 @@ class _Builder:
             shifted = self.g.offset(x.tensor, n.name + "_running_mean", table=mean_name)
             shifted.producer.attrs.update(buffer=mean_name, buffer_axis=channel,
                                           physical_rank=rank, buffer_negate=True)
+            self.attach_family(shifted.producer, x, n.args[0], mean_name)
             scaled = self.g.scale(shifted, Mono(), n.name + "_running_var")
             scaled.producer.attrs.update(buffer=variance_name, buffer_axis=channel,
                                          physical_rank=rank, buffer_rsqrt_shift=epses[0])
+            self.attach_family(scaled.producer, x, n.args[0], variance_name)
             x = replace(x, tensor=scaled)
 
         name = self.parameter_owner(f"{path}.weight", mod.weight) if affine else n.name
@@ -5839,12 +5865,14 @@ class _Builder:
         output = self.g.offset(x.tensor, n.name, table=buffer.target)
         if selection is not None:           # replayed on the buffer loaded per scale
             output.producer.attrs.update(buffer=buffer.target, **self.executor_table(n, x, table_node, None))
+            self.attach_family(output.producer, x, x_node, buffer.target)
             return replace(x, tensor=output)
         order = list(range(rank)) if x.physical_axes is not None else \
             [k for role in ("batch", "pos", "feat") for k, axis in enumerate(x.axes) if axis.role == role]
         output.producer.attrs.update(buffer=buffer.target, physical_rank=rank, buffer_order=order)
         own = [tuple(record[buffer.name].shape) for record in self.records]
         output.producer.attrs.update(self.table_rows(x, own, (("unsqueeze", (0,)),) * (rank - len(own[0]))))
+        self.attach_family(output.producer, x, x_node, buffer.target)
         return replace(x, tensor=output)
 
     def multiply(self, n, args, divide: bool) -> Value:

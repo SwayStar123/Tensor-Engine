@@ -40,7 +40,7 @@ class Rope(Primitive):
     @staticmethod
     def rope(graph: Graph, x: Tensor, name: str, over: Dim, inverse: bool = False,
              position_scale: float = 1, base: float = ROPE_BASE, buffer: str | None = None,
-             frequencies: tuple[float, ...] | None = None, buffer_family=None) -> Tensor:
+             frequencies: tuple[float, ...] | None = None) -> Tensor:
         """Rotary position embedding: rotate pairs of ``over`` (a suffix dim, e.g. head_dim) by
         position-dependent angles, at frequencies base^(-2i/d), fixed ``frequencies``, or those of the module's
         ``buffer`` (loaded at each scale). Orthogonal at every position whatever the frequencies, so scales, changes
@@ -63,10 +63,6 @@ class Rope(Primitive):
             attrs["base"] = base
         if buffer is not None:
             attrs["buffer"] = buffer
-        if buffer_family is not None:
-            if buffer is None:
-                raise ValueError("a rotary buffer family needs a buffer name")
-            attrs["buffer_family"] = buffer_family
         if frequencies is not None:
             attrs["frequencies"] = frequencies
         return graph._op(Rope.kind, (x,), x.dims, name, **attrs)
@@ -101,7 +97,7 @@ class Rope(Primitive):
             options[key] = values[0]
         if frequencies is not None:
             options.update(builder.frequency_options(node, frequencies, sizes))
-        return Value(builder.g.rope(x.tensor, node.name, x.tensor.dims[-1], **options), list(x.axes))
+        return Value(builder.rope_tensor(x, node.args[0], node.name, options), list(x.axes))
 
     def capture_law(self, op, laws, scales):
         # a rotation that differs per position: a centred law stays centred, a shared mean does not stay shared
@@ -205,10 +201,10 @@ class Rope(Primitive):
     def limit(self, op, model, xs, layer, name):
         frequencies = _frequencies(op, model.context(op))
         if frequencies is not None:
-            model.check_table(op, frequencies, (op.attrs["over"],))
             width = model.ctx.size(op.attrs["over"])
             if frequencies.shape != (width // 2,):
                 raise ValueError(f"rope {op.output.name}: expected {width // 2} frequencies, got {frequencies.shape}")
+            model.check_table(op, frequencies, (op.attrs["over"],), (width // 2,))
         return model.linear_map(op, xs[0], model.fn(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):

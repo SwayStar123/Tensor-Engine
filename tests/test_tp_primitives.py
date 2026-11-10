@@ -747,7 +747,8 @@ def test_offset_table_is_a_fixed_width_zero_series_at_three_widths():
         values = torch.arange(2 * ratio * 3, dtype=torch.float64).reshape(2 * ratio, 3)
         node = Node(Series.of(values), (width, fixed), values.shape)
         model = type("Limit", (), {"dtype": torch.float64, "tape": tape, "buffers": {}, "layout": tape.layout,
-                                   "context": lambda self, op: None, "check_table": LimitModel.check_table})()
+                                   "context": lambda self, op: None, "check_table": LimitModel.check_table,
+                                   "declared_family": LimitModel.declared_family})()
         out = Offset().limit(y.producer, model, [node], 0, "shifted")
         assert out.axes == (width, fixed)
         assert out.value.lead == 0
@@ -870,6 +871,28 @@ def test_growing_buffer_without_joint_law_is_refused(kind):
 
 
 @pytest.mark.parametrize("kind", ["scale", "offset"])
+@pytest.mark.parametrize("sample", ["scalar", "short", "long"])
+def test_family_sample_without_one_value_per_coordinate_is_refused(kind, sample):
+    from tensor_engine.buffers import BufferFamily
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    def draw(op, ctx):
+        size = {"scalar": 1, "short": ctx.size(op.inputs[0].dims[-1]) - 1,
+                "long": ctx.size(op.inputs[0].dims[-1]) + 1}[sample]
+        value = torch.full((size,), 3.0, dtype=torch.float64)
+        return value[0] if sample == "scalar" else value
+
+    family = BufferFamily("constant three", draw)
+    model, op = _buffer_limit_model(kind, {"buffer": "table", "physical_rank": 3, "buffer_axis": 2},
+                                    growing=True, buffers={"table": family})
+    x = Node(Series.of(torch.ones(2, 3, 8, dtype=torch.float64)), model.act_axes(op.inputs[0]), (2, 3, 8))
+    with pytest.raises(ValueError, match="constant three"):
+        of(op).limit(op, model, [x], 0, "mapped")
+
+
+@pytest.mark.parametrize("kind", ["scale", "offset"])
 def test_coupled_buffer_profile_preserves_coordinate_order(kind):
     from tensor_engine.buffers import BufferFamily
     from tensor_engine.primitives import of
@@ -947,7 +970,7 @@ def test_traced_rotary_preserves_declared_frequency_family(declared_base):
 
     example = lambda _: (torch.randn(2, 3, 4),)  # noqa: E731
     if declared_base != 37.0:
-        with pytest.raises(FrontendError, match="frequency buffer differs from its declared family"):
+        with pytest.raises(FrontendError, match="differs from its declared family"):
             trace(Rotary, example, (8, 16), {"x": "BTF"}, check=True)
         return
     traced = trace(Rotary, example, (8, 16), {"x": "BTF"}, check=True)
@@ -1417,8 +1440,8 @@ VALUE_CHECKED = {
     "unfold": "test_unfold_limit_rejects",
     "linear": "tests/test_tp_limit.py", "bias": "tests/test_tp_limit.py", "act": "tests/test_tp_limit.py",
     "norm": "tests/test_tp_limit.py", "add": "tests/test_tp_limit.py", "gain": "tests/test_tp_limit.py",
-    "mul": "tests/test_tp_limit.py", "scale": "test_fixed_table_values_and_broadcast_vjps",
-    "rope": "test_buffer_rope_values_and_vjps",
+    "mul": "tests/test_tp_limit.py", "scale": "tests/test_tp_limit.py; test_fixed_table_values_and_broadcast_vjps",
+    "rope": "tests/test_tp_limit.py; test_buffer_rope_values_and_vjps",
     "stream": "tests/test_tp_limit.py", "reshape": "tests/test_tp_limit.py", "contract": "tests/test_tp_limit.py",
     "softmax": "tests/test_tp_limit.py", "attend": "tests/test_tp_limit.py", "residual": "tests/test_tp_limit.py",
     "sink_softmax": "test_sink_softmax_limit", "mix": "test_mix_limit", "sinkhorn": "test_sinkhorn_limit",
@@ -1428,7 +1451,8 @@ VALUE_CHECKED = {
     "concat": "test_compressed_attention_limit", "stop_gradient": "test_compressed_attention_limit",
     "depth_stack": "test_attnres_limit", "depth_push": "test_attnres_limit", "depth_read": "test_attnres_limit",
     "route": "test_moe_limit", "grouped": "test_grouped_stack_limit", "dropout": "test_dropout_limit",
-    "lerp": "test_lerp_and_offset_limits", "offset": "test_fixed_table_values_and_broadcast_vjps",
+    "lerp": "test_lerp_and_offset_limits",
+    "offset": "test_lerp_and_offset_limits; test_fixed_table_values_and_broadcast_vjps",
     "feature_softmax": "test_feature_softmax_limit",
 }
 # Primitives without a limit, with the reason for their exclusion.

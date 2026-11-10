@@ -162,7 +162,7 @@ class Offset(Primitive):
         from ..tp.tape import Node
         if "table_value" in op.attrs or "buffer" in op.attrs:
             value = _constant(op, torch.zeros((), dtype=model.dtype), model.context(op))
-            model.check_table(op, value, xs[0].axes)
+            model.check_table(op, value, xs[0].axes, xs[0].shape)
             axes = xs[0].axes[-value.ndim:] if value.ndim else ()
             constant = Node(Series.of(value), axes, tuple(value.shape))
         else:

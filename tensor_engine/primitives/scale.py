@@ -160,7 +160,7 @@ class Scale(Primitive):
         x = xs[0]
         if "table_value" in op.attrs or "buffer" in op.attrs:
             table = _table(op, x.zeros(model.dtype), model.context(op))
-            model.check_table(op, table, x.axes)
+            model.check_table(op, table, x.axes, x.shape)
             fn = (lambda value: value / table) if op.attrs.get("table_divide") else (lambda value: value * table)
             x = model.linear_map(op, x, fn, name + ".table")
         return model.tape.scale(x, model.factor(op), name)

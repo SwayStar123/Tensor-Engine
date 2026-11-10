@@ -50,7 +50,7 @@ from .. import roles
 from .. import torch_ops as ops
 from ..assumptions import NORM_EPS_DOMINANCE, Stated
 from ..calculus import Transform, with_settings
-from ..buffers import BufferFamily, RotaryFrequencies
+from ..buffers import BufferFamily
 from ..exponents import Envelope
 from ..graph import Dim, Graph, Op, Tensor
 from ..param_geometry import param_geometry
@@ -257,7 +257,7 @@ class LimitModel:
     `docs/findings_log.md`), and no residue of an update sum has been found; ``training``: random ops (dropout) draw their masks, fresh at every forward pass (False: the
     mean-field network, every mask replaced by its mean). ``self.graph`` is ``graph`` with one dim per index space
     (`spaces.split`): its ops, not the caller's, key the model's maps (tensor and parameter names are the caller's).
-    ``buffers`` maps graph buffer names to fixed arrays or declared `BufferFamily`/`RotaryFrequencies` laws;
+    ``buffers`` maps graph buffer names to fixed arrays or declared `BufferFamily` laws;
     fixed arrays may only vary along fixed axes. Families share the features' ordered virtual coordinates."""
 
     VIRTUAL, SAMPLE = 64, 1024      # the defaults of ``virtual`` and ``sample``
@@ -474,7 +474,7 @@ class LimitModel:
         value = self.buffers.get(name, family)
         if value is None:
             raise NotImplementedError(f"buffer {name!r}: supply a fixed array or a declared width family")
-        if isinstance(value, (BufferFamily, RotaryFrequencies)):
+        if isinstance(value, BufferFamily):
             if op is None:
                 raise ValueError(f"buffer {name!r}: its width family needs the consuming op")
             self.issue(f"{name}: assumed joint buffer law: {value.law}")
@@ -491,16 +491,30 @@ class LimitModel:
             return resolved[key]
         return replace(self.ctx, buffer=buffer)
 
-    def check_table(self, op: Op, table: torch.Tensor, axes: tuple) -> None:
-        """A fixed array may broadcast across growing coordinates, but cannot prescribe their width law."""
+    def declared_family(self, op: Op) -> BufferFamily | None:
+        """The width family of ``op``'s buffer: the caller's, else the one its graph recorded."""
+        if "buffer" not in op.attrs:
+            return None
+        value = self.buffers.get(op.attrs["buffer"], op.attrs.get("buffer_family"))
+        return value if isinstance(value, BufferFamily) else None
+
+    def check_table(self, op: Op, table: torch.Tensor, axes: tuple, shape: tuple) -> None:
+        """``table`` against the ``shape`` of its input ``axes``. A fixed array may broadcast across growing
+        coordinates but cannot prescribe their width law; a declared family must hold one value per coordinate
+        of every growing axis it covers and match every other axis or be 1 there."""
         if table.ndim > len(axes):
             raise ValueError(f"{op.kind} {op.output.name}: table rank {table.ndim} exceeds input rank {len(axes)}")
-        value = self.buffers.get(op.attrs.get("buffer"), op.attrs.get("buffer_family"))
-        if isinstance(value, (BufferFamily, RotaryFrequencies)):
-            return
-        aligned = axes[len(axes) - table.ndim:] if table.ndim else ()
-        if any(isinstance(axis, Dim) and self.layout.grows(axis) and size != 1
-               for axis, size in zip(aligned, table.shape)):
+        family = self.declared_family(op)
+        if family is not None and table.ndim == 0:
+            raise ValueError(f"{op.kind} {op.output.name}: the sample of {family.law!r} is a scalar, not one value "
+                             "per coordinate")
+        aligned = tuple(zip(axes[len(axes) - table.ndim:], shape[len(shape) - table.ndim:], table.shape))
+        grows = lambda axis: isinstance(axis, Dim) and self.layout.grows(axis)  # noqa: E731
+        if family is not None:
+            if any(size != extent and (size != 1 or grows(axis)) for axis, extent, size in aligned):
+                raise ValueError(f"{op.kind} {op.output.name}: the sample of {family.law!r} has shape "
+                                 f"{tuple(table.shape)}, not the input's {tuple(shape[len(shape) - table.ndim:])}")
+        elif any(grows(axis) and size != 1 for axis, _, size in aligned):
             raise NotImplementedError(f"{op.kind} {op.output.name}: buffer/table "
                                       f"{op.attrs.get('buffer', op.attrs.get('table', 'frequencies'))!r} "
                                       "along a growing axis needs a declared joint width family")
