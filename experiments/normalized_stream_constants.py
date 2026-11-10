@@ -16,9 +16,11 @@ SKIPPED = 1e-18         # k >= 3 terms below this probability are bounded, not i
 SPHERE_CELLS = 1000
 
 
+@functools.cache
 def _chi2_cells(k: int, low: float, points: int, quantiles: int) -> tuple[np.ndarray, ...]:
     """A partition of [0, inf) for X ~ chi^2_k: cell edges (log-spaced from e^low plus ``quantiles`` equal-mass
-    points), their masses P(cell) (scipy, float64) and partial means E[X; cell] = k P_(k+2)(cell)."""
+    points), their masses P(cell) (scipy, float64) and partial means E[X; cell] = k P_(k+2)(cell). Read-only: shared by
+    every width and by the lower and upper sums."""
     log_spaced = np.exp(np.linspace(low, math.log(k + 60 * math.sqrt(k) + 100), points))
     inner = np.unique(np.concatenate([log_spaced, stats.chi2.ppf(np.arange(1, quantiles) / quantiles, k)]))
     left, right = np.concatenate([[0.0], inner]), np.concatenate([inner, [np.inf]])
@@ -28,7 +30,10 @@ def _chi2_cells(k: int, low: float, points: int, quantiles: int) -> tuple[np.nda
         above = -np.diff(np.concatenate([[1.0], stats.chi2.sf(inner, dof), [0.0]]))
         return np.maximum(np.where(left < stats.chi2.median(dof), below, above), 0.0)
 
-    return left, right, masses(k), k * masses(k + 2)
+    cells = left, right, masses(k), k * masses(k + 2)
+    for cell in cells:
+        cell.setflags(write=False)
+    return cells
 
 
 def _gordon(rows: int, columns: int, width: int) -> float:
@@ -173,9 +178,10 @@ def drift_terms(cp: float, rho):
 
 def drift_bounds(width: int, cp: float, moments: dict[str, float], eta: float) -> dict[str, float]:
     """For c' <= cp: |d lambda/d c'| <= c' slope, and |lambda(c', eps') - lambda(c', eps)| <= eta c'^2 scale for a
-    branch eps' in [eps, eps (1-eta)^-2] (item (P)): ``drift_terms`` averaged over |rho| <= |u| (``sphere_mean``,
-    independent of |g|, so E[gradient |g|] <= E[gradient] G1)."""
-    kink, gradient, coefficient = (sphere_mean(width, lambda r, i=i: drift_terms(cp, r)[i]) for i in range(3))
+    branch eps' in [eps, eps (1-eta)^-2] (item (P)): ``drift_terms`` averaged over |rho| <= |u| (the masses of
+    `_sphere_cells`, independent of |g|, so E[gradient |g|] <= E[gradient] G1)."""
+    right, mass = _sphere_cells(width)
+    kink, gradient, coefficient = (float(mass @ term) for term in drift_terms(cp, right))
     # a, <d,g>, <h,g>/sqrt(n) of g'/kappa - g are <= ((1-eta)^-2 - 1)|g| when the branch eps grows by (1 - eta)^-2.
     shift = ((1 - eta) ** -2 - 1) / eta if eta > 0 else 2.0             # 2 is its eta -> 0 limit
     slope = kink + moments["first"] * gradient

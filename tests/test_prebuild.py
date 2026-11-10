@@ -215,6 +215,12 @@ def _alive(group: int) -> int:
     return count
 
 
+def _group_alive(marker) -> bool:
+    """Whether the group the build wrote to ``marker`` has its two processes (the file may exist before its text)."""
+    text = marker.read_text() if marker.exists() else ""
+    return bool(text) and _alive(int(text)) == 2
+
+
 def _wait(condition, seconds, why):
     deadline = time.time() + seconds
     while not condition():
@@ -235,12 +241,12 @@ def test_the_build_and_the_processes_it_started_end_with_the_run(tmp_path, monke
         monkeypatch.setitem(tests.prebuild.BUILDS, "probe_entry", "probe_build:sleeps")
         prebuild = tests.prebuild.Prebuild(None)
         prebuild.start(["probe_entry"], alongside=False)
-        _wait(lambda: marker.exists() and _alive(int(marker.read_text())) == 2, 60, "no build started")
+        _wait(lambda: _group_alive(marker), 60, "no build started")
         prebuild.stop()
     else:
         run = _run(tmp_path, "sleeps", "forever", "-p", "no:xdist", stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL)
-        _wait(lambda: marker.exists() and _alive(int(marker.read_text())) == 2, 120, "no build started")
+        _wait(lambda: _group_alive(marker), 120, "no build started")
         run.send_signal(how)
         run.wait(timeout=60)
     _wait(lambda: not _alive(int(marker.read_text())), 10, "a process of the build survived the run")

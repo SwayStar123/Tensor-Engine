@@ -253,7 +253,8 @@ SIGN_ROW_ACTION = Claim(
                "the square; the diagonal terms give E W_j^2 x_j^2 <= b^2 E x_j^2, the cross terms factor by independence "
                "and are bounded by (Sum_j |E W_j x_j|)^2 <= n Sum_j (E W_j x_j)^2. The Gaussian sign model of "
                "`sign_update_coherence` (x_j ~ N(0,1), W_j = sign(c x_j + R_j)) satisfies the hypotheses with b = 1 and "
-               "P = (pi/2) P_eff (`sign_stein_identity`: E x sign(c x + R) = sqrt(2/pi) c / sqrt(c^2 + v)). Not derived: "
+               "P = (pi/2) P_eff (`sign_stein_identity`: E x sign(c x + R) = sqrt(2/pi) c / sqrt(c^2 + v)); this P_eff is the "
+               "covariance one only for Gaussian inputs (`sign_response_sum`). Not derived: "
                "that the hypotheses hold for a network trained by backpropagation (independence across positions and weak "
                "correlation are assumptions of the sign reading); without them the worst case is the aligned gain n^2."),
     terms=(),
