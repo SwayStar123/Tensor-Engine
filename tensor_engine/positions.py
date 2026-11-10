@@ -130,9 +130,8 @@ def transported(declared: Mono, use: Mono, data) -> Mono:
     """A declared P_eff at the inputs' ``data()`` positions read at a use's: equicorrelated positions
     (claims.EQUICORRELATED_SUM, K_eff = min(K, 1 / rho)) merged ``data / use`` at a time keep declared x use / data
     independent ones, at least min(1, use), and in a graph of several input counts at most ``use`` (there
-    ``declared <= data``, `anchor`). Added positions may be
-    copies (no new independent ones) or independent coordinates (proportionally more): no primitive records which, so
-    growth refuses; a fixed declaration needs no anchor."""
+    ``declared <= data``, `anchor`). Added positions may be copies (no new independent ones) or independent coordinates
+    (proportionally more): no primitive records which, so growth refuses; a fixed declaration needs no anchor."""
     floor = mono_min([ONE, use])
     if declared == ONE:
         return floor
