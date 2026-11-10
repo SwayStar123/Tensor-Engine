@@ -1742,10 +1742,12 @@ def test_guard_without_clearing_records_a_build_that_needs_no_clearing(project):
     assert lean_cache.guard_toolchain(clear=False)[1] == "fake" and record(project)["toolchain"] == "fake"
 
 
-def test_guard_without_clearing_records_a_switch_when_there_is_no_build_to_clear(project, tmp_path, monkeypatch):
+def test_guard_without_clearing_records_a_switch_when_there_is_no_build_to_clear(project, tmp_path, monkeypatch,
+                                                                                  capsys):
     compiler(tmp_path, monkeypatch, b"lean", "nightly")
     lean_cache.BUILD.rename(lean_cache.BUILD.with_name("moved"))
     assert lean_cache.guard_toolchain(clear=False)[1] == "nightly" and record(project)["toolchain"] == "nightly"
+    assert "deleting" not in capsys.readouterr().err                # nothing to delete, and nothing claimed
 
 
 def test_an_unidentifiable_compiler_refusal_names_the_cause_and_a_missing_lake_is_a_refusal(project, monkeypatch):

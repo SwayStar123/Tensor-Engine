@@ -331,8 +331,9 @@ def clear_build(why: str) -> None:
 def check_record(toolchain: str, compiler: str, clear: bool) -> None:
     """Compare `compiler.json` with the running compiler before building, then record it (every output made afterwards
     comes from it): refuse a toolchain changed in place; empty the build of a switched toolchain or of unknown
-    provenance (``clear`` False: refused while a build directory exists, nothing deleted). Lake's cache is never touched (elan keeps it per toolchain, immutable). The record names only the last
-    toolchain, so one reinstalled with other binaries while another was in use is outside this check."""
+    provenance, or with ``clear`` False refuse instead and delete nothing. Lake's cache is never touched (elan keeps it
+    per toolchain, immutable). The record names only the last toolchain, so one reinstalled with other binaries while
+    another was in use is outside this check."""
     record = record_path()
     try:
         recorded = json.loads(record.read_text(encoding="utf-8"))
@@ -356,9 +357,9 @@ def check_record(toolchain: str, compiler: str, clear: bool) -> None:
         why = f"the toolchain changed ({before} -> {toolchain})"
     else:
         why = None
-    if why and not clear and BUILD.exists():
-        raise SystemExit(f"{why}: run `python tools/lean_cache.py build` first (it deletes {BUILD})")
-    if why:
+    if why and BUILD.exists():
+        if not clear:
+            raise SystemExit(f"{why}: run `python tools/lean_cache.py build` first (it deletes {BUILD})")
         clear_build(why)
     try:
         record.parent.mkdir(parents=True, exist_ok=True)

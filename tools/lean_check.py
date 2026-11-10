@@ -13,7 +13,8 @@ rechecked after a load). Anything else (or a missing or malformed fingerprint) i
 time (lock file). If the compiler, an import or (after a load) the snapshot changed while Lean ran, the result is
 discarded (exit 3, nothing published): after a load by dependency content; after a save, a dependency the old snapshot
 also named must have kept its content, and a new one must be an import artifact named before the run or lie in the
-toolchain. `lean_cache.guard_toolchain(clear=False)` runs before Lake (it deletes nothing). Not covered: environment
+toolchain. `lean_cache.guard_toolchain(clear=False)` runs before Lake: it refuses a toolchain elan did not install or
+that changed in place, and a switched or unrecorded build (deleting nothing). Not covered: environment
 outside LEAN_/LAKE_/ELAN_ (PATH, LD_LIBRARY_PATH, ...), files read while elaborating (`include_str`, `#eval` with IO),
 and a file changed and restored within one run.
 """
