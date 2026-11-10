@@ -253,14 +253,7 @@ class Reshape(Gather, Primitive):
         if {"physical_identity", "order", "physical_shape"} & set(attrs):
             return None
         if "physical_index" in attrs:
-            position, i = attrs["physical_index"]
-            layout = x.physical_layout or x.dims      # no recorded layout: the features trail, counted from the end
-            entry = layout[position] if -len(layout) <= position < len(layout) and (
-                x.physical_layout is not None or position < 0) else None
-            n = entry.extent if isinstance(entry, Dim) else None
-            if n is None or not isinstance(i, int):
-                return None
-            return {position % len(layout) - len(layout): (Fraction(i % n, n), Fraction(i % n + 1, n))}
+            return _index_region(x, *attrs["physical_index"])
         if not attrs.get("select"):
             return None
         return {k - len(x.dims): (Fraction(lo), Fraction(hi)) for k, (lo, hi) in attrs["select"].items()}
@@ -521,6 +514,24 @@ def _kept(op) -> dict | None:
             return None
         kept[axis] = (Fraction(index % n, n), Fraction(index % n + 1, n))
     return kept
+
+
+def _index_region(x: Tensor, position: int, index) -> dict | None:
+    """`Reshape.read_region` of ``x.select(position, index)``: entry i of an executed axis of exact extent n, the
+    fraction [i/n, (i+1)/n) keyed from the end. Not `_kept`'s reading: it keys feature dims at their base sizes (the
+    traced shape only) and guesses an unrecorded layout; here an unrecorded one is known only at its trailing features
+    (a negative position)."""
+    layout = x.physical_layout
+    if layout is None and position < 0:
+        layout = x.dims
+    if layout is None or not -len(layout) <= position < len(layout) or not isinstance(index, int):
+        return None
+    entry = layout[position]
+    n = entry.extent if isinstance(entry, Dim) else None
+    if n is None:
+        return None
+    i = index % n
+    return {position % len(layout) - len(layout): (Fraction(i, n), Fraction(i + 1, n))}
 
 
 def _touched(op, n_in: Bound, n_out: Bound) -> Bound | None:
