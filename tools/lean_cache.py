@@ -65,6 +65,7 @@ WORKERS = 64
 RETRIES = 4                 # per request, for transient failures (R2 answers some PUTs with 500 under load)
 BACKOFF = 0.5               # seconds, doubled per retry
 TRANSIENT = (429, 500, 502, 503, 504)
+TOKEN = re.compile(r"[\x21-\x7e]+")      # printable ASCII without spaces: credentials and header values
 REFRESH = timedelta(days=7)         # re-put an identical module object this old, so live ones outlast EXPIRY
 EXPIRY = timedelta(days=30)
 IN_FLIGHT = timedelta(days=1)       # an unreferenced artifact this young may belong to an upload still publishing
@@ -135,6 +136,9 @@ class Store:
             if not self.endpoint.hostname or (self.proxy.netloc and not self.proxy.hostname):
                 raise ValueError("no host")
             self.endpoint.port, self.proxy.port     # a malformed port raises
+        for name in CREDENTIALS:        # a stray newline would put a header value, signature included, in an error
+            if not TOKEN.fullmatch(os.environ[name]):
+                raise CacheError(f"{name} has whitespace or control characters")
         self.bucket = os.environ["R2_BUCKET"]
         self.access, self.secret = os.environ["R2_ACCESS_KEY_ID"], os.environ["R2_SECRET_ACCESS_KEY"]
         self.idle = queue.LifoQueue()
@@ -158,6 +162,8 @@ class Store:
         headers["authorization"] = authorization(method, path, query, headers, payload,
                                                  self.access, self.secret, "auto")
         target = quote(path, safe="/-_.~") + (f"?{urlencode(sorted(query.items()), quote_via=quote)}" if query else "")
+        if not all(TOKEN.fullmatch(value.replace(" ", "!")) for value in headers.values()):
+            raise CacheError(f"{method} {key}: a request header has control characters")
         attempt = 0
         while True:
             try:
@@ -174,8 +180,8 @@ class Store:
                     # (a PUT whose response was lost then fails its condition against our own write: `upload_module`
                     # re-merges over it)
                     continue
-                if attempt == RETRIES:
-                    raise CacheError(f"{method} {key}: {type(error).__name__}") from error
+                if attempt == RETRIES:      # `from None`: a chained error could show the signed headers
+                    raise CacheError(f"{method} {key}: {type(error).__name__}") from None
             else:
                 self.idle.put(conn)
                 if response.status not in TRANSIENT or attempt == RETRIES:
@@ -628,7 +634,9 @@ def cache_artifacts() -> Path:
 def drop_missing(store, key: str, lost: set[str]) -> tuple[int | None, set[str]]:
     """Rewrite the module object without the entries naming a ``lost`` artifact, keeping every other entry, also
     those other writers added meanwhile (conditional, re-merged); (the new size, None if the object is gone; the
-    artifact keys dropped). Each attempt rechecks ``lost`` and drops only what is still absent; none: nothing is put."""
+    artifact keys dropped). Each attempt rechecks ``lost`` and drops only what is still absent; none: nothing is put.
+    An artifact restored between that recheck and the PUT, mapping untouched, still loses its entry: a cache miss,
+    which the next build of that module re-uploads, never a false result."""
     prefix = key.split("/modules/")[0]
     for _ in range(TRIES):
         if (blob := store.get(key)) is None:

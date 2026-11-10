@@ -513,7 +513,8 @@ python tools/lean_cache.py gc                   # delete objects not written for
 Entries are scoped by toolchain, platform and the content of the toolchain's binaries, libraries and headers (native
 objects are only trusted on their own platform). Module mappings are published conditionally (no lost merges); the gc
 (at most once a day) expires mappings after 30 days and artifacts once no mapping names them, and an upload re-puts the
-mappings it reuses once they are 7 days old. Without the `R2_*` variables, or on a store failure, `build` warns, builds
+mappings it reuses once they are 7 days old. The gc may drop an entry whose artifact is restored concurrently: that
+costs a rebuild of the module, which re-uploads it, never a wrong result. Without the `R2_*` variables, or on a store failure, `build` warns, builds
 locally and repeats the warning as its last output. `enableArtifactCache` makes Lake store build outputs in
 `LAKE_CACHE_DIR` (hard-linked into `formal/.lake/build`). `--no-cache` still takes Mathlib from its own cache, whose
 trust is Mathlib's CI.
