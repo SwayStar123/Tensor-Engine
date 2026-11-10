@@ -12,7 +12,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from experiments.dropout_noise import bigram_task, build, measure, mlp_task, slope, train
+from experiments.dropout_noise import bigram_task, build, derive, measure, mlp_task, slope, train
 from tensor_engine import Assumptions, Graph, Mono
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.parameterization import parameterize
@@ -182,7 +182,8 @@ def fitted(xs, runs) -> Mean:
 
 
 def test_null_has_no_noise():
-    _, model = build(dropout_mlp(p=0.0), {"in": 32, "hidden": 64, "out": 10}, {"width": 1.0})
+    graph = dropout_mlp(p=0.0)
+    model = build(graph, *derive(graph), {"in": 32, "hidden": 64, "out": 10}, {"width": 1.0})
     _, probe = mlp_task(8, 0)
     for noise, signal in measure_noise(model, probe).values():
         assert noise == 0 and signal > 0
@@ -209,14 +210,14 @@ def mlp_noise(per, seeds) -> tuple[dict, dict]:
     trained scale is the init scale)."""
     widths = (64, 128, 256, 512)
     graph = dropout_mlp(p=0.2, per=per)
-    d, _ = build(graph, {"in": 32, "hidden": 64, "out": 10}, {"width": 1.0})
+    d, rules = derive(graph)
     at_init = [n for n in MLP_NAMES if d.trained(n) == d.forward[n]]
     assert at_init == ["W_h1", "h1", "drop1"]
     runs = {"init": [], "trained": []}
     for seed in seeds:
         per_w = {"init": [], "trained": []}
         for w in widths:
-            _, model = build(graph, {"in": 32, "hidden": 64, "out": 10}, {"width": w / 64}, seed=seed)
+            model = build(graph, d, rules, {"in": 32, "hidden": 64, "out": 10}, {"width": w / 64}, seed=seed)
             batches, probe = mlp_task(64, seed)
             per_w["init"].append(measure(model, probe, MLP_NAMES, 4))
             train(model, batches, 30)
@@ -254,15 +255,14 @@ def stack_noise(alpha, seeds) -> tuple[dict, float]:
     steps, and the engine's exponent L^(1/2 - alpha)."""
     depths, base = (2, 4, 8, 16), {"vocab": 64, "d": 64, "ff": 256}
     graph = dropout_stack(alpha, p=0.2)
-    d, _ = build(graph, base, {"depth": 1.0, "width": 1.0}, {"stream": 2}, independent=("depth",))
+    d, rules = derive(graph, independent=("depth",))
     expected = float(d.noise_ratio()["res"].get("depth"))
     assert expected == float(HALF - alpha)
     runs = {"init": [], "trained": []}
     for seed in seeds:
         per_l = {"init": [], "trained": []}
         for L in depths:
-            _, model = build(graph, base, {"depth": L / 2, "width": 1.0}, {"stream": 2}, independent=("depth",),
-                             seed=seed)
+            model = build(graph, d, rules, base, {"depth": L / 2, "width": 1.0}, {"stream": 2}, seed=seed)
             batches, probe = bigram_task(16, 8, seed, probe=128)
             per_l["init"].append(measure(model, probe, ["res"], 4)["res"][2:])      # the last layer: the final stream
             train(model, batches, 10)
@@ -574,7 +574,7 @@ def test_engine_derives_the_attention_probability_rule_from_the_primitive_rules(
     output and everything downstream; a per-example mask on the probabilities too (its noise is the signal's)."""
     from tensor_engine.model_zoo.models import dropout_attention
     d = derive_for(dropout_attention(), ADAM)
-    assert d.issues == []
+    assert [issue.split(":")[0] for issue in d.issues] == ["attn"]       # q, k, v of one token input (findings)
     assert d.noise["probs_drop"] == Mono.of(seq=-1) and d.noise["attn"] == Mono.of(seq=-HALF)
     got = ratios(d, "seq")
     assert got["probs_drop"] == 0 and got["attn"] == got["res"] == -HALF

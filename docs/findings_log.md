@@ -28,6 +28,43 @@ route's forward sum and flip, LayerNorm's mean accumulation), and the LayerNorm 
 batch statistics anyway. Vanishing Z-dot stays at 26: every remaining use reads a tied, depth-tied or pretrained
 weight. Symmetry must hold entry by entry along a growing axis: a flip reaching an activation through a scalar (s = w·x
 gating a nonnegative h) leaves the width average conditional on s, which the pairing bound does not cover.
+## 2026-11-10 — Step-one attainment is tr(A B_x) > 0, not a nonzero gradient; the rank window is non-strict
+
+P40 (task 114b). Step-one entry attainment is tr(A B_x) > 0, strictly between spectral (m^T A m > 0) and Frobenius
+(tr(A B) > 0); a nonzero gradient on a training input can have zero share, and the shipped Adam step's response is then
+exactly 0 (`entry_attainment_criterion`, finite form; `tests/test_claims_step_share.py`). `solve.unattained_gradients`
+is Frobenius-level only, so `attained step magnitude` stays stated. Muon's rank window: `rank_window` (non-strict,
+balanced spectrum), `rank_fraction_spread`, `damping_floor_limit`.
+
+## 2026-11-10 — The sign update's coherence is its actual response; tested-use noncancellation held on no draw-by-draw reading
+
+P41 (task 114b). `TESTED_USE_NONCANCELLATION` claimed a fixed fraction on every draw: independent Rademacher inputs at
+c = 0, n = 2 cancel with probability 1/2. It now holds in root second moment and with fixed probability under the
+hypotheses its statement names. Covariance P_eff misreads activated coordinates (tanh, ReLU, exact GELU) by any factor
+and in sign; the governing quantity is the response mu, E y^2 = n + n(n-1) mu^2. `positions_stein`, the probes and
+`declared_positions` said otherwise; corrected. The rule's exponent is unchanged. Lean area SignStein;
+`tests/test_sign_response.py`.
+## 2026-11-10 — Structure alone certifies no refutation of boundary avoidance
+
+#177 tried to state boundary avoidance refuted on a vanishing-margin ray with N - k >= 2, no selection bias and the
+route its ranking's only mover. Two Codex reviews found graphs meeting every guard whose cutoff stays uncontested: an
+auxiliary loss on the scores (gap >= 4.7 eta), fixed member values on sigmoid scores (gap >= eta/4 for every initial
+selection), a `feature_softmax` denominator (the selection flips after one step), and a loss on the pre-bias logits
+behind a trained bias. So boundary avoidance stays stated on every route, with task 95's tie (slopes -0.46 / -0.50 vs
+-1/2) as evidence on p25's model only; `tests/test_routing.py` executes each counterexample. Also p25's items:
+ROUTE_MARGIN's beta = 1 is an init reading; RESONANT_BASE_CONSTANTS states lr lambda = 1, G4A's resonant contrast and
+the stream collapse (not refused). The exact-copy ranking refusal is `Onset.copied` (#150).
+
+## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
+
+fdfe0a445 recorded attend's (probabilities, values) meeting across positions through one input's Gram as a dependent
+pair, so `GraphModel.unpredicted` refused every attention block over raw ids in the unit gauge and in the predicted-RMS
+check (execution golden: attn_unit, 103 lines; grid: attn_plain / attn_scaled / attn_norm_unit; corpus: 0 of 30 ops).
+attend's and pool's init moment already carries it: E|o|^2 = |v|^2 ((1 - rho) E sum p^2 + rho E m^2), rho the values'
+position correlation (ids: 1/vocab). Unit constant at width x2/x4, 400 seeds: executed 0.9956 +- 0.0024 / 0.9994 +-
+0.0015 against 1; without the rho term 0.9817 (12 SE off). `Dependence.across_moment` (attend, pool) exempts a meeting
+only across positions; the delta rule's moment reads it as 0 and still refuses; first-step constants still refuse
+(`tests/test_attention_block_grid.py`).
 
 ## 2026-11-07 — A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a score t on spline optima can test the wrong well
 
@@ -117,6 +154,94 @@ fails to exist: ReLU kinks are crossed along the interpolation.
 `NORMALIZED_STREAM_TRANSPORT` now says both, and `Residual.issues` reports a branch not ended by a norm with ε > 0.
 p27's discharge conditions (α = ½ at fixed n: C³ activations, ε_b > 0; α = 1 jointly: Lipschitz activations, ε_b > 0)
 stay unverified (`normalized_stream.md`).
+
+## 2026-11-08 — A coherent attention read is an upper bound where its logits shrink
+
+The across read o ~ v needs Θ(1) logits: o ~ max(T^-½, sd(z)·rank^-½) v. Dense fixed-feature input, 2 features, derived
+μP score multiplier (scores n^-½), seq ~ width (T = 64..1024), 12 seeds: o / W_v −0.37 ± 0.02 (law −½, read 0), values
+of their own −0.50 ± 0.04 (engine −½); along seq at a fixed width it stays flat. So attend and pool declare their logits
+(`Dependence.logits`, `Primitive.logits`: a softmax's input, kept through dropout and value-preserving ops) and the
+derivation reports an issue on every ray where the logits' derived exponent is negative while the count grows
+(`exponents.vanishes_where_grows`), whatever the input kind. No golden line changes. The Lean rule model now declares
+attend's coherent average (`Attn.assumptions`) and its `Attn.vals` / `AttnHd.vals` read attn, merge and W_o at 1.
+
+## 2026-11-08 — Attention over one input's maps reads its values' scale; an issue through ids
+
+attend declares `Dependence.across` (probabilities, values), as pool and the delta rule: weights and values reading one
+graph input are read coherent (o ~ v). Golden: only `attention_block` changes (no other grid graph averages over a
+growing count). Measured through `validate.measure` (GraphModel + EngineOptimizer), slope of attn / W_v, 6 seeds:
+
+| ray, data | shared input | own-input values | engine (new / old) |
+|---|---|---|---|
+| seq, dense 2 features, d = 16 (8 seeds) | flat (gate passes) | T^-½ (gate passes) | 0 / −½ |
+| seq, 4096 ids, d = 16, T = 256..4096 | −0.076 ± 0.004 | −0.38 ± 0.02 | 0 / −½ |
+| seq, 4096 ids, d = 32, T = 64..1024 | −0.22 ± 0.003 | −0.37 ± 0.01 | 0 / −½ |
+| seq, 16 ids, d = 32, T = 64..1024 | −0.07 ± 0.007 | −0.15 ± 0.02 (ids repeat) | 0 / −½ |
+| seq ~ d, 4096 ids, T = 64..1024 | −0.39 ± 0.02 | −0.36 ± 0.01 | 0 / −½ |
+| seq ~ d, 16 ids | −0.08 ± 0.02 | −0.15 ± 0.03 | 0 / −½ |
+| width, T = 256 | −0.06 / −0.02 | 0.00 | 0 / 0 |
+| seq, seq^½ ids (β = ½ data), d = 64, 4 seeds | −0.21 ± 0.01 | — | 0 / −¼ |
+
+Theory: o²/v² ≈ wᵀCw + var(z)·wᵀ(C̃∘C)w. Over ids C∘C = C, their own mean (T^-β), so past it the floor is the maps'
+random overlap var(z)/d: Θ(1) along seq at a fixed width once T^-β < var(z)/d, shrinking where d grows with T. Kept:
+the seq ray (asymptotically) and dense fixed-feature inputs. Not kept (issue from structure: an across meeting through
+lookup inputs only, unless value_independence is 0 with repeating ids; strict xfails): joint rays seq ~ d and below the
+crossover, including the β = ½ coefficients (W_v init now seq^-¼, measured attn −0.46 against −¼). The fix needs the
+scores' scale and the Gram's width part: P36 (#143). Consequences in the golden: forward attn / merge / W_o (and
+attn_scale) seq^-½ → 1; at init gradients W_o's lr / eps / wd lose seq^±½; attn_norm's eps crossover note goes; under β = ½
+W_v's init / multiplier take seq^-¼ (lr seq^¼). Outside the golden: init moments and first-step constants of such
+attentions now refuse (correlated operands), so tests of other properties use values of their own input; the Lean rule
+model's `Attn.vals` (attn seq^-½) is stale (strict xfail; its theorems grow width only).
+
+## 2026-11-07 — Attention's read of one input keeps a score-scale floor; pool's is coherent
+
+Theory (checked numerically to a few %, n = 64 / 256, T = 64..4096, 3 seeds): with q, k, v maps of one input, at
+small scores o = v̄ + Σ_s w_s (z_s − z̄) v_s + O(z²), w = 1/T. Over the maps E[o²]/E[v²] = wᵀCw + var(z) wᵀ(C̃∘C)w
+(C the input's Gram across positions; the cross term is odd in W_k): the mean part is value_independence's, the
+bilinear part is the delta rule's (C∘C) meeting (p26 Thm 9) at the scores' variance, ≥ var(z)/r over rank r. So
+o ~ max(T^-½, sd(z)·r^-½) v; for Gaussian inputs o → Cov(z, v) at any score scale (Stein). At μP init sd(z) ~ n^-½.
+- attend: the engine reads T^-½ through a norm (lineage drops the input), coherent (Θ(1)) without one. T^-½ is an
+  unreported under-estimate along seq at a fixed width (executed +0.00, T = 64..1024, d = 16, 2 features; W_o's init
+  seq^{β/2} correction rests on it), exact along seq ~ d; Θ(1) is exact on the seq and width rays, an over-estimate
+  (stable side) along seq ~ d; the crossover is T ≍ n·r, large for token inputs of high effective rank.
+  `Dependence.across` would read Θ(1) for every pre-norm LM (behaviour golden and `test_sequence` muS results flip), so it is not
+  declared: the rule needs the scores' scale (strict xfail `test_attention_over_maps_of_one_normed_input_keeps_a_score_scale_floor`; P36 (#143)); superseded 2026-11-08.
+- pool: the logits are an input of Θ(1) scale, so Cov(z, v) is Θ(1): `across` declared, read coherent (executed
+  −0.04 ± 0.01 along the block, was read −½; own values −0.51).
+- position_reduce: a growing count admits no trainable map up or downstream, so no C∘C meeting can be built; but
+  relu(x) of the data has mean Θ(1) (executed −0.01) where INDEPENDENT_POSITIONS reads T^-½ (strict xfail).
+
+## 2026-11-07 — A delta rule's keys and values of one input meet across positions; a self-query's own score is aligned
+
+Closes the delta-rule part of the 2026-11-03 entry's open item ("lineage drops the input"); gpt-6-pro p26 Theorems 7
+and 9, checked here (claims.DELTA_RULE_SHARED_PROJECTION, DELTA_RULE_SELF_READ, proved in Lean; the Gaussian
+factorisation is cited, not proved).
+- Keys and values mapped independently from one stream give the state's second moment w^T (C∘C) w over the positions'
+  Gram C, between (Σw)²/r (C of rank r) and (Σw)². The scan read the memory sum CLT whenever a growing contraction
+  dropped the input's lineage. Over a fixed-size input r is fixed, so the sum is coherent: `Dependence.across` records
+  the meeting through the graph inputs both operands read, and the read is now seq n^-½ (was seq^½ n^-½). Measured at
+  seq ~ n over 4 input features, 13 seeds: o/W_v slope +0.43 ± 0.02 (engine ½; was 0); own-input values −0.07 ± 0.04
+  (engine 0). Through inputs whose features grow, C is the data law's: an issue, read coherent (an upper bound).
+  Reads through a zero-init map count nothing at init. Through a nonlinear map the rank is not bounded by the input:
+  the coherent reading rests on a stated kernel assumption, E[K(x_s, x_r)²] = Θ(1) (GRAM_ACROSS_POSITIONS).
+- p26's "truth" max(T^½, T d^-½) assumed i.i.d. inputs on the growing-d sphere. Over a fixed-size input the read grows
+  like T, q is k included: k_t · k_s → C_ts by the LLN, so its aligned key sum on every position is right there
+  (q is k, seq = n = 64..1024, 16 features: o/v slope 0.67 → 0.98; the triage's Θ(1) holds on the growing-d sphere
+  only). It is an upper bound only when every input the keys read grows (stated in UNCORRELATED_SCORES).
+- q is k: the own position's score is |k|², aligned (exactly kᵀS_t = (1 − eθ) kᵀ D S_(t−1) + θ v_t, θ = β‖k‖²). The
+  backward read the key sum at the gradient's coherence, so the value and write-strength gradients at init were dk^-½
+  low. Now it is aligned, as in the forward: W_v/o slope −0.04 ± 0.01 (engine 0; was −½), own query −0.51 ± 0.03
+  (engine −½); β/o +0.42 ± 0.02 (engine ½; was 0), own query −0.05 ± 0.04 (engine 0).
+  The triage's "erasing key path n^-½ lower" is that value gradient: the key gradient's exponent is the
+  independent-query one (measured).
+- θ ≡ 1 (erasure, no β, a gainless L2 key, q is k) gives o_t = v_t and a zero key gradient: stated in
+  WRITE_ERASURE_NONCANCELLATION and reported as an issue (`Primitive.unit_l2_over` certifies the unit key).
+- Attention has the analogue: o/v along T at n = 64, keys and values of a 4-feature input, μP scores. Slopes over
+  T = 1024..4096 were −0.04/−0.12/−0.10, against −0.48/−0.48/−0.23 with own values (engine −½). Score fluctuations
+  correlated through C give o ~ max(T^-½, n^-½) (next entry).
+- `contract` sums over a feature suffix, not positions, so Kᵀ V over seq is not buildable with it. A position mean of
+  per-position k vᵀ products (`position_reduce`) would meet the same way; it reads positions as orthogonal under the
+  stated INDEPENDENT_POSITIONS (buildability not checked; open).
 
 ## 2026-11-08 — A write repeated in every block adds coherently; its mean-zero rest does not
 
@@ -1432,12 +1557,12 @@ tests):
   L^0); untied slope −0.34 (engine L^-½; the layer average is shallower, as before).
 The CLT part fades as the count grows (E[o²] = a n + b n²): the delta rule's slope is −0.18 off the engine's over
 T = 8..128 at 16 features, −0.08 over T = 32..512 at 4.
-Open (todo): over a growing d of distinct inputs, or a fixed-size input behind a growing map, lineage drops the
-input (each entry's dependence is O(n^-½)) though the conditional cross moment is relatively n^-½ (distinct inputs:
-T / d against (T / d)^½) or Θ(1) (a rank-r input: the delta rule executes 89 / 341 / 1112 at T = 16 / 64 / 256 against
-the engine's T^½). A rule needs the meeting's relative size through growing maps (the shared source's rank):
-max(n^-½, T^-½) for a normalised average. Until then the user can list such an average in `coherent_averages` (the
-upper bound).
+Open (todo; the delta rule's part closed 2026-11-07): over a growing d of distinct inputs, or a fixed-size input behind
+a growing map, lineage drops the input (each entry's dependence is O(n^-½)) though the conditional cross moment is
+relatively n^-½ (distinct inputs: T / d against (T / d)^½) or Θ(1) (a rank-r input: the delta rule executes 89 / 341 /
+1112 at T = 16 / 64 / 256 against the engine's T^½). A rule needs the meeting's relative size through growing maps (the
+shared source's rank): max(n^-½, T^-½) for a normalised average. Until then the user can list such an average in
+`coherent_averages` (the upper bound).
 
 ## 2026-11-02 — Depth-tied hyper-residual writes are one vector: their depth sum is L
 

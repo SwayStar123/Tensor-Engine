@@ -4,7 +4,8 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
 `docs/todo.md`. A snapshot: check it against `gh pr list` and `git log origin/master`.
 
 ## Open PRs and running leads
-- #145 merged (52f068027). #147 (task 95) in a fix round: detached-query delta-rule gradient (review r5); then
+- #159 merged (b18d9486f, Lean build cache on R2: full build 70 -> 4 min); #184 (incremental checker) next. #177 merged
+  (f89ee3757). #156 merged (ca9f894e6, fast tier 28-37 % faster). #145 merged (52f068027). #147 (task 95) in a fix round: detached-query delta-rule gradient (review r5); then
   task 105 (p36) and #143 (prompts). #159 (task 109, Lean cache) in its self-check; #155-#158 (tasks 110, 106) to review.
 - Task 102 (master defects: DeepSeek replicas, solve NameError, 80-min test_damping_regime, final-norm stack, coord SP
   arm), task 103 (fast tier under 20 min), task 104 (exact gates p37 / p38): cloud, running.
@@ -14,6 +15,20 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
   cl-audit-specs, never merge): moved to cloud Claude leads after the PC froze from RAM at ~19:45 on 2026-11-09.
   Local agents now write code only; tests and builds run in the cloud, under a shared 24 GB cap (CLAUDE.md "Agents").
 - Task 109 (Lean cache on R2, incremental checks, lean-beam trial): cloud, running in the `tensor-engine` environment.
+- Fable 5.2 analysis done (cl-assume-ideas ideas/fable_analysis.md): honest drop ~3-5 per model. Tasks 117 (solver
+  certificates) and 118 (entailment, descriptor betas) running; P39 chronology after #179 / #189 merge (P51 depth theorem).
+- #184 (incremental checker) closed by owner decision after seven review rounds; task 116 splits the largest Lean files
+  instead. #159 (cache) merged.
+- After #174 merges: task 115, exact limits of geometrically converging stream sweeps (fixpoint.py), so
+  test_damping_regime's DeepSeek case (9279 s since #174 removed an unsound early stop) settles instead of running 200 sweeps.
+- Task 114e (P48 certificates, c0d8f7ce) and 114f (P49, 47dbe8f1): cloud, running. When 114e reports, dispatch a Fable
+  codebase analysis of the best ways to reduce assumptions (user request 2026-11-10), with 114e's findings as input.
+- Task 114a-d (act on P39-P47, reconciled gpt-6-pro vs Codex on origin/pro-answers): four cloud leads, running.
+  Task 106 re-dispatched (932988c4) after its 23 h session died; task 95 stops after #177; task 105 starts fresh.
+  TP calculator gaps: seven local Codex writers on cl-tp-g1..g7 (code only), then one cloud lead to test / PR.
+- Tasks 112 (dominance-aware attainment) and 113 (dependence / symmetry analysis): cloud, running; analyses on
+  cl-assume-ideas (never merge). Task 110's stack #155 -> #167 -> #164 -> #168 -> #169 in its self-check; prompts #166 (P39-P47).
+- #147 and #143 merged. Task 106's seven PRs (#157, #158, #160, #162, #163, #165, #173) in their self-check.
 - Task 111 (test-result cache, on cl-fast-tier): cloud, running. Task 103's #156 is in its self-check.
 - Task 110 (fewer assumptions): cloud, running; hard proofs go to a later local Codex batch or gpt-6-pro.
 - Later: audit group 9 and F-1 (cl-audit-frontend-f1, 33 checks to recalibrate); TP reference gaps (score_bias, scan,

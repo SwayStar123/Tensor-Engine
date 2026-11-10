@@ -257,11 +257,12 @@ def rule_keys(ops) -> dict:
     keys, resolved, symbolic, table = {}, {}, attainment.Symbolic(), attainment.attains_table()
     for op, graph in ops:
         if id(graph) not in resolved:
-            with memoized({}):      # one provenance sweep per graph
-                resolved[id(graph)] = [resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS]
-        assumptions = list(resolved[id(graph)])
+            with memoized({}):      # one provenance sweep per graph (kept alive for its id)
+                resolved[id(graph)] = graph, [resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS]
+        assumptions = list(resolved[id(graph)][1])
         if op.kind in ("linear", "mix"):
             assumptions.append(resolve_assumptions(graph, Assumptions(init_coherent=(op.output,))))
+        calls = set()                                   # variants that collapse to one call run once
         for a in assumptions:
             for params in _param_variants(op):
                 for direction, channel, sign, present in _calls(op):
@@ -271,6 +272,10 @@ def rule_keys(ops) -> dict:
                         p = rules.ParamScales(p.sigma, None, p.grown)
                     noisy = channel in rules.NOISE_CHANNELS
                     a_call = rules.noise_assumptions(a, rules.Channel(channel)) if noisy else a
+                    call = (direction, channel, sign, present, a_call, p)
+                    if call in calls:
+                        continue
+                    calls.add(call)
                     for found in _deviation_variants(symbolic, op, direction, channel, a_call, p, present, sign):
                         for f in found:
                             factors = [tuple(attainment.Key(op.kind, direction, source, index, f.role)

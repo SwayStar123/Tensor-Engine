@@ -5,6 +5,24 @@
   fixed-member bracket now needs a positive score floor): 6806 → 6698 stated, 34.90 → 34.35 per model. Atoms, parity and
   slice signs checked bitwise on 14 executed graphs, odd slots on every primitive's tapes; the alike flag only through
   its energy spread at two widths (4 graphs), not as an exchangeability test.
+- **P40 / P41 acted on (task 114b, 2026-11-10).** `tested-use noncancellation`'s universal reading was false
+  (Pr(y=0)=1/2): restated as the root second moment and a fixed probability under named hypotheses. Covariance P_eff
+  is a sign update's only for Gaussian coordinates (tanh, ReLU, GELU err both ways and in sign). Attainment,
+  damping-floor and rank-window texts sharpened. Lean areas StepShare (5) and SignStein (8), cited as special cases.
+- **Lean build cache on R2 (task 109, 2026-11-09).** `tools/lean_cache.py build` shares Lake's
+  artifact cache module by module through a private bucket (signing proxy for `lake cache get`, SigV4 uploads, 30-day
+  gc); the git-branch store is gone. Fresh VM to full build 4181 s -> 248-333 s, to a one-leaf check 689 s -> 79 s.
+- **Fast tier −28 to −37 % (task 103, 2026-11-10: 39:05 -> 24:44, 51:58 -> 36:48 on a slower host).** Two process-wide
+  leaks: fx's autowrap marks made every recompile register its globals in fx's patch table, so each later trace
+  patched them all (a trace after `test_routing` cost 4x; `frontend._unregistered`), and experiments' `main` left
+  torch at 2 threads (conftest restores each test's count). After each module, survivors are frozen out of GC. Engine:
+  step results reused across restarted share iterations, one rule memo scope per `derive_for`, `onset.orders`' shared
+  start, frontend graph-check and trace overhead; tools: test_select / claim_readers parse once per file; verdicts'
+  scipy.special power; per-class file times for the scheduler; within-file repeated derivations shared. DeepSeek V4
+  replica mhc cases (Adam, dual, hyperp) to slow: `test_mhc_depth` traces V4's own mHC block (fused gate and mixing
+  projection, MLP body) under every frontier optimizer; the replica's attention and MoE bodies stay covered fast by
+  the Muon case only. Exact-LP layer, atlas affine sums, release-gate statistics (cached t quantiles, `argmin_reach`
+  reuse, a BVLS bound screen) with identical results. Derivation golden byte-identical.
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
   `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: exact bounds on the drift of the spline argmins
@@ -15,6 +33,13 @@
   a torch.nn module is a leaf only with a module rule; stacks paired by block structure wherever they sit; a parameter
   tensor is one engine parameter however often read; expand copy axes from axis provenance (GQA with n_kv == n_rep,
   MQA); unsupported constructs raise FrontendError; encoding constants; multiplier markers free along depth (UD5).
+- **Attention over one input's maps reads its values' scale (2026-11-08).** attend declares `Dependence.across`
+  (probabilities, values); through ids only an issue (an upper bound on joint rays and below the crossover).
+- **Shared-input averages beyond the delta rule (2026-11-07).** pool's values and logits of one input read coherent
+  (`Dependence.across`); attention's score-scale floor and position_reduce's nonnegative means are strict xfails (P36 (#143)).
+- **Delta rule: shared-input memory sum and self-query score (p26, 2026-11-07).** Keys and values of one graph input
+  meet across positions (`Dependence.across`): read coherent, an issue through growing inputs only; q is k reads its own
+  score aligned in the backward. claims.DELTA_RULE_SHARED_PROJECTION / _SELF_READ, proved.
 - **Repeated writes accumulate coherently (task 101, 2026-11-08).** A stream write splits into its part identical in
   every block (`roles._block_means`: computed outside the block or from nothing differing, carried by exact linear own
   rules) and a rest shown mean zero by a block-local sign-symmetric draw; the first is read as one vector (L), the rest

@@ -82,7 +82,8 @@ from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARA
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
-                        freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping, without_axes)
+                        freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping,
+                        vanishes_where_grows, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
 from .exponents import normal as normal_scale
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
@@ -96,10 +97,10 @@ from .param_geometry import ParamGeometry, param_geometry, use_norm
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
-from .parametric_verify import atlas_envelope, verify_atlas
+from .parametric_verify import atlas_envelope
 from .provenance import (COHERENT_AVERAGE, averages, backward_regimes, broadcast_parameter_means, coherent_averages,
-                         copy_common, damp_propagation, derive_propagation, extrapolate_propagation, init_coherence,
-                         stated_for, along_axis)
+                         copy_common, correlated_operands, damp_propagation, derive_propagation,
+                         extrapolate_propagation, init_coherence, stated_for, along_axis)
 from .rules import Assumptions, Channel, ParamScales
 
 STREAM_OPS = primitives.stream_kinds()       # ("stream", "residual"): the kinds with a `Primitive.stream_role`
@@ -932,9 +933,8 @@ def _imposed_ancestors(graph: Graph) -> set[Tensor]:
 def _unattained_inputs(graph: Graph, op, used) -> frozenset[int]:
     """The inputs of ``op`` resting on an unattained claim among ``used``, where it fails (`Primitive.unattained_inputs`)."""
     found: set[int] = set()
-    for claim in dict.fromkeys(used):
-        if claim.unattained:
-            found |= primitives.of(op).unattained_inputs(op, claim, graph)
+    for claim in dict.fromkeys(claim for claim in used if claim.unattained):    # (a claim's hash reads all its terms)
+        found |= primitives.of(op).unattained_inputs(op, claim, graph)
     return frozenset(found)
 
 
@@ -2042,7 +2042,7 @@ def _row_forms(rows, index: dict[Var, int], weights) -> list[tuple]:
 
 def _exact_rows(rows, index: dict[Var, int], weights) -> list:
     """The exact rows (index -> coefficient, bound) of ``rows`` (expr <= 0) along ``weights``, shared as `_row_forms`."""
-    return [(exact, bound) for exact, bound, *_ in _row_forms(rows, index, weights)]
+    return [(exact, bound) for exact, bound, _, _ in _row_forms(rows, index, weights)]
 
 
 def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, evaluator=None):
@@ -2334,7 +2334,7 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     index = {v: i for i, v in enumerate(variables)}
     forms = _row_forms([expr for expr, _ in rows], index, weights)
-    exact_rows = [(exact, bound) for exact, bound, *_ in forms]
+    exact_rows = [(exact, bound) for exact, bound, _, _ in forms]
     requested_pins = {index[v]: value for v, value in pinned.items() if v in index}
     memo = _solve_memo.get()
     infeasible = None if memo is None else ("infeasible", *_memo_key(rows, variables, order, axis, pinned, ()))
@@ -2355,7 +2355,7 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
             lower[index[v]] = upper[index[v]] = float(value)
     lp.col_cost_, lp.col_lower_, lp.col_upper_ = np.zeros(len(variables)), lower, upper
     lp.row_lower_ = np.full(len(rows), -inf)
-    lp.row_upper_ = np.array([bound for *_, bound in forms])
+    lp.row_upper_ = np.array([bound for _, _, _, bound in forms])
     lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
     lp.a_matrix_.start_, lp.a_matrix_.index_, lp.a_matrix_.value_ = A.indptr, A.indices, A.data
     model = highspy.Highs()
@@ -2466,7 +2466,9 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
         transform selected from parameter geometry; no role or name selects a rule.
     """
     from .provenance import memoized     # cycle: provenance imports solve
-    with memoized(dict(init or {})):     # the parameters' stated conditions read the derivation's zero set
+    # the parameters' stated conditions read the derivation's zero set; one rule memo serves the derivation and the
+    # readings of it after (`onset.orders`' recurrence repeats its rule calls)
+    with memoized(dict(init or {})), rule_memo.scope():
         return _derive_for(graph, optimizer, assumptions, init_independent_of, init)
 
 
@@ -3910,9 +3912,6 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                 if not floated:
                     raise
                 return None, str(error)
-            problems = verify_atlas(family, atlas)
-            if problems:
-                raise CertificateValidationError("parametric atlas: " + "; ".join(problems))
             try:
                 with _memoised_feasibility():       # the variables' envelopes ask the same region questions
                     rendered = {v: atlas_envelope(family, atlas, index[v]) for v in candidates}
@@ -4377,6 +4376,8 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
         return final(assumptions)
 
     assumed = {}        # id(shares) -> (shares, the assumptions with them): one object per shares (`rule_memo` keys on it)
+    stepped = {}        # (step, the shares' exact key) -> (its result, implied shares): a restarted iteration revisits them
+    unread = {}         # final -> a copy of its result at the default shares before `implied` (which can append notes)
 
     def iterate(step, shares):
         """(the derivation at the fixed point, None), or (the last derivation, why the shares are not derived)."""
@@ -4385,10 +4386,15 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
         def evaluate(current):
             if current not in evaluations:
-                if id(current) not in assumed:
-                    assumed[id(current)] = (current, replace(assumptions, propagation=current))
-                result = step(assumed[id(current)][1])
-                evaluations[current] = (result, implied(result) if result.settled else None)
+                key = step, tuple((use, exact_key(share)) for use, share in current.shares), exact_key(current.default)
+                if key not in stepped:
+                    if id(current) not in assumed:
+                        assumed[id(current)] = (current, replace(assumptions, propagation=current))
+                    result = step(assumed[id(current)][1])
+                    if step is final and key[1:] == ((), ONE):           # the final step at the default shares, exactly
+                        unread[step] = _own_copy(result)
+                    stepped[key] = (result, implied(result) if result.settled else None)
+                evaluations[current] = stepped[key]
             return evaluations[current]
 
         for _ in range(MAX_FIXED_POINT_ITERATIONS):
@@ -4435,7 +4441,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     if why is None:
         return derivation
     if derivation is None or derivation.assumptions.propagation != Propagation():
-        derivation = final(replace(assumptions, propagation=Propagation()))
+        derivation = unread.pop(final) if final in unread else final(replace(assumptions, propagation=Propagation()))
     derivation.issues.append(f"{UNSETTLED_SHARES}{why}: read as the whole change built (the operator-norm bound)")
     return derivation
 
@@ -4784,6 +4790,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
                    if (means := _write_means(graph, op, fwd, OwnExponents(scales, ctx))) is not None}
     ctx.issues.extend(own_issues.values())
     ctx.issues.extend(issue for op in graph.ops for issue in primitives.of(op).issues(op))
+    ctx.issues.extend(_across_issues(graph, fwd, assumptions))
 
     acts = _activations(assumptions, fwd, change)
     symmetry = _copy_symmetry(graph, ctx, fwd, scales, assumptions)
@@ -5068,7 +5075,6 @@ def _grown_starts_off(streams: tuple[str, ...]) -> Stated:
 def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) -> tuple:
     """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
     order, then those the ops reading correlated operands as independent rest on (`provenance.correlated_operands`)."""
-    from .provenance import correlated_operands     # cycle: provenance imports solve
     copied = (copies.COPY_DEVIATION,) if copies.flows(graph) else ()
     facts = measurable.analyse(graph)
     stated = [*graph.stated, *copied, *(s for op in graph.ops for s in measurable.stated(op, facts, assumptions)),
@@ -5418,6 +5424,39 @@ def _scale_free(op: Op) -> set[int]:
     its stated eps dominance, which its own eps crossover covers), so its forward scale reads none of theirs."""
     r = primitives.of(op).rescaling(op)
     return {i for i in range(len(op.inputs)) if r.degrees.get(i, 0) == 0 and not any(t.get(i) for t in r.ties)}
+
+
+def _across_issues(graph: Graph, fwd: dict, assumptions: Assumptions) -> list[str]:
+    """The coherent `Dependence.across` reads left an upper bound: by their inputs' Gram (`Correlated.issue`), else by
+    their weights' logits shrinking on a ray where the count grows (the score-value covariance then falls with them, o ~
+    max(count^-beta/2, sd(logits) r^-1/2) v over an input of rank r, the first the values' common part at
+    value_independence beta, findings 2026-11-08): at beta 0 that part is the values' scale, and the read holds."""
+    issues, beta = [], Beta(assumptions.value_independence)
+    for c in correlated_operands(graph)[0]:
+        if c.issue and not (c.repeated_ids and beta == "0"):
+            issues.append(c.issue + _eps_uncertified(graph, fwd, c.op))
+        elif beta != "0" and c.logits is not None and (
+                ray := vanishes_where_grows(fwd[graph.tensors[c.logits]], c.count)):
+            with message():
+                issues.append(f"{c.op}: {c.kind} reads its operands coherent across its growing count, attained at "
+                              f"Theta(1) logits; its weights' logits {c.logits} ({fwd[graph.tensors[c.logits]]}) "
+                              f"shrink on the ray {ray_label(ray)}, where the read falls to max(count^-{beta.fraction / 2}"
+                              f" (the values' common part at value_independence {beta}), sd(logits) rank^-1/2) of the "
+                              "values': an upper bound there" + _eps_uncertified(graph, fwd, c.op))
+    return issues
+
+
+def _eps_uncertified(graph: Graph, fwd: dict, name: str) -> str:
+    """The ops downstream of ``name`` adding a fixed eps (`Primitive.eps_moment`), whose eps crossovers read its
+    coherent scale: where the read falls below it, their eps dominance is not certified."""
+    reached, eps = {name}, []
+    for op in graph.ops:
+        if any(t.name in reached for t in op.inputs):
+            reached.add(op.output.name)
+            if primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs]) is not None:
+                eps.append(op.output.name)
+    return (f"; the eps dominance of {', '.join(eps)} downstream (`{NORM_EPS_DOMINANCE.name}`), its crossovers read "
+            "at that bound, is not certified where the read falls below it") if eps else ""
 
 
 def reads_own_row(op: Op, a: Assumptions) -> bool:

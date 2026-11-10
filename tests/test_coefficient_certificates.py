@@ -535,19 +535,40 @@ def test_value_projection_update_reads_the_attended_input():
     assert "per row of the probabilities (rank up to the rows)" in next(t for t in muon_targets if t.target == "mu[W_v]").reason
 
 
-def _attention_graph(probabilities):
-    """One attention block whose weights are ``probabilities(graph, scores)``."""
+def _attention_graph(probabilities, own_values=True):
+    """One attention block whose weights are ``probabilities(graph, scores)``, over values of tokens of their own
+    (``own_values``; else maps of one input meet across the keys, which attend's init moment carries through the
+    values' position correlation, `Dependence.across_moment`)."""
     from tensor_engine import Graph, Mono
 
     g = Graph(seq=Mono.of(seq=1))
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
-    q, k, v = (g.linear(h, (heads, head_dim), name) for name in ("W_q", "W_k", "W_v"))
+    q, k = (g.linear(h, (heads, head_dim), name) for name in ("W_q", "W_k"))
+    values = g.linear(g.input("value_tokens", vocab), d, "value_embed") if own_values else h
+    v = g.linear(values, (heads, head_dim), "W_v")
     scores = g.contract(q, k, over=head_dim, name="scores")
     out = g.reshape(g.attend(probabilities(g, scores), v, "attn"), (d,), "merge")
     g.loss(g.linear(out, vocab, "unembed"))
     return g
+
+
+def test_attention_moments_read_values_of_the_queries_tokens():
+    """The switch `_attention_graph` makes: values of the queries' and keys' tokens meet them across the keys through
+    the tokens' Gram, which attend's init moment carries through the values' position correlation
+    (`Dependence.across_moment`): under the score rows' law (`softmax.SCORE_ROWS`) it predicts as for tokens of their
+    own."""
+    from tensor_engine import ADAM, derive_for
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    def model(own_values):
+        graph = _attention_graph(lambda g, scores: g.softmax(scores, "probs"), own_values)
+        d = derive_for(graph, ADAM)
+        base = {"vocab": 11, "d_model": 16, "heads": 2, "head_dim": 8}
+        return GraphModel(graph, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
+
+    assert model(False).predicted_rms(8)["attn"] == pytest.approx(model(True).predicted_rms(8)["attn"])
 
 
 def test_only_ops_with_weights_summing_to_one_answer_averaging():
@@ -624,12 +645,13 @@ def test_averaging_answers_exactly_where_the_read_rows_are_prefix_softmax_rows(m
                 self.attn = nn.MultiheadAttention(width, 2, bias=False, batch_first=True, add_zero_attn=zero_attn)
                 self.head = nn.Linear(width, 5)
 
-            def forward(self, q, source):
-                return self.head(self.attn(q, source, source, need_weights=False)[0])
+            def forward(self, q, source, values):
+                return self.head(self.attn(q, source, values, need_weights=False)[0])
 
         traced = trace(Attention, lambda model: (torch.randn(2, 4, model.head.in_features),
+                                                 torch.randn(2, 6, model.head.in_features),
                                                  torch.randn(2, 6, model.head.in_features)),
-                       (8, 16), {"q": "BTF", "source": "BTF"})
+                       (8, 16), {"q": "BTF", "source": "BTF", "values": "BTF"})
         base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
         return traced.graph, model_of(traced.graph, base, traced.ratios({"width": 8})), 4
 

@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from functools import lru_cache, reduce, wraps
 from math import gcd, lcm
+from itertools import product
 from operator import attrgetter
 from typing import Iterable, Mapping, Union
 
@@ -283,8 +284,7 @@ class Mono:
         if isinstance(other, Envelope):
             below = _violation(_groups(self), other.groups) is None
         else:
-            mine, theirs = dict(self._powers), dict(other._powers)
-            below = all(mine.get(a, ZERO) <= theirs.get(a, ZERO) for a in mine.keys() | theirs.keys())
+            below = _powers_le(self._powers, other._powers)
         return _read(below, self, other) if _SWEPT.get() else below
 
     def strictly_below(self, other: "Mono") -> bool:
@@ -321,6 +321,16 @@ class Mono:
 
 ONE = Mono()
 _POWERS = attrgetter("_powers")
+
+
+def _powers_le(mine: tuple[tuple[str, Fraction], ...], theirs: tuple[tuple[str, Fraction], ...]) -> bool:
+    """Every axis's power in ``mine`` at most its power in ``theirs`` (absent: 0), compared as integer cross products."""
+    rest = dict(theirs)
+    for a, p in mine:
+        q = rest.pop(a, ZERO)
+        if p.numerator * q.denominator > q.numerator * p.denominator:
+            return False
+    return all(q.numerator >= 0 for q in rest.values())
 
 
 @lru_cache(maxsize=1 << 16)            # pure in the power lists (raw: unguarded keys) and the sign
@@ -514,6 +524,16 @@ def witness(x: Scale, y: Scale) -> dict[str, Fraction] | None:
     ray = _violation(_groups(x), _groups(y))
     if _SWEPT.get():
         _read(ray is None, x, y)        # monomials differing by d: the ray, found on the axes of d, is alike too
+    return None if ray is None else dict(ray)
+
+
+def vanishes_where_grows(x: Scale, count: Mono) -> dict[str, Fraction] | None:
+    """A ray on which ``x`` vanishes while ``count`` grows (None: none): the max of mins vanishes where a monomial of
+    every group does."""
+    rays = (_positive_ray((count, *(-m for m in picks))) for picks in product(*_groups(x)))
+    ray = next((ray for ray in rays if ray is not None), None)
+    if _SWEPT.get():
+        _read(ray is None, x, count, by_difference=False)
     return None if ray is None else dict(ray)
 
 
