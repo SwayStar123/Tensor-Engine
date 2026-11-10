@@ -227,7 +227,8 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     covariance (past the grid: the end chords and the nearest end's noise, unmeasured; the record regenerated on #148's
     code, `coupled_optimum --designs registered --seeds 32`); cubic, 1 + 2u² + cu³ at W's four widths, c = 0.8 / 0 /
     −0.8 / 0.4, iid sd 0.3 plus a per-seed tilt common to all widths, sd 0.1 per octave; quartic, a double well (minima
-    an octave apart, depth gap 0.017) at sd 0.01 and tilt 0.005, each shape placed by its own smooth argmin; edge, the
+    an octave apart, depth gap 0.017) at sd 0.01 and tilt 0.005; a size law's shapes placed so the estimand's θ is ±τ
+    exactly (null share 1.000 in every size cell), the drift-0 laws by each shape's smooth argmin; edge, the
     cubics at a quarter of the asymmetry centred an octave right (seed 1's best on the grid edge in 0.5–37 % of draws
     per width: its extension runs); diverge, the cubics with every run at or past the top grid point diverging with
     probability 0.15; mnar, the cubics with a run at or past the top grid point diverging when its latent loss exceeds
@@ -238,7 +239,7 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
   |---|---|---|---|---|---|---|---|
   | toy | 0.001 / 0.000 | 0.002 | 0.00 / 0.00 / 0.02 / 0.80 / 1.00 / 1.00 / 1.00 | 0.00 at every n | 11 [10, 11] | 1.00 / 1.00 | 11 |
   | cubic | 0.004 / 0.002 | 0.000 | 0.00 / 0.00 / 0.00 / 0.04 / 0.79 / 1.00 / 1.00 | 0.00 at every n | 21 [21, 23] | 0.14 / 0.86 | 39 |
-  | quartic | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.03 / 0.74 / 1.00 | 0.00 at every n | 42 [40, 44] | 0.39 / 0.98 | 28 |
+  | quartic | 0.001 / 0.002 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.03 / 0.74 / 1.00 | 0.00 at every n | 42 [40, 44] | 0.39 / 0.98 | 28 |
   | edge | 0.003 / 0.007 | 0.003 | 0.00 / 0.00 / 0.00 / 0.02 / 0.68 / 1.00 / 1.00 | 0.00 at every n | 23 [22, 24] | 0.14 / 0.95 | 34 |
   | diverge | 0.004 / 0.002 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.01 / 0.36 / 0.98 | = pass | 58 [58, 60] | 0.00 / 0.00 (refused) | > 256 |
   | mnar | 0.004 / 0.002 | 0.000 | 0.00 / 0.00 / 0.00 / 0.01 / 0.19 / 0.97 / 1.00 | 0.00 / 0.00 / 0.00 / 0.00 / 0.14 / 0.97 / 1.00 | 31 [29, 31] | refused | 123 |

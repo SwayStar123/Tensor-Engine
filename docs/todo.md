@@ -19,7 +19,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     estimand and a joint t across widths (task 104): 0.95 drift-0 power at 11 (toy) / 21 / 23 / 31 (mnar) / 42
     (double well) / 58 (diverge) seeds. Open, P39 (`results/pro_prompts/`): an interpolant with C⁰ locality and the
     not-a-knot spline's accuracy (the double well and the toy's widths 64 / 128 read 1.5–3× worse); the best exact cut
-    at a masked grid end (signs need k + m); a test within 1 + o(1) of the delta-method oracle. P38's joint sign-flip
+    at a masked grid end (signs need k + m); a test within 1 + o(1) of the delta-method oracle. The joint t is conservative
+    at a dropped end and at a knot (a box bounds both terms / pieces; split the box there: power only). P38's joint sign-flip
     refinement gains nothing here (p38_checks). It tests the interpolant's argmin drift, the true argmin's only up to
     unbounded interpolation errors; the toy optimum drift's open items (findings 2026-11-07).
     `hf_transfer` / `hdit_transfer` / HDiT JUPITER: no drift decision (never PASS; fail only when undetermined) until a
