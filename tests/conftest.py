@@ -505,6 +505,10 @@ def pytest_runtest_protocol(item, nextitem):
     return result
 
 
+def pytest_unconfigure(config):
+    gc.unfreeze()       # `module_boundary`'s freezes end with the run (a nested run's caller collects again)
+
+
 def module_boundary():
     """A module's end: cached values and a failure's frames dropped, every cyclic garbage collected (also among
     survivors of earlier boundaries since released, e.g. an outer test's at a nested run's), the survivors frozen out
