@@ -19524,14 +19524,14 @@ W_o      d_model x d_model           n^(-1/2)    1         B D^-1 n^(-1/2)  D^(-
 ln_f     d_model                     1           1         B D^-1           D^(-1/2) n^-1      1   B D^-1   B D^-1
 unembed  vocab x d_model             n^-1        1         B D^-1           D^(-1/2) n^-1      -   B D^-1   B D^-1
 === attn_plain / sgd / init_grads
-  param embed: sigma=1 mu=1 grad_out=n^(-1/2) act=1 struct=aligned
-  param ln: sigma=1 mu=1 grad_out=seq^(-1/2) n^(-1/2) act=1 struct=aligned
-  param W_q: sigma=n^(-1/2) mu=n^-1 grad_out=seq^(-1/2) n^(-1/2) act=1 struct=aligned
-  param W_k: sigma=n^(-1/2) mu=n^-1 grad_out=seq^(-1/2) n^(-1/2) act=1 struct=aligned
-  param W_v: sigma=n^(-1/2) mu=n^-1 grad_out=seq^(-1/2) n^(-1/2) act=1 struct=aligned
-  param W_o: sigma=n^(-1/2) mu=n^-1 grad_out=n^(-1/2) act=1 struct=aligned
-  param ln_f: sigma=1 mu=1 grad_out=n^(-1/2) act=1 struct=aligned
-  param unembed: sigma=n^(-1/2) mu=n^-1 grad_out=1 act=1 struct=aligned
+  param embed: sigma=1 mu=1 grad=n^(-1/2) struct=aligned
+  param ln: sigma=1 mu=1 grad=seq^(-1/2) n^(-1/2) struct=aligned
+  param W_q: sigma=n^(-1/2) mu=n^-1 grad=seq^(-1/2) n^(-1/2) struct=aligned
+  param W_k: sigma=n^(-1/2) mu=n^-1 grad=seq^(-1/2) n^(-1/2) struct=aligned
+  param W_v: sigma=n^(-1/2) mu=n^-1 grad=seq^(-1/2) n^(-1/2) struct=aligned
+  param W_o: sigma=n^(-1/2) mu=n^-1 grad=n^(-1/2) struct=aligned
+  param ln_f: sigma=1 mu=1 grad=n^(-1/2) struct=aligned
+  param unembed: sigma=n^(-1/2) mu=n^-1 grad=1 struct=aligned
   forward tokens: 1
   forward embed: 1
   forward ln: 1
@@ -19682,14 +19682,14 @@ W_o      d_model x d_model           n^(-1/2)    1         B^2 D^(-3/2) n^(1/2) 
 ln_f     d_model                     1           1         B^2 D^(-3/2) n^(1/2)            -    B^-1 D^(1/2) n^(-1/2)             B D^-1   B D^-1
 unembed  vocab x d_model             n^(-1/2)    1         B^2 D^(-3/2)                    -    B^-1 D^(1/2)                      B D^-1   B D^-1
 === attn_plain / adam / init_grads
-  param embed: sigma=1 mu=1 grad_out=n^(-1/2) act=1 struct=sign
-  param ln: sigma=1 mu=1 grad_out=seq^(-1/2) n^(-1/2) act=1 struct=sign
-  param W_q: sigma=n^(-1/2) mu=n^-1 grad_out=seq^(-1/2) n^(-1/2) act=1 struct=sign
-  param W_k: sigma=n^(-1/2) mu=n^-1 grad_out=seq^(-1/2) n^(-1/2) act=1 struct=sign
-  param W_v: sigma=n^(-1/2) mu=n^-1 grad_out=seq^(-1/2) n^(-1/2) act=1 struct=sign
-  param W_o: sigma=n^(-1/2) mu=n^-1 grad_out=n^(-1/2) act=1 struct=sign
-  param ln_f: sigma=1 mu=1 grad_out=n^(-1/2) act=1 struct=sign
-  param unembed: sigma=n^(-1/2) mu=n^-1 grad_out=1 act=1 struct=sign
+  param embed: sigma=1 mu=1 grad=n^(-1/2) struct=sign
+  param ln: sigma=1 mu=1 grad=seq^(-1/2) n^(-1/2) struct=sign
+  param W_q: sigma=n^(-1/2) mu=n^-1 grad=seq^(-1/2) n^(-1/2) struct=sign
+  param W_k: sigma=n^(-1/2) mu=n^-1 grad=seq^(-1/2) n^(-1/2) struct=sign
+  param W_v: sigma=n^(-1/2) mu=n^-1 grad=seq^(-1/2) n^(-1/2) struct=sign
+  param W_o: sigma=n^(-1/2) mu=n^-1 grad=n^(-1/2) struct=sign
+  param ln_f: sigma=1 mu=1 grad=n^(-1/2) struct=sign
+  param unembed: sigma=n^(-1/2) mu=n^-1 grad=1 struct=sign
   forward tokens: 1
   forward embed: 1
   forward ln: 1
@@ -19840,14 +19840,14 @@ W_o      d_model x d_model           n^(-1/2)    1         B D^-1 n^(-1/2)  D^(-
 ln_f     d_model                     1           1         B D^-1           D^(-1/2) n^(-1/2)             1        B D^-1   B D^-1
 unembed  vocab x d_model             n^(-1/2)    1         B D^-1 n^(-1/2)  D^(-1/2) n^(-1/2)             n^(1/2)  B D^-1   B D^-1
 === attn_plain / muon / init_grads
-  param embed: sigma=1 mu=1 grad_out=n^(-1/2) act=1 struct=flat
-  param ln: sigma=1 mu=1 grad_out=seq^(-1/2) n^(-1/2) act=1 struct=sign
-  param W_q: sigma=n^(-1/2) mu=n^(-1/2) grad_out=seq^(-1/2) n^(-1/2) act=1 struct=flat
-  param W_k: sigma=n^(-1/2) mu=n^(-1/2) grad_out=seq^(-1/2) n^(-1/2) act=1 struct=flat
-  param W_v: sigma=n^(-1/2) mu=n^(-1/2) grad_out=seq^(-1/2) n^(-1/2) act=1 struct=flat
-  param W_o: sigma=n^(-1/2) mu=n^(-1/2) grad_out=n^(-1/2) act=1 struct=flat
-  param ln_f: sigma=1 mu=1 grad_out=n^(-1/2) act=1 struct=sign
-  param unembed: sigma=n^(-1/2) mu=n^-1 grad_out=1 act=1 struct=flat
+  param embed: sigma=1 mu=1 grad=n^(-1/2) struct=flat
+  param ln: sigma=1 mu=1 grad=seq^(-1/2) n^(-1/2) struct=sign
+  param W_q: sigma=n^(-1/2) mu=n^(-1/2) grad=seq^(-1/2) n^(-1/2) struct=flat
+  param W_k: sigma=n^(-1/2) mu=n^(-1/2) grad=seq^(-1/2) n^(-1/2) struct=flat
+  param W_v: sigma=n^(-1/2) mu=n^(-1/2) grad=seq^(-1/2) n^(-1/2) struct=flat
+  param W_o: sigma=n^(-1/2) mu=n^(-1/2) grad=n^(-1/2) struct=flat
+  param ln_f: sigma=1 mu=1 grad=n^(-1/2) struct=sign
+  param unembed: sigma=n^(-1/2) mu=n^-1 grad=1 struct=flat
   forward tokens: 1
   forward embed: 1
   forward ln: 1
@@ -19998,14 +19998,14 @@ W_o      d_model x d_model           n^(-1/2)    1         undetermined (transfo
 ln_f     d_model                     1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 unembed  vocab x d_model             n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
 === attn_plain / hyperp / init_grads
-  param embed: sigma=1 mu=1 grad_out=n^(-1/2) act=1 struct=sign
-  param ln: sigma=1 mu=1 grad_out=seq^(-1/2) n^(-1/2) act=1 struct=sign
-  param W_q: sigma=n^(-1/2) mu=n^(-1/2) grad_out=seq^(-1/2) n^(-1/2) act=1 struct=flat
-  param W_k: sigma=n^(-1/2) mu=n^(-1/2) grad_out=seq^(-1/2) n^(-1/2) act=1 struct=flat
-  param W_v: sigma=n^(-1/2) mu=n^(-1/2) grad_out=seq^(-1/2) n^(-1/2) act=1 struct=flat
-  param W_o: sigma=n^(-1/2) mu=n^(-1/2) grad_out=n^(-1/2) act=1 struct=flat
-  param ln_f: sigma=1 mu=1 grad_out=n^(-1/2) act=1 struct=sign
-  param unembed: sigma=n^(-1/2) mu=n^-1 grad_out=1 act=1 struct=sign
+  param embed: sigma=1 mu=1 grad=n^(-1/2) struct=sign
+  param ln: sigma=1 mu=1 grad=seq^(-1/2) n^(-1/2) struct=sign
+  param W_q: sigma=n^(-1/2) mu=n^(-1/2) grad=seq^(-1/2) n^(-1/2) struct=flat
+  param W_k: sigma=n^(-1/2) mu=n^(-1/2) grad=seq^(-1/2) n^(-1/2) struct=flat
+  param W_v: sigma=n^(-1/2) mu=n^(-1/2) grad=seq^(-1/2) n^(-1/2) struct=flat
+  param W_o: sigma=n^(-1/2) mu=n^(-1/2) grad=n^(-1/2) struct=flat
+  param ln_f: sigma=1 mu=1 grad=n^(-1/2) struct=sign
+  param unembed: sigma=n^(-1/2) mu=n^-1 grad=1 struct=sign
   forward tokens: 1
   forward embed: 1
   forward ln: 1
@@ -20156,14 +20156,14 @@ W_o      d_model x d_model           n^(-1/2)    1         undetermined (transfo
 ln_f     d_model                     1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 unembed  vocab x d_model             n^(-1/2)    1         undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)            undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
 === attn_plain / ngpt / init_grads
-  param embed: sigma=1 mu=1 grad_out=n^(-1/2) act=1 struct=sign
-  param ln: sigma=1 mu=1 grad_out=seq^(-1/2) n^(-1/2) act=1 struct=sign
-  param W_q: sigma=n^(-1/2) mu=n^-1 grad_out=seq^(-1/2) n^(-1/2) act=1 struct=sign
-  param W_k: sigma=n^(-1/2) mu=n^-1 grad_out=seq^(-1/2) n^(-1/2) act=1 struct=sign
-  param W_v: sigma=n^(-1/2) mu=n^-1 grad_out=seq^(-1/2) n^(-1/2) act=1 struct=sign
-  param W_o: sigma=n^(-1/2) mu=n^-1 grad_out=n^(-1/2) act=1 struct=sign
-  param ln_f: sigma=1 mu=1 grad_out=n^(-1/2) act=1 struct=sign
-  param unembed: sigma=n^(-1/2) mu=n^-1 grad_out=1 act=1 struct=sign
+  param embed: sigma=1 mu=1 grad=n^(-1/2) struct=sign
+  param ln: sigma=1 mu=1 grad=seq^(-1/2) n^(-1/2) struct=sign
+  param W_q: sigma=n^(-1/2) mu=n^-1 grad=seq^(-1/2) n^(-1/2) struct=sign
+  param W_k: sigma=n^(-1/2) mu=n^-1 grad=seq^(-1/2) n^(-1/2) struct=sign
+  param W_v: sigma=n^(-1/2) mu=n^-1 grad=seq^(-1/2) n^(-1/2) struct=sign
+  param W_o: sigma=n^(-1/2) mu=n^-1 grad=n^(-1/2) struct=sign
+  param ln_f: sigma=1 mu=1 grad=n^(-1/2) struct=sign
+  param unembed: sigma=n^(-1/2) mu=n^-1 grad=1 struct=sign
   forward tokens: 1
   forward embed: 1
   forward ln: 1
@@ -20314,14 +20314,14 @@ W_o      d_model x d_model           n^(-1/2)    1         B D^-1 n^(-1/2)  D^(-
 ln_f     d_model                     1           1         B D^-1           D^(-1/2) n^(-1/2)             1   B D^-1   B D^-1
 unembed  vocab x d_model             n^(-1/2)    1         B D^-1 n^(-1/2)  D^(-1/2) n^(-1/2)             -   B D^-1   B D^-1
 === attn_plain / sgd / indep_act_beta_half
-  param embed: sigma=1 mu=1 grad_out=seq^(1/4) n^-1 act=1 struct=aligned
-  param ln: sigma=1 mu=1 grad_out=seq^(1/4) n^-1 act=1 struct=aligned
-  param W_q: sigma=n^(-1/2) mu=n^-1 grad_out=seq^(1/4) n^-1 act=1 struct=aligned
-  param W_k: sigma=n^(-1/2) mu=n^-1 grad_out=seq^(1/4) n^-1 act=1 struct=aligned
-  param W_v: sigma=seq^(-1/4) n^(-1/2) mu=n^-1 grad_out=seq^(1/4) n^-1 act=1 struct=aligned
-  param W_o: sigma=seq^(1/4) n^(-1/2) mu=seq^(1/4) n^-1 grad_out=seq^(-1/4) n^-1 act=1 struct=aligned
-  param ln_f: sigma=1 mu=1 grad_out=n^-1 act=1 struct=aligned
-  param unembed: sigma=n^-1 mu=n^-1 grad_out=1 act=1 struct=aligned
+  param embed: sigma=1 mu=1 grad=seq^(1/4) n^-1 struct=aligned
+  param ln: sigma=1 mu=1 grad=seq^(1/4) n^-1 struct=aligned
+  param W_q: sigma=n^(-1/2) mu=n^-1 grad=seq^(1/4) n^-1 struct=aligned
+  param W_k: sigma=n^(-1/2) mu=n^-1 grad=seq^(1/4) n^-1 struct=aligned
+  param W_v: sigma=seq^(-1/4) n^(-1/2) mu=n^-1 grad=seq^(1/4) n^-1 struct=aligned
+  param W_o: sigma=seq^(1/4) n^(-1/2) mu=seq^(1/4) n^-1 grad=seq^(-1/4) n^-1 struct=aligned
+  param ln_f: sigma=1 mu=1 grad=n^-1 struct=aligned
+  param unembed: sigma=n^-1 mu=n^-1 grad=1 struct=aligned
   forward tokens: 1
   forward embed: 1
   forward ln: 1
@@ -20472,14 +20472,14 @@ W_o      d_model x d_model           seq^(1/4) n^(-1/2)   1         B^2 D^(-3/2)
 ln_f     d_model                     1                    1         B^2 D^(-3/2) n             -    B^-1 D^(1/2) n^-1             B D^-1   B D^-1
 unembed  vocab x d_model             n^-1                 1         B^2 D^(-3/2) n             -    B^-1 D^(1/2) n^-1             B D^-1   B D^-1
 === attn_plain / adam / indep_act_beta_half
-  param embed: sigma=1 mu=1 grad_out=seq^(1/4) n^-1 act=1 struct=sign
-  param ln: sigma=1 mu=1 grad_out=seq^(1/4) n^-1 act=1 struct=sign
-  param W_q: sigma=n^(-1/2) mu=n^-1 grad_out=seq^(1/4) n^-1 act=1 struct=sign
-  param W_k: sigma=n^(-1/2) mu=n^-1 grad_out=seq^(1/4) n^-1 act=1 struct=sign
-  param W_v: sigma=seq^(-1/4) n^(-1/2) mu=n^-1 grad_out=seq^(1/4) n^-1 act=1 struct=sign
-  param W_o: sigma=seq^(1/4) n^(-1/2) mu=seq^(1/4) n^-1 grad_out=seq^(-1/4) n^-1 act=1 struct=sign
-  param ln_f: sigma=1 mu=1 grad_out=n^-1 act=1 struct=sign
-  param unembed: sigma=n^-1 mu=n^-1 grad_out=1 act=1 struct=sign
+  param embed: sigma=1 mu=1 grad=seq^(1/4) n^-1 struct=sign
+  param ln: sigma=1 mu=1 grad=seq^(1/4) n^-1 struct=sign
+  param W_q: sigma=n^(-1/2) mu=n^-1 grad=seq^(1/4) n^-1 struct=sign
+  param W_k: sigma=n^(-1/2) mu=n^-1 grad=seq^(1/4) n^-1 struct=sign
+  param W_v: sigma=seq^(-1/4) n^(-1/2) mu=n^-1 grad=seq^(1/4) n^-1 struct=sign
+  param W_o: sigma=seq^(1/4) n^(-1/2) mu=seq^(1/4) n^-1 grad=seq^(-1/4) n^-1 struct=sign
+  param ln_f: sigma=1 mu=1 grad=n^-1 struct=sign
+  param unembed: sigma=n^-1 mu=n^-1 grad=1 struct=sign
   forward tokens: 1
   forward embed: 1
   forward ln: 1
@@ -20630,14 +20630,14 @@ W_o      d_model x d_model           seq^(1/4) n^(-1/2)   1         B D^-1 n^(-1
 ln_f     d_model                     1                    1         B D^-1                     D^(-1/2) n^-1                1                   B D^-1   B D^-1
 unembed  vocab x d_model             n^-1                 1         B D^-1                     D^(-1/2) n^-1                1                   B D^-1   B D^-1
 === attn_plain / muon / indep_act_beta_half
-  param embed: sigma=1 mu=1 grad_out=seq^(1/4) n^-1 act=1 struct=flat
-  param ln: sigma=1 mu=1 grad_out=seq^(1/4) n^-1 act=1 struct=sign
-  param W_q: sigma=n^(-1/2) mu=n^(-1/2) grad_out=seq^(1/4) n^-1 act=1 struct=flat
-  param W_k: sigma=n^(-1/2) mu=n^(-1/2) grad_out=seq^(1/4) n^-1 act=1 struct=flat
-  param W_v: sigma=seq^(-1/4) n^(-1/2) mu=n^(-1/2) grad_out=seq^(1/4) n^-1 act=1 struct=flat
-  param W_o: sigma=seq^(1/4) n^(-1/2) mu=seq^(1/4) n^(-1/2) grad_out=seq^(-1/4) n^-1 act=1 struct=flat
-  param ln_f: sigma=1 mu=1 grad_out=n^-1 act=1 struct=sign
-  param unembed: sigma=n^-1 mu=n^-1 grad_out=1 act=1 struct=flat
+  param embed: sigma=1 mu=1 grad=seq^(1/4) n^-1 struct=flat
+  param ln: sigma=1 mu=1 grad=seq^(1/4) n^-1 struct=sign
+  param W_q: sigma=n^(-1/2) mu=n^(-1/2) grad=seq^(1/4) n^-1 struct=flat
+  param W_k: sigma=n^(-1/2) mu=n^(-1/2) grad=seq^(1/4) n^-1 struct=flat
+  param W_v: sigma=seq^(-1/4) n^(-1/2) mu=n^(-1/2) grad=seq^(1/4) n^-1 struct=flat
+  param W_o: sigma=seq^(1/4) n^(-1/2) mu=seq^(1/4) n^(-1/2) grad=seq^(-1/4) n^-1 struct=flat
+  param ln_f: sigma=1 mu=1 grad=n^-1 struct=sign
+  param unembed: sigma=n^-1 mu=n^-1 grad=1 struct=flat
   forward tokens: 1
   forward embed: 1
   forward ln: 1
@@ -20788,14 +20788,14 @@ W_o      d_model x d_model           seq^(1/4) n^(-1/2)   1         undetermined
 ln_f     d_model                     1                    1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 unembed  vocab x d_model             n^-1                 1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
 === attn_plain / hyperp / indep_act_beta_half
-  param embed: sigma=1 mu=1 grad_out=seq^(1/4) n^-1 act=1 struct=sign
-  param ln: sigma=1 mu=1 grad_out=seq^(1/4) n^-1 act=1 struct=sign
-  param W_q: sigma=n^(-1/2) mu=n^(-1/2) grad_out=seq^(1/4) n^-1 act=1 struct=flat
-  param W_k: sigma=n^(-1/2) mu=n^(-1/2) grad_out=seq^(1/4) n^-1 act=1 struct=flat
-  param W_v: sigma=seq^(-1/4) n^(-1/2) mu=n^(-1/2) grad_out=seq^(1/4) n^-1 act=1 struct=flat
-  param W_o: sigma=seq^(1/4) n^(-1/2) mu=seq^(1/4) n^(-1/2) grad_out=seq^(-1/4) n^-1 act=1 struct=flat
-  param ln_f: sigma=1 mu=1 grad_out=n^-1 act=1 struct=sign
-  param unembed: sigma=n^-1 mu=n^-1 grad_out=1 act=1 struct=sign
+  param embed: sigma=1 mu=1 grad=seq^(1/4) n^-1 struct=sign
+  param ln: sigma=1 mu=1 grad=seq^(1/4) n^-1 struct=sign
+  param W_q: sigma=n^(-1/2) mu=n^(-1/2) grad=seq^(1/4) n^-1 struct=flat
+  param W_k: sigma=n^(-1/2) mu=n^(-1/2) grad=seq^(1/4) n^-1 struct=flat
+  param W_v: sigma=seq^(-1/4) n^(-1/2) mu=n^(-1/2) grad=seq^(1/4) n^-1 struct=flat
+  param W_o: sigma=seq^(1/4) n^(-1/2) mu=seq^(1/4) n^(-1/2) grad=seq^(-1/4) n^-1 struct=flat
+  param ln_f: sigma=1 mu=1 grad=n^-1 struct=sign
+  param unembed: sigma=n^-1 mu=n^-1 grad=1 struct=sign
   forward tokens: 1
   forward embed: 1
   forward ln: 1
@@ -20946,14 +20946,14 @@ W_o      d_model x d_model           seq^(1/4) n^(-1/2)   1         undetermined
 ln_f     d_model                     1                    1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 unembed  vocab x d_model             n^-1                 1         undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)            undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
 === attn_plain / ngpt / indep_act_beta_half
-  param embed: sigma=1 mu=1 grad_out=seq^(1/4) n^-1 act=1 struct=sign
-  param ln: sigma=1 mu=1 grad_out=seq^(1/4) n^-1 act=1 struct=sign
-  param W_q: sigma=n^(-1/2) mu=n^-1 grad_out=seq^(1/4) n^-1 act=1 struct=sign
-  param W_k: sigma=n^(-1/2) mu=n^-1 grad_out=seq^(1/4) n^-1 act=1 struct=sign
-  param W_v: sigma=seq^(-1/4) n^(-1/2) mu=n^-1 grad_out=seq^(1/4) n^-1 act=1 struct=sign
-  param W_o: sigma=seq^(1/4) n^(-1/2) mu=seq^(1/4) n^-1 grad_out=seq^(-1/4) n^-1 act=1 struct=sign
-  param ln_f: sigma=1 mu=1 grad_out=n^-1 act=1 struct=sign
-  param unembed: sigma=n^-1 mu=n^-1 grad_out=1 act=1 struct=sign
+  param embed: sigma=1 mu=1 grad=seq^(1/4) n^-1 struct=sign
+  param ln: sigma=1 mu=1 grad=seq^(1/4) n^-1 struct=sign
+  param W_q: sigma=n^(-1/2) mu=n^-1 grad=seq^(1/4) n^-1 struct=sign
+  param W_k: sigma=n^(-1/2) mu=n^-1 grad=seq^(1/4) n^-1 struct=sign
+  param W_v: sigma=seq^(-1/4) n^(-1/2) mu=n^-1 grad=seq^(1/4) n^-1 struct=sign
+  param W_o: sigma=seq^(1/4) n^(-1/2) mu=seq^(1/4) n^-1 grad=seq^(-1/4) n^-1 struct=sign
+  param ln_f: sigma=1 mu=1 grad=n^-1 struct=sign
+  param unembed: sigma=n^-1 mu=n^-1 grad=1 struct=sign
   forward tokens: 1
   forward embed: 1
   forward ln: 1
