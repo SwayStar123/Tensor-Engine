@@ -208,9 +208,12 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         scheduled = () if extra is None else extra.assumes + per_token + transfer
         decay = ()
         if decayed:
-            tangent = transform.linear and beta1 == ONE and one_pole(transform.momentum_filter(Gaps.betas()))
+            # `decay_tangent_momentum`'s step: a constant eta (not weight-relative) times a one-pole linear filter
+            betas = Gaps.betas()
+            tangent = (transform.linear and not transform.weight_relative and beta1 == ONE
+                       and one_pole(transform.momentum_filter(betas), betas))
             if tangent and invariant is None:
-                from .rescaling import scale_invariant
+                from .rescaling import scale_invariant      # rescaling imports this module
                 invariant = scale_invariant(d.graph, optimizer)
             decay = (DECAY_STEP_STATIONARITY,
                      DECAY_EQUILIBRIUM_TANGENT if tangent and name in invariant else DECAY_EQUILIBRIUM)
@@ -228,10 +231,11 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     return {name: rules[name] for name in d.source.params if name in rules}
 
 
-def one_pole(filt: Filter) -> bool:
-    """Whether the filter is m_t = beta m_{t-1} + c g_t (heavy ball, an EMA, or no memory): h_k = h_0 beta^k."""
-    return len(filt.taps) == 1 and len(filt.tails) <= 1 and all(as_gaps(c) == as_gaps(filt.taps[0])
-                                                                for c, _ in filt.tails)
+def one_pole(filt: Filter, betas) -> bool:
+    """Whether the filter is m_t = beta m_{t-1} + c g_t (heavy ball, an EMA, or no memory): h_k = h_0 beta^k, with
+    the pole beta one of ``betas`` (declared in [0, 1))."""
+    return len(filt.taps) == 1 and all(len(filt.tails) == 1 and as_gaps(c) == as_gaps(filt.taps[0])
+                                       and any(as_gaps(r) == b for b in betas) for c, r in filt.tails)
 
 
 def _shape(param) -> str:

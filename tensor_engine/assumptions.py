@@ -673,30 +673,35 @@ ATTAINED_STEP_MAGNITUDE = Stated(
 DECAY_EQUILIBRIUM = Stated(
     "decay equilibrium",
     "A derived decay holds the weight at the radius its rule reads (claim `weight_decay_equilibrium`): the update's "
-    "decay-weighted coherence K_a = (1 - a^2) R^2 / (eta U)^2, a = 1 - lr wd, is Theta(1) along every axis, equivalently "
-    "c_eff = E<W,u> / (R U) = -sqrt(1 - a^2) (K_a - 1) / (2 a sqrt(K_a)) is O(sqrt(1 - a)) (`decay_coherence_certificate`). "
-    "Proved for a one-pole linear step at fixed beta on an exactly scale-invariant weight (`decay_tangent_momentum`). "
-    "Not implied by unbiased or independent gradient noise, low update rank, Gaussian init, or scale invariance under "
-    "sign or Adam updates (fixed eps > 0 included, `decay_adam_tangent_orbit`): each admits K_a = Theta(1 / (1 - a)) (radius Theta(N), not sqrt(N), at a = 1 - Theta(1/N)) "
-    "or Theta(1 - a), and K_a depends on the decay itself. A small instantaneous |<W_t,u_t>| / (|W_t| |u_t|) is not "
-    "the criterion; c_eff (expectations) or the signed radius-weighted time average is.",
+    "decay-weighted coherence K_a = (1 - a^2) R^2 / (eta U)^2, a = 1 - lr wd, is Theta(1) along every axis, "
+    "equivalently c_eff = E<W,u> / (R U) = -sqrt(1 - a^2) (K_a - 1) / (2 a sqrt(K_a)) is O(sqrt(1 - a)) "
+    "(`decay_coherence_certificate`). Proved for an unweighted one-pole linear step at fixed beta on an exactly "
+    "scale-invariant weight (`decay_tangent_momentum`). Not implied by unbiased gradient noise (a sign step's biased "
+    "mean, `decay_coherence_certificate` (d)), by scale invariance under Adam updates (a stationary-buffer orbit, "
+    "fixed eps > 0 included, `decay_adam_tangent_orbit`), or by low update rank or Gaussian init (P46's reconciled "
+    "counterexamples, unformalised): each admits K_a = Theta(1 / (1 - a)) (radius Theta(N), not sqrt(N), at "
+    "a = 1 - Theta(1/N)) or Theta(1 - a), and K_a depends on the decay itself. A small instantaneous "
+    "|<W_t,u_t>| / (|W_t| |u_t|) is not the criterion; c_eff (expectations) or the signed radius-weighted time "
+    "average is.",
     special_cases=("decay_tangent_momentum",),
 )
 
 DECAY_EQUILIBRIUM_TANGENT = Stated(
     "decay equilibrium on a scale-invariant weight",
-    "`decay equilibrium` where the graph makes the loss exactly invariant under scaling this weight alone (an "
-    "exact single-parameter gauge, `rescaling.gauges`) and the optimizer steps a one-pole linear filter m_t = beta "
-    "m_{t-1} + c g_t at fixed beta: raw gradients are tangent, so <W_t, m_t> -> -beta eta U^2 / (1 - a beta) and "
-    "K_a = (1 + a beta) / (1 - a beta) <= (1 + beta) / (1 - beta).",
+    "`decay equilibrium` where the graph makes the loss exactly invariant under scaling this weight alone, in each "
+    "copy (an exact single-parameter gauge that moves no stream, `rescaling.scale_invariant`), and the optimizer "
+    "steps an unweighted linear filter with one pole, m_t = beta m_{t-1} + c g_t, beta one of its betas in [0, 1) "
+    "(not weight-relative): raw gradients are tangent, so with E|m_t|^2 -> U^2, E<W_t, m_t> -> "
+    "-beta eta U^2 / (1 - a beta) and K_a = (1 + a beta) / (1 - a beta) <= (1 + beta) / (1 - beta).",
     proved=("decay_tangent_momentum",),
 )
 
 DECAY_STEP_STATIONARITY = Stated(
     "decay step stationarity",
-    "A derived decay's equilibrium reads a stationary update size: |u_t| (its RMS U) at the step's derived scale "
-    "throughout training, and 0 < lr wd < 1 at the base constants (`weight_decay_equilibrium`, "
-    "`decay_tangent_momentum` take |u_t| = U).",
+    "A derived decay's equilibrium reads a stationary update size: E|u_t|^2 -> U^2 at the step's derived scale, "
+    "at a constant lr over the decay's memory 1 / (1 - a), and 0 < lr wd < 1 at the base constants "
+    "(`weight_decay_equilibrium`, `decay_tangent_momentum`). U is a fixed-point self-consistency, not an input: "
+    "scale-invariant gradients scale like 1 / R, so a linear step's U depends on the radius it sets.",
 )
 
 CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(

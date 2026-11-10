@@ -45,36 +45,47 @@ lemma tendsto_of_rec (q xs : ℝ) (hq0 : 0 ≤ q) (hq1 : q < 1) (x h : ℕ → �
   have := SchedWd.tendsto_zero_of_rec q hq0 hq1 (fun t => x t - xs) h hrec hh
   simpa using this.add_const xs
 
-theorem tangent_momentum (a β η c U : ℝ) (W m g : ℕ → E)
+/-- The vector recursions give the scalar ones for P = <W, m>, S = |W|², n = |m|². -/
+theorem tangent_recursions (a β η c : ℝ) (W m g : ℕ → E)
     (hW : ∀ t, W (t + 1) = a • W t - η • m t) (hm : ∀ t, m (t + 1) = β • m t + c • g (t + 1))
-    (hg : ∀ t, inner ℝ (W t) (g t) = 0) (hU : ∀ t, ‖m t‖ = U)
+    (hg : ∀ t, inner ℝ (W t) (g t) = 0) (t : ℕ) :
+    inner ℝ (W (t + 1)) (m (t + 1)) = β * (a * inner ℝ (W t) (m t) - η * ‖m t‖ ^ 2) ∧
+      ‖W (t + 1)‖ ^ 2 = a ^ 2 * ‖W t‖ ^ 2 - 2 * a * η * inner ℝ (W t) (m t) + η ^ 2 * ‖m t‖ ^ 2 := by
+  refine ⟨?_, by rw [hW t, step_energy]⟩
+  rw [hm t, inner_add_right, real_inner_smul_right, real_inner_smul_right, hg (t + 1), hW t, inner_sub_left,
+    real_inner_smul_left, real_inner_smul_left, real_inner_self_eq_norm_sq]
+  ring
+
+/-- The scalar recursions with n → U² converge to the tangent equilibrium. -/
+theorem tangent_momentum (a β η U : ℝ) (P S n : ℕ → ℝ)
+    (hP : ∀ t, P (t + 1) = β * (a * P t - η * n t))
+    (hS : ∀ t, S (t + 1) = a ^ 2 * S t - 2 * a * η * P t + η ^ 2 * n t)
+    (hn : Tendsto n atTop (𝓝 (U ^ 2)))
     (ha0 : 0 < a) (ha1 : a < 1) (hb0 : 0 ≤ β) (hb1 : β < 1) :
-    Tendsto (fun t => inner ℝ (W t) (m t)) atTop (𝓝 (-(β * η * U ^ 2) / (1 - a * β))) ∧
-    Tendsto (fun t => ‖W t‖ ^ 2) atTop
-      (𝓝 (η ^ 2 * U ^ 2 * ((1 + a * β) / (1 - a * β)) / (1 - a ^ 2))) := by
+    Tendsto P atTop (𝓝 (-(β * η * U ^ 2) / (1 - a * β))) ∧
+    Tendsto S atTop (𝓝 (η ^ 2 * U ^ 2 * ((1 + a * β) / (1 - a * β)) / (1 - a ^ 2))) := by
   have hab : a * β < 1 := by nlinarith
   have hab0 : 0 ≤ a * β := by positivity
   have hd : (1 - a * β) ≠ 0 := by linarith
   have hD : (1 - a ^ 2) ≠ 0 := by nlinarith
+  have hn0 : Tendsto (fun t => n t - U ^ 2) atTop (𝓝 0) := by
+    have := hn.sub_const (U ^ 2)
+    rwa [sub_self] at this
   set Qs := -(β * η * U ^ 2) / (1 - a * β) with hQs
-  have hQrec : ∀ t, inner ℝ (W (t + 1)) (m (t + 1)) = a * β * inner ℝ (W t) (m t) - β * η * U ^ 2 := by
-    intro t
-    rw [hm t, inner_add_right, real_inner_smul_right, real_inner_smul_right, hg (t + 1), hW t, inner_sub_left,
-      real_inner_smul_left, real_inner_smul_left, real_inner_self_eq_norm_sq, hU t]
-    ring
-  have hQ : Tendsto (fun t => inner ℝ (W t) (m t)) atTop (𝓝 Qs) := by
-    refine tendsto_of_rec (a * β) Qs hab0 hab _ (fun _ => 0) (fun t => ?_) tendsto_const_nhds
-    rw [hQrec t, hQs]
-    field_simp
-    try ring
-  refine ⟨hQ, ?_⟩
   set Ss := η ^ 2 * U ^ 2 * ((1 + a * β) / (1 - a * β)) / (1 - a ^ 2) with hSs
-  refine tendsto_of_rec (a ^ 2) Ss (sq_nonneg a) (by nlinarith) _
-    (fun t => -2 * a * η * (inner ℝ (W t) (m t) - Qs)) (fun t => ?_) ?_
-  · rw [hW t, step_energy, hU t, hSs, hQs]
-    field_simp
-    ring
-  · simpa using (hQ.sub_const Qs).const_mul (-2 * a * η)
+  have hQfix : (1 - a * β) * Qs = -(β * η * U ^ 2) := by rw [hQs]; field_simp
+  have hSfix : (1 - a ^ 2) * Ss = η ^ 2 * U ^ 2 - 2 * a * η * Qs := by rw [hSs, hQs]; field_simp; ring
+  have hQ : Tendsto P atTop (𝓝 Qs) := by
+    refine tendsto_of_rec (a * β) Qs hab0 hab P (fun t => -(β * η) * (n t - U ^ 2)) (fun t => ?_) ?_
+    · rw [hP t]
+      linear_combination (-1 : ℝ) * hQfix
+    · simpa using hn0.const_mul (-(β * η))
+  refine ⟨hQ, ?_⟩
+  refine tendsto_of_rec (a ^ 2) Ss (sq_nonneg a) (by nlinarith) S
+    (fun t => -2 * a * η * (P t - Qs) + η ^ 2 * (n t - U ^ 2)) (fun t => ?_) ?_
+  · rw [hS t]
+    linear_combination (-1 : ℝ) * hSfix
+  · simpa using ((hQ.sub_const Qs).const_mul (-2 * a * η)).add (hn0.const_mul (η ^ 2))
 
 theorem tangent_coherence (a β η U : ℝ) (ha0 : 0 < a) (ha1 : a < 1) (hb0 : 0 ≤ β) (hb1 : β < 1)
     (hη : 0 < η) (hU : 0 < U) :
@@ -110,9 +121,8 @@ theorem tangent_coherence (a β η U : ℝ) (ha0 : 0 < a) (ha1 : a < 1) (hb0 : 0
 
 theorem tangent_identity : decay_tangent_momentum_identity :=
   ⟨fun L W g hL hinv => scale_orthogonal L W g hL hinv,
-   fun a β η c U W m g hW hm hg hU ha0 ha1 hb0 hb1 =>
-     tangent_momentum a β η c U W m g hW hm hg hU ha0 ha1 hb0 hb1,
-   tangent_coherence⟩
+   fun a β η c W m g hW hm hg t => tangent_recursions a β η c W m g hW hm hg t,
+   tangent_momentum, tangent_coherence⟩
 
 /-- The certificate: the balance fixes the radial share from K, and |M| ≤ R U bounds K. -/
 theorem certificate (a η U R M K : ℝ) (ha0 : 0 < a) (ha1 : a < 1) (hη : 0 < η) (hU : 0 < U) (hR : 0 < R)
@@ -256,18 +266,21 @@ theorem radius (a η U c R : ℝ) (ha0 : 0 < a) (ha1 : a < 1) (hη : 0 < η) (hU
 theorem branches (q c a : ℝ) (hq0 : 0 < q) (hq1 : q < 1) (hc : |c| ≤ 1) :
     ((1 = a ^ 2 - 2 * a * c * q + q ^ 2 ↔
         a = q * c + Real.sqrt (1 - q ^ 2 * (1 - c ^ 2)) ∨ a = q * c - Real.sqrt (1 - q ^ 2 * (1 - c ^ 2))) ∧
+      q * c - Real.sqrt (1 - q ^ 2 * (1 - c ^ 2)) < 0 ∧
       (q * c + Real.sqrt (1 - q ^ 2 * (1 - c ^ 2)) ≤ 1 ↔ c ≤ q / 2)) := by
   have hc2 : c ^ 2 ≤ 1 := by nlinarith [abs_le.mp hc, sq_abs c]
   have harg : 0 ≤ 1 - q ^ 2 * (1 - c ^ 2) := by nlinarith
   set S := Real.sqrt (1 - q ^ 2 * (1 - c ^ 2)) with hS_def
   have hS : S ^ 2 = 1 - q ^ 2 * (1 - c ^ 2) := Real.sq_sqrt harg
   have hS0 : 0 ≤ S := Real.sqrt_nonneg _
-  refine ⟨⟨fun h => ?_, fun h => ?_⟩, ⟨fun h => ?_, fun h => ?_⟩⟩
+  refine ⟨⟨fun h => ?_, fun h => ?_⟩, ?_, ⟨fun h => ?_, fun h => ?_⟩⟩
   · have : (a - (q * c + S)) * (a - (q * c - S)) = 0 := by linear_combination -h - hS
     rcases mul_eq_zero.mp this with h' | h'
     · left; linarith
     · right; linarith
   · rcases h with rfl | rfl <;> linear_combination -hS
+  · -- S² - (q c)² = 1 - q² > 0, so S > |q c|
+    nlinarith [abs_nonneg (q * c), sq_abs (q * c), le_abs_self (q * c)]
   · have h1 : 0 ≤ 1 - q * c := by linarith
     have : S ^ 2 ≤ (1 - q * c) ^ 2 := pow_le_pow_left₀ hS0 (by linarith) 2
     nlinarith
@@ -276,8 +289,39 @@ theorem branches (q c a : ℝ) (hq0 : 0 < q) (hq1 : q < 1) (hc : |c| ≤ 1) :
     linarith
 
 
-theorem adam_orbit : decay_adam_tangent_orbit_identity := by
-  intro a η ε β₁ β₂ κ H b ha0 ha1 hε hb10 hb11 hb20 hb21 hH hb hκ hHeq hbeq t
+/-- εx² + x = r has the positive root (√(1 + 4εr) - 1) / (2ε) for r > 0. -/
+lemma positive_root (ε r : ℝ) (hε : 0 < ε) (hr : 0 < r) : ∃ x : ℝ, 0 < x ∧ x * (1 + ε * x) = r := by
+  set s := Real.sqrt (1 + 4 * ε * r) with hs_def
+  have hs2 : s ^ 2 = 1 + 4 * ε * r := Real.sq_sqrt (by positivity)
+  have hs1 : 1 < s := by
+    rw [hs_def, Real.lt_sqrt zero_le_one]
+    nlinarith
+  refine ⟨(s - 1) / (2 * ε), div_pos (by linarith) (by positivity), ?_⟩
+  field_simp
+  linear_combination hs2
+
+theorem adam_roots (a η ε κ : ℝ) (ha0 : 0 < a) (ha1 : a < 1) (hε : 0 < ε) (hη : 0 < η) (hκ : 0 < κ) :
+    ∃ H b : ℝ, 0 < H ∧ 0 < b ∧ (1 - a) * H * (1 + ε * H) = η ∧ (1 + a) * b * (1 + ε * b) = η * κ := by
+  obtain ⟨H, hH, hHe⟩ := positive_root ε (η / (1 - a)) hε (div_pos hη (by linarith))
+  obtain ⟨b, hb, hbe⟩ := positive_root ε (η * κ / (1 + a)) hε (by positivity)
+  refine ⟨H, b, hH, hb, ?_, ?_⟩
+  · rw [mul_assoc, hHe]; field_simp [show (1 - a) ≠ 0 by linarith]
+  · rw [mul_assoc, hbe]; field_simp [show (1 + a) ≠ 0 by linarith]
+
+theorem adam_orbit_steps (a η ε β₁ β₂ κ H b : ℝ) (hε : 0 < ε) (hH : 0 < H) (hb : 0 < b)
+    (hκ : κ * (1 + β₁) = 1 - β₁)
+    (hHeq : (1 - a) * H * (1 + ε * H) = η) (hbeq : (1 + a) * b * (1 + ε * b) = η * κ) (t : ℕ) :
+    let σ : ℝ := (-1) ^ t
+    let σ' : ℝ := (-1) ^ (t + 1)
+    let ux : ℝ := -1 / H / (Real.sqrt (1 / H ^ 2) + ε)
+    let uy : ℝ := κ * σ / b / (Real.sqrt (1 / b ^ 2) + ε)
+    H * (-1 / H) + σ * b * (1 / (σ * b)) = 0 ∧
+    -1 / H = β₁ * (-1 / H) + (1 - β₁) * (-1 / H) ∧
+    κ * σ' / b = β₁ * (κ * σ / b) + (1 - β₁) * (1 / (σ' * b)) ∧
+    1 / H ^ 2 = β₂ * (1 / H ^ 2) + (1 - β₂) * (-1 / H) ^ 2 ∧
+    1 / b ^ 2 = β₂ * (1 / b ^ 2) + (1 - β₂) * (1 / (σ * b)) ^ 2 ∧
+    H = a * H - η * ux ∧ σ' * b = a * (σ * b) - η * uy ∧
+    ux = -1 / (1 + ε * H) ∧ H * ux + σ * b * uy = -H / (1 + ε * H) + κ * b / (1 + ε * b) := by
   have hsH : Real.sqrt (1 / H ^ 2) = 1 / H := by rw [← one_div_pow]; exact Real.sqrt_sq (by positivity)
   have hsb : Real.sqrt (1 / b ^ 2) = 1 / b := by rw [← one_div_pow]; exact Real.sqrt_sq (by positivity)
   have hεH : (1 + ε * H) ≠ 0 := by positivity
@@ -296,6 +340,10 @@ theorem adam_orbit : decay_adam_tangent_orbit_identity := by
     | linear_combination -hHeq
     | linear_combination hbeq
     | linear_combination -hbeq
+
+theorem adam_orbit : decay_adam_tangent_orbit_identity :=
+  ⟨adam_roots, fun a η ε β₁ β₂ κ H b _ _ hε _ _ _ _ hH hb hκ hHeq hbeq t =>
+    adam_orbit_steps a η ε β₁ β₂ κ H b hε hH hb hκ hHeq hbeq t⟩
 
 theorem radius_identity : decay_radius_branches_identity :=
   ⟨radius, branches⟩
@@ -327,16 +375,17 @@ lemma conj_pow_mul (t : ℕ) : (starRingEnd ℂ) (ω ^ t) * ω ^ t = 1 := by
 end Decay
 
 open Decay in
-/-- The hypotheses of `decay_tangent_momentum` (b) hold on a nondegenerate orbit: unit-norm tangent raw gradients
+/-- The hypotheses of `decay_tangent_momentum` (b) and (c) hold on a nondegenerate orbit: unit-norm tangent raw gradients
     driving momentum β = 4/5, with |m_t| = U > 0 constant and a nonzero radial share <W_t, m_t> at every step. -/
 theorem decay_tangent_momentum_witness :
     ∃ (W m g : ℕ → ℂ) (U : ℝ), 0 < U ∧
       (∀ t, W (t + 1) = (3 / 5 : ℝ) • W t - (1 : ℝ) • m t) ∧
       (∀ t, m (t + 1) = (4 / 5 : ℝ) • m t + (1 : ℝ) • g (t + 1)) ∧
-      (∀ t, inner ℝ (W t) (g t) = 0) ∧ (∀ t, ‖m t‖ = U) ∧ (∀ t, inner ℝ (W t) (m t) ≠ 0) := by
+      (∀ t, inner ℝ (W t) (g t) = 0) ∧ (∀ t, ‖m t‖ = U) ∧ Tendsto (fun t => ‖m t‖ ^ 2) atTop (𝓝 (U ^ 2)) ∧
+      (∀ t, inner ℝ (W t) (m t) ≠ 0) := by
   set k : ℂ := (3 / 5 : ℂ) - ω with hk
   refine ⟨fun t => ω ^ t, fun t => k * ω ^ t, fun t => if t = 0 then 0 else k * (ω - 4 / 5) * ω ^ (t - 1),
-    ‖k‖, ?_, fun t => ?_, fun t => ?_, fun t => ?_, fun t => ?_, fun t => ?_⟩
+    ‖k‖, ?_, fun t => ?_, fun t => ?_, fun t => ?_, fun t => ?_, ?_, fun t => ?_⟩
   · apply norm_pos_iff.mpr
     intro h
     have := congrArg Complex.re h
@@ -358,6 +407,8 @@ theorem decay_tangent_momentum_witness :
       simp [ω]
       norm_num
   · simp only [norm_mul, norm_pow, norm_ω, one_pow, mul_one]
+  · simp only [norm_mul, norm_pow, norm_ω, one_pow, mul_one]
+    exact tendsto_const_nhds
   · simp only [Complex.inner]
     have : k * ω ^ t * (starRingEnd ℂ) (ω ^ t) = k * ((starRingEnd ℂ) (ω ^ t) * ω ^ t) := by ring
     rw [this, conj_pow_mul, mul_one, hk]

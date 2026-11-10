@@ -394,7 +394,8 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
              "wd = 2 ratio - lr, ratio = step / radius: the decay whose "
              "equilibrium weight norm is the weight's own scale, its init, or for a zero-initialised weight the grown "
              "scale = one update's; Assignment.weight_decay sets none on a sphere, where the radius replaces it; "
-             "parameterize states it as assumptions.DECAY_EQUILIBRIUM for every derived decay)"),
+             "parameterize states assumptions.DECAY_STEP_STATIONARITY for every derived decay, with "
+             "assumptions.DECAY_EQUILIBRIUM stated or DECAY_EQUILIBRIUM_TANGENT where decay_tangent_momentum proves it)"),
     statement=("Principle: weight decay holds a weight at its own scale (equilibrium radius = init radius), rather "
                "than imposing a fixed per-step decay lr * wd. ASSUMPTIONS: coupled decay gives "
                "W_{t+1} = (1 - eta lambda) W_t - eta u_t, with per-step norm |u_t| = U. "
