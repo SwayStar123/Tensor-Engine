@@ -75,7 +75,7 @@ class Norm(Primitive):
                       "the output gradient's radial share stays below a constant c < 1, so the input gradient is the "
                       "output gradient times the gain over the input's RMS (exact in exponent); a consumer reading the "
                       "output's magnitude at a higher order than its direction (a loss on it) breaks this: "
-                      "over-estimate, stable. At init, in the width limit, with the output feeding a fixed set of "
+                      "over-estimate, stable. At init, in the width limit at fixed fan ratios, with the output feeding a fixed set of "
                       "matrices w each used forward before transposed, the share is at most 1 - prod_w (1 + "
                       "fan_out_w / fan_in_w)^-1 (sharp), not ~1/n: a consumer's backward built from its own forward "
                       "output (a loss on W y) makes it Theta(1) (P39; Lean: the algebraic core)",
@@ -394,7 +394,8 @@ class Norm(Primitive):
         # y includes epsilon attenuation.  The input Jacobian needs the gains,
         # not that attenuation a second time.
         gain = fixed_gain * mapped_gain
-        # RMSNorm removes r(2-r)/n of an uncorrelated gradient's energy (claim `rms_norm_backward_lower_init`);
+        # RMSNorm removes r(2-r)/n of an uncorrelated gradient's energy (claim `rms_norm_backward_lower_init`; a
+        # gradient built from W y removes a Theta(1) share, `radial_share_bound`: not covered);
         # LayerNorm also projects out the constant direction: its (1 + r(2-r))/n is NOT derived from a claim.
         # r = ms/(ms+eps) and 1/sqrt(ms+eps) take the expected (centred) ms: a concentration step, O(1/sqrt n) at
         # fixed width.

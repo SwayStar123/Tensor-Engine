@@ -1281,7 +1281,8 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=
 def _norm_backward(op: Op, g: Reading, fwd, cfg: Config):
     """Gradient at the input of an RMS norm over a growing dim (n entries), from the gradient g at its output and the input
     x (one sample): dx_j = u_j / r - x_j T / (n r^3), u = gain * g, T = sum_i u_i x_i, r^2 = ms(x) + eps (`rms_norm_backward`).
-    The radial term is O(n^-1/2) against u_j / r (g independent of x at init: E T^2 = n^2 ... / n, `rms_norm_backward_lower_init`),
+    The radial term is O(n^-1/2) against u_j / r for g independent of x's direction (E T^2 = n^2 ... / n,
+    `rms_norm_backward_lower_init`); a g built from W y at init has a Theta(1) share (`radial_share_bound`), not covered,
     so dx_j is the centred Gaussian u_j / r in the width limit, with ms = ms(u) / (ms(x) + eps): between ms(u) / (ms_hi(x) + eps)
     and ms_hi(u) / (ms(x) + eps) (the upper end exactly, as an inequality for every draw: `rms_norm_backward`)."""
     x = fwd[op.inputs[0].name]

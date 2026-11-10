@@ -5,6 +5,8 @@ theorem; not formalised here). Special cases of `RANDOM_BACKWARD_INDEPENDENCE` a
 no rule reads them."""
 from __future__ import annotations
 
+import math
+
 from .core import Claim, claim_exports
 
 AREA = "TransposeBounds"
@@ -30,6 +32,7 @@ TRANSPOSE_SANDWICH = Claim(
                "formalised: that the limit row map has this form (H independent of the forward directions, zero-pivot "
                "Gaussians not meeting X); fixed aspect ratio, width limit."),
     terms=(),
+    evaluator=lambda _, rho, projected: rho + rho ** 2 * projected,     # ‖Z‖² / ‖X‖², projected = P / ‖X‖²
     lean_identity=_SPACE + """ {ι : Type} [Fintype ι] (ξ dir : ι → E) (X H : E) (ρ : ℝ),
   Orthonormal ℝ ξ → Orthonormal ℝ dir → (∀ t, inner ℝ H (dir t) = 0) → ‖H‖ ^ 2 = ρ * ‖X‖ ^ 2 →
   ‖H + ρ • ∑ t, inner ℝ (ξ t) X • dir t‖ ^ 2 = ρ * ‖X‖ ^ 2 + ρ ^ 2 * ∑ t, inner ℝ (ξ t) X ^ 2 ∧
@@ -48,12 +51,13 @@ TRANSPOSE_UNORDERED = Claim(
     used_by="RANDOM_BACKWARD_INDEPENDENCE (special case: its upper side in any order of uses); read by no rule",
     statement=("A use of a matrix in any order of its uses (P39, no ordering): ξ_t, dir_t the opposite orientation's "
                "Gaussians and directions (orthonormal), X the use's input, H its Gaussian part with ‖H‖² = q ‖X‖² "
-               "(q = 1 forward, fan_out / fan_in transposed; h = n_in / n_out), with no orthogonality between H and "
+               "(q = 1 forward, fan_out / fan_in transposed; h = the use's input over output size: fan_in / fan_out "
+               "forward, fan_out / fan_in transposed), with no orthogonality between H and "
                "the directions. Then Z = H + √(q h) Σ_t ⟨ξ_t, X⟩ dir_t has q (1 - √h)_+² ‖X‖² ≤ ‖Z‖² ≤ "
                "q (1 + √h)² ‖X‖². Witness (`TransposeBounds.unordered_witness`): the limit of a square W used "
                "transposed, forward, then transposed on X = h - c: ‖Z‖² / ‖X‖² = ((2 - c)² + 1) / ((1 - c)² + 1), "
                "1/2 at c = 2 (below the ordered lower end), 5/2 at c = 0 (above the ordered upper end). The lower "
-               "constant 0 is approached only as programs lengthen. Not formalised: the limit row map's form."),
+               "constant, 0 for h >= 1, is approached only as programs lengthen. Not formalised: the limit row map's form."),
     terms=(),
     lean_identity=_SPACE + """ {ι : Type} [Fintype ι] (ξ dir : ι → E) (X H : E) (q h : ℝ),
   Orthonormal ℝ ξ → Orthonormal ℝ dir → 0 ≤ q → 0 ≤ h → ‖H‖ ^ 2 = q * ‖X‖ ^ 2 →
@@ -80,6 +84,9 @@ RADIAL_SHARE_BOUND = Claim(
                "Not formalised: that the limit row map supplies these orthogonalities; fixed consumer set, fixed "
                "aspect ratios, width limit."),
     terms=(),
+    # the product bound over the consumers' ratios; separated: the sum bound R / (1 + R)
+    evaluator=lambda _, ratios, separated=False: (sum(ratios) / (1 + sum(ratios)) if separated
+                                                  else 1 - math.prod(1 / (1 + r) for r in ratios)),
     lean_identity=_SPACE + """,
   (∀ (y x d a : E) (ρ : ℝ), 0 < ρ → inner ℝ a y = 0 → inner ℝ a x = 0 → inner ℝ a d = 0 →
     ‖d‖ ^ 2 ≤ ρ * ‖a‖ ^ 2 →

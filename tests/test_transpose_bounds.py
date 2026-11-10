@@ -8,17 +8,19 @@ import pytest
 import torch
 
 from tensor_engine import torch_ops
+from tensor_engine.claims import RADIAL_SHARE_BOUND, TRANSPOSE_SANDWICH
 
 TRIALS, WIDTH, EPS = 32, 512, 1e-12
 
 
 def _within(samples: list[float], limit: float, refuted: float | None = None) -> None:
-    """The mean of ``samples`` lies within five standard errors of ``limit`` and, if given, not of ``refuted``."""
+    """The mean of ``samples`` lies within five standard errors of ``limit`` and, if given, more than five beyond
+    ``refuted`` on the limit's side (the replaced statement's bound)."""
     values = torch.tensor(samples, dtype=torch.float64)
     mean, error = values.mean().item(), 5 * values.std().item() / math.sqrt(len(samples))
     assert abs(mean - limit) < error, (mean, limit, error)
     if refuted is not None:
-        assert abs(mean - refuted) > error, (mean, refuted, error)
+        assert (mean - refuted) * (limit - refuted) > 0 and abs(mean - refuted) > error, (mean, refuted, error)
 
 
 def _weight(generator, n_out: int, n_in: int) -> torch.Tensor:
@@ -48,7 +50,9 @@ def test_an_ordered_transposed_use_lies_in_the_sandwich_and_its_z_dot_term_can_e
         loss = (g.pow(2) / 2).sum() if readout == "own output" else (seed * g).sum()
         (grad,) = torch.autograd.grad(loss, x)
         ratios.append(_ms(grad) / (rho * _ms(seed)))
-    _within(ratios, 1 + rho if readout == "own output" else 1.0, refuted=2.0 if readout == "own output" else None)
+    projected = 1.0 if readout == "own output" else 0.0
+    limit = TRANSPOSE_SANDWICH.evaluate(rho=rho, projected=projected) / rho
+    _within(ratios, limit, refuted=2.0 if readout == "own output" else None)       # replaced: Z-dot <= CLT
 
 
 @pytest.mark.parametrize("target", [2.0, 0.0])
@@ -64,8 +68,9 @@ def test_a_transposed_use_after_its_matrix_was_used_transposed_and_forward_leave
         delta = _linear(x0, w) - target
         (grad,) = torch.autograd.grad((delta.pow(2) / 2).sum(), x0)
         ratios.append(_ms(grad) / _ms(delta.detach()))
-    limit = ((2 - target) ** 2 + 1) / ((1 - target) ** 2 + 1)
-    _within(ratios, limit, refuted=1.0 if target == 2.0 else 2.0)
+    limit = ((2 - target) ** 2 + 1) / ((1 - target) ** 2 + 1)       # `TransposeBounds.unordered_witness`
+    ordered = [TRANSPOSE_SANDWICH.evaluate(rho=1.0, projected=p) for p in (0.0, 1.0)]
+    _within(ratios, limit, refuted=ordered[0] if target == 2.0 else ordered[1])
 
 
 @pytest.mark.parametrize("consumers", [1, 2])
@@ -75,7 +80,7 @@ def test_a_norm_output_gradient_at_init_reaches_the_radial_product_bound(consume
     -> 3/4. Both are 1 - prod_w (1 + rho_w)^-1 (`radial_share_bound`), Theta(1), not ~1/n; the two-consumer share is
     above the sum bound R / (1 + R) = 2/3. The executed norm backward keeps 1 - cos^2 r (2 - r) of its bound
     (`rms_norm_backward`), here prod_w (1 + rho_w)^-1."""
-    bound = 1 - 0.5 ** consumers
+    bound = RADIAL_SHARE_BOUND.evaluate(ratios=(1.0,) * consumers)
     generator, shares, kept = torch.Generator().manual_seed(2), [], []
     for _ in range(TRIALS):
         a, b = _weight(generator, WIDTH, WIDTH), _weight(generator, WIDTH, WIDTH)
@@ -90,5 +95,6 @@ def test_a_norm_output_gradient_at_init_reaches_the_radial_product_bound(consume
         u, dx = torch.autograd.grad(loss, (y, x))
         shares.append(torch.dot(u, y).item() ** 2 / (u.pow(2).sum().item() * y.pow(2).sum().item()))
         kept.append(_ms(dx) * (_ms(x) + EPS) / _ms(u))
-    _within(shares, bound, refuted=2 / 3 if consumers == 2 else 1 / WIDTH)
+    summed = RADIAL_SHARE_BOUND.evaluate(ratios=(1.0,) * consumers, separated=True)
+    _within(shares, bound, refuted=summed if consumers == 2 else 1 / WIDTH)
     _within(kept, 1 - bound, refuted=1 - 1 / WIDTH)

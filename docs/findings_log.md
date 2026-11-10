@@ -22,7 +22,9 @@ of every consumer's transpose Gaussians. `claims.norm` said "init: ~1/n" and `rm
 u = W^T δ as its uncorrelated example even when δ is built from W y. Executed RMSNorm (32 draws, width 512): share 0.495
 / 0.746 against 1/2 / 3/4 (sum bound 2/3 rejected), the norm backward keeping 0.505 / 0.254 of its bound against 1 − 1/n.
 The exponent reading stands (the gap Π_w (1 + ρ_w)⁻¹ is Θ(1) for fixed consumers); the statements are corrected and
-`radial_share_bound` proves the Hilbert-space core.
+`radial_share_bound` proves the Hilbert-space core. Open: the coefficient certificate's norm backward and the
+first-step constant still read an uncorrelated gradient (removed share r(2 − r)/n); the graph does not yet decide when u
+is built from W y.
 
 ## 2026-11-10 — A nonzero Z-dot coefficient does not make the limit non-Gaussian
 
