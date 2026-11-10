@@ -469,8 +469,8 @@ class Claim:
                 raise NoUpperReading(f"claim {self.name}: no reading without {self.regime.name!r}")
             return
         read_under(self.regime, over=self._over(inputs))
-        if inputs is None and (found := _SIDES.get()) is not None:      # a coefficient read: its use unknown, both sides
-            found[0].append((Use((self.regime,), *(_SITE.get() or ("", "coefficient")), None), False))
+        if inputs is None:      # a coefficient read: its use is unknown (both sides) and it has no count to gate on
+            read_side((self.regime,), [], None, False)
 
     def value(self, name: str) -> Fraction:
         if (recorder := _ATTRIBUTION.get()) is not None:

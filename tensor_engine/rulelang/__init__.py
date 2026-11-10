@@ -275,8 +275,8 @@ class Under(Expr):
     count of the sum they are statements about, if they are. ``upper``: an upper bound of ``e`` resting on none of them
     (possibly larger), read from the claim proving it: ``e`` at least it is upper-free (`claims.core.read_side`), and
     read without any of them (`Assumptions.without`) the reading is ``upper``. Lean reads ``e``: its model states no
-    assumptions. ``upper_rests_on``: the premises ``upper`` itself needs, stated (two-sided) wherever it justifies the
-    reading."""
+    assumptions. ``upper_rests_on``: the premises ``upper`` itself needs: stated where it replaces the reading
+    (`Assumptions.without`), logged two-sided where a reading is upper-free."""
     stated: tuple
     e: Expr
     over: Expr | None = None
@@ -451,7 +451,7 @@ def aligned_gain(size: Expr, how) -> Expr:
     return Term(SumGains(size, how), 0, 1)
 
 
-# a Cauchy-Schwarz bound of one inner product read tensor-wide holds only while the slices' mean squares do not correlate
+# a Cauchy-Schwarz bound of one inner product, read tensor-wide, needs uncorrelated slice mean squares
 CAUCHY_SCHWARZ_TENSORWIDE = (PRODUCT_CHANGE_MOMENTS,)
 
 
