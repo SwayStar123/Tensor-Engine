@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from tensor_engine import ADAM, Graph, derive_for, measurable
+from tensor_engine import ADAM, Graph, Mono, derive_for, measurable
 from tensor_engine.provenance import par_mul
 from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT, VANISHING_Z_DOT
 from tensor_engine.primitives.route import UNCORRELATED_MEMBERS
@@ -382,3 +382,30 @@ def test_an_exhausted_sweep_budget_leaves_the_block_unknown(monkeypatch):
         assert (f.atoms[up.output.name] is None) is exhausted
         assert (VANISHING_Z_DOT in measurable.stated(up, f)) is exhausted
         assert measurable.symmetric_input(f, act) is not exhausted
+
+
+def _split_storage(gain_first: bool):
+    """b read outside a repeated block and inside it, not depth-tied: execution stores copy 0, drawn by b's first use,
+    and the other layers' copies, drawn by its first use in the block (`GraphModel.initial_params`). ``gain_first``: a
+    gain (ones) outside, a random bias inside; else the random bias outside and the gain inside."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    outside = g.gain(x, "pre", (d,), param_name="b") if gain_first else g.bias(x, "pre", zero_init=False,
+                                                                                   param_name="b")
+    s = g.stream(outside, "s", Mono.of(depth=1))
+    inside = (g.bias(s, "branch", zero_init=False, param_name="b") if gain_first
+              else g.gain(s, "branch", (d,), param_name="b"))
+    _finish(g, g.norm(g.residual(s, inside, "res"), "n"), g.dim("vocab"))
+    return g, inside
+
+
+@pytest.mark.parametrize("gain_first", [True, False])
+def test_each_storage_copy_is_drawn_where_execution_draws_it(gain_first):
+    """Copy 0 is the outside use's (a gain's ones, or a random draw), the other layers' the block's: b is random in some
+    copies and known in others, so it is an atom at every use (the branch depends on it) and no certified flip (its
+    copies do not share one sign-symmetric law)."""
+    g, inside = _split_storage(gain_first)
+    f = measurable.analyse(g)
+    assert "b" in f.atoms[inside.name] and not f.independent(inside, "b")
+    assert "b" not in f.draws and "b" not in f.flips

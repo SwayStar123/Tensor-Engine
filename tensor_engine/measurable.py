@@ -70,15 +70,25 @@ def analyse(graph: Graph, init: dict | None = None) -> Facts:
     return provenance.cached("measurable", graph, init, lambda given: _analyse(graph, given))
 
 
-def _values(graph: Graph, zero: frozenset) -> dict[str, str | None]:
-    """Each parameter's value at init, read once where its storage is drawn, its first use (`GraphModel.first_use`):
-    `unknown_value`'s kind, None where known (zero, or a constant)."""
+def _values(graph: Graph, zero: frozenset, blocks) -> dict[str, str | None]:
+    """Each parameter's value at init, read where execution draws each of its storage copies
+    (`GraphModel.initial_params`): copy 0 at its first use, the other layers' copies at its first use inside a repeated
+    block (none where depth-tied). `unknown_value`'s kind where the copies agree, None where every copy is known (zero,
+    or a constant), "mixed init" where they differ: an atom, but no draw of one law."""
     from .primitives.base import unknown_value
+    inside = {id(op) for block in blocks.values() for op in block.ops}
     first: dict[str, Op] = {}
+    layers: dict[str, Op] = {}
     for op in graph.ops:
         if op.param is not None:
             first.setdefault(op.param.name, op)
-    return {name: None if name in zero else unknown_value(op) for name, op in first.items()}
+            if id(op) in inside and op.param.name not in graph.depth_tied:
+                layers.setdefault(op.param.name, op)
+    values = {}
+    for name, op in first.items():
+        kinds = {unknown_value(o) for o in (op, layers.get(name)) if o is not None}
+        values[name] = None if name in zero else kinds.pop() if len(kinds) == 1 else "mixed init"
+    return values
 
 
 def _random_draws(values: dict[str, str | None]) -> frozenset[str]:
@@ -97,10 +107,10 @@ def _analyse(graph: Graph, init: dict) -> Facts:
     from .roles import blocks
     zero = provenance.zero_params(graph, init)
     zeros = onset.zero_at_init(graph, zero)[1]
-    values = _values(graph, zero)
+    streams = blocks(graph)
+    values = _values(graph, zero, streams)
     draws = _random_draws(values)
     flips = _certified_flips(graph, draws)
-    streams = blocks(graph)
     local = {name: provenance.local_sources(graph, block) for name, block in streams.items()}
     written: dict[str, tuple] = {}
     for sweeps in range(SWEEP_BUDGET + 1):

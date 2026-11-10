@@ -69,6 +69,13 @@ class Experiment:
         self.model, self.inputs = model, inputs
         self.saved = {k: p.detach().clone() for k, p in model.params.items()}
         self.base = self.run(lambda params: None)
+        self.drawn_by = {}          # stored key -> the op execution draws it at (`GraphModel.initial_params`'s order)
+        for op in model.graph.ops:
+            if op.param is not None:
+                count = model.shape.blocks(model.graph, model.in_block[op]) if op in model.in_block else 1
+                for layer in range(count):
+                    self.drawn_by.setdefault(model._key(op, layer), op)
+        assert set(self.drawn_by) == set(model.params.keys())
 
     def run(self, edit) -> dict[str, list[torch.Tensor]]:
         with torch.no_grad():
@@ -83,11 +90,10 @@ class Experiment:
         return copies(self.model, name) if layer is None else [GraphModel.key(name, layer)]
 
     def redraw(self, name: str, layer: int | None):
-        op = next(op for op in self.model.graph.ops if op.param is not None and op.param.name == name)
-
+        """Each perturbed stored copy drawn afresh by the op execution draws it at (a known copy redraws equal)."""
         def edit(params):
             for key in self.keys(name, layer):
-                params[key].copy_(self.model._init(op))
+                params[key].copy_(self.model._init(self.drawn_by[key]))
         return self.run(edit)
 
     def negate(self, name: str, layer: int | None, axis: int | None = None, index: int = 0):
@@ -107,13 +113,17 @@ def negated(a: torch.Tensor, b: torch.Tensor, where: torch.Tensor | None = None)
 
 @pytest.fixture(scope="module", params=EXECUTED)
 def case(request):
+    return make_case(request.param, GRAPHS[request.param]())
+
+
+def make_case(name, graph):
     """(graph name, experiment, facts, layers of each tensor's block (None: outside), layers of each local parameter)."""
-    model, inputs = build(GRAPHS[request.param]())
+    model, inputs = build(graph)
     graph = model.graph
     layers = {op.output.name: None if op not in model.in_block else model.shape.blocks(graph, model.in_block[op])
               for op in graph.ops}
     local = {p: model.shape.blocks(graph, s) for s, block in model.blocks.items() for p in local_sources(graph, block)}
-    return request.param, Experiment(model, inputs), measurable.analyse(graph), layers, local
+    return name, Experiment(model, inputs), measurable.analyse(graph), layers, local
 
 
 def records(layers: dict, perturbed: int | None):
@@ -137,11 +147,26 @@ def may_depend(atoms, p: str, in_layer: bool | None, local: bool) -> bool:
 
 
 def test_dependence(case):
-    name, exp, facts, layers, local = case
-    params = exp.model.graph.params
-    atoms_seen = sorted({a for atoms in facts.atoms.values() for a in atoms or () if a in params})
+    check_dependence(*case)
+
+
+@pytest.mark.parametrize("gain_first", [True, False])
+def test_dependence_on_a_parameter_stored_apart_inside_and_outside_its_block(gain_first):
+    """b read outside a repeated block and inside it: execution draws copy 0 at the outside use and the others at the
+    block's (`test_measurable_traps._split_storage`); redrawing every copy as execution draws it moves exactly what the
+    analysis says may depend on b, and moves the block's branch."""
+    from tests.test_measurable_traps import _split_storage
+    graph, inside = _split_storage(gain_first)
+    name, exp, facts, layers, local = make_case(f"split storage {gain_first}", graph)
+    check_dependence(name, exp, facts, layers, local)
+    moved = exp.redraw("b", None)
+    assert any(not torch.equal(a, b) for a, b in zip(exp.base[inside.name], moved[inside.name]))
+
+
+def check_dependence(name, exp, facts, layers, local):
+    stored = sorted({key.rsplit("__", 1)[0] for key in exp.model.params.keys()})    # every parameter execution stores
     independent = changed = 0
-    for p in atoms_seen:
+    for p in stored:
         for layer in range(local[p]) if p in local else [None]:
             rec = exp.redraw(p, layer)
             for tname, i, in_layer in records(layers, layer):
@@ -151,7 +176,7 @@ def test_dependence(case):
                 else:
                     assert torch.equal(before, after), (name, p, layer, tname, i)
                     independent += 1
-    print(f"dependence {name}: atoms {len(atoms_seen)}, independent tensors checked {independent}, "
+    print(f"dependence {name}: parameters {len(stored)}, independent tensors checked {independent}, "
           f"dependent that changed {changed}")
     assert independent and changed, name
 
