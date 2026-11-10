@@ -24,12 +24,12 @@ class Certificate:
 Read = tuple[Op, int]
 
 
-def certificate(reads: list[Read | None], scales: dict, assumptions: Assumptions) -> Certificate | None:
-    """The first kind certifying that the contributions sent by ``reads`` (None: no single consumer's, e.g. a seed) do
-    not cancel, at the derivation's parameter ``scales`` and ``assumptions``."""
+def certificate(reads: list[Read | None], sizes: list, scales: dict, assumptions: Assumptions) -> Certificate | None:
+    """The first kind certifying that the contributions sent by ``reads`` (None: no single consumer's, e.g. a seed), of
+    derived ``sizes``, do not cancel, at the derivation's parameter ``scales`` and ``assumptions``."""
     if len(reads) < 2 or None in reads:
         return None
-    return _disjoint_support(reads) or _innovation(reads, scales, assumptions)
+    return _disjoint_support(reads) or _innovation(reads, sizes, scales, assumptions)
 
 
 def _disjoint_support(reads: list[Read]) -> Certificate | None:
@@ -50,18 +50,19 @@ def _apart(a: dict, b: dict) -> bool:
     return any(a[k][1] <= b[k][0] or b[k][1] <= a[k][0] for k in a.keys() & b.keys())
 
 
-def _innovation(reads: list[Read], scales: dict, assumptions: Assumptions) -> Certificate | None:
+def _innovation(reads: list[Read], sizes: list, scales: dict, assumptions: Assumptions) -> Certificate | None:
     """At init, some read is a transposed use (`Primitive.transposed_input`: W^T g, W growing on both sides) of a
     random draw (`random_draw`), used once in the unrolled program (not tied, not depth-tied): by NETSOR⊤'s master
     theorem (claims.NETSOR_TRANSPOSE_MASTER_THEOREM) it adds a fresh a* xi that no sibling reads, so the sum's second
-    moment is at least a*², that contribution's CLT size. Its class premises are `random backward independence` at
+    moment is at least a*², that contribution's CLT size: a floor of the sum only where that size is at least every
+    sibling's on every ray (one below the peak on some ray floors nothing there). Its class premises are `random backward independence` at
     that use (read only where W has a random part), which stays stated: only `attained part not cancelled` is
     discharged."""
     if assumptions.gradient_scale != GradientScale.INIT:
         return None
-    for op, i in reads:
+    for (op, i), size in zip(reads, sizes):
         p = op.param
-        if (p is not None and not p.tied and primitives.of(op).transposed_input(op, i) and random_draw(op)
+        if (p is not None and all(other.le(size) for other in sizes) and not p.tied and primitives.of(op).transposed_input(op, i) and random_draw(op)
                 and RANDOM_BACKWARD_INDEPENDENCE in provenance.backward_reads(op, assumptions, scales)[i]):
             return Certificate("innovation", NONCANCEL_INNOVATION)
     return None

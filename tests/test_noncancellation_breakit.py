@@ -66,16 +66,13 @@ def depth_decay(g: Graph, d, optimizer) -> float:
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
-@pytest.mark.xfail(strict=True, reason="innovation certifies through a co-leading read below the peak on the depth ray "
-                                       "(W_cond, L^-1/2 n^-1/2); the peak reads y_b, y_c cancel there")
 def test_an_innovation_below_the_peak_on_some_ray_does_not_floor_the_sum(optimizer):
     """The innovation lemma floors the sum at the certified contribution's size, here L^-1/2 below the peak: where the
     peak's readers cancel, h's gradient is W_cond's alone. Executed, ||sum||^2 / max ||contribution||^2 falls ~ 1/L, so
-    a certificate must not stand."""
-    g = conditioned_stack()
-    d = derive_for(g, optimizer, INIT)
-    certified = ("grad", "h") in d.noncancelled
-    assert not certified or (not h_statement(d) and depth_decay(g, d, optimizer) > 0.25)
+    a certificate must not stand: none does, and h's statement stays."""
+    d = derive_for(conditioned_stack(), optimizer, INIT)
+    assert ("grad", "h") not in d.noncancelled
+    assert h_statement(d)
 
 
 def test_the_conditioned_stack_cancels_executed():

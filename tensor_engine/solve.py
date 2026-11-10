@@ -6305,9 +6305,11 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         if t in split.unattained:      # the structural pre-pass bounds the attained part
             return None, _top(values)
         reads = [read for read, _ in found[0]]
-        rest, certificate = _summed_rest([_top(terms) for _, terms in found[0]], values[0], values[1],
-                                         lambda kept: noncancellation.certificate([reads[i] for i in kept], scales,
-                                                                                  ctx.assumptions))
+        attained = [_top(terms) for _, terms in found[0]]
+        rest, certificate = _summed_rest(attained, values[0], values[1],
+                                         lambda kept: noncancellation.certificate(
+                                             [reads[i] for i in kept], [attained[i] for i in kept], scales,
+                                             ctx.assumptions))
         if certificate is not None:
             certified["grad", t.name] = certificate
         return values[0], rest
