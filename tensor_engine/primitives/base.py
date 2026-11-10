@@ -584,7 +584,6 @@ class Primitive:
     first_step_excluded: str | None = None   # why the primitive has no `first_step` rule
     joins_operands: bool = False            # concatenates its operands: no structure of its own in a role path
     sums_operands: bool = False             # adds its operands (possibly weighted): x + f(x) through it is a skip
-    plain_sum: bool = False                 # its output is exactly the sum of its inputs (`noncancellation`)
     output_factor: bool = False             # its "factor" attr multiplies its whole output (a constant can fuse in)
     unit_constant: bool = False             # unit scaling divides its output by its predicted init RMS
     # its parameter is a weight matrix applied to its input (W x): a random source at init unless zero-initialised,
