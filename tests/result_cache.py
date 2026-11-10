@@ -65,7 +65,7 @@ def environment(config) -> dict:
     distributions = sorted(f"{d.metadata['Name']}=={d.version}" for d in importlib.metadata.distributions())
     cpu = next((line for line in Path("/proc/cpuinfo").read_text().splitlines() if line.startswith("model name")),
                platform.processor()) if Path("/proc/cpuinfo").is_file() else platform.processor()
-    return {"python": sys.version, "platform": platform.platform(), "machine": platform.machine(), "cpu": cpu,
+    return {"python": sys.version, "platform": (platform.system(), platform.libc_ver()), "machine": platform.machine(), "cpu": cpu,
             "kernels": torch.backends.cpu.get_cpu_capability(), "cores": os.cpu_count(),
             "workers": str(getattr(config.option, "numprocesses", None) or 1),
             "native": {k: v for k, v in sorted(os.environ.items()) if k.startswith(NATIVE)},
