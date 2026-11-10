@@ -1124,7 +1124,8 @@ VALUE_CHECKED = {
     "spatial_transform": "test_spatial_transform_tp_physical_layout_matches_torch",
     "unfold": "test_unfold_limit_rejects",
     "linear": "tests/test_tp_limit.py", "bias": "tests/test_tp_limit.py", "act": "tests/test_tp_limit.py",
-    "norm": "tests/test_tp_limit.py", "add": "tests/test_tp_limit.py", "gain": "tests/test_tp_limit.py",
+    "norm": "tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps",
+    "add": "tests/test_tp_limit.py", "gain": "tests/test_tp_limit.py",
     "mul": "tests/test_tp_limit.py", "scale": "tests/test_tp_limit.py", "rope": "tests/test_tp_limit.py",
     "stream": "tests/test_tp_limit.py", "reshape": "tests/test_tp_limit.py", "contract": "tests/test_tp_limit.py",
     "softmax": "tests/test_tp_limit.py", "attend": "tests/test_tp_limit.py", "residual": "tests/test_tp_limit.py",
@@ -1138,7 +1139,7 @@ VALUE_CHECKED = {
     "lerp": "test_lerp_and_offset_limits", "offset": "test_lerp_and_offset_limits",
     "feature_softmax": "test_feature_softmax_limit",
 }
-# primitives with no limit, with the reason (empty: every registered primitive has one)
+# Primitives with no limit, with the reason.
 NO_LIMIT: dict[str, str] = {
     "score_bias": "a table read at a fixed (query, key) index table has no tape rule: its rows repeat unequally over "
                   "the pairs, which the tape's per-axis series do not carry",

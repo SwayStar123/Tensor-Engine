@@ -379,6 +379,33 @@ class Saturated(RuntimeError):
     """A bounded nonlinearity (or softmax) received an input that grows with width."""
 
 
+def l2_clamp_branches(x: Series, square_sum, eps: float, factor: Scalar, like: torch.Tensor):
+    """Clamped slices and one unclamped mask per input-leading order. Compare the full squared-norm
+    polynomial before truncating: a threshold tie can be decided by a product below the retained window."""
+    squared = {}
+    for ea, ta in x.terms.items():
+        for eb, tb in x.terms.items():
+            e = ea + eb + factor.exp
+            squared[e] = squared.get(e, 0) + factor.coef * square_sum(ta.coef * tb.coef)
+    squared[Fraction(0)] = squared.get(Fraction(0), torch.zeros_like(square_sum(like))) - max(eps, 0.0) ** 2
+    tied = torch.ones_like(squared[Fraction(0)], dtype=torch.bool)
+    above = torch.zeros_like(tied)
+    for _, coefficient in sorted(squared.items(), reverse=True):
+        above |= tied & (coefficient > 0)
+        tied &= coefficient == 0
+    above |= tied                    # clamp_min differentiates its input at equality
+    remaining, branches = above.clone(), []
+    for _, term in x.items():
+        support = square_sum(term.coef.square()) != 0
+        mask = remaining & support
+        if bool(mask.any()):
+            branches.append(mask)
+        remaining &= ~support
+    if bool(remaining.any()):
+        raise ValueError("an L2 normalisation has a zero divisor (zero input and nonpositive epsilon)")
+    return ~above, branches
+
+
 def base_points(xs: list[Series], degrees: list) -> list[tuple[Fraction, Term | None]]:
     """Expansion point of each input: its leading order if the map is homogeneous in it (degree d),
     else order 0 (the input must not grow)."""

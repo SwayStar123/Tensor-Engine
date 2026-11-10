@@ -555,13 +555,15 @@ class LimitModel:
             return lambda *xs: run(op, list(xs), None, self.ctx)
         return lambda x, w: run(op, [x], w, self.ctx)
 
-    def smooth(self, fn, op: Op, x: Node, axes, name: str, shift=0, radial: tuple | None = None) -> Node:
+    def smooth(self, fn, op: Op, x: Node, axes, name: str, shift=0, radial: tuple | None = None,
+               all_orders: bool = False) -> Node:
         """A single-input smooth map, its degree and oddness probed once per op (`symmetry`); ``radial``: a normaliser's
         (`Tape.smooth`)."""
         if op not in self._symmetry:
             self._symmetry[op] = symmetry(fn, x.shape, self.dtype)
         degree, odd = self._symmetry[op]
-        return self.tape.smooth(fn, [x], [degree], axes, shift=shift, odd=odd, name=name, radial=radial)
+        return self.tape.smooth(fn, [x], [degree], axes, shift=shift, odd=odd, name=name, radial=radial,
+                                all_orders=all_orders)
 
     def _run(self, op: Op, values: dict, layer: int, block: str | None) -> None:
         primitive = of(op)

@@ -12,6 +12,7 @@ from experiments.tp_engine_check import GRAPHS, TRANSFORMER_BASE, base_lr
 from tensor_engine import (ADAM, LION, MUON, SGD, Assumptions, Graph, Mono, derive, derive_for, derive_in_limit_regime,
                            limit_reference, parameterize)
 from tensor_engine.assumptions import EXACT_CANCELLATION
+from tensor_engine.graph import Count, Reduction
 from tensor_engine.model_zoo.models import (attention_block, copy_sum, mlp, parallel_block, readout_into_stack,
                                            transformer)
 from tensor_engine.onset import REFUSED_RECURRENCE, TRAINED_ALIGNMENT, NoLimit, Orders, common_parts, orders
@@ -56,6 +57,28 @@ def test_mlp_rows_are_compares_at_a_small_limit(optimizer):
     build, base, base_depth = GRAPHS["mlp"]
     d = derive_for(build(), optimizer)
     assert_rows_are_compares(run(d, base, base_depth=base_depth, **CHEAP), reference_rows(d, base, base_depth, **CHEAP))
+
+
+@pytest.mark.parametrize("variant", ["batch_positions", "grouped", "clamped", "zero_clamped"])
+def test_executed_and_clamped_norm_reference_rows_are_compares(variant):
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    h = graph.linear(graph.input("x", graph.dim("in")), width, "W_in", zero_init=variant == "zero_clamped")
+    if variant == "batch_positions":
+        over = Reduction.of(graph, (Count(Mono.of(batch=1), "batch"), Count(graph.seq)), "norm", ((0, 1), 3))
+    else:
+        over = Reduction.of(graph, (width, Count(graph.seq)), "norm", ((2, 1), 3),
+                            groups=2 if variant == "grouped" else 1)
+    clamped = "clamped" in variant
+    h = graph.norm(h, "norm", over=over, kind="l2" if clamped else "layer", clamp=clamped,
+                   eps=100.0 if clamped else 1e-5)
+    graph.loss(graph.linear(h, graph.dim("out"), "W_out"))
+    base = {"in": 4, "width": 4, "out": 3}
+    d = derive_for(graph, SGD)
+    result = run(d, base, **CHEAP)
+    assert_rows_are_compares(result, reference_rows(d, base, **CHEAP))
+    observed = {(row.quantity, row.name) for row in result.rows}
+    assert {("forward", "norm"), ("grad", "W_in")} <= observed
 
 
 @pytest.mark.slow

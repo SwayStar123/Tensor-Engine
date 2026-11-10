@@ -32,7 +32,7 @@ from tensor_engine.tp.updates import (REACH, adam_direction, muon_core, newton_s
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from .tp_checks import (GAIN, HI, LO, assert_muon_spectra, flat_failures, growing_rank, limit_vs_finite,
-                        linear_cubic, log_slope, participation, record_muon)
+                        linear_cubic, log_slope, norm_on_tape, participation, record_muon, series_at)
 from .tp_models import (attention_graph, attention_growing_heads_and_dim, dense_tanh_mlp, executor_features,
                         mlp_unequal_sides, mlp_zero_readout, unit)
 
@@ -965,18 +965,30 @@ def test_clamped_l2_limit_follows_the_unclamped_map_where_its_norm_grows():
 
 
 @pytest.mark.parametrize(("over_width", "zero_init"), [(False, False), (True, True)])
-def test_clamped_l2_limit_rejects_a_norm_that_does_not_grow(over_width, zero_init):
-    """Over the fixed output dim the norm is Theta(1), and a zero-initialised input has no leading order: the clamp at
-    eps competes with it."""
+def test_clamped_l2_limit_trains_when_the_clamp_binds(over_width, zero_init):
     g = _clamped_l2_graph(over_width=over_width, zero_init=zero_init)
     d = derive_for(g, SGD)
     model = LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, seed=0)
-    with pytest.raises(NotImplementedError, match="clamp may bind"):
-        model.train(TOKENS, TARGETS, 1)
+    trace = model.train(TOKENS, TARGETS, 1)
+    assert len(trace.values) == 2
+    assert not trace.grads[0][("W_in", 0)].is_zero
+    assert trace.movement_rms(("W_in", 0), 0, 1, 8) > 0
+    source = "W_in" if over_width else "W_out"
+    for step in (0, 1):
+        x = trace.values[step][(source, 0)]
+        ratio = 1e8 if over_width else 8
+        expected = series_at(x, ratio)
+        actual = series_at(trace.values[step][("nrm", 0)], ratio)
+        if expected is None:
+            assert actual is None
+        else:
+            factor = ratio / model.layout.virtual if over_width else 1
+            norm = (factor * expected.square().sum(-1, keepdim=True)).sqrt()
+            torch.testing.assert_close(actual, expected / norm.clamp_min(100.0))
 
 
 @pytest.mark.parametrize("kind", ["l2", "rms", "layer"])
-def test_tp_limit_rejects_a_norm_over_executed_axes(kind):
+def test_tp_limit_trains_a_norm_over_executed_axes(kind):
     """A norm over the batch and positions (BatchNorm's statistics, or an l2 over them)."""
     g = Graph()
     d_in, n = g.dim("in"), g.dim("hidden", width=1)
@@ -985,5 +997,170 @@ def test_tp_limit_rejects_a_norm_over_executed_axes(kind):
     g.loss(g.linear(g.norm(h, "nrm", gain=False, kind=kind, over=over), g.dim("out"), "W_out"))
     d = derive_for(g, SGD)
     model = LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, seed=0)
-    with pytest.raises(NotImplementedError, match="reduces executed axes"):
-        model.train(TOKENS, TARGETS, 1)
+    trace = model.train(TOKENS, TARGETS, 1)
+    from tensor_engine import torch_ops
+    for step in (0, 1):
+        source = series_at(trace.values[step][("W_in", 0)], 32)
+        actual = series_at(trace.values[step][("nrm", 0)], 32)
+        torch.testing.assert_close(actual, torch_ops.norm(source, (0, 1), kind=kind), rtol=1e-5, atol=1e-7)
+    assert trace.movement_rms(("W_in", 0), 0, 1, 32) > 0
+
+
+@pytest.mark.parametrize("kind", ["l2", "rms", "layer", "clamped"])
+@pytest.mark.parametrize("variant", ["batch_positions", "nontrailing", "grouped", "channels_first"])
+def test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps(kind, variant):
+    from tensor_engine import torch_ops
+
+    graph = Graph()
+    channel, tail = graph.dim("channel"), graph.dim("tail")
+    dims = (channel, tail) if variant == "nontrailing" else (channel,)
+    source = graph.input("x", dims, encoding="dense")
+    if variant == "batch_positions":
+        extents, axes, shape, groups = (Count(Mono.of(batch=1), "batch"), Count(graph.seq)), (0, 1), (3, 4, 6), 1
+    elif variant == "nontrailing":
+        extents, axes, shape, groups = (channel,), (2,), (2, 3, 6, 2), 1
+    else:
+        extents, axes, shape, groups = (channel, Count(graph.seq)), (2, 1), (2, 3, 6), 2
+        if variant == "channels_first":
+            source.layout = ("batch", channel, graph.seq)
+            axes, shape = (1, 2), (2, 6, 3)
+    over = Reduction.of(graph, extents, "norm", (axes, len(shape)), groups=groups)
+    norm_kind, clamp = ("l2", True) if kind == "clamped" else (kind, False)
+    output = graph.norm(source, "norm", over=over, kind=norm_kind, eps=0.3, clamp=clamp, constant_gain=1.7)
+    if variant == "channels_first":
+        output.producer.attrs["channel_axis"] = 1
+    elif variant == "batch_positions" and norm_kind == "layer":
+        output.producer.attrs["channel_axis"] = 2         # the executed BatchNorm kernel
+    gen = torch.Generator().manual_seed(37)
+    a = torch.randn(shape, generator=gen, dtype=torch.float64)
+    a = a + a.mean(1, keepdim=True)                       # correlated positions
+    weight_shape = (6, 2) if variant == "nontrailing" else (6,)
+    weight = torch.randn(weight_shape, generator=gen, dtype=torch.float64)
+    x, out, gain, tape = norm_on_tape(graph, {"channel": 6, "tail": 2}, Series.of(a), shape, weight=weight)
+    seed = torch.randn(shape, generator=gen, dtype=torch.float64)
+
+    def execute(a, w):
+        return 1.7 * torch_ops.norm(a, axes, w, eps=0.3, kind=norm_kind, clamp=clamp,
+                                    channel_axis=output.producer.attrs.get("channel_axis"),
+                                    split=over.split(len(shape)))
+    expected, back = torch.func.vjp(execute, a, weight)
+    gx, gw = back(seed)
+    tape.backward([(out, Series.of(seed))])
+    torch.testing.assert_close(series_at(out.value, 16), expected)
+    torch.testing.assert_close(series_at(x.cotangent(), 16), gx)
+    torch.testing.assert_close(series_at(gain.cotangent(), 16), gw)
+
+
+@pytest.mark.parametrize("kind", ["rms", "layer", "l2"])
+def test_grouped_norm_retained_series_match_executed_values_and_vjps(kind):
+    from tensor_engine import torch_ops
+
+    graph = Graph()
+    channel = graph.dim("channel", width=1 if kind == "l2" else 0)
+    source = graph.input("x", channel, encoding="dense")
+    over = Reduction.of(graph, (channel, Count(graph.seq)), "norm", ((2, 1), 3), groups=2)
+    eps = 0.0 if kind == "l2" else 0.3
+    graph.norm(source, "norm", gain=False, over=over, kind=kind, eps=eps)
+    gen = torch.Generator().manual_seed(9)
+    a, b, seed = [torch.randn(2, 3, 6, generator=gen, dtype=torch.float64) for _ in range(3)]
+    value = Series.of(a) + Series.of(b, Fraction(-1, 3))
+    x, out, _, tape = norm_on_tape(graph, {"channel": 6}, value, a.shape)
+    tape.backward([(out, Series.of(seed))])
+    errors = []
+    for ratio in (4096, 32768):
+        actual_input = series_at(value, ratio)
+        scale = ratio ** -0.5 if kind == "l2" else 1
+        expected, back = torch.func.vjp(lambda z: scale * torch_ops.norm(z, (2, 1), eps=eps, kind=kind, split=(2, 2)),
+                                        actual_input)
+        errors.append(max(float((series_at(out.value, ratio) - expected).abs().max()),
+                          float((series_at(x.cotangent(), ratio) - back(seed)[0]).abs().max())) / scale)
+    assert errors[1] < errors[0] / 12
+
+
+def test_batch_position_layer_norm_joint_covariance():
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    source = graph.input("x", width, encoding="dense")
+    over = Reduction.of(graph, (Count(Mono.of(batch=1), "batch"), Count(graph.seq)), "norm", ((0, 1), 3))
+    graph.norm(source, "norm", gain=False, kind="layer", eps=0.0, over=over)
+    gen = torch.Generator().manual_seed(5)
+    samples, slots = 4096, 6
+    a = torch.randn(2, 3, samples, generator=gen, dtype=torch.float64)
+    a += 3 * torch.randn(1, 1, samples, generator=gen, dtype=torch.float64)  # correlated slots, a common mean
+    _, out, _, _ = norm_on_tape(graph, {"width": 8}, Series.of(a), a.shape, virtual=512)
+    y = series_at(out.value, 16).reshape(slots, samples)
+    projection = torch.eye(slots, dtype=torch.float64) - 1 / slots
+    expected = slots / (slots - 1) * projection
+    # The centred Gaussian direction is uniform on the sphere in the (slots - 1)-dimensional mean-zero subspace.
+    fourth = slots ** 2 / ((slots - 1) * (slots + 1)) * (
+        projection.diag()[:, None] * projection.diag()[None, :] + 2 * projection.square())
+    standard_error = ((fourth - expected.square()) / samples).sqrt()
+    assert bool(((y @ y.T / samples - expected).abs() < 5 * standard_error).all())
+
+
+def test_clamped_l2_slices_with_different_leading_orders_match_f_normalize():
+    graph = Graph()
+    d = graph.dim("d")
+    graph.norm(graph.input("x", d, encoding="dense"), "norm", gain=False, kind="l2", eps=1.0, clamp=True)
+    high = torch.zeros(1, 6, 2, dtype=torch.float64)
+    high[0, 0, 0] = 2
+    base = torch.tensor([[[0., 0.], [0., 0.], [0.25, 0.], [2., 0.], [1., 0.], [0., 0.]]], dtype=torch.float64)
+    low = torch.zeros_like(base)
+    low[0, 5, 0] = 0.5
+    value = Series.of(high, Fraction(1, 2)) + Series.of(base) + Series.of(low, Fraction(-1, 2))
+    x, out, _, tape = norm_on_tape(graph, {"d": 2}, value, base.shape)
+    seed = torch.tensor([[[0.7, -0.4]]], dtype=torch.float64).expand_as(base)
+    tape.backward([(out, Series.of(seed))])
+    for ratio in (16, 64):
+        expected, back = torch.func.vjp(lambda a: torch.nn.functional.normalize(a, dim=-1, eps=1.0),
+                                        series_at(value, ratio))
+        torch.testing.assert_close(series_at(out.value, ratio), expected)
+        torch.testing.assert_close(series_at(x.cotangent(), ratio), back(seed)[0])
+
+
+def test_clamped_l2_uses_the_true_growing_sum_for_values_and_vjps():
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    graph.norm(graph.input("x", d, encoding="dense"), "norm", gain=False, kind="l2", eps=1.0, clamp=True)
+    a = torch.tensor([[[0.] * 8, [0.5] * 8, [1.] * 8, [1.] * 4 + [0.] * 4]], dtype=torch.float64)
+    value = Series.of(a, Fraction(-1, 2))
+    x, out, _, tape = norm_on_tape(graph, {"d": 2}, value, a.shape, virtual=4)
+    seed = torch.linspace(-0.8, 1.3, a.numel(), dtype=torch.float64).reshape_as(a)
+    tape.backward([(out, Series.of(seed))])
+    for ratio in (16, 64):
+        repeats = ratio // 4
+        finite_input = series_at(value, ratio).repeat_interleave(repeats, -1)
+        expected, back = torch.func.vjp(lambda z: torch.nn.functional.normalize(z, dim=-1, eps=1.0), finite_input)
+        torch.testing.assert_close(series_at(out.value, ratio).repeat_interleave(repeats, -1), expected)
+        torch.testing.assert_close(series_at(x.cotangent(), ratio).repeat_interleave(repeats, -1),
+                                   back(seed.repeat_interleave(repeats, -1))[0])
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("variant", ["batch_positions", "grouped", "binding"])
+def test_executed_and_clamped_norm_training_matches_finite_width(variant):
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    h = graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), width, "W_in")
+    if variant == "batch_positions":
+        over = Reduction.of(graph, (Count(Mono.of(batch=1), "batch"), Count(graph.seq)), "norm", ((0, 1), 3))
+    else:
+        over = Reduction.of(graph, (width, Count(graph.seq)), "norm", ((2, 1), 3), groups=2)
+    if variant != "binding":
+        h = graph.norm(h, "norm", kind="layer", eps=1e-5, over=over)
+    y = graph.linear(h, graph.dim("out"), "W_out")
+    if variant == "binding":
+        y = graph.norm(y, "norm", gain=False, kind="l2", eps=10.0, clamp=True)
+    graph.loss(y)
+    gen = torch.Generator().manual_seed(8)
+    inputs = {"x": torch.randn(3, 4, 4, generator=gen)}
+    tokens = torch.zeros(3, 4, dtype=torch.long)
+    targets = torch.randint(0, 3, (3, 4), generator=gen)
+    cmp = limit_vs_finite(graph, SGD, {"in": 4, "width": 8, "out": 3}, tokens, targets, 1, inputs=inputs,
+                          ratios=(16, 64), virtual=32, limit_seeds=3, finite_seeds=4, gradients=True)
+    names = {"norm", "W_in", "grad norm", "grad W_in"}
+    for ratio in cmp.ratios:
+        errors = cmp.errors(ratio, names, floor=0)
+        checked = {(step, key[0]) for (step, key), *_ in errors}
+        assert {(0, "norm"), (1, "norm"), (0, "grad W_in")} <= checked
+        assert [(key, err, tol) for key, err, tol in errors if abs(err) > tol] == []

@@ -413,33 +413,80 @@ class Norm(Primitive):
         """The normalisation (the executor's, without its gain), then the gain as a product. An L2 norm over growing
         dims divides by a sum over them: true sum = r^power x coef x the particles' sum."""
         axes = model.act_axes(op.output)
-        _feature_statistics(op)
-        over, clamp = op.attrs["over"].extents, op.attrs.get("clamp", False)
-        grows = [d for d in over if model.layout.grows(d)]
+        reduction = op.attrs["over"]
+        over, clamp = reduction.extents, op.attrs.get("clamp", False)
+        grows = [d for d in over if isinstance(d, Dim) and model.layout.grows(d)]
         coef, power = model.layout.sum_factor(grows)
-        # the norm grows like r^(lead + power/2) past the fixed eps: the clamp never binds (eps = 0). Dominant term
-        # only: a row whose leading coefficient vanishes (structurally zero, masked) could still clamp.
         lead = xs[0].value.lead
-        if clamp and (lead is None or lead + Fraction(power, 2) <= 0):
-            raise NotImplementedError(f"{name}: the TP limit of a clamped l2 norm whose clamp may bind (the norm is "
-                                      "Theta(1) or smaller: not smooth at its threshold)")
 
         def normalise(a):
-            return _normalise(op, a, None, model.ctx, 0.0 if clamp else None)
+            return _normalise(op, a, None, model.ctx)
         held = model.eps_moments.get(op.output.name)
-        dims = tuple(range(len(axes) - len(over), len(axes)))
-        if held is not None and lead is not None and op.attrs.get("norm_kind", "rms") != "l2":
+        dims = reduction.executed(len(axes))
+        if clamp:
+            out = _clamped_l2(op, model, xs[0], axes, dims, name, coef, power)
+        elif held is not None and lead is not None and op.attrs.get("norm_kind", "rms") != "l2":
             out = _held_eps(op, model, xs[0], axes, dims, name, held)
         elif op.attrs.get("norm_kind", "rms") == "l2" and grows:     # eps against the particles' sum, not the true one
             out = model.smooth(lambda a: normalise(a) / math.sqrt(coef), op, xs[0], axes, name,
-                               shift=Fraction(-power, 2))
-        else:       # its exact input gradient (`Tape.smooth`'s radial; none for a clamp, which needs lead > 0)
+                               shift=Fraction(-power, 2), all_orders=True)
+        else:
             out = model.smooth(normalise, op, xs[0], axes, name,
-                               radial=None if clamp else (lambda a: radial_share(op, a, _eps(op, model.ctx)), dims))
+                               radial=(lambda a: radial_share(op, a, _eps(op, model.ctx)), dims,
+                                       reduction.split(len(axes))), all_orders=True)
         if op.param is not None:
             from .. import torch_ops
-            out = model.tape.bilinear(torch_ops.gain, out, model.param(op, layer), axes, name=name)
+            def gain(a, w):
+                channel = op.attrs.get("channel_axis")
+                if channel is not None:
+                    w = w.reshape([w.numel() if k == channel % a.dim() else 1 for k in range(a.dim())])
+                return torch_ops.gain(a, w)
+            out = model.tape.bilinear(gain, out, model.param(op, layer), axes, name=name)
         return out
+
+
+def _clamped_l2(op, model, x, axes, dims, name, coef, power):
+    from ..tp.series import Families, Scalar, Series, l2_clamp_branches, par_even, par_merge
+    from ..tp.tape import Node
+    import torch
+
+    def square_sum(a):
+        return _per_statistic(op, a, lambda t, ds: t.sum(ds, keepdim=True))
+
+    eps = _eps(op, model.ctx)
+    below, branches = l2_clamp_branches(x.value, square_sum, eps, Scalar(coef, power), x.zeros(model.dtype))
+    tape, out = model.tape, None
+    # A threshold decision depends on the joint input law, even when the selected branch is linear.
+    parity, dependencies = None, Families()
+    for term in x.value.terms.values():
+        parity = term.parity if parity is None else par_merge(parity, term.parity)
+        dependencies |= term.dependencies
+    parity = par_even(parity or {})
+
+    def masked(mask):
+        if bool(mask.all()):
+            return x
+        gate = Node(Series.of(mask.to(model.dtype), parity=parity, dependencies=dependencies), axes, x.shape)
+        return tape.bilinear(torch.mul, x, gate, axes)
+
+    if bool(below.any()):
+        out = tape.scale(masked(below), Scalar(1 / eps), name)
+    for mask in branches:
+        branch = masked(mask)
+
+        def normalise(a, mask=mask):
+            squared = coef * square_sum(a.square())
+            safe = torch.where(mask & (squared != 0), squared, torch.ones_like(squared))
+            return a * torch.rsqrt(safe) * mask
+
+        radial = None
+        if power == 0:
+            radial = (lambda a: torch.zeros_like(square_sum(a)), dims, op.attrs["over"].split(len(axes)))
+        value = tape.smooth(normalise, [branch], [0], axes, shift=Fraction(-power, 2), odd=True,
+                            name=name, radial=radial, all_orders=True)
+        out = value if out is None else tape.add(out, value, name)
+    gain = op.attrs.get("constant_gain", 1.0)
+    return out if gain == 1 else tape.scale(out, Scalar(gain), name)
 
 
 def _held_eps(op, model, x, axes, dims, name, held):
@@ -454,22 +501,27 @@ def _held_eps(op, model, x, axes, dims, name, held):
     scaled = model.tape.smooth(lambda a: a, [x], [1], axes, shift=shift, odd=True, name=f"{name} held eps")
     return model.tape.smooth(lambda a: _normalise(op, a, None, model.ctx, eps), [scaled],
                              [0 if 2 * lead >= held else None], axes, odd=True, name=name,
-                             radial=(lambda a: radial_share(op, a, eps), dims))
+                             radial=(lambda a: radial_share(op, a, eps), dims, op.attrs["over"].split(len(axes))),
+                             all_orders=True)
 
 
 def radial_share(op, x, eps):
     """share = eps / (ms + eps), kept over the normalised dims: x . J^T g = share f(x) . g (J x = share f(x))."""
-    dims = tuple(range(x.dim() - len(op.attrs["over"].extents), x.dim()))
+    from ..torch_ops import per_group
+    reduction = op.attrs["over"]
+    dims = reduction.executed(x.dim())
     kind = op.attrs.get("norm_kind", "rms")
-    if kind == "layer":
-        x = x - x.mean(dims, keepdim=True)
-    ms = x.pow(2).sum(dims, keepdim=True) if kind == "l2" else x.pow(2).mean(dims, keepdim=True)
-    return eps / (ms + eps)
+
+    def share(a, axes):
+        if kind == "layer":
+            a = a - a.mean(axes, keepdim=True)
+        ms = a.pow(2).sum(axes, keepdim=True) if kind == "l2" else a.pow(2).mean(axes, keepdim=True)
+        return eps / (ms + eps)
+    return per_group(x, dims, reduction.split(x.dim()), share)
 
 
 def _feature_statistics(op) -> None:
-    """Rules that read the statistic as one over the trailing feature dims (init prediction of rms / layer norms,
-    first-step coefficients, the TP limit)."""
+    """Prediction and first-step rules that read one statistic over the trailing feature dims."""
     over = op.attrs["over"]
     if over.axes is not None or over.groups != 1:
         where = "" if over.axes is None else "executed axes "

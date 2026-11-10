@@ -80,6 +80,28 @@ def series_at(series, r: float) -> torch.Tensor | None:
     return total
 
 
+def norm_on_tape(graph, base, value, shape, *, virtual=1, weight=None):
+    """Execute the norm primitive on supplied coordinate series, with the real tape and model helpers."""
+    from functools import partial
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Layout, Node, Tape
+
+    op = graph.ops[-1]
+    layout = Layout(graph, base, virtual)
+    model = SimpleNamespace(layout=layout, tape=Tape(layout), dtype=torch.float64,
+                            ctx=SimpleNamespace(dtype=torch.float64), eps_moments={}, held=set(), _symmetry={})
+    model.act_axes = partial(LimitModel.act_axes, model)
+    model.smooth = partial(LimitModel.smooth, model)
+    axes = model.act_axes(op.output)
+    x = Node(value, axes, shape, "x")
+    gain = None if weight is None else Node(Series.of(weight), op.param.shape, tuple(weight.shape), "gain")
+    model.param = lambda op, layer: gain
+    out = of(op).limit(op, model, [x], 0, op.output.name)
+    return x, out, gain, model.tape
+
+
 def converged(series, r: float) -> bool:
     if series.is_zero:
         return False
