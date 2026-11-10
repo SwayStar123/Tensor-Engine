@@ -2492,8 +2492,7 @@ def peak_sized_step(name: str, r: ParamResult, degree: Fraction) -> NotMaximal |
         return None
     return NotMaximal(f"{name}'s step, linear in its gradient, is sized at the larger of its training-scale gradient "
                       f"{r.grad} and init-scale one {r.grad_init} (`ParamResult.grad_peak`), so it is below its derived "
-                      f"update {' and '.join(when)} on the rays where that ratio is below 1 (the decay derived from its lr "
-                      "holds the weight at the radius of the step taken)", (name,),
+                      f"update {' and '.join(when)} on the rays where that ratio is below 1", (name,),
                       "a step not linear in the gradient (normalised), which one gradient scale sizes")
 
 
@@ -2604,7 +2603,7 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
     column j proportional to the input's, `Optimizer.column_response`); where some respond 0 (columns alike: each slice
     ~ G; a frozen one adds no grown part) it is an upper bound over the parts it lifts, a `NotMaximal` issue on the
     parameters upstream of them. Each such reading decides `INPUT_PROPORTIONAL_UPDATE`; it stays stated if a concat
-    has a consumer of another response."""
+    has a consumer of undeclared response, and that concat reports no gap (that consumer may attain the read)."""
     graph = d.graph
     concats = [op for op in graph.ops if INPUT_PROPORTIONAL_UPDATE in primitives.of(op).stated(op, d.assumptions)]
     undecided = False
@@ -3003,8 +3002,10 @@ def _crossed_init_held(graph: Graph, name: str, sigma: Mono | Envelope, why: str
     the minimum of the sums, so the product is below the joint bound (stable) and short of it where its fans grow on
     different axes together: by at most their gap, the other rows of the joint solve not being read. Not derived where
     the held init is not below that bound."""
-    bound = mono_min((-norm.fan_in / 2).min(norm.fan_out / 2 - norm.fan_in) for op in graph.ops
-                     if op.param is not None and op.param.name == name and (norm := use_norm(op)).kind == "spectral")
+    bounds = [(-norm.fan_in / 2).min(norm.fan_out / 2 - norm.fan_in) for op in graph.ops
+              if op.param is not None and op.param.name == name and (norm := use_norm(op)).kind == "spectral"]
+    assert bounds, f"{name} is a crossed fan with no spectral use"
+    bound = mono_min(bounds)
     if not sigma.le(bound):
         return NotDerived(f"coefficients not derived: {name}'s init is held at {sigma}, the product of its per-axis "
                           f"rules ({why}), which exceeds the largest stable init of its uses {bound} on some ray", (name,))

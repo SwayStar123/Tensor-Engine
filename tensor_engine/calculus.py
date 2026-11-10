@@ -172,8 +172,9 @@ class Optimizer:
     def column_response(self, param, geometry: ParamGeometry) -> int | None:
         """c: the executed step's column j scales with its input's column j as x_j^c. 1: an entrywise step a positive
         multiple of its filtered gradient (SGD); 0: an entrywise step that is Sign(G) on a rank-one gradient (Adam,
-        Lion: each entry normalised by its own history, at its attained magnitude). None: not declared (a spectral step
-        whitens its input as far as its rank reaches; a constraint leaving the row space)."""
+        Lion: each entry normalised by its own history). Adam's 0 holds per column for a gradient of any rank (scale
+        invariance), broken only by eps, so it is read at the attained magnitude (`ATTAINED_STEP_MAGNITUDE`). None: not declared (a
+        spectral step whitens its input as far as its rank reaches; a constraint leaving the row space)."""
         transform = self.transform_for(param, geometry)
         if not (transform.entrywise and self.capture_kept(param, geometry)):
             return None
