@@ -129,6 +129,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   → `research/reference_audit.md`
 - **P0.13 Optimizer calculus follow-ups.** Memory classes (Adafactor, AdEMAMix), drawn first steps above
   `DRAWN_ENTRIES`, AdaMuon / NorMuon, capture on a manifold. → `research/optimizer_calculus.md`
+  - moving-beta step bounds (P45, task 114d): per-use discharge needs base betas, which only `schedule(betas=)`
+    gets (`parameter_schedules` and the optimizer descriptor carry none), so `ademamix slow-moment bound` (a
+    transform assumption) is never discharged; kappa in (1, 2) toward h -> 0, the bounded-horizon certificate
+    (P45 R8), the AdEMAMix warmup refutation (R6) and P47's stochastic L^p bound are not in Lean.
 - **Theory Q2.** The zero-init depth read, the α = 1 stream `delta` decay (Q1, the fixed-filter sign / polar rule,
   is derived under stated assumptions: task 79). → `research/theory_fuzzer.md` "Theory"
 - **Frontier primitives.** MoE, mHC, delta rule, AttnRes open rules and conformance cases.

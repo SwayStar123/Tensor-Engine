@@ -28,6 +28,28 @@ theorem adam_direction_bound_identity_holds : adam_direction_bound_identity :=
     fun b ε hb hb' hε g t ht => Rules.Actions.abs_adamDir_le_one_of_eq hb hb' hε g ht,
     fun b1 b2 g s => Rules.Actions.abs_lionDir_le b1 b2 g s, fun b g s => Rules.Actions.sgdBuf_eq b g s⟩
 
+theorem adam_clock_bound_identity_holds : adam_clock_bound_identity :=
+  ⟨fun _ _ _ _ hC hε _ ht ha0 ha1 hb0 hb1 hC' g => Rules.Actions.abs_adamDirS_le hC hε ht ha0 ha1 hb0 hb1 hC' g,
+    fun _ _ _ _ ha0 ha1 hb0 hb1 hlam _ ht => Rules.Actions.adamDir_extremal ha0 ha1 hb0 hb1 hlam ht,
+    fun _ _ _ ha0 ha1 hb0 hb1 hε _ ht _ hδ => Rules.Actions.adamCS_exact ha0 ha1 hb0 hb1 hε ht hδ,
+    fun _ _ ha0 ha1 hb0 hb1 _ ht => Rules.Actions.adamCS_sq_eq ha0 ha1 hb0 hb1 ht,
+    fun _ _ _ ha0 hab hb1 hε g _ ht => Rules.Actions.abs_adamDir_le_K ha0 hab hb1 hε g ht,
+    fun _ _ ha0 hab hb1 => Rules.Actions.adamCS_sq_tendsto ha0 hab hb1,
+    fun _ _ ha0 ha1 hb0 hb1 hba M => Rules.Actions.adamDir_unbounded ha0 ha1 hb0 hb1 hba M,
+    fun κ h hh hκ => Rules.Actions.adamK_clock κ h hh hκ,
+    fun _ _ _ _ hm0 hmp hh0 hh1 hph hst hε _ _ _ ht hhi hκi g =>
+      Rules.Actions.abs_adamDirS_box_le hm0 hmp hh0 hh1 hph hst hε ht hhi hκi g,
+    fun _ _ hκ0 hκ1 hε _ _ ht hh0 hh1 hκh g => Rules.Actions.abs_adamDirS_clock_le hκ0 hκ1 hε ht hh0 hh1 hκh g,
+    Rules.Actions.c0_counterexamples, Rules.Actions.monotone_warmup_counterexample⟩
+
+theorem ademamix_slow_moment_identity_holds : ademamix_slow_moment_identity :=
+  ⟨Rules.Actions.ademamixDir_eq,
+    fun _ _ _ hc0 hc1 hb0 hb1 hε _ ht => Rules.Actions.slowDir_exact hc0 hc1 hb0 hb1 hε ht,
+    fun _ _ _ hμ hκ hh hhμ hκh => Rules.Actions.slowDir_clock hμ hκ hh hhμ hκh,
+    fun _ _ _ _ _ hc0 hc1 hb0 hb1 hε ht hg => Rules.Actions.slowDir_latest_le hc0 hc1 hb0 hb1 hε ht hg,
+    fun _ _ _ _ _ ha0 hc0 hab hcb hb1 hα hε g _ ht => Rules.Actions.ademamixDir_bound ha0 hc0 hab hcb hb1 hα hε g ht,
+    Rules.Actions.ademamix_defaults_unbounded⟩
+
 theorem sign_row_action_identity_holds : sign_row_action_identity := by
   intro Ω _ _ n X W b P hP hX hWm hW hind hcoh
   exact Rules.Actions.integral_sq_sum_coherent X W hP hX hWm hW hind hcoh

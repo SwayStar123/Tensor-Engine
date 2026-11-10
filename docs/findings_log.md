@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — Adam's worst-case step is clock-uniform only on stable beta pairs; AdEMAMix's defaults are unbounded
+
+P45 (reconciled), formalised as `adam_clock_bound` and `ademamix_slow_moment` (`Proofs/UpdateActions/AdamClock.lean`),
+each refutation run on the executed step in `tests/test_adam_clock_bound.py`:
+- The exact worst-case constant is S_t (attained); sup_t S_t² = K = (1-b1)² b2/((1-b2)(b2-b1²)) if b1² < b2, else ∞.
+  On a clock 1-b1 = h, 1-b2 = κh, K = (1-κh)/(κ(2-κ-h)): the box 0 < κ- ≤ κ+ < 2, κ+h0 < 1 as first posed contains
+  unstable pairs ((1/2, 1/4), (2/5, 1/10)); it needs h0 ≤ 1 and h0 < 2-κ+. With κ ≤ 1 the step is ≤ κ^-½ over the
+  whole clock, so `sde.schedule` proves `moving-beta step bound` per use there (one clock, b1 < b2, Adam's step).
+- Any beta schedule with (1-b1)² ≤ C(1-b2)(1-b1²/b2) at every step is bounded by √C; a monotone warmup to safe targets
+  is not (b2 = 1/2 for L steps at b1 = 0.9 grows without bound in L).
+- AdEMAMix's slow term is uniform iff β3² < β2 (on the clocks: μκ < 2 and h < μ(2-μκ)); the paper's defaults (μκ = 10)
+  are unbounded, the extremal history decays forward in time (not into the past: those are bounded by α/√(1-β2)), and
+  the paper's α/β3 warmups over T steps leave it growing like (β3²/√β2)^(T/2).
+- P47: the step is not O(√h) from the start (u_1 = g/(|g|+ε)); its L^p bound C(√h + k^-½) holds for every κ > 0 (paper
+  proof), so `moving-beta step bound` stays stated as a statement about training gradients, not refused at κ ≥ 2.
+
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 
 fdfe0a445 recorded attend's (probabilities, values) meeting across positions through one input's Gram as a dependent

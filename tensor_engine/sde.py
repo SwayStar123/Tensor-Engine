@@ -10,8 +10,9 @@ from typing import TYPE_CHECKING
 
 from .assumptions import BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, MOVING_BETA_STEP_BOUND, Choice, Stated
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Optimizer,
-                       ResponseScope, Transform, TransformRuleData, clip_binds, horizon_power, transform_rule_data)
-from .claims import (SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
+                       ResponseScope, StepForm, Transform, TransformRuleData, clip_binds, horizon_power,
+                       transform_rule_data)
+from .claims import (ADAM_CLOCK_BOUND, SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
                      SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .errors import DerivationError
@@ -881,7 +882,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         assumptions.append(BETA_CLOCK_KEPT)
     equal_betas = beta1 == beta2 and betas is not None and betas[0] == betas[1]
     if data.second_moment_normalised and second_moves and not equal_betas:
-        assumptions.append(MOVING_BETA_STEP_BOUND)      # the O(1) step with a moving b2 is proved for b1 = b2 only
+        # proved for Adam's step on one clock with b2 the slower (kappa < 1, either direction): adam_clock_bound (e)
+        one_slow_clock = beta1 == beta2 and betas is not None and betas[0] < betas[1]
+        proved = (ADAM_CLOCK_BOUND.name,) if one_slow_clock and data.transform.step_form is StepForm.ADAM else ()
+        assumptions.append(replace(MOVING_BETA_STEP_BOUND, proved=proved))
     eps_response = scale.epsilon_response or EpsilonResponse.CO_SCALED
     scope = data.response_scope
     stays_stated = None         # why a stated law leaves this response with claims stated

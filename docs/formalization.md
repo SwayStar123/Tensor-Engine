@@ -1968,7 +1968,8 @@ Recorded in `docs/findings.md` where they concern the engine; each traceable to 
    at step 1 (numeric, torch n = 128..2048; `attention_t_steps_limit`). Not a rule bug (envelopes are upper bounds under
    alignment); alignment is time-dependent.
 10. `adam_step_bound`'s constant grows like 2/√(1−β) under the duration scaling (β1, β2 → 1 together) although the true
-   sup is 1; that sup is proved t-uniformly only for β1 = β2 (`adam_direction_bound`).
+   sup is 1 (`adam_direction_bound`); for β1 ≠ β2 the exact sup is √K(β1, β2), κ^-½ over a clock with κ ≤ 1
+   (`adam_clock_bound`).
 11. With imposed α < 1 and free init, a branch with a trained weight upstream of its stream-writer (a two-matrix MLP
    branch, with or without a norm) gets an init factor L^(α−1) on the writer (effective branch scale L^−1 for every α);
    a single-matrix branch gets none (its W is lazy). Explained, not a bug (docs/findings.md 2026-09-30, tests/test_depth.py).
@@ -2051,8 +2052,8 @@ Done parts (rounds 1-6, wave 2 T9) are in `docs/done.md` and the sections above.
     `unattained_gradients` consult ATTAINS and require each upper-only reason to cite an emitted `Stated`;
   - unproved, stated: Muon's matrix Daleckii–Krein step (also "L2 — first-step coefficients") and `readout_coherence`'s
     concentration (`first-step coherence ratios`); the executed fixed-eps L2 norm's training (only its ε = 0 init is
-    proved); the O(1) step of a running second moment with b2 moving and b1 != b2 (`moving-beta step bound`, false for
-    a spike after zeros); product change moments, both directions, for every product (`product change moments`);
+    proved); the O(1) step of a running second moment with b2 moving and b1 != b2 (`moving-beta step bound`, proved per use
+    on one clock with b1 < b2 by `adam_clock_bound`; false in the worst case at b1² ≥ b2); product change moments, both directions, for every product (`product change moments`);
   - `act_lipschitz`'s quantitative constants used by `OpBound` are the declared, grid-checked ones (Lean proves finite
     constants ≥ them).
 - **Pinned-override certificates:** extend beyond the adapter residual / init: certify the per-parameter structures of

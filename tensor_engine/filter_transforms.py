@@ -28,10 +28,16 @@ ADEMAMIX_CLOCK = Stated(
     "beta3 warmup spans a fixed fraction of the steps; the numerator's moment scales are then Adam's in every class.")
 ADEMAMIX_SLOW_BOUND = Stated(
     "ademamix slow-moment bound",
-    "Entries are O(1) (degree 0) provided alpha |m2| / sqrt(v_hat) stays O(1). Its bound alpha (1 - beta3) "
-    "sqrt((1 - beta2^t) / (1 - beta2)) sum_{k<t} (beta3 / sqrt(beta2))^k is uniform in t only if beta3^2 < beta2, "
-    "which the paper's (0.999, 0.9999) is not: at eps = 0 a gradient v has forgotten and m2 has not leaves the step "
-    "unbounded (with eps > 0, at most alpha |m2| / eps above Adam's).")
+    "Entries are O(1) (degree 0) provided alpha |m2| / (sqrt(v_hat) + eps) stays O(1) for the gradients training "
+    "produces. Over every gradient history (Lean, `ademamix_slow_moment`) its exact constant is alpha (1 - beta3^t) "
+    "S_t(beta3, beta2), uniform in t iff beta3^2 < beta2: on the clocks 1 - beta3 = (1 - beta1)/memory, 1 - beta2 = "
+    "kappa (1 - beta1) with h = 1 - beta1, iff memory kappa < 2 and h < memory (2 - memory kappa). The paper's (0.9, "
+    "0.999, 0.9999) has memory kappa = 10: a history decaying forward in time, g_k ~ (beta2/beta3)^k, or a spike then "
+    "zeros makes it unbounded at eps = 0, and the alpha / beta3 warmups over T steps leave it growing like (beta3^2 / "
+    "sqrt(beta2))^(T/2) in T. Histories whose latest gradient is the largest keep it below alpha / sqrt(1 - beta2); "
+    "with eps > 0 and |g| <= G it is at most alpha G / eps.",
+    special_cases=("ademamix_slow_moment",),
+)
 MARS_APPROXIMATE = Stated(
     "mars approximate correction",
     "Executed: MARS-approx's c_t = g_t + gain (g_t - g_{t-1}), c_1 = g_1 (x_1 = x_0, mars main.tex:460); from step 2 "

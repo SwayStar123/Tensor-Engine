@@ -654,9 +654,16 @@ def bounded_data(name: str) -> Stated:
 MOVING_BETA_STEP_BOUND = Stated(
     "moving-beta step bound",
     "Every transform with a running second moment keeps its step O(1) when b2 moves with the duration rules and b1 "
-    "differs from it (as a clock or a base value). Proved for b1 = b2 only (`adam_direction_bound` (c)); otherwise "
-    "spiky gradient histories break it: with b1 faster, a spike after zeros gives a step ~ (1-b1) sqrt(t) for t up to "
-    "~1/(1-b2); with b1^2 > b2, a spike then zeros gives a step growing like (b1 / sqrt(b2))^k.",
+    "differs from it (as a clock or a base value), for the gradients training produces. Over every gradient history "
+    "(Lean, `adam_clock_bound`) Adam's step on one clock 1 - b1 = h, 1 - b2 = kappa h is at most kappa^-1/2 when b2 is "
+    "the slower (kappa <= 1, proved per use by `sde.schedule`); for 1 < kappa < 2 the bound sqrt K(b1, b2) holds only "
+    "toward h -> 0 from b1^2 < b2, and from b1^2 >= b2 (h >= 2 - kappa), on different clocks (kappa -> 0 or "
+    "infinity) or with b1 fixed (hybrid) the worst case is unbounded. A beta schedule is bounded by sqrt C if every "
+    "step has (1 - b1)^2 <= C (1 - b2)(1 - b1^2/b2); a monotone warmup to safe targets alone is not. For stochastic "
+    "gradients with conditionally elliptic noise and bounded fourth moments, ||u_k||_p <= C (sqrt h + k^-1/2) for every "
+    "kappa > 0, uniformly in eps >= 0 (pro answer p47, a paper proof): O(1), not O(sqrt h) from the start (u_1 = "
+    "g/(|g| + eps)).",
+    special_cases=("adam_clock_bound",),
 )
 
 ATTAINED_STEP_MAGNITUDE = Stated(

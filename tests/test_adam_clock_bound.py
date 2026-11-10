@@ -1,0 +1,197 @@
+"""Adam and AdEMAMix step bounds along moving beta clocks (claims `adam_clock_bound`, `ademamix_slow_moment`; pro
+answer P45, and P47's startup-normalised bound), on the executed steps (`Elementwise.execute`, `AdEMAMix.execute`) with
+per-step betas. Each refutation runs its counterexample; each bound is checked at the extremal history attaining it."""
+from __future__ import annotations
+
+import math
+from fractions import Fraction
+
+import pytest
+import torch
+
+from tensor_engine import Mono
+from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND
+from tensor_engine.calculus import Elementwise
+from tensor_engine.filter_transforms import AdEMAMix
+from tensor_engine.sde import TrainingScale, schedule
+
+
+def _steps(transform, gradients, betas, eps=0.0):
+    """The executed step after each update; ``betas``: one (b1, b2) pair, or one per update."""
+    state, out = {}, []
+    for t, g in enumerate(gradients, start=1):
+        pair = betas if isinstance(betas[0], float) else betas[t - 1]
+        out.append(transform.execute(torch.tensor([[g]], dtype=torch.float64), state, t, pair, eps).item())
+    return out
+
+
+def _cs_squared(a, b, t):
+    """S_t^2 in closed form: (1 - a)^2 (1 - b^t) / ((1 - a^t)^2 (1 - b)) Sum_{j<t} (a^2/b)^j."""
+    return (1 - a) ** 2 * (1 - b ** t) / ((1 - a ** t) ** 2 * (1 - b)) * sum((a * a / b) ** j for j in range(t))
+
+
+def _extremal(a, b, t):
+    """g_k = w_k / u_k (the history attaining S_t), up to a positive factor: (a/b)^(t-1-k)."""
+    return [(a / b) ** (t - 1 - k) for k in range(t)]
+
+
+def _K(a, b):
+    return (1 - a) ** 2 * b / ((1 - b) * (b - a * a))
+
+
+@pytest.mark.parametrize("a, b", [(0.9, 0.99), (0.9, 0.999), (0.5, 0.8), (0.9, 0.85)])
+def test_the_extremal_history_attains_S_t_and_S_t_tends_to_K(a, b):
+    """(b), (c): the executed step at g_k ~ (a/b)^(t-1-k), eps = 0, is S_t from the closed form; S_t^2 rises to K."""
+    for t in (1, 5, 40, 300):
+        got = _steps(Elementwise(), _extremal(a, b, t), (a, b))[-1]
+        assert got == pytest.approx(math.sqrt(_cs_squared(a, b, t)), rel=1e-9)
+    assert a * a < b
+    assert _cs_squared(a, b, 20_000) == pytest.approx(_K(a, b), rel=1e-6)
+    assert all(_cs_squared(a, b, t) <= _K(a, b) * (1 + 1e-12) for t in (1, 10, 100, 1000))
+
+
+def test_c0_as_first_posed_contains_unstable_pairs():
+    """Refutation (f): kappa = 3/2 with h0 = 1/2 (k+ h0 < 1) contains (1/2, 1/4), where g_k = 2^-k gives exactly
+    S_t^2 = t/3 (1 - 4^-t)/(1 - 2^-t)^2 -> infinity; h0 = 3/5 contains (2/5, 1/10), where a spike grows like
+    (8/5)^(t/2). The schedule leaves the bound unproved at both; on one clock with b1 < b2 it is proved."""
+    for t in (1, 10, 100, 300):     # 4^-t underflows float64 near t = 500
+        got = _steps(Elementwise(), [2.0 ** -k for k in range(t)], (0.5, 0.25))[-1]
+        assert got == pytest.approx(math.sqrt(t / 3 * (1 - 4.0 ** -t) / (1 - 2.0 ** -t) ** 2), rel=1e-9)
+    spike = _steps(Elementwise(), [1.0] + [0.0] * 59, (0.4, 0.1))
+    assert all(u >= 0.6 * math.sqrt(1.6) ** (t - 1) * (1 - 1e-12) for t, u in enumerate(spike, start=1))
+    assert spike[-1] > 1e5
+
+    scale = TrainingScale(Mono.of(tokens=-1))
+
+    def bound(betas):
+        assumes = schedule(Elementwise(), scale, betas=betas).assumes
+        found = [s for s in assumes if s.name == MOVING_BETA_STEP_BOUND.name]
+        assert len(found) == 1
+        return found[0]
+
+    for unstable in ((0.5, 0.25), (0.4, 0.1)):
+        assert bound(unstable).proved == ()
+    assert bound((0.9, 0.999)).proved == ("adam_clock_bound",)
+
+
+@pytest.mark.parametrize("kappa", [0.01, 0.5, 1.0])
+def test_one_clock_with_beta2_slower_keeps_the_step_below_kappa_to_minus_half(kappa):
+    """(e), (a): any schedule moving h over (0, 1] along 1 - b2 = kappa (1 - b1) (here h jumps every step) keeps the
+    executed step below kappa^-1/2 on random and extremal histories; at h = 1 it is approached (K = 1/kappa)."""
+    rng = torch.Generator().manual_seed(0)
+    hs = [min(1.0, 10 ** (-3 * torch.rand(1, generator=rng).item())) for _ in range(400)]
+    hs = [h for h in hs if kappa * h < 1]
+    pairs = [(1 - h, 1 - kappa * h) for h in hs]
+    histories = [torch.randn(len(hs), generator=rng).tolist(), [1.0] + [0.0] * (len(hs) - 1),
+                 [(-1.0) ** k * 2.0 ** (k % 7) for k in range(len(hs))]]
+    for g in histories:
+        assert max(abs(u) for u in _steps(Elementwise(), g, pairs)) <= kappa ** -0.5 * (1 + 1e-12)
+    if kappa < 1:
+        assert _K(0.0, 1 - kappa) == pytest.approx(1 / kappa)
+        assert _steps(Elementwise(), _extremal(0.0, 1 - kappa, 5000), (0.0, 1 - kappa))[-1] ** 2 == pytest.approx(
+            1 / kappa, rel=1e-6)
+
+
+def test_a_monotone_warmup_to_safe_targets_does_not_bound_the_step():
+    """Refutation (f): b2 rising from 1/2 to 0.999 after L steps at b1 = 0.9 (target 0.81 < 0.999) steps above any M
+    for long enough L: at count L the executed step at the extremal history is S_L(0.9, 1/2) >= 0.1 sqrt(L)."""
+    previous = 0.0
+    for L in (10, 30, 60):
+        pairs = [(0.9, 0.5 if i < L else 0.999) for i in range(L + 50)]
+        assert all(p[1] <= q[1] for p, q in zip(pairs, pairs[1:]))
+        got = abs(_steps(Elementwise(), _extremal(0.9, 0.5, L), pairs[:L])[-1])
+        assert got == pytest.approx(math.sqrt(_cs_squared(0.9, 0.5, L)), rel=1e-9)
+        assert got >= 0.1 * math.sqrt(L) and got > previous
+        previous = got
+
+
+def test_the_local_criterion_bounds_a_switching_schedule():
+    """(a): pairs switching inside the corrected box (kappa in [1/2, 3/2], h in (0, 0.4]: h0 < 2 - k+, k+ h0 < 1) meet
+    (1 - b1)^2 <= C (1 - b2)(1 - b1^2/b2) with C = max of K(k-, h0), K(k+, h0); the executed step stays below sqrt C."""
+    def clock_k(kappa, h):
+        return (1 - kappa * h) / (kappa * (2 - kappa - h))
+
+    h0 = 0.4
+    c = max(clock_k(0.5, h0), clock_k(1.5, h0))
+    rng = torch.Generator().manual_seed(1)
+    pairs = []
+    for _ in range(300):
+        h = h0 * (1 - torch.rand(1, generator=rng).item())
+        kappa = 0.5 + torch.rand(1, generator=rng).item()
+        pairs.append((1 - h, 1 - kappa * h))
+        a, b = pairs[-1]
+        assert (1 - a) ** 2 <= c * (1 - b) * (1 - a * a / b) * (1 + 1e-12)
+    for g in (torch.randn(300, generator=rng).tolist(), [1.0] + [0.0] * 299):
+        assert max(abs(u) for u in _steps(Elementwise(), g, pairs)) <= math.sqrt(c) * (1 + 1e-12)
+    # sharp: a fixed endpoint pair approaches it
+    assert _cs_squared(1 - h0, 1 - 1.5 * h0, 20_000) == pytest.approx(clock_k(1.5, h0), rel=1e-6)
+
+
+def test_the_first_step_is_not_order_sqrt_h():
+    """P47's refutation of the startup-normalised bound: u_1 = g/(|g| + eps) at any betas, so |u_1|/sqrt(h) diverges
+    as the clock h -> 0 (MOVING_BETA_STEP_BOUND states O(1), with C (sqrt h + k^-1/2) after the start)."""
+    for h in (1e-1, 1e-3, 1e-6):
+        u = _steps(Elementwise(), [0.7], (1 - h, 1 - 0.5 * h), eps=1e-3)[0]
+        assert u == pytest.approx(0.7 / 0.701, rel=1e-12)
+        assert abs(u) / math.sqrt(h) >= 0.99 / math.sqrt(h)
+
+
+def _slow(transform, gradients, betas):
+    """AdEMAMix's slow term alpha m2 / sqrt(v_hat): its executed step minus Adam's on the same history."""
+    return [u - v for u, v in zip(_steps(transform, gradients, betas), _steps(transform.inner, gradients, betas))]
+
+
+def test_ademamix_defaults_are_unbounded_along_a_forward_decaying_history():
+    """`ademamix_slow_moment` (a), (d): at (0.9, 0.999, 0.9999), alpha = 5, the history g_k = (b/c)^k = (1110/1111)^k
+    (decaying forward in time) gives the slow term alpha (1 - c^t) S_t(c, b) exactly, unbounded since c^2 > b; a
+    history decaying into the past (|g| largest last) stays below alpha / sqrt(1 - b)."""
+    b1, b2, alpha = 0.9, 0.999, 5.0
+    transform = AdEMAMix(alpha=alpha, memory=1000.0)
+    c = 1 - (1 - b1) / 1000.0
+    assert Fraction(9999, 10000) ** 2 > Fraction(999, 1000)
+    assert Fraction(999, 1000) / Fraction(9999, 10000) == Fraction(1110, 1111)
+    for t in (100, 3000, 20_000):
+        got = _slow(transform, [(b2 / c) ** k for k in range(t)], (b1, b2))[-1]
+        assert got == pytest.approx(alpha * (1 - c ** t) * math.sqrt(_cs_squared(c, b2, t)), rel=1e-7)
+    assert got > 50
+    past = _slow(transform, [0.999 ** (5000 - 1 - k) for k in range(5000)], (b1, b2))
+    assert max(abs(u) for u in past) <= alpha / math.sqrt(1 - b2) * (1 + 1e-12)
+
+
+@pytest.mark.parametrize("memory, kappa", [(10.0, 0.1), (1.5, 1.0), (40.0, 0.1)])
+def test_ademamix_slow_term_threshold_on_the_clocks(memory, kappa):
+    """(b): on 1 - beta3 = h/mu, 1 - beta2 = kappa h, mu kappa < 2 and h < mu (2 - mu kappa) bound the slow term by
+    sqrt((1 - kappa h)/(kappa (mu (2 - mu kappa) - h))), approached by the extremal history; mu kappa >= 2 does not."""
+    h = 0.1
+    c, b = 1 - h / memory, 1 - kappa * h
+    stable = memory * kappa < 2 and h < memory * (2 - memory * kappa)
+    assert stable == (c * c < b)
+    t = 20_000
+    s3 = (1 - c ** t) * math.sqrt(_cs_squared(c, b, t))
+    if stable:
+        limit = math.sqrt((1 - kappa * h) / (kappa * (memory * (2 - memory * kappa) - h)))
+        assert s3 <= limit * (1 + 1e-12) and s3 == pytest.approx(limit, rel=1e-3)
+    else:
+        assert s3 > 100
+    transform = AdEMAMix(alpha=1.0, memory=memory)
+    got = _slow(transform, _extremal(c, b, 2000), (1 - h, b))[-1]
+    assert got == pytest.approx((1 - c ** 2000) * math.sqrt(_cs_squared(c, b, 2000)), rel=1e-7)
+
+
+def test_the_paper_warmups_do_not_restore_uniformity_in_the_duration():
+    """P45 R6: with the paper's alpha / beta3 schedulers over T steps at the defaults, a unit gradient at step
+    ceil(T/2) leaves the executed slow term at T at least alpha (1 - c) sqrt((1 - b^T)/(1 - b))
+    (c^2/sqrt(b))^floor(T/2), c^4 > b exactly: it grows without bound in T."""
+    b1, b2, alpha = 0.9, 0.999, 5.0
+    c = 1 - (1 - b1) / 1000.0
+    assert Fraction(9999, 10000) ** 4 - Fraction(999, 1000) == Fraction(6000599960001, 10 ** 16)
+    finals = []
+    for T in (10_000, 30_000):
+        transform = AdEMAMix(alpha=alpha, memory=1000.0, warmup=T)
+        assert all(transform.mixture(i, b1)[1] >= c * c for i in range(math.ceil(T / 2), T + 1))
+        n = math.ceil(T / 2)
+        got = _slow(transform, [1.0 if t == n else 0.0 for t in range(1, T + 1)], (b1, b2))[-1]
+        lower = alpha * (1 - c) * math.sqrt((1 - b2 ** T) / (1 - b2)) * (c * c / math.sqrt(b2)) ** (T // 2)
+        assert got >= lower
+        finals.append(got)
+    assert finals[1] > 20 * finals[0]
