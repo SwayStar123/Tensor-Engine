@@ -149,15 +149,25 @@ def test_the_file_times_table_keeps_the_files_and_classes_that_did_not_run():
         "tests/test_0.py", "tests/test_a.py", "tests/test_b.py"]
 
 
-def report(nodeid, keywords=(), outcome="passed"):
-    return SimpleNamespace(nodeid=nodeid, duration=1.0, failed=False, when="call", outcome=outcome,
+def report(nodeid, keywords=(), outcome="passed", when="call", duration=1.0):
+    return SimpleNamespace(nodeid=nodeid, duration=duration, failed=False, when=when, outcome=outcome,
                            keywords=dict.fromkeys(keywords))
+
+
+def reports(nodeid, keywords=(), skipped=False):
+    """A test's reports as pytest sends them: setup, call, teardown; a skipped one's setup is skipped, it has no call
+    and its teardown passes."""
+    if skipped:
+        return [report(nodeid, keywords, "skipped", "setup", 0.0),
+                report(nodeid, keywords, when="teardown", duration=0.0)]
+    return [report(nodeid, keywords, when="setup", duration=0.0), report(nodeid, keywords),
+            report(nodeid, keywords, when="teardown", duration=0.0)]
 
 
 def test_the_writer_records_a_file_per_class_and_keeps_a_class_whose_tests_all_skipped():
     plugin = FileTimes([])
-    for rep in (report("a.py::test_1"), report("a.py::test_2", ["slow"]),
-                report("a.py::test_3", ["slow", "lean"], outcome="skipped")):    # lean wins over slow
+    for rep in (*reports("a.py::test_1"), *reports("a.py::test_2", ["slow"]),
+                *reports("a.py::test_3", ["slow", "lean"], skipped=True)):    # lean wins over slow
         plugin.pytest_runtest_logreport(rep)
     table = {"a.py": {"lean": 30.0, "fast": 9.0}}
     assert merged_times(table, plugin.seconds, plugin.ran) == {"a.py": {"fast": 1.0, "lean": 30.0, "slow": 1.0}}

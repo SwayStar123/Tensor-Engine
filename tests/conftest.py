@@ -380,7 +380,7 @@ class FileTimes:
         self.collected = set()
         self.reported = set()
         self.seconds = {}       # file -> class -> seconds
-        self.ran = set()        # (file, class) with a test that was not skipped
+        self.ran = set()        # (file, class) with a test whose call ran (was not skipped)
 
     def pytest_collection_finish(self, session):
         self.collected.update(item.nodeid for item in session.items)
@@ -393,7 +393,7 @@ class FileTimes:
         classes = self.seconds.setdefault(file_of(report.nodeid), {})
         kind = time_class(report.keywords)
         classes[kind] = classes.get(kind, 0.0) + report.duration
-        if report.outcome != "skipped":
+        if report.when == "call" and report.outcome != "skipped":     # a skipped test's teardown still passes
             self.ran.add((file_of(report.nodeid), kind))
         self.reported.add(report.nodeid)
         if report.failed:
