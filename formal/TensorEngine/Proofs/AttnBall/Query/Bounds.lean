@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.AttnBall.Query.Assembly
-import TensorEngine.Proofs.AttnBall.Query.Perp
 import TensorEngine.Proofs.AttnBall.SmallBall
 
 /-! Lemmas for the mean absolute value (Adam's E|delta|) and for the upper bound E |delta|^2 < ∞ (d >= 3). -/

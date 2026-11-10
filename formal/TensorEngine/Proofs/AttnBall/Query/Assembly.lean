@@ -1,4 +1,3 @@
-import TensorEngine.OpsReal.Elementwise
 import TensorEngine.Proofs.AdamPositions.Model
 import TensorEngine.Proofs.AttnBall.Query.Keys
 import TensorEngine.Proofs.SoftmaxMeasurable
