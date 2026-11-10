@@ -282,7 +282,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - spread attention — conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys), and a noncancelling output gradient (`claims.SOFTMAX_DERIVATIVE_NONCANCELLATION`); special case proved: `Attention.softmax_uniform_init` (rule), `SpreadAttention.softmax_repeated_key_spread` (cited), `SpreadAttention.softmax_derivative_noncancellation` (cited). At `assumptions.SPREAD_ATTENTION`, `primitives.attend.SPREAD_ATTENTION`, `primitives.attend.Attend.assumes`, `primitives.sink_softmax.SPREAD_ATTENTION`, `primitives.sink_softmax.SinkSoftmax.assumes`, `primitives.softmax.SPREAD_ATTENTION`, `primitives.softmax.Softmax.assumes`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish; special case proved: `TrainedRules.propagation_zdot` (research), `Programs.netsor_transpose_zdot` (research). At `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 
-*(c) Explicit assumption, nothing proved* (228):
+*(c) Explicit assumption, nothing proved* (229):
 
 - Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
 - Gaussian response not derived — conditional transfer regime — a fixed-memory transform's response claims under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests on the stated response law it names. At `sde.schedule`
@@ -524,7 +524,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - nondegenerate reads — solver obligation, checked on the derived point (`desiderata.DesiderataReport.regimes`; unmet: `desiderata.DesiderataReport.unmet`). At `assumptions.NONDEGENERATE`
 - probed effective positions — diagnostic — finite-size joint-gradient P_eff for the supplied examples, stored on the ops by `frontend._probe_effective_positions`; no rule reads it. At `frontend._probe_effective_positions`
 - query cross-row correlation unconfirmed — validation record — execution does not confirm the query gradient's cross-row correlation at i.i.d. targets (below the score-row law's error); stated on every fully visible row set, a blanket flag. At `primitives.softmax.QUERY_CORRELATION_UNCONFIRMED`
-- unsettled built shares — comparison note, not a derivation rule — `onset.orders` under another reading re-derives the built shares; where they do not settle it reads the whole change as built and says so on the reference's row (`tp.compare._nondegeneracy`). At `onset._recurrence`
+- unsettled built shares — comparison note, not a derivation rule — `onset.orders` under another reading re-derives the built shares; where they do not settle it reads the whole change as built and says so on the reference's row (`tp.compare._nondegeneracy`). At `onset._start`
 - validation-only spectra — validation input — measured spectra change diagnostic gains only; group constants use unprobed theory. At `step_constants.StepConstants.stated`
 
 `Stated(...)` calls whose name is computed (they rebuild serialised assumptions): `rules_data._load_stated`
