@@ -3129,8 +3129,8 @@ def _at_returned_rules(graph: Graph, d: Derivation, refuse: bool = False) -> Der
             f"than the returned rule on the whole cone; {PRODUCT_KEPT}" for label in d.coupled]
         d.coupled = {}
         return d
-    for name in ("params", "forward", "delta", "own", "grad", "noise", "issues", "unsound", "crossovers", "scales",
-                 "evaluated_factors"):
+    for name in ("params", "forward", "delta", "own", "attained_delta", "unattained_delta", "attained_own", "grad",
+                 "noise", "issues", "unsound", "crossovers", "scales", "evaluated_factors"):
         setattr(d, name, getattr(returned, name))
     d.stated += tuple(s for s in crossover.stated(c for cs in returned.crossovers.values() for c in cs)
                       if s not in d.stated)
