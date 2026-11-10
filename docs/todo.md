@@ -165,16 +165,16 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   a per-primitive rule for which input's Gram an output tracks (linear in a random weight, a per-position norm, exact
   views; a nonzero-mean φ, bias, stream or position mixer keeps the bound), (2) `INDEPENDENT_DATA` across a dense
   input's positions with the claim E C_sr^2 = tr(S^2)/d^2, (3) a rule-language quantity for F mirrored in the Lean
-  rule model. The trained memory sum per input geometry: P40. tp: a shared-matrix pair's CLT is refused, not computed
-  (P43); noise reaching a selection is reported, not removed (null test in `tape.bilinear`'s LLN path); after an
+  rule model. The trained memory sum per input geometry: P49 (the init read's concentration: P48). tp: a shared-matrix pair's CLT is refused, not computed
+  (P52); noise reaching a selection is reported, not removed (null test in `tape.bilinear`'s LLN path); after an
   update it is untracked (carry it through `explicit_step`), so trained MoE / keymask limits report UNTRACKED. The
   state cap backs only the uncorrelated init read of the erasure horizon; its aligned and trained readings, and values
   correlated across positions, rest on `EFFECTIVE_MEMORY` (the cap bounds the weights' energy, not their sum). Row
   exclusion is unformalised (no executed route backward). Per-parameter "undetermined" statements have no channel
   (use-sum noncancellation states nothing where positions are unknown). Lean: the shared-matrix pair's cross moment
   and joint CLT (p33 Thm 3) beyond its second moment. The particle-level null's measured level is ~0.09 at 128
-  particles per unit (nominal 0.05; already above nominal before the task). Erasing-scan change rules: P41. Trained
-  data-stream transport: P42. Exposure: P44, P45.
+  particles per unit (nominal 0.05; already above nominal before the task). Erasing-scan change rules: P50. Trained
+  data-stream transport: P51. Exposure: P53, P54.
 
 ## Verification (Lean)
 

@@ -8,6 +8,7 @@ h = γ ⊙ RMSNorm(z) with a trained gain γ ∈ ℝ^d (init 1), z the stream, r
 ## Take as given (proved; quote, do not re-derive)
 - Never-selected router rows stay exactly at init (zero score gradient off the selection; no weight decay or cross-row update), and selection is the lexicographic top-k of (coarse trained score, fresh readout) under: F1; joint convergence of the fresh fields; positive trained RMS of h; strict coarse cutoffs where a trained row ties.
 - The trained RMS of the router input can collapse (counterexample: an upstream map driven to zero).
+- Adam: for every ε ≥ 0 the supremum over gradient sequences of one coordinate's bias-corrected step |m_t/(√v_t + ε)| is a constant S_t(β1, β2) independent of ε, finite and uniform in t for stable clocks (reconciled P45).
 
 ## Target
 1. A lower bound on ‖h‖/√d after K steps in terms of the gain's update and the optimizer (SGD vs Adam's per-coordinate step bound), with the counterexample's mechanism excluded by a checkable structural condition (e.g. the normalisation sits directly before the router, the gain's lr exponent).

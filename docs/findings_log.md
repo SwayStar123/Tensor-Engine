@@ -27,7 +27,7 @@ sum (p29; fixed by #147's `Dependence.across`). C (stated wrongly or missing): `
 where the position Gram is Θ(1)), position sums can cancel under every optimizer (p29 11A), trained keys can
 lengthen memory (p30 Thm 10), transport is along executed streams, not the sphere (p32 Thm 4.1), the default router's
 coarse margin is surely 0 (two-scale selection, p34 Thm 8), no balancer establishes balanced exposure (p35 Thm 1–2).
-A: p31 (init transport tight at fixed n), the delta-rule state cap for any keys (p30 Thm 8), γ = Θ(1) bias steps.
+A: p31 (init transport tight at fixed n), the delta-rule state cap for any keys (p30 Thm 8), γ = Θ(1) bias steps (p35).
 
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 

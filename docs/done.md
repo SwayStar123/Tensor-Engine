@@ -2,8 +2,8 @@
 - **Moonshots 4 (task 106, 2026-11-09).** p29–p35 triaged on the shipped code (A/B/C with repros). tp: the loss seed
   carries the logits' series, per-row parity sources, a shared-matrix pair and noise-decided selections reported.
   Stated: use-sum noncancellation, two-scale selection, corrected delta-rule / exposure / transport texts. Lean: decay
-  weights (read by `effective_memory`), the write-erasure state cap (read by the
-  erasure horizon), ordered-scales top-k, the shared-matrix moment.
+  weights (read by `effective_memory`), the write-erasure state cap (read by the erasure horizon), ordered-scales
+  top-k, the shared-matrix moment.
 - **Fast tier −28 to −37 % (task 103, 2026-11-10: 39:05 -> 24:44, 51:58 -> 36:48 on a slower host).** Two process-wide
   leaks: fx's autowrap marks made every recompile register its globals in fx's patch table, so each later trace
   patched them all (a trace after `test_routing` cost 4x; `frontend._unregistered`), and experiments' `main` left
