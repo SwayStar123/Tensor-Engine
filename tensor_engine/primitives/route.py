@@ -558,8 +558,8 @@ DENSE = "dense"
 def refresh_routed_support(graph: Graph) -> None:
     """Mark each member parameter (a route's group among its dims) whose output gradient carries one route's selection
     (`carried_selections`) with ``support_over`` = the group, ``support`` = k, the route's exposure and ``private_input``
-    (`member_private`), and each route with ``member_values`` (`member_values`) and ``rows_excluded``, from the whole graph (`solve.derive`
-    re-runs it, so a consumer added after the route counts)."""
+    (`member_private`), and each route with ``member_values`` (`member_values`) and ``rows_excluded``, from the whole
+    graph (`solve.derive` re-runs it, so a consumer added after the route counts)."""
     groups = {op.inputs[0].dims[0] for op in graph.ops if op.kind == Route.kind}
     for op in graph.ops:
         if op.kind != Route.kind and op.attrs.get("support_over") in groups:

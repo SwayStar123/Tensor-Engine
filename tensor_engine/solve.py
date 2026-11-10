@@ -4856,7 +4856,8 @@ def _vanishing_replaced(d: Derivation) -> tuple:
                     if o.param is not None and o.param.trainable:
                         dropped.setdefault(o.param.name, {})[kept] = None
     stated = tuple(dict.fromkeys(r for s in d.stated for r in by_stated.get(s, (s,))))
-    d.fixed_lr_stated = {name: left for name, ss in dropped.items() if (left := tuple(s for s in ss if s not in stated))}
+    d.fixed_lr_stated = {name: left for name, ss in dropped.items()
+                         if (left := tuple(s for s in ss if s not in stated))}
     return stated
 
 
