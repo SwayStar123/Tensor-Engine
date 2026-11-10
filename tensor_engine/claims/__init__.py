@@ -94,6 +94,7 @@ from . import sinkhorn_sensitivity
 from . import readouts
 from . import route_flips
 from . import filter_kernels
+from . import beta_clock_kernel
 from . import filter_witnesses
 from . import filter_states
 
@@ -191,6 +192,7 @@ from .readouts import *  # noqa: F401,F403
 from .route_flips import *  # noqa: F401,F403
 from .decay import *  # noqa: F401,F403
 from .filter_kernels import *  # noqa: F401,F403
+from .beta_clock_kernel import *  # noqa: F401,F403
 from .filter_witnesses import *  # noqa: F401,F403
 from .filter_states import *  # noqa: F401,F403
 
@@ -212,7 +214,7 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              adam_sde_variants, stream_transport, uniform_in_time, clt, block_depth_two, vardim,
                              lr_transfer, precision, vardim_poincare, vardim_uniform, vardim_pl, absint,
                              sinkhorn_sensitivity, hyper_feedback, hyper_depth, readouts, decay,
-                             route_flips, filter_kernels, filter_witnesses, filter_states, step_share, sign_stein)}
+                             route_flips, filter_kernels, beta_clock_kernel, filter_witnesses, filter_states, step_share, sign_stein)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():

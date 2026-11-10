@@ -53,30 +53,35 @@ def family(name: str) -> str:
     return max(prefixes, key=len)
 
 
-def rests_on(derivation, rules_list) -> dict[str, tuple[Stated, list[str]]]:
-    """Name -> (the assumption, the sorted parameters resting on it) over the derivation and its parameterizations."""
+def rests_on(derivation, rules_list) -> tuple[dict[str, tuple[Stated, list[str]]], dict[str, tuple[Stated, list[str]]]]:
+    """(what it rests on, what is deduplicated), each name -> (the assumption, the sorted parameters). An assumption
+    another stated one beside it entails (`Stated.entails`) is deduplicated there, not proved: it counts as resting on
+    only where some use states it unentailed."""
     found: dict[str, tuple[Stated, set[str]]] = {}
+    deduplicated: dict[str, tuple[Stated, set[str]]] = {}
 
-    def add(item: Stated, param: str | None = None) -> None:
-        first = found.setdefault(item.name, (item, set()))[0]
+    def add(into: dict, item: Stated, param: str | None) -> None:
+        first = into.setdefault(item.name, (item, set()))[0]
         if replace(first, statement="") != replace(item, statement=""):  # the text names the parameters it covers
             raise ValueError(f"two different stated assumptions are named {item.name!r}")
         if param is not None:
-            found[item.name][1].add(param)
+            into[item.name][1].add(param)
 
-    for item in derivation.stated:
-        add(item)
-    for param, items in derivation.param_stated.items():
+    def add_group(items, param: str | None = None) -> None:
+        entailed = {e for item in items for e in item.entails}
         for item in items:
-            add(item, param)
+            add(deduplicated if item in entailed else found, item, param)
+
+    add_group(derivation.stated)
+    for param, items in derivation.param_stated.items():
+        add_group(items, param)
     for param, capture in derivation.capture.items():
-        for item in capture.stated:
-            add(item, param)
+        add_group(capture.stated, param)
     for rules in rules_list:
         for param, rule in rules.items():
-            for item in rule.assumes:
-                add(item, param)
-    return {name: (item, sorted(params)) for name, (item, params) in found.items()}
+            add_group(rule.assumes, param)
+    return tuple({name: (item, sorted(params)) for name, (item, params) in into.items()}
+                 for into in (found, deduplicated))
 
 
 def describe(found: dict[str, tuple[Stated, list[str]]]) -> dict[str, dict]:
@@ -107,11 +112,12 @@ def _derive(model: str):
     raise ValueError(f"unknown model kind {kind!r} in {model!r}")
 
 
-def analyse(model: str) -> tuple[str, dict]:
-    """(model, what it rests on); any failure raises."""
+def analyse(model: str) -> tuple[str, dict, dict]:
+    """(model, what it rests on, what it deduplicates); any failure raises."""
     derivation, optimizer, settings = _derive(model)
     rules_list = [parameterize(derivation, optimizer, gauge, ts) for gauge, ts in settings]
-    return model, describe(rests_on(derivation, rules_list))
+    found, deduplicated = rests_on(derivation, rules_list)
+    return model, describe(found), describe(deduplicated)
 
 
 def models(golden_only: bool) -> list[str]:
@@ -159,7 +165,7 @@ def label(name: str) -> str:
     return name if name in inventory() else f"{name} (removed from the inventory)"
 
 
-def report(dump: dict[str, dict], golden_only: bool) -> str:
+def report(dump: dict[str, dict], deduplicated: dict[str, dict], golden_only: bool) -> str:
     out = ["# Assumption reach", "",
            "corpus: skipped (--golden-only)" if golden_only else "corpus: included", ""]
     out += [f"- {k}: {v:.2f}" if isinstance(v, float) else f"- {k}: {v}" for k, v in headline(dump).items()]
@@ -169,6 +175,11 @@ def report(dump: dict[str, dict], golden_only: bool) -> str:
             "(derivation-level statements count 0); every inventory family is listed, unexercised ones included.", ""]
     out += _table(["family", "rung(s) seen", "models", "params"],
                   [[label(f), ", ".join(r for r in RUNGS if r in e["rungs"]) or "unexercised", len(e["models"]), e["params"]] for f, e in rows])
+    reach = family_reach(deduplicated)
+    out += ["", "## Deduplicated", "", "stated assumptions another stated one beside them entails: reported once, "
+            "never counted as proved or as resting.", ""]
+    out += _table(["family", "models", "params"],
+                  [[label(f), len(e["models"]), e["params"]] for f, e in sorted(reach.items()) if e["models"]])
     out += ["", "## Models", ""]
     out += _table(["model", "stated", "unchecked", *(r.value for r in RUNGS[1:])],
                   [[m, len(d), unchecked(d), *(sum(1 for a in d.values() if a["rung"] == r) for r in RUNGS[1:])]
@@ -177,6 +188,7 @@ def report(dump: dict[str, dict], golden_only: bool) -> str:
 
 
 def compare(before: dict[str, dict], after: dict[str, dict]) -> str:
+    """Before / after of two `rests` dumps."""
     out = ["# Before / after", ""]
     h0, h1 = headline(before), headline(after)
     out += _table(["headline", "before", "after"], [[k, f"{h0[k]:.2f}" if k.startswith("mean") else h0[k],
@@ -203,13 +215,17 @@ def main(argv=None) -> None:
     inventory()  # the AST scan runs once here, not once per forked worker
     labels = models(args.golden_only)
     with ProcessPoolExecutor(args.jobs) as pool:
-        dump = dict(pool.map(analyse, heaviest_first(labels)))
+        results = list(pool.map(analyse, heaviest_first(labels)))
+    dump = {model: rests for model, rests, _ in results}
+    deduplicated = {model: entailed for model, _, entailed in results}
     if args.json:
-        args.json.write_text(json.dumps(dump, indent=1, sort_keys=True), encoding="utf-8")
+        args.json.write_text(json.dumps({"rests": dump, "deduplicated": deduplicated}, indent=1, sort_keys=True),
+                             encoding="utf-8")
     if args.compare:
-        sys.stdout.write(compare(json.loads(args.compare.read_text(encoding="utf-8")), dump))
+        before = json.loads(args.compare.read_text(encoding="utf-8"))
+        sys.stdout.write(compare(before["rests"], dump))
     else:
-        sys.stdout.write(report(dump, args.golden_only))
+        sys.stdout.write(report(dump, deduplicated, args.golden_only))
 
 
 if __name__ == "__main__":

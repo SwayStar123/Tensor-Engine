@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from .assumptions import BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, MOVING_BETA_STEP_BOUND, Choice, Stated
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Optimizer,
-                       ResponseScope, StepForm, Transform, TransformRuleData, clip_binds, horizon_power,
+                       ResponseScope, StepForm, Transform, TransformRuleData, clip_binds, gap_order, horizon_power,
                        transform_rule_data)
 from .claims import (ADAM_CLOCK_BOUND, SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
                      SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
@@ -150,7 +150,9 @@ SLOW_MEMORY_RESPONSE = Stated(
     "with the parameters from its zero init, entrance included (equations: findings 2026-11-10); proved on paper for "
     "Adam (e >= 0, 0/0 read as 0) under Lipschitz F, bounded elliptic Lipschitz Sigma^1/2 and uniform fourth moments "
     "(P47 1), for sign with Sigma_ii >= lambda > 0 (pro_answers_open/P47 item 1, refereed); assumed for other "
-    "readouts.",
+    "readouts. Includes `BETA_CLOCK_KEPT` where every moving clock is exactly B/D: the limit is indexed by the "
+    "constants c_i alone, which the gap transfer keeps.",
+    special_cases=("sde_beta_clock_equivalence",),
 )
 CENTRED_RESPONSE_SUSCEPTIBILITY = Stated(
     "centred response with nonzero susceptibility",
@@ -174,17 +176,23 @@ BETA_CLOCK_KEPT = Stated(
     "beta clock kept",
     "Convention: each 1 - beta transfers by its clock's factor r'/r, keeping heavy ball's gain 1/(1 - beta) exactly "
     "and the memory rate -log beta to within a factor 1/beta (claim sde_beta_clock); beta^(r'/r) (pro answer p15 eq. "
-    "4.1, unverified) would keep the rate exactly instead. Neither is proved to give the same nonlinear limit, at any "
-    "rate (findings 2026-11-10). The rate follows the clock's exponent while beta stays off 0 (automatic on a moving "
-    "clock); at beta = 0 the rate has no clock.",
+    "4.1, unverified) would keep the rate exactly instead. At a slow clock (1 - beta = c B/D) the frozen filters of "
+    "kept-c scales agree to O(B/D) (claim sde_beta_clock_equivalence). The nonlinear limit is the memory class's own, "
+    "which `SLOW_MEMORY_RESPONSE` and `HYBRID_LIMIT` include where every moving clock is exactly B/D (stated there, "
+    "not again here); elsewhere it is not proved to be kept, at any rate (findings 2026-11-10). "
+    "The rate follows the clock's exponent while beta stays off 0 (automatic on a moving clock); at beta = 0 the "
+    "rate has no clock.",
     consequence=("sde_beta_clock",),
+    special_cases=("sde_beta_clock_equivalence",),
 )
 HYBRID_LIMIT = Stated(
     "hybrid two-moment limit",
     "The first-moment filter has fixed memory and is read linearly, the bias-corrected running second moment has a "
     "B/D clock, e > 0, and the joint limit is d theta = -c Q (F dt + Sigma^1/2 dW) - l theta dt, dV = c2 (diag Sigma - "
     "V) dt, Q = 1 / (sqrt(V / g2) + e), g2 = 1 - exp(-c2 t): the fixed filter's DC gain 1 adds no correction drift "
-    "(P47 2, on paper, not yet formalised). A nonlinear readout of the fixed filter is a fast-state readout instead.",
+    "(P47 2, on paper, not yet formalised). A nonlinear readout of the fixed filter is a fast-state readout instead. "
+    "Includes `BETA_CLOCK_KEPT` where the moving clock is exactly B/D: the limit is indexed by c2 alone, which the gap "
+    "transfer keeps.",
 )
 STEP_DIFFUSION_RESPONSE = Stated(
     "linear step-diffusion response",
@@ -455,6 +463,24 @@ def _memory_error(data: TransformRuleData, clocks: MemoryClocks, betas: tuple[fl
                 return (f"transform {name}: a first-moment filter tail has {memory}, but the declared "
                         f"{data.memory_class.value} first-moment clock is {clocks.first}")
     return None
+
+
+def _clock_constants_kept(data: TransformRuleData, clocks: tuple[Mono, Mono],
+                          betas: tuple[float, float] | None) -> bool:
+    """Whether the gap transfer keeps every moving clock's constant c exactly: each moving clock is exactly B/D (the
+    gap factor r'/r = h'/h then keeps c = (1 - beta)/h), its given base beta is in [0, 1), and the executed filters'
+    poles are the betas themselves (not a function of them, as beta^2, whose gap is not c h)."""
+    moving = [index for index, clock in enumerate(clocks) if clock != Mono()]
+    if not moving or any(gap_order(clocks[index]) is not GapOrder.SLOW for index in moving):
+        return False
+    if betas is not None and not all(0 <= betas[index] < 1 for index in moving):
+        return False
+    gaps = Gaps.betas()
+    try:
+        filters = (data.momentum_filter(gaps), data.step_scale_filter(gaps))
+    except (NotImplementedError, NotEvaluated):
+        return False
+    return all(as_gaps(r) in gaps for filt in filters for _, r in filt.tails)
 
 
 def _tail_moves(r, moving, powers, constants) -> bool | str:
@@ -1055,7 +1081,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     if memory is MemoryClass.FIXED or declared_response:
         assumptions.append(FIXED_MEMORY_RESPONSE if memory is MemoryClass.FIXED else DECLARED_RESPONSE)
     elif not fast:      # a fast readout rests on the fast-state limit and its certificate instead
-        assumptions.append(SLOW_MEMORY_RESPONSE if memory is MemoryClass.SLOW else HYBRID_LIMIT)
+        limit = SLOW_MEMORY_RESPONSE if memory is MemoryClass.SLOW else HYBRID_LIMIT
+        # the limit states the clock constants as its index, so it carries the convention keeping them (`Stated.entails`)
+        kept = BETA_CLOCK_KEPT in assumptions and _clock_constants_kept(data, (beta1, beta2), betas)
+        assumptions.append(replace(limit, entails=(BETA_CLOCK_KEPT,)) if kept else limit)
         # the gradient's own drift A and per-step covariance sigma^2/B: every response's 2m - Gamma reduces to it
         if not _has_joint_scaling(scale.mean_gradient, step_noise * 2, horizon):
             moment_error = moment_error or NO_ISO_HORIZON_FAMILY
