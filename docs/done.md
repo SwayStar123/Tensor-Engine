@@ -1,7 +1,7 @@
 # Done
 - **Frozen-filter schedule readings (task 119, 2026-11-10).** Lean: `sde_frozen_filter_rms`, `sde_frozen_lifetime`,
   `frozen_ratio_rms`, `sde_beta_clock_equivalence`. `filtered step RMS` and `linear step-diffusion response` proved per
-  use for executed linear heavy-ball readouts (33 models each); slow one-clock Adam's step RMS proved when base betas
+  use for executed linear heavy-ball readouts; slow one-clock Adam's step RMS proved when base betas
   and eps are given. Beta clock kept and the slow-memory limit stay stated (kernel equivalence a special case).
 - **P47 refutations (task 114d, 2026-11-10).** The batch / duration assumptions P47 refutes as stated now state
   the sharp version (susceptibility, sign CDF criterion, response law, corrector drift, slow / hybrid limits, risk
