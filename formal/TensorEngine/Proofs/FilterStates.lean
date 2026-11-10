@@ -92,7 +92,7 @@ theorem sde_fixed_stationary_state_identity_holds : sde_fixed_stationary_state_i
   have hrec : ∀ t, (1 - b) * ∑' j : ℕ, b ^ j * x (t + 1 - j) =
       b * ((1 - b) * ∑' j : ℕ, b ^ j * x (t - j)) + (1 - b) * x (t + 1) :=
     fun t => stationary_step hb hb1 hx t
-  refine ⟨hS x hx, hrec, fun n => ?_, fun y y' hy hy' t n => contraction hy hy' hb t n, ?_, ?_⟩
+  refine ⟨hS x hx, hrec, fun n => ?_, ?_, ?_⟩
   · simpa using zero_init hb hb1 hx n
   · intro y hy ⟨Y, hY⟩
     funext s
@@ -200,7 +200,7 @@ end Entrance
 theorem sde_adam_entrance_identity_holds : sde_adam_entrance_identity := by
   refine ⟨fun b1 b2 e G g t hb1 hb1' hb2 hb2' he ht hg => adam_step_le hb1 hb1' hb2 hb2' he ht hg,
     fun b2 lam g t hb hb1 ht hg => second_moment_ge hb hb1 ht hg,
-    fun y k hy hy2 => pow_one_sub_bounds k hy hy2, 0, 0, 1, fun _ => 1, 1, by norm_num, by norm_num,
+    0, 0, 1, fun _ => 1, 1, by norm_num, by norm_num,
     by norm_num, by norm_num, by norm_num, le_rfl, ?_⟩
   rw [Ops.adamUpdate_eq]
   norm_num [Ops.emaWeights, Ops.emaWeight]

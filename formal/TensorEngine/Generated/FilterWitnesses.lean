@@ -9,8 +9,8 @@ open MeasureTheory
 
 namespace TensorEngine
 
-/-- Lean: a centred finite-support law (values 1, 3, -1000 with probabilities 500/1002, 500/1002, 2/1002: mean 0, positive variance, every moment finite) and the executed Ops.adamUpdate at step t = 2 with (beta1, beta2, eps) = (1/10, 1/100, 1/1000) on gradients r + xi_1, r + xi_2 (xi iid): the mean response R(r) = E u(r) is differentiable at 0 with R'(0) < 0 (numerically -0.0225). So a nonzero positive susceptibility is not a consequence of centring plus a nondegenerate finite-support law; symmetry (adam_sde_centring) or equal rows is what positivity needs. Covers the finite window t = 2 of the executed op, not the stationary (infinite-history) state.
-    Used by: sde.CENTRED_RESPONSE_SUSCEPTIBILITY (the declared Adam response's linear susceptibility is positive for symmetric innovations, adam_sde_centring; this is the counterexample for centred skewed ones). -/
+/-- Lean: law {1, 3, -1000} with probabilities 500/1002, 500/1002, 2/1002 (mean 0, finite support) and the executed Ops.adamUpdate at step t = 2, (beta1, beta2, e) = (1/10, 1/100, 1/1000), gradients r + xi_1, r + xi_2 (xi iid): R(r) = E u(r) is differentiable at 0 with R'(0) < 0. Finite window t = 2, not the stationary state.
+    Used by: sde.CENTRED_RESPONSE_SUSCEPTIBILITY: positivity needs symmetry (adam_sde_centring); this is the centred skewed counterexample. -/
 def adam_negative_susceptibility_identity : Prop :=
   ∃ (xs ps : Fin 3 → ℝ) (b1 b2 e : ℝ),
     (∀ i, 0 < ps i) ∧ ∑ i, ps i = 1 ∧ ∑ i, ps i * xs i = 0 ∧ 0 < ∑ i, ps i * xs i ^ 2 ∧
@@ -18,8 +18,8 @@ def adam_negative_susceptibility_identity : Prop :=
     ∃ J : ℝ, J < 0 ∧ HasDerivAt (fun r : ℝ => ∑ i, ∑ j, ps i * ps j *
       Ops.adamUpdate b1 b2 e (fun k => if k = 1 then r + xs i else r + xs j) 2) J 0
 
-/-- Lean: for any probability law mu on R, E sign(xi + r) = mu(xi > -r) - mu(xi < -r) exactly (an atom at -r counts 0). Concrete laws: uniform on [-1, 1] has CDF slope F'(0) = 1/2 and R'(0) = 1 = 2 F'(0); Rademacher (variance 1, fourth moment 1, positive covariance and finite moments) has F'(0) = 0 and R'(0) = 0: a gap at 0 gives zero susceptibility, so no learning-rate power gives drift and diffusion together; a law with mass 1/2 at 0 and 1/4 at +-sqrt 2 has R(0) = 0 but R = 1/2 on (0, sqrt 2), so R is not differentiable at 0. The general R'(0) = 2 F'(0) criterion is not formalised here (P47 5(b)).
-    Used by: sde.SIGN_SUSCEPTIBILITY (the sign readout's mean response E sign(xi + r) and its slope at 0: the CDF derivative; claim post_filter_sign_response has the Gaussian case). -/
+/-- Lean: for any probability law, E sign(xi + r) = mu(xi > -r) - mu(xi < -r). Concrete laws: uniform on [-1, 1] has F'(0) = 1/2, R'(0) = 1; Rademacher (variance 1, fourth moment 1) has F'(0) = 0, R'(0) = 0; mass 1/2 at 0 and 1/4 at +-sqrt 2 gives R not differentiable at 0. The general R'(0) = 2 F'(0) criterion is not formalised.
+    Used by: sde.SIGN_SUSCEPTIBILITY: the sign readout's mean response and its slope at 0. -/
 def sign_response_cdf_identity : Prop :=
   (∀ (μ : Measure ℝ) [IsProbabilityMeasure μ] (r : ℝ),
     ∫ x, Real.sign (x + r) ∂μ = μ.real (Set.Ioi (-r)) - μ.real (Set.Iio (-r))) ∧

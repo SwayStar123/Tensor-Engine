@@ -12,15 +12,12 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 SDE_BETA_CLOCK_KERNEL = Claim(
     name="sde_beta_clock_kernel",
-    used_by=("sde.BETA_CLOCK_KEPT (the gap transfer 1 - beta' = (r'/r)(1 - beta), which torch_bridge.param_groups "
-             "executes, against the power transfer beta' = beta^(r'/r))"),
-    statement=("Lean: the geometric EMA kernel w_j = g (1 - g)^j of gap g in (0, 1]. (1) Two kernels of gaps g, g' "
-               "differ in l1 by at most 2 |g - g'| / min(g, g') (every partial sum). (2) For a clock ratio r > 0 and "
-               "q = 1 - beta with (8r + 4) q <= 1: |(1 - q)^r - (1 - r q)| <= (4 r^2 + 2 r) q^2, so the gap-transferred "
-               "kernel (gap r q) and the power-transferred kernel (gap 1 - (1 - q)^r) differ in l1 by at most "
-               "(16 r + 8) q: O(h^a) when q = c h^a. The distance is not zero (a witness r = 2, q = 1/100 has a positive first-tap "
-               "gap). Covers only the linear EMA kernel (observables linear in the "
-               "stream); a weak error for nonlinear solutions is not claimed. Reading: P47 6(d)."),
+    used_by=("sde.BETA_CLOCK_KEPT, clock level, for (8r + 4)(1 - beta) <= 1: the gap transfer "
+             "1 - beta' = r (1 - beta) that torch_bridge.param_groups executes against beta' = beta^r"),
+    statement=("Lean: geometric EMA kernels g (1 - g)^j of gaps g, g' differ in l1 by at most 2 |g - g'| / min(g, g'). "
+               "For q = 1 - beta, r > 0, (8r + 4) q <= 1: |(1 - q)^r - (1 - r q)| <= (4r^2 + 2r) q^2, so the two "
+               "transfers' kernels differ by at most (16r + 8) q (O(h^a) at q = c h^a; witness r = 2, q = 1/100 is "
+               "nonzero). Linear EMA kernels only; no weak error for nonlinear solutions."),
     terms=(),
     lean_identity="""
 (∀ (g g' : ℝ) (n : ℕ), 0 < g → 0 < g' → g ≤ 1 → g' ≤ 1 →
@@ -37,17 +34,15 @@ SDE_BETA_CLOCK_KERNEL = Claim(
 
 SDE_FROZEN_FILTER_MOMENTS = Claim(
     name="sde_frozen_filter_moments",
-    used_by=("sde.FILTERED_RMS (the bias-corrected first moment's RMS^2 = mean^2 + noise x squared-weight sum, and "
-             "the heavy-ball partial-sum factor)"),
-    statement=("Lean: at a frozen parameter, gradients f + s xi_k with pairwise independent, mean-zero, unit-variance "
-               "(L2) noise xi_k, any linear filter a satisfies EXACTLY E (sum_k a_k (f + s xi_k))^2 = (f sum a)^2 + "
-               "s^2 sum a_k^2. For the shipped bias-corrected EMA rows Ops.emaWeights b t (the numerator of "
-               "Ops.adamUpdate, sum = 1) this is f^2 + s^2 W with W = sum of squared weights in [max(1/t, (1 - b)/2), "
-               "2 max(1/t, 1 - b)] (sde_filtered_noise); the uncorrected heavy-ball rows b^(t-1-k) are P times them, "
-               "P = (1 - b^t)/(1 - b), so E m^2 = P^2 (f^2 + s^2 W). A linear first moment only: a nonlinear readout "
-               "of the state is not covered (sde_rms_substitution). Reading: P47 6(e), frozen subclass."),
+    used_by=("sde.FILTERED_RMS, frozen linear first moment: RMS^2 = mean^2 + noise x squared-weight sum, and the "
+             "heavy-ball partial-sum factor"),
+    statement=("Lean: for pairwise independent, mean-zero, unit-variance L2 noise at a frozen parameter (gradients "
+               "f + s xi_k), E (sum a_k (f + s xi_k))^2 = (f sum a)^2 + s^2 sum a_k^2 exactly. Shipped EMA rows "
+               "Ops.emaWeights (sum 1): f^2 + s^2 W, W in [max(1/t, (1 - b)/2), 2 max(1/t, 1 - b)]; heavy-ball rows: "
+               "P^2 (f^2 + s^2 W), P = (1 - b^t)/(1 - b). Witness: two independent Rademacher signs with W > 0. "
+               "Linear first moment only (not sde_rms_substitution-type nonlinear readouts)."),
     terms=(),
-    lean_identity=PROBABILITY + """
+    lean_identity="(" + PROBABILITY + """
   (n : ℕ) (ξ : Fin n → Ω → ℝ),
   (∀ k, MemLp (ξ k) 2) → (∀ k, ∫ ω, ξ k ω = 0) → (∀ k, ∫ ω, ξ k ω ^ 2 = 1) →
   (Pairwise fun i j => IndepFun (ξ i) (ξ j)) →
@@ -58,8 +53,13 @@ SDE_FROZEN_FILTER_MOMENTS = Claim(
     let P := (1 - b ^ n) / (1 - b)
     (∫ ω, (∑ k, Ops.emaWeights b n k * (f + s * ξ k ω)) ^ 2 = f ^ 2 + s ^ 2 * W) ∧
       max (1 / (n : ℝ)) ((1 - b) / 2) ≤ W ∧ W ≤ 2 * max (1 / (n : ℝ)) (1 - b) ∧
-      ∫ ω, (∑ k : Fin n, b ^ (n - 1 - (k : ℕ)) * (f + s * ξ k ω)) ^ 2 = P ^ 2 * (f ^ 2 + s ^ 2 * W))
+      ∫ ω, (∑ k : Fin n, b ^ (n - 1 - (k : ℕ)) * (f + s * ξ k ω)) ^ 2 = P ^ 2 * (f ^ 2 + s ^ 2 * W))) ∧
+∃ (Ω : Type) (_ : MeasureSpace Ω) (_ : IsProbabilityMeasure (volume : Measure Ω)) (ξ : Fin 2 → Ω → ℝ),
+  (∀ k, MemLp (ξ k) 2) ∧ (∀ k, ∫ ω, ξ k ω = 0) ∧ (∀ k, ∫ ω, ξ k ω ^ 2 = 1) ∧
+  (Pairwise fun i j => IndepFun (ξ i) (ξ j)) ∧ (∀ k ω, |ξ k ω| = 1) ∧
+  ∃ f s : ℝ, s ≠ 0 ∧ f ^ 2 < ∫ ω, (∑ k, Ops.emaWeights (1 / 2) 2 k * (f + s * ξ k ω)) ^ 2
 """,
+
 )
 
 CLAIMS = (SDE_BETA_CLOCK_KERNEL, SDE_FROZEN_FILTER_MOMENTS)

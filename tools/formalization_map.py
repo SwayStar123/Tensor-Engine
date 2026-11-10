@@ -672,6 +672,9 @@ OUTSIDE_THE_DERIVATION = frozenset({
     "query cross-row correlation unconfirmed"})
 
 RESEARCH_AREA_REASONS = {
+    "FilterKernels": "finite-level facts for sde.BETA_CLOCK_KEPT / FILTERED_RMS (P47); cited by assumptions, not read by a rule",
+    "FilterStates": "finite-step facts for sde.FIXED_MEMORY_RESPONSE / SLOW_MEMORY_RESPONSE (P47); cited, not read by a rule",
+    "FilterWitnesses": "counterexamples to universal response readings (P47); cited by assumptions, not read by a rule",
     "Solver": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
     "DepthRay": "joint width-depth research verifying the derived depth exponents (tested against derive_for); no rule reads it",
     "Steps": "worked training-step theory, not a shipped rule",

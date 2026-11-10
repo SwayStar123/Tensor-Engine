@@ -4,6 +4,9 @@ import TensorEngine.Generated.FilterKernels
 import Mathlib.Analysis.SpecialFunctions.Log.Deriv
 import Mathlib.Analysis.SpecialFunctions.Exponential
 import TensorEngine.Proofs.Schedules
+import Mathlib.Probability.ProbabilityMassFunction.Integrals
+import Mathlib.Probability.Distributions.Uniform
+import Mathlib.Probability.Independence.Basic
 
 open MeasureTheory ProbabilityTheory
 
@@ -181,7 +184,79 @@ lemma emaWeights_sq_sum (b : ℝ) (n : ℕ) :
   simp only [Ops.emaWeights, Ops.emaWeight]
   rw [show n - ((k : ℕ) + 1) = n - 1 - (k : ℕ) by omega]
 
+noncomputable def signLaw : Measure Bool := (PMF.uniformOfFintype Bool).toMeasure
+
+instance : IsProbabilityMeasure signLaw := PMF.toMeasure.isProbabilityMeasure _
+
+noncomputable instance : MeasureSpace (Bool × Bool) := ⟨signLaw.prod signLaw⟩
+
+def sgn (b : Bool) : ℝ := if b then 1 else -1
+
+lemma sgn_abs (b : Bool) : |sgn b| = 1 := by cases b <;> simp [sgn]
+
+lemma integral_sgn_comp (g : ℝ → ℝ) : ∫ b, g (sgn b) ∂signLaw = (g 1 + g (-1)) / 2 := by
+  rw [signLaw, PMF.integral_eq_sum]
+  simp [sgn, PMF.uniformOfFintype_apply]
+  ring
+
+lemma integral_fst (g : ℝ → ℝ) : ∫ ω : Bool × Bool, g (sgn ω.1) = (g 1 + g (-1)) / 2 := by
+  rw [← integral_sgn_comp g]
+  have := integral_map (μ := signLaw.prod signLaw) (φ := Prod.fst) measurable_fst.aemeasurable
+    (f := fun b => g (sgn b)) (by exact (measurable_of_finite _).aestronglyMeasurable)
+  rw [Measure.map_fst_prod, measure_univ, one_smul] at this
+  exact this.symm
+
+lemma integral_snd (g : ℝ → ℝ) : ∫ ω : Bool × Bool, g (sgn ω.2) = (g 1 + g (-1)) / 2 := by
+  rw [← integral_sgn_comp g]
+  have := integral_map (μ := signLaw.prod signLaw) (φ := Prod.snd) measurable_snd.aemeasurable
+    (f := fun b => g (sgn b)) (by exact (measurable_of_finite _).aestronglyMeasurable)
+  rw [Measure.map_snd_prod, measure_univ, one_smul] at this
+  exact this.symm
+
+lemma rademacher_witness :
+    ∃ (Ω : Type) (_ : MeasureSpace Ω) (_ : IsProbabilityMeasure (volume : Measure Ω)) (ξ : Fin 2 → Ω → ℝ),
+  (∀ k, MemLp (ξ k) 2) ∧ (∀ k, ∫ ω, ξ k ω = 0) ∧ (∀ k, ∫ ω, ξ k ω ^ 2 = 1) ∧
+  (Pairwise fun i j => IndepFun (ξ i) (ξ j)) ∧ (∀ k ω, |ξ k ω| = 1) ∧
+  ∃ f s : ℝ, s ≠ 0 ∧ f ^ 2 < ∫ ω, (∑ k, Ops.emaWeights (1 / 2) 2 k * (f + s * ξ k ω)) ^ 2 := by
+  have : IsProbabilityMeasure (volume : Measure (Bool × Bool)) :=
+    inferInstanceAs (IsProbabilityMeasure (signLaw.prod signLaw))
+  let ξ : Fin 2 → Bool × Bool → ℝ := fun k ω => if k = 0 then sgn ω.1 else sgn ω.2
+  have habs : ∀ k ω, |ξ k ω| = 1 := fun k ω => by
+    simp only [ξ]
+    split_ifs <;> exact sgn_abs _
+  have hL2 : ∀ k, MemLp (ξ k) 2 := fun k =>
+    MemLp.of_bound (measurable_of_finite _).aestronglyMeasurable 1
+      (Filter.Eventually.of_forall fun ω => by rw [Real.norm_eq_abs, habs]) 
+  have hm : ∀ k, ∫ ω, ξ k ω = 0 := fun k => by
+    fin_cases k
+    · simpa [ξ] using integral_fst (fun x => x)
+    · simpa [ξ] using integral_snd (fun x => x)
+  have hv : ∀ k, ∫ ω, ξ k ω ^ 2 = 1 := fun k => by
+    fin_cases k
+    · have := integral_fst (fun x => x ^ 2)
+      norm_num at this
+      simpa [ξ] using this
+    · have := integral_snd (fun x => x ^ 2)
+      norm_num at this
+      simpa [ξ] using this
+  have hind : Pairwise fun i j => IndepFun (ξ i) (ξ j) := by
+    have h01 : IndepFun (fun ω : Bool × Bool => sgn ω.1) (fun ω => sgn ω.2) (signLaw.prod signLaw) :=
+      indepFun_prod (measurable_of_finite sgn) (measurable_of_finite sgn)
+    intro i j hij
+    fin_cases i <;> fin_cases j
+    · exact absurd rfl hij
+    · change IndepFun _ _ (signLaw.prod signLaw)
+      simpa [ξ] using h01
+    · change IndepFun _ _ (signLaw.prod signLaw)
+      simpa [ξ] using h01.symm
+    · exact absurd rfl hij
+  refine ⟨Bool × Bool, inferInstance, inferInstance, ξ, hL2, hm, hv, hind, habs, 0, 1, one_ne_zero, ?_⟩
+  rw [frozen_filter_second_moment ξ hL2 hm hv hind]
+  simp [Fin.sum_univ_two, Ops.emaWeights, Ops.emaWeight]
+  norm_num
+
 theorem sde_frozen_filter_moments_identity_holds : sde_frozen_filter_moments_identity := by
+  refine ⟨?_, rademacher_witness⟩
   intro Ω _ _ n ξ hL2 hm hv hind
   refine ⟨fun a f s => frozen_filter_second_moment ξ hL2 hm hv hind a f s, fun hn b f s hb0 hb1 => ?_⟩
   have hsum := Ops.sum_emaWeights hb0 hb1 hn
