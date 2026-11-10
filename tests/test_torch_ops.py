@@ -234,7 +234,7 @@ def test_feature_l2_coefficients_match_output_and_backward_scaling(over_count):
     y = graph.norm(x, "l2", gain=False, kind="l2", over=over)
     primitive = Norm()
     (forward,) = primitive.forward(y.producer, [Mono()], None, _EvalContext(graph, Assumptions(), {}))
-    (backward,) = primitive.backward(y.producer, [Mono()], Mono(), None, Mono(), None)
+    (backward,) = primitive.backward(y.producer, [Mono()], Mono(), None, Mono(), Assumptions())
     outputs, gradients = [], []
     for width in (8, 16):
         engine = GraphModel(graph, None, {}, Shape({"first": 1, "last": 1}, {"width": width}, {})).double()
