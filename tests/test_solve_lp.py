@@ -1256,3 +1256,13 @@ def test_capped_proof_search_is_counted(monkeypatch):
     assert ({name: (r.sigma, r.mu) for name, r in capped.params.items()}
             == {name: (r.sigma, r.mu) for name, r in full.params.items()})
     assert capped.factors == full.factors
+
+
+def test_a_polyhedron_is_its_rows_at_construction_whatever_its_inputs_become():
+    """The float forms are copied when the polyhedron is built: a caller changing them afterwards changes neither a
+    plain maximisation nor one with extra rows (which rebuilds the model from the forms)."""
+    floats = [({0: 1.0}, 1.0)]
+    polyhedron = Polyhedron([({0: F(1)}, F(1))], 1, floats)
+    floats[0][0][0] = -1.0
+    tautology = ({}, F(0))
+    assert polyhedron.maximize({0: 1.0}).value == polyhedron.maximize({0: 1.0}, extra=[tautology]).value == 1
