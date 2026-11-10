@@ -130,15 +130,20 @@ theorem eval_linearUsedFanIn (env : Env) :
 
 private theorem neg_one_ne_one : ¬ ((-1 : Rat) = 1) := by decide
 
+@[simp] theorem eval_linearDensePositions (env : Env) :
+    eval env Gen.linearDensePositions =
+      pure [(env.op.positions.getD Exp.one).add (env.op.positionRatio.getD Exp.one)] := by
+  cases hp : env.op.positions <;> cases hr : env.op.positionRatio <;>
+    simp [Gen.linearDensePositions, eval, Env.attr, hp, hr]
+
 @[simp] theorem eval_linearPositions (env : Env) :
     eval env Gen.linearPositions = pure [positionsOf env.op] := by
   cases ha : env.op.actionPositions with
   | some p => simp [Gen.linearPositions, eval, Env.attr, ha, positionsOf]
   | none =>
-    cases hs : env.op.support <;> cases ho : env.op.supportOver <;> cases hp : env.op.positions <;>
-      cases hr : env.op.positionRatio <;>
-      simp_all [Gen.linearPositions, Gen.linearDensePositions, eval, Env.attr, Env.var, positionsOf, combinations,
-        ROUTED_EFFECTIVE_POSITIONS, Claim.exponent, Claim.termValue, Exp.maxList, neg_one_ne_one]
+    cases hs : env.op.support <;> cases ho : env.op.supportOver <;>
+      simp [Gen.linearPositions, eval, Env.attr, Env.var, positionsOf, combinations, ROUTED_EFFECTIVE_POSITIONS,
+        Claim.exponent, Claim.termValue, Exp.maxList, neg_one_ne_one, ha, hs, ho]
 
 @[simp] theorem eval_linearBackwardPositions (env : Env) :
     eval env Gen.linearBackwardPositions = pure [backwardPositionsOf env.op] := by
@@ -202,8 +207,7 @@ theorem propagationGainPart_split {fi fo : Exp} {share : Option Exp} {pg : Exp}
       let how ← structureOf env.op env.ctx.assumptions
       let rank ← rankOf env.op env.ctx.assumptions
       updateGains (fans env.op).1 (fans env.op).2 how (positionsOf env.op) rank) := by
-  simp [Gen.linearGains, eval, eval_linearFanIn, eval_linearFanOut, eval_linearPositions, oneTerm_singleton, Env.str,
-    Env.var, optTerm_toList]
+  simp [Gen.linearGains, eval, eval_linearFanIn, eval_linearFanOut, eval_linearPositions, oneTerm_singleton, Env.str]
 
 @[simp] theorem eval_normGain (env : Env) :
     eval env Gen.normGain = (do return [← match env.p with
@@ -298,7 +302,7 @@ theorem foldlM_exponent_run {α : Type} (c : Claim) (l : List α) (env : α → 
     (hc : ∀ a s, (c.exponent (env a)).run s = .ok (out a, s)) (acc : List Exp) (s : Effects) :
     ((l.map env).foldlM (fun acc e => HAppend.hAppend acc <$> c.exponent e) acc).run s = .ok (acc ++ l.flatMap out, s) := by
   induction l generalizing acc with
-  | nil => simp [List.foldlM, StateT.run, pure, StateT.pure, Except.pure]
+  | nil => simp [StateT.run, pure, StateT.pure, Except.pure]
   | cons a l ih =>
     simp only [List.map_cons, List.foldlM_cons, StateT.run_bind, List.flatMap_cons]
     rw [StateT.run_map, hc]

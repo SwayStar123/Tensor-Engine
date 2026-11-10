@@ -43,7 +43,9 @@ class SpatialTransform(Gather, Primitive):
             return POSITION_WISE if features else PositionMap(gathers=True)
         return PositionMap(changes=True)
 
-    def position_count(self, op, inputs):
+    def position_count(self, op, inputs, recorded=None):
+        if recorded is not None:
+            return recorded
         transform = op.attrs["transform"]
         if transform[0] == "pad" and any(type(amount) is not int for amount in transform[1]):
             raise ValueError(f"{op.output.name}: runtime padding needs a verified output position layout")

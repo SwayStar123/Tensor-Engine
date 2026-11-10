@@ -61,14 +61,87 @@ def test_a_dead_parameter_beside_losses_of_different_counts_binds():
     assert ratios == {"per_token": ONE, "W_pool": Mono.of(length=1), "readout": ONE}
 
 
-def test_a_pool_of_values_and_logits_at_different_counts_refuses():
+@pytest.mark.parametrize("recorded", [True, False])
+def test_a_pool_of_values_and_logits_at_different_counts_refuses(recorded):
+    """Refused whether the counts come from the executed layouts or from the pools' own rules."""
     graph = Graph(seq=Mono.of(length=1))
     values = graph.input("values", graph.dim("features"), encoding="dense")
-    values.layout = None
+    if not recorded:
+        values.layout = None
     logits = graph.pool(values, graph.zero(values), graph.dim("inner", compression=1), "inner", bias=False)
     pooled = graph.pool(values, logits, graph.dim("block", compression=1), "pooled", bias=False)
     with pytest.raises(ValueError, match="pooled: values and logits have different position counts"):
         graph.position_count(pooled)
+
+
+def _selected(length: Mono, select: bool) -> Graph:
+    graph = Graph(seq=length)
+    x = graph.input("x", graph.dim("features"), encoding="dense")
+    h = graph.act(graph.linear(x, graph.dim("hidden", width=1), "W"), "relu", "h")
+    if select:
+        h = graph.slice(h, h.dims, "selected", position_index=(1, 0))
+    graph.loss(graph.linear(h, graph.dim("classes"), "readout"))
+    return graph
+
+
+@pytest.mark.parametrize("gradient_scale", ["training", "init"])
+def test_a_parameter_before_a_position_selection_reads_only_the_selected_positions(gradient_scale):
+    """Only the selected position sends W a gradient: its use reads as at that one position, not at the T it runs at."""
+    assumptions = Assumptions(gradient_scale=gradient_scale)
+    actual = derive_for(_selected(Mono.of(length=1), True), ADAM, assumptions)
+    expected = derive_for(_selected(Mono(), False), ADAM, assumptions)
+    assert actual.issues == expected.issues == []
+    for name in ("W", "readout"):
+        assert actual.params[name].grad == expected.params[name].grad
+        assert actual.params[name].mu == expected.params[name].mu
+    assert parameterize(actual, ADAM) == parameterize(expected, ADAM)
+
+
+def test_a_selection_after_a_position_mixing_map_refuses():
+    """Which of a pool's input positions feed the selected block is not derived: refused, not read as all of them."""
+    graph = Graph(seq=Mono.of(length=1))
+    x = graph.input("x", graph.dim("features"), encoding="dense")
+    h = graph.linear(x, graph.dim("hidden", width=1), "W")
+    pooled = graph.pool(h, graph.zero(h), graph.dim("block", compression=1), "pooled", bias=False)
+    graph.loss(graph.linear(graph.slice(pooled, pooled.dims, "selected", position_index=(1, 0)),
+                            graph.dim("classes"), "readout"))
+    with pytest.raises(ValueError, match="pooled: a gradient reaching .* has no derived share at input W"):
+        bind(graph)
+
+
+def _trunk(auxiliary: bool) -> Graph:
+    graph = Graph(seq=Mono.of(length=1))
+    x = graph.input("x", graph.dim("features"), encoding="dense")
+    h = graph.act(graph.linear(x, graph.dim("hidden", width=1), "trunk"), "relu", "h")
+    graph.loss(graph.linear(h, graph.dim("tokens"), "per_token"))
+    if auxiliary:
+        detached = graph.stop_gradient(h, "detached")
+        pooled = graph.pool(detached, graph.zero(detached), graph.dim("block", compression=1), "pooled", bias=False)
+        graph.loss(graph.linear(pooled, graph.dim("classes"), "auxiliary"))
+    return graph
+
+
+def test_a_detached_auxiliary_loss_at_another_count_leaves_the_trunk_alone():
+    """The pooled loss sends the trunk no gradient through the stop: the trunk reads its token loss only."""
+    actual, expected = derive_for(_trunk(True), ADAM), derive_for(_trunk(False), ADAM)
+    for name in ("trunk", "per_token"):
+        assert actual.params[name].grad == expected.params[name].grad
+        assert actual.params[name].mu == expected.params[name].mu
+
+
+def test_an_unused_input_at_another_count_leaves_a_declaration_alone():
+    """A use's declaration is stated at its own data's count: an input it does not read changes nothing."""
+    def readout(unused: bool):
+        graph = Graph(seq=Mono.of(length=1), positions=Mono.of(independent=1))
+        x = graph.input("x", graph.dim("features"), encoding="dense")
+        graph.loss(graph.linear(x, graph.dim("classes"), "weight"))
+        if unused:
+            extra = graph.input("extra", graph.dim("other"), encoding="dense")
+            extra.layout = ("batch", Mono(), *extra.dims)
+        bind(graph)
+        return graph.tensors["weight"].producer.attrs["position_ratio"]
+
+    assert readout(True) == readout(False)
 
 
 def test_a_shrinking_use_count_cancelled_by_a_broadcast_dim_refuses_at_its_declaration():
@@ -363,9 +436,14 @@ def test_hard_uses_move_with_their_upstream_count_whatever_the_build_order(uses)
 
 
 def test_a_declaration_no_upstream_input_count_can_hold_refuses():
-    """P_eff <= count: memory at queries^(1/2) positions cannot hold a declared P_eff of queries."""
-    graph = _cross_attention(Mono.of(queries=Fraction(1, 2)), positions=Mono.of(queries=1))
-    with pytest.raises(ValueError, match="declare this use's own count"):
+    """P_eff <= count picks the count among several: W_o's data, at queries and at queries^(1/2), holds no declared
+    queries^2. W_k's data has the one count it is stated at, the fixed-count control's reading."""
+    from tensor_engine.positions import anchor
+
+    graph = _cross_attention(Mono.of(queries=Fraction(1, 2)), positions=Mono.of(queries=2))
+    memory = graph.tensors["W_k"].producer.inputs
+    assert anchor(graph, memory, graph.positions) == Mono.of(queries=Fraction(1, 2))
+    with pytest.raises(ValueError, match=r"upstream of \['attended'\].*declare this use's own count"):
         derive_for(graph, ADAM)
 
 

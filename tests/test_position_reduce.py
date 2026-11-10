@@ -268,3 +268,28 @@ def test_a_position_mean_of_an_odd_function_of_the_data_averages_down():
 def test_a_position_mean_of_a_nonnegative_function_of_the_data_keeps_its_mean():
     from tensor_engine.validate import off
     assert off([_position_mean("relu")], POSITION_MEAN_SIZES) == []
+
+
+@pytest.mark.parametrize("gradient_scale", ["training", "init"])
+def test_a_growing_sum_derives_like_a_mean_times_its_count(gradient_scale):
+    """sum = count x mean, exactly: parameters before and after a growing sum read as around a mean scaled by the
+    reduced count."""
+    from tensor_engine import ADAM, Assumptions, derive_for, parameterize
+
+    def pooled(operation):
+        graph = Graph(seq=Mono.of(seq=1))
+        x = graph.input("x", graph.dim("feature"), encoding="dense")
+        h = graph.act(graph.linear(x, graph.dim("hidden", width=1), "upstream"), "relu", "activated")
+        reduced = graph.position_reduce(h, "pooled", keepdim=True, operation=operation)
+        if operation == "mean":
+            reduced = graph.scale(reduced, reduced.producer.attrs["size"], "summed")
+        graph.loss(graph.linear(reduced, graph.dim("out"), "readout"))
+        return graph
+
+    assumptions = Assumptions(gradient_scale=gradient_scale)
+    actual, expected = derive_for(pooled("sum"), ADAM, assumptions), derive_for(pooled("mean"), ADAM, assumptions)
+    assert actual.issues == expected.issues
+    for name in ("upstream", "readout"):
+        assert actual.params[name].grad == expected.params[name].grad
+        assert actual.params[name].mu == expected.params[name].mu
+    assert parameterize(actual, ADAM) == parameterize(expected, ADAM)

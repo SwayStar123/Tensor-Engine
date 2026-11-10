@@ -55,9 +55,9 @@ class SinkSoftmax(Primitive):
         "sink attention needs the joint per-key attention-mass moments E[(sum_q p_qk)(sum_q' p_q'l)] in "
         "every shared-value and values-gradient term, and the sink logit's own gradient law is not derived")
 
-    def position_count(self, op, inputs, parameter=None):
+    def position_count(self, op, inputs, parameter=None, recorded=None):
         if parameter is None:
-            return super().position_count(op, inputs)
+            return super().position_count(op, inputs, recorded=recorded)
         return parameter - _key_positions(op.inputs[0], op.attrs["keys"])
 
     def axis_links(self, op):

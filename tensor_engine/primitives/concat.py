@@ -73,9 +73,11 @@ class Concat(Gather, Primitive):
         # a positions concat places each part's positions after the previous part's
         return POSITION_WISE if op.attrs["along"] == "features" else PositionMap(gathers=True, changes=True)
 
-    def position_count(self, op, inputs):
+    def position_count(self, op, inputs, recorded=None):
         if op.attrs["along"] == "features":
-            return super().position_count(op, inputs)
+            return super().position_count(op, inputs, recorded=recorded)
+        if recorded is not None:
+            return recorded
         from ..positions import leading
         top = leading(inputs)
         if top is None:

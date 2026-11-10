@@ -143,8 +143,10 @@ class Mix(Primitive):
         # with `keys`, the values at the key positions are read, not just this position's
         return POSITION_WISE if op.attrs.get("keys") is None else PositionMap()
 
-    def position_count(self, op, inputs):
-        return inputs[1] if op.attrs.get("keys") is not None else super().position_count(op, inputs)
+    def position_count(self, op, inputs, recorded=None):
+        if op.attrs.get("keys") is None:
+            return super().position_count(op, inputs, recorded=recorded)
+        return inputs[1] if recorded is None else recorded
 
     def sum_rule(self, op, d):
         """sum_i w_i x_i over the summed dims (`product_sum`; orthogonal terms at init unless provenance finds them

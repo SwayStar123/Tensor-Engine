@@ -188,7 +188,9 @@ class Reshape(Gather, Primitive):
         prefix = layout[:-len(x.dims)] if x.dims else layout
         return (*prefix, *op.output.dims)
 
-    def position_count(self, op, inputs):
+    def position_count(self, op, inputs, recorded=None):
+        if recorded is not None:
+            return recorded
         if "position_index" in op.attrs:
             from ..positions import selected_count
             from .base import contracted_pairs
@@ -206,6 +208,11 @@ class Reshape(Gather, Primitive):
         if "physical_shape" in op.attrs or not op.attrs.get("slice"):
             return inputs[0] + op.inputs[0].size - op.output.size
         return inputs[0]
+
+    def gradient_share(self, op, index, share, inputs, output):
+        if {"position_index", "physical_index"} & set(op.attrs):
+            return share + output - inputs[0]       # each selected position is one input position: the same support
+        return super().gradient_share(op, index, share, inputs, output)
 
     @staticmethod
     def reshape(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, order=None) -> Tensor:

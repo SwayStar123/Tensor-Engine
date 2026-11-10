@@ -43,8 +43,8 @@ class Attend(Primitive):
 
     builders = ("attend",)
 
-    def position_count(self, op, inputs):
-        return inputs[0] - inputs[1]
+    def position_count(self, op, inputs, recorded=None):
+        return inputs[0] - inputs[1] if recorded is None else recorded
 
     def stated(self, op, assumptions=None):
         sizes = self._score_sizes(op)

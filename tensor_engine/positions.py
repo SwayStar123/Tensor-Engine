@@ -79,11 +79,11 @@ def _count(graph, tensor, inputs: list[Mono]) -> Mono:
 
     op = tensor.producer
     layout = tensor.physical_layout
-    if layout is not None and "infer" not in layout:
-        return sum((extent_scale(graph, e) for e in layout), ONE) - tensor.size
+    recorded = None if layout is None or "infer" in layout else \
+        sum((extent_scale(graph, e) for e in layout), ONE) - tensor.size
     if op is None:
-        return graph.seq
-    return of(op).position_count(op, inputs)
+        return graph.seq if recorded is None else recorded
+    return of(op).position_count(op, inputs, recorded=recorded)
 
 
 def parameter_count(graph, op, known=None) -> Mono:
@@ -108,15 +108,13 @@ def upstream_counts(graph, tensors, known=None) -> set[Mono]:
 
 
 def anchor(graph, tensors, declared: Mono, known=None) -> Mono:
-    """The graph-input count a growing P_eff declaration about ``tensors``' data is stated at. With one input count in
-    the whole graph (growing, fixed or incomparable to ``declared``), that count: no other count to relate it to, so a
-    fixed-count graph may declare a longer one's P_eff and P_eff(use) may exceed P_use; keyed on the whole graph, so an
-    unrelated input at another count can turn this into a refusal. Else the one upstream count that can hold
-    ``declared`` (P_eff <= count), refusing when none or several can."""
-    every = {count(graph, x, known) for x in graph.tensors.values() if x.producer is None}
-    if len(every) == 1:
-        return next(iter(every))
+    """The graph-input count a growing P_eff declaration about ``tensors``' data is stated at, from their own upstream
+    inputs: the one count there if only one (no other to relate it to, so fixed-count data may declare a longer one's
+    P_eff and P_eff(use) may exceed P_use), else the one that can hold ``declared`` (P_eff <= count), refusing when
+    none or several can."""
     counts = upstream_counts(graph, tensors, known)
+    if len(counts) == 1:
+        return next(iter(counts))
     holding = {c for c in counts if declared.le(c)}
     names = sorted(x.name for x in tensors)
     if not holding:
@@ -131,7 +129,7 @@ def anchor(graph, tensors, declared: Mono, known=None) -> Mono:
 def transported(declared: Mono, use: Mono, data) -> Mono:
     """A declared P_eff at the inputs' ``data()`` positions read at a use's: equicorrelated positions
     (claims.EQUICORRELATED_SUM, K_eff = min(K, 1 / rho)) merged ``data / use`` at a time keep declared x use / data
-    independent ones, at least min(1, use), and in a graph of several input counts at most ``use`` (there
+    independent ones, at least min(1, use), and over data of several input counts at most ``use`` (there
     ``declared <= data``, `anchor`). Added positions may be copies (no new independent ones) or independent coordinates
     (proportionally more): no primitive records which, so growth refuses; a fixed declaration needs no anchor."""
     floor = mono_min([ONE, use])
@@ -158,35 +156,66 @@ def hard_uses(graph, x, declared: Mono, span: Mono = ONE, known=None) -> Mono:
 
 
 def bind(graph) -> None:
-    """Record each parameter use's count relative to its loss's (``loss_ratio``, `loss_count`: the executed mean loss's
-    per-use factor; none for a use passing no loss gradient, detached or reaching no loss) and its transported P_eff
-    relative to its declared one (``position_ratio``); declarations stay intact."""
+    """Record each parameter use's count relative to its loss's (``loss_ratio``, `loss_fraction`: the executed mean loss's
+    per-use factor; none for a use passing no loss gradient) and its transported P_eff relative to its declared one
+    (``position_ratio``); a use's count is the positions its gradient reaches (`gradient_reach`). Declarations stay
+    intact."""
+    from .primitives import of
     known = {}
-    reaching = [(count(graph, tensor, known), {id(op) for op in graph.upstream_ops((tensor,))})
-                for tensor in graph.loss_inputs]
+    reach = gradient_reach(graph, known)
     for op in graph.ops:
         if op.param is None:
             continue
-        use = parameter_count(graph, op, known)
+        passes = not op.attrs.get("parameter_detached") and \
+            of(op).backward_zero(op, [False] * len(op.inputs), False)[1] is False
+        losses = reach.get(op.output, {}) if passes else {}
+        use = parameter_count(graph, op, known) + loss_fraction(op, losses)
         declared = declared_positions(op, graph.positions)
-        loss = None if op.attrs.get("parameter_detached") else loss_count(op, reaching)
-        if loss is None:
-            op.attrs.pop("loss_ratio", None)
+        if losses:
+            op.attrs["loss_ratio"] = use - next(iter(losses))
         else:
-            op.attrs["loss_ratio"] = use - loss
+            op.attrs.pop("loss_ratio", None)
         op.attrs["position_ratio"] = transported(declared, use,
                                                  lambda: anchor(graph, op.inputs, declared, known)) - declared
 
 
-def loss_count(op, reaching) -> Mono | None:
-    """The position count of the losses the use reaches (None: none). Each loss is the mean over its own positions, so
-    its part of the gradient carries P_use / P_loss; the per-use gradient is the max over the losses, which cannot carry
-    several such ratios: refused."""
-    counts = {loss for loss, upstream in reaching if id(op) in upstream}
-    if len(counts) > 1:
+def gradient_reach(graph, known) -> dict:
+    """Per tensor, per loss count: the share of its positions that loss's gradient reaches (support / count; ONE:
+    every one), back from each loss input through the inputs each primitive sends a gradient to (`backward_zero`), by
+    its `gradient_share`; several consumers' reach is their union, refused without a leading share."""
+    from .primitives import of
+    reach = {}
+    for tensor in graph.loss_inputs:
+        reach.setdefault(tensor, {})[count(graph, tensor, known)] = ONE
+    for op in reversed(graph.ops):
+        losses = reach.get(op.output)
+        if not losses:
+            continue
+        stopped = of(op).backward_zero(op, [False] * len(op.inputs), None if op.param is None else False)[0]
+        inputs = [count(graph, x, known) for x in op.inputs]
+        output = count(graph, op.output, known)
+        for index, x in enumerate(op.inputs):
+            if stopped[index]:
+                continue
+            into = reach.setdefault(x, {})
+            for loss, share in losses.items():
+                share = of(op).gradient_share(op, index, share, inputs, output)
+                union = share if loss not in into else leading([into[loss], share])
+                if union is None:
+                    raise ValueError(f"{x.name}: its consumers pass gradients to shares {into[loss]} and {share} of "
+                                     "its positions, with no leading one")
+                into[loss] = union
+    return reach
+
+
+def loss_fraction(op, losses: dict) -> Mono:
+    """The share of the use's positions its one loss's gradient reaches (ONE: none reached). Each loss is the mean over
+    its own positions, so its part of the gradient carries P_use / P_loss; the per-use gradient is the max over the
+    losses, which cannot carry several such ratios: refused."""
+    if len(losses) > 1:
         raise ValueError(f"{op.output.name}: its gradient reads several losses' means and its loss inputs have counts "
-                         f"{sorted(map(str, counts))}; one per-use gradient cannot carry each one's P_use / P_loss")
-    return next(iter(counts), None)
+                         f"{sorted(map(str, losses))}; one per-use gradient cannot carry each one's P_use / P_loss")
+    return next(iter(losses.values()), ONE)
 
 
 def declared_positions(op, default: Mono) -> Mono:

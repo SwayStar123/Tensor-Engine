@@ -398,16 +398,30 @@ class Primitive:
         count of a tensor with no recorded layout its changes: `validate._lead_entries`). Default: none known."""
         return PositionMap()
 
-    def position_count(self, op: Op, inputs: list[Mono], parameter: Mono | None = None) -> Mono:
-        """Inherit tensor positions; a parameter defaults to the supplied output count before its internal sums."""
+    def position_count(self, op: Op, inputs: list[Mono], parameter: Mono | None = None,
+                       recorded: Mono | None = None) -> Mono:
+        """Inherit tensor positions; a parameter defaults to the supplied output count before its internal sums.
+        ``recorded``: the count the output's executed layout records, which a rule returns once its inputs check."""
         if parameter is not None:
             return parameter
-        if self.position_map(op).changes:
-            raise ValueError(f"{op.output.name}: position-changing map has no verified output position count")
-        if inputs and any(size != inputs[0] for size in inputs[1:]):
+        changes = self.position_map(op).changes
+        if not changes and inputs and any(size != inputs[0] for size in inputs[1:]):
             raise ValueError(f"{op.output.name}: inputs have different position counts {inputs}; a position "
                              "broadcast's backward sum over the extra positions is not carried (docs/todo.md)")
+        if recorded is not None:
+            return recorded
+        if changes:
+            raise ValueError(f"{op.output.name}: position-changing map has no verified output position count")
         return inputs[0] if inputs else ONE
+
+    def gradient_share(self, op: Op, index: int, share: Mono, inputs: list[Mono], output: Mono) -> Mono:
+        """The share of input ``index``'s positions a gradient reaching ``share`` of the output's reaches
+        (`positions.gradient_reach`): all from all (every input position feeds some output position), the same through
+        a position-wise map; else refused."""
+        if share == ONE or self.position_map(op).rows is not None:
+            return share
+        raise ValueError(f"{op.output.name}: a gradient reaching {share} of its positions has no derived share at "
+                         f"input {op.inputs[index].name}'s")
 
     def local_along(self, op: Op, dim: Dim, index: int) -> bool | str | None:
         """Whether input ``index``'s entry at a coordinate of ``dim`` reaches only output entries at the same coordinate

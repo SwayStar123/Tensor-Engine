@@ -87,12 +87,12 @@ class Pool(Primitive):
     def position_map(self, op):
         return PositionMap(changes=True)
 
-    def position_count(self, op, inputs, parameter=None):
+    def position_count(self, op, inputs, parameter=None, recorded=None):
         if parameter is not None:
             return parameter
         if inputs[0] != inputs[1]:
             raise ValueError(f"{op.output.name}: values and logits have different position counts {inputs}")
-        return inputs[0] - op.attrs["block"].size       # T // r blocks, as `output_layout`
+        return inputs[0] - op.attrs["block"].size if recorded is None else recorded     # T // r blocks
 
     def output_layout(self, op):
         # (batch, T, *dims) -> (batch, T // r, *out dims): the position axis floor-divided by the block size
