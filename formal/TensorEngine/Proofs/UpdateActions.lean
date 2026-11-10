@@ -3,6 +3,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.UpdateActions
 import TensorEngine.OpsReal.Elementwise
+import TensorEngine.Proofs.UpdateActions.NewtonSchulzFrobenius
 import TensorEngine.Proofs.UpdateActions.SignGaussian
 import TensorEngine.Proofs.UpdateActions.Witness
 
@@ -21,6 +22,10 @@ theorem bounded_matrix_action_identity_holds : bounded_matrix_action_identity :=
 theorem muon_operator_norm_identity_holds : muon_operator_norm_identity := by
   intro m n steps eps heps g u
   exact Rules.Actions.orthogonalise_opBound steps eps heps g u
+
+theorem muon_frobenius_bound_identity_holds : muon_frobenius_bound_identity := by
+  intro m n steps eps heps g
+  exact Rules.Actions.orthogonalise_frobenius steps eps heps g
 
 theorem adam_direction_bound_identity_holds : adam_direction_bound_identity :=
   ⟨fun b1 b2 ε hb1 hb hb2 hε g t => Rules.Actions.abs_adamDir_le hb1 hb hb2 hε g t,
