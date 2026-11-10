@@ -48,9 +48,9 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
 from ..param_geometry import op_share, routed_share, use_terms
-from ..rulelang import (CAUCHY_SCHWARZ_TENSORWIDE, COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Expr, Flag, If,
-                        Input, Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Times, Under, Var, activation_gain,
-                        claim, present, present_, str_eq)
+from ..rulelang import (CAUCHY_SCHWARZ_TENSORWIDE, COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr,
+                        Cat, Change, Expr, Flag, If, Input, Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Times,
+                        Under, Var, activation_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
 from ..sde import Exposure
 from .base import (ALL, LOCAL, POSITION_WISE, SCALE, Accumulation, Dependence, Primitive, Sums,

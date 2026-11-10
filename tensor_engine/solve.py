@@ -310,9 +310,10 @@ class Derivation(DesiderataReport):
     grad: dict[str, Mono | None]
     # the part of it resting on attained claims and updates only (`_propagate`); a missing tensor has none
     attained_delta: dict[str, Mono | None] = field(default_factory=dict)
-    # a change with an unattained part (beside `attained_delta`): its unattained claims' terms and the rule at each input's
-    # rest, else the whole change (`solve._propagate`); the rest is strictly below the attained part where this is (a
-    # cross term of the two parts is a convex combination of their exponents)
+    # a change with an unattained part (beside `attained_delta`): its unattained claims' terms and the rule at each
+    # input's rest, else the whole change (`solve._propagate`). Not a bound of the rest: it is strictly below the
+    # attained part where the rest is, for change rules monotone in each input change (a cross term's exponent is a
+    # convex combination of the two parts'); a rule reading a rest part negatively is flagged (`_probe_rests`)
     unattained_delta: dict[str, Mono | None] = field(default_factory=dict)
     # for each change in `unattained_delta`, its own part's (attained part, bound on the rest) (`non_lazy_witnesses`)
     own_parts: dict[str, tuple[Scale | None, Scale | None]] = field(default_factory=dict)
@@ -3078,7 +3079,8 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
                 derivation.params[name].eps_gradient = gradient
         _report_balls(graph, derivation)
         # beside `_solve`'s; those read only upper-free are stated where a consumer needs them (`lower_sides`)
-        for name, regimes in backward_regimes(graph, derivation.assumptions, derivation.scales, upper_free=False).items():
+        found = backward_regimes(graph, derivation.assumptions, derivation.scales, upper_free=False)
+        for name, regimes in found.items():
             derivation.param_stated[name] = regimes + derivation.param_stated.get(name, ())
         for name, items in steps.param_stated.items():      # each sliced step rests on its row-block statements
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
@@ -6223,8 +6225,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                 split = (run(), None) if claims_ok else _split_terms(graph, op, run)
                 attained = NO_CHANGE if split is None else {c: mono_max(split[0][c]) for c in CHANNELS}
                 if split is not None and update_ok and (carried or not any(t in partial for t in inputs)):
-                    # the rest: its unattained claims' terms and, a change rule being monotone in each input change,
-                    # the rule at each partial input's rest (each other term carries one); else the whole change
+                    # the rest: its unattained claims' terms and the rule at each partial input's rest (each other
+                    # term carries one, for a rule monotone in each input change: `_probe_rests`); else the whole
                     found = [split[1]] if split[1] is not None else []
                     found += [run({**inputs, t: rests[t]}) for t in inputs if t in partial]
                     rest = {c: _top([x for f in found for x in f[c]]) for c in CHANNELS}

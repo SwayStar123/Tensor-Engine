@@ -24,8 +24,8 @@ from ..capture import averaged
 from ..crossover import BaseCount
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, least
-from ..rulelang import (CAUCHY_SCHWARZ_TENSORWIDE, DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTestedInput, Ref, Str, Sum, Term, Under,
-                        Var, claim, present_, str_eq)
+from ..rulelang import (CAUCHY_SCHWARZ_TENSORWIDE, DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTestedInput,
+                        Ref, Str, Sum, Term, Under, Var, claim, present_, str_eq)
 from ..rulelang import semantics
 from . import linear
 from .base import (PARAM, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, product_sum, rescaled,

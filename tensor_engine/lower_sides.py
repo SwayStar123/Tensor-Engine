@@ -10,7 +10,7 @@ from .provenance import backward_regimes
 from .solve import (Derivation, dominance, gradient_parts, gradient_readers, lower_parts, noise_channels,
                     uncancelled_reads, upstream_params)
 
-ROW_KINDS = ("row",)        # a tight change row (bound O(1)): its rule is stable without the assumption, maximal under it
+ROW_KINDS = ("row",)        # a tight change row (bound O(1)): stable without the assumption, maximal under it
 PHASES = ("delta", "backward", "param_activation")
 
 
