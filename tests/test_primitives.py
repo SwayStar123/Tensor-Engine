@@ -118,6 +118,23 @@ def _parallel_reuse(tied: bool):
     return g
 
 
+def _two_streams():
+    """A first stream's output ``a`` read by a second stream's block: W_a writes W_a a, W_s reads the second stream,
+    both shared by its layers (`Graph.tie_depth`); ``a`` is computed before that stream and carries no use of W_a."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    first = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "first", depth=Mono.of(depth=1))
+    first = g.residual(first, g.linear(g.norm(first, "ln1"), d, "W_1"), "res1")
+    a = g.norm(first, "a")
+    second = g.stream(g.linear(g.input("cond", vocab), d, "embed2"), "second", depth=Mono.of(depth=1))
+    second = g.residual(second, g.linear(a, d, "W_a"), "res_a")
+    second = g.residual(second, g.linear(g.norm(second, "ln2"), d, "W_s"), "res_s")
+    g.loss(g.linear(g.norm(second, "ln_f"), vocab, "head"))
+    g.tie_depth("W_a", "W_s")
+    return g
+
+
 def _block_linears(graph):
     from tensor_engine import roles
     return {op.output.name for b in roles.blocks(graph).values() for op in b.ops if op.kind == "linear"}
@@ -132,6 +149,8 @@ Z_DOT_CASES = {
     "untied": (lambda: M.deep_transformer(), lambda g: set()),
     "parallel_reuse": (lambda: _parallel_reuse(True), lambda g: set()),   # tied, but neither use feeds the other
     "parallel_untied": (lambda: _parallel_reuse(False), lambda g: set()),
+    # W_a reads the first stream, which no layer of its own block writes into; W_s reads its own block's stream
+    "two_streams": (_two_streams, lambda g: {"W_s"}),
     # W_in trained, the layers after it pretrained (not drawn independently of the data)
     "pretrained": (pretrained_mlp, lambda g: {op.output.name for op in g.ops
                                               if op.kind == "linear" and op.param.name != "W_in"}),
