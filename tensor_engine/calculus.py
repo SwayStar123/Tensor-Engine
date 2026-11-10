@@ -366,6 +366,7 @@ class TransformRuleData:
     response_claims: tuple = ()
     response_scope: ResponseScope | None = None
     monotonicity: Monotonicity | None = None     # its step's map's (`Transform.monotonicity`); None: not the transform's
+    projected: bool = False                      # a weight manifold maps the transform's step before it is applied
 
     def __post_init__(self):
         if self.damping is not None:
@@ -3168,9 +3169,9 @@ class Assignment(Optimizer):
         data = super().rule_data_for(param, geometry)
         optimizer, manifold = self._update(param, geometry)
         if manifold is not None and manifold.normalises_after_filter(False):
-            return dataclasses.replace(data, centred_response=False, entrywise=False,
+            return dataclasses.replace(data, centred_response=False, entrywise=False, projected=True,
                                        centring_claims=(), response_claims=(), response_scope=None, monotonicity=None)
-        return data
+        return dataclasses.replace(data, projected=manifold is not None)
 
     def below_damping_degree(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)

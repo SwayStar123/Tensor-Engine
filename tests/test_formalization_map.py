@@ -98,7 +98,7 @@ def test_every_lean_file_has_an_area():
     assert areas["TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Final"] == "LrTransfer"
     assert areas["TensorEngine.Axioms.LrTransferTwoStepCert"] == "LrTransfer"
     # FilterKernels (P47) imports Proofs.Schedules, so the schedule proofs are shared between the two areas
-    assert areas["TensorEngine.Proofs.SchedulesNoise"] == "shared: FilterKernels, Schedules"
+    assert areas["TensorEngine.Proofs.SchedulesNoise"] == "shared: FilterKernels, FrozenRatioRms, Schedules"
     assert areas["TensorEngine.Rules.Model"] == "RuleModel" and areas["TensorEngine.Ops.Norm"] == "Ops"
 
 

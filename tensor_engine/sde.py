@@ -12,7 +12,7 @@ from .assumptions import BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, MOVING_BETA_
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Optimizer,
                        ResponseScope, StepForm, Transform, TransformRuleData, clip_binds, horizon_power,
                        transform_rule_data)
-from .claims import (ADAM_CLOCK_BOUND, SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
+from .claims import (ADAM_CLOCK_BOUND, FROZEN_RATIO_RMS, SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
                      SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .errors import DerivationError
@@ -634,6 +634,22 @@ def _filter_rms(scale: TrainingScale, first_clock: Mono, step_noise: Mono,
     return (None, error) if error else (first + gain, None)
 
 
+def _ratio_rms_proved(data: TransformRuleData, scale: TrainingScale, memory: MemoryClass, betas, eps,
+                      beta1: Mono, beta2: Mono) -> tuple[str, ...]:
+    """`frozen_ratio_rms` where each of its hypotheses is decided here: the executed step is Adam's m / (sqrt v + eps)
+    per entry (`StepForm.ADAM`, entrywise, and no weight manifold mapping it: a wrapped or projected step is excluded) with both moments
+    bias-corrected EMAs of the shipped filter, base eps > 0, one moving clock for both betas (slow memory) from base
+    betas 0 <= b1 < b2 < 1 (then 1 - b1 = h, 1 - b2 = kappa h with kappa < 1 along the clock: M0 <= 2 / (1 - kappa)),
+    and Gaussian innovations. Its remaining premise, 2 max(1/n, 1 - b2) <= 3/128, is the scaling limit the exponent
+    reading is taken in."""
+    adam = (data.transform.step_form is StepForm.ADAM and data.transform.executable and data.bias_corrected
+            and data.second_moment_bias_corrected and data.entrywise and not data.projected)
+    one_clock = memory is MemoryClass.SLOW and beta1 == beta2 and beta2 != Mono()
+    base = betas is not None and 0 <= betas[0] < betas[1] < 1 and eps is not None and eps > 0
+    gaussian = scale.innovations is Innovations.GAUSSIAN
+    return (FROZEN_RATIO_RMS.name,) if adam and one_clock and base and gaussian else ()
+
+
 def _clock_powers(clocks) -> tuple[list[Fraction] | None, str | None]:
     """Each clock's exponent p in (B/D)^p."""
     powers = []
@@ -937,6 +953,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         assumptions.append(BETA_CLOCK_KEPT)
     # eps > 0 for every reading below: at eps = 0 the executed 0/0 (a zero state and gradient) is nan where Lean reads 0
     damped = eps is not None and eps > 0
+    ratio_rms_proved = _ratio_rms_proved(data, scale, memory, betas, eps, beta1, beta2)
     equal_betas = beta1 == beta2 and betas is not None and betas[0] == betas[1]
     if data.second_moment_normalised and second_moves and not (equal_betas and damped):
         # equal betas: S_t = 1 (adam_direction_bound (c)); adam_clock_bound (e): one clock keeps
@@ -1170,7 +1187,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             update = Undetermined(f"step RMS: {error}")
         else:
             if grade.first:
-                assumptions.append(FILTERED_RMS)
+                assumptions.append(replace(FILTERED_RMS, proved=ratio_rms_proved))
+                if ratio_rms_proved and not any(a.name == INNOVATION_MODEL for a in assumptions):
+                    assumptions.append(_gaussian_response_assumption(data, None, betas, ""))
             update = SDE_STEP_RMS.exponent(lr=lr, first_contribution=grade.first * first,
                                            second_contribution=grade.second * b)[0]
         # the noise passes through the same filter gain lr absorbs; an integrated covariance already sums it
