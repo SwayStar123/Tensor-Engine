@@ -2034,3 +2034,20 @@ def test_measure_accepts_an_in_place_value_edit_and_runs_the_edited_rule():
 
     _, rules, _, _ = _measure_with_edit(widen)
     assert rules["W_in"].init_std == Mono.of(width=Fraction(1, 2))
+
+
+def test_declared_entry_floors_hold_on_every_executed_op():
+    """`Primitive.entry_floor`: where the graph derives a floor (`base.entry_floor`), every executed entry meets it (a
+    positive floor: no entry at or below zero), on every conformance case and executed grid graph; the softmax kinds,
+    whose floor the fixed-member spread routing reads (`route.spreads`), among them."""
+    from tests.test_measurable import case_tapes
+    from tensor_engine.primitives.base import NONNEGATIVE, entry_floor
+    floored = set()
+    for _, _, tape in case_tapes():
+        for op, _, _, out in tape:
+            floor = entry_floor(op.output)
+            if floor is None:
+                continue
+            floored.add(op.kind)
+            assert bool((out >= 0).all() if floor == NONNEGATIVE else (out > 0).all()), (op.kind, op.output.name)
+    assert {"softmax", "feature_softmax", "sink_softmax"} <= floored, floored
