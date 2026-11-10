@@ -1,5 +1,5 @@
-"""`assumptions.UNIFORM_HEAD_SCORES` against P43 (pro_answers_compare/P43.md): over H heads of a fixed head dimension d the
-engine's exponents read scores and shares as head averages, which converge, while no bound uniform over heads holds.
+"""`assumptions.HEAD_AVERAGED_SCORES` against P43 (pro_answers_compare/P43.md): over H heads of a fixed head dimension d
+the engine's exponents read scores and shares as head averages, which converge, while no bound uniform over heads holds.
 Executed through the shipped ops (`torch_ops.contract` at the factor d^-1/2, `causal_softmax`, `attend`) on the exact
 init law of the projected queries / keys / values given the tokens (iid N(0, 1) per head and coordinate, independent
 across positions for orthogonal tokens, equal for identical ones)."""
@@ -11,7 +11,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, derive_for, torch_ops
-from tensor_engine.assumptions import UNIFORM_HEAD_SCORES
+from tensor_engine.assumptions import HEAD_AVERAGED_SCORES
 from tensor_engine.model_zoo.models import attention_block
 from tensor_engine.primitives.attend import attend
 from tensor_engine.primitives.softmax import causal_softmax
@@ -38,7 +38,7 @@ def _scores(q, k):
 def test_growing_heads_state_the_head_average_reading():
     """The heads-growing block states the assumption and reads its scores at exponent 0: their head mean square."""
     d = derive_for(attention_block(grow="heads"), ADAM)
-    assert UNIFORM_HEAD_SCORES in d.stated
+    assert HEAD_AVERAGED_SCORES in d.stated
     assert str(d.forward["scores"]) == "1"
 
 

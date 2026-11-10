@@ -829,8 +829,8 @@ ALIGNED_HEAD_CHANGE = Stated(
     "at its initialization scale; this width-limit regime is stated, not inferred from the optimizer, and at finite "
     "horizon can depend on the O(1) step-size constant")
 
-UNIFORM_HEAD_SCORES = Stated(
-    "uniform head scores",
+HEAD_AVERAGED_SCORES = Stated(
+    "head-averaged scores",
     "with a growing retained score axis (heads, positions) at a fixed contracted size d, the exponents read scores, "
     "score changes and head shares as averages along it (mean squares), which converge at a fixed step count (heads, "
     "canonical-rate SGD: shown in P43 via the Tensor Programs master theorem, not formalised). No bound uniform "

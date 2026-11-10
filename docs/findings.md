@@ -6,7 +6,7 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-08)
 
-Over a growing head count at fixed head dimension the exponents read head averages, which converge; maxima over heads grow polylogarithmically and the smallest weight as H^-β, so `uniform head scores` states those, not uniform bounds ([log](findings_log.md#2026-11-10--uniform-head-scores-are-refuted-as-stated-head-averages-converge-maxima-over-heads-grow-polylogarithmically)).
+Over a growing head count at fixed head dimension the exponents read head averages, which converge; maxima over heads grow polylogarithmically and the smallest weight as H^-β, so the assumption, renamed `head-averaged scores`, states those, not uniform bounds ([log](findings_log.md#2026-11-10--uniform-head-scores-are-refuted-as-stated-head-averages-converge-maxima-over-heads-grow-polylogarithmically)).
 
 Measured slopes at small sizes sit off the engine's exponents by more than their seed-set band, gated at offsets recorded on held-out seed sets or as strict expected misses ([findings log](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)). SGD W_r's 0.47 against the engine's 1.0 is not finite-size: a worst-case bound W_r does not attain (embed does).
 

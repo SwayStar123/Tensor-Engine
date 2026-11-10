@@ -358,7 +358,7 @@
 - **Integration train 6 (2026-11-01).** #51, #62–#69 landed together (Lean TP part 2, a.s., universality, transformer under Adam, joint depth ray, rates and min_width, engine soundness, Adam SDE); one rate layer (explicit-constant rates bridge into the rate ideals), keeps_sign decided per transform over train 4's calculus.
 - **Lean statement audit (2026-11-01, task 58).** 27 must-fix / 12 should-fix adjudicated against the code: 9 already
   covered, 3 false positives, 3 moot (#58), the rest fixed. The engine now states the premise behind each upper bound
-  it reads as attained (gradient-free steps, delta-rule write/erasure paths, centred pooled values, uniform head scores,
+  it reads as attained (gradient-free steps, delta-rule write/erasure paths, centred pooled values, head-averaged scores,
   decay equilibrium, first-step coherence ratios). New Lean: Muon / learned-gain α = ½ under HDEPTH on the prop channel,
   nonzero Muon and HDEPTH witnesses, L2 = RMS training, the composed Newton–Schulz divided difference, Lipschitz for
   every routed activation, Adafactor's factored homogeneity; stated product change moments and the moving-beta step
