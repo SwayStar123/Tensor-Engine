@@ -306,6 +306,8 @@ def weight_scales(certificate, derivation, init: bool = True, steps: bool = True
 
     def scale(op):
         result = derivation.params.get(op.param.name)
+        if result is None and op.param.name in derivation.unstepped and op.param.name not in derivation.unreached:
+            return None         # dropped by `solve.unstepped_graph`: zero at init, identically zero gradient
         if result is None:
             return f"{op.param.name}: no derived rule"
         if "parameter_map" in op.attrs:
