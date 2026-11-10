@@ -30,7 +30,8 @@ def by_rung(data):
 @pytest.mark.parametrize("graph, optimizer", MODELS + CAPTURE_MODELS)
 def test_tool_output_is_consistent_with_the_derivation(graph, optimizer):
     d, rules_list = derived(graph, optimizer)
-    _, data = reach.analyse(f"grid:{graph} / {optimizer} / default")
+    _, analysed = reach.analyse(f"grid:{graph} / {optimizer} / default")
+    data = analysed["stated"]
     assert {s.name for s in d.stated} <= data.keys()
     for param, items in d.param_stated.items():
         for s in items:
@@ -52,6 +53,8 @@ def test_tool_output_is_consistent_with_the_derivation(graph, optimizer):
                                   *(s for rules in rules_list for rule in rules.values() for s in rule.assumes))}
     assert data.keys() == stated.keys()
     assert reach.unchecked(data) == sum(1 for s in stated.values() if s.rung is Rung.STATED)
+    dropped = {(param, child.name) for param, pairs in d.deduplicated.items() for child, _ in pairs}
+    assert {(param, name) for name, a in analysed["deduplicated"].items() for param in a["params"]} == dropped
 
 
 def test_models_are_the_grid_and_rank_labels():
@@ -74,7 +77,7 @@ def test_main_writes_json_and_report_for_the_models_it_is_given(monkeypatch, tmp
     dump = json.loads(path.read_text(encoding="utf-8"))
     assert dump.keys() == {f"grid:{label}" for label in LABELS[:2]}
     for model, data in dump.items():
-        assert data == reach.analyse(model)[1]
+        assert data == json.loads(json.dumps(reach.analyse(model)[1]))
     out = capsys.readouterr().out
     assert "corpus: skipped (--golden-only)" in out
     assert all(f"| {model} |" in out for model in dump)
@@ -172,7 +175,7 @@ def test_one_irreducible_assumption_moves_exactly_that_one():
 def test_every_family_reported_is_in_the_inventory():
     for label in LABELS:
         _, data = reach.analyse(f"grid:{label}")
-        assert {a["family"] for a in data.values()} <= set(reach.inventory())
+        assert {a["family"] for a in data["stated"].values()} <= set(reach.inventory())
 
 
 def test_an_instance_matching_no_family_raises():
@@ -190,11 +193,12 @@ def test_prefix_instances_resolve_to_their_longest_family(monkeypatch):
 def test_compare_reports_the_difference_of_two_dumps():
     dumps = [reach.analyse(f"grid:{label}")[1] for label in LABELS[:2]]
     before = {"m": dumps[0], "gone": dumps[1]}
-    after = {"m": {name: dict(a, rung=Rung.PROVED.value) for name, a in dumps[0].items()}, "new": dumps[1]}
+    after = {"m": {"stated": {name: dict(a, rung=Rung.PROVED.value) for name, a in dumps[0]["stated"].items()},
+                   "deduplicated": {}}, "new": dumps[1]}
     text = reach.compare(before, after)
-    assert f"| m | {reach.unchecked(before['m'])} | {reach.unchecked(after['m'])} |" in text
-    assert f"| gone | {reach.unchecked(before['gone'])} | - |" in text
-    assert f"| new | - | {reach.unchecked(after['new'])} |" in text
+    assert f"| m | {reach.unchecked(before['m']['stated'])} | {reach.unchecked(after['m']['stated'])} |" in text
+    assert f"| gone | {reach.unchecked(before['gone']['stated'])} | - |" in text
+    assert f"| new | - | {reach.unchecked(after['new']['stated'])} |" in text
     h0, h1 = reach.headline(before), reach.headline(after)
     assert f"| unchecked | {h0['unchecked']} | {h1['unchecked']} |" in text
     assert h1["unchecked"] < h0["unchecked"]
@@ -209,7 +213,7 @@ def test_capture_premises_are_attributed_to_their_parameters():
     for param, capture in d.capture.items():
         assert capture.stated
         for s in capture.stated:
-            assert param in data[s.name]["params"]
+            assert param in data["stated"][s.name]["params"]
 
 
 def dump_of(*entries):
@@ -217,8 +221,8 @@ def dump_of(*entries):
     name = next(n for n in reach.inventory() if n.endswith(reach.PREFIX_MARK))
     dump = {}
     for model, instance, params in entries:
-        dump.setdefault(model, {})[name.removesuffix(reach.PREFIX_MARK) + instance] = {
-            "rung": Rung.STATED.value, "family": name, "params": params}
+        dump.setdefault(model, {"stated": {}, "deduplicated": {}})["stated"][
+            name.removesuffix(reach.PREFIX_MARK) + instance] = {"rung": Rung.STATED.value, "family": name, "params": params}
     return name, dump
 
 
@@ -240,7 +244,8 @@ def test_every_inventory_family_has_a_row_and_unexercised_ones_are_marked():
 
 
 def test_compare_reports_a_family_removed_from_the_inventory():
-    dump = {"m": {"gone assumption": {"rung": "stated", "family": "gone assumption", "params": ["w"]}}}
-    other = {"m": {}}
+    dump = {"m": {"stated": {"gone assumption": {"rung": "stated", "family": "gone assumption", "params": ["w"]}},
+                  "deduplicated": {}}}
+    other = {"m": {"stated": {}, "deduplicated": {}}}
     out = reach.compare(dump, other)
     assert "| gone assumption (removed from the inventory) | 1 | - |" in out
