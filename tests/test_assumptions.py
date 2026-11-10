@@ -181,7 +181,9 @@ def _findings_entry(title_start):
     (SPREAD_ATTENTION, "2026-11-10 — Spread attention's derivative", SPREAD_THRESHOLD_SCOPE),
     (HEAD_AVERAGED_SCORES, "2026-11-10 — Uniform head scores are refuted", SMALLEST_WEIGHT_REGIMES)])
 def test_p42_p43_results_keep_their_source_scope(stated, entry, scope):
-    """The assumption and its findings entry name each hypothesis and regime of the source result they quote."""
+    """The assumption and its findings entry name each hypothesis and regime of the source result they quote.
+
+    It guards against dropped hypotheses, not wrong values, which the source-anchored lists and the review cover."""
     text = " ".join(stated.statement.split())
     found = _findings_entry(entry)
     assert [s for s in scope if s not in text] == []

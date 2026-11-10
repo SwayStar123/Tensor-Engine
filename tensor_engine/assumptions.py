@@ -879,10 +879,11 @@ SPREAD_ATTENTION = Stated(
 
 KEY_COUNT_SCORE_RATE = Stated(
     "key-count score rate",
-    "a softmax over a growing count whose logits are trained: the lr of the parameters the logits are computed from is "
-    "undetermined along the count in general, since the logits' change depends on the input Gram and the loss, which "
-    "per-op exponents do not see; the derived rate rests on that reading (attention scores: P42, confirmed only for "
-    "equicorrelated tokens under a linear loss)")
+    "a normalisation of exp-logits (softmax, pooling, Sinkhorn, depth read) over a growing count whose logits are "
+    "trained: the lr of the parameters the logits are computed from is undetermined along the count in general, since "
+    "the logits' change depends on the input Gram and the loss, which per-op exponents do not see; the derived rate "
+    "rests on that reading (P42's evidence is attention scores, confirmed only for equicorrelated tokens under a "
+    "linear loss; the other normalisations follow by the same structure)")
 
 ALIGNED_HEAD_CHANGE = Stated(
     "aligned head change",

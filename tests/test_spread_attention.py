@@ -6,8 +6,9 @@
   * `test_score_rate_depends_on_loss_and_gram`: at the derived keys rate, linear and squared losses grow differently.
   * `test_non_attention_softmax_states_the_rate`: a growing-count softmax over per-position logits states it too.
   * `test_rate_needs_trained_logits`: it is stated only where a trained parameter's gradient reaches the logits.
-  * `test_pool_states_the_rate`, `test_feature_softmax_states_the_rate`: so do softmax pooling over a growing block
-    and a feature softmax over growing entries.
+  * `test_pool_states_the_rate`, `test_feature_softmax_states_the_rate`, `test_sink_softmax_states_the_rate_through_its_sink`,
+    `test_depth_read_states_the_rate`, `test_sinkhorn_states_the_rate_over_a_growing_count`: so do pooling over a growing
+    block, a feature softmax, a sink softmax (trained sink only), a depth read and Sinkhorn (not at a fixed count).
   * `test_gaussian_scores_spread_without_c_over_keys`: Gaussian scores keep K_eff ~ keys while keys p_max grows.
   * `test_derivative_needs_noncancellation`: the executed backward's two-sided bound and its counterexamples.
 """
@@ -23,6 +24,7 @@ from experiments.attn_step2 import closed_form
 from tensor_engine import SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.assumptions import KEY_COUNT_SCORE_RATE
 from tensor_engine.model_zoo import models as M
+from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.softmax import softmax
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
@@ -245,3 +247,29 @@ def test_feature_softmax_states_the_rate():
     x = g.linear(g.input("tokens", vocab), d, "embed")
     g.loss(g.linear(g.feature_softmax(g.linear(x, experts, "W_router"), experts, "p"), vocab, "W_out"))
     assert KEY_COUNT_SCORE_RATE in derive_for(g, SGD).stated
+
+
+def test_sink_softmax_states_the_rate_through_its_sink():
+    """Data-only scores: the trained sink logit is the one trained logit, over the growing keys."""
+    g = Graph(seq=Mono.of(seq=1))
+    heads = g.dim("heads", width=1)
+    g.loss(g.sink_softmax(g.input("scores", heads, encoding="dense"), "probs"))
+    assert KEY_COUNT_SCORE_RATE in derive_for(g, SGD).stated
+
+
+def test_depth_read_states_the_rate():
+    """The trained query reads the growing stack: every input is a source of its logits."""
+    assert KEY_COUNT_SCORE_RATE in derive_for(attnres_graph(layers=1), SGD).stated
+
+
+def _sinkhorn_graph(count: dict[str, int]):
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", **count)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    g.loss(g.sinkhorn(g.linear(x, (n, n), "W_res"), n, n, "B"))
+    return g
+
+
+@pytest.mark.parametrize("count, stated", [({"width": 1}, True), ({}, False)])
+def test_sinkhorn_states_the_rate_over_a_growing_count(count, stated):
+    assert (KEY_COUNT_SCORE_RATE in derive_for(_sinkhorn_graph(count), SGD).stated) is stated
