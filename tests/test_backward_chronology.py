@@ -106,14 +106,15 @@ def _alternating() -> Graph:
     return g
 
 
-@pytest.mark.parametrize("terms, limit", [(4, 0.5), (8, 0.25)])
-def test_alternating_uses_cancel_below_the_ordered_lower_end_and_stay_stated(terms, limit):
-    """Ratio of seed means against the limit 2 / terms. The finite-n value is a ratio of Wishart moments up to
-    E tr A^(4 terms) (beyond the k <= 4 `_wishart_moments`), not derived: its O(terms^2 / n) bias is not bounded by the
-    seed SE at these widths (terms = 8, n = 128: 400 seeds give 0.40 against 0.25), so this is a coarse limit check."""
+def test_alternating_uses_cancel_below_the_ordered_lower_end_and_stay_stated():
+    """Out of order the ratio of seed means falls below the ordered lower end 1, and further with more alternations
+    (limit 2 / terms, P39; its finite-n value is not derived, so only the ordering against 1 and between the two
+    lengths is checked, each by SIGMAS standard errors)."""
     for n in WIDTHS:
-        ratio, se = _ratio_of_means([_alternation_terms(n, terms, seed) for seed in range(SEEDS)])
-        assert abs(ratio - limit) <= SIGMAS * se, (n, ratio, se)
+        (short, se_short), (long, se_long) = (
+            _ratio_of_means([_alternation_terms(n, terms, seed) for seed in range(SEEDS)]) for terms in (4, 8))
+        assert short + SIGMAS * se_short < 1, (n, short, se_short)
+        assert long + SIGMAS * math.hypot(se_short, se_long) < short, (n, short, long, se_short, se_long)
     # W's backward products reach E's gradient, so E's coefficients carry the reading
     assert RANDOM_BACKWARD_INDEPENDENCE in derive_for(_alternating(), SGD, INIT).param_stated["E"]
 
