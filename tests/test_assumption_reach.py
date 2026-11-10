@@ -53,7 +53,7 @@ def test_tool_output_is_consistent_with_the_derivation(graph, optimizer):
                                   *(s for rules in rules_list for rule in rules.values() for s in rule.assumes))}
     assert data.keys() == stated.keys()
     assert reach.unchecked(data) == sum(1 for s in stated.values() if s.rung is Rung.STATED)
-    dropped = {(param, child.name) for param, pairs in d.deduplicated.items() for child, _ in pairs}
+    dropped = {(param, record.child.name) for param, records in d.deduplicated.items() for record in records}
     assert {(param, name) for name, a in analysed["deduplicated"].items() for param in a["params"]} == dropped
 
 

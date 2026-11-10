@@ -8,7 +8,8 @@ selecting another branch.
 """
 from __future__ import annotations
 
-from collections.abc import Callable
+import sys
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, fields, replace
 from enum import StrEnum
 from fractions import Fraction
@@ -165,6 +166,22 @@ class Rung(Choice):
     IRREDUCIBLE = "irreducible"     # a fact about the user's data or intent
 
 
+_UNREGISTERED: list[Stated] = []     # entailing assumptions built before the claims registry
+
+
+def register_entailments(claims: Mapping) -> None:
+    """Check the entailments built before ``claims`` (the registry, once complete) existed (`Stated._check_entails`)."""
+    while _UNREGISTERED:
+        _UNREGISTERED.pop()._check_entails(claims)
+
+
+class Deduplicated(NamedTuple):
+    """A stated assumption dropped beside one that provably implies it at the same use (`calculus.deduplicated`)."""
+    child: Stated
+    parent: Stated
+    claim: str
+
+
 @dataclass(frozen=True)
 class Stated:
     """A named assumption a rule makes that is not a modelling choice: fixed, owned by the primitive or transform
@@ -174,11 +191,8 @@ class Stated:
     ``consequence``: claims (`Claim.name`) from which the rule's reading follows given this assumption (as a
     hypothesis, or as the value of a parameter the claim leaves free). ``special_cases``: claims proving the
     assumption itself in a narrower setting their statements name. Neither discharges it;
-    `tools/formalization_map.py` reports both with the flag. ``entails``: (child, claim) pairs, each claim proving
-    that this assumption implies the child (`Claim.entails` declares the pair); `calculus.reduced` drops a child
-    stated beside it at the same use (`deduplicates`); not part of its identity. ``phases``: the readings (init,
-    trained) its statement covers, and its proof where it is proved; not part of its identity (its statement names
-    them). ``rise``: for a finite-size factor the
+    `tools/formalization_map.py` reports both with the flag. ``entails``: (child, claim) pairs, the claim declaring it
+    proves this implies the child (`deduplicates`); not part of its identity. ``rise``: for a finite-size factor the
     rules read at its asymptote 1, its closed form (op, size, uses, degrees) -> the factor (`crossover.Rise`).
     ``rank_one_lift``: the rule it accompanies reads an update flat over min(fan_in, fan_out) directions, so a rank-one
     step (a first step with one use) is larger by that rank's square root (`bounds`); declared on the assumption, not
@@ -198,11 +212,26 @@ class Stated:
     proved: tuple[str, ...] = ()
     check: str = ""
     irreducible: str = ""
-    phases: frozenset[GradientScale] = field(default=frozenset(GradientScale), compare=False, repr=False)
 
     def __post_init__(self):
         if self.irreducible and (self.proved or self.check):
             raise ValueError(f"{self.name}: an irreducible assumption is neither proved nor checked")
+        if self.entails:
+            claims = getattr(sys.modules.get("tensor_engine.claims"), "CLAIMS", None)
+            if claims is None:      # built while the claims load: `register_entailments` checks it
+                _UNREGISTERED.append(self)
+            else:
+                self._check_entails(claims)
+
+    def _check_entails(self, claims: Mapping) -> None:
+        """Each entailment names a claim declaring the pair, and the claims proving this are registered."""
+        for child, name in self.entails:
+            if name not in claims or (self.name, child.name) not in claims[name].entails:
+                raise ValueError(f"{self.name}: entailment of {child.name!r} names {name!r}, not a registered claim "
+                                 "declaring that it proves the pair")
+        for name in self.proved:
+            if name not in claims or self.name not in claims[name].discharges:
+                raise ValueError(f"{self.name}: proved names {name!r}, not a registered claim discharging it")
 
     def _validate_evidence(self) -> None:
         from . import validate
@@ -215,19 +244,21 @@ class Stated:
         if self.check and self.name not in getattr(getattr(validate, self.check, None), "checks", ()):
             raise ValueError(f"{self.name}: check {self.check!r} is not a validate function that checks this "
                              "assumption")
-        for child, name in self.entails:
-            if name not in CLAIMS or (self.name, child.name) not in CLAIMS[name].entails:
-                raise ValueError(f"{self.name}: entailment of {child.name!r} names {name!r}, not a registered claim "
-                                 "declaring that it proves the pair")
+
+    def entailment(self, child: Stated) -> str | None:
+        """The claim proving this implies ``child`` (`entails`); None: none does."""
+        return next((name for entailed, name in self.entails if entailed == child), None)
 
     def deduplicates(self, child: Stated) -> bool:
-        """Whether ``child``, stated beside this at the same use, is implied: a proved entailment, at every phase the
-        child covers (a parent proved or stated at init only leaves a trained child stated) unless this one's proof
-        also proves the child."""
+        """Whether ``child``, stated beside this at one use, need not be: this provably implies it and is itself stated
+        there (rung STATED), or is proved by claims that also discharge the child (else the child would be orphaned:
+        reported nowhere)."""
         from .claims import CLAIMS
-        self._validate_evidence()
-        return any(entailed == child for entailed, _ in self.entails) and (
-            child.phases <= self.phases or any(child.name in CLAIMS[name].discharges for name in self.proved))
+        if self.entailment(child) is None:
+            return False
+        if self.proved:
+            return any(child.name in CLAIMS[name].discharges for name in self.proved)
+        return not (self.check or self.irreducible)
 
     @property
     def rung(self) -> Rung:
@@ -715,11 +746,12 @@ ATTAINED_STEP_MAGNITUDE = Stated(
     "A damped or gradient-free (sign, normalised) update's derived change reads its step bound as attained: writing "
     "the update over its normalisation basis (entries, a column's or row's norm, eigen- or singular-vector pairs "
     "q p^T), on elements carrying a fixed share of the input energy they act on (x_j^2 for an entry or column j, "
-    "(p.x)^2 for a pair; uniform where only the update's norm is used, as in a graft), the damped quantity is not "
-    "below its damping and the numerator keeps a fixed share of it (a coefficient-level `momentum numerator "
-    "noncancellation`); a sign or normalised argument is not below a fixed share of its scale (no cancellation to "
-    "zero). A normalised step (sphere, update RMS) has an exact total size but needs the same share. Otherwise the "
-    "derived change is an upper bound only (`docs/research/gain_cotangent_nondegeneracy.md`). At step one (G_ij = "
+    "(p.x)^2 for a pair; uniform where only the update's norm is used, as in a graft), the damped quantity is nonzero "
+    "(an attained step is Theta(its bound) > 0) and not below a fixed share of its damping, and the numerator keeps a "
+    "fixed share of it (a coefficient-level `momentum numerator noncancellation`); a sign or normalised argument is "
+    "not below a fixed share of its scale (no cancellation to zero). A normalised step (sphere, update RMS) has an "
+    "exact total size but needs the same share. Otherwise the derived change is an upper bound only "
+    "(`docs/research/gain_cotangent_nondegeneracy.md`). At step one (G_ij = "
     "u_i.v_j over the uses, A = E u u^T, B_x = E x^2 v v^T) the width-limit entry share 1 - F(0) is positive exactly "
     "when tr(A B_x) > 0 (given rms(G) -> s > 0, E x^2 > 0 and converging moments; uniform over small thresholds in "
     "probability, not almost surely): only its finite form is formalised (`entry_attainment_criterion`), whose "

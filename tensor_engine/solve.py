@@ -77,9 +77,9 @@ from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, conc
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
                           GROWN_MAP_NEAR_IDENTITY, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, STATED_DESIDERATA,
                           TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Coherence,
-                          ExactRank, GradientScale, Propagation, Stated, Structure, attained_change_uncancelled,
-                          attained_divisors, entry_name, held, name_fields, one_sided_gradient_coefficients,
-                          previous_solve_fixed_point, readout_coherence, with_held)
+                          Deduplicated, ExactRank, GradientScale, Propagation, Stated, Structure,
+                          attained_change_uncancelled, attained_divisors, entry_name, held, name_fields,
+                          one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
                         freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping,
@@ -341,8 +341,8 @@ class Derivation(DesiderataReport):
     param_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
     # input-capture certificates of the parameters whose transform states the capture lr contract (`capture`)
     capture: dict = field(default_factory=dict)
-    # per parameter, (child, parent): a stated assumption dropped beside one implying it (`calculus.deduplicated`)
-    deduplicated: dict[str, tuple[tuple[Stated, Stated], ...]] = field(default_factory=dict)
+    # per parameter, the stated assumptions dropped beside one implying them (`calculus.deduplicated`)
+    deduplicated: dict[str, tuple[Deduplicated, ...]] = field(default_factory=dict)
     pretraining: dict = field(default_factory=dict)        # pretrained parameters' (sigma, grown), `_pretraining`
     # fresh-per-step mask noise per tensor (the max over the noise channels; None: no noise reaches it); empty for a
     # graph without a noise source
@@ -2551,16 +2551,16 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
 
 
 def _deduplicate(d: Derivation, by_param: dict[str, tuple[Stated, ...]]) -> None:
-    """Drop, per parameter, what another of its stated assumptions or capture premises implies (`calculus.reduced`),
-    recording each drop in `Derivation.deduplicated`."""
+    """Drop, per parameter, what another of its stated assumptions or capture premises implies
+    (`calculus.deduplicated`), recording each drop in `Derivation.deduplicated`."""
     from .calculus import deduplicated
     for name, stated in by_param.items():
         capture = d.capture.get(name)
-        pairs = deduplicated(stated + (capture.stated if capture is not None else ()))
-        if not pairs:
+        records = deduplicated(stated + (capture.stated if capture is not None else ()))
+        if not records:
             continue
-        d.deduplicated[name] = pairs
-        dropped = {child for child, _ in pairs}
+        d.deduplicated[name] = records
+        dropped = {record.child for record in records}
         by_param[name] = tuple(s for s in stated if s not in dropped)
         if capture is not None:
             d.capture[name] = replace(capture, deduplicated=tuple(s for s in capture.stated if s in dropped))

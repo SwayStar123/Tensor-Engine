@@ -108,7 +108,7 @@ class Capture:
     persistence: Obligation
     depth: Obligation | None          # None: not in a block repeated along a growing depth
     law_stated: tuple[Stated, ...] = ()
-    deduplicated: tuple[Stated, ...] = ()     # premises a parameter's stated assumption implies (`calculus.reduced`)
+    deduplicated: tuple[Stated, ...] = ()     # premises dropped beside a parent (`Derivation.deduplicated`)
 
     @property
     def obligations(self) -> tuple[tuple[str, Obligation], ...]:
