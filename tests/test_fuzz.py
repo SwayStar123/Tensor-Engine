@@ -76,7 +76,7 @@ def check_records(records, seeds, optimizers, only_axes=None):
                 assert s.reason is not None or s.name in r["op_kinds"]
         if "width" in r["axes"]:
             assert sorted(t["optimizer"] for t in r["tp"]) == sorted(derived)
-            assert all(t["status"] in {"ran", "timed_out", "not_applicable", "rejected", "crashed"} for t in r["tp"])
+            assert all(t["status"] in {"ran", "timed_out", "worker_lost", "not_applicable", "rejected", "crashed"} for t in r["tp"])
 
 
 def test_sweep_accounts_for_every_recipe(swept):

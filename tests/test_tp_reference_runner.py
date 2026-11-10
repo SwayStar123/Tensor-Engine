@@ -1,5 +1,6 @@
 """`experiments.tp_reference`'s summary: real rows grouped by (quantity, op kind, verdict family), open rows one by
 one, out-of-reach entries and failed runs by reason family, row kinds per (source, optimizer)."""
+import json
 import math
 import multiprocessing
 import os
@@ -13,8 +14,8 @@ import torch
 
 from experiments import tp_reference as runner
 from experiments.fuzz.graphs import random_recipe
-from experiments.fuzz.run import _map, _Overtime, _timed_call, read_lines
-from experiments.tp_reference import generic_bases, shrink_tasks, summary, verdict_family
+from experiments.fuzz.run import RETRIED, Undecided, WorkerLost, _map, _Overtime, _timed_call, read_lines, timed_record
+from experiments.tp_reference import generic_bases, shrink_tasks, still_real, summary, verdict_family
 from tensor_engine import ADAM, SGD, Graph, Mono
 from tensor_engine.primitives import of
 from tensor_engine.torch_ops import ENCODINGS
@@ -209,26 +210,44 @@ def test_generic_bases_cancel_shared_dims_with_multiplicity():
     _assert_executed_regroups(g, base)
 
 
+class _Unpicklable(Exception):
+    def __reduce__(self):
+        raise TypeError("cannot cross the pipe")
+
+
 def _synthetic_worker(mode, marker=None):
     if marker is not None:
         Path(marker).write_text(str(os.getpid()))
     if mode == "hang":
         time.sleep(120)  # native wait: the parent must terminate it
-    if mode == "raise":
+    if mode == "refuse":
         raise ValueError("synthetic failure")
+    if mode == "crash":
+        raise RuntimeError("synthetic crash")
+    if mode == "unpicklable":
+        raise _Unpicklable("synthetic")
     if mode == "exit":
         os._exit(7)
     return {"status": "ran", "value": mode}
 
 
-def _nested_timed_worker(mode):
+@pytest.fixture(scope="module")
+def hang_seconds():
+    """A deadline that outlasts the worker's startup on this machine now (three times a measured clean run)."""
+    start = time.monotonic()
+    _timed_call(_synthetic_worker, ("startup",), 120)
+    return max(5.0, 3 * (time.monotonic() - start))
+
+
+def _nested_timed_worker(args):
+    mode, seconds, marker = args
     try:
-        return _timed_call(_synthetic_worker, (mode,), 0.01 if mode == "hang" else 60)
+        return _timed_call(_synthetic_worker, (mode, marker), seconds)
     except _Overtime:
         return {"status": "timed_out"}
 
 
-def test_deadline_terminates_only_its_native_worker_and_allows_retry(tmp_path):
+def test_deadline_terminates_only_its_native_worker_and_allows_retry(tmp_path, hang_seconds):
     unrelated = multiprocessing.get_context("spawn").Process(target=time.sleep, args=(120,))
     unrelated.start()
     try:
@@ -236,9 +255,9 @@ def test_deadline_terminates_only_its_native_worker_and_allows_retry(tmp_path):
         marker = tmp_path / "started"
         start = time.monotonic()
         with pytest.raises(_Overtime):
-            _timed_call(_synthetic_worker, ("hang", marker), 30)
+            _timed_call(_synthetic_worker, ("hang", marker), hang_seconds)
         assert marker.exists(), "the native wait must actually start before the deadline"
-        assert time.monotonic() - start < 40
+        assert time.monotonic() - start < hang_seconds + 10
         assert unrelated.is_alive()
         assert {child.pid for child in multiprocessing.active_children()} == before
     finally:
@@ -249,39 +268,62 @@ def test_deadline_terminates_only_its_native_worker_and_allows_retry(tmp_path):
 
 
 @pytest.mark.parametrize("workers", [1, 2])
-def test_timed_tasks_work_inside_sweep_workers_and_recover(workers):
-    results = list(_map(_nested_timed_worker, ["hang", "first", "second"], workers))
+def test_timed_tasks_work_inside_sweep_workers_and_recover(workers, tmp_path, hang_seconds):
+    marker = tmp_path / "started"
+    items = [("hang", hang_seconds, marker), ("first", 60, None), ("second", 60, None)]
+    results = list(_map(_nested_timed_worker, items, workers))
     assert sorted(results, key=lambda r: r.get("value", "")) == [
         {"status": "timed_out"}, {"status": "ran", "value": "first"}, {"status": "ran", "value": "second"}]
+    assert marker.exists(), "the nested worker's native wait must start before its deadline"
 
 
-@pytest.mark.parametrize("mode, message", [("raise", "ValueError: synthetic failure"), ("exit", "code 7")])
-def test_timed_task_reports_worker_failures(mode, message):
-    with pytest.raises(RuntimeError, match=message):
-        _timed_call(_synthetic_worker, (mode,), 60)
+def test_timed_task_carries_the_workers_exception_and_loss():
+    with pytest.raises(ValueError, match="synthetic failure") as raised:
+        _timed_call(_synthetic_worker, ("refuse",), 60)
+    assert "in the timed worker" in "".join(raised.value.__notes__)
+    with pytest.raises(WorkerLost, match="code 7"):
+        _timed_call(_synthetic_worker, ("exit",), 60)
+    with pytest.raises(RuntimeError, match="unpicklable _Unpicklable: synthetic"):
+        _timed_call(_synthetic_worker, ("unpicklable",), 60)
+
+
+@pytest.mark.parametrize("mode, status, message", [
+    ("refuse", "rejected", "ValueError: synthetic failure"), ("crash", "crashed", "RuntimeError: synthetic crash"),
+    ("exit", "worker_lost", None), ("retry", "ran", None)])
+def test_timed_record_classifies_by_the_exception_type(mode, status, message):
+    record = timed_record(_synthetic_worker, (mode,), 60)
+    assert record["status"] == status
+    if message:
+        assert record["message"] == message
+
+
+def test_timed_record_reports_a_deadline_as_timed_out():
+    record = timed_record(_synthetic_worker, ("hang",), 0.01)
+    assert record["status"] == "timed_out" and "0.01 s deadline" in record["reason"]
 
 
 def _synthetic_task(task):
     source, name, optimizer, settings, seconds, identity, limit_regime = task
     marker = Path(settings["attempt_dir"]) / "attempted"
     mode = "retry" if marker.exists() else "hang"
+    result = _nested_timed_worker((mode, settings["hang_seconds"], Path(settings["attempt_dir"]) / "started"))
     marker.touch()
-    result = _nested_timed_worker(mode)
     return {"source": source, "graph": name, "optimizer": optimizer.name, "settings": settings,
             "run_id": identity, **result,
             "rows": [_row("forward", "h", "real", "TP smaller")] if result["status"] == "ran" else []}
 
 
-def test_sweep_retries_a_real_child_timeout(tmp_path, monkeypatch):
+def test_sweep_retries_a_real_child_timeout(tmp_path, monkeypatch, hang_seconds):
     monkeypatch.setattr(runner, "OPTIMIZERS", (ADAM,))
     monkeypatch.setattr(runner, "tasks", lambda sources, seeds: [("fuzz", "1")])
     monkeypatch.setattr(runner, "code_identity", lambda: "synthetic-code")
     monkeypatch.setattr(runner, "run_task", _synthetic_task)
-    settings = {"attempt_dir": str(tmp_path)}
+    settings = {"attempt_dir": str(tmp_path), "hang_seconds": hang_seconds}
     for _ in range(3):
         runner.sweep(tmp_path, ["fuzz"], [1], settings, 60, 2)
     records = read_lines(tmp_path / runner.RECORDS)
     assert [r["status"] for r in records] == ["timed_out", "ran"]
+    assert (tmp_path / "started").exists(), "the first attempt's native wait must start before its deadline"
     assert dict(summary(records)["kinds"]) == {("fuzz", "adam", "real"): 1}
 
 
@@ -317,48 +359,123 @@ def test_sweep_retries_unsuccessful_optimizers_without_repeating_successes(tmp_p
     assert [task[2].name for task in submitted[5:]] == ["sgd", "adam"]
 
 
-def test_sweep_records_every_skipped_task_with_its_reason(tmp_path, monkeypatch):
-    monkeypatch.setattr(runner, "OPTIMIZERS", (SGD, ADAM))
-    monkeypatch.setattr(runner, "tasks", lambda sources, seeds: [("fuzz", "1"), ("fuzz", "2")])
-    monkeypatch.setattr(runner, "code_identity", lambda: "code")
+def _submitting(monkeypatch, status):
+    """Replace the sweep's workers by ones answering ``status`` and listing what was submitted."""
     submitted = []
 
     def fake_map(fn, tasks, workers):
-        submitted.extend((task[1], task[2].name) for task in tasks)
-        return iter(())
+        for task in tasks:
+            submitted.append((task[1], task[2].name))
+            source, name, optimizer, settings, seconds, identity, limit_regime = task
+            yield {"source": source, "graph": name, "optimizer": optimizer.name, "settings": settings,
+                   "run_id": identity, "status": status, "rows": []}
 
     monkeypatch.setattr(runner, "_map", fake_map)
-    runner.sweep(tmp_path, ["fuzz"], [1, 2], {"steps": 1}, 10, 1, skip=frozenset({"fuzz/2"}))
+    return submitted
+
+
+@pytest.mark.parametrize("status", ["out_of_reach", "rejected", "crashed", "ran"])
+def test_sweep_does_not_repeat_a_final_outcome_under_the_same_identity(tmp_path, monkeypatch, status):
+    monkeypatch.setattr(runner, "OPTIMIZERS", (ADAM,))
+    monkeypatch.setattr(runner, "tasks", lambda sources, seeds: [("fuzz", "1")])
+    monkeypatch.setattr(runner, "code_identity", lambda: "code")
+    submitted = _submitting(monkeypatch, status)
+    for _ in range(3):
+        runner.sweep(tmp_path, ["fuzz"], [1], {"steps": 1}, 10, 1)
+    assert submitted == [("1", "adam")]
+    assert [r["status"] for r in read_lines(tmp_path / runner.RECORDS)] == [status]
+    runner.sweep(tmp_path, ["fuzz"], [1], {"steps": 2}, 10, 1)
+    assert submitted == [("1", "adam")] * 2
+
+
+@pytest.mark.parametrize("status", RETRIED)
+def test_sweep_repeats_a_cut_short_attempt_even_with_a_longer_deadline(tmp_path, monkeypatch, status):
+    monkeypatch.setattr(runner, "OPTIMIZERS", (ADAM,))
+    monkeypatch.setattr(runner, "tasks", lambda sources, seeds: [("fuzz", "1")])
+    monkeypatch.setattr(runner, "code_identity", lambda: "code")
+    submitted = _submitting(monkeypatch, status)
+    runner.sweep(tmp_path, ["fuzz"], [1], {"steps": 1}, 10, 1)
+    runner.sweep(tmp_path, ["fuzz"], [1], {"steps": 1}, 20, 1)
+    assert submitted == [("1", "adam")] * 2
+
+
+def test_sweep_records_a_skipped_task_once_and_runs_it_when_no_longer_named(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "OPTIMIZERS", (SGD, ADAM))
+    monkeypatch.setattr(runner, "tasks", lambda sources, seeds: [("fuzz", "1"), ("fuzz", "2")])
+    monkeypatch.setattr(runner, "code_identity", lambda: "code")
+    submitted = _submitting(monkeypatch, "ran")
+    skip = frozenset({"fuzz/2"})
+    for _ in range(2):
+        runner.sweep(tmp_path, ["fuzz"], [1, 2], {"steps": 1}, 10, 1, skip=skip)
     records = read_lines(tmp_path / runner.RECORDS)
     assert submitted == [("1", "sgd"), ("1", "adam")]
-    assert [(r["graph"], r["optimizer"], r["status"], r["reason"]) for r in records] == [
-        ("2", "sgd", "skipped", "named in --skip"), ("2", "adam", "skipped", "named in --skip")]
-    assert dict(summary(records)["status"]) == {("fuzz", "sgd", "skipped"): 1, ("fuzz", "adam", "skipped"): 1}
+    skipped = [(r["graph"], r["optimizer"], r["status"], r["reason"]) for r in records if r["status"] == "skipped"]
+    assert skipped == [("2", "sgd", "skipped", "named in --skip"), ("2", "adam", "skipped", "named in --skip")]
+    assert len(records) == 4
+    assert dict(summary(records)["status"]) == {("fuzz", "sgd", "skipped"): 1, ("fuzz", "adam", "skipped"): 1,
+                                                ("fuzz", "sgd", "ran"): 1, ("fuzz", "adam", "ran"): 1}
+    runner.sweep(tmp_path, ["fuzz"], [1, 2], {"steps": 1}, 10, 1)
+    assert submitted[2:] == [("2", "sgd"), ("2", "adam")]
 
 
-def test_run_identity_includes_optimizer_settings_and_deadline():
+def test_run_identity_includes_optimizer_and_settings_but_not_the_deadline():
     from tensor_engine.calculus import Chain, Elementwise
     settings = {"steps": 1, "sample": 16}
-    identity = runner.run_identity("code", settings, 10, ADAM)
-    assert identity == runner.run_identity("code", dict(reversed(list(settings.items()))), 10, ADAM)
-    assert identity != runner.run_identity("code", settings, 20, ADAM)
-    assert identity != runner.run_identity("code", settings, 10, Chain(Elementwise(power=2), "adam"))
+    identity = runner.run_identity("code", settings, ADAM)
+    assert identity == runner.run_identity("code", dict(reversed(list(settings.items()))), ADAM)
+    assert identity != runner.run_identity("code", {**settings, "steps": 2}, ADAM)
+    assert identity != runner.run_identity("code", settings, Chain(Elementwise(power=2), "adam"))
+    assert identity != runner.run_identity("other", settings, ADAM)
 
 
-def test_code_identity_tracks_source_contents_and_fixture_data(tmp_path, monkeypatch):
-    script = tmp_path / "experiments" / "tp_reference.py"
-    script.parent.mkdir()
-    script.write_text("# runner\n")
-    (tmp_path / "pyproject.toml").write_text("# dependencies\n")
-    fixture = script.parent / "fixture.json"
-    fixture.write_text("[]")
-    monkeypatch.setattr(runner, "__file__", str(script))
+def test_code_identity_tracks_what_determines_a_result_only(tmp_path, monkeypatch):
+    files = {"experiments/tp_reference.py": "# runner\n", "tests/tp_models.py": "# fixtures\n", "pyproject.toml": "# deps\n",
+             "tensor_engine/core.py": "# engine\n", "tensor_engine/data.json": "[]",
+             "tests/test_other.py": "# a test\n", "tools/other.py": "# a tool\n", "experiments/other.py": "# unrelated\n"}
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(text)
+    monkeypatch.setattr(runner, "__file__", str(tmp_path / "experiments" / "tp_reference.py"))
+    monkeypatch.setattr(runner, "SOURCES_HASHED", ("experiments/tp_reference.py", "tests/tp_models.py", "pyproject.toml"))
     original = runner.code_identity()
-    script.write_text("# changed runner\n")
-    changed = runner.code_identity()
-    assert changed != original
-    fixture.write_text("[1]")
-    assert runner.code_identity() != changed
+    for unrelated in ("tests/test_other.py", "tools/other.py", "experiments/other.py"):
+        (tmp_path / unrelated).write_text("# edited\n")
+        assert runner.code_identity() == original, unrelated
+    for relevant in ("tensor_engine/core.py", "tensor_engine/data.json", "experiments/tp_reference.py",
+                     "tests/tp_models.py", "pyproject.toml"):
+        before = runner.code_identity()
+        (tmp_path / relevant).write_text("# edited\n")
+        assert runner.code_identity() != before, relevant
+
+
+@pytest.mark.parametrize("status", RETRIED + ("crashed",))
+def test_still_real_is_undecided_when_the_run_did_not_complete(monkeypatch, status):
+    monkeypatch.setattr(runner, "timed_record", lambda fn, args, seconds: {"status": status, "reason": "why"})
+    recipe = random_recipe(random.Random(30))
+    with pytest.raises(Undecided, match=status):
+        still_real(("forward", "act", "TP smaller"), ADAM, {}, 10)(recipe)
+
+
+@pytest.mark.parametrize("record, expected", [
+    ({"status": "ran", "rows": [_row("forward", "h", "real", "TP smaller; detail")]}, True),
+    ({"status": "ran", "rows": [_row("forward", "h", "agree", "agree")]}, False),
+    ({"status": "out_of_reach", "rows": []}, False),
+    ({"status": "rejected", "message": "ValueError: no"}, False)])
+def test_still_real_decides_from_a_completed_comparison(monkeypatch, record, expected):
+    monkeypatch.setattr(runner, "timed_record", lambda fn, args, seconds: record)
+    recipe = random_recipe(random.Random(30))
+    assert still_real(("forward", "act", "TP smaller"), ADAM, {}, 10)(recipe) is expected
+
+
+def test_a_shrink_stops_undecided_and_is_retried(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "timed_record", lambda fn, args, seconds: {"status": "timed_out", "reason": "slow"})
+    (tmp_path / runner.RECORDS).write_text(json.dumps(
+        {"source": "fuzz", "graph": "30", "optimizer": "adam", "status": "ran",
+         "rows": [_row("forward", "h", "real", "TP smaller")]}) + "\n")
+    runner.shrink(tmp_path, 5, 10, 1)
+    runner.shrink(tmp_path, 5, 10, 1)
+    shrinks = read_lines(tmp_path / runner.SHRINKS)
+    assert [(s["status"], s["message"]) for s in shrinks] == [("undecided", "timed_out: slow")] * 2
 
 
 def test_summary_does_not_count_duplicate_successful_rows():

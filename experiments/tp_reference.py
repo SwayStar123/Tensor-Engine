@@ -1,8 +1,9 @@
 """The Tensor Programs limit as the reference (`limit_reference`) over the zoo, the community corpus and the fuzzer's
 random graphs, under SGD and Adam (the default `derive_for` derivation) and Muon (`derive_in_limit_regime`).
 
-One JSON line per attempt in ``records.jsonl`` under ``--out``. Successful runs resume by code, settings and optimizer;
-unsuccessful runs are retried. Summaries use one observation per run identity.
+One JSON line per attempt in ``records.jsonl`` under ``--out``. A resume repeats only the attempts a deadline or a lost
+worker cut short (`fuzz.run.RETRIED`): every other outcome is final for its code, settings and optimizer. Summaries use
+one observation per run identity.
 
     python -m experiments.tp_reference run --out results/tp_reference --workers 2
     python -m experiments.tp_reference summarize --out results/tp_reference
@@ -32,7 +33,7 @@ from tensor_engine.tp.compare import OPEN_KINDS
 from tensor_engine.tp.reference import POSITIONS
 
 from .fuzz.graphs import build, measure_kwargs, random_recipe, refusal_family
-from .fuzz.run import _map, _Overtime, _timed_call, failure_record, op_kinds, read_lines
+from .fuzz.run import RETRIED, Undecided, _map, failure_record, op_kinds, read_lines, timed_record
 from .regroup_bases import solve_bases
 from .tp_engine_check import GRAPHS, base_lr
 
@@ -116,16 +117,6 @@ def graph_of(source: str, name: str):
     return build(recipe), mk["base"], mk["base_depth"]
 
 
-def entry(graph, base: dict, base_depth: dict, optimizer, settings: dict, seconds: int) -> dict:
-    """One limit run in a disposable worker; a deadline is an execution outcome."""
-    try:
-        return _timed_call(_entry, (graph, base, base_depth, optimizer, settings, optimizer is MUON), seconds)
-    except _Overtime as e:
-        return {"status": "timed_out", "reason": str(e)}
-    except Exception as e:
-        return failure_record(e)
-
-
 def _entry(graph, base: dict, base_depth: dict, optimizer, settings: dict, limit_regime: bool) -> dict:
     times, kinds = {}, op_kinds(graph)
     try:
@@ -161,13 +152,7 @@ def _graph_entry(source, name, optimizer, settings, limit_regime):
 def run_task(task) -> dict:
     source, name, optimizer, settings, seconds, identity, limit_regime = task
     head = {"source": source, "graph": name, "optimizer": optimizer.name, "settings": settings, "run_id": identity}
-    try:
-        result = _timed_call(_graph_entry, (source, name, optimizer, settings, limit_regime), seconds)
-    except _Overtime as e:
-        result = {"status": "timed_out", "reason": str(e)}
-    except Exception as e:
-        result = failure_record(e)
-    return {**head, **result}
+    return {**head, **timed_record(_graph_entry, (source, name, optimizer, settings, limit_regime), seconds)}
 
 
 def tasks(sources, seeds) -> list[tuple[str, str]]:
@@ -181,19 +166,26 @@ def tasks(sources, seeds) -> list[tuple[str, str]]:
     return out
 
 
+# what determines a run's result: the engine, the sweep's modules, and the zoo's and corpus's graph definitions
+SOURCES_HASHED = ("experiments/tp_reference.py", "experiments/regroup_bases.py", "experiments/tp_engine_check.py",
+                  "experiments/fuzz/graphs.py", "experiments/fuzz/run.py", "experiments/fuzz/shrink.py",
+                  "experiments/fuzz/gate.py", "tools/desiderata_scan.py", "tests/tp_models.py",
+                  "tests/test_community_model_corpus.py", "pyproject.toml")
+
+
 def code_identity() -> str:
-    """Hash source contents, including uncommitted changes and the fixture builders."""
+    """Hash the contents (uncommitted changes included) of the engine and of `SOURCES_HASHED`."""
     root, digest = Path(__file__).resolve().parents[1], hashlib.sha256()
-    for directory in ("tensor_engine", "experiments", "tests", "tools"):
-        paths = (p for p in (root / directory).rglob("*") if p.is_file() and p.suffix in (".py", ".json", ".toml"))
-        for path in sorted(paths):
-            digest.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
-    digest.update((root / "pyproject.toml").read_bytes())
+    engine = (p for p in (root / "tensor_engine").rglob("*") if p.is_file() and p.suffix in (".py", ".json"))
+    for path in sorted(engine, key=lambda p: p.relative_to(root).as_posix()):
+        digest.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+    for name in SOURCES_HASHED:
+        digest.update(name.encode() + b"\0" + (root / name).read_bytes() + b"\0")
     return digest.hexdigest()
 
 
-def run_identity(code: str, settings: dict, seconds: float, optimizer) -> str:
-    config = {"code": code, "settings": settings, "seconds": seconds,
+def run_identity(code: str, settings: dict, optimizer) -> str:
+    config = {"code": code, "settings": settings,
               "optimizer": (type(optimizer).__module__, type(optimizer).__qualname__, repr(vars(optimizer)))}
     return hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
 
@@ -216,20 +208,23 @@ def observations(records: list[dict]) -> list[dict]:
 
 
 def sweep(out: Path, sources, seeds, settings: dict, seconds: int, workers: int, skip=frozenset()) -> None:
-    """Retry unsuccessful optimizer tasks; preserve successes under the same code and settings."""
+    """Run what has no final record under this code, settings and optimizer (a skip is final only while named)."""
     out.mkdir(parents=True, exist_ok=True)
     path = out / RECORDS
-    done = {record_key(r) for r in read_lines(path) if r["status"] == "ran"}
+    records = read_lines(path)
+    final = {record_key(r) for r in records if r["status"] not in (*RETRIED, "skipped")}
+    skipped = {record_key(r) for r in records if r["status"] == "skipped"}
     code = code_identity()
-    identities = {o.name: run_identity(code, settings, seconds, o) for o in OPTIMIZERS}
+    identities = {o.name: run_identity(code, settings, o) for o in OPTIMIZERS}
     pending = [(s, n, o) for s, n in tasks(sources, seeds) for o in OPTIMIZERS
-               if (s, n, o.name, identities[o.name]) not in done]
+               if (s, n, o.name, identities[o.name]) not in final]
     todo = [(s, n, o, settings, seconds, identities[o.name], o is MUON) for s, n, o in pending
             if f"{s}/{n}" not in skip]
-    skipped = [{"source": s, "graph": n, "optimizer": o.name, "settings": settings, "run_id": identities[o.name],
-                "status": "skipped", "reason": "named in --skip"} for s, n, o in pending if f"{s}/{n}" in skip]
+    new_skips = [{"source": s, "graph": n, "optimizer": o.name, "settings": settings, "run_id": identities[o.name],
+                  "status": "skipped", "reason": "named in --skip"} for s, n, o in pending
+                 if f"{s}/{n}" in skip and (s, n, o.name, identities[o.name]) not in skipped]
     with path.open("a") as f:
-        for record in skipped:
+        for record in new_skips:
             f.write(json.dumps(record) + "\n")
         for record in _map(run_task, todo, workers):
             f.write(json.dumps(record) + "\n")
@@ -322,10 +317,14 @@ def shrink_tasks(records: list[dict]) -> dict[str, dict]:
 
 
 def still_real(key: tuple, optimizer, settings: dict, seconds: int):
-    """Whether a recipe's graph, at its own bases, still has a real row of the group ``key`` under ``optimizer``."""
+    """Whether a recipe's graph, at its own bases, still has a real row of the group ``key`` under ``optimizer``;
+    `Undecided` when the run did not complete (deadline, lost worker, crash)."""
     def fails(recipe) -> bool:
         mk = measure_kwargs(recipe)
-        result = entry(build(recipe), mk["base"], mk["base_depth"], optimizer, settings, seconds)
+        args = (build(recipe), mk["base"], mk["base_depth"], optimizer, settings, optimizer is MUON)
+        result = timed_record(_entry, args, seconds)
+        if result["status"] in (*RETRIED, "crashed"):
+            raise Undecided(f"{result['status']}: {result.get('message') or result.get('reason')}")
         return any(row["kind"] == "real" and real_key(row) == key for row in result.get("rows", ()))
     return fails
 
@@ -337,14 +336,17 @@ def run_shrink(args) -> dict:
     optimizer = next(o for o in OPTIMIZERS if o.name == task["optimizer"])
     settings = {**SETTINGS, "steps": task["steps"], "robust": 0}
     recipe = random_recipe(random.Random(task["seed"]))
-    return {**task, "settings": settings, **budgeted_shrink(recipe, still_real(tuple(key), optimizer, settings,
-                                                                                 seconds), budget)}
+    fails = still_real(tuple(key), optimizer, settings, seconds)
+    try:
+        return {**task, "settings": settings, **budgeted_shrink(recipe, fails, budget)}
+    except Undecided as e:
+        return {**task, "settings": settings, "status": "undecided", "message": str(e)}
 
 
 def shrink(out: Path, budget: int, seconds: int, workers: int) -> None:
-    """Shrink every fuzz real group not yet in ``shrinks.jsonl`` (resumable, one JSON line each)."""
+    """Shrink every fuzz real group not yet decided in ``shrinks.jsonl`` (resumable, one JSON line each)."""
     path = out / SHRINKS
-    done = {s["key"] for s in read_lines(path)}
+    done = {s["key"] for s in read_lines(path) if s["status"] != "undecided"}
     todo = [(t, budget, seconds) for k, t in shrink_tasks(read_lines(out / RECORDS)).items() if k not in done]
     with path.open("a") as f:
         for result in _map(run_shrink, todo, workers):

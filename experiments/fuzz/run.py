@@ -107,15 +107,27 @@ class _Overtime(TimeoutError):
     """A disposable worker exceeded its parent's deadline."""
 
 
+class WorkerLost(RuntimeError):
+    """A disposable worker died without reporting (killed, or exited before its result): infrastructure, not the task."""
+
+
+class Undecided(Exception):
+    """A shrink predicate whose comparison did not run: the shrink stops with the reason."""
+
+
 def _timed_worker(fn, args, path):
     try:
         _one_thread()
-        result = fn(*args)
-        with open(path, "wb") as f:
-            pickle.dump((True, result), f)
-    except BaseException:
-        with open(path, "wb") as f:
-            pickle.dump((False, traceback.format_exc()), f)
+        outcome = (True, fn(*args))
+    except BaseException as e:
+        carried = e if isinstance(e, Exception) else None
+        try:
+            pickle.loads(pickle.dumps(carried))
+        except Exception:       # an exception that cannot cross the pipe: its type name stays in the text
+            carried = None
+        outcome = (False, (carried, f"{type(e).__name__}: {e}", traceback.format_exc()))
+    with open(path, "wb") as f:
+        pickle.dump(outcome, f)
 
 
 def _timed_call(fn, args, seconds: float):
@@ -132,12 +144,16 @@ def _timed_call(fn, args, seconds: float):
             if process.is_alive():
                 raise _Overtime(f"over the {seconds} s deadline")
             if process.exitcode != 0 or not path.exists():
-                raise RuntimeError(f"timed worker exited with code {process.exitcode} without a result")
+                raise WorkerLost(f"timed worker exited with code {process.exitcode} without a result")
             with path.open("rb") as f:
                 ok, result = pickle.load(f)
-            if not ok:
-                raise RuntimeError(f"timed worker failed:\n{result}")
-            return result
+            if ok:
+                return result
+            error, text, trace = result
+            if error is None:
+                raise RuntimeError(f"timed worker failed with an unpicklable {text}\n{trace}")
+            error.add_note(f"in the timed worker:\n{trace}")
+            raise error
         finally:
             if process.pid is not None:
                 if process.is_alive():
@@ -149,13 +165,23 @@ def _timed_call(fn, args, seconds: float):
                 process.close()
 
 
-def tp_entry(recipe: Recipe, graph, optimizer, kinds: dict) -> dict:
+RETRIED = ("timed_out", "worker_lost")     # outcomes of the execution, not of the task: a resume runs them again
+
+
+def timed_record(fn, args, seconds: float) -> dict:
+    """``fn``'s record from a disposable worker; a deadline, a lost worker or the task's failure is a record too."""
     try:
-        return _timed_call(_tp_entry, (recipe, graph, optimizer, kinds), TP_SECONDS)
+        return _timed_call(fn, args, seconds)
     except _Overtime as e:
-        return {"optimizer": optimizer.name, "status": "timed_out", "reason": str(e)}
+        return {"status": "timed_out", "reason": str(e)}
+    except WorkerLost as e:
+        return {"status": "worker_lost", "reason": str(e)}
     except Exception as e:
-        return {"optimizer": optimizer.name, **failure_record(e)}
+        return failure_record(e)
+
+
+def tp_entry(recipe: Recipe, graph, optimizer, kinds: dict) -> dict:
+    return {"optimizer": optimizer.name, **timed_record(_tp_entry, (recipe, graph, optimizer, kinds), TP_SECONDS)}
 
 
 def _tp_entry(recipe: Recipe, graph, optimizer, kinds: dict) -> dict:
@@ -263,7 +289,7 @@ def still_refused(status: str, family: str, builder: str | None, op_kind: str | 
 
 def budgeted_shrink(recipe: Recipe, fails, budget: int) -> dict:
     """`shrink_recipe` with at most ``budget`` predicate calls (later calls count as passing; "exhausted" if any was
-    refused). A candidate whose predicate raises counts as passing, counted in ``predicate_errors`` with the first
+    refused). `Undecided` stops the shrink; a candidate whose predicate raises anything else counts as passing, counted in ``predicate_errors`` with the first
     message; one that raises on ``recipe`` itself is "crashed". The minimal recipe is confirmed once, outside the
     budget."""
     calls, errors, first_error, cut = 0, 0, None, False
@@ -276,6 +302,8 @@ def budgeted_shrink(recipe: Recipe, fails, budget: int) -> dict:
         calls += 1
         try:
             return fails(candidate)
+        except Undecided:
+            raise
         except Exception as e:      # a measurement error or refusal in a candidate: not the failure being shrunk
             errors += 1
             first_error = first_error or failure(e)[1][:500]
@@ -291,6 +319,8 @@ def budgeted_shrink(recipe: Recipe, fails, budget: int) -> dict:
                 **counts()}
     try:
         confirmed = fails(small)
+    except Undecided:
+        raise
     except Exception as e:
         confirmed, errors, first_error = False, errors + 1, first_error or failure(e)[1][:500]
     return {"status": "exhausted" if cut else "minimal", **counts(), "confirmed": confirmed,
