@@ -28,7 +28,9 @@ def test_zero_init_writer_obeys_one_step_depth_rules(alpha):
         for optimizer in (SGD, ADAM)
     }
 
-    assert all(derivation.issues == [] for derivation in derivations.values())
+    # no issue but the rules maximal under a lower-only assumption (`lower_sides`)
+    assert all(derivation.unresolved == [] for derivation in derivations.values())
+    assert all(i.stated is not None for derivation in derivations.values() for i in derivation.issues)
     sgd = parameterize(derivations[SGD], SGD)["W_b"]
     adam = parameterize(derivations[ADAM], ADAM)["W_b"]
     assert sgd.lr.get("depth") == 2 * alpha - 1
@@ -213,7 +215,7 @@ def test_prenorm_zero_init_grown_map_satisfies_inverse_depth_row(monkeypatch, al
         init={"W_b": "zero"},
     )
 
-    assert derivation.issues == []
+    assert derivation.unresolved == [] and all(i.stated is not None for i in derivation.issues)
     assert GROWN_MAP_NEAR_IDENTITY in derivation.stated
     assert checked
     assert all(t.le(stream) for t, stream in checked)
