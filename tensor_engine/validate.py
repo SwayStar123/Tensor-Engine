@@ -50,7 +50,8 @@ from .solve import Derivation, derive_for, evaluate_resolved
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
-from .frontend import _MULTIPLIERS, _symbolic_trace, child_path, set_multiplier_values, stack_member, stack_stream
+from .frontend import (_MULTIPLIERS, _symbolic_trace, child_path, set_multiplier_values, stack_member, stack_stream,
+                       stream_inputs)
 from .fused_reference import REFERENCES
 
 
@@ -839,10 +840,11 @@ class _ModuleRecorder(torch.fx.Interpreter):
         self.objectives = []        # nodes marked `objective`: auxiliary loss terms (the graph's loss inputs)
         self.returned = []          # the nodes the module returns
         self.positions = _node_positions(self.module, stacks)
-        self.streams = {prefix: [] for prefix in stacks}
-        self.stream_ends = {prefix: max(position[2] for position in self.positions.values()
-                                       if position[0] == "stack" and position[1] == prefix)
-                            for prefix in stacks}
+        self.blocks = {prefix: [] for prefix in stacks}             # per stack, its blocks in execution order
+        for node in self.module.graph.nodes:
+            if (found := _block_of(node, stacks)) is not None and found[1] not in self.blocks[found[0]]:
+                self.blocks[found[0]].append(found[1])
+        self.stream_inputs = stream_inputs(self.module.graph.nodes, lambda n: _block_of(n, stacks))
 
     def rows(self, roles_at) -> tuple[int, int]:
         """(batch, positions) of the loss values (``roles_at``: a structural position's `Traced.loss_roles`); a
@@ -869,6 +871,15 @@ class _ModuleRecorder(torch.fx.Interpreter):
         total = (sum(self.values[name].sum() for name in self.returned)
                  + sum((x := self.values[name])[~torch.isneginf(x)].sum() for name in self.objectives))
         return total / (batch * positions)
+
+    def streams(self, prefix: str) -> list:
+        """The stream value entering each block of stack ``prefix``, in execution order."""
+        blocks = self.blocks[prefix]
+        nodes = [self.stream_inputs.get((prefix, block)) for block in blocks]
+        if missing := [block for block, node in zip(blocks, nodes) if node is None or node.name not in self.values]:
+            raise UnsupportedMeasurementError(f"stack {prefix!r}: no floating stream value is identified entering "
+                                              f"blocks {missing}")
+        return [self.values[node.name] for node in nodes]
 
     def run_reference(self, node):
         run = REFERENCES[node.op, node.target].run
@@ -916,12 +927,6 @@ class _ModuleRecorder(torch.fx.Interpreter):
                 raise ValueError("the user's module must return a tensor or a sequence of tensors")
             self.returned = [n.name for n in items]
             return value
-        position = self.positions[node.name]
-        if (position[0] == "stack" and position[2] == self.stream_ends[position[1]]
-                and isinstance(value, torch.Tensor) and value.is_floating_point()):
-            if value.requires_grad:
-                value.retain_grad()
-            self.streams[position[1]].append(value)
         if isinstance(value, torch.Tensor) and value.is_floating_point():
             if value.requires_grad:
                 value.retain_grad()
@@ -929,13 +934,19 @@ class _ModuleRecorder(torch.fx.Interpreter):
         return value
 
 
+def _block_of(node, stacks):
+    """(stack, block) of the repeated block FX ``node`` lies in, None outside every block (``stacks``:
+    `Traced.stack_outside`)."""
+    return next((member for path in node.meta.get("nn_module_stack", {})
+                 if (member := stack_member(stacks, path)) is not None), None)
+
+
 def _node_positions(gm, stacks):
     """Structural FX positions: outside-stack order, or order within each repeated block (``stacks``:
     `Traced.stack_outside`)."""
     positions, outside, block_counts, block_ops = {}, 0, {}, {}
     for node in gm.graph.nodes:
-        found = next((member for path in node.meta.get("nn_module_stack", {})
-                      if (member := stack_member(stacks, path)) is not None), None)
+        found = _block_of(node, stacks)
         if found is None:
             positions[node.name] = ("outside", outside)
             outside += 1
@@ -957,9 +968,9 @@ def _node_positions(gm, stacks):
 
 def _recorded_values(recorder, name, position, role=None):
     """Floating values at one structural position, across every repeated block: the nodes' values, or with ``role``
-    their reference path's intermediate of that role."""
+    their reference path's intermediate of that role; at a stack's stream, the value entering each block."""
     if position[0] == "stream":
-        return recorder.streams[position[1]]
+        return recorder.streams(position[1])
     selected = [node for node, candidate in recorder.positions.items() if candidate == position]
     if not selected:
         raise ValueError(f"{name}: traced tensor has no FX node at structural position {position}")
@@ -1289,7 +1300,8 @@ class Verdict:
 
     @property
     def refuted(self) -> tuple[str, ...]:
-        return tuple(name for name, found in self.margins.items() if found and min(found) < 1)
+        return tuple(name for name, found in self.margins.items()
+                     if any(not margin >= 1 for margin in found))       # a NaN margin refutes
 
     @property
     def confirmed(self) -> bool:
@@ -1394,9 +1406,13 @@ class UserModule:
         for op, found in located.items():
             if op in out:
                 continue
-            values = [[x.permute(sorted(range(len(layout)), key=layout.__getitem__)) if x.dim() == len(layout) else None
-                       for x in _recorded_values(recorder, t.name, position)]
-                      for t, (position, layout) in zip(op.inputs, found)]
+            try:
+                values = [[x.permute(sorted(range(len(layout)), key=layout.__getitem__)) if x.dim() == len(layout)
+                           else None for x in _recorded_values(recorder, t.name, position)]
+                          for t, (position, layout) in zip(op.inputs, found)]
+            except UnsupportedMeasurementError as error:
+                out[op] = str(error)
+                continue
             if any(x is None for xs in values for x in xs):
                 out[op] = f"{op.output.name}: a module tensor's rank differs from its recorded layout's"
             elif len({len(xs) for xs in values}) > 1:
@@ -1410,7 +1426,7 @@ class UserModule:
 def _smallest_ratio(op, executions) -> tuple[float, int, int] | str:
     """(the smallest ratio of a read row's normalising moment to its epsilon over ``executions`` of ``op``, inf for a
     zero epsilon; the rows sampled; those not read: a moment at most the statistic's rounding floor, exactly zero for
-    an uncentred one), or why there is none. A non-finite moment raises."""
+    an uncentred one), or why there is none (a non-finite epsilon). A non-finite moment raises."""
     ratios, rows, zero = [], 0, 0
     for xs, w, ctx in executions:
         try:
@@ -1421,6 +1437,8 @@ def _smallest_ratio(op, executions) -> tuple[float, int, int] | str:
             raise NotImplementedError(f"{op.output.name}: op kind {op.kind!r} states norm eps dominance but executes "
                                       "no epsilon statistic (`Primitive.eps_statistic`)")
         moment, eps, floor = found
+        if not math.isfinite(eps):
+            return f"a non-finite epsilon {eps}"
         if not torch.isfinite(moment).all():
             raise FloatingPointError(f"{op.output.name}: a non-finite row moment at init")
         read = moment > floor
