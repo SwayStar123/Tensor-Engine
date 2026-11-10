@@ -755,13 +755,13 @@ BOUNDARY_AVOIDANCE = Stated(
     "boundary avoidance",
     "trained scores keep a positive selection margin almost surely (p22 Theorem 14, eq. 38): stated, neither "
     "established nor refuted in general (training can collapse the scores onto a boundary, Counterexample A). Known "
-    "evidence: on a ray where the init margin vanishes with N - k >= 2, under p25's model the k-th slot is contested by "
-    "two vanishing-score members, measured with gap slopes -0.46 SGD / -0.50 Adam against -1/2 (task 95); fixed member "
+    "evidence: where the init margin vanishes with N - k >= 2, under p25's model the k-th slot is contested by two "
+    "vanishing-score members, measured with gap slopes -0.46 SGD / -0.50 Adam against -1/2 (task 95); fixed member "
     "values, a shared softmax denominator or a loss before a ranking transform keep an uncontested cutoff there "
-    "(#177 reviews). Checked at init: a ranking zero or identical across the members at any query (the first block's "
-    "included) is refused (`DegenerateInit`; with a selection bias, while the bias is equal across members). Of p25's "
-    "certificates, the Gaussian contrast is checkable only at init, the analytic score difference only partly from "
-    "structure, the margin exponent not at all")
+    "(`test_routing`'s counterexamples). Checked at init: a ranking zero or identical across the members at any query "
+    "(the first block's included) is refused (`DegenerateInit`; with a selection bias, while the bias is equal across "
+    "members). Of p25's certificates, the Gaussian contrast is checkable only at init, the analytic score difference "
+    "only partly from structure, the margin exponent not at all")
 
 RESONANT_BASE_CONSTANTS = Stated(
     "resonant base constants",

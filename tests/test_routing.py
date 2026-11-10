@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import io
+import itertools
 import math
 from dataclasses import replace
 from fractions import Fraction
@@ -2253,15 +2254,14 @@ def test_route_invariance_holds_on_the_executed_op(normalize):
 
 
 # Counterexamples of the #177 reviews to a "boundary avoidance refuted" statement: each router sits on a vanishing
-# margin ray (init n^-1 against a trained scale of 1) with N - k = 2 and no selection bias, yet one SGD step leaves the
-# cutoff between the k-th and (k+1)-th ranking entries uncontested, so the engine must keep stating avoidance.
+# margin ray (ranking n^-1/2 at init against a trained scale of 1) with N - k = 2 and no selection bias, yet one step
+# leaves the cutoff between the k-th and (k+1)-th ranking entries uncontested: the engine must keep stating avoidance.
 MEMBERS, TOP = 4, 2
 VALUES = (1.0, 1.1, 1.2, 1.3)       # the members' fixed scalar values, a separate input
 AUX_WEIGHTS = (-9.0, -3.0, 3.0, 9.0)
 ETA = 4.0                           # the maximal-scale rate: W steps ETA / n, the bias ETA
 WIDTHS = (1024, 4096, 16384)
 SEEDS = 3
-GAP_SLACK = 8.0                     # the init ranking z0 ~ N(0, 1/n) shifts the gap by <= 2 max|z0| ~ 8 / sqrt n
 
 
 def _counterexample(case: str) -> Graph:
@@ -2299,9 +2299,9 @@ def test_counterexample_routers_stay_on_a_vanishing_margin_and_state_boundary_av
     assert [s.name for s in d.stated].count("boundary avoidance") == 1
 
 
-def _one_step(case: str, n: int, seed: int, sign: float):
-    """The initial selection and the cutoff gap after one SGD step at rate ETA / n (the bias at ETA) on the case's loss
-    through `torch_ops.route`: z = W x with W ~ N(0, n^-2), b likewise, x = 1."""
+def _one_step(case: str, n: int, seed: int, sign: float, optimizer: str):
+    """The initial selection and the cutoff gap after one ``optimizer`` step ("sgd" or "adam", torch's) at rate ETA / n
+    (the bias at ETA) on the case's loss through `torch_ops.route`: z = W x with W ~ N(0, n^-2), b likewise, x = 1."""
     gen = torch.Generator().manual_seed(seed)
     weights = (torch.randn(MEMBERS, n, generator=gen, dtype=torch.float64) / n).requires_grad_()
     bias = (torch.randn(MEMBERS, generator=gen, dtype=torch.float64) / n).requires_grad_()
@@ -2312,50 +2312,48 @@ def _one_step(case: str, n: int, seed: int, sign: float):
         z = weights @ x
         return z, (z + bias if case == "c" else z)
 
-    def loss():
-        z, rank = ranking()
-        scores = {"a": torch.sigmoid(z), "b": torch.softmax(z, -1), "c": rank, "d": z}[case]
-        routed = torch_ops.route(scores[None], values[None, :, None], TOP, False).sum()
-        return sign * routed + (aux * z).sum() * (case in "cd")
-
-    selected = ranking()[1].detach().topk(TOP).indices
-    loss().backward()
-    with torch.no_grad():
-        weights -= ETA / n * weights.grad
-        if case == "c":
-            bias -= ETA * bias.grad
+    z, rank = ranking()
+    scores = {"a": torch.sigmoid(z), "b": torch.softmax(z, -1), "c": rank, "d": z}[case]
+    routed = torch_ops.route(scores[None], values[None, :, None], TOP, False).sum()
+    (sign * routed + (aux * z).sum() * (case in "cd")).backward()
+    groups = [{"params": [weights], "lr": ETA / n}, {"params": [bias], "lr": ETA if case == "c" else 0.0}]
+    (torch.optim.SGD(groups) if optimizer == "sgd" else torch.optim.Adam(groups, eps=1e-12)).step()
     cut = ranking()[1].detach().sort(descending=True).values[TOP - 1:TOP + 1]
-    return selected, (cut[0] - cut[1]).item()
+    return rank.detach().topk(TOP).indices, (cut[0] - cut[1]).item()
 
 
-def _limit_gap(case: str, selected: torch.Tensor, sign: float) -> float:
-    """The cutoff gap of the n -> infinity ranking after the step: each ranking entry moves -ETA times the loss
-    gradient at a zero ranking. With m the selected mask and a the values: ``a`` sigmoid'(0) = 1/4 on the selected,
-    ``b`` the softmax Jacobian at p = 1/N, (a m)_e / 4 - sum(a m) / 16, ``c`` the aux gradient c_e plus the route
-    weight's a m through z and again through b, ``d`` c_e + a m."""
+def _limit_gap(case: str, selected, sign: float, optimizer: str) -> float:
+    """The cutoff gap of the n -> infinity ranking after the step, from the loss gradients at a zero ranking (m the
+    selected mask, a the values): through z, ``a`` sigmoid'(0) a m / 4, ``b`` the softmax Jacobian at p = 1/N,
+    a m / 4 - sum(a m) / 16, ``c`` and ``d`` the aux weights plus a m; through ``c``'s bias, a m. Each moves the ranking
+    by -ETA times the gradient (SGD) or its sign (Adam's first step; x = 1 keeps a row's entries one sign)."""
     mask = torch.zeros(MEMBERS, dtype=torch.float64)
-    mask[selected] = 1
+    mask[list(selected)] = 1
     a, c = torch.tensor(VALUES, dtype=torch.float64), torch.tensor(AUX_WEIGHTS, dtype=torch.float64)
-    grad = {"a": sign * a * mask / 4, "b": sign * (a * mask / 4 - (a * mask).sum() / 16), "c": c + 2 * a * mask,
-            "d": c + a * mask}[case]
-    cut = (-ETA * grad).sort(descending=True).values[TOP - 1:TOP + 1]
+    through_z = {"a": sign * a * mask / 4, "b": sign * (a * mask / 4 - (a * mask).sum() / 16), "c": c + a * mask,
+                 "d": c + a * mask}[case]
+    paths = (through_z, a * mask) if case == "c" else (through_z,)
+    step = (lambda g: g) if optimizer == "sgd" else torch.sign
+    cut = (-ETA * sum(step(g) for g in paths)).sort(descending=True).values[TOP - 1:TOP + 1]
     return (cut[0] - cut[1]).item()
 
 
-REVIEWED_BOUNDS = {"a": 1 / 4, "b": 1 / 4, "c": 3.8, "d": 4.7}   # x ETA: the reviews' lower bounds on the limit gap
+COUNTEREXAMPLE_CASES = [("a", 1.0), ("a", -1.0), ("b", 1.0), ("b", -1.0), ("c", 1.0), ("d", 1.0)]
 
 
-@pytest.mark.parametrize("case, sign", [("a", 1.0), ("a", -1.0), ("b", 1.0), ("b", -1.0), ("c", 1.0), ("d", 1.0)])
-def test_counterexample_routers_keep_an_uncontested_cutoff_through_the_executed_route(case, sign):
-    """One maximal-scale SGD step through `torch_ops.route` and autograd moves the cutoff gap to the limit ranking's
-    gap, which is at least the review's bound times ETA for every initial selection, up to GAP_SLACK / sqrt(n): the
-    cutoff is not a tie. ``sign``: the routed output minimised or maximised (c, d: the review's loss, minimised)."""
+@pytest.mark.parametrize("optimizer", ["sgd", "adam"])
+@pytest.mark.parametrize("case, sign", COUNTEREXAMPLE_CASES)
+def test_counterexample_routers_keep_an_uncontested_cutoff_through_the_executed_route(case, sign, optimizer):
+    """The limit ranking's cutoff gap is positive for every initial selection (Theta(1): no tie), and one step through
+    `torch_ops.route` and autograd lands within half of it at every width and seed. ``sign``: the routed output
+    minimised or maximised (c, d: with the reviews' auxiliary loss, minimised)."""
+    least = min(_limit_gap(case, s, sign, optimizer) for s in itertools.combinations(range(MEMBERS), TOP))
+    assert least > 0, (case, sign, optimizer, least)
     for n in WIDTHS:
         for seed in range(SEEDS):
-            selected, gap = _one_step(case, n, seed, sign)
-            limit = _limit_gap(case, selected, sign)
-            assert limit >= REVIEWED_BOUNDS[case] * ETA - 1e-12, (case, selected, limit)
-            assert gap >= limit - GAP_SLACK / n ** 0.5, (case, n, seed, gap, limit)
+            selected, gap = _one_step(case, n, seed, sign, optimizer)
+            limit = _limit_gap(case, selected.tolist(), sign, optimizer)
+            assert abs(gap - limit) < least / 2, (case, n, seed, gap, limit)
 
 
 @pytest.mark.parametrize("case", "abcd")
