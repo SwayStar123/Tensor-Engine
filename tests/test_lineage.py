@@ -976,7 +976,8 @@ def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
     branches, which the stream already carries; the attentions' weights and values of one token input; the multi-stream
     graphs' reads and mixings over copied streams; the roundtrips' two maps of one W^T c, which share c's norm (a fixed
     code), and the tied one's W on W^T c (coherent). Every other shipped graph and torch model: nothing found; RoPE's
-    rotated q, k (the zoo's and the torch llama's) state their head_dim coordinates uncorrelated."""
+    rotated q, k (the zoo's) are certified uncorrelated along head_dim (`measurable`); the torch llama's hand-written
+    rotation (an add of rotate_half) is no rope op, so its coordinates stay stated."""
     from tools.desiderata_scan import MODEL_ZOO, _frontend_graph
     found = {name: {c.op for c in correlated_operands(build())[0]} for name, build in MODEL_ZOO.items()}
     copies = {f"{op}{i}" for i in range(3) for op in ("read", "mixed")} | {"collapse"}
@@ -991,7 +992,7 @@ def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
     assert found == {name: expected.get(name, set()) for name in found}
     stated = {name: [s.name for s in correlated_operands(build())[1]] for name, build in MODEL_ZOO.items()
               if name not in expected}
-    assert stated == {name: [UNCORRELATED_COORDINATES.name] * (name == "deep_transformer_modern") for name in stated}
+    assert stated == {name: [] for name in stated}
     for name in ("cnn", "gpt", "mlp"):
         assert correlated_operands(_frontend_graph(name)) == ([], ())
     found, stated = correlated_operands(_frontend_graph("llama"))
@@ -1601,7 +1602,8 @@ def test_attention_with_a_zero_init_operand_meets_nothing_at_init(zero):
 
 def test_copies_along_a_fixed_contracted_dim_are_stated():
     """q, k copied twice along a fixed dim and contracted over it: the score's moment is 2x the CLT reading, which lineage
-    cannot tell from a rotation (RoPE's q, k read alike): stated, naming the operands, dims and sources."""
+    cannot tell from a rotation: stated along the copy dim, naming the operands, dims and sources; along ``half`` a
+    slice flip negates each entry alone (`measurable`), so that reading is certified."""
     from tensor_engine.graph import Graph
     g = Graph()
     vocab, d, half, two = g.dim("vocab"), g.dim("d", width=1), g.dim("half"), g.dim("two")
@@ -1611,8 +1613,7 @@ def test_copies_along_a_fixed_contracted_dim_are_stated():
     g.loss(g.linear(g.attend(g.softmax(scores, "probs"), g.linear(x, d, "W_v"), "attn"), vocab, "head"))
     found, stated = correlated_operands(g)
     assert found == [] and [s.name for s in stated] == [UNCORRELATED_COORDINATES.name]
-    assert stated[0].statement.startswith("scores (q along half: 'W_q'), scores (q along two: 'W_q'), "
-                                          "scores (k along half: 'W_k'), scores (k along two: 'W_k'): ")
+    assert stated[0].statement.startswith("scores (q along two: 'W_q'), scores (k along two: 'W_k'): ")
     derivation = derive_for(g, ADAM)
     assert stated[0] in derivation.stated
     torch.manual_seed(0)
