@@ -506,6 +506,24 @@ def test_the_uploader_restores_an_artifact_a_gc_deleted_after_it_published(proje
     assert store.read(art) == (A1 * 5).encode() and store.read(module_key("Fake.A")) is not None
 
 
+def test_verify_reports_no_drop_for_an_artifact_restored_between_its_listing_and_the_repair(project, store, tmp_path):
+    uploaded(store, tmp_path)
+    key, art = module_key("Fake.A"), f"{lean_cache.scope()}/{h('a1')}.art"
+    data, local = store.read(art), project.cache / "artifacts" / A1
+    local.unlink()                                              # not restorable from the local cache
+    store.path(art).unlink()
+    store.strict = False
+
+    def uploader(kind, name):
+        if kind == "get" and name == key:                       # the repair's read
+            store.on = None
+            store.write(art, data)
+    store.on = uploader
+    published = lean_cache.Published(key, {art: None}, None, [], set())
+    notes = lean_cache.verify(store, lean_cache.scope(), [published], project.cache / "artifacts")[1]
+    assert notes == [] and h("a1") in lean_cache.read_object(store.read(key))[1]
+
+
 def test_a_module_object_loses_the_entry_whose_artifact_vanished_and_is_not_local(project, store, tmp_path):
     art = f"{lean_cache.scope()}/{h('a1')}.art"
     project.mappings = '"2026-03-17"\n' + json.dumps([h("a1"), A1]) + "\n"
@@ -1731,7 +1749,7 @@ def test_a_gc_repair_keeps_an_entry_whose_artifact_an_uploader_restored_after_gc
     key, art = module_key("Fake.A"), f"{lean_cache.scope()}/{h('a1')}.art"
     [kept] = [line for line in lean_cache.read_object(store.read(key))[1].values() if json.loads(line)[0] == h("a1")]
     assert store.read(art) is not None                          # restored: the lost set is stale
-    assert lean_cache.drop_missing(store, key, {art}) is not None
+    assert lean_cache.drop_missing(store, key, {art})[1] == set()
     assert kept in lean_cache.read_object(store.read(key))[1].values()
 
 

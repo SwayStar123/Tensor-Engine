@@ -614,20 +614,20 @@ def cache_artifacts() -> Path:
     return Path(done.stdout.strip(), "artifacts")
 
 
-def drop_missing(store, key: str, lost: set[str]) -> int | None:
+def drop_missing(store, key: str, lost: set[str]) -> tuple[int | None, set[str]]:
     """Rewrite the module object without the entries naming a ``lost`` artifact, keeping every other entry, also
-    those other writers added meanwhile (conditional, re-merged); the new size (None if the object is gone). An
-    artifact an uploader restored since ``lost`` was decided keeps its entries."""
+    those other writers added meanwhile (conditional, re-merged); (the new size, None if the object is gone; the
+    artifact keys dropped). An artifact an uploader restored since ``lost`` was decided keeps its entries."""
     prefix = key.split("/modules/")[0]
     for _ in range(TRIES):
         if (blob := store.get(key)) is None:
-            return None
+            return None, set()
         schema, entries = read_object(blob.data)
         gone = {art_key for art_key in lost if store.head(art_key) is None}
         kept = [line for line in entries.values() if artifact_key(prefix, json.loads(line)[1]) not in gone]
         body = ("\n".join([schema, *sorted(kept)]) + "\n").encode()
         if store.put_if(key, body, blob.etag):
-            return len(body)
+            return len(body), gone
     raise CacheError(f"{key}: other writers changed it {TRIES} times in a row")
 
 
@@ -651,10 +651,11 @@ def verify(store, prefix: str, published: list[Published], artifacts: Path) -> t
             else:
                 lost.append((module.key, art_key))
     lost = [(key, art_key) for key, art_key in lost if art_key not in present]
+    dropped = []
     for key in {key for key, _ in lost}:
-        drop_missing(store, key, {art_key for lost_key, art_key in lost if lost_key == key})
+        dropped += [(key, art_key) for art_key in drop_missing(store, key, {a for k, a in lost if k == key})[1]]
     return sizes, [f"WARNING: {key} dropped its entry for {art_key}: the artifact vanished and is not in the local "
-                   "cache." for key, art_key in lost]
+                   "cache." for key, art_key in dropped]
 
 
 def upload(store, prefix: str, mappings: Path, digests: dict[str, str], seen: dict | None = None,
@@ -754,7 +755,7 @@ def gc(store) -> None:
     published = [key for key, fingerprint in relisted.items() if module_object(key) and fingerprint != listing.get(key)]
     for key, refs in references(store, published).items():
         if dangling := refs & (lost - relisted.keys()):
-            if (size := drop_missing(store, key, dangling)) is None:
+            if (size := drop_missing(store, key, dangling)[0]) is None:
                 gone.add(key)
             else:
                 resized[key] = size
