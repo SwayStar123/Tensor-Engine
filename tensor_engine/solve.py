@@ -2679,8 +2679,7 @@ def _lead_scale(graph: Graph, t: Tensor) -> tuple[Mono, ...] | None:
         if dim not in lead:
             return None
         lead.remove(dim)
-    scales = [_count_scale(graph, axis) for axis in lead]
-    return None if None in scales else tuple(dict.fromkeys(sum(terms, ONE) for terms in itertools.product(*scales)))
+    return _count_scale(graph, ("mul", *lead))
 
 
 def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]]:
