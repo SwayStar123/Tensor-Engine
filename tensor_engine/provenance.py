@@ -23,8 +23,8 @@ From that the module derives what the engine otherwise configures:
   (`solve.derive`), every constant read from their independence rejects (`Correlated.reject`), except the init moment
   of a scalar function of one Gaussian tensor (`scalar_maps`) and of a use reading its weight's own rows (`own_rows`).
 * `transpose_history`: for matrices with two growing sides, whether a product W x sees an input that
-  passed through W^T (TP's Z-dot term): a coherent part of the init action. (Same order as the
-  Gaussian part for a matrix whose sides grow alike, so no exponent changes.)
+  passed through W^T (TP's Z-dot term): its diagonal is a coherent part of the init action (a `Contraction`), the
+  same order as the Gaussian part only where the sides grow alike.
 * `update_structures`: the structure of each matrix's update in the Tensor Programs limit (fixed
   batch x positions): SGD and Muon give finite-rank updates built from the uses' own inputs, Adam an
   entrywise function of them; all act coherently ("aligned") on the use's current input, because
@@ -491,7 +491,8 @@ def summed_parity(parity: Mapping, out: InitProvenance, over) -> Parity:
 
 def repeated_along(t: Tensor, over, out: InitProvenance) -> list[str]:
     """The sources ``t`` reads one entry of at several coordinates of the growing dims ``over``
-    (`lineage.repeated_along`): its terms of a sum over them are correlated whatever the parities say."""
+    (`lineage.repeated_along`): its terms of a sum over them are correlated whatever the parities say. A dim ``t``
+    holds twice is read at its first axis."""
     return sorted({k for dim in over if grows((dim,))
                    for k in lineage.repeated_along(out.lineage[t.name], t.dims.index(dim), dim.base_size)})
 

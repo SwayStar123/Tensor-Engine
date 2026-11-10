@@ -5517,7 +5517,7 @@ def _own_walk(target: Op, carriers: list[Op], fwd: dict, algebra: OwnExponents, 
     own: dict[Tensor, dict] = {}
     written: dict[Tensor, frozenset] = {}
     for op in carriers:
-        if op.param is target.param:      # one term of its sum: the target's row times one input entry
+        if op.param is target.param:      # one entry of the weight times one input entry
             own[op.output] = {algebra.param(op) + algebra.factor(op) + fwd[op.inputs[0]]: frozenset()}
             continue
         if (rule := primitives.of(op).own_gains(op)) is None:

@@ -375,6 +375,11 @@ class Linear(Primitive):
                              (sweep.out.parity[t.name] for t in sweep.fed[(p.name, not transpose)]))
                 leaf = provenance.par_mul(provenance.without_own(fed), src)
                 y = provenance.par_merge(y, provenance.zdot_parity(fed, x, leaf))
+                # its diagonal, W's own column times what was fed (sum_i W_ij^2 x_j), is a coherent sum over the
+                # summed side: the same order as the Gaussian part only where the two sides grow alike
+                if not provenance.odd_product(src, provenance.without_fixed(x, sweep.out, summed_side(op))):
+                    sweep.out.contractions.append(provenance.Contraction(
+                        op.output.name, self.kind, True, True, f"input carries {p.name}'s other orientation (Z-dot)"))
             return y
         if provenance.grows(summed_side(op)):                  # a moment of the weight's vectors with x
             coherent = not provenance.odd_product(src, provenance.without_fixed(x, sweep.out, summed_side(op)))

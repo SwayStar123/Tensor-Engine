@@ -1252,33 +1252,43 @@ def test_a_matrix_is_gaussian_only_along_an_axis_both_sides_grow_on():
     assert provenance.correlated_operands(g)[0] == []
 
 
-def test_a_crossed_matrix_keeps_its_dependence_through_its_own_transpose():
-    """z = W^T (W x) with W's sides growing along different axes (m along width, n along inner), x = ones(n) fixed
-    data: exactly E[z_j^2] = sigma^4 m (m + n + 1), the diagonal sum_i W_ij^2 x_j a coherent sum over m beside the CLT
-    sum. W x keeps W's flip, so the transposed use reads its own column there (one term of W x), and the derived scale
-    is the closed form's along width, along inner and jointly."""
+@pytest.mark.parametrize("n_axes, m_axes, encoding, kind", [
+    ({"inner": 1}, {"width": 1}, "dense", "crossed"),
+    ({"width": 1}, {"inner": 1}, "dense", "crossed"),
+    ({"inner": 1}, {"width": 1, "inner": 1}, "dense", "nn"),
+    ({"width": 1}, {"inner": 1}, "one_hot", "crossed"),
+])
+def test_a_matrix_keeps_its_dependence_through_its_own_transpose(n_axes, m_axes, encoding, kind):
+    """z = W^T (W x), W of m x n i.i.d. N(0, sigma^2), the two sides growing along different axes or sharing only some.
+    Dense x = ones(n): exactly E[z_j^2] = sigma^4 m (m + n + 1), the diagonal sum_i W_ij^2 x_j a coherent sum over m
+    beside the CLT sum. One-hot x = e_t: the largest entry (the engine's reading) z_t = sum_i W_it^2, E[z_t^2] =
+    sigma^4 m (m + 2). The derived scale is the closed form's along each axis alone and jointly."""
     g = Graph()
-    n, m = g.dim("n", inner=1), g.dim("m", width=1)
-    y = g.linear(g.input("x", n, encoding="dense"), m, "W")
+    n, m = g.dim("n", **n_axes), g.dim("m", **m_axes)
+    y = g.linear(g.input("x", n, encoding=encoding), m, "W")
     g.loss(g.linear(g.linear(y, n, "z", shared="W"), g.dim("classes"), "head"))
-    assert provenance.kind_of(g.params["W"]) == "crossed"
-    assert {c.op: c.coherent for c in init_coherence(g)} == {"W": False, "z": True, "head": False}
+    assert provenance.kind_of(g.params["W"]) == kind
+    assert [c.coherent for c in init_coherence(g) if c.op == "z"] == [True]
     d = derive_for(g, ADAM)
     for rates in ({"width": 1}, {"inner": 1}, {"width": 1, "inner": 1}):
         rates = {axis: Fraction(r) for axis, r in rates.items()}
         sigma, mr, nr = d.params["W"].sigma.at(rates), m.size.at(rates), n.size.at(rates)
-        assert d.forward["z"].at(rates) == (4 * sigma + mr + max(mr, nr, 0)) / 2, rates
+        closed = mr + max(mr, 0) if encoding == "one_hot" else mr + max(mr, nr, 0)
+        assert d.forward["z"].at(rates) == (4 * sigma + closed) / 2, rates
 
 
 @pytest.mark.parametrize("axis", ["experts", "width"])
-def test_a_sum_over_copies_of_a_source_is_coherent(axis):
-    """out_e = sum_k a_e b_e / n over n copies (n along width) of independent Gaussian vectors a, b (e along ``axis``):
-    every term is the same, out_e = a_e b_e exactly, whether a and b grow along another axis or the same one."""
+@pytest.mark.parametrize("varying", [False, True])
+def test_a_sum_over_copies_of_a_source_is_coherent(axis, varying):
+    """out_e = sum_k a_e b_ek / n over n (along width) of copies of a Gaussian vector a (e along ``axis``): with b
+    copies of another one, every term is the same, out_e = a_e b_e exactly (coherent), whether e grows along another
+    axis or the same one; with b varying along n (i.i.d. b_ek), out_e = a_e sum_k b_ek / n, a CLT sum of size n^-1/2."""
     g = Graph()
     e, n = g.dim("e", **{axis: 1}), g.dim("n", width=1)
     x = g.input("x", g.dim("one", base_size=1))
-    a, b = (g.expand(g.linear(x, e, name), (e, n), "copies_" + name, new=(1,)) for name in ("A", "B"))
+    a = g.expand(g.linear(x, e, "A"), (e, n), "copies_A", new=(1,))
+    b = g.linear(x, (e, n), "B") if varying else g.expand(g.linear(x, e, "B"), (e, n), "copies_B", new=(1,))
     g.loss(g.linear(g.contract(a, b, n, "out", scale=Mono.of(width=-1)), g.dim("classes"), "head"))
-    assert [c.coherent for c in init_coherence(g) if c.op == "out"] == [True]
+    assert [c.coherent for c in init_coherence(g) if c.op == "out"] == [not varying]
     d = derive_for(g, ADAM)
-    assert d.forward["out"] == d.forward["A"] + d.forward["B"]
+    assert d.forward["out"] == d.forward["A"] + d.forward["B"] - (Mono.of(width=Fraction(1, 2)) if varying else ONE)
