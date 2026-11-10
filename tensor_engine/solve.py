@@ -2631,9 +2631,16 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
             grown = training.params[name].grad if name in training.params else None
             if not training.settled or grown is None or above_somewhere(grown, r.grad):
                 d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (INIT_SIZED_STEP,)))
+            elif above_somewhere(r.grad, grown):      # a step below its derived update once training shrinks it
+                degree = optimizer.noise_powers(r.param, r.geometry)[0]
+                d.issues.append(NotMaximal(
+                    f"{name}'s step, linear in its gradient, is sized at its init-scale gradient {r.grad}, above its "
+                    f"training-scale one {grown}: in training it is below its derived update by ({grown} / "
+                    f"{r.grad})^{degree} on the rays where that ratio is below 1", (name,),
+                    "a step not linear in the gradient (normalised), or sized at the training-scale gradient"))
+                _decide(d, INIT_SIZED_STEP, Decision.BOUNDED, f"{name}: below its update in training (NotMaximal)")
             else:
-                _decide(d, SGD_PEAK, Decision.DERIVED,
-                        f"{name}: sized at its init-scale gradient, nowhere below its training-scale one")
+                _decide(d, INIT_SIZED_STEP, Decision.DERIVED, f"{name}: its two gradients agree on every ray")
     from .onset import alignment_params, onset
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
     on = onset(graph, zero)             # with the graph's zero inits (`onset.zero_params`)

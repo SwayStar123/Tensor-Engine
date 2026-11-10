@@ -8,6 +8,7 @@ SGD step: the one-step change of the projection's output grows like n^1/2 (the s
 projections feeding the delta rule's head-wise RMSNorm, `docs/findings_log.md`). Adam and Muon normalise the step: no change.
 """
 import functools
+from dataclasses import replace
 import math
 
 import numpy as np
@@ -20,7 +21,7 @@ from tensor_engine.assumptions import (INIT_SIZED_STEP, SGD_PEAK, UNIT_LOSS_GRAD
 from tensor_engine.claims.core import read_under
 from tensor_engine.geometry import PRESETS
 from tensor_engine.linting import lint
-from tensor_engine.solve import above_somewhere
+from tensor_engine.solve import above_somewhere, evaluate_resolved
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.validate import SMALL_SIZES, conformance, fired
 from tests.slope_null import FINDING, SEEDS_PER_SET, SETS, Mean, expected_miss, predicted, shifted
@@ -272,3 +273,50 @@ def test_init_scale_steps_state_their_over_step_where_training_grows_the_gradien
     (measured,) = _step_change_slopes(graph, SGD, d, ("hh",), steps=12)
     delta = float(d.delta["hh"].get("width"))
     assert (measured > delta + 0.3) if over else abs(measured - delta) < 0.15, measured
+
+
+def _later_step_slope(d, quantity: str, step: int, ratios=(1, 4, 16, 64), seeds: int = 4) -> float:
+    """Log-log width slope of the RMS change of ``quantity`` over step ``step`` of SGD on one batch (`finite_trace`)."""
+    g, rules, changes = d.graph, parameterize(d, SGD, GAUGE), []
+    for ratio in ratios:
+        runs = []
+        for seed in range(seeds):
+            gen = torch.Generator().manual_seed(seed)
+            tokens, targets = (torch.randint(0, 16, (2, 4), generator=gen) for _ in range(2))
+            values = finite_trace(g, d, rules, SGD, {"vocab": 16, "d_model": 16, "k": 8}, {"width": float(ratio)},
+                                  tokens, targets, step, base_lr=0.2, seed=seed)["values"]
+            runs.append((values[step][(quantity, 0)] - values[step - 1][(quantity, 0)]).double().pow(2).mean()
+                        .sqrt().item())
+        changes.append(sum(runs) / seeds)
+    return float(np.polyfit([math.log(r) for r in ratios], [math.log(c) for c in changes], 1)[0])
+
+
+def test_an_init_sized_step_above_its_training_gradient_is_reported_below_its_update():
+    """Under `GradientScale.INIT` W_r's step is sized at its init-scale gradient n^1/2, above its training-scale 1 (the
+    normaliser amplifies the init one): no over-step, so `INIT_SIZED_STEP` is not stated, and in training the step is
+    below its derived update by up to n^-1/2, a `NotMaximal` recorded BOUNDED. Measured: the first step at the delta,
+    the 12th below it, within that gap. unembed's two gradients agree: recorded DERIVED, no gap."""
+    d = derive_for(normalised_projection(), SGD, Assumptions(gradient_scale=GradientScale.INIT))
+    assert INIT_SIZED_STEP not in d.stated
+    gaps = {p for i in d.issues if isinstance(i, NotMaximal) and "init-scale gradient" in i for p in i.params}
+    assert "W_r" in gaps and "unembed" not in gaps
+    (record,) = [o for o in d.decided if o.name == INIT_SIZED_STEP.name and o.outcome.value == "bounded"]
+    assert "W_r: " in record.reason
+    (agree,) = [o for o in d.decided if o.name == INIT_SIZED_STEP.name and o.outcome.value == "derived"]
+    assert "unembed: " in agree.reason and "W_r: " not in agree.reason
+    delta = width(d.delta["W_r"])
+    training = evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING),
+                                 d.evaluated_factors, unsettled=True)
+    gap = width(d.params["W_r"].grad) - width(training.params["W_r"].grad)      # the step falls by up to n^-gap
+    assert gap == 0.5
+    assert abs(_later_step_slope(d, "W_r", 1) - delta) < 0.15
+    assert delta - gap - 0.15 < _later_step_slope(d, "W_r", 12) < delta - 0.15
+
+
+def test_a_peak_stated_parameter_is_not_recorded_decided():
+    """Negative control: in training, W_r's init-scale gradient is the larger, so `SGD_PEAK` stays stated on it, and no
+    `sgd sized by its largest gradient` decision names it (the others', whose gradients do not exceed so, do)."""
+    d = derive_for(normalised_projection(), SGD)
+    assert SGD_PEAK in d.param_stated["W_r"]
+    reasons = "; ".join(o.reason for o in d.decided if o.name == SGD_PEAK.name)
+    assert "W_r: " not in reasons and "unembed: " in reasons
