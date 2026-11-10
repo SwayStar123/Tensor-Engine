@@ -390,3 +390,105 @@ def test_the_graph_check_reads_the_stream_entering_each_block(depth):
     found = norm_eps_dominance(ShippedModel(d, ADAM, base_depth={s: depth for s in roles.blocks(d.graph)}),
                                seeds=SEEDS)
     assert len(found.margins) == 1 and found.refuted == tuple(found.margins) and not found.confirmed
+
+
+# ----- break-it pass (#168): confirmations resting on what the shipped model assumes, not on the user's model -----
+
+DENSE_BASE = {"in": 16, "hidden": 32, "out": 8}
+
+
+def _dense_norm_mlp() -> Graph:
+    """x (dense features) -> W_in -> RMSNorm (eps 1e-5) -> W_out: the norm's moment is the data's scale times O(1)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.norm(g.linear(g.input("x", d_in, encoding="dense"), n, "W_in"), "norm", eps=1e-5)
+    g.loss(g.linear(h, d_out, "W_out"))
+    return g
+
+
+def _executed_attenuation(shipped: ShippedModel, input_rms: float, seed: int = 0) -> float:
+    """The shipped model's norm run on dense inputs of RMS ``input_rms``: the smallest row ratio of its output's mean
+    square to the same op's at eps = 0 (1: eps dominated, below 1/2: eps dominates)."""
+    from tensor_engine.primitives.norm import _normalise
+    from tensor_engine.validate import _model_and_inputs
+    d = shipped.derivation
+    model, inputs = _model_and_inputs(d.graph, ADAM, dict(shipped.base), {}, batch=shipped.batch, seq=shipped.seq,
+                                      seed=seed, base_depth={}, data=None, derivation=d, init_independent_of=())
+    model.tape = []
+    with torch.no_grad():
+        model(None, inputs={name: x * input_rms for name, x in inputs.items()})
+    ((op, _, xs, _),) = [entry for entry in model.tape if entry[0].kind == "norm"]
+    with_eps = _normalise(op, xs[0], None, model.ctx).pow(2).mean(-1)
+    return (with_eps / _normalise(op, xs[0], None, model.ctx, eps=0.0).pow(2).mean(-1)).min().item()
+
+
+@pytest.mark.xfail(strict=True, reason="validate.ShippedModel.executions (_draw_inputs) draws dense inputs standard "
+                   "normal, a data law nobody declared; norm_eps_dominance confirms on it although the norm's moment "
+                   "is the data's scale (guard: validate.norm_eps_dominance / Verdict.confirmed)")
+def test_the_shipped_check_does_not_confirm_on_an_undeclared_dense_input_law():
+    shipped = ShippedModel(derive_for(_dense_norm_mlp(), ADAM), ADAM, DENSE_BASE, batch=4, seq=4)
+    assert _executed_attenuation(shipped, 1.0) > 0.99 and _executed_attenuation(shipped, 1e-3) < 0.5
+    assert not norm_eps_dominance(shipped, seeds=SEEDS).confirmed
+
+
+def test_negative_control_the_module_check_refutes_on_the_users_small_dense_data():
+    """The same dense MLP as a user's module, fed its own data of RMS 1e-3: the check reads it and refutes."""
+    def build(width):
+        return NormMLP(width, lambda n: nn.RMSNorm(n, eps=1e-5))
+
+    def read(scale):
+        def example(model):
+            return (torch.randn(8, 16) * scale,)
+        traced = trace(build, example, (16, 32), {"x": "BF"})
+        d = derive(traced.graph)
+        return norm_eps_dominance(UserModule(build, example, traced, d, parameterize(d, ADAM)), seeds=SEEDS)
+    assert read(1.0).confirmed
+    small = read(1e-3)
+    assert small.refuted and not small.confirmed
+
+
+class _ScaledDefaultEps(nn.Module):
+    """RMSNorm at torch's default eps (finfo of the input dtype) on an input of RMS ~1e-4 (ms ~1e-8 < float32 eps)."""
+    def __init__(self, width):
+        super().__init__()
+        self.up = nn.Linear(16, width, bias=False)
+        self.norm = nn.RMSNorm(width)
+        self.down = nn.Linear(width, 8, bias=False)
+
+    def forward(self, x):
+        return self.down(self.norm(self.up(x) * 1e-4))
+
+
+def _default_eps_case():
+    def example(model):
+        return (torch.randn(8, 16),)
+    traced = trace(_ScaledDefaultEps, example, (16, 32), {"x": "BF"})
+    return example, traced, derive(traced.graph)
+
+
+def _module_attenuation(traced, d, example) -> float:
+    """The user's float32 module at its engine init: the smallest row ratio of the norm's output mean square to the
+    same torch norm's at eps = 0."""
+    model = _ScaledDefaultEps(traced.bases["width"])
+    traced.init_(model, parameterize(d, ADAM), dict(traced.bases))
+    with torch.no_grad():
+        x = model.up(example(model)[0]) * 1e-4
+        out = model.norm(x)
+        exact = torch.nn.functional.rms_norm(x, model.norm.normalized_shape, model.norm.weight, 0.0)
+    return (out.pow(2).mean(-1) / exact.pow(2).mean(-1)).min().item()
+
+
+@pytest.mark.xfail(strict=True, reason="validate.ShippedModel executes in float64 and Norm.eps_statistic reads a "
+                   "default eps at ctx.dtype (primitives.norm._eps): finfo(float64).eps, not the traced float32 eps "
+                   "the user's module runs at; the check confirms where the module's norm is eps-dominated")
+def test_the_shipped_check_reads_a_default_eps_at_the_dtype_the_module_runs():
+    example, traced, d = _default_eps_case()
+    assert _module_attenuation(traced, d, example) < 0.5
+    assert not norm_eps_dominance(ShippedModel(d, ADAM, batch=8, seq=1), seeds=SEEDS).confirmed
+
+
+def test_negative_control_the_module_check_refutes_a_default_eps_the_module_attenuates_at():
+    example, traced, d = _default_eps_case()
+    assert _module_attenuation(traced, d, example) < 0.5
+    found = norm_eps_dominance(UserModule(_ScaledDefaultEps, example, traced, d, parameterize(d, ADAM)), seeds=SEEDS)
+    assert found.refuted and not found.confirmed

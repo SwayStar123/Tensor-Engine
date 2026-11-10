@@ -160,3 +160,19 @@ def test_the_data_law_reports_its_declared_laws_apart_from_the_independence_it_m
     assert independence is INDEPENDENT_TOKENS and independence.rung is Rung.STATED
     default, _ = DataLaw().statements()
     assert default.rung is Rung.STATED and "uniform" in default.statement     # the engine's reading, not declared
+
+
+@pytest.mark.xfail(strict=True, reason="DataLaw.statements marks the data law irreducible ('the token and target laws "
+                   "are the user's, declared') when from_counts filled the targets from the tokens' counts: the target "
+                   "law is a convention there, not declared (guard: assumptions.DataLaw.statements `declared`)")
+def test_a_target_law_filled_in_from_the_token_counts_is_not_declared():
+    from tensor_engine.assumptions import DataLaw, Rung
+    law = DataLaw.from_counts(tokens=(3, 1))
+    assert law.targets == law.tokens                    # filled in, not given
+    assert law.statements()[0].rung is not Rung.IRREDUCIBLE
+
+
+def test_negative_control_an_undeclared_target_law_is_stated():
+    from tensor_engine.assumptions import DataLaw, Rung
+    assert DataLaw(tokens=(0.75, 0.25)).statements()[0].rung is Rung.STATED
+    assert DataLaw.from_counts(tokens=(3, 1), targets=(1, 1)).statements()[0].rung is Rung.IRREDUCIBLE
