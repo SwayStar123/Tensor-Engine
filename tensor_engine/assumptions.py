@@ -209,7 +209,8 @@ class Stated:
             if self.name not in CLAIMS[name].discharges:
                 raise ValueError(f"{self.name}: claim {name!r} does not declare that it discharges this assumption")
         if self.check and self.name not in getattr(getattr(validate, self.check, None), "checks", ()):
-            raise ValueError(f"{self.name}: check {self.check!r} is not a validate function that checks this assumption")
+            raise ValueError(f"{self.name}: check {self.check!r} is not a validate function that checks this "
+                             "assumption")
 
     @property
     def rung(self) -> Rung:
