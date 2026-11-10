@@ -1,5 +1,6 @@
 /- The executed delta-rule scan's state (`Ops.deltaRuleScan`) as a recursion, and the deterministic identities of one
    erasing step behind `DeltaRule.predict`'s ψ (gpt-6-pro p26, Thm 4) and the current-key read (p26, Thm 7). -/
+import TensorEngine.OpsReal.Recurrence
 import TensorEngine.Proofs.Recurrence.Identities
 
 open Finset

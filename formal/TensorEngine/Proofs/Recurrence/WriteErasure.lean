@@ -1,39 +1,17 @@
 /- Write-erasure telescoping of the erasing delta rule (`Ops.deltaRuleScan` with `erase = true`): the read's
    weights, the identity that the writes' squared weights plus the surviving read of the initial state equal the
    query's energy (exactly without decay, bounded with it), and the uniform bound on the sum of squared weights
-   that certifies the engine's `STATE` reading. -/
+   behind `effective_memory`'s erasure horizon (`delta_rule_state_cap`). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.OpsReal.Recurrence
+import TensorEngine.Proofs.Recurrence.Identities
 
 open Finset MeasureTheory
 
 namespace TensorEngine
 
 namespace RecurrenceProofs
-
-/-- ‖y - c k (k · y)‖² = ‖y‖² - c (2 - c ‖k‖²) (k · y)² for the decayed column y = α ⊙ x. -/
-lemma erase_sq_sum {n : ℕ} (c : ℝ) (α k x : Fin n → ℝ) :
-    ∑ i, (α i * x i - c * k i * ∑ l, k l * (α l * x l)) ^ 2
-      = ∑ i, (α i * x i) ^ 2 - c * (2 - c * ∑ i, k i ^ 2) * (∑ l, k l * (α l * x l)) ^ 2 := by
-  generalize hd : ∑ l, k l * (α l * x l) = d
-  have h : ∑ i, (α i * x i - c * k i * d) ^ 2
-      = ∑ i, (α i * x i) ^ 2 - 2 * c * d * (∑ i, k i * (α i * x i)) + c ^ 2 * d ^ 2 * ∑ i, k i ^ 2 := by
-    rw [Finset.mul_sum, Finset.mul_sum, ← Finset.sum_sub_distrib, ← Finset.sum_add_distrib]
-    exact Finset.sum_congr rfl fun i _ => by ring
-  rw [h, hd]
-  ring
-
-/-- A decay bounded by amax in absolute value shrinks the squared norm by at most amax². -/
-lemma decay_sq_sum_le {n : ℕ} (amax : ℝ) (α x : Fin n → ℝ) (h : ∀ i, |α i| ≤ amax) :
-    ∑ i, (α i * x i) ^ 2 ≤ amax ^ 2 * ∑ i, x i ^ 2 := by
-  rw [Finset.mul_sum]
-  refine Finset.sum_le_sum fun i _ => ?_
-  have ha : α i ^ 2 ≤ amax ^ 2 := by
-    rw [← sq_abs]
-    exact pow_le_pow_left₀ (abs_nonneg _) (h i) 2
-  rw [mul_pow]
-  exact mul_le_mul_of_nonneg_right ha (sq_nonneg _)
 
 /-- A sum of random terms times fixed weights, the terms pairwise orthogonal in L²: its second moment is the sum of
     the weights' squares times the terms' second moments. -/

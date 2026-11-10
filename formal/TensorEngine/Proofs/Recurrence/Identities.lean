@@ -9,7 +9,6 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Recurrence
-import TensorEngine.Proofs.Recurrence.WriteErasure
 
 open MeasureTheory ProbabilityTheory
 
