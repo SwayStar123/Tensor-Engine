@@ -148,11 +148,11 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         if group.get("eps") is not None and not group["eps"] >= 0:
             raise ValueError(f"param group {name!r}: eps {group['eps']} must be >= 0")
         if group.get(PROVED_STEP_BOUND):
+            validate_proved_step_bound(group)
             betas, eps = group[PROVED_STEP_BOUND]
             if tuple(group["betas"]) != tuple(betas) or group.get("eps") != eps:
                 raise ValueError(f"param group {name!r}: betas {group['betas']} and eps {group.get('eps')} differ from "
                                  f"the proved step bound's ({betas}, {eps})")
-            validate_proved_step_bound(group)
 
     @staticmethod
     def _validate_tangent(group):

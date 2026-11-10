@@ -1177,6 +1177,9 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                              f"update upstream of its first block; measure stacks from 2 blocks (ratios of the base "
                              f"size {base_size}, the smallest at least {2 / base_size:g})")
         executed_sizes[axis] = rounded
+    stepped = {rule.base for rule in rules.values() if rule.base is not None}
+    if stepped - {optimizer.base}:
+        raise ValueError(f"the rules were derived at base {sorted(map(str, stepped))}, not the optimizer's {optimizer.base}")
     stack_sizes = {axis: min(executed_sizes[axis]) for axis in set(traced.stacks.values()) & set(axes)}
     result = ModuleConformance()
     result.unstepped = dict(derivation.unstepped)
