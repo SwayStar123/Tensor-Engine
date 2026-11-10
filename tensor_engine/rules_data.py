@@ -20,7 +20,7 @@ from .provenance import averages, memoized
 from .crossover import BaseCount, Crossover
 from .solve import Derivation, Violation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -40,8 +40,9 @@ class LoadedRules:
     provenance_computed: bool
     provenance_requires: dict[str, tuple[str, ...]]
     numeric_scales: dict[tuple[str, str], tuple[Mono, str]]
-    # per upper-used assumption: (whether a rule without it was derived, its diagnostics or why not) (`_safe`)
-    safe_rules: dict[str, tuple[bool, tuple[str, ...]]]
+    # per upper-used assumption: (whether a rule without it was derived, its diagnostics or why not, the premises that
+    # derivation rests on, each parameter's own premises) (`_safe`)
+    safe_rules: dict[str, tuple[bool, tuple[str, ...], tuple[Stated, ...], dict[str, tuple[Stated, ...]]]]
     # parameter -> assumption -> the coefficients its safe rule changes; None: not computed (`include_safe`)
     safe: dict[str, dict[str, dict[str, Mono | Envelope | Undetermined | None]]] | None
 
@@ -351,6 +352,12 @@ def _value(rule: Rule, coefficient: str) -> dict:
     return {"status": "exponent", "expression": _expression(value)}
 
 
+def _rests_on(derivation: Derivation, rules: Mapping[str, Rule]) -> list[dict]:
+    """The derivation's premises and every rule's, once each."""
+    return [_stated(item) for item in dict.fromkeys((*derivation.stated,
+                                                     *(item for rule in rules.values() for item in rule.assumes)))]
+
+
 def _safe(derivation: Derivation, rules: Mapping[str, Rule], optimizer, gauge: Gauge,
           training: TrainingScale | None, decay_radius: DecayRadius | str) -> tuple[dict, dict, set[str]]:
     """Per upper-used assumption, whether a rule without it was derived (its diagnostics, or why not); per parameter
@@ -363,9 +370,12 @@ def _safe(derivation: Derivation, rules: Mapping[str, Rule], optimizer, gauge: G
         except CertificateValidationError:
             raise
         except DerivationError as error:
-            status[assumption] = {"derived": False, "notes": [f"no assumption-free rule derived: {error}"]}
+            status[assumption] = {"derived": False, "notes": [f"no assumption-free rule derived: {error}"],
+                                  "rests_on": [], "parameter_rests_on": {}}
             continue
-        status[assumption] = {"derived": True, "notes": _diagnostics(safe)}
+        status[assumption] = {"derived": True, "notes": _diagnostics(safe), "rests_on": _rests_on(safe, rendered),
+                              "parameter_rests_on": {name: [_stated(item) for item in rule.assumes]
+                                                     for name, rule in rendered.items()}}
         axes |= _rule_axes(rendered.values())
         for name, rule in rules.items():
             if name not in rendered:
@@ -428,16 +438,13 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "entries": entries,
             "safe": safe[name],
         }
-    stated = tuple(dict.fromkeys((*derivation.stated,
-                                 *(item for rule in rules.values() for item in rule.assumes))))
-    rests_on = [_stated(item) for item in stated]
     numeric_scales = [{"op": op, "attribute": attribute, "expression": _mono_data(scale), "reason": reason}
                       for (op, attribute), (scale, reason) in sorted(derivation.numeric_scales.items())]
     return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes,
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
                            "stated_items": "assumption:without where a reading uses its upper side, else global",
                            "requires": requires},
-            "derivation_rests_on": rests_on, "derivation_assumed": list(derivation.assumed),
+            "derivation_rests_on": _rests_on(derivation, rules), "derivation_assumed": list(derivation.assumed),
             "diagnostics": _diagnostics(derivation), "unsound": _unsound(derivation),
             "crossovers": _crossovers(derivation),
             "numeric_scales": numeric_scales, "safe_rules": {"computed": include_safe, "assumptions": safe_rules},
@@ -627,7 +634,13 @@ def load_rules(data: Mapping) -> LoadedRules:
     for assumption, entry in data["safe_rules"]["assumptions"].items():
         if not isinstance(entry["derived"], bool) or not all(isinstance(n, str) and n for n in entry["notes"]):
             raise ValueError(f"safe_rules.{assumption}: expected a boolean derived and nonempty string notes")
-        safe_rules[assumption] = (entry["derived"], tuple(entry["notes"]))
+        where = f"safe_rules.{assumption}"
+        safe_rules[assumption] = (
+            entry["derived"], tuple(entry["notes"]),
+            tuple(_load_stated(item, f"{where}.rests_on") for item in entry["rests_on"]),
+            {name: tuple(_load_stated(item, f"{where}.parameter_rests_on.{name}") for item in items)
+             for name, items in entry["parameter_rests_on"].items()})
+
     if unlisted := {a for by in safe.values() for a in by if not safe_rules.get(a, (False,))[0]}:
         raise ValueError(f"safe: rules without {sorted(unlisted)}, which safe_rules does not list as derived")
     return LoadedRules(result, sizes, assumptions, notes["derivation_assumed"], notes["diagnostics"],

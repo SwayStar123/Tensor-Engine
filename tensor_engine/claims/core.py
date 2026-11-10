@@ -249,7 +249,7 @@ def growing(count: Mono | None) -> bool:
 
 
 # ----- bound direction: which side of a reading rests on its regime ------------------------------------------------
-# A reading resting on a regime at a growing count is upper-free where it is at most its regime-free upper bound on
+# A reading resting on a regime at a growing count is upper-free where its regime-free upper bound is at most it on
 # every ray (`Claim.upper_terms`, `rulelang.Under.upper`): the regime only attains it. Regimes are logged either way.
 
 LOWER_MARK = "?lower"   # the axis prefix `bound_sides(marked=True)` tags an upper-free reading's terms with

@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import copy
+import inspect
 import itertools
 import math
 from dataclasses import dataclass
@@ -175,8 +176,10 @@ def stream_eps(eps: float):
     process-global patch of ``torch_ops.normalized_residual``, restored on exit."""
     shipped = torch_ops.normalized_residual
 
-    def patched(x, branch, step, factor=1.0, _shipped_eps=None, n_over=1):
-        return shipped(x, branch, step, factor, eps, n_over)
+    def patched(*args, **kwargs):
+        call = inspect.signature(shipped).bind(*args, **kwargs)
+        call.arguments["eps"] = eps
+        return shipped(*call.args, **call.kwargs)
 
     return mock.patch.object(torch_ops, "normalized_residual", patched)
 
