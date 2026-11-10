@@ -351,7 +351,7 @@ class LimitModel:
                 if key not in self.params:
                     self.params[key] = self._init(op, key)
                     if isinstance(self.params[key], Node):       # a parameter at init samples no mean
-                        self.params[key].noise = exact
+                        self.params[key].set_noise(exact)
                     transform = self.hyper[op.param.name].transform
                     self.state[key] = {} if transform is None else transform.limit_rule().new_state()
         self.tape = Tape(self.layout, dtype, fluctuations, self.resolution, self.issue)
@@ -506,7 +506,7 @@ class LimitModel:
             if len(axes) != x.ndim:
                 raise ValueError(f"input {t.name!r}: TP physical rank {x.ndim} does not match axes {axes}")
             values[(t.name, 0)] = node = Node(Series.of(x), axes, tuple(x.shape), t.name)
-            node.noise = exact
+            node.set_noise(exact)
         self._batch, self._same_batch = {k: v.value.coef(0) for k, v in values.items()}, None
         if step == 0:
             self.init_batch = self._batch
@@ -606,11 +606,12 @@ class LimitModel:
             raise ValueError(f"{op.kind} {name}{parameter}: TP axis order for input {tensor.name!r} is "
                              f"{node.axes}, expected {expected}")
 
-    def linear_map(self, op: Op, x: Node, fn, name: str, sums: tuple = (), axes: tuple | None = None) -> Node:
+    def linear_map(self, op: Op, x: Node, fn, name: str, sums: tuple = (), axes: tuple | None = None,
+                   same_sign: bool = False) -> Node:
         """Apply a fixed map after checking its traced input and carrying its traced output layout (a regroup's keys
-        mapped onto its output dims, `tape.regroup`)."""
+        mapped onto its output dims, `tape.regroup`); ``same_sign``: `Tape.linear_map`'s."""
         axes = self.map_axes(op, x, name, axes)
-        return self.fixed_map(x, fn, axes, name, sums, segments=regroup(op, self.layout.base))
+        return self.fixed_map(x, fn, axes, name, sums, segments=regroup(op, self.layout.base), same_sign=same_sign)
 
     def map_axes(self, op: Op, x: Node, name: str, axes: tuple | None = None) -> tuple:
         """A fixed map's output axes (default its output's traced layout), after checking its traced input."""
@@ -620,12 +621,14 @@ class LimitModel:
         return self.act_axes(op.output) if axes is None else axes
 
     def fixed_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (),
-                  expected_axes: tuple | None = None, what: str = "fixed map", segments: tuple = ()) -> Node:
-        """The single checked path for fixed maps, including maps of internal tape nodes."""
+                  expected_axes: tuple | None = None, what: str = "fixed map", segments: tuple = (),
+                  same_sign: bool = False) -> Node:
+        """The single checked path for fixed maps, including maps of internal tape nodes (``same_sign``:
+        `Tape.linear_map`'s)."""
         expected = x.axes if expected_axes is None else expected_axes
         if x.axes != expected:
             raise ValueError(f"{what} is {x.axes}, expected {expected}")
-        return self.tape.linear_map(x, fn, axes, name, sums=sums, segments=segments)
+        return self.tape.linear_map(x, fn, axes, name, sums=sums, segments=segments, same_sign=same_sign)
 
     def fn(self, op: Op):
         """The op's computation on arrays, as the executor runs it (`Primitive.run`), at factor 1:
@@ -641,7 +644,8 @@ class LimitModel:
         if op not in self._symmetry:
             self._symmetry[op] = symmetry(fn, x.shape, self.dtype)
         degree, odd = self._symmetry[op]
-        return self.tape.smooth(fn, [x], [degree], axes, shift=shift, odd=odd, name=name, radial=radial)
+        return self.tape.smooth(fn, [x], [degree], axes, shift=shift, odd=odd, name=name, radial=radial,
+                                entrywise=of(op).elementwise)
 
     def _run(self, op: Op, values: dict, layer: int, block: str | None) -> None:
         primitive = of(op)
@@ -750,7 +754,7 @@ class LimitModel:
         out_shape = tuple(prefix_shape) + tuple(self.layout.vsize(d) for d in out_dims)
         value = w.act(cols, transpose).map(lambda c: c.T.reshape(out_shape))
         node = Node(value, axes, out_shape, name)
-        node.noise = self._grown_noise(x, w.sampled, name)
+        node.set_noise(self._grown_noise(x, w.sampled, name))
         x_lead = cols.leading()
 
         def vjp(g: Series):
@@ -783,7 +787,7 @@ class LimitModel:
             value = value + member.act(cols, False).map(lambda c, g=g: slot(c, g, n_out))
             sampled |= member.sampled
         node = Node(value.map(lambda c: c.reshape(out_shape)), axes, out_shape, name)
-        node.noise = self._grown_noise(x, sampled, name)
+        node.set_noise(self._grown_noise(x, sampled, name))
 
         def vjp(grad: Series):
             back = Series()
@@ -929,7 +933,7 @@ class LimitModel:
         self.moves[key] = (self.moves.get(key, Series()) + delta).prune()
         node.value = with_init(self.param_init[key], self.moves[key])
         if not self.moves[key].is_zero:          # its gradient's sampled moments are not tracked
-            node.noise = lambda: Unknown(f"{key} (updated)")
+            node.set_noise(lambda: Unknown(f"{key} (updated)"))
         if delta.is_zero:
             return None
         return delta.lead, delta.terms[delta.lead].coef.pow(2).mean().sqrt().item()

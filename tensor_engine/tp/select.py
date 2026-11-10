@@ -21,11 +21,10 @@ from __future__ import annotations
 import torch
 
 from .nulltest import ALPHA, threshold
-from .series import Series
+from .series import ROUNDING, Series
 from .tape import Unknown
 
 NOISY_GAP = "the selection's deciding gap is within the Monte Carlo noise of the sums it rests on"     # `topk_mask`
-TIE = 1e-10       # |gap| over the two entries' larger magnitude at or below which they tie (rounding of one value)
 UNTRACKED = "selection noise not tracked through"       # its selector's noise is `tape.Unknown`
 
 
@@ -42,10 +41,12 @@ def topk_mask(value: Series, k: int, dim: int, shape: tuple, allowed: torch.Tens
               noise: Series | None = None):
     """(mask, ties, unresolved): ``mask`` (bool, ``shape``) marks, along ``dim``, the k largest entries of the series in
     lexicographic order of its coefficient arrays (highest exponent first), among the ``allowed`` entries (default all);
-    ``ties``: the number of rows whose k-th and (k+1)-th ranked allowed entries tie (`TIE`) in every kept order, or
-    whose sort was decided by rounding (an order where they tie but differ exactly, above the first they differ in);
+    ``ties``: the number of rows whose k-th and (k+1)-th ranked allowed entries tie (to `ROUNDING` of the larger) in
+    every kept order, or whose sort was decided by rounding (an order where they tie but differ exactly, above the
+    first they differ in);
     ``unresolved``: of the others, the rows whose gap at the first order the two differ in is within z standard errors
-    (``noise``, per order; none: not tested) of zero, z the threshold of a family of the tested rows."""
+    (``noise``, per order; none: not tested) of zero, z the threshold of a family of the tested rows; the gap's error is
+    bounded by the sum of the two entries' (they may share draws: s and -s have twice s's)."""
     n = shape[dim]
     orders = sorted(value.terms, reverse=True)
     keys = [value.terms[e].coef.expand(shape).movedim(dim, -1) for e in orders]
@@ -65,7 +66,7 @@ def topk_mask(value: Series, k: int, dim: int, shape: tuple, allowed: torch.Tens
         both = ok.gather(-1, last) & ok.gather(-1, nxt)
         pairs = [(key.gather(-1, last), key.gather(-1, nxt)) for key in keys[1:]]
         gaps = torch.stack([a - b for a, b in pairs], -1)
-        differ = gaps.abs() > TIE * torch.stack([torch.maximum(a.abs(), b.abs()) for a, b in pairs], -1)
+        differ = gaps.abs() > ROUNDING * torch.stack([torch.maximum(a.abs(), b.abs()) for a, b in pairs], -1)
         first = torch.where(differ.any(-1, keepdim=True), differ.to(torch.int8).argmax(-1, keepdim=True), len(pairs))
         exact = gaps != 0
         rounded = (exact.any(-1, keepdim=True) & (exact.to(torch.int8).argmax(-1, keepdim=True) < first)).squeeze(-1)
@@ -77,7 +78,7 @@ def topk_mask(value: Series, k: int, dim: int, shape: tuple, allowed: torch.Tens
                 t = noise.terms.get(e)
                 se = torch.zeros(shape, dtype=gaps.dtype) if t is None else t.coef.expand(shape)
                 se = se.movedim(dim, -1)
-                errors.append((se.gather(-1, last) ** 2 + se.gather(-1, nxt) ** 2).sqrt())
+                errors.append(se.gather(-1, last) + se.gather(-1, nxt))
             at = first.clamp(max=len(pairs) - 1)
             gap, error = (x.gather(-1, at).squeeze(-1) for x in (gaps, torch.stack(errors, -1)))
             tested = both & decided

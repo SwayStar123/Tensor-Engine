@@ -152,7 +152,7 @@ class Expand(Gather, Primitive):
         dims_in = op.inputs[0].dims
         copies = tuple(d for d, src in zip(op.output.dims, op.attrs["sources"])
                        if src is None or (model.layout.grows(d) and not model.layout.grows(dims_in[src])))
-        return model.linear_map(op, xs[0], model.fn(op), name, sums=copies)
+        return model.linear_map(op, xs[0], model.fn(op), name, sums=copies, same_sign=True)
 
 
 def placed_sources(n_in: int, n_out: int, new: tuple[int, ...]) -> list:

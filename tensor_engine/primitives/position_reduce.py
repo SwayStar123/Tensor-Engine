@@ -200,7 +200,8 @@ class PositionReduce(Primitive):
         raise NotImplementedError(f"{op.output.name}: position reduction requires first-step gradient statistics")
 
     def limit(self, op, model, xs, layer, name):
-        return model.tape.scale(model.linear_map(op, xs[0], model.fn(op), name), model.factor(op), name)
+        return model.tape.scale(model.linear_map(op, xs[0], model.fn(op), name,
+                                                 same_sign=op.attrs["operation"] != "table"), model.factor(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         raise NotImplementedError(

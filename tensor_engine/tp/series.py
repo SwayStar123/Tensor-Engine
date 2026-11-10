@@ -40,6 +40,7 @@ from fractions import Fraction
 import torch
 
 WINDOW = Fraction(1)
+ROUNDING = 1e-10     # a value at most this fraction of the terms it sums is an exact cancellation's rounding
 # Parts of different parity kept apart in one order (`Term.of`); beyond them the pair losing the least oddness (`_lost`)
 # merges into mixed parity where they differ (conservative). Slices carry their init's key too (`LimitModel._slices`), so a merge never loses
 # what one source per init gives; an init holds its slices apart (`program.with_init`).
@@ -303,7 +304,7 @@ class Series:
         self.terms = terms
         return self
 
-    def flush(self, reference: float, rtol: float = 1e-10) -> "Series":
+    def flush(self, reference: float, rtol: float = ROUNDING) -> "Series":
         """Drop the orders whose largest entry is at most ``rtol`` times ``reference`` (the leading order's scale of the
         series the result was computed from; lower orders can be orders of magnitude larger): what an exact cancellation (a
         derivative that annihilates its input, e.g. a Sinkhorn projection's on column-constant gradients) leaves as

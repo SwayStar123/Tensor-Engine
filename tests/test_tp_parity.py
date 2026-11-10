@@ -623,8 +623,9 @@ def _self_scores(via: str) -> Graph:
 def test_a_selection_decided_by_monte_carlo_noise_is_reported(via):
     """h_p = W x_p, scores h_i . h_j: per row the LLN means x_i . x_j (one W slice per input feature, `_slices`, each
     an even sampled mean |W_a|^2 of per-particle spread sqrt 2). With the rows below the 2nd and 3rd largest differ by
-    0.07 to 0.4, within z = 3.2 standard errors of those means at 64 particles (sqrt(2 / 64) per unit overlap) but not
-    at 4096: the gap is reported at 64 only, its noise carried through an add (`tape.bound`). A softmax mixes the keys,
+    0.07 to 0.4, within z = 3.2 times the sum of the two scores' standard errors at 64 particles (sqrt(2 / 64) per unit
+    overlap) but not at 16384 (at 4096 the closest row, 0.07 against 2 x 3.2 x sqrt(2 / 4096) x 0.4, is still
+    within): the gap is reported at 64 only, its noise carried through an add (`tape.bound`). A softmax mixes the keys,
     so its noise is not tracked: reported in every case (`select.UNTRACKED`). Orthogonal inputs give exact zeros off
     the diagonal (cross-slice moments): no gap issue."""
     from tensor_engine import SGD, derive_for, parameterize
@@ -636,7 +637,7 @@ def test_a_selection_decided_by_monte_carlo_noise_is_reported(via):
     orthogonal = torch.eye(4, dtype=torch.float64)[None]
     expected = f"kept: {UNTRACKED} p@0" if via == "softmax" else f"kept: {NOISY_GAP}"
     cases = {"overlapping, 64 particles": (overlapping, 64, True),
-             "overlapping, 4096 particles": (overlapping, 4096, via == "softmax"),
+             "overlapping, 16384 particles": (overlapping, 16384, via == "softmax"),
              "orthogonal, 64 particles": (orthogonal, 64, via == "softmax")}
     for case, (x, virtual, reported) in cases.items():
         model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1}, virtual=virtual)
@@ -644,10 +645,11 @@ def test_a_selection_decided_by_monte_carlo_noise_is_reported(via):
         assert [i.startswith(expected) for i in model.issues] == ([True] if reported else []), (case, model.issues)
 
 
+@pytest.mark.slow
 def test_a_trained_runs_selection_decided_by_noise_is_reported_where_its_selector_is_tracked():
     """The same top-2 over h_i . h_j after one SGD step of a readout of h, W frozen: the selector's ancestors are not
     updated, so its noise is tracked (an updated parameter's is not: its gradient's sampled moments) and the step-1
-    selection's gap is reported at 64 particles, not at 4096 (as at init, `test_a_selection_decided_by_...`)."""
+    selection's gap is reported at 64 particles, not at 16384 (as at init, `test_a_selection_decided_by_...`)."""
     from tensor_engine import SGD, derive_for, parameterize
     from tensor_engine.tp.program import LimitModel
     from tensor_engine.tp.select import NOISY_GAP
@@ -661,7 +663,7 @@ def test_a_trained_runs_selection_decided_by_noise_is_reported_where_its_selecto
     der = derive_for(g, SGD)
     x = torch.tensor([[[1., 0, 0, 0], [.9, .4, 0, 0], [.5, .3, .8, 0], [.1, .2, .3, .9]]], dtype=torch.float64)
     tokens = torch.zeros(1, 4, dtype=torch.long)
-    for virtual, reported in ((64, True), (4096, False)):
+    for virtual, reported in ((64, True), (16384, False)):
         model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1, "out": 2}, virtual=virtual)
         trace = model.train(tokens, tokens, 1, inputs={"x": x})
         assert trace.updates[0]["head__0"] is not None and trace.updates[0]["W__0"] is None
@@ -670,27 +672,74 @@ def test_a_trained_runs_selection_decided_by_noise_is_reported_where_its_selecto
         assert [i.startswith(f"kept: {NOISY_GAP}") for i in model.issues] == ([True] if reported else []), virtual
 
 
-def test_noise_through_a_map_with_a_negative_weight_is_unknown():
-    """A stride-W difference x_i - x_{i+W} (W even: the alternating sign pattern flips both alike) and a bilinear
-    x_0 y_0 - x_1 y_1 can cancel a noise whose map of the magnitudes is positive: neither bounds it (`tape.bounded`), so
-    its noise is unknown; a selection (a regroup) carries it."""
-    from tensor_engine.tp.tape import Unknown, carried
-    n = torch.cat([torch.full((4,), 2.0), torch.ones(4)]).double()
-    noise = Series.of(n)
-    assert isinstance(carried(lambda c: c[:4] - c[4:], noise, (8,), "difference"), Unknown)
-    torch.testing.assert_close(carried(lambda c: c.flip(0)[:4], noise, (8,), "selection").coef(0), n.flip(0)[:4])
+def test_noise_crosses_only_maps_whose_coefficients_share_a_sign():
+    """Noise (standard errors of correlated sampled means) through a linear map is bounded by sum_j |J_ij| n_j, which
+    no fixed set of sign probes can tell from fn(n): x_0 - x_12 / 2 agrees in sign with every pattern that flips both
+    alike, yet x_12's flip moves it by 1.5. A map not declared of one sign (`Tape.linear_map`, `Tape.bilinear`) gives
+    `Unknown`; a declared selection carries the noise, a declared product |fn(n, |b|)|."""
+    from tensor_engine.tp.tape import Unknown
     tape = Tape(Layout(Graph(), {}, 1))
+    n = torch.cat([torch.full((4,), 2.0), torch.ones(60)]).double()
+    x = Node(Series.of(torch.ones(64, dtype=torch.float64)), ("F",), (64,), "x")
+    x.set_noise(lambda: Series.of(n))
+    assert isinstance(tape.linear_map(x, lambda c: c[:1] - 0.5 * c[12:13], ("F",), "difference").noise(), Unknown)
+    selection = tape.linear_map(x, lambda c: c.flip(0)[:4], ("F",), "selection", same_sign=True)
+    torch.testing.assert_close(selection.noise().coef(0), n.flip(0)[:4])
     a = Node(Series.of(torch.ones(1, 2, dtype=torch.float64)), ("B", "F"), (1, 2), "a")
-    b = Node(Series.of(torch.tensor([[1.0, 0.5]], dtype=torch.float64)), ("B", "F"), (1, 2), "b")
-    a.noise = lambda: Series.of(torch.tensor([[1.0, 0.5]], dtype=torch.float64))
-    b.noise = lambda: Series()
+    b = Node(Series.of(torch.tensor([[1.0, -0.5]], dtype=torch.float64)), ("B", "F"), (1, 2), "b")
+    a.set_noise(lambda: Series.of(torch.tensor([[1.0, 0.5]], dtype=torch.float64)))
+    b.set_noise(Series)
     weights = torch.tensor([1.0, -1.0], dtype=torch.float64)
-    product = tape.bilinear(lambda x, y: (x * y * weights).sum(-1, keepdim=True), a, b, ("B", "F"), name="cancel")
-    assert isinstance(product.noise(), Unknown)
+    signed = tape.bilinear(lambda u, v: (u * v * weights).sum(-1, keepdim=True), a, b, ("B", "F"), name="cancel")
+    assert isinstance(signed.noise(), Unknown)
+    product = tape.bilinear(lambda u, v: (u * v).sum(-1, keepdim=True), a, b, ("B", "F"), name="dot", same_sign=True)
+    torch.testing.assert_close(product.noise().coef(0), torch.tensor([[1.25]], dtype=torch.float64))
+
+
+def test_a_shared_graphs_noise_is_computed_once_per_node():
+    """s = s + s repeated: the value graph has linear size, so must its noise (each node's computed once, `Node.noise`):
+    the input's is read once and the sum's error is 2^depth times it."""
+    tape = Tape(Layout(Graph(), {}, 1))
+    s = Node(Series.of(torch.ones(1, dtype=torch.float64)), ("F",), (1,), "s")
+    reads = []
+    s.set_noise(lambda: reads.append(1) or Series.of(torch.ones(1, dtype=torch.float64)))
+    for i in range(40):
+        s = tape.add(s, s, f"s{i}")
+    torch.testing.assert_close(s.noise().coef(0), torch.full((1,), 2.0 ** 40, dtype=torch.float64))
+    assert len(reads) == 1
+
+
+@pytest.mark.parametrize("fn, slope", [(torch.tanh, 1.0), (torch.sigmoid, 0.25)])
+def test_an_entrywise_maps_noise_is_its_slope_at_the_expansion_point(fn, slope):
+    """x = r^-1/2 [10, 11], each coefficient with standard error 1: a non-homogeneous map expands at 0 (`series.smooth`),
+    so f(x) = f(0) + f'(0) x + ..., and the noise stays at order -1/2, times |f'(0)| (not f' at the coefficient: tanh'(10)
+    ~ 1e-8), so the top-1 decided by the 1-apart coefficients is unresolved."""
+    from tensor_engine.tp.select import topk_mask
+    half = Fraction(-1, 2)
+    tape = Tape(Layout(Graph(), {}, 1))
+    x = Node(Series.of(torch.tensor([[10.0, 11.0]], dtype=torch.float64), half), ("B", "F"), (1, 2), "x")
+    x.set_noise(lambda: Series.of(torch.ones(1, 2, dtype=torch.float64), half))
+    y = tape.smooth(fn, [x], [None], ("B", "F"), name="f", entrywise=True)
+    noise = y.noise()
+    torch.testing.assert_close(noise.coef(half), torch.full((1, 2), slope, dtype=torch.float64))
+    assert max(noise.terms) == half
+    assert topk_mask(y.value, 1, -1, (1, 2), noise=noise)[1:] == (0, 1)
+
+
+def test_a_gap_between_anticorrelated_scores_counts_both_errors():
+    """Scores s and -s (one sampled mean, error 1 each) at order -1/2 under a tied order 0: their gap 2 s has error 2,
+    not sqrt 2 (independence), so s = 2.2 is not resolved at z = `nulltest.threshold`(1) ~ 2.7 (2.7 sqrt 2 < 4.4 <
+    2.7 x 2)."""
+    from tensor_engine.tp.select import topk_mask
+    half = Fraction(-1, 2)
+    value = Series.of(torch.ones(1, 2, dtype=torch.float64)) + Series.of(
+        torch.tensor([[2.2, -2.2]], dtype=torch.float64), half)
+    assert threshold(1, 0.05) * 2 ** 0.5 < 2.2 * 2 < threshold(1, 0.05) * 2
+    assert topk_mask(value, 1, -1, (1, 2), noise=Series.of(torch.ones(1, 2, dtype=torch.float64), half))[1:] == (0, 1)
 
 
 def test_entries_equal_up_to_rounding_tie_in_a_selection():
-    """Two scores one rounding apart (relative 1e-14, `select.TIE`) tie for the top-1, counted as a tie, and their
+    """Two scores one rounding apart (relative 1e-14, `series.ROUNDING`) tie for the top-1, counted as a tie, and their
     gap is not read as a decided one."""
     from tensor_engine.tp.select import topk_mask
     value = Series.of(torch.tensor([[1.0, 1.0 + 1e-14, 0.5]], dtype=torch.float64))
