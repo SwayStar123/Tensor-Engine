@@ -2263,3 +2263,32 @@ def test_route_invariance_holds_on_the_executed_op(normalize):
     torch.testing.assert_close(torch_ops.route(s * c, v, 2, normalize), out if normalize else out * c, rtol=1e-14,
                                atol=0)
     torch.testing.assert_close(torch_ops.route(s, v * c[..., None], 2, normalize), out * c, rtol=1e-14, atol=0)
+
+
+def _fixed_route(router: str | None, biased: bool) -> Graph:
+    """Top-2 of 4 fixed members; scores a sigmoid of a linear map (``router``) or the raw map (None: signed)."""
+    g = Graph()
+    vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
+    experts, topk = g.dim("experts", base_size=4), g.dim("topk", base_size=2)
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+    logits = g.linear(x, experts, "W_router")
+    scores = logits if router is None else g.act(logits, router, "scores")
+    values = g.grouped(g.act(g.grouped(x, experts, ff, "W_up"), "relu", "hidden"), experts, d, "W_down")
+    g.loss(g.linear(g.route(scores, values, experts, topk, "routed", selection_bias=biased), vocab, "head"))
+    return g
+
+
+@pytest.mark.parametrize("router, biased", [("sigmoid", True), (None, False), (None, True)])
+def test_spread_routing_stays_stated_where_the_selected_maximum_may_be_small(router, biased):
+    """Over fixed members the bracket s_max / RMS(scores) >= 1 needs the selected maximum to be the global one over
+    nonnegative scores: a selection bias picks small scores ((1/n, 1/n, 1) under bias (2, 2, 0): S = 2/n, so the score
+    gradient grows as n), signed scores rank a small top under large negatives. Contrast: unbiased sigmoid scores."""
+    graph = _fixed_route(router, biased)
+    route_op = next(op for op in graph.ops if op.kind == "route")
+    routed = [op for op in graph.ops if "support_over" in op.attrs]
+    assert not provenance.count_grows(route_op.inputs[0].dims[0].size)
+    assert SPREAD_ROUTING in primitives.of(route_op).stated(route_op)
+    assert routed and all(SPREAD_ROUTING in support_stated(op) for op in routed)
+    contrast = _fixed_route("sigmoid", False)
+    route_op = next(op for op in contrast.ops if op.kind == "route")
+    assert SPREAD_ROUTING not in primitives.of(route_op).stated(route_op)

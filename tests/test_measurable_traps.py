@@ -187,7 +187,7 @@ def test_fixed_size_draw_keeps_symmetric_input_stated(build, source):
     assert SYMMETRIC_ACT_INPUT in derive_for(g, ADAM).stated
 
 
-@pytest.mark.parametrize("build, source", [(_fixed_activation, "P"), (_fixed_gain, "gn")])
+@pytest.mark.parametrize("build, source", [(_fixed_activation, "P")])
 def test_growing_draw_discharges_symmetric_input(build, source):
     g, a, y = build(growing=True)
     f = measurable.analyse(g)
@@ -277,17 +277,39 @@ def test_average_pool_keeps_parity_and_slices():
 
 
 def test_a_slice_growing_along_another_axis_keeps_symmetric_input_stated():
-    """A gain over heads (or over d) alone shares each sign along the other growing axis, so its slices do not grow
-    along every axis the input grows along; contrast a gain over both."""
-    def build(over):
+    """W x over a fixed feature f into heads h, x carrying a width-growing d: each head's sign is shared along d, so
+    its slices do not grow along width (refused, as a per-head gain is); contrast an output (h, e), e growing along
+    width, whose rows flip every entry alone along both axes."""
+    def build(widened: bool):
         g = Graph()
-        h, d = g.dim("h", base_size=2, heads=1), g.dim("d", width=1)
-        g.init_laws["gn"] = "normal"
-        a = g.gain(g.input("x", (h, d)), "gn", tuple({"h": h, "d": d}[k] for k in over))
-        return _finish(g, g.act(a, "silu", "y"), g.dim("vocab")), a
-    for over in ("h", "d", "hd"):
-        g, a = build(over)
+        h, d, f = g.dim("h", base_size=2, heads=1), g.dim("d", width=1), g.dim("f", base_size=4)
+        out = (h, g.dim("e", width=1)) if widened else (h,)
+        z = g.linear(g.input("x", (d, f), encoding="dense"), out, "W", over=(f,))
+        return _finish(g, g.act(z, "silu", "y"), g.dim("vocab")), z
+    for widened in (False, True):
+        g, z = build(widened)
         f = measurable.analyse(g)
-        assert all(f.sliced_along(a, "hd".index(k)) == {"gn"} for k in over)
-        assert f.symmetric(a) is (over == "hd")
-        assert (SYMMETRIC_ACT_INPUT in derive_for(g, ADAM).stated) is (over != "hd")
+        assert f.sliced_along(z, 1, spread=True) == {"W"} and not f.sliced_along(z, 0)
+        assert f.symmetric(z) is widened
+        assert (SYMMETRIC_ACT_INPUT in derive_for(g, ADAM).stated) is not widened
+
+
+def test_slices_on_a_few_energetic_entries_keep_symmetric_input_stated():
+    """A random gain on a one-hot position input has a slice per coordinate, but its energy is one entry's, z = g_p
+    e_p: with probability independent of width g_p < -3 and hardswish(z) is all zero. The input's entries are not
+    alike, so the reading stays stated; contrast a linear map of the same input, whose rows give alike entries."""
+    def build(gain: bool):
+        g = Graph()
+        d = g.dim("d", width=1)
+        x = g.input("pos", d, encoding="position_index")
+        g.init_laws["gn"] = "normal"
+        z = g.gain(x, "gn", (d,)) if gain else g.linear(g.norm(g.linear(x, d, "P"), "n"), d, "W")
+        return _finish(g, g.act(z, "hardswish", "y"), g.dim("vocab")), z
+    g, z = build(gain=True)
+    f = measurable.analyse(g)
+    assert f.sliced_along(z, 0) == {"gn"} and not f.sliced_along(z, 0, spread=True) and not f.symmetric(z)
+    assert SYMMETRIC_ACT_INPUT in derive_for(g, ADAM).stated
+    g, z = build(gain=False)
+    f = measurable.analyse(g)
+    assert f.sliced_along(z, 0, spread=True) == {"W"} and f.symmetric(z)
+    assert SYMMETRIC_ACT_INPUT not in derive_for(g, ADAM).stated

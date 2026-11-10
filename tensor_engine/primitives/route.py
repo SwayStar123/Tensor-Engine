@@ -53,7 +53,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
                         present, present_, str_eq)
 from ..rulelang import semantics
 from ..sde import Exposure
-from .base import (ALL, LOCAL, POSITION_WISE, SCALE, Accumulation, Dependence, Primitive, Sums,
+from .base import (ALL, LOCAL, POSITION_WISE, SCALE, Accumulation, Dependence, Primitive, Sums, entry_floor,
                    backward_sum, derived_factor, gradient_formed, passes, product_sum, rescaled)
 
 SPREAD_ROUTING = Stated(
@@ -61,15 +61,20 @@ SPREAD_ROUTING = Stated(
     "the selected members' scores are comparable (their ratio bounded, as for positive router scores of O(1) logits "
     "at init): each normalised weight is Theta(1/k) and an unnormalised one Theta(score) (claims.ROUTE_NORMALIZER's "
     "bounds); a router that has sharpened onto fewer than k members (one weight ~ 1) makes the rules under-estimate "
-    "the routed output and its gradients. Stated only where the members N grow (`spreads`): over a fixed N the "
-    "weights' RMS (sqrt(sum w^2) in [k^-1/2, 1]), S / s_max in [1, k] and s_max over the scores' RMS in [1, N^1/2] "
-    "are size-independent",
+    "the routed output and its gradients. Not stated over a fixed N where the selection ranks nonnegative scores "
+    "themselves (`spreads`): then the selected maximum is the global one and the weights' RMS (sqrt(sum w^2) in "
+    "[k^-1/2, 1]), S / s_max in [1, k] and s_max over the scores' RMS in [1, N^1/2] are size-independent; a selection "
+    "bias or signed scores can select scores far below their RMS",
     consequence=("route_normalizer",))
 
 
-def spreads(over: Dim) -> tuple[Stated, ...]:
-    """`SPREAD_ROUTING` where a route's members ``over`` grow on some axis."""
-    return (SPREAD_ROUTING,) if provenance.count_grows(over.size) else ()
+def spreads(route: Op) -> tuple[Stated, ...]:
+    """`SPREAD_ROUTING` where the route's members grow on some axis, or its selected maximum may not be the global
+    maximum of nonnegative scores (a selection bias, or scores with no derived nonnegative floor)."""
+    over, scores = route.inputs[0].dims[0], route.inputs[0]
+    fixed = (not provenance.count_grows(over.size) and not route.attrs["selection_bias"]
+             and entry_floor(scores) is not None)
+    return () if fixed else (SPREAD_ROUTING,)
 
 
 def _centering(op: Op, size, uses: int, degrees) -> float:
@@ -237,7 +242,7 @@ class Route(Primitive):
         sums = (product_sum("forward", top, term, op, d, (UNCORRELATED_MEMBERS,)),)
         if op.attrs["normalize"]:
             normaliser = semantics.quantity(NORMALIZER, op, [d.forward[scores]])
-            sums += (Accumulation("normaliser", top, normaliser - d.forward[scores], spreads(op.inputs[0].dims[0])),)
+            sums += (Accumulation("normaliser", top, normaliser - d.forward[scores], spreads(op)),)
         if gradient_formed(op, d, 0):
             sums += (backward_sum("score gradient", op.output.size, d),)
             if op.attrs["normalize"]:
@@ -250,7 +255,7 @@ class Route(Primitive):
                                                or assumptions.gradient_scale != GradientScale.TRAINING)
         # the flip term (`FLIP`) and what it rests on
         flips = not op.attrs["selects_all"] and (assumptions is None or not assumptions.held_selection)
-        return (spreads(op.inputs[0].dims[0]) + self.assumes
+        return (spreads(op) + self.assumes
                 + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
                 + ((ROUTE_MARGIN, ROUTE_CROSSING, EXPERT_CONTRAST) if flips else ())
                 + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
@@ -531,7 +536,7 @@ def refresh_routed_support(graph: Graph) -> None:
     groups = {op.inputs[0].dims[0] for op in graph.ops if op.kind == Route.kind}
     for op in graph.ops:
         if op.kind != Route.kind and op.attrs.get("support_over") in groups:
-            for attr in ROUTED_ATTRS + ("private_input",):
+            for attr in ROUTED_ATTRS + ("private_input", "support_spread"):
                 op.attrs.pop(attr, None)
     for over in groups:
         carried = carried_selections(graph, over)
@@ -545,6 +550,7 @@ def refresh_routed_support(graph: Graph) -> None:
             op.attrs.update(zip(ROUTED_ATTRS, (over, route.attrs["top"], route.attrs["exposure_scale"],
                                                route.attrs["exposure_constant"])))   # Mono attrs: `Graph.along` maps them
             op.attrs["private_input"] = bool(op.inputs) and member_private(op.inputs[0], over)
+            op.attrs["support_spread"] = bool(spreads(route))      # whether its route states SPREAD_ROUTING
     for op in graph.ops:
         if op.kind == Route.kind:
             op.attrs["member_values"] = member_values(op)
@@ -555,7 +561,7 @@ def support_stated(op: Op) -> tuple[Stated, ...]:
     its members' selection at every step and spread weights."""
     if "support_over" not in op.attrs:
         return ()
-    return (BALANCED_EXPOSURE, ROUTED_SELECTION, *spreads(op.attrs["support_over"]))
+    return (BALANCED_EXPOSURE, ROUTED_SELECTION, *((SPREAD_ROUTING,) if op.attrs["support_spread"] else ()))
 
 
 def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:

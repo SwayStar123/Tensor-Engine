@@ -10,9 +10,11 @@ this layer's. Per tensor the analysis keeps
 * ``parity``: under each *certified flip* (negating a parameter drawn from a sign-symmetric law with a growing
   dimension: its law is unchanged and it is independent of every other atom) whether the tensor is exactly odd (-1),
   unknown (0) or invariant (absent), at every width (`Primitive.flip_parity`; `provenance.Parity` is the algebra);
-* ``sliced``: per certified flip, the pairs (axis, parameter axis) along which negating the parameter's slice e negates
+* ``sliced``: per certified flip, the (axis, parameter axis, alike) along which negating the parameter's slice e negates
   the tensor's entries at index e and leaves the rest unchanged (a positional coordinate map: `Primitive.axis_links`
-  and `Primitive.local_along`); a slice fact implies odd parity.
+  and `Primitive.local_along`); a slice fact implies odd parity. ``alike``: the entries along the axis are also
+  identically distributed given the rest (a parameter axis indexing the output alone, as a linear map's rows, carried
+  by one scalar function per place of that one varying slot), so no few entries hold the energy.
 
 Independence and zero covariance are separate predicates: atoms decide the first, an odd product (`par_mul`) the second
 (X^2 is even in X yet depends on it). A symmetric law is certified entry by entry, by slices growing along every axis
@@ -48,15 +50,17 @@ class Facts:
         atoms = self.atoms[t.name]
         return atoms is not None and atom not in atoms
 
-    def sliced_along(self, t: Tensor, axis: int) -> frozenset[str]:
-        """The certified flips whose slices negate ``t``'s entries one index of ``axis`` at a time."""
-        return frozenset(k for k, pairs in self.sliced[t.name].items() if any(a == axis for a, _ in pairs))
+    def sliced_along(self, t: Tensor, axis: int, spread: bool = False) -> frozenset[str]:
+        """The certified flips whose slices negate ``t``'s entries one index of ``axis`` at a time (``spread``: only
+        where those entries are also alike in law given the rest)."""
+        return frozenset(k for k, facts in self.sliced[t.name].items()
+                         if any(a == axis and (alike or not spread) for a, _, alike in facts))
 
     def symmetric(self, t: Tensor) -> bool:
-        """Whether each entry's sign flips alone under a law-preserving slice flip, with as many independent signs as
-        entries along every scaling axis ``t`` grows along (a sliced dim growing along each): a width average of it
-        then reads the symmetric law, not one shared sign."""
-        sizes = [d.size for k, d in enumerate(t.dims) if self.sliced_along(t, k)]
+        """Whether each entry's sign flips alone under a law-preserving slice flip and the entries are alike in law
+        given the rest, along a dim growing along every scaling axis ``t`` grows along: a width average of it then
+        reads the symmetric law, not one shared sign nor a few entries holding the energy."""
+        sizes = [d.size for k, d in enumerate(t.dims) if self.sliced_along(t, k, spread=True)]
         grows = {a for d in t.dims for a in d.size.axes if d.size.get(a) > 0}
         return bool(grows) and all(any(size.get(a) > 0 for size in sizes) for a in grows)
 
@@ -158,7 +162,7 @@ def _sweep(graph: Graph, written: dict, zero: frozenset, zeros: dict, draws: fro
             parity[name] = Parity.of(prim.flip_parity(op, xs, w))
             odd = frozenset(k for k in flips if parity[name].get(k) == -1)
             sliced[name] = _sliced(op, prim, [None if zeros.get(t.name) else sliced[t.name] for t in op.inputs],
-                                   ins, w, odd)
+                                   ins, w, own is not None, odd)
         if name in written:                             # plus the other layers' writes: no entry flips alone
             layers_atoms, layers_parity = written[name]
             atoms[name] = None if atoms[name] is None or layers_atoms is None else atoms[name] | layers_atoms
@@ -166,9 +170,11 @@ def _sweep(graph: Graph, written: dict, zero: frozenset, zeros: dict, draws: fro
     return facts
 
 
-def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, flips: frozenset) -> dict:
+def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool, flips: frozenset) -> dict:
     """The output's slicing facts (module docstring) under ``flips`` (those it is odd under) from its inputs' (None: an
-    exactly zero input) and its parameter's parity ``w`` (None: none, or zero). Through a sum (`Primitive.flip_sum`)
+    exactly zero input) and its parameter's parity ``w`` (None: none, or zero; ``varies``: it is not one known value).
+    An input's entries stay alike where it is the op's only varying slot and the op is one scalar function per place
+    or a sum (`Primitive.scalar_function`, `Primitive.flip_sum`). Through a sum (`Primitive.flip_sum`)
     every nonzero term must carry the slice to the output axis; otherwise exactly one odd slot (`Primitive.odd_slots`)
     reads the flip and carries its slice: an input locally (`Primitive.local_along`), the parameter where the output
     axis is linked to one of its axes (each output entry then reads its own slice only)."""
@@ -181,6 +187,8 @@ def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, flips: froze
         return {}
     odd = set(prim.odd_slots(op))
     nonzero = [i for i, s in enumerate(ins) if s is not None] + ([PARAM] if w is not None else [])
+    keeps = (len(nonzero) - (w is not None and not varies) == 1
+             and (prim.flip_sum or prim.scalar_function(op) is not None))
     out: dict[str, set] = {}
     for k in range(len(op.output.dims)):
         linked = links.get(("out", k), ())
@@ -192,12 +200,12 @@ def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, flips: froze
                 continue
             carried = None
             for slot in readers:
-                pairs = params if slot == PARAM else {
-                    pair for axis, pair in ins[slot].get(flip, ()) if ("in", slot, axis) in linked
-                    and prim.local_along(op, op.inputs[slot].dims[axis], slot) is True}
+                pairs = {(pair, not any(s[0] == "in" for s in linked)) for pair in params} if slot == PARAM else {
+                    (pair, alike and keeps) for axis, pair, alike in ins[slot].get(flip, ())
+                    if ("in", slot, axis) in linked and prim.local_along(op, op.inputs[slot].dims[axis], slot) is True}
                 carried = pairs if carried is None else carried & pairs
             if carried:
-                out.setdefault(flip, set()).update((k, pair) for pair in carried)
+                out.setdefault(flip, set()).update((k, pair, alike) for pair, alike in carried)
     return {flip: frozenset(pairs) for flip, pairs in out.items()}
 
 

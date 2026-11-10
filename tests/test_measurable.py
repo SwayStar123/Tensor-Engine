@@ -191,7 +191,7 @@ def test_slices(case):
     name, exp, facts, layers, local = case
     model, checked = exp.model, 0
     for flip, side, j in sorted({(f, side, j) for per in facts.sliced.values() for f, pairs in per.items()
-                                 for _, (side, j) in pairs}):
+                                 for _, (side, j), _ in pairs}):
         axis = stored_axis(model, flip, side, j)
         extent = model.params[copies(model, flip)[0]].shape[axis]
         for layer in range(local[flip]) if flip in local else [None]:
@@ -200,7 +200,7 @@ def test_slices(case):
                 for tname, i in flip_records(layers, layer):
                     base, new = exp.base[tname][i], rec[tname][i]
                     lead = base.dim() - len(model.graph.tensors[tname].dims)
-                    for k, pair in sorted(facts.sliced[tname].get(flip, ())):
+                    for k, pair, _ in sorted(facts.sliced[tname].get(flip, ())):
                         if pair != (side, j):
                             continue
                         assert base.shape[lead + k] == extent, (name, tname, flip, k)
