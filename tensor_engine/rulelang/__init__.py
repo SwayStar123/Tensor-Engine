@@ -272,10 +272,10 @@ class Do(Expr):
 @dataclass(frozen=True, eq=False)
 class Under(Expr):
     """``e``, a reading that rests on the ``stated`` assumptions (`claims.core.read_under`); ``over`` (one term): the
-    count of the sum they are statements about, if they are. ``upper``: a reading bounding it from above without them,
-    read from the claim proving that bound (None: none known): where ``e`` is at least it on every ray, ``e`` is upper-free, the assumptions only make it
-    attained (`claims.core.read_upper_free`); read without them (`Assumptions.without`), ``upper`` is the reading.
-    Lean reads ``e``: its model states no assumptions."""
+    count of the sum they are statements about, if they are. ``upper``: an upper bound of ``e`` resting on none of them
+    (possibly larger), read from the claim proving it: ``e`` at least it is upper-free (`claims.core.read_side`), and
+    read without any of them (`Assumptions.without`) the reading is ``upper``. Lean reads ``e``: its model states no
+    assumptions."""
     stated: tuple
     e: Expr
     over: Expr | None = None
@@ -447,6 +447,12 @@ def trained_common(size: Expr, init) -> Expr:
 def aligned_gain(size: Expr, how) -> Expr:
     """The one term of the gain of a sum of ``size`` terms read with coherence ``how`` (`rules.aligned_gain`)."""
     return Term(SumGains(size, how), 0, 1)
+
+
+def gradient_reading(stated: tuple, read, over: Expr, coherent=Str("gradient_coherence"), aligned="aligned") -> Under:
+    """``read(coherent)``, a sum over ``over`` of a gradient's terms, resting on ``stated``; its upper bound is
+    ``read(aligned)``, the aligned sum (Cauchy-Schwarz, for any gradient)."""
+    return Under(stated, read(coherent), over, upper=read(aligned))
 
 
 def activation_gains(size: Expr) -> Expr:

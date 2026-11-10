@@ -1,73 +1,106 @@
-"""Bound direction at the reading level (`claims.core.lower_marks`, `bound_sides`, `Assumptions.without`): a reading at
-most its regime-free upper bound is upper-free, its regime only makes it attained; reading without the regime takes that
-upper bound, and a reading with none refuses."""
+"""Bound direction at the reading level (`claims.core.bound_sides`, `Assumptions.without`): a reading at most its
+regime-free upper bound is upper-free, its regime only attains it; read without the regime it takes that upper bound,
+and a reading with none refuses."""
 from dataclasses import replace
 
+import numpy as np
 import pytest
 
-from tensor_engine import ADAM, MUON, SGD, derive_for, rules
-from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, Stated
-from tensor_engine.claims.core import (LOWER_MARK, bound_sides, lower_marks, reading_at, reading_without,
-                                       regimes_read)
-from tensor_engine.claims.streammix import COEFFICIENT_GRADIENT
+from tensor_engine import ADAM, MUON, SGD, claims, derive_for, parameterize, rules
+from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, COEFFICIENT_GRADIENT_INDEPENDENCE,
+                                       TESTED_USE_NONCANCELLATION, Assumptions, Stated)
+from tensor_engine.claims.core import LOWER_MARK, bound_sides, reading_at, reading_without, regimes_read, unmarked
 from tensor_engine.errors import NoUpperReading
-from tensor_engine.exponents import ONE, Mono, axes_carried, without_axes
+from tensor_engine.exponents import ONE, Mono, axes_carried, mono_max, swept
+from tensor_engine.rulelang import DX, G, X, RuleSet, Sum, Under, semantics
+from tensor_engine.rules_data import COEFFICIENTS
+from tensor_engine.solve import evaluate_resolved
 from tests.derivation_grid import ASSUMPTIONS, GRAPHS
 
 N = Mono.of(width=1)
 
 
-def _backward(d, op, logs: bool):
+def _backward(d, op, marked: bool = True):
     """``op``'s input gradients at the derivation's parameter scales and unit tensor scales (`backward_regimes`'
-    reading), with (regimes logged, lower marks, bound sides) if ``logs``."""
+    reading), with the regimes logged, the sides and the marks (``marked``)."""
     p = d.scales[op.param.name] if op.param is not None else None
-    run = lambda: rules.backward(op, [ONE] * len(op.inputs), ONE, p, ONE if op.has_factor else None, d.assumptions)
-    if not logs:
-        return run()
-    with regimes_read(len(op.inputs)) as regimes, lower_marks() as marks, bound_sides() as sides:
-        grads = run()
-    return grads, regimes, marks, sides
+    with regimes_read(len(op.inputs)) as regimes, bound_sides(marked) as (sides, marks):
+        grads = rules.backward(op, [ONE] * len(op.inputs), ONE, p, ONE if op.has_factor else None, d.assumptions)
+    return grads, regimes, sides, marks
 
 
-def _aligned_reads(model: str, optimizer):
-    """Per op of ``model`` whose backward reads `BACKWARD_ALIGNMENT`: (op, plain gradients, its `_backward` logs)."""
+def _plain(d, op):
+    p = d.scales[op.param.name] if op.param is not None else None
+    return rules.backward(op, [ONE] * len(op.inputs), ONE, p, ONE if op.has_factor else None, d.assumptions)
+
+
+def _sides_by_op(model: str, optimizer, stated: Stated) -> dict:
+    """(op, input) -> sides of ``stated``'s readings in each backward of ``model``."""
     d = derive_for(GRAPHS[model](), optimizer, ASSUMPTIONS["default"])
-    out = []
+    out = {}
     for op in d.graph.ops:
-        grads, regimes, marks, sides = _backward(d, op, True)
-        if any(BACKWARD_ALIGNMENT in use.stated for use, _ in sides):
-            out.append((op, _backward(d, op, False), grads, regimes, marks, sides))
-    assert out, f"no backward of {model} reads {BACKWARD_ALIGNMENT.name}"
+        for use, free in _backward(d, op)[2]:
+            if stated in use.stated:
+                out.setdefault((use.op, use.input), set()).add(free)
     return out
 
 
 def test_an_upper_free_reading_is_marked_and_records_no_upper_use():
     """SGD's aligned grown part (claims.LINEAR_BACKWARD_ALIGNED, `Claim.upper_terms`) is its Frobenius bound: every
-    reading of backward alignment is upper-free, tagged with a mark naming it at its op and input, and the tags change
-    no value. The regime is still logged where read (the conservative attribution of this step)."""
-    for op, plain, grads, regimes, marks, sides in _aligned_reads("mlp2_relu", SGD):
+    backward-alignment reading is upper-free, tagged with marks naming it at its op and input, and the tags change no
+    value. The regime is still logged where read (this step's conservative attribution)."""
+    d = derive_for(GRAPHS["mlp2_relu"](), SGD, ASSUMPTIONS["default"])
+    checked = 0
+    for op in d.graph.ops:
+        grads, regimes, sides, marks = _backward(d, op)
         aligned = [(use, free) for use, free in sides if BACKWARD_ALIGNMENT in use.stated]
-        assert all(free for _, free in aligned)
-        assert {(use.op, use.phase) for use, _ in aligned} == {(op.output.name, "backward")}
+        assert all(free and (use.op, use.phase) == (op.output.name, "backward") for use, free in aligned)
         tagged = {i for i, g in enumerate(grads) if g is not None and axes_carried(g, LOWER_MARK)}
-        assert tagged and {(i, BACKWARD_ALIGNMENT) for i in tagged} <= set(regimes)
+        assert {use.input for use, _ in aligned} == tagged
+        assert {(i, BACKWARD_ALIGNMENT) for i in tagged} <= set(regimes)
         assert {marks[int(axis[len(LOWER_MARK):])].input for i in tagged for axis in axes_carried(grads[i], LOWER_MARK)
                 } == tagged
-        assert [None if g is None else without_axes(g, LOWER_MARK) for g in grads] == plain
+        assert [None if g is None else unmarked(g) for g in grads] == _plain(d, op)
+        checked += len(tagged)
+    assert checked
 
 
 def test_a_reading_below_its_upper_bound_logs_its_regime_and_records_the_upper_use():
-    """Muon's flat grown part acts on g below the Frobenius bound (`linear.transposed_gains`): backward alignment's
-    upper side is used, so it is logged as read, recorded as an upper use, and not marked."""
-    found = 0
-    for op, plain, grads, regimes, marks, sides in _aligned_reads("mlp2_relu", MUON):
-        upper = {use for use, free in sides if BACKWARD_ALIGNMENT in use.stated and not free}
-        found += len(upper)
-        assert all(use.op == op.output.name and (use.input, BACKWARD_ALIGNMENT) in regimes for use in upper)
-        assert not upper & set(marks)
-        unmarked = {i for i, g in enumerate(grads) if g is not None and not axes_carried(g, LOWER_MARK)}
-        assert {use.input for use in upper} <= unmarked and all(grads[i] == plain[i] for i in unmarked)
-    assert found
+    """Muon's flat update acts min(fan_in, fan_out)/2 below the Frobenius bound (`linear.transposed_gains`): W_h1 (both
+    fans grow) uses backward alignment's upper side, logged and recorded, not marked; W_in (fixed fan-in) loses
+    nothing, so its reading is upper-free."""
+    assert _sides_by_op("mlp2_relu", MUON, BACKWARD_ALIGNMENT) == {("W_in", 0): {True}, ("W_h1", 0): {False}}
+
+
+def test_a_tested_use_premise_is_a_two_sided_reading_refused_at_the_read():
+    """The tested-use conditions under the transposed gains have no upper bound free of them: logged two-sided, and
+    read without one the op refuses at the reading (not only the derivation's final check)."""
+    assert _sides_by_op("mlp2_relu", ADAM, TESTED_USE_NONCANCELLATION) and all(
+        sides == {False} for sides in _sides_by_op("mlp2_relu", ADAM, TESTED_USE_NONCANCELLATION).values())
+    with pytest.raises(NoUpperReading, match=f"^linear W_h1: no reading without {TESTED_USE_NONCANCELLATION.name}$"):
+        derive_for(GRAPHS["mlp2_relu"](), ADAM, replace(ASSUMPTIONS["default"],
+                                                        without=(TESTED_USE_NONCANCELLATION.name,)))
+
+
+@pytest.mark.parametrize("model, optimizer", [("transformer", ADAM), ("attn_plain", ADAM)])
+def test_the_sides_do_not_depend_on_the_marks(model, optimizer):
+    """A comparison reads its terms without nested marks: the sides are the same with marks on and off."""
+    d = derive_for(GRAPHS[model](), optimizer, ASSUMPTIONS["default"])
+    for op in d.graph.ops:
+        assert _backward(d, op, True)[2] == _backward(d, op, False)[2]
+
+
+def test_a_comparison_inside_a_sweep_answers_on_every_ray():
+    """Inside a swept step (`exponents.swept`) the upper bound's comparison is no read of the slices: a gradient
+    growing along the swept axis, below its upper bound there, is two-sided, not refused (`NotUniform`)."""
+    graph = GRAPHS["mlp2_relu"]()
+    op = next(op for op in graph.ops if op.kind == "linear")
+    regime = Stated("test sweep regime", "a premise of the test rule")
+    rs = RuleSet("test", forward=X, delta=DX, backward=(Under((regime,), G, over=X, upper=Sum(G, G)),))
+    g = Mono.of(s=1)
+    with swept(["s"]), bound_sides() as (sides, _):
+        assert semantics.backward(rs, op, [N], g, None, None, Assumptions()) == [g]
+    assert [(use.op, free) for use, free in sides] == [(op.output.name, False)]
 
 
 def _rules(d) -> tuple:
@@ -75,7 +108,7 @@ def _rules(d) -> tuple:
 
 
 def _sides(model: str, optimizer, assumptions, stated: Stated) -> set[bool]:
-    with bound_sides() as sides:
+    with bound_sides() as (sides, _):
         derive_for(GRAPHS[model](), optimizer, assumptions)
     return {free for use, free in sides if stated in use.stated}
 
@@ -112,22 +145,155 @@ def test_without_refuses_a_reading_with_no_upper_bound_free_of_it(model, optimiz
         derive_for(GRAPHS[model](), optimizer, replace(ASSUMPTIONS["default"], without=(name,)))
 
 
+def test_without_names_only_stated_assumptions():
+    with pytest.raises(ValueError, match="must name stated assumptions"):
+        Assumptions(without=("no such assumption",))
+
+
 def test_a_claims_upper_terms_bound_it_without_its_regime():
     """Of a claim whose term 0 bounds without its regime, a reading of term 0 alone is upper-free and read without the
     regime logs nothing; a reading of both terms uses the regime's upper side, and without it refuses."""
     regime = Stated("test regime", "attains term 0")
-    claim = replace(COEFFICIENT_GRADIENT, regime=regime, upper_terms=(0,))
+    claim = replace(claims.COEFFICIENT_GRADIENT, regime=regime, upper_terms=(0,))
     inputs = dict(grad=ONE, count=N, mean=ONE, noise=ONE, factor=ONE)
-    with reading_at("op", "delta"), regimes_read(None) as regimes, lower_marks() as marks, bound_sides() as sides:
+    with reading_at("op", "delta"), regimes_read(None) as regimes, bound_sides(True) as (sides, marks):
         (bound,) = claim.restricted((0,)).exponent(**inputs)
         both = claim.exponent(**inputs)
     assert regimes == [(None, regime)] * 2 and [free for _, free in sides] == [True, False]
     assert len(marks) == 1 and marks[0].op == "op" and axes_carried(bound, LOWER_MARK) == {f"{LOWER_MARK}0"}
-    assert both == COEFFICIENT_GRADIENT.exponent(**inputs)
-    with reading_without(frozenset({regime.name})), regimes_read(None) as regimes, lower_marks() as marks:
-        assert claim.restricted((0,)).exponent(**inputs) == COEFFICIENT_GRADIENT.restricted((0,)).exponent(**inputs)
+    assert both == claims.COEFFICIENT_GRADIENT.exponent(**inputs)
+    with reading_without(frozenset({regime.name})), regimes_read(None) as regimes, bound_sides(True) as (sides, marks):
+        assert claim.restricted((0,)).exponent(**inputs) == claims.COEFFICIENT_GRADIENT.restricted((0,)).exponent(
+            **inputs)
         with pytest.raises(NoUpperReading):
             claim.exponent(**inputs)
-    assert regimes == [] and marks == []
+    assert regimes == [] and sides == [] and marks == []
+    with bound_sides() as (sides, _), pytest.raises(RuntimeError, match="outside a rule"):
+        claim.restricted((0,)).exponent(**inputs)
     with pytest.raises(ValueError, match="without a regime"):
-        replace(COEFFICIENT_GRADIENT, upper_terms=(0,))
+        replace(claims.COEFFICIENT_GRADIENT, upper_terms=(0,))
+
+
+# ----- the upper bounds, numerically: random and attaining operands at growing sizes --------------------------------
+
+SIZES = (16, 128, 1024)
+
+
+def _at(reading: list, size: int) -> float:
+    """The engine's reading (terms over `N`) at width ``size``."""
+    return mono_max(reading).value({"width": size})
+
+
+def _rms(x) -> float:
+    return float(np.sqrt(np.mean(np.square(x))))
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_the_frobenius_upper_bounds_any_transposed_action(size):
+    """rms(W^T g) <= fan_out rms(W) rms(g) (claims.LINEAR_BACKWARD_ALIGNED's reading with grown, g, factor at 1:
+    `upper_terms`, `linear.transposed_gains`' upper): Gaussian, sign and flat W, and the aligned W = g x^T attaining it."""
+    rng = np.random.default_rng(size)
+    bound = _at(claims.LINEAR_BACKWARD_ALIGNED.exponent(grown=ONE, fan_out=N, g=ONE, factor=ONE), size)
+    g, x = rng.standard_normal(size), rng.standard_normal(32)
+    gaussian = rng.standard_normal((size, 32))
+    flat = np.linalg.qr(rng.standard_normal((size, 32)))[0]
+    for w in (gaussian, np.sign(gaussian), flat, np.outer(g, x)):
+        assert _rms(w.T @ g) <= bound * _rms(w) * _rms(g) * (1 + 1e-9)
+    assert _rms(np.outer(g, x).T @ g) == pytest.approx(bound * _rms(np.outer(g, x)) * _rms(g), rel=1e-9)
+
+
+@pytest.mark.parametrize("claim", [claims.COEFFICIENT_GRADIENT, claims.ATTEND_BACKWARD_PROBS, claims.SHORTCONV_WINDOW])
+@pytest.mark.parametrize("size", SIZES)
+def test_the_aligned_reading_bounds_any_contraction(claim, size):
+    """|sum_c g_c v_c| <= K rms(g) rms(v) (Cauchy-Schwarz): the aligned reading of the coefficient gradients (mean at
+    v's scale) and the coherent window term, at unit scales, bounds independent, anti-correlated and sparse operands and
+    is attained by v = g."""
+    rng = np.random.default_rng(size)
+    names = {name for term in claim.terms for name, _ in term}
+    count = "taps" if "taps" in names else "count"
+    reading = claim.exponent(**{name: N if name == count else ONE for name in names})
+    bound = _at(reading if claim is not claims.SHORTCONV_WINDOW else reading[:1], size)
+    g = rng.standard_normal(size)
+    sparse = np.where(np.arange(size) < 3, rng.standard_normal(size), 0.0)
+    for v in (rng.standard_normal(size), -g + 0.1 * rng.standard_normal(size), sparse, g):
+        assert abs(g @ v) <= bound * _rms(g) * _rms(v) * (1 + 1e-9)
+    assert abs(g @ g) == pytest.approx(bound * _rms(g) ** 2, rel=1e-9)
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_the_aligned_gain_bounds_any_sum(size):
+    """|sum_k x_k| <= K rms(x) (`rules.sum_gains` aligned, `activation_gains`' upper): attained by equal terms."""
+    rng = np.random.default_rng(size)
+    bound = _at(rules.sum_gains(N, "aligned"), size)
+    for x in (rng.standard_normal(size), np.abs(rng.standard_normal(size)), np.ones(size)):
+        assert abs(x.sum()) <= bound * _rms(x) * (1 + 1e-9)
+    assert np.ones(size).sum() == pytest.approx(bound, rel=1e-9)
+
+
+
+def _coefficients(d, optimizer) -> dict:
+    return {(name, c): getattr(rule, c) for name, rule in parameterize(d, optimizer).items() for c in COEFFICIENTS}
+
+
+# moves: a regression pin of which assumptions move a coefficient here (the invariants hold whatever it is)
+@pytest.mark.parametrize("model, optimizer, assumptions, moves", [
+    ("attn_plain", ADAM, "indep_act_beta_half", {ACTIVATION_ALIGNMENT.name}),
+    ("mlp2_relu", MUON, "default", {BACKWARD_ALIGNMENT.name}), ("transformer", ADAM, "default", set()),
+    ("transformer", SGD, "init_grads", {COEFFICIENT_GRADIENT_INDEPENDENCE.name})])
+def test_the_safe_rule_differs_only_where_an_upper_side_is_used_and_the_maximal_rule_fails_without_it(
+        model, optimizer, assumptions, moves):
+    """Of every assumption a reading of the derivation rests on, the rule without it (`Derivation.safe_rule`) moves a
+    coefficient only if `upper_uses` names it. The maximal scales evaluated without it violate a row (or do not settle)
+    exactly where the safe scales differ; where they agree, that evaluation's gradients are the safe rule's, which
+    the coefficients moved (eps, a gradient-linear lr) are read off."""
+    with bound_sides() as (sides, _):
+        d = derive_for(GRAPHS[model](), optimizer, ASSUMPTIONS[assumptions])
+    maximal, uses = _coefficients(d, optimizer), d.upper_uses()
+
+    def evaluated(a):
+        return evaluate_resolved(d.graph, d.scales, a, d.evaluated_factors, unsettled=True)
+
+    base = evaluated(d.assumptions)
+    moved = set()
+    for name in sorted({s.name for use, _ in sides for s in use.stated}):
+        try:
+            safe = d.safe_rule(name)
+        except NoUpperReading:
+            continue
+        assert name not in {s.name for s in safe.stated}
+        if _coefficients(safe, optimizer) == maximal:
+            continue
+        moved.add(name)
+        without = evaluated(replace(d.assumptions, without=(name,)))
+        violated = not without.settled or bool(set(without.issues) - set(base.issues))
+        assert violated == (_rules(safe) != _rules(d))
+        if not violated:
+            assert {p: r.grad for p, r in safe.params.items()} == {p: r.grad for p, r in without.params.items()}
+    assert moved <= set(uses)
+    assert moved == moves
+
+
+def test_upper_uses_are_the_derivations_own_two_sided_readings():
+    """`upper_uses` re-runs the derivation's call inside `bound_sides`: exactly the readings a derive logs two-sided
+    (none replayed from a memo), by assumption."""
+    with bound_sides() as (sides, _):
+        d = derive_for(GRAPHS["attn_plain"](), ADAM, ASSUMPTIONS["indep_act_beta_half"])
+    logged = {}
+    for use, upper_free in sides:
+        for stated in () if upper_free else use.stated:
+            logged.setdefault(stated.name, set()).add(use)
+    assert logged and {name: set(uses) for name, uses in d.upper_uses().items()} == logged
+
+
+def test_an_upper_use_without_an_assumption_free_reading_derives_no_safe_rule():
+    """Of transformer/adam's two-sided readings, random backward independence has no upper bound free of it:
+    `safe_rule` raises, each time afresh from its memo."""
+    d = derive_for(GRAPHS["transformer"](), ADAM, ASSUMPTIONS["default"])
+    name = "random backward independence"
+    assert name in d.upper_uses()
+    errors = []
+    for _ in range(2):
+        with pytest.raises(NoUpperReading) as error:
+            d.safe_rule(name)
+        errors.append(error.value)
+    assert errors[0] is not errors[1] and str(errors[0]) == str(errors[1])

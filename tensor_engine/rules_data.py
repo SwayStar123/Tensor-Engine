@@ -15,12 +15,12 @@ from .calculus import DecayRadius
 from .parameterization import Gauge, MultiplierFree, Rule, Status, parameterize
 from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
-from .errors import CertificateValidationError, DerivationError
+from .errors import CertificateValidationError, DerivationError, NoUpperReading
 from .provenance import averages, memoized
 from .crossover import BaseCount, Crossover
 from .solve import Derivation, Violation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -40,6 +40,10 @@ class LoadedRules:
     provenance_computed: bool
     provenance_requires: dict[str, tuple[str, ...]]
     numeric_scales: dict[tuple[str, str], tuple[Mono, str]]
+    # per upper-used assumption: (whether a rule without it was derived, its diagnostics or why not) (`_safe`)
+    safe_rules: dict[str, tuple[bool, tuple[str, ...]]]
+    # parameter -> assumption -> the coefficients its safe rule changes; None: not computed (`include_safe`)
+    safe: dict[str, dict[str, dict[str, Mono | Envelope | Undetermined | None]]] | None
 
 
 def _mono_data(value: Mono) -> dict:
@@ -109,6 +113,12 @@ def _decode_expression(value, field: str) -> Mono | Envelope:
 
 def _axes(value: Mono | Envelope | None) -> set[str]:
     return set() if value is None or isinstance(value, Undetermined) else value.axes
+
+
+def _rule_axes(rules) -> set[str]:
+    """The axes ``rules``' coefficients and exposures read."""
+    return {axis for rule in rules for axis in rule.exposure.scale.axes.union(
+        *(_axes(getattr(rule, coefficient)) for coefficient in COEFFICIENTS))}
 
 
 def _validate_base_sizes(sizes: Mapping, used: set[str]) -> dict[str, int | float]:
@@ -182,6 +192,10 @@ def _ablations(derivation: Derivation):
                 for alternative in (item for item in _vocabulary("update_alignment") if item != current):
                     yield f"assumption:structures:{parameter}:{alternative}", replace(
                         assumptions, structures=_set_entry(value, parameter, alternative))
+            continue
+        if name == "without":     # an upper-used assumption; none without a derivation call to re-run
+            for stated in derivation.upper_uses() if derivation.rederive is not None else ():
+                yield f"assumption:without:{stated}", replace(assumptions, without=value + (stated,))
             continue
         if name == "sinkhorn_defect_decay":
             if value.powers:
@@ -290,14 +304,21 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
     requires = {}
     independent, init = derivation.derived_with
     for label, assumptions in _ablations(derivation):
+        without = sorted(set(assumptions.without) - set(derivation.assumptions.without))
         try:
-            with memoized(dict(init)):              # the derivation's zero set
-                resolved = resolve_assumptions(derivation.graph, assumptions)
-            if resolved == derivation.assumptions:
-                continue
-            ablated = derive(derivation.source, assumptions, independent, init, optimizer)
+            if without:         # the safe rule (`Derivation.safe_rule`), one channel with `_safe`
+                ablated = derivation.safe_rule(*without)
+            else:
+                with memoized(dict(init)):              # the derivation's zero set
+                    resolved = resolve_assumptions(derivation.graph, assumptions)
+                if resolved == derivation.assumptions:
+                    continue
+                ablated = derive(derivation.source, assumptions, independent, init, optimizer)
         except CertificateValidationError:
             raise
+        except NoUpperReading as error:
+            requires[label] = [f"no assumption-free reading: {error}"]
+            continue
         except DerivationError as error:
             requires[label] = [f"solver failure: {error}"]
             continue
@@ -306,7 +327,7 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
             requires[label] = diagnostics
             continue
         changed = parameterize(ablated, optimizer, gauge, training, decay_radius)
-        dependency = ":".join(label.split(":")[:2])
+        dependency = label if without else ":".join(label.split(":")[:2])     # without: the assumption's name too
         for name, rule in rules.items():
             if name not in changed:
                 raise ValueError(f"provenance ablation {label} omitted parameter {name!r}")
@@ -319,16 +340,50 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
     return dependencies, requires
 
 
+def _value(rule: Rule, coefficient: str) -> dict:
+    """A rendered coefficient: its expression, or why it has none."""
+    value = getattr(rule, coefficient)
+    if value is None:
+        zero = coefficient == "init_std" and rule.status is not Status.UNREACHED
+        return {"status": "zero_init" if zero else "not_applicable"}
+    if isinstance(value, Undetermined):
+        return {"status": "undetermined", "reason": value.reason}
+    return {"status": "exponent", "expression": _expression(value)}
+
+
+def _safe(derivation: Derivation, rules: Mapping[str, Rule], optimizer, gauge: Gauge,
+          training: TrainingScale | None, decay_radius: DecayRadius | str) -> tuple[dict, dict, set[str]]:
+    """Per upper-used assumption, whether a rule without it was derived (its diagnostics, or why not); per parameter
+    the coefficients it changes; the axes those rules read."""
+    status, changed, axes = {}, {name: {} for name in rules}, set()
+    for assumption in derivation.upper_uses():
+        try:
+            safe = derivation.safe_rule(assumption)
+            rendered = parameterize(safe, optimizer, gauge, training, decay_radius)
+        except CertificateValidationError:
+            raise
+        except DerivationError as error:
+            status[assumption] = {"derived": False, "notes": [f"no assumption-free rule derived: {error}"]}
+            continue
+        status[assumption] = {"derived": True, "notes": _diagnostics(safe)}
+        axes |= _rule_axes(rendered.values())
+        for name, rule in rules.items():
+            if name not in rendered:
+                raise ValueError(f"the rule without {assumption} omits parameter {name!r}")
+            if entries := {coefficient: _value(rendered[name], coefficient) for coefficient in COEFFICIENTS
+                           if getattr(rendered[name], coefficient) != getattr(rule, coefficient)}:
+                changed[name][assumption] = entries
+    return status, changed, axes
+
+
 def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer,
                  base_sizes: Mapping[str, int | float], gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
                  decay_radius: DecayRadius | str = DecayRadius.UPDATE,
-                 include_provenance: bool = False) -> dict:
-    """Rules must match the rendering options. Provenance re-derives each alternative; O(1) constants are omitted."""
-    used = {axis for rule in rules.values() for coefficient in COEFFICIENTS
-            for axis in _axes(getattr(rule, coefficient))}
-    used |= {axis for rule in rules.values() for axis in rule.exposure.scale.axes}
-    used |= {axis for scale, _ in derivation.numeric_scales.values() for axis in scale.axes}
+                 include_provenance: bool = False, include_safe: bool = False) -> dict:
+    """Rules must match the rendering options; base_sizes must cover every axis they (and the safe rules) read.
+    Provenance re-derives each alternative, ``include_safe`` each upper-used assumption; O(1) constants are omitted."""
+    used = _rule_axes(rules.values()) | {axis for scale, _ in derivation.numeric_scales.values() for axis in scale.axes}
     sizes = _validate_base_sizes(base_sizes, used)
 
     rendered = parameterize(derivation, optimizer, gauge, training, decay_radius)
@@ -341,21 +396,14 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     if include_provenance:
         provenance, requires = _provenance(
             derivation, rules, optimizer, gauge, training, decay_radius)
+    safe_rules, safe = {}, dict.fromkeys(rules)
+    if include_safe:
+        safe_rules, safe, safe_axes = _safe(derivation, rules, optimizer, gauge, training, decay_radius)
+        _validate_base_sizes(base_sizes, used | safe_axes)
     parameters = {}
     for name, rule in rules.items():
-        entries = {}
-        for coefficient in COEFFICIENTS:
-            value = getattr(rule, coefficient)
-            if value is None:
-                zero = coefficient == "init_std" and rule.status is not Status.UNREACHED
-                status = "zero_init" if zero else "not_applicable"
-                entries[coefficient] = {"status": status, "depends_on": list(provenance[name][coefficient])}
-            elif isinstance(value, Undetermined):
-                entries[coefficient] = {"status": "undetermined", "reason": value.reason,
-                                        "depends_on": list(provenance[name][coefficient])}
-            else:
-                entries[coefficient] = {"status": "exponent", "expression": _expression(value),
-                                        "depends_on": list(provenance[name][coefficient])}
+        entries = {coefficient: {**_value(rule, coefficient), "depends_on": list(provenance[name][coefficient])}
+                   for coefficient in COEFFICIENTS}
         # Shape is display-only; plain_step permits a stock Torch optimizer (`Transform.plain_step`).
         parameters[name] = {
             "shape": rule.shape,
@@ -378,6 +426,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             },
             "capture": None if rule.capture is None else _capture(rule.capture),
             "entries": entries,
+            "safe": safe[name],
         }
     stated = tuple(dict.fromkeys((*derivation.stated,
                                  *(item for rule in rules.values() for item in rule.assumes))))
@@ -386,12 +435,13 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                       for (op, attribute), (scale, reason) in sorted(derivation.numeric_scales.items())]
     return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes,
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
-                           "stated_items": "global (not toggleable)",
+                           "stated_items": "assumption:without where a reading uses its upper side, else global",
                            "requires": requires},
             "derivation_rests_on": rests_on, "derivation_assumed": list(derivation.assumed),
             "diagnostics": _diagnostics(derivation), "unsound": _unsound(derivation),
             "crossovers": _crossovers(derivation),
-            "numeric_scales": numeric_scales, "parameters": parameters}
+            "numeric_scales": numeric_scales, "safe_rules": {"computed": include_safe, "assumptions": safe_rules},
+            "parameters": parameters}
 
 
 def _capture(c: Capture) -> dict:
@@ -445,12 +495,33 @@ def _load_capture(data, name: str) -> Capture | None:
         raise ValueError(f"{where}: malformed certificate ({error!r})") from None
 
 
+# the coefficients each status but "exponent" may take (and init_std not_applicable for an unreached parameter)
+_VALUELESS = {"zero_init": ("init_std",), "undetermined": ("lr", "eps", "weight_decay"),
+              "not_applicable": ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")}
+
+
+def _load_value(entry, coefficient: str, where: str, rule_status: Status):
+    """A coefficient `_value` wrote, checked against what the coefficient and the rule's status allow."""
+    if coefficient not in COEFFICIENTS:
+        raise ValueError(f"{where}: unknown coefficient")
+    status = entry["status"]
+    if status == "exponent":
+        return _decode_expression(entry["expression"], where)
+    unreached = (status, coefficient) == ("not_applicable", "init_std") and rule_status is Status.UNREACHED
+    if coefficient not in _VALUELESS.get(status, ()) and not unreached:
+        raise ValueError(f"{where}: invalid status {status!r}")
+    if status != "undetermined":
+        return None
+    if not isinstance(reason := entry["reason"], str) or not reason:
+        raise ValueError(f"{where}: undetermined reason must be a nonempty string")
+    return Undetermined(reason)
+
+
 def load_rules(data: Mapping) -> LoadedRules:
     """Load coefficients, reference sizes, and stated assumptions. Retain optimizer and gauge separately."""
     if data.get("schema_version") != SCHEMA_VERSION:
         raise ValueError(f"unsupported rules schema version {data.get('schema_version')!r}")
-    result = {}
-    provenance = {}
+    result, provenance, safe = {}, {}, {}
     for name, parameter in data["parameters"].items():
         entries = parameter["entries"]
         missing = set(COEFFICIENTS) - entries.keys()
@@ -461,27 +532,16 @@ def load_rules(data: Mapping) -> LoadedRules:
             rule_status = Status(parameter["status"])
         except ValueError:
             raise ValueError(f"{name}.status: unknown value {parameter['status']!r}") from None
-        values = {}
-        provenance[name] = {}
-        for coefficient in COEFFICIENTS:
-            entry = entries[coefficient]
-            status = entry["status"]
-            if status == "exponent":
-                values[coefficient] = _decode_expression(entry["expression"], f"{name}.{coefficient}")
-            elif status == "zero_init" and coefficient == "init_std":
-                values[coefficient] = None
-            elif status == "not_applicable" and (coefficient in ("lr", "eps", "weight_decay", "one_minus_beta1",
-                                                                   "one_minus_beta2")
-                                                 or coefficient == "init_std" and rule_status is Status.UNREACHED):
-                values[coefficient] = None
-            elif status == "undetermined" and coefficient in ("lr", "eps", "weight_decay"):
-                reason = entry["reason"]
-                if not isinstance(reason, str) or not reason:
-                    raise ValueError(f"{name}.{coefficient}: undetermined reason must be a nonempty string")
-                values[coefficient] = Undetermined(reason)
-            else:
-                raise ValueError(f"{name}.{coefficient}: invalid status {status!r}")
-            provenance[name][coefficient] = tuple(entry["depends_on"])
+        values = {coefficient: _load_value(entries[coefficient], coefficient, f"{name}.{coefficient}", rule_status)
+                  for coefficient in COEFFICIENTS}
+        provenance[name] = {coefficient: tuple(entries[coefficient]["depends_on"]) for coefficient in COEFFICIENTS}
+        if parameter["safe"] is not None:
+            if not all(parameter["safe"].values()):
+                raise ValueError(f"{name}.safe: an assumption listed with no changed coefficient")
+            safe[name] = {assumption: {coefficient: _load_value(entry, coefficient,
+                                                                f"{name}.safe.{assumption}.{coefficient}", rule_status)
+                                       for coefficient, entry in changed.items()}
+                          for assumption, changed in parameter["safe"].items()}
         exposure_data = parameter["exposure"]
         constant_data = exposure_data["constant"]
         try:
@@ -545,10 +605,14 @@ def load_rules(data: Mapping) -> LoadedRules:
         if not isinstance(reason, str) or not reason:
             raise ValueError(f"{field}.reason: expected a nonempty string")
         numeric_scales[key] = (_decode_monomial_expression(entry["expression"], field + ".expression"), reason)
-    used = {axis for rule in result.values() for coefficient in COEFFICIENTS
-            for axis in _axes(getattr(rule, coefficient))}
-    used |= {axis for rule in result.values() for axis in rule.exposure.scale.axes}
-    used |= {axis for scale, _ in numeric_scales.values() for axis in scale.axes}
+    used = _rule_axes(result.values()) | {axis for scale, _ in numeric_scales.values() for axis in scale.axes}
+    used |= {axis for by in safe.values() for changed in by.values() for value in changed.values()
+             for axis in _axes(value)}
+    computed = data["safe_rules"]["computed"]
+    if not isinstance(computed, bool) or (computed and safe.keys() != result.keys()) or (not computed and (
+            safe or data["safe_rules"]["assumptions"])):
+        raise ValueError("safe: every parameter's safe entry is an object where safe_rules.computed, else null, and "
+                         "safe_rules lists no assumption")
     sizes = _validate_base_sizes(data["base_sizes"], used)
     assumptions = tuple(_load_stated(item, "derivation_rests_on") for item in data["derivation_rests_on"])
     notes = {}
@@ -559,6 +623,13 @@ def load_rules(data: Mapping) -> LoadedRules:
         notes[key] = tuple(raw)
     metadata = data["provenance"]
     requires = {label: tuple(items) for label, items in metadata["requires"].items()}
+    safe_rules = {}
+    for assumption, entry in data["safe_rules"]["assumptions"].items():
+        if not isinstance(entry["derived"], bool) or not all(isinstance(n, str) and n for n in entry["notes"]):
+            raise ValueError(f"safe_rules.{assumption}: expected a boolean derived and nonempty string notes")
+        safe_rules[assumption] = (entry["derived"], tuple(entry["notes"]))
+    if unlisted := {a for by in safe.values() for a in by if not safe_rules.get(a, (False,))[0]}:
+        raise ValueError(f"safe: rules without {sorted(unlisted)}, which safe_rules does not list as derived")
     return LoadedRules(result, sizes, assumptions, notes["derivation_assumed"], notes["diagnostics"],
                        _load_unsound(data["unsound"]), _load_crossovers(data["crossovers"]), provenance,
-                       metadata["computed"], requires, numeric_scales)
+                       metadata["computed"], requires, numeric_scales, safe_rules, safe if computed else None)
