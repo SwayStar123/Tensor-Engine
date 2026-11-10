@@ -143,10 +143,6 @@ def test_a_memo_is_not_written_where_the_stat_key_is_unsound(tmp_path, monkeypat
     assert not (tmp_path / ".lake").exists()
 
 
-@pytest.mark.parametrize("name", ["posix", "nt"])
-def test_the_stat_key_is_sound_exactly_off_windows(name):
-    assert lean_identity.stat_key_sound(name) == (name != "nt")
-
 
 def test_a_lean_binary_outside_the_sysroot_bin_is_refused(tmp_path, monkeypatch):
     root = tmp_path / "sysroot"

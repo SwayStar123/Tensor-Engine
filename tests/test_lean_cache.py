@@ -869,6 +869,8 @@ def test_a_compiler_that_cannot_be_identified_skips_the_cache_and_still_builds(p
     out = capsys.readouterr()
     assert "cannot identify the Lean compiler" in out.err and store.puts == [] and project.cache_gets == []
     assert out.out.splitlines()[-1] == "lean cache: lake build succeeded without the shared cache"
+    [(_, env)] = [call for call in project.calls if call[0][0] == "build"]
+    assert env["LAKE_CACHE_DIR"] != str(project.cache)          # a private Lake cache: nothing reusable is left
 
 
 def test_a_failed_lake_build_ends_with_its_exit_status_not_a_clean_summary(project, store, capsys):

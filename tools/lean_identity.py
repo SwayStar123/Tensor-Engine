@@ -26,12 +26,7 @@ PROXIES = ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY"
 REPORT = "import os; print(os.environ['LEAN']); print(os.environ['LEAN_SYSROOT'])"
 
 
-def stat_key_sound(os_name: str) -> bool:
-    """Whether a stat key identifies content (see the module docstring)."""
-    return os_name != "nt"
-
-
-STAT_KEY_SOUND = stat_key_sound(os.name)
+STAT_KEY_SOUND = os.name != "nt"     # see the module docstring
 
 
 def tool_env(proxy_credentials: bool = False) -> dict[str, str]:

@@ -315,8 +315,9 @@ def forget_record() -> None:
 def clear_build(why: str) -> None:
     print(f"lean cache: {why}: deleting {BUILD}", flush=True)
     try:
-        with contextlib.suppress(FileNotFoundError):
-            shutil.rmtree(BUILD)
+        shutil.rmtree(BUILD)
+    except FileNotFoundError:
+        pass
     except OSError as error:
         raise SystemExit(f"cannot delete {BUILD}: {error}")
 
@@ -324,8 +325,9 @@ def clear_build(why: str) -> None:
 def check_record(toolchain: str, compiler: str) -> None:
     """Compare `compiler.json` with the running compiler before building, then record it (every output made afterwards
     comes from it): refuse a toolchain changed in place; empty the build of a switched toolchain or of unknown
-    provenance. Lake's cache is never touched: elan keeps it per toolchain, and only that toolchain, immutable and
-    checked by the record, writes it."""
+    provenance. Lake's cache is never touched: elan keeps it per toolchain, only that toolchain writes it (a build by an
+    unidentified compiler gets a private one), and elan keeps toolchains immutable. The record names only the last
+    toolchain, so a toolchain reinstalled with other binaries while another was in use is outside this check."""
     record = record_path()
     try:
         recorded = json.loads(record.read_text(encoding="utf-8"))
@@ -795,7 +797,9 @@ def build(targets: list[str], no_cache: bool) -> int:
     notes[:0] = banners
     with tempfile.TemporaryDirectory() as tmp:
         mappings = Path(tmp, "mappings.jsonl")
-        status = lake("build", "-o", str(mappings), *targets).returncode
+        # an unidentified compiler must not write a Lake cache a later identified build could reuse
+        private = {} if prefix is not None else {"LAKE_CACHE_DIR": str(Path(tmp, "lake-cache"))}
+        status = lake("build", "-o", str(mappings), *targets, env=private).returncode
         if prefix is not None and not unchanged(known):
             digests = {}
             notes.append("WARNING: the Lean compiler changed during the build: nothing from it is shared, and the next "
