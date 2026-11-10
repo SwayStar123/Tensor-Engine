@@ -53,7 +53,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
                         present, present_, str_eq)
 from ..rulelang import semantics
 from ..sde import Exposure
-from .base import (ALL, LOCAL, POSITION_WISE, SCALE, Accumulation, Dependence, Primitive, Sums, entry_floor,
+from .base import (ALL, LOCAL, POSITION_WISE, POSITIVE, SCALE, Accumulation, Dependence, Primitive, Sums, entry_floor,
                    backward_sum, derived_factor, gradient_formed, passes, product_sum, rescaled)
 
 SPREAD_ROUTING = Stated(
@@ -61,19 +61,20 @@ SPREAD_ROUTING = Stated(
     "the selected members' scores are comparable (their ratio bounded, as for positive router scores of O(1) logits "
     "at init): each normalised weight is Theta(1/k) and an unnormalised one Theta(score) (claims.ROUTE_NORMALIZER's "
     "bounds); a router that has sharpened onto fewer than k members (one weight ~ 1) makes the rules under-estimate "
-    "the routed output and its gradients. Not stated over a fixed N where the selection ranks nonnegative scores "
-    "themselves (`spreads`): then the selected maximum is the global one and the weights' RMS (sqrt(sum w^2) in "
-    "[k^-1/2, 1]), S / s_max in [1, k] and s_max over the scores' RMS in [1, N^1/2] are size-independent; a selection "
-    "bias or signed scores can select scores far below their RMS",
+    "the routed output and its gradients. Not stated over a fixed N where the selection ranks scores floored at a "
+    "positive constant themselves (`spreads`): then the selected maximum is the global one, S > 0, and the weights' "
+    "RMS (sqrt(sum w^2) in [k^-1/2, 1]), S / s_max in [1, k] and s_max over the scores' RMS in [1, N^1/2] are "
+    "size-independent; a selection bias or signed scores can select scores far below their RMS, and scores that can "
+    "be zero (relu) give S = 0",
     consequence=("route_normalizer",))
 
 
 def spreads(route: Op) -> tuple[Stated, ...]:
     """`SPREAD_ROUTING` where the route's members grow on some axis, or its selected maximum may not be the global
-    maximum of nonnegative scores (a selection bias, or scores with no derived nonnegative floor)."""
+    maximum of scores floored at a positive constant (a selection bias, or no such floor: `base.entry_floor`)."""
     over, scores = route.inputs[0].dims[0], route.inputs[0]
     fixed = (not provenance.count_grows(over.size) and not route.attrs["selection_bias"]
-             and entry_floor(scores) is not None)
+             and entry_floor(scores) == POSITIVE)
     return () if fixed else (SPREAD_ROUTING,)
 
 
