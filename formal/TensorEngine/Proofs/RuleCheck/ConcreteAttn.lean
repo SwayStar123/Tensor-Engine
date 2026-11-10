@@ -52,11 +52,12 @@ theorem nodeHyp_attend (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {i j : Nat} {p : Op
     (heff : effectiveCount keys (averageCoherence op ctx.assumptions ctx.assumptions.valueIndependence) = pure eff)
     (hag : alignedGain keys ctx.assumptions.activationAlignment = pure ag)
     (hvg : valueChangeGains keys ctx.assumptions = pure gs)
-    (hc : AttendClaims A r (q i) (q j) qz keys eff ag) (hng : pretrainedShape p = false := by rfl) :
+    (hc : AttendClaims A r (q i) (q j) qz keys eff ag) (hng : pretrainedShape p = false := by rfl)
+    (hao : acrossOverlapOf op ctx.assumptions = none := by rfl) :
     NodeHyp A r ⟨op, [i, j], p, ctx, none⟩ [q i, q j] qz := by
   obtain ⟨n, qm, G, Km, K, hn, hG, ⟨nw, nm, nv, nG, nch⟩, ⟨nzS, nzL, nzP⟩, hcommon, hF, hid⟩ := hc
   obtain ⟨u, hu, hGu⟩ := upper_valueChangeGain hr hag hvg hG
-  exact ⟨FwdHyp.prim (FwdHypPrim.attend hk hkeys heff hn ⟨nw, nm, nv⟩ Km hcommon K hF) hng,
+  exact ⟨FwdHyp.prim (FwdHypPrim.attend hk hkeys heff hao hn ⟨nw, nm, nv⟩ Km hcommon K hF) hng,
     DeltaHyp.attend hk hkeys hag hvg hu hG hGu ⟨nG, nG, nw, nv, nch⟩ K
       (fun c N hN => (hid c N hN).trans_eq (by ring)), nzS, nzL, nzP⟩
 
