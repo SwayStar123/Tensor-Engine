@@ -88,7 +88,7 @@ lemma lifetime_bounds {b : ℝ} (hb0 : 0 ≤ b) (hb1 : b < 1) (n : ℕ) :
     · exact div_le_div_of_nonneg_right (by linarith) hq.le
 
 theorem sde_frozen_lifetime_identity_holds : sde_frozen_lifetime_identity := by
-  intro Ω _ _ b lr θ0 r g K j ξ σ hb0 hb1 hj hξ
+  intro Ω _ _ b lr θ0 r g K j ξ σ hb0 hb1 hj _ hξ
   refine ⟨fun δ => ?_, geom_closed hb1 _, lifetime_bounds hb0 hb1 _, ?_⟩
   · rw [sum_update_buf b g j K _ hj]
     ring

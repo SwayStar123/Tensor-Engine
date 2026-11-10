@@ -690,6 +690,7 @@ OUTSIDE_THE_DERIVATION = frozenset({
 RESEARCH_AREA_REASONS = {
     "FilterKernels": "finite-level facts for sde.BETA_CLOCK_KEPT / FILTERED_RMS (P47); cited by assumptions, not read by a rule",
     "BetaClockKernel": "clock-level equivalence of a frozen slow-clock EMA (P47 6(d)); special case of sde.SLOW_MEMORY_RESPONSE, deduplicates sde.BETA_CLOCK_KEPT",
+    "FrozenRatioRms": "the frozen-filter RMS of Adam's ratio step (P47); read by `sde._ratio_rms_proved`, discharging `filtered step RMS`",
     "FilterStates": "finite-step facts for sde.FIXED_MEMORY_RESPONSE / SLOW_MEMORY_RESPONSE (P47); cited, not read by a rule",
     "FilterWitnesses": "counterexamples to universal response readings (P47); cited by assumptions, not read by a rule",
     "Solver": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",

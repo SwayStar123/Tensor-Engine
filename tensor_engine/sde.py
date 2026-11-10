@@ -13,7 +13,7 @@ from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, Memor
                        Optimizer, ResponseScope, StepForm, Transform, TransformRuleData, clip_binds, gap_order,
                        horizon_power,
                        transform_rule_data)
-from .claims import (ADAM_CLOCK_BOUND, SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
+from .claims import (ADAM_CLOCK_BOUND, FROZEN_RATIO_RMS, SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
                      SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_FROZEN_FILTER_RMS,
                      SDE_FROZEN_LIFETIME, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS,
                      SDE_STEPS, SDE_TRANSFORM_RESPONSE)
@@ -651,15 +651,13 @@ def _filter_gain(data: TransformRuleData, clocks: tuple[Mono, Mono],
     return H * total.order, None
 
 
-def _step_diffusion_stated(data: TransformRuleData, scale: TrainingScale, grade, betas, joint: bool,
-                           assumptions: list[Stated]) -> list[Stated]:
-    """The step-diffusion reading's statements. A linear, undamped readout of an executed heavy-ball filter under
-    Gaussian innovations is proved at a frozen gradient law (claim SDE_FROZEN_LIFETIME), which the innovation model states."""
+def _step_diffusion_stated(data: TransformRuleData, scale: TrainingScale, betas, joint: bool,
+                           parameter_scale: Mono | None, assumptions: list[Stated]) -> list[Stated]:
+    """The step-diffusion reading's statements. A frozen linear readout of an executed heavy-ball filter is proved at a
+    frozen gradient law (claim SDE_FROZEN_LIFETIME), which the innovation model states."""
     gaps = Gaps.betas()     # the base betas lie in [0, 1) (`_base_gaps`, `torch_bridge.param_groups`)
-    frozen = (not joint and scale.innovations is Innovations.GAUSSIAN and data.transform.linear
-              and grade.first == 1 and grade.second == 0 and grade.weight == 0 and data.damping is None
-              and not data.bias_corrected and data.momentum_filter(gaps) == Momentum.HEAVY_BALL.filter(gaps[0]))
-    if not frozen:
+    if not (not joint and _frozen_linear_readout(data, scale, parameter_scale) and not data.bias_corrected
+            and data.momentum_filter(gaps) == Momentum.HEAVY_BALL.filter(gaps[0])):
         return [STEP_DIFFUSION_RESPONSE]
     model = [] if any(item.name == INNOVATION_MODEL for item in assumptions) else [_gaussian_response_assumption(
         data, None, betas, " The slow-memory limit stated above (the joint, moving-parameter limit of its filter state "
@@ -679,14 +677,16 @@ def _filter_rms(scale: TrainingScale, first_clock: Mono, step_noise: Mono,
     return (None, error) if error else (first + gain, None)
 
 
-def _frozen_linear_filter(data: TransformRuleData, scale: TrainingScale) -> bool:
-    """Whether `FILTERED_RMS` is proved at this use (claim SDE_FROZEN_FILTER_RMS, every base beta in [0, 1)): a linear,
-    undamped first-moment readout whose executed weights are powers of its first beta (bias-corrected, so they sum to 1,
-    or uncorrected with leading weight 1: the heavy ball) under declared iid Gaussian innovations. Any other filter
-    stays stated."""
+def _frozen_linear_readout(data: TransformRuleData, scale: TrainingScale, parameter_scale: Mono | None) -> bool:
+    """The hypotheses the frozen linear-filter claims (SDE_FROZEN_FILTER_RMS, SDE_FROZEN_LIFETIME; every base beta in
+    [0, 1)) share: the executed update is theta - lr (linear first-moment readout of g), undamped, its weights powers of
+    its first beta (bias-corrected, so they sum to 1, or uncorrected with leading weight 1) and nothing else acting on
+    the weight (no gradient-coupled L2, no manifold map), under declared iid Gaussian innovations. Decoupled decay only
+    multiplies the displacement by a factor of exponent 0 (SDE_DECAY_DISPLACEMENT)."""
     grade = data.output.grade
     if not (data.transform.linear and data.transform.executable and data.damping is None
-            and (grade.first, grade.second) == (1, 0) and scale.innovations is Innovations.GAUSSIAN):
+            and (grade.first, grade.second, grade.weight) == (1, 0, 0) and scale.innovations is Innovations.GAUSSIAN
+            and parameter_scale is None and not data.projected):
         return False
     betas = Gaps.betas()
     try:
@@ -694,6 +694,22 @@ def _frozen_linear_filter(data: TransformRuleData, scale: TrainingScale) -> bool
     except (NotImplementedError, NotEvaluated):
         return False
     return one_pole(filt, betas[:1]) and (data.bias_corrected or as_gaps(filt.taps[0]) == as_gaps(1))
+
+
+def _ratio_rms_proved(data: TransformRuleData, scale: TrainingScale, memory: MemoryClass, betas, eps,
+                      beta1: Mono, beta2: Mono) -> tuple[str, ...]:
+    """`frozen_ratio_rms` where each of its hypotheses is decided here: the executed step is Adam's m / (sqrt v + eps)
+    per entry (`StepForm.ADAM`, entrywise, and no weight manifold mapping it: a wrapped or projected step is excluded) with both moments
+    bias-corrected EMAs of the shipped filter, base eps > 0, one moving clock for both betas (slow memory) from base
+    betas 0 <= b1 < b2 < 1 (then 1 - b1 = h, 1 - b2 = kappa h with kappa < 1 along the clock: M0 <= 2 / (1 - kappa)),
+    and Gaussian innovations. Its remaining premise, 2 max(1/n, 1 - b2) <= 3/128, is the scaling limit the exponent
+    reading is taken in."""
+    adam = (data.transform.step_form is StepForm.ADAM and data.transform.executable and data.bias_corrected
+            and data.second_moment_bias_corrected and data.entrywise and not data.projected)
+    one_clock = memory is MemoryClass.SLOW and beta1 == beta2 and beta2 != Mono()
+    base = betas is not None and 0 <= betas[0] < betas[1] < 1 and eps is not None and eps > 0
+    gaussian = scale.innovations is Innovations.GAUSSIAN
+    return (FROZEN_RATIO_RMS.name,) if adam and one_clock and base and gaussian else ()
 
 
 def _clock_powers(clocks) -> tuple[list[Fraction] | None, str | None]:
@@ -999,6 +1015,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         assumptions.append(BETA_CLOCK_KEPT)
     # eps > 0 for every reading below: at eps = 0 the executed 0/0 (a zero state and gradient) is nan where Lean reads 0
     damped = eps is not None and eps > 0
+    ratio_rms_proved = _ratio_rms_proved(data, scale, memory, betas, eps, beta1, beta2)
     equal_betas = beta1 == beta2 and betas is not None and betas[0] == betas[1]
     if data.second_moment_normalised and second_moves and not (equal_betas and damped):
         # equal betas: S_t = 1 (adam_direction_bound (c)); adam_clock_bound (e): one clock keeps
@@ -1234,13 +1251,13 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         if error:
             update = Undetermined(f"step RMS: {error}")
         else:
-            if grade.first and _frozen_linear_filter(data, scale):
-                assumptions.append(replace(FILTERED_RMS, proved=(SDE_FROZEN_FILTER_RMS.name,)))
-                if not any(item.name == INNOVATION_MODEL for item in assumptions):
+            if grade.first:
+                proved = ratio_rms_proved or ((SDE_FROZEN_FILTER_RMS.name,)
+                                              if _frozen_linear_readout(data, scale, parameter_scale) else ())
+                assumptions.append(replace(FILTERED_RMS, proved=proved))
+                if proved and not any(a.name == INNOVATION_MODEL for a in assumptions):
                     assumptions.append(_gaussian_response_assumption(
                         data, None, betas, " The memory class's moving-parameter limit stays assumed (stated above)."))
-            elif grade.first:
-                assumptions.append(FILTERED_RMS)
             update = SDE_STEP_RMS.exponent(lr=lr, first_contribution=grade.first * first,
                                            second_contribution=grade.second * b)[0]
         # the noise passes through the same filter gain lr absorbs; an integrated covariance already sums it
@@ -1248,7 +1265,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         if isinstance(response, Undetermined):
             step_diffusion = response
         else:
-            assumptions += _step_diffusion_stated(data, scale, grade, betas, joint, assumptions)
+            assumptions += _step_diffusion_stated(data, scale, betas, joint, parameter_scale, assumptions)
             step_diffusion = SDE_STEP_DIFFUSION.exponent(lr=lr, response=response, gain=lifetime)[0]
     if (cap := data.transform.clip_premise) is not None and isinstance(lr, Mono):
         if (binds := clip_binds(data.transform, update - lr if isinstance(update, Mono) else update)) is not None:

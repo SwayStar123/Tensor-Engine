@@ -100,5 +100,6 @@ import TensorEngine.Axioms.FrozenFilterRms
 import TensorEngine.Axioms.FilterWitnesses
 import TensorEngine.Axioms.FilterStates
 import TensorEngine.Axioms.FrozenLifetime
+import TensorEngine.Axioms.FrozenRatioRms
 import TensorEngine.Axioms.StepShare
 import TensorEngine.Axioms.SignStein

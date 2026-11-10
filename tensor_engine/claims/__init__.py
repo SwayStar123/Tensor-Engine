@@ -99,6 +99,7 @@ from . import frozen_filter_rms
 from . import filter_witnesses
 from . import filter_states
 from . import frozen_lifetime
+from . import frozen_ratio_rms
 
 from . import sign_stein
 from . import step_share
@@ -199,6 +200,7 @@ from .frozen_filter_rms import *  # noqa: F401,F403
 from .filter_witnesses import *  # noqa: F401,F403
 from .filter_states import *  # noqa: F401,F403
 from .frozen_lifetime import *  # noqa: F401,F403
+from .frozen_ratio_rms import *  # noqa: F401,F403
 
 from .sign_stein import *  # noqa: F401,F403
 from .step_share import *  # noqa: F401,F403
@@ -219,7 +221,7 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              lr_transfer, precision, vardim_poincare, vardim_uniform, vardim_pl, absint,
                              sinkhorn_sensitivity, hyper_feedback, hyper_depth, readouts, decay,
                              route_flips, filter_kernels, beta_clock_kernel, frozen_filter_rms, filter_witnesses, filter_states,
-                             frozen_lifetime, step_share, sign_stein)}
+                             frozen_lifetime, frozen_ratio_rms, step_share, sign_stein)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():
