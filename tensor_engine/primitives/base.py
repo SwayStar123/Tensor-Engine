@@ -1093,12 +1093,15 @@ def undeclared(kind: str, sums: str):
     raise UndeclaredSums(f"{kind}: accumulation of {sums} is not declared")
 
 
-def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE, within: Mono = ONE) -> Accumulation:
+def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE, within: Mono = ONE,
+                    spans: Mono = ONE) -> Accumulation:
     """A weight gradient's sum over its hard per-step count, the batch times `sequence_uses`, times ``share`` (<= 1:
     the fraction of those terms one entry's gradient reads nonzero; the others add exact zeros) and a routed use's own
     k / N (``support_over``), times ``within`` terms per use (e.g. the sources a query reads; a use's terms aligned in
     training). P_eff (``effective`` <= uses) sets only its coherence: independent over batch x P_eff in training (over
-    all the terms when there are fewer), over every term at init (claims.EQUICORRELATED_SUM)."""
+    all the terms when there are fewer), over every term at init (claims.EQUICORRELATED_SUM). ``spans``: the hard
+    uses the parameter multiplies at once (a gain's statistic slots), which the hard count, not the nonzero share, must
+    cover."""
     uses = op.attrs.get("uses", ONE)
     if not effective.le(uses):
         raise ValueError(f"{op.output.name}: P_eff {effective} exceeds the hard use count {uses}; declare the graph's "
@@ -1109,6 +1112,9 @@ def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE, w
     if not share.le(ONE):
         raise ValueError(f"{op.output.name}: a share {share} of the uses that grows")
     batch = Mono.of(batch=1)
+    if not spans.le(batch + sequence_uses(op)):
+        raise ValueError(f"{op.output.name}: the weight gradient sums {batch + sequence_uses(op)} hard terms, fewer "
+                         f"than the {spans} batch / position slots its statistic spans; declare the uses")
     count, pooled = batch + sequence_uses(op) + share + within, batch + effective
     # the fewer of the two on each ray: piecewise where they are incomparable (e.g. a lookup's growing copies and vocab)
     independent = count if d.assumptions.gradient_scale == GradientScale.INIT else mono_min([count, pooled])

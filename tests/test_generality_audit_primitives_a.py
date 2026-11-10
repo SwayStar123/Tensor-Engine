@@ -126,19 +126,35 @@ _PARAMETERISED = {
 }
 
 
+def _gradient(graph, d, param):
+    op = next(o for o in graph.ops if o.param is not None and o.param.name == param)
+    (gradient,) = [a for a in of(op).accumulations(op, d) if a.what == "weight gradient"]
+    return gradient
+
+
 @pytest.mark.parametrize("name", _PARAMETERISED)
 def test_routed_weight_gradient_counts_its_members_share(name):
     """A routed per-expert parameter and W_down[e] read one output gradient (nonzero at k / N of positions), so their
-    gradients sum equally many terms."""
+    gradients sum the B hard terms times k / N = 1 / experts of them (k fixed), and rest on the routing's balance."""
     graph = _routed(_PARAMETERISED[name])
     d = derive_for(graph, ADAM)
-    ops = {op.output.name: op for op in graph.ops if op.param is not None}
+    expected = Mono.of(batch=1, experts=-1)
+    for param in (name, "W_down"):
+        gradient = _gradient(graph, d, param)
+        assert gradient.length == expected, (param, gradient.length)
+        assert {"balanced exposure", "spread routing weights"} <= {s.name for s in gradient.assumes}
 
-    def length(param):
-        op = next(o for o in ops.values() if o.param.name == param)
-        (gradient,) = [a for a in of(op).accumulations(op, d) if a.what == "weight gradient"]
-        return gradient.length
-    assert length(name) == length("W_down")
+
+@pytest.mark.parametrize("opt", [ADAM, SGD], ids=["adam", "sgd"])
+@pytest.mark.parametrize("kind", ["rms", "layer", "l2"])
+def test_routed_norm_gain_gradient_counts_its_members_share(kind, opt):
+    """A routed gain multiplies every slot its statistic spans (the hard uses); only the nonzero terms, k / N of them,
+    are summed."""
+    graph = _routed(lambda g, y, dims: g.norm(y, "routed_norm", over=(dims[-1],), gain_dims=dims, kind=kind))
+    d = derive_for(graph, opt)
+    gain = next(o for o in graph.ops if o.output.name == "routed_norm")
+    assert any(a.what == "weight gradient" for a in of(gain).accumulations(gain, d))
+    assert _gradient(graph, d, gain.param.name).length == Mono.of(batch=1, experts=-1)
 
 
 def _gram_roundtrip(trained_input: bool) -> Graph:
@@ -158,8 +174,7 @@ def test_gram_roundtrip_on_a_trained_input_keeps_ws_rule():
     assert (trained.lr, trained.weight_decay) == (control.lr, control.weight_decay)
 
 
-def test_routed_lookup_refuses_its_row_gradient():
-    """A routed lookup's id share times k / N needs the routing's dependence on the id, which structure does not give."""
+def _routed_lookup(top) -> Graph:
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     experts, topk = g.dim("experts", base_size=1, experts=1), g.dim("topk", base_size=1)
@@ -168,9 +183,32 @@ def test_routed_lookup_refuses_its_row_gradient():
     x = g.norm(h, "ln")
     scores = g.act(g.linear(x, experts, "W_router"), "sigmoid", "scores")
     values = g.add(g.linear(tok, (experts, d), "E_routed"), g.grouped(x, experts, d, "W_down"), "vals")
-    routed = g.route(scores, values, experts, topk, "routed")
+    routed = g.route(scores, values, experts, {"top-k": topk, "every": experts}[top], "routed", normalize=top == "top-k")
     g.loss(g.linear(g.norm(g.add(h, routed, "res"), "ln_f"), vocab, "unembed"))
-    d = derive_for(g, ADAM)
+    return g
+
+
+def _row_gradient(g, d):
     op = next(o for o in g.ops if o.output.name == "E_routed")
+    return of(op).accumulations(op, d)
+
+
+def test_routed_lookup_refuses_its_row_gradient():
+    """A routed lookup's id share times k / N needs the routing's dependence on the id, which structure does not give."""
+    g = _routed_lookup("top-k")
     with pytest.raises(NotImplementedError, match="routing's dependence on the looked-up id"):
-        of(op).accumulations(op, d)
+        _row_gradient(g, derive_for(g, ADAM))
+
+
+def test_a_lookup_routed_to_every_member_keeps_the_lookup_law():
+    """Exposure exactly one (k = N at every size) selects every member at every position: the routing carries no
+    dependence on the id, so the row gradient is the unrouted lookup's."""
+    g = _routed_lookup("every")
+    (row,) = _row_gradient(g, derive_for(g, ADAM))
+    control = Graph()
+    vocab, d = control.dim("vocab"), control.dim("d_model", width=1)
+    h = control.linear(control.input("tok", vocab, encoding="one_hot"), d, "embed")
+    control.loss(control.linear(control.norm(h, "ln_f"), vocab, "unembed"))
+    op = next(o for o in control.ops if o.output.name == "embed")
+    (expected,) = of(op).accumulations(op, derive_for(control, ADAM))
+    assert (row.what, row.length) == (expected.what, expected.length)
