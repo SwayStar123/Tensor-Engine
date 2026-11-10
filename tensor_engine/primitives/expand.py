@@ -28,6 +28,9 @@ class Expand(Gather, Primitive):
 
     builders = ("expand",)
 
+    def entry_copy(self, op):
+        return True
+
     def position_map(self, op):
         return POSITION_WISE  # copies features within a position
 

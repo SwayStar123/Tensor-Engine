@@ -12,12 +12,13 @@ import pytest
 import torch
 import torch.nn as nn
 
-from tensor_engine import ADAM, codegen, derive, derive_for, lint, parameterize
+from tensor_engine import ADAM, codegen, derive, derive_for, lint, measurable, parameterize, provenance
 from tensor_engine.assumptions import NotDerived, NotMaximal
 from tensor_engine.errors import FrontendError
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import runtime_mask_reason, trace
 from tensor_engine.parts import sliced
+from tensor_engine.primitives import of
 from tensor_engine.rescaling import placements
 from tests.cached import copied
 
@@ -497,3 +498,53 @@ def test_tied_head_resolves_through_every_setup_entry(name):
     assert codegen.generate(traced, model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99),
                             numeric_scales=derivation.numeric_scales).groups
     traced.apply_multipliers(model, rules, scale)
+
+
+ROTARY = ("hf_llama", "hf_gemma", "hf_gemma3", "hf_mistral_sliding", "hf_mixtral_batched_mm", "hf_qwen2", "hf_qwen3",
+          "hf_qwen3_moe_batched_mm")
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", ROTARY)
+def test_rotary_models_do_not_state_uncorrelated_coordinates(name):
+    """Every rotary operand is a projection's rows regrouped into heads (a grid over heads x head_dim,
+    `measurable`), normed or not, rotated; its keys through the cache layout and the repeat of kv heads, which keep
+    the head_dim axis: `UNCORRELATED_COORDINATES` is discharged at every contraction."""
+    require_pinned(next(case for case in CASES if case.name == name).package)
+    stated = provenance.correlated_operands(traced_case(name).graph, {})[1]
+    assert provenance.UNCORRELATED_COORDINATES.name not in [s.name for s in stated]
+
+
+@pytest.mark.slow
+def test_a_llama_query_row_negates_one_entry_after_the_view_and_its_rotated_pair():
+    """Negating row r of q_proj negates entry (r // F, r % F) of the viewed query alone (the grid fact over
+    (heads, head_dim)), changes exactly that entry's rotated pair (i, i + F / 2) at the position-dependent angles, and
+    negating both rows of a pair negates both rotated entries alone, bit for bit through the traced model."""
+    from tests.test_measurable import Experiment, build, copies, negated, stored_axis
+    require_pinned("transformers")
+    graph = traced_case("hf_llama").graph
+    base = {d.name: d.base_size for d in graph.dims.values() if d.base_size}
+    model, inputs = build(graph, base, batch=2, seq=3)
+    exp, facts = Experiment(model, inputs), measurable.analyse(model.graph)
+    q, features = "model.model.layers.0.self_attn.q_proj.weight", model.graph.tensors["view"].dims[1].base_size
+    assert facts.grids["view"][q] == {((0, 1), ("out_dims", 0), True, True)}
+    assert measurable.uncorrelated_along(facts, model.graph.tensors["q_embed"], 1)
+    stored, key = stored_axis(model, q, "out_dims", 0), copies(model, q)[0]
+    row, partner = features + 1, features + 1 + features // 2
+
+    def entries(*rows):
+        where = torch.zeros_like(exp.base["view"][0], dtype=torch.bool)
+        for r in rows:
+            where[..., r // features, r % features] = True
+        return where
+    single = exp.negate(q, None, stored, row)
+    assert negated(exp.base["view"][0], single["view"][0], entries(row))
+    rope = model.graph.tensors["q_embed"].producer
+    assert torch.equal(single["q_embed"][0], of(rope).run(rope, [single["view"][0]], None, model.ctx))
+    changed = (single["q_embed"][0] != exp.base["q_embed"][0]).any(0).any(0)
+    assert torch.equal(changed, entries(row, partner).any(0).any(0))
+
+    def pair(params):
+        params[key].select(stored, row).neg_()
+        params[key].select(stored, partner).neg_()
+    assert negated(exp.base["q_embed"][0], exp.run(pair)["q_embed"][0], entries(row, partner))

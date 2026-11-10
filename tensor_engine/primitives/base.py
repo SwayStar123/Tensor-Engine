@@ -972,10 +972,28 @@ class Primitive:
         normalisation differs, its statistic even in each entry."""
         return self.local_along(op, dim, index)
 
-    def uncorrelated_through(self, op: Op, alike: list[frozenset[int]]) -> frozenset[int]:
-        """The output axes along which its entries are pairwise uncorrelated given the data, from the axes of each input
-        along which that holds with equal second moments (`measurable`). Default: none."""
-        return frozenset()
+    def regroups(self, op: Op) -> tuple[tuple[tuple[int, ...], tuple[int, ...]], ...]:
+        """The blocks of input 0's axes the op regroups row-major into output axes, entry for entry, the other axes
+        kept in place (`axis_links`): a grid over a whole block is a grid over its output axes (`measurable`).
+        Default: none."""
+        return ()
+
+    def entry_copy(self, op: Op) -> bool:
+        """Whether each output entry is one input 0 entry unchanged (a rearrangement, selection or repeat)."""
+        return False
+
+    def uncorrelated_through(self, op: Op, uncorrelated: list[frozenset[int]], alike: list[frozenset[int]]
+                             ) -> frozenset[int]:
+        """The output axes along which its entries are pairwise uncorrelated given the data (entries differing along
+        the axis alone), from the axes of each input along which that holds (``alike``: with equal second moments)
+        (`measurable`). Default: those an entry copy keeps in place."""
+        if not self.entry_copy(op):
+            return frozenset()
+        try:
+            links = linked_slots(op, self.axis_links(op))
+        except NotImplementedError:
+            return frozenset()
+        return frozenset(s[1] for axis in uncorrelated[0] for s in links.get(("in", 0, axis), ()) if s[0] == "out")
 
     def flip_parity(self, op: Op, xs: list, w) -> Mapping:
         """The output's parity under each certified flip (`measurable`) from its slots' (None: an exactly zero slot;

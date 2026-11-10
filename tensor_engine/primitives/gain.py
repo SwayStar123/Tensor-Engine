@@ -41,6 +41,9 @@ class Gain(Primitive):
 
     builders = ("gain",)
 
+    def alike_map(self, op):
+        return True                         # a gain of one known value multiplies every entry alike
+
     def position_map(self, op):
         return POSITION_WISE
 

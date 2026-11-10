@@ -34,7 +34,7 @@ class Rope(Primitive):
     def local_along(self, op, dim, index):
         return dim != op.attrs["over"]          # rotates pairs within ``over``
 
-    def uncorrelated_through(self, op, alike):
+    def uncorrelated_through(self, op, uncorrelated, alike):
         # a rotation R_p of fixed pairs: Cov(R_p v) = R_p Cov(v) R_p^T, diagonal where every pair's two entries have
         # equal second moments and no covariance
         axis = op.output.dims.index(op.attrs["over"])
