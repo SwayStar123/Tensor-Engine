@@ -495,18 +495,25 @@ def changed_selection(ref):
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_protocol(item, nextitem):
-    """After a module's last item, once its fixtures are released: cached values dropped, cyclic garbage collected, the
-    survivors (modules, the engine's caches) frozen out of later collections (~9 % of a derivation-heavy file's time)
-    and the freed pages returned."""
+    """After a module's last item, once its fixtures are released: `module_boundary` (freezing the survivors spares
+    later collections walking them: ~9 % of a derivation-heavy file's time)."""
     with prebuild.running(item):
         result = yield
     if nextitem is None or nextitem.module is not item.module:
-        sys.last_exc = sys.last_type = sys.last_value = sys.last_traceback = None   # a failure's frames, else frozen
-        cached.clear()
-        gc.collect()
-        gc.freeze()
-        release_freed_memory()
+        module_boundary()
     return result
+
+
+def module_boundary():
+    """A module's end: cached values and a failure's frames dropped, every cyclic garbage collected (also among
+    survivors of earlier boundaries since released, e.g. an outer test's at a nested run's), the survivors frozen out
+    of later collections, the freed pages returned."""
+    sys.last_exc = sys.last_type = sys.last_value = sys.last_traceback = None
+    cached.clear()
+    gc.unfreeze()
+    gc.collect()
+    gc.freeze()
+    release_freed_memory()
 
 
 @pytest.hookimpl(optionalhook=True)
