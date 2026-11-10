@@ -237,6 +237,41 @@ def test_a_per_layer_buffer_or_noise_draw_makes_writes_differ(source):
         assert not any(isinstance(issue, NotMaximal) and issue.startswith("res_c") for issue in clt.issues)
 
 
+@pytest.mark.xfail(strict=True, reason="solve._mean_parts / roles.write_means (buffers read as coinciding): with the "
+                   "buffered write left out of depth_tied, its part identical in every block whatever the buffers hold "
+                   "(c_norm) is read as a CLT sum under the stated `per-layer buffers differ`")
+def test_a_write_left_out_of_depth_tied_keeps_its_part_identical_whatever_the_buffers_hold():
+    """norm(c) + b_l written L times with a derived multiplier, `Assumptions.depth_tied` leaving it out (the stated
+    `per-layer buffers differ`). Executed with a sign-symmetric per-block buffer draw, the premise of that statement,
+    the shared norm(c) still adds coherently: the stream's RMS must stay within the derivation's forward exponent."""
+    import math
+    import torch
+    from tensor_engine import parameterize
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.validate import _inputs
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    w = g.offset(g.norm(g.input("c", d, encoding="dense"), "c_norm", gain=False), "c_shift", table="shift")
+    w.producer.attrs.update(buffer="shift", buffer_axis=-1, physical_rank=3)
+    h = g.residual(h, w, "res_c", scale=None, free_axes=("depth",))
+    g.loss(g.linear(g.norm(h, "ln_f"), g.dim("out"), "W_out"))
+    derivation = derive_for(g, ADAM, Assumptions(depth_tied=()))
+    assert "per-layer buffers differ" in [s.name for s in derivation.stated]
+    rms = []
+    for depth in (16, 256):
+        torch.manual_seed(0)
+        shape = Shape({"in": 8, "d": 256, "out": 4}, AxisRatios({"depth": depth}), {"stream": 1})
+        model = GraphModel(g, derivation, parameterize(derivation, ADAM), shape).double()
+        for layer in range(depth):
+            setattr(model, model._fixed_buffer_names["shift", layer], torch.randn(256, dtype=torch.float64))
+        inputs = {k: v.double() for k, v in _inputs(g, shape, 4, 2).items()}
+        _, recorded = model(None, record=True, inputs=inputs)
+        rms.append(recorded["res_c"][-1].pow(2).mean().sqrt().item())
+    slope = math.log(rms[1] / rms[0]) / math.log(16)
+    assert slope < float(derivation.forward["res_c"].get("depth")) + 0.1, (slope, derivation.factors)
+
+
 def _buffered_branch() -> Graph:
     """Frozen blocks writing L^-1 (W_l c + b_l): a per-block random branch shifted by a per-layer buffer."""
     g = Graph()
