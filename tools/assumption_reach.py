@@ -2,7 +2,8 @@
 on it and its ladder rung. The headline is the count still unchecked (rung STATED or CHECKED: no check machinery runs at
 this head, so a declared check confirms nothing until per-model verdicts land, #168); computed, never hand-kept. A coefficient whose capture
 obligation is undetermined does not rest on that obligation's premises (`Capture.stated`, as `derivation_rests_on`
-exports); it is reported undetermined instead.
+exports); it is reported undetermined instead. An assumption dropped beside a parent that provably implies it
+(`Derivation.deduplicated`) is reported deduplicated, per family, apart from the rungs.
 
     python tools/assumption_reach.py [--golden-only] [--jobs N] [--json PATH] [--compare BEFORE.json]
 """
@@ -84,6 +85,17 @@ def describe(found: dict[str, tuple[Stated, list[str]]]) -> dict[str, dict]:
             for name, (item, params) in found.items()}
 
 
+def deduplicated(derivation) -> dict[str, dict]:
+    """Child name -> its family, the sorted parameters it was dropped at and the parents that implied it there."""
+    found: dict[str, dict] = {}
+    for param, pairs in derivation.deduplicated.items():
+        for child, parent in pairs:
+            entry = found.setdefault(child.name, {"family": family(child.name), "params": set(), "parents": set()})
+            entry["params"].add(param)
+            entry["parents"].add(parent.name)
+    return {name: {**e, "params": sorted(e["params"]), "parents": sorted(e["parents"])} for name, e in found.items()}
+
+
 @cache
 def _corpus_cases() -> dict:
     from tests.test_community_model_corpus import CASES
@@ -108,10 +120,10 @@ def _derive(model: str):
 
 
 def analyse(model: str) -> tuple[str, dict]:
-    """(model, what it rests on); any failure raises."""
+    """(model, {"stated": what it rests on, "deduplicated": what was dropped beside a parent}); any failure raises."""
     derivation, optimizer, settings = _derive(model)
     rules_list = [parameterize(derivation, optimizer, gauge, ts) for gauge, ts in settings]
-    return model, describe(rests_on(derivation, rules_list))
+    return model, {"stated": describe(rests_on(derivation, rules_list)), "deduplicated": deduplicated(derivation)}
 
 
 def models(golden_only: bool) -> list[str]:
@@ -133,9 +145,10 @@ def unchecked(data: dict) -> int:
 
 
 def headline(dump: dict[str, dict]) -> dict[str, float]:
-    total = sum(len(data) for data in dump.values())
-    return {"models": len(dump), "stated": total, "unchecked": sum(unchecked(d) for d in dump.values()),
-            "mean per model": total / len(dump) if dump else 0.0}
+    total = sum(len(data["stated"]) for data in dump.values())
+    return {"models": len(dump), "stated": total, "unchecked": sum(unchecked(d["stated"]) for d in dump.values()),
+            "mean per model": total / len(dump) if dump else 0.0,
+            "deduplicated instances": sum(len(a["params"]) for d in dump.values() for a in d["deduplicated"].values())}
 
 
 def _table(header: list[str], rows: list[list]) -> list[str]:
@@ -144,15 +157,27 @@ def _table(header: list[str], rows: list[list]) -> list[str]:
 
 
 def family_reach(dump: dict[str, dict]) -> dict[str, dict]:
-    seen = {a["family"] for data in dump.values() for a in data.values()}
+    seen = {a["family"] for data in dump.values() for a in data["stated"].values()}
     reach = {name: {"rungs": set(), "models": set(), "pairs": set()} for name in (*inventory(), *sorted(seen - set(inventory())))}
     for model, data in dump.items():
-        for a in data.values():
+        for a in data["stated"].values():
             entry = reach[a["family"]]
             entry["rungs"].add(a["rung"])
             entry["models"].add(model)
             entry["pairs"].update((model, param) for param in a["params"])
     return {name: {**e, "params": len(e["pairs"])} for name, e in reach.items()}
+
+
+def deduplicated_reach(dump: dict[str, dict]) -> dict[str, dict]:
+    """Family -> the models, (model, parameter) instances and parents of its deduplicated children."""
+    reach: dict[str, dict] = {}
+    for model, data in dump.items():
+        for a in data["deduplicated"].values():
+            entry = reach.setdefault(a["family"], {"models": set(), "pairs": set(), "parents": set()})
+            entry["models"].add(model)
+            entry["pairs"].update((model, param) for param in a["params"])
+            entry["parents"].update(a["parents"])
+    return reach
 
 
 def label(name: str) -> str:
@@ -169,9 +194,15 @@ def report(dump: dict[str, dict], golden_only: bool) -> str:
             "(derivation-level statements count 0); every inventory family is listed, unexercised ones included.", ""]
     out += _table(["family", "rung(s) seen", "models", "params"],
                   [[label(f), ", ".join(r for r in RUNGS if r in e["rungs"]) or "unexercised", len(e["models"]), e["params"]] for f, e in rows])
+    out += ["", "## Deduplicated", "", "dropped beside a parent that provably implies it at the same use and phase "
+            "(`Stated.deduplicates`); not a discharge.", ""]
+    out += _table(["family", "models", "params", "parents"],
+                  [[f, len(e["models"]), len(e["pairs"]), ", ".join(sorted(e["parents"]))]
+                   for f, e in sorted(deduplicated_reach(dump).items())])
     out += ["", "## Models", ""]
-    out += _table(["model", "stated", "unchecked", *(r.value for r in RUNGS[1:])],
-                  [[m, len(d), unchecked(d), *(sum(1 for a in d.values() if a["rung"] == r) for r in RUNGS[1:])]
+    out += _table(["model", "stated", "unchecked", *(r.value for r in RUNGS[1:]), "deduplicated"],
+                  [[m, len(d["stated"]), unchecked(d["stated"]),
+                    *(sum(1 for a in d["stated"].values() if a["rung"] == r) for r in RUNGS[1:]), len(d["deduplicated"])]
                    for m, d in sorted(dump.items())])
     return "\n".join(out) + "\n"
 
@@ -186,9 +217,15 @@ def compare(before: dict[str, dict], after: dict[str, dict]) -> str:
     out += _table(["family", "before", "after"],
                   [[label(f), len(f0[f]["models"]) if f in f0 else "-", len(f1[f]["models"]) if f in f1 else "-"]
                    for f in sorted(set(f0) | set(f1))])
+    d0, d1 = deduplicated_reach(before), deduplicated_reach(after)
+    out += ["", "## Deduplicated (models, params)", ""]
+    out += _table(["family", "before", "after"],
+                  [[f, *(f"{len(d[f]['models'])}, {len(d[f]['pairs'])}" if f in d else "-" for d in (d0, d1))]
+                   for f in sorted(set(d0) | set(d1))])
     out += ["", "## Models (unchecked)", ""]
     out += _table(["model", "before", "after"],
-                  [[m, unchecked(before[m]) if m in before else "-", unchecked(after[m]) if m in after else "-"]
+                  [[m, unchecked(before[m]["stated"]) if m in before else "-",
+                    unchecked(after[m]["stated"]) if m in after else "-"]
                    for m in sorted(set(before) | set(after))])
     return "\n".join(out) + "\n"
 

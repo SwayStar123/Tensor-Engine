@@ -402,6 +402,7 @@ def _capture(c: Capture) -> dict:
             "correction": None if o.correction is None else _expression(o.correction)}
     return {"law": c.law.value,
             "law_rests_on": [_stated(item) for item in c.law_stated],
+            "deduplicated": [_stated(item) for item in c.deduplicated],
             "position_null": c.position_null, "first_update": c.first_update,
             **{part: obligation(getattr(c, part)) for part in ("own", "population", "persistence", "depth")}}
 
@@ -438,9 +439,12 @@ def _load_capture(data, name: str) -> Capture | None:
         if not isinstance(data["law_rests_on"], list):
             raise ValueError(f"{where}: law_rests_on must be a list")
         law_stated = [_load_stated(item, f"{where}.law_rests_on") for item in data["law_rests_on"]]
+        if not isinstance(data["deduplicated"], list):
+            raise ValueError(f"{where}: deduplicated must be a list")
+        deduplicated = [_load_stated(item, f"{where}.deduplicated") for item in data["deduplicated"]]
         return Capture(Law(data["law"]), data["position_null"], data["first_update"],
                        *(obligation(data[part], part) for part in ("own", "population", "persistence")),
-                       obligation(data["depth"], "depth", optional=True), tuple(law_stated))
+                       obligation(data["depth"], "depth", optional=True), tuple(law_stated), tuple(deduplicated))
     except (KeyError, TypeError) as error:
         raise ValueError(f"{where}: malformed certificate ({error!r})") from None
 
