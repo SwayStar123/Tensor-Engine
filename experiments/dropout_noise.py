@@ -157,7 +157,7 @@ def e1(widths, seeds, steps, pairs, p=0.2, lr=BASE_LR):
                                ("null p=0", "coordinate", None)):
         graph = dropout_mlp(p=0.0 if variant == "null p=0" else p, per=per)
         d, _ = build(graph, {"in": D_IN, "hidden": widths[0], "out": D_OUT}, {"width": 1.0}, init=init)
-        assert d.issues == [], d.issues
+        assert d.unresolved == [], d.unresolved
         engine = engine_ratios(d, names, "width")
         data = {n: {"init": {"noise": [], "signal": []}, "trained": {"noise": [], "signal": []}} for n in names}
         loss = []
@@ -205,7 +205,7 @@ def e2(depths, seeds, steps, pairs, width=128, p=0.2, lr=BASE_LR):
         for per in ("coordinate", "example"):
             graph = dropout_stack(alpha, p=p, per=per)
             d, _ = build(graph, base, {"depth": 1.0, "width": 1.0}, {"stream": depths[0]}, independent=("depth",))
-            assert d.issues == [], d.issues
+            assert d.unresolved == [], d.unresolved
             engine = engine_ratios(d, names, "depth")
             data = {n: {ph: {"noise": [], "signal": [], "last_noise": [], "last_signal": []}
                         for ph in ("init", "trained")} for n in names}

@@ -47,8 +47,8 @@ def _derive(arm: str):
     scale = None if arm == "alpha_one" else Mono.of(depth="-1/2")
     graph = prenorm_mlp_stack(scale, stream="normalized")
     derivation = derive_for(graph, ADAM, Assumptions())
-    if derivation.issues:
-        raise RuntimeError("normalised-stream derivation failed: " + "; ".join(derivation.issues))
+    if derivation.unresolved:
+        raise RuntimeError("normalised-stream derivation failed: " + "; ".join(derivation.unresolved))
     rules = parameterize(derivation, ADAM)
     if arm == "alpha_one":
         step = (Mono.of(depth=-1), Mono.of(depth=-1), Mono.of(width=-1))           # (init, lr, eps)
@@ -125,8 +125,8 @@ def width_limit_movement(depth: int, base_lr: float, seed: int = 0,
     graph.freeze("W_e")
     graph.freeze("W_out")
     derivation = derive_for(graph, ADAM, Assumptions())
-    if derivation.issues:
-        raise RuntimeError("normalised-stream limit derivation failed: " + "; ".join(derivation.issues))
+    if derivation.unresolved:
+        raise RuntimeError("normalised-stream limit derivation failed: " + "; ".join(derivation.unresolved))
     rules = parameterize(derivation, ADAM)
     model = LimitModel(graph, derivation, rules, ADAM,
                        {"in": 1, "d_model": 1, "d_ff": 1, "out": 1}, {"stream": 1},
