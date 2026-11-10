@@ -345,7 +345,7 @@ class Derivation(DesiderataReport):
     deviation: dict[tuple[str, str], Mono | None] = field(default_factory=dict)
     # each residual stream's accumulated change per propagated channel (PROP, PROP_GROWN), the fixed point `_sweep` ends at
     streams: dict[str, dict] = field(default_factory=dict)
-    # the output names of the parameter uses a gradient reaches (`_param_uses`, the copies-broken reading included)
+    # the output names of the parameter uses a gradient reaches (`_param_uses`; at the init scale, copies broken too)
     gradient_uses: frozenset[str] = frozenset()
     # derive's own arguments (init_independent_of, init), so `uniqueness.report` can re-run the solves it made
     derived_with: tuple = ()
@@ -395,7 +395,7 @@ class Derivation(DesiderataReport):
 
     @property
     def trained_uses(self) -> frozenset[str]:
-        """The output names of the stepped parameters' uses their steps are built from (`gradient_uses`)."""
+        """The output names of the stepped parameters' uses a gradient reaches (`gradient_uses`): the data they see."""
         stepped = self.stepped
         return frozenset(op.output.name for op in self.graph.ops if op.param is not None
                          and op.param.name in stepped and op.output.name in self.gradient_uses)
@@ -4843,19 +4843,23 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     params = {}
     geometry = param_geometry(graph)
     uses = _param_uses(graph, grad, acts, ctx)
-    from .onset import gradient_free, loss_ignored, loss_read, untrained            # cycle: onset imports solve
+    from .onset import gradient_free, loss_ignored, loss_read, loss_upstream, untrained     # cycle: onset imports solve
     null = set() if symmetry is None else set(graph.params) - set(uses)
-    missing = set() if symmetry is None else {
+    # a reached parameter's uses zero at the copies' symmetric point: at the training scale the symmetry is the trained
+    # deviations', so such a use gets no gradient all run (its residue swamped by the live uses); at the init scale the
+    # copies may yet break, so it is read with them broken and its exposure checked
+    missing = set() if symmetry is None or assumptions.gradient_scale != GradientScale.INIT else {
         op.output.name for op in graph.ops if op.param is not None and op.param.name in uses
-        and op.output.name not in uses[op.param.name] and not op.attrs.get("parameter_detached")} - loss_ignored(graph)
+        and op.output.name not in uses[op.param.name] and not op.attrs.get("parameter_detached")
+        and op.output.name in loss_upstream(graph)} - loss_ignored(graph)
     broken: set[str] = set()
     if null or missing:
         found = _param_uses(graph, _backward(graph, acts, scales, ctx)[0], acts, ctx)
         # zero at the copies' symmetric point only: the rule is the reading with the copies broken
         uses.update({name: by for name, by in found.items() if name in null})
-        # a reached parameter's uses zero there only: trained once the copies break, so their exposure is checked; the
-        # parameter's gradient stays the symmetric reading's, to which they contribute nothing
-        broken = {use for by in found.values() for use in by} & missing
+        broken = {use for by in found.values() for use in by} & missing     # the parameter's gradient stays the same
+        ctx.issues.extend(f"use {use} of a parameter is zero at the copies' symmetric point: read with the copies "
+                          "broken, its data exposure checked (they may break in training)" for use in sorted(broken))
     param_grads = {name: mono_max(values.values()) for name, values in uses.items()}
     read, held, free = loss_read(graph), untrained(graph), gradient_free(graph)
     for name, param in graph.params.items():

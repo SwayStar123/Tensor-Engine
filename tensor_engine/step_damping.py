@@ -16,6 +16,16 @@ from .solve import UNSETTLED_SHARES, Derivation, evaluate_resolved, evaluate_wit
 _BOUND = ("exact", "upper_bound")         # the less exact of two statuses is the later
 
 
+def _peak(before: Estimate | None, g: Estimate) -> Estimate:
+    """The running peak gradient after ``g``, with the status of what sets it (the worse of both where both do)."""
+    if before is None:
+        return g
+    top = before.value.max(g.value)
+    if top == g.value:
+        return Estimate(top, g.status)
+    return Estimate(top, before.status if top == before.value else max(g.status, before.status, key=_BOUND.index))
+
+
 @dataclass(frozen=True)
 class Step:
     """``status`` "upper_bound": the update is an upper bound, its deficit a lower bound (its gradient or peak one)."""
@@ -203,12 +213,9 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
             g = mono_max(m for m, _ in terms)
             uses_built = terms[-1][1] and g == terms[-1][0]
             status = "upper_bound" if uses_built and built_deficit.status == "upper_bound" else "exact"
-            top = peak[p].value.max(g) if p in peak else g
-            if top != g:        # an earlier step's gradient sets (part of) the peak: the deficit takes its status
-                status = peak[p].status if top == peak[p].value else max(status, peak[p].status, key=_BOUND.index)
-            peak[p] = Estimate(top, status)
-            deficit = (ref[p] - top).max(ONE) * degree[p]
-            history[p].append(Step(g, uses_built, deficit, status))
+            peak[p] = _peak(peak.get(p), Estimate(g, status))
+            deficit = (ref[p] - peak[p].value).max(ONE) * degree[p]
+            history[p].append(Step(g, uses_built, deficit, peak[p].status))
             least[p] = least[p].min(deficit) if p in least else deficit
         scales = dict(d.scales)
         for p in trained:

@@ -15,7 +15,7 @@ from tensor_engine.model_zoo.models import deep_transformer, gpt, readout_into_s
 from tensor_engine.onset import orders, untrained
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
-from tensor_engine.step_damping import Estimate, _built_deficit, damping
+from tensor_engine.step_damping import Estimate, _built_deficit, _peak, damping
 from tensor_engine.update_norms import Balanced, UnitRMS
 
 from .test_tp_compare_conventions import MUON_HIDDEN_ADAM_EDGES
@@ -285,6 +285,14 @@ def test_a_reader_of_a_derivation_evaluates_at_its_zero_set(monkeypatch):
     assert provenance.zero_params(graph, init) != provenance.zero_params(graph, {})
     orders(d, ADAM, reading=d.assumptions)
     assert calls == [provenance.zero_params(graph, init)]
+
+
+def test_a_deficit_off_an_earlier_bounded_peak_is_a_bound():
+    """A later exact gradient below a peak an upper-bound step set takes the peak's status; one above it, its own."""
+    bounded = Estimate(Mono.of(width=Fraction(1, 2)), "upper_bound")
+    assert _peak(bounded, Estimate(ONE, "exact")) == bounded
+    assert _peak(bounded, Estimate(Mono.of(width=1), "exact")) == Estimate(Mono.of(width=1), "exact")
+    assert _peak(None, Estimate(ONE, "exact")) == Estimate(ONE, "exact")
 
 
 def test_undamped_steps_reproduce_the_derivation():

@@ -282,12 +282,18 @@ def loss_ignored(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
         t for t, kinds in invariances(graph, dominated=eps_dominated(graph, zero)).kinds.items() if ANY in kinds))
 
 
-def loss_read(graph: Graph) -> frozenset[str]:
-    """Parameters some forward path carries to the loss."""
+def loss_upstream(graph: Graph) -> frozenset[str]:
+    """Tensors some forward path carries to the loss."""
     upstream = {t.name for t in graph.loss_inputs}
     for op in reversed(graph.ops):
         if op.output.name in upstream:
             upstream.update(t.name for t in op.inputs)
+    return frozenset(upstream)
+
+
+def loss_read(graph: Graph) -> frozenset[str]:
+    """Parameters some forward path carries to the loss."""
+    upstream = loss_upstream(graph)
     return frozenset(op.param.name for op in graph.ops if op.param is not None and op.output.name in upstream)
 
 

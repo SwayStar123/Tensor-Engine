@@ -34,7 +34,7 @@ from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, 
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
 from tensor_engine.assumptions import (BALANCED_EXPOSURE, EXACT_CANCELLATION, LOSS_INVARIANT_PARAMETER,
                                        ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
-                                       UNSPLIT_ROUTER_UPDATE, ExactRank)
+                                       UNSPLIT_ROUTER_UPDATE, ExactRank, GradientScale)
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import RANK_READING, Assignment, Chain, Orthogonal, _outer_products
 from tensor_engine.capture import ROW_SPACE_SHARE
@@ -617,25 +617,34 @@ def test_every_stepped_parameter_has_a_trained_use_read_off_its_own_gradient():
     parameterize(d, ADAM, training=TrainingScale())
 
 
-def test_a_use_trained_only_with_the_copies_broken_has_its_exposure_checked():
-    """W_pre's read-gate use gets a gradient only with the copies broken (identical at the block's start, the norm
-    ignores the read's scalar); its routed use is reached at the symmetric point. The gate use is trained all the same
-    (`solve._resolved`), so its dense exposure conflicts with the routed use's k / N."""
+def _gated_copies() -> Graph:
+    """W_pre shared by a read gate over exact copies (its gradient zero at the copies' symmetric point: identical at the
+    block's start, the norm ignores the read's scalar) and a top-2 router's routed use (k / N of the data)."""
     g = Graph()
-    d, n, vocab = g.dim("d", width=1), g.dim("experts", base_size=8, experts=1), g.dim("vocab")
-    X = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,))
+    width, n, vocab = g.dim("d", width=1), g.dim("experts", base_size=8, experts=1), g.dim("vocab")
+    X = g.expand(g.linear(g.input("tokens", vocab), width, "embed"), (n, width), "copies", new=(0,))
     xh = g.norm(X, "xh", gain=False)
     h = g.norm(g.mix(g.act(g.linear(xh, (n,), "W_pre"), "sigmoid", name="A"), X, n, "read"), "ln")
     scores = g.act(g.linear(xh, n, "router", shared="W_pre"), "sigmoid", "scores")
-    routed = g.route(scores, g.grouped(h, n, d, "expert"), n, g.dim("top", base_size=2), "routed")
+    routed = g.route(scores, g.grouped(h, n, width, "expert"), n, g.dim("top", base_size=2), "routed")
     g.loss(g.linear(g.add(routed, h, "out"), vocab, "head"))
-    d = derive_for(g, ADAM)
-    assert d.grad["W_pre"] is None and d.grad["router"] is not None
-    assert {"W_pre", "router"} <= d.trained_uses
+    return g
+
+
+def test_a_use_zero_at_the_copies_symmetric_point_is_trained_only_where_they_may_break():
+    """At the training scale the copies stay exact (their trained deviation is None): the gate use gets no gradient all
+    run, so only the routed use's exposure is read. At the init scale the copies may yet break: the gate use is read with
+    them broken, stated, and its exposure conflicts with the routed use's."""
+    trained = derive_for(_gated_copies(), ADAM)
+    assert trained.deviation[("copies", "experts")] is None and "W_pre" not in trained.trained_uses
+    rule = parameterize(trained, ADAM, training=TrainingScale())["W_pre"]
+    routed = next(op for op in trained.graph.ops if op.output.name == "router")
+    assert rule.exposure == Exposure(routed.attrs["exposure_scale"], routed.attrs["exposure_constant"])
+    at_init = derive_for(_gated_copies(), ADAM, Assumptions(gradient_scale=GradientScale.INIT))
+    assert at_init.grad["W_pre"] is None and {"W_pre", "router"} <= at_init.trained_uses
+    assert any(i.startswith("use W_pre of a parameter is zero at the copies' symmetric point") for i in at_init.issues)
     with pytest.raises(ValueError, match="W_pre: parameter uses have different data exposures"):
-        parameterize(d, ADAM, training=TrainingScale())
-    with pytest.raises(ValueError, match="W_pre: parameter uses have different data exposures"):
-        parameter_schedules(d, ADAM, TrainingScale())
+        parameterize(at_init, ADAM, training=TrainingScale())
 
 
 @pytest.mark.parametrize("uses", ["router", ("not_a_use",)], ids=["bare str", "unknown name"])
