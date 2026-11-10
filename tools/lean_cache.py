@@ -12,7 +12,8 @@ re-put weekly); an artifact is deleted once no module object names it and it is 
 Lake's local traces and artifact cache key on the toolchain's version, not its binaries: `formal/.lake/compiler.json`
 records the toolchain and compiler digest, written before each build: a toolchain changed in place (or a compiler
 replaced during a build) makes the next build refuse, a switched toolchain or a build of unknown provenance starts from
-an empty `formal/.lake/build`, and only elan-installed (immutable) toolchains use the shared cache.
+an empty `formal/.lake/build`. Any other toolchain than elan's (immutable) is refused before building, and a compiler
+replaced during a build fails the build (exit 4) with nothing shared.
 
 Residual exposure: whoever can write the bucket can run code at build time (Lake's input hash is 64 bits and not
 cryptographic, artifacts are not otherwise verified). Machines are single-user: the loopback proxy that serves `lake
@@ -69,6 +70,7 @@ EXPIRY = timedelta(days=30)
 IN_FLIGHT = timedelta(days=1)       # an unreferenced artifact this young may belong to an upload still publishing
 TRIES = 8                           # conditional puts of one module object before giving up
 GC_EVERY = timedelta(days=1)
+COMPILER_CHANGED = 4                # exit status of a build whose compiler was replaced during it
 STAMP = "lake/gc-stamp"
 CREDENTIALS = ("R2_ENDPOINT", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY")
 SERVICE = ('[[cache.service]]\nname = "r2"\nkind = "s3"\n'
@@ -279,8 +281,12 @@ def identity() -> tuple[str, str, str]:
             digest = lean_identity.compiler_digest(FORMAL, memo)
     except lean_identity.ToolchainError as error:
         raise CacheError(str(error)) from error
-    except (subprocess.CalledProcessError, ValueError) as error:
-        raise CacheError(f"cannot identify the Lean compiler ({type(error).__name__})") from error
+    except subprocess.CalledProcessError as error:
+        cause = (error.stderr or "").strip().splitlines()[-1:]
+        raise CacheError(f"cannot identify the Lean compiler (`lake env` exited {error.returncode}"
+                         f"{': ' + cause[0] if cause else ''})") from error
+    except (OSError, ValueError) as error:
+        raise CacheError(f"cannot identify the Lean compiler ({type(error).__name__}: {error})") from error
     return (FORMAL / "lean-toolchain").read_text(encoding="utf-8").strip(), sysroot.name, digest
 
 
@@ -295,25 +301,25 @@ def scope() -> str:
     return scope_of(text, compiler)
 
 
-def unchanged(known: tuple[str, str, str]) -> bool:
+def compiler_fault(known: tuple[str, str, str]) -> str | None:
+    """Why the compiler of a finished build cannot be trusted (None: it is the one ``known``)."""
     try:
-        return identity() == known
-    except FAILURES:
-        return False
+        return None if identity() == known else "the Lean compiler changed during the build"
+    except FAILURES as error:
+        return f"could not re-identify the Lean compiler after the build ({error})"
+
+
+def untrusted(fault: str) -> str:
+    return (f"WARNING: {fault}: nothing from this build is shared; reinstall the toolchain and clear the build and "
+            "Lake cache if it changed.")
 
 
 def record_path() -> Path:
     return BUILD.parent / "compiler.json"
 
 
-def forget_record() -> None:
-    """Delete the record of a build that bypassed it: it no longer describes `BUILD`."""
-    with contextlib.suppress(FileNotFoundError):
-        record_path().unlink()
-
-
 def clear_build(why: str) -> None:
-    print(f"lean cache: {why}: deleting {BUILD}", flush=True)
+    print(f"lean cache: {why}: deleting {BUILD}", file=sys.stderr, flush=True)
     try:
         shutil.rmtree(BUILD)
     except FileNotFoundError:
@@ -322,12 +328,12 @@ def clear_build(why: str) -> None:
         raise SystemExit(f"cannot delete {BUILD}: {error}")
 
 
-def check_record(toolchain: str, compiler: str) -> None:
+def check_record(toolchain: str, compiler: str, clear: bool) -> None:
     """Compare `compiler.json` with the running compiler before building, then record it (every output made afterwards
     comes from it): refuse a toolchain changed in place; empty the build of a switched toolchain or of unknown
-    provenance. Lake's cache is never touched: elan keeps it per toolchain, only that toolchain writes it (a build by an
-    unidentified compiler gets a private one), and elan keeps toolchains immutable. The record names only the last
-    toolchain, so a toolchain reinstalled with other binaries while another was in use is outside this check."""
+    provenance (refused instead unless ``clear``). Lake's cache is never touched: elan keeps it per toolchain, only that toolchain writes it, and elan
+    keeps toolchains immutable. The record names only the last toolchain, so a toolchain reinstalled with other
+    binaries while another was in use is outside this check."""
     record = record_path()
     try:
         recorded = json.loads(record.read_text(encoding="utf-8"))
@@ -346,9 +352,15 @@ def check_record(toolchain: str, compiler: str) -> None:
         raise SystemExit(f"the compiler of toolchain {toolchain} changed since the last build in {FORMAL}: elan "
                          f"toolchains are immutable, so reinstall it, and delete {BUILD}, {cache} and {record}")
     if before is None and BUILD.exists():
-        clear_build("the build has no compiler record")
+        why = "the build has no compiler record"
     elif before is not None and before != toolchain:
-        clear_build(f"the toolchain changed ({before} -> {toolchain})")
+        why = f"the toolchain changed ({before} -> {toolchain})"
+    else:
+        why = None
+    if why and not clear:
+        raise SystemExit(f"{why}: run `python tools/lean_cache.py build` first (it deletes {BUILD})")
+    if why:
+        clear_build(why)
     try:
         record.parent.mkdir(parents=True, exist_ok=True)
         tmp = record.with_name(f"{record.name}.{os.getpid()}.tmp")
@@ -356,6 +368,18 @@ def check_record(toolchain: str, compiler: str) -> None:
         os.replace(tmp, record)
     except OSError as error:
         raise SystemExit(f"cannot write {record}: {error}")
+
+
+def guard_toolchain(clear: bool = True) -> tuple[str, str, str]:
+    """`identity()` of the toolchain a build is about to use, after refusing (SystemExit) one elan did not install, one
+    that cannot be identified and one changed in place; clears a switched or unrecorded build (``clear`` False: refuses,
+    deleting nothing) and writes the record."""
+    try:
+        known = identity()
+    except CacheError as error:
+        raise SystemExit(f"refusing to build: {error}")
+    check_record(*known[1:], clear)
+    return known
 
 
 def closure_digests() -> dict[str, str]:
@@ -601,18 +625,23 @@ def cache_artifacts() -> Path:
     return Path(done.stdout.strip(), "artifacts")
 
 
-def drop_missing(store, key: str, lost: set[str]) -> int | None:
+def drop_missing(store, key: str, lost: set[str]) -> tuple[int | None, set[str]]:
     """Rewrite the module object without the entries naming a ``lost`` artifact, keeping every other entry, also
-    those other writers added meanwhile (conditional, re-merged); the new size (None if the object is gone)."""
-    prefix = key.split("/modules/")[0]
+    those other writers added meanwhile (conditional, re-merged); (the new size, None if the object is gone; the
+    artifact keys dropped). Only artifacts still absent at the recheck are dropped; none: nothing is put."""
+    prefix, gone = key.split("/modules/")[0], None
     for _ in range(TRIES):
         if (blob := store.get(key)) is None:
-            return None
+            return None, set()
+        if gone is None:
+            gone = {art_key for art_key in lost if store.head(art_key) is None}
+        if not gone:
+            return len(blob.data), gone
         schema, entries = read_object(blob.data)
-        kept = [line for line in entries.values() if artifact_key(prefix, json.loads(line)[1]) not in lost]
+        kept = [line for line in entries.values() if artifact_key(prefix, json.loads(line)[1]) not in gone]
         body = ("\n".join([schema, *sorted(kept)]) + "\n").encode()
         if store.put_if(key, body, blob.etag):
-            return len(body)
+            return len(body), gone
     raise CacheError(f"{key}: other writers changed it {TRIES} times in a row")
 
 
@@ -636,10 +665,11 @@ def verify(store, prefix: str, published: list[Published], artifacts: Path) -> t
             else:
                 lost.append((module.key, art_key))
     lost = [(key, art_key) for key, art_key in lost if art_key not in present]
+    dropped = []
     for key in {key for key, _ in lost}:
-        drop_missing(store, key, {art_key for lost_key, art_key in lost if lost_key == key})
+        dropped += [(key, art_key) for art_key in drop_missing(store, key, {a for k, a in lost if k == key})[1]]
     return sizes, [f"WARNING: {key} dropped its entry for {art_key}: the artifact vanished and is not in the local "
-                   "cache." for key, art_key in lost]
+                   "cache." for key, art_key in dropped]
 
 
 def upload(store, prefix: str, mappings: Path, digests: dict[str, str], seen: dict | None = None,
@@ -739,7 +769,7 @@ def gc(store) -> None:
     published = [key for key, fingerprint in relisted.items() if module_object(key) and fingerprint != listing.get(key)]
     for key, refs in references(store, published).items():
         if dangling := refs & (lost - relisted.keys()):
-            if (size := drop_missing(store, key, dangling)) is None:
+            if (size := drop_missing(store, key, dangling)[0]) is None:
                 gone.add(key)
             else:
                 resized[key] = size
@@ -773,45 +803,42 @@ def share(prefix: str, mappings: Path, digests: dict[str, str], seen: dict,
 def build(targets: list[str], no_cache: bool) -> int:
     """`lake build` (exit status returned) with a fetch before and an upload of what it touched after.
 
-    The cache's warnings are repeated after Lake's output, so the last lines never read as a cached build.
+    The toolchain is guarded first (SystemExit), also without the cache. The cache's warnings are repeated after
+    Lake's output, so the last lines never read as a cached build.
     """
+    known = guard_toolchain()
     if no_cache:
         with contextlib.suppress(FileNotFoundError):
             shutil.rmtree(BUILD)
-        forget_record()
         with tempfile.TemporaryDirectory() as cache:
-            return lake("build", *targets, env={"LAKE_CACHE_DIR": cache}).returncode
-    seen, since, banners, notes, uploaded, digests, prefix = {}, datetime.now(timezone.utc), [], [], 0, {}, None
-    fetch_banners, known = [], None
-    with guarded("Lean cache identification", "this build neither uses nor shares it.", banners):
-        known = identity()
-        check_record(*known[1:])
-        prefix = scope_of(known[0], known[2])
-    if prefix is None:
-        forget_record()
-    if prefix is not None:
-        fetch_banners = try_fetch(prefix, seen, notes)
-        banners += fetch_banners
-        with guarded("Lean cache upload", "this build is not shared: other machines will rebuild it.", banners):
-            digests = closure_digests()     # before the build: sources edited meanwhile must not be filed under new digests
+            status = lake("build", *targets, env={"LAKE_CACHE_DIR": cache}).returncode
+        if fault := compiler_fault(known):
+            print(untrusted(fault), file=sys.stderr, flush=True)
+            return COMPILER_CHANGED
+        return status
+    seen, since, banners, notes, uploaded, digests = {}, datetime.now(timezone.utc), [], [], 0, {}
+    prefix = scope_of(known[0], known[2])
+    fetch_banners = try_fetch(prefix, seen, notes)
+    banners += fetch_banners
+    with guarded("Lean cache upload", "this build is not shared: other machines will rebuild it.", banners):
+        digests = closure_digests()     # before the build: sources edited meanwhile must not be filed under new digests
     notes[:0] = banners
     with tempfile.TemporaryDirectory() as tmp:
         mappings = Path(tmp, "mappings.jsonl")
-        # an unidentified compiler must not write a Lake cache a later identified build could reuse
-        private = {} if prefix is not None else {"LAKE_CACHE_DIR": str(Path(tmp, "lake-cache"))}
-        status = lake("build", "-o", str(mappings), *targets, env=private).returncode
-        if prefix is not None and not unchanged(known):
+        status = lake("build", "-o", str(mappings), *targets).returncode
+        fault = compiler_fault(known)
+        if fault:
             digests = {}
-            notes.append("WARNING: the Lean compiler changed during the build: nothing from it is shared, and the next "
-                         "build will refuse until the toolchain is reinstalled and the build and Lake cache cleared.")
+            notes.append(untrusted(fault))
         if digests and mappings.exists():
             uploaded, failed = share(prefix, mappings, digests, seen, since)
             notes += failed
         elif digests and not status:
             notes.append("WARNING: Lake wrote no mappings file after a successful build: nothing from it is shared.")
     result = f"failed (exit {status})" if status else "succeeded"
-    if prefix is None:
-        print(f"lean cache: lake build {result} without the shared cache", flush=True)
+    if fault:
+        print(f"lean cache: lake build {result}, but its compiler is not trusted: failing with exit "
+              f"{COMPILER_CHANGED}", flush=True)
     elif fetch_banners:
         print(f"lean cache: lake build {result}; the fetch failed, {uploaded} objects uploaded", flush=True)
     elif status or not notes:
@@ -820,7 +847,7 @@ def build(targets: list[str], no_cache: bool) -> int:
         print(f"lean cache: {outcome}{fetched} modules fetched, {uploaded} objects uploaded", flush=True)
     for note in notes:
         print(note, file=sys.stderr, flush=True)
-    return status
+    return COMPILER_CHANGED if fault else status
 
 
 def main() -> int:
@@ -828,7 +855,8 @@ def main() -> int:
     parser.add_argument("command", choices=("build", "fetch", "gc"))
     parser.add_argument("targets", nargs="*", help="`build` only: the Lake targets")
     parser.add_argument("--no-cache", action="store_true",
-                        help="`build` only: delete formal/.lake/build, elaborate every module locally, no fetch or upload")
+                        help="`build` only: delete formal/.lake/build, elaborate every module locally, no fetch or upload (the toolchain "
+                             "is still guarded: unsupported or changed-in-place ones are refused)")
     args = parser.parse_args()
     if args.command == "build":
         return build(args.targets, args.no_cache)
