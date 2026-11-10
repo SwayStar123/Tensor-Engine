@@ -591,7 +591,9 @@ class Polyhedron:
         self.rows = list(rows)
         if floats is None:
             floats = [({i: _float(c) for i, c in form.items()}, _float(bound)) for form, bound in self.rows]
-        self._forms = [dict(form) for form, _ in floats]
+        else:       # the caller's forms, as they are now
+            floats = [(dict(form), bound) for form, bound in floats]
+        self._forms = [form for form, _ in floats]
         self._upper = np.array([bound for _, bound in floats], dtype=float)
         self._colwise = _colwise(self._forms, n)
 

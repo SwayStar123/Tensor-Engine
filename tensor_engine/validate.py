@@ -223,7 +223,12 @@ class Check:
             raise ValueError(f"{self.quantity} {self.name}: allowance {allowance}: no seed count brings k se within it")
         if self.margin(level) <= allowance:
             return None
-        start = self.seeds + 1
+        # t > z at any finite df, so every n up to (z se / allowance)^2 S misses: the scan starts there (less 1e-9 for
+        # the float bound's rounding)
+        z = stats.norm.ppf(self._quantile(level))
+        start = max(self.seeds + 1, math.floor((z * self.se / allowance) ** 2 * self.seeds * (1 - 1e-9)))
+        if start > 2 ** 53:
+            raise ValueError(f"{self.quantity} {self.name}: allowance {allowance} needs more than 2^53 seeds")
         while True:    # `margin` at each n from start up, a block of at most `SCAN_BLOCK` counts at a time
             n = np.arange(start, start + min(start, SCAN_BLOCK))
             hits = np.flatnonzero(stats.t.ppf(self._quantile(level), n - 1) * self.se * np.sqrt(self.seeds / n)
@@ -1356,7 +1361,7 @@ def _model_and_inputs(graph, optimizer, base: dict, ratios: Mapping, *, batch: i
     """The shipped model (`GraphModel`, float64) at one shape, seeded, and a random batch from ``data``'s laws."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
-    torch.default_generator.manual_seed(int(seed))     # the CPU's alone: a caller's CUDA draws stay as they are
+    torch.default_generator.manual_seed(int(seed))     # see `measure_signals_batched`
     model = GraphModel(graph, d, parameterize(d, optimizer), shape, init_law=init_law).double()
     return model, _draw_inputs(model, batch, seq, data)
 
@@ -1421,7 +1426,7 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape(base, _ratios_of(ratios), base_depth or {}))
     drawn = []
     for seed in seeds:                              # `_backward_pass`'s draws, in its order
-        torch.default_generator.manual_seed(int(seed))
+        torch.default_generator.manual_seed(int(seed))    # the CPU's alone: a caller's CUDA draws stay as they are
         params = model.initial_params()
         inputs = _draw_inputs(model, batch, seq, data)
         drawn.append((params, inputs, _draw_targets(data, batch, seq, logits.shape[-1])))

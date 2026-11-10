@@ -2066,8 +2066,9 @@ def test_measure_accepts_an_in_place_value_edit_and_runs_the_edited_rule():
 
 
 def test_seeds_needed_scans_in_bounded_blocks(monkeypatch):
-    """A small allowance needs ~2e6 seeds: the scan finds the first count whose margin is within it, never building
-    an array of more than 2^16 counts."""
+    """A small allowance needs ~2e6 seeds: the scan returns the first count whose margin is within it, the same with
+    blocks of 8 counts, never building an array of more than `SCAN_BLOCK` counts; an allowance needing more than 2^53
+    seeds is refused at once."""
     lengths = []
     arange = np.arange
 
@@ -2075,8 +2076,12 @@ def test_seeds_needed_scans_in_bounded_blocks(monkeypatch):
         out = arange(*args, **kwargs)
         lengths.append(out.size)
         return out
-    monkeypatch.setattr(np, "arange", recorded)
     check, level, allowance = _check(0.0), 0.05, 6.5e-5
+    monkeypatch.setattr(np, "arange", recorded)
     n = check.seeds_needed(allowance, level)
     assert check.margin(level, n) <= allowance < check.margin(level, n - 1) and n > 10**6
-    assert max(lengths) <= 2**16
+    assert max(lengths) <= validate.SCAN_BLOCK
+    monkeypatch.setattr(validate, "SCAN_BLOCK", 8)
+    assert check.seeds_needed(allowance, level) == n
+    with pytest.raises(ValueError, match="more than 2\\^53 seeds"):
+        check.seeds_needed(1e-12, level)
