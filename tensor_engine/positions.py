@@ -199,10 +199,10 @@ def gradient_reach(graph, known) -> dict:
                 continue
             into = reach.setdefault(x, {})
             for loss, share in losses.items():
-                share = of(op).gradient_share(op, index, share, inputs, output)
-                union = share if loss not in into else leading([into[loss], share])
+                passed = of(op).gradient_share(op, index, share, inputs, output)
+                union = passed if loss not in into else leading([into[loss], passed])
                 if union is None:
-                    raise ValueError(f"{x.name}: its consumers pass gradients to shares {into[loss]} and {share} of "
+                    raise ValueError(f"{x.name}: its consumers pass gradients to shares {into[loss]} and {passed} of "
                                      "its positions, with no leading one")
                 into[loss] = union
     return reach
