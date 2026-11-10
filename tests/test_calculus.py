@@ -414,8 +414,9 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     with pytest.raises(ValueError, match="no damping to place"):
         Elementwise(power=2, damped=False)
     assert Elementwise(damped=False).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
-    assert Grafted(Elementwise(), Orthogonal()).assumes == (      # one eps on sqrt(v) and ||M||_F
-        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE, *orthogonal, SHARED_DAMPING)
+    # one eps on sqrt(v) and ||M||_F; Adam's norm pins the flat step's entries, so its rank is a premise
+    assert Grafted(Elementwise(), Orthogonal()).assumes == (
+        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE, *orthogonal, SHARED_DAMPING, FULL_RANK_GRADIENT)
     def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
         primitive = {VANISHING_Z_DOT, RANDOM_BACKWARD_INDEPENDENCE, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION,
                      UNIFORM_IDS, UPDATE_INPUT_ALIGNMENT, declared_positions(Mono()), *STATED_DESIDERATA.values()}

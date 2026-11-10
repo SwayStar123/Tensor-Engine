@@ -474,6 +474,18 @@ class Transform:
         """Its step size does not scale with the gradient: its output's gradient grade is 0 in every regime."""
         return {grade.gradient for grade in self.output.grades} == {0}
 
+    @property
+    def pins_flat_rank(self) -> bool:
+        """A flat step at no rank cap whose entry size does not read its counted rank (a norm of its own fixes it): its
+        RMS operator, entry sqrt(fi fo / r), carries the step's actual rank r, so reading r = min(fans) needs a rank
+        premise (`with_rank_premise`). A lone polar step's entries carry sqrt(r) (its operator does not), so it is
+        not."""
+        if self.structure != Structure.FLAT or self.cap is not None:
+            return False
+        probe = (Mono.of(gradient=1), Mono.of(fan_in=1), Mono.of(fan_out=1))
+        full, one = self.entry(*probe), with_settings(self, rank="one").entry(*probe)
+        return full.le(one) and one.le(full)
+
     def needs_attained_step(self, capture_kept: bool = True) -> bool:
         """Whether its derived step rests on `attained step magnitude`: it is damped (eps enters its step) or its size
         is gradient-free, and none of its own assumptions entails it; not ``capture_kept``, its capture is the
@@ -633,6 +645,15 @@ def _entails_attainment(assumptions) -> bool:
     return any(ATTAINED_STEP_MAGNITUDE in s.entails for s in assumptions)
 
 
+def with_rank_premise(transform: Transform, assumptions: tuple) -> tuple:
+    """``assumptions`` with `FULL_RANK_GRADIENT` where ``transform`` pins a flat step's entries (`pins_flat_rank`) and
+    none of them already premises that step's rank (it, or a declared `Stated.rank_one_lift`, e.g. Sign(M)'s spread;
+    a premised rank may be one no fixed rank can replace, the linear Newton-Schulz branch's)."""
+    if any(s == FULL_RANK_GRADIENT or s.rank_one_lift for s in assumptions) or not transform.pins_flat_rank:
+        return assumptions
+    return (*assumptions, FULL_RANK_GRADIENT)
+
+
 def reduced(assumptions) -> tuple:
     """``assumptions`` without repeats and without those another of them entails (`Stated.entails`)."""
     unique = tuple(dict.fromkeys(assumptions))
@@ -741,7 +762,7 @@ class Wrapper(Transform):
                 and not _entails_attainment(self.own_assumptions))
 
     def assumptions_for(self, first_update):
-        return reduced(self.inner.assumptions_for(first_update) + tuple(self.own_assumptions))
+        return reduced(with_rank_premise(self, self.inner.assumptions_for(first_update) + tuple(self.own_assumptions)))
 
     def vectors(self):
         return dataclasses.replace(self, inner=self.inner.vectors())
@@ -2567,7 +2588,7 @@ class Grafted(Transform):
         probe = (Mono.of(gradient=1), Mono.of(fan_in=1), Mono.of(fan_out=1))
         epses = {eps for part in (self.norm, self.direction) if (eps := part.eps(*probe)) is not None}
         shared = (SHARED_DAMPING,) if len(epses) == 2 else ()
-        return reduced(norm + self.direction.assumptions_for(first_update) + shared)
+        return reduced(with_rank_premise(self, norm + self.direction.assumptions_for(first_update) + shared))
 
     @property
     def structure(self):

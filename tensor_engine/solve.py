@@ -5072,7 +5072,11 @@ def _growing_updates(graph: Graph) -> list[Op]:
 
 def _grown_maps(graph: Graph, a: Assumptions, change: dict[Tensor, dict]) -> list[tuple[Op, tuple[Stated, ...] | None]]:
     """The trained matrix uses in a growing stream's branches whose grown part acts on a propagated stream change (the
-    maps `GROWN_MAP_NEAR_IDENTITY` is about), each with its update operator's reading (`rules.grown_operator`)."""
+    maps `GROWN_MAP_NEAR_IDENTITY` is about), each with its update operator's reading (`rules.grown_operator`). A flat
+    structure no optimizer gave (a bare `derive`'s `update_alignment`) and no rank declared pins nothing: its rank
+    r = min(fans) rests on `FULL_RANK_GRADIENT` (a descriptor's transform states it where its entries need it,
+    `calculus.with_rank_premise`)."""
+    from .calculus import FULL_RANK_GRADIENT
     from .primitives.linear import read_fans
     branches = [t for op in _growing_updates(graph) if change[op.output][Channel.PROP_GROWN] is not None
                 for t in op.inputs[1:]]
@@ -5082,7 +5086,12 @@ def _grown_maps(graph: Graph, a: Assumptions, change: dict[Tensor, dict]) -> lis
         if (op.param is None or not op.param.trainable or not op.param.is_matrix or not primitives.of(op).applies_matrix
                 or x not in change or change[x][Channel.PROP] is None and change[x][Channel.PROP_GROWN] is None):
             continue
-        out.append((op, rules.grown_operator(*read_fans(op), rules.param_structure(op, a))))
+        how = rules.param_structure(op, a)
+        reading = rules.grown_operator(*read_fans(op), how)
+        if (reading == () and how == Structure.FLAT and op.param.name not in dict(a.structures)
+                and rules.update_rank(op, a) is None):
+            reading = (FULL_RANK_GRADIENT,)
+        out.append((op, reading))
     return out
 
 

@@ -12,17 +12,28 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive, derive_for, rules, torch_ops
 from tensor_engine.assumptions import (FRACTIONAL_UPDATE_OPERATOR, GROWN_MAP_NEAR_IDENTITY, INDEPENDENT_UPDATE_OPERATOR,
                                        SIGN_UPDATE_OPERATOR, ExactRank, Structure)
-from tensor_engine.calculus import Assignment, Chain, Orthogonal
+from tensor_engine.calculus import (FULL_RANK_GRADIENT, Assignment, Chain, Elementwise, Grafted, Orthogonal, Sphere,
+                                   with_rank_premise)
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import DENSE
 from tensor_engine.param_geometry import is_matrix
+from tensor_engine.parameterization import parameterize
+from tensor_engine.primitives.linear import read_fans
+from tensor_engine.relative import Relative
+from tensor_engine.update_norms import NORMUON, UnitRMS
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer, update_config
 
 EPS = sys.float_info.epsilon
 DOUBLE = dict(dtype=torch.float64)
 N = Mono.of(width=1)
 OPERATOR_READINGS = {SIGN_UPDATE_OPERATOR, INDEPENDENT_UPDATE_OPERATOR, FRACTIONAL_UPDATE_OPERATOR}
-EXACT_MUON = Chain(Orthogonal(orthogonaliser="exact_polar"), "muon_exact_polar")    # a flat spectrum exactly
+EXACT_POLAR = Orthogonal(orthogonaliser="exact_polar")
+EXACT_MUON = Chain(EXACT_POLAR, "muon_exact_polar")    # a flat spectrum exactly
+EXACT_GRAFT = Chain(Grafted(Elementwise(), EXACT_POLAR), "adam#muon")
+# flat steps whose entries a norm of their own fixes (`Transform.pins_flat_rank`): their operator carries the rank
+PINNED = {"adam#muon": EXACT_GRAFT, "sphere(adam#muon, raw)": Sphere(EXACT_GRAFT, step="raw"),
+          "unit_rms(muon)": Chain(UnitRMS(EXACT_POLAR, 0.2, by="actual"), "unit_rms(muon)"), "normuon": NORMUON,
+          "relative(muon)": Chain(Relative(EXACT_POLAR), "relative(muon)")}
 CAP = Mono.of(width="1/2")       # a flat update's rank cap
 
 
@@ -245,3 +256,85 @@ def test_gate_change_is_first_order():
 
     slope = w2 * (gate(w1 + e) - gate(w1)) * w1 / e
     assert abs(slope + w2 * w1 * math.sin(w1)) <= abs(w1 * w2) * (e / 2 + 2 * EPS / e)
+
+
+def _declared_branch(n_base: int = 64) -> Graph:
+    """`_branch` with its counts declared: one use per step (base_uses 1) and base sizes, so the rank is read."""
+    graph = Graph(uses=Mono())
+    d_in, d, f, d_out = (graph.dim("in", base_size=8), graph.dim("d", width=1, base_size=n_base),
+                         graph.dim("f", width=1, base_size=n_base), graph.dim("out", base_size=8))
+    stream = graph.stream(graph.linear(graph.input("x", d_in, encoding=DENSE), d, "W_e", base_uses=1), "stream",
+                          depth=Mono.of(depth=1))
+    hidden = graph.act(graph.linear(graph.norm(stream, "ln", gain=False), f, "W_a", base_uses=1), "tanh", name="act")
+    out = graph.residual(stream, graph.linear(hidden, d, "W_b", base_uses=1), "res", scale=Mono.of(depth="-1/2"))
+    graph.loss(graph.linear(graph.norm(out, "ln_f", gain=False), d_out, "W_out", base_uses=1))
+    return graph
+
+
+def _tested_gain(d, use: str, n: int) -> float:
+    """The use's tested gain as the derivation reads it (its structure and rank), at width n."""
+    op = next(op for op in d.graph.ops if op.output.name == use)
+    how, rank = rules.param_structure(op, d.assumptions), rules.update_rank(op, d.assumptions)
+    return mono_max(rules.update_gains(*read_fans(op), how, rank=rank)).value({"width": n})
+
+
+def _batch_one_step(optimizer, d, n: int, seed: int, lr: float = 1.0) -> torch.Tensor:
+    """W_a's executed step on one position (a rank-one gradient) from a Gaussian init."""
+    gen = torch.Generator().manual_seed(seed)
+    w = torch.randn(n, n, generator=gen, **DOUBLE) / math.sqrt(n)
+    x, delta = torch.randn(1, n, generator=gen, **DOUBLE), torch.randn(1, n, generator=gen, **DOUBLE)
+    return _executed_step(optimizer, d, "W_a", w, x, delta, lr)
+
+
+@pytest.mark.parametrize("name", PINNED)
+def test_a_pinned_flat_step_reads_the_declared_rank(name):
+    """A flat step whose entries its own norm fixes: on a graph declaring one use per step the rank is read (one), and
+    the executed rank-one step's normalised RMS operator is within its tested gain (certified). Read at min(fans)
+    instead, the gain would be sqrt(n) against the executed n."""
+    d = derive_for(_declared_branch(), PINNED[name])
+    assert d.grown_operators["W_a"] == ()
+    for n in (64, 256):
+        step = _batch_one_step(PINNED[name], d, n, seed=n)
+        unit = step / step.pow(2).mean().sqrt()
+        assert _rms_operator(unit) <= _tested_gain(d, "W_a", n) + _svd_slack(unit)
+
+
+@pytest.mark.parametrize("name", PINNED)
+def test_a_pinned_flat_step_on_undeclared_counts_states_full_rank(name):
+    """Negative control: without declared counts the same step reads r = min(fans) and states `full_rank_gradient`,
+    the premise a rank-one step (executed: normalised RMS operator n, gain sqrt(n)) violates. A sphere's retraction
+    adds a multiple of W to its step, so there only the statement is checked."""
+    d = derive_for(_branch(), PINNED[name])
+    assert d.grown_operators["W_a"] == () and FULL_RANK_GRADIENT in d.stated
+    if update_config(PINNED[name], d.graph.params["W_a"], d.params["W_a"].geometry)["sphere"]:
+        return
+    n = 64
+    step = _batch_one_step(PINNED[name], d, n, seed=n)
+    unit = step / step.pow(2).mean().sqrt()
+    assert math.isclose(_tested_gain(d, "W_a", n), math.sqrt(n))
+    assert abs(_rms_operator(unit) - n) <= _svd_slack(unit) + n * math.sqrt(n) * EPS * 8     # 8 roundings an entry
+
+
+@pytest.mark.parametrize("transform", (EXACT_POLAR, UnitRMS(EXACT_POLAR, 0.2, by="shape")))
+def test_a_flat_step_whose_entries_carry_the_rank_needs_no_rank_premise(transform):
+    """Polar's entries carry sqrt(r) (as does a shape-fixed RMS of them): at the engine's lr its executed rank-one step
+    stays within mu N^gain at r = min(fans), with no rank premise."""
+    assert not transform.pins_flat_rank and with_rank_premise(transform, ()) == ()
+    optimizer = Chain(transform, "flat")
+    d = derive_for(_branch(), optimizer)
+    assert d.grown_operators["W_a"] == () and FULL_RANK_GRADIENT not in d.stated
+    n = 64
+    at = {"width": n, "depth": 1}
+    step = _batch_one_step(optimizer, d, n, seed=n, lr=parameterize(d, optimizer)["W_a"].lr.value(at))
+    certified = d.params["W_a"].mu.value(at) * _tested_gain(d, "W_a", n)
+    assert _rms_operator(step) <= certified + _svd_slack(step) + n * EPS * certified
+
+
+def test_a_bare_flat_declaration_states_its_rank():
+    """A bare `derive` declaring flat updates and no rank reads r = min(fans): stated, not certified; a declared rank
+    certifies."""
+    d = derive(_branch(), Assumptions(update_alignment=Structure.FLAT))
+    assert d.grown_operators == {"W_a": (FULL_RANK_GRADIENT,), "W_b": (FULL_RANK_GRADIENT,)}
+    assert FULL_RANK_GRADIENT in d.stated
+    ranked = Assumptions(update_alignment=Structure.FLAT, update_ranks=(("W_a", N), ("W_b", N)))
+    assert derive(_branch(), ranked).grown_operators == {"W_a": (), "W_b": ()}
