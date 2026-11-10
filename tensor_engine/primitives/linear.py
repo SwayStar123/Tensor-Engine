@@ -63,7 +63,8 @@ def transposed_gains(fan_out: Expr, fan_in: Expr) -> Expr:
     """The gains of the grown part acting on g, its tested input, with the fans swapped (backward alignment)."""
     gains = OnTestedInput(UpdateGains(fan_out, fan_in, STRUCTURE, BACKWARD_POSITIONS, RANK), BACKWARD_READS_M)
     # Frobenius (claims.LINEAR_BACKWARD_ALIGNED's conjunct): rms(W^T g) <= fan_out rms(W) rms(g) over the fan_out
-    # summed here (a routed block's own: `routed_grown`); not a `Scale` of the claim: a coefficient read logs its regime
+    # summed here; in `routed_grown` per block, with the block's own rms (the whole-tensor reading there rests on
+    # PER_BLOCK_ACTION and SPARSE_ALIGNED_SUM). Not a `Scale` of the claim: a coefficient read logs its regime
     return Under((BACKWARD_ALIGNMENT,), gains, fan_out, upper=fan_out)
 
 

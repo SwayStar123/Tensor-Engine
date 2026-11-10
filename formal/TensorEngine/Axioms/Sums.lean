@@ -19,5 +19,7 @@ namespace TensorEngine
 #print axioms weighted_mean_plus_noise_uncorr
 #print axioms sum_of_mean_plus_noise_independent
 #print axioms equicorrelated_sum_uniform
+#print axioms sq_sum_mul_le_rpow_ms
+#print axioms sq_sum_le_rpow_ms
 
 end TensorEngine

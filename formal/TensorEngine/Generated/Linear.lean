@@ -173,7 +173,7 @@ def linear_backward_aligned_identity : Prop :=
     Ops.linearT k (fun i j' => c * g i * x j') g j = k * (c * x j * ∑ i, g i ^ 2)) ∧
   ∀ (m n : ℕ) (k : ℝ) (W : Fin m → Fin n → ℝ) (g : Fin m → ℝ),
     (∑ j, Ops.linearT k W g j ^ 2) / n
-      ≤ k ^ 2 * (m : ℝ) ^ 2 * ((∑ i, ∑ j, W i j ^ 2) / ((m : ℝ) * n)) * ((∑ i, g i ^ 2) / m)
+      ≤ k ^ 2 * (m : ℝ) ^ (2 * (1 : ℝ)) * ((∑ i, ∑ j, W i j ^ 2) / ((m : ℝ) * n)) * ((∑ i, g i ^ 2) / m)
 
 /-- Exponent reading of `linear_backward_aligned_identity` (coefficients generated from the engine).
     Conditional (terms [0] bound it without; attained under): A grown weight part's W^T g is read with the update's declared structure acting on the backward signal g as it acts on its tested input, the fans swapped (claims.LINEAR_BACKWARD_ALIGNED). It fails if the update's output side does not relate to g as its input side relates to the tested input. -/

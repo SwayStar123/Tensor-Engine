@@ -261,7 +261,7 @@ LINEAR_BACKWARD_ALIGNED = Claim(
   Ops.linearT k (fun i j' => c * g i * x j') g j = k * (c * x j * ∑ i, g i ^ 2)) ∧
 ∀ (m n : ℕ) (k : ℝ) (W : Fin m → Fin n → ℝ) (g : Fin m → ℝ),
   (∑ j, Ops.linearT k W g j ^ 2) / n
-    ≤ k ^ 2 * (m : ℝ) ^ 2 * ((∑ i, ∑ j, W i j ^ 2) / ((m : ℝ) * n)) * ((∑ i, g i ^ 2) / m)
+    ≤ k ^ 2 * (m : ℝ) ^ (2 * {c0_fan_out}) * ((∑ i, ∑ j, W i j ^ 2) / ((m : ℝ) * n)) * ((∑ i, g i ^ 2) / m)
 """,
     lean_scaling="""
 ∀ (N f γ υ κ : ℝ), 0 < N →

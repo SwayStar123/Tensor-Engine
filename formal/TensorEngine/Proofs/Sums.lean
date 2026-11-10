@@ -19,6 +19,7 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Sums
 import TensorEngine.OpsReal
+import TensorEngine.Proofs.CauchySchwarz
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.SumsBasic
 
@@ -65,12 +66,9 @@ theorem equicorrelated_sum_scaling_holds : equicorrelated_sum_scaling := by
 theorem equicorrelated_sum_identity_holds : equicorrelated_sum_identity := by
   refine ⟨?_, fun K x y => ?_⟩
   swap
-  · -- the aligned bound and Cauchy-Schwarz, for every x, y
+  · -- the aligned gain bounds any sum, and any inner product (Cauchy-Schwarz)
     simp only [sumFin_eq_sum]
-    refine ⟨?_, Finset.sum_mul_sq_le_sq_mul_sq _ _ _⟩
-    have h := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ x fun _ => (1 : ℝ)
-    simp only [mul_one, one_pow, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] at h
-    exact h.trans_eq (mul_comm _ _)
+    exact ⟨sq_sum_le_rpow_ms K _ (by norm_num) x, sq_sum_mul_le_rpow_ms K _ (by norm_num) x y⟩
   intro Ω _ _ K v c X hL2 hvar hcorr
   have hK : (0 : ℝ) ≤ K := Nat.cast_nonneg K
   have hdiag : ∀ i, ∫ ω, X i ω * X i ω = ∫ ω, (X i ω) ^ 2 := fun i => by simp only [sq]

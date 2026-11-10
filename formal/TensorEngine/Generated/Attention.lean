@@ -250,11 +250,11 @@ def attend_backward_values_scaling : Prop :=
       = (N ^ ((1 : ℝ) * w + (1 : ℝ) * t + (1 : ℝ) * μ)) ^ 2
         + (N ^ ((1 : ℝ) * w + ((1 : ℝ) / 2) * t + (1 : ℝ) * σ)) ^ 2
 
-/-- The gradient of attention's weighted sum to the weights as executed (`Ops.attendBackP`, autograd of `primitives.attend.attend`; `attend_vjp`): dp_qk = sum_c g_qc v_kc, a sum over the D value dims (per head). For values v_kc = mu_c + xi_c (row k; xi_c pairwise uncorrelated over c (the independent case: corollary `attend_backward_probs_independent`), mean zero, second moment s^2) and a fixed output gradient g: E[dp_qk^2] = (sum_c g_qc mu_c)^2 + (sum_c g_qc^2) s^2, with (sum_c g_qc mu_c)^2 <= (sum_c g_qc^2)(sum_c mu_c^2). Exponent reading (upper bound): D = N^count dims, g entries N^grad, mu entries N^mean: max(grad + count + mean, grad + count/2 + noise). The rule's 'training' case is the aligned one (mean = v's scale: + count), its 'init' case independent terms (a common part of relative size D^-1/2: + count/2). The identity takes the output gradient g as fixed (deterministic): treating it as independent of the values' noise is the gradient-independence approximation, not part of this identity.
+/-- The gradient of attention's weighted sum to the weights as executed (`Ops.attendBackP`, autograd of `primitives.attend.attend`; `attend_vjp`): dp_qk = sum_c g_qc v_kc, a sum over the D value dims (per head). For values v_kc = mu_c + xi_c (row k; xi_c pairwise uncorrelated over c (the independent case: corollary `attend_backward_probs_independent`), mean zero, second moment s^2) and a fixed output gradient g: E[dp_qk^2] = (sum_c g_qc mu_c)^2 + (sum_c g_qc^2) s^2; and for every g, v, dp_qk^2 <= D^2 ms(g_q) ms(v_k) (Cauchy-Schwarz on the executed op; per entry (q, k), tensor-wide where the rows' mean squares are uncorrelated: `product change moments`). Exponent reading (upper bound): D = N^count dims, g entries N^grad, mu entries N^mean: max(grad + count + mean, grad + count/2 + noise). The rule's 'training' case is the aligned one (mean = v's scale: + count), its 'init' case independent terms (a common part of relative size D^-1/2: + count/2). The identity takes the output gradient g as fixed (deterministic): treating it as independent of the values' noise is the gradient-independence approximation, not part of this identity.
     Used by: rules.backward (attend: gradient to the weights, a sum over the value dims).
     Read by (generated): primitives.attend.Attend.rule_set.backward. -/
 def attend_backward_probs_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (Tq Tk d : ℕ) (s : ℝ) (g : Fin Tq → Fin d → ℝ) (μ : Fin Tk → Fin d → ℝ)
     (ξ : Fin Tk → Fin d → Ω → ℝ) (q : Fin Tq) (k : Fin Tk),
     (∀ c, MemLp (ξ k c) 2) →
@@ -262,8 +262,9 @@ def attend_backward_probs_identity : Prop :=
     (∀ c, ∫ ω, ξ k c ω = 0) →
     (∀ c, ∫ ω, (ξ k c ω) ^ 2 = s ^ 2) →
     ∫ ω, (Ops.attendBackP g (fun k' c => μ k' c + ξ k' c ω) q k) ^ 2
-        = (∑ c, g q c * μ k c) ^ 2 + (∑ c, g q c ^ 2) * s ^ 2 ∧
-      (∑ c, g q c * μ k c) ^ 2 ≤ (∑ c, g q c ^ 2) * ∑ c, μ k c ^ 2
+        = (∑ c, g q c * μ k c) ^ 2 + (∑ c, g q c ^ 2) * s ^ 2) ∧
+  ∀ (Tq Tk d : ℕ) (g : Fin Tq → Fin d → ℝ) (v : Fin Tk → Fin d → ℝ) (q : Fin Tq) (k : Fin Tk),
+    Ops.attendBackP g v q k ^ 2 ≤ (d : ℝ) ^ (2 * (1 : ℝ)) * ((∑ c, g q c ^ 2) / d) * ((∑ c, v k c ^ 2) / d)
 
 /-- Exponent reading of `attend_backward_probs_identity` (coefficients generated from the engine). -/
 def attend_backward_probs_scaling : Prop :=

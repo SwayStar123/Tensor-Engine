@@ -310,7 +310,7 @@ theorem linear_backward_aligned_identity_holds : linear_backward_aligned_identit
     have hn' : (0 : ℝ) < n := by exact_mod_cast hn
     calc (∑ j, Ops.linearT k W g j ^ 2) / n ≤ k ^ 2 * ((∑ i, ∑ j, W i j ^ 2) * ∑ i, g i ^ 2) / n :=
           div_le_div_of_nonneg_right (linearT_sq_sum_le m n k W g) hn'.le
-      _ = _ := by field_simp
+      _ = _ := by rw [show (2 : ℝ) * 1 = 2 by norm_num, Real.rpow_two]; field_simp
   intro m n k a g x c j
   have key : ∀ b : Fin m → ℝ, (∑ i, g i * (b i * x j)) * k = k * (x j * ∑ i, b i * g i) := by
     intro b

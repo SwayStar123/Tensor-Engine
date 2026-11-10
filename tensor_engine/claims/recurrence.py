@@ -412,10 +412,11 @@ SHORTCONV_WINDOW = Claim(
                "at init, pairwise orthogonal (E[w_j w_j'] = 0 for j != j', e.g. independent mean-zero) of second "
                "moment s^2, the tap vector independent of the window vector, all in L^2: exactly E[o^2] = s^2 "
                "sum_j E[u_j^2]; the window's correlation across positions does not enter (the random taps "
-               "decorrelate it). (2) Deterministic, any taps and window: o^2 <= (sum_j w_j^2)(sum_j u_j^2) "
-               "(Cauchy-Schwarz), attained for taps aligned with the window (grown taps). Exponent reading with "
-               "K = N^taps, taps of scale N^sigma, window entries N^x: sigma + taps + x (aligned) or sigma + taps/2 "
-               "+ x (random taps). K is fixed for a short convolution, so both read sigma + x: the op passes its "
+               "decorrelate it). (2) Deterministic, any taps and window: o^2 <= K^2 ms(w) ms(u) (Cauchy-Schwarz, "
+               "per window; tensor-wide where the windows' mean squares are uncorrelated with the taps'), attained "
+               "for taps aligned with the window (grown taps). Exponent reading with K = N^taps, taps of scale "
+               "N^sigma, window entries N^x: sigma + taps + x (aligned) or sigma + taps/2 + x (random taps). "
+               "K is fixed for a short convolution, so both read sigma + x: the op passes its "
                "input's scale times its taps'."),
     terms=((("sigma", F(1)), ("taps", F(1)), ("x", F(1))), (("sigma", F(1)), ("taps", F(1, 2)), ("x", F(1)))),
     counts=("taps",),                   # (2) is a Cauchy-Schwarz bound: no constants
@@ -427,7 +428,8 @@ SHORTCONV_WINDOW = Claim(
   (∀ j, ∫ ω, (w j ω) ^ 2 = s ^ 2) →
   IndepFun (fun ω j => w j ω) (fun ω j => u j ω) →
   ∫ ω, (∑ j, w j ω * u j ω) ^ 2 = s ^ 2 * ∑ j, ∫ ω, (u j ω) ^ 2) ∧
-∀ (K : ℕ) (w u : Fin K → ℝ), (∑ j, w j * u j) ^ 2 ≤ (∑ j, w j ^ 2) * ∑ j, u j ^ 2
+∀ (K : ℕ) (w u : Fin K → ℝ),
+  (∑ j, w j * u j) ^ 2 ≤ (K : ℝ) ^ (2 * {c0_taps}) * ((∑ j, w j ^ 2) / K) * ((∑ j, u j ^ 2) / K)
 """,
     lean_scaling="""
 ∀ (N σ t ξ : ℝ), 0 < N →

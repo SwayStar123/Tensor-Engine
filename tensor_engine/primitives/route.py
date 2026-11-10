@@ -200,7 +200,9 @@ def scores_gradient(per_member: Expr) -> Expr:
                                     per_member), active=TOP, total=MEMBERS)
 
 
-# the aligned sum bounds any (Cauchy-Schwarz: claims.EQUICORRELATED_SUM's sum-of-products conjunct)
+# the aligned sum bounds each member's <g, v_e - u> by its own slices' mean squares (Cauchy-Schwarz:
+# claims.EQUICORRELATED_SUM's inner-product conjunct; rms(v_e - u) <= 2 max rms(v)); read tensor-wide it needs the
+# slices' mean squares uncorrelated (`product change moments`)
 D_SCORES = Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), scores_gradient(PER_MEMBER), Var("output_size"),
                  upper=scores_gradient(Sum(K, G, VALUES, SumGains(Var("output_size"), "aligned"))))
 D_VALUES = claim("ROUTE_BACKWARD_VALUES", scale=K, weight=WEIGHT, g=G, top=TOP, over=MEMBERS)

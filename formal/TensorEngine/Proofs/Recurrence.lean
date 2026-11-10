@@ -13,6 +13,7 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.OpsReal.Elementwise
 import TensorEngine.OpsReal.Gates
+import TensorEngine.Proofs.CauchySchwarz
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Recurrence.SharedProjectionWitness
 
@@ -358,7 +359,7 @@ theorem delta_rule_backward_decay_scaling_holds : delta_rule_backward_decay_scal
 /-! ### shortconv_window -/
 
 theorem shortconv_window_identity_holds : shortconv_window_identity := by
-  refine ⟨?_, fun K w u => Finset.sum_mul_sq_le_sq_mul_sq Finset.univ w u⟩
+  refine ⟨?_, fun K w u => sq_sum_mul_le_rpow_ms K _ (by norm_num) w u⟩
   intro Ω _ _ K s w u hwL2 huL2 horth hvar hind
   -- E[(w_j w_j')(u_j u_j')] = E[w_j w_j'] E[u_j u_j'] (the tap vector and the window vector are independent)
   have hprod : ∀ j j', ∫ ω, (w j ω * w j' ω) * (u j ω * u j' ω)

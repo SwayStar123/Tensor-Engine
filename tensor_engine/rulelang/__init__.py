@@ -451,7 +451,8 @@ def aligned_gain(size: Expr, how) -> Expr:
 
 def gradient_reading(stated: tuple, read, over: Expr, coherent=Str("gradient_coherence"), aligned="aligned") -> Under:
     """``read(coherent)``, a sum over ``over`` of a gradient's terms, resting on ``stated``; its upper bound is
-    ``read(aligned)``, the aligned sum (Cauchy-Schwarz, for any gradient)."""
+    ``read(aligned)``, the aligned sum: Cauchy-Schwarz bounds each inner product by its own slices' mean squares, for
+    any gradient; read tensor-wide it needs the slices' mean squares uncorrelated (`product change moments`)."""
     return Under(stated, read(coherent), over, upper=read(aligned))
 
 

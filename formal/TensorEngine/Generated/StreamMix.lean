@@ -41,19 +41,21 @@ def weighted_sum_orthogonal_scaling : Prop :=
     (N ^ κ) ^ 2 * (N ^ k * ((N ^ a) ^ 2 * (N ^ ξ) ^ 2))
       = (N ^ (((1 : ℝ) / 2) * k + (1 : ℝ) * a + (1 : ℝ) * ξ + (1 : ℝ) * κ)) ^ 2
 
-/-- The gradient of a coefficient that multiplies a vector, d = s sum_c g_c v_c over K coordinates, for a fixed output gradient g and v_c = mu_c + xi_c (xi_c in L^2, pairwise uncorrelated, mean zero, second moment sigma^2): E[d^2] = s^2 ((sum_c g_c mu_c)^2 + (sum_c g_c^2) sigma^2) exactly, and (sum_c g_c mu_c)^2 <= (sum_c g_c^2)(sum_c mu_c^2) (Cauchy-Schwarz, equality iff aligned). Exponent reading (upper bound) with K = N^count, g = N^grad, mu = N^mean, xi = N^noise, s = N^factor: max(grad + count + mean + factor, grad + count/2 + noise + factor). The rule's training case is the aligned one (mean = v's scale: an LLN sum), its init case independent terms (+ count/2). Taking g fixed (independent of v's noise) is the gradient-independence approximation.
+/-- The gradient of a coefficient that multiplies a vector, d = s sum_c g_c v_c over K coordinates, for a fixed output gradient g and v_c = mu_c + xi_c (xi_c in L^2, pairwise uncorrelated, mean zero, second moment sigma^2): E[d^2] = s^2 ((sum_c g_c mu_c)^2 + (sum_c g_c^2) sigma^2) exactly, and for every g, v (e.g. the mean): (s sum_c g_c v_c)^2 <= s^2 K^2 ms(g) ms(v) (Cauchy-Schwarz, equality iff aligned; per inner product, tensor-wide where the slices' mean squares are uncorrelated: `product change moments`). Exponent reading (upper bound) with K = N^count, g = N^grad, mu = N^mean, xi = N^noise, s = N^factor: max(grad + count + mean + factor, grad + count/2 + noise + factor). The rule's training case is the aligned one (mean = v's scale: an LLN sum), its init case independent terms (+ count/2). Taking g fixed (independent of v's noise) is the gradient-independence approximation.
     Used by: the mix primitive's weight gradient (dw_i = s sum_r g_r x_ir over the values' other coordinates, and the keys for pair-valued values) and the multi-stream residual's mixing and write gradients (dM_jk = sum_r g_kr X_jr, dc_k = s sum_r g_kr b_r over the stream's feature coordinates).
     Read by (generated): primitives.hyper_residual.HyperResidual.unattained_inputs, primitives.hyper_residual.HyperResidual.copy_backward, primitives.mix.Mix.unattained_inputs, primitives.mix.Mix.copy_backward, primitives.mix.Mix.rule_set.backward, primitives.hyper_residual.HyperResidual.rule_set.backward. -/
 def coefficient_gradient_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (K : ℕ) (s σ : ℝ) (g μ : Fin K → ℝ) (ξ : Fin K → Ω → ℝ),
     (∀ c, MemLp (ξ c) 2) →
     (∀ c c', c ≠ c' → ∫ ω, ξ c ω * ξ c' ω = 0) →
     (∀ c, ∫ ω, ξ c ω = 0) →
     (∀ c, ∫ ω, (ξ c ω) ^ 2 = σ ^ 2) →
     ∫ ω, (s * ∑ c, g c * (μ c + ξ c ω)) ^ 2
-        = s ^ 2 * ((∑ c, g c * μ c) ^ 2 + (∑ c, g c ^ 2) * σ ^ 2) ∧
-      (∑ c, g c * μ c) ^ 2 ≤ (∑ c, g c ^ 2) * ∑ c, μ c ^ 2
+        = s ^ 2 * ((∑ c, g c * μ c) ^ 2 + (∑ c, g c ^ 2) * σ ^ 2)) ∧
+  ∀ (K : ℕ) (s : ℝ) (g v : Fin K → ℝ),
+    (s * ∑ c, g c * v c) ^ 2
+      ≤ s ^ 2 * ((K : ℝ) ^ (2 * (1 : ℝ)) * ((∑ c, g c ^ 2) / K) * ((∑ c, v c ^ 2) / K))
 
 /-- Exponent reading of `coefficient_gradient_identity` (coefficients generated from the engine). -/
 def coefficient_gradient_scaling : Prop :=
