@@ -56,8 +56,8 @@ HEAD_SHARE_SUP = Claim(
                "heads of D coordinates the head mean of the squared norms is D ms, so headSq <= (c / mu) D ms. "
                "`ShareSup beta`: every head's share of q, k, v and of their changes is at most beta; it holds with "
                "beta = H for every realisation (`headSup_of_heads_le`'s bounded-heads case), and with `Cond` it "
-               "gives `HeadSup beta` (`headSup_of_shares`), so the per-head conditions are exactly a bound beta on "
-               "the max / mean share. Not covered: a bound on beta for Adam (P43 bounds score-change shares under "
+               "gives `HeadSup beta` (`headSup_of_shares`), so a bound beta on every max / mean share gives the "
+               "per-head conditions. Not covered: a bound on beta for Adam (P43 bounds score-change shares under "
                "canonical-rate SGD only); `HeadSup` stays a hypothesis."),
     terms=(),
     lean_identity="""
