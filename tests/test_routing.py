@@ -31,9 +31,9 @@ from scipy.stats import binom, poisson
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation, copies,
                            derive_for, export_rules, rules)
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
-from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EXACT_CANCELLATION, LOSS_INVARIANT_PARAMETER,
-                                       ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
-                                       UNSPLIT_ROUTER_UPDATE, ExactRank)
+from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EXACT_CANCELLATION,
+                                       LOSS_INVARIANT_PARAMETER, ROUTED_SELECTION, ROUTED_SIGN_COHERENCE,
+                                       SUMMED_ROUTER_UPDATE, UNSPLIT_ROUTER_UPDATE, ExactRank)
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import RANK_READING, Assignment, Chain, Orthogonal, _outer_products
 from tensor_engine.capture import ROW_SPACE_SHARE
@@ -898,7 +898,9 @@ def test_moe_block_derives_and_states_its_assumptions(opt):
     assert {"spread routing weights", "uncorrelated selected members", "route margin", "route crossing",
             "expert contrast", "router's own maximality", "resonant base constants", "balanced exposure",
             "aligned members"} <= names
-    vanishing = any(r.diagnostic and ray not in (None, "unknown") for r, ray in d.regimes().items())
+    margin = rules.operands(next(op for op in d.graph.ops if op.kind == "route"))[-1].name
+    vanishing = any(r.op == "routed" and r.tensor == margin and r.diagnostic and ray not in (None, "unknown")
+                    for r, ray in d.regimes().items())
     assert names & {"boundary avoidance", "boundary avoidance refuted"} == {
         "boundary avoidance refuted" if vanishing else "boundary avoidance"}     # N = 4, k = 2: the margin decides
 
@@ -2266,7 +2268,8 @@ def _stream_router(*routes: tuple[int, int], raw: bool = False, selection_bias: 
     for i, (members, top) in enumerate(routes):
         experts = g.dim(f"experts{i}", base_size=members, experts=1)
         logits = g.linear(x, experts, f"W_router{i}")
-        out.append(g.route(logits if raw else g.act(logits, "sigmoid", f"scores{i}"), g.grouped(x, experts, hidden, f"W_experts{i}"), experts,
+        scores = logits if raw else g.act(logits, "sigmoid", f"scores{i}")
+        out.append(g.route(scores, g.grouped(x, experts, hidden, f"W_experts{i}"), experts,
                            g.dim(f"topk{i}", base_size=top), f"routed{i}", normalize=False,
                            selection_bias=selection_bias))
     total = out[0] if len(out) == 1 else g.add(*out, "routed")
@@ -2325,4 +2328,3 @@ def test_a_selection_bias_keeps_boundary_avoidance_stated(selection_bias):
     assert {r.op for r, ray in d.regimes().items() if r.diagnostic and ray not in (None, "unknown")} == {"routed0"}
     assert _boundary(d) == ({"boundary avoidance": "every"} if selection_bias
                             else {"boundary avoidance refuted": "routed0"})
-

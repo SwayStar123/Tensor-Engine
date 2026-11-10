@@ -496,7 +496,7 @@ ASSUMPTION_DISPOSITIONS = {
                                 "output's maximality does not force it (p22 Theorem 13)"),
     "boundary avoidance": ("conditional modelling assumption, not proved — trained scores keep a positive selection "
                            "margin (p22 Theorem 14, at init only; Counterexamples A and B); replaced by its refutation "
-                           "where the init margin vanishes with N - k >= 2"),
+                           "where the init margin vanishes with N - k >= 2 and no selection bias"),
     "boundary avoidance refuted": ("measured, not proved — the tie survives training on a vanishing init margin with "
                                    "N - k >= 2 on the engine's router (task 95, 3 seeds); a fluctuation-resolved "
                                    "theorem is open (P34)"),

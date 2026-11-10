@@ -4271,8 +4271,8 @@ def _report_boundaries(graph: Graph, derivation: Derivation) -> None:
     margins = {(name, rules.operands(op)[-1].name) for name, op in reselecting.items()}
     vanishing = {read.op for read, ray in derivation.regimes().items()
                  if (read.op, read.tensor) in margins and read.diagnostic and ray not in (None, "unknown")}
-    refuted = sorted(name for name in vanishing
-                     if not reselecting[name].attrs.get("selection_bias") and _unselected(graph, reselecting[name]) >= 2)
+    refuted = sorted(name for name, op in reselecting.items()
+                     if name in vanishing and not op.attrs.get("selection_bias") and _unselected(graph, op) >= 2)
     if not refuted:
         return
     kept = sorted(reselecting.keys() - set(refuted))
