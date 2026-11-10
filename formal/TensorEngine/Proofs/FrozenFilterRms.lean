@@ -1,7 +1,6 @@
 /- Proof of the claim `sde_frozen_filter_rms` (area FrozenFilterRms, `tensor_engine/claims/frozen_filter_rms.py`): the
-   second moment of the engine's two linear first-moment filters (bias-corrected EMA `Ops.emaWeights`, SGD heavy ball
-   `Rules.Actions.sgdBuf`) on independent noise at a frozen parameter, from the exact identity of
-   `frozen_filter_second_moment` (Proofs/FilterKernels) and the two-sided weight sums. -/
+   second moment of the SGD heavy ball `Rules.Actions.sgdBuf` on independent noise at a frozen parameter, from the exact
+   identity of `frozen_filter_second_moment` (Proofs/FilterKernels) and the two-sided weight sums. -/
 import TensorEngine.Generated.FrozenFilterRms
 import TensorEngine.Proofs.FilterKernels
 import TensorEngine.Proofs.GaussIid
@@ -9,23 +8,6 @@ import TensorEngine.Proofs.GaussIid
 open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine
-
-/-- The squared bias-corrected EMA weights sum to (1 - b)(1 + b^n) / ((1 + b)(1 - b^n)). -/
-lemma ema_sq_sum_closed {b : ℝ} (hb0 : 0 ≤ b) (hb1 : b < 1) {n : ℕ} (hn : 1 ≤ n) :
-    ∑ j ∈ Finset.range n, ((1 - b) * b ^ j / (1 - b ^ n)) ^ 2 = (1 - b) * (1 + b ^ n) / ((1 + b) * (1 - b ^ n)) := by
-  have h1 : 1 - b ≠ 0 := by linarith
-  have h2 : 1 - b ^ n ≠ 0 := by linarith [pow_lt_one₀ hb0 hb1 (by omega : n ≠ 0)]
-  have h3 : 1 + b ≠ 0 := by linarith
-  have hb2 : b ^ 2 ≠ 1 := by nlinarith
-  have hg : ∑ j ∈ Finset.range n, (b ^ 2) ^ j = ((b ^ 2) ^ n - 1) / (b ^ 2 - 1) := geom_sum_eq hb2 n
-  have hterm : ∀ j : ℕ, ((1 - b) * b ^ j / (1 - b ^ n)) ^ 2 = (1 - b) ^ 2 / (1 - b ^ n) ^ 2 * (b ^ 2) ^ j := fun j => by
-    rw [div_pow, mul_pow, ← pow_mul, ← pow_mul, mul_comm j 2]
-    ring
-  simp_rw [hterm]
-  rw [← Finset.mul_sum, hg, ← pow_mul, mul_comm 2 n, pow_mul]
-  have h4 : b ^ 2 - 1 ≠ 0 := sub_ne_zero.mpr hb2
-  field_simp
-  ring
 
 /-- The first n powers of b sum to between min(n, 1/(1-b)) / 2 and min(n, 1/(1-b)) (`sde_filter_partial_sum`). -/
 lemma geom_partial_bounds {r : ℝ} (h0 : 0 ≤ r) (h1 : r < 1) {n : ℕ} (hn : 1 ≤ n) :
@@ -90,48 +72,31 @@ lemma heavy_moment (hL2 : ∀ k < n, MemLp (ξ k) 2) (hm : ∀ k < n, ∫ ω, ξ
   rw [hrefl (fun j => b ^ j), hrefl (fun j => (b ^ j) ^ 2)]
   ring
 
-/-- The bias-corrected EMA readout's second moment: r^2 + s^2 W. -/
-lemma ema_moment (hn : 1 ≤ n) (hL2 : ∀ k < n, MemLp (ξ k) 2) (hm : ∀ k < n, ∫ ω, ξ k ω = 0)
-    (hv : ∀ k < n, ∫ ω, ξ k ω ^ 2 = 1) (hind : ∀ i < n, ∀ j < n, i ≠ j → IndepFun (ξ i) (ξ j))
-    {b : ℝ} (hb0 : 0 ≤ b) (hb1 : b < 1) (r s : ℝ) :
-    ∫ ω, (∑ k : Fin n, Ops.emaWeights b n k * (r + s * ξ k ω)) ^ 2 =
-      r ^ 2 + s ^ 2 * ∑ k : Fin n, Ops.emaWeights b n k ^ 2 := by
-  obtain ⟨h1, h2, h3, h4⟩ := fin_family hL2 hm hv hind
-  rw [frozen_filter_second_moment (fun k : Fin n => ξ k) h1 h2 h3 h4, Ops.sum_emaWeights hb0 hb1 hn]
-  ring
-
 end Moments
 
 theorem sde_frozen_filter_rms_identity_holds : sde_frozen_filter_rms_identity := by
   refine ⟨?_, ?_⟩
   · intro Ω _ _ ξ n hn hL2 hm hv hind b r s hb0 hb1
-    have hsum := Ops.sum_emaWeights hb0 hb1 hn
-    have hW := (sde_filtered_noise_identity_holds b n hb0 hb1 hn).2
-    rw [← emaWeights_sq_sum] at hW
-    refine ⟨⟨hsum, ?_, ?_, hW.1, hW.2⟩, heavy_moment hL2 hm hv hind b r s,
-      (geom_partial_bounds hb0 hb1 hn).1, (geom_partial_bounds hb0 hb1 hn).2,
+    exact ⟨heavy_moment hL2 hm hv hind b r s, (geom_partial_bounds hb0 hb1 hn).1, (geom_partial_bounds hb0 hb1 hn).2,
       (sq_partial_bounds hb0 hb1 hn).1, (sq_partial_bounds hb0 hb1 hn).2⟩
-    · exact ema_moment hn hL2 hm hv hind hb0 hb1 r s
-    · rw [← ema_sq_sum_closed hb0 hb1 hn, emaWeights_sq_sum]
-  · intro n hn
-    refine ⟨GOm n, inferInstance, inferInstance, gxi n, fun k hk => gxi_memLp hk, fun k hk => gxi_mean hk,
-      fun k hk => gxi_sq hk, fun i hi j hj hij => gxi_indep hi hj hij, gxi_iIndep n, gxi_law n, ?_, 0, 1,
-      one_ne_zero, ?_, ?_⟩
-    · have hW := (sde_filtered_noise_identity_holds (1 / 2) n (by norm_num) (by norm_num) hn).2
-      rw [← emaWeights_sq_sum] at hW
-      exact lt_of_lt_of_le (lt_max_of_lt_left (by positivity)) hW.1
-    · rw [ema_moment hn (fun k hk => gxi_memLp hk) (fun k hk => gxi_mean hk) (fun k hk => gxi_sq hk)
-        (fun i hi j hj hij => gxi_indep hi hj hij) (by norm_num) (by norm_num)]
-      have hW := (sde_filtered_noise_identity_holds (1 / 2) n (by norm_num) (by norm_num) hn).2
-      rw [← emaWeights_sq_sum] at hW
-      have := lt_of_lt_of_le (lt_max_of_lt_left (by positivity)) hW.1
-      simpa using this
-    · rw [heavy_moment (fun k hk => gxi_memLp hk) (fun k hk => gxi_mean hk) (fun k hk => gxi_sq hk)
-        (fun i hi j hj hij => gxi_indep hi hj hij)]
-      have hV := (sq_partial_bounds (b := 1 / 2) (n := n) (by norm_num) (by norm_num) hn).1
-      have hm0 : 0 < min (n : ℝ) (1 / (1 - 1 / 2)) :=
-        lt_min (by exact_mod_cast hn) (by norm_num)
-      simp only [ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, one_pow, one_mul]
+  · have hb0 : (0 : ℝ) ≤ 9 / 10 := by norm_num
+    have hb1 : (9 / 10 : ℝ) < 1 := by norm_num
+    have hn : 1 ≤ 100 := by norm_num
+    have hP : 0 < ∑ j ∈ Finset.range 100, (9 / 10 : ℝ) ^ j := by
+      have := (geom_partial_bounds hb0 hb1 hn).1
+      have hm : min ((100 : ℕ) : ℝ) (1 / (1 - 9 / 10)) = 10 := by norm_num
+      rw [hm] at this
       linarith
+    refine ⟨GOm 100, inferInstance, inferInstance, gxi 100, fun k hk => gxi_memLp hk, fun k hk => gxi_mean hk,
+      fun k hk => gxi_sq hk, fun i hi j hj hij => gxi_indep hi hj hij, gxi_iIndep 100, gxi_law 100, by norm_num,
+      1, 1, one_ne_zero, one_ne_zero, by simpa using sq_pos_of_pos hP, ?_⟩
+    rw [heavy_moment (fun k hk => gxi_memLp hk) (fun k hk => gxi_mean hk) (fun k hk => gxi_sq hk)
+      (fun i hi j hj hij => gxi_indep hi hj hij)]
+    have hV := (sq_partial_bounds (b := 9 / 10) (n := 100) hb0 hb1 hn).1
+    have hm : min ((100 : ℕ) : ℝ) (1 / (1 - 9 / 10)) = 10 := by norm_num
+    rw [hm] at hV
+    have := sq_pos_of_pos hP
+    simp only [one_pow, mul_one]
+    nlinarith
 
 end TensorEngine

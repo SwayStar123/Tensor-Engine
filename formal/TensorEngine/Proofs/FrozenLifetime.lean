@@ -103,22 +103,29 @@ lemma displacement_moment {Ω : Type*} [MeasureSpace Ω] {b : ℝ} (lr θ0 r : �
   rw [integral_const_mul, hξ]
 
 theorem sde_frozen_lifetime_identity_holds : sde_frozen_lifetime_identity := by
+  have hb0 : (0 : ℝ) ≤ 9 / 10 := by norm_num
+  have hb1 : (9 / 10 : ℝ) < 1 := by norm_num
+  have hmin : min ((100 - 50 : ℕ) : ℝ) (1 / (1 - 9 / 10)) = 10 := by norm_num
+  have hL : ∑ i ∈ Finset.range (100 - 50), (9 / 10 : ℝ) ^ i = 10 * (1 - (9 / 10) ^ 50) := by
+    rw [geom_closed hb1]
+    norm_num
+  have hexp : (9 / 10 : ℝ) ^ 50 < Real.exp (-1) :=
+    lt_of_le_of_lt (by simpa using pow_le_exp hb0 50) (Real.exp_lt_exp.2 (by norm_num))
   refine ⟨?_, GOm 1, inferInstance, inferInstance, gxi 1 0, 1, gxi_memLp (by norm_num), ?_, one_pos,
-    1 / 2, 1, 0, 0, fun _ => 0, 2, 0, by norm_num, by norm_num, by norm_num, one_pos, ?_⟩
+    0, 1, fun _ => 1, one_ne_zero, rfl, ?_, by norm_num, ?_, ?_⟩
   · intro Ω _ _ b lr θ0 r g K j ξ σ hb0 hb1 hj _ hξ
     refine ⟨fun δ => ?_, geom_closed hb1 _, lifetime_bounds hb0 hb1 _, displacement_moment lr θ0 r g hj ξ σ hξ⟩
     rw [sum_update_buf b g j K _ hj]
     ring
   · simpa using gxi_sq (n := 1) (k := 0) (by norm_num)
-  · rw [displacement_moment (b := 1 / 2) 1 0 0 _ (by norm_num) _ 1 (by simpa using gxi_sq (n := 1) (k := 0) (by norm_num))]
-    have := (lifetime_bounds (b := 1 / 2) (by norm_num) (by norm_num) (2 - 0)).1
-    have hm : 0 < min ((2 - 0 : ℕ) : ℝ) (1 / (1 - 1 / 2)) := lt_min (by norm_num) (by norm_num)
-    have hL : 0 < ∑ i ∈ Finset.range (2 - 0), (1 / 2 : ℝ) ^ i := by
-      have h1 : 0 < 1 - Real.exp (-1) := by
-        have := Real.exp_lt_exp.2 (show (-1 : ℝ) < 0 by norm_num)
-        rw [Real.exp_zero] at this
-        linarith
-      exact lt_of_lt_of_le (mul_pos h1 hm) this
-    positivity
+  · rw [displacement_moment (b := 9 / 10) 1 0 1 _ (by norm_num) _ 1 (by simpa using gxi_sq (n := 1) (k := 0) (by norm_num)), hL]
+    have : 0 < (9 / 10 : ℝ) ^ 50 := by positivity
+    have : (9 / 10 : ℝ) ^ 50 < 1 := pow_lt_one₀ hb0 hb1 (by norm_num)
+    nlinarith
+  · rw [hL, hmin]
+    nlinarith
+  · rw [hL, hmin]
+    have : 0 < (9 / 10 : ℝ) ^ 50 := by positivity
+    nlinarith
 
 end TensorEngine
