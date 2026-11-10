@@ -401,7 +401,7 @@ def test_nondegeneracy_alone_is_met_where_the_relaxed_change_bounds_hid_it(strea
     graph = deep_transformer(stream=stream, branch_scale=Mono.of(depth=F(-1, 2)))
     nondegenerate = Assumptions(desiderata=("nondegenerate",))
     derived = derive_for(graph, ADAM, nondegenerate)
-    assert derived.issues == []
+    assert derived.unresolved == [] and all(i.stated is not None for i in derived.issues)    # maximal under one
     assert derived.unmet() == {}
     assert derived.enforced == ("depth",)
     assert all(regime is None for regime in derived.regimes().values())

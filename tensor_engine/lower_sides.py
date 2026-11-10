@@ -140,10 +140,12 @@ def _state(d: Derivation, stated: Stated, keys: set, readers: dict, restate) -> 
             if kind == "gradient":
                 d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + statements))
         return
-    tensors = [d.graph.tensors[name] for _, name in sorted(keys)]
-    params = tuple(sorted(name for name in upstream_params(tensors) if name in d.params))
-    rows = ", ".join(_uses(keys, readers))
+    order = list(d.graph.tensors)                    # graph order: the text does not depend on the names
+    names = sorted({name for _, name in keys}, key=order.index)
+    params = tuple(name for name in d.params if name in upstream_params([d.graph.tensors[n] for n in names]))
+    rows = ", ".join(f"{name}'s change" for name in names)
     for statement in statements:
         d.issues.append(NotMaximal(
-            f"{', '.join(params)}: stable without {statement.name}, which only attains the readings leading the tight "
-            f"rows {rows}: maximal only under it", params, f"derive {statement.name} (its lower side)", statement))
+            f"the rules upstream of the tight rows of {rows} (at O(1), or a requirement of its rule at its bound) are "
+            f"stable without {statement.name}, which only attains the readings leading them: maximal only under it",
+            params, f"derive {statement.name} (its lower side)", statement))

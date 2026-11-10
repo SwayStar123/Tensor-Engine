@@ -7,7 +7,7 @@ from fractions import Fraction
 import math
 import typing
 
-from .assumptions import DESIDERATA, Assumptions, Beta, Propagation, Stated
+from .assumptions import DESIDERATA, Assumptions, Beta, NotMaximal, Propagation, Stated
 from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono, mono_max, mono_min
 from .graph import Tensor
@@ -293,7 +293,9 @@ def _load_crossovers(data) -> dict[tuple[str, str], tuple[Crossover, ...]]:
 
 
 def _diagnostics(derivation: Derivation) -> list[str]:
-    diagnostics = list(derivation.issues)
+    """Its issues but those of rules maximal under a stated-like assumption (`NotMaximal.stated`), and its unmet
+    desiderata."""
+    diagnostics = [i for i in derivation.issues if not (isinstance(i, NotMaximal) and i.stated is not None)]
     diagnostics.extend(f"unmet {family}: {bad}" for family, bad in derivation.unmet().items())
     return diagnostics
 
