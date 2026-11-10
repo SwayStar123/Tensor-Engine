@@ -498,19 +498,39 @@ tests, tools and experiments; an engine edit selects nearly every file (imports 
 modules together, and conftest reaches the corpus builder).
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean
-tests run when `lake` is on PATH and are skipped otherwise. A clean project build takes hours; instead fetch the
-Mathlib cache and the build of the nearest published ancestor commit, then `lake build` rebuilds only what changed
-(Lake checks each module's source, imports and toolchain hashes, so a restored artifact is never trusted for a changed
-input):
+tests run when `lake` is on PATH and are skipped otherwise. A clean project build takes hours; the module cache on a
+private S3 bucket (Cloudflare R2; set `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`) shares
+builds module by module, and Lake itself checks each entry's input hash, so a stale entry costs a rebuild, never a
+wrong result:
 
 ```bash
-python tools/lean_cache.py fetch      # once per VM / checkout (Mathlib cache + project build)
-python tools/lean_cache.py publish    # after a full `lake build` of a master commit: share it as lean-cache/<platform>/<commit>
+python tools/lean_cache.py build [targets...]   # Mathlib cache + module fetch, `lake build`, upload what was built
+python tools/lean_cache.py build --no-cache     # release verification: the targets' closure elaborated locally
+python tools/lean_cache.py fetch                # only the download
+python tools/lean_cache.py gc                   # delete objects not written for 30 days
 ```
 
-Published builds are commits on branches `lean-cache/<platform>/<commit>` of `origin`, for master commits only, each
-chained to the previous one so a publish uploads only changed artifacts; a build is restored only on its own platform.
-Cloud sessions cannot delete branches: prune old ones from a local checkout.
+Entries are scoped by toolchain, platform and the content of the toolchain's binaries, libraries and headers (native
+objects are only trusted on their own platform). Module mappings are published conditionally (no lost merges); the gc
+(at most once a day) expires mappings after 30 days and artifacts once no mapping names them, and an upload re-puts the
+mappings it reuses once they are 7 days old. The gc may drop an entry whose artifact is restored concurrently: that
+costs a rebuild of the module, which re-uploads it, never a wrong result. Without the `R2_*` variables, or on a store failure, `build` warns, builds
+locally and repeats the warning as its last output. `enableArtifactCache` makes Lake store build outputs in
+`LAKE_CACHE_DIR` (hard-linked into `formal/.lake/build`). `--no-cache` still takes Mathlib from its own cache, whose
+trust is Mathlib's CI.
+
+Trust: a cached output proves no more than its uploader is trusted, i.e. anyone holding the bucket's write key. Lake
+verifies each download against its content hash (64-bit, not cryptographic: it catches corruption and truncation, not
+a forger); a stronger digest would not help, since a writer can also write the mapping that names it. Release
+verification therefore runs `build --no-cache`, which re-elaborates and kernel-checks the selected targets' closure locally
+(~70 min on 4 cores). A `leanchecker` kernel replay of the cached oleans costs more than that (~4.5 s per module), so
+it is not used.
+
+Trust boundary of `lean_cache.py`: the bucket's writers (our agents) are trusted, so a forged artifact with a matching
+mapping is out of scope; machines are single-user; toolchains are elan's and immutable (any other is refused before
+building, also by `--no-cache`, as is one changed in place; a compiler replaced during a build fails it with exit 4).
+Within it the tool never reports success for code that does not elaborate and never exposes credentials; outside it, it
+refuses loudly.
 
 After editing a claim, run
 `python -m tensor_engine.claims --write` to regenerate the Lean statements.
