@@ -108,12 +108,12 @@ def test_widths_calibration(widths_result):
         rates = found["value"]
         assert rates["law"][0] == pytest.approx(level, abs=bound)
         low_side = next(r for r in widths_record()["designs"][design]["criteria"] if r["low_side"])["low_side"][0]
-        power = release_seeds.decay_power(release_seeds.decayed(low_side), SEEDS, level)
+        power = release_seeds.decay_power(release_seeds.decayed(low_side), low_side, SEEDS, level)
         assert rates["decay"][0] == pytest.approx(power, abs=rate_bound(power, REPS) + 1 / REPS)
         assert rates["decay"][0] > level + bound
 
 
-TIE = {"rate": "1", "atoms": [["0", None], ["1/2", 4.0], ["1", 4.0]]}     # `coord.mix_atoms` of a tie, beta ≤ 4
+TIE = {"rate": "1", "atoms": [[], [["1/2", 4.0]], [["1", 4.0]]]}     # `coord.mix_atoms` of a tie, beta ≤ 4
 
 
 def mixed_fit(seeds=40, seed=1, mix=TIE):
@@ -1039,7 +1039,7 @@ def test_operating_point_holds_the_level_and_its_mutants_fire_at_different_count
     for d, mutant in found["mutants"].items():
 
         def power(n, d=d):
-            return release_seeds.decay_power(release_seeds.decayed(fit, d), n, result["level"], draws)
+            return release_seeds.decay_power(release_seeds.decayed(fit, d), fit, n, result["level"], draws)
 
         for n, (rate, _) in mutant["rate"].items():
             exact = mutant["exact"][n]

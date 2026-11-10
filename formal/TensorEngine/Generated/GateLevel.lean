@@ -89,7 +89,7 @@ def certified_rejection_level_identity : Prop :=
           (n ^ 2 * (∑ k, (σ * ((M *ᵥ w - sh • Pi.single last 1) ⬝ᵥ y ω k)) ^ 2 -
             (∑ k, σ * ((M *ᵥ w - sh • Pi.single last 1) ⬝ᵥ y ω k)) ^ 2 / n)))} ≤ ENNReal.ofReal η
 
-/-- An exact law's rejection (K = {0}: `exact_hotelling`'s n zbar' S^-1 zbar above `certified_threshold` >= q) has level at most eta given the Hotelling tail at the true mean 0 (`assumptions.GAUSSIAN_GATE_SEEDS`; M annihilates the law's columns only to float rounding, a stated gap).
+/-- An exact law's rejection (K = {0}: the lower end of `exact_hotelling`'s enclosure of n zbar' S^-1 zbar above `certified_threshold` >= q, z = C'y with C'X = 0 exactly for the law's columns X) has level at most eta given the Hotelling tail at the true mean 0 (`assumptions.GAUSSIAN_GATE_SEEDS`).
     Used by: gate 1a.1's exact-law rejection, `lack_of_fit` / `exact_hotelling` in experiments/release/coord.py. -/
 def exact_law_level_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]

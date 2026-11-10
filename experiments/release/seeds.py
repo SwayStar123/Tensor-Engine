@@ -11,11 +11,14 @@ from pathlib import Path
 import numpy as np
 from scipy import stats
 
-from .coord import (DECAY, POWER, SLOPE_TOLERANCE, TOLERANCE, cone_distance, cone_generators, cross_section,
-                    lack_of_fit_basis, lack_of_fit_threshold, n_row_tests, on_gpu, polar, rows_pilot_seeds, slope_check,
-                    test_level, two_cone_distance)
+from .coord import (DECAY, POWER, SLOPE_TOLERANCE, TOLERANCE, certified_distance, certified_threshold, cone_distance,
+                    cone_generators, cross_section, lack_of_fit_basis, lack_of_fit_threshold, n_row_tests, on_gpu,
+                    polar, rows_pilot_seeds, slope_check, test_level, two_cone_distance)
 
 DRAWS = 4000    # `decay_power`'s Monte Carlo draws: se ≤ 0.0035 at POWER
+# `gate_rejects`: a draw's numerical direction w is a facet's normal where their angle's sine is within this (w carries
+# the rounding of Z̄ minus its nearest point, relative to |Z̄|, not to the gap)
+PARALLEL = 1e-6
 CAP = 1 << 24    # `seed_count`'s search cap (a guard against a search running away): a larger count is none
 # PROTOCOL 1a.1: the count is an upper confidence bound at this level on the count the true effects, spreads and
 # covariances need (`bounded`), each test's plug-ins taken at the least favourable end of their own region
@@ -51,13 +54,10 @@ def _curve(fit, decay=DECAY, relative=1.0):
     return np.asarray(fit["curve"], dtype=float) * relative * r ** (-decay * fit["power"])
 
 
-def decay_power(found, seeds, level, draws=DRAWS):
-    """The rate at which `coord.lack_of_fit` rejects a row of ``found`` (`decayed`) at ``seeds`` seeds and ``level``,
-    over ``draws`` draws of Z̄ ~ N(μ, Σ_z / n) and (n − 1) S ~ Wishart(Σ_z, n − 1) (Bartlett; common random numbers
-    across counts): Hotelling's T², or a mix's two-cone T± at the numerical cone (`coord.two_cone_distance`). For a mix
-    this is optimistic against the shipped gate, which rejects only on a certified lower bound (the inner cone's
-    distance is the larger, and a certificate may fall short of the threshold). The t-test on a may fire too."""
-    generators, mu, cov, _ = found
+def gate_draws(found, seeds, draws=DRAWS):
+    """(Z̄, S) per draw for a row of ``found`` (`decayed`) at ``seeds`` seeds: Z̄ ~ N(μ, Σ_z / n), (n − 1) S ~
+    Wishart(Σ_z, n − 1) (Bartlett; common random numbers across counts)."""
+    _, mu, cov, _ = found
     d = len(mu)
     rng = np.random.default_rng(0)
     centre, lower, uniform = (rng.standard_normal((draws, d)), np.tril(rng.standard_normal((draws, d, d)), -1),
@@ -65,9 +65,102 @@ def decay_power(found, seeds, level, draws=DRAWS):
     chol = np.linalg.cholesky(cov)
     bartlett = lower + np.sqrt(stats.chi2.ppf(uniform, seeds - 1 - np.arange(d)))[..., None] * np.eye(d)
     root = chol @ bartlett
-    sample = root @ root.transpose(0, 2, 1) / (seeds - 1)
-    d2 = seeds * two_cone_distance(mu + centre @ chol.T / math.sqrt(seeds), sample, generators)
-    return float(np.mean(d2 > lack_of_fit_threshold(level, d - (generators is not None), seeds)))
+    return mu + centre @ chol.T / math.sqrt(seeds), root @ root.transpose(0, 2, 1) / (seeds - 1)
+
+
+def decay_power(found, fit, seeds, level, draws=DRAWS):
+    """A lower bound on the rate at which the gate's lack-of-fit test rejects ``fit``'s row decayed as ``found``
+    (`decayed`) at ``seeds`` seeds and ``level``, over `gate_draws` (`gate_rejects`). The t-test on a may fire too."""
+    return float(np.mean(gate_rejects(found, fit, *gate_draws(found, seeds, draws), seeds, level)))
+
+
+def drawn_fit(fit, mapping, centre, cov, seeds, size=None):
+    """``fit`` as the gate records it from ``seeds`` seeds whose Z = ``mapping``ᵀy has mean ``centre`` and covariance
+    ``cov`` (ddof 1): ``size`` (default Z's dimension + 1) pseudo-seeds y = M⁺ᵀz with exactly those moments.
+    `coord.lack_of_fit` reads a mix's seeds through n and these moments alone, an exact law's at ``size`` = n."""
+    size = size or len(centre) + 1
+    basis = np.linalg.qr(np.column_stack([np.ones(size), np.eye(size)[:, :len(centre)]]))[0][:, 1:]    # ⊥ 1
+    z = centre + math.sqrt(size - 1) * basis @ np.linalg.cholesky(cov).T
+    return {**fit, "map": mapping.tolist(), "samples": (z @ np.linalg.pinv(mapping)).tolist(),
+            "centre": list(centre), "cov": cov.tolist(), "df": seeds - 1}
+
+
+def _certified(fit, mapping, centre, cov, direction, sign, seeds, target):
+    """Whether `coord.lack_of_fit`'s certificate from ``direction`` clears ``target`` on side ``sign`` of one draw."""
+    found = drawn_fit(fit, mapping, centre, cov, seeds)
+    samples = [[Fraction(y) for y in seed] for seed in found["samples"]]
+    return seeds * certified_distance(found, samples, direction, sign, float(target) / seeds) > target
+
+
+_ROOMS = {}    # per certificate direction and family: (a room it failed at, one it cleared at or None)
+
+
+def _certified_from(fit, mapping, direction, centres, covs, ws, sign, seeds, target):
+    """Per draw, whether the gate's certificate from its direction ``ws`` (parallel to the fixed ``direction``) clears
+    ``target`` on side ``sign``; False where undecided. Read through the room r, the largest shift of c = M
+    ``direction``'s last width keeping the bound past the target (`coord._shift_room`, in closed form where its reach
+    set is [0, r): the mean falls with the shift, or the quadratic has no second crossing; else undecided): the
+    certificate clears iff its polar shift (`coord.polar`, budget and limit set by r) stays below r, which is monotone
+    in r (a larger room only stops the branch and bound earlier, whose largest bound never grows as it splits) and
+    scale-free in c. So each room is read against a bracket of rooms the shipped certificate (`_certified`) failed and
+    cleared at, shared across draws, sides and counts; a room inside it is certified there and narrows it."""
+    v = 1 / mapping[-1, 0]       # M's amplitude column is e_W / v_W: lowering c_W by h moves w by −h v_W e₀
+    a, b = sign * direction, -sign * v * np.eye(2)[0]
+    tau = float(target) / seeds
+    ma, mb = centres @ a, centres @ b
+    saa, sab, sbb = (np.einsum("i,nij,j->n", x, covs, y) for x, y in ((a, a), (a, b), (b, b)))
+    quad, lin, const = mb ** 2 - tau * sbb, 2 * (ma * mb - tau * sab), ma ** 2 - tau * saa
+    disc = lin ** 2 - 4 * quad * const
+    with np.errstate(divide="ignore", invalid="ignore"):
+        room = np.where((quad < 0) | ((lin < 0) & (disc > 0)), 2 * const / (-lin + np.sqrt(np.maximum(disc, 0))),
+                        np.inf)
+    room = np.where((ma > 0) & (const > 0), room, 0.0)     # 0: the bound misses the target unshifted
+    read = (room == 0) | (mb < 0) | ~((quad > 0) & (lin < 0) & (disc > 0))
+    key = (mapping.tobytes(), direction.tobytes(), json.dumps([fit["mix"], fit["ratios"]]))
+    low, high = _ROOMS.get(key, (0.0, None))
+    while True:
+        open_ = np.flatnonzero(read & (room > low) & (True if high is None else room < high))
+        if not open_.size:
+            break
+        i = open_[np.argsort(room[open_])[len(open_) // 2]]
+        if _certified(fit, mapping, centres[i], covs[i], ws[i], sign, seeds, target):
+            high = room[i]
+        else:
+            low = room[i]
+    _ROOMS[key] = low, high
+    return read & (False if high is None else room >= high)
+
+
+def gate_rejects(found, fit, centres, covs, seeds, level):
+    """Per draw (Z̄, S), whether `coord.lack_of_fit` rejects ``fit``'s row decayed as ``found`` at ``seeds`` seeds and
+    ``level``, to rounding. An exact law: Hotelling's T² past `coord.certified_threshold` (the gate encloses the same
+    T²). A mix: the gate's decision, its numerical two-cone T± past the threshold, then each side certified from −e₀,
+    else from its numerical direction w (`_certified_from`); a draw it leaves undecided counts as accepted: w at K's
+    apex or off both facets' normals by more than PARALLEL, or a room not an interval (calling the shipped certificate
+    there per draw costs ~0.1 s), so a mix's rate is a lower bound on the gate's."""
+    generators, _, _, mapping = found
+    p = len(mapping[0]) - (generators is not None)
+    target = certified_threshold(level, p, seeds)
+    if generators is None:
+        return seeds * cone_distance(centres, covs, None)[0] > float(target)
+    sides = [cone_distance(sign * centres, covs, generators) for sign in (1, -1)]
+    rejects = seeds * np.minimum(sides[0][0], sides[1][0]) > lack_of_fit_threshold(level, p, seeds)
+    low, high = cross_section(generators)
+    e0 = -np.eye(2)[0]
+    for sign, (_, w) in zip((1, -1), sides):
+        side = np.zeros(len(centres), dtype=bool)
+        for direction, own in [(e0, None), (np.array([-high, 1.0]), w), (np.array([low, -1.0]), w)]:
+            todo = rejects & ~side
+            if own is not None:
+                cross = np.abs(own @ np.array([direction[1], -direction[0]]))
+                parallel = cross <= PARALLEL * np.linalg.norm(own, axis=1) * np.linalg.norm(direction)
+                todo &= parallel & (own @ direction > 0)
+            todo = np.flatnonzero(todo)
+            side[todo] = _certified_from(fit, mapping, direction, centres[todo], covs[todo],
+                                         np.broadcast_to(direction, (len(todo), 2)) if own is None else own[todo],
+                                         sign, seeds, target)
+        rejects &= side
+    return rejects
 
 
 def _rounding(distance, mu, width):
@@ -157,8 +250,7 @@ def bounded(e, gamma):
     shrunk toward 0 to that bound (d(sμ) = s d(μ)) with Σ_z scaled by the second. Otherwise the region straddles K's
     boundary: no bound, and the pilot size whose estimates would resolve it. Approximations: the delta method; power
     as a function of the distance to K ∪ −K alone, which is exact for K = {0} only (for a cone the shrunk μ is one
-    alternative at that distance, not the least favourable); `decay_power`'s optimism. Which rows are gated is read
-    from the pilot."""
+    alternative at that distance, not the least favourable). Which rows are gated is read from the pilot."""
     fit = e["fit"]
     name = f"{e['arm']} {e['quantity']} {e['tensor']}"
     n, m = fit["df"] + 1, fit["sigma_df"]
@@ -289,10 +381,10 @@ def bounded_effects(rows, confidence=CONFIDENCE):
 
 def seed_count(rows, level, draws=DRAWS, confidence=CONFIDENCE):
     """(the seed count at which every low-side fit of the pilot's ``rows`` (`coord.criteria`, judged) reaches POWER at
-    ``level`` in its t-test (`power`) and against a decay of n^-DECAY (`decay_power`, over ``draws`` draws), and every
-    slope check's margin (`coord.slope_check`) is within SLOPE_TOLERANCE with power POWER (`margin_power`), an
-    `estimate` up to CAP of the smallest of these powers; each fit's a, spread and powers. None, with the reasons, where
-    the pilot cannot support it). Each test is powered at its plug-ins' least favourable end within the pilot's
+    ``level`` in its t-test (`power`) and against a decay of n^-DECAY (`decay_power`, the gate's certified rejection
+    over ``draws`` draws, a lower bound for a mix), and every slope check's margin (`coord.slope_check`) is within
+    SLOPE_TOLERANCE with power POWER (`margin_power`), an `estimate` up to CAP of the smallest of these powers; each
+    fit's a, spread and powers. None, with the reasons, where the pilot cannot support it). Each test is powered at its plug-ins' least favourable end within the pilot's
     (1 − ``confidence``) region (`bounded`; a slope's spread at its `upper_spread`), so the count is an upper
     confidence bound on the count the true values need: the true count is the binding test's, whose region covers its
     true values with probability ≥ ``confidence`` (no Bonferroni across tests; to `bounded`'s approximations).
@@ -313,7 +405,7 @@ def seed_count(rows, level, draws=DRAWS, confidence=CONFIDENCE):
     def powers(e, seeds):
         b = e["bound"]
         return power(b["a"], b["spread"], seeds, level), (math.nan if b["decay"] is None
-                                                          else decay_power(b["decay"], seeds, level, draws))
+                                                          else decay_power(b["decay"], e["fit"], seeds, level, draws))
 
     def lowest(seeds):
         return min([x for e in effects for x in powers(e, seeds) if not math.isnan(x)]

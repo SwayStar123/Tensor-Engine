@@ -166,9 +166,9 @@ CERTIFIED_REJECTION_LEVEL = Claim(
 EXACT_LAW_LEVEL = Claim(
     name="exact_law_level",
     used_by="gate 1a.1's exact-law rejection, `lack_of_fit` / `exact_hotelling` in experiments/release/coord.py",
-    statement=("An exact law's rejection (K = {0}: `exact_hotelling`'s n zbar' S^-1 zbar above `certified_threshold` "
-               ">= q) has level at most eta given the Hotelling tail at the true mean 0 (`assumptions."
-               "GAUSSIAN_GATE_SEEDS`; M annihilates the law's columns only to float rounding, a stated gap)."),
+    statement=("An exact law's rejection (K = {0}: the lower end of `exact_hotelling`'s enclosure of n zbar' S^-1 "
+               "zbar above `certified_threshold` >= q, z = C'y with C'X = 0 exactly for the law's columns X) has level "
+               "at most eta given the Hotelling tail at the true mean 0 (`assumptions.GAUSSIAN_GATE_SEEDS`)."),
     terms=(),
     lean_identity=PROBABILITY + """
   (d : ℕ) (n thr q η : ℝ) (z : Ω → Fin d → ℝ) (Sinv : Ω → Matrix (Fin d) (Fin d) ℝ),

@@ -112,7 +112,7 @@ def test_decay_power_matches_the_noncentral_hotelling_law_and_the_gates_rate(cou
     rng = np.random.default_rng(4)
     fit = coord.low_side(0.0, 2, [0.5], DECAY_RATIOS, _decay_runs(rng, 2000, 0.0))
     level = 0.01
-    p = seeds.decay_power(seeds.decayed(fit), count, level)
+    p = seeds.decay_power(seeds.decayed(fit), fit, count, level)
     assert (0.1 < p < 0.95) if count > 3 else (level < p < 0.1)
     _, mu, cov, _ = seeds.decayed(fit)
     df = (fit["p"], count - fit["p"])
@@ -141,7 +141,7 @@ def test_seed_count_is_minimal_in_both_powers_and_uses_the_gates_level():
     def both(row, count):
         f = row["low_side"][0]
         return (seeds.power(f["a"], f["se"] * math.sqrt(f["df"] + 1), count, level),
-                seeds.decay_power(seeds.decayed(f), count, level))
+                seeds.decay_power(seeds.decayed(f), f, count, level))
 
     def lowest(count):
         return min(min(both(row, count)) for row in rows)
@@ -183,7 +183,7 @@ def test_refuses_a_pilot_covariance_singular_on_the_lack_of_fit_residuals():
 def _mix(bound):
     """A tie's null family in `coord.mix_atoms`' format (rate 1: u = 1 / r; atoms (1 + beta u)^(1/2) and 1 + beta u,
     beta ≤ ``bound``, beside the constant)."""
-    return {"rate": "1", "atoms": [["0", None], ["1/2", bound], ["1", bound]]}
+    return {"rate": "1", "atoms": [[], [["1/2", bound]], [["1", bound]]]}
 
 
 def _with_bound(fit, bound):
@@ -228,8 +228,9 @@ def test_a_row_whose_null_set_holds_the_decay_sets_no_decay_power():
     level = coord.test_level(coord.n_row_tests(rows))
 
     def met(k):
+        decay = rows[1]["low_side"][0]
         return min(seeds.power(flagged["a"], flagged["spread"], k, level), seeds.power(other["a"], other["spread"], k,
-                   level), seeds.decay_power(seeds.decayed(rows[1]["low_side"][0]), k, level)) >= coord.POWER
+                   level), seeds.decay_power(seeds.decayed(decay), decay, k, level)) >= coord.POWER
 
     assert met(n) and not met(n - 1)
     rows[0]["low_side"][0] = fit = _with_bound(fit, boundary / 4)
@@ -238,6 +239,82 @@ def test_a_row_whose_null_set_holds_the_decay_sets_no_decay_power():
     exact = {key: value for key, value in fit.items() if key not in ("mix", "map", "samples")}
     _, mu, cov, _ = seeds.decayed(exact)
     assert 0 < mixed["decay_distance"] < mu @ np.linalg.solve(cov, mu)
+
+
+GEOMETRIC = tuple(2.0 ** k for k in range(6))    # six widths: a tie's fourth order leaves one lack-of-fit df
+FOURTH = [0.5, 1.0, 1.5, 2.0]    # RMS^2 = a + b1 / r + ... + b4 / r^4
+
+
+def _fourth_pilot(t, noise=2e-12, seeds=7):
+    """A pilot row on RMS^2 = 1 + t / r (relative noise ``noise``) with `_mix` (bound 4)'s fourth-order law at
+    GEOMETRIC."""
+    law = 1 + t / np.asarray(GEOMETRIC)
+    rms = np.sqrt(law * (1 + noise * np.random.default_rng(1).standard_normal((seeds, len(law)))))
+    row = {"arm": "engine", "quantity": "forward", "tensor": "x", "undetermined": None, "reported": False,
+           "direction": None, "measured": 0.0, "predicted": 0.0, "slope": None,
+           "rms": {str(round(100 * r)): rms[:, i].tolist() for i, r in enumerate(GEOMETRIC)},
+           "low_side": [coord.low_side(0, 2, FOURTH, GEOMETRIC, rms, _mix(4.0))]}
+    return coord.judge([row], 0)
+
+
+def _fourth_boundary():
+    """The t at which `_fourth_pilot`'s decayed mean enters K (`seeds.in_null`), by bisection from outside."""
+    low, high = 14.0, 14.16
+    inside = [seeds.in_null(seeds.decayed(_fourth_pilot(t)[0]["low_side"][0])) for t in (low, high)]
+    assert inside == [False, True]
+    for _ in range(50):
+        mid = (low + high) / 2
+        low, high = (low, mid) if seeds.in_null(seeds.decayed(_fourth_pilot(mid)[0]["low_side"][0])) else (mid, high)
+    return low
+
+
+@pytest.mark.parametrize("mixed, counts", [(True, (3, 4)), (False, (4, 5))])
+def test_the_simulated_decision_is_the_shipped_gates_on_each_draw(mixed, counts):
+    """`seeds.gate_rejects` on `seeds.gate_draws` against `coord.lack_of_fit` on the fit each draw records
+    (`seeds.drawn_fit`) at counts mid-curve (both outcomes occur): a mix (`_fourth_pilot`, 10⁻⁴ noise, decayed mean
+    0.1 outside K) never rejects where the gate does not and decides every draw here; an exact law (RMS^2 = a + b / r
+    at DECAY_RATIOS) agrees on every draw."""
+    if mixed:
+        fit = _fourth_pilot(_fourth_boundary() - 0.1, 1e-4)[0]["low_side"][0]
+    else:
+        fit = coord.low_side(0.0, 2, [0.5], DECAY_RATIOS, _decay_runs(np.random.default_rng(4), 2000, 0.0))
+    found = seeds.decayed(fit)
+    level = 0.01
+    outcomes = set()
+    for n in counts:
+        centres, covs = seeds.gate_draws(found, n, 40)
+        simulated = seeds.gate_rejects(found, fit, centres, covs, n, level)
+        size = None if mixed else n
+        shipped = [coord.lack_of_fit(seeds.drawn_fit(fit, found[3], c, s, n, size), level)["D2_rejects"]
+                   for c, s in zip(centres, covs)]
+        assert simulated.tolist() == shipped
+        outcomes |= set(shipped)
+    assert outcomes == {True, False}
+
+
+@pytest.mark.parametrize("outside", [1e-7, 1e-1])
+def test_the_count_powers_the_shipped_certified_lack_of_fit_test(outside):
+    """The review's counterexample: a mixed row at 2e-12 noise whose decayed mean lies ``outside`` (in t) of K. Just
+    outside, the numerical two-cone distance rejects at once, but the shipped gate (`coord.lack_of_fit`) rejects only on
+    a certificate, which cannot resolve that gap: the count must not claim POWER there (refused), and wherever a count
+    is given the shipped gate's rejection rate at it reaches POWER (four binomial standard errors)."""
+    t = _fourth_boundary() - outside
+    pilot = _fourth_pilot(t)
+    level = coord.test_level(coord.n_row_tests(pilot))
+    found, reasons = seeds.seed_count(pilot, level, confidence=None)
+    if found is not None:
+        n, trials = found["n"], 30
+        scale = {"mean": pilot[0]["low_side"][0]["mean"]}
+        rng = np.random.default_rng(2)
+        law = (1 + t / np.asarray(GEOMETRIC)) * np.asarray(GEOMETRIC) ** (-2 * coord.DECAY)
+        rejected = 0
+        for _ in range(trials):
+            rms = np.sqrt(law * (1 + 2e-12 * rng.standard_normal((n, len(law)))))
+            rejected += coord.lack_of_fit(coord.low_side(0, 2, FOURTH, GEOMETRIC, rms, _mix(4.0), scale), level)[
+                "D2_rejects"]
+        assert rejected / trials >= coord.POWER - _bound(coord.POWER, trials)
+    if outside < 1e-3:
+        assert found is None and reasons == [f"the powers do not reach {coord.POWER} by {seeds.CAP} seeds"]
 
 
 def test_refuses_a_nonpositive_effect_naming_the_row():

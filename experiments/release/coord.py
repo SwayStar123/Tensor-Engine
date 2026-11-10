@@ -6,6 +6,7 @@ from dataclasses import replace
 from fractions import Fraction
 from functools import cache
 from heapq import heappop, heappush
+from itertools import product
 import json
 import math
 import os
@@ -54,10 +55,12 @@ PILOT_SIZES = {"llama": 24, "deepseek": 2313}
 POWER = 0.95    # PROTOCOL 1a.1: the power each low-side test and slope margin must reach at the count its pilot derives
 # PROTOCOL 1a.1: the slowest vanishing the low side must detect at that count, RMS ~ its law times n^-DECAY
 DECAY = 0.3
-BETA_GRID = np.linspace(0, 1, 1025)    # `cone_generators`' beta over its bound, both ends included
+BETA_POINTS = 1025    # `beta_grid`'s points per atom: a product grid over its factors' betas, both ends included
 SUPPORT_TOLERANCE = 1e-10    # `polar_support` stops within this of the max, relative to its terms' size at beta = 0
+SUPPORT_ORDER = 4    # `polar_support`'s Taylor models: the total degree whose monomials join the remainder
 SUPPORT_SPLITS = 1000    # `polar_support`'s guard on its splits per atom: past it, its bound is the leaves' largest
 CERTIFY_SHARE = 0.5    # `certified_distance`'s budget: this share of the shift that would bring its bound to the target
+EXACT_PRECISION = 256    # `exact_hotelling`'s interval arithmetic, in bits
 ARMS = ("sp", "mup", "engine")
 ARCHS = tuple(WIDTHS)
 # PROTOCOL 1a.1: arms outside the theory's domain, whose rows resting on violated requirements are reported, not gated
@@ -283,34 +286,46 @@ def lack_of_fit_basis(exponents, ratios, mean):
 
 def mix_atoms(reached):
     """A one-gap mix's null family (`crossover.PATH_MIX`; p37 Theorems 8, 12): {"rate": p (leading − dropped),
-    "atoms": [(s kappa / p, the crossover's ratio)]} as exact strings, over every ``reached`` crossover and s =
-    1..2 max(1, M) (M: the distinct tensors of its cycle reaches), with the constant ("0", None). An atom is
-    f = r^lead (1 + beta u)^(s kappa / p), u = r^-rate, 0 ≤ beta ≤ ratio^rate (`low_side` adds lead = power e). None
-    where a reaching crossover's ratio is unknown."""
+    "atoms": [[(s_k kappa_k / p, ratio_k) per factor]]} as exact strings, one factor per ``reached`` crossover read
+    s_k = 1 or 2 times (a path reads each at most once), every subset of them, as multisets (the constant: no factor).
+    An atom is f = r^lead prod_k (1 + beta_k u)^(s_k kappa_k / p), u = r^-rate, each 0 ≤ beta_k ≤ ratio_k^rate on its
+    own (`low_side` adds lead = power e). None where a reaching crossover's ratio is unknown."""
     if any(r.crossover.crossover is None for r in reached):
         return None
-    passes = max(1, len({r.crossover.tensor for r in reached if r.cycle}))
     (rate,) = {Fraction(r.crossover.power) * (r.crossover.leading - r.crossover.dropped) for r in reached}
-    atoms = {("0", None)} | {(str(s * Fraction(reach.coefficient) / reach.crossover.power),
-                              float(reach.crossover.crossover))
-                             for reach in reached for s in range(1, 2 * passes + 1)}
-    return {"rate": str(rate), "atoms": [list(atom) for atom in sorted(atoms, key=str)]}
+    factors = [(Fraction(r.coefficient) / r.crossover.power, float(r.crossover.crossover)) for r in reached]
+    atoms = {tuple(sorted((str(s * kappa), ratio) for s, (kappa, ratio) in zip(reads, factors) if s))
+             for reads in product(range(3), repeat=len(factors))}
+    return {"rate": str(rate), "atoms": [[list(factor) for factor in atom] for atom in sorted(atoms, key=str)]}
 
 
 def _family(fit):
-    """(u per width, [(exponent, beta bound)]) of a mixed ``fit``'s family in floats (the numerical cone's)."""
+    """(u per width, per atom [(exponent, beta bound)] per factor) of a mixed ``fit``'s family in floats."""
     rate = float(Fraction(fit["mix"]["rate"]))
     return (np.asarray(fit["ratios"], dtype=float) ** -rate,
-            [(float(Fraction(a)), 0.0 if ratio is None else ratio ** rate) for a, ratio in fit["mix"]["atoms"]])
+            [[(float(Fraction(a)), ratio ** rate) for a, ratio in atom] for atom in fit["mix"]["atoms"]])
+
+
+def beta_grid(factors):
+    """`family_atoms`' betas (points x ``factors``) over [0, 1] of each factor's bound: a product grid of about
+    BETA_POINTS points, at least both ends of each factor's range."""
+    if not factors:
+        return np.zeros((1, 0))
+    side = np.linspace(0, 1, max(2, round(BETA_POINTS ** (1 / factors))))
+    return np.stack(np.meshgrid(*[side] * factors, indexing="ij"), axis=-1).reshape(-1, factors)
 
 
 def family_atoms(fit):
-    """The y-space atoms (widths x J) of a mixed ``fit``'s family at BETA_GRID times each bound (floats)."""
+    """The y-space atoms (widths x J) of a mixed ``fit``'s family at `beta_grid` times each factor's bound (floats)."""
     r = np.asarray(fit["ratios"], dtype=float)
     u, atoms = _family(fit)
     lead = r[:, None] ** float(Fraction(fit["mix"]["lead"]))
-    return np.concatenate([lead * (1 + np.outer(u, bound * BETA_GRID)) ** exponent if bound else lead
-                           for exponent, bound in atoms], axis=1)
+    columns = []
+    for atom in atoms:
+        exponents = np.array([a for a, _ in atom], dtype=float)
+        betas = beta_grid(len(atom)) * np.array([bound for _, bound in atom], dtype=float)     # points x factors
+        columns.append(lead * np.prod((1 + u[:, None, None] * betas) ** exponents, axis=-1))
+    return np.concatenate(columns, axis=1)
 
 
 def cone_generators(fit, mapping):
@@ -378,13 +393,15 @@ def _float_above(value):
 
 
 def polar_support(c, fit, budget, limit):
-    """A certified upper bound (a Fraction) on max c·f / f_W over ``fit``'s atoms and beta ∈ [0, its bound] (p37 (24)),
-    c per width as Fractions, for the stated family: rate, exponents, lead and ratios exact, u and each bound in
-    outward interval arithmetic (mpmath.iv; beta up to the bound's upper end). Branch and bound on beta: on an
-    interval each term c_w (r_w / r_W)^lead ((1 + beta u_w) / (1 + beta u_W))^s is monotone (the hull of its end
-    enclosures), and the mean-value form bounds the sum; it stops once the largest bound is within ``budget`` or
-    SUPPORT_TOLERANCE of the best value found, or that best exceeds ``limit`` (SUPPORT_SPLITS splits per atom at
-    most)."""
+    """A certified upper bound (a Fraction) on max c·f / f_W over ``fit``'s atoms and their betas, each in [0, its
+    bound] (p37 (24)), c per width as Fractions, for the stated family: rate, exponents, lead and ratios exact, u and
+    each bound in outward interval arithmetic (mpmath.iv; beta up to the bound's upper end). Branch and bound on each
+    atom's box of betas: a term c_w (r_w / r_W)^lead prod_k ((1 + beta_k u_w) / (1 + beta_k u_W))^(s_k) multiplies
+    positive factors each monotone in its own beta, so on a box it lies in the product of their end hulls, and a Taylor
+    model (`taylor`) bounds the sum where its terms cancel; a box splits its widest beta relative to its bound. Atoms
+    run from the largest root bound down; each stops once its largest bound is within ``budget``, the atoms' bound so
+    far or SUPPORT_TOLERANCE of the best value found on any atom, or that best exceeds ``limit`` (SUPPORT_SPLITS splits
+    per atom at most)."""
     rate = _interval(Fraction(fit["mix"]["rate"]))
     logs = [iv.log(_interval(Fraction(r))) for r in fit["ratios"]]
     u = [iv.exp(-rate * x) for x in logs]
@@ -394,53 +411,114 @@ def polar_support(c, fit, budget, limit):
     constant = _interval(c[-1])
     tolerance = SUPPORT_TOLERANCE * sum(abs(_fraction(k._mpi_[1])) for k in [constant, *scale])
 
-    def enclosure(exponent, beta):
-        """Per term (the constant first), the (lower, upper) ends of its enclosure at ``beta`` (a float)."""
-        point = iv.mpf(beta)
-        top = iv.log(1 + point * u[-1])
-        found = [constant, *(k * iv.exp(exponent * (iv.log(1 + point * u[w]) - top)) for k, w in zip(scale, used))]
-        return [(_fraction(x._mpi_[0]), _fraction(x._mpi_[1])) for x in found]
+    def ends(per_factor):
+        """(lower, upper) of c·f / f_W from each factor's per-width enclosures, each term's ends summed exactly."""
+        terms = [constant]
+        for i, k in enumerate(scale):
+            for factor in per_factor:
+                k = k * factor[i]
+            terms.append(k)
+        return sum(_fraction(x._mpi_[0]) for x in terms), sum(_fraction(x._mpi_[1]) for x in terms)
 
-    def slope(exponent, b1, b2):
-        """The largest |d/dbeta (c·f / f_W)| on [b1, b2], from the derivative's natural interval extension."""
-        span = iv.mpf([b1, b2])
-        top = 1 + span * u[-1]
-        found = sum((k * exponent * iv.exp((exponent - 1) * (iv.log(1 + span * u[w]) - iv.log(top))) * (u[w] - u[-1])
-                     / (top * top) for k, w in zip(scale, used)), iv.mpf(0))
-        return max(abs(_fraction(found._mpi_[0])), abs(_fraction(found._mpi_[1])))
+    def box_bound(atom):
+        """(``upper``: a box's bound, its midpoint's lower end and the factor to split; the atom's root box)."""
+        exponents = [_interval(Fraction(a)) for a, _ in atom]
+        values, coefficients = {}, {}
 
+        def at(k, beta):
+            """Per used width, ((1 + beta u_w) / (1 + beta u_W))^s_k at ``beta`` (a float) for factor k."""
+            if (k, beta) not in values:
+                point = iv.mpf(beta)
+                top = iv.log(1 + point * u[-1])
+                values[k, beta] = [iv.exp(exponents[k] * (iv.log(1 + point * u[w]) - top)) for w in used]
+            return values[k, beta]
+
+        def series(k, w, b1, b2):
+            """((1 + (centre + t) u_w) / (1 + (centre + t) u_W))^s_k's Taylor coefficients in t to SUPPORT_ORDER,
+            centre the interval [b1, b2] (each coefficient enclosed over it): e^(s L), L's series from log(1 + t u /
+            (1 + centre u))."""
+            if (k, w, b1, b2) in coefficients:
+                return coefficients[k, w, b1, b2]
+            centre = iv.mpf([b1, b2])
+            x, y = u[w] / (1 + centre * u[w]), u[-1] / (1 + centre * u[-1])
+            logs = [iv.log(1 + centre * u[w]) - iv.log(1 + centre * u[-1]),
+                    *((-1) ** (j + 1) * (x ** j - y ** j) / j for j in range(1, SUPPORT_ORDER + 1))]
+            powers = [iv.exp(exponents[k] * logs[0])]
+            for n in range(1, SUPPORT_ORDER + 1):
+                powers.append(sum((j * exponents[k] * logs[j] * powers[n - j] for j in range(1, n + 1)), iv.mpf(0)) / n)
+            coefficients[k, w, b1, b2] = powers
+            return powers
+
+        def taylor(box):
+            """The upper end of c·f / f_W's Taylor model on ``box``: per term the product of its factors' series at
+            the midpoint (thin, so the terms cancel in their sum), its monomials of total degree SUPPORT_ORDER and each
+            series' last coefficient (enclosed on the box) bounded over the box as a remainder."""
+            mids = [(b1 + b2) / 2 for b1, b2 in box]
+            steps = [iv.mpf([b1, b2]) - mid for (b1, b2), mid in zip(box, mids)]
+
+            def extent(poly):
+                """An enclosure over the box of the polynomial ``poly`` ({degrees per factor: coefficient})."""
+                return sum((c * math.prod((t ** j for t, j in zip(steps, key)), start=iv.mpf(1))
+                            for key, c in poly.items()), iv.mpf(0))
+
+            total, rest = {}, constant
+            for scaled, w in zip(scale, used):
+                poly, remainder = {(0,) * len(box): scaled}, iv.mpf(0)
+                for k, ((b1, b2), mid) in enumerate(zip(box, mids)):
+                    head = series(k, w, mid, mid)[:-1]
+                    tail = series(k, w, b1, b2)[-1] * steps[k] ** SUPPORT_ORDER
+                    reach = sum((x * steps[k] ** j for j, x in enumerate(head)), iv.mpf(0)) + tail
+                    remainder = extent(poly) * tail + remainder * reach      # (P + R)(Q + S) less P Q
+                    poly = {(*key[:k], j, *key[k + 1:]): c * x for key, c in poly.items() for j, x in enumerate(head)}
+                    remainder += extent({key: c for key, c in poly.items() if sum(key) >= SUPPORT_ORDER})
+                    poly = {key: c for key, c in poly.items() if sum(key) < SUPPORT_ORDER}
+                for key, c in poly.items():
+                    total[key] = total.get(key, iv.mpf(0)) + c
+                rest += remainder
+            return _fraction((extent(total) + rest)._mpi_[1])
+
+        def upper(box, level):
+            """(a bound on c·f / f_W over ``box``, (b1, b2) per factor: its hull, or where that exceeds ``level`` the
+            smaller of it and the Taylor model; its midpoint's lower end; the factor to split, its widest relative to
+            its bound, None where none splits)."""
+            mids = [(b1 + b2) / 2 for b1, b2 in box]
+            hulls = [[iv.mpf([min(_endpoint(x, 0), _endpoint(y, 0)), max(_endpoint(x, 1), _endpoint(y, 1))])
+                      for x, y in zip(at(k, b1), at(k, b2))] for k, (b1, b2) in enumerate(box)]
+            split = max((k for k, ((b1, b2), mid) in enumerate(zip(box, mids)) if b1 < mid < b2),
+                        key=lambda k: (box[k][1] - box[k][0]) / root[k][1], default=None)
+            hull = ends(hulls)[1]
+            return (hull if hull <= level else min(hull, taylor(box)), ends([at(k, mid) for k, mid in enumerate(mids)])[0],
+                    split)
+
+        root = tuple((0.0, _float_above(_fraction(iv.exp(rate * iv.log(_interval(Fraction(ratio))))._mpi_[1])))
+                     for _, ratio in atom)
+        return upper, root
+
+    searches = [(upper, root, upper(root, budget)) for upper, root in map(box_bound, fit["mix"]["atoms"])]
+    best = max(low for _, _, (_, low, _) in searches)
     bounds = []
-    for exponent, ratio in fit["mix"]["atoms"]:
-        exponent = _interval(Fraction(exponent))
-        bound = 0.0 if ratio is None else _float_above(_fraction(iv.exp(rate * iv.log(_interval(Fraction(ratio))))
-                                                               ._mpi_[1]))
-        values = {beta: enclosure(exponent, beta) for beta in {0.0, bound}}
-
-        def upper(b1, b2):
-            """A bound on c·f / f_W over [b1, b2], its midpoint evaluated (``values``)."""
-            mid = (b1 + b2) / 2
-            if mid not in values:
-                values[mid] = enclosure(exponent, mid)
-            hull = sum(max(x[1], y[1]) for x, y in zip(values[b1], values[b2]))
-            reach = max(Fraction(mid) - Fraction(b1), Fraction(b2) - Fraction(mid))
-            return min(hull, sum(high for _, high in values[mid]) + slope(exponent, b1, b2) * reach)
-
-        if not bound:
-            bounds.append(sum(high for _, high in values[0.0]))
-            continue
-        heap = [(-upper(0.0, bound), 0.0, bound)]
-        best = max(sum(low for low, _ in v) for v in values.values())
+    for upper, root, (bound, _, split) in sorted(searches, key=lambda search: -search[2][0]):
+        heap = [(-bound, root, split)]
         for _ in range(SUPPORT_SPLITS):
-            top, b1, b2 = heap[0]
-            mid = (b1 + b2) / 2
-            if -top <= max(budget, best + tolerance) or best > limit or not b1 < mid < b2:
+            top, box, split = heap[0]
+            level = max([budget, *bounds, best + tolerance])
+            if -top <= level or best > limit or split is None:
                 break
             heappop(heap)
-            best = max(best, sum(low for low, _ in values[mid]))
-            heappush(heap, (-upper(b1, mid), b1, mid))
-            heappush(heap, (-upper(mid, b2), mid, b2))
+            b1, b2 = box[split]
+            mid = (b1 + b2) / 2
+            for half in ((b1, mid), (mid, b2)):
+                part = (*box[:split], half, *box[split + 1:])
+                bound, low, at_split = upper(part, level)
+                best = max(best, low)
+                heappush(heap, (-bound, part, at_split))
         bounds.append(-heap[0][0])
     return max(bounds)
+
+
+def _endpoint(x, end):
+    """An mpmath interval's lower (``end`` 0) or upper (1) end, as an exact mpf."""
+    return mp.make_mpf(x._mpi_[end])
 
 
 def polar(c, fit, budget, limit):
@@ -515,15 +593,17 @@ def low_side(e, power, drops, ratios, seeds, mix=None, scale=None):
     r^(power (e − drops_i)), r the width over the base width, fitted per seed (``seeds``: per seed, the RMS at each
     ratio) by least squares relative to a per-width normaliser v: ``scale``'s "mean" (a disjoint pilot's seed mean of
     RMS^power) or None, these seeds' own mean (a pilot or a diagnostic). Records a's mean, standard error and df; the
-    largest cosine between the leading term and another; ``curve``, the law at the seed means; ``sigma``, the seeds'
-    covariance of y / v (y = RMS^power; ``sigma_df`` its df); ``mean``, these seeds' mean of y (a later gate's
-    normaliser); the seeds' y (``samples``); and the lack-of-fit coordinates Z = Mᵀy (``map``; their mean ``centre``,
-    covariance ``cov``, ddof 1) for `lack_of_fit`: M = diag(1/v) Q (Q `lack_of_fit_basis` at v, p columns) for an
-    exact law, diag(1/v) [e_W, Q] for a mix (``mix``, `mix_atoms`, with lead = power e added; p = 1 only, as
+    largest cosine between the leading term and another; ``terms``, the law's exponents exact (Fractions of the
+    arguments); ``curve``, the law at the seed means; ``sigma``, the seeds' covariance of y / v (y = RMS^power;
+    ``sigma_df`` its df); ``mean``, these seeds' mean of y (a later gate's normaliser); the seeds' y (``samples``); and
+    the lack-of-fit coordinates Z = Mᵀy (``map``; their mean ``centre``, covariance ``cov``, ddof 1): M = diag(1/v) Q
+    (Q `lack_of_fit_basis` at v, p columns) for an exact law (`lack_of_fit` tests it on ``samples`` and ``terms``,
+    `exact_hotelling`), diag(1/v) [e_W, Q] for a mix (``mix``, `mix_atoms`, with lead = power e added; p = 1 only, as
     `law_drops` reads a one-gap mix: other orders are refused). M's span does not depend on v; a's t has its level only
     with v fixed by a pilot. Unidentifiable (a reason, not a fit) without more widths than terms, with no more seeds
     than Z's dimension, or seeds that do not vary. A term the law omits biases a with its own sign (not derived)."""
-    exponents = [float(power * e), *(float(power * (e - drop)) for drop in drops)]
+    exact = [Fraction(power) * Fraction(e), *(Fraction(power) * (Fraction(e) - Fraction(drop)) for drop in drops)]
+    exponents = [float(x) for x in exact]
     names = ["b"] if len(drops) == 1 else [f"b{i}" for i in range(1, len(drops) + 1)]
     law = f"RMS^{power:g} = a n^{exponents[0] + 0.0:g}" + "".join(f" + {b} n^{x + 0.0:g}"     # + 0.0: no -0
                                                                  for b, x in zip(names, exponents[1:]))
@@ -559,7 +639,8 @@ def low_side(e, power, drops, ratios, seeds, mix=None, scale=None):
         return {"law": law, "unidentifiable": f"{law}: the seeds' lack-of-fit coordinates do not vary"}
     fitted = terms @ np.linalg.lstsq(terms, mean / normaliser, rcond=None)[0]     # the law at the seed means
     unit = terms / np.linalg.norm(terms, axis=0)
-    return {"law": law, "power": float(power), "exponents": exponents, "ratios": list(ratios),
+    return {"law": law, "power": float(power), "exponents": exponents, "terms": [str(x) for x in exact],
+            "ratios": list(ratios),
             "curve": (fitted * normaliser).tolist(), "a": float(a.mean()), "se": se, "df": len(a) - 1,
             "p": q.shape[1], "scale": scale, "normaliser": normaliser.tolist(), "mean": mean.tolist(),
             "sigma": np.cov(relative, rowvar=False, ddof=1).tolist(), "sigma_df": len(a) - 1,
@@ -569,21 +650,58 @@ def low_side(e, power, drops, ratios, seeds, mix=None, scale=None):
             **({} if mix is None else {"mix": {**mix, "lead": str(Fraction(power) * Fraction(e))}})}
 
 
-def exact_hotelling(fit):
-    """Hotelling's n Z̄ᵀS⁻¹Z̄ of an exact-law ``fit`` in exact rationals, Z_s = Mᵀy_s from the recorded floats."""
-    mapping = [[Fraction(x) for x in row] for row in fit["map"]]
-    zs = [[sum(row[j] * Fraction(y) for row, y in zip(mapping, seed)) for j in range(len(mapping[0]))]
-          for seed in fit["samples"]]
-    n, dims = len(zs), len(zs[0])
-    mean = [sum(z[j] for z in zs) / n for j in range(dims)]
-    system = [[sum((z[i] - mean[i]) * (z[j] - mean[j]) for z in zs) / (n - 1) for j in range(dims)] + [mean[i]]
-              for i in range(dims)]
-    for i in range(dims):       # Gauss–Jordan on [S | z̄] (S positive definite: no pivoting needed)
+def _interval_solve(matrix, rhs, what):
+    """X with ``matrix`` X = ``rhs`` (lists of mpmath intervals; Gauss–Jordan, no pivoting); ValueError naming
+    ``what`` where a pivot's enclosure holds 0."""
+    system = [[*row, *extra] for row, extra in zip(matrix, rhs)]
+    for i in range(len(system)):
+        if 0 in system[i][i]:
+            raise ValueError(f"{what}: a pivot's enclosure holds 0 at {iv.prec} bits")
         system[i] = [x / system[i][i] for x in system[i]]
-        for other in range(dims):
+        for other in range(len(system)):
             if other != i:
                 system[other] = [x - system[other][i] * y for x, y in zip(system[other], system[i])]
-    return n * sum(m * row[-1] for m, row in zip(mean, system))
+    return [row[len(matrix):] for row in system]
+
+
+def exact_hotelling(fit):
+    """(lower, upper) Fractions around Hotelling's n z̄ᵀS⁻¹z̄ of an exact-law ``fit`` at z = Cᵀy (``samples``), C a
+    basis of the exact complement of the law's columns X = r^x (``terms``, ``ratios`` read exactly): CᵀX = 0, so z's
+    mean is 0 on the law (float `lack_of_fit_basis` annihilates X only to rounding, a bias that dominates tiny noise),
+    and T² is the same at any basis. Rows A, the first k distinct ratios (X_A a nonsingular generalised Vandermonde),
+    and the rest B: C_A = −X_A⁻ᵀX_Bᵀ, C_B = I. T² = (n − 1) aᵀH⁻¹a, a = Cᵀ∑y, H = Cᵀ(n ∑yyᵀ − ∑y ∑yᵀ)C, the sums
+    exact (integers), C, a and H in outward interval arithmetic at EXACT_PRECISION bits."""
+    samples = [[Fraction(y) for y in seed] for seed in fit["samples"]]
+    scale = math.lcm(*(y.denominator for seed in samples for y in seed))
+    ys = np.array([[int(y * scale) for y in seed] for seed in samples], dtype=object)
+    n, total = len(ys), ys.sum(axis=0)
+    gram = n * (ys.T @ ys) - np.outer(total, total)
+    ratios = [Fraction(r) for r in fit["ratios"]]
+    terms = [Fraction(x) for x in fit["terms"]]
+    a_rows = [ratios.index(r) for r in list(dict.fromkeys(ratios))[:len(terms)]]
+    b_rows = [i for i in range(len(ratios)) if i not in a_rows]
+    precision = iv.prec
+    iv.prec = EXACT_PRECISION
+    try:
+        logs = [iv.log(_interval(r)) for r in ratios]
+        law = [[iv.exp(_interval(x) * log) for x in terms] for log in logs]
+        solved = _interval_solve([[law[i][j] for i in a_rows] for j in range(len(terms))],
+                                 [[law[i][j] for i in b_rows] for j in range(len(terms))], f"{fit['law']}: X_A")
+        basis = [[iv.mpf(0)] * len(b_rows) for _ in ratios]       # C, widths x p
+        for row, i in zip(solved, a_rows):
+            basis[i] = [-x for x in row]
+        for column, i in enumerate(b_rows):
+            basis[i][column] = iv.mpf(1)
+        a = [sum((c[j] * int(t) for c, t in zip(basis, total)), iv.mpf(0)) for j in range(len(b_rows))]
+        spread = [[sum((c[j] * int(g) for c, g in zip(basis, row)), iv.mpf(0)) for j in range(len(b_rows))]
+                  for row in gram]                                 # G C, widths x p
+        h = [[sum((basis[w][i] * spread[w][j] for w in range(len(ratios))), iv.mpf(0)) for j in range(len(b_rows))]
+             for i in range(len(b_rows))]
+        solved = _interval_solve(h, [[x] for x in a], f"{fit['law']}: the seeds' lack-of-fit covariance")
+        found = (n - 1) * sum((x * row[0] for x, row in zip(a, solved)), iv.mpf(0))
+        return _fraction(found._mpi_[0]), _fraction(found._mpi_[1])
+    finally:
+        iv.prec = precision
 
 
 def law_arguments(fit):
@@ -594,9 +712,9 @@ def law_arguments(fit):
 
 def lack_of_fit(fit, level):
     """{"D2", "D2_threshold", "D2_reading", "D2_rejects"} of ``fit``'s lack-of-fit test at ``level`` (threshold
-    `lack_of_fit_threshold` at p). An exact law: Hotelling's T², a float rejection decided again in exact rationals
-    (`exact_hotelling`) against `certified_threshold`. A mix: p37's two-cone T± = n min(d²(Z̄, K),
-    d²(−Z̄, K)) (Theorem 9; level `claims.CERTIFIED_REJECTION_LEVEL`, an exact law's `claims.EXACT_LAW_LEVEL`, given
+    `lack_of_fit_threshold` at p). An exact law: Hotelling's T² at the law's exact complement (`exact_hotelling`),
+    rejected where its enclosure's lower end exceeds `certified_threshold`. A mix: p37's two-cone T± = n min(d²(Z̄,
+    K), d²(−Z̄, K)) (Theorem 9; level `claims.CERTIFIED_REJECTION_LEVEL`, an exact law's `claims.EXACT_LAW_LEVEL`, given
     `assumptions.GAUSSIAN_GATE_SEEDS`), rejected only on a certified bound: the numerical cone's T± (an upper bound)
     within the threshold passes ("numerical"); else each side's `certified_distance` (from −e₀, polar to K as it
     stands, else from its numerical direction) times n must exceed `certified_threshold` ("certified lower bound", their
@@ -604,12 +722,9 @@ def lack_of_fit(fit, level):
     n = fit["df"] + 1
     threshold = lack_of_fit_threshold(level, fit["p"], n)
     if "mix" not in fit:
-        d2 = float(n * cone_distance(fit["centre"], fit["cov"], None)[0])
-        if d2 <= threshold:
-            return {"D2": d2, "D2_threshold": threshold, "D2_reading": "Hotelling's T²", "D2_rejects": False}
-        exact = exact_hotelling(fit)
-        return {"D2": float(exact), "D2_threshold": threshold, "D2_reading": "Hotelling's T², exact",
-                "D2_rejects": exact > certified_threshold(level, fit["p"], n)}
+        low, high = exact_hotelling(fit)
+        return {"D2": float((low + high) / 2), "D2_threshold": threshold, "D2_reading": "Hotelling's T², exact",
+                "D2_rejects": low > certified_threshold(level, fit["p"], n)}
     generators = cone_generators(fit, fit["map"])
     sides = [cone_distance(sign * np.asarray(fit["centre"]), fit["cov"], generators) for sign in (1, -1)]
     numerical = n * min(float(d2) for d2, _ in sides)

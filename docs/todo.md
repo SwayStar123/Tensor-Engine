@@ -27,9 +27,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     2026-11-08). Gate 1a.1: PATH_MIX's path count N would shrink K by 1 − 1/N if stated
     for multi-claim rows.
   - Gate levels in Lean (task 107, on task 104's gates): proved given the Gaussian laws (`assumptions.GAUSSIAN_GATE_SEEDS`
-    / `GAUSSIAN_DRIFT_SEEDS`, hypotheses). Open: the exact-law branch's M annihilates the law columns only to float
-    QR rounding; `certified_threshold` ≥ the Hotelling quantile is mpmath at 50 digits, not interval-certified;
-    `polar_support`'s interval bound and the t cuts' interval bounds are Python only.
+    / `GAUSSIAN_DRIFT_SEEDS`, hypotheses). Open: `certified_threshold` ≥ the Hotelling quantile is mpmath at 50 digits,
+    not interval-certified; `polar_support`'s, `exact_hotelling`'s and the t cuts' interval bounds are Python only;
+    the seed count's mix power is a lower bound (undecided draws count as accepted); `law_fit` floats the drops' gaps.
   - Seed-noise cut (task 94, findings 2026-11-07): P28 Thm 21's ratio-free test needs verified evaluation of its pencil
     (no certified decision
     in floating point, not in the code); P28's optimal couplings (Thms 7–8), Stein controls (Thm 25) and multilevel

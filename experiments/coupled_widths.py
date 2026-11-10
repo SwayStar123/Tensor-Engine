@@ -623,7 +623,7 @@ def operating_point(record, design, counts, curve_counts, conformance_tests, rep
     level = coord.test_level(coord.n_row_tests(record["designs"][design]["criteria"]) + conformance_tests)
 
     def decay_power(fit, decay, n):
-        return release_seeds.decay_power(release_seeds.decayed(fit, decay), n, level, draws)
+        return release_seeds.decay_power(release_seeds.decayed(fit, decay), fit, n, level, draws)
 
     out = []
     for row in record["designs"][design]["criteria"]:
