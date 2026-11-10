@@ -20,13 +20,14 @@ from .roles import stream_sides
 
 
 def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], ratios: Mapping[str, float],
-                 base_lr: float, *, optimizer=None, graph: Graph | None = None, engine_name: Callable[[str], str] | None = None,
+                 base_lr: float, *, optimizer=None, graph: Graph | None = None,
+                 engine_name: Callable[[str], str] | None = None,
                  transposed: Collection[str] = (), base_weight_decay: float | None = None,
                  member_shapes: Mapping[str, tuple[int, int]] | None = None) -> list[dict]:
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
     parameter, `Param.trainable`, get none), with its engine-scaled lr, betas and eps (where the rule
-    scales eps), all from the rule's recorded base (`Rule.base`, the optimizer's `calculus.Optimizer.base`). With an engine ``optimizer`` descriptor, also how the
-    parameter is updated (`torch_optim.update_config`, plus ``out_ndim``), for `torch_optim.EngineOptimizer`.
+    scales eps), all from the rule's recorded base (`Rule.base`, the optimizer's `calculus.Optimizer.base`). With an
+    engine ``optimizer`` descriptor, also how the parameter is updated (`torch_optim.update_config`, plus ``out_ndim``), for `torch_optim.EngineOptimizer`.
 
     ``params``: name -> tensor (e.g. ``dict(model.named_parameters())``); each group is named by its key.
     ``engine_name`` maps a key to its engine parameter (default: the key itself; e.g. every block of a
@@ -106,7 +107,8 @@ def _base(name: str, rule: Rule, optimizer) -> BaseHyperparameters:
     if rule.base is None:
         raise ValueError(f"{name}: its stepped rule records no base betas and eps (derive it with `parameterize`)")
     if optimizer is not None and optimizer.base != rule.base:
-        raise ValueError(f"{name}: the optimizer declares base {optimizer.base}, but the rule was derived at {rule.base}")
+        raise ValueError(f"{name}: the optimizer declares base {optimizer.base}, but the rule was derived at "
+                         f"{rule.base}")
     return rule.base
 
 

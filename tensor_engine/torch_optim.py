@@ -63,7 +63,8 @@ def validate_proved_step_bound(group):
     (kappa h < 1) and eps >= sqrt(tiny) / (1 - beta2) in every dtype of the group (derivation: docs/findings_log.md)."""
     name = group.get("name", "")
     if not group["betas"][1] > 0:
-        raise ValueError(f"param group {name!r}: a proved step bound needs the rendered beta2 > 0, got {group['betas']}")
+        raise ValueError(f"param group {name!r}: a proved step bound needs the rendered beta2 > 0, got "
+                         f"{group['betas']}")
     if group.get("eps") is None:
         raise ValueError(f"param group {name!r}: a proved step bound needs the group's eps")
     for p in group["params"]:

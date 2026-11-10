@@ -592,8 +592,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     one's (`_mean_loss`). ``step`` selects the optimizer update to measure: preceding updates use deterministic fresh
     batches, and the reported forward, gradients and delta use one fresh batch immediately before and after the
     selected update. ``init_law``: how the random parameters are drawn (`init_law`). ``base_eps``: as the module
-    docstring's (replacing the optimizer's base eps; its base betas are executed). Without a ``derivation`` it derives and runs the
-    graph at the measurement's counts (`at_measurement`)."""
+    docstring's (replacing the optimizer's base eps; its base betas are executed). Without a ``derivation`` it derives
+    and runs the graph at the measurement's counts (`at_measurement`)."""
     if isinstance(step, bool) or not isinstance(step, int) or step < 1:
         raise ValueError("measurement requires a positive integer selected step")
     kwargs = {} if assumptions is None else {"assumptions": assumptions}
@@ -1016,7 +1016,11 @@ def _structural_position(traced, base_positions, name):
 
 
 def _rebased(rules: Mapping, base) -> dict:
-    """``rules`` with every stepped rule's recorded base replaced by ``base``."""
+    """``rules`` with every stepped rule's recorded base replaced by ``base``: only its eps, to another positive one, so
+    the schedule's claims (which read the betas and the sign of eps) stay those derived."""
+    for name, rule in rules.items():
+        if rule.base is not None and (base.betas != rule.base.betas or not base.eps > 0 < rule.base.eps):
+            raise ValueError(f"{name}: rebasing {rule.base} to {base} would change what its claims were derived at")
     return {name: rule if rule.base is None else replace(rule, base=base) for name, rule in rules.items()}
 
 
@@ -1179,7 +1183,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         executed_sizes[axis] = rounded
     stepped = {rule.base for rule in rules.values() if rule.base is not None}
     if stepped - {optimizer.base}:
-        raise ValueError(f"the rules were derived at base {sorted(map(str, stepped))}, not the optimizer's {optimizer.base}")
+        raise ValueError(f"the rules were derived at base {sorted(map(str, stepped))}, not the optimizer's "
+                         f"{optimizer.base}")
     stack_sizes = {axis: min(executed_sizes[axis]) for axis in set(traced.stacks.values()) & set(axes)}
     result = ModuleConformance()
     result.unstepped = dict(derivation.unstepped)

@@ -551,3 +551,16 @@ def test_a_proved_group_with_a_rendered_beta2_of_zero_is_refused():
     group = {"params": [torch.zeros(1)], "direction": "adam", "betas": (0.5, 0.0), "eps": 1.0, PROVED_STEP_BOUND: ((0.5, 0.0), 1.0)}
     with pytest.raises(ValueError, match="beta2 > 0"):
         EngineOptimizer([group])
+
+
+def test_validate_rebases_only_eps_to_another_positive_value():
+    """`validate`'s measurement replaces the rules' base eps; the betas and the sign of eps are what the schedule's
+    claims were derived at, so changing either is refused."""
+    from tensor_engine.validate import _rebased
+    rules, _, _ = _shipped(ADAM)
+    assert _bound_rungs(rules) and set(_bound_rungs(rules).values()) == {Rung.PROVED}
+    rebased = _rebased(rules, BaseHyperparameters(ADAM.base.betas, 1e-6))
+    assert {rule.base.eps for rule in rebased.values() if rule.base is not None} == {1e-6}
+    for base in (BaseHyperparameters(ADAM.base.betas, 0.0), BaseHyperparameters((0.9, 0.81), ADAM.base.eps)):
+        with pytest.raises(ValueError, match="would change what its claims were derived at"):
+            _rebased(rules, base)
