@@ -67,13 +67,17 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **The TP limit as the reference: leftovers.** The reference and the sweep are done (task 81); open: step-1
   transients, uncertified nondegeneracy means, unheld crossovers, out-of-reach ops; a linear over a growing prefix
   axis crashes the limit (gaussian.py shapes) and, with the prefix a copy axis, `derive_for` (copies.py KeyError);
+  a table scale's fluctuation RMS (no joint law with the table) is refused;
   per-index-space keys cost transformer limit runs 1.1-1.6x (`series.smooth`); the sweep runner's worker crashes on
   forward-AD state after a cap overrun; the frontend records no executed layout for a conv's output or a permute's
   input, so `Reshape.axis_links` refuses every 2-D conv to token front-end (hf_vit, timm-ViT, the UNet; out of the
   limit's reach before too): record a spatial linear's executed layout (`Linear.output_layout`).
   → `research/tp_calculator.md` "The limit as the reference"
-- **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 89 on this box: fast 27 min); `_couplings` (54 % of
-  derive), then the fuzzer calibrations and torch statistics. → `research/engine_speed.md`
+- **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 103: fast tier −28 to −37 % against master on two
+  4-core hosts, 39:05 -> 24:44 and 51:58 -> 36:48; #148's release-gate Monte Carlo adds ~13 CPU-min at its counts);
+  `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;
+  `tests/file_times.json`'s slow / lean classes are estimates until a complete `--write-file-times` run.
+  → `research/engine_speed.md`
 - **(C) Attention's score-scale floor.** q, k, v of one input read o ~ max(T^-β/2, sd(z)·rank^-½) v; attend reads
   Θ(1) (`Dependence.across`), exact along seq at a fixed width, an over-estimate below the crossover and on joint rays
   seq ~ d (the ids issue; strict xfails), and wherever the derived logits shrink (the logits issue). Its rule needs the
@@ -89,6 +93,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   message, dependency-ordered, prior results as givens.
 
 ## Next: engine theory and correctness
+- TP limit: a width-varying `Mono` route top (growing-member limit) is refused, not derived.
 
 - **Test-result cache (task 111).** The fast tier is 20 min of real computing per PR: reuse a pass only when all the test
   ran is unchanged, shown by mutation checks; trains and release always run in full.
@@ -99,8 +104,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.
-  Executed-axis/clamped norms (done.md): a clamp tied beyond the retained window reads as clamped; sweep rows they
-  unblock are not yet `agree`.
+  Scan: a growing scan axis needs a separate process limit. Clamped norms: a clamp tied beyond the retained window
+  reads as clamped.
   Own fraction (task 97): the Lean rule model reads linear's coherent branch at the input's full scale (the split
   is `solve._forward`'s, unmodelled); own rows through attention or contractions are underived (issue, full reading);
   uses reading copies of the rows from different blocks are underived (issue, full reading); own rows written over
@@ -112,6 +117,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   through a depth-tied matrix (no carrying rule), a per-layer buffer; a hyper-residual's per-block write weights and
   an added constant (a bias, a table: read at its op's output scale) bound the identical part from above. `Primitive.init`
   draws a graph-built "const"-law random-kind parameter (a const bias) as Gaussian; the split is unchecked against TP.
+  Open in the G1/G6/G14 limits: a score table over growing positions (row-exposure law), pairwise reshape or select
+  through a physical layout (refused), a masked op without a limit rule (refused), grouped softmax with a growing group axis.
   A random bias whose entries another use reads is a parity source (`provenance.reread_params`): sound, but slices of
   it read apart (a packed random `in_proj_bias`) are then read coherently, an upper bound (a joint flip of apart
   sources is not modelled). `Bias.law` reads a random bias as Gaussian under every init law.

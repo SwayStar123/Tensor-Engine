@@ -1008,7 +1008,7 @@ class Primitive:
         """The output's tape node from the inputs' (which series operation the op is)."""
         raise NotImplementedError(f"limit of op kind {self.kind!r}")
 
-    limit_masked: bool = False              # its `limit` reads the key mask of its inputs (`tp.tape.Node.mask`)
+    limit_masked: bool = False              # its `limit` implements extended-real scores via `tp.tape.Node.mask`
 
     def limit_fluctuation(self, op: Op, model, layer: int, exponent, coef) -> tuple | None:
         """(exponent, coefficient) of an init fluctuation carried from input 0 to a zero-limit output, or None if the

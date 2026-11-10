@@ -12,6 +12,7 @@ EXTENT_DEFAULTS = {"kernel_size": 1, "stride": 1, "padding": 0, "dilation": 1}
 
 
 class Unfold(Reshape):
+    limit_masked = False
     kind = "unfold"
     builders = ("unfold",)
     claims = ()

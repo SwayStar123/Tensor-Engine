@@ -485,6 +485,11 @@ class Tape:
             for e, t in x.terms.items():
                 out.add_parts(e, [(c.expand(shape), p, d) for c, p, d in t.parts()], t.origin)
         node = Node(out.prune(), axes, shape, name)
+        if a.mask is not None or b.mask is not None:
+            node.mask = torch.zeros(shape, dtype=torch.bool)
+            for x in (a, b):
+                if x.mask is not None:
+                    node.mask |= x.mask.expand(shape)
 
         def vjp(g: Series):
             return [self._summed_map(g, lambda c: self._unbroadcast(c, a.shape), _broadcast_dims(node.axes, a.axes), a.name),
@@ -492,7 +497,9 @@ class Tape:
         return self.record(node, [a, b], vjp)
 
     def scale(self, x: Node, s: Scalar, name: str = "") -> Node:
-        node = Node(x.value.times(s), x.axes, x.shape, name)
+        if x.mask is not None and (not math.isfinite(s.coef) or s.coef <= 0):
+            raise NotImplementedError(f"{name}: masked scores require a finite positive scale")
+        node = Node(x.value.times(s), x.axes, x.shape, name, x.mask)
 
         def vjp(out: Node):     # x . g is unchanged: s x . g / s (a covered part stays covered)
             plain = [] if out.grad is None else [(out.grad.times(s), _scale(out.cotangent()))]
