@@ -33,8 +33,8 @@ Tests: tests/test_spread_attention.py.
 
 ## 2026-11-10 — Fully trained head-score maxima are polylogarithmic at every fixed step; stable queries are not automatic
 
-pro_answers_open/P43.md (refereed CORRECT, verify/P43.md) replaces `HEAD_AVERAGED_SCORES`' "H^o(1) otherwise" for
-fully trained SGD at t ≥ 3 by the unconditional power k_t = 3(5^(t-1)+1)/2 (2t+1 under SG or frozen output layers).
+pro_answers_open/P43.md (refereed CORRECT, verify/P43.md) sets in `HEAD_AVERAGED_SCORES`, for
+fully trained SGD at t ≥ 3, the unconditional power k_t = 3(5^(t-1)+1)/2 (2t+1 under SG or frozen output layers).
 Its new counterexample: SG is not automatic, a raw query-history Gram eigenvalue is positive but O_P(1/n)
 (`test_stable_query_hypothesis_is_not_automatic`). Powers 3 and 5 at t = 1, 2 are attained by examples (t = 1 at a
 bounded initial readout norm; S = 2 gives 2 at t = 1); 39 and 189 at t = 3, 4 are not known sharp. Open: the optimal powers (5 ≤ k_t* ≤ k_t) and tail orders.

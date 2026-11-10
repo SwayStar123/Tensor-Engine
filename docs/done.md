@@ -1,4 +1,7 @@
 # Done
+- **P42 / P43 acted on (task 114c, 2026-11-10).** `key-count score rate` stated where keys grow; `spread attention`
+  and `head-averaged scores` (was `uniform head scores`) corrected to the reconciled results; Lean `SpreadAttention`,
+  `HeadScores` on the executed softmax; no discharge.
 - **Assumption reach and triage (task 110, 2026-11-09).** `Stated.rung` evidence and `tools/assumption_reach.py`
   (reach per family, unchecked per model, checks run per model); a triage table of all 277 families (#155's description; evidence lands in the later batches).
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
