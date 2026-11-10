@@ -111,6 +111,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     four-cycle and invariant-sigma-field accumulation (probabilistic).
   - `declared P_eff` (119): not derivable at fixed P (P_eff unbounded when the tested coefficient is small); needs
     a data statement or a check.
+  - Schedule readings (task 119): `filtered step RMS` / `linear step-diffusion response` are proved only for linear
+    heavy-ball readouts; slow one-clock Adam's step RMS (`frozen_ratio_rms`) needs base betas and eps in the descriptor
+    (task 118) to reach any model; hybrid Adam, nonlinear readouts and the joint slow / hybrid limits (P47 1-2, needs
+    stochastic-process Lean) open; `beta clock kept` stays stated (float32 state drift, findings 2026-11-10); `two-moment
+    dominance` rests on declared A / sigma scalings and P_noise / B fixed along width and depth (not derived).
   - Gemma3's sandwich norms refute norm eps dominance at init (#168): the norm rule's reading fails there.
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"

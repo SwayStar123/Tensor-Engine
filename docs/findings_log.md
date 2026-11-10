@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — float32 optimizer states drift the executed beta from the rendered clock at long horizons
+
+Task 119 break test. `m.mul_(beta).add_(g, alpha=1 - beta)` rounds beta to float32, so the executed gap 1 - beta
+departs from the rendered one as it shrinks: Adam (0.9, 0.99) base, 8 base steps, horizon ratio 2^14: beta2's gap
+-8.5 %; 2^17: +22 %; beta1 at 2^20: +56 %, at 2^23 no forgetting. float64 matches exactly. The frozen kernel at t = 1
+drifts from its limit (0.787 vs 0.797 at 2^17) instead of converging, so "beta clock kept" fails on float32 states
+past ~1e5 steps; it stays stated. Fix candidate: execute the EMA as `lerp_(g, 1 - beta)`.
+
+## 2026-11-10 — The frozen-filter readings are exact for heavy ball and bracketed for slow one-clock Adam
+
+Task 119, P47 §7. Under iid innovations at a frozen gradient law, E m^2 = r^2 G^2 + sigma^2 V exactly (G, V the
+filter's sum and squared sum, both within 1/2–1/4 of min(k, 1/(1-beta))); one step's noise moves the end of the run by
+exactly lr L_j, L_j = (1 - beta^(K-j))/(1 - beta). Adam's ratio step is within [1/8, 4 + 15 M0] of E m^2/(s + e)^2
+once 2 max(1/n, 1 - beta2) <= 3/128, M0 = 2(1 - b1^2)/(b2 - b1^2) (bounded along one slow clock). With curvature
+(a moving parameter) the lifetime is damped by a factor that grows with the horizon at fixed lr x curvature: the
+frozen premise, stated once in the innovation model, carries that.
+
 ## 2026-11-10 — Independent gradients hold the decay radius only when centred
 
 Review of P46. `weight_decay_equilibrium` claimed K_a = Theta(1) for W-independent i.i.d. gradients through a
