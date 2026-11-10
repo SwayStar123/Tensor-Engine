@@ -17,6 +17,9 @@ from .coord import (DECAY, POWER, SLOPE_TOLERANCE, TOLERANCE, _float_above, cert
 
 DRAWS = 4000    # `decay_power`'s Monte Carlo draws: se ≤ 0.0035 at POWER
 CAP = 1 << 24    # `seed_count`'s search cap (a guard against a search running away): a larger count is none
+# `directions`' shift of a recorded functional past its certified support, relative to its terms' size: room for the
+# gate's re-certification (`coord.recorded_polar`, to `coord.SUPPORT_TOLERANCE`)
+POLAR_MARGIN = 1e-8
 # PROTOCOL 1a.1: the count is an upper confidence bound at this level on the count the true effects, spreads and
 # covariances need (`bounded`), each test's plug-ins taken at the least favourable end of their own region
 CONFIDENCE = 0.95
@@ -79,7 +82,7 @@ def directional_power(gaps, seeds, level):
     exceed √q (q `coord.certified_threshold` at p = 1, taken as the float above it), each a noncentral
     t_{n − 1}(√n gap) for Gaussian seeds (``gaps``: per seed, c·μ / √(cᵀΣc); p37 (32)), so the power is at least
     1 − Σ P(t ≤ √q) over the two sides."""
-    root = math.sqrt(_float_above(certified_threshold(level, 1, seeds)))
+    root = math.nextafter(math.sqrt(_float_above(certified_threshold(level, 1, seeds))), math.inf)   # ≥ the exact √q
     return max(0.0, 1 - sum(float(stats.nct.cdf(root, seeds - 1, math.sqrt(seeds) * g)) for g in gaps))
 
 
@@ -96,17 +99,14 @@ def in_null(found):
 
 
 def directions(fit, decay=DECAY):
-    """(facets, interior, outer, k, weights): functionals c of y on ``fit``'s decayed row (`decayed`) whose `gap`
-    bounds its test's distance, the dimension k in its scale's χ²_{m − k + 1} (`bounded`), and a mix's recorded
-    functionals. ``outer``: the exact law's Σ_z⁻¹μ (its gap the distance to K = {0}; it depends on the pilot's S, k =
-    Z's dimension, the inverse-Wishart law of that statistic; ``weights`` None); a mix's two functionals c = M w in the
-    gate's map M (``fit["map"]``, the pilot's own: `count_scale`), from the nearest-point directions of μ and of −μ to K
-    in the identity metric (for a point in the numerical cone, its facet farthest in that metric) carried into M's
-    span by least squares and made polar to K by `coord.polar_support` (the shift on M's amplitude column, e_W / v_W),
-    signed so c·μ > 0 on its side: functions of the pilot's seed means alone, so independent of its S for Gaussian
-    seeds (k = 1: cᵀSc / cᵀΣc ~ χ²_m / m), each gap a lower bound on that side's distance for every μ; ``weights``
-    their w, exact. ``facets``: the numerical wedge's two edges (inside K): μ is in K where both gaps are ≤ 0 and the
-    wedge has an ``interior``; an exact law has none."""
+    """(facets, interior, outer, k, weights) on ``fit``'s decayed row (`decayed`): functionals c of y whose `gap`
+    bounds its test's distance, and the k of their Σ scale's χ²_{m − k + 1} (`bounded`). The exact law: outer its
+    Σ_z⁻¹μ (gap: the distance to K = {0}; S-dependent, k = Z's dimension), no facets, weights None. A mix: outer the
+    two recorded functionals c = M w (``weights`` exact) in the pilot's map M (``fit["map"]``, `count_scale`): the
+    identity-metric nearest-point directions of ±μ to K (in the numerical cone, its farthest facet) carried into M's
+    span by least squares, made polar to K by `coord.polar_support` plus POLAR_MARGIN (a shift on M's amplitude column
+    e_W / v_W), signed so c·μ > 0: fixed by the pilot's means, so k = 1; facets the numerical wedge's edges (μ is in
+    K where both gaps are ≤ 0 and the wedge has an ``interior``)."""
     generators, mu, cov, mapping = decayed(fit, decay)
     if generators is None:
         return [], False, [mapping @ np.linalg.solve(cov, mu)], len(mu), None
@@ -114,6 +114,7 @@ def directions(fit, decay=DECAY):
     edges = [np.array([-high, 1.0]), np.array([low, -1.0])]
     gate = [[Fraction(x) for x in row] for row in fit["map"]]
     mu_y = _curve(fit, decay)
+    ratios, lead = fit["ratios"], float(Fraction(fit["mix"]["lead"]))
     outer, weights = [], []
     for sign in (1, -1):
         d2, w = cone_distance(sign * mu, np.eye(len(mu)), generators)
@@ -121,9 +122,11 @@ def directions(fit, decay=DECAY):
             w = max(edges, key=lambda edge: sign * edge @ mu / np.linalg.norm(edge))
         c = mapping @ w
         found = [Fraction(float(x)) for x in np.linalg.lstsq(np.asarray(fit["map"], dtype=float), c, rcond=None)[0]]
+        exact = [sum(m * x for m, x in zip(row, found)) for row in gate]
         budget = 1e-3 * abs(c @ mu_y) / mu_y[-1]       # the shift moves the gap by at most 0.1 %
-        shift = polar_support([sum(m * x for m, x in zip(row, found)) for row in gate], fit, budget, math.inf)
-        found[0] -= max(shift, 0) / gate[-1][0]
+        terms = sum(abs(float(x)) * (rw / ratios[-1]) ** lead for x, rw in zip(exact, ratios))
+        shift = max(polar_support(exact, fit, budget, math.inf), 0) + Fraction(POLAR_MARGIN * terms)
+        found[0] -= shift / gate[-1][0]
         weights.append([sign * x for x in found])
         outer.append(np.array([float(sum(m * x for m, x in zip(row, weights[-1]))) for row in gate]))
     return [mapping @ edge for edge in edges], bool(low < high), outer, 1, weights
@@ -178,8 +181,9 @@ def bounded(e, gamma):
     (`upper_spread` at γ/2; Bonferroni), n the seeds behind a and the law curve, m the df of the spread and Σ
     (``sigma_df``). Each of its G `directions`' gaps (`gap`, ``e["directions"]``) lies within ĝ ± t_m(1 − γ/(4G))
     sd / √n (sd `curve_spread`, the delta method; the directions fixed by the pilot's means), all of them with
-    probability about 1 − γ/2, and at the true Σ each is at least √(χ²_{m − k + 1}(γ/2) / m) of that with probability
-    1 − γ/2 (k per `directions`: Z's dimension for the exact law's S-dependent direction, 1 for a mix's). If the wedge
+    probability about 1 − γ/2, and at the true Σ all are at least √(χ²_{m − k + 1}(γ/(2J)) / m) of that with
+    probability 1 − γ/2 (J outer functionals, Bonferroni; k per `directions`: Z's dimension for the exact law's one
+    S-dependent direction, 1 for a mix's two). If the wedge
     has an interior and both facets' upper ends are ≤ 0, the region lies in K: the decay is unpowered
     (``e["decay_unpowered"]``). If both outer gaps' lower ends are > 0: a mix's decay is powered by
     `directional_power` at those lower ends (``gaps``; its power rises with each, so they are the region's least
@@ -223,7 +227,8 @@ def bounded(e, gamma):
                       f"{binding:.3g} per seed): " + (
                           "no pilot size resolves it" if needed is None else f"a pilot of {needed} seeds resolves it"))
     if weights is not None:
-        found["gaps"] = [(g - h) * math.sqrt(stats.chi2.ppf(gamma / 2, m) / m) for g, _, h in estimates["outer"]]
+        scale = math.sqrt(stats.chi2.ppf(gamma / (2 * len(outer)), m) / m)     # each side's χ² event, Bonferroni'd
+        found["gaps"] = [(g - h) * scale for g, _, h in estimates["outer"]]
         return found, None
     generators, mu, cov, mapping = decayed(fit)
     shrink = low / math.sqrt(two_cone_distance(mu, cov, generators))
@@ -274,10 +279,12 @@ def margin_power(spread, seeds, level, one_sided, tolerance):
     return 1.0 if spread == 0 else float(stats.chi2.cdf(df * seeds * (tolerance / (k * spread)) ** 2, df))
 
 
-def bounded_effects(rows, confidence=CONFIDENCE):
+def bounded_effects(rows, confidence=CONFIDENCE, memo=None):
     """`seed_count`'s plug-ins: (the low-side effects of the pilot's ``rows``, each with its ``bound`` (`bounded`; the
     estimates where ``confidence`` is None); the slope checks with their spreads (`upper_spread` under ``confidence``);
-    the reasons the pilot cannot support a count)."""
+    the reasons the pilot cannot support a count). ``memo``: a dict keeping each fit's `directions` across calls (they
+    depend on the pilot's means and Σ, not its size: `pilot_size`). A mix whose plug-in gap along a recorded functional
+    is ≤ 0 is undetectable along them: a reason, not a search."""
     reasons = [f"{row['arm']} {row['quantity']} {row['tensor']}: undetermined: {row['undetermined']}"
                for row in rows if row["undetermined"] and not row["reported"]]
     fits = [(row, fit) for row in rows for fit in row["low_side"]]
@@ -299,7 +306,14 @@ def bounded_effects(rows, confidence=CONFIDENCE):
             continue
         e["decay_unpowered"] = in_null(found)
         e["decay_distance"] = 0.0 if e["decay_unpowered"] else float(two_cone_distance(mu, cov, generators))
-        e["directions"] = directions(e["fit"])
+        if memo is None:
+            e["directions"] = directions(e["fit"])
+        else:
+            key = json.dumps([e["fit"][k] for k in ("curve", "sigma", "map", "exponents", "ratios")]
+                             + [e["fit"].get("mix")])
+            if key not in memo:
+                memo[key] = directions(e["fit"])
+            e["directions"] = memo[key]
         e["scale"] = count_scale(e["fit"], e["directions"][4])
     slopes = [slope_check(row) for row in rows if row["slope"] is not None]
     if reasons or not (fits or slopes):
@@ -311,6 +325,10 @@ def bounded_effects(rows, confidence=CONFIDENCE):
                           "decay": None if e["decay_unpowered"] or mixed else decayed(e["fit"]),
                           **({"gaps": [gap(c, e["fit"]) for c in e["directions"][2]]}
                              if mixed and not e["decay_unpowered"] else {})}
+            if min(e["bound"].get("gaps", [1.0])) <= 0:
+                reasons.append(f"{e['arm']} {e['quantity']} {e['tensor']}: its decayed row is undetectable along the "
+                               f"recorded functionals (gaps {', '.join(f'{g:.3g}' for g in e['bound']['gaps'])} per "
+                               "seed)")
             continue
         e["bound"], why = bounded(e, 1 - confidence)
         if why:
@@ -323,18 +341,19 @@ def bounded_effects(rows, confidence=CONFIDENCE):
     return effects, spreads, reasons
 
 
-def seed_count(rows, level, draws=DRAWS, confidence=CONFIDENCE):
+def seed_count(rows, level, draws=DRAWS, confidence=CONFIDENCE, memo=None):
     """(the seed count at which every low-side fit of the pilot's ``rows`` (`coord.criteria`, judged) reaches POWER at
     ``level`` in its t-test (`power`) and against a decay of n^-DECAY (`decay_power` over ``draws`` draws, a mix's
     `directional_power`), and every slope check's margin (`coord.slope_check`) is within SLOPE_TOLERANCE with power
-    POWER (`margin_power`), an
-    `estimate` up to CAP of the smallest of these powers; each fit's a, spread and powers. None, with the reasons, where
+    POWER (`margin_power`), an `estimate` up to CAP of the smallest of these powers; each fit's a, spread and powers.
+    None, with the reasons, where
     the pilot cannot support it). Each test is powered at its plug-ins' least favourable end within the pilot's
     (1 − ``confidence``) region (`bounded`; a slope's spread at its `upper_spread`), so the count is an upper
     confidence bound on the count the true values need: the true count is the binding test's, whose region covers its
     true values with probability ≥ ``confidence`` (no Bonferroni across tests; to `bounded`'s approximations).
-    ``confidence`` None: the pilot's estimates plugged in. The band and se are those of the smallest power as one
-    simulated curve (every row shares the draws), not of per-row crossings. A pilot row undetermined other than as
+    ``confidence`` None: the pilot's estimates plugged in. ``memo``: `bounded_effects`'. The band and se are those of
+    the smallest power as one simulated curve (every row shares the draws), not of per-row crossings; a mix's
+    directional power is closed form, so where it binds the band carries no Monte Carlo error. A pilot row undetermined other than as
     reported, with a <= 0 or a non-finite a or spread, whose law curve is not positive (`decayed`) or whose
     covariance is singular on the lack-of-fit residuals (Σ_z) leaves the count undetermined, as does a confidence
     region reaching an effect no count powers or a count beyond CAP. Each lack-of-fit test is the gate's at ``level``
@@ -344,7 +363,7 @@ def seed_count(rows, level, draws=DRAWS, confidence=CONFIDENCE):
     the plug-in where μ̂ does (`in_null`). Each effect records the gate's ``scale`` (`count_scale`: the normaliser, and
     a mix's map and recorded functionals) and whether its row failed in the pilot (the slope check, the lack-of-fit
     test)."""
-    effects, spreads, reasons = bounded_effects(rows, confidence)
+    effects, spreads, reasons = bounded_effects(rows, confidence, memo)
     if reasons:
         return None, reasons
 
@@ -385,10 +404,10 @@ def at_pilot(rows, n):
             for row in rows]
 
 
-def expected_count(rows, level, n, draws=DRAWS):
+def expected_count(rows, level, n, draws=DRAWS, memo=None):
     """The count a pilot of ``n`` seeds is expected to give: `seed_count`'s bound on ``rows``' estimates read at that
     size (`at_pilot`)."""
-    return seed_count(at_pilot(rows, n), level, draws)
+    return seed_count(at_pilot(rows, n), level, draws, memo=memo)
 
 
 def pilot_size(rows, level, start, step=2 ** 0.25, draws=DRAWS):
@@ -400,16 +419,18 @@ def pilot_size(rows, level, start, step=2 ** 0.25, draws=DRAWS):
     between the best grid point's neighbours, then bisection for the smallest size reaching it; n the smallest size of
     the least total evaluated. Guaranteed: a total no larger than the grid's least; where the total is unimodal on the
     bracket, its smallest minimiser. Not guaranteed: unimodality, so a lower total between other grid points is not
-    excluded. Every count shares `decay_power`'s draws (common random numbers), so totals differ by the pilot size, not
-    by the draws; each count's Monte Carlo band is reported, not propagated into the choice."""
-    first = smallest(lambda n: not bounded_effects(at_pilot(rows, n))[2], start, CAP)
+    excluded. The Monte Carlo powers (`decay_power`) share their draws across counts (common random numbers; a mix's
+    `directional_power` is closed form), so totals differ by the pilot size, not by the draws; each count's band is
+    reported, not propagated into the choice. Each fit's `directions` are computed once (``memo``)."""
+    memo = {}
+    first = smallest(lambda n: not bounded_effects(at_pilot(rows, n), memo=memo)[2], start, CAP)
     if first is None:
         return None
     counts = {}
 
     def total(n):
         if n not in counts:
-            counts[n] = expected_count(rows, level, n, draws)[0]
+            counts[n] = expected_count(rows, level, n, draws, memo)[0]
         return math.inf if counts[n] is None else n + counts[n]["n"]
 
     grid, best = [first], math.inf

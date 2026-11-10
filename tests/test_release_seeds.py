@@ -726,10 +726,10 @@ def test_the_bound_powers_each_test_at_its_least_favourable_plug_ins():
 
 
 def test_the_bound_scales_sigma_by_the_chi_square_of_its_directions_dependence_on_s():
-    """`seeds.bounded`'s Σ scale √(χ²_{m − k + 1}(γ/2) / m): a mix's recorded functionals come from the seed means
-    alone (`seeds.directions`, k = 1: χ²_m), each gap's lower end (ĝ − t_m(1 − γ/(4G)) sd / √n, G = 4: two facets, two
-    sides) scaled by it; the exact law's Σ_z⁻¹μ from the pilot's S (k = Z's dimension, here p = 2), Σ_z scaled by
-    m / χ²_{m − k + 1}(γ/2)."""
+    """`seeds.bounded`'s Σ scale: a mix's two recorded functionals come from the seed means alone (`seeds.directions`,
+    k = 1), each gap's lower end (ĝ − t_m(1 − γ/(4G)) sd / √n, G = 4: two facets, two sides) scaled by
+    √(χ²_m(γ/4) / m), the two χ² events Bonferroni'd within γ/2; the exact law's one Σ_z⁻¹μ from the pilot's S (k =
+    Z's dimension, here p = 2), Σ_z scaled by m / χ²_{m − k + 1}(γ/2)."""
     rng = np.random.default_rng(17)
     gamma = 1 - seeds.CONFIDENCE
     for row, k in ((_mixed_row("x", _decay_runs(rng, 200, 0.0, 0.002), 0.5), 1),
@@ -746,7 +746,7 @@ def test_the_bound_scales_sigma_by_the_chi_square_of_its_directions_dependence_o
         if k == 1:
             t = stats.t.isf(gamma / 16, m)
             expected = [(seeds.gap(c, fit) - t * seeds.curve_spread(lambda rel, c=c: seeds.gap(c, fit, rel), fit)
-                         / math.sqrt(n)) * math.sqrt(stats.chi2.ppf(gamma / 2, m) / m) for c in found_directions[2]]
+                         / math.sqrt(n)) * math.sqrt(stats.chi2.ppf(gamma / 4, m) / m) for c in found_directions[2]]
             assert found["gaps"] == pytest.approx(expected, rel=1e-9) and found["decay"] is None
         else:
             expected = np.asarray(seeds.decayed(fit)[2]) * m / stats.chi2.ppf(gamma / 2, m - k + 1)
@@ -862,9 +862,9 @@ def test_coverage_simulates_a_mixed_row_from_where_its_covariance_is_invertible(
     simulated = []
     rates = seed_options.gate_rates
 
-    def recording(gated, draw, pilot, level, n, reps, decay_tested, recorded):
+    def recording(gated, draw, pilot, level, n, reps, decay_tested, memo):
         simulated.append(n)
-        return rates(gated, draw, pilot, level, n, reps, decay_tested, recorded)
+        return rates(gated, draw, pilot, level, n, reps, decay_tested, memo)
 
     monkeypatch.setattr(seed_options, "gate_rates", recording)
     found = seed_options.coverage(coord.judge([row], 0), 0, 4, 5, np.random.default_rng(16), 100, draws=200, cap=64)
@@ -966,11 +966,10 @@ def _shipped_rate(effect, mean, fit, seeds_, level, draws, noise, rng):
 
 def test_the_plug_in_count_powers_the_shipped_certified_gate():
     """The review's reproduction: Llama's six ratios, a tie's family (β ≤ 4), pilot law RMS² = a + 1/r (a =
-    0.0701...), relative noise 10⁻¹⁰. The count's plug-in decay power (`seeds.directional_power` at the recorded
-    functionals' gaps) at 3 seeds is at most the shipped certified test's rejection rate on the law times n^-DECAY
-    there (normalised by the count's recorded scale; 20 draws, four binomial standard errors), and the plug-in count is
-    not 3: the numerical cone's power was 1 there, the shipped rate 0 (the decayed mean lies within the cone's
-    certification margin: the recorded K-side gap is negative)."""
+    0.0701...), relative noise 10⁻¹⁰, where the numerical cone's power was 1 and the plug-in count 3 while the shipped
+    test never rejected. Now the plug-in gives no count, naming the row undetectable along its recorded functionals:
+    the K side's gap is negative (the decayed mean lies within the cone's certification margin), and the shipped test,
+    with those functionals, rejects none of 20 draws at 3 seeds."""
     a, r = 0.07012535728523084, np.asarray(WIDE_RATIOS)
     law, noise = a + 1 / r, 1e-10
     rng = np.random.default_rng(0)
@@ -979,14 +978,11 @@ def test_the_plug_in_count_powers_the_shipped_certified_gate():
     rows = coord.judge([{"arm": "engine", "quantity": "delta", "tensor": "x", "undetermined": None, "reported": False,
                          "direction": None, "measured": 0.0, "predicted": 0.0, "slope": None, "low_side": [fit]}], 0)
     level = coord.test_level(coord.n_row_tests(rows))
-    (effect,), _, reasons = seeds.bounded_effects(rows, None)
-    assert not reasons and not effect["decay_unpowered"]
-    draws = 20
-    predicted = seeds.directional_power(effect["bound"]["gaps"], 3, level)
-    rate = _shipped_rate(effect, law * r ** (-2 * coord.DECAY), fit, 3, level, draws, noise, rng)
-    assert predicted <= rate + 4 * math.sqrt(max(predicted * (1 - predicted), 1 / draws) / draws), (predicted, rate)
-    count, _ = seeds.seed_count(rows, level, confidence=None)
-    assert count is None or count["n"] > 3
+    count, (reason,) = seeds.seed_count(rows, level, confidence=None)
+    assert count is None and reason.startswith("engine delta x: its decayed row is undetectable along the recorded")
+    (effect,), _, _ = seeds.bounded_effects(rows, None)
+    assert min(effect["bound"]["gaps"]) < 0
+    assert _shipped_rate(effect, law * r ** (-2 * coord.DECAY), fit, 3, level, 20, noise, rng) == 0
 
 
 def test_the_bound_count_powers_the_shipped_gate_on_a_mixed_decayed_row():
@@ -1035,3 +1031,75 @@ def test_directional_power_bounds_the_two_cone_test_where_distance_does_not():
         rates.append(rate)
         assert bounds[-1] <= rate + 4 * math.sqrt(rate * (1 - rate) / draws)
     assert abs(rates[0] - rates[1]) > 8 * math.sqrt(0.05 * 0.95 / draws) and bounds[0] != bounds[1]
+
+
+def test_recorded_functionals_that_are_not_polar_never_reject_a_null_row():
+    """A count file's functionals are re-certified at the gate (`coord.lack_of_fit`): a row in the tie's family (the
+    null) with recorded functionals edited to e₀ and e₀ (not polar to K) is never rejected through them, and its
+    rejection rate stays within the level (200 draws, four binomial standard errors); with the count's own recorded
+    functionals, both pass the re-certification."""
+    r = np.asarray(WIDE_RATIOS)
+    law = 2 + 1 / r + 2 * np.sqrt(1 + 1 / r)
+    rng = np.random.default_rng(1)
+    pilot = law * (1 + 0.005 * rng.standard_normal((200, 6)))
+    fit = coord.low_side(0, 2, [0.5, 1.0, 1.5, 2.0], list(WIDE_RATIOS), np.sqrt(pilot), TIE)
+    weights = seeds.directions(fit)[4]
+    scale = seeds.count_scale(fit, weights)
+    edited = {**scale, "functionals": [["1", "0"], ["1", "0"]]}
+    e, drops = coord.law_arguments(fit)
+    level, draws, hits = coord.test_level(1), 200, 0
+    for _ in range(draws):
+        ys = law * (1 + 0.005 * rng.standard_normal((20, 6)))
+        found = coord.lack_of_fit(coord.low_side(e, 2, drops, fit["ratios"], np.sqrt(ys), fit["mix"], edited), level)
+        assert found["D2_reading"] != "certified lower bound, the count's functionals"
+        hits += found["D2_rejects"]
+    assert hits / draws <= level + 4 * math.sqrt(level * (1 - level) / draws)
+    assert coord.recorded_polar({**fit, "functionals": scale["functionals"]})
+    assert not coord.recorded_polar({**fit, "functionals": edited["functionals"]})
+
+
+def test_the_bound_count_covers_the_shipped_gates_power_on_a_mixed_truth():
+    """95 % coverage on a mixed truth (the tie in its family at Llama's ratios, 0.5 % relative noise): each of 20
+    simulated 100-seed pilots gives its bound count with its own recorded functionals (`seeds.count_scale`), and the
+    shipped gate, with those functionals, rejects the truth times n^-DECAY at that count at least at POWER less two
+    binomial standard errors (60 draws) in all but two of the pilots giving a count (95 % of 20, less one for the
+    simulation's error); at least 15 give one."""
+    r = np.asarray(WIDE_RATIOS)
+    law, noise = 2 + 1 / r + 2 * np.sqrt(1 + 1 / r), 0.005
+    rng = np.random.default_rng(4)
+    draws, covered, finite = 60, 0, 0
+    floor = coord.POWER - 2 * math.sqrt(coord.POWER * (1 - coord.POWER) / draws)
+    for _ in range(20):
+        pilot = law * (1 + noise * rng.standard_normal((100, 6)))
+        fit = coord.low_side(0, 2, [0.5, 1.0, 1.5, 2.0], list(WIDE_RATIOS), np.sqrt(pilot), TIE)
+        rows = coord.judge([{"arm": "engine", "quantity": "delta", "tensor": "x", "undetermined": None,
+                             "reported": False, "direction": None, "measured": 0.0, "predicted": 0.0, "slope": None,
+                             "low_side": [fit]}], 0)
+        level = coord.test_level(coord.n_row_tests(rows))
+        count, effects = seeds.seed_count(rows, level)
+        if count is None:
+            continue
+        finite += 1
+        covered += _shipped_rate(effects[0], law * r ** (-2 * coord.DECAY), fit, count["n"], level, draws, noise,
+                                 rng) >= floor
+    assert finite >= 15 and covered >= finite - 2, (finite, covered)
+
+
+def test_the_operating_points_mixed_power_is_a_lower_bound_on_its_shipped_rate():
+    """`coupled_widths.operating_point` on a mixed row (the tie at Llama's ratios, a 200-seed record): every gate runs
+    with the fit's recorded functionals (`seeds.count_scale` at DECAY), so each mutant's shipped rejection rate at 8
+    seeds is at least its directional power bound there (four binomial standard errors, 60 draws)."""
+    from experiments import coupled_widths
+
+    r = np.asarray(WIDE_RATIOS)
+    law, noise = 2 + 1 / r + 2 * np.sqrt(1 + 1 / r), 0.005
+    rms = np.sqrt(law * (1 + noise * np.random.default_rng(6).standard_normal((200, 6))))
+    fit = coord.low_side(0, 2, [0.5, 1.0, 1.5, 2.0], list(WIDE_RATIOS), rms, TIE)
+    row = {"arm": "engine", "quantity": "delta", "tensor": "x", "undetermined": None, "reported": False,
+           "slope": None, "low_side": [fit]}
+    record = {"designs": {"registered": {"criteria": [row]}}}
+    reps = 60
+    (found,) = coupled_widths.operating_point(record, "registered", [], [8], 0, reps, 400)["fits"]
+    for d, mutant in found["mutants"].items():
+        exact, (rate, _) = mutant["exact"][8], mutant["rate"][8]
+        assert exact <= rate + 4 * math.sqrt(max(exact * (1 - exact), 1 / reps) / reps), (d, exact, rate)

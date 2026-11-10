@@ -117,18 +117,23 @@ def resampled(rows, log_rms, scales=None):
     return out
 
 
-def scale(log_rms, power):
-    """The `coord.low_side` scale of a pilot's per-seed RMS exp(``log_rms``) (seeds x widths) at ``power``."""
-    return {"mean": np.exp(power * np.asarray(log_rms)).mean(axis=0).tolist()}
+def pilot_scale(row, log_rms):
+    """The count scale (`seeds.count_scale`) a pilot of per-seed RMS exp(``log_rms``) (seeds x widths) records for
+    ``row``'s first low-side fit: its normaliser, and a mix's map and recorded functionals (`seeds.directions`); a
+    pilot too small to identify the fit records its mean alone."""
+    (measured,) = resampled([row], np.asarray(log_rms)[:, None])
+    fit = measured["low_side"][0]
+    if "unidentifiable" in fit:
+        return {"mean": np.exp(row["low_side"][0]["power"] * np.asarray(log_rms)).mean(axis=0).tolist()}
+    return count_scale(fit, directions(fit)[4])
 
 
-def gate_rates(gated, draw, pilot, level, n, reps, decay_tested, recorded):
+def gate_rates(gated, draw, pilot, level, n, reps, decay_tested, memo):
     """{test: the rate at which the shipped gate meets it at ``n`` seeds} over ``reps`` draws (``draw(rep, count,
     stream)``: log RMS, count x rows x widths, nested in count: common random numbers): each gated row's slope margin
     (`coord.slope_check`) within SLOPE_TOLERANCE, each fit passing (`coord.fit_passes`), and each fit of
-    ``decay_tested`` failing on the row times n^-DECAY; every gate normalised by its own pilot of ``pilot`` seeds
-    (stream 1; the decayed row's pilot decayed too), with each row's ``recorded`` count scale (`seeds.count_scale`: a
-    mix's map and functionals) beside it."""
+    ``decay_tested`` failing on the row times n^-DECAY; every gate with the count scale its own pilot of ``pilot``
+    seeds records (stream 1; the decayed row's pilot decayed too; `pilot_scale`, kept in ``memo`` across counts)."""
     hits = {}
     for rep in range(reps):
         logs, pilots = draw(rep, n, 0), draw(rep, pilot, 1)
@@ -138,8 +143,10 @@ def gate_rates(gated, draw, pilot, level, n, reps, decay_tested, recorded):
             for kind, shift in (("", 0.0), ("decayed ", -DECAY * np.log(ratios))):
                 if kind and not decay_tested[k]:
                     continue
-                (measured,) = resampled([row], (logs[:, k] + shift)[:, None], [
-                    row["low_side"] and {**recorded[k], **scale(pilots[:, k] + shift, row["low_side"][0]["power"])}])
+                key = (rep, k, kind)
+                if key not in memo:
+                    memo[key] = row["low_side"] and pilot_scale(row, pilots[:, k] + shift)
+                (measured,) = resampled([row], (logs[:, k] + shift)[:, None], [memo[key]])
                 if not kind:
                     check = slope_check(measured)
                     hits[f"{name} slope"] = hits.get(f"{name} slope", 0) + (check.margin(level) <= SLOPE_TOLERANCE)
@@ -154,8 +161,8 @@ def coverage(rows, tests, pilot, pilots, rng, reps=2000, draws=DRAWS, cap=CAP):
     across rows and widths, Gaussian at their seeds' covariance and at a mean put on each fitted row's law (per width
     shifted so the lognormal mean of RMS^power is the law fitted to it: the true row holds its law, so its decayed row
     is the decay rule's alternative); each gated row a slope check and its fits, at the level of those tests and
-    ``tests`` conformance tests, each gate with the truth's count scale (`seeds.count_scale`: a mix's recorded
-    functionals). {"level"; "truth": the count the shipped gate needs (`gate_rates` over ``reps`` draws,
+    ``tests`` conformance tests, each gate with the count scale of its own simulated pilot (`pilot_scale`: a mix's
+    recorded functionals). {"level"; "truth": the count the shipped gate needs (`gate_rates` over ``reps`` draws,
     the smallest count where every rate reaches POWER, `seeds.estimate`; a decay test is required where the true
     decayed mean lies outside its null set, `seeds.in_null`), None where not reached by ``cap``; "rates": `gate_rates` there; "bound", "plug_in": per simulated
     pilot of ``pilot`` seeds (``pilots`` of them) its counts (None: undetermined); "reasons": the bound's first reason
@@ -188,9 +195,9 @@ def coverage(rows, tests, pilot, pilots, rng, reps=2000, draws=DRAWS, cap=CAP):
 
     level = test_level(n_row_tests(resampled(gated, logs)) + tests)
     decay_tested = [fit is not None and not in_null(decayed(fit)) for fit in true_fits]
-    recorded = [None if fit is None else count_scale(fit, directions(fit)[4]) for fit in true_fits]
+    memo = {}
     rates = cache(lambda n: gate_rates(gated, lambda rep, count, stream: draw(count, np.random.default_rng(
-        [stream, rep])), pilot, level, n, reps, decay_tested, recorded))
+        [stream, rep])), pilot, level, n, reps, decay_tested, memo))
     start = max([2] + [len(fit["centre"]) + 1 for row in gated for fit in row["low_side"]])     # S_z invertible
     true = estimate(lambda n: min(rates(n).values()), POWER, reps, start, cap)
     found = {"level": level, "truth": true, "rates": true and rates(true["n"]), "bound": [], "plug_in": [],

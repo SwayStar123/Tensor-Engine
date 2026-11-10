@@ -49,7 +49,7 @@ PILOT_FIRST_SEED = 10 ** 6    # PROTOCOL 1a.1: the pilot's first seed (`pilot_se
 # PROTOCOL 1a.1, per model at its registered widths: the rows' pilot size (`rows_pilot_seeds`; other widths and
 # module_conformance keep `pilot_seeds`), the size minimising pilot + count read from the model's CPU pilot
 # (`seeds.pilot_size`, `seed_options.py --pilot-size`); a row still straddling at it leaves no count (`seeds.bounded`)
-PILOT_SIZES = {"llama": 24, "deepseek": 2347}
+PILOT_SIZES = {"llama": 27, "deepseek": 2128}
 POWER = 0.95    # PROTOCOL 1a.1: the power each low-side test and slope margin must reach at the count its pilot derives
 # PROTOCOL 1a.1: the slowest vanishing the low side must detect at that count, RMS ~ its law times n^-DECAY
 DECAY = 0.3
@@ -599,14 +599,36 @@ def law_arguments(fit):
     return e, [float(e) - x / fit["power"] for x in fit["exponents"][1:]]
 
 
+def _recorded(fit):
+    """The recorded functionals c = M w (exact; M ``fit["map"]`` as its floats, w ``fit["functionals"]``), K's side
+    first."""
+    mapping = [[Fraction(m) for m in row] for row in fit["map"]]
+    return [[sum(m * Fraction(x) for m, x in zip(row, w)) for row in mapping] for w in fit["functionals"]]
+
+
+def recorded_polar(fit):
+    """Whether the recorded functionals are certified polar at the gate (`polar_support` ≤ 0 for the first and for
+    minus the second, the −K side's): a count file is data, so its functionals are checked, not trusted."""
+    return _polar_check(json.dumps([fit["functionals"], fit["map"], fit["mix"], fit["ratios"], fit["exponents"][0]]))
+
+
+@cache
+def _polar_check(key):
+    """`recorded_polar` on its fields as JSON (cached: a gate's simulations reuse one count's functionals)."""
+    functionals, mapping, mix, ratios, lead = json.loads(key)
+    fit = {"functionals": functionals, "map": mapping, "mix": mix, "ratios": ratios, "exponents": [lead]}
+    k_side, other = _recorded(fit)
+    return all(polar_support(c, fit, 0, 0) <= 0 for c in (k_side, [-x for x in other]))
+
+
 def lack_of_fit(fit, level):
     """{"D2", "D2_threshold", "D2_reading", "D2_rejects"} of ``fit``'s lack-of-fit test at ``level`` (threshold
     `lack_of_fit_threshold` at p). An exact law: Hotelling's T², a float rejection decided again in exact rationals
     (`exact_hotelling`) against `certified_threshold`. A mix: p37's two-cone T± = n min(d²(Z̄, K), d²(−Z̄, K))
     (Theorem 9), rejected only on a certified lower bound past `certified_threshold`. First, where the count recorded
-    the mix's two certified polar functionals (``functionals``: weights w, c = M w, fixed before the gate's seeds),
-    both sides' n `directional` statistics ("certified lower bound, the count's functionals": each at most its side's
-    part of T±, so the level is unchanged; the rejection the count's power rests on, `seeds.directional_power`). Else
+    two functionals (``functionals``: c = M w, fixed before the gate's seeds) that `recorded_polar` certifies, both
+    sides' n `directional` statistics ("certified lower bound, the count's functionals": each at most its side's part
+    of T±; the rejection the count's power rests on, `seeds.directional_power`). Else
     the numerical cone's T± (an upper bound) within the threshold passes ("numerical"); else each side's
     `certified_distance` (from −e₀, polar to K as it stands, else from its numerical direction) ("certified lower
     bound", their smaller); a numerical rejection not certified passes."""
@@ -621,10 +643,8 @@ def lack_of_fit(fit, level):
                 "D2_rejects": exact > certified_threshold(level, fit["p"], n)}
     target = certified_threshold(level, fit["p"], n)
     samples = [[Fraction(y) for y in seed] for seed in fit["samples"]]
-    if "functionals" in fit:
-        mapping = [[Fraction(m) for m in row] for row in fit["map"]]
-        recorded = [n * directional([sum(m * Fraction(x) for m, x in zip(row, w)) for row in mapping], samples)
-                    for w in fit["functionals"]]
+    if "functionals" in fit and recorded_polar(fit):
+        recorded = [n * directional(c, samples) for c in _recorded(fit)]
         if min(recorded) > target:
             return {"D2": float(min(recorded)), "D2_threshold": threshold,
                     "D2_reading": "certified lower bound, the count's functionals", "D2_rejects": True}
@@ -752,8 +772,9 @@ def criteria(arm, derivation, widths, rms, steps, scales=None):
     reported (None only where the RMS is zero). Rows of a `UNSOUND_REPORTED` arm undetermined only by violated
     requirements are reported, not gated. Each "above" crossover's own minimum width (`Crossover.min_ratio` at
     SLOPE_TOLERANCE times ``widths[0]``, the traced base width) and each "below" one's maximum (`Crossover.max_ratio`)
-    are reported, not gated: they bound nothing about the row. ``scales``: {(quantity, tensor): the pilot's normaliser
-    of the row's fit (`low_side`)}, a gate's; a fitted row missing from it is undetermined. None: each fit normalised by
+    are reported, not gated: they bound nothing about the row. ``scales``: {(quantity, tensor): the count's scale of
+    the row's fit (`low_side`'s: the pilot's normaliser, and a mix's map and recorded functionals, `seeds.count_scale`)},
+    a gate's; a fitted row missing from it is undetermined. None: each fit normalised by
     its own seeds (a pilot or a diagnostic). ``passed`` is set by `judge`. `measure` holds the selections, so every row
     reads the derivation's `held_reading`."""
     derivation = held_reading(derivation)
