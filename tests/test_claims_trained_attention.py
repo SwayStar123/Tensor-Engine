@@ -49,8 +49,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Mono, derive_for, parameterize, torch_ops
-from tensor_engine.exponents import mono_max
-from tensor_engine.provenance import across_overlaps
+from tensor_engine.solve import MAX_STREAM_ITERATIONS
 from tensor_engine.claims import (RULE_MODEL_ATTN_HD_ADAM_TRAINED, RULE_MODEL_ATTN_HD_ADAM_TRAINED_NATURAL,
                                   RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED, RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL,
                                   TRAINED_ATTENTION_ADAM_ENTRIES, TRAINED_ATTENTION_CHI_LOWER,
@@ -111,8 +110,8 @@ def test_scales_are_the_derived_rules(grow):
     """`Scales` is stated with the engine's derived scales: init std width^-1/2 and lr width^-1 for W_q, W_k, W_v, W_o, the
     embedding / norm gains at init 1 and lr 1, the unembedding at init and lr width^-1; and the forward exponents are those
     of `Attn.vals` (heads) / `AttnHd.vals` (head_dim): the scores width^0 resp. width^-1/2, attention weights seq^-1,
-    the attention output, merge and W_o `max_read` (q, k and v of one token input), logits width^-1/2; the Lean model
-    records the coherent end 1, an upper bound of it."""
+    the attention output, merge and W_o one read (P36, `test_attention_read_is_the_lean_models`) at most the coherent
+    end 1 the Lean claims record, logits width^-1/2."""
     d, rules = _derived(grow)
     val = lambda m, n: m.value({"width": float(n), "seq": float(SEQ)})   # noqa: E731
     for name, init, lr in (("embed", 0.0, 0.0), ("ln", 0.0, 0.0), ("ln_f", 0.0, 0.0), ("W_q", -0.5, -1.0),
@@ -121,19 +120,39 @@ def test_scales_are_the_derived_rules(grow):
         assert math.isclose(val(r.init_std, 64), 64 ** init) and math.isclose(val(r.lr, 64), 64 ** lr), name
     fwd = {k: str(v) for k, v in d.forward.items()}
     assert fwd["scores"] == ("1" if grow == "heads" else "n^(-1/2)")
-    read = max_read(d, grow)
-    assert (fwd["probs"], d.forward["attn"], d.forward["merge"], d.forward["W_o"], fwd["unembed"]) == (
-        "seq^-1", read, read, read, "n^(-1/2)")
+    read = d.forward["attn"]
+    assert (fwd["probs"], d.forward["merge"], d.forward["W_o"], fwd["unembed"]) == ("seq^-1", read, read, "n^(-1/2)")
+    assert read.le(Mono())
     assert str(d.factors["scores"]) == ("1" if grow == "heads" else "n^-1")
 
 
-def max_read(d, grow):
-    """The attention output's derived read (P36, `Assumptions.across_overlaps`): the values' common part seq^-1/2 or
-    sd(scores) P^1/2 over the lookup's d_model features, below the Lean model's recorded upper bound 1."""
-    overlap = dict(across_overlaps(attention_block(grow=grow)))["attn"]
-    read = mono_max([Mono.of(seq="-1/2"), d.forward["scores"] + overlap])
-    assert read.le(Mono())
-    return read
+def _componentwise(scale) -> Mono:
+    """The Lean model's value of a scale (`Exp.max`): exact for a monomial, the componentwise max of a max's terms."""
+    if isinstance(scale, Mono):
+        return scale
+    terms = scale.terms
+    assert scale.kind == "max", scale
+    return Mono.from_dict({a: max(m.get(a) for m in terms) for t in terms for a in t.axes})
+
+
+@pytest.mark.lean
+@pytest.mark.parametrize("grow,name", [("heads", "attn_plain_adam"), ("head_dim", "attn_head_dim_adam")])
+def test_attention_read_is_the_lean_models(grow, name):
+    """The hand-written Lean models `Attn.ops` / `AttnHd.ops` evaluate (`rulecheck`'s `sweep_builtin`) every tensor's
+    forward scale and change to the engine's derivation: equal where it is one power law, its componentwise max where it
+    is piecewise (the attention read, P36), which bounds it on every ray."""
+    from .lean_runner import build_exe, run_exe
+    from .rulecheck_differential_shared import _parse_opt, final_values
+    (answer,) = run_exe(build_exe("rulecheck"), [f"sweep_builtin name={name} strict=0 cap={MAX_STREAM_ITERATIONS}"])
+    assert answer.startswith("ok "), answer
+    fields = dict(tok.split("=", 1) for tok in answer[3:].split(" "))
+    lean = [[_parse_opt(v) for v in t.split("~")] for t in fields["vals"].split(";")]
+    engine = final_values(attention_block(grow=grow), ADAM)
+    assert len(lean) == len(engine)
+    for (tensor, ours), theirs in zip(engine.items(), lean):
+        assert [None if s is None else _componentwise(s) for s in ours] == theirs, tensor
+        assert all(s is None or s.le(t) for s, t in zip(ours, theirs)), tensor
+    assert not isinstance(engine["attn"][0], Mono) and lean[8][0] == Mono()
 
 
 class Block:
