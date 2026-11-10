@@ -24,6 +24,7 @@ from tensor_engine.model_zoo import models
 from tensor_engine.norm_ball import NormBall
 from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.param_geometry import is_lookup_input
+from tensor_engine.parameterization import Status
 from tensor_engine.primitives.act import range_claims
 from tensor_engine.primitives.route import executed_k, moe_block
 from tensor_engine.primitives.base import Primitive
@@ -1288,20 +1289,25 @@ def test_exp_certificate_holds_and_grows_by_its_input_range(bounded):
         assert L.measure(y, "rms", 1) <= out.size.evaluate(values) * TOL
 
 
-def test_a_dropped_parameter_s_weight_scale_is_zero():
-    """gpt's key biases are zero at init with an identically zero gradient, so the derivation drops them
-    (`solve.unstepped_graph`): their weight scale is zero (None), as their measured norms are, not "no derived rule"."""
-    graph = models.gpt()
-    d = derive(graph)
-    dropped = {name for name in d.unstepped if name not in d.params}
-    assert dropped == {"b_k0", "b_k1"}
-    model = build(graph, HEADS, derivation=d)
-    certificate = L.certify(model, SEQ)
-    scales, norms = G.weight_scales(certificate, d), L.weight_norms(certificate, model)
-    symbols = [s for s, (_, op, _) in certificate.weights.items() if op.param.name in dropped]
-    assert symbols
-    for symbol in symbols:
-        assert scales[symbol] is None and norms[symbol] == 0, (symbol, scales[symbol], norms[symbol])
+def test_weight_scales_read_zero_exactly_where_the_rules_init_a_dropped_parameter_at_zero():
+    """Over the corpus' graph models (built under `parameterize`), a weight without a derived rule reads zero (None)
+    exactly when its rule is an unstepped zero init (`Derivation.dropped`; gpt's key biases), its measured norm zero;
+    any other reads why (a str)."""
+    zero_inits = set()
+    for name in (name for name in CASES if not name.startswith("traced_")):
+        m = made(name)
+        d = derive(m.model.graph)
+        zero = {p for p, r in m.model.rules.items() if r.status is Status.UNSTEPPED and p not in d.params}
+        assert d.dropped == zero and all(m.model.rules[p].init_std is None for p in zero), name
+        scales, norms = G.weight_scales(m.certificate, d), L.weight_norms(m.certificate, m.model)
+        for symbol, (_, op, _) in m.certificate.weights.items():
+            if op.param.name not in d.params:
+                dropped = op.param.name in zero
+                assert (scales[symbol] is None) == dropped, (name, symbol, scales[symbol])
+                if dropped:
+                    assert norms[symbol] == 0, (name, symbol)
+                    zero_inits.add((name, op.param.name))
+    assert {("gpt", "b_k0"), ("gpt", "b_k1")} <= zero_inits
 
 
 def test_growth_reads_the_claims(monkeypatch):

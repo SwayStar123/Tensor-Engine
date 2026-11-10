@@ -8,7 +8,7 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, Assumptions, Graph, Mono, Propagation, fixpoint, solve
+from tensor_engine import ADAM, Assumptions, Graph, Mono, Propagation, fixpoint, primitives, solve
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import NotUniform, mono_max, swept
 from tensor_engine.model_zoo.models import slow_stream
@@ -302,3 +302,17 @@ def test_a_sweep_not_the_engine_s_propagation_is_refused_not_solved(monkeypatch)
     ctx, _, _, streams = solve._sweep_changes(Graph(), {}, Assumptions(), {}, None, {})
     assert not ctx.settled and "its map is not certified" in ctx.unsettled[0]
     assert streams["s"]["prop"].le(n(width=2))
+
+
+def test_a_primitive_rule_of_its_own_python_is_refused_by_the_registry():
+    """A route whose delta is a Python method (wrapping the rule set's, which no guard can tell from one reading a
+    scale's form) is refused as the registry is built, so the free pass runs only rule sets; the shipped one passes."""
+    route = primitives.PRIMITIVES["route"]
+
+    class OwnDelta(type(route)):
+        def delta(self, *args):
+            return route.delta(*args)
+
+    primitives.check_rule_sets(primitives.PRIMITIVES)
+    with pytest.raises(TypeError, match="^route: forward and delta must run the kind's rule set"):
+        primitives.check_rule_sets(primitives.PRIMITIVES | {"route": OwnDelta()})

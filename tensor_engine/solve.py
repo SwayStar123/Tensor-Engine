@@ -391,6 +391,11 @@ class Derivation(DesiderataReport):
     def settled(self) -> bool:
         return not self.unsettled
 
+    @property
+    def dropped(self) -> frozenset[str]:
+        """The unstepped parameters `unstepped_graph` drops: zero at init with an identically zero gradient."""
+        return frozenset(name for name in self.unstepped if name not in self.params and name not in self.unreached)
+
     def unsound_along(self, rates: dict[str, Fraction]) -> dict[tuple[str, str], tuple[Violation, ...]]:
         """`unsound` on the ray ``rates`` (`Mono.at`): only the violations failing there."""
         along = {key: tuple(v for v in rests if v.excess.at(rates) > 0) for key, rests in self.unsound.items()}
