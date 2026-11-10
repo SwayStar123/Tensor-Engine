@@ -5,22 +5,15 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-10 — The grown-map near-identity read a block's operator at its tested update gain; only aligned and flat gains are operator bounds
 
-P44 (reconciled answers, `pro_answers_compare/P44.md`). `grown-map near identity` stated ||A_l - I|| at most the
-engine's aligned action scale. Refuted as stated: (1) the full Jacobian change has an activation-derivative term
-W2⁰(D − D0)W1⁰ that is first order (φ = sin: slope −w2 w1 sin w1, −0.586 at 0.7, 1.3), and init factors ||W_i⁰||_R
-(1 + √(h/n) for n → h → n); (2) an update's RMS operator is its tested gain only for aligned (n, exact bound of every
-normalised update) and flat (n/√r) structure; independent is √n(1 + √(n/m)) (iid Rademacher / normalised Gaussian;
-refuted for draw-then-normalise heavy tails), sign is n/√min(P_*, m, n) with P_* ≤ P_eff, and tested positions do
-not certify it (rank-one sign update: P_* = 1, P_eff(e_p) = P, ||S||_R = n against the gain √n at P = n). Now: the
-assumption states the K/L full-Jacobian hypothesis (Lean: `grown_depth_certificate`, `grown_block_jacobian`); the
-per-matrix part is stated per structure only for sign / independent / fractional grown maps; where every tested gain
-is below the deterministic floor max(√n, n/√m) (`normalized_update_operator`) the derivation reports it as an issue.
-A 1/L update-gain budget does not give it either (open answer, refereed): tanh, balanced Gaussian blocks and an
-aligned rank-one update with gain·lr = 1/L at N = L² leave ||J_full|| ≥ 0.13 w.p. → 1 through W2⁰(D − D0)W1⁰,
-whose own K/L budget is necessary; sufficient is first-layer operator ≤ 1/(L√h), second ≤ 1/L, K = κ0(β(2G+1) +
-G²MR) (Lean `grown_step_certificate`). Marginal init bounds give no common event over independent layers unless
-width grows like log L. Open: random-matrix asymptotics (Bai–Yin, sign concentration), g_i and the gate term's size,
-the common event, and hyper_residual / depth_push's missing L⁻¹ check (`tests/test_grown_map.py`).
+P44 (`pro_answers_compare/P44.md`, `pro_answers_open/P44.md`). `grown-map near identity` read ||A_l − I|| at the
+block's tested update scale. Refuted: (1) the full Jacobian change carries the sandwiched gate term W2⁰(D − D0)W1⁰
+and init factors; with tanh, balanced Gaussian blocks and an aligned rank-one update of gain·lr = 1/L at N = L²,
+||J_full|| ≥ 0.13 w.p. → 1; (2) a tested gain is an operator bound only for aligned (n) and flat (n/√r) updates; sign
+is n/√min(P_*, m, n), P_* ≤ P_eff (rank-one sign update: P_eff(e_p) = P, ||S||_R = n vs gain √n), independent
+√n(1 + √(n/m)). Now: the assumption states the K/L hypothesis on one event; certificates in Lean
+(`grown_step_certificate`: first layer 1/(L√h), second 1/L; `grown_depth_certificate`); operator readings stated per
+structure, refuted gains reported as issues. Open: Bai–Yin and sign asymptotics, init factors and the gate term on a
+common event (needs width ≳ log L over independent layers), hyper_residual / depth_push's missing L⁻¹ check.
 
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 

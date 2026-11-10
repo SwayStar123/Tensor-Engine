@@ -7,8 +7,8 @@ from fractions import Fraction
 import numpy as np
 
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive, derive_for, rules
-from tensor_engine.assumptions import (GROWN_MAP_NEAR_IDENTITY, INDEPENDENT_UPDATE_OPERATOR, SIGN_UPDATE_OPERATOR,
-                                       Structure)
+from tensor_engine.assumptions import (FRACTIONAL_UPDATE_OPERATOR, GROWN_MAP_NEAR_IDENTITY, INDEPENDENT_UPDATE_OPERATOR,
+                                       SIGN_UPDATE_OPERATOR, Structure)
 from tensor_engine.claims import GROWN_BLOCK_JACOBIAN
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import DENSE
@@ -29,22 +29,24 @@ def _zero_init_stack(optimizer):
 
 
 def test_rank_one_sign_update_exceeds_its_tested_gain_and_stays_stated():
-    """The reconciliation's counterexample: a sign update sign(xi_i) sign(v^T b_j) over P = n positions with v uniform
-    is rank one, so ||S||_R = n, while every position has P_eff(e_p) = P and the engine's tested gain is n / sqrt(P)."""
+    """The reconciliation's counterexample: in the Gaussian sign model S_ij = sign(g_i^T Sigma^1/2 h_j) with Sigma = v v^T,
+    v uniform over P = n positions, every position has P_eff(e_p) = P while P_* = 1 and S is rank one: ||S||_R = n
+    against the engine's tested gain n / sqrt(P_eff) = sqrt(n). The fans do not decide it: the reading stays stated."""
     rng = np.random.default_rng(0)
     n = 128
     v = np.ones(n) / math.sqrt(n)
-    q = np.outer(v, v)          # E[u u^T] with u = +-v: the regression coherence matrix
-    p_eff = 1 / np.diag(q)
-    p_star = 1 / np.linalg.eigvalsh(q).max()
-    assert np.allclose(p_eff, n) and math.isclose(p_star, 1.0)
-    s = np.outer(np.sign(rng.standard_normal(n)), np.sign(rng.standard_normal((n, n)) @ v))
-    assert math.isclose(_rms_operator(s), n, rel_tol=1e-9)
+    root = np.outer(v, v)                                 # Sigma^1/2 = Sigma for the projection v v^T
+    g, h = rng.standard_normal((n, n)), rng.standard_normal((n, n))
+    u = g @ root
+    u /= np.linalg.norm(u, axis=1, keepdims=True)
+    q = u.T @ u / n                                       # E[u u^T] over the rows: the regression coherence matrix
+    assert np.allclose(1 / np.diag(q), n) and math.isclose(1 / np.linalg.eigvalsh(q).max(), 1.0)
+    s = np.sign(g @ root @ h.T)
+    assert np.linalg.matrix_rank(s) == 1 and math.isclose(_rms_operator(s), n, rel_tol=1e-9)
     gain = mono_max(rules.update_gains(N, N, Structure.SIGN, positions=N))
-    assert gain == N * Fraction(1, 2)                     # n / sqrt(P_eff) at P_eff = n: sqrt(n), below n
-    assert rules.operator_floor(N, N).le(gain)            # not decided by the fans: the operator reading is stated
-    adam = _zero_init_stack(ADAM)
-    assert GROWN_MAP_NEAR_IDENTITY in adam.stated and SIGN_UPDATE_OPERATOR in adam.stated
+    assert gain == N * Fraction(1, 2)
+    assert rules.grown_operator(N, N, Structure.SIGN) == (SIGN_UPDATE_OPERATOR,)
+    assert SIGN_UPDATE_OPERATOR in _zero_init_stack(ADAM).stated
 
 
 def test_aligned_and_flat_gains_are_certified_operator_bounds():
@@ -62,10 +64,11 @@ def test_aligned_and_flat_gains_are_certified_operator_bounds():
     right, _ = np.linalg.qr(rng.standard_normal((n, r)))
     flat = math.sqrt(m * n / r) * left @ right.T
     assert math.isclose(_rms_operator(flat), n / math.sqrt(r))
+    assert rules.grown_operator(N, N, Structure.ALIGNED) == rules.grown_operator(N, N, Structure.FLAT) == ()
     for optimizer in (SGD, MUON):
         d = _zero_init_stack(optimizer)
         assert GROWN_MAP_NEAR_IDENTITY in d.stated
-        assert not [s for s in d.stated if s.name.startswith("grown update operator")]
+        assert not set(d.stated) & {SIGN_UPDATE_OPERATOR, INDEPENDENT_UPDATE_OPERATOR, FRACTIONAL_UPDATE_OPERATOR}
 
 
 def _contraction_branch() -> Graph:
@@ -107,28 +110,26 @@ def test_gate_change_is_first_order():
 
 def test_inverse_depth_update_gain_budget_leaves_the_full_jacobian_change_order_one():
     """P44 open answer: balanced Gaussian blocks, tanh, an aligned rank-one update whose engine gain (fan_in) times lr is
-    1/L at N = L^2 keep ||J_full|| >= (sech^2(1/4) - sech^2(1)) / 4 > 0.13, through the sandwiched gate term; the
-    gate-omitting J stays <= 3/L. So SGD's certified aligned operator does not discharge the near-identity."""
-    rng = np.random.default_rng(3)
+    1/L at N = L^2 keep ||J_full|| >= (sech^2(1/4) - sech^2(1)) / 4 > 0.13 through the sandwiched gate term, while the
+    gate-omitting J stays <= 3/L: an L^-1 update-gain budget does not give the near-identity."""
     big_l = 12
     n = big_l ** 2
-    gain = mono_max(rules.update_gains(N, N, Structure.ALIGNED))
-    assert gain == N                                       # the aligned gain n: lr 1 / (L n) makes gain * lr = 1/L
-    w1, w2 = (rng.standard_normal((n, n)) / math.sqrt(n) for _ in range(2))
+    assert mono_max(rules.update_gains(N, N, Structure.ALIGNED)) == N      # lr 1 / (L n) makes gain * lr = 1/L
     x = np.ones(n)
     v = x / math.sqrt(n)
-    pre = w1 @ x
-    i = int(np.flatnonzero((pre >= 0) & (pre <= 0.25))[0])
-    update = n * np.outer(np.eye(n)[i], v)                 # normalised rank one: ||U||_F^2 = n^2, ||U||_R = n
+    update = n * np.outer(np.eye(n)[0], v)
     assert math.isclose(np.linalg.norm(update), n) and math.isclose(_rms_operator(update), n)
-    step = update / (big_l * n)
     sech2 = lambda z: 1 / np.cosh(z) ** 2                  # noqa: E731  (tanh')
-    d, d0 = np.diag(sech2((w1 + step) @ x)), np.diag(sech2(pre))
-    full = w2 @ d @ (w1 + step) - w2 @ d0 @ w1
-    displayed = full - w2 @ (d - d0) @ w1
     c0 = sech2(0.25) - sech2(1.0)
-    assert max(np.linalg.norm(w1, 2), np.linalg.norm(w2, 2)) <= 3
-    assert np.linalg.norm(displayed, 2) <= 3 / big_l
-    assert np.linalg.norm(full, 2) >= c0 / 4 > 0.13
-    d_sgd = _zero_init_stack(SGD)
-    assert GROWN_MAP_NEAR_IDENTITY in d_sgd.stated and "sandwiched gate term" in GROWN_MAP_NEAR_IDENTITY.statement
+    for seed in range(5):
+        rng = np.random.default_rng(seed)
+        w1, w2 = (rng.standard_normal((n, n)) / math.sqrt(n) for _ in range(2))
+        pre = w1 @ x
+        i = int(np.flatnonzero((pre >= 0) & (pre <= 0.25))[0])
+        step = np.roll(update, i, axis=0) / (big_l * n)   # the update on row i
+        d, d0 = np.diag(sech2((w1 + step) @ x)), np.diag(sech2(pre))
+        full = w2 @ d @ (w1 + step) - w2 @ d0 @ w1
+        assert max(np.linalg.norm(w1, 2), np.linalg.norm(w2, 2)) <= 3
+        assert np.linalg.norm(full - w2 @ (d - d0) @ w1, 2) <= 3 / big_l
+        assert np.linalg.norm(full, 2) >= c0 / 4 > 0.13
+    assert GROWN_MAP_NEAR_IDENTITY in _zero_init_stack(SGD).stated

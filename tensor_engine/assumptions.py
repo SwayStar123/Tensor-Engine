@@ -425,43 +425,36 @@ GROWN_MAP_ATTAINMENT = Stated(
 
 GROWN_MAP_NEAR_IDENTITY = Stated(
     "grown-map near identity",
-    "For one K fixed over every depth L and block l, on one common event, the block's grown map has ||A_l^(L) - I|| <= "
-    "K / L, the hypothesis of claims.FORCED_RESPONSE_NEAR_IDENTITY at p = -1 (claims.GROWN_DEPTH_CERTIFICATE). The "
-    "engine's L^-1 check on a block's tested change does not give it: a 1/L update-gain budget leaves the full Jacobian "
-    "change O(1) through the sandwiched gate term W2^0 (D - D0) W1^0 (refuted: tanh, an aligned rank-one update, N = "
-    "L^2), whose own K / L budget is necessary. Sufficient (claims.GROWN_STEP_CERTIFICATE): first-layer update operator "
-    "<= 1 / (L sqrt(h)), second <= 1 / L, init operators <= G, phi' Lipschitz, giving K = kappa0 (beta (2G + 1) + G^2 "
-    "M R); each update's operator is its tested gain only within `grown update operator`. The engine decides none of "
-    "these (marginal init bounds do not give a common event over independent layers unless width grows like log L). "
-    "hyper_residual and depth_push sum their grown-map changes without even the tested L^-1 check: there the compounded "
-    "response is assumed, not bounded.",
+    "For one K over every depth L and block l, on one common event, the grown map has ||A_l^(L) - I|| <= K / L "
+    "(claims.FORCED_RESPONSE_NEAR_IDENTITY at p = -1). The engine checks only a block's tested change against L^-1, "
+    "which does not bound the sandwiched gate term W2^0 (D - D0) W1^0, the init factors or each update's operator "
+    "(`grown update operator`); claims.GROWN_STEP_CERTIFICATE gives sufficient step budgets (first layer 1 / (L "
+    "sqrt(h))), none decided by the graph. hyper_residual and depth_push lack even the tested L^-1 check.",
     consequence=("forced_response_near_identity",),
     special_cases=("grown_depth_certificate", "grown_step_certificate", "grown_block_jacobian"),
 )
 
-# The update-operator part of `GROWN_MAP_NEAR_IDENTITY`, per update structure (`rules.grown_operator_stated`)
+# The update-operator part of `GROWN_MAP_NEAR_IDENTITY`, per update structure (`rules.grown_operator`)
 SIGN_UPDATE_OPERATOR = Stated(
     "grown update operator: sign",
-    "A sign-like update's RMS operator norm is read at its tested gain n / sqrt(t), t = min(P_eff, n). For a "
-    "Gaussian sign model it is n / sqrt(min(P_*, m, n)) up to constants, P_* <= P_eff the best-direction coherence; "
-    "the two agree within a constant iff t = O(P_*) and t = O(fan_out). Tested positions do not certify the operator: "
-    "a rank-one sign update has P_* = 1 and P_eff(e_p) = P at every position p.",
+    "A sign-like update's RMS operator norm is within a constant of its tested gain n / sqrt(t), t = min(P_eff, n). In "
+    "the Gaussian sign model it is n / sqrt(min(P_*, m, n)), P_* <= P_eff the best-direction coherence, so this needs "
+    "t = O(P_*) and t = O(fan_out); tested positions do not certify it.",
     special_cases=("normalized_update_operator",),
 )
 
 INDEPENDENT_UPDATE_OPERATOR = Stated(
     "grown update operator: independent",
-    "An independent update's RMS operator norm is read at its tested gain sqrt(n). For iid Rademacher or normalised "
-    "Gaussian entries it is sqrt(n) (1 + sqrt(n / m)) (Bai-Yin, not formalised): within a constant of the gain iff "
-    "fan_in = O(fan_out). Entries drawn iid with finite variance and then normalised are not covered (heavy tails make "
-    "the operator outgrow sqrt(n)).",
+    "An independent update's RMS operator norm is within a constant of its tested gain sqrt(n): for iid Rademacher or "
+    "normalised Gaussian entries it is sqrt(n) (1 + sqrt(n / m)) (Bai-Yin, not formalised), so this needs fan_in = "
+    "O(fan_out); entries drawn iid and then normalised can be heavy-tailed and outgrow it.",
     special_cases=("normalized_update_operator",),
 )
 
 FRACTIONAL_UPDATE_OPERATOR = Stated(
     "grown update operator: fractional coherence",
-    "An update read with a fractional coherence has its RMS operator norm read at its tested gain; only the bounds "
-    "max(sqrt(n), n / sqrt(m)) <= ||U||_R <= n are proved.",
+    "An update read with a fractional coherence has its RMS operator norm within a constant of its tested gain (only "
+    "the bounds max(sqrt(n), n / sqrt(m)) <= ||U||_R <= n are proved).",
     special_cases=("normalized_update_operator",),
 )
 

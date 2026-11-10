@@ -15,15 +15,13 @@ EXTRA_THEOREMS: tuple[str, ...] = ()
 
 NORMALIZED_UPDATE_OPERATOR = Claim(
     name="normalized_update_operator",
-    used_by=("rules.grown_operator_stated: an update normalised to entries of RMS 1 (||U||_F^2 = m n) has RMS operator "
-             "norm in [max(sqrt(n), n / sqrt(m)), n] whatever its law, so the 'aligned' gain n bounds every grown map's "
-             "update operator, and a tested gain below the floor is refuted as an operator bound"),
+    used_by=("rules.grown_operator: a tested gain at the ceiling fan_in bounds the grown map's update operator, one below "
+             "the floor is refuted as its operator scale"),
     statement=("Deterministic, every m x n matrix U with m, n > 0 and sum U_ij^2 = m n: (a) ||U u||^2 <= m n ||u||^2 for "
                "every u (RMS operator <= n); (b) some unit u has ||U u||^2 >= m (a column carries the average: RMS "
                ">= sqrt(n)); (c) some unit u has ||U u||^2 >= n (a row carries the average: RMS >= n / sqrt(m)); (d) "
-               "a unit u attains m n iff U = a b^T (rank at most one), and such U exist at every m, n. A flat rank-r "
-               "spectrum has RMS operator exactly n / sqrt(r) (claims.FLAT_UPDATE_ACTION: equality on the row space, "
-               "||Q||_F^2 = r). Exponent reading (n = N^f, m = N^o): the RMS operator is at least N^max(f/2, f - o/2). "
+               "a unit u attains m n iff U = a b^T (rank at most one), and such U exist at every m, n. (A flat rank-r "
+               "spectrum: claims.FLAT_UPDATE_ACTION.) Exponent reading (n = N^f, m = N^o): the RMS operator is at least N^max(f/2, f - o/2). "
                "Not covered: the random-matrix asymptotics of independent or sign updates (Bai-Yin, sign "
                "concentration), which are stated, not formalised."),
     terms=((("fan_in", F(1, 2)),), (("fan_in", F(1)), ("fan_out", F(-1, 2)))),
@@ -58,8 +56,8 @@ GROWN_BLOCK_JACOBIAN = Claim(
                "+ |eta1| g2 q1 + |eta1 eta2| q1 q2) + g2 g1 ||D - D0|| (q_i = ||U_i||, g_i = ||W_i||: init factors, "
                "e.g. 1 + sqrt(h/n) for a Gaussian n -> h -> n branch); ||D - D0|| <= 2 beta when ||D0|| <= beta too; a "
                "diagonal gate whose entries are M-Lipschitz in the pre-activation z changes by at most M max|z - z0|. "
-               "The gate term is first order, not higher order: for phi = sin it is w2 (cos(w1 + e) - cos w1) w1, of "
-               "derivative -w2 w1 sin w1 at e = 0 (nonzero, e.g. w1 = w2 = 1). With RMS norms on E, F the norms are "
+               "Scalar witness that the gate term is first order: for phi = sin on w2 sin(w1 x), x = 1, it is w2 (cos(w1 "
+               "+ e) - cos w1) w1, of derivative -w2 w1 sin w1 at e = 0 (nonzero at w1 = w2 = 1). With RMS norms on E, F the norms are "
                "the ||.||_R ones."),
     terms=(),
     lean_identity="""
@@ -75,18 +73,14 @@ GROWN_BLOCK_JACOBIAN = Claim(
 
 GROWN_STEP_CERTIFICATE = Claim(
     name="grown_step_certificate",
-    used_by=("assumptions.GROWN_MAP_NEAR_IDENTITY (special case: the corrected step-size certificate, and the budget a "
-             "1/L update-gain check misses)"),
-    statement=("Deterministic, any normed spaces as in claims.GROWN_BLOCK_JACOBIAN, L >= 1, s >= 1 (s = sqrt(h), h the "
-               "hidden width): first-layer update operator |eta1| q1 <= 1 / (L s), second |eta2| q2 <= 1 / L, init "
-               "operators <= G, |kappa| <= kappa0, ||D|| <= beta and a gate change ||D - D0|| <= M s |eta1| q1 R (an "
-               "M-Lipschitz phi' and input RMS R: claims.GROWN_BLOCK_JACOBIAN's diagonal bound with ||Delta W1 x||_inf <= "
-               "sqrt(h) |eta1| q1 R) give ||kappa J_full|| <= kappa0 (beta (2G + 1) + G^2 M R) / L. The first-layer "
-               "budget is 1 / (L sqrt(h)), not 1 / L: a 1/L update-gain budget alone is refuted (balanced Gaussian "
-               "blocks, tanh, an aligned rank-one update with gain * lr = 1/L at N = L^2 leave ||J_full|| >= 0.13 with "
-               "probability -> 1, `tests/test_grown_map.py`). Necessity: with ||kappa J|| <= B / L for the displayed J "
-               "(J_full minus the sandwiched gate term W2 (D - D0) W1), ||kappa J_full|| <= K / L forces the sandwiched "
-               "term <= (K + B) / L."),
+    used_by="assumptions.GROWN_MAP_NEAR_IDENTITY (special case: sufficient step budgets; the gate term's split)",
+    statement=("Deterministic, normed spaces as in claims.GROWN_BLOCK_JACOBIAN at a fixed input, L >= 1, s >= 1 (s = "
+               "sqrt(h) for hidden width h): |eta1| q1 <= 1 / (L s), |eta2| q2 <= 1 / L, init operators <= G, |kappa| "
+               "<= kappa0, ||D|| <= beta and ||D - D0|| <= M s |eta1| q1 R (M-Lipschitz phi', input RMS R) give "
+               "||kappa J_full|| <= kappa0 (beta (2G + 1) + G^2 M R) / L. Split: if kappa J (J_full without the "
+               "sandwiched gate term W2 (D - D0) W1) is <= B / L, a K / L bound on kappa J_full forces kappa times the "
+               "gate term <= (K + B) / L. A 1/L budget on the first layer alone does not suffice (tanh counterexample, "
+               "`tests/test_grown_map.py`)."),
     terms=(),
     lean_identity="""
 (∀ {E F : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] [NormedAddCommGroup F] [NormedSpace ℝ F]
