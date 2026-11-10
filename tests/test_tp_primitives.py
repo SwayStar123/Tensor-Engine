@@ -1079,6 +1079,11 @@ def test_mono_route_executes_an_integer_count_and_dim_count_above_members_is_ref
 
     ctx = SimpleNamespace(size=lambda d: 8, ratios={"width": 2})
     assert executed_k(mono_route(Mono.of(width=1)), ctx) == 6
+    ctx = SimpleNamespace(size=lambda d: 64, ratios={"width": 512.0})
+    assert executed_k(mono_route(Mono.of(width=Fraction(1, 3))), ctx) == 24      # 512 ** (1/3) is not exactly 8
+    ctx = SimpleNamespace(size=lambda d: 64, ratios={"width": 7.0})              # 3 * 7 ** (1/3) = 5.74
+    with pytest.raises(ValueError, match="not an integer"):
+        executed_k(mono_route(Mono.of(width=Fraction(1, 3))), ctx)
     g = Graph()
     over, feature = g.dim("members", base_size=4), g.dim("feature")
     routed = g.route(g.input("scores", over, encoding="dense"), g.input("values", (over, feature), encoding="dense"),

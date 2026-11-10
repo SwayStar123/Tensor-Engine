@@ -217,6 +217,42 @@ def test_live_unstepped_parameter_needs_no_transform_limit():
     assert refused.rows == []
 
 
+@pytest.mark.parametrize("tied", [False, True], ids=["plain", "shared-uses"])
+@pytest.mark.parametrize("base_optimizer", [ADAM, MUON, SGD], ids=lambda o: o.name)
+def test_unstepped_parameter_under_every_base_optimizer(base_optimizer, tied):
+    """lr=None freezes the parameter (every use) whatever the rest's optimizer; a restored step is refused."""
+    import torch
+    from tensor_engine.calculus import Assignment
+    from tensor_engine.tp.finite import finite_trace
+
+    g = Graph()
+    hidden = g.dim("hidden")
+    h = g.linear(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in"), hidden, "W_h")
+    if tied:
+        h = g.linear(h, hidden, "W_h2", shared="W_h")
+    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    optimizer = Assignment([(lambda p, _: p.name == "W_h", LION, None), (lambda p, _: True, base_optimizer, None)],
+                           "unstepped-lion")
+    d = derive_for(g, optimizer)
+    rules = parameterize(d, optimizer)
+    stepped = rules["W_h"]
+    rules["W_h"] = replace(stepped, lr=None)
+    base = {"in": 4, "hidden": 3, "out": 2}
+    lr = base_lr(d.graph, base_optimizer)
+    result = limit_reference(d, base, lr=lr, rules=rules, **CHEAP)
+    assert result.applicable and result.rows, result.out_of_reach
+
+    tokens, targets, inputs = limit_data(d.graph, base)
+    finite = finite_trace(d.graph, d, rules, optimizer, base, {}, tokens, targets, 2, inputs=inputs, base_lr=lr)
+    assert finite["grads"][0][("W_h", 0)].abs().max() > 0
+    for step in range(3):
+        torch.testing.assert_close(finite["params"][step]["W_h__0"], finite["params"][0]["W_h__0"], rtol=0, atol=0)
+    assert not torch.equal(finite["params"][0]["W_out__0"], finite["params"][-1]["W_out__0"])
+
+    refused = limit_reference(d, base, lr=lr, rules={**rules, "W_h": stepped}, **CHEAP)
+    assert [(gap.name, gap.category, gap.triage) for gap in refused.out_of_reach] == [("W_h", "transform", UNSUPPORTED)]
+
+
 def routed_graph(mono: bool, normalize: bool):
     g = Graph()
     d_model, experts = g.dim("d_model", width=1), g.dim("experts", base_size=4)
@@ -224,7 +260,8 @@ def routed_graph(mono: bool, normalize: bool):
     x = g.norm(g.linear(g.input("tokens", g.dim("vocab")), d_model, "embed"), "ln")
     scores = g.act(g.linear(x, experts, "W_router"), "sigmoid", "scores")
     values = g.grouped(x, experts, d_model, "W_expert")
-    routed = g.route(scores, values, experts, top, "routed", normalize=normalize, **({"top_base_size": 2} if mono else {}))
+    routed = g.route(scores, values, experts, top, "routed", normalize=normalize,
+                     **({"top_base_size": 2} if mono else {}))
     g.loss(g.linear(routed, g.dim("out"), "unembed"))
     return g
 

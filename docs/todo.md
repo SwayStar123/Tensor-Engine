@@ -92,8 +92,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   message, dependency-ordered, prior results as givens.
 
 ## Next: engine theory and correctness
-- TP limit: a width-varying `Mono` route top (growing-member limit) is refused, not derived.
 
+- **TP limit: width-varying `Mono` route top** (refused in `Route.limit`). With members growing as the top (k/N = f)
+  the selection is the score law's (1-f)-quantile threshold over N -> inf members. The limit has no such quantile
+  (it holds a fixed member count; `tp.select.topk_mask` ranks finite virtual particles, error ~1/sqrt(virtual)), nor its
+  r^-1/2 series (a threshold's expansion needs the score density) or the weights' mean over the selected tail.
 - **Test-result cache (task 111).** The fast tier is 20 min of real computing per PR: reuse a pass only when all the test
   ran is unchanged, shown by mutation checks; trains and release always run in full.
 - **Fewer assumptions (task 110).** Each `Stated` is trust the user must supply: derive it, make it unneeded, prove it
