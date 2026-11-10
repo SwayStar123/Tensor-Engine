@@ -1,9 +1,10 @@
 # Done
 - **Exact symmetries for rotated operands (task 122, 2026-11-10).** `measurable` carries per-entry slice flips through
-  uncentred norms, row-major head splits and entry copies, and a rotation of alike pairs keeps them uncorrelated: operand
-  coordinates uncorrelated 13 → 0 models (6831 → 6818 stated). Lean area SignFlip (3 claims, 5 facts read by `measurable`, `Norm`, `Rope`; clamped l2 op added). Training symmetries: every
-  executed transform commutes bit for bit with a loss-preserving hidden-unit flip, but none reaches the five families'
-  trained readings (no removal there; trained routed members correlate at ~15 SE).
+  uncentred norms, row-major head splits and entry copies, and a rotation of alike pairs keeps them uncorrelated:
+  operand coordinates uncorrelated 13 → 0 models (6831 → 6818 stated). Lean area SignFlip (3 claims, 5 facts read by
+  `measurable`, `Norm`, `Rope`; clamped l2 op added). Training symmetries: every executed transform commutes bit for bit
+  with a loss-preserving hidden-unit flip, but none reaches the five families' trained readings (no removal there;
+  trained routed members correlate at ~15 SE).
 - **Measurable dependence and sign-flip symmetry (task 113, 2026-11-09).** `measurable`: per tensor at init the atoms it
   may depend on, exact parity per certified flip (`Primitive.flip_parity`) and slice-wise oddness; init-only readings
   discharged per use (`Primitive.certificates`). Symmetric activation input 123 → 13 models, spread routing 20 → 22 (the
