@@ -32,7 +32,7 @@ value-mapped parameter keeps its traced constant. BatchNorm's batch rules hold a
 Seed noise in the gates' cross-width contrasts is cut mostly by the data stream the registered design already shares;
 nested init gives no gate-level gain ([findings log](findings_log.md#2026-11-07--coupled-widths-the-shared-data-stream-gives-most-of-the-seed-noise-cut-nesting-gives-no-gate-level-gain)). Gate 1a.1's exact two-cone null halves
 DeepSeek's seed count; Llama's is set by its 7-seed pilot's uncertainty, not the null. Gate 2.1 is valid under any
-divergence but has almost no power where a compared run diverges at 16 seeds ([findings log](findings_log.md#2026-11-09--exact-gate-nulls-the-two-cone-lack-of-fit-halves-deepseeks-gate-1a1-seeds-llamas-count-is-set-by-its-pilot-the-divergence-valid-drift-gate-is-valid-but-powerless-under-divergence-at-16-seeds)).
+divergence; its local estimand keeps power where runs diverge (0.95 at 31–58 seeds) ([findings log](findings_log.md#2026-11-09--exact-gate-nulls-the-two-cone-lack-of-fit-halves-deepseeks-gate-1a1-seeds-llamas-count-is-set-by-its-pilot-the-divergence-valid-drift-gate-is-valid-but-powerless-under-divergence-at-16-seeds)).
 
 Slow-memory SGD (heavy ball) needs lr B^2 D^-3/2: its undamped sum carries a 1/(1 - beta1) = D/B gain. Precision
 effects are exponent crossings of format constants; their sizes need the caller's base values ([findings log](findings_log.md#2026-10-27--low-precision-update-stagnation-follows-the-stall-law)).
@@ -546,6 +546,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [Structure alone certifies no refutation of boundary avoidance](findings_log.md#2026-11-10--structure-alone-certifies-no-refutation-of-boundary-avoidance)
+- [Gate 2.1's cost: a joint t across widths and a local estimand cut the seeds for 0.95 power 2–4×, at the double well's expense](findings_log.md#2026-11-10--gate-21s-cost-a-joint-t-across-widths-and-a-local-estimand-cut-the-seeds-for-095-power-24-at-the-double-wells-expense)
 - [Exact gate nulls: the two-cone lack of fit halves DeepSeek's gate-1a.1 seeds; Llama's count is set by its pilot; the divergence-valid drift gate is valid but powerless under divergence at 16 seeds](findings_log.md#2026-11-09--exact-gate-nulls-the-two-cone-lack-of-fit-halves-deepseeks-gate-1a1-seeds-llamas-count-is-set-by-its-pilot-the-divergence-valid-drift-gate-is-valid-but-powerless-under-divergence-at-16-seeds)
 - [Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention](findings_log.md#2026-11-09--attentions-across-meeting-is-in-its-init-moments-rho-term-refusing-it-dropped-unit-gauge-attention)
 - [A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a score t on spline optima can test the wrong well](findings_log.md#2026-11-07--a-grid-read-optimums-shape-bias-makes-per-seed-drift-tests-over-pass-more-as-seeds-grow-a-score-t-on-spline-optima-can-test-the-wrong-well)

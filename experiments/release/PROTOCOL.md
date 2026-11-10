@@ -159,39 +159,46 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
   the Δ resolvable at 5 % / 80 % is 2.8·√2·SE ≈ 1.2 r octaves.
 - **Gate 2.1, size and power** (`verdicts.optimum_drift`, decided by `collect._arm21`; this bullet is the method's
   one explanation, change log 2026-11-07 "drift test" says why it replaced the residual-SE test).
-  - **Estimand.** Per width k, m*_k is the argmin over the grid's span of the not-a-knot spline through the expected
-    losses on the collector's grid: a fixed functional of observable means, the argmin itself for curves cubic over the
-    grid, otherwise off a smooth curve's argmin by the spline's interpolation error (≤ 0.035 octave on the CPU toy's
-    curves under sub-grid shifts). The gate bounds θ = Σ a_k m*_k (a: the OLS coefficients over log₂ width). τ's
+  - **Estimand.** Per width k, m*_k is the argmin over the grid's span of the local interpolant through the expected
+    losses on the collector's grid (`verdicts.exact_pieces`: piece j the cubic through grid points j−1..j+2, shifted
+    inside the grid; C⁰, a parabola at three points; change log 2026-11-10, local estimand): a fixed functional of
+    observable means, the argmin itself for curves cubic over the grid, otherwise off a smooth curve's argmin by its
+    interpolation error. Under sub-grid shifts of the toy's seed-mean curves (natural spline, |d| ≤ h/2; the same
+    protocol for both): max 0.076 / 0.059 / 0.028 octave at widths 32 / 64 / 128 against the not-a-knot spline's
+    0.074 / 0.040 / 0.015 (#148 quoted 0.035 from a scratch driver), 0.097 against 0.029 on the quartic double well: a
+    minimum at a knot can jump across it. The gate bounds θ = Σ a_k m*_k (a: the OLS coefficients over log₂ width). τ's
     transfer bound holds for θ, and for the true argmin only up to the slope of the interpolation errors, which the data
-    do not bound (Σ|a_k| × 0.035 ≈ 0.028 per doubling at four widths with the toy's errors, 22 % of Llama's τ). A grid
-    read without such a convention (a vertex, a cubic fit) carries a shape bias seeds do not shrink, so per-seed tests of
-    it over-pass more as n grows (change log).
-  - **Test.** Per width and side ±, two reaches toward that side, each the farthest m from the opposite grid end that
-    survives one-sided tests on the compared seeds' per-seed splines S (W = the widths with a_k ≠ 0): slope ±S′(m) > 0
-    at α/(2W) and, for each of the g grid points x, gap S(m) − S(x) > 0 at α/(2gW). The t reach
-    (`verdicts.argmin_reach`, t's with n − 1 df) at α = α_t = 0.045, computed only where every compared loss of the
-    width is finite; the sign reach (`verdicts.sign_reach`, gpt-6-pro's P38, Lemma 4) at α = α_s = 0.005, each test's
-    count of complete seeds (no missing loss at the width) whose value is positive, against the exact binomial tail
-    b_n(k) = 2⁻ⁿ Σ_{r≥k} C(n, r) over all n compared seeds. A width's reach r_k is the tighter of the two.
-    U = Σ a_k r_k(sign a_k), L = Σ a_k r_k(−sign a_k); the Engine passes iff −τ < L and U < τ, SP iff U < 0.
+    do not bound (Σ|a_k| × 0.076 ≈ 0.06 per doubling at four widths with the toy's errors, half of Llama's τ). The local
+    support is what makes the gate usable where runs diverge (a missing loss enters only the tests reading it); P39 asks
+    for an interpolant with this locality and the not-a-knot accuracy. A grid read without such a convention (a vertex,
+    a cubic fit) carries a shape bias seeds do not shrink, so per-seed tests of it over-pass more as n grows.
+  - **Test.** Per width and side ±, the reach (`verdicts.argmin_reach`) is the farthest m from the opposite grid end
+    that survives one-sided tests on the compared seeds' per-seed interpolants S (W = the widths with a_k ≠ 0): slope
+    ±S′(m) > 0 at 0.006/W and, for each of the g grid points x, gap S(m) − S(x) > 0 at 0.024/(gW). Each
+    test reads only its support (its piece's four points, and x): a t on all n seeds (n − 1 df) where every seed
+    observes the support, else a certified-sign count (gpt-6-pro's P38, Lemma 4: the seeds observing the support whose
+    value is positive, against the exact binomial tail b_n(k) = 2⁻ⁿ Σ_{r≥k} C(n, r) over all n compared seeds) at
+    0.005/W. Then, side σ's bound is the largest σΣ a_k m_k over the box Π_k [opposite end, reach_k] that survives the
+    joint t at 0.015 on the per-seed T(m) = Σ_k σa_k S′_k(m_k) (`verdicts.joint_reach`; a width's term dropped where m_k
+    is its grid end opposite σ a_k; run on a box only where every width's slope support is observed by every seed).
+    U and L the two sides' bounds; the Engine passes iff −τ < L and U < τ, SP iff U < 0
+    (`verdicts.DRIFT_LEVELS`: slope 0.006, gap 0.024, sign 0.005, joint 0.015).
   - **Level.** A diverged run's loss is a missing value of its latent Gaussian loss (completion set: all of ℝ; a
-    divergence certifies no bound). m*_k has E S′(m*_k) = 0 (interior) or ±E S′(m*_k) ≤ 0 (at the end on its side), and
-    E S(m*_k) ≤ E S(x) at every x, so on the latent full data each t cuts it with probability ≤ its level, and each
-    sign test too: P(S-value > 0) ≤ ½ per seed and the certified count is at most the full-data count, dominated by
-    Bin(n, ½). The t reach is read only where the observed data are the full data, so per width a reach misses m*_k
-    with probability ≤ (α_t + α_s)/W, and U < θ only if some width's does: P ≤ 0.05 at any curves (non-convex, several
-    wells, an argmin at a grid end), any covariance across widths and lrs, any divergence (at random or depending on
-    the losses: P38, Theorem 3), and every n ≥ 2. Where runs diverge, θ rests on latent means no data identify (P38,
-    Counterexample 1): the gate bounds that counterfactual estimand. It assumes Gaussian latent losses and compared seeds iid and
-    independent of seed 1, which alone sets the grid. The slope test locates the argmin; the gap tests cut stationary
-    points the data show above another grid point. A seed with a missing loss at the width is not counted
-    (conservative: the spline is global, so its value is unbounded at almost every m; the count is at most the
-    positive-for-every-completion count, so P38's argument holds): at 16 compared seeds the slope sign test needs 15 certified seeds and each gap
-    test 16, so a width tolerates one diverged compared seed (with all others agreeing) and two leave its sign reach on
-    the whole span (P38, Theorem 8: k → k + m). The width whose mean spline over its finite losses has no interior
-    minimum fails where its compared losses are all finite (under informative divergence the finite losses' mean is
-    biased, so an incomplete width is read by its reaches alone).
+    divergence certifies no bound: `train.py` marks a run diverged at its first non-finite training loss and records no
+    bound on its final loss). m*_k has E S′(m*_k) = 0 (interior, or a kink with left slope ≤ 0 ≤ right: the piece on
+    the reach's side carries the condition and a knot is kept by either of its pieces) or ±E S′(m*_k) ≤ 0 (at the end on
+    its side), and E S(m*_k) ≤ E S(x) at every x. A t whose support every seed observes equals the latent test, so it
+    cuts m* with probability ≤ its level (P38, Theorem 3); a sign count is at most the latent count, dominated by
+    Bin(n, ½); E T(m*) ≤ 0 at the true m*, so the joint t rejects it with probability ≤ 0.015. U < θ only if m* is
+    excluded: P ≤ 0.006 + 0.024 + 0.005 + 0.015 = 0.05 at any curves (non-convex, several wells, an argmin at a grid
+    end or a knot), any covariance across widths and lrs, any divergence (at random or depending on the losses), and
+    every n ≥ 2. Where runs diverge, θ rests on latent means no data identify (P38, Counterexample 1): the gate bounds
+    that counterfactual estimand. It assumes Gaussian latent losses and compared seeds iid and independent of seed 1,
+    which alone sets the grid. The slope test locates the argmin; the gap tests cut stationary points the data show
+    above another grid point. Where a seed misses a loss, only the tests reading it lose that seed (their sign count
+    needs k + m: P38, Theorem 8); the top pieces next to a diverged top point are cut by signs only. A width with all
+    compared losses finite whose seed-mean interpolant has no interior minimum fails (an incomplete width is read by its
+    reaches alone).
   - **Computation.** A reach is the far end of the kept set {m: no test cuts m} over the continuum.
     `argmin_reach` finds it by subdivision in 16 parts, farthest first, discarding a part only where interval bounds
     certify a cut on all of it (each t in standardised form κ·mean > ‖deviations‖; per-term bounds on t ≥ 0; every
@@ -203,51 +210,52 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     times the largest difference, or differences overflow (\|loss\| near 10³⁰⁸): those parts are kept. The first
     version rooted n·mean² − c²·variance and lost narrow kept intervals to cancellation: on the review's repro
     (quadratics, minima drifting exactly τ, noise sd 1e-9, 8 seeds) it declared fixed in ≈ 240 / 500 draws, directly or
-    through the collector; now 0 / 500 (change log 2026-11-08). The sign reach shares this subdivision and these
-    bounds (a cut needs the certified count ≥ k on all of a part), with the seeds holding a missing loss dropped from
-    the count and kept in its denominator.
+    through the collector; now 0 / 500 (change log 2026-11-08). A sign test shares this subdivision and these bounds
+    (a cut needs the certified count ≥ k on all of a part). `joint_reach` is a best-first branch and bound over boxes of
+    one piece per width, a box discarded only where the joint t is certified on all of it by the same bounds, stopped
+    once the bound is on a known side of the verdict's thresholds (so the bounds it reports are as tight as the
+    verdict needs; resolution 2⁻¹⁵, ≤ 2¹⁶ box evaluations); ≈ 0.1–0.25 s per gate decision at 16 seeds.
   - **Calibration** (`coupled_optimum.gate_rates`: the sweep's runs, seed 1's extension included, the collector's own
     decision; τ from Llama's shapes, 0.125; laws below, 1000 draws per cell, Monte Carlo se 0.0069 at 0.05; the table:
     `python -m experiments.coupled_optimum --families toy cubic quartic edge diverge mnar --reps 1000 --seeds-list
-    2,3,4,8,16,32,64 --record <CPU record JSON>`, `--record` read by toy only; the counts: `--counts`, 200 draws per
-    probe; the se column printed is 0.0069 in every row). Size: the pass rate among draws whose truth on the collector's grids is in the null (fixed: \|θ\| ≥ τ;
-    falls: θ ≥ 0; ≥ 97 % of draws, the rest moved by seed 1's extension); power: the pass rate at drift 0; beyond t:
-    the drift-0 passes the t bounds alone would not give. Laws: toy, CPU Llama widths 32–128 standing in for W's, its
-    measured seed-mean curves moved to the drift and its measured covariance (past the grid: the end chords and the
-    nearest end's noise, unmeasured); cubic, 1 + 2u² + cu³ at W's four widths, c = 0.8 / 0 / −0.8 / 0.4, iid sd 0.3
-    plus a per-seed tilt common to all widths, sd 0.1 per octave; quartic, a double well (minima an octave apart, depth
-    gap 0.017) at sd 0.01 and tilt 0.005; edge, the cubics at a quarter of the asymmetry centred an octave right (seed
-    1's best on the grid edge in 0.5–37 % of draws per width: its extension runs); diverge, the cubics with every run at
-    or past the top grid point diverging with probability 0.15; mnar, the cubics with a run at or past the top grid
-    point diverging when its latent loss exceeds its mean by 1.645 sd (5 % per run, depending on the loss). At 2 / 3 /
-    4 / 8 / 16 / 32 / 64 compared seeds (change log 2026-11-09, divergence-valid drift gate):
+    2,3,4,8,16,32,64 --record <CPU record JSON> --counts`, `--record` read by toy only; the counts at 200 draws per
+    probe). Size: the pass rate among draws whose truth on the collector's grids is in the null (fixed: \|θ\| ≥ τ;
+    falls: θ ≥ 0); power: the pass rate at drift 0; beyond t: the drift-0 passes the t-only bounds would not give. Laws:
+    toy, CPU Llama widths 32–128 standing in for W's, its measured seed-mean curves moved to the drift and its measured
+    covariance (past the grid: the end chords and the nearest end's noise, unmeasured; the record regenerated on #148's
+    code, `coupled_optimum --designs registered --seeds 32`); cubic, 1 + 2u² + cu³ at W's four widths, c = 0.8 / 0 /
+    −0.8 / 0.4, iid sd 0.3 plus a per-seed tilt common to all widths, sd 0.1 per octave; quartic, a double well (minima
+    an octave apart, depth gap 0.017) at sd 0.01 and tilt 0.005, each shape placed by its own smooth argmin; edge, the
+    cubics at a quarter of the asymmetry centred an octave right (seed 1's best on the grid edge in 0.5–37 % of draws
+    per width: its extension runs); diverge, the cubics with every run at or past the top grid point diverging with
+    probability 0.15; mnar, the cubics with a run at or past the top grid point diverging when its latent loss exceeds
+    its mean by 1.645 sd (5 % per run, depending on the loss). At 2 / 3 / 4 / 8 / 16 / 32 / 64 compared seeds (change
+    log 2026-11-10, local estimand):
 
-  | law | fixed at +τ / −τ, max over n | falls at 0, max | drift-0 pass | beyond t | a compared divergence in the block | 0.95 at |
-  |---|---|---|---|---|---|---|
-  | toy | 0.000 / 0.000 | 0.001 | 0.00 / 0.00 / 0.02 / 0.79 / 1.00 / 1.00 / 1.00 | 0.00 at every n | 0.00 at every n | 11 [10, 11] |
-  | cubic | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.12 / 0.84 / 1.00 | 0.00 at every n | 0.00 at every n | 39 [36, 48] |
-  | quartic | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.36 / 0.98 / 1.00 | 0.00 at every n | 0.00 at every n | 28 [27, 32] |
-  | edge | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.12 / 0.94 / 1.00 | 0.00 at every n | 0.00 at every n | 34 [30, 38] |
-  | diverge | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 / 0.01 / 0.06 | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 / 0.01 / 0.06 | 0.65 / 0.79 / 0.88 / 0.98 / 0.99 / 1.00 / 1.00 | > 256 |
-  | mnar | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.01 / 0.04 / 0.22 | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 / 0.04 / 0.22 | 0.29 / 0.38 / 0.49 / 0.77 / 0.93 / 1.00 / 1.00 | 123 [116, 142] |
+  | law | fixed at +τ / −τ, max over n | falls at 0, max | drift-0 pass | beyond t | 0.95 at | #148: pass at 16 / 32 | first gate (2026-11-09): 0.95 at |
+  |---|---|---|---|---|---|---|---|
+  | toy | 0.001 / 0.000 | 0.002 | 0.00 / 0.00 / 0.02 / 0.80 / 1.00 / 1.00 / 1.00 | 0.00 at every n | 11 [10, 11] | 1.00 / 1.00 | 11 |
+  | cubic | 0.004 / 0.002 | 0.000 | 0.00 / 0.00 / 0.00 / 0.04 / 0.79 / 1.00 / 1.00 | 0.00 at every n | 21 [21, 23] | 0.14 / 0.86 | 39 |
+  | quartic | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.03 / 0.74 / 1.00 | 0.00 at every n | 42 [40, 44] | 0.39 / 0.98 | 28 |
+  | edge | 0.003 / 0.007 | 0.003 | 0.00 / 0.00 / 0.00 / 0.02 / 0.68 / 1.00 / 1.00 | 0.00 at every n | 23 [22, 24] | 0.14 / 0.95 | 34 |
+  | diverge | 0.004 / 0.002 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.01 / 0.36 / 0.98 | = pass | 58 [58, 60] | 0.00 / 0.00 (refused) | > 256 |
+  | mnar | 0.004 / 0.002 | 0.000 | 0.00 / 0.00 / 0.00 / 0.01 / 0.19 / 0.97 / 1.00 | 0.00 / 0.00 / 0.00 / 0.00 / 0.14 / 0.97 / 1.00 | 31 [29, 31] | refused | 123 |
 
-    The size stays far below 0.05 (the union bound over widths and tests is loose; the sign reach alone meets its
-    binomial edge: a slope test at n = 16, k = 13, b = 0.0106 missed 0.0095 / 0.0100 of 2000 draws per side). Without
-    divergence the gate is in effect #148's t reach at 0.045 instead of 0.05 (beyond t 0 on those laws; 16-seed pass
-    0.12 / 0.36 / 0.12 against 0.14 / 0.39 / 0.14; 0.95 at 28–39 seeds). With divergence the gate no longer fails by
-    rule, but at 16 seeds it almost always fails in practice: one diverged compared seed at a width removes its t reach
-    and every gap test (the seed is not counted; the gap tests need 16 of 16),
-    leaving a slope-only sign reach that needs 15 of 15 and seldom cuts; two keep the whole span. The diverge and mnar
-    laws (mean diverged compared seeds per width at 16: ≈ 2 and ≈ 0.8) pass 0.00 and 0.01 at 16, the sign reach adding
-    ≈ 0.001; mnar's pass comes from draws with no divergence in any block. The trade at 16 seeds: (α_t, α_s) =
-    (0.045, 0.005) costs ≈ 0.02 of no-divergence power (against α_t = 0.05) for ≈ 0.001 of divergence power; the sign
-    reach pays only with more seeds or rarer divergence (mnar at (0.025, 0.025): 0.53 at 64; a larger α_s only lowers
-    the no-divergence power: cubic 0.055 / 0.096 / 0.118 at α_s = 0.025 / 0.01 / 0.005). The toy's record was regenerated on
-    #148's code (`coupled_optimum --designs registered --seeds 32`).
+    A compared divergence falls inside the block in 0.65 / 0.79 / 0.88 / 0.98 / 0.99 / 1.00 / 1.00 (diverge) and 0.29 /
+    0.38 / 0.49 / 0.77 / 0.93 / 1.00 / 1.00 (mnar) of drift-0 draws. The size stays far below 0.05 (the union bound is
+    loose; the sign test alone meets its binomial edge: a slope test at n = 16, k = 13, b = 0.0106 missed 0.0095 /
+    0.0100 of 2000 draws per side; the joint t alone missed 0.041–0.048 at 0.05 on correlated quadratics). The joint t
+    across widths buys most of the no-divergence power (cubic 16-seed pass 0.12 → 0.60 on the not-a-knot spline), the
+    local estimand the divergence power (mnar 0.95 at 31 instead of 123) and some more (cubic 0.79); its price is the
+    double well, whose minimum near a knot the C⁰ interpolant reads less well (quartic 42 instead of 30). At 16 seeds a
+    diverged run still costs power: the pieces reading it are cut by signs only (≈ 2 diverged compared seeds per width
+    under the diverge law keep the top pieces). #148's column: its table (change log 2026-11-09); the first gate's:
+    the per-width t and sign reaches on the not-a-knot spline (change log 2026-11-09, divergence-valid drift gate).
   - **Registered count: 16 compared seeds** (seeds 2..17, `sweep.PROTOCOL["w_compared_seeds"]`; user, change log
-    2026-11-09), unchanged: a drift-0 Engine passes 1.00 on the toy at 16 (0.95 at 11), and 0.12 (cubic), 0.36
-    (quartic double well) and 0.12 (grid edge) on the synthetic laws under this gate. The review's well-jumping
-    counterexample (change log) never passes, at 2, 16 and 256 seeds.
+    2026-11-09), unchanged: a drift-0 Engine passes 1.00 on the toy at 16 (0.95 at 11), and 0.79 (cubic), 0.03
+    (quartic double well), 0.68 (grid edge), 0.01 (diverge) and 0.19 (mnar) on the synthetic laws. The review's
+    well-jumping counterexample (change log; spline drift 0.903 under the local estimand) never passes, at 2, 16 and 256
+    seeds.
 - **Seed counts and budget** (`python -m experiments.paired_power`, ≈ 10 min). At the true Δ the power rule (Δ/σ_d =
   1/(16r)) gives n = 10 / 35 / 210 / 834 / 1873 / 3328 at r = 0.05 / 0.1 / 0.25 / 0.5 / 0.75 / 1. The realised counts
   come through the chain `analyze` runs on synthetic P curves (the Engine's seeds 2..65 at its anchor; Δ_lcb and n from
@@ -464,7 +472,7 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 
 | gate | criterion | reference / null | on failure |
 |---|---|---|---|
-| 2.1 engine optimum fixed | Per architecture (Llama and DeepSeek), over W widths 256 to 2048: the OLS slope over log₂ width of the argmins of the not-a-knot splines through each width's expected losses is shown within ±τ octaves per doubling for the Engine (TOST) and below 0 for SP, each one-sided at 0.05 (`verdicts.optimum_drift`; level ≤ 0.05 at any curve, covariance and divergence pattern for Gaussian latent losses). W's 16 compared seeds (2..17, `sweep.PROTOCOL["w_compared_seeds"]`) of the Engine and SP run seed 1's whole grid (its extension included, cut where a seed-1 run diverged: `sweep.finite_block`); the gate reads each width on that block (`collect._seed_curves`). A compared seed diverging inside it is a missing value of its latent loss (change log 2026-11-09, divergence-valid drift gate): that width is read by its certified-sign reach alone (valid under any divergence; at 16 seeds it can cut only where at most one compared seed diverged at the width, and seldom does, so a divergence inside the block usually fails the arm in practice); a width with all compared losses finite whose seed-mean spline has no interior minimum fails. It tests the slope only: an optimum that wanders and returns passes. τ = h/(2D) with D = log₂(MEDIUM's target width / the proxy width) read from the sweep's shapes (Llama 2048/512: τ = 0.125; DeepSeek 1536/512: τ ≈ 0.158): the transferred optimum misses MEDIUM's by \|β\|D, costing κ(βD)²/2 ≤ the grid's Δ = κh²/8 iff \|β\|D ≤ h/2. Method, level, size and power: "Gate 2.1, size and power"; why: change log 2026-11-07 (drift test). An arm that fails fails the architecture even while the other arm's runs are missing. | the half-octave grid spacing; for SP, TP5 Table 3 (SP Adam needs lr ∝ 1/fan_in for hidden weights) | stop; diagnose the coefficients (coord check at the failing width, `module_conformance`); report as an engine finding; no MEDIUM |
+| 2.1 engine optimum fixed | Per architecture (Llama and DeepSeek), over W widths 256 to 2048: the OLS slope over log₂ width of the argmins of the local interpolants (`verdicts.exact_pieces`) through each width's expected losses is shown within ±τ octaves per doubling for the Engine (TOST) and below 0 for SP, each one-sided at 0.05 (`verdicts.optimum_drift`; level ≤ 0.05 at any curve, covariance and divergence pattern for Gaussian latent losses). W's 16 compared seeds (2..17, `sweep.PROTOCOL["w_compared_seeds"]`) of the Engine and SP run seed 1's whole grid (its extension included, cut where a seed-1 run diverged: `sweep.finite_block`); the gate reads each width on that block (`collect._seed_curves`). A compared seed diverging inside it is a missing value of its latent loss: only the tests reading that loss lose the seed, and are decided by certified signs (change log 2026-11-09, divergence-valid drift gate, and 2026-11-10, local estimand); a joint t across widths tightens the bound where every width's slope support is observed; a width with all compared losses finite whose seed-mean interpolant has no interior minimum fails. It tests the slope only: an optimum that wanders and returns passes. τ = h/(2D) with D = log₂(MEDIUM's target width / the proxy width) read from the sweep's shapes (Llama 2048/512: τ = 0.125; DeepSeek 1536/512: τ ≈ 0.158): the transferred optimum misses MEDIUM's by \|β\|D, costing κ(βD)²/2 ≤ the grid's Δ = κh²/8 iff \|β\|D ≤ h/2. Method, level, size and power: "Gate 2.1, size and power"; why: change log 2026-11-07 (drift test). An arm that fails fails the architecture even while the other arm's runs are missing. | the half-octave grid spacing; for SP, TP5 Table 3 (SP Adam needs lr ∝ 1/fan_in for hidden weights) | stop; diagnose the coefficients (coord check at the failing width, `module_conformance`); report as an engine finding; no MEDIUM |
 | 2.2 parity | SP Llama with d 768, L 12, B 512, lr 6e-4, warmup 715 steps, 10B tokens (build-nanogpt's GPT-2-124M settings) reaches a test loss below the OpenAI GPT-2 124M checkpoint's loss on our test split. build-nanogpt's 124M run passes that checkpoint within 10B FineWeb-Edu tokens; the margin is unpublished, so only the inequality is used. | `gpt2` checkpoint evaluated by `gpt2_reference.py` | stop; audit data / loss / loop |
 | 2.3 transfer | per architecture, Engine's test loss at the pilot target non-inferior to tuned SP's within Δ, seeds 2..n + 1 ("Paired verdicts"; unconditional level ≤ 0.10); FAIL without Δ or n, or if tuned SP diverged at every seed-1 target grid point (no baseline) | tuned SP | stop and diagnose before MEDIUM |
 | 2.4 β control | report the paired Engine − control gap. FLAG to the user before MEDIUM unless the Engine is non-inferior to the control within Δ, seeds 2..n + 1. The headline arm stays as pre-registered. | Engine headline runs | decision for the user |
@@ -1155,3 +1163,16 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   read at another size; the gate re-certifies the recorded functionals polar before using them (a stale count
   cannot raise the level); the two functionals' χ² events are Bonferroni'd. module_conformance keeps p_max + 3. The
   gate's own count is still derived from its GPU pilot. Cost: Compute, gate 1a.1.
+- 2026-11-10, before any release stage ran (local estimand and joint drift test; task 104, the user's request to cut
+  gate 2.1's cost): the estimand's interpolant is the local C⁰ piecewise cubic (piece j through grid points j−1..j+2),
+  so a diverged loss enters only the tests whose support reads it, decided there by certified signs and elsewhere by
+  the t on all n seeds; a joint one-sided t across widths on T(m) = Σ σa_k S′_k(m_k) bounds each side over the box of
+  the per-width reaches. Levels: slope 0.006, gap 0.024, sign 0.005, joint 0.015 (union bound, level ≤ 0.05 under any
+  divergence; "Gate 2.1, size and power"). 0.95 drift-0 power at: toy 11 (11), cubic 21 (39), edge 23 (34), mnar 31
+  (123), diverge 58 (> 256), quartic 42 (28; the C⁰ interpolant reads a minimum near a knot less well), in brackets
+  the first gate of 2026-11-09. Interpolation error under the toy's sub-grid shifts: 0.076 / 0.059 / 0.028 octave at
+  widths 32 / 64 / 128 (not-a-knot 0.074 / 0.040 / 0.015). Not adopted: bounded completions (no protocol-certified
+  bound on a diverged run's latent loss exists: P38 §3); a C¹ Hermite interpolant (not-a-knot's accuracy but its slopes
+  read the top point from the middle piece: diverge 0.17 at 64). Open (P39, `results/pro_prompts/`): an interpolant
+  with both, the best exact cut at a masked end, a test within 1 + o(1) of the delta-method oracle. The 16 compared
+  seeds, τ and the arms unchanged.

@@ -16,7 +16,8 @@
 - **Exact gate nulls (task 104, 2026-11-09).** Gate 1a.1: P37's two-cone lack-of-fit test against the exact path-mix
   cone, certified rejections, power rule re-derived; registered pilots minimise pilot + count (Llama 7 + 274 → 27 +
   56, DeepSeek 2800 + 17419 → 2373 + 7995).
-  Gate 2.1: a divergence-valid drift gate (P38's certified signs on the reach tests, OR-ed with the t reach); the interim
+  Gate 2.1: a divergence-valid drift gate on a local C⁰ estimand (t where a test's support is observed, P38's
+  certified signs elsewhere) with a joint t across widths (cubic 0.95 at 21 seeds, was 39; mnar 31, was refused); the interim
   refusal removed. P37 / P38 checked (`experiments/p37_checks.py`, `p38_checks.py`); findings 2026-11-09.
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,

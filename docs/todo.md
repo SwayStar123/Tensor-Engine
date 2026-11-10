@@ -15,13 +15,13 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     get a registered 2373-seed pilot (expected count 7995, ≈ 0.36 GPU-h with the gate; PROTOCOL change log 2026-11-10,
     pilot size); its conformance count needs a pilot in more than 15 GB. P37's Gram restriction (Lemma 13,
     implied by PATH_MIX) would shrink K further (an SDP per β), not implemented.
-  - Gate 2.1 (task 96, PROTOCOL "Gate 2.1, size and power"): 16 compared seeds registered (user, 2026-11-09; drift-0
-    power 0.12–0.36 on the synthetic laws); divergence-valid (task 104) but ≈ 0 power where a compared run diverges
-    inside the block: the global spline makes one missing loss uncertify its seed; power there needs a local estimand
-    or certified bounds on diverged losses (P38 §3). P38's joint sign-flip refinement gains nothing here (p38_checks).
-    A test using the widths' joint law instead of Bonferroni would need fewer seeds. It tests the spline argmin's
-    drift, the true argmin's only up to unbounded interpolation errors; the toy optimum drift's open items (findings
-    2026-11-07).
+  - Gate 2.1 (PROTOCOL "Gate 2.1, size and power"): 16 compared seeds registered (user, 2026-11-09); local C⁰
+    estimand and a joint t across widths (task 104): 0.95 drift-0 power at 11 (toy) / 21 / 23 / 31 (mnar) / 42
+    (double well) / 58 (diverge) seeds. Open, P39 (`results/pro_prompts/`): an interpolant with C⁰ locality and the
+    not-a-knot spline's accuracy (the double well and the toy's widths 64 / 128 read 1.5–3× worse); the best exact cut
+    at a masked grid end (signs need k + m); a test within 1 + o(1) of the delta-method oracle. P38's joint sign-flip
+    refinement gains nothing here (p38_checks). It tests the interpolant's argmin drift, the true argmin's only up to
+    unbounded interpolation errors; the toy optimum drift's open items (findings 2026-11-07).
     `hf_transfer` / `hdit_transfer` / HDiT JUPITER: no drift decision (never PASS; fail only when undetermined) until a
     registered design runs compared seeds on seed 1's whole window at a count with power (their change logs
     2026-11-08). Gate 1a.1: PATH_MIX's path count N would shrink K by 1 − 1/N if stated
