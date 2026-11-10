@@ -293,7 +293,7 @@ ASSUMPTION_DISPOSITIONS = {
         "fails for delta < 0, dropping a ~tau^2 p_X(20) E|d| floor"
     ),
     "LayerNorm uncorrelated coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes a zero off-diagonal sum sum_{i != j} E[x_i x_j]; moment propagation and the backward's centring term remain open (P0.10.1)",
-    "random backward independence": "conditional modelling assumption — the CLT size of W0^T g needs the backward signal's dependence on W0 neither to add a larger Z-dot term nor to cancel it; Lean proves width-limit special cases at Gaussian init",
+    "random backward independence": "conditional modelling assumption — the CLT size of W0^T g needs the backward signal's dependence on W0 not to cancel it; with every forward use of W0 before every transposed one it holds in the width limit within [1, 1 + rho] (P39, not formalised beyond its algebraic core), in any order a square W0 can cancel it; Lean proves width-limit special cases at Gaussian init",
     "update-input alignment": ("conditional modelling assumption — the muP LLN reading (recipe step 3): an aligned "
                                "update acts on its tested input with gain fan_in; Lean proves the exact rank-one "
                                "action and, under a tight nonzero alignment law, the readout exponent 1/2"),
@@ -328,7 +328,7 @@ ASSUMPTION_DISPOSITIONS = {
     "balanced_flat_spectrum": "conditional modelling assumption — a preconditioned update's singular values depend on its observed gradient",
     "built gradients are first order": "generic-operating-point assumption; structurally vanishing primitive paths are undetermined",
     "momentum numerator noncancellation": "conditional modelling assumption — filtered gradients can cancel across steps",
-    "bounded radial share": "conditional modelling assumption — the radial component depends on the current input and update",
+    "bounded radial share": "conditional modelling assumption — the radial component depends on the current input and update; at init, ordered consumers, the width limit bounds it by 1 - prod_w (1 + rho_w)^-1, Theta(1) (P39, algebraic core in Lean)",
     "input-proportional consumer update": "conditional modelling assumption — holds for SGD / Muon consumers; a column-normalised (Adam, sign, Lion) consumer violates it (tests/test_rule_findings.py section 7)",
     "bounded sinkhorn logits": "conditional modelling assumption — bounded logits are a numerical regime, not a consequence of the graph",
     "clip_as_multiplier": "conditional modelling assumption — clipping is linear only while its data-dependent factor is treated as fixed; held by `score_clip.ScoreClip.assumes`, reported with every graph using it",
@@ -724,6 +724,8 @@ RESEARCH_AREA_REASONS = {
     "StreamTransport": ("generic normalised-stream transport lemmas behind the stated hypothesis "
                         "NORMALIZED_STREAM_TRANSPORT, not a shipped rule"),
     "CLT": "Gaussian limits of network statistics (central limit theorems), not a shipped rule",
+    "TransposeBounds": ("Hilbert-space cores of the P39 transposed-use and radial-share bounds behind the stated "
+                        "random backward independence and bounded radial share, not a shipped rule"),
 }
 
 

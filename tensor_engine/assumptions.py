@@ -351,11 +351,15 @@ VANISHING_Z_DOT = Stated(
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
     "The backward product W0^T g of a random init matrix is read at its CLT size over fan-out "
-    "(claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from the backward signal g's dependence on W0 neither exceeds "
-    "the CLT term nor cancels it. It is proved (Gaussian init, width limit, differentiable nonlinearities) only for "
-    "a matrix used at most once forward and once transposed; elsewhere the operator norm bounds W0^T g above when "
-    "fan-out <= fan-in (claims.PROPAGATION_SPLIT).",
-    special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot"),
+    "(claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from g's dependence on W0 does not cancel the CLT term. In the "
+    "width limit (Gaussian init, fixed rho = fan_out / fan_in) its mean square is within [1, 1 + rho] of the CLT "
+    "size when every forward use of W0 precedes every transposed one (a forward then a backward pass at init, any "
+    "reuse): it never cancels, and can exceed the CLT term (up to rho times it) when rho > 1; in any order it is within "
+    "[(1 - rho^1/2)_+^2, (1 + rho^1/2)^2], so a square W0 reused forward on inputs built from W0^T (a training step, "
+    "a transposed use in the forward pass) can cancel it entirely (P39; Lean: the algebraic cores). A fan ratio "
+    "growing with width has only the operator-norm upper bound when fan-out <= fan-in (claims.PROPAGATION_SPLIT).",
+    special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
+                   "transpose_sandwich", "transpose_unordered"),
 )
 
 BACKWARD_ALIGNMENT = Stated(

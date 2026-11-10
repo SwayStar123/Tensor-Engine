@@ -96,6 +96,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   or check it on the user's module; the rest are irreducible with a reason. Counted per model by a tool.
   Batches #164 #167-#169 in review; general mechanisms next: attainment by dominance (task 112), dependence and
   symmetry analysis (task 113), theorems P39-P47 (gpt-6-pro).
+  P39 open: the sandwich and radial hypotheses on the limit row map (`GenX.zG`, rectangular) and a graph decision
+  of per-matrix use order; with both, random backward independence and bounded radial share discharge per use.
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.

@@ -3,6 +3,35 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — A transposed use's Z-dot term can exceed its CLT term and, out of order, cancel it
+
+P39 (reconciled): under per-matrix ordering (every forward use of W0 before every transposed one) a transposed use has
+E Z² = ρQ + ρ²P, 0 ≤ P ≤ Q, so its mean square is within [1, 1 + ρ] of the CLT size (ρ = fan_out / fan_in); in any
+order within [(1 − √ρ)₊², (1 + √ρ)²], both sharp. `RANDOM_BACKWARD_INDEPENDENCE` said the Z-dot term neither exceeds
+nor cancels the CLT term and was proved only for single use: the ordered upper end has it exceed the CLT term for ρ > 1,
+and a square W used transposed in the forward pass (a tied use) then forward, loss |h − c|²/2, cancels it to 1/2 at
+c = 2 (5/2 at c = 0). Executed (32 draws, width 512): 3.014 vs 1 + ρ = 3 at ρ = 2; 0.506 vs 1/2; 2.510 vs 5/2
+(`tests/test_transpose_bounds.py`). The statement is corrected; Lean proves the algebraic cores (`transpose_sandwich`,
+`transpose_unordered`), not the limit row map's form, so nothing is discharged.
+
+## 2026-11-10 — A norm's output gradient at init has a Theta(1) radial share, not 1 over n
+
+P39: y feeding a fixed set of matrices each used forward before transposed has radial share s ≤ 1 − Π_w (1 + ρ_w)⁻¹,
+sharp (one square consumer 1/2, two 3/4); the sum bound R/(1 + R) needs every consumer's forward directions independent
+of every consumer's transpose Gaussians. `claims.norm` said "init: ~1/n" and `rms_norm_backward_lower_init` gave
+u = W^T δ as its uncorrelated example even when δ is built from W y. Executed RMSNorm (32 draws, width 512): share 0.495
+/ 0.746 against 1/2 / 3/4 (sum bound 2/3 rejected), the norm backward keeping 0.505 / 0.254 of its bound against 1 − 1/n.
+The exponent reading stands (the gap Π_w (1 + ρ_w)⁻¹ is Θ(1) for fixed consumers); the statements are corrected and
+`radial_share_bound` proves the Hilbert-space core.
+
+## 2026-11-10 — A nonzero Z-dot coefficient does not make the limit non-Gaussian
+
+Several limit claims (`netsor_transpose_master_theorem`, `netsor_general_master_theorem`, the block, pre-norm and
+residual limits) said the limit is not jointly Gaussian when a Ż coefficient is nonzero. P39's upper-equality witness
+has Z₁ = ρ + √ρ ξ₁ with a nonzero correction and jointly Gaussian rows. Now "in general not jointly Gaussian". The
+engine does not assert P39's other refuted reading (an unregularised RMS frozen at a zero limiting denominator): its
+norm limits exclude ε = 0 with ms* = 0.
+
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 
 fdfe0a445 recorded attend's (probabilities, values) meeting across positions through one input's Gram as a dependent
