@@ -580,7 +580,8 @@ class PostSecondMoment(Wrapper):
     normalises_after_filter = True
     keeps_second_moment = True
     second_moment_sized = True
-    second_moment_bias_corrected = False    # uncorrected, as published
+    uncorrected_second_moment = True    # as published
+    nongradient_second_moment = "its V averages its inner step's squares Q(G)^2"
     centred_response = False
     weight_relative = False         # the division removes a weight-relative inner's scale
     clip_premise = None             # and renormalises a clipped step

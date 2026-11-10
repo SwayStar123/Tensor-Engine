@@ -167,13 +167,15 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
         grads = {Regime.TRAINED: r.grad}
         if r.grad_init is not None and r.grad_init != r.grad:
             grads[Regime.INIT] = r.grad_init
-        keeps_v = optimizer.transform_for(r.param, r.geometry).keeps_second_moment
+        transform = optimizer.transform_for(r.param, r.geometry)
+        keeps_v, other = transform.keeps_second_moment, transform.nongradient_second_moment
         for regime, grad in grads.items():
             stored_grad = _times(grad, alpha)
             out.append(_stored(name, Kind.GRADIENT, regime, stored_grad, batch, axes, moments))
             if keeps_v:
-                out.append(_stored(name, Kind.SECOND_MOMENT, regime, stored_grad, batch, axes, moments, power=2))
-        if keeps_v:
+                v = stored_grad if other is None else Undetermined(f"{name}: {other}; its scale is not derived")
+                out.append(_stored(name, Kind.SECOND_MOMENT, regime, v, batch, axes, moments, power=2))
+        if keeps_v and other is None:
             stated.append(INSTANTANEOUS_SQUARE)
         out.append(_stored(name, Kind.UPDATE, Regime.TRAINED, _times(r.mu, over_alpha), step, axes, schedule))
     return tuple(out), tuple(dict.fromkeys(stated))

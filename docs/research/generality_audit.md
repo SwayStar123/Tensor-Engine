@@ -67,11 +67,13 @@ Effort: S < 1 day, M days, L a week+.
 - P0.9: seeded score_clip test (`test_update_norms.py:855`); Lean L4 / L5 / LC2 / LC3; UD3; G6.
 
 ## Closed
-- **O-1a:** executed moment declarations retain v in range and compounding under every wrapper.
+- **O-1a:** executed moment declarations retain v in range and compounding under every wrapper; Grafted reads bias
+  correction from both parts; a non-gradient moment's scale is undetermined (input scale open).
 - **O-1b:** raw spheres keep the inner moving-beta bound; only resized steps suppress it.
 - **O-1c:** raw spheres retain the inner hybrid schedule.
 - **O-3:** a slow-memory Orthogonal has no lag response (undetermined lift) instead of momentum 0.95's.
-- **A2-2:** signed total-gain differences give Shampoo2 an upper bound and retain AdaMuon's lower bound.
+- **A2-2:** signed total-gain differences (entry via the optimizer's lr, so a normalised sphere's radius) give Shampoo2 an
+  upper bound, Sphere(Shampoo2 / Muon) a lower one, and retain AdaMuon's lower bound.
 - **O-7:** duplicate execution and test-only aliases removed; callers use the real APIs.
 - A2-3: fixed by the init-coherence change (`provenance.without_fixed`: a fixed-size W is one shared draw in W(Wᵀc)).
 - A2-6: a vanishing norm input gets a crossover note (`solve._eps_crossovers`). S-4: not reproduced. L-4: a work item.

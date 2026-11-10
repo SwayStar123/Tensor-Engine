@@ -19,8 +19,9 @@ from fractions import Fraction
 
 from . import primitives
 from .assumptions import GROWN_MAP_ATTAINMENT, Stated, Structure
-from .exponents import Mono
+from .exponents import ONE, Mono
 from .rules import Channel, update_gains
+from .sde import Undetermined
 from .solve import unattained_below, unattained_gradients
 
 UPPER, LOWER = "upper", "lower"     # the measured slope may fall below / rise above the exponent
@@ -110,9 +111,11 @@ def forward_reach(graph, marks) -> dict[str, tuple]:
 
 
 def rank_one_lifts(d, axis: str) -> dict[str, Fraction]:
-    """Signed differences of total update gain at rank one and the resolved rank, including entry scale. Only the rank
-    varies: a one-use step's P_eff is the declared one under both readings (a run below it is a misdeclaration to
-    catch, not a lift), so it cancels unless the readings differ in a P_eff-diluted (sign) structure, refused."""
+    """Signed differences of total update gain at rank one and the resolved rank. A step's entry per unit lr is read
+    through the optimizer's own lr (stored update - lr: `Chain.lr`'s transform entry, or a manifold's, e.g. a normalised
+    sphere's radius, whatever the rank). Only the rank varies: a one-use step's P_eff is the declared one under both
+    readings (a run below it is a misdeclaration to catch, not a lift), so it cancels unless the readings differ in a
+    P_eff-diluted (sign) structure, refused."""
     if d.row_steps is None:
         raise ValueError("rank-one first-step bounds need the derivation's executed optimizer")
     optimizer = d.row_steps[0]
@@ -122,18 +125,19 @@ def rank_one_lifts(d, axis: str) -> dict[str, Fraction]:
         if r.mu is None:
             continue
         fi, fo = r.geometry.read_fan_in, r.geometry.fan_out
-        stored = (optimizer.step_gradient(r), fi, fo)        # the same stored gradient under both readings
-        readings = [(opt.transform_for(r.param, r.geometry), opt.structure_for(r.param, r.geometry),
-                     opt.rank_for(r.param, r.geometry)) for opt in (one_optimizer, optimizer)]
-        if readings[0] == readings[1]:
-            continue
+        readings = [(opt, opt.structure_for(r.param, r.geometry), opt.rank_for(r.param, r.geometry))
+                    for opt in (one_optimizer, optimizer)]
+        if one_optimizer.transform_for(r.param, r.geometry) == optimizer.transform_for(r.param, r.geometry):
+            continue        # the same executed step (a vector's, a rank-free transform's): no lift
         if readings[0][1] != readings[1][1] and Structure.SIGN in (readings[0][1], readings[1][1]):
             raise ValueError(f"{name}: a rank-one step changes its structure to or from sign, whose action reads the "
                              "use's P_eff; its first-step lift is not derived")
 
-        def gain(transform, how, rank):
-            action = max(g.get(axis) for g in update_gains(fi, fo, how, rank=rank))
-            return transform.entry(*stored).get(axis) + action     # the weight scale of a relative step cancels
+        def gain(opt, how, rank):
+            lr = opt.lr(r, ONE)     # the gauge's multiplier and a relative step's weight scale cancel in the difference
+            if isinstance(lr, Undetermined):
+                raise ValueError(f"{name}: its lr is not derived ({lr}), so neither is its rank-one lift")
+            return max(g.get(axis) for g in update_gains(fi, fo, how, rank=rank)) - lr.get(axis)
         lift = gain(*readings[0]) - gain(*readings[1])
         if lift != 0:
             lifted[name] = lift

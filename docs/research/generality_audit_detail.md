@@ -46,7 +46,12 @@ in `tests/test_generality_audit_<area>.py`.
   independently of `second_moment_sized`. A stored EMA v <- beta2 v + (1-beta2) g^2 still has scale g^2 when an outer
   normalisation cancels its contribution to the final step size. Thus Sphere (raw or normalised) and LAMB
   retain the same second-moment range as their inner transform, under `INSTANTANEOUS_SQUARE`; normalising Q / RMS(Q)
-  changes neither the executed EMA nor its stored scale.
+  changes neither the executed EMA nor its stored scale. Review (PR #175) fixes: bias correction of retained moments
+  is its own declaration (`uncorrected_second_moment`), composed by Grafted from both parts (sizing stays the
+  norm's), so a corrected direction moment no longer refuses and an uncorrected one is no longer hidden by an Adam
+  norm. A moment of other than the raw gradient's squares (`nongradient_second_moment`: PostSecondMoment's Q(G)^2,
+  Shampoo / SOAP Gram statistics with fan aggregation) gets an `Undetermined` range row and compounding conditions,
+  not g^2. Open: derive each such moment's input scale and clock.
 - **covers**: nGPT preset (Adam on `ROW_SPHERE_RAW`), HyperP / synthesis sphere edges, LAMB.
 - **evidence**: `test_range_lists_the_executed_second_moment[sphere(adam, raw)|sphere(adam)|lamb]`.
 - **files**: `calculus.py`, `relative.py`, `precision/range.py`, `compounding.py:248`.
@@ -149,18 +154,21 @@ in `tests/test_generality_audit_<area>.py`.
 - **replacement**: one averaging law over a declared axis (keys, features, depth).
 - **files**: `primitives/base.py`, `attend.py`, `softmax.py`, `claims/`.
 ## A2-2
-- **fixed:** `rank_one_lifts` compares total gain at rank one against the resolved transform: the two transforms'
-  `entry` at the same stored gradient (a weight-relative step's weight scale cancels in the difference, so a zero init
-  needs no lr) plus `update_gains`, along the requested axis; parameters whose transform, structure and rank agree
-  under both readings are skipped. Only the rank varies: P_eff stays the declared one (a one-use run of a larger
-  declared P_eff is a misdeclaration the gate must catch, `test_update_reading_bound`), so it cancels; a reading
-  pair that changes to or from sign is refused. A flat unit-entry action gains fan_in - rank/2, but entries can
-  also depend on rank. Polar Muon's entry contributes rank/2, cancelling the action difference; Shampoo2's inverse
-  singular map instead makes the rank-one total gain smaller, hence an upper bound. AdaMuon's normalised entries keep its positive difference and lower bound; one-position Adam
-  has zero difference. Controls use rank-one derivations, not hand exponents. Removing `Stated.rank_one_lift` adds no
-  transform hook; a missing optimizer is refused. Each `Bound` names the parameters and lifts it rests on and carries
-  the resolved rank reading's premise as `stated`.
-- **files**: `bounds.py`, `assumptions.py`, `update_norms.py`, `tests/test_bounds_rank.py`, `tests/test_conformance.py`.
+- **fixed:** `rank_one_lifts` compares total gain at rank one against the resolved transform: the step's entry per unit
+  lr read through the optimizer's own lr (stored update - lr: a chain's transform entry, a normalised sphere's radius
+  whatever the rank, a raw sphere's inner entry), plus `update_gains`, along the requested axis. Only the rank varies:
+  P_eff stays the declared one (a one-use run of a larger declared P_eff is a misdeclaration the gate must catch,
+  `test_update_reading_bound`), so it cancels; a reading pair that changes to or from sign is refused. A flat
+  unit-entry action gains fan_in - rank/2, but entries can also depend on rank. Polar Muon's entry contributes
+  rank/2, cancelling the action difference; Shampoo2's inverse singular map instead makes the rank-one total gain
+  smaller, hence an upper bound. On a normalised sphere the radius fixes the entry, so the action difference stands:
+  Sphere(Shampoo2) and Sphere(Muon) get +1/2 (lower bound; executed rank-one / full-rank action ratio slope matches
+  at widths 32 / 128). The rank-one control sets its rank through `Transform.at_rank`, which moves linear-branch
+  Orthogonal to polar (as `resolved` does for a fixed counted rank). AdaMuon keeps its lower bound; one-position Adam
+  has zero difference. Controls use rank-one derivations, not hand exponents. Each `Bound` names the parameters and
+  lifts it rests on and carries the resolved rank reading's premise as `stated`.
+- **evidence**: `tests/test_bounds_rank.py` (control derivations incl. spheres and linear Muon; executed action ratio).
+- **files**: `bounds.py`, `calculus.py`, `assumptions.py`, `update_norms.py`, `tests/test_bounds_rank.py`, `tests/test_conformance.py`.
 ## F-1
 - **narrow**: `validate.py:824` module conformance backprops the output sum (rank-one head gradient; measured 1 vs 4
   under CE), the graph path uses CE (`:401`). Documented in `_ModuleRecorder.loss`; = UD10. No verdict divergence shown.

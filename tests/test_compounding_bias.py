@@ -9,6 +9,9 @@ from scipy import special
 
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import ADAM, SGD, TrainingScale, derive_for
+from tensor_engine.calculus import SHAMPOO2, Chain, Orthogonal, Sphere
+from tensor_engine.model_zoo.models import mlp
+from tensor_engine.update_norms import PostSecondMoment
 from tensor_engine.compounding import (Base, Execution, accumulation_path, constant_level, ema_step,
                                        exponents, flush_gradient, freezes, onsets, ratchet_path,
                                        residual_deviation, rise_band, rounded_mean, update_bias,
@@ -321,6 +324,15 @@ def test_exponents_on_gpt():
     sgd = exponents(derive_for(gpt(), SGD), SGD, training=TrainingScale.weak_force())["W_q0"]
     assert sgd.freeze is sgd.flush is sgd.eps is None
     assert sgd.update == q.update
+
+
+@pytest.mark.parametrize("optimizer", [Sphere(Chain(PostSecondMoment(Orthogonal()))), SHAMPOO2], ids=lambda o: o.name)
+def test_a_moment_of_other_than_the_gradient_has_no_derived_conditions(optimizer):
+    """`Transform.nongradient_second_moment`: its v is not the gradient's square on the rule's beta2."""
+    d = derive_for(mlp(biases=False), optimizer)
+    e = exponents(d, optimizer)["W_h1"]
+    reason = optimizer.transform_for(d.params["W_h1"].param, d.params["W_h1"].geometry).nongradient_second_moment
+    assert all(isinstance(x, Undetermined) and reason in x.reason for x in (e.freeze, e.flush, e.eps))
 
 
 def test_onsets_solve_their_conditions():

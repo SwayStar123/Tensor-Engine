@@ -19,6 +19,11 @@ smaller (an upper bound). AdaMuon's normalised entries retain its lower bound, a
 Comparing action alone would give Muon a false lower bound and Shampoo2 the wrong side. Controls use the engine's
 rank-one derivation, with no fitted exponents.
 
+Review (PR #175): a normalised sphere fixes the entry at its radius, so the action difference stands: Sphere(Shampoo2)
+and Sphere(Muon) are lower bounds (+1/2; executed action-ratio slope 0.50 / 0.51 at widths 32 / 128). Moments of
+other than the raw gradient (post-moment Q(G)^2, Shampoo / SOAP Grams) have no derived range scale: a 10x gradient
+leaves a post-moment's executed V unchanged where Adam's grows 100x.
+
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 
 fdfe0a445 recorded attend's (probabilities, values) meeting across positions through one input's Gram as a dependent

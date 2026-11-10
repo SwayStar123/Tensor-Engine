@@ -8,7 +8,7 @@ import torch
 
 from tensor_engine import Graph, Mono, derive, derive_for, parameterize
 from tensor_engine.assumptions import GAUSSIAN_ENTRIES
-from tensor_engine.calculus import ADAM, SGD
+from tensor_engine.calculus import ADAM, SGD, SHAMPOO2, Chain, Elementwise, Orthogonal, Sphere
 from tensor_engine.formats import BF16, E4M3, E5M2, FORMATS, FP16, FP32, MXFP8_E4M3, MXFP8_E5M2
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
 from tensor_engine.parameterization import MultiplierFree, UnitInit
@@ -16,6 +16,7 @@ from tensor_engine.precision.range import (
     EMPTY, INSTANTANEOUS_SQUARE, MEAN_LOSS, READOUT_ENTRIES, ZERO_INIT, Kind, Regime, Stored, Threshold,
     block_fractions, crossings, fixed_scale, fractions, loss_scale, stored_tensors, window)
 from tensor_engine.sde import TrainingScale, Undetermined
+from tensor_engine.update_norms import PostSecondMoment
 
 DTYPES = {"fp32": torch.float32, "bf16": torch.bfloat16, "fp16": torch.float16, "e4m3": torch.float8_e4m3fn,
           "e5m2": torch.float8_e5m2}
@@ -108,6 +109,26 @@ def test_second_moment_only_where_the_transform_keeps_one():
         Kind.ACTIVATION, Kind.BACKWARD, Kind.EFFECTIVE_WEIGHT, Kind.WEIGHT, Kind.GRADIENT, Kind.UPDATE}
     assert INSTANTANEOUS_SQUARE not in stated
     assert INSTANTANEOUS_SQUARE in stored_tensors(d, ADAM)[1]
+
+
+def test_a_moment_of_other_than_the_gradient_has_no_gradient_square_row():
+    """`Transform.nongradient_second_moment`: a post-moment's V averages its inner step's squares (executed: a 10x
+    gradient leaves it unchanged where Adam's v grows 100x), Shampoo's Gram statistics sum over a fan; neither row is
+    read as g^2."""
+    g = torch.randn(16, 16, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
+    post = PostSecondMoment(Orthogonal())
+    for transform, ratio in ((Elementwise(), 100), (post, 1)):
+        states = [{}, {}]
+        for scale, state in zip((1, 10), states):
+            transform.execute(scale * g, state, 1, (0.9, 0.95), 1e-12)
+        assert torch.allclose(states[1]["v"], ratio * states[0]["v"])
+    for optimizer in (Sphere(Chain(post)), SHAMPOO2):
+        d = derive_for(mlp(biases=False), optimizer)
+        tensors, stated = stored_tensors(d, optimizer)
+        v = by_key(tensors)[Kind.SECOND_MOMENT, "W_h1", TRAINED].rms
+        reason = optimizer.transform_for(d.params["W_h1"].param, d.params["W_h1"].geometry).nongradient_second_moment
+        assert isinstance(v, Undetermined) and reason in v.reason
+        assert INSTANTANEOUS_SQUARE not in stated
 
 
 def test_init_gradient_behind_a_normaliser_is_its_own_row():

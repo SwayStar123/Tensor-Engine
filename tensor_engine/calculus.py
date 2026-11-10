@@ -382,8 +382,8 @@ class TransformRuleData:
         return self.transform.bias_corrected
 
     @property
-    def second_moment_bias_corrected(self) -> bool:
-        return self.transform.second_moment_bias_corrected
+    def uncorrected_second_moment(self) -> bool:
+        return self.transform.uncorrected_second_moment
 
     def __str__(self):
         return str(self.transform)
@@ -412,6 +412,9 @@ def transform_rule_data(transform: "Transform", *, memory_class=None, output=Non
     )
 
 
+GRAM_STATISTICS = "its Gram statistics (G G^T, G^T G) sum gradient products over a fan"
+
+
 class Transform:
     """A gradient transform Q: one optimizer (see module docstring for what a subclass states)."""
     structure = Structure.ALIGNED
@@ -422,7 +425,7 @@ class Transform:
     uses = ()               # (ParamNorm, ...): the uses' norms a step in their max is taken in (`dual.Dual`)
     entrywise = False       # each entry's update depends on its own gradient history only (the duration rule)
     bias_corrected = False  # the executed first moment is divided by its filter's partial sum (`momentum_filter`)
-    second_moment_bias_corrected = False    # its running second moment, if any, is divided by 1 - beta^t
+    uncorrected_second_moment = False   # keeps a running second moment it does not divide by 1 - beta^t
     # a stock torch optimizer given the param group's lr, eps, betas and weight decay reproduces the step (SGD, Adam,
     # Lion: `Rule.plain_step`, codegen); not one with settings or state of its own (AdEMAMix, MARS, Muon, ...)
     plain_step = False
@@ -432,6 +435,8 @@ class Transform:
     # (`clip_binds`); None: no clip, or the step is renormalised (`UnitRMS`, normalised `Relative`, `PostSecondMoment`)
     clip_premise: Stated | None = None
     keeps_second_moment = False     # executes a running second moment, whatever sizes the final step
+    # why a running second moment it keeps averages squares of other than the raw gradient's entries (None: none does)
+    nongradient_second_moment: str | None = None
     second_moment_sized = False     # a running second moment sets the step size
     memory_class = MemoryClass.SLOW
     linear = False          # the step is a linear map of the gradient history (homogeneity degree 1 is not enough)
@@ -522,6 +527,10 @@ class Transform:
         """This transform with the settings that are read off the parameter's geometry filled in (the same unless
         it has such settings: `Orthogonal(rank="auto")`)."""
         return self
+
+    def at_rank(self, rank) -> Transform:
+        """This transform with its ``rank`` set and any setting its rules tie to the rank moved with it (`with_settings`)."""
+        return dataclasses.replace(self, rank=rank)
 
     @property
     def unresolved_rank(self) -> bool:
@@ -678,10 +687,11 @@ class Wrapper(Transform):
     executable = _inner("executable")
     entrywise = _inner("entrywise")
     bias_corrected = _inner("bias_corrected")
-    second_moment_bias_corrected = _inner("second_moment_bias_corrected")
+    uncorrected_second_moment = _inner("uncorrected_second_moment")
     normalises_after_filter = _inner("normalises_after_filter")
     weight_relative = _inner("weight_relative")
     keeps_second_moment = _inner("keeps_second_moment")
+    nongradient_second_moment = _inner("nongradient_second_moment")
     second_moment_sized = _inner("second_moment_sized")
     output = _inner("output")
     damping = _inner("damping")
@@ -1122,10 +1132,6 @@ class Elementwise(Transform):
 
     @property
     def second_moment_sized(self):
-        return self.damped
-
-    @property
-    def second_moment_bias_corrected(self):
         return self.damped
 
     @property
@@ -1942,6 +1948,11 @@ class Orthogonal(Transform):
     def variants(cls):
         return (cls(),)
 
+    def at_rank(self, rank) -> Transform:
+        # a fixed rank keeps its normalised singular values Theta(1): polar (as `resolved` reads a fixed counted rank)
+        one = _checked_rank("Orthogonal", rank) == "one"
+        return dataclasses.replace(self, rank=rank, branch="polar" if one else self.branch)
+
     def resolved(self, geometry: ParamGeometry) -> Transform:
         rank = self._read_rank(geometry)
         # a fixed counted rank keeps its normalised singular values Theta(1): polar
@@ -2112,8 +2123,8 @@ class Kronecker(Transform):
 
     spectral = True
     keeps_second_moment = True
+    nongradient_second_moment = GRAM_STATISTICS
     second_moment_sized = True
-    second_moment_bias_corrected = True
     keeps_sign = True       # each block's G times its own (lambda + eps)^-(e_left + e_right) > 0
 
     def __post_init__(self):
@@ -2305,8 +2316,8 @@ class Rotated(Transform):
     memory_class: MemoryClass = MemoryClass.SLOW
     bias_corrected = True
     keeps_second_moment = True
+    nongradient_second_moment = GRAM_STATISTICS
     second_moment_sized = True
-    second_moment_bias_corrected = True
 
     def __post_init__(self):
         try:
@@ -2531,8 +2542,12 @@ class Grafted(Transform):
         return self.norm.second_moment_sized
 
     @property
-    def second_moment_bias_corrected(self):
-        return self.norm.second_moment_bias_corrected
+    def uncorrected_second_moment(self):
+        return self.norm.uncorrected_second_moment or self.direction.uncorrected_second_moment
+
+    @property
+    def nongradient_second_moment(self):
+        return self.norm.nongradient_second_moment or self.direction.nongradient_second_moment
 
     @property
     def damping(self):
@@ -2677,7 +2692,8 @@ def executed_transforms() -> tuple[Transform, ...]:
 def with_settings(transform: Transform, **settings) -> Transform:
     """``transform`` with those of ``settings`` that are its fields (and not None) replaced, e.g. Muon's momentum or
     Shampoo's exponents passed to an optimizer by keyword; the settings also reach the transforms it wraps (fields
-    holding a transform, e.g. `UnitRMS`'s inner one). A no-op on a transform with none of the named fields."""
+    holding a transform, e.g. `UnitRMS`'s inner one); a rank goes through `Transform.at_rank`. A no-op on a transform
+    with none of the named fields."""
     fields = dataclasses.fields(transform)
     changed = {k: v for k, v in settings.items() if k in {f.name for f in fields} and v is not None}
     for f in fields:
@@ -2686,7 +2702,9 @@ def with_settings(transform: Transform, **settings) -> Transform:
             inner = with_settings(value, **settings)
             if inner != value:
                 changed[f.name] = inner
-    return dataclasses.replace(transform, **changed) if changed else transform
+    rank = changed.pop("rank", None)
+    out = dataclasses.replace(transform, **changed) if changed else transform
+    return out if rank is None else out.at_rank(rank)
 
 
 def transform_named(name: str, **settings) -> Transform:
