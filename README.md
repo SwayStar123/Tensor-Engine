@@ -525,9 +525,10 @@ verification therefore runs `build --no-cache`, which re-elaborates and kernel-c
 it is not used.
 
 Trust boundary of `lean_cache.py`: the bucket's writers (our agents) are trusted, so a forged artifact with a matching
-mapping is out of scope; machines are single-user; toolchains are elan's and immutable (any other, and a compiler replaced during a build, fails the build). Within it
-the tool never reports success for code that does not elaborate and never exposes credentials; outside it, it refuses
-loudly.
+mapping is out of scope; machines are single-user; toolchains are elan's and immutable (any other is refused before
+building, also by `--no-cache`, as is one changed in place; a compiler replaced during a build fails it with exit 4).
+Within it the tool never reports success for code that does not elaborate and never exposes credentials; outside it, it
+refuses loudly.
 
 After editing a claim, run
 `python -m tensor_engine.claims --write` to regenerate the Lean statements.

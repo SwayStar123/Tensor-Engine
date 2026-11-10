@@ -1643,7 +1643,7 @@ def test_a_toolchain_switch_clears_only_the_build_and_leaves_the_shared_lake_cac
     capsys.readouterr()
     assert lean_cache.build([], False) == 0
     assert seen == [False] and sorted(path for path in project.cache.rglob("*")) == before
-    assert "toolchain changed" in capsys.readouterr().out
+    assert "toolchain changed" in capsys.readouterr().err
     assert record(project)["toolchain"] == "nightly"
 
 
@@ -1652,7 +1652,7 @@ def test_a_build_directory_without_a_record_has_unknown_provenance_and_is_cleare
     seen = []
     project.on_build = lambda: seen.append(lean_cache.BUILD.exists())
     assert lean_cache.build([], False) == 0
-    assert seen == [False] and "no compiler record" in capsys.readouterr().out
+    assert seen == [False] and "no compiler record" in capsys.readouterr().err
     assert record(project)["toolchain"] == "fake"
 
 
@@ -1686,12 +1686,84 @@ def test_a_compiler_changed_during_the_build_exits_4_uploads_nothing_and_the_nex
         lean_cache.build([], False)
 
 
-def test_a_no_cache_build_deletes_the_record_after_guarding_it(project, store):
+def test_a_no_cache_build_keeps_the_record_it_guarded_and_the_next_build_keeps_the_fresh_tree(project, store):
     assert lean_cache.build([], False) == 0
     assert lean_cache.build([], True) == 0
-    assert not (lean_cache.FORMAL / ".lake" / "compiler.json").exists()
-    assert lean_cache.build([], False) == 0
     assert record(project)["toolchain"] == "fake"
+    lean_cache.BUILD.mkdir(parents=True, exist_ok=True)
+    seen = []
+    project.on_build = lambda: seen.append(lean_cache.BUILD.exists())
+    assert lean_cache.build([], False) == 0
+    assert seen == [True]
+
+
+def test_a_compiler_swapped_during_a_no_cache_build_exits_4(project, store, tmp_path, monkeypatch, capsys):
+    project.on_build = lambda: compiler(tmp_path, monkeypatch, b"replaced mid-build")
+    assert lean_cache.build([], True) == 4
+    assert "changed during the build" in capsys.readouterr().err
+
+
+def test_a_no_cache_build_refuses_a_toolchain_changed_in_place(project, store, tmp_path, monkeypatch):
+    assert lean_cache.build([], False) == 0
+    project.calls.clear()
+    compiler(tmp_path, monkeypatch, b"the same toolchain name, other binaries")
+    with pytest.raises(SystemExit, match="immutable"):
+        lean_cache.build([], True)
+    assert not any(args[0] == "build" for args, _ in project.calls)
+
+
+def test_a_compiler_that_cannot_be_re_identified_after_the_build_exits_4_with_its_own_message(
+        project, store, monkeypatch, capsys):
+    def vanish():
+        monkeypatch.setattr(lean_identity, "compiler_files", lambda formal: (_ for _ in ()).throw(ValueError("gone")))
+    project.on_build = vanish
+    assert lean_cache.build([], False) == 4
+    err = capsys.readouterr().err
+    assert "could not re-identify the Lean compiler after the build" in err and "changed during" not in err
+    assert store.puts == []
+
+
+@pytest.mark.parametrize("scenario", ["switch", "unrecorded"])
+def test_guard_without_clearing_refuses_where_a_build_would_delete_and_deletes_nothing(
+        project, tmp_path, monkeypatch, scenario):
+    if scenario == "switch":
+        compiler(tmp_path, monkeypatch, b"lean", "nightly")
+    else:
+        (lean_cache.BUILD.parent / "compiler.json").unlink()
+    before = sorted(lean_cache.BUILD.rglob("*"))
+    with pytest.raises(SystemExit, match="python tools/lean_cache.py build"):
+        lean_cache.guard_toolchain(clear=False)
+    assert sorted(lean_cache.BUILD.rglob("*")) == before
+
+
+def test_guard_without_clearing_records_a_build_that_needs_no_clearing(project):
+    (lean_cache.BUILD.parent / "compiler.json").unlink()
+    lean_cache.BUILD.rename(lean_cache.BUILD.with_name("moved"))
+    assert lean_cache.guard_toolchain(clear=False)[1] == "fake" and record(project)["toolchain"] == "fake"
+
+
+def test_an_unidentifiable_compiler_refusal_names_the_cause_and_a_missing_lake_is_a_refusal(project, monkeypatch):
+    def failing(formal):
+        raise subprocess.CalledProcessError(1, ["lake"], stderr="warning\nerror: no toolchain installed\n")
+
+    monkeypatch.setattr(lean_identity, "compiler_files", failing)
+    with pytest.raises(SystemExit, match="no toolchain installed"):
+        lean_cache.guard_toolchain()
+
+    def missing(formal):
+        raise FileNotFoundError("`lake` is not on PATH")
+
+    monkeypatch.setattr(lean_identity, "compiler_files", missing)
+    with pytest.raises(SystemExit, match="`lake` is not on PATH"):
+        lean_cache.guard_toolchain()
+
+
+def test_a_gc_repair_with_nothing_lost_puts_nothing(project, store, tmp_path):
+    uploaded(store, tmp_path)
+    key, art = module_key("Fake.A"), f"{lean_cache.scope()}/{h('a1')}.art"
+    store.calls.clear()
+    assert lean_cache.drop_missing(store, key, {art})[1] == set()
+    assert not [call for call in store.calls if call[0] == "put_if"]
 
 
 @pytest.mark.parametrize("no_cache", [False, True])
