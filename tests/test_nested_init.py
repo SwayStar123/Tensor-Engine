@@ -176,3 +176,15 @@ def test_arms_draw_every_random_parameter_as_a_leading_block_across_widths(arm):
         block = q.detach()[tuple(slice(0, s) for s in p.shape)]
         scale = (p.detach().flatten() @ block.flatten()) / block.flatten().pow(2).sum()      # p = scale * block
         torch.testing.assert_close(p.detach(), scale * block, rtol=1e-4, atol=1e-7)
+
+
+def test_concurrent_fills_are_the_serial_fills():
+    """Fills in parallel threads draw exactly their serial values: no thread re-keys another's tile generator."""
+    from concurrent.futures import ThreadPoolExecutor
+    seeds = range(4)
+    serial = [nested_init.nested_normal_(torch.empty(128, 128, dtype=torch.float64), 1.0, s, "w") for s in seeds]
+    for _ in range(3):
+        with ThreadPoolExecutor(4) as pool:
+            parallel = list(pool.map(
+                lambda s: nested_init.nested_normal_(torch.empty(128, 128, dtype=torch.float64), 1.0, s, "w"), seeds))
+        assert all(torch.equal(a, b) for a, b in zip(serial, parallel))

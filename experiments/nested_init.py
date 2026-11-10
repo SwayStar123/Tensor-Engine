@@ -3,6 +3,7 @@ seed-and-name-keyed master array of iid draws, at the independent draw's exact m
 as far as the storage layout's leading blocks are the same features (not for product or interleaved width dims);
 "rescaled" plan entries keep the module's own draw."""
 import hashlib
+import threading
 
 import numpy as np
 import torch
@@ -11,16 +12,21 @@ from experiments.release import arms
 from tensor_engine.frontend import original_parameter_name
 
 TILE = 64       # entries per seeded block, along the last dimension
-_BITS = np.random.Philox(key=0)    # re-keyed per tile: each `Philox(key=...)` gathers OS entropy it never uses
-_FRESH = _BITS.state    # a new Philox's counter, buffer and flags
+_FRESH = np.random.Philox(key=0).state    # a new Philox's counter, buffer and flags
+# one Philox per thread, re-keyed per tile: `Philox(key=...)` gathers OS entropy it never uses
+_LOCAL = threading.local()
 
 
 def _tile_draw(seed: int, key: str, tile: tuple[int, ...], draw):
     """``draw((TILE,), rng)`` on a counter-based generator keyed by the full 128-bit digest of (seed, key, tile), as
-    `Philox(key=digest)` (little endian). Every call re-keys one shared Philox, so the generator never leaves the call."""
+    `Philox(key=digest)` (little endian). Every call re-keys this thread's Philox, so the generator never leaves the
+    call."""
+    if not hasattr(_LOCAL, "bits"):
+        _LOCAL.bits = np.random.Philox(key=0)
     digest = hashlib.blake2b(repr((int(seed), key, tile)).encode(), digest_size=16).digest()
-    _BITS.state = {**_FRESH, "state": {"counter": _FRESH["state"]["counter"], "key": np.frombuffer(digest, "<u8")}}
-    return draw((TILE,), np.random.Generator(_BITS))
+    key_state = {"counter": _FRESH["state"]["counter"], "key": np.frombuffer(digest, "<u8")}
+    _LOCAL.bits.state = {**_FRESH, "state": key_state}
+    return draw((TILE,), np.random.Generator(_LOCAL.bits))
 
 
 def _nested(p, draw, seed: int, key: str):
