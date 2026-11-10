@@ -41,22 +41,24 @@ class Exposure:
             raise ValueError("exposure constant must be positive")
 
 
-def parameter_exposures(graph: Graph, stepped: Iterable[str]) -> dict[str, Exposure]:
-    """Per-parameter data factors read by batch/duration clocks from routed supports, for the ``stepped`` parameters
-    (an unstepped one has no clock to read them)."""
-    if unknown := sorted(set(stepped) - set(graph.params)):
-        raise ValueError(f"exposures asked for names that are not parameters of the graph: {unknown}")
-    uses: dict[str, list[tuple[str, Exposure]]] = {name: [] for name in stepped}
+def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure]:
+    """Per-parameter data factors read by batch/duration clocks from routed supports, over the parameter ``uses`` (op
+    output names) their gradients come from (`Derivation.trained_uses`): a use no gradient reaches sees no data."""
+    uses = frozenset(uses)
+    params = {op.output.name: op.param.name for op in graph.ops if op.param is not None}
+    if unknown := sorted(uses - params.keys()):
+        raise ValueError(f"exposures asked for names that are not parameter uses of the graph: {unknown}")
+    found: dict[str, list[tuple[str, Exposure]]] = {}
     for op in graph.ops:
-        if op.param is None or op.param.name not in uses or op.attrs.get("parameter_detached"):
+        if op.output.name not in uses or op.attrs.get("parameter_detached"):
             continue
         over = op.attrs.get("support_over")
         exposure = Exposure()
         if over is not None:
             exposure = Exposure(op.attrs["exposure_scale"], op.attrs["exposure_constant"])
-        uses[op.param.name].append((op.output.name, exposure))
+        found.setdefault(op.param.name, []).append((op.output.name, exposure))
     result = {}
-    for name, entries in uses.items():
+    for name, entries in found.items():
         distinct = {exposure for _, exposure in entries}
         if len(distinct) > 1:
             details = ", ".join(f"{op}={exposure}" for op, exposure in entries)
@@ -73,7 +75,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
     if IN_BATCH_SCORES in d.stated:
         raise ValueError("batch and duration rules are not derived, even at the identity TrainingScale (its "
                          f"schedules would read the step as independent examples): {IN_BATCH_SCORES.statement}")
-    exposures = parameter_exposures(d.graph, d.stepped)
+    exposures = parameter_exposures(d.graph, d.trained_uses)
     coupled = (BATCH_COUPLED_STATISTICS,) if BATCH_COUPLED_STATISTICS in d.stated else ()
     result = {}
     for name, r in d.params.items():

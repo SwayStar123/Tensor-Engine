@@ -391,6 +391,13 @@ class Derivation(DesiderataReport):
         """The parameters with a step (mu is not None): neither frozen nor unstepped."""
         return frozenset(name for name, r in self.params.items() if r.mu is not None)
 
+    @property
+    def trained_uses(self) -> frozenset[str]:
+        """The output names of the stepped parameters' uses that a gradient reaches (the uses their steps are built from)."""
+        stepped = self.stepped
+        return frozenset(op.output.name for op in self.graph.ops if op.param is not None
+                         and op.param.name in stepped and self.grad.get(op.output.name) is not None)
+
     def unsound_along(self, rates: dict[str, Fraction]) -> dict[tuple[str, str], tuple[Violation, ...]]:
         """`unsound` on the ray ``rates`` (`Mono.at`): only the violations failing there."""
         along = {key: tuple(v for v in rests if v.excess.at(rates) > 0) for key, rests in self.unsound.items()}
