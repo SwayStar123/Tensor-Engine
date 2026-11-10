@@ -5,9 +5,8 @@ through that layer's own weight transpose, and what the engine does with its siz
 (`rules.propagation_gain`, claims.PROPAGATION_SPLIT) and the solver's fixed point (`solve._derived_propagation`).
 `tests/test_propagation_prereg.py` compares the derived reading with the engine's pre-registered predictions.
 """
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from types import SimpleNamespace
 
 import pytest
 
@@ -246,13 +245,23 @@ def test_damped_move_between_shares():
     assert damp_propagation(a, a, F(1, 2)) == a
 
 
+@dataclass
+class _Solved:
+    """A fake solver step's result: the assumptions it was solved with."""
+    assumptions: Assumptions
+    issues: list = field(default_factory=list)
+    settled: bool = True
+    final: bool = False
+    capped_shares: dict = field(default_factory=dict)
+
+
 def _step(maps):
-    """A fake solver step: the result carries the assumptions it was solved with."""
+    """A fake solver step."""
     calls = []
 
     def step(a):
         calls.append(a.propagation)
-        return SimpleNamespace(assumptions=a, issues=[], settled=True, capped_shares={})
+        return _Solved(a)
     return step, calls
 
 
@@ -334,6 +343,36 @@ def test_shares_that_never_settle_are_read_as_the_whole_change_built(monkeypatch
     result = solve._derived_propagation(Assumptions(), step)
     assert result.assumptions.propagation == Propagation()
     assert any("did not settle" in i for i in result.issues)
+
+
+def test_a_restarted_iteration_evaluates_each_exact_shares_once_and_the_fallback_reuses_the_default_result(monkeypatch):
+    """The cheap step settles at the default shares; the final step never settles (its implied share drifts by n^-1/7
+    each time), so it is iterated from the cheap fixed point and again from the start, then read at the default shares.
+    The two runs walk the same shares and the fallback is the default shares' result: each is evaluated once, and the
+    fallback carries no note `implied` appended to that result."""
+    drift = [Propagation()]
+
+    def implied(d):
+        if not d.final:
+            return Propagation()
+        d.issues.append("a note implied() adds")
+        level = drift.index(d.assumptions.propagation)
+        if level + 1 == len(drift):
+            drift.append(Propagation((("u", W * F(-(level + 1), 7)),)))
+        return drift[level + 1]
+    monkeypatch.setattr(solve, "derive_propagation", implied)
+    step, _ = _step(None)
+    calls = []
+
+    def final(a):
+        calls.append(a.propagation)
+        return _Solved(a, final=True)
+    result = solve._derived_propagation(Assumptions(), step, final=final)
+    assert len(calls) == len(set(calls)) == solve.MAX_FIXED_POINT_ITERATIONS and calls[0] == Propagation()
+    assert result.issues == [
+        f"{solve.UNSETTLED_SHARES}did not settle ({drift[solve.MAX_FIXED_POINT_ITERATIONS]}): "
+        "read as the whole change built (the operator-norm bound)"]
+    assert result.assumptions.propagation == Propagation()
 
 
 def test_derive_propagation_lists_only_non_default_shares():

@@ -22,11 +22,11 @@ A slope and its standard error come from the seeds (`fit`); finite sizes bias sl
 """
 from __future__ import annotations
 
-import itertools
 import math
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from fractions import Fraction
+from functools import cache
 from typing import Callable, Mapping, NamedTuple, Sequence
 
 import numpy as np
@@ -48,7 +48,8 @@ from .solve import Derivation, derive_for, evaluate_resolved
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
-from .frontend import _MULTIPLIERS, _symbolic_trace, child_path, set_multiplier_values, stack_member, stack_stream
+from .frontend import (_MULTIPLIERS, _symbolic_trace, child_path, set_multiplier_values, stack_member,
+                        stack_stream)
 from .fused_reference import REFERENCES
 
 
@@ -120,6 +121,18 @@ SMALL_SIZES = 0.25
 # 1 - POWER per test) or a check failing as underpowered. A deviation's "seen" is a powered point estimate beyond the
 # allowance (`stale`), not a test at this rate.
 ERROR_RATE = 0.05
+
+
+@cache
+def t_ppf(q: float, df: int) -> float:
+    """Student t's ``q`` quantile at ``df`` degrees of freedom, cached: the gates ask a few of them many times."""
+    return float(stats.t.ppf(q, df))
+
+
+@cache
+def t_isf(q: float, df: int) -> float:
+    """Student t's upper ``q`` quantile, cached as `t_ppf`."""
+    return float(stats.t.isf(q, df))
 
 
 @dataclass(frozen=True)
@@ -198,18 +211,32 @@ class Check:
         n = seeds or self.seeds
         if n < 2:
             raise ValueError(f"{self.quantity} {self.name}: fewer than two seeds give no standard error, so no gate")
-        k = float(stats.t.ppf(1 - level / (1 if self.side else 2), n - 1))
-        return k * self.se * math.sqrt(self.seeds / n)
+        return t_ppf(self._quantile(level), n - 1) * self.se * math.sqrt(self.seeds / n)
+
+    def _quantile(self, level: float) -> float:
+        return 1 - level / (1 if self.side else 2)
 
     def seeds_needed(self, allowance: float, level: float) -> int | None:
         """None if k se is within ``allowance`` (powered), else the seeds the power rule needs at this spread."""
         if not math.isfinite(self.se):
             raise ValueError(f"{self.quantity} {self.name}: no finite standard error, so no seed count")
-        if allowance <= 0:
+        if not allowance > 0:
             raise ValueError(f"{self.quantity} {self.name}: allowance {allowance}: no seed count brings k se within it")
         if self.margin(level) <= allowance:
             return None
-        return next(n for n in itertools.count(self.seeds + 1) if self.margin(level, n) <= allowance)
+        # t > z at any finite df, so every n up to (z se / allowance)^2 S misses: the scan starts there (less 1e-9 for
+        # the float bound's rounding)
+        bound = stats.norm.ppf(self._quantile(level)) * self.se / allowance
+        if bound > math.sqrt(2 ** 53 / self.seeds):     # before squaring: a tiny allowance overflows the square
+            raise ValueError(f"{self.quantity} {self.name}: allowance {allowance} needs more than 2^53 seeds")
+        start = max(self.seeds + 1, math.floor(bound ** 2 * self.seeds * (1 - 1e-9)))
+        while True:    # `margin` at each n from start up, a block of at most `SCAN_BLOCK` counts at a time
+            n = np.arange(start, start + min(start, SCAN_BLOCK))
+            hits = np.flatnonzero(stats.t.ppf(self._quantile(level), n - 1) * self.se * np.sqrt(self.seeds / n)
+                                  <= allowance)
+            if hits.size:
+                return int(n[hits[0]])
+            start = int(n[-1]) + 1
 
     def failure(self, allowance: float, level: float) -> str | None:
         """Why the check fails at a finite-size ``allowance`` plus its margin (`margin`) on a closed side; None if it
@@ -335,6 +362,7 @@ class ConformanceCase:
 # estimate from S seeds has relative sd sqrt(2 / (S - 1)) (0.43 at 12); a 95% chi-square upper bound on it,
 # (S - 1) / chi2_0.05(S - 1), would be 2.4x at 12 seeds (1.46x at 48). A run left underpowered still fails (`off`).
 POWER_MARGIN = 1.25
+SCAN_BLOCK = 1 << 16    # `Check.seeds_needed`'s counts per vectorised step (memory, not the result)
 
 
 def powered_seeds(needed: int) -> int:
@@ -1336,7 +1364,7 @@ def _model_and_inputs(graph, optimizer, base: dict, ratios: Mapping, *, batch: i
     """The shipped model (`GraphModel`, float64) at one shape, seeded, and a random batch from ``data``'s laws."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
-    torch.default_generator.manual_seed(int(seed))
+    torch.default_generator.manual_seed(int(seed))     # see `measure_signals_batched`
     model = GraphModel(graph, d, parameterize(d, optimizer), shape, init_law=init_law).double()
     return model, _draw_inputs(model, batch, seq, data)
 
@@ -1401,7 +1429,7 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape(base, _ratios_of(ratios), base_depth or {}))
     drawn = []
     for seed in seeds:                              # `_backward_pass`'s draws, in its order
-        torch.default_generator.manual_seed(int(seed))   # `torch.manual_seed` also queues a stack per absent device
+        torch.default_generator.manual_seed(int(seed))    # the CPU's alone: a caller's CUDA draws stay as they are
         params = model.initial_params()
         inputs = _draw_inputs(model, batch, seq, data)
         drawn.append((params, inputs, _draw_targets(data, batch, seq, logits.shape[-1])))

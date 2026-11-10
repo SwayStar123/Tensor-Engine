@@ -19,6 +19,7 @@ from tensor_engine.assumptions import previous_solve_fixed_point
 from tensor_engine.calculus import SGD
 from tensor_engine.exponents import Affine, Envelope, Var
 from tensor_engine.graph import Param
+from tensor_engine import lp as lp_module
 from tensor_engine.lp import (Polyhedron, adjusted, combination, dot, exact_dual, farkas_support, rational, satisfies,
                               violated)
 from tensor_engine.model_zoo.models import (deep_transformer, hdit_graph, hourglass, mlp, mlp_with_positions,
@@ -1035,8 +1036,8 @@ def test_a_polyhedron_built_from_the_row_forms_floats_is_the_one_built_from_its_
         forms = solve._row_forms(exprs, index, {"width": F(1)})
         rows = [(exact, bound) for exact, bound, *_ in forms]
         built, given = Polyhedron(rows, 6), Polyhedron(rows, 6, [(floats, bound) for _, _, floats, bound in forms])
-        for name in ("data", "indices", "indptr"):
-            assert np.array_equal(getattr(built._matrix, name), getattr(given._matrix, name))
+        for mine, theirs in zip(built._colwise, given._colwise, strict=True):
+            assert np.array_equal(mine, theirs) and mine.dtype == theirs.dtype
         assert np.array_equal(built._upper, given._upper) and built._upper.dtype == given._upper.dtype
         objective = {i: float(rng.randint(-2, 2)) for i in range(6)}
         fixed = {i: F(rng.randint(-2, 2)) for i in rng.sample(range(6), rng.randint(0, 2))}
@@ -1044,6 +1045,72 @@ def test_a_polyhedron_built_from_the_row_forms_floats_is_the_one_built_from_its_
         assert (first.status, first.value) == (second.status, second.value)
         for name in ("x", "dual"):
             assert np.array_equal(getattr(first, name), getattr(second, name))
+
+
+def test_colwise_is_scipys_csc_of_the_same_rows():
+    """`lp._colwise` equals `csr_matrix(...).tocsc()` of the rows (indptr, indices, data, dtypes), with explicit zeros,
+    empty rows and empty columns."""
+    from tensor_engine.lp import _colwise
+
+    rng = random.Random(5)
+    for _ in range(200):
+        n = rng.randint(0, 7)
+        forms = [{i: rng.choice([0.0, -0.0, 1.5, -2.0, 1 / 3, 1e-9]) for i in rng.sample(range(n), rng.randint(0, n))}
+                 for _ in range(rng.randint(0, 8))]
+        rows = [i for r, form in enumerate(forms) for i in [r] * len(form)]
+        cols = [i for form in forms for i in form]
+        data = [c for form in forms for c in form.values()]
+        expected = sparse.csr_matrix((data, (rows, cols)), shape=(len(forms), n)).tocsc()
+        for mine, theirs in zip(_colwise(forms, n), (expected.indptr, expected.indices, expected.data), strict=True):
+            assert np.array_equal(mine, theirs) and mine.dtype == theirs.dtype
+
+
+def test_farkas_arrays_are_scipys_coo_to_csc():
+    """`farkas_support` hands HiGHS the values scipy's COO to CSC (duplicates summed) gives for the same system (HiGHS
+    returns lists, so dtypes are not observable)."""
+    passed = []
+
+    class Spy:
+        def __init__(self, model):
+            self.model = model
+
+        def passModel(self, lp):
+            passed.append(lp)
+            self.model.passModel(lp)
+
+        def __getattr__(self, name):
+            return getattr(self.model, name)
+
+    rng = random.Random(6)
+    original = lp_module._one_shot
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(lp_module, "_one_shot", lambda: Spy(original()))
+        for _ in range(40):
+            n = rng.randint(1, 6)
+            fixed = {i: F(rng.randint(-2, 2), rng.choice([1, 3])) for i in rng.sample(range(n), rng.randint(0, n - 1))}
+            rows = [({i: F(rng.choice([0, 1, -1, 2, 5]), rng.choice([1, 2, 7])) for i in rng.sample(range(n), rng.randint(0, n))},
+                     F(rng.randint(-3, 3), rng.choice([1, 4]))) for _ in range(rng.randint(1, 8))]
+            farkas_support(rows, n, fixed, [0.0] * len(rows))
+            free = {i: k for k, i in enumerate(i for i in range(n) if i not in fixed)}
+            data, at, columns = [], [], []
+            for r, row in enumerate(rows):
+                for i, c in row[0].items():
+                    if i in free:
+                        data.append(float(c))
+                        at.append(free[i])
+                        columns.append(r)
+                rest = adjusted(row, fixed)
+                if rest:
+                    data.append(float(rest))
+                    at.append(len(free))
+                    columns.append(r)
+            expected = sparse.coo_matrix((data, (at, columns)), shape=(len(free) + 1, len(rows))).tocsc()
+            expected.sum_duplicates()
+            matrix = passed[-1].a_matrix_
+            for mine, theirs in zip((matrix.start_, matrix.index_, matrix.value_),
+                                    (expected.indptr, expected.indices, expected.data), strict=True):
+                assert list(mine) == theirs.tolist()
+    assert len(passed) == 40
 
 
 def test_rational_cache_equals_a_fresh_rationalisation_for_every_float():
@@ -1239,3 +1306,13 @@ def test_capped_proof_search_is_counted(monkeypatch):
     assert ({name: (r.sigma, r.mu) for name, r in capped.params.items()}
             == {name: (r.sigma, r.mu) for name, r in full.params.items()})
     assert capped.factors == full.factors
+
+
+def test_a_polyhedron_is_its_rows_at_construction_whatever_its_inputs_become():
+    """The float forms are copied when the polyhedron is built: a caller changing them afterwards changes neither a
+    plain maximisation nor one with extra rows (which rebuilds the model from the forms)."""
+    floats = [({0: 1.0}, 1.0)]
+    polyhedron = Polyhedron([({0: F(1)}, F(1))], 1, floats)
+    floats[0][0][0] = -1.0
+    tautology = ({}, F(0))
+    assert polyhedron.maximize({0: 1.0}).value == polyhedron.maximize({0: 1.0}, extra=[tautology]).value == 1

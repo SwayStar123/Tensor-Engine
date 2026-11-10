@@ -35,6 +35,17 @@ read was unsafe at n = g).
 Also `tied_roundtrip`'s R (reads W^T c, c fixed-size): init n^-1/2 -> 1, every limit row agreeing under SGD and Adam
 (without the cut V1's step-1 gradient disagrees;
 `test_a_reader_of_a_transpose_onto_a_fixed_size_code_takes_the_clt_init`).
+## 2026-11-10 — Structure alone certifies no refutation of boundary avoidance
+
+#177 tried to state boundary avoidance refuted on a vanishing-margin ray with N - k >= 2, no selection bias and the
+route its ranking's only mover. Two Codex reviews found graphs meeting every guard whose cutoff stays uncontested: an
+auxiliary loss on the scores (gap >= 4.7 eta), fixed member values on sigmoid scores (gap >= eta/4 for every initial
+selection), a `feature_softmax` denominator (the selection flips after one step), and a loss on the pre-bias logits
+behind a trained bias. So boundary avoidance stays stated on every route, with task 95's tie (slopes -0.46 / -0.50 vs
+-1/2) as evidence on p25's model only; `tests/test_routing.py` executes each counterexample. Also p25's items:
+ROUTE_MARGIN's beta = 1 is an init reading; RESONANT_BASE_CONSTANTS states lr lambda = 1, G4A's resonant contrast and
+the stream collapse (not refused). The exact-copy ranking refusal is `Onset.copied` (#150).
+
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 
 fdfe0a445 recorded attend's (probabilities, values) meeting across positions through one input's Gram as a dependent

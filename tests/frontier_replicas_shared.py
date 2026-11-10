@@ -57,7 +57,7 @@ from experiments.models.frontier import REDUCED, REPLICAS
 from tests.cached import copied
 from tests.propagation_cases import read_snapshot
 from tests.propagation_prereg_shared import CAPPED_ISSUE, CAPPED_USES, DERIVED, FRONTIER_KEYS
-from tests.test_mhc_depth import behind_sinkhorns, mixing_logits, upper_gradients
+from tests.test_mhc_depth import behind_sinkhorns, mhc_projections, mixing_logits, upper_gradients
 
 
 def registry(tier):
@@ -260,22 +260,6 @@ def known_issues(graph, model, optimizer):
 def sinkhorn_reads(graph):
     """`SINKHORN_READS` of a replica, generated from its graph: (op, the mixing bias it reads) per Sinkhorn."""
     return [(op.output.name, op.inputs[0].name) for op in graph.ops if op.kind == "sinkhorn"]
-
-
-def mhc_projections(graph):
-    """`MHC_PROJECTIONS` of a replica, generated from its graph: per Sinkhorn, the linear its logits are sliced from."""
-    found = []
-    for sinkhorn in (op for op in graph.ops if op.kind == "sinkhorn"):
-        pending = [sinkhorn.inputs[0]]
-        while pending:
-            op = pending.pop(0).producer
-            if op is None:
-                continue
-            if op.kind == "linear" and op.param is not None:
-                found.append(op.param.name)
-                break
-            pending += op.inputs
-    return found
 
 
 def define_tests(namespace):

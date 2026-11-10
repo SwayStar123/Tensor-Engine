@@ -701,15 +701,20 @@ def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
             derivation.evaluated_factors, optimizer, reading)
     key = (*map(id, read), damping)
     if key not in derivation.orders_memo:
-        with provenance.scoped(provenance.zero_set(derivation)):
+        with rule_memo.scope(), provenance.scoped(provenance.zero_set(derivation)):
             derivation.orders_memo[key] = read, _orders(derivation, optimizer, damping, reading)
     return derivation.orders_memo[key][1]
 
 
 def _orders(derivation, optimizer, damping: bool, reading) -> Orders:
-    out = _recurrence(derivation, optimizer, damping, reading, aligned=True)
+    # both recurrences start from one reading and steady state (`rule_memo.once`: the second replays its logs)
+    read = (derivation.graph, rule_memo.token(derivation.assumptions), derivation.scales, derivation.forward,
+            derivation.evaluated_factors, reading, optimizer)
+    def start():
+        return rule_memo.once(("orders start", *map(id, read)), read, lambda: _start(derivation, optimizer, reading))
+    out = _recurrence(derivation, optimizer, damping, start, aligned=True)
     try:
-        unaligned = _recurrence(derivation, optimizer, damping, reading, aligned=False)
+        unaligned = _recurrence(derivation, optimizer, damping, start, aligned=False)
     except (InvalidState, NoLimit, ScaleTooComplex):     # no order to compare with: every order rests on the alignment
         unaligned = None
     inputs = {t for t, tensor in derivation.graph.tensors.items() if tensor.producer is None}   # gradients unused
@@ -723,27 +728,40 @@ def _orders(derivation, optimizer, damping: bool, reading) -> Orders:
     return out
 
 
-def _recurrence(derivation, optimizer, damping: bool, reading, aligned: bool) -> Orders:
-    """`orders`' recurrence; ``aligned`` false: every step's gradients and changes at the init-scale coherence (the
-    alignment training builds never built)."""
-    graph = derivation.graph
-    geometry = param_geometry(graph)
-    trained = [p for p, r in derivation.params.items() if r.mu is not None]      # not frozen or untrained
-    zero = zero_init_params(derivation)
-    dormant = zero - set(trained)       # frozen zero-init: zero for good, never read at its stand-in growth
-    on = onset(graph, zero, strict=False)
+def _start(derivation, optimizer, reading) -> tuple:
+    """(the assumptions the steps are read under, their unsettled-share statements, the training state's change, tensor
+    gradient and parameter gradient, the init-scale parameter gradient or None): what `_recurrence` starts from."""
     scales, a = derivation.scales, derivation.assumptions
     unsettled = ()
     if reading is None:
         read = a
     else:
-        evaluated = evaluate_with_shares(graph, scales, replace(reading, propagation=None),
+        evaluated = evaluate_with_shares(derivation.graph, scales, replace(reading, propagation=None),
                                          derivation.evaluated_factors)
         if not evaluated.settled:       # no orders are read off an unsettled evaluation (`solve.Unsettled`)
             raise Unsettled(evaluated.unsettled)
         read = evaluated.assumptions
         unsettled = tuple(Stated("unsettled built shares", issue) for issue in evaluated.issues
                           if issue.startswith(UNSETTLED_SHARES))
+    training = state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING))
+    # the init-scale reading (`ParamResult.grad_init`: a state at no one time) sizes only steps growing with gradients
+    geometry = param_geometry(derivation.graph)
+    peak = any(optimizer.sized_by_peak(r.param, geometry[p]) for p, r in derivation.params.items() if r.mu is not None)
+    at_init = state(derivation, scales, replace(a, gradient_scale=GradientScale.INIT))[2] if peak else None
+    return read, unsettled, *training, at_init
+
+
+def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple], aligned: bool) -> Orders:
+    """`orders`' recurrence from ``start()`` (`_start`); ``aligned`` false: every step's gradients and changes at the
+    init-scale coherence (the alignment training builds never built)."""
+    graph = derivation.graph
+    geometry = param_geometry(graph)
+    trained = [p for p, r in derivation.params.items() if r.mu is not None]      # not frozen or untrained
+    zero = zero_init_params(derivation)
+    dormant = zero - set(trained)       # frozen zero-init: zero for good, never read at its stand-in growth
+    on = onset(graph, zero, strict=False)
+    scales = derivation.scales
+    read, unsettled, change, tensor_grad, training, at_init = start()
     prop = read.propagation or Propagation()
 
     def built_by(k: int, scale: GradientScale):
@@ -751,10 +769,6 @@ def _recurrence(derivation, optimizer, damping: bool, reading, aligned: bool) ->
         dead = [(t, None) for t, j in on.grad.items() if j is None or j > k]
         return replace(read, gradient_scale=scale, propagation=Propagation((*prop.shares, *dead), prop.default))
 
-    change, tensor_grad, training = state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING))
-    # the init-scale reading (`ParamResult.grad_init`: a state at no one time) sizes only steps growing with gradients
-    peak = any(optimizer.sized_by_peak(graph.params[p], geometry[p]) for p in trained)
-    at_init = state(derivation, scales, replace(a, gradient_scale=GradientScale.INIT))[2] if peak else None
     steady = {"grad": {p: training[p] for p in trained}, "update": {p: scales[p].mu for p in trained},
               "tensor_grad": tensor_grad, "delta": change}
     out = Orders([], [], [], [], steady, (TRANSIENT_PROPAGATION, *unsettled))

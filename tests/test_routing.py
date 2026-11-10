@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import io
+import itertools
 import math
 from dataclasses import replace
 from fractions import Fraction
@@ -258,7 +259,7 @@ def test_a_reference_k_of_one_leaves_the_router_untrained_where_k_does_not_grow(
     axis from reference 1 derives with the issue that the reference cannot tune the router."""
     block = moe_block()
     assert not untrained(block) and not untrained(block.along({"experts": F_(1)}))
-    assert derive_for(block, ADAM).params["W_router"].mu is not None
+    assert _moe_derived("sigmoid")[0].params["W_router"].mu is not None
     one = _rebased(block, {"experts": 1, "topk": 1})
     assert untrained(one.along({"experts": F_(1)})) == {"W_router"} and not untrained(one)
     with pytest.raises(DerivationError, match="where only experts grows"):
@@ -958,8 +959,8 @@ def test_moe_block_derives_and_states_its_assumptions(opt):
     d, _ = _moe_derived("sqrt_softplus", opt)
     names = {s.name for s in d.stated}
     assert {"spread routing weights", "uncorrelated selected members", "route margin", "route crossing",
-            "expert contrast", "router's own maximality", "boundary avoidance", "balanced exposure",
-            "aligned members"} <= names
+            "expert contrast", "router's own maximality", "boundary avoidance", "resonant base constants",
+            "balanced exposure", "aligned members"} <= names
 
 
 @pytest.mark.parametrize("every", [False, True], ids=["k<N", "k=N"])
@@ -1014,7 +1015,7 @@ def test_the_flip_term_is_an_upper_bound_beside_an_attained_held_part():
     leaves them uncited."""
     held = derive_for(moe_block(), ADAM, Assumptions(held_selection=True)).attained_delta["routed"]
     assert held is not None
-    assert derive_for(moe_block(), ADAM).attained_delta["routed"] == held
+    assert _moe_derived("sigmoid")[0].attained_delta["routed"] == held
     d, sets = nondegeneracy.witnesses(lambda: derive_for(moe_block(), ADAM, Assumptions(route_margin_exponent=2)))
     assert d.attained_delta["routed"] == held
     flips = [r for s in sets for r in s.rows if any(key.source == ROUTE_FLIP.name for key in r.cited)]
@@ -2312,3 +2313,117 @@ def test_route_invariance_holds_on_the_executed_op(normalize):
     torch.testing.assert_close(torch_ops.route(s * c, v, 2, normalize), out if normalize else out * c, rtol=1e-14,
                                atol=0)
     torch.testing.assert_close(torch_ops.route(s, v * c[..., None], 2, normalize), out * c, rtol=1e-14, atol=0)
+
+
+# Counterexamples of the #177 reviews to a "boundary avoidance refuted" statement: each router sits on a vanishing
+# margin ray (ranking n^-1/2 at init against a trained scale of 1) with N - k = 2 and no selection bias, yet one step
+# leaves the cutoff between the k-th and (k+1)-th ranking entries uncontested: the engine must keep stating avoidance.
+MEMBERS, TOP = 4, 2
+VALUES = (1.0, 1.1, 1.2, 1.3)       # the members' fixed scalar values, a separate input
+AUX_WEIGHTS = (-9.0, -3.0, 3.0, 9.0)
+ETA = 4.0                           # the maximal-scale rate: W steps ETA / n, the bias ETA
+WIDTHS = (1024, 4096, 16384)
+SEEDS = 3
+
+
+def _counterexample(case: str) -> Graph:
+    """The review's router: scores of ``z = W x`` over a unit-norm-per-coordinate dense input (``a``: sigmoid, ``b``:
+    feature_softmax, ``c``: z + b with an auxiliary loss on z, ``d``: the raw z with an auxiliary loss on it), routed
+    unnormalised over the values input."""
+    g = Graph()
+    members, top = g.dim("members", base_size=MEMBERS, experts=1), g.dim("top", base_size=TOP)
+    x = g.norm(g.input("x", g.dim("hidden", width=1), encoding="dense"), "ln")
+    values = g.input("values", (members, g.dim("fixed")), encoding="dense")
+    z = g.linear(x, members, "W")
+    scores = {"a": lambda: g.act(z, "sigmoid", "scores"), "b": lambda: g.feature_softmax(z, members, "scores"),
+              "c": lambda: g.bias(z, "b", zero_init=False), "d": lambda: z}[case]()
+    if case in "cd":
+        g.loss(z)
+    g.loss(g.route(scores, values, members, top, "routed", normalize=False))
+    return g
+
+
+def _vanishing_ops(d) -> set[str]:
+    return {r.op for r, ray in d.regimes().items() if r.diagnostic and ray not in (None, "unknown")}
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+@pytest.mark.parametrize("case", "abcd")
+def test_counterexample_routers_stay_on_a_vanishing_margin_and_state_boundary_avoidance(case, optimizer):
+    """The engine does not refute avoidance on the reviews' counterexamples: each is on a vanishing margin ray and
+    still states it. The derived bias init is Theta(1) (it would not vanish), so case c sets the review's b ~ n^-1
+    through `evaluate`."""
+    d = derive_for(_counterexample(case), optimizer)
+    if case == "c":
+        scales = {**d.scales, "b": replace(d.scales["b"], sigma=Mono.of(width=-1))}
+        d = evaluate(d.graph, scales, d.assumptions)
+    assert _vanishing_ops(d) == {"routed"}
+    names = [s.name for s in d.stated]
+    assert names.count("boundary avoidance") == 1 and not any("refuted" in n for n in names)
+
+
+def _one_step(case: str, n: int, seed: int, sign: float, optimizer: str):
+    """The initial selection and the cutoff gap after one ``optimizer`` step ("sgd" or "adam", torch's) at rate ETA / n
+    (the bias at ETA) on the case's loss through `torch_ops.route`: z = W x with W ~ N(0, n^-2), b likewise, x = 1."""
+    gen = torch.Generator().manual_seed(seed)
+    weights = (torch.randn(MEMBERS, n, generator=gen, dtype=torch.float64) / n).requires_grad_()
+    bias = (torch.randn(MEMBERS, generator=gen, dtype=torch.float64) / n).requires_grad_()
+    x, values = torch.ones(n, dtype=torch.float64), torch.tensor(VALUES, dtype=torch.float64)
+    aux = torch.tensor(AUX_WEIGHTS, dtype=torch.float64)
+
+    def ranking():
+        z = weights @ x
+        return z, (z + bias if case == "c" else z)
+
+    z, rank = ranking()
+    scores = {"a": torch.sigmoid(z), "b": torch.softmax(z, -1), "c": rank, "d": z}[case]
+    routed = torch_ops.route(scores[None], values[None, :, None], TOP, False).sum()
+    (sign * routed + (aux * z).sum() * (case in "cd")).backward()
+    groups = [{"params": [weights], "lr": ETA / n}, {"params": [bias], "lr": ETA if case == "c" else 0.0}]
+    (torch.optim.SGD(groups) if optimizer == "sgd" else torch.optim.Adam(groups, eps=1e-12)).step()
+    cut = ranking()[1].detach().sort(descending=True).values[TOP - 1:TOP + 1]
+    return rank.detach().topk(TOP).indices, (cut[0] - cut[1]).item()
+
+
+def _limit_gap(case: str, selected: tuple[int, ...], sign: float, optimizer: str) -> float:
+    """The cutoff gap of the n -> infinity ranking after the step, from the loss gradients at a zero ranking (m the
+    selected mask, a the values): the routed term's ``sign`` times a m / 4 for ``a`` (sigmoid'(0) = 1/4), the softmax
+    Jacobian at p = 1/N's a m / 4 - sum(a m) / 16 for ``b``, a m for ``c`` and ``d`` plus their aux weights; ``c``'s
+    bias takes the routed term again. Each moves the ranking by -ETA times the gradient (SGD) or its sign (Adam's first
+    step; x = 1 keeps a row's entries one sign)."""
+    mask = torch.zeros(MEMBERS, dtype=torch.float64)
+    mask[list(selected)] = 1
+    a, c = torch.tensor(VALUES, dtype=torch.float64), torch.tensor(AUX_WEIGHTS, dtype=torch.float64)
+    routed = sign * {"a": a * mask / 4, "b": a * mask / 4 - (a * mask).sum() / 16}.get(case, a * mask)
+    paths = (routed + c, routed) if case == "c" else (routed + c,) if case == "d" else (routed,)
+    step = (lambda g: g) if optimizer == "sgd" else torch.sign
+    cut = (-ETA * sum(step(g) for g in paths)).sort(descending=True).values[TOP - 1:TOP + 1]
+    return (cut[0] - cut[1]).item()
+
+
+COUNTEREXAMPLE_CASES = [(case, sign) for case in "abcd" for sign in (1.0, -1.0)]
+
+
+
+@pytest.mark.parametrize("optimizer", ["sgd", "adam"])
+@pytest.mark.parametrize("case, sign", COUNTEREXAMPLE_CASES)
+def test_counterexample_routers_keep_an_uncontested_cutoff_through_the_executed_route(case, sign, optimizer):
+    """The limit ranking's cutoff gap is positive for every initial selection (Theta(1): no tie), and one step through
+    `torch_ops.route` and autograd lands within half of it at every width and seed. ``sign``: the routed output
+    minimised or maximised (c, d: beside the reviews' auxiliary loss)."""
+    least = min(_limit_gap(case, s, sign, optimizer) for s in itertools.combinations(range(MEMBERS), TOP))
+    assert least > 0, (case, sign, optimizer, least)
+    for n in WIDTHS:
+        for seed in range(SEEDS):
+            selected, gap = _one_step(case, n, seed, sign, optimizer)
+            limit = _limit_gap(case, tuple(selected.tolist()), sign, optimizer)
+            assert abs(gap - limit) < least / 2, (case, n, seed, gap, limit)
+
+
+@pytest.mark.parametrize("case", "abcd")
+def test_held_reading_states_boundary_avoidance_once(case):
+    """`validate.held_reading` merges the held evaluation's statements with the derivation's: boundary avoidance of a
+    re-selecting route appears once."""
+    d = derive_for(_counterexample(case), ADAM)
+    names = [s.name for s in held_reading(d).stated]
+    assert names.count("boundary avoidance") == 1 and not any("refuted" in n for n in names)
