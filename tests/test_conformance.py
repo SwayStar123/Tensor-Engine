@@ -238,6 +238,65 @@ def test_a_one_use_weight_holds_its_init_clt_reading_without_vanishing_z_dot():
     assert checks and off(checks, MLP_SIZES) == []
 
 
+def _gain_slope(tied: bool) -> float:
+    """The measured width slope of Wf's init RMS over its input's in `models.tied_roundtrip`: 0 where W is independent of
+    its input (the CLT reading at W's fan-in scale), positive where the input is built from W's own entries."""
+    from tensor_engine.model_zoo.models import tied_roundtrip
+    checks = {c.name: c for c in conformance(tied_roundtrip(tied), ADAM, "width", ratios=(2, 8, 32),
+                                             base={"in": 8, "hidden": 32, "code": 8}, batch=1, seq=1, seeds=4)
+              if c.quantity == "forward"}
+    return checks["Wf"].measured - checks["a_detached"].measured
+
+
+def test_a_weight_reading_its_own_transpose_is_stated_and_breaks_the_clt_reading():
+    """Negative control for `linear.input_may_depend_on_weight`: Wf reads W^T c (another use of W upstream), so its
+    Z-dot coefficient is nonzero; measured on GraphModel, W amplifies that input by about n^1/2 more than an independent
+    input of the same shape (the untied control, whose W is the same draw), and the derivation states vanishing Z-dot."""
+    from tensor_engine.assumptions import VANISHING_Z_DOT
+    from tensor_engine.model_zoo.models import tied_roundtrip
+    assert VANISHING_Z_DOT in derive_for(tied_roundtrip(True), ADAM).stated
+    assert VANISHING_Z_DOT not in derive_for(tied_roundtrip(False), ADAM).stated
+    tied, untied = _gain_slope(True), _gain_slope(False)
+    assert abs(untied) < MLP_SIZES and tied - untied > 0.5 - MLP_SIZES, (tied, untied)
+
+
+class _ConstantMiddle(nn.Module):
+    """in -> width -> width -> out; the middle matrix (growing fan-in) initialised to one constant."""
+
+    def __init__(self, width):
+        super().__init__()
+        width = int(width)
+        self.a, self.b, self.c = (nn.Linear(8, width, bias=False), nn.Linear(width, width, bias=False),
+                                  nn.Linear(width, 8, bias=False))
+        nn.init.constant_(self.b.weight, 1.0 / width)
+
+    def forward(self, x):
+        return self.c(torch.relu(self.b(torch.relu(self.a(x)))))
+
+
+@pytest.mark.xfail(strict=True, reason="linear.input_may_depend_on_weight / Linear.decided: a constant-init matrix "
+                   "(traced init law 'const') is recorded independent of its input with an exact CLT reading, but it is "
+                   "no zero-mean draw (entry_tail's own guard excludes it)")
+def test_a_constant_init_weight_has_no_derived_clt_reading():
+    """A traced matrix of growing fan-in initialised to a constant: W x = c sum_j x_j along the all-ones row, which grows
+    like n^1/2 over the CLT reading on relu inputs (measured through the traced module), so the reading that vanishing
+    Z-dot's derived record rests on (W an independent zero-mean draw) fails: it must not be recorded derived."""
+    from tensor_engine.assumptions import VANISHING_Z_DOT
+
+    def example(model):
+        return (torch.randn(4, 8),)
+
+    traced = trace(_ConstantMiddle, example, (32, 64), {"x": "BF"})
+    assert traced.graph.params["b.weight"].init_law == "const"
+    d = derive_for(traced.graph, ADAM)
+    checks = validate.module_conformance(_ConstantMiddle, example, traced, d, parameterize(d, ADAM), ADAM,
+                                         ratios=(1, 4, 16), seeds=3, device="cpu")
+    (check,) = (c for c in checks["width"] if (c.quantity, c.name) == ("forward", "b.weight"))
+    assert check.engine == 0 and check.measured > 0.5 - MLP_SIZES, check
+    derived = " ".join(o.reason for o in d.decided if o.name == VANISHING_Z_DOT.name)
+    assert "b.weight:" not in derived, derived
+
+
 def test_a_row_measured_past_its_rank_crossover_is_undetermined():
     """A rank "auto" is read at the measurement's own counts (`validate.at_measurement`): batch x positions above the
     hidden fan at the base reads it full, which holds only up to where the fan meets them (`Derivation.crossed_along`);
