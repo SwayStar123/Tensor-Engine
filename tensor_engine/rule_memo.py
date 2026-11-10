@@ -11,8 +11,9 @@ from contextvars import ContextVar
 from dataclasses import dataclass, fields, is_dataclass
 from fractions import Fraction
 
-from .claims.core import (attribution, captured_regimes, change_regimes_active, claim_reads, claims_used,
-                          direction_active, log_claim_reads, log_regimes, reads_active, regimes_active, shifting)
+from .claims.core import (attribution, bound_sides, captured_regimes, change_regimes_active, claim_reads, claims_used,
+                          direction_active, log_claim_reads, log_regimes, log_sides, marking_active, reads_active,
+                          regimes_active, shifting)
 from .exponents import Envelope, Mono, exact_key, maxes_hooked
 from .rulelang import semantics
 from .rules import CHANGE_CHANNELS, operands
@@ -208,12 +209,14 @@ class Logs:
     reads: tuple | None     # the readings with their inputs, kept only inside a `claim_reads` block
     branches: frozenset
     regimes: tuple | None = None    # the regimes read, kept only inside a change `regimes_read`
+    sides: tuple | None = None      # the readings' bound sides, kept only inside an unmarked `bound_sides`
 
     def replayable(self) -> bool:
         """Whether a replay here logs all a recomputation would (inside `claim_reads`, it needs the readings; inside a
-        change `regimes_read`, the regimes)."""
+        change `regimes_read`, the regimes; inside `bound_sides`, the sides)."""
         return ((self.reads is not None or not reads_active())
-                and (self.regimes is not None or not change_regimes_active()))
+                and (self.regimes is not None or not change_regimes_active())
+                and (self.sides is not None or not direction_active()))
 
     def replay(self) -> None:
         if not self.replayable():
@@ -221,25 +224,27 @@ class Logs:
                                "inside one would drop its readings")
         log_claim_reads(self.claims, self.reads)
         log_regimes(self.regimes)
+        log_sides(self.sides)
         semantics.record_taken(self.branches)
 
 
 def recorded(compute):
     """``compute()`` and its `Logs`; its claim reads also reach the enclosing logs (its branches reach every
     recording)."""
-    claims, reads, regimes = [], None, None
+    claims, reads, regimes, sides = [], None, None, None
     try:
         with ExitStack() as stack:
             claims = stack.enter_context(claims_used())
             reads = stack.enter_context(claim_reads()) if reads_active() else None
             regimes = stack.enter_context(captured_regimes()) if change_regimes_active() else None
+            sides = stack.enter_context(bound_sides())[0] if direction_active() else None   # they join the open one
             branches = stack.enter_context(semantics.record_branches())
             result = compute()
     finally:
         log_claim_reads(claims, reads)
         log_regimes(regimes)
-    return result, Logs(tuple(claims), None if reads is None else tuple(reads),
-                        frozenset(branches), None if regimes is None else tuple(regimes))
+    return result, Logs(tuple(claims), None if reads is None else tuple(reads), frozenset(branches),
+                        None if regimes is None else tuple(regimes), None if sides is None else tuple(sides))
 
 
 def _restart_at(bound: int, memo: dict, *pools: dict) -> None:
@@ -254,8 +259,8 @@ def _restart_at(bound: int, memo: dict, *pools: dict) -> None:
 def _live() -> bool:
     """Whether a call must run, not replay: a replay would skip the backward regimes read (by gradient index), the
     shift of the readings, an attribution's tags and reported maxes (`claims.attainment.Symbolic`), or the lower marks
-    and bound sides (`claims.core.bound_sides`)."""
-    return regimes_active() or shifting() or attribution() is not None or maxes_hooked() or direction_active()
+    (`claims.core.bound_sides`; its sides are replayed)."""
+    return regimes_active() or shifting() or attribution() is not None or maxes_hooked() or marking_active()
 
 
 def once(key: tuple, kept, compute):

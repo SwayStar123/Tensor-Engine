@@ -292,6 +292,18 @@ def lower_only(sides) -> frozenset[str]:
     return frozenset(names - {s.name for use, free in sides if not free or use.phase == "forward" for s in use.stated})
 
 
+def marking_active() -> bool:
+    """Whether a marked `bound_sides` block is open (a replay cannot tag the terms it returns)."""
+    found = _SIDES.get()
+    return found is not None and found[1] is not None
+
+
+def log_sides(sides) -> None:
+    """Log sides recorded elsewhere (a recorded rule call's, `rule_memo`) in the open `bound_sides` block, if any."""
+    if (found := _SIDES.get()) is not None and sides:
+        found[0].extend(sides)
+
+
 def direction_active() -> bool:
     """Whether a `bound_sides` block is open."""
     return _SIDES.get() is not None
