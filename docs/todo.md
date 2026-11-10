@@ -99,6 +99,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     under muP attained and upper-only terms tie, so a non-cancellation result is the next lever. The solve and
     the desiderata witnesses still read the structural `unattained_gradients`; Muon / HyperP residual stacks
     derive no safe rule without backward alignment (unsettled: flat parts lack an operator-norm upper bound).
+  - P48 (gpt-6-pro, open): co-leading attained gradient contributions do not cancel; until then they tie
+    (`solve._summed_rest`) and rest on `attained part not cancelled`.
   - Proofs behind P39–P46 (#166): random backward independence, radial share, step-one attainment, sign coherence,
     spread attention, head scores, grown-map norm, EMA step bound, decay equilibrium.
   - `declared P_eff` (119): not derivable at fixed P (P_eff unbounded when the tested coefficient is small); needs

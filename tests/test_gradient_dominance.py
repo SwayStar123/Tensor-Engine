@@ -304,11 +304,10 @@ def test_a_strictly_dominant_use_of_a_shared_weight_stays_attained():
     assert not any(s.name == "attained part not cancelled" for s in d.param_stated.get("W.weight", ()))
 
 
-def test_a_gradient_parts_rerun_that_does_not_settle_is_refused(monkeypatch):
+def test_a_gradient_parts_rerun_that_does_not_settle_is_refused_and_stated_as_an_issue(monkeypatch):
     """Mocked (no natural graph settles whole but not split): a split re-run that unsettles its own context is
-    refused, though the derivation itself settled."""
+    refused (`Unsettled`), though the derivation itself settled; the attainment statement is then an issue, no verdict."""
     from tensor_engine import solve
-    from tensor_engine.errors import DerivationError
     d = derive_for(_gated(), ADAM)
     assert d.settled
     real = solve._gradients
@@ -317,5 +316,54 @@ def test_a_gradient_parts_rerun_that_does_not_settle_is_refused(monkeypatch):
         ctx.unsettle("a split stream did not settle")
         return real(graph, scales, ctx, *rest)
     monkeypatch.setattr(solve, "_gradients", unsettling)
-    with pytest.raises(DerivationError, match="re-run did not settle"):
+    with pytest.raises(solve.Unsettled, match="a split stream did not settle"):
         gradient_parts(replace(d, grad_parts=None))
+    d = replace(d, grad_parts=None, issues=[], stated=(), param_stated={})
+    solve._state_gradient_attainment(d, ADAM, None)
+    assert d.issues == ["gradient attainment not certified: its split re-run did not settle (`gradient_parts`): "
+                        "a split stream did not settle"]
+    assert d.stated == () and d.param_stated == {}
+
+
+class _Erasing(nn.Module):
+    """x + g * x with the gain g starting at -1: the branch erases the skip."""
+
+    def __init__(self, width: int):
+        super().__init__()
+        self.gain = nn.Parameter(-torch.ones(width))
+
+    def forward(self, x):
+        return x + self.gain * x
+
+
+class _Erased(nn.Module):
+    """A residual stack of `_Erasing` blocks between an embedding and a head."""
+
+    def __init__(self, width: int, depth: int):
+        super().__init__()
+        self.width = width
+        self.embed, self.head = nn.Linear(16, width, bias=False), nn.Linear(width, 8, bias=False)
+        self.blocks = nn.ModuleList([_Erasing(width) for _ in range(depth)])
+
+    def forward(self, x):
+        h = self.embed(x)
+        for block in self.blocks:
+            h = block(h)
+        return self.head(h)
+
+
+def test_a_branch_that_cancels_its_skip_ties_the_stream_s_gradient():
+    """The stream start's skip edge (its update's input) and branch co-lead at fixed depth, and torch's embed gradient
+    is exactly zero: embed's gradient is tied, never certified attained."""
+    from tensor_engine.frontend import trace
+    torch.manual_seed(0)
+    module = _Erased(32, 1)
+    module(torch.randn(4, 16)).square().sum().backward()
+    assert torch.count_nonzero(module.embed.weight.grad) == 0
+    traced = trace(_Erased, lambda m: (torch.randn(4, 16),), None, {"x": "BF"},
+                   axes={"width": (16, 32), "depth": (1, 2)})
+    assert [op.kind for op in traced.graph.ops] == ["linear", "stream", "gain", "residual", "linear"]
+    d = derive_for(traced.graph, ADAM)
+    attained, rest = gradient_parts(d)["param", "embed.weight"]
+    assert attained is not None and rest == attained
+    assert ("param", "embed.weight") in gradient_attainment(d)[1]
