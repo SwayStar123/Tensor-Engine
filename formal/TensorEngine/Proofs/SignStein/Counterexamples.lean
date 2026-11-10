@@ -176,7 +176,8 @@ end TensorEngine.SignStein
 namespace TensorEngine.SignStein
 
 /-- The ReLU upper family (P41 open answer (20)–(22)): σ² = (π-1)/(2π), m = (2π)^{-1/2}, a = π-1, k = π/2, G_t =
-    (1+t)Z₊ + (a-t)(-Z)₊ - k|W|: Cov(Z₊, G_t) = t/2, E G_t = 0 and Var G_t = Q₀ + (1-a)t + t². -/
+    (1+t)Z₊ + (a-t)(-Z)₊ - k|W|: Cov(Z₊, G_t) = t/2, E G_t = 0 and Var G_t = Q₀ + (1-a)t + t². Only the arithmetic
+    on the given ReLU moments σ², m (not derived here). -/
 theorem relu_family (t : ℝ) :
     let σ2 := (Real.pi - 1) / (2 * Real.pi)
     let m := 1 / Real.sqrt (2 * Real.pi)

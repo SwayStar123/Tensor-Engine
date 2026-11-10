@@ -8,7 +8,8 @@ import Mathlib.Analysis.Real.Pi.Bounds
 
 namespace TensorEngine.SignStein
 
-/-- Eq. (6): c = γ/√S_ii, v = Q - c², P_eff = (c² + v)/c² = Q S_ii/γ²; v ≥ 0 under Cauchy–Schwarz. -/
+/-- Eq. (6): c = γ/√S_ii, v = Q - c², P_eff = (c² + v)/c² = Q S_ii/γ²; v ≥ 0 given the Cauchy–Schwarz step
+    γ² ≤ S_ii Q, assumed here (proved for Gram covariances in `positions_effective` (a)). -/
 theorem regression {P : ℕ} (S : Fin P → Fin P → ℝ) (g : Fin P → ℝ) (i : Fin P)
     (hS : 0 < S i i) (hQ : 0 < ∑ p, ∑ q, g p * g q * S p q) (hγ : ∑ p, S i p * g p ≠ 0) :
     let γ := ∑ p, S i p * g p

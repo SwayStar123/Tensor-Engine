@@ -164,8 +164,9 @@ ACTIVATED_COVARIANCE_COUNTEREXAMPLES = Claim(
                "and Var G_t = Q_0 + (1 - a) t + t^2 (Q_0 = 3 pi^2/4 - 2 pi + 1), so the covariance fraction vanishes "
                "like t while the response tends to L_0 / sqrt(pi) (raw) with L_0 = 2 / sqrt(1 + pi^2/4) - 1 > 0. (b) "
                "Lower family k = sqrt 3: the raw response factor 2 / sqrt(1 + k^2) - 1 is 0 while the covariance "
-               "factor pi - 2k is not. The response formulas (24)-(25), the centred root k_* and the exact-GELU limits "
-               "are checked by quadrature through the shipped probe (tests/test_sign_response.py), not formalised."),
+               "factor pi - 2k is not. Lean covers only this arithmetic on the given constants sigma^2, m (themselves the "
+               "ReLU moments, not derived in Lean); the responses (24)-(25), the centred root k_* and the exact-GELU "
+               "limits are checked by quadrature through the shipped probe (tests/test_sign_response.py)."),
     terms=(),
     lean_identity="""
 (∀ t : ℝ,
@@ -188,7 +189,8 @@ GAUSSIAN_EFFECTIVE_POSITIONS = Claim(
     statement=("Jointly Gaussian positions with covariance S, backward coefficients g and tested position i "
                "(S_ii > 0, Q = g^T S g > 0, gamma = (S g)_i != 0): (a) the regression split G = c x + R of the summed "
                "gradient on the normalised tested input has c = gamma / sqrt S_ii, v = Q - c^2, P_eff = (c^2 + v) / c^2 = "
-               "Q S_ii / gamma^2, v >= 0 under Cauchy-Schwarz (R uncorrelated with x, hence independent under joint "
+               "Q S_ii / gamma^2, v >= 0 given the Cauchy-Schwarz step gamma^2 <= S_ii Q (a hypothesis here, proved in "
+               "`positions_effective` (a); R uncorrelated with x, hence independent under joint "
                "Gaussianity: `positions_stein`). (b) Independent positions (S diagonal, entries sigma_p^2): P_eff = sum_p (g_p sigma_p)^2 / "
                "(g_i sigma_i)^2, between P m^2 / M^2 and P M^2 / m^2 when m <= |g_p| sigma_p <= M: Theta(P) only where the "
                "products stay comparable. (c) Correlations with the tested position at least rho0 > 0 (S_ip >= rho0 "

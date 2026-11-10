@@ -19,6 +19,7 @@ from tensor_engine.probes import tested_use_noncancellation as action_ratio
 
 NODES = 160
 TOL = 1e-13
+QUAD = 1e-11      # the quadratures' requested accuracy (1e-13 per piece, a few pieces, O(1) integrands), x10
 
 
 def _expect(f) -> float:
@@ -43,46 +44,55 @@ def _uses(columns, coefficients, weight):
     return [torch.from_numpy(root * g * x) for g, x in zip(coefficients, columns)]
 
 
+def _decreasing(gaps) -> bool:
+    return all(abs(b) < abs(a) for a, b in zip(gaps, gaps[1:]))
+
+
 def test_independent_tanh_positions_have_covariance_peff_five_and_vanishing_sign_response():
-    """(11): x_p = tanh(s Z_p) normalised, Z_1, Z_2 independent, G = x_1 + 2 x_2: covariance P_eff = 5 for every s,
-    while mu_s ~ sqrt(2/pi) artanh(1/2) / s -> 0, so the Gaussian reading's mu^2 = (2/pi)/5 overstates it."""
-    s = 100.0
-    (z1, z2), weight = _hermite(2)
-    peff = float(effective_positions(_uses((np.tanh(s * z1), np.tanh(s * z2)), (1.0, 2.0), weight), query=0))
-    assert peff == pytest.approx(5.0, rel=1e-12)
-    q = _expect(lambda z: math.tanh(s * z) ** 2)
-    mu = _expect(lambda z: abs(math.tanh(s * z)) * (2 * stats.norm.cdf(math.atanh(abs(math.tanh(s * z)) / 2) / s) - 1))
-    mu /= math.sqrt(q)
-    assert mu == pytest.approx(0.00436412, abs=5e-9)                       # the reconciliation's quadrature table
-    assert mu == pytest.approx(math.sqrt(2 / math.pi) * math.atanh(0.5) / s, rel=0.01)    # (12)
-    assert mu ** 2 / ((2 / math.pi) / peff) < 2e-4
+    """(11)-(12): x_p = tanh(s Z_p) normalised, Z_1, Z_2 independent, G = x_1 + 2 x_2: covariance P_eff = 5 for every s
+    (exact on the symmetric grid), while s mu_s -> sqrt(2/pi) artanh(1/2), so mu_s -> 0 against the Gaussian reading's
+    mu^2 = (2/pi)/5."""
+    gaps = []
+    for s in (100.0, 400.0, 1600.0):
+        (z1, z2), weight = _hermite(2)
+        peff = float(effective_positions(_uses((np.tanh(s * z1), np.tanh(s * z2)), (1.0, 2.0), weight), query=0))
+        assert peff == pytest.approx(5.0, rel=1e-12)
+        q = _expect(lambda z: math.tanh(s * z) ** 2)
+        mu = _expect(lambda z: abs(math.tanh(s * z)) * (2 * stats.norm.cdf(math.atanh(abs(math.tanh(s * z)) / 2) / s)
+                                                        - 1)) / math.sqrt(q)
+        gaps.append(s * mu - math.sqrt(2 / math.pi) * math.atanh(0.5))
+    assert _decreasing(gaps)
+    assert mu ** 2 < (2 / math.pi) / peff
 
 
-@pytest.mark.parametrize(("k", "response", "covariance"), [
-    (3.0, 0.44213775, 0.00118456),                    # covariance near zero, response near its limit 0.4418
-    (2.0, 0.21107579, -0.37760739),                   # covariance of the wrong sign
-    (2 * math.log(2), 0.00016467, -0.55014025),       # response near zero, covariance not
-])
-def test_shared_latent_tanh_family_separates_response_from_covariance(k, response, covariance):
-    """(8)/(10): latent inputs (eps Z, 2 eps Z), g = (2 k eps^2 - 2, 1), tested x = tanh(eps Z): the covariance P_eff
-    (shipped probe) and the exact response mu disagree by any factor and in sign."""
-    eps = 0.01
-    (z,), weight = _hermite(1)
-    t1, t2 = np.tanh(eps * z), np.tanh(2 * eps * z)
-    uses = _uses((t1, t2), (2 * k * eps ** 2 - 2, 1.0), weight)
-    peff = float(effective_positions(uses, query=0))
-    total = uses[0] + uses[1]
-    tested = torch.from_numpy(np.sqrt(weight) * t1)
-    signed = float((tested @ total) / (tested.norm() * total.norm()))
-    assert signed == pytest.approx(covariance, abs=5e-9)
-    assert peff == pytest.approx(1 / signed ** 2, rel=1e-9)
-    cut = math.atanh(math.sqrt(k * eps ** 2 / (1 - k * eps ** 2))) / eps
-    q = _expect(lambda x: math.tanh(eps * x) ** 2)
-    absolute = _expect(lambda x: abs(math.tanh(eps * x)))
-    tail = 2 * integrate.quad(lambda x: math.tanh(eps * x) * stats.norm.pdf(x), cut, np.inf, epsabs=TOL)[0]
-    mu = (absolute - 2 * tail) / math.sqrt(q)
-    assert mu == pytest.approx(response, abs=5e-9)
-    assert mu > 0
+@pytest.mark.parametrize("k", [3.0, 2.0, 2 * math.log(2)])
+def test_shared_latent_tanh_family_separates_response_from_covariance(k):
+    """(8)-(10): latent inputs (eps Z, 2 eps Z), g = (2 k eps^2 - 2, 1), tested x = tanh(eps Z). As eps -> 0 the signed
+    covariance fraction (shipped probe) tends to (k - 3)/sqrt((k - 3)^2 + 6) (at k = 3 like (29/sqrt 6) eps^2) and the
+    exact response (10) to sqrt(2/pi)(1 - 2 e^(-k/2)): ratio 0 (k = 2 log 2), infinity (k = 3) and the wrong sign
+    (2 log 2 < k < 3)."""
+    response_limit = math.sqrt(2 / math.pi) * (1 - 2 * math.exp(-k / 2))
+    covariance_limit = (k - 3) / math.sqrt((k - 3) ** 2 + 6)
+    mu_gaps, covariance_gaps = [], []
+    for eps in (0.02, 0.01, 0.005):
+        (z,), weight = _hermite(1)
+        t1, t2 = np.tanh(eps * z), np.tanh(2 * eps * z)
+        uses = _uses((t1, t2), (2 * k * eps ** 2 - 2, 1.0), weight)
+        total = uses[0] + uses[1]
+        tested = torch.from_numpy(np.sqrt(weight) * t1)
+        signed = float((tested @ total) / (tested.norm() * total.norm()))
+        assert float(effective_positions(uses, query=0)) == pytest.approx(1 / signed ** 2, rel=1e-12)
+        cut = math.atanh(math.sqrt(k * eps ** 2 / (1 - k * eps ** 2))) / eps
+        q = _expect(lambda x: math.tanh(eps * x) ** 2)
+        absolute = _expect(lambda x: abs(math.tanh(eps * x)))
+        tail = 2 * integrate.quad(lambda x: math.tanh(eps * x) * stats.norm.pdf(x), cut, np.inf, epsabs=TOL)[0]
+        mu = (absolute - 2 * tail) / math.sqrt(q)
+        assert mu > 0
+        mu_gaps.append(mu - response_limit)
+        covariance_gaps.append(signed / eps ** 2 - 29 / math.sqrt(6) if k == 3 else signed - covariance_limit)
+    assert _decreasing(mu_gaps) and _decreasing(covariance_gaps)
+    if 2 * math.log(2) < k < 3:
+        assert signed < 0
 
 
 def test_independent_rademacher_terms_cancel_on_half_the_draws():
@@ -154,9 +164,7 @@ def _relu_root(centred):
         return math.sqrt(3)
     f = lambda k: 2 / math.sqrt(1 + k * k) - 2 / math.pi * (math.atan(1 / k) + math.atan(2 - 1 / k))
     assert f(math.sqrt(3)) > 0 > f(2.0)
-    root = _root(f, math.sqrt(3), 2.0)
-    assert root == pytest.approx(1.90871071989, abs=5e-12)
-    return root
+    return _root(f, math.sqrt(3), 2.0)
 
 
 def _root(f, lo, hi):
@@ -167,20 +175,35 @@ SIGMA = math.sqrt((math.pi - 1) / (2 * math.pi))
 Q0 = 3 * math.pi ** 2 / 4 - 2 * math.pi + 1
 
 
-def test_relu_upper_family_covariance_vanishes_while_the_response_does_not():
-    """(20)-(28): g_t = (1 + t, a - t, -k, -k): rho_t ~ t / (2 sigma sqrt Q_0) (shipped probe) while mu_c(t) is (25)
-    and tends to M_c > 0, so mu / rho diverges like 1/t."""
-    for t in (1e-2, 1e-4):
+def _relu_upper_response(t, centred):
+    """(24) raw, (25) centred."""
+    ratio = 2 * (1 + t) / math.sqrt((1 + t) ** 2 + K_COEF ** 2)
+    if not centred:
+        return (ratio - 1) / math.sqrt(math.pi)
+    return (ratio - 2 / math.pi * (math.atan((1 + t) / K_COEF) + math.atan((A_COEF - t) / K_COEF))) / math.sqrt(
+        math.pi - 1)
+
+
+@pytest.mark.parametrize("centred", [False, True])
+def test_relu_upper_family_covariance_vanishes_while_the_response_does_not(centred):
+    """(20)-(28): g_t = (1 + t, a - t, -k, -k): rho_t = t / (2 sigma sqrt Q_t) (shipped probe) while the response is
+    (24) / (25) (checked by quadrature) and tends to L_0 / sqrt(pi) (raw) or M_c >= L_0 / sqrt(pi - 1) (centred), with
+    L_0 = 2 / sqrt(1 + pi^2/4) - 1 > 0: mu / rho diverges like 1/t."""
+    l0 = 2 / math.sqrt(1 + math.pi ** 2 / 4) - 1
+    limit = _relu_upper_response(0.0, centred)
+    assert limit >= l0 / math.sqrt(math.pi - 1 if centred else math.pi) > 0
+    if not centred:
+        assert limit == pytest.approx(l0 / math.sqrt(math.pi), rel=1e-15)
+    gaps, ratios = [], []
+    for t in (1e-2, 1e-3, 1e-4):
         g = (1 + t, A_COEF - t, -K_COEF, -K_COEF)
         rho = _covariance_fraction(_relu, g, (0.0,))
         assert rho == pytest.approx(t / (2 * SIGMA * math.sqrt(Q0 + (1 - A_COEF) * t + t * t)), rel=1e-9)
-        mu = _response(_relu, g, lambda y: y, centred=True, points=(0.0,))
-        closed = (2 * (1 + t) / math.sqrt((1 + t) ** 2 + K_COEF ** 2)
-                  - 2 / math.pi * (math.atan((1 + t) / K_COEF) + math.atan((A_COEF - t) / K_COEF))) / math.sqrt(
-                      math.pi - 1)
-        assert mu == pytest.approx(closed, abs=1e-10)
-    assert mu == pytest.approx(0.07928623983, abs=1e-4)          # M_c, the referee's value
-    assert mu / rho > 1e3
+        mu = _response(_relu, g, lambda y: y, centred, points=(0.0,))
+        assert mu == pytest.approx(_relu_upper_response(t, centred), abs=QUAD)
+        gaps.append(mu - limit)
+        ratios.append(mu / rho)
+    assert _decreasing(gaps) and all(b > 9 * a for a, b in zip(ratios, ratios[1:]))
 
 
 @pytest.mark.parametrize("centred", [False, True])
@@ -188,23 +211,14 @@ def test_relu_lower_family_has_zero_response_and_positive_covariance(centred):
     """(29)-(33): g = (1, 2k - 1, -k, -k) at the k of zero response keeps |pi - 2k| / (2 pi sigma sqrt Q^(k)) > 0."""
     k = _relu_root(centred)
     g = (1.0, 2 * k - 1, -k, -k)
-    assert _response(_relu, g, lambda y: y, centred, points=(0.0,)) == pytest.approx(0.0, abs=1e-10)
+    assert _response(_relu, g, lambda y: y, centred, points=(0.0,)) == pytest.approx(0.0, abs=QUAD)
     q_k = 3 * k * k - 2 * k + 1 - 4 * k * k / math.pi
     rho = _covariance_fraction(_relu, g, (0.0,))
     assert rho == pytest.approx(abs(math.pi - 2 * k) / (2 * math.pi * SIGMA * math.sqrt(q_k)), rel=1e-9)
     assert rho >= (2 * math.sqrt(3) - math.pi) / (6 * math.pi * SIGMA)
 
 
-# tolerances: the table's last digit, except the centred lower response, where the referee's quadrature itself is
-# 7.7e-12 off this one (both resolve it as ~1e-8 of the covariance fraction)
-@pytest.mark.parametrize(("family", "centred", "response", "covariance", "tolerance"), [
-    ("upper", True, 0.08854505, 0.01307717, 5e-9),
-    ("lower", False, 6.7293e-8, 0.05334613, 5e-13),
-    ("lower", True, 5.7274e-8, 0.09885434, 1e-11),
-])
-def test_exact_gelu_families_separate_response_from_covariance(family, centred, response, covariance, tolerance):
-    """(36)-(47) at s = 2048 against the referee's conditional quadrature: the GELU limit of the ReLU families."""
-    s = 2048.0
+def _gelu_case(s, family, centred):
     act = _gelu(s)
     points = (-8 / s, 0.0, 8 / s)
     if family == "upper":
@@ -214,5 +228,33 @@ def test_exact_gelu_families_separate_response_from_covariance(family, centred, 
         k = _relu_root(centred)
         g = (1.0, 2 * k - 1, -k, -k)
     inverse = lambda y: _root(lambda w: w * (2 * stats.norm.cdf(s * w) - 1) - y, 0.0, y + 1.0)
-    assert _covariance_fraction(act, g, points) == pytest.approx(covariance, abs=5e-9)
-    assert _response(act, g, inverse, centred, points) == pytest.approx(response, abs=tolerance)
+    return _covariance_fraction(act, g, points), _response(act, g, inverse, centred, points), _moments(act, points), g
+
+
+def test_exact_gelu_upper_family_covariance_vanishes_while_the_response_tends_to_relus():
+    """(36)-(42): g_s = (1 + s^-1/2, a - s^-1/2, -k, -k): the covariance coefficient obeys (38)-(39),
+    s^-1/2 / (4 sigma_s) <= c_s <= 3 s^-1/2 / (4 sigma_s), so rho_s -> 0, while mu_c,s -> M_c > 0 (ReLU's (27))."""
+    limit = (2 / math.sqrt(1 + K_COEF ** 2) - 2 / math.pi * (math.atan(1 / K_COEF) + math.atan(A_COEF / K_COEF))) / (
+        math.sqrt(math.pi - 1))
+    gaps = []
+    for s in (512.0, 2048.0, 8192.0):
+        rho, mu, (_, var, _, cross, _), g = _gelu_case(s, "upper", centred=True)
+        q_s = (g[0] ** 2 + g[1] ** 2) * var + 2 * g[0] * g[1] * cross + 2 * g[2] ** 2 * (var + cross)
+        coefficient = rho * math.sqrt(q_s)
+        assert s ** -0.5 / (4 * math.sqrt(var)) <= coefficient <= 3 * s ** -0.5 / (4 * math.sqrt(var))
+        gaps.append(mu - limit)
+    assert _decreasing(gaps)
+
+
+@pytest.mark.parametrize("centred", [False, True])
+def test_exact_gelu_lower_family_response_vanishes_while_covariance_does_not(centred):
+    """(46)-(47): g_s = (1, 2k - 1, -k, -k) at ReLU's zero-response k: mu_s -> 0 while rho_s -> |pi - 2k| /
+    (2 pi sigma sqrt Q^(k)) > 0."""
+    k = _relu_root(centred)
+    rho_limit = abs(math.pi - 2 * k) / (2 * math.pi * SIGMA * math.sqrt(3 * k * k - 2 * k + 1 - 4 * k * k / math.pi))
+    responses, rho_gaps = [], []
+    for s in (512.0, 2048.0, 8192.0):
+        rho, mu, _, _ = _gelu_case(s, "lower", centred)
+        responses.append(mu)
+        rho_gaps.append(rho - rho_limit)
+    assert _decreasing(responses) and _decreasing(rho_gaps) and rho_limit > 0

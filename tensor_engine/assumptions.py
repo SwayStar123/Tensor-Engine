@@ -667,13 +667,16 @@ DECAY_EQUILIBRIUM = Stated(
 CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
     "conditionally Gaussian update coherence",
     "A sign-like update's coherence is the actual response mu = E[x sign G] of a tested coordinate to its gradient "
-    "entry (P_sign = mu^-2; E y^2 = n + n (n - 1) mu^2 for independent coordinates). The covariance-based P_eff gives "
-    "mu^2 = (2/pi) / P_eff only for conditionally Gaussian coordinates; for activated coordinates (tanh, ReLU, exact "
-    "GELU; centred gradients, bounded kurtosis and positive-definite latent covariance included) covariance can call "
-    "the action coherent when it is not, incoherent when it is, or give it the wrong sign, so the general quantity is "
-    "the actual-transform optimizer-response fraction. Directional small-ball bounds on the remainder keep mu of order "
-    "|c| / sqrt(c^2 + v) (necessary and sufficient, not formalised); v is a variance scale only under a tail-energy "
-    "bound.",
+    "entry (P_sign = mu^-2; E y^2 = n + n (n - 1) mu^2 for independent coordinates, `sign_response_sum`). The "
+    "covariance-based P_eff gives mu^2 = (2/pi) / P_eff only for conditionally Gaussian coordinates; for activated "
+    "coordinates (tanh, ReLU, exact GELU; centred gradients, bounded kurtosis and positive-definite latent covariance "
+    "included) covariance can call the action coherent when it is not, incoherent when it is, or give it the wrong "
+    "sign, so the general quantity is the actual-transform optimizer-response fraction. With G = c x + R, E x^2 = 1, "
+    "E x^4 <= kappa, the two-sided order q_1 |c| / sqrt(v + kappa c^2) <= |mu| <= q_2 |c| / sqrt(v) holds for R "
+    "conditionally symmetric with small-ball bounds, or median zero and log-concave (not formalised); a nonzero median "
+    "costs an additive loss, and median zero with radial small-ball bounds alone fails (mu = c^2). The uniform "
+    "conditional-kernel bounds on h(t) = E sign(t + R) are necessary and sufficient for it. v is a variance scale only "
+    "under a tail-energy bound.",
     consequence=("sign_response_sum",),
     special_cases=("sign_update_coherence", "gaussian_effective_positions"),
 )
@@ -690,17 +693,19 @@ UPDATE_INPUT_ALIGNMENT = Stated(
 
 TESTED_USE_NONCANCELLATION = Stated(
     "tested-use noncancellation",
-    "A sign-like matrix update U acting on a tested input x with fan-in n and effective-use count P_eff has an "
-    "action whose root second moment over the joint law is at least a fixed positive fraction of the rule's diluted "
-    "prediction rms(U) rms(x) sqrt(n + n^2/P_eff), fluctuation term included, and exceeds a fixed fraction of it with "
-    "a fixed positive probability. Not on every draw: independent Rademacher inputs at P_eff = infinity cancel "
-    "exactly with probability 1/2 (n = 2); with probability 1 - delta only in the coherent regime n/P_eff >= "
-    "4/(a^2 delta). Proved for coordinates independent across the fan-in given the scalar response bound a rho <= "
-    "|mu| <= b rho (not formalised) and, for the probability, bounded kurtosis and conditional symmetry; under "
-    "dependence only with a "
-    "conditional-independence or aggregate covariance / fourth-moment certificate: scalar marginals, P_eff and a "
-    "nonzero aggregate gradient do not imply it. A joint-law assumption on activations, backward signals and any "
-    "data-dependent mixing weights.",
+    "A sign-like matrix update U acting on a tested input x (fan-in n, P_eff = (c^2 + v)/c^2 from each gradient "
+    "entry's split G = c x + R) has an action whose root second moment over the joint law is at least a fixed "
+    "fraction of the rule's diluted prediction rms(U) rms(x) sqrt(n + n^2/P_eff), fluctuation term included, and "
+    "exceeds a fixed fraction of it with fixed probability. Not on every draw: independent Rademacher inputs at "
+    "P_eff = infinity cancel with probability 1/2 (n = 2). Proved (claims `sign_sum_second_moment`, "
+    "`sign_sum_small_ball`, `sign_sum_coherent`) for coordinates independent across the fan-in with common c and v, R "
+    "conditionally symmetric given x with small-ball (or log-concave, constant C) bounds, E x^4 <= kappa, and the "
+    "response mu aligned with sign c within a rho <= |mu| <= b rho (that scalar bound is not formalised): E y^2 >= "
+    "tau n + a^2 n (n - 1) rho^2 (tau = 1 for atomless laws, else 1/2), and Pr(y^2 >= lambda A_* D) >= "
+    "(1 - lambda)^2 / K_* with K_0 = (kappa + 3)/tau^2, K_* = K_0 + 2 sqrt K_0 + 3. Probability 1 - delta needs the "
+    "coherent regime n/P_eff >= 4/(a^2 delta). Under dependence it needs a conditional-independence or aggregate "
+    "covariance / fourth-moment certificate: scalar marginals, P_eff and a nonzero aggregate gradient do not imply "
+    "it. A joint-law assumption on activations, backward signals and any data-dependent mixing weights.",
     special_cases=("sign_sum_second_moment", "sign_sum_small_ball", "sign_sum_coherent"),
 )
 

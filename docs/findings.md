@@ -182,9 +182,9 @@ then decide dominance or expose a crossover.
 
 Normalised updates are diagnosed by their actual-transform response, with all uses summed before the transform and
 an explicit conditional-state average that retains intercepts. Covariance overlap is only a conditionally Gaussian
-special case (with factor `2/pi` for a sign step at zero epsilon); for tanh, ReLU and exact GELU it errs in both
-directions and in sign. The sign action's second moment is n + n(n-1) mu^2 in the actual response mu (proved); its
-noncancellation holds in root second moment and with fixed probability, never draw by draw (2026-11-10).
+special case (with factor `2/pi` for a sign step at zero epsilon); for activated coordinates it errs in both
+directions and in sign. Tested-use noncancellation holds in root second moment and with fixed probability, not per
+draw (2026-11-10).
 
 Every component whose state a composite advances with shared betas must use the same memory class; incompatible
 compositions are errors rather than a clock inferred from only one component.
