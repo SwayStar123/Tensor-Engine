@@ -660,10 +660,19 @@ def members_sum(weights, values):
 
 
 def executed_k(op, ctx) -> int:
-    """The selected count at the current shape, using the recorded reference count for a Mono top."""
+    """The selected count at the current shape: a top Dim's size, or a top Mono's reference count times its value,
+    which must be an integer within 1..members (never rounded)."""
     top_dim = op.attrs.get("top_dim")
-    k = (ctx.size(top_dim) if top_dim is not None
-         else max(1, round(reference_top(op) * op.attrs["top"].value(ctx.ratios))))
+    if top_dim is not None:
+        k = ctx.size(top_dim)
+    else:
+        try:
+            v = reference_top(op) * op.attrs["top"].value(ctx.ratios)
+        except KeyError as e:
+            raise ValueError(f"route {op.output.name}: the top count's axis {e} has no ratio at this shape") from e
+        if abs(v - round(v)) > 1e-9 * abs(v):
+            raise ValueError(f"route {op.output.name}: the top count is {v}, not an integer, at this shape")
+        k = round(v)
     members = ctx.size(op.inputs[0].dims[0])
     if not 0 < k <= members:
         raise ValueError(f"route {op.output.name}: k = {k} must be between 1 and {members} members")

@@ -72,10 +72,15 @@ def has_limit_rule(kind: str) -> bool:
     return type(PRIMITIVES[kind]).limit is not Primitive.limit
 
 
-def declared_gaps(graph, optimizer, rules) -> list[OutOfReach]:
-    """Every op without a limit rule and every stepped parameter whose transform the limit does not run."""
-    gaps = [OutOfReach(op.output.name, "op", op.kind, f"op kind {op.kind!r} has no limit rule")
+def op_gaps(graph) -> list[OutOfReach]:
+    """Every op without a limit rule."""
+    return [OutOfReach(op.output.name, "op", op.kind, f"op kind {op.kind!r} has no limit rule")
             for op in graph.ops if not has_limit_rule(op.kind)]
+
+
+def transform_gaps(graph, optimizer, rules) -> list[OutOfReach]:
+    """Every stepped parameter (its rule has a learning rate) whose transform the limit does not run."""
+    gaps = []
     geometry = param_geometry(graph)
     for name, p in graph.params.items():
         if rule_for(rules, name, p.trainable).lr is not None:
@@ -136,8 +141,14 @@ def limit_reference(derivation, base: dict, *, lr: float, base_depth: dict | Non
     optimizer, graph = derivation.row_steps[0], derivation.graph
     check_regroups(graph, base)
     try:
-        rules = parameterize(derivation, optimizer) if rules is None else rules
-        gaps = declared_gaps(graph, optimizer, rules) + rank_gaps(derivation, compare_kwargs.get("ratios"))
+        gaps = op_gaps(graph) + rank_gaps(derivation, compare_kwargs.get("ratios"))
+        try:
+            rules = parameterize(derivation, optimizer) if rules is None else rules
+        except (NotImplementedError, ValueError, DerivationError):
+            if gaps:        # the op gaps stand without rules
+                return Reference(out_of_reach=gaps)
+            raise
+        gaps += transform_gaps(graph, optimizer, rules)
         if gaps:
             return Reference(out_of_reach=gaps)
         tokens, targets, inputs = limit_data(graph, base)

@@ -1,4 +1,5 @@
 # Done
+- **TP limit G28/G30 (2026-11-10).** A fixed `Mono` route top runs at its integer reference count (`executed_k` refuses a non-integer or out-of-range count); preflight checks transforms only for stepped parameters (rule `lr`), after op gaps.
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
   `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: exact bounds on the drift of the spline argmins

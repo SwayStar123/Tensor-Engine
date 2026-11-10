@@ -188,19 +188,25 @@ def test_live_unstepped_parameter_needs_no_transform_limit():
     assert refused.rows == []
 
 
+def routed_graph(mono: bool, normalize: bool):
+    g = Graph()
+    d_model, experts = g.dim("d_model", width=1), g.dim("experts", base_size=4)
+    top = Mono() if mono else g.dim("topk", base_size=2)
+    x = g.norm(g.linear(g.input("tokens", g.dim("vocab")), d_model, "embed"), "ln")
+    scores = g.act(g.linear(x, experts, "W_router"), "sigmoid", "scores")
+    values = g.grouped(x, experts, d_model, "W_expert")
+    routed = g.route(scores, values, experts, top, "routed", normalize=normalize, **({"top_base_size": 2} if mono else {}))
+    g.loss(g.linear(routed, g.dim("out"), "unembed"))
+    return g
+
+
 @pytest.mark.parametrize("normalize", [False, True])
 def test_fixed_mono_routing_reference_matches_dim_routing(normalize):
-    from tensor_engine.primitives.route import moe_block
-
-    base = {"vocab": 8, "d_model": 8, "ff": 8, "experts": 4, "topk": 2, "shared_ff": 8}
-    dim_graph, mono_graph = (moe_block(normalize=normalize) for _ in range(2))
-    route = next(op for op in mono_graph.ops if op.kind == "route")
-    route.attrs["top_dim"] = None
-    dim_d, mono_d = (derive_for(graph, SGD) for graph in (dim_graph, mono_graph))
+    base = {"vocab": 8, "d_model": 8, "experts": 4, "out": 8, "topk": 2}
+    dim_d, mono_d = (derive_for(routed_graph(mono, normalize), SGD) for mono in (False, True))
     expected = run(dim_d, base, **CHEAP)
     assert expected.applicable and expected.rows, expected.out_of_reach
-    actual = run(mono_d, base, **CHEAP)
-    assert_rows_are_compares(actual, expected.rows)
+    assert_rows_are_compares(run(mono_d, {k: v for k, v in base.items() if k != "topk"}, **CHEAP), expected.rows)
 
 
 def test_every_op_and_parameter_out_of_reach_is_listed(monkeypatch):
@@ -217,6 +223,16 @@ def test_every_op_and_parameter_out_of_reach_is_listed(monkeypatch):
     assert [(g.name, g.category) for g in gaps[len(missing):]] == [
         (n, "transform") for n, p in d.graph.params.items() if p.trainable]
     assert all(g.triage == UNSUPPORTED for g in gaps)
+
+
+def test_op_gaps_stand_when_parameterize_refuses_an_unsettled_derivation(monkeypatch):
+    """The op gaps need no rules: an unsettled derivation does not hide them behind its own refusal."""
+    monkeypatch.setattr(type(PRIMITIVES["act"]), "limit", Primitive.limit)
+    d = replace(derive_for(mlp(), SGD), unsettled=("streams stopped",))
+    missing = [op for op in d.graph.ops if not has_limit_rule(op.kind)]
+    assert missing
+    gaps = run(d, {"in": 8, "hidden": 8, "out": 8}, **CHEAP).out_of_reach
+    assert [(g.name, g.category, g.kind) for g in gaps] == [(op.output.name, "op", op.kind) for op in missing]
 
 
 def test_verdicts_set_each_rows_kind():

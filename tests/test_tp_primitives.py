@@ -869,17 +869,40 @@ def test_fixed_mono_route_matches_dim_and_torch_values_and_vjps(normalize, k):
                 torch.testing.assert_close(torch.zeros_like(finite) if grad is None else grad, finite.grad)
 
 
-@pytest.mark.parametrize("mono", [False, True])
-def test_route_rejects_top_count_exceeding_current_members(mono):
+def mono_route(top, reference=3):
+    g = Graph()
+    over, feature = g.dim("members", base_size=4, width=1), g.dim("feature")
+    scores = g.input("scores", over, encoding="dense")
+    values = g.input("values", (over, feature), encoding="dense")
+    return g.route(scores, values, over, top, "routed", top_base_size=reference).producer
+
+
+@pytest.mark.parametrize("top, ratios, members, message", [
+    (Mono.of(width=Fraction(-1, 2)), {"width": 2}, 4, "2.12.*not an integer"),
+    (Mono.of(width=-1), {"width": 4}, 4, "0.75.*not an integer"),
+    (Mono.of(width=-1), {"width": 12}, 4, "0.25.*not an integer"),
+    (Mono.of(width=1), {"width": 2}, 4, "k = 6.*4 members"),
+    (Mono.of(width=1), {}, 4, "axis 'width'.*no ratio"),
+], ids=["fractional", "below-one", "far-below-one", "above-members", "missing-axis"])
+def test_mono_route_refuses_an_unexecutable_top_count(top, ratios, members, message):
     from types import SimpleNamespace
     from tensor_engine.primitives.route import executed_k
 
+    ctx = SimpleNamespace(size=lambda d: members, ratios=ratios)
+    with pytest.raises(ValueError, match=f"route routed.*{message}"):
+        executed_k(mono_route(top), ctx)
+
+
+def test_mono_route_executes_an_integer_count_and_dim_count_above_members_is_refused():
+    from types import SimpleNamespace
+    from tensor_engine.primitives.route import executed_k
+
+    ctx = SimpleNamespace(size=lambda d: 8, ratios={"width": 2})
+    assert executed_k(mono_route(Mono.of(width=1)), ctx) == 6
     g = Graph()
     over, feature = g.dim("members", base_size=4), g.dim("feature")
-    scores = g.input("scores", over, encoding="dense")
-    values = g.input("values", (over, feature), encoding="dense")
-    top = Mono() if mono else g.dim("top", base_size=3)
-    routed = g.route(scores, values, over, top, "routed", **({"top_base_size": 3} if mono else {}))
+    routed = g.route(g.input("scores", over, encoding="dense"), g.input("values", (over, feature), encoding="dense"),
+                     over, g.dim("top", base_size=3), "routed")
     ctx = SimpleNamespace(size=lambda d: {"members": 2, "top": 3}[d.name], ratios={})
     with pytest.raises(ValueError, match="k = 3.*2 members"):
         executed_k(routed.producer, ctx)
@@ -1219,7 +1242,7 @@ VALUE_CHECKED = {
     "keymask": "test_compressed_attention_limit", "pool": "test_compressed_attention_limit",
     "concat": "test_compressed_attention_limit", "stop_gradient": "test_compressed_attention_limit",
     "depth_stack": "test_attnres_limit", "depth_push": "test_attnres_limit", "depth_read": "test_attnres_limit",
-    "route": "test_fixed_mono_route_matches_dim_and_torch_values_and_vjps",
+    "route": "test_moe_limit; test_fixed_mono_route_matches_dim_and_torch_values_and_vjps",
     "grouped": "test_grouped_stack_limit", "dropout": "test_dropout_limit",
     "lerp": "test_lerp_and_offset_limits", "offset": "test_lerp_and_offset_limits",
     "feature_softmax": "test_feature_softmax_limit",

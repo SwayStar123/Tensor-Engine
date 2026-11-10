@@ -89,6 +89,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   message, dependency-ordered, prior results as givens.
 
 ## Next: engine theory and correctness
+- TP limit: a width-varying `Mono` route top (growing-member limit) is refused, not derived.
 
 - **Test-result cache (task 111).** The fast tier is 20 min of real computing per PR: reuse a pass only when all the test
   ran is unchanged, shown by mutation checks; trains and release always run in full.
