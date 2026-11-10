@@ -1,7 +1,5 @@
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Basic.Real.Sign
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Analysis.Matrix.HermitianFunctionalCalculus
 
 /-! Rank-one Gram matrices: `cfc` of a quadratic-spectrum matrix and the Gram of `a bᵀ`. -/

@@ -1,10 +1,7 @@
 /- The random-stream attention layer at initialisation (the initial network of `trainSpec`, S = 2 positions): the stream
    vectors x_0, x_1 are rows of the base program (embedding matrices on the constant 1: iid N(0, 1) rows), and q_p = Q x_p,
    k_p = K x_p are fresh dense matrices applied to those RANDOM vectors. -/
-import Mathlib.Analysis.Real.Sqrt
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.GqaWit
 import TensorEngine.Proofs.Blocks.RandStream.Limit
 
