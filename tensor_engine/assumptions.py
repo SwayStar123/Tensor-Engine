@@ -157,6 +157,14 @@ def structure(value) -> Structure | Beta:
     return _parse(value, Structure, True, "update structure")
 
 
+class Rung(Choice):
+    """How far a stated assumption is discharged (`Stated.rung`)."""
+    STATED = "stated"               # taken on trust
+    PROVED = "proved"               # claims prove it from weaker premises in the setting the rule uses
+    CHECKED = "checked"             # `validate` confirms or refutes it on the user's module
+    IRREDUCIBLE = "irreducible"     # a fact about the user's data or intent
+
+
 @dataclass(frozen=True)
 class Stated:
     """A named assumption a rule makes that is not a modelling choice: fixed, owned by the primitive or transform
@@ -171,7 +179,10 @@ class Stated:
     rules read at its asymptote 1, its closed form (op, size, uses, degrees) -> the factor (`crossover.Rise`).
     ``rank_one_lift``: the rule it accompanies reads an update flat over min(fan_in, fan_out) directions, so a rank-one
     step (a first step with one use) is larger by that rank's square root (`bounds`); declared on the assumption, not
-    derived; not part of its identity."""
+    derived; not part of its identity.
+
+    ``proved``: claims proving it from weaker premises in the rule's setting. ``check``: the `validate` function that
+    confirms or refutes it on the user's module. ``irreducible``: why it is a fact of the user's data or intent."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
@@ -179,6 +190,18 @@ class Stated:
     entails: tuple = field(default=(), compare=False, repr=False)
     rise: Callable | None = field(default=None, compare=False, repr=False)
     rank_one_lift: bool = field(default=False, compare=False, repr=False)
+    proved: tuple[str, ...] = ()
+    check: str = ""
+    irreducible: str = ""
+
+    def __post_init__(self):
+        if self.irreducible and (self.proved or self.check):
+            raise ValueError(f"{self.name}: an irreducible assumption is neither proved nor checked")
+
+    @property
+    def rung(self) -> Rung:
+        return (Rung.PROVED if self.proved else Rung.CHECKED if self.check else
+                Rung.IRREDUCIBLE if self.irreducible else Rung.STATED)
 
 
 @dataclass(frozen=True)
@@ -843,12 +866,27 @@ JOINT_CAPTURE_INDEPENDENCE = Stated(
 # formalization")
 SPREAD_ATTENTION = Stated(
     "spread attention",
-    "K_eff = 1 / sum_k p_k^2 is Theta(keys) (a score range bounded independently of the scaling axes suffices): "
-    "weights ~1/keys, softmax derivative exponent v - keys. With K_eff = O(1) from a parameter-independent score "
-    "offset (a sink) these per-entry readings under-estimate but the W_q / W_k lrs hold unless 1 - max p -> 0 (lazy); "
-    "sharpness learned through q.k is not covered. The derivative readings also take the output gradient's per-key "
-    "scores not concentrated on their weighted mean (their centred part at their own scale)",
-    special_cases=("softmax_uniform_init",))
+    "K_eff = 1 / sum_k p_k^2 is Theta(keys) supports only the aggregate reading (weights ~1/keys on average). The "
+    "per-entry readings, weights -keys and the softmax derivative v - keys (the softmax and sink_softmax rules), need "
+    "every weight in [a/keys, b/keys] with a, b > 0 fixed, i.e. a score range bounded independently of the scaling "
+    "axes; the derivative's lower bound also needs the output gradient noncancelling, |v - mean(v) 1| >= eps |v| with "
+    "eps > 0 fixed independently of the scaling axes. With a sink (K_eff = O(1)) the per-entry readings "
+    "under-estimate but the W_q / W_k lrs hold unless 1 - max p -> 0; sharpness learned through q.k is not covered. "
+    "Training over a growing key count need not preserve it. For ordinary attention on frozen tokens under "
+    "simultaneous plain SGD at a fixed rate exponent and fixed T, realizable normalised Grams (PSD, unit diagonal, "
+    "rank <= width), losses with |l'(0)| <= 1 and a common Lipschitz constant L on l', and keys ~ width^gamma below a "
+    "threshold that falls with T are sufficient for the trained scores to reach their fixed-keys limits (not "
+    "necessary: identical tokens reach them at any keys), and converged scores need not spread (findings 2026-11-10 "
+    "\"Spread attention's derivative\" and \"Trained attention at the critical keys rate\")",
+    special_cases=("softmax_uniform_init", "softmax_repeated_key_spread", "softmax_derivative_noncancellation"))
+
+KEY_COUNT_SCORE_RATE = Stated(
+    "key-count score rate",
+    "a normalisation of exp-logits (softmax, pooling, Sinkhorn, depth read) over a growing count whose logits are "
+    "trained: the lr of the parameters the logits are computed from is undetermined along the count in general, since "
+    "the logits' change depends on the input Gram and the loss, which per-op exponents do not see; the derived rate "
+    "rests on that reading (P42's evidence is attention scores, confirmed only for equicorrelated tokens under a "
+    "linear loss; the other normalisations follow by the same structure)")
 
 ALIGNED_HEAD_CHANGE = Stated(
     "aligned head change",
@@ -856,11 +894,20 @@ ALIGNED_HEAD_CHANGE = Stated(
     "at its initialization scale; this width-limit regime is stated, not inferred from the optimizer, and at finite "
     "horizon can depend on the O(1) step-size constant")
 
-UNIFORM_HEAD_SCORES = Stated(
-    "uniform head scores",
-    "with a growing retained score axis (heads, positions) at a fixed contracted size, every score and score change "
-    "is bounded uniformly along it and no head carries more than a fixed multiple of the average share; at Gaussian "
-    "init this holds only up to the log factor of a max over the axis, which exponents do not resolve")
+HEAD_AVERAGED_SCORES = Stated(
+    "head-averaged scores",
+    "with a growing retained score axis (heads, positions) at a fixed contracted size d, the exponents read scores, "
+    "score changes and head shares as averages (mean squares) along it, which converge at a fixed step count (heads, "
+    "canonical-rate SGD: shown in P43, not formalised; other optimizers stated). No bound uniform along it holds: over "
+    "H heads the max score d^-1/2 q.k is ~ ln(H) / sqrt(d) at init, and after t steps the max score and change is "
+    "O_P(ln^k_t H) with k_1 = 3 and k_2 = 5, both attained by examples (t = 1 at a bounded initial readout norm), "
+    "k_t = 3 (5^(t-1) + 1) / 2 for t >= 3, not known sharp (2t + 1 given stable raw-query Grams or frozen output "
+    "layers); with a positive mean change the max / mean share is O_P(ln^(2 k_t) H), changes alone included. The "
+    "smallest weight over heads in a causal row p is, at init, H^(-beta_p + o_P(1)), beta_p = max_{q,r <= p} "
+    "sqrt(2 (1 - C_qr) / d) > 0 for distinct tokens, so no per-head softmax constant is uniform; after t steps it is "
+    "at least (p + 1)^-1 exp(-O_P(ln^k_t H)), and in the attaining examples -log P_min = Theta_P(ln^3 H) at t = 1 and "
+    "Theta_P(ln^5 H) at t = 2. P43's results hold at fixed positions S, d and T, on frozen tokens of Gram C, under "
+    "canonical-rate SGD with Lipschitz loss derivatives")
 
 FIRST_STEP_COHERENCE_RATIOS = Stated(
     "first-step coherence ratios",
