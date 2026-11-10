@@ -49,7 +49,7 @@ PILOT_FIRST_SEED = 10 ** 6    # PROTOCOL 1a.1: the pilot's first seed (`pilot_se
 # PROTOCOL 1a.1, per model at its registered widths: the rows' pilot size (`rows_pilot_seeds`; other widths and
 # module_conformance keep `pilot_seeds`), the size minimising pilot + count read from the model's CPU pilot
 # (`seeds.pilot_size`, `seed_options.py --pilot-size`); a row still straddling at it leaves no count (`seeds.bounded`)
-PILOT_SIZES = {"llama": 27, "deepseek": 2128}
+PILOT_SIZES = {"llama": 27, "deepseek": 2373}
 POWER = 0.95    # PROTOCOL 1a.1: the power each low-side test and slope margin must reach at the count its pilot derives
 # PROTOCOL 1a.1: the slowest vanishing the low side must detect at that count, RMS ~ its law times n^-DECAY
 DECAY = 0.3
