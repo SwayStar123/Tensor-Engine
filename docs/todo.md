@@ -139,7 +139,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **P0.13 Optimizer calculus follow-ups.** Memory classes (Adafactor, AdEMAMix), drawn first steps above
   `DRAWN_ENTRIES`, AdaMuon / NorMuon, capture on a manifold. → `research/optimizer_calculus.md`
   - moving-beta step bounds (P45, task 114d): the `adam_clock_bound` discharge is reachable only via
-    `schedule(betas=)` (`parameter_schedules` and the optimizer descriptor carry no base betas), and `ademamix
+    `schedule(betas=, eps=)` (`parameter_schedules` and the optimizer descriptor carry no base betas or eps), and `ademamix
     slow-moment bound` (a transform assumption) is never discharged; per-step-beta `adamDirS`, `ademamixDir` and
     `slowDir` are Python-checked mirrors without a Lean differential; kappa in (1, 2) toward h -> 0, the bounded-horizon certificate
     (P45 R8), the AdEMAMix warmup refutation (R6) and P47's stochastic L^p bound are not in Lean.

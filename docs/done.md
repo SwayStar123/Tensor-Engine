@@ -9,7 +9,8 @@
 - **Moving-beta step bounds (task 114d / P45, 2026-11-10).** `adam_clock_bound`, `ademamix_slow_moment` (Lean): the
   exact constant S_t, the local criterion for beta schedules, the corrected clock box, the κ ≤ 1 clock bound, AdEMAMix's
   μκ < 2 threshold and the refutation witnesses. The κ ≤ 1 bound proves `moving-beta step bound` in `sde.schedule`
-  only when base betas reach it through `schedule(betas=)`: no shipped model path passes them.
+  only when base betas and an eps > 0 reach it through `schedule(betas=, eps=)` (at eps = 0 the executed 0/0 is nan):
+  no shipped model path passes them. `ademamix slow-moment bound` is carried for alpha > 0 only.
 - **P47 finite-level formalisation (task 114d, 2026-11-10).** Areas FilterKernels (EMA kernel l1 under gap vs power
   clock transfer; frozen linear-filter second moments), FilterStates (fixed-memory stationary state; Adam entrance and
   bias-correction bounds), FilterWitnesses (centred finite-support law with negative Adam susceptibility at t = 2; sign

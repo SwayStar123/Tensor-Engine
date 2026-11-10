@@ -429,7 +429,8 @@ theorem clock_criterion {κ h M : ℝ} (hκ : 0 < κ) (hκh : κ * h < 1) (hst :
 
 /-- **One clock with κ ≤ 1 (β₂ at least as slow as β₁): |step| ≤ κ^(-1/2)** at every count, for every gradient history,
     ε ≥ 0, and every schedule moving h along the clock (any warmup or switching), over the whole beta domain
-    0 < h ≤ 1, κh < 1. The engine's discharge of `moving-beta step bound`. -/
+    0 < h ≤ 1, κh < 1. The engine's discharge of `moving-beta step bound`, at ε > 0 only (at ε = 0 the executed
+    step's 0/0 is nan where `adamDirS` reads 0). -/
 theorem abs_adamDirS_clock_le {κ ε : ℝ} (hκ0 : 0 < κ) (hκ1 : κ ≤ 1) (hε : 0 ≤ ε) {h : ℕ → ℝ} {t : ℕ} (ht : 1 ≤ t)
     (hh0 : ∀ i < t, 0 < h i) (hh1 : ∀ i < t, h i ≤ 1) (hκh : ∀ i < t, κ * h i < 1) (g : ℕ → ℝ) :
     |adamDirS (fun i => 1 - h i) (fun i => 1 - κ * h i) ε g t| ≤ (Real.sqrt κ)⁻¹ := by

@@ -863,7 +863,7 @@ def _rule_data(transform: Transform | TransformRuleData) -> TransformRuleData:
 
 
 def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
-             betas: tuple[float, float] | None = None, exposure: Exposure = Exposure(),
+             betas: tuple[float, float] | None = None, eps: float | None = None, exposure: Exposure = Exposure(),
              parameter_scale: Mono | None = None, zero_init: bool | None = None) -> ScheduleExponents:
     """Derive one schedule from declared response and memory data.
 
@@ -877,6 +877,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     sigma D^-1/2, where the drift vanishes and no class has a nondegenerate joint limit, p16 (A)) every class is refused
     (`NO_ISO_HORIZON_FAMILY`, `NO_JOINT_DRIFT_DIFFUSION_SCALING`).
 
+    ``betas``, ``eps``: the param group's base values (its eps is the base times a positive factor, so its sign).
     ``zero_init``: whether the parameter starts at zero (None: not given), which decay reads where Delta moves
     (`_trained_scale`). A failed offset certificate is reported in ``offset_certificate_status`` but does not discard
     otherwise determined exponents.
@@ -930,9 +931,12 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     equal_betas = beta1 == beta2 and betas is not None and betas[0] == betas[1]
     if data.second_moment_normalised and second_moves and not equal_betas:
         # adam_clock_bound (e): one clock keeps kappa = (1 - b2)/(1 - b1) < 1 of base betas 0 <= b1 < b2 < 1
-        # (BETA_CLOCK_KEPT), and `torch_bridge.param_groups` renders only betas in [0, 1): 0 < h <= 1, kappa h < 1
+        # (BETA_CLOCK_KEPT), and `torch_bridge.param_groups` renders only betas in [0, 1): 0 < h <= 1, kappa h < 1;
+        # eps > 0, since at eps = 0 the executed 0/0 (a zero state and gradient) is nan where Lean reads 0
         one_slow_clock = beta1 == beta2 and betas is not None and 0 <= betas[0] < betas[1] < 1
-        proved = (ADAM_CLOCK_BOUND.name,) if one_slow_clock and data.transform.step_form is StepForm.ADAM else ()
+        damped = eps is not None and eps > 0
+        proved = ((ADAM_CLOCK_BOUND.name,) if one_slow_clock and damped and data.transform.step_form is StepForm.ADAM
+                  else ())
         assumptions.append(replace(MOVING_BETA_STEP_BOUND, proved=proved))
     eps_response = scale.epsilon_response or EpsilonResponse.CO_SCALED
     scope = data.response_scope

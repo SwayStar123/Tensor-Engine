@@ -29,8 +29,9 @@ ADEMAMIX_CLOCK = Stated(
 ADEMAMIX_SLOW_BOUND = Stated(
     "ademamix slow-moment bound",
     "Entries are O(1) (degree 0) provided alpha |m2| / (sqrt(v_hat) + eps) stays O(1) for the gradients training "
-    "produces. Over every gradient history it is bounded iff beta3^2 < beta2 (`ademamix_slow_moment`), which the "
-    "paper's (0.9, 0.999, 0.9999) breaks.",
+    "produces (carried for alpha > 0; alpha = 0 is Adam's step). At fixed betas the unmultiplied slow term "
+    "|m2| / (sqrt(v_hat) + eps) is bounded over every gradient history iff beta3^2 < beta2 (`ademamix_slow_moment`), "
+    "which the paper's (0.9, 0.999, 0.9999) breaks.",
     special_cases=("ademamix_slow_moment",),
 )
 MARS_APPROXIMATE = Stated(
@@ -53,7 +54,10 @@ class AdEMAMix(Wrapper):
     alpha: float = 5.0
     memory: float = 1000.0
     warmup: int = 0
-    own_assumptions = (ADEMAMIX_CLOCK, ADEMAMIX_SLOW_BOUND)
+
+    @property
+    def own_assumptions(self):
+        return (ADEMAMIX_CLOCK, ADEMAMIX_SLOW_BOUND) if self.alpha > 0 else (ADEMAMIX_CLOCK,)   # alpha = 0: no slow term
 
     def __post_init__(self):
         if not (isinstance(self.inner, Elementwise) and self.inner.damped):

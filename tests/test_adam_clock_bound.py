@@ -107,7 +107,25 @@ def test_c0_as_first_posed_contains_unstable_pairs():
 
     for unstable in ((0.5, 0.25), (0.4, 0.1)):
         assert bound(unstable).proved == ()
-    assert bound((0.9, 0.999)).proved == (ADAM_CLOCK_BOUND.name,)
+    assert bound((0.9, 0.999)).proved == ()          # eps not given: `test_the_clock_discharge_needs_a_positive_eps`
+
+
+def test_the_clock_discharge_needs_a_positive_eps():
+    """At eps = 0 a zero state and g = 0 make the executed step 0/0 = nan where Lean's `adamDir` reads x/0 = 0, so
+    `adam_clock_bound` (e) proves the bound only for a group whose base eps (scaled by a positive factor) is > 0."""
+    assert math.isnan(_steps(Elementwise(), [0.0], (0.9, 0.999))[0])
+    assert _steps(Elementwise(), [0.0], (0.9, 0.999), eps=1e-8)[0] == 0.0
+    scale = TrainingScale(Mono.of(tokens=-1))
+
+    def proved(**kwargs):
+        found = [s for s in schedule(Elementwise(), scale, betas=(0.9, 0.999), **kwargs).assumes
+                 if s.name == MOVING_BETA_STEP_BOUND.name]
+        assert len(found) == 1
+        return found[0].proved
+
+    assert proved() == ()
+    assert proved(eps=0.0) == ()
+    assert proved(eps=1e-8) == (ADAM_CLOCK_BOUND.name,)
 
 
 @pytest.mark.parametrize("kappa", [0.01, 0.5, 1.0])

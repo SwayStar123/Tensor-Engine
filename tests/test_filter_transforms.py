@@ -256,6 +256,25 @@ def test_ademamix_slow_moment_bound_is_uniform_only_when_beta3_squared_is_below_
         assert (largest > 1e3) if grows else (largest <= uniform)
 
 
+def test_ademamix_without_alpha_keeps_adams_bound_at_the_papers_betas():
+    """alpha = 0 at the paper's b3 = 0.9999, b2 = 0.999 (b3^2 > b2): the multiplied slow term is identically 0, so on
+    the spike history that grows the alpha = 5 step the executed step is Adam's, below its uniform bound; the
+    slow-moment bound (a criterion on the unmultiplied term, for alpha > 0) is not carried there."""
+    from tensor_engine.filter_transforms import ADEMAMIX_SLOW_BOUND
+    b1, b2 = 0.9, 0.999
+    transform = AdEMAMix(alpha=0.0)
+    assert (1 - (1 - b1) / transform.memory) ** 2 > b2
+    uniform = (1 - b1) / ((1 - b1 / math.sqrt(b2)) * math.sqrt(1 - b2))
+    state, adam = {}, {}
+    for t in range(1, 30_001):
+        g = torch.tensor([[1.0 if t == 1 else 0.0]], dtype=torch.float64)
+        u = transform.execute(g, state, t, (b1, b2), 0.0)
+        assert torch.equal(u, Elementwise().execute(g, adam, t, (b1, b2), 0.0))
+        assert abs(u.item()) <= uniform
+    assert ADEMAMIX_SLOW_BOUND not in transform.assumes
+    assert ADEMAMIX_SLOW_BOUND in AdEMAMix().assumes
+
+
 @pytest.mark.parametrize("chain", [ADEMAMIX, MARS, MARS_LION, MARS_SHAMPOO], ids=lambda c: c.name)
 @pytest.mark.parametrize("graph", [mlp(), deep_transformer(modern=True)], ids=["mlp", "transformer"])
 def test_rules_are_the_inner_transforms(chain, graph):
