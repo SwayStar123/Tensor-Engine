@@ -259,9 +259,10 @@ def isolate(args, pytest_args) -> int:
     def alone(number_target):
         number, target = number_target
         store = work / "stores" / str(number)
-        subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",  # an empty store: all record
-                        "--basetemp", str(work / "bt" / str(number)), *pytest_args, target], cwd=ROOT,
-                       env={**env, "RESULT_CACHE_STORE": str(store)}, capture_output=True)
+        if not any(store.rglob("*.npz")):       # a rerun resumes: a target recorded before is not run again
+            subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",  # an empty store: all record
+                            "--basetemp", str(work / "bt" / str(number)), *pytest_args, target], cwd=ROOT,
+                           env={**env, "RESULT_CACHE_STORE": str(store)}, capture_output=True)
         return target, pieces_by_test(store)
 
     missing = {}
