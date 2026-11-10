@@ -37,7 +37,6 @@ from tensor_engine.primitives.softmax import softmax
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import _ratios_of
-from tests.test_assumptions import DERIVATIVE_PREMISE
 from tests.test_claims_attention_limit import _engine_graph
 
 RHO = 0.5           # equicorrelation C = (1 - rho) I + rho 11^T
@@ -344,7 +343,7 @@ def test_derivative_reading_needs_every_weight_bounded():
     """p_1 = k^-1/2, the rest uniform, v = e_1: K_eff / k > 1/2 and v is noncancelling, yet k |J v| / |v| >= sqrt(k) - 1
     (exactly: (J v)_1 = p_1 (1 - p_1)) grows, so `SPREAD_ATTENTION` names the two-sided weight bounds, not K_eff."""
     text = " ".join(SPREAD_ATTENTION.statement.split())
-    assert [s for s in DERIVATIVE_PREMISE if s not in text] == []
+    assert "supports only the aggregate reading" in text and "every weight in [a/keys, b/keys]" in text
     for keys in (2 ** 8, 2 ** 12, 2 ** 16):
         top = keys ** -0.5
         weights = torch.full((keys,), (1 - top) / (keys - 1), dtype=torch.float64)
