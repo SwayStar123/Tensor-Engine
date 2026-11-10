@@ -2802,11 +2802,9 @@ def _state_gradient_attainment(d: Derivation, optimizer=None) -> None:
 
 def _gradient_coefficients(r: ParamResult, optimizer) -> tuple[str, ...]:
     """The coefficients the executed rules size by ``r``'s gradient: those that move when one of its gradient scales
-    (training, init, eps) is shifted along a fresh axis, each alone (a difference of two is not missed) and all together
-    (a max of two is not); the weight decay
-    is read from the lr. The shift lowers the step (against its gradient degree's sign): no clip binds."""
-    degree = optimizer.noise_powers(r.param, r.geometry)[0]
-    probe = Mono.of(**{"gradient probe": -1 if degree >= 0 else 1})
+    (training, init, eps) is lowered along a fresh axis, as a weak or tied gradient may truly be smaller, each alone (a
+    difference of two is not missed) and all together (a max of two is not); the weight decay is read from the lr."""
+    probe = Mono.of(**{"gradient probe": -1})
     fields = [f for f in ("grad_out", "grad_init", "eps_gradient") if getattr(r, f) is not None]
     shifts = [replace(r, **{f: getattr(r, f) + probe for f in group}) for group in [*([f] for f in fields), fields]]
     lr = any(optimizer.lr(r, ONE) != optimizer.lr(shifted, ONE) for shifted in shifts)

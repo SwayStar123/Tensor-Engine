@@ -171,7 +171,6 @@ def test_parts_that_do_not_make_up_the_derivation_s_gradients_are_refused(monkey
 def _executed_step(optimizer, graph, name, scale):
     """The weight change of one executed step (`EngineOptimizer`, the group `update_config` gives) of ``name`` on a fixed
     random gradient times ``scale``."""
-    import torch
     from tensor_engine.param_geometry import param_geometry
     from tensor_engine.torch_optim import DEFAULT_EPS, EngineOptimizer, update_config
     param = graph.params[name]
