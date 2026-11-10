@@ -73,39 +73,38 @@ theorem slice_flip_witness :
 
 end SignFlip
 
-theorem slice_flip_uncorrelated_identity_holds : slice_flip_uncorrelated_identity :=
+theorem slice_flip_zero_cross_moment_identity_holds : slice_flip_zero_cross_moment_identity :=
   ⟨SignFlip.slice_flip, SignFlip.slice_flip_witness⟩
 
 namespace SignFlip
 
-lemma meanSquare_update {n : ℕ} (x : Fin n → ℝ) (e : Fin n) :
-    Ops.meanSquare n (Function.update x e (-x e)) = Ops.meanSquare n x := by
-  have : ∀ j, Function.update x e (-x e) j * Function.update x e (-x e) j = x j * x j := fun j => by
-    by_cases h : j = e <;> simp [h]
-  simp only [Ops.meanSquare, this]
+lemma sq_flip {n : ℕ} (x : Fin n → ℝ) (S : Finset (Fin n)) (j : Fin n) :
+    (if j ∈ S then -x j else x j) * (if j ∈ S then -x j else x j) = x j * x j := by
+  split_ifs <;> ring
 
-lemma sumSq_update {n : ℕ} (x : Fin n → ℝ) (e : Fin n) :
-    Ops.sumSq n (Function.update x e (-x e)) = Ops.sumSq n x := by
-  have : ∀ j, Function.update x e (-x e) j * Function.update x e (-x e) j = x j * x j := fun j => by
-    by_cases h : j = e <;> simp [h]
-  simp only [Ops.sumSq, this]
+lemma meanSquare_flip {n : ℕ} (x : Fin n → ℝ) (S : Finset (Fin n)) :
+    Ops.meanSquare n (fun j => if j ∈ S then -x j else x j) = Ops.meanSquare n x := by
+  simp only [Ops.meanSquare, sq_flip]
 
-theorem norm_odd (n : ℕ) (eps : ℝ) (g x : Fin n → ℝ) (e i : Fin n) :
-    let x' := Function.update x e (-x e)
-    (Ops.rmsnorm eps x' i = if i = e then -Ops.rmsnorm eps x i else Ops.rmsnorm eps x i) ∧
-    (Ops.rmsnormGain eps g x' i = if i = e then -Ops.rmsnormGain eps g x i else Ops.rmsnormGain eps g x i) ∧
-    (Ops.l2norm eps x' i = if i = e then -Ops.l2norm eps x i else Ops.l2norm eps x i) ∧
-    (Ops.l2normGain eps g x' i = if i = e then -Ops.l2normGain eps g x i else Ops.l2normGain eps g x i) := by
+lemma sumSq_flip {n : ℕ} (x : Fin n → ℝ) (S : Finset (Fin n)) :
+    Ops.sumSq n (fun j => if j ∈ S then -x j else x j) = Ops.sumSq n x := by
+  simp only [Ops.sumSq, sq_flip]
+
+theorem norm_odd (n : ℕ) (eps : ℝ) (g x : Fin n → ℝ) (S : Finset (Fin n)) (i : Fin n) :
+    let x' := fun j => if j ∈ S then -x j else x j
+    (Ops.rmsnorm eps x' i = if i ∈ S then -Ops.rmsnorm eps x i else Ops.rmsnorm eps x i) ∧
+    (Ops.rmsnormGain eps g x' i = if i ∈ S then -Ops.rmsnormGain eps g x i else Ops.rmsnormGain eps g x i) ∧
+    (Ops.l2norm eps x' i = if i ∈ S then -Ops.l2norm eps x i else Ops.l2norm eps x i) ∧
+    (Ops.l2normGain eps g x' i = if i ∈ S then -Ops.l2normGain eps g x i else Ops.l2normGain eps g x i) := by
   intro x'
-  by_cases h : i = e
-  · subst h
-    simp [x', Ops.rmsnormGain, Ops.l2normGain, Ops.rmsnorm, Ops.l2norm, meanSquare_update, sumSq_update]
-  · simp [x', h, Ops.rmsnormGain, Ops.l2normGain, Ops.rmsnorm, Ops.l2norm, meanSquare_update, sumSq_update]
+  by_cases h : i ∈ S
+  · simp [x', h, Ops.rmsnormGain, Ops.l2normGain, Ops.rmsnorm, Ops.l2norm, meanSquare_flip, sumSq_flip]
+  · simp [x', h, Ops.rmsnormGain, Ops.l2normGain, Ops.rmsnorm, Ops.l2norm, meanSquare_flip, sumSq_flip]
 
 end SignFlip
 
-theorem norm_odd_in_entry_identity_holds : norm_odd_in_entry_identity :=
-  fun n eps g x e i => SignFlip.norm_odd n eps g x e i
+theorem norm_odd_in_slice_identity_holds : norm_odd_in_slice_identity :=
+  fun n eps g x S i => SignFlip.norm_odd n eps g x S i
 
 namespace SignFlip
 
@@ -170,8 +169,57 @@ theorem cross (a b a' b' : Ω → ℝ) (c s c' s' : ℝ)
 
 end SignFlip
 
-theorem rope_pair_uncorrelated_identity_holds : rope_pair_uncorrelated_identity := by
-  refine ⟨fun a b c s hab ha hb h0 hm hcs => SignFlip.within a b c s hab ha hb h0 hm hcs,
+namespace SignFlip
+
+theorem rope_within {Ω : Type*} [MeasureSpace Ω] {h : ℕ} (X : Fin (h + h) → Ω → ℝ) (base : ℝ) (t : ℕ) (i : Fin h)
+    (hab : Integrable (fun ω => X (Fin.castAdd h i) ω * X (Fin.natAdd h i) ω))
+    (ha : Integrable (fun ω => X (Fin.castAdd h i) ω ^ 2)) (hb : Integrable (fun ω => X (Fin.natAdd h i) ω ^ 2))
+    (h0 : ∫ ω, X (Fin.castAdd h i) ω * X (Fin.natAdd h i) ω = 0)
+    (hm : ∫ ω, X (Fin.castAdd h i) ω ^ 2 = ∫ ω, X (Fin.natAdd h i) ω ^ 2) :
+    let Y := fun j ω => Ops.rope base t h (fun k => X k ω) j
+    ∫ ω, Y (Fin.castAdd h i) ω * Y (Fin.natAdd h i) ω = 0 ∧
+      ∫ ω, Y (Fin.castAdd h i) ω ^ 2 = ∫ ω, Y (Fin.natAdd h i) ω ^ 2 ∧
+      ∫ ω, Y (Fin.castAdd h i) ω ^ 2 = ∫ ω, X (Fin.castAdd h i) ω ^ 2 := by
+  intro Y
+  have w := within (fun ω => X (Fin.castAdd h i) ω) (fun ω => X (Fin.natAdd h i) ω)
+    (Real.cos (Ops.ropeAngle base t h i)) (Real.sin (Ops.ropeAngle base t h i)) hab ha hb h0 hm
+    (Real.cos_sq_add_sin_sq _)
+  simp only [Y, Ops.rope_left, Ops.rope_right]
+  refine ⟨Eq.trans (by congr 1; funext ω; ring) w.1,
+    Eq.trans (Eq.trans (by congr 1; funext ω; ring) w.2.1) (by congr 1; funext ω; ring),
+    Eq.trans (by congr 1; funext ω; ring) w.2.2⟩
+
+theorem rope_cross {Ω : Type*} [MeasureSpace Ω] {h : ℕ} (X X' : Fin (h + h) → Ω → ℝ) (base : ℝ) (t t' : ℕ)
+    (i i' : Fin h)
+    (h1 : Integrable (fun ω => X (Fin.castAdd h i) ω * X' (Fin.castAdd h i') ω))
+    (h2 : Integrable (fun ω => X (Fin.castAdd h i) ω * X' (Fin.natAdd h i') ω))
+    (h3 : Integrable (fun ω => X (Fin.natAdd h i) ω * X' (Fin.castAdd h i') ω))
+    (h4 : Integrable (fun ω => X (Fin.natAdd h i) ω * X' (Fin.natAdd h i') ω))
+    (z1 : ∫ ω, X (Fin.castAdd h i) ω * X' (Fin.castAdd h i') ω = 0)
+    (z2 : ∫ ω, X (Fin.castAdd h i) ω * X' (Fin.natAdd h i') ω = 0)
+    (z3 : ∫ ω, X (Fin.natAdd h i) ω * X' (Fin.castAdd h i') ω = 0)
+    (z4 : ∫ ω, X (Fin.natAdd h i) ω * X' (Fin.natAdd h i') ω = 0) :
+    let Y := fun j ω => Ops.rope base t h (fun k => X k ω) j
+    let Y' := fun j ω => Ops.rope base t' h (fun k => X' k ω) j
+    ∫ ω, Y (Fin.castAdd h i) ω * Y' (Fin.castAdd h i') ω = 0 ∧
+    ∫ ω, Y (Fin.castAdd h i) ω * Y' (Fin.natAdd h i') ω = 0 ∧
+    ∫ ω, Y (Fin.natAdd h i) ω * Y' (Fin.castAdd h i') ω = 0 ∧
+    ∫ ω, Y (Fin.natAdd h i) ω * Y' (Fin.natAdd h i') ω = 0 := by
+  intro Y Y'
+  have w := cross (fun ω => X (Fin.castAdd h i) ω) (fun ω => X (Fin.natAdd h i) ω)
+    (fun ω => X' (Fin.castAdd h i') ω) (fun ω => X' (Fin.natAdd h i') ω)
+    (Real.cos (Ops.ropeAngle base t h i)) (Real.sin (Ops.ropeAngle base t h i))
+    (Real.cos (Ops.ropeAngle base t' h i')) (Real.sin (Ops.ropeAngle base t' h i')) h1 h2 h3 h4 z1 z2 z3 z4
+  simp only [Y, Y', Ops.rope_left, Ops.rope_right]
+  exact ⟨Eq.trans (by congr 1; funext ω; ring) w.1, Eq.trans (by congr 1; funext ω; ring) w.2.1,
+    Eq.trans (by congr 1; funext ω; ring) w.2.2.1, Eq.trans (by congr 1; funext ω; ring) w.2.2.2⟩
+
+end SignFlip
+
+theorem rope_pair_zero_cross_moment_identity_holds : rope_pair_zero_cross_moment_identity := by
+  refine ⟨fun X base t i hab ha hb h0 hm => SignFlip.rope_within X base t i hab ha hb h0 hm,
+    fun X X' base t t' i i' h1 h2 h3 h4 z1 z2 z3 z4 => SignFlip.rope_cross X X' base t t' i i' h1 h2 h3 h4 z1 z2 z3 z4,
+    fun a b c s hab ha hb h0 hm hcs => SignFlip.within a b c s hab ha hb h0 hm hcs,
     fun a b a' b' c s c' s' => SignFlip.cross a b a' b' c s c' s', ?_⟩
   have hN : ∀ (j l : Fin 2), HasLaw (noise 2 2 j l) (gaussianReal 0 1) := fun j l => (noise_stdNoise 2 2 j).law l
   have hI : ∀ {j l j' l' : Fin 2}, (j, l) ≠ (j', l') → IndepFun (noise 2 2 j l) (noise 2 2 j' l') :=

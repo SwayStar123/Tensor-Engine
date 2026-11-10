@@ -6,8 +6,8 @@ import TensorEngine.Proofs.SignFlip
 
 namespace TensorEngine
 
-#print axioms slice_flip_uncorrelated_identity_holds
-#print axioms norm_odd_in_entry_identity_holds
-#print axioms rope_pair_uncorrelated_identity_holds
+#print axioms slice_flip_zero_cross_moment_identity_holds
+#print axioms norm_odd_in_slice_identity_holds
+#print axioms rope_pair_zero_cross_moment_identity_holds
 
 end TensorEngine
