@@ -617,13 +617,14 @@ def test_a_gradient_whose_leading_order_cancels_over_its_rows_updates_from_the_n
         with pytest.raises(NotImplementedError, match="below the kept window"):
             leading_common(rows)
     assert leading_common([(Series(), Series.of(x0))]) is None
+    assert leading_common([(Series.of(torch.zeros(8, 1, dtype=torch.float64)), Series.of(x0))]) is None
 
 
 def test_adam_damped_coefficients_beyond_the_float_range_are_refused():
     """eps = 1e-12 r^(1/32) over a gradient [1, 0] at r^0: the damped expansion's terms (m / eps) (sqrt(v) / eps)^j reach
     1e12^33, beyond the float range: refused, never an inf (or a 0 * 0 / 0 nan where the truth is 0) in the step."""
     from tensor_engine.tp.updates import AdamRunning, take_unreached
-    with pytest.raises(OverflowError, match="beyond the float range"):
+    with pytest.raises(NotImplementedError, match="beyond the float range"):
         AdamRunning((0.9, 0.99), Scalar(1e-12, Fraction(1, 32))).push(torch.tensor([1.0, 0.0], dtype=torch.float64),
                                                                       Fraction(0))
     take_unreached()

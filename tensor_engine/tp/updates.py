@@ -50,7 +50,7 @@ class Hyper:
 def leading_common(pairs: list[tuple[Series, Series]]):
     """The outer-product factors (D, X) of the largest order of the gradient sum_pairs D X^T that does not cancel (its
     norm within `ROUNDING` of its terms': balanced targets cancel the loss gradient's leading order over the rows), as
-    arrays. Returns arrays, exponents, parities and their shift origin, or None if every factor is zero. Only orders
+    arrays. Returns arrays, exponents, parities and their shift origin, or None if every product is exactly zero. Only orders
     within `WINDOW` of the top are complete (each factor keeps its own window): cancellation through all of them is
     refused, as the order a scale-invariant update reads is then not kept."""
     orders: dict = {}
@@ -58,8 +58,8 @@ def leading_common(pairs: list[tuple[Series, Series]]):
         for ed, td in d.terms.items():
             for ex, tx in x.terms.items():
                 orders.setdefault(ed + ex, []).append((td, tx))
-    if not orders:
-        return None
+    if not orders or not any(td.coef.any() and tx.coef.any() for products in orders.values() for td, tx in products):
+        return None         # every product exactly zero: no gradient (not a cancellation)
     top = max(orders)
     for best in sorted((e for e in orders if e >= top - WINDOW), reverse=True):
         if not _cancels(orders[best]):
@@ -175,10 +175,11 @@ UNREACHED: list[float] = []     # crossover ratios of retained damping regimes b
 
 
 def representable(coefficient: torch.Tensor, what: str) -> torch.Tensor:
-    """``coefficient`` if finite; else refuse: a damped regime's expansion in powers of sqrt(v) / eps (or |G| / eps)
-    whose coefficients leave the float range starts beyond any reachable width, and inf or nan must not enter a move."""
+    """``coefficient`` if finite; else refuse (unsupported: `reference.limit_reference` reports it out of reach): a
+    damped regime's expansion in powers of sqrt(v) / eps (or |G| / eps) whose coefficients leave the float range starts
+    beyond any reachable width, and inf or nan must not enter a move."""
     if not bool(torch.isfinite(coefficient).all()):
-        raise OverflowError(f"{what}: a coefficient beyond the float range (its crossover is beyond REACH)")
+        raise NotImplementedError(f"{what}: a coefficient beyond the float range (its crossover is beyond REACH)")
     return coefficient
 
 

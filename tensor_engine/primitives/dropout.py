@@ -337,7 +337,9 @@ def rate(op, ctx) -> float:
 
 
 def _masked(model, x, mask, shape: tuple, name: str):
-    """x times a fixed mask series (a drawn mask or its mean: exact, no sampled mean)."""
+    """x times a fixed mask series, exact (no sampled mean): a drawn mask, or the fading per-example branch's
+    deterministic no-drop mask 1 + rho^2 r^(2e) in place of a draw (its rare drops are not drawn: `limit`'s
+    approximation)."""
     from ..tp.series import Series
     from ..tp.tape import Node
     node = Node(mask, x.axes, shape)

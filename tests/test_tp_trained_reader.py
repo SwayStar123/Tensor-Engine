@@ -184,3 +184,16 @@ def test_adam_with_eps_at_the_gradient_order_carries_the_nonlinear_response_as_e
     band = 4 * (limit_error ** 2 + executed_error ** 2).sqrt()
     assert abs(limit[1]) > band[1]          # nonlinear in G at the comparison's resolution
     assert ((limit - executed).abs() < band).all(), (limit, executed)
+
+
+def test_a_damped_step_beyond_the_float_range_is_an_out_of_reach_refusal(monkeypatch):
+    """Balanced targets put the gradient r^-1/2 below the rules' eps order; at eps = 1e-300 the damped Adam step's
+    coefficients (m / eps) (sqrt(v) / eps)^j leave the float range: `limit_reference` reports a run refusal (out of
+    reach), not a traceback."""
+    from tensor_engine.tp import reference
+    monkeypatch.setattr(reference, "limit_data", lambda graph, base: (TOKENS, TARGETS, {}))
+    monkeypatch.setattr(reference, "BASE_EPS", 1e-300)
+    result = reference.limit_reference(derive_for(_graph(), ADAM), BASE, lr=0.05, steps=1, robust=0, virtual=64,
+                                       sample=64)
+    assert [(r.kind, r.triage) for r in result.out_of_reach] == [("NotImplementedError", "unsupported")]
+    assert "beyond the float range" in result.out_of_reach[0].reason and not result.rows
