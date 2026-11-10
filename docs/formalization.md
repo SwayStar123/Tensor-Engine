@@ -124,6 +124,10 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   row-norm ratio (exact after qk-norm)
 - [x] softmax: constant scores give exactly 1/(q+1) on the q+1 unmasked keys, 0 ≤ p ≤ 1 for any scores
   (`softmax_uniform_init`; row sums to 1: `causalSoftmaxRow_sum`); forward and delta read it
+- [x] spread attention (P42, `SpreadAttention`): repeated keys with equal in-class scores and every class >= delta K give
+  P_max <= 1/(delta K), K_eff >= delta K (sharp; `softmax_repeated_key_spread`, special case of SPREAD_ATTENTION); weights
+  in [a/K, b/K] give a/K |v - mean v| <= |J v| <= b/K |v - mean v|, so the two-sided derivative needs noncancellation
+  (necessary and sufficient; constant and two-type counterexamples: `softmax_derivative_noncancellation`)
 - [x] attend: E[(Σp v)²] = (Σp)²m² + (Σp²)s² for independent values (`attend_mean_plus_noise`)
 - [x] residual: stack E[out²] = x0² + L a² s² for independent branches at init (`residual_forward`)
 - [x] normalized residual (nGPT): output RMS 1 (deterministic, eps stated)

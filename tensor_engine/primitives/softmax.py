@@ -11,7 +11,7 @@ from typing import Literal, get_args
 import numpy as np
 
 from .. import provenance, rulelang, rules
-from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
+from ..assumptions import KEY_COUNT_SCORE_RATE, SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError
 from ..exponents import Mono, mono_max
@@ -60,6 +60,11 @@ QUERY_CORRELATION_UNCONFIRMED = Stated(
     "whether a loss gradient is shared")
 
 
+def grown_keys_stated(op) -> tuple[Stated, ...]:
+    """`KEY_COUNT_SCORE_RATE` where the keys a query sees grow along a scaling axis."""
+    return (KEY_COUNT_SCORE_RATE,) if op.attrs["keys"].powers else ()
+
+
 class Softmax(Primitive):
     kind = "softmax"
     carries_copies = True                   # normalises over key positions, alike for every slice of its dims
@@ -71,6 +76,9 @@ class Softmax(Primitive):
         return same_axes(op, [0])
 
     builders = ("softmax",)
+
+    def stated(self, op, assumptions=None):
+        return super().stated(op, assumptions) + grown_keys_stated(op)
 
     @staticmethod
     def softmax(graph: Graph, x: Tensor, name: str, mask: Mask = "causal", keys: Mono | None = None,

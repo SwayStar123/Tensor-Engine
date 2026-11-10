@@ -816,12 +816,25 @@ JOINT_CAPTURE_INDEPENDENCE = Stated(
 # formalization")
 SPREAD_ATTENTION = Stated(
     "spread attention",
-    "K_eff = 1 / sum_k p_k^2 is Theta(keys) (a score range bounded independently of the scaling axes suffices): "
-    "weights ~1/keys, softmax derivative exponent v - keys. With K_eff = O(1) from a parameter-independent score "
-    "offset (a sink) these per-entry readings under-estimate but the W_q / W_k lrs hold unless 1 - max p -> 0 (lazy); "
-    "sharpness learned through q.k is not covered. The derivative readings also take the output gradient's per-key "
-    "scores not concentrated on their weighted mean (their centred part at their own scale)",
-    special_cases=("softmax_uniform_init",))
+    "K_eff = 1 / sum_k p_k^2 is Theta(keys): weights ~1/keys on average, softmax derivative exponent v - keys. Every "
+    "weight within a constant of 1/keys needs a score range bounded independently of the scaling axes: Theta(1) "
+    "Gaussian scores keep K_eff = Theta(keys) with a largest weight keys^(-1+o(1)), above every C / keys. With K_eff = "
+    "O(1) from a parameter-independent score offset (a sink) these per-entry readings under-estimate but the W_q / W_k "
+    "lrs hold unless 1 - max p -> 0 (lazy); sharpness learned through q.k is not covered. The two-sided derivative "
+    "also needs the output gradient v noncancelling, |v - mean(v) 1| >= eps |v| for a fixed eps (necessary and "
+    "sufficient given the per-weight bounds; spread alone does not give it). With keys growing like width^gamma and a "
+    "common Lipschitz bound on the loss derivatives, the fixed-keys limits hold uniformly after one step iff gamma < "
+    "1 / (2 beta), beta the scores' averaged-loss lr exponent along keys (sharp over all realizable Grams, not shown "
+    "per Gram family); after T >= 2 steps only a conservative gamma < 1 / (2 beta e_T) is proved, the sharp one open "
+    "(P42)",
+    special_cases=("softmax_uniform_init", "softmax_repeated_key_spread", "softmax_derivative_noncancellation"))
+
+KEY_COUNT_SCORE_RATE = Stated(
+    "key-count score rate",
+    "a softmax over a growing count whose logits are trained: the lr of the parameters the logits are computed from is "
+    "undetermined along the count in general, since the logits' change depends on the input Gram and the loss, which "
+    "per-op exponents do not see; the derived rate rests on that reading (attention scores: P42, confirmed only for "
+    "equicorrelated tokens under a linear loss)")
 
 ALIGNED_HEAD_CHANGE = Stated(
     "aligned head change",

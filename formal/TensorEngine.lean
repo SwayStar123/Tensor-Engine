@@ -93,4 +93,5 @@ import TensorEngine.Axioms.HyperFeedback
 import TensorEngine.Axioms.HyperDepth
 import TensorEngine.Axioms.Readouts
 import TensorEngine.Axioms.RouteFlips
+import TensorEngine.Axioms.SpreadAttention
 import TensorEngine.Axioms.HeadScores
