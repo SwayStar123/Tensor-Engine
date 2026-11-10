@@ -101,6 +101,19 @@ def test_the_desiderata_are_stated_only_where_the_derived_point_leaves_them_open
     assert bool(tensors and uncancelled and reads) == opens
 
 
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+def test_coupled_rules_classify_attainment_at_the_returned_scales(optimizer):
+    """Where the returned rules are coupled (`solve._at_returned_rules`), the attained and unattained changes, and the
+    non-lazy classification read from them, are those of a fresh evaluation at the returned scales."""
+    d = derive_for(readout_into_stack(), optimizer)
+    assert d.coupled
+    fresh = evaluate(d.graph, d.scales, d.assumptions, dict(d.factors))
+    for field in ("attained_delta", "unattained_delta", "attained_own"):
+        assert getattr(d, field) == getattr(fresh, field), field
+    assert d.unattained_non_lazy() == fresh.unattained_non_lazy()
+    assert d.uncancelled_non_lazy() == fresh.uncancelled_non_lazy()
+
+
 def _reads(d) -> list[tuple[str, str]]:
     return [(r.kind, r.tensor) for r in d.reads]
 

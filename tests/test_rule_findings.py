@@ -20,7 +20,7 @@ from tensor_engine.calculus import Elementwise
 from tensor_engine.claims import CONTRACT_BACKWARD_KEYS, GAIN_DELTA, LERP_DELTA, SDE_MOMENT_CANDIDATE
 from tensor_engine.claims.core import gradient_of
 from tensor_engine.exponents import mono_max
-from tensor_engine.graph import total_size
+from tensor_engine.graph import Dim, Tensor, total_size
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
 from tensor_engine.primitives.attend import attend
@@ -1202,6 +1202,60 @@ def test_the_first_matrix_on_each_path_decides_the_concat_reading():
         reported = [i.params for i in d.issues if isinstance(i, NotMaximal) and "feature concat" in i]
         assert INPUT_PROPORTIONAL_UPDATE not in d.stated
         assert reported == ([("W_c",)] if c_mid == 0 else []), (first.name, reported)
+
+
+def _diluted_concat() -> tuple[Graph, Tensor, Dim]:
+    """``_concat_graph``'s concat y with W_h frozen, and its out dim, with no consumer yet."""
+    g = Graph()
+    d_in, d_out = g.dim("in"), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in, encoding="dense"), g.dim("h", width=1), "W_h"), "relu", name="hh")
+    c = g.linear(g.input("t", d_in, encoding="dense"), g.dim("c"), "W_c")
+    y = g.concat([h, c], (g.dim("cat", width=1),), "y")
+    g.freeze("W_h")
+    return g, y, d_out
+
+
+def test_a_loss_on_the_concat_keeps_the_statement():
+    """A path from the concat to the loss through no matrix: no consumer builds those slices (the loss sets them), so
+    the reading is not decided and stays stated, with no gap reported."""
+    g, y, _ = _diluted_concat()
+    g.loss(y)
+    for optimizer in (SGD, ADAM):
+        d = derive_for(g, optimizer)
+        assert INPUT_PROPORTIONAL_UPDATE in d.stated
+        assert not [i for i in d.issues if isinstance(i, NotMaximal) and "feature concat" in i]
+
+
+def test_one_input_proportional_consumer_attains_the_concat_reading():
+    """Two heads on the diluted concat, W_out under SGD (response 1) and W_out2 under Adam (0): the SGD head's
+    proportional columns attain the slice (the sum of the heads' slices is at least its), so the reading is decided
+    with no gap; with both under Adam the gap is reported on W_c."""
+    g, y, d_out = _diluted_concat()
+    g.loss(g.linear(y, d_out, "W_out"))
+    g.loss(g.linear(y, d_out, "W_out2"))
+    for head, reported in ((SGD, []), (ADAM, [("W_c",)])):
+        optimizer = calculus.Assignment([(lambda p, _: p.name == "W_out", head, None),
+                                         (lambda p, _: True, ADAM, None)], f"{head.name} head")
+        d = derive_for(g, optimizer, init_independent_of=("depth",))
+        assert INPUT_PROPORTIONAL_UPDATE not in d.stated
+        assert [i.params for i in d.issues if isinstance(i, NotMaximal) and "feature concat" in i] == reported
+
+
+def test_a_shared_input_proportional_consumer_keeps_the_statement():
+    """W reads two concats (cat(x1, t1 + theta), cat(n^-1/2 h2, t2)): under SGD its columns sum both uses' inputs, so
+    they are not proportional to either concat's (one SGD step leaves theta's next gradient n^-1/2, above the n^-1 the
+    reading gives): undecided, stated. Under Adam each entry is normalised on its own, alike for any uses: decided."""
+    g = Graph()
+    n, k, out, cat = g.dim("h", width=1), g.dim("c"), g.dim("out"), g.dim("cat", width=1)
+    half = Mono.of(width=Fraction(-1, 2))
+    a = g.concat([g.input("x1", n, encoding="dense"), g.bias(g.input("t1", k, encoding="dense"), "theta")],
+                 (cat,), "a")
+    h2 = g.linear(g.input("x2", n, encoding="dense"), n, "W_2", scale=half)
+    b = g.concat([h2, g.input("t2", k, encoding="dense")], (cat,), "b")
+    g.loss(g.add(g.linear(a, out, "W", scale=half), g.linear(b, out, "head", shared="W")))
+    g.freeze("W_2")
+    for optimizer in (SGD, ADAM):
+        assert (INPUT_PROPORTIONAL_UPDATE in derive_for(g, optimizer).stated) == (optimizer is SGD)
 
 
 def test_concat_dim_must_carry_the_parts_leading_order():

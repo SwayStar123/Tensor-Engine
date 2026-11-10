@@ -53,23 +53,30 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
                         present, present_, str_eq)
 from ..rulelang import semantics
 from ..sde import Exposure
-from .base import (ALL, LOCAL, POSITION_WISE, SCALE, Accumulation, Dependence, Primitive, Sums,
-                   backward_sum, derived_factor, gradient_formed, passes, product_sum, rescaled)
+from .base import (ALL, LOCAL, NONNEGATIVE, POSITION_WISE, POSITIVE, SCALE, Accumulation, Dependence, Primitive, Sums,
+                   backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
 
 SPREAD_ROUTING = Stated(
     "spread routing weights",
     "the selected members' scores are comparable (their ratio bounded, as for positive router scores of O(1) logits "
     "at init): each normalised weight is Theta(1/k) and an unnormalised one Theta(score) (claims.ROUTE_NORMALIZER's "
     "bounds); a router that has sharpened onto fewer than k members (one weight ~ 1) makes the rules under-estimate "
-    "the routed output and its gradients. Stated only where the members N grow (`spreads`): over a fixed N the "
-    "weights' RMS (sqrt(sum w^2) in [k^-1/2, 1]), S / s_max in [1, k] and s_max over the scores' RMS in [1, N^1/2] "
-    "are size-independent",
+    "the routed output and its gradients. Stated unless decided (`spreads`): over a fixed N, for positive scores "
+    "selected without a bias (so s_max is selected), S / s_max in [1, k], s_max over the position's scores' RMS in "
+    "[1, N^1/2] and the weights' RMS (sqrt(sum w^2) in [k^-1/2, 1]) are size-independent; a selection bias may "
+    "select scores far below their RMS, and signed scores' S may cancel",
     consequence=("route_normalizer",))
 
 
-def spreads(over: Dim) -> tuple[Stated, ...]:
-    """`SPREAD_ROUTING` where a route's members ``over`` grow on some axis."""
-    return (SPREAD_ROUTING,) if provenance.count_grows(over.size) else ()
+def spreads(op: Op) -> tuple[Stated, ...]:
+    """`SPREAD_ROUTING` unless route ``op``'s members are fixed in number, its scores positive (a positive floor, or
+    nonnegative and noncancelling: `entry_floor`, `Primitive.noncancelling`) and selected without a bias."""
+    from . import of
+    scores = op.inputs[0]
+    floor, producer = entry_floor(scores), scores.producer
+    positive = floor == POSITIVE or floor == NONNEGATIVE and of(producer).noncancelling(producer)
+    decided = not provenance.count_grows(scores.dims[0].size) and positive and not op.attrs["selection_bias"]
+    return () if decided else (SPREAD_ROUTING,)
 
 
 def _centering(op: Op, size, uses: int, degrees) -> float:
@@ -266,7 +273,7 @@ class Route(Primitive):
         sums = (product_sum("forward", top, term, op, d, (UNCORRELATED_MEMBERS,)),)
         if op.attrs["normalize"]:
             normaliser = semantics.quantity(NORMALIZER, op, [d.forward[scores]])
-            sums += (Accumulation("normaliser", top, normaliser - d.forward[scores], spreads(op.inputs[0].dims[0])),)
+            sums += (Accumulation("normaliser", top, normaliser - d.forward[scores], spreads(op)),)
         if gradient_formed(op, d, 0):
             sums += (backward_sum("score gradient", op.output.size, d),)
             if op.attrs["normalize"]:
@@ -279,7 +286,7 @@ class Route(Primitive):
         # the flip term (`FLIP`) and what its upper side rests on: its lower side (the crossing, the Gram contrast) is
         # never read, route_flip being unattained (`Claim.unattained`: its readings read upper_only)
         flips = not op.attrs["selects_all"] and (assumptions is None or not assumptions.held_selection)
-        return (spreads(op.inputs[0].dims[0]) + self.assumes
+        return (spreads(op) + self.assumes
                 + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
                 + ((ROUTE_MARGIN,) if flips else ())
                 + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
@@ -520,7 +527,7 @@ class Route(Primitive):
 
 
 
-ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant")
+ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant", "support_spreads")
 
 
 def _exposure(name: str, k: Mono, over: Dim, top_base: int) -> dict:
@@ -554,9 +561,10 @@ DENSE = "dense"
 
 def refresh_routed_support(graph: Graph) -> None:
     """Mark each member parameter (a route's group among its dims) whose output gradient carries one route's selection
-    (`carried_selections`) with ``support_over`` = the group, ``support`` = k, the route's exposure and ``private_input``
-    (`member_private`), and each route with ``member_values`` (`member_values`), from the whole graph (`solve.derive`
-    re-runs it, so a consumer added after the route counts)."""
+    (`carried_selections`) with ``support_over`` = the group, ``support`` = k, the route's exposure, what its weights'
+    spread rests on (``support_spreads``: `spreads`) and ``private_input`` (`member_private`), and each route with
+    ``member_values`` (`member_values`), from the whole graph (`solve.derive` re-runs it, so a consumer added after the
+    route counts)."""
     groups = {op.inputs[0].dims[0] for op in graph.ops if op.kind == Route.kind}
     for op in graph.ops:
         if op.kind != Route.kind and op.attrs.get("support_over") in groups:
@@ -572,7 +580,8 @@ def refresh_routed_support(graph: Graph) -> None:
                 raise ValueError(f"{op.output.name} carries the selections of routes over {op.attrs['support_over']} "
                                  f"and {over}: nested routing is not derived")
             op.attrs.update(zip(ROUTED_ATTRS, (over, route.attrs["top"], route.attrs["exposure_scale"],
-                                               route.attrs["exposure_constant"])))   # Mono attrs: `Graph.along` maps them
+                                               route.attrs["exposure_constant"],
+                                               spreads(route))))   # Mono attrs: `Graph.along` maps them
             op.attrs["private_input"] = bool(op.inputs) and member_private(op.inputs[0], over)
     for op in graph.ops:
         if op.kind == Route.kind:
@@ -584,7 +593,7 @@ def support_stated(op: Op) -> tuple[Stated, ...]:
     its members' selection at every step and spread weights."""
     if "support_over" not in op.attrs:
         return ()
-    return (BALANCED_EXPOSURE, ROUTED_SELECTION, *spreads(op.attrs["support_over"]))
+    return (BALANCED_EXPOSURE, ROUTED_SELECTION, *op.attrs["support_spreads"])
 
 
 def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:

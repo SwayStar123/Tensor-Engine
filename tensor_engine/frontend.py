@@ -2497,6 +2497,26 @@ def stack_member(outside: Mapping[str, frozenset[str]], path: str) -> tuple[str,
                  if (block := stack_block(prefix, names, path)) is not None), None)
 
 
+def stream_inputs(nodes, block_of: Callable) -> dict:
+    """Per stack block (``block_of``: a node's block key, None outside every stack), the node whose value enters it as
+    the residual stream: the operand of the block's first stream update computed outside the block (a residual add, or
+    a call of a traced function whose primitive updates a stream, its stream being its first argument)."""
+    leaves, found = _leaf_functions(), {}
+    for n in nodes:
+        key = block_of(n)
+        if key is None or key in found:
+            continue
+        if op_key(n) in ("add", "iadd", *SUBTRACTIONS):
+            outside = [a for a in n.args if isinstance(a, fx.Node) and block_of(a) != key]
+            if len(outside) == 1:
+                found[key] = outside[0]
+        elif n.op == "call_function" and getattr(leaves.get(n.target), "stream_role", None) == "update":
+            stream = n.args[0] if n.args else None
+            if isinstance(stream, fx.Node) and block_of(stream) != key:
+                found[key] = stream
+    return found
+
+
 def _own_tensors(module: nn.Module) -> frozenset[str]:
     """The names of the parameters and buffers registered on ``module`` itself."""
     return frozenset(name for name, _ in (*module.named_parameters(recurse=False), *module.named_buffers(recurse=False)))
@@ -3061,22 +3081,8 @@ class _Builder:
                      if (member := stack_member(self.traced.stack_outside, path)) is not None), None)
 
     def find_stream_inputs(self, nodes) -> None:
-        """For each stack, the node whose value enters it as the residual stream: the operand of
-        the stack's first stream update that is computed outside the stack (a residual add, or a call of a
-        traced function whose primitive updates a stream, its stream being its first argument)."""
-        leaves = _leaf_functions()
-        for n in nodes:
-            prefix = self.stack_of(n)
-            if prefix is None or prefix in self.stream_input:
-                continue
-            if op_key(n) in ("add", "iadd", *SUBTRACTIONS):
-                outside = [a for a in n.args if isinstance(a, fx.Node) and self.stack_of(a) != prefix]
-                if len(outside) == 1:
-                    self.stream_input[prefix] = outside[0].name
-            elif n.op == "call_function" and getattr(leaves.get(n.target), "stream_role", None) == "update":
-                stream = n.args[0] if n.args else None
-                if isinstance(stream, fx.Node) and self.stack_of(stream) != prefix:
-                    self.stream_input[prefix] = stream.name
+        """For each stack, the name of the node whose value enters it as the residual stream (`stream_inputs`)."""
+        self.stream_input = {prefix: n.name for prefix, n in stream_inputs(nodes, self.stack_of).items()}
         missing = set(self.stacks) - set(self.stream_input)
         if missing:
             raise FrontendError(f"no residual add found in stacks {sorted(missing)}")

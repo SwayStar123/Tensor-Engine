@@ -7,7 +7,7 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, derive, derive_for, parameterize, torch_ops
+from tensor_engine import ADAM, derive, derive_for, parameterize, roles, torch_ops
 from tensor_engine.assumptions import NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Rung
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE
@@ -18,7 +18,7 @@ from tensor_engine.primitives import PRIMITIVES, depth_read, of
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.validate import ShippedModel, UserModule, Verdict, norm_eps_dominance
+from tensor_engine.validate import ShippedModel, UserModule, Verdict, _ModuleRecorder, norm_eps_dominance
 
 SEEDS = 3
 TRANSFORMER = {"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
@@ -295,3 +295,98 @@ def test_a_graph_without_a_base_build_is_unmeasured():
     found = norm_eps_dominance(ShippedModel(derive(_norm_mlp("rms", 1e-5)), ADAM))
     assert found.unmeasured.keys() == {"norm"} and "no base build" in found.unmeasured["norm"]
     assert not found.confirmed and not found.refuted
+
+
+@pytest.mark.parametrize("eps", [float("nan"), float("inf")], ids=["nan", "inf"])
+def test_a_non_finite_epsilon_is_unmeasured_not_confirmed(eps):
+    found = norm_eps_dominance(_shipped(_norm_mlp("rms", eps), NORM_MLP, batch=4, seq=4), seeds=1)
+    assert not found.confirmed and not found.margins
+    assert found.unmeasured == {"norm": f"a non-finite epsilon {eps}"}
+
+
+def test_a_nan_margin_is_refuted():
+    assert Verdict({"norm": (2.0, float("nan"))}, {}).refuted == ("norm",)
+
+
+def test_an_infinite_moment_raises():
+    shipped = _shipped(_norm_mlp("rms", 1e-5), NORM_MLP, batch=4, seq=4)
+    rows = torch.randn(4, 4, 32)
+    rows[0, 0, 0] = float("inf")
+    with pytest.raises(FloatingPointError, match="non-finite"):
+        norm_eps_dominance(Replayed(shipped.derivation, lambda ops, seed: {op: [([rows], None, None)] for op in ops}),
+                           seeds=1)
+
+
+class PreNormBlock(nn.Module):
+    """x + W(norm(x) + offset): the norm reads the stream entering the block."""
+    def __init__(self, width, norm, offset):
+        super().__init__()
+        self.norm = norm(width)
+        self.lin = nn.Linear(width, width, bias=False)
+        self.offset = offset
+
+    def forward(self, x):
+        return x + self.lin(self.norm(x) + self.offset)
+
+
+class PreNormStack(nn.Module):
+    """A stream entering a repeated pre-norm stack through a fixed multiplier ``scale``."""
+    def __init__(self, width, depth, norm, scale, offset):
+        super().__init__()
+        self.up = nn.Linear(16, width, bias=False)
+        self.blocks = nn.ModuleList(PreNormBlock(width, norm, offset) for _ in range(depth))
+        self.down = nn.Linear(width, 8, bias=False)
+        self.scale = scale
+
+    def forward(self, x):
+        h = self.up(x) * self.scale
+        for block in self.blocks:
+            h = block(h)
+        return self.down(h)
+
+
+SMALL_STREAMS = {   # a stream entering the stack far below eps = 1e-5, which each block's update lifts to O(1)
+    "rms_small_multiplier": (nn.RMSNorm, 1e-4, 0.0, lambda model: (torch.randn(8, 16),)),
+    "layer_offset_small_input": (nn.LayerNorm, 1.0, 1.0, lambda model: (torch.randn(2, 16) * 1e-6,)),
+}
+
+
+def _pre_norm_stack(kind):
+    norm, scale, offset, example = SMALL_STREAMS[kind]
+
+    def build(width, depth):
+        return PreNormStack(width, depth, lambda n: norm(n, eps=1e-5), scale, offset)
+    traced = trace(build, example, None, {"x": "BF"}, axes={"width": (32, 64), "depth": (1, 2)})
+    return build, example, traced, derive(traced.graph)
+
+
+@pytest.mark.parametrize("kind", SMALL_STREAMS)
+def test_the_module_check_reads_the_stream_entering_a_block_not_leaving_it(kind):
+    build, example, traced, d = _pre_norm_stack(kind)
+    found = norm_eps_dominance(UserModule(build, example, traced, d, parameterize(d, ADAM)), seeds=SEEDS)
+    assert len(found.margins) == 1 and found.refuted == tuple(found.margins) and not found.confirmed
+
+
+@pytest.mark.parametrize("depth", [1, 3])
+def test_the_recorded_stream_is_each_blocks_input(depth):
+    build, example, traced, _ = _pre_norm_stack("rms_small_multiplier")
+    model = build(32, depth)
+    inputs = example(model)
+    recorder = _ModuleRecorder(model, inputs, traced.stack_outside)
+    recorder.run(*inputs)
+    entering = []
+    for block in model.blocks:
+        block.register_forward_pre_hook(lambda module, args: entering.append(args[0]))
+    model(*inputs)
+    streams = recorder.streams("blocks")
+    assert len(streams) == len(entering) == depth
+    for got, want in zip(streams, entering):
+        torch.testing.assert_close(got, want, rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("depth", [1, 3])
+def test_the_graph_check_reads_the_stream_entering_each_block(depth):
+    d = _pre_norm_stack("rms_small_multiplier")[3]
+    found = norm_eps_dominance(ShippedModel(d, ADAM, base_depth={s: depth for s in roles.blocks(d.graph)}),
+                               seeds=SEEDS)
+    assert len(found.margins) == 1 and found.refuted == tuple(found.margins) and not found.confirmed
