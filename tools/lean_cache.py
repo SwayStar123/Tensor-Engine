@@ -9,11 +9,15 @@ input hash; the closure digest below only selects which mappings to download, La
 used, so a stale or missing entry costs a rebuild, never a wrong result. Module objects expire by age (live ones are
 re-put weekly); an artifact is deleted once no module object names it and it is older than the in-flight grace.
 
+Lake's local traces and artifact cache key on the toolchain's version, not its binaries: `formal/.lake/compiler.json`
+records the toolchain and compiler digest of the last build, a toolchain changed in place is refused, a switched one
+starts from an empty build and Lake cache, and only elan-installed (immutable) toolchains use the shared cache.
+
 Residual exposure: whoever can write the bucket can run code at build time (Lake's input hash is 64 bits and not
-cryptographic, artifacts are not otherwise verified). The proxy token is in `lake cache get`'s argv (local users can
-read it, but it only opens this run's allowlisted artifacts); the credentials are kept from subprocesses' environments
-but stay readable through /proc by same-user code. Object and artifact sizes are uncapped: a bucket writer can exhaust
-memory.
+cryptographic, artifacts are not otherwise verified). Machines are single-user: the loopback proxy that serves `lake
+cache get` has no secret and opens only this run's allowlisted artifacts to any local process, and the credentials are
+kept from subprocesses' environments but stay readable through /proc by same-user code. Object and artifact sizes are
+uncapped: a bucket writer can exhaust memory.
 """
 from __future__ import annotations
 
@@ -31,7 +35,6 @@ import os
 import platform
 import queue
 import re
-import secrets
 import shutil
 import ssl
 import stat
@@ -226,16 +229,15 @@ class Store:
 
 @contextlib.contextmanager
 def signing_proxy(store, allowed: set[str]):
-    """A localhost endpoint (yields its URL) for Lake's unsigned GETs: only the ``allowed`` keys, under a secret token."""
-    token = secrets.token_urlsafe(32)
+    """A localhost endpoint (yields its URL) for Lake's unsigned GETs: only the ``allowed`` keys."""
 
     class Handler(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
         def do_GET(self):
-            first, _, key = unquote(urlparse(self.path).path.lstrip("/")).partition("/")
+            key = unquote(urlparse(self.path).path.lstrip("/"))
             blob = None
-            if hmac.compare_digest(first.encode(), token.encode()) and key in allowed:
+            if key in allowed:
                 try:
                     blob = store.get(key)
                 except CacheError as error:
@@ -256,7 +258,7 @@ def signing_proxy(store, allowed: set[str]):
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        yield f"http://127.0.0.1:{server.server_address[1]}/{token}"
+        yield f"http://127.0.0.1:{server.server_address[1]}"
     finally:
         server.shutdown()
         server.server_close()
@@ -268,15 +270,58 @@ def lake(*args: str, env: dict | None = None, proxy_credentials: bool = False, *
                           env={**lean_identity.tool_env(proxy_credentials), **(env or {})}, **kwargs)
 
 
-def scope() -> str:
-    """`lake/<toolchain>/<platform>/<compiler digest>`: native objects are only trusted with the compiler that made them."""
-    toolchain = re.sub(r"[^A-Za-z0-9._-]", "-", (FORMAL / "lean-toolchain").read_text(encoding="utf-8").strip())
+def identity() -> tuple[str, str]:
+    """(`lean-toolchain` text, digest of the compiler Lake runs), the compiler checked to be an elan install."""
     try:
+        lean_identity.elan_sysroot(lean_identity.compiler_files(FORMAL))
         with lean_identity.memoised(FORMAL) as memo:
-            compiler = lean_identity.compiler_digest(FORMAL, memo)[:16]
+            digest = lean_identity.compiler_digest(FORMAL, memo)
+    except lean_identity.ToolchainError as error:
+        raise CacheError(str(error)) from error
     except (subprocess.CalledProcessError, ValueError) as error:
         raise CacheError(f"cannot identify the Lean compiler ({type(error).__name__})") from error
-    return f"lake/{toolchain}/{platform.system()}-{platform.machine()}/{compiler}".lower()
+    return (FORMAL / "lean-toolchain").read_text(encoding="utf-8").strip(), digest
+
+
+def scope_of(toolchain: str, compiler: str) -> str:
+    """`lake/<toolchain>/<platform>/<compiler digest>`: native objects are only trusted with the compiler that made them."""
+    name = re.sub(r"[^A-Za-z0-9._-]", "-", toolchain)
+    return f"lake/{name}/{platform.system()}-{platform.machine()}/{compiler[:16]}".lower()
+
+
+def scope() -> str:
+    return scope_of(*identity())
+
+
+def unchanged(toolchain: str, compiler: str) -> bool:
+    try:
+        return identity() == (toolchain, compiler)
+    except FAILURES:
+        return False
+
+
+def check_record(toolchain: str, compiler: str) -> None:
+    """Compare with `compiler.json` before building: refuse a toolchain changed in place, empty the build and the Lake
+    cache's artifacts and outputs for a switched one."""
+    record = BUILD.parent / "compiler.json"
+    try:
+        recorded = json.loads(record.read_text(encoding="utf-8"))
+        before, digest = recorded["toolchain"], recorded["compiler"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return
+    if before == toolchain and digest != compiler:
+        raise SystemExit(f"the compiler of toolchain {toolchain} changed since the last build in {FORMAL}: elan "
+                         f"toolchains are immutable, so reinstall it, or delete {BUILD}, the Lake cache and {record}")
+    if before != toolchain:
+        print(f"lean cache: the toolchain changed ({before} -> {toolchain}): deleting {BUILD} and the Lake cache's "
+              "artifacts and outputs", flush=True)
+        try:
+            cache = cache_artifacts().parent
+            for folder in (BUILD, cache / "artifacts", cache / "outputs"):
+                with contextlib.suppress(FileNotFoundError):
+                    shutil.rmtree(folder)
+        except FAILURES as error:
+            raise SystemExit(f"cannot clear the build of the previous toolchain: {error}")
 
 
 def closure_digests() -> dict[str, str]:
@@ -434,16 +479,25 @@ def trace_owners() -> tuple[dict[str, str], list[str]]:
 
 
 def local_artifact(artifacts: Path, name: str) -> bytes | None:
-    """The bytes of a regular file (not a link) named ``name`` in the artifact directory, else None."""
+    """The bytes of a regular file (not a link) named ``name`` in the artifact directory, else None.
+
+    O_NOFOLLOW is 0 on Windows, so a link is refused by its lstat, and the opened file must be the one lstat saw.
+    """
+    path = artifacts / name
     flags = (os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
     try:
-        fd = os.open(artifacts / name, flags)
+        seen = os.lstat(path)
+        if stat.S_ISLNK(seen.st_mode):
+            return None
+        fd = os.open(path, flags)
     except OSError as error:
         if error.errno in (errno.ENOENT, errno.ELOOP):      # absent, or a link refused by O_NOFOLLOW
             return None
         raise
     with os.fdopen(fd, "rb") as handle:
-        return handle.read() if stat.S_ISREG(os.fstat(fd).st_mode) else None
+        opened = os.fstat(fd)
+        same = (opened.st_dev, opened.st_ino) == (seen.st_dev, seen.st_ino)
+        return handle.read() if stat.S_ISREG(opened.st_mode) and same else None
 
 
 class Published(NamedTuple):
@@ -451,6 +505,7 @@ class Published(NamedTuple):
     refs: dict[str, str | None]     # artifact key -> local file name (this build's own entries only), if put here
     replaced: str | None            # the key and why, when the stored object was unreadable or had another schema
     puts: list[int]                 # the size of every object put
+    missing: set[str]               # own artifacts found neither locally nor in the store: left out of the object
 
 
 def upload_module(store, prefix: str, digest: str, schema: str, entries: dict[str, str],
@@ -478,7 +533,7 @@ def upload_module(store, prefix: str, digest: str, schema: str, entries: dict[st
                     old = old_entries
                 else:
                     replaced = f"{key} (another schema)"
-        kept, refs = {}, {}
+        kept, refs, missing = {}, {}, set()
         for input_hash, line in {**old, **entries}.items():
             art_key = artifact_key(prefix, json.loads(line)[1])
             if art_key in listing:
@@ -491,13 +546,15 @@ def upload_module(store, prefix: str, digest: str, schema: str, entries: dict[st
                 have.add(art_key)
             if art_key in have:
                 kept[input_hash], refs[art_key] = line, own.get(art_key)
+            elif art_key in own:
+                missing.add(own[art_key])
         body = ("\n".join([schema, *sorted(kept.values())]) + "\n").encode()
         modified = listing.get(key)
         if (blob is not None and body == blob.data and modified is not None
                 and datetime.now(timezone.utc) - modified < REFRESH):
-            return Published(key, {}, replaced, puts)
+            return Published(key, {}, replaced, puts, missing)
         if store.put_if(key, body, None if blob is None else blob.etag):
-            return Published(key, refs, replaced, [*puts, len(body)])
+            return Published(key, refs, replaced, [*puts, len(body)], missing)
         blob = store.get(key)
     raise CacheError(f"{key}: other writers changed it {TRIES} times in a row")
 
@@ -582,6 +639,9 @@ def upload(store, prefix: str, mappings: Path, digests: dict[str, str], seen: di
     sent, failed = [r for r in results if isinstance(r, Published)], [r for r in results if isinstance(r, str)]
     if failed:
         notes.append(aggregate("module objects could not be published", failed))
+    if absent := sorted(set().union(*(module.missing for module in sent))):
+        notes.append(aggregate("own artifacts are missing locally and remotely and are left out of the published "
+                               "module objects", absent))
     restored, found = verify(store, prefix, [module for module in sent if module.refs], artifacts)
     sizes = [size for module in sent for size in module.puts] + restored
     print(f"lean cache: uploaded {len(sizes)} objects, {sum(sizes)} bytes ({time.time() - started:.0f}s)", flush=True)
@@ -620,7 +680,7 @@ def gc(store) -> None:
 
     R2 ignores conditional deletes, so an uploader may refresh an artifact between the age check and the delete: a
     module object published since the first listing (its time, size or etag differ) that names a deleted artifact is
-    deleted too, unless the artifact was restored.
+    rewritten without those entries, unless the artifact was restored.
     """
     started = datetime.now(timezone.utc)
     listing = {key: (modified, size, etag) for key, modified, size, etag in store.list("lake/")}
@@ -642,9 +702,8 @@ def gc(store) -> None:
     relisted = {key: (modified, size, etag) for key, modified, size, etag in store.list("lake/")}
     published = [key for key, fingerprint in relisted.items() if module_object(key) and fingerprint != listing.get(key)]
     for key, refs in references(store, published).items():
-        if refs & (lost - relisted.keys()):
-            store.delete(key)
-            gone.add(key)
+        if dangling := refs & (lost - relisted.keys()):
+            drop_missing(store, key, dangling)
     gone |= lost
     kept = [size for key, (_, size, _) in listing.items() if key not in gone]
     print(f"lean cache gc: kept {len(kept)} objects ({sum(kept)} bytes), deleted {len(gone & listing.keys())} objects "
@@ -683,9 +742,11 @@ def build(targets: list[str], no_cache: bool) -> int:
         with tempfile.TemporaryDirectory() as cache:
             return lake("build", *targets, env={"LAKE_CACHE_DIR": cache}).returncode
     seen, since, banners, notes, uploaded, digests, prefix = {}, datetime.now(timezone.utc), [], [], 0, {}, None
-    fetch_banners = []
+    fetch_banners, toolchain, compiler = [], None, None
     with guarded("Lean cache identification", "this build neither uses nor shares it.", banners):
-        prefix = scope()
+        toolchain, compiler = identity()
+        check_record(toolchain, compiler)
+        prefix = scope_of(toolchain, compiler)
     if prefix is not None:
         fetch_banners = try_fetch(prefix, seen, notes)
         banners += fetch_banners
@@ -695,6 +756,15 @@ def build(targets: list[str], no_cache: bool) -> int:
     with tempfile.TemporaryDirectory() as tmp:
         mappings = Path(tmp, "mappings.jsonl")
         status = lake("build", "-o", str(mappings), *targets).returncode
+        if prefix is not None and not unchanged(toolchain, compiler):
+            digests = {}
+            notes.append("WARNING: the Lean compiler changed during the build: nothing from it is shared and the "
+                         "compiler record is not updated.")
+        elif prefix is not None and not status:
+            with guarded("compiler record", "the next build cannot tell whether the toolchain changed.", notes):
+                BUILD.parent.mkdir(parents=True, exist_ok=True)
+                (BUILD.parent / "compiler.json").write_text(
+                    json.dumps({"toolchain": toolchain, "compiler": compiler}), encoding="utf-8")
         if digests and mappings.exists():
             uploaded, failed = share(prefix, mappings, digests, seen, since)
             notes += failed

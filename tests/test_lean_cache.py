@@ -12,6 +12,7 @@ import os
 import platform
 import re
 import shutil
+import stat
 import ssl
 import subprocess
 import sys
@@ -175,11 +176,14 @@ A1, A2, B1, E1 = (TARGETS[m][i][1] for m, i in (("Fake.A", 0), ("Fake.A", 1), ("
 ORPHAN = json.dumps([h("9"), h("f") + ".ltar"])
 
 
-def compiler(tmp_path: Path, monkeypatch, content: bytes) -> None:
-    """Make the compiler's files a single file with ``content``."""
-    binary = tmp_path / "lean-binary"
+def compiler(tmp_path: Path, monkeypatch, content: bytes) -> Path:
+    """Make the compiler's files a single binary with ``content``, in a toolchain directory elan installed."""
+    binary = tmp_path / "elan" / "toolchains" / "fake" / "bin" / "lean-binary"
+    binary.parent.mkdir(parents=True, exist_ok=True)
     binary.write_bytes(content)
+    monkeypatch.setenv("ELAN_HOME", str(tmp_path / "elan"))
     monkeypatch.setattr(lean_identity, "compiler_files", lambda formal: [binary])
+    return binary
 
 
 @pytest.fixture
@@ -214,7 +218,7 @@ def project(tmp_path, monkeypatch):
 
 def fake_executable(folder: Path, name: str, source: str) -> None:
     """A Python script run by this interpreter, launched as ``name`` (POSIX) or ``name.cmd`` (Windows)."""
-    folder.mkdir(exist_ok=True)
+    folder.mkdir(parents=True, exist_ok=True)
     if os.name == "nt":
         (folder / f"{name}.py").write_text(source)
         (folder / f"{name}.cmd").write_text(f'@"{sys.executable}" "{folder / (name + ".py")}" %*\n')
@@ -472,11 +476,11 @@ def test_gc_race_an_uploader_publishing_between_the_age_check_and_the_delete_lea
             uploaded(store, tmp_path)
     store.on = uploader
     lean_cache.gc(store)
-    assert store.read(module_key("Fake.A")) is None or all(store.read(k) is not None for k in artifacts)
+    assert lean_cache.read_object(store.read(module_key("Fake.A")))[1] == {}      # rewritten, not deleted
     for module in TARGETS:
         for line in (store.read(module_key(module)) or b'"s"\n').decode().splitlines()[1:]:
             assert store.read(lean_cache.artifact_key(lean_cache.scope(), json.loads(line)[1])) is not None
-    assert module_key("Fake.A") in store.deletes
+    assert module_key("Fake.A") not in store.deletes
 
 
 def test_the_uploader_restores_an_artifact_a_gc_deleted_after_it_published(project, store, tmp_path):
@@ -656,7 +660,7 @@ def test_fetch_combines_the_found_mappings_and_gets_them_for_the_scope(project, 
     assert flags == (f"--scope={lean_cache.scope()}", "--service=r2")
     assert 'name = "r2"' in config and 'kind = "s3"' in config and 'artifactEndpoint = "http://127.0.0.1:' in config
     assert "2 of 4 modules found, 2 missed" in capsys.readouterr().out
-    assert sorted(url.split("/", 4)[4] for url in project.requested) == sorted(
+    assert sorted(url.split("/", 3)[3] for url in project.requested) == sorted(
         f"{lean_cache.scope()}/{a.split('.')[0]}.art" for m in ("Fake.A", "Fake.B") for _, a, _ in TARGETS[m])
 
 
@@ -688,7 +692,7 @@ def test_an_artifact_missing_at_fetch_time_fails_lake_cache_get_and_the_fetch_co
     assert "modules it did not deliver are not cached locally" in err and "elaborated" not in err
 
 
-def test_the_signing_proxy_serves_only_the_allowed_keys_under_its_token(store, capsys):
+def test_the_signing_proxy_serves_only_the_allowed_keys(store, capsys):
     scope = "lake/t/p/c"
     for key in (f"{scope}/obj.art", f"{scope}/other.art", f"{scope}/x.jsonl", "lake/other-scope/obj.art"):
         store.put(key, b"payload")
@@ -705,13 +709,11 @@ def test_the_signing_proxy_serves_only_the_allowed_keys_under_its_token(store, c
             return error.code
 
     with lean_cache.signing_proxy(store, {f"{scope}/obj.art", f"{scope}/x.jsonl", f"{scope}/none.art"}) as url:
-        base, token = url.rsplit("/", 1)
         assert urllib.request.urlopen(f"{url}/{scope}/obj.art?q=1").read() == b"payload"
-        assert len(token) >= 43 and base.startswith("http://127.0.0.1:")
+        assert re.fullmatch(r"http://127\.0\.0\.1:\d+", url)
         store.calls.clear()
-        refused = (f"{base}/{scope}/obj.art", f"{base}/wrong-token/{scope}/obj.art", f"{url}x/{scope}/obj.art",
-                   f"{url}/{scope}/other.art", f"{url}/lake/other-scope/obj.art", f"{url}/{scope}/../other-scope/obj.art",
-                   f"{url}/{scope}/%2e%2e/other-scope/obj.art", f"{base}/{scope}/other.art")
+        refused = (f"{url}/extra/{scope}/obj.art", f"{url}/{scope}/other.art", f"{url}/lake/other-scope/obj.art",
+                   f"{url}/{scope}/../other-scope/obj.art", f"{url}/{scope}/%2e%2e/other-scope/obj.art")
         assert [status(path) for path in refused] == [404] * len(refused)
         assert store.calls == []                                # nothing outside the allowlist reached the store
         assert status(f"{url}/{scope}/none.art") == 404
@@ -798,7 +800,7 @@ import os, subprocess, sys
 args = sys.argv[1:]
 if "env" in args[:3]:
     here = os.path.abspath(sys.argv[0])
-    os.environ.update(LEAN=here, LEAN_SYSROOT=os.path.dirname(here), LAKE_CACHE_DIR=os.path.dirname(here))
+    os.environ.update(LEAN=here, LEAN_SYSROOT=os.path.dirname(os.path.dirname(here)), LAKE_CACHE_DIR=os.path.dirname(here))
     sys.exit(subprocess.run(args[args.index("env") + 1:]).returncode)
 if args[0] != "build":
     sys.exit(0)
@@ -811,10 +813,18 @@ print("Build completed successfully")
 
 
 def test_banners_come_last_in_the_real_output_order_of_a_subprocess(tmp_path):
-    fake_executable(tmp_path / "bin", "lake", FAKE_LAKE)
+    bin = tmp_path / "elan" / "toolchains" / "fake" / "bin"
+    fake_executable(bin, "lake", FAKE_LAKE)
+    formal = tmp_path / "formal"
+    formal.mkdir()
+    for name in ("lean-toolchain", "lakefile.toml", "lake-manifest.json", "Fake.lean"):
+        (formal / name).write_text("x")
     env = {k: v for k, v in os.environ.items() if not k.startswith("R2_")}
-    env["PATH"] = f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}"
-    done = subprocess.run([sys.executable, str(Path(lean_cache.__file__)), "build"], env=env, text=True,
+    env["PATH"], env["ELAN_HOME"] = f"{bin}{os.pathsep}{os.environ['PATH']}", str(tmp_path / "elan")
+    driver = (f"import sys; from pathlib import Path; from tools import lean_cache as c\n"
+              f"c.FORMAL = Path({str(formal)!r}); c.BUILD = c.FORMAL / '.lake' / 'build'\n"
+              f"sys.argv = ['lean_cache.py', 'build']; sys.exit(c.main())")
+    done = subprocess.run([sys.executable, "-c", driver], env=env, text=True, cwd=lean_cache.ROOT,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=True)
     lines = done.stdout.splitlines()
     first, last = lines.index("lake line 0"), lines.index("Build completed successfully")
@@ -1425,7 +1435,7 @@ def test_gc_notices_a_module_object_rewritten_with_the_same_time_and_size_by_its
             rewrite_in_place(store, key, before.replace(y.encode(), x.encode()))
     store.on = uploader
     lean_cache.gc(store)
-    assert store.read(key) is None
+    assert lean_cache.read_object(store.read(key))[1] == {}
 
 
 def lose_module_a(project, store, tmp_path):
@@ -1447,7 +1457,7 @@ def test_gc_race_a_module_object_published_between_its_listing_and_its_reference
             uploaded(store, tmp_path)
     store.on = uploader
     lean_cache.gc(store)
-    assert store.read(module_key("Fake.A")) is None and module_key("Fake.A") in store.deletes
+    assert lean_cache.read_object(store.read(module_key("Fake.A")))[1] == {}
     assert store.read(f"{lean_cache.scope()}/{h('a1')}.art") is None
 
 
@@ -1550,3 +1560,133 @@ def test_a_retry_after_a_lost_race_heads_no_artifact_it_already_has(project, sto
     monkeypatch.setattr(store, "put_if", put_if)
     uploaded(store, tmp_path)
     assert failed and [name for kind, name in store.calls if kind == "head" and name.endswith(".art")] == []
+
+
+def record(project) -> dict:
+    return json.loads((lean_cache.FORMAL / ".lake" / "compiler.json").read_text(encoding="utf-8"))
+
+
+def test_a_successful_build_records_the_toolchain_and_compiler_it_ran_with(project, store):
+    assert lean_cache.build([], False) == 0
+    assert record(project)["toolchain"] == "leanprover/lean4:v4.34.1"
+    assert lean_cache.scope().split("/")[3] == record(project)["compiler"][:16]
+
+
+def test_a_toolchain_changed_in_place_is_refused_before_building(project, store, tmp_path, monkeypatch):
+    assert lean_cache.build([], False) == 0
+    project.calls.clear()
+    store.calls.clear()
+    compiler(tmp_path, monkeypatch, b"the same toolchain name, other binaries")
+    with pytest.raises(SystemExit, match="immutable"):
+        lean_cache.build([], False)
+    assert project.calls == [] and store.calls == []
+
+
+def test_a_toolchain_switch_clears_the_build_and_the_lake_caches_outputs_and_artifacts_only(project, store, tmp_path,
+                                                                                            capsys):
+    assert lean_cache.build([], False) == 0
+    (project.cache / "outputs").mkdir()
+    (project.cache / "outputs" / "o").write_text("x")
+    (project.cache / "other").mkdir()
+    (lean_cache.FORMAL / "lean-toolchain").write_text("leanprover/lean4:v4.99.0\n")
+    seen = []
+    project.on_build = lambda: seen.append([(project.cache / name).exists() for name in ("artifacts", "outputs", "other")]
+                                           + [lean_cache.BUILD.exists()])
+    capsys.readouterr()
+    assert lean_cache.build([], False) == 0
+    assert seen == [[False, False, True, False]]
+    assert "toolchain changed" in capsys.readouterr().out
+    assert record(project)["toolchain"] == "leanprover/lean4:v4.99.0"
+
+
+def test_a_compiler_changed_during_the_build_is_not_uploaded_and_not_recorded(project, store, tmp_path, monkeypatch,
+                                                                              capsys):
+    project.on_build = lambda: compiler(tmp_path, monkeypatch, b"replaced mid-build")
+    assert lean_cache.build([], False) == 0
+    assert store.puts == [] and not (lean_cache.FORMAL / ".lake" / "compiler.json").exists()
+    assert "changed during the build" in capsys.readouterr().err
+
+
+def test_a_toolchain_elan_did_not_install_refuses_the_cache_and_still_builds(project, store, tmp_path, monkeypatch,
+                                                                             capsys):
+    monkeypatch.setenv("ELAN_HOME", str(tmp_path / "elsewhere"))
+    assert lean_cache.build([], False) == 0
+    err = capsys.readouterr().err
+    assert "refusing to trust" in err and "=" * 78 in err
+    assert store.calls == [] and project.cache_gets == [] and [args[0] for args, _ in project.calls] == ["build"]
+    assert not (lean_cache.FORMAL / ".lake" / "compiler.json").exists()
+
+
+def test_own_artifacts_missing_locally_and_remotely_are_reported_in_one_line_of_three_names(project, store, tmp_path):
+    for name in (A1, A2, B1, E1):
+        (project.cache / "artifacts" / name).unlink()
+    [note] = [n for n in uploaded(store, tmp_path) if "missing" in n]
+    assert note.startswith("WARNING: 4 own artifacts are missing locally and remotely")
+    assert f"{A1}, {A2}, {B1}, ..." in note and E1 not in note
+    assert lean_cache.read_object(store.read(module_key("Fake.A")))[1] == {}
+
+
+def test_a_gc_repair_keeps_an_entry_an_uploader_adds_between_its_read_and_its_conditional_put(project, store, tmp_path):
+    lose_module_a(project, store, tmp_path)
+    store.strict = False
+    scope, key, extra = lean_cache.scope(), module_key("Fake.A"), h("c9")
+
+    def writer(kind, name):
+        if kind == "put_if" and name == key:                    # the repair's put: a publication got in after its read
+            store.on = None
+            store.put(f"{scope}/{extra}.art", b"new")
+            store.write(key, store.read(key) + (json.dumps([extra, f"{extra}.ltar"]) + "\n").encode())
+
+    def uploader(kind, name):
+        if kind == "get" and "/modules/" in name:
+            store.on = None
+            uploaded(store, tmp_path)
+            store.on = writer
+    store.on = uploader
+    lean_cache.gc(store)
+    assert list(lean_cache.read_object(store.read(key))[1]) == [extra]
+    assert store.deletes.count(key) == 0
+
+
+@requires_lean
+def test_lake_cache_get_through_the_proxy_shows_no_credential_and_only_plain_artifact_urls(toy, store, monkeypatch):
+    toy("A")
+    assert lean_cache.build([], False) == 0
+    toy("B")
+    secrets = {"R2_ACCESS_KEY_ID": "AKIAFAKEACCESSVALUE", "R2_SECRET_ACCESS_KEY": "fake-secret-value",
+               "HTTPS_PROXY": "http://proxy-user:proxy-pass@127.0.0.1:9"}
+    for name, value in secrets.items():
+        monkeypatch.setenv(name, value)
+    outputs = []
+
+    def verbose(*args, **kwargs):
+        if args[:2] != ("cache", "get"):
+            return REAL_LAKE(*args, **kwargs)
+        done = REAL_LAKE(*args, "-v", capture_output=True, text=True, **kwargs)
+        outputs.append(done.stdout + done.stderr)
+        return done
+
+    monkeypatch.setattr(lean_cache, "lake", verbose)
+    assert lean_cache.try_fetch(lean_cache.scope()) == []
+    [output] = outputs
+    urls = re.findall(r"https?://\S+", output)
+    scope = re.escape(lean_cache.scope())
+    assert urls and all(re.fullmatch(rf"http://127\.0\.0\.1:\d+/{scope}/[0-9a-f]{{16}}\.art", url) for url in urls), output
+    assert not [value for value in secrets.values() if value in output]
+    assert "proxy-pass" not in output
+
+
+def test_a_link_is_refused_by_its_lstat_and_a_file_swapped_after_it_by_its_inode(tmp_path, monkeypatch):
+    (tmp_path / "f").write_bytes(b"data")
+    real = os.lstat
+
+    def link(path, *args, **kwargs):
+        return os.stat_result((stat.S_IFLNK | 0o777, *tuple(real(path))[1:]))
+
+    def swapped(path, *args, **kwargs):
+        found = real(path)
+        return os.stat_result((found.st_mode, found.st_ino + 1, *tuple(found)[2:]))
+
+    for fake in (link, swapped):
+        monkeypatch.setattr(os, "lstat", fake)
+        assert lean_cache.local_artifact(tmp_path, "f") is None
