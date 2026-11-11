@@ -23,6 +23,8 @@ class Read:
     ratio: bool = False         # the read is the tensor's init scale over its trained scale (``gain`` applied)
     diagnostic: bool = False    # report separately from derivation failures
     desideratum: bool = False   # not saturating, yet a nondegeneracy desideratum (`RegimeRead.desideratum`)
+    change_seen: bool = True    # False: the op ignores all of the input's change (`absorption`)
+    change_open: bool = False   # the op may ignore part of the input's change: not known attained, still read
 
     @property
     def attained(self) -> bool:
@@ -31,16 +33,16 @@ class Read:
 
     @property
     def enforced(self) -> bool:
-        """Whether this saturating (or `desideratum`) read has an attained scale and is therefore a nondegeneracy
-        desideratum."""
-        return (self.saturates or self.desideratum) and self.attained
+        """Whether this saturating (or `desideratum`) read has an attained scale, or a change not known attained
+        (`change_open`), and is therefore a nondegeneracy desideratum."""
+        return (self.saturates or self.desideratum) and (self.attained or self.change_open)
 
     def _scales(self, derivation):
         """(forward, change) upper bounds: a tensor's, or a parameter's init (grown if zero-init) and update scale."""
         if self.parameter:
             s = derivation.scales[self.tensor]
             return (s.grown if s.sigma is None else s.sigma), s.mu
-        return derivation.forward[self.tensor], derivation.delta[self.tensor]
+        return derivation.forward[self.tensor], derivation.delta[self.tensor] if self.change_seen else None
 
     def scale(self, derivation):
         """The read's upper-bound envelope of forward/change alternatives, including its gain."""
@@ -203,7 +205,7 @@ def split_groups(choices, index: dict[Var, int], weights) -> list[list[tuple[Des
     from .lp import merged
     forms = _alternative_forms(choices, index, weights)
     return [[(choices[k], forms[k]) for k in group]
-            for group in merged([[(form, bound) for form, bound, *_ in alternatives] for alternatives in forms])]
+            for group in merged([[(form, bound) for form, bound, _, _ in alternatives] for alternatives in forms])]
 
 
 def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budget: list[int]):
@@ -296,7 +298,7 @@ def complete(rows, index: dict[Var, int], weights, order, pinned, choices, solut
     forms = _row_forms([expr for expr, _ in rows], index, weights)
     forms += [min(alternatives, key=lambda form: _value(form, point))
               for alternatives in _alternative_forms(choices, index, weights)]
-    exact = [(form, bound) for form, bound, *_ in forms]
+    exact = [(form, bound) for form, bound, _, _ in forms]
     fixed = {index[v]: value for v, value in solution.items() if v in index and (v in order or v in pinned)}
     pins = {index[v]: value for v, value in pinned.items() if v in index}
     candidate = rational_point(exact[:len(rows)], pins, point)       # it satisfies those rows

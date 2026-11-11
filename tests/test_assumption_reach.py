@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize, validate
-from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, NORM_EPS_DOMINANCE, DataLaw, Decided, Decision, Irreducible,
+from tensor_engine.assumptions import (_SUPPLIED, DECAY_EQUILIBRIUM, NORM_EPS_DOMINANCE, DataLaw, Decided, Decision, Irreducible,
                                        NotMaximal, Rung, Stated, supplied)
 from tensor_engine.claims import CLAIMS
 from tensor_engine.claims.norm import RMS_NORM_OUTPUT
@@ -213,6 +213,19 @@ def test_a_check_run_is_built_only_by_running_the_check(monkeypatch):
             reach.assess(moved, moved_rules, MODEL, {target.name: forged})
 
 
+def test_a_check_run_subclass_carrying_the_token_is_refused(monkeypatch):
+    d, rules_list = derived("attn_plain", "adam")
+    target = _first_stated(d)
+    _stub_check(monkeypatch, target, (3, True))
+    moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check="stub_check"))
+
+    class Sub(reach.CheckRun):
+        token = reach._RAN
+
+    with pytest.raises(ValueError, match="not built by"):
+        reach.assess(moved, moved_rules, MODEL, {target.name: Sub("stub_check", MODEL, 3, True)})
+
+
 def test_one_evidence_kind_per_assumption():
     with pytest.raises(ValueError, match="one kind of evidence"):
         Stated("s", "statement", references=("a",), check="conformance")
@@ -287,6 +300,23 @@ def test_an_irreducible_mark_is_built_only_at_a_use():
                    replace(decided.irreducible, values=(("tokens", (1.0,)), ("targets", (1.0,))))):
         with pytest.raises(ValueError, match="at the use"):
             replace(decided, irreducible=forged)
+
+
+def test_an_irreducible_subclass_carrying_the_token_is_refused():
+    decided = LAW.statements()[0]
+
+    class Sub(Irreducible):
+        token = _SUPPLIED
+
+    with pytest.raises(ValueError, match="at the use"):
+        replace(decided, irreducible=Sub(DataLaw, decided.irreducible.values))
+
+
+@pytest.mark.parametrize("law", [[0.5, 0.5], (1,), (True,), (0.5, 0.5, 0), [1.0]], ids=["list", "int", "bool", "mixed", "list one"])
+@pytest.mark.parametrize("name", ["tokens", "targets"])
+def test_a_data_law_is_a_tuple_of_floats(law, name):
+    with pytest.raises(ValueError, match="probability vector"):
+        DataLaw(**{name: law})
 
 
 def test_decided_obligations_are_counted_and_a_failed_one_is_unchecked():
@@ -396,9 +426,7 @@ def test_compare_reports_a_family_removed_from_the_inventory():
 
 @pytest.mark.parametrize("label,expected", [
     ("moe / sgd / default", {("route crossing", "derived"), ("expert contrast", "derived"),
-                             ("crossed-fan inits held", "bounded"), ("sgd sized by its largest gradient", "derived"),
-                             ("sgd sized by its largest gradient", "bounded"),
-                             ("gradient-linear lr at the training gradient", "bounded")}),
+                             ("crossed-fan inits held", "bounded"), ("sgd sized by its largest gradient", "derived")}),
     ("transformer / sgd / init_grads", {("step sized at the init gradient", "derived")})])
 def test_the_bounds_levels_decisions_are_counted(label, expected):
     """The obligations the bounds level stopped stating are recorded decided (`Derivation.decided`), each bounded one
@@ -623,3 +651,19 @@ def test_compare_reads_a_current_dump_back_from_its_json():
     back = json.loads(json.dumps(dump, sort_keys=True))
     assert reach.headline(back) == reach.headline(dump)
     assert reach.compare(back, dump) == reach.compare(dump, dump)
+
+def test_decided_only_families_are_not_assumptions_in_the_family_table():
+    from tools.formalization_map import decided_only
+    names = {"gradient-linear lr at the training gradient", "route crossing", "expert contrast",
+             "crossed-fan inits held"}
+    assert names <= decided_only()
+    assert not names & set(reach.inventory())
+    dump = {"m": {"stated": {}, "decided": [{"name": n, "outcome": "derived", "reason": "r"} for n in sorted(names)]}}
+    assert not names & reach.family_reach(dump).keys()
+    text = reach.report(dump, True)
+    families, decided = text.split("## Decided obligations")
+    for n in names:
+        assert f"| {n} |" not in families
+        assert f"| {n} | derived |" in decided
+    assert "unexercised" not in "".join(l for l in families.splitlines() if any(n in l for n in names))
+
