@@ -95,8 +95,7 @@ def noncancel_strict_dominance_scaling : Prop :=
     4 * (b * (N ^ e') ^ 2) ≤ a * (N ^ ((1 : ℝ) * e)) ^ 2
 
 /-- RMSNorm as executed (`Ops.rmsnormGain`, eps >= 0 inside the square root) attains its gain's scale when the input is above eps: for any input x with ms(x) > 0 and eps <= ms(x), and any gain with lo <= g_i^2 for all i (lo >= 0; a uniform gain c: lo = c^2), ms(out) >= lo / 2 (from the exact ms(out) = (sum_i g_i^2 x_i^2 / sum_j x_j^2) ms/(ms + eps), `rms_norm_output_nonuniform`, and ms/(ms + eps) >= 1/2). Local side conditions: eps <= ms(x) (the input not at the eps level) and the gain's entries bounded below (non-uniform gains: min g_i^2 >= c N^(2 gain)). Deterministic. Exponent: gain (`rms_norm_output`'s term), attained with constant 1/2. The scaling statement also records the eps window for a fixed torch eps (1e-12) and an input of negative exponent x < 0: eps <= c N^(2x) holds exactly for N <= (c/eps)^(1/(-2x)) (no current model has such an input).
-    Used by: ATTAINS (norm forward, rms kind: the gain's term of `rms_norm_output` is attained).
-    Read by (generated): solve._build. -/
+    Used by: ATTAINS (norm forward, rms kind: the gain's term of `rms_norm_output` is attained). -/
 def rms_norm_output_lower_identity : Prop :=
   ∀ (n : ℕ) (eps lo : ℝ) (g x : Fin n → ℝ), 0 ≤ eps → 0 < Ops.meanSquare n x → eps ≤ Ops.meanSquare n x →
     0 ≤ lo →
@@ -110,8 +109,7 @@ def rms_norm_output_lower_scaling : Prop :=
     (N ≤ (c / eps) ^ (1 / (-(2 * ξ))) → eps ≤ c * (N ^ ξ) ^ 2)
 
 /-- The unit-L2 norm as executed (`Ops.l2normGain`: x_i / sqrt(S + eps) * g_i, S = sum_j x_j^2, eps >= 0) attains its scale when S >= eps: for S > 0, eps <= S and lo <= g_i^2 (lo >= 0): sum_i out_i^2 >= lo / 2, i.e. ms(out) >= lo / (2 n) over the n = D normalised entries. Deterministic. Exponent gain - size/2 (`l2_norm_output`'s term), attained with constant 1/2. Side conditions: eps <= S (local) and the gain's entries bounded below.
-    Used by: ATTAINS (norm forward, l2 kind: the term gain - size/2 of `l2_norm_output` is attained).
-    Read by (generated): solve._build. -/
+    Used by: ATTAINS (norm forward, l2 kind: the term gain - size/2 of `l2_norm_output` is attained). -/
 def l2_norm_output_lower_identity : Prop :=
   ∀ (n : ℕ) (eps lo : ℝ) (g x : Fin n → ℝ), 0 ≤ eps → 0 < Ops.sumSq n x → eps ≤ Ops.sumSq n x → 0 ≤ lo →
     (∀ i, lo ≤ g i ^ 2) →
@@ -167,8 +165,7 @@ def l2_norm_backward_lower_init_scaling : Prop :=
       = (N ^ ((1 : ℝ) * β + (1 : ℝ) * γ + ((-1 : ℝ) / 2) * f + (-1 : ℝ) * ξ)) ^ 2 / 2
 
 /-- The causal softmax as executed (`Ops.causalSoftmaxRow`) attains the RMS 1/K over its K = q + 1 unmasked keys for ANY scores: sum_k p_k^2 >= 1/K (Cauchy-Schwarz: the K unmasked weights sum to 1, the masked ones are 0), i.e. the mean of p^2 over the K keys is >= 1/K^2. No side condition (sharp attention only makes the weights larger in RMS; the upper side is the fragile one). Entrywise, scores bounded on the unmasked keys, |s_k| <= B, give every unmasked weight >= e^(-2B)/K (from the range bound of `softmax_uniform_init`). Exponent -keys, attained (constant 1).
-    Used by: ATTAINS (softmax forward: the term -keys of `softmax_uniform_init` is attained for every score vector).
-    Read by (generated): solve._build. -/
+    Used by: ATTAINS (softmax forward: the term -keys of `softmax_uniform_init` is attained for every score vector). -/
 def softmax_spread_lower_identity : Prop :=
   (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ),
       1 / (((q : ℕ) : ℝ) + 1) ≤ ∑ k, (Ops.causalSoftmaxRow q s k) ^ 2) ∧
@@ -181,8 +178,7 @@ def softmax_spread_lower_scaling : Prop :=
     ((N ^ t)⁻¹) ^ 2 = (N ^ ((-1 : ℝ) * t)) ^ 2
 
 /-- Attention's weighted sum as executed (`Ops.attend`: sum_k p_k v_k) of values v_k = m + xi_k (xi_k in L^2, pairwise uncorrelated, mean zero, second moment s^2) with fixed weights p: E[out^2] >= (sum_k p_k^2) s^2 (the mean term (sum p)^2 m^2 of `attend_mean_plus_noise` is >= 0), and for the causal softmax weights of ANY scores (`softmax_spread_lower`: sum p^2 >= 1/K): E[out^2] >= s^2 / K, K = q + 1. Treating the weights as fixed (independent of the values' noise) is the gradient-independence / fresh-W_v approximation the upper-bound claim also makes. Exponent: the noise term size/2 + weight + noise (with weight = -size: noise - size/2), attained. The mean term (size + weight + mean) is NOT lower-bounded here: it rests on value_independence (beta).
-    Used by: ATTAINS (attend forward: the noise term of `attend_mean_plus_noise` is attained for any weights).
-    Read by (generated): solve._build. -/
+    Used by: ATTAINS (attend forward: the noise term of `attend_mean_plus_noise` is attained for any weights). -/
 def attend_noise_lower_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (T : ℕ) (q : Fin T) (sc p : Fin T → ℝ) (m s : ℝ) (ξ : Fin T → Ω → ℝ),
@@ -233,8 +229,7 @@ def contract_self_lower_scaling : Prop :=
       = (N ^ ((1 : ℝ) * α + (1 : ℝ) * β + (1 : ℝ) * t + (1 : ℝ) * κ)) ^ 2
 
 /-- `torch.lerp` as executed (`Ops.lerpMix`) of orthogonal X, Y (L^2, E[XY] = 0) with a fixed weight w: E[lerp^2] >= (1 - w)^2 E[X^2] and >= w^2 E[Y^2] (both summands of the exact `lerp_forward` identity are nonnegative); for |w| <= 1/2 (the HDiT skips' O(1) learned weight at init) E[lerp^2] >= E[X^2] / 4. Side conditions: |1 - w| bounded below for the start's term a (it DEGENERATES at w = 1, where lerp = Y), w != 0 for the end's term sigma + b (degenerate at w = 0). The rule's third term sigma + a is an artefact of the upper bound (1 - w) a = a - w a and is never the attained one (ATTAINS: upper_only).
-    Used by: ATTAINS (lerp forward: the terms a and sigma + b of `lerp_forward` are attained; sigma + a is not).
-    Read by (generated): solve._build. -/
+    Used by: ATTAINS (lerp forward: the terms a and sigma + b of `lerp_forward` are attained; sigma + a is not). -/
 def lerp_lower_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (X Y : Ω → ℝ) (w : ℝ),
@@ -250,8 +245,7 @@ def lerp_lower_scaling : Prop :=
       (N ^ σ) ^ 2 * (N ^ β) ^ 2 = (N ^ ((1 : ℝ) * σ + (1 : ℝ) * β)) ^ 2
 
 /-- The offset as executed (`Ops.offsetBy`: X + c) for any X in L^2 (no mean-zero assumption: e.g. X after a relu has E[X] > 0): E[(X + c)^2] = E[X^2] + 2 c E[X] + c^2 exactly; it is always >= Var(X) = E[X^2] - E[X]^2 (the fluctuation is never cancelled by a constant), and if c E[X] >= 0 (c >= 0 after a relu) it is >= E[X^2] + c^2, attaining both terms. Cancellation needs c E[X] < 0 and a mean-dominated X (c = -E[X], Var X small): then only the fluctuation term remains.
-    Used by: ATTAINS (offset forward: the terms x and 0 of `add_forward` with b = 1).
-    Read by (generated): solve._build. -/
+    Used by: ATTAINS (offset forward: the terms x and 0 of `add_forward` with b = 1). -/
 def offset_lower_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (X : Ω → ℝ) (c : ℝ),
@@ -266,8 +260,7 @@ def offset_lower_scaling : Prop :=
     max ((N ^ ((1 : ℝ) * α)) ^ 2) ((N ^ ((1 : ℝ) * β)) ^ 2) ≤ (N ^ α) ^ 2 + (N ^ β) ^ 2
 
 /-- A GLU gate as executed (`Ops.mulElem` of x = `Ops.linear k1 W1 u` and y = `Ops.linear k2 W2 u`, row i) with the input u independent of the weights (u on its own probability space; the expectation over the weights is taken first, which is the expectation on the product space): the rows W1_i, W2_i each have iid-like entries (independent, mean zero, second moments s1^2, s2^2, in L^2) and are independent of each other; u has |u|^2 in L^2. Then E[(xy)^2] = k1^2 s1^2 k2^2 s2^2 E[|u|^4] exactly (conditionally on u, x and y are independent: `mul_forward`), and by Jensen E[|u|^4] >= E[|u|^2]^2: E[(xy)^2] >= E[x^2] E[y^2]. So the product's term a + b is attained without any concentration of |u| (the two factors share u, so they are NOT independent unconditionally; the upper-bound claim needs |u| deterministic, after a norm, for equality). Non-vacuity: Gaussian init of the two matrices satisfies every weight hypothesis (`mul_lower_glu_gaussian`).
-    Used by: ATTAINS (mul forward: the term a + b of `mul_forward` is attained for a GLU's two projections).
-    Read by (generated): solve._build. -/
+    Used by: ATTAINS (mul forward: the term a + b of `mul_forward` is attained for a GLU's two projections). -/
 def mul_lower_glu_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     {Ω' : Type*} [MeasureSpace Ω'] [IsProbabilityMeasure (volume : Measure Ω')]
@@ -309,8 +302,7 @@ def gaussian_layer_kurtosis_identity : Prop :=
             ≤ (3 : ℝ) * (hi / lo) * (∫ ω', ∫ W, (Ops.linear k W (x ω') i) ^ 2 ∂(Limits.weightLaw m d)) ^ 2)
 
 /-- Depth-uniform lower bound for a stack of nGPT residuals as executed (`Ops.normResidual`, eps >= 0): x_(l+1) = normResidual(x_l, b_l) with a uniform step s_l per layer, c_l = factor s_l. If 0 < a <= 1 - 4 eps, ms(x_0) >= a, every branch has ms(b_l) >= a and every cross moment is small, 2 |c_l (1 - c_l)| |sum_i x_l,i b_l,i / n| <= a / 4, then ms(x_l) >= a at every depth (per draw). Read with the cross moment at its width-limit value 0, width before depth (stated: init stream/branch orthogonality): E[x_i b_i] = 0 when a per-layer random weight flips x_i b_i (`normalized_residual_forward_lower_flip`); the law-of-large-numbers step to the coordinate average is the reading, not proved; at width n the cross moment is O(n^-1/2) per layer, so at a fixed width a deep enough stack breaks the hypothesis. a = min(1 - 4 eps, g^2 / 2) for renormalised inputs with constant gain g (`rms_norm_output_lower`, under norm eps dominance). Exponent 0 attained with constant a.
-    Used by: ATTAINS (residual forward, normalized: its unit-RMS term, under the side conditions in STRUCTURAL).
-    Read by (generated): solve._build. -/
+    Used by: ATTAINS (residual forward, normalized: its unit-RMS term, under the side conditions in STRUCTURAL). -/
 def normalized_residual_forward_lower_identity : Prop :=
   ∀ (n : ℕ) (eps a factor : ℝ) (s : ℕ → ℝ) (x b : ℕ → Fin n → ℝ),
     0 ≤ eps → 0 < a → a ≤ 1 - 4 * eps →

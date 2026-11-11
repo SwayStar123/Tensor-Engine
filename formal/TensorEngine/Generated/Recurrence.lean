@@ -220,7 +220,7 @@ def shortconv_window_scaling : Prop :=
 
 /-- The gate as executed (`Ops.boundedDecay`: min(exp(-5 sigmoid(x)), 1 - 2^-24), the shipped g_min = -5 and float32 cap) lies in [exp(-5), 1]. For any g_min <= 0, the uncapped core h(x) = exp(g_min sigmoid(x)) lies in [exp(g_min), 1] and has derivative magnitude at most |g_min| / 4 (the executed backward's bound is `act_backward`'s; the cap's contraction gap is a Python certificate, `activations.Float32Contraction`).
     Used by: rules.forward (act, bounded_decay: the capped decay gate in `activations`; the real-valued core below supplies its scale and the |g_min| / 4 bound used by the act delta and backward readings).
-    Read by (generated): primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.rule_set.forward, solve._build. -/
+    Read by (generated): primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.rule_set.forward. -/
 def bounded_decay_forward_identity : Prop :=
   (∀ x : ℝ, Real.exp (-5) ≤ Ops.boundedDecay x ∧ Ops.boundedDecay x ≤ 1) ∧
   ∀ (gmin : ℝ), gmin ≤ 0 → ∀ x : ℝ,

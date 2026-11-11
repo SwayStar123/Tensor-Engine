@@ -65,7 +65,7 @@ def act_bounded_forward_scaling : Prop :=
 
 /-- The sigmoid as executed (`Ops.sigmoid`: 1 / (1 + exp(-x))) is strictly between 0 and 1 and, per entry, sigmoid(z) >= 1 / (1 + exp|z|); so for a vector with every entry bounded by R (and n > 0): 1 / (1 + exp R)^2 <= ms(sigmoid x) <= 1. The output's scale is therefore O(1) (exponent 0) whatever the input's scale: sigmoid(0) = 1/2, it does NOT shrink with a small input (the forward rule reads this exponent 0; for the change dsigmoid ~ dx / 4 the delta rule's [dx] is right). Deterministic.
     Used by: primitives.act.Act.rule_set (the forward rule of sigmoid, `Activation.forward_claim`).
-    Read by (generated): primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.rule_set.forward, solve._build. -/
+    Read by (generated): primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.rule_set.forward. -/
 def act_sigmoid_forward_identity : Prop :=
   (∀ z : ℝ, 0 < Ops.sigmoid z ∧ Ops.sigmoid z < 1 ∧ 1 / (1 + Real.exp |z|) ≤ Ops.sigmoid z) ∧
     ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), 0 < n → (∀ i, |x i| ≤ R) →
@@ -78,7 +78,7 @@ def act_sigmoid_forward_scaling : Prop :=
 
 /-- Hard-sigmoid as executed (`Ops.hardSigmoid`) is clamp(x / 6 + 1/2, 0, 1): per entry 0 <= hardsigmoid(z) <= 1, so the output's mean square is at most 1 whatever the input's law (the forward rule's exponent 0 as an upper bound, deterministic), and its value at zero is 1/2. Under any symmetric input law (z =d -z; the Gaussian N(0, v) among them) pairing z with -z gives 1/4 <= E[hardsigmoid(z)^2] <= 1 (h(z) + h(-z) = 1, so h(z)^2 + h(-z)^2 >= 1/2). Thus even the degenerate shrinking-input witness z = 0 has second moment 1/4, so under a symmetric law the forward exponent is zero; there is no deterministic lower bound (entries <= -3 give 0).
     Used by: rules.forward (act, hardsigmoid: a nonzero bounded output has exponent zero); the symmetric-law lower bound is the per-entry step of the 'symmetric activation input' reading, discharged where `measurable.symmetric_input` certifies the input.
-    Read by (generated): primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.rule_set.forward, solve._build. -/
+    Read by (generated): primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.rule_set.forward. -/
 def act_hardsigmoid_forward_identity : Prop :=
   (∀ z : ℝ, 0 ≤ Ops.hardSigmoid z ∧ Ops.hardSigmoid z ≤ 1) ∧
     Ops.hardSigmoid (0 : ℝ) = 1 / 2 ∧
@@ -115,7 +115,7 @@ def act_leaky_relu_forward_scaling : Prop :=
 
 /-- exp as executed (`Ops.Scalar.exp` = Real.exp; torch.exp) is positive with exp 0 = 1 and, per entry, e^-R <= exp z <= e^R for |z| <= R; so for a vector with every entry bounded by R (n > 0): e^(-2R) <= ms(exp x) <= e^(2R). On a bounded input range (`assumptions.bounded_input_range`, the BOUNDED_INPUT requirement) the output's scale is therefore O(1), exponent 0, also for a shrinking input (exp x -> 1). Deterministic.
     Used by: rules.forward (act, exp: a nonzero output on a bounded input range has exponent zero).
-    Read by (generated): primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.rule_set.forward, solve._build. -/
+    Read by (generated): primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.rule_set.forward. -/
 def act_exp_forward_identity : Prop :=
   Ops.Scalar.exp (0 : ℝ) = 1 ∧ (∀ z : ℝ, 0 < Ops.Scalar.exp z) ∧
     ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), 0 < n → (∀ i, |x i| ≤ R) →
@@ -155,7 +155,7 @@ def act_exp_backward_scaling : Prop :=
 
 /-- exp as executed (`Ops.Scalar.exp`) of a real random variable x with E e^(2x) <= e^(2v) and E e^(-2x) <= e^(2v) (the sub-Gaussian MGF bound at lambda = 2 and -2, proxy v) and E|x| finite: -v <= E x and e^(2 E x) <= E[exp(x)^2] <= e^(2v). Upper: exp(x)^2 = e^(2x). Lower: Jensen (e^y >= e^m (1 + y - m) at m = 2 E x); the mean bound is Jensen at -2. So an entry's expected square is Theta(1) (exponent 0, at least e^(-2v)) for v = O(1), centred or not (a bias moves the mean; the bound at -2 keeps it at least -v). In expectation per entry; typical entries reach it only past a width crossover set by v (`assumptions.subgaussian_input`).
     Used by: rules.forward (act, exp on a sub-Gaussian input: exponent zero).
-    Read by (generated): activations.Activation.__post_init__, assumptions.subgaussian_input, primitives.act.subgaussian_claims, primitives.act._range_premises, primitives.act._by_fn, primitives.act.Act.rule_set.forward, solve._build. -/
+    Read by (generated): activations.Activation.__post_init__, assumptions.subgaussian_input, primitives.act.subgaussian_claims, primitives.act._range_premises, primitives.act._by_fn, primitives.act.Act.rule_set.forward. -/
 def act_exp_subgaussian_forward_identity : Prop :=
   ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P] (x : Ω → ℝ) (v : ℝ),
     Integrable x P → Integrable (fun ω => Real.exp (2 * x ω)) P → Integrable (fun ω => Real.exp (-2 * x ω)) P →
@@ -206,7 +206,7 @@ def act_exp_subgaussian_backward_scaling : Prop :=
 
 /-- sqrt as executed (`Ops.sqrtAct`: torch.sqrt) squares back to its nonnegative input, so ms(sqrt x) = mean(x); for a vector with every entry at least m > 0 (n > 0): m <= ms(sqrt x) and ms(sqrt x)^2 = mean(x)^2 <= ms(x). On an O(1) input floored at a positive constant (`assumptions.positive_input_floor`, the BOUNDED_INPUT requirement) the output's scale is therefore O(1), exponent 0. Deterministic.
     Used by: rules.forward (act, sqrt: a nonzero output of an input floored at m > 0 has exponent zero).
-    Read by (generated): primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.rule_set.forward, solve._build. -/
+    Read by (generated): primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.rule_set.forward. -/
 def act_sqrt_forward_identity : Prop :=
   (∀ z : ℝ, 0 ≤ z → Ops.sqrtAct z ^ 2 = z) ∧
     ∀ (n : ℕ) (m : ℝ) (x : Fin n → ℝ), 0 < n → 0 < m → (∀ i, m ≤ x i) →
@@ -457,7 +457,7 @@ def add_backward_scaling : Prop :=
 
 /-- A learned gain as executed (`Ops.gainMul`: x_i * w_i, `torch_ops.gain`; the `scale` op is the case of one fixed multiplier c, `Ops.scaleBy`): ms(x w) = (sum_i w_i^2 x_i^2) / n exactly, so for a uniform gain ms(c x) = c^2 ms(x) and, whenever lo <= w_i^2 <= hi for all i, lo ms(x) <= ms(x w) <= hi ms(x). Deterministic. Reading for the rule, which uses the gain's entry scale (exponent sigma) as the multiplier: exact when the entries share one scale, an upper bound by the largest entry otherwise, and a mean weighted by x_i^2 (not the gain's own RMS) when the gain is non-uniform and x is not flat (as for `rms_norm_output_nonuniform`).
     Used by: rules.forward (gain: [sigma + x]; scale: [x + factor]).
-    Read by (generated): primitives.gain.Gain.rule_set.forward, primitives.scale.Scale.rule_set.forward, primitives.scale.Scale.rule_set.delta, solve._build. -/
+    Read by (generated): primitives.gain.Gain.rule_set.forward, primitives.scale.Scale.rule_set.forward, primitives.scale.Scale.rule_set.delta. -/
 def gain_forward_identity : Prop :=
   ∀ (n : ℕ) (lo hi : ℝ) (w x : Fin n → ℝ),
     Ops.meanSquare n (fun i => Ops.gainMul (x i) (w i)) = (∑ i, w i ^ 2 * x i ^ 2) / n ∧
@@ -681,7 +681,7 @@ def reshape_backward_scatter_scaling : Prop :=
 
 /-- The concatenation of two feature vectors as executed (`Ops.concat2` = torch.cat) has mean square ms(cat(a, b)) = (m ms(a) + n ms(b)) / (m + n), the size-weighted mean (exact); each part's share m ms(a) / (m + n) is a lower bound and the sum of the shares is at most twice the larger, so ms(cat) is the max of the shares up to a factor 2. Stated for two parts; k parts: the exact identity sum_i size_i ms_i / sum_i size_i follows by nesting, and k shares sum to at most k times the largest (not proved in Lean for k > 2). In exponents (m = N^size_a, n = N^size_b, m + n = N^total; the rule takes total = the largest part's size, the leading order of the sum, and refuses parts growing along different axes): the output's scale is exactly max(a + (size_a - total) / 2, b + (size_b - total) / 2). Parts of comparable size give the max of their scales; a part that is a vanishing fraction of the total is diluted by it (a size-1 part at scale N next to a size-N part at scale 1 gives N^(1/2), not N). Deterministic.
     Used by: the concat primitive's rule set: forward / delta (per part, scale + (size - total) / 2, the max over the parts; total = the largest part's size) and the training term of its backward.
-    Read by (generated): primitives.concat.Concat.rule_set.forward, primitives.concat.Concat.rule_set.delta, primitives.concat.Concat.rule_set.backward, solve._build. -/
+    Read by (generated): primitives.concat.Concat.rule_set.forward, primitives.concat.Concat.rule_set.delta, primitives.concat.Concat.rule_set.backward. -/
 def concat_forward_identity : Prop :=
   ∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ),
     ((m : ℝ) + n) * Ops.meanSquare (m + n) (Ops.concat2 a b) = m * Ops.meanSquare m a + n * Ops.meanSquare n b ∧
