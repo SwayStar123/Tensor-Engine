@@ -732,6 +732,11 @@ class Primitive:
         `provenance.copy_common` derives whether the common part exists)."""
         return ()
 
+    def passes_gradient(self, op: Op) -> tuple[int, ...]:
+        """The inputs its backward hands the output's gradient unchanged, entry for entry (a summand of a sum): what
+        `chronology` follows a sum's terms through."""
+        return ()
+
     def backward_copies(self, op: Op) -> bool:
         """Whether its backward sums the gradients of several output vectors read off one input vector (copies, or
         weighted copies): `chronology` keeps a transposed use upstream of it read under its stated reading."""

@@ -27,6 +27,9 @@ class Offset(Primitive):
 
     sums = Sums.NONE  # adds a fixed table elementwise
 
+    def passes_gradient(self, op):
+        return (0,)
+
     def position_map(self, op):
         return PositionMap(rows=1 if "value" in op.attrs else table_rows(op))
 

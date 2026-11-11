@@ -117,6 +117,9 @@ class Residual(Primitive):
 
     builders = ("residual",)
 
+    def passes_gradient(self, op):
+        return () if _normalized(op) else (0,)      # nGPT's normalisation mixes the features
+
     def position_map(self, op):
         return POSITION_WISE
 

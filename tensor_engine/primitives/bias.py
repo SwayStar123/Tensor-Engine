@@ -43,6 +43,9 @@ class Bias(Primitive):
         rank = len(op.output.dims)              # a sliced bias indexes the axes its bias_dims link, not by a param slot
         return keep - set(range(rank - len(op.attrs["bias_dims"]), rank))
 
+    def passes_gradient(self, op):
+        return (0,)
+
     def position_map(self, op):
         return POSITION_WISE
 

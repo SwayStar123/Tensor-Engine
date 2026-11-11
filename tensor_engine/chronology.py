@@ -1,21 +1,20 @@
 """Forward-before-transpose chronology at init (P51 Theorem 1A, claims.TRANSPOSE_EVENT_PROGRAM), decided per source.
 
 A source is an iid Gaussian draw (`measurable.Facts.draws`; another init law states its own limits, `init_law.stated`)
-read only by counted matrix-vector uses (`Primitive.matrix_use`); its uses are the forward ones and their live
-reverse-pass transposes, oriented by whichever kind comes first. Certified: sources such that, jointly,
-(b) every forward-type use precedes every transposed-type one in the forward, loss and reverse pass (a repeated block's
-output feeds its stream), and (d) on every scaling axis, of which there is one at least, rho = rows / cols does not grow
-and each use's vector count (max(uses x sequence, P_eff), x a depth-tied source's layers) grows slower than cols.
-Its reading is discharged at a use read per vector (no fold of overlapping windows) whose W^T g meets no sum on the way
-up (`_summed`) other than a certified site's (`_sites`, P51 4.5, claims.TRANSPOSE_SUM_PROGRAM): a fan-in whose gradient
-is a sum of transposed vectors of distinct certified sources, globally ordered, of a number and summed cap that do not
-grow. The bridge from the executed pass to a GenX program is stated in its place
-(`assumptions.TRANSPOSE_PROGRAM_BRIDGE`). Init only (`assumptions.TRAINED_RANDOM_BACKWARD_INDEPENDENCE`).
+read only by counted matrix-vector uses (`Primitive.matrix_use`): its forward uses and their live reverse-pass
+transposes, oriented by whichever kind comes first. Certified jointly: every forward-type use precedes every
+transposed-type one (forward, loss and reverse pass; a repeated block's output feeds its stream) and, on every scaling
+axis (one at least), rho = rows / cols does not grow and every certified use's vectors grow slower than cols. A use's
+reading is discharged where it is read per vector (no window fold) and its W^T g meets no sum on the way up (`_summed`)
+but a certified site's (`_sites`, P51 4.5, claims.TRANSPOSE_SUM_PROGRAM). The bridge from the executed pass is
+`assumptions.TRANSPOSE_PROGRAM_BRIDGE`; init only (`assumptions.TRAINED_RANDOM_BACKWARD_INDEPENDENCE`).
 """
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from .claims import TRANSPOSE_EVENT_PROGRAM, TRANSPOSE_SUM_PROGRAM
 from .exponents import ONE, Mono, Scale
@@ -47,10 +46,12 @@ class Chronology:
     def site_band(self, terms: Sequence[tuple[str, float]], vectors: int, delta: float,
                   d: int) -> tuple[float, float] | None:
         """The sum theorem's band of |g|^2 / sum |delta_k|^2 at a site of ``terms`` (source, its m / d), ``vectors`` per
-        use, common fan-in ``d``, failure probability ``delta`` (None: the theorem is silent there)."""
-        counts = tuple(vectors * self.uses[name] for name, _ in terms)
-        return TRANSPOSE_SUM_PROGRAM.evaluate(rhos=tuple(rho for _, rho in terms), counts=counts,
-                                              sources=len(self.flipped), sites=len(self.sites), delta=delta, d=d)
+        use, common fan-in ``d``, failure probability ``delta``, its cap the largest over every certified source (None:
+        the theorem is silent there)."""
+        return TRANSPOSE_SUM_PROGRAM.evaluate(
+            rhos=tuple(rho for _, rho in terms), counts=tuple(vectors * self.uses[name] for name, _ in terms),
+            cap=vectors * max(self.uses.values()), sources=len(self.flipped), sites=max(1, len(self.sites)),
+            delta=delta, d=d)
 
 
 def ordered(chronology: Chronology, op: Op) -> bool:
@@ -69,139 +70,188 @@ class _Source:
     cols: Mono
 
 
+class _Repeat(NamedTuple):
+    block: object               # `roles.Block`
+    computed: frozenset[str]    # the tensors its ops compute
+    local: frozenset[str]       # the parameters only its ops read (a copy per layer unless depth-tied)
+
+
+class _Backward(NamedTuple):
+    """The reverse pass a site's terms are read from."""
+    graph: Graph
+    consumers: Mapping[str, list[tuple[Op, int]]]   # tensor -> (op, input index) its gradient comes from
+    loops: Mapping[str, _Repeat]                    # a repeated block's output -> its block
+    held: Mapping[int, list[_Repeat]]               # op id -> the repeated blocks holding it
+    loss: frozenset[str]
+    live: set[str]
+    flipped: Mapping[str, bool]
+
+
 def analyse(graph: Graph, gradients: Mapping[str, frozenset[int]]) -> Chronology:
     """The certified sources of ``graph`` (module docstring); ``gradients``: each op's (by output name) inputs its
     gradient reaches (`provenance.backward_reads`)."""
     from .roles import blocks
-    repeated = blocks(graph).values()
+    repeated = list(blocks(graph).values())
+    held = _repeats(graph, repeated)
     edges, backward = _dataflow(graph, gradients, repeated)
     sources = _sources(graph, backward)
     axes = graph.scaling_axes
-    flipped = {}
+    alone = {}
     for name, source in sources.items():        # an orientation the source passes alone, the stored one first
         own = [count for _, _, count in source.uses]
-        flip = next((flip for flip in (False, True) if _passes(source, flip, own, edges, axes)), None)
+        flip = next((flip for flip in (False, True)
+                     if _fits(source, flip, own, axes) and not _reaches(edges, *_split(source, flip))), None)
         if flip is not None:
-            flipped[name] = flip
-    while True:                                 # every certified ordering and use count at once
-        caps = [count for name in flipped for _, _, count in sources[name].uses]
-        joint = {node: set(out) for node, out in edges.items()}
-        for name, flip in flipped.items():
-            forward, transposed = _split(sources[name], flip)
-            for node in forward:
-                joint.setdefault(node, set()).update(transposed)
-        kept = {name: flip for name, flip in flipped.items() if _passes(sources[name], flip, caps, joint, axes)}
-        if kept == flipped:
-            break
-        flipped = kept
+            alone[name] = flip
+    kept, joint = _jointly(edges, {name: _split(sources[name], flip) for name, flip in alone.items()},
+                           lambda name, kept: _fits(sources[name], alone[name],
+                                                    [count for k in kept for _, _, count in sources[k].uses], axes))
+    flipped = {name: alone[name] for name in kept}
     uses = {name: max(map(len, _split(sources[name], flip))) for name, flip in flipped.items()}
-    nodes = {*edges, *(node for out in edges.values() for node in out)}
-    live = {name for kind, name in nodes if kind == "g"}
-    fan_ins = _fan_ins(graph, gradients, repeated, live)
-    sites = _sites(graph, gradients, repeated, live, fan_ins, sources, flipped, joint)
-    return Chronology(flipped, uses, _summed(graph, gradients, repeated, fan_ins - sites), sites)
-
-
-def _fan_ins(graph: Graph, gradients: Mapping[str, frozenset[int]], repeated, live: set[str]) -> frozenset[str]:
-    """The live tensors (``live``: their gradient is computed) whose gradient sums several contributions: two
-    consumers, one op reading a tensor twice, the loss beside a consumer, a repeated block's loop, or an op of a
-    repeated block reading a tensor computed outside it (once per layer)."""
-    contributions: dict[str, int] = {}
-    for name in [t.name for t in graph.loss_inputs] + [block.stream.name for block in repeated] + [
-            op.inputs[i].name for op in graph.ops for i in gradients.get(op.output.name, ())
-            for _ in range(1 + bool(_outside(op, op.inputs[i].name, repeated)))]:
-        contributions[name] = contributions.get(name, 0) + 1
-    return frozenset(name for name, count in contributions.items() if count > 1 and name in live)
-
-
-def _outside(op: Op, name: str, repeated) -> list:
-    """The repeated blocks holding ``op`` but not tensor ``name`` (computed before them, read at every layer)."""
-    return [block for block in repeated if any(o is op for o in block.ops) and name != block.stream.name
-            and not any(o.output.name == name for o in block.ops)]
-
-
-def _sites(graph: Graph, gradients: Mapping[str, frozenset[int]], repeated, live: set[str], fan_ins: frozenset[str],
-           sources: Mapping[str, _Source], flipped: Mapping[str, bool], joint: Mapping) -> frozenset[str]:
-    """The fan-ins whose gradient P51 4.5 bounds two-sidedly: a sum of terms, each the transposed vector of a certified
-    source (`_term`) or passed unchanged from a tensor whose contributions are all terms (`_identity`); a repeated
-    block's output also takes the later layers' terms (its loop), and an op of a block reading a tensor from outside it
-    contributes at every layer: each a layer-local source's copy there (a depth-tied or shared one repeats). Certified
-    where no source is a term twice, the terms' layers do not grow on any axis (J bounded), the sources share their
-    fan-in d_v, each of their uses' vectors times its layers grows slower than d_v on every axis, and no transposed-type
-    use of any of them reaches a forward-type one of any along ``joint`` with every site's order (globally ordered, all
-    sites in one program order)."""
-    from .primitives import of
+    live = {name for kind, name in {*edges, *(node for out in edges.values() for node in out)} if kind == "g"}
+    fan_ins = _fan_ins(graph, gradients, repeated, held, live)
     consumers: dict[str, list[tuple[Op, int]]] = {}
     for op in graph.ops:
         for i in sorted(gradients.get(op.output.name, ())):
             consumers.setdefault(op.inputs[i].name, []).append((op, i))
-    loss = {t.name for t in graph.loss_inputs}
-    loops = {block.output.name: block for block in repeated}
-    found: dict[tuple[str, frozenset[str]], list | None] = {}
+    loops = {repeat.block.output.name: repeat for found in held.values() for repeat in found}
+    flow = _Backward(graph, consumers, loops, held, frozenset(t.name for t in graph.loss_inputs), live, flipped)
+    sites = _sites(flow, fan_ins, sources, joint)
+    return Chronology(flipped, uses, _summed(graph, gradients, repeated, live, fan_ins - sites), sites)
 
-    def lift(entries: list | None, block) -> list | None:
-        """``entries`` at every layer of ``block`` (None: a source is no layer-local one there, or spans it already)."""
-        inside = {o.param.name for o in block.ops if o.param is not None}
-        shared = {o.param.name for o in graph.ops if o.param is not None and not any(o is b for b in block.ops)}
-        if entries is None or any(name not in inside or name in shared or name in graph.depth_tied
-                                  or block.stream.name in spans for name, spans, _ in entries):
-            return None
-        start = block.stream.producer
-        return [(name, spans | {block.stream.name}, layers + of(start).stream_depth(start))
-                for name, spans, layers in entries]
 
-    def terms(name: str, cut: frozenset[str]) -> list | None:
-        """``name``'s gradient as (source, streams whose layers it spans, layers) entries, or None (no certified sum);
-        ``cut``: the streams whose block output's gradient is left out (a layer's own terms)."""
-        if (name, cut) not in found:
-            found[name, cut] = collect(name, cut)
-        return found[name, cut]
-
-    def collect(name: str, cut: frozenset[str]) -> list | None:
-        block = loops.get(name)
-        if block is not None and block.stream.name in cut:
-            return []
-        if name in loss:
-            return None
-        out = []
-        for op, i in consumers.get(name, ()):
-            source = _term(op, i, flipped)
-            part = (None if op.output.name not in live else [(source, frozenset(), ONE)] if source is not None
-                    else terms(op.output.name, cut) if _identity(op, i) else None)
-            for outer in _outside(op, name, repeated):
-                part = lift(part, outer)
-            if part is None:
-                return None
-            out += part
-        if block is not None:
-            looped = lift(terms(block.stream.name, cut | {block.stream.name}), block)
-            if looped is None:
-                return None
-            out += looped
-        return out
-
-    orders = {}                     # site -> its sources' (forward-type, transposed-type) use nodes
-    for name in fan_ins:
-        entries = terms(name, frozenset())
-        if entries is None:
-            continue
-        named = {source for source, _, _ in entries}
-        fans = {sources[source].rows if flipped[source] else sources[source].cols for source in named}
-        caps = [count + layers for source, _, layers in entries for _, _, count in sources[source].uses]
-        if (len(fans) == 1 and len({(source, spans) for source, spans, _ in entries}) == len(entries)
-                and all(layers.get(a) <= 0 and all(cap.get(a) < fan.get(a) for cap in caps)
-                        for _, _, layers in entries for fan in fans for a in graph.scaling_axes)):
-            split = [_split(sources[source], flipped[source]) for source in named]
-            orders[name] = (set().union(*(f for f, _ in split)), set().union(*(t for _, t in split)))
-    while True:                     # every site's global order in one program order at once
-        order = {node: set(out) for node, out in joint.items()}
-        for forward, transposed in orders.values():
+def _jointly(edges: Mapping, nodes: Mapping[str, tuple[set, set]],
+             fits: Callable[[str, frozenset[str]], bool]) -> tuple[frozenset[str], dict]:
+    """The candidates ``nodes`` (name -> its forward-type, transposed-type use nodes) kept at once, and their program
+    order: ``edges`` with every kept candidate's forward-type nodes before its transposed-type ones, in which none's
+    transposed-type node reaches its forward-type ones and each ``fits`` beside the others kept."""
+    kept = frozenset(nodes)
+    while True:
+        order = {node: set(out) for node, out in edges.items()}
+        for name in kept:
+            forward, transposed = nodes[name]
             for node in forward:
                 order.setdefault(node, set()).update(transposed)
-        kept = {name: nodes for name, nodes in orders.items() if not _reaches(order, *nodes)}
-        if kept.keys() == orders.keys():
-            return frozenset(orders)
-        orders = kept
+        now = frozenset(name for name in kept if fits(name, kept) and not _reaches(order, *nodes[name]))
+        if now == kept:
+            return kept, order
+        kept = now
+
+
+def _repeats(graph: Graph, repeated) -> dict[int, list[_Repeat]]:
+    """Each op (by id) -> the repeated blocks holding it."""
+    out: dict[int, list[_Repeat]] = {}
+    for block in repeated:
+        ids = {id(op) for op in block.ops}
+        inside = {op.param.name for op in block.ops if op.param is not None}
+        outside = {op.param.name for op in graph.ops if op.param is not None and id(op) not in ids}
+        repeat = _Repeat(block, frozenset(op.output.name for op in block.ops), frozenset(inside - outside))
+        for op in block.ops:
+            out.setdefault(id(op), []).append(repeat)
+    return out
+
+
+def _outside(op: Op, name: str, held: Mapping[int, list[_Repeat]]) -> list[_Repeat]:
+    """The repeated blocks holding ``op`` but not tensor ``name`` (computed before them, read at every layer)."""
+    return [repeat for repeat in held.get(id(op), ())
+            if name != repeat.block.stream.name and name not in repeat.computed]
+
+
+def _fan_ins(graph: Graph, gradients: Mapping[str, frozenset[int]], repeated, held: Mapping[int, list[_Repeat]],
+             live: set[str]) -> frozenset[str]:
+    """The live tensors (``live``: their gradient is computed) whose gradient sums several contributions: two
+    consumers, one op reading a tensor twice, the loss beside a consumer, a repeated block's loop, or an op of a
+    repeated block reading a tensor computed outside it (once per layer)."""
+    contributions = Counter(t.name for t in graph.loss_inputs)
+    contributions.update(block.stream.name for block in repeated)
+    for op in graph.ops:
+        for i in gradients.get(op.output.name, ()):
+            name = op.inputs[i].name
+            contributions[name] += 2 if _outside(op, name, held) else 1
+    return frozenset(name for name, count in contributions.items() if count > 1 and name in live)
+
+
+def _sites(flow: _Backward, fan_ins: frozenset[str], sources: Mapping[str, _Source], joint: Mapping) -> frozenset[str]:
+    """The fan-ins P51 4.5 bounds two-sidedly, jointly: each meets its own hypotheses (`_site_terms`) and no
+    transposed-type use of a site's sources reaches a forward-type one along ``joint`` with every site's order (all
+    sites in one program order). The caps need no check here: `analyse`'s joint u already keeps every certified
+    source's uses below every certified fan-in, and a site's terms' layers are bounded."""
+    found: dict = {}
+    nodes = {}
+    for name in fan_ins:
+        named = _site_terms(flow, name, sources, found)
+        if named is not None:
+            split = [_split(sources[source], flow.flipped[source]) for source in named]
+            nodes[name] = (set().union(*(f for f, _ in split)), set().union(*(t for _, t in split)))
+    return _jointly(joint, nodes, lambda name, kept: True)[0]
+
+
+def _site_terms(flow: _Backward, name: str, sources: Mapping[str, _Source], found: dict) -> set[str] | None:
+    """The sources of fan-in ``name``'s terms (`_terms`) where no source is a term twice, they share one fan-in d_v
+    and every term's layers are bounded on every axis (J bounded); None elsewhere."""
+    entries = _terms(flow, name, frozenset(), found)
+    if entries is None:
+        return None
+    named = {source for source, _, _ in entries}
+    fans = {sources[source].rows if flow.flipped[source] else sources[source].cols for source in named}
+    if (len(fans) != 1 or len({(source, spans) for source, spans, _ in entries}) != len(entries)
+            or any(layers.get(a) > 0 for _, _, layers in entries for a in flow.graph.scaling_axes)):
+        return None
+    return named
+
+
+def _terms(flow: _Backward, name: str, cut: frozenset[str], found: dict) -> list | None:
+    """``name``'s gradient as (source, streams whose layers it spans, layers) entries, or None (no certified sum): each
+    term the transposed vector of a certified source (`_term`) or passed unchanged from a tensor whose contributions are
+    all terms (`Primitive.passes_gradient`); a repeated block's output also takes the later layers' terms (its loop),
+    and an op of a block reading a tensor from outside it contributes at every layer (`_lift`). ``cut``: the streams
+    whose block output's gradient is left out (a layer's own terms); ``found`` memoises."""
+    if (name, cut) not in found:
+        found[name, cut] = _gather(flow, name, cut, found)
+    return found[name, cut]
+
+
+def _gather(flow: _Backward, name: str, cut: frozenset[str], found: dict) -> list | None:
+    """`_terms`, computed."""
+    from .primitives import of
+    loop = flow.loops.get(name)
+    if loop is not None and loop.block.stream.name in cut:
+        return []
+    if name in flow.loss:
+        return None
+    out = []
+    for op, i in flow.consumers.get(name, ()):
+        source = _term(op, i, flow.flipped)
+        if op.output.name not in flow.live:
+            part = None
+        elif source is not None:
+            part = [(source, frozenset(), ONE)]
+        else:
+            part = _terms(flow, op.output.name, cut, found) if i in of(op).passes_gradient(op) else None
+        for outer in _outside(op, name, flow.held):
+            part = _lift(flow.graph, part, outer)
+        if part is None:
+            return None
+        out += part
+    if loop is not None:
+        stream = loop.block.stream.name
+        looped = _lift(flow.graph, _terms(flow, stream, cut | {stream}, found), loop)
+        if looped is None:
+            return None
+        out += looped
+    return out
+
+
+def _lift(graph: Graph, entries: list | None, repeat: _Repeat) -> list | None:
+    """``entries`` at every layer of ``repeat``'s block: each a layer-local source's copy there (None: a source is no
+    layer-local one, or spans the block already)."""
+    from .primitives import of
+    stream = repeat.block.stream
+    if entries is None or any(name not in repeat.local or name in graph.depth_tied or stream.name in spans
+                              for name, spans, _ in entries):
+        return None
+    return [(name, spans | {stream.name}, layers + of(stream.producer).stream_depth(stream.producer))
+            for name, spans, layers in entries]
 
 
 def _term(op: Op, i: int, flipped: Mapping[str, bool]) -> str | None:
@@ -215,28 +265,17 @@ def _term(op: Op, i: int, flipped: Mapping[str, bool]) -> str | None:
     return op.param.name
 
 
-def _identity(op: Op, i: int) -> bool:
-    """Whether ``op`` passes its output's gradient to input ``i`` unchanged: its backward rule there is a sum's
-    (claims.ADD_BACKWARD, exact for `Ops.biasAdd`) and it touches each coordinate alone (`Primitive.local_along`: a
-    normalised stream update, under the same rule, mixes them)."""
-    from .primitives import of
-    from .rulelang import Claim, G
-    primitive = of(op)
-    rule = primitive.rule_set.backward if primitive.runs_rule_set("backward") else ()
-    entry = rule[i] if isinstance(rule, tuple) and i < len(rule) else None
-    return (isinstance(entry, Claim) and entry.name == "ADD_BACKWARD" and entry.args == (("g", G),)
-            and all(primitive.local_along(op, dim, i) is True for dim in op.output.dims))
-
-
-def _summed(graph: Graph, gradients: Mapping[str, frozenset[int]], repeated, fan_ins: frozenset[str]) -> frozenset[str]:
+def _summed(graph: Graph, gradients: Mapping[str, frozenset[int]], repeated, live: set[str],
+            fan_ins: frozenset[str]) -> frozenset[str]:
     """The tensors whose gradient sums several vectors outside the sum theorem, and those downstream of them along ops
     passing gradient: an uncertified fan-in (``fan_ins``), copies (`Primitive.backward_copies`), a position read
-    (unless elementwise: a mix, a fold, a gather that may repeat), or coordinates summed into a parameter's gradient
+    (unless elementwise: a mix, a fold, a gather that may repeat), or coordinates summed into an operand's gradient
     (`_contracts`)."""
     from .primitives import of
     out = set(fan_ins)
     out |= {op.output.name for op in graph.ops
-            if of(op).backward_copies(op) or _contracts(op)
+            if of(op).backward_copies(op)
+            or _contracts(op, [i for i in gradients.get(op.output.name, ()) if op.inputs[i].name in live])
             or of(op).position_map(op).rows is None and not of(op).elementwise}
     while True:
         before = len(out)
@@ -248,24 +287,32 @@ def _summed(graph: Graph, gradients: Mapping[str, frozenset[int]], repeated, fan
             return frozenset(out)
 
 
-def _contracts(op: Op) -> bool:
-    """A parameter other than a counted matrix broadcast over a dim of the op's output (a scalar or per-head gain, a
-    bias over features): its gradient sums the incoming vector's coordinates, along the Z-dot direction of a
-    transposed vector that reaches it (break-it 5: a scalar gain's gradient grows as n, not n^1/2)."""
+def _contracts(op: Op, reached: list[int]) -> bool:
+    """Whether ``op``, no counted matrix use, sums its output's gradient over an output axis into an operand whose
+    gradient is computed (an input in ``reached``, a trainable parameter): an axis linked (`Primitive.axis_links`) to
+    another operand, not to that one, broadcast along it. Such a coefficient's gradient (a gain, a mix weight, a route
+    score) reads a transposed vector along its Z-dot direction (break-it 5 and round 1: it grows as n, not n^1/2)."""
     from .primitives import of
-    if op.param is None or of(op).matrix_use(op) is not None:
+    from .primitives.base import linked_slots
+    primitive = of(op)
+    operands = [("in", i) for i in reached] + ([("param",)] if op.param is not None and op.param.trainable else [])
+    if not operands or len(op.inputs) + (op.param is not None) < 2 or primitive.matrix_use(op) is not None:
         return False
-    own = {dim.name for dim in (*op.param.out_dims, *op.param.in_dims, *op.param.group_dims)}
-    return any(dim.name not in own for dim in op.output.dims)
+    links = linked_slots(op, primitive.axis_links(op))
+    for k in range(len(op.output.dims)):
+        holders = {slot[:2] if slot[0] == "in" else slot[:1] for slot in links.get(("out", k), ())
+                   if slot[0] in ("in", "param")}
+        if holders and any(operand not in holders for operand in operands):
+            return True
+    return False
 
 
-def _passes(source: _Source, flip: bool, caps: list[Scale], edges: Mapping, axes) -> bool:
+def _fits(source: _Source, flip: bool, caps: list[Scale], axes) -> bool:
     """Oriented by ``flip``: on every axis (one at least) rho does not grow and each of ``caps`` grows strictly slower
-    than its cols, and no transposed-type use reaches a forward-type one along ``edges``."""
+    than its cols."""
     rows, cols = (source.cols, source.rows) if flip else (source.rows, source.cols)
-    return (bool(axes) and all((rows - cols).get(a) <= 0 and all(cap.get(a) < cols.get(a) for cap in caps)
-                               for a in axes)
-            and not _reaches(edges, *_split(source, flip)))
+    return bool(axes) and all((rows - cols).get(a) <= 0 and all(cap.get(a) < cols.get(a) for cap in caps)
+                              for a in axes)
 
 
 def _split(source: _Source, flip: bool) -> tuple[set, set]:

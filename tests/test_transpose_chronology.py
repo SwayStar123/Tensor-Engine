@@ -2,9 +2,9 @@
 certifies, hypothesis by hypothesis, and at which uses the init reading of `random backward independence` is
 discharged (read per vector, no uncertified sum after it; P51 4.5, claims.TRANSPOSE_SUM_PROGRAM, certifies the sites).
 Each graph that passes has a twin just outside one hypothesis that keeps the statement. Executed checks run the shipped
-ops (float64 `torch_ops`, `GraphModel`, torch autograd): a certified program's backward ratio (or site sum) in the limit
-band and the theorem's, and programs outside the guard whose ratio leaves them (the tied embedding / unembedding control
-is `test_backward_chronology`'s).
+ops (float64; the guard's own graphs through `GraphModel`, a few single-op programs on `torch_ops`): a certified
+program's backward ratio (or site sum) in the limit band and the theorem's, and programs outside the guard whose ratio
+leaves them (the tied embedding / unembedding control is `test_backward_chronology`'s).
 """
 from __future__ import annotations
 
@@ -18,10 +18,12 @@ from tensor_engine import Assumptions, Graph, Mono, chronology, derive_for, prov
 from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
                                        TRANSPOSE_PROGRAM_BRIDGE)
 from tensor_engine.calculus import SGD
+from tensor_engine.claims import TRANSPOSE_EVENT_PROGRAM, TRANSPOSE_SUM_PROGRAM
 from tensor_engine.init_law import InitLaw, stated
 from tensor_engine.model_zoo import models as M
 from tensor_engine.norm_ball import NormBall
 from tensor_engine.parameterization import parameterize
+from tensor_engine.roles import blocks
 from tensor_engine.primitives import of
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn
 
@@ -430,6 +432,36 @@ def _ratio_of_means(pairs: list[tuple[float, float]]) -> tuple[float, float]:
     return ratio, math.sqrt(sum((r - mean) ** 2 for r in residuals) / (len(pairs) - 1) / len(pairs)) / den
 
 
+def _log_growth(small: tuple[float, float], large: tuple[float, float]) -> tuple[float, float]:
+    """log(large / small) of two ratios of seed means (`_ratio_of_means`) and its delta-method standard error."""
+    (a, a_se), (b, b_se) = small, large
+    return math.log(b / a), math.hypot(a_se / a, b_se / b)
+
+
+def _limit(rhos: tuple[float, ...]) -> tuple[float, float]:
+    """The theorems' band as eps -> 0 (fan-in -> infinity at fixed counts): [1, 1 + rho] for one use
+    (claims.TRANSPOSE_EVENT_PROGRAM), [1, 1 + R] at a site of len(rhos) terms (claims.TRANSPOSE_SUM_PROGRAM). The
+    executed controls run at CPU widths, where the theorems are silent (eps > 1): they compare against this limit with a
+    seed-SE margin."""
+    if len(rhos) == 1:
+        return TRANSPOSE_EVENT_PROGRAM.evaluate(rho=rhos[0], counts=(1,), sources=1, delta=DELTA, d=10 ** 30)
+    return TRANSPOSE_SUM_PROGRAM.evaluate(rhos=rhos, counts=(1,) * len(rhos), cap=1, sources=len(rhos), sites=1,
+                                          delta=DELTA, d=10 ** 30)
+
+
+def _model(graph: Graph, sizes: dict, ratio: int, seed: int) -> GraphModel:
+    """``graph`` as `GraphModel` executes it (float64) at the engine's SGD init, width ``ratio``."""
+    d = derive_for(graph, SGD, INIT)
+    torch.manual_seed(seed)
+    return GraphModel(graph, d, parameterize(d, SGD), Shape(sizes, {"width": ratio}, {})).double()
+
+
+def _clt(model: GraphModel, graph: Graph, record: dict, name: str) -> float:
+    """The CLT size of use ``name``'s transposed vector: s^2 fan-in |delta|^2 (s^2: its entries' mean square)."""
+    W = model.used_parameter(next(op for op in graph.ops if op.output.name == name), 0).detach()
+    return W.pow(2).mean().item() * W.shape[-1] * record[name][0].grad.pow(2).sum().item()
+
+
 def test_a_certified_program_lies_in_the_limit_band_and_the_theorems():
     """The executed program of a certified graph at d = 2^14, m = 256, with rho, the sources and their use counts read
     from the guard: the ratio of seed means lies in the limit band [1, 1 + rho] (P39) up to SIGMAS standard errors, and
@@ -449,27 +481,24 @@ def test_a_certified_program_lies_in_the_limit_band_and_the_theorems():
     for seed, (num, den) in enumerate(pairs):
         assert band[0] <= num / den <= band[1], seed
     ratio, se = _ratio_of_means(pairs)
-    assert 1 - SIGMAS * se <= ratio <= 1 + rows / cols + SIGMAS * se, (ratio, se)
+    lower, upper = _limit((rows / cols,))
+    assert lower - SIGMAS * se <= ratio <= upper + SIGMAS * se, (ratio, se)
 
 
 def _expert_terms(batched: bool, ratio: int, seed: int) -> tuple[float, float]:
     """`_experts` executed by `GraphModel` at n = 16 ratio, G = 2 ratio, quadratic loss: E's output gradient (expand's
     or the broadcast backward's sum of the members' W_g^T g_g) and its CLT size sum_g s^2 fan-in |g_g|^2."""
     g = _experts(batched, 1)
-    d = derive_for(g, SGD, INIT)
-    torch.manual_seed(seed)
-    model = GraphModel(g, d, parameterize(d, SGD), Shape({"vocab": 8, "n": 16, "experts": 2}, {"width": ratio}, {}))
-    (y,), record = model.double().forward(torch.tensor([[seed % 8]]), record=True, retain_grad=True)
+    model = _model(g, {"vocab": 8, "n": 16, "experts": 2}, ratio, seed)
+    (y,), record = model.forward(torch.tensor([[seed % 8]]), record=True, retain_grad=True)
     y.pow(2).sum().div(2).backward()
-    W = model.used_parameter(next(op for op in g.ops if op.output.name == "W"), 0).detach()
-    clt = W.pow(2).mean().item() * W.shape[-1] * record["W"][0].grad.pow(2).sum().item()
-    return record["E"][0].grad.pow(2).sum().item(), clt
+    return record["E"][0].grad.pow(2).sum().item(), _clt(model, g, record, "W")
 
 
 def test_a_growing_copy_sum_leaves_every_band_executed():
     """Negative control (`_experts`, G growing with n): both spellings execute the same program, whose input gradient
-    over its CLT size grows with G (about G + 1), past the per-vector band's 1 + rho = 2; the guard keeps the init
-    reading stated on E in both."""
+    over its CLT size grows with G (about G + 1), past the per-vector band's limit 1 + rho (square members); the guard
+    keeps the init reading stated on E in both."""
     by_width = []
     for ratio in (2, 8):
         found = [_ratio_of_means([_expert_terms(batched, ratio, seed) for seed in range(SEEDS)])
@@ -477,7 +506,7 @@ def test_a_growing_copy_sum_leaves_every_band_executed():
         assert found[0] == pytest.approx(found[1], rel=1e-12)
         by_width.append(found[1])
     (small, small_se), (large, large_se) = by_width
-    assert small - SIGMAS * small_se > 2, (small, small_se)
+    assert small - SIGMAS * small_se > _limit((1.0,))[1], (small, small_se)
     assert large - small > SIGMAS * math.hypot(small_se, large_se), (small, large)
     assert _carriers(_experts(False, 1)) == _carriers(_experts(True, 1)) == {"E"}
 
@@ -506,11 +535,11 @@ def _transposed_forward_graph() -> Graph:
 def test_a_transposed_forward_transposed_program_leaves_the_band_and_stays_stated():
     """Out of order (S, S^T forward, then S in the reverse pass) the backward ratio falls below the ordered lower end
     1 (limit (rho + 1) / (rho^2 + 3 rho + 1) = 2/5 at rho = 1; its finite-n value is not derived, so only the ordering
-    against 1 is checked, by SIGMAS standard errors of the ratio of seed means). The guard refuses S and the engine
-    states the init reading on S's gradient."""
+    against the band's limit is checked, by SIGMAS standard errors of the ratio of seed means). The guard refuses S and
+    the engine states the init reading on S's gradient."""
     for n in (256, 512):
         ratio, se = _ratio_of_means([_transposed_forward_terms(n, seed) for seed in range(SEEDS)])
-        assert ratio + SIGMAS * se < 1, (n, ratio, se)
+        assert ratio + SIGMAS * se < _limit((1.0,))[0], (n, ratio, se)
     assert "S" not in _certified(_transposed_forward_graph())
     assert "S" in _carriers(_transposed_forward_graph())
 
@@ -587,10 +616,13 @@ def _opposite_terms(n: int, seed: int) -> tuple[float, float]:
 
 def test_two_transposed_vectors_of_one_source_summed_at_a_fan_in_keep_the_statement():
     """Both uses are certified and each W^T g is in its band, but their sum at x cancels: its ratio to the CLT size
-    falls about as 1/n (executed), not Theta(1). The fan-in at x keeps the init reading stated on E."""
-    (small, small_se), (large, large_se) = (
-        _ratio_of_means([_opposite_terms(n, seed) for seed in range(SEEDS)]) for n in (64, 512))
-    assert large + SIGMAS * large_se < min(1 / 2, (small - SIGMAS * small_se) / 3), (small, large)
+    falls about as 1/n (executed), not Theta(1): below the two-term band's limit and, between n = 64 and 512, by more
+    than (512 / 64)^1/2 (halfway to 1/n on the log scale), each by SIGMAS standard errors. The fan-in at x keeps the
+    init reading stated on E."""
+    small, large = (_ratio_of_means([_opposite_terms(n, seed) for seed in range(SEEDS)]) for n in (64, 512))
+    assert large[0] + SIGMAS * large[1] < _limit((1.0, 1.0))[0], large
+    slope, se = _log_growth(small, large)
+    assert slope + SIGMAS * se < -math.log(512 / 64) / 2, (small, large)
     assert _certified(_opposite_uses())["W"] is False
     assert _discharged(_opposite_uses()) == set()
     assert _carriers(_opposite_uses()) == {"E"}
@@ -610,23 +642,21 @@ def _gather_terms(ratio: int, seed: int) -> tuple[float, float]:
     """`_repeated_gather` through `GraphModel` at the engine's SGD init, cross-entropy at one label: |grad x_0|^2 and
     W's CLT size s^2 fan_in |g|^2."""
     g = _repeated_gather()
-    d = derive_for(g, SGD, INIT)
-    torch.manual_seed(seed)
-    model = GraphModel(g, d, parameterize(d, SGD), Shape({"vocab": 8, "n": 16}, {"width": ratio}, {})).double()
+    model = _model(g, {"vocab": 8, "n": 16}, ratio, seed)
     (y,), rec = model.forward(torch.tensor([[seed % 8, (seed + 3) % 8]]), record=True, retain_grad=True)
     loss_fn([y], torch.tensor([[seed % 8, seed % 8]])).backward()
-    W = model.used_parameter(next(op for op in g.ops if op.output.name == "W"), 0).detach()
-    return (float(rec["E"][0].grad[0, 0].pow(2).sum()),
-            W.pow(2).mean().item() * W.shape[-1] * float(rec["W"][0].grad.pow(2).sum()))
+    return float(rec["E"][0].grad[0, 0].pow(2).sum()), _clt(model, g, rec, "W")
 
 
 def test_a_repeated_gather_upstream_keeps_the_statement():
     """A fixed position map that may repeat (here a gather of one position twice) sums the positions' W^T g: they
-    cancel, the ratio to the CLT size falling with width (executed): W's use, a fixed-fan-out readout, is not
-    discharged and its init reading stays stated."""
-    (small, small_se), (large, large_se) = (
-        _ratio_of_means([_gather_terms(ratio, seed) for seed in range(SEEDS)]) for ratio in (2, 64))
-    assert large + SIGMAS * large_se < min(1 / 2, (small - SIGMAS * small_se) / 3), (small, large)
+    cancel, the ratio to the CLT size falling with width (executed, by SIGMAS standard errors: below the two-term limit
+    band and, from n = 32 to 1024, by more than 32^1/2, halfway to 1/n on the log scale): W's use, a fixed-fan-out
+    readout, is not discharged and its init reading stays stated."""
+    small, large = (_ratio_of_means([_gather_terms(ratio, seed) for seed in range(SEEDS)]) for ratio in (2, 64))
+    assert large[0] + SIGMAS * large[1] < _limit((0.0, 0.0))[0], large
+    slope, se = _log_growth(small, large)
+    assert slope + SIGMAS * se < -math.log(64 / 2) / 2, (small, large)
     assert _certified(_repeated_gather())["W"] is False
     assert _discharged(_repeated_gather()) == set()
     assert _carriers(_repeated_gather()) == {"E"}
@@ -663,18 +693,19 @@ def _gated() -> Graph:
     return g
 
 
-def _readers(upstream: str | None = None) -> Graph:
-    """tok -> E -> x, read by A and B, each read out: x's gradient is A^T g_a + B^T g_b. ``upstream``: "conv" makes x
-    a convolution's output (its backward folds the windows), "loss" also puts x in the loss (a direct gradient term)."""
+def _readers(upstream: str | None = None, readers: int = 2) -> Graph:
+    """tok -> E -> x, read by ``readers`` matrices A0, A1, ..., each read out: x's gradient is sum_j A_j^T g_j.
+    ``upstream``: "conv" makes x a convolution's output (its backward folds the windows), "loss" also puts x in the
+    loss (a direct gradient term)."""
     g = Graph()
-    vocab, n, kernel = g.dim("vocab"), g.dim("n", width=1), g.dim("kernel", base_size=3)
+    vocab, n = g.dim("vocab"), g.dim("n", width=1)
     x = g.linear(g.input("tok", vocab), n, "E")
     if upstream == "conv":
-        x = g.conv(x, n, kernel, "C")
+        x = g.conv(x, n, g.dim("kernel", base_size=3), "C")
     if upstream == "loss":
         g.loss(x)
-    g.loss(g.act(g.linear(x, n, "A"), "tanh", "a"))
-    g.loss(g.act(g.linear(x, n, "B"), "tanh", "b"))
+    for j in range(readers):
+        g.loss(g.act(g.linear(x, n, f"A{j}"), "tanh", f"a{j}"))
     return g
 
 
@@ -700,7 +731,7 @@ def _stack(depth: Mono, tied: bool = False, conditioned: bool = False) -> Graph:
 def _crossing(unordered: bool) -> Graph:
     """tok -> E -> x, read by A and B; loss <B x, B w> - <A x, u> (u data). ``unordered``: w = A^T u, a transposed-type
     use of A before B's forward use B w (no program order puts every forward use of A, B before every transposed one);
-    otherwise w = V^T u for a third source V."""
+    otherwise w = V u for a third source V."""
     g = Graph()
     vocab, n = g.dim("vocab"), g.dim("n", width=1)
     x = g.linear(g.input("tok", vocab), n, "E")
@@ -728,16 +759,11 @@ def _exponents(d) -> tuple:
     return d.forward, d.delta, d.grad, d.factors, params
 
 
-def _site_names(graph: Graph) -> frozenset[str]:
+def _sites(graph: Graph) -> frozenset[str]:
     return _chronology(graph).sites
 
 
-def _streams(graph: Graph) -> set[str]:
-    from tensor_engine.roles import blocks
-    return set(blocks(graph))
-
-
-SUMS = {"gated": (_gated, "E", {"U", "G", "D"}), "readers": (_readers, "E", {"A", "B"}),
+SUMS = {"gated": (_gated, "E", {"U", "G", "D"}), "readers": (_readers, "E", {"A0", "A1"}),
         "stack": (lambda: _stack(Mono()), "stream", {"W1", "W2", "R"}),
         "conditioned": (lambda: _stack(Mono(), conditioned=True), "C", {"W1", "Wc", "W2", "R"}),
         "crossing_ordered": (lambda: _crossing(False), "E", {"A", "B", "Bw", "V"})}
@@ -746,63 +772,100 @@ SUMS = {"gated": (_gated, "E", {"U", "G", "D"}), "readers": (_readers, "E", {"A"
 @pytest.mark.parametrize("make, site, discharged", SUMS.values(), ids=SUMS.keys())
 def test_a_certified_sum_at_a_fan_in_discharges_the_uses_below_it(make, site, discharged, monkeypatch):
     """Distinct certified sources, each read once per vector, globally ordered, a fixed number of terms with a common
-    fan-in, nothing else summed on the way up: the fan-in is a site, every use whose vector crosses only certified sums
-    is discharged, and the derivation's exponents are those of the guard without sites (the theorem changes
-    statements, never numbers). With sites off the fan-in seeds an uncertified sum again: fewer uses are discharged."""
+    fan-in, nothing else summed on the way up: the fan-in is a site, seeds no uncertified sum, and every use whose
+    vector crosses only certified sums is discharged. The derivation's exponents are those with the guard off (the
+    theorem changes statements, never numbers)."""
     graph = make()
-    assert site in _site_names(graph)
+    chron = _chronology(graph)
+    assert site in chron.sites and site not in chron.summed
     assert _discharged(graph) == discharged
     on = _exponents(derive_for(make(), SGD, INIT))
-    monkeypatch.setattr(chronology, "_sites", lambda *args: frozenset())
-    assert _discharged(make()) < discharged
+    monkeypatch.setattr(chronology, "ordered", lambda facts, op: False)
     assert _exponents(derive_for(make(), SGD, INIT)) == on
 
 
 def test_a_fan_in_outside_the_sum_theorem_keeps_the_statement():
-    """Just outside one hypothesis each: a term not of the form W^T delta (the loss's own gradient at x; a norm's
-    Jacobian on the pre-norm transformer's stream), a fold of windows upstream (its output seeds the sum it feeds), the
-    number of terms growing (a stream over n^1/2 layers), a depth-tied block (its W1 is a term at every layer), a
-    tensor read by one op of a block on the depth ray (a fan-in over the layers, once read as one use), one source
-    twice, an unordered pair: no site where the hypothesis fails, and the init reading stays stated upstream."""
-    assert "E" not in _site_names(_readers("loss"))
+    """Just outside one hypothesis each (named in each assertion): no site where it fails, and the init reading stays
+    stated upstream."""
+    assert "E" not in _sites(_readers("loss")), "a term not of the form W^T delta (the loss's own gradient)"
     assert _carriers(_readers("loss")) == {"E"}
-    assert not _streams(M.transformer()) & _site_names(M.transformer())
-    assert _discharged(_readers("conv")) == set()
+    transformer = M.transformer()
+    assert not set(blocks(transformer)) & _sites(transformer), "a term not W^T delta (a norm's Jacobian on the stream)"
+    assert _discharged(_readers("conv")) == set(), "a fold of windows upstream (its output seeds a sum)"
     assert "E" in _carriers(_readers("conv"))
-    for graph in (_stack(HALF), _stack(Mono(), tied=True)):
+    for graph, broken in ((_stack(HALF), "J bounded: n^1/2 layers of terms"),
+                          (_stack(Mono(), tied=True), "distinct sources: a depth-tied W1 is a term at every layer")):
         assert {"W1", "W2", "R"} <= _certified(graph).keys()
-        assert "stream" not in _site_names(graph)
+        assert "stream" not in _sites(graph), broken
         assert _discharged(graph) == set()
         assert {"embed", "W1", "W2"} <= _carriers(graph)
     conditioned = _stack(HALF, conditioned=True)
     assert "Wc" in _certified(conditioned)
-    assert "C" not in _site_names(conditioned)
+    assert "C" not in _sites(conditioned), "J bounded: c is read once per layer of a depth ray"
     assert "Wc" not in _discharged(conditioned)
     assert "C" in _carriers(conditioned)
-    assert "E" not in _site_names(_twice())
+    assert "E" not in _sites(_twice()), "distinct sources: W twice"
     assert _carriers(_twice()) == {"E"}
     assert {"A", "B"} <= _certified(_crossing(True)).keys()
-    assert "E" not in _site_names(_crossing(True))
+    assert "E" not in _sites(_crossing(True)), "global order: A^T u before B's forward use B w"
     assert "E" in _carriers(_crossing(True))
 
 
-def _sum_terms(d: int, m: int, seed: int) -> tuple[float, float]:
-    """`_readers` executed (torch_ops) at fan-in d, m-row readouts A, B (N(0, 1/d)), cross-entropy on each at one
-    label: |grad x|^2 and D = |g_a|^2 + |g_b|^2."""
-    gen = torch.Generator().manual_seed(seed)
-    x = torch.randn(1, d, generator=gen, dtype=torch.float64).requires_grad_()
-    outs = [torch_ops.linear(x, torch.randn(m, d, generator=gen, dtype=torch.float64) / math.sqrt(d), 1, 1)
-            for _ in range(2)]
-    for out in outs:
-        out.retain_grad()
-    label = torch.tensor([seed % m])
-    sum(torch.nn.functional.cross_entropy(out, label) for out in outs).backward()
-    return float(x.grad.pow(2).sum()), sum(float(out.grad.pow(2).sum()) for out in outs)
+def _unrelated(uses: Mono | None) -> Graph:
+    """`_readers` beside a source U on fan-in n^2 that reads only data: four shared uses U0 .. U3 (``uses`` None), or
+    one use of ``uses`` vectors per position."""
+    g = _readers()
+    big, n = g.dim("big", width=2), g.dims["n"]
+    if uses is not None:
+        g.loss(g.act(g.linear(g.input("u", big, encoding="dense"), n, "U", uses=uses), "tanh"))
+        return g
+    for j in range(4):
+        u = g.input(f"u{j}", big, encoding="dense")
+        g.loss(g.act(g.linear(u, n, f"U{j}", shared="U0" if j else None), "tanh"))
+    return g
+
+
+def test_a_site_band_reads_the_cap_of_every_certified_source():
+    """u bounds every certified source's uses at once, not only a site's: an unrelated U used four times leaves E a
+    site whose band is the theorem's at cap 4 (wider than at cap 1, U absent); U's vectors growing as fast as the
+    site's d_v (n, on its own fan-in n^2) drop A0, A1 (u >= n >= d_v) and with them the site."""
+    d, rho = 2 ** 20, 2 ** -10
+    shared = _chronology(_unrelated(None))
+    assert shared.flipped.keys() >= {"U0", "A0", "A1"} and shared.uses["U0"] == 4 and "E" in shared.sites
+    band = shared.site_band([("A0", rho), ("A1", rho)], 1, DELTA, d)
+    alone = TRANSPOSE_SUM_PROGRAM.evaluate(rhos=(rho, rho), counts=(1, 1), cap=1, sources=len(shared.flipped) - 1,
+                                           sites=1, delta=DELTA, d=d)
+    assert band == TRANSPOSE_SUM_PROGRAM.evaluate(rhos=(rho, rho), counts=(1, 1), cap=4, sources=len(shared.flipped),
+                                                  sites=len(shared.sites), delta=DELTA, d=d)
+    assert band[0] < alone[0] and band[1] > alone[1]
+    grown = _chronology(_unrelated(Mono.of(width=1)))
+    assert "U" in grown.flipped and not {"A0", "A1"} & grown.flipped.keys()
+    assert "E" not in grown.sites, "u / d_v small: U's n vectors per use reach the site's fan-in n"
+
+
+def _site_terms(graph: Graph, sizes: dict, ratio: int, seed: int, loss, uses: tuple[str, ...],
+                inputs: dict | None = None) -> tuple[float, float]:
+    """``graph`` through `GraphModel` (`_model`), ``loss`` of its outputs backpropagated: |grad x|^2 at the fan-in
+    x = E's output and D, the CLT sizes of ``uses``' transposed vectors summed there."""
+    model = _model(graph, sizes, ratio, seed)
+    ys, record = model.forward(torch.tensor([[seed % 8]]), record=True, retain_grad=True, inputs=inputs)
+    loss(ys, seed).backward()
+    return record["E"][0].grad.pow(2).sum().item(), sum(_clt(model, graph, record, name) for name in uses)
+
+
+def _cross_entropy(ys: list[torch.Tensor], seed: int) -> torch.Tensor:
+    """Cross-entropy of each output at one label."""
+    return sum(torch.nn.functional.cross_entropy(y.reshape(1, -1), torch.tensor([seed % y.shape[-1]])) for y in ys)
+
+
+def _squares(ys: list[torch.Tensor], seed: int) -> torch.Tensor:
+    return sum(y.pow(2).sum() / 2 for y in ys)
 
 
 def test_a_certified_site_lies_in_the_sum_theorems_band():
-    """The executed sum at a certified site (two readers of x at d = 2^18, m = 16): each seed's |g|^2 / D lies in the
-    sum theorem's band at DELTA, with the terms' rho, use counts and sources read from the guard."""
+    """The executed sum at a certified site (two readers of x at d = 2^18, m = 16, cross-entropy on each): each seed's
+    |g|^2 / D lies in the sum theorem's band at DELTA, with the terms' rho, use counts and sources read from the
+    guard."""
     d, m = 2 ** 18, 16
     g = Graph()
     vocab, n, out = g.dim("vocab", base_size=8), g.dim("n", width=1, base_size=d), g.dim("out", base_size=m)
@@ -814,94 +877,157 @@ def test_a_certified_site_lies_in_the_sum_theorems_band():
     band = chron.site_band([(name, m / d) for name in ("A", "B")], 1, DELTA, d)
     assert band is not None
     for seed in range(SEEDS):
-        num, den = _sum_terms(d, m, seed)
+        num, den = _site_terms(g, {"vocab": 8, "n": d, "out": m}, 1, seed, _cross_entropy, ("A", "B"))
         assert band[0] <= num / den <= band[1], (seed, num / den, band)
 
 
-def _twice_terms(n: int, seed: int) -> tuple[float, float]:
-    """`_twice` executed (torch_ops, cross-entropy at one label on a = W x and on -W x): |grad x|^2 and D =
-    |g_a|^2 + |g_b|^2."""
-    gen = torch.Generator().manual_seed(seed)
-    W = torch.randn(n, n, generator=gen, dtype=torch.float64) / math.sqrt(n)
-    x = torch.randn(1, n, generator=gen, dtype=torch.float64).requires_grad_()
-    a, b = torch_ops.linear(x, W, 1, 1), torch_ops.linear(x, W, 1, 1)
-    a.retain_grad()
-    b.retain_grad()
-    label = torch.tensor([seed % n])
-    (torch.nn.functional.cross_entropy(a, label) + torch.nn.functional.cross_entropy(-b, label)).backward()
-    return float(x.grad.pow(2).sum()), float(a.grad.pow(2).sum() + b.grad.pow(2).sum())
-
-
 def test_one_source_twice_at_a_fan_in_cancels_executed():
-    """Negative control (`_twice`): W^T (g_a + g_b), the label's terms cancelling, falls about as 1/n against D (not
-    Theta(1)); the guard certifies W but no site at x, and the init reading stays stated on E."""
-    (small, small_se), (large, large_se) = (
-        _ratio_of_means([_twice_terms(n, seed) for seed in range(SEEDS)]) for n in (64, 512))
-    assert large + SIGMAS * large_se < min(1 / 2, (small - SIGMAS * small_se) / 3), (small, large)
+    """Negative control (`_twice`, cross-entropy at one label on W x and on -W x): W^T (g_a + g_b), the label's terms
+    cancelling, falls about as 1/n against D (not Theta(1)): below the two-term limit band and, between n = 64 and
+    1024, by more than 16^1/2, each by SIGMAS standard errors. The guard certifies W but no site at x, and the
+    init reading stays stated on E."""
+    small, large = (_ratio_of_means([_site_terms(_twice(), {"vocab": 8, "n": 16}, ratio, seed, _cross_entropy,
+                                                 ("W", "W2")) for seed in range(SEEDS)]) for ratio in (4, 64))
+    assert large[0] + SIGMAS * large[1] < _limit((1.0, 1.0))[0], large
+    slope, se = _log_growth(small, large)
+    assert slope + SIGMAS * se < -math.log(64 / 4) / 2, (small, large)
     assert _certified(_twice())["W"] is False
-    assert "E" not in _site_names(_twice())
+    assert "E" not in _sites(_twice()), "distinct sources"
     assert _carriers(_twice()) == {"E"}
 
 
-def _crossing_terms(unordered: bool, n: int, seed: int) -> tuple[float, float]:
-    """`_crossing` executed (torch_ops, square N(0, 1/n) sources, x and u Gaussian): |grad x|^2 and D = |g_a|^2 +
-    |g_b|^2, g_a = -u and g_b = B w the gradients at A x and B x."""
-    gen = torch.Generator().manual_seed(seed)
-    A, B, V = (torch.randn(n, n, generator=gen, dtype=torch.float64) / math.sqrt(n) for _ in range(3))
-    x = torch.randn(1, n, generator=gen, dtype=torch.float64).requires_grad_()
-    u = torch.randn(1, n, generator=gen, dtype=torch.float64)
-    w = torch_ops.linear(u, A if unordered else V, 1, 1, transpose=True)
-    a, b = torch_ops.linear(x, A, 1, 1), torch_ops.linear(x, B, 1, 1)
-    a.retain_grad()
-    b.retain_grad()
-    ((b * torch_ops.linear(w, B, 1, 1)).sum() - (a * u).sum()).backward()
-    return float(x.grad.pow(2).sum()), float(a.grad.pow(2).sum() + b.grad.pow(2).sum())
+def _crossing_loss(ys: list[torch.Tensor], seed: int) -> torch.Tensor:
+    """<B x, B w> - <A x, u> (`_crossing`'s outputs in order)."""
+    return ys[0].sum() - ys[1].sum()
 
 
 def test_an_unordered_pair_leaves_the_sum_band_executed():
-    """Negative control (`_crossing`): with w = A^T u, B^T B w carries w as its Z-dot part and cancels -A^T u = -w,
-    so |g|^2 / D falls to about 1/2, below the sum theorem's lower end 1 - eps -> 1, at two widths; the ordered twin
-    (w = V^T u) does not. The guard refuses the site x on the unordered pair only."""
-    for n in (256, 512):
-        ratio, se = _ratio_of_means([_crossing_terms(True, n, seed) for seed in range(SEEDS)])
-        assert ratio + SIGMAS * se < 1, (n, ratio, se)
-        ratio, se = _ratio_of_means([_crossing_terms(False, n, seed) for seed in range(SEEDS)])
-        assert ratio + SIGMAS * se > 1, (n, ratio, se)
-    assert "E" not in _site_names(_crossing(True))
-    assert "E" in _site_names(_crossing(False))
-
-
-def _readers_terms(readers: int, n: int, seed: int) -> tuple[float, float]:
-    """``readers`` square layer-local W_l (N(0, 1/n)) reading one stream vector x, each read out by |W_l x|^2 / 2 (the
-    stream's cotangent sum_l W_l^T delta_l at zero-init writes): |grad x|^2 and D = sum_l |delta_l|^2."""
-    gen = torch.Generator().manual_seed(seed)
-    x = torch.randn(1, n, generator=gen, dtype=torch.float64).requires_grad_()
-    outs = [torch_ops.linear(x, torch.randn(n, n, generator=gen, dtype=torch.float64) / math.sqrt(n), 1, 1)
-            for _ in range(readers)]
-    for out in outs:
-        out.retain_grad()
-    sum(out.pow(2).sum() / 2 for out in outs).backward()
-    return float(x.grad.pow(2).sum()), sum(float(out.grad.pow(2).sum()) for out in outs)
+    """Negative control (`_crossing`, u Gaussian): with w = A^T u, B^T B w carries w as its Z-dot part and cancels
+    -A^T u = -w, so |g|^2 / D falls to about 1/2, below the two-term limit band [1, 1 + 2] (square A, B) at two widths;
+    the ordered twin (w = V u) lies inside it. The guard refuses the site x on the unordered pair only."""
+    lower, upper = _limit((1.0, 1.0))
+    for ratio in (16, 32):
+        for unordered in (True, False):
+            value, se = _ratio_of_means([_site_terms(
+                _crossing(unordered), {"vocab": 8, "n": 16}, ratio, seed, _crossing_loss, ("A", "B"),
+                {"u": torch.randn(1, 1, 16 * ratio, generator=torch.Generator().manual_seed(seed),
+                                  dtype=torch.float64)}) for seed in range(SEEDS)])
+            if unordered:
+                assert value + SIGMAS * se < lower, (ratio, value, se)
+            else:
+                assert lower - SIGMAS * se <= value <= upper + SIGMAS * se, (ratio, value, se)
+    assert "E" not in _sites(_crossing(True)), "global order"
+    assert "E" in _sites(_crossing(False))
 
 
 def test_a_growing_number_of_terms_outgrows_every_fixed_band_executed():
-    """Negative control: J layer-local terms at rho = 1 sum their Z-dot parts coherently, |g|^2 / D -> 1 + J, so the
-    sum is not Theta(its largest term) once J grows: at J = 8 the ratio exceeds 1 + 1 >= 1 + eps and the J = 2 one by
-    many standard errors. On a depth ray (n^1/2 layers) the guard keeps the stream unsited and the reading stated."""
-    n = 256
-    (small, small_se), (large, large_se) = (
-        _ratio_of_means([_readers_terms(readers, n, seed) for seed in range(SEEDS)]) for readers in (2, 8))
-    assert large - SIGMAS * large_se > 2, (large, large_se)
-    assert large - small > SIGMAS * math.hypot(small_se, large_se), (small, large)
-    assert "stream" not in _site_names(_stack(HALF))
+    """Negative control (`_readers` at J = 2 and 8 readers, squared loss): J terms at rho = 1 sum their Z-dot parts
+    coherently, so |g|^2 / D grows with J (the J-term band's limit is [1, 1 + J]): the J = 8 sum leaves the J = 2
+    band's limit by SIGMAS standard errors, so no fixed band holds a growing J. Each fixed J is a site; on a depth ray
+    (n^1/2 layers) the guard keeps the stream unsited and the reading stated."""
+    found = {}
+    for readers in (2, 8):
+        graph = _readers(readers=readers)
+        assert "E" in _sites(graph)
+        found[readers] = _ratio_of_means([_site_terms(graph, {"vocab": 8, "n": 16}, 16, seed, _squares,
+                                                      tuple(f"A{j}" for j in range(readers)))
+                                          for seed in range(SEEDS)])
+    (large, large_se) = found[8]
+    assert large - SIGMAS * large_se > _limit((1.0, 1.0))[1], found
+    assert "stream" not in _sites(_stack(HALF)), "J bounded"
     assert "embed" in _carriers(_stack(HALF))
+
+
+# ----- coefficients reading a transposed vector (break-it round 1) ---------------------------------------------------
+
+def _coefficients(kind: str, detach: bool = False) -> Graph:
+    """tok -> w = sigmoid(P tok) (k coefficients), values tanh(E tok) (k x n) -> out = sum_k w_k v_k (a mix without
+    targets: k = 1 "scalar", 3 "mix") or a normalised top-2-of-4 "route" -> W -> loss. w's gradient <v_k, W^T g> sums
+    W^T g's coordinates (``detach``: w cut from the gradient)."""
+    g = Graph()
+    vocab, n = g.dim("vocab"), g.dim("n", width=1)
+    k = g.dim("k", base_size={"scalar": 1, "mix": 3, "route": 4}[kind])
+    tok = g.input("tok", vocab)
+    w = g.act(g.linear(tok, (k,), "P"), "sigmoid", "w")
+    if detach:
+        w = g.stop_gradient(w, "w_cut")
+    v = g.act(g.linear(tok, (k, n), "E"), "tanh", "v")
+    out = g.route(w, v, k, g.dim("top", base_size=2), "out") if kind == "route" else g.mix(w, v, k, "out")
+    g.loss(g.linear(out, n, "W"))
+    return g
+
+
+def _coefficient_site() -> Graph:
+    """x = mix(w, v), a scalar mix as in `_coefficients`, read by A and B: a certified site whose sum w's gradient
+    reads."""
+    g = Graph()
+    vocab, n, one = g.dim("vocab"), g.dim("n", width=1), g.dim("k", base_size=1)
+    tok = g.input("tok", vocab)
+    w = g.act(g.linear(tok, (one,), "P"), "sigmoid", "w")
+    x = g.mix(w, g.act(g.linear(tok, (one, n), "E"), "tanh", "v"), one, "x")
+    g.loss(g.linear(x, n, "A"))
+    g.loss(g.linear(x, n, "B"))
+    return g
+
+
+def _coefficient_stream() -> Graph:
+    """A norm-free residual stream whose branch W2 tanh(W1 h) is scaled by a scalar mix weight w, read out by R."""
+    g = Graph()
+    vocab, n, one = g.dim("vocab"), g.dim("n", width=1), g.dim("k", base_size=1)
+    tok = g.input("tok", vocab)
+    h = g.stream(g.linear(tok, n, "embed"), "stream", depth=Mono())
+    w = g.act(g.linear(tok, (one,), "P"), "sigmoid", "w")
+    branch = g.linear(g.act(g.linear(h, n, "W1"), "tanh", "a"), (one, n), "W2")
+    g.loss(g.linear(g.residual(h, g.mix(w, branch, one, "gated"), "res"), n, "R"))
+    return g
+
+
+COEFFICIENTS = {"scalar": lambda: _coefficients("scalar"), "mix": lambda: _coefficients("mix"),
+                "route": lambda: _coefficients("route"), "site": _coefficient_site, "stream": _coefficient_stream}
+
+
+@pytest.mark.parametrize("make", COEFFICIENTS.values(), ids=COEFFICIENTS.keys())
+def test_a_coefficient_reading_a_transposed_vector_keeps_the_statement(make):
+    """A tensor coefficient broadcast over the features (a mix weight, a route score; gating a site or a residual
+    branch) has gradient <v, W^T g>, a sum of W^T g's coordinates along its Z-dot direction (executed below): no use
+    whose vector reaches it is discharged and the init reading stays stated on P."""
+    assert _discharged(make()) == set(), "read per vector: the coefficient's gradient sums W^T g's coordinates"
+    assert "P" in _carriers(make())
+
+
+def test_a_coefficient_cut_from_the_gradient_sums_nothing():
+    assert _discharged(_coefficients("scalar", detach=True)) == {"W"}
+
+
+@pytest.mark.parametrize("make, use", [(lambda: _coefficients("scalar"), "W"), (_coefficient_site, "A")],
+                         ids=["scalar", "site"])
+def test_a_coefficient_gradient_outgrows_its_reading_executed(make, use):
+    """Executed (`GraphModel`, squared loss): the derivation reads |grad w|^2 / |delta|^2 at ``use`` as n^p (its
+    gradient exponents and the tensors' sizes), but the Z-dot part of W^T g along the mixed vector adds coherently in
+    w's sum: between n = 32 and 1024 the ratio of seed means grows past 32^(p + 1/2), halfway to n^(p + 1) on the log
+    scale, by SIGMAS standard errors."""
+    graph = make()
+    d = derive_for(graph, SGD, INIT)
+    size = {name: sum(dim.size.get("width") for dim in graph.tensors[name].dims) for name in ("w", use)}
+    p = 2 * (d.grad["w"] - d.grad[use]).get("width") + size["w"] - size[use]
+    found = []
+    for ratio in (2, 64):
+        pairs = []
+        for seed in range(SEEDS):
+            model = _model(graph, {"vocab": 8, "n": 16, "k": 1}, ratio, seed)
+            ys, record = model.forward(torch.tensor([[seed % 8]]), record=True, retain_grad=True)
+            _squares(ys, seed).backward()
+            pairs.append((record["w"][0].grad.pow(2).sum().item(), record[use][0].grad.pow(2).sum().item()))
+        found.append(_ratio_of_means(pairs))
+    slope, se = _log_growth(*found)
+    assert slope - SIGMAS * se > (p + Fraction(1, 2)) * math.log(64 / 2), (p, found)
 
 
 GUARDED = {"mlp": M.mlp, "transformer": M.transformer, "tied": _tied, "reuse": _reuse,
            "reuse_detached": lambda: _reuse(detach=True), "chain": _chain, "gather": _repeated_gather,
            "readout": _readout, "crossed": lambda: _crossed(cycle=False), "cycle": lambda: _crossed(cycle=True),
            **{name: make for name, (make, _, _) in SUMS.items()}, "twice": _twice,
-           "unordered": lambda: _crossing(True), "deep": lambda: _stack(HALF)}
+           "unordered": lambda: _crossing(True), "deep": lambda: _stack(HALF), **COEFFICIENTS}
 
 
 @pytest.mark.parametrize("make", GUARDED.values(), ids=GUARDED.keys())

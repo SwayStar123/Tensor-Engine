@@ -29,6 +29,9 @@ class Add(Primitive):
 
     sums = Sums.NONE  # two operands: an O(1) sum, not an accumulation
 
+    def passes_gradient(self, op):
+        return (0, 1)
+
     def position_map(self, op):
         return POSITION_WISE
 

@@ -219,13 +219,15 @@ TRANSPOSE_EVENT_PROGRAM = Claim(
 
 )
 
-def _sum_band(constants, rhos, counts, sources, sites, delta, d):
+def _sum_band(constants, rhos, counts, cap, sources, sites, delta, d):
     """P51 4.5's band (1 - eps, 1 + R + eps) of |g|^2 / D at a site of J = len(rhos) terms, R = sum(rhos), at
-    u / d = eps^2 / (tail J (1 + R)), u the least with u >= capS and (|Wc| union net^cap + V union net^capS) e^-u <=
-    delta (cap = max(counts), capS = sum(counts)); None where eps > 1 (the theorem is silent)."""
-    cap, total = max(counts), sum(counts)
-    net, union = constants["net"], constants["union"]
-    u = max(total, total * math.log(net) + math.log(union * (sources * net ** (cap - total) + sites) / delta))
+    u / d = eps^2 / (tail J (1 + R)), u the least with u >= cap, capS and (|Wc| union net^cap + V union net^capS)
+    e^-u <= delta (cap: the most uses of any of the |Wc| = ``sources`` certified sources, capS = sum(counts) at this
+    site, V = ``sites``); None where eps > 1 (the theorem is silent)."""
+    total = sum(counts)
+    top, net, union = max(cap, total), constants["net"], constants["union"]
+    u = max(top, top * math.log(net)
+            + math.log(union * (sources * net ** (cap - top) + sites * net ** (total - top)) / delta))
     J, R = len(rhos), sum(rhos)
     eps = math.sqrt(constants["tail"] * J * (1 + R) * u / d)
     return None if eps > 1 else (1 - eps, 1 + R + eps)
@@ -234,23 +236,25 @@ def _sum_band(constants, rhos, counts, sources, sites, delta, d):
 TRANSPOSE_SUM_PROGRAM = Claim(
     name="transpose_sum_program",
     used_by=("chronology._sites (the guard reading the hypotheses at each fan-in: distinct certified sources, global "
-             "order, J, common fan-in, summed cap); discharges RANDOM_BACKWARD_INDEPENDENCE's init reading at a "
-             "certified use whose vector reaches a certified site"),
+             "order, J bounded, common fan-in; the caps through chronology.analyse's joint u) and "
+             "Chronology.site_band; discharges RANDOM_BACKWARD_INDEPENDENCE's init reading at a certified use whose "
+             "vector reaches a certified site; the radial part read by no rule"),
     statement=("P51 4.5 (the sum lemma) on the executed program (GenX), certified sources as in "
-               "transpose_event_program. A site v is a set of transposed uses k of distinct certified sources (one "
-               "instruction each) with common d_v > 0, globally ordered (every forward use of every consumer before "
-               "every transposed use of any), at most J of them and at most capS uses of the consumers each way; g = "
-               "sum_k y_k (y_k = Ops.linearT of the m_k x d_v block on delta_k), D = sum_k |delta_k|^2, R = sum_k m_k / "
-               "d_v. If u >= cap, capS, (|Wc| 4 9^cap + V 4 9^capS) e^-u <= delta and u / d_v <= eps^2 / (1024 J "
-               "(1 + R)) at every site (0 < eps <= 1), then with probability >= 1 - delta, at every site at once, "
-               "(1 - eps) D <= |g|^2 <= (1 + R + eps) D, and g's radial share along any vector every consumer reads "
-               "forward is at most 1 - (1 - eps) / (1 + R). On a scaling ray the sum is two-sided at its largest term "
-               "where J and every m_w / d_w stay bounded and the summed caps grow slower than d_v. Not covered: a "
-               "cotangent term not of the form W^T delta (a loss gradient, a Jacobian after W^T, copies, folds), a "
-               "source twice (W^T (delta_1 + delta_2) can cancel), J growing (a residual stream over L layers on a "
-               "depth ray), trained readings; the bridge from the engine's pass is assumptions.TRANSPOSE_PROGRAM_BRIDGE. "
-               "Witnesses (TransposeBounds.sum_witness, sum_witness_reads): the theorem instantiated, all hypotheses "
-               "discharged, for a residual stream site and a two-reader site with moment feedback."),
+               "transpose_event_program. Hypotheses: a site v is a set of at most J transposed uses k of distinct "
+               "certified sources (one instruction each) with common fan-in d_v > 0, globally ordered (every forward "
+               "use of every consumer before every transposed use of any), its consumers making at most capS uses each "
+               "way; u >= cap (the most uses of any certified source, not only a site's), capS, (|Wc| 4 9^cap + V 4 "
+               "9^capS) e^-u <= delta and u / d_v <= eps^2 / (1024 J (1 + R)) at every site (0 < eps <= 1, R = sum_k "
+               "m_k / d_v). Then with probability >= 1 - delta, at every site at once, (1 - eps) D <= |g|^2 <= "
+               "(1 + R + eps) D (g = sum_k y_k, y_k = Ops.linearT of the m_k x d_v block on delta_k, D = sum_k "
+               "|delta_k|^2), and g's radial share along any vector every consumer reads forward is at most "
+               "1 - (1 - eps) / (1 + R). On a scaling ray: two-sided at its largest term where every m_w / d_w and J "
+               "stay bounded (no term's layers grow) and every certified source's caps grow slower than every d_v. "
+               "Not covered: a cotangent term not of the form W^T delta (a loss gradient, a Jacobian after W^T, "
+               "copies, folds), a source twice, J growing, a coefficient's gradient <v, g> (the radial share allows "
+               "|v| |g|), trained readings; the bridge is assumptions.TRANSPOSE_PROGRAM_BRIDGE. Witnesses "
+               "(TransposeBounds.sum_witness, sum_witness_reads): the theorem instantiated, all hypotheses discharged, "
+               "for a residual stream site and a two-reader site with moment feedback."),
     terms=(),
     constants=(("tail", Fraction(1024)), ("net", Fraction(9)), ("union", Fraction(4))),
     evaluator=_sum_band,
