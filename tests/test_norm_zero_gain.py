@@ -8,8 +8,10 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, derive_for, trace
+from tensor_engine import ADAM, Graph, derive_for, parameterize, trace
 from tensor_engine.errors import FrontendError
+from tensor_engine.nondegeneracy import onset_of
+from tensor_engine.torch_model import GraphModel, Shape
 
 V, T = 16, 4
 WIDTHS = (64, 256, 1024)
@@ -96,3 +98,56 @@ def test_a_learned_gain_starting_at_zero_cuts_the_first_gradient_and_is_refused(
 def test_a_zero_weight_read_as_one_plus_weight_is_not_refused():
     traced = trace(lambda w: ZeroStartGain(w, "multiplier", offset=True), example, (32, 64), {"tokens": "BT"})
     assert "lin.weight" not in derive_for(traced.graph, ADAM).unstepped
+
+
+class SlicedGain(nn.Module):
+    """head(z + layer_norm(lin(z), gamma[row])): the stored gain is not zero, the selected row can be."""
+
+    def __init__(self, w, row):
+        super().__init__()
+        self.w, self.row = w, row
+        self.emb, self.lin, self.head = nn.Embedding(V, w), nn.Linear(w, w, bias=False), nn.Linear(w, V, bias=False)
+        self.gamma = nn.Parameter(torch.stack([torch.zeros(w), torch.ones(w)]))
+
+    def forward(self, tokens):
+        z = self.emb(tokens)
+        return self.head(z + F.layer_norm(self.lin(z), (self.w,), self.gamma[self.row]))
+
+
+def test_a_zero_selection_of_a_nonzero_gain_is_refused():
+    torch.manual_seed(0)
+    model = SlicedGain(64, 0).double()
+    out = model(*example(model))
+    (out * torch.randn_like(out)).sum().backward()
+    assert torch.count_nonzero(model.lin.weight.grad) == 0
+    with pytest.raises(FrontendError, match="is zero at init"):
+        trace(lambda w: SlicedGain(w, 0), example, (32, 64), {"tokens": "BT"})
+    traced = trace(lambda w: SlicedGain(w, 1), example, (32, 64), {"tokens": "BT"})
+    assert "lin.weight" not in derive_for(traced.graph, ADAM).unstepped
+
+
+def dead_branch():
+    """head(h + norm(h) * 0) with h = W x: the trained h feeds a fixed-zero-gain norm (`constant_gain=0`)."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("din", base_size=8), encoding="dense"), d, "W")
+    dead = g.norm(h, "dead", gain=False, constant_gain=0.0)
+    g.loss(g.linear(g.add(h, dead, "sum"), g.dim("v", base_size=4), "head"))
+    return g
+
+
+def test_a_fixed_zero_gain_norm_never_changes():
+    g = dead_branch()
+    derivation = derive_for(g, ADAM)
+    assert onset_of(derivation).change.get("dead") is None and derivation.delta.get("dead") is None
+    torch.manual_seed(0)
+    model = GraphModel(g, derivation, parameterize(derivation, ADAM), Shape({"din": 8, "d": 64, "v": 4}, {"width": 1.0},
+                                                                         {})).double()
+    x = {"x": torch.randn(2, 4, 8).double()}
+    before = model(None, record=True, inputs=x)[1]["dead"][0].detach()
+    optimizer = torch.optim.SGD(model.parameters(), lr=0.1)
+    model(None, inputs=x)[0][0].sum().backward()
+    optimizer.step()
+    after = model(None, record=True, inputs=x)[1]["dead"][0]
+    assert torch.count_nonzero(model.params[model.key("W", 0)].grad) > 0
+    assert torch.count_nonzero(before) == 0 and torch.count_nonzero(after) == 0

@@ -43,7 +43,8 @@ def _centred_single(op, shape) -> bool:
     return op.attrs.get("norm_kind") == "layer" and entries == 1
 
 
-HAS_GAIN, L2, CENTRED = Flag("has_param"), str_eq(Str("norm_kind"), "l2"), str_eq(Str("norm_kind"), "layer")
+HAS_GAIN, ZERO_GAIN = Flag("has_param"), Flag("zero_gain")
+L2, CENTRED = str_eq(Str("norm_kind"), "l2"), str_eq(Str("norm_kind"), "layer")
 GAIN = If(HAS_GAIN, Need(Var("sigma"), "the norm gain's sigma"), ONE_)
 # a unit-L2 norm over D entries makes each entry D^-1/2 (unit-RMS: 1) (claims.L2_NORM_OUTPUT)
 L2_SHIFT = If(L2, Term(claim("L2_NORM_OUTPUT", gain=ONE_, size=Var("over_size")), 0, 1), ONE_)
@@ -88,9 +89,10 @@ class Norm(Primitive):
         # saturated bound (the min of two power laws is one only when they are ordered on every axis; a componentwise
         # min would under-estimate on rays where both axes grow). The linear program, whose change is symbolic, reads
         # the relative change for an input at unit scale, else its exact minimum with the saturated bound.
-        delta=Let("gain", OUTPUT, Cat(
+        # a fixed zero gain makes the output the constant 0: it never changes
+        delta=If(ZERO_GAIN, NOTHING, Let("gain", OUTPUT, Cat(
             If(Absent(DX), NOTHING, Saturate(Sub(Sum(Ref("gain"), DX), Input(0)), Ref("gain"))),
-            UPDATE)),
+            UPDATE))),
         # the gradient times the gain over the input RMS (claims.RMS_NORM_BACKWARD / L2_NORM_BACKWARD; a centred norm's
         # LAYER_NORM_BACKWARD, over the centred RMS); exact in exponent while the gradient's share in the directions
         # the backward annihilates (radial; centred: also constant) stays below a constant < 1 (stated)
@@ -252,6 +254,8 @@ class Norm(Primitive):
         return [bool(pz) or fixed_zero], ((z[0] or fixed_zero) if op.param is not None else None)
 
     def changes(self, op, d, z0, z1, dp, pz0):
+        if op.attrs.get("constant_gain", 1.0) == 0:     # the constant 0, whatever its input and gain
+            return False
         if op.param is None:                # a fixed map of its input
             return d[0]
         return (dp and not z1[0]) or (not pz0 and d[0])
