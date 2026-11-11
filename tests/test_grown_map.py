@@ -15,9 +15,9 @@ from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive, der
 from tensor_engine.assumptions import (DECAYED_UPDATE_OPERATOR, FRACTIONAL_UPDATE_OPERATOR, GROWN_MAP_NEAR_IDENTITY,
                                        INDEPENDENT_UPDATE_OPERATOR, RETRACTED_UPDATE_OPERATOR, SIGN_UPDATE_OPERATOR,
                                        ExactRank, Structure)
-from tensor_engine.calculus import (CAPPED_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM, FULL_RANK_GRADIENT, RANK_READING,
+from tensor_engine.calculus import (CAPPED_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM, FULL_RANK_GRADIENT, RANK_PROBE, RANK_READING,
                                    Assignment, Chain, Elementwise, Grafted, Kronecker, Orthogonal, Rotated, Sphere,
-                                   SpectralBall, Stiefel, read_rank, with_rank_premise)
+                                   SpectralBall, Stiefel, counted_rank, read_rank, with_rank_premise)
 from tensor_engine.dual import Dual
 from tensor_engine.claims import GROWN_STEP_CERTIFICATE
 from tensor_engine.exponents import mono_max
@@ -79,11 +79,15 @@ def _row_witness(u: torch.Tensor) -> torch.Tensor:
     return u[int(torch.linalg.vector_norm(u, dim=1).argmax())]
 
 
-def _branch(act: str = "tanh", wide: str = "1", positions: Mono = Mono()) -> Graph:
-    """A pre-norm residual block x -> x + L^-1/2 W_b act(W_a rms(x)), W_a: d -> f (f = N^wide), W_b: f -> d; its
-    weight gradients sum over ``positions`` (P_eff)."""
+def _branch(act: str = "tanh", wide: str = "1", positions: Mono = Mono(),
+            axis: str = "width", power: str = "1") -> Graph:
+    """A pre-norm residual block x -> x + L^-1/2 W_b act(W_a rms(x)), W_a: d -> f (d = axis^power, f = d^wide),
+    W_b: f -> d; its weight gradients sum over ``positions`` (P_eff)."""
     graph = Graph(positions=positions)
-    d_in, d, f, d_out = graph.dim("in"), graph.dim("d", width=1), graph.dim("f", width=wide), graph.dim("out")
+    d_in = graph.dim("in")
+    d = graph.dim("d", **{axis: power})
+    f = graph.dim("f", **{axis: Fraction(power) * Fraction(wide)})
+    d_out = graph.dim("out")
     stream = graph.stream(graph.linear(graph.input("x", d_in, encoding=DENSE), d, "W_e"), "stream",
                           depth=Mono.of(depth=1))
     hidden = graph.act(graph.linear(graph.norm(stream, "ln", gain=False), f, "W_a"), act, name="act")
@@ -284,7 +288,7 @@ def test_an_ordinary_muon_operator_reading_keeps_its_spectrum_conditions():
 def test_operator_accounting_keeps_joint_spectrum_readings_separate_from_failures():
     """Muon is conditional on both spectrum premises; a bare independent contraction has a separate failed reading.
     Retraction and decay are additional obligations, never a partition of the transform classifications."""
-    from tools.grown_operator_accounting import account, markdown
+    from tools.grown_operator_accounting import account, markdown, pr_body
 
     independent = Assumptions(update_alignment=Structure.INDEPENDENT)
     sphere = Sphere(SGD, step="raw")
@@ -316,6 +320,17 @@ def test_operator_accounting_keeps_joint_spectrum_readings_separate_from_failure
     assert "Only supported raw spectral-ball projections under the Frobenius ceiling discharge retraction" in published
     assert "raw Stiefel iterates can lose equal singular values under post-step coordinate scaling" in published
     assert "Measured validation failures are separate" in published
+    body = pr_body(report)
+    assert body.count(published) == 1
+    assert "Ordinary Muon retains both `orthogonal_flat_spectrum` and\n`orthogonal saturated Newton-Schulz branch`" in body
+    assert "Rank probes must provably lower the counted rank at the resolved\nblock fans" in body
+    assert "Final-head validation is pending" in body and "Earlier fd259eb runs do not validate" in body
+    assert "a separate Windows reference verification" in body
+    assert "separate from the derivation classifications above" in body
+    for stale in ("130 certified", "190 stated", "128 sign", "62 `full_rank_gradient`",
+                  "except after a raw step under the Frobenius ceiling", "Nothing else changes",
+                  "no change is expected", "found no survivor"):
+        assert stale not in body
 
 
 @pytest.mark.parametrize("wide", ("1/2", "1", "2"))
@@ -335,6 +350,50 @@ def test_a_resolved_dual_probes_rank_at_its_own_block_fans(wide, wrap, pinned):
         assert transform.pins_flat_rank == pinned
         assert (FULL_RANK_GRADIENT in d.param_stated[name]) == pinned
     assert not [i for i in d.issues if "outgrows its tested gain" in i]
+
+
+@pytest.mark.parametrize("axis", ("fan_in", "fan_out"))
+@pytest.mark.parametrize("power", ("1/10", "1/6"))
+@pytest.mark.parametrize("actual_rms", (False, True))
+def test_a_probe_that_keeps_the_counted_rank_cannot_discharge_it(axis, power, actual_rms):
+    """Resolved fans below the growing probe's cap leave its counted rank unchanged. Compare the same graph on an
+    ordinary width axis: actual-RMS polar keeps full_rank_gradient; polar's carried rank still discharges it."""
+    direction = Dual(orthogonaliser="exact_polar")
+    optimizer = Chain(UnitRMS(direction, by="actual") if actual_rms else direction)
+    ordinary = derive_for(_branch(), optimizer)
+    aliased = derive_for(_branch(axis=axis, power=power), optimizer)
+    expected = (FULL_RANK_GRADIENT,) if actual_rms else ()
+    assert aliased.grown_operators == ordinary.grown_operators == {"W_a": expected, "W_b": expected}
+    assert next(op.attrs["depth"] for op in aliased.graph.ops if op.kind == "stream") == Mono.of(depth=1)
+    for name in ("W_a", "W_b"):
+        transform = optimizer.transform_for(aliased.graph.params[name], aliased.params[name].geometry)
+        bi, bo = transform.rank_fans(Mono.of(fan_in=1), Mono.of(fan_out=1))
+        assert bi == bo == Mono.of(**{axis: power})
+        assert counted_rank(transform.ranked(RANK_PROBE).cap, bi, bo) == bi.min(bo)
+        assert counted_rank(transform.ranked("one").cap, bi, bo) == Mono()
+        assert transform.pins_flat_rank == actual_rms
+        assert (FULL_RANK_GRADIENT in aliased.param_stated[name]) == actual_rms
+        assert aliased.params[name].mu.get(axis) == Fraction(power) * ordinary.params[name].mu.get("width")
+        assert aliased.params[name].mu.get("depth") == ordinary.params[name].mu.get("depth")
+    assert (FULL_RANK_GRADIENT in aliased.stated) == actual_rms
+    assert not [i for i in aliased.issues if "outgrows its tested gain" in i]
+
+
+def test_a_nonlowering_probe_with_no_admissible_replacement_keeps_the_premise(monkeypatch):
+    """Accepting a cap is no evidence if it leaves the counted rank unchanged and a rank-one probe is refused."""
+    ranked = UnitRMS.ranked
+
+    def growing_caps_only(self, cap):
+        if cap == "one":
+            raise ValueError("fixed rank unsupported")
+        return ranked(self, cap)
+
+    monkeypatch.setattr(UnitRMS, "ranked", growing_caps_only)
+    fan = Mono.of(fan_in="1/10")
+    transform = UnitRMS(Dual(kind="spectral", fan_in=fan, fan_out=fan,
+                             orthogonaliser="exact_polar"), by="actual")
+    assert transform.pins_flat_rank
+    assert with_rank_premise(transform, (), ()) == (FULL_RANK_GRADIENT,)
 
 
 @pytest.mark.parametrize("transform", (Kronecker(block=(N, N)), Rotated(block=(N, N))))

@@ -478,21 +478,24 @@ class Transform:
     def pins_flat_rank(self) -> bool:
         """A flat step whose entries do not carry its rank: its RMS operator, entry n / sqrt(r) at actual rank r, stays
         within the gain at the counted rank r_c >= r only if its entry grows at least like sqrt(r); otherwise r_c is a
-        premise (`with_rank_premise`). Read between full rank and the first lower rank it accepts (a growing cap, else
-        one), using the entry's own block fans; accepting none, it pins."""
+        premise (`with_rank_premise`). Read between full rank and the first provably lower rank it accepts (a growing
+        cap, else one), using the entry's own block fans; establishing no rank reduction, it pins."""
         if self.structure != Structure.FLAT or self.cap == ONE:
             return False
         g, fi, fo = Mono.of(gradient=1), Mono.of(fan_in=1), Mono.of(fan_out=1)
         bi, bo = self.rank_fans(fi, fo)
+        full_rank = bi.min(bo)
         half = Fraction(1, 2)
         for cap in (RANK_PROBE, "one"):
             try:
                 lower = self.ranked(cap)
             except ValueError:      # a cap it or a part of it refuses (`RankCapRefused`, a fixed-rank branch): next
                 continue
-            full = self.ranked("full").entry(g, fi, fo)
             rank = counted_rank(lower.cap, bi, bo)
-            return not (lower.entry(g, fi, fo) + bi.min(bo) * half).le(full + rank * half)
+            if not rank.le(full_rank) or full_rank.le(rank):
+                continue
+            full = self.ranked("full").entry(g, fi, fo)
+            return not (lower.entry(g, fi, fo) + full_rank * half).le(full + rank * half)
         return True
 
     def rank_fans(self, fi: Mono, fo: Mono) -> tuple[Mono, Mono]:

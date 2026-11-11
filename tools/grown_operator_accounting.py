@@ -2,6 +2,7 @@
 
     python -m tools.grown_operator_accounting > accounting.json
     python -m tools.grown_operator_accounting --format markdown > accounting.md
+    python -m tools.grown_operator_accounting --format pr-body > pr-body.md
 
 These are derivation classifications. Measured validation failures must be reported separately from test logs.
 """
@@ -81,14 +82,69 @@ def markdown(report: dict) -> str:
     return "\n".join(lines)
 
 
+def pr_body(report: dict) -> str:
+    """A replacement PR description using the complete derivation accounting, without stored totals."""
+    return """Task 114a, P44. Sources: `pro_answers_compare/P44.md` and `pro_answers_open/P44.md` on `pro-answers`.
+
+## Corrected certificate
+A 1/L update-gain budget does not control the full Jacobian. The executed tanh counterexample has
+kappa = L^-1/2, N = L and ||Delta A|| >= kappa c0/4 despite a tested change <= 3/L.
+The full-Jacobian certificate requires one K over all depths on one common event, the initialization factors,
+each update's operator and the first-order gate term. The 1/(L sqrt(h)) budget is sufficient, not necessary.
+The engine's L^-1 check is necessary, not sufficient.
+
+Operator readings retain their quantifiers: sign, on event (A), has probability
+>= 1 - 6 exp(-min(m, n)/(128 pi^2)) and F/(64 pi^1.5) <= ||S||_op <= 512 F;
+independent has sqrt(n)(1 + sqrt(n/m))(1 + o_P(1)) as sqrt(m) + sqrt(n) -> infinity.
+These per-matrix events do not establish the common event over depths.
+
+## Per-use transform readings
+`grown_operators` covers the transform's own step, at each use's fans (including transposed/shared uses).
+An empty tuple is derived at its tested gain; a nonempty tuple requires every listed premise; None is a failed
+reading with an issue. Grown-map near identity stays stated.
+
+A flat step can discharge the counted-rank premise only when its entries carry sqrt(actual rank), under its
+own spectrum premises. Ordinary Muon retains both `orthogonal_flat_spectrum` and
+`orthogonal saturated Newton-Schulz branch`. Rank probes must provably lower the counted rank at the resolved
+block fans. Unchanged-rank or refused probes establish no evidence: try another admissible rank or retain
+`full_rank_gradient` / `capped_rank_gradient`. Graph-declared counts can read that rank; a supplied ExactRank
+read flag is evidence only if this graph re-reads it. Bare FLAT declarations keep their premise.
+
+Retraction and decoupled decay are additional, overlapping obligations. Only supported raw spectral-ball
+projections under the Frobenius ceiling discharge retraction. Raw spheres lack a certified invariant radius;
+raw Stiefel iterates can lose equal singular values under post-step coordinate scaling. Normalized and tangent
+steps retain retraction. Decay stays stated where derived: lr * wd = Theta(1) sizes it by initialization.
+
+## Assumption accounting
+""" + markdown(report) + """
+
+Historical AdaMuon and SOAP validation failures remain open in `docs/todo.md`; these are observations at their
+recorded revisions, separate from the derivation classifications above.
+
+## Validation
+Final-head validation is pending until fresh cloud logs identify the source plus regenerated outputs' SHA.
+Earlier fd259eb runs do not validate this implementation. Attach the final replica headers, raw pytest and Lean
+summaries, exit codes, accounting JSON and reviewed generated diffs from the commands in `NOTES_CX.md`.
+The execution golden requires a separate Windows reference verification at the same source revision.
+
+## Open
+AdaMuon, SOAP and GraphModel's init_laws remain follow-ups. Bai-Yin, sign-operator asymptotics, the common event
+over depths and the retraction's 2x bound are not formalised. The engine does not check the sufficient
+1/(L sqrt(h)) budget; hyper_residual and depth_push lack an L^-1 check.
+"""
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--format", choices=("json", "markdown"), default="json")
+    parser.add_argument("--format", choices=("json", "markdown", "pr-body"), default="json")
     args = parser.parse_args()
     cases = ((label, derive_for(make(), optimizer, assumptions), optimizer)
              for label, make, optimizer, assumptions in derivation_cases() if label.endswith(" / default"))
     report = account(cases)
-    print(markdown(report) if args.format == "markdown" else json.dumps(report, indent=2, sort_keys=True))
+    if args.format == "json":
+        print(json.dumps(report, indent=2, sort_keys=True))
+    else:
+        print((markdown if args.format == "markdown" else pr_body)(report))
 
 
 if __name__ == "__main__":

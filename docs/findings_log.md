@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-12 — Rank probes must reduce the counted rank
+
+PR #190 review, by inspection: at resolved block fans a^(1/10), the cap a^(1/3)b^(1/5) leaves the counted rank
+unchanged. Equality of the entry readings then gave no evidence for dropping `full_rank_gradient`. Exact polar
+with actual-RMS matching on a rank-one gradient has operator scale mu n, exceeding the full-rank budget mu sqrt(n).
+`pins_flat_rank` now requires a provably lower counted rank before comparing entries; it tries another accepted
+probe or retains the premise. Ordinary Muon's spectrum premises remain separate. Regressions (cloud execution
+pending): `test_a_probe_that_keeps_the_counted_rank_cannot_discharge_it` compares both axis names with ordinary
+width, and `test_a_nonlowering_probe_with_no_admissible_replacement_keeps_the_premise` covers a refused replacement.
+
 ## 2026-11-11 — LayerNorm's backward was read as attained through an RMS claim that does not cover centring
 
 The norm rule read LayerNorm's (BatchNorm's, GroupNorm's) backward through `rms_norm_backward` and its init lower
