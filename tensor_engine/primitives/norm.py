@@ -145,6 +145,8 @@ class Norm(Primitive):
         declared."""
         if kind not in KINDS:
             raise ValueError(f"unknown norm kind {kind!r}")
+        if eps < 0:
+            raise ValueError(f"norm {name}: eps {eps} < 0 (eps >= 0: eps = 0 is the only exactly scale-free divisor)")
         if clamp and kind != "l2":
             raise ValueError(f"norm {name}: a clamped epsilon is defined for l2 norms only")
         if not isinstance(over, Reduction):
@@ -270,7 +272,8 @@ class Norm(Primitive):
         return op.attrs.get("norm_kind", "rms") == "rms" and op.attrs.get("constant_gain", 1.0) != 0 and fresh
 
     def floored(self, op):
-        """Whether the divisor is bounded below by a positive constant: an added epsilon or a clamp (`clamp=True`)."""
+        """Whether the divisor is bounded below by a positive constant: an added epsilon or a clamp (`clamp=True`).
+        The builder refuses eps < 0, so not floored is exactly eps = 0, the exact scale invariance `rescaling` reads."""
         return bool(op.attrs.get("default_eps") or op.attrs.get("eps", 1e-12) > 0)
 
     def eps_moment(self, op, ins):

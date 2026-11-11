@@ -487,3 +487,15 @@ def test_ademamix_at_alpha_zero_runs_no_beta3_warmup():
         assert torch.equal(transform.execute(g, state, t, (0.0, 0.9), 1.0), Elementwise().execute(g, adam, t, (0.0, 0.9), 1.0))
     with pytest.raises(ValueError, match="beta1 > 0"):
         AdEMAMix(alpha=1.0, warmup=2).execute(g, {}, 1, (0.0, 0.9), 1.0)
+
+
+def test_ademamix_slow_bound_holds_on_the_executed_step_only_where_it_is_defined():
+    """beta3^2 < beta2 (betas (0.5, 0.75), memory 1) at eps = 0, a zero state and gradient 0: the executed step is
+    0 / 0 = nan (the Lean slow term's division is total), so `ADEMAMIX_SLOW_BOUND` and `ademamix_slow_moment` read the
+    executed step at eps > 0, where it is 0."""
+    from tensor_engine.claims import ADEMAMIX_SLOW_MOMENT
+    transform, zero = AdEMAMix(alpha=1.0, memory=1.0), torch.zeros(1, 1, dtype=torch.float64)
+    assert 0.5 ** 2 < 0.75
+    assert torch.isnan(transform.execute(zero, {}, 1, (0.5, 0.75), 0.0)).all()
+    assert transform.execute(zero, {}, 1, (0.5, 0.75), 1e-8).item() == 0.0
+    assert "eps > 0" in " ".join(ADEMAMIX_SLOW_MOMENT.statement.split())

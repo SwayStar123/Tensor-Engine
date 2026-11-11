@@ -635,8 +635,8 @@ def test_sign_teacher_entry_moments_are_the_enumerated_ones(size, burn, steps):
 @pytest.mark.parametrize("size", [16, 64])
 def test_sign_teacher_entry_moments_match_simulation_at_the_operating_point(size, seed):
     """The pure sign AR(1) (no optimizer), 20000 independent entries at the test's burn = 20 N, steps = 200 N: the
-    sample mean is within five standard errors of the exact mean of Q, and the sample sd within 3% of the exact sd (its
-    standard error is 1 / sqrt(2 * 20000) = 0.5% for the nearly Gaussian Q), on seeds the calculation never saw."""
+    sample mean is within five standard errors of the exact mean of Q, and the sample variance within five standard
+    errors (from the sample's fourth central moment) of the exact one, on seeds the calculation never saw."""
     entries, burn, steps = 20000, 20 * size, 200 * size
     eta = 1 / size
     a = 1 - eta
@@ -650,4 +650,21 @@ def test_sign_teacher_entry_moments_match_simulation_at_the_operating_point(size
             q += w.square()
     expected, variance = _sign_teacher_entry_moments(size, burn, steps)
     assert abs(q.mean().item() - expected) < 5 * math.sqrt(variance / entries)
-    assert q.std().item() == pytest.approx(math.sqrt(variance), rel=0.03)
+    # the sample variance's standard error from Q's own fourth central moment (finite; no Gaussian assumption)
+    centred = q - q.mean()
+    sample = centred.square().mean().item()
+    error = math.sqrt((centred.pow(4).mean().item() - sample ** 2) / entries)
+    assert abs(sample - variance) < 5 * error, (sample, variance, error)
+
+
+def test_negative_norm_eps_is_refused_so_unfloored_means_eps_free():
+    """eps = -1 under an RMS norm of a two-entry column read as exactly scale-invariant (not floored) while its loss
+    w_1 / sqrt(|w|^2 / 2 - 1) has <w, g> = -2 at w = (2, 0): the builder refuses eps < 0."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
+    with pytest.raises(ValueError, match="eps -1.0 < 0"):
+        g.norm(h, "bare", eps=-1.0)
+    w = torch.tensor([2.0, 0.0], dtype=torch.float64, requires_grad=True)
+    (w[0] / (w.square().mean() - 1).sqrt()).backward()
+    assert float(w.grad @ w.detach()) == pytest.approx(-2.0)
