@@ -218,11 +218,8 @@ class Norm(Primitive):
             gradient = (("mean gradient",) if layer else ()) + ("radial gradient",)
             sums += tuple(backward_sum(what, size, d) for what in gradient)
         if op.param is not None and op.param.trainable:
-            gradient = weight_gradient(op, d, d.graph.positions)
             slots = sum((e.scale for e in op.attrs["over"].extents if isinstance(e, Count)), Mono())
-            if not slots.le(gradient.length):     # the gain multiplies every slot its statistic sums over
-                raise ValueError(f"{op.output.name}: the gain's weight gradient sums {gradient.length} terms, fewer "
-                                 f"than the {slots} batch / position slots its statistic spans; declare the uses")
+            gradient = weight_gradient(op, d, d.graph.positions, spans=slots)   # the gain multiplies every slot
             sums += (gradient,)
         return sums
 
