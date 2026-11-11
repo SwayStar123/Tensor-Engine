@@ -33,8 +33,8 @@ class Piece:
     own: bool               # each entry reads the one entry the per-axis increasing affine map region -> image gives
     via: frozenset | None   # a matrix use's input parity (`provenance.distinct_uses`); None: its uses are one source
     coupled: str | None = None  # its entries passed a statistic of a fixed-size group (a norm over a head, `normed`):
-                                # "scaled" by it (own, or read only through it), or "centred" (its mean subtracted:
-                                # correlated at second order)
+                                # "scaled" by it, or "centred" (its mean subtracted: correlated at second order)
+    norm_only: bool = False     # read only through a fixed-side input's norm (`normed`): repeats are O(1 / size)
 
 
 def whole(dims) -> tuple:
@@ -57,23 +57,24 @@ def merged(lineages) -> dict:
 def spread(lineage: dict, dims) -> dict:
     """Every entry of a tensor of ``dims`` reads all that the entries of ``lineage``'s tensor read."""
     return {name: frozenset(replace(p, region=whole(dims), own=False, coupled=p.coupled if p.coupled == "centred"
-                                    else None) for p in pieces) for name, pieces in lineage.items()}
+                                    else None, norm_only=False) for p in pieces) for name, pieces in lineage.items()}
 
 
 def normed(lineage: dict, dims) -> dict:
     """Every entry of a tensor of ``dims`` reads ``lineage``'s tensor only through its norm (a random map over a fixed
     side: uncorrelated entries, dependent through it)."""
-    return {name: frozenset(p if p.coupled == "centred" else replace(p, coupled="scaled") for p in pieces)
-            for name, pieces in spread(lineage, dims).items()}
+    return {name: frozenset(p if p.coupled == "centred" else replace(p, coupled="scaled", norm_only=True)
+                            for p in pieces) for name, pieces in spread(lineage, dims).items()}
 
 
 def unnormed(lineage: dict) -> dict:
     """``lineage`` without its reads through a fixed-size input's norm (`normed`)."""
-    return _kept(lineage, lambda p: p.own or p.coupled != "scaled")
+    return _kept(lineage, lambda p: not p.norm_only)
 
 
 def norms(lineage: dict) -> dict:
-    """Only ``lineage``'s reads through a fixed-size input's norm (`normed`)."""
+    """Only ``lineage``'s spread reads scaled by a fixed-size statistic: a fixed-size input's norm (`normed`) or a
+    fixed-group norm's (`coupled`)."""
     return _kept(lineage, lambda p: not p.own and p.coupled == "scaled")
 
 
@@ -83,12 +84,12 @@ def _kept(lineage: dict, keep) -> dict:
 
 
 def coupled(lineage: dict, how: str) -> dict:
-    """Every entry having passed a statistic over a fixed-size group of entries (``how``: `Piece.coupled`). Scaling
-    couples only an own piece: a spread one already reads its source at many coordinates, and stays read so."""
+    """Every entry having passed a statistic over a fixed-size group of entries (``how``: `Piece.coupled`). It does not
+    make a spread piece `Piece.norm_only`: that piece still reads its source at many coordinates."""
     def couple(p):
         if "centred" in (p.coupled, how):
-            return replace(p, coupled="centred")
-        return replace(p, coupled=how) if p.own else p
+            return replace(p, coupled="centred", norm_only=False)
+        return replace(p, coupled=how)
     return {name: frozenset(map(couple, pieces)) for name, pieces in lineage.items()}
 
 
@@ -178,7 +179,7 @@ def repeated_along(lineage: dict, axis: int, extent: int | None) -> list[str]:
         return off_axis and max(a0, b0) < min(a1, b1) and (
             p.frame != q.frame or all(max(c0, d0) < min(c1, d1) for (c0, c1), (d0, d1) in zip(p.image, q.image)))
     return sorted(name for name, pieces in lineage.items()
-                  if any((not p.own and p.coupled != "scaled" or p.coupled == "centred") and spans(p) for p in pieces)
+                  if any((not p.own and not p.norm_only or p.coupled == "centred") and spans(p) for p in pieces)
                   or any(overlap(p, q) for p, q in combinations(pieces, 2)))
 
 
