@@ -401,6 +401,35 @@ def test_a_gap_on_a_premised_reading_is_not_recorded_bounded():
             assert (row.error > 3 * row.se) if offset else not fired([row], SMALL_SIZES), (offset, row)
 
 
+def relu_after_readout(offset: float) -> Graph:
+    """A readout (init n^-1/2) plus a bias b, shifted by ``offset`` into a ReLU the loss reads: below zero the ReLU
+    dies as the width grows (its live fraction a Gaussian tail), above it stays alive."""
+    g = Graph()
+    vocab, n = g.dim("vocab"), g.dim("d", width=1)
+    h = g.act(g.linear(g.input("x", vocab), n, "W_in"), "tanh")
+    z = g.bias(g.linear(h, vocab, "W_out"), "b")
+    g.loss(g.act(g.offset(z, "off", value=offset), "relu", "r"))
+    return g
+
+
+@pytest.mark.parametrize("scale,obligation", [(GradientScale.TRAINING, SGD_PEAK), (GradientScale.INIT, INIT_SIZED_STEP)],
+                         ids=["training", "init"])
+def test_a_gradient_through_an_activation_rests_on_its_input_law(scale, obligation):
+    """b's gradient passes the ReLU, whose derivative reads its input's law at its value (not only its scale): its
+    readings rest on the premises upstream of that input, so the decision comparing them is not made and the
+    obligation stays stated on b. Measured: shifted below zero, b's step falls with width (the ReLU dies); shifted
+    above, it does not."""
+    assumptions = Assumptions(gradient_scale=scale)
+    d = derive_for(relu_after_readout(-0.25), SGD, assumptions)
+    assert obligation in d.param_stated["b"] and gradient_premises(d.graph, d.assumptions, d.scales)["b"]
+    assert not any(o.name == obligation.name for o in d.decided)
+    for offset in (-0.25, 0.25):
+        row = {(c.quantity, c.name): c for c in conformance(
+            relu_after_readout(offset), SGD, "width", ratios=(1, 2, 4, 8), base={"vocab": 32, "d": 32}, seeds=6,
+            gradient_scale=scale.value, assumptions=assumptions)}[("delta", "b")]
+        assert (row.error < -3 * row.se) if offset < 0 else not fired([row], SMALL_SIZES), (offset, row)
+
+
 @pytest.mark.parametrize("offset,kind", [(False, "layer"), (True, "rms")], ids=["no-offset", "rms-norm"])
 def test_the_premised_peak_controls_step_at_their_derived_update(offset, kind):
     """Controls: without the offset, or with an RMS norm (no centring), the first steps are at the engine's exponents;

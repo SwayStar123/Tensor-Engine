@@ -963,7 +963,11 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
             if unstated:
                 raise RuntimeError(f"{op.param.name}'s gradient reading at {op.output.name} rests on {unstated}, "
                                    f"which its {op.kind}'s stated lacks")
-        backward, param = set(), set()
+        # a derivative not constant in its input (an input slot the op is not linear in) reads that input's law at
+        # its value, whatever its scale reading shows (a ReLU's live fraction at an offset input)
+        linear = set(primitives.of(op).linear_inputs(op))
+        backward = {i for i, grad in enumerate(grads) if grad is not None and i not in linear}
+        param = set()
         for i in range(len(op.inputs)):
             xs = unit[:i] + [_PROBE] + unit[i + 1:]
             with claims_used(), regimes_read(len(op.inputs)):
