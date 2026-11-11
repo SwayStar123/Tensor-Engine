@@ -655,7 +655,7 @@ def test_a_layout_step_aliases_its_node_only_for_the_quantities_it_keeps_exactly
     f, half, copies = g.dim("f"), g.dim("half"), g.dim("copies")
     x = g.input("x", (f,))
     reshaped = g.reshape(x, (f,), "reshaped")
-    cut = g.slice(x, (half,), "cut", select={"f": (0, 0.5)})
+    cut = g.slice(x, (half,), "cut", select={0: (0, 0.5)})         # key: f's index (a name key is refused)
     scaled = g.scale(x, Mono.of(width="-1/2"), "scaled")
     shifted = g.offset(x, "shifted", value=0.7)
     repeated = g.expand(x, (copies, f), "repeated", new=(0,))
