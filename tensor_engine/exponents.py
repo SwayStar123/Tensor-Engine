@@ -575,9 +575,9 @@ def _sorted(groups) -> tuple[tuple[Mono, ...], ...]:
     return tuple(sorted({tuple(sorted(set(g), key=_POWERS)) for g in groups}, key=lambda g: [m._powers for m in g]))
 
 
-# Every derivation of the behaviour dump, routed blocks and frontier replicas needs at most 10 monomials. Inside a
-# `free` block twice as many: a scale there is a map over every state above a floor at once, with more pieces than any
-# one state (DeepSeek's mHC stream sweep: 36 in the free pass, 4 in each state).
+# Every derivation of the behaviour dump, routed blocks and frontier replicas needs at most 10 monomials. A `free`
+# block's scale is a map over every state above a floor at once, with more pieces than any one state: a tractability
+# budget of twice the cap (DeepSeek's mHC stream sweep: 36 in the free pass, 4 in each state; not derived).
 MAX_MONOMIALS = 32
 
 
@@ -585,8 +585,8 @@ def normal(groups) -> Scale:
     """The max over ``groups`` of their mins, without redundant monomials or groups, as a `Mono` where it is one.
     Raises `ScaleTooComplex` past the cap (`MAX_MONOMIALS`), read at each call: the cached form carries no cap."""
     groups = _sorted(groups)
-    result = _reduced(groups)
-    size, limit = sum(map(len, _groups(result))), MAX_MONOMIALS * (2 if _FREE.get() else 1)
+    result, size = _reduced(groups)
+    limit = MAX_MONOMIALS * (2 if _FREE.get() else 1)
     if size > limit:
         raise ScaleTooComplex(f"a reduced scale of {size} monomials (more than {limit})")
     if _SWEPT.get() and isinstance(result, Envelope):
@@ -605,12 +605,14 @@ def _unswept(groups) -> None:
 
 @_exact
 @lru_cache(maxsize=1 << 16)
-def _reduced(groups: tuple[tuple[Mono, ...], ...]) -> Scale:
+def _reduced(groups: tuple[tuple[Mono, ...], ...]) -> tuple[Scale, int]:
+    """(the irredundant form, its monomials)."""
     groups = tuple(tuple(m for m in g if not any(o.le(m) and o != m for o in g)) for g in groups)
     groups = _sorted(groups)
     singles = [g[0] for g in groups if len(g) == 1]
     groups = tuple(g for g in groups if not any(m.le(h) and g != (h,) for m in g for h in singles))
-    return _normal_form(groups)
+    result = _normal_form(groups)
+    return result, sum(map(len, _groups(result)))
 
 
 @lru_cache(maxsize=1 << 16)
