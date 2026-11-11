@@ -1,0 +1,15 @@
+## MUST-FIX
+
+- **[tensor_engine/torch_model.py:199](tensor_engine/torch_model.py:199): identical family buffers still receive the wrong depth reading.** Construct a stream from a dense-input projection. Inside its block, set `w = offset(zero(stream), buffer="ones", family=BufferFamily(..., sampler_returning_ones), physical_rank=3)`, add `w` with residual scale `L^-1/2`, then attach a linear head and loss. This executor samples exactly the same ones at every layer, so the accumulated write is **√L**. But `roles._per_block` treats every buffer as differing; this branch has no carried identical component, so the derivation reads its writes as a CLT sum and predicts **O(1)**. Derive the family’s layer identity or refuse this case. Recording the known-false premise as an assumption does not repair the coefficient.
+
+- **[tensor_engine/frontend.py:3424](tensor_engine/frontend.py:3424), [tensor_engine/torch_model.py:202](tensor_engine/torch_model.py:202): the family check can certify materially different executed coefficients.** Declare an eval BatchNorm variance family with half its coordinates `1` and half `1e-6`; store float32 running variances `1` and `0`, respectively, with `eps=1e-12`. Both checks accept this: their global absolute allowance is approximately `1.91e-6`. The executed normalization multiplier on half the channels is **1,000,000**, while the accepted family gives approximately **1,000**. This is not rounding equivalence. Compare against dtype-rounded samples using a justified coordinatewise rounding bound; add this small-coordinate regression.
+
+## SHOULD-FIX
+
+- **[tensor_engine/buffers.py:32](tensor_engine/buffers.py:32): the stated RoPE quadrature bound is false over the accepted domain.** A functional Lipschitz in `u` has bound `L/(2n)`, without the additional logarithm. For `base=1.1`, the functional `f(u)=u` already violates the documented bound. Moreover, accepted bases below one produce a negative bound. Distinguish Lipschitz continuity in frequency from continuity in `u`, and derive the bound for every accepted base.
+
+- **[tests/test_liveness.py:509](tests/test_liveness.py:509), [tests/test_liveness.py:523](tests/test_liveness.py:523): execute the scale negative controls.** These tests assert the engine’s learning-rate decisions; they never measure gradients for the injected table variants. The generic autograd test covers ordinary `completep_transformer`, not these modified graphs. Add shipped-executor checks showing zero key-bias gradients for the preserved shifts and nonzero gradients for position/key-varying scales, as required by the Assumption-removal bar.
+
+Scoped against #191’s head `405b8996d`, excluding inherited changes. No earlier independent review files were supplied, so there are no carried findings to classify. No tests, Lean, builds, or benchmarks were run.
+
+CHANGES

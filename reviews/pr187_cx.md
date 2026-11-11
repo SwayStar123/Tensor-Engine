@@ -1,0 +1,13 @@
+## MUST-FIX
+
+1. **`tensor_engine/tp/series.py:259` — preserving coordinate orders in `prune` does not preserve them through nonlinear consumers.** Construct a dense all-ones input of shape `(1, 1, 2)`, apply `scale(Mono(width=-1))`, `scan(fn="prod", axis=2)`, then `act("relu")` and a linear loss head. The scan produces `[r^-1, r^-2]`; ReLU must preserve both entries. However, `series.smooth` expands around the global leading coefficient `[1, 0]`. ReLU’s derivative at the second coordinate’s artificial zero is zero, so TP returns `[r^-1, 0]`. This loses that coordinate’s **leading term**, with relative error one at every width. Make downstream expansion respect coordinate leading orders, or explicitly refuse these compositions. The new tests stop at the scan and miss this failure.
+
+2. **`tensor_engine/primitives/scan.py:163` — newly supported scans silently lose nonzero Adam update rows.** Use a scalar dense input equal to one, a linear map with two fixed output features, initialization held by `derive_for(..., init={"W": Mono()})`, then `scale(Mono(width=-1))`, `scan("prod", axis=2)`, and cross-entropy targeting class zero. For weights `(w0, w1)`, logits are `[w0/r, w0*w1/r²]`. Gradient rows lead at `-1` and `-2`, respectively; the second is `w0/(2r²)`. Both survive the new pruning. But `AdamEntrywise.explicit_step` (`tp/limits.py:199–213`) passes only `g.terms[g.lead]` into Adam, making the second row exactly zero. With positive epsilon, execution gives a nonzero damped update there. Support these coordinate scales in optimizer updates, or refuse the configuration; add a finite-execution regression.
+
+## SHOULD-FIX
+
+1. **`tests/test_tp_primitives.py:664–670` — the finite-width acceptance band is uncalibrated for scans.** These comparisons use `Comparison.tolerance`’s iid Gaussian entry-count formula plus `0.04`, although prefixes are correlated and products are non-Gaussian. Even four independent standard Gaussian increments give cumsum covariance `C Cᵀ`, with `tr=10` and `tr(K²)=70`: effective position count is `10/7`, versus the four entries counted by the helper. Derive a covariance-aware bound and calibrate level and fault-detection power at the actual widths, particle counts, and seed counts used here.
+
+Earlier reviews: none supplied. GitHub returned HTTP 401; scope was reconstructed from git history and the PR-only diff against master. Static review only; no tests, builds, Lean, or benchmarks run.
+
+CHANGES
