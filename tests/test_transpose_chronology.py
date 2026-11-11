@@ -625,3 +625,16 @@ def test_a_repeated_gather_upstream_keeps_the_statement():
     assert large + SIGMAS * large_se < min(1 / 2, (small - SIGMAS * small_se) / 3), (small, large)
     assert _certified(_repeated_gather())["W"] is False
     assert _discharged(_repeated_gather()) == set()
+
+
+@pytest.mark.parametrize("per_feature", [False, True])
+def test_a_scalar_gain_upstream_keeps_the_statement(per_feature):
+    """tok -> E -> tanh -> gain -> W_h -> tanh -> loss (break-it 5). A scalar gain's gradient <h, W_h^T g> sums the
+    transposed vector's coordinates along its Z-dot direction (measured by break-it 5: n, not n^1/2): W_h is not
+    discharged. A per-feature gain sums nothing over features: W_h is discharged."""
+    g = Graph()
+    vocab, n = g.dim("vocab"), g.dim("n", width=1)
+    h = g.act(g.linear(g.input("tok", vocab), n, "E"), "tanh", "h")
+    g.loss(g.act(g.linear(g.gain(h, "alpha", (n,) if per_feature else ()), n, "W_h"), "tanh", "y"))
+    assert _certified(g)["W_h"] is False
+    assert _discharged(g) == ({"W_h"} if per_feature else set())
