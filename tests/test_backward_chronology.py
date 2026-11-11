@@ -221,9 +221,8 @@ def _alternating() -> Graph:
 def test_alternating_uses_cancel_below_the_ordered_lower_end_and_stay_stated():
     """Out of order the ratio of seed means falls below the ordered lower end 1 (limit 2 / terms, P39; its finite-n
     value is not derived, so one-sided). Both lengths use the same seeds, so their difference has the paired standard
-    error; it matches the exact model's at every width. The drop 4 -> 8 is positive from n = 256 on; at n = 128 the
-    model's 8-term truth (heavy-tailed, ~0.57-0.59) is above the 4-term one (~0.53): eight alternations amplify the
-    finite-width corrections there."""
+    error; it matches the exact model's at every width, and is asserted positive where the model's is (from n = 256
+    here; at n = 128 eight alternations amplify the finite-width corrections above the 4-term ratio)."""
     for n in WIDTHS:
         short, long = (_alternation_runs(n, terms, range(SEEDS)) for terms in (4, 8))
         drop_truth, below, spread = _alternation_model(n)
@@ -231,7 +230,7 @@ def test_alternating_uses_cancel_below_the_ordered_lower_end_and_stay_stated():
         assert ratio + below * se < 1, (n, ratio, se, below)
         drop, se = _paired_difference(short, long)
         assert abs(drop - drop_truth) <= spread * se, (n, drop, se, drop_truth, spread)
-        if n >= 256:
+        if drop_truth > 0:
             assert drop - spread * se > 0, (n, drop, se, spread)
     # W's backward products reach E's gradient, so E's coefficients carry the reading
     assert RANDOM_BACKWARD_INDEPENDENCE in derive_for(_alternating(), SGD, INIT).param_stated["E"]
