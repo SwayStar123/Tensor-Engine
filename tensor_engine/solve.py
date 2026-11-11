@@ -300,12 +300,16 @@ class Violation:
 class HeldCheck:
     """The held ``inits`` floated over the whole cone of ``axes`` in the joint-ray rows, other pins as on a joint ray:
     each rule's certified lexicographic maximum (``floated``, by label; ``certificate``: family and atlas) and, where
-    it differs from the returned rule, the same with the inits held (``held``). ``unchecked``: why it proves nothing."""
+    it differs from the returned rule, the same with the inits held (``held``). ``unchecked``: why it proves nothing.
+    ``reads``: the previous solve's scales its rows read; it proves nothing unless `_check_previous_solve` certifies
+    them (``reads_certified``), and then only maxima at the returned rules (a gap is the relaxation's)."""
     axes: tuple[str, ...]
     inits: tuple[str, ...]
     floated: dict[str, Envelope | Mono] | None = None
     held: dict[str, Envelope | Mono] | None = None
     unchecked: str = ""
+    reads: tuple[str, ...] = ()
+    reads_certified: bool = False
     certificate: tuple | None = field(default=None, compare=False, repr=False)
 
 
@@ -2950,7 +2954,8 @@ def _held_outcome(graph: Graph, d: Derivation) -> None:
     nothing on any joint ray: `Derivation.held_maximal` (with the given inits, which every ray pins; not the other
     pretrained ones, held by their own pretraining derivation, whose statements ``d`` does not carry). Where they take
     a larger lexicographic maximum than the held one ``d`` returns, a `NotMaximal` gives the certified family's gap.
-    Neither unless the check covers every held init (its sigma floated) and proves something (not ``unchecked``)."""
+    Neither unless the check covers every held init (its sigma floated) and proves something (not ``unchecked``, its
+    ``reads`` certified; a gap only without reads)."""
     check = d.held_check
     if check is None or check.floated is None:
         return
@@ -2959,13 +2964,14 @@ def _held_outcome(graph: Graph, d: Derivation) -> None:
         return {label: rule for label, rule in rules.items()
                 if (returned := _returned(d, label)) is None or not _same(rule, returned)}
 
-    if check.unchecked or not all(f"sigma[{name}]" in check.floated for name in check.inits):
+    if (check.unchecked or (check.reads and not check.reads_certified)
+            or not all(f"sigma[{name}]" in check.floated for name in check.inits)):
         return
     gap = moved(check.floated)
     if not gap:
         given = d.derived_with[1]
         d.held_maximal = tuple(name for name in d.held_inits if name not in d.pretraining or name in given)
-    elif check.held is not None and not moved(check.held):
+    elif check.held is not None and not check.reads and not moved(check.held):
         by_output = {op.output.name: op.param.name for op in graph.ops if op.param is not None}
         owners = {by_output.get(name, name) if kind == "alpha" else name
                   for kind, name in (label[:-1].split("[", 1) for label in gap)}
@@ -3180,12 +3186,16 @@ def _check_previous_solve(graph: Graph, assumptions: Assumptions, known: dict[st
                           grown: dict[str, Mono], d: Derivation, built: Build) -> None:
     """The reads the final solve (``built``, its build) took from the previous one (`Frozen` rows), re-read at the
     returned point: stated (naming the reads that differ: no exact fixed point) unless `frozen_reads.greatest`
-    certifies the hold."""
+    certifies the hold. Certified, it also certifies the held inits' check (`HeldCheck.reads`, from ``built``): a
+    floated point meeting the rows at its own reads (each <= 1; each row only tightens as one falls) meets them at
+    reads 1, the returned point's, which are the rows `_float_held` floated the inits in."""
     from . import frozen_reads           # (it imports solve)
     if not built.frozen_reads:
         return
     off = frozen_reads.mismatched(built.known_read, known, _known(graph, d))
     if not off and not d.enforced and frozen_reads.greatest(graph, assumptions, known, zero, grown, built):
+        if d.held_check is not None and set(d.held_check.reads) == built.known_read:
+            d.held_check = replace(d.held_check, reads_certified=True)
         return
     fixed_point = previous_solve_fixed_point(*(sorted(v.owner for v in built.frozen_reads if v.kind == kind)
                                                for kind in ("F", "T")), off)
@@ -3803,18 +3813,17 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
             setattr(derivation.params[name], kind, envelope)
     if derivation.held_inits:
         independent = sorted(set(axes) & set(init_independent_of))
-        # an init fixed along an axis cannot float; rows read at the held point (the previous solve's scales, an
-        # exchange's midpoint) do not move with it
+        # an init fixed along an axis cannot float; an exchange's midpoint, read at the held point, does not move
         unpinnable = "; ".join(why for why, applies in (
             (f"the inits are independent of {', '.join(independent)}", independent),
-            (f"the rows read the previous solve's scales of {', '.join(sorted(built.known_read))}", built.known_read),
             (f"an exchange fixes {', '.join(sorted(map(str, choices.moved)))} at its midpoint", choices.exchanges))
             if applies)
         check = _float_held(
             rows, stability + mandatory(axes), variables, order, axes, lambda w: pins(w, hold_inits),
             [name for name in derivation.held_inits if name not in fixed], set(fixed),
             lambda v: envelopes.get((v.kind, v.owner), Mono.from_dict(values[v])), unpinnable)
-        derivation.held_check = replace(check, unchecked=check.unchecked or unproved)   # a gap stays the family's
+        derivation.held_check = replace(check, unchecked=check.unchecked or unproved,   # a gap stays the family's
+                                        reads=tuple(sorted(built.known_read)))
     held = sorted(set(axes) & set(init_independent_of))
     unchecked += [f"sigma[{name}]: a crossed fan's init, held on the rays along {', '.join(held)} "
                   f"(init_independent_of); {PRODUCT_KEPT}" for name, gaps in crossed.items()

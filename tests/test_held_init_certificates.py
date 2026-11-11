@@ -1,20 +1,23 @@
 """The inits a multi-axis derivation holds at their per-axis products on joint rays (`Derivation.held_inits`), floated
 over the whole cone in the joint-ray rows (`solve._float_held`): where the certified lexicographic maximum takes every
-returned rule and no constant of those rows was derived at the held inits, they are maximal on every joint ray and not
-stated; where it moves past them, a `NotMaximal` gives the certified family's gap and the statement stays."""
+returned rule and no constant of those rows was derived at the held inits (previous-solve reads only where
+`frozen_reads.greatest` certifies them), they are maximal on every joint ray and not stated; where it moves past
+them, a `NotMaximal` gives the certified family's gap and the statement stays."""
 from dataclasses import replace
 from fractions import Fraction
 
 import numpy as np
 import pytest
 
-from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive, derive_for, solve
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive, derive_for, frozen_reads, solve
 from tensor_engine.assumptions import NotMaximal
 from tensor_engine.graph import along_scale
-from tensor_engine.model_zoo.models import deep_transformer, hourglass
+from tensor_engine.model_zoo.models import attention_block, deep_transformer, hourglass, prenorm_attention_block
+from tensor_engine.primitives.route import moe_block
 from tensor_engine.validate import measure
 
 HELD = "inits held on joint rays"
+FIXED_POINT = "previous-solve fixed point"
 RAYS = ((1, 1), (1, 2), (2, 1), (1, 3))
 
 
@@ -186,3 +189,64 @@ def test_a_pretrained_init_held_in_its_pretraining_stays_stated(optimizer):
     assert d.pretraining["W"][0] == training.params["W"].sigma
     assert not d.held_check.unchecked and set(d.held_inits) == {"A", "B", "V", "W"}
     assert d.held_maximal == ("A", "B", "V") and held_stated(d) == {"W"}
+
+
+INIT_GRADS = Assumptions(gradient_scale="init", propagation=Propagation(default=None))     # the grid's: shares given
+
+
+def fixed_multipliers(graph: Graph, d, rates) -> Graph:
+    """``graph`` with each multiplier restricted off some of ``rates``' axes fixed at its returned rule (`Graph.along`
+    would pin it at 0 on the joint ray)."""
+    for op in graph.free_scales:
+        if op.free_axes is not None and not set(rates) <= set(op.free_axes):
+            op.attrs["factor"] = d.factors[op.output.name]
+            del op.attrs["free_axes"]
+    return graph
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM])
+def test_certified_previous_solve_reads_let_the_held_inits_float(monkeypatch, optimizer):
+    """attn_plain (shares given): the rows read the residual's previous-solve scale; `frozen_reads.greatest` certifies
+    it, so the floated atlas (reads at 1) holds every self-consistent point: it takes every returned rule, the statement
+    is gone, no rule changes. Uncertified (greatest refused), the same atlas proves nothing and the statement stays."""
+    d = derive_for(attention_block(), optimizer, INIT_GRADS)
+    check = d.held_check
+    assert check.reads == ("res",) and check.reads_certified and not check.unchecked
+    assert d.held_inits and d.held_maximal == d.held_inits and not held_stated(d)
+    assert not any(s.name == FIXED_POINT for s in d.stated)
+    assert all(solve._same(rule, solve._returned(d, label)) for label, rule in check.floated.items())
+    before = unchecked(monkeypatch, attention_block, optimizer, assumptions=INIT_GRADS)
+    assert rules(before) == rules(d) and held_stated(before) == set(d.held_inits)
+    monkeypatch.undo()
+    monkeypatch.setattr(frozen_reads, "greatest", lambda *args: False)
+    refused = derive_for(attention_block(), optimizer, INIT_GRADS)
+    assert refused.held_check.reads == ("res",) and not refused.held_check.reads_certified
+    assert rules(refused) == rules(d) and held_stated(refused) == set(d.held_inits) and not refused.held_maximal
+    monkeypatch.undo()
+    for ray in RAYS:            # independently: the single-axis derivation along each sampled joint ray
+        rates = dict(zip(check.axes, map(Fraction, ray)))
+        along = derive_for(fixed_multipliers(attention_block(), d, rates).along(rates), optimizer, INIT_GRADS)
+        assert all(along.params[name].sigma.get("t") == d.params[name].sigma.at(rates) for name in d.held_inits)
+
+
+def test_uncertified_previous_solve_reads_keep_the_held_inits_stated():
+    """Executed negative control: moe (shares given) reads the residual's previous-solve scale and
+    `frozen_reads.greatest` does not certify it (the fixed point is stated). The atlas at reads 1 takes every returned
+    rule, yet a point meeting the rows at its own lower reads need not meet them at 1: the statement stays at every
+    held init."""
+    d = derive_for(moe_block(), ADAM, INIT_GRADS)
+    check = d.held_check
+    assert check.reads == ("res",) and not check.reads_certified and not check.unchecked
+    assert any(s.name == FIXED_POINT for s in d.stated)
+    assert all(solve._same(rule, solve._returned(d, label)) for label, rule in check.floated.items())
+    assert d.held_inits and not d.held_maximal and held_stated(d) == set(d.held_inits)
+
+
+def test_certified_reads_give_no_gap():
+    """prenorm_attention_block (ADAM, shares given): the reads are certified but the atlas at reads 1 moves past the
+    returned rules. That relaxation's maximum need not be self-consistent: no `NotMaximal`, the statement stays."""
+    d = derive_for(prenorm_attention_block(), ADAM, given(prenorm_attention_block))
+    check = d.held_check
+    assert check.reads and check.reads_certified and not check.unchecked
+    assert any(not solve._same(rule, solve._returned(d, label)) for label, rule in check.floated.items())
+    assert not gaps(d) and not d.held_maximal and held_stated(d) == set(d.held_inits)
