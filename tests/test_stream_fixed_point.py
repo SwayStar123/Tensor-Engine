@@ -9,6 +9,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import ADAM, Assumptions, Graph, Mono, Propagation, fixpoint, primitives, solve
+from tensor_engine.assumptions import Checked, Verdict
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import NotUniform, mono_max, swept
 from tensor_engine.model_zoo.models import slow_stream
@@ -180,7 +181,7 @@ def test_an_unsettled_derivation_samples_no_coupled_rule_and_says_so(monkeypatch
     d = derive_for(deep_transformer(), ADAM)
     assert d.unsettled and not d.coupled and not d.held_inits
     assert d.joint_optimality_unchecked == [
-        f"every coupled rule: not sampled, the derivation did not settle; {solve.PRODUCT_KEPT}"]
+        Verdict(Checked.KEPT, None, "every coupled rule: not sampled, the derivation did not settle")]
 
 
 def _swept_channels(writes, monkeypatch) -> tuple[SweepContext, dict]:
