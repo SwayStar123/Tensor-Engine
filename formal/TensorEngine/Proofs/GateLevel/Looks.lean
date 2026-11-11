@@ -1,5 +1,6 @@
 /- Gate 1a.1's group-sequential looks: spending alpha / 2^(k+1) at look k, composed with the per-look levels. -/
 import TensorEngine.Proofs.GateLevel.Compose
+import TensorEngine.Proofs.GateLevel.Drift
 open MeasureTheory ProbabilityTheory Matrix
 namespace TensorEngine.GateLevel
 
@@ -75,5 +76,15 @@ theorem sequential_rejection_level : TensorEngine.sequential_rejection_level_ide
 theorem sequential_exact_level : TensorEngine.sequential_exact_level_identity := by
   intro Ω _ _ d looks n thr q α z Sinv hα hq hlev
   exact some_look _ hα fun k hk => exact_law_level d (n k) (thr k) (q k) _ (z k) (Sinv k) (hq k hk) (hlev k hk)
+
+/-- `drift_level` at each look, the shares scaled by 2^-(k+1). -/
+theorem sequential_drift_level : TensorEngine.sequential_drift_level_identity := by
+  intro Ω _ _ W looks a mstar t s reach bound J hW hreach hjoint ht hs hJ
+  refine some_look _ (by norm_num) fun k hk => ?_
+  refine (drift_level_shares W a mstar (t k) (s k) (reach k) (bound k) (J k) (3 / 500 / 2 ^ (k + 1))
+    (3 / 125 / 2 ^ (k + 1)) (1 / 200 / 2 ^ (k + 1)) (3 / 200 / 2 ^ (k + 1)) (by positivity) (by positivity)
+    (by positivity) (by positivity) hW (hreach k hk) (hjoint k hk) (ht k hk) (hs k hk) (hJ k hk)).trans
+    (le_of_eq (congrArg ENNReal.ofReal ?_))
+  ring
 
 end TensorEngine.GateLevel

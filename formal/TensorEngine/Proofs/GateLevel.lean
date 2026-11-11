@@ -17,6 +17,8 @@ theorem certified_distance_formula_identity_holds : certified_distance_formula_i
 
 theorem drift_level_identity_holds : drift_level_identity := GateLevel.drift_level
 
+theorem sequential_drift_level_identity_holds : sequential_drift_level_identity := GateLevel.sequential_drift_level
+
 theorem sign_tail_domination_identity_holds : sign_tail_domination_identity := GateLevel.sign_tail_domination
 
 theorem sign_reach_level_identity_holds : sign_reach_level_identity := GateLevel.sign_reach_level
