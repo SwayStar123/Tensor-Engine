@@ -56,7 +56,14 @@ def _coverage(dumps):
         assert {"main", "run"} <= declarations.keys(), "missing primcheck entry points"
         reached = _reachable(declarations, {"main"})
         assert "run" in reached, "primcheck main does not reference its dispatch"
-        covered.update(reached & local_ops)
+        observations = dump["observations"]
+        for witness in observations["witnesses"]:
+            assert [witness["query"], witness["baseline"]] in observations["baselines"]
+            assert witness["baseline"] != witness["mutated"]
+            assert all(answer and all(word.isdecimal() for word in answer.split())
+                       for answer in (witness["baseline"], witness["mutated"]))
+            assert witness["op"] in reached & local_ops
+            covered.add(witness["op"])
         environments.append(declarations)
 
     while True:
@@ -108,17 +115,23 @@ def coverage_build():
     return exes, modules
 
 
-def _export(tmp_path, modules, source=""):
+def _export(tmp_path, modules, source="", cases=None):
     tmp_path.mkdir(parents=True, exist_ok=True)
     probe, output = tmp_path / "probe.lean", tmp_path / "dump.json"
     probe.write_text(_probe_source(modules, source), encoding="utf-8")
+    queries = tmp_path / "queries.txt"
+    queries.write_text("\n".join(case["query"] for case in cases) + "\n" if cases else "probe\n",
+                       encoding="utf-8")
     proc = subprocess.run([LAKE, "env", "lean", str(probe)], cwd=FORMAL,
-                          env=os.environ | {"TE_PRIMCHECK_OUT": str(output)},
+                          env=os.environ | {"TE_PRIMCHECK_OUT": str(output), "TE_PRIMCHECK_CASES": str(queries)},
                           capture_output=True, text=True, encoding="utf-8", timeout=600)
     assert proc.returncode == 0, failure(proc)
     dump = json.loads(output.read_text(encoding="utf-8"))
     expected = {module for module in modules if module == "TensorEngine.Ops" or module.startswith(OPS)}
     assert expected <= set(dump["opsModules"]), "Ops source modules missing from Lean inventory"
+    if cases:
+        assert dump["observations"]["baselines"] == [[case["query"], case["answer"]] for case in cases], (
+            "Replay must reproduce the compiled primcheck outputs bit for bit")
     return dump
 
 
@@ -135,7 +148,24 @@ def _fixture_export(tmp_path, coverage_build, source):
 @requires_lean
 def test_every_executable_op_has_primcheck_coverage(tmp_path, coverage_build):
     exes, modules = coverage_build
-    dumps = [_export(tmp_path / exe["name"], [exe["root"], *modules]) for exe in exes]
+    recorded = tmp_path / "recorded"
+    recorded.mkdir()
+    differential = sorted(ROOT.glob("tests/test_lean_differential*.py"))
+    assert differential
+    proc = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-n", "0", f"--basetemp={tmp_path / 'differential'}",
+         *map(str, differential)], cwd=ROOT,
+        env=os.environ | {"TE_PRIMCHECK_CASES_DIR": str(recorded)},
+        capture_output=True, text=True, encoding="utf-8", timeout=3600)
+    assert proc.returncode == 0, failure(proc)
+    dumps = []
+    for exe in exes:
+        path = recorded / f"{exe['name']}.jsonl"
+        assert path.is_file(), f"no differential queries for {exe['name']}"
+        cases = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        cases = [case for case in cases if not case["answer"].startswith("error:")]
+        assert cases, f"no successful differential queries for {exe['name']}"
+        dumps.append(_export(tmp_path / exe["name"], [exe["root"], *modules], cases=cases))
     ops, covered = _coverage(dumps)
     missing = sorted(ops - covered)
     refusals = []
@@ -147,8 +177,11 @@ def test_every_executable_op_has_primcheck_coverage(tmp_path, coverage_build):
             if equation and equation["lhs"] in missing:
                 reason = _certificate_refusal(declaration, declarations, covered)
                 refusals.append(f"{declaration['name']}: {reason}")
-    assert not missing, ("Executable ops without a primcheck path or parametric composition:\n"
-                         + "\n".join(missing) + "\nCertificate refusals:\n" + "\n".join(sorted(set(refusals))))
+    runtime_refusals = [str(refusal) for dump in dumps for refusal in dump["observations"]["refusals"]
+                       if refusal["op"] in missing]
+    assert not missing, ("Executable ops without an observable primcheck witness or parametric composition:\n"
+                         + "\n".join(missing) + "\nReplay refusals:\n" + "\n".join(runtime_refusals)
+                         + "\nCertificate refusals:\n" + "\n".join(sorted(set(refusals))))
 
 
 @requires_lean
@@ -247,6 +280,76 @@ def test_erased_arguments_do_not_earn_executable_coverage(tmp_path, coverage_bui
 @requires_lean
 @pytest.mark.parametrize("source", [
     """
+def ignore (_ : Float → Float) : Parser (List Float) := pure []
+def run (_ : String) : Parser (List Float) := ignore (fun x => gainVjpX x 3)
+""",
+    """
+@[noinline] def discard (_ : Float) : Float := 5
+def run (_ : String) : Parser (List Float) := pure [discard (gainVjpX 2 3)]
+""",
+    """
+def run (op : String) : Parser (List Float) :=
+  pure [if op == "unqueried" then gainVjpX 2 3 else 5]
+""",
+    """
+def run (_ : String) : Parser (List Float) :=
+  let y := gainVjpX 2 3
+  pure [y - y]
+""",
+], ids=["uncalled-lambda", "discarded-result", "unqueried-branch", "cancelled-result"])
+def test_references_without_observable_execution_do_not_earn_coverage(tmp_path, coverage_build, source):
+    dump = _fixture_export(tmp_path, coverage_build, source)
+    assert OPS + "gainVjpX" in _declaration(dump, "run")["body"]
+    assert OPS + "gainVjpX" not in _coverage([dump])[1]
+    refusal = next(item for item in dump["observations"]["refusals"] if item["op"] == OPS + "gainVjpX")
+    assert refusal["reason"] == "no_observable_mutation"
+
+
+@requires_lean
+def test_invoked_lambda_has_an_observable_witness(tmp_path, coverage_build):
+    dump = _fixture_export(tmp_path, coverage_build, """
+def invoke (f : Float → Float) : Parser (List Float) := pure [f 2]
+def run (_ : String) : Parser (List Float) := invoke (fun x => gainVjpX x 3)
+""")
+    witness = next(item for item in dump["observations"]["witnesses"] if item["op"] == OPS + "gainVjpX")
+    assert witness["query"] == "probe"
+    assert witness["baseline"] != witness["mutated"]
+    assert OPS + "gainVjpX" in _coverage([dump])[1]
+    dump["observations"]["witnesses"] = []
+    assert OPS + "gainVjpX" not in _coverage([dump])[1]
+
+
+@requires_lean
+def test_uncalled_main_dispatch_is_refused(tmp_path, coverage_build):
+    _, modules = coverage_build
+    with pytest.raises(AssertionError, match="unsupported_primcheck_main"):
+        _export(tmp_path, modules, """
+open TensorEngine.Ops PrimCheck
+def run (_ : String) : Parser (List Float) := pure [gainVjpX 2 3]
+def ignore (_ : IO Unit) : IO Unit := pure ()
+def main : IO Unit := ignore (mainWith run)
+""")
+
+
+@requires_lean
+def test_polymorphic_decoy_theorem_cannot_certify_shipped_namesake(tmp_path, coverage_build):
+    dump = _fixture_export(tmp_path, coverage_build, """
+namespace Decoy
+def gainVjpX {α : Type} [Add α] (u v : α) : α := biasAdd u v
+theorem certificate {α : Type} [Add α] (u v : α) : gainVjpX u v = biasAdd u v := rfl
+end Decoy
+def run (_ : String) : Parser (List Float) := pure [biasAdd 2 3]
+""")
+    equation = _declaration(dump, "Decoy.certificate")["statement"]["equation"]
+    assert equation["lhs"] == "Decoy.gainVjpX"
+    assert equation["refusal"] == "unsupported_lhs_operation:Decoy.gainVjpX"
+    assert OPS + "biasAdd" in _coverage([dump])[1]
+    assert OPS + "gainVjpX" not in _coverage([dump])[1]
+
+
+@requires_lean
+@pytest.mark.parametrize("source", [
+    """
 namespace Decoy
 def gainVjpX (x y : Float) := x + y
 open TensorEngine.Ops
@@ -313,6 +416,26 @@ def run (_ : String) : Parser (List Float) := pure [gainMul 2 3]
     for name in ("renamed", "regrouped"):
         assert _declaration(dump, name)["statement"]["equation"]["refusal"] is None
     assert {OPS + name for name in ("gainVjpX", "scaleBy", "gainMul")} <= _coverage([dump])[1]
+
+
+@requires_lean
+@pytest.mark.parametrize("pointwise", [False, True], ids=["whole-function", "coordinate"])
+def test_function_valued_compositions_are_parametric(tmp_path, coverage_build, pointwise):
+    coordinate = "(i : Fin n)" if pointwise else ""
+    suffix = " i" if pointwise else ""
+    dump = _fixture_export(tmp_path, coverage_build, f"""
+theorem composition {{α : Type}} [Zero α] [Add α] {{n K : Nat}}
+    (dy : Fin n → Fin K → α) {coordinate} :
+    expandVjp dy{suffix} = biasVjpB (nsTranspose dy){suffix} := rfl
+def run (_ : String) : Parser (List Float) :=
+  let dy : Fin 2 → Fin 3 → Float := fun i j => Float.ofNat (i.val * 3 + j.val + 1)
+  pure (values (biasVjpB (nsTranspose dy)))
+""")
+    equation = _declaration(dump, "composition")["statement"]["equation"]
+    assert equation["refusal"] is None
+    assert set(equation["rhs"]) == {OPS + "biasVjpB", OPS + "nsTranspose"}
+    assert OPS + "expandVjp" not in {w["op"] for w in dump["observations"]["witnesses"]}
+    assert {OPS + name for name in ("expandVjp", "biasVjpB", "nsTranspose")} <= _coverage([dump])[1]
 
 
 @requires_lean

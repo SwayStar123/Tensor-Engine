@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import json
+import os
 import re
 import shutil
 import struct
@@ -85,6 +87,11 @@ def run_exe(exe: Path, lines: list[str], timeout: float = 300) -> list[str]:
     assert out.returncode == 0, out.stderr
     answers = out.stdout.splitlines()
     assert len(answers) == len(lines), (len(answers), len(lines), out.stdout[-2000:])
+    if directory := os.environ.get("TE_PRIMCHECK_CASES_DIR"):
+        path = Path(directory) / f"{exe.name.removesuffix('.exe')}.jsonl"
+        with path.open("a", encoding="utf-8") as recorded:
+            for query, answer in zip(lines, answers, strict=True):
+                recorded.write(json.dumps({"query": query, "answer": answer}) + "\n")
     return answers
 
 
