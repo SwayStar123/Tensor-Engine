@@ -789,7 +789,7 @@ def test_a_growing_memory_over_maps_of_the_scores_input_is_coherent(decay):
     from tensor_engine.provenance import correlated_operands
     graph = _sequence_graph(Mono.of(seq=1), False, decay)
     assert str(correlated_operands(graph)[0][0]).startswith(
-        "o: delta_rule reads q and W_v as independent at init, but both read 'W_x', 'x' at the same coordinates, "
+        "o: delta_rule reads q and W_v as independent at init, but both read 'x' at the same coordinates, "
         "averaged over a count growing along seq: read as a coherent (LLN) sum")
     assert derive_for(graph, ADAM).assumptions.coherent_averages == ("o",)
 
