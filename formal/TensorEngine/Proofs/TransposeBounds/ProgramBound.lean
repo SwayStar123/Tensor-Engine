@@ -27,8 +27,12 @@ theorem band_arith {m d u ε r Δ Pp V : ℝ} (hd : 0 < d) (hm : 0 ≤ m) (hr0 :
   obtain ⟨e1, e2⟩ := event_errors_le ρ x ε hρ0 hx0 hε hε1 hray
   have hsr : 0 ≤ √ρ := Real.sqrt_nonneg ρ
   have hsx : 0 ≤ √x := Real.sqrt_nonneg x
-  have hm' : m = d * ρ := by rw [hρ]; field_simp
-  have hu' : u = d * x := by rw [hx]; field_simp
+  have hm' : m = d * ρ := by
+    rw [hρ]
+    field_simp
+  have hu' : u = d * x := by
+    rw [hx]
+    field_simp
   have h1 : √(m * u) = d * (√ρ * √x) := by
     rw [hm', hu', show d * ρ * (d * x) = d ^ 2 * (ρ * x) by ring, Real.sqrt_mul (by positivity),
       Real.sqrt_sq hd.le, Real.sqrt_mul hρ0]
@@ -108,7 +112,9 @@ lemma projC_idem (i j : Fin N) : ∑ k, projC F q d i k * projC F q d k j = proj
   rw [projC_apply]
   have h0 : ∀ t ∈ F, ∑ k, q t k * projC F q d k j = 0 := fun t ht => by
     rw [← projC_q hon hs ht j]
-    exact sum_congr rfl fun k _ => by rw [projC_symm]; ring
+    exact sum_congr rfl fun k _ => by
+      rw [projC_symm]
+      ring
   rw [sum_congr rfl fun t ht => by rw [h0 t ht, mul_zero], sum_const_zero, sub_zero]
   split_ifs with h
   · rfl
@@ -177,7 +183,9 @@ lemma sum_fin_succ_filter {β : Type*} [AddCommMonoid β] {k : ℕ} (hk : k < K)
   simp only [mem_filter, mem_range, mem_image, mem_univ, true_and]
   constructor
   · rintro ⟨hs, hP⟩
-    exact ⟨⟨s, by omega⟩, ⟨hP, by simp; omega⟩, rfl⟩
+    refine ⟨⟨s, by omega⟩, ⟨hP, ?_⟩, rfl⟩
+    simp
+    omega
   · rintro ⟨t, ⟨hP, ht⟩, rfl⟩
     exact ⟨by omega, hP⟩
 
@@ -302,7 +310,9 @@ theorem band_resampled {w : Fin M} (hO : Ordered mat tr w K) {m d : ℕ} (hdN : 
     refine sum_eq_zero fun i _ => ?_
     calc ∑ j, P j i * z i * q t j = z i * ∑ j, P i j * q t j := by
           rw [mul_sum]
-          exact sum_congr rfl fun j _ => by rw [show P j i = P i j from projC_symm j i]; ring
+          exact sum_congr rfl fun j _ => by
+            rw [show P j i = P i j from projC_symm j i]
+            ring
       _ = 0 := by rw [projC_q hon hsF ht i, mul_zero]
   have hK2 : ∑ j, v j * p j = 0 := by
     simp only [p, mul_sum]
@@ -363,7 +373,9 @@ theorem band_resampled {w : Fin M} (hO : Ordered mat tr w K) {m d : ℕ} (hdN : 
     calc ∑ i, projC (∅ : Finset (Fin 0)) 0 m i j * E j (enum Fw l) * x i
         = E j (enum Fw l) * ∑ i, projC (∅ : Finset (Fin 0)) 0 m j i * x i := by
           rw [mul_sum]
-          exact sum_congr rfl fun i _ => by rw [projC_symm]; ring
+          exact sum_congr rfl fun i _ => by
+            rw [projC_symm]
+            ring
       _ = E j (enum Fw l) * x j := by
           rw [projC_apply]
           split_ifs with h

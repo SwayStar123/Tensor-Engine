@@ -47,7 +47,9 @@ private lemma log_le_half_sub_inv {z : ℝ} (hz : 1 ≤ z) : Real.log z ≤ (z -
   let g : ℝ → ℝ := fun z => (z - z⁻¹) / 2 - Real.log z
   have hd : ∀ x ∈ Set.Ici (1 : ℝ), HasDerivAt g (((1 + (x ^ 2)⁻¹) / 2) - x⁻¹) x := by
     intro x hx
-    have hx0 : x ≠ 0 := by have := Set.mem_Ici.1 hx; positivity
+    have hx0 : x ≠ 0 := by
+      have := Set.mem_Ici.1 hx
+      positivity
     have := (((hasDerivAt_id x).sub (hasDerivAt_inv hx0)).div_const 2).sub (Real.hasDerivAt_log hx0)
     convert this using 1
     · funext z
@@ -59,7 +61,9 @@ private lemma log_le_half_sub_inv {z : ℝ} (hz : 1 ≤ z) : Real.log z ≤ (z -
     rw [(hd x (interior_subset hx)).deriv]
     have hx1 : 1 < x := by simpa using hx
     have : 0 < x := by linarith
-    have : ((1 + (x ^ 2)⁻¹) / 2) - x⁻¹ = (1 - x⁻¹) ^ 2 / 2 := by field_simp; ring
+    have : ((1 + (x ^ 2)⁻¹) / 2) - x⁻¹ = (1 - x⁻¹) ^ 2 / 2 := by
+      field_simp
+      ring
     rw [this]
     positivity
   have := hmono (Set.mem_Ici.2 le_rfl) (Set.mem_Ici.2 hz) hz
@@ -70,7 +74,9 @@ private lemma sub_sq_le_log_one_add {y : ℝ} (hy : 0 ≤ y) : y - y ^ 2 / 2 ≤
   let g : ℝ → ℝ := fun y => Real.log (1 + y) - y + y ^ 2 / 2
   have hd : ∀ x ∈ Set.Ici (0 : ℝ), HasDerivAt g ((1 + x)⁻¹ - 1 + x) x := by
     intro x hx
-    have hx0 : 1 + x ≠ 0 := by have := Set.mem_Ici.1 hx; positivity
+    have hx0 : 1 + x ≠ 0 := by
+      have := Set.mem_Ici.1 hx
+      positivity
     have h1 : HasDerivAt (fun y : ℝ => 1 + y) 1 x := (hasDerivAt_id x).const_add 1
     have := (((h1.log hx0).sub (hasDerivAt_id x)).add ((hasDerivAt_pow 2 x).div_const 2))
     convert this using 1
@@ -82,7 +88,9 @@ private lemma sub_sq_le_log_one_add {y : ℝ} (hy : 0 ≤ y) : y - y ^ 2 / 2 ≤
       (fun x hx => (hd x (interior_subset hx)).differentiableAt.differentiableWithinAt) fun x hx => ?_
     rw [(hd x (interior_subset hx)).deriv]
     have hx1 : 0 < x := by simpa using hx
-    have : (1 + x)⁻¹ - 1 + x = x ^ 2 / (1 + x) := by field_simp; ring
+    have : (1 + x)⁻¹ - 1 + x = x ^ 2 / (1 + x) := by
+      field_simp
+      ring
     rw [this]
     positivity
   have := hmono (Set.mem_Ici.2 le_rfl) (Set.mem_Ici.2 hy) hy
@@ -129,7 +137,9 @@ private lemma upper_exponent {c w : ℝ} (hc : 0 < c) (hw : 0 ≤ w) :
     -(w / (c + 2 * w)) * (c ^ 2 + 2 * (c * w) + 2 * w ^ 2)
       + -(c ^ 2 / 2) * Real.log (c / (c + 2 * w)) ≤ -w ^ 2 := by
   have hcw : 0 < c + 2 * w := by linarith
-  have hz : 1 ≤ (c + 2 * w) / c := by rw [le_div_iff₀ hc]; linarith
+  have hz : 1 ≤ (c + 2 * w) / c := by
+    rw [le_div_iff₀ hc]
+    linarith
   have hl := log_le_half_sub_inv hz
   have e : Real.log (c / (c + 2 * w)) = -Real.log ((c + 2 * w) / c) := by
     rw [← Real.log_inv, inv_div]
@@ -180,8 +190,12 @@ theorem chi_sq_upper (D : ℕ) {u : ℝ} (hu : 0 ≤ u) :
   have hw2 : w ^ 2 = u := Real.sq_sqrt hu
   have hcw : 0 < c + 2 * w := by linarith
   have ht0 : 0 ≤ w / (c + 2 * w) := by positivity
-  have ht : w / (c + 2 * w) < 1 / 2 := by rw [div_lt_iff₀ hcw]; linarith
-  have h1t : 1 - 2 * (w / (c + 2 * w)) = c / (c + 2 * w) := by field_simp; ring
+  have ht : w / (c + 2 * w) < 1 / 2 := by
+    rw [div_lt_iff₀ hcw]
+    linarith
+  have h1t : 1 - 2 * (w / (c + 2 * w)) = c / (c + 2 * w) := by
+    field_simp
+    ring
   obtain ⟨hint, hcgf⟩ := chi_cgf (D := D) ht
   have hch := measure_ge_le_exp_cgf (μ := chiLaw D) (X := fun z : Fin D → ℝ => ∑ i, z i ^ 2)
     ((D : ℝ) + 2 * √(D * u) + 2 * u) ht0 hint

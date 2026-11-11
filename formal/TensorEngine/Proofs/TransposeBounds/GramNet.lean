@@ -97,7 +97,9 @@ theorem quad_le_of_net (hM : ∀ i j, Mq i j = Mq j i) {τ : ℝ}
       have h2 := hle _ h1
       rw [bil_smul_left, bil_smul_right Mq hM, ← mul_assoc, abs_mul, abs_of_nonneg (by positivity)] at h2
       have h3 : |bil Mq v v| = ((√s)⁻¹ * (√s)⁻¹ * |bil Mq v v|) * s := by
-        have : (√s)⁻¹ * (√s)⁻¹ * s = 1 := by rw [← sq]; exact hk
+        have : (√s)⁻¹ * (√s)⁻¹ * s = 1 := by
+          rw [← sq]
+          exact hk
         linear_combination (-|bil Mq v v|) * this
       rw [h3]
       exact mul_le_mul_of_nonneg_right h2 hpos.le
@@ -136,8 +138,12 @@ theorem quad_le_of_net (hM : ∀ i j, Mq i j = Mq j i) {τ : ℝ}
     have h1 := hdiff (√8 • (c - a)) ((√8)⁻¹ • (c + a))
     have h2 := sq_add_sub (√8 • (c - a)) ((√8)⁻¹ • (c + a))
     rw [hS, hS] at h2
-    have h8 : √8 ^ 2 = 8 := by rw [sq]; exact ht2
-    have h8' : ((√8)⁻¹) ^ 2 = 1 / 8 := by rw [inv_pow, h8]; simp
+    have h8 : √8 ^ 2 = 8 := by
+      rw [sq]
+      exact ht2
+    have h8' : ((√8)⁻¹) ^ 2 = 1 / 8 := by
+      rw [inv_pow, h8]
+      simp
     rw [h8, h8'] at h2
     have h3 : |bil Mq c c - bil Mq a a| ≤ σ / 2 := by
       rw [hxy, hb]
@@ -147,7 +153,9 @@ theorem quad_le_of_net (hM : ∀ i j, Mq i j = Mq j i) {τ : ℝ}
       simpa using abs_add_le (bil Mq a a) (bil Mq c c - bil Mq a a)
     linarith
   have hσle : σ ≤ τ + σ / 2 :=
-    csSup_le ⟨0, 0, by simp, by simp [bil]⟩ (by rintro s ⟨c, hc, rfl⟩; exact hstep c hc)
+    csSup_le ⟨0, 0, by simp, by simp [bil]⟩ (by
+      rintro s ⟨c, hc, rfl⟩
+      exact hstep c hc)
   intro c
   have := hhom c
   have h0 : 0 ≤ ∑ l, c l ^ 2 := sum_nonneg fun l _ => sq_nonneg _
@@ -264,7 +272,9 @@ private lemma gram_tail_aux {P : Fin d → Fin d → ℝ} {D τ₀ δ : ℝ} (h�
   have hN'cov : ∀ c : Fin r → ℝ, ∑ l, c l ^ 2 ≤ 1 → ∃ a ∈ N', ∑ l, (c l - a l) ^ 2 ≤ (1 / 4) ^ 2 := by
     intro c hc
     obtain ⟨y, hy, hxy⟩ := hcov (WithLp.toLp 2 c) (by
-      have : ‖WithLp.toLp 2 c‖ ^ 2 ≤ 1 := by rw [hnorm]; simpa using hc
+      have : ‖WithLp.toLp 2 c‖ ^ 2 ≤ 1 := by
+        rw [hnorm]
+        simpa using hc
       nlinarith [norm_nonneg (WithLp.toLp 2 c)])
     refine ⟨y.ofLp, Finset.mem_image_of_mem _ hy, ?_⟩
     have h := hnorm (WithLp.toLp 2 c - y)

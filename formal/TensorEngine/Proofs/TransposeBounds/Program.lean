@@ -188,7 +188,9 @@ theorem transpose_sandwich_program (hX : Meas X) (Wc : Finset (Fin M)) (m d : Fi
     exact hnot (band_resampled mat tr X (hO w hw) (hd w hw).2 hd0 (hpF w hw) (hpB w hw)
       ((Nat.cast_le.2 (hcap w hw).1).trans hu) hε hε1 (hray w hw) E hc.1 hc.2 hk hmk htk)
   have h9 : ∀ r ≤ cap, ENNReal.ofReal (2 * 9 ^ r * Real.exp (-u)) ≤ ENNReal.ofReal (2 * 9 ^ cap * Real.exp (-u)) :=
-    fun r hr => ENNReal.ofReal_le_ofReal (by gcongr; norm_num)
+    fun r hr => ENNReal.ofReal_le_ofReal (by
+      gcongr
+      norm_num)
   have hb1 : ∀ w ∈ Wc, Limits.weightLaw N K (bad1 w) ≤ ENNReal.ofReal (2 * 9 ^ cap * Real.exp (-u)) := by
     intro w hw
     refine (table_tail (fun _ => projC (∅ : Finset (Fin 0)) 0 (m w)) measurable_const ∅ (fun _ _ _ => rfl)
@@ -255,8 +257,10 @@ noncomputable def wcol {n a : ℕ} (G : Fin n → Fin a → ℝ) (b : ℕ) : Fin
 lemma meas_wcol (n a b : ℕ) : Measurable fun G : Fin n → Fin a → ℝ => wcol G b := by
   unfold wcol
   by_cases h : b < a
-  · simp only [h, dite_true]; fun_prop
-  · simp only [h, dite_false]; exact measurable_const
+  · simp only [h, dite_true]
+    fun_prop
+  · simp only [h, dite_false]
+    exact measurable_const
 
 noncomputable def wipn {n : ℕ} (x y : Fin n → ℝ) : ℝ := (∑ i, x i * y i) / n
 
@@ -323,15 +327,21 @@ theorem program_witness :
         · omega
       have hi' : ¬ ((i : ℕ) < 1024) := not_lt.2 hi
       rcases h45 with rfl | rfl <;> simp [xin, witX, hi'])
-    2 (fun w hw => by rw [Finset.mem_singleton.1 hw]; decide) (u := 7) (ε := 1 / 10) (δ := 1 / 2)
+    2 (fun w hw => by
+      rw [Finset.mem_singleton.1 hw]
+      decide) (u := 7) (ε := 1 / 10) (δ := 1 / 2)
     (by norm_num) (by norm_num) (by norm_num) ?_ ?_
   · exact h
   · have : (324 : ℝ) / 1000 ≤ 1 / 2 := by norm_num
     have he : (1000 : ℝ) ≤ Real.exp 7 := by
       have h1 := Real.exp_one_gt_d9
-      have h4 : Real.exp 7 = Real.exp 1 ^ 7 := by rw [← Real.exp_nat_mul]; norm_num
+      have h4 : Real.exp 7 = Real.exp 1 ^ 7 := by
+        rw [← Real.exp_nat_mul]
+        norm_num
       have h27 : (2.7 : ℝ) ^ 7 ≤ Real.exp 1 ^ 7 := pow_le_pow_left₀ (by norm_num) (by linarith) 7
-      rw [h4]; norm_num at h27; linarith
+      rw [h4]
+      norm_num at h27
+      linarith
     rw [Real.exp_neg, card_singleton]
     rw [← div_eq_mul_inv, div_le_iff₀ (Real.exp_pos 7)]
     nlinarith
