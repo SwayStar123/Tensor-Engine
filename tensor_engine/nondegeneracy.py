@@ -195,10 +195,10 @@ def _capture(run) -> tuple[list[sc.LexSolve], dict[int, tuple]]:
         return phase(op, str(ctx.channel), ctx, lambda: delta(op, xs, dxs, p, ctx),
                      lambda: _call(op, "delta", xs, dxs, p, ctx))
 
-    def rec_le(self, expr, bound, why):
+    def rec_le(self, expr, bound, why, rows=None):
         if rec.building:
             rec.row_ops.append((rec.op, rec.phase, self))
-        return le(self, expr, bound, why)
+        return le(self, expr, bound, why, rows)
 
     def rec_build(*args, **kwargs):
         rec.reset()
