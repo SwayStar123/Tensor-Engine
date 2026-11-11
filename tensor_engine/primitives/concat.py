@@ -9,6 +9,7 @@ import numpy as np
 from .. import lineage, provenance, rulelang
 from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale
 from ..capture import join_scaled, leading_indices
+from ..errors import LimitRefusal
 from ..exponents import leading
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
@@ -305,7 +306,7 @@ class Concat(Gather, Primitive):
         """The parts placed side by side along the positions (or the keys of a pairwise tensor), a linear sum of the
         parts' series; their key masks are concatenated too (a part without a mask is fully visible)."""
         if op.attrs.get("along") != "positions":
-            raise NotImplementedError(f"concat {op.output.name} along features is not executed")
+            raise LimitRefusal(f"concat {op.output.name} along features is not executed")
         import torch
         pairwise = len(xs[0].shape) == 3 + len(op.output.dims)
         dim = 2 if pairwise else 1

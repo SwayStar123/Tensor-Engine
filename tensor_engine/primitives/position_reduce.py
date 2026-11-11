@@ -6,6 +6,7 @@ from typing import Literal, get_args
 
 from ..assumptions import Stated
 from ..capture import averaged
+from ..errors import LimitRefusal
 from ..exponents import Mono, ONE
 from ..graph import count_value
 from ..lipschitz import OpBound, const, no_rule
@@ -203,7 +204,7 @@ class PositionReduce(Primitive):
         return model.tape.scale(model.linear_map(op, xs[0], model.fn(op), name), model.factor(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
-        raise NotImplementedError(
+        raise LimitRefusal(
             f"{op.output.name}: position_reduce fluctuation requires position covariance statistics"
         )
 

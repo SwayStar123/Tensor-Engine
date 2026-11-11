@@ -61,6 +61,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
 from .. import lineage, provenance, rules
+from ..errors import LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
@@ -1008,7 +1009,7 @@ class Primitive:
     # ----- the infinite-width limit (`tp.program.LimitModel`) ----------------------------------------------------
     def limit(self, op: Op, model, xs: list, layer: int, name: str):
         """The output's tape node from the inputs' (which series operation the op is)."""
-        raise NotImplementedError(f"limit of op kind {self.kind!r}")
+        raise LimitRefusal(f"limit of op kind {self.kind!r}")
 
     limit_masked: bool = False              # its `limit` reads the key mask of its inputs (`tp.tape.Node.mask`)
 

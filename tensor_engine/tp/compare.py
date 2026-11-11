@@ -27,6 +27,7 @@ import numpy
 from ..assumptions import EXACT_CANCELLATION, NORM_EPS_DOMINANCE, Structure
 from ..calculus import RANK_ONE_GRADIENT, counted_rank
 from ..copies import deviation_dependencies, flows, stream_updates
+from ..errors import LimitRefusal
 from ..exponents import mono_max
 from ..onset import (TRAINED_ALIGNMENT, Orders, common_parts, forward_sweep, init_forward, orders, zero_at_init,
                      zero_init_params)
@@ -585,8 +586,8 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
     check_robust(robust)
     mismatched = rank_regime_mismatches(derivation, ratios)
     if mismatched:
-        raise NotImplementedError("rank regime mismatch: " + "; ".join(f"{name}: {why}"
-                                                                      for name, why in mismatched.items()))
+        raise LimitRefusal("rank regime mismatch: " + "; ".join(f"{name}: {why}"
+                           for name, why in mismatched.items()))
     limit = (graph, derivation, rules, optimizer, base, base_depth, ratios)
     data = {"tokens": tokens, "targets": targets, "steps": steps, "inputs": inputs, "noise": noise}
     model, trace, rows = limit_rows(*limit, **data, **limit_kwargs)

@@ -46,6 +46,7 @@ DIRECTIONAL_JVP_DEGREE = 12  # Nested directional JVPs cost exponentially many e
 
 # ----- parity (shared with the symbolic bookkeeping) ---------------------------------------------
 
+from ..errors import LimitRefusal  # noqa: E402
 from ..provenance import Parity, odd_product, par_even, par_generic, par_merge, par_mul  # noqa: E402,F401
 from ..bitmask import Registry  # noqa: E402
 
@@ -567,7 +568,7 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
     out.add_term(out_e, fn(*arrays), parity({}), base_origin, dependencies=base_dependencies)
     if all_orders and corrections and max_degree > ENUMERATED_DEGREE:
         if max_degree > DIRECTIONAL_JVP_DEGREE:
-            raise NotImplementedError(
+            raise LimitRefusal(
                 f"{operation}: exact Taylor degree {max_degree} for window {window} and gap {gap} exceeds "
                 f"the directional-JVP budget degree {DIRECTIONAL_JVP_DEGREE} with {len(corrections)} corrections "
                 f"(cost is exponential in the degree)"

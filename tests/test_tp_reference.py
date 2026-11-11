@@ -20,7 +20,8 @@ from tensor_engine.tp import BASE_EPS
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, InvalidState, evaluate
 from tensor_engine.tp.compare import (STEP_QUANTITIES, ParticleNoise, Row, _first_steps, _nondegeneracy,
                                       _past_crossovers, compare, rank_regime_mismatches, scalar_exp, verdicts)
-from tensor_engine.tp.reference import DERIVABLE, UNSUPPORTED, UNSUPPORTED_OR_ERROR, has_limit_rule, limit_data
+from tensor_engine.errors import CertificateValidationError, LimitRefusal
+from tensor_engine.tp.reference import DERIVABLE, UNSUPPORTED, has_limit_rule, limit_data
 from tests.tp_models import diluted_tied_head
 
 CHEAP = {"steps": 1, "robust": 0, "virtual": 32, "sample": 128}
@@ -251,16 +252,16 @@ def test_a_refused_unaligned_recurrence_leaves_every_fixed_point_order_on_the_al
     assert zero and not any(ahead.rests_on_alignment("delta", n) for n in zero)
 
 
-def test_an_unsettled_derivation_is_the_engines_refusal_not_a_crash():
-    """`parameterize` refuses an unsettled derivation (`Derivation.unsettled`) with a DerivationError: the reference
-    reports it as a run refusal (UNSUPPORTED_OR_ERROR, naming why), as it does a ValueError."""
+def test_an_unsettled_derivation_is_a_refusal_not_a_crash():
+    """`parameterize` refuses an unsettled derivation (`Derivation.unsettled`): the reference reports it as a run
+    refusal, naming why."""
     from tensor_engine import limit_reference
 
     d = derive_for(mlp(), SGD)
     result = limit_reference(replace(d, unsettled=("streams stopped",)), {"in": 8, "hidden": 8, "out": 8}, lr=0.1,
                              steps=1, robust=0, virtual=8, sample=16)
     (refusal,) = result.out_of_reach
-    assert not result.rows and refusal.kind == "DerivationError" and refusal.triage == UNSUPPORTED_OR_ERROR
+    assert not result.rows and refusal.kind == "unsettled" and refusal.triage == UNSUPPORTED
     assert "streams stopped" in refusal.reason
 
 
@@ -494,17 +495,43 @@ def test_saturation_is_a_real_row(monkeypatch):
     assert [(r.name, r.kind) for r in rows if r.quantity == "limit" and r.kind != "agree"] == [("saturation", "real")]
 
 
-@pytest.mark.parametrize("error, triage", [(NotImplementedError("declared gap"), UNSUPPORTED),
-                                           (ValueError("bad"), UNSUPPORTED_OR_ERROR)])
-def test_refusals_are_out_of_reach_with_their_triage(monkeypatch, error, triage):
+def test_a_deliberate_refusal_is_out_of_reach(monkeypatch):
+    error = LimitRefusal("declared gap")
     monkeypatch.setattr("tensor_engine.tp.reference.compare", lambda *_, **__: (_ for _ in ()).throw(error))
     build, base, base_depth = GRAPHS["mlp"]
     result = run(derive_for(build(), SGD), base, base_depth=base_depth)
     (gap,) = result.out_of_reach
     assert not result.applicable and result.rows == []
     assert (gap.name, gap.category, gap.kind, gap.reason, gap.triage) == (
-        "run", "run refusal", type(error).__name__, str(error), triage)
+        "run", "run refusal", "LimitRefusal", "declared gap", UNSUPPORTED)
     assert gap.where.startswith("test_tp_reference.py:")
+
+
+@pytest.mark.parametrize("error", [ValueError("bad"), NotImplementedError("unfinished"), KeyError("k")],
+                         ids=lambda e: type(e).__name__)
+def test_a_bug_in_the_limit_propagates_instead_of_a_refusal(monkeypatch, error):
+    monkeypatch.setattr("tensor_engine.tp.reference.compare", lambda *_, **__: (_ for _ in ()).throw(error))
+    build, base, base_depth = GRAPHS["mlp"]
+    with pytest.raises(type(error)):
+        run(derive_for(build(), SGD), base, base_depth=base_depth)
+
+
+def test_an_engine_derivation_error_from_parameterize_propagates(monkeypatch):
+    def broken(*_, **__):
+        raise CertificateValidationError("certificate failed")
+    monkeypatch.setattr("tensor_engine.tp.reference.parameterize", broken)
+    build, base, base_depth = GRAPHS["mlp"]
+    with pytest.raises(CertificateValidationError):
+        run(derive_for(build(), SGD), base, base_depth=base_depth)
+
+
+def test_real_of_a_refused_reference_raises(monkeypatch):
+    monkeypatch.setattr("tensor_engine.tp.reference.compare",
+                        lambda *_, **__: (_ for _ in ()).throw(LimitRefusal("declared gap")))
+    build, base, base_depth = GRAPHS["mlp"]
+    result = run(derive_for(build(), SGD), base, base_depth=base_depth)
+    with pytest.raises(ValueError, match="declared gap"):
+        result.real
 
 
 def test_other_runtime_errors_propagate(monkeypatch):
@@ -528,7 +555,9 @@ def test_planted_init_fault_is_a_tp_larger_row():
     build, base, base_depth = GRAPHS["mlp"]
     graph = build()
     d, rules, planted = _planted(graph)
-    assert run(d, base, base_depth=base_depth, rules=rules, steps=1).real == []
+    clean = run(d, base, base_depth=base_depth, rules=rules, steps=1)
+    assert clean.applicable, clean.out_of_reach
+    assert clean.real == []
     caught = run(d, base, base_depth=base_depth, rules=planted, steps=1)
     layer_output = next(op.output.name for op in graph.ops if op.param is not None and op.param.name == "W_h1")
     assert any(r.verdict.startswith("TP LARGER") and r.name == layer_output for r in caught.real)
@@ -557,7 +586,7 @@ def test_a_rope_with_a_module_buffer_is_refused_naming_the_buffer():
     h = g.rope(g.linear(g.input("x", d_in), n, "W_in"), "rotated", over=n, buffer="inv_freq")
     g.loss(g.linear(h, d_out, "W_out"))
     refusal = _refusal(derive_for(g, ADAM), {"in": 8, "hidden": 16, "out": 8})
-    assert (refusal.kind, refusal.triage) == ("NotImplementedError", UNSUPPORTED)
+    assert (refusal.kind, refusal.triage) == ("LimitRefusal", UNSUPPORTED)
     assert "inv_freq" in refusal.reason
 
 
@@ -651,7 +680,9 @@ def test_a_change_built_through_a_fixed_size_tensor_is_independent_of_the_weight
     d = derive_for(copy_sum(trainable=False), optimizer)
     assert d.assumptions.propagation.share("W_out") is None
     assert derive_for(copy_sum(), optimizer).assumptions.propagation.share("W_out") is not None
-    assert run(d, {dim: 16 for dim in d.graph.dims}, **{**CHEAP, "steps": 2}).real == []
+    result = run(d, {dim: 16 for dim in d.graph.dims}, **{**CHEAP, "steps": 2})
+    assert result.applicable, result.out_of_reach
+    assert result.real == []
 
 
 @pytest.mark.parametrize("desiderata", [None, ()], ids=["default", "stability"])

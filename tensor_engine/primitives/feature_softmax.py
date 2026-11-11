@@ -19,6 +19,7 @@ import numpy as np
 
 from .. import provenance, rulelang
 from ..assumptions import Stated
+from ..errors import LimitRefusal
 from ..exponents import Mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
@@ -191,7 +192,7 @@ class FeatureSoftmax(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         if "groups" in op.attrs:
-            raise NotImplementedError(f"{name}: grouped softmax TP requires position covariance statistics")
+            raise LimitRefusal(f"{name}: grouped softmax TP requires position covariance statistics")
         return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)       # a fixed number of entries
 
     # ----- validation ----------------------------------------------------------------------------------------------

@@ -50,6 +50,7 @@ from .. import roles
 from .. import torch_ops as ops
 from ..assumptions import NORM_EPS_DOMINANCE, Stated
 from ..calculus import Transform, with_settings
+from ..errors import LimitRefusal
 from ..exponents import Envelope
 from ..graph import Dim, Graph, Op, Tensor
 from ..param_geometry import param_geometry
@@ -79,7 +80,7 @@ def to_scalar(m, ratios: dict) -> Scalar:
     """A rule (Mono or Envelope) at width ratio r as c * r^e, other axes at their ratios. An envelope
     keeps the term that dominates as r -> infinity."""
     if isinstance(m, Undetermined):
-        raise ValueError(f"coefficient is undetermined: {m.reason}")
+        raise LimitRefusal(f"coefficient is undetermined: {m.reason}")
     at = AxisRatios({**ratios, "width": 1.0})
     groups = m.groups if isinstance(m, Envelope) else ((m,),)
     e, c = max(min((t.get("width"), t.value(at)) for t in g) for g in groups)
@@ -92,7 +93,7 @@ def transform_of(optimizer, param, geometry, momentum: float | None = None) -> T
     have an update rule in the limit (`Transform.limit_rule`)."""
     manifold = optimizer.manifold_for(param, geometry)
     if manifold is not None:
-        raise NotImplementedError(
+        raise LimitRefusal(
             f"limit of {optimizer.name}: parameter {param.name!r} uses the unsupported "
             f"{manifold.description}")
     transform = with_settings(optimizer.transform_for(param, geometry), momentum=momentum)
@@ -265,8 +266,8 @@ class LimitModel:
                  seed: int = 0, dtype=torch.float64, fluctuations: bool = True, training: bool = True,
                  test_updates: bool = False):
         if any(p.ball is not None for p in graph.params.values()):
-            raise NotImplementedError("a parameter with a norm ball: the limit does not execute the forward-time "
-                                      "renormalisation")
+            raise LimitRefusal("a parameter with a norm ball: the limit does not execute the forward-time "
+                               "renormalisation")
         graph, base = split(graph, base)        # one dim per index space: the layout reads dims by name
         self.graph, self.rules, self.optimizer = graph, rules, optimizer
         self.layout = Layout(graph, base, virtual)
@@ -425,7 +426,7 @@ class LimitModel:
             if t.producer is not None:
                 continue
             if any(self.layout.grows(d) for d in t.dims):
-                raise NotImplementedError(f"input {t.name!r} has a width-growing dim")
+                raise LimitRefusal(f"input {t.name!r} has a width-growing dim")
             if t.name in given:
                 x = given[t.name]
             else:
@@ -477,7 +478,7 @@ class LimitModel:
         if parameter_map is None:
             return value
         if self.is_grown(value):
-            raise NotImplementedError(f"parameter map on grown parameter {op.param.name!r}")
+            raise LimitRefusal(f"parameter map on grown parameter {op.param.name!r}")
         fn = parameter_map.apply
         degree, odd = symmetry(fn, value.shape, self.dtype)
         return self.tape.smooth(fn, [value], [degree], self._mapped_axes(op, value.axes), odd=odd,
@@ -490,7 +491,7 @@ class LimitModel:
         if not parameter_map.storage_shape:
             return stored
         if None in parameter_map.axes:
-            raise NotImplementedError(f"parameter map of {op.param.name!r} merges storage axes")
+            raise LimitRefusal(f"parameter map of {op.param.name!r} merges storage axes")
         return tuple(stored[axis] for axis in parameter_map.axes)
 
     def _param_key(self, op: Op, layer: int) -> str:
@@ -536,7 +537,7 @@ class LimitModel:
         """A fixed map's output axes (default its output's traced layout), after checking its traced input."""
         self.validate_axes(x, op.inputs[0], op, name)
         if axes is None and op.inputs[0].physical_layout is not None and op.output.physical_layout is None:
-            raise ValueError(f"{op.kind} {name}: TP physical layout for output {op.output.name!r} is unverified")
+            raise LimitRefusal(f"{op.kind} {name}: TP physical layout for output {op.output.name!r} is unverified")
         return self.act_axes(op.output) if axes is None else axes
 
     def fixed_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (),
@@ -566,7 +567,7 @@ class LimitModel:
     def _run(self, op: Op, values: dict, layer: int, block: str | None) -> None:
         primitive = of(op)
         if not primitive.executed:
-            raise NotImplementedError(f"op kind {op.kind!r} is not executed (its primitive has no `run`)")
+            raise LimitRefusal(f"op kind {op.kind!r} is not executed (its primitive has no `run`)")
         xs = [values[self._key(t, layer, block)] for t in op.inputs]
         for tensor, node in zip(op.inputs, xs):
             if tensor.physical_layout is not None:
@@ -575,11 +576,11 @@ class LimitModel:
                                    and node.axes != ("B", "P", *tensor.dims)
                                    for tensor, node in zip(op.inputs, xs))
         if carries_noncanonical and op.output.physical_layout is None and not primitive.tp_layout_transform:
-            raise ValueError(f"{op.kind} {op.output.name}@{layer}: TP physical layout for output "
-                             f"{op.output.name!r} is unverified")
+            raise LimitRefusal(f"{op.kind} {op.output.name}@{layer}: TP physical layout for output "
+                               f"{op.output.name!r} is unverified")
         if not primitive.limit_masked and any(x.mask is not None for x in xs):
-            raise NotImplementedError(f"{op.kind} {op.output.name}: an input is key-masked (-inf entries) and the "
-                                      "op's limit does not read the mask")
+            raise LimitRefusal(f"{op.kind} {op.output.name}: an input is key-masked (-inf entries) and the "
+                               "op's limit does not read the mask")
         try:
             out = primitive.limit(op, self, xs, layer, f"{op.output.name}@{layer}")
         except Saturated as e:
@@ -641,7 +642,7 @@ class LimitModel:
                     for _, pb, _ in tb.parts():
                         _, shift, clt = self.layout.sum_of(par_mul(pa, pb), summed)
                         if clt and shift != independent:
-                            raise NotImplementedError(
+                            raise LimitRefusal(
                                 f"an init fluctuation coherent along some of the summed dims {sorted(map(str, summed))}:"
                                 " its RMS is not the independent-coordinates estimate")
                 e = ea + eb + independent
@@ -739,7 +740,7 @@ class LimitModel:
                 grad = self._objective_seed(node, base) / (batch * positions)
             else:
                 if len(t.dims) != 1 or t.dims[0] not in node.axes:
-                    raise NotImplementedError(f"cross-entropy over {t.name!r} requires one traced class axis")
+                    raise LimitRefusal(f"cross-entropy over {t.name!r} requires one traced class axis")
                 class_axis = node.axes.index(t.dims[0])
                 logits = base.movedim(class_axis, -1)
                 expected = logits.shape[:-1]
@@ -768,7 +769,7 @@ class LimitModel:
                 grad = grad.movedim(-1, class_axis)
             seeds.append((node, Series.of(grad, 0, par_generic(par))))
         if len(counts) > 1:
-            raise NotImplementedError(f"a mean loss over loss inputs of different position counts {sorted(counts)}")
+            raise LimitRefusal(f"a mean loss over loss inputs of different position counts {sorted(counts)}")
         self.tape.backward(seeds)
 
     @staticmethod

@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 
 from .. import rulelang
+from ..errors import LimitRefusal
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import const, factor, scaled
@@ -158,12 +159,12 @@ class Scale(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         if "table_value" in op.attrs:
-            raise NotImplementedError(f"scale {op.output.name}: fixed table statistics are not implemented")
+            raise LimitRefusal(f"scale {op.output.name}: fixed table statistics are not implemented")
         return model.tape.scale(xs[0], model.factor(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         if "table_value" in op.attrs:
-            raise NotImplementedError(f"scale {op.output.name}: fixed table statistics are not implemented")
+            raise LimitRefusal(f"scale {op.output.name}: fixed table statistics are not implemented")
         f = model.factor(op)
         return exponent + f.exp, coef * abs(f.coef)
 
