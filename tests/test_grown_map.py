@@ -16,8 +16,9 @@ from tensor_engine.assumptions import (DECAYED_UPDATE_OPERATOR, FRACTIONAL_UPDAT
                                        INDEPENDENT_UPDATE_OPERATOR, RETRACTED_UPDATE_OPERATOR, SIGN_UPDATE_OPERATOR,
                                        ExactRank, Structure)
 from tensor_engine.calculus import (CAPPED_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM, FULL_RANK_GRADIENT, RANK_READING,
-                                   Assignment, Chain, Elementwise, Grafted, Kronecker, Orthogonal, Sphere, read_rank,
-                                   with_rank_premise)
+                                   Assignment, Chain, Elementwise, Grafted, Kronecker, Orthogonal, Rotated, Sphere,
+                                   read_rank, with_rank_premise)
+from tensor_engine.dual import Dual
 from tensor_engine.claims import GROWN_STEP_CERTIFICATE
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import DENSE
@@ -26,7 +27,7 @@ from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.relative import Relative
 from tensor_engine.update_norms import ADAMUON, NORMUON, Clipped, PostSecondMoment, UnitRMS
-from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer, update_config
+from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer, _onto, update_config
 
 EPS = sys.float_info.epsilon
 DOUBLE = dict(dtype=torch.float64)
@@ -278,6 +279,60 @@ def test_an_ordinary_muon_operator_reading_keeps_its_spectrum_conditions():
         assert FULL_RANK_GRADIENT not in reading
         assert set(reading) <= set(d.stated) & set(d.param_stated[name])
     assert not [i for i in d.issues if "outgrows its tested gain" in i]
+
+
+def test_operator_accounting_keeps_joint_spectrum_readings_separate_from_failures():
+    """Muon is conditional on both spectrum premises; a bare independent contraction has a separate failed reading.
+    Retraction and decay are additional obligations, never a partition of the transform classifications."""
+    from tools.grown_operator_accounting import account
+
+    independent = Assumptions(update_alignment=Structure.INDEPENDENT)
+    sphere = Sphere(SGD, step="raw")
+    report = account((("aligned", derive_for(_branch(), SGD), SGD),
+                      ("muon", derive_for(_branch(), MUON), MUON),
+                      ("sphere", derive_for(_branch(), sphere), sphere),
+                      ("independent", derive(_contraction_branch(), independent), SGD)))
+    spectrum = sorted(("orthogonal_flat_spectrum", "orthogonal saturated Newton-Schulz branch"))
+    assert report["joint_readings"] == sorted([
+        dict(premises=[INDEPENDENT_UPDATE_OPERATOR.name], uses=1), dict(premises=spectrum, uses=2)],
+        key=lambda row: row["premises"])
+    assert report["counts"] == dict(cases=4, uses=8, derived=4, conditional=3, failed=1, bounded_retractions=0)
+    assert report["premise_uses"] == {INDEPENDENT_UPDATE_OPERATOR.name: 1, **dict.fromkeys(spectrum, 2)}
+    assert report["cases"]["independent"]["W_b"]["premises"] is None
+    assert report["cases"]["independent"]["W_b"]["status"] == "failed"
+    for name in ("W_a", "W_b"):
+        assert report["cases"]["muon"][name]["premises"] == spectrum
+        assert report["cases"]["sphere"][name]["outside_transform"] == [RETRACTED_UPDATE_OPERATOR.name]
+    assert report["outside_transform"] == {DECAYED_UPDATE_OPERATOR.name: 4, RETRACTED_UPDATE_OPERATOR.name: 2}
+
+
+@pytest.mark.parametrize("wide", ("1/2", "1", "2"))
+@pytest.mark.parametrize("wrap, pinned", ((lambda q: q, False),
+                                       (lambda q: UnitRMS(q, 0.2, by="shape"), False),
+                                       (lambda q: Grafted(q, q), False),
+                                       (lambda q: Grafted(Elementwise(), q), True)))
+def test_a_resolved_dual_probes_rank_at_its_own_block_fans(wide, wrap, pinned):
+    """Resolved Dual stores its actual fans: the rank comparison must use them too, including through wrappers.
+    Its scaled exact polar carries sqrt(rank); a graft fixing the entries remains conditional on full rank."""
+    optimizer = Chain(wrap(Dual(orthogonaliser="exact_polar")))
+    d = derive_for(_branch(wide=wide), optimizer)
+    expected = (FULL_RANK_GRADIENT,) if pinned else ()
+    assert d.grown_operators == {"W_a": expected, "W_b": expected}
+    for name in ("W_a", "W_b"):
+        transform = optimizer.transform_for(d.graph.params[name], d.params[name].geometry)
+        assert transform.pins_flat_rank == pinned
+        assert (FULL_RANK_GRADIENT in d.param_stated[name]) == pinned
+    assert not [i for i in d.issues if "outgrows its tested gain" in i]
+
+
+@pytest.mark.parametrize("transform", (Kronecker(block=(N, N)), Rotated(block=(N, N))))
+def test_a_blocked_flat_step_probes_the_rank_of_its_preconditioned_block(transform):
+    """Changing the declared block rank changes the entry by sqrt(rank), so no extra counted-rank premise is needed.
+    Its spectrum premises remain assumptions even though the counted-rank probe is discharged."""
+    g, fi, fo = Mono.of(gradient=1), Mono.of(fan_in=1), Mono.of(fan_out=1)
+    assert transform.ranked("one").entry(g, fi, fo) + N * Fraction(1, 2) == transform.entry(g, fi, fo)
+    assert not transform.pins_flat_rank
+    assert with_rank_premise(transform, transform.assumes, transform.assumes) == transform.assumes
 
 
 def _widening(param, geometry) -> bool:
@@ -655,6 +710,48 @@ def test_a_float16_sphere_retraction_does_not_overflow(per, side, shape):
         engine.step()
         assert torch.isfinite(p).all()
         assert torch.equal(p, torch.zeros_like(p) if cotangent == 128.0 else expected)
+
+
+@pytest.mark.parametrize("per, side, transpose", (("matrix", "in", False),
+                                               ("row", "in", False), ("row", "out", True)))
+@pytest.mark.parametrize("step", ("raw", "normalized"))
+def test_a_zero_sphere_update_preserves_representable_float16_coordinates(per, side, transpose, step):
+    """W=[128, 2^-20] and a zero gradient must preserve the 2^-5 output on x=[0, 2^15].
+    Dividing in float16 first erases 2^-27 before the radius is restored. All assertions are exact."""
+    optimizer = Sphere(SGD, per=per, step=step)
+    d = derive_for(_branch(), optimizer)
+    w = torch.tensor([[128.0, 2**-20], [0.0, 0.0]], dtype=torch.float16)
+    if transpose:
+        w = w.T.contiguous()
+    p = torch.nn.Parameter(w.clone())
+    config = update_config(optimizer, d.graph.params["W_a"], d.params["W_a"].geometry, side=side)
+    engine = EngineOptimizer([{**config, "params": [p], "lr": 1.0, "betas": (0.0, 0.99)}])
+    x = torch.tensor([[0.0, 2**15]], dtype=w.dtype)
+
+    def output():
+        return torch_ops.linear(x, p.T if transpose else p, 1, 1)
+
+    before = output().detach().clone()
+    assert torch.equal(before, torch.tensor([[2**-5, 0.0]], dtype=w.dtype))
+    (output() * 0).sum().backward()
+    assert torch.equal(p.grad, torch.zeros_like(p))
+    engine.step()
+    assert torch.equal(p, w)
+    assert torch.equal(output(), before)
+
+
+@pytest.mark.parametrize("dtype, large, small", ((torch.float16, 7, -20), (torch.bfloat16, 127, -132),
+                                               (torch.float32, 127, -148), (torch.float64, 1023, -1073)))
+def test_sphere_scaling_preserves_coordinates_across_the_storage_range(dtype, large, small):
+    """Identity rescaling and a huge radius/norm ratio, each with two nonzero coordinates and exact power-of-two results.
+    The double case requires binary scaling even when the intermediate dtype is already double."""
+    vector = torch.tensor([2.0**large, 2.0**small], dtype=dtype)
+    radius = torch.tensor(2.0**large, dtype=dtype)
+    assert torch.equal(_onto(vector, radius, radius), vector)
+    vector = torch.tensor([2.0**small, 2.0**(small - 1), 0.0], dtype=dtype)
+    norm = torch.tensor(2.0**(small + 1), dtype=dtype)
+    expected = torch.tensor([2.0**(large - 1), 2.0**(large - 2), 0.0], dtype=dtype)
+    assert torch.equal(_onto(vector, radius, norm), expected)
 
 
 @pytest.mark.parametrize("per", ("matrix", "row"))

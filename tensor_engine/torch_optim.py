@@ -43,9 +43,16 @@ TANGENT_DEFAULTS = {"tangent_gap": 1e-3, "tangent_iterations": 5000}      # a ta
 
 
 def _onto(vector: torch.Tensor, radius: torch.Tensor, norms: torch.Tensor) -> torch.Tensor:
-    """Normalize before scaling to the radius, avoiding an overflowing ratio; keep zero vectors at zero."""
+    """Scale mantissas and binary exponents separately; round to storage only at the end. Keep zero vectors zero."""
     denominator = torch.where(norms == 0, torch.ones_like(norms), norms)
-    return (vector / denominator) * radius
+    v, ve = torch.frexp(vector.double())
+    r, re = torch.frexp(radius.double())
+    n, ne = torch.frexp(denominator.double())
+    scaled = v * (r / n)
+    exponent = torch.where(scaled == 0, 0, ve + re - ne)
+    # Split the exponent so neither power of two overflows before a representable product is formed.
+    first = torch.div(exponent, 2, rounding_mode="floor")
+    return torch.ldexp(torch.ldexp(scaled, first), exponent - first).to(vector.dtype)
 
 
 def update_config(optimizer: Optimizer, param, geometry, side: str = "in") -> dict:

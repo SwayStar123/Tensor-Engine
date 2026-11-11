@@ -187,6 +187,9 @@ class Dual(Transform):
         """One block's fans: the norm's, or (unresolved) the fans the rule is given."""
         return (fi, fo) if self.fan_in is None else (self.fan_in, self.fan_out)
 
+    def rank_fans(self, fi, fo):
+        return self._block(fi, fo)
+
     def entry(self, g, fi, fo):
         fi, fo = self._block(fi, fo)
         (sing,) = DUAL_STEP.exponent(fan_in=fi, fan_out=fo)

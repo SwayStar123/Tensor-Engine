@@ -1,0 +1,64 @@
+"""Report default derivation-grid operator readings, joint premises and outside-transform obligations.
+
+    python -m tools.grown_operator_accounting > accounting.json
+
+These are derivation classifications. Measured validation failures must be reported separately from test logs.
+"""
+from __future__ import annotations
+
+import json
+from collections import Counter
+
+from tensor_engine import derive_for
+from tensor_engine.assumptions import DECAYED_UPDATE_OPERATOR, RETRACTED_UPDATE_OPERATOR
+from tests.derivation_grid import derivation_cases
+
+
+def account(cases) -> dict:
+    """Count (label, derivation, optimizer) cases without dropping any nonempty reading's joint premises."""
+    counts = Counter(cases=0, uses=0, derived=0, conditional=0, failed=0, bounded_retractions=0)
+    joint, premises, outside = Counter(), Counter(), Counter()
+    records = {}
+    for label, d, optimizer in cases:
+        if label in records:
+            raise ValueError(f"duplicate accounting case {label!r}")
+        counts["cases"] += 1
+        uses = records[label] = {}
+        ops = {op.output.name: op for op in d.graph.ops}
+        for use, reading in d.grown_operators.items():
+            status = "failed" if reading is None else "conditional" if reading else "derived"
+            counts["uses"] += 1
+            counts[status] += 1
+            names = None if reading is None else sorted(s.name for s in reading)
+            if reading:
+                joint[tuple(names)] += 1
+                premises.update(names)
+            param = ops[use].param
+            stated = d.param_stated.get(param.name, ())
+            parts = sorted(s.name for s in (DECAYED_UPDATE_OPERATOR, RETRACTED_UPDATE_OPERATOR) if s in stated)
+            outside.update(parts)
+            manifold = optimizer.manifold_for(param, d.params[param.name].geometry)
+            bounded = reading is not None and manifold is not None and RETRACTED_UPDATE_OPERATOR not in stated
+            if bounded:
+                if manifold.step.value != "raw" or manifold.constraint not in ("stiefel", "spectral_ball"):
+                    raise ValueError(f"{label} / {use}: retraction bound missing its projection certificate")
+                counts["bounded_retractions"] += 1
+            uses[use] = dict(status=status, premises=names, outside_transform=parts, bounded_retraction=bounded)
+        failures = sum(r is None for r in d.grown_operators.values())
+        if sum("outgrows its tested gain" in issue for issue in d.issues) != failures:
+            raise ValueError(f"{label}: failed operator readings disagree with reported issues")
+    assert counts["uses"] == counts["derived"] + counts["conditional"] + counts["failed"]
+    return dict(counts=dict(counts),
+                joint_readings=[dict(premises=list(names), uses=n) for names, n in sorted(joint.items())],
+                premise_uses=dict(sorted(premises.items())), outside_transform=dict(sorted(outside.items())),
+                cases=records)
+
+
+def main() -> None:
+    cases = ((label, derive_for(make(), optimizer, assumptions), optimizer)
+             for label, make, optimizer, assumptions in derivation_cases() if label.endswith(" / default"))
+    print(json.dumps(account(cases), indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()
