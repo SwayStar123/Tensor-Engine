@@ -2,7 +2,6 @@
    `delta`, `backward`). -/
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.TrainedAttention.Claims5
-import TensorEngine.Proofs.TrainedAttention.Final
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

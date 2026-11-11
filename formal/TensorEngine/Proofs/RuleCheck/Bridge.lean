@@ -198,6 +198,8 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
       (upper_common hs Km hcommon h0.2.2) hs hn h0 K hid
     exact fin m hm hU
   | attendOverlap hk hkeys hcoh heff hao hn h0 Km hcommon K hid =>
+    -- with an across overlap the mean is the value-independence common part or the score-value covariance, not the
+    -- coherent worst case
     cases hes with | cons hw hes => cases hes with | cons hs hes => cases hes with | cons hl _ =>
     obtain ⟨m, hm, hU⟩ := forward_attend_overlap_sound hr op hk _ _ _ hkeys ctx hcoh heff hao _ _ _ _ _ {} ts eff hrun
       _ _ _ _ _ _ hw (upper_common hs Km hcommon h0.2.2.1) hs hl hn h0 K hid

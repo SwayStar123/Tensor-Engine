@@ -15,10 +15,31 @@ open Exp TensorEngine.Rules Ops
 variable {A : Finset String} {r : String → ℝ} {p : Par} {V H D T : ℝ → ℕ} {ed hk : Exp}
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
 
+/-- The attention output's base-point bound as `AttendOverlapClaims` reads it: the values' common part q_v / T plus
+    the score-value covariance term q_v q_s N^(2e) (q_s the scores' quantity, e = width^-1/2 the overlap exponent). -/
+noncomputable def zBound (A : Finset String) (r : String → ℝ) (p : Par) (V H D T : ℝ → ℕ) (β KS N : ℝ) : ℝ :=
+  (q5 A r p V H D).1 N / T N + (q5 A r p V H D).1 N * (q6 β KS p.κ D (q3 A r p V H D) (q4 A r p V H D)).1 N
+    * N ^ (2 * val A r (Attn.width (-1/2)))
+
+/-- The common part alone is below `zBound` (the covariance term is nonnegative). -/
+theorem common_le_zBound {β KS : ℝ} (hKS : 0 ≤ KS) (h3 : Nonneg (q3 A r p V H D).1)
+    (h4 : Nonneg (q4 A r p V H D).1) (h5 : Nonneg (q5 A r p V H D).1) (N : ℝ) (hN : 1 ≤ N) :
+    (q5 A r p V H D).1 N / T N ≤ zBound A r p V H D T β KS N := by
+  have h3' := h3 N hN
+  have h4' := h4 N hN
+  have h5' := h5 N hN
+  have hN0 : 0 ≤ N ^ (2 * val A r (Attn.width (-1/2))) := Real.rpow_nonneg (by linarith) _
+  have hc : 0 ≤ (q5 A r p V H D).1 N * (KS * p.κ N ^ 2 * D N * ((q3 A r p V H D).1 N * (q4 A r p V H D).1 N))
+      * N ^ (2 * val A r (Attn.width (-1/2))) := by positivity
+  show _ ≤ (q5 A r p V H D).1 N / T N + (q5 A r p V H D).1 N
+    * (KS * p.κ N ^ 2 * D N * ((q3 A r p V H D).1 N * (q4 A r p V H D).1 N))
+    * N ^ (2 * val A r (Attn.width (-1/2)))
+  linarith
+
 /-- The random realisation's hypotheses: the event (measurable) on which every realisation satisfies `Cond` and the
     per-head conditions; the base point's three forward claims (scores: the CLT bound E[1_E ms S] ≤ K_S κ² D q_q q_k;
-    attention output: value independence E[1_E ms attn] ≤ K_Z q_v / T; logits: the CLT bound
-    E[1_E ms logits] ≤ K_U ku² sU² d_model γf²); the truncations of the downstream mean squares integrable. -/
+    attention output: E[1_E ms attn] ≤ K_Z `zBound`, the common part and the score-value covariance; logits: the CLT
+    bound E[1_E ms logits] ≤ K_U ku² sU² d_model γf²); the truncations of the downstream mean squares integrable. -/
 structure RandHyps (A : Finset String) (r : String → ℝ) (p : Par) (V H D T : ℝ → ℕ)
     (net : ∀ N, Ω N → Inst (V N) (H N) (D N) (T N)) (E : ∀ N, Set (Ω N)) (β KS KZ KU : ℝ) : Prop where
   meas : ∀ N, MeasurableSet (E N)
@@ -26,7 +47,7 @@ structure RandHyps (A : Finset String) (r : String → ℝ) (p : Par) (V H D T :
   head : ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, HeadSup β (q3 A r p V H D) (q4 A r p V H D) (q5 A r p V H D) N (net N ω)
   fS : ∀ N : ℝ, 1 ≤ N → tE E (fun N ω => msHT (net N ω).S) N
     ≤ KS * p.κ N ^ 2 * D N * ((q3 A r p V H D).1 N * (q4 A r p V H D).1 N)
-  fZ : ∀ N : ℝ, 1 ≤ N → Zf V H D T net E N ≤ KZ * (q5 A r p V H D).1 N / T N
+  fZ : ∀ N : ℝ, 1 ≤ N → Zf V H D T net E N ≤ KZ * zBound A r p V H D T β KS N
   fU : ∀ N : ℝ, 1 ≤ N → tE E (fun N ω => meanSquare (V N) (net N ω).lg) N
     ≤ KU * p.ku N ^ 2 * p.sU N ^ 2 * (nd H D N : ℝ) * p.γf N ^ 2
   iZ : ∀ N, Integrable ((E N).indicator fun ω => meanSquare (H N * D N) (net N ω).Z)

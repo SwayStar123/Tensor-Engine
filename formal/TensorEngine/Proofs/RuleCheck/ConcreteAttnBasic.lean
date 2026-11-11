@@ -66,25 +66,6 @@ def AttendOverlapClaims (A : Finset String) (r : String → ℝ) (qw qv ql qz : 
       + n N ^ 2 * qw.1 N * (qv.1 N * ql.1 N * N ^ (2 * val A r e)) + n N * qw.1 N * qv.1 N)) ∧
     ∀ c (N : ℝ), 1 ≤ N → chq qz c N ≤ K * (G N * (chq qw c N * qv.1 N + qw.1 N * chq qv c N + chq qw c N * chq qv c N))
 
-/-- Mean plus noise without the covariance term bounds the output with it: the overlap claim at any logits. -/
-theorem AttendClaims.overlap {qw qv ql qz : ChangeQ} {keys eff e ag : Exp} (h : AttendClaims A r qw qv qz keys eff ag)
-    (hl : Nonneg ql.1) : AttendOverlapClaims A r qw qv ql qz keys eff e ag := by
-  obtain ⟨n, qm, G, Km, K, hn, hG, ⟨nw, nm, nv, nG, nch⟩, hz, hcommon, hF, hid⟩ := h
-  refine ⟨n, qm, G, Km, max K 0, hn, hG, ⟨nw, nm, nv, hl, nG, nch⟩, hz, hcommon, fun N hN => ?_,
-    fun c N hN => (hid c N hN).trans ?_⟩
-  · have hn2 : 0 ≤ n N ^ 2 * qw.1 N := mul_nonneg (sq_nonneg _) (nw N hN)
-    have ha := mul_nonneg hn2 (nm N hN)
-    have hb := mul_nonneg hn2 (mul_nonneg (mul_nonneg (nv N hN) (hl N hN)) (Real.rpow_nonneg (by linarith : (0 : ℝ) ≤ N) (2 * val A r e)))
-    have hc := mul_nonneg (mul_nonneg (count_nonneg hn N hN) (nw N hN)) (nv N hN)
-    calc qz.1 N ≤ K * (n N ^ 2 * qw.1 N * qm N + n N * qw.1 N * qv.1 N) := hF N hN
-      _ ≤ max K 0 * (n N ^ 2 * qw.1 N * qm N + n N * qw.1 N * qv.1 N) :=
-        mul_le_mul_of_nonneg_right (le_max_left K 0) (add_nonneg ha hc)
-      _ ≤ _ := mul_le_mul_of_nonneg_left (by linarith) (le_max_right K 0)
-  · have hw := (nch c).1 N hN
-    have hv := (nch c).2 N hN
-    exact mul_le_mul_of_nonneg_right (le_max_left K 0) (mul_nonneg (nG N hN) (add_nonneg (add_nonneg
-      (mul_nonneg hw (nv N hN)) (mul_nonneg (nw N hN) hv)) (mul_nonneg hw hv)))
-
 /-- A reshape: claims.RESHAPE_FORWARD (the same entries). -/
 def ReshapeClaims (A : Finset String) (r : String → ℝ) (qx qy : ChangeQ) : Prop :=
   ∃ K : ℝ, Nonneg qx.1 ∧ (∀ c, Nonneg (chq qx c)) ∧ (Nonneg qy.2.1 ∧ Nonneg qy.2.2.1 ∧ Nonneg qy.2.2.2.1 ∧ Nonneg qy.2.2.2.2) ∧

@@ -63,7 +63,9 @@ theorem nodeHyp_attend (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {i j k : Nat} {p : 
       (fun c N hN => (hid c N hN).trans_eq (by ring)), nzS, nzL, nzP⟩
 
 /-- The overlap branch (`Assumptions.across_overlaps` entry e of an average read coherent): input `k`, the weights'
-    logits, enters the forward bound (`forward_attend_overlap_sound`); the change as `nodeHyp_attend`. -/
+    logits, enters the forward bound (`forward_attend_overlap_sound`); `hc` is a hypothesis on the real quantities
+    (its forward part derived on the executed ops by `fwdHyp_attend_overlap_of_claim`); the change as
+    `nodeHyp_attend`. -/
 theorem nodeHyp_attendOverlap (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {i j k : Nat} {p : Option ParamScales} {ctx : Ctx}
     {keys eff e ag : Exp} {gs : List Exp} {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "attend")
     (hkeys : op.keys = some keys) (hcoh : op.outputName ∈ ctx.assumptions.coherentAverages)
@@ -106,7 +108,8 @@ theorem Attn.evaluates : EvaluatesTo 1 Attn.ops Attn.vals := evaluatesTo_of_run 
     and the residual branch O(1) at init, the componentwise bound of the engine's max(seq^-1/2, width^-1/2): q, k
     and v of one input, read through the score-value covariance (`nodeHyp_attendOverlap`); the logits width^-1/2;
     every change O(1), the weights' seq^-1).
-    Given only the claims on the real quantities at each op, the input's scale, and (for the norms' inputs: the
+    Given only the claims on the real quantities at each op (attention's, `AttendOverlapClaims`, keeps the score-value
+    covariance term), the input's scale, and (for the norms' inputs: the
     embedding's output and the residual sum) the lower claims: the embedding's init identity with its variance from
     below, the sum not cancelling its stream part. -/
 theorem attn_plain_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
