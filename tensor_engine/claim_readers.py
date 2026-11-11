@@ -159,17 +159,17 @@ _BLOCKS = ("body", "orelse", "finalbody", "handlers")
 
 
 class _Slot(NamedTuple):
-    """A claim or reading held at one position of a literal tuple/list, retained across bindings and calls."""
+    """A literal container's selected position/key, retained across bindings and calls (size None: dictionary)."""
     mode: str | _Slot
-    index: int
-    size: int
+    index: object
+    size: int | None
     origin: int
 
 
 class _Flow:
     """Whether a claim (mode "claim") or a value read from one (mode "value") reaches a computation, across the engine:
     a reachability search over successors (`_next`), calls followed only to callees resolved through the module, its
-    imports or ``self``."""
+    imports or ``self``. A container projection without an established position/key stays a mention."""
 
     def __init__(self, modules: dict[str, ast.Module]):
         self.modules = modules
@@ -250,20 +250,35 @@ class _Flow:
             return self._argument(parent, parent.args.index(node), mode)
         if isinstance(parent, ast.keyword):
             return self._argument(parent.parent, parent.arg, mode) if parent.arg else []
-        if isinstance(parent, (ast.Tuple, ast.List)):
-            if any(isinstance(element, ast.Starred) for element in parent.elts):
-                return []                       # a spread changes the positions
+        if isinstance(parent, (ast.Tuple, ast.List, ast.Dict)):
+            if isinstance(parent, ast.Dict):
+                if not any(value is node for value in parent.values):
+                    return []                   # a key does not establish a selected value
+                try:
+                    keys = [ast.literal_eval(key) for key in parent.keys]
+                    if len(set(keys)) != len(keys):
+                        return []               # duplicate keys can overwrite the reading
+                except (ValueError, TypeError):
+                    return []                   # computed keys or **spreads establish no selected value
+                i = next(k for k, value in enumerate(parent.values) if value is node)
+                index, size = keys[i], None
+            else:
+                if any(isinstance(element, ast.Starred) for element in parent.elts):
+                    return []                   # a spread changes the positions
+                index = next(k for k, element in enumerate(parent.elts) if element is node)
+                size = len(parent.elts)
             held = mode
             while isinstance(held, _Slot):
                 if held.origin == id(parent):
                     return []                   # recursive packing has no finite position to establish
                 held = held.mode
-            i = next(k for k, element in enumerate(parent.elts) if element is node)
-            return [(parent, _Slot(mode, i, len(parent.elts), id(parent)))]
+            return [(parent, _Slot(mode, index, size, id(parent)))]
         if isinstance(parent, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr)) and node is parent.value:
             out = self._bound(parent.targets if isinstance(parent, ast.Assign) else [parent.target], mode)
             return out + [(parent, mode)] if isinstance(parent, ast.NamedExpr) and out is not True else out
         if isinstance(parent, (ast.For, ast.comprehension)) and node is parent.iter:
+            if isinstance(mode, _Slot) and mode.size is None:
+                return []                       # dictionary iteration yields keys, not the held values
             return self._bound([parent.target], mode.mode if isinstance(mode, _Slot) else mode)
         if isinstance(mode, _Slot):
             return self._slot_next(node, parent, mode)
@@ -277,6 +292,8 @@ class _Flow:
                 index = ast.literal_eval(parent.slice)
             except (ValueError, TypeError):
                 return []                       # an unknown projection establishes no selected position
+            if slot.size is None:
+                return [(parent, slot.mode)] if index == slot.index else []
             if type(index) is int and -slot.size <= index < slot.size and index % slot.size == slot.index:
                 return [(parent, slot.mode)]
             return []
@@ -304,8 +321,7 @@ class _Flow:
                 return [(test, "value")]        # a fact's membership: a value, used or only guarded
             return []
         if isinstance(parent, _CLAIM_CARRIERS) or isinstance(parent, ast.IfExp) and node is not parent.test \
-                or isinstance(parent, ast.Subscript) and node is parent.value \
-                or isinstance(parent, ast.Dict) and node in parent.values:
+                or isinstance(parent, ast.Subscript) and node is parent.value:
             return [(parent, "claim")]
         if isinstance(parent, ast.Return):
             return [(call, "claim") for call in self.callers(node.scope)]
@@ -332,7 +348,8 @@ class _Flow:
         out = []
         for target in targets:
             if isinstance(target, (ast.Tuple, ast.List)) and isinstance(mode, _Slot):
-                if len(target.elts) == mode.size and not any(isinstance(e, ast.Starred) for e in target.elts):
+                if mode.size is not None and len(target.elts) == mode.size \
+                        and not any(isinstance(e, ast.Starred) for e in target.elts):
                     following = self._bound([target.elts[mode.index]], mode.mode)
                     if following is True:
                         return True

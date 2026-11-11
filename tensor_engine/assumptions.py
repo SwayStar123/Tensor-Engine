@@ -425,10 +425,19 @@ VALUE_CHANGE_COHERENCE = Stated(
     "without shrinking, so the change is under-estimated; activation_alignment=\"aligned\" covers that case.")
 
 
+RANDOM_FORWARD_INDEPENDENCE = Stated(
+    "random forward independence",
+    "The exact init moment of W x requires the weight row to be independent of its input vector (or the joint "
+    "second products to factorise). A noncoherent contraction proves neither this independence nor CLT-sized "
+    "fluctuations: even functions of a reused weight can retain dependence. The engine leaves this premise stated.",
+    consequence=("linear_init_forward",),
+)
+
 VANISHING_Z_DOT = Stated(
     "vanishing Z-dot",
     "The CLT reading of W x assumes every Z-dot coefficient vanishes: "
     "E ∂Z^x/∂Ẑ^{Wᵀy} = 0. See `docs/papers/tp3.md` 9b.",
+    consequence=("linear_init_forward",),
     special_cases=("propagation_zdot", "netsor_transpose_zdot"),
 )
 

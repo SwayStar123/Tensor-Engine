@@ -15,7 +15,8 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 LINEAR_INIT_FORWARD = Claim(
     name="linear_init_forward",
     bounds=Bounds.EXACT,
-    used_by="rules.forward (linear, random init)",
+    used_by=("rules.forward (linear, random init). The engine leaves row-input independence and vanishing Z-dot "
+             "stated; selecting the noncoherent branch does not discharge either premise"),
     statement=("A random linear map at init, as executed (`Ops.linear`: y_i = (sum_j W_ij x_j) * k with the "
                "fused factor k). Hypotheses (exactly what the proof uses): row i's entries W_ij in L^2, pairwise "
                "uncorrelated with mean zero, or more generally orthogonal, E[W_ij W_ij'] = 0 for j != j', with "

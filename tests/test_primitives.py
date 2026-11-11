@@ -101,7 +101,8 @@ def test_a_derivation_reports_its_primitives_stated_assumptions():
     stated = derive_for(M.deep_transformer(), ADAM, init_independent_of=("depth",)).stated
     assert SPREAD_ATTENTION in stated and len(stated) == len(set(stated))
     linear = derive_for(M.mlp(2), ADAM).stated
-    assert {VANISHING_Z_DOT, TESTED_USE_NONCANCELLATION} <= set(linear)
+    from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
+    assert {VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE, TESTED_USE_NONCANCELLATION} <= set(linear)
     bound = derive_for(M.mlp(2), ADAM)
     without = derive_for(M.mlp(2), ADAM, Assumptions(desiderata=("nondegenerate",)))
     moved = bound.factors != without.factors or any((r.sigma, r.mu) != (without.params[n].sigma, without.params[n].mu)
@@ -111,6 +112,7 @@ def test_a_derivation_reports_its_primitives_stated_assumptions():
 
 def test_tensor_program_assumptions_follow_the_linear_readings_that_use_them():
     from tensor_engine import ADAM, Graph, derive_for
+    from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
 
     def stated(kind):
         g = Graph()
@@ -130,6 +132,8 @@ def test_tensor_program_assumptions_follow_the_linear_readings_that_use_them():
     assert VANISHING_Z_DOT not in stated("lookup") and VANISHING_Z_DOT not in stated("zero")
     assert TESTED_USE_NONCANCELLATION in stated("zero")
     assert VANISHING_Z_DOT not in stated("activation")
+    for kind in ("dense", "conv", "lookup", "zero", "activation"):
+        assert (RANDOM_FORWARD_INDEPENDENCE in stated(kind)) is (kind in ("dense", "conv"))
     # each layer reads a graph input: no trained parameter's gradient passes through its backward
     assert all(RANDOM_BACKWARD_INDEPENDENCE not in stated(kind) for kind in ("dense", "conv", "lookup", "zero"))
 
@@ -168,11 +172,12 @@ def test_coherent_tied_linear_use_reports_the_clt_forward_assumption_of_its_rema
     """A coherent use's input beside its own rows is a CLT sum (`solve._forward`'s remainder): it rests on the vanishing
     Z-dot reading as any random-matrix forward does."""
     from tensor_engine import ADAM, derive_for
+    from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
     g = M.deep_transformer(tied=True)
     derivation = derive_for(g, ADAM)
     readout = next(op for op in g.ops if op.output.name == "unembed")
     assert primitives.of(readout).stated(readout, derivation.assumptions) == (
-        VANISHING_Z_DOT, TESTED_USE_NONCANCELLATION, declared_positions(Mono()))
+        VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE, TESTED_USE_NONCANCELLATION, declared_positions(Mono()))
 
 
 def _carriers(graph, stated=RANDOM_BACKWARD_INDEPENDENCE, optimizer=None, assumptions=Assumptions()):

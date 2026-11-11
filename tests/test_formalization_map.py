@@ -70,9 +70,11 @@ def test_a_certified_name_without_a_declared_test_is_reported(monkeypatch):
 
 
 def test_claims_read_by_rules_are_rule_bridged():
+    from dataclasses import replace
     readers = claim_readers.readers()
     from tensor_engine.claims import GRADIENT_NOISE_SCALE, LINEAR_INIT_FORWARD, SDE_GRADIENT_NOISE
-    assert fm.claim_category(LINEAR_INIT_FORWARD, "Linear", readers[LINEAR_INIT_FORWARD.name]) == "rule"
+    exact = replace(LINEAR_INIT_FORWARD, name="unconditional_linear")
+    assert fm.claim_category(exact, "Linear", readers[LINEAR_INIT_FORWARD.name]) == "rule"
     noise = readers.get(GRADIENT_NOISE_SCALE.name, ())
     assert fm.claim_category(GRADIENT_NOISE_SCALE, "Schedules", noise) == "research"
     # no code reads this claim: `used_by` only names `sde.schedule`, which takes the exponent from the arithmetic claims
@@ -97,7 +99,8 @@ def test_a_conditional_or_one_sided_claim_never_takes_an_engine_bridge():
     from tensor_engine.claims import LINEAR_INIT_FORWARD, RULE_MODEL_MLP2_REAL as claim
     from tensor_engine.claims.core import GRADIENT_INDEPENDENCE, Bounds, History
     read = claim_readers.readers()[LINEAR_INIT_FORWARD.name]
-    assert fm.claim_category(replace(LINEAR_INIT_FORWARD, bounds=Bounds.UPPER), "Linear", read) == "one-sided"
+    assert fm.claim_category(replace(LINEAR_INIT_FORWARD, name="unconditional_linear", bounds=Bounds.UPPER),
+                             "Linear", read) == "one-sided"
     about_model = {f"TensorEngine.{t}" for t in claim.theorems()}
     exact = replace(claim, bounds=Bounds.EXACT, conditional_on=(), witness=None)
     assert fm.claim_bridge(claim, "RuleCheck", (), about_model) == ("conditional", False)
@@ -129,6 +132,8 @@ def test_a_claim_lean_finds_one_sided_must_declare_it(tmp_path, monkeypatch, bou
 
 
 @pytest.mark.parametrize("python_name,area,premise,bounds", [
+    ("LINEAR_INIT_FORWARD", "Linear", "random forward independence", Bounds.EXACT),
+    ("LINEAR_INIT_FORWARD", "Linear", "vanishing Z-dot", Bounds.EXACT),
     ("LINEAR_INIT_COHERENT", "Linear", "own-row readout", Bounds.EXACT),
     ("ADAM_STEP_BOUND", "Calculus", "attained step magnitude", Bounds.EXACT),
     ("WEIGHTED_SUM_COHERENT", "StreamMix", "coherent averages", Bounds.UPPER),
@@ -234,11 +239,42 @@ def test_every_lean_file_has_an_area():
     assert areas["TensorEngine.Rules.Model"] == "RuleModel" and areas["TensorEngine.Ops.Norm"] == "Ops"
 
 
-def test_every_claim_appears_in_generated_claim_list():
-    doc = fm.DOC.read_text(encoding="utf-8").split("### Claims by bridge", 1)[1]
+def test_published_claim_categories_respect_current_demotions():
+    """Presence alone cannot detect an obsolete certification: check category and headline credit too."""
+    import re
+    doc = fm.DOC.read_text(encoding="utf-8")
+    listing = doc.split("### Claims by bridge", 1)[1].split("###", 1)[0]
+    published = {}
+    for category, items in re.findall(r"^- \*\*([^*]+)\*\* \([^\n]*?\): (.+)$", listing, re.M):
+        assert category in fm.ORDER
+        for name in re.findall(r"`([^`]+)`", items):
+            assert name not in published, name
+            published[name] = category
+    expected = {f"{area}.{c.name}" for area, module in AREAS.items() for c in module.CLAIMS}
+    assert set(published) == expected
+    readers, mentions = claim_readers.readers(), claim_readers.mentions()
+    credited = read_count = 0
     for area, module in AREAS.items():
         for claim in module.CLAIMS:
-            assert f"`{area}.{claim.name}`" in doc
+            category = published[f"{area}.{claim.name}"]
+            if category in fm.ENGINE:
+                assert fm._demoted(claim, category) == category, claim.name
+            direct = fm.claim_category(claim, area, readers.get(claim.name, ()), mentions.get(claim.name, ()))
+            if direct in (fm.CONDITIONAL, fm.ONE_SIDED, fm.UNDECLARED):
+                assert category == direct, claim.name
+            read = bool({r.split(".")[0] for r in readers.get(claim.name, ())} - set(fm.VALIDATION_MODULES))
+            read_count += read
+            credited += read and category in ("rule", "executor")
+    assert f"**claims: {credited} credited of the {read_count} the engine computes from**" in doc
+    for category in (fm.CONDITIONAL, fm.ONE_SIDED, fm.UNDECLARED):
+        assert f"| {category} |" in doc
+
+
+@requires_lean
+def test_published_report_matches_final_head():
+    """Recompute all line shares, via-use categories and flags from a fresh Lean dump."""
+    published = fm.DOC.read_text(encoding="utf-8").split(fm.BEGIN, 1)[1].split(fm.END, 1)[0]
+    assert published.strip() == fm.report().strip(), "Regenerate: python -m tools.formalization_map --write"
 
 
 def test_a_claim_whose_theorem_statement_is_about_the_rule_model_is_rule_model_bridged():
@@ -251,8 +287,9 @@ def test_a_claim_whose_theorem_statement_is_about_the_rule_model_is_rule_model_b
     # evidence never downgrades a better bridge
     from tensor_engine.claims import LINEAR_INIT_FORWARD
     readers = claim_readers.readers()[LINEAR_INIT_FORWARD.name]
-    all_roots = {f"TensorEngine.{t}" for t in LINEAR_INIT_FORWARD.theorems()}
-    assert fm.claim_bridge(LINEAR_INIT_FORWARD, "Linear", readers, all_roots) == ("rule", False)
+    exact = replace(LINEAR_INIT_FORWARD, name="unconditional_linear")
+    all_roots = {f"TensorEngine.{t}" for t in exact.theorems()}
+    assert fm.claim_bridge(exact, "Linear", readers, all_roots) == ("rule", False)
 
 
 def test_a_claim_is_credited_via_use_only_when_better_roots_use_all_its_proof():
@@ -303,19 +340,34 @@ def test_the_dump_is_read_by_line_kind(tmp_path):
 def test_every_intentionally_unconnected_flag_has_a_reason():
     """Against the published map, whose categorisation comes from the Lean dump: regenerate it after a change."""
     import re
-    published = fm.DOC.read_text(encoding="utf-8").split("### Flags: the engine relies on it, nothing proves it")[1]
+    doc = fm.DOC.read_text(encoding="utf-8")
+    published = doc.split("### Flags: the engine relies on it, nothing proves it")[1]
     gaps = fm.rule_gaps()
     assert set(gaps) == set(fm.INTENTIONAL_RULE_GAPS)
     for key, label in gaps.items():
         assert f"- {label} — {fm.INTENTIONAL_RULE_GAPS[key]}" in published
     research = published.split("### Flags: proved, nothing relies on it")[1]
-    assert dict(re.findall(r"^- \*\*(\w+)\*\* \(.*?\) — (.*)$", research, re.M)) == fm.RESEARCH_AREA_REASONS
+    reasons = dict(re.findall(r"^- \*\*(\w+)\*\* \(.*?\) — (.*)$", research, re.M))
+    listing = doc.split("### Claims by bridge", 1)[1].split("###", 1)[0]
+    rows = re.findall(r"^- \*\*([^*]+)\*\* \([^\n]*?\): (.+)$", listing, re.M)
+    for area, reason in reasons.items():
+        categories = [category for category, items in rows if f"`{area}." in items]
+        assert reason == fm.uncredited_area_reason(area, categories), area
+    assert fm.RESEARCH_AREA_REASONS.keys() <= reasons.keys()
     sites, _ = fm.stated_sites()
     assert _flagged_assumption_names() <= set(sites)
     assert set(fm.ASSUMPTION_DISPOSITIONS) == set(sites)
     assert fm.OUTSIDE_THE_DERIVATION <= set(sites)
     for name in sites:
         assert f"- {name} — {fm.ASSUMPTION_DISPOSITIONS[name]}" in published
+
+
+def test_demoted_areas_report_the_missing_certification_without_name_exceptions():
+    for category in (fm.UNDECLARED, fm.CONDITIONAL, fm.ONE_SIDED):
+        reason = fm.uncredited_area_reason("example", [category, "research"])
+        assert f"{category}: {fm.BRIDGE_TEXT[category]}" in reason
+    with pytest.raises(ValueError, match="no audited reason"):
+        fm.uncredited_area_reason("example", ["research"])
 
 
 def test_only_the_serialised_assumption_loader_builds_a_computed_name():

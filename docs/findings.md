@@ -337,9 +337,9 @@ before they are relied on.
 - **Formal verification** (`docs/formalization.md`). About 15,700 Lean theorems and lemmas, using only propext /
   Classical.choice / Quot.sound; the scan enforces it.
   - **Rules from claims:** the rules compute from single-source claims.
-  - **What the Lean verifies** (`formalization_map.md`, 2026-11-11): 2% of the hand-written lines are claims engine
-    code computes from, 10% the rule model and two-sided theorems about it, 11% engine-related; one-sided (4%) and
-    conditional (4%: an undischarged `Stated` or regime, or a degenerate witness) statements are not credited.
+  - **What the Lean verifies:** [the generated map](formalization_map.md) gives current claim categories and line shares.
+    Engine credit requires declared exact bounds and discharged premises; `undeclared`, `one-sided` and `conditional`
+    claims receive no engine credit. Noncoherent linear init still assumes weight-input independence and vanishing Z-dot.
     No engine `Stated` is proved yet, so every regime-read claim is conditional.
   - **Noise scale (SGD):** McCandlish's quadratic-model result is a claim;
     `sde.regime` derives the noise / signal

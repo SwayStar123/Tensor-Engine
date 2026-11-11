@@ -108,6 +108,8 @@ def unpacked_kept():
     return result
 def projected_away(): return (LINEAR_INIT_FORWARD.coef(0, "x"), 0)[1]
 def projected_kept(): return (LINEAR_INIT_FORWARD.coef(0, "x"), 0)[0]
+def dictionary_away(): return {"discarded": LINEAR_INIT_FORWARD.coef(0, "x"), "result": 0}["result"]
+def dictionary_kept(): return {"result": LINEAR_INIT_FORWARD.coef(0, "x"), "discarded": 0}["result"]
 class H:
     def gain(self): return ROPE_ROTATION.value("k")
     def __repr__(self): return f"H({self.gain()})"
@@ -139,11 +141,11 @@ def test_a_function_reads_a_claim_only_when_it_computes_from_it():
     read, named = function_readings({"m": ast.parse(_SOURCE), "n": ast.parse(_OTHER)})
     assert set(read["LINEAR_INIT_FORWARD"]) == {"m." + f for f in (
         "exponent", "restricted", "aliased", "looped", "through_helper", "through_import", "returned", "decided",
-        "lambda_read", "Holder.held_read", "keyed_read", "unpacked_kept", "projected_kept")}
+        "lambda_read", "Holder.held_read", "keyed_read", "unpacked_kept", "projected_kept", "dictionary_kept")}
     assert set(named["LINEAR_INIT_FORWARD"]) == {"m." + f for f in (
         "guarded", "asserted", "bound_guard", "in_message", "in_message_local", "raised", "rebound", "unresolved",
         "listed", "printed", "if_message", "k_text", "warned", "both_raise", "Holder.set", "keyed", "nested_scope",
-        "unpacked_away", "projected_away")}
+        "unpacked_away", "projected_away", "dictionary_away")}
     assert set(read["ROPE_ROTATION"]) == {"m.aliased", "m.rebound", "m.H.gain", "m.tabled"}
     assert named["ROPE_ROTATION"] == ["m.listed"]
     assert "RMS_NORM_OUTPUT" not in read and "RMS_NORM_OUTPUT" not in named
@@ -158,6 +160,22 @@ def test_a_function_reads_a_claim_only_when_it_computes_from_it():
     ('((LINEAR_INIT_FORWARD.coef(0, "x"), 0), 0)', "pair[0][0]", True),
     ('(LINEAR_INIT_FORWARD, ROPE_ROTATION)', 'pair[1].coef(0, "x")', False),
     ('(LINEAR_INIT_FORWARD, ROPE_ROTATION)', 'pair[0].coef(0, "x")', True),
+    ('{"discarded": LINEAR_INIT_FORWARD.coef(0, "x"), "result": 0}', 'pair["result"]', False),
+    ('{"result": LINEAR_INIT_FORWARD.coef(0, "x"), "discarded": 0}', 'pair["result"]', True),
+    ('{"a": LINEAR_INIT_FORWARD, "b": ROPE_ROTATION}', 'pair["b"].coef(0, "x")', False),
+    ('{"a": LINEAR_INIT_FORWARD, "b": ROPE_ROTATION}', 'pair["a"].coef(0, "x")', True),
+    ('({"a": LINEAR_INIT_FORWARD.coef(0, "x"), "b": 0},)', 'pair[0]["b"]', False),
+    ('{"a": (LINEAR_INIT_FORWARD.coef(0, "x"), 0)}', 'pair["a"][0]', True),
+    ('{"a": (LINEAR_INIT_FORWARD.coef(0, "x"), 0)}', 'pair["a"][1]', False),
+    ('{"a": {"b": LINEAR_INIT_FORWARD.coef(0, "x"), "c": 0}}', 'pair["a"]["c"]', False),
+    ('{"a": {"b": LINEAR_INIT_FORWARD.coef(0, "x"), "c": 0}}', 'pair["a"]["b"]', True),
+    ('{"a": LINEAR_INIT_FORWARD.coef(0, "x"), "a": 0}', 'pair["a"]', False),
+    ('{unknown: LINEAR_INIT_FORWARD.coef(0, "x"), "a": 0}', 'pair["a"]', False),
+    ('{"a": LINEAR_INIT_FORWARD.coef(0, "x"), **other}', 'pair["a"]', False),
+    ('{"a": LINEAR_INIT_FORWARD.coef(0, "x")}', 'pair[unknown]', False),
+    ('{(1, "a"): LINEAR_INIT_FORWARD.coef(0, "x")}', 'pair[(1, "a")]', True),
+    ('{1: LINEAR_INIT_FORWARD.coef(0, "x"), "1": 0}', 'pair["1"]', False),
+    ('{"a": LINEAR_INIT_FORWARD.coef(0, "x")}', '[key for key in pair]', False),
 ])
 def test_aggregate_positions_survive_bindings_calls_and_returns(packing, projection, computed):
     tree = ast.parse(f"""

@@ -568,6 +568,7 @@ ASSUMPTION_DISPOSITIONS = {
                               "(measured above it, todo P0.10.2)"),
     "unsplit routed update": ("conditional modelling approximation — an update without a derived coherent / own split "
                               "is summed aligned across the members, an upper bound with no derived approach rate"),
+    "random forward independence": "conditional modelling assumption — parity does not prove weight-input independence or factorisation of joint second products",
     "vanishing Z-dot": "conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish",
     "attained divisors": ("conditional modelling assumption — a rule dividing by a forward scale whose claim is an "
                           "unattained upper bound reads it as attained (`solve._unattained_divisors`)"),
@@ -1476,6 +1477,17 @@ def rule_gaps() -> dict[str, str]:
     return out
 
 
+def uncredited_area_reason(area: str, categories: list[str]) -> str:
+    """An audited research disposition, or the explicit fail-closed reason for demoted engine bridges."""
+    if area in RESEARCH_AREA_REASONS:
+        return RESEARCH_AREA_REASONS[area]
+    demoted = [c for c in (ONE_SIDED, CONDITIONAL, UNDECLARED) if c in categories]
+    if not demoted:
+        raise ValueError(f"{area}: no audited reason for an area with no engine bridge")
+    return "engine bridges demoted: " + "; ".join(f"{c}: {BRIDGE_TEXT[c]}" for c in demoted) + \
+        "; remaining claims have no engine bridge"
+
+
 def flags(bridge) -> list[str]:
     """Things the engine relies on that nothing proves: stated assumptions (grouped by what is proved about them),
     primitives / transforms whose rule code reads no claim. And proved areas nothing relies on. ``bridge(area,
@@ -1523,7 +1535,7 @@ def flags(bridge) -> list[str]:
         cats = [bridge(area, c) for c in module.CLAIMS]
         if not any(c in ENGINE for c in cats):
             summary = ", ".join(f"{c} {cats.count(c)}" for c in ORDER if c in cats)
-            out.append(f"- **{area}** ({len(cats)} claims: {summary}) — {RESEARCH_AREA_REASONS[area]}")
+            out.append(f"- **{area}** ({len(cats)} claims: {summary}) — {uncredited_area_reason(area, cats)}")
     out.append("")
     return out
 
@@ -1538,6 +1550,8 @@ def main():
         print(text)
         return
     doc = DOC.read_text(encoding="utf-8")
+    doc = re.sub(r"^The generated figures below are current as of .+\.$",
+                 "The generated figures below come from the source used to run the generator.", doc, flags=re.M)
     head, rest = doc.split(BEGIN, 1)
     _, tail = rest.split(END, 1)
     DOC.write_text(head + BEGIN + "\n\n" + text + "\n" + END + tail, encoding="utf-8", newline="\n")
