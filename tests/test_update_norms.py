@@ -889,7 +889,7 @@ def _concatenated_score(*, one_sided=False, counts=(2, 2), retained=False, posit
         k = g.linear(x, combined, "W_k_whole") if one_sided else g.concat(k_parts, (combined,), "k")
         over = combined
     score = g.contract(q, k, over=over, name="score", scale=ONE)
-    g.loss(score)
+    g.loss(score, pairwise=True)
     return g, score.producer
 
 
@@ -960,7 +960,7 @@ def test_score_clip_rejects_conflicting_shared_component_actions():
     q = graph.concat(q_parts, (heads, combined), "q")
     k = graph.concat([per_head_k, shared_k], (heads, combined), "k")
     score = graph.contract(q, k, over=combined, name="score", scale=ONE)
-    graph.loss(score)
+    graph.loss(score, pairwise=True)
 
     with pytest.raises(ValueError, match="score: score components overlap at parameter W_q"):
         clip_plan(graph, score.producer)
@@ -984,7 +984,7 @@ def test_score_clip_uses_each_primitives_coordinate_route():
                 value = g.reshape(value, (heads, feature), f"{side}_permuted", order=(0, 1, 3, 2))
             operands.append(g.rope(value, f"{side}_rope", over=feature))
         score = g.contract(*operands, over=feature, name="score", scale=ONE)
-        g.loss(score)
+        g.loss(score, pairwise=True)
         derivation = derive_for(g, ADAM)
         shape = Shape({"source": 3, "heads": 2, "feature": 2, "flat": 4}, {}, {})
         return score.producer, GraphModel(g, derivation, parameterize(derivation, ADAM), shape)
@@ -1029,7 +1029,7 @@ def test_score_clip_retains_rows_through_homogeneous_spatial_transform(transform
         value = g.linear(x, (heads, feature), f"W_{side}")
         operands.append(g.spatial_transform(value, f"{side}_spatial", transform))
     score = g.contract(*operands, over=feature, name="score", scale=ONE)
-    g.loss(score)
+    g.loss(score, pairwise=True)
 
     assert [(name, share, per) for name, _, share, per in clip_plan(g, score.producer).entries] == [
         ("W_q", 0.5, True), ("W_k", 0.5, True)]
@@ -1060,7 +1060,7 @@ def test_score_clip_walks_through_a_positively_homogeneous_activation_and_a_shor
     q = g.shortconv(q, kernel, "q_conv") if feeder == "shortconv" else g.act(q, "relu", name="q_act")
     k = g.act(k, "relu", name="k_act") if feeder == "relu both" else k
     score = g.contract(q, k, over=feature, name="score", scale=ONE)
-    g.loss(score)
+    g.loss(score, pairwise=True)
     derivation = derive_for(g, ADAM)
     torch.manual_seed(0)
     model = GraphModel(g, derivation, parameterize(derivation, ADAM),

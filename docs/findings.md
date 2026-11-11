@@ -14,8 +14,7 @@ Over growing heads the exponents read head averages, which converge; maxima over
 
 A parameter's gradient reads its use's position count over the loss's: gradients before a block pool are
 compression^0, growing mean-pooled classifiers derive, and the declared P_eff moves with the count
-([log](findings_log.md#2026-11-09--parameter-gradients-follow-their-uses-position-count)); at init each use averages
-over its own P_eff ([log](findings_log.md#2026-11-11--at-init-a-uses-gradient-averages-over-its-own-p_eff-not-relative-to-the-declared-one)).
+([log](findings_log.md#2026-11-09--parameter-gradients-follow-their-uses-position-count)).
 
 Measured slopes at small sizes sit off the engine's exponents by more than their seed-set band, gated at offsets recorded on held-out seed sets or as strict expected misses ([findings log](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)). SGD W_r's 0.47 against the engine's 1.0 is not finite-size: a worst-case bound W_r does not attain (embed does).
 
@@ -556,7 +555,6 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [At init a use's gradient averages over its own P_eff, not relative to the declared one](findings_log.md#2026-11-11--at-init-a-uses-gradient-averages-over-its-own-p_eff-not-relative-to-the-declared-one)
 - [Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t)
 - [Spread attention's derivative needs an exact noncancellation condition; uniformly over realizable Grams, one-step convergence over keys <= width^gamma holds iff gamma < 1/(2 beta)](findings_log.md#2026-11-10--spread-attentions-derivative-needs-an-exact-noncancellation-condition-uniformly-over-realizable-grams-one-step-convergence-over-keys--widthgamma-holds-iff-gamma--12-beta)
 - [No lr exponent along the keys holds for every token Gram and loss; Gaussian scores spread without C / keys](findings_log.md#2026-11-10--no-lr-exponent-along-the-keys-holds-for-every-token-gram-and-loss-gaussian-scores-spread-without-c--keys)

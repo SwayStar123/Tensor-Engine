@@ -251,8 +251,8 @@ def masked_scores_graph():
     hd, block = g.dim("head_dim", width=1), g.dim("block")
     q, k = g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k")
     pooled = g.pool(k, g.linear(h, hd, "W_z"), block, "pooled")
-    g.loss(g.keymask(g.contract(q, k, over=hd, name="scores"), "window", "window", count=2))
-    g.loss(g.keymask(g.contract(q, pooled, over=hd, name="far_scores"), "blocks", "blocks", block=block))
+    g.loss(g.keymask(g.contract(q, k, over=hd, name="scores"), "window", "window", count=2), pairwise=True)
+    g.loss(g.keymask(g.contract(q, pooled, over=hd, name="far_scores"), "blocks", "blocks", block=block), pairwise=True)
     return g
 
 
@@ -536,7 +536,7 @@ def test_softmax_shift_is_an_invariance_cut(mask):
     features, heads, head_dim = graph.dim("features"), graph.dim("heads", width=1), graph.dim("head_dim")
     hidden = graph.linear(graph.input("x", features, encoding="dense"), (heads, head_dim), "hidden")
     shifted = graph.bias(graph.contract(hidden, hidden, over=head_dim, name="scores"), "score_shift", dims=(heads,))
-    graph.loss(graph.softmax(shifted, "probabilities", mask=mask))
+    graph.loss(graph.softmax(shifted, "probabilities", mask=mask), pairwise=False)
     assert check(graph).reasons == {"score_shift__0": (Cut("invariant", "softmax 'probabilities'@0"),)}
 
 

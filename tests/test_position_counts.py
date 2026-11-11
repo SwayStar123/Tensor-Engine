@@ -4,7 +4,7 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, parameterize
+from tensor_engine import ADAM, Assumptions, Graph, Mono, derive_for, parameterize
 from tensor_engine.exponents import ONE
 from tensor_engine.positions import bind
 
@@ -328,18 +328,49 @@ def _averaged(length: Mono, averaged: bool) -> Graph:
     return graph
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
 @pytest.mark.parametrize("gradient_scale", ["training", "init"])
-def test_a_mean_over_independent_positions_reads_like_its_averaged_input(optimizer, gradient_scale):
-    """W's gradient (p - y) mean(x) is T^-1/2 at init: the mean's forward already averaged the T independent positions,
-    and W's one use has one, so nothing moves it back up; Adam's eps and SGD's lr read it as at the control."""
+def test_uniform_declared_noise_preserves_the_existing_per_use_gradient_baseline(gradient_scale):
+    declared = Mono.of(independent=1)
+
+    def make(positions):
+        graph = Graph(seq=Mono.of(length=1), positions=positions)
+        x = graph.input("x", graph.dim("features"), encoding="dense")
+        h = graph.act(graph.linear(x, graph.dim("hidden", width=1), "weight"), "relu", "h")
+        graph.loss(graph.linear(h, graph.dim("classes"), "readout"))
+        return graph
+
+    graph, control = make(declared), make(Mono())
+    for op in control.ops:
+        if op.param is not None:
+            op.attrs["action_positions"] = declared
     assumptions = Assumptions(gradient_scale=gradient_scale)
+    actual, expected = derive_for(graph, ADAM, assumptions), derive_for(control, ADAM, assumptions)
+    for name in graph.params:
+        assert actual.params[name].grad == expected.params[name].grad
+        assert actual.params[name].mu == expected.params[name].mu
+    assert parameterize(actual, ADAM) == parameterize(expected, ADAM)
+
+
+def _averaged(length: Mono, positions: Mono) -> Graph:
+    """W reading the mean of iid x over T positions, P_eff ``positions`` declared."""
+    graph = Graph(seq=length, positions=positions)
+    x = graph.input("x", graph.dim("features", width=1), encoding="dense")
+    graph.loss(graph.linear(graph.position_reduce(x, "mean", keepdim=False), graph.dim("classes"), "W"))
+    return graph
+
+
+@pytest.mark.parametrize("gradient_scale", ["training", "init"])
+def test_a_growing_declaration_states_the_init_gradient_baseline(gradient_scale):
+    """At init each use's gradient is read relative to the averaging over its declared P_eff: the mean's readout W reads
+    T^0 where (p - y) mean(x) executes T^-1/2, as a dense map before the mean does (both measured at slope -0.50). The
+    absolute reading needs each entry's share of the terms (a lookup row reads one position's), so it is stated."""
     length = Mono.of(length=1)
-    actual, expected = (derive_for(_averaged(length, averaged), optimizer, assumptions) for averaged in (True, False))
-    assert actual.issues == expected.issues
-    assert actual.params["W"].grad == expected.params["W"].grad
-    assert actual.params["W"].mu == expected.params["W"].mu
-    assert parameterize(actual, optimizer) == parameterize(expected, optimizer)
+    assumptions = Assumptions(gradient_scale=gradient_scale)
+    growing, default = ({s.name for s in derive_for(_averaged(length, positions), ADAM, assumptions).stated}
+                        for positions in (length, Mono()))
+    stated = "init gradients relative to the declared P_eff"
+    assert (stated in growing) == (gradient_scale == "init")
+    assert stated not in default
 
 
 def _mean_pooled(seq: Mono) -> Graph:

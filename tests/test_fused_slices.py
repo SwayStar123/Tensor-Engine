@@ -516,7 +516,7 @@ def tied_halves():
     k = g.slice(p, (d,), "k", select={0: (Fraction(1, 2), Fraction(1))})
     g.contract(g.add(q, hn, "qq"), k, (d,), "scores")
     g.loss(g.linear(g.norm(g.residual(h, g.act(q, "tanh", name="w"), "res"), "ln_f"), vocab, "head"))
-    g.loss(g.softmax(g.tensors["scores"], "probs"))
+    g.loss(g.softmax(g.tensors["scores"], "probs"), pairwise=False)
     g.tie_depth("W_p")
     return g
 

@@ -628,7 +628,7 @@ def _rolled_stream(width: int = 16, halves: bool = False):
         half = g.dim("half", width=1, base_size=width // 2)
         x1 = g.slice(hf, (half,), "x1", select={0: (Fraction(0), Fraction(1, 2))})
         x2 = g.slice(hf, (half,), "x2", select={0: (Fraction(1, 2), Fraction(1))})
-        g.loss(g.softmax(g.contract(x1, x2, (half,), "scores", scale=None), "probs"))
+        g.loss(g.softmax(g.contract(x1, x2, (half,), "scores", scale=None), "probs"), pairwise=False)
     return g
 
 
@@ -728,7 +728,7 @@ def test_a_contraction_s_coherent_verdict_through_an_unsettled_source_refuses():
     from tensor_engine.errors import DerivationError
     def read(g, quarter):
         x1 = quarter(1)
-        g.loss(g.softmax(g.contract(x1, quarter(4), (x1.dims[0],), "scores", scale=None), "probs"))
+        g.loss(g.softmax(g.contract(x1, quarter(4), (x1.dims[0],), "scores", scale=None), "probs"), pairwise=False)
     graph = _quarter_stream(132, 2, read)
     with pytest.raises(DerivationError, match=r"^lineage of stream stream does not settle within 16 sweeps: sources W_e "
                                               r"undetermined, which scores's coherence may read$"):
@@ -748,7 +748,7 @@ def test_a_lineage_fed_through_a_transposed_use_is_undetermined_off_the_stream()
         y = g.linear(x, hf.dims[0], "y", shared="Wz", parameter_transpose=True)
         q = quarter(1).dims[0]
         y1, y4 = (g.slice(y, (q,), f"y{i}", select={0: (Fraction(i - 1, 4), Fraction(i, 4))}) for i in (1, 4))
-        g.loss(g.softmax(g.contract(y1, y4, (q,), "scores", scale=None), "probs"))
+        g.loss(g.softmax(g.contract(y1, y4, (q,), "scores", scale=None), "probs"), pairwise=False)
     graph = _quarter_stream(132, 2, read)
     with pytest.raises(DerivationError, match=r"^lineage of stream stream does not settle within 16 sweeps: sources W_e "
                                               r"undetermined, which scores's coherence may read$"):
@@ -790,7 +790,7 @@ def test_halves_a_block_never_mixes_contract_as_a_clt_sum():
     hf = g.norm(h, "ln_f", gain=False)
     x1 = g.slice(hf, (half,), "x1", select={0: (Fraction(0), Fraction(1, 2))})
     x2 = g.slice(hf, (half,), "x2", select={0: (Fraction(1, 2), Fraction(1))})
-    g.loss(g.softmax(g.contract(x1, x2, (half,), "scores", scale=None), "probs"))
+    g.loss(g.softmax(g.contract(x1, x2, (half,), "scores", scale=None), "probs"), pairwise=False)
     g.loss(g.linear(g.mul(x1, x2, "pair"), vocab, "head"))
     g.freeze("W_e")
     (scores,) = [c for c in provenance.init_coherence(g) if c.kind == "contract"]
@@ -815,7 +815,7 @@ def test_disjoint_rows_of_a_tied_projection_contract_as_a_clt_sum():
     k = g.slice(p, (d,), "k", select={0: (Fraction(1, 2), Fraction(1))})
     g.contract(g.add(q, hn, "qq"), k, (d,), "scores")
     g.loss(g.linear(g.norm(g.residual(h, g.act(q, "tanh", name="w"), "res"), "ln_f"), vocab, "head"))
-    g.loss(g.softmax(g.tensors["scores"], "probs"))
+    g.loss(g.softmax(g.tensors["scores"], "probs"), pairwise=False)
     g.tie_depth("W_p")
     (scores,) = [c for c in provenance.init_coherence(g) if c.kind == "contract"]
     assert not scores.coherent

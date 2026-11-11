@@ -3,14 +3,6 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-11 — At init a use's gradient averages over its own P_eff, not relative to the declared one
-
-The init gradient read each use relative to the declared P_eff's averaging, so a mean's readout, whose input the
-forward already averaged (T^-1/2), was moved back up by T^1/2: (p - y) mean(x) read T^0. Executed at T = 16..1024
-(iid x, P_eff = T, 20 seeds): W before the mean and W after it both slope -0.50, so the absolute average
-(gradient_common(P_eff(use))) is right for both; a uniform growing declaration now lowers init gradients (Adam eps,
-SGD lr) by P_eff^-1/2. Training-scale gradients are unchanged.
-
 ## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
 
 P49 (gpt-6-pro, pro_answers/p49.txt; referee pro_answers/verify/p49.md: 14 correct, one gap repaired by sigma_0 = 1),

@@ -154,7 +154,7 @@ def keyed_mix_graph() -> Graph:
     n, keys, d = g.dim("n"), g.dim("keys", positions=1), g.dim("hidden", width=1)
     weights = g.input("weights", n, encoding="dense")
     values = g.input("values", (n, d), encoding="dense")
-    g.loss(g.mix(weights, values, n, "mix", keys=keys.size))
+    g.loss(g.mix(weights, values, n, "mix", keys=keys.size), pairwise=False)
     return g
 
 
@@ -319,7 +319,7 @@ def growing_sink_softmax_graph(*, zero_init: bool = False) -> Graph:
     g = Graph()
     heads = g.dim("heads", width=1)
     probs = g.sink_softmax(g.input("scores", heads), "probs", keys=Mono.of(keys=1), zero_init=zero_init)
-    g.loss(g.linear(probs, g.dim("out"), "W_out"))
+    g.loss(g.linear(probs, g.dim("out"), "W_out"), pairwise=False)
     return g
 
 

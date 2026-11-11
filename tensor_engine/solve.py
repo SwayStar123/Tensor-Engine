@@ -95,7 +95,7 @@ from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .overdrive import overdrive_issues
 from .param_geometry import ParamGeometry, param_geometry, use_norm
-from .positions import bind as bind_positions, effective_positions
+from .positions import bind as bind_positions, declared_positions, effective_positions
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
@@ -5200,6 +5200,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
                    numeric_scales=ctx.numeric_records,
                    stated=_stated(graph, assumptions, change) + ctx.regimes + _tied_stated(graph, assumptions)
                    + _copies_stated(assumptions) + _grown_starts_stated(assumptions)
+                   + _declared_baseline_stated(graph, assumptions)
                    + crossover.stated(c for cs in crossovers.values() for c in cs),
                    noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                           for t in graph.tensors.values()} if noise else {},
@@ -5247,10 +5248,12 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: 
         if g is not None:
             activation = rules.param_activation(op, [acts[t] for t in op.inputs], ctx.assumptions,
                                                 ctx.factor(op) if op.has_factor else ONE)
-            # the executed mean loss is P_use / P_loss times the use mean, which at init averages the use's
-            # independent terms over its transported P_eff
-            averaged = rules.gradient_common(effective_positions(op, graph.positions), ctx.assumptions)
-            uses.setdefault(op.param.name, []).append(g + activation + op.attrs["loss_ratio"] + averaged
+            # the executed mean loss is P_use / P_loss times the use mean; at init a use at a transported P_eff
+            # averages its independent terms over that many positions, relative to the declared one's
+            # (`_declared_baseline_stated`)
+            moved = (rules.gradient_common(effective_positions(op, graph.positions), ctx.assumptions)
+                     - rules.gradient_common(declared_positions(op, graph.positions), ctx.assumptions))
+            uses.setdefault(op.param.name, []).append(g + activation + op.attrs["loss_ratio"] + moved
                                                      + tied.get(op.param.name, ONE))
     return uses
 
@@ -5429,6 +5432,21 @@ def _grown_starts_stated(a: Assumptions) -> tuple:
     return (Stated("streams read at their start's change",
                    f"stream {streams}: its zero-init writes are bounded over depth against max(init, its start's "
                    "change); the change overtakes the init only above a crossover width set by the base lr"),)
+
+
+def _declared_baseline_stated(graph: Graph, a: Assumptions) -> tuple:
+    """At the init gradient scale, the uses whose declared P_eff grows read their gradient relative to its averaging
+    (`_param_uses`), stated."""
+    growing = sorted({op.param.name for op in graph.ops if op.param is not None
+                      and declared_positions(op, graph.positions) != ONE})
+    if a.gradient_scale != GradientScale.INIT or not growing:
+        return ()
+    return (Stated("init gradients relative to the declared P_eff",
+                   f"{', '.join(growing)}: each use's init gradient omits the P_eff^-1/2 of averaging its terms over "
+                   "its declared P_eff (a use whose transported P_eff differs carries the ratio): exact where a "
+                   "gradient entry reads one position's terms (a lookup row), P_eff^1/2 above the executed gradient, "
+                   "and Adam's eps and SGD's lr read from it, where an entry averages them (a dense map, a mean's "
+                   "readout). The absolute averaging needs each entry's share of the terms, which no rule records."),)
 
 
 def _grown_starts_off(streams: tuple[str, ...]) -> Stated:

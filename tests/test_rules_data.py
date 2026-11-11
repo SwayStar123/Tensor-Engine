@@ -164,7 +164,8 @@ def test_a_dropped_loss_invariant_parameter_exports_a_zero_init_not_an_unreached
     copies, features, channel = graph.dim("copies", width=1), graph.dim("features"), graph.dim("channel")
     vectors = graph.input("vectors", (copies, features, channel), encoding="dense")
     scores = graph.contract(vectors, vectors, over=channel, name="scores")
-    graph.loss(graph.softmax(graph.bias(scores, "score_shift", dims=(features,), param_name="shift"), "p"))
+    graph.loss(graph.softmax(graph.bias(scores, "score_shift", dims=(features,), param_name="shift"), "p"),
+               pairwise=False)
     derivation = derive_for(graph, ADAM)
     assert "shift" in derivation.unstepped and "shift" not in derivation.unreached | derivation.graph.params.keys()
     rules = parameterize(derivation, ADAM)
@@ -185,7 +186,8 @@ def test_derive_for_prunes_the_graph_once(monkeypatch):
     copies, features, channel = graph.dim("copies", width=1), graph.dim("features"), graph.dim("channel")
     vectors = graph.input("vectors", (copies, features, channel), encoding="dense")
     scores = graph.contract(vectors, vectors, over=channel, name="scores")
-    graph.loss(graph.softmax(graph.bias(scores, "score_shift", dims=(features,), param_name="shift"), "p"))
+    graph.loss(graph.softmax(graph.bias(scores, "score_shift", dims=(features,), param_name="shift"), "p"),
+               pairwise=False)
     assert "shift" in derive_for(graph, ADAM).unstepped
     assert [args[0] is graph for args in calls] == [True]
 

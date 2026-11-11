@@ -257,7 +257,7 @@ def _softmax_graph() -> Graph:
     g = Graph()
     fixed, width = g.dim("fixed"), g.dim("width", width=1)
     scores = g.linear(g.input("x", fixed), width, "W_in")
-    g.loss(g.linear(g.softmax(scores, "weights", mask="none"), fixed, "W_out"))
+    g.loss(g.linear(g.softmax(scores, "weights", mask="none"), fixed, "W_out"), pairwise=False)
     return g
 
 

@@ -79,7 +79,7 @@ def equal_depth(swap=False, normed=True, tied=True, on_u=(), on_w=()):
     s = g.contract(carried(g, g.linear(h, (k, d), "U"), on_u, "u"), w, over=d, name="s")
     second = carried(g, g.linear(h, (k, d), "W2", shared="W") if tied else w, on_w, "w")
     r = g.linear(g.norm(second, "n") if normed else second, k, "R")
-    g.loss(g.add(r, s, "y") if swap else g.add(s, r, "y"))
+    g.loss(g.add(r, s, "y") if swap else g.add(s, r, "y"), pairwise=True)
     return g
 
 
@@ -104,7 +104,7 @@ def pair(combine, swap=False, coupled=False, relu=False):
          "lerp": lambda: g.lerp(a, b, "m", "t")}[combine](), k, "R")
     if coupled:
         y = g.add(y, g.linear(joined("sum") if coupled == "concat" else g.add(a, b, "sum"), k, "S"), "y")
-    g.loss(y)
+    g.loss(y, pairwise=combine == "contract")
     return g
 
 
@@ -393,7 +393,7 @@ def two_streams():
         a = g.act(g.linear(g.norm(s, f"ln{name}"), (k, d_ff), f"Wa{name}"), "relu", name=f"act{name}")
         s = g.residual(s, g.linear(a, (k, d), f"Wb{name}"), f"res{name}")
         outs.append(g.linear(g.norm(s, f"lnf{name}"), k, f"R{name}"))
-    g.loss(g.add(g.contract(u, w, over=d, name="c"), g.add(*outs, "o"), "y"))
+    g.loss(g.add(g.contract(u, w, over=d, name="c"), g.add(*outs, "o"), "y"), pairwise=True)
     return g
 
 

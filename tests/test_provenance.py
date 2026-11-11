@@ -66,8 +66,8 @@ def test_shared_parameter_means_are_per_use_before_aggregation():
     scores = graph.contract(vectors, vectors, over=channel, name="scores")
     centred = graph.bias(scores, "centred", dims=(features,), param_name="shared")
     direct = graph.bias(scores, "direct", dims=(features,), param_name="shared")
-    graph.loss(graph.softmax(centred, "probabilities"))
-    graph.loss(direct)
+    graph.loss(graph.softmax(centred, "probabilities"), pairwise=False)
+    graph.loss(direct, pairwise=True)
 
     means = dict(broadcast_parameter_means(graph))
     assert means[centred.name] == BroadcastMean(None)
@@ -156,7 +156,7 @@ def test_softmax_shift_forces_zero_broadcast_mean(mask):
     hidden = graph.linear(graph.input("x", features, encoding="dense"), (heads, head_dim), "hidden")
     scores = graph.contract(hidden, hidden, over=head_dim, name="scores")
     shifted = graph.bias(scores, "score_shift", dims=(heads,))
-    graph.loss(graph.softmax(shifted, "probabilities", mask=mask))
+    graph.loss(graph.softmax(shifted, "probabilities", mask=mask), pairwise=False)
     means = dict(broadcast_parameter_means(graph))
     assert means[shifted.name].exponent is None
     assert means[shifted.name].statistic is None
@@ -168,7 +168,7 @@ def test_key_indexed_softmax_bias_retains_broadcast_gradient():
     keys = graph.dim("keys")
     scores = graph.input("scores", (queries, keys), encoding="dense")
     shifted = graph.bias(scores, "key_shift", dims=(keys,), param_name="key_bias")
-    graph.loss(graph.softmax(shifted, "probabilities", mask="none"))
+    graph.loss(graph.softmax(shifted, "probabilities", mask="none"), pairwise=False)
 
     assert shifted.name not in invariances(graph).null_uses
     mean = dict(broadcast_parameter_means(graph))[shifted.name]
@@ -196,9 +196,9 @@ def _shift_graph(shared: bool):
     vectors = graph.input("vectors", (copies, features, channel), encoding="dense")
     scores = graph.contract(vectors, vectors, over=channel, name="scores")
     shifted = graph.bias(scores, "score_shift", dims=(features,), param_name="shift")
-    graph.loss(graph.softmax(shifted, "probabilities"))
+    graph.loss(graph.softmax(shifted, "probabilities"), pairwise=False)
     if shared:
-        graph.loss(graph.bias(scores, "other_shift", dims=(features,), param_name="shift"))
+        graph.loss(graph.bias(scores, "other_shift", dims=(features,), param_name="shift"), pairwise=True)
     return graph, shifted
 
 
@@ -302,7 +302,7 @@ def test_exact_zero_override_of_a_default_mean_is_stated():
     queries, keys = graph.dim("queries", width=1), graph.dim("keys")
     shifted = graph.bias(graph.input("scores", (queries, keys), encoding="dense"), "key_shift", dims=(keys,),
                          param_name="key_bias")
-    graph.loss(graph.softmax(shifted, "probabilities", mask="none"))
+    graph.loss(graph.softmax(shifted, "probabilities", mask="none"), pairwise=False)
     supplied = Assumptions(broadcast_means=((shifted.name, BroadcastMean(None)),))
     derivation = derive_for(graph, ADAM, supplied)
     mean = _stated_mean(derivation, "key_bias", shifted.name)

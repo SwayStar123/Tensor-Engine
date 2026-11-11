@@ -98,7 +98,7 @@ def _score_bias(temperature: bool) -> Graph:
     s = g.contract(hidden, hidden, over=head_dim, name="scores")
     if temperature:
         s = g.scale(s, Mono(), "temperature")
-    g.loss(g.softmax(g.bias(s, "score_shift", dims=(heads,)), "probabilities", mask="causal"))
+    g.loss(g.softmax(g.bias(s, "score_shift", dims=(heads,)), "probabilities", mask="causal"), pairwise=True)
     return g
 
 
@@ -237,7 +237,7 @@ def test_weight_gradient_checks_spans_only_where_a_rule_supplies_them():
                         positions=Mono.of(compression=-1)))
     derivation = derive_for(g, SGD)
     op = next(o for o in g.ops if o.output.name == "W")
-    op.attrs["uses"] = Mono.of(compression=-1)
+    op.attrs.update(uses=Mono.of(compression=-1), position_ratio=ONE)      # its P_eff the declared one, not floored
     (gradient,) = [a for a in of(op).accumulations(op, derivation) if a.what == "weight gradient"]
     assert gradient.length == Mono.of(batch=1, compression=-1)
     with pytest.raises(ValueError, match="statistic spans"):

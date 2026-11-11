@@ -627,7 +627,7 @@ def test_a_bias_read_by_two_uses_makes_their_contraction_coherent():
     n = g.input("n", g.dim("in"), encoding="dense")
     a = g.bias(g.linear(n, d, "A"), "a", zero_init=False, param_name="b")
     c = g.bias(g.linear(n, d, "C"), "c", zero_init=False, param_name="b")
-    g.loss(g.contract(a, c, (d,), "s"))
+    g.loss(g.contract(a, c, (d,), "s"), pairwise=True)
     (found,) = init_coherence(g)
     assert found.coherent and found.reason == "operands share b"
     a.producer.param.zero_init = True           # a zero b: the operands are odd under A and C
