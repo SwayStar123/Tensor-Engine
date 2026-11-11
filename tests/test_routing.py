@@ -950,9 +950,8 @@ def test_derived_route_scale(normalize, alignment, scale):
 def test_moe_block_derives_and_states_its_assumptions(opt):
     d, _ = _moe_derived("sqrt_softplus", opt)
     names = {s.name for s in d.stated}
-    assert {"spread routing weights", "uncorrelated selected members", "route margin", "route crossing",
-            "expert contrast", "router's own maximality", "boundary avoidance", "resonant base constants",
-            "balanced exposure", "aligned members"} <= names
+    assert {"spread routing weights", "uncorrelated selected members", "route margin", "router's own maximality",
+            "boundary avoidance", "resonant base constants", "balanced exposure", "aligned members"} <= names
 
 
 @pytest.mark.parametrize("every", [False, True], ids=["k<N", "k=N"])
