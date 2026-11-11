@@ -282,7 +282,14 @@ ASSUMPTION_DISPOSITIONS = {
     "declared transform response": "conditional transfer regime — the transform's linear susceptibility and covariance response are declared, not derived",
     "hybrid two-moment limit": "conditional transfer regime — hybrid memory requires a joint limit of the fixed first-moment filter and the B/D second-moment clock",
     "fixed-memory stationary response": "conditional transfer regime — fixed-memory factors require a stationary averaged response and integrated covariance",
-    "feature-reduction trained-change coherence": "conditional modelling assumption, not proved: the update rule assumes trained changes add fully coherently (count); the init sum's coherence is derived (`primitives.feature_reduce.FeatureReduce.init_parity`); exercised by the width-scaling conformance case (tol 0.3, two documented slow-slope exceptions)",
+    "feature-reduction trained-change coherence": (
+        "conditional modelling assumption, not proved: trained changes add fully coherently (count); "
+        "init coherence is not derived: shared reduced coordinates refuse an exponent, and the coherent init "
+        "reading requires the separately stated feature-reduction init mean"),
+    "feature-reduction init mean": (
+        "conditional modelling assumption, not derived: the coherent init reading is a Cauchy-Schwarz upper bound; "
+        "attainment requires the coordinate mean's RMS comparable to an entry's RMS; absence of odd sign parity "
+        "does not establish it (EQUICORRELATED_SUM proves only the consequence given the covariance reading)"),
     "position-reduction initialization independence and trained-change coherence":
         "conditional modelling assumption, not proved: initial positions use a square-root count and aligned trained changes use the full count",
     "value-change coherence": "conditional modelling assumption, not proved: a typical reading of an averaged value change; the Lean delta_attend_sound checks the rule given the reading as a hypothesis (the value term at a value-change gain), and a position-shared value change breaks the reading",

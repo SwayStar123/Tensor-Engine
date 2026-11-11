@@ -111,6 +111,18 @@ def broadcasted(lineage: dict, dims, out_dims) -> dict:
     return {name: frozenset(map(lift, pieces)) for name, pieces in lineage.items()}
 
 
+def permuted(lineage: dict, order: tuple[int, ...]) -> dict:
+    """Permute feature axes: output axis q reads input axis ``order[q]``."""
+    if sorted(order) != list(range(len(order))):
+        raise ValueError(f"lineage permutation requires a bijection: {order}")
+    inverse = {p: q for q, p in enumerate(order)}
+
+    def move(p):
+        return replace(p, region=tuple(p.region[a] for a in order),
+                       axes=tuple(inverse[a] for a in _axes(p)) if p.own else None)
+    return {name: frozenset(map(move, pieces)) for name, pieces in lineage.items()}
+
+
 def regrouped(lineage: dict, before, after) -> dict:
     """The feature dims ``before`` regrouped row-major into ``after``. An own piece covering the tensor and reading a
     contiguous block of its frame (partial on the leading axis only, the others laid out as ``before``) reads each

@@ -57,3 +57,36 @@ def test_broadcast_lineage_keeps_scalar_and_spread_sharing():
 def test_broadcast_lineage_refuses_a_non_suffix_map():
     with pytest.raises(ValueError, match="lineage broadcast requires a suffix"):
         lineage.broadcasted(lineage.source("b", ("n",)), ("n",), ("n", "k"))
+
+
+def test_permutation_moves_broadcast_axes_regions_and_source_intersections():
+    half = (Fraction(0), Fraction(1, 2))
+    read = lineage.sliced(lineage.broadcasted(lineage.source("b", ("n",)), ("n",), ("n", "n")), {1: half})
+    moved = lineage.permuted(read, (1, 0))
+    assert _piece(moved).axes == (0,)
+    assert _piece(moved).image == (half,)
+    assert lineage.repeated_along(moved, 0, None) == []
+    assert lineage.repeated_along(moved, 1, None) == ["b"]
+    assert lineage.permuted(moved, (1, 0)) == read
+    other = lineage.sliced(lineage.source("b", ("n",)), {0: (Fraction(1, 2), Fraction(1))})
+    other = lineage.permuted(lineage.broadcasted(other, ("n",), ("n", "n")), (1, 0))
+    assert not lineage.meet(_piece(moved), _piece(other))
+    regrouped = lineage.regrouped(moved, ("n", "n"), ("flat",))
+    assert not _piece(regrouped).own
+    assert lineage.repeated_along(regrouped, 0, None) == ["b"]
+
+
+def test_permutation_moves_spread_regions_without_creating_own_coordinates():
+    read = lineage.sliced(lineage.spread(lineage.source("b", ("n",)), ("k", "n")),
+                          {0: (Fraction(0), Fraction(1, 2))})
+    # Place a proper subregion, since slicing rescales its region to the whole output.
+    read = lineage.placed(read, 0, (Fraction(0), Fraction(1, 2)))
+    moved = lineage.permuted(read, (1, 0))
+    assert _piece(moved).region == (lineage.WHOLE, (Fraction(0), Fraction(1, 2)))
+    assert not _piece(moved).own and _piece(moved).axes is None
+
+
+@pytest.mark.parametrize("order", [(0, 0), (1,), (0, 2)])
+def test_permutation_refuses_a_non_bijection(order):
+    with pytest.raises(ValueError, match="lineage permutation requires a bijection"):
+        lineage.permuted({}, order)

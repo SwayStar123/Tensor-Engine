@@ -183,6 +183,20 @@ def test_every_intentionally_unconnected_flag_has_a_reason():
         assert f"- {name} — {fm.ASSUMPTION_DISPOSITIONS[name]}" in published
 
 
+def test_feature_reduction_init_mean_has_an_audited_generated_flag():
+    from tensor_engine.primitives.feature_reduce import ALIGNED_CHANGES, INIT_MEAN_READING
+
+    sites, _ = fm.stated_sites()
+    assert INIT_MEAN_READING.name in sites
+    lines = fm.flags(lambda area, claim: "conditional consequence")
+    (init,) = [line for line in lines if line.startswith(f"- {INIT_MEAN_READING.name} ")]
+    assert fm.ASSUMPTION_DISPOSITIONS[INIT_MEAN_READING.name] in init
+    assert "not derived" in init and "upper bound" in init
+    assert "consequence proved" in init and "equicorrelated_sum" in init
+    (trained,) = [line for line in lines if line.startswith(f"- {ALIGNED_CHANGES.name} ")]
+    assert "init coherence is not derived" in trained
+
+
 def test_only_the_serialised_assumption_loader_builds_a_computed_name():
     _, computed = fm.stated_sites()
     assert set(computed) == {"rules_data._load_stated"}

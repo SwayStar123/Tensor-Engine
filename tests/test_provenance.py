@@ -1595,3 +1595,77 @@ def test_a_drawn_bias_keeps_independent_coordinates_when_broadcast_off_the_sum(s
         second = 2 * width
         half = math.sqrt(2 * width ** 2 * (1 + 3 / columns) / (draws * CHEBYSHEV))
         assert abs(squares.mean().item() - second) <= half, (width, squares.mean().item(), second, half)
+
+
+@pytest.mark.parametrize("axis", [2, 3])
+def test_transposed_drawn_bias_reduction_uses_executed_axes(axis):
+    """t_ij=W_ji+b_i: sum_j has variance n+n^2; sum_i has variance 2n.
+
+    A single output coordinate per independent draw is Gaussian. Its mean square has the exact chi-square law;
+    the Laurent-Massart band uses the population variance, with family failure at most 12 exp(-TAIL).
+    """
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    one, n = g.dim("one", base_size=1), g.dim("n", width=1)
+    h = g.linear(g.input("x", one, encoding="dense"), (n, n), "W")
+    y = g.bias(h, "b", dims=(n,), zero_init=False)
+    t = g.reshape(y, (n, n), "transpose", order=(0, 1, 3, 2))
+    read = init_provenance(g)
+    (piece,) = read.lineage[t.name]["b"]
+    assert piece.axes == (0,)
+    assert lineage.repeated_along(read.lineage[t.name], axis - 2, n.extent) == (["b"] if axis == 3 else [])
+    total = g.feature_reduce(t, (n,), (n,), "s", "sum", (axis,), False)
+    g.loss(total)
+    if axis == 3:
+        for reader in (init_provenance, lambda graph: derive_for(graph, SGD),
+                       lambda graph: derive_for(graph, SGD, Assumptions(init_coherent=()))):
+            with pytest.raises(DerivationError, match="unproved_sum_covariance: s"):
+                reader(g)
+    else:
+        (record,) = [c for c in init_provenance(g).contractions if c.op == "s"]
+        assert not record.coherent
+        d = derive_for(g, SGD)
+        assert d.params["b"].sigma == d.params["W"].sigma
+        assert d.forward["s"].get("width") - d.params["W"].sigma.get("width") == Fraction(1, 2)
+
+    draws, chunk, generator = 4096, 128, torch.Generator().manual_seed(29)
+    unit_input = torch.ones(1, 1, 1, dtype=torch.float64)
+    for width in (8, 16, 32):
+        ctx = SimpleNamespace(factor=lambda op: 1.0, ratios={"width": width},
+                              size=lambda dim: 1 if dim == one else width,
+                              numel=lambda dims: math.prod(1 if dim == one else width for dim in dims))
+
+        def execute(weight, bias):
+            projected = of(h.producer).run(h.producer, [unit_input], weight, ctx)
+            biased = of(y.producer).run(y.producer, [projected], bias, ctx)
+            transposed = of(t.producer).run(t.producer, [biased], None, ctx)
+            result = of(total.producer).run(total.producer, [transposed], None, ctx)
+            return transposed, result
+
+        square_sum = 0.0
+        for _ in range(draws // chunk):
+            weights = torch.randn(chunk, width, width, 1, generator=generator, dtype=torch.float64)
+            biases = torch.randn(chunk, width, generator=generator, dtype=torch.float64)
+            transposed, result = torch.vmap(execute)(weights, biases)
+            expected = weights[..., 0].transpose(-1, -2) + biases.unsqueeze(-1)
+            torch.testing.assert_close(transposed[:, 0, 0], expected)
+            torch.testing.assert_close(result[:, 0, 0], expected.sum(axis - 1))
+            square_sum += result[:, 0, 0, 0].square().sum().item()
+        second = width + width ** 2 if axis == 3 else 2 * width
+        lo = second * (1 - 2 * math.sqrt(TAIL / draws))
+        hi = second * (1 + 2 * math.sqrt(TAIL / draws) + 2 * TAIL / draws)
+        assert lo <= square_sum / draws <= hi
+        if axis == 3:
+            assert lo > 2 * width  # the false CLT reading is outside the band
+
+
+def test_reshape_lineage_refuses_coordinate_identity_when_positions_move():
+    g = Graph()
+    one, n = g.dim("one", base_size=1), g.dim("n", width=1)
+    h = g.linear(g.input("x", one), (n, n), "W")
+    y = g.bias(h, "b", dims=(n,), zero_init=False)
+    moved = g.reshape(y, (n, n), "moved", order=(0, 2, 1, 3))
+    read = init_provenance(g)
+    assert all(not p.own for pieces in read.lineage[moved.name].values() for p in pieces)
