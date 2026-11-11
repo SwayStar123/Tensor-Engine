@@ -814,7 +814,7 @@ def score_input(graph: Graph, logits: Tensor, values: Tensor) -> tuple[Tensor, t
     if (maps is None or None in maps or len({x for x, _ in maps}) != 1 or len({id(p) for _, p in maps}) != 3
             or len({p.in_dims for _, p in maps}) != 1):
         return None
-    (x, p), (into, _, _) = maps[0], reads[0]
+    x, p = maps[0]
     kept = len(x.dims) - len(p.in_dims)
     links = of(op).axis_links(op)
     if any(held[:kept] != coordinates.source(root.name, root.dims)[:kept]
