@@ -457,7 +457,8 @@ def _load_capture(data, name: str) -> Capture | None:
 
 
 def load_rules(data: Mapping) -> LoadedRules:
-    """Load coefficients, reference sizes, and stated assumptions. Retain optimizer and gauge separately."""
+    """Load coefficients, reference sizes, and stated assumptions. Retain optimizer and gauge separately. Premises are
+    checked against their parameters' entries and rests_on; a factor's are taken as stored."""
     if data.get("schema_version") != SCHEMA_VERSION:
         raise ValueError(f"unsupported rules schema version {data.get('schema_version')!r}")
     result = {}

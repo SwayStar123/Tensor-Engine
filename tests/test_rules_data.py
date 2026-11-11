@@ -178,12 +178,12 @@ def _premised_export(monkeypatch):
     (lambda data, name: data["parameters"][name]["premises"][0].update(name="other"), r"not per-axis product"),
     (lambda data, name: data["factors"].update({name: {"expression": {"kind": "mono", "exponents": {}},
                                                        "premises": []}}), r"named as parameters with other premises"),
-], ids=["dropped", "not rested on", "wrong kind", "factor named as a parameter"])
+], ids=["dropped", "not rested on", "wrong kind", "factor named as a parameter with other premises"])
 def test_a_loaded_premise_must_agree_with_its_parameter(monkeypatch, damage, match):
     """A parameter's premises qualify its entries and rest in its rests_on, of a per-axis product kind; a factor named
     as a parameter has its premises. Each disagreement is refused on load."""
     data = _premised_export(monkeypatch)
-    name = next(iter(data["parameters"]))
+    name = "fc1.weight"
     assert data["parameters"][name]["premises"] and load_rules(data).premises[name]
     damage(data, name)
     with pytest.raises(ValueError, match=match):

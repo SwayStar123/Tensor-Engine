@@ -840,7 +840,8 @@ class Traced:
               init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple[Stated, ...]:
         """Re-initialise fresh parameters with the scaled base-model init, zero-mean random ones drawn from
         ``init_law``, the others' own tensors rescaled; returns what the law's limits, the derived constants, the plan
-        and the rules' coefficients assume (`init_law.stated`, `init_law.plan_stated`, `product_kept_stated`).
+        and the rules' coefficients assume (`init_law.stated`, `init_law.plan_stated`, `product_kept_stated`: the
+        parameters' premises; a factor's are `codegen.generate`'s).
 
         Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched, as are
         unreached ones (`UNREACHED_PARAMETER`). Fresh frozen parameters are still initialised.
