@@ -228,7 +228,9 @@ def reductions(graph: Graph, name: str) -> dict[str, Mono]:
     times the use's positions (P_eff, as `linear` reads its ``positions``) times its data exposure
     (`sde.parameter_exposures`, B a / N for a routed expert)."""
     op = _use(graph, name)
-    examples = BATCH + op.attrs.get("positions", Mono()) + parameter_exposures(graph)[name].scale
+    if op.attrs.get("parameter_detached"):
+        raise ValueError(f"{name}: its use is detached, so no weight gradient sums over its examples")
+    examples = BATCH + op.attrs.get("positions", Mono()) + parameter_exposures(graph, (op.output.name,))[name].scale
     if not of(op).applies_matrix:
         return {"examples": examples}
     fan_in, fan_out = _fans(op)
@@ -279,7 +281,7 @@ def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
 
     def spaces(t, axes) -> dict:
         return {union.find(("t", t.name, k)): t.dims[k].name for k in axes}
-    stepped = {name for name, r in d.params.items() if r.mu is not None}
+    stepped = d.stepped
     found = []
     for first in graph.ops:
         for last in graph.ops:

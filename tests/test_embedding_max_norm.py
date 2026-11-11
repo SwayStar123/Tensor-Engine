@@ -9,6 +9,7 @@ import torch.nn.functional as F
 from torch import nn
 from torch.nn.utils import parametrize
 
+from tensor_engine.parameterization import coefficient_premises
 from tensor_engine import ADAM, SGD, Sphere, derive, derive_for, torch_ops
 from tensor_engine import frontend
 from tensor_engine.codegen import generate
@@ -120,7 +121,8 @@ def test_a_gauge_multiplier_on_a_balled_table_rejects_on_the_users_module(genera
     model = Table(64, max_norm=0.5)
     with pytest.raises(ValueError, match="embed.weight: a parameter with a norm ball .* requires a unit multiplier"):
         if generated:
-            generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8, numeric_scales={}, base_betas=(0.9, 0.99))
+            generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8,
+                     premises=coefficient_premises(derivation), numeric_scales={}, base_betas=(0.9, 0.99))
         else:
             traced.apply_multipliers(model, rules, {"width": 64})
     assert not parametrize.is_parametrized(model.embed) and not parametrize.is_parametrized(model.head)

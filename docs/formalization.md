@@ -154,6 +154,10 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   mean(dx²) = mean(u²)/(ms+ε) − T²(2 − ms/(ms+ε))/(n²(ms+ε)²), T = Σ u x, so ≤ mean(u²)/(ms+ε) with
   equality iff T = 0 (`rms_norm_backward`, `l2_norm_backward`); the rule reads the bound (over-estimates a
   radial gradient; in exponent only when a consumer reads the output's magnitude, findings 2026-10-29)
+- [x] norm backward (centred; differential-tested for LayerNorm): `Ops.layernormVjp` = centre ∘ rmsnormVjp(·, centre x)
+  is the VJP (`layer_norm_backward_adjoint`); exact mean(dx²), ≤ mean(u²)/R², a constant u gives dx = 0, and
+  ≥ (1 − c) mean(u²)/R² when u's share in span{1, centre x} is ≤ c (`layer_norm_backward`); at init
+  E ms(dx) = (1 − (1 + r(2 − r))/n) s²/R² (`layer_norm_backward_lower_init`)
 - [x] contract backward: `Ops.contractBackA/B` (VJP, `contract_vjp`): da_q = Σ_k dS_qk b_k over the keys,
   db_k over the queries; E[da²] = factor²((Σ dS μ)² + (Σ dS²) s²) ≤ … (Cauchy–Schwarz; coherent T², independent
   T) (`contract_backward_keys`, `contract_backward_queries`); readings are upper bounds attained when aligned
@@ -2633,8 +2637,6 @@ The map is done 2026-10-04 (`docs/formalization_map.md`, `tools/formalization_ma
 - the transformer theorems (`prenorm_transformer_trained_alpha_one`, `_alpha_half_trained`) are about `PNTf` (fixed H,
   head size ∝ width), not `Deep.ops` (heads ∝ width): missing ops lists, builtins and `evaluates` lemmas for
   `deep_transformer(scale_heads=False)` and a ChangeQ of the stream;
-- LayerNorm's backward centring term `(1 + r(2 - r))/n` is not derived from a claim (a centred analogue of
-  `positivity.rms_norm_backward_lower_init`; positivity area);
 - the gain theorems (`prenorm_gain_*`) bound the absorbed network (gain folded into W_a, W_out); the gain network's own
   channels are unproved (needs a gain-norm op in `Rules/`);
 - `DEPTH_COHERENCE` is proved only for the gain-free sign-symmetric stacks (`prenorm_stream_init_part_one`);

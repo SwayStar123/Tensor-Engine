@@ -17,10 +17,10 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
-from .arms import predicted
 from tensor_engine.validate import fit as slope_fit
 from .coord import (ARCHS, ARMS, DECAY, ERROR_RATE, SLOPE_TOLERANCE, _config, criteria, fit_passes, judge_at,
-                    law_arguments, low_side, n_row_tests, pilot_seeds, selector_seeds, slope_check, test_level)
+                    law_arguments, low_side, n_row_tests, pilot_seeds, reading, selector_seeds, slope_check,
+                    test_level)
 from .seeds import (CAP, CONFIDENCE, POWER, conformance_count, decay_bound, decayed, estimate, expected_count, in_null,
                     margin_power, pilot_size, record, region_gamma, seed_count)
 
@@ -33,7 +33,7 @@ def rejudge(pilot, arms=ARMS):
     widths, rows = pilot["widths"], []
     for arm in arms:
         args = SimpleNamespace(steps=pilot["steps"], log2_lr=-8 if arm == "engine" else -10)
-        _, derivation = predicted(_config(args, pilot["arch"], arm, widths[0], 1, widths))
+        _, derivation = reading(_config(args, pilot["arch"], arm, widths[0], 1, widths))
         old = [row for row in pilot["criteria"] if row["arm"] == arm]
         rms = {w: {(row["quantity"], row["tensor"]): row["rms"][str(w)] for row in old} for w in widths}
         rows += criteria(arm, derivation, widths, rms, pilot["steps"])
