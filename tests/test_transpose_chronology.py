@@ -160,10 +160,11 @@ def _crossed(cycle: bool) -> Graph:
 def test_a_cycle_through_two_shared_matrices_is_caught():
     """A and B, each orderable alone (forward-type: its transposed use, before its stored one), close a cycle
     together: neither is certified, and the readings at A^T x's and B^T z's backward stay stated on B and A. Without
-    the cycle both are certified in that orientation and the readings are discharged."""
+    the cycle both are certified in that orientation and B's is discharged; A, read by two ops, sums B's transposed
+    vector (through z) into its one gradient, so it keeps the reading (`_contracts`, break-it round 2)."""
     certified = _certified(_crossed(cycle=False))
     assert certified["A"] is True and certified["B"] is True
-    assert _carriers(_crossed(cycle=False)) == set()
+    assert _carriers(_crossed(cycle=False)) == {"A"}
     assert not {"A", "B"} & _certified(_crossed(cycle=True)).keys()
     assert _carriers(_crossed(cycle=True)) == {"A", "B"}
 
@@ -1091,6 +1092,18 @@ def _shared_lookup() -> Graph:
     return g
 
 
+def _shared_dense() -> Graph:
+    """CX-A with a dense E shared by two uses (E2 shared E) on one data vector, read out by W and W2 shared W: within
+    one example E's gradient sums W^T d1 x^T and W^T d2 x^T (break-it round 2, measured ratio ~ n^-0.96)."""
+    g = Graph()
+    vocab, n = g.dim("vocab", base_size=8), g.dim("n", width=1)
+    u = g.input("u", g.dim("in", base_size=8), encoding="dense")
+    g.loss(g.linear(g.linear(u, n, "E"), vocab, "W"))
+    g.loss(g.scale(g.linear(g.linear(u, n, "E2", shared="E"), vocab, "W2", shared="W"), Mono(), "y2n",
+                   base_factor=-1.0))
+    return g
+
+
 def _signed(bias: bool, lookup: bool = False) -> Graph:
     """u = E tok (+ b), times a data sign s, read out by W (CX-B; ``lookup``: E a lookup, CX-B'): over positions or
     examples with s = +1, -1, b's gradient (E's column at a repeated token) is the sum of s_p * W^T d_p."""
@@ -1105,12 +1118,12 @@ def _signed(bias: bool, lookup: bool = False) -> Graph:
 
 def test_a_parameter_summing_one_sources_transposed_vectors_keeps_the_statement():
     """A parameter has no batch axis: its gradient sums its uses' output vectors over the step's examples, positions and
-    uses (a bias shared by two uses read by one W, CX-A; a shared lookup, CX-A'; a bias or a lookup column over
+    uses (a bias shared by two uses read by one W, CX-A; a shared lookup or dense E, CX-A'; a bias or a lookup column over
     positions, CX-B, CX-B'). W is certified, but its W^T g reaches that sum: not discharged, and the init reading stays
-    on b or E, an independent V too (b still sums over examples). Without the bias (E dense: its outer-product sum is
-    not this rule's) W is discharged."""
+    on b or E, an independent V too (b still sums over examples). Without the bias (E dense, read once: its
+    outer-product sum over examples is not this rule's) W is discharged."""
     for graph, held in ((_shared_bias(True), "b"), (_shared_bias(False), "b"), (_shared_lookup(), "E"),
-                        (_signed(True), "b"), (_signed(False, lookup=True), "E")):
+                        (_shared_dense(), "E"), (_signed(True), "b"), (_signed(False, lookup=True), "E")):
         assert _certified(graph)["W"] is False
         assert _discharged(graph) == set()
         assert held in _carriers(graph)

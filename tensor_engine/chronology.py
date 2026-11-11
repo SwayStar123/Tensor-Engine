@@ -273,10 +273,12 @@ def _summed(graph: Graph, gradients: Mapping[str, frozenset[int]], repeated, liv
     (unless elementwise: a mix, a fold, a gather that may repeat), or vectors summed into an operand's gradient
     (`_contracts`)."""
     from .primitives import of
+    readers = Counter(op.param.name for op in graph.ops if op.param is not None)
+    reused = {name for name, n in readers.items() if n > 1} | set(graph.depth_tied)
     out = set(fan_ins)
     out |= {op.output.name for op in graph.ops
             if of(op).backward_copies(op)
-            or _contracts(op, [i for i in gradients.get(op.output.name, ()) if op.inputs[i].name in live])
+            or _contracts(op, [i for i in gradients.get(op.output.name, ()) if op.inputs[i].name in live], reused)
             or of(op).position_map(op).rows is None and not of(op).elementwise}
     while True:
         before = len(out)
@@ -288,18 +290,19 @@ def _summed(graph: Graph, gradients: Mapping[str, frozenset[int]], repeated, liv
             return frozenset(out)
 
 
-def _contracts(op: Op, reached: list[int]) -> bool:
+def _contracts(op: Op, reached: list[int], reused: set[str]) -> bool:
     """Whether ``op``'s backward sums vectors of its output's gradient into an operand whose gradient is computed: its
     trainable parameter (no batch axis: summed over the step's examples, positions and uses; break-it round 2) unless
-    a dense matrix use's outer products sum_p delta_p x_p^T (a one-hot input makes it a lookup, whose columns sum
-    vectors); or an input in ``reached`` of an op no counted matrix use, along an output axis linked
+    a dense matrix use's outer products sum_p delta_p x_p^T read by this op alone (a one-hot input makes it a lookup,
+    whose columns sum vectors; a parameter in ``reused``, shared or depth-tied, sums one example's vectors over its
+    uses: break-it round 2's dense shared E); or an input in ``reached`` of an op no counted matrix use, along an output axis linked
     (`Primitive.axis_links`) to another operand, not to it (a mix weight, a route score; break-it 5, round 1). One
     source's transposed vectors summed can cancel (P51 4.5 bounds distinct sources only)."""
     from .param_geometry import is_lookup_input
     from .primitives import of
     from .primitives.base import linked_slots
     primitive = of(op)
-    if op.param is not None and op.param.trainable and (primitive.matrix_use(op) is None
+    if op.param is not None and op.param.trainable and (primitive.matrix_use(op) is None or op.param.name in reused
                                                          or is_lookup_input(op.inputs[0])):
         return True
     operands = [("in", i) for i in reached]
