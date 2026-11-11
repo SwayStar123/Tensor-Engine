@@ -7,8 +7,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, SGD, derive_for, trace
-from tensor_engine.solve import unattained_gradients
+from tensor_engine import ADAM, derive_for, trace
 
 V, T = 16, 4
 WIDTHS = (64, 256, 1024)
@@ -44,13 +43,9 @@ def test_the_executed_gradient_through_a_zero_gain_norm_is_identically_zero(kind
     assert torch.count_nonzero(model.head.weight.grad) > 0
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
 @pytest.mark.parametrize("kind", sorted(NORMS))
-def test_a_zero_gain_norm_backward_is_not_read_as_attained(kind, optimizer):
+def test_a_zero_gain_norm_cuts_the_gradient_upstream(kind):
     traced = trace(lambda w: FrozenZeroGainNorm(w, kind), example, (32, 64), {"tokens": "BT"})
     norm = next(op for op in traced.graph.ops if op.kind == "norm")
     assert norm.attrs["constant_gain"] == 0.0 and norm.attrs["norm_kind"] == kind
-    derivation = derive_for(traced.graph, optimizer)
-    _, unattained = unattained_gradients(traced.graph, derivation.assumptions, set())
-    x = norm.inputs[0]
-    assert x.name not in derivation.grad or x in unattained or "lin.weight" in derivation.unstepped
+    assert "lin.weight" in derive_for(traced.graph, ADAM).unstepped

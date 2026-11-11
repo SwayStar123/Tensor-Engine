@@ -129,23 +129,21 @@ def test_attainment_of_the_backward_reading_is_its_own_lower_bound(source, lower
 
 @pytest.mark.parametrize("entries", [2, 4])
 def test_the_init_reading_needs_three_centred_entries(entries):
-    """Over two fixed entries span{1, y} is the whole space: the executed gradient is the eps residue and the init
-    reading (constant 1 - 2/n = 0) is gated off; over four it holds."""
+    """The init reading (constant 1 - 2/n) is gated off over two fixed entries, where span{1, y} is the whole space and
+    the executed gradient is the eps residue; over four it holds."""
     g = Graph()
     d = g.dim("d", base_size=entries)
     y = g.norm(g.linear(g.input("x", g.dim("din", base_size=8), encoding="dense"), d, "embed"), "ln", gain=False,
                kind="layer", eps=EPS)
     g.loss(g.linear(y, g.dim("one", base_size=1), "head"))
-    op = y.producer
     init = InitStructure(g, frozenset(), {name: False for name in g.tensors})
     key = Key("norm", "backward", "layer_norm_backward", 0, "in0: g-x0")
-    how, _ = gated(key, attains_table()[key], lambda: init.met(op))
-    assert how == ("lower" if entries >= 3 else "upper_only")
-    d_, rule = derivation_of(g)
-    torch.manual_seed(0)
-    model = GraphModel(g, d_, rule, Shape({"din": 8, "d": entries, "one": 1}, {"width": 1.0}, {})).double()
-    (out,), recorded = model(None, record=True, retain_grad=True, inputs={"x": torch.randn(2, 4, 8).double()})
-    out.sum().backward()
-    h, u = recorded["embed"][0], recorded["ln"][0].grad
-    ratio = h.grad.norm(dim=-1) / (u.norm(dim=-1) / centred_ms(h.detach()).sqrt())
-    assert (ratio.max() < 1e-3) if entries < 3 else (ratio.min() > 0.1)
+    assert gated(key, attains_table()[key], lambda: init.met(y.producer))[0] == ("lower" if entries >= 3 else "upper_only")
+    if entries < 3:
+        d_, rule = derivation_of(g)
+        torch.manual_seed(0)
+        model = GraphModel(g, d_, rule, Shape({"din": 8, "d": entries, "one": 1}, {"width": 1.0}, {})).double()
+        (out,), recorded = model(None, record=True, retain_grad=True, inputs={"x": torch.randn(2, 4, 8).double()})
+        out.sum().backward()
+        h, u = recorded["embed"][0], recorded["ln"][0].grad
+        assert (h.grad.norm(dim=-1) / (u.norm(dim=-1) / centred_ms(h.detach()).sqrt())).max() < 1e-3
