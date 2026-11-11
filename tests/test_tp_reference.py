@@ -20,6 +20,7 @@ from tensor_engine.tp import BASE_EPS
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, InvalidState, evaluate
 from tensor_engine.tp.compare import (STEP_QUANTITIES, ParticleNoise, Row, _first_steps, _nondegeneracy,
                                       _past_crossovers, compare, rank_regime_mismatches, scalar_exp, verdicts)
+from tensor_engine.tp.nulltest import SUPPORTED_PARTICLES
 from tensor_engine.tp.reference import DERIVABLE, UNSUPPORTED, UNSUPPORTED_OR_ERROR, has_limit_rule, limit_data
 from tests.tp_models import diluted_tied_head
 
@@ -154,7 +155,7 @@ def test_verdicts_set_each_rows_kind():
         "larger": "real", "none": "real", "agree": "agree", "smaller": "real", "zero": "real", "tied": "real"}
     # flagged: particle noise; seen at a larger order by a replica: real above the engine's order, unresolved at it,
     # judged at the replica's order below it (every seed is below the engine's: still TP smaller)
-    noisy = ParticleNoise(seeds=2, family=1, flagged={("update", "larger", 1)},
+    noisy = ParticleNoise(seeds=2, family=1, virtual=SUPPORTED_PARTICLES, flagged={("update", "larger", 1)},
                           larger={("update", "smaller", 1): Fraction(-1, 2), ("update", "none", 1): 2,
                                   ("update", "tied", 1): 0})
     judged = {r.name: r for r in verdicts(raw, engine, noisy)}

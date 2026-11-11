@@ -3,26 +3,24 @@ apart from the test's power and false alarms (`test_tp_particle_noise`)."""
 import pytest
 import torch
 
+from tensor_engine.tp.nulltest import SUPPORTED_PARTICLES
 from tensor_engine.tp.program import LimitModel
 
 from .tp_checks import dropout_case
-
-
-VIRTUAL = 128           # particles per unit of the full-count runs: the detector's supported domain (`nulltest`)
 
 
 @pytest.mark.slow
 def test_particle_dominated_keeps_its_level_at_a_boundary_dropout_row():
     """`nulltest.particle_dominated` at the shipped threshold of a one-row family (ALPHA, 16 full-count and 32
     quarter-count seeds, `FEWER` = 4: the dropout run's in `test_tp_particle_noise`) at the null's boundary (theta = w /
-    N) on the shipped path (`VIRTUAL` particles per unit, a 256-coordinate sample). The
+    N) on the shipped path (`SUPPORTED_PARTICLES` per unit, a 256-coordinate sample). The
     row is the logits' fresh-mask noise (`limit_rows`' mask-drawing limit, its RMS coefficient as `lead_over_layers`)
     plus a fixed limit term: per entry, term + residue, the residue symmetric about zero (two masks swap), so E q =
     theta + w / N + u / N^2 with the shipped cross term, O(1 / N^2) term and law. theta = w / N by Richardson on
     held-out seeds, the term along a fixed random direction. Measured on held-out seeds and inputs (data seed 1, run
-    seeds from 100000): 11 of 120 at 128 per unit. Not at 64, outside the supported domain: there the loss seed's
-    expansion over the logits' series moved it from 10 to 14 of 120 on that draw and this test's own draw read 10 of
-    60, beyond the bound. The reason is `particle_t`'s O(1 / N^2) term: on 200 + 200 held-out seeds at 64 per unit
+    seeds from 100000): 11 of 120 at 128 per unit (P(X >= 11 | 120, 0.05) = 0.038).
+    Not at 64, outside the supported domain: there the loss seed's expansion over the logits' series moved it from 10
+    to 14 of 120 on that draw and this test's own draw read 10 of 60, beyond the bound. The reason is `particle_t`'s O(1 / N^2) term: on 200 + 200 held-out seeds at 64 per unit
     u / N^2 = 4.9e-5 +- 2.7e-5 against w / N = 1.7e-3, a t shift of -27 u / N^2 over D's residue-only standard error of
     about -0.9, which halves at 128 (findings_log 2026-11-11). The bound
     is the binomial(60, ALPHA) count exceeded with probability at most 0.01 (the false-failure probability at the
@@ -38,7 +36,7 @@ def test_particle_dominated_keeps_its_level_at_a_boundary_dropout_row():
     def residues(seeds, fewer: int) -> torch.Tensor:
         out = []
         for seed in seeds:
-            limit = LimitModel(graph, d, rules, opt, base, None, None, base_lr=0.02, virtual=VIRTUAL // fewer,
+            limit = LimitModel(graph, d, rules, opt, base, None, None, base_lr=0.02, virtual=SUPPORTED_PARTICLES // fewer,
                                sample=256 // fewer, seed=seed)
             limit.train(tokens, targets, steps, inputs)
             (layer,) = by_tensor(limit.noise(tokens, inputs, step=steps))["W_out"]

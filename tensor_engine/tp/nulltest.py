@@ -30,10 +30,11 @@ GROWTH times N, 5.9 to 6.6 at N = 1e6.
 
 A second test reads whole rows (`compare`'s ``robust``): is a mismatch's leading term the limit's, or particle error
 (`particle_t`)? Its level rests on Student's law for the seed means and on a negligible O(1 / N^2) term, which two
-particle counts cannot identify; its t shift falls like 1 / N, so the supported domain is a particle count where the
-level is measured: at a boundary dropout row 11 of 120 calls at nominal 0.05 at 128 per unit, anti-conservative at 64
-(14 of 120; findings_log 2026-11-11). A family of several mismatches takes Bonferroni's ALPHA / m, a level measured only
-at one row.
+particle counts cannot identify; its t shift falls like 1 / N. At a boundary dropout row it called 14 of 120 at 64
+particles per unit (anti-conservative at nominal 0.05) and 11 of 120 at 128 (P(X >= 11 | 120, 0.05) = 0.038;
+findings_log 2026-11-11): 128 is the smallest count tried with an observed rate not far from nominal, not a derived
+boundary. Below it `compare` leaves the test's noise calls unresolved. A family of several mismatches takes
+Bonferroni's ALPHA / m, a level measured only at one row.
 """
 from __future__ import annotations
 
@@ -43,7 +44,7 @@ from fractions import Fraction
 import torch
 from scipy.stats import t as student
 
-SUPPORTED_PARTICLES = 128   # particles per unit from which `particle_t`'s level is measured (module docstring); below, stated
+SUPPORTED_PARTICLES = 128   # least particles per unit of base size (`tape.Layout`) at which `compare` decides `particle_t`'s calls
 ALPHA = 0.05            # family-wise false-alarm rate of a run: the chance that any zero-mean sum is read as a growing term
 FIRST_BUDGET = 4096     # entries the first epoch of a run may test
 GROWTH = 16             # each epoch's budget over the last's (the overshoot, at most GROWTH, costs sqrt(ln GROWTH) in z)
