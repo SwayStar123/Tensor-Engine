@@ -2,7 +2,7 @@
    asymptotically Gaussian with the limiting average conditional variance, independent of the past. -/
 import Mathlib.Analysis.InnerProductSpace.EuclideanDist
 import Mathlib.MeasureTheory.Measure.LevyConvergence
-import TensorEngine.Proofs.Blocks.RandStream
+import TensorEngine.Proofs.Blocks.RandStream.Limit
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

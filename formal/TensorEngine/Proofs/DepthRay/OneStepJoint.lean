@@ -8,8 +8,9 @@
    (`kapLim_lip`, `abs_kapLim_le`); the Euler scheme against the limit ODE, Gronwall along the deterministic limit path
    β*(l/L) so that only the fixed-β LLN `kap_L1` at those points is needed (`euler_path`, `zbeta_limit_pw`); the output
    (`out_limit_pw`); `d1_euler` on the event, whose probability is bounded by `opNorm_bad_le_net` (`event_compl_le`). -/
-import TensorEngine.Proofs.DepthRay.OneStepODE
 import TensorEngine.Proofs.DepthRay.AvgEvent
+import TensorEngine.Proofs.DepthRay.OneStepLimit
+import TensorEngine.Proofs.DepthRay.OneStepODE
 
 open MeasureTheory ProbabilityTheory Finset Set Filter Topology
 
