@@ -73,7 +73,7 @@ UNIQUENESS_CERTIFICATE = Claim(
                "engine's order (`lex`: for each objective, a proof tree, multipliers y >= 0 at the leaves, an "
                "inconsistency of them at an empty case, a case split over the alternatives of a disjunction at a "
                "node, bounds it by x* over S given the pins and the earlier objectives): the rows alone, or the "
-               "union the desiderata make when `derive` enforced them (`Derivation.enforced`). (ii) Each other bound "
+               "union the desiderata make when `derive` kept their solve (`desiderata.enforce`). (ii) Each other bound "
                "(same proof trees) bounds a linear form by its value at x* over every real point of S agreeing "
                "with x* on the pins and the bound's `extra` variables. (iii) Every objective has such a bound on "
                "itself, with no extra fixing (determined: no priority order changes it) or with the pivots before "

@@ -6,7 +6,6 @@ import re
 from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
-from unittest import mock
 
 from .. import frozen_reads, solve
 from ..assumptions import DESIDERATA
@@ -43,57 +42,26 @@ class LexSolve:
 def capture(run) -> list[LexSolve]:
     """Every certified `_solve_axis` call of the final `_solve` of ``run()`` (a call of `derive` / `derive_for`): not
     the uncertified probes of its order (`solve._order_choices`), nor the re-derives that certify an exchange
-    (`exchange.certify`, run under `solve.exchange_orders`)."""
-    calls, state = [], {"final": False}
-
-    def certifying() -> bool:
-        return solve.exchange_orders.get() is not None
-    solve_axis, solve_ = solve._solve_axis, solve._solve
-    greatest = frozen_reads.greatest
-
-    def recording_axis(rows, variables, order, axis, pinned, desiderata=()):
-        solution = solve_axis(rows, variables, order, axis, pinned, desiderata)
-        if state["final"] and not solve.probing.get() and not certifying():
-            calls.append(LexSolve(rows, list(variables), list(order), axis, dict(pinned), dict(solution),
-                                  tuple(desiderata), requested=tuple(desiderata), enforced=bool(desiderata)))
-        return solution
-
-    def recording_solve(*args, couplings=False, **kwargs):
-        if certifying():
-            return solve_(*args, couplings=couplings, **kwargs)
-        state["final"] = couplings
-        state["fixed_point"] = None
-        calls.clear()
-        derivation = solve_(*args, couplings=couplings, **kwargs)
-        state["derivation"] = derivation
-        return derivation
-
-    def recording_greatest(*args):
-        system = greatest(*args)
-        if certifying():
-            return system
-        state["fixed_point"] = None if system is None else (system, args[-1])
-        return system
-
-    with (mock.patch.object(solve, "_solve_axis", recording_axis),
-          mock.patch.object(solve, "_solve", recording_solve),
-          mock.patch.object(frozen_reads, "greatest", recording_greatest)):
+    (`exchange.certify`: `solve.SolveLog`)."""
+    with solve.solve_log() as log:
         run()
+    calls = [LexSolve(c.rows, c.variables, c.order, c.axis, c.pinned, c.solution, c.desiderata,
+                      requested=c.desiderata, enforced=bool(c.desiderata)) for c in log.calls]
     # Each solve once, the last of its repeats. A solve with desiderata is `derive`'s attempt to do better than the order
-    # on an axis where it violated one: kept (`Derivation.enforced`) only if its point satisfied them exactly, and then it
+    # on an axis where it violated one: kept only if its point satisfied them exactly (`Derivation.unmet`), and then it
     # is what `derive` returns, so it is the one certified; a rejected attempt is followed by the order's own solve of the
     # same problem, which replaces it.
     seen: dict = {}
     for call in calls:
         axis = call.axis if isinstance(call.axis, str) else tuple(sorted(call.axis.items()))
         seen[(axis, tuple(call.pinned.items()), tuple(call.order))] = call
-    final = state["derivation"].desiderata
-    pruning = state["derivation"].pruning
+    final = log.derivation.desiderata
+    pruning = log.derivation.pruning
     if pruning is None or pruning.after != final:
         raise ValueError("final solve did not retain its own desiderata pruning trace")
-    loss = tuple(t.name for t in state["derivation"].graph.loss_inputs)
-    reads = tuple(dict.fromkeys(read.tensor for read in state["derivation"].reads if not read.parameter))
-    parameter_reads = tuple(dict.fromkeys(read.tensor for read in state["derivation"].reads if read.parameter))
+    loss = tuple(t.name for t in log.derivation.graph.loss_inputs)
+    reads = tuple(dict.fromkeys(read.tensor for read in log.derivation.reads if not read.parameter))
+    parameter_reads = tuple(dict.fromkeys(read.tensor for read in log.derivation.reads if read.parameter))
     for call in seen.values():
         # Mandatory constraints (such as imposed scales) are already on the call; certification also records the
         # derivation's final nondegeneracy requirements, while `requested` retains the actual solver feasible set.
@@ -106,7 +74,7 @@ def capture(run) -> list[LexSolve]:
         call.desiderata = tuple(dict.fromkeys((*call.desiderata, *pruning.before)))
         call.pruning = pruning
         call.loss, call.reads, call.parameter_reads = loss, reads, parameter_reads
-        call.fixed_point = state["fixed_point"]
+        call.fixed_point = log.fixed_point
     return list(seen.values())
 
 
