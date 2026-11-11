@@ -3,14 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-10 — Fixed-K Newton-Schulz: the saturated-branch premise is false past rank a^(2K), proved
+## 2026-11-10 — Fixed-K Newton-Schulz: no uniform positive saturated fraction as the rank grows, proved
 
-Task 120, `muon_frobenius_bound` (Lean, the op's exact-real instance). For every input, ||O||_F^2 <= a^(2K)
-(a = 3.4445; 2.35e5 at K = 5), so at most a^(2K) / lo^2 directions can sit in the band: a Theta(1) fraction of r is
-impossible past r of order a^(2K) (a flat spectrum leaves the band near r = 4.4e5). Also ||O||_F^2 <= 1.21^2 min(m, n):
-at a fixed stored fan and counted rank the stated capture entails both spectrum statements. Elsewhere they stay: an
-entry scale read by trained scales records no bound side; a read rank growing below a fixed vocab and a fused step
-held slice by slice each broke a first draft (measured).
+Task 120, `muon_frobenius_bound` (Lean, the op's exact-real instance). For every input ||O||_F^2 <= a^(2K)
+(a = 3.4445; 2.35e5 at K = 5), so the band fraction is at most a^(2K) / (r lo^2): a fraction c > 0 needs
+r <= a^(2K) / (c lo^2). No universal cutoff: (1, r^-2, ..., r^-2) keeps a nonlinear leading direction at any rank.
+Also ||O||_F^2 <= 1.21^2 min(m, n): at a fixed stored fan and counted rank the stated capture gives ||O||_F^2 =
+Theta(r), so both spectrum statements are deduplicated for that Frobenius reading. Elsewhere they stay: an entry
+scale read by trained scales records no bound side; a read rank growing below a fixed vocab and a fused step held
+slice by slice each broke a first draft (measured).
 
 ## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
 

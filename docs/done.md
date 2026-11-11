@@ -1,9 +1,9 @@
 # Done
 - **Orthogonalised-update Frobenius bound (task 120, 2026-11-10).** `muon_frobenius_bound` (Lean, executed quintic):
-  ||O||_F^2 <= 1.21^2 min(m, n) and <= a^(2K) for every input. At a fixed stored fan and counted rank the certified
-  capture entails the saturated-branch and flat-spectrum statements (`Orthogonal.capture_entailed`; deduplicated, not
-  discharged; a slice-by-slice reading re-states them): 468 -> 396 and 466 -> 395 uses, 68 -> 65 and 68 -> 64
-  models (#155's `assumption_reach.py --golden-only`).
+  ||O||_F^2 <= 1.21^2 min(m, n) and <= a^(2K) for every input. At a fixed stored fan and counted rank the
+  saturated-branch and flat-spectrum statements are deduplicated for the Frobenius reading, which the certified
+  capture gives (`Orthogonal.capture_entailed`; not discharged; a slice-by-slice reading re-states them):
+  468 -> 396 and 466 -> 395 uses, 68 -> 65 and 68 -> 64 models (`tools/assumption_reach.py --golden-only`).
 - **Master defects 2 (2026-11-10).** `weight_scales` reads a parameter #141 drops (`Derivation.dropped`: zero at init,
   loss-invariant, gpt's key biases) as zero, not "no derived rule"; the loop-change differential also refuses #149's
   exact fixed point (the cap alone no longer changes the answer); `rules._certified`'s per-call guard, unreachable,

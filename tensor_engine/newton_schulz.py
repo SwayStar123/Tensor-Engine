@@ -169,12 +169,14 @@ def orthogonal_saturated_branch() -> Stated:
         "trace-spread bound gives a fraction at delta / sqrt(r), which does not establish a fraction at the fixed "
         "delta, and conditioning alone can leave a single direction at delta / sqrt(r) (`rank_fraction_spread`). A "
         "square Gaussian gradient has about 2 delta sqrt(n) / pi of its directions below delta (1% at n = 64). At "
-        "fixed K beside a growing r this is a finite-range premise, false past r of order a^(2K) = "
-        f"{NEWTON_SCHULZ_LINEAR_GAIN ** 2:.3g} for every input: ||O||_F^2 <= a^(2K) (`muon_frobenius_bound` (b)) "
-        "holds at most a^(2K) / lo^2 directions in the band; polar is "
-        "asymptotically exact only with K >~ log r / (2 log a). Past it the derived rule is "
-        "`Orthogonal(branch='linear')` (`ORTHOGONAL_LINEAR_BRANCH`). At a fixed stored fan and counted rank the "
-        "certified capture entails it (`Orthogonal.capture_entailed`).",
+        "fixed K this is a finite-range premise: ||O||_F^2 <= a^(2K) (`muon_frobenius_bound` (b), a^(2K) = "
+        f"{NEWTON_SCHULZ_LINEAR_GAIN ** 2:.3g}) leaves a band fraction f <= a^(2K) / (r lo^2), so a required fraction "
+        "c > 0 needs r <= a^(2K) / (c lo^2): no uniform positive fraction as r grows. It is no universal cutoff: "
+        "(1, r^-2, ..., r^-2) keeps a nonlinear leading direction at any rank, so which branch holds depends on the "
+        "spectrum; the linear one (`Orthogonal(branch='linear')`, `ORTHOGONAL_LINEAR_BRANCH`) needs every value "
+        "below a^-K. Polar is asymptotically exact only with K >~ log r / (2 log a). At a fixed stored fan and "
+        "counted rank it is deduplicated for the Frobenius reading (`Orthogonal.capture_entailed`): the capture "
+        "gives ||O||_F^2 = Theta(r), not comparable singular values or a band.",
         consequence=("muon_operator_norm", "muon_frobenius_bound", "newton_schulz_spectral", "newton_schulz_band",
                      "muon_rank_cap"), special_cases=("rank_window",))
 

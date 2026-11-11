@@ -1375,8 +1375,8 @@ FLAT_SPECTRUM = Stated(
     "sets the effective rank by its decay (findings 2026-10-02). For `Ops.orthogonalise` the upper half of "
     "||O||_F^2 ~ r is proved for every input (`muon_operator_norm`, `muon_frobenius_bound` (a), with rank(O) <= "
     "rank(M): past step one the momentum M can exceed a declared R); this states the lower half. At a fixed stored "
-    "fan and counted rank the certified capture entails it (`Orthogonal.capture_entailed`). Nothing is proved for "
-    "calculus.Rotated.",
+    "fan and counted rank it is deduplicated for the Frobenius reading (`Orthogonal.capture_entailed`: the capture "
+    "gives ||O||_F^2 = Theta(r), not comparable singular values). Nothing is proved for calculus.Rotated.",
     consequence=("muon_operator_norm", "muon_frobenius_bound", "muon_rank_cap", "newton_schulz_spectral",
                  "newton_schulz_band"))
 FLAT_GRADIENT_SPECTRUM = Stated(

@@ -119,8 +119,8 @@ MUON_FROBENIUS_BOUND = Claim(
     used_by=("`calculus.Orthogonal`'s fixed-fan entailment (at a use whose min(fan_in, fan_out) is fixed, ||O||_F^2 = "
              "Theta(1) = Theta(r): (a) above, and below from the stated capture kappa_in = H_U / tr C <= ||O||_op^2 <= "
              "||O||_F^2, `bounded_matrix_action` (a)); `newton_schulz.orthogonal_saturated_branch` ((b): at fixed K at "
-             "most a^(2K)/lo^2 normalised directions can sit in the band [lo, hi], so the saturated premise's Theta(1) "
-             "fraction of r directions is false past r of order a^(2K) = 2.35e5 at K = 5)"),
+             "most a^(2K)/lo^2 normalised directions can sit in the band [lo, hi], so a band fraction c > 0 of r "
+             "directions needs r <= a^(2K) / (c lo^2): no uniform positive fraction as r grows)"),
     statement=("The executed Muon direction `Ops.orthogonalise steps eps g` (as in `muon_operator_norm`) has, for EVERY "
                "matrix g : m x n (any entries, including zero), steps and eps >= 0: (a) ||O||_F^2 <= (121/100)^2 "
                "min(m, n); (b) ||O||_F^2 <= 3.4445^(2 steps), with no rank assumption. Proof: on the Gram eigenvalues d "
@@ -129,7 +129,8 @@ MUON_FROBENIUS_BOUND = Claim(
                "transposition), (b) is p(s) <= a s on [0, 1.21] (b + c s^2 <= 0), hence phi^k(d) <= a^(2k) d. Upper "
                "bounds only, in exact real arithmetic (the op's real instance): the float iteration torch runs (its "
                "dtype and matmul accumulation order) matches it to rounding only, checked by "
-               "tests/test_lean_differential_updates.py, not proved."),
+               "tests/test_lean_differential_updates.py, not proved. One semantic difference, not rounding: at g = 0 "
+               "with eps = 0 Lean's totalised division gives O = 0, torch 0/0 = NaN."),
     terms=(),
     lean_identity="""
 ∀ (m n steps : ℕ) (eps : ℝ), 0 ≤ eps → ∀ (g : Fin m → Fin n → ℝ),
