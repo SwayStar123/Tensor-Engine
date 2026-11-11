@@ -200,7 +200,7 @@ def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | N
                       _transient(ahead) if dependencies else "",     # reads the engine's transient orders
                       kind="agree" if verdict == "agree" else "real")
             if row.kind == "real" and aligned:
-                _add_note(row, ALIGNMENT_NOTE)
+                _add_note(row, _alignment_note(ahead))
             rows.append(row)
     return rows
 
@@ -381,6 +381,17 @@ ALIGNMENT_NOTE = (f"{TRAINED_ALIGNMENT.name}: the fixed point's order rests on t
                   "by a step not derived")
 
 
+def _alignment_note(ahead) -> str:
+    """`ALIGNMENT_NOTE`, with the refusal's reason where the orders read the alignment as refused
+    (`Stated.refused_by`)."""
+    stated = next((s for s in ahead.stated if s.name == TRAINED_ALIGNMENT.name), None)
+    if stated is None:
+        raise ValueError("a row rests on the trained alignment, but the orders do not state "
+                         f"{TRAINED_ALIGNMENT.name!r}")
+    reason = stated.statement.removeprefix(TRAINED_ALIGNMENT.statement).strip()
+    return f"{ALIGNMENT_NOTE} ({reason})" if reason else ALIGNMENT_NOTE
+
+
 def _add_note(row: Row, note: str) -> None:
     row.note = f"{row.note}; {note}" if row.note else note
 
@@ -392,7 +403,7 @@ STEP_QUANTITIES = {"delta": ("delta", 0), "update": ("update", 0), "grad": ("ten
 def _transient(ahead) -> str:
     """What a row reading the engine's transient orders (`onset.orders`) rests on, but `TRAINED_ALIGNMENT` (cited on
     the rows resting on it, `_first_steps`)."""
-    return "; ".join(s.name for s in ahead.stated if s is not TRAINED_ALIGNMENT)
+    return "; ".join(s.name for s in ahead.stated if s.name != TRAINED_ALIGNMENT.name)
 
 
 OPEN_KINDS = ("nondegeneracy", "bound", "crossover")     # rows neither agreement nor a disagreement (module docstring)
@@ -461,7 +472,7 @@ def _first_steps(rows: list[Row], ahead, ratios: dict | None = None, param_state
             r.kind = "onset"
         _add_note(r, _transient(ahead))
         if k >= fixed and ahead.rests_on_alignment(quantity, r.name):
-            _add_note(r, ALIGNMENT_NOTE)
+            _add_note(r, _alignment_note(ahead))
     return rows
 
 
@@ -522,7 +533,7 @@ def _nondegeneracy(rows: list[Row], derivation, optimizer, damping: bool, floors
                          f"does not tell its mean from zero below {floor:.2g} sd at this step")
                 _add_note(r, f"open: rests on '{part.stated}'; the limit {below}")
                 for s in alternative.stated[1:]:        # past `TRANSIENT_PROPAGATION`: what the mean-zero reading adds
-                    if s is not TRAINED_ALIGNMENT:
+                    if s.name != TRAINED_ALIGNMENT.name:
                         _add_note(r, f"{s.name}: {s.statement}")
                 break
     return rows

@@ -203,6 +203,12 @@ class Stated:
         return (Rung.PROVED if self.proved else Rung.CHECKED if self.check else
                 Rung.IRREDUCIBLE if self.irreducible else Rung.STATED)
 
+    def refused_by(self, error: Exception) -> Stated:
+        """This statement read where an evaluation was refused, with the refusal's message (an engine limit, e.g. the
+        scale cap, is no derived result)."""
+        return replace(self, statement=f"{self.statement} Read so because an evaluation was refused: "
+                                       f"{type(error).__name__}: {error}")
+
 
 @dataclass(frozen=True)
 class Monotonicity:
@@ -317,8 +323,9 @@ class Checked(StrEnum):
 @dataclass(frozen=True)
 class Verdict:
     """The check of a rule returned where several axes grow together (`Derivation.coupled`,
-    `Derivation.joint_optimality_unchecked`), made where it is decided. ``owners``: the parameters whose rules rest on
-    it (None: every rule); ``reason``: what was checked and why; ``rule``: the coupled variable it returns, if one."""
+    `Derivation.joint_optimality_unchecked`), made where it is decided. ``owners``: the parameters and factors whose
+    rules rest on it (None: every rule); ``reason``: what was checked and why; ``rule``: the coupled variable it
+    returns, if one."""
     kind: Checked
     owners: tuple[str, ...] | None
     reason: str

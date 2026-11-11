@@ -1,11 +1,16 @@
 """Every derivation checks the exact certificate of the LP result it returns."""
+import copy
+import json
 from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, Graph, Mono, derive, derive_for
+from tensor_engine import ADAM, Mono, derive, derive_for, format_table, parameterize
+from tensor_engine.assumptions import Checked
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.lp import Certificate, rational_point, verify
+from tensor_engine.parameterization import PRODUCT_COEFFICIENTS
+from tensor_engine.rules_data import export_rules, load_rules
 import tensor_engine.solve as solver
 
 from tensor_engine.model_zoo.models import mlp, mlp_with_positions
@@ -100,7 +105,7 @@ def test_corrupted_returned_gradient_is_rejected(monkeypatch):
 
     def corrupt(graph, d, refuse=False):
         d = original(graph, d, refuse)
-        d.params["W_in"].grad_out = d.params["W_in"].grad_out + Mono.of(width=1)
+        d.params["W_in"].grad = d.params["W_in"].grad + Mono.of(width=1)
         return d
 
     monkeypatch.setattr(solver, "_at_returned_rules", corrupt)
@@ -108,7 +113,9 @@ def test_corrupted_returned_gradient_is_rejected(monkeypatch):
         derive_for(mlp_with_positions(), ADAM)
 
 
-def test_returned_rule_evaluation_propagates_scale_complexity(monkeypatch):
+def test_returned_rule_evaluation_outgrowing_the_scale_cap_keeps_the_product(monkeypatch):
+    """The cap is the engine's limit, not the rules': the coupled rules' evaluation fails as an unsettled one does, and
+    the per-axis product is kept with the cap as its reason."""
     original = solver._evaluated
 
     def too_complex(graph, scales, assumptions, factors, unsettled=False):
@@ -117,8 +124,44 @@ def test_returned_rule_evaluation_propagates_scale_complexity(monkeypatch):
         return original(graph, scales, assumptions, factors, unsettled)
 
     monkeypatch.setattr(solver, "_evaluated", too_complex)
-    with pytest.raises(ScaleTooComplex, match=r"coupled rules mu\[W_h\].*probe limit"):
-        derive_for(mlp_with_positions(), ADAM)
+    d = derive_for(mlp_with_positions(), ADAM)
+    assert not d.coupled
+    assert [(note.kind, note.owners, note.reason.split(";")[0]) for note in d.joint_optimality_unchecked] == [
+        (Checked.KEPT, (name,), f"mu[{name}]: coupled-rule evaluation failed (outgrew the scale cap (probe limit))")
+        for name in ("W_h", "W_out")]
+    # the qualification reaches every rendering of the kept coefficients (codegen: tests/test_codegen.py)
+    rules = parameterize(d, ADAM)
+    assert {name: [s.name for s in r.product_kept] for name, r in rules.items() if r.product_kept} == {
+        "W_h": ["per-axis product kept"], "W_out": ["per-axis product kept"]}
+    assert all("outgrew the scale cap" in r.product_kept[0].statement for r in rules.values() if r.product_kept)
+    assert [line.split()[0] for line in format_table(rules).splitlines()[2:]] == ["W_in", "W_h*", "W_out*", "*"]
+    data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32, "positions": 16})))
+    # only the coefficients computed from sigma / mu / alpha are qualified; the 1 - beta clocks stay exponents
+    kept = ["per-axis product kept"]
+    statuses = {name: {c: entry["status"] for c, entry in p["entries"].items() if entry["status"] != "not_applicable"}
+                for name, p in data["parameters"].items()}
+    assert set(statuses["W_in"].values()) == {"exponent"}
+    for name in ("W_h", "W_out"):
+        valued = [c for c in PRODUCT_COEFFICIENTS if getattr(rules[name], c) is not None]
+        assert {"lr", "multiplier"} <= set(valued)
+        assert statuses[name] == {**{c: "per_axis_product" for c in valued},
+                                  "one_minus_beta1": "exponent", "one_minus_beta2": "exponent"}
+        assert all(data["parameters"][name]["entries"][c]["premises"] == kept for c in valued)
+    assert load_rules(data).rules == rules
+
+    def refused(coefficient, change, message):
+        corrupt = copy.deepcopy(data)
+        change(corrupt["parameters"]["W_h"]["entries"][coefficient])
+        with pytest.raises(ValueError, match=message):
+            load_rules(corrupt)
+
+    # the qualification cannot be dropped, given to a clock, lost or changed
+    refused("lr", lambda entry: entry.update(status="exponent"), r"W_h\.lr: invalid status 'exponent'")
+    refused("one_minus_beta1", lambda entry: entry.update(status="per_axis_product", premises=kept),
+            r"W_h\.one_minus_beta1: invalid status 'per_axis_product'")
+    refused("lr", lambda entry: entry.pop("premises"), r"W_h\.lr: missing premises")
+    refused("lr", lambda entry: entry.update(premises=["crossed-fan inits held"]),
+            r"W_h\.lr: premises \['crossed-fan inits held'\] are not its parameter's \['per-axis product kept'\]")
 
 
 def test_corrupted_gradient_evaluation_and_sample_are_rejected(monkeypatch):
