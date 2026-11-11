@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-11 — The P36 overlap: per contracted Gram, at corresponding positions; one joint read unresolved
+
+Review of #205. P is the Gram over the coordinates the q, k, v maps contract (heads kept apart: d^-1/2, not
+(heads·d)^-1/2), the norm over exactly those; q, k, v must read H at the same positions (keys with batch and
+position swapped meet the values nowhere). Paired against the own-values control (shared bias cancels), the
+token-id joint ray agrees (-0.02 ± 0.02); the normed 2-feature dense joint ray does not (+0.12 ± 0.03, held-out
++0.13 ± 0.03), open (todo (C)).
+
 ## 2026-11-10 — tied_roundtrip's R init is 1 since #142
 
 R reads a = Wᵀc ~ n^-1/2, so init 1 keeps z3 = Σ R a Θ(1) (before #142 it was n^-1/2); W's rules are unchanged. The frozen posthoc data is updated.

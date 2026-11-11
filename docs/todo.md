@@ -84,6 +84,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   m + λP. Also position_reduce a nonnegative op's mean. → findings 2026-11-10, P36 (#143)
   - Lean: the overlap branch is sound given its claim (`forward_attend_overlap_sound`); the claim is derived on
     executed ops only for bounded scores (`attention_exact_moment_dominated`), not Gaussian ones.
+  - Normed fixed-size dense input, joint ray (`test_sequence`): the shared read is shallower than the own-values
+    control by +0.12 ± 0.03 (paired slopes; held-out +0.13), unresolved, asserted as measured. Token ids agree
+    (-0.02 ± 0.02).
   - #171: `score_input` should require exactly one `base.pairwise_contractions` result once #171 merges (a sum of
     contractions currently gives None: safe).
   - The TP calculator does not reach seq growth (`attend.limit` at a fixed count).
