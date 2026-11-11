@@ -85,7 +85,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Blocks | 25710 | 0% | extra | 0 / 44 | - | 623 (0) |
 | - | 25130 | 58% | rule model | - | - | 619 (0) |
 | RuleCheck | 16260 | 90% | rule model | 0 / 8 | - | 76 (0) |
-| DepthRay | 11833 | 0% | extra | 0 / 23 | - | 373 (0) |
+| DepthRay | 11835 | 0% | extra | 0 / 23 | - | 373 (0) |
 | CLT | 8274 | 0% | extra | 0 / 34 | - | 447 (0) |
 | BlockDepthTwo | 8122 | 0% | cited | 0 / 8 | - | 106 (0) |
 | UniformInTime | 6791 | 0% | cited | 0 / 4 | - | 30 (0) |
@@ -119,7 +119,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | StreamMix | 1925 | 85% | rule | 11 / 11 | primitives | 229 (0) |
 | AttnBall | 1913 | 6% | research | 2 / 24 | primitives | 252 (0) |
 | ProgramsAS | 1889 | 0% | research | 0 / 16 | - | 336 (0) |
-| Solver | 1867 | 0% | extra | 0 / 3 | - | 19164 (19148) |
+| Solver | 1867 | 0% | extra | 0 / 3 | - | 19366 (19350) |
 | shared: Vardim, VardimPL, VardimUniform | 1791 | 0% | extra | - | - | 0 (0) |
 | AdamSdeLimit | 1769 | 100% | rule | 3 / 3 | calculus | 59 (0) |
 | UpdateActions | 1611 | 57% | rule model | 0 / 10 | - | 66 (0) |

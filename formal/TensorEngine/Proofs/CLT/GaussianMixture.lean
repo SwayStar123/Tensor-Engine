@@ -1,7 +1,7 @@
 /- Fresh Gaussian readouts: concentration of the executed feature second moment implies a Gaussian
    distributional limit. The coefficients may be arbitrary dependent random features. -/
 import Mathlib.MeasureTheory.Function.ConvergenceInDistribution
-import TensorEngine.Proofs.Blocks.RandStream
+import TensorEngine.Proofs.Blocks.RandStream.Limit
 
 open MeasureTheory ProbabilityTheory Filter Topology Matrix
 

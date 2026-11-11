@@ -5,7 +5,7 @@
    (tangents) and the adjoint identities (`head_adj` per head, `AttnNet.lin_adj`, `AttnNet.sum_outer`). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.HeadGrad
-import TensorEngine.Proofs.Blocks.TrainAllExec
+import TensorEngine.Proofs.Blocks.TrainAllExec.Net
 
 open Finset
 
