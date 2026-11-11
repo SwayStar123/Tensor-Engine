@@ -223,6 +223,7 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
     import inspect
 
     from tensor_engine import ADAM, SGD, Graph, Mono, derive_for
+    from tensor_engine.assumptions import GradientScale
     from tensor_engine.claim_readers import readers
     from tensor_engine.claims.core import claims_used
     from tensor_engine.model_zoo.models import attention_block, deep_transformer, hdit_graph
@@ -253,6 +254,7 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
     for graph, optimizer in runs:
         with claims_used() as read:
             derivation = derive_for(graph, optimizer)
+        assert derivation.assumptions.gradient_scale == GradientScale.TRAINING
         read_in.append((graph, derivation, {claim.name for claim in read}))
     regime_claims = [claim for claim in CLAIMS.values() if claim.regime is not None]
     assert regime_claims
@@ -273,12 +275,14 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
                 assert readers_, f"no op of {sorted(kinds)} reads {claim.name} in its backward ({label})"
                 checked = 0
                 for graph, op, derivation, inputs in readers_:
+                    # every run here is at training gradient scale: the regime's trained reading (`Stated.trained`)
+                    regime = claim.regime.trained or claim.regime
                     for i in inputs:
                         upstream = _trained_upstream(op.inputs[i], op)
                         checked += bool(upstream)
-                        assert not upstream or _regime_reaches(claim.regime, upstream, graph, derivation), \
+                        assert not upstream or _regime_reaches(regime, upstream, graph, derivation), \
                             f"{op.output.name} reads {claim.name} for input {i} but no trained parameter upstream " \
-                            f"of it states `{claim.regime.name}`"
+                            f"of it states `{regime.name}`"
                 assert checked, f"no reader of {claim.name} has a trained parameter upstream ({label})"
             else:
                 for _, op, derivation in ops:

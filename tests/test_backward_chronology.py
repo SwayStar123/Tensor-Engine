@@ -2,8 +2,8 @@
 executed through the shipped ops (float64 `torch_ops`, torch autograd): a use's backward product W^T g against its CLT
 size s^2 fan_out ms(g) (claims.LINEAR_BACKWARD_RANDOM) over ``SEEDS`` draws, tolerance ``SIGMAS`` standard errors.
 Where a finite-width value is known it is the real Wishart moment E tr (G^T G)^k (G Gaussian, k <= 4), compared as a
-ratio of seed means (delta-method standard error). No rule reads the bounds (no graph's loss end is in the Lean class,
-docs/todo.md), so the assumption stays stated on every program here.
+ratio of seed means (delta-method standard error). The ordered program is certified (`chronology`, P51 Theorem 1A): its init reading is
+discharged, its trained one stays stated; the out-of-order programs keep the init reading.
 Null calibration of the SIGMAS band: a ratio of S seed means is normal to first order (delta method), so SIGMAS = 4
 standard errors from S = SEEDS draws is two-sided about 6e-5 per check (Student-t at S - 1 degrees is looser).
 """
@@ -15,7 +15,7 @@ import pytest
 import torch
 
 from tensor_engine import Assumptions, Graph, derive_for, torch_ops
-from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE
+from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE
 from tensor_engine.calculus import SGD
 
 WIDTHS = (128, 256, 512)
@@ -70,7 +70,7 @@ def test_an_ordered_program_lies_in_the_sandwich(act, rho):
     """The ratio of seed means is in [1, 1 + rho] of the CLT size, the limit band (P39), up to the seed band. The
     identity case has the exact finite-width upper end 1 + rho + 1/n (E (G^T G)^2 = m (m + n + 1) I, G m x n) and the
     quadratic loss (g = W x) attains it as a ratio of expectations, so the band can fire; tanh has no derived finite-n
-    value, only the limit check. The graph's loss gradient is not given, so the engine states the reading."""
+    value, only the limit check. The graph is certified: the init reading is discharged, the trained one stated."""
     for n in WIDTHS:
         ratio, se = _ratio_of_means([_backward_terms(n, rho, act, seed) for seed in range(SEEDS)])
         upper = 1 + rho + (1 / n if act == "identity" else 0)
@@ -78,7 +78,8 @@ def test_an_ordered_program_lies_in_the_sandwich(act, rho):
         if act == "identity":
             assert abs(ratio - upper) <= SIGMAS * se, (n, ratio, se)
     # W^T g is the backward signal E's gradient reads (W's own gradient does not use it)
-    assert RANDOM_BACKWARD_INDEPENDENCE in derive_for(_ordered_graph(act, rho), SGD, INIT).param_stated["E"]
+    assert RANDOM_BACKWARD_INDEPENDENCE not in derive_for(_ordered_graph(act, rho), SGD, INIT).param_stated["E"]
+    assert TRAINED_RANDOM_BACKWARD_INDEPENDENCE in derive_for(_ordered_graph(act, rho), SGD).param_stated["E"]
 
 
 def _alternation_terms(n: int, terms: int, seed: int) -> tuple[float, float]:

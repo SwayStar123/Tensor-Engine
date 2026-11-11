@@ -108,10 +108,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   logits is strictly positive without one (no such floor kind): Mixtral and Qwen3-MoE state it again.
   The act backward lower bounds pair phi'(z) with phi'(-z) on a Gaussian, but no input-law reading is stated for them
   (`positivity.READINGS` lists forward keys only): pre-existing, found in review.
-  Random backward independence (task 121), open: route = P51 Theorem 1A (measurable inputs, moments allowed). Missing:
-  Lean Lemma 2 (adaptive conditioning, on `Programs.GenX.resampleGen_law`), Lemma 3 (chi-square tails, 1/4-net), the
-  union bound around `transpose_event_core`; a compile of the init forward + reverse pass into that program; the
-  per-use audit. The trained reading and the norm's radial share (Theorem 1B) stay stated.
+  Random backward independence (tasks 121, 123): split into the init reading, discharged per use by `chronology`
+  (P51 Theorem 1A, `transpose_event_program`, Lean statement a placeholder until its proof lands), and `trained random
+  backward independence` (stated). The ray condition needs every certified fan-in to grow on every scaling axis, so
+  no graph with a depth, seq or batch axis is certified; open: a per-ray discharge. The norm's radial share (1B) stays
+  stated; the first-step constants read W^T g as Gaussian (`Linear.first_step`) and state nothing.
   The norm backward's attainment is gated by gradient parity (sign-symmetric flip sources, a growing statistic, the
   stated `deterministic loss gradient at init`); the coefficient certificate and first-step constant still read an
   uncorrelated gradient.

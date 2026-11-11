@@ -7,7 +7,7 @@ import pytest
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNMENT, ExactRank,
-                                       CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, RANDOM_BACKWARD_INDEPENDENCE,
+                                       CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
                                        READOUT_COHERENCE, TESTED_USE_NONCANCELLATION,
                                        UNIFORM_IDS, UPDATE_INPUT_ALIGNMENT, Structure, VANISHING_Z_DOT, declared_positions)
 from tensor_engine.calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Identity,
@@ -417,8 +417,8 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     assert Grafted(Elementwise(), Orthogonal()).assumes == (      # one eps on sqrt(v) and ||M||_F
         CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE, *orthogonal, SHARED_DAMPING)
     def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
-        primitive = {VANISHING_Z_DOT, RANDOM_BACKWARD_INDEPENDENCE, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION,
-                     UNIFORM_IDS, UPDATE_INPUT_ALIGNMENT, declared_positions(Mono())}
+        primitive = {VANISHING_Z_DOT, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, BACKWARD_ALIGNMENT,
+                     TESTED_USE_NONCANCELLATION, UNIFORM_IDS, UPDATE_INPUT_ALIGNMENT, declared_positions(Mono())}
         d = derive_for(mlp(), optimizer)
         capture = {s for c in d.capture.values() for s in c.stated}
         assert capture <= set(d.stated)

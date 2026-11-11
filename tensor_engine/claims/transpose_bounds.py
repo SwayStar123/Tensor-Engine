@@ -2,11 +2,13 @@
 unordered bounds and the radial share of a norm's output gradient (`Core.lean`), and the ordered sandwich for the
 engine's limit row map, the real-ratio recursion `VardimReal.Spec.stage`, with its finite-width reading
 (`Limit.lean`, `Width.lean`). Special cases of `RANDOM_BACKWARD_INDEPENDENCE` and the norm's `bounded radial share`;
-no rule reads them yet. `TRANSPOSE_EVENT_CORE` (`Event.lean`) is P51's deterministic step, an abstract inequality not
-tied to `VardimReal.execute`."""
+no rule reads them. `TRANSPOSE_EVENT_CORE` (`Event.lean`) is P51's deterministic step, an abstract inequality not tied
+to `VardimReal.execute`; `TRANSPOSE_EVENT_PROGRAM` is P51 Theorem 1A on the executed program, which the per-use guard
+`chronology.ordered` reads (its Lean statement is a placeholder until task 123's proof lands)."""
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
 from .core import Claim, claim_exports
 
@@ -147,6 +149,38 @@ TRANSPOSE_EVENT_CORE = Claim(
 """,
 )
 
+def _band(constants, rho, counts, sources, delta, d):
+    """P51 Theorem 1A's band (1 - eps, 1 + rho + eps) of R / (rho Q) at u / d = eps^2 / (tail (1 + rho)),
+    u = max(f_w, b_w) log net + log(union M / delta); None where eps > 1 (the theorem is silent)."""
+    u = max(counts) * math.log(constants["net"]) + math.log(constants["union"] * sources / delta)
+    eps = math.sqrt(constants["tail"] * (1 + rho) * u / d)
+    return None if eps > 1 else (1 - eps, 1 + rho + eps)
+
+
+TRANSPOSE_EVENT_PROGRAM = Claim(
+    name="transpose_event_program",
+    used_by=("chronology.ordered (per use: discharges RANDOM_BACKWARD_INDEPENDENCE's init reading where its hypotheses "
+             "are decided from the graph, `chronology.analyse`)"),
+    statement=("P51 Theorem 1A on the executed program (GenX): matrix-vector uses Ops.linear / Ops.linearT of iid "
+               "Gaussian sources, every input an arbitrary measurable function of earlier outputs and of fixed data "
+               "(norms, empirical moments, the loss gradient at a fixed-size readout and gates allowed). For each "
+               "certified source w (m_w x d_w, entries N(0, 1/d_w)) whose every forward use precedes every transposed "
+               "use in the executed schedule, f_w, b_w its forward and transposed matrix-vector uses (vectors), with "
+               "probability at least 1 - delta, simultaneously for every transposed use: (1 - eps) rho_w Q <= R <= "
+               "(1 + rho_w + eps) rho_w Q (R = |T^T delta|^2 / d, rho Q = |delta|^2 / d, rho_w = m_w / d_w), provided "
+               "u / d_w <= eps^2 / (1024 (1 + rho_w)) for every certified w, u = max_w max(f_w, b_w) log 9 + "
+               "log(4 M / delta), M the number of certified sources. On a scaling ray the reading of rms(W^T g) at "
+               "sigma + f/2 + gamma + kappa (claims.LINEAR_BACKWARD_RANDOM) is then a tolerated two-sided size "
+               "where rho_w = O(1) and (1 + rho*)(max cap + log M) = o(min_w d_w)."),
+    terms=(),
+    constants=(("tail", Fraction(1024)), ("net", Fraction(9)), ("union", Fraction(4))),
+    evaluator=_band,
+    lean_identity="""
+-- TODO(task 123): the lead replaces this placeholder with the Lean statement of P51 Theorem 1A on the executed program.
+True
+""",
+)
+
 TRANSPOSE_UNORDERED = Claim(
     name="transpose_unordered",
     used_by="RANDOM_BACKWARD_INDEPENDENCE (special case: its upper side in any order of uses); read by no rule",
@@ -209,6 +243,7 @@ RADIAL_SHARE_BOUND = Claim(
 """,
 )
 
-CLAIMS = (TRANSPOSE_SANDWICH, TRANSPOSE_SANDWICH_LIMIT, TRANSPOSE_EVENT_CORE, TRANSPOSE_UNORDERED, RADIAL_SHARE_BOUND)
+CLAIMS = (TRANSPOSE_SANDWICH, TRANSPOSE_SANDWICH_LIMIT, TRANSPOSE_EVENT_CORE, TRANSPOSE_EVENT_PROGRAM, TRANSPOSE_UNORDERED,
+          RADIAL_SHARE_BOUND)
 
 __all__ = claim_exports(globals())

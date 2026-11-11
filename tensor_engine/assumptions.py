@@ -182,12 +182,15 @@ class Stated:
     derived; not part of its identity.
 
     ``proved``: claims proving it from weaker premises in the rule's setting. ``check``: the `validate` function that
-    confirms or refutes it on the user's module. ``irreducible``: why it is a fact of the user's data or intent."""
+    confirms or refutes it on the user's module. ``irreducible``: why it is a fact of the user's data or intent.
+    ``trained``: what the same reading is at training gradient scale (`GradientScale.TRAINING`), where this one is the
+    init reading a per-use certificate discharges (`provenance.backward_regimes`); not part of its identity."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
     special_cases: tuple[str, ...] = ()
     entails: tuple = field(default=(), compare=False, repr=False)
+    trained: Stated | None = field(default=None, compare=False, repr=False)
     rise: Callable | None = field(default=None, compare=False, repr=False)
     rank_one_lift: bool = field(default=False, compare=False, repr=False)
     proved: tuple[str, ...] = ()
@@ -376,22 +379,34 @@ VANISHING_Z_DOT = Stated(
     special_cases=("propagation_zdot", "netsor_transpose_zdot"),
 )
 
+TRAINED_RANDOM_BACKWARD_INDEPENDENCE = Stated(
+    "trained random backward independence",
+    "At training gradient scale, the backward product W0^T g of a random init matrix is read at its CLT size over "
+    "fan-out (claims.LINEAR_BACKWARD_RANDOM) with g the trained gradient: training correlates g with W0 (each step's "
+    "update is built from W0's own backward products), and neither its cancellation nor a growth past a constant is "
+    "excluded. Refuted in general (P48 6.4, P51 7.1): a frozen square source reused by a trained vector reaches 2/5 of "
+    "the CLT size at zero matrix drift, and SGD on -|T e|^2 / 2n lifts it to 1 + rho (1 + eta)^2t after t steps. No "
+    "per-use certificate.",
+)
+
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
-    "The backward product W0^T g of a random init matrix is read at its CLT size over fan-out "
+    "The backward product W0^T g of a random init matrix at init is read at its CLT size over fan-out "
     "(claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from g's dependence on W0 neither cancels the CLT term nor "
-    "exceeds it by more than a constant. Proved end to end (Gaussian init, width limit) for a matrix used at most once "
-    "forward then once transposed. In the width limit at fixed rho = fan_out / fan_in the mean square is within "
-    "[1, 1 + rho] of the CLT size when every forward use of W0 precedes every transposed one (P39's scope: a forward "
-    "then a backward pass at init): no cancellation, but the Z-dot term can reach rho times the CLT term. "
-    "Lean (claims.TRANSPOSE_SANDWICH_LIMIT, with its finite-width reading) covers moment-free programs with all "
-    "classes growing; no shipped graph is in that class. In any order the bounds are [(1 - rho^1/2)_+^2, "
-    "(1 + rho^1/2)^2], so a square W0 reused on inputs built from W0^T (a training step, a transposed use in the "
-    "forward pass) can cancel it, towards 0 as programs lengthen (the lower constant is 0 for every fan_out >= "
-    "fan_in). A fan ratio growing with width has only the operator-norm upper bound when fan-out <= fan-in "
-    "(claims.PROPAGATION_SPLIT).",
+    "exceeds it by more than a constant. Discharged at a use `chronology.ordered` certifies (P51 Theorem 1A, "
+    "claims.TRANSPOSE_EVENT_PROGRAM): an iid Gaussian source read only by counted matrix-vector uses, every "
+    "forward-type use before every transposed-type one over the init forward, loss and reverse pass of every certified "
+    "source at once, fan ratio O(1) and every certified use count o(fan-in) on every scaling axis; there the product's "
+    "mean square is within [1 - eps, 1 + rho + eps] of the CLT size with high probability (a tolerated two-sided size, "
+    "not independence or a CLT equality). In the width limit at fixed rho with every forward use first it lies in "
+    "[1, 1 + rho] (P39; Lean: claims.TRANSPOSE_SANDWICH_LIMIT). In any order the bounds are [(1 - rho^1/2)_+^2, "
+    "(1 + rho^1/2)^2], so a square W0 reused on inputs built from W0^T (a transposed use in the forward pass, a tied "
+    "embedding and unembedding) can cancel it or exceed 1 + rho (P51 6.1: 5/2 and 14/5). A fan ratio growing with "
+    "width has only the operator-norm upper bound when fan-out <= fan-in (claims.PROPAGATION_SPLIT). At training "
+    "gradient scale the reading is `trained random backward independence`.",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
-                   "transpose_sandwich", "transpose_sandwich_limit", "transpose_unordered"),
+                   "transpose_sandwich", "transpose_sandwich_limit", "transpose_unordered", "transpose_event_program"),
+    trained=TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
 )
 
 BACKWARD_ALIGNMENT = Stated(

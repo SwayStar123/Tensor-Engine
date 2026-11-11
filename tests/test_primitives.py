@@ -3,7 +3,7 @@ import pytest
 
 from tensor_engine import Assumptions, Mono, activations, primitives
 from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, ROUTED_SIGN_COHERENCE, TESTED_USE_NONCANCELLATION,
-                                       VANISHING_Z_DOT, declared_positions)
+                                       TRAINED_RANDOM_BACKWARD_INDEPENDENCE, VANISHING_Z_DOT, declared_positions)
 from tensor_engine.exponents import ONE, Envelope
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.rulelang import DIRECTIONS
@@ -215,10 +215,17 @@ def test_coherent_tied_linear_use_reports_the_clt_forward_assumption_of_its_rema
         VANISHING_Z_DOT, TESTED_USE_NONCANCELLATION, declared_positions(Mono()))
 
 
-def _carriers(graph, stated=RANDOM_BACKWARD_INDEPENDENCE, optimizer=None, assumptions=Assumptions()):
-    """The parameters `derive_for` attaches ``stated`` to (default Adam), after checking the graph-level report."""
+def _carriers(graph, stated=None, optimizer=None, assumptions=Assumptions()):
+    """The parameters `derive_for` attaches ``stated`` to (default Adam; default the random backward reading at the
+    gradient scale), after checking the graph-level report."""
     from tensor_engine import ADAM, derive_for
-    return _carried(derive_for(graph, optimizer or ADAM, assumptions), stated)
+    return _carried(derive_for(graph, optimizer or ADAM, assumptions), stated or _random_backward(assumptions))
+
+
+def _random_backward(assumptions):
+    """The random backward reading at ``assumptions``' gradient scale (`Stated.trained`)."""
+    init = assumptions.gradient_scale == Assumptions(gradient_scale="init").gradient_scale
+    return RANDOM_BACKWARD_INDEPENDENCE if init else TRAINED_RANDOM_BACKWARD_INDEPENDENCE
 
 
 def _carried(derivation, stated):
@@ -244,19 +251,20 @@ def _readout_chain(cut=None, out_width=0, zero_init=True):
     return g
 
 
-@pytest.mark.parametrize("gradient_scale", ["init", "training"])
-def test_random_backward_independence_rests_on_the_parameters_upstream_of_the_reading(gradient_scale):
+@pytest.mark.parametrize("gradient_scale, carriers", [("init", set()), ("training", {"V"})])
+def test_random_backward_independence_rests_on_the_parameters_upstream_of_the_reading(gradient_scale, carriers):
     """Only V's gradient passes through W^T g; W's and R's do not (the use's own parameter is not upstream of it), and
-    a zero-init R reads no random backward. Nothing structural exempts it: at init too."""
-    assert _carriers(_readout_chain(), assumptions=Assumptions(gradient_scale=gradient_scale)) == {"V"}
+    a zero-init R reads no random backward. At init W's use is certified (`chronology`: W is used once, forward
+    before transposed), so the init reading is discharged; the trained one stays stated."""
+    assert _carriers(_readout_chain(), assumptions=Assumptions(gradient_scale=gradient_scale)) == carriers
 
 
 def test_derive_reports_the_backward_regimes_without_an_optimizer():
     """`derive` (no optimizer) states the regimes a trained gradient's backward readings rest on."""
     from tensor_engine import derive
     d = derive(_readout_chain())
-    assert RANDOM_BACKWARD_INDEPENDENCE in d.stated
-    assert {name for name, found in d.param_stated.items() if RANDOM_BACKWARD_INDEPENDENCE in found} == {"V"}
+    assert TRAINED_RANDOM_BACKWARD_INDEPENDENCE in d.stated
+    assert {name for name, found in d.param_stated.items() if TRAINED_RANDOM_BACKWARD_INDEPENDENCE in found} == {"V"}
 
 
 @pytest.mark.parametrize("cut", ["frozen", "stop_gradient"])
@@ -320,7 +328,7 @@ def test_a_regime_about_a_growing_sum_is_stated_only_where_the_sum_grows(out_wid
     graph = _readout_chain(out_width=out_width, zero_init=False)
     d = derive_for(graph, ADAM)
     regimes = backward_regimes(graph, d.assumptions, d.scales)
-    for stated in (RANDOM_BACKWARD_INDEPENDENCE, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION):
+    for stated in (TRAINED_RANDOM_BACKWARD_INDEPENDENCE, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION):
         assert {name for name, found in regimes.items() if stated in found} == carriers, stated.name
 
 
@@ -504,15 +512,15 @@ def test_tied_transformer_states_random_backward_independence_at_init():
 
 @pytest.mark.parametrize("vocab_grows", [True, False], ids=["growing_vocab", "fixed_vocab"])
 def test_a_tied_head_states_random_backward_independence_over_a_growing_vocabulary(vocab_grows):
-    """embed -> W -> relu -> ln_f -> the tied head embed^T: the head's backward sums over the vocabulary, so ln_f and W
-    (upstream of the head only) rest on its random backward exactly when the vocabulary grows; embed always does
-    (through W^T, a sum over the growing width)."""
+    """embed -> W -> relu -> ln_f -> the tied head embed^T: the head's backward sums over the vocabulary, so ln_f, W
+    and embed rest on its random backward exactly when the vocabulary grows (embed, tied, is never certified); W^T's, a
+    sum over the growing width, is certified at init (`chronology`: W is a separate source, used in order)."""
     from tensor_engine import Graph
     g = Graph()
     vocab, d = g.dim("vocab", **({"width": 1} if vocab_grows else {})), g.dim("d_model", width=1)
     h = g.act(g.linear(g.linear(g.input("tokens", vocab), d, "embed"), d, "W"), "relu", "a")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed", shared="embed", scale=None, free_axes=("width",)))
-    expected = {"embed", "W", "ln_f"} if vocab_grows else {"embed"}
+    expected = {"embed", "W", "ln_f"} if vocab_grows else set()
     assert _carriers(g, assumptions=Assumptions(gradient_scale="init")) == expected
 
 
