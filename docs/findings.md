@@ -36,8 +36,7 @@ value-mapped parameter keeps its traced constant. BatchNorm's batch rules hold a
 (findings log 2026-11-06 'A scan's memory is min(sequence, ...', 'One-step changes along a sequence tied to width...'; 2026-11-04 'A fused projection's one exponent...', 'The delta rule's readout-like v...', 'A tied head's n^-1...', 'A parameter read through a value map...', 'BatchNorm's batch rules...'; 2026-11-05 'An exchange tie is split at its midpoint...').
 
 Seed noise in the gates' cross-width contrasts is cut mostly by the data stream the registered design already shares;
-nested init gives no gate-level gain ([findings log](findings_log.md#2026-11-07--coupled-widths-the-shared-data-stream-gives-most-of-the-seed-noise-cut-nesting-gives-no-gate-level-gain)). Gate 1a.1's exact two-cone null halves
-DeepSeek's seed count; Llama's is set by its 7-seed pilot's uncertainty, not the null. Gate 2.1 is valid under any
+nested init gives no gate-level gain ([findings log](findings_log.md#2026-11-07--coupled-widths-the-shared-data-stream-gives-most-of-the-seed-noise-cut-nesting-gives-no-gate-level-gain)). Gate 1a.1's exact two-cone null and an exactly covering count need, as registered, Llama 46 + 66 seeds and DeepSeek 55920 + 6758 (one near-boundary row, Engine keymask_1, sets DeepSeek's pilot). Gate 2.1 is valid under any
 divergence; its local estimand keeps power where runs diverge (0.95 at 31–58 seeds) ([findings log](findings_log.md#2026-11-09--exact-gate-nulls-the-two-cone-lack-of-fit-halves-deepseeks-gate-1a1-seeds-llamas-count-is-set-by-its-pilot-the-divergence-valid-drift-gate-is-valid-but-powerless-under-divergence-at-16-seeds)).
 
 Slow-memory SGD (heavy ball) needs lr B^2 D^-3/2: its undamped sum carries a 1/(1 - beta1) = D/B gain. Precision
@@ -729,6 +728,7 @@ before they are relied on.
 - [Muon limits need no pivot condition when ε0 > 0; with a vanishing gradient Gram, ε0 concentrates the output only slowly](findings_log.md#2026-10-29--muon-limits-need-no-pivot-condition-when-ε0--0-with-a-vanishing-gradient-gram-ε0-concentrates-the-output-only-slowly)
 - [Adam limits need no rank stability: compare with the frozen ideal program](findings_log.md#2026-10-29--adam-limits-need-no-rank-stability-compare-with-the-frozen-ideal-program)
 - [Init transport is proved at fixed width with numerical constants; width-uniform up to n^o(1) only asymptotically](findings_log.md#2026-10-29--init-transport-is-proved-at-fixed-width-with-numerical-constants-width-uniform-up-to-no1-only-asymptotically)
+- [Stream transport is stated along the executed streams, not the whole sphere](findings_log.md#2026-11-09--stream-transport-is-stated-along-the-executed-streams-not-the-whole-sphere)
 - [Trained transport is open: decoupling fails, and ReLU flip sets leave a square-root coupling](findings_log.md#2026-10-29--trained-transport-is-open-decoupling-fails-and-relu-flip-sets-leave-a-square-root-coupling)
 - [Alpha-half drift is a finite-depth correction; its lr non-linearity is a |lr| kink and a chord (heuristic)](findings_log.md#2026-10-29--alpha-half-drift-is-a-finite-depth-correction-its-lr-non-linearity-is-a-lr-kink-and-a-chord-heuristic)
 - [Normalised-stream attention: the score read is a forced corner; transport is flat in depth](findings_log.md#2026-10-29--normalised-stream-attention-the-score-read-is-a-forced-corner-transport-is-flat-in-depth)
