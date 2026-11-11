@@ -34,6 +34,12 @@
   the Muon case only. Exact-LP layer, atlas affine sums, release-gate statistics (cached t quantiles, `argmin_reach`
   reuse, a BVLS bound screen) with identical results. Derivation golden byte-identical.
 - **Audit group 3 (task 108, 2026-11-09).** Executed moments separated from step sizing; raw spheres retain Adam schedules; a lag response refuses (None) unless its filter is fixed; rank-one bounds derive from the update rules, varying only the rank; duplicate optimizer helpers removed. Review fixes: lifts read the step's entry through the optimizer's lr (spheres), rank-one control moves settings via `Transform.at_rank`, per-part uncorrected-V damping check, non-gradient moments undetermined. O-1a/b/c, O-3, A2-2, O-7 closed; O-4 remains task 79.
+- **Exact gate nulls (task 104, 2026-11-09).** Gate 1a.1: P37's two-cone lack-of-fit test against the exact path-mix
+  cone, certified rejections, power rule re-derived; registered pilots minimise pilot + count (Llama 7 + 274 → 46 +
+  66, DeepSeek 2800 + 17419 → 55920 + 6758).
+  Gate 2.1: a divergence-valid drift gate on a local C⁰ estimand (t where a test's support is observed, P38's
+  certified signs elsewhere) with a joint t across widths (cubic 0.95 at 21 seeds, was 39; mnar 31, was refused); the interim
+  refusal removed. P37 / P38 checked (`experiments/p37_checks.py`, `p38_checks.py`); findings 2026-11-09.
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
   `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: exact bounds on the drift of the spline argmins
@@ -1568,6 +1574,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Engine
 
+- **Generality audit g2 (2026-11-09):** the score statement and per-head bias invariance read the contractions behind a
+  scale (`pairwise_contractions`); every routed parameter's weight gradient counts its k / N share (`weight_gradient`).
 - **P0.10.3 (2026-10-09):** grouped/depthwise conv, hard activations and functional pooling; Conv2d, fixed tables,
   physical layouts, rotary signs and `F.linear` / `F.embedding` / `F.layer_norm` execute in `GraphModel`;
   `nn.MultiheadAttention` (self-attention), indexed repeated blocks and the `torch.export` path; torchvision ViT

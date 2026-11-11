@@ -9,11 +9,8 @@ Effort: S < 1 day, M days, L a week+.
 
 ## 2. Silent overreach
 - **S-2** sampled multi-axis rules never state it (`solve.py:3496`). xfail solver. S.
-- **P-3a** a score scale drops stated `head-averaged scores` (`attend.py:49`). xfail primitives_a. S.
 
 ## 3. Missed coverage
-- **P-3b** per-head score bias behind a scale read live (`bias.py:118`). xfail primitives_a. S.
-- **P-4** routed bias ignores the k/N member share (`bias.py:73`). xfail primitives_a. S-M.
 - **Q-2** growing means with upstream parameters refused (`position_reduce.py:84`). xfail primitives_b. M.
 - **O-4** normalise-after-filter forced to fixed memory (`calculus.py:2863`; task 79). xfail calculus. M.
 - **L-9** rule-check links miss the leaky_relu family (`OpInfo` carries no slope) and exp on a sub-Gaussian input.
@@ -66,6 +63,8 @@ Effort: S < 1 day, M days, L a week+.
 - `Transform` hooks per family; hand coverage lists (`VARIANTS`, `WITHOUT_OWN_CASE`); executor defaults restated.
 - P0.9: seeded score_clip test (`test_update_norms.py:855`); Lean L4 / L5 / LC2 / LC3; UD3; G6.
 
+- **Routed lookup** refuses (task 108 g2): its row gradient needs the routing's dependence on the looked-up id (id share times k / N when independent; all or none of the id's positions when the router reads the id's embedding), which structure does not give.
+
 ## Closed
 - **O-1a:** executed moment declarations retain v in range and compounding under every wrapper; Grafted reads bias
   correction from both parts; a non-gradient moment's scale is undetermined (input scale open).
@@ -75,6 +74,12 @@ Effort: S < 1 day, M days, L a week+.
 - **A2-2:** signed total-gain differences (entry via the optimizer's lr, so a normalised sphere's radius) give Shampoo2 an
   upper bound, Sphere(Shampoo2 / Muon) a lower one, and retain AdaMuon's lower bound.
 - **O-7:** duplicate execution and test-only aliases removed; callers use the real APIs.
+- P-3a / P-3b (task 108 g2): the score statement and the per-head bias invariance read the contractions behind the scores
+  by `base.pairwise_contractions` (through any pair-keeping op); with several, the statement is stated if any meets the head-axis condition.
+- P-4 (task 108 g2): `base.weight_gradient` reads the member share k / N (`support_over`), so every parameterised
+  primitive behind a route counts it; no derivation-golden line changes.
+- Confirmed on master by their tests (task 108 g2): Q-3, Q-4 / P-1, A2-3 (`test_gram_roundtrip_on_a_trained_input_keeps_ws_rule`),
+  fuzzer A6.
 - A2-3: fixed by the init-coherence change (`provenance.without_fixed`: a fixed-size W is one shared draw in W(Wᵀc)).
 - A2-6: a vanishing norm input gets a crossover note (`solve._eps_crossovers`). S-4: not reproduced. L-4: a work item.
 - Task 77: O-2 (declared counts read or checked), Q-3 (batch statistics pass no SCALE), Q-4 / P-1
