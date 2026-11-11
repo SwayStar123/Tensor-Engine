@@ -71,7 +71,7 @@ def transpose_sandwich_limit_identity : Prop :=
           VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) (S.outputClass k)
             (fun u => u ⟨k, hk⟩ ^ 2)}) atTop (𝓝 0)
 
-/-- The deterministic core of P51 Theorem 1A (refereed constants), x = t / d: T a matrix, S the span of its forward inputs, y = Tᵀ δ, on Lemma 3's events for the forward table (‖T s‖ ≤ (√ρ + 2 √x) ‖s‖ on S) and the fresh transpose table Ξ (P_S^⊥ Ξ keeps (1 - q) ‖c‖² up to (4 √x + 4x) ‖c‖², q = dim S / d ≤ x), with Lemma 2's representation y = p + P_S^⊥ Ξ c, p ∈ S, ‖c‖ = ‖δ‖: (1 - ε) ρ Q ≤ R ≤ (1 + ρ + ε) ρ Q (R = ‖y‖² / d, ρ Q = ‖δ‖² / d) once x ≤ ε² / (1024 (1 + ρ)), 0 < ε ≤ 1 (condition (1.3)). Not formalised: Lemma 2, Lemma 3 and the union bound, so the event's probability is P51's; the normalisation and events are not tied to VardimReal.execute. Witness (TransposeBounds.event_witness): the hypotheses are jointly satisfiable with p and P_S^⊥ Ξ c nonzero (ℝ², q a free real).
+/-- The deterministic core of P51 Theorem 1A (refereed constants), x = t / d: T a matrix, S the span of its forward inputs, y = Tᵀ δ, on Lemma 3's events for the forward table (‖T s‖ ≤ (√ρ + 2 √x) ‖s‖ on S) and the fresh transpose table Ξ (P_S^⊥ Ξ keeps (1 - q) ‖c‖² up to (4 √x + 4x) ‖c‖², q = dim S / d ≤ x), with Lemma 2's representation y = p + P_S^⊥ Ξ c, p ∈ S, ‖c‖ = ‖δ‖: (1 - ε) ρ Q ≤ R ≤ (1 + ρ + ε) ρ Q (R = ‖y‖² / d, ρ Q = ‖δ‖² / d) once x ≤ ε² / (64 (1 + ρ)), 0 < ε ≤ 1 (condition (1.3) with constant 64; P51 has 1024). The events and their probability are in transpose_event_program (Program.lean); this core is not tied to VardimReal.execute. Witness (TransposeBounds.event_witness): the hypotheses are jointly satisfiable with p and P_S^⊥ Ξ c nonzero (ℝ², q a free real).
     Used by: read by no rule: the deterministic step of P51's depth-uniform init sandwich, an abstract inequality whose normalisation and events are not tied to VardimReal.execute. -/
 def transpose_event_core_identity : Prop :=
   (∀ {F G K : Type} [NormedAddCommGroup F] [InnerProductSpace ℝ F] [NormedAddCommGroup G] [InnerProductSpace ℝ G]
@@ -83,10 +83,10 @@ def transpose_event_core_identity : Prop :=
     p ∈ S → y = p + Pc (Ξ c) → ‖c‖ = ‖δ‖ →
     (1 - (5 * x + 4 * Real.sqrt x)) * ‖δ‖ ^ 2 ≤ ‖y‖ ^ 2 ∧
       ‖y‖ ^ 2 ≤ (1 + ρ + (4 * (1 + Real.sqrt ρ) * Real.sqrt x + 8 * x)) * ‖δ‖ ^ 2) ∧
-    ∀ (ρ x ε : ℝ), 0 ≤ ρ → 0 ≤ x → 0 < ε → ε ≤ 1 → x ≤ ε ^ 2 / (1024 * (1 + ρ)) →
+    ∀ (ρ x ε : ℝ), 0 ≤ ρ → 0 ≤ x → 0 < ε → ε ≤ 1 → x ≤ ε ^ 2 / (64 * (1 + ρ)) →
       5 * x + 4 * Real.sqrt x ≤ ε ∧ 4 * (1 + Real.sqrt ρ) * Real.sqrt x + 8 * x ≤ ε
 
-/-- P51 Theorem 1A on the executed program (GenX): matrix-vector uses Ops.linear / Ops.linearT of iid Gaussian sources (N x N), every input a measurable function of earlier outputs and of fixed data (norms, empirical moments, the loss gradient at a fixed-size readout and gates allowed). Certified source w: the top-left m_w x d_w block (d_w <= N), forward inputs supported on the first d_w coordinates, transposed inputs on the first m_w, every forward use before every transposed use within the K instructions, at most `cap` uses in each direction; the band is about Ops.linearT on that rectangular block (`linearT_topBlk`: √(N/d) times the padded square op the program executes). If u >= cap, |Wc| 4 9^cap e^-u <= delta and u / d_w <= eps^2 / (1024 (1 + m_w / d_w)) for every certified w (0 < eps <= 1), then with probability >= 1 - delta, simultaneously over every transposed use: (1 - eps) rho_w Q <= R <= (1 + rho_w + eps) rho_w Q (R = |y|^2 / d, rho Q = |delta|^2 / d, rho_w = m_w / d_w). It holds for every fixed X, so conditionally on the data and on any randomness independent of the matrices. On a scaling ray the reading of rms(W^T g) at sigma + f/2 + gamma + kappa (claims.LINEAR_BACKWARD_RANDOM) is then a tolerated two-sided size where rho_w = O(1) and (1 + rho*)(max cap + log |Wc|) = o(min_w d_w). Witness (`TransposeBounds.program_witness`): the hypotheses hold for one 8192 x 8192 source used forward then transposed.
+/-- P51 Theorem 1A on the executed program (GenX): matrix-vector uses Ops.linear / Ops.linearT of iid Gaussian sources (N x N), every input a measurable function of earlier outputs and of fixed data (norms, empirical moments, gates and the loss gradient allowed). Certified source w: the top-left m_w x d_w block (m_w, d_w <= N), forward inputs supported on the first d_w coordinates, transposed inputs on the first m_w, every forward use before every transposed use within the K instructions, at most `cap` uses in each direction (vectors, positions included); the band is about Ops.linearT on that block (`linearT_topBlk`: √(N/d) times the padded square op the program executes). If u >= cap, |Wc| 4 9^cap e^-u <= delta and u / d_w <= eps^2 / (64 (1 + m_w / d_w)) for every certified w (0 < eps <= 1), then with probability >= 1 - delta, simultaneously over every transposed use: (1 - eps) rho_w Q <= R <= (1 + rho_w + eps) rho_w Q (R = |y|^2 / d, rho Q = |delta|^2 / d, rho_w = m_w / d_w). The theorem holds for every fixed X (conditional on data and on randomness independent of the matrices). That the engine's graph in a topological order is such a program is the guard's reading (chronology), not formalised; the engine checks only the asymptotic ray reading, with delta fixed. On a scaling ray the reading of rms(W^T g) at sigma + f/2 + gamma + kappa (claims.LINEAR_BACKWARD_RANDOM) is then a tolerated two-sided size where rho_w = O(1) and (1 + rho*)(max cap + log |Wc|) = o(min_w d_w). Witness (`TransposeBounds.program_witness`): the theorem instantiated, all hypotheses discharged, for two matrices (matrix 1 uncertified, transposed before forward), certified source 0 rectangular (m = 1024, d = N = 2^20) with two forward then two transposed uses among K = 6, moment feedback in the inputs, eps = 1/10, delta = 1/2: the bad event has probability <= 1/2.
     Used by: chronology.ordered (per use: discharges RANDOM_BACKWARD_INDEPENDENCE's init reading where its hypotheses are decided from the graph, `chronology.analyse`).
     Read by (generated): chronology.ordered. -/
 def transpose_event_program_identity : Prop :=
@@ -94,7 +94,7 @@ def transpose_event_program_identity : Prop :=
     Ops.linearT (1 / Real.sqrt d) (TransposeBounds.topBlk m d W) δ =
       Real.sqrt (N / d) • TransposeBounds.topV d (Ops.linearT (1 / Real.sqrt N) W (TransposeBounds.padV N δ))) ∧
   ∀ {M N K : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : Programs.GenX.InMap), Programs.GenX.Meas X →
-    ∀ (Wc : Finset (Fin M)) (m d : Fin M → ℕ), (∀ w ∈ Wc, d w ≤ N) →
+    ∀ (Wc : Finset (Fin M)) (m d : Fin M → ℕ), (∀ w ∈ Wc, m w ≤ N ∧ d w ≤ N) →
     (∀ w ∈ Wc, TransposeBounds.Ordered mat tr w K) →
     (∀ w ∈ Wc, ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = false →
       ∀ i : Fin N, d w ≤ (i : ℕ) → Programs.GenX.xin X G t i = 0) →
@@ -104,7 +104,7 @@ def transpose_event_program_identity : Prop :=
       (univ.filter fun t : Fin K => mat t = w ∧ tr t = true).card ≤ cap) →
     ∀ {u ε δ : ℝ}, (cap : ℝ) ≤ u → 0 < ε → ε ≤ 1 →
     (Wc.card : ℝ) * (4 * 9 ^ cap) * Real.exp (-u) ≤ δ →
-    (∀ w ∈ Wc, u / d w ≤ ε ^ 2 / (1024 * (1 + m w / d w))) →
+    (∀ w ∈ Wc, u / d w ≤ ε ^ 2 / (64 * (1 + m w / d w))) →
     Programs.matsLaw M N {W | ∃ w ∈ Wc, ∃ k < K, mat k = w ∧ tr k = true ∧
       ¬ ((1 - ε) * ((∑ i, TransposeBounds.topV (m w) (Programs.GenX.xin X (Programs.GenX.gvarsT mat tr X N K W) k) i ^ 2) /
             d w)

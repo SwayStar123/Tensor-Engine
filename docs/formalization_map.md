@@ -55,22 +55,22 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 10%** (34010 of 336699 lines); **claim-count share: 22%** (229 of 1062 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (45985 of 336699 lines).
+- **single-source (claims the engine reads): 10%** (34009 of 336740 lines); **claim-count share: 22%** (229 of 1062 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (45985 of 336740 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 24%; 24% including TP. Generated Lean is not counted in those hand-written shares: 38007 lines, of which 20021 are verified by a certificate bridge.
 
 ### Volume by bridge
 
 | bridge | lines | share | what ties it to the engine |
 |---|---:|---:|---|
-| rule | 34005 | 10.1% | claims -> rule (single-source; the rule computes from the claim) |
+| rule | 34004 | 10.1% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 5 | 0.0% | claims -> executor (the training code reads the claim) |
 | rule model | 45985 | 13.7% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 53 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 45895 | 13.6% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 100873 | 30.0% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| extra | 100915 | 30.0% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
 | research | 106558 | 31.6% | none (research) |
 | unreached | 3056 | 0.9% | none (no root uses it) |
 
@@ -109,7 +109,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | shared: TransposeBounds, Vardim, VardimPL | 3195 | 0% | extra | - | - | 0 (0) |
 | TransformerAdam | 3171 | 0% | research | 0 / 10 | - | 101 (0) |
 | VardimPL | 2918 | 0% | research | 0 / 11 | - | 139 (0) |
-| TransposeBounds | 2705 | 62% | rule | 1 / 6 | chronology | 123 (0) |
+| TransposeBounds | 2746 | 61% | rule | 1 / 6 | chronology | 123 (0) |
 | RuleBundles | 2657 | 34% | extra | 1 / 13 | primitives | 179 (0) |
 | RatesPair | 2309 | 0% | extra | 0 / 3 | - | 115 (0) |
 | NetLaw | 2272 | 0% | research | 0 / 23 | - | 391 (0) |

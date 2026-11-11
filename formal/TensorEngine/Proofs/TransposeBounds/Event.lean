@@ -56,27 +56,26 @@ theorem transpose_event_bound (S : Submodule ℝ F) (T : F →ₗ[ℝ] G) (Ξ : 
   · nlinarith [sq_nonneg ‖p‖, mul_le_mul_of_nonneg_right hqx hd]
   · nlinarith [mul_le_mul_of_nonneg_right hq0 hd]
 
-/-- Condition (1.3) of P51 (n ≥ 1024 (1 + ρ) t ε⁻², d ≥ n) makes both errors at most ε. -/
+/-- Condition (1.3) with constant 64 (P51 has 1024; any constant ≥ 64 works): x ≤ ε²/(64 (1 + ρ)) makes both errors at most ε. -/
 theorem event_errors_le (ρ x ε : ℝ) (hρ : 0 ≤ ρ) (hx : 0 ≤ x) (hε : 0 < ε) (hε1 : ε ≤ 1)
-    (hn : x ≤ ε ^ 2 / (1024 * (1 + ρ))) :
+    (hn : x ≤ ε ^ 2 / (64 * (1 + ρ))) :
     5 * x + 4 * √x ≤ ε ∧ 4 * (1 + √ρ) * √x + 8 * x ≤ ε := by
   have h1 : 0 < 1 + ρ := by linarith
-  have hx1 : x * (1024 * (1 + ρ)) ≤ ε ^ 2 := (le_div_iff₀ (by positivity)).1 hn
+  have hx1 : x * (64 * (1 + ρ)) ≤ ε ^ 2 := (le_div_iff₀ (by positivity)).1 hn
   have hsx : 0 ≤ √x := Real.sqrt_nonneg x
   have hsr : 0 ≤ √ρ := Real.sqrt_nonneg ρ
   have hs : √x ^ 2 = x := Real.sq_sqrt hx
   have hr : √ρ ^ 2 = ρ := Real.sq_sqrt hρ
-  -- 32 √x √(1 + ρ) ≤ ε, and (1 + √ρ)² ≤ 2 (1 + ρ)
-  have hsq : (32 * √x * (1 + √ρ)) ^ 2 ≤ 2 * ε ^ 2 := by
+  have hsq : (8 * √x * (1 + √ρ)) ^ 2 ≤ 2 * ε ^ 2 := by
     have : (1 + √ρ) ^ 2 ≤ 2 * (1 + ρ) := by nlinarith [sq_nonneg (1 - √ρ)]
-    nlinarith [mul_le_mul_of_nonneg_left this (by positivity : (0 : ℝ) ≤ 1024 * x)]
-  have hlin : 32 * √x * (1 + √ρ) ≤ 3 / 2 * ε := by
-    have h0 : 0 ≤ 32 * √x * (1 + √ρ) := by positivity
-    nlinarith [sq_nonneg (32 * √x * (1 + √ρ) - 3 / 2 * ε)]
-  have hxe : x ≤ ε ^ 2 / 1024 := by
+    nlinarith [mul_le_mul_of_nonneg_left this (by positivity : (0 : ℝ) ≤ 64 * x)]
+  have hlin : 8 * √x * (1 + √ρ) ≤ 3 / 2 * ε := by
+    have h0 : 0 ≤ 8 * √x * (1 + √ρ) := by positivity
+    nlinarith [sq_nonneg (8 * √x * (1 + √ρ) - 3 / 2 * ε)]
+  have hxe : x ≤ ε ^ 2 / 64 := by
     rw [le_div_iff₀ (by norm_num)]
     nlinarith
-  have hx2 : 32 * √x ≤ 3 / 2 * ε := by nlinarith
+  have hx2 : 8 * √x ≤ ε := by nlinarith [sq_nonneg (8 * √x - ε)]
   constructor <;> nlinarith [sq_nonneg ε]
 
 /-- `transpose_event_bound`'s hypotheses are jointly satisfiable (q a free real, not dim S / d = 1/2): in F = ℝ²,
@@ -95,7 +94,7 @@ theorem event_witness :
     (∀ s ∈ S, ⟪s, y⟫ = ⟪T s, (1 : ℝ)⟫) ∧ (∀ s ∈ S, ‖T s‖ ≤ (√1 + 2 * √x) * ‖s‖) ∧
       (∀ s ∈ S, ∀ u, ⟪s, Pc u⟫ = 0) ∧
       (∀ c' : ℝ, |‖Pc (Ξ c')‖ ^ 2 - (1 - x) * ‖c'‖ ^ 2| ≤ (4 * √x + 4 * x) * ‖c'‖ ^ 2) ∧
-      e 0 ∈ S ∧ y = e 0 + Pc (Ξ 1) ∧ e 0 ≠ 0 ∧ Pc (Ξ 1) ≠ 0 ∧ x ≤ 1 ^ 2 / (1024 * (1 + 1)) := by
+      e 0 ∈ S ∧ y = e 0 + Pc (Ξ 1) ∧ e 0 ≠ 0 ∧ Pc (Ξ 1) ≠ 0 ∧ x ≤ 1 ^ 2 / (64 * (1 + 1)) := by
   intro e x S T Pc Ξ y
   have hx : 1 - x = 2499 / 2500 := by norm_num [x]
   have hsq : √(1 - x) ^ 2 = 1 - x := Real.sq_sqrt (by norm_num [x])

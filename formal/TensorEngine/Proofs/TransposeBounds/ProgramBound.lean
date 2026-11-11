@@ -16,7 +16,7 @@ namespace TensorEngine.TransposeBounds
 /-- The band arithmetic: ‖p‖² ≤ (m + 4√(mu) + 4u) Δ and ‖v‖² within (4√(du) + 4u) Δ of (d − r) Δ, r ≤ u, give
     (1 − ε) Δ ≤ (‖p‖² + ‖v‖²) / d ≤ (1 + m/d + ε) Δ under condition (1.3). -/
 theorem band_arith {m d u ε r Δ Pp V : ℝ} (hd : 0 < d) (hm : 0 ≤ m) (hr0 : 0 ≤ r) (hru : r ≤ u) (hε : 0 < ε)
-    (hε1 : ε ≤ 1) (hray : u / d ≤ ε ^ 2 / (1024 * (1 + m / d))) (hΔ : 0 ≤ Δ) (hP0 : 0 ≤ Pp)
+    (hε1 : ε ≤ 1) (hray : u / d ≤ ε ^ 2 / (64 * (1 + m / d))) (hΔ : 0 ≤ Δ) (hP0 : 0 ≤ Pp)
     (hP : Pp ≤ (m + 4 * √(m * u) + 4 * u) * Δ) (hV : |V - (d - r) * Δ| ≤ (4 * √(d * u) + 4 * u) * Δ) :
     (1 - ε) * Δ ≤ (Pp + V) / d ∧ (Pp + V) / d ≤ (1 + m / d + ε) * Δ := by
   have hu : 0 ≤ u := hr0.trans hru
@@ -218,7 +218,7 @@ theorem band_resampled {w : Fin M} (hO : Ordered mat tr w K) {m d : ℕ} (hdN : 
     (hpF : ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = false → ∀ i : Fin N, d ≤ (i : ℕ) → xin X G t i = 0)
     (hpB : ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = true → ∀ i : Fin N, m ≤ (i : ℕ) → xin X G t i = 0)
     {u ε : ℝ} (hcap : ((uses mat tr w false K).card : ℝ) ≤ u) (hε : 0 < ε) (hε1 : ε ≤ 1)
-    (hray : u / d ≤ ε ^ 2 / (1024 * (1 + m / d))) (E : Fin N → Fin K → ℝ)
+    (hray : u / d ≤ ε ^ 2 / (64 * (1 + m / d))) (E : Fin N → Fin K → ℝ)
     (h1 : ¬ GramBad (4 * √(m * u) + 4 * u) (projC (∅ : Finset (Fin 0)) 0 m)
       (fun i l => E i (enum (uses mat tr w false K) l)))
     (h2 : ¬ GramBad (4 * √(d * u) + 4 * u)

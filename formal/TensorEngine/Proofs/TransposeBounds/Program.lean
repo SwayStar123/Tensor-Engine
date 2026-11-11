@@ -113,13 +113,13 @@ lemma band_exec (W : Idx M N → ℝ) {w : Fin M} {m d : ℕ} (hd : 0 < d)
   exact ⟨div_le_div_of_nonneg_right hB.1 (Nat.cast_nonneg d), div_le_div_of_nonneg_right hB.2 (Nat.cast_nonneg d)⟩
 
 /-- **P51 Theorem 1A on the executed program.** Sources w ∈ Wc: the top-left m_w × d_w block of the N × N Gaussian
-    matrix w (d_w ≤ N), forward inputs supported on the first d_w coordinates, transposed inputs on the first m_w,
+    matrix w (m_w, d_w ≤ N), forward inputs supported on the first d_w coordinates, transposed inputs on the first m_w,
     every forward use of w before every transposed use (`Ordered`), at most `cap` uses of w in each direction.
-    Under condition (1.3) (u/d ≤ ε²/(1024 (1 + ρ)), u ≥ cap), with probability ≥ 1 − δ every transposed use k of every
-    source, y = `Ops.linearT (1/√d)` T δ_k on the first m_w coordinates δ_k of its executed input, satisfies
-    (1 − ε) ρQ ≤ R ≤ (1 + ρ + ε) ρQ with R = ‖y‖²/d, ρQ = ‖δ_k‖²/d, ρ = m/d. -/
+    If u ≥ cap, |Wc| 4 9^cap e^{-u} ≤ δ and u/d_w ≤ ε²/(64 (1 + ρ_w)) for every w ∈ Wc, then with probability ≥ 1 − δ
+    every transposed use k of every source, y = `Ops.linearT (1/√d)` T δ_k on the first m_w coordinates δ_k of its
+    executed input, satisfies (1 − ε) ρQ ≤ R ≤ (1 + ρ_w + ε) ρQ, R = ‖y‖²/d, ρQ = ‖δ_k‖²/d, ρ_w = m_w/d_w. -/
 theorem transpose_sandwich_program (hX : Meas X) (Wc : Finset (Fin M)) (m d : Fin M → ℕ)
-    (hd : ∀ w ∈ Wc, d w ≤ N) (hO : ∀ w ∈ Wc, Ordered mat tr w K)
+    (hd : ∀ w ∈ Wc, m w ≤ N ∧ d w ≤ N) (hO : ∀ w ∈ Wc, Ordered mat tr w K)
     (hpF : ∀ w ∈ Wc, ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = false →
       ∀ i : Fin N, d w ≤ (i : ℕ) → xin X G t i = 0)
     (hpB : ∀ w ∈ Wc, ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = true →
@@ -128,7 +128,7 @@ theorem transpose_sandwich_program (hX : Meas X) (Wc : Finset (Fin M)) (m d : Fi
       (univ.filter fun t : Fin K => mat t = w ∧ tr t = true).card ≤ cap)
     {u ε δ : ℝ} (hu : (cap : ℝ) ≤ u) (hε : 0 < ε) (hε1 : ε ≤ 1)
     (hδ : (Wc.card : ℝ) * (4 * 9 ^ cap) * Real.exp (-u) ≤ δ)
-    (hray : ∀ w ∈ Wc, u / d w ≤ ε ^ 2 / (1024 * (1 + m w / d w))) :
+    (hray : ∀ w ∈ Wc, u / d w ≤ ε ^ 2 / (64 * (1 + m w / d w))) :
     matsLaw M N {W | ∃ w ∈ Wc, ∃ k < K, mat k = w ∧ tr k = true ∧
       ¬ ((1 - ε) * ((∑ i, topV (m w) (xin X (gvarsT mat tr X N K W) k) i ^ 2) / d w)
           ≤ (∑ j, Ops.linearT (1 / √(d w)) (topBlk (m w) (d w) (blk W w))
@@ -185,7 +185,7 @@ theorem transpose_sandwich_program (hX : Meas X) (Wc : Finset (Fin M)) (m d : Fi
     refine ⟨w, hw, ?_⟩
     by_contra hc
     push Not at hc
-    exact hnot (band_resampled mat tr X (hO w hw) (hd w hw) hd0 (hpF w hw) (hpB w hw)
+    exact hnot (band_resampled mat tr X (hO w hw) (hd w hw).2 hd0 (hpF w hw) (hpB w hw)
       ((Nat.cast_le.2 (hcap w hw).1).trans hu) hε hε1 (hray w hw) E hc.1 hc.2 hk hmk htk)
   have h9 : ∀ r ≤ cap, ENNReal.ofReal (2 * 9 ^ r * Real.exp (-u)) ≤ ENNReal.ofReal (2 * 9 ^ cap * Real.exp (-u)) :=
     fun r hr => ENNReal.ofReal_le_ofReal (by gcongr; norm_num)
@@ -246,46 +246,97 @@ theorem transpose_sandwich_program (hX : Meas X) (Wc : Finset (Fin M)) (m d : Fi
         rw [sum_const, nsmul_eq_mul, ENNReal.ofReal_mul (Nat.cast_nonneg _), ENNReal.ofReal_natCast]
     _ ≤ ENNReal.ofReal δ := ENNReal.ofReal_le_ofReal (by linarith)
 
-/-- `transpose_sandwich_program`'s hypotheses are jointly satisfiable by a nontrivial program: one 8192 × 8192
-    source (N = m = d = 8192) used forward at k = 0 and transposed at k = 1 (K = 2), constant inputs, cap = 1,
-    u = 4, ε = 1, δ = 9/10 < 1. -/
+/-! ### A nontrivial instance -/
+
+/-- column b of a stage-a array (0 if b ≥ a) -/
+noncomputable def wcol {n a : ℕ} (G : Fin n → Fin a → ℝ) (b : ℕ) : Fin n → ℝ :=
+  fun i => if h : b < a then G i ⟨b, h⟩ else 0
+
+lemma meas_wcol (n a b : ℕ) : Measurable fun G : Fin n → Fin a → ℝ => wcol G b := by
+  unfold wcol
+  by_cases h : b < a
+  · simp only [h, dite_true]; fun_prop
+  · simp only [h, dite_false]; exact measurable_const
+
+noncomputable def wipn {n : ℕ} (x y : Fin n → ℝ) : ℝ := (∑ i, x i * y i) / n
+
+/-- Witness program: moment feedback in the inputs, readout support m = 1024, matrix 1 uncertified and used transposed before forward. -/
+noncomputable def witX : InMap := fun {_} a G i =>
+  if a = 0 then 1
+  else if a = 1 then wcol G 0 i
+  else if a = 2 then wcol G 1 i * wipn (wcol G 1) (wcol G 1)
+  else if a = 3 then Real.sin (wcol G 2 i)
+  else if a = 4 then (if (i : ℕ) < 1024 then wcol G 3 i * wipn (wcol G 3) (wcol G 3) else 0)
+  else if a = 5 then (if (i : ℕ) < 1024 then wcol G 4 i else 0)
+  else 0
+
+lemma measWitX : Meas witX := by
+  intro n a
+  have hc := meas_wcol n a
+  refine Measurable.of_eval fun i => ?_
+  have hci : ∀ b, Measurable fun G : Fin n → Fin a → ℝ => wcol G b i := fun b => (measurable_pi_apply i).comp (hc b)
+  have hip : ∀ b, Measurable fun G : Fin n → Fin a → ℝ => wipn (wcol G b) (wcol G b) := fun b => by
+    unfold wipn
+    exact (Finset.measurable_sum _ fun j _ =>
+      (((measurable_pi_apply j).comp (hc b)).mul ((measurable_pi_apply j).comp (hc b)))).div_const _
+  simp only [witX]
+  split_ifs
+  all_goals first
+    | exact measurable_const
+    | exact hci _
+    | exact (hci _).mul (hip _)
+    | exact Real.measurable_sin.comp (hci _)
+
+def witMat : ℕ → Fin 2 := fun t => if t = 1 ∨ t = 2 then 1 else 0
+def witTr : ℕ → Bool := fun t => decide (t = 1 ∨ t = 4 ∨ t = 5)
+
+/-- `transpose_sandwich_program` instantiated (all hypotheses discharged): M = 2 matrices, matrix 1 uncertified and used
+    transposed before forward, certified source 0 rectangular (m = 1024 ≪ d = N = 2^20) with two forward then two
+    transposed uses among K = 6 instructions (inputs with moment feedback), cap = 2, u = 7, ε = 1/10, δ = 1/2. -/
 theorem program_witness :
-    let mat : ℕ → Fin 1 := fun _ => 0
-    let tr : ℕ → Bool := fun k => decide (k = 1)
-    let X : InMap := fun _ _ _ => 1
-    let Wc : Finset (Fin 1) := {0}
-    let md : Fin 1 → ℕ := fun _ => 8192
-    Meas X ∧ tr 0 = false ∧ tr 1 = true ∧ (∀ w ∈ Wc, md w ≤ 8192) ∧ (∀ w ∈ Wc, Ordered mat tr w 2) ∧
-      (∀ w ∈ Wc, ∀ G : Fin 8192 → Fin 2 → ℝ, ∀ t < 2, mat t = w → tr t = false →
-        ∀ i : Fin 8192, md w ≤ (i : ℕ) → xin X G t i = 0) ∧
-      (∀ w ∈ Wc, ∀ G : Fin 8192 → Fin 2 → ℝ, ∀ t < 2, mat t = w → tr t = true →
-        ∀ i : Fin 8192, md w ≤ (i : ℕ) → xin X G t i = 0) ∧
-      (∀ w ∈ Wc, (univ.filter fun t : Fin 2 => mat t = w ∧ tr t = false).card ≤ 1 ∧
-        (univ.filter fun t : Fin 2 => mat t = w ∧ tr t = true).card ≤ 1) ∧
-      ((1 : ℕ) : ℝ) ≤ 4 ∧ (0 : ℝ) < 1 ∧ (1 : ℝ) ≤ 1 ∧
-      (Wc.card : ℝ) * (4 * 9 ^ 1) * Real.exp (-4) ≤ 9 / 10 ∧
-      (∀ w ∈ Wc, (4 : ℝ) / md w ≤ 1 ^ 2 / (1024 * (1 + md w / md w))) ∧ (9 / 10 : ℝ) < 1 := by
-  intro mat tr X Wc md
-  have he : 40 ≤ Real.exp 4 := by
-    have h1 := Real.exp_one_gt_d9
-    have h4 : Real.exp 4 = Real.exp 1 ^ 4 := by
-      rw [← Real.exp_nat_mul]
-      norm_num
-    have h27 : (2.7 : ℝ) ^ 4 ≤ Real.exp 1 ^ 4 := pow_le_pow_left₀ (by norm_num) (by linarith) 4
-    rw [h4]
-    norm_num at h27
-    linarith
-  refine ⟨fun _ _ => measurable_const, rfl, rfl, fun _ _ => le_rfl, fun _ _ s t hs ht _ _ hts htt => ?_,
-    fun _ _ _ _ _ _ _ i hi => absurd hi (not_le.2 i.isLt), fun _ _ _ _ _ _ _ i hi => absurd hi (not_le.2 i.isLt),
-    fun w hw => ?_, by norm_num, one_pos, le_rfl, ?_, fun _ _ => by norm_num, by norm_num⟩
-  · simp only [tr, decide_eq_false_iff_not, decide_eq_true_eq] at hts htt
-    omega
-  · rw [Finset.mem_singleton.1 hw]
-    decide
-  · rw [Real.exp_neg]
-    have hp := Real.exp_pos 4
-    simp only [Wc, card_singleton, Nat.cast_one, one_mul]
-    rw [← div_eq_mul_inv, div_le_div_iff₀ hp (by norm_num)]
-    linarith
+    matsLaw 2 (2 ^ 20) {W | ∃ w ∈ ({0} : Finset (Fin 2)), ∃ k < 6, witMat k = w ∧ witTr k = true ∧
+      ¬ ((1 - (1 / 10 : ℝ)) * ((∑ i, topV 1024 (xin witX (gvarsT witMat witTr witX (2 ^ 20) 6 W) k) i ^ 2) / (2 ^ 20 : ℕ))
+          ≤ (∑ j, Ops.linearT (1 / √((2 ^ 20 : ℕ) : ℝ)) (topBlk 1024 (2 ^ 20) (blk W w))
+              (topV 1024 (xin witX (gvarsT witMat witTr witX (2 ^ 20) 6 W) k)) j ^ 2) / (2 ^ 20 : ℕ) ∧
+        (∑ j, Ops.linearT (1 / √((2 ^ 20 : ℕ) : ℝ)) (topBlk 1024 (2 ^ 20) (blk W w))
+              (topV 1024 (xin witX (gvarsT witMat witTr witX (2 ^ 20) 6 W) k)) j ^ 2) / (2 ^ 20 : ℕ)
+          ≤ (1 + ((1024 : ℕ) : ℝ) / (2 ^ 20 : ℕ) + 1 / 10) * ((∑ i, topV 1024 (xin witX (gvarsT witMat witTr witX (2 ^ 20) 6 W) k) i ^ 2) / (2 ^ 20 : ℕ)))}
+      ≤ ENNReal.ofReal (1 / 2) := by
+  have h := transpose_sandwich_program (M := 2) (N := 2 ^ 20) (K := 6) witMat witTr witX measWitX
+    {0} (fun _ => 1024) (fun _ => 2 ^ 20) (fun _ _ => ⟨by norm_num, le_rfl⟩)
+    (fun w hw s t hs ht hms hmt hts htt => by
+      rw [Finset.mem_singleton.1 hw] at hms hmt
+      simp only [witMat, witTr, decide_eq_true_eq, decide_eq_false_iff_not] at hms hmt hts htt
+      by_cases h12 : s = 1 ∨ s = 2
+      · simp [h12] at hms
+      · by_cases h12' : t = 1 ∨ t = 2
+        · simp [h12'] at hmt
+        · omega)
+    (fun _ _ _ _ _ _ _ i hi => absurd hi (not_le.2 i.isLt))
+    (fun w hw G t ht hmt htt i hi => by
+      rw [Finset.mem_singleton.1 hw] at hmt
+      have hle : t ≤ 6 := ht.le
+      simp only [witMat, witTr, decide_eq_true_eq] at hmt htt
+      have h45 : t = 4 ∨ t = 5 := by
+        by_cases h12 : t = 1 ∨ t = 2
+        · simp [h12] at hmt
+        · omega
+      have hi' : ¬ ((i : ℕ) < 1024) := not_lt.2 hi
+      rcases h45 with rfl | rfl <;> simp [xin, witX, hi'])
+    2 (fun w hw => by rw [Finset.mem_singleton.1 hw]; decide) (u := 7) (ε := 1 / 10) (δ := 1 / 2)
+    (by norm_num) (by norm_num) (by norm_num) ?_ ?_
+  · exact h
+  · have : (324 : ℝ) / 1000 ≤ 1 / 2 := by norm_num
+    have he : (1000 : ℝ) ≤ Real.exp 7 := by
+      have h1 := Real.exp_one_gt_d9
+      have h4 : Real.exp 7 = Real.exp 1 ^ 7 := by rw [← Real.exp_nat_mul]; norm_num
+      have h27 : (2.7 : ℝ) ^ 7 ≤ Real.exp 1 ^ 7 := pow_le_pow_left₀ (by norm_num) (by linarith) 7
+      rw [h4]; norm_num at h27; linarith
+    rw [Real.exp_neg, card_singleton]
+    rw [← div_eq_mul_inv, div_le_iff₀ (Real.exp_pos 7)]
+    nlinarith
+  · intro w _
+    norm_num
+
 
 end TensorEngine.TransposeBounds
