@@ -8,7 +8,7 @@ import numpy as np
 
 from .. import provenance, rulelang, rules
 from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS,
-                           SPREAD_ATTENTION, TRAINED_GAIN_READING, UNIFORM_HEAD_SCORES, VALUES_GRADIENT_INDEPENDENCE)
+                           SPREAD_ATTENTION, TRAINED_GAIN_READING, HEAD_AVERAGED_SCORES, VALUES_GRADIENT_INDEPENDENCE)
 from ..capture import averaged
 from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
 from ..errors import DerivationError
@@ -28,7 +28,7 @@ from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain
 def _grows_apart(grows, fixed) -> bool:
     """Some axis grows the size ``grows`` while ``fixed`` stays fixed along it. Sizes only: a factor between the
     contraction and the softmax (a scale, a per-head gain, a softcap) has entries on one scale exponent; their spread
-    across heads is what `UNIFORM_HEAD_SCORES` assumes."""
+    across heads is what `HEAD_AVERAGED_SCORES` assumes."""
     return any(power > 0 and fixed.get(axis) == 0 for axis, power in grows.powers)
 
 
@@ -56,7 +56,7 @@ class Attend(Primitive):
         # the scores needs it
         heads = sizes is not None and any(_grows_apart(sizes[2], contracted) for contracted in sizes[1])
         values = () if assumptions is None else rules.value_change_stated(op.attrs["keys"], assumptions)
-        return self.assumes + ((UNIFORM_HEAD_SCORES,) if heads else ()) + values
+        return self.assumes + ((HEAD_AVERAGED_SCORES,) if heads else ()) + values
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)

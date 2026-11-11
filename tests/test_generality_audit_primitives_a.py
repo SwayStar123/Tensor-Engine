@@ -74,21 +74,21 @@ def _attention(temperature: bool, head_gain: bool = False, second: bool = False)
     return g
 
 
-def test_uniform_head_scores_stated_through_a_score_scale():
+def test_head_averaged_scores_stated_through_a_score_scale():
     """A fixed factor 1 between the contraction and the softmax changes no scale, so the statement survives it."""
-    assert "uniform head scores" in [s.name for s in derive_for(_attention(False), ADAM).stated]
-    assert "uniform head scores" in [s.name for s in derive_for(_attention(True), ADAM).stated]
+    assert "head-averaged scores" in [s.name for s in derive_for(_attention(False), ADAM).stated]
+    assert "head-averaged scores" in [s.name for s in derive_for(_attention(True), ADAM).stated]
 
 
-def test_uniform_head_scores_stated_through_a_per_head_gain_and_a_second_contraction():
+def test_head_averaged_scores_stated_through_a_per_head_gain_and_a_second_contraction():
     """The condition reads sizes: a per-head gain keeps the statement of the control, and so does a second contraction
     behind the scores (over e at width 1, heads at width 1, hd fixed) whose own size does not need it."""
     def stated(**kw):
         return {s.name for s in derive_for(_attention(False, **kw), ADAM).stated}
-    control = "uniform head scores" in stated()
+    control = "head-averaged scores" in stated()
     assert control
-    assert ("uniform head scores" in stated(head_gain=True)) == control
-    assert ("uniform head scores" in stated(second=True)) == control
+    assert ("head-averaged scores" in stated(head_gain=True)) == control
+    assert ("head-averaged scores" in stated(second=True)) == control
 
 
 def _score_bias(temperature: bool) -> Graph:
