@@ -29,7 +29,7 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
 from ..rulelang import semantics
 from . import softmax
 from .base import (MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, Sums, gradient_formed,
-                   same_axes, visible_counts, weight_gradient)
+                   param_parity, same_axes, visible_counts, weight_gradient)
 from .softmax import MASKS, Mask, readable, row_visibility, softmax_pairs, softmax_sums
 
 
@@ -142,7 +142,7 @@ class SinkSoftmax(Primitive):
         return d[0] or dp
 
     def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0])
+        return provenance.par_generic(xs[0], param_parity(op, sweep))
 
     def lipschitz(self, op, xs, weight, ctx):
         # softmax over the keys and the sink slot: its weights' l1 change is at most the largest change of a logit

@@ -1199,13 +1199,14 @@ def test_a_traced_positive_mixing_keeps_a_theta1_share():
 
 
 class _GainReread(torch.nn.Module):
-    """P39 break-it survivor: y = rms_norm(relu(W x), weight=g), g ~ N(0, 1) (traced "normal"), out = C (y * g), C a
-    constant 1/n readout; ``relu`` False: the control without relu."""
+    """P39 break-it survivors: y = rms_norm(x, weight=g), x = relu(W x_in), g ~ N(0, 1) (traced "normal"), out =
+    C (y * g), C a constant 1/n readout; ``relu`` False: the control without relu; ``pre``: x = relu(W x_in) * g and
+    out = C y."""
 
-    def __init__(self, width: int, relu: bool = True):
+    def __init__(self, width: int, relu: bool = True, pre: bool = False):
         super().__init__()
         self.inp, self.out = torch.nn.Linear(8, width, bias=False), torch.nn.Linear(width, 4, bias=False)
-        self.g, self.relu = torch.nn.Parameter(torch.randn(width)), relu
+        self.g, self.relu, self.pre = torch.nn.Parameter(torch.randn(width)), relu, pre
         with torch.no_grad():
             torch.nn.init.normal_(self.inp.weight, std=8 ** -0.5)
             self.out.weight.fill_(1 / width)
@@ -1213,8 +1214,26 @@ class _GainReread(torch.nn.Module):
     def forward(self, x):
         h = self.inp(x)
         self.x = torch.relu(h) if self.relu else h
+        if self.pre:
+            self.x = self.x * self.g
         self.y = torch.nn.functional.rms_norm(self.x, (self.x.shape[-1],), self.g, eps=1e-12)
-        return self.out(self.y * self.g)
+        return self.out(self.y if self.pre else self.y * self.g)
+
+
+def _gain_share(width: int, draws: int, **case) -> tuple[float, float]:
+    """Mean over ``draws`` seeds of share(g u, x) (u the norm output's gradient) through the module and autograd, and
+    its Chebyshev half-width from the sample variance."""
+    shares = []
+    for seed in range(draws):
+        torch.manual_seed(seed)
+        model = _GainReread(width, **case).double()
+        out = model(torch.randn(4, 3, 8, dtype=torch.float64))
+        model.y.retain_grad()
+        (out * torch.randn_like(out)).sum().backward()
+        v, x = (model.y.grad * model.g).reshape(-1, width), model.x.detach().reshape(-1, width)
+        shares.append(((v * x).sum(-1) ** 2 / (v.pow(2).sum(-1) * x.pow(2).sum(-1))).mean().item())
+    mean = sum(shares) / draws
+    return mean, math.sqrt(sum((s - mean) ** 2 for s in shares) / (draws - 1) / (draws * CHEBYSHEV))
 
 
 @pytest.mark.parametrize("relu, how", [(True, "upper_only"), (False, "lower")])
@@ -1226,18 +1245,19 @@ def test_a_gain_read_again_is_tested_through_the_gain(relu, how):
     from tensor_engine.frontend import trace
     graph = trace(partial(_GainReread, relu=relu), lambda m: (torch.randn(2, 3, 8),), (32, 64), {"x": "BTF"}).graph
     assert graph.params["g"].init_law == "normal" and _guarded(graph) == {how}
-    width, draws, shares = 1024, 64, []
-    for seed in range(draws):
-        torch.manual_seed(seed)
-        model = _GainReread(width, relu).double()
-        out = model(torch.randn(4, 3, 8, dtype=torch.float64))
-        model.y.retain_grad()
-        (out * torch.randn_like(out)).sum().backward()
-        v, x = (model.y.grad * model.g).reshape(-1, width), model.x.detach().reshape(-1, width)
-        shares.append(((v * x).sum(-1) ** 2 / (v.pow(2).sum(-1) * x.pow(2).sum(-1))).mean().item())
-    mean = sum(shares) / draws
-    half = math.sqrt(sum((s - mean) ** 2 for s in shares) / (draws - 1) / (draws * CHEBYSHEV))
+    mean, half = _gain_share(1024, 64, relu=relu)
     assert (mean - half > 1 / (6 * math.pi)) if relu else (mean + half < 1 / (6 * math.pi)), (mean, half)
+
+
+def test_a_gain_before_the_norm_keeps_its_parity():
+    """x = relu(W x_in) g is odd in g (a gain's forward parity includes its draw), as is g u (u = C^T e, constant per
+    row): their product is even, so no flip certifies. The share tends to (E[g^2] E[r])^2 / (E[g^2] E[g^2 r^2]) =
+    E[r]^2 / E[r^2] = 1/pi: upper_only. Executed (64 draws, width 1024, Chebyshev band) above 1/(2 pi)."""
+    from tensor_engine.frontend import trace
+    graph = trace(partial(_GainReread, pre=True), lambda m: (torch.randn(2, 3, 8),), (32, 64), {"x": "BTF"}).graph
+    assert graph.params["g"].init_law == "normal" and _guarded(graph) == {"upper_only"}
+    mean, half = _gain_share(1024, 64, pre=True)
+    assert mean - half > 1 / (2 * math.pi), (mean, half)
 
 
 def test_a_rescaled_readout_is_no_flip_source():

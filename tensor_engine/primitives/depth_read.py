@@ -45,7 +45,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, ONE_, UPDATE, X, Absen
 from ..rulelang import semantics
 from . import linear
 from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed,
-                   product_sum, weight_gradient, same_axes)
+                   param_parity, product_sum, weight_gradient, same_axes)
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 
 UNCORRELATED = Stated(
@@ -241,7 +241,7 @@ class DepthRead(Primitive):
             for x in xs[1:]:
                 out = provenance.par_merge(out, x)
             return out
-        return provenance.par_generic(*xs)
+        return provenance.par_generic(*xs, param_parity(op, sweep))
 
     def constants(self, op, step):
         from .dependence import zero_unless

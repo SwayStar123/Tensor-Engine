@@ -18,7 +18,7 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
 from ..rulelang import semantics
 from .base import (PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap, Primitive, Sums,
                    backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
-                   rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
+                   rescaled, unknown_value, weight_gradient, param_axes, param_parity, same_axes, suffix_axes)
 
 
 def _per_statistic(op, t, reduce):
@@ -297,7 +297,7 @@ class Norm(Primitive):
         return moment + over.size, None if None in sizes else eps * over.groups / math.prod(sizes)
 
     def init_parity(self, op, xs, sweep):
-        return xs[0]                        # x / rms(x) is odd; a gain multiplies, independent of x
+        return provenance.par_mul(xs[0], param_parity(op, sweep))   # x / rms(x) is odd; a gain multiplies
 
     def constants(self, op, step):
         import torch

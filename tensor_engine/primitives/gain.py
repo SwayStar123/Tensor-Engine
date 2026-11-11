@@ -8,7 +8,7 @@ from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from .base import (KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive, Sums, Tail,
                    bounded, constant_start, derived_scale_tail, init_value, mapped_parameter, param_along, passes,
-                   refuse_unknown_gain, rescaled, same_axes, sign_symmetric_draw, weight_gradient)
+                   refuse_unknown_gain, rescaled, same_axes, sign_symmetric_draw, weight_gradient, param_parity)
 from .dependence import param_copies, pointwise
 
 
@@ -120,7 +120,7 @@ class Gain(Primitive):
         return (dp and not z1[0]) or (not pz0 and d[0])        # dw x1 + w0 dx
 
     def init_parity(self, op, xs, sweep):
-        return xs[0]                        # w multiplies, independent of x: x's oddness holds
+        return provenance.par_mul(xs[0], param_parity(op, sweep))       # w multiplies, independent of x
 
     def backward_parity(self, op, g, xs, p):
         # J = diag(w) whatever the input

@@ -1344,6 +1344,14 @@ def sign_symmetric_draw(op: Op) -> bool:
             and (p.init_law == "normal" if p.init_law is not None else not of(op).constant_param))
 
 
+def param_parity(op: Op, sweep) -> "Parity":
+    """The parameter's parity at init (`Primitive.init_parity`): its own source where it is a sign-symmetric draw not
+    zero at init (flipping it is then an exact symmetry, however often it is read), else even."""
+    p = op.param
+    drawn = p is not None and p.name not in sweep.out.zero and sign_symmetric_draw(op)
+    return provenance.source(p.name) if drawn else provenance.Parity()
+
+
 def unknown_value(op: Op) -> str | None:
     """What leaves the value of ``op``'s parameter unknown at init (its sign, its mean): a random draw, a traced init
     law, a pretrained value; None: known (zero, constant, or a constant parameter's ones)."""
