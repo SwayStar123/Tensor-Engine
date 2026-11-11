@@ -3801,7 +3801,7 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
         d = derive(pre, assumptions if how is True else _for(pre, how, assumptions), init_independent_of, own)
         for name in names:
             if name in d.unstepped:
-                why = "; ".join(s.name for s in d.unstepped[name])
+                why = "; ".join(s.name for s in d.unstepped[name]) or "its gradient is cut by the graph's structure"
                 raise DerivationError(f"pretrained {name}: trainable but unstepped ({why}): pretraining never "
                                       "trained it; freeze it without pretrained=")
             r = d.params[name]
