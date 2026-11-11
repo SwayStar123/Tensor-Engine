@@ -227,6 +227,9 @@ ASSUMPTION_DISPOSITIONS = {
     "crossover path mix": ("gate modelling assumption, not proved — a tied or cyclic row's RMS^2 is read as a series in "
                            "the dropped-term ratio within its radius, to the order the widths identify; the path Gram "
                            "matrix is not derived (gpt-6-pro P18, unverified)"),
+    "path composition": ("gate modelling assumption, partly proved — reaches meeting only at affine ops at one step "
+                         "add (`PathComposition` claims prove the algebra; the graph's affine flags are stated); "
+                         "past one step every pair is composed"),
     "unit crossover constant": "diagnostic convention, not proved — a crossover's terms with no fixed constants are read equal where their exponent readings are (counts at base, other arguments at 1); it locates where an exponent is measurable, not the exponent",
     "aligned head change": "conditional modelling assumption — the trained head-specific score change depends on the O(1) learning-rate constants",
     "loaded table entries": "conditional modelling assumption — a table loaded per scale from a module buffer is read "
