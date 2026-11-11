@@ -721,3 +721,28 @@ def test_the_rank_reading_counts_only_the_terms_a_loss_gradient_reaches():
     with pytest.raises(ValueError, match="reaches a shrinking share of its positions has no base count"):
         derive_for(selected, optimizer)
     derive_for(_ranked(Mono.of(length=1), False), optimizer)
+
+
+def _uncontracted_causal(pairwise: bool, mask: str) -> Graph:
+    """A temperature on logits no contraction forms, (query, key) pair scores or one per key, under ``mask``."""
+    length = Mono.of(length=1)
+    graph = Graph(seq=length)
+    head = graph.dim("head", width=1)
+    scores = graph.input("scores", head, encoding="dense")
+    scores.layout = ("batch", length, length, head) if pairwise else ("batch", length, head)
+    values = graph.input("values", head, encoding="dense")
+    probs = graph.softmax(graph.gain(scores, "temperature", ()), "probs", mask=mask)
+    graph.loss(graph.linear(graph.attend(probs, values, "attended"), graph.dim("out"), "W_o"))
+    return graph
+
+
+@pytest.mark.parametrize("pairwise", [False, True])
+def test_causal_rows_over_logits_no_contraction_forms_reach_them_all(pairwise):
+    """Over T x T pair scores a causal row sees Theta(T) of T keys, and logits one per key are each seen by a query:
+    the temperature reads as with every key visible."""
+    ratios = []
+    for mask in ("causal", "none"):
+        graph = _uncontracted_causal(pairwise, mask)
+        bind(graph)
+        ratios.append({k: graph.tensors["temperature"].producer.attrs[k] for k in ("loss_ratio", "position_ratio")})
+    assert ratios[0] == ratios[1]

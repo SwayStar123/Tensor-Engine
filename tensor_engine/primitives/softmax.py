@@ -21,7 +21,7 @@ from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Nee
 from ..rulelang import semantics
 from .base import (FULL, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts, Primitive,
                    Reach, Sums, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs, finite_keys,
-                   gradient_formed, masked_support, pair_support, passes, visible_counts, visible_keys, same_axes)
+                   gradient_formed, masked_support, passes, visible_counts, visible_keys, same_axes)
 from .keymask import Visibility
 
 Mask = Literal["causal", "none"]      # which keys a query sees (`Graph.softmax`)
@@ -236,19 +236,28 @@ def plain_rows(scores: Tensor) -> bool:
 def logit_support(op, count: Mono) -> Reach:
     """The `Reach` of the logits (``count`` positions) a softmax-like ``op`` gives weight, where their gradient can be
     nonzero (a logit at -inf or outside its own mask has weight 0 and gets none): rows restricted upstream show their
-    masked logits' (`masked_support`); a causal row of query i sees keys j <= i (`causal_softmax`), Theta(min(queries,
-    keys)) of its contraction's keys, each of the first Theta(queries) keys seen by Theta(queries) queries."""
+    masked logits' (`masked_support`). A causal row of query i sees keys j <= i (`causal_softmax`): over (query, key)
+    pairs, its contraction's or else its own (``count`` their product), Theta(min(queries, keys)) of each query's keys
+    and the first Theta(min(queries, keys)) keys; logits with no query axis (one per key) are each seen by a query."""
     x = op.inputs[0]
     if not plain_rows(x):
         return masked_support(x, count)
     if _mask(op) == "none" or count == ONE:
         return FULL
     pairs = contracted_pairs(x)
-    seen = None if pairs is None else mono_min([pairs.keys, pairs.queries])
+    if pairs is None:
+        pairs = PairCounts(op.attrs["keys"], op.attrs["queries"])
+        if count in (pairs.keys, pairs.queries):
+            return FULL
+        if count != pairs.keys + pairs.queries:
+            raise ValueError(f"{op.output.name}: {x.name}'s {count} positions are neither its {pairs.keys} keys nor "
+                             f"their pairs with its {pairs.queries} queries, so its causal rows are not derived")
+    seen = mono_min([pairs.keys, pairs.queries])
     if not isinstance(seen, Mono):
         raise ValueError(f"{op.output.name}: the keys its causal rows see are not derived from {x.name}'s pair counts "
                          f"({pairs})")
-    return pair_support(PairCounts(seen, pairs.queries), x)
+    share = seen - pairs.keys
+    return Reach(share, ONE, share)
 
 
 def softmax_of(t: Tensor):
