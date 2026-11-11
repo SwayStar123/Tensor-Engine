@@ -931,10 +931,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     if beta1 != Mono() or second_moves:
         assumptions.append(BETA_CLOCK_KEPT)
     if data.second_moment_normalised and second_moves:
-        # adam_clock_bound (e) (kappa = (1 - b2)/(1 - b1) in (0, 1], so equal betas too): one clock, base betas
-        # 0 <= b1 <= b2 < 1 with b2 > 0, and `torch_bridge.param_groups` renders only betas in [0, 1) with b2 > 0
-        # (h <= 1, kappa h < 1); eps > 0 because at eps = 0 the executed 0/0 of a zero state and gradient is nan
-        one_clock = beta1 == beta2 and betas is not None and 0 <= betas[0] <= betas[1] < 1 and betas[1] > 0
+        # adam_clock_bound (e) (kappa = (1 - b2)/(1 - b1) in (0, 1], so equal betas too) and (g) (rendered zero betas,
+        # kappa h = 1): one clock, base betas 0 <= b1 <= b2 < 1, and `torch_bridge.param_groups` renders only betas in
+        # [0, 1); eps > 0 because at eps = 0 the executed 0/0 of a zero state and gradient is nan
+        one_clock = beta1 == beta2 and betas is not None and 0 <= betas[0] <= betas[1] < 1
         adam_damped = eps is not None and eps > 0 and data.transform.step_form is StepForm.ADAM
         proved = (ADAM_CLOCK_BOUND.name,) if one_clock and adam_damped else ()
         assumptions.append(replace(MOVING_BETA_STEP_BOUND, proved=proved))

@@ -427,6 +427,18 @@ theorem clock_criterion {κ h M : ℝ} (hκ : 0 < κ) (hκh : κ * h < 1) (hst :
   rw [mul_div_assoc', le_div_iff₀ hb]
   nlinarith [mul_le_mul_of_nonneg_left hM (sq_nonneg h)]
 
+/-- Zero betas, the point kappa h = 1 that `abs_adamDirS_clock_le` leaves out: the step is g / (|g| + ε). -/
+theorem abs_adamDirS_zero_le_one {ε : ℝ} (hε : 0 ≤ ε) (g : ℕ → ℝ) {t : ℕ} (ht : 1 ≤ t) :
+    |adamDirS (fun _ => 0) (fun _ => 0) ε g t| ≤ 1 := by
+  obtain ⟨s, rfl⟩ : ∃ s, t = s + 1 := ⟨t - 1, by omega⟩
+  simp only [adamDirS, mom1s, mom2s, Finset.prod_range_succ, mul_zero, zero_mul, zero_add, sub_zero, div_one,
+    one_mul, Real.sqrt_sq_eq_abs, abs_div]
+  rcases (abs_nonneg (g s)).eq_or_lt with h | h
+  · rw [← h]
+    simp
+  · rw [abs_of_pos (by positivity : 0 < |g s| + ε)]
+    exact (div_le_one (by positivity)).2 (by linarith)
+
 /-- **One clock with κ ≤ 1 (β₂ at least as slow as β₁): |step| ≤ κ^(-1/2)** at every count, for every gradient history,
     ε ≥ 0, and every schedule moving h along the clock (any warmup or switching), over the whole beta domain
     0 < h ≤ 1, κh < 1. The engine's discharge of `moving-beta step bound`, at ε > 0 only (at ε = 0 the executed

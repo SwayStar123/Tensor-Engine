@@ -137,8 +137,8 @@ def test_the_clock_discharge_needs_a_positive_eps():
 
 
 def test_equal_betas_are_proved_at_a_positive_eps_only():
-    """Equal betas are kappa = 1 of `adam_clock_bound` (e): proved where it holds (b > 0, eps > 0), else stated: at
-    eps = 0 a zero state and g = 0 are 0/0 = nan on the executed step; at b = 0 the rendered b2 may be 0 (kappa h = 1)."""
+    """Equal betas are kappa = 1 of `adam_clock_bound` (e), and (g) where they render to zero: proved at eps > 0, else
+    stated: at eps = 0 a zero state and g = 0 are 0/0 = nan on the executed step."""
     assert math.isnan(_steps(Elementwise(), [0.0], (0.9, 0.9))[0])
     scale = TrainingScale(Mono.of(tokens=-1))
 
@@ -151,7 +151,7 @@ def test_equal_betas_are_proved_at_a_positive_eps_only():
     assert proved((0.9, 0.9)) == ()
     assert proved((0.9, 0.9), eps=0.0) == ()
     assert proved((0.9, 0.9), eps=1e-8) == (ADAM_CLOCK_BOUND.name,)
-    assert proved((0.0, 0.0), eps=1e-8) == ()
+    assert proved((0.0, 0.0), eps=1e-8) == (ADAM_CLOCK_BOUND.name,)
 
 
 @pytest.mark.parametrize("kappa", [0.01, 0.5, 1.0])
@@ -528,10 +528,12 @@ def test_equal_betas_are_proved_and_bounded_by_one_and_refused_below_the_floor()
         _shipped(ADAM.with_base((0.9, 0.9), 1e-30), dtype=torch.float32)
 
 
-def test_param_groups_refuse_a_rendered_beta2_of_zero():
-    """Equal base betas 1/2 at half the tokens render (0, 0): kappa h = 1, outside `adam_clock_bound` (e)."""
-    with pytest.raises(ValueError, match="beta2 > 0"):
-        _shipped(ADAM.with_base((0.5, 0.5), 1e-8), tokens=0.5)
+def test_rendered_zero_betas_are_proved_by_g_and_the_executed_step_stays_within_one():
+    """Equal base betas 1/2 at half the tokens render (0, 0): kappa h = 1, outside (e) and inside (g), |step| <= 1."""
+    rules, model, groups = _shipped(ADAM.with_base((0.5, 0.5), 1e-8), tokens=0.5)
+    assert {group["betas"] for group in groups} == {(0.0, 0.0)} and all(PROVED_STEP_BOUND in g for g in groups)
+    assert set(_bound_rungs(rules).values()) == {Rung.PROVED}
+    assert 0.5 < _run(model, groups, [1e3, -1e-3, 1.0, 1e-6]) <= 1
 
 
 def test_editing_a_proved_groups_betas_mid_run_is_refused_at_the_next_step():
@@ -560,10 +562,11 @@ def test_editing_a_proved_groups_betas_mid_run_is_refused_at_the_next_step():
     optimizer.step()
 
 
-def test_a_proved_group_with_a_rendered_beta2_of_zero_is_refused():
-    """kappa h < 1 of `adam_clock_bound` (e) fails at b2 = 0, which `param_groups` could render from a factor."""
-    group = {"params": [torch.zeros(1)], "direction": "adam", "betas": (0.5, 0.0), "eps": 1.0, PROVED_STEP_BOUND: ((0.5, 0.0), 1.0)}
-    with pytest.raises(ValueError, match="beta2 > 0"):
+def test_a_proved_group_with_beta1_above_beta2_is_refused():
+    """kappa > 1 is outside `adam_clock_bound` (e) and (g), whatever the group's rule claimed."""
+    proved = ((0.5, 0.0), 1.0)
+    group = {"params": [torch.zeros(1)], "direction": "adam", "betas": (0.5, 0.0), "eps": 1.0, PROVED_STEP_BOUND: proved}
+    with pytest.raises(ValueError, match="0 <= beta1 <= beta2"):
         EngineOptimizer([group])
 
 

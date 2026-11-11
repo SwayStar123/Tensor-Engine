@@ -60,17 +60,17 @@ def update_config(optimizer: Optimizer, param, geometry, side: str = "in") -> di
 
 
 def validate_proved_step_bound(group):
-    """`adam_clock_bound` (e)'s hypotheses on the executed group, whatever its rules came from (a loaded or edited
-    rule included): Adam's step, rendered 0 <= beta1 <= beta2 (0 < kappa <= 1) and beta2 > 0 (kappa h < 1), and, for
-    the floating-point side of a real-arithmetic proof, eps >= sqrt(tiny) / (1 - beta2) in every dtype of the group
+    """`adam_clock_bound`'s hypotheses on the executed group, whatever its rules came from (a loaded or edited rule
+    included): Adam's step, rendered 0 <= beta1 <= beta2 (0 < kappa <= 1; (e) for beta2 > 0, (g) at zero betas), and,
+    for the floating-point side of a real-arithmetic proof, eps >= sqrt(tiny) / (1 - beta2) in every dtype of the group
     (derivation: docs/findings_log.md)."""
     name = group.get("name", "")
     if "transform" in group and group["transform"].step_form is not StepForm.ADAM:
         raise ValueError(f"param group {name!r}: a proved step bound needs Adam's step, not {group['transform']}")
     beta1, beta2 = group["betas"]
-    if not 0 <= beta1 <= beta2 or not beta2 > 0:
-        raise ValueError(f"param group {name!r}: a proved step bound needs rendered 0 <= beta1 <= beta2 and beta2 > 0, "
-                         f"got {group['betas']}")
+    if not 0 <= beta1 <= beta2:
+        raise ValueError(f"param group {name!r}: a proved step bound needs rendered 0 <= beta1 <= beta2, got "
+                         f"{group['betas']}")
     if group.get("eps") is None:
         raise ValueError(f"param group {name!r}: a proved step bound needs the group's eps")
     for p in group["params"]:

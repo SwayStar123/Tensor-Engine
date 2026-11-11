@@ -40,7 +40,8 @@ theorem adam_clock_bound_identity_holds : adam_clock_bound_identity :=
     fun _ _ _ _ hm0 hmp hh1 hph hst hε _ _ _ ht hhi hκi g =>
       Rules.Actions.abs_adamDirS_box_le hm0 hmp hh1 hph hst hε ht hhi hκi g,
     fun _ _ hκ0 hκ1 hε _ _ ht hh0 hh1 hκh g => Rules.Actions.abs_adamDirS_clock_le hκ0 hκ1 hε ht hh0 hh1 hκh g,
-    Rules.Actions.c0_counterexample, Rules.Actions.monotone_warmup_counterexample⟩
+    Rules.Actions.c0_counterexample, Rules.Actions.monotone_warmup_counterexample,
+    fun _ hε g _ ht => Rules.Actions.abs_adamDirS_zero_le_one hε g ht⟩
 
 theorem ademamix_slow_moment_identity_holds : ademamix_slow_moment_identity :=
   ⟨Rules.Actions.ademamixDir_eq,

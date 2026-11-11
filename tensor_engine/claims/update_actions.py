@@ -150,8 +150,9 @@ ADAM_CLOCK_BOUND = Claim(
     name="adam_clock_bound",
     discharges=("moving-beta step bound",),
     used_by=("`sde.schedule`: proves `moving-beta step bound` for Adam's step when both betas run on one clock from "
-             "base betas 0 <= b1 <= b2 < 1, b2 > 0, and base eps > 0 (part (e), kappa = 1 at equal betas; at eps = 0 a zero state and gradient make the "
-             "executed step 0/0 = nan, Lean's adamDir 0); `MOVING_BETA_STEP_BOUND`'s statement (the rest)"),
+             "base betas 0 <= b1 <= b2 < 1 and base eps > 0 (part (e), kappa = 1 at equal betas; rendered betas (0, 0) "
+             "by (g); at eps = 0 a zero state and gradient make the executed step 0/0 = nan, Lean's "
+             "adamDir 0); `MOVING_BETA_STEP_BOUND`'s statement (the rest)"),
     statement=("Adam's step with per-step betas a_i, b_i, one entry, every gradient sequence, eps >= 0, count t >= 1 (pro "
                "answer P45, reconciled). Lean `Rules.Actions.adamDir` is the executable `Ops.adamUpdate` "
                "(differentially checked against `calculus.Elementwise.execute`); `adamDirS`, each moment corrected by "
@@ -167,7 +168,8 @@ ADAM_CLOCK_BOUND = Claim(
                "schedule of h with 0 < h_i <= 1, kappa h_i < 1 (kappa fixed: a warmup moving b2 alone is outside it). "
                "(f) Refutations: the box as first posed (k+ < 2, k+ h0 < 1, h0 <= 1) contains the unbounded pair "
                "(1/2, 1/4); a monotone warmup b2: 1/2 for L steps, then 0.999, at b1 = 0.9 exceeds every M before its "
-               "switch. Not covered: kappa in (1, 2) toward larger h, stochastic gradients, bounded horizons."),
+               "switch. (g) Zero betas (kappa h = 1, the one point (e) leaves out): |step| = |g| / (|g| + eps) <= 1. "
+               "Not covered: kappa in (1, 2) toward larger h, stochastic gradients, bounded horizons."),
     terms=(),
     lean_identity="""
 (∀ (b1 b2 ε : ℝ) (g : ℕ → ℝ) (t : ℕ), Rules.Actions.adamDir b1 b2 ε g t = Ops.adamUpdate b1 b2 ε (fun k => g (k - 1)) t) ∧
@@ -201,7 +203,8 @@ ADAM_CLOCK_BOUND = Claim(
 (∃ κ h₀ : ℝ, 0 < κ ∧ κ < 2 ∧ 0 < h₀ ∧ h₀ ≤ 1 ∧ κ * h₀ < 1 ∧
   ∀ M : ℝ, ∃ t g, 1 ≤ t ∧ M < |Rules.Actions.adamDir (1 - h₀) (1 - κ * h₀) 0 g t|) ∧
 (∀ M : ℝ, ∃ (L t : ℕ) (g : ℕ → ℝ), 1 ≤ t ∧ t ≤ L ∧ Monotone (fun i : ℕ => if i < L then (1 / 2 : ℝ) else 999 / 1000) ∧
-  M < |Rules.Actions.adamDirS (fun _ => 9 / 10) (fun i => if i < L then 1 / 2 else 999 / 1000) 0 g t|)
+  M < |Rules.Actions.adamDirS (fun _ => 9 / 10) (fun i => if i < L then 1 / 2 else 999 / 1000) 0 g t|) ∧
+(∀ (ε : ℝ), 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t → |Rules.Actions.adamDirS (fun _ => 0) (fun _ => 0) ε g t| ≤ 1)
 """,
 )
 

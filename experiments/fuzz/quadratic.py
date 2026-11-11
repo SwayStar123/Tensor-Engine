@@ -15,7 +15,7 @@ from tensor_engine.calculus import Chain, MemoryClass
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import Innovations, Undetermined
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
-from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.torch_optim import PROVED_STEP_BOUND, EngineOptimizer
 
 FIXED_MEMORY = 2           # base 1 / (1 - beta) of a fixed memory, in steps
 SLOW_FRACTION = 8          # a slow memory's base 1 / (1 - beta) is the base run's steps over this
@@ -194,6 +194,10 @@ def render(chain: Chain, quad: Quadratic, condition: Condition, base: Condition,
 
 
 def _scaled(group: dict, quantity: str, factor: float) -> dict:
+    """``group`` with ``quantity`` scaled; a swept eps or beta leaves the point its step bound was proved at, so the
+    group no longer carries that proof (`EngineOptimizer` refuses an edited proved group)."""
+    if quantity != "lr":
+        group = {k: v for k, v in group.items() if k != PROVED_STEP_BOUND}
     if quantity in ("lr", "eps"):
         if quantity not in group:
             raise ValueError(f"group has no {quantity} to scale")
