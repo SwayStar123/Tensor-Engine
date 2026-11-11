@@ -434,9 +434,9 @@ def test_another_thread_s_type_tests_answer_as_usual_while_a_free_block_is_open(
     assert answers == [True]
 
 
-def test_a_free_pass_leaves_every_global_alone(monkeypatch):
+def test_a_free_pass_leaves_builtins_isinstance_alone(monkeypatch):
     """While a derivation's free pass runs (`solve._least_fixed_point`), ``builtins.isinstance`` is the builtin: the
-    pass's own propagation sees it, as would another thread's code."""
+    pass's own propagation sees it."""
     seen = []
     propagate = solve._propagate
 
@@ -472,21 +472,48 @@ def test_without_axes_drops_the_prefixed_axes():
 
 def _form_reads(source: str) -> set[str]:
     """The reads in ``source`` telling `Mono` from `Envelope` by type: an isinstance / issubclass, ``type(x)`` or
-    ``__class__`` comparison naming one of the two (or two types), or a ``match`` class pattern naming one."""
+    ``__class__`` comparison naming one of the two (or two types), or a ``match`` class pattern naming one. A name
+    imported as one, or bound to classes (a tuple, a union) naming them, names what it binds."""
+    tree = ast.parse(source)
+    aliases = {"Mono": {"Mono"}, "Envelope": {"Envelope"}}
+
     def named(node) -> set[str]:
-        return {getattr(x, "id", getattr(x, "attr", None)) for x in ast.walk(node)} & {"Mono", "Envelope"}
+        if isinstance(node, (ast.Name, ast.Attribute)):
+            return aliases.get(getattr(node, "id", getattr(node, "attr", None)), set())
+        if isinstance(node, ast.Call):      # a value built from a class (``Mono()``) names no class
+            return set()
+        return set().union(*map(named, ast.iter_child_nodes(node)))
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            aliases |= {a.asname: aliases[a.name] for a in node.names if a.asname and a.name in aliases}
+    bindings = [(node.targets[0].id, node.value) for node in ast.walk(tree) if isinstance(node, ast.Assign)
+                and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)]
+    grown = True
+    while grown:        # a binding can name another: until no binding adds a class
+        grown = False
+        for name, value in bindings:
+            if not (classes := named(value)) <= aliases.get(name, set()):
+                aliases[name] = aliases.get(name, set()) | classes
+                grown = True
 
     def type_read(node) -> bool:
         return (isinstance(node, ast.Call) and getattr(node.func, "id", None) == "type"
                 or isinstance(node, ast.Attribute) and node.attr == "__class__")
+
+    def classes(pattern) -> set[str]:
+        return named(pattern.cls) if isinstance(pattern, ast.MatchClass) else set()
+    both = {id(c) for node in ast.walk(tree) if isinstance(node, ast.MatchOr)
+            and len(set().union(*map(classes, node.patterns))) == 2 for c in node.patterns}
     found = set()
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Call) and getattr(node.func, "id", None) in ("isinstance", "issubclass"):
-            reads = len(named(node.args[1])) == 1
+    for node in ast.walk(tree):
+        test = isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", None))
+        if test in ("isinstance", "issubclass"):
+            reads = len(node.args) < 2 or len(named(node.args[1])) == 1
         elif isinstance(node, ast.Compare) and any(map(type_read, sides := (node.left, *node.comparators))):
             reads = len(named(node)) == 1 or all(map(type_read, sides))
         else:
-            reads = isinstance(node, ast.MatchClass) and bool(named(node.cls))
+            reads = isinstance(node, ast.MatchClass) and bool(named(node.cls)) and id(node) not in both
         if reads:
             found.add(ast.unparse(node))
     return found
@@ -495,13 +522,21 @@ def _form_reads(source: str) -> set[str]:
 def test_form_reads_finds_each_way_to_tell_mono_from_envelope():
     """The scan below sees every form; tests naming both classes, or other types, are not reads."""
     reads = ["isinstance(x, Mono)", "isinstance(x, (int, Envelope))", "issubclass(c, Mono)", "type(x) is Mono",
-             "type(x) != exponents.Envelope", "x.__class__ is Mono", "type(x) is type(y)", "type(x) in (Mono, int)"]
+             "type(x) != exponents.Envelope", "x.__class__ is Mono", "type(x) is type(y)", "type(x) in (Mono, int)",
+             "builtins.isinstance(x, Mono)", "isinstance(*args)"]
     others = ["isinstance(x, (Mono, Envelope))", "isinstance(x, Scale)", "type(x) in (Mono, Envelope)",
-              "type(x) is int", "type(a) is type(b) is int"]
+              "type(x) is int", "type(a) is type(b) is int", "isinstance(x, (ONE, int))"]
     for read in reads:
         assert _form_reads(read) == {read}
+    assert _form_reads("from .exponents import Mono as M\nisinstance(x, M)") == {"isinstance(x, M)"}
+    assert _form_reads("ATOMS = (str, Mono)\nisinstance(x, ATOMS)") == {"isinstance(x, ATOMS)"}
+    assert _form_reads("ONE = Envelope\nATOMS = (str, ONE)\nisinstance(x, ATOMS)") == {"isinstance(x, ATOMS)"}
+    assert _form_reads("PLAIN = Mono | int\nisinstance(x, PLAIN)") == {"isinstance(x, PLAIN)"}
     assert _form_reads("match x:\n    case Mono():\n        pass") == {"Mono()"}
-    assert not _form_reads("\n".join(others))
+    assert _form_reads("match x:\n    case Mono() | int():\n        pass") == {"Mono()"}
+    assert not _form_reads("\n".join(others + ["ONE = Mono()", "Scale = Union[Mono, Envelope]",
+                                                "isinstance(x, Scale)", "match x:", "    case Mono() | Envelope():",
+                                                "        pass"]))
 
 
 def test_the_engine_tells_mono_from_envelope_only_through_the_guarded_test():

@@ -492,7 +492,7 @@ class Symbolic:
         for n, (a, b, r) in enumerate(rec.maxes):
             if n not in used and n not in rec.consumed and r is t and a != b:
                 return self._attribute(a, used | {n}) + self._attribute(b, used | {n})
-        if is_envelope(t):         # a max (of mins) of terms over different symbols: each term is returned
+        if is_envelope(t):                  # a max (of mins) of terms over different symbols: each term is returned
             return [x for g in t.groups for m in g for x in self._attribute(m, used)]
         # every claim output the term is built from, and every gain it carries, is a needed factor
         factors, instances = [], set()

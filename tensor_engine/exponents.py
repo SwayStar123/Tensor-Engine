@@ -90,8 +90,8 @@ def freed() -> frozenset[str]:
 
 
 def is_mono(x) -> bool:
-    """Whether ``x`` is a `Mono`: the engine's one way to tell it from an `Envelope` outside this module (a test checks),
-    refused (`NotUniform`) on a scale carrying a `free` axis, whose slices can be either."""
+    """Whether ``x`` is a `Mono`: outside this module the engine's one way to tell it from an `Envelope` (a test
+    checks), refused (`NotUniform`) on a scale carrying a `free` axis, whose slices can be either."""
     if isinstance(x, (Mono, Envelope)) and _FREE.get() & _carried(x):
         with message():
             raise NotUniform(f"a type test of {x} along the free axes {sorted(_FREE.get())}")

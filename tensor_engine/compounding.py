@@ -197,7 +197,9 @@ class GroupExponents:
 def _exponent(scale, what: str) -> Mono | Undetermined:
     if scale is None:
         return Undetermined(f"{what}: none derived")
-    return scale if is_mono(scale) or isinstance(scale, Undetermined) else Undetermined(f"{what} is piecewise ({scale})")
+    if is_mono(scale) or isinstance(scale, Undetermined):
+        return scale
+    return Undetermined(f"{what} is piecewise ({scale})")
 
 
 def _sum(*parts: Mono | Undetermined) -> Mono | Undetermined:

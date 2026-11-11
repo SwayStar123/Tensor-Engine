@@ -218,7 +218,7 @@ def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple
             if where:
                 toward.append(f"toward {end} {where}")
         bound = ", ".join(f"2^{size:.1f} along {_label(ray)}" for ray, size in reach.items())
-        if not is_mono(entries):     # unit piece constants: along a ray the slope is its power from the base
+        if not is_mono(entries):              # unit piece constants: along a ray the slope is its power from the base
             bound += " (piecewise: with unequal piece constants these powers hold only past the kink)"
         when = ", ".join(r.value for r in Regime if r in regimes)
         sizes = _sizes("`precision.range.crossings` with base RMS values", entries)

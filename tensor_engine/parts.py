@@ -146,8 +146,7 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
             why = _accepted(steps, name, {reader: transform.entry(g, fan_in, rows) - transform.entry(largest, fan_in,
                                                                                                     fan_out)
                                           for reader, (g, rows) in by_reader.items()})
-        elif transform.row_blocks in (RowBlocks.OWN, RowBlocks.POOLED) and not all(is_mono(g)
-                                                                                    for g in gradients):
+        elif transform.row_blocks in (RowBlocks.OWN, RowBlocks.POOLED) and not all(is_mono(g) for g in gradients):
             why = "an envelope among them, not ordered on every ray or read by a share that needs plain exponents"
         elif transform.row_blocks in (RowBlocks.OWN, RowBlocks.POOLED):
             g_fused = damped_at = _axiswise(max, *gradients)
@@ -266,7 +265,7 @@ def _spanned(transform, g_fused, r, blocks: dict[str, tuple[Mono | Envelope, Mon
     if g_fused is None or not top or len({blocks[reader] for reader in top}) > 1:
         return "no one slice is the largest in G^T G along every axis"
     fan_in, (g_top, rows) = r.geometry.read_fan_in, blocks[top[0]]
-    if not is_mono(g_top):     # its ratios subtract its exponent from the others' envelopes
+    if not is_mono(g_top):              # its ratios subtract its exponent from the others' envelopes
         return f"the largest's gradient {g_top} is an envelope (not derived)"
     fused, lead = transform.entry(g_fused, fan_in, r.param.fan_out), transform.entry(g_top, fan_in, rows)
     bounds = "; ".join(f"{reader} moves by its rule times {lead + g - g_top - fused} to "
