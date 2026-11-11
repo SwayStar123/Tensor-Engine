@@ -98,4 +98,3 @@ import TensorEngine.Axioms.HeadScores
 import TensorEngine.Axioms.StepShare
 import TensorEngine.Axioms.SignStein
 import TensorEngine.Axioms.GateLevel
-import TensorEngine.Axioms.PathComposition

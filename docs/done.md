@@ -1,7 +1,6 @@
 # Done
-- **Path composition (task 126, 2026-11-11).** A mixed row's null family is the products over pairs of realizable
-  reach sets (`path_composition`: a reach's provenance path, which pairs compose, twin classes in place of 3^m),
-  with torch-executed controls and Lean claims (`PathComposition`). Llama's and DeepSeek's families are unchanged.
+- **Path composition (task 126, 2026-11-11).** Refuted for the gate: every pair of Llama's block reaches measures
+  non-additive and past one step any pair may couple, so `PATH_MIX`'s products stay; the measurement is a test.
 - **The gates' levels in Lean (task 107 goal 1, 2026-11-10).** On task 104's gates: 1a.1's certified two-cone
   rejection (`two_cone_level`, `polar_shift`, `certified_distance_formula`) and 2.1's drift bounds under any divergence
   (`drift_level`, `sign_tail_domination`), each given its Gaussian law as a stated assumption the reports print.

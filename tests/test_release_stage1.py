@@ -22,7 +22,7 @@ from experiments.release import arms, check_env, collect, coord, seeds, sweep
 from experiments.release.arms import predicted
 from experiments.release.config import RunConfig
 from experiments.release.seeds import seed_count
-from tensor_engine import ADAM, SGD, Graph, Mono, crossover, derive_for, path_composition, solve
+from tensor_engine import ADAM, SGD, Mono, crossover, derive_for, solve
 from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.validate import Check, n_tests
@@ -606,28 +606,6 @@ FIRST_ORDER_SEEDS = len(LLAMA_WIDTHS) - 1    # a two-term law at Llama's widths:
 FOURTH_ORDER = "RMS^2 = a n^0 + b1 n^-1 + b2 n^-2 + b3 n^-3 + b4 n^-4"    # a tie's path mix at Llama's six widths
 
 
-def _serial(names):
-    """A chain x -> linear ``names[0]`` -> ... -> linear ``names[-1]`` -> loss: each op feeds the next, so every
-    reach on it composes with every other (`path_composition.composes`)."""
-    g = Graph()
-    d = g.dim("d", width=1)
-    x = g.input("x", d)
-    for name in names:
-        x = g.linear(x, d, name)
-    g.loss(x)
-    return g
-
-
-def _on(graph, claim, row, *args, **kwargs):
-    """A reach of ``claim`` to tensor ``row`` of ``graph``, its path read off it (`path_composition.provenance`)."""
-    return crossover.Reach(claim, *args, **kwargs, path=path_composition.provenance(graph, claim.tensor, row))
-
-
-MIXERS = [f"mixer{k}" for k in range(4)]
-SERIAL = _serial(MIXERS)    # the mixers of a gain-1 cycle (or two tied claims), each pass through one feeding the next
-# the mix tests on SERIAL run on a chain where every pair composes: they exercise the full family, not composition
-
-
 def _reached(derivation, key, *reaches):
     """``derivation`` with ``key`` reached along width by ``reaches`` alone (`Derivation.crossover_reach`)."""
     derivation.crossover_reach("width")[key] = reaches
@@ -642,7 +620,7 @@ def test_coord_compares_a_row_its_crossovers_raise_one_sided_below():
     derivation = _derivation("mup")[1]
     key = ("delta", "out.weight")
     (first, *_) = derivation.crossover_reach("width")[key]
-    _reached(derivation, key, crossover.Reach(first.crossover, crossover.RAISES, Fraction(-1, 2), path=first.path))
+    _reached(derivation, key, crossover.Reach(first.crossover, crossover.RAISES, Fraction(-1, 2)))
     rng = np.random.default_rng(0)
     kept = _law_row(derivation, key, lambda r: (0.03 + 0.15 / r) ** -0.5, FIRST_ORDER_SEEDS, rng)
     (fit,) = kept["low_side"]
@@ -675,11 +653,10 @@ def test_coord_reads_a_row_without_a_derived_one_sided_law_as_undetermined(case,
     (first, *_) = derivation.crossover_reach("width")[key]
     c = first.crossover
     step = crossover.PROBE * (c.leading - c.dropped)
-    path = first.path
-    reaches = {"mixed": (crossover.reach(c, 0, -step, -step, -1, path=path),),
-               "both": (first, crossover.Reach(c, crossover.RAISES, Fraction(-1, 2), path=path)),
-               "breakpoint": (crossover.reach(c, 0, -step, 2 * step, -1, path=path),),
-               "diverging": (crossover.reach(c, 0, 0, 5 * step, 0, diverging=True, path=path),)}[case]
+    reaches = {"mixed": (crossover.reach(c, 0, -step, -step, -1),),
+               "both": (first, crossover.Reach(c, crossover.RAISES, Fraction(-1, 2))),
+               "breakpoint": (crossover.reach(c, 0, -step, 2 * step, -1),),
+               "diverging": (crossover.reach(c, 0, 0, 5 * step, 0, diverging=True),)}[case]
     row = _slope_criteria("mup", _reached(derivation, key, *reaches), key, 1.0)
     assert row["passed"] is False and row["predicted"] is None and str(c) in row["undetermined"]
     assert reason.format(c) in row["undetermined"]
@@ -784,9 +761,8 @@ def test_coord_low_side_requires_the_crossover_laws_leading_term():
     (fit,) = kept["low_side"]
     assert fit["level"] == coord.test_level(6) and fit["df"] == 2 and fit["p"] == 1    # 4 slopes, 2 fits
     assert fit["threshold"] == pytest.approx(stats.t.isf(fit["level"], 2)) and fit["t"] >= fit["threshold"]
-    reached = tuple(r for r in derivation.crossover_reach("width")[key] if r.crossover.applies(coord.STEPS))
-    assert {k: v for k, v in fit["mix"].items() if k != "lead"} == coord.mix_atoms(reached, derivation.graph,
-                                                                                 coord.STEPS)
+    reached = derivation.crossover_reach("width")[key]
+    assert {k: v for k, v in fit["mix"].items() if k != "lead"} == coord.mix_atoms(reached)
     assert fit["mix"]["lead"] == fit["exponents"][0]
     assert len(fit["centre"]) == 2 and fit["D2_reading"] == "numerical"
     assert fit["D2_threshold"] == pytest.approx(stats.t.isf(fit["level"] / 2, 2) ** 2)    # T²(1, n - 1) = t²
@@ -831,8 +807,7 @@ def test_coord_reads_a_row_on_a_gain_one_cycle_as_a_mix():
     assert fit["law"] == FOURTH_ORDER and fit["order"] == 4
     assert fit["p"] == 1
     assert row["passed"] is True and row["undetermined"] is None
-    assert {crossover.CYCLE_RATE.name, crossover.PATH_MIX.name, path_composition.PATH_COMPOSITION.name} <= set(
-        row["stated"])
+    assert {crossover.CYCLE_RATE.name, crossover.PATH_MIX.name} <= set(row["stated"])
     count, (effect,) = seed_count([{**row, "arm": "mup", "reported": False}], coord.test_level(1), confidence=None)
     found, _, _ = seeds.decay_bound(fit, None)
     assert count is not None and effect["decay_unpowered"] is found["unpowered"]
@@ -848,10 +823,9 @@ def test_a_mix_of_five_reaches_sets_no_decay_power():
     derivation = _derivation("mup")[1]
 
     def reach(tensor, ratio):
-        tensor = f"blocks.0.{tensor}.weight"
         found = crossover.Crossover(tensor, "delta", "width", "claim", "identity", Fraction(1), Fraction(1, 2), (),
                                     ratio, 2, None, (), True)
-        return _on(derivation.graph, found, key[1], crossover.LOWERS, Fraction(1), tied=True)
+        return crossover.Reach(found, crossover.LOWERS, Fraction(1), tied=True)
 
     five = tuple(reach(tensor, ratio) for tensor, ratio in (("wv", 12.566370614359178), ("wo", 12.566370614359178),
                                                              ("w1", 12.566370614359178), ("w3", 12.566370614359178),
@@ -901,7 +875,7 @@ def test_coord_reads_a_row_without_a_mix_to_first_order():
     assert fit["D2"] == pytest.approx(len(z) * centre @ np.linalg.solve(np.cov(z, rowvar=False), centre), rel=1e-9)
     assert "normaliser" not in fit and np.asarray(fit["map"]) == pytest.approx(coord.lack_of_fit_basis(
         fit["exponents"], fit["ratios"], np.ones(len(LLAMA_WIDTHS))))
-    assert not {crossover.PATH_MIX.name, path_composition.PATH_COMPOSITION.name} & set(row["stated"])
+    assert crossover.PATH_MIX.name not in row["stated"]
     mixed = _slope_criteria("mup", _derivation("mup")[1], key, -0.5)
     assert mixed["passed"] is False and mixed["low_side"] == []
     assert mixed["undetermined"] == ("its 3 widths do not identify the second order of its path mix, where a mix first "
@@ -931,13 +905,12 @@ MIX_CROSSOVER = 4.0     # the claim's crossover ratio: `crossover.PATH_MIX`'s fa
 
 def _mix_reaches(paths):
     """The reaches of a mix of ``paths`` paths on one claim of power 2 and gap 1/2 (u = 1/r), kappa 1, crossing over
-    at MIX_CROSSOVER: a tie for two paths, else a gain-1 cycle through ``paths`` - 1 distinct mixers (M), in series
-    on SERIAL."""
+    at MIX_CROSSOVER: a tie for two paths, else a gain-1 cycle through ``paths`` - 1 distinct mixers (M)."""
     def reach(tensor):
         found = crossover.Crossover(tensor, "delta", "width", "claim", "identity", Fraction(1), Fraction(1, 2), (),
                                     MIX_CROSSOVER, 2, None, (), True)
-        return _on(SERIAL, found, MIXERS[-1], crossover.LOWERS, Fraction(1), tied=paths == 2, cycle=paths > 2)
-    return tuple(reach(MIXERS[k]) for k in range(max(1, paths - 1)))
+        return crossover.Reach(found, crossover.LOWERS, Fraction(1), tied=paths == 2, cycle=paths > 2)
+    return tuple(reach(f"mixer{k}") for k in range(max(1, paths - 1)))
 
 
 NOISE = 0.005       # the measured per-seed spread of an RMS, multiplicative
@@ -963,8 +936,8 @@ def _mixed_fit(arch, rms, paths=2, recorded=None):
 
 def _fit_on(arch, rms, reached, recorded=None):
     """The low-side fit of ``rms`` at ``arch``'s widths against the null family of the ``reached`` crossovers."""
-    return coord.low_side(0.0, 2, [float(x) for x in _drops(arch)], _ratios(arch), rms,
-                          coord.mix_atoms(reached, SERIAL, coord.STEPS), recorded)
+    return coord.low_side(0.0, 2, [float(x) for x in _drops(arch)], _ratios(arch), rms, coord.mix_atoms(reached),
+                          recorded)
 
 
 def _cov(arch, correlated):
@@ -1030,8 +1003,7 @@ def _mix_coordinates(arch, mean_square, paths=2):
 
 def _family(arch, reached):
     """A fit's family fields (ratios, exponents, mix with lead 0) of the crossovers ``reached`` at ``arch``'s widths."""
-    return {"ratios": _ratios(arch), "exponents": [0.0],
-            "mix": {**coord.mix_atoms(reached, SERIAL, coord.STEPS), "lead": "0"}}
+    return {"ratios": _ratios(arch), "exponents": [0.0], "mix": {**coord.mix_atoms(reached), "lead": "0"}}
 
 
 def _in_null(arch, mix):
@@ -1294,13 +1266,12 @@ def _exact_two_cone(fit, digits=50):
 
 
 def _two_reaches():
-    """Two tied reaches of one gap (power 2, gap 1/2) with different coefficients (1 and 1/2) and ratios (4 and 9),
-    on SERIAL's first two mixers (the first feeding the second)."""
+    """Two tied reaches of one gap (power 2, gap 1/2) with different coefficients (1 and 1/2) and ratios (4 and 9)."""
     found = []
-    for name, coefficient, ratio in ((MIXERS[0], Fraction(1), 4.0), (MIXERS[1], Fraction(1, 2), 9.0)):
+    for name, coefficient, ratio in (("a", Fraction(1), 4.0), ("b", Fraction(1, 2), 9.0)):
         claim = crossover.Crossover(name, "delta", "width", "claim", "identity", Fraction(1), Fraction(1, 2), (),
                                     ratio, 2, None, (), True)
-        found.append(_on(SERIAL, claim, MIXERS[-1], crossover.LOWERS, coefficient, tied=True))
+        found.append(crossover.Reach(claim, crossover.LOWERS, coefficient, tied=True))
     return tuple(found)
 
 
@@ -1310,10 +1281,9 @@ FAMILIES = {"tie": _mix_reaches(2), "cycle": _mix_reaches(5), "two reaches": _tw
 def _integer_reaches(count):
     """``count`` tied reaches of one gap (power 2, gap 1/2) of coefficient 2, so every exponent s κ / p is 1 or 2:
     `_section_bound`'s polynomial form resolves each atom whatever its factor count; ratios 4, 9, 2."""
-    return tuple(_on(SERIAL, crossover.Crossover(name, "delta", "width", "claim", "identity", Fraction(1),
-                                                 Fraction(1, 2), (), ratio, 2, None, (), True),
-                     MIXERS[-1], crossover.LOWERS, Fraction(2), tied=True)
-                 for name, ratio in zip(MIXERS[:count], (4.0, 9.0, 2.0)))
+    return tuple(crossover.Reach(crossover.Crossover(f"r{k}", "delta", "width", "claim", "identity", Fraction(1),
+                                                     Fraction(1, 2), (), ratio, 2, None, (), True),
+                                 crossover.LOWERS, Fraction(2), tied=True) for k, ratio in zip(range(count), (4.0, 9.0, 2.0)))
 REFERENCE_FACTORS = 2     # `_section_bound` resolves atoms of at most this many factors (`_outer_two_cone`)
 
 
@@ -1326,6 +1296,26 @@ def _outer_two_cone(fit):
     if max(len(atom) for atom in fit["mix"]["atoms"]) > REFERENCE_FACTORS:
         return None
     return _exact_two_cone(fit)
+
+
+def test_coord_mixed_null_set_contains_a_path_reading_several_reaches():
+    """A path may read every crossover reaching its row (`crossover.PATH_MIX`): RMS = 1 + (1 + 4/r)^(3/2)
+    (1 + 9/r)^(3/2), a constant path and one reading two tied claims (coefficient 3, power 2, gap 1/2, ratios 4 and 9), lies in the
+    null set (`coord.mix_atoms`), and 30 seeds of 0.1 % multiplicative noise on RMS² at Llama's widths do not fail its
+    lack of fit at 0.05 through the shipped path (`coord.law_fit`, `coord.lack_of_fit`)."""
+    reached = []
+    for name, ratio in (("a", 4.0), ("b", 9.0)):
+        claim = crossover.Crossover(name, "delta", "width", "claim", "identity", Fraction(1), Fraction(1, 2), (),
+                                    ratio, 2, None, (), True)
+        reached.append(crossover.Reach(claim, crossover.LOWERS, Fraction(3), tied=True))
+    ratios = np.asarray(_ratios("llama"))
+    law = (1 + (1 + 4 / ratios) ** 1.5 * (1 + 9 / ratios) ** 1.5) ** 2
+    ys = law * (1 + 0.001 * np.random.default_rng(0).standard_normal((30, len(ratios))))
+    why, (fit,) = coord.law_fit(tuple(reached), Fraction(0), ratios.tolist(), np.sqrt(ys), None)
+    assert why is None
+    mapping = np.asarray(fit["map"])
+    assert seeds.in_null((coord.cone_generators(fit, mapping), mapping.T @ law, None, mapping))
+    assert coord.lack_of_fit(fit, 0.05)["D2_rejects"] is False
 
 
 @pytest.mark.parametrize("family", FAMILIES)
@@ -1430,12 +1420,12 @@ def test_polar_support_bounds_the_dense_max_and_polar_makes_c_polar():
     ratios = [1.0, 2.0, 4.0, 8.0, 16.0, 32.0]
     for _ in range(12):
         rate = Fraction(str(rng.choice(["1/2", "1"])))
-        reached = tuple(_on(SERIAL, crossover.Crossover(MIXERS[k], "delta", "width", "claim", "identity", Fraction(1),
-                                                        1 - rate / 2, (), float(rng.uniform(1.5, 20)), 2, None, (),
-                                                        True),
-                            MIXERS[-1], crossover.LOWERS, Fraction(str(rng.choice(["1/2", "1", "-1/2"]))), tied=True)
+        reached = tuple(crossover.Reach(crossover.Crossover(f"t{k}", "delta", "width", "claim", "identity", Fraction(1),
+                                                            1 - rate / 2, (), float(rng.uniform(1.5, 20)), 2, None, (),
+                                                            True),
+                                        crossover.LOWERS, Fraction(str(rng.choice(["1/2", "1", "-1/2"]))), tied=True)
                         for k in range(int(rng.integers(1, 3))))
-        fit = {"ratios": ratios, "exponents": [0.0], "mix": {**coord.mix_atoms(reached, SERIAL, coord.STEPS),
+        fit = {"ratios": ratios, "exponents": [0.0], "mix": {**coord.mix_atoms(reached),
                                                               "lead": str(rng.choice(["0", "-1"]))}}
         c = [Fraction(float(x)) for x in rng.normal(0, 1, len(ratios))]
         c[-1] -= Fraction(float(_dense_support(c, fit, 201)))       # about polar
@@ -1480,47 +1470,31 @@ def test_null_calibration_counts_an_exhausted_certificate_as_a_failure(monkeypat
     assert counted == sum(not fit["passed"] for fit in fits) > sum(fit["D2_rejects"] for fit in fits)
 
 
-def _branches(count):
-    """``count`` parallel linear branches of one input, summed, then a loss; (graph, the sum)."""
-    g = Graph()
-    d = g.dim("d", width=1)
-    x = g.input("x", d)
-    total = g.linear(x, d, "branch0")
-    for k in range(1, count):
-        total = g.add(total, g.linear(x, d, f"branch{k}"))
-    g.loss(total)
-    return g, total.name
-
-
 def _tied_branches(count, coefficient=Fraction(1), ratio=MIX_CROSSOVER):
-    """``count`` parallel linear branches (`_branches`) tied on one claim each of power 2, gap 1/2, all alike, reaching
-    their sum."""
-    graph, row = _branches(count)
-    return tuple(_on(graph, crossover.Crossover(f"branch{k}", "delta", "width", "claim", "identity", Fraction(1),
-                                                Fraction(1, 2), (), ratio, 2, None, (), True),
-                     row, crossover.LOWERS, coefficient, tied=True) for k in range(count)), graph
+    """``count`` parallel linear branches tied on one claim each of power 2, gap 1/2, all alike."""
+    return tuple(crossover.Reach(crossover.Crossover(f"branch{k}", "delta", "width", "claim", "identity", Fraction(1),
+                                                     Fraction(1, 2), (), ratio, 2, None, (), True),
+                                 crossover.LOWERS, coefficient, tied=True) for k in range(count))
 
 
 def test_mix_atoms_combines_equal_factors_and_refuses_more_than_its_certifier_can_split():
     """Equal factors combine into multisets (k alike: (k + 1)(k + 2) / 2 atoms, each the set of 3^k read assignments
     sorted); twenty tied branches, 3^20 assignments, are refused as undetermined (more betas per atom than
     `polar_support` can halve once each within SUPPORT_SPLITS, `coord.MAX_FACTORS`) within 10 s."""
-    alike, graph = _tied_branches(coord.MAX_FACTORS)
-    atoms = coord.mix_atoms(alike, graph, coord.STEPS)["atoms"]
+    alike = _tied_branches(coord.MAX_FACTORS)
+    atoms = coord.mix_atoms(alike)["atoms"]
     assert len(atoms) == (len(alike) + 1) * (len(alike) + 2) // 2
     assert {tuple(map(tuple, atom)) for atom in atoms} == {
         tuple(sorted((str(s * Fraction(1, 2)), MIX_CROSSOVER) for s in reads if s))
         for reads in product(range(3), repeat=len(alike))}
     found = []
-    twenty, graph = _tied_branches(20)
-    worker = threading.Thread(target=lambda: found.append(coord.mix_atoms(twenty, graph, coord.STEPS)), daemon=True)
+    worker = threading.Thread(target=lambda: found.append(coord.mix_atoms(_tied_branches(20))), daemon=True)
     worker.start()
     worker.join(10)
     assert not worker.is_alive() and found == [
-        f"its path mix has an atom of 20 factors, past the {coord.MAX_FACTORS} whose betas' box `polar_support` can "
-        f"halve once each within its {coord.SUPPORT_SPLITS} splits"]
-    assert coord.law_fit(twenty, Fraction(0), _ratios("llama"), np.ones((10, 6)), None, graph, coord.STEPS) == (
-        found[0], [])
+        f"its path mix reads 20 crossovers: an atom reading each has 20 betas, past the {coord.MAX_FACTORS} whose box "
+        f"`polar_support` can halve once each within its {coord.SUPPORT_SPLITS} splits"]
+    assert coord.law_fit(_tied_branches(20), Fraction(0), _ratios("llama"), np.ones((10, 6)), None) == (found[0], [])
     assert 2 ** coord.MAX_FACTORS - 1 <= coord.SUPPORT_SPLITS < 2 ** (coord.MAX_FACTORS + 1) - 1
 
 
@@ -1657,7 +1631,7 @@ def test_coord_low_side_refuses_a_mix_at_another_number_of_lack_of_fit_df():
     ratios = _ratios("llama")
     rms = np.sqrt(1 + 1 / np.asarray(ratios)) * (1 + NOISE * np.random.default_rng(8).standard_normal((10, 6)))
     with pytest.raises(ValueError, match="derived at one lack-of-fit df .* not 3"):
-        coord.low_side(0.0, 2, [0.5, 1.0], ratios, rms, coord.mix_atoms(_mix_reaches(2), SERIAL, coord.STEPS))
+        coord.low_side(0.0, 2, [0.5, 1.0], ratios, rms, coord.mix_atoms(_mix_reaches(2)))
 
 
 @pytest.mark.parametrize("level", [0.05, 1.15e-4, 1e-6, 3e-7])

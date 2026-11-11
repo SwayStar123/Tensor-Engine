@@ -5,16 +5,26 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-11 — A transformer block's crossover reaches all compose: path composition leaves the 1a.1 family unchanged
 
-Task 126 (mechanism 3 of the cl-seed-ideas seed-count analysis). The analysis read Llama's stream reaches as
-three serial chains (wv→wo, w1→w2, w3→w2) with parallel attention and MLP writes, and estimated a wedge 880 times
-narrower. Measured on the shipped Llama (width 128 / 512, AdamW, one block, every other parameter restored after each
-step), the second difference of the block output's change is nonzero for every pair: wv·wo 6.2 / 3.1 %, w1·w3 4.8 /
-4.1 % at one step, about 50 % at ten; attention·MLP pairs (wo·w1, wv·w2, wo·w2) 0.5–1 % at one step, 7–17 % at ten,
-falling slowly with width. The MLP reads the stream after attention's write (a norm, SiLU and a product in between),
-and over steps the loss couples everything. So the graph-derived family (`path_composition`) equals #170's full
-product (45 distinct atoms, section −3.07..+0.032) and the 5-reach certification is unchanged (131.5 s vs 154.5 s,
-undetermined). Open: the across-sublayer second difference falls with width (about n^-0.4), so a width-dependent Gram,
-outside `PATH_MIX`'s model, is present in real rows.
+Task 126 (mechanism 3 of the cl-seed-ideas seed-count analysis). The analysis read Llama's stream reaches as three
+serial chains (wv→wo, w1→w2, w3→w2) with parallel attention and MLP writes, and estimated a wedge 880 times narrower.
+Measured on the shipped Llama (one block, AdamW, every other parameter restored after each step), the second
+difference D({a,b}) − D({a}) − D({b}) of the block output's change, relative to D({a,b}):
+
+| pair | width 128, 1 step | 128, 10 steps | 512, 1 step | 512, 10 steps |
+|---|---|---|---|---|
+| wv·wo | 6.2 % | 55.6 % | 3.1 % | 48.0 % |
+| w1·w3 | 4.8 % | 49.8 % | 4.1 % | 46.0 % |
+| wo·w1 | 0.88 % | 11.9 % | 0.51 % | 7.1 % |
+| wv·w2 | 1.07 % | 17.3 % | 0.56 % | 12.1 % |
+| wo·w2 | 1.09 % | 15.9 % | 0.49 % | — |
+
+The MLP reads the stream after attention's write (a norm, SiLU and a product in between). Past one step any two
+changes may couple even with separate losses: traced toy models measured it through a KL objective between outputs
+(11 %), a global gradient clip (0.1 %) and a loss on a second returned tensor (3 %); at one step, changes meeting only
+at affine ops measured additive (1e-15). A family keeping only path-composed products therefore removes nothing at
+the gate's ten steps: `PATH_MIX`'s full product stays (Llama `blocks.stream`: 45 distinct atoms, section
+−3.07..+0.032; the 5-reach certification 131-155 s, undetermined). Open: the across-sublayer second difference falls
+with width (about n^-0.4), a width-dependent Gram outside `PATH_MIX`'s model.
 
 ## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
 

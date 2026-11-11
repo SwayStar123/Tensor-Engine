@@ -9,7 +9,7 @@ import mpmath as mp
 import pytest
 
 from tensor_engine import crossover as crossover_module
-from tensor_engine import ADAM, SGD, Graph, Mono, copies, derive_for, path_composition, provenance, solve
+from tensor_engine import ADAM, SGD, Graph, Mono, copies, derive_for, provenance, solve
 from tensor_engine.claims import CLAIMS, SIGN_UPDATE_COHERENCE
 from tensor_engine.claims.core import TERMS_KINDS, Claim
 from tensor_engine.claims.trained_rules import CANONICAL_BUILT_PART
@@ -199,73 +199,62 @@ def test_the_head_under_adam_is_lowered_by_its_own_and_w1s_crossovers():
     assert all(key[0] == "delta" for key in d.crossover_reach("width"))
 
 
-def _head_crossover():
-    """A crossover reaching the head's change, and its path there (`path_composition.provenance`)."""
-    d = derive_for(head(), ADAM)
-    c = next(iter(d.crossovers["delta", "head"]))
-    return c, path_composition.provenance(d.graph, c.tensor, "head")
-
-
 def test_reach_reads_the_direction_off_the_probes():
     """``reach`` on slopes: moved with the claim (lowers), against it (raises), at a tie only one side moves (the
     coefficient is the side that does), unmoved (None), or both ways (mixed)."""
-    c, path = _head_crossover()
+    c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
     step = PROBE * (c.leading - c.dropped)
-    assert reach(c, 0, -step, step, -1, path=path) == Reach(c, LOWERS, 1, path=path)
-    assert reach(c, 0, step / 2, -step / 2, 1, path=path) == Reach(c, RAISES, Fraction(-1, 2), path=path)
-    # a tie: lowering one branch keeps the max
-    assert reach(c, 0, 0, step, 0, path=path) == Reach(c, LOWERS, 1, tied=True, path=path)
-    assert reach(c, 0, 0, 0, 0, path=path) is None and reach(c, None, None, None, None, path=path) is None
-    assert reach(c, 0, -step, -step, -1, path=path) == Reach(      # lowered and raised both lower it
+    assert reach(c, 0, -step, step, -1) == Reach(c, LOWERS, 1)
+    assert reach(c, 0, step / 2, -step / 2, 1) == Reach(c, RAISES, Fraction(-1, 2))
+    assert reach(c, 0, 0, step, 0) == Reach(c, LOWERS, 1, tied=True)    # a tie: lowering one branch keeps the max
+    assert reach(c, 0, 0, 0, 0) is None and reach(c, None, None, None, None) is None
+    assert reach(c, 0, -step, -step, -1) == Reach(      # lowered and raised both lower it
         c, MIXED, None, "the probes disagree in direction: per unit of the claim it falls by 1 when the claim is "
-                        "lowered and rises by -1 when raised, and moves by -1 with the whole gap lowered", path=path)
-    assert reach(c, 0, -step, step, 1, path=path).direction == MIXED        # lowered by the whole gap, it rises
-    assert reach(c, 0, 0, 0, -1, path=path) == Reach(
-        c, MIXED, None, "only the whole-gap probe moves it (by -1): the small probes give no direction or coefficient",
-        path=path)
-    assert reach(c, 0, None, step, 0, path=path) == Reach(
-        c, MIXED, None, "it changes under some probes of the claim and not under others", path=path)
+                        "lowered and rises by -1 when raised, and moves by -1 with the whole gap lowered")
+    assert reach(c, 0, -step, step, 1).direction == MIXED        # lowered by the whole gap, it rises
+    assert reach(c, 0, 0, 0, -1) == Reach(c, MIXED, None, "only the whole-gap probe moves it (by -1): the small "
+                                                          "probes give no direction or coefficient")
+    assert reach(c, 0, None, step, 0) == Reach(c, MIXED, None, "it changes under some probes of the claim and not "
+                                                               "under others")
 
 
 def test_reach_marks_a_tie_where_only_one_small_probe_moves_the_row():
     """Only one small probe moving the row is a tie (`PATH_MIX`): a part not reading the claim ties with one reading
     it, and the coefficient is the moving side's. Equal sides that both move are no tie, and neither is a reach without
     a coefficient; a tie always has one."""
-    c, path = _head_crossover()
+    c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
     step = PROBE * (c.leading - c.dropped)
-    up = reach(c, 0, 0, 3 * step, 0, path=path)
-    assert up == Reach(c, LOWERS, 3, tied=True, path=path) and up.mixed
+    up = reach(c, 0, 0, 3 * step, 0)
+    assert up == Reach(c, LOWERS, 3, tied=True) and up.mixed
     with pytest.raises(ValueError, match="path mix"):
         up.law()
-    # only the lowered probe moves it
-    assert reach(c, 0, -step, 0, -1, path=path) == Reach(c, LOWERS, 1, tied=True, path=path)
-    assert reach(c, 0, step / 2, 0, 1, path=path) == Reach(c, RAISES, Fraction(-1, 2), tied=True, path=path)
-    both = reach(c, 0, -step, step, -1, path=path)
-    assert both == Reach(c, LOWERS, 1, path=path) and not both.tied and not both.mixed
-    assert not reach(c, 0, 0, 5 * step, 0, diverging=True, path=path).tied
+    assert reach(c, 0, -step, 0, -1) == Reach(c, LOWERS, 1, tied=True)      # only the lowered probe moves it
+    assert reach(c, 0, step / 2, 0, 1) == Reach(c, RAISES, Fraction(-1, 2), tied=True)
+    both = reach(c, 0, -step, step, -1)
+    assert both == Reach(c, LOWERS, 1) and not both.tied and not both.mixed
+    assert not reach(c, 0, 0, 5 * step, 0, diverging=True).tied
     with pytest.raises(ValueError, match="a tie's reach"):
-        Reach(c, LOWERS, None, "a test", tied=True, path=path)
+        Reach(c, LOWERS, None, "a test", tied=True)
 
 
 def test_reach_derives_no_coefficient_where_the_probes_sides_differ():
     """A breakpoint: branches of coefficients 1 and 2 tie at the base, so lowering the claim moves the row by the slower
     one and raising it by the faster; the row carries both terms, which one law does not describe. Equal sides keep
     theirs."""
-    c, path = _head_crossover()
+    c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
     step = PROBE * (c.leading - c.dropped)
-    assert reach(c, 0, -step, 2 * step, -1, path=path) == Reach(
-        c, LOWERS, None, "a breakpoint: the probes move it by 1 lowered and 2 raised per unit of the claim", path=path)
-    assert reach(c, 0, 2 * step, -step, 1, path=path) == Reach(
-        c, RAISES, None, "a breakpoint: the probes move it by -2 lowered and -1 raised per unit of the claim",
-        path=path)
-    assert reach(c, 0, -2 * step, 2 * step, -1, path=path) == Reach(c, LOWERS, 2, path=path)
+    assert reach(c, 0, -step, 2 * step, -1) == Reach(
+        c, LOWERS, None, "a breakpoint: the probes move it by 1 lowered and 2 raised per unit of the claim")
+    assert reach(c, 0, 2 * step, -step, 1) == Reach(
+        c, RAISES, None, "a breakpoint: the probes move it by -2 lowered and -1 raised per unit of the claim")
+    assert reach(c, 0, -2 * step, 2 * step, -1) == Reach(c, LOWERS, 2)
 
 
 def test_a_reach_states_why_exactly_where_it_derives_no_one_sided_law():
-    c, path = _head_crossover()
+    c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
     for direction, coefficient, why in ((MIXED, None, None), (LOWERS, None, None), (LOWERS, 1, "a cause")):
         with pytest.raises(ValueError, match="states why"):
-            Reach(c, direction, coefficient, why, path=path)
+            Reach(c, direction, coefficient, why)
 
 
 def test_an_unsettled_derivation_reads_every_crossover_row_undetermined_without_probing(monkeypatch):
@@ -291,13 +280,13 @@ def test_a_raise_that_does_not_settle_gives_the_sign_only():
     """A raised claim whose sweep does not settle (`solve.PROBE_SWEEPS`) and whose hops do not grow periodically: the
     row rose, so it moves with the claim, but whether the raised side's slope matches the lowered one's is unknown, so
     no coefficient is derived."""
-    c, path = _head_crossover()
+    c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
     step = PROBE * (c.leading - c.dropped)
     diverging = "the raised probe's sweep does not settle and its hops do not grow periodically, so its response " \
                 "{} gives the sign only"
-    for lowered, raised, far, direction in ((0, 5, 0, LOWERS), (-1, 5, -1, LOWERS), (1, -5, 1, RAISES)):
-        assert reach(c, 0, lowered * step, raised * step, far, diverging=True, path=path) == Reach(
-            c, direction, None, diverging.format(raised), path=path)
+    assert reach(c, 0, 0, 5 * step, 0, diverging=True) == Reach(c, LOWERS, None, diverging.format(5))
+    assert reach(c, 0, -step, 5 * step, -1, diverging=True) == Reach(c, LOWERS, None, diverging.format(5))
+    assert reach(c, 0, step, -5 * step, 1, diverging=True) == Reach(c, RAISES, None, diverging.format(-5))
 
 
 def test_the_reach_states_its_probe():
@@ -347,7 +336,7 @@ def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop():
     cycles = [r for key in (("delta", "res"), ("delta", "collapse")) for r in reached[key] if r.cycle]
     assert cycles and all(r.coefficient == 1 and r.mixed for r in cycles)
     with pytest.raises(ValueError, match="growth per hop"):
-        Reach(cycles[0].crossover, MIXED, None, "a test", cycle=True, path=cycles[0].path)
+        Reach(cycles[0].crossover, MIXED, None, "a test", cycle=True)
     with pytest.raises(ValueError, match="path mix"):
         cycles[0].law()
 
@@ -435,8 +424,8 @@ def test_periodic_rates_find_no_period_for_irregular_rows():
     assert solve._periodic_rates(flipping, {"a": 0}) is None
     no_base = solve._periodic_rates([{"a": n} for n in range(14)], {"a": None})
     assert no_base == ({"a": 13}, {"a"})
-    target, path = _head_crossover()
-    reached = reach(target, None, None, no_base[0]["a"], None, path=path)
+    target = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
+    reached = reach(target, None, None, no_base[0]["a"], None)
     assert reached.direction == MIXED and "under some probes of the claim and not under others" in reached.why
 
 
