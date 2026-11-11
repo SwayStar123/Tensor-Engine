@@ -1398,8 +1398,9 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             operand_xs = [fwd[t] for t in rules.operands(op)]
             terms = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), ctx)
             ctx.frozen = ctx.used_known
-        # The desiderata are lower bounds: none rests on a claim whose bound is not attained (`Claim.unattained`).
-        attained = not _unattained_inputs(graph, op, used) and not _blurred(op)
+        # The desiderata are lower bounds: none rests on a claim whose bound is not attained (`Claim.unattained`). A part
+        # an op may absorb (`_blurred`) leaves its verdicts open (`evaluate`), not its rows.
+        attained = not _unattained_inputs(graph, op, used)
         if not attained:
             exempt.append(out.name)
         claims_ok = not _unattained_inputs(graph, op, used[delta_before:])
