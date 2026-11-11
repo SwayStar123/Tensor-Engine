@@ -21,6 +21,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     (`test_a_mix_of_five_reaches_sets_no_decay_power`), and a 136.7 s `polar_support` run certified no departure at
     numerical D² 6476 vs threshold 11.39. A tighter family from which crossovers compose multiplicatively on a path
     (option iii) is a separate task.
+  - Decay power's exemption (`seeds.decay_bound`'s `unpowered`) certifies the decayed mean inside K widened by the
+    candidates' polar shifts (K′), not K (#176's review). The gate lists each exempt fit with that reason
+    (`coord.decay_unpowered`); switch `decay_bound` and `test_a_row_whose_null_set_holds_the_decay_sets_no_decay_power`
+    to an inside-K certificate once one exists (not on master or #176 as of 2026-11-11).
   - Gate 2.1 (PROTOCOL "Gate 2.1, size and power"): 16 compared seeds registered (user, 2026-11-09); local C⁰
     estimand and a joint t across widths (task 104): 0.95 drift-0 power at 11 (toy) / 21 / 23 / 31 (mnar) / 42
     (double well) / 58 (diverge) seeds. Open, P50 (`results/pro_prompts/`): an interpolant with C⁰ locality and the

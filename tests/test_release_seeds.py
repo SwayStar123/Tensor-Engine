@@ -209,7 +209,9 @@ def test_a_row_whose_null_set_holds_the_decay_sets_no_decay_power():
     n, effects = _count(rows)
     flagged, other = effects
     assert flagged["decay_unpowered"] is True and flagged["decay_distance"] is None and flagged["decay_power"] is None
+    assert "(K candidate gaps -" in flagged["decay_unpowered_reason"]
     assert other["decay_unpowered"] is False and other["decay_power"] >= coord.POWER
+    assert other["decay_unpowered_reason"] is None
     level = coord.test_level(coord.n_row_tests(rows))
 
     def met(k):
@@ -1019,6 +1021,7 @@ def test_the_plug_in_count_powers_the_shipped_certified_gate():
     level = coord.test_level(coord.n_row_tests(rows))
     count, (effect,) = seeds.seed_count(rows, level, confidence=None)
     assert count is not None and effect["decay_unpowered"] is True and effect["decay_power"] is None
+    assert effect["decay_unpowered_reason"].startswith("its decayed mean lies in its null set K widened")
     assert not seeds.in_null(seeds.decayed(fit))
     assert _shipped_rate(effect, law * r ** (-2 * coord.DECAY), fit, 3, level, 20, noise, rng) > 0
 

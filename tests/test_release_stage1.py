@@ -1767,6 +1767,27 @@ def test_coord_refuses_a_count_without_its_low_side_records(tmp_path, capsys):
 _ALL_PASS = dict(ARMS=("engine",), criteria=_all_pass, engine_conformance=lambda cfg, **options: _CHECKS)
 
 
+def test_coord_reports_and_records_every_fit_its_count_sets_no_decay_power_for(tmp_path, capsys):
+    """The gate's own report and result name each fit without decay power with its reason (`seeds.decay_bound`); a
+    count that sets none without a reason, or does not say, is refused."""
+    effect = {"arm": "engine", "quantity": "delta", "tensor": "x", "law": "RMS^2 path mix", "recorded": {},
+              "decay_unpowered": True, "decay_unpowered_reason": "a cause"}
+    powered = {**effect, "tensor": "y", "decay_unpowered": False, "decay_unpowered_reason": None}
+    code, result = _run_coord(tmp_path, "128,256", 1, count=_count_file(tmp_path, effects=[effect, powered]),
+                              WIDTHS=PAIR, STEPS=1, on_gpu=lambda device: True, **_ALL_PASS)
+    assert result["kind"] == "gate" and code == 0
+    assert result["decay_unpowered"] == [{"arm": "engine", "quantity": "delta", "tensor": "x", "law": "RMS^2 path mix",
+                                          "reason": "a cause"}]
+    assert any(line.endswith("x                        low side RMS^2 path mix: DECAY UNPOWERED (a cause)")
+               for line in capsys.readouterr().out.splitlines())
+    for bad, message in (({**effect, "decay_unpowered_reason": None}, "without its reason"),
+                         ({k: v for k, v in effect.items() if k != "decay_unpowered"}, "whether each low-side fit")):
+        with pytest.raises(SystemExit) as exit_info:
+            _invoke_coord(tmp_path / "bad", "128,256", 1, ["--count", str(_count_file(tmp_path, effects=[bad]))],
+                          WIDTHS=PAIR, STEPS=1, **_ALL_PASS)
+        assert exit_info.value.code == 2 and message in capsys.readouterr().err
+
+
 def test_coord_at_a_count_and_the_registered_widths_on_a_gpu_is_the_gate(tmp_path, capsys):
     """Every row passes: a --count run at WIDTHS and STEPS on a GPU (`coord.on_gpu`, patched: the run is on CPU) is the
     gate, at the count's seeds, with its device recorded."""

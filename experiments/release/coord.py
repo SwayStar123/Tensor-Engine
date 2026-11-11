@@ -1111,6 +1111,13 @@ def append_sample(path, key, sample):
         os.fsync(file.fileno())
 
 
+def decay_unpowered(count):
+    """The low-side fits a ``count`` sets no decay power for (`seeds.decay_bound`), each with its reason (None where
+    the count gives none): the gate reports every one, so a test without its registered power is never silent."""
+    return [{"arm": e["arm"], "quantity": e["quantity"], "tensor": e["tensor"], "law": e["law"],
+             "reason": e.get("decay_unpowered_reason")} for e in count["effects"] if e["decay_unpowered"]]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--arch", choices=ARCHS, required=True)
@@ -1146,6 +1153,12 @@ def main():
             parser.error(f"{args.count} records no functionals for some low-side fit: a mix's lack-of-fit test needs "
                          "them (`seeds.record`)")
         records = {(e["arm"], e["quantity"], e["tensor"]): e["recorded"] for e in count["effects"]}
+        if any("decay_unpowered" not in effect for effect in count["effects"]):
+            parser.error(f"{args.count} does not say whether each low-side fit's decay is powered (`seeds.seed_count`)")
+        unpowered = decay_unpowered(count)
+        if any(item["reason"] is None for item in unpowered):
+            parser.error(f"{args.count} sets no decay power for some low-side fit without its reason "
+                         "(`seeds.decay_bound`)")
     piloting = args.pilot or args.selector
     kind = ("pilot" if args.pilot else "selector" if args.selector else "diagnostic" if args.seeds is not None
             else "gate" if (tuple(widths), args.steps) == (WIDTHS[args.arch], STEPS) and on_gpu(args.device)
@@ -1243,6 +1256,9 @@ def main():
                   f"({'two-cone T±' if 'mix' in fit else 'Hotelling T²'}, p {fit['p']}, df {fit['df']}); level "
                   f"{fit['level']:.2g} (resting on {GAUSSIAN_GATE_SEEDS.name}, `assumptions.GAUSSIAN_GATE_SEEDS`), term "
                   f"cosine {fit['cosine']:.3f}: {'PASS' if fit['passed'] else 'FAIL'}")
+    for item in [] if args.count is None else unpowered:
+        print(f"{tag}{item['arm']:6s} {item['quantity']:7s} {item['tensor']:24s} low side {item['law']}: DECAY "
+              f"UNPOWERED ({item['reason']})")
     missing = sorted({(arm, quantity, tensor) for arm in ARMS for quantity in QUANTITIES for tensor in gated[arm]}
                      - {(row["arm"], row["quantity"], row["tensor"]) for row in rows})
     for arm, quantity, tensor in missing:
@@ -1271,6 +1287,7 @@ def main():
                 "gated": gated,
                 "missing": missing,
                 "criteria": rows,
+                "decay_unpowered": None if args.count is None else unpowered,
                 "issues": issues,
                 "conformance": record,
                 "conformance_seeds": None if args.skip_conformance else len(conformance_seeds),
