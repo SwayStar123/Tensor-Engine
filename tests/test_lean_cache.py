@@ -771,8 +771,9 @@ def test_a_store_error_or_a_failing_lake_cache_get_warns_and_fails(project, stor
 def test_build_fetches_builds_with_a_mappings_file_and_uploads_even_after_a_failed_build(project, store, capsys):
     project.status["build"] = 2
     assert lean_cache.build(["Fake"], False) == 2
-    args = next(a for a, _ in project.calls if a[0] == "build")
+    args, env = next((a, e) for a, e in project.calls if a[0] == "build")
     assert args[1] == "-o" and args[3:] == ("Fake",)
+    assert env["LAKE_RESTORE_ARTIFACTS"] == "true"     # reused modules land where `lake env lean` imports them
     assert store.read(module_key("Fake.A")) is not None
 
 
