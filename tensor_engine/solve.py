@@ -1337,13 +1337,11 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             terms = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), ctx)
             ctx.frozen = ctx.used_known
         # The desiderata are lower bounds: none rests on a claim whose bound is not attained (`Claim.unattained`).
-        blurred = _blurred(op)
-        attained = not _unattained_inputs(graph, op, used) and not blurred
+        attained = not _unattained_inputs(graph, op, used) and not _blurred(op)
         if not attained:
             exempt.append(out.name)
         claims_ok = not _unattained_inputs(graph, op, used[delta_before:])
-        whole = (claims_ok and name not in weak_params and not blurred
-                 and not any(t in partial for t in rules.operands(op)))
+        whole = claims_ok and name not in weak_params and not any(t in partial for t in rules.operands(op))
         if not whole:
             partial[out] = dict(NO_CHANGE)
         required = {(name if read.input_index is None else op.inputs[read.input_index], read.what)
@@ -1370,11 +1368,14 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             forward_scale = [exact[t]] if exact[t] is not None else forward_terms_of[t]
             if t.name in ctx.bounded or any(v in weak_updates for term in forward_scale if isinstance(term, Affine) for v, _ in term.coeffs):
                 forward_scale = []
-            change_scale = ([] if t.name in op.attrs.get("absorbed", {}) else
-                            [term for terms in attained_terms_of.get(t, {}).values() for term in terms])
+            # an absorbed change is not read; one the op may absorb part of is not known attained (`absorption`)
+            absorbed = op.attrs.get("absorbed", {})
+            change_scale = [] if absorbed.get(t.name) else [term for terms in attained_terms_of.get(t, {}).values()
+                                                             for term in terms]
             scale = forward_scale + change_scale
-            read = Read(out.name, op.kind, t.name, what, saturates, gain, bool(forward_scale), bool(change_scale),
-                        desideratum=(t, what) in required, change_seen=not op.attrs.get("absorbed", {}).get(t.name))
+            read = Read(out.name, op.kind, t.name, what, saturates, gain, bool(forward_scale),
+                        bool(change_scale) and t.name not in absorbed, desideratum=(t, what) in required,
+                        change_seen=not absorbed.get(t.name), change_open=bool(change_scale) and t.name in absorbed)
             reads.append(read)
             if with_desiderata and "nondegenerate" in a.desiderata and scale and read.enforced:
                 desiderata.append(Desideratum("nondegenerate", tuple(Affine(-gain) - term for term in scale),
@@ -1424,7 +1425,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             own_terms = terms if at_exact is None else at_exact
             change_terms_of[out] = [term for c in CHANNELS for term in own_terms[c]]
             attained_terms_of[out] = own_terms if whole else _attained_change(
-                graph, op, operand_xs, change, live, frozen, partial | blurred, _carries_attained(op, unattained),
+                graph, op, operand_xs, change, live, frozen, partial, _carries_attained(op, unattained),
                 claims_ok and name not in weak_params, claims_ok, a, known, ctx,
                 exact if with_desiderata and None not in exact_inputs else None)
             change[out] = {c: _bound_var(ctx, terms[c], Var("D" + c, out.name), f"{out.name} changes by O(1) per step")

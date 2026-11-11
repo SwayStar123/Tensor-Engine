@@ -43,20 +43,31 @@ def _invariant(op: Op, kind: str | None) -> list[frozenset]:
 
 def contributions(graph: Graph) -> dict[str, dict[str, Kinds]]:
     """Per tensor, each source of its change with its `Kinds`; a source absent from a tensor does not reach it or is
-    absorbed on the way."""
-    found: dict[str, dict[str, Kinds]] = {t.name: {} for t in graph.tensors.values()}
-    for op in graph.ops:
-        found[op.output.name] = _through(op, [found[t.name] for t in op.inputs])
-    return found
+    absorbed on the way. A stream's change may hold the shifts some part of its writes may (to a fixed point)."""
+    streams: dict[str, frozenset] = {}
+    while True:
+        found: dict[str, dict[str, Kinds]] = {t.name: {} for t in graph.tensors.values()}
+        for op in graph.ops:
+            found[op.output.name] = _through(op, [found[t.name] for t in op.inputs], streams)
+        written = dict(streams)
+        for op in graph.ops:
+            if of(op).stream_role == "update":
+                name = Graph.stream_of(op.output).name
+                parts = [k.part for t in op.inputs for k in found[t.name].values()]
+                written[name] = written.get(name, frozenset()).union(*parts)
+        if written == streams:
+            return found
+        streams = written
 
 
-def _through(op: Op, ins: list[dict[str, Kinds]]) -> dict[str, Kinds]:
+def _through(op: Op, ins: list[dict[str, Kinds]], streams: dict[str, frozenset]) -> dict[str, Kinds]:
     own = op.param.name if op.param is not None and op.param.trainable else None
     sources = {s for c in ins for s in c} | ({own} if own else set())
     if not _read(op):
-        out = dict.fromkeys(sources, Kinds(frozenset(), frozenset()))
-        if of(op).stream_role is not None:      # its writes may hold any shift
-            out[f"stream {Graph.stream_of(op.output).name}"] = Kinds(frozenset(), SHIFTS)
+        out = {s: Kinds(frozenset(), frozenset().union(*(c[s].part for c in ins if s in c))) for s in sources}
+        if of(op).stream_role is not None:
+            stream = Graph.stream_of(op.output).name
+            out[f"stream {stream}"] = Kinds(frozenset(), streams.get(stream, frozenset()))
         return out
     invariant = {kind: _invariant(op, kind) for kind in (None, *SHIFTS)}
     affine = of(op).affine

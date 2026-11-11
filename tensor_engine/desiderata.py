@@ -24,6 +24,7 @@ class Read:
     diagnostic: bool = False    # report separately from derivation failures
     desideratum: bool = False   # not saturating, yet a nondegeneracy desideratum (`RegimeRead.desideratum`)
     change_seen: bool = True    # False: the op ignores all of the input's change (`absorption`)
+    change_open: bool = False   # the op may ignore part of the input's change: not known attained, still read
 
     @property
     def attained(self) -> bool:
@@ -32,9 +33,9 @@ class Read:
 
     @property
     def enforced(self) -> bool:
-        """Whether this saturating (or `desideratum`) read has an attained scale and is therefore a nondegeneracy
-        desideratum."""
-        return (self.saturates or self.desideratum) and self.attained
+        """Whether this saturating (or `desideratum`) read has an attained scale, or a change not known attained
+        (`change_open`), and is therefore a nondegeneracy desideratum."""
+        return (self.saturates or self.desideratum) and (self.attained or self.change_open)
 
     def _scales(self, derivation):
         """(forward, change) upper bounds: a tensor's, or a parameter's init (grown if zero-init) and update scale."""
