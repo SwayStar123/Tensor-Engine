@@ -10,7 +10,6 @@ import TensorEngine.Proofs.TrainedDeep.ThmHalfSym
 import TensorEngine.Proofs.TrainedDeep.Witness4
 import TensorEngine.Proofs.TrainedDeep.Witness5
 
-set_option linter.unusedVariables false
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
@@ -45,11 +44,11 @@ theorem hist_adamHalf (b1 b2 ε : ℝ) (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0
   have hupO := upper_abs_rpow_sq c (-1) _ huO
   refine ⟨b1, b2, ε, t, fun _ _ => c, fun _ N => c * N ^ (-(3 / 2) : ℝ), fun _ N => c * N ^ (-(3 / 2) : ℝ),
     fun _ N => c * N ^ (-1 : ℝ), fun _ => |c|, fun N => |c * N ^ (-(3 / 2) : ℝ)|, fun N => |c * N ^ (-(3 / 2) : ℝ)|,
-    fun N => |c * N ^ (-1 : ℝ)|, hb1, hb1', hb2, hb2', hε, ht, fun s _ _ N => ⟨le_rfl, le_rfl, le_rfl, le_rfl⟩,
-    ⟨fun _ _ _ _ _ => 1, fun N ω i j => rfl, fun N ω i j => rfl⟩,
-    fun l => ⟨fun _ _ _ _ _ => 1, fun N ω i j => rfl, fun N ω i j => rfl⟩,
-    fun l => ⟨fun _ _ _ _ _ => 1, fun N ω i j => rfl, fun N ω i j => rfl⟩,
-    ⟨fun _ _ _ _ _ => 1, fun N ω i j => rfl, fun N ω i j => rfl⟩, upper_const_sq |c|, hup, hup, hupO⟩
+    fun N => |c * N ^ (-1 : ℝ)|, hb1, hb1', hb2, hb2', hε, ht, fun _ _ _ _ => ⟨le_rfl, le_rfl, le_rfl, le_rfl⟩,
+    ⟨fun _ _ _ _ _ => 1, fun _ _ _ _ => rfl, fun _ _ _ _ => rfl⟩,
+    fun _ => ⟨fun _ _ _ _ _ => 1, fun _ _ _ _ => rfl, fun _ _ _ _ => rfl⟩,
+    fun _ => ⟨fun _ _ _ _ _ => 1, fun _ _ _ _ => rfl, fun _ _ _ _ => rfl⟩,
+    ⟨fun _ _ _ _ _ => 1, fun _ _ _ _ => rfl, fun _ _ _ _ => rfl⟩, upper_const_sq |c|, hup, hup, hupO⟩
 
 /-- **The steps are nonzero**: for c ≠ 0 every group's step is nonzero at every width N > 0 (and every group's grown part
     is nonzero when t >= 2). -/
@@ -107,7 +106,7 @@ theorem wnet_bsym (κ : ℝ → ℝ) (hs : Hist) (N : ℝ) (l : ℕ) (hl : l < L
       x0 := fun _ => rfl
       fe := fun ω => ⟨flip_W0_E κ hs l N ω, rfl, rfl⟩
       fa := fun j ω => ⟨flip_W0_A κ hs l j N ω, rfl, rfl⟩
-      fb := fun j hj ω => ⟨flip_W0_B_other κ hs hj N ω, rfl, rfl⟩
+      fb := fun _ hj ω => ⟨flip_W0_B_other κ hs hj N ω, rfl, rfl⟩
       flip := fun ω => ⟨flip_W0_B_same κ hs hl ω, rfl, rfl⟩ }⟩
 
 /-- **`prenorm_trained_half_sym_natural` has instances with a nonzero training history**, HDEPTH and HORTH derived. -/
@@ -119,8 +118,8 @@ theorem witness_half_hist {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2
       + (Lb N : ENNReal) * (2 * ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + m N)))
       + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + d3 N))) :=
   prenorm_trained_half_sym_natural r_nonneg (histNetH_base0 hb1 hb1' hb2 hb2' hε ht c) (wnet_isGauss _ _) measurable_Ze
-    (fun N l hl => measurable_Za l N) (fun N l hl => measurable_Zb l N) measurable_Zo indep_Ze hasLaw_Ze
-    (fun N l hl => indep_Za hl) (fun N l hl => hasLaw_Za hl) (fun N l hl => indep_Zb hl) (fun N l hl => hasLaw_Zb hl)
+    (fun N l _ => measurable_Za l N) (fun N l _ => measurable_Zb l N) measurable_Zo indep_Ze hasLaw_Ze
+    (fun _ _ hl => indep_Za hl) (fun _ _ hl => hasLaw_Za hl) (fun _ _ hl => indep_Zb hl) (fun _ _ hl => hasLaw_Zb hl)
     indep_Zo hasLaw_Zo (wnet_measM _ _).toAE (fun N l hl => wnet_bsym _ _ N l hl)
 
 /-- **`prenorm_trained_half_natural`'s hypotheses HORTH and HDEPTH hold with a nonzero training history**: on the
@@ -131,7 +130,7 @@ theorem histNetH_half0 {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 
     ⟨histNetH_base0 hb1 hb1' hb2 hb2' hε ht c, pnHop_of_gauss (wnet_isGauss _ _)⟩
   obtain ⟨gE, sE, tE, gA, sA, tA, gB, sB, tB, gO, sO, tO, G⟩ := gs_of_base r_nonneg H
   exact (pnHalf_of_sym ⟨(wnet_measM _ _).toAE, measurableSet_pnEvent measurable_Ze
-    (fun N l hl => measurable_Za l N) (fun N l hl => measurable_Zb l N) measurable_Zo,
+    (fun N l _ => measurable_Za l N) (fun N l _ => measurable_Zb l N) measurable_Zo,
     fun N l hl => wnet_bsym _ _ N l hl⟩ H.hX H.heps G).toPNHalf0
 
 end TensorEngine.Rules.TrainedDeep.Witness
