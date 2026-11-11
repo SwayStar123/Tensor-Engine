@@ -21,12 +21,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 from tensor_engine import Mono, crossover
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.frontend import _symbolic_trace
+from tensor_engine.errors import ScaleTooComplex
+from tensor_engine.solve import Unsettled
 from tensor_engine.validate import (STACK_RATIOS, Check, HeldSelection, UnsupportedMeasurementError, _change,
-                                    _ModuleRecorder, _node_positions, _ratios, _recorded_values, _rms,
+                                    _ModuleRecorder, _node_positions, _recorded_values, _rms,
                                     _structural_position, compare, gate, held_reading, n_tests, t_isf)
 
 from ..quantiles import f_isf, iv_precision
-from .arms import TRACE_BATCH, _builders, _engine_key, build, engine_conformance, predicted
+from .arms import TRACE_BATCH, _builders, _engine, _engine_key, build, engine_conformance, predicted
 from .config import RunConfig
 from .train import _sync, _write_durable, git_commit, git_edits, training_loss
 
@@ -266,11 +268,24 @@ def run_sample(args, cfg, traced, positions):
     return measure(model, groups, draw_tokens(cfg, args.device), args.steps, traced.stacks, positions)
 
 
-def _evaluable(exponent, ratios):
+REFUSALS = (Unsettled, ScaleTooComplex)     # an arm's evaluation not settling, or outgrowing the scale cap
+
+
+def refusal_reasons(refusal) -> list[str]:
+    """A `REFUSALS` refusal's reasons: an unsettled evaluation's each, the cap's message."""
+    return list(refusal.unsettled) if isinstance(refusal, Unsettled) else [str(refusal)]
+
+
+def reading(cfg):
+    """(traced, ``cfg``'s arm's derivation as `measure` executes it, `held_reading`, its crossovers along width probed;
+    or the refusal of the arm's evaluation (`REFUSALS`), which leaves every row of `criteria` undetermined)."""
     try:
-        return all(math.isfinite(exponent.value(_ratios("width", ratio))) for ratio in ratios)
-    except OverflowError:
-        return False
+        traced, derivation = predicted(cfg)
+    except REFUSALS as refusal:
+        return _engine(cfg)[0], refusal
+    derivation = held_reading(derivation)
+    derivation.crossover_reach("width")     # the probes before the measurement: a failing derivation stops here
+    return traced, derivation
 
 
 def _violations(unsound):
@@ -822,8 +837,8 @@ def criteria(arm, derivation, widths, rms, steps, recorded=None):
     null family, `mix_atoms`, one of several gaps undetermined) with its leading coefficient significantly positive
     (`judge`);
     raising it, the mirror (at least SLOPE_TOLERANCE plus its margin below e; the law's power is negative). A quantity
-    without a single derived exponent (missing, an Envelope, Undetermined, not finitely
-    evaluable, resting on a rule requirement violated along width, `Derivation.unsound_along`), measured across a
+    without a single derived exponent (missing, an Envelope, Undetermined, its evaluation refused,
+    resting on a rule requirement violated along width, `Derivation.unsound_along`), measured across a
     crossover of its exponent (`Derivation.crossed_along`: past a "below" one, the rank reading's, or before an "above"
     one of alternatives), whose crossovers leave it undetermined (`row_law`), whose mix its widths do not identify
     (`law_drops`), or whose law is unidentifiable, is undetermined: it does not pass, and its measured slope is still
@@ -832,29 +847,33 @@ def criteria(arm, derivation, widths, rms, steps, recorded=None):
     SLOPE_TOLERANCE times ``widths[0]``, the traced base width) and each "below" one's maximum (`Crossover.max_ratio`)
     are reported, not gated: they bound nothing about the row. ``recorded``: {(quantity, tensor): the count's
     record of the row's fit (`seeds.record`: a mix's map and chosen functionals)}, a gate's; a fitted row missing from
-    it is undetermined. None: no record (a pilot or a diagnostic). ``passed`` is set by `judge`. `measure` holds the
-    selections, so every row reads the derivation's `held_reading`."""
-    derivation = held_reading(derivation)
+    it is undetermined. None: no record (a pilot or a diagnostic). ``passed`` is set by `judge`. ``derivation``:
+    `reading`'s (its `held_reading`, as `measure` holds the selections), or its refusal: every row is undetermined with
+    it."""
     ratios = tuple(width / widths[0] for width in widths)
     keys = list(rms[widths[0]])
     mean = {width: {key: float(np.mean(seeds)) for key, seeds in by.items()} for width, by in rms.items()}
     reasons, comparable, violations, laws = {}, [], {}, {}
-    unsound_along_width = derivation.unsound_along({"width": Fraction(1)})
-    reach = {key: applying for key, found in derivation.crossover_reach("width").items()
-             if (applying := tuple(r for r in found if r.crossover.applies(steps)))}
-    past = derivation.crossed_along("width", ratios, step=steps)
-    below = {key: tuple(c for c in found if c.holds == "below")
-             for key, found in derivation.crossovers_along("width", step=steps).items()}
+    refused = isinstance(derivation, REFUSALS)
+    if refused:
+        unsound_along_width, reach, past, below = {}, {}, {}, {}
+    else:
+        unsound_along_width = derivation.unsound_along({"width": Fraction(1)})
+        reach = {key: applying for key, found in derivation.crossover_reach("width").items()
+                 if (applying := tuple(r for r in found if r.crossover.applies(steps)))}
+        past = derivation.crossed_along("width", ratios, step=steps)
+        below = {key: tuple(c for c in found if c.holds == "below")
+                 for key, found in derivation.crossovers_along("width", step=steps).items()}
     for quantity, name in keys:
+        direction, power, gaps, undetermined, _ = laws[quantity, name] = row_law(reach.get((quantity, name), ()))
+        if refused:
+            reasons[quantity, name] = str(derivation)
+            continue
         exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
         unsound = unsound_along_width.get((quantity, name))
-        direction, power, gaps, undetermined, _ = laws[quantity, name] = row_law(reach.get((quantity, name), ()))
         if unsound:
             violations[quantity, name] = _violations(unsound)
             reasons[quantity, name] = _unsound_reason(quantity, unsound)
-        elif isinstance(exponent, Mono) and not _evaluable(exponent, ratios):
-            reasons[quantity, name] = (f"the derivation's {quantity} exponent {exponent} has no finite value at the "
-                                       "measured widths (an unconverged evaluation; see the arm's issues)")
         elif not isinstance(exponent, Mono):
             reasons[quantity, name] = f"the derivation's {quantity} exponent is {exponent}"
         elif past.get((quantity, name)):
@@ -1094,10 +1113,10 @@ def main():
     rows, issues, gated = [], {}, {}
     for arm in ARMS:
         args.log2_lr = -8 if arm == "engine" else -10
-        traced, derivation = predicted(_config(args, args.arch, arm, widths[0], 1, widths))
-        derivation = held_reading(derivation)   # as `measure` executes it
-        derivation.crossover_reach("width")     # the probes before the measurement: a failing derivation stops here
-        issues[arm] = [str(issue) for issue in derivation.issues]    # reported: an arm's issues do not block its exponents
+        traced, derivation = reading(_config(args, args.arch, arm, widths[0], 1, widths))
+        # reported: an arm's issues do not block its exponents (a refused evaluation's: its reasons)
+        issues[arm] = (refusal_reasons(derivation) if isinstance(derivation, REFUSALS) else
+                       [str(issue) for issue in derivation.issues])
         positions = gated_positions(_config(args, args.arch, arm, widths[0], 1, widths), traced)
         gated[arm] = list(positions)
         rms = {}
