@@ -75,17 +75,10 @@ def derivation() -> str:
     buf = []
     for label, make, opt, a in derivation_cases():
         head = f"=== {label}"
-        try:
-            d = derive_for(make(), opt, a)
-        except Exception as e:
-            buf.append(head + f"\n  ERROR {type(e).__name__}: {e}")
-            continue
+        d = derive_for(make(), opt, a)
         buf.append(head + "\n" + show(d))
         for gauge, ts in RULE_SETTINGS:
-            try:
-                t = format_table(parameterize(d, opt, gauge, ts))
-            except Exception as e:
-                t = f"ERROR {type(e).__name__}: {e}"
+            t = format_table(parameterize(d, opt, gauge, ts))
             buf.append(f"--- rules {gauge.name} {ts}\n{t}")
     # the optimizer calculus on its own
     g, fi, fo = Mono.of(gradient=1, width=-1), Mono.of(width=1), Mono.of(width=1, depth=1)
@@ -253,12 +246,8 @@ def freeze_rules() -> None:
         for oname, opt in _optimizers().items():
             for gauge_name in ("mup", "unit"):
                 key = f"{case}/{oname}/{gauge_name}"
-                try:
-                    d = derive_for(make(), opt, init_independent_of=("depth",))
-                    rules = parameterize(d, opt, UnitInit()) if gauge_name == "unit" else parameterize(d, opt)
-                except Exception as e:        # recorded: the execution dump reports it
-                    frozen[key] = {"error": f"{type(e).__name__}: {e}"}
-                    continue
+                d = derive_for(make(), opt, init_independent_of=("depth",))
+                rules = parameterize(d, opt, UnitInit()) if gauge_name == "unit" else parameterize(d, opt)
                 frozen[key] = {
                     "factors": {n: _mono_json(m) for n, m in d.factors.items()},
                     "numeric_scales": [[op, attribute, _mono_json(scale), reason]
@@ -281,9 +270,6 @@ def _load_frozen():
     raw = json.loads(FROZEN_RULES.read_text(encoding="utf-8"))
     out = {}
     for key, entry in raw.items():
-        if "error" in entry:
-            out[key] = entry["error"]
-            continue
         rules = {n: Rule(n, r["shape"], role=ParamRole(tuple(r["role"]["key"]), tuple(r["role"]["gates"])),
                          plain_step=r["plain_step"], **{f: _mono(r[f]) for f in RULE_FIELDS},
                          status=Status.STEPPED if r["lr"] is not None else Status.FROZEN)  # unrecorded; unread
@@ -401,11 +387,7 @@ def traced_section() -> list[str]:
     for name, make in cases.items():
         torch.manual_seed(0)
         out.append(f"=== traced {name}")
-        try:
-            t = make()
-        except Exception as e:
-            out.append(f"  ERROR {type(e).__name__}: {e}")
-            continue
+        t = make()
         out += graph_lines(t.graph)
         out.append(f"  bases {t.bases} stacks {t.stacks} transposed {sorted(t.transposed)}")
         out.append(f"  multipliers {t.multiplier_names} aliases {sorted(t.aliases.items())}")
@@ -437,19 +419,12 @@ def model_section(frozen) -> list[str]:
                 key = f"{case}/{oname}/{gauge_name}"
                 entry = frozen[key]
                 out.append(f"--- {key}")
-                if isinstance(entry, str):
-                    out.append(f"  derivation ERROR {entry}")
-                    continue
                 d, rules = entry
                 shape = Shape(base, {"width": 2.0, "depth": 1.5}, base_depth)
                 unit = gauge_name == "unit"
                 torch.manual_seed(0)
-                try:
-                    model = GraphModel(graph, d, rules, shape, unit=unit, seq_len=8 if unit else None)
-                    groups = param_groups(model, 0.01, 1e-8, optimizer=opt, base_betas=(0.9, 0.99))
-                except Exception as e:
-                    out.append(f"  model ERROR {type(e).__name__}: {e}")
-                    continue
+                model = GraphModel(graph, d, rules, shape, unit=unit, seq_len=8 if unit else None)
+                groups = param_groups(model, 0.01, 1e-8, optimizer=opt, base_betas=(0.9, 0.99))
                 out += [_group_line(g) for g in groups]
                 out += [f"  op_scale {op.output.name}@{layer} {_fl(v)}" for (op, layer), v in model.op_scale.items()]
                 token_dim = next(t.dims[0] for t in graph.tensors.values() if t.encoding == "one_hot")
@@ -461,27 +436,19 @@ def model_section(frozen) -> list[str]:
                 if oname == "adam":
                     for name, xs in rec.items():
                         out.append(f"  rec {name} " + " | ".join(_summary(x) for x in xs))
-                    try:
-                        predicted = model.predicted_rms(8, with_rho=True)
-                    except NotImplementedError as e:        # a constant with no rule (correlated operands)
-                        predicted = {}
-                        out.append(f"  rms ERROR {e}")
-                    for name, vals in predicted.items():
+                    for name, vals in model.predicted_rms(8, with_rho=True).items():
                         out.append(f"  rms {name} " + " ".join(f"({_fl(r)},{_fl(p)})" for r, p in vals))
-                try:
-                    eopt = EngineOptimizer(groups)
-                    losses = []
-                    for _ in range(3):
-                        (logits,), _ = model(tokens)
-                        loss = loss_fn([logits], tokens % logits.shape[-1])
-                        eopt.zero_grad()
-                        loss.backward()
-                        eopt.step()
-                        losses.append(loss.item())
-                    out.append(f"  train losses {' '.join(_fl(x) for x in losses)}")
-                    out += [f"  param {k} {_summary(p, head=False)}" for k, p in model.params.items()]
-                except Exception as e:
-                    out.append(f"  train ERROR {type(e).__name__}: {e}")
+                eopt = EngineOptimizer(groups)
+                losses = []
+                for _ in range(3):
+                    (logits,), _ = model(tokens)
+                    loss = loss_fn([logits], tokens % logits.shape[-1])
+                    eopt.zero_grad()
+                    loss.backward()
+                    eopt.step()
+                    losses.append(loss.item())
+                out.append(f"  train losses {' '.join(_fl(x) for x in losses)}")
+                out += [f"  param {k} {_summary(p, head=False)}" for k, p in model.params.items()]
     return out
 
 
@@ -543,14 +510,10 @@ def optimizer_section() -> list[str]:
     def run(label, cfg, steps=5, betas=(0.9, 0.99), **kwargs):
         torch.manual_seed(0)
         params, groups = _engine_groups(cfg, betas)
-        try:
-            opt = EngineOptimizer(groups, **kwargs)
-            for s in range(steps):
-                _grads(params, s)
-                opt.step()
-        except Exception as e:
-            out.append(f"{label}: ERROR {type(e).__name__}: {e}")
-            return None
+        opt = EngineOptimizer(groups, **kwargs)
+        for s in range(steps):
+            _grads(params, s)
+            opt.step()
         out.append(f"{label}:")
         out.extend(f"  p{k} {_vals(p)}" for k, p in enumerate(params))
         return opt
