@@ -240,8 +240,8 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 
 *(a) Explicit assumption, its consequence proved given it (a special case too where listed)* (36):
 
-- Gaussian drift seeds — distributional hypothesis of gate 2.1's level (losses are not Gaussian): the claims prove everything from that law to the coded bounds; consequence proved: `GateLevel.drift_level` (research), `GateLevel.sign_tail_domination` (research), `GateLevel.sign_reach_level` (research). At `assumptions.GAUSSIAN_DRIFT_SEEDS`
-- Gaussian gate seeds — distributional hypothesis of gate 1a.1's level (RMS^power is not Gaussian): the claims prove everything from that law to the coded rejection; consequence proved: `GateLevel.two_cone_level` (research), `GateLevel.certified_rejection_level` (research), `GateLevel.exact_law_level` (research). At `assumptions.GAUSSIAN_GATE_SEEDS`
+- Gaussian drift seeds — distributional hypothesis of gate 2.1's level (losses are not Gaussian): the claims prove the bounds' form from that law, given the t / sign interval cuts and certified quantiles (Python only); consequence proved: `GateLevel.drift_level` (research), `GateLevel.sign_tail_domination` (research), `GateLevel.sign_reach_level` (research). At `assumptions.GAUSSIAN_DRIFT_SEEDS`
+- Gaussian gate seeds — distributional hypothesis of gate 1a.1's level (RMS^power is not Gaussian): the claims prove the rejection's form from that law, given its computed bounds (exact annihilator, interval T², polar_support's branch and bound, certified quantiles: Python only); consequence proved: `GateLevel.two_cone_level` (research), `GateLevel.certified_rejection_level` (research), `GateLevel.exact_law_level` (research). At `assumptions.GAUSSIAN_GATE_SEEDS`
 - LayerNorm uncorrelated coordinates — conditional modelling assumption: LayerNorm's centring correction assumes a zero off-diagonal sum sum_{i != j} E[x_i x_j]; moment propagation and the backward's centring term remain open (P0.10.1); consequence proved: `Sums.centred_mean_square` (rule). At `assumptions.LAYER_NORM_UNCORRELATED`, `primitives.norm.LAYER_NORM_UNCORRELATED`
 - balanced exposure — conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router; consequence proved: `Routing.routed_effective_positions` (rule). At `assumptions.BALANCED_EXPOSURE`, `calculus.BALANCED_EXPOSURE`, `primitives.keymask.BALANCED_EXPOSURE`, `primitives.keymask.Keymask.assumes`, `primitives.route.BALANCED_EXPOSURE`, `primitives.route.Route.assumes`
 - beta clock kept — transfer convention — each 1 - beta moves by its declared clock factor, -log beta within 1/beta of it (claim sde_beta_clock); neither it nor beta^f is proved optimal; consequence proved: `Schedules.sde_beta_clock` (cited). At `sde.BETA_CLOCK_KEPT`
@@ -608,7 +608,7 @@ Areas none of whose claims verifies an engine computation (rule, executor or rul
 - **HeadScores** (2 claims: cited 1, research 1) — deterministic cores of P43 (softmax extremes, head shares) behind the stated `head-averaged scores` and the `HeadSup` hypothesis; no rule computes from them
 - **StepShare** (5 claims: cited 5) — special cases of the step-one attainment, damping-floor and rank-window assumptions (P40); no rule reads them
 - **SignStein** (8 claims: cited 7, research 1) — special cases of the sign-update coherence and noncancellation assumptions (P41); no rule reads them
-- **GateLevel** (9 claims: cited 1, research 8) — the release gates' levels, cited by experiments/release/coord.py and experiments/verdicts.py (which reads drift_level's split); the map scans no experiments: validation, not a rule
+- **GateLevel** (9 claims: cited 1, research 8) — the release gates' levels, cited by experiments/release/coord.py and experiments/verdicts.py (which reads drift_level's split); the map scans no experiments: validation, not a rule; the bounds the levels assume are computed in Python only
 
 
 <!-- END GENERATED -->

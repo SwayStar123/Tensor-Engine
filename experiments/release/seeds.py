@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 from tensor_engine.validate import t_isf, t_ppf
 
 from .coord import (DECAY, POWER, SLOPE_TOLERANCE, TOLERANCE, certified_threshold, cone_generators, cross_section,
-                    exact_hotelling, n_row_tests, on_gpu, polar_support, recorded_polar, rows_pilot_seeds, slope_check,
+                    exact_hotelling, lack_of_fit_fails, n_row_tests, on_gpu, polar_support, recorded_polar, rows_pilot_seeds, slope_check,
                     test_level, two_cone_distance)
 
 CAP = 1 << 24    # `seed_count`'s search cap (a guard against a search running away): a larger count is none
@@ -419,7 +419,7 @@ def bounded_effects(rows, confidence=CONFIDENCE, conformance=False):
     fits = [(row, fit) for row in rows for fit in row["low_side"]]
     effects = [{"arm": row["arm"], "quantity": row["quantity"], "tensor": row["tensor"], "law": fit["law"],
                 "a": fit["a"], "spread": fit["se"] * math.sqrt(fit["df"] + 1), "fit": fit,
-                "fails_in_pilot": not row["slope_holds"] or fit["D2_rejects"] or fit["D2_undetermined"]}
+                "fails_in_pilot": not row["slope_holds"] or lack_of_fit_fails(fit)}
                for row, fit in fits]
     reasons += [(f"{e['arm']} {e['quantity']} {e['tensor']}: a = {e['a']:.4g}, spread {e['spread']:.4g}", None)
                 for e in effects if not (e["a"] > 0 and 0 < e["spread"] < math.inf and e["a"] < math.inf)]

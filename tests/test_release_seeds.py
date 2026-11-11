@@ -125,8 +125,8 @@ def test_decay_power_matches_the_noncentral_hotelling_law_and_the_gates_rate(cou
     assert threshold < critical < threshold * (1 + 2e-6)
     assert p == pytest.approx(float(stats.ncf.sf(critical, *df, count * mu @ np.linalg.solve(cov, mu))), rel=1e-12)
     trials = 4000
-    fails = sum(coord.lack_of_fit(coord.low_side(0.0, 2, [0.5], DECAY_RATIOS, _decay_runs(rng, count, coord.DECAY)),
-                                  level)["D2_rejects"] for _ in range(trials))
+    fails = sum(coord.lack_of_fit_fails(coord.lack_of_fit(
+        coord.low_side(0.0, 2, [0.5], DECAY_RATIOS, _decay_runs(rng, count, coord.DECAY)), level)) for _ in range(trials))
     assert abs(fails / trials - p) <= _bound(p, trials)
 
 
@@ -994,7 +994,8 @@ TIE = {"rate": "1", "atoms": [[], [["1/2", 4.0]], [["1", 4.0]]]}    # a tie's fa
 
 def _shipped_rate(effect, mean, fit, seeds_, level, draws, noise, rng):
     """The rate at which the shipped lack-of-fit test (`coord.low_side` with ``effect``'s recorded functionals,
-    `coord.lack_of_fit`) rejects ``seeds_`` seeds of RMS² ``mean`` with independent relative noise ``noise``."""
+    `coord.lack_of_fit`) rejects ``seeds_`` seeds of RMS² ``mean`` with independent relative noise ``noise``: certified
+    rejections only (an undetermined fit also fails the gate, so this is a lower bound on its power)."""
     e, drops = coord.law_arguments(fit)
     hits = 0
     for _ in range(draws):
@@ -1092,7 +1093,7 @@ def test_recorded_functionals_that_are_not_polar_never_reject_a_null_row():
         ys = law * (1 + 0.005 * rng.standard_normal((20, 6)))
         found = coord.lack_of_fit(coord.low_side(e, 2, drops, fit["ratios"], np.sqrt(ys), fit["mix"], edited), level)
         assert found["D2_reading"] != "certified lower bound, the count's functionals"
-        hits += found["D2_rejects"]
+        hits += coord.lack_of_fit_fails(found)
     assert hits / draws <= level + 4 * math.sqrt(level * (1 - level) / draws)
     assert coord.recorded_polar({**fit, "functionals": recorded["functionals"]})
     assert not coord.recorded_polar({**fit, "functionals": edited["functionals"]})

@@ -1,6 +1,7 @@
 """Gate 1a.1: measured width slopes of every arm against the exponents derived for that arm, on random token batches."""
 
 import argparse
+from collections import Counter
 from contextlib import contextmanager
 from dataclasses import replace
 from fractions import Fraction
@@ -64,6 +65,8 @@ BETA_POINTS = 1025    # `beta_grid`'s points per atom: a product grid over its f
 SUPPORT_TOLERANCE = 1e-10    # `polar_support` stops within this of the max, relative to its terms' size at beta = 0
 SUPPORT_ORDER = 4    # `polar_support`'s Taylor models: the total degree whose monomials join the remainder
 SUPPORT_SPLITS = 1000    # `polar_support`'s guard on its splits per atom: past it, its bound is the leaves' largest
+# `mix_atoms`' most factors per atom: halving each of an atom's d betas once takes `polar_support` 2^d − 1 splits
+MAX_FACTORS = (SUPPORT_SPLITS + 1).bit_length() - 1
 HOTELLING_BITS = (128, 512, 2048, 8192)    # `exact_hotelling`'s interval precisions, tried in turn
 CERTIFY_SHARE = 0.5    # `certified_distance`'s budget: this share of the shift that would bring its bound to the target
 ARMS = ("sp", "mup", "engine")
@@ -302,13 +305,21 @@ def mix_atoms(reached):
     "atoms": [[(s_k kappa_k / p, ratio_k) per factor]]} as exact strings, one factor per ``reached`` crossover read
     s_k = 1 or 2 times (a path reads each at most once), every subset of them, as multisets (the constant: no factor).
     An atom is f = r^lead prod_k (1 + beta_k u)^(s_k kappa_k / p), u = r^-rate, each 0 ≤ beta_k ≤ ratio_k^rate on its
-    own (`low_side` adds lead = power e). None where a reaching crossover's ratio is unknown."""
+    own (`low_side` adds lead = power e). Equal factors are combined first: per distinct factor, how many of its
+    copies are read once and twice. Why the family is refused instead (a string): a reaching crossover's ratio is
+    unknown, or an atom reading every reach has more than MAX_FACTORS factors (`polar_support` could not halve each
+    beta once within SUPPORT_SPLITS)."""
     if any(r.crossover.crossover is None for r in reached):
-        return None
+        return ("a reaching crossover's ratio is unknown, so its path mix's null family has no bound "
+                "(`crossover.PATH_MIX`)")
+    if len(reached) > MAX_FACTORS:
+        return (f"its path mix reads {len(reached)} crossovers: an atom reading each has {len(reached)} betas, past "
+                f"the {MAX_FACTORS} whose box `polar_support` can halve once each within its {SUPPORT_SPLITS} splits")
     (rate,) = {Fraction(r.crossover.power) * (r.crossover.leading - r.crossover.dropped) for r in reached}
-    factors = [(Fraction(r.coefficient) / r.crossover.power, float(r.crossover.crossover)) for r in reached]
-    atoms = {tuple(sorted((str(s * kappa), ratio) for s, (kappa, ratio) in zip(reads, factors) if s))
-             for reads in product(range(3), repeat=len(factors))}
+    copies = Counter((Fraction(r.coefficient) / r.crossover.power, float(r.crossover.crossover)) for r in reached)
+    choices = [[((str(kappa), ratio),) * once + ((str(2 * kappa), ratio),) * twice
+                for once in range(m + 1) for twice in range(m + 1 - once)] for (kappa, ratio), m in copies.items()]
+    atoms = {tuple(sorted(sum(picked, ()))) for picked in product(*choices)}
     return {"rate": str(rate), "atoms": [[list(factor) for factor in atom] for atom in sorted(atoms, key=str)]}
 
 
@@ -886,9 +897,8 @@ def law_fit(reached, engine, ratios, seeds, recorded):
         return ("its path mix has several gaps; the null set its lack-of-fit test rests on is derived for one gap "
                 "(`crossover.PATH_MIX`)"), []
     mix = mix_atoms(reached) if mixed else None
-    if mixed and mix is None:
-        return ("a reaching crossover's ratio is unknown, so its path mix's null family has no bound "
-                "(`crossover.PATH_MIX`)"), []
+    if isinstance(mix, str):
+        return mix, []
     fit = low_side(engine, power, list(drops), ratios, seeds, mix, recorded)
     if "unidentifiable" in fit:
         return f"the low-side law is unidentifiable at the measured widths and seeds: {fit['unidentifiable']}", []
@@ -1026,6 +1036,11 @@ def lack_of_fit_threshold(level, p, seeds):
     return p * (seeds - 1) / (seeds - p) * float(stats.f.isf(level, p, seeds - p))
 
 
+def lack_of_fit_fails(found):
+    """Whether a `lack_of_fit` result fails the gate: a certified rejection or undetermined."""
+    return found["D2_rejects"] or found["D2_undetermined"]
+
+
 def fit_passes(fit, level):
     """Whether a low-side fit passes at ``level``: a / se reaches the one-sided Student-t quantile and the lack-of-fit
     test rejects nor is undetermined (`lack_of_fit`; each recorded on ``fit``)."""
@@ -1033,7 +1048,7 @@ def fit_passes(fit, level):
     fit["threshold"] = t_isf(level, fit["df"])
     fit.update(lack_of_fit(fit, level))
     fit["t"] = fit["a"] / fit["se"]
-    fit["passed"] = fit["t"] >= fit["threshold"] and not fit["D2_rejects"] and not fit["D2_undetermined"]
+    fit["passed"] = fit["t"] >= fit["threshold"] and not lack_of_fit_fails(fit)
     return fit["passed"]
 
 

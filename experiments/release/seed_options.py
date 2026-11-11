@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 from .arms import predicted
 from tensor_engine.validate import fit as slope_fit
 from .coord import (ARCHS, ARMS, DECAY, ERROR_RATE, SLOPE_TOLERANCE, _config, criteria, fit_passes, judge_at,
-                    law_arguments, low_side, n_row_tests, pilot_seeds, selector_seeds, slope_check, test_level)
+                    lack_of_fit_fails, law_arguments, low_side, n_row_tests, pilot_seeds, selector_seeds, slope_check, test_level)
 from .seeds import (CAP, CONFIDENCE, POWER, conformance_count, decay_bound, decayed, estimate, expected_count, in_null,
                     margin_power, pilot_size, record, region_gamma, seed_count)
 
@@ -145,7 +145,7 @@ def gate_rates(gated, draw, pilot, level, n, reps, decay_tested, memo, gamma):
                     hits[f"{name} slope"] = hits.get(f"{name} slope", 0) + (check.margin(level) <= SLOPE_TOLERANCE)
                 for i, fit in enumerate(measured["low_side"]):
                     passed = fit_passes(fit, level)
-                    met = (fit["D2_rejects"] or fit["D2_undetermined"]) if kind else passed    # undetermined fails
+                    met = lack_of_fit_fails(fit) if kind else passed
                     hits[f"{kind}{name} fit {i}"] = hits.get(f"{kind}{name} fit {i}", 0) + met
     return {test: hit / reps for test, hit in hits.items()}
 
