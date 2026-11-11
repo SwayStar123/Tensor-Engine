@@ -91,18 +91,17 @@ def analyse(graph: Graph, gradients: Mapping[str, frozenset[int]]) -> Chronology
 def _summed(graph: Graph, gradients: Mapping[str, frozenset[int]], repeated, live: set[str]) -> frozenset[str]:
     """The tensors whose gradient sums several vectors, and those downstream of them along ops passing gradient: a
     gradient fan-in (two consumers' contributions, one op reading a tensor twice, a repeated block's loop), an op whose
-    backward sums copies (`Primitive.backward_copies`) or a growing number of positions (an output position reading
-    another); ``live``: the tensors whose gradient is computed. The theorem bounds each transposed vector, not their sums: non-cancellation of a sum (P51 4.5, 1B) is
+    backward sums copies (`Primitive.backward_copies`) or may sum positions (an output position reading another: a
+    mix, a fold, a gather that may repeat); ``live``: the tensors whose gradient is computed. The theorem bounds each transposed vector, not their sums: non-cancellation of a sum (P51 4.5, 1B) is
     not in Lean, and `BROADCAST_BACKWARD_SUM`'s uncorrelated copies state nothing."""
     from .primitives import of
-    from .provenance import count_grows
     contributions: dict[str, int] = {}
     for name in [t.name for t in graph.loss_inputs] + [block.stream.name for block in repeated] + [
             op.inputs[i].name for op in graph.ops for i in gradients.get(op.output.name, ())]:
         contributions[name] = contributions.get(name, 0) + 1
     out = {name for name, count in contributions.items() if count > 1 and name in live}
-    out |= {op.output.name for op in graph.ops if of(op).backward_copies(op) or (
-        of(op).position_map(op).rows is None and count_grows(graph.seq + graph.positions))}
+    out |= {op.output.name for op in graph.ops
+            if of(op).backward_copies(op) or of(op).position_map(op).rows is None}
     while True:
         before = len(out)
         for op in graph.ops:

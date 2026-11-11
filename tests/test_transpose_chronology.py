@@ -386,16 +386,17 @@ def test_a_convolution_folds_its_windows_and_keeps_the_statement(base, grouped):
     assert _carriers(g) == {"E"}
 
 
-@pytest.mark.parametrize("seq, discharged", [(Mono(), {"W"}), (HALF, set())])
-def test_a_growing_mix_over_positions_after_the_use_keeps_the_statement(seq, discharged):
+@pytest.mark.parametrize("seq", [Mono(), HALF])
+def test_a_mix_over_positions_after_the_use_keeps_the_statement(seq):
     """A position-mixing op (here a convolution, its own use folded) between the input and W sums W's per-position
-    transposed vectors over the sequence in its backward: with a growing sequence W's reading stays stated."""
+    transposed vectors in its backward, a fixed number of them too (break-it 4: a repeated gather cancels them):
+    W's reading stays stated."""
     g = Graph(seq=seq)
     vocab, n, kernel = g.dim("vocab"), g.dim("n", width=1), g.dim("kernel", base_size=3)
     mixed = g.conv(g.linear(g.input("tok", vocab), n, "E"), n, kernel, "C")
     g.loss(g.act(g.linear(g.act(mixed, "tanh"), n, "W"), "tanh"))
     assert {"E", "C", "W"} <= _certified(g).keys()
-    assert _discharged(g) == discharged
+    assert _discharged(g) == set()
 
 
 # ----- executed through the shipped ops --------------------------------------------------------------------------------
@@ -589,3 +590,38 @@ def test_two_transposed_vectors_of_one_source_summed_at_a_fan_in_keep_the_statem
     assert _certified(_opposite_uses())["W"] is False
     assert _discharged(_opposite_uses()) == set()
     assert _carriers(_opposite_uses()) == {"E"}
+
+
+def _repeated_gather() -> Graph:
+    """x = E tok at two positions, position 0 gathered twice, the copy at position 1 negated (RoPE at base 1, position
+    scale pi), read out by W (break-it 4): the gather's backward adds W^T g_0 and W^T g_1 at x's position 0."""
+    g = Graph(seq=Mono())
+    vocab, n = g.dim("vocab", base_size=8), g.dim("n", width=1, base_size=16)
+    xs = g.slice(g.linear(g.input("tok", vocab), n, "E"), (n,), "xs", position_index=(1, (0, 0)))
+    g.loss(g.linear(g.rope(xs, "r", n, base=1.0, position_scale=math.pi), vocab, "W"))
+    return g
+
+
+def _gather_terms(ratio: int, seed: int) -> tuple[float, float]:
+    """`_repeated_gather` through `GraphModel` at the engine's SGD init, cross-entropy at one label: |grad x_0|^2 and
+    W's CLT size s^2 fan_in |g|^2."""
+    g = _repeated_gather()
+    d = derive_for(g, SGD, INIT)
+    torch.manual_seed(seed)
+    model = GraphModel(g, d, parameterize(d, SGD), Shape({"vocab": 8, "n": 16}, {"width": ratio}, {})).double()
+    (y,), rec = model.forward(torch.tensor([[seed % 8, (seed + 3) % 8]]), record=True, retain_grad=True)
+    loss_fn([y], torch.tensor([[seed % 8, seed % 8]])).backward()
+    W = model.used_parameter(next(op for op in g.ops if op.output.name == "W"), 0).detach()
+    return (float(rec["E"][0].grad[0, 0].pow(2).sum()),
+            W.pow(2).mean().item() * W.shape[-1] * float(rec["W"][0].grad.pow(2).sum()))
+
+
+def test_a_repeated_gather_upstream_keeps_the_statement():
+    """A fixed position map that may repeat (here a gather of one position twice) sums the positions' W^T g: they
+    cancel, the ratio to the CLT size falling with width (executed): W's use is not discharged. (Its readout has a
+    fixed fan-out, at which the engine states no backward reading at all, guard or not: docs/todo.md.)"""
+    (small, small_se), (large, large_se) = (
+        _ratio_of_means([_gather_terms(ratio, seed) for seed in range(SEEDS)]) for ratio in (2, 64))
+    assert large + SIGMAS * large_se < min(1 / 2, (small - SIGMAS * small_se) / 3), (small, large)
+    assert _certified(_repeated_gather())["W"] is False
+    assert _discharged(_repeated_gather()) == set()

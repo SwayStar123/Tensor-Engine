@@ -109,12 +109,14 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   The act backward lower bounds pair phi'(z) with phi'(-z) on a Gaussian, but no input-law reading is stated for them
   (`positivity.READINGS` lists forward keys only): pre-existing, found in review.
   Random backward independence (tasks 121, 123): split into the init reading, discharged per use by `chronology`
-  (Lean `transpose_sandwich_program`, P51 Theorem 1A on the executed program) at a use read per vector, and `trained
-  random backward independence` (stated). Open: a per-ray discharge (every certified fan-in must grow on every axis,
-  so depth, seq or batch graphs keep it); the bridge "the graph in a topological order is a GenX program" is the
-  guard's reading, not Lean; `BROADCAST_BACKWARD_SUM`'s init CLT reading over copies has no Stated of its own (fails
-  for identical copies with no matrix: x -> expand -> tanh -> quadratic loss), so the guard refuses any use upstream
-  of a copy sum; the norm's radial share (1B) stays stated; `Linear.first_step` reads W^T g as Gaussian unstated.
+  (Lean `transpose_sandwich_program`, P51 1A on the executed program) where the use's W^T g is summed with no other
+  vector on the way up, and `trained random backward independence` (stated). Missing lemma for residual / fan-in
+  graphs: non-cancellation of a sum of transposed vectors (P51 4.5 sum bound or 1B, under global consumer ordering).
+  Open: a per-ray discharge (every certified fan-in must grow on every axis); the bridge "the graph in a topological
+  order is a GenX program" is the guard's reading, not Lean. Pre-existing, found by break-it: `BROADCAST_BACKWARD_SUM`'s
+  init CLT sum over copies has no Stated (fails for identical copies: x -> expand -> tanh -> quadratic loss); a
+  fixed-fan-out readout's W^T g is read with no Stated (a repeated gather upstream cancels it, ratio ~ 1/n);
+  `Linear.first_step` reads W^T g as Gaussian unstated.
   The norm backward's attainment is gated by gradient parity (sign-symmetric flip sources, a growing statistic, the
   stated `deterministic loss gradient at init`); the coefficient certificate and first-step constant still read an
   uncorrelated gradient.
