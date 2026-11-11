@@ -6,14 +6,14 @@ them, a `NotMaximal` gives the certified family's gap and the statement stays.""
 from dataclasses import replace
 from fractions import Fraction
 
-import numpy as np
 import pytest
+from scipy import stats
 
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive, derive_for, frozen_reads, solve
 from tensor_engine.assumptions import NotMaximal
 from tensor_engine.graph import along_scale
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, hourglass, prenorm_attention_block
-from tensor_engine.validate import measure
+from tensor_engine.validate import BATCH, SEQ, measure
 from tests.derivation_grid import ASSUMPTIONS
 
 HELD = "inits held on joint rays"
@@ -99,7 +99,7 @@ def two_branch() -> Graph:
     y = g.input("y", g.dim("b", b=1, base_size=64), encoding="dense")
     d = g.dim("d", base_size=16)
     z = g.add(g.linear(x, d, "A"), g.linear(y, d, "B"), "z")
-    g.loss(g.linear(z, g.dim("out", base_size=8), "W"))
+    g.loss(g.linear(z, g.dim("out", base_size=16), "W"))
     g.freeze("A", "B")
     return g
 
@@ -138,8 +138,13 @@ def test_a_held_init_below_the_joint_maximum_stays_stated_with_its_gap(optimizer
 
 
 def test_the_gap_executes():
-    """Through the shipped ops on the diagonal: W's output is Theta(1) at the floated init and vanishes by the gap at
-    the held one (W's init moved by it, every other rule the diagonal's own)."""
+    """Through the shipped ops on the diagonal, orthogonal inits: W's output is Theta(1) at the floated init and
+    vanishes by the gap at the held one (W's init moved by it, every other rule the diagonal's own).
+
+    Exact law: with x, y unit Gaussian and A, B orthogonal (rows of squared norm s_A^2, s_B^2), each of the N = batch
+    x seq rows of z is N(0, (s_A^2 + s_B^2) I_d); W square orthogonal keeps every norm times s_W^2. So W's output mean
+    square is s_W^2 (s_A^2 + s_B^2) chi2_{N d} / (N d), and at independent seeds the ratio at r to the base is
+    F(N d, N d) times r^(2 sigma_W + exponent of z's mean square): the band is its quantiles at ALPHA."""
     d = derive_for(two_branch(), SGD, given(two_branch, init=INIT), init=INIT)
     assert not d.held_check.unchecked and gaps(d)
     rates = dict.fromkeys(d.held_check.axes, Fraction(1))
@@ -152,12 +157,22 @@ def test_the_gap_executes():
         rendered["W"] = replace(rendered["W"], init_std=rendered["W"].init_std + Mono.of(t=gap))
         return rendered
 
-    ratios = (1, 4, 16)
-    for edit, slope in ((None, 0), (held, gap)):
-        _, _, data, _ = measure(graph, SGD, "t", ratios, {"a": 64, "b": 64, "d": 16, "out": 8}, {},
-                                derivation=diagonal, edit_rules=edit)
-        rms = [np.mean(data[r]["forward", "W"]) for r in ratios]
-        assert abs(np.polyfit(np.log(ratios), np.log(rms), 1)[0] - float(slope)) < 0.05
+    def mean_square(edit, ratio, seed):
+        _, _, data, _ = measure(graph, SGD, "t", (ratio,), {"a": 64, "b": 64, "d": 16, "out": 16}, {},
+                                derivation=diagonal, edit_rules=edit, seeds=1, seed_offset=seed, init_law="orthogonal")
+        return data[ratio]["forward", "W"][0] ** 2
+
+    ratios, alpha = (1, 4, 16), 1e-6    # alpha: the band's false-failure probability over both ratios
+    floated = {r: mean_square(None, r, seed) for seed, r in enumerate(ratios)}
+    moved = {r: mean_square(held, r, seed) for seed, r in enumerate(ratios)}
+    for r in ratios:            # paired (same draws): the held output is the floated one times r^gap, exactly
+        assert moved[r] / floated[r] == pytest.approx(float(r) ** float(2 * gap), rel=1e-9)
+    law = stats.f(BATCH * SEQ * 16, BATCH * SEQ * 16)
+    band = law.ppf(alpha / 4), law.isf(alpha / 4)
+    shift = [float(r) ** float(2 * gap) for r in ratios[1:]]
+    assert all(band[0] < floated[r] / floated[1] < band[1] for r in ratios[1:])
+    assert not any(band[0] < moved[r] / moved[1] < band[1] for r in ratios[1:])
+    assert max(law.cdf(band[1] / s) - law.cdf(band[0] / s) for s in shift) < 1e-12     # the held init's pass chance
 
 
 def pretrained(trained: bool) -> Graph:
