@@ -8,7 +8,7 @@ import numpy as np
 
 from .. import provenance, rulelang, rules
 from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS,
-                           SPREAD_ATTENTION, TRAINED_GAIN_READING, UNIFORM_HEAD_SCORES, VALUES_GRADIENT_INDEPENDENCE)
+                           SPREAD_ATTENTION, TRAINED_GAIN_READING, HEAD_AVERAGED_SCORES, VALUES_GRADIENT_INDEPENDENCE)
 from ..capture import averaged
 from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
 from ..errors import DerivationError
@@ -49,7 +49,7 @@ class Attend(Primitive):
         # a retained (head) axis grows at a fixed contracted size
         heads = sizes is not None and any(power > 0 and sizes[1].get(axis) == 0 for axis, power in sizes[2].powers)
         values = () if assumptions is None else rules.value_change_stated(op.attrs["keys"], assumptions)
-        return self.assumes + ((UNIFORM_HEAD_SCORES,) if heads else ()) + values
+        return self.assumes + ((HEAD_AVERAGED_SCORES,) if heads else ()) + values
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)

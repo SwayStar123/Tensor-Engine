@@ -58,6 +58,16 @@ PRIMITIVES: dict[str, Primitive] = {p.kind: p for p in (
     DepthStack(), DepthPush(), DepthRead(), SpatialPool(), SpatialTransform(), Unfold(), PositionReduce(),
     FeatureReduce(), FeatureSoftmax(), Zero(), ScoreBias(), Scan())}
 KINDS = frozenset(PRIMITIVES)
+
+
+def check_rule_sets(primitives: dict[str, Primitive]) -> None:
+    """Every kind's forward and delta run its rule set: the sweep's free pass (`exponents.free`) is certified only
+    through rule-set rules, so a kind's own Python is refused."""
+    if own := sorted(kind for kind, p in primitives.items() if not all(map(p.runs_rule_set, ("forward", "delta")))):
+        raise TypeError(f"{', '.join(own)}: forward and delta must run the kind's rule set (`Primitive.runs_rule_set`)")
+
+
+check_rule_sets(PRIMITIVES)
 # the kinds with a parameter-gradient rule (`Primitive.param_activation`): those whose ops can carry a parameter
 PARAM_KINDS = frozenset(kind for kind, p in PRIMITIVES.items() if p.defines("param_activation"))
 # the names of every claim the rules read: the primitives' and the shared helpers' (`rules.HELPER_CLAIMS`)

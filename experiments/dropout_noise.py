@@ -49,12 +49,16 @@ OUT = Path("results") / "dropout_noise"
 
 
 # ----- the shipped path ---------------------------------------------------------------------------------------------
-def build(graph, base: dict, ratios: dict, base_depth: dict | None = None, init=None, independent=(), seed: int = 0):
-    """(derivation, model) through derive_for -> parameterize -> GraphModel (ADAM, the engine's rules)."""
+def derive(graph, init=None, independent=()):
+    """(derivation, rules) through derive_for -> parameterize (ADAM, the engine's rules)."""
     d = derive_for(graph, ADAM, init_independent_of=independent, init=init)
-    rules = parameterize(d, ADAM)
+    return d, parameterize(d, ADAM)
+
+
+def build(graph, d, rules, base: dict, ratios: dict, base_depth: dict | None = None, seed: int = 0):
+    """A `GraphModel` of ``d`` and ``rules`` (`derive`'s) at the sizes ``base`` x ``ratios``."""
     torch.manual_seed(seed)
-    return d, GraphModel(graph, d, rules, Shape(base, ratios, base_depth or {}))
+    return GraphModel(graph, d, rules, Shape(base, ratios, base_depth or {}))
 
 
 def train(model, batches, steps: int, base_lr: float = BASE_LR):
@@ -156,7 +160,7 @@ def e1(widths, seeds, steps, pairs, p=0.2, lr=BASE_LR):
                                ("readout pin only", "coordinate", {"W_out": half}),
                                ("null p=0", "coordinate", None)):
         graph = dropout_mlp(p=0.0 if variant == "null p=0" else p, per=per)
-        d, _ = build(graph, {"in": D_IN, "hidden": widths[0], "out": D_OUT}, {"width": 1.0}, init=init)
+        d, rules = derive(graph, init=init)
         assert d.issues == [], d.issues
         engine = engine_ratios(d, names, "width")
         data = {n: {"init": {"noise": [], "signal": []}, "trained": {"noise": [], "signal": []}} for n in names}
@@ -164,8 +168,8 @@ def e1(widths, seeds, steps, pairs, p=0.2, lr=BASE_LR):
         for seed in range(seeds):
             per_w = {"init": [], "trained": []}
             for width in widths:
-                _, model = build(graph, {"in": D_IN, "hidden": widths[0], "out": D_OUT}, {"width": width / widths[0]},
-                                 init=init, seed=seed)
+                model = build(graph, d, rules, {"in": D_IN, "hidden": widths[0], "out": D_OUT},
+                              {"width": width / widths[0]}, seed=seed)
                 batches, probe = mlp_task(64, seed)
                 per_w["init"].append(measure(model, probe, names, pairs))
                 loss.append(train(model, batches, steps, lr))
@@ -204,7 +208,7 @@ def e2(depths, seeds, steps, pairs, width=128, p=0.2, lr=BASE_LR):
     for alpha in (Fraction(1, 2), Fraction(1)):
         for per in ("coordinate", "example"):
             graph = dropout_stack(alpha, p=p, per=per)
-            d, _ = build(graph, base, {"depth": 1.0, "width": 1.0}, {"stream": depths[0]}, independent=("depth",))
+            d, rules = derive(graph, independent=("depth",))
             assert d.issues == [], d.issues
             engine = engine_ratios(d, names, "depth")
             data = {n: {ph: {"noise": [], "signal": [], "last_noise": [], "last_signal": []}
@@ -212,8 +216,8 @@ def e2(depths, seeds, steps, pairs, width=128, p=0.2, lr=BASE_LR):
             for seed in range(seeds):
                 per_l = {"init": [], "trained": []}
                 for L in depths:
-                    _, model = build(graph, base, {"depth": L / depths[0], "width": 1.0}, {"stream": depths[0]},
-                                     independent=("depth",), seed=seed)
+                    model = build(graph, d, rules, base, {"depth": L / depths[0], "width": 1.0}, {"stream": depths[0]},
+                                  seed=seed)
                     batches, probe = bigram_task(32, 16, seed)
                     per_l["init"].append(measure(model, probe, names, pairs))
                     train(model, batches, steps, lr)

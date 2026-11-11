@@ -24,6 +24,7 @@ from tensor_engine.model_zoo import models
 from tensor_engine.norm_ball import NormBall
 from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.param_geometry import is_lookup_input
+from tensor_engine.parameterization import Status
 from tensor_engine.primitives.act import range_claims
 from tensor_engine.primitives.route import executed_k, moe_block
 from tensor_engine.primitives.base import Primitive
@@ -1288,20 +1289,42 @@ def test_exp_certificate_holds_and_grows_by_its_input_range(bounded):
         assert L.measure(y, "rms", 1) <= out.size.evaluate(values) * TOL
 
 
-def test_weight_scales_reads_a_dropped_zero_parameter_as_zero_and_an_unreached_one_as_underived():
-    """A bias before a softmax is shift-invariant: zero at init with identically zero gradient, `unstepped_graph`
-    drops it, so its weight is zero (None); a parameter no loss reaches has no derived rule."""
+def test_weight_scales_read_zero_exactly_where_the_rules_init_a_dropped_parameter_at_zero():
+    """Over the corpus' graph models (built under `parameterize`), a weight without a derived rule reads zero (None)
+    exactly when its rule is an unstepped zero init (`Derivation.dropped`; gpt's key biases), its measured norm zero;
+    any other reads why (a str)."""
+    zero_inits = set()
+    for name in (name for name in CASES if not name.startswith("traced_")):
+        m = made(name)
+        d = derive(m.model.graph)
+        zero = {p for p, r in m.model.rules.items() if r.status is Status.UNSTEPPED and p not in d.params}
+        assert d.dropped == zero == d.source.params.keys() - d.graph.params.keys() - d.unreached, name
+        assert all(m.model.rules[p].init_std is None for p in zero), name
+        scales, norms = G.weight_scales(m.certificate, d), L.weight_norms(m.certificate, m.model)
+        for symbol, (_, op, _) in m.certificate.weights.items():
+            if op.param.name not in d.params:
+                dropped = op.param.name in zero
+                assert (scales[symbol] is None) == dropped, (name, symbol, scales[symbol])
+                if dropped:
+                    assert norms[symbol] == 0, (name, symbol)
+                    zero_inits.add((name, op.param.name))
+    assert {("gpt", "b_k0"), ("gpt", "b_k1")} <= zero_inits
+    # negative control: a rule missing outside `dropped` (gpt's W_q0 taken out) reads why
+    m = made("gpt")
+    d = derive(m.model.graph)
+    missing = dataclasses.replace(d, params={p: r for p, r in d.params.items() if p != "W_q0"})
+    assert "W_q0" not in missing.dropped
+    scales = G.weight_scales(m.certificate, missing)
+    assert [scales[s] for s, (_, op, _) in m.certificate.weights.items() if op.param.name == "W_q0"] == \
+        ["W_q0: no derived rule"]
+    # an unstepped parameter no loss reaches (no corpus model has one) is not dropped: it reads why
     graph = Graph()
-    copies, features, channel = graph.dim("copies", width=1), graph.dim("features"), graph.dim("channel")
-    vectors = graph.input("vectors", (copies, features, channel), encoding="dense")
-    scores = graph.contract(vectors, vectors, over=channel, name="scores")
-    graph.loss(graph.softmax(graph.bias(scores, "score_shift", dims=(features,), param_name="shift"), "p"))
-    graph.linear(graph.input("y", graph.dim("in"), encoding="dense"), graph.dim("out", width=1), "W_unused")
+    graph.loss(graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), graph.dim("out", width=1), "W"))
+    graph.linear(graph.input("y", graph.dim("in2"), encoding="dense"), graph.dim("out2", width=1), "W_unused")
     d = derive(graph)
-    assert set(d.unstepped) == {"shift", "W_unused"} and d.unreached == {"W_unused"}
-    scales = G.weight_scales(L.certify(build(graph, derivation=d), SEQ), d)
-    assert scales["shift__0|score_shift"] is None
-    assert scales["W_unused__0|W_unused"] == "W_unused: no derived rule"
+    assert d.unreached == {"W_unused"} and not d.dropped
+    assert G.weight_scales(L.certify(build(graph, derivation=d), SEQ), d)["W_unused__0|W_unused"] == \
+        "W_unused: no derived rule"
 
 
 def test_growth_reads_the_claims(monkeypatch):

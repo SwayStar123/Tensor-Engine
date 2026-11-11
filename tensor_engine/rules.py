@@ -37,7 +37,7 @@ from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
                      LINEAR_INIT_FORWARD, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
                      PROPAGATION_SPLIT)
-from .exponents import ONE, Affine, Envelope, Mono, NotUniform, Scale, frac, freed, mono_max
+from .exponents import ONE, Affine, Envelope, Mono, Scale, frac, mono_max
 from .errors import DerivationError
 from .graph import Op, Tensor
 from .param_geometry import is_lookup_input
@@ -299,8 +299,8 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
     "aligned" (rank one, built from past inputs): gain fi (LLN), the muP assumption.
     "sign" (Adam, sign descent: dW = sign(sum_p g_p x_p^T) over P positions): by Stein's lemma each
         input coordinate contributes a coherent sqrt(2/pi) c with c^2 ~ 1/P_eff plus an O(1)
-        fluctuation: diluted by P_eff, gain max(fi - P_eff/2, fi/2). Derivation and
-        checks: docs/findings.md.
+        fluctuation: diluted by P_eff, gain max(fi - P_eff/2, fi/2). Gaussian model; in general c is the
+        actual response mu, P_eff ~ mu^-2 (claims.SIGN_RESPONSE_SUM). Derivation and checks: docs/findings.md.
     "independent": fi/2 (CLT).
     """
     if part not in ("whole", "coherent", "own"):
@@ -472,7 +472,6 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
     of it counts toward the forward scale, including those the rule emits to another channel (an update's own
     fluctuation, sent to "local", is part of the grown part's size: `_Emitted`)."""
     primitive = primitives.of(op)
-    _certified(op, "forward", "delta")
     theorem = primitives.forward_homogeneity_theorem(op)
     forward_ctx = _PureForwardContext(op, theorem) if theorem is not None else ctx
     terms = primitive.forward(op, xs, p, forward_ctx)
@@ -542,20 +541,7 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
     channel. A rule sends a term to
     another channel with ``ctx.emit``.
     """
-    _certified(op, "delta")
     return primitives.of(op).delta(op, xs, dxs, p, ctx)
-
-
-def _certified(op: Op, *directions: str) -> None:
-    """While `exponents.free` axes are open (a swept read of the sweep's map, `solve._least_fixed_point`), op's rules in
-    ``directions`` must be its rule set's: the rule language's nodes, read through the exponent algebra
-    (`rulelang.semantics`), not a primitive's own Python, whose reads of a scale's form no guard covers."""
-    if not freed():
-        return
-    own = [d for d in directions if not primitives.of(op).runs_rule_set(d)]
-    if own:
-        raise NotUniform(f"{op.kind}'s {' and '.join(own)} rule is its own Python, not the rule language: the sweep's "
-                         "map through it is not certified")
 
 
 def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mono | None,
