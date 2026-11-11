@@ -17,7 +17,7 @@ from experiments import verdicts
 from tensor_engine.assumptions import GAUSSIAN_DRIFT_SEEDS
 from . import sweep
 from .arms import TUNED_ROLES
-from .coord import ARCHS, ARMS, QUANTITIES, UNSOUND_REPORTED, WIDTHS, on_gpu
+from .coord import ARCHS, ARMS, LOOKS, QUANTITIES, UNSOUND_REPORTED, WIDTHS, look_schedule, on_gpu
 from .data import Order
 from .train import digest, next_logged
 
@@ -553,20 +553,17 @@ def _coord_passed(result):
 
 
 def _coord_result(directory, arch):
-    """``arch``'s coord JSON, None while its chain has not finished, or a failed result with its ``reason``: a pilot
-    that supports no seed count (the chain stops before the gate), a gate result not run at its count file's seeds and
-    widths (a stale gate output that coord skipped over) or not at ``arch``'s registered widths (`coord.WIDTHS`), or
-    one that is not the registered gate on a GPU (PROTOCOL 1a.1 never uses a CPU number)."""
-    path, count_path = directory / f"{arch}.json", directory / f"{arch}.count.json"
-    count = json.loads(count_path.read_text()) if count_path.exists() else None
-    if count is not None and count["seeds"] is None:
-        return {"passed": False, "reason": f"{arch}: the pilot supports no seed count: {'; '.join(count['reasons'])}"}
+    """``arch``'s coord JSON, None while its chain has not finished, or a failed result with its ``reason``: one not
+    run at ``arch``'s registered looks (`coord.LOOKS`) and widths (`coord.WIDTHS`), or not the registered gate on a
+    GPU (PROTOCOL 1a.1 never uses a CPU number)."""
+    path = directory / f"{arch}.json"
     if not path.exists():
         return None
     result = json.loads(path.read_text())
-    if count is None or (result.get("seeds"), result.get("widths")) != (list(range(1, count["seeds"] + 1)),
-                                                                         count["widths"]):
-        return {"passed": False, "reason": f"{arch}: not run at its count file's seeds and widths"}
+    schedule = look_schedule(*LOOKS[arch])
+    if result.get("schedule") != schedule:
+        return {"passed": False, "reason": f"{arch}: run at looks {result.get('schedule')}, not its registered "
+                                           f"{schedule}"}
     if result["widths"] != list(WIDTHS[arch]):
         return {"passed": False, "reason": f"{arch}: run at widths {result['widths']}, not its registered "
                                            f"{list(WIDTHS[arch])}"}
@@ -612,10 +609,11 @@ def gate_rows(stage, root, runs, output):
         return [
             (
                 "1a.1 coordinates",
-                "on a GPU at the registered widths and each model's power-rule seed count: measured slopes within "
-                "±0.15 of the engine's derived exponents, one-sided where crossovers along width lower (≤ e + 0.15) "
-                "or raise (≥ e − 0.15) them, with the law they declare fitting the seeds and its leading term "
-                "significantly positive; engine module_conformance within 0.4 on both models; undetermined: "
+                "on a GPU at the registered widths and each model's registered sequential looks: measured slopes "
+                "within ±0.15 of the engine's derived exponents, one-sided where crossovers along width lower "
+                "(≤ e + 0.15) or raise (≥ e − 0.15) them, with the law they declare fitting the seeds, its leading term "
+                "significantly positive and its n^-0.3 decay excluded; engine module_conformance within 0.4 on both "
+                "models; undetermined: "
                 + "; ".join(
                     f"{row['arch']} {item['arm']} {item['quantity']} {item['tensor']} ({item['undetermined']})"
                     for row in coords

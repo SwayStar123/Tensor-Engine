@@ -950,18 +950,18 @@ def test_stage1a_queues_one_coord_chain_per_model_and_no_bare_coord_run(cluster_
         for arch in ("llama", "deepseek")]
 
 
-def _chain(tmp_path, seeds_exit):
-    """coord_chain.sh llama on a stub python that logs its arguments and writes the --out file it is given; the seeds call exits ``seeds_exit``."""
+def _chain(tmp_path, code):
+    """coord_chain.sh llama on a stub python that logs its arguments, writes the --out file it is given and exits
+    ``code``."""
     log = tmp_path / "python.log"
     stub = _script(tmp_path / "stub_python", "\n".join([
         "#!/bin/bash",
         f'echo "$*" >>{shlex.quote(str(log))}',
-        f"[[ $2 == experiments.release.seeds ]] && code={seeds_exit} || code=0",
         "while (( $# )); do",
         '    [[ $1 == --out ]] && mkdir -p "$(dirname "$2")" && echo "{}" >"$2"',
         "    shift",
         "done",
-        "exit $code",
+        f"exit {code}",
         "",
     ]))
     result = subprocess.run(
@@ -971,23 +971,11 @@ def _chain(tmp_path, seeds_exit):
     return result, log.read_text().splitlines()
 
 
-def test_coord_chain_runs_the_pilot_then_the_seed_count_then_the_gate(tmp_path):
-    result, calls = _chain(tmp_path, seeds_exit=0)
-    coord_dir = tmp_path / "coord"
-    assert result.returncode == 0, result.stderr
-    assert calls == [
-        f"-m experiments.release.coord --arch llama --pilot --out {coord_dir}/llama.pilot.json",
-        f"-m experiments.release.seeds {coord_dir}/llama.pilot.json --out {coord_dir}/llama.count.json",
-        f"-m experiments.release.coord --arch llama --count {coord_dir}/llama.count.json --out {coord_dir}/llama.json",
-    ]
-
-
-def test_coord_chain_stops_before_the_gate_when_the_pilot_supports_no_seed_count(tmp_path):
-    result, calls = _chain(tmp_path, seeds_exit=1)
-    coord_dir = tmp_path / "coord"
-    assert result.returncode == 1
-    assert [call.split()[1] for call in calls] == ["experiments.release.coord", "experiments.release.seeds"]
-    assert (coord_dir / "llama.count.json").exists() and not (coord_dir / "llama.json").exists()
+@pytest.mark.parametrize("code", [0, 1])
+def test_coord_chain_runs_the_registered_gate_and_exits_with_its_status(tmp_path, code):
+    result, calls = _chain(tmp_path, code)
+    assert result.returncode == code, result.stderr
+    assert calls == [f"-m experiments.release.coord --arch llama --gate --out {tmp_path / 'coord'}/llama.json"]
 
 
 def _chain_task(tmp_path, stub_body, directory):
@@ -1014,19 +1002,7 @@ def test_coord_chain_passes_every_argument_intact_through_pack_sbatchs_exec_and_
     _, stderr = process.communicate(timeout=60)
     assert process.returncode == 0, stderr
     assert log.read_text().splitlines() == [
-        f"1|[-m][experiments.release.coord][--arch][llama][--pilot][--out][{directory}/llama.pilot.json]",
-        f"1|[-m][experiments.release.seeds][{directory}/llama.pilot.json][--out][{directory}/llama.count.json]",
-        f"1|[-m][experiments.release.coord][--arch][llama][--count][{directory}/llama.count.json][--out]"
-        f"[{directory}/llama.json]",
-    ]
-
-
-def test_coord_chain_stops_before_the_seed_count_when_the_pilot_fails(tmp_path):
-    process, log = _chain_task(tmp_path, '[[ $5 == --pilot ]] && exit 7', tmp_path / "coord")
-    process.communicate(timeout=60)
-    assert process.returncode == 7
-    assert [line.split("[")[2] for line in log.read_text().splitlines()] == ["experiments.release.coord]"]
-    assert not (tmp_path / "coord" / "llama.count.json").exists()
+        f"1|[-m][experiments.release.coord][--arch][llama][--gate][--out][{directory}/llama.json]"]
 
 
 def test_coord_chain_exits_three_when_its_process_group_gets_usr1(tmp_path):

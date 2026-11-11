@@ -28,7 +28,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from experiments import coupled_widths, verdicts
 from experiments import coupling_stats as cs
 from experiments.release import analyze, collect, sweep, train
-from experiments.release import seeds as release_seeds
 from experiments.release.config import RunConfig
 
 ROOT = Path(__file__).parents[1] / "results" / "coupled_optimum"
@@ -460,9 +459,8 @@ def loss_law(cube, grid, widths, slope):
 
 def law_count(law, reps, seed=0, test="fixed"):
     """The compared-seed count in [2, COUNT_CAP] at which `gate_rates`' pass rate of ``test`` on ``law`` reaches
-    verdicts.POWER (a `seeds.estimate` over ``reps`` draws); None above the cap."""
-    return release_seeds.estimate(lambda n: gate_rates(law, n, reps, seed, test=test)["pass"], verdicts.POWER,
-                                  reps, 2, COUNT_CAP)
+    verdicts.POWER (a `coupling_stats.estimate` over ``reps`` draws); None above the cap."""
+    return cs.estimate(lambda n: gate_rates(law, n, reps, seed, test=test)["pass"], verdicts.POWER, reps, 2, COUNT_CAP)
 
 
 def gate_count(cube, grid, widths, reps, seed=0, slope=0.0, test="fixed"):
