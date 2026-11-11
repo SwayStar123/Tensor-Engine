@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-11 — The particle-noise test is anti-conservative at 64 per unit: its O(1/N^2) term
+
+With the loss seeded over the logits' full series (p33) the boundary dropout row's level is 14 of 120 calls at 64 per
+unit (nominal 0.05) and 11 of 120 at 128. `particle_t`'s E D carries (lam + 1 - 2 lam^2) u / N^2 = -27 u / N^2, not
+identifiable from two counts (at the boundary E D is that term). On 200 + 200 held-out seeds at 64 per unit
+u / N^2 = 4.9e-5 +- 2.7e-5 against w / N = 1.7e-3 (2.8%, against master's 0.6-1.8%): a t shift of about -0.9 residue-only
+standard errors, falling like 1 / N. The level is a property of the particle count: supported at 128 per unit
+(`test_tp_particle_level`); the 64-per-unit power test states the measured level there.
+
 ## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
 
 P49 (gpt-6-pro, pro_answers/p49.txt; referee pro_answers/verify/p49.md: 14 correct, one gap repaired by sigma_0 = 1),

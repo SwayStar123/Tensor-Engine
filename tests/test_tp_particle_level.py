@@ -8,7 +8,7 @@ from tensor_engine.tp.program import LimitModel
 from .tp_checks import dropout_case
 
 
-VIRTUAL = 128           # particles per unit of the full-count runs
+VIRTUAL = 128           # particles per unit of the full-count runs: the detector's supported domain (`nulltest`)
 
 
 @pytest.mark.slow
@@ -20,9 +20,11 @@ def test_particle_dominated_keeps_its_level_at_a_boundary_dropout_row():
     plus a fixed limit term: per entry, term + residue, the residue symmetric about zero (two masks swap), so E q =
     theta + w / N + u / N^2 with the shipped cross term, O(1 / N^2) term and law. theta = w / N by Richardson on
     held-out seeds, the term along a fixed random direction. Measured on held-out seeds and inputs (data seed 1, run
-    seeds from 100000): 11 of 120 at 128 per unit. At 64 the loss seed's expansion over the logits' series moved it
-    from 10 to 14 of 120 on that draw (its added backward columns change the Monte Carlo residue's law; the bases
-    stay far from saturation, fill 0.03 / 0.11), and this test's own draw read 10 of 60, beyond the bound. The bound
+    seeds from 100000): 11 of 120 at 128 per unit. Not at 64, outside the supported domain: there the loss seed's
+    expansion over the logits' series moved it from 10 to 14 of 120 on that draw and this test's own draw read 10 of
+    60, beyond the bound. The reason is `particle_t`'s O(1 / N^2) term: on 200 + 200 held-out seeds at 64 per unit
+    u / N^2 = 4.9e-5 +- 2.7e-5 against w / N = 1.7e-3, a t shift of -27 u / N^2 over D's residue-only standard error of
+    about -0.9, which halves at 128 (findings_log 2026-11-11). The bound
     is the binomial(60, ALPHA) count exceeded with probability at most 0.01 (the false-failure probability at the
     nominal level). It catches only a level several times nominal: a true level of 0.15 passes with probability 0.30."""
     from scipy.stats import binom

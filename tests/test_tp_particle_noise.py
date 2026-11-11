@@ -37,13 +37,13 @@ def test_the_particle_noise_test_fires_on_the_dropout_residue():
     """`compare(robust=16)` (16 full-count and 32 quarter-count replica seeds) on the logits' known residue (above),
     the only row read larger than the engine's order, so its family is that row (threshold t_15 at ALPHA). Measured on
     held-out draws (inputs and seeds 200-259): called in 56 of 60 (mean t -3.94, sd 1.16). The bound is the count a
-    detector of that power falls below with probability at most 0.01; one at the null's boundary (level ALPHA) reaches
-    it with probability below 1e-6. A called row keeps its "TP LARGER" verdict after the prefix."""
+    detector of that power falls below with probability at most 0.01; one at the null's boundary reaches it with
+    probability below 1e-6 at the level measured at this count, 14 of 120 (64 per unit is outside the level's supported
+    domain, `nulltest`: anti-conservative, not ALPHA). A called row keeps its "TP LARGER" verdict after the prefix."""
     from scipy.stats import binom
-    from tensor_engine.tp.nulltest import ALPHA
-    draws, power = 16, 56 / 60
+    draws, power, level = 16, 56 / 60, 14 / 120
     bound = int(binom.ppf(0.01, draws, power))
-    assert binom.sf(bound - 1, draws, ALPHA) < 1e-6, bound
+    assert binom.sf(bound - 1, draws, level) < 1e-6, bound
     calls = 0
     for seed in range(draws):
         rows = _dropout_compare(16, seed)

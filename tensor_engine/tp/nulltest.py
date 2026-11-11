@@ -29,9 +29,11 @@ For a run of N tests the threshold is that of the epoch holding them, between sq
 GROWTH times N, 5.9 to 6.6 at N = 1e6.
 
 A second test reads whole rows (`compare`'s ``robust``): is a mismatch's leading term the limit's, or particle error
-(`particle_t`)? Its level rests on Student's law for the seed means (measured at a boundary dropout row: 6 of 120 at
-nominal 0.05, findings_log 2026-11-04); a family of several mismatches takes Bonferroni's ALPHA / m, a level
-measured only at one row.
+(`particle_t`)? Its level rests on Student's law for the seed means and on a negligible O(1 / N^2) term, which two
+particle counts cannot identify; its t shift falls like 1 / N, so the supported domain is a particle count where the
+level is measured: at a boundary dropout row 11 of 120 calls at nominal 0.05 at 128 per unit, anti-conservative at 64
+(14 of 120; findings_log 2026-11-11). A family of several mismatches takes Bonferroni's ALPHA / m, a level measured only
+at one row.
 """
 from __future__ import annotations
 
@@ -58,7 +60,9 @@ def particle_t(full: list[float], fewer: list[float], lam: float) -> float:
     squares) over independent seeds at N and N / ``lam`` particles, the two sides' counts free (-infinity for a
     negative D the seeds agree on exactly). With E q(N) = theta + w / N + u / N^2 + ... (theta the limit's mean square,
     0 for a residue), E D = (lam - 1)(theta - w / N) + (lam + 1 - 2 lam^2) u / N^2: the null, a resolved term, is
-    theta >= w / N (a positive u makes the test anti-conservative). The fewer-particle side carries most of D's
+    theta >= w / N (a positive u makes the test anti-conservative, its t shifted by (lam + 1 - 2 lam^2) u / N^2 over
+    D's standard error, which falls like 1 / N; u is not identifiable from the two counts: at the boundary E D is that
+    term). The fewer-particle side carries most of D's
     variance and costs about 1 / lam of a full run, so it takes more seeds (`compare.FEWER_SEEDS`)."""
     if min(len(full), len(fewer)) < 2:
         raise ValueError("the particle-noise test needs at least two seeds per particle count")
