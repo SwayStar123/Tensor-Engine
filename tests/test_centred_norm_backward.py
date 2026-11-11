@@ -131,6 +131,27 @@ def test_a_random_cotangent_attains_the_shipped_first_step_coefficient(width):
     assert abs(np.mean(measured) / np.mean(rms) - 1) > tolerance
 
 
+@pytest.mark.parametrize("width", [64, 256])
+def test_the_shipped_first_step_coefficient_removes_the_radial_share(width):
+    """At eps << ms, r (2 - r) = 1 - (eps / (ms + eps))^2 is 1 to rounding: the shipped coefficient removes 2 / n, one
+    omitting the radial share 1 / n. Per position the measurement is set against `Norm.first_step` at that position's
+    RMS (no Jensen gap across positions). Calibration: the tolerance 1 / (2 n) covers 4 empirical standard errors of
+    the 256 seeds' means; power: the radial-free coefficient misses by ~1 / n, outside it."""
+    seeds = 256
+    graph = graph_of("layer", "linear")
+    derived = derivation_of(graph)
+    ratios = []
+    for seed in range(seeds):
+        h, dx, u = measure(graph, width, seed, derived=derived)
+        measured = (dx.pow(2).mean(-1) / u.pow(2).mean(-1)).flatten()
+        shipped = torch.tensor([first_step_coefficient(graph, position) for position in h.reshape(-1, width)])
+        ratios.append((measured / shipped).mean().item())
+    tolerance, mean = 1 / (2 * width), np.mean(ratios)
+    assert 4 * np.std(ratios, ddof=1) / np.sqrt(seeds) < tolerance
+    assert abs(mean - 1) < tolerance
+    assert abs(mean * (1 - 2 / width) / (1 - 1 / width) - 1) > tolerance
+
+
 def backward_claims(kind):
     graph = graph_of(kind, "mean")
     d = derivation_of(graph)[0]
