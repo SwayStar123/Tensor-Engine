@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 10%** (34681 of 338510 lines); **claim-count share: 20%** (215 of 1063 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46331 of 338510 lines).
+- **single-source (claims the engine reads): 10%** (34681 of 338511 lines); **claim-count share: 20%** (215 of 1063 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46331 of 338511 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 24%; 24% including TP. Generated Lean is not counted in those hand-written shares: 38229 lines, of which 20223 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -70,7 +70,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 45946 | 13.6% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 101228 | 29.9% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| extra | 101229 | 29.9% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
 | research | 106918 | 31.6% | none (research) |
 | unreached | 3084 | 0.9% | none (no root uses it) |
 
@@ -95,7 +95,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | TrainedStack | 4850 | 34% | cited | 0 / 26 | - | 591 (0) |
 | AdamNet | 4799 | 0% | research | 0 / 11 | - | 107 (0) |
 | BatchLimit | 4753 | 0% | research | 0 / 16 | - | 211 (0) |
-| TransposeBounds | 4514 | 72% | rule | 2 / 7 | chronology | 158 (0) |
+| TransposeBounds | 4515 | 72% | rule | 2 / 7 | chronology | 158 (0) |
 | RatesGeneral | 4325 | 5% | extra | 1 / 7 | min_width | 131 (0) |
 | AttentionLimit | 4229 | 0% | extra | 0 / 11 | - | 205 (0) |
 | PreNormLimit | 4039 | 0% | research | 0 / 12 | - | 231 (0) |
