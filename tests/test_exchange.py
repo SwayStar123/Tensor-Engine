@@ -10,9 +10,10 @@ import torch
 from tensor_engine import Assumptions, Mono, derive_for, parameterize
 from tensor_engine import exchange, solve
 from tensor_engine.assumptions import NORM_EPS_DOMINANCE
-from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Elementwise, Grafted, Identity
+from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Elementwise, Grafted, Identity, MemoryClass, Orthogonal
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
+from tensor_engine.relative import Relative
 from tensor_engine.rescaling import Rescalings
 from tensor_engine.solve import EXCHANGE_MIDPOINT
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
@@ -49,14 +50,15 @@ def points(graph, optimizer):
     return d, [exchange.order_point(d, optimizer, Assumptions(), (), None, traded, k) for k in range(traded.orders)]
 
 
-def losses(d, rules, optimizer, shape, steps=6):
-    """The loss before each of ``steps`` steps (lr 0.1, eps 1e-3, decoupled weight decay 0.1), in float64."""
+def losses(d, rules, optimizer, shape, steps=6, scale=1.0):
+    """The loss before each of ``steps`` steps (lr 0.1 / ``scale`` on the loss times ``scale``: the same unclipped
+    dynamics on gradients ``scale`` times larger; eps 1e-3, decoupled weight decay 0.1), in float64."""
     dtype = torch.get_default_dtype()
     torch.set_default_dtype(torch.float64)
     try:
         torch.manual_seed(0)
         model = GraphModel(d.graph, d, rules, shape)
-        opt = EngineOptimizer(param_groups(model, 0.1, 1e-3, optimizer=optimizer, base_weight_decay=0.1,
+        opt = EngineOptimizer(param_groups(model, 0.1 / scale, 1e-3, optimizer=optimizer, base_weight_decay=0.1,
                                            base_betas=(0.9, 0.99)))
         out = []
         for step in range(steps):
@@ -65,7 +67,7 @@ def losses(d, rules, optimizer, shape, steps=6):
             targets = torch.randint(0, _classes(d.graph, shape), (2, 4))
             opt.zero_grad()
             loss = _mean_loss(d.graph, model(None, inputs=inputs)[0], targets, 2)
-            loss.backward()
+            (loss * scale).backward()
             opt.step()
             out.append(loss.item())
         return out
@@ -157,12 +159,13 @@ def test_the_executed_check_rejects_a_clipped_step_and_accepts_adam():
 
 
 def test_clipping_inside_a_graft_keeps_the_statement_and_trains_apart():
-    """Regression: the graft's norm part clips though the graft records no clip and the grades of a linear step, so
-    only its execution shows the exchanged points' steps differ: the statement stays, and they train apart."""
+    """The graft's norm part clips: refused by its forwarded clip premise and by its execution alike; the statement
+    stays, and the exchanged points train apart."""
     optimizer = Chain(Grafted(Clipped(Identity(), d=1), Elementwise()))
+    assert covariant(pair("contract"), optimizer) == {"U": False, "W": False}
     d, others = points(pair("contract"), optimizer)
     assert not d.exchange_certificates
-    assert d.uncertified_exchanges == {("U", "W"): "U's step is not covariant with its weight when executed"}
+    assert d.uncertified_exchanges == {("U", "W"): "U's step is not covariant with its weight by its declared grades"}
     assert [s.statement.split(":")[0] for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["U, W"]
     shape = Shape({"in": 8, "k": 4, "d": 16}, _ratios("width", 2), {})
     mid = losses(d, parameterize(d, optimizer), optimizer, shape)
@@ -178,6 +181,41 @@ def test_a_clip_beyond_the_sampled_gradients_keeps_the_statement_by_its_grades()
     assert not d.exchange_certificates
     assert d.uncertified_exchanges == {("U", "W"): "U's step is not covariant with its weight by its declared grades"}
     assert [s.statement.split(":")[0] for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["U, W"]
+
+
+def far_clip():
+    return Clipped(Identity(), d=1e8)
+
+
+FIXED = MemoryClass.FIXED
+NESTED_CLIPS = {    # a clip at 1e8 in a graft's norm part: beyond the executed check's sampled gradients
+    "graft_muon": Chain(Grafted(far_clip(), Orthogonal())),
+    "graft_adam": Chain(Grafted(far_clip(), Elementwise())),
+    "graft_of_graft": Chain(Grafted(Grafted(far_clip(), Elementwise()), Orthogonal())),
+    "graft_relative": Chain(Grafted(Relative(Clipped(Identity(memory_class=FIXED), d=1e8), normalised=False),
+                                    Elementwise(memory_class=FIXED))),
+}
+
+
+@pytest.mark.parametrize("optimizer", NESTED_CLIPS.values(), ids=NESTED_CLIPS)
+def test_a_far_clip_nested_in_a_grafts_norm_keeps_the_statement_by_its_grades(optimizer):
+    """Regression: the graft exposes its norm part's clip premise, so the symbolic check refuses a clip the executed
+    check never reaches."""
+    d = derive_for(pair("contract"), optimizer)
+    assert not d.exchange_certificates
+    assert d.uncertified_exchanges == {("U", "W"): "U's step is not covariant with its weight by its declared grades"}
+    assert [s.statement.split(":")[0] for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["U, W"]
+
+
+def test_a_far_clip_in_a_grafts_norm_trains_apart_once_it_binds():
+    """Executed: with gradients 1e7 times larger (lr 1e7 times smaller) the 1e8 clip binds and the exchanged points
+    train apart at width ratio 4, where the move s = 2 keeps float arithmetic exactly covariant; uncertified."""
+    optimizer = NESTED_CLIPS["graft_muon"]
+    d, others = points(pair("contract"), optimizer)
+    assert not d.exchange_certificates
+    shape = Shape({"in": 8, "k": 4, "d": 16}, _ratios("width", 4), {})
+    mid = losses(d, parameterize(d, optimizer), optimizer, shape, scale=1e7)
+    assert max(gap(mid, losses(o, parameterize(o, optimizer), optimizer, shape, scale=1e7)) for o in others) > 1e-3
 
 
 def test_a_rescaling_through_a_norm_rests_on_its_eps():

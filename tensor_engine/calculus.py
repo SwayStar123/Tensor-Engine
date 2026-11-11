@@ -425,7 +425,8 @@ class Transform:
     normalises_after_filter = False  # the direction is normalised after its momentum filter
     weight_relative = False # the step is a multiple of the weight's own RMS: ``entry`` is per unit of it (`Chain.lr`)
     # the premise that its clip of the step's RMS stays inactive (`update_norms.Clipped`), refused where the RMS grows
-    # (`clip_binds`); None: no clip, or the step is renormalised (`UnitRMS`, normalised `Relative`, `PostSecondMoment`)
+    # (`clip_binds`); None: no clip, or the step is renormalised (`UnitRMS`, normalised `Relative`, `PostSecondMoment`).
+    # A composite exposes each part's whose clip reaches the step's size (`Wrapper`'s inner, `Grafted`'s norm)
     clip_premise: Stated | None = None
     second_moment_normalised = False # denominator is a running root second moment
     memory_class = MemoryClass.SLOW
@@ -2520,6 +2521,10 @@ class Grafted(Transform):
     def damping(self):
         parts = tuple(q for part in (self.norm, self.direction) if part.damping is not None for q in part.damping)
         return parts or None
+
+    @property
+    def clip_premise(self):
+        return self.norm.clip_premise       # the step's Frobenius norm is the norm part's; the direction's is divided out
 
     @property
     def keeps_row_space(self):

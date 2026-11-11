@@ -690,6 +690,23 @@ def test_a_wrapper_over_a_clip_keeps_its_cap_unless_it_renormalises_the_step():
     assert Relative(Clipped(Identity()), normalised=False).clip_premise == UPDATE_CLIPPING
 
 
+def test_a_graft_exposes_its_norm_parts_clip_premise_not_its_directions():
+    """The graft's step has its norm part's Frobenius norm, so that part's clip reaches it (refused in `Chain.lr` where
+    the RMS grows); the direction part's size is divided out."""
+    from tensor_engine.calculus import Grafted, Identity
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.model_zoo.models import mlp
+    from tensor_engine.update_norms import UPDATE_CLIPPING
+    clipped_norm = Grafted(Clipped(Identity()), Elementwise())
+    assert clipped_norm.clip_premise == UPDATE_CLIPPING
+    assert Grafted(Identity(), Clipped(Elementwise())).clip_premise is None
+    d = derive_for(mlp(), ADAM)
+    r = next(r for r in d.params.values() if r.param.is_matrix)
+    grown = replace(r, grad_out=n - r.activation, grad_init=None)
+    with pytest.raises(DerivationError, match="its step RMS grows like .*, so its clip may bind"):
+        Chain(clipped_norm).lr(grown, Mono())
+
+
 def test_a_clip_on_sgd_is_refused_where_its_width_step_grows():
     """A8 along the derivation's axes: SGD's step is its gradient, so the clip binds where that grows along an axis
     (refused, naming it); where it falls the rule is SGD's. The derivation of an MLP has none growing; one is made by
