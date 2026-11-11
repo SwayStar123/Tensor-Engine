@@ -1025,7 +1025,8 @@ BOUNDED_RADIAL_SHARE = Stated(
 BOUNDED_CENTRED_SHARE = Stated(
     "bounded centred share",
     "a centred norm's output gradient u (gain times dy) keeps its share in span{1, y} below a constant c < 1 (1 the "
-    "constant over the centred entries, y the normalised output; `layer_norm_backward` annihilates both), so the input "
+    "constant over the centred entries, y the normalised output; `layer_norm_backward` annihilates the first exactly and "
+    "shrinks the second by eps / (ms + eps), negligible under `norm eps dominance`), so the input "
     "gradient is u over the centred input's RMS (exact in exponent); a consumer summing or averaging the output over the "
     "centred entries, or reading its magnitude (a loss on it), breaks this: over-estimate, stable")
 

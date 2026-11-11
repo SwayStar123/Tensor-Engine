@@ -143,7 +143,7 @@ def rms_norm_backward_lower_init_scaling : Prop :=
     (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ ξ) ^ 2 / 2
       = (N ^ ((1 : ℝ) * β + (1 : ℝ) * γ + (-1 : ℝ) * ξ)) ^ 2 / 2
 
-/-- The centred analogue of `rms_norm_backward_lower_init` (`Ops.layernormVjp`, z = centre x, R^2 = ms(z) + eps > 0, r = ms(z)/R^2, n > 0): for u with pairwise uncorrelated L^2 coordinates of second moment s^2 and a fixed x: E[ms(dx)] = (1 - (1 + r (2 - r)) / n) s^2 / R^2 exactly (centring removes E(sum u)^2 / n = s^2, the radial part r (2 - r) s^2), hence >= (1 - 2/n) s^2 / R^2. Exponent g + gain - x attained at init with constant 1 - 2/n >= 1/3 (n >= 3). A gradient with mass in span{1, z} (constant over the entries, or along the output) is annihilated: in training the term is attained only under `bounded centred share`.
+/-- The centred analogue of `rms_norm_backward_lower_init` (`Ops.layernormVjp`, z = centre x, R^2 = ms(z) + eps > 0, r = ms(z)/R^2, n > 0): for u with pairwise uncorrelated L^2 coordinates of second moment s^2 and a fixed x: E[ms(dx)] = (1 - (1 + r (2 - r)) / n) s^2 / R^2 exactly (centring removes E(sum u)^2 / n = s^2, the radial part r (2 - r) s^2), hence >= (1 - 2/n) s^2 / R^2. Exponent g + gain - x attained at init with constant 1 - 2/n >= 1/3 (n >= 3). A gradient constant over the entries is annihilated, one along the output shrunk by eps / (ms(z) + eps) (zero only at eps = 0): in training the term is attained only under `bounded centred share`.
     Used by: ATTAINS (norm backward, centred kind, at init: the term g + gain - x of `layer_norm_backward` is attained). -/
 def layer_norm_backward_lower_init_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]

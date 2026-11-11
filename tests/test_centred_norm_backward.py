@@ -1,8 +1,8 @@
 """Centred (LayerNorm) backward, executed (`GraphModel`, torch autograd) against what the engine derives for it.
 
-A centred norm annihilates an output cotangent constant over the features (and, up to eps, one along its output), so the
-rule's reading (`layer_norm_backward`) is exact in exponent only outside those directions, and its attainment is
-conditional on the stated `bounded centred share`, never a proved lower bound. Negative control: a graph that violates
+A centred norm annihilates an output cotangent constant over the features (one along its output it shrinks to the eps
+scale), so the rule's reading (`layer_norm_backward`) is exact in exponent only outside those directions, and its
+attainment is conditional on the stated `bounded centred share`, never a proved lower bound. Negative control: a graph that violates
 the premise states it and classifies the attainment as conditional. Positive control: a fresh random cotangent attains
 the shipped first-step coefficient (`Norm.first_step`, `LAYER_NORM_BACKWARD_LOWER_INIT`)."""
 from types import SimpleNamespace
@@ -94,7 +94,7 @@ def test_the_violated_premise_is_stated_and_the_attainment_is_only_conditional_o
 
 @pytest.mark.parametrize("width", WIDTHS)
 def test_rms_norm_keeps_a_constant_cotangent(width):
-    # an RMS norm annihilates only the radial direction: a constant cotangent keeps ~all of its size at every width
+    # an RMS norm shrinks only the radial direction (to the eps scale): a constant cotangent keeps ~all of its size
     assert passes_through("rms", "mean", width).min() > 1 / 2
 
 

@@ -277,9 +277,9 @@ LAYER_NORM_BACKWARD_LOWER_INIT = Claim(
                "R^2 = ms(z) + eps > 0, r = ms(z)/R^2, n > 0): for u with pairwise uncorrelated L^2 coordinates of "
                "second moment s^2 and a fixed x: E[ms(dx)] = (1 - (1 + r (2 - r)) / n) s^2 / R^2 exactly (centring "
                "removes E(sum u)^2 / n = s^2, the radial part r (2 - r) s^2), hence >= (1 - 2/n) s^2 / R^2. "
-               "Exponent g + gain - x attained at init with constant 1 - 2/n >= 1/3 (n >= 3). A gradient with mass "
-               "in span{1, z} (constant over the entries, or along the output) is annihilated: in training the term "
-               "is attained only under `bounded centred share`."),
+               "Exponent g + gain - x attained at init with constant 1 - 2/n >= 1/3 (n >= 3). A gradient constant "
+               "over the entries is annihilated, one along the output shrunk by eps / (ms(z) + eps) (zero only at "
+               "eps = 0): in training the term is attained only under `bounded centred share`."),
     terms=LAYER_NORM_BACKWARD.terms,
     lean_identity=PROBABILITY + """
   (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),
@@ -1146,7 +1146,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ("upper_only: the saturated bound (the output's own scale): attained only by a change comparable "
          'to the input (a rotation by Theta(1))'),
     # the init lower bounds need a pairwise uncorrelated cotangent, which the graph does not establish (a loss on the
-    # output's magnitude, or a centred norm's output averaged, is annihilated): attained only under the stated share
+    # output's magnitude shrinks to the eps scale, a centred norm's output averaged vanishes): attained only under the
+    # stated share
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role):
        f'conditional: {kind}_norm_backward_lower_init given bounded {share} share'
        for kind, share in (('l2', 'radial'), ('rms', 'radial'), ('layer', 'centred'))

@@ -95,7 +95,7 @@ class Norm(Primitive):
             UPDATE))),
         # the gradient times the gain over the input RMS (claims.RMS_NORM_BACKWARD / L2_NORM_BACKWARD; a centred norm's
         # LAYER_NORM_BACKWARD, over the centred RMS); exact in exponent while the gradient's share in the directions
-        # the backward annihilates (radial; centred: also constant) stays below a constant < 1 (stated)
+        # the backward removes (radial, to its eps scale; centred: also the constant, exactly) stays below c < 1 (stated)
         backward=(If(L2, claim("L2_NORM_BACKWARD", g=G, gain=GAIN, size=Var("over_size"), x=Input(0)),
                      If(CENTRED, claim("LAYER_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0)),
                         claim("RMS_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0)))),),
@@ -131,7 +131,7 @@ class Norm(Primitive):
         return grads, centered
 
     def stated(self, op, assumptions=None):
-        centred = op.attrs.get("norm_kind", "rms") == "layer"     # its backward also annihilates the constant
+        centred = op.attrs.get("norm_kind", "rms") == "layer"     # its backward also annihilates the constant exactly
         return super().stated(op, assumptions) + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ())
 
     @staticmethod
