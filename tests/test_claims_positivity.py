@@ -1008,6 +1008,69 @@ def test_two_updates_in_one_block_use_their_own_flip_sources():
                                        "res_mlp": frozenset({"constant step"})}
 
 
+def test_a_shared_shortconv_gain_draw_cannot_certify_a_normalized_residual():
+    """A sign-symmetric law does not supply Gain's missing parameter-flip rule. The branch is even in a:
+    -r a^2 h / sqrt(r^2 a^4 + eps), so its cross moment tends to -1 and the half-step residual collapses."""
+    from types import SimpleNamespace
+
+    from tensor_engine.exponents import Affine
+
+    g = Graph()
+    n, k = g.dim("n", width=1), g.dim("k", base_size=1)
+    g.init_laws["a"] = "normal"
+    h = g.stream(g.norm(g.input("x", (n, k), encoding="dense"), "N0", gain=False, eps=0),
+                 "stream", depth=Mono.of(depth=1))
+    a = g.shortconv(g.input("unit", (), encoding="dense"), k, "a")
+    a = g.expand(g.scale(a, Mono.of(width=1), "large_a"), (n, k), "broadcast_a", new=(0, 1))
+    b = g.gain(g.mul(h, a, "product"), "again", (k,), param_name="a")
+    b = g.norm(b, "Nb", gain=False, constant_gain=-1, eps=1.0)
+    y = g.residual(h, b, "res", scale=Mono(), normalized="step")
+    g.loss(g.linear(y, g.dim("out", base_size=1), "head"))
+    op = y.producer
+    init = attainment.InitStructure(g, *zero_at_init(g))
+    assert "a" not in init.flip_sources(op)
+    how, reason = attainment.gated(NORMALIZED_KEY, attains(*NORMALIZED_KEY), lambda: init.met(op))
+    assert how == "upper_only" and "orthogonal inputs" in reason
+    found = attainment.Symbolic().run(op, "forward", None, resolve_assumptions(g, Assumptions()),
+                                      rules.ParamScales(attainment.sym("sigma"), None), (True, True))
+    assert not attainment.forward_attained(op, Affine(Mono()), {}, found, attainment.attains_table(), init)
+
+    # Fixed input of unit RMS, a single N(0,1) draw shared by both uses, and its exact sign flip; no ensemble estimate.
+    draw = torch.randn(1, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    previous = 1.0
+    for width in (64, 512, 4096):
+        ctx = SimpleNamespace(size=lambda d: width if d is n else 1,
+                              factor=lambda o: width ** float(o.factor.get("width")))
+
+        def execute(weight):
+            values = {"x": torch.ones(1, 1, width, 1, dtype=torch.float64),
+                      "unit": torch.ones(1, 1, dtype=torch.float64)}
+            weights = {"a": weight, "step": torch.full((width, 1), 0.5, dtype=torch.float64)}
+            for use in g.ops:
+                w = None if use.param is None else weights[use.param.name]
+                values[use.output.name] = primitives.of(use).run(use, [values[t.name] for t in use.inputs], w, ctx)
+                if use is op:
+                    return values
+            raise AssertionError("residual was not executed")
+
+        positive, negative = execute(draw), execute(-draw)
+        assert torch.equal(positive[b.name], negative[b.name])
+        assert torch.equal(positive[y.name], negative[y.name])
+        cross = float((positive[h.name] * positive[b.name]).mean())
+        q = float((width * draw.square()).square())
+        assert cross == pytest.approx(-math.sqrt(q / (q + 1)), abs=1e-12, rel=0)
+        assert cross < -0.99
+        # Stable form of (1 - sqrt(q/(q+eps)))/2; the residual RMS is at most this / sqrt(residual eps).
+        root = math.sqrt(1 + 1 / q)
+        gap = 1 / (2 * q * root * (root + 1))
+        rms = float(positive[y.name].square().mean().sqrt())
+        roundoff = 8 * torch.finfo(torch.float64).eps
+        assert rms <= (gap + roundoff) / math.sqrt(torch_ops.NORMALIZED_EPS)
+        assert rms < previous
+        previous = rms
+    assert previous < 0.01
+
+
 def test_structural_lower_entry_needs_every_condition():
     value = attains(*NORMALIZED_KEY)
     assert value == ("lower", "normalized_residual_forward_lower")

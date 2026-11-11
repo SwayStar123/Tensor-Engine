@@ -177,7 +177,8 @@ class InitStructure:
             inside = set(block.ops)
             sources = frozenset(name for name, uses in users.items()
                                 if all(o in inside for o in uses) and name not in graph.depth_tied
-                                and self.fresh(uses[0].param) and all(map(sign_symmetric_draw, uses)))
+                                and self.fresh(uses[0].param)
+                                and all(sign_symmetric_draw(o) and not primitives.of(o).constant_param for o in uses))
             self._sources.update(dict.fromkeys(block.ops, sources))
         self._met: dict[Op, frozenset[str]] = {}
         # the ops that renormalise a nonzero quantity (not eps-dominated, `Primitive.eps_dominated`) and meet their
@@ -203,7 +204,8 @@ class InitStructure:
     def flip_sources(self, op: Op) -> frozenset[str]:
         """The per-layer random weights of op's repeated block (none outside one): randomly initialised (not zero,
         constant or pretrained), used only in the block and not shared across depth, so flipping one's sign is an exact
-        symmetry of every layer's init law and the block's parities are every layer's."""
+        symmetry of every layer's init law. Constant-param primitives are excluded even under a random init law:
+        their parity rules need not include the parameter's flip."""
         return self._sources.get(op, frozenset())
 
     def renormalised(self, t) -> bool:
