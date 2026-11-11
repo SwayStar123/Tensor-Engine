@@ -16,7 +16,7 @@ import pytest
 
 from tensor_engine import Assumptions
 from tests import propagation_cases as P
-from tests.propagation_prereg_shared import CASE_KEYS, DATA, DERIVED, OLD
+from tests.propagation_prereg_shared import CAPPED_ISSUE, CAPPED_USES, CASE_KEYS, DATA, DERIVED, OLD
 # Every leaf changed by the derived reading, grouped by the rule that explains it.
 STOP_GRADIENT = ("a stop-gradient input prevents transpose feedback, so the independent fan-in contraction changes "
                  "the use and parameter sigma from n^-1 to n^-1/2")
@@ -60,6 +60,36 @@ ROW_BLOCK_ISSUE = ("coefficients not derived: {}.fn.weight's one muon step over 
                    "L^-2, getitem_{} L^-1, getitem_{} L^-1): getitem_{} moves by its rule times L^-1 to 1: the rule where "
                    "fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band "
                    "(not derived)")
+SHARES_TOO_COMPLEX = {
+    "deepseek_v41": ("built gradients stop at fixed-size tensors (the TP limit, `solve._backward_sweep`), so the routed "
+                     "experts' joint built share reaches min(1, (n/g)^1/2), where the built-part evaluations of these "
+                     "uses exceed `exponents.MAX_MONOMIALS`: each is read as the whole change built (the operator-norm "
+                     "bound) from then on, the expert inputs' init gaining granularity^-1/2 (LINEAR_INIT_FORWARD); the "
+                     "other shares keep their fixed point (the indexers' None)"),
+    "deepseek_v4": ("the routed experts' joint built share is min(1, (n/g)^1/2) (built gradients stop at fixed-size "
+                    "tensors, `solve._backward_sweep`). Its stream sweep outgrew the scale cap: read unsettled, so per "
+                    "axis, until the cap was refused as such (task 102 item 3); the per-axis product g^-1/2 under-reads "
+                    "the joint share (n = g: g^-1/2, not 1), so the expert inputs' n^-1/2 init it gave was unsafe where "
+                    "n and g grow together. These uses are now read as the whole change built (the operator-norm "
+                    "bound), the sound reading, the expert inputs' init gaining granularity^-1/2 (LINEAR_INIT_FORWARD); "
+                    "the indexers keep their None share"),
+}
+
+
+class _Capped:
+    """Equal to the `CAPPED_ISSUE` pinning ``use``."""
+    __hash__ = None
+
+    def __init__(self, use):
+        self.use = use
+
+    def __eq__(self, issue):
+        return isinstance(issue, str) and (match := CAPPED_ISSUE.fullmatch(issue)) is not None and match[1] == self.use
+
+    def __repr__(self):
+        return f"_Capped({self.use!r})"
+
+
 ROUTER_FAN_OUT = "routed_linear expands the router fan_out from experts to experts*granularity"
 ROUTER_GRAD = ("the router backward contraction averages the granularity routes, adding granularity^-1 to its "
                "L^-1 experts^-1/2 gradient")
@@ -123,6 +153,7 @@ def _deepseek_changes(version, optimizer):
         hcs = [f"{stage}.0.{layer}.hc" for stage in ("dec", "enc") for layer in ("attn", "moe")]
         experts = [f"{stage}.0.moe.body" for stage in ("enc", "dec")]       # graph order: the issues' order
         collapses = ["collapse.fn.weight", "enc_collapse.fn.weight"]
+    capped = SHARES_TOO_COMPLEX[version] if optimizer == "adam" else None
     _record(changes, ("params",), indexers, ["n^-1", "n^-1"], ["n^(-1/2)", "n^-1"], INDEXER)
     for name in indexers:
         changes[("uses", name, "sigma")] = ("n^-1", "n^(-1/2)", INDEXER)
@@ -140,6 +171,8 @@ def _deepseek_changes(version, optimizer):
             for name in params[:2]:
                 changes[("params", name)] = (narrow_old, ["granularity^(-1/4) n^(-1/2)", "granularity^(-1/2) n^(-1/2)"],
                                              NARROW_INPUT)
+        if capped:
+            _record(changes, ("params",), params[:2], narrow_old, ["granularity^(-1/2) n^(-1/2)", "n^-1"], capped)
         down_old = [prefix + "n^(-1/2)", prefix + ("n^-1" if optimizer == "adam" else "n^(-1/2)")]
         down_new = [prefix + "granularity^(1/2) n^(-1/2)",
                     ("min(L^-1 granularity^(1/2) n^(-1/2), L^-1 granularity n^-1)" if optimizer == "adam"
@@ -148,14 +181,17 @@ def _deepseek_changes(version, optimizer):
         names = [f"{body}.w_gate", f"{body}.w_up"]
         _expert_use_leaves(changes, names, optimizer)
         for name in names:
-            changes[("uses", name, "sigma")] = (None, "n^(-1/2)" if optimizer == "adam" else "granularity^(-1/4) n^(-1/2)",
-                                                NARROW_INPUT)
+            changes[("uses", name, "sigma")] = ((None, "granularity^(-1/2) n^(-1/2)", capped) if capped else
+                                                (None, "n^(-1/2)" if optimizer == "adam" else
+                                                 "granularity^(-1/4) n^(-1/2)", NARROW_INPUT))
             changes[("uses", name, "input")] = (None, f"{body.rsplit('.', 1)[0]}.norm.weight",
                                                    EXPERT_USE_REASONS["input"])
     _router_changes(changes, ("sqrt_softplus", "sqrt_softplus_1"), [f"{body}.router.weight" for body in experts],
                     optimizer)
     for name in collapses:
         changes[("uses", name, "grad")] = ("1", "L^-1", COLLAPSE)
+    if capped:
+        changes[("issues",)] = ([], [_Capped(use) for use in CAPPED_USES[version]], capped)
     if optimizer == "muon":     # the mixers in graph order, with their slices' first getitem
         mixers = (zip(("csa", "moe1", "hca", "moe2"), (2, 27, 32, 53)) if version == "deepseek_v4"
                   else zip(("enc.0.attn", "enc.0.moe", "dec.0.attn", "dec.0.moe"), (2, 27, 34, 57)))
@@ -311,8 +347,9 @@ POSTHOC_CHANGED = {
     "moe_granularity/adam": {"W_gate", "W_up", "embed", "ln"},
     "moe_granularity/sgd": {"W_gate", "W_up"},
     "moe_granularity/muon": {"W_gate", "W_up", "W_router"},
-    # The share of W's detached use is 0 (built through the opposite orientation): nothing changes.
-    **{f"tied_roundtrip/{optimizer}": set() for optimizer in ("adam", "sgd", "muon")},
+    # R reads a = W^T c, c fixed-size: R's gradient reaches c only through finitely many sums, so a's change carries no
+    # coordinate of R^T g (`solve._backward_sweep`'s cut) and R takes the CLT init 1 (a is n^-1/2), the TP limit's order
+    **{f"tied_roundtrip/{optimizer}": {"R"} for optimizer in ("adam", "sgd", "muon")},
 }
 
 

@@ -74,22 +74,22 @@ theorem delta_act_present (op : OpInfo) (hk : op.kind = "act") (x : Exp)
 
 /-- The generated delta of a norm whose output scale is `g` (`hno`): the relative change if it is below the saturated
     bound `g`, else the bound, for a present input change relative to the exact input scale `xe`; then the gain's own step. -/
-theorem delta_norm_run (op : OpInfo) (hk : op.kind = "norm") (p : Option ParamScales) (g : Exp)
+theorem delta_norm_run (op : OpInfo) (hk : op.kind = "norm") (hzg : op.zeroGain = false) (p : Option ParamScales) (g : Exp)
     (hno : normOutput op p = pure g) (x : Exp) (xr : List Exp) (dx : Option Exp) (dr : List (Option Exp))
     (ctx : Ctx) (xe : Exp) (hxe : ctx.exact = some xe) :
     delta op (x :: xr) (dx :: dr) p ctx = pure (keep
       [dx.map (fun d => if ((g.add d).sub xe).le g then (g.add d).sub xe else g), p.bind (·.mu)]) := by
-  simp [delta, hk, hxe, Env.atExact, nth, need, hno]
+  simp [delta, hk, hzg, hxe, Env.atExact, nth, need, hno]
   cases dx <;> cases p <;> simp [oneTerm, keep] <;> (try split_ifs) <;> rfl
 
 /-- `delta_norm_run` for an RMS norm with a gain and a present input change. -/
-theorem delta_norm_rms (op : OpInfo) (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") (x : Exp) (xr : List Exp)
+theorem delta_norm_rms (op : OpInfo) (hk : op.kind = "norm") (hzg : op.zeroGain = false) (hl : op.normKind ≠ "l2") (x : Exp) (xr : List Exp)
     (d : Exp) (dr : List (Option Exp)) (σ : Exp) (mu gr : Option Exp) (ctx : Ctx) (xe : Exp)
     (hxe : ctx.exact = some xe) :
     delta op (x :: xr) (some d :: dr) (some ⟨some σ, mu, gr⟩) ctx = pure
       ((if ((((Exp.one.add σ).add Exp.one).add d).sub xe).le ((Exp.one.add σ).add Exp.one) = true
         then (((Exp.one.add σ).add Exp.one).add d).sub xe else (Exp.one.add σ).add Exp.one) :: mu.toList) := by
-  rw [delta_norm_run op hk _ _ (normOutput_rms op hl σ mu gr) x xr (some d) dr ctx xe hxe]
+  rw [delta_norm_run op hk hzg _ _ (normOutput_rms op hl σ mu gr) x xr (some d) dr ctx xe hxe]
   cases mu <;> rfl
 
 /-- The linear op's change terms (`Gen.linearDelta`): the step's action (mu + gain + factor + x), the init part's action

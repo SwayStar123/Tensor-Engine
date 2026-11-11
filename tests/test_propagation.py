@@ -10,9 +10,11 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, SGD, Assumptions, Mono, Propagation, derive_for, rules, solve
+from experiments.tp_engine_check import base_lr
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, limit_reference, rules, solve
 from tensor_engine.assumptions import Checked, Verdict
-from tensor_engine.exponents import ONE
+from tensor_engine.errors import ScaleTooComplex
+from tensor_engine.exponents import ONE, mono_max, mono_min
 from tensor_engine import provenance
 from tensor_engine.provenance import (built_parts, contractions, damp_propagation, derive_propagation,
                                       extrapolate_propagation)
@@ -103,7 +105,45 @@ def test_a_share_that_does_not_settle_inside_the_cone_is_read_on_each_axis(monke
     assert [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of W_side:")] == [
         Verdict(Checked.KEPT, tuple(op.param.name for op in g.ops if op.output.name == "W_side"),
                 "built share of W_side: its evaluation does not settle inside the cone; the per-axis share n^(-1/2) is "
-                "kept")]
+                "kept, neither joint optimality nor joint stability is checked")]
+
+
+def test_a_capped_share_in_an_unsettled_evaluation_is_not_read_per_axis(monkeypatch):
+    """W_side's built evaluation outgrew the scale cap in an evaluation that did not settle: it is read at the bound and
+    recorded capped (`solve._derived_propagation` pins it), never given a per-axis share (n^-1/2 on each axis here)."""
+    _, d = audited(W * F(-3, 2))
+    real = provenance.built_parts
+
+    def capped(derivation):
+        found = real(derivation)
+        if isinstance(derivation, provenance._Along):
+            return found
+        return [replace(p, built=p.change, settled=False, capped="a reduced scale of 33 monomials (more than 32)")
+                if p.use == "W_side" else p for p in found]
+
+    monkeypatch.setattr(provenance, "built_parts", capped)
+    assert derive_propagation(d) == Propagation()
+    assert d.capped_shares == {"W_side": "a reduced scale of 33 monomials (more than 32)"}
+    assert not [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of W_side:")]
+
+
+def test_a_capped_share_is_the_bound_without_negating_its_change(monkeypatch):
+    """A capped use's share is the bound (ONE) as is: its change max(min(a^-1,b^-1), ..., min(g^-1,h^-1)) has 8
+    monomials, its negation 64 (over the scale cap), so subtracting it would raise and lose W_side's exact share."""
+    inverse = [Mono.of(**{axis: -1}) for axis in "abcdefgh"]
+    change = mono_max(mono_min(inverse[i:i + 2]) for i in range(0, 8, 2))
+    with pytest.raises(ScaleTooComplex):
+        -change
+    _, d = audited(W * F(-3, 2))
+    real = provenance.built_parts
+
+    def capped(derivation):
+        return [replace(p, change=change, built=change, capped="cap") if p.use == "W_main" else p
+                for p in real(derivation)]
+
+    monkeypatch.setattr(provenance, "built_parts", capped)
+    assert derive_propagation(d) == Propagation((("W_side", W * F(-1, 2)),))
+    assert d.capped_shares == {"W_main": "cap"}
 
 
 def test_the_derived_share_changes_the_audited_change_only_for_the_weak_consumer():
@@ -128,6 +168,73 @@ def test_a_stop_gradient_input_has_nothing_built_through_the_weight():
     # the init the CLT reading allows: sigma + fi/2 <= 0 (n^-1/2) instead of the coherent sigma + fi <= 0 (n^-1)
     assert (r.sigma, r0.sigma) == (W * F(-1, 2), W * -1)
     assert d.issues == []
+
+
+def test_a_use_whose_evaluation_outgrows_the_scale_cap_alone_is_read_at_the_bound(monkeypatch):
+    """W_main's built evaluation (its seeded backward) is forced over the scale cap: W_main alone is read as the whole
+    change built, named in an issue, and W_side keeps its exact share (None: the CLT init n^-1/2), not the bound's
+    n^-1. Pinning one share at its upper bound is conservative for that use only (the coherent gain is monotone in it);
+    the other shares are read off the derivation it gives, at the fixed point."""
+    real = solve._backward
+
+    def capped(graph, fwd, scales, ctx, seeds=None, symmetry=None):
+        if seeds and any(t.name == "h1" for t in seeds):
+            raise ScaleTooComplex("a reduced scale of 33 monomials (more than 32)")
+        return real(graph, fwd, scales, ctx, seeds, symmetry)
+
+    monkeypatch.setattr(solve, "_backward", capped)
+    d = derive_for(M.two_heads(detach=True), ADAM)
+    assert d.assumptions.propagation == Propagation((("W_side", None),))
+    assert (d.params["W_side"].sigma, d.params["W_main"].sigma) == (W * F(-1, 2), W * -1)
+    assert d.issues == [f"{solve.UNSETTLED_SHARES}read by W_main are not derived (a reduced scale of 33 monomials "
+                        "(more than 32)): read as the whole change built (the operator-norm bound)"]
+
+
+def fixed_bottleneck() -> Graph:
+    """h0 -> A -> z (a fixed-size code) -> B (frozen) -> h -> W: every change of h comes through z."""
+    g = Graph()
+    d_in, n, code, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("code"), g.dim("out")
+    h0 = g.act(g.linear(g.input("x", d_in), n, "V"), "relu", name="h0")
+    h = g.act(g.linear(g.linear(h0, code, "A"), n, "B"), "relu", name="h")
+    g.freeze("B")
+    g.loss(g.linear(h, d_out, "W"))
+    return g
+
+
+@pytest.mark.parametrize("opt", [SGD, ADAM], ids=lambda o: o.name)
+def test_a_gradient_through_a_fixed_size_tensor_builds_nothing_through_the_weight(opt):
+    """W^T g reaches A only as z's gradient, finitely many sums over the width: in the limit a deterministic scalar, so
+    h's change (B's frozen columns times dz) carries no coordinate of W^T g and W acts on it as a CLT sum
+    (`solve._backward_sweep`'s cut). The engine's change of W's output at the CLT init n^-1/2 is the TP limit's; read
+    as built (no cut), the init is n^-1 and that change disagrees with the limit."""
+    d = derive_for(fixed_bottleneck(), opt)
+    assert parts(d)["W"].share is None and parts(d)["W"].change is not None
+    assert d.params["W"].sigma == W * F(-1, 2)
+    assert _limit_rows(d, opt) == [("agree", F(-1, 2), F(-1, 2)), ("agree", F(0), F(0))]
+    built = derive_for(fixed_bottleneck(), opt, Assumptions(propagation=Propagation()))
+    assert built.params["W"].sigma == W * -1
+    assert _limit_rows(built, opt) == [("agree", F(-1), F(-1)), ("real", F(0), F(-1, 2))]
+
+
+def _limit_rows(d, opt):
+    """(kind, engine, TP limit) of W's output scale and change, by `limit_reference`."""
+    result = limit_reference(d, {"in": 8, "hidden": 16, "code": 8, "out": 8, "ctx": 4}, lr=base_lr(d.graph, opt),
+                             steps=1, robust=0, virtual=32, sample=128)
+    return [(r.kind, r.engine, r.tp) for r in result.rows if r.name == "W" and r.quantity in ("forward", "delta")]
+
+
+@pytest.mark.parametrize("opt", [SGD, ADAM], ids=lambda o: o.name)
+def test_a_reader_of_a_transpose_onto_a_fixed_size_code_takes_the_clt_init(opt):
+    """R reads a = W^T c, c fixed-size: R's gradient reaches c only through finitely many sums, so a's change carries no
+    coordinate of R^T g (the cut) and R takes the CLT init 1 (a is n^-1/2). Every row of the limit agrees over two steps;
+    without the cut (init n^-1/2) V1's step-1 gradient is n^-1/2 against the limit's 1."""
+    d = derive_for(M.tied_roundtrip(), opt)
+    result = limit_reference(d, {"in": 8, "hidden": 16, "code": 8, "ctx": 4}, lr=base_lr(d.graph, opt), steps=2,
+                             robust=0, virtual=32, sample=128)
+    assert [r for r in result.rows if r.kind == "real"] == []
+    (row,) = [r for r in result.rows if (r.quantity, r.name, r.step) == ("forward", "R", 0)]
+    assert (row.kind, row.engine, row.tp) == ("agree", F(0), F(0))
+    assert d.params["R"].sigma == ONE
 
 
 def test_a_given_propagation_is_used_as_is():
@@ -166,6 +273,7 @@ class _Solved:
     issues: list = field(default_factory=list)
     settled: bool = True
     final: bool = False
+    capped_shares: dict = field(default_factory=dict)
 
 
 def _step(maps):
@@ -192,6 +300,60 @@ def test_an_oscillating_fixed_point_is_found_by_halving_the_step(monkeypatch):
     assert result.assumptions.propagation == Propagation((("u", W * F(-1, 4)),))
     assert result.issues == []
     assert calls[0] == Propagation() and len(calls) <= 5
+
+
+def test_a_share_whose_evaluation_outgrows_the_cap_is_pinned_at_the_bound_for_good(monkeypatch):
+    """u's share n^-1/2 implies n^-1/4, whose evaluation of u outgrows the scale cap; read at the bound (0), u implies
+    n^-1/2 again: a cycle. u stays at the bound once capped, so v's exact None share is the fixed point, and u's pin is
+    an issue (the shape of DeepSeek-V4.1 / Adam's experts and indexers)."""
+    half, quarter = W * F(-1, 2), W * F(-1, 4)
+
+    def implied(d):
+        u = d.assumptions.propagation.share("u")
+        if u == quarter:
+            d.capped_shares = {"u": "a reduced scale of 33 monomials (more than 32)"}
+            return Propagation((("v", None),))
+        return Propagation((("u", quarter if u == half else half), ("v", None)))
+    monkeypatch.setattr(solve, "derive_propagation", implied)
+    step, calls = _step(None)
+    evaluated = []
+
+    def kept(a):
+        evaluated.append(step(a))
+        return evaluated[-1]
+    result = solve._derived_propagation(Assumptions(), kept)
+    assert all(d.issues == [] for d in evaluated)       # the evaluations kept (`evaluations`) carry no pin into a retry
+    assert result.assumptions.propagation == Propagation((("v", None),))
+    # the pin taken at the transient quarter share stays advertised, though the fixed point's evaluation does not cap u
+    assert evaluated[-1].capped_shares == {}
+    assert result.capped_shares == {"u": "a reduced scale of 33 monomials (more than 32)"}
+    assert result.issues == [f"{solve.UNSETTLED_SHARES}read by u are not derived (a reduced scale of 33 monomials (more "
+                             "than 32)): read as the whole change built (the operator-norm bound)"]
+    assert calls == [Propagation(), Propagation((("u", half), ("v", None))), Propagation((("u", quarter), ("v", None))),
+                     Propagation((("v", None),))]
+
+
+def test_a_pin_taken_at_the_extrapolated_limit_restarts_plain_steps(monkeypatch):
+    """u's plain steps oscillate (0 <-> n^-1/2), its damped ones approach n^-1/8 geometrically and are extrapolated
+    there; that evaluation caps w, and the pinned map sends u to n^-1/3. The pin is a new map: the next step is plain
+    (to what the last damped iterate implied), not damped or extrapolated off the old map's trail."""
+    eighth, pins = W * F(-1, 8), []
+
+    def implied(d):
+        u = d.assumptions.propagation.share("u")
+        if pins or u == eighth:
+            pins.append(u)
+            d.capped_shares = {"w": "a reduced scale of 33 monomials (more than 32)"}
+            return Propagation((("u", W * F(-1, 3)),))
+        if u == ONE:
+            return Propagation((("u", W * F(-1, 2)),))
+        return Propagation() if u == W * F(-1, 2) else Propagation((("u", eighth + (u - eighth) * F(1, 2)),))
+    monkeypatch.setattr(solve, "derive_propagation", implied)
+    step, calls = _step(None)
+    result = solve._derived_propagation(Assumptions(), step)
+    assert result.assumptions.propagation == Propagation((("u", W * F(-1, 3)),))
+    assert calls[calls.index(Propagation((("u", eighth),))) + 1:] == [Propagation((("u", W * F(-41, 256)),)),
+                                                                       Propagation((("u", W * F(-1, 3)),))]
 
 
 def test_shares_that_never_settle_are_read_as_the_whole_change_built(monkeypatch):
