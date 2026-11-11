@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 from tensor_engine.validate import t_isf, t_ppf
 
 from .coord import (DECAY, POWER, SLOPE_TOLERANCE, TOLERANCE, certified_threshold, cone_generators, cross_section,
-                    exact_hotelling, n_row_tests, on_gpu, polar_support, recorded_polar, rows_pilot_seeds, slope_check,
+                    exact_hotelling, lack_of_fit_fails, n_row_tests, on_gpu, polar_support, recorded_polar, rows_pilot_seeds, slope_check,
                     test_level, two_cone_distance)
 
 CAP = 1 << 24    # `seed_count`'s search cap (a guard against a search running away): a larger count is none
@@ -290,7 +290,9 @@ def decay_bound(fit, gamma):
         if inside <= 0 or min(gaps) > 0:
             unpowered = bool(inside <= 0)
             return ({"gaps": None if unpowered else gaps, "functionals": functionals, "unpowered": unpowered,
-                     "estimate": None if unpowered else min(gaps) ** 2}, None, None)
+                     "estimate": None if unpowered else min(gaps) ** 2,
+                     "unpowered_reason": _unpowered_reason("K candidate gaps", deltas[0]) if unpowered else None},
+                    None, None)
         return None, f"its decayed row is undetectable along the candidates (gaps {_listed(deltas[0])} per seed)", None
     share = mix_share(sides, gamma)
 
@@ -305,9 +307,18 @@ def decay_bound(fit, gamma):
                 smallest(resolves, n, CAP) if resolvable else None)
     lowers = [gap_bounds(side, n, share) for side in deltas]
     gaps, functionals = chosen(sides, lowers)
-    unpowered = bool(min(lowers[1][:len(sides[0])]) >= 0)    # every K candidate's upper bound ≤ 0
+    uppers = [-x for x in lowers[1][:len(sides[0])]]
+    unpowered = bool(max(uppers) <= 0)    # every K candidate's upper bound ≤ 0
     return ({"gaps": None if unpowered else gaps, "functionals": functionals, "unpowered": unpowered,
-             "estimate": None if unpowered else min(chosen(sides, deltas)[0]) ** 2}, None, None)
+             "estimate": None if unpowered else min(chosen(sides, deltas)[0]) ** 2,
+             "unpowered_reason": _unpowered_reason(f"K candidate gaps' upper bounds at the (1 − {gamma:.3g}) end",
+                                                   uppers) if unpowered else None}, None, None)
+
+
+def _unpowered_reason(what, values):
+    """Why a mix sets no decay power: ``values`` (per seed) are all ≤ 0."""
+    return (f"its decayed mean lies in its null set K widened by the candidates' polar shifts ({what} "
+            f"{_listed(values)} per seed, all ≤ 0): the registered n^-{DECAY} decay is not powered; its tests still run")
 
 
 def mix_share(sides, gamma):
@@ -408,7 +419,7 @@ def bounded_effects(rows, confidence=CONFIDENCE, conformance=False):
     fits = [(row, fit) for row in rows for fit in row["low_side"]]
     effects = [{"arm": row["arm"], "quantity": row["quantity"], "tensor": row["tensor"], "law": fit["law"],
                 "a": fit["a"], "spread": fit["se"] * math.sqrt(fit["df"] + 1), "fit": fit,
-                "fails_in_pilot": not row["slope_holds"] or fit["D2_rejects"] or fit["D2_undetermined"]}
+                "fails_in_pilot": not row["slope_holds"] or lack_of_fit_fails(fit)}
                for row, fit in fits]
     reasons += [(f"{e['arm']} {e['quantity']} {e['tensor']}: a = {e['a']:.4g}, spread {e['spread']:.4g}", None)
                 for e in effects if not (e["a"] > 0 and 0 < e["spread"] < math.inf and e["a"] < math.inf)]
@@ -424,6 +435,7 @@ def bounded_effects(rows, confidence=CONFIDENCE, conformance=False):
             continue
         decay = e["bound"]["decay"]
         e["decay_unpowered"], e["decay_distance"] = decay["unpowered"], decay["estimate"]
+        e["decay_unpowered_reason"] = decay.get("unpowered_reason")
         e["recorded"] = record(e["fit"], decay["functionals"]) if "functionals" in decay else {}
         if e["recorded"] and not recorded_polar({**e["fit"], **e["recorded"]}):
             reasons.append((f"{e['arm']} {e['quantity']} {e['tensor']}: its recorded functionals fail the gate's "
@@ -655,7 +667,7 @@ def main():
         print(f"  {e['arm']:6s} {e['quantity']:7s} {e['tensor']:24s} a = {e['a']:.4g}, spread {e['spread']:.2g} "
               f"(a/spread {e['a'] / e['spread']:.2f}, bounded {b['theta']:.2f}): power {e['power']:.3f}, against "
               f"n^-{DECAY} "
-              + ("not powered (its decayed region lies in the null set)" if e["decay_unpowered"]
+              + (f"NOT POWERED ({e['decay_unpowered_reason']})" if e["decay_unpowered"]
                  else f"{e['decay_power']:.3f} (directional gaps {', '.join(f'{g:.3g}' for g in b['gaps'])} per "
                       "seed, bounded)" if "gaps" in b
                  else f"{e['decay_power']:.3f} (λ {e['decay_distance']:.3g} per seed, bounded {b['lambda']:.3g})")

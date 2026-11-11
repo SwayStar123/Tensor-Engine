@@ -608,7 +608,7 @@ def _coord_result(arch="llama", arms=("sp", "mup", "engine")):
     return {"arch": arch, "widths": widths, "steps": 10, "criteria": rows, "issues": {},
             "gated": {arm: ["blocks.stream", "out.weight"] for arm in ("sp", "mup", "engine")},
             "conformance_failures": [], "conformance_underpowered": [], "kind": "gate", "device": "cuda",
-            "checks_passed": True, "passed": True, "seeds": [1, 2]}
+            "checks_passed": True, "passed": True, "seeds": [1, 2], "decay_unpowered": []}
 
 
 def _write_coord(root, arch, result, count=2, widths=None):
@@ -672,6 +672,20 @@ def test_gate_1a1_names_each_undetermined_row_with_its_cause(tmp_path):
     _write_coord(tmp_path, "llama", {**result, "passed": False})
     row = result["criteria"][0]
     assert f"llama {row['arm']} {row['quantity']} {row['tensor']} (a cause)" in _gate_line(tmp_path)
+
+
+def test_gate_1a1_lists_each_fit_without_decay_power_with_its_reason(tmp_path):
+    """The loss of decay power is never silent: every fit the count sets none for is named with its reason, and a
+    result without that list fails."""
+    _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
+    item = {"arm": "engine", "quantity": "delta", "tensor": "out.weight", "law": "RMS^2 path mix", "reason": "a cause"}
+    _write_coord(tmp_path, "llama", {**_coord_result(), "decay_unpowered": [item]})
+    assert _gate_status("1a", tmp_path, "1a.1") == "PASS"
+    assert "decay unpowered: llama engine delta out.weight RMS^2 path mix (a cause)" in _gate_line(tmp_path)
+    result = _coord_result()
+    del result["decay_unpowered"]
+    _write_coord(tmp_path, "llama", result)
+    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
 
 
 def test_gate_1a1_does_not_let_a_supported_count_stand_in_for_the_gate_run(tmp_path):
