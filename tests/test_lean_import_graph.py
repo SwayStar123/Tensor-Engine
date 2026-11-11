@@ -11,10 +11,10 @@ from tools.lean_import_graph import import_graph, rebuild_lines, reverse_depende
 FORMAL = Path(__file__).parents[1] / "formal"
 # Rebuild sizes in source lines (the module and its transitive importers: what Lake re-elaborates; splitting a file
 # adds modules, not lines), measured on master 2026-11-11 and rounded up to the next thousand: 29215 (Rules.Model),
-# 31743 (Rules.Forward), 32514 (Rules.Delta), 2399 (Rules.Backward), 43787 (Ops.Norm); a generated claim file's at
-# most 22164 (Generated.Norm).
+# 31743 (Rules.Forward), 32514 (Rules.Delta), 2399 (Rules.Backward), 43787 (Ops.Norm; 44360 once the SignFlip claims
+# about its executed norms import it, task 122); a generated claim file's at most 22164 (Generated.Norm).
 BUDGETS = {"TensorEngine.Rules.Model": 30000, "TensorEngine.Rules.Forward": 32000, "TensorEngine.Rules.Delta": 33000,
-           "TensorEngine.Rules.Backward": 3000, "TensorEngine.Ops.Norm": 44000}
+           "TensorEngine.Rules.Backward": 3000, "TensorEngine.Ops.Norm": 45000}
 GENERATED_BUDGET = 23000
 
 
