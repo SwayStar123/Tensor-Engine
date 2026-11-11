@@ -212,10 +212,12 @@ class Linear(Primitive):
         return {RANDOM_BACKWARD_INDEPENDENCE: (chronology.ordered, TRANSPOSE_PROGRAM_BRIDGE)}
 
     def matrix_use(self, op):
-        """W x or W^T x per vector (a lookup: a one-hot column; a convolution: its unfolded patches); a value-changing
-        view or a renormalised column ball reads the values otherwise."""
-        p = op.param
-        if op.value_mapped or p.ball is not None:
+        """W x or W^T x per vector (a lookup: a one-hot column; a convolution: its unfolded patches). A parameter view
+        other than the whole stored tensor (a selection, a value-changing map) or a renormalised column ball reads
+        another matrix: uncounted. A use without a view reads the stored tensor, the declared shape once every view
+        is whole."""
+        p, mapped = op.param, op.attrs.get("parameter_map")
+        if mapped is not None and not mapped.whole or p.ball is not None:
             return None
         return chronology.MatrixUse(bool(op.attrs.get("transpose")), p.fan_out, p.fan_in, op.attrs.get("uses", ONE),
                                     op.attrs.get("positions", ONE))

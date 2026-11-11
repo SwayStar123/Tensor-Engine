@@ -2578,10 +2578,13 @@ def test_dense_input_default_is_gaussian_and_can_be_stated_explicitly():
     assert any(s.name == "input law override" for s in specified.stated)
 
 
-def _chain(cut=False):
-    """x -> W_in -> tanh -> (``cut``: stop_gradient) -> W_out."""
+def _chain(cut=False, detached=False):
+    """x -> W_in (``detached``: a detached parameter use) -> tanh -> (``cut``: stop_gradient) -> W_out."""
     g = Graph()
-    h = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W_in"), "tanh", "h")
+    pre = g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W_in")
+    if detached:
+        pre.producer.attrs["parameter_detached"] = True
+    h = g.act(pre, "tanh", "h")
     g.loss(g.linear(g.stop_gradient(h, "cut") if cut else h, g.dim("out"), "W_out"))
     return g
 
@@ -2623,6 +2626,8 @@ ATTENTION_READS = ("attended", "probs", "W_v", "scores", "W_q", "W_k")
 GAUSSIAN_READS = {
     "linear": (_chain, (), {"in": 8, "hidden": 16, "out": 4}, 1, {"h": True}),
     "linear_detached": (lambda: _chain(cut=True), (), {"in": 8, "hidden": 16, "out": 4}, 1, {"cut": False}),
+    "linear_parameter_detached": (lambda: _chain(detached=True), (), {"in": 8, "hidden": 16, "out": 4}, 1,
+                                  {"h": False}),
     "attention": (_attention_graph, (), ATTENTION_BASE, 4, {**dict.fromkeys(ATTENTION_READS, True), "x": False}),
     "attention_frozen": (_attention_graph, ("W_q", "W_k", "W_v"), ATTENTION_BASE, 4,
                          dict.fromkeys((*ATTENTION_READS, "x"), False)),

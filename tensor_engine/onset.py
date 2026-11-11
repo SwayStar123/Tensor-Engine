@@ -151,7 +151,7 @@ def gradient_tracked(graph: Graph) -> dict[str, bool]:
     def tracked(op, flags):
         cuts, param_zero = of(op).backward_zero(op, [False] * len(op.inputs), False if op.param else None)
         return (any(flags[t.name] and not cut for t, cut in zip(op.inputs, cuts))
-                or (op.param is not None and op.param.trainable and param_zero is False))
+                or gets_gradient(op, param_zero) and op.param.trainable)
     return forward_sweep(graph, tracked, lambda name: False,
                          lambda x, previous, start, ops: x or any(previous[r.output.name] for r in ops))
 

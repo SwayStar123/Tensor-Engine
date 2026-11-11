@@ -3,15 +3,20 @@ certifies, hypothesis by hypothesis, and at which uses the init reading of `rand
 discharged (read per vector, no growing copy sum after it). Each graph that passes has a twin just outside one
 hypothesis that keeps the statement. Executed checks run the shipped ops (float64 `torch_ops`, `GraphModel`, torch
 autograd): a certified program's backward ratio in the limit band and the theorem's, and programs outside the guard
-whose ratio leaves them (the tied embedding / unembedding control is `test_backward_chronology`'s).
+whose ratio leaves them (the tied embedding / unembedding control is `test_backward_chronology`'s), each statistic
+calibrated by an exact reduced model of its program (the executed section's comment).
 """
 from __future__ import annotations
 
 import math
 from fractions import Fraction
+from functools import cache
+from typing import NamedTuple
 
+import numpy as np
 import pytest
 import torch
+from scipy.stats import norm
 
 from tensor_engine import Assumptions, Graph, Mono, chronology, derive_for, provenance, torch_ops
 from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
@@ -22,11 +27,14 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.norm_ball import NormBall
 from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives import of
+from tensor_engine.primitives.base import weight_std
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn
+from tests.test_backward_chronology import (ALPHA, CALIBRATION, CALIBRATION_SEED, _bidiagonal, _chi2_holds,
+                                            _paired_difference, _ratio_of_means, _start, _upper_quantile)
 
 INIT = Assumptions(gradient_scale="init")
 SEEDS = 8
-SIGMAS = 4                  # two-sided ~6e-5 per check for a ratio of seed means (`test_backward_chronology`)
+OPPOSITE_SEEDS, GATHER_SEEDS = 24, 32      # power of the paired falls at level ALPHA, by their models: 0.98, 0.997
 DELTA = 0.05                # the theorem's failure probability at the executed positive check
 HALF = Mono.of(width=Fraction(1, 2))
 TRAINED_MLP = {"W_in", "b_in", "W_h1", "b_h1"}      # upstream of W_h1^T g and of the fixed-fan-out W_out^T g
@@ -403,10 +411,65 @@ def test_a_mix_over_positions_after_the_use_keeps_the_statement(seq):
 
 
 # ----- executed through the shipped ops --------------------------------------------------------------------------------
+# Each executed statistic is a ratio of seed means (or a difference of two, the widths drawn from disjoint seeds, its
+# standard error from the paired influences) with its delta-method se. Its law is that of an exact reduced model of the
+# executed program (the derivation in each `_*_model`): CALIBRATION batches of the test's seed count of model draws,
+# from a numpy stream disjoint from the test's torch seeds, give the reference (all draws' value, error truth_se) and
+# the critical value c, an upper confidence bound on the (1 - ALPHA) quantile of (|stat - reference| + Z truth_se) / se
+# (`test_backward_chronology`). Each check is at level ALPHA: the executed value conforms to the model (|stat -
+# reference| <= c se + Z truth_se), and a band end is rejected when stat -+ c se lies beyond it (c is two-sided, so a
+# one-sided rejection is at level at most ALPHA).
 
-def _positive_terms(d: int, m: int, seed: int) -> tuple[float, float]:
-    """tok -> E (one-hot column) -> W (m x d, N(0, 1/d)) -> cross-entropy (`torch_model.loss_fn`): |W^T g|^2 and its
-    CLT size |g|^2 at W's backward."""
+Z = norm.ppf(1 - ALPHA / 2)
+CHUNK = 250                 # calibration batches drawn at once
+
+
+class Calibrated(NamedTuple):
+    truth: float
+    truth_se: float
+    critical: float
+
+
+def _flat(arrays):
+    return tuple(map(_flat, arrays)) if isinstance(arrays, tuple) else arrays.flatten()
+
+
+def _calibrated(statistic, *arrays, reference=None) -> Calibrated:
+    """``statistic`` (`_ratio_of_means` or `_paired_difference`) of model ``arrays`` (CALIBRATION, seeds): its value
+    over all draws (of ``reference``, arrays of the same expectations, if given) and that value's error, and the
+    critical value of its studentization over the batches."""
+    truth, truth_se = statistic(*_flat(reference or arrays))
+    stat, se = statistic(*arrays)
+    return Calibrated(float(truth), float(truth_se), float(_upper_quantile(((stat - truth).abs() + Z * truth_se) / se)))
+
+
+def _model(draw, key: tuple[int, ...], seeds: int = SEEDS) -> tuple[torch.Tensor, ...]:
+    """The arrays (num, den, ...) of CALIBRATION batches of ``seeds`` draws of ``draw(rng, size)`` from the numpy
+    stream ``key``."""
+    rng = np.random.default_rng((CALIBRATION_SEED, *key))
+    chunks = [draw(rng, CHUNK * seeds) for _ in range(CALIBRATION // CHUNK)]
+    return tuple(torch.from_numpy(np.concatenate(v)).reshape(CALIBRATION, seeds) for v in zip(*chunks))
+
+
+def _executed(terms, seeds: range) -> tuple[torch.Tensor, torch.Tensor]:
+    return tuple(torch.tensor(v, dtype=torch.float64) for v in zip(*(terms(seed) for seed in seeds)))
+
+
+def _conforms(stat: float, se: float, model: Calibrated) -> bool:
+    return abs(stat - model.truth) <= model.critical * se + Z * model.truth_se
+
+
+def _cancelling_fan_out(r: np.ndarray, w: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Logits r w and -r w (rows), label 0: softmax(r w) - softmax(-r w) and the two cross-entropy gradients' |.|^2."""
+    e = np.exp(r[:, None] * w)          # O(1) logits: no overflow
+    p, q = e / e.sum(-1, keepdims=True), 1 / (e * (1 / e).sum(-1, keepdims=True))
+    clt = (p ** 2).sum(-1) + (q ** 2).sum(-1) - 2 * (p[:, 0] + q[:, 0]) + 2
+    return p - q, clt
+
+
+def _positive_terms(d: int, m: int, seed: int) -> tuple[float, float, float]:
+    """tok -> E (one-hot column) -> W (m x d, N(0, 1/d)) -> cross-entropy (`torch_model.loss_fn`): |W^T g|^2, its
+    CLT size |g|^2 at W's backward and d |P_x^perp W^T g|^2 / |g|^2."""
     gen = torch.Generator().manual_seed(seed)
     E = torch.randn(d, 8, generator=gen, dtype=torch.float64)
     W = torch.randn(m, d, generator=gen, dtype=torch.float64) / math.sqrt(d)
@@ -417,22 +480,38 @@ def _positive_terms(d: int, m: int, seed: int) -> tuple[float, float]:
     logits = torch_ops.linear(x, W, 1, 1)
     logits.retain_grad()
     loss_fn([logits], torch.tensor([seed % m])).backward()
-    return float(x.grad.pow(2).sum()), float(logits.grad.pow(2).sum())
+    back, den = x.grad, float(logits.grad.pow(2).sum())
+    unit = x.detach() / x.detach().norm()
+    outside = back - (back @ unit.T) * unit
+    return float(back.pow(2).sum()), den, d * float(outside.pow(2).sum()) / den
 
 
-def _ratio_of_means(pairs: list[tuple[float, float]]) -> tuple[float, float]:
-    """mean(num) / mean(den) over the seeds and its delta-method standard error."""
-    num, den = (sum(v) / len(pairs) for v in zip(*pairs))
-    ratio = num / den
-    residuals = [a - ratio * b for a, b in pairs]
-    mean = sum(residuals) / len(pairs)
-    return ratio, math.sqrt(sum((r - mean) ** 2 for r in residuals) / (len(pairs) - 1) / len(pairs)) / den
+def _positive_model(d: int, m: int):
+    """W = W x^ x^T + W P_x^perp with W x^ ~ w independent of W P_x^perp, g a function of |x| w only: |W^T g|^2 =
+    (w . g)^2 + |g|^2 chi^2_{d-1} / d exactly (|x|^2 ~ chi^2_d, w ~ N(0, I_m / d), label 0 by exchangeability). Third:
+    num's mean given w and |x| (chi^2_{d-1} at its mean), the reference."""
+    def draw(rng, size):
+        w = rng.standard_normal((size, m)) / math.sqrt(d)
+        g = np.exp(np.sqrt(rng.chisquare(d, size))[:, None] * w)      # O(1) logits: no overflow
+        g /= g.sum(-1, keepdims=True)
+        g[:, 0] -= 1
+        den, along = (g ** 2).sum(-1), (w * g).sum(-1) ** 2
+        return along + den * rng.chisquare(d - 1, size) / d, den, along + den * (d - 1) / d
+    return draw
+
+
+@cache
+def _positive_calibrated(d: int, m: int) -> Calibrated:
+    num, den, conditional = _model(_positive_model(d, m), (1, d, m))
+    return _calibrated(_ratio_of_means, num, den, reference=(conditional, den))
 
 
 def test_a_certified_program_lies_in_the_limit_band_and_the_theorems():
     """The executed program of a certified graph at d = 2^14, m = 256, with rho, the sources and their use counts read
-    from the guard: the ratio of seed means lies in the limit band [1, 1 + rho] (P39) up to SIGMAS standard errors, and
-    each seed's ratio in the theorem's band at delta (one vector per use)."""
+    from the guard. Statistic: the ratio of seed means of |W^T g|^2 / |g|^2; null: the exact model (`_positive_model`)
+    and, at its two-sided critical value (level ALPHA), not below 1 nor above 1 + rho (P39's limit band; the model's
+    value lies in it). Exact: the part outside x is chi^2 with SEEDS (d - 1) degrees (two-sided, level ALPHA). Each
+    seed's ratio lies in the theorem's band at delta (one vector per use)."""
     d, m = 2 ** 14, 256
     g = Graph()
     vocab, n, out = g.dim("vocab", base_size=8), g.dim("n", width=1, base_size=d), g.dim("out", base_size=m)
@@ -444,11 +523,16 @@ def test_a_certified_program_lies_in_the_limit_band_and_the_theorems():
     rows, cols = (math.prod(dim.base_size for dim in dims) for dims in (stored.out_dims, stored.in_dims))
     rows, cols = (cols, rows) if chron.flipped["W"] else (rows, cols)
     band = chron.band(rows / cols, 1, DELTA, cols)
-    pairs = [_positive_terms(d, m, seed) for seed in range(SEEDS)]
-    for seed, (num, den) in enumerate(pairs):
+    runs = [_positive_terms(d, m, seed) for seed in range(SEEDS)]
+    for seed, (num, den, _) in enumerate(runs):
         assert band[0] <= num / den <= band[1], seed
-    ratio, se = _ratio_of_means(pairs)
-    assert 1 - SIGMAS * se <= ratio <= 1 + rows / cols + SIGMAS * se, (ratio, se)
+    outside = sum(run[2] for run in runs)
+    assert _chi2_holds(outside, SEEDS * (d - 1)), (outside, SEEDS * (d - 1))
+    model = _positive_calibrated(d, m)
+    assert 1 <= model.truth - Z * model.truth_se and model.truth + Z * model.truth_se <= 1 + rows / cols, model
+    ratio, se = map(float, _ratio_of_means(*_executed(lambda seed: runs[seed][:2], range(SEEDS))))
+    assert _conforms(ratio, se, model), (ratio, se, model)
+    assert 1 - model.critical * se <= ratio <= 1 + rows / cols + model.critical * se, (ratio, se, model)
 
 
 def _expert_terms(batched: bool, ratio: int, seed: int) -> tuple[float, float]:
@@ -465,19 +549,50 @@ def _expert_terms(batched: bool, ratio: int, seed: int) -> tuple[float, float]:
     return record["E"][0].grad.pow(2).sum().item(), clt
 
 
+def _expert_model(ratio: int):
+    """Scale-free in |x| and s (both cancel per draw; s^2 = 1/n here): in a basis with x^ first, a_g = |W_g x^|^2 ~
+    chi^2_n / n and sum_g W_g^T W_g x = |x| (sum_g a_g x^ + sum_g a_g^1/2 z_g), z_g ~ N(0, I_{n-1} / n) independent,
+    whose norm^2 is sum a_g K / n (K ~ chi^2_{n-1}); s^2 is the mean of the stored squares, sum a_g + (K + J) / n over
+    G n^2 (J ~ chi^2 with (G - 1)(n - 1) + G (n - 1)^2 degrees). Num, den carry |x|^2 ~ chi^2_n."""
+    n, G = 16 * ratio, 2 * ratio
+
+    def draw(rng, size):
+        a = rng.chisquare(n, (size, G)).sum(-1) / n
+        k = rng.chisquare(n - 1, size)
+        s2 = (a + (k + rng.chisquare((G - 1) * (n - 1) + G * (n - 1) ** 2, size)) / n) / (G * n * n)
+        x2 = rng.chisquare(n, size)
+        return x2 * (a ** 2 + a * k / n), s2 * n * x2 * a
+    return draw
+
+
+@cache
+def _expert_calibrated() -> tuple[Calibrated, Calibrated, Calibrated]:
+    """The model at ratios 2 and 8 and their paired growth."""
+    small, large = (_model(_expert_model(ratio), (2, ratio)) for ratio in (2, 8))
+    return (_calibrated(_ratio_of_means, *small), _calibrated(_ratio_of_means, *large),
+            _calibrated(_paired_difference, large, small))
+
+
 def test_a_growing_copy_sum_leaves_every_band_executed():
     """Negative control (`_experts`, G growing with n): both spellings execute the same program, whose input gradient
-    over its CLT size grows with G (about G + 1), past the per-vector band's 1 + rho = 2; the guard keeps the init
-    reading stated on E in both."""
-    by_width = []
-    for ratio in (2, 8):
-        found = [_ratio_of_means([_expert_terms(batched, ratio, seed) for seed in range(SEEDS)])
-                 for batched in (False, True)]
-        assert found[0] == pytest.approx(found[1], rel=1e-12)
-        by_width.append(found[1])
-    (small, small_se), (large, large_se) = by_width
-    assert small - SIGMAS * small_se > 2, (small, small_se)
-    assert large - small > SIGMAS * math.hypot(small_se, large_se), (small, large)
+    over its CLT size grows with G (model: sum_g a_g + K / n, about G + 1), past the per-vector band's 1 + rho = 2.
+    Statistics: the ratio of seed means at G = 4 (n = 32) and 16 (n = 128), each conforming to `_expert_model`, the
+    first rejecting the null "at most 2"; the difference large - small (disjoint seeds, paired se) rejecting "at most
+    0". Critical values from the model, each check at level ALPHA. The guard keeps the init reading stated on E."""
+    found = []
+    for ratio, seeds in ((2, range(SEEDS)), (8, range(SEEDS, 2 * SEEDS))):
+        spellings = [_executed(lambda seed: _expert_terms(batched, ratio, seed), seeds) for batched in (False, True)]
+        assert torch.allclose(spellings[0][0], spellings[1][0], rtol=1e-12)
+        found.append(spellings[1])
+    small_model, large_model, growth_model = _expert_calibrated()
+    for terms, model in zip(found, (small_model, large_model)):
+        ratio, se = map(float, _ratio_of_means(*terms))
+        assert _conforms(ratio, se, model), (ratio, se, model)
+    small, small_se = map(float, _ratio_of_means(*found[0]))
+    assert small - small_model.critical * small_se > 2, (small, small_se, small_model)
+    growth, se = map(float, _paired_difference(found[1], found[0]))
+    assert _conforms(growth, se, growth_model), (growth, se, growth_model)
+    assert growth - growth_model.critical * se > 0, (growth, se, growth_model)
     assert _carriers(_experts(False, 1)) == _carriers(_experts(True, 1)) == {"E"}
 
 
@@ -494,6 +609,17 @@ def _transposed_forward_terms(n: int, seed: int) -> tuple[float, float]:
     return float(u.grad.pow(2).sum() / n), float(v.grad.pow(2).sum() / n)
 
 
+@cache
+def _transposed_forward_calibrated(n: int) -> Calibrated:
+    """Exact: S e, S^T S e and S (e - v / 3) all lie in B's leading 2 x 2 block (Golub-Kahan from e,
+    `test_backward_chronology._bidiagonal`)."""
+    def draw(rng, size):
+        B, start = _bidiagonal(n, 2, size, rng), _start(n, 2, size)
+        w = start - start @ B.mT @ B / 3
+        return (w @ B.mT).pow(2).sum((-2, -1)).numpy() / n, w.pow(2).sum((-2, -1)).numpy() / n
+    return _calibrated(_ratio_of_means, *_model(draw, (3, n)))
+
+
 def _transposed_forward_graph() -> Graph:
     g = Graph()
     n = g.dim("n", width=1)
@@ -504,12 +630,15 @@ def _transposed_forward_graph() -> Graph:
 
 def test_a_transposed_forward_transposed_program_leaves_the_band_and_stays_stated():
     """Out of order (S, S^T forward, then S in the reverse pass) the backward ratio falls below the ordered lower end
-    1 (limit (rho + 1) / (rho^2 + 3 rho + 1) = 2/5 at rho = 1; its finite-n value is not derived, so only the ordering
-    against 1 is checked, by SIGMAS standard errors of the ratio of seed means). The guard refuses S and the engine
-    states the init reading on S's gradient."""
+    1 (limit (rho + 1) / (rho^2 + 3 rho + 1) = 2/5 at rho = 1). Statistic: the ratio of seed means at n = 256, 512,
+    conforming to the exact bidiagonal model and rejecting the null "at least 1" (critical values from the model,
+    level ALPHA each). The guard refuses S and the engine states the init reading on S's gradient."""
     for n in (256, 512):
-        ratio, se = _ratio_of_means([_transposed_forward_terms(n, seed) for seed in range(SEEDS)])
-        assert ratio + SIGMAS * se < 1, (n, ratio, se)
+        ratio, se = map(float, _ratio_of_means(*_executed(lambda seed: _transposed_forward_terms(n, seed),
+                                                            range(SEEDS))))
+        model = _transposed_forward_calibrated(n)
+        assert _conforms(ratio, se, model), (n, ratio, se, model)
+        assert ratio + model.critical * se < 1, (n, ratio, se, model)
     assert "S" not in _certified(_transposed_forward_graph())
     assert "S" in _carriers(_transposed_forward_graph())
 
@@ -584,12 +713,47 @@ def _opposite_terms(n: int, seed: int) -> tuple[float, float]:
     return float(x.grad.pow(2).sum()), float(a.grad.pow(2).sum() + b.grad.pow(2).sum())
 
 
+def _opposite_model(n: int):
+    """grad_x = W^T delta / n^1/2, delta = softmax(a) - softmax(-a) a function of a = |x| w / n^1/2 only (w = W x^ ~
+    N(0, I_n), independent of W P_x^perp): n |grad_x|^2 = (w . delta)^2 + |delta|^2 chi^2_{n-1} exactly (|x|^2 ~
+    chi^2_n, label 0 by exchangeability); the softmaxes of the n-wide w are simulated."""
+    def draw(rng, size):
+        w = rng.standard_normal((size, n))
+        delta, clt = _cancelling_fan_out(np.sqrt(rng.chisquare(n, size) / n), w)
+        return ((w * delta).sum(-1) ** 2 + (delta ** 2).sum(-1) * rng.chisquare(n - 1, size)) / n, clt
+    return draw
+
+
+@cache
+def _falling_calibrated(model, key: int, small: int, large: int,
+                        seeds: int) -> tuple[Calibrated, Calibrated, Calibrated]:
+    """``model`` (`_opposite_model`, `_gather_model`; stream ``key``) at two widths and their paired fall small -
+    large."""
+    draws = [_model(model(size), (key, size), seeds) for size in (small, large)]
+    return (*(_calibrated(_ratio_of_means, *pair) for pair in draws), _calibrated(_paired_difference, *draws))
+
+
+def _check_falls(terms, model, key: int, small: int, large: int, seeds: int) -> None:
+    """The ratio of ``seeds`` means at ``small`` and ``large`` (disjoint seeds) conforming to ``model``; at ``large`` it
+    rejects the null "at least 1" (the limit band's lower end), and the paired fall small - large rejects "at most 0".
+    Critical values from the model, level ALPHA each."""
+    found = [_executed(lambda seed: terms(size, seed), drawn)
+             for size, drawn in ((small, range(seeds)), (large, range(seeds, 2 * seeds)))]
+    *ratios, fall = _falling_calibrated(model, key, small, large, seeds)
+    for size, pair, calibrated in zip((small, large), found, ratios):
+        ratio, se = map(float, _ratio_of_means(*pair))
+        assert _conforms(ratio, se, calibrated), (size, ratio, se, calibrated)
+    assert ratio + calibrated.critical * se < 1, (large, ratio, se, calibrated)
+    drop, se = map(float, _paired_difference(*found))
+    assert _conforms(drop, se, fall), (drop, se, fall)
+    assert drop - fall.critical * se > 0, (drop, se, fall)
+
+
 def test_two_transposed_vectors_of_one_source_summed_at_a_fan_in_keep_the_statement():
     """Both uses are certified and each W^T g is in its band, but their sum at x cancels: its ratio to the CLT size
-    falls about as 1/n (executed), not Theta(1). The fan-in at x keeps the init reading stated on E."""
-    (small, small_se), (large, large_se) = (
-        _ratio_of_means([_opposite_terms(n, seed) for seed in range(SEEDS)]) for n in (64, 512))
-    assert large + SIGMAS * large_se < min(1 / 2, (small - SIGMAS * small_se) / 3), (small, large)
+    falls with width below the band (`_check_falls`, exact model `_opposite_model`; |delta|^2 is O(1/n) there). The
+    fan-in at x keeps the init reading stated on E."""
+    _check_falls(_opposite_terms, _opposite_model, 4, 64, 256, OPPOSITE_SEEDS)
     assert _certified(_opposite_uses())["W"] is False
     assert _discharged(_opposite_uses()) == set()
     assert _carriers(_opposite_uses()) == {"E"}
@@ -605,27 +769,54 @@ def _repeated_gather() -> Graph:
     return g
 
 
+@cache
+def _gather_derived() -> tuple[Graph, object, object]:
+    g = _repeated_gather()
+    d = derive_for(g, SGD, INIT)
+    return g, d, parameterize(d, SGD)
+
+
+def _gather_model_at(ratio: int) -> GraphModel:
+    """A fresh draw of `_repeated_gather`'s engine init at ``ratio`` from torch's global stream."""
+    return GraphModel(*_gather_derived(), Shape({"vocab": 8, "n": 16}, {"width": ratio}, {})).double()
+
+
 def _gather_terms(ratio: int, seed: int) -> tuple[float, float]:
     """`_repeated_gather` through `GraphModel` at the engine's SGD init, cross-entropy at one label: |grad x_0|^2 and
     W's CLT size s^2 fan_in |g|^2."""
-    g = _repeated_gather()
-    d = derive_for(g, SGD, INIT)
     torch.manual_seed(seed)
-    model = GraphModel(g, d, parameterize(d, SGD), Shape({"vocab": 8, "n": 16}, {"width": ratio}, {})).double()
+    model = _gather_model_at(ratio)
     (y,), rec = model.forward(torch.tensor([[seed % 8, (seed + 3) % 8]]), record=True, retain_grad=True)
     loss_fn([y], torch.tensor([[seed % 8, seed % 8]])).backward()
-    W = model.used_parameter(next(op for op in g.ops if op.output.name == "W"), 0).detach()
+    W = model.used_parameter(next(op for op in model.graph.ops if op.output.name == "W"), 0).detach()
     return (float(rec["E"][0].grad[0, 0].pow(2).sum()),
             W.pow(2).mean().item() * W.shape[-1] * float(rec["W"][0].grad.pow(2).sum()))
 
 
+def _gather_model(ratio: int):
+    """At the engine's init stds (`weight_std`: x_0 entries sigma, W's tau, 8 x n): logits t w and -t w, t = |x_0| ~
+    sigma chi_n, w = W x^_0 ~ N(0, tau^2 I_8); grad x_0 = W^T delta with |.|^2 = (w . delta)^2 + tau^2 |delta|^2 K, and
+    s^2 = (|w|^2 + tau^2 (K + J)) / 8 n (K ~ chi^2_{n-1}, J ~ chi^2_{7 (n - 1)}), exactly; the loss's mean over the
+    two positions cancels in the ratio."""
+    model = _gather_model_at(ratio)
+    sigma, tau = (weight_std(next(op for op in model.graph.ops if op.output.name == name), model.ctx)
+                  for name in ("E", "W"))
+    n = 16 * ratio
+
+    def draw(rng, size):
+        w = tau * rng.standard_normal((size, 8))
+        delta, clt = _cancelling_fan_out(sigma * np.sqrt(rng.chisquare(n, size)), w)
+        k, j = rng.chisquare(n - 1, size), rng.chisquare(7 * (n - 1), size)
+        s2 = ((w ** 2).sum(-1) + tau ** 2 * (k + j)) / (8 * n)
+        return (w * delta).sum(-1) ** 2 + tau ** 2 * (delta ** 2).sum(-1) * k, s2 * n * clt
+    return draw
+
+
 def test_a_repeated_gather_upstream_keeps_the_statement():
     """A fixed position map that may repeat (here a gather of one position twice) sums the positions' W^T g: they
-    cancel, the ratio to the CLT size falling with width (executed): W's use, a fixed-fan-out readout, is not
-    discharged and its init reading stays stated."""
-    (small, small_se), (large, large_se) = (
-        _ratio_of_means([_gather_terms(ratio, seed) for seed in range(SEEDS)]) for ratio in (2, 64))
-    assert large + SIGMAS * large_se < min(1 / 2, (small - SIGMAS * small_se) / 3), (small, large)
+    cancel, the ratio to the CLT size falling with width below the band (`_check_falls`, exact model `_gather_model`):
+    W's use, a fixed-fan-out readout, is not discharged and its init reading stays stated."""
+    _check_falls(_gather_terms, _gather_model, 5, 2, 64, GATHER_SEEDS)
     assert _certified(_repeated_gather())["W"] is False
     assert _discharged(_repeated_gather()) == set()
     assert _carriers(_repeated_gather()) == {"E"}

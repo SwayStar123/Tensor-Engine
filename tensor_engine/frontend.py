@@ -276,6 +276,7 @@ class ParameterMap:
     value_changing: bool = field(default=False, repr=False)
     storage_shape: tuple[Dim | int, ...] = field(default=(), repr=False)
     axes: tuple[int | None, ...] = field(default=(), repr=False)
+    whole: bool = field(default=False, repr=False)     # in every build, the stored tensor itself with axes permuted
 
 
 # what traces to each activation (`activations.ACTIVATIONS`)
@@ -3184,11 +3185,28 @@ class _Builder:
         if value.parameter_map is not None:
             if value.parameter_map.value_changing and op.kind not in ("gain", "norm"):
                 raise FrontendError(f"{op.output.name}: parameter map on {op.param.name!r} is unsupported for {op.kind}")
-            op.attrs["parameter_map"] = value.parameter_map
+            op.attrs["parameter_map"] = replace(value.parameter_map,
+                                                whole=self.whole_view(op.param.name, value.parameter_map))
             op.attrs["parameter_shape"] = value.parameter_map.storage_shape
             op.attrs["raw_parameter_view"] = True
             self.use_raw_parameter_storage(op.param.name)
         return tensor
+
+    def whole_view(self, name: str, parameter_map: ParameterMap) -> bool:
+        """Whether the map reads, in every build, the stored tensor itself: its storage at its offset, each axis of
+        size above one its declared storage axis (same size and stride), every entry once."""
+        def whole(stored: torch.Tensor) -> bool:
+            with torch.no_grad():
+                read = parameter_map.apply(stored)
+            axes = [(axis, size, stride) for axis, size, stride in zip(parameter_map.axes, read.shape, read.stride())
+                    if size != 1]
+            return (read.untyped_storage().data_ptr() == stored.untyped_storage().data_ptr()
+                    and read.storage_offset() == stored.storage_offset() and read.numel() == stored.numel()
+                    and len(parameter_map.axes) == read.dim()
+                    and len({axis for axis, _, _ in axes}) == len(axes)
+                    and all(axis is not None and (size, stride) == (stored.shape[axis], stored.stride(axis))
+                            for axis, size, stride in axes))
+        return not parameter_map.value_changing and all(whole(parameters[name]) for parameters in self.params)
 
     def use_raw_parameter_storage(self, name: str) -> None:
         storage = self.parameter_storage_shape(name)
