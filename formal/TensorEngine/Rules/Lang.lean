@@ -33,9 +33,9 @@ inductive StrVar
 
 /-- `rulelang.FLAGS`: boolean quantities. -/
 inductive Flag
-  | hasParam | factorUnknown | initCoherent | depthTied | selects | transpose | normalized | normalize | erase | batched
-  | copyCommon | insertsConstant | ownsParam | sameInputs | coherentAverage | privateInput | memberValues
-  | heldSelection | selectsAll | subgaussianInput
+  | hasParam | zeroGain | factorUnknown | initCoherent | depthTied | selects | transpose | normalized | normalize
+  | erase | batched | copyCommon | insertsConstant | ownsParam | sameInputs | coherentAverage | privateInput
+  | memberValues | heldSelection | selectsAll | subgaussianInput
 
 /-- `rulelang.ITEMS`: what an `item` reads of an input. -/
 inductive ItemRead
@@ -248,6 +248,7 @@ def Env.str (env : Env) : Str → RuleM String
 
 def Env.flag (env : Env) : Flag → Bool
   | .hasParam => env.p.isSome
+  | .zeroGain => env.op.zeroGain
   | .factorUnknown => false    -- true only for an LP variable, which the Mono model never has
   | .initCoherent => initCoherent env.op env.ctx.assumptions
   | .depthTied => env.ctx.assumptions.depthTied.contains env.op.outputName
