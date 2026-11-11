@@ -274,20 +274,84 @@ def _feature_shift_into_layer_norm() -> Graph:
     return g
 
 
-@pytest.mark.parametrize("build", [_scale_into_norm, _feature_shift_into_layer_norm], ids=["rescale", "feature_shift"])
-@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
-def test_a_change_a_norm_absorbs_is_not_derived_non_lazy(build, optimizer):
-    """The only change reaching z is one its norm ignores: GraphModel measures z moving at float32 rounding only while
-    the trained input "a" moves well above it; the derivation must not record non-lazy tensors DERIVED."""
+def _gate_into_norm(per_feature: bool) -> Graph:
+    """Frozen features times a trained positive gate of a second input, into a gain-free RMSNorm: a per-position scalar
+    broadcast over the features (the norm absorbs the rescaling it makes), or (``per_feature``, the control) one gate
+    per feature, which it does not; the gate's weight also feeds the logits, so it trains."""
+    g = Graph()
+    d_in, n, d_out, one = g.dim("in"), g.dim("hidden", width=1), g.dim("out"), g.dim("one", base_size=1)
+    x1, x2 = g.input("x1", d_in, encoding="dense"), g.input("x2", d_in, encoding="dense")
+    h2 = g.act(g.linear(x2, n, "W_h2"), "tanh", "h2")
+    gate = g.act(g.linear(h2, n if per_feature else one, "w"), "sigmoid", "a")
+    y = g.mul(g.linear(x1, n, "W_in"), gate if per_feature else g.expand(gate, (n,), "a_b", new=()), "y")
+    z = g.norm(y, "z", gain=False)
+    side = g.linear(g.linear(h2, n if per_feature else one, "w_side", shared="w"), d_out, "W_s")
+    g.loss(g.add(g.linear(z, d_out, "W_out"), side, "logits"))
+    g.freeze("W_in", "W_h2")
+    return g
+
+
+def _shift_into_feature_softmax() -> Graph:
+    """Frozen expert logits plus a trained per-position scalar of a second input broadcast over the experts, into a
+    feature softmax over them (it ignores a shift constant along them); the scalar's weight also feeds the logits."""
+    g = Graph()
+    d_in, n, d_out, one = g.dim("in"), g.dim("hidden", width=1), g.dim("out"), g.dim("one", base_size=1)
+    experts = g.dim("experts", base_size=8)
+    x1, x2 = g.input("x1", d_in, encoding="dense"), g.input("x2", d_in, encoding="dense")
+    h2 = g.act(g.linear(x2, n, "W_h2"), "tanh", "h2")
+    logits = g.add(g.linear(x1, experts, "W_r"), g.expand(g.linear(h2, one, "w"), (experts,), "a", new=()), "mixed")
+    z = g.feature_softmax(logits, experts, "z")
+    side = g.linear(g.linear(h2, one, "w_side", shared="w"), d_out, "W_s")
+    g.loss(g.add(g.linear(z, d_out, "W_out"), side, "logits"))
+    g.freeze("W_h2", "W_r")
+    return g
+
+
+def _one_entry(normalise) -> Graph:
+    """A trained one-entry tensor "a" normalised over its one entry (a softmax: always 1; a LayerNorm: always 0), and
+    also fed to the logits, so it trains."""
+    g = Graph()
+    d_in, n, d_out, one = g.dim("in"), g.dim("hidden", width=1), g.dim("out"), g.dim("one", base_size=1)
+    a = g.linear(g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "W_h"), "tanh", "h"), (one,), "a")
+    g.loss(g.add(g.linear(normalise(g, a, one), d_out, "W_out"), g.linear(a, d_out, "W_a"), "logits"))
+    return g
+
+
+ABSORBED = {"rescale": _scale_into_norm, "feature_shift": _feature_shift_into_layer_norm,
+            "gate": lambda: _gate_into_norm(False), "softmax_shift": _shift_into_feature_softmax,
+            "one_entry_softmax": lambda: _one_entry(lambda g, a, one: g.feature_softmax(a, one, "z")),
+            "one_entry_layer_norm": lambda: _one_entry(lambda g, a, one: g.norm(a, "z", gain=False, kind="layer"))}
+
+
+def _moves(build, optimizer) -> dict[str, list[float]]:
+    """The relative change of "a" (the trained input) and "z" through one GraphModel step at width ratios 1 and 4."""
     from tensor_engine.validate import measure
     ratios = (1, 4)
-    _, _, data, _ = measure(build(), optimizer, "width", ratios, {"in": 32, "hidden": 32, "out": 16, "one": 1}, {},
-                            batch=2, seq=4, seeds=2, base_lr=1e-2)
-    found = {name: [float(np.mean(data[r]["delta", name]) / np.mean(data[r]["forward", name])) for r in ratios]
-             for name in ("a", "z")}
+    base = {"in": 32, "hidden": 32, "out": 16, "one": 1, "experts": 8}
+    _, _, data, _ = measure(build(), optimizer, "width", ratios, base, {}, batch=2, seq=4, seeds=2, base_lr=1e-2)
+    # z is normalised (unit scale; a centred one entry is 0): its change relative to at least 1
+    return {name: [float(np.mean(data[r]["delta", name]) / max(np.mean(data[r]["forward", name]), floor))
+                   for r in ratios] for name, floor in (("a", 0.0), ("z", 1.0))}
+
+
+@pytest.mark.parametrize("build", ABSORBED.values(), ids=list(ABSORBED))
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
+def test_a_change_a_norm_absorbs_is_not_derived_non_lazy(build, optimizer):
+    """The only change reaching z is one its norm or softmax ignores: GraphModel measures z moving at float32 rounding
+    only while the trained input "a" moves well above it; the derivation must not record non-lazy tensors DERIVED."""
+    found = _moves(build, optimizer)
     assert max(found["z"]) < FLOAT32_ROUNDING < 100 * FLOAT32_ROUNDING < min(found["a"]), found
     d = derive_for(build(), optimizer)
     assert "non-lazy tensors" not in {o.name for o in d.decided if o.outcome is Decision.DERIVED}, d.delta["z"]
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
+def test_negative_control_a_per_feature_gate_moves_the_norm_and_is_derived(optimizer):
+    """One gate per feature is no rescaling: z moves well above rounding, and the derivation keeps it non-lazy."""
+    found = _moves(lambda: _gate_into_norm(True), optimizer)
+    assert min(found["z"]) > 100 * FLOAT32_ROUNDING, found
+    d = derive_for(_gate_into_norm(True), optimizer)
+    assert d.delta["z"] is not None and "z" not in d.lazy()
 
 
 def _rescaled_query_into_qk_norm() -> Graph:
@@ -307,22 +371,43 @@ def _rescaled_query_into_qk_norm() -> Graph:
     return g
 
 
+def _gated_query_into_qk_norm() -> Graph:
+    """`_rescaled_query_into_qk_norm` with the rescaling a positive per-head gate of a second input ("aq", sigmoid of
+    a trained weight) broadcast over the head dim and multiplied in; the gate's weight also feeds the logits."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim, one = g.dim("heads"), g.dim("head_dim", width=1), g.dim("one", base_size=1)
+    a = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    a2 = g.norm(g.linear(g.input("tokens2", vocab), d, "embed2"), "ln2", gain=False)
+    gate = g.act(g.linear(a2, (heads, one), "w_gate"), "sigmoid", "aq")
+    gated = g.mul(g.linear(a, (heads, head_dim), "W_q"), g.expand(gate, (heads, head_dim), "aq_b", new=()), "q_gated")
+    q = g.norm(gated, "q", gain=False, over=(head_dim,))
+    k = g.linear(a, (heads, head_dim), "W_k")
+    g.freeze("embed", "embed2", "W_q", "W_k")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.reshape(g.attend(g.softmax(scores, "probs"), k, "attn"), (d,), "merge")
+    side = g.reshape(g.linear(a2, (heads, one), "w_side", shared="w_gate"), (heads,), "side_r")
+    g.loss(g.add(g.linear(o, vocab, "unembed"), g.linear(side, vocab, "W_side"), "logits"))
+    return g
+
+
+@pytest.mark.parametrize("build", [_rescaled_query_into_qk_norm, _gated_query_into_qk_norm], ids=["gain", "gate"])
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
-def test_a_rescale_a_qk_norm_absorbs_is_not_derived_nondegenerate(optimizer):
+def test_a_rescale_a_qk_norm_absorbs_is_not_derived_nondegenerate(build, optimizer):
     """The queries' only change is a rescaling their norm ignores: GraphModel measures the scores moving at float32
     rounding only while the gain moves, and their forward shrinking like n^-1/2 (the softmax read degenerate); the
     derivation must not record nondegenerate reads DERIVED."""
     from tensor_engine.validate import measure
     ratios = (1, 2, 4, 8)
-    _, _, data, _ = measure(_rescaled_query_into_qk_norm(), optimizer, "width", ratios,
-                            {"vocab": 32, "d_model": 32, "heads": 2, "head_dim": 16}, {}, batch=2, seq=8, seeds=2,
-                            base_lr=1e-2)
+    _, _, data, _ = measure(build(), optimizer, "width", ratios,
+                            {"vocab": 32, "d_model": 32, "heads": 2, "head_dim": 16, "one": 1}, {}, batch=2, seq=8,
+                            seeds=2, base_lr=1e-2)
     rms = {r: {key: float(np.mean(v)) for key, v in data[r].items()} for r in ratios}
     change = {name: [rms[r]["delta", name] / rms[r]["forward", name] for r in ratios] for name in ("aq", "scores")}
     assert max(change["scores"]) < FLOAT32_ROUNDING < 100 * FLOAT32_ROUNDING < min(change["aq"]), change
     slope = np.polyfit(np.log(ratios), np.log([rms[r]["forward", "scores"] for r in ratios]), 1)[0]
     assert slope < -(0.5 - SIZES), slope
-    d = derive_for(_rescaled_query_into_qk_norm(), optimizer)
+    d = derive_for(build(), optimizer)
     assert "nondegenerate reads" not in {o.name for o in d.decided if o.outcome is Decision.DERIVED}, d.delta["scores"]
 
 

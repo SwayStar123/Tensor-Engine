@@ -99,6 +99,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 
 - **Test-result cache (task 111).** The fast tier is 20 min of real computing per PR: reuse a pass only when all the test
   ran is unchanged, shown by mutation checks; trains and release always run in full.
+- **A one-entry RMSNorm reads sign(x).** Its change is a rescale only while no sign flips and eps is negligible, so
+  absorption does not mark it and the desiderata read it non-lazy; a one-entry softmax or LayerNorm is decided
+  constant. Reproducer: `tests/test_desiderata.py` `_one_entry` with `g.norm(a, "z", gain=False)`.
 - **A parameter only absorbed is live.** A trained scalar broadcast over the features into a gain-free LayerNorm (centring
   removes it) and into the logits as a class-constant shift (logsumexp ignores it) has an exactly zero gradient, yet
   `onset.invariant_params` keeps it live: the backward sweep follows no `FEATURES` shift (`absorption` reads it forward
