@@ -52,8 +52,7 @@ BALANCED_FLAT_SPECTRUM = Stated(
     "value; a sign outer product only after three normalisations or more, claims.BALANCED_RANK_ONE_SIGN, so with fewer "
     "the first step is read on the gradient's draw, `step_constants.drawn_step`); comparable singular values for R > 1 "
     "require comparable, nearly orthogonal terms, as for Muon's flat spectrum.",
-    special_cases=("balanced_rank_one_sign",),
-    consequence=("balanced_diagonal",))
+    special_cases=("balanced_rank_one_sign",))
 
 DENSE_RANK_ONE_FACTOR = Stated(
     "dense rank-one factor",

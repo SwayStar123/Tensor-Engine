@@ -123,6 +123,32 @@ def test_a_claim_lean_finds_one_sided_must_declare_it(tmp_path):
     assert fm.sidedness_mismatches(fm.read_one_sided_roots(dump)) == [LINEAR_INIT_FORWARD.name]
 
 
+def test_a_claim_resting_on_an_undischarged_stated_is_conditional():
+    """`stated_conditions` from the `Stated` calls: only a proof discharges; ``irreducible``, a ``check`` or
+    ``proved=()`` leave the claims they name (and a regime) conditional."""
+    import ast
+    from types import SimpleNamespace
+    from tensor_engine.assumptions import Stated
+    from tensor_engine.claims import FORCED_RESPONSE_NEAR_IDENTITY, LINEAR_BACKWARD_RANDOM, WEIGHT_DECAY_EQUILIBRIUM
+    visitor = fm._StatedCalls("m", {})
+    visitor.visit(ast.parse('''
+A = Stated("proved", "s", consequence=("c_proved",), proved=("p",))
+B = Stated("irreducible", "s", consequence=("c_irreducible",), irreducible="the user's data")
+C = Stated("empty proof", "s", consequence=("c_empty",), proved=())
+D = Stated("checked", "s", consequence=("c_checked",), check="validate.x")
+'''))
+    fakes = [SimpleNamespace(name=n, regime=None, identity_under=None)
+             for n in ("c_proved", "c_irreducible", "c_empty", "c_checked")]
+    fakes += [SimpleNamespace(name="r_open", regime=Stated("open regime", "s"), identity_under=None),
+              SimpleNamespace(name="r_proved", regime=Stated("proved regime", "s", proved=("p",)), identity_under=None)]
+    assert fm._stated_conditions(fm._sites(visitor.calls), fakes) == {
+        "c_proved": (), "c_irreducible": ("irreducible",), "c_empty": ("empty proof",), "c_checked": ("checked",),
+        "r_open": ("open regime",), "r_proved": ()}
+    # in the engine: named by a Stated's consequence (decay equilibrium, grown-map near identity); by a regime
+    for claim in (WEIGHT_DECAY_EQUILIBRIUM, FORCED_RESPONSE_NEAR_IDENTITY, LINEAR_BACKWARD_RANDOM):
+        assert fm._demoted(claim, "rule") == fm.CONDITIONAL, claim.name
+
+
 def test_only_generated_modules_take_the_certificate_category():
     deps = [("Gen", 1, 2, ["certificate"]), ("Hand", 1, 2, ["certificate", "research"]), ("Only", 1, 1, ["certificate"])]
     lines = fm.line_categories(deps, generated=lambda module: module == "Gen")
@@ -169,8 +195,8 @@ def test_a_claim_whose_theorem_statement_is_about_the_rule_model_is_rule_model_b
 
 def test_a_claim_is_credited_via_use_only_when_better_roots_use_all_its_proof():
     from types import SimpleNamespace
-    claim = SimpleNamespace(used_by="nothing", theorems=lambda: ["A.t", "A.s"],          # research, two theorems
-                            conditional=False, one_sided=False)
+    claim = SimpleNamespace(name="fake", used_by="nothing", theorems=lambda: ["A.t", "A.s"],   # research
+                            conditional_on=(), witness=None, one_sided=False)
     areas = {"P": "A", "Q": "A", "C": "Common"}
 
     def credit(theorems, applies=None):
@@ -254,12 +280,12 @@ class P:
 '''
     visitor = fm._StatedCalls("m", {"PREFIX": "mean at "})
     visitor.visit(ast.parse(source))
-    assert visitor.calls == [(["top"], "m.TOP", ("c1",), (), False), (["annotated"], "m.ANNOTATED", (), (), False),
-                             (["proved"], "m.PROVED", ("c3",), (), True),            # discharged: proved
-                             (["held"], "m.P.assumes", (), ("c2",), False),
-                             (["inline"], "m.P.rule", (), (), False), (["x", "y"], "m.P.rule", (), (), False),
-                             (["mean at " + fm.PREFIX_MARK], "m.P.rule", (), (), False),
-                             (["mean at "], "m.P.rule", (), (), False)]
+    assert visitor.calls == [(["top"], "m.TOP", ("c1",), (), ()), (["annotated"], "m.ANNOTATED", (), (), ()),
+                             (["proved"], "m.PROVED", ("c3",), (), ("c4",)),
+                             (["held"], "m.P.assumes", (), ("c2",), ()),
+                             (["inline"], "m.P.rule", (), (), ()), (["x", "y"], "m.P.rule", (), (), ()),
+                             (["mean at " + fm.PREFIX_MARK], "m.P.rule", (), (), ()),
+                             (["mean at "], "m.P.rule", (), (), ())]
     assert visitor.computed == ["m.P.rule", "m.P.rule"]
 
 
@@ -369,8 +395,8 @@ def test_lean_dump_credits_a_claim_only_when_the_lemmas_its_definitions_apply_ar
     assert _NAME("classifier_build_unused") not in uses.theorems
 
     def bridge(holds):
-        claim = SimpleNamespace(used_by="nothing", theorems=lambda: [f"Rules.{holds}"], conditional=False,
-                                one_sided=False)
+        claim = SimpleNamespace(name="fake", used_by="nothing", theorems=lambda: [f"Rules.{holds}"],
+                                conditional_on=(), witness=None, one_sided=False)
         return fm.claim_bridge(claim, "Fixtures", set(), set(), uses)
     assert bridge("classifier_holds_used") == ("rule model", True)
     assert bridge("classifier_holds_unused") == ("research", False)      # the shared step alone does not credit it

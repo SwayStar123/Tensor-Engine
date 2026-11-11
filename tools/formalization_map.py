@@ -73,6 +73,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 
 from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_stem
+from tensor_engine.claims.core import History
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMAL = ROOT / "formal"
@@ -704,6 +705,10 @@ OUTSIDE_THE_DERIVATION = frozenset({
     "query cross-row correlation unconfirmed"})
 
 RESEARCH_AREA_REASONS = {
+    "Norm": "its read claims rest on the stated `norm eps dominance` (conditional)",
+    "Dropout": "its read claims rest on the stated `fresh masks` and `mask-independent gradient` (conditional)",
+    "MuonBatch": "its read claim, the Muon rank cap, rests on the flat spectrum and the saturated Newton-Schulz branch",
+    "RouteFlips": "its read claim, the route flip, rests on the stated route margin and crossing (conditional)",
     "RuleCheck": "the rule model's soundness theorems conclude upper bounds (one-sided) or rest on gradient "
                  "independence (conditional); the model itself is credited through `Rules.Protocol`'s differential test",
     "AttnBall": "the attention averaging's claims are handed to `Averaging`, which only checks their facts (`named`)",
@@ -810,8 +815,7 @@ def claim_category(claim, area: str, readers: tuple[str, ...], mentions: tuple[s
 def _demoted(claim, bridge: str) -> str:
     if bridge not in ENGINE:
         return bridge
-    conditional = claim.conditional or stated_conditions().get(getattr(claim, "name", None))
-    return CONDITIONAL if conditional else ONE_SIDED if claim.one_sided else bridge
+    return CONDITIONAL if conditions(claim) else ONE_SIDED if claim.one_sided else bridge
 
 
 def claim_bridge(claim, area: str, readers: tuple[str, ...], model_roots: set[str], uses: Uses | None = None,
@@ -1297,13 +1301,13 @@ def _literal_names(node, constants: dict[str, str]) -> list[str]:
 
 
 class _StatedCalls(ast.NodeVisitor):
-    """Every ``Stated(...)`` call of a module: (names, site label, consequence, special cases), and the labels of the
-    calls whose name is computed. A site is labelled by its enclosing definitions, or by the module or class constant
-    it is assigned to."""
+    """Every ``Stated(...)`` call of a module: (names, site label, consequence, special cases, proved), and the labels
+    of the calls whose name is computed. A site is labelled by its enclosing definitions, or by the module or class
+    constant it is assigned to."""
 
     def __init__(self, label: str, constants: dict[str, str]):
         self.scope, self.constants, self.in_function = [label], constants, False
-        self.calls: list[tuple[list[str], str, tuple[str, ...], tuple[str, ...], bool]] = []
+        self.calls: list[tuple[list[str], str, tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = []
         self.computed: list[str] = []
 
     def _enter(self, node, name: str, function: bool) -> None:
@@ -1345,12 +1349,11 @@ class _StatedCalls(ast.NodeVisitor):
         if getattr(node.func, "id", getattr(node.func, "attr", None)) == "Stated":
             keywords = {k.arg: k.value for k in node.keywords}
             name = node.args[0] if node.args else keywords["name"]
-            links = [self._links(keywords[k]) if k in keywords else () for k in ("consequence", "special_cases")]
             names = _literal_names(name, self.constants)
-            discharged = any(k in keywords and not (isinstance(keywords[k], ast.Constant) and not keywords[k].value)
-                             for k in ("proved", "irreducible"))
             if names:
-                self.calls.append((names, ".".join(self.scope), *links, discharged))
+                links = (self._links(keywords[k]) if k in keywords else ()
+                         for k in ("consequence", "special_cases", "proved"))
+                self.calls.append((names, ".".join(self.scope), *links))
             else:
                 self.computed.append(".".join(self.scope))
         self.generic_visit(node)
@@ -1361,9 +1364,7 @@ def stated_sites() -> tuple[dict[str, dict], list[str]]:
     ``Stated(...)`` call in tensor_engine whose name is literal (`_literal_names`), joined with the constants and class
     ``assumes`` holding one (`held_stateds`). And the sites of the calls whose name is computed."""
     package = ROOT / "tensor_engine"
-    sites: dict[str, dict] = defaultdict(lambda: {"sites": [], "consequence": [], "special_cases": [],
-                                                  "discharged": []})
-    computed = []
+    computed, calls = [], []
     for path in sorted(package.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         constants = {t.id: node.value.value for node in tree.body if isinstance(node, ast.Assign)
@@ -1372,46 +1373,67 @@ def stated_sites() -> tuple[dict[str, dict], list[str]]:
         visitor = _StatedCalls(".".join(path.relative_to(package).with_suffix("").parts), constants)
         visitor.visit(tree)
         computed += visitor.computed
-        for names, site, consequence, special, discharged in visitor.calls:
-            for name in names:
-                sites[name]["sites"].append(site)
-                sites[name]["consequence"] += consequence
-                sites[name]["special_cases"] += special
-                sites[name]["discharged"].append(discharged)
+        calls += visitor.calls
+    sites = _sites(calls)
     for name, holders in held_stateds().items():
-        sites[name]["sites"] += holders
+        sites.setdefault(name, {"sites": [], "consequence": [], "special_cases": [], "discharged": False})["sites"] += \
+            holders
     for info in sites.values():
-        info["discharged"] = bool(info["discharged"]) and all(info["discharged"])
-        for key in ("sites", "consequence", "special_cases"):
+        info["sites"] = list(dict.fromkeys(info["sites"]))
+    return sites, computed
+
+
+def _sites(calls) -> dict[str, dict]:
+    """Stated name -> its sites, consequence, special cases and whether every call of it is discharged."""
+    sites: dict[str, dict] = defaultdict(lambda: {"sites": [], "consequence": [], "special_cases": [], "proved": []})
+    for names, site, consequence, special, proved in calls:
+        for name in names:
+            sites[name]["sites"].append(site)
+            sites[name]["consequence"] += consequence
+            sites[name]["special_cases"] += special
+            sites[name]["proved"].append(proved)
+    for info in sites.values():
+        info["discharged"] = all(map(_discharged, info.pop("proved")))
+        for key in ("consequence", "special_cases"):
             info[key] = list(dict.fromkeys(info[key]))
-    return dict(sites), computed
+    return dict(sites)
 
 
-def _discharged(stated) -> bool:
-    """A `Stated` no use leaves open: proved in the rule's setting (``proved``), or a fact of the user's data or intent
-    (``irreducible``, part of what the coefficients are stated for). A ``check`` or a bare statement does not."""
-    return bool(stated.proved or stated.irreducible)
+def _discharged(proved: tuple[str, ...]) -> bool:
+    """Whether a `Stated` with these ``proved`` claims is discharged: only a proof does it; a ``check`` (empirical)
+    and ``irreducible`` (a fact of the user's data or intent) both leave it open (strict)."""
+    return bool(proved)
+
+
+def _stated_conditions(sites: dict[str, dict], claims) -> dict[str, tuple[str, ...]]:
+    """Claim -> the undischarged `Stated`s it rests on: those naming it in ``consequence``, and its own ``regime`` /
+    ``identity_under``."""
+    out: dict[str, list[str]] = {claim.name: [] for claim in claims}
+    for name, info in sites.items():
+        for claim in info["consequence"] if not info["discharged"] else ():
+            out[claim].append(name)
+    for claim in claims:
+        out[claim.name] += [s.name for s in (claim.regime, claim.identity_under)
+                            if s is not None and not _discharged(s.proved)]
+    return {name: tuple(dict.fromkeys(found)) for name, found in out.items()}
 
 
 @cache
 def stated_conditions() -> dict[str, tuple[str, ...]]:
-    """Claim -> the undischarged `Stated`s it rests on: those naming it in ``consequence`` (`stated_sites`), and its own
-    ``regime`` / ``identity_under``."""
-    sites, _ = stated_sites()
-    out: dict[str, list[str]] = {name: [] for name in CLAIMS}
-    for name, info in sites.items():
-        for claim in info["consequence"] if not info["discharged"] else ():
-            out[claim].append(name)
-    for claim in CLAIMS.values():
-        out[claim.name] += [s.name for s in (claim.regime, claim.identity_under)
-                            if s is not None and not _discharged(s)]
-    return {name: tuple(dict.fromkeys(found)) for name, found in out.items()}
+    """`_stated_conditions` of the engine's Stateds (`stated_sites`) and claims."""
+    return _stated_conditions(stated_sites()[0], CLAIMS.values())
+
+
+def conditions(claim) -> tuple[str, ...]:
+    """What a claim's engine reading rests on that no use discharges: its ``conditional_on``, a zero or
+    draw-independent witness history, and `stated_conditions`."""
+    degenerate = (f"a {claim.witness.value} witness history",) if claim.witness in (
+        History.ZERO, History.DRAW_INDEPENDENT) else ()
+    return tuple(dict.fromkeys(claim.conditional_on + degenerate + stated_conditions().get(claim.name, ())))
 
 
 def claim_conditions() -> dict[str, tuple[str, ...]]:
-    """Claim -> what its engine reading rests on that no use discharges: ``conditional_on``, `stated_conditions`."""
-    stated = stated_conditions()
-    return {name: tuple(dict.fromkeys(claim.conditional_on + stated[name])) for name, claim in CLAIMS.items()}
+    return {name: conditions(claim) for name, claim in CLAIMS.items()}
 
 
 def rule_gaps() -> dict[str, str]:

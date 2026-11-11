@@ -212,7 +212,6 @@ _ASSUMED_EXEMPT = {      # reviewed: the prose's hypothesis is one the claim's u
     "rank_window": "'not derived' names its scope: a sequence, not a matrix",
     "rank_fraction_spread": "'not derived' names its scope: a sequence, not a matrix",
     "activated_covariance_counterexamples": "the constants are given to Lean and checked by quadrature",
-    "transformer_adam_limit_program": "eps > 0 is a hypothesis the shipped config meets (its eps is fixed > 0)",
     **dict.fromkeys(("residual_init_limit", "prenorm_init_limit"), _GAUSSIAN_INIT),
     **dict.fromkeys(("attend_coherent_bound", "delta_rule_readout_moment", "depthmix_convex_bound",
                      "weighted_sum_coherent"), "the cross moment is not derived; the engine refuses the constants "
@@ -225,11 +224,17 @@ _ASSUMED_EXEMPT = {      # reviewed: the prose's hypothesis is one the claim's u
     "mlp_readout_test_bound": "its used_by names the approximation it validates",
     "adam_net_small_lr_positivity": "its eta = 0 hypotheses are `adam_net_step_alignment`'s conclusion",
     "absint_reduce_witness": "a witness: its iid Gaussian positions meet the stated assumption",
+    "balanced_diagonal": "the engine reads only its rank-cap fact; the flat spectrum is the rule's own Stated",
+    "spectral_entry_scale": "the approximation is of the singular values passed in (the saturated Newton-Schulz "
+                            "branch's Stated), not of this identity",
+    "transformer_adam_limit_program": "eps > 0 is a hypothesis: the claim holds for every eps > 0 a config sets; "
+                                      "eps = 0 is outside it",
 }
 
 
 def _stated_objects() -> list:
-    """The `Stated` objects the engine's modules and classes hold (`formalization_map.held_stateds`)."""
+    """The `Stated` objects the engine's modules and classes hold (`formalization_map.held_stateds`), and the claims'
+    regimes and identity_under."""
     out = []
     for labels in fm.held_stateds().values():
         module, _, attr = labels[0].rpartition(".")
@@ -240,28 +245,15 @@ def _stated_objects() -> list:
             holder = importlib.import_module(f"tensor_engine.{module}")
         value = getattr(holder, attr)
         out += list(value) if isinstance(value, tuple) else [value]
-    return out
-
-
-def test_a_claim_resting_on_an_undischarged_stated_is_conditional():
-    """Structural: a claim an undischarged `Stated` names in ``consequence``, or whose regime / identity_under is
-    undischarged, has conditions in the map (`formalization_map.claim_conditions`), so no engine bridge."""
-    sites, _ = fm.stated_sites()
-    linked = {claim for info in sites.values() if not info["discharged"] for claim in info["consequence"]}
-    linked |= {c.name for c in CLAIMS.values() for s in (c.regime, c.identity_under)
-               if s is not None and not fm._discharged(s)}
-    conditions = fm.claim_conditions()
-    assert "weight_decay_equilibrium" in linked and "forced_response_near_identity" in linked
-    assert [name for name in sorted(linked) if not conditions[name]] == []
-    for name in linked:
-        assert fm._demoted(CLAIMS[name], "rule") == fm.CONDITIONAL, name
+    return out + [s for c in CLAIMS.values() for s in (c.regime, c.identity_under) if s is not None]
 
 
 def test_a_claim_whose_prose_says_it_rests_on_an_assumption_is_conditional():
     """A TEXTUAL net beside the structural rule: a claim whose statement or ``used_by`` says a hypothesis is assumed,
     not derived, stated or an approximation (unless a negation is the clause's subject: "no ... is assumed"), or that a
     `Stated` names while calling it assumed, not derived or an approximation, has conditions in the map, unless
-    reviewed in `_ASSUMED_EXEMPT`."""
+    reviewed in `_ASSUMED_EXEMPT`. Free-text conditions on claims no engine code reads (netsor_master_rate,
+    positions_stein) matter only for this net."""
     python = {value.name: name for name, value in vars(claims).items() if isinstance(value, claims.Claim)}
     flagged = set()
     for c in CLAIMS.values():

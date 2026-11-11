@@ -181,7 +181,7 @@ FILTERED_RMS = Stated(
     "its mean^2 plus independent per-step noise times the EMA's squared-weight sum over the run, constants dropped "
     "(so only a clock that is a power of B/D compares with 1/steps), mean and noise compared at the dominance's base "
     "A/sigma; an uncorrected filter multiplies it by its partial sum (heavy ball: min(steps, 1/(1 - beta))).",
-)
+    consequence=("sde_filtered_noise",))
 FAST_STATE_DIFFUSION_LIMIT = Stated(
     "fast-state diffusion limit",
     "A readout of a filter faster than the run (fixed memory, or a clock between fixed and B/D) converges jointly "

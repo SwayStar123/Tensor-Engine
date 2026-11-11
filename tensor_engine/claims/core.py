@@ -301,7 +301,8 @@ class Claim:
     ``crossover`` reads these.
     ``bounds``: what its Lean conclusion pins (None: undeclared, read as exact; a "bound" ``terms_kind`` is UPPER, a
     "lower" one LOWER); ``conditional_on``: its hypotheses that no use discharges (they fail or are unproved in real
-    training); ``witness``: the history of its non-vacuity witness (a witness claim's own; None: no training history).
+    training) where no `Stated` names it; ``witness``: the history of its non-vacuity witness (a witness claim's own;
+    None: no training history). `tools.formalization_map.conditions` combines them with the `Stated`s it rests on.
     """
     name: str
     used_by: str                                     # where the engine uses it
@@ -350,12 +351,6 @@ class Claim:
         sided = TERMS_BOUNDS.get(self.terms_kind)
         if sided is not None and self.bounds is not sided:
             raise ValueError(f"claim {self.name}: terms_kind {self.terms_kind!r} declares bounds={sided}")
-
-    @property
-    def conditional(self) -> bool:
-        """Whether it rests on hypotheses no use discharges, or is witnessed only by a zero or draw-independent
-        history."""
-        return bool(self.conditional_on) or self.witness in (History.ZERO, History.DRAW_INDEPENDENT)
 
     @property
     def one_sided(self) -> bool:

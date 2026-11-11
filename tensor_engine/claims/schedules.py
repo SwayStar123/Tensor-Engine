@@ -175,7 +175,6 @@ SDE_DECAY_DISPLACEMENT = Claim(
 
 SDE_FILTERED_NOISE = Claim(
     name="sde_filtered_noise",
-    conditional_on=("independent per-step noise",),
     used_by=("sde._filter_rms (the bias-corrected first moment's noise: noise + averaging / 2) and "
              "sde._filtered_state (the readout's filtered state, averaging = its filter's squared-weight ratio "
              "exponent, `sde._squared_weight_ratio`; the Lean statement covers the EMA's)"),
