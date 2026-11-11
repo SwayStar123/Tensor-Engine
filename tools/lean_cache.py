@@ -828,7 +828,9 @@ def build(targets: list[str], no_cache: bool) -> int:
     notes[:0] = banners
     with tempfile.TemporaryDirectory() as tmp:
         mappings = Path(tmp, "mappings.jsonl")
-        status = lake("build", "-o", str(mappings), *targets).returncode
+        # restored into the build directories: a module Lake reuses from its cache is otherwise left there, and
+        # `lake env lean` (tools/lean_imports.py, tools/formalization_map.py) cannot import it
+        status = lake("build", "-o", str(mappings), *targets, env={"LAKE_RESTORE_ARTIFACTS": "true"}).returncode
         fault = compiler_fault(known)
         if fault:
             digests = {}
