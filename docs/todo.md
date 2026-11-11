@@ -81,18 +81,21 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;
   `tests/file_times.json`'s slow / lean classes are estimates until a complete `--write-file-times` run.
   → `research/engine_speed.md`
-- **(C) Attention's score-scale floor, open part.** attend reads max(m^½, sd(z)·P^½) over one normed shared input of
-  fresh Gaussian maps (task 105). Open: P not derived (growing features, ids through more than their lookup, dense
-  mixed with ids, unnormed input) stays an issue; below the crossover along seq the flat read over-estimates (strict
-  xfail; -0.19 / -0.22; the crossover is an undetermined constant). β stays a data assumption; no constant from
-  m + λP. Also position_reduce a nonnegative op's mean. → findings 2026-11-10, P36 (#143)
+- **(C) Attention's score-scale floor, open part.** attend reads max(m^½, sd(z)·P^½) only where every op from one
+  normed shared input to the average declares an exact carry (`Primitive.overlap_carry`, `overlap.overlap`; task 105).
+  Only toy graphs certify: `attention_block` variants, the grid's attn_plain / attn_scaled / attn_norm_unit and the
+  test builders. Every zoo transformer, frontier replica and HF / timm / diffusers corpus model refuses (head-split
+  reshapes, value biases, expand, streams, dropout, grouped maps), so their reads stay coherent and stated. Open: P not
+  derived elsewhere stays an issue; below the crossover along seq the flat read over-estimates (strict xfail; -0.19 /
+  -0.22; undetermined constant). β stays a data assumption; no constant from m + λP. Also position_reduce a
+  nonnegative op's mean. → findings 2026-11-10, P36 (#143)
   - Lean: the overlap branch is sound given its claim (`forward_attend_overlap_sound`); the claim is derived on
     executed ops only for bounded scores (`attention_exact_moment_dominated`), not Gaussian ones.
-  - Normed fixed-size dense input, joint ray (`test_sequence`): the shared read is shallower than the own-values
-    control by +0.12 ± 0.03 (paired slopes; held-out +0.13), unresolved, asserted as measured. Token ids agree
-    (-0.02 ± 0.02).
-  - #171: `score_input` should require exactly one `base.pairwise_contractions` result once #171 merges (a sum of
-    contractions currently gives None: safe).
+  - Joint ray, shared vs own-values paired slopes (normed dense +0.12 ± 0.03, held-out +0.13; token ids -0.02 ±
+    0.02): uncalibrated measurements, finite-window null not derived (the shared read's extra λP term); the tests
+    assert separation from the coherent read only.
+  - Reach: exact head-split reshapes (row-major regroups with the maps' contracted coordinates tracked) would let real
+    models certify; each needs its own exact carry, not a path patch.
   - The TP calculator does not reach seq growth (`attend.limit` at a fixed count).
 - **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage
   rules. → `formalization.md` "Open work by todo item" P0.2 (composition theorem)
