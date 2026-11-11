@@ -73,7 +73,7 @@ from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law
 from .errors import FrontendError
-from .exponents import ONE, Mono
+from .exponents import ONE, Envelope, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      Written, identity_root, node_argument, op_key, overwritten, size_read, storages)
@@ -945,7 +945,7 @@ class Traced:
 
     def apply_multipliers(self, model: nn.Module, rules: Mapping[str, Rule],
                           scale: Mapping[str, float],
-                          factors: Mapping[str, Mono] | None = None) -> list:
+                          factors: Mapping[str, Mono | Envelope] | None = None) -> list:
         """Apply gauge multipliers to every parameter use and derived ``free`` module factors (``scale``: the one the
         model is built at).
 
@@ -986,7 +986,7 @@ class Traced:
             lambda module, args, output, value=factors[name].value(ratios): output * value)
                 for name in free_names]
 
-    def set_multipliers(self, factors: Mapping[str, Mono], scale: Mapping[str, float]) -> None:
+    def set_multipliers(self, factors: Mapping[str, Mono | Envelope], scale: Mapping[str, float]) -> None:
         """Set derived multipliers (from `multiplier(x, name)` markers) at an absolute target scale."""
         reached = self.reached.tensors
         missing = [name for name in self.multiplier_names if name in reached and name not in factors]

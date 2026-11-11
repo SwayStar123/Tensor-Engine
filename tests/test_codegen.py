@@ -3,12 +3,13 @@ and `Traced.param_groups` exactly, without importing the engine."""
 import subprocess
 import sys
 import itertools
+import json
 import pytest
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, ADEMAMIX, MARS, derive, derive_for, parameterize
+from tensor_engine import ADAM, ADEMAMIX, MARS, Envelope, derive, derive_for, export_rules, load_rules, parameterize
 from tensor_engine.calculus import LION, MUON, SGD, Sphere
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises
@@ -622,9 +623,7 @@ _PREMISE_CASES = {
 def test_every_premise_reaches_every_coefficient_s_consumers(monkeypatch, origin, kind):
     """A premise on a coefficient (`coefficient_premises`), whatever its origin, reaches its owner's `Rule`, the JSON
     (exported and loaded), PRODUCT_KEPT and `Generated.stated`; no other owner gets it."""
-    import json
     import tensor_engine.solve as solver
-    from tensor_engine.rules_data import export_rules, load_rules
     note, owners = _PREMISE_CASES[origin, kind]
     original = solver._held_stated
 
@@ -683,9 +682,6 @@ class _Grams(nn.Module):
 
 def test_an_envelope_factor_round_trips_through_export_load_and_codegen():
     """A factor need not be a monomial: min(a, b) is exported, loaded and rendered at its value."""
-    import json
-    from tensor_engine import Envelope
-    from tensor_engine.rules_data import export_rules, load_rules
     traced = trace(_Grams, lambda m: (torch.randn(2, 4, m.a), torch.randn(2, 4, m.b), torch.randn(2, 4, 8)), None,
                    {"xa": "BTF", "xb": "BTF", "x": "BTF"}, axes={"a": (16, 32), "b": (16, 32)})
     d = derive_for(traced.graph, ADAM)

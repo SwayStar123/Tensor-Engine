@@ -206,6 +206,19 @@ def test_an_envelope_factor_round_trips():
     assert load_rules(data).factors == derivation.factors
 
 
+@pytest.mark.parametrize("expression,match", [
+    ("x", "unknown expression kind None"), ({}, "unknown expression kind None"),
+    ({"kind": "mono"}, "expected an exponents mapping"), ({"kind": "min", "terms": []}, "nonempty list of terms"),
+    ({"kind": "min", "terms": ["a"]}, r"terms\[0\]: unknown expression kind"),
+], ids=["string", "no kind", "no exponents", "no terms", "bad term"])
+def test_a_malformed_factor_expression_is_refused_by_its_field(expression, match):
+    derivation = derive_for(_free_gain(Mono.of(a=-1), Mono.of(b=-1)), ADAM)
+    data = json.loads(json.dumps(export_rules(derivation, {}, optimizer=ADAM, base_sizes={"a": 4, "b": 8})))
+    data["factors"]["gain"]["expression"] = expression
+    with pytest.raises(ValueError, match=r"factors\.gain\.expression.*" + match):
+        load_rules(data)
+
+
 def test_a_factor_s_axes_need_their_reference_sizes():
     """A factor-only axis (no rule reads width here) still needs its base size, on export and on load."""
     derivation = derive_for(_free_gain(Mono.of(width=-1), Mono.of(width=-1)), ADAM)

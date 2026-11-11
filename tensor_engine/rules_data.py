@@ -87,7 +87,9 @@ def _rational(value, field: str) -> Fraction:
 
 
 def _decode_mono(value, field: str) -> Mono:
-    exponents = value["exponents"]
+    exponents = value.get("exponents")
+    if not isinstance(exponents, Mapping):
+        raise ValueError(f"{field}: expected an exponents mapping")
     return Mono.from_dict({axis: _rational(power, f"{field}.{axis}") for axis, power in exponents.items()})
 
 
@@ -98,13 +100,13 @@ def _decode_monomial_expression(value, field: str) -> Mono:
 
 
 def _decode_expression(value, field: str) -> Mono | Envelope:
-    kind = value["kind"]
+    kind = value.get("kind") if isinstance(value, Mapping) else None
     if kind == "mono":
         return _decode_mono(value, field)
     if kind in ("min", "max"):
-        terms = value["terms"]
-        if not terms:
-            raise ValueError(f"{field}: envelope must contain at least one term")
+        terms = value.get("terms")
+        if not isinstance(terms, list) or not terms:
+            raise ValueError(f"{field}: envelope must contain a nonempty list of terms")
         decoded = [_decode_expression(term, f"{field}.terms[{i}]") for i, term in enumerate(terms)]
         return (mono_min if kind == "min" else mono_max)(decoded)
     raise ValueError(f"{field}: unknown expression kind {kind!r}")
