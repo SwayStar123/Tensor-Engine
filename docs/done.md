@@ -1573,6 +1573,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Engine
 
+- **Generality audit g2 (2026-11-09):** the score statement and per-head bias invariance read the contractions behind a
+  scale (`pairwise_contractions`); every routed parameter's weight gradient counts its k / N share (`weight_gradient`).
 - **P0.10.3 (2026-10-09):** grouped/depthwise conv, hard activations and functional pooling; Conv2d, fixed tables,
   physical layouts, rotary signs and `F.linear` / `F.embedding` / `F.layer_norm` execute in `GraphModel`;
   `nn.MultiheadAttention` (self-attention), indexed repeated blocks and the `torch.export` path; torchvision ViT
