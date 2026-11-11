@@ -238,7 +238,7 @@ class Contract(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..step_constants import StepRule, wishart_inv_width
+        from ..step_constants import StepRule, gaussian_read, wishart_inv_width
         from ..use_kernels import Uses, equicorrelated
         f = sc.ctx.factor(op)
         # a score gradient is carried as the row-summed mean square of its entries (`softmax`'s rule gives it that way):
@@ -255,13 +255,12 @@ class Contract(Primitive):
         # anisotropy adds the total fan-in, the operand's own size (a head's bottleneck is averaged over the heads)
         sizes = [sc.ctx.numel(t.dims) for t in op.inputs]
 
-        def passed(g, other, uses, fan_in):
-            return replace(g, rms=abs(f) * other.rms * g.rms, abs_mean=None, kurt=3.0, rho=uses.mean,
-                           rho_across=uses.across_mean,
-                           uses=uses, mixed=True, inv_width=wishart_inv_width(g.inv_width, fan_in),
-                           positions=uses.seq, score_rows=None)
+        def passed(g, i, other, uses, fan_in):
+            return gaussian_read(sc, op.inputs[i], replace(
+                g, rms=abs(f) * other.rms * g.rms, rho=uses.mean, rho_across=uses.across_mean, uses=uses, mixed=True,
+                inv_width=wishart_inv_width(g.inv_width, fan_in), positions=uses.seq, score_rows=None))
 
-        def through_rows(g, other, transport, fan_in):
+        def through_rows(g, i, other, transport, fan_in):
             # a score gradient's rows (`softmax.ScoreRows`) carry its query-row correlations (signals, loss kernel) to an
             # operand's gradient; its mean variance relative to the rows' energy, which g.rms holds, rescales it
             raw = transport(sc.uses_of(g).within)
@@ -270,7 +269,7 @@ class Contract(Primitive):
                 raise UnsupportedFirstStepError(op.kind, op,
                                                 "a score gradient with energy carries no covariance to an operand")
             kernel = None if g.loss_kernel is None else Uses(transport(g.loss_kernel.within) / scale, 0.0)
-            out = passed(g, other, Uses(raw / scale, 0.0), fan_in)
+            out = passed(g, i, other, Uses(raw / scale, 0.0), fan_in)
             return replace(out, rms=out.rms * math.sqrt(scale / g.score_rows.energy), loss_kernel=kernel)
 
         def backward(g):
@@ -279,8 +278,8 @@ class Contract(Primitive):
                 if g.rms > 0:           # else dS = 0 (every row sees one key): dq = dk = 0, nothing read
                     _require_independent_rows(op, classes, queries, keys)
                     sc.state(INDEPENDENT_ROWS)
-                return (passed(g, b, query_independent, sizes[0]),
-                        replace(passed(g, a, key_independent, sizes[1]), loss_kernel=key_independent))
+                return (passed(g, 0, b, query_independent, sizes[0]),
+                        replace(passed(g, 1, a, key_independent, sizes[1]), loss_kernel=key_independent))
             # dq_t = f Sum_s dS_ts k_s and dk_s = f Sum_t dS_ts q_t: the rows' second moments (`softmax.ScoreRows`; the key
             # side against the queries' position covariance Q); no between-sequence part
             if rows.visible.shape != (queries, keys):
@@ -293,8 +292,8 @@ class Contract(Primitive):
             for statement in (rows.stated, *rows.unconfirmed):
                 sc.state(statement)
             q = sc.uses_of(a).within
-            return (through_rows(g, b, rows.query, sizes[0]),
-                    through_rows(g, a, lambda lam: rows.source(lam * q), sizes[1]))
+            return (through_rows(g, 0, b, rows.query, sizes[0]),
+                    through_rows(g, 1, a, lambda lam: rows.source(lam * q), sizes[1]))
         return StepRule(backward, positions=queries, classes=classes)
 
     def limit(self, op, model, xs, layer, name):

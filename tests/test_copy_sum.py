@@ -10,14 +10,15 @@ independent seed sets (`tests/slope_null.py`), Adam and SGD).
 """
 import gc
 from fractions import Fraction
+from functools import partial
 
 import numpy as np
 import pytest
 import torch
 
 from experiments.copy_gradient import CASES, mean_fractions
-from tensor_engine import ADAM, SGD, Assumptions, Graph, derive_for, parameterize, provenance
-from tensor_engine.assumptions import UNCORRELATED_COPY_GRADIENTS
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, parameterize, provenance
+from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, UNCORRELATED_COPY_GRADIENTS
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import total_size
 from tensor_engine.rules import sum_gains
@@ -43,21 +44,25 @@ def _grads(trainable: bool, optimizer, **assumptions):
                  .params["V"].grad for scale in ("training", "init"))
 
 
-def _identical_copies(growing: bool = True, bias: bool = False) -> Graph:
-    """tok -> E -> expand into copies (``growing``: with width) -> (``bias``: + b over features) -> tanh -> loss."""
+def _identical_copies(growing: bool = True, shared: str | None = None) -> Graph:
+    """tok -> E -> expand into copies (``growing``: with width) -> (``shared``: a primitive whose parameter w over the
+    features the copies share) -> tanh -> loss."""
     g = Graph()
     vocab, n = g.dim("vocab", base_size=8), g.dim("n", base_size=16)
     copies = g.dim("copies", width=1, base_size=2) if growing else g.dim("copies", base_size=2)
     x = g.expand(g.linear(g.input("tok", vocab), n, "E"), (copies, n), "x_c", new=(0,))
-    g.loss(g.act(g.bias(x, "b", (n,)) if bias else x, "tanh"))
+    if shared is not None:
+        x = {"bias": lambda: g.bias(x, "w", (n,)), "gain": lambda: g.gain(x, "w", (n,)),
+             "norm": lambda: g.norm(x, "w", over=(n,), gain_dims=(n,)),
+             "lerp": lambda: g.lerp(x, g.act(x, "tanh", "t"), "lerp", "w", dims=(n,))}[shared]()
+    g.loss(g.act(x, "tanh"))
     return g
 
 
 def test_identical_copies_sum_coherently_at_init_and_the_clt_reading_is_stated():
-    """Executed (GraphModel, float64) under a quadratic loss: every copy's gradient is tanh(x) tanh'(x), so the sum
-    over K copies has K times the CLT size K ms(g_c), at both widths. The engine reads that sum as CLT (expand's
-    backward, a bias's gradient over its copies) and states the copies uncorrelated, at either gradient scale; a fixed
-    number of copies states nothing."""
+    """Executed (GraphModel, float64), quadratic loss: identical copies (each copy's gradient tanh(x) tanh'(x)) sum to
+    K^2 ms(g_c), K times the CLT sum expand's backward reads; the engine states that reading (membership) at either
+    gradient scale where the copies grow, and nothing at a fixed count."""
     g = _identical_copies()
     d = derive_for(g, SGD, Assumptions(gradient_scale="init"))
     for ratio in (1, 8):
@@ -71,8 +76,48 @@ def test_identical_copies_sum_coherently_at_init_and_the_clt_reading_is_stated()
     for scale in ("init", "training"):
         at = Assumptions(gradient_scale=scale)
         assert UNCORRELATED_COPY_GRADIENTS in derive_for(_identical_copies(), SGD, at).param_stated["E"]
-        assert UNCORRELATED_COPY_GRADIENTS in derive_for(_identical_copies(bias=True), SGD, at).param_stated["b"]
         assert UNCORRELATED_COPY_GRADIENTS not in derive_for(_identical_copies(growing=False), SGD, at).stated
+
+
+def _sink(growing: bool) -> Graph:
+    """A sink softmax over keys growing (or not) with ``keys``: its sink w's gradient sums over the keys' weights."""
+    g = Graph()
+    probs = g.sink_softmax(g.input("scores", g.dim("heads", width=1)), "probs", sink="w",
+                           keys=Mono.of(keys=1) if growing else Mono(), zero_init=False)
+    g.loss(g.linear(probs, g.dim("out"), "W_out"))
+    return g
+
+
+def _depth_read(features: bool, depth: bool) -> Graph:
+    """A depth read with query w over features (growing with width, or not) of a stack (growing with depth, or not)."""
+    g = Graph()
+    x = g.input("x", g.dim("d", width=1) if features else g.dim("d"), encoding="dense")
+    stack = g.depth_stack(x, "stack", depth=Mono.of(depth=1) if depth else Mono())
+    g.loss(g.linear(g.depth_read(stack, "read", query="w"), g.dim("out"), "W_out"))
+    return g
+
+
+SHARED = {**{name: partial(_identical_copies, shared=name) for name in ("bias", "gain", "norm", "lerp")},
+          "sink_softmax": _sink}
+
+
+@pytest.mark.parametrize("shared", SHARED)
+@pytest.mark.parametrize("growing", [True, False])
+def test_a_parameter_shared_by_growing_copies_states_their_gradients_uncorrelated(shared, growing):
+    """Its gradient sums over its copies (claims.BROADCAST_BACKWARD_SUM, GAIN_PARAM_GRADIENT, CONVEX_MEAN_PLUS_NOISE),
+    read CLT under `uncorrelated copy gradients` where they grow, at either gradient scale."""
+    for scale in ("init", "training"):
+        stated = derive_for(SHARED[shared](growing), SGD, Assumptions(gradient_scale=scale)).param_stated["w"]
+        assert (UNCORRELATED_COPY_GRADIENTS in stated) is growing, scale
+
+
+@pytest.mark.parametrize("features, depth", [(True, True), (True, False), (False, True)])
+def test_a_depth_reads_query_gradient_states_each_growing_sum(features, depth):
+    """sum_s alpha_s (g . (v_s - h)) u_s: alpha_s's gradient over the features (`coefficient-gradient independence`),
+    then over the sources, the query's copies (`uncorrelated copy gradients`), each stated where its count grows."""
+    stated = derive_for(_depth_read(features, depth), SGD, Assumptions(gradient_scale="init")).param_stated["w"]
+    assert (COEFFICIENT_GRADIENT_INDEPENDENCE in stated) is features
+    assert (UNCORRELATED_COPY_GRADIENTS in stated) is depth
 
 
 # a coherent sum over the copies against a CLT one, read from the engine's sum rule (`rules.sum_gains`)

@@ -38,7 +38,7 @@ from .assumptions import GradientScale, Stated
 from .bounds import LOWER, UPPER, Bound, bounds
 from .exponents import ONE, Mono
 from .init_law import InitLaw
-from .onset import forward_sweep, onset
+from .onset import gradient_tracked, onset
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
 from .rules import reselects
@@ -1206,14 +1206,7 @@ def expected_quantities(graph) -> set[tuple[str, str]]:
     Stream starts stand for a typical layer in onset, but are recorded literally: a frozen stream input
     can therefore be expected to change yet have zero measured delta, making conformance fail loudly.
     """
-    def tracked(op, flags):
-        cuts, param_zero = of(op).backward_zero(op, [False] * len(op.inputs), False if op.param else None)
-        return (any(flags[t.name] and not cut for t, cut in zip(op.inputs, cuts))
-                or (op.param is not None and op.param.trainable and param_zero is False))
-
-    tracks = forward_sweep(
-        graph, tracked, lambda name: False,
-        lambda x, previous, start, ops: x or any(previous[r.output.name] for r in ops))
+    tracks = gradient_tracked(graph)
     outputs = [t for t in graph.tensors.values() if t.producer is not None]
     forward = {t.name for t in outputs if t.producer.param is None or not t.producer.param.zero_init}
     candidates = ({("forward", name) for name in forward}

@@ -2578,16 +2578,77 @@ def test_dense_input_default_is_gaussian_and_can_be_stated_explicitly():
     assert any(s.name == "input law override" for s in specified.stated)
 
 
-@pytest.mark.parametrize("depth, reads", [(1, True), (0, False)])
-def test_a_formed_linear_backward_states_its_gaussian_law(depth, reads):
-    """`Linear.first_step` reads W_out^T delta as a Gaussian law where that gradient reaches an op (the hidden layer's),
-    not where its input is the data's."""
-    from tensor_engine.assumptions import GAUSSIAN_BACKWARD_LAW
-    graph = mlp(depth=depth, biases=False)
+def _chain(cut=False):
+    """x -> W_in -> tanh -> (``cut``: stop_gradient) -> W_out."""
+    g = Graph()
+    h = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W_in"), "tanh", "h")
+    g.loss(g.linear(g.stop_gradient(h, "cut") if cut else h, g.dim("out"), "W_out"))
+    return g
+
+
+def _expanded():
+    """tok -> E -> copies along width -> tanh -> W_out."""
+    g = Graph()
+    n = g.dim("n", width=1)
+    x = g.expand(g.linear(g.input("tok", g.dim("vocab")), n, "E"), (g.dim("copies", width=1), n), "x_c", new=(0,))
+    g.loss(g.linear(g.act(x, "tanh", "t"), g.dim("out"), "W_out"))
+    return g
+
+
+def _rotated():
+    g = Graph()
+    hd = g.dim("hd", width=1)
+    g.loss(g.linear(g.rope(g.linear(g.input("x", g.dim("in")), hd, "W_q"), "q_rope", over=hd), g.dim("out"), "W_out"))
+    return g
+
+
+def _mixed():
+    g = Graph()
+    n, d = g.dim("n"), g.dim("d", width=1)
+    x = g.input("x", d)
+    g.loss(g.linear(g.mix(g.linear(x, n, "W_w"), g.linear(x, (n, d), "W_v"), n, "mixed"), g.dim("out"), "W_out"))
+    return g
+
+
+ATTENTION_READS = ("attended", "probs", "W_v", "scores", "W_q", "W_k")
+# name -> (graph, frozen, base sizes, positions, {the tensor whose formed gradient a rule reads as Gaussian: read})
+GAUSSIAN_READS = {
+    "linear": (_chain, (), {"in": 8, "hidden": 16, "out": 4}, 1, {"h": True}),
+    "linear_detached": (lambda: _chain(cut=True), (), {"in": 8, "hidden": 16, "out": 4}, 1, {"cut": False}),
+    "attention": (_attention_graph, (), ATTENTION_BASE, 4, {**dict.fromkeys(ATTENTION_READS, True), "x": False}),
+    "attention_frozen": (_attention_graph, ("W_q", "W_k", "W_v"), ATTENTION_BASE, 4,
+                         dict.fromkeys((*ATTENTION_READS, "x"), False)),
+    "expand": (_expanded, (), {"vocab": 8, "n": 16, "copies": 2, "out": 4}, 1, {"E": True, "t": True}),
+    "expand_frozen": (_expanded, ("E",), {"vocab": 8, "n": 16, "copies": 2, "out": 4}, 1, {"E": False, "t": False}),
+    "rope": (_rotated, (), {"in": 8, "hd": 16, "out": 4}, 4, {"W_q": True, "q_rope": True}),
+    "mix": (_mixed, (), {"n": 3, "d": 16, "out": 4}, 1, {"mixed": True, "W_w": True}),
+}
+
+
+@pytest.mark.parametrize("case", GAUSSIAN_READS)
+def test_a_gradient_read_as_a_gaussian_law_is_stated_where_a_trained_parameter_reads_it(monkeypatch, case):
+    """Every first-step rule reading a formed gradient as Gaussian goes through `step_constants.gaussian_read` (a site
+    reading it on its own is missing from ``reads``), which states `GAUSSIAN_BACKWARD_LAW` exactly where a trained
+    parameter's gradient reads it: not off the data, a stop_gradient or frozen projections. An expand's copy sum states
+    `UNCORRELATED_COPY_GRADIENTS` where its gradient is read."""
+    from tensor_engine import step_constants as module
+    from tensor_engine.assumptions import GAUSSIAN_BACKWARD_LAW, UNCORRELATED_COPY_GRADIENTS
+    build, frozen, base, seq, expected = GAUSSIAN_READS[case]
+    read, reads = module.gaussian_read, {}
+
+    def spy(sc, to, g):
+        reads[to.name] = reads.get(to.name, False) or sc.reads(to, g)
+        return read(sc, to, g)
+    monkeypatch.setattr(module, "gaussian_read", spy)
+    graph = build()
+    if frozen:
+        graph.freeze(*frozen)
     derivation = derive_for(graph, SGD)
-    shape = Shape({"in": 8, "hidden": 16, "out": 4}, {"width": 1.0}, {})
-    model = GraphModel(graph, derivation, parameterize(derivation, SGD), shape)
-    assert (GAUSSIAN_BACKWARD_LAW in step_constants(model, SGD, betas=DEFAULT_BETAS).stated) is reads
+    model = GraphModel(graph, derivation, parameterize(derivation, SGD), Shape(base, {"width": 1.0}, {}))
+    stated = step_constants(model, SGD, betas=DEFAULT_BETAS, seq_len=seq).stated
+    assert reads == expected
+    assert (GAUSSIAN_BACKWARD_LAW in stated) is any(expected.values())
+    assert (UNCORRELATED_COPY_GRADIENTS in stated) is expected.get("E", False)
 
 
 def test_probe_group_constants_use_unprobed_theory():

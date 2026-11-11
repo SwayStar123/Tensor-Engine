@@ -7,7 +7,8 @@ from fractions import Fraction
 from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
-from ..assumptions import LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, SHARED_BATCH_MEAN, Coherence, Stated
+from ..assumptions import (LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, SHARED_BATCH_MEAN, UNCORRELATED_COPY_GRADIENTS,
+                           Coherence, Stated)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
 from ..exponents import ONE, Mono, mono_max
@@ -18,7 +19,7 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
 from ..rulelang import semantics
 from .base import (PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap, Primitive, Sums,
                    backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
-                   rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
+                   rescaled, summed_stated, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
 
 
 def _per_statistic(op, t, reduce):
@@ -106,8 +107,8 @@ class Norm(Primitive):
         backward=(If(L2, claim("L2_NORM_BACKWARD", g=G, gain=GAIN, size=Var("over_size"), x=Input(0)),
                      claim("RMS_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0))),),
         # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
-        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES,
-                                              x=L2_SHIFT, mean=ONE_, noise=ONE_)))
+        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=L2_SHIFT, mean=ONE_, noise=ONE_),
+                                        (UNCORRELATED_COPY_GRADIENTS,)))
     claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE",)     # LayerNorm's centring (predict, first_step)
 
     builders = ("norm",)
@@ -138,7 +139,8 @@ class Norm(Primitive):
 
     def stated(self, op, assumptions=None):
         layer = op.attrs.get("norm_kind", "rms") == "layer"
-        return super().stated(op, assumptions) + ((LAYER_NORM_UNCORRELATED,) if layer else ())
+        return (super().stated(op, assumptions) + ((LAYER_NORM_UNCORRELATED,) if layer else ())
+                + summed_stated(op, (UNCORRELATED_COPY_GRADIENTS,), COPIES))
 
     @staticmethod
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | Reduction | None = None,

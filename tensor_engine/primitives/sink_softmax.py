@@ -20,7 +20,7 @@ do not cover.
 from __future__ import annotations
 
 from .. import provenance, rulelang, rules
-from ..assumptions import SPREAD_ATTENTION
+from ..assumptions import SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS
 from ..exponents import ONE, Mono, mono_max
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
@@ -29,7 +29,7 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
 from ..rulelang import semantics
 from . import softmax
 from .base import (NONNEGATIVE, MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
-                   gradient_formed, same_axes, visible_counts, weight_gradient)
+                   gradient_formed, same_axes, summed_stated, visible_counts, weight_gradient)
 from .softmax import MASKS, Mask, readable, row_visibility, softmax_pairs, softmax_sums
 
 
@@ -85,11 +85,16 @@ class SinkSoftmax(Primitive):
                      Sum(UPDATE, WEIGHT, WEIGHT))),
         # ds_k = p_k (g_k - sum_j p_j g_j): the softmax derivative (the sink slot's weight gradient is 0)
         backward=(claim("BLOCK_SOFTMAX_DERIVATIVE", v=G, size=softmax.VISIBLE),),
-        # db = -p_sink sum_k p_k g_k: the sink weight times a weighted mean of the weights' gradient over the keys,
-        # whose common part is all of it once training aligns the terms, else of relative size keys^-1/2
+        # db = -p_sink sum_k p_k g_k: the sink weight times a weighted mean of the weights' gradient over the keys (the
+        # sink's copies, one per key's weight), whose common part is all of it once training aligns the terms, else of
+        # relative size keys^-1/2
         param_activation=Sum(WEIGHT, broadcast_pick(
-            claim("CONVEX_MEAN_PLUS_NOISE", size=softmax.VISIBLE, mean=ONE_, noise=ONE_))))
+            claim("CONVEX_MEAN_PLUS_NOISE", size=softmax.VISIBLE, mean=ONE_, noise=ONE_),
+            (UNCORRELATED_COPY_GRADIENTS,), softmax.VISIBLE)))
     claims = rule_set.claims()
+
+    def stated(self, op, assumptions=None):
+        return super().stated(op, assumptions) + summed_stated(op, (UNCORRELATED_COPY_GRADIENTS,), softmax.VISIBLE)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """First-order centering of the smooth block-softmax Jacobian applied to the cotangent."""

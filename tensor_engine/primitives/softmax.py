@@ -196,9 +196,9 @@ class Softmax(Primitive):
             # of it sums to zero along the keys (dS = p (dP - <p, dP>): shifting all of a query's scores leaves the softmax
             # unchanged)
             if rows is None:
-                return (replace(mixed_gaussian(gp, 0.0), score_rows=None),)
+                return (replace(mixed_gaussian(sc, op.inputs[0], gp, 0.0), score_rows=None),)
             valued = replace(rows, values=gp.key_uses)
-            return (replace(mixed_gaussian(gp, gp.rms ** 2 * valued.energy), score_rows=valued),)
+            return (replace(mixed_gaussian(sc, op.inputs[0], gp, gp.rms ** 2 * valued.energy), score_rows=valued),)
         return StepRule(backward, classes=classes)          # the attend reads its weights at these classes
 
     limit_masked = True

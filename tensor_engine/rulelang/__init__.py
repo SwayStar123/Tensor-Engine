@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
-from ..assumptions import ACTIVATION_ALIGNMENT, UNCORRELATED_COPY_GRADIENTS
+from ..assumptions import ACTIVATION_ALIGNMENT, Stated
 
 class Expr:
     """A rule expression; its value is a list of exponent terms."""
@@ -415,20 +415,23 @@ def present_(e: Expr) -> Cond:
     return Not(Absent(e))
 
 
-def pick(e: Expr, also: Cond | None = None, over: Expr | None = None) -> If:
+def _independent(e: Expr, stated: tuple[Stated, ...], over: Expr | None) -> Expr:
+    """``e``'s independent (CLT) term, read under ``stated`` about its sum over ``over``."""
+    return Under(stated, Term(e, 1), over) if stated else Term(e, 1)
+
+
+def pick(e: Expr, also: Cond | None = None, stated: tuple[Stated, ...] = (), over: Expr | None = None) -> If:
     """Of a sum's coherent (training) and independent (CLT) terms, the one the gradient scale picks; ``also``: a
-    further condition for the coherent one (a sum over copies: `copy_common`); ``over``: the copies the independent
-    term sums, read uncorrelated (`UNCORRELATED_COPY_GRADIENTS`)."""
-    independent = Term(e, 1) if over is None else Under((UNCORRELATED_COPY_GRADIENTS,), Term(e, 1), over)
-    return If(TRAINING if also is None else And(also, TRAINING), Term(e, 0), independent)
+    further condition for the coherent one; ``stated``: what the independent term's sum over ``over`` rests on."""
+    return If(TRAINING if also is None else And(also, TRAINING), Term(e, 0), _independent(e, stated, over))
 
 
-def broadcast_pick(e: Expr, uncorrelated: bool = False) -> If:
+def broadcast_pick(e: Expr, stated: tuple[Stated, ...] = (), over: Expr = COPIES) -> If:
     """Of a broadcast sum's coherent and independent terms, the independent one when the use's mean vanishes (or is
-    not yet built, at init), else the larger of it and the coherent one shifted by that mean. ``uncorrelated``: the
-    independent term reads its `COPIES` uncorrelated (`UNCORRELATED_COPY_GRADIENTS`)."""
+    not yet built, at init), else the larger of it and the coherent one shifted by that mean; ``stated``, ``over``:
+    as `pick`'s."""
     mean = Var("broadcast_mean")
-    independent = Under((UNCORRELATED_COPY_GRADIENTS,), Term(e, 1), COPIES) if uncorrelated else Term(e, 1)
+    independent = _independent(e, stated, over)
     return If(Absent(mean), independent, MaxOf(Cat(Sum(Term(e, 0), mean), independent)))
 
 

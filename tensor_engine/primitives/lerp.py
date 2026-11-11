@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rulelang
-from ..assumptions import PRODUCT_CHANGE_MOMENTS
+from ..assumptions import PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..capture import join_scaled, leading_indices
 from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
@@ -13,7 +13,7 @@ from ..lipschitz import OpBound
 from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick,
                         claim, present)
 from .base import (POSITION_WISE, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient, param_axes,
-                   same_axes, suffix_axes)
+                   same_axes, suffix_axes, summed_stated)
 from .dependence import param_copies, pointwise
 
 
@@ -69,8 +69,11 @@ class Lerp(Primitive):
                              grown=Var("grown")), init=(1, 2), grown=(5, 6), decorrelates=True),
         backward=(MaxOf(Cat(G, TO_END)), TO_END),
         param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=MaxOf(Cat(X, Input(1))), mean=ONE_,
-                                    noise=ONE_)))
+                                              noise=ONE_), (UNCORRELATED_COPY_GRADIENTS,)))
     claims = rule_set.claims()
+
+    def stated(self, op, assumptions=None):
+        return super().stated(op, assumptions) + summed_stated(op, (UNCORRELATED_COPY_GRADIENTS,), COPIES)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centre ``(1 - w) g`` and ``w g`` without losing the cancellation in the first Jacobian."""

@@ -55,7 +55,7 @@ from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 import numpy as np
 
 from . import constants
-from .assumptions import FIRST_STEP_COHERENCE_RATIOS, DataLaw, SpectralProbe, Stated
+from .assumptions import FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, DataLaw, SpectralProbe, Stated
 from . import init_law
 from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
@@ -149,12 +149,22 @@ def scaled(stat: Stat, factor: float) -> Stat:
     return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs)
 
 
-def mixed_gaussian(g: Stat, ms: float, fan_in: float | None = None, orthogonal_rows: float | None = None) -> Stat:
-    """The gradient after a random linear map (a sum over many independent terms): Gaussian of mean square ``ms``, the
-    correlations of the uses kept (the same matrix acts on every use), and now a random Jacobian. ``fan_in``: the map's
-    input size, which it adds to the Jacobian's anisotropy (`inv_width`, the recursion of claim `readout_coherence`);
-    ``orthogonal_rows``: the map is an orthogonal init matrix with that fan-out (`haar_inv_width`), else Gaussian."""
-    out = replace(g, rms=math.sqrt(max(ms, 0.0)), abs_mean=None, kurt=3.0, mixed=True, score_rows=None, key_uses=None)
+def gaussian_read(sc: "StepContext", to, g: Stat) -> Stat:
+    """``g``, a gradient formed for the tensor ``to``, read as a Gaussian law (a Gaussian's E|x| and kurtosis): stated
+    where a trained parameter's gradient reads it (`StepContext.reads`)."""
+    if sc.reads(to, g):
+        sc.state(GAUSSIAN_BACKWARD_LAW)
+    return replace(g, abs_mean=None, kurt=3.0)
+
+
+def mixed_gaussian(sc: "StepContext", to, g: Stat, ms: float, fan_in: float | None = None,
+                   orthogonal_rows: float | None = None) -> Stat:
+    """The gradient formed for ``to`` after a random linear map (a sum over many independent terms): Gaussian of mean
+    square ``ms`` (`gaussian_read`), the correlations of the uses kept (the same matrix acts on every use), and now a
+    random Jacobian. ``fan_in``: the map's input size, which it adds to the Jacobian's anisotropy (`inv_width`, the
+    recursion of claim `readout_coherence`); ``orthogonal_rows``: the map is an orthogonal init matrix with that fan-out
+    (`haar_inv_width`), else Gaussian."""
+    out = gaussian_read(sc, to, replace(g, rms=math.sqrt(max(ms, 0.0)), mixed=True, score_rows=None, key_uses=None))
     if fan_in is None:
         return out
     w = (wishart_inv_width(g.inv_width, fan_in) if orthogonal_rows is None
@@ -204,11 +214,12 @@ def logit_moment(stat: Stat, classes: int) -> float:
     return 1.0 + (classes + 1) * stat.inv_width
 
 
-def product_stat(sc: "StepContext", g: Stat, x: Stat, count: float = 1.0) -> Stat:
-    """The statistics of g times an independent factor x per entry (the gradient of the other factor of a product), summed
-    over ``count`` entries: the correlation of the uses is the Hadamard product of g's and x's, a shared gradient stays shared
-    in proportion to x's pair correlation, E|g x| = E|g| E|x|, the kurtosis the product of the kurtoses; a sum of several
-    such terms is Gaussian (a random Jacobian). The loss kernel takes the same Hadamard factor."""
+def product_stat(sc: "StepContext", to, g: Stat, x: Stat, count: float = 1.0) -> Stat:
+    """The statistics of the gradient formed for ``to``, g times an independent factor x per entry (the gradient of
+    the other factor of a product), summed over ``count`` entries: the correlation of the uses is the Hadamard product
+    of g's and x's, a shared gradient stays shared in proportion to x's pair correlation, E|g x| = E|g| E|x|, the
+    kurtosis the product of the kurtoses; a sum of several such terms is read Gaussian (`gaussian_read`, a random
+    Jacobian). The loss kernel takes the same Hadamard factor."""
     ug, ux = sc.uses_of(g), sc.uses_of(x)
 
     def times_x(u: Uses | None) -> Uses | None:
@@ -217,7 +228,7 @@ def product_stat(sc: "StepContext", g: Stat, x: Stat, count: float = 1.0) -> Sta
     out = replace(g, rms=g.rms * x.rms * math.sqrt(count), abs_mean=g.abs * x.abs, kurt=g.kurt * x.kurt,
                   rho=uses.mean, rho_across=uses.across_mean, uses=uses,
                   loss_kernel=times_x(g.loss_kernel), share=g.share * sc.pair_correlation(x), score_rows=None)
-    return out if count == 1 else replace(out, abs_mean=None, kurt=3.0, mixed=True)
+    return out if count == 1 else gaussian_read(sc, to, replace(out, mixed=True))
 
 
 def _correlation(mixed: np.ndarray, parts: int) -> np.ndarray:
@@ -531,10 +542,15 @@ class StepContext:
     loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
     loss_rows: int = 1                                  # the loss's rows, batch x its positions: the mean loss's divisor
     stated: dict = field(default_factory=dict)          # the assumptions the rules applied (`state`), in order
+    tracked: frozenset[str] = frozenset()     # tensors a trained parameter's gradient reads (`onset.gradient_tracked`)
 
     def state(self, assumption: Stated) -> None:
         """Record an assumption a rule applied (reported by `StepConstants.stated`)."""
         self.stated[assumption] = None
+
+    def reads(self, to, g: Stat) -> bool:
+        """Whether a trained parameter's gradient reads ``g``, a nonzero gradient formed for the tensor ``to``."""
+        return g.rms > 0 and to.name in self.tracked
 
     def extent(self, x: Stat) -> int:
         """A tensor's position extent: its own, else the sequence length."""
@@ -1144,6 +1160,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     with their encoding's RMS; ``input_stats`` supplies named input moments and correlations instead. These laws are
     reported in ``stated``. Output scaling of ops that publish prediction metadata is rejected until that metadata
     can represent the scale. Shared parameters across depth are unsupported until their joint gradient laws are composed."""
+    from .onset import gradient_tracked
     from .primitives import of
     from .torch_model import param_groups
     from .torch_optim import DEFAULT_EPS
@@ -1153,7 +1170,8 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         raise NotImplementedError("first-step constants for depth-tied parameters require aggregation of shared-use gradient laws")
     ctx = replace(model.ctx, seq_len=seq_len, notes={})
     data = data or DataLaw()
-    sc = StepContext(ctx, batch, seq_len, data.tokens)
+    sc = StepContext(ctx, batch, seq_len, data.tokens,
+                     tracked=frozenset(name for name, flag in gradient_tracked(graph).items() if flag))
     state: dict = {}                        # tensor -> instance id of its current producer (None: a graph input)
     instances: list[tuple] = []             # (op, layer, input instance ids)
     for t in graph.tensors.values():

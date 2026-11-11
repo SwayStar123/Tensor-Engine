@@ -145,6 +145,17 @@ def forward_sweep(graph: Graph, rule, start: Callable[[str], bool], combine) -> 
     raise RuntimeError("onset: stream fixed point not reached")
 
 
+def gradient_tracked(graph: Graph) -> dict[str, bool]:
+    """Whether autograd forms each tensor's gradient: a trainable parameter reaches it along inputs its ops send a
+    gradient to (`Primitive.backward_zero`), so that parameter's gradient reads it."""
+    def tracked(op, flags):
+        cuts, param_zero = of(op).backward_zero(op, [False] * len(op.inputs), False if op.param else None)
+        return (any(flags[t.name] and not cut for t, cut in zip(op.inputs, cuts))
+                or (op.param is not None and op.param.trainable and param_zero is False))
+    return forward_sweep(graph, tracked, lambda name: False,
+                         lambda x, previous, start, ops: x or any(previous[r.output.name] for r in ops))
+
+
 def _zeros(graph: Graph, pzero: dict[str, bool]) -> dict[str, bool]:
     """Tensor zero flags with these parameter zero flags."""
     def rule(op, z):

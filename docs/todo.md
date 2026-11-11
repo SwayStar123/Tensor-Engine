@@ -114,8 +114,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   graphs: non-cancellation of a sum of transposed vectors (P51 4.5 sum bound or 1B, under global consumer ordering).
   Open: a per-ray discharge (every certified fan-in must grow on every axis); the bridge "the graph in a topological
   order is a GenX program" (`transpose program bridge`, stated where the guard discharges) is not in Lean. Stated, not
-  derived: `uncorrelated copy gradients` (expand / bias copy sums), `gaussian backward law` (`Linear.first_step`); the
-  gain-gradient copy sum (claims.GAIN_PARAM_GRADIENT: gain, norm, lerp) still reads its copies uncorrelated unstated.
+  derived: `uncorrelated copy gradients` (every copy sum: expand, bias, gain, norm, lerp, nGPT step, sink, depth read),
+  `gaussian backward law` (every formed gradient read Gaussian in a step constant, `step_constants.gaussian_read`).
   The norm backward's attainment is gated by gradient parity (sign-symmetric flip sources, a growing statistic, the
   stated `deterministic loss gradient at init`); the coefficient certificate and first-step constant still read an
   uncorrelated gradient.

@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 from .. import rulelang
-from ..assumptions import PRODUCT_CHANGE_MOMENTS
+from ..assumptions import PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from .base import (KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive, Sums, Tail,
                    bounded, constant_start, derived_scale_tail, init_value, mapped_parameter, param_along, passes,
-                   refuse_unknown_gain, rescaled, weight_gradient, same_axes)
+                   refuse_unknown_gain, rescaled, summed_stated, weight_gradient, same_axes)
 from .dependence import param_copies, pointwise
 
 
@@ -82,8 +82,12 @@ class Gain(Primitive):
         delta=Acting(present("GAIN_DELTA", sigma=Var("sigma"), dx=DX, mu=Var("mu"), x=X, grown=Var("grown")),
                      init=(0,), grown=(2,), decorrelates=False),
         backward=(claim("GAIN_BACKWARD", g=G, sigma=SIGMA),),
-        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=X, mean=ONE_, noise=ONE_)))
+        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=X, mean=ONE_, noise=ONE_),
+                                        (UNCORRELATED_COPY_GRADIENTS,)))
     claims = rule_set.claims()
+
+    def stated(self, op, assumptions=None):
+        return super().stated(op, assumptions) + summed_stated(op, (UNCORRELATED_COPY_GRADIENTS,), COPIES)
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 1})  # x * w

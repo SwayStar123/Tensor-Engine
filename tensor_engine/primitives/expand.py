@@ -15,9 +15,6 @@ from .base import (KEPT, MOVES_COORDINATES, POSITION_WISE, Accumulation, Depende
                    backward_coherence, own_first, rescaled)
 from .dependence import Gather
 
-COPY_COUNT = Sub(Var("output_size"), Var("input_size"))          # an input feature's copies
-
-
 class Expand(Gather, Primitive):
     kind = "expand"
     sums = Sums.DECLARED
@@ -76,8 +73,9 @@ class Expand(Gather, Primitive):
     # copies' gradients have a common part at training scale, else (and at init) a CLT sum of uncorrelated copies
     rule_set = rulelang.RuleSet(
         "expand", forward=claim("EXPAND_FORWARD", x=X), delta=present("EXPAND_FORWARD", x=DX),
-        backward=(pick(claim("BROADCAST_BACKWARD_SUM", copies=COPY_COUNT, mean=G, noise=G), Flag("copy_common"),
-                       COPY_COUNT),))
+        backward=(pick(claim("BROADCAST_BACKWARD_SUM", copies=Sub(Var("output_size"), Var("input_size")), mean=G,
+                             noise=G), Flag("copy_common"), (UNCORRELATED_COPY_GRADIENTS,),
+                       Sub(Var("output_size"), Var("input_size"))),))
     claims = rule_set.claims()
 
     def hidden_after(self, op, hidden):
@@ -138,15 +136,16 @@ class Expand(Gather, Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..step_constants import StepRule
+        from ..step_constants import StepRule, gaussian_read
         copies = sc.ctx.numel(op.output.dims) / sc.ctx.numel(op.inputs[0].dims)
-        # the gradient of a feature sums over its copies' gradients, taken independent (a random linear map's rows differ per
-        # copy): ms times the copies (claim BROADCAST_BACKWARD_SUM, the independent part)
+        # the gradient of a feature sums over its copies' gradients, taken uncorrelated: ms times the copies (claim
+        # BROADCAST_BACKWARD_SUM, the independent part), read Gaussian
         def backward(g):
             if copies == 1:
                 return (g,)
-            sc.state(UNCORRELATED_COPY_GRADIENTS)
-            return (replace(g, rms=g.rms * copies ** 0.5, abs_mean=None, kurt=3.0),)
+            if sc.reads(op.inputs[0], g):       # at any count: a fixed K's constant is K s^2, identical copies' K^2 s^2
+                sc.state(UNCORRELATED_COPY_GRADIENTS)
+            return (gaussian_read(sc, op.inputs[0], replace(g, rms=g.rms * copies ** 0.5)),)
         return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)      # claim EXPAND_FORWARD: the same entries
 
     def limit(self, op, model, xs, layer, name):

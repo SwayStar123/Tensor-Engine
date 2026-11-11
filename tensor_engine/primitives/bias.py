@@ -6,14 +6,13 @@ from fractions import Fraction
 from .. import lineage, provenance, rulelang
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..capture import shifted
-from ..claims import core
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
-from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present, semantics
+from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
 from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
                    Primitive, Sums, Tail, equal, heavier, mix, own_first, passes, released_zeros_stated, rescaled,
                    param_along, scaled_tail, stored_std, weight_gradient, weight_std, param_axes, same_axes,
-                   suffix_axes)
+                   suffix_axes, summed_stated)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 from .dependence import param_copies, pointwise
@@ -106,7 +105,7 @@ class Bias(Primitive):
         delta=present("ADD_BOUND", a=DX, b=UPDATE),
         backward=(claim("ADD_BACKWARD", g=G),),
         param_activation=broadcast_pick(claim("BROADCAST_BACKWARD_SUM", copies=COPIES, mean=ONE_, noise=ONE_),
-                                        uncorrelated=True))
+                                        (UNCORRELATED_COPY_GRADIENTS,)))
     claims = rule_set.claims()
 
     def param_roles(self, op):
@@ -119,8 +118,7 @@ class Bias(Primitive):
         return op.inputs
 
     def stated(self, op, assumptions=None):
-        copies = (UNCORRELATED_COPY_GRADIENTS,) if core.growing(semantics.quantity(COPIES, op)) else ()
-        return released_zeros_stated(self, op, assumptions) + copies
+        return released_zeros_stated(self, op, assumptions) + summed_stated(op, (UNCORRELATED_COPY_GRADIENTS,), COPIES)
 
     def hidden_after(self, op, hidden):
         return KEPT if hidden == MASKED else RELEASED       # -inf + b = -inf for a finite b; 0 + b is not 0 (stated)

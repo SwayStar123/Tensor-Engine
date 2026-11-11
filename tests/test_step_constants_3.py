@@ -11,7 +11,7 @@ from tests.step_constants_cases import (
     test_large_correlated_gradient_draw_keeps_rank_one,
     test_op_scales_are_composed_in_forward_and_backward_constants,
     test_dense_input_default_is_gaussian_and_can_be_stated_explicitly,
-    test_a_formed_linear_backward_states_its_gaussian_law,
+    test_a_gradient_read_as_a_gaussian_law_is_stated_where_a_trained_parameter_reads_it,
     test_probe_group_constants_use_unprobed_theory,
     test_depth_tied_constants_raise_before_any_uses_are_dropped,
     test_scaled_attention_metadata_is_explicitly_unsupported,

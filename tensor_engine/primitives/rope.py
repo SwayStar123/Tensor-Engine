@@ -192,9 +192,9 @@ class Rope(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..step_constants import StepRule
+        from ..step_constants import StepRule, gaussian_read
         # a rotation preserves the sum of squares; it differs between positions, so a shared gradient does not stay shared
-        return StepRule(lambda g: (replace(g, abs_mean=None, kurt=3.0, share=0.0),))
+        return StepRule(lambda g: (gaussian_read(sc, op.inputs[0], replace(g, share=0.0)),))
 
     def limit(self, op, model, xs, layer, name):
         if "buffer" in op.attrs:
