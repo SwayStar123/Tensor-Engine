@@ -134,7 +134,7 @@ def test_a_step_whose_eps_damps_two_grades_keeps_the_statement_and_trains_apart(
     assert not d.exchange_certificates
     (why,) = d.uncertified_exchanges.values()
     assert list(d.uncertified_exchanges) == [("W_k", "W_q")]
-    assert why.endswith("'s step is not covariant with its weight")
+    assert why.endswith("'s step is not covariant with its weight by its declared grades")
     assert [s.statement.split(":")[0] for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["W_k, W_q"]
     for ratio in (2, 3):
         shape = Shape(BASE, _ratios("width", ratio), {})
@@ -162,11 +162,22 @@ def test_clipping_inside_a_graft_keeps_the_statement_and_trains_apart():
     optimizer = Chain(Grafted(Clipped(Identity(), d=1), Elementwise()))
     d, others = points(pair("contract"), optimizer)
     assert not d.exchange_certificates
-    assert d.uncertified_exchanges == {("U", "W"): "U's step is not covariant with its weight"}
+    assert d.uncertified_exchanges == {("U", "W"): "U's step is not covariant with its weight when executed"}
     assert [s.statement.split(":")[0] for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["U, W"]
     shape = Shape({"in": 8, "k": 4, "d": 16}, _ratios("width", 2), {})
     mid = losses(d, parameterize(d, optimizer), optimizer, shape)
     assert min(gap(mid, losses(o, parameterize(o, optimizer), optimizer, shape)) for o in others) > 1e-6
+
+
+def test_a_clip_beyond_the_sampled_gradients_keeps_the_statement_by_its_grades():
+    """A clip at 1e30 never fires on the sampled gradients, so the executed check passes; the declared clip premise
+    still refuses (the step stops following its gradient past it): the statement stays with the symbolic reason."""
+    optimizer = Chain(Clipped(Identity(), d=1e30))
+    assert covariant(pair("contract"), optimizer) == {"U": True, "W": True}
+    d = derive_for(pair("contract"), optimizer)
+    assert not d.exchange_certificates
+    assert d.uncertified_exchanges == {("U", "W"): "U's step is not covariant with its weight by its declared grades"}
+    assert [s.statement.split(":")[0] for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["U, W"]
 
 
 def test_a_rescaling_through_a_norm_rests_on_its_eps():

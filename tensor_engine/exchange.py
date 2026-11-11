@@ -1,8 +1,9 @@
 """Exchange certificates: an exchange midpoint (`solve._order_choices`) trains exactly as every order's maximal point.
 
 Each order's point must differ from the midpoint by an exact loss rescaling resting on nothing and moving no stream,
-with every other rule the midpoint's and each moved parameter's executed step moving its weight with that law: then
-it is a gauge.
+with every rule the midpoint's moved by that law (`rescaling.moved_rule`) and each moved parameter's step covariant:
+then it is a gauge. Both covariance checks are required: the symbolic one is exact on the declared grades, the executed
+one samples the shipped step.
 """
 from __future__ import annotations
 
@@ -12,7 +13,9 @@ from .assumptions import Stated
 from .calculus import update_descriptors
 from .errors import DerivationError
 from .exponents import ONE, Envelope, Mono
+from .grades import Expression
 from .parameterization import parameterize, refusal
+from .rescaling import moved_rule
 from .solve import Derivation, Exchange, derive_uncertified, exchange_orders, rescalings
 
 COEFFICIENTS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
@@ -85,12 +88,16 @@ def _departure(d: Derivation, rules: dict, laws, other: Derivation, optimizer, e
     if moved.keys() != rules.keys():
         return "it rules other parameters"
     for name, rule in rules.items():
-        # the forward reads every multiplier; the executed step (`_covariant`) checks a moved parameter's other rules
-        kept = ("multiplier",) if name in shift else COEFFICIENTS
-        if any(getattr(moved[name], f) != getattr(rule, f) for f in kept):
+        expected = {f: getattr(rule, f) for f in COEFFICIENTS}
+        if name in shift:
+            if not _graded_step(optimizer, d.params[name]) or not all(isinstance(v, Mono | None)
+                                                                      for v in expected.values()):
+                return f"{name}'s step is not covariant with its weight by its declared grades"
+            expected = moved_rule(rule, shift[name], optimizer, d.params[name])
+        if any(getattr(moved[name], f) != expected[f] for f in COEFFICIENTS):
             return f"{name}'s rule is not the midpoint's moved by its rescaling"
         if name in shift and not _covariant(d.graph, rules, moved, name, shift[name], optimizer):
-            return f"{name}'s step is not covariant with its weight"
+            return f"{name}'s step is not covariant with its weight when executed"
     return None
 
 
@@ -113,12 +120,32 @@ def _moved_scales(d: Derivation, other: Derivation) -> dict[str, Mono] | None:
     return shift
 
 
+def _graded_step(optimizer, r) -> bool:
+    """Whether the parameter's declared step moves exactly with a rescaling of its weight as `rescaling.moved_rule` reads
+    it: no manifold, clip or gradient-coupled L2; its step and damped quantities each of one grade (`grades`)."""
+    param, geometry = r.param, r.geometry
+    transform = optimizer.transform_for(param, geometry)
+    if optimizer.manifold_for(param, geometry) is not None or transform.clip_premise is not None \
+            or optimizer.gradient_coupled_l2_for(param, geometry):
+        return False
+    output, damping = optimizer.records_for(param, geometry)
+    degree, damped = optimizer.noise_powers(param, geometry)
+    if not _graded(output, degree, 1 if transform.weight_relative else 0):
+        return False
+    if damping is None or damped is None:
+        return damping is None and damped is None
+    return all(_graded(quantity, damped, 0) for quantity in damping)
+
+
+def _graded(expression: Expression, gradient, weight) -> bool:
+    return expression.homogeneous and expression.grade.gradient == gradient and expression.grade.weight == weight
+
+
 def _covariant(graph, rules: dict, moved: dict, name: str, m: Mono, optimizer) -> bool:
     """Whether ``name``'s executed step (`torch_bridge.param_groups` run by `EngineOptimizer`: its transform with every
     wrapper and its state, its manifold and weight decay) under ``moved``'s rules, from its init moved by m on the
     gradients moved by m^-1, moves the weight by m at every step it takes under ``rules``: at sizes where m is each of
-    `SCALES`, on gradients whose sizes span `GRADIENT_SCALES` (past every constant a step holds, e.g. a clip
-    threshold)."""
+    `SCALES`, on gradients whose sizes span `GRADIENT_SCALES` (sampled: a constant outside them goes unseen)."""
     axes = {a for rule in (rules[name], moved[name]) for f in COEFFICIENTS
             if isinstance(v := getattr(rule, f), Mono | Envelope) for a in v.axes}
     for ratios in _sizes(m, axes):
