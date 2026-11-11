@@ -23,7 +23,7 @@ from functools import reduce
 from typing import NamedTuple, Sequence
 
 from .coefficient_certificates import Expr, claim_enclosure, lit, render_lean, theta
-from .core import Claim, claim_exports
+from .core import Bounds, Claim, claim_exports
 
 AREA = "Rates"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Rates.PairDefs", "TensorEngine.Proofs.Rates.HomDefs",
@@ -96,6 +96,7 @@ def _rate_constants(_constants, *, sigma, lipschitz, phi0, kernel: Sequence, wid
 
 MLP_INIT_RATE = Claim(
     name="mlp_init_rate",
+    bounds=Bounds.EXACT,
     used_by=("min_width (`_generic_ms`, `_certificates`: the width from which a layer's predicted RMS holds, from "
              "msConst) and validation (tests/test_claims_rates.py): the finite-width fluctuation of a hidden layer's "
              "mean square around the Gaussian-process kernel q_l at init is O(n^-1/2), with an explicit constant; "
@@ -318,6 +319,7 @@ _PROGRAM = """∀ (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ
 
 USED_ONCE_INIT_RATE = Claim(
     name="used_once_init_rate",
+    bounds=Bounds.EXACT,
     used_by=("min_width (`_used_once`: the constants of the init RMS of a `linear` op output of a residual-MLP-shaped "
              "program, whose `add` / `scale` / `residual` ops are `Combine` instructions of the stream and whose `act` "
              "is the nonlinearity; `residual_init_window` turns them into a width); quantifies netsor_master "
@@ -363,6 +365,7 @@ USED_ONCE_INIT_RATE = Claim(
 
 RESIDUAL_INIT_RATE = Claim(
     name="residual_init_rate",
+    bounds=Bounds.EXACT,
     used_by=("residual_init_window (its rate for the abstract residual MLP); the executed-forward bridge of "
              "used_once_init_rate for residual_init_limit"),
     statement=(
@@ -466,6 +469,7 @@ _WIN_X = ("Real.sqrt (∑ a ∈ P, w a * Ops.meanSquare n (Ops.linear (σw / Rea
 
 RESIDUAL_INIT_WINDOW = Claim(
     name="residual_init_window",
+    bounds=Bounds.EXACT,
     used_by=("min_width (`_used_once`, `_UsedOnce.width`: the init RMS over the positions of a `linear` op output of "
              "a program whose `act` reads the stream `g^0 + c Σ g^j` of `add` / `scale` / `residual` Combine "
              "instructions with one nonlinearity, one σ and one c, its first matrix on a graph input; the constants "
@@ -550,6 +554,7 @@ def _hom_constants(_constants, *, sigma, gain, fourth, q0, width, depth: int) ->
 
 MLP_INIT_RATE_HOMOGENEOUS = Claim(
     name="mlp_init_rate_homogeneous",
+    bounds=Bounds.EXACT,
     used_by=("min_width (`_homogeneous_ms`, `_certificates`, `_approximations`: the width of a plain chain `linear`, "
              "`act`, ... whose `act` declares `Activation.homogeneity_claim`; linear, not geometric, growth in depth)"),
     statement=(
@@ -597,6 +602,7 @@ def _first_layer_constants(_constants, *, kernel) -> FirstLayerConstants:
 
 FIRST_LAYER_RATE = Claim(
     name="first_layer_rate",
+    bounds=Bounds.EXACT,
     used_by=("min_width (`_first_layer_ms`, `_certificates`: the width of a matrix on a graph input, with no "
              "nonlinearity upstream; its constant does not involve φ and is sharper than mlp_init_rate's 4 q_0²)"),
     statement=("First layer of the MLP of mlp_init_rate, any φ (`Limits.pre … 0` does not depend on φ; any d0, x, σ, "

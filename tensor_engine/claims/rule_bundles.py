@@ -96,6 +96,7 @@ ATTEND_COHERENT_BOUND = Claim(
 
 ATTEND_RANDOM_WEIGHTS = Claim(
     name="attend_random_weights",
+    bounds=Bounds.UPPER,
     used_by=("rules.forward (attend) for a softmax of random scores; `AttendClaims` (its forward bound); round 4 "
              "extension of claims.ATTEND_MEAN_PLUS_NOISE, which fixes the weights"),
     statement=("Attention as executed with RANDOM probability weights: z = sum_k P_k V_k (`Ops.attend`) for one "
@@ -168,6 +169,7 @@ ATTEND_LINEAR_VALUES = Claim(
 
 ATTEND_SPREAD_PRODUCT = Claim(
     name="attend_spread_product",
+    bounds=Bounds.UPPER,
     used_by=("`AttendClaims` (the weights' product bound `p2`) under the rule's spread-attention assumption, composed "
              "in `attend_claims_spread`; claims.SOFTMAX_UNIFORM_INIT"),
     statement=("The causal softmax row as executed (`Ops.causalSoftmaxRow`) is a probability row for ANY scores "
@@ -359,6 +361,7 @@ FORCED_RESPONSE_EXACT = Claim(
 
 FORCED_RESPONSE_NEAR_IDENTITY = Claim(
     name="forced_response_near_identity",
+    bounds=Bounds.UPPER,
     used_by="primitives.residual.GROWN_RESPONSE (the relative PROP_GROWN response accumulated through a stream)",
     statement=("If ||A_l^(L) - I|| <= K L^p with fixed K >= 0 and p <= -1, the forced response is bounded by "
                "sqrt(2) exp(K), uniformly in L, and has relative depth exponent zero."),

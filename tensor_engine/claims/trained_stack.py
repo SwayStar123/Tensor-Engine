@@ -135,6 +135,7 @@ _HDEPTH_NOTCOV = "that HDEPTH holds for a given gradient-based run (a hypothesis
 
 MUON_STEP_OPBOUND = Claim(
     name="muon_step_opbound",
+    bounds=Bounds.UPPER,
     used_by=("the update response of the Muon / orthogonalised transform on a layer whose step is a learning rate times "
              "`Ops.orthogonalise` of any matrix (`UpdateActions`): the step and the grown part act on arbitrary vectors with "
              "the flat operator-norm gain"),
@@ -563,6 +564,7 @@ _SUB = (
 
 SUBSTACK_STREAM_BOUND = Claim(
     name="substack_stream_bound",
+    bounds=Bounds.UPPER,
     used_by=("the depth recursion of the residual rules (the sweep's stream loop) for a stack whose blocks are "
              "ARBITRARY sublayers (attention, MLP, ...) with the coherent reading of the propagated change over depth "
              "(the tied reading of the stated depth-coherence policy, the worst case, exact at alpha = 1)"),
@@ -624,6 +626,7 @@ _ATTN = (
 
 ATTENTION_SCORE_FEATURES = Claim(
     name="attention_score_features",
+    bounds=Bounds.UPPER,
     used_by=("the attention sublayer's bounds (`attention_sublayer_bounds`) for plain attention and for QK-norm "
              "(`deep_transformer(qk_norm=True)`): the constants ρ and μ of the two score feature maps"),
     statement=("Deterministic, global. (1) The identity is a score feature map with ρ = 1 and step μ = 0. (2) QK-NORM "
@@ -642,6 +645,7 @@ ATTENTION_SCORE_FEATURES = Claim(
 
 ATTENTION_SUBLAYER_BOUNDS = Claim(
     name="attention_sublayer_bounds",
+    bounds=Bounds.UPPER,
     used_by=("the depth recursion of the residual rules for a stack with causal pre-norm attention (plain or QK-norm) and a "
              "fixed head count: the sublayer supplies the four bounds of `substack_stream_bound` with constants independent of "
              "sequence length and depth, and of width when ν = |κ| n stays bounded (the engine's score multiplier n^-1 at a "
@@ -673,6 +677,7 @@ ATTENTION_SUBLAYER_BOUNDS = Claim(
 
 MLP_SUBLAYER_BOUNDS = Claim(
     name="mlp_sublayer_bounds",
+    bounds=Bounds.UPPER,
     used_by=("the depth recursion of the residual rules for the MLP sublayer of a pre-norm transformer "
              "(`deep_transformer`'s ln_mlp, W_up, gelu, W_down), as an EXACT sublayer: the trained network's executed change, "
              "not the engine's channel model"),
@@ -702,6 +707,7 @@ _TF = (
 
 PRENORM_TRANSFORMER_TRAINED_ALPHA_ONE = Claim(
     name="prenorm_transformer_trained_alpha_one",
+    bounds=Bounds.UPPER,
     used_by=("solve.evaluate on `deep_transformer(scale_heads=False)` (plain or QK-norm attention, fixed head count, gelu "
              "MLP) at alpha = 1 under Adam with the engine's weight decay: the engine's exponents (score factor n^-1, residual "
              "L^-1, block init n^-1/2, lr n^-1 and decay n, gains' lr and decay 1) keep the trained network's residual stream "
@@ -868,6 +874,7 @@ _OWN = """(∀ j ≤ 2 * Lb N, Mt.kres N ^ 2 * Rules.TrainedDeep.mxs T (n N) (Ru
 
 PRENORM_TRANSFORMER_ALPHA_HALF_TRAINED = Claim(
     name="prenorm_transformer_alpha_half_trained",
+    bounds=Bounds.UPPER,
     used_by=("solve.evaluate on `deep_transformer(scale_heads=False)` at imposed alpha = 1/2 under AdamW: the two "
              "hypotheses the engine's independent reading of untied propagated changes (`rules.depth_coherence`) must "
              "deliver for the executed network (measured as `K_P` and `c2` in experiments/attention_coherence.py)"),
@@ -914,6 +921,7 @@ _HW = f"{_TW}.netHalf H b1 b2 ε t c w qk φ g"
 
 PRENORM_TRANSFORMER_ALPHA_HALF_CONDITIONAL_BOUND = Claim(
     name="prenorm_transformer_alpha_half_conditional_bound",
+    bounds=Bounds.UPPER,
     used_by=("the conditional displacement bound for an alpha = 1/2 transformer witness on a ray where width and "
              "depth grow, for AdamW on any gradients"),
     statement=("The witness transformer of `prenorm_transformer_hypotheses_satisfiable` with the branch multiplier "

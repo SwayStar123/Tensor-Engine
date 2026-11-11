@@ -27,8 +27,10 @@
 
      model-root <root>
 
-   A flagged root named in the file TE_DEMOTE (one per line: the theorems of claims whose statements do not pin the
-   reading, `Claim.conditional`) is still listed so, but joins the group TE_DEMOTED_GROUP instead of TE_MODEL_GROUP.
+   A requested root whose conclusion is one-sided (`oneSided`: after its binders and hypotheses, through `∧` and
+   unfolding project definitions at the head, a conclusion's head is one of TE_UPPER's predicates and none TE_LOWER's,
+   or the reverse) is listed as `one-sided-root <root>`. A flagged root joins, instead of TE_MODEL_GROUP, the group
+   the file TE_DEMOTE gives it (`<root> <group>` lines), else TE_ONE_SIDED_GROUP when its conclusion is one-sided.
 
    Every requested theorem root is listed, and so are the theorems its proof applies (seen through auxiliary
    declarations without a source range, such as `proof_1`, and through the definitions of its area, such as a
@@ -179,6 +181,28 @@ def modulesOf (env : Environment) (var : String) : MetaM (Array Name) := do
     if (env.getModuleIdx? m).isNone then throwError "{var}: no module {m}"
   return names
 
+/-- The heads among `preds` of a statement's conclusions: past binders and hypotheses, through `∧`, unfolding a
+    project definition at the head (up to `fuel` times). -/
+partial def conclusionHeads (moduleOf : ModuleOf) (preds : Array Name) (fuel : Nat) (e : Expr) : MetaM (Array Name) :=
+  forallTelescope e fun _ body => do
+    if body.isAppOfArity ``And 2 then
+      return (← conclusionHeads moduleOf preds fuel body.appFn!.appArg!) ++
+        (← conclusionHeads moduleOf preds fuel body.appArg!)
+    let some head := body.getAppFn.constName? | return #[]
+    if preds.contains head then return #[head]
+    if fuel == 0 || (projectModule moduleOf head).isNone then return #[]
+    let some unfolded ← unfoldDefinition? body | return #[]
+    conclusionHeads moduleOf preds (fuel - 1) unfolded
+
+/-- Whether a constant's statement concludes an upper bound and no lower one, or the reverse. -/
+def oneSided (moduleOf : ModuleOf) (upper lower : Array Name) (root : Name) : MetaM Bool := do
+  let heads ← conclusionHeads moduleOf (upper ++ lower) 8 (← getConstInfo root).type
+  return heads.any upper.contains != heads.any lower.contains
+
+/-- The names (space-separated) an environment variable holds. -/
+def namesOf (var : String) : IO (Array Name) := do
+  return ((((← IO.getEnv var).getD "").splitOn " ").filter (· ≠ "")).toArray.map String.toName
+
 def dumpDeps : MetaM Unit := do
   let env ← getEnv
   let rootsFile := (← IO.getEnv "TE_ROOTS").getD "roots.txt"
@@ -203,11 +227,14 @@ def dumpDeps : MetaM Unit := do
       for n in names do
         moduleOf := moduleOf.insert n mod
   let table := useTable env moduleOf project
-  let mut demote : NameSet := {}
+  let mut demote : Std.HashMap Name String := {}
   if let some file := ← IO.getEnv "TE_DEMOTE" then
     for line in (← IO.FS.readFile file).splitOn "\n" do
-      if line ≠ "" then
-        demote := demote.insert line.toName
+      if let [root, group] := line.splitOn " " then
+        demote := demote.insert root.toName group
+  let upper ← namesOf "TE_UPPER"
+  let lower ← namesOf "TE_LOWER"
+  let oneSidedGroup := (← IO.getEnv "TE_ONE_SIDED_GROUP").getD "one-sided"
   -- the roots of every group
   let mut groups : Array String := #[]
   let mut rootsOf : Std.HashMap String (Array Name) := {}
@@ -226,6 +253,10 @@ def dumpDeps : MetaM Unit := do
     if !groups.contains group then
       groups := groups.push group
     rootsOf := rootsOf.insert group ((rootsOf.getD group #[]) ++ names)
+  let mut oneSidedRoots : Array Name := #[]
+  for (root, _) in requestedRoots do
+    if (← oneSided moduleOf upper lower root) then
+      oneSidedRoots := oneSidedRoots.push root
   -- the statement-based group: theorem roots whose statement mentions a function of the evaluator
   let mut modelRoots : Array Name := #[]
   if (← IO.getEnv "TE_MODEL_ENTRY").isSome then
@@ -234,20 +265,18 @@ def dumpDeps : MetaM Unit := do
     let evaluator := (importClosure env (← modulesOf env "TE_MODEL_ENTRY")).filter (!algebra.contains ·)
     IO.eprintln s!"evaluator modules: {evaluator.toList.map toString}"
     let clean ← IO.mkRef ({} : NameSet)
-    let mut flagged : Array Name := #[]
-    let mut demoted : Array Name := #[]
+    let mut flagged : Array (String × Name) := #[]
     for (root, _) in requestedRoots do
       if (← statementUsesModel env moduleOf evaluator root clean) then
-        if demote.contains root then
-          demoted := demoted.push root
-        else
-          flagged := flagged.push root
-    modelRoots := (flagged ++ demoted).qsort (fun a b => a.toString < b.toString)
-    let demotedGroup := (← IO.getEnv "TE_DEMOTED_GROUP").getD "demoted"
-    for (g, members) in [(group, flagged), (demotedGroup, demoted)] do
+        let target := (demote.get? root).getD (if oneSidedRoots.contains root then oneSidedGroup else group)
+        flagged := flagged.push (target, root)
+    modelRoots := (flagged.map (·.2)).qsort (fun a b => a.toString < b.toString)
+    if !groups.contains group then
+      groups := groups.push group
+    for (g, root) in flagged do
       if !groups.contains g then
         groups := groups.push g
-      rootsOf := rootsOf.insert g ((rootsOf.getD g #[]) ++ members)
+      rootsOf := rootsOf.insert g ((rootsOf.getD g #[]).push root)
   -- per group: what its roots use (`reach`, the roots included) and what some root uses through its dependencies
   -- (`users`: a root is there only when a root uses it)
   let mut reach : Std.HashMap Name (Array String) := {}
@@ -266,6 +295,8 @@ def dumpDeps : MetaM Unit := do
     out := out.push line
   for r in modelRoots do
     out := out.push s!"model-root {r}"
+  for r in oneSidedRoots do
+    out := out.push s!"one-sided-root {r}"
   -- the requested roots and, transitively, the theorems of their area their proofs apply
   let mut listed : NameSet := {}
   let mut expanded : Std.HashSet (Name × String) := {}

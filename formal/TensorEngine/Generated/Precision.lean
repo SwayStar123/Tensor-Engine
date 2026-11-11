@@ -8,7 +8,8 @@ namespace TensorEngine
 
 /-- For a grid point w (t >= 1), a step d with |d| < stall u|w| leaves w the strictly nearest grid point to w + d (round to nearest returns w under any tie rule: the entry stalls, the term is absorbed). For a normal w (|w| >= 2^emin) the spacing lies in (u|w|, 2u|w|], so the half spacing lies in (u|w|/2, u|w|], and with |d| > move u|w| some grid point is strictly nearer than w (round to nearest moves). Overflow (w + d beyond the format's max) is outside the grid model.
     Used by: precision.stagnation.stagnation (the sure-stall crossing |d| < stall u|w|), precision.stagnation.fixes (the fixes' sure-stall bounds), precision.accumulation._error (swamping: no term t is absorbed into the partial sum s while |t| > move u|s|).
-    Read by (generated): precision.accumulation._error, precision.lint._stagnation, precision.lint._swamped, precision.stagnation.fixes, precision.stagnation.stagnation. -/
+    Read by (generated): precision.accumulation._error, precision.lint._swamped, precision.stagnation.fixes, precision.stagnation.stagnation.
+    Mentioned, not read, by (generated): precision.lint._stagnation. -/
 def round_nearest_stall_identity : Prop :=
   ∀ (t : ℕ) (emin : ℤ) (w d : ℝ), 1 ≤ t → Precision.OnGrid t emin w →
     let u : ℝ := ((2 : ℝ) ^ t)⁻¹

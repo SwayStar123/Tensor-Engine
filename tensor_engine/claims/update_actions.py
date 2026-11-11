@@ -21,7 +21,7 @@ No rule computes from these claims (terms = ()): they validate the engine's `upd
 """
 from __future__ import annotations
 
-from .core import PROBABILITY, Claim, claim_exports
+from .core import Bounds, PROBABILITY, Claim, claim_exports
 
 AREA = "UpdateActions"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.HasLaw",
@@ -63,6 +63,7 @@ _STEPS = (
 
 BOUNDED_MATRIX_ACTION = Claim(
     name="bounded_matrix_action",
+    bounds=Bounds.UPPER,
     used_by=("every actions lemma below (`Rules.Actions.actions_of_opBound`): the deterministic content of the update "
              "structures' actions; the optimizers differ only in which bound they supply"),
     statement=("Deterministic, every matrix W : m x n and vector u, no independence or distribution: (a) "
@@ -90,6 +91,7 @@ BOUNDED_MATRIX_ACTION = Claim(
 
 MUON_OPERATOR_NORM = Claim(
     name="muon_operator_norm",
+    bounds=Bounds.UPPER,
     used_by=("`muon_actions` (the flat structure's action, calculus.Orthogonal / rules.update_gains 'flat'); "
              "`newton_schulz_band` (the lower band, which needs an SVD of the input and its smallest normalised "
              "singular value) is complemented by this upper bound for every input"),

@@ -9,7 +9,7 @@ namespace TensorEngine
 
 /-- The executed Muon direction satisfies the stated lower Gram bound and upper operator bound; a row-wise input-frame gap yields the stated aggregate capture bound.
     Used by: capture.certificates (rule A: the own-input and dictionary capture bounds and kappa_in <= upper^2); calculus.ORTHOGONAL_INPUT_CAPTURE.
-    Read by (generated): capture._capture. -/
+    Mentioned, not read, by (generated): capture._capture. -/
 def capture_frame_identity : Prop :=
   ∀ (m n N k : ℕ) (eps γ : ℝ) (g : Fin m → Fin n → ℝ) (x : Fin N → Fin n → ℝ), 0 ≤ eps →
     (∀ u : Fin n → ℝ,
@@ -22,7 +22,7 @@ def capture_frame_identity : Prop :=
 
 /-- The executed Muon direction has the stated positive inner-product lower bound.
     Used by: capture.certificates (the depth obligation: <r, J_l U_l> >= 0 for first-update tangents).
-    Read by (generated): capture.certificates. -/
+    Mentioned, not read, by (generated): capture.certificates. -/
 def capture_descent_identity : Prop :=
   ∀ (m n k : ℕ) (eps : ℝ) (g : Fin m → Fin n → ℝ), 0 ≤ eps →
     ((17 : ℝ) / 25) * (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps)
@@ -39,7 +39,7 @@ def linear_mean_decomposition_identity : Prop :=
 
 /-- Momentum leakage outside the current input frame: for any filter of leading taps plus geometric tails run from a zero state, if each old gradient's projection is at most q_s times the input drift accumulated since step s, the projected filtered gradient is at most max q · max d times a closed form that equals sum_k k |h_k| when the tails' terms past the taps share a sign and bounds it otherwise. Subtracting a first-step term e_T G_0, e another such filter, adds e's closed form (e = 0: the bound alone).
     Used by: capture._persistence (the persistence obligation's constant for the executed filter normalised to unit DC gain, with its first-step term `Transform.zero_state_term`).
-    Read by (generated): capture._persistence. -/
+    Mentioned, not read, by (generated): capture._persistence. -/
 def momentum_ledger_identity : Prop :=
   ∀ {E : Type} [NormedAddCommGroup E] [NormedSpace ℝ E] (L n L' n' T : ℕ) (f f' : ℕ → ℝ) (c r : Fin n → ℝ)
       (c' r' : Fin n' → ℝ) (qmax dmax : ℝ) (G : ℕ → E) (P : E →ₗ[ℝ] E) (q d : ℕ → ℝ),

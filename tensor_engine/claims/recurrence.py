@@ -44,7 +44,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Recurrence.lean`,
 each statement), no `Ops.*`."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
 AREA = "Recurrence"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
@@ -93,6 +93,7 @@ DELTA_RULE_UNROLL = Claim(
 
 DELTA_RULE_CONTRACTION = Claim(
     name="delta_rule_contraction",
+    bounds=Bounds.UPPER,
     used_by=("the delta_rule primitive's forward (with erasure: the requirement beta ||k||^2 = O(1) that keeps the "
              "transition a contraction; without it the state can grow exponentially along k)"),
     statement=("The delta rule's transition on one state column, y -> y - e beta k (k . y) after the decay y = alpha "
@@ -125,6 +126,7 @@ DELTA_RULE_CONTRACTION = Claim(
 
 DELTA_RULE_STATE_BOUND = Claim(
     name="delta_rule_state_bound",
+    bounds=Bounds.UPPER,
     used_by=("the delta_rule primitive's backward (the state's scale: memory x write, in the gradients that read the "
              "state: the query's, the erasure paths', the decay's)"),
     statement=("Any recurrence S_{t+1} = A_t(S_t) + w_t from S_0 = 0 in a normed space whose maps contract by a, "
@@ -153,6 +155,7 @@ DELTA_RULE_STATE_BOUND = Claim(
 
 DELTA_RULE_READOUT_MOMENT = Claim(
     name="delta_rule_readout_moment",
+    bounds=Bounds.UPPER,
     used_by=("the delta_rule primitive's sum over the memory's positions (forward at init: CLT, or (1) where scores "
              "and values meet, `Assumptions.coherent_averages`; delta, and backward at the training scale: aligned)"),
     statement=("A sum over T positions of weights times values, o = sum_s a_s v_s (the read of `delta_rule_unroll` "
@@ -291,6 +294,7 @@ DELTA_RULE_BACKWARD_VALUE = Claim(
 
 DELTA_RULE_BACKWARD_KEY = Claim(
     name="delta_rule_backward_key",
+    bounds=Bounds.UPPER,
     used_by="the delta_rule primitive's backward (the key's gradient: write path, and erasure path when e = 1)",
     statement=("One step of the scan as executed, F(k)[i, j] = alpha_i S_ij - e beta k_i sum_l k_l alpha_l S_lj + "
                "beta k_i v_j (S the previous state), paired with the state gradient G (the adjoint recurrence G_s = "
@@ -332,6 +336,7 @@ DELTA_RULE_BACKWARD_KEY = Claim(
 
 DELTA_RULE_BACKWARD_BETA = Claim(
     name="delta_rule_backward_beta",
+    bounds=Bounds.UPPER,
     used_by="the delta_rule primitive's backward (the write strength's gradient: write path, and erasure path)",
     statement=("One step of the scan, F(beta) = alpha (.) S - e beta k (k^T (alpha (.) S)) + beta k v^T, is affine in "
                "beta: the derivative at 0 of t -> sum_ij G_ij F(beta + t)_ij is sum_ij G_ij (k_i v_j - e k_i sum_l "
@@ -367,6 +372,7 @@ DELTA_RULE_BACKWARD_BETA = Claim(
 
 DELTA_RULE_BACKWARD_DECAY = Claim(
     name="delta_rule_backward_decay",
+    bounds=Bounds.UPPER,
     used_by="the delta_rule primitive's backward (the decay's gradient: per channel, or summed for a scalar gate)",
     statement=("One step of the scan is linear in the decay alpha: the derivative at 0 of t -> sum_ij G_ij "
                "F(alpha + t u)_ij is sum_i u_i sum_j S_ij (G_ij - e beta k_i sum_l k_l G_lj): the per-channel decay "
@@ -403,6 +409,7 @@ DELTA_RULE_BACKWARD_DECAY = Claim(
 
 SHORTCONV_WINDOW = Claim(
     name="shortconv_window",
+    bounds=Bounds.UPPER,
     used_by=("the shortconv primitive's forward (y_t = sum_{j<K} w_j x_{t-j}: the window of past inputs), backward "
              "(the transposed convolution dx_s = sum_{j<K} w_j g_{s+j}: the window of later output gradients) and "
              "delta (a change of the input or of the weights through the same window)"),
@@ -438,6 +445,7 @@ SHORTCONV_WINDOW = Claim(
 
 BOUNDED_DECAY_FORWARD = Claim(
     name="bounded_decay_forward",
+    bounds=Bounds.UPPER,
     used_by=("rules.forward (act, bounded_decay: the capped decay gate in `activations`; the real-valued core below "
              "supplies its scale and the |g_min| / 4 bound used by the act delta and backward readings)"),
     statement=("The gate as executed (`Ops.boundedDecay`: min(exp(-5 sigmoid(x)), 1 - 2^-24), the shipped g_min = -5 "

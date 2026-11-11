@@ -12,7 +12,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Composition.lean`
 `formal/TensorEngine/Proofs/Composition.lean`."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from .elementwise import ACT_RELU_FORWARD
 
 AREA = "Composition"
@@ -133,6 +133,7 @@ MLP_INIT_BACKWARD = Claim(
 
 RESIDUAL_DEPTH_BOUND = Claim(
     name="residual_depth_bound",
+    bounds=Bounds.LOWER,
     used_by=("rules.forward (residual: the constraint require_le(gap, ONE) with gap read from this claim, i.e. the "
              "branches summed over depth stay within the stream's scale)"),
     statement=("CompleteP's depth-scaled residual stack at init as executed (`Ops.residualStack` with factor "

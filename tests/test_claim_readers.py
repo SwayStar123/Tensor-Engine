@@ -29,6 +29,7 @@ def test_a_primitive_reads_or_mentions_each_claim_it_declares():
 
 
 _SOURCE = """
+from .n import imported
 LINEAR_INIT_FORWARD_TEXT = 1
 RMS_NORM_OUTPUT = "a string of this module, not the claim"
 def exponent(a): return LINEAR_INIT_FORWARD.exponent(x=a)
@@ -39,6 +40,7 @@ def aliased(a):
 def looped(): return [c.value("k") for c in (LINEAR_INIT_FORWARD,)]
 def helper(claim, a): return claim.exponent(x=a)
 def through_helper(a): return helper(LINEAR_INIT_FORWARD, a)
+def through_import(a): return imported(LINEAR_INIT_FORWARD, a)
 def returned(): return LINEAR_INIT_FORWARD
 def caller(a): return returned().evaluate(x=a)
 def decided(a): return a and "fact" in LINEAR_INIT_FORWARD.facts
@@ -46,22 +48,56 @@ def guarded(a):
     if "fact" not in LINEAR_INIT_FORWARD.facts:
         raise ValueError("needs the fact")
     return a
+def asserted(a):
+    assert "fact" in LINEAR_INIT_FORWARD.facts
+    return a
+def bound_guard(a):
+    ok = "fact" in LINEAR_INIT_FORWARD.facts
+    if not ok:
+        raise ValueError("needs the fact")
+    return a
+def in_message(): return f"the bound is {LINEAR_INIT_FORWARD.value('k')}"
+def in_message_local(a):
+    k = LINEAR_INIT_FORWARD.value("k")
+    return Note(a, f"k = {k}")
+def raised(): raise ValueError(LINEAR_INIT_FORWARD.coef(0, "x"))
+def rebound(a):
+    for c in (LINEAR_INIT_FORWARD,):
+        print(c.name)
+    for c in (ROPE_ROTATION,):
+        return c.exponent(x=a)
+def unresolved(a): return elsewhere(LINEAR_INIT_FORWARD, a)
 def listed(): return (LINEAR_INIT_FORWARD, ROPE_ROTATION)
 def printed(): return LINEAR_INIT_FORWARD.name
 def shadowed(): return RMS_NORM_OUTPUT.exponent()
 """
+_OTHER = """
+def imported(claim, a): return claim.exponent(x=a)
+def elsewhere(claim, a): return claim.exponent(x=a)
+"""
 
 
 def test_a_function_reads_a_claim_only_when_it_computes_from_it():
-    """A reading (directly, through `restricted`, a local name, a loop, a helper's parameter, a return value) or a
-    decision on a fact reads the claim; a guard that only raises, a listing, its name, or a module's own binding of
-    the name does not."""
-    read, named = function_readings({"m": ast.parse(_SOURCE)})
-    assert set(read["LINEAR_INIT_FORWARD"]) == {"m." + f for f in ("exponent", "restricted", "aliased", "looped",
-                                                                    "through_helper", "returned", "decided")}
-    assert set(named["LINEAR_INIT_FORWARD"]) == {"m.guarded", "m.listed", "m.printed"}
-    assert read["ROPE_ROTATION"] == ["m.aliased"] and named["ROPE_ROTATION"] == ["m.listed"]
+    """Read: a reading whose value is used (directly, through `restricted`, a local name, a loop, a parameter of a
+    helper of its module or imported, a return value) or a decision on a fact. Mentioned: a guard that only raises
+    (an `if`, an `assert`, a flag tested by one), a reading only formatted into a message or raised, a name rebound
+    before its reading, a helper of the same name the module does not import, a listing, its name. Not even mentioned:
+    the module's own binding of the name."""
+    read, named = function_readings({"m": ast.parse(_SOURCE), "n": ast.parse(_OTHER)})
+    assert set(read["LINEAR_INIT_FORWARD"]) == {"m." + f for f in (
+        "exponent", "restricted", "aliased", "looped", "through_helper", "through_import", "returned", "decided")}
+    assert set(named["LINEAR_INIT_FORWARD"]) == {"m." + f for f in (
+        "guarded", "asserted", "bound_guard", "in_message", "in_message_local", "raised", "rebound", "unresolved",
+        "listed", "printed")}
+    assert set(read["ROPE_ROTATION"]) == {"m.aliased", "m.rebound"} and named["ROPE_ROTATION"] == ["m.listed"]
     assert "RMS_NORM_OUTPUT" not in read and "RMS_NORM_OUTPUT" not in named
+
+
+def test_a_reading_formatted_into_a_message_is_a_mention():
+    """`capture`: CAPTURE_DESCENT's and CAPTURE_FRAME's constants only enter the obligations' text."""
+    found, named = readers(), mentions()
+    for claim, label in ((claims.CAPTURE_DESCENT, "capture.certificates"), (claims.CAPTURE_FRAME, "capture._capture")):
+        assert claim.name not in found and label in named[claim.name]
 
 
 def test_a_guard_or_a_listing_does_not_read_a_claim():

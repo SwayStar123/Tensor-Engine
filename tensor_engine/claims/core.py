@@ -296,9 +296,9 @@ class Claim:
     "alternatives" (a max or min) or "lower". ``identity_under``: the assumption an identity holds under, where the Lean
     statement alone is weaker. ``power``, ``term_constants``: how the terms add (None: constants not derived).
     ``crossover`` reads these.
-    ``bounds``: what its Lean conclusion pins; ``conditional_on``: its hypotheses that no use discharges (they fail
-    or are unproved in real training); ``witness``: the history of its non-vacuity witness (a witness claim's own;
-    None: no training history). `conditional` combines them.
+    ``bounds``: what its Lean conclusion pins (None: undeclared, read as exact; a "bound" ``terms_kind`` is UPPER, a
+    "lower" one LOWER); ``conditional_on``: its hypotheses that no use discharges (they fail or are unproved in real
+    training); ``witness``: the history of its non-vacuity witness (a witness claim's own; None: no training history).
     """
     name: str
     used_by: str                                     # where the engine uses it
@@ -323,7 +323,7 @@ class Claim:
     # (constant, the terms it belongs to): a rule reading the constant reads those terms (`attainment.Symbolic`;
     # undeclared: every term)
     constant_terms: tuple[tuple[str, tuple[int, ...]], ...] = ()
-    bounds: Bounds = Bounds.EXACT
+    bounds: Bounds | None = None
     conditional_on: tuple[str, ...] = ()
     witness: History | None = None
 
@@ -344,13 +344,19 @@ class Claim:
             raise ValueError(f"claim {self.name}: constant_terms names constants it does not have")
         if self.term_constants is not None and len(self.term_constants) != len(self.terms):
             raise ValueError(f"claim {self.name}: one term constant per term")
+        sided = {"bound": Bounds.UPPER, "lower": Bounds.LOWER}.get(self.terms_kind)
+        if sided is not None and self.bounds is not sided:
+            raise ValueError(f"claim {self.name}: terms_kind {self.terms_kind!r} declares bounds={sided}")
 
     @property
     def conditional(self) -> bool:
-        """Whether its conclusion falls short of an unconditional exact reading: one-sided, resting on hypotheses no
-        use discharges, or witnessed only by a zero or draw-independent history."""
-        return (self.bounds is not Bounds.EXACT or bool(self.conditional_on)
-                or self.witness in (History.ZERO, History.DRAW_INDEPENDENT))
+        """Whether it rests on hypotheses no use discharges, or is witnessed only by a zero or draw-independent
+        history."""
+        return bool(self.conditional_on) or self.witness in (History.ZERO, History.DRAW_INDEPENDENT)
+
+    @property
+    def one_sided(self) -> bool:
+        return self.bounds in (Bounds.UPPER, Bounds.LOWER)
 
     def exponent(self, **inputs: Mono) -> list[Mono]:
         """The output exponent's terms (their max is the exponent) for the given input exponents."""

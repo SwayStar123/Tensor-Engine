@@ -119,6 +119,7 @@ _NOT_COVERED = (
 
 TRAINED_ATTENTION_ADAM_ENTRIES = Claim(
     name="trained_attention_adam_entries",
+    bounds=Bounds.UPPER,
     used_by=("`Cond`'s entry bounds (`eE` ... `eU`, the gains' step bounds) from the executed Adam of the shipped "
              "optimizer: `AdamNet`, `cond_of_natural`"),
     statement=("Finite-horizon Adam entry bounds for arbitrary gradient sequences: steps are bounded by "
@@ -135,6 +136,7 @@ TRAINED_ATTENTION_ADAM_ENTRIES = Claim(
 
 TRAINED_ATTENTION_SCORE_CONSTS = Claim(
     name="trained_attention_score_consts",
+    bounds=Bounds.UPPER,
     used_by=("`attnHd_adam_trained`: with a bounded number of heads the per-head conditions and the uniform bounds on "
              "the base scores and their changes follow from the operator-norm event (the softmax's Lipschitz bound "
              "needs |S|, |dS| bounded)"),

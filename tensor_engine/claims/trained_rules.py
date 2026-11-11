@@ -86,6 +86,7 @@ _OPT_NOTES = (
 
 TRAINED_OPNORM_GAIN = Claim(
     name="trained_opnorm_gain",
+    bounds=Bounds.UPPER,
     used_by=("rules.propagation_gain ('spectral', the default): the gain of a random init matrix on an input change "
              "that may depend on the matrix in any way (backpropagation through it included); "
              "`LinLayer.TClaims` / `nodeHyp_linear_trained`"),
@@ -107,6 +108,7 @@ TRAINED_OPNORM_GAIN = Claim(
 
 TRAINED_GAUSSIAN_EVENT = Claim(
     name="trained_gaussian_event",
+    bounds=Bounds.UPPER,
     used_by="the operator-norm event of the Gaussian init matrices in `rule_model_mlp2_trained_gaussian`",
     statement=("Let Z be an m x n matrix (at each width N) of independent N(0, 1) entries and W0 = sd Z. On the event "
                "Ev = {|Z v|^2 <= 64 (m + n) |v|^2 for every v}, W0 has `OpBound` with constant 64 sd^2 (deterministic "
@@ -133,6 +135,7 @@ CANONICAL_BUILT_PART = Stated(
 
 PROPAGATION_SPLIT = Claim(
     name="propagation_split",
+    bounds=Bounds.UPPER,
     used_by=("rules.propagation_gain: the exponent of a fixed init weight W acting on a change of its input, from the "
              "part of the change built through W^T (the engine derives its size, `provenance.derive_propagation`, "
              "`Assumptions.propagation`); `Linear.rule_set` and `ShortConv.rule_set` (delta)"),

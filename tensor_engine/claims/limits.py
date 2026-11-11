@@ -13,7 +13,7 @@ reading is `linear_init_forward`'s coefficients (shared, not copied), composed.
 from __future__ import annotations
 
 from . import linear as _linear
-from .core import Claim, claim_exports
+from .core import Bounds, Claim, claim_exports
 
 AREA = "Limits"
 # definitions the statements are about (the MLP at init, its weight law, the kernel recursion)
@@ -49,6 +49,7 @@ MLP_LAYER_CONCENTRATION = Claim(
 
 MLP_GAUSSIAN_PROCESS_LIMIT = Claim(
     name="mlp_gaussian_process_limit",
+    bounds=Bounds.EXACT,
     used_by=("validation of rules.forward (linear, random init: `linear_init_forward`) composed over an MLP's "
              "hidden layers at init (tests/test_claims_limits.py: the engine's init activation exponents of "
              "tests/models.py mlp graphs; the numeric recursion check)"),

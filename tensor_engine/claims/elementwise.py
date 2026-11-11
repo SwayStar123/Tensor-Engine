@@ -7,7 +7,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Elementwise.lean`
 torch by `tests/test_lean_differential_elementwise.py`)."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
 AREA = "Elementwise"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Elementwise.lean`; abs, exp, leaky
@@ -77,6 +77,7 @@ ACT_GELU_EXACT = Claim(
 
 ACT_BOUNDED_FORWARD = Claim(
     name="act_bounded_forward",
+    bounds=Bounds.UPPER,
     used_by=("rules.forward (act: tanh, silu, gelu, relu6, hardswish; the BOUNDED_INPUT requirement that the input be "
              "O(1))"),
     statement=("tanh, SiLU, exact GELU, ReLU6 and hardswish as executed (`Ops.tanhAct`, `Ops.silu`, `Ops.gelu` = x "
@@ -125,6 +126,7 @@ ACT_BOUNDED_FORWARD = Claim(
 
 ACT_SIGMOID_FORWARD = Claim(
     name="act_sigmoid_forward",
+    bounds=Bounds.EXACT,
     used_by="primitives.act.Act.rule_set (the forward rule of sigmoid, `Activation.forward_claim`)",
     statement=("The sigmoid as executed (`Ops.sigmoid`: 1 / (1 + exp(-x))) is strictly between 0 and 1 and, per "
                "entry, sigmoid(z) >= 1 / (1 + exp|z|); so for a vector with every entry bounded by R (and "
@@ -188,6 +190,7 @@ ACT_ABS_FORWARD = Claim(
 
 ACT_LEAKY_RELU_FORWARD = Claim(
     name="act_leaky_relu_forward",
+    bounds=Bounds.EXACT,
     used_by=("rules.forward (act, leaky_relu: output scale = input scale), at every negative slope s the engine runs "
              "(activations.Parameter)"),
     statement=("Leaky ReLU at negative slope s as executed (`Ops.leakyRelu s`: x for x > 0, x s else; F.leaky_relu). "
@@ -210,6 +213,7 @@ ACT_LEAKY_RELU_FORWARD = Claim(
 
 ACT_EXP_FORWARD = Claim(
     name="act_exp_forward",
+    bounds=Bounds.EXACT,
     used_by="rules.forward (act, exp: a nonzero output on a bounded input range has exponent zero)",
     statement=("exp as executed (`Ops.Scalar.exp` = Real.exp; torch.exp) is positive with exp 0 = 1 and, per entry, "
                "e^-R <= exp z <= e^R for |z| <= R; so for a vector with every entry bounded by R (n > 0): e^(-2R) <= "
@@ -230,6 +234,7 @@ Ops.Scalar.exp (0 : ℝ) = 1 ∧ (∀ z : ℝ, 0 < Ops.Scalar.exp z) ∧
 
 ACT_EXP_LIPSCHITZ = Claim(
     name="act_exp_lipschitz",
+    bounds=Bounds.EXACT,
     used_by="rules.delta (act, exp: the output's change is bounded by the input's on a bounded range)",
     statement=("exp is e^R-Lipschitz on [-R, R]: |exp a - exp b| <= e^R |a - b| for |a|, |b| <= R (the mean value "
                "theorem, exp' = exp <= e^R there), and |exp a - exp b| >= e^-R |a - b| (exp' >= e^-R). Hence for a "
@@ -251,6 +256,7 @@ ACT_EXP_LIPSCHITZ = Claim(
 
 ACT_EXP_BACKWARD = Claim(
     name="act_exp_backward",
+    bounds=Bounds.EXACT,
     used_by="rules.backward (act, exp: the input's gradient is the output's times exp of the input)",
     statement=("The derivative of exp is exp (HasDerivAt), so its executed backward `Ops.expVjp` (torch's dy * exp(x)) "
                "is dy * exp x, and exp x is at most e^R on |x| <= R. So for every entry of x in the range: e^(-2R) "
@@ -274,6 +280,7 @@ _SUBGAUSSIAN_LAW = "∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsPr
 
 ACT_EXP_SUBGAUSSIAN_FORWARD = Claim(
     name="act_exp_subgaussian_forward",
+    bounds=Bounds.EXACT,
     used_by="rules.forward (act, exp on a sub-Gaussian input: exponent zero)",
     statement=("exp as executed (`Ops.Scalar.exp`) of a real random variable x with E e^(2x) <= e^(2v) and "
                "E e^(-2x) <= e^(2v) (the sub-Gaussian MGF bound at lambda = 2 and -2, proxy v) and E|x| finite: "
@@ -296,6 +303,7 @@ ACT_EXP_SUBGAUSSIAN_FORWARD = Claim(
 
 ACT_EXP_SUBGAUSSIAN_CHANGE = Claim(
     name="act_exp_subgaussian_change",
+    bounds=Bounds.EXACT,
     used_by="rules.delta (act, exp on a sub-Gaussian input: the output's change has the input change's exponent)",
     statement=("For real random variables x (the input) and d (its change) with E e^(4x), E e^(-4x), "
                "E e^(4(x + d)), E e^(-4(x + d)) all <= e^(8v) (the MGF bound at lambda = 4 and -4 for the input and "
@@ -351,6 +359,7 @@ ACT_EXP_SUBGAUSSIAN_BACKWARD = Claim(
 
 ACT_SQRT_FORWARD = Claim(
     name="act_sqrt_forward",
+    bounds=Bounds.UPPER,
     used_by="rules.forward (act, sqrt: a nonzero output of an input floored at m > 0 has exponent zero)",
     statement=("sqrt as executed (`Ops.sqrtAct`: torch.sqrt) squares back to its nonnegative input, so ms(sqrt x) = "
                "mean(x); for a vector with every entry at least m > 0 (n > 0): m <= ms(sqrt x) and ms(sqrt x)^2 = "
@@ -371,6 +380,7 @@ ACT_SQRT_FORWARD = Claim(
 
 ACT_SQRT_LIPSCHITZ = Claim(
     name="act_sqrt_lipschitz",
+    bounds=Bounds.UPPER,
     used_by="rules.delta (act, sqrt: the output's change is bounded by the input's on an input floored at m > 0)",
     statement=("sqrt is 1 / (2 sqrt m)-Lipschitz on [m, inf), m > 0: |sqrt a - sqrt b| = |a - b| / (sqrt a + sqrt b) "
                "<= |a - b| / (2 sqrt m). Hence for a change d keeping every entry at least m: ms(sqrt(x + d) - sqrt x) "
@@ -389,6 +399,7 @@ ACT_SQRT_LIPSCHITZ = Claim(
 
 ACT_SQRT_BACKWARD = Claim(
     name="act_sqrt_backward",
+    bounds=Bounds.UPPER,
     used_by="rules.backward (act, sqrt: the input's gradient is the output's over 2 sqrt x, on an input floored at m)",
     statement=("The derivative of sqrt at x > 0 is 1 / (2 sqrt x) (HasDerivAt), which its executed backward "
                "`Ops.sqrtVjp` (torch's dy / (2 sqrt x)) multiplies the gradient by, at most 1 / (2 sqrt m) on [m, "
@@ -473,6 +484,7 @@ ACT_BACKWARD_CONSTANTS = (
 
 ACT_BACKWARD = Claim(
     name="act_backward",
+    bounds=Bounds.UPPER,
     used_by="rules.backward (act: gradient scale = the output gradient's)",
     statement=("The backward maps of the activations as executed (torch autograd of `torch_ops.act`, checked by "
                "tests/test_lean_differential_elementwise.py; identity's is `id`, the others `Ops.<act>Vjp`, with "
@@ -549,6 +561,7 @@ ACT_LIPSCHITZ_CONSTANTS = (
 
 ACT_LIPSCHITZ = Claim(
     name="act_lipschitz",
+    bounds=Bounds.UPPER,
     used_by=("rules.delta (act: the change of the output is bounded by the change of the input); Act.netsor (the "
              "Lipschitz constant L that min_width gives mlp_init_rate)"),
     statement=("The activations as executed are Lipschitz: |act(a) - act(b)| <= c |a - b| with c the constants "
@@ -675,6 +688,7 @@ MUL_BACKWARD = Claim(
 
 MUL_DELTA = Claim(
     name="mul_delta",
+    bounds=Bounds.UPPER,
     used_by=("the change of a product (mul, and the bilinear ops contract / attend / mix / route / pool with their "
              "sum gain)"),
     statement=("The change of a product as executed (`Ops.mulElem`) when its factors change by da, db: "
@@ -738,6 +752,7 @@ ADD_FORWARD = Claim(
 
 ADD_BOUND = Claim(
     name="add_bound",
+    bounds=Bounds.UPPER,
     used_by="rules.delta (bias, add, offset: the change of a sum is the sum of the changes)",
     statement=("For any two tensors, with no assumption on their relation (so also for changes, which are "
                "correlated by construction): (x + y)^2 <= 2 (x^2 + y^2) per entry and "
@@ -783,6 +798,7 @@ ADD_BACKWARD = Claim(
 
 GAIN_FORWARD = Claim(
     name="gain_forward",
+    bounds=Bounds.EXACT,
     used_by="rules.forward (gain: [sigma + x]; scale: [x + factor])",
     statement=("A learned gain as executed (`Ops.gainMul`: x_i * w_i, `torch_ops.gain`; the `scale` op is the "
                "case of one fixed multiplier c, `Ops.scaleBy`): ms(x w) = (sum_i w_i^2 x_i^2) / n exactly, so "
@@ -807,6 +823,7 @@ GAIN_FORWARD = Claim(
 
 GAIN_BACKWARD = Claim(
     name="gain_backward",
+    bounds=Bounds.EXACT,
     used_by="rules.backward (gain: [g + sigma]; scale: [g + factor])",
     statement=("The backward map of a gain w.r.t. its input as executed (`Ops.gainVjpX dy w`: dy_i * w_i; "
                "what torch autograd of `torch_ops.gain` computes) is the vector-Jacobian product: the "
@@ -834,6 +851,7 @@ GAIN_BACKWARD = Claim(
 
 GAIN_DELTA = Claim(
     name="gain_delta",
+    bounds=Bounds.UPPER,
     used_by="rules.delta (gain: [sigma + dx, mu + x, grown + dx])",
     statement=("The change of a gain's output as executed (`Ops.gainMul`: x * w) when the input changes by dx and "
                "the gain by dw: (x + dx)(w + dw) - x w = dx w + x dw + dx dw, exactly; for vectors "
@@ -932,6 +950,7 @@ BROADCAST_BACKWARD_SUM = Claim(
 # This sum reads the supplied x and dy scales; any normalisation regime belongs to their producers.
 GAIN_PARAM_GRADIENT = Claim(
     name="gain_param_gradient",
+    bounds=Bounds.UPPER,
     used_by="rules.param_activation (gain, lerp weight, normalized-residual step)",
     statement=("The gradient of a gain vector broadcast over K rows (`Ops.gainVjpW dy x j = sum_c dy_cj x_cj`) for "
                "incoming gradient entries dy_c = m + xi_c (xi_c mean zero, of finite second moment "
@@ -1039,6 +1058,7 @@ RESIDUAL_BACKWARD = Claim(
 
 LERP_FORWARD = Claim(
     name="lerp_forward",
+    bounds=Bounds.UPPER,
     used_by="rules.forward (lerp: [a, sigma + b, sigma + a])",
     statement=("`torch.lerp` as executed (`Ops.lerpMix`: ATen's two-branch formula start + w (end - start) for "
                "|w| < 1/2, end - (end - start)(1 - w) otherwise) equals a + w (b - a) exactly, for every weight. "
@@ -1100,6 +1120,7 @@ LERP_BACKWARD = Claim(
 
 LERP_DELTA = Claim(
     name="lerp_delta",
+    bounds=Bounds.UPPER,
     used_by="rules.delta (lerp: [da, sigma + db, sigma + da, mu + a, mu + b, grown + db, grown + da])",
     statement=("The change of `torch.lerp` as executed (`Ops.lerpMix`) when start, end and weight change by da, "
                "db, dw: lerp(a + da, b + db, w + dw) - lerp(a, b, w) = (1 - w) da + w db + dw (b - a) + "

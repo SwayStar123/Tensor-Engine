@@ -14,7 +14,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Calculus.lean`; p
 `formal/TensorEngine/Proofs/Calculus.lean`."""
 from __future__ import annotations
 
-from .core import F, Claim, claim_exports  # noqa: F401
+from .core import Bounds, F, Claim, claim_exports  # noqa: F401
 from .updates import NEWTON_SCHULZ_BAND
 
 AREA = "Calculus"
@@ -71,6 +71,7 @@ _DELTA, _LO, _HI, _GROWTH = (NEWTON_SCHULZ_BAND.value(k) for k in ("delta", "lo"
 
 SPECTRAL_ENTRY_SCALE = Claim(
     name="spectral_entry_scale",
+    bounds=Bounds.LOWER,
     used_by=("calculus.Orthogonal.entry (Muon: U V^T, singular values 1, rank r = min(R, fan_in, fan_out) with R the "
              "rank of the orthogonalised gradient: 'full' R >= every fan, 'one' R = 1, or a Mono), "
              "dual.Dual.entry (singular values `dual_step`'s), "
@@ -140,6 +141,7 @@ SPECTRAL_ENTRY_SCALE = Claim(
 
 DUAL_STEP = Claim(
     name="dual_step",
+    bounds=Bounds.UPPER,
     used_by=("dual.Dual.entry (steepest descent in each parameter's derived norm, `param_geometry.ParamNorm`: the "
              "singular values of its unit-norm step, which `spectral_entry_scale` turns into the entry scale)"),
     statement=("A block from R^n (RMS norm) to R^m (RMS norm) has operator norm sqrt(n / m) ||W||_op. Let G = U "
@@ -522,6 +524,7 @@ KRONECKER_SINGULAR_MAP = Claim(
 
 ADAM_STEP_BOUND = Claim(
     name="adam_step_bound",
+    bounds=Bounds.EXACT,
     used_by="calculus.Elementwise.entry (the damped Adam family, any second-moment estimator: entries O(1), exponent 0)",
     statement=("The executed Adam step u_t = (m_t / (1 - b1^t)) / (sqrt(v_t / (1 - b2^t)) + eps) with zero-initialised "
                "EMAs m_t = b1 m + (1 - b1) g, v_t = b2 v + (1 - b2) g^2 (0 <= b1 < 1, 0 < b2 < 1, eps >= 0) "
