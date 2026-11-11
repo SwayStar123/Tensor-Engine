@@ -185,10 +185,12 @@ class Reshape(Gather, Primitive):
     @staticmethod
     def slice(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, select: dict | None = None,
               position_index=None) -> Tensor:
-        """Select fractional feature ranges or positions, then regroup into the output dimensions."""
+        """Select fractional feature ranges or positions, then regroup into the output dimensions. The ranges are
+        stored exact, the one value certification (`read_region`) and execution (`run`) both round."""
         if bad := [k for k in (select or {}) if not 0 <= k < len(x.dims)]:
             raise ValueError(f"{name}: select keys {bad} index no feature dim of {x.name} {x.dims}")
-        attrs = {} if select is None else {"select": dict(select)}
+        attrs = {} if select is None else {
+            "select": {k: (Fraction(lo), Fraction(hi)) for k, (lo, hi) in select.items()}}
         if position_index is not None:
             attrs["position_index"] = position_index
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
@@ -236,7 +238,7 @@ class Reshape(Gather, Primitive):
         k = x.dims.index(dim)
         if k in select:
             return None
-        before = [(d, Fraction(select[j][1] - select[j][0]) if j in select else 1)
+        before = [(d, select[j][1] - select[j][0] if j in select else 1)
                   for j, d in enumerate(x.dims) if j > k]
         after = [(d, 1) for d in op.output.dims[op.output.dims.index(dim) + 1:]]
         if any(d.base_size is None for d, _ in before + after):
@@ -259,7 +261,7 @@ class Reshape(Gather, Primitive):
         if not attrs.get("select"):
             return None
         # keyed from the end: `run` selects on the trailing len(dims) axes (`axis_links` refuses another layout)
-        return {k - len(x.dims): (Fraction(lo), Fraction(hi)) for k, (lo, hi) in attrs["select"].items()}
+        return {k - len(x.dims): bounds for k, bounds in attrs["select"].items()}
 
     def entry_tail(self, op, tails):
         # a position selection (a gather of rows, no feature selected): each output row is an input row, its tails
@@ -420,6 +422,7 @@ class Reshape(Gather, Primitive):
             # Feature indices are recorded in the original executor layout; slice them before an integer
             # position selector can remove an axis and shift those indices.
             lead = value.dim() - len(op.inputs[0].dims)       # batch and position axes in front of the features
+            # the exact stored bounds `read_region` certifies, rounded half to even
             kept = [slice(round(select[k][0] * n), round(select[k][1] * n)) if k in select else slice(None)
                     for k, n in enumerate(value.shape[lead:])]
             value = value[(*[slice(None)] * lead, *kept)]

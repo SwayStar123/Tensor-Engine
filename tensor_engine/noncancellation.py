@@ -44,5 +44,6 @@ def _disjoint_support(reads: list[Read]) -> Certificate | None:
 
 def _apart(a: dict, b: dict) -> bool:
     """Whether two regions are disjoint at every extent: on some axis both bound, one fraction ends where the other
-    starts or before (rounding is monotone, so [round(lo n), round(hi n)) stay disjoint)."""
+    starts or before. `Reshape.run` rounds these same exact bounds (`round`, half to even, monotone), so
+    [round(lo n), round(hi n)) stay disjoint."""
     return any(a[k][1] <= b[k][0] or b[k][1] <= a[k][0] for k in a.keys() & b.keys())
