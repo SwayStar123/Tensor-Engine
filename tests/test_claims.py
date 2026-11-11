@@ -134,7 +134,10 @@ def _conclusions(text: str) -> list[str]:
     if text.startswith(("∀", "∃")):
         return _conclusions(",".join(_split(text, ",")[1:]))
     if text.startswith("let "):
-        return _conclusions(re.split(r";|\n", text, maxsplit=1)[1])
+        parts = re.split(r";|\n", text, maxsplit=1)
+        if len(parts) < 2:
+            raise ValueError(f"a `let` without its body: {text[:80]}")
+        return _conclusions(parts[1])
     for separator in ("→", "∧"):
         if len(parts := _split(text, separator)) > 1:
             return [leaf for part in (parts[-1:] if separator == "→" else parts) for leaf in _conclusions(part)]
@@ -157,6 +160,8 @@ def test_conclusion_scan_reads_binders_hypotheses_and_conjunctions():
     assert _conclusions(text) == ["a = b", "c j ≤ d", "Rules.Upper A r q m"]
     assert [_relations(leaf) for leaf in _conclusions(text)] == [{"="}, {"≤"}, set()]
     assert _conclusions("let v := f x\n  q ≤ v") == ["q ≤ v"] and _relations("≤ x") == {"≤"}
+    with pytest.raises(ValueError, match="without its body"):
+        _conclusions("let v := f x")
 
 
 def test_one_sided_and_conditional_claims_declare_it():
