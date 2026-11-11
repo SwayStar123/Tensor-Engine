@@ -1812,7 +1812,7 @@ def _judged(check, derivation, axis: str, ratios, data):
     slope = slope_check(row).failure(TOL, LEVEL) is None
     if direction is None:
         return None, slope, None
-    undetermined, fits = law_fit(reached, check.engine, ratios, seeds, None)
+    undetermined, fits = law_fit(reached, check.engine, ratios, seeds, None, derivation.graph, 1)    # step 1's data
     if undetermined:
         return undetermined, slope, None
     (fit,) = fits

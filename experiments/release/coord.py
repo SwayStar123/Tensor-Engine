@@ -6,7 +6,6 @@ from dataclasses import replace
 from fractions import Fraction
 from functools import cache
 from heapq import heappop, heappush
-from itertools import product
 import json
 import math
 import os
@@ -19,7 +18,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
-from tensor_engine import Mono, crossover
+from tensor_engine import Mono, crossover, path_composition
 from tensor_engine.assumptions import GAUSSIAN_GATE_SEEDS
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.frontend import _symbolic_trace
@@ -297,18 +296,19 @@ def lack_of_fit_basis(exponents, ratios, mean):
     return np.linalg.qr(terms, mode="complete")[0][:, len(exponents):]
 
 
-def mix_atoms(reached):
+def mix_atoms(reached, graph, steps):
     """A one-gap mix's null family (`crossover.PATH_MIX`; p37 Theorems 8, 12): {"rate": p (leading − dropped),
-    "atoms": [[(s_k kappa_k / p, ratio_k) per factor]]} as exact strings, one factor per ``reached`` crossover read
-    s_k = 1 or 2 times (a path reads each at most once), every subset of them, as multisets (the constant: no factor).
-    An atom is f = r^lead prod_k (1 + beta_k u)^(s_k kappa_k / p), u = r^-rate, each 0 ≤ beta_k ≤ ratio_k^rate on its
-    own (`low_side` adds lead = power e). None where a reaching crossover's ratio is unknown."""
+    "atoms": [[(s_k kappa_k / p, ratio_k) per factor]]} as exact strings, one factor per ``reached`` crossover k of
+    A ⊎ B read s_k = 1 or 2 times, A and B sets of reaches pairwise composing on ``graph`` through ``steps`` steps
+    (`path_composition.atoms`), as multisets (the constant: no factor). An atom is f = r^lead prod_k (1 + beta_k
+    u)^(s_k kappa_k / p), u = r^-rate, each 0 ≤ beta_k ≤ ratio_k^rate on its own (`low_side` adds lead = power e). None
+    where a reaching crossover's ratio is unknown."""
     if any(r.crossover.crossover is None for r in reached):
         return None
     (rate,) = {Fraction(r.crossover.power) * (r.crossover.leading - r.crossover.dropped) for r in reached}
-    factors = [(Fraction(r.coefficient) / r.crossover.power, float(r.crossover.crossover)) for r in reached]
-    atoms = {tuple(sorted((str(s * kappa), ratio) for s, (kappa, ratio) in zip(reads, factors) if s))
-             for reads in product(range(3), repeat=len(factors))}
+    kinds = [(Fraction(r.coefficient) / r.crossover.power, float(r.crossover.crossover)) for r in reached]
+    found = path_composition.atoms(kinds, path_composition.composing(graph, [r.path for r in reached], steps))
+    atoms = {tuple(sorted((str(s * kappa), ratio) for (kappa, ratio), s in atom)) for atom in found}
     return {"rate": str(rate), "atoms": [[list(factor) for factor in atom] for atom in sorted(atoms, key=str)]}
 
 
@@ -877,12 +877,12 @@ def law_drops(gaps, mixed, widths):
     return tuple(drops), order, None
 
 
-def law_fit(reached, engine, ratios, seeds, recorded):
+def law_fit(reached, engine, ratios, seeds, recorded, graph, steps):
     """(why the low side is undetermined, else None; its fits) of a row of derived width exponent ``engine`` (a
     Fraction: a mix's atoms carry it exactly) that the crossovers ``reached`` reach one-sidedly (`row_law`), its RMS
-    per seed at ``ratios`` (``seeds``), with the count's ``recorded`` fit (`low_side`): the law to the order
-    `law_drops` reads, a mix's with its null family (`mix_atoms`); a mix of several gaps or an unknown crossover, or a
-    law the widths and seeds cannot identify, is undetermined."""
+    per seed at ``ratios`` (``seeds``) after ``steps`` steps, with the count's ``recorded`` fit (`low_side`): the law
+    to the order `law_drops` reads, a mix's with its null family on ``graph`` (`mix_atoms`); a mix of several gaps or
+    an unknown crossover, or a law the widths and seeds cannot identify, is undetermined."""
     _, power, gaps, _, mixed = row_law(reached)
     drops, order, unidentified = law_drops(gaps, mixed, len(ratios))
     if unidentified:
@@ -890,7 +890,7 @@ def law_fit(reached, engine, ratios, seeds, recorded):
     if mixed and len(gaps) > 1:
         return ("its path mix has several gaps; the null set its lack-of-fit test rests on is derived for one gap "
                 "(`crossover.PATH_MIX`)"), []
-    mix = mix_atoms(reached) if mixed else None
+    mix = mix_atoms(reached, graph, steps) if mixed else None
     if mixed and mix is None:
         return ("a reaching crossover's ratio is unknown, so its path mix's null family has no bound "
                 "(`crossover.PATH_MIX`)"), []
@@ -984,7 +984,7 @@ def criteria(arm, derivation, widths, rms, steps, recorded=None):
         if reason is None and direction is not None:
             exponent = (derivation.forward if key[0] == "forward" else derivation.delta)[key[1]]
             reason, fits = law_fit(reached, exponent.at({"width": Fraction(1)}), ratios, seeds,
-                                   None if recorded is None else recorded[key])
+                                   None if recorded is None else recorded[key], derivation.graph, steps)
         else:
             fits = []
         rows.append({
@@ -999,7 +999,7 @@ def criteria(arm, derivation, widths, rms, steps, recorded=None):
             "stated": [s.name for s in crossover.stated([r.crossover for r in reached] + list(below.get(key, ())))]
                       + ([crossover.CROSSOVER_PROBE.name] if reached else [])
                       + ([crossover.CYCLE_RATE.name] if any(r.cycle for r in reached) else [])
-                      + ([crossover.PATH_MIX.name] if mixed else []),
+                      + ([crossover.PATH_MIX.name, path_composition.PATH_COMPOSITION.name] if mixed else []),
             "local_min_widths": [None if (low := r.crossover.min_ratio(SLOPE_TOLERANCE)) is None else low * widths[0]
                                  for r in reached],
             "local_max_widths": [None if (high := c.max_ratio()) is None else high * widths[0]

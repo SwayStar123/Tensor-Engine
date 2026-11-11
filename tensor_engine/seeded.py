@@ -18,6 +18,7 @@ from .errors import DerivationError
 from .exponents import ONE, Mono, Scale, mono_max, mono_min
 from .graph import Graph, Op, total_size
 from .parameterization import Rule, parameterize
+from .path_composition import curved
 from .primitives import of
 from .sde import B as BATCH, parameter_exposures
 from .solve import Derivation, path_change, state
@@ -141,14 +142,6 @@ def _mono(value, what: str) -> Mono:
     return value
 
 
-def _curved(op: Op, i: int) -> bool:
-    """Whether ``op``'s Jacobian on input ``i`` moves with that input: not affine (`Primitive.affine`, its parameter
-    frozen on the path), not returning it unchanged (`value_preserving_inputs`), and not linear in it
-    (`linear_inputs`: a GLU's up branch, attention's values, dropout, a rotation)."""
-    p = of(op)
-    return not (p.affine or i in p.linear_inputs(op) or i in p.value_preserving_inputs(op))
-
-
 def blocks(d: Derivation, optimizer, left: str, right: str,
            rules: Mapping[str, Rule] | None = None) -> tuple[Mono, Mono | None]:
     """Mode-Hessian exponents (cross x, diagonal y) of a `pair_path` at a symmetric saddle (`PAIR_SADDLE`, the caller's
@@ -195,8 +188,8 @@ def blocks(d: Derivation, optimizer, left: str, right: str,
     entries = {name: total_size(d.graph.params[name].shape) for name in (left, right)}
     norm = grads[right] + relative(into) - d.scales[left].mu + (entries[right] - entries[left]) / 2
     cross = _mono((rates[left] + rates[right]) / 2 + norm, "the coupling")
-    curved = [relative(op.inputs[i]) for op, i in path if _curved(op, i)]
-    return cross, (scheduled[left] + mono_max(curved) if curved else None)
+    rates = [relative(op.inputs[i]) for op, i in path if curved(op, i)]
+    return cross, (scheduled[left] + mono_max(rates) if rates else None)
 
 
 def _dominated(cross: Mono, diagonal: Mono | None) -> None:

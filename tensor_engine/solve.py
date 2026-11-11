@@ -67,6 +67,7 @@ import highspy
 import numpy as np
 
 from . import copies, crossover, parts, primitives, rule_memo, rules
+from .path_composition import provenance as path_provenance
 from .crossover import Crossover, Rise
 from .primitives.base import unknown_value
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
@@ -5218,8 +5219,11 @@ def _reach(d: Derivation, axis: str) -> dict:
         return {}
     d.stated = tuple(dict.fromkeys(d.stated + (crossover.CROSSOVER_PROBE,)))
 
+    def path(c, key):
+        return path_provenance(d.graph, c.tensor, key[1])
+
     def unprobed(why):
-        return {key: tuple(crossover.Reach(c, crossover.MIXED, None, why) for c in cs if c in found)
+        return {key: tuple(crossover.Reach(c, crossover.MIXED, None, why, path=path(c, key)) for c in cs if c in found)
                 for key, cs in d.crossovers.items() if any(c in found for c in cs)}
 
     if not d.settled:       # its re-run on the ray would not settle either; only its cost would differ
@@ -5262,10 +5266,10 @@ def _reach(d: Derivation, axis: str) -> dict:
                 diverging = False
         for key, slope in base.items():
             if failed:
-                reached = (crossover.Reach(c, crossover.MIXED, None, "; ".join(failed))
+                reached = (crossover.Reach(c, crossover.MIXED, None, "; ".join(failed), path=path(c, key))
                            if c in d.crossovers.get(key, ()) else None)
             else:
-                reached = crossover.reach(c, slope, lowered[key], raised[key], far[key], diverging)
+                reached = crossover.reach(c, slope, lowered[key], raised[key], far[key], diverging, path=path(c, key))
                 if reached is not None and reached.coefficient is not None and key in grown:
                     reached = replace(reached, cycle=True)
                     d.stated = tuple(dict.fromkeys(d.stated + (crossover.CYCLE_RATE,)))

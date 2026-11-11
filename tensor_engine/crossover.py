@@ -180,12 +180,14 @@ PATH_MIX = Stated(
     "matrix not derived. Its law is RMS^2 = a + sum_j c_j u^j in u = n^(-p gap), to the highest order the widths "
     "identify with one lack-of-fit df (at least the second). The lack-of-fit null is a stated family: y_k = 1 + beta_k "
     "u, each 0 <= beta_k <= its crossover's ratio^(p gap) on its own, nonnegative path correlations, so RMS^2 is a "
-    "nonnegative sum of atoms prod_k (1 + beta_k u)^(s_k kappa_k / p), s_k = 0..2; the test keeps the amplitude "
-    "beside the lack-of-fit coordinate, whose mean lies in the cone K over the atoms, and rejects only where a "
-    "certified lower bound on the two-cone distance n min(d^2(Z, K), d^2(-Z, K)) exceeds Hotelling's p-dimensional "
-    "threshold (one gap only). Outside it (cancelling paths, a larger beta, a path reading one crossover twice) the "
-    "test may fail a correct mix. a = |sum_i V_i|^2 at the asymptote is positive only where the paths do not cancel "
-    "there; the omitted orders bias a, unsigned, and that bias is not in the t-test's threshold. "
+    "nonnegative sum of atoms prod_k (1 + beta_k u)^(s_k kappa_k / p), s_k the multiplicity of k in A ⊎ B, A and B "
+    "sets of crossovers one term can read together (pairwise composing, `path_composition.PATH_COMPOSITION`); the "
+    "test keeps the amplitude beside the lack-of-fit coordinate, whose mean lies in the cone K over the atoms, and "
+    "rejects only where a certified lower bound on the two-cone distance n min(d^2(Z, K), d^2(-Z, K)) exceeds "
+    "Hotelling's p-dimensional threshold (one gap only). Outside it (cancelling paths, a larger beta, a path reading "
+    "one crossover twice) the test may fail a correct mix. a = |sum_i V_i|^2 at the asymptote is positive only where "
+    "the paths do not cancel there; the omitted orders bias a, unsigned, and that bias is not in the t-test's "
+    "threshold. "
     "A tie from a hard min or max switching within the measured widths is not such a mix; the probe cannot tell it "
     "apart (stated, not checked).")
 
@@ -197,15 +199,19 @@ class Reach:
     ``coefficient``: d(row exponent) / d(claim's value exponent) along the axis, on the side that moves it (None:
     mixed, or not derived, `reach`). ``why``: the cause, where it is mixed or its coefficient is not derived.
     ``tied``: only one small probe moves it, so a part not reading the claim ties with one reading it. ``cycle``: the
-    coefficient is a gain-1 cycle's growth per hop (`CYCLE_RATE`), the claim coefficient of one pass."""
+    coefficient is a gain-1 cycle's growth per hop (`CYCLE_RATE`), the claim coefficient of one pass. ``path``: the
+    tensors its change passes on the way to the row, the crossover's op first (`path_composition.provenance`)."""
     crossover: Crossover
     direction: str
     coefficient: Fraction | None
     why: str | None = None
     tied: bool = False
     cycle: bool = False
+    path: tuple[str, ...] = field(kw_only=True)
 
     def __post_init__(self):
+        if not self.path or self.path[0] != self.crossover.tensor:
+            raise ValueError(f"a reach's path starts at its crossover's op: {self}")
         if (self.direction == MIXED or self.coefficient is None) != (self.why is not None):
             raise ValueError(f"a reach states why exactly where it is mixed or has no coefficient: {self}")
         if self.cycle and self.coefficient is None:
@@ -253,18 +259,20 @@ def probe(carried: set, tensor: str, quantity: str, share: Fraction, counts: tup
     return shifted
 
 
-def reach(target: Crossover, base, lowered, raised, far, diverging: bool = False) -> Reach | None:
+def reach(target: Crossover, base, lowered, raised, far, diverging: bool = False, *,
+          path: tuple[str, ...]) -> Reach | None:
     """How ``target`` reaches a row of slope ``base``, which reads ``lowered`` / ``raised`` with the claim's value moved
     down / up by `PROBE` of its gap and ``far`` with it lowered by the whole gap (each None: no row): None where none
     moves it (`CROSSOVER_PROBE`). The coefficient is the side that moves (a tie moves on one side only: ``tied``,
     `PATH_MIX`); where both move by different amounts (a breakpoint: the row carries both sides' terms, which one law
     does not describe), it is not derived. ``diverging``: the raised sweep did not settle (`solve.PROBE_SWEEPS`) nor
     its hops grow periodically (`CYCLE_RATE`): ``raised`` gives only the sign of the response, and the coefficient is
-    not derived."""
+    not derived. ``path``: `Reach.path`."""
     if base is None or None in (lowered, raised, far):
         if (base, lowered, raised, far) == (None,) * 4:
             return None
-        return Reach(target, MIXED, None, "it changes under some probes of the claim and not under others")
+        return Reach(target, MIXED, None, "it changes under some probes of the claim and not under others",
+                     path=path)
     step = PROBE * (target.leading - target.dropped)
     down, up = (base - lowered) / step, (raised - base) / step
     if down == up == far - base == 0:
@@ -276,15 +284,15 @@ def reach(target: Crossover, base, lowered, raised, far, diverging: bool = False
     coefficient = None if why else down or up
     tied = coefficient is not None and (down == 0) != (up == 0)
     if down >= 0 and up >= 0 and max(down, up) > 0 and far <= base:
-        return Reach(target, LOWERS, coefficient, why, tied)
+        return Reach(target, LOWERS, coefficient, why, tied, path=path)
     if down <= 0 and up <= 0 and min(down, up) < 0 and far >= base:
-        return Reach(target, RAISES, coefficient, why, tied)
+        return Reach(target, RAISES, coefficient, why, tied, path=path)
     if down == up == 0:
         return Reach(target, MIXED, None, f"only the whole-gap probe moves it (by {far - base}): the small probes give "
-                                          "no direction or coefficient")
+                                          "no direction or coefficient", path=path)
     return Reach(target, MIXED, None, f"the probes disagree in direction: per unit of the claim it falls by {down} "
                                       f"when the claim is lowered and rises by {up} when raised, and moves by "
-                                      f"{far - base} with the whole gap lowered")
+                                      f"{far - base} with the whole gap lowered", path=path)
 
 
 @dataclass(frozen=True)
