@@ -24,7 +24,6 @@ import TensorEngine.Proofs.RuleBundles.WitAttend
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
-set_option linter.unusedVariables false
 set_option maxHeartbeats 4000000
 
 open MeasureTheory ProbabilityTheory
@@ -132,9 +131,9 @@ noncomputable def asWitness : AttendReal atA atr (Attn.seq 1) (Attn.seq 1) (Attn
       simp only [asS]; linarith)
     (fun N => by simp [asq, atT])
     (fun _ => 1) (fun _ => 1) (fun N => 1 + 1 / (atT N : ℝ)) asz asW (fun _ _ _ _ => rfl)
-    (fun N j c => MemLp.of_discrete)
-    (fun N j c c' h => integral_coin_mul (ι := asI N) fun h' => h (Prod.mk.inj h').2)
-    (fun N j c => integral_coin_sq (ι := asI N) _)
+    (fun _ _ _ => MemLp.of_discrete)
+    (fun N _ _ _ h => integral_coin_mul (ι := asI N) fun h' => h (Prod.mk.inj h').2)
+    (fun N _ _ => integral_coin_sq (ι := asI N) _)
     (fun N k => by
       have := asz_gram N k k
       simp only [if_true] at this
@@ -158,7 +157,7 @@ noncomputable def asWitness : AttendReal atA atr (Attn.seq 1) (Attn.seq 1) (Attn
             mul_le_mul (max_le hg h1) hNT (by linarith) h1
         _ = 1 := by field_simp
         _ ≤ 1 * (1 + 1 / atT N) := by linarith)
-    (fun c N k j => MemLp.of_discrete) 1 1
+    (fun _ _ _ _ => MemLp.of_discrete) 1 1
     (fun c N => prodBound_of_indep Integrable.of_finite Integrable.of_finite
       (family_indep (by decide : (2 : Fin 3) ≠ 0) _ _ (fun ω ω' h => by simp [asData, asR, coin, h])
         fun ω ω' h => by simp [asData, asW, coin, h]))
