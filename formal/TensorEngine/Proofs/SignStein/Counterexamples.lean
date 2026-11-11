@@ -3,7 +3,6 @@
 import Mathlib.Probability.Independence.Basic
 import Mathlib.MeasureTheory.Measure.Lebesgue.Basic
 import Mathlib.Basic.Real.Sign
-import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import Mathlib.MeasureTheory.Measure.Real
 import Mathlib.Analysis.Real.Pi.Bounds
 
