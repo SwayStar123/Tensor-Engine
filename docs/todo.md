@@ -84,7 +84,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **(C) Attention's score-scale floor, open part.** attend reads max(m^½, sd(z)·P^½) only where every op from one
   normed shared input to the average declares an exact carry (`Primitive.overlap_carry`, `overlap.overlap`; task 105).
   Only toy graphs certify: `attention_block` variants, the grid's attn_plain / attn_scaled / attn_norm_unit and the
-  test builders. Every zoo transformer, frontier replica and HF / timm / diffusers corpus model refuses (head-split
+  test builders; over a lookup P ~ max(1 / vocab, 1 / d), so their fixed vocabularies read P^½ = 1 (sd(z), not
+  sd(z)·d^-½), and slotted ids or a norm executed over batch / positions refuse. Every zoo transformer, frontier replica and HF / timm / diffusers corpus model refuses (head-split
   reshapes, value biases, expand, streams, dropout, grouped maps), so their reads stay coherent and stated. Open: P not
   derived elsewhere stays an issue; below the crossover along seq the flat read over-estimates (strict xfail; -0.19 /
   -0.22; undetermined constant). β stays a data assumption; no constant from m + λP. Also position_reduce a

@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-11 — A lookup's overlap is max(vocab, d)^-1/2: a fixed vocabulary keeps the values' scale
+
+Break-it pass on #205. The lookup branch read P^½ = d^-½, ignoring the ids: one-hot ids share an id with chance
+π ≥ 1/vocab, so P ≥ max(π, 1/d) (p36 3(b)). Raw torch at vocab 8: rms(attn)/rms(v) 0.50, 0.48, 0.48 at d = 32, 128,
+512 against the old read 0.18, 0.09, 0.04. Now P^½ = max(vocab^-½, d^-½) (`LookupLaw.collision`, None where unordered):
+`attention_block`'s fixed vocabulary reads Θ(1), decided. Also refused now: ids with a slot axis the lookup does not
+consume (repeated rows, P = Θ(1)) and a norm executed over batch or positions. The 4096-id measurements (V ≫ d) still
+fit the derived 0 along seq; on the joint ray they sit near the d^-½ pre-asymptote, so those tests grow the vocab.
+
 ## 2026-11-11 — The P36 overlap: per contracted Gram, at corresponding positions; one joint read unresolved
 
 Review of #205. P is the Gram over the coordinates the q, k, v maps contract (heads kept apart: d^-1/2, not

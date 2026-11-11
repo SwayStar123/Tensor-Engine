@@ -85,14 +85,16 @@ For the delta rule this is closed: keys and values reading one graph input meet 
 is aligned in the backward too ([findings_log](findings_log.md#2026-11-07--a-delta-rules-keys-and-values-of-one-input-meet-across-positions-a-self-querys-own-score-is-aligned)).
 Softmax pooling's values and Θ(1) logits of one input are read coherent. Attention over one normed input of fresh
 Gaussian maps reads its score-value covariance (P36): E o²/E v² ≍ m + λP, so o ~ max(T^-β/2, sd(z)·P^½) v, exponents
-only; β is a stated data law, P^½ derived over a fixed dense input or a normed lookup, the 2026-11-08 issues vanish there
+only; β is a stated data law, P^½ derived over a fixed dense input or a normed lookup (max(vocab, d)^-½: Θ(1) over a
+fixed vocabulary), the 2026-11-08 issues vanish there
 and stay where P is not derived. P is over the coordinates the maps contract, q, k, v at corresponding positions,
 certified only where every op from the input declares an exact carry (`Primitive.overlap_carry`): only toy graphs
 (`attention_block`, test builders) certify; every zoo transformer, frontier replica and corpus model refuses.
 Asymptotic along a ray: below the crossover along seq measurement falls under the read; joint-ray paired differences
 to the control are uncalibrated (finite-window null not derived)
 ([findings_log](findings_log.md#2026-11-10--attention-reads-its-score-value-covariance-m--lambda-p-exponents-only),
-[review](findings_log.md#2026-11-11--the-p36-overlap-per-contracted-gram-at-corresponding-positions-one-joint-read-unresolved)).
+[review](findings_log.md#2026-11-11--the-p36-overlap-per-contracted-gram-at-corresponding-positions-one-joint-read-unresolved),
+[vocab](findings_log.md#2026-11-11--a-lookups-overlap-is-maxvocab-d-12-a-fixed-vocabulary-keeps-the-values-scale)).
 
 A tied head's init logits carry a derived own-row term, d / V of their mean square; its coherent exponent at a fixed V
 holds only past d ~ V, below which the logits follow the CLT exponent ([findings_log](findings_log.md#2026-11-03--a-tied-heads-own-row-term-is-derived-its-coherent-exponent-holds-only-once-d--v)).
