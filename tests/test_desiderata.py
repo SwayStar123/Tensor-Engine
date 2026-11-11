@@ -245,6 +245,52 @@ def test_a_shift_the_softmax_ignores_moves_no_attention(optimizer):
     assert min(_relative_changes(optimizer, True, ratios)["probs"]) > 10 * FLOAT32_ROUNDING
 
 
+def _scale_into_norm() -> Graph:
+    """Frozen features times a trained scalar gain into a gain-free RMSNorm (it absorbs every rescaling); the gain also
+    scales a side path to the logits, so it trains."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    x = g.input("x", d_in, encoding="dense")
+    z = g.norm(g.gain(g.linear(x, n, "W_in"), "a", dims=()), "z", gain=False)
+    side = g.gain(g.linear(x, d_out, "W_side"), "a_side", dims=(), param_name="a")
+    g.loss(g.add(g.linear(z, d_out, "W_out"), side, "logits"))
+    g.freeze("W_in")
+    return g
+
+
+def _feature_shift_into_layer_norm() -> Graph:
+    """Frozen features plus a trained per-position scalar broadcast over the features, into a gain-free LayerNorm (it
+    absorbs every shift constant along the features); the scalar's weight also feeds the logits, so it trains."""
+    g = Graph()
+    d_in, n, d_out, one = g.dim("in"), g.dim("hidden", width=1), g.dim("out"), g.dim("one", base_size=1)
+    x = g.input("x", d_in, encoding="dense")
+    shifted = g.add(g.linear(x, n, "W_in"), g.expand(g.linear(x, one, "w"), (n,), "a", new=()), "shifted")
+    z = g.norm(shifted, "z", gain=False, kind="layer")
+    side = g.linear(g.linear(x, one, "w_side", shared="w"), d_out, "W_s")
+    g.loss(g.add(g.linear(z, d_out, "W_out"), side, "logits"))
+    g.freeze("W_in")
+    return g
+
+
+@pytest.mark.xfail(strict=True, reason="absorption.py follows only the shift kinds (SHIFTS): a norm's SCALE invariance "
+                                       "and a LayerNorm's feature-constant shift are not absorbed, so "
+                                       "solve._decide_desiderata derives non-lazy tensors for a tensor that never moves")
+@pytest.mark.parametrize("build", [_scale_into_norm, _feature_shift_into_layer_norm], ids=["rescale", "feature_shift"])
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
+def test_a_change_a_norm_absorbs_is_not_derived_non_lazy(build, optimizer):
+    """The only change reaching z is one its norm ignores: GraphModel measures z moving at float32 rounding only while
+    the trained input "a" moves well above it; the derivation must not record non-lazy tensors DERIVED."""
+    from tensor_engine.validate import measure
+    ratios = (1, 4)
+    _, _, data, _ = measure(build(), optimizer, "width", ratios, {"in": 32, "hidden": 32, "out": 16, "one": 1}, {},
+                            batch=2, seq=4, seeds=2, base_lr=1e-2)
+    found = {name: [float(np.mean(data[r]["delta", name]) / np.mean(data[r]["forward", name])) for r in ratios]
+             for name in ("a", "z")}
+    assert max(found["z"]) < FLOAT32_ROUNDING < 100 * FLOAT32_ROUNDING < min(found["a"]), found
+    d = derive_for(build(), optimizer)
+    assert "non-lazy tensors" not in {o.name for o in d.decided if o.outcome is Decision.DERIVED}, d.delta["z"]
+
+
 @pytest.mark.parametrize("optimizer", [SGD, MUON], ids=["sgd", "muon"])
 def test_a_tensor_the_desideratum_is_not_enforced_on_stays_open(optimizer):
     """The routed output reads an unattained claim (`exempt`: no desideratum is enforced on it), so its non-laziness
