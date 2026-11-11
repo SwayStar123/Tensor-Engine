@@ -111,6 +111,8 @@ def forward_reach(graph, marks) -> dict[str, tuple]:
 def _rank_one_lift(d, axis: str) -> dict[tuple[str, str], Bound]:
     lifted = {}
     for name, stated in d.param_stated.items():
+        if name not in d.params:            # a factor's statements (a marker or free module): no parameter to lift
+            continue
         geometry = d.params[name].geometry
         s = next((s for s in stated if s.rank_one_lift), None)
         if s is not None and min(geometry.read_fan_in.get(axis), geometry.fan_out.get(axis)) > 0:
