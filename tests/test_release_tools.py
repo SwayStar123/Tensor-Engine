@@ -674,14 +674,15 @@ def test_gate_1a1_names_each_undetermined_row_with_its_cause(tmp_path):
     assert f"llama {row['arm']} {row['quantity']} {row['tensor']} (a cause)" in _gate_line(tmp_path)
 
 
-def test_gate_1a1_lists_each_fit_without_decay_power_with_its_reason(tmp_path):
-    """The loss of decay power is never silent: every fit the count sets none for is named with its reason, and a
-    result without that list fails."""
+def test_gate_1a1_fails_a_fit_whose_decay_is_undetectable_naming_its_reason(tmp_path):
+    """A fit whose decay the count finds undetectable is undetermined (change log 2026-11-11): its result fails even
+    were every row marked passing, the fit named with its reason; a result without that list fails."""
     _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
     item = {"arm": "engine", "quantity": "delta", "tensor": "out.weight", "law": "RMS^2 path mix", "reason": "a cause"}
     _write_coord(tmp_path, "llama", {**_coord_result(), "decay_unpowered": [item]})
-    assert _gate_status("1a", tmp_path, "1a.1") == "PASS"
-    assert "decay unpowered: llama engine delta out.weight RMS^2 path mix (a cause)" in _gate_line(tmp_path)
+    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
+    assert ("decay undetectable (undetermined, fails): llama engine delta out.weight RMS^2 path mix (a cause)"
+            in _gate_line(tmp_path))
     result = _coord_result()
     del result["decay_unpowered"]
     _write_coord(tmp_path, "llama", result)

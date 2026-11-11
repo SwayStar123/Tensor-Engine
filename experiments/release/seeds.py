@@ -486,7 +486,8 @@ def seed_count(rows, level, confidence=CONFIDENCE, conformance=False):
     ``confidence`` bound on the count the truth needs (Gaussian seeds), by the union bound: the truth-fixed tests fail
     only through the binding one's region (γ), each mix's decay test, whose functionals the pilot chooses, through its
     own (γ each), and a ``conformance`` count through its own (γ). ``confidence`` None: the estimates plugged in. A
-    mix whose decayed region lies in K sets no decay power (``decay_unpowered``). The decay powers' critical values
+    mix whose decayed region lies in K sets no decay power (``decay_unpowered``; the gate fails its row as
+    undetermined, `coord.undetectable`). The decay powers' critical values
     are checked at the count (`check_critical`)."""
     effects, spreads, reasons = bounded_effects(rows, confidence, conformance)
     if reasons:

@@ -539,14 +539,15 @@ STAGE_VARIANTS = {"2": "small", "3": "medium"}
 
 def _coord_passed(result):
     """A coord JSON passes only with a passing row (or one an `UNSOUND_REPORTED` arm reports) for every arm, quantity
-    and gated tensor, and its list of the fits its count sets no decay power for: an incomplete file is a failed run
-    (coord does not rerun over an existing output), not a missing one."""
+    and gated tensor, and an empty list of the fits whose decay its count found undetectable (each undetermined:
+    PROTOCOL change log 2026-11-11): an incomplete file is a failed run (coord does not rerun over an existing
+    output), not a missing one."""
     rows = result.get("criteria", [])
     gated = result.get("gated", {})
     covered = {(row.get("arm"), row.get("quantity"), row.get("tensor")) for row in rows}
     required = {(arm, quantity, tensor) for arm in ARMS for quantity in QUANTITIES for tensor in gated.get(arm, ())}
     return (result.get("passed") is True and result.get("conformance_failures") == []
-            and isinstance(result.get("decay_unpowered"), list)
+            and result.get("decay_unpowered") == []
             and result.get("conformance_underpowered") == []
             and all(gated.get(arm) for arm in ARMS) and covered >= required
             and all(row.get("passed") is True or (row.get("reported") is True and row.get("arm") in UNSOUND_REPORTED)
@@ -624,7 +625,7 @@ def gate_rows(stage, root, runs, output):
                     for item in row.get("criteria", [])
                     if item.get("undetermined")
                 )
-                + "; decay unpowered: "
+                + "; decay undetectable (undetermined, fails): "
                 + "; ".join(
                     f"{row['arch']} {item['arm']} {item['quantity']} {item['tensor']} {item['law']} ({item['reason']})"
                     for row in coords

@@ -9,6 +9,7 @@ from itertools import product
 import json
 import math
 from pathlib import Path
+import re
 import threading
 
 from mpmath import iv, libmp, mp
@@ -351,7 +352,8 @@ VANISHING_WIDTHS = LLAMA_WIDTHS[:-1]    # Llama's widths short of 4096, whose CP
 
 def _vanishing_run(tmp_path, power, seeds):
     """The engine arm at VANISHING_WIDTHS with its lr shrinking like width^-power (Adam's update with it), at seeds
-    1..``seeds`` (an int) or on the range ``seeds`` (run as a pilot, judged as any run): (its seeds, its rows)."""
+    1..``seeds`` (an int), on the range ``seeds`` (run as a pilot, judged as any run) or at the count in the JSON file
+    ``seeds``: (its seeds, its rows)."""
     build = arms.build
 
     def vanishing(cfg, **options):
@@ -360,9 +362,10 @@ def _vanishing_run(tmp_path, power, seeds):
             group["lr"] *= (cfg.mup_base_width / cfg.width) ** power
         return model, groups, info
 
-    on_range = isinstance(seeds, range)
-    _, result = _run_coord(tmp_path, ",".join(map(str, VANISHING_WIDTHS)), 2, None if on_range else seeds, on_range,
-                           ARMS=("engine",), build=vanishing, skip_conformance=True,  # rows only: slopes and fits
+    on_range, counted = isinstance(seeds, range), isinstance(seeds, Path)
+    _, result = _run_coord(tmp_path, ",".join(map(str, VANISHING_WIDTHS)), 2, None if on_range or counted else seeds,
+                           on_range, seeds if counted else None, ARMS=("engine",), build=vanishing,
+                           skip_conformance=True,  # rows only: slopes and fits
                            **({"rows_pilot_seeds": lambda arch, widths: seeds} if on_range else {}))
     changes = _changes(result["criteria"])
     assert changes and all(row["slope_holds"] and row["low_side"] for row in changes)
@@ -435,26 +438,35 @@ def test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_at_its_derived
 
 @pytest.mark.slow
 def test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_slowly(tmp_path):
-    """lr ~ width^-0.3 at 30 seeds: the arm fails, through a change row whose lack-of-fit D² exceeds its Hotelling
-    quantile beyond its null set (`coord.lack_of_fit`). Every change row shows the decay (its seeds' mean outside the
-    null set: D² > 0), passing or not, except a row PROTOCOL's count bound exempts (change log 2026-11-07): the correct
-    engine's pilot (lr exponent 0, `coord.pilot_seeds`) puts its decayed mean's whole confidence region in K
-    (`seeds.decay_bound` at `seeds.region_gamma`) and the count marks it ``decay_unpowered``. Only a mix whose atoms
-    hold products of reaches may be so exempt: a one-factor row's D² = 0 fails."""
-    pilot = _changes(_vanishing_run(tmp_path / "pilot", 0.0, coord.pilot_seeds(len(VANISHING_WIDTHS)))[1])
-    effects, _, _ = seeds.bounded_effects(pilot)
-    gamma = seeds.region_gamma(pilot, seeds.CONFIDENCE)
-    counted = {(e["tensor"], e["law"]): e for e in effects}
-    _, rows = _vanishing_run(tmp_path / "gate", 0.3, 30)
-    fits = [(row, fit) for row in _changes(rows) for fit in row["low_side"]]
-    assert any(not fit["passed"] and fit["D2"] > fit["D2_threshold"] for _, fit in fits)
-    for row, fit in fits:
-        if fit["D2"] > 0:
-            continue
-        effect = counted[row["tensor"], fit["law"]]
-        region = seeds.decay_bound(effect["fit"], gamma)[0]
-        assert region is not None and region["unpowered"] and effect.get("decay_unpowered") is True, (row, effect)
-        assert "mix" in fit and max(len(atom) for atom in fit["mix"]["atoms"]) > 1, row
+    """lr ~ width^-0.3 at 30 seeds, judged on the records of a correct engine's pilot (lr exponent 0, from
+    `coord.pilot_seeds`, grown to the size its unresolved regions name; `seeds.bounded_effects`, as the gate's count
+    file): the arm fails, through a change row whose
+    lack-of-fit D² exceeds its Hotelling quantile beyond its null set (`coord.lack_of_fit`). No change row passes
+    without showing the decay: every fit of a passing row has D² > 0, and every row whose decay the pilot finds
+    undetectable (``decay_unpowered``) is undetermined and fails (change log 2026-11-11), never exempt."""
+    first, size = coord.pilot_seeds(len(VANISHING_WIDTHS)).start, len(coord.pilot_seeds(len(VANISHING_WIDTHS)))
+    while True:
+        pilot = _changes(_vanishing_run(tmp_path / f"pilot{size}", 0.0, range(first, first + size))[1])
+        effects, _, reasons = seeds.bounded_effects(pilot)
+        if not reasons:
+            break
+        needed = [k for _, k in reasons]
+        assert None not in needed and max(needed) > size, reasons
+        size = max(needed)
+    count = tmp_path / "count.json"
+    count.write_text(json.dumps({"arch": "llama", "widths": list(VANISHING_WIDTHS), "steps": 2, "seeds": 30,
+                                 "device": "cpu", "effects": [
+                                     {key: e[key] for key in ("arm", "quantity", "tensor", "law", "recorded",
+                                                              "decay_unpowered", "decay_unpowered_reason")}
+                                     for e in effects]}))
+    undetectable = {(e["quantity"], e["tensor"]) for e in effects if e["decay_unpowered"]}
+    _, rows = _vanishing_run(tmp_path / "gate", 0.3, count)
+    assert any(not fit["passed"] and fit["D2"] > fit["D2_threshold"] for row in _changes(rows)
+               for fit in row["low_side"])
+    for row in _changes(rows):
+        if (row["quantity"], row["tensor"]) in undetectable:
+            assert row["passed"] is False and "decay is undetectable" in row["undetermined"], row
+        assert not row["passed"] or all(fit["D2"] > 0 for fit in row["low_side"]), row
 
 
 def test_coord_fails_an_undetermined_prediction(tmp_path):
@@ -1449,22 +1461,31 @@ def test_coord_mixed_lack_of_fit_is_undetermined_where_its_support_search_runs_o
     decayed = _fit_on("llama", np.sqrt(law * ratios ** (-2 * 0.3) * noise), FAMILIES["tie"])
     held = _fit_on("llama", np.sqrt(law * noise), FAMILIES["tie"])
     assert coord.lack_of_fit(decayed, 0.05)["D2_reading"] == "certified lower bound"
-    monkeypatch.setattr(coord, "SUPPORT_SPLITS", 0)
+    _starve_certificates(monkeypatch, decayed)
     assert coord.fit_passes(decayed, 0.05) is False
     assert decayed["D2_undetermined"] is True and decayed["D2_rejects"] is False
     assert decayed["D2_reading"].startswith("undetermined")
     assert coord.fit_passes(held, 0.05) is True and held["D2_undetermined"] is False
 
 
+def _starve_certificates(monkeypatch, fit):
+    """No support splits for the certificates (SUPPORT_SPLITS 0), the screen's outer wedge kept at the shipped budget
+    (`coord.outer_section` of ``fit``'s design; at 0 splits it widens and the screen passes more)."""
+    shipped = coord.outer_section(fit)
+    monkeypatch.setattr(coord, "outer_section", lambda found: shipped)
+    monkeypatch.setattr(coord, "SUPPORT_SPLITS", 0)
+
+
 def test_null_calibration_counts_an_exhausted_certificate_as_a_failure(monkeypatch):
     """A level calibration counts what the gate fails (`_lack_of_fit_failures`): with no support splits, null rows of a
-    tie past the numerical threshold leave their certificate undecided, which certifies no rejection but fails the
-    gate (`coord.fit_passes`); the count equals the gate's failures, more than its certified rejections."""
-    monkeypatch.setattr(coord, "SUPPORT_SPLITS", 0)
+    tie past the outer wedge's threshold (`coord.outer_section`) leave their certificate undecided, which certifies no
+    rejection but fails the gate (`coord.fit_passes`); the count equals the gate's failures, more than its certified
+    rejections."""
     rng = np.random.default_rng(21)
     ratios, cov = _ratios("llama"), _cov("llama", True)
     fits = [_mixed_fit("llama", np.sqrt(mean * (1 + rng.multivariate_normal(np.zeros(len(mean)), cov, size=10))))
             for mean in (_null_point("llama", rng, 2) for _ in range(400))]
+    _starve_certificates(monkeypatch, fits[0])
     (counted,) = _lack_of_fit_failures(fits, (0.05,)).values()
     assert all(fit["t"] >= fit["threshold"] for fit in fits)
     assert counted == sum(not fit["passed"] for fit in fits) > sum(fit["D2_rejects"] for fit in fits)
@@ -1498,30 +1519,63 @@ def test_mix_atoms_combines_equal_factors_and_refuses_more_than_its_certifier_ca
     assert 2 ** coord.MAX_FACTORS - 1 <= coord.SUPPORT_SPLITS < 2 ** (coord.MAX_FACTORS + 1) - 1
 
 
+def _planned_counts():
+    """{arch: the gate's expected seed count} as PROTOCOL's 1a.1 row registers them (planned for a correct engine)."""
+    text = (Path(__file__).resolve().parents[1] / "experiments" / "release" / "PROTOCOL.md").read_text()
+    (row,) = [line for line in text.splitlines() if line.startswith("| 1a.1 coordinates")]
+    return dict(zip(("llama", "deepseek"), map(int, re.search(r"expected counts (\d+) and (\d+)", row).groups())))
+
+
+def _skipped_screen_bound(cov, seeds):
+    """A bound on the probability that `coord.lack_of_fit` skips its float screen at ``seeds`` Gaussian seeds of
+    population covariance ``cov`` (2 x 2): λ_min(S) ≤ 2 ε tr S needs r = λ_min(W) / tr W ≤ 2 ε κ (W = Σ^-½ S Σ^-½
+    Wishart, κ = cond Σ), and for p = 2 r has density ∝ (r (1 − r))^((m − 3) / 2) (1 − 2 r) on [0, ½], m = seeds − 1,
+    independent of tr W."""
+    eigenvalues = np.linalg.eigvalsh(cov)
+    x = mp.mpf(2 * np.finfo(float).eps * eigenvalues[-1] / eigenvalues[0])
+    with mp.workdps(30):
+        density = lambda r: (r * (1 - r)) ** (mp.mpf(seeds - 4) / 2) * (1 - 2 * r)     # noqa: E731
+        return float(mp.quad(density, [0, x]) / mp.quad(density, [0, mp.mpf(1) / 2]))
+
+
 @pytest.mark.slow
 @EACH_MODEL
-@pytest.mark.parametrize("family", ["tie", "two reaches"])
-def test_coord_mixed_lack_of_fit_holds_its_level_with_its_exhaustion_on_its_cones_edges(arch, family):
-    """Certificate exhaustion at the gate's split budget (SUPPORT_SPLITS): rows on each edge of ``family``'s null cone
-    (`_boundary`), 10 seeds of strongly correlated noise, 1000 draws per edge, fail the lack of fit (a certified
-    rejection or an undetermined certificate, `coord.lack_of_fit_fails`) at most at the level within four binomial
-    standard errors, at 0.05 and about the registered per-test level; none is undetermined. The cycle's five paths
-    exhaust some (3 of 100 at 0.05 on Llama's low edge), counted by its level test."""
-    draws, levels = 1000, (0.05, REGISTERED_LEVEL)
+@pytest.mark.parametrize("family", ["tie", "two reaches", "cycle"])
+def test_coord_mixed_lack_of_fit_fails_a_null_row_only_past_its_outer_wedge(arch, family):
+    """The failure event, certificate exhaustion included, at the planned counts (`_planned_counts`) and levels: the
+    gate fails a mix (a certified rejection or a run-out certificate, `coord.lack_of_fit_fails`) only where T± against
+    the certified outer wedge K⁺ ⊇ K (`coord.outer_section`) passes the threshold, or where it skips its float screen.
+    K⁺'s T± is at most K's, so P(fail) ≤ α (p37 Theorem 9, any count and covariance) plus the skipped screen's
+    probability, bounded at the rows' covariance (`_skipped_screen_bound`) below 10⁻⁶ α. Checked: K⁺ holds the
+    reference section where `_slope_range` resolves the family; on each edge of the null cone (`_boundary`), strongly
+    correlated noise, 60 draws at 0.05 and the registered level, every failing fit is past K⁺'s threshold, and the
+    failures at 0.05 are within four binomial standard errors of the level."""
+    n = _planned_counts()[arch]
+    draws, levels = 60, (0.05, REGISTERED_LEVEL)
     rng, cov = np.random.default_rng(7), _cov(arch, True)
     for end in (0, 1):
         mean = np.array([_boundary(arch, FAMILIES[family], end)(r) ** 2 for r in _ratios(arch)])
-        failed, undetermined = dict.fromkeys(levels, 0), 0
-        for _ in range(draws):
-            fit = _fit_on(arch, np.sqrt(mean * (1 + rng.multivariate_normal(np.zeros(len(mean)), cov, size=10))),
+        failed = dict.fromkeys(levels, 0)
+        for draw in range(draws):
+            fit = _fit_on(arch, np.sqrt(mean * (1 + rng.multivariate_normal(np.zeros(len(mean)), cov, size=n))),
                           FAMILIES[family])
+            if draw == 0:
+                section = coord.outer_section(fit)[1]
+                if max(len(atom) for atom in fit["mix"]["atoms"]) <= REFERENCE_FACTORS:
+                    low, high = _slope_range(fit)
+                    assert section[0] <= float(low) + 1e-15 and section[1] >= float(high) - 1e-15, (section, low, high)
+                mapping = np.asarray(fit["map"])
+                population = mapping.T @ (np.outer(mean, mean) * cov) @ mapping
+                assert _skipped_screen_bound(population, n) < 1e-6 * REGISTERED_LEVEL
+            outer = coord.outer_section(fit)
+            past = n * min(coord.cone_distance(sign * np.asarray(fit["centre"]), fit["cov"], outer)[0]
+                           for sign in (1, -1))
             for level in levels:
                 found = coord.lack_of_fit(fit, level)
                 failed[level] += coord.lack_of_fit_fails(found)
-                undetermined += found["D2_undetermined"]
-        assert undetermined == 0
-        for level, hits in failed.items():
-            assert hits / draws <= level + 4 * math.sqrt(level * (1 - level) / draws), (end, level, hits)
+                assert not coord.lack_of_fit_fails(found) or past > coord.lack_of_fit_threshold(level, 1, n), (
+                    end, level, found, past)
+        assert failed[0.05] / draws <= 0.05 + 4 * math.sqrt(0.05 * 0.95 / draws), (end, failed)
 
 
 @pytest.mark.parametrize("family", FAMILIES)
@@ -1889,19 +1943,26 @@ def test_coord_refuses_a_count_without_its_low_side_records(tmp_path, capsys):
 _ALL_PASS = dict(ARMS=("engine",), criteria=_all_pass, engine_conformance=lambda cfg, **options: _CHECKS)
 
 
-def test_coord_reports_and_records_every_fit_its_count_sets_no_decay_power_for(tmp_path, capsys):
-    """The gate's own report and result name each fit without decay power with its reason (`seeds.decay_bound`); a
-    count that sets none without a reason, or does not say, is refused."""
-    effect = {"arm": "engine", "quantity": "delta", "tensor": "x", "law": "RMS^2 path mix", "recorded": {},
+def test_coord_fails_every_row_whose_decay_its_count_finds_undetectable(tmp_path, capsys):
+    """A fit the count sets no decay power for (`seeds.decay_bound`: the gate cannot detect the registered decay) makes
+    its row undetermined, so the gate fails, with the fit and its reason in the report and the result (change log
+    2026-11-11); a powered fit's row passes. A count that sets none without a reason, or does not say, is refused."""
+    effect = {"arm": "engine", "quantity": "delta", "tensor": "out.weight", "law": "RMS^2 path mix", "recorded": {},
               "decay_unpowered": True, "decay_unpowered_reason": "a cause"}
-    powered = {**effect, "tensor": "y", "decay_unpowered": False, "decay_unpowered_reason": None}
+    powered = {**effect, "tensor": "blocks.stream", "decay_unpowered": False, "decay_unpowered_reason": None}
     code, result = _run_coord(tmp_path, "128,256", 1, count=_count_file(tmp_path, effects=[effect, powered]),
                               WIDTHS=PAIR, STEPS=1, on_gpu=lambda device: True, **_ALL_PASS)
-    assert result["kind"] == "gate" and code == 0
-    assert result["decay_unpowered"] == [{"arm": "engine", "quantity": "delta", "tensor": "x", "law": "RMS^2 path mix",
-                                          "reason": "a cause"}]
-    assert any(line.endswith("x                        low side RMS^2 path mix: DECAY UNPOWERED (a cause)")
-               for line in capsys.readouterr().out.splitlines())
+    assert result["kind"] == "gate" and code == 1 and result["passed"] is False
+    assert result["decay_unpowered"] == [{"arm": "engine", "quantity": "delta", "tensor": "out.weight",
+                                          "law": "RMS^2 path mix", "reason": "a cause"}]
+    row = _row(result, "engine", "delta", "out.weight")
+    assert row["passed"] is False and row["undetermined"] == (
+        "its low side RMS^2 path mix's decay is undetectable: a cause")
+    assert _row(result, "engine", "delta", "blocks.stream")["passed"] is True
+    out = capsys.readouterr().out.splitlines()
+    assert any(line.endswith("out.weight               low side RMS^2 path mix: DECAY UNDETECTABLE (a cause): "
+                             "UNDETERMINED") for line in out)
+    assert "gate: FAIL at seeds 1..2, widths [128, 256], 1 steps" in out
     for bad, message in (({**effect, "decay_unpowered_reason": None}, "without its reason"),
                          ({k: v for k, v in effect.items() if k != "decay_unpowered"}, "whether each low-side fit")):
         with pytest.raises(SystemExit) as exit_info:

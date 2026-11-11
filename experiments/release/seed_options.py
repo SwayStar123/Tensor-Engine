@@ -279,7 +279,8 @@ def main():
                   f"count >= truth in {np.mean([n >= true for n in counts]):.3f}, undetermined in "
                   f"{1 - len(finite) / len(counts):.3f}; finite count / truth at 5 / 50 / 95 %: {spread}")
         classes = found["unpowered"]
-        print(f"unpowered decay tests: truth {classes['truth']}; pilots differing from it: "
+        print(f"undetectable decay tests (each fails the gate, undetermined): truth {classes['truth']}; pilots "
+              f"differing from it: "
               f"{np.mean([c != classes['truth'] for c in classes['pilots']]):.3f}")
         for reason in sorted(set(found["reasons"]))[:5]:
             print(f"  e.g. {reason}")

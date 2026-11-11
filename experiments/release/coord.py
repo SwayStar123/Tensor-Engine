@@ -547,6 +547,27 @@ def _endpoint(x, end):
     return mp.make_mpf(x._mpi_[end])
 
 
+def outer_section(fit):
+    """Generators (amplitude 1) of a mixed ``fit``'s certified outer wedge K⁺ ⊇ K: the numerical cross-section
+    (`cross_section`) widened on each side by `polar_support`'s certified bound on how far K's slopes pass it, c = M w
+    for w = (−high, 1) and (low, −1) giving c·f / f_W = M_W0 (slope − high) (M's amplitude column is e_W / v_W).
+    Data-free (map, family, ratios), cached; an undecided support search only widens K⁺."""
+    return _outer_section(json.dumps([fit["map"], fit["mix"], fit["ratios"], SUPPORT_SPLITS]))
+
+
+@cache
+def _outer_section(key):
+    """`outer_section` on its fields as JSON."""
+    mapping, mix, ratios, _ = json.loads(key)
+    fit = {"map": mapping, "mix": mix, "ratios": ratios}
+    low, high = cross_section(cone_generators(fit, mapping))
+    amplitude = Fraction(mapping[-1][0])
+    excess = [max(polar_support([sum(Fraction(m) * Fraction(float(x)) for m, x in zip(row, w)) for row in mapping],
+                                fit, 0, math.inf)[0], 0) / amplitude for w in ((-high, 1.0), (low, -1.0))]
+    ends = [-_float_above(excess[1] - Fraction(float(low))), _float_above(Fraction(float(high)) + excess[0])]
+    return np.array([[1.0, 1.0], ends])
+
+
 def polar(c, fit, budget, limit):
     """(``c`` (Fractions per width) with its last width lowered by `polar_support`'s bound where positive: c·f ≤ 0 on
     every atom, so c is polar to K (`claims.POLAR_SHIFT`; still in M's span: M's amplitude column is e_W / v_W);
@@ -779,12 +800,13 @@ def lack_of_fit(fit, level):
     exact law's `claims.EXACT_LAW_LEVEL`, given `assumptions.GAUSSIAN_GATE_SEEDS`. First, where the count recorded two
     functionals (``functionals``: c = M w, fixed before the gate's seeds) that `recorded_polar` certifies, both sides'
     n `directional` statistics ("certified lower bound, the count's functionals": each at most its side's part of T±;
-    the rejection the count's power rests on, `seeds.directional_power`). Else the numerical cone's T± (an upper bound)
-    within the threshold passes ("numerical"), where its float covariance is well conditioned (else the screen is
-    skipped); else each side's `certified_distance` (from −e₀, polar to K as it stands, else from its numerical
-    direction) ("certified lower bound", their smaller); no certified rejection passes where each certificate decided
-    (`polar_support`) and is undetermined where one ran out undecided, as is an exact law whose `exact_hotelling` stays
-    singular."""
+    the rejection the count's power rests on, `seeds.directional_power`). Else T± against the certified outer wedge
+    K⁺ ⊇ K (`outer_section`; at most K's T±, floats) within the threshold passes ("numerical"), where its float
+    covariance is well conditioned (else the screen is skipped): so a failure, a certificate run out included, needs
+    K's T± past the threshold, level ≤ α (Theorem 9) up to the screen's rounding and a skipped screen; else each
+    side's `certified_distance` (from −e₀, polar to K as it stands, else from its numerical direction) ("certified
+    lower bound", their smaller); no certified rejection passes where each certificate decided (`polar_support`) and
+    is undetermined where one ran out undecided, as is an exact law whose `exact_hotelling` stays singular."""
     n = fit["df"] + 1
     threshold = lack_of_fit_threshold(level, fit["p"], n)
     if "mix" not in fit:
@@ -806,8 +828,7 @@ def lack_of_fit(fit, level):
     cov = np.asarray(fit["cov"], dtype=float)
     numerical, ws = math.nan, [None, None]
     if np.linalg.eigvalsh(cov)[0] > len(cov) * np.finfo(float).eps * np.trace(cov):    # the float screen is trusted
-        generators = cone_generators(fit, fit["map"])
-        sides = [cone_distance(sign * np.asarray(fit["centre"]), cov, generators) for sign in (1, -1)]
+        sides = [cone_distance(sign * np.asarray(fit["centre"]), cov, outer_section(fit)) for sign in (1, -1)]
         numerical, ws = n * min(float(d2) for d2, _ in sides), [w for _, w in sides]
         if numerical <= threshold:
             return {"D2": numerical, "D2_threshold": threshold, "D2_reading": "numerical", "D2_rejects": False,
@@ -827,7 +848,7 @@ def lack_of_fit(fit, level):
             elif ws[0] is None:
                 reading = "no certified rejection (an ill-conditioned covariance skips the float screen)"
             else:
-                reading = "numerical, its rejection not certified"
+                reading = "outer wedge's T± past the threshold, its rejection not certified"
             return {"D2": numerical, "D2_threshold": threshold, "D2_reading": reading, "D2_rejects": False,
                     "D2_undetermined": undecided}
     return {"D2": float(min(bounds)), "D2_threshold": threshold, "D2_reading": "certified lower bound",
@@ -1140,9 +1161,20 @@ def append_sample(path, key, sample):
 
 def decay_unpowered(count):
     """The low-side fits a ``count`` sets no decay power for (`seeds.decay_bound`), each with its reason (None where
-    the count gives none): the gate reports every one, so a test without its registered power is never silent."""
+    the count gives none): the gate cannot detect their registered decay, so `undetectable` fails their rows."""
     return [{"arm": e["arm"], "quantity": e["quantity"], "tensor": e["tensor"], "law": e["law"],
              "reason": e.get("decay_unpowered_reason")} for e in count["effects"] if e["decay_unpowered"]]
+
+
+def undetectable(rows, unpowered):
+    """Mark undetermined, so failing, each of ``rows`` with a fit in ``unpowered`` (`decay_unpowered`): a row whose
+    test cannot detect a vanishing update never passes (PROTOCOL change log 2026-11-11)."""
+    for item in unpowered:
+        for row in rows:
+            if (row["arm"], row["quantity"], row["tensor"]) == (item["arm"], item["quantity"], item["tensor"]):
+                reason = f"its low side {item['law']}'s decay is undetectable: {item['reason']}"
+                row["undetermined"] = reason if row["undetermined"] is None else f"{row['undetermined']}; {reason}"
+                row["passed"] = False
 
 
 def main():
@@ -1244,6 +1276,7 @@ def main():
     if not args.skip_conformance:
         checks, error = conformance_checks(args, widths, conformance_seeds)
     judge(rows, n_tests(checks))
+    undetectable(rows, [] if args.count is None else unpowered)
     level = test_level(n_row_tests(rows) + n_tests(checks))
     if not args.skip_conformance:
         if piloting:
@@ -1285,12 +1318,13 @@ def main():
                   f"cosine {fit['cosine']:.3f}: {'PASS' if fit['passed'] else 'FAIL'}")
     for item in [] if args.count is None else unpowered:
         print(f"{tag}{item['arm']:6s} {item['quantity']:7s} {item['tensor']:24s} low side {item['law']}: DECAY "
-              f"UNPOWERED ({item['reason']})")
+              f"UNDETECTABLE ({item['reason']}): UNDETERMINED")
     missing = sorted({(arm, quantity, tensor) for arm in ARMS for quantity in QUANTITIES for tensor in gated[arm]}
                      - {(row["arm"], row["quantity"], row["tensor"]) for row in rows})
     for arm, quantity, tensor in missing:
         print(f"{tag}{arm:6s} {quantity:7s} {tensor:24s} MISSING")
-    rows_passed = all(gated.values()) and not missing and all(row["passed"] or row["reported"] for row in rows)
+    rows_passed = (all(gated.values()) and not missing and all(row["passed"] or row["reported"] for row in rows)
+                   and not (args.count and unpowered))
     # without module_conformance a run has no check result, only its rows'
     checks_passed = None if piloting or args.skip_conformance else rows_passed and not failures and not underpowered
     if args.skip_conformance:
