@@ -1334,7 +1334,8 @@ def test_coord_mixed_null_set_contains_a_path_reading_several_reaches():
 def test_coord_mixed_lack_of_fit_rejects_only_on_a_certified_bound_below_the_exact_statistic(family):
     """`coord.lack_of_fit` on mixed rows near and past their threshold (the tie times n^-d at 10 seeds, d swept, both
     models, against ``family``'s null cone): it never rejects where the numerical inner cone's T± is within the
-    threshold; every rejection's certified D² is at most n min over the sides of `_outer_two_cone` (an outer cone at
+    threshold (there it reports the screen's T± against the outer wedge `coord.outer_section`, at most the inner
+    cone's); every rejection's certified D² is at most n min over the sides of `_outer_two_cone` (an outer cone at
     50 digits, so at most the exact T±), where the reference resolves the family, else at most the numerical T± (the
     inner cone's, at least the exact); where it resolves it, every row whose outer T± clears the threshold by 1 % is
     rejected (the certificate loses little); some rejections occur. Where it does not (the cycle's four half-integer
@@ -1354,7 +1355,9 @@ def test_coord_mixed_lack_of_fit_rejects_only_on_a_certified_bound_below_the_exa
             numerical = 10 * float(coord.two_cone_distance(fit["centre"], fit["cov"], generators))
             assert found["D2_rejects"] is (found["D2_reading"] == "certified lower bound")
             if numerical <= found["D2_threshold"]:
-                assert not found["D2_rejects"] and found["D2"] == pytest.approx(numerical, rel=1e-12)
+                screened = 10 * float(coord.two_cone_distance(fit["centre"], fit["cov"], coord.outer_section(fit)))
+                assert not found["D2_rejects"] and found["D2"] == pytest.approx(screened, rel=1e-12)
+                assert screened <= numerical * (1 + 1e-9)
                 continue
             sides = _outer_two_cone(fit)
             if sides is None:      # the numerical T±, its float rounding
