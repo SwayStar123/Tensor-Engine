@@ -868,7 +868,7 @@ def test_coord_reads_a_row_without_a_mix_to_first_order():
     ys = np.array([row["rms"][str(w)] for w in LLAMA_WIDTHS]).T ** 2
     z = ys @ coord.lack_of_fit_basis(fit["exponents"], fit["ratios"], np.ones(len(LLAMA_WIDTHS)))     # v = r^0
     centre = z.mean(axis=0)
-    assert "mix" not in fit and fit["D2_reading"] == "Hotelling's T², exact"
+    assert "mix" not in fit and fit["D2_reading"] == "Hotelling's T²"
     assert fit["p"] == len(LLAMA_WIDTHS) - 2
     assert fit["D2"] == pytest.approx(len(z) * centre @ np.linalg.solve(np.cov(z, rowvar=False), centre), rel=1e-9)
     assert "normaliser" not in fit and np.asarray(fit["map"]) == pytest.approx(coord.lack_of_fit_basis(

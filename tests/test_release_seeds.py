@@ -990,8 +990,9 @@ def test_the_plug_in_count_powers_the_shipped_certified_gate():
     """The review's reproduction: Llama's six ratios, a tie's family (β ≤ 4), pilot law RMS² = a + 1/r (a =
     0.0701...), relative noise 10⁻¹⁰, where the numerical cone's power was 1 and the plug-in count 3 while the shipped
     test never rejected. Now the plug-in reads the decayed row inside K (both candidates' means ≤ 0: the decayed mean
-    lies within the cone's certification margin), so it sets no decay power, and the shipped test, with the recorded
-    functionals, rejects none of 20 draws at 3 seeds."""
+    lies within the cone's certification margin), so it sets no decay power. The decayed mean lies outside K
+    (`seeds.in_null`), and the shipped test's certificate (`coord.certified_distance`) now resolves the
+    departure on some of 20 draws at 3 seeds: the count's no-power claim is conservative."""
     a, r = 0.07012535728523084, np.asarray(WIDE_RATIOS)
     law, noise = a + 1 / r, 1e-10
     rng = np.random.default_rng(0)
@@ -1002,7 +1003,8 @@ def test_the_plug_in_count_powers_the_shipped_certified_gate():
     level = coord.test_level(coord.n_row_tests(rows))
     count, (effect,) = seeds.seed_count(rows, level, confidence=None)
     assert count is not None and effect["decay_unpowered"] is True and effect["decay_power"] is None
-    assert _shipped_rate(effect, law * r ** (-2 * coord.DECAY), fit, 3, level, 20, noise, rng) == 0
+    assert not seeds.in_null(seeds.decayed(fit))
+    assert _shipped_rate(effect, law * r ** (-2 * coord.DECAY), fit, 3, level, 20, noise, rng) > 0
 
 
 def test_the_bound_count_powers_the_shipped_gate_on_a_mixed_decayed_row():
