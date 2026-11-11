@@ -1061,15 +1061,29 @@ def gradient_premises(graph: Graph, assumptions, scales: dict) -> dict[str, tupl
 def nonlinear_gradients(graph: Graph, assumptions, scales: dict) -> frozenset[str]:
     """The trained parameters whose gradient passes an op through an input it is not linear in
     (`Primitive.linear_inputs`): its derivative there reads that input's law at its value (a ReLU's live fraction at
-    an offset input), which no scale reading shows."""
+    an offset input), which no scale reading shows; and those whose own gradient reads the scale of an input computed
+    through such an op (a gain on a dead ReLU's output)."""
     from . import primitives
-    flows, _, _, live, upstream = _gradient_flow(graph, assumptions, scales)
+    flows, own, reads, live, upstream = _gradient_flow(graph, assumptions, scales)
+    nonlinear: dict[str, bool] = {}
+
+    def computed_nonlinearly(name: str) -> bool:
+        if name not in nonlinear:
+            nonlinear[name] = False         # a repeated block reaches its own stream: the cycle adds nothing
+            op = graph.tensors[name].producer
+            linear = set(primitives.of(op).linear_inputs(op)) if op is not None else set()
+            nonlinear[name] = op is not None and any(i not in linear or computed_nonlinearly(t.name)
+                                                     for i, t in enumerate(op.inputs))
+        return nonlinear[name]
+
     out: set[str] = set()
     for op in (op for op in graph.ops if op.output.name in live):
         linear = set(primitives.of(op).linear_inputs(op))
         for i, t in enumerate(op.inputs):
             if i not in linear and any(name == t.name for name, _ in flows[op]):
                 out |= upstream[t.name]
+        if op in own and any(i not in linear or computed_nonlinearly(op.inputs[i].name) for i in reads[op][1]):
+            out.add(op.param.name)
     return frozenset(out)
 
 

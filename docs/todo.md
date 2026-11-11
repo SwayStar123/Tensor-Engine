@@ -111,6 +111,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Onset misses an activation's flat piece at a constant.** A zero-init linear shifted by c into relu (c < 0) or
   hardsigmoid (c > 3) is an exact saddle (every upstream gradient 0), read live. `tests/test_exact_arithmetic.py`
   `test_a_constant_in_an_activations_flat_piece_is_an_exact_saddle` (xfail).
+- **Absorptions no primitive declares.** lerp of equal operands ignores its weight; attend over values equal at every
+  key ignores its weights; both are recorded non-lazy DERIVED (break-it round 4, z measured still).
+  `tests/test_desiderata.py` `test_an_undeclared_absorption_is_not_derived_non_lazy` (xfail). The desiderata
+  decision rests on `absorption` knowing every exact invariance; each break-it round has found more.
 - **A one-entry RMSNorm reads sign(x).** Its change is a rescale only while no sign flips and eps is negligible, so
   absorption does not mark it and the desiderata read it non-lazy; a one-entry softmax or LayerNorm is decided
   constant. Reproducer: `tests/test_desiderata.py` `_one_entry` with `g.norm(a, "z", gain=False)`.
