@@ -516,7 +516,6 @@ def optimizer_section() -> list[str]:
             opt.step()
         out.append(f"{label}:")
         out.extend(f"  p{k} {_vals(p)}" for k, p in enumerate(params))
-        return opt
 
     for dname, transform in directions.items():
         for sname, scfg in spheres.items():
