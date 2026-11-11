@@ -464,9 +464,9 @@ class Graph:
 
     def loss(self, logits: Tensor, pairwise: bool | None = None) -> None:
         """Mark a tensor as feeding a cross-entropy loss with O(1) sensitivity: over its features at each of its
-        positions (``pairwise`` False), or over each query's keys of (batch, queries, keys, *dims) logits averaged over
-        the queries (True). Undeclared (None) only for logits with at most one position axis: (query, key) pairs (a
-        contraction's or a key mask's) or several laid-out position axes of other than one entry refuse."""
+        positions (``pairwise`` False), or over each query's keys of (batch, *queries, keys, *dims) logits averaged over
+        the queries (True; no query axis: one row per sample). Undeclared (None) only for logits with at most one
+        position axis: contraction/key-mask pairs or several laid-out non-singleton position axes refuse."""
         from .primitives.base import MASKED, pairwise_contractions, read_pairs, visible_keys
         layout = logits.physical_layout or ()
         axes = [e for e in layout[1:len(layout) - len(logits.dims)] if not (isinstance(e, int) and e == 1)]

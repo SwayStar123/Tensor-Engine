@@ -7,14 +7,16 @@ in `tests/test_generality_audit_<area>.py`.
 - **current**: `positions.py` derives per-tensor counts from physical layouts and primitive maps. Position-wise joins
   require matching position axes; equal products cannot certify correspondence. A parameter's gradient reads
   P_use / P_loss, counting reached uses and each loss's executed mean divisor. Pairwise objectives average over
-  queries. Stops cut gradient paths; selections and masks restrict support. Only contributing inputs anchor a use's
-  declared effective count, and independent broadcast feature coordinates survive position averaging.
+  queries (one per sample for in-batch logits). Stops cut gradient paths; selections and masks restrict support.
+  Only contributing inputs anchor a use's declared effective count, and independent broadcast feature coordinates
+  survive position averaging.
 - **coverage**: contractions retain physical query/key counts separately from their readers' restrictions. Causal
   softmax and sink softmax normalize over min(Q, K), including default counts. Fixed score biases accept canonical
   pair layouts. Block masks read min(K, Q/r), conditional on Q >= 2r and K >= 1; exponents alone do not establish
-  these finite inequalities. Missing axes, contradictory counts and unproved intersections refuse.
-- **rank**: rank readings count reached outer products. Selections, fixed-window convolutions and unfolds, and
-  bounded stochastic dropout invalidate the finite base-use count, so automatic rank refuses. Growing dropout
+  these finite inequalities. Attention requires canonical layouts with matching physical key extents; failed
+  validation refuses. Missing axes, contradictory counts and unproved intersections refuse.
+- **rank**: rank readings count reached outer products. Selections, block pools, fixed-window convolutions and unfolds,
+  and bounded stochastic dropout invalidate the finite base-use count, so automatic rank refuses. Growing dropout
   support laws remain unproved. Scale requires established finite nonzero multipliers at every position; zero
   tables and unrecorded buffers refuse with `multiplier gradient support not derived`.
 - **assumptions**: effective-count transport states uniform covariance under subsets and merges; a global average
@@ -23,7 +25,8 @@ in `tests/test_generality_audit_<area>.py`.
 - **open**: per-input covariance declarations, growing row-exposure laws, position broadcasts, added-position
   independence, partial reach through mixing maps, stochastic support laws, exact finite window counts, and
   separate backward normalization for losses at different counts. The coupled 14-seed pool W_z graph, including
-  overlap, has no operating-point null/power calibration: certification refuses with
+  overlap, has no operating-point null/power calibration: its finite allowance, one-sided exemption and statistical
+  mutation claims are removed. It provides diagnostics only; certification refuses with
   `pool operating-point calibration not derived`. The isolated uniform Gaussian primitive's exact chi-square
   calibration does not certify that graph.
 - **evidence**: `tests/test_position_counts.py`, `tests/test_compression.py`,

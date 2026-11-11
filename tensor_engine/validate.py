@@ -277,11 +277,13 @@ def n_tests(checks: Sequence[Check]) -> int:
     return sum(1 if c.floor is None else 2 for c in checks)
 
 
-def gate(checks: Sequence[Check], allowance: float, level: float | None = None) -> tuple[list[str], list[str]]:
+def gate(checks: Sequence[Check], allowance: float | None, level: float | None = None) -> tuple[list[str], list[str]]:
     """The checks failing at a finite-size ``allowance`` (`Check.failure`, underpowered or not), and, of the others, the
     underpowered ones (k se above the allowance: their noise would hide a deviation it admits) with the seeds the power
     rule needs; k from ``level`` (default ERROR_RATE split over the tests, `n_tests`, `Check.margin`). An upper bound's
     floor is a second one-sided test at the same level, so it counts in that split."""
+    if allowance is None:
+        raise ValueError("conformance allowance not derived")
     level = ERROR_RATE / max(n_tests(checks), 1) if level is None else level
     failing, underpowered = [], []
     for c in checks:
@@ -340,7 +342,7 @@ class ConformanceCase:
     derivation, which `functools.cache` keeps). ``kwargs`` go to `conformance` (base sizes, ratios, batch, seq, seeds,
     gradient_scale, ...). ``certify`` refuses uncalibrated cases; ``measure`` still returns their diagnostics."""
     graph: object                                   # () -> Graph
-    allowance: float
+    allowance: float | None                         # None: diagnostics only, no finite-size gate established
     axes: tuple[str, ...] = ("width",)
     optimizers: tuple[str, ...] = ("adam", "muon")
     kwargs: tuple = ()                              # ((key, value), ...) for `conformance`
@@ -437,16 +439,18 @@ def _inputs(graph, shape: Shape, batch: int, T: int) -> dict:
 def _objective(graph, t, y, targets, batch: int):
     """The loss of one loss input ``t`` (executed value ``y``), summed over positions and averaged over the batch:
     cross-entropy over its classes (its one feature dim) against ``targets`` (uniform random classes, drawn now if
-    None; the first positions if ``y`` has fewer, e.g. after a `pool`), or, for a declared pairwise (batch, queries,
-    keys, *dims) tensor such as a top-k selector's scores (`keymask.objective`), cross-entropy over the keys against a
+    None; the first positions if ``y`` has fewer, e.g. after a `pool`), or, for declared pairwise (batch, *queries,
+    keys, *dims) logits (no query axis: one row per sample), cross-entropy over the keys against a
     uniform random visible (finite) key per row (rows without one are left out). Several position axes need the
     declaration (`Graph.loss`)."""
     axes = y.shape[1:y.dim() - len(t.dims)]
-    if query_rows(graph, t) and len(axes) != 2 or sum(a > 1 for a in axes) > 1 and t.name not in graph.pairwise:
+    if (query_rows(graph, t) and not axes
+            or sum(a > 1 for a in axes) > 1 and t.name not in graph.pairwise):
         raise ValueError(f"loss over {t.name}: logits {tuple(y.shape)} with position axes {tuple(axes)} and the "
                          f"declaration pairwise={graph.pairwise.get(t.name)}")
     if query_rows(graph, t):
-        rows = y.movedim(2, -1).reshape(-1, y.shape[2])
+        key_axis = y.dim() - len(t.dims) - 1
+        rows = y.movedim(key_axis, -1).reshape(-1, y.shape[key_axis])
         finite = torch.isfinite(rows)
         keep = finite.any(dim=1)
         rows, finite = rows[keep], finite[keep]
@@ -467,7 +471,12 @@ def _loss_positions(graph, t, y, batch: int) -> int:
     """The count T of loss input ``t`` (executed value ``y``) the mean runs over (`positions.loss_count`): a pairwise
     input's queries (`positions.query_rows`), else its lead (non-feature) entries per sequence (1 without a position
     axis, e.g. after a `position_reduce`)."""
-    return y.shape[1] if query_rows(graph, t) else math.prod(y.shape[:y.dim() - len(t.dims)]) // batch
+    axes = y.shape[1:y.dim() - len(t.dims)]
+    if query_rows(graph, t):
+        if not axes:
+            raise ValueError(f"loss over {t.name}: pairwise logits have no key axis")
+        return math.prod(axes[:-1])
+    return math.prod(axes)
 
 
 def _mean_loss(graph, logits, targets, batch: int):

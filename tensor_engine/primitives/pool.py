@@ -33,11 +33,12 @@ from .. import provenance, rulelang, rules
 from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, TRAINED_GAIN_READING, Coherence, JointLaw,
                            Stated)
 from ..capture import Law, averaged
+from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
-from .base import (Accumulation, Dependence, PositionMap, Primitive, Sums, backward_coherence, rescaled,
+from .base import (Accumulation, Dependence, PositionMap, Primitive, Reach, Sums, backward_coherence, rescaled,
                    weight_gradient, weight_std)
 
 SPREAD_POOLING = Stated(
@@ -84,7 +85,12 @@ class Pool(Primitive):
     builders = ("pool",)
 
     sums = Sums.DECLARED
-    covers_inputs = True  # every position is in a block
+
+    def gradient_share(self, op, index, reach, inputs, output):
+        if reach.share != ONE:
+            return super().gradient_share(op, index, reach, inputs, output)
+        # Complete blocks keep the leading support; remainders and overlap's last half have no finite certificate.
+        return Reach.of(ONE, base_full=False)
 
     def position_map(self, op):
         return PositionMap(changes=True)
@@ -284,14 +290,12 @@ class Pool(Primitive):
                                  [1, None, None][:len(inputs)], model.act_axes(op.output), name=name, linear=0)
 
     def conformance_case(self):
-        from ..validate import SMALL_SIZES, ConformanceCase, Deviation
+        from ..validate import ConformanceCase
         base = {"feats": 16, "d": 32, "d2": 64, "block": 2, "classes": 8}
         # Unchecked, including overlap: the 14-seed coupled graph has no derived operating-point calibration.
-        logits = "the centered-value/logit block sum through shared hidden features has no derived moment law"
-        return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, axes=("width", "compression"),
+        return ConformanceCase(conformance_graph, allowance=None, axes=("width", "compression"),
                                kwargs=(("base", base), ("seq", 32), ("batch", 8), ("seeds", 14),
                                        ("gradient_scale", "init")),
-                               deviations=lambda: (Deviation("param", "W_z", "lower", logits, axis="compression"),),
                                calibration_refusal="pool operating-point calibration not derived: the coupled maps' "
                                "centered-logit moment law, derived finite-size allowance and operating-point null/power "
                                "calibration, including overlap, are unestablished")

@@ -10,6 +10,98 @@ from tensor_engine.exponents import ONE
 from tensor_engine.positions import bind
 
 
+@pytest.mark.parametrize("metadata", ["singleton", "different_keys", "unrecorded_weights", "unrecorded_values",
+                                      "recorded_output", "fixed_keys"])
+def test_attend_refuses_an_unproved_key_position_correspondence(metadata):
+    """A singleton value broadcasts to all keys; subtracting its count from pair positions would invent T^2 queries."""
+    import torch
+    from tensor_engine.primitives import of
+
+    length = Mono.of(length=1)
+    graph = Graph(seq=length, uses=length)
+    features = graph.dim("features", width=1)
+    scores = graph.input("scores", (), encoding="dense")
+    scores.layout = ("batch", length, 5 if metadata == "fixed_keys" else length)
+    probs = graph.softmax(scores, "probs", mask="none")
+    source = graph.input("values", features, encoding="dense")
+    source.layout = ("batch", length * 2 if metadata == "different_keys" else 1, features)
+    values = graph.linear(source, features, "W_v")
+    if metadata == "unrecorded_weights":
+        probs.layout = None
+    if metadata == "unrecorded_values":
+        values.layout = None
+    attended = graph.attend(probs, values, "attended")
+    if metadata == "recorded_output":
+        attended.layout = ("batch", length, features)
+    graph.loss(graph.linear(attended, graph.dim("classes"), "readout"))
+    for read in (lambda g: g.position_count(attended), bind, lambda g: derive_for(g, ADAM)):
+        with pytest.raises(ValueError, match="attended: attention position correspondence not derived"):
+            read(graph)
+
+    # Execution allows this broadcast; its value gradient sums queries, which the refused rule cannot transport.
+    weights = torch.softmax(torch.randn(2, 5, 5), dim=2)
+    singleton = torch.randn(2, 1, 3, requires_grad=True)
+    output = of(attended.producer).run(attended.producer, [weights, singleton], None, None)
+    assert output.shape == (2, 5, 3)
+    torch.testing.assert_close(output, singleton.expand_as(output))
+    gradient, = torch.autograd.grad(output.sum(), singleton)
+    torch.testing.assert_close(gradient, torch.full_like(singleton, 5))
+
+
+def test_attend_with_matching_physical_keys_counts_only_its_queries():
+    length = Mono.of(length=1)
+    graph = Graph(seq=length, uses=length)
+    features = graph.dim("features", width=1)
+    scores = graph.input("scores", (), encoding="dense")
+    scores.layout = ("batch", length, length)
+    values = graph.linear(graph.input("values", features, encoding="dense"), features, "W_v")
+    attended = graph.attend(graph.softmax(scores, "probs", mask="none"), values, "attended")
+    graph.loss(graph.linear(attended, graph.dim("classes"), "readout"))
+    bind(graph)
+    assert graph.position_count(attended) == length
+    assert values.producer.attrs["loss_ratio"] == ONE
+
+
+@pytest.mark.parametrize("length", [ONE, Mono.of(length=1)])
+@pytest.mark.parametrize("overlap", [False, True])
+def test_a_pool_cannot_reuse_an_unproved_rank_base(length, overlap):
+    """A 31-position input pooled in blocks of 16 contributes at most sixteen of W's declared outer products."""
+    import torch
+    from tensor_engine.calculus import Chain, Orthogonal
+    from tensor_engine.param_geometry import param_geometry
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.validate import _mean_loss
+
+    graph = Graph(seq=length, uses=length)
+    incoming = graph.dim("incoming", width=1, base_size=32)
+    hidden = graph.dim("hidden", width=1, base_size=32)
+    block = graph.dim("block", base_size=16)
+    h = graph.linear(graph.input("x", incoming, encoding="dense"), hidden, "W", base_uses=31)
+    logits = graph.input("logits", hidden, encoding="dense")
+    out = graph.dim("out", width=1, base_size=16) if overlap else hidden
+    pooled = graph.pool(h, logits, block, "pooled", bias=False, overlap=overlap, out=out)
+    graph.loss(pooled)
+    bind(graph)
+    assert h.producer.attrs["reached_base_full"] is False
+    assert param_geometry(graph)["W"].base_uses is None
+    with pytest.raises(ValueError, match="rank 'auto': unknown base.*narrowed support"):
+        derive_for(graph, Chain(Orthogonal(rank="auto")))
+
+    d = derive_for(graph, ADAM)
+    base = {name: dim.base_size for name, dim in graph.dims.items()}
+    model = GraphModel(graph, d, parameterize(d, ADAM), Shape(base, {}, {}))
+    inputs = torch.randn(1, 31, 32)
+    channel_logits = torch.randn(1, 31, 32)
+    outputs, rec = model(None, record=True, retain_grad=True, inputs={"x": inputs, "logits": channel_logits})
+    _mean_loss(graph, outputs, torch.tensor([[0]]), 1).backward()
+    gradient = rec["W"][0].grad
+    assert torch.equal(gradient[:, 16:], torch.zeros_like(gradient[:, 16:]))
+    expected = (model.factor(h.producer) * model.use_multiplier(h.producer)
+                * gradient[0, :16].T @ inputs[0, :16])
+    torch.testing.assert_close(model.params["W__0"].grad, expected)
+    assert torch.linalg.matrix_rank(model.params["W__0"].grad).item() <= 16
+
+
 @pytest.mark.parametrize("keepdim", [False, True])
 def test_mean_over_several_growing_axes_matches_a_fixed_position_control(keepdim):
     """The mean's input carries the declared token-level P_eff and the loss's per-use factor; its readout one position."""
@@ -1534,6 +1626,31 @@ def test_a_feature_objective_over_masked_raw_pairs_refuses_before_execution():
     """A matching (B,Q,K) target would otherwise silently turn a key objective into CE over masked heads."""
     with pytest.raises(ValueError, match="feature objective over masked key pairs"):
         _masked_scores(False)
+
+
+@pytest.mark.parametrize("query_shape", [(), (3,), (2, 3)])
+def test_pairwise_loss_counts_rows_before_keys_and_preserves_feature_slices(query_shape):
+    """One-row and multi-axis queries use the same visible-key CE, once for each feature slice."""
+    import math
+    import torch
+    from tensor_engine.positions import loss_count
+    from tensor_engine.validate import _loss_positions, _mean_loss
+
+    graph = Graph()
+    heads = graph.dim("heads")
+    scores = graph.input("scores", heads, encoding="dense")
+    scores.layout = ("batch", *query_shape, 5, heads)
+    graph.loss(scores, pairwise=True)
+    logits = torch.tensor([-100.0, 100.0]).expand(2, *query_shape, 5, 2).clone()
+    logits[..., 2:, :] = -torch.inf
+    logits.requires_grad_()
+    assert _loss_positions(graph, scores, logits, 2) == math.prod(query_shape)
+    assert loss_count(graph, scores) == ONE
+    loss = _mean_loss(graph, [logits], None, 2)
+    torch.testing.assert_close(loss, torch.tensor(2 * math.log(2)))
+    loss.backward()
+    assert torch.isfinite(logits.grad).all()
+    assert torch.equal(logits.grad[..., 2:, :], torch.zeros_like(logits.grad[..., 2:, :]))
 
 
 def test_a_declared_raw_pairwise_loss_uses_visible_keys_and_averages_its_queries():

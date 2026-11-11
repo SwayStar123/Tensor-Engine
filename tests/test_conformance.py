@@ -1410,30 +1410,35 @@ def test_a_depth_sum_upper_bound_fires_on_its_closed_side():
     assert fired and "(upper bound)" in fired[0], validate.fired(checks, DEPTH_SIZES)
 
 
-def test_the_pool_diagnostics_detect_a_mutated_values_multiplier():
-    """A values multiplier r^+1 off violates its forward reading; the coupled graph still refuses certification."""
-    case = _cases()["pool"]
-    checks = expect(conformance(case.graph(), ADAM, "compression", **dict(case.kwargs),
-                                edit_rules=_shifted({("W_v", "multiplier"): Fraction(1)}, "compression")),
-                    case.deviations(), "compression")
-    assert _fired(checks, case.allowance, "forward W_v "), validate.fired(checks, case.allowance)
-    with pytest.raises(ValueError, match="pool operating-point calibration not derived"):
-        case.certify(checks)
-
-
 def test_pool_coupled_maps_refuse_an_uncalibrated_conformance_claim():
     """The coupled W_z graph, including overlap, stays unchecked until its own null and power law is derived."""
     case = _cases()["pool"]
     assert dict(case.kwargs)["seeds"] == 14
     assert {op.attrs["overlap"] for op in case.graph().ops if op.kind == "pool"} == {False, True}
-    assert all(d.cap is None and d.offset is None for d in case.deviations())
+    assert case.allowance is None
+    assert case.deviations() == ()
     assert "operating-point null/power calibration" in case.calibration_refusal
     # Even perfectly matching diagnostics cannot supply the missing coupled null law.
     perfect = tuple(Check("param", name, 0.0, 0.0, 0.01, 14) for name in ("W_z", "W_z2"))
-    assert gate(perfect, case.allowance) == ([], [])
     for checks in ((), perfect):
         with pytest.raises(ValueError, match="pool operating-point calibration not derived:.*including overlap"):
             case.certify(checks)
+
+
+def test_an_underived_allowance_cannot_certify_even_without_a_refusal_message():
+    case = replace(_cases()["pool"], calibration_refusal=None)
+    with pytest.raises(ValueError, match="conformance allowance not derived"):
+        case.certify(())
+    with pytest.raises(ValueError, match="conformance allowance not derived"):
+        gate((), case.allowance)
+
+
+def test_uncalibrated_cases_have_no_statistical_mutation_claims():
+    """Mutation gates require an established allowance; diagnostics remain in the measured case inventory."""
+    uncalibrated = {kind for kind, case in _cases().items() if case.allowance is None}
+    assert "pool" in uncalibrated
+    assert not uncalibrated & {param.values[0] for param in _mutation_ids()}
+    assert not uncalibrated & {param.values[0] for param in _fast_ids()}
 
 
 @pytest.mark.parametrize("axis", ["width", "compression"])
@@ -1921,9 +1926,10 @@ def _mutation_id(kind, rule, sign):
 
 
 def _mutation_ids():
-    """Every rule of every case's primitive, both signs, over all the case's runs (all slow)."""
+    """Every rule of every case with a finite allowance, both signs, over all its runs (all slow)."""
     return [pytest.param(kind, rule, sign, id=_mutation_id(kind, rule, sign), marks=pytest.mark.slow)
             for kind, case in sorted(_cases().items())
+            if case.allowance is not None
             for rule in _rules_of(kind, case.graph()) for sign in (1, -1)]
 
 
@@ -1968,10 +1974,12 @@ def _cheapest_run(kind):
 
 
 def _fast_ids():
-    """One mutation per case kind: its first observable rule, up, in the cheapest run (a mutant re-derives uncached, so
-    some are listed slow in `tests.conftest.SLOW`)."""
+    """One mutation per case with a finite allowance: its first observable rule, up, in the cheapest run
+    (a mutant re-derives uncached, so some are listed slow in `tests.conftest.SLOW`)."""
     out = []
     for kind, case in sorted(_cases().items()):
+        if case.allowance is None:
+            continue
         rule = next((r for r in _rules_of(kind, case.graph()) if _observable(kind, r, case.graph())), None)
         if rule is None:
             continue

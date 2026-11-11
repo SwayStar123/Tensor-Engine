@@ -51,14 +51,18 @@ class Attend(Primitive):
     builders = ("attend",)
 
     def position_count(self, op, inputs, recorded=None):
-        return inputs[0] - inputs[1] if recorded is None else recorded
+        if self.output_layout(op) is None or recorded is None:
+            raise ValueError(f"{op.output.name}: attention position correspondence not derived: needs canonical "
+                             "query/key layouts with matching key extents and a recorded output count")
+        return recorded
 
     def output_layout(self, op):
         weights, values = op.inputs
         layout, value_layout = weights.physical_layout, values.physical_layout
         if (layout is None or value_layout is None or len(layout) != 3 + len(weights.dims)
                 or len(value_layout) != 2 + len(values.dims)
-                or layout[0] != "batch" or value_layout[0] != "batch" or layout[2] != value_layout[1]
+                or layout[0] != "batch" or value_layout[0] != "batch" or layout[2] in (None, "infer")
+                or layout[2] != value_layout[1]
                 or layout[3:] != weights.dims or value_layout[2:] != values.dims):
             return None
         return ("batch", layout[1], *op.output.dims)

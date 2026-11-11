@@ -1893,6 +1893,37 @@ class _InBatch(nn.Module):
         return torch.einsum("bf,cf->bc", i, t) if self.spelling == "einsum" else i @ t.t()
 
 
+@pytest.mark.parametrize("spelling", ["einsum", "matmul"])
+def test_in_batch_pairwise_loss_executes_one_row_per_sample(spelling):
+    """The traced (B,B) declaration executes CE over in-batch keys with no additional division by B."""
+    from tensor_engine.exponents import ONE
+    from tensor_engine.positions import loss_count
+    from tensor_engine.validate import _loss_positions, _mean_loss
+
+    traced = trace(lambda width: _InBatch(width, spelling),
+                   lambda m: (torch.randn(4, 6), torch.randn(4, 5)), (8, 16), {"image": "BF", "text": "BF"})
+    graph = traced.graph
+    tensor, = graph.loss_inputs
+    assert graph.pairwise[tensor.name] is True
+    assert loss_count(graph, tensor) == ONE
+    model = _InBatch(8, spelling)
+    for batch in (4, 7):
+        logits = model(torch.randn(batch, 6), torch.randn(batch, 5))
+        assert _loss_positions(graph, tensor, logits, batch) == 1
+        torch.manual_seed(18203)
+        targets = torch.multinomial(torch.ones_like(logits).double(), 1).squeeze(1)
+        expected = F.cross_entropy(logits, targets)
+        torch.manual_seed(18203)
+        actual = _mean_loss(graph, [logits], None, batch)
+        torch.testing.assert_close(actual, expected)
+        parameters = tuple(model.parameters())
+        expected_grad = torch.autograd.grad(expected, parameters, retain_graph=True)
+        actual_grad = torch.autograd.grad(actual, parameters)
+        for got, want in zip(actual_grad, expected_grad):
+            assert torch.isfinite(got).all()
+            torch.testing.assert_close(got, want)
+
+
 class _Broadcast(nn.Module):
     """A gate's one feature contracted with a readout's ``width``: einsum broadcasts the size-1 label."""
 

@@ -90,9 +90,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   (`formalization.md` "Open work by todo item" P0.2); per-input covariance declarations and init transport;
   growing row-exposure laws, position broadcasts, added-position independence, partial gradients through mixing
   maps, and mask intersections; separate backward normalization for losses at different counts; multiplier support
-  with zeros or unrecorded buffers; base rank counts after support narrowing and fixed windows; the 14-seed
-  coupled pool's finite-size law and operating-point null/power calibration,
-  including overlap. Details and current refusal boundaries: [generality audit Q-1](research/generality_audit_detail.md#q-1).
+  with zeros or unrecorded buffers; base rank counts after support narrowing, fixed windows and block pooling;
+  the 14-seed coupled pool's finite-size law and operating-point null/power calibration, including overlap
+  (diagnostics only; no finite allowance or one-sided exemption). Details and current refusal boundaries:
+  [generality audit Q-1](research/generality_audit_detail.md#q-1).
 - **Batch / duration critical path.** The axis with the weakest evidence.
   - γ ≈ 0.33 vs the weak-force ½ (task 93): neither p23 explanation excluded; needs noise-free q and ~40 seeds: P1.7;
   - a moving-parameter weak limit for concrete chains (p9 / p15's local-to-global lemma needs derived defects): P0.11;
