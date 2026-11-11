@@ -1257,6 +1257,27 @@ EXTREME_ENTRIES = [(torch.float32, 1e-30), (torch.float32, 1e-40), (torch.float3
                    (torch.bfloat16, 1e-30)]
 
 
+@pytest.mark.parametrize("side", ["in", "out"])
+@pytest.mark.parametrize("iterations", [1, 11])
+def test_large_fp16_line_norms_and_balanced_steps_stay_in_range(side, iterations):
+    """A line of 65536 ones has norm 256 although summing its squares in fp16 overflows."""
+    from tensor_engine.calculus import scaled_l2
+
+    g = torch.ones((2, 65536) if side == "in" else (65536, 2), dtype=torch.float16)
+    dim = 1 if side == "in" else 0
+    assert torch.isinf(g.square().sum(dim=dim)).all()
+    unit, norm = scaled_l2(g, dim)
+    assert unit.dtype == norm.dtype == g.dtype
+    assert torch.equal(norm, torch.full_like(norm, 256))
+    assert torch.equal(unit, g / 256)
+    rms_unit, rms = scaled_l2(g, dim, mean=True)
+    assert rms_unit.dtype == rms.dtype == g.dtype
+    assert torch.equal(rms_unit, g) and torch.equal(rms, torch.ones_like(rms))
+    step = Balanced.balance(g, iterations=iterations, side=side)
+    assert step.dtype == g.dtype and torch.isfinite(step).all()
+    torch.testing.assert_close(step, g, rtol=torch.finfo(g.dtype).eps, atol=0)
+
+
 @pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
 def test_unit_rms_actual_normalises_tiny_inputs_and_their_halves(dtype):
     """Squaring 1e-30 underflows in both dtypes; max scaling still gives the requested RMS and degree zero."""

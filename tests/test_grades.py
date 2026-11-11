@@ -243,6 +243,7 @@ SGD_FIXED, ADAM_FIXED = Identity(memory_class=FIXED), Elementwise(memory_class=F
 DECLARED = [    # (transform, its declared homogeneity: step's gradient and weight degrees, damped grade; None: refused)
     (Identity(), (1, 0, None)), (Elementwise(), (0, 0, 1)), (Elementwise(damped=False), (0, 0, None)),
     (Elementwise(power=2), (0, 0, 2)), (Orthogonal(), (0, 0, 1)), (Orthogonal(orthogonaliser="exact_polar"), (0, 0, None)),
+    (Elementwise(moment="factored"), None), (Elementwise(moment="factored", power=2), None),
     (SignOrthogonal(), (0, 0, 0)), (Kronecker(), (0, 0, 2)), (Balanced(), (0, 0, None)), (Dual(kind="rows"), (0, 0, 1)),
     (Dual(kind="sign"), (0, 0, None)), (Rotated(), None),
     (Clipped(Identity()), None), (UnitRMS(), (0, 0, 1)), (UnitRMS(SGD_FIXED, by="actual"), (0, 0, None)),
@@ -286,6 +287,32 @@ def test_a_clip_anywhere_is_not_covariant(wrap):
     for clipped in (_clipped(SGD_FIXED), UnitRMS(Relative(_clipped(SGD_FIXED)), by="actual"),
                     Grafted(Grafted(_clipped(SGD_FIXED), ADAM_FIXED), Orthogonal())):
         assert wrap(clipped).homogeneity is None
+
+
+@pytest.mark.parametrize("power", [1, 2])
+@pytest.mark.parametrize("wrap", [lambda inner: inner, *WRAPPED.values(), AdEMAMix],
+                         ids=["bare", *WRAPPED, "ademamix"])
+def test_a_factored_floor_anywhere_is_not_covariant(wrap, power):
+    transform = wrap(Elementwise(moment="factored", power=power, memory_class=FIXED))
+    assert not transform.covariant
+    assert transform.homogeneity is None
+
+
+def test_factored_second_moment_below_tiny_is_not_covariant_when_executed():
+    """The absolute total floor makes doubling g and eps halve the step, instead of leaving it unchanged."""
+    transform = Elementwise(moment="factored")
+    g = torch.full((4, 4), 1e-154, dtype=torch.float64)
+    eps, betas = 1e-160, (0.9, 0.99)
+    base_state, scaled_state = {}, {}
+    base = transform.execute(g, base_state, 1, betas, eps)
+    scaled = transform.execute(2 * g, scaled_state, 1, betas, 2 * eps)
+    for state in (base_state, scaled_state):
+        assert 0 < state["r"].sum() < torch.finfo(g.dtype).tiny
+    assert torch.isfinite(base).all() and torch.isfinite(scaled).all()
+    torch.testing.assert_close(base, torch.full_like(g, 3.73), rtol=3e-3, atol=0)
+    torch.testing.assert_close(scaled, torch.full_like(g, 1.86), rtol=3e-3, atol=0)
+    assert float((scaled - base).norm() / base.norm()) > 0.49
+    assert not transform.covariant and transform.homogeneity is None
 
 
 def test_a_manifold_or_coupled_l2_is_not_covariant():

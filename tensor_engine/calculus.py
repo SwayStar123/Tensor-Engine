@@ -278,11 +278,15 @@ class GapOrder(Choice):
 def scaled_l2(u, dim=None, *, mean: bool = False):
     """(u / n, n) for the l2 norm (``mean``: the RMS) n of u over ``dim`` (all dims; kept), found after dividing by the
     max-abs so squaring neither underflows nor overflows; n = 0 gives (0, 0)."""
+    import torch
+
     dims = tuple(range(u.ndim)) if dim is None else dim
     top = u.abs().amax(dim=dims, keepdim=True)
     scaled = u / top.masked_fill(top == 0, 1)
     square = scaled.square()
-    size = (square.mean(dim=dims, keepdim=True) if mean else square.sum(dim=dims, keepdim=True)).sqrt()
+    dtype = torch.promote_types(u.dtype, torch.float32)
+    size = (square.mean(dim=dims, keepdim=True, dtype=dtype) if mean else
+            square.sum(dim=dims, keepdim=True, dtype=dtype)).sqrt().to(u.dtype)
     return scaled / size.masked_fill(size == 0, 1), top * size
 
 
@@ -447,8 +451,8 @@ class Transform:
     # A composite exposes each part's whose clip reaches the step's size (`Wrapper`'s inner, `Grafted`'s norm)
     clip_premise: Stated | None = None
     # its executed step is exactly the homogeneous map its records grade (`homogeneity`): it compares no magnitude with
-    # a fixed constant (a clip's threshold) and picks no solver-dependent basis. False unless declared: a wrapper whose
-    # own map is exactly homogeneous declares its inner's (not inherited, `Wrapper`)
+    # a fixed positive constant (including dtype.tiny) and picks no solver-dependent basis. False unless declared:
+    # a wrapper whose own map is exactly homogeneous declares its inner's (not inherited, `Wrapper`)
     covariant = False
     second_moment_normalised = False # denominator is a running root second moment
     memory_class = MemoryClass.SLOW
@@ -1080,7 +1084,11 @@ class Elementwise(Transform):
     moment: SecondMoment = SecondMoment.ENTRY
     structure = Structure.SIGN
     keeps_sign = True           # g over a positive per-entry, factored or block denominator, or Sign(g)
-    covariant = True
+
+    @property
+    def covariant(self):
+        # Factored V floors sum(R) at dtype.tiny, independently of the gradient and eps scales.
+        return self.moment is not SecondMoment.FACTORED
 
     @property
     def bias_corrected(self) -> bool:

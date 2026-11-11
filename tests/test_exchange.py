@@ -384,6 +384,19 @@ def test_a_clip_two_levels_under_renormalising_wrappers_is_refused():
     assert d.uncertified_exchanges == {("U", "W"): REFUSED}
 
 
+@pytest.mark.parametrize("power", [1, 2])
+@pytest.mark.parametrize("wrap", [lambda inner: inner, Corrected,
+                                 lambda inner: Grafted(inner, Elementwise()),
+                                 lambda inner: Grafted(Elementwise(), inner)],
+                         ids=["bare", "corrected", "graft_norm", "graft_direction"])
+def test_a_factored_absolute_floor_keeps_the_exchange_statement(wrap, power):
+    optimizer = Chain(wrap(Elementwise(moment="factored", power=power)))
+    d = derive_for(pair("contract"), optimizer)
+    assert not d.exchange_certificates
+    assert d.uncertified_exchanges == {("U", "W"): REFUSED}
+    assert [s.statement.split(":")[0] for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["U, W"]
+
+
 def test_a_rescaling_through_a_norm_rests_on_its_eps():
     """`Rescalings.rests_on`: moving the embedding rescales the norms' inputs (exact only while their moment dominates
     eps); the W_q / W_k exchange rescales no norm input."""
