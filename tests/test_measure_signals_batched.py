@@ -56,3 +56,16 @@ def test_a_forward_that_draws_raises():
     g.loss(g.linear(hidden, classes, "W_out"))
     with pytest.raises(RuntimeError, match="randomness"):
         measure_signals_batched(g, ADAM, {"width": 8, "classes": 4}, {}, batch=4, seq=4, seeds=[0, 1])
+
+
+def test_a_measurement_seeds_the_cpu_generator_only(monkeypatch):
+    """`measure_signals` and its batched form seed torch's CPU generator alone, so a caller's CUDA draws are not
+    reseeded (`torch.manual_seed` would reseed every device's)."""
+    import torch
+    from tests.step_constants_cases import _selection_graph
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: 1)
+    monkeypatch.setattr(torch.cuda, "manual_seed_all", lambda seed: pytest.fail("CUDA generators reseeded"))
+    graph, base = _selection_graph([0, 1, 2, 3]), {"in": 8, "width": 8, "classes": 4}
+    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
+    measure_signals(graph, ADAM, base, {}, batch=4, seq=4, seed=1, derivation=derivation)
+    measure_signals_batched(graph, ADAM, base, {}, batch=4, seq=4, seeds=[1, 2], derivation=derivation)
