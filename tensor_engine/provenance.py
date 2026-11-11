@@ -228,6 +228,8 @@ class Contraction:
     operands: tuple[int, ...] = (0, 1)  # the op's inputs it sums the products of (a coherent verdict covers them)
     of_output: bool = True           # the sum is the op's output (False: an intermediate, e.g. delta_rule's scores)
     copied: tuple[str, ...] = ()     # summed dims coherent through copies beside a CLT rest: no reading (refused)
+    unproved: tuple[str, ...] = ()   # summed dims of an odd sum whose terms are not proved uncorrelated along them
+                                     # (`unwitnessed`): no reading (refused)
 
     def __str__(self) -> str:
         tag = "coherent (LLN)" if self.coherent else "independent (CLT)"
@@ -525,6 +527,31 @@ def copied_terms(operands, axes, out: InitProvenance) -> tuple[int, ...]:
     return tuple(j for j in range(len(axes[0]))
                  if any(copy(t, positions[j]) for t, positions in zip(operands, axes))
                  and all(copy(t, positions[j]) or not zero_mean(t.name, out) for t, positions in zip(operands, axes)))
+
+
+def unwitnessed(operands, positions, pa: Mapping, pb: Mapping, out: InitProvenance) -> list[int]:
+    """The indices into ``positions`` (summed growing dims, at their positions in both operands) along which no source
+    odd in the operands' product (summed parities ``pa``, ``pb``, ``pb`` renamed by `apart`) witnesses that its terms
+    are uncorrelated. A sum of products T_x = a_x b_x over summed coordinates is one CLT sum where E[T_x T_y] = 0 for
+    every x != y. A witness S along a dim: the operands read it at distinct entries along that dim, together (every
+    piece own, of one frame on one line: `lineage.repeated_along` through norms too); one read by ``b`` apart
+    (`apart`) by ``b`` alone, at entries ``a`` never reads. If x and y differ along that dim, flipping the entries of S
+    that x reads (a symmetry of S's i.i.d. symmetric law; of the width limit for an own-values key) negates T_x and
+    fixes T_y, which reads none of them. Along the dims listed that is not proved (a factor read alike along them can
+    carry a mean: a_j relu(b_k))."""
+    (la, lb) = (out.lineage[t.name] for t in operands)
+    reads = {}                              # witness -> the pieces of it the terms read
+    for key in odd_sources(pa, pb):
+        name = key.removeprefix(APART).removesuffix(OWN)
+        if not key.startswith(APART):
+            reads[name] = lineage.merged([{name: l[name]} for l in (la, lb) if name in l])
+        elif not any(lineage.meet(p, q) for p in lineage.spread({name: la[name]}, ())[name]
+                     for q in lineage.spread({name: lb[name]}, ())[name]):
+            reads[name] = {name: lb[name]}  # b's entries of a source a reads elsewhere, none of them
+
+    def witnessed(position):
+        return any(read and not lineage.repeated_along(read, position, None, norms=True) for read in reads.values())
+    return [j for j, position in enumerate(positions) if not witnessed(position)]
 
 
 def zdot_parity(fed: Mapping, x: Mapping, fed_leaf: Mapping) -> Parity:

@@ -975,7 +975,9 @@ def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
     """CompleteP's ReLU^2; the tied head on a stream holding its own columns (coherent); the depth-tied stacks'
     branches, which the stream already carries; the attentions' weights and values of one token input; the multi-stream
     graphs' reads and mixings over copied streams; the roundtrips' two maps of one W^T c, which share c's norm (a fixed
-    code), and the tied one's W on W^T c (coherent). Every other shipped graph and torch model: nothing found; RoPE's
+    code), and the tied one's W on W^T c (coherent); hdit's residuals and gate after attentions over a growing head
+    count, whose weights the lineage spreads over every head (`linear.concentrates` does not prove the out projection's
+    input norm a constant; odd, so uncorrelated). Every other shipped graph and torch model: nothing found; RoPE's
     rotated q, k (the zoo's and the torch llama's) state their head_dim coordinates uncorrelated."""
     from tools.desiderata_scan import MODEL_ZOO, _frontend_graph
     found = {name: {c.op for c in correlated_operands(build())[0]} for name, build in MODEL_ZOO.items()}
@@ -984,7 +986,8 @@ def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
                 "deep_transformer_tied_depth": {"res_attn", "res_mlp"},
                 "deep_transformer_modern_tied_depth": {"res_attn", "res_mlp"},
                 "multi_stream": copies, "multi_stream_sigmoid": copies,
-                "tied_roundtrip": {"Wf", "logits"}, "untied_roundtrip": {"logits"}}
+                "tied_roundtrip": {"Wf", "logits"}, "untied_roundtrip": {"logits"},
+                "hdit": {"skip", "dec.res_attn", "dec.geglu", "dec.res_ff"}}
     # an attention whose weights and values read one token input meets across the keys (`Dependence.across`)
     expected.update({name: {"attn"} for name in ("attention_heads", "attention_head_dim", "attention_norm_unit",
                                                  "attention_scaled", "dropout_attention", "dropout_attention_example")})
@@ -1387,12 +1390,13 @@ def _relu_squared(z):
     (lambda m, h: _relu_squared(m.a(h)), False, _correlated("mul", "mul", "relu", "relu_1", "a.weight", "x")),
     (lambda m, h: _relu_squared(m.b(F.scaled_dot_product_attention(m.a(h), m.packed(h)[..., :m.width], h,
                                                                      is_causal=True))),
-     True, _correlated("mul", "mul", "relu", "relu_1", "b.weight")),
+     True, _correlated("mul", "mul", "relu", "relu_1", "a.weight", "b.weight", "inp.weight", "packed.weight")),
 ], ids=["fixed_fan_in_two_layers_deep", "fixed_fan_in_scalar_map", "causal_attention_scalar_map"])
 def test_a_fixed_size_input_s_norm_and_a_position_mixture_reach_through_growing_maps(body, vocab, message):
     """h = inp(x) over 5 features: a(h) b(h) share |x| through two growing maps (executed 1.31x of the independent
     moment), and a(h) is no Gaussian of one variance (relu(a(h))^2 executed 1.30x); after causal attention each position
-    averages a different count (relu(b(attn))^2 executed 1.145x): the init moment rejects, no scalar map."""
+    averages a different count (relu(b(attn))^2 executed 1.145x), so b's output carries the attention weights' and
+    |x|'s spread: the init moment rejects, no scalar map."""
     traced = _dense_input(body, vocab)
     assert _found(traced) == [message]
     model = _model(traced, derive_for(traced.graph, ADAM))

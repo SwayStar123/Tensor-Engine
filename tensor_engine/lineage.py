@@ -157,11 +157,12 @@ def meet(p: Piece, q: Piece) -> bool:
     return all(_axis_meets(p, q, axis, lo, hi) for axis, (lo, hi) in enumerate(common))
 
 
-def repeated_along(lineage: dict, axis: int, extent: int | None) -> list[str]:
+def repeated_along(lineage: dict, axis: int, extent: int | None, norms: bool = False) -> list[str]:
     """The sources a tensor reads one entry of at two coordinates that differ along feature ``axis`` (of ``extent``
-    entries; None: unknown), correlating them: a spread piece (but one read through a norm, `normed`) or a centred one
-    spanning more than one of them, or two pieces whose regions meet off the axis reading overlapping entries (an own
-    piece alone reads distinct entries along it)."""
+    entries; None: unknown), correlating them: a spread piece (one read through a norm, `normed`, only with ``norms``)
+    or a centred one spanning more than one of them, or two pieces whose regions meet off the axis reading overlapping
+    entries (an own piece alone reads distinct entries along it, and so do own pieces of one frame on one line along
+    it: they read one entry at one coordinate)."""
     def spans(p):
         r0, r1 = p.region[axis]
         return extent is None or (r1 - r0) * extent > 1
@@ -170,22 +171,28 @@ def repeated_along(lineage: dict, axis: int, extent: int | None) -> list[str]:
         (a0, a1), (b0, b1) = p.frame.block, q.frame.block
         off_axis = all(max(c0, d0) < min(c1, d1) for k, ((c0, c1), (d0, d1)) in enumerate(zip(p.region, q.region))
                        if k != axis)
-        return off_axis and max(a0, b0) < min(a1, b1) and (
+        aligned = p.own and q.own and p.frame == q.frame and _line(p, axis) == _line(q, axis)
+        return off_axis and not aligned and max(a0, b0) < min(a1, b1) and (
             p.frame != q.frame or all(max(c0, d0) < min(c1, d1) for (c0, c1), (d0, d1) in zip(p.image, q.image)))
+
+    def shared(p):
+        return (not p.own and (norms or p.coupled != "scaled") or p.coupled == "centred") and spans(p)
     return sorted(name for name, pieces in lineage.items()
-                  if any((not p.own and p.coupled != "scaled" or p.coupled == "centred") and spans(p) for p in pieces)
-                  or any(overlap(p, q) for p, q in combinations(pieces, 2)))
+                  if any(map(shared, pieces)) or any(overlap(p, q) for p, q in combinations(pieces, 2)))
 
 
 def _axis_meets(p: Piece, q: Piece, axis: int, lo, hi) -> bool:
     """Along one axis, on [lo, hi) of the region: own ``p`` reads an entry ``q`` reads (q own: the same entry; own
     pieces of one frame on one tensor axis have one slope, the ratio of the axis's extent to the frame axis's)."""
-    def line(piece):
-        (r0, r1), (i0, i1) = piece.region[axis], piece.image[axis]
-        slope = (i1 - i0) / (r1 - r0)
-        return slope, i0 - r0 * slope
-    slope, offset = line(p)
+    slope, offset = _line(p, axis)
     if not q.own:
         j0, j1 = q.image[axis]
         return max(lo, (j0 - offset) / slope) < min(hi, (j1 - offset) / slope)
-    return line(q) == (slope, offset)
+    return _line(q, axis) == (slope, offset)
+
+
+def _line(piece: Piece, axis: int) -> tuple:
+    """An own piece's map along ``axis`` from the tensor's coordinate to its frame's: (slope, offset)."""
+    (r0, r1), (i0, i1) = piece.region[axis], piece.image[axis]
+    slope = (i1 - i0) / (r1 - r0)
+    return slope, i0 - r0 * slope

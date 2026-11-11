@@ -15,7 +15,8 @@ import torch.nn.functional as F
 from torch import nn
 import torch.nn.utils.parametrize as parametrize
 
-from tensor_engine import ADAM, MUON, SGD, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
+from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, format_table, Mono, Sphere, UnitInit, derive,
+                           derive_for, lint, parameterize)
 from tensor_engine import rule_memo
 from tensor_engine import init_law
 from tensor_engine.activations import ACTIVATIONS, resolve, sqrt_softplus
@@ -9634,14 +9635,16 @@ def test_shared_key_projection_merge_keeps_unequal_source_extent():
             super().__init__()
             self.q, self.q2, self.k = (nn.Linear(width, width, bias=False) for _ in range(3))
             self.head, self.head2 = nn.Linear(width, 5, bias=False), nn.Linear(width, 5, bias=False)
+            self.norm = nn.RMSNorm(width, elementwise_affine=False)
 
         def forward(self, x, source):
             # two attentions share the key projection; their queries read x only (a query read from the first's output
-            # refuses: `test_a_query_read_from_an_attention_over_the_shared_key_refuses_its_first_step`)
+            # refuses: `test_a_query_read_from_an_attention_over_the_shared_key_refuses_its_first_step`); the heads read
+            # them renormalised (an attention output's norm carries its weights, which both read through the key)
             key = self.k(source).transpose(-2, -1)
             first = torch.softmax(self.q(x) @ key, dim=-1) @ source
             second = torch.softmax(self.q2(x) @ key, dim=-1) @ source
-            return self.head(first) + self.head2(second)
+            return self.head(self.norm(first)) + self.head2(self.norm(second))
 
     traced = trace(Attention, lambda model: (torch.randn(2, 5, model.q.in_features),
                                              torch.randn(2, 3, model.q.in_features)),
@@ -9653,9 +9656,10 @@ def test_shared_key_projection_merge_keeps_unequal_source_extent():
 
 
 def test_a_query_read_from_an_attention_over_the_shared_key_refuses_its_first_step():
-    """A known over-approximation (`provenance.correlated_operands`): the second query, the first attention's output,
-    reads k.weight only through softmax weights of scores summed over the growing width (a relative n^-1/2 effect on
-    its product with the key), yet lineage counts it a same-coordinate meeting: its first-step constant refuses."""
+    """The second query, the first attention's output, reads k.weight through softmax weights of scores summed over the
+    growing width (a relative n^-1/2 effect on its product with the key): no flip of k.weight's entries at one
+    coordinate fixes it, so its contraction with the key is not proved a CLT sum (`provenance.unwitnessed`) and derive
+    refuses; read as one (init_coherent given), its first-step constant refuses the same-coordinate meeting."""
     from tensor_engine.step_constants import step_constants
     from tensor_engine.torch_model import GraphModel, Shape
 
@@ -9673,7 +9677,10 @@ def test_a_query_read_from_an_attention_over_the_shared_key_refuses_its_first_st
     traced = trace(Attention, lambda model: (torch.randn(2, 5, model.q.in_features),
                                              torch.randn(2, 3, model.q.in_features)),
                    (8, 16), {"x": "BTF", "source": "BTF"})
-    derivation = derive_for(traced.graph, ADAM)
+    with pytest.raises(DerivationError, match=r"^matmul_2: no source odd in its terms is read at distinct entries along "
+                                              r"n8 \(odd under k\.weight, k\.weight \(own values\)\): "):
+        derive_for(traced.graph, ADAM)
+    derivation = derive_for(traced.graph, ADAM, Assumptions(init_coherent=()))
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
     with pytest.raises(NotImplementedError, match=r"^matmul_2: contract reads matmul_1 and k\.weight as independent at "

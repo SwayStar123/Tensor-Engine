@@ -320,7 +320,11 @@ class Reshape(Gather, Primitive):
         cut = ins[0] if kept is None else lineage.sliced(ins[0], kept)
         same_axes = len(y.dims) == len(x.dims) and all(y.dims[a] == x.dims[a] for a in range(len(x.dims))
                                                        if a not in (kept or {}))
-        return cut if kept is not None and same_axes else lineage.spread(cut, y.dims)
+        if kept is not None and same_axes:
+            return cut
+        if kept is not None and _drops_leading_index(x, y, kept):   # one entry of a fixed leading axis: the rest of its
+            return lineage.regrouped(cut, x.dims, y.dims)            # row-major block, regrouped (an unbind)
+        return lineage.spread(cut, y.dims)
 
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)
@@ -477,6 +481,16 @@ def _base_count(dims) -> int | None:
     """The number of feature entries at the traced base shape (None: a dim without a base size)."""
     sizes = [d.base_size for d in dims]
     return None if None in sizes else math.prod(sizes)
+
+
+def _drops_leading_index(x: Tensor, y: Tensor, kept: dict) -> bool:
+    """Whether a slice keeps one entry of x's fixed leading feature axis, all of the others, and lays them out as y."""
+    lead = x.dims[0] if x.dims else None
+    if lead is None or set(kept) != {0} or lead.base_size is None or lead.size != ONE:
+        return False
+    k0, k1 = kept[0]
+    rest = x.dims[1:]
+    return (k1 - k0) * lead.base_size == 1 and y.size == total_size(rest) and _base_count(y.dims) == _base_count(rest)
 
 
 def _kept(op) -> dict | None:

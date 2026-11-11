@@ -3517,7 +3517,8 @@ def _without_pruned(source: Graph, graph: Graph, assumptions: Assumptions) -> tu
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     """Fill in the assumptions derived from the graph's structure (used by `derive` and `evaluate` alike):
     ``init_coherent`` None -> the growing contractions coherent at init (weight reuse, `provenance.init_coherence`),
-    refusing one coherent along only some of its dims (`Contraction.copied`);
+    refusing one coherent along only some of its dims (`Contraction.copied`) or not proved a CLT sum along some
+    (`Contraction.unproved`);
     ``coherent_averages`` None -> the averages over a growing count whose operands meet
     (`provenance.coherent_averages`; `_check_averages` refuses a given tuple leaving one out);
     ``depth_tied`` None -> the stream updates whose L writes are the same vector (`roles.depth_tied_residuals`);
@@ -3558,6 +3559,9 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
             if c.copied:
                 raise DerivationError(f"{c.op}: {c.reason}: a sum coherent along some of its dims and a CLT sum along "
                                       "the others has no rule; pass init_coherent to choose a reading")
+            if c.unproved:
+                raise DerivationError(f"{c.op}: {c.reason}: its terms are not proved uncorrelated along them, so it is "
+                                      "no CLT sum by derivation; pass init_coherent to choose a reading")
         assumptions = replace(assumptions,
                               init_coherent=tuple(graph.tensors[c.op] for c in contractions if c.coherent))
     else:

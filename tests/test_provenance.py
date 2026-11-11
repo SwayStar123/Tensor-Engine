@@ -1529,6 +1529,43 @@ def test_a_drawn_norm_gain_is_shared_by_the_maps_of_its_output(law):
         assert abs(excess - expected) < band and (expected == 1 or excess - 1 > band), (width, excess, band)
 
 
+def _shared_scalar(shared: bool) -> Graph:
+    """p = (W1 u) * (W2 u) to m, u = c * b over n (both along experts), b = B[:, t] of n independent entries; c is one
+    Gaussian scalar a = A[:, t] copied along n (``shared``) or an independent lookup over n (the control)."""
+    g = Graph()
+    one, n, m, vocab = g.dim("one", base_size=1), g.dim("n", experts=1), g.dim("m", experts=1), g.dim("vocab")
+    tokens = g.input("tokens", vocab)
+    c = (g.expand(g.linear(tokens, one, "A"), (one, n), "c", new=(1,)) if shared
+         else g.linear(tokens, (one, n), "A"))
+    u = g.mul(c, g.linear(tokens, (one, n), "B"), "u")
+    g.loss(g.linear(g.mul(g.linear(u, m, "W1"), g.linear(u, m, "W2"), "p"), g.dim("classes"), "head"))
+    return g
+
+
+@pytest.mark.parametrize("shared", [True, False])
+def test_a_source_shared_along_a_growing_summed_dim_keeps_the_input_s_norm(shared):
+    """u_k = a b_k with one scalar a shared by its n coordinates: |u|^2 / n -> a^2, random, though n grows on every ray
+    and u is no exact copy, so W1 u and W2 u meet through it: E[p^2] / (E[y^2] E[z^2]) = E|u|^4 / E[|u|^2]^2 =
+    3 (1 + 2 / n), executed 3x. The engine keeps u's lineage in both maps and refuses p's init moment. With a varying
+    along n (the control) |u|^2 / n -> 1: read independent, predicted, executed 1 + 8 / n (Var u_k^2 = 8)."""
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = _shared_scalar(shared)
+    found = provenance.correlated_operands(g)[0]
+    assert [(c.op, c.sources) for c in found] == ([("p", ("A", "B"))] if shared else [])
+    d = derive_for(g, ADAM)
+    shape = Shape({"vocab": 4096, "one": 1, "n": 64, "m": 64, "classes": 4}, {"experts": 1.0}, {})
+    model = GraphModel(g, d, parameterize(d, ADAM), shape)
+    if shared:
+        with pytest.raises(NotImplementedError, match=r"^p: mul reads W1 and W2 as independent at init"):
+            model.predicted_rms(64)
+    else:
+        assert model.predicted_rms(64)["p"][0] > 0
+    excess, band = _product_excess(g, "W1", "W2", shape)
+    expected = 3 * (1 + 2 / 64) if shared else 1 + 8 / 64
+    assert abs(excess - expected) < band, (excess, band)
+    assert excess > 2 if shared else excess < 1.5, (excess, band)
+
+
 @pytest.mark.parametrize("n_axes, m_axes, encoding, kind", [
     ({"inner": 1}, {"width": 1}, "dense", "crossed"),
     ({"width": 1}, {"inner": 1}, "dense", "crossed"),
@@ -1632,6 +1669,57 @@ def test_a_sum_over_a_copy_and_a_varying_operand_is_a_clt_sum():
     sum of size (e n)^-1/2: derived and executed so on every ray."""
     g = _partial_copies(varying=True)
     assert [(c.coherent, c.copied) for c in init_coherence(g) if c.op == "out"] == [(False, ())]
+    _assert_executed(g, derive_for(g, ADAM), "out", 16, 16, ({"width": 1}, {"experts": 1}, {"width": 1, "experts": 1}),
+                     seeds=32, h=2, vocab=64, classes=4)
+
+
+def _gated(gated: bool) -> Graph:
+    """out_h = sum_{j,k} q_hjk k_hjk / (e n) over e (along experts) and n (along width), h fixed, four independent
+    lookups: q = a_hj g(b_hk), k = c_hj g(d_hk), g = relu (``gated``) or, the control, q = a_hj b_hjk, k = c_hj d_hjk."""
+    g = Graph()
+    h, e, n = g.dim("h", base_size=2), g.dim("e", experts=1), g.dim("n", width=1)
+    tokens = g.input("tokens", g.dim("vocab"))
+
+    def operand(left: str, right: str):
+        lead = g.expand(g.linear(tokens, (h, e), left), (h, e, n), "copies_" + left, new=(2,))
+        if not gated:
+            return g.mul(lead, g.linear(tokens, (h, e, n), right), left + right)
+        gate = g.act(g.linear(tokens, (h, n), right), "relu", name="relu_" + right)
+        return g.mul(lead, g.expand(gate, (h, e, n), "copies_" + right, new=(1,)), left + right)
+    out = g.contract(operand("A", "B"), operand("C", "D"), (e, n), "out", scale=Mono.of(experts=-1, width=-1))
+    g.loss(g.linear(out, g.dim("classes"), "head"))
+    return g
+
+
+@pytest.mark.slow
+def test_a_sum_over_gated_operands_is_refused():
+    """q k = (a c)_hj (relu(b) relu(d))_hk: each operand is mean-zero (odd in a or c), with no exact copy axis and
+    disjoint sources, but the odd factors are read alike along n and the gates have a mean: exactly out_h =
+    mean_j(a c) mean_k(relu(b) relu(d)), E[out_h^2] = (1 / e) (1 / (4 pi^2) + (1 / 4 - 1 / (4 pi^2)) / n), RMS e^-1/2.
+    No source odd in the terms is read at distinct entries along e or n, so no CLT reading is proved and derive
+    refuses; the CLT reading's ((e n)^-1/2) gate fires along width, executed as it plus n's half."""
+    g = _gated(gated=True)
+    [record] = [c for c in init_coherence(g) if c.op == "out"]
+    assert (record.coherent, record.copied, record.unproved) == (False, (), ("e", "n"))
+    with pytest.raises(DerivationError, match=r"^out: no source odd in its terms is read at distinct entries along e, "
+                                              r"n \(odd under A, A \(own values\), C, C \(own values\)\): "):
+        derive_for(g, ADAM)
+    clt = derive_for(g, ADAM, Assumptions(init_coherent=()))
+    for ray in ({"width": 1}, {"experts": 1}, {"width": 1, "experts": 1}):
+        rates = {axis: Fraction(r) for axis, r in ray.items()}
+        base = {"h": 2, "e": 4, "n": 256, "vocab": 64, "classes": 4}
+        read = _executed(g, clt, "out", rates, base, seeds=32)
+        truth = replace(read, engine=read.engine + float(rates.get("width", 0)) / 2)
+        assert validate.off([truth], EXECUTED_SIZES) == [], rates
+        assert bool(validate.fired([read], EXECUTED_SIZES)) == ("width" in ray), rates
+
+
+@pytest.mark.slow
+def test_a_sum_over_operands_odd_at_every_coordinate_is_a_clt_sum():
+    """The control: with b, d i.i.d. along e and n (odd, no gate), B is read at distinct entries along both, every
+    term's product is odd under flipping its own entry: a CLT sum of size (e n)^-1/2, derived and executed so."""
+    g = _gated(gated=False)
+    assert [(c.coherent, c.unproved) for c in init_coherence(g) if c.op == "out"] == [(False, ())]
     _assert_executed(g, derive_for(g, ADAM), "out", 16, 16, ({"width": 1}, {"experts": 1}, {"width": 1, "experts": 1}),
                      seeds=32, h=2, vocab=64, classes=4)
 
