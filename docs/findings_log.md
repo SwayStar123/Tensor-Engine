@@ -9,18 +9,15 @@ R reads a = Wᵀc ~ n^-1/2, so init 1 keeps z3 = Σ R a Θ(1) (before #142 it wa
 
 ## 2026-11-10 — Attention reads its score-value covariance, m + lambda P, exponents only
 
-Task 105 (gpt-6-pro p36, checked independently: `results/pro_checks/p36_check.md`). Over one exactly normed input of
-fresh Gaussian q, k, v maps and bounded scores, E o²/E v² ≍ m + λP, m = wᵀCw, P = wᵀ(C∘C)w, λ the score variance. Lean
-covers the linearised output only (`attention_score_scale_moment`); the exact bound is verified on paper. Through a
-normed d-wide lookup m ≍ π (same-id mass) and P ≍ max(π, 1/d), so β is a stated data assumption. Constants are too loose
-for a coefficient (at ζ = 0 the output is not a function of (m, P)): `attend` reads exponents only, o ~ max(T^-β/2,
-sd(z)·P^½) v, with P^½ derived over a fixed-size dense input (Θ(1)) and a fresh normed lookup (d^-½); elsewhere the old
-coherent read and its issue stay.
+Task 105 (gpt-6-pro p36, checked: `results/pro_checks/p36_check.md`). Over one exactly normed input of fresh Gaussian
+q, k, v maps and bounded scores, E o²/E v² ≍ m + λP, m = wᵀCw, P = wᵀ(C∘C)w. Lean covers the linearised output only
+(`attention_score_scale_moment`); the exact bound is paper-verified. Through a normed d-wide lookup m ≍ π, P ≍ max(π, 1/d),
+so β is a stated data law. `attend` reads exponents only (constants too loose: at ζ = 0 the output is no function of
+(m, P)); elsewhere the coherent read and its issue stay.
 
-Open: the read is asymptotic along a ray; below the crossover T^-β ≍ var(scores)·P (a constant the theory leaves
-undetermined) measurement falls under the flat read, unreported. Measured (6 seeds): 4096 ids, d = 32, seq 64..1024:
-derived 0, -0.219 ± 0.010; β = ½ data, d = 64: derived flat, -0.193 ± 0.006 (strict xfail stays). Joint ray seq ~ d over
-4096 ids -0.370 vs -½; dense seq 0 vs -0.029; unnormed dense keeps its issue (-0.384).
+Open: below the crossover T^-β ≍ var(scores)·P (undetermined constant) measurement falls under the read, unreported:
+4096 ids, d = 32, seq 64..1024 derived 0, measured -0.219 ± 0.010; β = ½, d = 64 -0.193 ± 0.006 (strict xfail); joint
+ray -0.370 vs -½; unnormed dense keeps its issue (-0.384).
 
 ## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
 
