@@ -741,6 +741,30 @@ def test_a_gap_between_anticorrelated_scores_counts_both_errors():
     assert topk_mask(value, 1, -1, (1, 2), noise=Series.of(torch.ones(1, 2, dtype=torch.float64), half))[1:] == (0, 1)
 
 
+def test_every_selected_and_excluded_pair_is_tested_not_only_the_boundary():
+    """Top-2 of [100, 10, 0] with errors [1000, 0, 0]: the boundary pair (10, 0) is exact, but the selected 100 can
+    fall below the excluded 0 (gap 100 within z x 1000): unresolved."""
+    from tensor_engine.tp.select import topk_mask
+    value = Series.of(torch.tensor([[100.0, 10.0, 0.0]], dtype=torch.float64))
+    noise = Series.of(torch.tensor([[1000.0, 0.0, 0.0]], dtype=torch.float64))
+    assert topk_mask(value, 2, -1, (1, 3), noise=noise)[1:] == (0, 1)
+
+
+def test_a_noisy_tie_above_the_deciding_order_is_unresolved():
+    """sin(q +- r^-1/2) of one sampled mean q copied into two scores: order 0 ties (sin q), the deciding order -1/2 is
+    +-cos q, whose sign the noise of q decides (cos 1.5 > 0 > cos 1.7). A smooth map bounds only the order its input's
+    noise sits at (`Tape._smooth_noise`), so a pair tied at a noisy order is unresolved, whatever the lower gap."""
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.tp.select import topk_mask
+    half = Fraction(-1, 2)
+    tape = Tape(Layout(Graph(), {}, 1))
+    q = Node(Series.of(torch.full((1, 2), 1.5, dtype=torch.float64)) + Series.of(
+        torch.tensor([[1.0, -1.0]], dtype=torch.float64), half), ("B", "F"), (1, 2), "q")
+    q.set_noise(lambda: Series.of(torch.full((1, 2), 0.2, dtype=torch.float64)))
+    y = tape.smooth(torch.sin, [q], [None], ("B", "F"), name="sin", lipschitz=ACTIVATIONS["sin"].lipschitz)
+    assert topk_mask(y.value, 1, -1, (1, 2), noise=y.noise())[1:] == (0, 1)
+
+
 def test_entries_equal_up_to_rounding_tie_in_a_selection():
     """Two scores one rounding apart (relative 1e-14, `series.ROUNDING`) tie for the top-1, counted as a tie, and their
     gap is not read as a decided one."""

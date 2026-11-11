@@ -922,7 +922,9 @@ class Tape:
         """The noise of a smooth map's output: none of exact inputs; of one input through an entrywise L-Lipschitz map,
         L times it at its order (shifted): f is the executed map of the actual values (a homogeneous one's series is
         f of them), so |f(x + r^e d) - f(x)| <= L r^e |d| whatever x, a bound at kinks and wherever f' varies over the
-        error (a slope at x would be a linearisation); else `Unknown`."""
+        error (a slope at x would be a linearisation); else `Unknown`. It bounds an entry's coefficient only at its
+        highest noisy order: lower ones depend on the noisy coefficient through f's derivatives (sin(q + r^-1/2)'s
+        cos q), which `select.topk_mask` honours by never deciding a pair below an order where either is noisy."""
         ns = noises(inputs)
         if isinstance(ns, Unknown) or all(n.is_zero for n in ns):
             return ns if isinstance(ns, Unknown) else Series()
