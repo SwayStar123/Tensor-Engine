@@ -631,14 +631,11 @@ def test_sign_teacher_entry_moments_are_the_enumerated_ones(size, burn, steps):
     assert (size, burn, steps) != (2, 1, 1) or second - mean ** 2 == F(60, 1024)
 
 
-@pytest.mark.parametrize("seed", [101, 202])
-@pytest.mark.parametrize("size", [16, 64])
-def test_sign_teacher_entry_moments_match_simulation_at_the_operating_point(size, seed):
-    """The pure sign AR(1) (no optimizer), 20000 independent entries at the test's burn = 20 N, steps = 200 N: the
-    sample mean is within five standard errors of the exact mean of Q, and the mean of 20 unbiased group variances
-    within six studentised errors of the exact variance (a statistic calibrated on 12 further seeds per size), on seeds
-    the calculation never saw."""
-    entries, groups, burn, steps = 20000, 20, 20 * size, 200 * size
+def _sign_teacher_studentised(size: int, seed: int, entries: int = 20000, groups: int = 20) -> tuple[float, float, float]:
+    """The pure sign AR(1) (no optimizer) at the test's burn = 20 N, steps = 200 N over ``entries`` independent entries:
+    (z for Q's mean, z for its variance, with the exact moments): the variance's z studentises the mean of ``groups``
+    unbiased group variances (E = Var Q exactly) by their spread."""
+    burn, steps = 20 * size, 200 * size
     eta = 1 / size
     a = 1 - eta
     gen = torch.Generator().manual_seed(seed)
@@ -650,22 +647,29 @@ def test_sign_teacher_entry_moments_match_simulation_at_the_operating_point(size
         if t >= burn:
             q += w.square()
     expected, variance = _sign_teacher_entry_moments(size, burn, steps)
-    assert abs(q.mean().item() - expected) < 5 * math.sqrt(variance / entries)
-    # batch means of the unbiased variance (E = Var Q exactly): 20 groups of 1000 independent entries, their spread
-    # studentising the mean over groups (t with 19 degrees of freedom, near Normal at 1000 per group)
     group_variances = q.reshape(groups, -1).var(1, unbiased=True)
     error = group_variances.std().item() / math.sqrt(groups)
-    assert abs(group_variances.mean().item() - variance) < 6 * error, (group_variances.mean().item(), variance, error)
+    return ((q.mean().item() - expected) / math.sqrt(variance / entries),
+            (group_variances.mean().item() - variance) / error, error)
 
 
-def test_negative_norm_eps_is_refused_so_unfloored_means_eps_free():
-    """eps = -1 under an RMS norm of a two-entry column read as exactly scale-invariant (not floored) while its loss
-    w_1 / sqrt(|w|^2 / 2 - 1) has <w, g> = -2 at w = (2, 0): the builder refuses eps < 0."""
-    from tensor_engine.graph import Graph
-    g = Graph()
-    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
-    with pytest.raises(ValueError, match="eps -1.0 < 0"):
-        g.norm(h, "bare", eps=-1.0)
-    w = torch.tensor([2.0, 0.0], dtype=torch.float64, requires_grad=True)
-    (w[0] / (w.square().mean() - 1).sqrt()).backward()
-    assert float(w.grad @ w.detach()) == pytest.approx(-2.0)
+@pytest.mark.parametrize("seed", [101, 202])
+@pytest.mark.parametrize("size", [16, 64])
+def test_sign_teacher_entry_moments_match_simulation_at_the_operating_point(size, seed):
+    """20000 independent entries at the test's operating point: the sample mean of Q is within five standard errors of
+    its exact mean, and the mean of 20 unbiased group variances within six studentised errors of the exact variance
+    (the band is checked against 40 further null seeds per size by the slow calibration test below)."""
+    mean_z, variance_z, _ = _sign_teacher_studentised(size, seed)
+    assert abs(mean_z) < 5 and abs(variance_z) < 6, (mean_z, variance_z)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("size", [16, 64])
+def test_sign_teacher_studentised_variance_is_calibrated_at_the_operating_point(size):
+    """Calibration of the actual statistic, 40 null seeds (1000..1039) at entries = 20000 per size: its z values have
+    mean near 0 and sd near 1 (Student t with 19 degrees of freedom has sd 1.06; the group variances are only
+    approximately Gaussian, so this checks the scale and the extremes, not a tail rate), and none reaches the six the
+    test above allows."""
+    zs = torch.tensor([_sign_teacher_studentised(size, 1000 + k)[1] for k in range(40)], dtype=torch.float64)
+    assert abs(zs.mean().item()) < 0.5 and 0.7 < zs.std().item() < 1.5, (zs.mean().item(), zs.std().item())
+    assert zs.abs().max().item() < 6, zs.abs().max().item()

@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (30063 of 335793 lines); **claim-count share: 20%** (214 of 1068 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46309 of 335793 lines).
+- **single-source (claims the engine reads): 9%** (30063 of 335766 lines); **claim-count share: 20%** (214 of 1068 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46309 of 335766 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 38274 lines, of which 20223 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -72,7 +72,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | cited | 48728 | 14.5% | cited in `used_by` only (no code reads it; at best a numeric test) |
 | extra | 100339 | 29.9% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
 | research | 106967 | 31.9% | none (research) |
-| unreached | 3065 | 0.9% | none (no root uses it) |
+| unreached | 3038 | 0.9% | none (no root uses it) |
 
 ### Per area
 
@@ -184,11 +184,11 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | shared: Elementwise, Positivity, RuleCheck, TrainedRules | 193 | 83% | rule | - | - | 0 (0) |
 | shared: DepthRay, Steps, TrainedAttention, TrainedDeep, TrainedRules, TrainedStack, Vardim, VardimPL, VardimUniform | 192 | 90% | rule | - | - | 0 (0) |
 | DepthMix | 180 | 100% | rule | 4 / 4 | primitives | 51 (0) |
-| FilterStates | 176 | 0% | cited | 0 / 2 | - | 19 (0) |
 | shared: ActLower, Coefficients, ErfBridge, LrTransfer, ShiftExp | 163 | 0% | cited | - | - | 0 (0) |
 | shared: Linear, RuleBundles, RuleCheck, Steps, TrainedDeep, TrainedRules, TrainedStack, Vardim | 161 | 100% | rule | - | - | 0 (0) |
 | LoraOnset | 161 | 0% | research | 0 / 3 | - | 44 (0) |
 | VardimUniform | 157 | 0% | research | 0 / 9 | - | 100 (0) |
+| FilterStates | 149 | 0% | cited | 0 / 2 | - | 19 (0) |
 | shared: Calculus, Pairing, RuleCheck, StepConstants, TrainedRules, TrainedStack, UpdateActions, Updates | 138 | 100% | rule | - | - | 0 (0) |
 | shared: Composition, Steps, TrainedRules | 130 | 0% | cited | - | - | 0 (0) |
 | AbsInt | 130 | 100% | rule model | 0 / 64 | - | 256 (0) |

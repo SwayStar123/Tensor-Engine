@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import itertools
 import math
-import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
@@ -865,9 +864,18 @@ def _rule_data(transform: Transform | TransformRuleData) -> TransformRuleData:
     return transform_rule_data(transform)
 
 
+def _smallest_normal(dtype: str) -> float:
+    import torch
+    found = getattr(torch, dtype, None)
+    if not isinstance(found, torch.dtype) or not found.is_floating_point:
+        raise ValueError(f"state_dtype {dtype!r} is not a torch floating dtype name")
+    return torch.finfo(found).tiny
+
+
 def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
              betas: tuple[float, float] | None = None, eps: float | None = None, exposure: Exposure = Exposure(),
-             parameter_scale: Mono | None = None, zero_init: bool | None = None) -> ScheduleExponents:
+             parameter_scale: Mono | None = None, zero_init: bool | None = None,
+             state_dtype: str = "float64") -> ScheduleExponents:
     """Derive one schedule from declared response and memory data.
 
     At the weak force (A = sigma D^-1/2 with the per-step noise dominant) every class follows one joint drift-diffusion
@@ -882,7 +890,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
 
     ``betas``, ``eps``: the param group's base values (its eps is the base times a positive factor, so its sign).
     ``zero_init``: whether the parameter starts at zero (None: not given), which decay reads where Delta moves
-    (`_trained_scale`). A failed offset certificate is reported in ``offset_certificate_status`` but does not discard
+    (`_trained_scale`). ``state_dtype``: the torch dtype name of the executed moment state ("float64", "float32",
+    "bfloat16", ...), whose smallest normal number sets the eps floor of the clock-bound discharge. A failed offset certificate is reported in ``offset_certificate_status`` but does not discard
     otherwise determined exponents.
     """
     if not isinstance(exposure, Exposure):
@@ -932,10 +941,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     if beta1 != Mono() or second_moves:
         assumptions.append(BETA_CLOCK_KEPT)
     # eps > 0 for every reading below: at eps = 0 the executed 0/0 (a zero state and gradient) is nan where Lean reads 0;
-    # and eps at least sqrt(tiny) / (1 - beta2), the representable second moment: below it a gradient's square
+    # and eps at least sqrt(tiny) / (1 - beta2), tiny the state dtype's smallest normal: below it a gradient's square
     # (1 - beta2) g^2 underflows to 0 and the executed step is g / eps past the bound (Lean's reals do not underflow)
-    damped = (eps is not None and betas is not None and eps > 0
-              and eps >= math.sqrt(sys.float_info.min) / (1 - betas[1]))
+    tiny = _smallest_normal(state_dtype)
+    damped = (eps is not None and betas is not None and eps > 0 and eps >= math.sqrt(tiny) / (1 - betas[1]))
     equal_betas = beta1 == beta2 and betas is not None and betas[0] == betas[1]
     if data.second_moment_normalised and second_moves and not (equal_betas and damped):
         # equal betas: S_t = 1 (adam_direction_bound (c)); adam_clock_bound (e): one clock keeps

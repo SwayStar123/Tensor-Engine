@@ -168,34 +168,6 @@ lemma second_moment_ge {b2 lam : ℝ} {g : ℕ → ℝ} {t : ℕ} (hb : 0 ≤ b2
         have := hg (k + 1) (by omega) (by omega)
         simpa [sq] using this) (emaWeights_nonneg hb hb1 k)
 
-lemma pow_one_sub_bounds {y : ℝ} (k : ℕ) (hy : 0 ≤ y) (hy2 : y ≤ 1 / 2) :
-    Real.exp (-(y * k)) * (1 - 2 * y ^ 2 * k) ≤ (1 - y) ^ k ∧ (1 - y) ^ k ≤ Real.exp (-(y * k)) := by
-  have h1 : 0 < 1 - y := by linarith
-  constructor
-  · have hy1 : |y| < 1 := by rw [abs_of_nonneg hy]; linarith
-    have hlog := Real.abs_log_sub_add_sum_range_le hy1 1
-    simp only [Finset.sum_range_one, zero_add, pow_one, Nat.cast_zero, div_one, abs_of_nonneg hy] at hlog
-    rw [show y ^ (1 + 1) = y ^ 2 by ring] at hlog
-    have hb : y ^ 2 / (1 - y) ≤ 2 * y ^ 2 := by
-      rw [div_le_iff₀ h1]
-      nlinarith [sq_nonneg y]
-    have hl : -y - 2 * y ^ 2 ≤ Real.log (1 - y) := by
-      have := (abs_le.1 (hlog.trans hb)).1
-      linarith
-    have hexp : Real.exp (-y - 2 * y ^ 2) ≤ 1 - y := by
-      calc Real.exp (-y - 2 * y ^ 2) ≤ Real.exp (Real.log (1 - y)) := Real.exp_le_exp.2 hl
-        _ = 1 - y := Real.exp_log h1
-    have hpow : Real.exp (-y - 2 * y ^ 2) ^ k ≤ (1 - y) ^ k := pow_le_pow_left₀ (Real.exp_nonneg _) hexp k
-    rw [← Real.exp_nat_mul] at hpow
-    have e2 : Real.exp (-(y * k)) * Real.exp (-(2 * y ^ 2 * k)) = Real.exp (k * (-y - 2 * y ^ 2)) := by
-      rw [← Real.exp_add]; congr 1; ring
-    have h3 : 1 - 2 * y ^ 2 * k ≤ Real.exp (-(2 * y ^ 2 * k)) := Real.one_sub_le_exp_neg _
-    calc Real.exp (-(y * k)) * (1 - 2 * y ^ 2 * k) ≤ Real.exp (-(y * k)) * Real.exp (-(2 * y ^ 2 * k)) :=
-          mul_le_mul_of_nonneg_left h3 (Real.exp_nonneg _)
-      _ ≤ _ := by rw [e2]; exact hpow
-  · calc (1 - y) ^ k ≤ Real.exp (-y) ^ k := pow_le_pow_left₀ h1.le (Real.one_sub_le_exp_neg y) k
-      _ = Real.exp (-(y * k)) := by rw [← Real.exp_nat_mul]; congr 1; ring
-
 end Entrance
 
 theorem sde_adam_entrance_identity_holds : sde_adam_entrance_identity := by
