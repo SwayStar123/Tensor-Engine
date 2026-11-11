@@ -115,8 +115,8 @@ def unreached_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
 
 
 def factor_premises(d: Derivation) -> dict[str, tuple[Stated, ...]]:
-    """By derived factor (a free module's or a marker's multiplier, `Derivation.factors`), the premises under which it is
-    a per-axis product whose joint optimality is not checked (`solve.PRODUCT_KEPT_KINDS`); empty: none."""
+    """By derived factor (a free module's or a marker's multiplier, `Derivation.factors`), the premises under which it
+    is a per-axis product whose joint optimality is not checked (`solve.PRODUCT_KEPT_KINDS`); empty: none."""
     return {name: tuple(s for s in d.param_stated.get(name, ()) if s.name in PRODUCT_KEPT_KINDS) for name in d.factors}
 
 

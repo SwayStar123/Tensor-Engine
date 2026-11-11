@@ -11,8 +11,9 @@ from tensor_engine.solve import UNSETTLED_SHARES, evaluate_resolved
 from tensor_engine.assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
-from tensor_engine.model_zoo.models import deep_transformer, gpt, readout_into_stack
+from tensor_engine.model_zoo.models import deep_transformer, gpt, readout_into_stack, two_heads
 from tensor_engine.onset import orders, untrained
+from tensor_engine.provenance import PER_AXIS_KEPT, WHOLE_CHANGE_READ
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
 from tensor_engine.step_damping import Estimate, _built_deficit, _gradient, _peak, damping
@@ -287,14 +288,21 @@ def test_a_reader_of_a_derivation_evaluates_at_its_zero_set(monkeypatch):
     assert calls == [provenance.zero_params(graph, init)]
 
 
-def test_a_step_read_at_per_axis_shares_is_undetermined(monkeypatch):
-    """Damping's evaluations whose built shares do not settle jointly but do on each axis keep the per-axis product
-    (`provenance.derive_propagation`): it checks neither joint stability nor optimality, so the step's changes are
-    undetermined, not exact or bounds, and its reason is an issue of the report."""
+def _attention_qk():
     graph = attention_graph(scale_heads=False)
     for name, p in graph.params.items():
         p.trainable = name in ("W_q", "W_k")
-    d = derive_for(graph, ADAM)
+    return graph
+
+
+@pytest.mark.parametrize("build, note, status", [(two_heads, PER_AXIS_KEPT, "undetermined"),
+                                                 (_attention_qk, WHOLE_CHANGE_READ, "upper_bound")],
+                         ids=["axes settle: per-axis product", "an axis does not settle: whole change"])
+def test_a_step_read_at_per_axis_built_shares_keeps_its_reason_and_status(build, note, status, monkeypatch):
+    """Damping's evaluations whose built shares do not settle jointly (`provenance.derive_propagation`): where each axis
+    settles, the per-axis product is kept, checking neither joint stability nor optimality, so the step's changes are
+    undetermined; where an axis does not, the share is the whole change built, a bound. The reason is an issue."""
+    d = derive_for(build(), ADAM)
     real = provenance.built_parts
 
     def unsettled(derivation):
@@ -304,8 +312,8 @@ def test_a_step_read_at_per_axis_shares_is_undetermined(monkeypatch):
     monkeypatch.setattr(provenance, "built_parts", unsettled)
     r = damping(d, ADAM)
     reasons = [i for i in r.derivation.issues if i.startswith("step damping")]
-    assert reasons and all("the per-axis share" in i for i in reasons)
-    assert all(c.status == "undetermined" for change in r.change for c in change.values() if c is not None)
+    assert reasons and all(i.endswith(note) for i in reasons)
+    assert {c.status for change in r.change for c in change.values() if c is not None} == {status}
 
 
 def test_a_built_term_leading_on_some_ray_carries_its_bound():
@@ -318,6 +326,15 @@ def test_a_built_term_leading_on_some_ray_carries_its_bound():
     assert _gradient(retained, Estimate(Mono.of(width=-2), "upper_bound")) == (Estimate(retained, "exact"), False)
     assert _gradient(retained, Estimate(retained, "upper_bound")) == (Estimate(retained, "exact"), False)
     assert _gradient(None, bounded) == (bounded, True)
+
+
+def test_an_undetermined_term_leaves_its_gradient_and_peak_undetermined_wherever_it_is():
+    """An undetermined built term below the retained one, or an undetermined gradient below an exact peak, may truly
+    lead: the gradient or peak is undetermined, not exact."""
+    retained, low = Mono.of(width=-1), Mono.of(width=-2)
+    assert _gradient(retained, Estimate(low, "undetermined")) == (Estimate(retained, "undetermined"), False)
+    assert _peak(Estimate(retained, "exact"), Estimate(low, "undetermined")) == Estimate(retained, "undetermined")
+    assert _peak(Estimate(low, "undetermined"), Estimate(retained, "exact")) == Estimate(retained, "undetermined")
 
 
 def test_a_deficit_off_an_earlier_bounded_peak_is_a_bound():

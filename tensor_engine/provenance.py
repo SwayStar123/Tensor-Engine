@@ -1202,6 +1202,12 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
     return _size(via_forward[use.inputs[0]]), swept.settled
 
 
+# how `derive_propagation` notes a built share it does not derive jointly: kept at its per-axis product (no checked
+# bound), or read as the whole change built (the operator-norm bound) where an axis does not settle either
+PER_AXIS_KEPT = "neither joint optimality nor joint stability is checked"
+WHOLE_CHANGE_READ = "read as the whole change built (the operator-norm bound)"
+
+
 def derive_propagation(d) -> Propagation:
     """The `Propagation` a derivation implies: the built share of every contraction's input change (`built_parts`), the
     whole change built (0) for every use not listed. A share whose evaluation does not settle inside the cone (a fixed
@@ -1221,8 +1227,9 @@ def derive_propagation(d) -> Propagation:
             exact = all(q is None or q.settled and q.capped is None and q.share is not None for q in per_axis.values())
             shares[use] = Mono.from_dict({axis: 0 if q is None else q.share.get("t")
                                           for axis, q in per_axis.items()}) if exact else ONE
-            note = (f"built share of {use}: its evaluation does not settle inside the cone; the per-axis share "
-                    f"{shares[use]} is kept, neither joint optimality nor joint stability is checked")
+            note = (f"built share of {use}: its evaluation does not settle inside the cone; "
+                    + (f"the per-axis share {shares[use]} is kept, {PER_AXIS_KEPT}" if exact else
+                       f"nor on every axis: {WHOLE_CHANGE_READ}"))
             if note not in d.joint_optimality_unchecked:
                 d.joint_optimality_unchecked.append(note)
     return Propagation(tuple((use, share) for use, share in shares.items() if share != ONE))

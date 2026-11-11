@@ -51,7 +51,9 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
     told = []
     engine = _states_after(lambda m: told.extend(traced.init_(m, rules, {"width": width, **depths}, init_law)),
                            model, 0)
-    assert code.stated == tuple(told)       # what init_ returns
+    factored = tuple(dict.fromkeys(s for name in (*code.multipliers, *code.factors)
+                                   for s in (factor_premises or {}).get(name, ())))
+    assert code.stated == tuple(told) + factored        # what init_ returns, then the rendered factors' premises
     ours = _states_after(generated["init_"], model, 0)
     assert engine.keys() == ours.keys()
     for k in engine:
@@ -581,6 +583,27 @@ def test_a_free_factor_s_premise_reaches_the_generated_file(monkeypatch):
     assert set(factor_premises(d)["live_marker"]) <= set(code.stated)
     with pytest.raises(ValueError, match=r"factors \['live_marker'\] need their premises"):
         generate(traced, _DeadMarker(64), rules, scale, 1e-3, 1e-8, **kwargs)
+
+
+def test_a_tied_free_module_s_premise_reaches_the_generated_file(monkeypatch):
+    """A free module on a tied weight (lm_head reads wte.weight) is a factor whose op carries a parameter: a note on its
+    multiplier qualifies the factor as well as the parameter."""
+    import tensor_engine.solve as solver
+    original = solver._held_stated
+
+    def noted(graph, d):
+        d.joint_optimality_unchecked.append(f"alpha[lm_head]: injected; {solver.PRODUCT_KEPT}")
+        return original(graph, d)
+
+    monkeypatch.setattr(solver, "_held_stated", noted)
+    traced = trace(lambda w: GPT(w, tied=True), TOKENS, (32, 64), {"idx": "BT"}, free={"lm_head": ("width",)})
+    d = derive(traced.graph)
+    rules = parameterize(d, ADAM)
+    code = _check(traced, lambda: GPT(256, tied=True), rules, 256, base_lr=1e-2, base_eps=1e-8, factors=d.factors,
+                  factor_premises=factor_premises(d))
+    kept = code.load()["PRODUCT_KEPT"]
+    assert "lm_head" in code.factors and all("injected" in premise for premise in kept["lm_head"])
+    assert all("injected" in premise for premise in kept["wte.weight"])
 
 
 def test_a_multiplier_marker_in_a_dead_branch_needs_no_factor():

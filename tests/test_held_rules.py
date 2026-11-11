@@ -32,7 +32,7 @@ def test_every_unchecked_note_is_stated_for_its_parameters():
              "built share of W_out: its evaluation does not settle inside the cone; the per-axis share 1 is kept, "
              "neither joint optimality nor joint stability is checked"]
     d = SimpleNamespace(joint_optimality_unchecked=notes, held_inits=("W_in", "W_a", "W_b", "W_out"),
-                        params=dict.fromkeys(graph.params))
+                        params=dict.fromkeys(graph.params), factors={})
     items, by_param = solve._held_stated(graph, d)
     assert [s.name for s in items] == ["crossed-fan inits held", "inits held on joint rays", "per-axis product kept"]
     crossed, held, kept = items

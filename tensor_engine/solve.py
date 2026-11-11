@@ -2890,7 +2890,10 @@ def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[
             held_crossed.setdefault(label.group(2), []).append(why)
         elif label:
             kind, name = label.groups()
-            kept.setdefault(by_output.get(name, name) if kind == "alpha" else name, []).append(why)
+            # a multiplier qualifies the parameter its op reads, and its factor if it is one (a marker or free module)
+            keys = (by_output.get(name, name), *((name,) if name in d.factors else ())) if kind == "alpha" else (name,)
+            for key in dict.fromkeys(keys):
+                kept.setdefault(key, []).append(why)
         elif share := re.match(r"built share of (.*?): ", note):
             kept.setdefault(by_output.get(share.group(1), share.group(1)), []).append(why)
         else:                                       # every rule over a group of axes
