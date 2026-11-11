@@ -1,11 +1,9 @@
 """The transposed-use bounds of P39 (`Proofs/TransposeBounds/`): Hilbert-space cores of the ordered sandwich, the
 unordered bounds and the radial share of a norm's output gradient (`Core.lean`), and the ordered sandwich for the
-engine's limit row map, the real-ratio recursion `VardimReal.Spec.stage`, with its finite-width reading
-(`Limit.lean`, `Width.lean`). Special cases of `RANDOM_BACKWARD_INDEPENDENCE` and the norm's `bounded radial share`;
-no rule reads them. `TRANSPOSE_EVENT_CORE` (`Event.lean`) is P51's deterministic step, an abstract inequality not tied
-to `VardimReal.execute`; `TRANSPOSE_EVENT_PROGRAM` is P51 Theorem 1A on the executed program (`Program.lean`), which
-the per-use guard `chronology.ordered` reads, and `TRANSPOSE_SUM_PROGRAM` its sum lemma (P51 4.5, `SumProgram.lean`),
-which certifies the guard's sites (`chronology._sites`)."""
+engine's limit row map (`Limit.lean`, `Width.lean`), special cases of `RANDOM_BACKWARD_INDEPENDENCE`. P51's
+`TRANSPOSE_EVENT_CORE` is an abstract step; `TRANSPOSE_EVENT_PROGRAM` (Theorem 1A) and
+`TRANSPOSE_SUM_PROGRAM` (4.5) are on the executed program, read by the guard `chronology.ordered` / `_sites`.
+Other claims here are read by no rule."""
 from __future__ import annotations
 
 import math
@@ -14,8 +12,9 @@ from fractions import Fraction
 from .core import Claim, claim_exports
 
 AREA = "TransposeBounds"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TransposeBounds.Limit", "TensorEngine.Proofs.TransposeBounds.SumWitness",
-                                 "TensorEngine.Proofs.VardimReal.Coupled")
+LEAN_IMPORTS: tuple[str, ...] = (
+    "TensorEngine.Proofs.TransposeBounds.Limit", "TensorEngine.Proofs.TransposeBounds.SumWitness",
+    "TensorEngine.Proofs.VardimReal.Coupled")
 LEAN_OPENS = ("Finset", "MeasureTheory", "Filter", "Topology")
 EXTRA_THEOREMS: tuple[str, ...] = ("TransposeBounds.sandwich_witness", "TransposeBounds.unordered_witness",
                                    "TransposeBounds.radial_witness", "TransposeBounds.separated_witness",
@@ -132,7 +131,8 @@ TRANSPOSE_EVENT_CORE = Claim(
                "its forward inputs, y = Tᵀ δ, on Lemma 3's events for the forward table (‖T s‖ ≤ (√ρ + 2 √x) ‖s‖ on "
                "S) and the fresh transpose table Ξ (P_S^⊥ Ξ keeps (1 - q) ‖c‖² up to (4 √x + 4x) ‖c‖², q = dim S / d "
                "≤ x), with Lemma 2's representation y = p + P_S^⊥ Ξ c, p ∈ S, ‖c‖ = ‖δ‖: (1 - ε) ρ Q ≤ R ≤ (1 + ρ + "
-               "ε) ρ Q (R = ‖y‖² / d, ρ Q = ‖δ‖² / d) once x ≤ ε² / (64 (1 + ρ)), 0 < ε ≤ 1 (condition (1.3) with constant 64; P51 has 1024). "
+               "ε) ρ Q (R = ‖y‖² / d, ρ Q = ‖δ‖² / d) once x ≤ ε² / (64 (1 + ρ)), 0 < ε ≤ 1 (condition (1.3) with "
+               "constant 64; P51 has 1024). "
                "The events and their probability are in transpose_event_program (Program.lean); this core is not "
                "tied to VardimReal.execute. Witness "
                "(TransposeBounds.event_witness): the hypotheses are jointly satisfiable with p and P_S^⊥ Ξ c nonzero "
@@ -163,8 +163,9 @@ def _band(constants, rho, counts, sources, delta, d):
 
 TRANSPOSE_EVENT_PROGRAM = Claim(
     name="transpose_event_program",
-    used_by=("chronology.ordered (the guard reading the hypotheses: forward-before-transposed order, cap); "
-             "discharges RANDOM_BACKWARD_INDEPENDENCE's init reading at a certified use read per vector"),
+    used_by=("chronology.ordered (the guard reading the hypotheses: forward-before-transposed order, cap); its "
+             "discharge of RANDOM_BACKWARD_INDEPENDENCE is unobservable today (every trainable parameter re-sums one "
+             "source's vectors over examples)"),
     statement=("P51 Theorem 1A on the executed program (GenX): matrix-vector uses Ops.linear / Ops.linearT of iid "
                "Gaussian sources (N x N), every input a measurable function of earlier outputs and of fixed data "
                "(norms, empirical moments, gates and the loss gradient allowed). Certified source w: the top-left "
@@ -179,7 +180,8 @@ TRANSPOSE_EVENT_PROGRAM = Claim(
                "independent of the matrices (Fubini, X jointly measurable in them) and reading the engine's pass as "
                "such a program are not formalised (assumptions.TRANSPOSE_PROGRAM_BRIDGE); the engine checks only the "
                "asymptotic ray reading, with delta fixed. On a scaling ray the reading of rms(W^T g) at "
-               "sigma + f/2 + gamma + kappa (claims.LINEAR_BACKWARD_RANDOM) is then a tolerated two-sided size where rho_w = O(1) and "
+               "sigma + f/2 + gamma + kappa (claims.LINEAR_BACKWARD_RANDOM) is then a tolerated two-sided size where "
+               "rho_w = O(1) and "
                "(1 + rho*)(max cap + log |Wc|) = o(min_w d_w). Witness (`TransposeBounds.program_witness`): the "
                "theorem instantiated, all hypotheses discharged, for two matrices (matrix 1 uncertified, "
                "transposed before forward), certified source 0 rectangular and padded (m = 2^15, rho_w = 1/16, "
@@ -236,9 +238,9 @@ def _sum_band(constants, rhos, counts, cap, sources, delta, d):
 TRANSPOSE_SUM_PROGRAM = Claim(
     name="transpose_sum_program",
     used_by=("chronology._sites (the guard reading the hypotheses at each fan-in: distinct certified sources, global "
-             "order, J bounded, common fan-in; the caps through chronology.analyse's joint u) and "
-             "Chronology.site_band; discharges RANDOM_BACKWARD_INDEPENDENCE's init reading at a certified use whose "
-             "vector reaches a certified site; the radial part read by no rule"),
+             "order, J bounded, common fan-in; the caps through chronology.analyse's joint u); its discharge of "
+             "RANDOM_BACKWARD_INDEPENDENCE is unobservable today (every trainable parameter re-sums one source's "
+             "vectors over examples); Chronology.site_band is library API; the radial part read by no rule"),
     statement=("P51 4.5 (the sum lemma) on the executed program (GenX), certified sources as in "
                "transpose_event_program. Hypotheses: a site v is a set of at most J transposed uses k of distinct "
                "certified sources (one instruction each) with common fan-in d_v > 0, globally ordered (every forward "

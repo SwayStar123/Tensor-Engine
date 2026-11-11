@@ -347,8 +347,8 @@ def declared_positions(positions: Mono) -> Stated:
     return Stated("declared P_eff",
                   f"A sign-like update reads P_eff = {positions} effective positions in its weight gradient per step, "
                   "as declared or derived from the declared positions (the graph's or the use's `positions`), not "
-                  "from the data: it is fixed along every axis it does not name. For jointly Gaussian positions P_eff = "
-                  "Q S_ii / (S g)_i^2; content partly independent along a growing axis (value_independence > 0 "
+                  "from the data: it is fixed along every axis it does not name. For jointly Gaussian positions "
+                  "P_eff = Q S_ii / (S g)_i^2; content partly independent along a growing axis (value_independence > 0 "
                   "along seq) makes it Theta(P) there if the positions' contributions |g_p| sigma_p stay comparable "
                   "under diagonal covariance (sufficient, not necessary; vanishing covariance alone does not). For "
                   "non-Gaussian coordinates the sign response's mu^-2, not covariance, is what the gain reads.")
@@ -396,9 +396,9 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "exceeds it by more than a constant. Discharged at a use `chronology.ordered` certifies (P51 Theorem 1A, "
     "claims.TRANSPOSE_EVENT_PROGRAM: within [1 - eps, 1 + rho + eps] of the CLT size; summed on its way up only at "
     "certified sites, P51 4.5, claims.TRANSPOSE_SUM_PROGRAM), with no trainable parameter upstream (a parameter's "
-    "gradient re-sums one source's vectors over the step's examples). Out of order a square W0 can cancel it or "
-    "exceed 1 + rho "
-    "(P51 6.1). At training gradient scale: `trained random backward independence`.",
+    "gradient re-sums one source's vectors over the step's examples), so currently it removes nothing. Out of order "
+    "a square W0 can cancel it or exceed 1 + rho (P51 6.1). At training gradient scale: "
+    "`trained random backward independence`.",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
                    "transpose_sandwich", "transpose_sandwich_limit", "transpose_unordered", "transpose_event_program",
                    "transpose_sum_program"),
@@ -408,9 +408,9 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
 TRANSPOSE_PROGRAM_BRIDGE = Stated(
     "transpose program bridge",
     "Where `chronology.ordered` discharges `random backward independence` (only with no trainable parameter "
-    "upstream: a parameter's gradient re-sums one source's vectors over the step's examples): the engine's init "
-    "forward, loss and reverse pass in a topological order is a GenX program (claims.TRANSPOSE_EVENT_PROGRAM and, at a certified "
-    "site, claims.TRANSPOSE_SUM_PROGRAM, globally ordered there; not in Lean): each "
+    "upstream, so currently nowhere): the engine's init forward, loss and reverse pass in a topological order is a "
+    "GenX program (claims.TRANSPOSE_EVENT_PROGRAM and, at a certified site, claims.TRANSPOSE_SUM_PROGRAM, globally "
+    "ordered there; not in Lean): each "
     "certified source, as oriented, an iid centred Gaussian block up to its init scale, read only by its counted "
     "matrix-vector uses, one instruction per vector; every other value a measurable function of earlier outputs, the "
     "data and randomness independent of the sources (dropout masks: fixed by conditioning, integrated out by Fubini).",
@@ -779,8 +779,8 @@ TESTED_USE_NONCANCELLATION = Stated(
     "conditionally symmetric given x with small-ball (or log-concave, constant C) bounds, E x^4 <= kappa, and the "
     "response mu aligned with sign c within a rho <= |mu| <= b rho (that scalar bound is not formalised): E y^2 >= "
     "tau n + a^2 n (n - 1) rho^2 (tau = 1 for atomless laws, else 1/2), and Pr(y^2 >= lambda A_* D) >= "
-    "(1 - lambda)^2 / K_* for 0 < lambda < 1, with D = n + n^2 rho^2, A_* = min(tau/2, a^2), K_0 = (kappa + 3)/tau^2 and "
-    "K_* = K_0 + 2 sqrt K_0 + 3 (claim `sign_sum_small_ball`). Probability 1 - delta needs the "
+    "(1 - lambda)^2 / K_* for 0 < lambda < 1, with D = n + n^2 rho^2, A_* = min(tau/2, a^2), K_0 = (kappa + 3)/tau^2 "
+    "and K_* = K_0 + 2 sqrt K_0 + 3 (claim `sign_sum_small_ball`). Probability 1 - delta needs the "
     "coherent regime n/P_eff >= 4/(a^2 delta). Under dependence it needs a conditional-independence or aggregate "
     "covariance / fourth-moment certificate: scalar marginals, P_eff and a nonzero aggregate gradient do not imply "
     "it. A joint-law assumption on activations, backward signals and any data-dependent mixing weights.",

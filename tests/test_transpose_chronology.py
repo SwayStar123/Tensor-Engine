@@ -776,7 +776,8 @@ def _twice() -> Graph:
 
 def _exponents(d) -> tuple:
     """A derivation's tensor and parameter exponents."""
-    params = {name: (p.sigma, p.mu, p.grad_out, p.activation, p.grad_init, p.eps_gradient) for name, p in d.params.items()}
+    params = {name: (p.sigma, p.mu, p.grad_out, p.activation, p.grad_init, p.eps_gradient)
+              for name, p in d.params.items()}
     return d.forward, d.delta, d.grad, d.factors, params
 
 
@@ -1163,8 +1164,8 @@ def _signed(bias: bool, lookup: bool = False) -> Graph:
 
 def test_a_parameter_summing_one_sources_transposed_vectors_keeps_the_statement():
     """A parameter has no batch axis: its gradient sums its uses' output vectors over the step's examples, positions and
-    uses (a bias shared by two uses read by one W, CX-A; a shared lookup or dense E, CX-A'; a bias or a lookup column over
-    positions, CX-B, CX-B'; a dense E read once, CX-D, CX-E). W is certified, but its W^T g reaches that sum: not
+    uses (a bias shared by two uses read by one W, CX-A; a shared lookup or dense E, CX-A'; a bias or a lookup column
+    over positions, CX-B, CX-B'; a dense E read once, CX-D, CX-E). W is certified, but its W^T g reaches that sum: not
     discharged, and the init reading stays on b or E, an independent V too (b still sums over examples). With the bias
     gone and E frozen W is discharged."""
     for graph, held in ((_shared_bias(True), "b"), (_shared_bias(False), "b"), (_shared_lookup(), "E"),

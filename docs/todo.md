@@ -108,12 +108,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   logits is strictly positive without one (no such floor kind): Mixtral and Qwen3-MoE state it again.
   The act backward lower bounds pair phi'(z) with phi'(-z) on a Gaussian, but no input-law reading is stated for them
   (`positivity.READINGS` lists forward keys only): pre-existing, found in review.
-  Random backward independence (tasks 121, 123, 129): the init reading is discharged per use by `chronology` (Lean
-  `transpose_sandwich_program`, P51 1A; `transpose_sum_program`, P51 4.5, at certified fan-ins of distinct globally
-  ordered sources) where nothing re-sums one source's transposed vectors on the way up; `trained random backward
-  independence` stays stated. It removes no statement (findings 2026-11-11): every trainable parameter's gradient
-  re-sums one source's vectors over the step's examples, and that sum can cancel or add Z-dot terms coherently; a
-  discharge needs a bound on a same-source sum over examples/positions under stated data hypotheses (not in P51).
+  Random backward independence (tasks 121, 123, 129): `chronology` discharges the init reading per use (Lean P51 1A,
+  and 4.5 at fan-ins of distinct ordered sources) but removes no statement: every trainable parameter's gradient
+  re-sums one source's vectors over examples (findings 2026-11-11). Kept for a same-source-sum lemma; `trained random
+  backward independence` stays stated.
   Also 33 of 53 models fail the ray fit (cap ties cols on a constant axis: decide whether a tie on a
   non-growing axis may pass). Open: the norm Jacobian on a certified sum (P51 4.2; clears no model alone); the bridge
   "the graph in a topological order is a GenX program" (`transpose program bridge`) is not in Lean. Stated, not

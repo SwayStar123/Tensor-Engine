@@ -1,14 +1,12 @@
 """Forward-before-transpose chronology at init (P51 Theorem 1A, claims.TRANSPOSE_EVENT_PROGRAM), decided per source.
 
-A source is an iid Gaussian draw (`measurable.Facts.draws`; another init law states its own limits, `init_law.stated`)
-read only by counted matrix-vector uses (`Primitive.matrix_use`): its forward uses and their live reverse-pass
-transposes, oriented by whichever kind comes first. Certified jointly: every forward-type use precedes every
-transposed-type one (forward, loss and reverse pass; a repeated block's output feeds its stream) and, on every scaling
-axis (one at least), rho = rows / cols does not grow and every certified use's vectors grow slower than cols. A use's
-reading is discharged where it is read per vector (no window fold) and its W^T g meets no sum on the way up (`_summed`)
-but a certified site's (`_sites`, P51 4.5, claims.TRANSPOSE_SUM_PROGRAM); every trainable parameter's gradient is such
-a sum (over the step's examples: `_contracts`), so no use with one upstream is discharged. The bridge from the executed
-pass is `assumptions.TRANSPOSE_PROGRAM_BRIDGE`; init only (`assumptions.TRAINED_RANDOM_BACKWARD_INDEPENDENCE`).
+A source is an iid Gaussian draw (`measurable.Facts.draws`) read only by counted matrix-vector uses
+(`Primitive.matrix_use`), oriented by whichever kind of use comes first; certified jointly when every forward-type use
+precedes every transposed-type one and, on a scaling axis, rho = rows / cols does not grow and the uses' vectors grow
+slower than cols. A use is discharged where read per vector and its W^T g meets no uncertified sum (`_summed`, P51 4.5
+sites `_sites`). Every trainable parameter's op seeds `_summed` (`_contracts`) and backward regimes reach only trainable
+parameters, so the discharge changes no statement today; it is kept, proved, for a same-source-sum lemma over examples.
+Bridge: `assumptions.TRANSPOSE_PROGRAM_BRIDGE`; init only (`assumptions.TRAINED_RANDOM_BACKWARD_INDEPENDENCE`).
 """
 from __future__ import annotations
 
@@ -121,10 +119,10 @@ def analyse(graph: Graph, gradients: Mapping[str, frozenset[int]]) -> Chronology
 
 
 def _jointly(edges: Mapping, nodes: Mapping[str, tuple[set, set]],
-             fits: Callable[[str, frozenset[str]], bool]) -> tuple[frozenset[str], dict]:
+             fits: Callable[[str, frozenset[str]], bool] | None = None) -> tuple[frozenset[str], dict]:
     """The candidates ``nodes`` (name -> its forward-type, transposed-type use nodes) kept at once, and their program
     order: ``edges`` with every kept candidate's forward-type nodes before its transposed-type ones, in which none's
-    transposed-type node reaches its forward-type ones and each ``fits`` beside the others kept."""
+    transposed-type node reaches its forward-type ones and each ``fits`` (if given) beside the others kept."""
     kept = frozenset(nodes)
     while True:
         order = {node: set(out) for node, out in edges.items()}
@@ -132,7 +130,8 @@ def _jointly(edges: Mapping, nodes: Mapping[str, tuple[set, set]],
             forward, transposed = nodes[name]
             for node in forward:
                 order.setdefault(node, set()).update(transposed)
-        now = frozenset(name for name in kept if fits(name, kept) and not _reaches(order, *nodes[name]))
+        now = frozenset(name for name in kept
+                        if (fits is None or fits(name, kept)) and not _reaches(order, *nodes[name]))
         if now == kept:
             return kept, order
         kept = now
@@ -183,7 +182,7 @@ def _sites(flow: _Backward, fan_ins: frozenset[str], sources: Mapping[str, _Sour
         if named is not None:
             split = [_split(sources[source], flow.flipped[source]) for source in named]
             nodes[name] = (set().union(*(f for f, _ in split)), set().union(*(t for _, t in split)))
-    return _jointly(joint, nodes, lambda name, kept: True)[0]
+    return _jointly(joint, nodes)[0]
 
 
 def _site_terms(flow: _Backward, name: str, sources: Mapping[str, _Source], found: dict) -> set[str] | None:
@@ -289,8 +288,8 @@ def _summed(graph: Graph, gradients: Mapping[str, frozenset[int]], repeated, liv
 
 def _contracts(op: Op, reached: list[int]) -> bool:
     """Whether ``op``'s backward sums vectors of its output's gradient into an operand whose gradient is computed: its
-    trainable parameter (no batch axis: its gradient sums its op's output vectors over the step's examples, re-summing
-    one source's transposed vectors; break-it round 3), or an input in ``reached`` of an op no counted matrix use,
+    trainable parameter (its gradient re-sums one source's transposed vectors over the step's examples; break-it
+    round 3), or an input in ``reached`` of an op no counted matrix use,
     along an output axis linked (`Primitive.axis_links`) to another operand, not to it (a mix weight, a route score;
     break-it 5, round 1). One source's transposed vectors summed can cancel or add coherently (P51 4.5 bounds distinct
     sources only)."""

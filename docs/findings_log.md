@@ -5,22 +5,15 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-11 — A parameter's gradient re-sums one source's transposed vectors: the P51 discharge reaches no grid model
 
-Task 129. Lean `transpose_sum_program` (P51 4.5): at a site whose cotangent is Σ_k T_kᵀ δ_k over distinct certified
-sources, globally ordered (every consumer's forward use before any consumer's transposed use), with probability
-≥ 1 − δ every site has (1 − ε) D ≤ ‖g‖² ≤ (1 + R + ε) D (D = Σ ‖δ_k‖², R = Σ m_k / d) and the radial bound (4.5),
-once u/d ≤ ε²/(1024 J (1 + R)). `chronology` now certifies such fan-ins (`sites`). Three break-it rounds through the
-shipped ops found that the guard's per-vector reading was not the only sum: a tensor coefficient's gradient (mix
-weights, route scores: ⟨v, Wᵀg⟩ grows as n) and every trainable parameter's gradient (a bias, a lookup column, a shared,
-depth-tied or single-use dense matrix: Σ over the step's examples, positions and uses of one source's Wᵀδ) re-sum
-transposed vectors of one source: under sign-structured data they cancel as n⁻¹; with a repeated input and random
-signs the Z-dot parts add coherently, |Σ|²/ΣCLT = P + 1 for P repeats (independent-Wᵀ control 1), growing as n^½ on a
-seq = n^½ ray; without signs a shared bias reaches 2 > 1 + R + ε. P51 bounds no same-source sum.
-Seeding them, the discharge reaches no use with a trainable parameter upstream and removes no statement: random
-backward independence (init reading) 44 → 53 models,
-495 → 530 params; transpose program bridge 9 → 0. Of the 44 models, 33 fail the ray fit (cap ties cols on a constant
-axis: depth, experts, inner/outer; cap past cols on seq), 8 transformers the norm backward on the stream plus
-attention's coefficient contraction, 3 pretrained sources; allowing a norm Jacobian on a certified sum (P51 4.2) or J
-growing with depth clears no model.
+Task 129. Lean `transpose_sum_program` (P51 4.5): a site's cotangent Σ_k T_kᵀ δ_k over distinct, globally ordered
+certified sources has (1 − ε) D ≤ ‖g‖² ≤ (1 + R + ε) D (D = Σ ‖δ_k‖², R = Σ m_k / d); `chronology` certifies such fan-ins.
+Break-it rounds through the shipped ops: every trainable parameter's gradient (and a tensor coefficient's) re-sums one
+source's Wᵀδ over examples. With sign-structured data it cancels as n⁻¹; with a repeated input and random signs the
+Z-dot parts add coherently, |Σ|² / ΣCLT = P + 1 for P repeats (independent control 1); P51 bounds no same-source sum.
+Seeded, the discharge reaches no use with a trainable parameter upstream, so it removes no statement (the two
+closures coincide): random backward independence 44 → 53 models, 495 → 530 params; transpose program bridge 9 → 0.
+Of the 44, 33 fail the ray fit (cap ties cols on a constant axis, or passes it on seq), 8 are transformers (norm
+backward on the stream plus attention's coefficient contraction), 3 pretrained sources (blocker split 33/8/3).
 
 ## 2026-11-11 — Three readings were unstated: copy sums, fixed-fan-out readouts, Gaussian gradient laws
 

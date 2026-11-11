@@ -12,9 +12,9 @@ radial share, up to 1 − Π(1 + ρ_w)⁻¹ (P39; [log](findings_log.md#2026-11-
 At finite width the ordered band holds per transposed vector, simultaneously, on the executed program (Lean, P51 1A);
 it bounds norms only: sums of those vectors, and readings along W's input, need more ([log](findings_log.md#2026-11-11--five-guard-breaks-theorem-1a-controls-per-vector-norms-not-sums)).
 A sum of transposed vectors of distinct, globally ordered sources at one vector does not cancel: (1 − ε) D ≤ ‖g‖² ≤
-(1 + R + ε) D (Lean, P51 4.5). But every trainable parameter's gradient re-sums one source's transposed vectors over the
-step's examples (and uses, positions): it can cancel, or its Z-dot parts add coherently (P + 1 for P repeats); with
-that seeded, the discharge reaches no use with a trainable parameter upstream, so it removes no statement ([log](findings_log.md#2026-11-11--a-parameters-gradient-re-sums-one-sources-transposed-vectors-the-p51-discharge-reaches-no-grid-model)).
+(1 + R + ε) D (Lean, P51 4.5). But every trainable parameter's gradient re-sums one source's transposed vectors over the examples (it can cancel,
+or add Z-dot parts coherently, P + 1 for P repeats): the discharge reaches no such use and removes no statement
+([log](findings_log.md#2026-11-11--a-parameters-gradient-re-sums-one-sources-transposed-vectors-the-p51-discharge-reaches-no-grid-model)).
 
 No lr exponent along a growing key count holds for every token Gram and loss (`KEY_COUNT_SCORE_RATE`); Gaussian scores
 spread with a largest weight keys^(-1+o(1)); converged scores need not spread: at the critical rate trained attention concentrates after three updates ([P49](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t), [log](findings_log.md#2026-11-10--no-lr-exponent-along-the-keys-holds-for-every-token-gram-and-loss-gaussian-scores-spread-without-c--keys), [noncancellation](findings_log.md#2026-11-10--spread-attentions-derivative-needs-an-exact-noncancellation-condition-uniformly-over-realizable-grams-one-step-convergence-over-keys--widthgamma-holds-iff-gamma--12-beta)).

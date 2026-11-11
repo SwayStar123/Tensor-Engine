@@ -146,6 +146,7 @@ def _ordered_graph(act: str, rho: int) -> Graph:
     """The graph `_backward_terms` executes; its loss is `Graph.loss`'s, not the quadratic one."""
     g = Graph()
     vocab, n, m = g.dim("vocab"), g.dim("n", width=1), g.dim("m", width=1, base_size=rho)
+    # dense: a lookup's column gradient re-sums vectors, so dense keeps the test on its own hypothesis
     g.loss(g.act(g.linear(g.linear(g.input("tok", vocab, encoding="dense"), n, "E"), m, "W"), act, "h"))
     return g
 
