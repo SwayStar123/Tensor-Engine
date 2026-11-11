@@ -14,11 +14,13 @@ PATH_COMPOSITION = Stated(
     "path composition",
     "Two crossovers reaching a row share a term of its change only where their changes interact on the way to it: "
     "one's op lies on the other's path (a trained op times a changed input, or a claim scaling all that passes it; "
-    "a residual stream carries each block's writes into the next), or at one step they meet at an op curved in the "
-    "input both enter or multiplying the distinct inputs they enter; changes meeting only at affine ops, neither "
-    "feeding the other, add (their second difference is zero). Over several steps, two changes reaching one loss "
-    "input share terms (each later gradient reads the state the other moved, through a curved loss). A term is the "
-    "product of the factors it reads (`crossover.PATH_MIX`).")
+    "a residual stream carries each block's writes into the next), or they sit at ops sharing a parameter (one "
+    "update, nonlinear in their summed gradient), or at one step they meet at an op curved in the input both enter "
+    "or multiplying the distinct inputs they enter; changes meeting only at affine ops, neither feeding the other, "
+    "add (their second difference is zero). Over several steps every pair composes: a later gradient may read any "
+    "state the other change moved, through the loss, a loss coupling its inputs or an optimizer coupling parameters "
+    "(a global gradient clip, not modelled). A term is the product of the factors it reads (`crossover.PATH_MIX`); "
+    "two claims at one op, or at ops sharing a parameter, share terms (one update, one op's change).")
 
 
 def curved(op: Op, i: int) -> bool:
@@ -76,9 +78,13 @@ def composes(graph: Graph, a: tuple[str, ...], b: tuple[str, ...], steps: int) -
     if a[0] in b or b[0] in a:
         return True
     if steps > 1:
-        forward = _successors(graph)
-        if {t.name for t in graph.loss_inputs} & _closure(forward, a[0]) & _closure(forward, b[0]):
-            return True
+        return True
+    params = defaultdict(set)
+    for op in graph.ops:
+        if op.param is not None:
+            params[op.output.name].add(op.param.name)
+    if params[a[0]] & params[b[0]]:
+        return True
     on_a, on_b = set(a), set(b)
     for op in graph.ops:
         if op.output.name not in on_a or op.output.name not in on_b:
@@ -107,7 +113,8 @@ def atoms(kinds: list, related: set[tuple[int, int]]) -> set[tuple]:
     """The factor multisets {A ⊎ B : A, B realizable} of reaches of factor ``kinds`` whose composing pairs are
     ``related`` (i < j, `composing`): a realizable set is a clique, the empty one included. Each atom is a sorted
     tuple of (kind, reads), one entry per reach it reads once or twice. Twin reaches (one kind, one neighbourhood
-    apart from each other) are counted per class, never enumerated one by one."""
+    apart from each other) are counted per class, never enumerated one by one. Cost: pairs of cliques of the
+    twin-class graph, up to 4^classes when every distinct-kind class composes, versus the 3^m it replaces."""
     m = len(kinds)
     near = [{j for j in range(m) if (min(i, j), max(i, j)) in related and i != j} for i in range(m)]
     closed = defaultdict(list)

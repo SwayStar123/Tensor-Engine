@@ -130,3 +130,18 @@ def test_a_path_reading_both_reaches_fits_only_where_they_compose():
     assert coord.lack_of_fit(fit, 0.05)["D2_rejects"] is True
     family = coord.mix_atoms(_reaches(parallel, row), parallel, coord.STEPS)
     assert family == coord.mix_atoms(_reaches(serial, "B"), serial, 1)
+
+
+def test_carriers_sharing_a_parameter_compose_at_one_step():
+    """Two branches meeting at an add compose where their ops are one parameter (one update, nonlinear in the summed
+    gradient), and not where they are two."""
+    for tied, expected in ((True, True), (False, False)):
+        g = Graph()
+        d = g.dim("d", width=1)
+        x = g.input("x", d)
+        u = g.linear(x, d, "U")
+        v = g.linear(x, d, "V", shared="U" if tied else None)
+        row = g.add(u, v, "row")
+        g.loss(g.linear(row, d, "readout"))
+        g.freeze("readout")
+        assert bool(composing(g, [provenance(g, "U", "row"), provenance(g, "V", "row")], 1)) is expected

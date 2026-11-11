@@ -1,6 +1,7 @@
 """Path composition's soundness: when two reaches compose (the row's change has a second difference in them) and
-which monomials a row's RMS² can hold. What is proved is the algebra between the rule's guard and the null family; the
-guard's own graph test (`composes`, from the ops' affine and linear slots) and the Gram's sign are stated.
+which monomials a row's RMS² can hold. What is proved is the algebra behind the rule's affine-join test and the clique-pair
+family; the link from a graph's `Primitive.affine` / `linear_inputs` to the abstract affine map, `composes` on a graph
+(including its several-step and shared-parameter verdicts) and the Gram's sign are stated.
 
 Lean: statements generated into `formal/TensorEngine/Generated/PathComposition.lean`; definitions and proofs in
 `formal/TensorEngine/Proofs/PathComposition/*.lean` (collected in `Proofs/PathComposition.lean`)."""
@@ -17,8 +18,8 @@ _MODULES = "{A B V W : Type*} [AddCommGroup V] [Module ℝ V] [AddCommGroup W] [
 
 AFFINE_JOIN = Claim(
     name="affine_join_second_difference",
-    used_by=("the parallel test of `path_composition.py` at one step: two changes that meet before the row only at ops "
-             "affine in the slots they enter (`Primitive.affine`, `linear_inputs`)"),
+    used_by=("the affine-join rule of `composes` in `path_composition.py` (the algebra only: that a graph's ops "
+             "meeting there are such affine maps, `Primitive.affine`, `linear_inputs`, is stated)"),
     statement=("A row Psi(G(a) + H(b)), Psi affine, G and H arbitrary in the two changes, has zero second difference: "
                "the two changes' effects add, whatever each does alone. Distinct slots of an affine op, or one "
                "slot of an op linear there, are such a join."),
@@ -32,7 +33,7 @@ AFFINE_JOIN = Claim(
 
 AFFINE_COMPOSE = Claim(
     name="affine_compose_second_difference",
-    used_by="the parallel test of `path_composition.py`: the join's change continues through further affine ops",
+    used_by="the affine-join rule of `composes` (algebra only): the join's change continues through further affine ops",
     statement=("An affine map applied to a row whose change has zero second difference leaves it zero: parallel "
                "reaches stay parallel through every affine op after their join (the guard looks only at the ops "
                "where the changes meet)."),
@@ -46,8 +47,8 @@ AFFINE_COMPOSE = Claim(
 
 GUARD_TIGHT = Claim(
     name="join_guard_tight",
-    used_by=("the parallel test of `path_composition.py`: the ops it does not allow where changes meet (a product of "
-             "the two changes; a curved op after a sum, a norm or a square)"),
+    used_by=("the affine-join rule of `composes` (algebra only): the ops it does not allow where changes meet (a "
+             "product of the two changes; a curved op after a sum, a norm or a square)"),
     statement=("The guard is tight on its three non-affine shapes: for changes a, b != 0 the product join a b has "
                "second difference a b, a square after a sum (a + b)^2 has 2 a b, and the normalisation (a + b) / "
                "||a + b|| of orthogonal nonzero changes in an inner product space has a nonzero one, all from the "
@@ -63,12 +64,13 @@ GUARD_TIGHT = Claim(
 
 PRODUCT_STEPS = Claim(
     name="product_steps_second_difference",
-    used_by=("the parallel test of `path_composition.py` at any number of steps when the two reaches share no loss "
-             "input (their state never reads each other's)"),
+    used_by=("a corollary of the affine join, no longer behind any verdict of `composes`, which composes every pair at "
+             "more than one step (`COUPLED_STEPS` is the witness why)"),
     statement=("Two reaches that evolve their own states by their own maps for T steps (x_(t+1) = f_t(x_t) with the "
                "map and the initial state depending on the first change a, y likewise on b), read by an affine row "
-               "Psi(P(x_T) + Q(y_T)), have zero second difference for every T: parallel at one step is parallel at "
-               "all, when the states stay separate."),
+               "Psi(P(x_T) + Q(y_T)), have zero second difference for every T: parallel at one step stays parallel "
+               "over steps if the states stay separate, which is its hypothesis (separation is not what `composes` "
+               "assumes)."),
     terms=(),
     lean_identity=f"""
 ∀ {{X Y : Type*}} {_MODULES}
@@ -80,9 +82,9 @@ PRODUCT_STEPS = Claim(
 
 COUPLED_STEPS = Claim(
     name="coupled_steps_second_difference",
-    used_by=("the extra condition at more than one step in `path_composition.py`: reaches sharing a loss input are "
-             "not parallel"),
-    statement=("A shared curved loss couples the reaches from the second step: two scalars whose rates a, b scale the "
+    used_by=("the several-step rule of `composes` in `path_composition.py`: why separate reaches are not assumed "
+             "parallel over steps"),
+    statement=("A shared curved loss couples the reaches from the second step (a witness that separation fails): two scalars whose rates a, b scale the "
                "gradient x + y + 1 of the loss (x + y + 1)^2 / 2, read as the row x + y after T steps from 0, have "
                "zero second difference at T = 1 and 2 a b at T = 2 (nonzero for a, b != 0)."),
     terms=(),
@@ -93,8 +95,10 @@ COUPLED_STEPS = Claim(
 
 FAMILY_CONTAINMENT = Claim(
     name="family_containment",
-    used_by=("the null family of `path_composition.py` (`atoms`) and `mix_atoms` in experiments/release/coord.py: "
-             "a row's RMS² lies in the nonnegative cone of the atoms' monomials"),
+    used_by=("the clique-pair family behind `atoms` in `path_composition.py` and `mix_atoms` in "
+             "experiments/release/coord.py: a row's RMS² lies in the nonnegative cone of its monomials (the twin-class "
+             "enumeration and `mix_atoms`' kind quantisation are checked against brute force in "
+             "tests/test_path_composition.py only)"),
     statement=("Paths i read the factor sets A_i (each a clique of the relation `composes`, `IsClique`) with a "
                "nonnegative Gram G (stated). The row's RMS² = sum_ij G_ij prod_(k in A_i) z_k prod_(k in A_j) z_k "
                "is a combination, with nonnegative coefficients, of the monomials prod z_k^e_k over e in the "
@@ -111,7 +115,8 @@ FAMILY_CONTAINMENT = Claim(
 
 ATOM_FAMILY = Claim(
     name="atom_family_enumeration",
-    used_by="`atoms` in `path_composition.py`: the executable enumeration is the set {A + B : A, B realizable}",
+    used_by=("the clique-pair family of `atoms` in `path_composition.py`: the set {A + B : A, B realizable} (the "
+             "twin-class enumeration itself is checked in Python only)"),
     statement=("`atomFamily C`, computed from the relation by enumerating the cliques, is exactly the set of exponent "
                "vectors of A + B for cliques A, B of C (the family `mix_atoms` builds)."),
     terms=(),

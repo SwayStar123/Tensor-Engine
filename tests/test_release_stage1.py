@@ -623,6 +623,7 @@ def _on(graph, claim, row, *args, **kwargs):
 
 MIXERS = [f"mixer{k}" for k in range(4)]
 SERIAL = _serial(MIXERS)    # the mixers of a gain-1 cycle (or two tied claims), each pass through one feeding the next
+# the mix tests on SERIAL run on a chain where every pair composes: they exercise the full family, not composition
 
 
 def _reached(derivation, key, *reaches):
