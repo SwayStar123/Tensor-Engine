@@ -69,14 +69,14 @@ def extent_scale(graph, extent) -> Mono:
     raise ValueError(f"position count: no monomial law for extent {extent!r}")
 
 
-def position_axes(tensor, graph=None) -> tuple[Mono, ...] | None:
+def position_axes(tensor) -> tuple[Mono, ...] | None:
     """The scaling of each position axis of ``tensor``'s recorded layout (between the batch and its features), None
-    where it is unrecorded or, without ``graph`` to read input extents by, an extent is not a plain size."""
+    where it is unrecorded or an extent is not a plain size."""
     layout = tensor.physical_layout
     axes = None if layout is None else layout[1:len(layout) - len(tensor.dims)]
-    if axes is None or graph is None and not all(isinstance(a, (Mono, Dim, int)) for a in axes):
+    if axes is None or not all(isinstance(a, (Mono, Dim, int)) for a in axes):
         return None
-    return tuple(extent_scale(graph, a) for a in axes)
+    return tuple(extent_scale(None, a) for a in axes)
 
 
 def selected_count(source: Mono, index) -> Mono:
@@ -264,19 +264,20 @@ def query_rows(graph, tensor) -> bool:
 
 def loss_count(graph, tensor, known=None) -> Mono:
     """The count the executed mean over loss input ``tensor`` divides by (`validate._loss_positions`): where its rows are
-    (`query_rows`) its contraction's queries, else its layout's query axis (refused without either), else its
-    positions."""
+    (`query_rows`) its contraction's queries, else the position axes its layout lays out before its last (key) axis
+    (none: one row per sample, e.g. in-batch keys; refused unlaid out), else its positions."""
     from .primitives.base import contracted_pairs
     if not query_rows(graph, tensor):
         return count(graph, tensor, known)
     pairs = contracted_pairs(tensor)
     if pairs is not None:
         return pairs.queries
-    axes = position_axes(tensor, graph)
-    if axes is None or len(axes) != 2:
-        raise ValueError(f"the pairwise loss over {tensor.name} reaches no contraction and its layout "
-                         f"{tensor.physical_layout} has no (query, key) axes to count its queries")
-    return axes[0]
+    layout = tensor.physical_layout
+    axes = () if layout is None else layout[1:len(layout) - len(tensor.dims)]
+    if not axes or "infer" in axes[:-1]:
+        raise ValueError(f"the pairwise loss over {tensor.name} reaches no contraction and its layout {layout} lays "
+                         "out no query axes before its keys to count its queries")
+    return sum((extent_scale(graph, a) for a in axes[:-1]), ONE)
 
 
 def gradient_reach(graph, known) -> dict:

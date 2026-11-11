@@ -893,7 +893,7 @@ def test_product_change_moments_is_stated_by_every_product():
         out = {"mul": lambda: g.mul(a, b, "prod"), "contract": lambda: g.contract(a, b, over=d, name="dot"),
                "gain": lambda: g.gain(a, "scaled", (d,)), "lerp": lambda: g.lerp(a, b, "mixed", "w_mix", (d,)),
                "add": lambda: g.add(a, b, "sum")}[product]()
-        g.loss(out if product == "contract" else g.linear(out, g.dim("out"), "head"))
+        g.loss(out, pairwise=True) if product == "contract" else g.loss(g.linear(out, g.dim("out"), "head"))
         return PRODUCT_CHANGE_MOMENTS in derive(g).stated
 
     assert stated("mul")

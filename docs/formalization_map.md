@@ -287,7 +287,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - tested-use noncancellation — conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action; special case proved: `SignStein.sign_sum_second_moment` (cited), `SignStein.sign_sum_small_ball` (cited), `SignStein.sign_sum_coherent` (cited). At `assumptions.TESTED_USE_NONCANCELLATION`, `rules.TESTED_USE_NONCANCELLATION`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish; special case proved: `TrainedRules.propagation_zdot` (research), `Programs.netsor_transpose_zdot` (research). At `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 
-*(c) Explicit assumption, nothing proved* (227):
+*(c) Explicit assumption, nothing proved* (228):
 
 - Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
 - Gaussian response not derived — conditional transfer regime — a fixed-memory transform's response claims under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests on the stated response law it names. At `sde.schedule`
@@ -384,6 +384,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - independent data coordinates — data assumption — distinct graph inputs, and distinct coordinates of one, are read as independent operands; a property of the data law. At `provenance.INDEPENDENT_DATA`
 - independent score rows — conditional modelling assumption — the score-row law (i.i.d. Gaussian scores per row, independent rows, a random readout at the first step) is stated, not proved; checked against executed signals at T = 4 only. At `primitives.softmax.SCORE_ROWS`
 - independent sign-symmetric innovations — conditional transfer regime — with `sde.TrainingScale.innovations` declared, the fixed-memory offset is exactly zero (the centring claims, proved in Lean) for innovations independent across steps and pooled entries, sign-symmetric, E|xi| finite; skewed or step-correlated gradient noise is not covered. At `sde._fixed_offset_assumption`
+- init gradients relative to the declared P_eff — conditional modelling assumption — init gradients omit the averaging over a growing declared P_eff: exact for entries reading one position's terms, P_eff^1/2 high for entries averaging them. At `solve._declared_baseline_stated`
 - init stream/branch orthogonality — width-limit reading, not proved at finite width — the stream/branch cross moment of a normalised residual is O(n^-1/2) per layer; width is taken before depth. At `assumptions.INIT_STREAM_BRANCH_ORTHOGONALITY`
 - inits held on joint rays — conditional modelling assumption — a non-crossed init keeps the product of its per-axis rules where axes grow together: stable, its joint maximality is not derived. At `solve._held_stated`
 - input feature map — conditional modelling assumption — a feature map of integer, per-sample scalar inputs and fixed tables is read as O(1) entries when one draw's RMS ratio across builds reads as exponent 0; its entry law is not derived. At `frontend._Builder.feature_input`
