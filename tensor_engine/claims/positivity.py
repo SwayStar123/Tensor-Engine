@@ -610,7 +610,15 @@ def _renormalised_inputs(op, init) -> bool:
 # Lower entries whose side conditions are structural: condition name -> predicate (op, `attainment.InitStructure`);
 # where one fails the entry reads as upper_only for that op. READINGS: what an attained entry rests on, stated where an
 # op of its kind (and activation) meets its structural conditions.
+def _three_centred_entries(op, init) -> bool:
+    """A centred norm's init constant 1 - 2/n is positive (n >= 3 entries per statistic); other norms centre nothing."""
+    from ..primitives.norm import three_centred_entries
+    return op.attrs.get("norm_kind", "rms") != "layer" or three_centred_entries(op)
+
+
 STRUCTURAL = {
+    **{('norm', 'backward', 'layer_norm_backward', 0, role): {"three centred entries": _three_centred_entries}
+       for role in ('in0: g+sigma-x0', 'in0: g-x0')},
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},

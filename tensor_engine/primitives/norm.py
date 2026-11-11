@@ -495,6 +495,16 @@ def reduction_count(op, ctx) -> int:
         * math.prod(ctx.position_count(e.expr) for e in over.extents if not isinstance(e, Dim))
 
 
+def three_centred_entries(op) -> bool:
+    """Whether each statistic spans at least three entries, decided from its extents (a growing one, or fixed sizes):
+    below three, span{1, y} is every direction a centred backward could pass."""
+    over = op.attrs["over"]
+    if any((e.size if isinstance(e, Dim) else e.scale).powers for e in over.extents):
+        return True
+    sizes = [e.extent if isinstance(e, Dim) else None for e in over.extents]
+    return None not in sizes and math.prod(sizes) // over.groups >= 3
+
+
 def _feature_group(op) -> str | None:
     """Whether the norm's statistic is over a "fixed" or "growing" group of feature coordinates (None: other axes)."""
     over = op.attrs["over"]
