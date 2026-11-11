@@ -51,7 +51,7 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
 from .errors import DerivationError, LimitRefusal
-from .exponents import ONE, Mono, mono_min
+from .exponents import ONE, Mono, is_mono, mono_min
 from .grades import Expression, Grade, Norm, State
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .linear_filter import Filter
@@ -1363,7 +1363,7 @@ def _checked_rank(owner: str, rank, block=None):
         raise ValueError(f"{owner} rank {rank!r} with block {block}: a block's rank is min(R, b_in, b_out) over the "
                          "block's fans, which have no base size to read it at; give the rank")
     value = rank.r if isinstance(rank, ExactRank) else rank
-    if isinstance(value, Mono):
+    if is_mono(value):
         if not ONE.le(value) and not (isinstance(rank, ExactRank) and rank.read):
             raise ValueError(f"{owner} rank {rank}: a rank cannot shrink along an axis (exponents >= 0)")
         return "one" if value == ONE else rank
@@ -2706,7 +2706,7 @@ def clip_binds(transform: Transform, rms) -> str | None:
     premise = transform.clip_premise
     if premise is None or transform.gradient_free_step:
         return None
-    if not isinstance(rms, Mono):
+    if not is_mono(rms):
         why = f"its step RMS is not derived ({rms.reason})"
     elif grows := [axis for axis in sorted(rms.axes) if rms.get(axis) > 0]:
         why = f"its step RMS grows like {rms} along {', '.join(grows)}"

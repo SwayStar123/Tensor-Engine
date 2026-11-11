@@ -24,7 +24,7 @@ from fractions import Fraction
 from typing import Any, Union
 
 from .assumptions import Stated
-from .exponents import ONE, Mono, Number
+from .exponents import ONE, Mono, Number, is_mono
 from .norm_ball import NormBall, is_column_lookup
 
 
@@ -247,7 +247,7 @@ class Tensor:
             # Verified fixed position roles can have concrete integer storage sizes.
             if (self.layout is not None and len(physical) == len(self.layout) and len(physical) >= 2
                     and physical[0] == self.layout[0] and physical[2:] == self.layout[2:]
-                    and isinstance(physical[1], int) and isinstance(self.layout[1], Mono)
+                    and isinstance(physical[1], int) and is_mono(self.layout[1])
                     and not self.layout[1].powers):
                 return self.layout
             return physical
@@ -583,10 +583,10 @@ class Graph:
             object.__setattr__(d, "size", mapped(d.size))    # shared by every tensor and param using it
         for tensor in g.tensors.values():
             if tensor.layout is not None:
-                tensor.layout = tuple(mapped(dim) if isinstance(dim, Mono) else dim for dim in tensor.layout)
+                tensor.layout = tuple(mapped(dim) if is_mono(dim) else dim for dim in tensor.layout)
         for op in g.ops:
             for key, value in op.attrs.items():
-                if isinstance(value, Mono):
+                if is_mono(value):
                     op.attrs[key] = mapped(value)
                 elif isinstance(value, Reduction):
                     op.attrs[key] = value.mapped(mapped)
@@ -621,7 +621,7 @@ class Graph:
         """The scaling axes any scale of the graph (dims, sequence / position / use counts, op attributes, traced input
         extents) grows with."""
         scales = [self.seq, self.positions, self.uses, *(d.size for d in self.dims.values()),
-                  *(v for op in self.ops for v in op.attrs.values() if isinstance(v, Mono)),
+                  *(v for op in self.ops for v in op.attrs.values() if is_mono(v)),
                   *(v.size for op in self.ops for v in op.attrs.values() if isinstance(v, Reduction)),
                   *(scale for _, scale in self.position_extents.values() if scale is not None)]
         return {axis for scale in scales for axis in scale.axes}

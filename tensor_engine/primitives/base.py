@@ -68,7 +68,7 @@ from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADE
                            TRAINED_GAIN_READING, Coherence, GradientScale, Stated)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
-from ..exponents import ONE, Mono, Scale, mono_max, mono_min
+from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..graph import DENSE
 from ..param_geometry import is_lookup_input
@@ -1600,7 +1600,7 @@ def union_restrictions(parts: list[KeyRestriction], hidden: str) -> KeyRestricti
     if unknown is not None:
         return unknown
     union = PairCounts(mono_max([r.keys for r in parts]), mono_max([r.queries for r in parts]))
-    if not isinstance(union.keys, Mono) or not isinstance(union.queries, Mono):
+    if not is_mono(union.keys) or not is_mono(union.queries):
         return KeyRestriction(None, hidden, f"the joined parts' pair counts {[r.pairs for r in parts]} grow "
                                             "differently by direction")
     return KeyRestriction(union, hidden)
@@ -1670,7 +1670,7 @@ def read_pairs(t) -> None:
         shown = _capped(shown, own_counts(op), op)
         current = shown if op.own_pairs is None else PairCounts(mono_max([op.attrs["keys"], shown.keys]),
                                                                 mono_max([op.attrs["queries"], shown.queries]))
-        if not isinstance(current.keys, Mono) or not isinstance(current.queries, Mono):
+        if not is_mono(current.keys) or not is_mono(current.queries):
             raise ValueError(f"{op.output.name}: its readers' pair counts {current} grow differently by direction")
         op.own_pairs = own_counts(op)
         op.attrs.update(keys=current.keys, queries=current.queries)
@@ -1684,10 +1684,10 @@ def _capped(shown: PairCounts | None, own: PairCounts, op) -> PairCounts:
     capped = []
     for count, bound, given in zip(shown[:2], own[:2], shown.given):
         least = mono_min([count, bound])
-        if not isinstance(least, Mono) and not given:
+        if not is_mono(least) and not given:
             raise ValueError(f"{op.output.name}: a read's pair counts {shown} and its own {own} grow differently by "
                              "direction")
-        capped.append(least if isinstance(least, Mono) else count)
+        capped.append(least if is_mono(least) else count)
     return PairCounts(*capped)
 
 
@@ -1697,7 +1697,7 @@ def _tighter(shown: PairCounts | None, counts: PairCounts, op) -> PairCounts:
         return counts
     tighter = PairCounts(mono_min([shown.keys, counts.keys]), mono_min([shown.queries, counts.queries]),
                          (shown.given[0] and counts.given[0], shown.given[1] and counts.given[1]))
-    if not isinstance(tighter.keys, Mono) or not isinstance(tighter.queries, Mono):
+    if not is_mono(tighter.keys) or not is_mono(tighter.queries):
         raise ValueError(f"{op.output.name}: nested key masks show pair counts {shown}, {counts} that grow differently "
                          "by direction")
     return tighter

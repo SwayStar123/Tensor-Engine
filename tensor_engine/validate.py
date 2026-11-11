@@ -36,7 +36,7 @@ from scipy import stats
 
 from .assumptions import GradientScale, Stated
 from .bounds import LOWER, UPPER, Bound, bounds
-from .exponents import ONE, Mono
+from .exponents import ONE, Mono, is_mono
 from .init_law import InitLaw
 from .onset import forward_sweep, onset
 from .parameterization import Gauge, MultiplierFree, parameterize
@@ -522,7 +522,7 @@ def _lead_entries(graph, x, batch: int, seq: int) -> int | None:
     def size_of(axis):
         if isinstance(axis, str) and axis == "batch":
             return batch
-        if isinstance(axis, Mono) and axis == graph.seq:
+        if is_mono(axis) and axis == graph.seq:
             return seq
         if isinstance(axis, Dim):
             return axis.base_size

@@ -15,7 +15,7 @@ from .claims import (SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERE
                      SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .errors import DerivationError
-from .exponents import Mono
+from .exponents import Mono, is_mono
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
 from .graph import Graph
 
@@ -1110,8 +1110,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         else:
             assumptions.append(STEP_DIFFUSION_RESPONSE)
             step_diffusion = SDE_STEP_DIFFUSION.exponent(lr=lr, response=response, gain=lifetime)[0]
-    if (cap := data.transform.clip_premise) is not None and isinstance(lr, Mono):
-        if (binds := clip_binds(data.transform, update - lr if isinstance(update, Mono) else update)) is not None:
+    if (cap := data.transform.clip_premise) is not None and is_mono(lr):
+        if (binds := clip_binds(data.transform, update - lr if is_mono(update) else update)) is not None:
             unknown = Undetermined(binds)
             lr = decay = decoupled = update = step_diffusion = unknown
             eps = unknown if eps is not None else None

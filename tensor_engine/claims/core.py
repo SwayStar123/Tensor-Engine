@@ -328,7 +328,7 @@ class Claim:
         if read_log is not None:
             read_log.append((self, tuple(inputs.items())))
         # not shared while axes are swept (`exponents.swept`: hashing a key would be a refused read)
-        if not sweeping() and all(type(m) is Mono or type(m) is Envelope for m in inputs.values()):
+        if not sweeping() and all(type(m) in (Mono, Envelope) for m in inputs.values()):
             out = list(_reading(_ById(self), tuple((name, exact_key(m)) for name, m in inputs.items())))
         else:
             out = _evaluate(self, inputs)

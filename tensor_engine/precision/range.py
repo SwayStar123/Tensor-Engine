@@ -17,7 +17,7 @@ from scipy.integrate import quad
 
 from ..assumptions import GAUSSIAN_ENTRIES, Stated
 from ..calculus import Optimizer
-from ..exponents import Mono, Scale
+from ..exponents import Mono, Scale, is_mono
 from ..formats import BlockScaled, Format, floor_log2
 from ..parameterization import Gauge, MultiplierFree
 from ..sde import B, D, TrainingScale, Undetermined, parameter_schedules
@@ -319,7 +319,7 @@ def loss_scale(tensors, fmt: Format, base: Mapping[Key, float], ratios: Mapping[
         raise ValueError(f"no loss-scaled tensor in group {group}")
     if any(t.power != 1 for t in members):
         raise ValueError("a loss-scaled tensor is linear in the loss gradient: power 1")
-    if any(not isinstance(t.rms, Mono) or t.key not in base for t in members):     # no single power law
+    if any(not is_mono(t.rms) or t.key not in base for t in members):              # no single power law
         return LossScale(group, None, None, tuple((axis, None) for axis in base_sizes))
     opened = frozenset().union(*(t.open.axes for t in members if t.open))
     bounds = {t.key: window(fmt, 1, overflow_rate, underflow_rate) for t in members}

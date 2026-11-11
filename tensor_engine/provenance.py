@@ -51,7 +51,7 @@ from itertools import product
 from . import lineage, rule_memo
 from .assumptions import BroadcastMean, Propagation, Stated, Structure
 from .claims.core import regimes_active
-from .exponents import ONE, Mono, mono_max
+from .exponents import ONE, Mono, is_mono, mono_max
 from .bitmask import Registry
 from .graph import Graph, Param, Tensor, along_scale
 from .param_geometry import is_lookup_input
@@ -1245,7 +1245,7 @@ def extrapolate_propagation(trail: list[Propagation]) -> Propagation | None:
     shares = []
     for use in uses:
         x0, x1, x2 = a.share(use), b.share(use), c.share(use)
-        if not all(isinstance(x, Mono) for x in (x0, x1, x2)):
+        if not all(is_mono(x) for x in (x0, x1, x2)):
             shares.append((use, x2))
             continue
         d1, d2 = x1 - x0, x2 - x1
