@@ -14,8 +14,8 @@ from fractions import Fraction
 from .core import Claim, claim_exports
 
 AREA = "TransposeBounds"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TransposeBounds.Limit", "TensorEngine.Proofs.TransposeBounds.Program",
-                                 "TensorEngine.Proofs.TransposeBounds.SumWitness", "TensorEngine.Proofs.VardimReal.Coupled")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TransposeBounds.Limit", "TensorEngine.Proofs.TransposeBounds.SumWitness",
+                                 "TensorEngine.Proofs.VardimReal.Coupled")
 LEAN_OPENS = ("Finset", "MeasureTheory", "Filter", "Topology")
 EXTRA_THEOREMS: tuple[str, ...] = ("TransposeBounds.sandwich_witness", "TransposeBounds.unordered_witness",
                                    "TransposeBounds.radial_witness", "TransposeBounds.separated_witness",
