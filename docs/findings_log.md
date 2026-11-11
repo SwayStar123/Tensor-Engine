@@ -9,6 +9,7 @@ TP limit (gap G2). `Series.prune` dropped every order more than `WINDOW` below t
 coordinate exactly zero at the top order lost its own leading terms (fixed-axis prefix products: row j first appears
 at order -j). The window now runs below each coordinate's own leading order. The zoo sweep gains 2-10 compared rows
 per attention graph, all `agree`; no verdict changed.
+
 ## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
 
 P49 (gpt-6-pro, pro_answers/p49.txt; referee pro_answers/verify/p49.md: 14 correct, one gap repaired by sigma_0 = 1),
@@ -105,6 +106,7 @@ hypotheses its statement names. Covariance P_eff misreads activated coordinates 
 and in sign; the governing quantity is the response mu, E y^2 = n + n(n-1) mu^2. `positions_stein`, the probes and
 `declared_positions` said otherwise; corrected. The rule's exponent is unchanged. Lean area SignStein;
 `tests/test_sign_response.py`.
+
 ## 2026-11-10 — Structure alone certifies no refutation of boundary avoidance
 
 #177 tried to state boundary avoidance refuted on a vanishing-margin ray with N - k >= 2, no selection bias and the
@@ -557,6 +559,7 @@ layers' TP gradients and updates have the same orders. So the rest of Δq is not
 lineage does not separate the layers (in both, Δq's rest and k share the embedding's and earlier blocks' sources).
 Open: why layer 1 is aligned at step 1. Onset keeps the aligned reading, an upper bound; a test pins onset ≥ TP on
 every step-1 change of 1- and 2-layer transformers.
+
 ## 2026-11-07 — p24 triage: engine readouts are p24's K = 0 case; the TP limit's trained-step fluctuation is now stated
 
 gpt-6-pro's unverified answer p24 (origin/pro-answers): μP readouts have init std n^-1, so p24's Gaussian kernel is
@@ -973,6 +976,7 @@ large f (f (1 - beta) > 1: `param_groups` raises), which the power form never do
 fuzzer tests (the SCG paper states its alpha as 1 - beta). So the linear rendering stays, a stated convention
 ("beta clock kept"); neither form is the finite-K optimum. A clock beyond the horizon (a > 1) has a = 1's grade (p15
 Lemma 3, unverified) and derives; only an uncorrected running second moment under it is refused.
+
 ## 2026-11-06 — Witness rows cite by dataflow; shortconv's change through random taps was wrongly "exact"
 
 Nondegeneracy rows now cite the ATTAINS keys of the rule terms they are (`attainment.Symbolic` tags every claim
@@ -1159,6 +1163,7 @@ Task 68 S5. Per-channel statistics over B·T entries leave the width calculus un
 O(1/(B·T)) mean bias, so the rules hold at leading order in B: stated (`batch-coupled statistics`, by any op whose
 reduction covers the batch). Found: `module_conformance` probed in eval mode and stepped in train mode (BatchNorm
 measured with running statistics, readout change -0.33 against 0); `GroupNorm(1, C)` failed its graph check.
+
 ## 2026-11-05 — The slow tier gates routed changes' full mean by a bootstrap-t interval
 
 The trimmed gate cannot see a re-selection share that grows (40% of seeds at +2 passes it). The slow tier now gates the
@@ -1220,6 +1225,7 @@ routed-MoE changes under Muon are too heavy-tailed to power at affordable seeds 
 seeds trimmed where a mechanism is stated). At power-rule seeds
 two first-step gain predictions miss by 20-26% (Adam-mini batch 1 `W_out` 1.26, Adafactor batch 8 `W_h1` 1.20; se ≤
 0.02), which the old 3·se band hid; open (todo, generality audit item 2).
+
 ## 2026-11-05 — SCG's batch rules against the engine: decay and lr powers agree, the momentum clock does not
 
 arXiv 2603.21191 (`docs/papers/scg_batch.md`) against `sde.schedule` (`docs/research/scg_batch.md`):
@@ -1380,6 +1386,7 @@ in late training: the graft keeps Q1's step size (Frobenius) while its action fa
 the engine (action read from Q2's rank, not step size from Q1's); it is not a disagreement, so it is not in
 `KNOWN_DISAGREEMENTS`. A graft's lr is still taken at one rank for all of training, so it transfers only while the
 counted rank stays in the regime derived at the base (`Derivation.crossovers`).
+
 ## 2026-11-04 — Square attention signal checks on hashed seeds: W_k's RMS is high on correlated operands
 
 `step_constants_cases`' 1,800-seed square checks (and the 600-seed selection check) now draw hashed seeds
@@ -1391,6 +1398,7 @@ resolved at 1,800 seeds, so `OPEN_RMS` pins a cell outside the 0.20 budget or wi
 check would pass a regression of that size there): W_k on two layers 1.147 -> 1.212 and on a lookup 1.157 -> 1.214
 join it, W_q under a random key bias stays pinned (0.796 -> 0.831, 1.3 SE inside the edge), and W_q dense at T = 4
 (0.846, 1.5 SE inside) is newly pinned.
+
 ## 2026-11-04 — The composition theorem's per-tensor reading: depth_stack's and depth_push's change rules certify the read share
 
 The abstract interpreter (task 70) reads each tensor's change certificate as a bound on that executed tensor. Two
