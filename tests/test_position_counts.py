@@ -837,13 +837,13 @@ def test_a_causal_softmax_reaches_only_the_keys_its_rows_see(sink):
         assert (actual["loss_ratio"], actual["position_ratio"]) == (expected["loss_ratio"], expected["position_ratio"])
 
 
-def _ranked(length: Mono, select: bool) -> Graph:
+def _ranked(length: Mono, select: bool, index=0) -> Graph:
     """A growing square W (uses T per step) before a one-position selection (else read at every position)."""
     graph = Graph(seq=length, uses=length)
     d_in, d, out = graph.dim("in", base_size=8), graph.dim("d", width=1, base_size=64), graph.dim("out", base_size=8)
     h = graph.linear(graph.input("x", d_in, encoding="dense"), d, "W", base_uses=16)
     if select:
-        h = graph.slice(h, h.dims, "selected", position_index=(1, 0))
+        h = graph.slice(h, h.dims, "selected", position_index=(1, index))
     graph.loss(graph.linear(graph.act(h, "relu", "h"), out, "head", base_uses=1 if select else 16))
     return graph
 
@@ -859,9 +859,60 @@ def test_the_rank_reading_counts_only_the_terms_a_loss_gradient_reaches():
     for graph in (selected, fixed):
         bind(graph)
     assert param_geometry(selected)["W"].uses == param_geometry(fixed)["W"].uses
-    with pytest.raises(ValueError, match="reaches a shrinking share of its positions has no base count"):
+    with pytest.raises(ValueError, match="loss gradient has narrowed support has no base count"):
         derive_for(selected, optimizer)
     derive_for(_ranked(Mono.of(length=1), False), optimizer)
+
+
+@pytest.mark.parametrize("length", [ONE, Mono.of(length=1)])
+def test_a_fixed_count_selection_cannot_reuse_the_unselected_rank_base(length):
+    """One selected token gives one outer product, even when both position-count exponents are zero."""
+    import torch
+    from tensor_engine.calculus import Chain, Orthogonal
+    from tensor_engine.param_geometry import param_geometry
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.validate import _mean_loss
+
+    graph = Graph(seq=length, uses=length)
+    incoming = graph.dim("incoming", width=1, base_size=8)
+    hidden = graph.dim("hidden", width=1, base_size=8)
+    classes = graph.dim("classes", base_size=8)
+    x = graph.input("x", incoming, encoding="dense")
+    h = graph.linear(x, hidden, "W", base_uses=16)
+    selected = graph.slice(h, h.dims, "selected", position_index=(1, 0))
+    graph.loss(graph.linear(selected, classes, "readout", base_uses=1))
+    bind(graph)
+    geometry = param_geometry(graph)["W"]
+    assert geometry.uses == ONE
+    assert geometry.base_uses is None
+    with pytest.raises(ValueError, match="rank 'auto': unknown base.*narrowed support"):
+        derive_for(graph, Chain(Orthogonal(rank="auto")))
+
+    # Execute with Adam's non-rank-dependent derivation to check the premise behind the refusal.
+    d = derive_for(graph, ADAM)
+    model = GraphModel(graph, d, parameterize(d, ADAM), Shape({"incoming": 8, "hidden": 8, "classes": 8}, {}, {}))
+    inputs = torch.randn(1, 16, 8)
+    logits, rec = model(None, record=True, retain_grad=True, inputs={"x": inputs})
+    _mean_loss(graph, logits, torch.tensor([0]), 1).backward()
+    gradient = rec["W"][0].grad
+    assert torch.equal(gradient[:, 1:], torch.zeros_like(gradient[:, 1:]))
+    expected = model.factor(h.producer) * model.use_multiplier(h.producer) * torch.outer(gradient[0, 0], inputs[0, 0])
+    weight = model.params["W__0"]
+    torch.testing.assert_close(weight.grad, expected)
+    assert torch.linalg.matrix_rank(weight.grad).item() == 1
+
+
+def test_a_constant_fraction_selection_also_invalidates_the_rank_base():
+    """A stride keeps the leading power even on a growing axis; it does not keep the recorded sixteen terms."""
+    from tensor_engine.calculus import Chain, Orthogonal
+    from tensor_engine.param_geometry import param_geometry
+
+    graph = _ranked(Mono.of(length=1), True, slice(None, None, 2))
+    bind(graph)
+    assert graph.tensors["W"].producer.attrs["reached"] == ONE
+    assert param_geometry(graph)["W"].base_uses is None
+    with pytest.raises(ValueError, match="rank 'auto': unknown base.*narrowed support"):
+        derive_for(graph, Chain(Orthogonal(rank="auto")))
 
 
 def _uncontracted_causal(positions: tuple, mask: str, sink: bool = False, queries: Mono | None = None) -> Graph:
@@ -877,17 +928,56 @@ def _uncontracted_causal(positions: tuple, mask: str, sink: bool = False, querie
     return graph
 
 
-@pytest.mark.parametrize("pairwise", [False, True])
-def test_causal_rows_over_logits_no_contraction_forms_reach_them_all(pairwise):
-    """Over T x T pair scores laid out (queries, keys) a causal row sees Theta(T) of T keys, and logits laid out one per
-    key, shared by the T query rows, are each seen by a query: the temperature reads as with every key visible."""
+@pytest.mark.parametrize("sink", [False, True])
+def test_causal_rows_over_logits_no_contraction_forms_reach_them_all(sink):
+    """Physical T x T scores normalize over keys and execute attend at unequal T and H, for both softmax variants."""
+    import torch
+    from tensor_engine.torch_model import GraphModel, Shape
+
     length = Mono.of(length=1)
     ratios = []
     for mask in ("causal", "none"):
-        graph = _uncontracted_causal((length, length) if pairwise else (length,), mask)
+        graph = _uncontracted_causal((length, length), mask, sink)
         bind(graph)
         ratios.append({k: graph.tensors["temperature"].producer.attrs[k] for k in ("loss_ratio", "position_ratio")})
+        d = derive_for(graph, ADAM)
+        model = GraphModel(graph, d, parameterize(d, ADAM), Shape({"head": 8, "out": 8}, {}, {}))
+        (logits,), rec = model(None, record=True, inputs={"scores": torch.randn(1, 16, 16, 8),
+                                                       "values": torch.randn(1, 16, 8)})
+        assert logits.shape == (1, 16, 8)
+        probabilities = rec["probs"][0]
+        if mask == "causal":
+            hidden = torch.ones(16, 16, dtype=torch.bool).triu(1)
+            assert torch.equal(probabilities[:, hidden], torch.zeros_like(probabilities[:, hidden]))
+        mass = probabilities.sum(dim=2)
+        if sink:
+            assert ((mass > 0) & (mass < 1)).all()
+        else:
+            torch.testing.assert_close(mass, torch.ones_like(mass))
     assert ratios[0] == ratios[1]
+
+
+@pytest.mark.parametrize("sink", [False, True])
+@pytest.mark.parametrize("mask", ["causal", "none"])
+def test_softmax_refuses_a_key_axis_without_physical_query_rows(sink, mask):
+    """(B,T,H) is not shared (B,Q,T,H) scores: the executor otherwise mistakes H=8 for keys when T=16."""
+    from tensor_engine.calculus import Chain, Orthogonal
+
+    for read in (bind, lambda graph: derive_for(graph, Chain(Orthogonal(rank="auto")))):
+        with pytest.raises(ValueError, match="softmax physical query/key axes not derived"):
+            read(_uncontracted_causal((Mono.of(length=1),), mask, sink))
+
+
+@pytest.mark.parametrize("sink", [False, True])
+@pytest.mark.parametrize("mask", ["causal", "none"])
+def test_softmax_execution_refuses_to_treat_features_as_keys(sink, mask):
+    import torch
+    from tensor_engine.primitives import of
+
+    graph = _uncontracted_causal((Mono.of(length=1),), mask, sink)
+    op = graph.tensors["probs"].producer
+    with pytest.raises(ValueError, match="softmax physical query/key axes not derived"):
+        of(op).run(op, [torch.randn(1, 16, 8)], torch.zeros(8) if sink else None, None)
 
 
 @pytest.mark.parametrize("sink", [False, True])
@@ -972,3 +1062,43 @@ def test_a_declared_raw_pairwise_loss_uses_visible_keys_and_averages_its_queries
         loss.backward()
         assert torch.isfinite(logits.grad).all()
         assert torch.equal(logits.grad[:, :, 2:], torch.zeros_like(logits.grad[:, :, 2:]))
+
+
+@pytest.mark.parametrize("prefix", [(2,), (2, 3, 5)])
+def test_feature_objectives_draw_targets_for_their_full_executed_prefix(prefix):
+    """Both pooled (B,C) and declared (B,R,S,C) feature objectives draw one class per prefix entry."""
+    import torch
+    from tensor_engine.validate import _mean_loss
+
+    graph = Graph()
+    scores = graph.input("scores", graph.dim("classes"), encoding="dense")
+    scores.layout = ("batch", *prefix[1:], *scores.dims)
+    graph.loss(scores, pairwise=False)
+    logits = torch.randn(*prefix, 7, requires_grad=True)
+    torch.manual_seed(182)
+    targets = torch.randint(0, 7, prefix)
+    expected = torch.nn.functional.cross_entropy(logits.reshape(-1, 7), targets.reshape(-1))
+    torch.manual_seed(182)
+    actual = _mean_loss(graph, [logits], None, prefix[0])
+    torch.testing.assert_close(actual, expected)
+    actual.backward()
+    assert torch.isfinite(logits.grad).all()
+
+
+@pytest.mark.parametrize("pooled", [False, True])
+def test_measure_draws_targets_from_pooled_and_multiaxis_feature_objectives(pooled):
+    """Measurement must label the executed (B,C) or declared (B,2,3,C) objective, including preceding updates."""
+    import math
+    from tensor_engine.validate import measure
+
+    graph = Graph()
+    x = graph.input("x", graph.dim("features", base_size=8), encoding="dense")
+    h = graph.linear(x, graph.dim("hidden", width=1, base_size=8), "W")
+    objective = (graph.position_reduce(h, "pooled", keepdim=False) if pooled else
+                 graph._op("reshape", (h,), h.dims, "split", physical_shape=("batch", 2, 3, *h.dims), source_batch_axis=0))
+    graph.loss(graph.linear(objective, graph.dim("classes", base_size=4), "readout"), pairwise=False)
+    _, _, measurements, _ = measure(graph, ADAM, "width", (1, 2), {"features": 8, "hidden": 8, "classes": 4}, {},
+                                    batch=2, seq=6, seeds=1, step=2)
+    for values in measurements.values():
+        assert ("param", "W") in values and ("param", "readout") in values
+        assert all(math.isfinite(value) for samples in values.values() for value in samples)

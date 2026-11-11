@@ -184,6 +184,7 @@ class SinkSoftmax(Primitive):
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
+        softmax.require_score_axes(op, xs[0])
         scores = xs[0].movedim((1, 2), (-2, -1))
         return sink_softmax(scores, w, causal=op.attrs["mask"] == "causal").movedim((-2, -1), (1, 2))
 

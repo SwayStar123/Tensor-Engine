@@ -1678,7 +1678,9 @@ def masked_support(t, count: Mono) -> Reach:
     """The `Reach` of pairwise ``t``'s entries not held at -inf, where a gradient through a mask or a softmax can be
     nonzero (`FULL`: none are, or ``t``'s positions, ``count``, are fixed, so each query's shown keys are Theta(all))."""
     shown = visible_counts(t, MASKED)
-    return FULL if shown is None or count == ONE else pair_support(shown, t, visible_keys(t).support)
+    if shown is None:
+        return FULL
+    return replace(FULL, base_full=False) if count == ONE else pair_support(shown, t, visible_keys(t).support)
 
 
 def union_restrictions(parts: list[KeyRestriction], hidden: str) -> KeyRestriction:

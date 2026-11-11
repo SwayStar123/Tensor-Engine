@@ -286,14 +286,14 @@ class Pool(Primitive):
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, Deviation
         base = {"feats": 16, "d": 32, "d2": 64, "block": 2, "classes": 8}
-        # The 14-seed coupled graph still needs its own null and power calibration; a primitive null cannot certify it.
+        # Unchecked, including overlap: the 14-seed coupled graph has no derived operating-point calibration.
         logits = "the centered-value/logit block sum through shared hidden features has no derived moment law"
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, axes=("width", "compression"),
                                kwargs=(("base", base), ("seq", 32), ("batch", 8), ("seeds", 14),
                                        ("gradient_scale", "init")),
                                deviations=lambda: (Deviation("param", "W_z", "lower", logits, axis="compression"),),
                                calibration_refusal="pool operating-point calibration not derived: the coupled maps' "
-                               "finite-size allowance and centered-logit moment law are unestablished")
+                               "finite-size allowance and centered-logit moment law, including overlap, are unestablished")
 
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):

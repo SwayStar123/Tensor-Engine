@@ -78,7 +78,8 @@ class SpatialTransform(Gather, Primitive):
     def gradient_share(self, op, index, reach, inputs, output):
         if reach.share != ONE:
             return super().gradient_share(op, index, reach, inputs, output)
-        return Reach.of(mono_min([ONE, output - inputs[0]]))      # a crop or downsample reaches the positions it keeps
+        # Only a roll certifies a bijection; crops and resizes do not record their exact reached base counts.
+        return Reach.of(mono_min([ONE, output - inputs[0]]), base_full=op.attrs["transform"][0] == "roll")
 
     def backward_zero(self, op, z, pz):
         return [False], None

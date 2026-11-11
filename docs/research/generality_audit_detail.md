@@ -14,19 +14,10 @@ in `tests/test_generality_audit_<area>.py`.
   declares so, `covers_inputs`, else refused). Each loss averages over its own positions,
   so a use reads the P_loss of the losses it reaches (`positions.loss_fraction`; several counts refuse: the per-use
   gradient cannot carry each loss's ratio). Before a block-r
-  pool P_use / P_loss = r cancels the backward 1/r: compression^0. The noise P_eff is declared for the graph inputs'
-  P_in positions: equicorrelated with K_eff = min(K, 1 / rho) (claims.EQUICORRELATED_SUM), merging P_in / P_use of them
-  per use keeps min(1, rho P_in / P_use)-correlated ones, so P_eff(use) = max(min(1, P_use), P_eff P_use / P_in) for
-  P_use <= P_in (`positions.transported`; the pool bias: P_eff / r, master's hand `positions - size`). A subset keeps
-  rho, so a drop by k kept whole (a selection, an op summing along no axis, `kept_whole`; the reached part of a use)
-  gives min(P_use, P_eff P_use k / P_in): one row of T^2 at P_eff = T keeps T, not 1. Added positions
-  (P_use > P_in) refuse a growing declaration: copies would keep P_eff, CLT-independent ones (features moved to
-  positions) give P_eff P_use / P_in, and no primitive records which (reachable today only at contract's pairs; the
-  frontend refuses features merged into positions). A fixed declaration needs no anchor; a growing one is stated at the
-  use's own upstream input count, of several the one that can hold it (P_eff <= count, so P_eff(use) <= P_use), else
-  refused; inputs the use does not read never enter. Hard uses move
-  uncapped (`positions.hard_uses`). Pool's case measures init gradients without offsets; certification now refuses
-  its uncalibrated full-graph allowance (r5).
+  pool P_use / P_loss = r cancels the backward 1/r: compression^0. P_eff transport assumes uniform covariance under
+  merges and subsets (`uniform position-covariance transport`); a global effective count does not prove that premise.
+  `positions.transported` holds the formula and refusal boundaries. The anchor comes only from inputs the use reads;
+  hard uses move uncapped (`positions.hard_uses`).
 - **fixed (r4)**: a loss's P_loss is the count its executed mean divides by (`positions.loss_count`, read by
   `validate._loss_positions` through one `query_rows`): a pairwise objective is a cross-entropy over each query's keys,
   so T_q, not its T_q T_k pairs. A linear's broadcast feature coordinates (``broadcast_positions``, e.g. H heads) are
@@ -34,19 +25,21 @@ in `tests/test_generality_audit_<area>.py`.
   query i sees keys j <= i (`softmax.logit_support`, sink softmax and attend's value side alike): min(T_q, T_k) of its
   T_k keys, the first min(T_q, T_k) keys reached, so a temperature reads T^2 / 2 of T^3 pairs over T^2 keys (the T-key
   control). The rank reading counts only the reached outer products (uses x reached share, `param_geometry`); their
-  base count is unrecorded, so rank "auto" refuses there.
+  base count is unrecorded after selection, including fixed-count and constant-fraction selections, so rank "auto"
+  refuses there (`Reach.base_full`, independent of the scaling exponent).
 - **r5**: P_eff transport no longer normalizes init gradients: a mean's readout keeps T^-1/2, matching a scaled
   one-position Gaussian. An init use averaging over reached positions assumes entrywise noncancellation beyond its
   primitive rule (`init position-gradient noncancellation`); P_eff alone proves no entrywise covariance law.
   Pairwise losses are declared
   (`Graph.loss(pairwise=)`), not inferred from a contraction upstream; uncontracted causal logits read their layout's
-  query axis (`softmax.layout_pairs`; key masks and pair-valued mixes record theirs), not count equality.
-  A feature loss over masked pairs refuses. Pool's coupled-map conformance certification refuses its uncalibrated
-  allowance; uniform Gaussian pooling has an exact chi-square gradient null and two-sided multiplier controls.
+  two physical query/key axes (`softmax.layout_pairs`; no query broadcasting), not count equality.
+  A feature loss over masked pairs refuses. Pool's coupled 14-seed case, including overlap, remains unchecked:
+  certification refuses until its finite-size law and operating-point null/power calibration exist. The uniform
+  Gaussian primitive's exact chi-square null and controls do not certify it.
 - **open**: a position-broadcast elementwise operand (`x(B,T,F) + c(B,F)[:, None]`: adaLN, FiLM, time conditioning)
   refuses: its backward sums g over the T broadcast positions, which elementwise rules do not carry, so a parameter
   feeding c would read 1 / T too small (`test_a_position_broadcast_operand_derives_like_a_fixed_length_control`).
-- **evidence**: `test_pool_upstream_gradient_does_not_shrink_with_the_block`, pool conformance, `test_position_counts`
+- **evidence**: `test_pool_upstream_gradient_does_not_shrink_with_the_block`, `test_position_counts`
   (`test_a_selected_row_keeps_the_declared_correlation_like_a_row_input`,
   `test_a_temperature_before_a_fixed_window_reads_like_at_a_fixed_length`).
 ## P-2

@@ -1,7 +1,7 @@
 """Per-sample position counts from the executed layouts and primitive position maps."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .exponents import ONE, Mono, mono_max, mono_min
 from .graph import Dim
@@ -10,30 +10,32 @@ from .graph import Dim
 @dataclass(frozen=True)
 class Reach:
     """The share of a tensor's positions a loss's gradient reaches (support / count); on a pairwise tensor also the
-    shares of its queries and of its keys that support covers (None: not derived)."""
+    shares of its queries and of its keys that support covers (None: not derived). ``base_full`` independently
+    certifies that no positions were dropped at the base; losing it invalidates an automatic rank's base use count."""
     share: Mono
     queries: Mono | None = None
     keys: Mono | None = None
     support: frozenset = field(default_factory=frozenset, repr=False)  # mask identities, not their counts
+    base_full: bool = field(default=False, compare=False, repr=False)
 
     @classmethod
-    def of(cls, share: Mono) -> "Reach":
+    def of(cls, share: Mono, *, base_full: bool = True) -> "Reach":
         """A share whose query and key coverage is derived only when it is every position."""
-        return FULL if share == ONE else cls(share)
+        return replace(FULL, base_full=base_full) if share == ONE else cls(share)
 
     def within(self, support: "Reach", where: str) -> "Reach":
         """Intersect with a full support or the very same established masks; counts alone cannot prove overlap."""
         if self == FULL:
-            return support
+            return replace(support, base_full=self.base_full and support.base_full)
         if support == FULL:
-            return self
+            return replace(self, base_full=self.base_full and support.base_full)
         if self.support and self.support == support.support and self == support:
-            return support
+            return replace(support, base_full=self.base_full and support.base_full)
         raise ValueError(f"{where}: a gradient reaching {self} of its positions meets a support of {support}; their "
                          "overlap is not derived")
 
 
-FULL = Reach(ONE, ONE, ONE)
+FULL = Reach(ONE, ONE, ONE, base_full=True)
 
 
 def extent_scale(graph, extent) -> Mono:
@@ -246,6 +248,7 @@ def bind(graph) -> None:
             of(op).backward_zero(op, [False] * len(op.inputs), False)[1] is False
         losses = reach.get(op.output, {}) if passes else {}
         reached = op.attrs["reached"] = loss_fraction(op, losses)
+        op.attrs["reached_base_full"] = next(iter(losses.values()), FULL).base_full
         use = parameter_count(graph, op, known) + reached
         # the declaration about the data, apart from the independent coordinates of broadcast feature dims
         declared = declared_positions(op, graph.positions) - op.attrs.get("broadcast_positions", ONE)
@@ -310,6 +313,7 @@ def gradient_reach(graph, known) -> dict:
             into = reach.setdefault(x, {})
             for loss, share in losses.items():
                 passed = of(op).gradient_share(op, index, share, inputs, output)
+                passed = replace(passed, base_full=passed.base_full and share.base_full)
                 into[loss] = passed if loss not in into else union(into[loss], passed, x.name)
     return reach
 
@@ -322,7 +326,7 @@ def union(a: Reach, b: Reach, name: str) -> Reach:
                          "with no leading one")
     axes = [None if None in pair else leading(pair) for pair in ((a.queries, b.queries), (a.keys, b.keys))]
     support = a.support if a.support == b.support and a.share == b.share else frozenset()
-    return Reach(share, *axes, support)
+    return Reach(share, *axes, support, base_full=a.base_full or b.base_full)
 
 
 def loss_fraction(op, losses: dict) -> Mono:

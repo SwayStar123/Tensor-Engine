@@ -4,7 +4,7 @@ from __future__ import annotations
 import itertools
 import math
 import string
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property, lru_cache
 from typing import Literal, get_args
 
@@ -172,6 +172,7 @@ class Softmax(Primitive):
         return [softmax_rows(out, readable(_mask(op), step.constants[0]), 2)], None
 
     def run(self, op, xs, w, ctx):
+        require_score_axes(op, xs[0])
         return softmax(xs[0], _mask(op))
 
     def predict(self, op, xs, ctx):
@@ -183,8 +184,6 @@ class Softmax(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT        # a first-step claim: not a rule claim of `claims`
-        from dataclasses import replace
-
         from ..step_constants import StepRule, mixed_gaussian
         score_rms, mask = sc.ctx.notes[op.output]
         visible = first_step_visibility(op, mask, sc.extent(xs[0]), finite_keys(op, sc.ctx), sc.seq_len)
@@ -244,16 +243,18 @@ def logit_support(op, count: Mono) -> Reach:
     x = op.inputs[0]
     if not plain_rows(x):
         return masked_support(x, count)
-    if _mask(op) == "none":
-        return FULL
     pairs = contracted_pairs(x)
+    if _mask(op) == "none":
+        if pairs is None:
+            layout_pairs(op, x)
+        return FULL
     if pairs is None:
         pairs = layout_pairs(op, x)
         if not pairs.keys.le(pairs.queries):
             raise ValueError(f"{op.output.name}: causal rows over {x.name}'s {pairs.queries} queries reach only that "
                              f"many of its {pairs.keys} keys; with no contraction, which keys its readers reach is not "
                              "derived")
-        return FULL
+        return replace(FULL, base_full=False)
     seen = mono_min([pairs.keys, pairs.queries])
     if not isinstance(seen, Mono):
         raise ValueError(f"{op.output.name}: the keys its causal rows see are not derived from {x.name}'s pair counts "
@@ -264,18 +265,25 @@ def logit_support(op, count: Mono) -> Reach:
 
 def layout_pairs(op, x: Tensor) -> PairCounts:
     """The pair counts of logits ``x`` no contraction forms, from the position axes of their recorded layout: (query,
-    key) axes, or one key axis whose logits every query row shares; refused where the layout records neither or they
-    differ from ``op``'s own."""
+    key) axes; refused where either physical axis is missing or they differ from ``op``'s own."""
     axes = position_axes(x)
-    if axes is None or len(axes) not in (1, 2):
-        raise ValueError(f"{op.output.name}: the layout {x.physical_layout} of {x.name} establishes no query axis of its "
-                         "logits, so its causal rows are not derived")
-    pairs = PairCounts(axes[-1], axes[0] if len(axes) == 2 else op.attrs["queries"])
+    if axes is None or len(axes) != 2:
+        raise ValueError(f"{op.output.name}: softmax physical query/key axes not derived: the layout "
+                         f"{x.physical_layout} of {x.name} establishes no query axis of its logits; "
+                         "two physical position axes are required")
+    pairs = PairCounts(axes[-1], axes[0])
     if pairs[:2] != (op.attrs["keys"], op.attrs["queries"]):
         raise ValueError(f"{op.output.name}: the query axis of {x.name}'s layout {x.physical_layout} gives "
                          f"{pairs.queries} queries over {pairs.keys} keys, not its own {op.attrs['queries']} over "
                          f"{op.attrs['keys']}")
     return pairs
+
+
+def require_score_axes(op, scores) -> None:
+    """Execution needs batch, query and key axes before the score features; no query broadcast is implemented."""
+    if scores.ndim != len(op.inputs[0].dims) + 3:
+        raise ValueError(f"{op.output.name}: softmax physical query/key axes not derived: scores shape "
+                         f"{tuple(scores.shape)} requires two physical position axes before its features")
 
 
 def softmax_of(t: Tensor):

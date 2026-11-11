@@ -1422,10 +1422,12 @@ def test_the_pool_diagnostics_detect_a_mutated_values_multiplier():
 
 
 def test_pool_coupled_maps_refuse_an_uncalibrated_conformance_claim():
-    """The 14-seed coupled W_z graph lacks a finite-size law; the primitive chi-square null does not discharge it."""
+    """The coupled W_z graph, including overlap, stays unchecked until its own null and power law is derived."""
     case = _cases()["pool"]
+    assert dict(case.kwargs)["seeds"] == 14
+    assert {op.attrs["overlap"] for op in case.graph().ops if op.kind == "pool"} == {False, True}
     assert all(d.cap is None and d.offset is None for d in case.deviations())
-    with pytest.raises(ValueError, match="pool operating-point calibration not derived"):
+    with pytest.raises(ValueError, match="pool operating-point calibration not derived:.*including overlap"):
         case.certify(())
 
 

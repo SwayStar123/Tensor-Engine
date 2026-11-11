@@ -428,10 +428,11 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
                 f"parameter {op.param.name!r}, {op.kind} {op.output.name}: hard use count {count} "
                 "must not shrink along any axis"
             )
-        # only the terms at positions a loss gradient reaches are nonzero; their base count is not recorded
+        # A subset can keep the same leading power while dropping terms at the base.
         reached = op.attrs.get("reached", ONE)
         counts.setdefault(op.param.name, []).append(
-            (count + reached, graph.base_uses.get(op.output.name) if reached == ONE else None))
+            (count + reached, graph.base_uses.get(op.output.name)
+             if reached == ONE and op.attrs.get("reached_base_full", True) else None))
         routed.setdefault(op.param.name, []).append(member_share(op))
         matrix_use = of(op).applies_matrix and len(op.inputs) == 1
         bound = use_bound(op, distinct) if matrix_use else None

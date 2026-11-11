@@ -1104,10 +1104,9 @@ def _trained_slices(graph, optimizer, d, ratio: float, seed: int, batch: int = 4
 
     def gradient(record: bool):
         inputs = validate._inputs(graph, shape, batch, positions)
-        targets = torch.randint(0, validate._classes(graph, shape), (batch, positions))
         opt.zero_grad()
         logits, rec = model(None, inputs=inputs, record=record, retain_grad=record)
-        validate._mean_loss(graph, logits, targets, batch).backward()
+        validate._mean_loss(graph, logits, None, batch).backward()
         return rec
 
     before = model.params["W_out__0"].detach().clone()

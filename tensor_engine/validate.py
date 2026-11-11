@@ -434,14 +434,6 @@ def _inputs(graph, shape: Shape, batch: int, T: int) -> dict:
     return values
 
 
-def _classes(graph, shape: Shape) -> int:
-    """The number of classes of the cross-entropy loss: the size of the loss input's (single) feature dim."""
-    (logits,) = graph.loss_inputs
-    if len(logits.dims) != 1:
-        raise NotImplementedError(f"cross-entropy over {logits.name}'s {len(logits.dims)} feature dims")
-    return shape.size(graph, logits.dims[0].name)
-
-
 def _objective(graph, t, y, targets, batch: int):
     """The loss of one loss input ``t`` (executed value ``y``), summed over positions and averaged over the batch:
     cross-entropy over its classes (its one feature dim) against ``targets`` (uniform random classes, drawn now if
@@ -463,7 +455,7 @@ def _objective(graph, t, y, targets, batch: int):
     if len(t.dims) != 1:
         raise NotImplementedError(f"cross-entropy over {t.name}'s {len(t.dims)} feature dims")
     if targets is None:
-        targets = torch.randint(0, y.shape[-1], y.shape[:2])
+        targets = torch.randint(0, y.shape[-1], y.shape[:-1], device=y.device)
     expected = y.shape[:-1]
     if targets.ndim != len(expected) or any(have < want for have, want in zip(targets.shape, expected)):
         raise ValueError(f"targets shape {tuple(targets.shape)} cannot label logits prefix {tuple(expected)}")
@@ -601,7 +593,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
 
     ``positions``: how the number of positions executed grows with the axes (``seq`` at the base), e.g.
     ``Mono.of(seq=1)`` along a sequence-length axis; default fixed. Every graph input is drawn from its encoding
-    (`_inputs`) and the loss is cross-entropy against uniform random classes of the loss input (`_classes`), averaged
+    (`_inputs`) and the loss is cross-entropy against uniform random classes at each executed objective's prefix, averaged
     over the batch and positions; with several loss inputs (an auxiliary objective, `Graph.loss`), the sum of each
     one's (`_mean_loss`). ``step`` selects the optimizer update to measure: preceding updates use deterministic fresh
     batches, and the reported forward, gradients and delta use one fresh batch immediately before and after the
@@ -632,29 +624,23 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         for seed in range(seed_offset, seed_offset + seeds):
             torch.manual_seed(seed)
             model = GraphModel(graph, d, rules, shape, init_law=init_law)
-            single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
             opt = EngineOptimizer(param_groups(model, base_lr, base_eps / seq, optimizer=optimizer,
                                                base_betas=base_betas))
 
-            def batch_and_targets():
-                inputs = _inputs(graph, shape, batch, T)
-                targets = torch.randint(0, _classes(graph, shape), (batch, T)) if single else None
-                return inputs, targets
-
             for _ in range(1, step):
-                inputs, targets = batch_and_targets()
+                inputs = _inputs(graph, shape, batch, T)
                 opt.zero_grad()
                 logits, _ = model(None, inputs=inputs)
-                _mean_loss(graph, logits, targets, batch).backward()
+                _mean_loss(graph, logits, None, batch).backward()
                 opt.step()
 
-            inputs, targets = batch_and_targets()
+            inputs = _inputs(graph, shape, batch, T)
             # the passes before and after the step reuse one top-k selection; the preceding updates do not
             with HeldSelection() as held:
                 opt.zero_grad()
                 masks = _rng_states()                   # the after-step forward redraws the same random ops (dropout)
                 logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
-                _mean_loss(graph, logits, targets, batch).backward()
+                _mean_loss(graph, logits, None, batch).backward()
                 # the mean's batch x T, rescaling tensor gradients to the summed loss's
                 count = batch * _loss_positions(graph, graph.loss_inputs[0], logits[0], batch)
                 for name, xs in rec.items():

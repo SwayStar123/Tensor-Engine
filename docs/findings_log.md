@@ -124,12 +124,13 @@ the stream collapse (not refused). The exact-copy ranking refusal is `Onset.copi
 
 Tensor gradients are the position-summed loss's; the executed step averages the loss over its P_loss positions, so a
 parameter used at P_use positions per sample reads (P_use / P_loss) times its use mean. Before a block-r pool this
-factor r cancels the 1/r backward: upstream gradients are compression^0, not ^-1 (eps and SGD lr follow); the pool
-conformance case passes without its hand offsets. A mean over T positions cancels its 1/T the same way, so growing
-mean-pooled classifiers derive. The declared P_eff describes the data's positions (the graph inputs'); a use at
-r times fewer positions averages r times fewer independent terms, at least min(1, P_use) (equicorrelated positions),
-so a pool bias's P_eff is P_eff / r and a mean's readout reads one, also under the default declaration of one. Uniform
-counts derive as before (derivation golden unchanged). Position-broadcast elementwise operands stay refused.
+factor r cancels the 1/r backward: upstream gradients are compression^0, not ^-1 (eps and SGD lr follow).
+Pool's coupled 14-seed conformance case, including overlap, remains unchecked: certification refuses pending its
+finite-size law and operating-point null/power calibration. The uniform Gaussian primitive's chi-square null does
+not certify that graph. A mean over T positions cancels its 1/T the same way, so growing mean-pooled classifiers
+derive. P_eff transport is conditional on the stated `uniform position-covariance transport` premise, not proved by
+a global effective count; its formula and boundaries are in `positions.transported`. Position-broadcast
+elementwise operands stay refused.
 P_use counts only the positions the loss gradient reaches: a parameter before a one-position selection reads one
 position (as at fixed length), and a stop-gradient hides the losses past it; a causal softmax's own mask reaches the
 first min(T_q, T_k) keys. A pairwise objective's P_loss is its queries (the executed mean's), and a linear's broadcast

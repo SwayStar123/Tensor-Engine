@@ -212,7 +212,7 @@ class Reshape(Gather, Primitive):
 
     def gradient_share(self, op, index, reach, inputs, output):
         if {"position_index", "physical_index"} & set(op.attrs):
-            return Reach.of(reach.share + output - inputs[0])   # each selected position is one input position
+            return Reach.of(reach.share + output - inputs[0], base_full=False)  # no exact selected count recorded
         return super().gradient_share(op, index, reach, inputs, output)
 
     @staticmethod
