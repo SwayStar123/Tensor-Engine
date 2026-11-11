@@ -21,6 +21,9 @@
   clock transfer; frozen linear-filter second moments), FilterStates (fixed-memory stationary state; Adam entrance and
   bias-correction bounds), FilterWitnesses (centred finite-support law with negative Adam susceptibility at t = 2; sign
   response from the CDF on concrete laws). No diffusion limit; no discharges attached.
+- **Smaller Lean modules (task 116, 2026-11-10).** Solver certificates: one module per solve, per gauge check and per
+  search; eight hand-written proof files split along their sections. Statements and `#print axioms` unchanged;
+  worst one-edit re-check 55.7 s -> 17.7 s (mean 6.4 s over 164 modules).
 - **Master defects 2 (2026-11-10).** `weight_scales` reads a parameter #141 drops (`Derivation.dropped`: zero at init,
   loss-invariant, gpt's key biases) as zero, not "no derived rule"; the loop-change differential also refuses #149's
   exact fixed point (the cap alone no longer changes the answer); `rules._certified`'s per-call guard, unreachable,

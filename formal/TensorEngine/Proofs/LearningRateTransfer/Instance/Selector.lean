@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.LearningRateTransfer.Instance.OneStep
+import TensorEngine.Proofs.LearningRateTransfer.Instance.OneStep.Moments
 import TensorEngine.Proofs.LearningRateTransfer.MeasurableArgmin
 import TensorEngine.Proofs.LearningRateTransfer.TrainTransfer
 
