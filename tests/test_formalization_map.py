@@ -136,6 +136,8 @@ def test_a_claim_lean_finds_one_sided_must_declare_it(tmp_path, monkeypatch, bou
     ("LINEAR_INIT_FORWARD", "Linear", "vanishing Z-dot", Bounds.EXACT),
     ("CONTRACT_INIT_FORWARD", "Attention", "contraction forward product law", Bounds.EXACT),
     ("CONTRACT_INIT_FORWARD", "Attention", "contraction forward moments", Bounds.EXACT),
+    ("GAIN_FORWARD", "Elementwise", "multiplier scale bounds", Bounds.EXACT),
+    ("GAIN_BACKWARD", "Elementwise", "multiplier scale bounds", Bounds.EXACT),
     ("LINEAR_INIT_COHERENT", "Linear", "own-row readout", Bounds.EXACT),
     ("ADAM_STEP_BOUND", "Calculus", "attained step magnitude", Bounds.EXACT),
     ("WEIGHTED_SUM_COHERENT", "StreamMix", "coherent averages", Bounds.UPPER),
@@ -145,6 +147,7 @@ def test_attainment_premises_block_exact_engine_credit(python_name, area, premis
     claim = getattr(claims, python_name)
     assert claim.bounds is bounds
     assert premise in fm.conditions(claim)
+    assert premise in fm.ASSUMPTION_DISPOSITIONS
     assert claim.name in fm.stated_sites()[0][premise]["consequence"]
     readers = claim_readers.readers()[claim.name]
     assert fm.claim_category(claim, area, readers) == fm.CONDITIONAL

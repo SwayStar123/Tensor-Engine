@@ -211,7 +211,7 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   practical η₀, today ≈ 2⁻⁵³¹³), uniqueness / certification (7.5), first-step constants.
 - **Audit leftovers (task 127; `cl-linus-audit` area files).** Left because each needs a design call or spans modules
   that open PRs rewrite:
-  - Credit: 108 engine-read claims leave `bounds` undeclared (count as exact); sidedness outside the Lean verdict's
+  - Credit: engine-read claims with undeclared `bounds` receive no exact credit; sidedness outside the Lean verdict's
     predicates is declared by hand; the duration rule names the AdamSde / AdEMAMix response claims but computes
     nothing from them; `min_width` re-implements four window claims; scaling left sides are hand-typed (#20).
   - Lean: a test that every `Ops.*` has a primcheck arm or a proof from ones that do; `linter.unusedVariables false` in 43

@@ -458,6 +458,16 @@ BACKWARD_ALIGNMENT = Stated(
     "side does not relate to g as its input side relates to the tested input.",
 )
 
+MULTIPLIER_SCALE_BOUNDS = Stated(
+    "multiplier scale bounds",
+    "For every vector to which the multiplier exponent sigma is applied (activations, input changes and "
+    "backward gradients), its entrywise multiplier w satisfies c N^(2 sigma) <= w_i^2 <= C N^(2 sigma), "
+    "with 0 < c <= C < infinity independent of coordinate and scale N. These bounds give the claimed "
+    "two-sided RMS scale. The multiplier's own RMS does not establish them: zeros can erase a vector's "
+    "support. This includes learned gains and recorded or loaded tables; the engine leaves the bounds stated.",
+    consequence=("gain_forward", "gain_backward"),
+)
+
 CONTRACT_FORWARD_PRODUCT_LAW = Stated(
     "contraction forward product law",
     "At init, the contraction rows have a joint representation A(x, p), B(x, w) with measurable coordinates, "

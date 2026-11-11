@@ -569,6 +569,13 @@ ASSUMPTION_DISPOSITIONS = {
     "unsplit routed update": ("conditional modelling approximation — an update without a derived coherent / own split "
                               "is summed aligned across the members, an upper bound with no derived approach rate"),
     "random forward independence": "conditional modelling assumption — parity does not prove weight-input independence or factorisation of joint second products",
+    "multiplier scale bounds": ("conditional modelling assumption — positive lower and finite upper bounds on "
+                                 "squared multipliers at their declared scale, uniform over entries and sizes; "
+                                 "a multiplier's RMS alone gives no attained product scale"),
+    "contraction forward product law": ("conditional modelling assumption — contraction rows have independent "
+                                        "sources given their common input; noncoherent parity does not prove it"),
+    "contraction forward moments": ("conditional modelling assumption — conditional isotropy, trace, integrability "
+                                    "and uniform positive two-sided moment bounds are unproved from marginal RMS"),
     "vanishing Z-dot": "conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish",
     "attained divisors": ("conditional modelling assumption — a rule dividing by a forward scale whose claim is an "
                           "unattained upper bound reads it as attained (`solve._unattained_divisors`)"),

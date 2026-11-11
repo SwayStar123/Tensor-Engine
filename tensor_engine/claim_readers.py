@@ -3,7 +3,8 @@
 ``Activation.second_moment_claim``) *reads* it when a reading of it (`COMPUTES`, or a fact) is used in a computation,
 followed through locals, resolved calls, fields and returns (`_Flow`); otherwise it *mentions* it (a listing, a
 message, a guard that only raises). A primitive's rule-language rules read the claims they evaluate. A nested function
-counts with its enclosing one. `used_by_references` / `resolves` check the claims' `used_by` links."""
+counts with its enclosing one. Mutable field/slot stores without established receiver identity and lifetime stay
+mentions. `used_by_references` / `resolves` check the claims' `used_by` links."""
 from __future__ import annotations
 
 import ast
@@ -344,8 +345,8 @@ class _Flow:
         return [(parent, "value")]              # an expression of it, a lambda returning it, an `x if it else y`
 
     def _bound(self, targets: list, mode: str | _Slot):
-        """The loads a binding of the value reaches: a name's until rebound,
-        a field's (``self.x = v``) in its module. Unpacked into several targets (no literal to match positions), it
+        """The loads a local binding reaches until rebound. Mutable field and slot stores establish no receiver
+        identity or lifetime. Unpacked into several targets (no literal to match positions), it
         is used only if every target's value reaches a computation (sound for credit)."""
         if isinstance(mode, _Slot) and len(targets) != 1:
             return []                           # multiple assignment exposes aliases to the same container
@@ -364,11 +365,8 @@ class _Flow:
                           and isinstance(n.ctx, ast.Store)]
                 if leaves and all(self._reaches_any(self._bound([leaf], mode)) for leaf in leaves):
                     return True
-            elif isinstance(target, ast.Attribute):
-                if not isinstance(mode, _Slot):  # mutable fields have no established container lifetime
-                    out += [(load, mode) for load in self.uses.get(target.attr, ()) if load.home is target.home]
-            elif isinstance(target, ast.Subscript):
-                continue                        # a slot store has no established lifetime or absence of prior aliases
+            elif isinstance(target, (ast.Attribute, ast.Subscript)):
+                continue                        # receiver identity, intervening writes and aliases are unproved
             elif isinstance(target, ast.Name):
                 out += self._loads(target, mode)
         return out

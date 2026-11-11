@@ -805,9 +805,10 @@ GAIN_FORWARD = Claim(
                "case of one fixed multiplier c, `Ops.scaleBy`): ms(x w) = (sum_i w_i^2 x_i^2) / n exactly, so "
                "for a uniform gain ms(c x) = c^2 ms(x) and, whenever lo <= w_i^2 <= hi for all i, "
                "lo ms(x) <= ms(x w) <= hi ms(x). Deterministic. Reading for the rule, which uses the gain's "
-               "entry scale (exponent sigma) as the multiplier: exact when the entries share one scale, an "
-               "upper bound by the largest entry otherwise, and a mean weighted by x_i^2 (not the gain's own "
-               "RMS) when the gain is non-uniform and x is not flat (as for `rms_norm_output_nonuniform`)."),
+               "entry scale (exponent sigma) as the multiplier: two-sided only under `multiplier scale bounds`, "
+               "which requires a positive lower and finite upper bound at that scale uniformly over entries and "
+               "sizes. A bound with lo = 0 gives no attainment. The identity uses the mean weighted by x_i^2, "
+               "not the gain's own RMS (as for `rms_norm_output_nonuniform`). The engine leaves the premise stated."),
     terms=((("sigma", F(1)), ("x", F(1))),),
     lean_identity="""
 ∀ (n : ℕ) (lo hi : ℝ) (w x : Fin n → ℝ),
@@ -831,7 +832,9 @@ GAIN_BACKWARD = Claim(
                "derivative at t = 0 of t -> sum_i dy_i (x_i + t v_i) w_i is sum_i (dy_i w_i) v_i; and "
                "ms(dy w) = (sum_i dy_i^2 w_i^2) / n, so for a uniform multiplier c (the `scale` op) "
                "ms = c^2 ms(dy), and lo ms(dy) <= ms(dy w) <= hi ms(dy) for lo <= w_i^2 <= hi. "
-               "Deterministic. Same non-uniform caveat as `gain_forward`. Exponent g + sigma."),
+               "Deterministic. Reading exponent g + sigma requires `multiplier scale bounds` just as in "
+               "`gain_forward`: lo must be positive and both bounds uniform at the declared multiplier scale. "
+               "The engine leaves this premise stated; the multiplier's own RMS does not establish it."),
     terms=((("g", F(1)), ("sigma", F(1))),),
     lean_identity="""
 ∀ (n : ℕ) (lo hi : ℝ) (dy w x v : Fin n → ℝ),

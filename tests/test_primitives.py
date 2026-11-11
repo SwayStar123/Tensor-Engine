@@ -110,6 +110,31 @@ def test_a_derivation_reports_its_primitives_stated_assumptions():
     assert (STATED_DESIDERATA["non_lazy"] in bound.stated) is moved
     assert STATED_DESIDERATA["non_lazy"] not in derive_for(M.mlp(2), ADAM, Assumptions(desiderata=())).stated
 
+
+@pytest.mark.parametrize("kind", ["gain", "scale", "table", "buffer", "add"])
+def test_multiplier_bounds_reach_derivations_using_gain_readings(kind):
+    from tensor_engine import ADAM, Graph, derive_for
+    from tensor_engine.assumptions import LOADED_TABLE_ENTRIES, MULTIPLIER_SCALE_BOUNDS
+
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    x = graph.linear(graph.input("x", width, encoding="dense"), width, "W")
+    if kind == "gain":
+        y = graph.gain(x, "y", (width,))
+    elif kind == "add":
+        y = graph.add(x, x, "y")
+    else:
+        y = graph.scale(x, Mono(), "y")
+        if kind == "table":
+            y.producer.attrs["table_value"] = [1, 0]
+        elif kind == "buffer":
+            y.producer.attrs["buffer"] = "fixed_table"
+    graph.loss(graph.linear(y, graph.dim("out"), "head"))
+    stated = derive_for(graph, ADAM).stated
+    assert (MULTIPLIER_SCALE_BOUNDS in stated) is (kind != "add")
+    assert (LOADED_TABLE_ENTRIES in stated) is (kind == "buffer")
+
+
 def test_tensor_program_assumptions_follow_the_linear_readings_that_use_them():
     from tensor_engine import ADAM, Graph, derive_for
     from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE

@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 
 from .. import rulelang
+from ..assumptions import MULTIPLIER_SCALE_BOUNDS
 from ..errors import LimitRefusal
 from ..exponents import Mono
 from ..graph import Graph, Tensor
@@ -53,7 +54,9 @@ class Scale(Primitive):
     def capture_law(self, op, laws, scales):
         return laws[0]
 
-    stated = loaded_table_stated
+    def stated(self, op, assumptions=None):
+        return loaded_table_stated(self, op, assumptions) + (MULTIPLIER_SCALE_BOUNDS,)
+
     entry_tail = loaded_table_tail
 
     # ----- theory: a fixed (or free) multiplier --------------------------------------------------------------------

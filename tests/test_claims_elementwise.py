@@ -882,6 +882,60 @@ def test_gelu_claims_numerically():
         assert constants.act_rms("gelu", math.sqrt(v)) ** 2 <= v
 
 
+@pytest.mark.parametrize("n", [2, 16])
+def test_disjoint_recorded_scale_masks_keep_multiplier_bounds_stated(n):
+    """Constant-RMS multipliers can erase a nonzero Gaussian vector and its input gradient exactly."""
+    from types import SimpleNamespace
+
+    from tensor_engine import claim_readers, derive
+    from tensor_engine.assumptions import MULTIPLIER_SCALE_BOUNDS
+    from tensor_engine.claims.core import claims_used
+    from tensor_engine.primitives import of
+    from tools import formalization_map as fm
+
+    graph = Graph()
+    width = graph.dim("width", base_size=n, width=1)
+    source = graph.input("x", width, encoding="dense")
+    first = graph.scale(source, Mono(), "first")
+    second = graph.scale(first, Mono(), "second")
+    masks = ([1, 0] * (n // 2), [0, 1] * (n // 2))
+    for tensor, mask in zip((first, second), masks):
+        tensor.producer.attrs["table_value"] = mask
+        assert torch.tensor(mask, dtype=torch.float64).square().mean().item() == 0.5
+    graph.loss(second)
+
+    gen = torch.Generator().manual_seed(210)
+    x = torch.randn(4, 1, n, generator=gen, dtype=torch.float64, requires_grad=True)
+    ctx = SimpleNamespace(factor=lambda op: 1.0)
+    intermediate = of(first.producer).run(first.producer, [x], None, ctx)
+    output = of(second.producer).run(second.producer, [intermediate], None, ctx)
+    assert intermediate.square().mean().item() > 0
+    assert output.count_nonzero().item() == 0
+    (gradient,) = torch.autograd.grad(output.sum(), x)
+    assert gradient.count_nonzero().item() == 0
+
+    with claims_used() as used:
+        forward = rules.forward(second.producer, [Mono()], None, _Ctx())
+        backward = rules.backward(second.producer, [Mono()], Mono(), None, Mono(), INIT)
+    assert all(claim in used for claim in (GAIN_FORWARD, GAIN_BACKWARD))
+    assert forward == backward == [Mono()]  # an exponent reading, conditional on bounds that these masks violate
+    assert MULTIPLIER_SCALE_BOUNDS in derive(graph).stated
+    for tensor in (first, second):
+        assert MULTIPLIER_SCALE_BOUNDS in of(tensor.producer).stated(tensor.producer, INIT)
+    for claim in (GAIN_FORWARD, GAIN_BACKWARD):
+        assert MULTIPLIER_SCALE_BOUNDS.name in fm.conditions(claim)
+        assert fm.claim_category(claim, "Elementwise", claim_readers.readers()[claim.name]) == fm.CONDITIONAL
+
+    # Nonzero constant-magnitude multipliers preserve the mean square, including when their signs vary.
+    for tensor, mask in zip((first, second), ([1, -1] * (n // 2), [-1, 1] * (n // 2))):
+        tensor.producer.attrs["table_value"] = mask
+    kept = of(first.producer).run(first.producer, [x], None, ctx)
+    kept = of(second.producer).run(second.producer, [kept], None, ctx)
+    assert torch.equal(kept.square(), x.square())
+    (gradient,) = torch.autograd.grad(kept.sum(), x)
+    assert torch.equal(gradient.square(), torch.ones_like(x))
+
+
 def test_product_change_moments_is_stated_by_every_product():
     from tensor_engine import derive
     from tensor_engine.assumptions import PRODUCT_CHANGE_MOMENTS

@@ -139,17 +139,17 @@ def test_a_function_reads_a_claim_only_when_it_computes_from_it():
     before its reading, a helper of the same name the module does not import, a listing, its name, a conditional
     expression or a return only formatted into a message, a guard that only warns or raises on both branches, a
     ``self.x =`` or ``d[k] =`` binding (not ``self`` nor ``k``), a name a nested scope rebinds. Read through a lambda,
-    a field, a read-only literal container, and a return value whose function is also called unresolved (``h.gain()``)
+    a read-only literal container, and a return value whose function is also called unresolved (``h.gain()``)
     or held as a value (a table); a literal unpacked by position (the discarded slot is not read). Not even
-    mentioned: the module's own binding of the name. Mutable slot stores establish no container lifetime."""
+    mentioned: the module's own binding of the name. Mutable field and slot stores establish no lifetime."""
     read, named = function_readings({"m": ast.parse(_SOURCE), "n": ast.parse(_OTHER)})
     assert set(read["LINEAR_INIT_FORWARD"]) == {"m." + f for f in (
         "exponent", "restricted", "aliased", "looped", "through_helper", "through_import", "returned", "decided",
-        "lambda_read", "Holder.held_read", "unpacked_kept", "projected_kept", "dictionary_kept")}
+        "lambda_read", "unpacked_kept", "projected_kept", "dictionary_kept")}
     assert set(named["LINEAR_INIT_FORWARD"]) == {"m." + f for f in (
         "guarded", "asserted", "bound_guard", "in_message", "in_message_local", "raised", "rebound", "unresolved",
         "listed", "printed", "if_message", "k_text", "warned", "both_raise", "Holder.set", "keyed", "nested_scope",
-        "keyed_read", "keyed_literal_read", "unpacked_away", "projected_away", "dictionary_away")}
+        "keyed_read", "keyed_literal_read", "unpacked_away", "projected_away", "dictionary_away", "Holder.held_read")}
     assert set(read["ROPE_ROTATION"]) == {"m.aliased", "m.rebound", "m.H.gain", "m.tabled"}
     assert named["ROPE_ROTATION"] == ["m.listed"]
     assert "RMS_NORM_OUTPUT" not in read and "RMS_NORM_OUTPUT" not in named
@@ -250,6 +250,42 @@ def kept():
 ''')
     read, _ = function_readings({"m": tree})
     assert "m.kept" in read["LINEAR_INIT_FORWARD"]
+
+
+@pytest.mark.parametrize("setup,mutation,result", [
+    ('self.k = LINEAR_INIT_FORWARD.coef(0, "x")', 'self.k = 0', 'self.k'),
+    ('self.k = LINEAR_INIT_FORWARD', 'self.k = other', 'self.k.coef(0, "x")'),
+    ('self.k = LINEAR_INIT_FORWARD.coef(0, "x")', 'del self.k\n        self.k = 0', 'self.k'),
+    ('self.k = LINEAR_INIT_FORWARD.coef(0, "x")', 'self.k *= 0', 'self.k'),
+    ('self.k = LINEAR_INIT_FORWARD.coef(0, "x")', 'if flag:\n            self.k = 0', 'self.k'),
+    ('self.k = LINEAR_INIT_FORWARD.coef(0, "x")', 'alias = self\n        alias.k = 0', 'self.k'),
+    ('self.k = LINEAR_INIT_FORWARD.coef(0, "x")', 'mutate(self)', 'self.k'),
+    ('self.k = LINEAR_INIT_FORWARD.coef(0, "x")', '', 'other.k'),
+    ('self.k = LINEAR_INIT_FORWARD.coef(0, "x")', '', 'self.k'),
+])
+def test_mutable_attributes_do_not_establish_computation_credit(setup, mutation, result):
+    """Even an unoverwritten store needs a receiver/alias proof; only explicit mentions are established."""
+    tree = ast.parse(f'''
+class Holder:
+    def discarded(self, other, flag):
+        {setup}
+        {mutation}
+        return {result}
+
+    def unrelated(self): return self.k
+
+def mutate(obj): obj.k = 0
+
+class Other:
+    def unrelated(self): return self.k
+
+def local():
+    k = LINEAR_INIT_FORWARD.coef(0, "x")
+    return k
+''')
+    read, named = function_readings({"m": tree})
+    assert set(read["LINEAR_INIT_FORWARD"]) == {"m.local"}
+    assert set(named["LINEAR_INIT_FORWARD"]) == {"m.Holder.discarded"}
 
 
 _SEMANTICS = """
