@@ -1,7 +1,8 @@
 """Exchange certificates: an exchange midpoint (`solve._order_choices`) trains exactly as every order's maximal point.
 
 Each order's point must differ from the midpoint by an exact loss rescaling resting on nothing and moving no stream,
-with covariant steps and every rule the midpoint's moved by that law (`rescaling.moved_rule`): then it is a gauge.
+with every other rule the midpoint's and each moved parameter's executed step moving its weight with that law: then
+it is a gauge.
 """
 from __future__ import annotations
 
@@ -10,13 +11,15 @@ from dataclasses import dataclass
 from .assumptions import Stated
 from .calculus import update_descriptors
 from .errors import DerivationError
-from .exponents import ONE, Mono
-from .grades import Expression
+from .exponents import ONE, Envelope, Mono
 from .parameterization import parameterize, refusal
-from .rescaling import moved_rule
 from .solve import Derivation, Exchange, derive_uncertified, exchange_orders, rescalings
 
 COEFFICIENTS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
+SCALES = (0.5, 2.0, 3.0)        # the weight moves `_covariant` executes
+GRADIENT_SCALES = tuple(10.0 ** k for k in range(-6, 6, 2))     # each step's gradient size (entries 1e-3 to 1e3 of it)
+BASE = {"lr": 1e-2, "eps": 1e-3, "weight_decay": 0.1, "betas": (0.9, 0.99)}     # the base constants it renders
+TOLERANCE = 1e-9        # float64 roundoff of a few steps, relative
 
 
 @dataclass(frozen=True)
@@ -82,15 +85,12 @@ def _departure(d: Derivation, rules: dict, laws, other: Derivation, optimizer, e
     if moved.keys() != rules.keys():
         return "it rules other parameters"
     for name, rule in rules.items():
-        if name not in shift:
-            expected = {f: getattr(rule, f) for f in COEFFICIENTS}
-        elif _covariant(optimizer, d.params[name]) and all(isinstance(getattr(rule, f), Mono | None)
-                                                           for f in COEFFICIENTS):
-            expected = moved_rule(rule, shift[name], optimizer, d.params[name])
-        else:
-            return f"{name}'s step is not covariant with its weight"
-        if any(getattr(moved[name], f) != expected[f] for f in COEFFICIENTS):
+        # the forward reads every multiplier; the executed step (`_covariant`) checks a moved parameter's other rules
+        kept = ("multiplier",) if name in shift else COEFFICIENTS
+        if any(getattr(moved[name], f) != getattr(rule, f) for f in kept):
             return f"{name}'s rule is not the midpoint's moved by its rescaling"
+        if name in shift and not _covariant(d.graph, rules, moved, name, shift[name], optimizer):
+            return f"{name}'s step is not covariant with its weight"
     return None
 
 
@@ -113,23 +113,64 @@ def _moved_scales(d: Derivation, other: Derivation) -> dict[str, Mono] | None:
     return shift
 
 
-def _covariant(optimizer, r) -> bool:
-    """Whether the parameter's step moves exactly with a rescaling of its weight as `rescaling.moved_rule` reads it:
-    no manifold, clip or gradient-coupled L2; its step and damped quantities each of one grade (`grades`), whose
-    gradient exponents are its `Optimizer.noise_powers` and weight exponents its weight-relative flag (step) and 0."""
-    param, geometry = r.param, r.geometry
-    transform = optimizer.transform_for(param, geometry)
-    if optimizer.manifold_for(param, geometry) is not None or transform.clip_premise is not None \
-            or optimizer.gradient_coupled_l2_for(param, geometry):
-        return False
-    output, damping = optimizer.records_for(param, geometry)
-    degree, damped = optimizer.noise_powers(param, geometry)
-    if not _graded(output, degree, 1 if transform.weight_relative else 0):
-        return False
-    if damping is None or damped is None:
-        return damping is None and damped is None
-    return all(_graded(quantity, damped, 0) for quantity in damping)
+def _covariant(graph, rules: dict, moved: dict, name: str, m: Mono, optimizer) -> bool:
+    """Whether ``name``'s executed step (`torch_bridge.param_groups` run by `EngineOptimizer`: its transform with every
+    wrapper and its state, its manifold and weight decay) under ``moved``'s rules, from its init moved by m on the
+    gradients moved by m^-1, moves the weight by m at every step it takes under ``rules``: at sizes where m is each of
+    `SCALES`, on gradients whose sizes span `GRADIENT_SCALES` (past every constant a step holds, e.g. a clip
+    threshold)."""
+    axes = {a for rule in (rules[name], moved[name]) for f in COEFFICIENTS
+            if isinstance(v := getattr(rule, f), Mono | Envelope) for a in v.axes}
+    for ratios in _sizes(m, axes):
+        s = m.value(ratios)
+        base = _trajectory(graph, rules, name, optimizer, ratios, 1.0)
+        scaled = _trajectory(graph, moved, name, optimizer, ratios, s)
+        if base is None or scaled is None:
+            return False
+        pairs = [(base[0], scaled[0])] + [(b1 - b0, s1 - s0) for b0, b1, s0, s1 in
+                                          zip(base, base[1:], scaled, scaled[1:])]
+        if any(not (s * b - c).norm() <= TOLERANCE * (s * b).norm() for b, c in pairs):
+            return False
+    return True
 
 
-def _graded(expression: Expression, gradient, weight) -> bool:
-    return expression.homogeneous and expression.grade.gradient == gradient and expression.grade.weight == weight
+def _sizes(m: Mono, axes: set) -> list[dict[str, float]]:
+    """Ratios of ``axes`` and m's (each at 2 unless set) where m is each of `SCALES`: along m's own exponents and,
+    for an m of several axes, along each axis alone."""
+    exponents = {a: float(m.get(a)) for a in m.axes}
+    rays = [exponents] + ([{a: e} for a, e in exponents.items()] if len(exponents) > 1 else [])
+    sizes = []
+    for ray in rays:
+        norm = sum(e * e for e in ray.values())
+        sizes += [{**dict.fromkeys(axes | set(exponents), 2.0), **{a: s ** (e / norm) for a, e in ray.items()}}
+                  for s in SCALES]
+    return sizes
+
+
+def _trajectory(graph, rules: dict, name: str, optimizer, ratios: dict, scale: float):
+    """``name``'s weight, and after each step its group takes, both rendered from ``rules`` at ``ratios`` and `BASE`
+    (float64), on random gradients of each of the `GRADIENT_SCALES` sizes over ``scale``; None where the rules render
+    no group."""
+    import torch    # (only a certificate executes steps: deriving imports no torch)
+    from .torch_bridge import param_groups
+    from .torch_optim import EngineOptimizer
+    rule = rules[name]
+    generator = torch.Generator().manual_seed(0)
+    shape = [3 + i for i in range(len(graph.params[name].shape))]
+    init = 0.0 if rule.init_std is None else rule.init_std.value(ratios)
+    weight = torch.nn.Parameter(torch.randn(shape, generator=generator, dtype=torch.float64) * init)
+    try:
+        groups = param_groups({name: weight}, rules, ratios, BASE["lr"], BASE["eps"], base_betas=BASE["betas"],
+                              optimizer=optimizer, graph=graph, base_weight_decay=BASE["weight_decay"])
+    except (ValueError, NotImplementedError):
+        return None
+    path = [weight.detach().clone()]
+    if groups:
+        step = EngineOptimizer(groups)
+        for size in GRADIENT_SCALES:
+            magnitudes = 10.0 ** (6 * torch.rand(shape, generator=generator, dtype=torch.float64) - 3)
+            signs = torch.randint(0, 2, shape, generator=generator).to(torch.float64) * 2 - 1
+            weight.grad = size * signs * magnitudes / scale
+            step.step()
+            path.append(weight.detach().clone())
+    return path
