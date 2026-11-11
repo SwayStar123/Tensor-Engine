@@ -949,22 +949,14 @@ def backward_reads(graph: Graph, assumptions, scales: dict) -> dict[Op, dict[int
     return out
 
 
-def _held(graph: Graph, assumptions, reads: dict) -> dict:
-    """``reads`` as read at the derivation's gradient scale: at training scale each regime's trained reading
-    (`Stated.trained`), at init each regime a use's backward certificate discharges (`chronology`) replaced by the
-    premise the discharge rests on."""
-    from . import chronology, primitives
+def _held(assumptions, reads: dict) -> dict:
+    """At training scale use each regime's trained reading (`Stated.trained`); at init retain the stated readings.
+    Per-vector chronology certificates cannot discharge stored parameter gradients' sums."""
     from .assumptions import GradientScale
     if assumptions.gradient_scale == GradientScale.TRAINING:
         return {op: {i: tuple(dict.fromkeys(r.trained or r for r in regimes)) for i, regimes in found.items()}
                 for op, found in reads.items()}
-    facts = chronology.analyse(graph, {op.output.name: frozenset(found) for op, found in reads.items()})
-    out = {}
-    for op, found in reads.items():
-        held = {s: premise for s, (holds, premise) in primitives.of(op).backward_certificates(op).items()
-                if holds(facts, op)}
-        out[op] = {i: tuple(dict.fromkeys(held.get(r, r) for r in regimes)) for i, regimes in found.items()}
-    return out
+    return reads
 
 
 def backward_regimes(graph: Graph, assumptions, scales: dict) -> dict[str, tuple[Stated, ...]]:
@@ -974,7 +966,7 @@ def backward_regimes(graph: Graph, assumptions, scales: dict) -> dict[str, tuple
     stream)."""
     from .roles import blocks
     flows = {op: [(op.inputs[i].name, regimes) for i, regimes in found.items()]
-             for op, found in _held(graph, assumptions, backward_reads(graph, assumptions, scales)).items()}
+             for op, found in _held(assumptions, backward_reads(graph, assumptions, scales)).items()}
     repeated = blocks(graph).values()
     live, todo = set(), [t.name for t in graph.loss_inputs]
     while todo:                         # back from the loss along the flow; a block's output feeds its stream

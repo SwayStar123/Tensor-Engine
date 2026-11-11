@@ -1,7 +1,7 @@
-"""The per-use chronology guard (`chronology`, P51 Theorem 1A, claims.TRANSPOSE_EVENT_PROGRAM): which sources it
-certifies, hypothesis by hypothesis, and at which uses the init reading of `random backward independence` is
-discharged (read per vector, no sum after it). Stored parameter gradients sum over batch/positions even within one
-use, so they retain the reading. Each certified graph has a twin outside one hypothesis. Executed checks run the
+"""The standalone chronology guard (`chronology`, P51 Theorem 1A, claims.TRANSPOSE_EVENT_PROGRAM): which sources it
+certifies, hypothesis by hypothesis, and which uses are read per vector, with no sum after them. Stored parameter
+gradients sum batch/positions even within one use, so they retain random backward independence. Each certified graph
+has a twin outside one hypothesis. Executed checks run the
 shipped ops (float64 `torch_ops`, `GraphModel`, torch autograd): a certified program's backward ratio in the limit band
 and the theorem's, and programs outside the guard
 whose ratio leaves them (the tied embedding / unembedding control is `test_backward_chronology`'s), each statistic
@@ -17,7 +17,7 @@ from typing import NamedTuple
 import numpy as np
 import pytest
 import torch
-from scipy.stats import norm, t
+from scipy.stats import chi2, norm, t
 
 from tensor_engine import Assumptions, Graph, Mono, chronology, derive_for, provenance, torch_ops
 from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
@@ -55,7 +55,7 @@ def _certified(graph: Graph) -> dict[str, bool]:
 
 
 def _discharged(graph: Graph) -> set[str]:
-    """The uses (by output) at whose backward the guard discharges the init reading."""
+    """Standalone per-vector reads (by output); none discharges a stored gradient's assumptions."""
     d = derive_for(graph, SGD, INIT)
     chron = _chronology(graph)
     return {op.output.name for op in d.graph.ops if op.param is not None and of(op).matrix_use(op) is not None
@@ -177,9 +177,9 @@ def test_a_cycle_through_two_shared_matrices_is_caught():
     assert _carriers(_crossed(cycle=True)) == {"A", "B"}
 
 
-def _block(depth: Mono, tied: bool, transposed: bool = False) -> Graph:
+def _block(depth: Mono, tied: bool, transposed: bool = False, zero_readout: bool = True) -> Graph:
     """tok -> embed -> a residual stream of ``depth`` blocks writing tanh(W h) (``transposed``: then W^T of it) ->
-    zero-init readout. ``tied``: one W at every layer (a recurrence)."""
+    readout (zero-init by default). ``tied``: one W at every layer (a recurrence)."""
     g = Graph()
     vocab, n = g.dim("vocab"), g.dim("n", width=1)
     h = g.stream(g.linear(g.input("tok", vocab), n, "embed"), "stream", depth=depth)
@@ -187,7 +187,7 @@ def _block(depth: Mono, tied: bool, transposed: bool = False) -> Graph:
     if transposed:
         branch = g.linear(branch, n, "Wt", shared="W", parameter_transpose=True)
     h = g.residual(h, branch, "res")
-    g.loss(g.linear(h, vocab, "R", zero_init=True))
+    g.loss(g.linear(h, vocab, "R", zero_init=zero_readout))
     if tied:
         g.tie_depth("W")
     return g
@@ -206,6 +206,20 @@ def test_depth_tied_weights_count_their_layers_and_order_across_them():
     assert _certified(_block(full, tied=False))["W"] is False
     assert "W" not in _certified(_block(own, tied=False))
     assert "W" not in _certified(_block(half, tied=True, transposed=True))
+
+
+@pytest.mark.parametrize("depth", [Mono(), HALF])
+def test_a_finite_width_band_refuses_unresolved_untied_layer_copies(depth):
+    """Even a fixed depth exponent does not specify an exact number of independent layer draws."""
+    chron = _chronology(_block(depth, tied=False, zero_readout=False))
+    assert chron.flipped["W"] is False
+    assert "W" in chron.summed  # a live stored gradient, not a vacuous forward-only source
+    assert chron.multiplicities["W"] is None
+    with pytest.raises(chronology.UnknownSourceMultiplicity, match="W: exact Gaussian source multiplicity"):
+        chron.band(rho=1, vectors=1, delta=DELTA, d=4096)
+    tied = _chronology(_block(depth, tied=True, zero_readout=False))
+    assert tied.multiplicities["W"] == 1
+    assert tied.band(rho=1, vectors=1024, delta=DELTA, d=2 ** 20) is not None
 
 
 # ----- (a) source identity, counted access and the init law ----------------------------------------------------------
@@ -387,6 +401,72 @@ def test_a_grouped_use_broadcast_or_batched_on_copies(rate):
     assert _carriers(_experts(False, rate)) == {"E"}
     assert _discharged(_experts(True, rate)) == set()
     assert _carriers(_experts(True, rate)) == {"E"}
+
+
+def _independent_members(members: int | None, growing: bool = False) -> Graph:
+    """Dense, distinct inputs per member; a trainable per-feature gain makes each W_g^T g_g live."""
+    g = Graph()
+    group = g.dim("members", base_size=members, width=int(growing))
+    n = g.dim("n", base_size=4096, width=1)
+    x = g.gain(g.input("data", (group, n), encoding="dense"), "gain", (group, n))
+    g.loss(g.grouped(x, group, n, "W"))
+    return g
+
+
+@pytest.mark.parametrize("members", [1, 4])
+def test_a_finite_width_band_counts_every_independent_grouped_member(members):
+    from tensor_engine.claims import TRANSPOSE_EVENT_PROGRAM
+
+    chron = _chronology(_independent_members(members))
+    assert chron.flipped == {"W": False}
+    assert chron.multiplicities == {"W": members}
+    assert chron.band(rho=1, vectors=1, delta=DELTA, d=4096) == TRANSPOSE_EVENT_PROGRAM.evaluate(
+        rho=1, counts=(1,), sources=members, delta=DELTA, d=4096)
+    # A broadcast use instead reads the members stacked as one Gaussian matrix.
+    stacked = _chronology(_experts(batched=False, rate=0))
+    assert stacked.multiplicities["W"] == 1
+
+
+def test_a_finite_width_band_unions_members_across_sources_but_not_shared_uses():
+    from tensor_engine.claims import TRANSPOSE_EVENT_PROGRAM
+
+    g = _independent_members(3)
+    use = g.ops[-1]
+    g.loss(g.grouped(use.inputs[0], g.dims["members"], g.dims["n"], "again", param_name="W"))
+    group = g.dim("other_members", base_size=5)
+    x = g.gain(g.input("other_data", (group, g.dims["n"]), encoding="dense"),
+               "other_gain", (group, g.dims["n"]))
+    g.loss(g.grouped(x, group, g.dims["n"], "V"))
+    chron = _chronology(g)
+    assert chron.multiplicities == {"W": 3, "V": 5}
+    assert chron.uses == {"W": 2, "V": 1}
+    assert chron.band(rho=1, vectors=1, delta=DELTA, d=4096) == TRANSPOSE_EVENT_PROGRAM.evaluate(
+        rho=1, counts=(2, 1), sources=8, delta=DELTA, d=4096)
+
+
+@pytest.mark.parametrize("members, growing", [(None, False), (4, True)])
+def test_a_finite_width_band_refuses_symbolic_grouped_member_counts(members, growing):
+    chron = _chronology(_independent_members(members, growing))
+    assert chron.flipped == {"W": False}
+    assert chron.multiplicities == {"W": None}
+    with pytest.raises(chronology.UnknownSourceMultiplicity, match="W: exact Gaussian source multiplicity"):
+        chron.band(rho=1, vectors=1, delta=DELTA, d=4096)
+
+
+def test_many_independent_members_cannot_share_a_single_source_probability_budget():
+    """Quadratic loss with W_g entries N(0, 1/n): each backward ratio is chi^2_(2n-1)/n.
+    The review's G = ceil(1/p) violates the old endpoint with probability >= 1 - exp(-1). No matrices allocated."""
+    from tensor_engine.claims import TRANSPOSE_EVENT_PROGRAM
+
+    n = 4096
+    old_band = TRANSPOSE_EVENT_PROGRAM.evaluate(rho=1, counts=(1,), sources=1, delta=DELTA, d=n)
+    p = chi2.sf(n * old_band[1], 2 * n - 1)
+    members = math.ceil(1 / p)
+    assert -math.expm1(members * math.log1p(-p)) > DELTA
+    chron = _chronology(_independent_members(members))
+    band = chron.band(rho=1, vectors=1, delta=DELTA, d=n)
+    assert band == TRANSPOSE_EVENT_PROGRAM.evaluate(rho=1, counts=(1,), sources=members, delta=DELTA, d=n)
+    assert band is None or band[1] > old_band[1]
 
 
 @pytest.mark.parametrize("base, grouped", [(1, False), (3, False), (3, True)])
@@ -1018,15 +1098,17 @@ GUARDED = {"mlp": M.mlp, "transformer": M.transformer, "tied": _tied, "reuse": _
 
 
 @pytest.mark.parametrize("make", GUARDED.values(), ids=GUARDED.keys())
-def test_a_discharge_requires_a_certificate_and_states_its_bridge(make, monkeypatch):
-    """Stored sums currently keep RBI; simulate a future certificate to check that a discharge states its premise
-    on exactly the same parameters. This tests the premise plumbing without claiming that certificate exists."""
+def test_stored_gradient_readings_do_not_use_per_vector_chronology(make, monkeypatch):
+    """Per-vector certificates have no sum lemma and cannot change a parameter's reported readings."""
     held = _carriers(make())
     assert held
+
+    def no_sum_certificate(*args, **kwargs):
+        pytest.fail("parameter assumptions must not consult per-vector chronology")
+
+    monkeypatch.setattr(chronology, "analyse", no_sum_certificate)
+    assert _carriers(make()) == held
     assert _carriers(make(), stated=TRANSPOSE_PROGRAM_BRIDGE) == set()
-    monkeypatch.setattr(chronology, "ordered", lambda facts, op: True)
-    assert _carriers(make()) == set()
-    assert _carriers(make(), stated=TRANSPOSE_PROGRAM_BRIDGE) == held
 
 
 @pytest.mark.parametrize("gain", ["scalar", "per_feature", "one_of_two_axes", "both_axes"])

@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-12 — Stored gradient sums retain RBI; finite-width bands count independent sources
+
+PR #208 review: every live trainable parameter seeds a batch/position sum, so per-vector chronology certificates
+remove no reported parameter assumptions. Removed the inactive replacement plumbing. The standalone band now
+counts fixed grouped members and refuses symbolic member counts or untied layer copies with
+`UnknownSourceMultiplicity`; scaling exponents do not determine an execution's layer count. The GenX bridge remains
+an explicit premise. Regressions: `test_many_independent_members_cannot_share_a_single_source_probability_budget`,
+`test_a_finite_width_band_refuses_unresolved_untied_layer_copies`, and
+`test_stored_gradient_readings_do_not_use_per_vector_chronology`.
+
 ## 2026-11-11 — Three readings were unstated: copy sums, fixed-fan-out readouts, Gaussian gradient laws
 
 Task 123's break-it passes. Three readings rested on no Stated (RBI stated upstream had hidden them): a sum over
@@ -19,9 +29,9 @@ certified source first, every transposed vector has (1-eps) rho Q <= R <= (1+rho
 once u/d <= eps^2/(64(1+rho)) (P51: 1024). Five break-it passes found the band controls each vector's norm only:
 sums of transposed vectors (copies by expand or mix, conv folds, two uses of one source meeting at a fan-in, a
 repeated gather) add the Z-dot parts (along W's input) coherently or cancel them (ratios ~ copies, ~ 1/n), and a
-scalar gain's gradient <h, W^T g> reads the Z-dot direction (n, not n^1/2). So the guard discharges only where
-W^T g reaches every reading through a single chain of per-vector ops; residual networks keep the statement until
-the sum bound (P51 4.5 / 1B) is in Lean.
+scalar gain's gradient <h, W^T g> reads the Z-dot direction (n, not n^1/2). These are per-vector certificates only:
+every stored parameter gradient also sums batch/positions, so all retain the statement until the sum bound
+(P51 4.5 / 1B) is in Lean (PR #208 correction, 2026-11-12).
 
 ## 2026-11-10 — The Lean ordered sandwich reaches no engine graph: the loss end is outside the moment-free class
 

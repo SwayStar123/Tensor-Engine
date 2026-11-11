@@ -93,8 +93,10 @@ class Grouped(Linear):
         """A broadcast use applies the members stacked, one (G out x in) matrix; a batched one each member to its own
         input, one source per member."""
         use = super().matrix_use(op)
-        if use is None or op.attrs["batched"]:
+        if use is None:
             return use
+        if op.attrs["batched"]:
+            return replace(use, members=op.param.group_dims)
         return replace(use, rows=use.rows + op.param.group)
 
     # ----- theory: the linear map's per member; a broadcast use's backward sums over the members --------------------

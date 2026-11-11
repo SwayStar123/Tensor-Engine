@@ -443,11 +443,6 @@ class Primitive:
         """The readings of `stated` a fact of `measurable` discharges at this use: reading -> query(facts, op)."""
         return {}
 
-    def backward_certificates(self, op: Op) -> dict:
-        """The regimes its backward rules read (`claims.core.regimes_read`) that a fact of `chronology` discharges at
-        this use at init gradients: regime -> (query(chronology, op), the premise stated in its place)."""
-        return {}
-
     def matrix_use(self, op: Op):
         """The matrix-vector product its forward makes of its parameter (`chronology.MatrixUse`; its backward to input
         0 is the transposed one), None where it reads the parameter otherwise: an uncounted access."""

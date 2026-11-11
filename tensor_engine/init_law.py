@@ -107,8 +107,9 @@ def stated(law: InitLaw | str, graph) -> tuple[Stated, ...]:
             "law, so every limit read through them, the whole forward pass when they are the input map, holds for "
             "the Gaussian init only" if vectors else "")
     return (Stated("uniform init law" if law == InitLaw.UNIFORM else "orthogonal init law",
-                   f"{cover}{tail}; the init reading of `random backward independence` that `chronology` "
-                   "discharges (P51 Theorem 1A: Gaussian conditioning) holds for Gaussian entries only; no derived "
+                   f"{cover}{tail}; the standalone per-vector `chronology` certificate "
+                   "(P51 Theorem 1A: Gaussian conditioning) holds for Gaussian entries only; "
+                   "`random backward independence` remains stated on stored gradients; no derived "
                    "exponent depends on the law"),)
 
 

@@ -1,8 +1,9 @@
 # Done
-- **P51 Theorem 1A in Lean, random backward independence per use (task 123, 2026-11-11).**
-  `transpose_sandwich_program` (Lemmas 2-3, union bound) on the executed GenX program; where W^T g is summed with
-  nothing on the way up (5 break-it narrowings), `chronology.ordered` replaces RBI's init reading by the narrower
-  `transpose program bridge`; trained reading split out; three unstated readings now stated.
+- **P51 Theorem 1A in Lean, standalone per-vector certificate (task 123, corrected PR #208).**
+  `transpose_sandwich_program` bounds individual transposed vectors on GenX programs. Stored parameter gradients
+  sum batch/positions and retain RBI; no assumption removal is claimed. The finite-width API counts independent
+  members and refuses unknown multiplicities, including untied layer copies. Trained reading split out;
+  copy sums, fixed-fan-out backward products and Gaussian gradient laws now stated.
 - **Smaller Lean modules (task 116, 2026-11-10).** Solver certificates: one module per solve, per gauge check and per
   search; eight hand-written proof files split along their sections. Statements and `#print axioms` unchanged;
   worst one-edit re-check 55.7 s -> 17.7 s (mean 6.4 s over 164 modules).

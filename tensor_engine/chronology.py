@@ -6,21 +6,21 @@ reverse-pass transposes, oriented by whichever kind comes first. Certified: sour
 (b) every forward-type use precedes every transposed-type one in the forward, loss and reverse pass (a repeated block's
 output feeds its stream), and (d) on every scaling axis, of which there is one at least, rho = rows / cols does not grow
 and each use's vector count (max(uses x sequence, P_eff), x a depth-tied source's layers) grows slower than cols.
-The theorem bounds each transposed vector W^T g, not sums of them; its reading is discharged only at a use read per
-vector: no fold of overlapping windows, and no sum with another vector on the way up (`_summed`), where the bridge
-from the executed pass to a GenX program is stated in its place (`assumptions.TRANSPOSE_PROGRAM_BRIDGE`). Sums at a
-stored parameter's gradient also refuse discharge, including positions/batch within one use: scaling counts do not
-certify a singleton, and independently certified terms do not certify their sum. Init only
-(`assumptions.TRAINED_RANDOM_BACKWARD_INDEPENDENCE`).
+The theorem bounds each transposed vector W^T g, not sums of them. `ordered` identifies uses read per vector, with
+no window fold or later sum (`_summed`). Every stored parameter gradient sums batch/positions, so the derivation
+retains random backward independence even at init. These standalone certificates do not discharge its assumptions.
+The finite-width band requires exact source multiplicities and the explicit GenX bridge premise
+(`assumptions.TRANSPOSE_PROGRAM_BRIDGE`); symbolic member counts and untied repeated blocks refuse it.
 """
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from math import prod
 
 from .claims import TRANSPOSE_EVENT_PROGRAM
 from .exponents import ONE, Mono, Scale
-from .graph import Graph, Op, parameter_axes
+from .graph import Dim, Graph, Op, parameter_axes
 
 
 @dataclass(frozen=True)
@@ -30,21 +30,34 @@ class MatrixUse:
     cols: Mono
     count: Scale        # vectors per position (its hard use count `Graph._parameter_uses`)
     positions: Scale    # its P_eff: vectors per step, at least
+    members: tuple[Dim, ...] = ()  # independent matrices per use (empty: one, possibly stacked, matrix)
+
+
+class UnknownSourceMultiplicity(ValueError):
+    """The finite-width union bound lacks an exact count of independent matrices."""
 
 
 @dataclass(frozen=True)
 class Chronology:
     flipped: Mapping[str, bool]     # certified source -> whether its forward-type uses apply it transposed
     uses: Mapping[str, int]         # certified source -> its most uses of one kind (forward- or transposed-type)
+    multiplicities: Mapping[str, int | None]  # matrices per certified source; None: no exact execution count
     summed: frozenset[str]          # tensors whose gradient a later sum reads (including stored parameter gradients)
 
     def band(self, rho: float, vectors: int, delta: float, d: int) -> tuple[float, float] | None:
-        """The theorem's band of R / (rho Q) over these certified sources, ``vectors`` per use, at fan ratio ``rho``,
-        fan-in ``d`` and failure probability ``delta`` (None: the theorem is silent there)."""
+        """The theorem's band relative to CLT size over these certified sources, at fan-in at least ``d`` and fan
+        ratio at most ``rho``, conditional on TRANSPOSE_PROGRAM_BRIDGE, with failure probability ``delta``. ``vectors``
+        bounds batch/positions and depth-tied copies per use. None: no sources or outside the theorem's range;
+        UnknownSourceMultiplicity: symbolic members or untied layer copies lack an exact execution count."""
         if not self.uses:
             return None
+        sources = 0
+        for name, count in self.multiplicities.items():
+            if count is None:
+                raise UnknownSourceMultiplicity(f"{name}: exact Gaussian source multiplicity is unknown")
+            sources += count
         counts = tuple(vectors * n for n in self.uses.values())
-        return TRANSPOSE_EVENT_PROGRAM.evaluate(rho=rho, counts=counts, sources=len(self.flipped), delta=delta, d=d)
+        return TRANSPOSE_EVENT_PROGRAM.evaluate(rho=rho, counts=counts, sources=sources, delta=delta, d=d)
 
 
 def ordered(chronology: Chronology, op: Op) -> bool:
@@ -61,6 +74,7 @@ class _Source:
     uses: tuple[tuple[tuple[str, str], bool, Scale], ...]    # (node, applies it transposed, vectors per pass)
     rows: Mono
     cols: Mono
+    multiplicity: int | None
 
 
 def analyse(graph: Graph, gradients: Mapping[str, frozenset[int]]) -> Chronology:
@@ -91,7 +105,8 @@ def analyse(graph: Graph, gradients: Mapping[str, frozenset[int]]) -> Chronology
     uses = {name: max(map(len, _split(sources[name], flip))) for name, flip in flipped.items()}
     nodes = {*edges, *(node for out in edges.values() for node in out)}
     live = {name for kind, name in nodes if kind == "g"}
-    return Chronology(flipped, uses, _summed(graph, gradients, repeated, live))
+    return Chronology(flipped, uses, {name: sources[name].multiplicity for name in flipped},
+                      _summed(graph, gradients, repeated, live))
 
 
 def _summed(graph: Graph, gradients: Mapping[str, frozenset[int]], repeated, live: set[str]) -> frozenset[str]:
@@ -242,14 +257,16 @@ def _sources(graph: Graph, backward: set[str]) -> dict[str, _Source]:
         found = [of(op).matrix_use(op) for op in ops]
         held = [depth.get(id(op), ((), ONE)) for op in ops]
         tied = name in graph.depth_tied
-        if (name not in draws or None in found or len({(u.rows, u.cols) for u in found}) != 1
+        if (name not in draws or None in found or len({(u.rows, u.cols, u.members) for u in found}) != 1
                 or not tied and len({streams for streams, _ in held}) != 1):
             continue
+        members = [dim.extent for dim in found[0].members]
+        multiplicity = None if None in members or not tied and held[0][0] else prod(members)
         uses = []
         for op, use, (_, size) in zip(ops, found, held):
             count = (use.count + graph.seq).max(use.positions) + (size if tied else ONE)
             uses.append((("f", op.output.name), use.transposed, count))
             if op.output.name in backward:
                 uses.append((("b", op.output.name), not use.transposed, count))
-        out[name] = _Source(tuple(uses), found[0].rows, found[0].cols)
+        out[name] = _Source(tuple(uses), found[0].rows, found[0].cols, multiplicity)
     return out

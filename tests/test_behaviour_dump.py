@@ -6,6 +6,7 @@ the golden with the change (and a docs/findings.md entry if it changes behaviour
     python tools/behaviour_dump.py derivation --update    # rules changed (rules.py, calculus.py, solve.py)
     python tools/behaviour_dump.py execution --update     # the torch side changed
 """
+import ast
 import difflib
 
 import pytest
@@ -26,6 +27,24 @@ def assert_behaviour_matches_golden(section):
 
 def test_derivation_behaviour_matches_golden():
     assert_behaviour_matches_golden("derivation")
+
+
+def test_derivation_golden_keeps_the_init_gradient_sum_reading():
+    """Guard against the pre-accumulation golden advertising a discharge the engine refuses."""
+    from tensor_engine import derive_for
+    from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, TRANSPOSE_PROGRAM_BRIDGE
+    from tests.derivation_grid import ASSUMPTIONS, GRAPHS, OPTIMIZERS
+
+    d = derive_for(GRAPHS["mlp2_relu"](), OPTIMIZERS["sgd"], ASSUMPTIONS["init_grads"])
+    assert RANDOM_BACKWARD_INDEPENDENCE in d.stated
+    assert TRANSPOSE_PROGRAM_BRIDGE not in d.stated
+    golden = behaviour_dump.golden_path("derivation").read_text(encoding="utf-8")
+    section = golden.split("=== mlp2_relu / sgd / init_grads\n", 1)[1].split("\n=== ", 1)[0]
+    recorded = ast.literal_eval(next(line.removeprefix("  stated=") for line in section.splitlines()
+                                     if line.startswith("  stated=")))
+    assert RANDOM_BACKWARD_INDEPENDENCE.name in recorded
+    assert TRANSPOSE_PROGRAM_BRIDGE.name not in recorded
+    assert recorded == [s.name for s in d.stated]
 
 
 @pytest.mark.parametrize("plain", [False, True])

@@ -183,8 +183,8 @@ class Stated:
 
     ``proved``: claims proving it from weaker premises in the rule's setting. ``check``: the `validate` function that
     confirms or refutes it on the user's module. ``irreducible``: why it is a fact of the user's data or intent.
-    ``trained``: what the same reading is at training gradient scale (`GradientScale.TRAINING`), where this one is the
-    init reading a per-use certificate discharges (`provenance.backward_regimes`); not part of its identity."""
+    ``trained``: what the same init reading becomes at training gradient scale (`GradientScale.TRAINING`,
+    `provenance.backward_regimes`); not part of its identity."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
@@ -394,9 +394,10 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "The backward product W0^T g of a random init matrix at init is read at its CLT size over fan-out "
     "(claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from g's dependence on W0 neither cancels the CLT term nor "
     "exceeds it by more than a constant; sums read through it, including a stored parameter gradient's batch and "
-    "position accumulation, are assumed not to cancel at leading order. Discharged only at a use read per vector "
-    "that `chronology.ordered` certifies (P51 Theorem 1A, "
-    "claims.TRANSPOSE_EVENT_PROGRAM: within [1 - eps, 1 + rho + eps] of the CLT size). Out of order a square W0 can "
+    "position accumulation, are assumed not to cancel at leading order. The standalone `chronology.ordered` "
+    "certificate concerns per-vector norms only (P51 Theorem 1A, claims.TRANSPOSE_EVENT_PROGRAM: within "
+    "[1 - eps, 1 + rho + eps] of the CLT size); stored gradients retain this reading until a sum lemma is proved. "
+    "Out of order a square W0 can "
     "cancel it or exceed 1 + rho (P51 6.1). At training gradient scale: `trained random backward independence`.",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
                    "transpose_sandwich", "transpose_sandwich_limit", "transpose_unordered", "transpose_event_program"),
@@ -405,7 +406,7 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
 
 TRANSPOSE_PROGRAM_BRIDGE = Stated(
     "transpose program bridge",
-    "Where `chronology.ordered` discharges `random backward independence`: the engine's init forward, loss and "
+    "Premise of the standalone `chronology.band`, which does not discharge stored gradients: the init forward, loss and "
     "reverse pass in a topological order is a GenX program (claims.TRANSPOSE_EVENT_PROGRAM; not in Lean): each "
     "certified source, as oriented, an iid centred Gaussian block up to its init scale, read only by its counted "
     "matrix-vector uses, one instruction per vector; every other value a measurable function of earlier outputs, the "
