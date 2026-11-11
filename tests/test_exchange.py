@@ -1,24 +1,35 @@
 """Exchange certificates (`exchange.certify`): where an exchange midpoint provably trains as every order's maximal
-point, its statement is dropped and the coefficients stay; where a step is not covariant, it stays stated. Executed:
-the exchanged points' engine rules trained through `GraphModel` and `EngineOptimizer` give one loss trajectory (float64
-roundoff) exactly where the certificate fires, and part where the step's one eps damps quantities of two grades."""
+point, its statement is dropped and the coefficients stay; where a step is not declared covariant
+(`calculus.Transform.homogeneity`), it stays stated. Executed (validation, not an input): each certified step's weight
+trajectory under the order points' rules is the midpoint's moved by the exchange, bit for bit at power-of-two shifts;
+the exchanged points' rules trained through `GraphModel` and `EngineOptimizer` give one loss trajectory where the
+certificate fires, and part where it is refused (a clip that binds, one eps damping quantities of two grades)."""
+import inspect
+import itertools
+import subprocess
+import sys
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 import torch
 
 from tensor_engine import Assumptions, Mono, derive_for, parameterize
-from tensor_engine import exchange, solve
+from tensor_engine import exchange, solve, torch_bridge
 from tensor_engine.assumptions import NORM_EPS_DOMINANCE
-from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Elementwise, Grafted, Identity, MemoryClass, Orthogonal
-from tensor_engine.exponents import ONE
+from tensor_engine.calculus import (ADAM, MUON, SGD, Chain, Elementwise, Grafted, Identity, Kronecker, MemoryClass,
+                                    Orthogonal)
+from tensor_engine.dual import Dual
+from tensor_engine.exponents import ONE, Envelope
+from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.graph import Graph
 from tensor_engine.relative import Relative
 from tensor_engine.rescaling import Rescalings
 from tensor_engine.solve import EXCHANGE_MIDPOINT
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.update_norms import NORMUON_STEP, Clipped, PostSecondMoment, UnitRMS
+from tensor_engine.newton_schulz import Orthogonaliser
+from tensor_engine.update_norms import NORMUON_STEP, Balanced, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS
 from tensor_engine.validate import _classes, _inputs, _mean_loss, _ratios
 from tests.derivation_grid import GRAPHS, OPTIMIZERS
 from tests.test_op_order import pair
@@ -27,6 +38,7 @@ GRID = ("deep_alpha_half", "deep_normalized_alpha_half")    # the grid's models 
 BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
 NORMUON = Chain(NORMUON_STEP)   # one eps added to ||M||_F (gradient grade 1) and to a row moment of O (grade 0)
 ROUNDOFF = 1e-13
+REFUSED = "U's step is not covariant with its weight by its declared homogeneity"
 
 
 def qk():
@@ -78,6 +90,111 @@ def losses(d, rules, optimizer, shape, steps=6, scale=1.0, degree=1):
 
 def gap(a, b) -> float:
     return max(abs(x - y) / abs(x) for x, y in zip(a, b))
+
+
+# Power-of-two shifts: multiplying by one commutes with every float64 rounding (no under- or overflow here), so where
+# every quantity of a covariant step moves by a power of two (s = 4: a Gram's 1/4 root by 16^(1/4) = 2) the moved run
+# is the base run times s bit for bit; at s = 2 that root moves by the rounded 2^(1/2), a few ulps over the steps.
+SHIFTS = {4.0: 0.0, 2.0: 8 * 2.0 ** -52}
+GRADIENT_SIZES = tuple(10.0 ** k for k in range(-4, 5, 2))
+CONSTANTS = {"lr": 1e-2, "eps": 1e-3, "weight_decay": 0.1, "betas": (0.9, 0.99)}
+
+
+def trajectory(graph, rules, name, optimizer, ratios, scale):
+    """``name``'s weight, and after each step its group takes alone, rendered from ``rules`` at ``ratios`` and
+    `CONSTANTS` in float64, on random gradients of each of the `GRADIENT_SIZES` over ``scale``."""
+    rule = rules[name]
+    generator = torch.Generator().manual_seed(0)
+    shape = [3 + i for i in range(len(graph.params[name].shape))]
+    init = 0.0 if rule.init_std is None else rule.init_std.value(ratios)
+    weight = torch.nn.Parameter(torch.randn(shape, generator=generator, dtype=torch.float64) * init)
+    step = EngineOptimizer(torch_bridge.param_groups(
+        {name: weight}, rules, ratios, CONSTANTS["lr"], CONSTANTS["eps"], base_betas=CONSTANTS["betas"],
+        optimizer=optimizer, graph=graph, base_weight_decay=CONSTANTS["weight_decay"]))
+    path = [weight.detach().clone()]
+    for size in GRADIENT_SIZES:
+        magnitudes = 10.0 ** (6 * torch.rand(shape, generator=generator, dtype=torch.float64) - 3)
+        signs = torch.randint(0, 2, shape, generator=generator).to(torch.float64) * 2 - 1
+        weight.grad = size * signs * magnitudes / scale
+        step.step()
+        path.append(weight.detach().clone())
+    return path
+
+
+def executed_gaps(graph, optimizer) -> dict[tuple[str, float], float]:
+    """For each parameter an order's point moves by m and each shift s of `SHIFTS` (m = s along each of m's axes alone,
+    the other axes at their base): the largest relative distance of its weight's trajectory under the point's rules, on
+    the gradients over s, from s times its trajectory under the midpoint's (0: bit for bit)."""
+    d, others = points(graph, optimizer)
+    rules = parameterize(d, optimizer)
+    gaps = {}
+    for other in others:
+        moved = parameterize(other, optimizer)
+        for name, m in exchange._moved_scales(d, other).items():
+            axes = {a for rule in (rules[name], moved[name]) for f in exchange.COEFFICIENTS
+                    if isinstance(v := getattr(rule, f), Mono | Envelope) for a in v.axes}
+            for axis, s in itertools.product(m.axes, SHIFTS):
+                ratios = {**dict.fromkeys(axes | set(m.axes), 1.0), axis: s ** (1 / float(m.get(axis)))}
+                assert m.value(ratios) == s
+                base = trajectory(d.graph, rules, name, optimizer, ratios, 1.0)
+                scaled = trajectory(d.graph, moved, name, optimizer, ratios, s)
+                distance = max(float((s * b - c).norm() / (s * b).norm().clamp_min(torch.finfo(b.dtype).tiny))
+                               for b, c in zip(base, scaled))
+                gaps[name, s] = max(distance, gaps.get((name, s), 0.0))
+    return gaps
+
+
+def assert_covariant_when_executed(graph, optimizer):
+    gaps = executed_gaps(graph, optimizer)
+    assert gaps and all(gap <= SHIFTS[s] for (_, s), gap in gaps.items()), gaps
+
+
+FIXED = MemoryClass.FIXED
+CERTIFIED = {   # graft, relative, unit-RMS and preconditioner compositions the symbolic check certifies
+    "graft_sgd_shampoo": Chain(Grafted(Identity(), Kronecker())),
+    "graft_shampoo_sgd": Chain(Grafted(Kronecker(), Identity())),
+    "graft_sgd_sign_muon": Chain(Grafted(Identity(), SignOrthogonal())),
+    "graft_polar_adam": Chain(Grafted(Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR), Elementwise())),
+    "graft_adam_lion": Chain(Grafted(Elementwise(), Elementwise(damped=False))),
+    "graft_adam_dual": Chain(Grafted(Elementwise(), Dual())),
+    "graft_balanced_adam": Chain(Grafted(Balanced(), Elementwise())),
+    "graft_relative_adam_muon": Chain(Grafted(Relative(Elementwise(), normalised=False), Orthogonal())),
+    "shampoo_every_7": Chain(Kronecker(every=7)),
+    "mars_shampoo": Chain(Corrected(Kronecker())),
+    "unit_rms_shampoo": Chain(UnitRMS(Kronecker(memory_class=FIXED), by="actual")),
+    "unit_rms_sign_muon": Chain(UnitRMS(SignOrthogonal())),
+    "trust_shampoo": Chain(Relative(Kronecker(memory_class=FIXED))),
+    "relative_shampoo_clamped": Chain(Relative(Kronecker(), normalised=False, floor=0.5, ceiling=1.5)),
+    "relative_adam": Chain(Relative(Elementwise(), normalised=False)),
+    "relative_muon": Chain(Relative(Orthogonal(), normalised=False)),
+    "post_moment_sign_muon": Chain(PostSecondMoment(SignOrthogonal())),
+    "dual_solve": Chain(Dual(solve=True)),
+    "ademamix_eps_on_squares": Chain(AdEMAMix(Elementwise(power=2))),
+}
+
+
+@pytest.mark.parametrize("graph, optimizer",
+                         [(GRAPHS[g], OPTIMIZERS[o]) for g in GRID for o in OPTIMIZERS]
+                         + [(qk, o) for o in (ADAM, SGD, MUON)] + [(lambda: pair("contract"), o) for o in CERTIFIED.values()],
+                         ids=[f"{g}-{o}" for g in GRID for o in OPTIMIZERS] + [f"qk-{o}" for o in ("adam", "sgd", "muon")]
+                         + [f"pair-{o}" for o in CERTIFIED])
+def test_a_certified_step_is_covariant_when_executed(graph, optimizer):
+    """Validation of the symbolic certificate: the moved parameters' executed steps, alone through `EngineOptimizer`
+    with their state, decay and every wrapper, move with their weights as the order points' rules say."""
+    assert derive_for(graph(), optimizer).exchange_certificates
+    assert_covariant_when_executed(graph(), optimizer)
+
+
+def test_the_derivation_imports_no_torch():
+    """The certificate is symbolic: with torch unimportable, deriving the contraction pair under Adam certifies its
+    exchange (it executed trajectories through torch before)."""
+    code = "\n".join(["import sys", "sys.modules['torch'] = None", "from tensor_engine import ADAM, derive_for",
+                      "from tensor_engine.graph import Graph", inspect.getsource(pair),
+                      "d = derive_for(pair('contract'), ADAM)",
+                      "print([c.params for c in d.exchange_certificates], 'torch' in sys.modules and sys.modules['torch'])"])
+    out = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1], capture_output=True,
+                         text=True, check=True)
+    assert out.stdout.split() == ["[('U',", "'W')]", "None"]
 
 
 @pytest.mark.parametrize("optimizer", OPTIMIZERS)
@@ -137,7 +254,7 @@ def test_a_step_whose_eps_damps_two_grades_keeps_the_statement_and_trains_apart(
     assert not d.exchange_certificates
     (why,) = d.uncertified_exchanges.values()
     assert list(d.uncertified_exchanges) == [("W_k", "W_q")]
-    assert why.endswith("'s step is not covariant with its weight by its declared grades")
+    assert why.endswith("'s step is not covariant with its weight by its declared homogeneity")
     assert [s.statement.split(":")[0] for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["W_k, W_q"]
     for ratio in (2, 3):
         shape = Shape(BASE, _ratios("width", ratio), {})
@@ -145,42 +262,36 @@ def test_a_step_whose_eps_damps_two_grades_keeps_the_statement_and_trains_apart(
         assert min(gap(mid, losses(other, parameterize(other, NORMUON), NORMUON, shape)) for other in others) > 1e-6
 
 
-def covariant(graph, optimizer) -> dict[str, bool]:
-    """Whether each parameter the first order's point moves steps covariantly, by `exchange._covariant`."""
-    d, (other, *_) = points(graph, optimizer)
-    rules, moved = parameterize(d, optimizer), parameterize(other, optimizer)
-    return {name: exchange._covariant(d.graph, rules, moved, name, m, optimizer)
-            for name, m in exchange._moved_scales(d, other).items()}
-
-
-def test_the_executed_check_rejects_a_clipped_step_and_accepts_adam():
-    """A clipped step's size stops following its gradient past the threshold; Adam's moves with its weight."""
-    assert covariant(pair("contract"), ADAM) == {"U": True, "W": True}
-    assert covariant(pair("contract"), Chain(Clipped(Identity(), d=1))) == {"U": False, "W": False}
+def test_the_executed_check_can_fire():
+    """The executed validation's sensitivity: a clipped step's size stops following its gradient past the threshold,
+    far above the shifts' tolerance; Adam's moves with its weight bit for bit."""
+    assert_covariant_when_executed(pair("contract"), ADAM)
+    gaps = executed_gaps(pair("contract"), Chain(Clipped(Identity(), d=1)))
+    assert {name for name, _ in gaps} == {"U", "W"} and min(gaps.values()) > 1e-2
 
 
 def test_clipping_inside_a_graft_keeps_the_statement_and_trains_apart():
-    """The graft's norm part clips: refused by its forwarded clip premise and by its execution alike; the statement
-    stays, and the exchanged points train apart."""
+    """The graft's norm part clips: not declared covariant, and not covariant when executed; the statement stays, and
+    the exchanged points train apart."""
     optimizer = Chain(Grafted(Clipped(Identity(), d=1), Elementwise()))
-    assert covariant(pair("contract"), optimizer) == {"U": False, "W": False}
+    assert min(executed_gaps(pair("contract"), optimizer).values()) > 1e-2
     d, others = points(pair("contract"), optimizer)
     assert not d.exchange_certificates
-    assert d.uncertified_exchanges == {("U", "W"): "U's step is not covariant with its weight by its declared grades"}
+    assert d.uncertified_exchanges == {("U", "W"): REFUSED}
     assert [s.statement.split(":")[0] for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["U, W"]
     shape = Shape({"in": 8, "k": 4, "d": 16}, _ratios("width", 2), {})
     mid = losses(d, parameterize(d, optimizer), optimizer, shape)
     assert min(gap(mid, losses(o, parameterize(o, optimizer), optimizer, shape)) for o in others) > 1e-6
 
 
-def test_a_clip_beyond_the_sampled_gradients_keeps_the_statement_by_its_grades():
-    """A clip at 1e30 never fires on the sampled gradients, so the executed check passes; the declared clip premise
-    still refuses (the step stops following its gradient past it): the statement stays with the symbolic reason."""
+def test_a_clip_beyond_the_sampled_gradients_keeps_the_statement_by_its_declaration():
+    """A clip at 1e30 never fires on the sampled gradients, so a sampled execution passes it; its declaration still
+    refuses (the step stops following its gradient past it): the statement stays."""
     optimizer = Chain(Clipped(Identity(), d=1e30))
-    assert covariant(pair("contract"), optimizer) == {"U": True, "W": True}
+    assert_covariant_when_executed(pair("contract"), optimizer)
     d = derive_for(pair("contract"), optimizer)
     assert not d.exchange_certificates
-    assert d.uncertified_exchanges == {("U", "W"): "U's step is not covariant with its weight by its declared grades"}
+    assert d.uncertified_exchanges == {("U", "W"): REFUSED}
     assert [s.statement.split(":")[0] for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["U, W"]
 
 
@@ -188,7 +299,6 @@ def far_clip():
     return Clipped(Identity(), d=1e8)
 
 
-FIXED = MemoryClass.FIXED
 POST_MOMENT_CLIP = PostSecondMoment(Clipped(Identity(memory_class=FIXED), d=1e8))   # V holds the clipped steps
 NESTED_CLIPS = {    # a clip at 1e8 under a wrapper: beyond the executed check's sampled gradients
     "graft_muon": Chain(Grafted(far_clip(), Orthogonal())),
@@ -202,12 +312,13 @@ NESTED_CLIPS = {    # a clip at 1e8 under a wrapper: beyond the executed check's
 
 
 @pytest.mark.parametrize("optimizer", NESTED_CLIPS.values(), ids=NESTED_CLIPS)
-def test_a_far_clip_nested_in_a_wrapper_keeps_the_statement_by_its_grades(optimizer):
-    """Regression: the symbolic check refuses a clip anywhere in the step's transform, which the executed check never
-    reaches (a graft's norm part; a post second moment, whose V averages the clipped steps)."""
+def test_a_far_clip_nested_in_a_wrapper_keeps_the_statement_by_its_declaration(optimizer):
+    """Regression: a clip anywhere in the step's transform is not covariant through any wrapper over it, where a sampled
+    execution never reaches it (a graft's norm part; a post second moment, whose V averages the clipped steps)."""
+    assert optimizer.transform.homogeneity is None
     d = derive_for(pair("contract"), optimizer)
     assert not d.exchange_certificates
-    assert d.uncertified_exchanges == {("U", "W"): "U's step is not covariant with its weight by its declared grades"}
+    assert d.uncertified_exchanges == {("U", "W"): REFUSED}
     assert [s.statement.split(":")[0] for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["U, W"]
 
 
@@ -238,13 +349,13 @@ def test_a_far_clip_under_a_post_second_moment_trains_apart_once_it_binds():
 
 
 def test_a_clip_two_levels_under_renormalising_wrappers_is_refused():
-    """The symbolic check walks the transform's whole tree: a clip under two wrappers that each divide the step's RMS
-    out (so neither forwards its clip premise) still refuses."""
+    """Not covariant propagates up: a clip under two wrappers that each divide the step's RMS out (so neither forwards
+    its clip premise) still refuses."""
     optimizer = Chain(UnitRMS(Relative(Clipped(Identity(memory_class=FIXED), d=1e8)), by="actual"))
     assert optimizer.transform.clip_premise is None and optimizer.transform.inner.clip_premise is None
     d = derive_for(pair("contract"), optimizer)
     assert not d.exchange_certificates
-    assert d.uncertified_exchanges == {("U", "W"): "U's step is not covariant with its weight by its declared grades"}
+    assert d.uncertified_exchanges == {("U", "W"): REFUSED}
 
 
 def test_a_rescaling_through_a_norm_rests_on_its_eps():

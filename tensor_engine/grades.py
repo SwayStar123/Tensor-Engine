@@ -6,7 +6,8 @@ c^(a + b) or c^w. Products add grades, quotients subtract, powers multiply (pro 
 three rules are the whole proof, by substitution and induction over steps). A transform records its step and the
 quantities its damping is added to as `Expression`s over its `State`s (`calculus.Transform.output`, ``damping``);
 `sde.schedule` reads them split by moment, tests/test_grades.py checks each against the executed step. Guards against
-division by zero at roundoff (``clamp_min(tiny)``) are not recorded.
+division by zero at roundoff (``clamp_min(tiny)``) are not recorded. A step's `Homogeneity` is read off its records where
+its transform declares the step exactly covariant (`calculus.Transform.covariant`).
 """
 from __future__ import annotations
 
@@ -205,6 +206,27 @@ class Polynomial(Expression):
 
     def __str__(self):
         return f"p^{self.steps}({self.seed})"
+
+
+@dataclass(frozen=True)
+class Homogeneity:
+    """An exactly covariant step's scaling: under g -> c g, every state carried along and its one eps -> c^``damped``
+    eps (W fixed), the step moves by c^``gradient``; under W -> c W (g and eps fixed), by c^``weight``."""
+    gradient: Fraction
+    weight: Fraction
+    damped: Fraction | None     # the gradient grade of every quantity its eps is added to (None: undamped)
+
+    @classmethod
+    def of(cls, output: Expression, damping: tuple[Expression, ...] | None) -> Homogeneity | None:
+        """Read off a step's records; None where the step has no one grade, or its damped quantities no one gradient
+        grade (one eps tracks one) or one moving with the weight (an eps fixed under W -> c W)."""
+        if not output.homogeneous or not all(q.homogeneous for q in damping or ()):
+            return None
+        grades = {q.grade for q in damping or ()}
+        if any(g.weight for g in grades) or len({g.gradient for g in grades}) > 1:
+            return None
+        damped = next(iter(grades)).gradient if grades else None
+        return cls(output.grade.gradient, output.grade.weight, damped)
 
 
 CONSTANT = Product(())    # grade 0: a constant

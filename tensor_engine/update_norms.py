@@ -38,7 +38,7 @@ from dataclasses import dataclass
 from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, Stated, Structure
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
-                       _checked_rank, _entails_attainment, _linear_map, _rank_cap, read_rank, scaled_l2)
+                       _checked_rank, _entails_attainment, _inner, _linear_map, _rank_cap, read_rank, scaled_l2)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .errors import DerivationError
 from .exponents import ONE, Mono, mono_max, mono_min
@@ -82,6 +82,7 @@ class UnitRMS(Wrapper):
     gamma: float = 0.2
     by: str = "shape"
     scalar_multiple = True
+    covariant = _inner("covariant")     # gamma over a shape constant or the step's own RMS
 
     @property
     def clip_premise(self):
@@ -217,6 +218,7 @@ class Clipped(Wrapper):
     own_assumptions = (UPDATE_CLIPPING,)
     clip_premise = UPDATE_CLIPPING
     scalar_multiple = True
+    covariant = False       # RMS(U) is compared with the fixed d
 
     def __post_init__(self):
         super().__post_init__()
@@ -301,6 +303,7 @@ class Balanced(Transform):
     side: str = "in"
     executable = True
     normalises_after_filter = True
+    covariant = True        # tau is relative to the mean row norm
     output = MOMENTUM / Norm(MOMENTUM, "row and column norms")     # alternating l2 normalisations (`balance`)
 
     def below_damping_degree(self):
@@ -577,6 +580,7 @@ class PostSecondMoment(Wrapper):
     flipped: bool = False           # stored (in, out) (`transposed`): it executes the transposed block
     inner_unit_rows: bool = False   # set by `resolved`: the inner's rows have fixed norms (`Transform.unit_rows`)
     normalises_after_filter = True
+    covariant = _inner("covariant")     # its eps is a damping of its records (`damping`)
     second_moment_normalised = True
     second_moment_bias_corrected = False    # uncorrected, as published
     centred_response = False

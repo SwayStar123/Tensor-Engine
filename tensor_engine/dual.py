@@ -59,6 +59,7 @@ class Dual(Transform):
     orthogonaliser: Orthogonaliser = Orthogonaliser.NEWTON_SCHULZ
     keeps_sign = True           # a scaled polar factor, unit-RMS rows or columns, or Sign(G): positive rescalings of G
     normalises_after_filter = True
+    covariant = True            # its max-norm rescale and solve compare grade-0 quantities only (`max_norm.step`)
 
     def __post_init__(self):
         if self.kind not in KINDS:
