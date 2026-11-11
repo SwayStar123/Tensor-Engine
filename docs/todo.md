@@ -177,11 +177,23 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   at T ≥ 2, ReLU batches, `ZdotMom`, universality, finite-width rates, VarDim moment feedback, statement length.
 - **P0.7.1–7.6 General gaps.** Propagation, blocks (MoE, GQA, rectangular Ż), reuse, depth (task 57: Adam at a
   practical η₀, today ≈ 2⁻⁵³¹³), uniqueness / certification (7.5), first-step constants.
-- **Audit leftovers (task 127; `cl-linus-audit`).** Sidedness outside the Lean verdict's predicates is declared by hand;
-  108 engine-read claims leave `bounds` undeclared and count as exact. The duration rule names the AdamSde / AdEMAMix
-  response claims but computes nothing from them. `min_width` re-implements four window claims instead of
-  evaluating them; the coefficient proofs' scaling left sides are hand-typed (#20); an every-`Ops.*`-has-an-arm test;
-  the structural items (#1, #5, #6, #9, #11–#13, #15–#19) are task 128 or the owner's.
+- **Audit leftovers (task 127; `cl-linus-audit` area files).** Left because each needs a design call or spans modules
+  that open PRs rewrite:
+  - Credit: 108 engine-read claims leave `bounds` undeclared (count as exact); sidedness outside the Lean verdict's
+    predicates is declared by hand; the duration rule names the AdamSde / AdEMAMix response claims but computes
+    nothing from them; `min_width` re-implements four window claims; scaling left sides are hand-typed (#20).
+  - Lean: a test that every `Ops.*` has a primcheck arm or a proof from ones that do; `linter.unusedVariables false` in 43
+    files; copy-paste proofs (`CoreC`, `Programs/General/X`); `lp.verify` vs `Solver.check` differential; a cache-free
+    build per train; Lean-in-Python claim strings; `BOUNDED_INPUT` prose in claims (needs a Lean regen).
+  - Tests: `KNOWN_DISAGREEMENTS` without pinned engine values (needs the engine side recorded per key); per-area
+    claims tests that restate claims; the xfail debt line; experiments' tests in their own tree; tests on solver
+    privates; monolith files; `test_xarch_smoke`'s CIFAR skip.
+  - Engine: `decay_radius="init"` and dropped manifolds fall back silently (`calculus.py:219`, `:3060`: state or
+    raise); `MEAN_FIELD_RATCHET` / `MEAN_FIELD_SUM` are never reported; `STREAM_OPS` is test-only; duplicated `cap`
+    / `structure` properties; `solve.py`'s 50-line docstring (solve.py is being split, task 128).
+  - Experiments: PROTOCOL deliverable (a)'s drift slope; `p06_jupiter` verdict labels need registered criteria;
+    `coord.py` on validate's privates; ten lr-optimum fitters; six unreferenced scripts and `tools/coverage_lines.py`.
+  - Structural top-20 items #1, #4–#6, #9, #11–#13, #15–#19: task 128 or the owner's.
 - **P0.8.1–8.4 Engine–formalization gap.** Coverage, one source (43 of 43 kinds generated; Python-only parts left),
   statement review per round, map follow-ups.
 - **P40 / P41 open parts (task 114b).** Measure-theoretic: fixed-P entry-share convergence, Gaussian ReLU F(0), the
