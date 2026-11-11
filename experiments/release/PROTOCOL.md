@@ -157,6 +157,64 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
   (octaves, per-seed shift 1σ): r = 0.25 / 0.5 / 1 → 0.075 / 0.17 / 0.32 at s = 3; 0.042 / 0.12–0.16 / 0.31 at
   s = 16. Extra seeds at best ± 1 buy little once r ≳ 0.5, because the fit mixes in seed-1-only points. At s = 3,
   the Δ resolvable at 5 % / 80 % is 2.8·√2·SE ≈ 1.2 r octaves.
+- **Gate 1a.1, slopes, lack of fit and seed count** (`coord.py`, `seeds.py`; history: change logs 2026-11-03 to
+  2026-11-10).
+  - **Rule** (the registered row's full text). `coord.py`, widths per model (`coord.WIDTHS`): Llama 128 / 256 / 512
+    / 1024 / 2048 / 4096 (4096: change log 2026-11-09), DeepSeek 128 / 256 / 512 / 1024 / 2048 (2048: change log
+    2026-11-06, mix law), each model's seed count derived by the power rule below from a pilot at its widths, in the
+    same job (`slurm/coord_chain.sh`: pilot, `seeds.py`, gate; the count is recorded in `coord/<arch>.count.json`; a
+    CPU number is never used), at init and after 10 steps at lr 2⁻⁸ (engine base) / 2⁻¹⁰ (SP, μP), both models,
+    every arm. The per-width-doubling log₂ slope of the RMS of every residual stream (over its blocks) and every
+    loss input (the logits), at init and of its change since init, lies within 0.15 plus its Student-t margin (the
+    slope the mean of per-seed slopes; change log 2026-11-06, slope margin; a margin above 0.15 is underpowered and
+    fails) of the exponent the engine derives for that arm and quantity (Engine: its derivation; SP, μP:
+    `solve.evaluate` of the arm's init and lr width exponents); a quantity without a derived exponent fails (change
+    log 2026-11-03). A quantity whose slope a crossover along width moves (`Derivation.crossover_reach`: a claim's
+    dropped finite-width term set by a fixed count; the derivation's sweep re-run on the ray with that claim's value
+    probed down and up, so a crossover reaches only the rows it moves, in the direction it moves them) is compared
+    one-sided: measured ≤ e + 0.15 plus its one-sided margin where every reaching crossover lowers it, measured ≥ e
+    − 0.15 minus its one-sided margin where every one raises it (the claim read with a negative coefficient, e.g.
+    P_eff in a sign update's 1/P_eff). Beyond that side, their joint law RMS^q = a·n^{qe} + Σᵢ bᵢ·n^{q(e−gᵢ)} (q =
+    p/κ and gᵢ = κ·(leading − dropped exponent), p the claim's power, κ the row exponent's derived coefficient on
+    the claim's value; e.g. RMS² = a + b·n₀/n; q < 0 where they raise it) is fitted per seed over the widths (least
+    squares relative to the leading power r^{qe} per width; cross terms of crossovers acting multiplicatively are
+    omitted, an approximation whose bias on a is unsigned). A row a crossover reaches as a tie or through a gain-1
+    cycle is a path mix, fitted as RMS² in u = (n₀/n)^{p·(leading − dropped)} to the highest order the widths
+    identify (fourth at Llama's 6 widths, third at DeepSeek's 5), undetermined below second (`coord.law_drops`,
+    `crossover.PATH_MIX`; change log 2026-11-06, mix law and remainder). The law's test and the count: below. A row
+    reached by a crossover of a claim that is not an identity, by one moving it both ways or whose coefficient is
+    not derived (the small probes' sides move it by different amounts, or the raised sweep diverges without periodic
+    growth), by crossovers lowering and raising it, or by laws of different powers is undetermined and fails (change
+    log 2026-11-04, crossover direction). coord.py labels a run not on a GPU `CPU check` and records its device;
+    collect fails a coord result that is not the gate on a GPU at its model's registered widths. A row of SP,
+    outside the theory's domain, undetermined because it rests on a rule requirement violated along width
+    (`Derivation.unsound`), is reported, not gated; every other undetermined row fails, on every arm (change log
+    2026-11-04); the others are two-sided (change log 2026-11-03, crossovers). The engine arm also passes
+    `validate.module_conformance` on both models (widths 128 / 256 / 512, depth 2 / 4 / 8 blocks, experts 4 / 8 /
+    16, every other stack at 2 blocks; a measurement error fails; change log 2026-10-30) under `validate.gate` at
+    allowance 0.4 (fails outside 0.4 plus k·se, or underpowered), with a seed count from the same pilot
+    (`seeds.conformance_count`; change log 2026-11-06, conformance).
+  - **Test.** A row's law must hold: its lack-of-fit test rejects only on a certified bound against the p-dimensional
+    Hotelling quantile (`experiments.quantiles`), level ≤ α at any cross-width covariance. An unmixed row: Hotelling's
+    T² of the seeds' residuals off the law (normaliser the law's leading power r^{qe}) against 0, bounded below on an
+    enclosed exact annihilator of the law's columns. A mixed row: gpt-6-pro's P37 two-cone statistic T± against the
+    exact cone K of `crossover.PATH_MIX`'s family (`coord.mix_atoms`), along certified polar directions (the count's
+    recorded ones first, re-certified at the gate). Its a must be significantly positive (one-sided t, seeds − 1 df).
+    Every test of a model run is at 0.05 / 2 over its slope checks, low-side fits and module-conformance checks
+    (Bonferroni): 0.05 bounds wrongful rejections; a missed one is bounded by the power. A fit is refused only on
+    certified degeneracy (too few widths or seeds, an exactly singular covariance), never on a numerical rank threshold.
+  - **Count.** Per model, the smallest n at which every low-side t-test, every lack-of-fit test against the row's true
+    mean × n^−0.3 per width (its covariance scaled alike), every slope margin (within 0.15) and every conformance check
+    has power ≥ 0.95, each test's required count computed at the least favourable end of its own confidence interval
+    over the confidence pilot (noncentral t / F inversions; Gaussian seeds). Coverage: the count the truth needs is the
+    binding test's, fixed by the truth; the derived count falls short only if that test's interval misses (γ), a mix's
+    own interval misses (its functional is chosen from the pilot; γ each of M), or the binding conformance check's does
+    (γ): γ = 0.05 / (1 + M + 1) bounds that by 0.05. It is a bound on the maximum count, not a joint region over every
+    test. A mix confidently inside an inner wedge of K sets no decay power; a region straddling K gives no count.
+  - **Pilots.** The selector (`coord.py --selector`, seeds 10⁶ on) registers `coord.PILOT_SIZES` (`seeds.pilot_size`,
+    planned for a correct engine: every region resolved with probability ≥ 0.95, then the least pilot + count); the
+    confidence pilot (`coord.py --pilot`, seeds 2·10⁶ on; module_conformance at p_max + 3) gives the count; the gate
+    runs 1..n (`coord.py --count`, refusing overlapping seed ranges and a count from other widths, steps or a CPU).
 - **Gate 2.1, size and power** (`verdicts.optimum_drift`, decided by `collect._arm21`; this bullet is the method's
   one explanation, change log 2026-11-07 "drift test" says why it replaced the residual-SE test).
   - **Estimand.** Per width k, m*_k is the argmin over the grid's span of the local interpolant through the expected
@@ -460,7 +518,7 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 
 | gate | criterion | reference | on failure |
 |---|---|---|---|
-| 1a.1 coordinates | `coord.py`, widths per model (`coord.WIDTHS`): Llama 128 / 256 / 512 / 1024 / 2048 / 4096 (4096: change log 2026-11-09), DeepSeek 128 / 256 / 512 / 1024 / 2048 (2048: change log 2026-11-06, mix law), each model's seed count derived by the power rule below from a pilot at its widths, in the same job (`slurm/coord_chain.sh`: pilot, `seeds.py`, gate; the count is recorded in `coord/<arch>.count.json`; a CPU number is never used), at init and after 10 steps at lr 2⁻⁸ (engine base) / 2⁻¹⁰ (SP, μP), both models, every arm. The per-width-doubling log₂ slope of the RMS of every residual stream (over its blocks) and every loss input (the logits), at init and of its change since init, lies within 0.15 plus its Student-t margin (the slope the mean of per-seed slopes; change log 2026-11-06, slope margin; a margin above 0.15 is underpowered and fails) of the exponent the engine derives for that arm and quantity (Engine: its derivation; SP, μP: `solve.evaluate` of the arm's init and lr width exponents); a quantity without a derived exponent fails (change log 2026-11-03). A quantity whose slope a crossover along width moves (`Derivation.crossover_reach`: a claim's dropped finite-width term set by a fixed count; the derivation's sweep re-run on the ray with that claim's value probed down and up, so a crossover reaches only the rows it moves, in the direction it moves them) is compared one-sided: measured ≤ e + 0.15 plus its one-sided margin where every reaching crossover lowers it, measured ≥ e − 0.15 minus its one-sided margin where every one raises it (the claim read with a negative coefficient, e.g. P_eff in a sign update's 1/P_eff). Beyond that side, their joint law RMS^q = a·n^{qe} + Σᵢ bᵢ·n^{q(e−gᵢ)} (q = p/κ and gᵢ = κ·(leading − dropped exponent), p the claim's power, κ the row exponent's derived coefficient on the claim's value; e.g. RMS² = a + b·n₀/n; q < 0 where they raise it) is fitted per seed over the widths (least squares relative to the leading power r^{qe} per width; cross terms of crossovers acting multiplicatively are omitted, an approximation whose bias on a is unsigned). A row a crossover reaches as a tie or through a gain-1 cycle is a path mix, fitted as RMS² in u = (n₀/n)^{p·(leading − dropped)} to the highest order the widths identify (fourth at Llama's 6 widths, third at DeepSeek's 5), undetermined below second (`coord.law_drops`, `crossover.PATH_MIX`; change log 2026-11-06, mix law and remainder). The law must hold: its lack-of-fit test (`coord.lack_of_fit`) rejects only on a certified bound against the p-dimensional Hotelling quantile (`experiments.quantiles`), level ≤ α at any cross-width covariance: an unmixed row by Hotelling's T² of the seeds' residuals off the law (normaliser the law's leading power r^{qe}) against 0, bounded below on an enclosed exact annihilator of the law's columns; a mixed row by gpt-6-pro's P37 two-cone statistic T± against the exact cone K of `crossover.PATH_MIX`'s family (`coord.mix_atoms`), along certified polar directions (the count's recorded ones first, re-certified at the gate). Its a must be significantly positive (one-sided t, seeds − 1 df). Every test of a model run is at 0.05 / 2 over the run's slope checks, low-side fits and module-conformance checks (Bonferroni): 0.05 bounds wrongful rejections; a missed one is bounded by the power, 0.95 per test. Too few widths, seeds or variation leave the law undetermined. **Seed count (power rule):** per model, the smallest n at which every low-side t-test, every lack-of-fit test against the row's true mean × n^−0.3 per width (its covariance scaled alike), every slope margin (within 0.15) and every conformance check has power ≥ 0.95, each at the least favourable point of an exact joint 95 % confidence region over the confidence pilot (`seeds.bounded`: noncentral t / F inversions, Gaussian seeds); a region straddling K gives no count; a mix whose decayed mean is certified inside K (an inner approximation) sets no decay power. Pilots: the selector (`coord.py --selector`, seeds 10⁶ on) registers the confidence pilot's size `coord.PILOT_SIZES` (`seeds.pilot_size`, planned for a correct engine: every region resolved with probability ≥ 0.95, then the least pilot + count): Llama 46, DeepSeek 55920; the confidence pilot (`coord.py --pilot`, seeds 2·10⁶ on; module_conformance at p_max + 3) gives the count (`seeds.py`); the gate runs 1..n (`coord.py --count`, refusing overlapping seed ranges and a count from other widths or steps or not from a GPU). History: change logs 2026-11-04 to 2026-11-10. A row reached by a crossover of a claim that is not an identity, by one moving it both ways or whose coefficient is not derived (the small probes' sides move it by different amounts, or the raised sweep diverges without periodic growth), by crossovers lowering and raising it, or by laws of different powers is undetermined and fails (change log 2026-11-04, crossover direction). coord.py labels a run not on a GPU `CPU check` and records its device; collect fails a coord result that is not the gate on a GPU at its model's registered widths. A row of SP, outside the theory's domain, undetermined because it rests on a rule requirement violated along width (`Derivation.unsound`), is reported, not gated; every other undetermined row fails, on every arm (change log 2026-11-04); the others are two-sided (change log 2026-11-03, crossovers). The engine arm also passes `validate.module_conformance` on both models (widths 128 / 256 / 512, depth 2 / 4 / 8 blocks, experts 4 / 8 / 16, every other stack at 2 blocks; a measurement error fails; change log 2026-10-30) under `validate.gate` at allowance 0.4 (fails outside 0.4 plus k·se, or underpowered), with a seed count from the same pilot (`seeds.conformance_count`; change log 2026-11-06, conformance). | the engine's derived exponents per arm | engine failure: stop and report it as an engine finding. μP / SP failure: fix the baseline code. |
+| 1a.1 coordinates | Every residual stream and loss input of both models, every arm, at init and after 10 steps, over each model's registered widths (`coord.WIDTHS`: Llama 128–4096, DeepSeek 128–2048): its width slope matches the engine's derived exponent (one-sided where crossovers move it, beyond that side its law fitted and tested), and the engine arm passes `validate.module_conformance`. Rule, test and count: "Gate 1a.1, slopes, lack of fit and seed count" (Noise floor and power). Registered pilots `coord.PILOT_SIZES`: Llama 46, DeepSeek 55920; expected counts 66 and 6758 | the engine's derived exponents per arm | engine failure: stop and report it as an engine finding. μP / SP failure: fix the baseline code. |
 | 1a.2 tiny landscape | both models, widths 128 / 256 / 512, depth 2 (Llama 4), 7 lrs, all arms, 2000 steps × B 64 on FineWeb-Edu; `analyze.py` produces every plot and gate table | — (a dry run of the analysis; the numbers are not a claim) | fix the pipeline |
 | 1a.3 GPU resume | on one GPU, deterministic mode: STOP after step 30 and resume gives bit-identical records to the uninterrupted 60-step run (both models); in non-deterministic bf16 mode, the per-step losses agree within 1e-3 relative | the uninterrupted run | fix checkpoint / RNG / data position |
 

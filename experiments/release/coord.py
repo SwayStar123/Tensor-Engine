@@ -526,7 +526,9 @@ def low_side(e, power, drops, ratios, seeds, mix=None, recorded=None):
     `lack_of_fit_basis` at v, p columns) for an exact law, diag(1/v) [e_W, Q] for a mix (``mix``, `mix_atoms`, with
     lead = power e added; p = 1 only, as `law_drops` reads a one-gap mix: other orders are refused), or the count's
     ``recorded`` map with its chosen polar ``functionals`` (`seeds.record`). Unidentifiable (a reason, not a fit)
-    without more widths than terms, with no more seeds than Z's dimension, or seeds that do not vary. A term the law
+    without more widths than terms, with no more seeds than Z's dimension, seeds all alike (or a with no spread at
+    all), or, for an exact law, a covariance `exact_hotelling` cannot certify nonsingular: no float rank test, which
+    would refuse well-posed rows the count powers. A term the law
     omits biases a with its own sign (not derived). The exponents are recorded exactly (fraction strings: e, power and
     drops read as exact, a float as its binary value), so `exact_hotelling`'s X is the law's own."""
     exact = [Fraction(power) * Fraction(e), *(Fraction(power) * (Fraction(e) - Fraction(drop)) for drop in drops)]
@@ -563,8 +565,10 @@ def low_side(e, power, drops, ratios, seeds, mix=None, recorded=None):
                                               "coordinates singular"}
     z = ys @ mapping
     cov = np.atleast_2d(np.cov(z, rowvar=False, ddof=1))
-    if np.linalg.eigvalsh(cov)[0] <= dims * np.finfo(float).eps * np.trace(cov):
-        return {"law": law, "unidentifiable": f"{law}: the seeds' lack-of-fit coordinates do not vary"}
+    if mix is None and exact_hotelling({"samples": ys.tolist(), "exponents": [str(x) for x in exact],
+                                        "ratios": list(ratios)}) is None:
+        return {"law": law, "unidentifiable": f"{law}: the seeds' lack-of-fit covariance is not certified nonsingular "
+                                              "(`exact_hotelling`)"}
     fitted = terms @ np.linalg.lstsq(terms, mean / normaliser, rcond=None)[0]     # the law at the seed means
     unit = terms / np.linalg.norm(terms, axis=0)
     return {"law": law, "power": float(power), "exponents": [str(x) for x in exact], "ratios": list(ratios),
@@ -679,17 +683,16 @@ def lack_of_fit(fit, level):
     two functionals (``functionals``: c = M w, fixed before the gate's seeds) that `recorded_polar` certifies, both
     sides' n `directional` statistics ("certified lower bound, the count's functionals": each at most its side's part
     of T±; the rejection the count's power rests on, `seeds.directional_power`). Else
-    the numerical cone's T± (an upper bound) within the threshold passes ("numerical"); else each side's
-    `certified_distance` (from −e₀, polar to K as it stands, else from its numerical direction) ("certified lower
-    bound", their smaller); a numerical rejection not certified passes."""
+    the numerical cone's T± (an upper bound) within the threshold passes ("numerical"), where its float covariance is
+    well conditioned (else the screen is skipped); else each side's `certified_distance` (from −e₀, polar to K as it
+    stands, else from its numerical direction) ("certified lower bound", their smaller); no certified rejection
+    passes."""
     n = fit["df"] + 1
     threshold = lack_of_fit_threshold(level, fit["p"], n)
     if "mix" not in fit:
         exact = exact_hotelling(fit)
         if exact is None:
-            return {"D2": float(n * cone_distance(fit["centre"], fit["cov"], None)[0]), "D2_threshold": threshold,
-                    "D2_rejects": False, "D2_reading": "Hotelling's T², no certified rejection (`exact_hotelling`: "
-                    "its covariance's enclosure is singular)"}
+            raise ValueError("an exact law's lack-of-fit covariance is not certified nonsingular: `low_side` refuses it")
         return {"D2": float(exact), "D2_threshold": threshold, "D2_reading": "Hotelling's T², exact",
                 "D2_rejects": exact > certified_threshold(level, fit["p"], n)}
     target = certified_threshold(level, fit["p"], n)
@@ -699,21 +702,25 @@ def lack_of_fit(fit, level):
         if min(recorded) > target:
             return {"D2": float(min(recorded)), "D2_threshold": threshold,
                     "D2_reading": "certified lower bound, the count's functionals", "D2_rejects": True}
-    generators = cone_generators(fit, fit["map"])
-    sides = [cone_distance(sign * np.asarray(fit["centre"]), fit["cov"], generators) for sign in (1, -1)]
-    numerical = n * min(float(d2) for d2, _ in sides)
-    if numerical <= threshold:
-        return {"D2": numerical, "D2_threshold": threshold, "D2_reading": "numerical", "D2_rejects": False}
+    cov = np.asarray(fit["cov"], dtype=float)
+    numerical, ws = math.nan, [None, None]
+    if np.linalg.eigvalsh(cov)[0] > len(cov) * np.finfo(float).eps * np.trace(cov):    # the float screen is trusted
+        generators = cone_generators(fit, fit["map"])
+        sides = [cone_distance(sign * np.asarray(fit["centre"]), cov, generators) for sign in (1, -1)]
+        numerical, ws = n * min(float(d2) for d2, _ in sides), [w for _, w in sides]
+        if numerical <= threshold:
+            return {"D2": numerical, "D2_threshold": threshold, "D2_reading": "numerical", "D2_rejects": False}
     bounds = []
-    for sign, (_, w) in zip((1, -1), sides):
-        for direction in (-np.eye(len(w))[0], w):        # −e₀ first: it needs no support search
+    for sign, w in zip((1, -1), ws):
+        for direction in (-np.eye(len(cov))[0], *([] if w is None else [w])):     # −e₀ first: no support search
             bound = n * certified_distance(fit, samples, direction, sign, float(target) / n)
             if bound > target:
                 bounds.append(bound)
                 break
         else:
-            return {"D2": numerical, "D2_threshold": threshold, "D2_reading": "numerical, its rejection not certified",
-                    "D2_rejects": False}
+            return {"D2": numerical, "D2_threshold": threshold, "D2_rejects": False,
+                    "D2_reading": "numerical, its rejection not certified" if ws[0] is not None
+                    else "no certified rejection (an ill-conditioned covariance skips the float screen)"}
     return {"D2": float(min(bounds)), "D2_threshold": threshold, "D2_reading": "certified lower bound",
             "D2_rejects": True}
 

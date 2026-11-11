@@ -1306,3 +1306,68 @@ def test_pilot_size_refuses_a_run_that_is_not_a_selector(tmp_path, monkeypatch):
         with pytest.raises(SystemExit) as exit_info:
             seed_options.main()
         assert exit_info.value.code == 2
+
+
+def test_a_near_singular_but_well_posed_row_is_decided_at_the_count():
+    """Codex's case through fit → count → gate: an exact law a + b / r at Llama's ratios (p = 4) whose lack-of-fit
+    noise has covariance s² diag(100 ε, 1, 1, 1) in the residual coordinates (through the map's right inverse; the
+    law's own terms carry a's spread). A 400-seed pilot powers it at the fewest seeds, 5. There the residual scatter
+    is near singular in floats half the time, which a float rank test refused (the row undetermined); `coord.low_side`
+    refuses only what `coord.exact_hotelling` cannot certify, so every one of 300 gates at the count is decided, and
+    the correct row passes at least at POWER less three binomial standard errors."""
+    r = np.asarray(WIDE_RATIOS)
+    law = 1 + 2 / r
+    design = coord.low_side(0.0, 2, [0.5], list(WIDE_RATIOS), np.sqrt(law * (1 + 0.01 * np.random.default_rng(
+        0).standard_normal((20, 6)))))
+    mapping = np.asarray(design["map"])
+    right = mapping @ np.linalg.inv(mapping.T @ mapping)       # Mᵀ right = I
+    terms = np.stack([r ** 0, 1 / r], axis=1)                  # Mᵀ terms = 0
+    scale = np.sqrt([100 * np.finfo(float).eps, 1, 1, 1]) * 1e-3
+
+    def draw(rng, n):
+        residual = (rng.standard_normal((n, 4)) * scale) @ right.T
+        return np.sqrt(law + residual + 0.01 * rng.standard_normal((n, 2)) @ terms.T)
+
+    def row(rms):
+        return {"arm": "engine", "quantity": "forward", "tensor": "x", "undetermined": None, "reported": False,
+                "direction": None, "measured": 0.0, "predicted": 0.0, "slope": None,
+                "low_side": [coord.low_side(0.0, 2, [0.5], list(WIDE_RATIOS), rms)]}
+
+    rng = np.random.default_rng(3)
+    level = coord.test_level(1)
+    pilot = coord.judge([row(draw(rng, 400))], 0)
+    count = seeds.seed_count(pilot, level)[0]["n"]
+    assert count == 5
+    gates, passed = 300, 0
+    for _ in range(gates):
+        (fit,) = row(draw(rng, count))["low_side"]
+        assert "unidentifiable" not in fit, fit["unidentifiable"]
+        passed += coord.fit_passes(fit, level)
+    assert passed / gates >= coord.POWER - 3 * math.sqrt(coord.POWER * (1 - coord.POWER) / gates)
+
+
+def test_the_operating_points_predictions_use_the_gates_recorded_functionals():
+    """`coupled_widths.operating_point` runs every simulated gate with the record the truth gives at DECAY; where the
+    best K candidate differs at another mutant (a law curve whose decayed mean crosses the wedge's axis between
+    decays), each prediction (``exact``) is `coupled_widths.mutant_power` with that record, not with the mutant's own
+    choice, which would predict a different power."""
+    from experiments import coupled_widths
+
+    r = np.asarray(WIDE_RATIOS)
+    law = 2 + 1 / r + 2 * np.sqrt(1 + 1 / r)
+    rms = np.sqrt(law * (1 + 0.005 * np.random.default_rng(6).standard_normal((200, 6))))
+    fit = coord.low_side(0, 2, [0.5, 1.0, 1.5, 2.0], list(WIDE_RATIOS), rms, TIE)
+    curve = np.stack([r ** -k for k in range(5)], axis=1) @ np.random.default_rng(0).normal(0, 1, 5)
+    fit["curve"] = (curve - curve.min() + 1).tolist()
+    row = {"arm": "engine", "quantity": "delta", "tensor": "x", "undetermined": None, "reported": False,
+           "slope": None, "low_side": [fit]}
+    (found,) = coupled_widths.operating_point({"designs": {"registered": {"criteria": [row]}}}, "registered", [], [8],
+                                              0, 10)["fits"]
+    level = coord.test_level(1)
+    recorded = coupled_widths.mutant_power(fit, coord.DECAY, len(fit["centre"]) + 1, level)[1]
+    own = {d: coupled_widths.mutant_power(fit, d, 8, level)[1] for d in coupled_widths.MUTANTS}
+    changed = [d for d in coupled_widths.MUTANTS if own[d]["functionals"] != recorded["functionals"]]
+    assert changed
+    for d in changed:
+        assert found["mutants"][d]["exact"][8] == coupled_widths.mutant_power(fit, d, 8, level, recorded)[0]
+        assert found["mutants"][d]["exact"][8] != coupled_widths.mutant_power(fit, d, 8, level)[0]
