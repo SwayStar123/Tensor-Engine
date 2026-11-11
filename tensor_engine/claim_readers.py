@@ -246,26 +246,32 @@ class _Flow:
 
     def _value_next(self, node: ast.AST, parent: ast.AST):
         if isinstance(parent, (ast.If, ast.While)) and node is parent.test:
-            guard = isinstance(parent, ast.If) and not parent.orelse and all(isinstance(s, ast.Raise)
-                                                                               for s in parent.body)
-            return [] if guard else True        # a guard only raises; any other branch is computed with the value
-        if isinstance(parent, ast.IfExp) and node is parent.test or isinstance(parent, ast.Return):
-            return True
+            guard = isinstance(parent, ast.If) and _effectless(parent.body) and _effectless(parent.orelse)
+            return [] if guard else True        # a guard only raises or reports; a branch that computes uses it
+        if isinstance(parent, ast.Return):
+            callers = self.callers(node.scope) if node.scope is not None else []
+            return [(call, "value") for call in callers] if callers else True    # unresolved callers: used
         if isinstance(parent, ast.comprehension):           # a filter decides the comprehension
             return [(parent.parent, "value")]
-        if isinstance(parent, (ast.JoinedStr, ast.FormattedValue, ast.Lambda)) or not isinstance(parent, ast.expr):
+        if isinstance(parent, (ast.JoinedStr, ast.FormattedValue)) or not isinstance(parent, ast.expr):
             return []                           # a message, or a statement that drops it (raise, assert, expression)
-        return [(parent, "value")]
+        return [(parent, "value")]              # an expression of it, a lambda returning it, an `x if it else y`
 
     def _bound(self, targets: list, mode: str):
-        """The loads a binding of the value reaches: names it binds, until rebound; fields in its module."""
+        """The loads a binding of the value reaches: a name's until rebound, a container's (``d[k] = v``) the same,
+        a field's (``self.x = v``) in its module."""
         out = []
         for target in targets:
-            for name in ast.walk(target):
-                if isinstance(name, ast.Attribute):
-                    out += [(load, mode) for load in self.uses.get(name.attr, ()) if load.home is name.home]
-                elif isinstance(name, ast.Name):
-                    out += [(load, mode) for load in _reached(name)]
+            if isinstance(target, (ast.Tuple, ast.List)):
+                out += self._bound(target.elts, mode)
+            elif isinstance(target, ast.Starred):
+                out += self._bound([target.value], mode)
+            elif isinstance(target, ast.Attribute):
+                out += [(load, mode) for load in self.uses.get(target.attr, ()) if load.home is target.home]
+            elif isinstance(target, ast.Subscript):
+                out += self._bound([target.value], mode)
+            elif isinstance(target, ast.Name):
+                out += [(load, mode) for load in _reached(target)]
         return out
 
     def _argument(self, call: ast.Call, key: int | str, mode: str):
@@ -284,11 +290,10 @@ class _Flow:
                 if init:
                     out += self._parameter(init[0], key, True, mode)
                     continue
-                fields = [m.target.id for m in target.body if isinstance(m, ast.AnnAssign)
-                          and isinstance(m.target, ast.Name)]
-                field = key if isinstance(key, str) else fields[key] if key < len(fields) else None
-                if field in fields:
-                    out += [(load, mode) for load in self.uses.get(field, ()) if load.home is target.home]
+                fields = self._fields(target, set())
+                field = key if isinstance(key, str) else fields[key][0] if key < len(fields) else None
+                for home in {id(h): h for f, h in fields if f == field}.values():
+                    out += [(load, mode) for load in self.uses.get(field, ()) if load.home is home]
                 if mode == "value":
                     out.append((call, mode))        # the object holding it
             else:
@@ -341,6 +346,19 @@ class _Flow:
         imported = self.imports[self.label[id(node.home)]].get(name)
         return _top(self.modules[imported[1]], imported[2]) if imported and imported[0] == "name" else []
 
+    def _bases(self, cls: ast.ClassDef) -> list:
+        return [b for base in cls.bases if isinstance(base, ast.Name)
+                for b in self._named(base.id, cls) if isinstance(b, ast.ClassDef)]
+
+    def _fields(self, cls: ast.ClassDef, seen: set) -> list[tuple[str, ast.Module]]:
+        """A dataclass's fields in order, inherited ones first, with the module defining each."""
+        if id(cls) in seen:
+            return []
+        seen.add(id(cls))
+        inherited = [f for base in self._bases(cls) for f in self._fields(base, seen)]
+        return inherited + [(m.target.id, cls.home) for m in cls.body
+                            if isinstance(m, ast.AnnAssign) and isinstance(m.target, ast.Name)]
+
     def _methods(self, cls: ast.ClassDef, name: str, seen: set) -> list:
         if id(cls) in seen:
             return []
@@ -348,9 +366,7 @@ class _Flow:
         own = [d for d in cls.body if isinstance(d, _FUNCTIONS) and d.name == name]
         if own:
             return own
-        bases = [b for base in cls.bases if isinstance(base, ast.Name)
-                 for b in self._named(base.id, cls) if isinstance(b, ast.ClassDef)]
-        return [m for base in bases for m in self._methods(base, name, seen)]
+        return [m for base in self._bases(cls) for m in self._methods(base, name, seen)]
 
 
 def _link(node: ast.AST, scope, module: ast.Module) -> None:
@@ -400,10 +416,16 @@ def _position(node: ast.AST) -> tuple[int, int]:
     return node.lineno, node.col_offset
 
 
+def _effectless(statements: list) -> bool:
+    """Whether a branch only raises, reports (`_MESSAGES`) or passes."""
+    return all(isinstance(s, (ast.Raise, ast.Pass)) or isinstance(s, ast.Expr) and isinstance(s.value, ast.Call)
+               and _callee(s.value) in _MESSAGES for s in statements)
+
+
 def _bound_at(store: ast.Name) -> tuple[int, int]:
     """Where a name is bound: an assignment's targets after its value."""
     node = store
-    while isinstance(node.parent, (ast.Tuple, ast.List, ast.Starred)):
+    while isinstance(node.parent, (ast.Tuple, ast.List, ast.Starred, ast.Subscript)):
         node = node.parent
     statement = node.parent
     if isinstance(statement, (ast.Assign, ast.AugAssign, ast.AnnAssign, ast.NamedExpr)):
@@ -437,13 +459,33 @@ def _reached(binding: ast.Name | ast.arg) -> list:
     out = []
     for load in ast.walk(region):
         if not (isinstance(load, ast.Name) and load.id == name and isinstance(load.ctx, ast.Load)
-                and _position(load) > origin):
+                and _position(load) > origin) or _shadowed(load, region, name):
             continue
         blocks = _blocks(load)
         if not any(origin < _bound_at(s) < _position(load) and s is not binding
                    and _blocks(s) == blocks[:len(_blocks(s))] for s in stores):
             out.append(load)
     return out
+
+
+def _shadowed(load: ast.Name, region: ast.AST, name: str) -> bool:
+    """Whether a scope inside ``region`` holding ``load`` binds ``name`` itself (a parameter, a local, a
+    comprehension's target)."""
+    node = load.parent
+    while node is not region and node is not None:
+        if isinstance(node, (*_FUNCTIONS, ast.Lambda)):
+            arguments = node.args
+            if name in {a.arg for a in arguments.posonlyargs + arguments.args + arguments.kwonlyargs
+                        + [a for a in (arguments.vararg, arguments.kwarg) if a]}:
+                return True
+            if isinstance(node, _FUNCTIONS) and any(isinstance(n, ast.Name) and n.id == name and isinstance(
+                    n.ctx, ast.Store) and n.scope is node for n in ast.walk(node)):
+                return True
+        if isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)) and any(
+                isinstance(n, ast.Name) and n.id == name for g in node.generators for n in ast.walk(g.target)):
+            return True
+        node = node.parent
+    return False
 
 
 def _callee(node: ast.Call | ast.Attribute) -> str:
@@ -476,36 +518,72 @@ def _module_names(module: ast.Module) -> frozenset[str]:
 def function_readings(modules: dict[str, ast.Module]) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
     """Claim (its Python name) -> the labels (``<module label>.<function>``) of the functions of ``modules`` that read
     it, and -> those that name it without reading it."""
+    return _function_readings(modules)[:2]
+
+
+def _function_readings(modules: dict[str, ast.Module]):
+    """`function_readings`, the flow, and every definition's label (a nested one's is its enclosing function's)."""
     names = claim_names()
     fields = claim_fields(list(modules.values()))
     flow = _Flow(modules)
     read: dict[str, list[str]] = {}
     named: dict[str, list[str]] = {}
+    labels: dict[int, tuple[str, ast.AST]] = {}
     for prefix, tree in modules.items():
         for label, function in _definitions(tree.body, prefix):
+            labels.update({id(d): (label, function) for d in ast.walk(function) if isinstance(d, _FUNCTIONS)})
             for node, held in _references(function, names, fields):
                 for claim in held:
                     (read if flow.computes(node) else named).setdefault(claim, []).append(label)
-    return read, named
+    return read, named, flow, labels
+
+
+def _evaluator_claims(read: dict[str, list[str]], flow: _Flow, labels: dict) -> dict[str, set[str]]:
+    """Rule-language node type -> the claims (Python names) its evaluator ``rulelang.semantics._eval_<type>`` reads
+    through the engine functions outside `rulelang` it calls, transitively (resolved calls)."""
+    claims_of: dict[str, set[str]] = {}
+    for claim, found in read.items():
+        for label in found:
+            claims_of.setdefault(label, set()).add(claim)
+    out = {}
+    for label, function in {v[0]: v[1] for v in labels.values()}.items():
+        if not label.startswith("rulelang.semantics._eval_"):
+            continue
+        seen, todo, found = {label}, [function], set()
+        while todo:
+            for call in (n for n in ast.walk(todo.pop()) if isinstance(n, ast.Call)):
+                for callee in flow.resolve(call):
+                    owner = labels.get(id(callee))
+                    if owner and not owner[0].startswith("rulelang") and owner[0] not in seen:
+                        seen.add(owner[0])
+                        found |= claims_of.get(owner[0], set())
+                        todo.append(owner[1])
+        out[label.removeprefix("rulelang.semantics._eval_")] = found
+    return out
 
 
 @cache
-def _readings() -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]]]:
-    """Claim (its `Claim.name`) -> the engine functions that read it, and -> those that only mention it."""
+def _readings() -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]], dict[str, frozenset[str]]]:
+    """Claim (its `Claim.name`) -> the engine functions that read it, -> those that only mention it; and
+    `evaluator_claims`."""
     from . import claims, rulelang
     from .primitives import PRIMITIVES
-    read, named = function_readings({_label(path): ast.parse(path.read_text(encoding="utf-8"))
-                                     for path in engine_sources()})
+    read, named, flow, labels = _function_readings({_label(path): ast.parse(path.read_text(encoding="utf-8"))
+                                                    for path in engine_sources()})
+    helpers = _evaluator_claims(read, flow, labels)
     for primitive in PRIMITIVES.values():
         cls = type(primitive)
         prefix = cls.__module__.removeprefix("tensor_engine.")
-        own = {claim for claim, labels in read.items() for label in labels
+        own = {claim for claim, found in read.items() for label in found
                if label.startswith(f"{prefix}.{cls.__name__}.") or label.rpartition(".")[0] == prefix}
-        if "rule_set" in vars(cls):                   # its rules in the rule language (`rulelang`) evaluate the claims
-            for direction in rulelang.DIRECTIONS:
-                for claim in primitive.rule_set.claims(direction):
+        if "rule_set" in vars(cls):     # its rules (`rulelang`) evaluate their claims and their helpers' readings
+            for direction, roots in primitive.rule_set.roots():
+                nodes = [n for root in roots for n in rulelang.walk(root)]
+                evaluated = set(primitive.rule_set.claims(direction)).union(
+                    *(helpers.get(type(n).__name__, ()) for n in nodes))
+                for claim in evaluated:
                     read.setdefault(claim, []).append(f"{prefix}.{cls.__name__}.rule_set.{direction}")
-                    own.add(claim)
+                own |= evaluated
         for claim in set(cls.claims) - own:           # listed: a mention
             named.setdefault(claim, []).append(f"{prefix}.{cls.__name__}")
 
@@ -516,7 +594,14 @@ def _readings() -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]]]
         return {claim: tuple(dict.fromkeys(found_labels)) for claim, found_labels in out.items()}
     reads = by_name(read)
     return reads, {claim: only for claim, found_labels in by_name(named).items()
-                   if (only := tuple(label for label in found_labels if label not in reads.get(claim, ())))}
+                   if (only := tuple(label for label in found_labels if label not in reads.get(claim, ())))}, {
+        node: frozenset(found) for node, found in helpers.items()}
+
+
+def evaluator_claims() -> dict[str, frozenset[str]]:
+    """Rule-language node type -> the claims (Python names) its evaluator's engine helpers read (`SumGains`:
+    EQUICORRELATED_SUM through `rules.sum_gains`)."""
+    return _readings()[2]
 
 
 def readers() -> dict[str, tuple[str, ...]]:

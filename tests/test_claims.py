@@ -23,6 +23,7 @@ from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, AREAS, CLAIMS, DEFAULT
 from tensor_engine.claims.core import DRAW_INDEPENDENT_HISTORY, GRADIENT_INDEPENDENCE, Bounds, History
 from tests.lean_runner import LAKE, failure, lake, lean_file, requires_lean
 from tests.patching import patch_claim
+from tools import formalization_map as fm
 from tools.lean_import_closure import reachable_project_modules
 
 GENERATED = claims.generated_files()
@@ -91,8 +92,8 @@ def test_every_claim_states_its_theorems():
                 assert c.lean_scaling is not None, f"{c.name}: terms without a Lean exponent reading"
 
 
-_SIDES = dict.fromkeys(("Upper", "ChangeR", "UpperSum", "OpBound", "SubBound", "ProdBound", "FeatG"), Bounds.UPPER) | {
-    "Lower": Bounds.LOWER}         # the one-sided predicates (tools.formalization_map.UPPER_PREDICATES, LOWER_...)
+_SIDES = {name.rpartition(".")[2]: side for names, side in ((fm.UPPER_PREDICATES, Bounds.UPPER),
+                                                             (fm.LOWER_PREDICATES, Bounds.LOWER)) for name in names}
 _MARKERS = (   # (statement text, the declaration it requires)
     (re.compile(r"GRADIENT INDEPENDENCE"), lambda c: GRADIENT_INDEPENDENCE in c.conditional_on),
     (re.compile(r"not a theorem about real training", re.I), lambda c: DRAW_INDEPENDENT_HISTORY in c.conditional_on),
@@ -125,12 +126,15 @@ def _closes(text: str) -> int:
 
 
 def _conclusions(text: str) -> list[str]:
-    """A Lean proposition's conclusions: past `∀` binders and `→` hypotheses, through `∧`, outer brackets dropped."""
+    """A Lean proposition's conclusions: past `∀`/`∃` binders, `let`s and `→` hypotheses, through `∧`, outer brackets
+    dropped."""
     text = text.strip()
     while text[:1] in _OPEN and _closes(text) == len(text) - 1:
         text = text[1:-1].strip()
-    if text.startswith("∀"):
+    if text.startswith(("∀", "∃")):
         return _conclusions(",".join(_split(text, ",")[1:]))
+    if text.startswith("let "):
+        return _conclusions(re.split(r";|\n", text, maxsplit=1)[1])
     for separator in ("→", "∧"):
         if len(parts := _split(text, separator)) > 1:
             return [leaf for part in (parts[-1:] if separator == "→" else parts) for leaf in _conclusions(part)]
@@ -142,15 +146,17 @@ def _relations(leaf: str) -> set[str]:
     depth, found = 0, set()
     for i, ch in enumerate(leaf):
         depth += (ch in _OPEN) - (ch in _CLOSE)
-        if depth == 0 and ch in "=≤<≥>↔" and not leaf.startswith(("=>", "<;>"), i) and leaf[i - 1:i] not in "=-":
+        if depth == 0 and ch in "=≤<≥>↔" and not leaf.startswith(("=>", "<;>"), i) and (
+                i == 0 or leaf[i - 1] not in "=-:"):
             found.add(ch)
     return found
 
 
 def test_conclusion_scan_reads_binders_hypotheses_and_conjunctions():
-    text = "∀ (n : ℕ) (x : Fin n → ℝ), (∀ i, 0 ≤ x i) → (a = b ∧ (∀ j, c j ≤ d)) ∧ Rules.Upper A r q e"
-    assert _conclusions(text) == ["a = b", "c j ≤ d", "Rules.Upper A r q e"]
+    text = "∀ (n : ℕ) (x : Fin n → ℝ), (∀ i, 0 ≤ x i) → (a = b ∧ (∀ j, c j ≤ d)) ∧ ∃ m, Rules.Upper A r q m"
+    assert _conclusions(text) == ["a = b", "c j ≤ d", "Rules.Upper A r q m"]
     assert [_relations(leaf) for leaf in _conclusions(text)] == [{"="}, {"≤"}, set()]
+    assert _conclusions("let v := f x\n  q ≤ v") == ["q ≤ v"] and _relations("≤ x") == {"≤"}
 
 
 def test_one_sided_and_conditional_claims_declare_it():

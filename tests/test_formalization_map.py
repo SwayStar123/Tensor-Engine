@@ -283,8 +283,10 @@ _USED, _USER, _READER = (_NAME(n) for n in ("classifier_literal_table", "classif
                                             "classifier_reads_bundle"))
 _CREDIT_ROOTS = (("research", "classifier_holds_used"), ("research", "classifier_holds_unused"),
                  ("rule_model", "classifier_uses_step"), ("rule_model", "classifier_uses_lemma"))
-_DEMOTED, _KEPT = _NAME("classifier_pure_model_function"), _NAME("backward_linear_sound")   # both about the model
-_SIDED = {_NAME("upper_count"): True, _NAME("lower_count"): True, _NAME("classifier_literal_table"): False}
+_DEMOTED, _KEPT = _NAME("classifier_pure_model_function"), _NAME("classifier_effectiveCount_via_predicate")  # exact
+_SIDED = {_NAME("upper_count"): True, _NAME("lower_count"): True,
+          _NAME("backward_linear_sound"): True,                                  # ∃ m, ... ∧ Upper
+          _NAME("classifier_literal_table"): False, _KEPT: False}
 
 
 @pytest.fixture(scope="module")
@@ -326,16 +328,19 @@ def test_lean_dump_credits_a_demoted_model_root_to_the_conditional_group(fixture
 
 @requires_lean
 def test_lean_dump_finds_one_sided_conclusions(fixture_dump):
-    """`upper_count` concludes `Upper`, `lower_count` `Lower`, `classifier_literal_table` an equation; a one-sided
-    root about the model counts for the one-sided group, not the rule model's."""
+    """`upper_count` concludes `Upper`, `lower_count` `Lower`, `backward_linear_sound` `∃ m, ... ∧ Upper ...`; the
+    others an equation; a one-sided root about the model counts for the one-sided group, not the rule model's."""
     dump = fixture_dump[0]
     one_sided = fm.read_one_sided_roots(dump)
     assert {root for root, sided in _SIDED.items() if sided} <= one_sided
     assert not {root for root, sided in _SIDED.items() if not sided} & one_sided
     groups = {(module, start): found for module, start, _, found in fm.read_deps(dump)}
     uses = fm.read_uses(dump, {})
-    for root in one_sided & fm.read_model_roots(dump):
-        assert fm.MODEL_BRIDGE not in groups[uses.theorems[root][:2]], root
+    about_model = one_sided & fm.read_model_roots(dump)
+    assert _NAME("backward_linear_sound") in about_model
+    for root in about_model:
+        found = groups[uses.theorems[root][:2]]
+        assert fm.ONE_SIDED in found and fm.MODEL_BRIDGE not in found, root
 
 
 @requires_lean

@@ -42,7 +42,8 @@ use*, a better engine bridge when its proof lies inside that bridge's roots' pro
 such a root, or decomposes, through the theorems of its own area it applies (seen through its area's definitions,
 such as a hypothesis bundle built from lemmas), into theorems that are (`use_category`). A claim taking an engine
 bridge any of these ways is ``conditional`` or ``one-sided`` instead when it is so (`_demoted`); Lean files such roots,
-and every model root whose conclusion is one-sided, under those groups, never the rule model's.
+and every model root whose conclusion is one-sided, under those groups, never the rule model's. Demotion is per root:
+a demoted claim's proof lines that an engine root also uses still count for that root's bridge.
 
 Run: ``python -m tools.formalization_map --write`` (runs Lean, ~20 min; ``--deps FILE`` reuses a dump). Needs the
 built formal/ tree. Generated Lean (the claims' statements and axiom checks, `Rules/Claims/`, and the generated
@@ -128,8 +129,6 @@ INTENTIONAL_RULE_GAPS = {
     "scan": ("a prefix sum or product over a fixed count (a fixed linear map, singular values in [1/2, K]; factors "
              "bounded by O(1)): every exponent passes; growing counts are refused"),
     "spatial_pool": "a fixed-count reduction; its exponent rule is the identity",
-    "position_reduce": "its rule set's `SumGains` reads EQUICORRELATED_SUM in the shared helper `rules.sum_gains`",
-    "feature_reduce": "its rule set's `SumGains` reads EQUICORRELATED_SUM in the shared helper `rules.sum_gains`",
     "spatial_transform": ("fixed padding, cropping, and nearest-neighbour replication; its exponent rule follows "
                           "directly from fixed-count coordinate selection and constants"),
     "unfold": "a fixed sliding-window gather; its exponent rule is the identity",
@@ -706,6 +705,17 @@ RESEARCH_AREA_REASONS = {
     "Composition": "its read claim, the residual depth bound, is a lower bound (one-sided); the rest are cited",
     "ActLower": "lower-bound attainment claims of the act rules: one-sided, read by no rule",
     "TrainedStack": "the trained-stack theorems are upper bounds, mostly for draw-independent histories (conditional)",
+    "TrainedAttention": "the trained-attention theorems are upper bounds (one-sided), witnessed by draw-independent "
+                        "histories (conditional)",
+    "RuleBundles": "per-op bundles of upper bounds (one-sided), the real ones resting on gradient independence",
+    "UpdateActions": "the update actions are upper bounds (one-sided); nothing else reads the area",
+    "Limits": "its one read claim feeds only the TP calculator; the rest is research",
+    "ResidualLimit": "residual-stack limit research; the theorems that used its lemmas conclude upper bounds",
+    "Rates": "`min_width` reads error bounds (one-sided) and only names the window claims (it writes them out)",
+    "RatesGeneral": "`min_width` only names the window claim (it writes the formula out); the rest is research",
+    "AdamSde": "the duration rule names the response claims (`response_claims`) but computes nothing from them",
+    "AdamSdeLimit": "the duration rule names the limit claims but computes nothing from them",
+    "AdamSdeVariants": "the duration rule names AdEMAMix's response claims but computes nothing from them",
     "Solver": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
     "DepthRay": "joint width-depth research verifying the derived depth exponents (tested against derive_for); no rule reads it",
     "Steps": "worked training-step theory, not a shipped rule",

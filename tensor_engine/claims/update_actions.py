@@ -198,6 +198,7 @@ SIGN_GAUSSIAN_MODEL = Claim(
 
 UPDATE_GAINS_COVER = Claim(
     name="update_gains_cover",
+    bounds=Bounds.UPPER,
     used_by=("rules.update_gains ('aligned', 'sign', 'flat'): the scales Gq the actions are derived with have the scale "
              "of the engine's gains, so `Rules.Actions.ActionsField` can be instantiated at the rule's `gs`"),
     statement=("For a fan-in n of order at most N^fi (`SizeUpper`: n <= c N^fi for N >= 1 with a constant c > 0; sizes are integers, never exact powers) and the engine's gains `gs` of "
@@ -218,6 +219,7 @@ UPDATE_GAINS_COVER = Claim(
 
 ADAM_ACTIONS = Claim(
     name="adam_actions",
+    bounds=Bounds.UPPER,
     used_by=("`LinLayer.Claims.actions` for Adam / sign-like updates (rules.update_gains 'aligned' or 'sign' with bounded "
              "positions; `update_gains_cover`)"),
     statement=(_LAYER + _STEPS + "Adam: u_s = `adamDir b1 b2 eps (g_ij) s` per entry on that entry's gradient "
@@ -246,6 +248,7 @@ ADAM_ACTIONS = Claim(
 
 SIGN_COHERENT_ACTIONS = Claim(
     name="sign_coherent_actions",
+    bounds=Bounds.UPPER,
     used_by=("`LinLayer.Claims.actions` for the 'sign' structure with positions P > 1 (rules.update_gains 'sign': gain "
              "n^2/P + n)"),
     statement=(_LAYER + "Hypotheses: `LayerCtx`; |dW_ij| <= bmu and |G_ij| <= bG for every draw, bmu <= bG; P(N) > 0; "
@@ -263,6 +266,7 @@ SIGN_COHERENT_ACTIONS = Claim(
 
 MUON_ACTIONS = Claim(
     name="muon_actions",
+    bounds=Bounds.UPPER,
     used_by=("`LinLayer.Claims.actions` for the 'flat' structure (Muon, calculus.Orthogonal; rules.update_gains 'flat', "
              "including the rank cap `Orthogonal(rank=R)` and the exact rank `assumptions.ExactRank`)"),
     statement=(_LAYER + _STEPS + "Muon: u_s = `Ops.orthogonalise ks eps d_s` of ANY matrices d_s (in the optimizer the Nesterov "
@@ -285,6 +289,7 @@ MUON_ACTIONS = Claim(
 
 SGD_ACTIONS = Claim(
     name="sgd_actions",
+    bounds=Bounds.UPPER,
     used_by=("`LinLayer.Claims.actions` for SGD (rules.update_gains 'aligned'): what the engine's aligned gain needs"),
     statement=(_LAYER + _STEPS + "SGD with momentum b in [0, 1]: u_s = `sgdBuf b (g_ij) s`, the momentum buffer of the "
                "entry's gradient history (claims.SGD_MOMENTUM), so the step is lr times a LINEAR function of the gradients "

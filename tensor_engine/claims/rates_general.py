@@ -207,7 +207,7 @@ let ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun _ _ _ 
 
 RATE_TO_WIDTH = Claim(
     name="rate_to_width",
-    bounds=Bounds.EXACT,
+    bounds=Bounds.UPPER,
     used_by=("no engine consumer: the width from which tail constants (A, B) of a positive statistic X → x* "
              "(`netsor_master_rate`) keep X within the factor F² of x* (its root within F) with probability "
              ">= 1 − δ"),
@@ -226,7 +226,7 @@ RATE_TO_WIDTH = Claim(
 
 MSE_WINDOW = Claim(
     name="mse_window",
-    bounds=Bounds.EXACT,
+    bounds=Bounds.UPPER,
     used_by=("min_width (`_Chain._width`: only part (2): a nonnegative combination Σ_a w_a X_a of "
              "mean-square-controlled statistics, the executed mean squares at the stated positions, has "
              "root-mean-square error <= Σ_a w_a √(M_a/n) (Minkowski; no independence across a). Part (1), the "

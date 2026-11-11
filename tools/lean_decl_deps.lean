@@ -27,7 +27,7 @@
 
      model-root <root>
 
-   A requested root whose conclusion is one-sided (`oneSided`: after its binders and hypotheses, through `∧` and
+   A requested root whose conclusion is one-sided (`oneSided`: after its binders and hypotheses, through `∧`, `∃` and
    unfolding project definitions at the head, a conclusion's head is one of TE_UPPER's predicates and none TE_LOWER's,
    or the reverse) is listed as `one-sided-root <root>`. A flagged root joins, instead of TE_MODEL_GROUP, the group
    the file TE_DEMOTE gives it (`<root> <group>` lines), else TE_ONE_SIDED_GROUP when its conclusion is one-sided.
@@ -181,13 +181,20 @@ def modulesOf (env : Environment) (var : String) : MetaM (Array Name) := do
     if (env.getModuleIdx? m).isNone then throwError "{var}: no module {m}"
   return names
 
-/-- The heads among `preds` of a statement's conclusions: past binders and hypotheses, through `∧`, unfolding a
-    project definition at the head (up to `fuel` times). -/
+/-- The heads among `preds` of a statement's conclusions: past binders and hypotheses, through `∧` and `∃`, unfolding
+    a project definition at the head (up to `fuel` times). An `↔` counts only when both sides have such heads (an
+    equivalence with an equation is two-sided). -/
 partial def conclusionHeads (moduleOf : ModuleOf) (preds : Array Name) (fuel : Nat) (e : Expr) : MetaM (Array Name) :=
   forallTelescope e fun _ body => do
     if body.isAppOfArity ``And 2 then
       return (← conclusionHeads moduleOf preds fuel body.appFn!.appArg!) ++
         (← conclusionHeads moduleOf preds fuel body.appArg!)
+    if body.isAppOfArity ``Exists 2 then
+      return (← lambdaTelescope body.appArg! fun _ inner => conclusionHeads moduleOf preds fuel inner)
+    if body.isAppOfArity ``Iff 2 then
+      let left ← conclusionHeads moduleOf preds fuel body.appFn!.appArg!
+      let right ← conclusionHeads moduleOf preds fuel body.appArg!
+      return if left.isEmpty || right.isEmpty then #[] else left ++ right
     let some head := body.getAppFn.constName? | return #[]
     if preds.contains head then return #[head]
     if fuel == 0 || (projectModule moduleOf head).isNone then return #[]
@@ -199,9 +206,12 @@ def oneSided (moduleOf : ModuleOf) (upper lower : Array Name) (root : Name) : Me
   let heads ← conclusionHeads moduleOf (upper ++ lower) 8 (← getConstInfo root).type
   return heads.any upper.contains != heads.any lower.contains
 
-/-- The names (space-separated) an environment variable holds. -/
-def namesOf (var : String) : IO (Array Name) := do
-  return ((((← IO.getEnv var).getD "").splitOn " ").filter (· ≠ "")).toArray.map String.toName
+/-- The constants (space-separated) an environment variable names; each must exist. -/
+def namesOf (var : String) : MetaM (Array Name) := do
+  let names := ((((← IO.getEnv var).getD "").splitOn " ").filter (· ≠ "")).toArray.map String.toName
+  for n in names do
+    unless (← getEnv).contains n do throwError "{var}: no constant {n}"
+  return names
 
 def dumpDeps : MetaM Unit := do
   let env ← getEnv
@@ -232,6 +242,8 @@ def dumpDeps : MetaM Unit := do
     for line in (← IO.FS.readFile file).splitOn "\n" do
       if let [root, group] := line.splitOn " " then
         demote := demote.insert root.toName group
+      else if line ≠ "" then
+        throwError "TE_DEMOTE: malformed line {line}"
   let upper ← namesOf "TE_UPPER"
   let lower ← namesOf "TE_LOWER"
   let oneSidedGroup := (← IO.getEnv "TE_ONE_SIDED_GROUP").getD "one-sided"

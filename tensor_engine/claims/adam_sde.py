@@ -396,7 +396,7 @@ ADAM_SDE_EMA_LINEAR_RESPONSE = Claim(
 
 ADAM_SDE_LINEAR_RESPONSE_EFREE = Claim(
     name="adam_sde_linear_response_efree",
-    bounds=Bounds.EXACT,
+    bounds=Bounds.UPPER,
     used_by=("the general-rows form of adam_sde_ema_linear_response_efree (J and the remainder without a power "
              "of e), consumed through it by adam_sde_limit_classes"),
     statement=("For iid N(0, 1) innovations, rows a, c ≥ 0 with unit sums, c_k = 0 ⇒ a_k = 0, e > 0, and "
@@ -423,7 +423,7 @@ ADAM_SDE_LINEAR_RESPONSE_EFREE = Claim(
 
 ADAM_SDE_EMA_LINEAR_RESPONSE_EFREE = Claim(
     name="adam_sde_ema_linear_response_efree",
-    bounds=Bounds.EXACT,
+    bounds=Bounds.UPPER,
     used_by=("Elementwise.response_claims, read by sde.schedule through adam_sde_limit_classes, which consumes it "
              "(the e-free form of adam_sde_ema_linear_response: its drift at the shipped e = ε/s)"),
     statement=("For the shipped bias-corrected rows (as in adam_sde_executed_tie; β1 = β1(K) ∈ [0, 1), "

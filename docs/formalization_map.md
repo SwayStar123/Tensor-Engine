@@ -32,7 +32,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
   counts for the rule model, and so does everything it uses, whichever area it is filed under. The area name never
   decides: a theorem whose statement is not about the model stays `extra` even inside RuleCheck.
 - **Attribution:** a declaration's lines count once, for the best bridge among the roots that use it. A lemma shared
-  by an engine-read claim and a research claim counts as engine.
+  by an engine-read claim and a research claim counts as engine; so do a one-sided or conditional claim's
+  lemmas that an engine root uses.
 - **Volume:** the hand-written declaration lines. Not counted:
   - generated Lean: the claims' statements and axiom checks, `Rules/Claims/`, and the generated certificate
     proofs (reported in their own column).

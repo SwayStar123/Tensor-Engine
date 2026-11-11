@@ -70,6 +70,31 @@ def unresolved(a): return elsewhere(LINEAR_INIT_FORWARD, a)
 def listed(): return (LINEAR_INIT_FORWARD, ROPE_ROTATION)
 def printed(): return LINEAR_INIT_FORWARD.name
 def shadowed(): return RMS_NORM_OUTPUT.exponent()
+def if_message(): return Note(f"{'big' if LINEAR_INIT_FORWARD.value('k') > 1 else 'small'}")
+def k_text(): return LINEAR_INIT_FORWARD.value("k")
+def report(): return f"k = {k_text()}"
+def lambda_read(xs): return sorted(xs, key=lambda x: x * LINEAR_INIT_FORWARD.value("k"))
+def warned(a):
+    if "fact" not in LINEAR_INIT_FORWARD.facts:
+        warn("missing fact")
+    return a
+def both_raise():
+    if "fact" in LINEAR_INIT_FORWARD.facts:
+        raise ValueError("a")
+    else:
+        raise TypeError("b")
+class Holder:
+    def set(self):
+        self.held = LINEAR_INIT_FORWARD
+        return self.exponent()
+def keyed(k):
+    table = {}
+    table[k] = LINEAR_INIT_FORWARD
+    return k.exponent()
+def nested_scope(a):
+    c = LINEAR_INIT_FORWARD
+    def inner(c): return c.exponent(x=a)
+    return inner, [c.coef(0, "x") for c in ()]
 """
 _OTHER = """
 def imported(claim, a): return claim.exponent(x=a)
@@ -81,14 +106,17 @@ def test_a_function_reads_a_claim_only_when_it_computes_from_it():
     """Read: a reading whose value is used (directly, through `restricted`, a local name, a loop, a parameter of a
     helper of its module or imported, a return value) or a decision on a fact. Mentioned: a guard that only raises
     (an `if`, an `assert`, a flag tested by one), a reading only formatted into a message or raised, a name rebound
-    before its reading, a helper of the same name the module does not import, a listing, its name. Not even mentioned:
-    the module's own binding of the name."""
+    before its reading, a helper of the same name the module does not import, a listing, its name, a conditional
+    expression or a return only formatted into a message, a guard that only warns or raises on both branches, a
+    ``self.x =`` or ``d[k] =`` binding (not ``self`` nor ``k``), a name a nested scope rebinds. Read through a lambda.
+    Not even mentioned: the module's own binding of the name."""
     read, named = function_readings({"m": ast.parse(_SOURCE), "n": ast.parse(_OTHER)})
     assert set(read["LINEAR_INIT_FORWARD"]) == {"m." + f for f in (
-        "exponent", "restricted", "aliased", "looped", "through_helper", "through_import", "returned", "decided")}
+        "exponent", "restricted", "aliased", "looped", "through_helper", "through_import", "returned", "decided",
+        "lambda_read")}
     assert set(named["LINEAR_INIT_FORWARD"]) == {"m." + f for f in (
         "guarded", "asserted", "bound_guard", "in_message", "in_message_local", "raised", "rebound", "unresolved",
-        "listed", "printed")}
+        "listed", "printed", "if_message", "k_text", "warned", "both_raise", "Holder.set", "keyed", "nested_scope")}
     assert set(read["ROPE_ROTATION"]) == {"m.aliased", "m.rebound"} and named["ROPE_ROTATION"] == ["m.listed"]
     assert "RMS_NORM_OUTPUT" not in read and "RMS_NORM_OUTPUT" not in named
 
