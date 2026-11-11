@@ -1,4 +1,7 @@
 # Done
+- **Smaller Lean modules (task 116, 2026-11-10).** Solver certificates: one module per solve, per gauge check and per
+  search; eight hand-written proof files split along their sections. Statements and `#print axioms` unchanged;
+  worst one-edit re-check 55.7 s -> 17.7 s (mean 6.4 s over 164 modules).
 - **The gates' levels in Lean (task 107 goal 1, 2026-11-10).** On task 104's gates: 1a.1's certified two-cone
   rejection (`two_cone_level`, `polar_shift`, `certified_distance_formula`) and 2.1's drift bounds under any divergence
   (`drift_level`, `sign_tail_domination`), each given its Gaussian law as a stated assumption the reports print.
