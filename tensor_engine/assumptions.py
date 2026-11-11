@@ -542,7 +542,8 @@ RETRACTED_UPDATE_OPERATOR = Stated(
     "A constrained step's executed change adds its retraction's term (a sphere's: a multiple of W), whose RMS operator "
     "is assumed within the transform's tested gain: along a spectrally coherent W it can exceed it by ~sqrt(n). "
     "A raw sphere also needs its iterates to stay on the fixed-radius set; the executed zero-vector handling does not "
-    "establish this invariant.")
+    "establish this invariant. A raw Stiefel step also needs equal singular values at the previous iterate; "
+    "post-step coordinate scaling can break this invariant even when the stored radius is reset to its new norm.")
 
 DECAYED_UPDATE_OPERATOR = Stated(
     "grown update operator: decay",

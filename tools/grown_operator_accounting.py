@@ -42,7 +42,7 @@ def account(cases) -> dict:
             manifold = optimizer.manifold_for(param, d.params[param.name].geometry)
             bounded = reading is not None and manifold is not None and RETRACTED_UPDATE_OPERATOR not in stated
             if bounded:
-                if manifold.step.value != "raw" or manifold.constraint not in ("stiefel", "spectral_ball"):
+                if manifold.step.value != "raw" or manifold.constraint != "spectral_ball":
                     raise ValueError(f"{label} / {use}: retraction bound missing its projection certificate")
                 counts["bounded_retractions"] += 1
             uses[use] = dict(status=status, premises=names, outside_transform=parts, bounded_retraction=bounded)
@@ -73,8 +73,9 @@ def markdown(report: dict) -> str:
               "| Obligation | Uses |", "|---|---:|",
               *[f"| `{name}` | {uses} |" for name, uses in report["outside_transform"].items()], "",
               f"Bounded retractions: {counts['bounded_retractions']} uses (also overlapping). "
-              "Only supported raw Stiefel/spectral-ball projections under the Frobenius ceiling discharge "
-              "retraction; raw spheres lack a certified invariant radius.", "",
+              "Only supported raw spectral-ball projections under the Frobenius ceiling discharge retraction; "
+              "raw spheres lack a certified invariant radius, and raw Stiefel iterates can lose equal singular "
+              "values under post-step coordinate scaling.", "",
               "Measured validation failures are separate: this derivation report does not measure them. "
               "Attach their validation logs and revision separately."]
     return "\n".join(lines)

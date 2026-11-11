@@ -17,7 +17,7 @@ from tensor_engine.assumptions import (DECAYED_UPDATE_OPERATOR, FRACTIONAL_UPDAT
                                        ExactRank, Structure)
 from tensor_engine.calculus import (CAPPED_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM, FULL_RANK_GRADIENT, RANK_READING,
                                    Assignment, Chain, Elementwise, Grafted, Kronecker, Orthogonal, Rotated, Sphere,
-                                   read_rank, with_rank_premise)
+                                   SpectralBall, Stiefel, read_rank, with_rank_premise)
 from tensor_engine.dual import Dual
 from tensor_engine.claims import GROWN_STEP_CERTIFICATE
 from tensor_engine.exponents import mono_max
@@ -313,6 +313,8 @@ def test_operator_accounting_keeps_joint_spectrum_readings_separate_from_failure
     assert f"| `{RETRACTED_UPDATE_OPERATOR.name}` | 2 |" in published
     assert "Bounded retractions: 0 uses (also overlapping)" in published
     assert "raw spheres lack a certified invariant radius" in published
+    assert "Only supported raw spectral-ball projections under the Frobenius ceiling discharge retraction" in published
+    assert "raw Stiefel iterates can lose equal singular values under post-step coordinate scaling" in published
     assert "Measured validation failures are separate" in published
 
 
@@ -788,6 +790,80 @@ def test_a_raw_sphere_keeps_its_premise_after_an_iterate_reaches_zero(per):
     change = p.detach() - before
     assert _fro(change) >= _fro(w) * (1 - n * n * EPS)
     assert _fro(change) > 2 * _fro(raw)
+
+
+@pytest.mark.parametrize("epsilon", (2.0**-16, 2.0**-24))
+def test_raw_stiefel_keeps_its_premise_after_per_head_score_clipping(epsilon):
+    """Two shipped steps: clipping I to diag(1/2, 1/2, 1, 1) resets its radius; the next arbitrarily small radial
+    SGD step retracts to sqrt(5/8) I. Its change exceeds 1/2 as the raw step vanishes, so the premise must stay."""
+    from tensor_engine.score_clip import ScoreClip
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = Graph()
+    source, d, target = graph.dim("source"), graph.dim("d", width=1), graph.dim("target")
+    heads, feature = graph.dim("heads"), graph.dim("feature", width=1)
+    stream = graph.stream(graph.linear(graph.input("x", source, encoding=DENSE), d, "embed"), "stream",
+                          depth=Mono.of(depth=1))
+    normalized = graph.norm(stream, "ln", gain=False)
+    q, k, v = (graph.reshape(graph.linear(normalized, d, f"W_{side}"), (heads, feature), side)
+               for side in "qkv")
+    scores = graph.contract(q, k, over=feature, name="scores", scale=None, free_axes=("width",))
+    attended = graph.attend(graph.softmax(scores, "probs"), v, "attended")
+    branch = graph.linear(graph.reshape(attended, (d,), "merge"), d, "W_o")
+    out = graph.residual(stream, branch, "res", scale=Mono.of(depth="-1/2"))
+    graph.loss(graph.linear(graph.norm(out, "ln_f", gain=False), target, "head"))
+    optimizer = Assignment([(is_matrix, SGD, Stiefel(step="raw"))], "raw_stiefel")
+    derivation = derive_for(graph, optimizer)
+    model = GraphModel(graph, derivation, parameterize(derivation, optimizer),
+                       Shape(dict(source=4, d=4, target=4, heads=2, feature=2), {}, dict(stream=1))).double()
+    eye = torch.eye(4, **DOUBLE)
+    with torch.no_grad():
+        for parameter in model.parameters():
+            parameter.copy_(eye)
+    p = model.params[model.key("W_q", 0)]
+    config = update_config(optimizer, graph.params["W_q"], derivation.params["W_q"].geometry)
+    inputs = torch.tensor([[[2.0, 0.0, 1.0, 0.0]]], **DOUBLE)
+    maxima = model(None, inputs={"x": inputs}, record=True)[1]["scores"][0].abs().amax(dim=(0, 1, 2))
+    clip = ScoreClip(model, tau=float(maxima.min()))
+    engine = EngineOptimizer([{**config, "params": [p], "lr": 1.0, "betas": (0.0, 0.99)}], score_clip=clip)
+
+    model(None, inputs={"x": inputs})
+    p.grad = torch.zeros_like(p)
+    engine.step()
+    before = p.detach().clone()
+    assert clip.history == [{"scores": 1}]
+    assert torch.equal(before, torch.diag(torch.tensor([0.5, 0.5, 1.0, 1.0], **DOUBLE)))
+    assert engine.state[p]["radius"].item() == math.sqrt(5 / 2)
+
+    engine.zero_grad()
+    model(None, inputs={"x": inputs})
+    (torch_ops.linear(eye, p, 1, 1) * (epsilon * before.T)).sum().backward()
+    raw = p.grad.detach().clone()
+    engine.step()
+    assert clip.history == [{"scores": 1}, {}]
+    # Diagonal SVDs only permute coordinates; 16 eps covers scalar norm/sqrt/division rounding.
+    assert torch.allclose(p, math.sqrt(5 / 8) * eye, rtol=0, atol=16 * EPS)
+    assert _fro(p.detach() - before) > 1 / 2 > 2 * _fro(raw)
+    assert derivation.grown_operators["W_q"] == ()
+    assert RETRACTED_UPDATE_OPERATOR in derivation.param_stated["W_q"]
+    assert RETRACTED_UPDATE_OPERATOR in derivation.stated
+
+
+def test_only_the_raw_spectral_ball_discharges_retraction_at_the_ceiling():
+    """The descriptor lacks an invariant for spheres and Stiefel; a raw spectral-ball projection remains bounded."""
+    from tensor_engine.calculus import Manifold
+    from tools.grown_operator_accounting import account
+
+    for manifold in (Manifold(step="raw"), Stiefel(step="raw"), SpectralBall()):
+        optimizer = Assignment([(is_matrix, SGD, manifold)], "constrained")
+        derivation = derive_for(_branch(), optimizer)
+        bounded = isinstance(manifold, SpectralBall)
+        report = account((("constrained", derivation, optimizer),))
+        for use in ("W_a", "W_b"):
+            assert derivation.grown_operators[use] == ()
+            assert (RETRACTED_UPDATE_OPERATOR not in derivation.param_stated[use]) == bounded
+            assert report["cases"]["constrained"][use]["bounded_retraction"] == bounded
+        assert report["counts"]["bounded_retractions"] == (2 if bounded else 0)
 
 
 def test_a_tangent_step_is_not_its_transforms_and_states_its_retraction():
