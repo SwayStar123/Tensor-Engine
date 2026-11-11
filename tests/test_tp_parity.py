@@ -188,6 +188,24 @@ def test_a_sum_of_a_fluctuation_against_its_own_summands_is_refused():
     assert square.terms[Fraction(1)].parity == {}
 
 
+def test_a_selected_coordinate_of_a_source_is_one_draw_not_summed_out():
+    """h = W x along a growing d, coordinate 0 selected (a map dropping d, as `reshape`'s ``physical_index``), copied
+    along a growing e and averaged over it: the same order-one W_0 x at every width. Only a reduction over d sums W out
+    (`Layout._masks`); a selection leaves one draw shared by every particle of the later sum, so the mean is W_0 x."""
+    graph = Graph()
+    d, e = graph.dim("d", width=1), graph.dim("e", width=1)
+    virtual = 64
+    tape = Tape(Layout(graph, {"d": 1, "e": 1}, virtual))
+    tape.layout.add_source("W", (d,))
+    w = particles(virtual, 0).flatten()
+    h = Node(Series.of(w, 0, source("W")), (d,), (virtual,), "h")
+    picked = tape.linear_map(h, lambda c: c[0], (), "picked", same_sign=True)
+    copies = tape.linear_map(picked, lambda c: c.expand(virtual), (e,), "copies", sums=(e,), same_sign=True)
+    total = tape.reduce(copies, lambda c: c.sum(0), (), (e,), "total")
+    torch.testing.assert_close(total.value.coef(1), w[0])
+    assert tape.issues == []
+
+
 def test_derived_sources_belong_to_their_layout_and_an_unregistered_key_is_refused():
     """A derived key is registered on the layout whose sum made it: another layout neither knows it nor masks it, and
     collapsing an unregistered key raises (it is not silently dropped)."""

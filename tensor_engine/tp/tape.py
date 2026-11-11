@@ -200,7 +200,7 @@ class Layout:
         """(the bits of the sources `along` drops for a sum over ``names`` with the summands varying along ``kept``, the
         bits of every derived key, the bits of the sources summed out before). Summed out: varying along growing dims
         that are neither summed nor kept, so the summands depend on it only through earlier sums over its entries (as
-        W u depends on u). The limit's moments are deterministic functions of such a source's moments, and a flip of it
+        W u depends on u; a selected coordinate is re-keyed, `Tape.linear_map`). The limit's moments are deterministic functions of such a source's moments, and a flip of it
         is a symmetry of their law, so a part odd under it has an exactly zero LLN limit (`sum_of`)."""
         masks = self._along_masks.get((names, kept))
         if masks is None:
@@ -266,7 +266,7 @@ class Layout:
         """The key of ``source`` carried onto ``dims`` (``S#a#b``; ``source`` itself on its own dims)."""
         if dims == self.sources[source]:
             return source
-        key = VIEW.join((source, *sorted(dims)))
+        key = VIEW.join((source, *sorted(dims))) if dims else source + VIEW
         if key not in self.views:
             self.views[key] = source, dims
             self._view_bits |= source_mask((key, key + OWN))
@@ -305,7 +305,7 @@ class Layout:
 
     def _derive(self, source: str, dims: frozenset[str]) -> str:
         """The key of ``source`` restricted to ``dims`` (``S@a@b``), registered so `along` masks it by bits."""
-        key = DERIVED.join((source, *sorted(dims)))
+        key = DERIVED.join((source, *sorted(dims))) if dims else source + DERIVED
         if key not in self.derived:
             self.derived[key] = source, dims
             self._along_masks = {}
@@ -598,10 +598,17 @@ class Tape:
                    same_sign: bool = False) -> Node:
         """A fixed linear map of the arrays (reshape, rope, ...). ``sums``: the dims whose coordinates the map copies x
         into (new axes of copies), which its gradient sums over (`_summed`). ``segments``: a regroup's (`regroup`): it
-        maps its keys' dims forward and its gradient's back (`Layout.regrouped`). ``same_sign``: the map's coefficients
-        share one sign (a selection, copy, placement or sum), so it carries x's noise (`carried`); else that is
-        `Unknown`."""
+        maps its keys' dims forward and its gradient's back (`Layout.regrouped`). A map dropping growing dims and adding
+        none but copies selects one coordinate of them (a sum is `reduce`): its keys along them become keys along the
+        rest, one draw shared by every particle of a later sum, not summed out (`Layout._masks`); a map onto other
+        growing dims (a slice, a rename) is not mapped. ``same_sign``: the map's coefficients share one sign (a
+        selection, copy, placement or sum), so it carries x's noise (`carried`); else that is `Unknown`."""
         shape = tuple(fn(x.zeros(self.dtype)).shape)
+        names = self.layout._names
+        moved = frozenset().union(*(before for before, after in segments), *(after for before, after in segments))
+        dropped = names(x.axes) - names(axes) - moved
+        if dropped and not names(axes) - names(x.axes) - names(sums) - moved:
+            segments = (*segments, (dropped, frozenset()))
         out = self._regrouped(x.value.map(fn), segments)
         for t in out.terms.values():
             for _, parity, _ in t.parts():
