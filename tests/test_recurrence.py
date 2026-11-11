@@ -1713,8 +1713,8 @@ def test_trained_keys_may_remember_longer_than_the_isotropic_horizon():
     (`EFFECTIVE_MEMORY`). So the read variance still grows from T = 64 to 128 by the predicted 1.585 (isotropic keys,
     `DeltaRule.predict`: 1.016, saturated). Both means within the two-sided 1e-4 normal band of the measured values
     (the null: the sample sds of the reads over sqrt(runs), the ratio's by the delta method), and the isotropic ratio
-    outside it. Null: 0 of 500 seeds reject (0.05 expected at 1e-4). Mutation: keys drawn at bulk rate 0.2 against the
-    rate-0.1 law (ratio 1.34) are rejected in 500 of 500."""
+    outside it. Null: 0 of 20 seeds reject (0.006 expected at 1e-4,
+    three comparisons). Mutation: keys drawn at bulk rate 0.2 against the rate-0.1 law (ratio 1.34), 8 of 8 reject."""
     n, p, runs, rate = 16, 4, 5000, 0.1
     lengths = (64, 128)
     z = stats.norm.isf(LEVEL / 2)
@@ -1749,9 +1749,9 @@ def test_trained_keys_may_remember_longer_than_the_isotropic_horizon():
 def test_the_state_covariance_is_capped_whatever_the_keys():
     """Fixed anisotropic, temporally dependent unit keys, no decay, Gaussian values: the executed read's variance is
     Theorem 8's (beta r nu)^2 / h (|q|^2 - |P^T q|^2), P the product of the key erasures, below the cap
-    (beta r nu)^2 / h |q|^2 (keys fixed, values resampled; the variance's null sd is sqrt(2 / (runs - 1)), the read being Gaussian), within the
-    two-sided 1e-4 normal band. Null: 0 of 500 value seeds reject (0.05 expected). Mutation: keys and query redrawn with the spike's
-    weight 2 in place of 3, against the weight-3 prediction, are rejected in 500 of 500."""
+    (beta r nu)^2 / h |q|^2 (keys fixed, values resampled; the variance's null sd is sqrt(2 / (runs - 1)), the read being
+    Gaussian), within the two-sided 1e-4 normal band. Null: 0 of 60 value seeds reject (0.006 expected). Mutation: keys
+    and query redrawn with the spike's weight 2 in place of 3, against the weight-3 prediction, 10 of 10 reject."""
     n, T, runs, theta, r, nu = 12, 40, 50000, 0.6, 1.3, 0.8
     beta, h = theta / r ** 2, theta * (2 - theta)
     gen = torch.Generator().manual_seed(1)
@@ -1780,8 +1780,9 @@ def test_the_state_covariance_is_capped_whatever_the_keys():
 def test_keys_that_read_the_values_can_exceed_the_state_cap():
     """The cap needs values independent of the keys: scalar q = 1, beta = 1/2, N(0, 1) values and k = sign(v) give
     S_t = S_(t-1) / 2 + |v_t| / 2, whose read's mean square tends to (1 + 4 / pi) / 3 ~ 0.758 (within the two-sided 1e-4
-    normal band of the mean, sd from the sample; null: 1 of 2000 seeds rejects, 0.2 expected, the reads being skewed;
-    mutation: independent keys k = 1 are rejected in 2000 of 2000), above the cap b^2 c ||q||^2 / h = 1/3 (b = 1/2, c = 1, h = 3/4) of `claims.DELTA_RULE_STATE_CAP`."""
+    normal band of the mean, sd from the sample; null: 0 of 1000 seeds reject, 0.1 expected; mutation: independent keys
+    k = 1, 100 of 100 reject), above the cap b^2 c ||q||^2 / h = 1/3 (b = 1/2, c = 1, h = 3/4) of
+    `claims.DELTA_RULE_STATE_CAP`."""
     runs, T, b = 20000, 40, 0.5
     v = torch.randn(runs, T, 1, generator=torch.Generator().manual_seed(2), dtype=DT)
     reads = delta_rule(torch.ones_like(v), torch.sign(v), v, beta=torch.full((runs, T), b, dtype=DT))[:, -1, 0].pow(2)
