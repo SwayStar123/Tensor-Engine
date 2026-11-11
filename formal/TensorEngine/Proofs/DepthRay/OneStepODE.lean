@@ -8,7 +8,7 @@
    * Width (rows (u_i, v_i) iid N(0, I₂)): the L² LLN for row averages (`lln_L2`), hence κ_n(β) → κ(β),
      ⟨v, u⟩_n → 0, ms u → 1 in L¹ at rate n^-1/2 (`kap_L1`, `cross_L1`, `ms_L1`). -/
 import Mathlib.Analysis.ODE.ExistUnique
-import TensorEngine.Proofs.DepthRay.OneStepLimit
+import TensorEngine.Proofs.DepthRay.OneStepLimit.InitFwd
 
 open MeasureTheory ProbabilityTheory Finset Set
 
