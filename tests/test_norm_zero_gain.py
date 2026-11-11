@@ -1,8 +1,7 @@
 """A norm with a fixed zero gain (`F.layer_norm` / `F.rms_norm` with a zeros weight buffer, traced to
-``constant_gain=0``) has an identically zero input gradient, on every draw and at every step. The norm's backward rule
-reads its gain as Θ(1) (`GAIN` ignores ``constant_gain``) and the gradient as attained, and no stated premise is
-violated (the share premises are vacuous for u = gain * dy = 0): the parameter upstream of it is stepped as if its
-gradient were n^-1. Found by the break-it pass on the centred norm backward (commit 12d1d38a5)."""
+``constant_gain=0``) has an identically zero input gradient on every draw and step. The engine reads it as a structural
+zero (`Norm.backward_zero`), so the parameter upstream is not stepped; before, the backward was read attained at n^-1.
+Found by the break-it pass on the centred norm backward."""
 import pytest
 import torch
 import torch.nn as nn

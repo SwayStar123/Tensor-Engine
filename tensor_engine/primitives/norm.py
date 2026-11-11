@@ -244,10 +244,12 @@ class Norm(Primitive):
 
     # ----- structural zeros: eps > 0, so a zero input gives a zero output and a finite Jacobian -------------------
     def forward_zero(self, op, z, pz):
-        return z[0] or bool(pz)
+        return z[0] or bool(pz) or op.attrs.get("constant_gain", 1.0) == 0
 
     def backward_zero(self, op, z, pz):
-        return [bool(pz)], (z[0] if op.param is not None else None)   # dx: the gain times a Jacobian nonzero at 0
+        # dx: the gains times a Jacobian nonzero at 0; the gain's gradient: the normalised input times the fixed gain
+        fixed_zero = op.attrs.get("constant_gain", 1.0) == 0
+        return [bool(pz) or fixed_zero], ((z[0] or fixed_zero) if op.param is not None else None)
 
     def changes(self, op, d, z0, z1, dp, pz0):
         if op.param is None:                # a fixed map of its input
@@ -288,7 +290,7 @@ class Norm(Primitive):
     def constants(self, op, step):
         import torch
         zero = _per_statistic(op, step.constants[0] == 0, lambda t, axes: t.all(axes, keepdim=True)) \
-            | _centred_single(op, step.shapes[0])
+            | _centred_single(op, step.shapes[0]) | (op.attrs.get("constant_gain", 1.0) == 0)
         return torch.where(zero, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
 
     def demand(self, op, step, out):
