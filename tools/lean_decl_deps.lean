@@ -37,6 +37,10 @@
      theorem <name> <module> <start line> <group> <group> ...
      apply <name> <applied theorem>
 
+   Coverage mode (TE_PRIMCHECK_OUT): instead write JSON body/type constant sets, executable Ops
+   declarations, and elaborated theorem types with premise/equation summaries. The coverage test
+   prepends one primcheck module import per run because the executables' root `main`s clash.
+
    Readers tell these apart from declaration lines by their first token. -/
 import TensorEngine
 import TensorEngine.Rules.Protocol
@@ -274,8 +278,94 @@ def dumpDeps : MetaM Unit := do
           todo := todo.push c
   IO.FS.writeFile outFile ("\n".intercalate out.toList ++ "\n")
 
+/-- JSON constants retain Lean's resolved names; pretty-printed types are diagnostic only. -/
+def constantNames (e : Expr) : Json :=
+  toJson (e.getUsedConstants.toList.map toString |>.mergeSort (· < ·))
+
+/-- Value references, excluding binder/let type annotations retained in elaborated expressions. -/
+def valueConstants : Expr → List Name
+  | .const n _ => [n]
+  | .app f a => valueConstants f ++ valueConstants a
+  | .lam _ _ body _ => valueConstants body
+  | .letE _ _ value body _ => valueConstants value ++ valueConstants body
+  | .mdata _ body => valueConstants body
+  | .proj structName _ body => structName :: valueConstants body
+  | _ => []
+
+/-- A composition must apply the whole op to independent arguments, not certify just `op 0`. Scalar
+    types and their instances may be specialized (e.g. to Real), as in the differential bridges. -/
+def generalApplication (env : Environment) (lhs : Expr) : MetaM Bool := do
+  let .const n _ := lhs.getAppFn | return false
+  let some info := env.find? n | return false
+  forallTelescope info.type fun params _ => do
+    let args := lhs.getAppArgs
+    if params.size != args.size then return false
+    let mut seen : NameSet := {}
+    for (param, arg) in params.zip args do
+      let decl ← param.fvarId!.getDecl
+      if decl.binderInfo == .instImplicit || (← whnf decl.type).isSort then continue
+      let .fvar id := arg | return false
+      if seen.contains id.name then return false
+      seen := seen.insert id.name
+    return true
+
+def equationData (env : Environment) (type : Expr) : MetaM Json :=
+  forallTelescope type fun params result => do
+    let mut premises := false
+    for param in params do
+      if ← isProp (← inferType param) then premises := true
+    let args := result.getAppArgs
+    let equation ← if result.isAppOfArity ``Eq 3 then do
+      let lhs := args[1]!
+      pure <| Json.mkObj [
+        ("lhs", toJson (lhs.getAppFn.constName?.map toString)),
+        ("general", toJson (← generalApplication env lhs)),
+        ("rhs", constantNames args[2]!)]
+      else pure Json.null
+    return Json.mkObj [("premises", toJson premises), ("equation", equation)]
+
+/-- Coverage mode: run separately with each executable imported, since their `main`s clash. Unlike
+    `projectUses`, body edges here exclude types: a type annotation never executes an op. -/
+def dumpPrimcheck (outFile : String) : MetaM Unit := do
+  let env ← getEnv
+  let mut declarations : Array Json := #[]
+  let mut ops : Array String := #[]
+  for h : i in [0:env.header.moduleNames.size] do
+    let mod := env.header.moduleNames[i]
+    if !isProjectModule mod then continue
+    for n in env.header.moduleData[i]!.constNames do
+      let some info := env.find? n | continue
+      let (kind, value) := match info with
+        | .defnInfo v => ("definition", v.value)
+        | .opaqueInfo v => ("definition", v.value)
+        | .thmInfo v => ("theorem", v.value)
+        | _ => ("other", info.type)
+      if kind == "other" then continue
+      let opsModule := (`TensorEngine.Ops).isPrefixOf mod
+      if kind == "definition" && opsModule && (`TensorEngine.Ops).isPrefixOf n &&
+          !env.isProjectionFn n && !(← isInstance n) && (← findDeclarationRanges? n).isSome then
+        ops := ops.push n.toString
+      let candidate := kind == "theorem" && (opsModule ||
+        (`TensorEngine.OpsReal).isPrefixOf mod || (`TensorEngine.Proofs).isPrefixOf mod)
+      let statement ← if candidate then equationData env info.type else pure Json.null
+      let type ← if candidate then
+          withOptions (fun opts => opts.setBool `pp.fullNames true) do
+            pure (toJson (← ppExpr info.type).pretty)
+        else pure Json.null
+      declarations := declarations.push <| Json.mkObj [
+        ("name", toJson n.toString), ("module", toJson mod.toString), ("kind", toJson kind),
+        ("body", toJson ((valueConstants value).eraseDups.map toString)),
+        ("typeConstants", constantNames info.type),
+        ("type", type), ("statement", statement)]
+  IO.FS.writeFile outFile (Json.mkObj [
+    ("ops", toJson ops), ("declarations", Json.arr declarations)]).compress
+
 end DeclDeps
 
 -- one command walks every root's definitions and proofs: no heartbeat budget (a tool, not a proof)
 set_option maxHeartbeats 0 in
-#eval DeclDeps.dumpDeps
+#eval (do
+  if let some outFile ← IO.getEnv "TE_PRIMCHECK_OUT" then
+    DeclDeps.dumpPrimcheck outFile
+  else
+    DeclDeps.dumpDeps : MetaM Unit)
