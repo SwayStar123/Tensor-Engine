@@ -582,7 +582,8 @@ def test_a_growing_copy_sum_leaves_every_band_executed():
     found = []
     for ratio, seeds in ((2, range(SEEDS)), (8, range(SEEDS, 2 * SEEDS))):
         spellings = [_executed(lambda seed: _expert_terms(batched, ratio, seed), seeds) for batched in (False, True)]
-        assert torch.allclose(spellings[0][0], spellings[1][0], rtol=1e-12)
+        for broadcast, batched in zip(spellings[0], spellings[1]):
+            assert torch.allclose(broadcast, batched, rtol=1e-12)
         found.append(spellings[1])
     small_model, large_model, growth_model = _expert_calibrated()
     for terms, model in zip(found, (small_model, large_model)):
@@ -743,7 +744,8 @@ def _check_falls(terms, model, key: int, small: int, large: int, seeds: int) -> 
     for size, pair, calibrated in zip((small, large), found, ratios):
         ratio, se = map(float, _ratio_of_means(*pair))
         assert _conforms(ratio, se, calibrated), (size, ratio, se, calibrated)
-    assert ratio + calibrated.critical * se < 1, (large, ratio, se, calibrated)
+    ratio, se = map(float, _ratio_of_means(*found[1]))
+    assert ratio + ratios[1].critical * se < 1, (large, ratio, se, ratios[1])
     drop, se = map(float, _paired_difference(*found))
     assert _conforms(drop, se, fall), (drop, se, fall)
     assert drop - fall.critical * se > 0, (drop, se, fall)

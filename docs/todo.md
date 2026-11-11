@@ -110,7 +110,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   (`positivity.READINGS` lists forward keys only): pre-existing, found in review.
   Random backward independence (tasks 121, 123): split into the init reading, discharged per use by `chronology`
   (Lean `transpose_sandwich_program`, P51 1A on the executed program) where the use's W^T g is summed with no other
-  vector on the way up, and `trained random backward independence` (stated). Missing lemma for residual / fan-in
+  vector on the way up, and `trained random backward independence` (stated). A parameter view counts as a matrix use only
+  when it is the whole stored tensor (frontend `whole_view`); a slice keeps the statement. Missing lemma for residual / fan-in
   graphs: non-cancellation of a sum of transposed vectors (P51 4.5 sum bound or 1B, under global consumer ordering).
   Open: a per-ray discharge (every certified fan-in must grow on every axis); the bridge "the graph in a topological
   order is a GenX program" (`transpose program bridge`, stated where the guard discharges) is not in Lean. Stated, not

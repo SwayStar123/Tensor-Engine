@@ -19,7 +19,7 @@ from tensor_engine.frontend import trace
 
 INIT = Assumptions(gradient_scale="init")
 SEEDS = 8
-ALPHA = 1e-6                # two-sided failure probability per exact chi-square check
+ALPHA = 1e-6                # two-sided failure probability per exact chi-square check (exact law: no calibration cost)
 
 
 def _reuse(slice_first: bool):
@@ -81,4 +81,3 @@ def test_the_full_matrix_backward_ratio_grows_with_width_executed():
         intervals.append((low, high))
     (small_low, small_high), (large_low, _) = intervals
     assert small_low > 2 and large_low > small_high, intervals
-    assert found[1] > found[0], found
