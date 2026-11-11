@@ -3168,9 +3168,9 @@ class _Builder:
 
     def refuse_zero_gain(self, node: str, name: str, parameter_map: ParameterMap | None = None) -> None:
         """A learned gain (a norm's weight, a broadcast multiplier) whose rule reads it at its init scale: one whose
-        value at this use (through its map: a selection, 1 + w) is zero in every build would be read as Theta(1), with
-        the gradient it cuts at step 1 read as live."""
-        if not any(torch.any(params[name] if parameter_map is None else parameter_map.apply(params[name]))
+        value at this use (through its map: a selection, 1 + w) is zero in any traced build would be read as Theta(1)
+        there, with the gradient it cuts at step 1 read as live."""
+        if not all(torch.any(params[name] if parameter_map is None else parameter_map.apply(params[name]))
                    for params in self.params):
             raise FrontendError(f"{node}: learned gain {name!r} is zero at init (not supported: its rule reads the "
                                 "gain at its init scale)")

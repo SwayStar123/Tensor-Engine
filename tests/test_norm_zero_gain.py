@@ -151,3 +151,28 @@ def test_a_fixed_zero_gain_norm_never_changes():
     after = model(None, record=True, inputs=x)[1]["dead"][0]
     assert torch.count_nonzero(model.params[model.key("W", 0)].grad) > 0
     assert torch.count_nonzero(before) == 0 and torch.count_nonzero(after) == 0
+
+
+class WidthZeroGain(nn.Module):
+    """head(z + layer_norm(lin(z))) with the norm's weight zero only at width ``zero_at``."""
+
+    def __init__(self, w, zero_at):
+        super().__init__()
+        self.emb, self.lin, self.head = nn.Embedding(V, w), nn.Linear(w, w, bias=False), nn.Linear(w, V, bias=False)
+        self.norm = nn.LayerNorm(w, bias=False)
+        nn.init.constant_(self.norm.weight, float(w != zero_at))
+
+    def forward(self, tokens):
+        z = self.emb(tokens)
+        return self.head(z + self.norm(self.lin(z)))
+
+
+@pytest.mark.parametrize("zero_at", [32, 64])
+def test_a_gain_zero_in_one_traced_build_is_refused(zero_at):
+    torch.manual_seed(0)
+    model = WidthZeroGain(zero_at, zero_at).double()
+    out = model(*example(model))
+    (out * torch.randn_like(out)).sum().backward()
+    assert torch.count_nonzero(model.lin.weight.grad) == 0
+    with pytest.raises(FrontendError, match="is zero at init"):
+        trace(lambda w: WidthZeroGain(w, zero_at), example, (32, 64), {"tokens": "BT"})
