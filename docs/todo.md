@@ -76,6 +76,20 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   input, so `Reshape.axis_links` refuses every 2-D conv to token front-end (hf_vit, timm-ViT, the UNet; out of the
   limit's reach before too): record a spatial linear's executed layout (`Linear.output_layout`).
   → `research/tp_calculator.md` "The limit as the reference"
+- **DeepSeek / Adam's capped built shares.** V4.1's nine and V4's six uses' built-part evaluations exceed the monomial
+  cap (33–38 > 32) and are pinned at the operator-norm bound (task 102: the others keep exact shares); the experts'
+  inputs keep init g^-½ n^-½. A smaller form of those evaluations would derive them.
+- **Per-axis built shares.** `provenance.derive_propagation` reads a share whose evaluation does not settle per axis
+  and keeps the product, checking neither joint optimality nor joint stability: the product can under-read the joint
+  share (DeepSeek-V4's experts: g^-½ per axis, 1 at n = g). Derive the joint share or bound it soundly.
+- **Premises into export and codegen.** `coefficient_premises` carries the per-axis product premises to every
+  consumer; extend it to every stated premise on a coefficient (inits held on joint rays too) and to
+  `Traced.apply_multipliers` (owner: separate task).
+- **Geometric stream approaches, proved.** A stream approaching its fixed point geometrically while the exact solve
+  refuses (its pass outgrows the 32-monomial cap) runs to the 200-sweep cap, twice per built sweep: test_damping_regime's
+  DeepSeek case takes over an hour (step 1's built sweeps). An observed geometric phase can still meet a hidden piece
+  (`_creeping`; halving into a capping piece), so only a proof may stop it: `swept` must accept the envelope whose one
+  piece moves (mixed signs), or the solve must fit the cap.
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 103: fast tier −28 to −37 % against master on two
   4-core hosts, 39:05 -> 24:44 and 51:58 -> 36:48; #148's release-gate Monte Carlo adds ~13 CPU-min at its counts);
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;
@@ -137,6 +151,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   it read apart (a packed random `in_proj_bias`) are then read coherently, an upper bound (a joint flip of apart
   sources is not modelled). `Bias.law` reads a random bias as Gaussian under every init law.
   → `research/tp_calculator.md`
+- **The init-scale reading (`ParamResult.grad_init`) is a state at no one time.** Step damping's step-1 gradient and
+  steps, and SGD's `grad_peak`, read it; damping refuses `readout_into_stack` under Adam / Muon / mixes. Derive them
+  from onset's true-init states (`onset._forward_at`) or justify the reading (SGD's is a theory question). → findings
+  2026-11-09 'Step damping and SGD's lr sizing read a state at no one time'
 - **P0.6 Cross-architecture validation.** Explain HyperP's small systematic negative lr drift on every vision task
   (−0.18 to −0.28 octaves per doubling, width and depth; findings 2026-10-03) using the sphere-step rank probe;
   packaged for JUPITER (`experiments/p06_jupiter.py`), not run. Runs: P2.17a-b.

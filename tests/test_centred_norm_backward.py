@@ -13,7 +13,7 @@ import torch
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize, rules
 from tensor_engine.assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE
-from tensor_engine.claims import LAYER_NORM_BACKWARD, RMS_NORM_BACKWARD
+from tensor_engine.claims import L2_NORM_BACKWARD, LAYER_NORM_BACKWARD, RMS_NORM_BACKWARD
 from tensor_engine.claims.attainment import InitStructure, Key, attains_table, gated
 from tensor_engine.claims.core import claims_used
 from tensor_engine.exponents import ONE
@@ -87,8 +87,7 @@ def classification(graph):
 def test_the_violated_premise_is_stated_and_the_attainment_is_only_conditional_on_it(head):
     graph = graph_of("layer", head)
     assert BOUNDED_CENTRED_SHARE in derivation_of(graph)[0].stated
-    assert classification(graph) == ("conditional", f"{LAYER_NORM_BACKWARD.name} given {BOUNDED_RADIAL_SHARE.name}; "
-                                                    f"{BOUNDED_CENTRED_SHARE.name}")
+    assert classification(graph) == ("conditional", f"{LAYER_NORM_BACKWARD.name} given {BOUNDED_CENTRED_SHARE.name}")
 
 
 @pytest.mark.parametrize("width", WIDTHS)
@@ -166,7 +165,8 @@ def test_the_backward_rule_reads_the_claim_of_its_norm_kind():
 
 
 @pytest.mark.parametrize("source, shares", [
-    (LAYER_NORM_BACKWARD, (BOUNDED_RADIAL_SHARE, BOUNDED_CENTRED_SHARE)), (RMS_NORM_BACKWARD, (BOUNDED_RADIAL_SHARE,))])
+    (LAYER_NORM_BACKWARD, (BOUNDED_CENTRED_SHARE,)), (RMS_NORM_BACKWARD, (BOUNDED_RADIAL_SHARE,)),
+    (L2_NORM_BACKWARD, (BOUNDED_RADIAL_SHARE,))])
 def test_the_backward_reading_is_attained_only_conditionally_on_its_share(source, shares):
     """Basis: the exact-in-exponent claim itself, never the uncorrelated-cotangent init constant (`*_lower_init`)."""
     entries = {how_detail for key, how_detail in attains_table().items() if key[:3] == ("norm", "backward", source.name)}
@@ -174,9 +174,9 @@ def test_the_backward_reading_is_attained_only_conditionally_on_its_share(source
 
 
 @pytest.mark.parametrize("entries", [2, 4])
-def test_the_init_reading_needs_three_centred_entries(entries):
-    """The init reading (constant 1 - 2/n) is gated off over two fixed entries, where span{1, y} is the whole space and
-    the executed gradient is the eps residue; over four it holds."""
+def test_the_conditional_reading_needs_three_centred_entries(entries):
+    """Over two fixed entries span{1, y} is the whole space, so the share premise cannot hold and the executed
+    gradient is the eps residue; over four entries the reading remains conditional on the centred share."""
     g = Graph()
     d = g.dim("d", base_size=entries)
     y = g.norm(g.linear(g.input("x", g.dim("din", base_size=8), encoding="dense"), d, "embed"), "ln", gain=False,

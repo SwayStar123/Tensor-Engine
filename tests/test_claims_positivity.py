@@ -32,6 +32,7 @@ from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, C
                                   RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT,
                                   positivity)
 from tensor_engine.activations import ACTIVATIONS
+from tensor_engine.assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE
 from tensor_engine.claims import attainment
 from tensor_engine.nondegeneracy import witnesses
 from tensor_engine.onset import DegenerateInit, zero_at_init
@@ -1018,7 +1019,7 @@ def test_structural_lower_entry_needs_every_condition():
     assert attainment.gated(plain, attains(*plain), lambda: pytest.fail("not needed")) == ("exact", "")
 
 
-def _contracted_scale_witness(kind: str) -> Graph:
+def _contracted_scale_witness(kind: str, eps: float) -> Graph:
     """P39 re-review witness: x = c w, c = |a|^2 / n a contraction of a over m (its limit Theta(1)) carried along n,
     a norm of x, read by n^-2 w (z shares w): u = n^-2 w is parallel to x."""
     g = Graph()
@@ -1027,7 +1028,7 @@ def _contracted_scale_witness(kind: str) -> Graph:
     w, a = g.linear(g.input("cw", one), n, "w"), g.linear(g.input("ca", one), m, "a")
     wa = g.mul(g.expand(w, (n, m), "wm", new=(1,)), g.expand(a, (n, m), "am", new=(0,)), name="wa")
     raw = g.linear(wa, one, "contract", shared="a", over=(m,), scale=Mono.of(width=-1))
-    y = g.norm(g.reshape(raw, (n,), "x"), "N", gain=False, kind=kind, eps=1e-12)
+    y = g.norm(g.reshape(raw, (n,), "x"), "N", gain=False, kind=kind, eps=eps)
     g.loss(g.linear(y, one, "z", shared="w", scale=Mono.of(width=-2)))
     return g
 
@@ -1038,7 +1039,7 @@ def _chi_square_band(dof: int) -> tuple[float, float]:
     return dof - 2 * math.sqrt(dof * TAIL), dof + 2 * math.sqrt(dof * TAIL) + 2 * TAIL
 
 
-@pytest.mark.parametrize("kind, eps", [("l2", 1.0), ("rms", 1e-4), ("layer", 1e-4)])
+@pytest.mark.parametrize("kind, eps", [("l2", 1.0), ("rms", 1e-5), ("layer", 1e-5)])
 def test_the_norm_backward_is_conditional_where_the_gradient_is_parallel_to_the_input(kind, eps):
     """The witness rows' reading of the norm (`nondegeneracy.witnesses`) keeps every norm backward term conditional on
     its stated share (no flip certificate is sound: the provenance parity of x drops the contraction's dependence on
@@ -1047,14 +1048,15 @@ def test_the_norm_backward_is_conditional_where_the_gradient_is_parallel_to_the_
     (eps / R^2)^2 exactly, R^2 = S + eps (l2: S = |x|^2), ms(x) + eps (rms), ms(centre x) + eps (layer, times the
     centred share |centre x|^2 / |x|^2 of u). With |w|^2, |a|^2 ~ chi^2_n (centre w: chi^2_{n-1}) in their bands: l2's
     falls like n^-2, rms / layer sit at the eps scale, all far below the uncorrelated reading's 1 - 2/n."""
-    g = _contracted_scale_witness(kind)
+    g = _contracted_scale_witness(kind, eps)
     stated = {s.name for s in derive_for(g, SGD).stated}
     _, sets = witnesses(lambda: derive_for(g, SGD))
     rows = [row for found in sets for row in found.rows if row.op == "N"]
     keys = [key for key in ATTAINS if key[:3] == ("norm", "backward", f"{kind}_norm_backward")]
     read = {attainment.gated(key, attains(*key), lambda: row.holds) for row in rows for key in keys}
-    assert rows and {how for how, _ in read} == {"conditional"}
-    assert all(set(detail.partition(" given ")[2].split("; ")) <= stated for _, detail in read), (read, stated)
+    premise = BOUNDED_CENTRED_SHARE if kind == "layer" else BOUNDED_RADIAL_SHARE
+    assert premise.name in stated
+    assert rows and read == {("conditional", f"{kind}_norm_backward given {premise.name}")}
     generator = torch.Generator().manual_seed(7)
     for width in (256, 4096):
         (a_low, a_high), (w_low, w_high) = _chi_square_band(width), _chi_square_band(width - (kind == "layer"))
@@ -1069,8 +1071,15 @@ def test_the_norm_backward_is_conditional_where_the_gradient_is_parallel_to_the_
             (y * w).sum().div(width ** 2).backward()
             h = x.detach()
             z = h - h.mean() if kind == "layer" else h
+            u = y.grad
+            energy = u.pow(2).sum()
+            share = (u * z).sum().pow(2) / (energy * z.pow(2).sum())
+            if kind == "layer":
+                share += u.sum().pow(2) / (width * energy)
+            # u is parallel to x: its radial (layer: constant plus centred-radial) share is 1, violating c < 1.
+            assert share.item() == pytest.approx(1.0, abs=1e-12, rel=0), (kind, width, share.item())
             radius = z.pow(2).sum() + eps if kind == "l2" else z.pow(2).mean() + eps
-            kept = (x.grad.pow(2).sum() * radius / y.grad.pow(2).sum()).item()
+            kept = (x.grad.pow(2).sum() * radius / energy).item()
             exact = ((eps / radius) ** 2 * z.pow(2).sum() / h.pow(2).sum()).item()
             assert kept == pytest.approx(exact, rel=1e-6), (width, kept, exact)
             assert (kind == "layer" or band[0] <= kept) and kept <= band[1] < 1 - 2 / width, (width, kept, band)

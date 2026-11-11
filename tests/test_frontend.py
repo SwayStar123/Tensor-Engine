@@ -15,6 +15,7 @@ import torch.nn.functional as F
 from torch import nn
 import torch.nn.utils.parametrize as parametrize
 
+from tensor_engine.parameterization import coefficient_premises
 from tensor_engine import ADAM, MUON, SGD, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
 from tensor_engine import rule_memo
 from tensor_engine import init_law
@@ -1685,8 +1686,10 @@ def test_scalar_lerp_executes_with_outputs_gradients_and_generated_group(stored_
         assert actual_gradient.shape == expected_gradient.shape
         torch.testing.assert_close(actual_gradient, expected_gradient)
 
-    rules = parameterize(derive(traced.graph), ADAM)
-    runtime = generate(traced, model, rules, {"width": 4}, 1e-3, 1e-8, numeric_scales={}, base_betas=(0.9, 0.99)).load()
+    d = derive(traced.graph)
+    rules = parameterize(d, ADAM)
+    runtime = generate(traced, model, rules, {"width": 4}, 1e-3, 1e-8,
+                       premises=coefficient_premises(d), numeric_scales={}, base_betas=(0.9, 0.99)).load()
     group = next(group for group in runtime["param_groups"](model) if group["name"] == "weight")
     assert group["params"][0] is model.weight
     assert tuple(group["params"][0].shape) == stored_shape
@@ -3581,7 +3584,8 @@ def test_init_is_reproducible_across_independent_traces():
         torch.manual_seed(0)
         t.init_(model, r, {"width": 256})
         inits.append(model.state_dict())
-        plans.append(generate(t, model, r, {"width": 256}, 1e-3, 1e-8, numeric_scales=d.numeric_scales,
+        plans.append(generate(t, model, r, {"width": 256}, 1e-3, 1e-8,
+                              premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
                               base_betas=(0.9, 0.99)).init)
     assert inits[0].keys() == inits[1].keys()
     for name in inits[0]:
@@ -4005,10 +4009,12 @@ def test_codegen_accepts_a_hidden_width_the_builder_floors():
     t = trace(FloorHidden, lambda m: (torch.randn(4, 16),), (48, 96), {"x": "BF"})
     d = derive(t.graph)
     rules = parameterize(d, ADAM, UnitInit())
-    assert generate(t, FloorHidden(100), rules, {"width": 100}, 1e-3, 1e-8, numeric_scales=d.numeric_scales,
+    assert generate(t, FloorHidden(100), rules, {"width": 100}, 1e-3, 1e-8,
+                    premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
                     base_betas=(0.9, 0.99)).groups
     with pytest.raises(ValueError, match="is not its shape at scale"):
-        generate(t, FloorHidden(104), rules, {"width": 100}, 1e-3, 1e-8, numeric_scales=d.numeric_scales,
+        generate(t, FloorHidden(104), rules, {"width": 100}, 1e-3, 1e-8,
+                 premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
                  base_betas=(0.9, 0.99))
 
 
@@ -4021,7 +4027,8 @@ def test_orthogonal_init_follows_the_size_the_model_was_built_with(width):
     t = trace(FloorHidden, lambda m: (torch.randn(4, 16),), (48, 96), {"x": "BF"})
     d = derive(t.graph)
     rules = parameterize(d, ADAM)
-    generated = generate(t, FloorHidden(width), rules, {"width": width}, 1e-3, 1e-8, numeric_scales=d.numeric_scales,
+    generated = generate(t, FloorHidden(width), rules, {"width": width}, 1e-3, 1e-8,
+                         premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
                          init_law="orthogonal", base_betas=(0.9, 0.99)).load()
     for init in (lambda m: t.init_(m, rules, {"width": width}, init_law="orthogonal"), generated["init_"]):
         model = FloorHidden(width)

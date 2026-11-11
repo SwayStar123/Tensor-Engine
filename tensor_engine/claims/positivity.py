@@ -286,10 +286,12 @@ LAYER_NORM_BACKWARD_LOWER_INIT = Claim(
                "second moment s^2 and a fixed x: E[ms(dx)] = (1 - (1 + r (2 - r)) / n) s^2 / R^2 exactly (centring "
                "removes E(sum u)^2 / n = s^2, the radial part r (2 - r) s^2), hence >= (1 - 2/n) s^2 / R^2. "
                "Under these hypotheses exponent g + gain - x is attained with constant 1 - 2/n >= 1/3 (n >= 3). At init u "
-               "need not be uncorrelated (see `rms_norm_backward_lower_init`): the radial share can be Theta(1). A "
-               "gradient constant over the entries is annihilated, one along the output shrunk by eps / (ms(z) + eps) "
-               "(zero only at eps = 0): at init and in training the term is attained only under the stated `bounded "
-               "radial share` and `bounded centred share`."),
+               "need not be uncorrelated (see `rms_norm_backward_lower_init`): its share in span{1, z} can be Theta(1). "
+               "The engine has no per-graph test of uncorrelatedness, so at init too the term is attained only "
+               "conditionally on the stated `bounded centred share` (read by `layer_norm_backward`, constant 1 - c). "
+               "A gradient constant over the entries is annihilated, one along the output shrunk by eps / R^2 "
+               "(zero only at eps = 0); without the share premise the term is only an upper bound, at init and in "
+               "training."),
     terms=LAYER_NORM_BACKWARD.terms,
     lean_identity=PROBABILITY + """
   (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),
@@ -1161,7 +1163,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # under the stated share, read by the exact-in-exponent claim itself
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role): f'conditional: {kind}_norm_backward given {shares}'
        for kind, shares in (('l2', 'bounded radial share'), ('rms', 'bounded radial share'),
-                            ('layer', 'bounded radial share; bounded centred share'))
+                            ('layer', 'bounded centred share'))
        for role in ('in0: g+sigma-x0', 'in0: g-x0')},
     ('norm', 'param_activation', 'gain_param_gradient', 0, '1'):
         ('upper_only: the coherent term needs sum_c x_c not to cancel (an assumption: random-sign x over-'
