@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .assumptions import Stated
-from .calculus import Optimizer
+from .calculus import update_descriptors
 from .errors import DerivationError
 from .exponents import ONE, Mono
 from .grades import Expression
@@ -23,12 +23,12 @@ COEFFICIENTS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minu
 
 @dataclass(frozen=True)
 class Certificate:
-    """The exchange of ``params`` certified under ``optimizer`` alone: each order's maximal point (the walk's first) as
-    each moved parameter's scale over the midpoint's, every one checked to train as the midpoint does. Dropping
-    ``stated`` from `Derivation.stated` holds for the derivation's optimizer; rules rendered under another state it
-    again (`Rule.assumes`, `parameterize`)."""
+    """The exchange of ``params`` certified for the updates ``descriptors`` (`update_descriptors`, the data the checks
+    read): each order's maximal point (the walk's first) as each moved parameter's scale over the midpoint's, every one
+    checked to train as the midpoint does. Dropping ``stated`` from `Derivation.stated` holds for rules rendered under
+    these updates; under any other it is stated again (`Rule.assumes`, `parameterize`)."""
     params: tuple[str, ...]
-    optimizer: Optimizer
+    descriptors: dict
     stated: Stated
     shifts: tuple[dict[str, Mono], ...]
 
@@ -63,7 +63,8 @@ def certify(d: Derivation, optimizer, assumptions, init_independent_of, init) ->
             continue
         if all(shift is not None for shift in shifts):
             d.stated = tuple(s for s in d.stated if s != exchange.stated)
-            d.exchange_certificates += (Certificate(exchange.params, optimizer, exchange.stated, shifts),)
+            d.exchange_certificates += (Certificate(exchange.params, update_descriptors(optimizer, d.params), exchange.stated,
+                                                        shifts),)
 
 
 def _shift(d: Derivation, rules: dict, rescalings, other: Derivation, optimizer, exchange: Exchange) -> dict[str, Mono] | None:

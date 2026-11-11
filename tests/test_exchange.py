@@ -10,7 +10,7 @@ import torch
 from tensor_engine import Assumptions, Mono, derive_for, parameterize
 from tensor_engine import exchange, solve
 from tensor_engine.assumptions import NORM_EPS_DOMINANCE
-from tensor_engine.calculus import ADAM, MUON, SGD, Chain
+from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Elementwise
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
 from tensor_engine.rescaling import Rescalings
@@ -168,3 +168,21 @@ def test_a_certificate_holds_for_its_optimizer_only():
     shape = Shape(BASE, _ratios("width", 2), {})
     mid = losses(d, foreign, NORMUON, shape)
     assert max(gap(mid, losses(o, parameterize(o, NORMUON), NORMUON, shape)) for o in others) > 1e-6
+
+
+def test_a_certificate_holds_for_any_optimizer_with_its_update_data():
+    """The certificate records the updates it read, not an optimizer object: a separately built descriptor with equal
+    update data (another name) does not state the exchange again, and the order points train as the midpoint under it;
+    one whose data differ (an undamped step) does."""
+    d, others = points(qk(), ADAM)
+    traded = d.exchange_certificates[0]
+    same = Chain(Elementwise(), "adam_rebuilt")
+    assert same is not ADAM and same.name != ADAM.name
+    rules = parameterize(d, same)
+    assert rules == parameterize(d, ADAM)
+    assert all(traded.stated not in rules[name].assumes for name in traded.params)
+    shape = Shape(BASE, _ratios("width", 2), {})
+    mid = losses(d, rules, same, shape)
+    assert max(gap(mid, losses(o, parameterize(o, same), same, shape)) for o in others) < ROUNDOFF
+    differing = Chain(Elementwise(damped=False), "undamped")
+    assert all(traded.stated in parameterize(d, differing)[name].assumes for name in traded.params)

@@ -16,7 +16,7 @@ from enum import Enum
 from .assumptions import DECAY_EQUILIBRIUM, PER_TOKEN_POSITIONS, UNREACHED_PARAMETER, Stated
 from .capture import Capture
 from .errors import DerivationError
-from .calculus import DecayRadius, Optimizer
+from .calculus import DecayRadius, Optimizer, update_descriptors
 from .exponents import ONE, Envelope, Mono
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
@@ -165,6 +165,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             raise ValueError(f"{name}: gradient-coupled L2 requires a derived parameter scale")
     schedules = {} if training is None else parameter_schedules(
         d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
+    descriptors = update_descriptors(optimizer, d.params) if d.exchange_certificates else {}
     dropped = [name for name in d.unstepped if name not in d.params]
     source_roles = parameter_roles(d.source) if dropped else {}
     for name in dropped:
@@ -198,9 +199,9 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         transform = optimizer.transform_for(r.param, r.geometry)
         plain = (optimizer.manifold_for(r.param, r.geometry) is None
                  and transform.plain_step)
-        # an exchange certified for another optimizer is stated again (`exchange.Certificate`)
+        # an exchange certified for other updates is stated again (`exchange.Certificate`)
         stated = d.param_stated.get(name, ()) + tuple(c.stated for c in d.exchange_certificates
-                                                      if name in c.params and c.optimizer != optimizer)
+                                                      if name in c.params and c.descriptors != descriptors)
         # a determined SDE lr factor is a trajectory match; transferring a tuned optimum with it is stated on top
         transfer = () if extra is None or isinstance(extra.lr, Undetermined) else (OPTIMUM_TRANSFER,)
         scheduled = () if extra is None else extra.assumes + per_token + transfer

@@ -3183,6 +3183,16 @@ class Assignment(Optimizer):
         return optimizer.weight_decay(r, lr, radius) if manifold is None or not manifold.fixed_radius else None
 
 
+def update_descriptors(optimizer: Optimizer, params: dict) -> dict:
+    """Each stepped parameter's update as data: the transform it runs, its manifold, gradient-coupled L2 and declared
+    memory clocks. Everything `parameterize` reads of ``optimizer`` for the parameter (lr, eps, weight decay, the records
+    `exchange._covariant` checks, the schedules) is a function of these, so equal data render equal rules."""
+    return {name: (optimizer.transform_for(r.param, r.geometry), optimizer.manifold_for(r.param, r.geometry),
+                   optimizer.gradient_coupled_l2_for(r.param, r.geometry),
+                   optimizer.memory_clocks_for(r.param, r.geometry))
+            for name, r in params.items() if r.mu is not None}
+
+
 class Sphere(Assignment):
     """The hypersphere assignment most presets use: matrices on one `Manifold` (HyperP, nGPT).
 
