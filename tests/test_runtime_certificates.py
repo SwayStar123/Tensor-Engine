@@ -6,6 +6,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import ADAM, Mono, derive, derive_for, format_table, parameterize
+from tensor_engine.assumptions import Checked
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.lp import Certificate, rational_point, verify
 from tensor_engine.parameterization import PRODUCT_COEFFICIENTS
@@ -125,8 +126,9 @@ def test_returned_rule_evaluation_outgrowing_the_scale_cap_keeps_the_product(mon
     monkeypatch.setattr(solver, "_evaluated", too_complex)
     d = derive_for(mlp_with_positions(), ADAM)
     assert not d.coupled
-    assert [note.split(";")[0] for note in d.joint_optimality_unchecked] == [
-        f"mu[{name}]: coupled-rule evaluation failed (outgrew the scale cap (probe limit))" for name in ("W_h", "W_out")]
+    assert [(note.kind, note.owners, note.reason.split(";")[0]) for note in d.joint_optimality_unchecked] == [
+        (Checked.KEPT, (name,), f"mu[{name}]: coupled-rule evaluation failed (outgrew the scale cap (probe limit))")
+        for name in ("W_h", "W_out")]
     # the qualification reaches every rendering of the kept coefficients (codegen: tests/test_codegen.py)
     rules = parameterize(d, ADAM)
     assert {name: [s.name for s in r.product_kept] for name, r in rules.items() if r.product_kept} == {
