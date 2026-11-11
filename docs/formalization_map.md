@@ -55,9 +55,9 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (29642 of 334326 lines); **claim-count share: 20%** (214 of 1059 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46417 of 334326 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 38120 lines, of which 20223 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 9%** (29642 of 334446 lines); **claim-count share: 20%** (214 of 1059 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46508 of 334446 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 38129 lines, of which 20223 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -65,13 +65,13 @@ The line volume is dominated by a few large files. All bridge figures describe c
 |---|---:|---:|---|
 | rule | 29637 | 8.9% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 5 | 0.0% | claims -> executor (the training code reads the claim) |
-| rule model | 46417 | 13.9% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
+| rule model | 46508 | 13.9% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 61 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 47753 | 14.3% | cited in `used_by` only (no code reads it; at best a numeric test) |
 | extra | 100347 | 30.0% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 106799 | 31.9% | none (research) |
+| research | 106828 | 31.9% | none (research) |
 | unreached | 3038 | 0.9% | none (no root uses it) |
 
 ### Per area
@@ -130,9 +130,9 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Elementwise | 1376 | 77% | rule | 37 / 42 | activations, assumptions, constants, min_width, primitives | 618 (0) |
 | Coefficients | 1370 | 0% | cited | 0 / 17 | - | 989 (873) |
 | ActLower | 1345 | 24% | cited | 0 / 13 | - | 173 (0) |
+| Positivity | 1297 | 8% | extra | 0 / 20 | - | 301 (0) |
 | TrainingNoAtom | 1288 | 0% | extra | 0 / 7 | - | 126 (0) |
 | RouteFlips | 1246 | 98% | rule | 1 / 4 | primitives | 204 (0) |
-| Positivity | 1177 | 1% | extra | 0 / 20 | - | 292 (0) |
 | StepConstants | 1160 | 100% | rule | 9 / 9 | assumptions, primitives, step_constants | 129 (0) |
 | StreamTransport | 1154 | 0% | extra | 0 / 4 | - | 68 (0) |
 | Ops | 1153 | 97% | rule | - | - | 0 (0) |
@@ -285,7 +285,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - tested-use noncancellation — conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action; special case proved: `SignStein.sign_sum_second_moment` (cited), `SignStein.sign_sum_small_ball` (cited), `SignStein.sign_sum_coherent` (cited). At `assumptions.TESTED_USE_NONCANCELLATION`, `rules.TESTED_USE_NONCANCELLATION`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish; special case proved: `TrainedRules.propagation_zdot` (research), `Programs.netsor_transpose_zdot` (research). At `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 
-*(c) Explicit assumption, nothing proved* (227):
+*(c) Explicit assumption, nothing proved* (230):
 
 - Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
 - Gaussian response not derived — conditional transfer regime — a fixed-memory transform's response claims under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests on the stated response law it names. At `sde.schedule`
@@ -381,12 +381,13 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - independent data coordinates — data assumption — distinct graph inputs, and distinct coordinates of one, are read as independent operands; a property of the data law. At `provenance.INDEPENDENT_DATA`
 - independent score rows — conditional modelling assumption — the score-row law (i.i.d. Gaussian scores per row, independent rows, a random readout at the first step) is stated, not proved; checked against executed signals at T = 4 only. At `primitives.softmax.SCORE_ROWS`
 - independent sign-symmetric innovations — conditional transfer regime — with `sde.TrainingScale.innovations` declared, the fixed-memory offset is exactly zero (the centring claims, proved in Lean) for innovations independent across steps and pooled entries, sign-symmetric, E|xi| finite; skewed or step-correlated gradient noise is not covered. At `sde._fixed_offset_assumption`
+- independent tokens and targets — approximation of the data in the first-step constants — tokens i.i.d. over positions, targets independent of the inputs (`assumptions.DataLaw`); text's next token depends on its context. At `assumptions.INDEPENDENT_TOKENS`
 - init stream/branch orthogonality — width-limit reading, not proved at finite width — the stream/branch cross moment of a normalised residual is O(n^-1/2) per layer; width is taken before depth. At `assumptions.INIT_STREAM_BRANCH_ORTHOGONALITY`
 - inits held on joint rays — conditional modelling assumption — a non-crossed init keeps the product of its per-axis rules where axes grow together: stable, its joint maximality is not derived. At `solve._held_stated`
 - input feature map — conditional modelling assumption — a feature map of integer, per-sample scalar inputs and fixed tables is read as O(1) entries when one draw's RMS ratio across builds reads as exponent 0; its entry law is not derived. At `frontend._Builder.feature_input`
 - input law override — user input — overridden input moments for the first-step constants. At `step_constants.StepConstants.stated.input_statement`
 - input set drift — conditional modelling assumption — a distinct-input cap whose inputs depend on trained parameters is exact at step one and unknown past it (drift lifts it: measured x1.4-3 with lr, findings 2026-11-05); fixed inputs stay exact. At `calculus.INPUT_SET_DRIFT`
-- input-proportional consumer update — conditional modelling assumption — decided where `solve._concat_built` derives the slices the readers build (a reading above them reported `assumptions.NotMaximal`); stated otherwise (tests/test_rule_findings.py section 7). At `assumptions.INPUT_PROPORTIONAL_UPDATE`, `primitives.concat.INPUT_PROPORTIONAL_UPDATE`, `primitives.concat.Concat.assumes`, `solve.INPUT_PROPORTIONAL_UPDATE`
+- input-proportional consumer update — conditional modelling assumption — holds for SGD / Muon consumers, a column-normalised (Adam, sign, Lion) one violates it; decided where `solve._concat_built` derives the slices the readers build (a reading above them reported `assumptions.NotMaximal`); stated otherwise (tests/test_rule_findings.py section 7). At `assumptions.INPUT_PROPORTIONAL_UPDATE`, `primitives.concat.INPUT_PROPORTIONAL_UPDATE`, `primitives.concat.Concat.assumes`, `solve.INPUT_PROPORTIONAL_UPDATE`
 - instantaneous second moment — conditional modelling approximation — Adam's v read as one step's squared gradient; its EMA's narrower spread is not credited. At `precision.range.INSTANTANEOUS_SQUARE`
 - integrable normalised read — conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws. At `primitives.delta_rule.INTEGRABLE_READ`, `primitives.delta_rule.DeltaRule.assumes`
 - iso-horizon training dynamics — conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics. At `sde.ISO_HORIZON`
@@ -414,7 +415,8 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - nonzero long-run covariance — conditional transfer regime — a fixed readout filter with a negative tap at the executed betas (MARS-Lion's), or taps unchecked for want of them, loses Mehler's lower bound, so its long-run covariance is stated nonzero. At `sde._long_run_covariance`
 - norm ball clips at most O(1) — derived from the exponents (the column norm is Theta(1) along some axis), so the exponents are unchanged; whether it clips at the base sizes is not determined. At `norm_ball.ball_effects`
 - norm ball inactive — derived from the exponents (the column norm shrinks along every axis, or the table is zero); whether it clips at the base sizes is not determined. At `norm_ball.ball_effects`
-- norm eps dominance — conditional modelling assumption — the input mean square need not dominate the executor epsilon. At `assumptions.NORM_EPS_DOMINANCE`, `primitives.depth_read.NORM_EPS_DOMINANCE`, `primitives.depth_read.DepthRead.assumes`, `primitives.norm.NORM_EPS_DOMINANCE`, `primitives.norm.Norm.assumes`, `primitives.residual.NORM_EPS_DOMINANCE`, `solve.NORM_EPS_DOMINANCE`, `tp.compare.NORM_EPS_DOMINANCE`, `tp.program.NORM_EPS_DOMINANCE`
+- norm eps dominance — checked at init on the sampled rows of the base build (`validate.norm_eps_dominance`) — the input mean square need not dominate the executor epsilon. At `assumptions.NORM_EPS_DOMINANCE`, `primitives.depth_read.NORM_EPS_DOMINANCE`, `primitives.depth_read.DepthRead.assumes`, `primitives.norm.NORM_EPS_DOMINANCE`, `primitives.norm.Norm.assumes`, `primitives.residual.NORM_EPS_DOMINANCE`, `solve.NORM_EPS_DOMINANCE`, `tp.compare.NORM_EPS_DOMINANCE`, `tp.program.NORM_EPS_DOMINANCE`, `validate.NORM_EPS_DOMINANCE`
+- norm eps dominance beyond the sample — conditional modelling assumption — rows the init check does not sample, and training, need not keep the input mean square above the executor epsilon (a change may cancel the init part). At `assumptions.NORM_EPS_DOMINANCE_BEYOND_SAMPLE`, `primitives.depth_read.NORM_EPS_DOMINANCE_BEYOND_SAMPLE`, `primitives.norm.NORM_EPS_DOMINANCE_BEYOND_SAMPLE`, `primitives.residual.NORM_EPS_DOMINANCE_BEYOND_SAMPLE`
 - norm-gradient susceptibility — derived on paper, unreviewed (docs/research/optimizer_calculus.md); for the exact polar factor pro answers p9 Theorem 10 and p16 Lemma 1.1, unverified; not formalised. At `sde.NORM_GRADIENT_SUSCEPTIBILITY`
 - normal-range storage — conditional numerical regime — stepped values are normal numbers, so the grid spacing is relative (`claims.STOCHASTIC_ROUNDING_VARIANCE` proves the bound under it). At `precision.rounding.NORMAL_RANGE`
 - normalised-stream writes uncorrelated — conditional modelling assumption — the normalised stream's writes are uncorrelated with it, so it forgets at rate c^2 (memory 1/c^2, measured by fp16 emulation); aligned writes forget over 1/c, which the declared length bounds. At `primitives.residual.UNCORRELATED_WRITES`
