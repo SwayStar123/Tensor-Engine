@@ -284,7 +284,7 @@ def test_an_ordinary_muon_operator_reading_keeps_its_spectrum_conditions():
 def test_operator_accounting_keeps_joint_spectrum_readings_separate_from_failures():
     """Muon is conditional on both spectrum premises; a bare independent contraction has a separate failed reading.
     Retraction and decay are additional obligations, never a partition of the transform classifications."""
-    from tools.grown_operator_accounting import account
+    from tools.grown_operator_accounting import account, markdown
 
     independent = Assumptions(update_alignment=Structure.INDEPENDENT)
     sphere = Sphere(SGD, step="raw")
@@ -304,6 +304,16 @@ def test_operator_accounting_keeps_joint_spectrum_readings_separate_from_failure
         assert report["cases"]["muon"][name]["premises"] == spectrum
         assert report["cases"]["sphere"][name]["outside_transform"] == [RETRACTED_UPDATE_OPERATOR.name]
     assert report["outside_transform"] == {DECAYED_UPDATE_OPERATOR.name: 4, RETRACTED_UPDATE_OPERATOR.name: 2}
+    published = markdown(report)
+    assert "4 cases, 8 grown-map uses" in published
+    assert "| derived | 4 |\n| conditional | 3 |\n| failed | 1 |" in published
+    assert "| `" + "` + `".join(spectrum) + "` | 2 |" in published
+    assert f"| `{INDEPENDENT_UPDATE_OPERATOR.name}` | 1 |" in published
+    assert f"| `{DECAYED_UPDATE_OPERATOR.name}` | 4 |" in published
+    assert f"| `{RETRACTED_UPDATE_OPERATOR.name}` | 2 |" in published
+    assert "Bounded retractions: 0 uses (also overlapping)" in published
+    assert "raw spheres lack a certified invariant radius" in published
+    assert "Measured validation failures are separate" in published
 
 
 @pytest.mark.parametrize("wide", ("1/2", "1", "2"))

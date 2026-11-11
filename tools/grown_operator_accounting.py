@@ -1,11 +1,13 @@
 """Report default derivation-grid operator readings, joint premises and outside-transform obligations.
 
     python -m tools.grown_operator_accounting > accounting.json
+    python -m tools.grown_operator_accounting --format markdown > accounting.md
 
 These are derivation classifications. Measured validation failures must be reported separately from test logs.
 """
 from __future__ import annotations
 
+import argparse
 import json
 from collections import Counter
 
@@ -54,10 +56,38 @@ def account(cases) -> dict:
                 cases=records)
 
 
+def markdown(report: dict) -> str:
+    """Render the same accounting for publication, keeping joint conditions and overlapping obligations separate."""
+    counts = report["counts"]
+    lines = [f"Default derivation grid: {counts['cases']} cases, {counts['uses']} grown-map uses.", "",
+             "| Transform reading | Uses |", "|---|---:|",
+             *[f"| {status} | {counts[status]} |" for status in ("derived", "conditional", "failed")], "",
+             "Derived means no transform premise; conditional means every premise in its row is required. "
+             "Failed readings report an issue. None of these establishes grown-map near identity.", "",
+             "| Joint premises for conditional readings | Uses |", "|---|---:|"]
+    lines += [f"| {' + '.join('`' + name + '`' for name in row['premises'])} | {row['uses']} |"
+              for row in report["joint_readings"]]
+    if not report["joint_readings"]:
+        lines.append("| none | 0 |")
+    lines += ["", "Outside-transform obligations overlap the classifications above:", "",
+              "| Obligation | Uses |", "|---|---:|",
+              *[f"| `{name}` | {uses} |" for name, uses in report["outside_transform"].items()], "",
+              f"Bounded retractions: {counts['bounded_retractions']} uses (also overlapping). "
+              "Only supported raw Stiefel/spectral-ball projections under the Frobenius ceiling discharge "
+              "retraction; raw spheres lack a certified invariant radius.", "",
+              "Measured validation failures are separate: this derivation report does not measure them. "
+              "Attach their validation logs and revision separately."]
+    return "\n".join(lines)
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--format", choices=("json", "markdown"), default="json")
+    args = parser.parse_args()
     cases = ((label, derive_for(make(), optimizer, assumptions), optimizer)
              for label, make, optimizer, assumptions in derivation_cases() if label.endswith(" / default"))
-    print(json.dumps(account(cases), indent=2, sort_keys=True))
+    report = account(cases)
+    print(markdown(report) if args.format == "markdown" else json.dumps(report, indent=2, sort_keys=True))
 
 
 if __name__ == "__main__":
