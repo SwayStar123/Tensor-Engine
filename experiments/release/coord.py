@@ -80,12 +80,12 @@ def selector_seeds(widths):
 
 def look_schedule(n0, cap):
     """PROTOCOL 1a.1's registered looks: n_k = ⌈n0·2^(k/2)⌉ (exactly: the least n with n² ≥ n0²·2^k), k = 0, 1, …
-    while ≤ ``cap``. Refused unless it holds a look of at least two seeds and is strictly increasing."""
+    while ≤ ``cap``. Refused unless 2 ≤ n0 ≤ cap (from n0 = 2 on the looks strictly increase)."""
+    if not 2 <= n0 <= cap:
+        raise ValueError(f"n0 {n0}, cap {cap}: the looks need 2 ≤ n0 ≤ cap")
     looks = []
     while (n := math.isqrt(n0 * n0 * 2 ** len(looks) - 1) + 1) <= cap:
         looks.append(n)
-    if not looks or looks[0] < 2 or any(a >= b for a, b in zip(looks, looks[1:])):
-        raise ValueError(f"n0 {n0}, cap {cap}: the looks {looks} are not a strictly increasing schedule from 2 seeds")
     return looks
 
 
