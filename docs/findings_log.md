@@ -130,7 +130,7 @@ gradient/statistic scales remain undetermined, as do post-moment and Gram scales
 
 Rank-one bounds compare the optimizer's total action gain and require one executed use, including broadcast copies
 and depth-tied layers along the requested ray; measurements verify those uses from recorded inputs. Unknown or
-mismatched counts, coupled L2, or changed damping regimes refuse a lift. Slow-memory
+mismatched counts, overlapping stream blocks, coupled L2, or changed damping regimes refuse a lift. Slow-memory
 lag response needs emitted beta1. Evidence and remaining limits: `generality_audit_detail.md`, O-1a and A2-2;
 `test_bounds_rank.py`, `test_precision_range.py`, `test_compounding_bias.py`, `test_beta_clocks.py`.
 

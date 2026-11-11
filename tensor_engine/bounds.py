@@ -124,10 +124,15 @@ def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
     Coupled L2 refuses a nonzero lift: graph uses count data-gradient terms, not the added weight's directions."""
     one_optimizer = optimizer.with_settings(moving=True, rank="one")
     lifted = {}
-    in_block = {op: s for s, block in roles.blocks(d.graph).items() for op in block.ops}
+    in_blocks = {}
+    for stream, block in roles.blocks(d.graph).items():
+        for op in block.ops:
+            in_blocks.setdefault(op, []).append(stream)
     for name, r in d.params.items():
-        one = _one_use(executed_uses(d.graph, name, in_block), axis)
-        if r.mu is None or one is False:
+        if r.mu is None:
+            continue
+        one = _one_use(executed_uses(d.graph, name, in_blocks), axis)
+        if one is False:
             continue
         _refuse_damping_change(name, r, optimizer, one_optimizer, axis)
         fi, fo = r.geometry.read_fan_in, r.geometry.fan_out
@@ -157,18 +162,22 @@ def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
     return lifted
 
 
-def executed_uses(graph, name: str, in_block) -> tuple[Mono, int | None]:
-    """The outer-product terms per step in ``name``'s gradient as the executor runs it (``in_block``: op -> its stream,
-    as `GraphModel` walks it): each use's count, times its stream's blocks where the parameter is shared by every
-    layer (`Graph.tie_depth`). Scale and base summed over its uses; base None where a count is not recorded."""
+def executed_uses(graph, name: str, in_blocks) -> tuple[Mono, int | None]:
+    """Outer-product terms in ``name``'s gradient (``in_blocks``: op -> containing streams). Refuse overlapping
+    blocks: the executor's walk can repeat a use through a different containing stream. Otherwise multiply each
+    use by its stream's depth when tied (`Graph.tie_depth`), then sum; base None where a count is not recorded."""
     counts = []
     for op in graph.ops:
         if op.param is None or op.param.name != name:
             continue
+        streams = in_blocks.get(op, ())
+        if len(streams) > 1:
+            raise ValueError(f"{name}: overlapping-stream-blocks: use {op.output.name!r} belongs to streams "
+                             f"{', '.join(streams)}; its executed-use count is not derived")
         count, base = op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name)
-        if name in graph.depth_tied and op in in_block:
-            start = graph.tensors[in_block[op]].producer
-            blocks = graph.base_depths.get(in_block[op])
+        if name in graph.depth_tied and streams:
+            start = graph.tensors[streams[0]].producer
+            blocks = graph.base_depths.get(streams[0])
             count += primitives.of(start).stream_depth(start)
             base = None if None in (base, blocks) else base * blocks
         counts.append((count, base))

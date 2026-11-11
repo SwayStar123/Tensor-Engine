@@ -71,35 +71,50 @@ def test_polar_entry_scale_cancels_the_rank_action_gain(optimizer):
     assert rank_one_lifts(resolved, "width", optimizer) == {}
 
 
-def _action(optimizer, r, n: int, uses: int, seed: int) -> float:
-    """Mean ||u x|| / ||x|| over the step's own inputs x, for the executed first step u (lr 1) on the gradient of
-    ``uses`` Gaussian outer products, of an n x n Gaussian init."""
+def _diagonal_action(optimizer, r, n: int, uses: int) -> float:
+    """Own-input action of a sphere-normalised first step on equal coordinate singular directions."""
     import torch
     from tensor_engine.torch_optim import EngineOptimizer, update_config
-    gen = torch.Generator().manual_seed(seed)
-    weight = torch.nn.Parameter(torch.randn(n, n, generator=gen, dtype=torch.float64) / n ** 0.5)
-    x, delta = (torch.randn(uses, n, generator=gen, dtype=torch.float64) for _ in range(2))
-    weight.grad = delta.T @ x
+    weight = torch.nn.Parameter(torch.eye(n, dtype=torch.float64))
+    x = torch.eye(n, dtype=torch.float64)[:uses]
+    support = x.T @ x
+    weight.grad = support
     step = EngineOptimizer([{**update_config(optimizer, r.param, r.geometry), "params": [weight], "lr": 1.0,
                              "betas": (0.9, 0.95), "eps": 1e-8}])
     group = step.param_groups[0]
+    raw = group["transform"].execute(weight.grad, {}, 1, group["betas"], group["eps"], weight=weight)
+    # Verify the transform's scalar-support premise before bounding just the normalisation's rounding.
+    assert torch.isfinite(raw).all() and raw[0, 0] > 0
+    assert torch.equal(raw, raw[0, 0] * support)
+    assert raw.norm() > 1e-12   # the sphere normalisation's denominator floor is inactive
     u = step._direction(group, {"t": 1, "radius": step._norms(weight.detach(), group["per"], group["side"])},
                         weight.grad, weight)
-    return float((torch.linalg.norm(x @ u.T, dim=1) / torch.linalg.norm(x, dim=1)).mean())
+    assert torch.isfinite(u).all() and u[0, 0] > 0
+    assert torch.equal(u, u[0, 0] * support)
+    return float(u[0, 0])
 
 
 @pytest.mark.parametrize("optimizer", [Sphere(SHAMPOO2), Sphere(MUON)], ids=lambda o: o.name)
 def test_normalised_sphere_lift_matches_the_executed_action_ratio(optimizer):
-    """The rank-one / full-rank (4n well-conditioned uses) action ratio's width slope is the derived lift. Measured
-    per-seed slopes 0.43-0.57 (Sphere(Shampoo2)) and 0.50-0.51 (Sphere(Muon)), 4-seed mean SD ~0.03: the 0.2
-    tolerance is over 6 SD and under half the gap to the nearest other half-integer."""
+    """For k coordinate directions G=P_k, both tested transforms return c P_k. At radius sqrt(n), the normalised step
+    acts by sqrt(n/k) on its own inputs, so the one/full action ratio is exactly sqrt(n), without sampling error.
+    Once scalar support is checked exactly, only the float64 norms and scalar arithmetic contribute rounding."""
     d = derive_for(_one_use(mlp(biases=False)), optimizer)
     r = d.params["W_h1"]
     widths = (32, 128)
-    ratios = [np.mean([_action(optimizer, r, n, 1, seed) / _action(optimizer, r, n, 4 * n, seed) for seed in range(4)])
-              for n in widths]
-    slope = np.log(ratios[1] / ratios[0]) / np.log(widths[1] / widths[0])
-    assert abs(slope - float(rank_one_lifts(d, "width", optimizer)["W_h1"])) < 0.2
+    ratios = [_diagonal_action(optimizer, r, n, 1) / _diagonal_action(optimizer, r, n, n) for n in widths]
+    ratio = ratios[1] / ratios[0]
+    lift = rank_one_lifts(d, "width", optimizer)["W_h1"]
+    expected = (widths[1] / widths[0]) ** float(lift)
+    # Four directions, each with two norms (<= 2n^2+1 operations per norm), plus normalisation and ratios.
+    # A conservative total gives the standard relative rounding bound gamma_m = m*u/(1-m*u).
+    operations = 16 * sum(n * n for n in widths) + 64
+    unit_roundoff = np.finfo(np.float64).eps / 2
+    error = operations * unit_roundoff / (1 - operations * unit_roundoff)
+    assert abs(ratio / expected - 1) <= error
+    for wrong_lift in (lift - Fraction(1, 2), lift + Fraction(1, 2)):
+        wrong = (widths[1] / widths[0]) ** float(wrong_lift)
+        assert abs(ratio / wrong - 1) > error
 
 
 def test_a_users_rank_one_linear_muon_is_refused():
@@ -336,3 +351,41 @@ def test_depth_tied_executions_on_a_joint_axis_do_not_get_a_rank_one_bound(layer
     if layers == 1:
         fixed_depth = derive_for(g.along({"width": Fraction(1)}), POLAR_RMS)
         assert rank_one_lifts(fixed_depth, "t", POLAR_RMS)["W"] > 0
+
+
+def test_overlapping_stream_blocks_refuse_a_lift_on_a_joint_width_depth_ray():
+    """The outer walk repeats W even with one recorded inner layer: its gradient rank grows with outer depth."""
+    import torch
+    from tensor_engine.parameterization import parameterize
+    from tensor_engine.roles import blocks
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    g = Graph()
+    n = g.dim("n", width=1, base_size=32)
+    outer = g.stream(g.input("x", n, encoding="dense"), "outer", depth=Mono.of(outer_depth=1))
+    inner = g.stream(outer, "inner", depth=Mono.of(inner_depth=1))
+    h = g.act(g.linear(inner, n, "W"), "tanh", "h")
+    h = g.residual(outer, g.residual(inner, h, "inner_res"), "outer_res")
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head"))
+    g.tie_depth("W")
+    g.freeze("head")
+    depths = {"outer": 1, "inner": 1}
+    g = at_measurement(g, {name: dim.base_size for name, dim in g.dims.items()}, depths, batch=1, seq=1)
+    d = derive_for(g.along({"width": Fraction(1), "outer_depth": Fraction(1)}), POLAR_RMS)
+    use = next(op for op in d.graph.ops if op.param is not None and op.param.name == "W")
+    assert [name for name, block in blocks(d.graph).items() if use in block.ops] == ["outer", "inner"]
+    assert d.params["W"].geometry.base_uses == 1
+
+    for ratio in (1, 2, 4):
+        torch.manual_seed(0)
+        model = GraphModel(d.graph, d, parameterize(d, POLAR_RMS),
+                           Shape({"n": 32, "out": 8}, {"t": ratio}, depths)).double()
+        (out,), recorded = model(None, inputs={"x": torch.randn(1, 1, 32 * ratio, dtype=torch.float64)},
+                                record=True)
+        out.square().sum().backward()
+        assert len(recorded[use.output.name]) == ratio
+        assert torch.linalg.matrix_rank(model.params["W__0"].grad).item() == ratio
+
+    for read in (lambda: rank_one_lifts(d, "t", POLAR_RMS), lambda: bounds(d, d, "t", POLAR_RMS)):
+        with pytest.raises(ValueError, match="W: overlapping-stream-blocks"):
+            read()

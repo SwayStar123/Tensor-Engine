@@ -184,7 +184,9 @@ in `tests/test_generality_audit_<area>.py`.
   The one-use premise is per parameter: its executed uses per step (`bounds.executed_uses`: batch x sequence x
   broadcast copies, x the blocks a depth-tied parameter runs in; not growing along the axis) must be one; an unknown
   count refuses a nonzero lift (a tied W in 4 layers has executed first-gradient rank 4; even one base layer grows
-  on a joint width/depth ray). Coupled L2 refuses a nonzero lift: the weight can supply full-rank directions.
+  on a joint width/depth ray). A use in overlapping stream blocks refuses with `overlapping-stream-blocks`:
+  block membership alone does not establish which stream's depth the executor repeats it over.
+  Coupled L2 refuses a nonzero lift: the weight can supply full-rank directions.
   Both measurement paths verify proposed lifts from recorded matrix inputs on every execution, refusing mismatched
   or uncountable uses. The lift reads the executed optimizer, which `validate.Executed.first_step` carries.
 - **open**: no executed first-step check of unconstrained or raw-sphere Shampoo2, or of unit-RMS / Adam at their
@@ -193,7 +195,8 @@ in `tests/test_generality_audit_<area>.py`.
   the damping-regime refusal with its executed slope; broadcast copies against a one-copy control; depth-tied uses;
   `test_coupled_l2_removes_the_grafts_rank_one_premise`,
   `test_measure_validates_executed_uses_of_a_supplied_derivation`,
-  `test_module_measure_validates_each_parameters_executed_uses`),
+  `test_module_measure_validates_each_parameters_executed_uses`,
+  `test_overlapping_stream_blocks_refuse_a_lift_on_a_joint_width_depth_ray`),
   `tests/test_grades.py` (`test_a_step_reads_its_damped_quantity_at_its_power`).
 - **files**: `bounds.py`, `calculus.py`, `assumptions.py`, `update_norms.py`, `validate.py`.
 ## F-1
