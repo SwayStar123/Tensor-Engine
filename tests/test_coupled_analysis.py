@@ -89,29 +89,45 @@ def test_widths_correlation_and_t_counts(widths_result):
     tolerance = variance_bound(SEEDS) / 2    # the sd's relative error is half the variance's
     for design, rho in RHO.items():
         assert row["designs"][design]["mean_correlation"] == pytest.approx(rho, abs=0.1)
-        level = widths_result["levels"][design]
+        level = widths_result["level"]
         sd = math.sqrt(c @ equicorrelated(rho, 5) @ c)
         assert cs.t_count(1.0, sd / (1 + tolerance), level) <= fit["designs"][design]["t_count"]["n"] \
             <= cs.t_count(1.0, sd * (1 + tolerance), level)
-    assert widths_result["levels"] == {design: coord.test_level(1) for design in RHO}
+    assert widths_result["level"] == coord.pass_level(0)
+
+
+def exclusion_power(row, n, level):
+    """The decay exclusion's exact power (`coord.decay_exclusion`, Hotelling's T² of the decayed coordinates, a
+    noncentral F) at ``n`` seeds and ``level`` on an exact-law ``row``'s fitted curve with its seeds' covariance, as
+    `coupled_widths.rejections` draws it."""
+    fit = row["low_side"][0]
+    rms = np.array([row["rms"][str(w)] for w in WIDTHS]).T
+    mapping = np.asarray(coupled_widths.with_decayed(fit, rms)["decayed"]["map"])
+    lead = np.asarray(RATIOS) ** float(fit["exponents"][0])
+    mean, cov = mapping.T @ fit["curve"], mapping.T @ (np.asarray(fit["sigma"]) * np.outer(lead, lead)) @ mapping
+    p = len(mean)
+    return release_seeds.ncf_sf(stats.f.isf(level, p, n - p), p, n - p, n * mean @ np.linalg.solve(cov, mean))
 
 
 def test_widths_calibration(widths_result):
-    """An exact law (null set {0}): on the law the shipped test rejects at its level (Hotelling's T² is exact there),
-    and the decay reading at `seeds.decay_power`'s rate, the exact (z̄, S) law of the same test."""
+    """An exact law (null set {0}): on the law the shipped lack-of-fit test rejects at its level (Hotelling's T² is
+    exact there); the decay exclusion rejects the law at its exact power (`exclusion_power`) and the law times d, in
+    d⊙K, at its level."""
     (row,) = widths_result["rows"].values()
     (fit,) = row["fits"]
     level = coupled_widths.CALIBRATION_LEVEL
     bound = rate_bound(level, REPS)
     for design in ("coupled", "registered"):
         found = fit["calibration"][design]
-        assert found["reason"] is None and set(found["value"]) == {"law", "decay"}
+        assert found["reason"] is None
+        assert set(found["value"]) == {"law", "exclusion at the law", "exclusion at its decay"}
         rates = found["value"]
         assert rates["law"][0] == pytest.approx(level, abs=bound)
-        low_side = next(r for r in widths_record()["designs"][design]["criteria"] if r["low_side"])["low_side"][0]
-        power = release_seeds.decay_power(release_seeds.decayed(low_side), SEEDS, level)
-        assert rates["decay"][0] == pytest.approx(power, abs=rate_bound(power, REPS) + 1 / REPS)
-        assert rates["decay"][0] > level + bound
+        assert rates["exclusion at its decay"][0] == pytest.approx(level, abs=bound)
+        recorded = next(r for r in widths_record()["designs"][design]["criteria"] if r["low_side"])
+        power = exclusion_power(recorded, SEEDS, level)
+        assert rates["exclusion at the law"][0] == pytest.approx(power, abs=rate_bound(power, REPS) + 1 / REPS)
+        assert rates["exclusion at the law"][0] > level + bound
 
 
 TIE = {"rate": "1", "atoms": [[], [["1/2", 4.0]], [["1", 4.0]]]}     # `coord.mix_atoms` of a tie, beta ≤ 4
@@ -168,20 +184,9 @@ def test_widths_skipped_rows_are_listed_with_reasons(widths_result):
     assert "skipped" not in text.split("\n\n")[1]
     assert "- skipped engine forward skipped: undetermined in independent: no single exponent; registered: no single " \
            "exponent; coupled: no single exponent" in text
-    assert "conformance tests not counted" in text
+    assert "the gate's first look's pass-class level" in text
     assert text.count(coupled_widths.CONDITIONAL) == 3    # the counts', the calibration's and the gate's captions
     assert coupled_widths.ESTIMATE not in text and "≈" not in text    # every count of the power rule is exact
-
-
-def test_widths_levels_count_the_conformance_tests_in_the_family():
-    """`coord.judge`'s family: the run's slope checks and low-side fits plus its conformance tests; the captions name
-    the family."""
-    noise = np.random.default_rng(3).multivariate_normal(np.zeros(5), equicorrelated(0.5, 5), size=20)
-    record = {"arch": "llama", "widths": WIDTHS, "steps": 10, "seeds": list(range(1, 21)),
-              "designs": {"coupled": {"criteria": _rows(noise)}}}
-    result = coupled_widths.analyse(record, reps=1, conformance_tests=204)
-    assert result["levels"] == {"coupled": coord.test_level(1 + 204)}
-    assert "its slope checks and low-side fits + 204 conformance tests" in coupled_widths.render(result)
 
 
 def test_widths_rows_must_match_across_designs():
@@ -673,26 +678,23 @@ def dependent_case():
 
 
 def expected_count(rms, level, features=None):
-    """The power rule's plug-in count (`seeds.seed_count`) of a law refitted on the evaluation seeds."""
+    """The planner's count (`coupled_widths.plan_count`) of a law refitted on the evaluation seeds."""
     y = rms**2
     y = y[PILOT:] if features is None else cs.control_adjust(y, features, PILOT)[0]
     fit = coord.low_side(0.0, 2.0, [1.0], RATIOS, y**0.5)
-    coord.fit_passes(fit, level)
-    row = {"arm": "engine", "quantity": "forward", "tensor": "x", "undetermined": None, "slope_holds": True,
-           "slope": None}
-    count, effects = release_seeds.seed_count([{**row, "low_side": [fit]}], level, None)
-    assert not effects[0]["decay_unpowered"]    # every case here powers its decay
-    return count["n"]
+    count = coupled_widths.plan_count(coupled_widths.with_decayed(fit, y**0.5), level)
+    assert count is not None    # every case here has a count
+    return count
 
 
-def test_widths_combination_counts_are_the_power_rules_counts_on_the_evaluation_seeds(dependent_case):
+def test_widths_combination_counts_are_the_planners_counts_on_the_evaluation_seeds(dependent_case):
     record, controls, result = dependent_case
     (fit_result,) = result["rows"][KEY]["fits"]
     for design in RHO:
         rms = np.array([record["designs"][design]["criteria"][0]["rms"][str(w)] for w in WIDTHS]).T
         features = coupled_widths.feature_matrix([controls["designs"][design]["engine"][str(w)] for w in WIDTHS])
         assert features.shape == (SEEDS, 5, 2)
-        level = result["levels"][design]
+        level = result["level"]
         for control, used in (("none", None), ("init+data", features)):
             n = fit_result["combinations"][design, control]["count"]["n"]
             assert n == expected_count(rms, level, used)
@@ -768,10 +770,10 @@ def test_gate_counts_combine_competing_fits_bands():
     assert gate["coupled", "none", "shipped"] == {**_count(21, [19, 25], True), "missing": 1, "info": 0.5}
 
 
-def test_combination_entry_information_is_the_t_s_where_the_decay_is_unpowered():
+def test_combination_entry_information_is_the_smaller_of_the_t_s_and_the_decay_exclusions():
     stats = {"t_info": 2.0, "decay_info": 0.5, "count": {**_count(10, [9, 11], True), "reason": None}}
     assert coupled_widths.combination_entry(stats) == {"count": stats["count"], "info": 0.5, "reason": None}
-    assert coupled_widths.combination_entry({**stats, "decay_info": None})["info"] == 2.0
+    assert coupled_widths.combination_entry({**stats, "decay_info": 3.0})["info"] == 2.0
     missing = {**stats, "count": {**_count(None), "reason": "why"}}
     assert coupled_widths.combination_entry(missing) == {"count": missing["count"], "info": None, "reason": "why"}
 
@@ -814,8 +816,9 @@ def test_widths_information_is_the_effect_squared_over_the_per_seed_variance(wid
         spread = low_side["se"] * math.sqrt(SEEDS)
         assert stats["spread_variance"] == pytest.approx(spread**2)
         assert stats["t_info"] == pytest.approx(low_side["a"] ** 2 / spread**2)
-        x = np.asarray(low_side["samples"]) * release_seeds.decay_factor(low_side) @ np.asarray(low_side["map"])
-        lam = x.mean(axis=0) @ np.linalg.solve(np.cov(x, rowvar=False), x.mean(axis=0))   # the seeds' decayed λ̂
+        # H_dec's coordinates are the law's of y / d (`coord.decay_exclusion`): the seeds' λ̂ there
+        x = np.asarray(low_side["samples"]) / coupled_widths.decay_factor(low_side) @ np.asarray(low_side["map"])
+        lam = x.mean(axis=0) @ np.linalg.solve(np.cov(x, rowvar=False), x.mean(axis=0))
         assert stats["decay_info"] == pytest.approx(lam)
         assert widths_result["gate"][design, "none"]["info"] == pytest.approx(min(stats["t_info"], stats["decay_info"]))
     table = coupled_widths.gate_table(widths_result["gate"], ("independent", "none"))
@@ -1024,39 +1027,27 @@ def test_optimum_cut_is_the_variance_ratio_to_the_baseline(optimum_case):
         assert cut_of(table, design, "none", "per-seed") == pytest.approx(base / per_seed["v"], abs=0.005)
 
 
-def test_operating_point_holds_the_level_and_its_mutants_fire_at_different_counts():
-    """An exact law (K = {0}) at registered-like correlation: the level on the law within Monte Carlo error; per
-    mutant the shipped test's rate within Monte Carlo error of `seeds.decay_power` (closed form), whose crossing of
-    POWER is its count; faster decays fire at fewer seeds (d = 0.5, then 0.3, then 0.15). With K = {0} every decay is
-    visible (`visible_decay` at its grid's first step); a mix's null cone hides the slow ones: at the true law, those
-    below 8 / 256 (a fitted curve's noise moves that edge, its cone ~10⁻⁵ wide at these close ratios)."""
+def test_operating_point_holds_the_level_and_the_decay_exclusion_has_its_exact_power():
+    """An exact law (K = {0}) at registered-like correlation: the lack-of-fit level on the law within Monte Carlo
+    error; per count the decay exclusion's rate on the law within Monte Carlo error of its exact power
+    (`exclusion_power`), growing with the count, and on the law times d (in d⊙K) at most its level."""
     reps = 400
     rng = np.random.default_rng(21)
     record = {"arch": "llama", "widths": WIDTHS, "steps": 10, "seeds": list(range(1, 33)), "device": "cpu",
               "designs": {"registered": {"criteria": _rows(rng.multivariate_normal(
                   np.zeros(5), equicorrelated(0.5, 5), size=32))}}}
-    result = coupled_widths.operating_point(record, "registered", [10], [6, 12], 0, reps)
+    result = coupled_widths.operating_point(record, "registered", [10], [6, 12], reps)
     (found,) = result["fits"]
-    assert result["level"] == coord.test_level(1) and found["p"] == 3
+    assert result["level"] == coord.pass_level(0) and found["p"] == 3
     assert found["level"][10]["law"][0] == pytest.approx(coupled_widths.CALIBRATION_LEVEL,
                                                          abs=rate_bound(coupled_widths.CALIBRATION_LEVEL, reps))
-    fit = record["designs"]["registered"]["criteria"][0]["low_side"][0]
-    counts = []
-    for d, mutant in found["mutants"].items():
-
-        def power(n, d=d):
-            return release_seeds.decay_power(release_seeds.decayed(fit, d), n, result["level"])
-
-        for n, (rate, _) in mutant["rate"].items():
-            exact = mutant["exact"][n]
-            assert exact == power(n)
-            assert abs(rate - exact) <= 4 * math.sqrt(max(exact * (1 - exact), 1 / reps) / reps)
-        n = mutant["count"]["n"]
-        assert power(n) >= coord.POWER > power(n - 1)
-        counts.append((d, n))
-    assert [d for d, _ in sorted(counts, key=lambda c: c[1])] == sorted(coupled_widths.MUTANTS, reverse=True)
-    assert found["visible"] == 1 / 256
-    assert coupled_widths.visible_decay({**mixed_fit(), "curve": LAW.tolist()}) == 8 / 256    # at the true law
+    row = record["designs"]["registered"]["criteria"][0]
+    for n, rates in found["exclusion"].items():
+        exact = exclusion_power(row, n, result["level"])
+        assert abs(rates["law"][0] - exact) <= 4 * math.sqrt(max(exact * (1 - exact), 1 / reps) / reps)
+        assert rates["decay"][0] <= result["level"] + rate_bound(result["level"], reps)
+        assert 0 <= rates["planned"] <= 1
+    assert found["exclusion"][6]["law"][0] < found["exclusion"][12]["law"][0]
 
 
 @pytest.mark.parametrize("name", coupled_optimum.CALIBRATION_LAWS)
