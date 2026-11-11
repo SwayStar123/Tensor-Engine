@@ -33,19 +33,66 @@ def test_attention_output_at_init_shrinks_with_independent_values(beta, shrink):
 @pytest.mark.parametrize("beta, common", [("1", "-1/2"), ("13/20", "-13/40"), ("0", "0")])
 def test_attention_over_maps_of_one_token_input_reads_its_score_value_covariance(beta, common):
     """q, k and v of one normed token lookup meet across the keys (`Dependence.across`): the read is the values' common
-    part (seq^-beta/2) or the score-value covariance sd(scores) P^1/2, P^1/2 = d_model^-1/2 over the lookup's rows
-    (P36, `overlap.overlap`), Theta(1) scores here: max(seq^-beta/2, width^-1/2), decided at the exponent
-    level (no issue)."""
-    d = derive(attention_block(), Assumptions(value_independence=beta))
+    part (seq^-beta/2) or the score-value covariance sd(scores) P^1/2, P ~ max(1 / vocab, 1 / d_model) over the
+    lookup's rows (P36 3(b), `overlap.overlap`); a vocabulary growing like the width gives P^1/2 = d_model^-1/2,
+    Theta(1) scores here: max(seq^-beta/2, width^-1/2), decided at the exponent level (no issue)."""
+    d = derive(attention_block(vocab=N(1)), Assumptions(value_independence=beta))
     assert d.forward["scores"] == Mono()
     assert d.forward["attn"] - d.forward["W_v"] == mono_max([T(common), d.forward["scores"] + N("-1/2")])
     assert d.issues == []
 
 
+@pytest.mark.parametrize("beta", ["1", "13/20", "0"])
+def test_attention_over_a_fixed_vocabulary_keeps_its_values_scale(beta):
+    """Over a fixed vocabulary two positions share an id with chance 1 / vocab = Theta(1), so P >= 1 / vocab is Theta(1)
+    (P36 3(b)) and the score-value covariance keeps sd(scores) = Theta(1) of the values' scale, decided (no issue).
+    A raw-torch draw at vocab 8, causal rows, d = 32, 128, 512 measured rms(attn) / rms(v) 0.50, 0.48, 0.48 (the d^-1/2
+    read: 0.18, 0.09, 0.04)."""
+    d = derive(attention_block(), Assumptions(value_independence=beta))
+    assert across_overlaps(attention_block()) == (("attn", Mono()),)
+    assert d.forward["scores"] == Mono() and d.forward["attn"] == d.forward["W_v"] and d.issues == []
+
+
+def _unit_scaled_attention(free_axes: tuple | None) -> Graph:
+    """attention_block's lookup attention with a free multiplier on its output (on ``free_axes``, None: every axis)
+    required exactly unit scale."""
+    g = Graph(seq=T(1))
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    a = g.norm(h, "ln")
+    q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qkv")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.scale(g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge"), name="attn_scale",
+                **({} if free_axes is None else {"free_axes": free_axes}))
+    g.require_unit(o)
+    g.loss(g.linear(g.norm(g.add(h, g.linear(o, d, "W_o"), "res"), "ln_f"), vocab, "unembed"))
+    return g
+
+
+@pytest.mark.parametrize("free_axes", [None, ("seq",)])
+def test_a_unit_multiplier_over_a_fixed_vocabulary_is_the_coherent_reads(free_axes):
+    """Over a fixed vocabulary the overlap read is the values' scale (P = Theta(1)), so a multiplier making the attention
+    output exactly unit is the coherent read's (1), now decided: no issue, where the d^-1/2 read asked for
+    min(seq^1/2, width^1/2) (free on every axis) or was violated (free along seq only)."""
+    derived = derive_for(_unit_scaled_attention(free_axes), ADAM)
+    coherent = derive_for(_unit_scaled_attention(free_axes), ADAM, Assumptions(across_overlaps=()))
+    assert derived.factors == coherent.factors and derived.factors["attn_scale"] == Mono()
+    assert derived.issues == [] and coherent.issues != []
+
+
+@pytest.mark.parametrize("vocab, overlap", [(N(2), N("-1/2")), (N("1/2"), N("-1/4")), (T(1), None)])
+def test_a_lookups_overlap_is_the_larger_of_its_collision_and_rows_terms(vocab, overlap):
+    """P^1/2 = max(vocab^-1/2, d_model^-1/2): a vocabulary outgrowing the width keeps d_model^-1/2, a slower one gives
+    vocab^-1/2; one growing along another axis than d_model (seq) leaves the two unordered, so none is derived."""
+    assert across_overlaps(attention_block(vocab=vocab)) == ((("attn", overlap),) if overlap is not None else ())
+
+
 def test_attention_over_one_token_input_falls_with_its_scores_where_seq_grows_with_width():
     """On the ray seq ~ width the score-value covariance falls with the lookup's width: o ~ max(T^-beta/2,
-    sd(scores) d^-1/2) v = width^-1/2 (measured -0.39, causal rows' log T), no longer reported as an upper bound."""
-    d = derive(attention_block(seq=N(1)))
+    sd(scores) d^-1/2) v = width^-1/2 at a vocabulary growing like the width (measured -0.39, causal rows' log T), no
+    longer reported as an upper bound."""
+    d = derive(attention_block(seq=N(1), vocab=N(1)))
     assert d.forward["attn"] - d.forward["W_v"] == N("-1/2") and d.issues == []
 
 
@@ -86,8 +133,8 @@ def test_averaged_value_change_keeps_the_values_common_part():
     """One position-shared W_v change acts on every key's input, so the attention average of the values' change keeps
     their common part: delta attn = seq^-beta/2 = seq^-1/4 exactly (not a CLT sum over the keys, seq^-1/2), at the
     values' change scale (delta W_v = 1). The forward is attend's overlap read, W_v's scale times max(common part,
-    scores n^-1/2), so it lies strictly below that change: forward <= delta, not equal."""
-    d = derive_for(attention_block(), ADAM, Assumptions(activation_alignment="independent", value_independence="1/2"))
+    scores n^-1/2; a vocabulary growing like the width), so it lies strictly below that change: forward <= delta."""
+    d = derive_for(attention_block(vocab=N(1)), ADAM, Assumptions(activation_alignment="independent", value_independence="1/2"))
     assert d.delta["W_v"] == Mono() and d.delta["attn"] == T("-1/4")
     assert d.forward["attn"] - d.forward["W_v"] == mono_max([T("-1/4"), d.forward["scores"] + N("-1/2")])
     assert d.forward["attn"].le(d.delta["attn"]) and not d.delta["attn"].le(d.forward["attn"])
@@ -135,7 +182,8 @@ def test_attention_sequence_exponents_exclude_the_clt_reading_on_the_shipped_pat
 @pytest.mark.xfail(strict=True, reason=(
     "open (findings 2026-11-08 'Attention over one input's maps reads its values' scale'): tokens over seq^1/2 ids "
     "(beta = 1/2 data) at d = 64 are below the crossover, seq^-beta > var(scores) / width, so the read keeps "
-    "seq^-1/4 (measured -0.21) where the engine reads its asymptote along seq, max(seq^-1/4, width^-1/2): flat; P36"))
+    "seq^-1/4 (measured -0.21) where the engine reads its asymptote along seq, Theta(1) over the graph's fixed "
+    "vocabulary (P >= 1 / vocab): flat; P36"))
 def test_attention_over_beta_half_tokens_follows_the_derived_read():
     """The read attn / W_v and the attention output follow the derivation along seq (slack 0.1)."""
     fits, d = _beta_half_fit()
@@ -280,6 +328,48 @@ def test_attention_over_slot_coupled_norm_keeps_its_coherent_upper_bound():
         "o: attend reads its operands coherent across its growing count, attained at Theta(1) logits"]
 
 
+def _slotted_lookup_attention(encoding: str, norm_axis: int | None = None) -> Graph:
+    """Ids over (slots, table) looked up over the table (slots = width; ``encoding`` one-hot over a fixed table or
+    position ids, one per position), normed over (slots, d), or (``norm_axis``) ids over the table alone normed over d
+    at that executed axis; fresh q, k, v maps, seq ~ width^2."""
+    g = Graph(seq=N(2))
+    slots, d, hd = g.dim("slots", width=1), g.dim("d", width=1), g.dim("hd", width=1)
+    table = g.dim("table", width=2) if encoding == "position_index" else g.dim("table")
+    ids = g.input("ids", (slots, table) if norm_axis is None else table, encoding=encoding)
+    e = g.linear(ids, d, "embed", over=(table,))
+    over = (slots, d) if norm_axis is None else Reduction.of(g, (d,), "ln", ((norm_axis,), 3))
+    h = g.norm(e, "ln", over=over)
+    q, k, v = (g.linear(h, hd, f"W_{c}") for c in "qkv")
+    o = g.attend(g.softmax(g.contract(q, k, over=hd, name="scores", scale=None), "probs"), v, "attn")
+    g.loss(g.linear(o, g.dim("out"), "head"))
+    return g
+
+
+@pytest.mark.parametrize("encoding", ["one_hot", "position_index"])
+def test_a_lookup_of_slotted_ids_keeps_the_coherent_upper_bound(encoding):
+    """Ids with a slot axis the lookup does not consume repeat rows across slots (a rank-d Gram over (slots, d): P =
+    Theta(1), not 1 / (slots d)): the lookup declares no carry (`Primitive.overlap_carry`), so no overlap is read and
+    the read stays coherent, reported."""
+    g = _slotted_lookup_attention(encoding)
+    assert across_overlaps(g) == ()
+    d = derive_for(g, ADAM)
+    assert d.forward["attn"] == d.forward["W_v"]
+    assert [i.split(":")[0] for i in d.issues] == ["attn"] and "read coherent" in d.issues[0]
+
+
+@pytest.mark.parametrize("axis", [0, 1])
+def test_a_norm_executed_over_batch_or_positions_keeps_the_coherent_upper_bound(axis):
+    """A norm whose statistic runs over the executed batch (0) or position (1) axis leaves each position's |h|^2 free
+    (not P36's |h|^2 = n): no overlap is read and the read stays coherent, reported; over d's own axis (2), the
+    control, the overlap is read."""
+    g = _slotted_lookup_attention("one_hot", axis)
+    assert across_overlaps(g) == ()
+    d = derive_for(g, ADAM)
+    assert d.forward["attn"] == d.forward["W_v"]
+    assert [i.split(":")[0] for i in d.issues] == ["attn"] and "read coherent" in d.issues[0]
+    assert across_overlaps(_slotted_lookup_attention("one_hot", 2)) == (("attn", Mono()),)
+
+
 def test_keys_read_at_other_positions_than_the_values_keep_the_coherent_upper_bound():
     """Keys with batch and position swapped (equal counts) read h[s, b] where the values read h[b, s]: no score-value
     covariance through one Gram (P36 needs q, k, v at corresponding positions), so the read stays coherent and the
@@ -332,9 +422,10 @@ def test_a_normalised_residual_of_a_lookup_and_an_expanded_scalar_keeps_the_cohe
 
 def _headed_lookup_attention(normed_over_heads: bool) -> Graph:
     """A lookup to (heads, d), normed over d (or over (heads, d)), fresh q, k, v maps over d to head_dim, heads = d =
-    head_dim = width, seq ~ width^4."""
+    head_dim = vocab = width (P's 1 / vocab term at most 1 / d), seq ~ width^4."""
     g = Graph(seq=N(4))
-    vocab, heads, d, hd = g.dim("vocab"), g.dim("heads", width=1), g.dim("d", width=1), g.dim("head_dim", width=1)
+    vocab, heads, d = g.dim("vocab", width=1), g.dim("heads", width=1), g.dim("d", width=1)
+    hd = g.dim("head_dim", width=1)
     h = g.norm(g.linear(g.input("tokens", vocab), (heads, d), "embed"), "ln",
                over=(heads, d) if normed_over_heads else (d,))
     q, k, v = (g.linear(h, hd, f"W_{c}", over=(d,)) for c in "qkv")
@@ -384,14 +475,15 @@ def test_a_falling_read_leaves_the_eps_of_norms_downstream_uncertified():
 
 
 def test_a_decided_read_derives_the_eps_crossover_of_norms_downstream():
-    """Norm on the output of attention over ids, seq ~ width: the read is decided (width^-1/2; exponent level), so the
-    norm's eps crossover is derived and no issue is reported."""
-    d = derive(attention_block("norm", True, seq=N(1)))
+    """Norm on the output of attention over ids, seq ~ vocab ~ width: the read is decided (width^-1/2; exponent level),
+    so the norm's eps crossover is derived and no issue is reported."""
+    d = derive(attention_block("norm", True, seq=N(1), vocab=N(1)))
     assert d.issues == [] and d.eps_crossovers() == {("attn_norm", "width")}
 
 
 # Tokens uniform over 4096 ids (independent positions, beta = 1): the ids' Gram decays like 1 / T, so past it the read
-# keeps the maps' overlap across the width, var(scores) / d_model (`overlap.overlap`)
+# keeps the maps' overlap, var(scores) max(1 / vocab, 1 / d_model) (`overlap.overlap`): along seq at a fixed vocabulary
+# Theta(1); on the joint ray the vocabulary grows like the width (4096 d_model / 16), so the overlap is d_model^-1/2
 TOKEN_ATTENTION = dict(base={"vocab": 4096, "d_model": 16, "heads": 1, "head_dim": 16}, batch=1, seeds=6)
 # the derivation grid's three attention graphs (`tests/derivation_grid.py`): attn_plain, attn_scaled, attn_norm_unit
 OUTPUTS = {"plain": ("plain", False), "scaled": ("scaled", False), "norm_unit": ("norm", True)}
@@ -400,8 +492,9 @@ OUTPUTS = {"plain": ("plain", False), "scaled": ("scaled", False), "norm_unit": 
 @lru_cache(maxsize=None)
 def _token_attention_seeds(output: str, own_values: bool, joint: bool):
     """The read attn / W_v of the ``output`` graph along seq at a fixed width (T = 256..4096) or along width with seq
-    tied to it (T = 64..1024, d_model = 16..256) (`ratio_seeds`)."""
-    graph = attention_block(*OUTPUTS[output], seq=Mono.of(width=1) if joint else T(1), own_values=own_values)
+    tied to it (T = 64..1024, d_model = 16..256, vocab = 4096..65536) (`ratio_seeds`)."""
+    graph = attention_block(*OUTPUTS[output], seq=Mono.of(width=1) if joint else T(1), own_values=own_values,
+                            vocab=Mono.of(width=1) if joint else None)
     axis, seq, positions = ("width", 64, Mono.of(width=1)) if joint else ("seq", 256, T(1))
     return ratio_seeds(graph, derive_for(graph, ADAM), ADAM, axis, RATIOS, quantity="forward", num="attn", den="W_v",
                        seq=seq, positions=positions, **TOKEN_ATTENTION)
@@ -417,7 +510,8 @@ def _token_attention_read(output: str, own_values: bool, joint: bool):
 @pytest.mark.parametrize("output", OUTPUTS)
 def test_attention_over_maps_of_one_token_input_keeps_its_values_scale_along_seq(output):
     """Along seq at a fixed width, past the crossover (1 / T below var(scores) / d_model), the read over values of the
-    queries' tokens is flat as derived, max(T^-1/2, sd(scores) d_model^-1/2) (P36; plain: measured -0.08 +- 0.004),
+    queries' tokens is flat as derived, max(T^-1/2, sd(scores) P^1/2), P^1/2 = 1 over the fixed vocabulary (P36; at
+    vocab 4096 > d_model the measured P is d_model's, flat along seq either way; plain: measured -0.08 +- 0.004),
     where values of tokens of their own shrink as the engine reads them (T^-1/2; plain: measured -0.38 +- 0.02,
     causal rows' log T); the measurement tells the two apart."""
     shared, own = _token_attention_read(output, False, False), _token_attention_read(output, True, False)
@@ -429,13 +523,15 @@ def test_attention_over_maps_of_one_token_input_keeps_its_values_scale_along_seq
 @pytest.mark.usefixtures("one_thread")
 @pytest.mark.parametrize("output", OUTPUTS)
 def test_attention_over_maps_of_one_token_input_rejects_the_coherent_read_where_seq_grows_with_width(output):
-    """On the joint ray (seq ~ d_model) the engine reads the lookup's overlap, max(T^-1/2, sd(scores) d_model^-1/2)
-    = d_model^-1/2 (P36); the coherent read it replaces is detected on this ray (separation only). Against values of
+    """On the joint ray (seq ~ vocab ~ d_model) the engine reads the lookup's overlap, max(T^-1/2, sd(scores)
+    d_model^-1/2) = d_model^-1/2 (P36); the coherent read it replaces is detected on this ray (separation only). Against values of
     tokens of their own the paired slope difference (plain: -0.38 +- 0.02 and -0.36 +- 0.01, difference -0.02 +-
     0.02) is an uncalibrated measurement (todo): equal exponents need not give equal finite-window bias (the shared
     read carries the extra lambda P term) and that null is not derived, so it confirms nothing."""
     shared = _token_attention_read(output, False, True)
-    graph = attention_block(*OUTPUTS[output], seq=Mono.of(width=1))
+    graph = attention_block(*OUTPUTS[output], seq=Mono.of(width=1), vocab=Mono.of(width=1))
+    derived = derive_for(graph, ADAM)
+    assert derived.forward["attn"] - derived.forward["W_v"] == N("-1/2")
     coherent = derive_for(graph, ADAM, Assumptions(across_overlaps=()))
     coherent_slope = float((coherent.forward["attn"] - coherent.forward["W_v"]).get("width"))
     assert validate.fired([replace(shared, engine=coherent_slope)], NORMED_ATTENTION_SIZES)

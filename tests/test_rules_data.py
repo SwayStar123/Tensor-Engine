@@ -652,13 +652,15 @@ def test_declared_sinkhorn_iteration_growth_is_ablated_to_the_fixed_count():
 
 
 def test_a_derived_overlap_is_ablated_to_the_coherent_end():
-    """Each derived `Assumptions.across_overlaps` entry is toggled off: the average then reads the values' scale."""
+    """Each derived `Assumptions.across_overlaps` entry is toggled off: the average then reads the values' scale (a
+    vocabulary growing like the width, so the overlap read falls below it)."""
     from tensor_engine.model_zoo.models import attention_block
-    derivation = derive(attention_block(), Assumptions(value_independence="1"))
+    vocab = Mono.of(width=1)
+    derivation = derive(attention_block(vocab=vocab), Assumptions(value_independence="1"))
     assert derivation.assumptions.across_overlaps == (("attn", Mono.of(width="-1/2")),)
     ablations = {label: a for label, a in _ablations(derivation) if label.startswith("assumption:across_overlaps")}
     assert set(ablations) == {"assumption:across_overlaps:attn"}
-    ablated = derive(attention_block(), ablations["assumption:across_overlaps:attn"])
+    ablated = derive(attention_block(vocab=vocab), ablations["assumption:across_overlaps:attn"])
     assert ablated.forward["attn"] == ablated.forward["W_v"]
     assert ablated.forward["attn"] != derivation.forward["attn"]
 
