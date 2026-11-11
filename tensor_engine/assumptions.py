@@ -1110,8 +1110,22 @@ LAYER_NORM_UNCORRELATED = Stated(
     "(sum_{i != j} E[x_i x_j] = 0), so centring multiplies its expected mean square by 1 - 1/n; a common mean or "
     "correlations, including those created by an earlier LayerNorm, violate this. The first-step rule plugs this "
     "expected mean square into ms / (ms + eps) and 1 / sqrt(ms + eps) (a concentration step, O(1/sqrt n) at fixed "
-    "width), and its backward's (1 + r(2 - r))/n is not derived from a claim",
+    "width), as does its backward's (1 + r(2 - r))/n (`layer_norm_backward_lower_init`)",
     consequence=("centred_mean_square",))
+
+BOUNDED_RADIAL_SHARE = Stated(
+    "bounded radial share",
+    "the output gradient's radial share stays below a constant c < 1, so the input gradient is the output gradient times "
+    "the gain over the input's RMS (exact in exponent); a consumer reading the output's magnitude at a higher order than "
+    "its direction (a loss on it) breaks this: over-estimate, stable")
+
+BOUNDED_CENTRED_SHARE = Stated(
+    "bounded centred share",
+    "a centred norm's output gradient u (gain times dy) keeps its share in span{1, y} below a constant c < 1 (1 the "
+    "constant over the centred entries, y the normalised output; `layer_norm_backward` annihilates the first exactly and "
+    "shrinks the second by eps / (ms + eps), negligible under `norm eps dominance`), so the input "
+    "gradient is u over the centred input's RMS (exact in exponent); a consumer summing or averaging the output over the "
+    "centred entries, or reading its magnitude (a loss on it), breaks this: over-estimate, stable")
 
 SHARED_BATCH_MEAN = Stated(
     "shared batch mean",
