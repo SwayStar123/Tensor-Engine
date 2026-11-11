@@ -3754,13 +3754,23 @@ def test_grouped_lookup_uses_one_selected_column_and_dense_uses_member_fan_in():
 
 @requires_lean
 def test_sweep_comparison_sees_a_loop_change(monkeypatch):
-    """The sweep comparison sees a change of evaluate's loop: one sweep only (the stream not yet at its fixed point),
-    while the query keeps the real cap."""
+    """The sweep comparison sees a change of evaluate's loop: one sweep only, the exact least fixed point refused (the
+    stream not yet at its fixed point), while the query keeps the real cap. The cap alone changes nothing: past it
+    `_sweep_changes` solves the same fixed point exactly (`_least_fixed_point`)."""
     args = _final_evaluation(GRAPHS["deep"](), ADAM, Assumptions())
-    q, _ = _sweep_query(args)
+    cap = solve.MAX_STREAM_ITERATIONS
+    q, real = _sweep_query(args)
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
-    _, expected = _sweep_query(args)
-    assert _mismatches({q: expected})
+    assert _sweep_query(args) == (q.replace(f" cap={cap} ", " cap=1 "), real)
+
+    def refused(*unused):
+        raise solve.Unsolved("the loop change under test")
+
+    monkeypatch.setattr(solve, "_least_fixed_point", refused)
+    capped, expected = _sweep_query(args)
+    assert expected != real
+    assert capped == q.replace(f" cap={cap} ", " cap=1 ") != q
+    assert _mismatches({q: expected}) and not _mismatches({capped: expected})
 
 
 def _lookup_queries() -> dict:
