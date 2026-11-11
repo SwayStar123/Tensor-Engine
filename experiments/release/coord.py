@@ -1,6 +1,7 @@
 """Gate 1a.1: measured width slopes of every arm against the exponents derived for that arm, on random token batches."""
 
 import argparse
+from collections import Counter
 from contextlib import contextmanager
 from dataclasses import replace
 from fractions import Fraction
@@ -61,6 +62,8 @@ BETA_POINTS = 1025    # `beta_grid`'s points per atom: a product grid over its f
 SUPPORT_TOLERANCE = 1e-10    # `polar_support` stops within this of the max, relative to its terms' size at beta = 0
 SUPPORT_ORDER = 4    # `polar_support`'s Taylor models: the total degree whose monomials join the remainder
 SUPPORT_SPLITS = 1000    # `polar_support`'s guard on its splits per atom: past it, its bound is the leaves' largest
+# `mix_atoms`' most factors per atom: halving each of an atom's d betas once takes `polar_support` 2^d − 1 splits
+MAX_FACTORS = (SUPPORT_SPLITS + 1).bit_length() - 1
 HOTELLING_BITS = (128, 512, 2048, 8192)    # `exact_hotelling`'s interval precisions, tried in turn
 CERTIFY_SHARE = 0.5    # `certified_distance`'s budget: this share of the shift that would bring its bound to the target
 ARMS = ("sp", "mup", "engine")
@@ -301,13 +304,21 @@ def mix_atoms(reached):
     "atoms": [[(s_k kappa_k / p, ratio_k) per factor]]} as exact strings, one factor per ``reached`` crossover read
     s_k = 1 or 2 times (a path reads each at most once), every subset of them, as multisets (the constant: no factor).
     An atom is f = r^lead prod_k (1 + beta_k u)^(s_k kappa_k / p), u = r^-rate, each 0 ≤ beta_k ≤ ratio_k^rate on its
-    own (`low_side` adds lead = power e). None where a reaching crossover's ratio is unknown."""
+    own (`low_side` adds lead = power e). Equal factors are combined first: per distinct factor, how many of its
+    copies are read once and twice. Why the family is refused instead (a string): a reaching crossover's ratio is
+    unknown, or an atom reading every reach has more than MAX_FACTORS factors (`polar_support` could not halve each
+    beta once within SUPPORT_SPLITS)."""
     if any(r.crossover.crossover is None for r in reached):
-        return None
+        return ("a reaching crossover's ratio is unknown, so its path mix's null family has no bound "
+                "(`crossover.PATH_MIX`)")
+    if len(reached) > MAX_FACTORS:
+        return (f"its path mix reads {len(reached)} crossovers: an atom reading each has {len(reached)} betas, past "
+                f"the {MAX_FACTORS} whose box `polar_support` can halve once each within its {SUPPORT_SPLITS} splits")
     (rate,) = {Fraction(r.crossover.power) * (r.crossover.leading - r.crossover.dropped) for r in reached}
-    factors = [(Fraction(r.coefficient) / r.crossover.power, float(r.crossover.crossover)) for r in reached]
-    atoms = {tuple(sorted((str(s * kappa), ratio) for s, (kappa, ratio) in zip(reads, factors) if s))
-             for reads in product(range(3), repeat=len(factors))}
+    copies = Counter((Fraction(r.coefficient) / r.crossover.power, float(r.crossover.crossover)) for r in reached)
+    choices = [[((str(kappa), ratio),) * once + ((str(2 * kappa), ratio),) * twice
+                for once in range(m + 1) for twice in range(m + 1 - once)] for (kappa, ratio), m in copies.items()]
+    atoms = {tuple(sorted(sum(picked, ()))) for picked in product(*choices)}
     return {"rate": str(rate), "atoms": [[list(factor) for factor in atom] for atom in sorted(atoms, key=str)]}
 
 
@@ -609,7 +620,9 @@ def low_side(e, power, drops, ratios, seeds, mix=None):
     (``map``; their mean ``centre``, covariance ``cov``, ddof 1) for `lack_of_fit`: M = diag(1/v) Q (Q
     `lack_of_fit_basis` at v, p columns) for an exact law, diag(1/v) [e_W, Q] for a mix (``mix``, `mix_atoms`, with
     lead = power e added; p = 1 only, as `law_drops` reads a one-gap mix: other orders are refused). Unidentifiable (a reason, not a fit)
-    without more widths than terms, with no more seeds than Z's dimension, or seeds that do not vary. A term the law
+    without more widths than terms, with no more seeds than Z's dimension, seeds all alike (or a with no spread at
+    all), or, for an exact law, a covariance `exact_hotelling` cannot certify nonsingular: no float rank test, which
+    would refuse well-posed rows the gate powers. A term the law
     omits biases a with its own sign (not derived). The exponents are recorded exactly (fraction strings: e, power and
     drops read as exact, a float as its binary value), so `exact_hotelling`'s X is the law's own."""
     exact = [Fraction(power) * Fraction(e), *(Fraction(power) * (Fraction(e) - Fraction(drop)) for drop in drops)]
@@ -645,8 +658,10 @@ def low_side(e, power, drops, ratios, seeds, mix=None):
                                               "coordinates singular"}
     z = ys @ mapping
     cov = np.atleast_2d(np.cov(z, rowvar=False, ddof=1))
-    if np.linalg.eigvalsh(cov)[0] <= dims * np.finfo(float).eps * np.trace(cov):
-        return {"law": law, "unidentifiable": f"{law}: the seeds' lack-of-fit coordinates do not vary"}
+    if mix is None and exact_hotelling({"samples": ys.tolist(), "exponents": [str(x) for x in exact],
+                                        "ratios": list(ratios)}) is None:
+        return {"law": law, "unidentifiable": f"{law}: the seeds' lack-of-fit covariance is not certified nonsingular "
+                                              "(`exact_hotelling`)"}
     fitted = terms @ np.linalg.lstsq(terms, mean / normaliser, rcond=None)[0]     # the law at the seed means
     unit = terms / np.linalg.norm(terms, axis=0)
     return {"law": law, "power": float(power), "exponents": [str(x) for x in exact], "ratios": list(ratios),
@@ -732,41 +747,37 @@ def law_arguments(fit):
 
 def lack_of_fit(fit, level):
     """{"D2", "D2_threshold", "D2_reading", "D2_rejects", "D2_undetermined"} of ``fit``'s lack-of-fit test at ``level``
-    (threshold `lack_of_fit_threshold` at p). An exact law: Hotelling's T², a float rejection decided again on an
-    enclosed exact annihilator (`exact_hotelling`) against `certified_threshold`. A mix: p37's two-cone T± = n
-    min(d²(Z̄, K), d²(−Z̄, K)) (Theorem 9), rejected only on a certified lower bound past `certified_threshold`. Levels:
-    `claims.CERTIFIED_REJECTION_LEVEL`, an exact law's `claims.EXACT_LAW_LEVEL`, given
-    `assumptions.GAUSSIAN_GATE_SEEDS`. The numerical cone's T± (an upper bound) within the threshold passes
-    ("numerical"); else each side's `certified_distance` (from −e₀, polar to K as it stands, else from its numerical direction)
-    ("certified lower bound", their smaller); a numerical rejection not certified passes where each certificate decided
-    (`polar_support`) and is undetermined where one ran out undecided, as is an exact law whose `exact_hotelling` stays
-    singular."""
+    (threshold `lack_of_fit_threshold` at p). An exact law: Hotelling's T², decided by `exact_hotelling`'s certified
+    lower bound against `certified_threshold`. A mix: p37's two-cone T± = n min(d²(Z̄, K), d²(−Z̄, K)) (Theorem 9),
+    rejected only on a certified lower bound past `certified_threshold`. Levels: `claims.CERTIFIED_REJECTION_LEVEL`, an
+    exact law's `claims.EXACT_LAW_LEVEL`, given `assumptions.GAUSSIAN_GATE_SEEDS`. The numerical cone's T± (an
+    upper bound) within the threshold passes ("numerical"), where its float covariance is well conditioned (else the
+    screen is skipped); else each side's `certified_distance` (from −e₀, polar to K as it stands, else from its
+    numerical direction) ("certified lower bound", their smaller); no certified rejection passes where each certificate
+    decided (`polar_support`) and is undetermined where one ran out undecided."""
     n = fit["df"] + 1
     threshold = lack_of_fit_threshold(level, fit["p"], n)
     if "mix" not in fit:
-        d2 = float(n * cone_distance(fit["centre"], fit["cov"], None)[0])
-        if d2 <= threshold * (1 - 1e-6):      # clear of the threshold by far more than the float error
-            return {"D2": d2, "D2_threshold": threshold, "D2_reading": "Hotelling's T²", "D2_rejects": False,
-                    "D2_undetermined": False}
         exact = exact_hotelling(fit)
         if exact is None:
-            return {"D2": d2, "D2_threshold": threshold, "D2_rejects": False, "D2_undetermined": True,
-                    "D2_reading": "undetermined: the float T² is past the threshold and `exact_hotelling`'s covariance "
-                    "enclosure is singular"}
+            raise ValueError("an exact law's lack-of-fit covariance is not certified nonsingular: `low_side` refuses it")
         return {"D2": float(exact), "D2_threshold": threshold, "D2_reading": "Hotelling's T², exact",
                 "D2_rejects": exact > certified_threshold(level, fit["p"], n), "D2_undetermined": False}
     target = certified_threshold(level, fit["p"], n)
-    generators = cone_generators(fit, fit["map"])
-    sides = [cone_distance(sign * np.asarray(fit["centre"]), fit["cov"], generators) for sign in (1, -1)]
-    numerical = n * min(float(d2) for d2, _ in sides)
-    if numerical <= threshold:
-        return {"D2": numerical, "D2_threshold": threshold, "D2_reading": "numerical", "D2_rejects": False,
-                "D2_undetermined": False}
     samples = [[Fraction(y) for y in seed] for seed in fit["samples"]]
+    cov = np.asarray(fit["cov"], dtype=float)
+    numerical, ws = math.nan, [None, None]
+    if np.linalg.eigvalsh(cov)[0] > len(cov) * np.finfo(float).eps * np.trace(cov):    # the float screen is trusted
+        generators = cone_generators(fit, fit["map"])
+        sides = [cone_distance(sign * np.asarray(fit["centre"]), cov, generators) for sign in (1, -1)]
+        numerical, ws = n * min(float(d2) for d2, _ in sides), [w for _, w in sides]
+        if numerical <= threshold:
+            return {"D2": numerical, "D2_threshold": threshold, "D2_reading": "numerical", "D2_rejects": False,
+                    "D2_undetermined": False}
     bounds = []
-    for sign, (_, w) in zip((1, -1), sides):
+    for sign, w in zip((1, -1), ws):
         undecided = False
-        for direction in (-np.eye(len(w))[0], w):        # −e₀ first: it needs no support search
+        for direction in (-np.eye(len(cov))[0], *([] if w is None else [w])):     # −e₀ first: no support search
             bound, decided = certified_distance(fit, samples, direction, sign, float(target) / n)
             if n * bound > target:
                 bounds.append(n * bound)
@@ -774,7 +785,8 @@ def lack_of_fit(fit, level):
             undecided |= not decided
         else:
             reading = ("undetermined: a certificate's support search ran out (`polar_support`)" if undecided
-                       else "numerical, its rejection not certified")
+                       else "numerical, its rejection not certified" if ws[0] is not None
+                       else "no certified rejection (an ill-conditioned covariance skips the float screen)")
             return {"D2": numerical, "D2_threshold": threshold, "D2_reading": reading, "D2_rejects": False,
                     "D2_undetermined": undecided}
     return {"D2": float(min(bounds)), "D2_threshold": threshold, "D2_reading": "certified lower bound",
@@ -857,9 +869,8 @@ def law_fit(reached, engine, ratios, seeds):
         return ("its path mix has several gaps; the null set its lack-of-fit test rests on is derived for one gap "
                 "(`crossover.PATH_MIX`)"), []
     mix = mix_atoms(reached) if mixed else None
-    if mixed and mix is None:
-        return ("a reaching crossover's ratio is unknown, so its path mix's null family has no bound "
-                "(`crossover.PATH_MIX`)"), []
+    if isinstance(mix, str):
+        return mix, []
     fit, decayed = (low_side(lead, power, list(drops), ratios, seeds, mix) for lead in (engine, engine - DECAY))
     for found in (fit, decayed):
         if "unidentifiable" in found:
@@ -1017,6 +1028,11 @@ def lack_of_fit_threshold(level, p, seeds):
     return p * (seeds - 1) / (seeds - p) * float(stats.f.isf(level, p, seeds - p))
 
 
+def lack_of_fit_fails(found):
+    """Whether a `lack_of_fit` result fails the gate: a certified rejection or undetermined."""
+    return found["D2_rejects"] or found["D2_undetermined"]
+
+
 def fit_passes(fit, fail_level, pass_level):
     """Whether a low-side fit's law holds: a / se reaches the one-sided Student-t quantile at ``pass_level`` and the
     lack-of-fit test at ``fail_level`` neither rejects nor is undetermined (`lack_of_fit`; each recorded on ``fit``)."""
@@ -1024,7 +1040,7 @@ def fit_passes(fit, fail_level, pass_level):
     fit["threshold"] = t_isf(pass_level, fit["df"])
     fit.update(lack_of_fit(fit, fail_level))
     fit["t"] = fit["a"] / fit["se"]
-    fit["passed"] = fit["t"] >= fit["threshold"] and not fit["D2_rejects"] and not fit["D2_undetermined"]
+    fit["passed"] = fit["t"] >= fit["threshold"] and not lack_of_fit_fails(fit)
     return fit["passed"]
 
 

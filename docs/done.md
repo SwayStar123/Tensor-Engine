@@ -1,10 +1,10 @@
 # Done
-- **Smaller Lean modules (task 116, 2026-11-10).** Solver certificates: one module per solve, per gauge check and per
-  search; eight hand-written proof files split along their sections. Statements and `#print axioms` unchanged;
-  worst one-edit re-check 55.7 s -> 17.7 s (mean 6.4 s over 164 modules).
 - **The gates' levels in Lean (task 107 goal 1, 2026-11-10).** On task 104's gates: 1a.1's certified two-cone
   rejection (`two_cone_level`, `polar_shift`, `certified_distance_formula`) and 2.1's drift bounds under any divergence
   (`drift_level`, `sign_tail_domination`), each given its Gaussian law as a stated assumption the reports print.
+- **Smaller Lean modules (task 116, 2026-11-10).** Solver certificates: one module per solve, per gauge check and per
+  search; eight hand-written proof files split along their sections. Statements and `#print axioms` unchanged;
+  worst one-edit re-check 55.7 s -> 17.7 s (mean 6.4 s over 164 modules).
 - **Master defects 2 (2026-11-10).** `weight_scales` reads a parameter #141 drops (`Derivation.dropped`: zero at init,
   loss-invariant, gpt's key biases) as zero, not "no derived rule"; the loop-change differential also refuses #149's
   exact fixed point (the cap alone no longer changes the answer); `rules._certified`'s per-call guard, unreachable,
@@ -37,8 +37,8 @@
   the Muon case only. Exact-LP layer, atlas affine sums, release-gate statistics (cached t quantiles, `argmin_reach`
   reuse, a BVLS bound screen) with identical results. Derivation golden byte-identical.
 - **Exact gate nulls (task 104, 2026-11-09).** Gate 1a.1: P37's two-cone lack-of-fit test against the exact path-mix
-  cone, certified rejections, power rule re-derived; registered pilots minimise pilot + count (Llama 7 + 274 → 44 +
-  65, DeepSeek 2800 + 17419 → 53585 + 6731).
+  cone, certified rejections, power rule re-derived; registered pilots minimise pilot + count (Llama 7 + 274 → 46 +
+  66, DeepSeek 2800 + 17419 → 55920 + 6758).
   Gate 2.1: a divergence-valid drift gate on a local C⁰ estimand (t where a test's support is observed, P38's
   certified signs elsewhere) with a joint t across widths (cubic 0.95 at 21 seeds, was 39; mnar 31, was refused); the interim
   refusal removed. P37 / P38 checked (`experiments/p37_checks.py`, `p38_checks.py`); findings 2026-11-09.

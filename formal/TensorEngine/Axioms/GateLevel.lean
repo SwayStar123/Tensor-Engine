@@ -15,8 +15,12 @@ namespace TensorEngine
 #print axioms certified_rejection_level_identity_holds
 #print axioms exact_law_level_identity_holds
 #print axioms sign_reach_level_identity_holds
+#print axioms spent_level_identity_holds
+#print axioms sequential_rejection_level_identity_holds
+#print axioms sequential_exact_level_identity_holds
 #print axioms GateLevel.two_cone_level_witness
 #print axioms GateLevel.drift_level_witness
 #print axioms GateLevel.sign_tail_domination_witness
+#print axioms GateLevel.spent_level_witness
 
 end TensorEngine
