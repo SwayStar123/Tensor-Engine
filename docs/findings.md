@@ -9,14 +9,17 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 No lr exponent along a growing key count holds for every token Gram and loss (`KEY_COUNT_SCORE_RATE`); Gaussian scores
 spread with a largest weight keys^(-1+o(1)); converged scores need not spread: at the critical rate trained attention concentrates after three updates ([P49](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t), [log](findings_log.md#2026-11-10--no-lr-exponent-along-the-keys-holds-for-every-token-gram-and-loss-gaussian-scores-spread-without-c--keys), [noncancellation](findings_log.md#2026-11-10--spread-attentions-derivative-needs-an-exact-noncancellation-condition-uniformly-over-realizable-grams-one-step-convergence-over-keys--widthgamma-holds-iff-gamma--12-beta)).
 
+LayerNorm's backward was read as attained through an RMS claim that does not cover centring; it now reads its own,
+and every norm backward's attainment is conditional on its stated share ([log](findings_log.md#2026-11-11--layernorms-backward-was-read-as-attained-through-an-rms-claim-that-does-not-cover-centring)).
+
 Over growing heads the exponents read head averages, which converge; maxima over heads grow polylogarithmically
 (`head-averaged scores`, [log](findings_log.md#2026-11-10--uniform-head-scores-are-refuted-as-stated-head-averages-converge-maxima-over-heads-grow-polylogarithmically)).
 
 A transposed use of W0 is within [1, 1 + ρ] of its CLT size when its matrix's forward uses come first (its Z-dot term
 can exceed the CLT term for ρ > 1) and can cancel it out of order; a norm's output gradient at init can have a Θ(1)
 radial share, up to 1 − Π(1 + ρ_w)⁻¹ (P39; [log](findings_log.md#2026-11-10--a-transposed-uses-z-dot-term-can-exceed-its-clt-term-and-out-of-order-cancel-it), [log](findings_log.md#2026-11-10--a-norms-output-gradient-at-init-can-have-a-theta1-radial-share-not-1-over-n)).
-The norm backward is upper_only at init everywhere: init parities are no exact flip symmetry through contractions, and
-three per-graph certificates built on them were broken ([log](findings_log.md#2026-11-11--the-norm-backward-is-upper-only-at-init-parity-certificates-are-unsound-through-contractions)).
+The norm backward is conditional on its stated share at init everywhere (basis: `{kind}_norm_backward`, not the 1/n
+init constant): init parities are no exact flip symmetry through contractions, and three per-graph certificates built on them were broken ([log](findings_log.md#2026-11-11--the-norm-backward-is-conditional-at-init-parity-certificates-are-unsound-through-contractions)).
 
 Measured slopes at small sizes sit off the engine's exponents by more than their seed-set band, gated at offsets recorded on held-out seed sets or as strict expected misses ([findings log](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)). SGD W_r's 0.47 against the engine's 1.0 is not finite-size: a worst-case bound W_r does not attain (embed does).
 
@@ -567,7 +570,7 @@ before they are relied on.
 - [Gate 2.1's cost: a joint t across widths and a local estimand cut the seeds for 0.95 power 2–4×, at the double well's expense](findings_log.md#2026-11-10--gate-21s-cost-a-joint-t-across-widths-and-a-local-estimand-cut-the-seeds-for-095-power-24-at-the-double-wells-expense)
 - [Exact gate nulls: the two-cone lack of fit halves DeepSeek's gate-1a.1 seeds; Llama's count is set by its pilot; the divergence-valid drift gate is valid but powerless under divergence at 16 seeds](findings_log.md#2026-11-09--exact-gate-nulls-the-two-cone-lack-of-fit-halves-deepseeks-gate-1a1-seeds-llamas-count-is-set-by-its-pilot-the-divergence-valid-drift-gate-is-valid-but-powerless-under-divergence-at-16-seeds)
 - [A transposed use's Z-dot term can exceed its CLT term and, out of order, cancel it](findings_log.md#2026-11-10--a-transposed-uses-z-dot-term-can-exceed-its-clt-term-and-out-of-order-cancel-it)
-- [The norm backward is upper-only at init: parity certificates are unsound through contractions](findings_log.md#2026-11-11--the-norm-backward-is-upper-only-at-init-parity-certificates-are-unsound-through-contractions)
+- [The norm backward is conditional at init: parity certificates are unsound through contractions](findings_log.md#2026-11-11--the-norm-backward-is-conditional-at-init-parity-certificates-are-unsound-through-contractions)
 - [A norm's output gradient at init can have a Theta(1) radial share, not 1 over n](findings_log.md#2026-11-10--a-norms-output-gradient-at-init-can-have-a-theta1-radial-share-not-1-over-n)
 - [A nonzero Z-dot coefficient does not make the limit non-Gaussian](findings_log.md#2026-11-10--a-nonzero-z-dot-coefficient-does-not-make-the-limit-non-gaussian)
 - [Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention](findings_log.md#2026-11-09--attentions-across-meeting-is-in-its-init-moments-rho-term-refusing-it-dropped-unit-gauge-attention)

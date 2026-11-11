@@ -105,12 +105,20 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   symmetry analysis (task 113), theorems P39-P47 (gpt-6-pro).
   P39 open: the sandwich and radial hypotheses on the limit row map (`GenX.zG`, rectangular) and a graph decision
   of per-matrix use order; with both, their init readings discharge per use (fixed consumers and aspect ratios).
-  The norm backward is upper_only at init everywhere (init parities are no exact symmetry through contractions;
-  findings 2026-11-11); the coefficient certificate and first-step constant still read an uncorrelated gradient.
+  The norm backward is conditional on its stated share at init everywhere (init parities are no exact symmetry
+  through contractions; findings 2026-11-11); the coefficient certificate and first-step constant still read an uncorrelated gradient.
   P42/P43/P49 (114c, 114f): open are the positions axis of `head-averaged scores`, the optimal k_t, the sharp
   T >= 2 score-convergence thresholds (P49 at beta = 2/3: gamma < 3/(4 zeta_T) vs failure from 3/(4T)), spread
   at the engine's derived keys rate past t = 2, and any `spread attention` discharge (data and loss facts).
   `rule_model_attn_plain_adam_trained`'s N-independent `HeadSup`, M0, M1 (refuted at growing heads) as polylog-in-H bounds.
+- **Centred norm backward leftovers (#207).** Each currently stated or refused, not derived:
+  - hand-written centring (`x − mean x`) into an RMSNorm cancels across two backward paths; only the generic
+    `correlated operands do not cancel` covers it;
+  - a learned gain with any entry exactly zero at init (ReZero α, a zeroed norm weight, a half-zero concat gain, a
+    GroupNorm group's zeroed gains) is refused by the frontend: the rules read a gain at its init scale. Support needs
+    per-entry zero support (which uses and statistics a zero entry gates) and grown-gain terms (Python and Lean);
+  - a centred statistic over a Count extent (BatchNorm at a fixed, known batch) reads its init attainment upper_only:
+    `three_centred_entries` does not evaluate Count sizes.
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.

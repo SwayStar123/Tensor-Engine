@@ -3,20 +3,31 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-11 — The norm backward is upper-only at init: parity certificates are unsound through contractions
+## 2026-11-11 — The norm backward is conditional at init: parity certificates are unsound through contractions
 
 P39 gated `rms_norm_backward_lower_init` / `l2_norm_backward_lower_init` per norm by a flip certificate (u x odd under a
 zero-mean draw's slice reaching the reduced dim coordinate-wise). Three re-reviews broke it: a gain's forward parity
 dropped its draw (x = relu(W h) g, share → 1/π); a bias read once flips with W only globally, not per slice (share
 b²/(b² + ms(W h))); and a contraction over a growing dim keeps no parity, though it carries dependence along an
 untouched dim (x = (|a|²/n) w read by n⁻² w: u ∥ x, the l2 VJP keeps (ε/(S + ε))² = Θ(n⁻²) of the certified bound).
-Init parities are a limit bookkeeping, not an exact symmetry, so every norm backward term now reads upper_only at init
-(stated `bounded radial share`) and the certificate, its hooks and `zero-mean init draws` are gone. A drawn gain's sign
+Init parities are a limit bookkeeping, not an exact symmetry, so every norm backward term now reads `conditional` on
+the stated `bounded radial share` (basis: the exact-in-exponent `{kind}_norm_backward`, never the 1/n init constant;
+the witness violates the share) and the certificate, its hooks and `zero-mean init draws` are gone. A drawn gain's sign
 parity (`param_parity`, added for the certificate) is reverted too: a broadcast draw also needs its sharing tracked, and
 the sweep lost it through a norm over a fixed group and through linear maps (review r4/r5: four false CLT verdicts). A
 drawn parameter again adds no parity, so a sum over a per-coordinate drawn gain reads coherent (an overestimate). Kept:
 a drawn bias's entries in the lineage, spread where broadcast: sum_i (W x)_i + n b was read CLT before P39 too. Open:
 the coefficient certificates and first-step constant still read the uncorrelated kept fraction 1 − r(2 − r)/n.
+
+## 2026-11-11 — LayerNorm's backward was read as attained through an RMS claim that does not cover centring
+
+The norm rule read LayerNorm's (BatchNorm's, GroupNorm's) backward through `rms_norm_backward` and its init lower
+bound, while centring also annihilates a cotangent constant over the entries: executed, |dx| / (|u| / RMS_c) is at
+rounding level for that cotangent at d = 64..1024, and master stated nothing covering it. Now `layer_norm_backward`
+(Lean, on `Ops.layernormVjp`) and the stated `bounded centred share`. Every norm backward's init attainment is
+`conditional` on its stated shares, read by `layer_norm_backward` itself (no graph check establishes the uncorrelated
+cotangent the `*_lower_init` constants need), and needs ≥ 3 entries; no coefficient changes. Break-it and review: a gain zero at init cut the gradient the engine read as
+live (fixed: a structural zero that never changes; learned, selections included: now refused). Tests: tests/test_centred_norm_backward.py, tests/test_norm_zero_gain.py.
 
 ## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
 
@@ -156,7 +167,7 @@ its uncorrelated example even when δ is built from W y. Executed RMSNorm (32 dr
 against 1/2 / 3/4 (sum bound 2/3 rejected), the norm backward keeping 0.505 / 0.254 of its bound against 1 − 1/n. The
 exponent reading stands (the gap Π_w (1 + ρ_w)⁻¹ is Θ(1) for fixed consumers); the statements are corrected and
 `radial_share_bound` proves the Hilbert-space core. (The per-norm attainment gate added here was withdrawn on
-2026-11-11: the norm backward is upper_only at init.)
+2026-11-11: the norm backward is conditional on its stated share at init.)
 
 ## 2026-11-10 — A nonzero Z-dot coefficient does not make the limit non-Gaussian
 

@@ -70,9 +70,9 @@ def attains_table() -> Table:
 
 
 def settled(factor: tuple, table: Table) -> bool:
-    """Whether the table classifies every alternative of a factor, none exact or lower: a reading with such a factor is
-    not attained whatever its other factors' keys."""
-    return all(key in table and table[key][0] not in ("exact", "lower") for key in factor)
+    """Whether the table classifies every alternative of a factor upper_only: a reading with such a factor is not
+    attained, even conditionally, whatever its other factors' keys."""
+    return all(key in table and table[key][0] == "upper_only" for key in factor)
 
 
 def missing(readings, table: Table) -> list:
@@ -148,10 +148,10 @@ def attained(forms: tuple[Form, ...], found: dict) -> bool:
 
 
 def gated(key: tuple, value: tuple[str, str], holds: Callable[[], frozenset[str]]) -> tuple[str, str]:
-    """A table entry for one op: a lower entry reads as upper_only where the op misses a structural side condition
-    (`positivity.STRUCTURAL`; ``holds`` returns the op's met conditions, called only for such an entry)."""
+    """A table entry for one op: a lower or conditional entry reads as upper_only where the op misses a structural side
+    condition (`positivity.STRUCTURAL`; ``holds`` returns the op's met conditions, called only for such an entry)."""
     required = STRUCTURAL.get(key, {})
-    if value[0] != "lower" or not required:
+    if value[0] not in ("lower", "conditional") or not required:
         return value
     met = holds()
     missing = [condition for condition in required if condition not in met]

@@ -315,10 +315,10 @@ def _tied_attnres() -> Graph:
     return g
 
 
-def _l2_gained() -> Graph:
+def _norm_readout(kind: str, gain: bool = True) -> Graph:
     g = Graph()
     d = g.dim("d", width=1)
-    h = g.norm(g.linear(g.input("x", g.dim("in")), d, "W"), "l2", kind="l2")
+    h = g.norm(g.linear(g.input("x", g.dim("in")), d, "W"), kind, gain=gain, kind=kind)
     g.loss(g.linear(h, g.dim("out"), "Wout"))
     return g
 
@@ -329,7 +329,8 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
           lambda: M.deep_transformer(biases=True, pos_embed=True, qk_norm=False, scale_heads=False),
           lambda: M.deep_transformer(modern=True, tied=True, positions=Mono.of(positions=1)),
           lambda: M.attention_block(), lambda: M.attention_block("scaled"), lambda: M.attention_block("norm", unit=True),
-          lambda: _attention_graph(self_contract=True), M.hdit_graph, _structural, _l2_gained,
+          lambda: _attention_graph(self_contract=True), M.hdit_graph, _structural,
+          lambda: _norm_readout("l2"), lambda: _norm_readout("layer"), lambda: _norm_readout("layer", gain=False),
           # dropout: the noise source (per coordinate / per example) and its neighbours in a stack
           lambda: M.dropout_mlp(), lambda: M.dropout_mlp(per="example"), lambda: M.dropout_stack(1),
           lambda: M.dropout_attention(),
@@ -784,7 +785,10 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
     if how == "exact":       # exact, or exact given an assumption the entry's primitive states
         given = set(detail[len("given "):].split("; ")) if detail.startswith("given ") else None
         assert detail == "" or (given is not None and given <= stated_by_kind.get(kind, set())), detail
-    elif how == "lower":
+    elif how in ("lower", "conditional"):   # conditional: "<claim> given <premises the entry's primitive states>"
+        detail, _, given = detail.partition(" given ")
+        assert (how == "conditional") == bool(given), detail
+        assert set(filter(None, given.split("; "))) <= stated_by_kind.get(kind, set()), given
         assert detail in CLAIMS, f"lower bound by unknown claim {detail}"
         lower = CLAIMS[detail]
         # the lower-bound claim reads exactly this term: either it is a positivity claim sharing the term, or the
@@ -800,7 +804,7 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
 def test_attains_counts_add_up():
     counts = positivity.attains_counts()
     assert sum(counts.values()) == len(ATTAINS)
-    assert counts["exact"] > 0 and counts["lower"] > 0 and counts["upper_only"] > 0
+    assert all(counts[kind] > 0 for kind in ATTAIN_KINDS)
 
 
 def test_known_cancellation_cases_are_upper_only():
@@ -819,8 +823,10 @@ def test_known_cancellation_cases_are_upper_only():
     # exact GELU (Lean computes erf; Proofs/Gelu): attained at every input scale, forward and backward
     assert attains("act", "forward", "act_bounded_forward", 0, "gelu: x0") == ("lower", "act_gelu_lower")
     assert attains("act", "backward", "act_backward", 0, "gelu: in0: g") == ("lower", "act_gelu_backward_lower")
-    # norm backward: upper_only at init too (a gradient built from the norm's own output keeps a Theta(1) radial share)
-    assert attains("norm", "backward", "rms_norm_backward", 0, "in0: g-x0")[0] == "upper_only"
+    # norm backward: the at-init lower claims need an uncorrelated cotangent, which no graph check establishes (a
+    # gradient built from the norm's own output keeps a Theta(1) radial share): attained only under the stated share
+    assert attains("norm", "backward", "rms_norm_backward", 0, "in0: g-x0") == (
+        "conditional", "rms_norm_backward given bounded radial share")
 
 
 # ----- numeric spot checks of the lower bounds --------------------------------------------------------------------
@@ -1012,45 +1018,62 @@ def test_structural_lower_entry_needs_every_condition():
     assert attainment.gated(plain, attains(*plain), lambda: pytest.fail("not needed")) == ("exact", "")
 
 
-def _contracted_scale_witness() -> Graph:
+def _contracted_scale_witness(kind: str) -> Graph:
     """P39 re-review witness: x = c w, c = |a|^2 / n a contraction of a over m (its limit Theta(1)) carried along n,
-    an l2 norm of x, read by n^-2 w (z shares w): u = n^-2 w is parallel to x."""
+    a norm of x, read by n^-2 w (z shares w): u = n^-2 w is parallel to x."""
     g = Graph()
     one = g.dim("one", base_size=1)
     n, m = g.dim("n", width=1), g.dim("m", width=1)
     w, a = g.linear(g.input("cw", one), n, "w"), g.linear(g.input("ca", one), m, "a")
     wa = g.mul(g.expand(w, (n, m), "wm", new=(1,)), g.expand(a, (n, m), "am", new=(0,)), name="wa")
     raw = g.linear(wa, one, "contract", shared="a", over=(m,), scale=Mono.of(width=-1))
-    y = g.norm(g.reshape(raw, (n,), "x"), "N", gain=False, kind="l2", eps=1e-12)
+    y = g.norm(g.reshape(raw, (n,), "x"), "N", gain=False, kind=kind, eps=1e-12)
     g.loss(g.linear(y, one, "z", shared="w", scale=Mono.of(width=-2)))
     return g
 
 
-def test_the_norm_backward_is_upper_only_where_the_gradient_is_parallel_to_the_input():
-    """The witness rows' reading of the norm (`nondegeneracy.witnesses`) keeps every norm backward term upper_only
-    (the provenance parity of x drops the contraction's dependence on a, so no flip certificate is sound). Executed
-    (shipped l2 norm, autograd): u = n^-2 w = x / (c n^2), so the kept fraction |dx|^2 (S + eps) / |u|^2 is
-    (eps / (S + eps))^2 exactly, S = c^2 |w|^2; |w|^2, |a|^2 ~ chi^2_n each lie in [n - 2 (n t)^1/2, n + 2 (n t)^1/2 +
-    2 t] but with probability 2 e^-t (Laurent-Massart, t = TAIL): a band falling like n^-2, below the uncorrelated
-    reading's 1 - 1/n. eps = 1 keeps dx above float64 rounding."""
-    g = _contracted_scale_witness()
+def _chi_square_band(dof: int) -> tuple[float, float]:
+    """chi^2_dof lies in [dof - 2 (dof t)^1/2, dof + 2 (dof t)^1/2 + 2 t] but with probability 2 e^-t (Laurent-Massart,
+    t = TAIL)."""
+    return dof - 2 * math.sqrt(dof * TAIL), dof + 2 * math.sqrt(dof * TAIL) + 2 * TAIL
+
+
+@pytest.mark.parametrize("kind, eps", [("l2", 1.0), ("rms", 1e-4), ("layer", 1e-4)])
+def test_the_norm_backward_is_conditional_where_the_gradient_is_parallel_to_the_input(kind, eps):
+    """The witness rows' reading of the norm (`nondegeneracy.witnesses`) keeps every norm backward term conditional on
+    its stated share (no flip certificate is sound: the provenance parity of x drops the contraction's dependence on
+    a), and the witness violates that premise. Executed (shipped norm, autograd): u = n^-2 w = x / (c n^2) lies in the
+    directions the backward removes (radial; centred: also the constant), so the kept fraction |dx|^2 R^2 / |u|^2 is
+    (eps / R^2)^2 exactly, R^2 = S + eps (l2: S = |x|^2), ms(x) + eps (rms), ms(centre x) + eps (layer, times the
+    centred share |centre x|^2 / |x|^2 of u). With |w|^2, |a|^2 ~ chi^2_n (centre w: chi^2_{n-1}) in their bands: l2's
+    falls like n^-2, rms / layer sit at the eps scale, all far below the uncorrelated reading's 1 - 2/n."""
+    g = _contracted_scale_witness(kind)
+    stated = {s.name for s in derive_for(g, SGD).stated}
     _, sets = witnesses(lambda: derive_for(g, SGD))
     rows = [row for found in sets for row in found.rows if row.op == "N"]
-    keys = [key for key in ATTAINS if key[:3] == ("norm", "backward", "l2_norm_backward")]
-    assert rows and {attainment.gated(key, attains(*key), lambda: row.holds)[0]
-                     for row in rows for key in keys} == {"upper_only"}
-    eps, generator = 1.0, torch.Generator().manual_seed(7)
+    keys = [key for key in ATTAINS if key[:3] == ("norm", "backward", f"{kind}_norm_backward")]
+    read = {attainment.gated(key, attains(*key), lambda: row.holds) for row in rows for key in keys}
+    assert rows and {how for how, _ in read} == {"conditional"}
+    assert all(set(detail.partition(" given ")[2].split("; ")) <= stated for _, detail in read), (read, stated)
+    generator = torch.Generator().manual_seed(7)
     for width in (256, 4096):
-        low, high = width - 2 * math.sqrt(width * TAIL), width + 2 * math.sqrt(width * TAIL) + 2 * TAIL
-        band = [(eps / ((s / width) ** 2 * s + eps)) ** 2 for s in (high, low)]
+        (a_low, a_high), (w_low, w_high) = _chi_square_band(width), _chi_square_band(width - (kind == "layer"))
+        # R^2 - eps over its band: l2 c^2 |w|^2, rms / layer c^2 |w|^2 / n (c = |a|^2 / n)
+        per = width if kind == "l2" else 1
+        band = [(eps / ((a / width) ** 2 * w * per / width + eps)) ** 2 for a, w in ((a_high, w_high), (a_low, w_low))]
         for _ in range(4):
             w, a = (torch.randn(width, generator=generator, dtype=torch.float64) for _ in range(2))
             x = (a.pow(2).sum() / width * w).requires_grad_()
-            y = torch_ops.norm(x, (-1,), eps=eps, kind="l2")
+            y = torch_ops.norm(x, (-1,), eps=eps, kind=kind)
             y.retain_grad()
             (y * w).sum().div(width ** 2).backward()
-            kept = x.grad.pow(2).sum() * (x.detach().pow(2).sum() + eps) / y.grad.pow(2).sum()
-            assert band[0] <= kept.item() <= band[1] < 1 - 1 / width, (width, kept.item(), band)
+            h = x.detach()
+            z = h - h.mean() if kind == "layer" else h
+            radius = z.pow(2).sum() + eps if kind == "l2" else z.pow(2).mean() + eps
+            kept = (x.grad.pow(2).sum() * radius / y.grad.pow(2).sum()).item()
+            exact = ((eps / radius) ** 2 * z.pow(2).sum() / h.pow(2).sum()).item()
+            assert kept == pytest.approx(exact, rel=1e-6), (width, kept, exact)
+            assert (kind == "layer" or band[0] <= kept) and kept <= band[1] < 1 - 2 / width, (width, kept, band)
 
 
 def test_normalized_residual_stack_keeps_its_lower_bound_over_depth():
