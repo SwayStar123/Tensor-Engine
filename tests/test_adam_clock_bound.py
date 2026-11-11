@@ -10,7 +10,7 @@ import pytest
 import torch
 
 from tensor_engine import Mono
-from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND
+from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND, REPRESENTABLE_SECOND_MOMENT
 from tensor_engine.calculus import Elementwise
 from tensor_engine.claims import ADAM_CLOCK_BOUND
 from tensor_engine.filter_transforms import AdEMAMix
@@ -263,8 +263,8 @@ def test_the_paper_warmups_do_not_restore_uniformity_in_the_duration():
 def test_the_discharge_needs_a_representable_second_moment(betas, bound, dtype):
     """A positive eps still leaves a step past the bound (kappa^-1/2 = 10, 1 for equal betas) when (1 - b2) g^2
     underflows in the state's dtype to 0 and the step is g / eps (zero state, g just above the numerator's range):
-    the bound is proved only from eps >= sqrt(tiny) / (1 - b2), tiny the executed dtype's smallest normal, where the
-    step is below sqrt(1 - b2)."""
+    even when the real-valued bound applies. A larger eps bounds this particular executed step, but schedule keeps
+    the numerical premise explicit at either eps because the rendered betas and state dtype are not known here."""
     tiny = torch.finfo(dtype).tiny
     floor = math.sqrt(tiny) / (1 - betas[1])
     g, low = (1e-200, 1e-250) if dtype == torch.float64 else (1e-25, 1e-30)
@@ -272,14 +272,26 @@ def test_the_discharge_needs_a_representable_second_moment(betas, bound, dtype):
     assert abs(_steps(Elementwise(), [g], betas, eps=2 * floor, dtype=dtype)[0]) < bound
     scale = TrainingScale(Mono.of(tokens=-1))
 
-    def proved(eps, state_dtype):
-        return [s.proved for s in schedule(Elementwise(), scale, betas=betas, eps=eps,
-                                           state_dtype=state_dtype).assumes if s.name == MOVING_BETA_STEP_BOUND.name]
+    for eps in (low, 2 * floor):
+        assumes = schedule(Elementwise(), scale, betas=betas, eps=eps).assumes
+        assert REPRESENTABLE_SECOND_MOMENT in assumes
+        assert REPRESENTABLE_SECOND_MOMENT.proved == ()
+        assert [s.proved for s in assumes if s.name == MOVING_BETA_STEP_BOUND.name] == (
+            [(ADAM_CLOCK_BOUND.name,)] if betas[0] != betas[1] else [])
 
-    name = str(dtype).removeprefix("torch.")
-    discharged = [(ADAM_CLOCK_BOUND.name,)] if betas[0] != betas[1] else []
-    assert proved(low, name) == [()] and proved(2 * floor, name) == discharged
-    if dtype != torch.float64:         # the float64 floor does not make a narrower state's step representable
-        assert proved(2 * math.sqrt(torch.finfo(torch.float64).tiny) / (1 - betas[1]), name) == [()]
-    with pytest.raises(ValueError, match="not a torch floating dtype"):
-        proved(2 * floor, "int32")
+
+def test_the_rendered_bfloat16_clock_keeps_representability_stated():
+    """The base-betas eps floor misses underflow after both beta gaps transfer by 2^-40 (review R8)."""
+    betas, eps = (0.5, 0.75), 2.0 ** -60
+    assert eps >= math.sqrt(torch.finfo(torch.bfloat16).tiny) / (1 - betas[1])
+    rendered = tuple(1 - (1 - beta) * 2.0 ** -40 for beta in betas)
+    state = {}
+    step = Elementwise().execute(torch.tensor([[2.0 ** -49]], dtype=torch.bfloat16), state, 1, rendered, eps)
+    assert state["v"].item() == 0.0
+    assert step.item() == 2048.0 > math.sqrt(2)
+
+    assumes = schedule(Elementwise(), TrainingScale.weak_force(), betas=betas, eps=eps).assumes
+    bound = next(s for s in assumes if s.name == MOVING_BETA_STEP_BOUND.name)
+    assert bound.proved == (ADAM_CLOCK_BOUND.name,)
+    assert assumes[assumes.index(bound) + 1] == REPRESENTABLE_SECOND_MOMENT
+    assert REPRESENTABLE_SECOND_MOMENT.proved == ()

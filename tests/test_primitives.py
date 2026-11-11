@@ -1107,6 +1107,26 @@ def test_a_derivation_through_an_activation_at_an_exact_zero_needs_no_torch():
     assert (out.returncode, out.stdout.strip()) == (0, "False"), out.stderr
 
 
+def test_scheduling_runs_with_torch_unavailable():
+    """Core coefficient derivation needs no torch, including the conditional Adam clock-bound reading."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    code = ("import sys; sys.modules['torch'] = None; "
+            "from tensor_engine.calculus import Elementwise, Identity; "
+            "from tensor_engine.sde import TrainingScale, schedule; "
+            "from tensor_engine.assumptions import REPRESENTABLE_SECOND_MOMENT; "
+            "schedule(Identity(), TrainingScale.weak_force()); "
+            "schedule(Elementwise(), TrainingScale.weak_force()); "
+            "s = schedule(Elementwise(), TrainingScale.weak_force(), betas=(0.5, 0.75), eps=2**-60); "
+            "assert REPRESENTABLE_SECOND_MOMENT in s.assumes; "
+            "assert sys.modules['torch'] is None; print('ok')")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                         cwd=Path(__file__).resolve().parents[1])
+    assert (out.returncode, out.stdout.strip()) == (0, "ok"), out.stderr
+
+
 def test_a_family_endpoint_is_its_equal_activation_and_outside_the_range_is_refused():
     """leaky_relu at slope 0 is relu and at 1 the identity (as the frontend reads them); beyond [0, 1] or an
     unknown option is a ValueError, never a registry KeyError."""

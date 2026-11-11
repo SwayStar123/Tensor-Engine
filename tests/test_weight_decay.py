@@ -477,6 +477,19 @@ def test_sphere_decay_is_an_lr_rescaling():
     assert torch.allclose(retract(W - eta * (u + wd * W)), retract(W - eta / (1 - eta * wd) * u))
 
 
+def test_negative_norm_eps_is_refused_so_unfloored_means_eps_free():
+    """eps = -1 under an RMS norm of a two-entry column read as exactly scale-invariant (not floored) while its loss
+    w_1 / sqrt(|w|^2 / 2 - 1) has <w, g> = -2 at w = (2, 0): the builder refuses eps < 0."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
+    with pytest.raises(ValueError, match="eps -1.0 < 0"):
+        g.norm(h, "bare", eps=-1.0)
+    w = torch.tensor([2.0, 0.0], dtype=torch.float64, requires_grad=True)
+    (w[0] / (w.square().mean() - 1).sqrt()).backward()
+    assert float(w.grad @ w.detach()) == pytest.approx(-2.0)
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("direction,momentum", [("adam", 0.0), ("adam", 0.9), ("adam", 0.99),
                                                   ("muon", 0.0), ("muon", 0.95)])

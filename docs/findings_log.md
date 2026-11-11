@@ -82,7 +82,9 @@ P45 (reconciled); the Lean claims `adam_clock_bound` and `ademamix_slow_moment` 
 `tests/test_adam_clock_bound.py` runs each on the executed step. Adam's worst case is bounded over t iff b1² < b2; the
 first-posed C0 box and monotone warmups to safe targets admit unbounded steps; on one clock with κ ≤ 1 the step is ≤ κ^-½.
 AdEMAMix's slow term needs β3² < β2, which the paper's defaults break; its α/β3 warmups do not restore uniformity in T
-(R6, tested numerically only).
+(R6, tested numerically only). Executed Adam bounds also retain `representable second moment`: a base-betas eps
+floor misses underflow after clock transfer (R8: bf16, base betas (0.5, 0.75), eps 2^-60, gaps scaled by 2^-40,
+g = 2^-49 gives step 2048 > sqrt(2)). The numerical premise is stated at rendered betas, eps and state dtype.
 ## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
 
 P49 (gpt-6-pro, pro_answers/p49.txt; referee pro_answers/verify/p49.md: 14 correct, one gap repaired by sigma_0 = 1),

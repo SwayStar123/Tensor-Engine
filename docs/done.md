@@ -12,7 +12,9 @@
   exact constant S_t, the local criterion for beta schedules, the corrected clock box, the κ ≤ 1 clock bound, AdEMAMix's
   μκ < 2 threshold and the refutation witnesses. The κ ≤ 1 bound proves `moving-beta step bound` in `sde.schedule`
   only when base betas and an eps > 0 reach it through `schedule(betas=, eps=)` (at eps = 0 the executed 0/0 is nan):
-  no shipped model path passes them. `ademamix slow-moment bound` is carried for alpha > 0 only.
+  no shipped model path passes them. Numerical representability remains a separate stated premise at rendered
+  betas, eps and state dtype; a base-betas dtype guard cannot establish it. `ademamix slow-moment bound` is carried
+  for alpha > 0 only.
 - **P47 finite-level formalisation (task 114d, 2026-11-10).** Areas FilterKernels (EMA kernel l1 under gap vs power
   clock transfer; frozen linear-filter second moments), FilterStates (fixed-memory stationary state; Adam entrance and
   bias-correction bounds), FilterWitnesses (centred finite-support law with negative Adam susceptibility at t = 2; sign
