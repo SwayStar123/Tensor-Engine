@@ -311,10 +311,10 @@ def _tied_attnres() -> Graph:
     return g
 
 
-def _l2_gained() -> Graph:
+def _norm_readout(kind: str, gain: bool = True) -> Graph:
     g = Graph()
     d = g.dim("d", width=1)
-    h = g.norm(g.linear(g.input("x", g.dim("in")), d, "W"), "l2", kind="l2")
+    h = g.norm(g.linear(g.input("x", g.dim("in")), d, "W"), kind, gain=gain, kind=kind)
     g.loss(g.linear(h, g.dim("out"), "Wout"))
     return g
 
@@ -325,7 +325,8 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
           lambda: M.deep_transformer(biases=True, pos_embed=True, qk_norm=False, scale_heads=False),
           lambda: M.deep_transformer(modern=True, tied=True, positions=Mono.of(positions=1)),
           lambda: M.attention_block(), lambda: M.attention_block("scaled"), lambda: M.attention_block("norm", unit=True),
-          lambda: _attention_graph(self_contract=True), M.hdit_graph, _structural, _l2_gained,
+          lambda: _attention_graph(self_contract=True), M.hdit_graph, _structural,
+          lambda: _norm_readout("l2"), lambda: _norm_readout("layer"), lambda: _norm_readout("layer", gain=False),
           # dropout: the noise source (per coordinate / per example) and its neighbours in a stack
           lambda: M.dropout_mlp(), lambda: M.dropout_mlp(per="example"), lambda: M.dropout_stack(1),
           lambda: M.dropout_attention(),
