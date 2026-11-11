@@ -190,8 +190,13 @@ for _name in ("W_q", "W_k"):
     for _quantity in ("lr", "eps", "weight_decay"):
         KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_HALF", _name, _quantity)] = _COMPLETEP_LITERAL_SCORE
     KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_ONE", _name, "eps")] = _COMPLETEP_LITERAL_SCORE
-for _name in ("b_q", "b_k"):
-    KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_HALF", _name, "lr")] = _COMPLETEP_LITERAL_SCORE
+KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_HALF", "b_q", "lr")] = _COMPLETEP_LITERAL_SCORE
+for _reference in ("COMPLETEP_ALPHA_HALF", "COMPLETEP_ALPHA_ONE"):
+    KNOWN_DISAGREEMENTS[(_reference, "b_k", "lr")] = (
+        "The key bias adds q_i . b_k to every key score of query i, which the key softmax cancels (also through the "
+        "fixed ALiBi table added before it), so b_k has an exactly zero gradient: the engine holds it at its init (no "
+        "learning rate) and the TP limit's update is exactly zero; Table 1's learning rate never acts."
+    )
 
 # Complete(d)P Table 1 (width part) for a pre-norm transformer with QK-norm, width grown by
 # adding heads at fixed head_dim; it has no QK-norm learning-rate row, so no q_norm0 lr is recorded. Keys: (param,
@@ -247,8 +252,8 @@ DISAGREEMENT_ENGINE_VALUES = {
        for reference, depth in (("COMPLETEP_ALPHA_HALF", "-1/2"), ("COMPLETEP_ALPHA_ONE", -1))
        for name in ("W_q", "W_k")},
     **{("COMPLETEP_ALPHA_HALF", name, "lr"): mono_min((Mono.of(depth="-1/2"), n(-1))) for name in ("W_q", "W_k")},
-    **{("COMPLETEP_ALPHA_HALF", name, "lr"): mono_min((Mono.of(depth="-1/2", width=1), ONE))
-       for name in ("b_q", "b_k")},
+    ("COMPLETEP_ALPHA_HALF", "b_q", "lr"): mono_min((Mono.of(depth="-1/2", width=1), ONE)),
+    **{(reference, "b_k", "lr"): None for reference in ("COMPLETEP_ALPHA_HALF", "COMPLETEP_ALPHA_ONE")},
     **{(reference, "ln_f", "eps"): n(-1)
        for reference in ("COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF", "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE")},
 }

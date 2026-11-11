@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — A fixed offset or scalar scale on the scores kept the key bias live
+
+TP reference sweep. `completep_transformer`'s key bias has an exactly zero gradient (q . b_k is constant along the keys),
+but its ALiBi `offset` between the scores and the softmax passed no invariance, so the engine stepped b_k (SGD lr L n^2)
+where the TP limit's update is exactly 0 (one `real` row, now gone). `Offset` now passes every shift (identity
+Jacobian). `Scale` passed a position shift through any table, unsound for one varying over positions ((k + b) c_j: b's
+shift varies along the keys; a bias froze that trains); it now passes it only for a table the same at every position, and
+a key shift for a scalar factor. b_k is frozen under SGD, Adam and Muon. CompleteP's Table 1 gives b_k a learning rate
+that never acts: now a recorded disagreement at alpha = 1/2 and 1 (`tests/references.py`, engine None), which also
+fixes the traced fixture's two b_k failures on master.
+
 ## 2026-11-10 — The series window is per coordinate: a coordinate zero at the top order keeps its own leading terms
 
 TP limit (gap G2). `Series.prune` dropped every order more than `WINDOW` below the series' overall leading order, so a
