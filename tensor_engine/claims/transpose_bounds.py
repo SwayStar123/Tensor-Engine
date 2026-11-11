@@ -3,8 +3,8 @@ unordered bounds and the radial share of a norm's output gradient (`Core.lean`),
 engine's limit row map, the real-ratio recursion `VardimReal.Spec.stage`, with its finite-width reading
 (`Limit.lean`, `Width.lean`). Special cases of `RANDOM_BACKWARD_INDEPENDENCE` and the norm's `bounded radial share`;
 no rule reads them. `TRANSPOSE_EVENT_CORE` (`Event.lean`) is P51's deterministic step, an abstract inequality not tied
-to `VardimReal.execute`; `TRANSPOSE_EVENT_PROGRAM` is P51 Theorem 1A on the executed program, which the per-use guard
-`chronology.ordered` reads (its Lean statement is a placeholder until task 123's proof lands)."""
+to `VardimReal.execute`; `TRANSPOSE_EVENT_PROGRAM` is P51 Theorem 1A on the executed program (`Program.lean`), which
+the per-use guard `chronology.ordered` reads."""
 from __future__ import annotations
 
 import math
@@ -13,12 +13,14 @@ from fractions import Fraction
 from .core import Claim, claim_exports
 
 AREA = "TransposeBounds"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TransposeBounds.Limit", "TensorEngine.Proofs.VardimReal.Coupled")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TransposeBounds.Limit", "TensorEngine.Proofs.TransposeBounds.Program",
+                                 "TensorEngine.Proofs.VardimReal.Coupled")
 LEAN_OPENS = ("Finset", "MeasureTheory", "Filter", "Topology")
 EXTRA_THEOREMS: tuple[str, ...] = ("TransposeBounds.sandwich_witness", "TransposeBounds.unordered_witness",
                                    "TransposeBounds.radial_witness", "TransposeBounds.separated_witness",
                                    "TransposeBounds.sandwich_limit_witness",
-                                   "TransposeBounds.sandwich_limit_reuse_witness", "TransposeBounds.event_witness")
+                                   "TransposeBounds.sandwich_limit_reuse_witness", "TransposeBounds.event_witness",
+                                   "TransposeBounds.program_witness")
 
 _SPACE = "∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E]"
 
@@ -162,23 +164,52 @@ TRANSPOSE_EVENT_PROGRAM = Claim(
     used_by=("chronology.ordered (per use: discharges RANDOM_BACKWARD_INDEPENDENCE's init reading where its hypotheses "
              "are decided from the graph, `chronology.analyse`)"),
     statement=("P51 Theorem 1A on the executed program (GenX): matrix-vector uses Ops.linear / Ops.linearT of iid "
-               "Gaussian sources, every input an arbitrary measurable function of earlier outputs and of fixed data "
-               "(norms, empirical moments, the loss gradient at a fixed-size readout and gates allowed). For each "
-               "certified source w (m_w x d_w, entries N(0, 1/d_w)) whose every forward use precedes every transposed "
-               "use in the executed schedule, f_w, b_w its forward and transposed matrix-vector uses (vectors), with "
-               "probability at least 1 - delta, simultaneously for every transposed use: (1 - eps) rho_w Q <= R <= "
-               "(1 + rho_w + eps) rho_w Q (R = |T^T delta|^2 / d, rho Q = |delta|^2 / d, rho_w = m_w / d_w), provided "
-               "u / d_w <= eps^2 / (1024 (1 + rho_w)) for every certified w, u = max_w max(f_w, b_w) log 9 + "
-               "log(4 M / delta), M the number of certified sources. On a scaling ray the reading of rms(W^T g) at "
-               "sigma + f/2 + gamma + kappa (claims.LINEAR_BACKWARD_RANDOM) is then a tolerated two-sided size "
-               "where rho_w = O(1) and (1 + rho*)(max cap + log M) = o(min_w d_w)."),
+               "Gaussian sources (N x N), every input a measurable function of earlier outputs and of fixed data "
+               "(norms, empirical moments, the loss gradient at a fixed-size readout and gates allowed). Certified "
+               "source w: the top-left m_w x d_w block (d_w <= N), forward inputs supported on the first d_w "
+               "coordinates, transposed inputs on the first m_w, every forward use before every transposed use "
+               "within the K instructions, at most `cap` uses in each direction; the band is about Ops.linearT on "
+               "that rectangular block (`linearT_topBlk`: √(N/d) times the padded square op the program executes). "
+               "If u >= cap, |Wc| 4 9^cap e^-u <= delta and u / d_w <= eps^2 / (1024 (1 + m_w / d_w)) for every "
+               "certified w (0 < eps <= 1), then with probability >= 1 - delta, simultaneously over every transposed "
+               "use: (1 - eps) rho_w Q <= R <= (1 + rho_w + eps) rho_w Q (R = |y|^2 / d, rho Q = |delta|^2 / d, "
+               "rho_w = m_w / d_w). It holds for every fixed X, so conditionally on the data and on any randomness "
+               "independent of the matrices. On a scaling ray the reading of rms(W^T g) at sigma + f/2 + gamma + "
+               "kappa (claims.LINEAR_BACKWARD_RANDOM) is then a tolerated two-sided size where rho_w = O(1) and "
+               "(1 + rho*)(max cap + log |Wc|) = o(min_w d_w). Witness (`TransposeBounds.program_witness`): the "
+               "hypotheses hold for one 8192 x 8192 source used forward then transposed."),
     terms=(),
     constants=(("tail", Fraction(1024)), ("net", Fraction(9)), ("union", Fraction(4))),
     evaluator=_band,
     lean_identity="""
--- TODO(task 123): the lead replaces this placeholder with the Lean statement of P51 Theorem 1A on the executed program.
-True
+(∀ {m d N : ℕ} (W : Fin N → Fin N → ℝ) (δ : Fin m → ℝ),
+  Ops.linearT (1 / Real.sqrt d) (TransposeBounds.topBlk m d W) δ =
+    Real.sqrt (N / d) • TransposeBounds.topV d (Ops.linearT (1 / Real.sqrt N) W (TransposeBounds.padV N δ))) ∧
+∀ {M N K : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : Programs.GenX.InMap), Programs.GenX.Meas X →
+  ∀ (Wc : Finset (Fin M)) (m d : Fin M → ℕ), (∀ w ∈ Wc, d w ≤ N) →
+  (∀ w ∈ Wc, TransposeBounds.Ordered mat tr w K) →
+  (∀ w ∈ Wc, ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = false →
+    ∀ i : Fin N, d w ≤ (i : ℕ) → Programs.GenX.xin X G t i = 0) →
+  (∀ w ∈ Wc, ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = true →
+    ∀ i : Fin N, m w ≤ (i : ℕ) → Programs.GenX.xin X G t i = 0) →
+  ∀ (cap : ℕ), (∀ w ∈ Wc, (univ.filter fun t : Fin K => mat t = w ∧ tr t = false).card ≤ cap ∧
+    (univ.filter fun t : Fin K => mat t = w ∧ tr t = true).card ≤ cap) →
+  ∀ {u ε δ : ℝ}, (cap : ℝ) ≤ u → 0 < ε → ε ≤ 1 →
+  (Wc.card : ℝ) * (4 * 9 ^ cap) * Real.exp (-u) ≤ δ →
+  (∀ w ∈ Wc, u / d w ≤ ε ^ 2 / (1024 * (1 + m w / d w))) →
+  Programs.matsLaw M N {W | ∃ w ∈ Wc, ∃ k < K, mat k = w ∧ tr k = true ∧
+    ¬ ((1 - ε) * ((∑ i, TransposeBounds.topV (m w) (Programs.GenX.xin X (Programs.GenX.gvarsT mat tr X N K W) k) i ^ 2) /
+          d w)
+        ≤ (∑ j, Ops.linearT (1 / Real.sqrt (d w)) (TransposeBounds.topBlk (m w) (d w) (Programs.blk W w))
+            (TransposeBounds.topV (m w) (Programs.GenX.xin X (Programs.GenX.gvarsT mat tr X N K W) k)) j ^ 2) / d w ∧
+      (∑ j, Ops.linearT (1 / Real.sqrt (d w)) (TransposeBounds.topBlk (m w) (d w) (Programs.blk W w))
+            (TransposeBounds.topV (m w) (Programs.GenX.xin X (Programs.GenX.gvarsT mat tr X N K W) k)) j ^ 2) / d w
+        ≤ (1 + m w / d w + ε) *
+          ((∑ i, TransposeBounds.topV (m w) (Programs.GenX.xin X (Programs.GenX.gvarsT mat tr X N K W) k) i ^ 2) /
+            d w))}
+    ≤ ENNReal.ofReal δ
 """,
+
 )
 
 TRANSPOSE_UNORDERED = Claim(

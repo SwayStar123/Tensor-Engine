@@ -1,4 +1,6 @@
-import Mathlib
+import Mathlib.Probability.Distributions.Gaussian.Real
+import Mathlib.Analysis.SpecialFunctions.Log.Deriv
+import Mathlib.Analysis.SpecialFunctions.Sqrt
 
 /-!
 Laurent–Massart χ² tails (P51 §2.2, Lemma 3): Chernoff bounds from the exact mgf `(1 - 2t)^(-D/2)` of

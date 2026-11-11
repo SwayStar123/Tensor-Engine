@@ -3,7 +3,6 @@
    openness of the bad set in (P, E). -/
 import Mathlib.Analysis.SpecialFunctions.Sqrt
 import Mathlib.Analysis.InnerProductSpace.PiL2
-import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.Programs.Stability.Net
 import TensorEngine.Proofs.TransposeBounds.Chi
 import TensorEngine.Proofs.TransposeBounds.ProjLaw

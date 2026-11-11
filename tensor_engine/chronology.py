@@ -45,8 +45,10 @@ class Chronology:
 
 def ordered(chronology: Chronology, op: Op) -> bool:
     """``op``'s backward to its input (W^T g of a use W x) is a transposed-type use of a certified source."""
+    from .claims import TRANSPOSE_EVENT_PROGRAM
     from .primitives import of
     use = of(op).matrix_use(op)
+    _ = TRANSPOSE_EVENT_PROGRAM     # the claim whose hypotheses `analyse` decided for the certified sources
     return use is not None and chronology.flipped.get(op.param.name) == use.transposed
 
 

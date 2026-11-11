@@ -2,6 +2,7 @@
    ordered rectangular source (the top-left m × d block of an N × N Gaussian matrix, run through `Ops.linearT`) has
    (1 − ε) ρQ ≤ R ≤ (1 + ρ + ε) ρQ, R = ‖y‖²/d, ρQ = ‖δ‖²/d, ρ = m/d. Route: the executed answers have the law of
    the resampled ones (`ansR_law`), the two Gram events per source (`table_tail`), `band_resampled`, a union bound. -/
+import Mathlib.Analysis.Complex.ExponentialBounds
 import TensorEngine.Proofs.TransposeBounds.ProgramBound
 import TensorEngine.Proofs.Programs.General.X.MlpNet
 
