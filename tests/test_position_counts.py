@@ -540,6 +540,72 @@ def test_a_position_broadcast_refuses_for_its_missing_backward_sum():
         _conditioned((4, 8))
 
 
+@pytest.mark.parametrize("join", ["add", "mul", "lerp"])
+@pytest.mark.parametrize("layouts", ["crossed", "fixed", "missing"])
+@pytest.mark.parametrize("recorded_output", [False, True])
+def test_equal_total_counts_do_not_certify_position_correspondence(join, layouts, recorded_output):
+    length = Mono.of(length=1) if layouts != "fixed" else ONE
+    graph = Graph(seq=length)
+    features = graph.dim("features")
+    x, y = (graph.input(name, features, encoding="dense") for name in ("x", "y"))
+    x.layout, y.layout = (("batch", length, 1, features), ("batch", 1, length, features))
+    if layouts == "missing":
+        x.layout = y.layout = None
+    joined = graph.lerp(x, y, "joined", "weight") if join == "lerp" else getattr(graph, join)(x, y, "joined")
+    if recorded_output:
+        joined.layout = ("batch", length, features)
+    with pytest.raises(ValueError, match="position correspondence not derived"):
+        graph.position_count(joined)
+
+
+@pytest.mark.parametrize("optimizer", ["adam", "orthogonal"])
+def test_crossed_position_broadcast_can_exceed_the_declared_rank_bound(optimizer):
+    """ReLU turns two T-position inputs into T^2 independent basis vectors; the square readout has rank T^2-1."""
+    import torch
+    from tensor_engine.calculus import Chain, Orthogonal
+
+    tokens = 3
+    coordinates = torch.arange(tokens * tokens)
+    row = torch.arange(tokens)[:, None]
+    x = torch.where(coordinates // tokens == row, 1.0, -1.0).double()
+    y = torch.where(coordinates % tokens == row, 1.0, -1.0).double()
+    hidden = torch.relu(x[:, None, :] + y[None, :, :])
+    assert torch.equal(hidden.reshape(tokens * tokens, -1), 2 * torch.eye(tokens * tokens, dtype=torch.float64))
+    weight = torch.zeros(tokens * tokens, tokens * tokens, dtype=torch.float64, requires_grad=True)
+    logits = torch.nn.functional.linear(hidden, weight)
+    torch.nn.functional.cross_entropy(logits.reshape(-1, tokens * tokens), coordinates).backward()
+    assert torch.linalg.matrix_rank(weight.grad).item() == tokens * tokens - 1 > tokens
+
+    length = Mono.of(length=1)
+    graph = Graph(seq=length, uses=length)
+    features = graph.dim("features", width=1, base_size=tokens * tokens)
+    a, b = (graph.input(name, features, encoding="dense") for name in ("a", "b"))
+    a.layout, b.layout = (("batch", length, 1, features), ("batch", 1, length, features))
+    h = graph.act(graph.add(a, b, "joined"), "relu", "hidden")
+    # An explicit use count lets construction finish; derivation must still validate the join's physical axes.
+    graph.loss(graph.linear(h, features, "W", zero_init=True, uses=length, base_uses=tokens), pairwise=False)
+    opt = ADAM if optimizer == "adam" else Chain(Orthogonal(rank="auto"))
+    with pytest.raises(ValueError, match="position correspondence not derived"):
+        derive_for(graph, opt)
+
+
+def test_matching_position_axes_preserve_counts_through_feature_joins_and_attention():
+    """Verified layouts survive primitives whose output features differ from their inputs'."""
+    length = Mono.of(length=1)
+    graph = Graph(seq=length)
+    features, doubled = graph.dim("features", width=1), graph.dim("doubled", width=1)
+    x = graph.input("x", features, encoding="dense")
+    scores = graph.contract(x, x, features, "scores")
+    probs = graph.softmax(scores, "probs", mask="none")
+    attended = graph.attend(probs, x, "attended")
+    joined = graph.add(x, attended, "joined")
+    concatenated = graph.concat([x, joined], (doubled,), "concatenated")
+    assert scores.physical_layout == ("batch", length, length)
+    assert attended.physical_layout == joined.physical_layout == x.physical_layout
+    assert concatenated.physical_layout == ("batch", length, doubled)
+    assert graph.position_count(concatenated) == length
+
+
 @pytest.mark.xfail(strict=True, raises=ValueError, reason="position broadcast backward not carried (docs/todo.md)")
 def test_a_position_broadcast_operand_derives_like_a_fixed_length_control():
     """The broadcast operand's gradient sums over the T positions, which elementwise rules do not carry; its parameters
@@ -645,6 +711,69 @@ def test_a_pair_support_reader_refuses_key_coverage_greater_than_the_key_set():
     scores = graph.contract(q, k, over=feature, name="scores", keys=keys, queries=queries)
     with pytest.raises(ValueError, match="mask coverage not derived"):
         pair_support(PairCounts(ONE, ONE), scores)
+
+
+@pytest.mark.parametrize("graph_power", [1, 2, 3])
+@pytest.mark.parametrize("query_power,key_power,block_power,visible_power", [(1, 2, 0, 1), (2, 1, 0, 1), (2, 2, 1, 1)])
+def test_block_visibility_uses_physical_queries_and_caps_at_physical_keys(
+        graph_power, query_power, key_power, block_power, visible_power):
+    from tensor_engine.primitives.base import masked_support
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.keymask import visible as executed_visibility
+
+    query_count, key_count, block_size = 8 ** query_power, 8 ** key_power, 2 * 8 ** block_power
+    shown = executed_visibility("blocks", query_count, key_count, block=block_size)
+    assert shown.tolist() == [[k < q // block_size for k in range(key_count)] for q in range(query_count)]
+
+    queries, keys = Mono.of(length=query_power), Mono.of(length=key_power)
+    visible = Mono.of(length=visible_power)
+    graph = Graph(seq=Mono.of(length=graph_power))
+    features = graph.dim("features", width=1)
+    q, k = (graph.input(name, features, encoding="dense") for name in ("q", "k"))
+    q.layout, k.layout = (("batch", queries, features), ("batch", keys, features))
+    scores = graph.gain(graph.contract(q, k, features, "scores"), "temperature", ())
+    block = graph.dim("block", length=block_power, base_size=2)
+    masked = graph.keymask(scores, "masked", "blocks", block=block)
+    graph.loss(masked, pairwise=True)
+    bind(graph)
+    assert masked.producer.attrs["keys"] == visible
+    assert masked.producer.attrs["queries"] == queries
+    support = masked_support(masked, graph.position_count(masked))
+    assert support.share == support.keys == visible - keys
+    assert support.queries == ONE
+    assert scores.producer.attrs["loss_ratio"] == visible
+    premise, = of(masked.producer).stated(masked.producer)
+    assert premise.name == "nonempty block-mask coverage"
+    assert "Q >= 2 r" in premise.statement and "K >= 1" in premise.statement
+    actual = derive_for(graph, ADAM)
+    assert premise in actual.stated
+
+
+@pytest.mark.parametrize("recorded", [True, False])
+def test_a_block_mask_without_a_contraction_requires_physical_query_key_axes(recorded):
+    graph = Graph(seq=Mono.of(length=2))
+    scores = graph.input("scores", graph.dim("head"), encoding="dense")
+    block = graph.dim("block", base_size=2)
+    if not recorded:
+        scores.layout = None
+    with pytest.raises(ValueError, match="block mask coverage not derived.*no query/key axes"):
+        graph.keymask(scores, "masked", "blocks", block=block)
+    scores.layout = ("batch", Mono.of(length=1), Mono.of(length=2), *scores.dims)
+    masked = graph.keymask(scores, "masked", "blocks", block=block)
+    assert masked.producer.attrs["keys"] == masked.producer.attrs["queries"] == Mono.of(length=1)
+
+
+@pytest.mark.parametrize("declared", ["keys", "queries"])
+def test_explicit_block_counts_cannot_replace_physical_coverage(declared):
+    length = Mono.of(length=1)
+    graph = Graph(seq=length * 2)
+    features = graph.dim("features")
+    q, k = (graph.input(name, features, encoding="dense") for name in ("q", "k"))
+    q.layout = ("batch", length, features)
+    scores = graph.contract(q, k, features, "scores")
+    with pytest.raises(ValueError, match="block mask coverage not derived: declared counts"):
+        graph.keymask(scores, "masked", "blocks", block=graph.dim("block", base_size=2),
+                      **{declared: length * 2})
 
 
 @pytest.mark.parametrize("reverse", [False, True])

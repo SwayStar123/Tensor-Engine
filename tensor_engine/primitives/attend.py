@@ -53,6 +53,16 @@ class Attend(Primitive):
     def position_count(self, op, inputs, recorded=None):
         return inputs[0] - inputs[1] if recorded is None else recorded
 
+    def output_layout(self, op):
+        weights, values = op.inputs
+        layout, value_layout = weights.physical_layout, values.physical_layout
+        if (layout is None or value_layout is None or len(layout) != 3 + len(weights.dims)
+                or len(value_layout) != 2 + len(values.dims)
+                or layout[0] != "batch" or value_layout[0] != "batch" or layout[2] != value_layout[1]
+                or layout[3:] != weights.dims or value_layout[2:] != values.dims):
+            return None
+        return ("batch", layout[1], *op.output.dims)
+
     def stated(self, op, assumptions=None):
         sizes = self._score_sizes(op)
         # a retained (head) axis grows at a fixed contracted size; the statement is needed if any contraction behind

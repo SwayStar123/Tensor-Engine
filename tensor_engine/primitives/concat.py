@@ -87,11 +87,16 @@ class Concat(Gather, Primitive):
 
     def output_layout(self, op):
         # the parts' layouts agree off the joined axis (the executor's, `run`), whose extent is their sum
-        if op.attrs["along"] != "positions":
-            return None
         layouts = [x.physical_layout for x in op.inputs]
         if any(layout is None for layout in layouts):
             return None
+        if op.attrs["along"] == "features":
+            if any(layout[len(layout) - len(x.dims):] != x.dims for x, layout in zip(op.inputs, layouts)):
+                return None
+            prefixes = [layout[:len(layout) - len(x.dims)] for x, layout in zip(op.inputs, layouts)]
+            if any(prefix != prefixes[0] for prefix in prefixes[1:]):
+                return None
+            return (*prefixes[0], *op.output.dims)
         lead = len(layouts[0]) - len(op.output.dims)
         axis = op.attrs.get("physical_axis", {2: 1, 3: 2}.get(lead))
         if (axis is None or any(len(layout) != len(layouts[0]) or layout[lead:] != op.output.dims

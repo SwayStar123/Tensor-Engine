@@ -481,7 +481,7 @@ def test_exchangeability_is_refused_where_operands_are_read_differently():
 
 
 def test_a_contraction_whose_own_pairs_differ_keeps_its_operands_apart():
-    """Keys growing with the sequence, queries fixed, then a window mask whose read narrows both counts alike: the
+    """Keys growing with the sequence, queries fixed, then a top-k mask whose read narrows both counts alike: the
     contraction's attributes now agree, but its own pairs (`own_pairs`, what a swap transposes) still differ by
     direction, so its operands are not exchangeable."""
     from tensor_engine.primitives import of
@@ -490,9 +490,10 @@ def test_a_contraction_whose_own_pairs_differ_keeps_its_operands_apart():
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), (k, d), "A")
     q = g.slice(g.linear(h, (k, d), "U"), (k, d), "queries", position_index=(1, slice(0, 4)))
     s = g.contract(q, g.linear(h, (k, d), "W"), over=d, name="s", keys=Mono.of(seq=1), queries=ONE)
-    g.softmax(g.keymask(s, "m", "window", count=4), "p", mask="none")
+    g.softmax(g.keymask(s, "m", "topk", selector=s, count=4), "p", mask="none")
     op = s.producer
-    assert op.attrs["keys"] == op.attrs["queries"] and op.own_pairs.keys != op.own_pairs.queries
+    assert op.attrs["keys"] == op.attrs["queries"] == ONE
+    assert op.own_pairs.keys == Mono.of(seq=1) and op.own_pairs.queries == ONE
     assert of(op).exchangeable_inputs(op) == ()
 
 

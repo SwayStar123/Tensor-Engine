@@ -383,6 +383,9 @@ ASSUMPTION_DISPOSITIONS = {
     "uniform position-covariance transport": (
         "conditional modelling assumption — position subsets and merged groups preserve a uniform covariance law; "
         "a global average off-diagonal correlation does not establish it"),
+    "nonempty block-mask coverage": (
+        "conditional shape domain — Q >= 2r queries and K >= 1 keys for block size r; exponents alone do not "
+        "establish nonempty blocks or coverage on rays violating these inequalities"),
     "first-order change": "conditional modelling assumption — neglecting higher-order update products requires a small-step regime",
     "flat_gradient_spectrum": "conditional modelling assumption — gradient singular values depend on data and training state",
     "full_rank_gradient": "conditional modelling assumption — whether per-step batch x positions exceed the fans, and the inputs and backward signals span them, at the trained sizes is not fixed by the graph's use count",

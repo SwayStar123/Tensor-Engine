@@ -58,6 +58,14 @@ class Contract(Primitive):
     def position_count(self, op, inputs, recorded=None):
         return inputs[0] + inputs[1] if recorded is None else recorded
 
+    def output_layout(self, op):
+        layouts = [tensor.physical_layout for tensor in op.inputs]
+        if any(layout is None or len(layout) != 2 + len(tensor.dims)
+               or layout[0] != "batch" or layout[2:] != tensor.dims
+               for tensor, layout in zip(op.inputs, layouts)):
+            return None
+        return ("batch", layouts[0][1], layouts[1][1], *op.output.dims)
+
     def local_along(self, op, dim, index):
         return index == 0 and dim not in op.attrs["over"]       # a key position feeds every query
 

@@ -15,7 +15,8 @@ Modes (the key restriction of sliding-window, block-sparse and selected-key atte
 
 Theory (claims.KEYMASK_RESTRICTION): the identity on the visible scores (forward x, change dx, gradient g to the
 scores, nothing to the selector). The visible counts, the keys each query sees (claims.KEYMASK_VISIBLE_COUNTS for block
-causality: seq - ratio) and the queries that see each key (claims.KEYMASK_ATTENDING_COUNTS), are what the downstream
+causality: physical queries - ratio, capped by the keys) and the queries that see each key
+(claims.KEYMASK_ATTENDING_COUNTS), are what the downstream
 softmax / attend rules read (their ``keys`` / ``queries``, `base.visible_counts`), and what the contraction behind
 the mask sums its backward over when the mask's output is read (the masked entries' score gradient is zero;
 `base.read_pairs`). A joint softmax over two key sets (a window of raw keys and selected compressed keys) is a
@@ -51,6 +52,13 @@ SELECTION_FIXED = Stated(
     "the root of the swapped fraction, min(1, step / margin)) dominates where the selector's step vanishes over a "
     "fixed margin. The selector receives no gradient through the selection (exact: it is piecewise constant)")
 
+BLOCK_COVERAGE = Stated(
+    "nonempty block-mask coverage",
+    "block-mask counts are read on shapes with Q >= 2 r queries for block size r and K >= 1 keys. At least a "
+    "constant fraction of queries then sees Theta(min(K, Q / r)) keys, and a constant fraction of those keys is "
+    "seen by Theta(Q) queries. Scaling exponents alone do not establish these finite-size inequalities; rays "
+    "where they fail are outside this reading. The first r empty query rows contribute no score gradient")
+
 
 def _within(count: Mono, bound: Mono, name: str) -> Mono:
     """A derived ``count`` capped by the ``bound`` it restricts; fails closed where they grow along different axes
@@ -78,6 +86,8 @@ class Keymask(Primitive):
     assumes = (SELECTION_FIXED, BALANCED_EXPOSURE)
 
     def stated(self, op, assumptions=None):
+        if op.attrs["mode"] == "blocks":
+            return (BLOCK_COVERAGE,)
         return self.assumes if op.attrs["mode"] == "topk" else ()     # both are about the top-k selection
 
     builders = ("keymask",)
@@ -102,12 +112,13 @@ class Keymask(Primitive):
         floor(t / r) > i, r the size of the ``block`` dim) or "topk" (the top ``count`` keys of ``selector``, a
         pairwise tensor whose dims are a prefix of the scores': broadcast over the rest, e.g. one selection shared by
         every head). ``count``: an int (fixed) or a Dim (its size, growing as the Dim does). ``keys``: how the visible
-        count grows (default: from ``count``, or for "blocks" the graph's ``seq`` over the block size,
+        count grows (default: from ``count``, or for "blocks" the physical query count over the block size,
         claims.KEYMASK_VISIBLE_COUNTS). ``queries``: how the number of queries seeing a key grows (default, from the
         input's query count Q: a window's min(w, Q) and block causality's Q, claims.KEYMASK_ATTENDING_COUNTS; top-k's
         max(1, Q k / K) under balanced exposure, claims.ROUTED_EFFECTIVE_POSITIONS, as a router's members). A read
         of the output gives the contraction behind it these counts (`base.read_pairs`). Rectangular windows and
-        masks on already restricted scores refuse until their coverage/intersection geometry is derived."""
+        masks on already restricted scores refuse until their coverage/intersection geometry is derived.
+        Block counts state the nonempty coverage premise Q >= 2 r and K >= 1."""
         if mode not in MODES:
             raise ValueError(f"unknown keymask mode {mode!r}; one of {MODES}")
         if (mode == "topk") != (selector is not None):
@@ -117,7 +128,6 @@ class Keymask(Primitive):
         if mode == "blocks":
             if not isinstance(block, Dim):
                 raise ValueError(f"keymask {name}: mode 'blocks' needs the block dim (its size r)")
-            default = KEYMASK_VISIBLE_COUNTS.exponent(seq=graph.seq, ratio=block.size)[0]
         else:
             if count is None:
                 raise ValueError(f"keymask {name}: mode {mode!r} needs a count")
@@ -125,10 +135,11 @@ class Keymask(Primitive):
         if visible_keys(scores) is not None:
             raise ValueError(f"keymask {name}: mask intersection not derived; count summaries do not establish overlap")
         before = contracted_pairs(scores)
-        if before is None and mode == "window":
+        if before is None and mode in ("window", "blocks"):
             axes = position_axes(scores)
             if axes is None or len(axes) != 2:
-                raise ValueError(f"keymask {name}: rectangular window coverage not derived: the layout "
+                reason = "rectangular window coverage not derived" if mode == "window" else "block mask coverage not derived"
+                raise ValueError(f"keymask {name}: {reason}: the layout "
                                  f"{scores.physical_layout} establishes no query/key axes")
             before = PairCounts(axes[1], axes[0])
         if before is None:
@@ -136,6 +147,12 @@ class Keymask(Primitive):
         if mode == "window" and before.keys != before.queries:
             raise ValueError(f"keymask {name}: rectangular window coverage not derived: {before.queries} queries "
                              f"and {before.keys} keys require query coverage as well as per-query counts")
+        if mode == "blocks":
+            default = KEYMASK_VISIBLE_COUNTS.exponent(seq=before.queries, ratio=block.size)[0]
+            expected_keys = _within(default, before.keys, name)
+            if (keys is not None and keys != expected_keys) or (queries is not None and queries != before.queries):
+                raise ValueError(f"keymask {name}: block mask coverage not derived: declared counts "
+                                 f"{keys}, {queries} disagree with physical counts {expected_keys}, {before.queries}")
         # top-k: a selected key is seen by 1 + Binomial(Q - 1, k / K) queries under balanced exposure; a window by
         # min(w, Q), block causality by Q (each attained by a constant fraction of keys); none exceeds the keys and
         # queries of the unrestricted contraction (composing another mask needs its intersection geometry)

@@ -426,6 +426,13 @@ class Primitive:
         if not changes and inputs and any(size != inputs[0] for size in inputs[1:]):
             raise ValueError(f"{op.output.name}: inputs have different position counts {inputs}; a position "
                              "broadcast's backward sum over the extra positions is not carried (docs/todo.md)")
+        if not changes and len(op.inputs) > 1:
+            layouts = [tensor.physical_layout for tensor in op.inputs]
+            prefixes = [None if layout is None else layout[:len(layout) - len(tensor.dims)]
+                        for tensor, layout in zip(op.inputs, layouts)]
+            if prefixes[0] is None or any(prefix != prefixes[0] for prefix in prefixes[1:]):
+                raise ValueError(f"{op.output.name}: position correspondence not derived: input position axes "
+                                 f"{prefixes} do not establish a join without position broadcasting")
         if recorded is not None:
             return recorded
         if changes:

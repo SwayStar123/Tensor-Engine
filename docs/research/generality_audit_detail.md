@@ -35,6 +35,10 @@ in `tests/test_generality_audit_<area>.py`.
   attention readers inherit those counts. Fixed-window unfolds preserve the position power but invalidate the rank
   base count. Dropout refuses gradient-support readings for growing noise ratios; bounded ratios retain the power
   without certifying finite base coverage. Stochastic support laws and exact window base counts remain open.
+- **r8**: equal total counts do not certify a position-wise join: its input position axes must match, or
+  `position correspondence not derived` refuses. Contractions, attention and feature concatenations retain verified
+  layouts. Block masks read min(K, Q/r) from their physical queries and keys, with the stated nonempty coverage
+  premise Q >= 2r, K >= 1; contradictory explicit counts and missing physical query/key axes refuse.
 - **r5**: P_eff transport no longer normalizes init gradients: a mean's readout keeps T^-1/2, matching a scaled
   one-position Gaussian. An init use averaging over reached positions assumes entrywise noncancellation beyond its
   primitive rule (`init position-gradient noncancellation`); P_eff alone proves no entrywise covariance law.
