@@ -10,6 +10,7 @@ namespace TensorEngine
 #print axioms polar_shift_identity_holds
 #print axioms certified_distance_formula_identity_holds
 #print axioms drift_level_identity_holds
+#print axioms sequential_drift_level_identity_holds
 #print axioms sign_tail_domination_identity_holds
 #print axioms projected_form_identity_holds
 #print axioms certified_rejection_level_identity_holds

@@ -53,6 +53,23 @@ def drift_level_identity : Prop :=
     volume J ≤ ENNReal.ofReal ((3 : ℝ) / 200) →
     volume {ω | bound ω < ∑ k, a k * mstar k} ≤ ENNReal.ofReal (((3 : ℝ) / 500) + ((3 : ℝ) / 125) + ((1 : ℝ) / 200) + ((3 : ℝ) / 200))
 
+/-- `drift_level` at every look: at looks k < looks, if each look's bound satisfies `drift_level`'s hypotheses with the shares slope, gap, sign, joint scaled by 2^-(k+1) (same a, m*; the look's own t, s, reach, bound, J), the probability that some look's bound is below theta is at most slope + gap + sign + joint (= LEVEL); the looks' events need no independence (union bound, `spent_level`).
+    Used by: gate 2.1's registered looks: `drift_look` and `drift_levels` in experiments/verdicts.py (look k runs `optimum_drift` with each `DRIFT_LEVELS` share times 2^-(k+1); an arm passes at its first passing look). -/
+def sequential_drift_level_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (W looks : ℕ) (a mstar : Fin W → ℝ) (t s reach : ℕ → Ω → Fin W → ℝ) (bound : ℕ → Ω → ℝ) (J : ℕ → Set Ω),
+    0 < (Finset.univ.filter fun k => a k ≠ 0).card →
+    (∀ k < looks, ∀ ω i, min (a i * t k ω i) (a i * s k ω i) ≤ a i * reach k ω i) →
+    (∀ k < looks, ∀ ω, (∀ i, a i * mstar i ≤ a i * reach k ω i) → ω ∉ J k → ∑ i, a i * mstar i ≤ bound k ω) →
+    (∀ k < looks, ∀ i, a i ≠ 0 → volume {ω | a i * t k ω i < a i * mstar i}
+      ≤ ENNReal.ofReal ((((3 : ℝ) / 500) / 2 ^ (k + 1) + ((3 : ℝ) / 125) / 2 ^ (k + 1)) /
+        (Finset.univ.filter fun k => a k ≠ 0).card)) →
+    (∀ k < looks, ∀ i, a i ≠ 0 → volume {ω | a i * s k ω i < a i * mstar i}
+      ≤ ENNReal.ofReal (((1 : ℝ) / 200) / 2 ^ (k + 1) / (Finset.univ.filter fun k => a k ≠ 0).card)) →
+    (∀ k < looks, volume (J k) ≤ ENNReal.ofReal (((3 : ℝ) / 200) / 2 ^ (k + 1))) →
+    volume {ω | ∃ k < looks, bound k ω < ∑ i, a i * mstar i} ≤
+      ENNReal.ofReal (((3 : ℝ) / 500) + ((3 : ℝ) / 125) + ((1 : ℝ) / 200) + ((3 : ℝ) / 200))
+
 /-- A sign cut has level at most its binomial tail under any missingness: independent events A_s (seed s's latent contrast positive), each of probability at most 1/2 (a null point of a symmetric law); a count at most the number of A_s that hold (a seed certifies only a positive latent contrast, and a seed with a missing loss certifies nothing, whatever made it diverge); then the count reaches k with probability at most b_n(k) = 2^-n sum_{r >= k} C(n, r) (`sign_tail`; p38's completion lifting and binomial domination).
     Used by: `sign_reach`, `sign_count` and `sign_tail` in experiments/verdicts.py (a sign cut's level under any divergence). -/
 def sign_tail_domination_identity : Prop :=

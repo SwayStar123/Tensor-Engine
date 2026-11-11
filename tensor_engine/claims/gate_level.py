@@ -100,6 +100,32 @@ DRIFT_LEVEL = Claim(
 """,
 )
 
+SEQUENTIAL_DRIFT_LEVEL = Claim(
+    name="sequential_drift_level",
+    used_by=("gate 2.1's registered looks: `drift_look` and `drift_levels` in experiments/verdicts.py (look k runs "
+             "`optimum_drift` with each `DRIFT_LEVELS` share times 2^-(k+1); an arm passes at its first passing look)"),
+    statement=("`drift_level` at every look: at looks k < looks, if each look's bound satisfies `drift_level`'s "
+               "hypotheses with the shares slope, gap, sign, joint scaled by 2^-(k+1) (same a, m*; the look's own t, s, "
+               "reach, bound, J), the probability that some look's bound is below theta is at most slope + gap + sign + "
+               "joint (= LEVEL); the looks' events need no independence (union bound, `spent_level`)."),
+    terms=(),
+    constants=DRIFT_LEVEL.constants,
+    lean_identity=PROBABILITY + """
+  (W looks : ℕ) (a mstar : Fin W → ℝ) (t s reach : ℕ → Ω → Fin W → ℝ) (bound : ℕ → Ω → ℝ) (J : ℕ → Set Ω),
+  0 < (Finset.univ.filter fun k => a k ≠ 0).card →
+  (∀ k < looks, ∀ ω i, min (a i * t k ω i) (a i * s k ω i) ≤ a i * reach k ω i) →
+  (∀ k < looks, ∀ ω, (∀ i, a i * mstar i ≤ a i * reach k ω i) → ω ∉ J k → ∑ i, a i * mstar i ≤ bound k ω) →
+  (∀ k < looks, ∀ i, a i ≠ 0 → volume {ω | a i * t k ω i < a i * mstar i}
+    ≤ ENNReal.ofReal (({k_slope} / 2 ^ (k + 1) + {k_gap} / 2 ^ (k + 1)) /
+      (Finset.univ.filter fun k => a k ≠ 0).card)) →
+  (∀ k < looks, ∀ i, a i ≠ 0 → volume {ω | a i * s k ω i < a i * mstar i}
+    ≤ ENNReal.ofReal ({k_sign} / 2 ^ (k + 1) / (Finset.univ.filter fun k => a k ≠ 0).card)) →
+  (∀ k < looks, volume (J k) ≤ ENNReal.ofReal ({k_joint} / 2 ^ (k + 1))) →
+  volume {ω | ∃ k < looks, bound k ω < ∑ i, a i * mstar i} ≤
+    ENNReal.ofReal ({k_slope} + {k_gap} + {k_sign} + {k_joint})
+""",
+)
+
 SIGN_TAIL_DOMINATION = Claim(
     name="sign_tail_domination",
     used_by=("`sign_reach`, `sign_count` and `sign_tail` in experiments/verdicts.py (a sign cut's level under any "
@@ -271,7 +297,7 @@ SEQUENTIAL_EXACT_LEVEL = Claim(
 """,
 )
 
-CLAIMS = (TWO_CONE_LEVEL, POLAR_SHIFT, CERTIFIED_DISTANCE, DRIFT_LEVEL, SIGN_TAIL_DOMINATION, PROJECTED_FORM,
+CLAIMS = (TWO_CONE_LEVEL, POLAR_SHIFT, CERTIFIED_DISTANCE, DRIFT_LEVEL, SEQUENTIAL_DRIFT_LEVEL, SIGN_TAIL_DOMINATION, PROJECTED_FORM,
           CERTIFIED_REJECTION_LEVEL, EXACT_LAW_LEVEL, SIGN_REACH_LEVEL, SPENT_LEVEL,
           SEQUENTIAL_REJECTION_LEVEL, SEQUENTIAL_EXACT_LEVEL)
 
