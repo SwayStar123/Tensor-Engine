@@ -8,9 +8,9 @@ claim attained. Three such places, all read from the derivation's structure:
   * a coherent depth sum: along an axis its block count grows on, a residual stream's change whose grown channel (the
     blocks' updates and grown maps, summed aligned over the L blocks, `rules.depth_coherence`) exceeds its independent
     channel is the triangle inequality's upper bound; that it is attained is `GROWN_MAP_ATTAINMENT`;
-  * a first step with one use (a rank-one gradient, no history): a parameter whose rank-one total gain differs from
-    its resolved gain moves above or below its rule by that ratio; its output's change and every change downstream
-    are lower or upper bounds respectively.
+  * a first step (no history) of a parameter with one use (`ParamGeometry.base_uses`: batch x sequence x broadcast
+    copies, a rank-one gradient): where its rank-one total gain differs from its resolved gain it moves above or below
+    its rule by that ratio; its output's change and every change downstream are lower or upper bounds respectively.
 """
 from __future__ import annotations
 
@@ -35,13 +35,12 @@ class Bound:
     floor: Mono | None = None       # an UPPER bound's attained part, its rest shown smaller: a lower bound (or None)
 
 
-def bounds(d, grads, axis: str, first_one_use_step: bool) -> dict[tuple[str, str], Bound]:
+def bounds(d, grads, axis: str, first_step: bool) -> dict[tuple[str, str], Bound]:
     """(quantity, name) -> its `Bound` along ``axis``: the exponents that are one-sided there, changes of ``d`` and
-    gradients of ``grads`` (``d`` at the gradient scale compared). ``first_one_use_step``: the update compared is the
-    first, with one use (a rank-one gradient)."""
+    gradients of ``grads`` (``d`` at the gradient scale compared). ``first_step``: the update compared is the first."""
     found: dict[tuple[str, str], Bound] = {}
     for more in (_gradients(grads), _depth_sums(d, axis), _unattained(d, axis),
-                 _rank_one_lift(d, axis) if first_one_use_step else {}):
+                 _rank_one_lift(d, axis) if first_step else {}):
         for key, bound in more.items():
             found[key] = _merged(key, found[key], bound) if key in found else bound
     return found
@@ -111,7 +110,8 @@ def forward_reach(graph, marks) -> dict[str, tuple]:
 
 
 def rank_one_lifts(d, axis: str) -> dict[str, Fraction]:
-    """Signed differences of total update gain at rank one and the resolved rank. A step's entry per unit lr is read
+    """Per parameter with one use at the derivation's counts (`_one_use`), the signed difference of total first-step
+    update gain at rank one and the resolved rank. A step's entry per unit lr is read
     through the optimizer's own lr (stored update - lr: `Chain.lr`'s transform entry, or a manifold's, e.g. a normalised
     sphere's radius, whatever the rank). Only the rank varies: a one-use step's P_eff is the declared one under both
     readings (a run below it is a misdeclaration to catch, not a lift), so it cancels unless the readings differ in a
@@ -124,7 +124,8 @@ def rank_one_lifts(d, axis: str) -> dict[str, Fraction]:
     one_optimizer = optimizer.with_settings(moving=True, rank="one")
     lifted = {}
     for name, r in d.params.items():
-        if r.mu is None:
+        one = _one_use(r.geometry, axis)
+        if r.mu is None or one is False:
             continue
         _refuse_damping_change(name, r, optimizer, one_optimizer, axis)
         fi, fo = r.geometry.read_fan_in, r.geometry.fan_out
@@ -142,9 +143,22 @@ def rank_one_lifts(d, axis: str) -> dict[str, Fraction]:
                 raise ValueError(f"{name}: its lr is not derived ({lr}), so neither is its rank-one lift")
             return max(g.get(axis) for g in update_gains(fi, fo, how, rank=rank)) - lr.get(axis)
         lift = gain(*readings[0]) - gain(*readings[1])
+        if lift != 0 and one is None:
+            raise ValueError(f"{name}: its uses per step at the measured counts are unknown (`ParamGeometry."
+                             f"base_uses`), so whether its first gradient is rank one is not decided; its lift would "
+                             f"be {lift}")
         if lift != 0:
             lifted[name] = lift
     return lifted
+
+
+def _one_use(geometry, axis: str) -> bool | None:
+    """Whether its gradient sums one outer product per step at every size along ``axis``: one use at the base (every
+    executed use: batch x sequence x broadcast copies) not growing along ``axis``; None where the base count is
+    unknown."""
+    if geometry.uses.get(axis) > 0:
+        return False
+    return None if geometry.base_uses is None else geometry.base_uses == 1
 
 
 def _refuse_damping_change(name, r, optimizer, one_optimizer, axis: str) -> None:

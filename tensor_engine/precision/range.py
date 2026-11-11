@@ -17,7 +17,7 @@ from scipy.integrate import quad
 
 from ..assumptions import GAUSSIAN_ENTRIES, Stated
 from ..calculus import MomentStatistic, Optimizer
-from ..exponents import Mono, Scale
+from ..exponents import ONE, Mono, Scale
 from ..formats import BlockScaled, Format, floor_log2
 from ..parameterization import Gauge, MultiplierFree
 from ..sde import B, D, TrainingScale, Undetermined, parameter_schedules
@@ -30,9 +30,10 @@ READOUT_ENTRIES = Stated(
     "hold.")
 INSTANTANEOUS_SQUARE = Stated(
     "instantaneous second moment", "Adam's v is read as one step's squared gradient, v ~ g^2 entrywise (a statistic "
-    "over a fan: its mean or sum of squares; exact at the first step up to the factor 1 - beta2); its time average over "
-    "~1 / (1 - beta2) steps, a fan's average and eps inside v (a floor) narrow the spread of v, which this law does not "
-    "credit, so v's fractions and windows are those of a square of the gradient law at v's RMS.")
+    "over a fan: its mean or sum of squares) on one step's support (exact at the first step up to the factor "
+    "1 - beta2); its time average over ~1 / (1 - beta2) steps, a fan's average and eps inside v (a floor) narrow the "
+    "spread of v, and earlier steps' reads widen its support, which this law does not credit, so v's fractions and "
+    "windows are those of a square of the gradient law at v's RMS.")
 MEAN_LOSS = Stated(
     "mean loss", "The loss is the mean over the step's B tokens: backward tensors carry 1/B on the derivation's "
     "per-token scale, and a parameter gradient's batch/token factor is the root second moment of its minibatch mean "
@@ -88,6 +89,9 @@ class Stored:
     power: int = 1
     open: Open | None = None      # axes its exponent is undetermined along (`Quantity.open`)
     assumes: tuple[Stated, ...] = ()    # what its exponent rests on (the entry laws apart)
+    # the share of its entries the law describes; the rest read no gradient square (a lookup's unread columns): exact
+    # zeros, or a damped statistic's eps
+    support: Mono = ONE
 
     @property
     def key(self) -> tuple[Kind, str, Regime]:
@@ -111,13 +115,14 @@ def _times(*factors: Scale | Undetermined) -> Scale | Undetermined:
 
 
 def _stored(name: str, kind: Kind, regime: Regime, rms: Scale | Undetermined, factor: Mono | Undetermined,
-            axes, assumes: tuple[Stated, ...], power: int = 1, label: str | None = None) -> Stored:
+            axes, assumes: tuple[Stated, ...], power: int = 1, label: str | None = None,
+            support: Mono = ONE) -> Stored:
     """A parameter's stored tensor of exponent ``rms`` times a schedule ``factor`` along ``axes`` (`scheduled`);
     ``label``: which of its several tensors of a kind."""
     q = scheduled(rms, factor, axes)
     row = name if label is None else f"{name} {label}"
-    return (Stored(row, kind, regime, q, name, power, assumes=assumes) if isinstance(q, Undetermined)
-            else Stored(row, kind, regime, q.exponent, name, power, q.open, assumes))
+    return (Stored(row, kind, regime, q, name, power, assumes=assumes, support=support) if isinstance(q, Undetermined)
+            else Stored(row, kind, regime, q.exponent, name, power, q.open, assumes, support))
 
 
 def _moment(name: str, regime: Regime, s: MomentStatistic, gradient: Mono | Undetermined, batch: Mono | Undetermined,
@@ -126,11 +131,11 @@ def _moment(name: str, regime: Regime, s: MomentStatistic, gradient: Mono | Unde
     its own schedule) inside it where it is damped there."""
     if not s.damped:
         v = gradient if isinstance(gradient, Undetermined) else s.scale(gradient, None)
-        return _stored(name, Kind.SECOND_MOMENT, regime, v, batch, axes, assumes, 2, label)
+        return _stored(name, Kind.SECOND_MOMENT, regime, v, batch, axes, assumes, 2, label, s.support)
     open_part = next((x for x in (gradient, batch, eps) if isinstance(x, Undetermined)), None)
     v = (Undetermined(f"{name}: eps sits inside its second moment beside g^2, whose leading term is open: "
                       f"{open_part.reason}") if open_part is not None else s.scale(gradient + batch, eps))
-    return _stored(name, Kind.SECOND_MOMENT, regime, v, Mono(), axes, assumes, 2, label)
+    return _stored(name, Kind.SECOND_MOMENT, regime, v, Mono(), axes, assumes, 2, label, s.support)
 
 
 def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
@@ -190,7 +195,8 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
             eps = _times(eps, schedules[name].eps) if name in schedules else eps
         for regime, grad in grads.items():
             stored_grad = _times(grad, alpha)
-            out.append(_stored(name, Kind.GRADIENT, regime, stored_grad, batch, axes, moments))
+            out.append(_stored(name, Kind.GRADIENT, regime, stored_grad, batch, axes, moments,
+                               support=r.geometry.read_fan_in - r.geometry.fan_in))
             if isinstance(statistics, str):
                 v = Undetermined(f"{name}: {statistics}; its scale is not derived")
                 out.append(_stored(name, Kind.SECOND_MOMENT, regime, v, batch, axes, moments, power=2))

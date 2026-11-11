@@ -190,6 +190,38 @@ def test_a_damped_factored_moment_on_a_sparse_lookup_sums_eps_over_its_stored_fa
         assert abs(slope - float(row.power * row.rms.get("width"))) < 0.05, row
 
 
+def _slope(values, widths) -> float:
+    return math.log(values[1] / values[0]) / math.log(widths[1] / widths[0])
+
+
+def test_an_undamped_statistic_on_a_sparse_lookup_holds_its_law_on_its_read_columns():
+    """With eps on sqrt(V) (power 1) nothing fills a lookup's unread columns: the gradient's and C's entries there are
+    exact zeros, C's read entries each sum n squares. Executed on a gradient of the derived scale on 4 read columns:
+    per row, the width slopes of the nonzero share, of the RMS over the nonzero entries and of the RMS over every entry
+    are its support's, its law's and their product's."""
+    transform = Elementwise(moment="factored")
+    optimizer = Chain(transform)
+    d = derive_for(lookup_mlp(vocab_grows=True), optimizer)
+    tensors = stored_tensors(d, optimizer)[0]
+    rows = [by_key(tensors)[Kind.GRADIENT, "embed", TRAINED]] + [
+        t for t in tensors if t.kind is Kind.SECOND_MOMENT and t.param == "embed" and t.regime is TRAINED]
+    widths, executed = (256, 1024), []
+    for n in widths:
+        g = torch.zeros(n, n, dtype=torch.float64)
+        g[:, :4] = n ** float(rows[0].rms.get("width")) * torch.randn(n, 4, dtype=torch.float64,
+                                                                       generator=torch.Generator().manual_seed(0))
+        state = {}
+        transform.execute(g, state, 1, (0.9, 0.95), 1e-8)
+        executed.append([(t.ne(0).double().mean().item(), t[t.ne(0)].square().mean().sqrt().item(),
+                          t.square().mean().sqrt().item()) for t in (g, state["r"], state["c"])])
+    assert [row.name for row in rows] == ["embed", "embed row sums", "embed column sums"]
+    for i, row in enumerate(rows):
+        share, law, every = (_slope([executed[k][i][j] for k in range(2)], widths) for j in range(3))
+        support, rms = float(row.support.get("width")), float(row.power * row.rms.get("width"))
+        assert abs(share - support) < 0.05 and abs(law - rms) < 0.05, row
+        assert abs(every - (rms + support / 2)) < 0.05, row
+
+
 def test_init_gradient_behind_a_normaliser_is_its_own_row():
     """W_r feeds a norm over a fixed dim: its input is n^-1/2 at init, so the init gradient is n^1/2 larger
     (`ParamResult.grad_init`); both regimes are reported, the init one being the larger."""

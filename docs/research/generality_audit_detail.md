@@ -47,8 +47,11 @@ in `tests/test_generality_audit_<area>.py`.
   scale (spheres, LAMB keep their inner's rows, under `INSTANTANEOUS_SQUARE`). A `MomentStatistic` entry adds `terms`
   squares, `read` of them nonzero, summed or averaged, with eps inside each term where the damping sits there (power
   2): its root is max(g sqrt(read), sqrt(terms eps)) (over sqrt(terms) for a mean). A sparse lookup's Adafactor R
-  sums 1 read square but vocab eps: with eps ~ g^2 its scale is n g^2, not g^2. Compounding reads flush and eps from
-  the damping's place: one square only (a sum or mean of several has no one-square flush law); eps on sqrt(v)
+  sums 1 read square but vocab eps: with eps ~ g^2 its scale is n g^2, not g^2. Each statistic also carries its
+  `support` (the share of entries a step's read columns feed; a lookup's C and per-entry v: read / vocab, the gradient
+  row likewise) and its base `counts`: rows are the law on the support. Compounding reads flush and eps from the
+  damping's place: one statistic of a fixed, known block of r read squares over k (mean) flushes by
+  chi^2_r / k (`flushed_fraction`; one square: r = k = 1), a growing or damped block is undetermined; eps on sqrt(v)
   compares eps with the flush gradient, eps inside v its root, and the executor adds it to v as its own rounded term,
   so an entry flushes only where eps flushes too (`onsets` intersects both conditions). The schedule's refusal reads
   `uncorrected_damped_moment` part by part.
@@ -56,8 +59,10 @@ in `tests/test_generality_audit_<area>.py`.
   SOAP Grams: undetermined rows and conditions).
 - **evidence**: `test_range_lists_the_executed_second_moment`, `test_declared_second_moment_is_the_executed_state`
   (`tests/test_generality_audit_calculus.py`); `test_factored_statistics_are_stored_as_the_sums_the_executor_keeps`,
-  `test_a_damped_factored_moment_on_a_sparse_lookup_sums_eps_over_its_stored_fan`
-  (`tests/test_precision_range.py`); `test_eps_inside_v_flushes_only_with_it` (`tests/test_compounding_bias.py`).
+  `test_a_damped_factored_moment_on_a_sparse_lookup_sums_eps_over_its_stored_fan`,
+  `test_an_undamped_statistic_on_a_sparse_lookup_holds_its_law_on_its_read_columns` (`tests/test_precision_range.py`);
+  `test_eps_inside_v_flushes_only_with_it`, `test_a_fixed_block_flushes_by_its_block_law`
+  (`tests/test_compounding_bias.py`).
 - **files**: `calculus.py`, `relative.py`, `precision/range.py`, `compounding.py`.
 ## O-1b
 - **fixed:** SDE reads `second_moment_sized`. A raw retraction takes the inner Q before retraction, so its second-
@@ -164,12 +169,14 @@ in `tests/test_generality_audit_<area>.py`.
   settings tied to the rank (`Transform.at_rank`); a reading pair that changes to or from sign is refused, and so is a
   lift where the resolved eps outgrows the quantity it damps at rank one while the step reads that quantity's size
   (`Expression.powers_of`). Each `Bound` names its parameters and lifts and states the rank reading's premise.
+  The one-use premise is per parameter: its executed uses per step (`ParamGeometry.base_uses`, batch x sequence x
+  broadcast copies, not growing along the axis) must be one; an unknown count refuses a nonzero lift.
 - **open**: no executed first-step check of unconstrained or raw-sphere Shampoo2, or of unit-RMS / Adam at their
   declared P_eff (`docs/todo.md`).
 - **evidence**: `tests/test_bounds_rank.py` (control derivations incl. spheres and linear Muon; executed action ratio;
-  the damping-regime refusal with its executed slope), `tests/test_grades.py`
-  (`test_a_step_reads_its_damped_quantity_at_its_power`).
-- **files**: `bounds.py`, `calculus.py`, `assumptions.py`, `update_norms.py`.
+  the damping-regime refusal with its executed slope; broadcast copies against a one-copy control),
+  `tests/test_grades.py` (`test_a_step_reads_its_damped_quantity_at_its_power`).
+- **files**: `bounds.py`, `calculus.py`, `assumptions.py`, `update_norms.py`, `validate.py`.
 ## F-1
 - **narrow**: `validate.py:824` module conformance backprops the output sum (rank-one head gradient; measured 1 vs 4
   under CE), the graph path uses CE (`:401`). Documented in `_ModuleRecorder.loss`; = UD10. No verdict divergence shown.

@@ -6,10 +6,21 @@ from tensor_engine import ADAM, derive_for
 from tensor_engine.bounds import LOWER, UPPER, bounds, rank_one_lifts
 from tensor_engine.calculus import SHAMPOO2, MUON, Chain, Grafted, Identity, Orthogonal, Sphere
 from tensor_engine.exponents import ONE
+from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import mlp
+from tensor_engine.primitives import of
 from tensor_engine.rules import update_gains
-from tensor_engine.update_norms import ADAMUON, PostSecondMoment
+from tensor_engine.update_norms import ADAMUON, PostSecondMoment, UnitRMS
+from tensor_engine.validate import at_measurement
 from tests.tp_models import dense_tanh_mlp
+
+
+def _one_use(graph):
+    """``graph`` with one use per step declared on each matrix use (a first step at batch = sequence = 1) and its fans'
+    base sizes not, so a declared rank "full" stays full (with every count declared a full-rank premise is read at
+    them, `calculus.declared_rank`: rank one already, no lift)."""
+    graph.base_uses = {op.output.name: 1 for op in graph.ops if op.param is not None and of(op).applies_matrix}
+    return graph
 
 
 def _gain(d, name):
@@ -28,6 +39,7 @@ def _gain(d, name):
     # the rank-one control is polar (`Orthogonal.at_rank`)
     (dense_tanh_mlp(), Chain(Orthogonal(branch="linear")))], ids=lambda x: getattr(x, "name", ""))
 def test_first_one_use_lift_is_the_control_rules_gain_difference(graph, optimizer):
+    graph = _one_use(graph)
     resolved = derive_for(graph, optimizer)
     one = derive_for(graph, optimizer.with_settings(moving=True, rank="one"))
     expected = _gain(one, "W_h1") - _gain(resolved, "W_h1")
@@ -39,7 +51,7 @@ def test_first_one_use_lift_is_the_control_rules_gain_difference(graph, optimize
 
 
 def test_adams_one_use_sign_gain_has_no_lift():
-    d = derive_for(mlp(biases=False), ADAM)
+    d = derive_for(_one_use(mlp(biases=False)), ADAM)
     assert dict(d.assumptions.structures)["W_h1"] == ADAM.transform.structure
     assert _gain(d, "W_h1") == max(g.get("width") for g in update_gains(
         d.params["W_h1"].geometry.read_fan_in, d.params["W_h1"].geometry.fan_out,
@@ -50,7 +62,7 @@ def test_adams_one_use_sign_gain_has_no_lift():
 
 @pytest.mark.parametrize("optimizer", [MUON, Chain(Orthogonal(orthogonaliser="exact_polar"))])
 def test_polar_entry_scale_cancels_the_rank_action_gain(optimizer):
-    graph = mlp(biases=False)
+    graph = _one_use(mlp(biases=False))
     resolved = derive_for(graph, optimizer)
     one = derive_for(graph, optimizer.with_settings(moving=True, rank="one"))
     assert _gain(one, "W_h1") == _gain(resolved, "W_h1")
@@ -79,7 +91,7 @@ def test_normalised_sphere_lift_matches_the_executed_action_ratio(optimizer):
     """The rank-one / full-rank (4n well-conditioned uses) action ratio's width slope is the derived lift. Measured
     per-seed slopes 0.43-0.57 (Sphere(Shampoo2)) and 0.50-0.51 (Sphere(Muon)), 4-seed mean SD ~0.03: the 0.2
     tolerance is over 6 SD and under half the gap to the nearest other half-integer."""
-    d = derive_for(mlp(biases=False), optimizer)
+    d = derive_for(_one_use(mlp(biases=False)), optimizer)
     r = d.params["W_h1"]
     widths = (32, 128)
     ratios = [np.mean([_action(optimizer, r, n, 1, seed) / _action(optimizer, r, n, 4 * n, seed) for seed in range(4)])
@@ -111,7 +123,7 @@ def test_a_rank_one_step_past_its_executed_damping_is_refused():
     executed eps dominates: the step's entries fall as n^-1/2 (executed below) where the rank-one control, at its own
     eps, keeps them O(1) with an unchanged gain declaration. No gain reading gives that lift: refused."""
     optimizer = Chain(Grafted(POLAR_MOMENT, Identity(memory_class="fixed")))
-    d = derive_for(mlp(biases=False), optimizer)
+    d = derive_for(_one_use(mlp(biases=False)), optimizer)
     r = d.params["W_h1"]
     executed, at_one = optimizer.eps(r, ONE), optimizer.with_settings(moving=True, rank="one").eps(r, ONE)
     widths = (64, 256)
@@ -127,9 +139,46 @@ def test_a_rank_one_step_past_its_executed_damping_is_refused():
 def test_a_renormalised_step_keeps_its_lift_past_its_inner_damping():
     """AdaMuon's inner post-moment is past its damping at rank one too, but the step is renormalised to its RMS (degree
     0 in every damped quantity, `grades.Expression.powers_of`): its lift stands."""
-    d = derive_for(mlp(biases=False), ADAMUON)
+    d = derive_for(_one_use(mlp(biases=False)), ADAMUON)
     r = d.params["W_h1"]
     assert ADAMUON.eps(r, ONE).get("width") > ADAMUON.with_settings(moving=True, rank="one").eps(r, ONE).get("width")
     output, damping = ADAMUON.records_for(r.param, r.geometry)
     assert all(output.powers_of(q) == {0} for q in damping)
     assert rank_one_lifts(d, "width")["W_h1"] != 0
+
+
+POLAR_RMS = Chain(UnitRMS(Orthogonal(orthogonaliser="exact_polar"), by="actual"))
+
+
+def _copied(copies):
+    """x (copies, n) through one matrix over n: each copy is a further use of W per position (``copies`` None: x is
+    (n,), one use)."""
+    g = Graph()
+    n = g.dim("n", width=1, base_size=64)
+    dims = (n,) if copies is None else (copies(g), n)
+    h = g.act(g.linear(g.input("x", dims, encoding="dense"), n, "W", over=(n,)), "tanh", "h")
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head"))
+    return at_measurement(g, {name: d.base_size for name, d in g.dims.items()}, {}, batch=1, seq=1)
+
+
+@pytest.mark.parametrize("copies", [lambda g: g.dim("copies", width=1, base_size=64),
+                                    lambda g: g.dim("copies", base_size=16)], ids=["growing", "fixed"])
+def test_broadcast_copies_make_a_first_gradient_full_rank(copies):
+    """At batch = sequence = 1, W's gradient sums one outer product per copy (rank up to the copies): its uses per step
+    (`ParamGeometry.base_uses`) decide the one-use premise, so no rank-one lift; a single copy keeps it."""
+    single = derive_for(_copied(None), POLAR_RMS)
+    lifted = rank_one_lifts(single, "width")
+    assert lifted["W"] != 0
+    assert bounds(single, single, "width", True)["delta", "h"].side == (LOWER if lifted["W"] > 0 else UPPER)
+    d = derive_for(_copied(copies), POLAR_RMS)
+    assert d.params["W"].geometry.base_uses > 1
+    assert rank_one_lifts(d, "width") == {}
+    assert ("delta", "h") not in bounds(d, d, "width", True)
+
+
+def test_an_unknown_use_count_refuses_a_lift():
+    """Without the measured counts a first gradient's rank is not decided: a nonzero lift is refused, not assumed."""
+    d = derive_for(mlp(biases=False), ADAMUON)
+    assert d.params["W_h1"].geometry.base_uses is None
+    with pytest.raises(ValueError, match="uses per step at the measured counts are unknown"):
+        rank_one_lifts(d, "width")

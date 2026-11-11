@@ -513,8 +513,8 @@ PATH_CURVATURE = Stated(
 # Compounding rounding bias of stored low-precision states (`compounding`).
 GAUSSIAN_GRADIENT_ENTRIES = Stated(
     "Gaussian gradient entries",
-    "Each gradient entry is a centred Gaussian of the stated variance, independent across steps (`ratchet_drift`, "
-    "`flushed_fraction`).")
+    "Each gradient entry is a centred Gaussian of the stated variance, independent across steps and across the entries "
+    "one second-moment statistic adds (`ratchet_drift`, `flushed_fraction`).")
 
 MEAN_FIELD_RATCHET = Stated(
     "mean-field ratchet",

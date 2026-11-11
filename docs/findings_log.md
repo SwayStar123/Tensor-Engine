@@ -35,7 +35,7 @@ Task 108 group 3 (O-1a/b/c, O-3, A2-2). A wrapper normalising Q by RMS(Q) cancel
 beta2 v + (1-beta2) g^2. Range and compounding therefore retain the inner second-moment prediction on spheres and
 LAMB. A raw sphere takes Q itself before retraction: its Adam moving-beta assumption and hybrid lr/beta clocks equal
 the unconstrained schedule. Normalised spheres, tangent steps and trust ratios set size externally; grafts take size
-and bias correction from their norm part while retaining both parts' state.
+from their norm part and bias correction per part (each part's V is corrected, or not, in its own state).
 
 Orthogonal's per-lag amplitudes are p(h_k / (norm(h) sqrt(uses))) for the executed filter h. Slow memory needs emitted
 beta1, so its lag lift is undetermined, rather than fixed at momentum 0.95. Rank-one bounds compare total
@@ -60,6 +60,14 @@ and vocab eps, scale n g^2 with eps ~ g^2 (executed slope 1), not g^2. With eps 
 its own rounded term, so a first v entry stays zero only where eps flushes too, and eps's condition compares its root
 with the flush gradient (both executed in fp16 at the derived onsets). A mean of several squares (Adam-mini) has no
 one-square flush law: its flush and eps conditions are now undetermined.
+
+Re-review (r4): a fixed block passed as one square (`terms` is an exponent): 16 fixed inputs' row mean is
+sigma^2 chi^2_16 / 16, so the one-square 50% onset flushed 15% of rows (fp16, executed). A statistic now carries its
+base counts, and a fixed known block reads the chi^2 law (executed 47% at the onset); growing or damped blocks stay
+undetermined. A lookup's unread columns hold no square: gradient and per-column rows carry their support (C: n^-1,
+executed), the law being their read entries'. Rank-one lifts read each parameter's executed uses (batch x sequence x
+broadcast copies, `base_uses`): 64 copies at batch = sequence = 1 make W's first gradient full rank, so no lift; an
+unknown count refuses a nonzero lift.
 
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 

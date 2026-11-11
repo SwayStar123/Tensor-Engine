@@ -421,18 +421,21 @@ GRAM_STATISTICS = "its Gram statistics (G G^T, G^T G) sum gradient products over
 
 @dataclass(frozen=True)
 class MomentStatistic:
-    """One stored running second-moment statistic (`Transform.second_moment_statistics`): each entry adds ``terms``
-    squared gradient entries, ``read`` of them nonzero (a lookup's unread columns are zero), summed or averaged
-    (``mean``); ``damped``: eps is added to each term (inside the moment), not to its root."""
+    """One stored running second-moment statistic (`Transform.second_moment_statistics`): each entry on its support (a
+    ``support`` share of its entries; the rest read no square, a lookup's unread columns) adds ``terms`` squared
+    gradient entries, ``read`` of them nonzero, summed or averaged (``mean``); ``counts``: (read, terms) at the base
+    build (None: unknown); ``damped``: eps is added to each term (inside the moment), not to its root."""
     label: str
     read: Mono
     terms: Mono
+    support: Mono
+    counts: tuple[int, int] | None
     mean: bool = False
     damped: bool = False
 
     def scale(self, gradient: Mono, eps: Mono | None) -> Scale:
-        """Its root's exponent, of read g^2 (+ terms eps, damped; the max on every ray: an envelope where neither
-        leads) over terms for a mean; ``eps`` in g^2's units."""
+        """Its root's exponent on its support, of read g^2 (+ terms eps, damped; the max on every ray: an envelope
+        where neither leads) over terms for a mean; ``eps`` in g^2's units."""
         root = gradient + self.read / 2
         if self.damped:
             root = root.max((eps + self.terms) / 2)
@@ -956,17 +959,26 @@ class SecondMoment(Choice):
 
     def statistics(self, geometry: ParamGeometry, damped: bool) -> tuple[MomentStatistic, ...]:
         """`Transform.second_moment_statistics` of the executed (rows, cols) matrix (a vector: one row): one square, a
-        row's or a column's mean, or the factored R and C, the sums over each row and each column."""
-        rows, cols, read = ((ONE, geometry.fan_out, geometry.fan_out) if geometry.vector else
-                            (geometry.fan_out, geometry.fan_in, geometry.read_fan_in))
+        row's or a column's mean, or the factored R and C, the sums over each row and each column; a lookup's unread
+        columns hold none."""
+        (rows, cols, read), (base_rows, base_cols, base_read) = (
+            ((ONE, geometry.fan_out, geometry.fan_out), (1, geometry.base_fan_out, geometry.base_fan_out))
+            if geometry.vector else ((geometry.fan_out, geometry.fan_in, geometry.read_fan_in),
+                                     (geometry.base_fan_out, geometry.base_fan_in, geometry.base_read_fan_in)))
+        read_columns = read - cols      # a statistic per column has entries only where a step reads the column
+
+        def counts(*sizes):
+            return None if None in sizes else sizes
         resolved = self.resolved(geometry)
         if resolved is SecondMoment.FACTORED:
-            return (MomentStatistic("row sums", read, cols, damped=damped),
-                    MomentStatistic("column sums", rows, rows, damped=damped))
+            return (MomentStatistic("row sums", read, cols, ONE, counts(base_read, base_cols), damped=damped),
+                    MomentStatistic("column sums", rows, rows, read_columns, counts(base_rows, base_rows),
+                                    damped=damped))
         if resolved is SecondMoment.ENTRY:
-            return (MomentStatistic("v", ONE, ONE, damped=damped),)
-        averaged = (read, cols) if resolved is SecondMoment.ROWS else (rows, rows)
-        return (MomentStatistic("v", *averaged, mean=True, damped=damped),)
+            return (MomentStatistic("v", ONE, ONE, read_columns, (1, 1), damped=damped),)
+        if resolved is SecondMoment.ROWS:
+            return (MomentStatistic("v", read, cols, ONE, counts(base_read, base_cols), mean=True, damped=damped),)
+        return (MomentStatistic("v", rows, rows, read_columns, counts(base_rows, base_rows), mean=True, damped=damped),)
 
     def mean(self, square):
         """The (rows, cols) torch ``square`` averaged over each block of an entry, rows or columns estimator."""
