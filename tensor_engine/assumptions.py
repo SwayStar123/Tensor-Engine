@@ -492,7 +492,8 @@ RETRACTED_UPDATE_OPERATOR = Stated(
 DECAYED_UPDATE_OPERATOR = Stated(
     "grown update operator: decay",
     "Decoupled weight decay adds -lr wd W to the step; its RMS operator lr wd ||W||_R is assumed within the "
-    "transform's tested gain: a spectrally coherent W (||W||_op ~ ||W||_F) exceeds it by ~sqrt(n).")
+    "transform's tested gain. The engine's lr wd = Theta(1) sizes it by the init, not the update (~sqrt(L) over an "
+    "update at depth L), and a spectrally coherent W (||W||_op ~ ||W||_F) adds ~sqrt(n).")
 
 FRACTIONAL_UPDATE_OPERATOR = Stated(
     "grown update operator: fractional coherence",

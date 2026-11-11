@@ -2562,9 +2562,11 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
 def _descriptor_flat_operators(d: Derivation, optimizer, geometry) -> None:
     """The descriptor's evidence on its grown maps (`_grown_maps`), whose readings cover the transform's step only. A
     flat transform whose entries carry its rank (neither it nor its constraint pins it: `pins_flat_rank`,
-    `Constraint.stated_for`) certifies that rank, so the premise is dropped where nothing else states it. Where the
-    Frobenius ceiling (claims.NORMALIZED_UPDATE_OPERATOR) does not certify the use, the executed step's other parts are
-    stated: a constraint's retraction, and decoupled decay where the radius does not replace it."""
+    `Constraint.stated_for`) certifies that rank, so the premise is dropped where nothing else states it. The executed
+    step's other parts are stated: decoupled decay wherever the engine derives one (`Assignment.weight_decay`: no
+    fixed radius), sized by the init (lr wd = Theta(1)), not the update, so no update ceiling bounds it; a constraint's
+    retraction where the Frobenius ceiling (claims.NORMALIZED_UPDATE_OPERATOR) does not certify the use (where it does,
+    each executed retraction is a Frobenius nearest point P on a set holding W, so ||P(x) - W||_F <= 2 ||x - W||_F)."""
     from .primitives.linear import read_fans
     dropped = set()
     for op in d.graph.ops:
@@ -2579,9 +2581,9 @@ def _descriptor_flat_operators(d: Derivation, optimizer, geometry) -> None:
             d.grown_operators[op.output.name] = ()
             dropped.add(premise)
         (fi, fo), how = read_fans(op), rules.param_structure(op, d.assumptions)
-        if fi.le(mono_max(rules.update_gains(fi, fo, how, positions=fi, rank=rules.update_rank(op, d.assumptions)))):
-            continue
-        parts = ((RETRACTED_UPDATE_OPERATOR,) if manifold is not None else ()) + (
+        rank = rules.update_rank(op, d.assumptions)
+        ceiling = fi.le(mono_max(rules.update_gains(fi, fo, how, positions=fi, rank=rank)))
+        parts = ((RETRACTED_UPDATE_OPERATOR,) if manifold is not None and not ceiling else ()) + (
             (DECAYED_UPDATE_OPERATOR,) if manifold is None or not manifold.fixed_radius else ())
         d.param_stated[p.name] = tuple(dict.fromkeys(d.param_stated.get(p.name, ()) + parts))
     kept = {s for reading in d.grown_operators.values() for s in reading or ()}

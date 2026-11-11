@@ -409,7 +409,6 @@ def test_decoupled_decay_is_stated_outside_its_transform():
     part of the step has RMS operator lr, the decay part lr wd sqrt(n) along v. Stated, not certified."""
     d = derive_for(_branch(), EXACT_MUON)
     assert d.grown_operators["W_a"] == () and DECAYED_UPDATE_OPERATOR in d.param_stated["W_a"]
-    assert DECAYED_UPDATE_OPERATOR not in derive_for(_branch(), SGD).stated      # aligned: the Frobenius ceiling bounds it
     n, lr, wd = 64, 1e-3, 1.0
     gen = torch.Generator().manual_seed(n)
     v = torch.ones(n, **DOUBLE) / math.sqrt(n)
@@ -417,6 +416,44 @@ def test_decoupled_decay_is_stated_outside_its_transform():
     step = _executed_step(EXACT_MUON, d, "W_a", math.sqrt(n) * torch.outer(v, v), eye,
                           torch.randn(n, n, generator=gen, **DOUBLE), lr, weight_decay=wd)
     assert _rms_below(step, v) >= lr * (wd * math.sqrt(n) - 1) > 4 * lr        # decay along v, less the polar part
+
+
+def test_decay_at_the_engines_coefficients_outgrows_an_aligned_step():
+    """SGD's aligned use is certified by the Frobenius ceiling, but the engine's decay is sized by the init (lr wd =
+    Theta(1) on an init_std entry), not the update: at depth L its RMS operator is ~ c sqrt(L) times the step's. Stated
+    whatever the structure; without decay the executed step stays within its tested gain."""
+    d = derive_for(_branch(), SGD)
+    assert d.grown_operators["W_a"] == () and DECAYED_UPDATE_OPERATOR in d.param_stated["W_a"]
+    n, depth, c = 128, 256, 0.5
+    at = {"width": n, "depth": depth}
+    rule, r = parameterize(d, SGD)["W_a"], d.params["W_a"]
+    gen = torch.Generator().manual_seed(n)
+    w = rule.init_std.value(at) * torch.randn(n, n, generator=gen, **DOUBLE)
+    x = r.activation.value(at) * torch.randn(1, n, generator=gen, **DOUBLE)
+    delta = r.grad_out.value(at) * torch.randn(1, n, generator=gen, **DOUBLE)
+    lr, bound = rule.lr.value(at), r.mu.value(at) * _tested_gain(d, "W_a", n)
+    plain = _executed_step(SGD, d, "W_a", w, x, delta, lr)
+    decayed = _executed_step(SGD, d, "W_a", w, x, delta, lr, weight_decay=c / lr)
+    assert _rms_above(plain) <= 2 * bound                         # rank one: ||U||_R = n rms(U), the ceiling
+    top = torch.linalg.svd(decayed)[2][0]
+    assert _rms_below(decayed, top) >= 4 * bound
+
+
+def test_an_aligned_steps_retraction_is_within_twice_its_frobenius_ceiling():
+    """Negative control of the retraction: on an aligned use the ceiling bounds the transform's step, and the sphere's
+    retraction (a Frobenius nearest point on a set holding W) moves W by at most twice it, at a coherent W too; nothing
+    is stated, and the fixed radius replaces decay."""
+    optimizer = Sphere(SGD, step="raw")
+    d = derive_for(_branch(), optimizer)
+    assert d.grown_operators["W_a"] == ()
+    assert RETRACTED_UPDATE_OPERATOR not in d.stated and DECAYED_UPDATE_OPERATOR not in d.stated
+    n, lr = 128, 0.3
+    gen = torch.Generator().manual_seed(n)
+    v = torch.ones(n, **DOUBLE) / math.sqrt(n)
+    w = (torch.eye(n, **DOUBLE) + math.sqrt(n) * torch.outer(v, v)) / math.sqrt(2 + 2 / math.sqrt(n))
+    x, delta = torch.randn(1, n, generator=gen, **DOUBLE), torch.randn(1, n, generator=gen, **DOUBLE)
+    step = _executed_step(optimizer, d, "W_a", w, x, delta, lr)
+    assert _fro(step) <= 2 * lr * _fro(torch.outer(delta[0], x[0])) * (1 + n * n * EPS)
 
 
 def test_the_operator_readings_keep_their_quantifiers():
