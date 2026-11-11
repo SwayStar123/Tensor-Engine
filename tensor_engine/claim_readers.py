@@ -274,6 +274,8 @@ class _Flow:
                 held = held.mode
             return [(parent, _Slot(mode, index, size, id(parent)))]
         if isinstance(parent, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr)) and node is parent.value:
+            if isinstance(parent, ast.NamedExpr) and isinstance(mode, _Slot):
+                return []                       # the bound container also escapes through the expression
             out = self._bound(parent.targets if isinstance(parent, ast.Assign) else [parent.target], mode)
             return out + [(parent, mode)] if isinstance(parent, ast.NamedExpr) and out is not True else out
         if isinstance(parent, (ast.For, ast.comprehension)) and node is parent.iter:
@@ -342,9 +344,11 @@ class _Flow:
         return [(parent, "value")]              # an expression of it, a lambda returning it, an `x if it else y`
 
     def _bound(self, targets: list, mode: str | _Slot):
-        """The loads a binding of the value reaches: a name's until rebound, a container's (``d[k] = v``) the same,
+        """The loads a binding of the value reaches: a name's until rebound,
         a field's (``self.x = v``) in its module. Unpacked into several targets (no literal to match positions), it
         is used only if every target's value reaches a computation (sound for credit)."""
+        if isinstance(mode, _Slot) and len(targets) != 1:
+            return []                           # multiple assignment exposes aliases to the same container
         out = []
         for target in targets:
             if isinstance(target, (ast.Tuple, ast.List)) and isinstance(mode, _Slot):
@@ -361,12 +365,68 @@ class _Flow:
                 if leaves and all(self._reaches_any(self._bound([leaf], mode)) for leaf in leaves):
                     return True
             elif isinstance(target, ast.Attribute):
-                out += [(load, mode) for load in self.uses.get(target.attr, ()) if load.home is target.home]
+                if not isinstance(mode, _Slot):  # mutable fields have no established container lifetime
+                    out += [(load, mode) for load in self.uses.get(target.attr, ()) if load.home is target.home]
             elif isinstance(target, ast.Subscript):
-                out += self._bound([target.value], mode)
+                continue                        # a slot store has no established lifetime or absence of prior aliases
             elif isinstance(target, ast.Name):
-                out += [(load, mode) for load in _reached(target)]
+                out += self._loads(target, mode)
         return out
+
+    def _loads(self, binding, mode):
+        if isinstance(mode, _Slot) and not self._stable_container(binding, mode, set()):
+            return []
+        return [(load, mode) for load in _reached(binding)]
+
+    def _stable_container(self, binding, mode: str | _Slot, seen: set) -> bool:
+        """Credit only containers with read-only uses. Writes to any slot, aliases and unresolved escapes invalidate
+        the whole binding, even on a possible branch. Resolved callees must keep their parameter read-only too."""
+        if id(binding) in seen:
+            return False                        # recursive calls do not establish immutability
+        seen = seen | {id(binding)}
+        for load in _reached(binding):
+            node, held = load, mode
+            while isinstance(node.parent, ast.Subscript) and node is node.parent.value:
+                node = node.parent
+                if not isinstance(node.ctx, ast.Load):
+                    return False
+                try:
+                    index = ast.literal_eval(node.slice)
+                except (ValueError, TypeError):
+                    return False
+                if not isinstance(held, _Slot):
+                    return False
+                matches = index == held.index if held.size is None else (
+                    type(index) is int and -held.size <= index < held.size and index % held.size == held.index)
+                if not matches:
+                    return False                # an untracked child may escape or alias the selected value
+                held = held.mode
+            parent = node.parent
+            if not isinstance(held, _Slot):
+                continue                        # the selected scalar or claim no longer aliases the container
+            if isinstance(parent, ast.Attribute):
+                return False                    # arbitrary attributes and methods may mutate the container
+            elif isinstance(parent, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr)):
+                return False                    # an alias may subsequently mutate the original container
+            elif isinstance(parent, ast.Return):
+                return False                    # returning the container itself exposes an alias
+            elif isinstance(parent, (ast.Call, ast.keyword)):
+                call = parent.parent if isinstance(parent, ast.keyword) else parent
+                if node is call.func:
+                    return False
+                key = parent.arg if isinstance(parent, ast.keyword) else call.args.index(node)
+                if key is None:
+                    return False
+                targets = self.resolve(call)
+                if not targets or any(not isinstance(target, _FUNCTIONS) for target in targets):
+                    return False
+                for target in targets:
+                    param = self._parameter_binding(target, key, isinstance(call.func, ast.Attribute))
+                    if param is None or not self._stable_container(param, held, seen):
+                        return False
+            else:
+                return False                    # repacking, iteration or another escape does not prove read-only use
+        return True
 
     def _reaches_any(self, following) -> bool:
         return following is True or any(self._reaches(node, mode) for node, mode in following)
@@ -383,6 +443,8 @@ class _Flow:
         out = []
         for target in targets:
             if isinstance(target, ast.ClassDef):
+                if isinstance(mode, _Slot):
+                    continue                    # storing a container on an object exposes a mutable alias
                 init = [d for d in target.body if isinstance(d, _FUNCTIONS) and d.name == "__init__"]
                 if init:
                     out += self._parameter(init[0], key, True, mode)
@@ -398,6 +460,10 @@ class _Flow:
         return out
 
     def _parameter(self, function, key: int | str, method: bool, mode: str | _Slot):
+        param = self._parameter_binding(function, key, method)
+        return [] if param is None else self._loads(param, mode)
+
+    def _parameter_binding(self, function, key: int | str, method: bool):
         params = function.args.posonlyargs + function.args.args
         if method and params and params[0].arg in ("self", "cls"):
             params = params[1:]
@@ -406,7 +472,7 @@ class _Flow:
             param = named[0] if named else function.args.kwarg
         else:
             param = params[key] if key < len(params) else function.args.vararg
-        return [] if param is None else [(load, mode) for load in _reached(param)]
+        return param
 
     def resolve(self, node: ast.Call | ast.Attribute) -> list:
         """The engine definitions a call (or a ``self.<property>`` load) runs: a name defined in an enclosing

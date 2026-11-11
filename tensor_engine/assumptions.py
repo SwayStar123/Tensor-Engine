@@ -458,6 +458,25 @@ BACKWARD_ALIGNMENT = Stated(
     "side does not relate to g as its input side relates to the tested input.",
 )
 
+CONTRACT_FORWARD_PRODUCT_LAW = Stated(
+    "contraction forward product law",
+    "At init, the contraction rows have a joint representation A(x, p), B(x, w) with measurable coordinates, "
+    "where the common input x and the two sources p and w are mutually independent. All dependence between the "
+    "rows runs through x. Noncoherent sign parity does not establish this product law, including when an even "
+    "operand reuses the other operand's weights. The engine leaves this premise stated.",
+    consequence=("contract_init_forward",),
+)
+
+CONTRACT_FORWARD_MOMENTS = Stated(
+    "contraction forward moments",
+    "Given each common input x, both contraction rows are in L2, the first row has second-moment matrix "
+    "sa(x)^2 I, and the second row's second-moment trace is d sb(x)^2. The product sa^2 sb^2 is integrable. "
+    "For the exponent reading, sa(x)^2 and sb(x)^2 have positive lower and finite upper bounds uniform in x, "
+    "of orders N^(2a) and N^(2b) with constants independent of N. Marginal RMS scales alone imply neither "
+    "these conditional moments nor these two-sided bounds. The engine leaves these premises stated.",
+    consequence=("contract_init_forward",),
+)
+
 CONTRACT_GRADIENT_INDEPENDENCE = Stated(
     "gradient independence",
     "a contraction's score gradient dS is independent of its operands' noise, and their common part is repeated "

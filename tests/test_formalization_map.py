@@ -134,6 +134,8 @@ def test_a_claim_lean_finds_one_sided_must_declare_it(tmp_path, monkeypatch, bou
 @pytest.mark.parametrize("python_name,area,premise,bounds", [
     ("LINEAR_INIT_FORWARD", "Linear", "random forward independence", Bounds.EXACT),
     ("LINEAR_INIT_FORWARD", "Linear", "vanishing Z-dot", Bounds.EXACT),
+    ("CONTRACT_INIT_FORWARD", "Attention", "contraction forward product law", Bounds.EXACT),
+    ("CONTRACT_INIT_FORWARD", "Attention", "contraction forward moments", Bounds.EXACT),
     ("LINEAR_INIT_COHERENT", "Linear", "own-row readout", Bounds.EXACT),
     ("ADAM_STEP_BOUND", "Calculus", "attained step magnitude", Bounds.EXACT),
     ("WEIGHTED_SUM_COHERENT", "StreamMix", "coherent averages", Bounds.UPPER),

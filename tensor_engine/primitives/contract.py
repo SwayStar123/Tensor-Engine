@@ -6,8 +6,9 @@ import math
 
 import numpy as np
 
-from .. import provenance, rulelang
-from ..assumptions import PRODUCT_CHANGE_MOMENTS, TRAINED_GAIN_READING, Coherence, Stated
+from .. import provenance, rulelang, rules
+from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS,
+                           TRAINED_GAIN_READING, Coherence, Stated)
 from ..claims import KEY_POSITION_NULL
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
@@ -106,6 +107,12 @@ class Contract(Primitive):
         backward=(_score_gradient("CONTRACT_BACKWARD_KEYS", Input(1), softmax.VISIBLE),
                   _score_gradient("CONTRACT_BACKWARD_QUERIES", X, softmax.ATTENDING)))
     claims = rule_set.claims() + ("KEY_POSITION_NULL",)      # its invariance reads the key shift's null
+
+    def stated(self, op, assumptions=None):
+        coherent = op.inputs[0] is op.inputs[1] or (
+            assumptions is not None and rules.init_coherent(op, assumptions))
+        forward = () if coherent else (CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS)
+        return super().stated(op, assumptions) + forward
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # bilinear, times a fixed factor

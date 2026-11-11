@@ -75,7 +75,8 @@ ATTEND_MEAN_PLUS_NOISE = Claim(
 CONTRACT_INIT_FORWARD = Claim(
     name="contract_init_forward",
     bounds=Bounds.EXACT,
-    used_by="rules.forward (contract of two different tensors, at init)",
+    used_by=("rules.forward (contract of two different tensors, at init). The engine leaves the product law and "
+             "conditional moment bounds stated; noncoherent sign parity does not discharge them"),
     statement=("A score as executed (`Ops.contract`: S_qk = (sum_c a_qc b_kc) * factor, d contracted coordinates) "
                "at init, CONDITIONALLY on the block's input. The probability space is a product, (input x) x "
                "(randomness p of the query projection) x (randomness w of the key projection), with the product "

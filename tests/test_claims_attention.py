@@ -98,6 +98,82 @@ def test_contract_forward_matches_rule():
     assert claimed == X_A + X_B + rules.init_gain(size) + FACTOR
 
 
+@pytest.mark.parametrize("n", [2, 3])
+def test_shared_weight_contract_keeps_its_unproved_product_law_stated(n):
+    """Execute z . (z sum(z)); integrate its Gaussian moments exactly despite noncoherent parity."""
+    from itertools import product
+    from math import prod
+    from types import SimpleNamespace
+
+    import torch
+
+    from tensor_engine import claim_readers, provenance
+    from tensor_engine.assumptions import CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW
+    from tensor_engine.claims.core import claims_used
+    from tensor_engine.primitives import of
+    from tools import formalization_map as fm
+
+    graph = Graph()
+    one, width = graph.dim("one", base_size=1), graph.dim("width", base_size=n, width=1)
+    source = graph.input("constant", one, encoding="dense")
+    z = graph.linear(source, width, "projection")
+    total = graph.feature_reduce(z, width, (), "total", "sum", (-1,), False)
+    copied = graph.expand(total, (width,), "copied", new=(0,))
+    b = graph.mul(z, copied, "b")
+    score = graph.contract(z, b, width, "score")
+    graph.loss(score)
+    assert not next(c for c in provenance.init_coherence(graph) if c.op == score.name).coherent
+    for tensor in (z, total, copied, b):
+        assert tensor.physical_layout == ("batch", graph.seq, *tensor.dims)
+    reading_ctx = _Ctx(rules.Assumptions(init_coherent=()))
+    reading_ctx.factor = lambda op: Mono()
+    with claims_used() as used:
+        reading = rules.forward(score.producer, [Mono(), N / 2], None, reading_ctx)
+    assert CONTRACT_INIT_FORWARD in used and CONTRACT_SELF_DIAGONAL not in used
+    assert reading == [N]                       # the true RMS exponent is 3/2, so this reading needs its premises
+
+    # This positive quadrature matches Gaussian moments through degree six, with rational weights and integer nodes.
+    quadrature = {0: F(7, 18), -1: F(1, 4), 1: F(1, 4), -2: F(1, 20), 2: F(1, 20),
+                  -3: F(1, 180), 3: F(1, 180)}
+    assert [sum(p * x ** k for x, p in quadrature.items()) for k in range(7)] == [1, 0, 1, 0, 3, 0, 15]
+    ctx = SimpleNamespace(factor=lambda op: 1.0, ratios={"width": 1}, size=lambda dim: dim.base_size,
+                          numel=lambda dims: prod(dim.base_size for dim in dims))
+    input_ms = output_ms = F(0)
+    for coordinates in product(quadrature, repeat=n):
+        probability = prod(quadrature[x] for x in coordinates)
+        weight = torch.tensor(coordinates, dtype=torch.float64).reshape(n, 1)
+        values = {source.name: torch.ones(1, 1, 1, dtype=torch.float64)}
+        for tensor in (z, total, copied, b, score):
+            op = tensor.producer
+            values[tensor.name] = of(op).run(op, [values[t.name] for t in op.inputs], weight, ctx)
+        assert values[score.name].shape == (1, 1, 1)
+        input_ms += probability * F(values[b.name][0, 0, 0].item()) ** 2
+        output_ms += probability * F(values[score.name].item()) ** 2
+    assert input_ms == n + 2
+    assert output_ms == n * (n + 2) * (n + 4)
+    assert output_ms == (n + 4) * (n * input_ms)   # the product-law prediction misses a growing factor
+    premises = {CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS}
+    assert premises <= set(of(score.producer).stated(score.producer, rules.Assumptions(init_coherent=())))
+    assert {s.name for s in premises} <= set(fm.conditions(CONTRACT_INIT_FORWARD))
+    assert fm.claim_category(CONTRACT_INIT_FORWARD, "Attention",
+                             claim_readers.readers()[CONTRACT_INIT_FORWARD.name]) == fm.CONDITIONAL
+
+
+def test_contraction_forward_premises_reach_only_the_reading_that_uses_them():
+    from tensor_engine import ADAM, derive_for
+    from tensor_engine.assumptions import CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW
+    from tensor_engine.primitives import of
+
+    premises = {CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS}
+    ordinary = derive_for(_block(), ADAM)
+    assert premises <= set(ordinary.stated)
+    for graph in (_block(self_contract=True), _shared_block()):
+        derived = derive_for(graph, ADAM)
+        op = _op(graph, "contract")
+        assert not premises.intersection(of(op).stated(op, derived.assumptions))
+        assert not premises.intersection(derived.stated)
+
+
 def test_contract_self_forward_matches_rule():
     op = _op(_block(self_contract=True), "contract")
     a, b = op.inputs
