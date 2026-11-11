@@ -279,9 +279,6 @@ class Residual(Primitive):
     def renormalises_output(self, op):
         return _normalized(op)
 
-    def renormalised_axes(self, op):
-        return tuple(range(len(op.output.dims))) if _normalized(op) else None     # RMS over every feature dim
-
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # the step a multiplies (branch - stream) entrywise
 

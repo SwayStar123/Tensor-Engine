@@ -60,7 +60,7 @@ from enum import Enum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
-from .. import coordinates, lineage, provenance, rules
+from .. import lineage, provenance, rules
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
@@ -69,6 +69,7 @@ from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, mono_max, mono_min
 from ..netsor import Outside
+from ..overlap import Carry
 from ..graph import DENSE
 from ..param_geometry import is_lookup_input
 
@@ -461,9 +462,9 @@ class Primitive:
         `norm eps dominance`."""
         return False
 
-    def renormalised_axes(self, op: Op) -> tuple[int, ...] | None:
-        """The output's feature axes one statistic of a renormalising op (`renormalises_output`) spans, each position
-        and each coordinate of the other axes on its own; None: not one such statistic."""
+    def overlap_carry(self, op: Op, i: int) -> Carry | None:
+        """How the output carries input i's values and positions exactly, for P36's overlap read (`overlap.Role`);
+        None (the default): undeclared, so no overlap is read through the op."""
         return None
 
     def averaging(self, op: Op, i: int) -> Averaging | None:
@@ -1580,30 +1581,6 @@ def _scoped(name: str, *kept) -> dict:
     inside it) and ``kept`` objects; outside a scope, a fresh one per call."""
     from .. import rule_memo                   # cycle: rule_memo reads the rules, which read the primitives
     return rule_memo.once((name, *map(id, kept)), kept, dict)
-
-
-def value_path(t) -> tuple:
-    """(root, path): ``t`` followed back through the ops returning an input's values unchanged
-    (`Primitive.value_preserving_inputs`) to ``root``, ``path`` the (op, input index) pairs taken, outermost first."""
-    from . import of
-    path = []
-    while t.producer is not None and (kept := of(t.producer).value_preserving_inputs(t.producer)):
-        path.append((t.producer, kept[0]))
-        t = t.producer.inputs[kept[0]]
-    return t, path
-
-
-def held_values(t) -> tuple | None:
-    """(root, held, path): `value_path`'s, ``held`` the root coordinate each feature coordinate of ``t`` holds at the
-    same position (`coordinates`, composed from the rules' exact index maps, `Primitive.held_coordinates`); None where
-    a rule on the path has no exact map (a moved position, a slice: not guessed)."""
-    from . import of
-    root, path = value_path(t)
-    held = coordinates.source(root.name, root.dims)
-    for op, _ in reversed(path):
-        if (held := of(op).held_coordinates(op, held)) is None:
-            return None
-    return root, held, path
 
 
 def _upstream(t, known=()) -> list:

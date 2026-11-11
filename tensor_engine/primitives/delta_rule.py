@@ -40,8 +40,7 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         Item, Le, Let, Need, Not, Or, Ref, Regime, Require, Str, Sub, Sum, SumGains, Term, Under,
                         activation_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
-from .base import (Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed, held_values,
-                   rescaled)
+from .base import Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed, rescaled
 
 UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
@@ -244,14 +243,19 @@ def _upstream(tensor: Tensor, fact):
 
 
 def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
-    """`held_values`'s root and coordinates, and whether the loss gradient passes back along the path (each op's
-    `backward_zero`: an exact map's transpose, or cut)."""
+    """The tensor whose values ``tensor`` holds, followed up value-preserving primitive rules, the root coordinate each
+    of its feature coordinates holds (`coordinates`, composed from the rules' exact index maps), and whether the loss
+    gradient passes back along the path (each op's `backward_zero`: an exact map's transpose, or cut); None where a rule
+    on the path has no exact map (not guessed)."""
     from . import of
-    if (found := held_values(tensor)) is None:
-        return None
-    tensor, held, path = found
-    passes = True
-    for op, index in path:
+    path = []
+    while tensor.producer is not None and (kept := of(tensor.producer).value_preserving_inputs(tensor.producer)):
+        path.append((tensor.producer, kept[0]))
+        tensor = tensor.producer.inputs[kept[0]]
+    held, passes = coordinates.source(tensor.name, tensor.dims), True
+    for op, index in reversed(path):
+        if (held := of(op).held_coordinates(op, held)) is None:
+            return None
         zero, _ = of(op).backward_zero(op, [False] * len(op.inputs), None if op.param is None else False)
         passes = passes and not zero[index]
     return tensor, held, passes

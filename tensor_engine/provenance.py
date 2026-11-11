@@ -49,12 +49,13 @@ from collections.abc import Mapping
 from fractions import Fraction
 from itertools import product
 
-from . import coordinates, lineage, rule_memo
+from . import lineage, rule_memo
 from .assumptions import BroadcastMean, Checked, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
 from .exponents import ONE, Mono, mono_max
 from .bitmask import Registry
-from .graph import Graph, Param, Tensor, along_scale, total_size
+from .graph import Graph, Param, Tensor, along_scale
+from .overlap import overlap
 from .param_geometry import is_lookup_input
 
 # ----- parity algebra (absent = even, -1 odd, 0 mixed) ------------------------------------------
@@ -576,7 +577,7 @@ GRAM_ACROSS_POSITIONS = Stated(
     "rule's bound, claims.DELTA_RULE_SHARED_PROJECTION), and through a nonlinear map an assumption on the data and "
     "the kernel, E[K(x_s, x_r)^2] = Theta(1); a vanishing kernel leaves an upper bound. A score-value covariance "
     "read (`Assumptions.across_overlaps`; p36, claims.attention_score_scale_moment) needs one normed input of fresh "
-    "i.i.d. Gaussian q, k, v maps (`score_input`; P its Gram's effective rank), bounded scores and a stated "
+    "i.i.d. Gaussian q, k, v maps, every op from it declared (`overlap`; P its Gram's effective rank), bounded scores and a stated "
     "value_independence beta; it holds along a ray, exponents only (at Theta(1) scores, zeta = 0, no unit-scaling "
     "constant comes from m + lambda P: it needs p36's integral (6)), the crossover (the values' common part against "
     "var(scores) P) at a constant the theory leaves undetermined. An average whose init moment carries the meeting "
@@ -608,7 +609,7 @@ class Correlated:
     ``repeated_ids``: through ids that may repeat, whose Gram stays Theta(1) where the values do not decorrelate
     (value_independence 0), which settles it; ``logits``: an across meeting's `Dependence.logits`, over ``count``;
     ``across``: a meeting only across positions (not at the same ones); ``overlap``: there, the exponent of P^1/2 of
-    its `score_input` (`gram_overlap`), None where not derived."""
+    its shared input (`overlap.overlap`), None where not derived."""
     op: str
     kind: str
     reason: str
@@ -721,8 +722,8 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                          "count^-beta (value_independence; position ids: count^-1); past it the operands meet only "
                          "through their maps' overlap, ~ 1 / width: read coherent, exact along the count at a fixed "
                          "width past the crossover, an upper bound below it and where the width grows with the count "
-                         "(a rule reading the score-value covariance decides it where `gram_overlap` derives P: one normed shared "
-                         "input of fresh Gaussian q, k, v maps, a fixed-size dense input or a fresh lookup)")
+                         "(a rule reading the score-value covariance decides it where `overlap.overlap` derives P: "
+                         "every op from one normed shared input declares its carry, `Primitive.overlap_carry`)")
             across = dict(issue=issue, repeated_ids=repeats, count=averaged,
                           logits=None if dependence.logits is None else dependence.logits.name)
             if (i, j) in met_pairs:     # met at the same positions too: one record, carrying the across read's checks
@@ -733,10 +734,9 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                                             tuple(shared), derived=True, issue=issue, repeated_ids=repeats))
                 continue
             else:
-                h = None if dependence.logits is None else score_input(graph, dependence.logits, b)
                 record(f"reads {a.name} and {b.name} as uncorrelated across positions at init, but both read "
                        f"{_names(shared)}: the products of their covariances across positions do not cancel", shared,
-                       across=True, overlap=None if h is None else gram_overlap(graph, *h, prov), **across)
+                       across=True, overlap=overlap(op), **across)
             gram.append(op.output.name)
         for i, dim in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
             if i in coherent:
@@ -774,79 +774,6 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
     stated += [stated_for(s, labels) for s, labels in ((GIVEN_INPUT, given), (UNCORRELATED_COORDINATES, rotated),
                                                        (GRAM_ACROSS_POSITIONS, gram)) if labels]
     return found, tuple(dict.fromkeys(stated))
-
-
-def _fresh_map(t: Tensor, graph: Graph) -> tuple[Tensor, Param] | None:
-    """(x, W) where ``t`` is one matrix use of x by a fresh random parameter W: drawn i.i.d. Gaussian at init (not zero,
-    constant, rescaled, pretrained, held, another law) and read by no other op (not tied)."""
-    from .primitives import of
-    op = t.producer
-    if op is None or not of(op).applies_matrix or op.param is None:
-        return None
-    p = op.param
-    if p.zero_init or p.pretrained or p.tied or p.init_law not in (None, "normal") or p.name in graph.fixed_inits:
-        return None
-    return op.inputs[0], p
-
-
-def _roots(axis: tuple) -> set[int]:
-    """The root axes the coordinate atoms of ``axis`` (`coordinates`) come from."""
-    out = set()
-    for atom in axis:
-        while isinstance(atom, coordinates.Part):
-            atom = atom.of
-        out.add(atom.axis)
-    return out
-
-
-def score_input(graph: Graph, logits: Tensor, values: Tensor) -> tuple[Tensor, tuple] | None:
-    """P36's input H of an average and the dims its maps contract: the values a fresh random map of H, the logits a
-    pairwise contraction of two more (distinct parameters) over their output coordinates, the three contracting the
-    same dims of one tensor and each read through exact maps at its positions (`held_values`) keeping the maps'
-    uncontracted axes in place, and H exactly normed at init over the coordinates they contract
-    (`Primitive.renormalised_axes`); None otherwise."""
-    from .primitives import held_values, of, value_path
-    op = value_path(logits)[0].producer
-    if op is None or not of(op).contracts_pairs:
-        return None
-    reads = [held_values(t) for t in (*op.inputs, values)]
-    maps = None if None in reads else [_fresh_map(root, graph) for root, _, _ in reads]
-    if (maps is None or None in maps or len({x for x, _ in maps}) != 1 or len({id(p) for _, p in maps}) != 3
-            or len({p.in_dims for _, p in maps}) != 1):
-        return None
-    x, p = maps[0]
-    kept = len(x.dims) - len(p.in_dims)
-    links = of(op).axis_links(op)
-    if any(held[:kept] != coordinates.source(root.name, root.dims)[:kept]
-           or any(_roots(axis) & set(range(kept)) for axis in held[kept:]) for root, held, _ in reads):
-        return None                     # a map's uncontracted axes moved, or mixed into its output coordinates
-    if any(not any({("in", 0, k), ("in", 1, k)} <= set(group) and any(s[0] == "out" for s in group)
-                   for group in links) for k in range(kept)):
-        return None                     # the pairs contract an uncontracted axis, or pair two different ones
-    found = held_values(x)
-    if found is None or found[0].producer is None:
-        return None
-    h, held, _ = found
-    axes = of(h.producer).renormalised_axes(h.producer)
-    normed = axes is not None and coordinates.covers(tuple(atom for axis in held[kept:] for atom in axis),
-                                                     tuple(coordinates.Root(h.name, a) for a in axes))
-    return (h, p.in_dims) if normed and held[:kept] == coordinates.source(h.name, h.dims)[:kept] else None
-
-
-def gram_overlap(graph: Graph, h: Tensor, contracted: tuple, prov: InitProvenance) -> Mono | None:
-    """The exponent of P^1/2 (P36) of the Gram of the normed input ``h`` over the ``contracted`` dims of its maps (one
-    Gram per coordinate of the others), None where not derived: Theta(1) over fixed-size dense inputs
-    (`GRAM_ACROSS_POSITIONS`); over ids ``h`` normalises a fresh lookup, 1 / |contracted|."""
-    inputs = [graph.tensors[name] for name in sorted(prov.reads[h.name])]
-    if not inputs or any(not is_lookup_input(t) and count_grows(t.size) for t in inputs):
-        return None
-    if not any(is_lookup_input(t) for t in inputs):
-        return ONE
-    if not all(is_lookup_input(t) for t in inputs):
-        return None
-    from .primitives import value_path
-    looked = _fresh_map(value_path(h.producer.inputs[0])[0], graph)
-    return None if looked is None or not is_lookup_input(looked[0]) else total_size(contracted) * Fraction(-1, 2)
 
 
 def score_readers(graph: Graph) -> tuple[str, ...]:

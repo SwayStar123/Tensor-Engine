@@ -13,6 +13,7 @@ from ..claims import CENTRED_MEAN_SQUARE
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
+from ..overlap import Carry, Role
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
@@ -267,12 +268,12 @@ class Norm(Primitive):
         return (op.attrs.get("norm_kind", "rms") == "rms" and op.attrs.get("constant_gain", 1.0) != 0 and fresh
                 and not couples_slots(op))      # its statistic over positions or batch leaves each slot's ms free
 
-    def renormalised_axes(self, op):
+    def overlap_carry(self, op, i):
         over = op.attrs["over"]
         dims = op.output.dims
-        if not self.renormalises_output(op) or over.groups != 1 or len(set(dims)) != len(dims):
-            return None             # a repeated dim leaves its axis ambiguous
-        return tuple(map(dims.index, over.extents))
+        if len(op.inputs) != 1 or not self.renormalises_output(op) or over.groups != 1 or len(set(dims)) != len(dims):
+            return None             # one statistic per position over named axes (a repeated dim leaves its axis open)
+        return Carry(Role.NORM, tuple(map(dims.index, over.extents)))
 
     def floored(self, op):
         """Whether the divisor is bounded below by a positive constant: an added epsilon or a clamp (`clamp=True`)."""

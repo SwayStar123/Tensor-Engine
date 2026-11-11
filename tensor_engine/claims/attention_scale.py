@@ -28,7 +28,7 @@ ATTENTION_SCORE_SCALE_MOMENT = Claim(
     name="attention_score_scale_moment",
     used_by=("primitives.attend.Attend.rule_set.forward (an average read coherent with a derived "
              "`Assumptions.across_overlaps` entry): the mean term's amplitude, the values' common part against "
-             "sd(logits) P^1/2 (`provenance.gram_overlap`), i.e. m + lambda P on squares"),
+             "sd(logits) P^1/2 (`overlap.overlap`), i.e. m + lambda P on squares"),
     statement=("(1) The executed output at scores s0 + t z (`causal_softmax`, `attend`) has derivative "
                "attend(causalSoftmaxBackRow(s0) z, v) at t = 0. (2) p36 B1 (9), deterministic: if |z_k| <= M on the "
                "attended keys, the executed output at s0 + z is within 2 e^{2M} M^2 sum_k w_k |v_k| of "

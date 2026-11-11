@@ -16,6 +16,7 @@ from ..errors import DerivationError
 from ..exponents import Mono
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
+from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
                         averaged_product_delta, claim, common_part, semantics, trained_common)
 from . import softmax
@@ -65,6 +66,9 @@ class Attend(Primitive):
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)
+
+    def overlap_carry(self, op, i):
+        return Carry((Role.WEIGHTS, Role.VALUES)[i])
 
     @staticmethod
     def _score_sizes(op):
