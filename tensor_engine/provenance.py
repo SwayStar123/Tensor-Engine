@@ -227,6 +227,7 @@ class Contraction:
     lineage: bool = False            # the verdict reads the operands' lineages (`apart`), not only their parities
     operands: tuple[int, ...] = (0, 1)  # the op's inputs it sums the products of (a coherent verdict covers them)
     of_output: bool = True           # the sum is the op's output (False: an intermediate, e.g. delta_rule's scores)
+    copied: tuple[str, ...] = ()     # summed dims coherent through copies beside a CLT rest: no reading (refused)
 
     def __str__(self) -> str:
         tag = "coherent (LLN)" if self.coherent else "independent (CLT)"
@@ -248,6 +249,7 @@ class InitProvenance:
     law: dict[str, str] = field(default_factory=dict)                # tensor -> its law at init, if known (`Primitive.law`)
     zero: frozenset = frozenset()                                    # parameters exactly zero at init (`zero_params`)
     param_axes: dict[str, frozenset] = field(default_factory=dict)   # parameter -> the axes its size grows along
+    axes: frozenset = frozenset()       # the axes the graph's dims' sizes read: the rays a constant is read along
     copies: dict[str, frozenset] = field(default_factory=dict)       # tensor -> its exact copy axes (`exact_axes`)
     deterministic: frozenset = frozenset()  # tensors reading no lineage source at init: zero, or of such by an op
                                             # adding none (random biases and dropout masks are no lineage source)
@@ -418,7 +420,7 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict]], zero: frozenset,
                          reread=reread_params(graph),
                          inputs=frozenset(t.name for t in graph.tensors.values() if t.producer is None),
                          param_axes={name: frozenset(growing_axes(p.shape)) for name, p in graph.params.items()},
-                         copies=exact_axes(graph))
+                         axes=frozenset(a for d in graph.dims.values() for a in d.size.axes), copies=exact_axes(graph))
     deterministic = set(zeros)
     par, trans, lin = out.parity, out.transposes, out.lineage
     sweep = Sweep(out)
@@ -500,16 +502,16 @@ def repeated_along(t: Tensor, over, out: InitProvenance) -> list[str]:
                    for k in lineage.repeated_along(out.lineage[t.name], t.dims.index(dim), dim.base_size)})
 
 
-def copied_terms(operands, axes, out: InitProvenance) -> bool:
-    """Whether a sum over each operand's ``axes`` (positions; only growing dims read) has a common part in every term
-    through copies: some operand an exact copy along them (`copies.exact_axes`) and each a copy or of a possibly
-    nonzero mean (copies of one draw add up whatever the parities say; one copy times a mean-zero operand is that
-    operand's own sum)."""
-    def copy(t, positions):
-        growing = [a for a in positions if grows((t.dims[a],))]
-        return bool(growing) and set(growing) <= out.copies.get(t.name, frozenset())
-    copied = [copy(t, positions) for t, positions in zip(operands, axes)]
-    return any(copied) and all(c or not zero_mean(t.name, out) for c, t in zip(copied, operands))
+def copied_terms(operands, axes, out: InitProvenance) -> tuple[int, ...]:
+    """The indices into each operand's summed ``axes`` (positions, aligned across operands) of the growing dims along
+    which a sum's terms share a common part through copies: some operand an exact copy along it (`copies.exact_axes`)
+    and each a copy or of a possibly nonzero mean (copies of one draw add up whatever the parities say; one copy times
+    a mean-zero operand is that operand's own sum). The sum is coherent along those, a factor of their count."""
+    def copy(t, position):
+        return grows((t.dims[position],)) and position in out.copies.get(t.name, frozenset())
+    return tuple(j for j in range(len(axes[0]))
+                 if any(copy(t, positions[j]) for t, positions in zip(operands, axes))
+                 and all(copy(t, positions[j]) or not zero_mean(t.name, out) for t, positions in zip(operands, axes)))
 
 
 def zdot_parity(fed: Mapping, x: Mapping, fed_leaf: Mapping) -> Parity:

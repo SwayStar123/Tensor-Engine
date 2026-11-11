@@ -1244,7 +1244,8 @@ def test_a_matrix_is_gaussian_only_along_an_axis_both_sides_grow_on():
     """`kind_of` reads growth along any axis (no axis by name), "nn" only on an axis both sides share: hourglass's merge
     and split map between dims growing on different axes, so along each axis they are initial vectors ("crossed"). Its
     skip `split(m) + h` meets h through its norm: along inner alone h is of fixed size and merge's growing outputs all
-    carry |h| (`input_norm_constant`); split is odd in its own weight, so the sum's second moments hold."""
+    carry |h| (`input_norm_constant`), and so |W_in's output|, which W_a's fixed sum leaves in h; split is odd in its
+    own weight, so the sum's second moments hold."""
     from tensor_engine.model_zoo.models import hourglass
     g = hourglass()
     kinds = {name: provenance.kind_of(p) for name, p in g.params.items()}
@@ -1252,7 +1253,7 @@ def test_a_matrix_is_gaussian_only_along_an_axis_both_sides_grow_on():
     along = g.along({axis: Fraction(1) for d in g.dims.values() for axis in d.size.axes})
     assert all(provenance.kind_of(p) == "nn" for p in along.params.values() if p.is_matrix and kinds[p.name] == "crossed")
     found = provenance.correlated_operands(g)[0]
-    assert [(c.op, c.sources, c.uncorrelated) for c in found] == [("skip", ("W_a",), True)]
+    assert [(c.op, c.sources, c.uncorrelated) for c in found] == [("skip", ("W_a", "W_in"), True)]
 
 
 # Allowance on an executed init slope (`validate.off`), stated, not derived: the checks' power threshold (k se above it
@@ -1402,6 +1403,48 @@ def test_a_norm_is_read_concentrated_only_on_rays_where_its_sum_grows(left, copi
     assert abs(measured - excess) < band and (excess == 1 or measured - 1 > band), (measured, band)
 
 
+def _bottleneck(left: str) -> Graph:
+    """p = left * z, z = V U W a through a fixed one-entry h = W a (a = A[:, t] over e along experts, y = U h over n
+    along width); ``left`` "A" reads a, "B" an independent lookup."""
+    g = Graph()
+    e, n, vocab = g.dim("e", experts=1), g.dim("n", width=1), g.dim("vocab")
+    tokens = g.input("tokens", vocab)
+    a = g.linear(tokens, e, "A")
+    z = g.linear(g.linear(g.linear(a, g.dim("one", base_size=1), "W"), n, "U"), e, "V")
+    g.loss(g.linear(g.mul(a if left == "A" else g.linear(tokens, e, "B"), z, "p"), g.dim("classes"), "head"))
+    return g
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("left", ["A", "B"])
+def test_a_fixed_bottleneck_keeps_its_input_s_norm_where_the_sum_is_fixed(left):
+    """h = W a over e (along experts) is one entry: its output never grows, but y = U h spreads |a| over n (along
+    width), so z carries it: E[a_j^2 z_j^2] = (1 + 2/e) E[a_j^2] E[z_j^2] at every n, executed 3x along width alone
+    (e = 1); along experts and jointly (e = 4) the excess shrinks (`_product_excess` averages per-init ratios, which
+    are not 1 + 2/e at e > 1). The norm concentrates only where e grows, so p is refused; with an independent b (the
+    control) it is predicted and executes 1x on every ray."""
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = _bottleneck(left)
+    found = provenance.correlated_operands(g)[0]
+    assert [(c.op, c.sources) for c in found] == ([("p", ("A",))] if left == "A" else [])
+    d = derive_for(g, ADAM)
+    for width, experts in ((1.0, 1.0), (4.0, 1.0), (1.0, 4.0), (4.0, 4.0)):
+        shape = Shape({"vocab": 4096, "e": 1, "n": 64, "one": 1, "classes": 4}, {"width": width, "experts": experts}, {})
+        model = GraphModel(g, d, parameterize(d, ADAM), shape)
+        if left == "A":
+            with pytest.raises(NotImplementedError, match=r"^p: mul reads A and V as independent at init"):
+                model.predicted_rms(64)
+        else:
+            assert model.predicted_rms(64)["p"][0] > 0
+        measured, band = _product_excess(g, left, "V", shape)
+        if left == "B":
+            assert abs(measured - 1) < band, (width, experts, measured, band)
+        elif experts == 1:
+            assert abs(measured - 3) < band, (width, measured, band)
+        else:
+            assert 1 + band < measured < 3 - band, (width, experts, measured, band)
+
+
 def test_moe_block_s_down_projection_keeps_its_input_s_norm_where_the_expert_width_is_fixed():
     """moe_block's batched W_down sums ff = width / granularity: on the ray width = granularity ff is fixed while its
     d_model outputs grow, so they all read its input's norm (W_gate's and W_up's sources) and are no Gaussian (a scale
@@ -1489,6 +1532,53 @@ def test_a_sum_over_copies_of_a_source_is_coherent_as_executed(axis, varying):
     g = _copies(axis, varying)
     rays = ({"width": 1}, {axis: 1}, {"width": 1, axis: 1}) if axis != "width" else ({"width": 1},)
     _assert_executed(g, derive_for(g, ADAM), "out", 64, 64, rays, seeds=32, one=1, classes=4)
+
+
+def _partial_copies(varying: bool) -> Graph:
+    """out_h = sum_{j,k} a_hjk b_hjk / (e n) over e (along experts) and n (along width) of a = A[:, t] copied along n
+    and b = B[:, t] copied along n too, or (``varying``) i.i.d. along it; h is fixed."""
+    g = Graph()
+    h, e, n = g.dim("h", base_size=2), g.dim("e", experts=1), g.dim("n", width=1)
+    tokens = g.input("tokens", g.dim("vocab"))
+    a = g.expand(g.linear(tokens, (h, e), "A"), (h, e, n), "copies_A", new=(2,))
+    b = (g.linear(tokens, (h, e, n), "B") if varying
+         else g.expand(g.linear(tokens, (h, e), "B"), (h, e, n), "copies_B", new=(2,)))
+    g.loss(g.linear(g.contract(a, b, (e, n), "out", scale=Mono.of(experts=-1, width=-1)), g.dim("classes"), "head"))
+    return g
+
+
+@pytest.mark.slow
+def test_a_sum_over_copies_along_some_of_its_dims_is_refused():
+    """With a and b both copies along n, out_h = sum_j a_hj b_hj / e exactly: coherent along n (n equal terms), a CLT
+    sum along e, RMS e^-1/2 at every n. Neither the CLT reading ((e n)^-1/2) nor the coherent one (1) is it: the
+    executed slope is the CLT reading's plus n's half along width alone and jointly, and each reading's gate fires
+    where it is off, so derive refuses."""
+    g = _partial_copies(varying=False)
+    [record] = [c for c in init_coherence(g) if c.op == "out"]
+    assert (record.coherent, record.copied) == (False, ("n",))
+    odd = r"odd under A, A \(own values\), B, B \(own values\)"
+    with pytest.raises(DerivationError, match=rf"^out: terms of copies along n only, {odd} along the rest: "):
+        derive_for(g, ADAM)
+    clt, coherent = (derive_for(g, ADAM, Assumptions(init_coherent=given)) for given in ((), (g.tensors["out"],)))
+    for ray in ({"width": 1}, {"experts": 1}, {"width": 1, "experts": 1}):
+        rates = {axis: Fraction(r) for axis, r in ray.items()}
+        base = _ray_base(g, rates, 16, 16, h=2, vocab=64, classes=4)
+        read = _executed(g, clt, "out", rates, base, seeds=32)
+        truth = replace(read, engine=read.engine + float(rates.get("width", 0)) / 2)
+        assert validate.off([truth], EXECUTED_SIZES) == [], rates
+        assert bool(validate.fired([read], EXECUTED_SIZES)) == ("width" in ray), rates
+        lln = _executed(g, coherent, "out", rates, base, seeds=32)
+        assert bool(validate.fired([lln], EXECUTED_SIZES)) == ("experts" in ray), rates
+
+
+@pytest.mark.slow
+def test_a_sum_over_a_copy_and_a_varying_operand_is_a_clt_sum():
+    """The control: b i.i.d. along n gives a copy no common term along it, out_h = sum_{j,k} a_hj b_hjk / (e n), a CLT
+    sum of size (e n)^-1/2: derived and executed so on every ray."""
+    g = _partial_copies(varying=True)
+    assert [(c.coherent, c.copied) for c in init_coherence(g) if c.op == "out"] == [(False, ())]
+    _assert_executed(g, derive_for(g, ADAM), "out", 16, 16, ({"width": 1}, {"experts": 1}, {"width": 1, "experts": 1}),
+                     seeds=32, h=2, vocab=64, classes=4)
 
 
 def test_a_coherent_use_carries_one_entry_of_its_rows():

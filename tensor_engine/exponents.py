@@ -538,22 +538,6 @@ def vanishes_where_grows(x: Scale, count: Mono) -> dict[str, Fraction] | None:
     return None if ray is None else dict(ray)
 
 
-def grows_where_fixed(x: Mono, y: Mono) -> bool:
-    """Whether ``x`` grows on a nonnegative ray on which ``y`` does not (x.r > 0 >= y.r). Exact (Farkas): the cone
-    {r >= 0, y.r <= 0} has as dual the cone of y and the -e_a, so no such ray iff x <= l y on every axis for some l >= 0."""
-    low, high, free = Fraction(0), None, False        # free: x grows on an axis y does not read
-    for axis in x.axes | y.axes:
-        a, b = x.get(axis), y.get(axis)
-        if b > 0:
-            low = max(low, a / b)
-        elif b < 0:
-            high = a / b if high is None else min(high, a / b)
-        else:
-            free = free or a > 0
-    answer = free or high is not None and low > high
-    return _read(answer, x, y, by_difference=False) if _SWEPT.get() else answer
-
-
 def without_axes(x: Scale, prefix: str) -> Scale:
     """``x`` where every axis named with ``prefix`` is 0 (it drops from each monomial): alike on every slice of the
     swept axes not so named."""

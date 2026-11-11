@@ -9,7 +9,7 @@ from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, TRAINED_GAIN_READING,
                            VANISHING_Z_DOT)
 from ..crossover import BaseCount
-from ..exponents import ONE, Mono, grows_where_fixed
+from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..param_geometry import (LOOKUP_ENCODINGS, LookupLaw, is_lookup_input, member_share, routed_share, sequence_uses,
                               use_terms)
@@ -145,26 +145,26 @@ def summed_side(op) -> tuple:
     return p.out_dims if op.attrs.get("transpose") else p.in_dims
 
 
-def concentrates(op, copies: frozenset) -> bool:
-    """Whether the input's mean squares and Grams over the summed side are law-of-large-numbers means wherever the
-    coordinates sharing them grow (the output side, and a broadcast grouped use's members): the summed entries that are
-    not exact copies (``copies``: the input's copy axes, `copies.exact_axes`) grow on some ray and on no ray where those
-    coordinates grow do they not (`exponents.grows_where_fixed`); elsewhere they are fixed-size statistics all carry."""
-    p, summed = op.param, summed_side(op)
+def concentrates(op, copies: frozenset, axes: frozenset) -> bool:
+    """Whether the input's mean squares and Grams over the summed side are law-of-large-numbers means on every ray the
+    derivation is read along (each of the graph's dim ``axes`` alone and any joint growth of them): the summed entries
+    that are not exact copies (``copies``: the input's copy axes, `copies.exact_axes`) grow along every such axis. On a
+    ray where they stay fixed they are fixed-size statistics that every coordinate reading them carries, whatever
+    their own size does (a fixed output's readers can grow)."""
+    summed = summed_side(op)
     start = len(op.inputs[0].dims) - len(summed)
     counted = total_size(tuple(d for i, d in enumerate(summed) if start + i not in copies))
-    shared = (() if op.attrs.get("batched") else p.group_dims) + (p.in_dims if op.attrs.get("transpose") else p.out_dims)
-    return provenance.count_grows(counted) and not grows_where_fixed(total_size(shared), counted)
+    return bool(axes) and all(counted.get(axis) > 0 for axis in axes)
 
 
-def input_norm_constant(op, copies: frozenset) -> bool:
-    """Whether the input's mean square over the summed side is a constant at init wherever the coordinates sharing it
-    grow: renormalised over summed extents by its producer (`Primitive.renormalised_over`, under `norm eps dominance`),
-    or a law-of-large-numbers mean (`concentrates`)."""
+def input_norm_constant(op, copies: frozenset, axes: frozenset) -> bool:
+    """Whether the input's mean square over the summed side is a constant at init on every ray the derivation is read
+    along: renormalised over summed extents by its producer (`Primitive.renormalised_over`, under `norm eps
+    dominance`), or a law-of-large-numbers mean (`concentrates`)."""
     from . import of                    # cycle: the registry imports this module
     producer = op.inputs[0].producer
     renormalised = () if producer is None else of(producer).renormalised_over(producer)
-    return bool(renormalised) and set(renormalised) <= set(summed_side(op)) or concentrates(op, copies)
+    return bool(renormalised) and set(renormalised) <= set(summed_side(op)) or concentrates(op, copies, axes)
 
 
 def executes_plain_linear(op) -> bool:
@@ -336,11 +336,11 @@ class Linear(Primitive):
         # whose sides grow, an O(fixed side / n)^1/2 correlation at a fixed side)
         p, other = op.param, (op.param.name, not op.attrs.get("transpose"))
         x = provenance.without_sources(sweep.out.parity[op.inputs[0].name], sweep.out.pretrained)
-        copies = sweep.out.copies.get(op.inputs[0].name, frozenset())
-        via = frozenset(x.items()) if concentrates(op, copies) and p.name not in sweep.out.pretrained else None
+        copies, axes = sweep.out.copies.get(op.inputs[0].name, frozenset()), sweep.out.axes
+        via = frozenset(x.items()) if concentrates(op, copies, axes) and p.name not in sweep.out.pretrained else None
         read = [lineage.source(p.name, op.output.dims, via)]
         if not _selects(op):                # its input's norm (a constant: only what that already reads)
-            constant = input_norm_constant(op, copies)
+            constant = input_norm_constant(op, copies, axes)
             read.append(lineage.normed(lineage.norms(ins[0]) if constant else ins[0], op.output.dims))
         if other in sweep.out.transposes[op.inputs[0].name]:
             read += [lineage.onto(sweep.out.lineage[t.name], t.dims, op.output.dims) for t in sweep.fed[other]]
@@ -356,7 +356,7 @@ class Linear(Primitive):
             return None
         moment = any(c.op == op.output.name and c.coherent for c in out.contractions)
         steady = (ins[0] is not None and not moment
-                  and input_norm_constant(op, out.copies.get(op.inputs[0].name, frozenset())))
+                  and input_norm_constant(op, out.copies.get(op.inputs[0].name, frozenset()), out.axes))
         return "gaussian" if _selects(op) or steady else None
 
     def coherence_sign(self, op, own):
