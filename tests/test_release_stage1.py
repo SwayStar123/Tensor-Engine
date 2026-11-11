@@ -420,18 +420,24 @@ def _vanishing_gate(tmp_path, power):
 
 @pytest.mark.slow
 def test_the_gate_fails_an_update_vanishing_like_the_decay_and_excludes_the_decay_of_the_unscaled_one(tmp_path):
-    """The negative control through the sequential procedure: the engine arm with lr ~ width^-0.3 (its change rows
-    RMS ~ their law times n^-0.3) is never passed: no look excludes the decay of every change row, so it fails (at the
-    cap, or on a rejection). The unscaled arm's change rows are not failed by the decay: by the last look each excludes
-    it (`coord.decay_exclusion` rejects), and no fail-class test rejects."""
+    """The negative control through the sequential procedure (a CPU check, rows only): the engine arm with lr ~
+    width^-0.3 (its change rows RMS ~ their law times n^-0.3) passes no look, and fails at the cap. On the logits'
+    change, whose decay this design identifies, the decay exclusion separates the arms at every look: it rejects for
+    the unscaled arm (certified) and not for the mutant. The unscaled arm fails no fail-class test; it fails only as
+    underpowered, on the residual stream's change, a five-reach mix whose truth lies inside d⊙K at these widths and
+    this design's uses per step (the design's blindness that task 125's mechanism 1 removes)."""
     code, mutant = _vanishing_gate(tmp_path / "mutant", 0.3)
-    assert mutant["kind"] == "CPU check" and mutant["verdict"] == "FAIL" and code == 1
-    assert all(not all(row["passed"] for row in _changes(look["criteria"])) for look in mutant["looks"])
     _, unscaled = _vanishing_gate(tmp_path / "unscaled", 0.0)
-    rows = _changes(unscaled["criteria"])
-    assert unscaled["verdict"] in ("PASS", "FAIL") and rows
-    assert all(fit["decay"]["D2_rejects"] and not fit["D2_rejects"] for row in rows for fit in row["low_side"])
-    assert all(row["slope_failure"] is None for row in rows)
+    assert mutant["kind"] == "CPU check" and mutant["verdict"] == "FAIL" and code == 1
+    assert [look["verdict"] for look in mutant["looks"]] == ["continue", "continue", "FAIL"]
+    for result, excluded in ((mutant, False), (unscaled, True)):
+        for look in result["looks"]:
+            rows = {row["tensor"]: row for row in _changes(look["criteria"])}
+            (fit,) = rows["out.weight"]["low_side"]
+            assert fit["decay"]["D2_rejects"] is excluded and fit["passed"]
+            assert all(row["slope_failure"] is None and not row["low_side"][0]["D2_rejects"] for row in rows.values())
+    reasons = unscaled["looks"][-1]["reasons"]
+    assert unscaled["verdict"] == "FAIL" and reasons == ["underpowered at the cap: engine delta blocks.stream"]
 
 
 def test_coord_fails_an_undetermined_prediction(tmp_path):
