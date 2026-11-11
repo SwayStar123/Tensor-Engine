@@ -9,6 +9,7 @@ import json
 import math
 from pathlib import Path
 import numpy as np
+from mpmath import iv
 from scipy import integrate, stats
 from scipy.optimize import brentq
 import sys
@@ -17,9 +18,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 
 from tensor_engine.validate import t_isf, t_ppf
 
-from .coord import (DECAY, POWER, SLOPE_TOLERANCE, TOLERANCE, certified_threshold, cone_generators, cross_section,
-                    exact_hotelling, n_row_tests, on_gpu, polar_support, recorded_polar, rows_pilot_seeds, slope_check,
-                    test_level, two_cone_distance)
+from .coord import (BETA_GRID, DECAY, POWER, SLOPE_TOLERANCE, TOLERANCE, _family, _fraction, _interval,
+                    certified_threshold, cone_generators, cross_section, exact_hotelling, n_row_tests, on_gpu,
+                    polar_support, recorded_polar, rows_pilot_seeds, slope_check, test_level, two_cone_distance)
 
 CAP = 1 << 24    # `seed_count`'s search cap (a guard against a search running away): a larger count is none
 # `candidates`' shift of a functional past its certified support, relative to its terms' size: room for the gate's
@@ -166,9 +167,11 @@ def in_null(found):
 
 def candidates(fit):
     """A mixed ``fit``'s candidate weights w in Z = Mᵀy, data-free (family and map only), exact (Fractions): (K's,
-    −K's). K's: the numerical cone's polar extreme rays (−high, 1), (low, −1), each shifted on the amplitude column
-    past its certified `polar_support` plus POLAR_MARGIN, so c = M w is negative on every atom. −K's: their negatives
-    and the amplitude e₀ (positive on every atom; interior to −K's polar cone, where the extreme rays are weak)."""
+    −K's, inner). K's: the numerical cone's polar extreme rays (−high, 1), (low, −1), each shifted on the amplitude
+    column past its certified `polar_support` plus POLAR_MARGIN, so c = M w is negative on every atom (power). −K's:
+    their negatives and the amplitude e₀ (positive on every atom; interior to −K's polar cone, where the extreme rays
+    are weak). Inner: minus the normals (−h, 1), (l, −1) of an inner wedge of K, its slopes [l, h] inside the
+    certified slopes of the two edge atoms (`_edge_slopes`): both positive on a mean only inside K (unpowered)."""
     return _candidates(json.dumps([fit["map"], fit["mix"], fit["ratios"]]))
 
 
@@ -188,7 +191,34 @@ def _candidates(key):
         shift = max(polar_support(c, fit, BUDGET * terms, math.inf), 0) + Fraction(POLAR_MARGIN * terms)
         found.append((w[0] - shift / gate[-1][0], *w[1:]))
     amplitude = (Fraction(1), *(Fraction(0) for _ in gate[0][1:]))
-    return tuple(found), (*(tuple(-x for x in w) for w in found), amplitude)
+    inner_low, inner_high = _edge_slopes(fit, gate)
+    inner = ((inner_high, Fraction(-1)), (-inner_low, Fraction(1)))
+    return tuple(found), (*(tuple(-x for x in w) for w in found), amplitude), inner
+
+
+def _edge_slopes(fit, gate):
+    """(l, h): exact slopes with [l, h] inside the cross-section of the cone of the two atoms whose numerical slopes
+    are the extremes (`coord.family_atoms`, in Z = ``gate``ᵀ y): each atom's slope enclosed in interval arithmetic
+    (its β the grid's, never past the family's certified bound), l the low atom's upper end, h the high's lower."""
+    _, atoms = _family(fit)
+    keys = [(a, ratio, beta) for (a, ratio), (_, bound) in zip(fit["mix"]["atoms"], atoms)
+            for beta in (bound * BETA_GRID if bound else [0.0])]
+    slopes = cone_generators(fit, fit["map"])[1]
+    rate = _interval(Fraction(fit["mix"]["rate"]))
+    lead = _interval(Fraction(fit["mix"]["lead"]))
+    logs = [iv.log(_interval(Fraction(r))) for r in fit["ratios"]]
+
+    def slope(key):
+        exponent, ratio, beta = key
+        beta = Fraction(beta) if ratio is None else min(
+            Fraction(beta), _fraction(iv.exp(rate * iv.log(_interval(Fraction(ratio))))._mpi_[0]))
+        power = _interval(Fraction(exponent))
+        f = [iv.exp(lead * log + power * iv.log(1 + _interval(beta) * iv.exp(-rate * log))) for log in logs]
+        z = [sum((_interval(row[j]) * x for row, x in zip(gate, f)), iv.mpf(0)) for j in range(2)]
+        return (z[1] / z[0])._mpi_
+
+    low, high = slope(keys[int(np.argmin(slopes))]), slope(keys[int(np.argmax(slopes))])
+    return _fraction(low[1]), _fraction(high[0])
 
 
 def vectors(fit, side):
@@ -261,11 +291,10 @@ def decay_bound(fit, gamma):
     pilot size whose estimates would resolve it or None); the estimates where ``gamma`` is None. Every gate statistic
     is a pilot one's of x_s, linear in d ⊙ y_s (`decay_statistics`), so the pilot bounds it exactly in law (Gaussian
     seeds; the inversions are floats, not certified). An exact law: λ's lower bound inverting the noncentral F of the
-    pilot's Hotelling T² (`ncf_lower`); unresolved at 0. A mix: each candidate's gap bounded below at `mix_share` (K's
-    two, −K's three; a K candidate's upper bound is minus its negative's lower one; Bonferroni), each side recording its
-    best (`chosen`); powered where both are positive, unpowered where both K candidates' upper bounds are ≤ 0 (the
-    decayed mean then lies where every shifted K functional is ≤ 0: K, widened by the shifts of `candidates`), else
-    unresolved (the signs, and the pilot size resolving them, from the central t)."""
+    pilot's Hotelling T² (`ncf_lower`); unresolved at 0. A mix: each candidate's gap bounded below at `mix_share`
+    (`candidates`' three groups; Bonferroni). Powered where K's and −K's best bounds (`chosen`) are positive; unpowered
+    where both inner normals' bounds are positive (the decayed mean then lies in an inner wedge of K, so K holds it);
+    else unresolved (the signs, and the pilot size resolving them, from the central t)."""
     n = fit["df"] + 1
     found = decay_statistics(fit)
     if isinstance(found, str):
@@ -284,11 +313,11 @@ def decay_bound(fit, gamma):
         return (None, f"the decayed row's noncentrality's lower bound is 0 (λ̂ {lam:.3g} per seed)",
                 smallest(lambda k: statistic(k) > stats.f.isf(gamma, p, k - p), n, CAP))
     sides, deltas = found
-    inside = max(deltas[0])     # the larger K gap: unpowered where even it is confidently ≤ 0
+    power_sides, inner = sides[:2], deltas[2]
     if gamma is None:
-        gaps, functionals = chosen(sides, deltas)
-        if inside <= 0 or min(gaps) > 0:
-            unpowered = bool(inside <= 0)
+        gaps, functionals = chosen(power_sides, deltas[:2])
+        if min(inner) >= 0 or min(gaps) > 0:
+            unpowered = bool(min(inner) >= 0)
             return ({"gaps": None if unpowered else gaps, "functionals": functionals, "unpowered": unpowered,
                      "estimate": None if unpowered else min(gaps) ** 2}, None, None)
         return None, f"its decayed row is undetectable along the candidates (gaps {_listed(deltas[0])} per seed)", None
@@ -296,24 +325,24 @@ def decay_bound(fit, gamma):
 
     def resolves(k):    # each bound's sign at k seeds, from the central t: lower > 0 ⇔ √k δ̂ > t_{k − 1}(1 − share)
         edge = t_isf(share, k - 1) / math.sqrt(k)
-        return inside < -edge or (max(deltas[0]) > edge and max(deltas[1]) > edge)
+        return min(inner) > edge or (max(deltas[0]) > edge and max(deltas[1]) > edge)
 
     if not resolves(n):
-        resolvable = (max(deltas[0]) > 0 and max(deltas[1]) > 0) or inside < 0
+        resolvable = (max(deltas[0]) > 0 and max(deltas[1]) > 0) or min(inner) > 0
         return (None, f"the decayed row's region straddles its null set's boundary (candidate gaps "
-                      f"{_listed(deltas[0])}; {_listed(deltas[1])} per seed)",
+                      f"{_listed(deltas[0])}; {_listed(deltas[1])}; inner {_listed(inner)} per seed)",
                 smallest(resolves, n, CAP) if resolvable else None)
     lowers = [gap_bounds(side, n, share) for side in deltas]
-    gaps, functionals = chosen(sides, lowers)
-    unpowered = bool(min(lowers[1][:len(sides[0])]) >= 0)    # every K candidate's upper bound ≤ 0
+    gaps, functionals = chosen(power_sides, lowers[:2])
+    unpowered = bool(min(lowers[2]) > 0)
     return ({"gaps": None if unpowered else gaps, "functionals": functionals, "unpowered": unpowered,
-             "estimate": None if unpowered else min(chosen(sides, deltas)[0]) ** 2}, None, None)
+             "estimate": None if unpowered else min(chosen(power_sides, deltas[:2])[0]) ** 2}, None, None)
 
 
 def mix_share(sides, gamma):
     """Each of a mix's one-sided gap bounds' share of its region's ``gamma``: one per candidate of ``sides``
-    (`candidates`; a K candidate's upper bound is its negative's lower one), Bonferroni."""
-    return gamma / (len(sides[0]) + len(sides[1]))
+    (`candidates`), Bonferroni."""
+    return gamma / sum(len(side) for side in sides)
 
 
 def _listed(values):
@@ -506,9 +535,9 @@ def resolution(rows, n, conformance=False):
     """A lower bound on the probability that a confidence pilot of ``n`` seeds resolves every region of ``rows``
     (`bounded_effects` gives no reason) when the truth is their planned estimates (`at_pilot`, Gaussian seeds): one
     less the union over the fits of each failing. a: P(√n â / ŝ past t_{n−1}(1 − γ)), a noncentral t; an exact law:
-    P(its Hotelling F past the central F's (1 − γ) quantile), a noncentral F; a mix (each candidate's t past ± its
+    P(its Hotelling F past the central F's (1 − γ) quantile), a noncentral F; a mix (each candidate's t past its
     `mix_share` edge, noncentral t's): the larger of P(powered) ≥ P(K's best past) + P(−K's best past) − 1 (Fréchet)
-    and P(unpowered) ≥ 1 − Σ over K's candidates of P(not below). 0 where a region is not resolvable at all."""
+    and P(unpowered) ≥ 1 − Σ over the inner normals of P(not past). 0 where a region is not resolvable at all."""
     planned = at_pilot(rows, n)
     effects, _, reasons = bounded_effects(planned, None, conformance)
     if reasons:
@@ -526,8 +555,7 @@ def resolution(rows, n, conformance=False):
         sides, deltas = found
         edge = t_isf(mix_share(sides, gamma), df)
         past = [[1 - nct_cdf(edge, df, root * g) for g in side] for side in deltas]
-        below = [nct_cdf(-edge, df, root * g) for g in deltas[0]]     # each K gap's t confidently below 0
-        failure += 1 - max(max(past[0]) + max(past[1]) - 1, 1 - sum(1 - b for b in below), 0.0)
+        failure += 1 - max(max(past[0]) + max(past[1]) - 1, 1 - sum(1 - p for p in past[2]), 0.0)
     return max(0.0, 1 - failure)
 
 

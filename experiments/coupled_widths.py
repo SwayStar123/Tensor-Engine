@@ -611,20 +611,25 @@ def render_combinations(result):
                              parts), "", *notes])
 
 
-def mutant_power(fit, decay, n, level):
+def mutant_power(fit, decay, n, level, recorded=None):
     """The decay model's power (`seeds.decay_factor` at ``decay``) of the shipped lack-of-fit test at ``n`` seeds and
     ``level`` on ``fit``'s law curve as the truth, Σ_y its seeds' (`seeds.decayed`): an exact law's `seeds.decay_power`;
-    a mix's `seeds.directional_power` at the true gaps of the functionals the truth chooses (`seeds.chosen` of
-    `seeds.candidates`). With those functionals' record (None for an exact law)."""
+    a mix's `seeds.directional_power` (a lower bound) at the true gaps of the ``recorded`` functionals, by default
+    those the truth chooses (`seeds.chosen` of `seeds.candidates`). With those functionals' record (None for an exact
+    law)."""
     found = release_seeds.decayed(fit, decay)
     if "mix" not in fit:
         return release_seeds.decay_power(found, n, level), None
     d = release_seeds.decay_factor(fit, decay)
     lead = d * np.asarray(fit["ratios"], dtype=float) ** float(Fraction(fit["exponents"][0]))
     cov = np.asarray(fit["sigma"], dtype=float) * np.outer(lead, lead)      # diag(d) Σ_y diag(d)
-    sides, deltas = release_seeds.candidate_gaps(fit, d * np.asarray(fit["curve"], dtype=float), cov)
-    gaps, functionals = release_seeds.chosen(sides, deltas)
-    return release_seeds.directional_power(gaps, n, level), release_seeds.record(fit, functionals)
+    mean = d * np.asarray(fit["curve"], dtype=float)
+    if recorded is None:
+        sides, deltas = release_seeds.candidate_gaps(fit, mean, cov)
+        recorded = release_seeds.record(fit, release_seeds.chosen(sides[:2], deltas[:2])[1])
+    c = release_seeds.vectors(recorded, [[Fraction(x) for x in w] for w in recorded["functionals"]])
+    gaps = c @ mean / np.sqrt(np.einsum("ij,jk,ik->i", c, cov, c))
+    return release_seeds.directional_power(gaps, n, level), recorded
 
 
 def operating_point(record, design, counts, curve_counts, conformance_tests, reps=REPS):
@@ -633,8 +638,9 @@ def operating_point(record, design, counts, curve_counts, conformance_tests, rep
     of ``counts`` seeds on the null set (`null_means`: ≤ CALIBRATION_LEVEL); ``mutants``, at the gate's level
     (`coord.test_level` of the record's row tests plus ``conformance_tests``) for each decay of MUTANTS, the shipped
     test's rejection rate at ``curve_counts`` (common random numbers across counts and mutants), every gate with the
-    record the truth's functionals give at DECAY (`mutant_power`), beside `mutant_power` (``exact``) and its crossing of
-    POWER (``count``, exact: each power rises with the count); ``visible``, `visible_decay`."""
+    record the truth's functionals give at DECAY (`mutant_power`), beside `mutant_power` with that record (``exact``;
+    a mix's a lower bound) and its crossing of POWER (``count``: each power rises with the count); ``visible``,
+    `visible_decay`."""
     level = coord.test_level(coord.n_row_tests(record["designs"][design]["criteria"]) + conformance_tests)
     out = []
     for row in record["designs"][design]["criteria"]:
@@ -648,9 +654,9 @@ def operating_point(record, design, counts, curve_counts, conformance_tests, rep
                 "level": {n: rejections(fit, {name: (mean, 1.0) for name, mean in null_means(fit).items()}, n,
                                         CALIBRATION_LEVEL, reps, recorded=recorded) for n in counts},
                 "mutants": {d: {"rate": {n: c[d] for n, c in zip(curve_counts, curves)},
-                                "exact": {n: mutant_power(fit, d, n, level)[0] for n in curve_counts},
+                                "exact": {n: mutant_power(fit, d, n, level, recorded)[0] for n in curve_counts},
                                 "count": {"n": release_seeds.smallest(
-                                    lambda n, d=d: mutant_power(fit, d, n, level)[0] >= coord.POWER,
+                                    lambda n, d=d: mutant_power(fit, d, n, level, recorded)[0] >= coord.POWER,
                                     len(fit["centre"]) + 1, release_seeds.CAP), "band": None, "monotone": None}}
                             for d in MUTANTS}})
     return {"design": design, "level": level, "calibration_level": CALIBRATION_LEVEL, "reps": reps, "fits": out}
@@ -674,8 +680,8 @@ def render_operating_point(result):
         "null cone's edges.", "",
         table(["arm", "quantity", "tensor", "seeds", "rates"], calibration), "",
         f"Mutants RMS^power ~ law x n^-d at the gate's level {result['level']:.3g}: the crossing of {coord.POWER} by "
-        "`mutant_power` (exact) and the shipped test's rate per seed count (that power in brackets), common "
-        "random numbers across counts.", "",
+        "`mutant_power` (exact; a mix's directional power a lower bound) and the shipped test's rate per seed count "
+        "(that power in brackets), common random numbers across counts.", "",
         table(["arm", "quantity", "tensor", "d", "count", "rate by seeds"], curves), "",
         "The slowest decay visible at any count (`visible_decay`):", "",
         table(["arm", "quantity", "tensor", "p", "slowest d"], visible)])

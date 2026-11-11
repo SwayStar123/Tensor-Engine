@@ -710,11 +710,11 @@ def test_the_bound_powers_each_test_at_its_exact_confidence_bounds():
 
 def test_a_mix_bounds_each_candidates_gap_below_and_records_each_sides_best():
     """A mix's decay region (`seeds.decay_bound`): each `seeds.candidates` functional c (K's two, −K's their negatives
-    and the amplitude e₀; fixed by the family and the map: another pilot's are the same; certified polar,
-    `coord.recorded_polar`) has its decayed gap δ = E x / sd x, x = (c ⊙ d)·y, bounded below exactly at γ / 5 (γ =
-    `seeds.region_gamma`: the mix takes a share of 1 − CONFIDENCE; five one-sided bounds, Bonferroni); each side
-    records the candidate of the largest lower bound, and the gaps are those bounds. The amplitude is −K's best here
-    (its gap tens of times the extreme rays')."""
+    and the amplitude e₀, the two inner normals; fixed by the family and the map: another pilot's are the same; the
+    recorded ones certified polar, `coord.recorded_polar`) has its decayed gap δ = E x / sd x, x = (c ⊙ d)·y, bounded
+    below exactly at γ / 7 (γ = `seeds.region_gamma`: the mix takes a share of 1 − CONFIDENCE; seven one-sided bounds,
+    Bonferroni); K's and −K's sides record the candidate of the largest lower bound, and the gaps are those bounds.
+    The amplitude is −K's best here (its gap tens of times the extreme rays')."""
     rng = np.random.default_rng(17)
     (row,) = coord.judge([_mixed_row("x", _decay_runs(rng, 200, 0.0, 0.001), 0.5)], 0)
     fit = row["low_side"][0]
@@ -723,11 +723,11 @@ def test_a_mix_bounds_each_candidates_gap_below_and_records_each_sides_best():
     found, why, _ = seeds.decay_bound(fit, gamma)
     assert why is None and found["unpowered"] is False
     sides = seeds.candidates(fit)
-    assert [len(side) for side in sides] == [2, 3]
+    assert [len(side) for side in sides] == [2, 3, 2]
     assert [tuple(-x for x in w) for w in sides[0]] == list(sides[1][:2]) and sides[1][2] == (1, 0)
     other = _mixed_row("x", _decay_runs(rng, 50, 0.1, 0.001), 0.5)["low_side"][0]
     assert seeds.candidates(other) == sides and coord.recorded_polar(fit | seeds.record(fit, found["functionals"]))
-    n, share = 200, gamma / 5
+    n, share = 200, gamma / 7
     lowers = []
     for side in sides:
         lowers.append([])
@@ -738,7 +738,7 @@ def test_a_mix_bounds_each_candidates_gap_below_and_records_each_sides_best():
             width = 10 * (1 + abs(t) / math.sqrt(n - 1))      # past the bound: t's spread at its noncentrality
             lowers[-1].append(brentq(lambda nc: 1 - seeds.nct_cdf(t, n - 1, nc) - share, t - width, t + width)
                               / math.sqrt(n))
-    best = [int(np.argmax(lower)) for lower in lowers]
+    best = [int(np.argmax(lower)) for lower in lowers[:2]]
     assert best[1] == 2 and lowers[1][2] > 10 * max(lowers[1][:2])
     assert found["gaps"] == pytest.approx([lower[j] for lower, j in zip(lowers, best)], rel=1e-8)
     assert found["functionals"] == [list(side[j]) for side, j in zip(sides, best)]
@@ -939,6 +939,49 @@ def test_a_pilot_classing_the_decay_inside_k_still_bounds_it():
     assert expected > allowed and finite / pilots <= allowed
 
 
+def test_a_mean_between_k_and_the_shifted_polar_rays_is_never_exempt():
+    """The strip K′ \\ K between K and the region below both shifted polar candidates (`seeds.candidates` moves them
+    outward by their certificate's slack Δ): a tie at Llama's ratios whose decayed mean has amplitude 1 and slope
+    h + Δ / 100 (h K's supremum slope, bisected on `coord.polar_support`), certified outside K, its
+    normal coordinate's spread Δ / 10 per seed. A 4000-seed pilot sees both shifted candidates confidently negative
+    (where they decided "unpowered", the mean was exempt), yet it is not declared unpowered: the inner wedge's normal
+    sees it outside."""
+    r = np.asarray(WIDE_RATIOS)
+    drops = [0.5, 1.0, 1.5, 2.0]
+    design = coord.low_side(0, 2, drops, list(WIDE_RATIOS), np.sqrt((2 + 1 / r) * (1 + 0.01 * np.random.default_rng(
+        0).standard_normal((20, 6)))), TIE)
+    mapping = np.asarray(design["map"])
+    (k_high, _), _, _ = seeds.candidates(design)
+    generators = coord.cone_generators(design, design["map"])
+    atoms = coord.family_atoms(design)
+    shifted = -float(k_high[0])          # the shifted K ray's slope
+
+    def outside(slope):
+        normal = [Fraction(x) for x in mapping @ np.array([-slope, 1.0])]
+        return coord.polar_support(normal, design, 0, 0) < 0         # every atom's slope below it, certified
+
+    low, h = generators[1].max(), shifted        # K's supremum slope, by bisection on the certificate
+    for _ in range(14):      # to Δ / 10⁴
+        low, h = (low, (low + h) / 2) if outside((low + h) / 2) else ((low + h) / 2, h)
+    delta = shifted - h
+    target = h + delta / 100
+    assert delta > 0 and outside(target)
+    edge = atoms[:, int(generators[1].argmax())]
+    lift = mapping @ np.linalg.solve(mapping.T @ mapping, np.array([0.0, 1.0]))      # Z moves by (0, 1)
+    decayed_mean = edge / (mapping.T @ edge)[0] + (target - generators[1].max()) * lift
+    rng = np.random.default_rng(1)
+    n = 4000
+    noise = np.outer(rng.standard_normal(n), lift) * delta / 10 + 1e-9 * rng.standard_normal((n, 6))
+    pilot = (decayed_mean + noise) / seeds.decay_factor(design)
+    fit = coord.low_side(0, 2, drops, list(WIDE_RATIOS), np.sqrt(pilot), TIE)
+    gamma = (1 - seeds.CONFIDENCE) / 2
+    sides, gaps = seeds.decay_statistics(fit)
+    edge_t = stats.t.isf(seeds.mix_share(sides, gamma), n - 1) / math.sqrt(n)
+    assert max(gaps[0]) < -edge_t       # both shifted K candidates confidently below 0
+    found, why, _ = seeds.decay_bound(fit, gamma)
+    assert found is None or found["unpowered"] is False, (found, why)
+
+
 WIDE_RATIOS = (1.0, 2.0, 4.0, 8.0, 16.0, 32.0)    # Llama's registered width ratios
 TIE = {"rate": "1", "atoms": [["0", None], ["1/2", 4.0], ["1", 4.0]]}    # a tie's family: 1, √(1 + β / r), 1 + β / r
 
@@ -958,9 +1001,10 @@ def _shipped_rate(effect, mean, fit, seeds_, level, draws, noise, rng):
 def test_the_plug_in_count_powers_the_shipped_certified_gate():
     """The review's reproduction: Llama's six ratios, a tie's family (β ≤ 4), pilot law RMS² = a + 1/r (a =
     0.0701...), relative noise 10⁻¹⁰, where the numerical cone's power was 1 and the plug-in count 3 while the shipped
-    test never rejected. Now the plug-in reads the decayed row inside K (both candidates' means ≤ 0: the decayed mean
-    lies within the cone's certification margin), so it sets no decay power, and the shipped test, with the recorded
-    functionals, rejects none of 20 draws at 3 seeds."""
+    test never rejected. The decayed mean lies within the cone's certification margin: below both shifted polar
+    candidates, but not inside the inner wedge (`seeds.candidates`), so the plug-in neither powers nor exempts its
+    decay and gives no count, naming it undetectable; the shipped test, with the functionals the plug-in would record,
+    rejects none of 20 draws at 3 seeds."""
     a, r = 0.07012535728523084, np.asarray(WIDE_RATIOS)
     law, noise = a + 1 / r, 1e-10
     rng = np.random.default_rng(0)
@@ -969,8 +1013,11 @@ def test_the_plug_in_count_powers_the_shipped_certified_gate():
     rows = coord.judge([{"arm": "engine", "quantity": "delta", "tensor": "x", "undetermined": None, "reported": False,
                          "direction": None, "measured": 0.0, "predicted": 0.0, "slope": None, "low_side": [fit]}], 0)
     level = coord.test_level(coord.n_row_tests(rows))
-    count, (effect,) = seeds.seed_count(rows, level, confidence=None)
-    assert count is not None and effect["decay_unpowered"] is True and effect["decay_power"] is None
+    count, (reason,) = seeds.seed_count(rows, level, confidence=None)
+    assert count is None and "undetectable along the candidates" in reason
+    sides, gaps = seeds.decay_statistics(fit)
+    assert max(gaps[0]) <= 0 and min(gaps[2]) < 0
+    effect = {"recorded": seeds.record(fit, seeds.chosen(sides[:2], gaps[:2])[1])}
     assert _shipped_rate(effect, law * r ** (-2 * coord.DECAY), fit, 3, level, 20, noise, rng) == 0
 
 
@@ -1224,16 +1271,16 @@ def test_the_count_bound_covers_a_mixed_truth():
 @pytest.mark.parametrize("factor, branch", [(2.0, "unpowered"), (0.25, "powered")])
 def test_resolution_of_a_mix_is_at_most_its_simulated_rate(factor, branch):
     """`seeds.resolution`'s mix branch is a lower bound: a seven-seed selector of a mixed row at 2 % noise, its family
-    bound ``factor`` times `_boundary` (2: the plan's decayed mean inside K, both K gaps negative, resolved as
-    unpowered, a union over the K candidates; 0.25: outside, one K gap positive, resolved as powered, Fréchet over
-    the two sides). 300 confidence pilots of 150 seeds, Gaussian at the plan (its law curve, the selector's
+    bound ``factor`` times `_boundary` (2: the plan's decayed mean inside K's inner wedge, both inner gaps positive,
+    resolved as unpowered, a union over the inner normals; 0.25: outside, one K gap positive, resolved as powered,
+    Fréchet over the two sides). 300 confidence pilots of 150 seeds, Gaussian at the plan (its law curve, the selector's
     covariance), resolve at least as often as the bound less three binomial standard errors."""
     selector = _decay_runs(np.random.default_rng(0), 7, 0.0, 0.02)
     bound = factor * _boundary(coord.judge([_mixed_row("x", selector, 1.0) | {"slope": None}], 0)[0]["low_side"][0])
     rows = coord.judge([_mixed_row("x", selector, bound) | {"slope": None}], 0)
     fit = rows[0]["low_side"][0]
-    _, (k_gaps, _) = seeds.decay_statistics(seeds.at_pilot(rows, 150)[0]["low_side"][0])
-    assert bool(max(k_gaps) < 0) == (branch == "unpowered")
+    _, (k_gaps, _, inner) = seeds.decay_statistics(seeds.at_pilot(rows, 150)[0]["low_side"][0])
+    assert bool(min(inner) > 0) == (branch == "unpowered") == bool(max(k_gaps) < 0)
     n, trials = 150, 300
     p = seeds.resolution(rows, n)
     curve, cov = np.asarray(fit["curve"]), np.cov(np.asarray(fit["samples"]), rowvar=False)
