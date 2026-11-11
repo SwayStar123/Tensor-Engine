@@ -517,3 +517,35 @@ def test_two_uses_of_a_source_on_one_tensor_keep_the_statement():
     assert _certified(g)["W"] is False
     assert _discharged(g) == set()
     assert _carriers(g) == {"E"}
+
+
+def _mixed_copies(members: bool) -> Graph:
+    """tok -> E -> mix into K = 2 (n/16)^1/2 weighted copies (zero-init gate weights) -> W per copy (shared, or one
+    member each) -> tanh -> loss: the mix's backward sums the copies' W^T g (break-it 2)."""
+    g = Graph()
+    vocab, n, one = g.dim("vocab"), g.dim("n", width=1), g.dim("one", base_size=1)
+    k = g.dim("k", base_size=2, width=Fraction(1, 2))
+    tok = g.input("tok", vocab)
+    w = g.act(g.linear(tok, (one, k), "P", zero_init=True), "sigmoid", "w")
+    out = g.mix(w, g.linear(tok, (one, n), "E"), one, "out")
+    g.loss(g.act(g.grouped(out, k, n, "W") if members else g.linear(out, n, "W", over=(n,)), "tanh"))
+    return g
+
+
+@pytest.mark.parametrize("members", [False, True])
+def test_weighted_copies_by_a_mix_keep_the_statement(members):
+    """A mix with targets copies its values (`Mix.backward_copies`): W after it is not discharged, E keeps the
+    statement, as for the expand spelling."""
+    assert _discharged(_mixed_copies(members)) == set()
+    assert "E" in _carriers(_mixed_copies(members))
+
+
+def test_one_tensor_read_twice_by_an_op_keeps_the_statement():
+    """concat([x, x]) then W: W's transposed vector is summed over the two copies of x."""
+    g = Graph()
+    vocab, n, two = g.dim("vocab"), g.dim("n", width=1), g.dim("two", base_size=2, width=1)
+    x = g.linear(g.input("tok", vocab), n, "E")
+    g.loss(g.act(g.linear(g.concat([x, x], (two,), "xx"), n, "W"), "tanh"))
+    assert _certified(g)["W"] is False
+    assert _discharged(g) == set()
+    assert _carriers(g) == {"E"}

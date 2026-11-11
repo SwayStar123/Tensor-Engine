@@ -731,6 +731,11 @@ class Primitive:
         `provenance.copy_common` derives whether the common part exists)."""
         return ()
 
+    def backward_copies(self, op: Op) -> bool:
+        """Whether its backward sums the gradients of several output vectors read off one input vector (copies, or
+        weighted copies): `chronology` keeps a transposed use upstream of it read under its stated reading."""
+        return bool(self.copy_axes(op, repeated=True))
+
     def keeps_history(self, op: Op) -> bool:
         """For a stream-starting op: whether its stream keeps what every block writes as a separate entry that every
         later block reads (a depth stack), rather than one tensor each block adds into (a residual stream, read once

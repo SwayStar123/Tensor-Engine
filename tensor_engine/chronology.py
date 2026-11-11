@@ -94,15 +94,16 @@ def analyse(graph: Graph, gradients: Mapping[str, frozenset[int]]) -> Chronology
 
 def _summed(graph: Graph, gradients: Mapping[str, frozenset[int]], repeated) -> frozenset[str]:
     """The tensors downstream, along ops passing gradient, of an op whose backward sums copies of its input's gradient
-    (`Primitive.copy_axes`; any count: no bound excludes their cancellation, and `BROADCAST_BACKWARD_SUM`'s
+    (`Primitive.backward_copies`, or one tensor read twice; any count: no bound excludes their cancellation, and `BROADCAST_BACKWARD_SUM`'s
     uncorrelated copies state nothing) or a growing number of positions' (an output position reading another). A later
     sum whose op states its own reading (a contraction, a mix, a refused use keeping this one) is left to it."""
     from .primitives import of
     from .provenance import count_grows
 
     def sums(op: Op) -> bool:
-        return bool(of(op).copy_axes(op, repeated=True)) or (of(op).position_map(op).rows is None
-                                                             and count_grows(graph.seq + graph.positions))
+        names = [t.name for t in op.inputs]
+        return (of(op).backward_copies(op) or len(set(names)) < len(names)
+                or of(op).position_map(op).rows is None and count_grows(graph.seq + graph.positions))
 
     out: set[str] = set()
     while True:
