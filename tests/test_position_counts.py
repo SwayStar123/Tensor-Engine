@@ -825,16 +825,67 @@ def _causal_cross(memory: Mono, sink: bool) -> Graph:
 
 
 @pytest.mark.parametrize("sink", [False, True])
-def test_a_causal_softmax_reaches_only_the_keys_its_rows_see(sink):
+@pytest.mark.parametrize("gradient_scale", ["training", "init"])
+@pytest.mark.parametrize("optimizer", [ADAM, SGD])
+def test_a_causal_softmax_reaches_only_the_keys_its_rows_see(sink, gradient_scale, optimizer):
     """Query i sees keys j <= i: of T^2 memory keys the first T get a gradient, T^2 / 2 of the T^3 score pairs; the
-    temperature and the key and value maps read as over a memory of those T keys."""
+    temperature and all projections derive as over those T keys, including W_q's backward sum."""
+    from tensor_engine import rules
+
     length = Mono.of(length=1)
+    assumptions = Assumptions(gradient_scale=gradient_scale)
     graphs = _causal_cross(length + length, sink), _causal_cross(length, sink)
     for graph in graphs:
         bind(graph)
-    for name in ("temperature", "W_k", "W_v"):
+    for name in ("temperature", "W_q", "W_k", "W_v", "W_o"):
         actual, expected = (graph.tensors[name].producer.attrs for graph in graphs)
         assert (actual["loss_ratio"], actual["position_ratio"]) == (expected["loss_ratio"], expected["position_ratio"])
+    contractions = [graph.tensors["scores"].producer for graph in graphs]
+    assert [op.attrs["keys"] for op in contractions] == [length, length]
+    assert contractions[0].own_pairs.keys == length + length
+    # Isolate the aligned and independent contraction readings from the surrounding derivation.
+    assert rules.backward(contractions[0], [ONE, ONE], ONE, None, ONE, assumptions) == \
+        rules.backward(contractions[1], [ONE, ONE], ONE, None, ONE, assumptions)
+    actual, expected = (derive_for(graph, optimizer, assumptions) for graph in graphs)
+    assert actual.issues == expected.issues
+    for name in actual.params:
+        assert actual.params[name].grad == expected.params[name].grad, name
+        assert actual.params[name].mu == expected.params[name].mu, name
+    assert parameterize(actual, optimizer) == parameterize(expected, optimizer)
+
+
+@pytest.mark.parametrize("sink", [False, True])
+@pytest.mark.parametrize("unrestricted_first", [False, True])
+def test_causal_and_unrestricted_readers_union_their_contraction_counts(sink, unrestricted_first):
+    """A causal reader narrows its own read; another reader still needs the whole physical memory."""
+    length = Mono.of(length=1)
+    memory = length + length
+    graph = Graph(seq=length)
+    features = graph.dim("features", width=1)
+    query = graph.input("query", features, encoding="dense")
+    source = graph.input("source", features, encoding="dense")
+    source.layout = ("batch", memory, features)
+    scores = graph.contract(query, source, over=features, name="scores", keys=memory)
+    weigh = graph.sink_softmax if sink else graph.softmax
+    for mask in (("none", "causal") if unrestricted_first else ("causal", "none")):
+        probs = weigh(scores, f"{mask}_probs", mask=mask, keys=memory if mask == "none" else length)
+        graph.loss(graph.attend(probs, source, f"{mask}_out"))
+    assert scores.producer.own_pairs.keys == memory
+    assert scores.producer.attrs["keys"] == memory
+    assert scores.producer.attrs["queries"] == length
+
+
+@pytest.mark.parametrize("sink", [False, True])
+def test_a_causal_reader_refuses_incomparable_query_and_key_counts(sink):
+    graph = Graph(seq=Mono.of(queries=1))
+    features = graph.dim("features", width=1)
+    queries = graph.input("queries", features, encoding="dense")
+    keys = graph.input("keys", features, encoding="dense")
+    keys.layout = ("batch", Mono.of(keys=1), features)
+    scores = graph.contract(queries, keys, features, "scores", keys=Mono.of(keys=1))
+    weigh = graph.sink_softmax if sink else graph.softmax
+    with pytest.raises(ValueError, match="causal read pair counts not derived"):
+        weigh(scores, "probs", mask="causal")
 
 
 def _ranked(length: Mono, select: bool, index=0) -> Graph:
@@ -913,6 +964,60 @@ def test_a_constant_fraction_selection_also_invalidates_the_rank_base():
     assert param_geometry(graph)["W"].base_uses is None
     with pytest.raises(ValueError, match="rank 'auto': unknown base.*narrowed support"):
         derive_for(graph, Chain(Orthogonal(rank="auto")))
+
+
+@pytest.mark.parametrize("column", [0, 7, 15])
+def test_a_sparse_position_table_cannot_reuse_the_unread_rank_base(column):
+    """One nonzero column reads one position: batch one's square-matrix gradient is one outer product."""
+    import torch
+    from tensor_engine.calculus import Chain, Orthogonal
+    from tensor_engine.param_geometry import param_geometry
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.validate import _mean_loss
+
+    graph = Graph()
+    incoming = graph.dim("incoming", width=1, base_size=8)
+    hidden = graph.dim("hidden", width=1, base_size=8)
+    x = graph.input("x", incoming, encoding="dense")
+    h = graph.linear(x, hidden, "W", base_uses=16)
+    table = (tuple(1 if j == column else 0 for j in range(16)),)
+    graph.loss(graph.position_reduce(h, "selected", operation="table", table=table))
+    bind(graph)
+    assert h.producer.attrs["reached_base_full"] is False
+    assert param_geometry(graph)["W"].base_uses is None
+    with pytest.raises(ValueError, match="rank 'auto': unknown base.*narrowed support"):
+        derive_for(graph, Chain(Orthogonal(rank="auto")))
+
+    d = derive_for(graph, ADAM)
+    model = GraphModel(graph, d, parameterize(d, ADAM), Shape({"incoming": 8, "hidden": 8}, {}, {}))
+    inputs = torch.randn(1, 16, 8)
+    logits, rec = model(None, record=True, retain_grad=True, inputs={"x": inputs})
+    _mean_loss(graph, logits, torch.tensor([[0]]), 1).backward()
+    gradient = rec["W"][0].grad
+    unread = [j for j in range(16) if j != column]
+    assert torch.equal(gradient[:, unread], torch.zeros_like(gradient[:, unread]))
+    expected = model.factor(h.producer) * model.use_multiplier(h.producer) * torch.outer(
+        gradient[0, column], inputs[0, column])
+    torch.testing.assert_close(model.params["W__0"].grad, expected)
+    assert torch.linalg.matrix_rank(model.params["W__0"].grad).item() == 1
+
+
+def test_table_coverage_uses_the_union_of_nonzero_columns():
+    """Complementary rows cover all columns; selecting one row loses the full-base certificate again."""
+    from tensor_engine.param_geometry import param_geometry
+
+    for selected in (False, True):
+        graph = Graph()
+        features = graph.dim("features", width=1, base_size=8)
+        h = graph.linear(graph.input("x", features, encoding="dense"), features, "W", base_uses=16)
+        table = tuple(tuple(int(j % 2 == i) for j in range(16)) for i in range(2))
+        pooled = graph.position_reduce(h, "pooled", operation="table", table=table)
+        if selected:
+            pooled = graph.slice(pooled, pooled.dims, "selected", position_index=(1, 0))
+        graph.loss(pooled)
+        bind(graph)
+        assert h.producer.attrs["reached_base_full"] is (not selected)
+        assert param_geometry(graph)["W"].base_uses == (None if selected else 16)
 
 
 def _uncontracted_causal(positions: tuple, mask: str, sink: bool = False, queries: Mono | None = None) -> Graph:

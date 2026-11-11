@@ -122,6 +122,9 @@ class Softmax(Primitive):
         # its weights are spread over these pairs (an attend sums over them)
         return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"]), ZERO)
 
+    def pair_restriction(self, op):
+        return causal_restriction(op)
+
     def sum_rule(self, op, d):
         return softmax_sums(semantics.quantity(VISIBLE, op), d, gradient_formed(op, d, 0))
 
@@ -231,6 +234,19 @@ def plain_rows(scores: Tensor) -> bool:
     `Primitive.visible_keys`)."""
     restriction = visible_keys(scores)
     return restriction is None or restriction.hidden != MASKED
+
+
+def causal_restriction(op) -> KeyRestriction | None:
+    """A causal reader's backward sums see at most as many keys as there are physical query rows."""
+    if _mask(op) != "causal":
+        return None
+    pairs = contracted_pairs(op.inputs[0])
+    if pairs is None:
+        return None
+    keys = mono_min([pairs.keys, pairs.queries])
+    if not isinstance(keys, Mono):
+        return KeyRestriction(None, ZERO, "causal read pair counts not derived: incomparable query/key counts")
+    return KeyRestriction(PairCounts(keys, pairs.queries), ZERO)
 
 
 def logit_support(op, count: Mono) -> Reach:

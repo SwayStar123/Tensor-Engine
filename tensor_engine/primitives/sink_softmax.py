@@ -135,6 +135,9 @@ class SinkSoftmax(Primitive):
     def visible_keys(self, op):
         return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"]), ZERO)
 
+    def pair_restriction(self, op):
+        return softmax.causal_restriction(op)
+
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # one sink logit per row's softmax
 

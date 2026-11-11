@@ -293,7 +293,8 @@ class Pool(Primitive):
                                        ("gradient_scale", "init")),
                                deviations=lambda: (Deviation("param", "W_z", "lower", logits, axis="compression"),),
                                calibration_refusal="pool operating-point calibration not derived: the coupled maps' "
-                               "finite-size allowance and centered-logit moment law, including overlap, are unestablished")
+                               "centered-logit moment law, derived finite-size allowance and operating-point null/power "
+                               "calibration, including overlap, are unestablished")
 
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):

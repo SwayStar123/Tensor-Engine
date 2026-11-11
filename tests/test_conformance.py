@@ -1427,8 +1427,13 @@ def test_pool_coupled_maps_refuse_an_uncalibrated_conformance_claim():
     assert dict(case.kwargs)["seeds"] == 14
     assert {op.attrs["overlap"] for op in case.graph().ops if op.kind == "pool"} == {False, True}
     assert all(d.cap is None and d.offset is None for d in case.deviations())
-    with pytest.raises(ValueError, match="pool operating-point calibration not derived:.*including overlap"):
-        case.certify(())
+    assert "operating-point null/power calibration" in case.calibration_refusal
+    # Even perfectly matching diagnostics cannot supply the missing coupled null law.
+    perfect = tuple(Check("param", name, 0.0, 0.0, 0.01, 14) for name in ("W_z", "W_z2"))
+    assert gate(perfect, case.allowance) == ([], [])
+    for checks in ((), perfect):
+        with pytest.raises(ValueError, match="pool operating-point calibration not derived:.*including overlap"):
+            case.certify(checks)
 
 
 @pytest.mark.parametrize("axis", ["width", "compression"])

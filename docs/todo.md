@@ -87,26 +87,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   scores' scale and the Gram's width part (a rule-language input), then the attention constants; position_reduce a
   nonnegative op's mean. → findings 2026-11-08, P36 (#143)
 - **Per-position lineage.** Engine counts landed (task 108: `positions.py`). Open: the Lean composition theorem
-  (`formalization.md` "Open work by todo item" P0.2); growing `score_bias` row-exposure laws and position-broadcast
-  elementwise operands (their backward sum; `research/generality_audit.md` "3."); per-input P_eff carried along the
-  position lineage, each input its own declaration (today one declaration, refused over ambiguous input counts);
-  whether added positions are copies or independent (a growing declaration read there refuses); the init forward
-  averages positions as independent whatever P_eff is declared (a mean-pooled readout's backward assumes P_eff); a use
-  reaching losses of different position counts refuses; a gradient reaching part of a mixing map's positions (a
-  class token selected after attention or a scan) refuses: per-primitive `gradient_share` rules (key masks already
-  decide the pairs, queries and keys reached); a rank "auto" over a narrowed share of the uses refuses (its base count is
-  not recorded); a loss over logits with (query, key) pairs or several laid-out position axes refuses unless
-  declared (`Graph.loss(pairwise=)`); a declared pairwise loss with neither a contraction nor laid-out (query, key)
-  axes refuses; a causal softmax over uncontracted logits requires two physical (query, key) axes matching its own
-  counts with keys <= queries; an init parameter-gradient mean over
-  reached positions assumes no extra entrywise cancellation (stated; P_eff alone cannot derive it). Position-count
-  transport remains conditional on the stated uniform covariance premise (`positions.transported`).
-  Rectangular windows and composed key masks refuse until query coverage and mask intersections are derived.
-  Fix: seed each loss's backward at its own 1 / P_loss (`solve._backward_sweep` seeds) with per-use
-  factor P_use, so such uses take the max (unblocks BERT MLM + pooled NSP). Pool's W_z gradient at init sits +0.25 to
-  +0.35 above its exponent along compression (`Pool.conformance_case`): derive the coupled 14-seed graph's finite-size
-  law and calibrate its operating-point null and both controls, including overlap. Certification refuses; this case
-  remains unchecked. Uniform Gaussian primitive calibration does not close it.
+  (`formalization.md` "Open work by todo item" P0.2); per-input covariance declarations and init transport;
+  growing row-exposure laws, position broadcasts, added-position independence, partial gradients through mixing
+  maps, and mask intersections; separate backward normalization for losses at different counts; base rank counts
+  after support narrowing; the coupled pool's finite-size law and operating-point null/power calibration, including
+  overlap. Details and current refusal boundaries: [generality audit Q-1](research/generality_audit_detail.md#q-1).
 - **Batch / duration critical path.** The axis with the weakest evidence.
   - γ ≈ 0.33 vs the weak-force ½ (task 93): neither p23 explanation excluded; needs noise-free q and ~40 seeds: P1.7;
   - a moving-parameter weak limit for concrete chains (p9 / p15's local-to-global lemma needs derived defects): P0.11;

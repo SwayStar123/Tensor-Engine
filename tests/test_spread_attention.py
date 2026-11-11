@@ -441,7 +441,9 @@ def test_sink_softmax_states_the_rate_through_its_sink():
     """Data-only scores: the trained sink logit is the one trained logit, over the growing keys."""
     g = Graph(seq=Mono.of(seq=1))
     heads = g.dim("heads", width=1)
-    g.loss(g.sink_softmax(g.input("scores", heads, encoding="dense"), "probs"), pairwise=False)
+    scores = g.input("scores", heads, encoding="dense")
+    scores.layout = ("batch", g.seq, g.seq, heads)
+    g.loss(g.sink_softmax(scores, "probs"), pairwise=False)
     assert KEY_COUNT_SCORE_RATE in derive_for(g, SGD).stated
 
 

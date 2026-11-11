@@ -9,7 +9,7 @@ from ..capture import averaged
 from ..exponents import Mono, ONE
 from ..graph import count_value
 from ..lipschitz import OpBound, const, no_rule
-from .base import (POSITION, RELEASED, ZERO, Dependence, PositionMap, Primitive, Sums, own_first, passes, rescaled,
+from .base import (POSITION, RELEASED, ZERO, Dependence, PositionMap, Primitive, Reach, Sums, own_first, passes, rescaled,
                    same_axes)
 from ..rulelang import Attr, Need, linear_reduction
 from ..rulelang import semantics
@@ -49,7 +49,13 @@ class PositionReduce(Primitive):
         return same_axes(op, [0])
 
     sums = Sums.DECLARED
-    covers_inputs = True  # a mean, sum or table row over every position
+
+    def gradient_share(self, op, index, reach, inputs, output):
+        if reach.share != ONE:
+            return super().gradient_share(op, index, reach, inputs, output)
+        table = op.attrs.get("table")
+        covered = table is None or all(any(column) for column in zip(*table))
+        return Reach.of(ONE, base_full=reach.base_full and covered)
 
     def position_map(self, op):
         return PositionMap(changes=True)

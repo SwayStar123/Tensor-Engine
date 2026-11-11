@@ -842,7 +842,7 @@ class Primitive:
         return tuple(range(len(op.inputs))) if self.elementwise or self.hidden_after(op, ZERO) == KEPT else ()
 
     def pair_restriction(self, op: Op) -> KeyRestriction | None:
-        """The pairs the op itself restricts a read of its output to (a key mask's), None: it restricts none."""
+        """The pairs the op restricts its own or a downstream read to (a mask's), None: it restricts none."""
         return None
 
     def hidden_after(self, op: Op, hidden: str) -> str | None:
@@ -1696,13 +1696,13 @@ def union_restrictions(parts: list[KeyRestriction], hidden: str) -> KeyRestricti
     return KeyRestriction(union, hidden)
 
 
-def _reached(t, gradient: bool = True):
+def _reached(t, gradient: bool = True, restriction: PairCounts | None = None):
     """The contractions (`Primitive.contracts_pairs`) a read of ``t`` reaches, each with the pairs the key masks on the
     way show (`Primitive.pair_restriction`; None: every pair; several: intersection underived, refused), through inputs
     ops pass pairs from (`Primitive.pair_inputs`; ``gradient``: only those they send a gradient to,
     `Primitive.backward_zero`)."""
     from . import of
-    seen, stack = set(), [(t, None)]
+    seen, stack = set(), [(t, restriction)]
     while stack:
         x, shown = stack.pop()
         op = x.producer
@@ -1752,17 +1752,21 @@ def read_by(op) -> None:
     """Record ``op``'s reads of the contractions behind the inputs it sends a gradient to (`read_pairs`), unless it only
     passes their pairs on (`Primitive.pair_inputs`)."""
     from . import of
-    if of(op).pair_inputs(op):
+    primitive = of(op)
+    if primitive.pair_inputs(op):
         return
+    restriction = primitive.pair_restriction(op)
+    if restriction is not None and restriction.pairs is None:
+        raise ValueError(f"{op.output.name}: its read support is not derived: {restriction.why}")
     for x, stopped in zip(op.inputs, _stopped(op)):
         if not stopped:
-            read_pairs(x)
+            read_pairs(x, None if restriction is None else restriction.pairs)
 
 
-def read_pairs(t) -> None:
+def read_pairs(t, restriction: PairCounts | None = None) -> None:
     """Record a read of ``t``: each contraction behind it sums its gradient over the union of the pairs its reads see
-    (the largest counts; through key masks their pairs, capped by the contraction's own, else all of them)."""
-    for op, shown in _reached(t):
+    (the largest counts; the reader's restriction and upstream masks, capped by the contraction's own)."""
+    for op, shown in _reached(t, restriction=restriction):
         shown = _capped(shown, own_counts(op), op)
         current = shown if op.own_pairs is None else PairCounts(mono_max([op.attrs["keys"], shown.keys]),
                                                                 mono_max([op.attrs["queries"], shown.queries]))

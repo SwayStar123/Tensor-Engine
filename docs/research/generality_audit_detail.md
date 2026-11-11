@@ -27,6 +27,10 @@ in `tests/test_generality_audit_<area>.py`.
   control). The rank reading counts only the reached outer products (uses x reached share, `param_geometry`); their
   base count is unrecorded after selection, including fixed-count and constant-fraction selections, so rank "auto"
   refuses there (`Reach.base_full`, independent of the scaling exponent).
+- **r6**: a fixed table certifies base coverage only if its nonzero columns cover every input position and all output
+  rows are reached. Causal softmax readers pass their physical query/key restriction to contraction backward sums;
+  other readers retain their own counts in the union. The truncated-memory control now compares W_q and all
+  gradient-dependent coefficients, under both init and training readings.
 - **r5**: P_eff transport no longer normalizes init gradients: a mean's readout keeps T^-1/2, matching a scaled
   one-position Gaussian. An init use averaging over reached positions assumes entrywise noncancellation beyond its
   primitive rule (`init position-gradient noncancellation`); P_eff alone proves no entrywise covariance law.
