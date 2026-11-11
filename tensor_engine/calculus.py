@@ -476,19 +476,21 @@ class Transform:
 
     @property
     def pins_flat_rank(self) -> bool:
-        """A flat step whose entry size does not read its counted rank (a norm of its own fixes it): its RMS operator,
-        entry n / sqrt(r), carries the actual rank r, so its counted rank is a premise (`with_rank_premise`). Probed at
-        the first lower rank it accepts (a growing cap, else one); accepting none, it is taken to pin."""
+        """A flat step whose entries do not carry its rank: its RMS operator, entry n / sqrt(r) at actual rank r, stays
+        within the gain at the counted rank r_c >= r only if its entry grows at least like sqrt(r); otherwise r_c is a
+        premise (`with_rank_premise`). Read between full rank and the first lower rank it accepts (a growing cap, else
+        one); accepting none, it pins."""
         if self.structure != Structure.FLAT or self.cap == ONE:
             return False
-        probe = (Mono.of(gradient=1), Mono.of(fan_in=1), Mono.of(fan_out=1))
-        for cap in (RANK_PROBE, "one"):
+        probe = _, fi, fo = Mono.of(gradient=1), Mono.of(fan_in=1), Mono.of(fan_out=1)
+        half = Fraction(1, 2)
+        for cap, rank in ((RANK_PROBE, mono_min((RANK_PROBE, fi, fo))), ("one", ONE)):
             try:
-                other = self.ranked(cap)
+                lower = self.ranked(cap)
             except ValueError:      # a cap it or a part of it refuses (`RankCapRefused`, a fixed-rank branch): next
                 continue
-            a, b = self.ranked("full").entry(*probe), other.entry(*probe)
-            return a.le(b) and b.le(a)
+            full = self.ranked("full").entry(*probe)
+            return not (lower.entry(*probe) + fi.min(fo) * half).le(full + rank * half)
         return True
 
     def ranked(self, cap) -> Transform:

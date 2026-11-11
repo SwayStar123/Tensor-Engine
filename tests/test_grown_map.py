@@ -5,6 +5,7 @@ autograd's through `torch_ops`, and each example is checked against the derivati
 `grown-map near identity` staying stated."""
 import math
 import sys
+from fractions import Fraction
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,8 @@ from tensor_engine.assumptions import (DECAYED_UPDATE_OPERATOR, FRACTIONAL_UPDAT
                                        INDEPENDENT_UPDATE_OPERATOR, RETRACTED_UPDATE_OPERATOR, SIGN_UPDATE_OPERATOR,
                                        ExactRank, Structure)
 from tensor_engine.calculus import (CAPPED_RANK_GRADIENT, FULL_RANK_GRADIENT, RANK_READING, Assignment, Chain,
-                                   Elementwise, Grafted, Orthogonal, Sphere, read_rank, with_rank_premise)
+                                   Elementwise, Grafted, Kronecker, Orthogonal, Sphere, read_rank,
+                                   with_rank_premise)
 from tensor_engine.claims import GROWN_STEP_CERTIFICATE
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import DENSE
@@ -409,6 +411,30 @@ def test_a_supplied_rank_reading_is_evidence_only_as_this_graphs_own():
         ranked = Assumptions(update_alignment=Structure.FLAT, update_ranks=(("W_a", ExactRank.reading(rank)),
                                                                             ("W_b", ExactRank.reading(rank))))
         assert derive(graph, ranked).grown_operators == {"W_a": expected, "W_b": expected}
+
+
+@pytest.mark.parametrize("power, certified", ((Fraction(1, 8), False), (Fraction(1, 4), True)))
+def test_a_flat_step_certifies_its_rank_only_if_its_entries_carry_sqrt_r(power, certified):
+    """Rank-capped Kronecker (r_c = sqrt(N)) with exponents e: its entries carry r^(2e). At a rank-one gradient s u v^T,
+    executed at the engine's lr, ||dW||_R / (mu N^gain) reaches r_c^(1/2 - 2e): unbounded for e = 1/8 (the cap's
+    premise stays), 1 for e = 1/4 (certified, no premise)."""
+    transform = Kronecker(e_left=float(power), e_right=float(power), rank=CAP)
+    optimizer = Chain(transform, "kronecker")
+    d = derive_for(_branch(), optimizer)
+    assert d.grown_operators["W_a"] == (() if certified else (CAPPED_RANK_GRADIENT,))
+    assert (CAPPED_RANK_GRADIENT in d.stated) != certified
+    g = Mono.of(gradient=1)
+    carried = (transform.ranked(CAP).entry(g, N, N) - transform.ranked("one").entry(g, N, N)).get("width")
+    excess = CAP.get("width") / 2 - carried
+    assert (excess == 0) == certified
+    for n in (64, 256, 1024):
+        at, rule, r = {"width": n, "depth": 1}, parameterize(d, optimizer)["W_a"], d.params["W_a"]
+        x, delta = r.activation.value(at) * torch.ones(1, n, **DOUBLE), r.grad_out.value(at) * torch.ones(1, n, **DOUBLE)
+        w = torch.randn(n, n, generator=torch.Generator().manual_seed(n), **DOUBLE) / math.sqrt(n)
+        step = _executed_step(optimizer, d, "W_a", w, x, delta, rule.lr.value(at))
+        bound = r.mu.value(at) * _tested_gain(d, "W_a", n)
+        assert _rms_below(step, x[0]) >= n ** float(excess) * bound * (1 - n * n * EPS)
+        assert not certified or _rms_above(step) <= 2 * bound       # within its gain (a constant's room)
 
 
 def test_a_flat_step_refusing_every_lower_rank_keeps_its_premise():
