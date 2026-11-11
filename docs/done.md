@@ -6,6 +6,9 @@
   6.4). Break-it found and fixed: mean(LayerNorm) read Θ(1) (now an exact fixed sum in executed axes, stated on
   every path), select keys off the dims, an unrecorded permuted layout keyed as trailing. `lean_cache` builds with
   `LAKE_RESTORE_ARTIFACTS`, so `lake env lean` tools see modules Lake reused from its cache.
+- **Smaller Lean modules (task 116, 2026-11-10).** Solver certificates: one module per solve, per gauge check and per
+  search; eight hand-written proof files split along their sections. Statements and `#print axioms` unchanged;
+  worst one-edit re-check 55.7 s -> 17.7 s (mean 6.4 s over 164 modules).
 - **Master defects 2 (2026-11-10).** `weight_scales` reads a parameter #141 drops (`Derivation.dropped`: zero at init,
   loss-invariant, gpt's key biases) as zero, not "no derived rule"; the loop-change differential also refuses #149's
   exact fixed point (the cap alone no longer changes the answer); `rules._certified`'s per-call guard, unreachable,
