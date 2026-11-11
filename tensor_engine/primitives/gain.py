@@ -1,7 +1,7 @@
 """gain: x * w with a learned parameter w broadcast over x (e.g. a per-head temperature)."""
 from __future__ import annotations
 
-from .. import rulelang
+from .. import executed_axes, rulelang
 from ..assumptions import PRODUCT_CHANGE_MOMENTS
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
@@ -144,7 +144,7 @@ class Gain(Primitive):
         from .. import torch_ops
         if "channel_axis" in op.attrs:            # one feature axis, at that executed axis
             shape = [1] * xs[0].dim()
-            shape[op.attrs["channel_axis"]] = w.numel()
+            shape[executed_axes.at_input(op, (op.attrs["channel_axis"],), xs[0].dim())[0]] = w.numel()
             return torch_ops.gain(xs[0], w.reshape(shape))
         return torch_ops.gain(xs[0], aligned(op, w))
 

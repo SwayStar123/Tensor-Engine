@@ -33,8 +33,8 @@ def reduced(op) -> frozenset[int] | None:
 
 
 def executed(op, rank: int) -> tuple[int, ...]:
-    """The executed axes it sums at ``rank`` (`executed_axes.at_layout` on its input's recorded layout)."""
-    return executed_axes.at_layout(op.attrs["reduce_axes"], op.inputs[0].physical_layout, rank)
+    """The executed axes it sums at ``rank`` (`executed_axes.at_input`: the recorded ``reduce_axes``)."""
+    return executed_axes.at_input(op, op.attrs["reduce_axes"], rank)
 
 
 def fixed_values(op) -> list[float]:
@@ -123,11 +123,10 @@ class FeatureReduce(Primitive):
         layout = x.physical_layout
         if layout is None:
             raise ValueError(f"{name}: feature reduction has no verified physical layout for {x.name}")
-        if any(not -len(layout) <= axis < len(layout) for axis in axes):
-            raise ValueError(f"{name}: feature reduction axis outside input rank {len(layout)} in {axes}")
-        reduced = tuple(axis % len(layout) for axis in axes)
-        if len(set(reduced)) != len(reduced):
-            raise ValueError(f"{name}: duplicate feature reduction axes {axes}")
+        try:
+            reduced = executed_axes.on_layout(axes, layout)
+        except ValueError as error:
+            raise ValueError(f"{name}: feature reduction {error}") from None
         selected = tuple(layout[index] for index in reduced)
         if any(not isinstance(dim, Dim) for dim in selected) or Counter(selected) != Counter(over):
             raise ValueError(
@@ -274,7 +273,7 @@ class FeatureReduce(Primitive):
         grows = tuple(d for d in op.attrs["over"] if model.layout.grows(d))
 
         def total(c):
-            return c.sum(op.attrs["reduce_axes"], keepdim=op.attrs["keepdim"])
+            return c.sum(executed(op, c.dim()), keepdim=op.attrs["keepdim"])
         node = model.tape.reduce(xs[0], total, model.map_axes(op, xs[0], name), grows, name)
         s = multiplier(op, model)
         unit = Series.of(torch.ones((), dtype=model.tape.dtype))

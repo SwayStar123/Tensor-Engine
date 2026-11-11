@@ -17,7 +17,7 @@ from functools import cache, lru_cache
 
 import numpy as np
 
-from .. import provenance, rulelang
+from .. import executed_axes, provenance, rulelang
 from ..assumptions import Stated
 from ..exponents import Mono
 from ..graph import Dim, Graph, Tensor
@@ -89,13 +89,14 @@ class FeatureSoftmax(Primitive):
         """Softmax of ``x`` over the entries of position axis ``axis`` (physical) with equal ``groups`` ids (a fixed
         index table, one id per entry), each group a fixed number of entries."""
         layout = x.physical_layout
-        if layout is None or not -len(layout) <= axis < len(layout):
-            raise ValueError(f"group_softmax {name}: axis {axis} outside {x.name}'s verified physical layout")
+        if layout is None:
+            raise ValueError(f"group_softmax {name}: {x.name} has no verified physical layout")
+        (axis,) = executed_axes.on_layout((axis,), layout)
         extent = layout[axis]
         if not isinstance(extent, Mono) or extent.powers:
             raise ValueError(f"group_softmax {name}: {x.name}'s axis {axis} ({extent}) is not a position axis of "
                              "fixed extent")
-        return graph._op(FeatureSoftmax.kind, (x,), x.dims, name, over=(), axis=axis % len(layout),
+        return graph._op(FeatureSoftmax.kind, (x,), x.dims, name, over=(), axis=axis,
                          groups=tuple(groups))
 
     # ----- theory --------------------------------------------------------------------------------------------------
@@ -178,11 +179,12 @@ class FeatureSoftmax(Primitive):
         import torch
         if "groups" not in op.attrs:
             return torch.softmax(xs[0], dim=-1)
-        x = xs[0].movedim(op.attrs["axis"], -1)
+        axis = _group_axis(op, xs[0].dim())
+        x = xs[0].movedim(axis, -1)
         same = _same_group(op, x.device)
         shift = torch.where(same, x[..., None, :], float("-inf")).amax(-1)       # each entry's group max
         e = torch.exp(x - shift)
-        return (e / (e @ same.to(e.dtype).T)).movedim(-1, op.attrs["axis"])
+        return (e / (e @ same.to(e.dtype).T)).movedim(-1, axis)
 
     def predict(self, op, xs, ctx):
         if "groups" in op.attrs:
@@ -239,10 +241,15 @@ def _same_group(op, device=None):
     return ids[:, None] == ids[None, :]
 
 
+def _group_axis(op, rank: int) -> int:
+    """The executed position axis a grouped softmax normalises over (`executed_axes.at_input`: its recorded axis)."""
+    return executed_axes.at_input(op, (op.attrs["axis"],), rank)[0]
+
+
 def _in_groups(op, mask):
     """For each entry along the op's axis, how many entries of its group ``mask`` sets."""
     import torch
-    axis = op.attrs["axis"]
+    axis = _group_axis(op, mask.dim())
     counts = mask.movedim(axis, -1).to(torch.float64) @ _same_group(op, mask.device).to(torch.float64).T
     return counts.movedim(-1, axis)
 

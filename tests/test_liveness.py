@@ -196,13 +196,13 @@ def batch_graph():
     g = Graph()
     h, d = dense(g)
     a, b = g.linear(h, d, "W_a"), g.linear(h, d, "W_b")
-    stacked = g.concat([a, b], (d,), "stacked", along="positions", physical_axis=0)
+    stacked = g.concat([a, b], (d,), "stacked", along="positions", physical_axis=(0, 3))
     tiles = []
     for name, branch in (("a", a), ("b", b)):
         tile = g.reshape(branch, branch.dims, f"tile_{name}")
         tile.producer.attrs.update(physical_shape=("batch", d, 2, 2), source_batch_axis=0)
         tiles.append(tile)
-    side = g.concat(tiles, (d,), "side", along="positions", physical_axis=3)
+    side = g.concat(tiles, (d,), "side", along="positions", physical_axis=(3, 4))
     tokens = g.reshape(side, (d,), "tokens")
     tokens.producer.attrs.update(physical_shape=("batch", 8, d), source_batch_axis=0)
     out = g.dim("out")

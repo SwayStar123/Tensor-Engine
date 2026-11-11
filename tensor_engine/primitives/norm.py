@@ -151,6 +151,9 @@ class Norm(Primitive):
             raise ValueError(f"norm {name}: a clamped epsilon is defined for l2 norms only")
         if not isinstance(over, Reduction):
             over = Reduction.of(graph, graph._suffix(x, over), f"norm {name}")
+        elif over.axes is not None and x.physical_layout is not None and over.rank != len(x.physical_layout):
+            raise ValueError(f"norm {name}: reduction axes {over.axes} count in a rank-{over.rank} tensor, but "
+                             f"{x.name}'s recorded layout {x.physical_layout} has another rank")
         p = graph._param(param_name or name, graph._suffix(x, gain_dims), shared=param_name is not None) if gain else None
         attrs = {"clamp": True} if clamp else {}
         if default_eps:
@@ -325,8 +328,8 @@ class Norm(Primitive):
         if op.param is None:
             return x, None
         gain = out & read & ~_per_statistic(op, step.constants[0] == 0, lambda t, axes: t.all(axes, keepdim=True))
-        if op.attrs.get("channel_axis") is not None:
-            channel = op.attrs["channel_axis"] % out.dim()
+        channel = _channel(op, out.dim())
+        if channel is not None:
             gain = gain.movedim(channel, -1).reshape(-1, out.shape[channel]).any(0).reshape(step.w_shape)
         else:
             gain = reduce_to(gain, step.w_shape)
@@ -504,9 +507,15 @@ def _normalise(op, x, w, ctx, eps=None):
     reduction = op.attrs["over"]
     out = torch_ops.norm(x, reduction.executed(x.dim()), w, eps=_eps(op, ctx) if eps is None else eps,
                          kind=op.attrs.get("norm_kind", "rms"), clamp=op.attrs.get("clamp", False),
-                         channel_axis=op.attrs.get("channel_axis"), split=reduction.split(x.dim()))
+                         channel_axis=_channel(op, x.dim()), split=reduction.split(x.dim()))
     gain = op.attrs.get("constant_gain")            # absent for a unit gain (`norm`): no multiply by 1
     return out if gain is None else out * gain
+
+
+def _channel(op, rank: int) -> int | None:
+    """The executed axis its gain lies along (`executed_axes.at_input`: the recorded ``channel_axis``), None if none."""
+    axis = op.attrs.get("channel_axis")
+    return None if axis is None else executed_axes.at_input(op, (axis,), rank)[0]
 
 
 def reduction_count(op, ctx) -> int:

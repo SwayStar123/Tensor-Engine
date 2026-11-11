@@ -390,7 +390,7 @@ class Reshape(Gather, Primitive):
             return xs[0]
         sizes = [ctx.size(d) for d in op.output.dims]
         if "order" in op.attrs:
-            return xs[0].permute(op.attrs["order"])
+            return xs[0].permute(executed_axes.permutation(op.attrs["order"], xs[0].dim()))
         if "physical_shape" in op.attrs:
             def runtime_extent(value):
                 if isinstance(value, Dim):
@@ -403,8 +403,8 @@ class Reshape(Gather, Primitive):
                      if isinstance(value, Dim) else count_value(value, runtime_extent)
                      for value in op.attrs["physical_shape"]]
             if "batch" in shape:
-                batch = shape.index("batch")
-                shape[batch] = xs[0].shape[op.attrs["source_batch_axis"]]
+                source = executed_axes.batch_axis(op, op.attrs["source_batch_axis"], xs[0].dim())
+                shape[shape.index("batch")] = xs[0].shape[source]
             known_size = math.prod(value for value in shape if value != -1)
             if -1 not in shape and known_size != xs[0].numel():
                 raise ValueError(
@@ -413,8 +413,7 @@ class Reshape(Gather, Primitive):
         value = xs[0]
         if "physical_index" in op.attrs:
             axis, index = op.attrs["physical_index"]
-            (axis,) = executed_axes.at_layout((axis,), executed_axes.recorded_layout(op.inputs[0]), value.dim())
-            return value.select(axis, index)
+            return value.select(executed_axes.at_input(op, (axis,), value.dim())[0], index)
         select = op.attrs.get("select")
         if select:
             # the features before an integer position selector can remove an axis and shift them
@@ -423,7 +422,7 @@ class Reshape(Gather, Primitive):
         if "position_index" in op.attrs:
             axis, index = op.attrs["position_index"]
             kept = [slice(None)] * value.ndim
-            kept[axis] = index
+            kept[executed_axes.at_input(op, (axis,), value.ndim)[0]] = index
             value = value[tuple(kept)]
         if "position_index" in op.attrs or select:
             shape = (*value.shape[:value.ndim - len(op.inputs[0].dims)], *sizes)
@@ -452,7 +451,7 @@ class Reshape(Gather, Primitive):
             from ..use_kernels import Uses
             source = xs[0]
             axis, index = op.attrs["position_index"]
-            if axis != 1:
+            if executed_axes.on_input(op, (axis,)) != (1,):
                 raise self._unsupported(op, f"selection on axis {axis}, not the position axis")
             if np.asarray(index).dtype == bool:
                 raise self._unsupported(op, "boolean position masks have no first-step law")

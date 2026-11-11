@@ -400,6 +400,18 @@ def _ancestors(nodes, through=lambda n: True, inputs=lambda n: n.all_input_nodes
     return seen
 
 
+def batch_source(t, axis: int, rank: int) -> None:
+    """Record that the traced reshape producing ``t`` takes its batch extent from executed ``axis`` of its rank-``rank``
+    input (`executed_axes.batch_axis`)."""
+    t.producer.attrs.update(source_batch_axis=axis, physical_rank=rank)
+
+
+def place_channel(t, axis: int, rank: int) -> None:
+    """Record that the feature parameter of ``t``'s producer lies along executed ``axis`` of its rank-``rank`` input
+    (`executed_axes.recorded_rank`)."""
+    t.producer.attrs.update(channel_axis=axis, physical_rank=rank)
+
+
 def trailing_copies(axes, k: int) -> bool:
     """Whether a size-1 axis ``k`` copied to more entries is unambiguously a feature axis of copies: a position axis
     precedes it and only feature axes follow it."""
@@ -4004,6 +4016,7 @@ class _Builder:
         value = Value(self.g.input(n.name, self.feat_dims(axes), encoding=DENSE), axes)
         if not self.standard_layout(value) and roles != ["batch", "feat"]:
             value.physical_axes = [axis.role for axis in axes]
+        if not self.standard_layout(value):     # the traced layout, also of a position-less input
             value.tensor.layout = tuple("batch" if axis.role == "batch" else axis.dim if axis.role == "feat"
                                         else axis.runtime_position for axis in axes)
         return value
@@ -4131,7 +4144,7 @@ class _Builder:
         convolution.attrs["spatial"] = spatial
         if mod.bias is not None:
             y = self.param_bias(y, f"{path}.bias", mod.bias)
-            y.producer.attrs["channel_axis"] = 1
+            place_channel(y, 1, len(x.axes))
         position_axes = []
         for index, axis in enumerate(x.axes[2:]):
             source = axis.runtime_position
@@ -4224,11 +4237,11 @@ class _Builder:
             y.producer.attrs["uses"] = (y.producer.attrs.get("uses", ONE)
                                         + self.parameter_uses(n.name, feature_axis=feature_axes))
         if batch_norm:
-            y.producer.attrs["channel_axis"] = channel
+            place_channel(y, channel, len(x.physical_axes or x.storage_axes))
         if getattr(mod, "bias", None) is not None:
             y = self.param_bias(y, f"{path}.bias", mod.bias, dims=gain_dims)
             if batch_norm:
-                y.producer.attrs["channel_axis"] = channel
+                place_channel(y, channel, len(x.physical_axes or x.storage_axes))
         return replace(x, tensor=y)
 
     def activation_module(self, n, x: Value, mod, path: str) -> Value:
@@ -4298,13 +4311,13 @@ class _Builder:
                         gain_dims=channels if weight else None, kind="layer", eps=float(epses[0]),
                         param_name=name if weight is not None else None)
         channel = executed[1]
-        y.producer.attrs["channel_axis"] = channel
+        place_channel(y, channel, len(x.axes))
         if weight is not None:
             y.producer.attrs["uses"] = y.producer.attrs.get("uses", ONE) + self.parameter_uses(n.name, feature_axis=1)
             self.parameter_use(y, weight)
         if bias is not None:
             y = self.parameter_bias(y, bias, dims=channels)
-            y.producer.attrs["channel_axis"] = channel
+            place_channel(y, channel, len(x.axes))
         return replace(x, tensor=y)
 
     def attention(self, n, q, k, v, over, axes, scales, *, mask, mask_count, attending, keys, dropout, training,
@@ -5146,8 +5159,8 @@ class _Builder:
         output = self.g.spatial_transform(x.tensor, n.name, ("pad", expressions, value),
                                           input_shape=self.position_shape(n.args[0], x.axes),
                                           input_sizes=self.shapes(n.args[0])[0])
-        output.producer.attrs.update(physical_shape=tuple(self.physical_shape(n, axes)),
-                                     source_batch_axis=x.physical_axes.index("batch"))
+        output.producer.attrs["physical_shape"] = tuple(self.physical_shape(n, axes))
+        batch_source(output, x.physical_axes.index("batch"), len(x.physical_axes))
         return Value(output, axes, physical_axes=list(x.physical_axes))
 
     def spatial_interpolate(self, n, x: Value) -> Value:
@@ -5185,8 +5198,8 @@ class _Builder:
                             self.dim(*self.sizes(n.args[0], k)) for k, axis in enumerate(x.axes))
         output = self.g.spatial_transform(x.tensor, n.name, ("interpolate", factors), input_shape=input_shape,
                                           input_sizes=self.shapes(n.args[0])[0])
-        output.producer.attrs.update(physical_shape=tuple(self.physical_shape(n, axes)),
-                                     source_batch_axis=x.physical_axes.index("batch"))
+        output.producer.attrs["physical_shape"] = tuple(self.physical_shape(n, axes))
+        batch_source(output, x.physical_axes.index("batch"), len(x.physical_axes))
         return Value(output, axes, physical_axes=list(x.physical_axes))
 
     def roll(self, n, x: Value) -> Value:
@@ -5220,7 +5233,8 @@ class _Builder:
         input_shape = tuple(self.physical_shape(source, x.axes))
         output = self.g.spatial_transform(x.tensor, name, ("roll", shifts, dims), input_shape=input_shape,
                                           input_sizes=self.shapes(source)[0])
-        output.producer.attrs.update(physical_shape=input_shape, source_batch_axis=x.physical_axes.index("batch"))
+        output.producer.attrs["physical_shape"] = input_shape
+        batch_source(output, x.physical_axes.index("batch"), len(x.physical_axes))
         return replace(x, tensor=output)
 
     def rolled_lookup(self, n, value, rolled: tuple[str, tuple]):
@@ -5796,7 +5810,7 @@ class _Builder:
             return x
         output = self.g.reshape(x.tensor, self.feat_dims(x.axes), n.name + suffix + "_layout")
         order = [k for role in ("batch", "pos", "feat") for k, axis in enumerate(x.axes) if axis.role == role]
-        output.producer.attrs["source_batch_axis"] = 0
+        batch_source(output, 0, len(x.storage_axes))
         shape = self.physical_shape(source, x.axes)
         output.producer.attrs["physical_shape"] = tuple(shape[k] for k in order)
         if order != list(range(len(order))):
@@ -5957,7 +5971,7 @@ class _Builder:
                     tensor = self.g.reshape(tensor, self.feat_dims(x.axes), n.name + "_gain_canonical", order=order)
                 output = self.parameter_use(self.g.gain(tensor, n.name, dims, param_name=c.param), c)
                 if x.physical_axes is not None and len(dims) == 1:
-                    output.producer.attrs["channel_axis"] = varied[0]      # executed in torch's axis order
+                    place_channel(output, varied[0], len(x.axes))      # executed in torch's axis order
                 if not dims:
                     self.preserve_scalar_storage(output.producer, c.param)
                 feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
@@ -6097,7 +6111,7 @@ class _Builder:
                                     n.name + suffix + "_singletons")
             tensor.producer.attrs["physical_shape"] = tuple(self.physical_shape(source, x.axes, kept))
             if "batch" in x.storage_axes:
-                tensor.producer.attrs["source_batch_axis"] = x.storage_axes.index("batch")
+                batch_source(tensor, x.storage_axes.index("batch"), len(x.storage_axes))
             x = Value(tensor, [x.axes[k] for k in kept], physical_axes=[x.axes[k].role for k in kept])
         if grouped and not any(axis.role == "batch" for axis in x.axes):
             tensor = self.g.reshape(x.tensor, self.feat_dims(x.axes), n.name + suffix + "_batch")
@@ -6210,7 +6224,8 @@ class _Builder:
         if IN_BATCH_SCORES not in self.g.stated:
             self.g.stated.append(IN_BATCH_SCORES)
         rows = self.g.reshape(scores, (), n.name + "_rows")
-        rows.producer.attrs.update(physical_shape=("batch", "infer"), source_batch_axis=1)
+        rows.producer.attrs["physical_shape"] = ("batch", "infer")
+        batch_source(rows, 1, 3)                # the scores (1, queries, keys): one row per example
         self.traced.layout_nodes[scores.name] = n.name          # the node's entries, before the rows' reshape
         return Value(rows, [Axis("batch"), Axis("pos", keys=True)])
 
@@ -6469,8 +6484,8 @@ class _Builder:
             x = self.position_layout(n, x, n.args[0])
             self.fixed_count(n, [k for k, axis in enumerate(axes) if axis.role == "pos"], n.name)
             output = self.g.reshape(x.tensor, new, n.name)
-            output.producer.attrs["source_batch_axis"] = (x.physical_axes.index("batch")
-                if x.physical_axes is not None else 0)
+            stored = x.physical_axes or x.storage_axes
+            batch_source(output, 0 if x.physical_axes is None else stored.index("batch"), len(stored))
             shape = self.physical_shape(n, axes)
             output.producer.attrs["physical_shape"] = tuple(shape)
             result = Value(output, axes)
@@ -6560,8 +6575,8 @@ class _Builder:
         if x.physical_axes is None:
             x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")
         output = self.g.reshape(x.tensor, self.feat_dims(axes), n.name)
-        output.producer.attrs.update(source_batch_axis=x.physical_axes.index("batch"),
-                                     physical_shape=tuple(self.physical_shape(n, axes)))
+        output.producer.attrs["physical_shape"] = tuple(self.physical_shape(n, axes))
+        batch_source(output, x.physical_axes.index("batch"), len(x.physical_axes))
         result = Value(output, axes)
         if not self.standard_layout(result):
             result.physical_axes = [axis.role for axis in axes]
@@ -6845,7 +6860,7 @@ class _Builder:
             axes[dim] = Axis(x.axes[dim].role,
                              runtime_position=lineage if x.axes[dim].role == "pos" else None,
                              source_extent=lineage)
-            execution_axis = dim if x.physical_axes is not None or dim <= 1 else None
+            execution_axis = (dim, len(x.axes)) if x.physical_axes is not None or dim <= 1 else None
             tensor = self.g.concat([v.tensor for v in parts], x.tensor.dims, n.name, along="positions",
                                    physical_axis=execution_axis, source_extent=lineage)
             physical_axes = list(x.physical_axes) if x.physical_axes is not None else None
@@ -6915,7 +6930,7 @@ class _Builder:
             kept = [k for k in range(len(x.axes)) if k not in copied]
             remaining = [x.axes[k].role for k in kept]
             tensor = self.g.reshape(x.tensor, self.feat_dims(x.axes), n.name + "_copies_source")
-            tensor.producer.attrs["source_batch_axis"] = 0
+            batch_source(tensor, 0, len(x.physical_axes or x.storage_axes))
             tensor.producer.attrs["physical_shape"] = tuple(
                 "batch" if axis.role == "batch" else axis.dim if axis.role == "feat"
                 else self.sizes(source, k)[0]
@@ -7070,7 +7085,7 @@ class _Builder:
                 storage_axes.pop(position_index[0])
             if inserted_axes:
                 output = self.g.reshape(output, self.feat_dims(axes), n.name + "_insert_axes")
-                output.producer.attrs["source_batch_axis"] = storage_axes.index("batch")
+                batch_source(output, storage_axes.index("batch"), len(storage_axes))
                 output.producer.attrs["physical_shape"] = tuple(self.physical_shape(n, axes))
                 storage_axes = [axis.role for axis in axes]
             return Value(output, axes, physical_axes=storage_axes)

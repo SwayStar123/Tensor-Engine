@@ -2,7 +2,7 @@
 in float64 at the executed ranks it accepts (an input with or without its position axis). `onset.block_null` (stated
 as `exact cancellation`) reads W's gradient as identically zero at init from the values' copies (`copy_flow`, from
 `axis_links`) and the weights' fixed sum (`fixes_sums`); `FeatureReduce.axis_links` and `Reshape.axis_links` read a
-nonnegative recorded axis on the recorded layout, so execution refuses it at another rank (`executed_axes.at_layout`),
+nonnegative recorded axis on the recorded layout, so execution refuses it at another rank (`executed_axes.at_input`),
 and `mix_values` aligns weights and values from the end, refusing different leading axes."""
 import pytest
 import torch

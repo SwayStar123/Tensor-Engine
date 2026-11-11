@@ -6,7 +6,7 @@ from typing import Literal, get_args
 
 import numpy as np
 
-from .. import lineage, provenance, rulelang
+from .. import executed_axes, lineage, provenance, rulelang
 from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale
 from ..capture import join_scaled, leading_indices
 from ..exponents import leading
@@ -82,10 +82,11 @@ class Concat(Gather, Primitive):
         if any(layout is None for layout in layouts):
             return None
         lead = len(layouts[0]) - len(op.output.dims)
-        axis = op.attrs.get("physical_axis", {2: 1, 3: 2}.get(lead))
-        if (axis is None or any(len(layout) != len(layouts[0]) or layout[lead:] != op.output.dims
-                                for layout in layouts)):
+        joined = executed_axes.on_input(op, (_joined(op),))
+        if joined is None or any(len(layout) != len(layouts[0]) or layout[lead:] != op.output.dims
+                                 for layout in layouts):
             return None
+        (axis,) = joined
         rest = [layout[:axis] + layout[axis + 1:] for layout in layouts]
         if any(r != rest[0] for r in rest):
             return None
@@ -93,8 +94,10 @@ class Concat(Gather, Primitive):
 
     @staticmethod
     def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: Along = "features",
-               physical_axis: int | None = None, source_extent=None) -> Tensor:
-        """Concatenate features or a recorded physical axis; its mean square is the parts' size-weighted one."""
+               physical_axis: tuple[int, int] | None = None, source_extent=None) -> Tensor:
+        """Concatenate features or, along positions, a physical axis (``physical_axis``: (axis, the executed rank it
+        counts in), `executed_axes.recorded_rank`; else the axis before the features); its mean square is the parts'
+        size-weighted one."""
         if along not in ALONG:
             raise ValueError(f"unknown concat axis {along!r}")
         if along == "positions":
@@ -102,7 +105,7 @@ class Concat(Gather, Primitive):
                 raise ValueError(f"concat along positions of {name}: every part must have dims {dims}")
             attrs = {"along": along}
             if physical_axis is not None:
-                attrs["physical_axis"] = physical_axis
+                attrs["physical_axis"], attrs["physical_rank"] = physical_axis
             if source_extent is not None:
                 attrs["source_extent"] = source_extent
             return graph._op(Concat.kind, tuple(xs), dims, name, **attrs)
@@ -251,10 +254,11 @@ class Concat(Gather, Primitive):
     def run(self, op, xs, w, ctx):
         import torch
         if op.attrs.get("along") == "positions":
-            if "physical_axis" in op.attrs:
-                return torch.cat(xs, dim=op.attrs["physical_axis"])
-            # an activation is (batch, positions, *dims), a pairwise tensor (batch, queries, keys, *dims): its keys
-            return torch.cat(xs, dim=2 if _pairwise(op, xs[0]) else 1)
+            (axis,) = executed_axes.at_input(op, (_joined(op),), xs[0].dim())
+            if axis == 0 and "physical_axis" not in op.attrs:
+                raise ValueError(f"{op.output.name}: joins the positions before the features, which a position-less "
+                                 f"rank-{xs[0].dim()} tensor does not have")
+            return torch.cat(xs, dim=axis)
         lead = xs[0].dim() - len(op.inputs[0].dims)
         return torch.cat(xs, dim=lead + op.output.dims.index(op.attrs["axis"]))
 
@@ -318,6 +322,7 @@ class Concat(Gather, Primitive):
         return out
 
 
-def _pairwise(op, x) -> bool:
-    """Whether an executed tensor is pairwise (batch, queries, keys, *dims) rather than (batch, positions, *dims)."""
-    return x.dim() == 3 + len(op.output.dims)
+def _joined(op) -> int:
+    """The recorded axis a concat along positions joins: its ``physical_axis``, else the one before the features (an
+    activation's positions, a pairwise tensor's keys)."""
+    return op.attrs.get("physical_axis", -len(op.output.dims) - 1)

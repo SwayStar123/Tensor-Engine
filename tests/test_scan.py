@@ -116,7 +116,7 @@ def _graph(seq=Mono()):
                   r"q' share min\(q, q'\) \+ 1 entries\)"),
     (T, "prod", 1, "prefix: cumprod along positions growing like seq: a product of a growing number"),
     (Mono(), "sum", 0, "prefix: scan along the batch axis mixes examples"),
-    (Mono(), "sum", 3, "prefix: scan axis 3 outside h's physical rank 3"),
+    (Mono(), "sum", 3, r"prefix: scan axes \(3,\) name no distinct axes of a rank-3 tensor"),
 ], ids=["growing_width", "growing_width_product", "growing_positions", "growing_positions_product", "batch",
         "rank"])
 def test_refused(seq, fn, axis, match):

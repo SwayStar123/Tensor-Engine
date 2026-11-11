@@ -109,11 +109,19 @@ class Reduction:
     extents: tuple[Dim | Count, ...]
     axes: tuple[int, ...] | None = None
     groups: int = 1
-    rank: int | None = None     # the recorded rank the explicit ``axes`` count in (`executed_axes.at_layout`)
+    rank: int | None = None     # the recorded rank the explicit ``axes`` count in (`executed_axes.at_rank`)
 
     def __post_init__(self):
         if not self.extents:        # executed, a reduction over dim=() reduces every axis: never a feature statistic
             raise ValueError("a reduction over no axes")
+        if (self.axes is None) != (self.rank is None):
+            raise ValueError(f"reduction axes {self.axes} need the recorded rank they count in, and only they: "
+                             f"rank {self.rank}")
+        if self.axes is not None:
+            if type(self.rank) is not int or len(self.axes) != len(self.extents):
+                raise ValueError(f"reduction axes {self.axes} of rank {self.rank} do not match the "
+                                 f"{len(self.extents)} reduced axes")
+            executed_axes.at(self.axes, self.rank)          # distinct axes of that rank
 
     @staticmethod
     def of(graph: "Graph", extents: tuple[Dim | Count, ...], name: str,
@@ -154,10 +162,8 @@ class Reduction:
     def executed(self, rank: int) -> tuple[int, ...]:
         """The executed axes of a rank-``rank`` tensor that hold the extents (explicit nonnegative ones only at the
         recorded rank)."""
-        if self.rank is not None and rank != self.rank and any(a >= 0 for a in self.recorded):
-            raise ValueError(f"axes {self.recorded} count from the start of a rank-{self.rank} layout: another axis of "
-                             f"the executed rank-{rank} tensor, refused")
-        return executed_axes.at(self.recorded, rank)
+        return executed_axes.at(self.recorded, rank) if self.axes is None else executed_axes.at_rank(self.axes,
+                                                                                                       self.rank, rank)
 
     def split(self, rank: int) -> tuple[int, int] | None:
         """(the executed axis of the grouped feature dim, the group count), None without groups."""

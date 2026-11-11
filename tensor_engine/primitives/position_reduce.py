@@ -62,12 +62,12 @@ class PositionReduce(Primitive):
         x = op.inputs[0]
         layout = x.physical_layout
         over_keys = layout is not None and len(layout) == 3 + len(x.dims) and op.attrs["operation"] != "table" and \
-            2 in {axis % len(layout) for axis in op.attrs["reduce_axes"]}
+            2 in executed_axes.on_layout(op.attrs["reduce_axes"], layout)
         return RELEASED if hidden == ZERO and over_keys else None
 
     def output_layout(self, op):
         layout = list(op.inputs[0].physical_layout)
-        axes = sorted((axis % len(layout) for axis in op.attrs["reduce_axes"]), reverse=True)
+        axes = sorted(executed_axes.on_layout(op.attrs["reduce_axes"], layout), reverse=True)
         for axis in axes:
             if op.attrs["operation"] == "table":
                 layout[axis] = len(op.attrs["table"])
@@ -95,7 +95,7 @@ class PositionReduce(Primitive):
             raise ValueError(f"{name}: growing dimensions must have positive powers")
         if any(dim in x.dims for dim in reduced):
             raise ValueError(f"{name}: position_reduce feature-axis reduction is not represented in output dimensions")
-        normalized = tuple(axis % len(input_shape) for axis in axes)
+        normalized = executed_axes.on_layout(axes, input_shape)
         if any(not isinstance(input_shape[axis], Mono) for axis in normalized):
             raise ValueError(f"{name}: position_reduce unverified reduction layout for {x.name}; "
                              "reduced axes must be verified position axes")
@@ -109,7 +109,7 @@ class PositionReduce(Primitive):
             )
         factor = -size if operation == "mean" else ONE
         extra = {} if table is None else {"table": table}
-        return graph._op(PositionReduce.kind, (x,), x.dims, name, reduce_axes=tuple(axes), keepdim=keepdim,
+        return graph._op(PositionReduce.kind, (x,), x.dims, name, reduce_axes=normalized, keepdim=keepdim,
                          reduced_dims=reduced, size=size, operation=operation, factor=factor,
                          untracked_position_count=size, **extra)
 
@@ -176,13 +176,13 @@ class PositionReduce(Primitive):
         from .dependence import reduced_constants, zero_unless
         if op.attrs["operation"] == "table":     # an exact zero where no nonzero entry of its row reaches it
             return zero_unless(_tabled(op, step.constants[0] != 0) > 0, step.out_shape)
-        return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
+        return reduced_constants(step, _executed(op, len(step.shapes[0])), op.attrs["keepdim"])
 
     def demand(self, op, step, out):
         from .dependence import reduction
         if op.attrs["operation"] == "table":     # an input position is read by the rows with a nonzero entry for it
             return [_tabled(op, out, transpose=True) > 0], None
-        return reduction(step, out, op.attrs["reduce_axes"], op.attrs["keepdim"]), None
+        return reduction(step, out, _executed(op, len(step.shapes[0])), op.attrs["keepdim"]), None
 
     def run(self, op, xs, w, ctx):
         if op.attrs["operation"] == "table":
@@ -193,8 +193,7 @@ class PositionReduce(Primitive):
                                  f"{len(op.attrs['table'])} rows (the traced count)")
             return _tabled(op, xs[0]) * ctx.factor(op)
         x = xs[0]
-        layout = executed_axes.recorded_layout(op.inputs[0])
-        axes = executed_axes.at_layout(op.attrs["reduce_axes"], layout, x.dim())
+        axes = _executed(op, x.dim())
         count = math.prod(x.shape[axis] for axis in axes)
         return x.sum(axes, keepdim=op.attrs["keepdim"]) * ctx.factor(op) * per_count(
             op, op.attrs["size"].value(ctx.ratios), count)
@@ -212,6 +211,11 @@ class PositionReduce(Primitive):
         raise NotImplementedError(
             f"{op.output.name}: position_reduce fluctuation requires position covariance statistics"
         )
+
+
+def _executed(op, rank: int) -> tuple[int, ...]:
+    """The executed axes it reduces at ``rank`` (`executed_axes.at_input`: the recorded ``reduce_axes``)."""
+    return executed_axes.at_input(op, op.attrs["reduce_axes"], rank)
 
 
 def _checked_table(name, table, axes):
@@ -233,8 +237,7 @@ def _tabled(op, x, transpose: bool = False):
     table = torch.tensor(op.attrs["table"], dtype=torch.float64 if x.dtype == torch.bool else x.dtype, device=x.device)
     if x.dtype == torch.bool:
         table, x = (table != 0).double(), x.double()
-    layout = executed_axes.recorded_layout(op.inputs[0])
-    (axis,) = executed_axes.at_layout(op.attrs["reduce_axes"][:1], layout, x.dim())
+    axis = _executed(op, x.dim())[0]
     return torch.tensordot(table.T if transpose else table, x, dims=([1], [axis])).movedim(0, axis)
 
 
@@ -255,13 +258,12 @@ def fixed_reduction_dims(x, axes, name, input_shape=None, allow_growing=False):
     input_shape = reduction_shape(x, name, input_shape)
     if not axes:
         axes = tuple(range(len(input_shape)))
-    normalized = tuple(axis % len(input_shape) for axis in axes)
-    if len(set(normalized)) != len(normalized):
-        raise ValueError(f"{name}: duplicate reduction axes {axes}")
+    try:
+        executed_axes.on_layout(axes, input_shape)
+    except ValueError as error:
+        raise ValueError(f"{name}: reduction axes {axes}: {error}") from None
     reduced = []
     for axis in axes:
-        if not -len(input_shape) <= axis < len(input_shape):
-            raise ValueError(f"{name}: reduction axis {axis} outside input rank {len(input_shape)}")
         dim = input_shape[axis]
         size = dim.size if isinstance(dim, Dim) else dim
         if not isinstance(size, (int, Mono)):

@@ -67,9 +67,10 @@ class Scan(Primitive):
         layout = x.physical_layout
         if layout is None:
             raise ValueError(f"{name}: scan of {x.name} without a verified physical layout")
-        if not -len(layout) <= axis < len(layout):
-            raise ValueError(f"{name}: scan axis {axis} outside {x.name}'s physical rank {len(layout)}")
-        axis %= len(layout)
+        try:
+            (axis,) = executed_axes.on_layout((axis,), layout)
+        except ValueError as error:
+            raise ValueError(f"{name}: scan {error}") from None
         entry = layout[axis]
         if entry == "batch":
             raise ValueError(f"{name}: scan along the batch axis mixes examples, which no rule models")
@@ -166,9 +167,8 @@ class Scan(Primitive):
 
 
 def _executed(op, rank: int) -> int:
-    """The executed axis it scans at ``rank`` (`executed_axes.at_layout` on its input's recorded layout, as `copy_flow`
-    reads it)."""
-    return executed_axes.at_layout((op.attrs["axis"],), op.inputs[0].physical_layout, rank)[0]
+    """The executed axis it scans at ``rank`` (`executed_axes.at_input`, the recorded axis `copy_flow` reads)."""
+    return executed_axes.at_input(op, (op.attrs["axis"],), rank)[0]
 
 
 def _after(mask, axis):

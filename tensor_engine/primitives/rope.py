@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 
-from .. import lineage, rulelang
+from .. import executed_axes, lineage, rulelang
 from ..capture import Law
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
@@ -171,15 +171,17 @@ class Rope(Primitive):
         # each pair (i, i + d/2) is rotated: a coordinate reads its partner where the angle's sine is not zero
         import torch
         shape = step.shapes[0]
-        lead = len(shape) - 3
-        angles = _angles(op, shape[1], shape[-1], step.ctx)
-        cos, sin = (f.reshape(1, shape[1], *[1] * lead, -1) != 0 for f in (angles.cos(), angles.sin()))
+        axis = _position_axis(op, len(shape))
+        angles = _angles(op, shape[axis], shape[-1], step.ctx)
+        placed = [1] * len(shape)
+        placed[axis], placed[-1] = shape[axis], -1
+        cos, sin = (f.reshape(placed) != 0 for f in (angles.cos(), angles.sin()))
         first, second = out.chunk(2, -1)
         return [torch.cat([first & cos | second & sin, first & sin | second & cos], -1)], None
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
-        position_axis = op.attrs.get("position_axis", 1)
+        position_axis = _position_axis(op, xs[0].dim())
         value = xs[0].movedim(position_axis, 1)
         value = torch_ops.rope(value, value.dim() - 3, op.attrs.get("base", ROPE_BASE), op.attrs.get("inverse", False),
                                op.attrs.get("position_scale", 1), _frequencies(op, ctx))
@@ -205,6 +207,12 @@ class Rope(Primitive):
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef
+
+
+def _position_axis(op, rank: int) -> int:
+    """The executed axis whose positions it rotates by (`executed_axes.at_input`): the recorded one, else the canonical
+    layout's position axis 1."""
+    return executed_axes.at_input(op, (op.attrs.get("position_axis", 1),), rank)[0]
 
 
 def _frequencies(op, ctx):

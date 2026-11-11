@@ -9,7 +9,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable
 
-from .. import executed_axes
 
 if TYPE_CHECKING:
     import torch
@@ -270,17 +269,15 @@ def convolution_constants(step: Step, **spatial) -> torch.Tensor:
     return zero_unless(torch.stack(reached, 1).repeat_interleave(per_out, 1), step.out_shape)
 
 
-def reduced_constants(step: Step, axes, keepdim: bool) -> torch.Tensor:
-    """A reduction's output is an exact zero where every reduced entry is."""
-    axes = executed_axes.at((axes,) if isinstance(axes, int) else axes, len(step.shapes[0]))
+def reduced_constants(step: Step, axes: tuple[int, ...], keepdim: bool) -> torch.Tensor:
+    """A reduction over the executed ``axes``: its output is an exact zero where every reduced entry is."""
     return zero_unless((step.constants[0] != 0).any(axes, keepdim=keepdim), step.out_shape)
 
 
-def reduction(step: Step, out: torch.Tensor, axes, keepdim: bool) -> list:
-    """A reduction (sum, mean) over ``axes``: every reduced entry is read by its output entry."""
-    axes = sorted(executed_axes.at((axes,) if isinstance(axes, int) else axes, len(step.shapes[0])))
+def reduction(step: Step, out: torch.Tensor, axes: tuple[int, ...], keepdim: bool) -> list:
+    """A reduction (sum, mean) over the executed ``axes``: every reduced entry is read by its output entry."""
     if not keepdim:
-        for a in axes:
+        for a in sorted(axes):
             out = out.unsqueeze(a)
     return [out.expand(step.shapes[0]).clone()]
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-from .. import lineage, provenance, rulelang
+from .. import executed_axes, lineage, provenance, rulelang
 from ..capture import shifted
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
@@ -174,8 +174,10 @@ class Bias(Primitive):
 
     def lipschitz(self, op, xs, weight, ctx):
         axis, layout = op.attrs.get("channel_axis"), layout_of(op.inputs[0])
+        # the recorded channel axis read on a layout of the rank it counts in (`executed_axes.recorded_rank`)
         added = trailing(op.inputs[0]) if axis is None else (
-            None if layout is None else (axis % len(layout) - len(layout),))
+            None if layout is None or len(layout) != executed_axes.recorded_rank(op)
+            else (executed_axes.on_layout((axis,), layout)[0] - len(layout),))
         if feature_axes(op.inputs[0]) != added:
             return no_rule(op, "no bound derived: no layout shows the axes it adds along are the feature axes")
         # every entry of the (sliced) bias is repeated equally often over a slot, so the slot RMS is the bias's RMS
@@ -198,11 +200,12 @@ class Bias(Primitive):
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
+        axis = op.attrs.get("channel_axis")
+        channel = None if axis is None else executed_axes.at_input(op, (axis,), xs[0].dim())[0]
         if op.attrs.get("param_slice") is not None:
-            axis = op.attrs.get("channel_axis", -1)
-            lo, hi = self._slice_bounds(op, len(w), xs[0].shape[axis])
+            lo, hi = self._slice_bounds(op, len(w), xs[0].shape[-1 if channel is None else channel])
             w = w[lo:hi]
-        return torch_ops.bias(xs[0], w, op.attrs.get("channel_axis"))
+        return torch_ops.bias(xs[0], w, channel)
 
     def predict(self, op, xs, ctx):
         """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`)."""

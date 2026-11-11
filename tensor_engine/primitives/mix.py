@@ -68,9 +68,17 @@ def annihilated(seen):
 
 def _laid_out(op, step):
     """The weights' and values' nonzero masks laid out as `mix_values` multiplies them, and the summed axes."""
-    order = op.attrs.get("values_order")
-    x = step.nonzero(1) if order is None else step.nonzero(1).permute(order)
+    x = step.nonzero(1)
+    order = _values_order(op, x.dim())
+    x = x if order is None else x.permute(order)
     return aligned(step.nonzero(0), x, *_counts(op))
+
+
+def _values_order(op, rank: int) -> tuple[int, ...] | None:
+    """The permutation of the executed values' axes into `mix_values`' order (`executed_axes.permutation`), None
+    without one."""
+    order = op.attrs.get("values_order")
+    return None if order is None else executed_axes.permutation(order, rank)
 
 
 def _counts(op) -> tuple[int, int, int, bool]:
@@ -323,7 +331,7 @@ class Mix(Primitive):
         from .dependence import summed_product
         laid_w, laid_x, axes = _laid_out(op, step)
         dw, dx = summed_product(out, laid_w, laid_x, axes)
-        order = op.attrs.get("values_order")
+        order = _values_order(op, len(step.shapes[1]))
         if order is not None:
             dx = dx.reshape([step.shapes[1][i] for i in order]).permute(torch.tensor(order).argsort().tolist())
         return [dw.reshape(step.shapes[0]), dx.reshape(step.shapes[1])], None
@@ -342,8 +350,9 @@ class Mix(Primitive):
 
     def run(self, op, xs, w, ctx):
         values = xs[1]
-        if "values_order" in op.attrs:
-            values = values.permute(op.attrs["values_order"])
+        order = _values_order(op, values.dim())
+        if order is not None:
+            values = values.permute(order)
         n_over, n_targets, n_rest, pairs = _counts(op)
         return mix_values(xs[0], values, n_over, n_rest, ctx.factor(op), pairs=pairs, n_targets=n_targets)
 
@@ -417,7 +426,8 @@ class Mix(Primitive):
             kept = [k for k in range(len(weights.axes)) if k not in pairs]
             tensor = builder.g.reshape(weights.tensor, builder.feat_dims([weights.axes[k] for k in kept]),
                                        node.name + "_broadcast_source")
-            tensor.producer.attrs["source_batch_axis"] = weights.storage_axes.index("batch")
+            tensor.producer.attrs.update(source_batch_axis=weights.storage_axes.index("batch"),
+                                         physical_rank=len(weights.storage_axes))
             shape = builder.physical_shape(w_node, weights.axes, kept)
             tensor.producer.attrs["physical_shape"] = tuple(shape)
             weights = Value(tensor, [weights.axes[k] for k in kept])

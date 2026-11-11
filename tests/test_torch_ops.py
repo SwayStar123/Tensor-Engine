@@ -109,6 +109,7 @@ def test_position_reduction_counts_of_each_position_axis_are_evaluated():
     feature = graph.dim("feature")
     x = graph.input("x", feature, encoding="dense")
     layout = ("batch", Count(Mono.of(tokens=1), ("input", "x", 1)), Count(Mono.of(width=1), ("input", "x", 2)), feature)
+    x.layout = ("batch", Mono.of(tokens=1), Mono.of(width=1), feature)       # executed with two position axes
     ys = [graph.norm(x, f"axis{axis}", gain=False, kind="l2", eps=0.0, over=_reduce(graph, layout, (axis,)))
           for axis in (1, 2)]
     engine = GraphModel(graph, None, {}, Shape({"feature": 5}, {}, {})).double()
@@ -165,6 +166,7 @@ def test_l2_executed_axes_follow_the_execution_layout():
     feature = graph.dim("feature")
     x = graph.input("x", feature, encoding="dense")
     layout = ("batch", graph.seq, Count(Mono(), 5), feature)
+    x.layout = ("batch", Mono(), feature, graph.seq)          # executed with the height axis stored last
     y = graph.norm(x, "height_l2", gain=False, kind="l2", eps=0.0, over=_reduce(graph, layout, (1,), executed=(3,)))
     assert y.producer.attrs["over"].size == Mono.of(height=1)
     assert y.producer.attrs["over"].axes == (3,)

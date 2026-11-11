@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 
-from .. import provenance, rulelang
+from .. import executed_axes, provenance, rulelang
 from ..capture import shifted
 from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
@@ -263,12 +263,13 @@ def _constant(op, like=None, ctx=None, whole=False):
             return value
         if "table_selection" in op.attrs:   # selected at the runtime extents and the current feature sizes
             return selected_table(value, op.attrs["table_selection"], runtime_leaf(ctx))
+        rank = like.dim()                   # the buffer's axes count in the recorded ``physical_rank``
         if "buffer_order" in op.attrs:      # a table broadcast from the trailing axes, in executor order
-            value = value.reshape((1,) * (op.attrs["physical_rank"] - value.ndim) + tuple(value.shape))
-            value = value.permute(op.attrs["buffer_order"])
+            order = executed_axes.permutation(op.attrs["buffer_order"], rank)
+            value = value.reshape((1,) * (rank - value.ndim) + tuple(value.shape)).permute(order)
         else:                               # a vector along one axis
-            shape = [1] * op.attrs["physical_rank"]
-            shape[op.attrs["buffer_axis"]] = value.numel()
+            shape = [1] * rank
+            shape[executed_axes.at_input(op, (op.attrs["buffer_axis"],), rank)[0]] = value.numel()
             value = value.reshape(shape)
         return -value if op.attrs.get("buffer_negate") else value
     raise NotImplementedError(f"offset {op.output.name}: a fixed table (a buffer) is not executed")

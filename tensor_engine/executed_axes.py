@@ -6,9 +6,12 @@ the executed tensor's rank (`at`, `select_index`); certification names them from
 The graph does not fix a tensor's executed rank: `GraphModel.forward` takes each graph input at whatever leading shape
 it is given (dense ``inputs`` unchecked; token encodings built on ``tokens``' shape, with or without a position axis),
 and a feature op executes its tensor's dims at the trailing axes, after ``dim() - len(dims)`` leading ones (`features`).
-So a negative axis names one executed axis at every rank, a nonnegative one another axis per rank. Where certification
-reads an axis on a tensor's recorded layout (`recorded_layout`, `on_layout`: axis links, layouts, copies), execution of
-a nonnegative one is refused at any other rank (`at_layout`), so that reading is exact for every execution that runs."""
+So a negative axis names one executed axis at every rank, a nonnegative one another axis per rank. An op's recorded axes
+count in one rank of its input (`recorded_rank`: the traced rank recorded with them, else its recorded layout's).
+Certification reads them on the recorded layout of that rank only (`on_input`, `on_layout`: axis links, layouts,
+copies); execution resolves every one through `at_input` (`at_rank`, `permutation`, `batch_axis`), which refuses a
+nonnegative one at any other rank, so that reading is exact for every execution that runs. `AXIS_ATTRS` lists every op
+attribute holding a recorded axis."""
 from __future__ import annotations
 
 from fractions import Fraction
@@ -33,17 +36,46 @@ def recorded_layout(t) -> tuple:
 
 
 def on_layout(axes, layout) -> tuple[int, ...]:
-    """The axes of the recorded ``layout`` that ``axes`` name: exact at every execution (`at_layout`)."""
+    """The axes of the recorded ``layout`` that ``axes`` name: exact at every execution (`at_rank`)."""
     return at(axes, len(layout))
 
 
-def at_layout(axes, layout, rank: int) -> tuple[int, ...]:
-    """`at` for axes certification reads on the recorded ``layout`` (`on_layout`): a nonnegative one names an axis of
-    that layout only, so it is refused at another executed rank."""
-    if rank != len(layout) and any(a >= 0 for a in _ints(axes)):
-        raise ValueError(f"axes {tuple(axes)} count from the start of the recorded rank-{len(layout)} layout {layout}: "
-                         f"another axis of the executed rank-{rank} tensor, refused")
+def at_rank(axes, recorded: int, rank: int) -> tuple[int, ...]:
+    """`at` for axes recorded on a rank-``recorded`` tensor: a nonnegative one names an axis of that rank only, so it is
+    refused at another executed rank."""
+    if rank != recorded and any(a >= 0 for a in _ints(axes)):
+        raise ValueError(f"axes {tuple(axes)} count from the start of the recorded rank-{recorded} layout: another "
+                         f"axis of the executed rank-{rank} tensor, refused")
     return at(axes, rank)
+
+
+def recorded_rank(op) -> int:
+    """The executed rank of the op's input its recorded axes count in: the traced rank recorded with them
+    (``physical_rank``), else that of the input's recorded layout (`recorded_layout`)."""
+    return op.attrs.get("physical_rank", len(recorded_layout(op.inputs[0])))
+
+
+def on_input(op, axes) -> tuple[int, ...] | None:
+    """`on_layout` on the recorded layout of the op's input, what certification reads; None where the op's axes count
+    in another rank (`recorded_rank`: a traced rank the layout does not have)."""
+    layout = recorded_layout(op.inputs[0])
+    return on_layout(axes, layout) if recorded_rank(op) == len(layout) else None
+
+
+def at_input(op, axes, rank: int) -> tuple[int, ...]:
+    """`at_rank` of axes the op records on its input (`recorded_rank`), executed at ``rank``: what execution reads."""
+    return at_rank(axes, recorded_rank(op), rank)
+
+
+def batch_axis(op, axis: int, rank: int) -> int:
+    """The executed batch axis ``axis`` the op records on its input: 0, the leading axis, at every rank (the executor's
+    tensors lead with their batch); another only at the recorded rank (`at_input`)."""
+    return 0 if axis == 0 else at_input(op, (axis,), rank)[0]
+
+
+def permutation(order, rank: int) -> tuple[int, ...]:
+    """A recorded permutation of every axis of a rank-len(``order``) tensor, executed at ``rank``: that rank only."""
+    return at_rank(order, len(order), rank)
 
 
 def from_end(axes) -> frozenset[int] | None:
@@ -97,3 +129,22 @@ def _ints(axes) -> tuple[int, ...]:
     if any(type(a) is not int for a in axes):
         raise ValueError(f"axes {tuple(axes)} are not all ints")
     return tuple(axes)
+
+
+# every op attribute holding a recorded executed axis (or axes, a permutation, an (axis, index) pair, a `Reduction`),
+# by op kind: each is read through this module (tests/test_executed_axes.py executes each at another rank)
+AXIS_ATTRS = {
+    "bias": ("channel_axis",),
+    "concat": ("physical_axis",),
+    "feature_reduce": ("reduce_axes",),
+    "feature_softmax": ("axis",),
+    "gain": ("channel_axis",),
+    "mix": ("values_order",),
+    "norm": ("over", "channel_axis"),
+    "offset": ("buffer_axis", "buffer_order"),
+    "position_reduce": ("reduce_axes",),
+    "reshape": ("order", "physical_index", "position_index", "source_batch_axis"),
+    "rope": ("position_axis",),
+    "scale": ("buffer_axis", "buffer_order"),
+    "scan": ("axis",),
+}
