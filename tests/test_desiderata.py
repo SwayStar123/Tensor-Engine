@@ -317,17 +317,44 @@ def _one_entry(normalise) -> Graph:
     return g
 
 
+def _head_gain_into_head_norm() -> Graph:
+    """Frozen per-head features times a trained per-head gain ("a", a temperature broadcast over the head dim), into a
+    gain-free norm over the head dim (it absorbs a factor per position and head); the gain also feeds the logits."""
+    g = Graph()
+    d_in, d_out, heads, n = g.dim("in"), g.dim("out"), g.dim("heads", base_size=4), g.dim("hidden", width=1)
+    x1, x2 = g.input("x1", d_in, encoding="dense"), g.input("x2", d_in, encoding="dense")
+    z = g.norm(g.gain(g.linear(x1, (heads, n), "W_q"), "a", (heads,)), "z", gain=False, over=(n,))
+    side = g.gain(g.linear(x2, (heads, n), "W_q2"), "a_side", (heads,), param_name="a")
+    g.loss(g.add(g.linear(z, d_out, "W_out"), g.linear(side, d_out, "W_s"), "logits"))
+    g.freeze("W_q", "W_q2")
+    return g
+
+
+def _bias_into_group_softmax() -> Graph:
+    """Frozen features plus a trained bias ("a"), into a softmax over groups of positions (it ignores a shift the same
+    at every position); the bias also feeds the logits, so it trains."""
+    g = Graph()
+    d_in, d_out, n = g.dim("in"), g.dim("out"), g.dim("hidden", width=1)
+    x1, x2 = g.input("x1", d_in, encoding="dense"), g.input("x2", d_in, encoding="dense")
+    z = g.group_softmax(g.bias(g.linear(x1, n, "W_in"), "a"), 1, (0, 0, 1, 1), "z")
+    side = g.bias(g.linear(x2, n, "W_s0"), "a_side", param_name="a")
+    g.loss(g.add(g.linear(z, d_out, "W_out"), g.linear(side, d_out, "W_s"), "logits"))
+    g.freeze("W_in", "W_s0")
+    return g
+
+
 ABSORBED = {"rescale": _scale_into_norm, "feature_shift": _feature_shift_into_layer_norm,
             "gate": lambda: _gate_into_norm(False), "softmax_shift": _shift_into_feature_softmax,
             "one_entry_softmax": lambda: _one_entry(lambda g, a, one: g.feature_softmax(a, one, "z")),
-            "one_entry_layer_norm": lambda: _one_entry(lambda g, a, one: g.norm(a, "z", gain=False, kind="layer"))}
+            "one_entry_layer_norm": lambda: _one_entry(lambda g, a, one: g.norm(a, "z", gain=False, kind="layer")),
+            "head_gain": _head_gain_into_head_norm, "group_bias": _bias_into_group_softmax}
 
 
 def _moves(build, optimizer) -> dict[str, list[float]]:
     """The relative change of "a" (the trained input) and "z" through one GraphModel step at width ratios 1 and 4."""
     from tensor_engine.validate import measure
     ratios = (1, 4)
-    base = {"in": 32, "hidden": 32, "out": 16, "one": 1, "experts": 8}
+    base = {"in": 32, "hidden": 32, "out": 16, "one": 1, "experts": 8, "heads": 4}
     _, _, data, _ = measure(build(), optimizer, "width", ratios, base, {}, batch=2, seq=4, seeds=2, base_lr=1e-2)
     # z is normalised (unit scale; a centred one entry is 0): its change relative to at least 1
     return {name: [float(np.mean(data[r]["delta", name]) / max(np.mean(data[r]["forward", name]), floor))
@@ -391,7 +418,24 @@ def _gated_query_into_qk_norm() -> Graph:
     return g
 
 
-@pytest.mark.parametrize("build", [_rescaled_query_into_qk_norm, _gated_query_into_qk_norm], ids=["gain", "gate"])
+def _head_gain_query_into_qk_norm() -> Graph:
+    """`_rescaled_query_into_qk_norm` with a per-head gain (a temperature broadcast over the head dim)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    a = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    q = g.norm(g.gain(g.linear(a, (heads, head_dim), "W_q"), "aq", (heads,)), "q", gain=False, over=(head_dim,))
+    k = g.linear(a, (heads, head_dim), "W_k")
+    g.freeze("embed", "W_q", "W_k")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.reshape(g.attend(g.softmax(scores, "probs"), k, "attn"), (d,), "merge")
+    side = g.gain(g.linear(a, (heads, head_dim), "W_side"), "aq_side", (heads,), param_name="aq")
+    g.loss(g.add(g.linear(o, vocab, "unembed"), g.linear(g.reshape(side, (d,), "side_r"), vocab, "W_s"), "logits"))
+    return g
+
+
+@pytest.mark.parametrize("build", [_rescaled_query_into_qk_norm, _gated_query_into_qk_norm,
+                                   _head_gain_query_into_qk_norm], ids=["gain", "gate", "head_gain"])
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
 def test_a_rescale_a_qk_norm_absorbs_is_not_derived_nondegenerate(build, optimizer):
     """The queries' only change is a rescaling their norm ignores: GraphModel measures the scores moving at float32
