@@ -5,8 +5,8 @@ The sources are `provenance`'s (graph inputs and random matrices, named by their
 by its primitive's rule (`Primitive.lineage`). This module is the coordinate algebra.
 
 A tensor reads a source through pieces of its feature coordinates, read in a `Frame` of the source's entries: an own
-piece maps each entry of a box to one source entry, axis by axis (a regrouping, a slice, a concatenation); a spread
-piece lets every entry of its box read any entry of a box of the source (a contraction, a broadcast). Positions are not
+piece maps each entry of a box to one source entry, axis by axis (a regrouping, a slice, a broadcast); a spread
+piece lets every entry of its box read any entry of a box of the source (a contraction). Positions are not
 tracked: entries of one source at different positions are never taken as independent.
 """
 from __future__ import annotations
@@ -34,6 +34,7 @@ class Piece:
     via: frozenset | None   # a matrix use's input parity (`provenance.distinct_uses`); None: its uses are one source
     coupled: str | None = None  # its entries passed a statistic of a fixed-size group (a norm over a head, `normed`):
                                 # "scaled" by it, or "centred" (its mean subtracted: correlated at second order)
+    axes: tuple[int, ...] | None = None  # own: tensor axis for each frame axis; None is the identity map
 
 
 def whole(dims) -> tuple:
@@ -56,7 +57,7 @@ def merged(lineages) -> dict:
 def spread(lineage: dict, dims) -> dict:
     """Every entry of a tensor of ``dims`` reads all that the entries of ``lineage``'s tensor read."""
     return {name: frozenset(replace(p, region=whole(dims), own=False, coupled=p.coupled if p.coupled == "centred"
-                                    else None) for p in pieces) for name, pieces in lineage.items()}
+                                    else None, axes=None) for p in pieces) for name, pieces in lineage.items()}
 
 
 def normed(lineage: dict, dims) -> dict:
@@ -92,17 +93,36 @@ def onto(lineage: dict, dims, out_dims) -> dict:
     return lineage if tuple(dims) == tuple(out_dims) else spread(lineage, out_dims)
 
 
+def _axes(p: Piece) -> tuple[int, ...]:
+    return tuple(range(len(p.image))) if p.axes is None else p.axes
+
+
+def broadcasted(lineage: dict, dims, out_dims) -> dict:
+    """Copy a suffix-shaped tensor over new leading axes, keeping each retained source coordinate."""
+    offset = len(out_dims) - len(dims)
+    if offset < 0 or tuple(out_dims[offset:]) != tuple(dims):
+        raise ValueError(f"lineage broadcast requires a suffix: {dims} -> {out_dims}")
+    if offset == 0:
+        return lineage
+
+    def lift(p):
+        return replace(p, region=(WHOLE,) * offset + p.region,
+                       axes=tuple(a + offset for a in _axes(p)) if p.own else None)
+    return {name: frozenset(map(lift, pieces)) for name, pieces in lineage.items()}
+
+
 def regrouped(lineage: dict, before, after) -> dict:
     """The feature dims ``before`` regrouped row-major into ``after``. An own piece covering the tensor and reading a
     contiguous block of its frame (partial on the leading axis only, the others laid out as ``before``) reads each
     entry at its own flat offset, so it is read alike in that block laid out as ``after``; any other piece is spread."""
     def regroup(p):
         (i0, i1), (b0, b1) = p.image[0] if p.image else WHOLE, p.frame.block
-        if (p.own and p.region == whole(before) and p.image[1:] == whole(before[1:])
+        if (p.own and _axes(p) == tuple(range(len(before)))
+                and p.region == whole(before) and p.image[1:] == whole(before[1:])
                 and p.frame.dims[1:] == tuple(before[1:])):
             block = (b0 + i0 * (b1 - b0), b0 + i1 * (b1 - b0))
-            return replace(p, frame=Frame(tuple(after), block), region=whole(after), image=whole(after))
-        return replace(p, region=whole(after), own=False)
+            return replace(p, frame=Frame(tuple(after), block), region=whole(after), image=whole(after), axes=None)
+        return replace(p, region=whole(after), own=False, axes=None)
     return {name: frozenset(map(regroup, pieces)) for name, pieces in lineage.items()}
 
 
@@ -123,10 +143,11 @@ def _cut(p: Piece, kept: dict) -> Piece | None:
         lo, hi = max(r0, k0), min(r1, k1)
         if lo >= hi:
             return None
-        if p.own:
-            i0, i1 = image[axis]
+        if p.own and axis in _axes(p):
+            source_axis = _axes(p).index(axis)
+            i0, i1 = image[source_axis]
             slope = (i1 - i0) / (r1 - r0)
-            image[axis] = (i0 + (lo - r0) * slope, i0 + (hi - r0) * slope)
+            image[source_axis] = (i0 + (lo - r0) * slope, i0 + (hi - r0) * slope)
         region[axis] = ((lo - k0) / (k1 - k0), (hi - k0) / (k1 - k0))
     return replace(p, region=tuple(region), image=tuple(image))
 
@@ -154,14 +175,14 @@ def meet(p: Piece, q: Piece) -> bool:
         return all(max(a0, b0) < min(a1, b1) for (a0, a1), (b0, b1) in zip(p.image, q.image))
     if not p.own:
         p, q = q, p
-    return all(_axis_meets(p, q, axis, lo, hi) for axis, (lo, hi) in enumerate(common))
+    return all(_axis_meets(p, q, axis, common) for axis in range(len(p.image)))
 
 
 def repeated_along(lineage: dict, axis: int, extent: int | None) -> list[str]:
     """The sources a tensor reads one entry of at two coordinates that differ along feature ``axis`` (of ``extent``
     entries; None: unknown), correlating them: a spread piece (but one read through a norm, `normed`) or a centred one
-    spanning more than one of them, or two pieces whose regions meet off the axis reading overlapping entries (an own
-    piece alone reads distinct entries along it)."""
+    spanning more than one of them, an own piece broadcast along it, or two pieces whose regions meet off the axis
+    reading overlapping entries."""
     def spans(p):
         r0, r1 = p.region[axis]
         return extent is None or (r1 - r0) * extent > 1
@@ -173,19 +194,29 @@ def repeated_along(lineage: dict, axis: int, extent: int | None) -> list[str]:
         return off_axis and max(a0, b0) < min(a1, b1) and (
             p.frame != q.frame or all(max(c0, d0) < min(c1, d1) for (c0, c1), (d0, d1) in zip(p.image, q.image)))
     return sorted(name for name, pieces in lineage.items()
-                  if any((not p.own and p.coupled != "scaled" or p.coupled == "centred") and spans(p) for p in pieces)
+                  if any((not p.own and p.coupled != "scaled" or p.own and axis not in _axes(p)
+                          or p.coupled == "centred") and spans(p) for p in pieces)
                   or any(overlap(p, q) for p, q in combinations(pieces, 2)))
 
 
-def _axis_meets(p: Piece, q: Piece, axis: int, lo, hi) -> bool:
-    """Along one axis, on [lo, hi) of the region: own ``p`` reads an entry ``q`` reads (q own: the same entry; own
-    pieces of one frame on one tensor axis have one slope, the ratio of the axis's extent to the frame axis's)."""
+def _axis_meets(p: Piece, q: Piece, axis: int, common: list) -> bool:
+    """Whether the pieces can read a common entry along one source axis within their common tensor region."""
     def line(piece):
-        (r0, r1), (i0, i1) = piece.region[axis], piece.image[axis]
+        tensor_axis = _axes(piece)[axis]
+        (r0, r1), (i0, i1) = piece.region[tensor_axis], piece.image[axis]
         slope = (i1 - i0) / (r1 - r0)
-        return slope, i0 - r0 * slope
-    slope, offset = line(p)
+        return tensor_axis, slope, i0 - r0 * slope
+
+    pa, slope, offset = line(p)
+    lo, hi = common[pa]
+    image = (lo * slope + offset, hi * slope + offset)
     if not q.own:
         j0, j1 = q.image[axis]
-        return max(lo, (j0 - offset) / slope) < min(hi, (j1 - offset) / slope)
-    return line(q) == (slope, offset)
+        return max(image[0], j0) < min(image[1], j1)
+    qa, q_slope, q_offset = line(q)
+    if pa != qa:
+        qlo, qhi = common[qa]
+        return max(image[0], qlo * q_slope + q_offset) < min(image[1], qhi * q_slope + q_offset)
+    if slope == q_slope:
+        return offset == q_offset
+    return lo <= (q_offset - offset) / (slope - q_slope) < hi

@@ -19,7 +19,7 @@ from tensor_engine.solve import (BROADCAST_MEAN_PREFIX, UPPER_BOUND_MEAN, _witho
                                  unstepped_graph)
 from tensor_engine.onset import (TRAINED_ALIGNMENT, TRANSIENT_PROPAGATION, invariances, linearized_log_growth_factor,
                                  linearized_logarithmic_onset, onset, orders)
-from tensor_engine import provenance
+from tensor_engine import lineage, provenance
 from tensor_engine.provenance import (OWN, Parity, change_coherence, coherence_disagreements, first_steps,
                                       init_coherence, init_provenance, broadcast_parameter_means, odd_product,
                                       par_merge, par_mul, source_mask, update_structures)
@@ -1307,23 +1307,61 @@ def _scalar_gain_survivor(case: str) -> Graph:
     return g
 
 
+def _normgroup_confidence(eps, gain_floor, widths, draws):
+    """Failure bound for all draws/widths at the unchanged (15/32 - sqrt(TAIL/(2n)))^2 threshold.
+
+    Given K>0 positive coordinates, q0 = sum(relu(z))/(2|relu(z)|) has mean K Gamma(K/2) /
+    (2 sqrt(pi) Gamma((K+1)/2)); mixing K ~ Binomial(4, 1/2) gives 5/16 + 11/(12 pi).
+    Set q0=0 when K=0.
+    For R=1/4, P(0<|relu(z)|<R) <= ((1+sqrt(2/pi) R)^4-1)/16 (box bound, by K).
+    On |relu(z)|>=R and |a|>=gain_floor, q >= q0 (1+4 eps/(gain_floor R)^2)^-1/2.
+    Hoeffding applies conditionally on a to independent rows,
+    with this lower mean and q in [0,1]. Union-bound its tail and P(|a|<gain_floor) over every comparison.
+    """
+    radius = 1 / 4
+    small_radius = ((1 + math.sqrt(2 / math.pi) * radius) ** 4 - 1) / 16
+    mean_lower = (5 / 16 + 11 / (12 * math.pi) - small_radius) / math.sqrt(
+        1 + 4 * eps / (gain_floor * radius) ** 2)
+    if mean_lower < 15 / 32:
+        raise ValueError("epsilon attenuation does not establish the normgroup threshold")
+    small_gain = math.erf(gain_floor / math.sqrt(2))
+    return draws * sum(small_gain + math.exp(-2 * width * (
+        mean_lower - 15 / 32 + math.sqrt(TAIL / (2 * width))) ** 2) for width in widths)
+
+
+def test_normgroup_confidence_accounts_for_small_gaussian_gains():
+    """Positive epsilon prevents cancelling a tiny scalar gain, even on a constant unit row."""
+    eps, gain_floor, widths, draws = 1e-12, 2e-5, (64, 256, 1024), 1024
+    failure = _normgroup_confidence(eps, gain_floor, widths, draws)
+    assert 0 < draws * len(widths) * math.erf(gain_floor / math.sqrt(2)) < failure < 0.05
+    h, a = torch.ones(1, 1024, 4, dtype=torch.float64), torch.tensor(1e-7, dtype=torch.float64)
+    s = torch_ops.norm(torch_ops.gain(h, a), (-1,), eps=eps).mean(1)
+    assert s.pow(2).mean().item() < (15 / 32 - math.sqrt(TAIL / (2 * 1024))) ** 2
+    with pytest.raises(ValueError, match="epsilon attenuation"):
+        _normgroup_confidence(eps, a.item(), widths, draws)
+
+
 @pytest.mark.parametrize("case", ["normgroup", "twouse", "lingain"])
 def test_a_scalar_drawn_gain_leaves_a_coherent_mean_coherent(case):
     """The rule reads each mean coherent (an LLN limit), not a CLT fluctuation odd under a. Executed (shipped ops, unit
     draws, x = 1 (the data fixed), so W x ~ N(0, I_n)): twouse s = a mean_i z_i, z = y^2; lingain z = y relu(y) =
     relu(y)^2; E[s^2] = E[T^2] / n^2, E[s^4] = 3 E[T^4] / n^4 (`_sum_moments`; y^2's moments 1, 3, 15, 105, relu(y)^2's
-    half of them): the Chebyshev band holds at n = 64 / 256 / 1024 around a Theta(1) mean. normgroup: |mean_k s_k| =
-    mean_i q_i, q_i = mean_k r_ik / rms_k(r_i) in [0, 1] and >= 1/2 unless the row is 0 (prob 1/16), so per draw
-    mean_k s_k^2 >= (15/32 - (TAIL / (2 n))^1/2)^2 but with probability e^-TAIL (Hoeffding)."""
+    half of them): the Chebyshev band holds at n = 64 / 256 / 1024 around a Theta(1) mean. normgroup: Jensen gives
+    mean_k s_k^2 >= (mean_i q_i)^2, q_i = mean_k r_ik / sqrt(mean_k r_ik^2 + eps/a^2).
+    `_normgroup_confidence` includes attenuation, small Gaussian gains and all 3072 comparisons: failure < 0.05
+    (a conservative bound about 0.0491), at the original threshold; it is not an e^-TAIL family bound."""
     (record,) = [c for c in init_provenance(_scalar_gain_survivor(case)).contractions if c.op == "s"]
     assert record.coherent, record
     generator, draws, chunk = torch.Generator().manual_seed(13), 16384, 1024
-    for n in (64, 256, 1024):
+    widths, eps = (64, 256, 1024), 1e-12
+    if case == "normgroup":
+        failure = _normgroup_confidence(eps, 2e-5, widths, chunk)
+    for n in widths:
         if case == "normgroup":
             a = torch.randn(chunk, 1, 1, generator=generator, dtype=torch.float64)
             h = torch_ops.act(torch.randn(chunk, n, 4, generator=generator, dtype=torch.float64), "relu")
-            s = torch_ops.norm(torch_ops.gain(h, a), (-1,)).mean(1)
-            assert s.pow(2).mean(-1).min().item() >= (15 / 32 - math.sqrt(TAIL / (2 * n))) ** 2, n
+            s = torch_ops.norm(torch_ops.gain(h, a), (-1,), eps=eps).mean(1)
+            assert s.pow(2).mean(-1).min().item() >= (15 / 32 - math.sqrt(TAIL / (2 * n))) ** 2, (n, failure)
             continue
         f, total = (1, 0.0) if case == "twouse" else (4, 0.0)
         for _ in range(draws // chunk):
@@ -1360,4 +1398,32 @@ def test_a_drawn_bias_broadcast_along_the_sum_is_a_shared_term(broadcast):
         squares = torch_ops.bias(h, b).sum(1).pow(2).flatten()
         second = width + width ** 2 if broadcast else 2 * width
         half = math.sqrt(2 * second ** 2 / (squares.numel() * CHEBYSHEV))
+        assert abs(squares.mean().item() - second) <= half, (width, squares.mean().item(), second, half)
+
+
+@pytest.mark.parametrize("sliced", [False, True])
+def test_a_drawn_bias_keeps_independent_coordinates_when_broadcast_off_the_sum(sliced):
+    """s_k = sum_i(W_ki + b_i) has E[s_k^2]=2n, although b is shared over k. The square mean over k has
+    variance 2 n^2 (1+3/k): shared b correlates different k's squares, so only draws count as independent."""
+    g = Graph()
+    one, k, n = g.dim("one", base_size=1), g.dim("k", base_size=4), g.dim("n", base_size=4, width=1)
+    options = {"param_dims": (g.dim("stored", base_size=8, width=1),),
+               "param_slice": (Fraction(0), Fraction(1, 2))} if sliced else {}
+    y = g.bias(g.linear(g.input("x", one), (k, n), "W"), "b", dims=(n,), zero_init=False, **options)
+    g.loss(g.feature_reduce(y, (n,), (k,), "s", "sum", (3,), False))
+    init = init_provenance(g)
+    (record,) = [c for c in init.contractions if c.op == "s"]
+    assert not record.coherent, record
+    assert lineage.repeated_along(init.lineage[y.name], 0, k.base_size) == ["b"]
+    assert lineage.repeated_along(init.lineage[y.name], 1, n.base_size) == []
+    d = derive_for(g, SGD)
+    assert d.params["b"].sigma == d.params["W"].sigma
+    assert d.forward["s"].get("width") - d.params["W"].sigma.get("width") == Fraction(1, 2)
+    draws, columns, generator = 4096, 4, torch.Generator().manual_seed(17)
+    for width in (64, 256, 1024):
+        h = torch.randn(draws, columns, width, generator=generator, dtype=torch.float64)
+        b = torch.randn(draws, 1, width, generator=generator, dtype=torch.float64)
+        squares = torch_ops.bias(h, b).sum(-1).pow(2).mean(-1)
+        second = 2 * width
+        half = math.sqrt(2 * width ** 2 * (1 + 3 / columns) / (draws * CHEBYSHEV))
         assert abs(squares.mean().item() - second) <= half, (width, squares.mean().item(), second, half)

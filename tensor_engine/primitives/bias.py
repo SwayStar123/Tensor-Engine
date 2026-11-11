@@ -157,12 +157,16 @@ class Bias(Primitive):
         return provenance.par_generic(xs[0]) if _shifts(op, sweep) else xs[0]
 
     def lineage(self, op, ins, sweep):
-        # a drawn b's entries, spread where it is broadcast: x + b over a dim b is constant along sums n b (coherent)
+        # a drawn b keeps its coordinates on parameter axes and repeats only along its broadcast axes
         read = super().lineage(op, ins, sweep)
         p = op.param
         if p.name in sweep.out.zero or _shifts(op, sweep):
             return read
-        return lineage.merged([read, lineage.onto(lineage.source(p.name, p.shape), p.shape, op.output.dims)])
+        bias = lineage.source(p.name, p.shape)
+        if op.attrs.get("param_slice") is not None:
+            bias = lineage.sliced(bias, {0: op.attrs["param_slice"]})
+        dims = op.attrs.get("bias_dims", p.shape)
+        return lineage.merged([read, lineage.broadcasted(bias, dims, op.output.dims)])
 
     def law(self, op, ins, sweep):
         return None if _shifts(op, sweep) else ins[0]      # plus zero or an independent Gaussian vector
