@@ -95,7 +95,7 @@ def layer_norm_backward_identity : Prop :=
           ≤ Ops.meanSquare n (Ops.layernormVjp eps u x))
 
 /-- Exponent reading of `layer_norm_backward_identity` (coefficients generated from the engine).
-    Conditional: the normalising second moment dominates the recorded epsilon; otherwise epsilon attenuates the output. Exactly zero inputs are handled structurally (`Primitive.eps_dominated`). -/
+    Conditional: at init, on the rows sampled at the base build, each row's normalising second moment (what the op adds its epsilon to) is at least epsilon; otherwise epsilon attenuates the output. Exactly zero rows are handled structurally. -/
 def layer_norm_backward_scaling : Prop :=
   ∀ (N β γ ξ : ℝ), 0 < N →
     (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ ξ) ^ 2
