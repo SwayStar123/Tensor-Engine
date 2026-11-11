@@ -51,6 +51,23 @@ def test_tied_embedding_has_its_stored_geometry():
     assert (geo.fan_in, geo.fan_out, geo.input_norm) == (ONE, n, "ℓ1")
 
 
+@pytest.mark.parametrize("detach_lookup", [False, True], ids=["detached-readout", "detached-lookup"])
+def test_detached_applications_do_not_enlarge_gradient_support(detach_lookup):
+    graph = M.lookup_mlp(vocab_grows=True, tied=True)
+    lookup, readout = graph.ops[0], graph.loss_inputs[0].producer
+    norm = param_geometry(graph)["embed"].norm
+    detached, active = (lookup, readout) if detach_lookup else (readout, lookup)
+    detached.attrs["parameter_detached"] = True
+    graph.base_uses[active.output.name], graph.base_uses[detached.output.name] = 1, 4096
+    geometry = param_geometry(graph)["embed"]
+    assert geometry.norm == norm                  # both forward applications still constrain its norm
+    assert geometry.base_uses == 1
+    assert geometry.uses == active.attrs["uses"]
+    assert geometry.gradient_support == ("full" if detach_lookup else "columns")
+    assert geometry.lookup_only is not detach_lookup
+    assert geometry.read_fan_in == (geometry.fan_in if detach_lookup else ONE)
+
+
 def test_adapters_and_routers_by_their_fans():
     """LoRA's A (d -> r) has a fixed fan-out, B (r -> d) a fixed fan-in; a router (d -> experts) a fixed fan-out:
     their geometry is that of a head / a stem, and an assignment treats them so."""

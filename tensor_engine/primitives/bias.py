@@ -25,6 +25,11 @@ class Bias(Primitive):
     equivariant = True
     affine = True
 
+    def gradient_support(self, op):
+        # An unsliced bias receives the backward signal at every stored coordinate.
+        declared = {"uses", "param_slice", "parameter_detached"}
+        return "full" if set(op.attrs) <= declared and op.attrs.get("param_slice") is None else None
+
     def axis_links(self, op):
         links = same_axes(op, [0])
         if op.attrs.get("param_slice") is not None:     # a slice of a larger stored bias: its axis is another space

@@ -227,9 +227,14 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
         for regime, grad in grads.items():
             stored_grad = _times(grad, alpha)
             # A constant support exponent does not establish dense support either (e.g. a fixed vocabulary).
-            input_law = _support_law(name) if r.geometry.lookup_only else None
+            input_law = (_support_law(name) if r.geometry.lookup_only else
+                         None if r.geometry.gradient_support == "full" else
+                         Undetermined(f"{name}: no single primitive-declared full gradient support; its "
+                                      "whole-tensor entry law is not derived"))
+            support = (input_law if r.geometry.gradient_support is None and not r.geometry.lookup_only else
+                       r.geometry.read_fan_in - r.geometry.fan_in)
             out.append(_stored(name, Kind.GRADIENT, regime, stored_grad, batch, axes, moments,
-                               support=r.geometry.read_fan_in - r.geometry.fan_in, law=input_law))
+                               support=support, law=input_law))
             if isinstance(statistics, str):
                 v = Undetermined(f"{name}: {statistics}; its scale and entry law are not derived")
                 out.append(_stored(name, Kind.SECOND_MOMENT, regime, v, batch, axes, moments, power=2,

@@ -166,6 +166,15 @@ class Linear(Primitive):
     output_factor = True
     applies_matrix = True
 
+    def gradient_support(self, op):
+        # Only the ordinary, ungrouped matrix application: no kernel, routing or parameter view.
+        declared = {"transpose", "factor", "free_axes", "positions", "uses", "parameter_detached"}
+        if len(op.inputs) != 1 or op.param.group_dims or not set(op.attrs) <= declared:
+            return None
+        if is_lookup_input(op.inputs[0]):
+            return "columns" if not self.param_transposed(op) else None
+        return "full"
+
     def axis_links(self, op):
         x, out = len(op.inputs[0].dims), len(op.output.dims)
         if "kernel" in op.attrs:                          # a conv: x's dims and a kernel window to the out side

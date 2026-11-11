@@ -224,14 +224,18 @@ def _slope(values, widths) -> float:
     return math.log(values[1] / values[0]) / math.log(widths[1] / widths[0])
 
 
-def test_an_undamped_statistic_on_a_sparse_lookup_holds_its_law_on_its_read_columns():
+@pytest.mark.parametrize("detached_readout", [False, True], ids=["lookup", "detached-readout"])
+def test_an_undamped_statistic_on_a_sparse_lookup_holds_its_law_on_its_read_columns(detached_readout):
     """With eps on sqrt(V) (power 1) nothing fills a lookup's unread columns: the gradient's and C's entries there are
     exact zeros, C's read entries each sum n squares. Executed on a gradient of the derived scale on 4 read columns:
     unit read magnitudes and beta2=1/2 make support, nonzero magnitudes and all-entry mean squares exact dyadic
     quantities. Their width ratios must equal the support, conditional-scale and combined declarations exactly."""
     transform = Elementwise(moment="factored")
     optimizer = Chain(transform)
-    d = derive_for(lookup_mlp(vocab_grows=True), optimizer)
+    graph = lookup_mlp(vocab_grows=True, tied=detached_readout)
+    if detached_readout:
+        graph.loss_inputs[0].producer.attrs["parameter_detached"] = True
+    d = derive_for(graph, optimizer)
     tensors = stored_tensors(d, optimizer)[0]
     rows = [by_key(tensors)[Kind.GRADIENT, "embed", TRAINED]] + [
         t for t in tensors if t.kind is Kind.SECOND_MOMENT and t.param == "embed" and t.regime is TRAINED]
@@ -260,12 +264,16 @@ def test_an_undamped_statistic_on_a_sparse_lookup_holds_its_law_on_its_read_colu
 
 
 @pytest.mark.parametrize("vocab_grows", [True, False], ids=["growing", "fixed"])
-def test_sparse_lookup_range_consumers_refuse_whole_tensor_rates(vocab_grows):
+@pytest.mark.parametrize("detached_readout", [False, True], ids=["lookup", "detached-readout"])
+def test_sparse_lookup_range_consumers_refuse_whole_tensor_rates(vocab_grows, detached_readout):
     """Four ids leave at least 1020/1024 columns below normal at every scale; a conditional 5% window cannot fit."""
     from tensor_engine.torch_model import GraphModel, Shape
 
     torch.manual_seed(0)
-    d = derive_for(lookup_mlp(vocab_grows=vocab_grows), ADAM)
+    graph = lookup_mlp(vocab_grows=vocab_grows, tied=detached_readout)
+    if detached_readout:
+        graph.loss_inputs[0].producer.attrs["parameter_detached"] = True
+    d = derive_for(graph, ADAM)
     model = GraphModel(d.graph, d, parameterize(d, ADAM),
                        Shape({"vocab": 1024, "hidden": 64, "out": 8}, {"width": 1.0}, {})).double()
     (logits,), _ = model(torch.tensor([[0], [1], [2], [3]]))
@@ -326,6 +334,31 @@ def test_loss_scale_refuses_an_unproved_entry_law():
     scale = loss_scale((row,), FP16, {row.key: 1.0}, {}, {"width": 64}, 1e-3, 0.05, TRAINED)
     assert scale.low is scale.high is None and scale.closes == (("width", None),)
     assert scale.why == law.reason
+
+
+@pytest.mark.parametrize("undeclared", [False, True], ids=["multiple-applications", "undeclared-primitive"])
+def test_gradient_support_discharge_requires_one_declared_application(monkeypatch, undeclared):
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import Primitive
+
+    graph = lookup_mlp(vocab_grows=True, tied=not undeclared)
+    if undeclared:
+        primitive = of(graph.ops[0])
+        monkeypatch.setattr(primitive, "gradient_support", lambda op: Primitive.gradient_support(primitive, op))
+    optimizer = Chain(Elementwise(moment="factored"))
+    d = derive_for(graph, optimizer)
+    assert d.params["embed"].geometry.gradient_support is None
+    rows = [t for t in stored_tensors(d, optimizer, training=TrainingScale.weak_force())[0]
+            if t.param == "embed" and t.kind in (Kind.GRADIENT, Kind.SECOND_MOMENT)]
+    assert rows and all(t.range_law is not None for t in rows)
+    assert all(isinstance(t.rms, Undetermined) or (t.open is not None and "batch" in t.open.axes) for t in rows)
+    statistics = optimizer.second_moment_statistics_for(d.params["embed"].param, d.params["embed"].geometry)
+    assert isinstance(statistics, str) and "gradient-support-statistic" in statistics
+    assert fixed_scale(rows, FP16, 0.5, 1e-3, 0.05) == {}
+    assert all(c.size is None for c in crossings(rows, FP16, {t.key: 1.0 for t in rows},
+                                               {"batch": 4}, 1e-3, 0.05))
+    scale = loss_scale(rows, FP16, {t.key: 1.0 for t in rows}, {}, {"batch": 4}, 1e-3, 0.05, TRAINED, "embed")
+    assert scale.low is scale.high is None and scale.why
 
 
 @pytest.mark.parametrize("gauge", [MultiplierFree(), UnitInit()], ids=lambda g: g.name)
@@ -396,40 +429,50 @@ def test_coupled_l2_statistics_are_refused_for_every_partition_and_consumer(mome
         assert e.statistic is None
 
 
-def _lookup_gradient(batch: int, seed: int) -> tuple[float, float, float]:
+def _lookup_gradient(batch: int, seed: int, detached_readout: bool = False) -> tuple[float, float, float]:
     """The executed mean-loss gradient of `lookup_mlp`'s embedding (vocab 1024) on ``batch`` distinct ids: its read
     column share, nonzero-entry RMS and first factored column-statistic RMS on its support, over 1 - beta2."""
     from tensor_engine.torch_model import GraphModel, Shape
-    d = derive_for(lookup_mlp(vocab_grows=True), SGD)
+    graph = lookup_mlp(vocab_grows=True, tied=detached_readout)
+    if detached_readout:
+        graph.loss_inputs[0].producer.attrs["parameter_detached"] = True
+    d = derive_for(graph, SGD)
     torch.manual_seed(seed)
     model = GraphModel(d.graph, d, parameterize(d, SGD), Shape({"vocab": 1024, "hidden": 64, "out": 8},
                                                                 {"width": 1.0}, {})).double()
     # Equal columns and targets fix the per-token derivative while distinct ids keep disjoint gradient support.
     with torch.no_grad():
         embedding = model.params["embed__0"]
-        embedding.copy_(embedding[:, :1].clone().expand_as(embedding))
-    gen = torch.Generator().manual_seed(seed)
-    (logits,), _ = model(torch.randperm(1024, generator=gen)[:batch].view(batch, 1))
+        # Other columns keep a tied readout nonconstant while selected tokens have identical derivatives.
+        embedding[:, :32].copy_(embedding[:, :1].clone().expand(-1, 32))
+    (logits,), _ = model(torch.arange(batch).view(batch, 1))
     torch.nn.functional.cross_entropy(logits.reshape(batch, -1), torch.zeros(batch, dtype=torch.long)).backward()
     g = model.params["embed__0"].grad
     state = {}
     Elementwise(moment="factored").execute(g, state, 1, (0.9, 0.95), 1e-8)
     c = state["c"] / 0.05
+    assert g.ne(0).any(0).sum().item() == batch
+    assert c.ne(0).sum().item() == batch
     return (g.ne(0).any(0).double().mean().item(), g[g.ne(0)].square().mean().sqrt().item(),
             c[c.ne(0)].square().mean().sqrt().item())
 
 
-def test_a_lookups_batch_law_on_its_read_columns_is_not_derived():
+@pytest.mark.parametrize("detached_readout", [False, True], ids=["lookup", "detached-readout"])
+def test_a_lookups_batch_law_on_its_read_columns_is_not_derived(detached_readout):
     """Executed: on B distinct ids the read share grows like B and a read entry falls like B^-1, not the minibatch
     mean's B^-1/2; the stored active column statistics fall like B^-2. The range rows of the gradient and of its
     statistics leave batch open, and the compounding conditions reading the gradient are undetermined."""
     batches = (4, 32)
-    measured = [[sum(x) / 3 for x in zip(*(_lookup_gradient(b, seed) for seed in range(3)))] for b in batches]
+    measured = [[sum(x) / 3 for x in zip(*(_lookup_gradient(b, seed, detached_readout) for seed in range(3)))]
+                for b in batches]
     share, read, column = (_slope([m[i] for m in measured], batches) for i in range(3))
     assert (share, read, column) == pytest.approx((1, -1, -2), abs=1e-10)
     training = TrainingScale.weak_force()
     for optimizer in (Chain(Elementwise(moment="factored")), ADAM):
-        d = derive_for(lookup_mlp(vocab_grows=True), optimizer)
+        graph = lookup_mlp(vocab_grows=True, tied=detached_readout)
+        if detached_readout:
+            graph.loss_inputs[0].producer.attrs["parameter_detached"] = True
+        d = derive_for(graph, optimizer)
         rows = [t for t in stored_tensors(d, optimizer, training=training)[0]
                 if t.param == "embed" and t.kind in (Kind.GRADIENT, Kind.SECOND_MOMENT)]
         assert rows and all(t.open is not None and "batch" in t.open.axes for t in rows), rows

@@ -380,21 +380,23 @@ def test_a_damped_statistic_has_no_undamped_flush_fraction():
         flushed_fraction(rms, gain, store.min_subnormal, statistic)
 
 
-def test_eps_inside_v_flushes_only_with_it():
+@pytest.mark.parametrize("level", [0.1, 0.5, 0.9])
+def test_eps_inside_v_flushes_only_with_it(level):
     """Adam with eps on g^2 (power 2) executes v <- b2 v + (1 - b2) g^2, then + (1 - b2) eps, each rounded: an entry
     stays zero only where both terms flush. At the derived onsets along width (gradient and eps at their derived
-    exponents, eps in g^2's units), executed in fp16: a fraction ``level`` of first v entries is zero just past the
-    flush onset, fewer just before it; a zero gradient's v flushes just past the eps onset and not before."""
+    exponents, eps in g^2's units), deterministic Gaussian quantiles check the advertised event fraction.
+    Gain 1/2 makes the flush gradient a power of two: casting g extends its zero band by exactly half an ulp."""
     transform = Elementwise(power=2)
     optimizer = Sphere(Chain(transform))
     d = derive_for(mlp(biases=False), optimizer)
     e, rule = exponents(d, optimizer)["W_h1"], parameterize(d, optimizer)["W_h1"]
-    store, decay, width, level = FORMAT_OF[torch.float16], 0.05, 64.0, 0.5
+    store, decay, width = FORMAT_OF[torch.float16], 0.5, 64.0
     flush = flush_gradient(decay, store.min_subnormal)
-    base = Base(update=1e-3, micro_batches=1, one_minus_beta2=decay, gradient_rms=flush / 2, eps=(2 * flush) ** 2)
+    base = Base(update=1e-3, micro_batches=1, one_minus_beta2=decay, gradient_rms=2 * flush, eps=(flush / 16) ** 2)
     found = onsets(e, base, {"width": width}, store, level)
     gradient = float((e.flush - rule.one_minus_beta2 / 2).get("width"))
-    sample = torch.randn(64, 64, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
+    count = 65536
+    sample = torch.from_numpy(stats.halfnorm.ppf((np.arange(count) + 0.5) / count))
 
     def zeros(size, g):
         ratio = size / width
@@ -402,8 +404,18 @@ def test_eps_inside_v_flushes_only_with_it():
                      decay)
         return (v == 0).double().mean().item()
     eps_at, flush_at = found["eps"]["width"], found["flush"]["width"]
-    assert zeros(flush_at * 1.2, sample) >= level > zeros(flush_at / 1.2, sample)
-    assert zeros(eps_at * 1.2, torch.zeros(1)) == 1 and zeros(eps_at / 1.2, torch.zeros(1)) == 0
+    observed = zeros(flush_at, sample)
+    quantile = stats.halfnorm.ppf(level)
+    cast_level = stats.halfnorm.cdf(quantile * (1 + float(store.unit_roundoff)))
+    # A midpoint quantile grid's CDF differs by at most one cell; the fp16 boundary is derived above.
+    assert abs(observed - cast_level) <= 1 / count
+    assert abs(observed - level) <= cast_level - level + 1 / count
+    eps_power = float(rule.eps.get("width"))
+    # Probe within four fp32 roundoffs of the predicted epsilon boundary, including the zero-gain tie.
+    delta = 4 * float(FP32.unit_roundoff)
+    assert zeros(eps_at, torch.zeros(1)) == 1
+    assert zeros(eps_at * (1 - delta) ** (1 / eps_power), torch.zeros(1)) == 1
+    assert zeros(eps_at * (1 + delta) ** (1 / eps_power), torch.zeros(1)) == 0
 
 
 def _fixed_input_mlp(features: int) -> Graph:

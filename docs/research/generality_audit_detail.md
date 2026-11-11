@@ -44,14 +44,16 @@ in `tests/test_generality_audit_<area>.py`.
 - **contract:** Transforms declare executed second moments, their sums/means, support, damping and correction;
   wrappers compose these independently of step sizing. Range retains conditional magnitude exponents, but refuses
   whole-tensor rates without a support law (`sparse-support-range`), including fixed vocabularies. Loss scaling
-  refuses the whole group if any member's entry law is unproved.
+  refuses the whole group if any member's entry law is unproved; lint reports the same refusal. Detached forward uses
+  do not enlarge gradient support. Dense range/batch laws and statistic scales require one primitive-declared
+  application: ordinary ungrouped linear maps and unsliced biases only; other cases remain undetermined.
 - **limitations:** Block and floored entry laws, lookup occupancy/batch laws, transformed-gradient and Gram moments
   remain undetermined. Coupled L2 requires the joint law of g + lambda W (`coupled-l2-statistic`). Compounding refuses
   block flush fractions (`intermediate-rounding`) and eps-inside-v fractions (`damped-statistic`).
 - **evidence:** Executed state declarations: `tests/test_generality_audit_calculus.py`; stored scales and range
   refusals: `tests/test_precision_range.py` (including `test_sparse_lookup_range_consumers_refuse_whole_tensor_rates`);
   damping and rounding: `tests/test_compounding_bias.py`.
-- **files**: `calculus.py`, `relative.py`, `precision/range.py`, `compounding.py`.
+- **files**: `calculus.py`, `param_geometry.py`, `precision/{range,lint}.py`, `compounding.py`, `sde.py`.
 ## O-1b
 - **fixed:** SDE reads `second_moment_sized`. A raw retraction takes the inner Q before retraction, so its second-
   moment clock and moving-beta step-bound assumption carry over. A normalised sphere fixes the step to lr times

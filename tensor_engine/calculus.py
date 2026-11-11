@@ -141,6 +141,9 @@ class Optimizer:
         if statistics and self.gradient_coupled_l2_for(param, geometry):
             return ("coupled-l2-statistic: moments read g + lambda W, whose joint entry scale, support and law "
                     "are not derived from the data gradient")
+        if statistics and not isinstance(statistics, str) and geometry.gradient_support not in ("full", "columns"):
+            return ("gradient-support-statistic: no single primitive-declared gradient application; "
+                    "the stored statistic's support and scale are not derived")
         return statistics
 
     def gradient_linear(self, param, geometry: ParamGeometry) -> bool:

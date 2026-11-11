@@ -10,12 +10,15 @@ A parameter used several ways (a tied embedding / head, stored (d, vocab)) has t
 input norm is that of its uses in the stored orientation (transposed uses read the other side). Frozen parameters
 have the same geometry as trained ones.
 
-A lookup reads ONE column per use (`claims.LINEAR_LOOKUP`), so a parameter all of whose uses are lookups in its stored
+A lookup reads ONE column per use (`claims.LINEAR_LOOKUP`), so a parameter all of whose gradient uses are lookups in its stored
 orientation has a step's gradient on the columns its uses select only: its fan-in as an operator is the rows a step
 reads, its distinct ids capped by its uses (`ParamGeometry.read_fan_in`; ONE while both are fixed), whether or not the
 one-hot dim grows. The optimizer calculus and the fan-in predicates read that; the stored shape is still `fan_in`.
 
-Each parameter's norm (`ParamNorm`, what `calculus.Dual` takes steepest-descent steps in) is read off the same uses:
+Detached applications contribute to the forward norm, but not gradient support, use counts or input-set bounds.
+Dense entry/batch laws and stored-statistic scales require one primitive-declared gradient application.
+
+Each parameter's norm (`ParamNorm`, what `calculus.Dual` takes steepest-descent steps in) is read off its forward uses:
 every primitive says how it applies each stored axis of its parameter (`Primitive.param_roles`). Uses that read it
 differently (a tied lookup and head) or read slices of it (a packed bias) give the max of their norms (`max_norm`).
 torch-free.
@@ -280,7 +283,9 @@ def _block_norm(param: Param, roles: tuple[str, ...], input_norm: str, names: st
 class ParamGeometry:
     """``fan_in`` / ``fan_out``: the fans' sizes as exponents over the scaling axes (fan-in ONE for a vector);
     ``input_norm``: "ℓ1" (some use reads one-hot / position-index data) or "RMS"; ``vector``: no fan-in;
-    ``lookup_only``: every use is a column lookup in the stored orientation; ``uses``: the hard number of per-step
+    ``lookup_only``: every gradient-contributing use is a column lookup in the stored orientation;
+    ``gradient_support``: full or columns only for a single declared gradient application (None: unproved);
+    ``uses``: the hard number of per-step
     outer-product terms (batch x sequence positions, summed over the parameter's uses) in its gradient, as an
     exponent over the scaling axes. A sum of K outer products has rank at most K without any independence
     assumption: the use count of the rank reading (`calculus.read_rank`). ``input_sets``: each use's (bound, base) on
@@ -302,6 +307,7 @@ class ParamGeometry:
     base_uses: int | None = None
     routed: tuple[Share | None, ...] = ()
     input_drifts: bool = False
+    gradient_support: str | None = None
 
     @property
     def read_fan_in(self) -> Mono:
@@ -415,11 +421,16 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     drifts: dict[str, bool] = {}          # per parameter: whether a bounded use's inputs move with training
     applied: dict[str, list] = {}         # per parameter: (op using it, whether it reads a one-hot input)
     routed: dict[str, list] = {}          # per parameter: each use's routed share (None: not routed)
+    supports: dict[str, list] = {}        # only gradient-contributing applications' primitive declarations
     for op in graph.ops:
         if op.param is None:
             continue
         lookup = any(is_lookup_input(t) for t in op.inputs)
         applied.setdefault(op.param.name, []).append((op, lookup))
+        if op.attrs.get("parameter_detached"):
+            continue
+        support = of(op).gradient_support(op)
+        supports.setdefault(op.param.name, []).append(support)
         count = op.attrs.get("uses", ONE)
         if not ONE.le(count):
             raise ValueError(
@@ -443,11 +454,14 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
         except ValueError as error:
             raise ValueError(f"parameter {name!r}: {error}") from None
         bounds = inputs.get(name, [None])
-        out[name] = ParamGeometry(p.fan_in, p.fan_out, "ℓ1" if any(uses.get(name, ())) else "RMS", not p.is_matrix,
+        lookup_input = any(of(op).applies_matrix and not of(op).param_transposed(op) and lookup
+                           for op, lookup in applied.get(name, ()))
+        out[name] = ParamGeometry(p.fan_in, p.fan_out, "ℓ1" if lookup_input else "RMS", not p.is_matrix,
                                   p.is_matrix and bool(uses.get(name)) and all(uses[name]), count,
                                   _param_norm(p, applied.get(name, [])), None if None in bounds else tuple(bounds),
                                   _base(p.in_dims), _base(p.out_dims), base_uses, tuple(routed.get(name, ())),
-                                  drifts.get(name, False))
+                                  drifts.get(name, False),
+                                  supports[name][0] if len(supports.get(name, ())) == 1 else None)
     return out
 
 
