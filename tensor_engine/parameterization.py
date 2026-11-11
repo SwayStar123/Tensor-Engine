@@ -193,7 +193,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     for name in dropped:
         status = Status.UNSTEPPED if name in d.dropped else Status.UNREACHED
         rules[name] = Rule(name, _shape(d.source.params[name]), ONE, None, None, None, None, None, None,
-                           assumes=d.unstepped[name] + premises[name], product_kept=premises[name],
+                           assumes=tuple(dict.fromkeys(d.unstepped[name] + premises[name])), product_kept=premises[name],
                            role=source_roles[name], plain_step=False, status=status)
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)

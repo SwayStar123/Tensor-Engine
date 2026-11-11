@@ -347,7 +347,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     parameters, qualified_by = {}, coefficient_premises(derivation)
     for name, rule in rules.items():
         entries = {}
-        premises = [item.name for item in rule.product_kept]
+        kinds = [item.name for item in rule.product_kept]
         for coefficient in COEFFICIENTS:
             value = getattr(rule, coefficient)
             if value is None:
@@ -357,9 +357,9 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             elif isinstance(value, Undetermined):
                 entries[coefficient] = {"status": "undetermined", "reason": value.reason,
                                         "depends_on": list(provenance[name][coefficient])}
-            elif premises and coefficient in PRODUCT_COEFFICIENTS:     # qualified (`Rule.product_kept`)
+            elif kinds and coefficient in PRODUCT_COEFFICIENTS:     # qualified (`Rule.product_kept`)
                 entries[coefficient] = {"status": "per_axis_product", "expression": _expression(value),
-                                        "premises": premises, "depends_on": list(provenance[name][coefficient])}
+                                        "premises": kinds, "depends_on": list(provenance[name][coefficient])}
             else:
                 entries[coefficient] = {"status": "exponent", "expression": _expression(value),
                                         "depends_on": list(provenance[name][coefficient])}
@@ -400,7 +400,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "diagnostics": _diagnostics(derivation), "unsound": _unsound(derivation),
             "crossovers": _crossovers(derivation),
             "numeric_scales": numeric_scales, "parameters": parameters,
-            "factors": {name: {"expression": _mono_data(factor), "premises": [_stated(item) for item in qualified_by[name]]}
+            "factors": {name: {"expression": _mono_data(factor),
+                               "premises": [_stated(item) for item in qualified_by[name]]}
                         for name, factor in sorted(derivation.factors.items())}}
 
 
@@ -470,7 +471,7 @@ def load_rules(data: Mapping) -> LoadedRules:
         kept = _load_premises(parameter, name)
         if not set(kept) <= set(assumes):
             raise ValueError(f"{name}.premises: not among its rests_on")
-        premises = [item.name for item in kept]
+        kinds = [item.name for item in kept]
         try:
             rule_status = Status(parameter["status"])
         except ValueError:
@@ -480,13 +481,13 @@ def load_rules(data: Mapping) -> LoadedRules:
         for coefficient in COEFFICIENTS:
             entry = entries[coefficient]
             status = entry["status"]
-            qualified = bool(premises) and coefficient in PRODUCT_COEFFICIENTS     # `Rule.product_kept`
+            qualified = bool(kinds) and coefficient in PRODUCT_COEFFICIENTS     # `Rule.product_kept`
             if status == ("per_axis_product" if qualified else "exponent"):
                 if qualified and "premises" not in entry:
                     raise ValueError(f"{name}.{coefficient}: missing premises")
-                if qualified and entry["premises"] != premises:
-                    raise ValueError(f"{name}.{coefficient}: premises {entry['premises']!r} are not its rests_on's "
-                                     f"{premises!r}")
+                if qualified and entry["premises"] != kinds:
+                    raise ValueError(f"{name}.{coefficient}: premises {entry['premises']!r} are not its parameter's "
+                                     f"{kinds!r}")
                 values[coefficient] = _decode_expression(entry["expression"], f"{name}.{coefficient}")
             elif status == "zero_init" and coefficient == "init_std":
                 values[coefficient] = None
@@ -584,8 +585,8 @@ def load_rules(data: Mapping) -> LoadedRules:
                for name, entry in data["factors"].items()}
     if shared := set(factors) & set(result):
         raise ValueError(f"factors {sorted(shared)} are named as parameters")
-    premises = {name: rule.product_kept for name, rule in result.items()}
-    premises |= {name: _load_premises(entry, f"factors.{name}") for name, entry in data["factors"].items()}
+    premises = {name: rule.product_kept for name, rule in result.items()} | {
+        name: _load_premises(entry, f"factors.{name}") for name, entry in data["factors"].items()}
     return LoadedRules(result, sizes, assumptions, notes["derivation_assumed"], notes["diagnostics"],
                        _load_unsound(data["unsound"]), _load_crossovers(data["crossovers"]), provenance,
                        metadata["computed"], requires, numeric_scales, factors, premises)

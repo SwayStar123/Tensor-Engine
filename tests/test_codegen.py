@@ -648,17 +648,21 @@ def test_every_premise_reaches_every_coefficient_s_consumers(monkeypatch, origin
     code = generate(traced, _Kinds(64), rules, {"width": 64}, 1e-3, 1e-8, factors=d.factors, premises=premises,
                     numeric_scales=d.numeric_scales, base_betas=(0.9, 0.99))
     kept = code.load()["PRODUCT_KEPT"]
-    for owner in owners:
-        premise = injected[owner][0]
-        assert premise.name in PRODUCT_KEPT_KINDS
-        if owner in rules:
-            assert premise in rules[owner].product_kept and premise in rules[owner].assumes
-            entries = data["parameters"][owner]["entries"]
-            assert entries["init_std"]["status"] == entries["multiplier"]["status"] == "per_axis_product"
-            assert premise.name in entries["init_std"]["premises"]
-        stored = data["parameters"][owner] if owner in rules else data["factors"][owner]
-        assert any(item["statement"] == premise.statement for item in stored["premises"])
-        assert f"{premise.name}: {premise.statement}" in kept[owner] and premise in code.stated
+    for name in premises:           # every owner, those the note qualifies and the others
+        noted = name in owners
+        stored = data["parameters"][name] if name in rules else data["factors"][name]
+        assert any("injected" in item["statement"] for item in stored["premises"]) == noted, name
+        assert any("injected" in premise for premise in kept.get(name, ())) == noted, name
+        if name in rules:
+            assert any("injected" in s.statement for s in rules[name].product_kept) == noted, name
+            entries = stored["entries"]
+            assert (entries["init_std"]["status"] == entries["multiplier"]["status"] == "per_axis_product") == noted
+    noted = {injected[owner][0] for owner in owners}
+    assert {s for s in code.stated if "injected" in s.statement} == noted
+    assert all(premise in rules[owner].assumes for owner in owners if owner in rules for premise in injected[owner])
+    # init_ renders the parameters' coefficients only (a factor is applied by `apply_multipliers`)
+    told = traced.init_(_Kinds(64), rules, {"width": 64})
+    assert {s for s in told if "injected" in s.statement} == {injected[owner][0] for owner in owners if owner in rules}
     with pytest.raises(ValueError, match=r"have no premises"):
         generate(traced, _Kinds(64), rules, {"width": 64}, 1e-3, 1e-8, factors=d.factors,
                  premises={name: kept for name, kept in premises.items() if name not in owners},

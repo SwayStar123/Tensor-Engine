@@ -2871,8 +2871,8 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
 def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[str, tuple[Stated, ...]]]:
     """Every rule ``d`` returns at a per-axis product where several axes grow together, stated with the coefficients it
     applies to (also by parameter or factor, for `parameterization.coefficient_premises`): crossed fans' inits held
-    (`_crossed_fans`), the other solved inits held, and coupled rules or built shares whose joint value is not derived. Read from
-    `Derivation.held_inits` and the notes of `Derivation.joint_optimality_unchecked`, each of which is one of these."""
+    (`_crossed_fans`), the other solved inits held, and coupled rules or built shares whose joint value is not derived.
+    Read from `Derivation.held_inits` and `Derivation.joint_optimality_unchecked`'s notes, each one of these."""
     crossed = _crossed_fans(graph)
     by_output = {op.output.name: op.param.name for op in graph.ops if op.param is not None}
     held_crossed: dict[str, list[str]] = {}

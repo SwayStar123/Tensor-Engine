@@ -157,6 +157,39 @@ def test_unreached_parameter_exports_no_init_and_no_coefficients():
     assert loaded.status is Status.UNREACHED
 
 
+def _premised_export(monkeypatch):
+    """An MLP's exported rules with a group note qualifying every coefficient (`coefficient_premises`)."""
+    from tensor_engine import solve
+    original = solve._held_stated
+
+    def noted(graph, d):
+        d.joint_optimality_unchecked.append(f"every sigma / mu / alpha over (width): injected; {solve.PRODUCT_KEPT}")
+        return original(graph, d)
+
+    monkeypatch.setattr(solve, "_held_stated", noted)
+    traced = trace(MLP, lambda m: (torch.randn(2, 32),), (16, 32), {"x": "BF"})
+    d = derive_for(traced.graph, ADAM)
+    return json.loads(json.dumps(export_rules(d, parameterize(d, ADAM), optimizer=ADAM, base_sizes=traced.bases)))
+
+
+@pytest.mark.parametrize("damage,match", [
+    (lambda data, name: data["parameters"][name]["premises"].clear(), r"\.init_std: invalid status"),
+    (lambda data, name: data["parameters"][name]["premises"][0].update(statement="other"), r"premises: not among its"),
+    (lambda data, name: data["parameters"][name]["premises"][0].update(name="other"), r"not per-axis product"),
+    (lambda data, name: data["factors"].update({name: {"expression": {"kind": "mono", "exponents": {}},
+                                                       "premises": []}}), r"named as parameters"),
+], ids=["dropped", "not rested on", "wrong kind", "factor named as a parameter"])
+def test_a_loaded_premise_must_agree_with_its_parameter(monkeypatch, damage, match):
+    """A parameter's premises qualify its entries and rest in its rests_on, of a per-axis product kind; a factor is not
+    named as a parameter. Each disagreement is refused on load."""
+    data = _premised_export(monkeypatch)
+    name = next(iter(data["parameters"]))
+    assert data["parameters"][name]["premises"] and load_rules(data).premises[name]
+    damage(data, name)
+    with pytest.raises(ValueError, match=match):
+        load_rules(data)
+
+
 def test_a_dropped_loss_invariant_parameter_exports_a_zero_init_not_an_unreached_one():
     """A zero-init parameter the loss ignores is dropped from the derived graph (`unstepped_graph`) but reached: its
     status is "unstepped" and its absent init a zero one, unlike an unreached parameter's."""
