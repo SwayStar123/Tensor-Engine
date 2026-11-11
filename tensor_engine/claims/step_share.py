@@ -7,7 +7,7 @@ from .core import Claim, claim_exports
 
 AREA = "StepShare"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.LinearAlgebra.Matrix.Trace", "Mathlib.Analysis.SpecialFunctions.Sqrt",
-                                 "Mathlib.Order.Filter.AtTopBot.Basic", "Mathlib.Topology.Instances.Real.Lemmas")
+                                 "Mathlib.Topology.Instances.Real.Lemmas")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 # A = sum_i u_i u_i^T, B_X = sum_j x_j^2 v_j v_j^T, B = sum_j v_j v_j^T, m = sum_j x_j v_j
