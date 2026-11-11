@@ -1710,14 +1710,14 @@ def test_coord_decay_exclusion_holds_its_level_and_rejects_the_undecayed_tie(arc
     assert sum(excluded(law, 16, level) for _ in range(200)) / 200 >= 0.9
 
 
-@pytest.mark.parametrize("rms, seeds", [(lambda r: r ** -0.3, 16), (lambda r: r ** -0.5, 3), (lambda r: r ** -0.5, 10),
+@pytest.mark.parametrize("rms, seeds", [(lambda r: r ** -0.3, 20), (lambda r: r ** -0.5, 3), (lambda r: r ** -0.5, 10),
                                         (lambda r: 0.4 / r, 3), (lambda r: 0.4 / r, 10)],
-                         ids=["n^-0.3-16", "n^-0.5-3", "n^-0.5-10", "fast-3", "fast-10"])
+                         ids=["n^-0.3-20", "n^-0.5-3", "n^-0.5-10", "fast-3", "fast-10"])
 @EACH_MODEL
 def test_coord_mixed_low_side_fails_an_update_vanishing_with_width(arch, rms, seeds):
     """A change vanishing with width fails the mixed row's law at each model's registered widths (fourth order at
     Llama's six, third at DeepSeek's five): RMS ~ n^-0.3 (RMS^2 ~ n^-0.6, which the law cannot carry: the lack of fit)
-    at 16 seeds (12 suffice at five widths, not at six); RMS ~
+    at 20 seeds (at the first look's level, 16 suffice at five widths, not at six); RMS ~
     n^-0.5 and RMS^2 ~ n^-2 are the law's own terms with a = 0, so the t-test fails them at 1 - level at 3 and 10
     seeds: within four binomial standard errors of it, or above."""
     draws = 2000
