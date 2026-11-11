@@ -326,7 +326,9 @@ RULE_MODEL_EVALUATE_SOUND = Claim(
         "evaluation the differential test checks equal to solve's, componentwise where solve's is piecewise): `mlp2_relu_adam_bounds` (the dump's mlp2_relu, "
         "Adam), `attn_plain_adam_bounds` (the dump's attn_plain attention block, Adam: embedding, RMS norm, "
         "q/k/v, scores, softmax, attention, output projection, residual add, final norm, unembedding; the attention "
-        "through its score-value covariance branch, `forward_attend_overlap_sound`) and "
+        "through its score-value covariance branch, `forward_attend_overlap_sound`, whose per-op claim "
+        "`AttendOverlapClaims` is a hypothesis: `fwdHyp_attend_overlap_of_claim` derives its forward on the executed "
+        "ops under that lemma's premises (SCORE_REMAINDER); P independent of V is not assumed) and "
         "`deep_adam_bounds` (the dump's deep transformer, Adam: one representative layer for L = N^depth layers on "
         "a residual stream, QK-norm, GELU MLP, branch multiplier depth^-1; the stream's change computed at its fixed "
         "point after two sweeps, the stream ops covered by StreamHyp) state the "
@@ -338,7 +340,7 @@ RULE_MODEL_EVALUATE_SOUND = Claim(
         "themselves derived from the proven claims for real ops (LinkBundles.lean: LinearInitClaims, "
         "LinearInitLower, BiasZeroClaims, ReluClaims for relu / tanh / SiLU / GELU, NormClaims, NormLower, "
         "SoftmaxClaims, ReshapeClaims, AddClaims, StreamClaims; ContractClaims for one query row, "
-        "LinkContract.lean), except AttendClaims (its change and its forward with random weights) and ResidualClaims (the residual over L blocks with its depth "
+        "LinkContract.lean), except AttendClaims / AttendOverlapClaims (the change, the forward with random weights) and ResidualClaims (the residual over L blocks with its depth "
         "sums); for the MLP the whole assembly is done (rule_model_mlp2_real). Further concrete networks (Half B, "
         "ConcreteMuon / ConcreteNgpt / ConcreteCatNorm.lean): the MLP with Muon, plain and with a rank-capped update "
         "(`mlp2_relu_muon_bounds`, `mlp2_relu_muon_rank_bounds`, `mlpMuon_net_bounds`), nGPT's normalised stream "
@@ -554,7 +556,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "forward_norm_rms_lower", "forward_stream_lower", "forward_residual_lower", "forward_residual_tied_lower",
     "forward_gain_lower",
     "forward_add_lower", "lowHyp_sound", "fold_lower", "evaluate_sound_lower", "Attn.evaluate_eq",
-    "attn_plain_adam_bounds", "forward_attend_overlap_sound", "nodeHyp_attendOverlap", "AttendClaims.overlap",
+    "attn_plain_adam_bounds", "forward_attend_overlap_sound", "nodeHyp_attendOverlap",
     # round 7: any norm's delta, concat totals and flat ranks from below, the deep transformer
     "delta_norm_gen_sound", "normOutput_chParam", "deltaHyp_norm_sound", "forward_norm_lower", "get_maxList_le",
     "val_maxList_of_dom", "concat_lower", "concat_total_lower", "bwdHyp_concatTraining_of_parts", "rank_min_lower",

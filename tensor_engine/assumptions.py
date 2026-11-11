@@ -894,13 +894,16 @@ ALIGNED_HEAD_CHANGE = Stated(
 # stated on every read of claims.ATTENTION_SCORE_SCALE_MOMENT (attend's score-value covariance, `Assumptions.across_overlaps`)
 SCORE_REMAINDER = Stated(
     "score remainder",
-    "attention's exact output has mean square within a constant of its linearised reading sigma_v^2 (m + lambda P) "
-    "(claims.attention_score_scale_moment), so attend's overlap read holds on the executed ops: proved for inputs of "
-    "squared norm d and scores bounded by M <= M_0 on the attended keys for every draw with M^4 P^1/2 <= K (m + lambda P) "
-    "(`AttentionScale.attention_exact_moment_dominated`, constant 2 + 8 e^{4 M_0} K), and from it the rule model's "
-    "overlap hypothesis given P <= C N^(2 overlap) and the values' common part (`Rules.fwdHyp_attend_overlap_of_claim`); "
-    "Gaussian W_q, W_k (unbounded scores) and Theta(1) scores with P falling faster than M^4 rest on p36 (2) / (50), "
-    "cited (head dim > 32 s_0)",
+    "attention's exact output has mean square at most a constant times its linearised reading sigma_v^2 (m + lambda P) "
+    "(an upper bound; claims.attention_score_scale_moment), so attend's overlap read holds on the executed ops: proved "
+    "for a query input of squared norm d and scores bounded by M <= M_0 on the attended keys for every draw with "
+    "M^4 P^1/2 <= K (m + lambda P) (`AttentionScale.attention_exact_moment_dominated`, constant 2 + 8 e^{4 M_0} K), and "
+    "from it the rule model's overlap hypothesis given P <= C N^(2 overlap) and the values' common part "
+    "(`Rules.fwdHyp_attend_overlap_of_claim`). M bounds every draw: a width-independent M_0 needs c n |h|_1^2 <~ 1, not "
+    "c = d_h^-1/2 or d_h^-1 with dense inputs. The K premise is informative only where P^1/2 <~ m + lambda P: dense "
+    "inputs (P = Theta(1)) with M^4 <~ lambda; ids through a lookup at Theta(1) scores (P ~ 1/d) and Gaussian W_q, W_k "
+    "(unbounded scores) rest on p36 (2) / (50), cited (zeta <= 0, head dim > 32 s_0), where this stated regime carries "
+    "the read. At zeta = 0 no unit-scaling constant comes from m + lambda P (p36_check section 4)",
     consequence=("attention_score_scale_moment",))
 
 HEAD_AVERAGED_SCORES = Stated(

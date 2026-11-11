@@ -515,6 +515,10 @@ ASSUMPTION_DISPOSITIONS = {
     "sgd sized by its largest gradient": "conditional modelling assumption — the selected run-wide peak is an optimizer scaling convention",
     "step falling with the gradient": "conditional modelling assumption — a step falling with the gradient is sized at the training scale; its damping caps the peak at the constant `calculus.falling_step_cap` (closed form for Shampoo-like damping, checked on executed steps at degrees -1 and -2 and numerically at other powers, not proved); another damping shape is capped without a number; an undamped one is refused",
     "per-token positions": "conditional modelling assumption — the ray coupling of the graph's positions axis to the tokens per step is not visible in the IR (an axis named batch or tokens is refused); tests/test_rule_findings.py section 5",
+    "score remainder": "conditional regime — the exact attention output's mean square is at most a constant times "
+    "sigma_v^2 (m + lambda P), proved for scores bounded on every draw with M^4 P^1/2 <~ m + lambda P "
+    "(linked to the rule model's overlap read on the executed ops); ids through a lookup at Theta(1) scores and "
+    "Gaussian W_q, W_k rest on p36 (2) / (50), cited",
     "spread attention": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys), and a noncancelling output gradient (`claims.SOFTMAX_DERIVATIVE_NONCANCELLATION`)",
     "key-count score rate": "conditional modelling assumption — the logit lr along a growing count depends on the input Gram and the loss (P42)",
     "spread feature softmax": "conditional modelling assumption — O(1) logits put a factor e^{sigma sqrt(2 ln N)} on "
@@ -735,8 +739,6 @@ RESEARCH_AREA_REASONS = {
     "StreamTransport": ("generic normalised-stream transport lemmas behind the stated hypothesis "
                         "NORMALIZED_STREAM_TRANSPORT, not a shipped rule"),
     "CLT": "Gaussian limits of network statistics (central limit theorems), not a shipped rule",
-    "AttentionScale": ("p36's linearised attention moment m + lambda A and remainder bound (9) on the executed ops; "
-                       "the exact-output bound (13) is cited; behind attention's forward read, cited not computed"),
 }
 
 

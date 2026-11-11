@@ -19,7 +19,7 @@ Round 6 (T2 part A) adds a GAUSSIAN witness (`trained_attention_gaussian_witness
 nonzero attention weights, nonzero Adam history on every matrix) and the probability of the norm-input lower-bound event
 (`trained_attention_lower_event`): the embedding's chi-square lower tail and the residual sum's non-cancellation.
 Round 7 (T14 part B) states both for ANY number T >= 2 of distinct tokens and H >= 2 heads (the shape `Gw.Cfg`): the
-value-independence claim is then proved at its true size 1/T (the T embedding columns are near-orthogonal and the attention
+claim `fZ` is then proved at its common part's size 1/T (the T embedding columns are near-orthogonal and the attention
 weights at most e^2 / T on the score event), with constants independent of T, and the probability of the event is bounded
 with exact second moments (no operator-norm constants): it is at least 1/2 from N = 270 for T = H = 2 instead of N ~ 2^24.
 Lemmas under `formal/TensorEngine/Proofs/TrainedAttention/Gauss*.lean` (namespace `Rules.TrainedAttn.Gw`).
@@ -92,7 +92,7 @@ _QUANTITIES = (
     "agrees, `AttnHd.evaluate_eq` / `Attn.evaluate_eq`), which the differential test "
     "(`sweep_builtin attn_head_dim_adam` / `attn_plain_adam`) checks equal to the engine's, componentwise where the "
     "engine's is piecewise (the attention read max(seq^-1/2, sd(scores) P^1/2), P36: the model's 1 bounds it), read by attend's overlap branch "
-    "(`forward_attend_overlap_sound`), whose claim the mean-plus-noise bound gives (`AttendClaims.overlap`).")
+    "(`forward_attend_overlap_sound`), whose claim `AttendOverlapClaims` the base point's `fZ` supplies (`attend_claims`).")
 
 _HYPS = (
     "Hypotheses. (1) `Scales`: the sizes V (Theta(1)), D, d_model = H D, T are `SizeTheta` along the ray; the "
@@ -104,8 +104,10 @@ _HYPS = (
     "`abs_adamDir_le_cs`; any gradient sequence), the gains are bounded, eps >= 0, the base point's norm inputs have mean "
     "square at least xl (embed, every position) and xlf (the residual sum), the query row attends all keys; NOTHING "
     "about how the steps depend on the init weights (this is what makes it the trained network); (3) the base point's "
-    "FORWARD claims, which hold at initialisation (the engine's value-independence assumption is one of them, `fZ`): "
-    "E[1_E ms(scores)] <= K_S kappa^2 D q_q q_k, E[1_E ms(attn)] <= K_Z q_v / T, E[1_E ms(logits)] <= K_U ku^2 sU^2 "
+    "FORWARD claims, which hold at initialisation: "
+    "E[1_E ms(scores)] <= K_S kappa^2 D q_q q_k, E[1_E ms(attn)] <= K_Z (q_v / T + q_v q_s N^(2 e)) with q_s the "
+    "scores' quantity and e = width^-1/2 the engine's overlap exponent (`fZ`, `zBound`: the values' common part and "
+    "the score-value covariance term, not value independence), E[1_E ms(logits)] <= K_U ku^2 sU^2 "
     "d_model gamma_f^2; (4) the truncated mean squares of the attention output and of the changes of W_o, the residual sum and ln_f integrable (`iZ`, `iO`, `iR`, `iY`). ")
 
 _NOT_COVERED = (
@@ -116,10 +118,11 @@ _NOT_COVERED = (
     "for the Gaussian witness network they are bounded, `trained_attention_lower_event`); the executed activations "
     "(the model's channel decomposition only); several query rows; weight decay, retraction, per-group rescaling of the "
     "learning rate beyond eta_s; the forward claims at a GROWN base point (the readout's forward is an init value, "
-    "round-4 finding 7); the value-independence claim with a repeated-token vocabulary of size o(T) (then the "
-    "attention output's init scale is Theta(ms v), not ms v / T: `tests/test_claims_trained_attention.py`); the "
-    "overlap branch's own term, sd(scores) P^(1/2), as a bound on the executed attention (here the mean-plus-noise bound "
-    "dominates it; its comparison with the exact output is claims.ATTENTION_SCORE_SCALE_MOMENT's regime).")
+    "round-4 finding 7); `fZ` (either term) with a repeated-token vocabulary of size o(T) (then the "
+    "attention output's init scale is Theta(ms v), not ms v / T: `tests/test_claims_trained_attention.py`); `fZ` is a "
+    "hypothesis, proved for the Gaussian witness at its common part (`fZ_ok`, distinct tokens), not derived from "
+    "claims.ATTENTION_SCORE_SCALE_MOMENT (`fwdHyp_attend_overlap_of_claim` covers the forward on the executed ops "
+    "under its own premises, SCORE_REMAINDER otherwise).")
 
 TRAINED_ATTENTION_ADAM_ENTRIES = Claim(
     name="trained_attention_adam_entries",
@@ -394,7 +397,7 @@ TRAINED_ATTENTION_NONVACUOUS = Claim(
                "numerically checked in tests/test_claims_trained_attention.py), nor that nonzero histories of the "
                "attention matrices meet the hypotheses (the attention part's quantities are 0 here), and the "
                "probability space has no Gaussian law (the Gaussian operator-norm event is "
-               "`trained_attention_gaussian_event`). The axis `seq` is not grown because the value-independence claim "
+               "`trained_attention_gaussian_event`). The axis `seq` is not grown because `fZ` at its common part "
                "needs T distinct tokens while the engine's vocabulary has size Theta(1) (`Scales.sV`): with "
                "T -> infinity the tokens repeat and the attention output's init scale is Theta(ms v), not ms v / T "
                "(tests/test_claims_trained_attention.py::test_repeated_tokens_break_value_independence). Rounds 6 and 7 add "

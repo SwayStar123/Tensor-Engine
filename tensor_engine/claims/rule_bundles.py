@@ -1,5 +1,5 @@
 """Rule-level per-op bundles derived from claims: attention with random weights (`AttendClaims`), the residual stack over
-L blocks with its depth sums (`ResidualClaims`), and the two rule-level corollaries restated with them.
+L blocks with its depth sums (`ResidualClaims`), and the deep rule-level corollary restated with them.
 
 Lean: statements generated into `formal/TensorEngine/Generated/RuleBundles.lean`; proofs in
 `formal/TensorEngine/Proofs/RuleBundles.lean` (lemmas under `formal/TensorEngine/Proofs/RuleBundles/`, namespace
@@ -8,8 +8,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/RuleBundles.lean`
 Semantics (Link3's, see `Proofs/RuleCheck/Link3.lean`): along a ray of the scaling axes, for each N a probability space
 carries the network's randomness; a tensor's quantity is its expected mean square, a change's the expected mean square of
 the change of the executed op when its inputs move by their channel-c changes. `AttendClaims` / `ResidualClaims`
-(Proofs/RuleCheck/ConcreteAttn.lean, ConcreteDeep.lean) are the per-op hypothesis bundles of `attn_plain_adam_bounds` and
-`deep_adam_bounds`; here they are derived from the proven claims for a REAL attention row / residual stack.
+(Proofs/RuleCheck/ConcreteAttn.lean, ConcreteDeep.lean) are per-op hypothesis bundles of `deep_adam_bounds`; here they
+are derived from the proven claims for a REAL attention row / residual stack.
 """
 from __future__ import annotations
 
@@ -22,11 +22,11 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Independence.Basic",
                                  "TensorEngine.Proofs.HDepth.ForcedResponse")
 
 # further Lean theorems whose axioms the tests check: the three depth-sum providers of `ResidualReal.hDsum` and their
-# scales, the expected coherent bound, the rule-level corollaries restated with the derived bundles (each also states
-# the evaluator's run `EvaluatesTo`: their bounds are stated at exactly the evaluator's values), and the
+# scales, the expected coherent bound, the deep corollary restated with the derived bundles (it also states
+# the evaluator's run `EvaluatesTo`: its bounds are stated at exactly the evaluator's values), and the
 # NON-VACUITY witnesses (`WitAttend`, `WitResidual`, `WitAttnNet`, `WitDeepNet`, `WitAttendSpread`, `WitLastMatrix`):
 # explicit instances on growing rays of `AttendReal`, `ResidualReal` and of every hypothesis of
-# `attn_plain_adam_bounds_derived` / `deep_adam_bounds_derived(_orth)` (`attn_witness_bounds`, `deep_witness_bounds`
+# `attn_plain_adam_bounds` / `deep_adam_bounds_derived(_orth)` (`attn_witness_bounds`, `deep_witness_bounds`
 # apply the theorems to them)
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.Bundles.depthSum_coherent",
@@ -37,7 +37,6 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.Bundles.upperSum_orth",
     "Rules.Bundles.prodBound_of_indep",
     "Rules.Bundles.prodBound_of_le",
-    "Rules.Bundles.attn_plain_adam_bounds_derived",
     "Rules.Bundles.deep_adam_bounds_derived",
     "Rules.Bundles.deep_adam_bounds_derived_orth",
     "Rules.Bundles.hDsum_orth_ch",
@@ -48,6 +47,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.Bundles.atWitness_claims",
     "Rules.Bundles.rsWitness_claims",
     "Rules.Bundles.attn_witness_bounds",
+    "Rules.Bundles.attendOverlap_of_meanNoise",
     "Rules.Bundles.deep_witness_bounds",
     # the same rays for the primitive-hypothesis constructors: moving spread weights with a value change on their most
     # peaked draws (p2's true constant above 1, the value change not concentrated), a nonzero propagated change through
@@ -195,9 +195,11 @@ ATTEND_SPREAD_PRODUCT = Claim(
 
 ATTEND_CLAIMS_REAL = Claim(
     name="attend_claims_real",
-    used_by=("`attn_plain_adam_bounds` / `deep_adam_bounds`: the per-op bundle `AttendClaims` "
-             "(Proofs/RuleCheck/ConcreteAttn.lean), the only rule-level bundle of the attention block that was not "
-             "derived (round 3); the overlap branch reads it through `AttendClaims.overlap`"),
+    used_by=("`deep_adam_bounds`: the per-op bundle `AttendClaims` (Proofs/RuleCheck/ConcreteAttn.lean), the only "
+             "rule-level bundle of the attention block that was not derived (round 3); not `attn_plain_adam_bounds`, "
+             "whose attend reads the score-value covariance (q, k, v of one input: P is not independent of V) and "
+             "takes `AttendOverlapClaims` as a hypothesis (its witness `attn_witness_bounds` meets it from this "
+             "bundle, `attendOverlap_of_meanNoise`)"),
     statement=(_SEMANTICS + " For one REPRESENTATIVE query row of a real attention (the causal mask makes the number of "
                "attended keys vary by row; the row's key count is the full T and the bundle is for a typical row, "
                "a row average is not covered) (`Rules.Bundles.AttendData`: the weights P over T keys, a count of "
@@ -209,7 +211,7 @@ ATTEND_CLAIMS_REAL = Claim(
                "the weights' quantities (E ms P, E ms dP), the values' (E avgMs V, E avgMs dV: the average over the "
                "keys), the output's. Hypotheses, all in `Rules.Bundles.AttendReal` (satisfiable on a growing ray: "
                "`Rules.Bundles.atWitness`, T = ceil(N) + 1, Rademacher values, uniform weights, zero training "
-               "history; every hypothesis of `attn_plain_adam_bounds_derived` is met on the same ray by "
+               "history; every hypothesis of `attn_plain_adam_bounds` is met on the same ray by "
                "`attn_witness_bounds`): (i) P a probability row for every "
                "draw, measurable; (ii) FORWARD: V in L^2 with a key-independent second moment s2_j per feature, "
                "the P-weighted cross mass sum_{k != k'} E[P_k P_k'] E[V_kj V_k'j] <= rho_j, P independent of V, and "
@@ -239,10 +241,10 @@ ATTEND_CLAIMS_REAL = Claim(
 
 ATTEND_CLAIMS_SPREAD = Claim(
     name="attend_claims_spread",
-    used_by=("`attn_plain_adam_bounds` / `deep_adam_bounds`: the `AttendClaims` slot when the scores are bounded on "
+    used_by=("`deep_adam_bounds`: the `AttendClaims` slot when the scores are bounded on "
              "every draw (qk-norm with a bounded score scale, or zero-init queries) and the tokens are fixed, "
              "assumptions.SPREAD_ATTENTION in pointwise form discharging p2; not `attn_plain`'s Gaussian W_q, W_k "
-             "without qk-norm over a random embedding; the overlap branch reads it through `AttendClaims.overlap`"),
+             "without qk-norm over a random embedding, nor the overlap branch (P is not independent of V there)"),
     statement=(_SEMANTICS + " As `attend_claims_real` (one query row, `Rules.Bundles.AttendData`, T keys of order "
                "N^keys, d >= 1), with primitive hypotheses in place of fields of `AttendReal` (built by "
                "`Rules.Bundles.AttendReal.ofSpreadLinear`): P the executed causal softmax row at a query q of "

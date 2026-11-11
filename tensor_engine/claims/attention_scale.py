@@ -44,8 +44,9 @@ ATTENTION_SCORE_SCALE_MOMENT = Claim(
                "and below within 1 + 2 lambda (two-sided only for bounded lambda, (4)); the exact output's comparison "
                "is the regime (SCORE_REMAINDER): proved for scores bounded by M on the attended keys for every draw "
                "(`AttentionScale.attention_exact_moment_le`: E o^2 <= sigma_v^2 (sqrt(m + lambda A) + 2 e^{2M} M^2 "
-               "P^1/4)^2; `_le_two`, `_dominated`; witness `attention_exact_witness`), which bounded-entry inits give and "
-               "Gaussian W_q, W_k do not; the general case is p36 (2) / (50), cited."),
+               "P^1/4)^2; `_le_two`, `_dominated`; witness `attention_exact_witness`), an upper bound only; bounded-entry inits give such M, "
+               "width-independent only when c n |h|_1^2 <~ 1, and Gaussian W_q, W_k do not; the general case is p36 "
+               "(2) / (50), cited."),
     terms=((("common", F(1)),), (("logits", F(1)), ("overlap", F(1)))),
     counts=(),
     terms_kind="bound",
