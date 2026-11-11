@@ -17,9 +17,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 
 from tensor_engine.validate import t_isf, t_ppf
 
-from .coord import (DECAY, POWER, SLOPE_TOLERANCE, TOLERANCE, certified_threshold, cone_generators,
-                    cross_section, n_row_tests, on_gpu, polar_support, rows_pilot_seeds, slope_check, test_level,
-                    two_cone_distance)
+from .coord import (DECAY, POWER, SLOPE_TOLERANCE, TOLERANCE, certified_threshold, cone_generators, cross_section,
+                    exact_hotelling, n_row_tests, on_gpu, polar_support, recorded_polar, rows_pilot_seeds, slope_check,
+                    test_level, two_cone_distance)
 
 CAP = 1 << 24    # `seed_count`'s search cap (a guard against a search running away): a larger count is none
 # `candidates`' shift of a functional past its certified support, relative to its terms' size: room for the gate's
@@ -29,15 +29,18 @@ BUDGET = 1e-6
 # PROTOCOL 1a.1: the count is an upper confidence bound at this level on the count the true effects need (`seed_count`)
 CONFIDENCE = 0.95
 HOTELLING_SLACK = Fraction(1, 10 ** 9)    # the shipped critical value's margin over `coord.exact_hotelling`'s enclosure
-CRITICAL_SLACK = 1e-6    # `critical`: scipy's F quantile raised by this, past the shipped critical value (`check_critical`)
+# `critical`: scipy's F quantile raised by this, past the shipped critical value (`check_critical`)
+CRITICAL_SLACK = 1e-6
 NCT_SCIPY = 1000.0    # |nc| up to which scipy's noncentral t matches `nct_cdf`'s quadrature to 1e-10 (df 1..1e5)
 
 
 def nct_cdf(t, df, nc):
-    """P(T ≤ t), T noncentral t_df(nc) = (Z + nc) / S, S² ~ χ²_df / df: scipy's within NCT_SCIPY, else one quadrature
-    over Z of the χ² tail S's side of (Z + nc) / t (scipy's loses digits beyond it)."""
+    """P(T ≤ t), T noncentral t_df(nc) = (Z + nc) / S, S² ~ χ²_df / df: scipy's within NCT_SCIPY, else (or where scipy
+    gives no number) one quadrature over Z of the χ² tail S's side of (Z + nc) / t."""
     if abs(nc) <= NCT_SCIPY:
-        return float(stats.nct.cdf(t, df, nc))
+        found = float(stats.nct.cdf(t, df, nc))
+        if math.isfinite(found):
+            return found
     if t == 0:
         return float(stats.norm.cdf(-nc))
     if t > 0:    # Z + nc ≤ t S: always where Z + nc ≤ 0, else S ≥ (Z + nc) / t
@@ -102,10 +105,9 @@ def critical(level, p, seeds):
 
 
 def check_critical(level, p, seeds):
-    """Raise unless `critical` is at least the shipped critical value as F: `coord.certified_threshold` times (1 +
-    HOTELLING_SLACK), since the gate's exact-law T² is `coord.exact_hotelling`'s lower bound, within 2⁻⁴⁰ of the exact
-    one, behind a float screen with 1e-6 relative slack (a singular enclosure, which rejects nothing, is not
-    covered). A power at `critical` is then at most the shipped test's."""
+    """Raise unless `critical` is at least the shipped critical value: `coord.certified_threshold` (as F) times (1 +
+    HOTELLING_SLACK), the slack of `coord.exact_hotelling`'s tight enclosure (a singular or loose one, which only
+    rejects less, is not covered). A power at `critical` is then at most the shipped test's."""
     shipped = certified_threshold(level, p, seeds) * Fraction(seeds - p, p * (seeds - 1)) * (1 + HOTELLING_SLACK)
     if Fraction(critical(level, p, seeds)) < shipped:
         raise ValueError(f"scipy's F({p}, {seeds - p}) quantile at {level} is below the certified threshold")
@@ -163,12 +165,10 @@ def in_null(found):
 
 
 def candidates(fit):
-    """A mixed ``fit``'s candidate functionals (K's, −K's), weights w in Z = Mᵀy. K's: per extreme ray of the polar
-    cone of its numerical cone (cross-section [low, high]: w = (−high, 1), (low, −1)), its weights less the certified
-    `polar_support` of c = M w plus POLAR_MARGIN of c's terms on M's amplitude column (e_W / v_W), so c' = M w' has
-    c'·f < 0 on every atom: exact (Fractions of M's floats). −K's (polar to −K, c·f ≥ 0 on K): their negatives and
-    the amplitude e₀ (c = e_W / v_W, positive on every atom; inside −K's polar cone, where the extreme rays are weak).
-    From the family and the map, fixed by design, alone: no data (`record`)."""
+    """A mixed ``fit``'s candidate weights w in Z = Mᵀy, data-free (family and map only), exact (Fractions): (K's,
+    −K's). K's: the numerical cone's polar extreme rays (−high, 1), (low, −1), each shifted on the amplitude column
+    past its certified `polar_support` plus POLAR_MARGIN, so c = M w is negative on every atom. −K's: their negatives
+    and the amplitude e₀ (positive on every atom; interior to −K's polar cone, where the extreme rays are weak)."""
     return _candidates(json.dumps([fit["map"], fit["mix"], fit["ratios"]]))
 
 
@@ -191,10 +191,23 @@ def _candidates(key):
     return tuple(found), (*(tuple(-x for x in w) for w in found), amplitude)
 
 
-def standardized(x):
-    """mean / sd (ddof 1) per column of ``x`` (seeds x k); None where a column does not vary."""
-    sd = x.std(axis=0, ddof=1)
-    return None if not (sd > 0).all() else x.mean(axis=0) / sd
+def vectors(fit, side):
+    """The functionals c = M w on y of the weights ``side``: exact from M's recorded floats, then floats."""
+    mapping = [[Fraction(m) for m in row] for row in fit["map"]]
+    return np.array([[float(sum(m * Fraction(x) for m, x in zip(row, w))) for row in mapping] for w in side])
+
+
+def candidate_gaps(fit, mean, cov):
+    """(`candidates`, per side each candidate's standardized gap c·mean / √(cᵀ cov c)); None where one has no spread."""
+    sides = candidates(fit)
+    gaps = []
+    for side in sides:
+        c = vectors(fit, side)
+        sd = np.sqrt(np.einsum("ij,jk,ik->i", c, cov, c))
+        if not (sd > 0).all():
+            return None
+        gaps.append(c @ mean / sd)
+    return sides, gaps
 
 
 def gap_bounds(deltas, seeds, gamma):
@@ -217,29 +230,48 @@ def record(fit, functionals):
     return {"map": fit["map"], "functionals": [[str(x) for x in w] for w in functionals]}
 
 
+def decay_statistics(fit):
+    """The decay test's standardized statistics under the decay model (`decay_factor`: the gate's row is d ⊙ y per
+    seed), with the seeds' covariance and the seeds' mean (a ``planned`` fit, `at_pilot`: the fitted law curve × d).
+    An exact law: (p, λ̂), λ̂ = x̄ᵀS⁻¹x̄ of x_s = Bᵀ diag(d) y_s; from the seeds' mean, `coord.exact_hotelling`'s
+    certified lower bound on an exact annihilator B divided by n (conservative); planned, in floats on M. A mix:
+    `candidate_gaps`. A str where they are degenerate."""
+    ys = np.asarray(fit["samples"], dtype=float) * decay_factor(fit)
+    cov = np.atleast_2d(np.cov(ys, rowvar=False, ddof=1))
+    mean = decay_factor(fit) * np.asarray(fit["curve"], dtype=float) if fit.get("planned") else ys.mean(axis=0)
+    if "mix" in fit:
+        found = candidate_gaps(fit, mean, cov)
+        return found or "a candidate functional's decayed values do not vary over the seeds"
+    mapping = np.asarray(fit["map"], dtype=float)
+    spread = mapping.T @ cov @ mapping
+    p = len(spread)
+    if np.linalg.eigvalsh(spread)[0] <= p * np.finfo(float).eps * np.trace(spread):
+        return "the decayed row's lack-of-fit coordinates do not vary over the seeds"
+    if fit.get("planned"):
+        centre = mapping.T @ mean
+        return p, float(centre @ np.linalg.solve(spread, centre))
+    bound = exact_hotelling({**fit, "samples": ys.tolist()})
+    if bound is None:
+        return "the decayed row's lack-of-fit coordinates' certified covariance is singular"
+    return p, float(bound) / len(ys)
+
+
 def decay_bound(fit, gamma):
     """(the decay test's plug-in at its (1 − ``gamma``) region end, None, None) or (None, why it is unresolved, the
-    pilot size whose estimates would resolve it, None where none does); the estimates where ``gamma`` is None. Under
-    the decay model (`decay_factor`) every gate statistic is a pilot one's of x_s = linear in d ⊙ y_s, so the pilot's
-    x_s bound it exactly (Gaussian seeds). An exact law: λ = μᵀΣ⁻¹μ of x_s = Mᵀ diag(d) y_s (p coordinates), its
-    lower bound inverting the noncentral F of the pilot's own Hotelling T² (`ncf_lower`); unresolved at 0. A mix: each
-    `candidates` functional's (K's two, −K's three) standardized gap δ = E x / sd x of x_s = (c ⊙ d)·y_s bounded
-    below at gamma / 5 (`gap_bounds`; five one-sided bounds, Bonferroni; a K candidate's upper bound is minus its
-    negative's lower one); powered where per side the best bound (`chosen`) is positive (``gaps``, ``functionals``),
-    unpowered where both K candidates' upper bounds are ≤ 0 (every polar functional's mean is ≤ 0: the decayed mean is
-    in K, to the numerical cone's accuracy), else unresolved (each bound's sign, and so the pilot size resolving them,
-    from the central t). A ``planned`` fit (`at_pilot`) reads the means at its law curve instead of its seeds'."""
+    pilot size whose estimates would resolve it or None); the estimates where ``gamma`` is None. Every gate statistic
+    is a pilot one's of x_s, linear in d ⊙ y_s (`decay_statistics`), so the pilot bounds it exactly in law (Gaussian
+    seeds; the inversions are floats, not certified). An exact law: λ's lower bound inverting the noncentral F of the
+    pilot's Hotelling T² (`ncf_lower`); unresolved at 0. A mix: each candidate's gap bounded below at `mix_share` (K's
+    two, −K's three; a K candidate's upper bound is minus its negative's lower one; Bonferroni), each side recording its
+    best (`chosen`); powered where both are positive, unpowered where both K candidates' upper bounds are ≤ 0 (the
+    decayed mean then lies where every shifted K functional is ≤ 0: K, widened by the shifts of `candidates`), else
+    unresolved (the signs, and the pilot size resolving them, from the central t)."""
     n = fit["df"] + 1
-    ys = np.asarray(fit["samples"], dtype=float) * decay_factor(fit)
-    centre_y = decay_factor(fit) * np.asarray(fit["curve"], dtype=float) if fit.get("planned") else ys.mean(axis=0)
-    mapping = np.asarray(fit["map"], dtype=float)
+    found = decay_statistics(fit)
+    if isinstance(found, str):
+        return None, found, None
     if "mix" not in fit:
-        x = ys @ mapping
-        p = x.shape[1]
-        centre, cov = centre_y @ mapping, np.atleast_2d(np.cov(x, rowvar=False, ddof=1))
-        if np.linalg.eigvalsh(cov)[0] <= p * np.finfo(float).eps * np.trace(cov):
-            return None, "the decayed row's lack-of-fit coordinates do not vary over the seeds", None
-        lam = float(centre @ np.linalg.solve(cov, centre))
+        p, lam = found
         if gamma is None:
             return {"lambda": lam, "p": p, "estimate": lam, "unpowered": False}, None, None
 
@@ -251,15 +283,8 @@ def decay_bound(fit, gamma):
             return {"lambda": bound, "p": p, "estimate": lam, "unpowered": False}, None, None
         return (None, f"the decayed row's noncentrality's lower bound is 0 (λ̂ {lam:.3g} per seed)",
                 smallest(lambda k: statistic(k) > stats.f.isf(gamma, p, k - p), n, CAP))
-    sides = candidates(fit)
-    deltas = []
-    for side in sides:
-        x = ys @ np.array([mapping @ np.array([float(v) for v in w]) for w in side]).T
-        sd = x.std(axis=0, ddof=1)
-        if not (sd > 0).all():
-            return None, "a candidate functional's decayed values do not vary over the seeds", None
-        deltas.append((centre_y @ np.array([mapping @ np.array([float(v) for v in w]) for w in side]).T) / sd)
-    inside = max(-deltas[1][:len(sides[0])])     # K's candidates' gaps are minus the −K side's first ones
+    sides, deltas = found
+    inside = max(deltas[0])     # the larger K gap: unpowered where even it is confidently ≤ 0
     if gamma is None:
         gaps, functionals = chosen(sides, deltas)
         if inside <= 0 or min(gaps) > 0:
@@ -267,7 +292,7 @@ def decay_bound(fit, gamma):
             return ({"gaps": None if unpowered else gaps, "functionals": functionals, "unpowered": unpowered,
                      "estimate": None if unpowered else min(gaps) ** 2}, None, None)
         return None, f"its decayed row is undetectable along the candidates (gaps {_listed(deltas[0])} per seed)", None
-    share = gamma / (len(sides[0]) + len(sides[1]))      # each one-sided bound's, Bonferroni
+    share = mix_share(sides, gamma)
 
     def resolves(k):    # each bound's sign at k seeds, from the central t: lower > 0 ⇔ √k δ̂ > t_{k − 1}(1 − share)
         edge = t_isf(share, k - 1) / math.sqrt(k)
@@ -283,6 +308,12 @@ def decay_bound(fit, gamma):
     unpowered = bool(min(lowers[1][:len(sides[0])]) >= 0)    # every K candidate's upper bound ≤ 0
     return ({"gaps": None if unpowered else gaps, "functionals": functionals, "unpowered": unpowered,
              "estimate": None if unpowered else min(chosen(sides, deltas)[0]) ** 2}, None, None)
+
+
+def mix_share(sides, gamma):
+    """Each of a mix's one-sided gap bounds' share of its region's ``gamma``: one per candidate of ``sides``
+    (`candidates`; a K candidate's upper bound is its negative's lower one), Bonferroni."""
+    return gamma / (len(sides[0]) + len(sides[1]))
 
 
 def _listed(values):
@@ -315,11 +346,11 @@ def bounded(e, gamma):
     return {"theta": low, "decay": decay}, None, None
 
 
-def region_gamma(rows, confidence):
-    """Each region's γ: (1 − ``confidence``) / (1 + M), M the mixed low-side fits of ``rows``; None where
-    ``confidence`` is."""
+def region_gamma(rows, confidence, conformance=False):
+    """Each region's γ: (1 − ``confidence``) / (1 + M + C), M the mixed low-side fits of ``rows``, C 1 where a
+    ``conformance`` count shares the confidence (`conformance_count`); None where ``confidence`` is."""
     mixed = sum("mix" in fit for row in rows for fit in row["low_side"])
-    return None if confidence is None else (1 - confidence) / (1 + mixed)
+    return None if confidence is None else (1 - confidence) / (1 + mixed + conformance)
 
 
 def smallest(enough, start, cap=math.inf):
@@ -365,12 +396,13 @@ def margin_power(spread, seeds, level, one_sided, tolerance):
     return 1.0 if spread == 0 else float(stats.chi2.cdf(df * seeds * (tolerance / (k * spread)) ** 2, df))
 
 
-def bounded_effects(rows, confidence=CONFIDENCE):
+def bounded_effects(rows, confidence=CONFIDENCE, conformance=False):
     """`seed_count`'s plug-ins: (the low-side effects of the pilot's ``rows``, each with its ``bound`` (`bounded` at
-    `region_gamma`; the estimates where ``confidence`` is None), its ``recorded`` fit (`record`; {} for an exact law,
-    whose map is fixed by design) and ``decay_distance`` (the decayed row's λ̂, or a mix's smaller chosen gap² per
-    seed; None where unpowered); the slope checks with their spreads (`upper_spread` at that γ); the reasons the pilot
-    cannot support a count, each with the pilot size whose estimates would resolve it (None: none does))."""
+    `region_gamma`; the estimates where ``confidence`` is None), its ``recorded`` fit (`record`, checked by
+    `coord.recorded_polar` as the gate checks it; {} for an exact law, whose map is fixed by design) and
+    ``decay_distance`` (the decayed row's λ̂, or a mix's smaller chosen gap² per seed; None where unpowered); the
+    slope checks with their spreads (`upper_spread` at that γ); the reasons the pilot cannot support a count, each
+    with the pilot size whose estimates would resolve it (None: none does))."""
     reasons = [(f"{row['arm']} {row['quantity']} {row['tensor']}: undetermined: {row['undetermined']}", None)
                for row in rows if row["undetermined"] and not row["reported"]]
     fits = [(row, fit) for row in rows for fit in row["low_side"]]
@@ -383,7 +415,7 @@ def bounded_effects(rows, confidence=CONFIDENCE):
     slopes = [slope_check(row) for row in rows if row["slope"] is not None]
     if reasons or not (fits or slopes):
         return effects, [], reasons or [("the pilot has neither a low-side fit nor a slope check", None)]
-    gamma = region_gamma(rows, confidence)
+    gamma = region_gamma(rows, confidence, conformance)
     for e in effects:
         e["bound"], why, needed = bounded(e, gamma)
         if why:
@@ -393,6 +425,9 @@ def bounded_effects(rows, confidence=CONFIDENCE):
         decay = e["bound"]["decay"]
         e["decay_unpowered"], e["decay_distance"] = decay["unpowered"], decay["estimate"]
         e["recorded"] = record(e["fit"], decay["functionals"]) if "functionals" in decay else {}
+        if e["recorded"] and not recorded_polar({**e["fit"], **e["recorded"]}):
+            reasons.append((f"{e['arm']} {e['quantity']} {e['tensor']}: its recorded functionals fail the gate's "
+                            "polar certificate", None))
     if reasons:
         return effects, [], reasons
     spreads = [(c, c.se * math.sqrt(c.seeds)) for c in slopes]
@@ -401,23 +436,18 @@ def bounded_effects(rows, confidence=CONFIDENCE):
     return effects, spreads, reasons
 
 
-def seed_count(rows, level, confidence=CONFIDENCE):
-    """(the seed count at which every low-side fit of the pilot's ``rows`` (`coord.criteria`, judged) reaches POWER at
-    ``level`` in its t-test (`power`) and against the decay model (`decay_factor`; `hotelling_power`, a mix's
-    `directional_power` along its recorded functionals), and every slope check's margin (`coord.slope_check`) is within
-    SLOPE_TOLERANCE with power POWER (`margin_power`): the smallest count where the smallest power reaches POWER (each
-    power rises with the count), up to CAP; each fit's a, spread, powers and ``recorded`` fit for the gate. None, with
-    the reasons, where the pilot cannot support it). Each test is powered at the (1 − γ) end of its region (`bounded`,
-    a slope's spread at its `upper_spread`), γ = `region_gamma`, so the count is an upper (≥ ``confidence``) confidence
-    bound on the count the truth needs (Gaussian seeds). The union bound: a test whose plug-ins the truth fixes fails
-    only if the binding one's region misses (that test alone, γ), and a mix's decay test, whose functionals the pilot
-    chooses, only if its own does (γ each, M of them): ≤ (1 + M) γ = 1 − ``confidence``. A mix whose decayed region
-    lies in K keeps its tests but sets no decay power (``decay_unpowered``; at the plug-in, where its estimates do).
-    ``confidence`` None: the pilot's estimates plugged in. A pilot row undetermined other than as reported, with a ≤ 0
-    or a non-finite a or spread, or a region reaching an effect no count powers, or a count beyond CAP, leaves the
-    count undetermined. Each effect records whether its row failed in the pilot (the slope check, the lack-of-fit
-    test). The decay powers' critical values are checked against the shipped ones at the count (`check_critical`)."""
-    effects, spreads, reasons = bounded_effects(rows, confidence)
+def seed_count(rows, level, confidence=CONFIDENCE, conformance=False):
+    """(the smallest count, up to CAP, at which every low-side fit of the pilot's judged ``rows`` reaches POWER at
+    ``level`` in its t-test (`power`) and against the decay model (`hotelling_power`, a mix's `directional_power` along
+    its recorded functionals), and every slope margin is within SLOPE_TOLERANCE with power POWER (`margin_power`); the
+    effects with their powers and ``recorded`` fits. None, with the reasons, where the pilot supports none). Each test
+    is powered at the (1 − γ) end of its region (`bounded_effects`, γ = `region_gamma`), so the count is an upper
+    ``confidence`` bound on the count the truth needs (Gaussian seeds), by the union bound: the truth-fixed tests fail
+    only through the binding one's region (γ), each mix's decay test, whose functionals the pilot chooses, through its
+    own (γ each), and a ``conformance`` count through its own (γ). ``confidence`` None: the estimates plugged in. A
+    mix whose decayed region lies in K sets no decay power (``decay_unpowered``). The decay powers' critical values
+    are checked at the count (`check_critical`)."""
+    effects, spreads, reasons = bounded_effects(rows, confidence, conformance)
     if reasons:
         return None, [text for text, _ in reasons]
 
@@ -449,7 +479,7 @@ def seed_count(rows, level, confidence=CONFIDENCE):
         e["bound"] = {"theta": e["bound"]["theta"], **{k: v for k, v in e["bound"]["decay"].items()
                                                        if k in ("lambda", "gaps")}}
         del e["fit"]
-    return {"n": seeds, "confidence": confidence, "gamma": region_gamma(rows, confidence),
+    return {"n": seeds, "confidence": confidence, "gamma": region_gamma(rows, confidence, conformance),
             "slope_spreads": [spread for _, spread in spreads]}, effects
 
 
@@ -466,34 +496,58 @@ def at_pilot(rows, n, planned=True):
             for row in rows]
 
 
-def expected_count(rows, level, n, planned=True):
+def expected_count(rows, level, n, planned=True, conformance=False):
     """The count a pilot of ``n`` seeds is expected to give: `seed_count`'s bound on ``rows``' estimates read at that
     size (`at_pilot`, ``planned``)."""
-    return seed_count(at_pilot(rows, n, planned), level)
+    return seed_count(at_pilot(rows, n, planned), level, conformance=conformance)
 
 
-def pilot_size(rows, level, start, step=2 ** 0.25):
+def resolution(rows, n, conformance=False):
+    """A lower bound on the probability that a confidence pilot of ``n`` seeds resolves every region of ``rows``
+    (`bounded_effects` gives no reason) when the truth is their planned estimates (`at_pilot`, Gaussian seeds): one
+    less the union over the fits of each failing. a: P(√n â / ŝ past t_{n−1}(1 − γ)), a noncentral t; an exact law:
+    P(its Hotelling F past the central F's (1 − γ) quantile), a noncentral F; a mix (each candidate's t past ± its
+    `mix_share` edge, noncentral t's): the larger of P(powered) ≥ P(K's best past) + P(−K's best past) − 1 (Fréchet)
+    and P(unpowered) ≥ 1 − Σ over K's candidates of P(not below). 0 where a region is not resolvable at all."""
+    planned = at_pilot(rows, n)
+    effects, _, reasons = bounded_effects(planned, None, conformance)
+    if reasons:
+        return 0.0
+    gamma = region_gamma(planned, CONFIDENCE, conformance)
+    root, df = math.sqrt(n), n - 1
+    failure = 0.0
+    for e in effects:
+        failure += nct_cdf(t_isf(gamma, df), df, root * e["a"] / e["spread"])
+        found = decay_statistics(e["fit"])
+        if "mix" not in e["fit"]:
+            p, lam = found
+            failure += 1 - ncf_sf(stats.f.isf(gamma, p, n - p), p, n - p, n * lam)
+            continue
+        sides, deltas = found
+        edge = t_isf(mix_share(sides, gamma), df)
+        past = [[1 - nct_cdf(edge, df, root * g) for g in side] for side in deltas]
+        below = [nct_cdf(-edge, df, root * g) for g in deltas[0]]     # each K gap's t confidently below 0
+        failure += 1 - max(max(past[0]) + max(past[1]) - 1, 1 - sum(1 - b for b in below), 0.0)
+    return max(0.0, 1 - failure)
+
+
+def pilot_size(rows, level, start, conformance=False, step=2 ** 0.25):
     """The rows' pilot size n ≥ ``start`` minimising the seeds measured, n + its `expected_count` at ``level``:
-    {"n", "count": its count, "first": the smallest n at which every region is resolved (each reason's pilot size,
-    `bounded_effects`, taken until none is left), "grid", "totals": {n: n + its count, None where it has none} at every
-    size evaluated}; None where no size ≤ CAP gives a count. The scan: a geometric grid by ``step`` from "first" until n
-    alone reaches the best total, a ternary search for the least total over the integers between the best grid point's
-    neighbours, then bisection for the smallest size reaching it; n the smallest size of the least total evaluated.
-    Guaranteed: a total no larger than the grid's least; where the total is unimodal on the bracket, its smallest
-    minimiser. Not guaranteed: unimodality, so a lower total between other grid points is not excluded."""
-    first = start
-    while reasons := bounded_effects(at_pilot(rows, first))[2]:
-        needed = [size for _, size in reasons]
-        if None in needed:
-            return None
-        first = max(first + 1, *needed)
-        if first > CAP:
-            return None
+    {"n", "count": its count, "first": the smallest n whose confidence pilot resolves every region with probability
+    at least POWER under the plan (`resolution`, a union over the fits), "resolution": that probability at "first",
+    "grid", "totals": {n: n + its count, None where it has none} at every size evaluated}; None where no size ≤ CAP
+    gives a count. The scan: a geometric grid by ``step`` from "first" until n alone reaches the best total, a ternary
+    search for the least total over the integers between the best grid point's neighbours, then bisection for the
+    smallest size reaching it; n the smallest size of the least total evaluated. Guaranteed: a total no larger than the
+    grid's least; where the total is unimodal on the bracket, its smallest minimiser. Not guaranteed: unimodality."""
+    first = smallest(lambda k: resolution(rows, k, conformance) >= POWER, start, CAP)
+    if first is None:
+        return None
     counts = {}
 
     def total(n):
         if n not in counts:
-            counts[n] = expected_count(rows, level, n)[0]
+            counts[n] = expected_count(rows, level, n, conformance=conformance)[0]
         return math.inf if counts[n] is None else n + counts[n]["n"]
 
     grid, best = [first], math.inf
@@ -518,18 +572,19 @@ def pilot_size(rows, level, start, step=2 ** 0.25):
         middle = (edge + high) // 2
         edge, high = (edge, middle) if total(middle) <= least else (middle, high)
     n = min(counts, key=lambda m: (total(m), m))
-    return {"n": n, "count": counts[n], "first": first, "grid": grid[:-1],
+    return {"n": n, "count": counts[n], "first": first, "resolution": resolution(rows, first, conformance),
+            "grid": grid[:-1],
             "totals": {m: None if c is None else m + c["n"] for m, c in sorted(counts.items())}}
 
 
-def conformance_count(record, level, confidence=CONFIDENCE):
+def conformance_count(record, level, gamma=1 - CONFIDENCE):
     """(the smallest seed count >= the pilot's at which every check of the pilot's module_conformance ``record``
     (`coord.conformance_record`) reaches POWER at ``level`` (`margin_power`), each check with its pilot slope, spread
     and power; None, with the reasons, where the pilot cannot support one: a measurement error, no checks, or a check
-    without a finite standard error). Each spread is its `upper_spread` at (1 − ``confidence``) (``confidence`` None:
-    the pilot's): an upper confidence bound on the count as in `seed_count`. A check with no seed variation (standard
-    error 0: one the seed cannot move, e.g. the loss input's gradient under `validate`'s linear loss) has margin 0 at
-    every count, as `validate.gate` reads it."""
+    without a finite standard error). Each spread is its `upper_spread` at ``gamma`` (None: the pilot's): an upper
+    confidence bound on the count as in `seed_count` (its region's γ there, `region_gamma`). A check with no seed
+    variation (standard error 0: one the seed cannot move, e.g. the loss input's gradient under `validate`'s linear
+    loss) has margin 0 at every count, as `validate.gate` reads it."""
     checks = record["checks"]
     if record["error"] is not None:
         return None, [f"module_conformance: {record['error']}"]
@@ -540,8 +595,8 @@ def conformance_count(record, level, confidence=CONFIDENCE):
     if reasons:
         return None, reasons
     spreads = [c["se"] * math.sqrt(c["seeds"]) for c in checks]
-    if confidence is not None:
-        spreads = [upper_spread(spread, c["seeds"] - 1, 1 - confidence) for c, spread in zip(checks, spreads)]
+    if gamma is not None:
+        spreads = [upper_spread(spread, c["seeds"] - 1, gamma) for c, spread in zip(checks, spreads)]
 
     def powers(seeds):
         return [margin_power(spread, seeds, level, c["one_sided"], TOLERANCE) for c, spread in zip(checks, spreads)]
@@ -567,20 +622,22 @@ def main():
     else:
         record = pilot["conformance"]
         level = test_level(n_row_tests(pilot["criteria"]) + (0 if record is None else record["tests"]))
-        found, effects = seed_count(pilot["criteria"], level)
+        shared = record is not None
+        found, effects = seed_count(pilot["criteria"], level, conformance=shared)
         plug_in = seed_count(pilot["criteria"], level, confidence=None)[0]
         plug_in = plug_in and plug_in["n"]
         plug_in_conformance = None if record is None else conformance_count(record, level, None)[0]
     conformance, checks = None, []      # None: no count, or the pilot skipped module_conformance
     if found is not None and record is not None:
-        conformance, checks = conformance_count(record, level)
+        conformance, checks = conformance_count(record, level, region_gamma(pilot["criteria"], CONFIDENCE, True))
         if conformance is None:
             found, effects = None, checks
     seeds = None if found is None else found["n"]
     count = {"arch": pilot["arch"], "widths": pilot["widths"], "steps": pilot["steps"], "pilot": str(args.pilot),
              "device": pilot.get("device"), "seeds": seeds, "conformance_seeds": conformance, "confidence": CONFIDENCE,
              "plug_in_seeds": plug_in, "plug_in_conformance_seeds": plug_in_conformance,
-             **({"reasons": effects} if found is None else {"search": found, "effects": effects, "conformance": checks})}
+             **({"reasons": effects} if found is None
+                else {"search": found, "effects": effects, "conformance": checks})}
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(count, indent=2) + "\n")
     plugged = f"the pilot's estimates plugged in: {plug_in} seeds, conformance {plug_in_conformance}"
