@@ -4,10 +4,12 @@ from __future__ import annotations
 from fractions import Fraction
 
 from .. import lineage, provenance, rulelang
+from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..capture import shifted
+from ..claims import core
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
-from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
+from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present, semantics
 from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
                    Primitive, Sums, Tail, equal, heavier, mix, own_first, passes, released_zeros_stated, rescaled,
                    param_along, scaled_tail, stored_std, weight_gradient, weight_std, param_axes, same_axes,
@@ -98,12 +100,13 @@ class Bias(Primitive):
 
     # ----- theory --------------------------------------------------------------------------------------------------
     # x + b: zero init, downstream sees its grown size (claims.ADD_FORWARD); its gradient sums over its copies
-    # (claims.BROADCAST_BACKWARD_SUM)
+    # (claims.BROADCAST_BACKWARD_SUM), their noise read uncorrelated
     rule_set = rulelang.RuleSet(
         "bias", forward=claim("ADD_FORWARD", a=X, b=Else(Var("sigma"), Need(Var("grown"), "grown"))),
         delta=present("ADD_BOUND", a=DX, b=UPDATE),
         backward=(claim("ADD_BACKWARD", g=G),),
-        param_activation=broadcast_pick(claim("BROADCAST_BACKWARD_SUM", copies=COPIES, mean=ONE_, noise=ONE_)))
+        param_activation=broadcast_pick(claim("BROADCAST_BACKWARD_SUM", copies=COPIES, mean=ONE_, noise=ONE_),
+                                        uncorrelated=True))
     claims = rule_set.claims()
 
     def param_roles(self, op):
@@ -115,7 +118,9 @@ class Bias(Primitive):
     def carried(self, op):
         return op.inputs
 
-    stated = released_zeros_stated
+    def stated(self, op, assumptions=None):
+        copies = (UNCORRELATED_COPY_GRADIENTS,) if core.growing(semantics.quantity(COPIES, op)) else ()
+        return released_zeros_stated(self, op, assumptions) + copies
 
     def hidden_after(self, op, hidden):
         return KEPT if hidden == MASKED else RELEASED       # -inf + b = -inf for a finite b; 0 + b is not 0 (stated)

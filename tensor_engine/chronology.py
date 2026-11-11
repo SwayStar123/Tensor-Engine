@@ -7,7 +7,8 @@ reverse-pass transposes, oriented by whichever kind comes first. Certified: sour
 output feeds its stream), and (d) on every scaling axis, of which there is one at least, rho = rows / cols does not grow
 and each use's vector count (max(uses x sequence, P_eff), x a depth-tied source's layers) grows slower than cols.
 The theorem bounds each transposed vector W^T g, not sums of them; its reading is discharged only at a use read per
-vector: no fold of overlapping windows, and no sum with another vector on the way up (`_summed`). Init only
+vector: no fold of overlapping windows, and no sum with another vector on the way up (`_summed`), where the bridge
+from the executed pass to a GenX program is stated in its place (`assumptions.TRANSPOSE_PROGRAM_BRIDGE`). Init only
 (`assumptions.TRAINED_RANDOM_BACKWARD_INDEPENDENCE`).
 """
 from __future__ import annotations
@@ -84,16 +85,17 @@ def analyse(graph: Graph, gradients: Mapping[str, frozenset[int]]) -> Chronology
             break
         flipped = kept
     uses = {name: max(map(len, _split(sources[name], flip))) for name, flip in flipped.items()}
-    live = {t for node in (*edges, *(n for out in edges.values() for n in out)) for kind, t in [node] if kind == "g"}
+    nodes = {*edges, *(node for out in edges.values() for node in out)}
+    live = {name for kind, name in nodes if kind == "g"}
     return Chronology(flipped, uses, _summed(graph, gradients, repeated, live))
 
 
 def _summed(graph: Graph, gradients: Mapping[str, frozenset[int]], repeated, live: set[str]) -> frozenset[str]:
     """The tensors whose gradient sums several vectors, and those downstream of them along ops passing gradient: a
-    gradient fan-in (two consumers' contributions, one op reading a tensor twice, a repeated block's loop), an op whose
-    backward sums copies (`Primitive.backward_copies`), may sum positions (an output position reading another, unless
-    elementwise as a fresh mask: a mix, a fold, a gather that may repeat) or sums coordinates into a parameter's gradient (`_contracts`); ``live``: the tensors whose gradient is computed. The theorem bounds each transposed vector, not their sums: non-cancellation of a sum (P51 4.5, 1B) is
-    not in Lean, and `BROADCAST_BACKWARD_SUM`'s uncorrelated copies state nothing."""
+    gradient fan-in (two consumers, one op reading a tensor twice, a repeated block's loop), copies
+    (`Primitive.backward_copies`), a position read (unless elementwise: a mix, a fold, a gather that may repeat), or
+    coordinates summed into a parameter's gradient (`_contracts`). ``live``: the tensors whose gradient is computed.
+    The theorem bounds each transposed vector, not sums of them (P51 4.5 / 1B are not in Lean)."""
     from .primitives import of
     contributions: dict[str, int] = {}
     for name in [t.name for t in graph.loss_inputs] + [block.stream.name for block in repeated] + [

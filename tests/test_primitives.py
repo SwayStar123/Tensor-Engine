@@ -320,17 +320,20 @@ def test_backward_regimes_are_read_from_the_claims(monkeypatch):
 
 @pytest.mark.parametrize("out_width, carriers", [(0, {"V"}), (1, {"V", "W"})])
 def test_a_regime_about_a_growing_sum_is_stated_only_where_the_sum_grows(out_width, carriers):
-    """A random R: its random backward (claims.LINEAR_BACKWARD_RANDOM, gated by `Claim.over`) and its grown part's
-    (`rulelang.Under` over the swapped fan-in, with the tested-use conditions) sum over R's fan-out, so W rests on them
-    only when it grows; V always does, through W's own (its fan-out grows)."""
+    """A random R: its grown part's backward (`rulelang.Under` over the swapped fan-in, with the tested-use conditions)
+    sums over R's fan-out, so W rests on it only when it grows; V always does, through W's own (its fan-out grows). Its
+    random backward rests on g's dependence on R0, not on a growing sum (claims.LINEAR_BACKWARD_RANDOM has no
+    `Claim.over`): both rest on it at any fan-out."""
     from tensor_engine import ADAM, derive_for
     from tensor_engine.assumptions import BACKWARD_ALIGNMENT
     from tensor_engine.provenance import backward_regimes
     graph = _readout_chain(out_width=out_width, zero_init=False)
     d = derive_for(graph, ADAM)
     regimes = backward_regimes(graph, d.assumptions, d.scales)
-    for stated in (TRAINED_RANDOM_BACKWARD_INDEPENDENCE, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION):
+    for stated in (BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION):
         assert {name for name, found in regimes.items() if stated in found} == carriers, stated.name
+    random = {name for name, found in regimes.items() if TRAINED_RANDOM_BACKWARD_INDEPENDENCE in found}
+    assert random == {"V", "W"}
 
 
 @pytest.mark.parametrize("grows", [True, False], ids=["growing_fan_in", "fixed_fan_in"])
@@ -503,26 +506,25 @@ def test_random_backward_independence_reaches_a_repeated_block_through_its_strea
 
 
 def test_tied_transformer_states_random_backward_independence_at_init():
-    """The tied head's embed^T g sums over the fixed vocabulary, a fixed number of terms whatever g's dependence on
-    embed (`Claim.over`): ln_f, upstream of the head only, rests on no random backward; every other trained parameter's
-    gradient passes one over a growing fan-out."""
+    """The tied head's embed^T g over the fixed vocabulary rests on g's dependence on embed like any random backward
+    (embed, tied, is never certified): ln_f, upstream of the head only, rests on it with every other trained
+    parameter."""
     g = M.deep_transformer(tied=True)
     trained = {name for name, p in g.params.items() if p.trainable}
-    assert _carriers(g, assumptions=Assumptions(gradient_scale="init")) == trained - {"ln_f"}
+    assert _carriers(g, assumptions=Assumptions(gradient_scale="init")) == trained
 
 
 @pytest.mark.parametrize("vocab_grows", [True, False], ids=["growing_vocab", "fixed_vocab"])
-def test_a_tied_head_states_random_backward_independence_over_a_growing_vocabulary(vocab_grows):
-    """embed -> W -> relu -> ln_f -> the tied head embed^T: the head's backward sums over the vocabulary, so ln_f, W
-    and embed rest on its random backward exactly when the vocabulary grows (embed, tied, is never certified); W^T's, a
-    sum over the growing width, is certified at init (`chronology`: W is a separate source, used in order)."""
+def test_a_tied_head_states_random_backward_independence_at_any_vocabulary(vocab_grows):
+    """embed -> W -> relu -> ln_f -> the tied head embed^T: ln_f, W and embed rest on the head's random backward at a
+    growing or fixed vocabulary alike (embed, tied, is never certified); W^T's is certified at init (`chronology`: W
+    is a separate source, used in order)."""
     from tensor_engine import Graph
     g = Graph()
     vocab, d = g.dim("vocab", **({"width": 1} if vocab_grows else {})), g.dim("d_model", width=1)
     h = g.act(g.linear(g.linear(g.input("tokens", vocab), d, "embed"), d, "W"), "relu", "a")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed", shared="embed", scale=None, free_axes=("width",)))
-    expected = {"embed", "W", "ln_f"} if vocab_grows else set()
-    assert _carriers(g, assumptions=Assumptions(gradient_scale="init")) == expected
+    assert _carriers(g, assumptions=Assumptions(gradient_scale="init")) == {"embed", "W", "ln_f"}
 
 
 @pytest.mark.parametrize("taps", [0, 1], ids=["fixed_kernel", "growing_kernel"])

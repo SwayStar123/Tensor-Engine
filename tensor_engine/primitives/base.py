@@ -444,7 +444,7 @@ class Primitive:
 
     def backward_certificates(self, op: Op) -> dict:
         """The regimes its backward rules read (`claims.core.regimes_read`) that a fact of `chronology` discharges at
-        this use at init gradients: regime -> query(chronology, op)."""
+        this use at init gradients: regime -> (query(chronology, op), the premise stated in its place)."""
         return {}
 
     def matrix_use(self, op: Op):

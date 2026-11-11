@@ -6,8 +6,9 @@ from dataclasses import replace
 from functools import reduce
 
 from .. import chronology, lineage, measurable, provenance, rulelang, rules
-from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, RANDOM_BACKWARD_INDEPENDENCE,
-                           TRAINED_GAIN_READING, VANISHING_Z_DOT)
+from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, GAUSSIAN_BACKWARD_LAW, PER_BLOCK_ACTION,
+                           RANDOM_BACKWARD_INDEPENDENCE, TRAINED_GAIN_READING, TRANSPOSE_PROGRAM_BRIDGE,
+                           VANISHING_Z_DOT)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -209,7 +210,7 @@ class Linear(Primitive):
         return {VANISHING_Z_DOT: measurable.independent_of_weight}
 
     def backward_certificates(self, op):
-        return {RANDOM_BACKWARD_INDEPENDENCE: chronology.ordered}
+        return {RANDOM_BACKWARD_INDEPENDENCE: (chronology.ordered, TRANSPOSE_PROGRAM_BRIDGE)}
 
     def matrix_use(self, op):
         """W x or W^T x per vector (a lookup: a one-hot column; a convolution: its unfolded patches); a value-changing
@@ -576,6 +577,8 @@ class Linear(Primitive):
             # claims.LINEAR_BACKWARD_RANDOM: E (k W^T delta)_j^2 = k^2 sigma^2 Sum_i E delta_i^2 (Gaussian: a sum over the
             # outputs); a one-hot input has no gradient
             orthogonal_rows = rows if ctx.init_law == InitLaw.ORTHOGONAL else None
+            if not selects and sigma and op.inputs[0].producer is not None:     # a formed gradient read as a law
+                sc.state(GAUSSIAN_BACKWARD_LAW)
             return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0) if selects else
                     mixed_gaussian(g, factor ** 2 * sigma ** 2 * rows * g.rms ** 2, fan_in, orthogonal_rows),)
 

@@ -2578,6 +2578,18 @@ def test_dense_input_default_is_gaussian_and_can_be_stated_explicitly():
     assert any(s.name == "input law override" for s in specified.stated)
 
 
+@pytest.mark.parametrize("depth, reads", [(1, True), (0, False)])
+def test_a_formed_linear_backward_states_its_gaussian_law(depth, reads):
+    """`Linear.first_step` reads W_out^T delta as a Gaussian law where that gradient reaches an op (the hidden layer's),
+    not where its input is the data's."""
+    from tensor_engine.assumptions import GAUSSIAN_BACKWARD_LAW
+    graph = mlp(depth=depth, biases=False)
+    derivation = derive_for(graph, SGD)
+    shape = Shape({"in": 8, "hidden": 16, "out": 4}, {"width": 1.0}, {})
+    model = GraphModel(graph, derivation, parameterize(derivation, SGD), shape)
+    assert (GAUSSIAN_BACKWARD_LAW in step_constants(model, SGD, betas=DEFAULT_BETAS).stated) is reads
+
+
 def test_probe_group_constants_use_unprobed_theory():
     from tensor_engine.assumptions import SpectralProbe
     model = _small_model(MUON)

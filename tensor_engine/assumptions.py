@@ -401,6 +401,30 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     trained=TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
 )
 
+TRANSPOSE_PROGRAM_BRIDGE = Stated(
+    "transpose program bridge",
+    "Where `chronology.ordered` discharges `random backward independence`, the init forward, loss and reverse pass, "
+    "run in a topological order of its dataflow, is read as a GenX program (claims.TRANSPOSE_EVENT_PROGRAM): each "
+    "certified source read only by its counted matrix-vector uses, every other value a measurable function of earlier "
+    "outputs, of the data and of randomness independent of the sources (dropout masks, by Fubini). Not in Lean.",
+    consequence=("transpose_event_program",),
+)
+
+GAUSSIAN_BACKWARD_LAW = Stated(
+    "gaussian backward law",
+    "The first-step constants read a random linear map's backward product W^T g at init as Gaussian with the CLT "
+    "mean square (claims.LINEAR_BACKWARD_RANDOM): a law, stronger than `random backward independence`'s size "
+    "reading, which claims.TRANSPOSE_EVENT_PROGRAM does not give.",
+)
+
+UNCORRELATED_COPY_GRADIENTS = Stated(
+    "uncorrelated copy gradients",
+    "The CLT term K s^2 of a sum over a growing number K of copies' gradients (claims.BROADCAST_BACKWARD_SUM: expand's "
+    "backward without a common part, every one at init; a bias's gradient) reads the copies' gradient noise pairwise "
+    "uncorrelated. Identical copies (x -> expand -> tanh -> a quadratic loss) give K^2 s^2.",
+    consequence=("broadcast_backward_sum",),
+)
+
 BACKWARD_ALIGNMENT = Stated(
     "backward alignment",
     "A grown weight part's W^T g is read with the update's declared structure acting on the backward signal g as it "

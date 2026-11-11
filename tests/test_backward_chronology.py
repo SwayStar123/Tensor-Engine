@@ -25,7 +25,8 @@ import torch
 from scipy.stats import binom, chi2, norm
 
 from tensor_engine import Assumptions, Graph, derive_for, torch_ops
-from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE
+from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
+                                       TRANSPOSE_PROGRAM_BRIDGE)
 from tensor_engine.calculus import SGD
 
 WIDTHS = (128, 256, 512)
@@ -157,14 +158,15 @@ def test_an_ordered_program_lies_in_the_sandwich(act, rho):
     part is only checked against its per-seed bound |W U|_op^2 |g|^2; no finite-width upper band is derived, the upper
     end 1 + rho is the limit (P39). Identity: n |W^T W x|^2 / |W x|^2 is chi^2_{m + n - 1} exactly (W x / |x| and
     W P_x^perp independent), mean 1 + rho - 1/n: the upper end is attained. The graph is certified: the init reading
-    is discharged, the trained one stated."""
+    is discharged onto the GenX bridge, the trained one stated."""
     for n in WIDTHS:
         runs = _check_ordered(n, rho, act)
         if act == "identity":
             first = sum(run["first"] for run in runs)
             assert _chi2_holds(first, SEEDS * (rho * n + n - 1)), (n, first)
     # W^T g is the backward signal E's gradient reads (W's own gradient does not use it)
-    assert RANDOM_BACKWARD_INDEPENDENCE not in derive_for(_ordered_graph(act, rho), SGD, INIT).param_stated["E"]
+    at_init = derive_for(_ordered_graph(act, rho), SGD, INIT).param_stated["E"]
+    assert RANDOM_BACKWARD_INDEPENDENCE not in at_init and TRANSPOSE_PROGRAM_BRIDGE in at_init
     assert TRAINED_RANDOM_BACKWARD_INDEPENDENCE in derive_for(_ordered_graph(act, rho), SGD).param_stated["E"]
 
 
@@ -246,7 +248,8 @@ def test_alternating_uses_cancel_below_the_ordered_lower_end_and_stay_stated():
         if drop_truth - tolerance > 0:
             assert drop - spread * se > 0, (n, drop, se, spread)
     # W's backward products reach E's gradient, so E's coefficients carry the reading
-    assert RANDOM_BACKWARD_INDEPENDENCE in derive_for(_alternating(), SGD, INIT).param_stated["E"]
+    stated = derive_for(_alternating(), SGD, INIT).param_stated["E"]
+    assert RANDOM_BACKWARD_INDEPENDENCE in stated and TRANSPOSE_PROGRAM_BRIDGE not in stated
 
 
 def _wishart_moments(n: int) -> torch.Tensor:
@@ -311,7 +314,8 @@ def test_a_tied_embedding_breaks_the_sandwich_and_stays_stated():
             ratio, se = _ratio_of_means(energies[i], energies[i - 1])
             assert ratio - c * se > 2, (n, i, ratio, se, c)
     # E is the tied matrix: its gradient reads the backward products T^T g
-    assert RANDOM_BACKWARD_INDEPENDENCE in derive_for(_tied_graph(), SGD, INIT).param_stated["E"]
+    stated = derive_for(_tied_graph(), SGD, INIT).param_stated["E"]
+    assert RANDOM_BACKWARD_INDEPENDENCE in stated and TRANSPOSE_PROGRAM_BRIDGE not in stated
 
 
 def test_the_paired_standard_error_is_the_paired_influences():

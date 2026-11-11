@@ -2,11 +2,11 @@
 the copies' gradients that they share, a CLT sum otherwise (todo P0.7.1).
 
 The reading is derived per expand op from the graph (`provenance.copy_common`: a trainable weight, not upstream of the expand,
-on or after a consumer of its copies) and applies at the training gradient scale only; at init the copies' gradients are
-independent mean-zero, so the sum is CLT whatever is trainable. Checked against (1) the Tensor Programs limit of the same
-graph (`tp.program`, which the engine's reading did not enter) and (2) finite-width execution
-(`experiments/copy_gradient.py`: the gradient at the shared value's output along width over independent seed sets
-(`tests/slope_null.py`), Adam and SGD).
+on or after a consumer of its copies) and applies at the training gradient scale only; at init the sum is read CLT
+whatever is trainable, under the stated `uncorrelated copy gradients` (identical copies break it, executed). Checked
+against (1) the Tensor Programs limit of the same graph (`tp.program`, which the engine's reading did not enter) and
+(2) finite-width execution (`experiments/copy_gradient.py`: the gradient at the shared value's output along width over
+independent seed sets (`tests/slope_null.py`), Adam and SGD).
 """
 import gc
 from fractions import Fraction
@@ -16,12 +16,14 @@ import pytest
 import torch
 
 from experiments.copy_gradient import CASES, mean_fractions
-from tensor_engine import ADAM, SGD, Assumptions, derive_for, parameterize, provenance
+from tensor_engine import ADAM, SGD, Assumptions, Graph, derive_for, parameterize, provenance
+from tensor_engine.assumptions import UNCORRELATED_COPY_GRADIENTS
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import total_size
 from tensor_engine.rules import sum_gains
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.tp.program import LimitModel
+from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.model_zoo import models as M
 from tests.cached import copied
 from tests.slope_null import SETS, Mean, log_slope
@@ -39,6 +41,38 @@ def _grads(trainable: bool, optimizer, **assumptions):
     """The shared value's gradient at the training scale and at init (where every sum is CLT)."""
     return tuple(derive_for(M.copy_sum(trainable), optimizer, Assumptions(gradient_scale=scale, **assumptions))
                  .params["V"].grad for scale in ("training", "init"))
+
+
+def _identical_copies(growing: bool = True, bias: bool = False) -> Graph:
+    """tok -> E -> expand into copies (``growing``: with width) -> (``bias``: + b over features) -> tanh -> loss."""
+    g = Graph()
+    vocab, n = g.dim("vocab", base_size=8), g.dim("n", base_size=16)
+    copies = g.dim("copies", width=1, base_size=2) if growing else g.dim("copies", base_size=2)
+    x = g.expand(g.linear(g.input("tok", vocab), n, "E"), (copies, n), "x_c", new=(0,))
+    g.loss(g.act(g.bias(x, "b", (n,)) if bias else x, "tanh"))
+    return g
+
+
+def test_identical_copies_sum_coherently_at_init_and_the_clt_reading_is_stated():
+    """Executed (GraphModel, float64) under a quadratic loss: every copy's gradient is tanh(x) tanh'(x), so the sum
+    over K copies has K times the CLT size K ms(g_c), at both widths. The engine reads that sum as CLT (expand's
+    backward, a bias's gradient over its copies) and states the copies uncorrelated, at either gradient scale; a fixed
+    number of copies states nothing."""
+    g = _identical_copies()
+    d = derive_for(g, SGD, Assumptions(gradient_scale="init"))
+    for ratio in (1, 8):
+        torch.manual_seed(ratio)
+        shape = Shape({"vocab": 8, "n": 16, "copies": 2}, {"width": ratio}, {})
+        model = GraphModel(g, d, parameterize(d, SGD), shape).double()
+        (y,), rec = model.forward(torch.tensor([[3]]), record=True, retain_grad=True)
+        (y.pow(2).sum() / 2).backward()
+        summed, copy = rec["E"][0].grad.pow(2).mean(), rec["x_c"][0].grad.pow(2).mean()
+        assert float(summed / (2 * ratio * copy)) == pytest.approx(2 * ratio)
+    for scale in ("init", "training"):
+        at = Assumptions(gradient_scale=scale)
+        assert UNCORRELATED_COPY_GRADIENTS in derive_for(_identical_copies(), SGD, at).param_stated["E"]
+        assert UNCORRELATED_COPY_GRADIENTS in derive_for(_identical_copies(bias=True), SGD, at).param_stated["b"]
+        assert UNCORRELATED_COPY_GRADIENTS not in derive_for(_identical_copies(growing=False), SGD, at).stated
 
 
 # a coherent sum over the copies against a CLT one, read from the engine's sum rule (`rules.sum_gains`)

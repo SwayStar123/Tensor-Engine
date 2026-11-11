@@ -14,7 +14,8 @@ import pytest
 import torch
 
 from tensor_engine import Assumptions, Graph, Mono, chronology, derive_for, provenance, torch_ops
-from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE
+from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
+                                       TRANSPOSE_PROGRAM_BRIDGE)
 from tensor_engine.calculus import SGD
 from tensor_engine.init_law import InitLaw, stated
 from tensor_engine.model_zoo import models as M
@@ -28,7 +29,7 @@ SEEDS = 8
 SIGMAS = 4                  # two-sided ~6e-5 per check for a ratio of seed means (`test_backward_chronology`)
 DELTA = 0.05                # the theorem's failure probability at the executed positive check
 HALF = Mono.of(width=Fraction(1, 2))
-TRAINED_MLP = {"W_in", "b_in"}      # upstream of W_h1^T g, the one random backward over a growing fan-out
+TRAINED_MLP = {"W_in", "b_in", "W_h1", "b_h1"}      # upstream of W_h1^T g and of the fixed-fan-out W_out^T g
 
 
 def _chronology(graph: Graph) -> chronology.Chronology:
@@ -71,11 +72,13 @@ def test_ordinary_untied_networks_are_certified_and_discharge_the_init_reading()
     pass: all certified (a fixed-fan-in input map in its transposed orientation). The MLP's gradient is summed nowhere:
     the init reading is discharged on every parameter, the trained one stated upstream of its hidden backward. The
     transformer's residual stream sums each block's W^T g with the skip gradient (non-cancellation, P51 4.5, is not in
-    Lean): every use's vector reaches a sum, none is discharged."""
+    Lean): every use's vector reaches a sum, none is discharged. A discharge states the GenX bridge in its place."""
     for graph in (M.mlp(), M.transformer()):
         matrices = {name for name, p in graph.params.items() if p.is_matrix}
         assert _certified(graph).keys() == matrices
     assert _carriers(M.mlp()) == set()
+    assert _carriers(M.mlp(), stated=TRANSPOSE_PROGRAM_BRIDGE) == TRAINED_MLP
+    assert _carriers(M.transformer(), stated=TRANSPOSE_PROGRAM_BRIDGE) == set()
     assert _discharged(M.transformer()) == set()
     assert _carriers(M.mlp(), Assumptions(), TRAINED_RANDOM_BACKWARD_INDEPENDENCE) == TRAINED_MLP
     assert _certified(M.mlp()) == {"W_in": True, "W_h1": False, "W_out": False}
@@ -618,13 +621,48 @@ def _gather_terms(ratio: int, seed: int) -> tuple[float, float]:
 
 def test_a_repeated_gather_upstream_keeps_the_statement():
     """A fixed position map that may repeat (here a gather of one position twice) sums the positions' W^T g: they
-    cancel, the ratio to the CLT size falling with width (executed): W's use is not discharged. (Its readout has a
-    fixed fan-out, at which the engine states no backward reading at all, guard or not: docs/todo.md.)"""
+    cancel, the ratio to the CLT size falling with width (executed): W's use, a fixed-fan-out readout, is not
+    discharged and its init reading stays stated."""
     (small, small_se), (large, large_se) = (
         _ratio_of_means([_gather_terms(ratio, seed) for seed in range(SEEDS)]) for ratio in (2, 64))
     assert large + SIGMAS * large_se < min(1 / 2, (small - SIGMAS * small_se) / 3), (small, large)
     assert _certified(_repeated_gather())["W"] is False
     assert _discharged(_repeated_gather()) == set()
+    assert _carriers(_repeated_gather()) == {"E"}
+    assert _carriers(_repeated_gather(), stated=TRANSPOSE_PROGRAM_BRIDGE) == set()
+
+
+def _readout() -> Graph:
+    """tok -> E -> x -> W (n -> 8 vocab) -> loss: W^T g has a fixed fan-out."""
+    g = Graph()
+    vocab, n = g.dim("vocab", base_size=8), g.dim("n", width=1)
+    g.loss(g.linear(g.linear(g.input("tok", vocab), n, "E"), vocab, "W"))
+    return g
+
+
+def test_a_fixed_fan_out_readout_reads_its_backward_like_any_linear():
+    """claims.LINEAR_BACKWARD_RANDOM's reading of W^T g rests on g's dependence on W0, whatever the fan-out: certified
+    (rho -> 0), the init reading is discharged onto the bridge; the trained reading is stated."""
+    assert _certified(_readout()) == {"E": True, "W": False}
+    assert _discharged(_readout()) == {"W"}
+    assert _carriers(_readout()) == set()
+    assert _carriers(_readout(), stated=TRANSPOSE_PROGRAM_BRIDGE) == {"E"}
+    assert _carriers(_readout(), Assumptions(), TRAINED_RANDOM_BACKWARD_INDEPENDENCE) == {"E"}
+
+
+GUARDED = {"mlp": M.mlp, "transformer": M.transformer, "tied": _tied, "reuse": _reuse,
+           "reuse_detached": lambda: _reuse(detach=True), "chain": _chain, "gather": _repeated_gather,
+           "readout": _readout, "crossed": lambda: _crossed(cycle=False), "cycle": lambda: _crossed(cycle=True)}
+
+
+@pytest.mark.parametrize("make", GUARDED.values(), ids=GUARDED.keys())
+def test_a_discharge_states_the_bridge_where_the_init_reading_was(make, monkeypatch):
+    """The guard swaps the init reading for the bridge at each discharged use, on the same parameters: with the guard
+    off, the init reading's carriers are those of the two with it on."""
+    on = _carriers(make()) | _carriers(make(), stated=TRANSPOSE_PROGRAM_BRIDGE)
+    monkeypatch.setattr(chronology, "ordered", lambda facts, op: False)
+    assert _carriers(make()) == on
+    assert _carriers(make(), stated=TRANSPOSE_PROGRAM_BRIDGE) == set()
 
 
 @pytest.mark.parametrize("per_feature", [False, True])

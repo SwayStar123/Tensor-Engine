@@ -951,7 +951,8 @@ def backward_reads(graph: Graph, assumptions, scales: dict) -> dict[Op, dict[int
 
 def _held(graph: Graph, assumptions, reads: dict) -> dict:
     """``reads`` as read at the derivation's gradient scale: at training scale each regime's trained reading
-    (`Stated.trained`), at init without the regimes a use's backward certificates discharge (`chronology`)."""
+    (`Stated.trained`), at init each regime a use's backward certificate discharges (`chronology`) replaced by the
+    premise the discharge rests on."""
     from . import chronology, primitives
     from .assumptions import GradientScale
     if assumptions.gradient_scale == GradientScale.TRAINING:
@@ -960,8 +961,9 @@ def _held(graph: Graph, assumptions, reads: dict) -> dict:
     facts = chronology.analyse(graph, {op.output.name: frozenset(found) for op, found in reads.items()})
     out = {}
     for op, found in reads.items():
-        held = {s for s, holds in primitives.of(op).backward_certificates(op).items() if holds(facts, op)}
-        out[op] = {i: tuple(r for r in regimes if r not in held) for i, regimes in found.items()}
+        held = {s: premise for s, (holds, premise) in primitives.of(op).backward_certificates(op).items()
+                if holds(facts, op)}
+        out[op] = {i: tuple(dict.fromkeys(held.get(r, r) for r in regimes)) for i, regimes in found.items()}
     return out
 
 

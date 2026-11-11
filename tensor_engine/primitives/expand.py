@@ -7,12 +7,15 @@ read from the dims, which may coincide (e.g. as many kv heads as copies of each)
 from __future__ import annotations
 
 from .. import rulelang
+from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
 from .base import (KEPT, MOVES_COORDINATES, POSITION_WISE, Accumulation, Dependence, Primitive, Sums,
                    backward_coherence, own_first, rescaled)
 from .dependence import Gather
+
+COPY_COUNT = Sub(Var("output_size"), Var("input_size"))          # an input feature's copies
 
 
 class Expand(Gather, Primitive):
@@ -70,11 +73,11 @@ class Expand(Gather, Primitive):
 
     # ----- theory --------------------------------------------------------------------------------------------------
     # the gradient of a repeated feature sums over its copies (claims.BROADCAST_BACKWARD_SUM): coherently where the
-    # copies' gradients have a common part at training scale, as a CLT sum otherwise (and at init)
+    # copies' gradients have a common part at training scale, else (and at init) a CLT sum of uncorrelated copies
     rule_set = rulelang.RuleSet(
         "expand", forward=claim("EXPAND_FORWARD", x=X), delta=present("EXPAND_FORWARD", x=DX),
-        backward=(pick(claim("BROADCAST_BACKWARD_SUM", copies=Sub(Var("output_size"), Var("input_size")),
-                                  mean=G, noise=G), Flag("copy_common")),))
+        backward=(pick(claim("BROADCAST_BACKWARD_SUM", copies=COPY_COUNT, mean=G, noise=G), Flag("copy_common"),
+                       COPY_COUNT),))
     claims = rule_set.claims()
 
     def hidden_after(self, op, hidden):
@@ -140,7 +143,10 @@ class Expand(Gather, Primitive):
         # the gradient of a feature sums over its copies' gradients, taken independent (a random linear map's rows differ per
         # copy): ms times the copies (claim BROADCAST_BACKWARD_SUM, the independent part)
         def backward(g):
-            return (g if copies == 1 else replace(g, rms=g.rms * copies ** 0.5, abs_mean=None, kurt=3.0),)
+            if copies == 1:
+                return (g,)
+            sc.state(UNCORRELATED_COPY_GRADIENTS)
+            return (replace(g, rms=g.rms * copies ** 0.5, abs_mean=None, kurt=3.0),)
         return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)      # claim EXPAND_FORWARD: the same entries
 
     def limit(self, op, model, xs, layer, name):
