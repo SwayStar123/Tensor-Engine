@@ -264,14 +264,15 @@ lemma meas_wcol (n a b : ℕ) : Measurable fun G : Fin n → Fin a → ℝ => wc
 
 noncomputable def wipn {n : ℕ} (x y : Fin n → ℝ) : ℝ := (∑ i, x i * y i) / n
 
-/-- Witness program: moment feedback in the inputs, readout support m = 1024, matrix 1 uncertified and used transposed before forward. -/
+/-- Witness program: moment feedback in the inputs, forward inputs supported on d = 2^19 and transposed ones on m = 2^15
+    (N = 2^20), matrix 1 uncertified and used transposed before forward. -/
 noncomputable def witX : InMap := fun {_} a G i =>
-  if a = 0 then 1
+  if a = 0 then (if (i : ℕ) < 2 ^ 19 then 1 else 0)
   else if a = 1 then wcol G 0 i
   else if a = 2 then wcol G 1 i * wipn (wcol G 1) (wcol G 1)
-  else if a = 3 then Real.sin (wcol G 2 i)
-  else if a = 4 then (if (i : ℕ) < 1024 then wcol G 3 i * wipn (wcol G 3) (wcol G 3) else 0)
-  else if a = 5 then (if (i : ℕ) < 1024 then wcol G 4 i else 0)
+  else if a = 3 then (if (i : ℕ) < 2 ^ 19 then Real.sin (wcol G 2 i) else 0)
+  else if a = 4 then (if (i : ℕ) < 2 ^ 15 then wcol G 3 i * wipn (wcol G 3) (wcol G 3) else 0)
+  else if a = 5 then (if (i : ℕ) < 2 ^ 15 then wcol G 4 i else 0)
   else 0
 
 lemma measWitX : Meas witX := by
@@ -295,19 +296,20 @@ def witMat : ℕ → Fin 2 := fun t => if t = 1 ∨ t = 2 then 1 else 0
 def witTr : ℕ → Bool := fun t => decide (t = 1 ∨ t = 4 ∨ t = 5)
 
 /-- `transpose_sandwich_program` instantiated (all hypotheses discharged): M = 2 matrices, matrix 1 uncertified and used
-    transposed before forward, certified source 0 rectangular (m = 1024 ≪ d = N = 2^20) with two forward then two
-    transposed uses among K = 6 instructions (inputs with moment feedback), cap = 2, u = 7, ε = 1/10, δ = 1/2. -/
+    transposed before forward, certified source 0 rectangular and padded (m = 2^15, ρ = 1/16, d = 2^19 < N = 2^20) with
+    two forward then two transposed uses among K = 6 instructions (inputs with moment feedback, zero beyond d resp. m),
+    cap = 2, u = 7, ε = 1/10, δ = 1/2. -/
 theorem program_witness :
     matsLaw 2 (2 ^ 20) {W | ∃ w ∈ ({0} : Finset (Fin 2)), ∃ k < 6, witMat k = w ∧ witTr k = true ∧
-      ¬ ((1 - (1 / 10 : ℝ)) * ((∑ i, topV 1024 (xin witX (gvarsT witMat witTr witX (2 ^ 20) 6 W) k) i ^ 2) / (2 ^ 20 : ℕ))
-          ≤ (∑ j, Ops.linearT (1 / √((2 ^ 20 : ℕ) : ℝ)) (topBlk 1024 (2 ^ 20) (blk W w))
-              (topV 1024 (xin witX (gvarsT witMat witTr witX (2 ^ 20) 6 W) k)) j ^ 2) / (2 ^ 20 : ℕ) ∧
-        (∑ j, Ops.linearT (1 / √((2 ^ 20 : ℕ) : ℝ)) (topBlk 1024 (2 ^ 20) (blk W w))
-              (topV 1024 (xin witX (gvarsT witMat witTr witX (2 ^ 20) 6 W) k)) j ^ 2) / (2 ^ 20 : ℕ)
-          ≤ (1 + ((1024 : ℕ) : ℝ) / (2 ^ 20 : ℕ) + 1 / 10) * ((∑ i, topV 1024 (xin witX (gvarsT witMat witTr witX (2 ^ 20) 6 W) k) i ^ 2) / (2 ^ 20 : ℕ)))}
+      ¬ ((1 - (1 / 10 : ℝ)) * ((∑ i, topV (2 ^ 15) (xin witX (gvarsT witMat witTr witX (2 ^ 20) 6 W) k) i ^ 2) / (2 ^ 19 : ℕ))
+          ≤ (∑ j, Ops.linearT (1 / √((2 ^ 19 : ℕ) : ℝ)) (topBlk (2 ^ 15) (2 ^ 19) (blk W w))
+              (topV (2 ^ 15) (xin witX (gvarsT witMat witTr witX (2 ^ 20) 6 W) k)) j ^ 2) / (2 ^ 19 : ℕ) ∧
+        (∑ j, Ops.linearT (1 / √((2 ^ 19 : ℕ) : ℝ)) (topBlk (2 ^ 15) (2 ^ 19) (blk W w))
+              (topV (2 ^ 15) (xin witX (gvarsT witMat witTr witX (2 ^ 20) 6 W) k)) j ^ 2) / (2 ^ 19 : ℕ)
+          ≤ (1 + ((2 ^ 15 : ℕ) : ℝ) / (2 ^ 19 : ℕ) + 1 / 10) * ((∑ i, topV (2 ^ 15) (xin witX (gvarsT witMat witTr witX (2 ^ 20) 6 W) k) i ^ 2) / (2 ^ 19 : ℕ)))}
       ≤ ENNReal.ofReal (1 / 2) := by
   have h := transpose_sandwich_program (M := 2) (N := 2 ^ 20) (K := 6) witMat witTr witX measWitX
-    {0} (fun _ => 1024) (fun _ => 2 ^ 20) (fun _ _ => ⟨by norm_num, le_rfl⟩)
+    {0} (fun _ => 2 ^ 15) (fun _ => 2 ^ 19) (fun _ _ => ⟨by norm_num, by norm_num⟩)
     (fun w hw s t hs ht hms hmt hts htt => by
       rw [Finset.mem_singleton.1 hw] at hms hmt
       simp only [witMat, witTr, decide_eq_true_eq, decide_eq_false_iff_not] at hms hmt hts htt
@@ -316,7 +318,16 @@ theorem program_witness :
       · by_cases h12' : t = 1 ∨ t = 2
         · simp [h12'] at hmt
         · omega)
-    (fun _ _ _ _ _ _ _ i hi => absurd hi (not_le.2 i.isLt))
+    (fun w hw G t ht hmt htt i hi => by
+      rw [Finset.mem_singleton.1 hw] at hmt
+      simp only [witMat, witTr, decide_eq_false_iff_not] at hmt htt
+      have h03 : t = 0 ∨ t = 3 := by
+        by_cases h12 : t = 1 ∨ t = 2
+        · simp [h12] at hmt
+        · omega
+      have hi' : ¬ ((i : ℕ) < 2 ^ 19) := not_lt.2 hi
+      norm_num at hi'
+      rcases h03 with rfl | rfl <;> simp [xin, witX, hi'])
     (fun w hw G t ht hmt htt i hi => by
       rw [Finset.mem_singleton.1 hw] at hmt
       have hle : t ≤ 6 := ht.le
@@ -325,7 +336,8 @@ theorem program_witness :
         by_cases h12 : t = 1 ∨ t = 2
         · simp [h12] at hmt
         · omega
-      have hi' : ¬ ((i : ℕ) < 1024) := not_lt.2 hi
+      have hi' : ¬ ((i : ℕ) < 2 ^ 15) := not_lt.2 hi
+      norm_num at hi'
       rcases h45 with rfl | rfl <;> simp [xin, witX, hi'])
     2 (fun w hw => by
       rw [Finset.mem_singleton.1 hw]

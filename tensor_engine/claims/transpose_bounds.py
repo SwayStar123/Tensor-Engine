@@ -161,8 +161,8 @@ def _band(constants, rho, counts, sources, delta, d):
 
 TRANSPOSE_EVENT_PROGRAM = Claim(
     name="transpose_event_program",
-    used_by=("chronology.Chronology.band (the certified sources' band); the guard chronology.ordered discharges "
-             "RANDOM_BACKWARD_INDEPENDENCE's init reading at a certified use read per vector"),
+    used_by=("chronology.ordered (the guard reading the hypotheses: forward-before-transposed order, cap); "
+             "discharges RANDOM_BACKWARD_INDEPENDENCE's init reading at a certified use read per vector"),
     statement=("P51 Theorem 1A on the executed program (GenX): matrix-vector uses Ops.linear / Ops.linearT of iid "
                "Gaussian sources (N x N), every input a measurable function of earlier outputs and of fixed data "
                "(norms, empirical moments, gates and the loss gradient allowed). Certified source w: the top-left "
@@ -173,16 +173,17 @@ TRANSPOSE_EVENT_PROGRAM = Claim(
                "|Wc| 4 9^cap e^-u <= delta and u / d_w <= eps^2 / (64 (1 + m_w / d_w)) for every certified w "
                "(0 < eps <= 1), then with probability >= 1 - delta, simultaneously over every transposed use: "
                "(1 - eps) rho_w Q <= R <= (1 + rho_w + eps) rho_w Q (R = |y|^2 / d, rho Q = |delta|^2 / d, "
-               "rho_w = m_w / d_w). The theorem holds for every fixed X (conditional on data and on randomness "
-               "independent of the matrices). That the engine's graph in a topological order is such a program is "
-               "the guard's reading (chronology), not formalised; the engine checks only the asymptotic ray reading, "
-               "with delta fixed. On a scaling ray the reading of rms(W^T g) at sigma + f/2 + gamma + kappa "
+               "rho_w = m_w / d_w). The theorem holds for every fixed X; integrating it over the data and randomness "
+               "independent of the matrices (Fubini, X jointly measurable in them) and reading the engine's pass as "
+               "such a program are not formalised (assumptions.TRANSPOSE_PROGRAM_BRIDGE); the engine checks only the "
+               "asymptotic ray reading, with delta fixed. On a scaling ray the reading of rms(W^T g) at sigma + f/2 + gamma + "
+               "kappa "
                "(claims.LINEAR_BACKWARD_RANDOM) is then a tolerated two-sided size where rho_w = O(1) and "
                "(1 + rho*)(max cap + log |Wc|) = o(min_w d_w). Witness (`TransposeBounds.program_witness`): the "
                "theorem instantiated, all hypotheses discharged, for two matrices (matrix 1 uncertified, "
-               "transposed before forward), certified source 0 rectangular (m = 1024, d = N = 2^20) with two "
-               "forward then two transposed uses among K = 6, moment feedback in the inputs, eps = 1/10, "
-               "delta = 1/2: the bad event has probability <= 1/2."),
+               "transposed before forward), certified source 0 rectangular and padded (m = 2^15, rho = 1/16, "
+               "d = 2^19 < N = 2^20) with two forward then two transposed uses among K = 6, moment feedback in the "
+               "inputs, eps = 1/10, delta = 1/2: the bad event has probability <= 1/2."),
     terms=(),
     constants=(("tail", Fraction(64)), ("net", Fraction(9)), ("union", Fraction(4))),
     evaluator=_band,
