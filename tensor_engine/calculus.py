@@ -135,6 +135,11 @@ class Optimizer:
         """Whether L2 is added to the gradient before this update transform."""
         return False
 
+    def steps_at_zero_gradient(self, param, geometry: ParamGeometry) -> bool:
+        """Whether a nonzero parameter moves on an exactly zero gradient by a full step: L2 coupled into the gradient
+        of a step not linear in it, which normalises lambda W alone to an lr-sized step (`onset`'s ``stepping``)."""
+        return self.gradient_coupled_l2_for(param, geometry) and not self.gradient_linear(param, geometry)
+
     def gradient_linear(self, param, geometry: ParamGeometry) -> bool:
         """Whether a gradient residue ~u moves the weight by O(u lr) (`Transform.linear`): through a raw sphere or
         Stiefel retraction linearly to first order, through a spectral ball's projection 1-Lipschitz (not linear: the
