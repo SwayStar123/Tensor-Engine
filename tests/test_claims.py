@@ -209,7 +209,7 @@ _ASSUMED_EXEMPT = {      # reviewed: the prose's "assumed" is one the claim's us
     **dict.fromkeys(("attend_coherent_bound", "delta_rule_readout_moment", "depthmix_convex_bound",
                      "weighted_sum_coherent"), _COHERENT_AVERAGE),
     "norm_mlp_init_eps0": "'not derived' is about steps t >= 1, which the claim does not cover",
-    "prenorm_gain_adam_trained_alpha_one": "'not derived' is about alpha = 1/2, which this alpha = 1 claim does not cover",
+    "prenorm_gain_adam_trained_alpha_one": "'not derived' is about alpha = 1/2, outside this alpha = 1 claim",
     "rank_window": "'not derived' names its scope: a sequence, not a matrix",
     "rank_fraction_spread": "'not derived' names its scope: a sequence, not a matrix",
     "activated_covariance_counterexamples": "the constants are given to Lean and checked by quadrature",

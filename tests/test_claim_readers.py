@@ -130,7 +130,8 @@ def test_a_function_reads_a_claim_only_when_it_computes_from_it():
     expression or a return only formatted into a message, a guard that only warns or raises on both branches, a
     ``self.x =`` or ``d[k] =`` binding (not ``self`` nor ``k``), a name a nested scope rebinds. Read through a lambda,
     the field or the container so bound, and a return value whose function is also called unresolved (``h.gain()``)
-    or held as a value (a table); a literal unpacked by position (the discarded slot is not read). Not even mentioned: the module's own binding of the name."""
+    or held as a value (a table); a literal unpacked by position (the discarded slot is not read). Not even
+    mentioned: the module's own binding of the name."""
     read, named = function_readings({"m": ast.parse(_SOURCE), "n": ast.parse(_OTHER)})
     assert set(read["LINEAR_INIT_FORWARD"]) == {"m." + f for f in (
         "exponent", "restricted", "aliased", "looped", "through_helper", "through_import", "returned", "decided",
