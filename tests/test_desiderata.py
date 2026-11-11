@@ -147,7 +147,7 @@ def test_a_failed_desideratum_stays_stated_as_failed(label, make, optimizer, ass
     assert not {o.name for o in d.decided if o.outcome is Decision.DERIVED} & set(names)
     assessed = reach.assess(d, [], "grid:" + label, {})
     counts = reach.counts(assessed)
-    assert counts["failed"] == len(names) and counts["derived"] == sum(o.outcome is Decision.DERIVED for o in d.decided)
+    assert counts["failed records"] == len(names) and counts["derived records"] == sum(o.outcome is Decision.DERIVED for o in d.decided)
     assert counts["unchecked"] == sum(a["status"] not in reach.DISCHARGED for a in assessed["stated"].values())
     assert all(assessed["stated"][name]["status"] not in reach.DISCHARGED for name in names)
     alone = {"stated": {name: assessed["stated"][name] for name in names}, "decided": assessed["decided"]}

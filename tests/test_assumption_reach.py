@@ -321,7 +321,7 @@ def test_decided_obligations_are_counted_and_a_failed_one_is_unchecked():
     assert data["stated"] == plain["stated"] == reach.describe(found, MODEL, {})
     assert data["decided"] == [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason} for o in decided]
     counts = reach.counts(data)
-    assert (counts["derived"], counts["bounded"], counts["failed"]) == (1, 1, 1)
+    assert (counts["derived records"], counts["bounded records"], counts["failed records"]) == (1, 1, 1)
     assert reach.unchecked(data) == reach.unchecked(plain) + 1
     stated_failure = Decided(d.stated[0].name, Decision.FAILED, "a failure still stated")
     assert reach.unchecked(reach.assess(replace(d, decided=(stated_failure,)), rules_list, MODEL, {})) == \
@@ -367,6 +367,25 @@ def test_compare_reports_the_difference_of_two_dumps():
     assert h1["unchecked"] < h0["unchecked"]
     for name, family in reach.family_reach(before).items():
         assert f"| {name} | {len(family['models'])} | " in text
+
+
+def test_compare_counts_removed_instances_by_the_record_that_replaces_them():
+    """A removal is an instance (model, assumption) that stops being stated, counted by the decision record of its name
+    in the after dump (the worst of several) or none; a model in one dump only adds nothing; added instances apart."""
+    def entry(family):
+        return {"rung": "stated", "status": "stated", "family": family, "params": []}
+    a, b, c = reach.inventory()[:3]
+    before = {"m": {"stated": {a: entry(a), b: entry(b), c: entry(c)}, "decided": []},
+              "n": {"stated": {a: entry(a)}, "decided": []}, "gone": {"stated": {a: entry(a)}, "decided": []}}
+    after = {"m": {"stated": {c: entry(c)}, "decided": [{"name": a, "outcome": "derived", "reason": "r"},
+                                                          {"name": a, "outcome": "bounded", "reason": "r"}]},
+             "n": {"stated": {b: entry(b)}, "decided": []}}
+    moved = reach.removals(before, after)
+    assert {f: dict(e) for f, e in moved.items()} == {
+        a: {"removed": 2, "removed, bounded record": 1, "removed, no record": 1},
+        b: {"removed": 1, "removed, no record": 1, "added": 1}}
+    text = reach.compare(before, after)
+    assert f"| {a} | 2 | 0 | 1 | 0 | 1 | 0 |" in text and "| total | 3 | 0 | 1 | 0 | 2 | 1 |" in text
 
 
 def test_capture_premises_are_attributed_to_their_parameters():
