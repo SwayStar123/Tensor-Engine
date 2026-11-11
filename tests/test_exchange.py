@@ -10,16 +10,17 @@ import torch
 from tensor_engine import Assumptions, Mono, derive_for, parameterize
 from tensor_engine import exchange, solve
 from tensor_engine.assumptions import NORM_EPS_DOMINANCE
-from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Elementwise
+from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Elementwise, Grafted, Identity
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
 from tensor_engine.rescaling import Rescalings
 from tensor_engine.solve import EXCHANGE_MIDPOINT
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.update_norms import NORMUON_STEP
+from tensor_engine.update_norms import NORMUON_STEP, Clipped
 from tensor_engine.validate import _classes, _inputs, _mean_loss, _ratios
 from tests.derivation_grid import GRAPHS, OPTIMIZERS
+from tests.test_op_order import pair
 
 GRID = ("deep_alpha_half", "deep_normalized_alpha_half")    # the grid's models whose q / k norm gains trade
 BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
@@ -135,11 +136,37 @@ def test_a_step_whose_eps_damps_two_grades_keeps_the_statement_and_trains_apart(
     assert list(d.uncertified_exchanges) == [("W_k", "W_q")]
     assert why.endswith("'s step is not covariant with its weight")
     assert [s.statement.split(":")[0] for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["W_k, W_q"]
-    assert not exchange._covariant(NORMUON, d.params["W_q"])
     for ratio in (2, 3):
         shape = Shape(BASE, _ratios("width", ratio), {})
         mid = losses(d, parameterize(d, NORMUON), NORMUON, shape)
         assert min(gap(mid, losses(other, parameterize(other, NORMUON), NORMUON, shape)) for other in others) > 1e-6
+
+
+def covariant(graph, optimizer) -> dict[str, bool]:
+    """Whether each parameter the first order's point moves steps covariantly, by `exchange._covariant`."""
+    d, (other, *_) = points(graph, optimizer)
+    rules, moved = parameterize(d, optimizer), parameterize(other, optimizer)
+    return {name: exchange._covariant(d.graph, rules, moved, name, m, optimizer)
+            for name, m in exchange._moved_scales(d, other).items()}
+
+
+def test_the_executed_check_rejects_a_clipped_step_and_accepts_adam():
+    """A clipped step's size stops following its gradient past the threshold; Adam's moves with its weight."""
+    assert covariant(pair("contract"), ADAM) == {"U": True, "W": True}
+    assert covariant(pair("contract"), Chain(Clipped(Identity(), d=1))) == {"U": False, "W": False}
+
+
+def test_clipping_inside_a_graft_keeps_the_statement_and_trains_apart():
+    """Regression: the graft's norm part clips though the graft records no clip and the grades of a linear step, so
+    only its execution shows the exchanged points' steps differ: the statement stays, and they train apart."""
+    optimizer = Chain(Grafted(Clipped(Identity(), d=1), Elementwise()))
+    d, others = points(pair("contract"), optimizer)
+    assert not d.exchange_certificates
+    assert d.uncertified_exchanges == {("U", "W"): "U's step is not covariant with its weight"}
+    assert [s.statement.split(":")[0] for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["U, W"]
+    shape = Shape({"in": 8, "k": 4, "d": 16}, _ratios("width", 2), {})
+    mid = losses(d, parameterize(d, optimizer), optimizer, shape)
+    assert min(gap(mid, losses(o, parameterize(o, optimizer), optimizer, shape)) for o in others) > 1e-6
 
 
 def test_a_rescaling_through_a_norm_rests_on_its_eps():
