@@ -816,14 +816,62 @@ def test_a_scan_over_growing_positions_states_use_sum_noncancellation_under_ever
         out = delta_rule(q, k, v, None, None, erase=False)[0, :, 0]
         mean = torch.autograd.grad(out.mean(), w, retain_graph=True)
         one = torch.autograd.grad(out[5], w)
-        ratios[signs] = max(float(a.norm() / b.norm()) for a, b in zip(mean, one))
-    assert ratios[(1, -1, -1, 1)] < 1e-12 < 0.1 < ratios[(1, 1, 1, 1)]
+        ratios[signs] = [float(a.norm() / b.norm()) for a, b in zip(mean, one)]
+    # mean / one = sum_t eps_t t / (T * 6): 0 signed, (T + 1) / 12 = 17/12 all +. First-order float64 rounding: each
+    # gradient entry over the scan (T), the contraction (d), back again and the mean (T), each norm over d^2 squares, on
+    # terms summing to 17/12 of one use's
+    allowance = 17 / 12 * (2 * (2 * (T + d) + T) + d * d) * 2.0 ** -53
+    for signs, exact in (((1, -1, -1, 1), 0), ((1, 1, 1, 1), 17 / 12)):
+        assert all(abs(ratio - exact) <= allowance for ratio in ratios[signs]), (signs, ratios[signs], allowance)
     for seq in (ONE, Mono.of(seq=1)):
         graph = _sequence_graph(seq, False, decay=False, seq=seq)
         for optimizer in (SGD, ADAM, MUON):
             derivation = derive_for(graph, optimizer)
             carriers = {name for name, stated in derivation.param_stated.items() if USE_SUM_NONCANCELLATION in stated}
             assert carriers == (set(graph.params) if seq != ONE else set())
+
+
+def test_use_sum_noncancellation_needs_the_mean_not_a_nonzero_sum():
+    """y_t = w . x_t over T/2 + 1 inputs +x and T/2 - 1 inputs -x (|x| = 1): every use's gradient has norm one and their
+    sum never cancels (norm 2), but the mean the step reads (`rules.param_activation`) is 2/T of one use's. A nonzero
+    sum would not keep the derived step; `USE_SUM_NONCANCELLATION` asks the mean to keep a fixed fraction of one use's,
+    which this law violates."""
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    assert "averaged over its uses" in USE_SUM_NONCANCELLATION.statement
+    assert "keeps a fixed fraction of one use's" in USE_SUM_NONCANCELLATION.statement
+    x = torch.zeros(8, dtype=torch.float64)
+    x[0] = 1
+    for T in (16, 64, 256):
+        xs = torch.tensor([1] * (T // 2 + 1) + [-1] * (T // 2 - 1), dtype=torch.float64)[:, None] * x
+        w = torch.randn(8, dtype=torch.float64, requires_grad=True)
+        y = xs @ w
+        uses = [torch.autograd.grad(y[t], w, retain_graph=True)[0].norm().item() for t in range(T)]
+        total = torch.autograd.grad(y.sum(), w, retain_graph=True)[0].norm().item()
+        mean = torch.autograd.grad(y.mean(), w)[0].norm().item()
+        assert (uses, total, mean) == ([1.0] * T, 2.0, 2 / T)
+
+
+def test_independent_trained_maps_of_zero_gram_inputs_read_coherently():
+    """The Gram explanation of `UNCORRELATED_SCORES` (n sum w_s w_r C_sr^2) is of independent random maps: inputs the
+    rows of a Hadamard matrix have zero normalised off-diagonal Gram, yet independent trained query, key and value maps
+    each selecting the first coordinate (always 1) give constant q, k, v, and the non-erasing non-decaying scan reads
+    o_t = t, the coherent bound the trained reading (aligned) states."""
+    from scipy.linalg import hadamard
+    from tensor_engine.primitives.delta_rule import UNCORRELATED_SCORES
+    assert "Independent random maps of one input" in UNCORRELATED_SCORES.statement
+    assert "Trained, they are read aligned, an upper bound attained where the read's terms align" in (
+        UNCORRELATED_SCORES.statement)
+    n = 32
+    x = torch.tensor(hadamard(n), dtype=torch.float64)
+    assert torch.equal(x @ x.T / n, torch.eye(n, dtype=torch.float64))
+    assert torch.equal(x[:, 0], torch.ones(n, dtype=torch.float64))
+    maps = [torch.zeros(4, n, dtype=torch.float64) for _ in range(3)]   # three separate maps, each reading x[0]
+    for m in maps:
+        m[0, 0] = 1
+    q, k, v = ((x @ m.T)[None] for m in maps)
+    expected = torch.zeros(n, 4, dtype=torch.float64)
+    expected[:, 0] = torch.arange(1, n + 1)
+    assert torch.equal(delta_rule(q, k, v, None, None, erase=False)[0], expected)
 
 
 def _use_graph(dims, lead=None, seq=Mono.of(seq=1)):
@@ -908,6 +956,35 @@ def _traced_slice(select):
                  None, {"x": "BTF"}, axes={"width": (8, 16), "batch": (2, 4)}).graph
 
 
+class _PooledRead(nn.Module):
+    def __init__(self, width, batch, ceil_mode):
+        super().__init__()
+        self.batch = batch
+        self.c, self.p = nn.Conv2d(width, width, 3, padding=1), nn.AvgPool2d(2, ceil_mode=ceil_mode)
+        self.l = nn.Linear(width, 4)
+
+    def forward(self, x):
+        h = self.p(self.c(x))
+        return self.l(h.permute(0, 2, 3, 1).reshape(h.shape[0], -1, h.shape[1]))
+
+
+def _traced_pool(ceil_mode):
+    return trace(lambda width, batch: _PooledRead(width, batch, ceil_mode),
+                 lambda m: (torch.randn(m.batch, m.c.in_channels, 7, 7),), None, {"x": "BCHW"},
+                 axes={"width": (8, 16), "batch": (2, 4)}).graph
+
+
+def _use_broadcast_sum(fixed_first):
+    """W reads a + b, one operand at one position per example, the other at seq; the sum records no layout."""
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("d", width=1)
+    a, b = g.input("a", d, encoding="dense"), g.input("b", d, encoding="dense")
+    (a if fixed_first else b).layout = ("batch", 1, d)
+    (b if fixed_first else a).layout = ("batch", g.seq, d)
+    g.loss(g.linear(g.add(a, b), g.dim("out"), "W"))
+    return g
+
+
 MLP_PARAMS = {"W_in", "W_out"}
 USE_COUNTS = {   # graph -> the parameters that sum over a count per example not known to stay fixed
     "channel-first, growing length": (lambda: _use_channels({}, lambda g: g.seq), MLP_PARAMS),
@@ -925,6 +1002,14 @@ USE_COUNTS = {   # graph -> the parameters that sum over a count per example not
         ("slice", ("floordiv", g.seq, Mono.of(width=1)), None, -1, None),))), MLP_PARAMS),
     "T // T[::width]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
         ("floordiv", g.seq, ("slice", g.seq, None, None, Mono.of(width=1))),))), MLP_PARAMS),
+    "T[::T^2] * T (a slice keeps one position)": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("mul", ("slice", g.seq, None, None, Mono.of(seq=2)), g.seq),))), MLP_PARAMS),
+    "conv(T, stride T^2) * T (one position kept)": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("mul", ("conv", g.seq, 1, Mono.of(seq=2), 0, 1), g.seq),))), MLP_PARAMS),
+    "pool(T, stride T^2, ceil) * T": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("mul", ("pool", g.seq, 1, Mono.of(seq=2), 0, 1, True), g.seq),))), MLP_PARAMS),
+    "T // T[::2]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("floordiv", g.seq, ("slice", g.seq, None, None, 2)),))), set()),
     "slice to a stop": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, None, 4, None),))),
                         set()),
     "slice from a start": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, 1, None, None),))),
@@ -934,6 +1019,14 @@ USE_COUNTS = {   # graph -> the parameters that sum over a count per example not
                            MLP_PARAMS),
     "from -5 to -2": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, -5, -2, None),))),
                       MLP_PARAMS),
+    "reversed to a stop: T[:4:-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.seq, None, 4, -1),))), MLP_PARAMS),
+    "reversed from -3: T[-3::-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.seq, -3, None, -1),))), MLP_PARAMS),
+    "reversed from 5: T[5::-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.seq, 5, None, -1),))), set()),
+    "reversed last 2: T[:-3:-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.seq, None, -3, -1),))), set()),
     "inferred batch axis, fixed counts": (lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: ("infer",),
                                                                        seq=ONE)), set()),
     "inferred batch axis, growing seq": (lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: ("infer",))),
@@ -949,6 +1042,10 @@ USE_COUNTS = {   # graph -> the parameters that sum over a count per example not
     "traced conv, transpose, linear: fixed length": (lambda: _traced_conv(None), set()),
     "traced conv, transpose, linear: growing length": (lambda: _traced_conv((16, 32)), {
         "c1.weight", "c1.bias", "c2.weight", "c2.bias", "l.weight", "l.bias"}),
+    "traced conv, pool, reshape, linear": (lambda: _traced_pool(False), set()),
+    "traced conv, ceil-mode pool, reshape, linear": (lambda: _traced_pool(True), set()),
+    "broadcast sum, fixed operand first": (lambda: _use_broadcast_sum(True), {"W"}),
+    "broadcast sum, growing operand first": (lambda: _use_broadcast_sum(False), {"W"}),
     "traced int slice": (lambda: _traced_slice(slice(None, 4)), set()),
     "traced slice from a start": (lambda: _traced_slice(slice(1, None)), set()),
 }
@@ -958,7 +1055,8 @@ USE_COUNTS = {   # graph -> the parameters that sum over a count per example not
 def test_use_sum_noncancellation_follows_each_use_s_own_counts(case):
     """The count is each use's own, per example, on the public `derive` path as on `derive_for`'s: its layout's
     position entries wherever its features sit, exact count expressions (a product, a slice bounded by its stop, a
-    pool's T / block with a block growing as T^1/2), a pairwise tensor's query x key pairs, its growing broadcast copies
+    slice, convolution or pool length of at least one, a pool's ceil_mode flag, a pool's T / block with a block growing
+    as T^1/2), a broadcast sum's largest operand, a pairwise tensor's query x key pairs, its growing broadcast copies
     (heads: W_in's; W_out contracts them), and a position change no layout records: stated where a count may grow, read
     fixed where none of the graph's does."""
     from tensor_engine import SGD

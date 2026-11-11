@@ -2641,10 +2641,11 @@ def _count_scale(graph: Graph, count, inferred: tuple[Mono, ...] | None = None) 
 
 
 def _raw_scale(graph: Graph, count, inferred: tuple[Mono, ...] | None = None) -> tuple[Mono, ...] | None:
-    """An upper bound on a per-example count's scale, the max of these terms, negative powers kept (a divisor needs
-    its exact scale, not a clamped one): of a layout entry or `count_value` expression ("batch" is one per example, "infer", a
-    batch axis that may hold merged positions, ``inferred``); None where it is not known (a traced extent of no recorded scale, a
-    remainder, a slice of a growing count from a start or to a stop it does not bound, a divisor that is a sum, a
+    """An upper bound on a per-example count's scale, the max of these terms, negative powers kept (a floor quotient
+    may vanish, and a divisor needs its exact scale; a slice, convolution or pool length keeps at least ONE): of a
+    layout entry or `count_value` expression ("batch" is one per example, "infer", a batch axis that may hold merged
+    positions, ``inferred``); None where it is not known (a traced extent of no recorded scale, a remainder, a slice of
+    a growing count from a start or to a stop it does not bound, a divisor with no largest term, a
     convolution whose window grows)."""
     from .graph import Dim
     if count is None:
@@ -2663,8 +2664,14 @@ def _raw_scale(graph: Graph, count, inferred: tuple[Mono, ...] | None = None) ->
         scale = graph.position_extents.get(count[1:], (None, None))[1]
         return None if scale is None else (scale,)
     kind, *args = count
+    if kind == "pool":
+        *args, ceil_mode = args                     # a flag: rounding up adds at most one, the same scale
+        if not isinstance(ceil_mode, bool):
+            raise ValueError(f"pool count {count!r}: ceil_mode {ceil_mode!r} is not a flag")
     if kind == "slice":
         source, start, stop, step = args
+        if _is_int(step) and step < 0:              # a reversed slice: its stop bounds as a forward start does
+            start, stop, step = stop, start, -step
         scale = _raw_scale(graph, source, inferred)
         nonnegative = [_is_int(bound) and bound >= 0 for bound in (start, stop)]
         if not _grows(scale) or nonnegative[1] or (_is_int(start) and start < 0 and stop is None):
@@ -2684,9 +2691,16 @@ def _raw_scale(graph: Graph, count, inferred: tuple[Mono, ...] | None = None) ->
     elif kind != "floordiv":
         return None
     source, divisor = scales
+    divisor = [term for term in divisor if not any(_dominates(other, term) for other in divisor if other != term)]
     if len(divisor) != 1:
         return None
-    return tuple(dict.fromkeys(term - divisor[0] for term in source))
+    quotient = tuple(dict.fromkeys(term - divisor[0] for term in source))
+    return quotient if count[0] == "floordiv" else tuple(dict.fromkeys(quotient + (ONE,)))   # a length is at least one
+
+
+def _dominates(a: Mono, b: Mono) -> bool:
+    """Whether ``a`` is at least ``b`` at every size (no axis power of ``b`` above ``a``'s)."""
+    return all(power >= 0 for _, power in (a - b).powers)
 
 
 def _is_int(value) -> bool:
@@ -2731,13 +2745,19 @@ def _layout_lead(t: Tensor) -> tuple | None:
     return ("mul", *lead)
 
 
-def _lead_scale(graph: Graph, t: Tensor, counts_fixed: bool) -> tuple[Mono, ...] | None:
-    """An upper bound on the scale of ``t``'s positions per example: its recorded layout's (`_layout_lead`), a pairwise
-    tensor's query x key pairs (`contracted_pairs`), else those of the first input of the op making it, a graph
-    input's ``seq`` (the default layout, `validate._lead_entries`). A position change with no recorded layout, and an
-    inferred batch axis, are fixed where ``counts_fixed`` (`_no_count_grows`) and the change does not shrink the
-    features (which a regroup could move into positions); else None."""
-    while t.physical_layout is None:
+def _lead_scales(graph: Graph, counts_fixed: bool) -> dict[str, tuple[Mono, ...] | None]:
+    """An upper bound on the scale of each tensor's positions per example: its recorded layout's (`_layout_lead`), a
+    pairwise tensor's query x key pairs (`contracted_pairs`), a graph input's ``seq`` (the default layout,
+    `validate._lead_entries`), else the largest of the inputs of the op making it (a broadcast keeps the most). A
+    position change with no recorded layout, and an inferred batch axis, are fixed where ``counts_fixed``
+    (`_no_count_grows`) and the change does not shrink the features (which a regroup could move into positions); else
+    None."""
+    scales: dict[str, tuple[Mono, ...] | None] = {}
+
+    def lead(t: Tensor) -> tuple[Mono, ...] | None:
+        if t.physical_layout is not None:
+            entries = _layout_lead(t)
+            return None if entries is None else _count_scale(graph, entries, (ONE,) if counts_fixed else None)
         pairs = contracted_pairs(t)
         if pairs is not None:
             return _count_scale(graph, ("mul", *(("add", *((side,) if isinstance(side, Mono) else
@@ -2751,22 +2771,27 @@ def _lead_scale(graph: Graph, t: Tensor, counts_fixed: bool) -> tuple[Mono, ...]
             x = t.producer.inputs[0]
             shrinks = any(power > 0 for _, power in (x.size - t.size).powers)
             return (ONE,) if not shrinks and counts_fixed else None
-        t = t.producer.inputs[0]
-    lead = _layout_lead(t)
-    return None if lead is None else _count_scale(graph, lead, (ONE,) if counts_fixed else None)
+        found = [scales[x.name] for x in t.producer.inputs]
+        return None if None in found else tuple(dict.fromkeys(term for scale in found for term in scale))
+
+    for op in graph.ops:
+        for t in (*op.inputs, op.output):
+            if t.name not in scales:
+                scales[t.name] = lead(t)
+    return scales
 
 
 def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]]:
     """`USE_SUM_NONCANCELLATION` on each trained parameter one use of which sums its gradient over a count per example
-    not known to stay fixed: its inputs' or output's positions (`_lead_scale`) or its declared counts (`_use_counts`:
+    not known to stay fixed: its inputs' or output's positions (`_lead_scales`) or its declared counts (`_use_counts`:
     broadcast copies, uses, P_eff). An unknown count states it (a premise stated, never dropped)."""
     result: dict[str, tuple[Stated, ...]] = {}
-    counts_fixed = _no_count_grows(graph)
+    leads = _lead_scales(graph, _no_count_grows(graph))
     for op in graph.ops:
         if (op.param is None or not op.param.trainable or op.attrs.get("parameter_detached")
                 or d.grad.get(op.output.name) is None):
             continue
-        scales = [_lead_scale(graph, t, counts_fixed) for t in (*op.inputs, op.output)]
+        scales = [leads[t.name] for t in (*op.inputs, op.output)]
         scales += [_count_scale(graph, count) for count in _use_counts(op)]
         if any(_grows(scale) for scale in scales):
             result[op.param.name] = (USE_SUM_NONCANCELLATION,)
