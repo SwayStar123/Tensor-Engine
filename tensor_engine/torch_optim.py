@@ -29,7 +29,8 @@ import math
 
 import torch
 
-from .calculus import Manifold, ManifoldPer, ManifoldStep, Optimizer, group_transform, no_unit_ball, with_settings
+from .calculus import (Manifold, ManifoldPer, ManifoldStep, Optimizer, StepForm, group_transform, no_unit_ball,
+                       with_settings)
 from .max_norm import within_uses
 from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
 from .tangent import steepest
@@ -59,12 +60,17 @@ def update_config(optimizer: Optimizer, param, geometry, side: str = "in") -> di
 
 
 def validate_proved_step_bound(group):
-    """The floating-point side of `adam_clock_bound` (e), which is proved in real arithmetic: rendered beta2 > 0
-    (kappa h < 1) and eps >= sqrt(tiny) / (1 - beta2) in every dtype of the group (derivation: docs/findings_log.md)."""
+    """`adam_clock_bound` (e)'s hypotheses on the executed group, whatever its rules came from (a loaded or edited
+    rule included): Adam's step, rendered 0 <= beta1 <= beta2 (0 < kappa <= 1) and beta2 > 0 (kappa h < 1), and, for
+    the floating-point side of a real-arithmetic proof, eps >= sqrt(tiny) / (1 - beta2) in every dtype of the group
+    (derivation: docs/findings_log.md)."""
     name = group.get("name", "")
-    if not group["betas"][1] > 0:
-        raise ValueError(f"param group {name!r}: a proved step bound needs the rendered beta2 > 0, got "
-                         f"{group['betas']}")
+    if "transform" in group and group["transform"].step_form is not StepForm.ADAM:
+        raise ValueError(f"param group {name!r}: a proved step bound needs Adam's step, not {group['transform']}")
+    beta1, beta2 = group["betas"]
+    if not 0 <= beta1 <= beta2 or not beta2 > 0:
+        raise ValueError(f"param group {name!r}: a proved step bound needs rendered 0 <= beta1 <= beta2 and beta2 > 0, "
+                         f"got {group['betas']}")
     if group.get("eps") is None:
         raise ValueError(f"param group {name!r}: a proved step bound needs the group's eps")
     for p in group["params"]:

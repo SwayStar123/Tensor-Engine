@@ -79,9 +79,16 @@ def init_(model):
 
 
 def param_groups(model):
-    """One param group per trainable parameter, for a torch optimizer."""
+    """One param group per trainable parameter, for a torch optimizer. A group whose moving-beta step bound is proved
+    is refused where the model's dtype puts its eps below that proof's floor sqrt(tiny) / (1 - beta2)."""
     params = _parameters_by_original_name(model)
-    return [{"params": [params[g["name"]]], **g} for g in GROUPS]
+    groups = [{"params": [params[g["name"]]], **g} for g in GROUPS]
+    for group in groups:
+        floor = torch.finfo(group["params"][0].dtype).tiny ** 0.5 / (1 - group["betas"][1])
+        if "proved_step_bound" in group and not group["eps"] >= floor:
+            raise ValueError(f"{group['name']}: eps {group['eps']} is below {floor} in this dtype, outside the proved "
+                             "step bound: regenerate for this dtype or keep the parameters in float32")
+    return groups
 
 
 def _parameters_by_original_name(model):

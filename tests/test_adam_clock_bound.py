@@ -530,7 +530,7 @@ def test_equal_betas_are_proved_and_bounded_by_one_and_refused_below_the_floor()
 
 def test_param_groups_refuse_a_rendered_beta2_of_zero():
     """Equal base betas 1/2 at half the tokens render (0, 0): kappa h = 1, outside `adam_clock_bound` (e)."""
-    with pytest.raises(ValueError, match="rendered beta2 > 0"):
+    with pytest.raises(ValueError, match="beta2 > 0"):
         _shipped(ADAM.with_base((0.5, 0.5), 1e-8), tokens=0.5)
 
 
@@ -577,3 +577,47 @@ def test_validate_rebases_only_eps_to_another_positive_value():
     for base in (BaseHyperparameters(ADAM.base.betas, 0.0), BaseHyperparameters((0.9, 0.81), ADAM.base.eps)):
         with pytest.raises(ValueError, match="would change what its claims were derived at"):
             _rebased(rules, base)
+
+
+def test_a_loaded_rule_whose_base_leaves_the_proof_is_refused_at_render():
+    """A proved rung read back from JSON is not re-derived: rendering checks (e)'s hypotheses on the executed betas, so
+    an edited base (b1 > b2 executes a step of ~1e7 by t = 60 on the extremal history) is refused."""
+    import json
+    from tensor_engine import export_rules, load_rules
+    from tensor_engine.torch_bridge import param_groups as bridge_groups
+    training = TrainingScale.weak_force("width")
+    d = derive_for(mlp(depth=1), ADAM)
+    rules = parameterize(d, ADAM, training=training)
+    sizes = {"width": 32, "batch": 8, "tokens": 100}
+    data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes=sizes, training=training)))
+    for parameter in data["parameters"].values():
+        if parameter.get("base"):
+            parameter["base"]["betas"] = [0.99, 0.5]
+    loaded = load_rules(data).rules
+    params = {name: torch.nn.Parameter(torch.zeros(4, 4)) for name in loaded}
+    with pytest.raises(ValueError, match="0 <= beta1 <= beta2"):
+        bridge_groups(params, loaded, {"width": 1.0, "batch": 1.0, "tokens": 1.0}, 1e-3)
+
+
+def test_a_proved_group_running_another_step_is_refused():
+    _, _, groups = _shipped(ADAM)
+    group = next(group for group in groups if PROVED_STEP_BOUND in group)
+    with pytest.raises(ValueError, match="needs Adam's step"):
+        EngineOptimizer([{**group, "transform": LION.transform, "direction": LION.transform.name}])
+
+
+def test_generated_groups_refuse_a_dtype_that_puts_a_proved_eps_below_its_floor():
+    """`codegen`'s groups run under torch optimizers, which read no engine flag: the generated `param_groups` checks
+    the floor at the model's dtype when called (fp16: tiny ~ 6e-5, so eps 1e-12 underflows to a 0/0 step)."""
+    from tensor_engine.codegen import generate
+    from tensor_engine.frontend import trace
+    from tensor_engine.model_zoo.torch_models import MLP
+    traced = trace(MLP, lambda m: (torch.randn(4, 32),), widths=(32, 64), layouts={"x": "BF"},
+                   scale_bases={"batch": 8.0, "tokens": 1000.0})
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM, training=TrainingScale.weak_force("width"))
+    model = MLP(128)
+    generated = generate(traced, model, rules, {"width": 128, "batch": 8.0, "tokens": 1000.0}, 3e-3,
+                         numeric_scales={}).load()["param_groups"]
+    assert any("proved_step_bound" in group for group in generated(model))
+    with pytest.raises(ValueError, match="outside the proved step bound"):
+        generated(model.half())
