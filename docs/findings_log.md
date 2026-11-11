@@ -33,7 +33,7 @@ drift B(0) = -8/243 per unit time although each frozen step is centred (executed
 do not make J, Gamma converge across scales. Fast-state diffusion is proved on paper only for Gaussian fast sign
 (constant force and covariance), bounded-force Rademacher fast Adam (P47 4), and Rademacher Adam under a moving noise
 scale on one clock (B/D)^a: a < 1/4 in P47 (FV), every 0 < a < 1 in pro_answers_open/P47 item 2; general fast Adam
-fails (skewed noise escapes, item 3). That the exponents stand (B = Theta(1)) is assumed.
+fails (skewed noise escapes, item 3). That the exponents stand (B bounded, zero allowed) is assumed.
 
 ## 2026-11-10 — A run-clock tail carrying the filter's DC gain blocks a parameter-only diffusion
 

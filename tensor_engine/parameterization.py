@@ -200,17 +200,18 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         decayed = wd is not None and not isinstance(wd, Undetermined) and not coupled_l2
         capture = d.capture.get(name)
         transform = optimizer.transform_for(r.param, r.geometry)
-        plain = (optimizer.manifold_for(r.param, r.geometry) is None
-                 and transform.plain_step)
+        manifold = optimizer.manifold_for(r.param, r.geometry)
+        plain = manifold is None and transform.plain_step
         stated = d.param_stated.get(name, ())
         # a determined SDE lr factor is a trajectory match; transferring a tuned optimum with it is stated on top
         transfer = () if extra is None or isinstance(extra.lr, Undetermined) else (OPTIMUM_TRANSFER,)
         scheduled = () if extra is None else extra.assumes + per_token + transfer
         decay = ()
         if decayed:
-            # `decay_tangent_momentum`'s step: a constant eta (not weight-relative) times a one-pole linear filter
+            # `decay_tangent_momentum`'s step: a constant eta (not weight-relative) times a one-pole linear filter,
+            # with no projection after it (a manifold or ball changes the recurrence)
             betas = Gaps.betas()
-            tangent = (transform.linear and not transform.weight_relative and beta1 == ONE
+            tangent = (manifold is None and transform.linear and not transform.weight_relative and beta1 == ONE
                        and one_pole(transform.momentum_filter(betas), betas))
             if tangent and invariant is None:
                 from .rescaling import scale_invariant      # rescaling imports this module

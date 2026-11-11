@@ -131,7 +131,8 @@ FIXED_MEMORY_RESPONSE = Stated(
     "fixed-memory stationary response",
     "At each scale the fixed-memory state has its stationary law (unique under fourth moments, P47 3(a)) with "
     "response J and integrated covariance Gamma; assumed: the moving-parameter limit's Poisson-corrector drift B (not "
-    "zero in general, P47 (C)) is Theta(1) in normalised time, the corrector regular and summable, and J, Gamma and B "
+    "zero in general, P47 (C); zero when the innovations are parameter-independent and symmetric) is bounded in "
+    "normalised time, the corrector regular and summable, and J, Gamma and B "
     "convergent across scales.",
 )
 DECLARED_RESPONSE = Stated(

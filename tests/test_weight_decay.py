@@ -160,6 +160,39 @@ def test_tangent_momentum_counts_the_coherence_once():
     assert inner < 0 and inner ** 2 / (radius * steps) == beta ** 2 * (1 - a ** 2) / (1 - a ** 2 * beta ** 2)
 
 
+def _sign_teacher_moments(size: int, burn: int, steps: int) -> tuple[float, float]:
+    """Exact mean and sd of the sign-teacher test's statistic (1 - a^2) / (eta N)^2 times the mean over t in
+    (burn, burn + steps] of sum over the N^2 independent entries of w_t^2, for w_t = -eta sum_{j <= t} a^(t-j) s_j from
+    w_0 = 0 with s_j i.i.d. -1 (3/4), +1 (1/4). With e_j = s_j - mu, w_t = m_t + sum_j c_tj e_j and
+    Q = sum_t w_t^2 = sum_t m_t^2 + 2 sum_j b_j e_j + e'Ae (b_j = sum_t m_t c_tj, A = C'C), so
+    var Q = 4 v |b|^2 + 4 mu3 sum_j b_j A_jj + (mu4 - 3 v^2) sum_j A_jj^2 + 2 v^2 |A|_F^2. A's lags are summed to
+    where a^(2 lag) is below 1e-50."""
+    eta = 1 / size
+    a = 1 - eta
+    probs = torch.tensor([0.75, 0.25], dtype=torch.float64)
+    values = torch.tensor([-1.0, 1.0], dtype=torch.float64)
+    mu = float(probs @ values)
+    v, mu3, mu4 = (float(probs @ (values - mu) ** k) for k in (2, 3, 4))
+    end = burn + steps
+    times = torch.arange(burn + 1, end + 1, dtype=torch.float64)
+    mean_t = -eta * mu * (1 - a ** times) / (1 - a)
+    expected = float((mean_t ** 2 + v * eta ** 2 * (1 - a ** (2 * times)) / (1 - a ** 2)).sum())
+    j = torch.arange(1, end + 1, dtype=torch.float64)
+    b = torch.zeros(end, dtype=torch.float64)
+    for t, m in zip(range(burn + 1, end + 1), mean_t):      # b_j = -eta sum_{t >= max(j, burn + 1)} m_t a^(t - j)
+        b[:t] += -eta * m * a ** (t - j[:t])
+    diag = eta ** 2 * (1 - a ** (2 * (end - torch.maximum(j, torch.tensor(burn + 1.0)) + 1))) / (1 - a ** 2)
+    frobenius = (diag ** 2).sum()
+    for d in range(1, int(math.log(1e-50) / (2 * math.log(a))) + 1):
+        k = j[d:]
+        entry = eta ** 2 * a ** d * (1 - a ** (2 * (end - torch.maximum(k, torch.tensor(burn + 1.0)) + 1))) / (1 - a ** 2)
+        frobenius += 2 * (entry ** 2).sum()
+    variance = (4 * v * (b ** 2).sum() + 4 * mu3 * (b * diag).sum() + (mu4 - 3 * v ** 2) * (diag ** 2).sum()
+                + 2 * v ** 2 * frobenius)
+    scale = (1 - a ** 2) / (eta * size) ** 2 / steps
+    return scale * size ** 2 * expected, scale * size * float(variance) ** 0.5
+
+
 @pytest.mark.parametrize("size", [16, 64])
 def test_unbiased_noise_sign_teacher_refutes_width_independent_coherence(size):
     """P46's asymmetric teacher through the shipped sign step (Lion at beta1 = 0): unbiased noise xi = -3 (3/4), 9 (1/4)
@@ -186,10 +219,10 @@ def test_unbiased_noise_sign_teacher_refutes_width_independent_coherence(size):
             radii.append(float(weight.detach().square().sum()))
     assert offset <= 2.0        # the i.i.d. sign reading's premise held at every step
     measured = (1 - a ** 2) * (sum(radii) / len(radii)) / (eta * size) ** 2    # |u| = N: N^2 unit-sign entries
-    # error budget: 2 mu z dominates w^2's fluctuation (var 4 mu^2 v, integrated autocorrelation (1 + a) / (1 - a)),
-    # so the mean radius has relative sd sqrt(3 / (4 T)) / (N (1/4 + v)) over N^2 independent entries; tolerance 5 sd
-    sd = math.sqrt(3 / (4 * steps)) / (size * (0.25 + 0.75 / (2 * size - 1)))
-    assert measured == pytest.approx((size + 1) / 2, rel=5 * sd)
+    # the exact finite-history mean and sd of this statistic under the i.i.d. sign law (all of w^2's cumulants)
+    mean, sd = _sign_teacher_moments(size, burn, steps)
+    assert mean == pytest.approx((size + 1) / 2, rel=1e-6)      # the stationary value, the transient from w_0 = 0 gone
+    assert abs(measured - mean) < 5 * sd, (measured, mean, sd)
     rules = parameterize(derive_for(mlp(2), calculus.LION), calculus.LION)
     assert all(DECAY_EQUILIBRIUM in r.assumes for r in rules.values() if r.weight_decay is not None)
 
@@ -537,3 +570,52 @@ def test_rule_requires_plain_step_and_frozen_rules_have_no_step():
     _, rules = _rules(Sphere(MUON), g)
     assert rules["W_h1"].lr is None and rules["W_h1"].status is Status.FROZEN
     assert rules["W_h1"].plain_step is False
+
+
+def test_decay_coherence_is_not_certified_through_a_spectral_ball_projection():
+    """`decay_tangent_momentum` models W' = a W - eta g with no projection. On a two-entry column with an eps-free L2
+    normalisation, readout w_1 / |w|, beta1 = 0, radius 1, a = 1/2, eta = sqrt 6, the shipped spectral-ball step
+    alternates between w_pm = (-sqrt(2/3), +-1/sqrt 3) exactly (the raw proposal is 1.5 w_mp, clipped to w_mp), with
+    K_a = (1 - a^2) R^2 / (eta^2 |g|^2) = 3/8, not the theorem's 1. So the certification is withheld under SpectralBall."""
+    from tensor_engine.assumptions import DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT
+    from tensor_engine.calculus import Assignment, SpectralBall
+    eta, a = math.sqrt(6.0), 0.5
+    plus = torch.tensor([[-math.sqrt(2 / 3)], [1 / math.sqrt(3)]], dtype=torch.float64)
+    minus = plus * torch.tensor([[1.0], [-1.0]], dtype=torch.float64)
+    weight = plus.clone().requires_grad_(True)
+    opt = EngineOptimizer([{"betas": (0.0, 0.5), "params": [weight], "lr": eta, "weight_decay": (1 - a) / eta,
+                            "direction": "sgd", "sphere": False, "step": "raw", "constraint": "spectral_ball"}])
+    for expected in (minus, plus, minus):
+        w = weight.detach().clone().requires_grad_(True)
+        (w[0, 0] / w.norm()).backward()
+        grad = w.grad
+        assert abs(float(grad.reshape(-1) @ w.detach().reshape(-1))) < 1e-12        # tangent: <w, g> = 0
+        weight.grad = grad
+        opt.step()
+        assert torch.allclose(weight.detach(), expected, atol=1e-12)
+    assert (1 - a ** 2) * 1.0 / (eta ** 2 * float(grad.square().sum())) == pytest.approx(3 / 8)
+    ball = Assignment([(lambda param, geometry: True, SGD, SpectralBall())], "spectral-ball probe")
+    rules = parameterize(derive_for(_norm_without_eps(0.0), ball), ball)
+    assert DECAY_EQUILIBRIUM in rules["W_in"].assumes and DECAY_EQUILIBRIUM_TANGENT not in rules["W_in"].assumes
+
+
+def test_sign_teacher_statistic_matches_its_exact_null_moments():
+    """The i.i.d. sign AR(1) itself (no optimizer), 200 replicas at size 16: the statistic's mean and sd are
+    `_sign_teacher_moments`'. The sd estimate has relative error about 1 / sqrt(2 * 199) = 5% (more with the
+    statistic's excess kurtosis), so 25% is five of its sd; the mean is within five standard errors."""
+    size, replicas = 16, 200
+    burn, steps = 20 * size, 200 * size
+    eta = 1 / size
+    a = 1 - eta
+    gen = torch.Generator().manual_seed(7)
+    w = torch.zeros(replicas, size * size, dtype=torch.float64)
+    acc = torch.zeros(replicas, dtype=torch.float64)
+    for t in range(burn + steps):
+        s = torch.where(torch.rand(replicas, size * size, generator=gen, dtype=torch.float64) < 0.75, -1.0, 1.0)
+        w = a * w - eta * s
+        if t >= burn:
+            acc += w.square().sum(1)
+    stats = (1 - a ** 2) * (acc / steps) / (eta * size) ** 2
+    mean, sd = _sign_teacher_moments(size, burn, steps)
+    assert abs(stats.mean().item() - mean) < 5 * sd / math.sqrt(replicas)
+    assert stats.std().item() == pytest.approx(sd, rel=0.25)

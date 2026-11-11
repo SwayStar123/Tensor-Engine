@@ -33,7 +33,8 @@ ADEMAMIX_SLOW_BOUND = Stated(
     "(`Elementwise.moment` entry) at fixed betas with 0 < beta2 < 1, the unmultiplied slow term "
     "|m2| / (sqrt(v_hat) + eps) is bounded uniformly over time, eps >= 0 and every gradient history iff beta3^2 < "
     "beta2 (`ademamix_slow_moment`), which the paper's (0.9, 0.999, 0.9999) breaks. Outside that domain nothing is "
-    "claimed: beta2 = 0 (the slow term is then g / (|g| + eps), bounded) and the factored and block estimators "
+    "claimed: beta2 = 0 (v_hat = g^2, so the slow term m2 / (|g| + eps) is g / (|g| + eps), bounded, "
+    "only at beta3 = 0; at beta3 > 0 a spike's m2 outlives it over a divisor eps, unbounded) and the factored and block estimators "
     "(whose denominator at an entry reads other entries' history: beta3^2 < beta2 does not bound the slow term) are "
     "stated, not decided.",
     special_cases=("ademamix_slow_moment",),

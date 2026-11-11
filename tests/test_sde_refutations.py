@@ -152,7 +152,10 @@ def test_the_executed_fixed_adam_carries_a_corrector_drift_under_symmetric_noise
     assert -float(root_h.grad) == pytest.approx(float(drift), rel=0, abs=truncation + 2 ** steps * 2 ** -53)
     rule = schedule(FIXED_ADAM, replace(WEAK, innovations=Innovations.SIGN_SYMMETRIC), betas=(0.5, 0.5))
     assert rule.offset_certificate_status.value == "passed" and FIXED_MEMORY_RESPONSE in rule.assumes
-    assert "Poisson-corrector drift B (not zero in general" in FIXED_MEMORY_RESPONSE.statement
+    text = " ".join(FIXED_MEMORY_RESPONSE.statement.split())
+    assert "Poisson-corrector drift B (not zero in general" in text
+    assert "zero when the innovations are parameter-independent and symmetric) is bounded" in text
+    assert "Theta(1) in normalised time" not in text      # B = 0 is a valid limit
 
 
 def test_the_executed_hybrid_step_is_the_corrected_limits_linear_numerator_over_its_denominator():
