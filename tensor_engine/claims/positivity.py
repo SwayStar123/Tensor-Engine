@@ -1145,12 +1145,12 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('norm', 'delta', 'rms_norm_output', 0, 'sigma'):
         ("upper_only: the saturated bound (the output's own scale): attained only by a change comparable "
          'to the input (a rotation by Theta(1))'),
-    ('norm', 'backward', 'l2_norm_backward', 0, 'in0: g+sigma-x0'): 'lower: l2_norm_backward_lower_init',
-    ('norm', 'backward', 'l2_norm_backward', 0, 'in0: g-x0'): 'lower: l2_norm_backward_lower_init',
-    ('norm', 'backward', 'layer_norm_backward', 0, 'in0: g+sigma-x0'): 'lower: layer_norm_backward_lower_init',
-    ('norm', 'backward', 'layer_norm_backward', 0, 'in0: g-x0'): 'lower: layer_norm_backward_lower_init',
-    ('norm', 'backward', 'rms_norm_backward', 0, 'in0: g+sigma-x0'): 'lower: rms_norm_backward_lower_init',
-    ('norm', 'backward', 'rms_norm_backward', 0, 'in0: g-x0'): 'lower: rms_norm_backward_lower_init',
+    # the init lower bounds need a pairwise uncorrelated cotangent, which the graph does not establish (a loss on the
+    # output's magnitude, or a centred norm's output averaged, is annihilated): attained only under the stated share
+    **{('norm', 'backward', f'{kind}_norm_backward', 0, role):
+       f'conditional: {kind}_norm_backward_lower_init given bounded {share} share'
+       for kind, share in (('l2', 'radial'), ('rms', 'radial'), ('layer', 'centred'))
+       for role in ('in0: g+sigma-x0', 'in0: g-x0')},
     ('norm', 'param_activation', 'gain_param_gradient', 0, '1'):
         ('upper_only: the coherent term needs sum_c x_c not to cancel (an assumption: random-sign x over-'
          'estimates)'),
@@ -1306,7 +1306,8 @@ READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT
             **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items()
                if key[0] == 'act' and how.startswith('lower: ') and how.removeprefix('lower: ') in _PAIRED}}
 
-ATTAIN_KINDS = ("exact", "lower", "upper_only")
+# conditional: "<lower-bound claim> given <stated premises, joined by '; '>", attained only under that premise (unchecked)
+ATTAIN_KINDS = ("exact", "lower", "conditional", "upper_only")
 
 
 def attains(kind: str, direction: str, source: str, term: int, role: str) -> tuple[str, str]:

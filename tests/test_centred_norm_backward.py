@@ -1,9 +1,12 @@
 """Centred (LayerNorm) backward, executed (`GraphModel`, torch autograd) against what the engine derives for it.
 
 A centred norm annihilates an output cotangent constant over the features (and, up to eps, one along its output), so the
-rule's reading (`layer_norm_backward`, read only under the stated `bounded centred share`) is exact in exponent only
-outside those directions. Negative control: a graph that violates the premise still states it. Positive control: a
-fresh random cotangent attains the claim's init formula (`LAYER_NORM_BACKWARD_LOWER_INIT`)."""
+rule's reading (`layer_norm_backward`) is exact in exponent only outside those directions, and its attainment is
+conditional on the stated `bounded centred share`, never a proved lower bound. Negative control: a graph that violates
+the premise states it and classifies the attainment as conditional. Positive control: a fresh random cotangent attains
+the shipped first-step coefficient (`Norm.first_step`, `LAYER_NORM_BACKWARD_LOWER_INIT`)."""
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 import torch
@@ -15,6 +18,8 @@ from tensor_engine.claims.attainment import InitStructure, Key, attains_table, g
 from tensor_engine.claims.core import claims_used
 from tensor_engine.claims.positivity import LAYER_NORM_BACKWARD_LOWER_INIT, RMS_NORM_BACKWARD_LOWER_INIT
 from tensor_engine.exponents import ONE
+from tensor_engine.primitives.norm import Norm
+from tensor_engine.step_constants import Stat
 from tensor_engine.torch_model import GraphModel, Shape
 
 WIDTHS = (64, 128, 256, 512, 1024)
@@ -42,9 +47,9 @@ def derivation_of(graph):
     return d, parameterize(d, ADAM)
 
 
-def measure(graph, width, seed, positions=4):
+def measure(graph, width, seed, positions=4, derived=None):
     """The norm's input h, its input gradient dx and output cotangent u, as executed."""
-    d, rule = derivation_of(graph)
+    d, rule = derived or derivation_of(graph)
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rule, Shape({"din": 8, "d": BASE_WIDTH, "one": 1}, {"width": width / BASE_WIDTH}, {}))
     model = model.double()
@@ -71,10 +76,20 @@ def test_centred_norm_annihilates_a_constant_or_output_parallel_cotangent(head, 
     assert passes_through("layer", head, width).max() < 1e-8
 
 
+def classification(graph):
+    """The shipped attainment classification of the graph's norm backward at init (`attains_table`, `gated`)."""
+    op = next(op for op in graph.ops if op.kind == "norm")
+    init = InitStructure(graph, frozenset(), {name: False for name in graph.tensors})
+    key = Key("norm", "backward", f"{op.attrs['norm_kind']}_norm_backward", 0, "in0: g-x0")
+    return gated(key, attains_table()[key], lambda: init.met(op))
+
+
 @pytest.mark.parametrize("head", ["mean", "square"])
-def test_the_premise_is_stated_where_it_is_violated(head):
-    stated = derivation_of(graph_of("layer", head))[0].stated
-    assert BOUNDED_CENTRED_SHARE in stated and BOUNDED_RADIAL_SHARE in stated
+def test_the_violated_premise_is_stated_and_the_attainment_is_only_conditional_on_it(head):
+    graph = graph_of("layer", head)
+    assert BOUNDED_CENTRED_SHARE in derivation_of(graph)[0].stated
+    assert classification(graph) == ("conditional", f"{LAYER_NORM_BACKWARD_LOWER_INIT.name} given "
+                                                    f"{BOUNDED_CENTRED_SHARE.name}")
 
 
 @pytest.mark.parametrize("width", WIDTHS)
@@ -88,22 +103,32 @@ def test_rms_norm_states_the_radial_share_only():
     assert BOUNDED_RADIAL_SHARE in stated and BOUNDED_CENTRED_SHARE not in stated
 
 
-def test_a_random_cotangent_attains_the_claims_init_formula():
-    # E ms(dx) (ms_c + eps) / ms(u) = 1 - (1 + r (2 - r)) / n per position, r = ms_c / (ms_c + eps)
-    # (LAYER_NORM_BACKWARD_LOWER_INIT). Its deviation per draw is a share of a 2-dim projection: sd <= 2 / n, so the mean
-    # over seeds (each averaging its positions) is within 4 sd = 8 / (n sqrt(seeds)).
-    seeds, eps = 32, 1.0
-    for n in WIDTHS:
-        measured, predicted = [], []
-        for seed in range(seeds):
-            h, dx, u = measure(graph_of("layer", "linear", eps), n, seed)
-            ms_c = centred_ms(h)
-            r = ms_c / (ms_c + eps)
-            measured.append((dx.pow(2).mean(-1) * (ms_c + eps) / u.pow(2).mean(-1)).mean().item())
-            predicted.append((1 - (1 + r * (2 - r)) / n).mean().item())
-        tolerance = 8 / (n * np.sqrt(seeds))
-        assert abs(np.mean(measured) - np.mean(predicted)) < tolerance
-        assert np.mean(measured) > 1 - 2 / n - tolerance
+def first_step_coefficient(graph, h):
+    """The shipped first-step backward factor squared (`Norm.first_step`: ms(dx) / ms(u)) at the input's RMS."""
+    op = next(op for op in graph.ops if op.kind == "norm")
+    context = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: h.shape[-1], multiplier=lambda op: 1.0,
+                                                  init_scale=lambda op: 1.0))
+    rule = Norm().first_step(op, [Stat(h.pow(2).mean().sqrt().item())], None, context)
+    return rule.backward(Stat(1.0))[0].rms ** 2
+
+
+@pytest.mark.parametrize("width", [64, 256])
+def test_a_random_cotangent_attains_the_shipped_first_step_coefficient(width):
+    """At eps >> ms the centred coefficient's removed share is (1 + r (2 - r)) / n ~ 1 / n, the RMS one's r (2 - r) / n
+    ~ 0. One seed's constant share of u is (sum u)^2 / (n |u|^2), sd sqrt(2) / n: over 128 seeds 4 sd is 1 / (2 n), so
+    the measurement matches the centred coefficient and resolves the 1 / n the RMS one omits."""
+    seeds, eps = 128, 1e3
+    graphs = {kind: graph_of(kind, "linear", eps) for kind in ("layer", "rms")}
+    derived = derivation_of(graphs["layer"])
+    measured, shipped, rms = [], [], []
+    for seed in range(seeds):
+        h, dx, u = measure(graphs["layer"], width, seed, derived=derived)
+        measured.append((dx.pow(2).mean(-1) / u.pow(2).mean(-1)).mean().item())
+        shipped.append(first_step_coefficient(graphs["layer"], h))
+        rms.append(first_step_coefficient(graphs["rms"], h))
+    tolerance = 1 / (2 * width)
+    assert abs(np.mean(measured) / np.mean(shipped) - 1) < tolerance
+    assert abs(np.mean(measured) / np.mean(rms) - 1) > tolerance
 
 
 def backward_claims(kind):
@@ -120,11 +145,12 @@ def test_the_backward_rule_reads_the_claim_of_its_norm_kind():
     assert backward_claims("rms") == {RMS_NORM_BACKWARD.name}
 
 
-@pytest.mark.parametrize("source, lower", [(LAYER_NORM_BACKWARD, LAYER_NORM_BACKWARD_LOWER_INIT),
-                                           (RMS_NORM_BACKWARD, RMS_NORM_BACKWARD_LOWER_INIT)])
-def test_attainment_of_the_backward_reading_is_its_own_lower_bound(source, lower):
+@pytest.mark.parametrize("source, lower, share", [
+    (LAYER_NORM_BACKWARD, LAYER_NORM_BACKWARD_LOWER_INIT, BOUNDED_CENTRED_SHARE),
+    (RMS_NORM_BACKWARD, RMS_NORM_BACKWARD_LOWER_INIT, BOUNDED_RADIAL_SHARE)])
+def test_the_backward_reading_is_attained_only_conditionally_on_its_share(source, lower, share):
     entries = {how_detail for key, how_detail in attains_table().items() if key[:3] == ("norm", "backward", source.name)}
-    assert entries == {("lower", lower.name)}
+    assert entries == {("conditional", f"{lower.name} given {share.name}")}
 
 
 @pytest.mark.parametrize("entries", [2, 4])
@@ -136,9 +162,7 @@ def test_the_init_reading_needs_three_centred_entries(entries):
     y = g.norm(g.linear(g.input("x", g.dim("din", base_size=8), encoding="dense"), d, "embed"), "ln", gain=False,
                kind="layer", eps=EPS)
     g.loss(g.linear(y, g.dim("one", base_size=1), "head"))
-    init = InitStructure(g, frozenset(), {name: False for name in g.tensors})
-    key = Key("norm", "backward", "layer_norm_backward", 0, "in0: g-x0")
-    assert gated(key, attains_table()[key], lambda: init.met(y.producer))[0] == ("lower" if entries >= 3 else "upper_only")
+    assert classification(g)[0] == ("conditional" if entries >= 3 else "upper_only")
     if entries < 3:
         d_, rule = derivation_of(g)
         torch.manual_seed(0)

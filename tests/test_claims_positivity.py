@@ -781,7 +781,10 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
     if how == "exact":       # exact, or exact given an assumption the entry's primitive states
         given = set(detail[len("given "):].split("; ")) if detail.startswith("given ") else None
         assert detail == "" or (given is not None and given <= stated_by_kind.get(kind, set())), detail
-    elif how == "lower":
+    elif how in ("lower", "conditional"):   # conditional: "<claim> given <premises the entry's primitive states>"
+        detail, _, given = detail.partition(" given ")
+        assert (how == "conditional") == bool(given), detail
+        assert set(filter(None, given.split("; "))) <= stated_by_kind.get(kind, set()), given
         assert detail in CLAIMS, f"lower bound by unknown claim {detail}"
         lower = CLAIMS[detail]
         # the lower-bound claim reads exactly this term: either it is a positivity claim sharing the term, or the
@@ -797,7 +800,7 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
 def test_attains_counts_add_up():
     counts = positivity.attains_counts()
     assert sum(counts.values()) == len(ATTAINS)
-    assert counts["exact"] > 0 and counts["lower"] > 0 and counts["upper_only"] > 0
+    assert all(counts[kind] > 0 for kind in ATTAIN_KINDS)
 
 
 def test_known_cancellation_cases_are_upper_only():
