@@ -18,7 +18,7 @@ from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import ADAFACTOR, ADAM, ADAM_MINI, ADEMAMIX, LION, SGD, AdEMAMix, Graph, derive_for, lint, torch_ops
 from tensor_engine.compounding import vanishes
 from tensor_engine.assumptions import (EXACT_CANCELLATION, EXACT_COPIES, GRADIENT_CUT_PARAMETER, LOSS_INVARIANT_PARAMETER,
-                                       ZERO_PRODUCTS)
+                                       ZERO_PRODUCTS, Decision)
 from tensor_engine.calculus import ManifoldStep, Sphere, transform_named
 from tensor_engine.model_zoo.models import gpt, mlp
 from tensor_engine.param_geometry import param_geometry
@@ -335,6 +335,8 @@ def test_a_parameter_zero_by_a_cancellation_is_not_stepped_with_why_and_one_cut_
     rule = parameterize(d, ADAM)[name]
     assert (rule.status, rule.lr) == (Status.UNSTEPPED, None)
     assert d.unstepped[name] == ((reason,) if reason else ())
+    derived = [o for o in d.decided if o.name == GRADIENT_CUT_PARAMETER.name]
+    assert [(o.outcome, o.reason.split(":")[0]) for o in derived] == ([] if reason else [(Decision.DERIVED, name)])
 
 
 def test_exact_arithmetic_is_stated_exactly_where_a_result_rests_on_it():

@@ -521,7 +521,9 @@ def test_spread_routing_is_stated_unless_its_brackets_are_decided(case):
     routed = [op for op in graph.ops if "support_over" in op.attrs]
     assert routed and all((SPREAD_ROUTING in support_stated(op)) == stated for op in routed)
     assert (SPREAD_ROUTING in primitives.of(route_op).stated(route_op)) == stated
-    assert (SPREAD_ROUTING in derive_for(graph, ADAM).stated) == stated
+    d = derive_for(graph, ADAM)
+    assert (SPREAD_ROUTING in d.stated) == stated
+    assert [o.outcome for o in d.decided if o.name == SPREAD_ROUTING.name] == ([] if stated else ["derived"])
 
 
 @pytest.mark.parametrize("case", ["fixed", "growing", "growing k"])
@@ -2212,6 +2214,22 @@ def _fixed_k_growing_experts(optimizer):
     routed = checks["delta", "routed"]
     engine = float(held_reading(d).delta["routed"].get("t"))
     return d, routed, engine + TOL + _rise(d, "t", base, 16) + _band(routed, seeds, ratios)
+
+
+def test_a_refused_router_counts_failed_and_unchecked_in_the_reach_tool():
+    """A Muon router over a growing N at the init reading: refused (`NotDerived`), recorded `unsplit router update`
+    FAILED, which the reach tool counts once more unchecked than the same derivation without that record."""
+    from dataclasses import replace
+    from tensor_engine.assumptions import UNSPLIT_ROUTER_UPDATE, Decision
+    from tools import assumption_reach as reach
+    d = derive_for(_spread_route(*SPREAD_CASES["growing"]), MUON, Assumptions(gradient_scale="init"))
+    rules_list = [parameterize(d, MUON)]
+    (failed,) = [o for o in d.decided if o.outcome is Decision.FAILED]
+    assert failed.name == UNSPLIT_ROUTER_UPDATE.name and UNSPLIT_ROUTER_UPDATE not in d.stated
+    counted = reach.counts(reach.assess(d, rules_list, "grid:routed", {}))
+    without = reach.counts(reach.assess(replace(d, decided=tuple(o for o in d.decided if o is not failed)),
+                                        rules_list, "grid:routed", {}))
+    assert counted[Decision.FAILED.value] >= 1 and counted["unchecked"] == without["unchecked"] + 1
 
 
 def test_a_fixed_k_flat_router_update_exceeds_its_reading_as_experts_grow():

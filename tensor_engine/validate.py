@@ -1295,10 +1295,20 @@ class Verdict:
     """A check's reading of one assumption on one model: per op it covers (by output), each seed's margin (the
     assumption holds on the op where every margin is at least 1); ``unmeasured``: the ops it could not read (at some
     seed), and why; ``partial``: measured ops some of whose sampled rows it could not read, and why. Every op the check
-    covers is in ``margins`` or ``unmeasured``."""
+    covers is in ``margins`` or ``unmeasured``; one given no margin is unmeasured."""
     margins: dict[str, tuple[float, ...]]
     unmeasured: dict[str, str]
     partial: dict[str, str] = field(default_factory=dict)
+
+    def __post_init__(self):
+        empty = [name for name, found in self.margins.items() if not found]
+        object.__setattr__(self, "margins", {name: found for name, found in self.margins.items() if found})
+        object.__setattr__(self, "unmeasured", self.unmeasured | {name: "no observation" for name in empty})
+
+    @property
+    def observations(self) -> int:
+        """The margins read, over ops and seeds."""
+        return sum(map(len, self.margins.values()))
 
     @property
     def refuted(self) -> tuple[str, ...]:
@@ -1316,7 +1326,9 @@ class ShippedModel:
     """The shipped model (`GraphModel`) of ``derivation`` at its base build at init, on random batches of ``data``'s
     laws: each dim's declared ``base_size`` updated by ``base``, ``base_depth`` blocks (None: the graph's).
     ``data`` and ``init_law`` are the user's, which the derivation does not record: by default uniform tokens and
-    targets (`DataLaw`) and Gaussian entries (the law the init claims are proved for)."""
+    targets (`DataLaw`) and Gaussian entries (the law the init claims are proved for). ``inputs_are_data``: the user
+    declares the drawn inputs (standard normal dense entries, ids i.i.d. from ``data``) their data; otherwise a check
+    reads only what does not depend on their law (`law_free`)."""
     derivation: Derivation
     optimizer: object
     base: Mapping[str, int] | None = None
@@ -1325,6 +1337,7 @@ class ShippedModel:
     seq: int = SEQ
     data: object = None
     init_law: InitLaw | str = InitLaw.GAUSSIAN
+    inputs_are_data: bool = False
 
     def executions(self, ops, seed: int) -> dict:
         """Per op of ``ops``: its executions at ``seed``, (inputs, used parameter, ctx) each, or why none is read."""
@@ -1349,12 +1362,17 @@ class ShippedModel:
         return {op: [(xs, None if op.param is None else model.used_parameter(op, layer), model.ctx)
                      for found, layer, xs, _ in tape if found is op] for op in ops}
 
+    def undeclared(self, op) -> str | None:
+        """Why ``op``'s inputs as executed are no evidence about the user's data (`law_free`); None: they are."""
+        return None if self.inputs_are_data else law_free(self.derivation.graph, op)
+
 
 @dataclass(frozen=True)
 class UserModule:
     """The user's module at the trace's base build, initialised by ``rules`` (a fresh instance per seed), on its own
     example inputs: an op's inputs are read at the FX nodes the trace maps them to (`module_conformance`'s), each
-    permuted into the executor's layout (`Traced.executed_layouts`); no used parameter is read (``w`` None)."""
+    permuted into the executor's layout (`Traced.executed_layouts`); no used parameter is read (``w`` None). A tracing
+    example is no data law: ``inputs_are_data`` as `ShippedModel`'s."""
     build: Callable
     example: Callable
     traced: object
@@ -1362,6 +1380,9 @@ class UserModule:
     rules: Mapping
     device: str = "cpu"
     init_law: InitLaw | str = InitLaw.GAUSSIAN
+    inputs_are_data: bool = False
+
+    undeclared = ShippedModel.undeclared
 
     def _build(self):
         base = {name: self.traced.bases[name] for name in self.traced.build_axes}
@@ -1425,6 +1446,39 @@ class UserModule:
         return out
 
 
+def _executed_upstream(graph, op) -> list:
+    """``op`` and the ops its inputs are computed from at any executed block: a repeated block's ops count upstream of
+    the stream it writes (`roles.blocks`), so of whatever reads that stream or the block's tensors."""
+    from .graph import Graph
+    found = {id(o): o for o in (op, *Graph.upstream_ops(tuple(op.inputs)))}
+    pending = list(roles.blocks(graph).values())
+    while reached := [b for b in pending if id(b.stream) in {id(t) for o in found.values() for t in o.inputs}
+                      or any(id(o) in found for o in b.ops)]:
+        for block in reached:
+            pending.remove(block)
+            inputs = tuple(t for o in block.ops for t in o.inputs)
+            found |= {id(o): o for o in (*block.ops, *Graph.upstream_ops(inputs))}
+    return list(found.values())
+
+
+def law_free(graph, op) -> str | None:
+    """None where ``op``'s inputs at init depend on one graph input at most, ids each selecting its own position's rows
+    (``op`` and every op upstream at any executed block position-wise: `PositionMap.rows`) or a position index; else
+    why a drawn law decides them: a dense input, several inputs (ids, position indices: their joint law), or an op
+    mixing positions of ids."""
+    from .torch_ops import ENCODINGS
+    upstream = _executed_upstream(graph, op)
+    leaves = {t.name: ENCODINGS[t.encoding] for o in upstream for t in o.inputs if t.producer is None}
+    if dense := sorted(name for name, enc in leaves.items() if enc.build is None):
+        return f"reads dense input {', '.join(dense)}, whose law is not declared"
+    if len(leaves) > 1:
+        return f"reads inputs {', '.join(sorted(leaves))} together, whose joint law is not declared"
+    ids = [name for name, enc in leaves.items() if enc.from_ids]
+    if ids and (mixing := [o.output.name for o in upstream if of(o).position_map(o).rows is None]):
+        return f"{', '.join(mixing)} mixes positions of ids {ids[0]}, whose joint law is not declared"
+    return None
+
+
 def _smallest_ratio(op, executions) -> tuple[float, int, int] | str:
     """(the smallest ratio of a read row's normalising moment to its epsilon over ``executions`` of ``op``, inf for a
     zero epsilon; the rows sampled; those not read: a moment at most the statistic's rounding floor, exactly zero for
@@ -1456,14 +1510,15 @@ def _smallest_ratio(op, executions) -> tuple[float, int, int] | str:
 def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> Verdict:
     """`assumptions.NORM_EPS_DOMINANCE` checked at init: per op stating it, each seed's smallest ratio of a sampled
     row's normalising moment to its epsilon (`_smallest_ratio`; the claim's eps <= ms holds at 1); an op whose
-    sampled rows include zero ones (data-dependent: not the claim's) is partial. It validates; it sets no
-    coefficient."""
+    sampled rows include zero ones (data-dependent: not the claim's) is partial; one whose inputs as executed are no
+    evidence about the user's data (`model.undeclared`) is unmeasured. It validates; it sets no coefficient."""
     d = model.derivation
-    ops = [op for op in d.graph.ops if NORM_EPS_DOMINANCE in of(op).stated(op, d.assumptions)]
+    stating = [op for op in d.graph.ops if NORM_EPS_DOMINANCE in of(op).stated(op, d.assumptions)]
+    unmeasured = {op.output.name: why for op in stating if (why := model.undeclared(op)) is not None}
+    ops = [op for op in stating if op.output.name not in unmeasured]
     margins: dict[str, list[float]] = {op.output.name: [] for op in ops}
-    unmeasured: dict[str, str] = {}
     zero_rows = {op.output.name: [0, 0] for op in ops}
-    for seed in range(first_seed, first_seed + seeds):
+    for seed in range(first_seed, first_seed + seeds) if ops else ():
         try:
             executed = model.executions(ops, seed)
         except UnsupportedMeasurementError as error:

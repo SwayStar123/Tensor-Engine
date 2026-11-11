@@ -8,12 +8,13 @@ selecting another branch.
 """
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field, fields, replace
 from enum import StrEnum
 from fractions import Fraction
 from statistics import NormalDist
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, ClassVar, NamedTuple
 
 from .exponents import Envelope, Mono
 
@@ -158,11 +159,48 @@ def structure(value) -> Structure | Beta:
 
 
 class Rung(Choice):
-    """How far a stated assumption is discharged (`Stated.rung`)."""
+    """The evidence a stated assumption carries (`Stated.rung`); only IRREDUCIBLE leaves it unchecked by itself."""
     STATED = "stated"               # taken on trust
-    PROVED = "proved"               # claims prove it from weaker premises in the setting the rule uses
-    CHECKED = "checked"             # a `validate` check confirms or refutes it per model (`Stated.check`)
-    IRREDUCIBLE = "irreducible"     # a fact about the user's data or intent
+    REFERENCED = "referenced"       # claims prove it; their setting is not checked to cover the use
+    CHECKABLE = "checkable"         # a `validate` check exists; only its confirming run on a model discharges it there
+    IRREDUCIBLE = "irreducible"     # decided by a user input supplied at this use (`supplied`)
+
+
+_SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
+
+
+@dataclass(frozen=True)
+class Irreducible:
+    """The record that the user-input type ``owner`` (one of `INPUT_TYPES`) decided the assumption carrying it from
+    the supplied ``values`` ((field, value) of the fields its ``declares`` names). Built by `supplied` only."""
+    owner: type
+    values: tuple[tuple[str, object], ...]
+    token: object = field(default=None, init=False, compare=False, repr=False)     # `supplied`'s; `replace` drops it
+
+
+def _supplied(value, default) -> bool:
+    """A field value the user supplied: not None, not a bool (a switch, not a fact), not empty, not the default."""
+    return (value is not None and not isinstance(value, bool) and not (hasattr(value, "__len__") and not len(value))
+            and value != default)
+
+
+def _declared(owner: type, name: str) -> tuple[str, ...]:
+    """The fields of the user-input type ``owner`` that decide the assumption ``name``; ValueError if none."""
+    if owner not in INPUT_TYPES or not owner.declares.get(name):
+        raise ValueError(f"{name!r}: no user-input type in `INPUT_TYPES` declares it ({owner.__qualname__})")
+    return owner.declares[name]
+
+
+def supplied(source, stated: "Stated") -> "Stated":
+    """``stated`` at a use whose input ``source`` declares it: irreducible where every field deciding it is
+    supplied, unchanged otherwise; ValueError if ``source``'s type does not declare it."""
+    defaults = {f.name: f.default for f in fields(source)}
+    names = _declared(type(source), stated.name)
+    if all(_supplied(getattr(source, name), defaults[name]) for name in names):
+        mark = Irreducible(type(source), tuple((name, getattr(source, name)) for name in names))
+        object.__setattr__(mark, "token", _SUPPLIED)
+        return replace(stated, irreducible=mark)
+    return stated
 
 
 @dataclass(frozen=True)
@@ -181,11 +219,9 @@ class Stated:
     step (a first step with one use) is larger by that rank's square root (`bounds`); declared on the assumption, not
     derived; not part of its identity.
 
-    ``proved``: claims proving it from weaker premises in the rule's setting (each lists this name in
-    `Claim.discharges`). ``check``: the `validate` function that reads it on a model (a `validate.ShippedModel` or
-    `validate.UserModule`) and returns its `validate.Verdict` (its ``checks`` attribute lists this name); `rung` raises
-    on a reference that fails either. ``irreducible``: why it is a fact of the user's data or intent. The rung is the
-    kind of evidence that exists; whether a check confirmed it on a given model is that check's verdict."""
+    Evidence (`rung` validates it; at most one kind): ``references``: claims listing it in `Claim.discharges`.
+    ``check``: a `validate` function listing it in ``checks``. ``irreducible``: set by `supplied` where the input
+    type declaring it supplies its fields, never on a module constant; never on a claim's premise."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
@@ -193,31 +229,61 @@ class Stated:
     entails: tuple = field(default=(), compare=False, repr=False)
     rise: Callable | None = field(default=None, compare=False, repr=False)
     rank_one_lift: bool = field(default=False, compare=False, repr=False)
-    proved: tuple[str, ...] = ()
+    references: tuple[str, ...] = ()
     check: str = ""
-    irreducible: str = ""
+    irreducible: Irreducible | None = None
 
     def __post_init__(self):
-        if self.irreducible and (self.proved or self.check):
-            raise ValueError(f"{self.name}: an irreducible assumption is neither proved nor checked")
+        if self.irreducible is not None:
+            if not isinstance(self.irreducible, Irreducible):
+                raise TypeError(f"{self.name}: irreducible is an `Irreducible`, not {self.irreducible!r}")
+            if self.irreducible.token is not _SUPPLIED:
+                raise ValueError(f"{self.name}: an `Irreducible` is built at the use, by `supplied`")
+            if tuple(name for name, _ in self.irreducible.values) != _declared(self.irreducible.owner, self.name):
+                raise ValueError(f"{self.name}: the record's values are not the fields deciding it")
+        if sum(map(bool, (self.references, self.check, self.irreducible))) > 1:
+            raise ValueError(f"{self.name}: one kind of evidence (references, a check or irreducible), not several")
 
     def _validate_evidence(self) -> None:
         from . import validate
         from .claims import CLAIMS
-        for name in self.proved:
+        for name in self.references:
             if name not in CLAIMS:
-                raise ValueError(f"{self.name}: proved names {name!r}, not a registered claim")
+                raise ValueError(f"{self.name}: references names {name!r}, not a registered claim")
             if self.name not in CLAIMS[name].discharges:
                 raise ValueError(f"{self.name}: claim {name!r} does not declare that it discharges this assumption")
         if self.check and self.name not in getattr(getattr(validate, self.check, None), "checks", ()):
             raise ValueError(f"{self.name}: check {self.check!r} is not a validate function that checks this "
                              "assumption")
+        if self.irreducible and (readers := sorted(n for n, c in CLAIMS.items() if self.name in c.premises)):
+            raise ValueError(f"{self.name}: a premise of the readings of {', '.join(readers)} is not irreducible")
 
     @property
     def rung(self) -> Rung:
         self._validate_evidence()
-        return (Rung.PROVED if self.proved else Rung.CHECKED if self.check else
+        return (Rung.REFERENCED if self.references else Rung.CHECKABLE if self.check else
                 Rung.IRREDUCIBLE if self.irreducible else Rung.STATED)
+
+
+class Decision(Choice):
+    """How the engine decided an obligation in place of stating it (`Decided`)."""
+    DERIVED = "derived"     # derived from the graph and descriptors
+    BOUNDED = "bounded"     # replaced by a sound bound, the rules reported not maximal
+    FAILED = "failed"       # the decision failed: counted unchecked
+
+
+@dataclass(frozen=True)
+class Decided:
+    """An obligation the engine decided itself (`Derivation.decided`): its ``name``, ``outcome`` and ``reason`` (the
+    derivation, bound or failure)."""
+    name: str
+    outcome: Decision
+    reason: str
+
+    def __post_init__(self):
+        object.__setattr__(self, "outcome", _parse(self.outcome, Decision, False, "decision"))
+        if not self.name or not self.reason:
+            raise ValueError(f"decided obligation {self.name!r}: a name and a reason")
 
 
 @dataclass(frozen=True)
@@ -265,13 +331,12 @@ class BroadcastMean:
 
     ``exponent`` is relative to the contribution's O(1) scale. ``None`` is an exact zero; ``statistic`` names a
     loss/data assumption that is reported with the affected parameter. ``training_only`` marks a graph-derived
-    mean that training builds: the initial-gradient reading (`GradientScale.INIT`) sees noise alone. ``supplied``
-    marks a mean the user gave in place of the graph-derived one (`solve._for`): it applies at every gradient scale.
+    mean that training builds: the initial-gradient reading (`GradientScale.INIT`) sees noise alone. A user-supplied
+    mean applies at every gradient scale.
     """
     exponent: Mono | None
     statistic: str | None = None
     training_only: bool = False
-    supplied: bool = False
 
 
 def attained_divisors(names) -> Stated:
@@ -398,6 +463,13 @@ VANISHING_Z_DOT = Stated(
     special_cases=("propagation_zdot", "netsor_transpose_zdot"),
 )
 
+UNDRAWN_INIT_READING = Stated(
+    "undrawn init read as a draw",
+    "W's init is not an i.i.d. zero-mean draw (a constant, or a module's kept tensor: `init_law.base_law`), yet its "
+    "random-matrix readings at init read it as one; a constant W x = c sum_j x_j exceeds them by sqrt(fan_in) on "
+    "inputs of nonzero mean.",
+)
+
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
     "The backward product W0^T g of a random init matrix is read at its CLT size over fan-out "
@@ -436,6 +508,18 @@ SGD_PEAK = Stated(
     "(`ParamResult.grad_peak`), so no step exceeds its derived update. Where the init-scale one is the larger (a "
     "normaliser dividing by an activation that has not grown yet), the trained step is below the update mu the "
     "derivation reads as attained (nondegeneracy, attained changes read as lower bounds) by their ratio")
+
+# decided, never stated (`Derivation.decided`): the peak convention's other side (`solve.peak_sized_step`)
+TRAINING_GRADIENT_LR = Stated(
+    "gradient-linear lr at the training gradient",
+    "a step linear in the gradient sized by a training-scale gradient above its init-scale one is below its derived "
+    "update at init by their ratio: decided as that `NotMaximal` gap")
+
+INIT_SIZED_STEP = Stated(
+    "step sized at the init gradient",
+    "under `GradientScale.INIT` a step linear in the gradient is sized by its init-scale gradient; where the "
+    "training-scale gradient of the same parameterization exceeds it on some ray (or does not settle), the same lr "
+    "over-steps the derived update by their ratio once training grows the gradient: the rules hold only before then")
 
 UNIT_LOSS_GRADIENT = Stated(
     "unit loss gradient per coordinate",
@@ -674,8 +758,7 @@ def bounded_data(name: str) -> Stated:
         f"bounded data entries at {name}",
         f"The dense data input {name} has entries |x| <= M_data = O(1) at every size (e.g. normalised pixels; not "
         "Gaussian noise or heavy-tailed raw data). An on-range activation's input premise downstream rests on it; a "
-        "sub-Gaussian law would not do (a random linear map of it is not sub-Gaussian at every size).",
-        irreducible="the entries' range is the data's: the graph sees only the input's shape")
+        "sub-Gaussian law would not do (a random linear map of it is not sub-Gaussian at every size).")
 
 
 MOVING_BETA_STEP_BOUND = Stated(
@@ -774,6 +857,17 @@ ROUTER_OWN_DESCENT = Stated(
     "at all (their coefficients not derived)",
     consequence=("route_weights_split",), entails=(COEFFICIENT_GRADIENT_INDEPENDENCE,))
 
+# decided, never stated (`Derivation.decided`): the flip term's lower sides, which no rule reads
+ROUTE_CROSSING = Stated(
+    "route crossing",
+    "a step within the margin reverses the cutoff pair with probability bounded below (p22 eq. 19): the flip term's "
+    "lower side, which no rule reads")
+
+EXPERT_CONTRAST = Stated(
+    "expert contrast",
+    "the post-step members' Gram form is at least lambda > 0 on zero-sum weights over A u B (p22 eq. 13): the flip "
+    "term's lower side, which no rule reads")
+
 ROUTE_MARGIN = Stated(
     "route margin",
     "a route's flip term reads the margin at the ranking tensor (`rules.ranking_tensor`), at its forward scale sigma, "
@@ -808,6 +902,14 @@ SUMMED_ROUTER_UPDATE = Stated(
     "it over several; a sign update's sign map breaks the descent's proportionality at any count. A toy layer "
     "measures the along part 40x below the members' term at k = 128, D = 32 (findings 2026-10-31), far below the unit "
     "constants")
+
+UNSPLIT_ROUTER_UPDATE = Stated(
+    "unsplit router update",
+    "a router whose update has no derived coherent / own split (flat, independent or a fraction, e.g. Muon's polar "
+    "update) on a route whose selection is not fixed (k or N grows): not the router's own descent, so the init "
+    "reading of the weights' change (claims.ROUTE_WEIGHTS_SPLIT) is neither derived nor a bound for it (Muon's "
+    "router-only change measures above it, findings 2026-10-31, 2026-11-10). Never stated: its coefficients are "
+    "refused (`NotDerived`) and the obligation recorded failed (`Derivation.decided`)")
 
 FIXED_COUNT_ROUTER_UPDATE = Stated(
     "fixed-count router update",
@@ -858,22 +960,32 @@ FIRST_STEP_COHERENCE_RATIOS = Stated(
 
 
 # stated by the concat primitive (its training backward)
+# decided, never stated (`Derivation.decided`): a held crossed-fan init, a `NotMaximal` (`solve._crossed_init_held`)
+CROSSED_FAN_INITS = Stated(
+    "crossed-fan inits held",
+    "a crossed fan's init held at the product of its per-axis rules is stable and below its joint stable bound: "
+    "decided as that `NotMaximal` gap, or refused (`NotDerived`) where it is not below it")
+
+
 INPUT_PROPORTIONAL_UPDATE = Stated(
     "input-proportional consumer update",
-    "a feature concatenation's training backward reads each part's gradient slice as its consumers' updates build it "
-    "when their columns are proportional to the input's (`Optimizer.column_response` 1), an upper bound where they are "
-    "alike (0); stated where a consumer downstream declares neither (a spectral step's whitening of its input depends "
-    "on its rank), where a response-1 consumer has other uses (their inputs drive its columns too), or where a path "
-    "reaches the loss through no matrix: slices the reading is not shown to bound")
+    "a feature concatenation's training backward reads each part's gradient slice as its readers' updates build it; "
+    "stated where `solve._concat_built` does not decide those slices")
 
+
+# stated by `solve._state_uncontracted_concats` (the concat's backward at any gradient scale)
+CONTRACTED_CONCAT_AXIS = Stated(
+    "contracted concat axis",
+    "a feature concatenation's backward reads each part's gradient slice from the whole gradient (at init alike, in "
+    "training as `INPUT_PROPORTIONAL_UPDATE` reads it): that holds where every reader contracts the joined axis "
+    "against a weight, whose parts mix the rows; a reader passing the axis through (a position-wise op, a matrix over "
+    "another axis) leaves each part's slice to the downstream rows' gradients, which can differ by any power")
 
 # stated by `parameterize` for training scales on a graph with a positions axis
 PER_TOKEN_POSITIONS = Stated(
     "per-token positions",
     "the graph's `positions` (the sign-step P_eff) is per token, not grown with the tokens per step B: grown with B "
-    "the lr counts B^1/2 twice (lr ~ B where sqrt(B) holds)",
-    irreducible="the user's declared positions: parameterize refuses positions naming the training's batch or tokens "
-                "axis, but one grown with them under another name (longer sequences) is not visible in the IR")
+    "the lr counts B^1/2 twice (lr ~ B where sqrt(B) holds)")
 
 # stated by `update_norms.UnitRMS(by="shape")` over an inner with no shape-fixed RMS (`Transform.full_rank_rms` None)
 NOMINAL_SHAPE_RMS = Stated(
@@ -906,12 +1018,8 @@ LOADED_TABLE_ENTRIES = Stated(
     "do not determine these laws")
 
 
-# Stated by every op that divides by sqrt(moment + eps) (norms, the normalised residual, a depth read's keys), on every
-# read of claims.RMS_NORM_OUTPUT_LOWER (eps <= ms; no `Claim.over`: it weighs epsilon against the moment, not the terms
-# of a growing sum). Along an axis the eps crossovers (`solve._eps_crossovers`) place where it stops. Eps only shrinks
-# the output and gradient, so the upper readings hold without it; at a moment of exponent 0 on every axis both branches
-# share every exponent and only the forward's attained constant (eps <= ms) rests on it, the backward's not (Jensen,
-# claims.RMS_NORM_BACKWARD_LOWER_INIT; findings 2026-11-09).
+# Stated by every op dividing by sqrt(moment + eps), on every read of claims.RMS_NORM_OUTPUT_LOWER (eps <= ms); the eps
+# crossovers (`solve._eps_crossovers`) place where it stops along an axis (findings 2026-11-09).
 NORM_EPS_DOMINANCE = Stated(
     "norm eps dominance",
     "at init, on the rows sampled at the base build, each row's normalising second moment (what the op adds its "
@@ -1021,8 +1129,7 @@ UNIFORM_IDS = Stated(
     "id with chance 1 / size), so a typical row's gradient sums batch x uses / size terms (at uses ~ size the largest "
     "carries a log factor) and its mean-loss gradient is max(1 / size, 1 / uses) of one use's (`vocabulary.read_share`): "
     "its lr, eps and decay rest on it. A skewed law (Zipf) gives its top id more terms and a larger gradient; `breaks` "
-    "bounds the safe size from above only for a K that is attained",
-    irreducible="the ids' law is the data's: the graph sees only the vocabulary's size")
+    "bounds the safe size from above only for a K that is attained")
 
 
 INDEPENDENT_TOKENS = Stated(
@@ -1041,9 +1148,19 @@ class DataLaw:
     cross-entropy gradient is independent of the others'); a skewed law gives every use the same mean gradient 1/V - pi, whose
     shared part sums coherently across uses (the table of text laws against the random-target one: docs/findings_log.md).
     Both are independent of the inputs by assumption: a language model's next token depends on its context, which a unigram
-    law does not see, so the measured text law is a bound on how much the target law can matter."""
+    law does not see, so the measured text law is a bound on how much the target law can matter. ``targets_filled``: the
+    targets' law is the tokens' (`from_counts` without target counts), not declared."""
     tokens: tuple[float, ...] | None = None
     targets: tuple[float, ...] | None = None
+    targets_filled: bool = False
+    declares: ClassVar = {"data law": ("tokens", "targets")}    # `supplied`: both laws given decide it
+
+    def __post_init__(self):
+        for name in ("tokens", "targets"):
+            law = getattr(self, name)
+            if law is not None and not (law and all(math.isfinite(p) and p >= 0 for p in law)
+                                        and math.isclose(math.fsum(law), 1.0, rel_tol=0, abs_tol=1e-9)):
+                raise ValueError(f"DataLaw.{name}: not a probability vector (finite, nonnegative, summing to 1)")
 
     @classmethod
     def from_counts(cls, tokens=None, targets=None) -> "DataLaw":
@@ -1053,16 +1170,19 @@ class DataLaw:
             total = sum(counts)
             return tuple(c / total for c in counts)
         return cls(None if tokens is None else law(tokens),
-                   law(targets if targets is not None else tokens) if (targets is not None or tokens is not None) else None)
+                   law(targets if targets is not None else tokens) if (targets is not None or tokens is not None) else None,
+                   targets_filled=targets is None and tokens is not None)
 
     def statements(self) -> tuple[Stated, ...]:
         """What the constants assume about the data, for the report."""
         def describe(law):
             return "uniform" if law is None else f"a given law (collision probability {sum(p * p for p in law):.3g})"
-        declared = self.tokens is not None and self.targets is not None
-        return (Stated("data law", f"token inputs {describe(self.tokens)}; targets {describe(self.targets)}",
-                       irreducible="the token and target laws are the user's, declared" if declared else ""),
-                INDEPENDENT_TOKENS)
+        targets = "the tokens' law (filled in)" if self.targets_filled else describe(self.targets)
+        stated = Stated("data law", f"token inputs {describe(self.tokens)}; targets {targets}")
+        return (stated if self.targets_filled else supplied(self, stated)), INDEPENDENT_TOKENS
+
+
+INPUT_TYPES = (DataLaw,)    # the user-input types whose ``declares`` decide assumptions (`supplied`)
 
 
 @dataclass(frozen=True)
@@ -1086,26 +1206,28 @@ class SpectralProbe:
 # parameterization unique?"). This order does not define a priority or minimize violations.
 DESIDERATA = ("non_lazy", "nondegenerate")
 
-def nondegenerate_reads(reads) -> Stated:
-    """The enforced reads whose nondegeneracy the derived point leaves "unknown" (`DesiderataReport.regimes`: no
-    attained alternative of scale Theta(1)); ``reads``: a description of each."""
+def desideratum_outcomes(open_members, failed) -> str:
+    """"open: ...; failed: ...": members holding only through an unattained bound, and members the derived point
+    violates."""
+    return " ".join(f"{label}: {'; '.join(sorted(members))}." for label, members in
+                    (("open", open_members), ("failed", failed)) if members)
+
+
+def nondegenerate_reads(open_reads, failed) -> Stated:
+    """Enforced reads `regimes` leaves "unknown" (open) or finds vanishing (failed)."""
     return Stated(
         "nondegenerate reads",
-        f"{'; '.join(sorted(reads))}: each input an op reads against an O(1) scale of its own (`rules._regime`: a "
-        "bounded activation's knee, a softmax's temperature, a norm's eps) has trained scale Theta(1) (its init scale "
-        "or its change per step, whichever is larger), so the op is not linearised in training. Enforced as a "
-        "disjunction over the exact init scale (or its terms) and the change terms; on the derived point only an "
-        "unattained bound reaches Theta(1) for these, so it is stated, not derived.")
+        f"{desideratum_outcomes(open_reads, failed)} Each input an op reads against an O(1) scale of its own "
+        "(`rules._regime`: an activation's knee, a softmax's temperature, a norm's eps) has trained scale Theta(1), "
+        "so the op is not linearised in training; not derived here.")
 
 
-def non_lazy_tensors(names) -> Stated:
-    """The tensors `Derivation.lazy` finds non-lazy only through a change with an unattained part
-    (`Derivation.unattained_non_lazy`)."""
+def non_lazy_tensors(open_names, failed) -> Stated:
+    """Tensors non-lazy only through an unattained bound (open) or `Derivation.lazy` (failed)."""
     return Stated(
         "non-lazy tensors",
-        f"{', '.join(sorted(names))}: each changes under its own parameters' updates at least as much as its init "
-        "scale, so the layer is not asymptotically linear in its parameters. On the derived point only a change with "
-        "an unattained part (`Derivation.unattained_delta`) reaches that scale, so it is stated, not derived.")
+        f"{desideratum_outcomes(open_names, failed)} Each changes under its own parameters' updates at least as much "
+        "as its init scale (the layer is not linear in its parameters); not derived here.")
 
 
 @dataclass(frozen=True)

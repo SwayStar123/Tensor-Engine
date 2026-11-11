@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.metadata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
 from typing import Callable
@@ -503,16 +503,20 @@ def test_tied_head_resolves_through_every_setup_entry(name):
 @pytest.mark.slow
 def test_gemma3_eps_dominated_norms_read_width_constant_moments():
     """Gemma 3's absolute init std (0.02) at the base width 8 puts the norms after o_proj and down_proj below eps at
-    init (`validate.norm_eps_dominance` refutes there); each refuted norm's moment has exponent 0 on every axis, so the
-    regime is the base constants', the same at every width of the family, and no exponent rests on it."""
+    init on its example ids, which the test declares the data (`validate.norm_eps_dominance` refutes there; undeclared,
+    the norms after attention are unmeasured: the ids' joint law decides them); each refuted norm's moment has symbolic
+    exponent 0 on every axis and no eps crossover, so its eps regime does not change along the family. Whether the
+    forward attains its scale without dominance is not checked (no moment control; findings 2026-11-09)."""
     case = next(case for case in CASES if case.name == "hf_gemma3")
     require_pinned(case.package)
     traced = traced_case(case.name)
     d = derive_for(traced.graph, ADAM)
-    found = validate.norm_eps_dominance(validate.UserModule(case.build, case.example, traced, d,
-                                                            parameterize(d, ADAM)), seeds=1)
+    module = validate.UserModule(case.build, case.example, traced, d, parameterize(d, ADAM), inputs_are_data=True)
+    found = validate.norm_eps_dominance(module, seeds=1)
     ops = {op.output.name: op for op in d.graph.ops}
     assert found.refuted and not found.unmeasured
+    undeclared = validate.norm_eps_dominance(replace(module, inputs_are_data=False), seeds=1)
+    assert set(found.refuted) <= set(undeclared.unmeasured) and not undeclared.refuted
     for name in found.refuted:
         moment, _ = of(ops[name]).eps_moment(ops[name], [d.forward[t.name] for t in ops[name].inputs])
         assert not moment.axes and not {tensor for tensor, _ in d.eps_crossovers()} & {name}

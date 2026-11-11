@@ -75,13 +75,14 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
                          split_groups, violates as _violates)
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, input_names, sym
-from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
-                          GROWN_MAP_NEAR_IDENTITY, INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER,
-                          NORM_EPS_DOMINANCE, SGD_PEAK, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta,
-                          Coherence, ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure,
-                          attained_change_uncancelled, attained_divisors, entry_name, held, name_fields,
-                          non_lazy_tensors, nondegenerate_reads,
-                          one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
+from .assumptions import (CONTRACTED_CONCAT_AXIS, CROSSED_FAN_INITS, DEPTH_COHERENCE, EXACT_CANCELLATION,
+                          GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, INIT_SIZED_STEP,
+                          INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, SGD_PEAK,
+                          TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Coherence,
+                          Decided, Decision, ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated,
+                          Structure, attained_change_uncancelled, attained_divisors, entry_name, held, name_fields,
+                          non_lazy_tensors, nondegenerate_reads, one_sided_gradient_coefficients,
+                          previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
                         freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping,
@@ -345,6 +346,7 @@ class Derivation(DesiderataReport):
     # What each trained parameter rests on: the regimes of the backward readings its gradient passes (`derive`), and
     # the optimizer transform's assumptions (`derive_for`).
     param_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
+    decided: tuple[Decided, ...] = ()       # obligations the engine decided in place of stating them
     # input-capture certificates of the parameters whose transform states the capture lr contract (`capture`)
     capture: dict = field(default_factory=dict)
     pretraining: dict = field(default_factory=dict)        # pretrained parameters' (sigma, grown), `_pretraining`
@@ -483,6 +485,13 @@ class Derivation(DesiderataReport):
         scale, so only a bound reaches it. Where the attained parts reach it: `uncancelled_non_lazy`; where the whole
         change is attained it is derived."""
         return [name for name in self._unattained_non_lazy() if not self._attained_non_lazy(name)]
+
+    def exempt_non_lazy(self) -> list[str]:
+        """The `exempt` tensors `lazy` does not find lazy: their change reads an unattained claim, so no desideratum is
+        enforced on them and their non-laziness rests on that bound alone."""
+        lazy = self.lazy()
+        return [name for name in self.exempt if name not in lazy and self.delta[name] is not None
+                and not _in_stream(self.graph.tensors[name].producer)]
 
     def uncancelled_non_lazy(self) -> list[str]:
         """The tensors of `_unattained_non_lazy` whose attained parts (total and own) reach the natural scale: non-lazy
@@ -1086,6 +1095,41 @@ def _state_uncancelled(graph: Graph, d: Derivation, non_lazy: bool) -> None:
     d.stated += (statement,)
     for name in sorted({p for t in [read.tensor for read in reads] + tensors for p in nearest_params(graph, t)}):
         d.param_stated[name] = d.param_stated.get(name, ()) + (statement,)
+
+
+def _decide_desiderata(graph: Graph, d: Derivation) -> None:
+    """State each applying desideratum's open and failed members; record FAILED if any failed, DERIVED if none is
+    open."""
+    covered = [t.name for t in graph.tensors.values()
+               if t.producer is not None and not _in_stream(t.producer) and d.delta[t.name] is not None]
+    regimes = d.regimes()
+    read = [r for r in d.reads if r.enforced]
+    cases = {"non_lazy": (non_lazy_tensors, covered, d.unattained_non_lazy() + d.exempt_non_lazy(), list(d.lazy()),
+                          "every covered tensor's attained change reaches its natural scale (given `attained change not "
+                          "cancelled` where it states one)"),
+             "nondegenerate": (nondegenerate_reads, read,
+                               [f"{r.tensor} (read by {r.op})" for r in read if regimes[r] == "unknown"],
+                               [f"{r.tensor} (read by {r.op})" for r in d.degenerate()],
+                               "every enforced read has an attained alternative of scale Theta(1)")}
+    for family in d.assumptions.desiderata:
+        statement, applies, open_members, failed, derived = cases[family]
+        if not applies:
+            continue
+        item = statement(open_members, failed)
+        d.stated += (item,) if open_members or failed else ()
+        if failed:
+            d.decided += (Decided(item.name, Decision.FAILED, "; ".join(sorted(failed))),)
+        elif not open_members:
+            d.decided += (Decided(item.name, Decision.DERIVED, derived),)
+
+
+def _decided_by_ops(graph: Graph, assumptions: Assumptions) -> tuple[Decided, ...]:
+    """The ops' decided obligations (`Primitive.decided`), one per name and outcome, their reasons joined."""
+    reasons: dict[tuple[str, Decision], set[str]] = {}
+    for op in graph.ops:
+        for item in primitives.of(op).decided(op, assumptions):
+            reasons.setdefault((item.name, item.outcome), set()).add(item.reason)
+    return tuple(Decided(name, outcome, "; ".join(sorted(why))) for (name, outcome), why in sorted(reasons.items()))
 
 
 def unattained_below(d: Derivation, name: str, axis: str | None = None) -> bool:
@@ -2548,6 +2592,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     d.issues.extend(overdrive_issues(d, optimizer))
     _state_one_sided_gradients(d, optimizer, geometry)
     _concat_consumers(d, optimizer, geometry)
+    _state_uncontracted_concats(d)
     switched_off = () if assumptions.grown_starts is not None else _grown_starts(graph, d)
     if switched_off and not d.assumptions.grown_starts:
         d.stated += (_grown_starts_off(switched_off),)
@@ -2568,10 +2613,37 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
                 if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry):  # the peak reads grad_init
                     if (gap := peak_sized_step(name, r, optimizer.noise_powers(r.param, r.geometry)[0])) is not None:
                         d.issues.append(gap)
+                    if above_somewhere(r.grad, r.grad_init):        # below its update at init: the gap
+                        _decide(d, TRAINING_GRADIENT_LR, Decision.BOUNDED, f"{name}: the NotMaximal gap at init")
                     # a trained step below the update the derivation reads as attained
                     below = (SGD_PEAK,) if above_somewhere(r.grad_init, r.grad) else ()
+                    if not below:
+                        _decide(d, SGD_PEAK, Decision.BOUNDED if gap else Decision.DERIVED,
+                                f"{name}: its init-scale gradient nowhere above its training-scale one"
+                                + (" (the NotMaximal gap at init)" if gap else ", equal on every ray"))
                     read = d.param_stated.get(name, ()) + init_regimes.get(name, ()) + below
                     d.param_stated[name] = tuple(dict.fromkeys(read))
+    elif d.assumptions.gradient_scale == GradientScale.INIT and steps_grow_with_gradient(graph, optimizer, geometry):
+        # the steps are sized at the init-scale gradient: where training grows it (or the reading is not settled) the
+        # same lr over-steps by their ratio
+        training = evaluate_resolved(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING),
+                                     d.evaluated_factors, unsettled=True)
+        for name, r in d.params.items():
+            if r.mu is None or r.grad is None or not optimizer.sized_by_peak(r.param, r.geometry):
+                continue
+            grown = training.params[name].grad if name in training.params else None
+            if not training.settled or grown is None or above_somewhere(grown, r.grad):
+                d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (INIT_SIZED_STEP,)))
+            elif above_somewhere(r.grad, grown):      # a step below its derived update once training shrinks it
+                degree = optimizer.noise_powers(r.param, r.geometry)[0]
+                d.issues.append(NotMaximal(
+                    f"{name}'s step, linear in its gradient, is sized at its init-scale gradient {r.grad}, above its "
+                    f"training-scale one {grown}: in training it is below its derived update by ({grown} / "
+                    f"{r.grad})^{degree} on the rays where that ratio is below 1", (name,),
+                    "a step not linear in the gradient (normalised), or sized at the training-scale gradient"))
+                _decide(d, INIT_SIZED_STEP, Decision.BOUNDED, f"{name}: below its update in training (NotMaximal)")
+            else:
+                _decide(d, INIT_SIZED_STEP, Decision.DERIVED, f"{name}: its two gradients agree on every ray")
     from .onset import alignment_params, onset
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
     on = onset(graph, zero)             # with the graph's zero inits (`onset.zero_params`)
@@ -2620,73 +2692,120 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     return d
 
 
-def _matrix_consumers(graph: Graph, tensor: Tensor) -> tuple[set[str], bool]:
-    """The matrix parameters first applied to ``tensor`` on each forward path from it, and whether some path reaches a
-    loss input through none."""
-    readers: dict[Tensor, list[Op]] = {}
+def _decide(d: Derivation, obligation: Stated, outcome: Decision, reason: str) -> None:
+    """Record ``obligation`` decided with ``outcome`` (`Derivation.decided`), joining the reasons of one outcome."""
+    same = [o for o in d.decided if o.name == obligation.name and o.outcome is outcome]
+    rest = tuple(o for o in d.decided if o not in same)
+    d.decided = rest + (Decided(obligation.name, outcome, "; ".join([o.reason for o in same] + [reason])),)
+
+
+def _concat_built(d: Derivation, optimizer, geometry, op: Op) -> list | None:
+    """Each part's training gradient slice as ``op``'s readers build it: the largest of their grown parts, alike
+    (column response 0) or at G_r + x_i - x_cat (1), and their init parts, alike. None (undecided) unless every reader
+    is a trainable matrix use contracting the joined axis, of declared response (a response-1 one used once), with no
+    parameter after them and contributions reaching G: else other ops, uses or deeper updates shape the slices."""
+    graph = d.graph
+    readers = [r for r in graph.ops if op.output in r.inputs]
+    if (op.output in graph.loss_inputs or not _contract_joined_axis(op, readers)
+            or not all(r.param is not None and r.param.is_matrix and r.param.trainable and r.param.name in d.params
+                       and d.params[r.param.name].mu is not None and d.grad[r.output.name] is not None
+                       for r in readers)):
+        return None
+    responses = [optimizer.column_response(r.param, geometry[r.param.name]) for r in readers]
+    if any(c is None or c == 1 and sum(u.param is not None and u.param.name == r.param.name for u in graph.ops) > 1
+           for r, c in zip(readers, responses)):
+        return None
+    reached = {r.output for r in readers}
+    for later in graph.ops:
+        if reached.intersection(later.inputs):
+            if later.param is not None:
+                return None
+            reached.add(later.output)
+
+    def contribution(r: Op, scales: ParamScales):
+        factor = _use_factor(r, d.evaluated_factors) if r.has_factor else None
+        return rules.backward(r, [d.trained(t.name) for t in r.inputs], d.grad[r.output.name], scales, factor,
+                              d.assumptions)[r.inputs.index(op.output)]
+
+    alike, proportional = [], []
+    for r, c in zip(readers, responses):
+        s = d.scales[r.param.name]
+        alike.append(contribution(r, ParamScales(s.sigma, None, None) if c == 1 else s))
+        if c == 1:
+            proportional.append(contribution(r, ParamScales(None, s.mu, s.grown)))
+    alike = [a for a in alike if a is not None]
+    proportional = [p for p in proportional if p is not None]
+    g = d.grad[op.output.name]
+    if not g.le(mono_max(alike + proportional)):
+        return None
+    x_cat = d.trained(op.output.name)
+    return [mono_max(alike + [p + d.trained(t.name) - x_cat for p in proportional]) for t in op.inputs]
+
+
+def _contract_joined_axis(op: Op, readers: list[Op]) -> bool:
+    """Whether every reader of the feature concat ``op`` contracts its joined axis against a weight (its axis links,
+    `Primitive.axis_links`, tie that axis to a parameter's and to no output axis), whose random and grown parts mix the
+    rows: a reader passing it through leaves each part's slice to the downstream rows' gradients."""
+    joined = op.output.dims.index(op.attrs["axis"])
+    for r in readers:
+        try:
+            groups = primitives.of(r).axis_links(r)
+        except NotImplementedError:
+            return False
+        linked = [slot for i, t in enumerate(r.inputs) if t is op.output
+                  for group in groups if ("in", i, joined) in group for slot in group]
+        if not any(slot[0] == "param" for slot in linked) or any(slot[0] == "out" for slot in linked):
+            return False
+    return True
+
+
+def _state_uncontracted_concats(d: Derivation) -> None:
+    """State `CONTRACTED_CONCAT_AXIS`, at any gradient scale, on the parameters upstream of each feature concat that a
+    reader does not contract along its joined axis (`_contract_joined_axis`); a concat only on the loss has unit,
+    alike slices (`UNIT_LOSS_GRADIENT`)."""
+    graph = d.graph
     for op in graph.ops:
-        for t in op.inputs:
-            readers.setdefault(t, []).append(op)
-    found, todo, seen = set(), [tensor], {tensor}
-    while todo:
-        for op in readers.get(todo.pop(), ()):
-            if op.param is not None and op.param.is_matrix:
-                found.add(op.param.name)
-            elif op.output not in seen:
-                seen.add(op.output)
-                todo.append(op.output)
-    return found, any(t in seen for t in graph.loss_inputs)
-
-
-def _column_response(d: Derivation, optimizer, geometry, name: str) -> int | None:
-    """A concat consumer's column response (`Optimizer.column_response`) as its grown part acts on the concat: 0 when
-    frozen (no grown part); 1 (columns proportional to its input's) only for a parameter with this one use, its
-    gradient then g y^T of the concat alone (another use's inputs drive its columns too: undecided, None); 0 (each
-    entry normalised on its own) for any uses."""
-    if name not in d.params or d.params[name].mu is None:
-        return 0
-    response = optimizer.column_response(d.graph.params[name], geometry[name])
-    uses = sum(op.param is not None and op.param.name == name for op in d.graph.ops)
-    return None if response == 1 and uses > 1 else response
+        if INPUT_PROPORTIONAL_UPDATE not in primitives.of(op).stated(op):
+            continue
+        readers = [r for r in graph.ops if op.output in r.inputs]
+        if _contract_joined_axis(op, readers):
+            continue
+        d.stated = tuple(dict.fromkeys(d.stated + (CONTRACTED_CONCAT_AXIS,)))
+        for name in upstream_params(list(op.inputs)) & d.params.keys():
+            d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (CONTRACTED_CONCAT_AXIS,)))
 
 
 def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
-    """A feature concatenation's training backward reads each part's gradient slice at G + max(0, x_i - x_cat)
-    (`concat.SLICE`): the grown part of the first matrix applied to it on each path acts on cat(xs) (a deeper weight's
-    reaches it through that matrix's transpose). Attained where some such matrix steps with column response 1 (its
-    column j proportional to the input's, `_column_response`); where all respond 0 (columns alike: each slice ~ G; a
-    frozen one adds no grown part) it is an upper bound over the parts it lifts, a `NotMaximal` issue on the parameters
-    upstream of them. Each such reading decides `INPUT_PROPORTIONAL_UPDATE`; it stays stated if a concat has a
-    consumer of undecided response or a path to the loss through no matrix (whose gradient slices the loss sets), and
-    that concat reports no gap."""
+    """Decide each feature concat's training backward reading against the slices its readers build (`_concat_built`):
+    a part read above its built slice on some ray is a `NotMaximal` issue on the parameters upstream of it (their
+    gradients over-read). Any concat undecided keeps `INPUT_PROPORTIONAL_UPDATE` stated and reports no gap."""
     graph = d.graph
     concats = [op for op in graph.ops if INPUT_PROPORTIONAL_UPDATE in primitives.of(op).stated(op, d.assumptions)]
-    undecided = False
+    undecided, decisions = False, []
     for op in concats:
-        consumers, terminal = _matrix_consumers(graph, op.output)
-        responses = {name: _column_response(d, optimizer, geometry, name) for name in sorted(consumers)}
-        if terminal or None in responses.values():
-            undecided = True
-            continue
         g = d.grad[op.output.name]
-        if 1 in responses.values() or g is None:
+        built = None if g is None else _concat_built(d, optimizer, geometry, op)
+        undecided |= built is None and g is not None
+        if built is None:
             continue
+        decisions.append((Decision.DERIVED, f"{op.output.name}: each part's slice as its readers build it"))
         xs = [d.trained(t.name) for t in op.inputs]
-        at_init = replace(d.assumptions, gradient_scale=GradientScale.INIT)
-        for t, read, alike_slice in zip(op.inputs, rules.backward(op, xs, g, None, None, d.assumptions),
-                                        rules.backward(op, xs, g, None, None, at_init)):
-            if read is None or not above_somewhere(read, alike_slice):
+        for t, read, slice_ in zip(op.inputs, rules.backward(op, xs, g, None, None, d.assumptions), built):
+            if read is None or not above_somewhere(read, slice_):
                 continue
             params = tuple(sorted(name for name in upstream_params([t]) if name in d.params))
             d.issues.append(NotMaximal(
                 f"the feature concat {op.output.name} reads its part {t.name}'s training gradient slice at {read}, "
-                f"{read - alike_slice} above a slice like the whole gradient's ({alike_slice}), which its consumers "
-                f"{', '.join(responses)} build (their update's columns are alike, or they are frozen): the "
-                "gradients upstream of that part are over-read by up to that, their eps above and gradient-linear lrs "
-                "below what they could be", params,
-                f"a consumer of {op.output.name} with an input-proportional update (a step linear in the gradient)"))
+                f"above the {slice_} its readers build (their updates' columns alike or proportional to the parts', "
+                "their init parts alike): the gradients upstream of that part are over-read by up to "
+                f"{read - slice_}, their eps above and gradient-linear lrs below what they could be", params,
+                f"readers of {op.output.name} building that part's slice at the whole gradient"))
+            decisions.append((Decision.BOUNDED, f"{op.output.name}: {t.name}'s slice read above its built one "
+                                                "(NotMaximal)"))
     if concats and not undecided:
         d.stated = tuple(s for s in d.stated if s is not INPUT_PROPORTIONAL_UPDATE)
+        for outcome, reason in decisions:
+            _decide(d, INPUT_PROPORTIONAL_UPDATE, outcome, reason)
 
 
 def _state_one_sided_gradients(d: Derivation, optimizer, geometry) -> None:
@@ -2783,8 +2902,7 @@ def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str,
                  else f"Theta({mean.exponent})")
         stated = Stated(f"{BROADCAST_MEAN_PREFIX}{op.output.name}",
                         f"{mean.statistic} is {value}; this loss/data statistic is not forced by graph "
-                        f"structure{UPPER_BOUND_MEAN if built else ''}",
-                        irreducible="the user's declared loss/data statistic" if mean.supplied else "")
+                        f"structure{UPPER_BOUND_MEAN if built else ''}")
         result[op.param.name] = tuple(dict.fromkeys(result.get(op.param.name, ()) + (stated,)))
     return result
 
@@ -2830,6 +2948,9 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
         with memoized(init):
             derivation = _derive(graph, assumptions, init_independent_of, init)
             derivation.source, derivation.unreached, derivation.unstepped = full, unreached, unstepped
+            for name in (n for n, why in invariant.items() if not why):     # cut by the structure alone: nothing stated
+                _decide(derivation, GRADIENT_CUT_PARAMETER, Decision.DERIVED,
+                        f"{name}: every gradient path is cut by the graph's structure (`onset.gradient_cut`)")
             slices = parts.slices_of(graph)
             steps = parts.RowBlockSteps() if optimizer is None else parts.row_block_steps(derivation, optimizer, slices)
             derivation.row_steps = None if optimizer is None else (optimizer, steps)
@@ -2845,6 +2966,10 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
         held, by_param, crossed_issues = _held_stated(graph, derivation)
         derivation.issues.extend(crossed_issues)
+        for issue in crossed_issues:        # held below the joint bound (NotMaximal), else refused (NotDerived)
+            bounded = isinstance(issue, NotMaximal)
+            _decide(derivation, CROSSED_FAN_INITS, Decision.BOUNDED if bounded else Decision.FAILED,
+                    f"{issue.params[0]}: {'below its joint stable bound (NotMaximal)' if bounded else 'not derived'}")
         derivation.stated = tuple(dict.fromkeys(
             derivation.stated + held + tuple(s for regimes in derivation.param_stated.values() for s in regimes)))
         for name, items in by_param.items():      # each rule rests on the statement about itself
@@ -3198,14 +3323,8 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             derivation.derived_with = derived_with
             derivation.given_inits = fixed
             _state_uncancelled(graph, derivation, "non_lazy" in assumptions.desiderata)
-            if "non_lazy" in assumptions.desiderata:
-                unattained = derivation.unattained_non_lazy()
-                derivation.stated += (non_lazy_tensors(unattained),) if unattained else ()
-            if "nondegenerate" in assumptions.desiderata:
-                regimes = derivation.regimes()
-                unknown = [f"{r.tensor} (read by {r.op})" for r in derivation.reads
-                           if r.enforced and regimes[r] == "unknown"]
-                derivation.stated += (nondegenerate_reads(unknown),) if unknown else ()
+            _decide_desiderata(graph, derivation)
+            derivation.decided += _decided_by_ops(graph, assumptions)
             derivation.stated += exact_copies(graph)
             derivation.issues.extend(derivation.degenerate_issues())
             return derivation
@@ -3480,7 +3599,7 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
             if mean.statistic is None:
                 default = f"user-supplied broadcast mean at {name}"
                 mean = replace(mean, statistic=default if mean.exponent is None else inferred.statistic or default)
-            mean = replace(mean, training_only=False, supplied=True)
+            mean = replace(mean, training_only=False)
         inferred_means[name] = mean
     means = tuple(sorted(inferred_means.items()))     # as `Assumptions` keeps them
     if means != assumptions.broadcast_means:          # resolved assumptions come back as the same object (`rule_memo`)
@@ -4997,6 +5116,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
                    crossovers=crossovers,
                    assumed=_own_row_notes(graph, own_fractions),
                    own_fractions=own_fractions, write_means=write_means, buffered_means=buffered_means,
+                   decided=_latent_decided(graph, assumptions, change, ctx.required),
                    factors=factors,
                    numeric_scales=ctx.numeric_records,
                    stated=_stated(graph, assumptions, change, ctx.required) + ctx.regimes
@@ -5307,8 +5427,7 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
               *correlated_operands(graph)[1],
               *((stated_for(COHERENT_AVERAGE, assumptions.coherent_averages),) if assumptions.coherent_averages else ()),
               *(s for op in graph.ops for read in primitives.of(op).regime_reads(op) for s in read.assumes)]
-    growing = [op for op in graph.ops if primitives.of(op).stream_role == "update"
-               and rules.sum_grows(primitives.of(start := graph.stream_of(op.output).producer).stream_depth(start))]
+    growing = _growing_updates(graph)
     if any(change[op.output][Channel.PROP] is not None for op in growing):
         stated.append(DEPTH_COHERENCE)
     grown = [op for op in growing if change[op.output][Channel.PROP_GROWN] is not None]
@@ -5320,6 +5439,24 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
     if "nondegenerate" in assumptions.desiderata and grown:
         stated.append(GROWN_MAP_ATTAINMENT)
     return tuple(dict.fromkeys(stated))
+
+
+def _growing_updates(graph: Graph) -> list[Op]:
+    """The stream updates whose stream's depth sum grows."""
+    return [op for op in graph.ops if primitives.of(op).stream_role == "update"
+            and rules.sum_grows(primitives.of(start := graph.stream_of(op.output).producer).stream_depth(start))]
+
+
+def _latent_decided(graph: Graph, a: Assumptions, change: dict[Tensor, dict], required: dict) -> tuple[Decided, ...]:
+    """The obligations decided in place of `grown response unchecked` (its near-identity row applied,
+    `_bounds_grown_response`) and of `per-layer buffers differ` (the coherent bound read, `_buffer_issues`)."""
+    applied = [op.output.name for op in _growing_updates(graph)
+               if change[op.output][Channel.PROP_GROWN] is not None and _bounds_grown_response(op, required)]
+    bounded = [op.output.name for op in _buffered_updates(graph, a)]
+    return (((Decided("grown response unchecked", Decision.DERIVED, f"{', '.join(applied)}: the near-identity row "
+                      "(per-block grown action at most L^-1 of the incoming change) applied"),) if applied else ())
+            + ((Decided("per-layer buffers differ", Decision.BOUNDED, f"{', '.join(bounded)}: the buffers read as "
+                        "coinciding, the coherent bound, reported NotMaximal"),) if bounded else ()))
 
 
 def _bounds_grown_response(op: Op, required: dict) -> bool:

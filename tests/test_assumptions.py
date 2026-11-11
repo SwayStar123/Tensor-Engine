@@ -1,5 +1,6 @@
 """Typed assumptions: strings are coerced to enums / fractions, unknown values raise, and every coerced field
 equals and serialises as the string it replaces."""
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -7,7 +8,7 @@ import pytest
 from tensor_engine import (Assumptions, Beta, BroadcastMean, Coherence, GradientScale, JointLaw, Mono, Propagation,
                            Structure, TrainingScale)
 from tensor_engine import rules
-from tensor_engine.assumptions import Rung, Stated
+from tensor_engine.assumptions import DataLaw, Rung, Stated
 from tensor_engine.solve import CHANNELS
 
 STRING_FIELDS = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence",
@@ -119,18 +120,34 @@ def test_propagation_shares_default_to_the_whole_change_built():
         Assumptions(propagation="independent")
 
 
-def _inventory_stateds():
-    """Every `Stated` held by a module constant, and those the small grid derivations and their rules state."""
+def _held(value):
+    """The `Stated`s ``value`` holds: itself, or the members of a tuple of them."""
+    return [value] if isinstance(value, Stated) else \
+        [v for v in value if isinstance(v, Stated)] if isinstance(value, tuple) else []
+
+
+def _held_stateds():
+    """Every `Stated` a module constant or a class attribute holds (alone or in a tuple)."""
     import importlib
+    import inspect
     import pkgutil
 
     import tensor_engine
+    modules = [importlib.import_module(info.name) for info in pkgutil.walk_packages(tensor_engine.__path__,
+                                                                                     "tensor_engine.")]
+    found = [s for module in modules for value in vars(module).values() for s in _held(value)]
+    found += [s for module in modules for cls in vars(module).values() if inspect.isclass(cls)
+              for value in vars(cls).values() for s in _held(value)]
+    return list(dict.fromkeys(found))
+
+
+def _inventory_stateds():
+    """The held `Stated`s and the instances the small grid derivations and their rules state; a dynamic family (built
+    by a function) only where those reach it."""
     from tensor_engine import derive_for, parameterize
     from tests.derivation_grid import ASSUMPTIONS, GRAPHS, OPTIMIZERS
 
-    found = [value for info in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine.")
-             if not info.name.startswith("tensor_engine.claims")
-             for value in vars(importlib.import_module(info.name)).values() if isinstance(value, Stated)]
+    found = _held_stateds()
     for graph in ("mlp2_relu", "attn_plain"):
         for optimizer in OPTIMIZERS.values():
             d = derive_for(GRAPHS[graph](), optimizer, ASSUMPTIONS["default"])
@@ -139,24 +156,46 @@ def _inventory_stateds():
     return list(dict.fromkeys(found))
 
 
-def test_stated_evidence_of_every_inventory_assumption_validates():
+def test_stated_evidence_of_every_held_and_exercised_assumption_validates():
+    from tensor_engine.primitives.norm import Norm
+
     stateds = _inventory_stateds()
-    assert stateds
+    assert set(Norm.assumes) <= set(stateds)        # held by a class only ("bounded radial share")
     for s in stateds:
         assert s.rung in Rung, s.name
 
 
-@pytest.mark.parametrize("evidence", [{"proved": ("a",)}, {"check": "conformance"}])
-def test_an_irreducible_assumption_is_neither_proved_nor_checked(evidence):
-    with pytest.raises(ValueError, match="irreducible"):
-        Stated("s", "statement", irreducible="a fact about the data", **evidence)
+def test_no_held_assumption_carries_an_irreducible_mark():
+    held = _held_stateds()
+    assert held
+    assert [s.name for s in held if s.irreducible is not None] == []     # set only at a use (`Stated.supplied`)
+
+
+@pytest.mark.parametrize("evidence", [{"references": ("a",)}, {"check": "conformance"}])
+def test_an_irreducible_assumption_is_neither_referenced_nor_checked(evidence):
+    marked = DataLaw(tokens=(1.0,), targets=(1.0,)).statements()[0]
+    with pytest.raises(ValueError, match="one kind of evidence"):
+        replace(marked, **evidence)
 
 
 def test_the_data_law_reports_its_declared_laws_apart_from_the_independence_it_models():
     from tensor_engine.assumptions import INDEPENDENT_TOKENS, DataLaw, Rung
 
-    laws, independence = DataLaw.from_counts(tokens=(3, 1)).statements()
+    laws, independence = DataLaw.from_counts(tokens=(3, 1), targets=(3, 1)).statements()
     assert laws.rung is Rung.IRREDUCIBLE and "collision probability" in laws.statement
     assert independence is INDEPENDENT_TOKENS and independence.rung is Rung.STATED
     default, _ = DataLaw().statements()
     assert default.rung is Rung.STATED and "uniform" in default.statement     # the engine's reading, not declared
+
+
+def test_a_target_law_filled_in_from_the_token_counts_is_not_declared():
+    from tensor_engine.assumptions import DataLaw, Rung
+    law = DataLaw.from_counts(tokens=(3, 1))
+    assert law.targets == law.tokens                    # filled in, not given
+    assert law.statements()[0].rung is not Rung.IRREDUCIBLE
+
+
+def test_negative_control_an_undeclared_target_law_is_stated():
+    from tensor_engine.assumptions import DataLaw, Rung
+    assert DataLaw(tokens=(0.75, 0.25)).statements()[0].rung is Rung.STATED
+    assert DataLaw.from_counts(tokens=(3, 1), targets=(1, 1)).statements()[0].rung is Rung.IRREDUCIBLE

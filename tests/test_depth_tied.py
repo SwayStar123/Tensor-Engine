@@ -16,7 +16,7 @@ from dataclasses import replace
 import pytest
 
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, roles, rules
-from tensor_engine.assumptions import GradientScale, NotMaximal
+from tensor_engine.assumptions import Decision, GradientScale, NotMaximal
 from tensor_engine.solve import DerivationError, evaluate
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import differs_at_init, of
@@ -359,6 +359,8 @@ def test_a_buffered_part_of_a_random_write_is_a_bound_and_its_fading_is_reported
     assert fading.params == ("W",)
     assert any(s.name == "per-layer buffers coincide" and "divisor" in s.statement for s in d.stated)
     assert any(isinstance(i, NotMaximal) and i.startswith("res: the per-layer") for i in d.issues)
+    assert [(o.outcome, o.reason.split(":")[0]) for o in d.decided if o.name == "per-layer buffers differ"] == [
+        (Decision.BOUNDED, "res")]
 
 
 def _buffer_weighed_writes() -> Graph:

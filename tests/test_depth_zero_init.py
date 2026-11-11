@@ -173,6 +173,8 @@ def test_a_grown_response_is_checked_near_identity_or_stated_unchecked(monkeypat
     assert GROWN_MAP_NEAR_IDENTITY in derivation.stated
     assert bool(checked) == checks and all(t.le(stream) for t, stream in checked)
     assert [s.statement.split(":")[0] for s in unchecked] == ([] if checks else [", ".join(pushes)])
+    derived = [o.reason.split(":")[0] for o in derivation.decided if o.name == "grown response unchecked"]
+    assert derived == ([", ".join(pushes)] if checks else [])
     envs, excess = list(stored), Mono.of(depth="1/2")
     stored.append(None)
     for env in envs:        # each check the derivation applied fails at the excessive action

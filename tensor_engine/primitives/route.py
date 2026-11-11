@@ -38,10 +38,11 @@ import math
 from fractions import Fraction
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE,
-                           JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, ROUTE_MARGIN,
+from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
+                           JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, ROUTE_CROSSING, ROUTE_MARGIN,
                            ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
-                           FIXED_COUNT_ROUTER_UPDATE, UNSPLIT_ROUTED_UPDATE, GradientScale, JointLaw, NotDerived,
+                           FIXED_COUNT_ROUTER_UPDATE, UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision,
+                           GradientScale, JointLaw, NotDerived,
                            Stated, Structure)
 from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
@@ -70,14 +71,18 @@ SPREAD_ROUTING = Stated(
 
 
 def spreads(op: Op) -> tuple[Stated, ...]:
-    """`SPREAD_ROUTING` unless route ``op``'s members are fixed in number, its scores positive (a positive floor, or
-    nonnegative and noncancelling: `entry_floor`, `Primitive.noncancelling`) and selected without a bias."""
+    """`SPREAD_ROUTING` unless `spread_decided`."""
+    return () if spread_decided(op) else (SPREAD_ROUTING,)
+
+
+def spread_decided(op: Op) -> bool:
+    """Whether route ``op``'s members are fixed in number, its scores positive (a positive floor, or nonnegative and
+    noncancelling: `entry_floor`, `Primitive.noncancelling`) and selected without a bias."""
     from . import of
     scores = op.inputs[0]
     floor, producer = entry_floor(scores), scores.producer
     positive = floor == POSITIVE or floor == NONNEGATIVE and of(producer).noncancelling(producer)
-    decided = not provenance.count_grows(scores.dims[0].size) and positive and not op.attrs["selection_bias"]
-    return () if decided else (SPREAD_ROUTING,)
+    return not provenance.count_grows(scores.dims[0].size) and positive and not op.attrs["selection_bias"]
 
 
 def _centering(op: Op, size, uses: int, degrees) -> float:
@@ -144,24 +149,28 @@ def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
             + ((FIXED_COUNT_ROUTER_UPDATE,) if router - SPLIT_STRUCTURES and _fixed_selection(op) else ()))
 
 
-def _unsplit_router(op: Op, assumptions) -> tuple[NotDerived, ...]:
+def _unsplit(op: Op, assumptions) -> dict[str, Structure | str]:
     """The router parameters whose update (flat, independent, a fraction, e.g. Muon's polar update) has no derived
     coherent / own split where the route's weights' change splits, its selection not fixed (`_fixed_selection`): not
     the router's own descent, so the init reading of the weights' change is neither derived nor a bound for it, and
-    under Muon the router-only change measures above it along k and along N (findings 2026-10-31, 2026-11-10): their
-    coefficients are not derived."""
-    if not _weights_split(op, assumptions) or _fixed_selection(op):
-        return ()
-    unsplit = {name: how for name, how in _trained_uses(op, 0, assumptions, False).items()
-               if how not in SPLIT_STRUCTURES}
-    if not unsplit:
-        return ()
+    under Muon the router-only change measures above it along k and along N (findings 2026-10-31, 2026-11-10)."""
+    if assumptions is None or not _weights_split(op, assumptions) or _fixed_selection(op):
+        return {}
+    return {name: how for name, how in _trained_uses(op, 0, assumptions, False).items() if how not in SPLIT_STRUCTURES}
+
+
+def _unsplit_reason(op: Op, unsplit: dict) -> str:
     names = ", ".join(f"{name} ({getattr(how, 'value', how)})" for name, how in unsplit.items())
-    return (NotDerived(f"coefficients not derived: route {op.output.name}: the parameters upstream of its scores "
-                       f"{names} have an update with no coherent / own split, so the weights' change it reads "
-                       "(claims.ROUTE_WEIGHTS_SPLIT at the init reading) is neither derived nor a bound for it; under "
-                       "Muon the router-only change measures above it (findings 2026-10-31, todo P0.10.2)",
-                       tuple(unsplit)),)
+    return (f"route {op.output.name}: the parameters upstream of its scores {names} have an update with no coherent / "
+            "own split, so the weights' change it reads (claims.ROUTE_WEIGHTS_SPLIT at the init reading) is neither "
+            "derived nor a bound for it; under Muon the router-only change measures above it (findings 2026-10-31, "
+            "2026-11-10, todo P0.10.2)")
+
+
+def _unsplit_router(op: Op, assumptions) -> tuple[NotDerived, ...]:
+    """`_unsplit`: their coefficients are not derived (`Route.decided` records the failure)."""
+    unsplit = _unsplit(op, assumptions)
+    return (NotDerived(f"coefficients not derived: {_unsplit_reason(op, unsplit)}", tuple(unsplit)),) if unsplit else ()
 
 
 SELECTED_MEAN_CENTERING = Stated(
@@ -244,6 +253,11 @@ D_SCORES = Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), claim(
 D_VALUES = claim("ROUTE_BACKWARD_VALUES", scale=K, weight=WEIGHT, g=G, top=TOP, over=MEMBERS)
 
 
+def _flips(op, assumptions) -> bool:
+    """Whether ``op``'s rules read a flip term (`FLIP`): it re-selects, and the selection is not held."""
+    return not op.attrs["selects_all"] and (assumptions is None or not assumptions.held_selection)
+
+
 class Route(Primitive):
     kind = "route"
     carries_copies = True                   # one selection per position for every slice of the values' axes
@@ -292,12 +306,21 @@ class Route(Primitive):
                 sums += (backward_sum("normaliser gradient", top, d),)
         return sums
 
+    def decided(self, op, assumptions=None):
+        spread = (Decided(SPREAD_ROUTING.name, Decision.DERIVED, f"{op.output.name}: fixed members, positive scores "
+                          "selected without a bias"),) if spread_decided(op) else ()
+        if unsplit := _unsplit(op, assumptions):       # refused (`_unsplit_router`): a failure, counted unchecked
+            spread += (Decided(UNSPLIT_ROUTER_UPDATE.name, Decision.FAILED, _unsplit_reason(op, unsplit)),)
+        if not _flips(op, assumptions):
+            return spread
+        # the flip term's lower sides: route_flip is unattained (`Claim.unattained`), so no rule reads them
+        unread = f"{op.output.name}: route_flip reads only its upper side (`Claim.unattained`)"
+        return spread + tuple(Decided(s.name, Decision.DERIVED, unread) for s in (ROUTE_CROSSING, EXPERT_CONTRAST))
+
     def stated(self, op, assumptions=None):
         # the weights' change splits on member-private values at the init reading (`WEIGHTS`)
         split = _weights_split(op, assumptions)
-        # the flip term (`FLIP`) and what its upper side rests on: its lower side (the crossing, the Gram contrast) is
-        # never read, route_flip being unattained (`Claim.unattained`: its readings read upper_only)
-        flips = not op.attrs["selects_all"] and (assumptions is None or not assumptions.held_selection)
+        flips = _flips(op, assumptions)         # the flip term (`FLIP`): its upper side rests on these, `decided`
         return (spreads(op) + self.assumes
                 + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
                 + ((ROUTE_MARGIN,) if flips else ())
