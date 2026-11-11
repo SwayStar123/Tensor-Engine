@@ -178,11 +178,14 @@ def test_range_open_axes_keep_width():
                  if f.reason.startswith("range")}
     every = ("W_h1", "W_in", "W_out"), "not checked along batch, tokens"
     noise = "batch, tokens: root second moment b: A/sigma at the base point is not stated"
-    assert {reason: value for reason, value in unchecked.items() if "sparse-support-range" not in reason} == {
+    assert {reason: value for reason, value in unchecked.items()
+            if "sparse-support-range" not in reason and "temporal-second-moment-law" not in reason} == {
                          f"range (gradient entries, trained): {noise}": every,
                          f"range (second moment entries, trained): {noise}": every,
                          "range (update entries, trained): batch, tokens: skewed response below sqrt(duration) has no "
                          "scalar transfer rule": every}
+    assert {value for reason, value in unchecked.items() if "temporal-second-moment-law" in reason} == {
+        (("W_h1",), "not checked"), (("W_out",), "not checked")}
     (gradient,) = [f for f in of_kind(found, "range") if f.reason.startswith("stored gradient entries")]
     assert gradient.params == ("W_h1",)
     assert gradient.scaling == ("entries like n^-1: toward underflow along width; out of any fixed scale within a size "
@@ -465,19 +468,31 @@ def test_fp32_fixes_do_not_suggest_fp32():
 
 def test_fp8_precision():
     """e4m3 everywhere (t = 4, W = 15 binades): the hidden step stalls below u|w|/2 with u = 2^-4; the readout's
-    aligned forward sum (gain K) may swamp from K = 2^4, surely from 2^5; Adam's v ~ n^-2 in its own format leaves a
-    fixed scale within 2^(15/2)."""
+    aligned forward sum (gain K) may swamp from K = 2^4, surely from 2^5; running moments have no range law."""
     found = lint(dense_mlp(), ADAM, precision=Precision(E4M3, E4M3, E4M3))
     (forward,) = [f for f in of_kind(found, "accumulation") if f.reason.startswith("forward")]
     assert "e4m3 accumulator (u = 2^-4)" in forward.reason and "from K = 2^4, surely from 2^5" in forward.reason
-    (moment,) = [f for f in of_kind(lint(mlp(), ADAM, precision=Precision(E4M3, E4M3)), "range")
-                 if f.reason.startswith("stored second moment entries (trained) drift") and "W_h1" in f.params]
-    assert moment.scaling.endswith("within a size ratio of 2^7.5 along width")
-    # in bf16 (254 binades) v leaves a fixed scale only past 2^127: unreachable, no finding
-    assert not [f for f in of_kind(lint(mlp(), ADAM, precision=Precision(E4M3, E4M3, moments=BF16)), "range")
-                if f.reason.startswith("stored second moment")]
+    for moment_format in (E4M3, BF16):
+        checked = lint(mlp(), ADAM, precision=Precision(E4M3, E4M3, moments=moment_format))
+        assert not [f for f in of_kind(checked, "range") if f.reason.startswith("stored second moment")]
+        (moment,) = [f for f in of_kind(checked, "precision unchecked")
+                     if f.reason.startswith("range (second moment") and f.params == ("W_h1",)]
+        assert "temporal-second-moment-law" in moment.reason and moment.scaling == "not checked"
     (stall,) = of_kind(lint(mlp(), ADAM, precision=Precision(E4M3, E4M3)), "stagnation")
     assert "e4m3 (u = 2^-4)" in stall.reason
+
+
+@pytest.mark.parametrize("memory_class", ["fixed", "slow", "hybrid"])
+def test_lint_refuses_temporal_second_moment_windows(memory_class):
+    optimizer = Chain(Elementwise(memory_class=memory_class))
+    graph = dense_mlp()
+    for fmt in (FP16, BF16, E4M3):
+        found = lint(graph, optimizer, precision=Precision(fmt, fmt))
+        assert not [f for f in of_kind(found, "range") if f.reason.startswith("stored second moment")]
+        refused = [f for f in of_kind(found, "precision unchecked")
+                   if f.reason.startswith("range (second moment")]
+        assert {param for f in refused for param in f.params} == set(graph.params)
+        assert all("temporal-second-moment-law" in f.reason and f.scaling == "not checked" for f in refused)
 
 
 def batch_norm_graph(uses: Mono = Mono.of(seq=1)) -> Graph:

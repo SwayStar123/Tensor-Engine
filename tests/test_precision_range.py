@@ -2,6 +2,7 @@
 of the entry law's event fractions with real casts to fp16 / bf16 / fp8 and MX blocks."""
 import math
 from fractions import Fraction
+from statistics import NormalDist
 
 import pytest
 import torch
@@ -519,6 +520,58 @@ def test_a_block_or_floored_statistic_has_no_square_law_window(transform, eps):
         assert found and all(c.size is None and c.why == row.law.reason for c in found), found
 
 
+@pytest.mark.parametrize("memory_class", ["fixed", "slow", "hybrid"])
+def test_a_temporal_second_moment_has_no_square_law_window(memory_class):
+    """Two beta2=1/2 steps store g1^2/4 + g2^2/2, even with one square per spatial entry.
+    At the claimed 5% bound its Gaussian probability is <= 0.42% (ellipse area times peak density).
+    A product quantile grid executes that law without dividing away the EMA gain."""
+    from tensor_engine.torch_optim import EngineOptimizer, update_config
+
+    optimizer = Sphere(Chain(Elementwise(memory_class=memory_class)))
+    graph = Graph()
+    x = graph.input("x", graph.dim("in", base_size=16), encoding="dense")
+    graph.loss(graph.linear(graph.linear(x, graph.dim("hidden", width=1, base_size=64), "W_in"),
+                            graph.dim("out", base_size=8), "W_out"))
+    d = derive_for(graph, optimizer)
+    tensors, stated = stored_tensors(d, optimizer)
+    row = by_key(tensors)[Kind.SECOND_MOMENT, "W_in", TRAINED]
+    r = d.params["W_in"]
+    assert optimizer.second_moment_statistics_for(r.param, r.geometry)[0].counts == (1, 1)
+    root_scale = window(FP16, 2, 1e-3, 0.05).subnormal
+    sigma = root_scale / math.sqrt(3 / 4)     # the actual root second moment, including both EMA coefficients
+    count = 512
+    quantiles = torch.tensor([NormalDist().inv_cdf((i + 0.5) / count) for i in range(count)], dtype=torch.float64)
+    gradients = (sigma * quantiles[:, None].expand(count, count),
+                 sigma * quantiles[None, :].expand(count, count))
+    weight = torch.nn.Parameter(torch.ones(count, count, dtype=torch.float64))
+    opt = EngineOptimizer([{**update_config(optimizer, r.param, r.geometry), "params": [weight],
+                            "lr": 0.125, "betas": (0.0, 0.5), "eps": 1e-30}])
+    for gradient in gradients:
+        weight.grad = gradient
+        opt.step()
+    v = opt.state[weight]["v"]
+    expected = gradients[0].square() / 4 + gradients[1].square() / 2
+    # Products, EMA addition and the independent expression: at most eight rounded operations per entry.
+    unit_roundoff = torch.finfo(torch.float64).eps / 2
+    error = 8 * unit_roundoff / (1 - 8 * unit_roundoff)
+    torch.testing.assert_close(v, expected, rtol=error, atol=0)
+    gaussian_bound = float(FP16.normal) / sigma ** 2 / (2 * math.sqrt(1 / 8))
+    assert gaussian_bound < 0.0042
+    # In probability coordinates the ellipse's boundary crosses at most 4*count grid cells.
+    grid_error = 4 / count
+    assert (v < float(FP16.normal)).double().mean().item() <= gaussian_bound + grid_error < 0.05
+    assert fractions(FP16, root_scale, power=2).subnormal == pytest.approx(0.05)
+    assert row.power == 2 and isinstance(row.rms, Mono)
+    assert INSTANTANEOUS_SQUARE in stated
+    assert isinstance(row.law, Undetermined) and "temporal-second-moment-law" in row.law.reason
+    for fmt in (FP16, E4M3):
+        assert fixed_scale((row,), fmt, 0.5, 1e-3, 0.05) == {}
+        found = crossings((row,), fmt, {row.key: root_scale}, {"width": 64, "batch": 1}, 1e-3, 0.05)
+        assert {(c.axis, c.threshold) for c in found} == {
+            (axis, threshold) for axis in ("width", "batch") for threshold in Threshold}
+        assert all(c.size is None and c.why == row.law.reason for c in found)
+
+
 def test_init_gradient_behind_a_normaliser_is_its_own_row():
     """W_r feeds a norm over a fixed dim: its input is n^-1/2 at init, so the init gradient is n^1/2 larger
     (`ParamResult.grad_init`); both regimes are reported, the init one being the larger."""
@@ -611,7 +664,7 @@ def test_fixed_scale_drift_needs_no_base_value():
         tensors = stored_tensors(d, ADAM, gauge)[0]
         placed = fixed_scale(tensors, E4M3, 0.5, 1e-6, 1e-2)
         out = [c for c in crossings(tensors, E4M3, placed, sizes, 1e-6, 1e-2) if c.tensor.name == "W_h1"]
-        assert all((c.size is None) is (c.tensor.kind is Kind.SECOND_MOMENT) for c in out)    # v: empty window
+        assert all((c.size is None) is (c.tensor.kind is Kind.SECOND_MOMENT) for c in out)    # v: temporal law unknown
         assert any(c.tensor.kind is Kind.WEIGHT and c.tensor.regime is INIT for c in out) is weight_drifts
         assert any(c.tensor.kind is Kind.GRADIENT for c in out)     # unit scaling does not hold gradients still
         bounds = window(E4M3, 1, 1e-6, 1e-2)

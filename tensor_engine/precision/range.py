@@ -30,11 +30,10 @@ READOUT_ENTRIES = Stated(
     "to the readout's tensors (the loss gradient, softmax minus one-hot, and what is affine in it), where it does not "
     "hold.")
 INSTANTANEOUS_SQUARE = Stated(
-    "instantaneous second moment", "Adam's v is read as one step's squared gradient, v ~ g^2 entrywise (a statistic "
-    "over a fan: its mean or sum of squares) on one step's support (exact at the first step up to the factor "
-    "1 - beta2); its time average over ~1 / (1 - beta2) steps narrows the spread of v and earlier steps' reads widen "
-    "its support, which this law does not credit. Only one undamped square per entry has the square of the gradient "
-    "law as its entry law; a block's statistic or eps inside v has none (`Stored.law`).")
+    "instantaneous second moment", "A running second moment's scale exponent and support are read from one step's "
+    "statistic of squared gradients (a fan's mean or sum). Temporal averaging can narrow its spread and widen its "
+    "support. This exponent approximation supplies no entry law or numerical event rates: the temporal law and "
+    "clock are not derived (`Stored.law`), even for one undamped square per spatial entry.")
 MEAN_LOSS = Stated(
     "mean loss", "The loss is the mean over the step's B tokens: backward tensors carry 1/B on the derivation's "
     "per-token scale, and a parameter gradient's batch/token factor is the root second moment of its minibatch mean "
@@ -141,8 +140,8 @@ def _stored(name: str, kind: Kind, regime: Regime, rms: Scale | Undetermined, fa
                                                        support, law))
 
 
-def _moment_law(name: str, s: MomentStatistic) -> Undetermined | None:
-    """Why statistic ``s``'s entries are not one square of the gradient law (None: they are, one undamped square)."""
+def _moment_law(name: str, s: MomentStatistic) -> Undetermined:
+    """Why a running statistic has no calibrated entry law, even with one square per spatial entry."""
     if s.damped:
         return Undetermined(f"{name}: eps inside its {s.label} floors each entry (g^2 + eps), which the square of the "
                             "gradient law puts mass below; its event rates are not derived")
@@ -150,7 +149,8 @@ def _moment_law(name: str, s: MomentStatistic) -> Undetermined | None:
         return Undetermined(f"{name}: its {s.label} {'averages' if s.mean else 'sums'} {s.read} read squares of "
                             f"{s.terms} (base {s.counts}), a block law, not one square's; its event rates are not "
                             "derived")
-    return None
+    return Undetermined(f"temporal-second-moment-law: {name}: its running {s.label} averages squares across steps; "
+                        "the temporal law and clock are not derived, so its event rates are undetermined")
 
 
 def _moment(name: str, regime: Regime, s: MomentStatistic, gradient: Mono | Undetermined, batch: Mono | Undetermined,
@@ -158,7 +158,7 @@ def _moment(name: str, regime: Regime, s: MomentStatistic, gradient: Mono | Unde
             input_law: Undetermined | None) -> Stored:
     """The row of statistic ``s`` of the stored ``gradient`` (times its schedule ``batch``), eps (in g^2's units, with
     its own schedule) inside it where it is damped there."""
-    law = _moment_law(name, s) or input_law
+    law = input_law or _moment_law(name, s)
     if not s.damped:
         v = gradient if isinstance(gradient, Undetermined) else s.scale(gradient, None)
         return _stored(name, Kind.SECOND_MOMENT, regime, v, batch, axes, assumes, 2, label, s.support, law)

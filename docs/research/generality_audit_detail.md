@@ -47,7 +47,8 @@ in `tests/test_generality_audit_<area>.py`.
   refuses the whole group if any member's entry law is unproved; lint reports the same refusal. Detached forward uses
   do not enlarge gradient support. Dense range/batch laws and statistic scales require one primitive-declared
   application: ordinary ungrouped linear maps and unsliced biases only; other cases remain undetermined.
-- **limitations:** Block and floored entry laws, lookup occupancy/batch laws, transformed-gradient and Gram moments
+- **limitations:** All running-moment event rates await a temporal law and clock, including one spatial square;
+  instantaneous statistic exponents remain stated. Lookup occupancy/batch laws, transformed-gradient and Gram moments
   remain undetermined. Coupled L2 requires the joint law of g + lambda W (`coupled-l2-statistic`). Compounding refuses
   block flush fractions (`intermediate-rounding`) and eps-inside-v fractions (`damped-statistic`).
 - **evidence:** Executed state declarations: `tests/test_generality_audit_calculus.py`; stored scales and range
@@ -160,7 +161,9 @@ in `tests/test_generality_audit_<area>.py`.
   P_eff. A nonzero lift needs exactly one gradient-contributing use per parameter, counting broadcast copies and
   depth ties; both measurement paths check recorded executions. The bound states its rank premise.
 - **limitations:** Unknown or growing use counts, overlapping stream blocks, coupled L2, sign-branch changes and
-  damping-regime changes refuse nonzero lifts. Unit-RMS/Adam checks at declared P_eff and general Gaussian-spectrum
+  damping-regime changes refuse nonzero lifts. Constraints refuse transform-derived first-step certificates by
+  default; only raw/normalised manifolds declare those gains applicable. Tangent steps execute a different map.
+  Unit-RMS/Adam checks at declared P_eff and general Gaussian-spectrum
   coverage remain open; raw Shampoo2's coordinate-direction checks retain a stated flat-spectrum premise.
 - **evidence:** `tests/test_bounds_rank.py` (control gains, executed actions and use guards);
   `tests/test_grades.py::test_a_step_reads_its_damped_quantity_at_its_power` (damping dependence).

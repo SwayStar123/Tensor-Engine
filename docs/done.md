@@ -33,7 +33,7 @@
   projection, MLP body) under every frontier optimizer; the replica's attention and MoE bodies stay covered fast by
   the Muon case only. Exact-LP layer, atlas affine sums, release-gate statistics (cached t quantiles, `argmin_reach`
   reuse, a BVLS bound screen) with identical results. Derivation golden byte-identical.
-- **Audit group 3 (task 108, 2026-11-09).** Executed moments separated from step sizing; raw spheres retain Adam schedules; a lag response refuses (None) unless its filter is fixed; rank-one bounds derive from the update rules, varying only the rank; duplicate optimizer helpers removed. Review fixes: lifts read the step's entry through the optimizer's lr (spheres), rank-one control moves settings via `Transform.at_rank`, per-part uncorrected-V damping check, non-gradient moments undetermined. O-1a/b/c, O-3, A2-2, O-7 closed; O-4 remains task 79.
+- **Audit group 3 (task 108, 2026-11-09).** Executed moments separated from step sizing; raw spheres retain Adam schedules; a lag response refuses (None) unless its filter is fixed; rank-one bounds derive from declared gain rules; duplicate optimizer helpers removed. Review fixes: sphere entry gains, moving rank controls, per-part uncorrected-V damping, non-gradient moments undetermined. Tangent/undeclared constraints refuse transform-derived first-step certificates; running moments refuse range event rates pending their temporal law/clock. O-1a/b/c, O-3, A2-2, O-7 closed within these refusals; O-4 remains task 79.
 - **Exact gate nulls (task 104, 2026-11-09).** Gate 1a.1: P37's two-cone lack-of-fit test against the exact path-mix
   cone, certified rejections, power rule re-derived; registered pilots minimise pilot + count (Llama 7 + 274 → 46 +
   66, DeepSeek 2800 + 17419 → 55920 + 6758).

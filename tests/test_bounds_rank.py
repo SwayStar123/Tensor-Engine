@@ -52,6 +52,51 @@ def test_first_one_use_lift_is_the_control_rules_gain_difference(graph, optimize
     assert ("delta", "h1") not in bounds(resolved, resolved, "width", None)
 
 
+def test_tangent_steps_refuse_transform_rank_one_certificates(monkeypatch):
+    """Linear/polar metadata changes the old lift by 1/2, but neither branch executes on a tangent step."""
+    import torch
+    from tensor_engine.calculus import TANGENT_STEP
+    from tensor_engine.torch_optim import EngineOptimizer, update_config
+
+    def unexecuted(*args, **kwargs):
+        raise AssertionError("a tangent step must not execute its descriptor's transform")
+
+    monkeypatch.setattr(Orthogonal, "execute", unexecuted)
+    steps = []
+    for branch in ("linear", "polar"):
+        optimizer = Sphere(Chain(Orthogonal(branch=branch)), step="tangent")
+        graph = _one_use(dense_tanh_mlp())
+        graph.freeze(*(name for name in graph.params if name != "W_h1"))
+        d = derive_for(graph, optimizer)
+        r = d.params["W_h1"]
+        assert TANGENT_STEP in optimizer.assumptions_for(r.param, r.geometry, 1)
+        weight = torch.nn.Parameter(torch.eye(16, dtype=torch.float64))
+        gradient = torch.zeros_like(weight)
+        gradient[0, 1] = 1      # one outer product, already tangent to the Frobenius sphere at I
+        assert torch.linalg.matrix_rank(gradient).item() == 1
+        weight.grad = gradient
+        opt = EngineOptimizer([{**update_config(optimizer, r.param, r.geometry), "params": [weight],
+                                "lr": 0.125, "betas": (0.9, 0.95), "eps": None}])
+        opt.step()
+        assert opt.state[weight]["tangent_gap"] <= opt.param_groups[0]["tangent_gap"]
+        assert not torch.equal(weight, torch.eye(16, dtype=torch.float64))
+        steps.append(weight.detach().clone())
+        for read in (lambda: rank_one_lifts(d, "width", optimizer), lambda: bounds(d, d, "width", optimizer)):
+            with pytest.raises(ValueError, match="tangent constrained step has no transform-derived first-step"):
+                read()
+    assert torch.equal(*steps)
+
+
+def test_an_undeclared_constraint_refuses_transform_rank_one_certificates():
+    from tensor_engine.calculus import Assignment, Constraint, SpectralBall
+
+    for constraint in (Constraint(), SpectralBall()):
+        optimizer = Assignment([(lambda param, geometry: True, MUON, constraint)], "undeclared constraint")
+        d = derive_for(_one_use(mlp(biases=False)), optimizer)
+        with pytest.raises(ValueError, match="constrained step has no transform-derived first-step"):
+            rank_one_lifts(d, "width", optimizer)
+
+
 def test_adams_one_use_sign_gain_has_no_lift():
     d = derive_for(_one_use(mlp(biases=False)), ADAM)
     assert dict(d.assumptions.structures)["W_h1"] == ADAM.transform.structure
@@ -334,11 +379,26 @@ def _copied(copies):
 def test_broadcast_copies_make_a_first_gradient_full_rank(copies):
     """At batch = sequence = 1, W's gradient sums one outer product per copy (rank up to the copies): its uses per step
     (`ParamGeometry.base_uses`) decide the one-use premise, so no rank-one lift; a single copy keeps it."""
+    import torch
+    from tensor_engine.parameterization import parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+
     single = derive_for(_copied(None), POLAR_RMS)
     lifted = rank_one_lifts(single, "width", POLAR_RMS)
     assert lifted["W"] != 0
     assert bounds(single, single, "width", POLAR_RMS)["delta", "h"].side == (LOWER if lifted["W"] > 0 else UPPER)
     d = derive_for(_copied(copies), POLAR_RMS)
+    for derivation in (single, d):
+        torch.manual_seed(0)
+        graph = derivation.graph
+        sizes = {name: dim.base_size for name, dim in graph.dims.items()}
+        model = GraphModel(graph, derivation, parameterize(derivation, POLAR_RMS),
+                           Shape(sizes, {"width": 1.0}, {})).double()
+        x = torch.randn(1, 1, *(dim.base_size for dim in graph.tensors["x"].dims), dtype=torch.float64)
+        (out,), _ = model(None, inputs={"x": x})
+        out.square().sum().backward()
+        assert torch.linalg.matrix_rank(model.params["W__0"].grad).item() == min(
+            sizes["n"], derivation.params["W"].geometry.base_uses)
     assert d.params["W"].geometry.base_uses > 1
     assert rank_one_lifts(d, "width", POLAR_RMS) == {}
     assert ("delta", "h") not in bounds(d, d, "width", POLAR_RMS)

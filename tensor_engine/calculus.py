@@ -3026,6 +3026,8 @@ class Constraint:
     # -(<W, U> / r^2) W to first order (Stiefel: -W sym(W^T U) / s^2), a binding clip changes the singular values
     keeps_row_space = False
     undamped = False            # its step drops the transform's damping (eps None): nothing to attain
+    # Whether the transform's rank-dependent entry/action rules also describe this constrained step.
+    rank_one_gain_from_transform = False
     assumes: tuple = ()         # what it rests on whatever the inner step (`stated_for` adds what depends on it)
 
     @staticmethod
@@ -3092,6 +3094,11 @@ class Manifold(Constraint):
     @property
     def undamped(self) -> bool:
         return self.step == "tangent"
+
+    @property
+    def rank_one_gain_from_transform(self) -> bool:
+        # Tangent steps run filtered() and unit_ball(), not the transform whose rank/entry rules are being read.
+        return self.step in (ManifoldStep.RAW, ManifoldStep.NORMALIZED)
 
     def lr(self, r, inner_lr: Callable[[], Mono]) -> Mono:
         """The lr on the sphere (``inner_lr``: the transform's own, for raw and tangent steps)."""

@@ -121,7 +121,15 @@ def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
     P_eff-diluted (sign) structure, refused; so is a damping-regime change (`_damping_change`). The rank-one
     reading moves the settings a transform's rules tie to its rank
     (`Transform.at_rank`: linear-branch Orthogonal is polar at a fixed rank), which a user's own setting would not.
-    Coupled L2 refuses a nonzero lift: graph uses count data-gradient terms, not the added weight's directions."""
+    Coupled L2 refuses a nonzero lift: graph uses count data-gradient terms, not the added weight's directions.
+    Constraints must declare that these transform gains apply; tangent steps have no such certificate."""
+    for name, r in d.params.items():
+        if r.mu is None:
+            continue
+        manifold = optimizer.manifold_for(r.param, r.geometry)
+        if manifold is not None and not manifold.rank_one_gain_from_transform:
+            raise ValueError(f"{name}: its {manifold.step} constrained step has no transform-derived first-step "
+                             "rank-one gain certificate; keep its stated step assumptions")
     one_optimizer = optimizer.with_settings(moving=True, rank="one")
     lifted = {}
     in_blocks = {}
