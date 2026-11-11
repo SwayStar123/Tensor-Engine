@@ -15,8 +15,8 @@ from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive, der
 from tensor_engine.assumptions import (DECAYED_UPDATE_OPERATOR, FRACTIONAL_UPDATE_OPERATOR, GROWN_MAP_NEAR_IDENTITY,
                                        INDEPENDENT_UPDATE_OPERATOR, RETRACTED_UPDATE_OPERATOR, SIGN_UPDATE_OPERATOR,
                                        ExactRank, Structure)
-from tensor_engine.calculus import (CAPPED_RANK_GRADIENT, FULL_RANK_GRADIENT, RANK_READING, Assignment, Chain,
-                                   Elementwise, Grafted, Kronecker, Orthogonal, Sphere, read_rank,
+from tensor_engine.calculus import (CAPPED_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM, FULL_RANK_GRADIENT, RANK_READING,
+                                   Assignment, Chain, Elementwise, Grafted, Kronecker, Orthogonal, Sphere, read_rank,
                                    with_rank_premise)
 from tensor_engine.claims import GROWN_STEP_CERTIFICATE
 from tensor_engine.exponents import mono_max
@@ -262,20 +262,27 @@ def test_a_transposed_shared_use_is_decided_at_its_own_fans():
     assert [i.split(":")[0] for i in d.issues if "outgrows its tested gain" in i] == ["W_b"]
 
 
+def _spectrum(optimizer, d, name: str = "W_a") -> tuple:
+    """The premises on the gradient's rank or spectrum the parameter's transform rests on (`Stated.gradient_rank`)."""
+    transform = optimizer.transform_for(d.graph.params[name], d.params[name].geometry)
+    return tuple(s for s in transform.assumes if s.gradient_rank)
+
+
 def _widening(param, geometry) -> bool:
     return is_matrix(param, geometry) and geometry.fan_in.le(geometry.fan_out)
 
 
 def test_mixed_assignments_decide_each_use_from_its_descriptor():
     """An assignment by geometry: Adam on the widening matrices, rank-capped Muon on the others, and the reverse. Each
-    grown map's decision follows its own descriptor's structure: sign stated, flat certified at its rank cap."""
+    grown map's decision follows its own descriptor's structure: sign stated, flat certified at its rank cap under
+    Muon's spectrum premises."""
     capped = MUON.with_settings(rank=CAP)
     for widening_sign in (True, False):
         first, second = (ADAM, capped) if widening_sign else (capped, ADAM)
         mixed = Assignment([(_widening, first, None), (lambda _param, _geometry: True, second, None)], "mixed")
         d = derive_for(_contraction_branch(), mixed)
         sign, flat = ("W_a", "W_b") if widening_sign else ("W_b", "W_a")
-        assert d.grown_operators == {sign: (SIGN_UPDATE_OPERATOR,), flat: ()}
+        assert d.grown_operators == {sign: (SIGN_UPDATE_OPERATOR,), flat: _spectrum(mixed, d, flat)}
         assert dict(d.assumptions.update_ranks)[flat] == CAP
 
 
@@ -340,10 +347,11 @@ def test_a_pinned_flat_step_reads_the_declared_rank(name):
 @pytest.mark.parametrize("name", PINNED)
 def test_a_pinned_flat_step_on_undeclared_counts_states_its_rank(name):
     """Negative control: without declared counts the step reads its counted rank and rests on that premise
-    (`full_rank_gradient`, or `capped_rank_gradient` under a cap)."""
+    (`full_rank_gradient`, or `capped_rank_gradient` under a cap), besides its transform's spectrum premises."""
     optimizer, premise = PINNED[name]
     d = derive_for(_branch(), optimizer)
-    assert d.grown_operators["W_a"] == (premise,) and premise in d.stated
+    assert d.grown_operators["W_a"] == tuple(dict.fromkeys((premise, *_spectrum(optimizer, d))))
+    assert premise in d.stated
 
 
 @pytest.mark.parametrize("name", EXECUTED_PINNED)
@@ -417,11 +425,11 @@ def test_a_supplied_rank_reading_is_evidence_only_as_this_graphs_own():
 def test_a_flat_step_certifies_its_rank_only_if_its_entries_carry_sqrt_r(power, certified):
     """Rank-capped Kronecker (r_c = sqrt(N)) with exponents e: its entries carry r^(2e). At a rank-one gradient s u v^T,
     executed at the engine's lr, ||dW||_R / (mu N^gain) reaches r_c^(1/2 - 2e): unbounded for e = 1/8 (the cap's
-    premise stays), 1 for e = 1/4 (certified, no premise)."""
+    premise stays), 1 for e = 1/4 (certified at its rank, resting on its flat-spectrum premise only)."""
     transform = Kronecker(e_left=float(power), e_right=float(power), rank=CAP)
     optimizer = Chain(transform, "kronecker")
     d = derive_for(_branch(), optimizer)
-    assert d.grown_operators["W_a"] == (() if certified else (CAPPED_RANK_GRADIENT,))
+    assert d.grown_operators["W_a"] == ((() if certified else (CAPPED_RANK_GRADIENT,)) + _spectrum(optimizer, d))
     assert (CAPPED_RANK_GRADIENT in d.stated) != certified
     g = Mono.of(gradient=1)
     carried = (transform.ranked(CAP).entry(g, N, N) - transform.ranked("one").entry(g, N, N)).get("width")
@@ -429,7 +437,8 @@ def test_a_flat_step_certifies_its_rank_only_if_its_entries_carry_sqrt_r(power, 
     assert (excess == 0) == certified
     for n in (64, 256, 1024):
         at, rule, r = {"width": n, "depth": 1}, parameterize(d, optimizer)["W_a"], d.params["W_a"]
-        x, delta = r.activation.value(at) * torch.ones(1, n, **DOUBLE), r.grad_out.value(at) * torch.ones(1, n, **DOUBLE)
+        x = r.activation.value(at) * torch.ones(1, n, **DOUBLE)
+        delta = r.grad_out.value(at) * torch.ones(1, n, **DOUBLE)
         w = torch.randn(n, n, generator=torch.Generator().manual_seed(n), **DOUBLE) / math.sqrt(n)
         step = _executed_step(optimizer, d, "W_a", w, x, delta, rule.lr.value(at))
         bound = r.mu.value(at) * _tested_gain(d, "W_a", n)
@@ -437,13 +446,44 @@ def test_a_flat_step_certifies_its_rank_only_if_its_entries_carry_sqrt_r(power, 
         assert not certified or _rms_above(step) <= 2 * bound       # within its gain (a constant's room)
 
 
+def test_a_carried_rank_rests_on_the_transforms_own_spectrum_premises():
+    """Kronecker (1/2, 1/2) carries its rank in its entries only under its own `full_rank_gradient` and
+    `flat_gradient_spectrum`: the use reads them, not (). Executed at the engine's lr, eps and betas, a second step on a
+    fresh one-position gradient has entries at the engine's scale mu (measured 0.89 - 1.07 of it) and rank one, so
+    ||dW||_R = n RMS(dW), sqrt(n) times its gain: the premise does the work (asserted with half the entry scale)."""
+    optimizer = Chain(Kronecker(e_left=0.5, e_right=0.5), "kronecker")
+    d = derive_for(_branch(), optimizer)
+    assert d.grown_operators["W_a"] == (FULL_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM)
+    assert d.grown_operators["W_a"] == _spectrum(optimizer, d)
+    rule, r = parameterize(d, optimizer)["W_a"], d.params["W_a"]
+    for n in (64, 256, 1024):
+        at = {"width": n, "depth": 1}
+        gen = torch.Generator().manual_seed(n)
+        p = torch.nn.Parameter(rule.init_std.value(at) * torch.randn(n, n, generator=gen, **DOUBLE))
+        betas = (1 - rule.one_minus_beta1.value(at), 1 - rule.one_minus_beta2.value(at))
+        config = update_config(optimizer, d.graph.params["W_a"], r.geometry)
+        engine = EngineOptimizer([{**config, "params": [p], "lr": rule.lr.value(at), "betas": betas,
+                                   "eps": rule.eps.value(at)}])
+        for _ in range(2):
+            x = r.activation.value(at) * torch.randn(1, n, generator=gen, **DOUBLE)
+            delta = r.grad_out.value(at) * torch.randn(1, n, generator=gen, **DOUBLE)
+            engine.zero_grad()
+            (torch_ops.linear(x, p, 1, 1) * delta).sum().backward()
+            before = p.detach().clone()
+            engine.step()
+        step = p.detach() - before
+        assert _rms_below(step, x[0]) >= math.sqrt(n) / 2 * r.mu.value(at) * _tested_gain(d, "W_a", n)
+
+
 def test_a_flat_step_refusing_every_lower_rank_keeps_its_premise():
     """An entrywise post-moment of a linear-branch orthogonaliser refuses a growing cap and the linear branch refuses a
     fixed rank: no admissible probe tells whether its entries carry the rank, so the premise stays."""
     transform = PostSecondMoment(Orthogonal(branch="linear"), block="entry")
     assert transform.pins_flat_rank
-    d = derive_for(_branch(), Chain(transform, "post_moment(linear)"))
-    assert d.grown_operators == {"W_a": (FULL_RANK_GRADIENT,), "W_b": (FULL_RANK_GRADIENT,)}
+    optimizer = Chain(transform, "post_moment(linear)")
+    d = derive_for(_branch(), optimizer)
+    expected = tuple(dict.fromkeys((FULL_RANK_GRADIENT, *_spectrum(optimizer, d))))
+    assert d.grown_operators == {"W_a": expected, "W_b": expected}
 
 
 @pytest.mark.parametrize("wrap", (lambda q: q, lambda q: UnitRMS(q, 0.2, by="actual"),

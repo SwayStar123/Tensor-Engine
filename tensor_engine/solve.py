@@ -2562,12 +2562,14 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
 def _descriptor_flat_operators(d: Derivation, optimizer, geometry) -> None:
     """The descriptor's evidence on its grown maps (`_grown_maps`), whose readings cover the transform's step only. A
     flat transform whose entries carry its rank (neither it nor its constraint pins it: `pins_flat_rank`,
-    `Constraint.stated_for`) certifies that rank, so its rank's premises are dropped where nothing else states them. The executed
-    step's other parts are stated: decoupled decay wherever the engine derives one (`Assignment.weight_decay`: no
-    fixed radius), sized by the init (lr wd = Theta(1)), not the update, so no update ceiling bounds it; a constraint's
-    retraction unless its step is raw (the transform's own) and the Frobenius ceiling (claims.NORMALIZED_UPDATE_OPERATOR)
-    certifies it: each executed retraction is a Frobenius nearest point P on a set holding W, so ||P(x) - W||_F <=
-    2 ||x - W||_F; a normalised or tangent step is not the transform's, so the ceiling does not read it."""
+    `Constraint.stated_for`) certifies that rank under its own premises on the gradient's rank or spectrum
+    (`Stated.gradient_rank`), which the use then reads in place of the counted rank's (dropped where nothing else
+    states them); a pinning one reads both. The executed step's other parts are stated: decoupled decay wherever the
+    engine derives one (`Assignment.weight_decay`: no fixed radius), sized by the init (lr wd = Theta(1)), not the
+    update, so no update ceiling bounds it; a constraint's retraction unless its step is raw (the transform's own) and
+    the Frobenius ceiling (claims.NORMALIZED_UPDATE_OPERATOR) certifies it: each executed retraction is a Frobenius
+    nearest point P on a set holding W, so ||P(x) - W||_F <= 2 ||x - W||_F; a normalised or tangent step is not the
+    transform's, so the ceiling does not read it."""
     from .primitives.linear import read_fans
     dropped = set()
     for op in d.graph.ops:
@@ -2578,9 +2580,11 @@ def _descriptor_flat_operators(d: Derivation, optimizer, geometry) -> None:
         (fi, fo), how = read_fans(op), rules.param_structure(op, d.assumptions)
         pinned = transform.pins_flat_rank or manifold is not None and FULL_RANK_GRADIENT in manifold.stated_for(
             Structure.FLAT, None)
-        if reading and how == transform.structure == Structure.FLAT and not pinned:     # a flat reading: rank premises
-            d.grown_operators[op.output.name] = ()
-            dropped.update(reading)
+        if how == transform.structure == Structure.FLAT:    # its reading: the counted rank's premises, unless carried
+            spectrum = tuple(s for s in transform.assumes if s.gradient_rank)     # what its entry rule rests on
+            read = spectrum if not pinned else tuple(dict.fromkeys(reading + spectrum))
+            dropped.update(set(reading) - set(read))
+            d.grown_operators[op.output.name] = read
         rank = rules.update_rank(op, d.assumptions)
         ceiling = fi.le(mono_max(rules.update_gains(fi, fo, how, positions=fi, rank=rank)))
         raw = ceiling and manifold is not None and manifold.step == ManifoldStep.RAW
