@@ -496,7 +496,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "forward_scale_sound", "forward_mul_sound", "forward_act_relu_sound", "forward_act_bounded_sound",
     "forward_act_const_sound", "forward_norm_rms_sound", "forward_norm_rms_nogain_sound", "forward_norm_l2_sound",
     "forward_reshape_sound", "forward_expand_sound", "forward_rope_sound", "forward_stream_sound",
-    "forward_residual_sound", "forward_residual_tied_sound", "forward_residual_normalized_sound",
+    "forward_residual_sound", "forward_residual_tied_sound_from", "forward_residual_normalized_sound",
     "forward_contract_init_sound",
     "forward_contract_self_sound", "forward_softmax_sound", "forward_attend_sound", "forward_lerp_sound",
     "concat_run", "concat_sound", "concat_forward_eq", "concat_delta_eq", "concat_delta_absent",

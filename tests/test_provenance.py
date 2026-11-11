@@ -7,10 +7,11 @@ import pytest
 
 from experiments.tp_engine_check import base_lr
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive, derive_for,
-                           limit_reference, rules)
+                           limit_reference, parameterize, rules)
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, BroadcastMean, GradientScale, Propagation, name_fields
 from tensor_engine.exponents import ONE
 from tensor_engine import onset as onset_module
+from tensor_engine import validate
 from tensor_engine.geometry import HYPERP
 from tensor_engine import solve
 from tensor_engine.tp.tape import Layout, regroup
@@ -1241,15 +1242,153 @@ def test_zero_mean_reads_only_the_independent_sums_that_are_the_output(build, ex
 
 def test_a_matrix_is_gaussian_only_along_an_axis_both_sides_grow_on():
     """`kind_of` reads growth along any axis (no axis by name), "nn" only on an axis both sides share: hourglass's merge
-    and split map between dims growing on different axes, so along each axis they are initial vectors ("crossed"); its
-    skip `split(m) + h` then reads no correlated operands (the width-by-name reading saw every dim fixed)."""
+    and split map between dims growing on different axes, so along each axis they are initial vectors ("crossed"). Its
+    skip `split(m) + h` meets h through its norm: along inner alone h is of fixed size and merge's growing outputs all
+    carry |h| (`input_norm_constant`); split is odd in its own weight, so the sum's second moments hold."""
     from tensor_engine.model_zoo.models import hourglass
     g = hourglass()
     kinds = {name: provenance.kind_of(p) for name, p in g.params.items()}
     assert kinds == {"W_in": "nf", "W_a": "nn", "merge": "crossed", "W_b": "nn", "split": "crossed", "W_out": "fn"}
     along = g.along({axis: Fraction(1) for d in g.dims.values() for axis in d.size.axes})
     assert all(provenance.kind_of(p) == "nn" for p in along.params.values() if p.is_matrix and kinds[p.name] == "crossed")
+    found = provenance.correlated_operands(g)[0]
+    assert [(c.op, c.sources, c.uncorrelated) for c in found] == [("skip", ("W_a",), True)]
+
+
+# Finite-size allowance on an executed init slope (`validate.off`), stated: at `_ray_base`'s sizes (a dim growing
+# slower on the ray at 1/16 of the fastest's base) the closed forms' subleading terms move a slope by at most 0.02.
+EXECUTED_SIZES = 0.03
+
+
+def _ray_base(graph: Graph, rates: dict, fast: int, slow: int, **fixed: int) -> dict:
+    """Base sizes for a ray: ``fast`` for the dims growing fastest along it, ``slow`` for the other growing ones,
+    ``fixed`` for the rest."""
+    rate = {name: d.size.at(rates) for name, d in graph.dims.items() if d.size.axes}
+    top = max(rate.values())
+    return {**{name: fast if r == top else slow for name, r in rate.items()}, **fixed}
+
+
+def _executed(graph: Graph, d, name: str, rates: dict, base: dict, selected: bool = False, seeds: int = 12):
+    """``d``'s exponent of ``name``'s init RMS along ``rates`` (axis -> rate) as a `validate.Check` of its executed slope:
+    GraphModel with each axis of ``rates`` at 1, 4, 16 to its rate (the others at 1), dense inputs N(0, 1), one-hot
+    ones uniform tokens; ``selected``: only the coordinate the one-hot input selects (the engine's largest entry)."""
+    import numpy as np
+    import torch
+    from tensor_engine.torch_model import GraphModel, Shape
+    rendered = parameterize(d, ADAM)
+    inputs = [t for t in graph.tensors.values() if t.producer is None]
+    axes = {a: 1.0 for dim in graph.dims.values() for a in dim.size.axes}
+    ratios, values = (1, 4, 16), []
+    for r in ratios:
+        shape = Shape(base, {**axes, **{a: float(r ** rate) for a, rate in rates.items()}}, {})
+        values.append([])
+        for seed in range(seeds):
+            torch.manual_seed(seed)
+            model = GraphModel(graph, d, rendered, shape)
+            dense = {t.name: torch.randn(4, 16, *(shape.size(graph, dim.name) for dim in t.dims))
+                     for t in inputs if t.encoding == "dense"}
+            vocab = [shape.size(graph, t.dims[0].name) for t in inputs if t.encoding == "one_hot"]
+            tokens = torch.randint(0, min(vocab), (4, 16)) if vocab else None
+            with torch.no_grad():
+                _, rec = model(tokens, record=True, inputs=dense)
+            y = rec[name][0].double()
+            values[-1].append((y.gather(-1, tokens[..., None]) if selected else y).pow(2).mean().sqrt().item())
+    fit = validate.fit(np.log(np.array(ratios, dtype=float)), values, 1)
+    return validate.Check("forward", name, float(d.forward[name].at(rates)), fit.slope, fit.se, seeds)
+
+
+def _assert_executed(graph: Graph, d, name: str, fast: int, slow: int, rays, selected: bool = False,
+                     seeds: int = 12, **fixed: int):
+    """``name``'s derived init exponent matches its executed slope along every ray (`_executed`)."""
+    for ray in rays:
+        rates = {axis: Fraction(r) for axis, r in ray.items()}
+        check = _executed(graph, d, name, rates, _ray_base(graph, rates, fast, slow, **fixed), selected, seeds)
+        assert validate.off([check], EXECUTED_SIZES) == [], rates
+
+
+def _norm_carrier(left: str) -> Graph:
+    """a = A[:, t] over e (along experts), z = V W a through n (along width), p = left * z: ``left`` "A"
+    reads a, "B" an independent lookup B[:, t]. Each position looks up its own token, so draws its own column."""
+    g = Graph()
+    e, n, vocab = g.dim("e", experts=1), g.dim("n", width=1), g.dim("vocab")
+    tokens = g.input("tokens", vocab)
+    a = g.linear(tokens, e, "A")
+    z = g.linear(g.linear(a, n, "W"), e, "V")
+    g.loss(g.linear(g.mul(a if left == "A" else g.linear(tokens, e, "B"), z, "p"), g.dim("classes"), "head"))
+    return g
+
+
+def _product_excess(graph: Graph, left: str, right: str, shape, seeds: int = 8) -> tuple[float, float]:
+    """Executed E[left^2 right^2] / (E[left^2] E[right^2]) over 4096 positions per init (1 for independent operands):
+    its mean over ``seeds`` inits and the half-width of its two-sided band at `validate.ERROR_RATE`."""
+    import torch
+    from scipy import stats
+    from tensor_engine.torch_model import GraphModel
+    d = derive_for(graph, ADAM)
+    ratios = []
+    for seed in range(seeds):
+        torch.manual_seed(seed)
+        model = GraphModel(graph, d, parameterize(d, ADAM), shape)
+        with torch.no_grad():
+            _, rec = model(torch.randperm(4096).view(64, 64), record=True)
+        x, z = (rec[name][0].double().pow(2) for name in (left, right))
+        ratios.append(((x * z).mean() / (x.mean() * z.mean())).item())
+    values = torch.tensor(ratios, dtype=torch.float64)
+    k = stats.t.ppf(1 - validate.ERROR_RATE / 2, seeds - 1)
+    return values.mean().item(), k * (values.std() / seeds ** 0.5).item()
+
+
+def _carrier_shape(width: float):
+    from tensor_engine.torch_model import Shape
+    return Shape({"vocab": 4096, "e": 1, "n": 64, "classes": 4}, {"width": width, "experts": 1.0}, {})
+
+
+@pytest.mark.parametrize("width", [1.0, 4.0])
+def test_a_norm_over_a_dim_growing_on_another_axis_is_kept_where_it_does_not_concentrate(width):
+    """p = a * z, z = V W a: along width alone e is fixed, so z carries |a| (its n coordinates share it): exactly
+    E[a_j^2 z_j^2] = (1 + 2/e) E[a_j^2] E[z_j^2] at every n, executed 3x at e = 1. The engine records the meeting and
+    refuses the init moment (growth of e along experts does not make |a| concentrate along width)."""
+    from tensor_engine.torch_model import GraphModel
+    g = _norm_carrier("A")
+    found = provenance.correlated_operands(g)[0]
+    assert [(c.op, c.sources) for c in found] == [("p", ("A",))]
+    d = derive_for(g, ADAM)
+    model = GraphModel(g, d, parameterize(d, ADAM), _carrier_shape(width))
+    with pytest.raises(NotImplementedError, match=r"^p: mul reads A and V as independent at init, but both read 'A' "):
+        model.predicted_rms(64)
+    excess, band = _product_excess(g, "A", "V", _carrier_shape(width))
+    assert abs(excess - 3) < band and excess - 1 > band, (excess, band)
+
+
+def test_independent_operands_through_a_dim_growing_on_another_axis_are_read_independent():
+    """The control: p = b * z with b an independent lookup reads no meeting; its init moment is predicted, and the
+    executed product's moment is the product of its operands'."""
+    from tensor_engine.torch_model import GraphModel
+    g = _norm_carrier("B")
     assert provenance.correlated_operands(g)[0] == []
+    d = derive_for(g, ADAM)
+    rms = GraphModel(g, d, parameterize(d, ADAM), _carrier_shape(4.0)).predicted_rms(64)
+    assert rms["p"][0] == pytest.approx(rms["B"][0] * rms["V"][0])
+    excess, band = _product_excess(g, "B", "V", _carrier_shape(4.0))
+    assert abs(excess - 1) < band, (excess, band)
+
+
+@pytest.mark.parametrize("normed", [False, True])
+def test_maps_of_a_renormalised_input_share_no_norm(normed):
+    """p = (W1 x) * (W2 x) over f (along experts), x of d = 2 entries (along width): along experts alone d is fixed,
+    so both maps carry |x| (E[p^2] = (1 + 2/d) E[(W1 x)^2] E[(W2 x)^2], executed 2x) unless x is renormalised over d
+    (`Primitive.renormalised_over`): then each is N(0, |x|^2 / d) whatever x, independent (executed 1x)."""
+    from tensor_engine.torch_model import Shape
+    g = Graph()
+    d, f, vocab = g.dim("d", width=1), g.dim("f", experts=1), g.dim("vocab")
+    x = g.linear(g.input("tokens", vocab), d, "E")
+    x = g.norm(x, "x") if normed else x
+    g.loss(g.linear(g.mul(g.linear(x, f, "W1"), g.linear(x, f, "W2"), "p"), g.dim("classes"), "head"))
+    found = provenance.correlated_operands(g)[0]
+    assert [(c.op, c.sources) for c in found] == ([] if normed else [("p", ("E",))])
+    shape = Shape({"vocab": 4096, "d": 2, "f": 256, "classes": 4}, {"width": 1.0, "experts": 1.0}, {})
+    excess, band = _product_excess(g, "W1", "W2", shape)
+    assert abs(excess - (1 if normed else 2)) < band, (excess, band)
 
 
 @pytest.mark.parametrize("n_axes, m_axes, encoding, kind", [
@@ -1270,11 +1409,23 @@ def test_a_matrix_keeps_its_dependence_through_its_own_transpose(n_axes, m_axes,
     assert provenance.kind_of(g.params["W"]) == kind
     assert [c.coherent for c in init_coherence(g) if c.op == "z"] == [True]
     d = derive_for(g, ADAM)
-    for rates in ({"width": 1}, {"inner": 1}, {"width": 1, "inner": 1}):
+    rays = ({"width": 1}, {"inner": 1}, {"width": 1, "inner": 1})
+    for rates in rays:
         rates = {axis: Fraction(r) for axis, r in rates.items()}
         sigma, mr, nr = d.params["W"].sigma.at(rates), m.size.at(rates), n.size.at(rates)
         closed = mr + max(mr, 0) if encoding == "one_hot" else mr + max(mr, nr, 0)
         assert d.forward["z"].at(rates) == (4 * sigma + closed) / 2, rates
+    _assert_executed(g, d, "z", 64, 4, rays, selected=encoding == "one_hot", classes=4)
+
+
+def _copies(axis: str, varying: bool) -> Graph:
+    g = Graph()
+    e, n = g.dim("e", **{axis: 1}), g.dim("n", width=1)
+    x = g.input("x", g.dim("one", base_size=1))
+    a = g.expand(g.linear(x, e, "A"), (e, n), "copies_A", new=(1,))
+    b = g.linear(x, (e, n), "B") if varying else g.expand(g.linear(x, e, "B"), (e, n), "copies_B", new=(1,))
+    g.loss(g.linear(g.contract(a, b, n, "out", scale=Mono.of(width=-1)), g.dim("classes"), "head"))
+    return g
 
 
 @pytest.mark.parametrize("axis", ["experts", "width"])
@@ -1283,15 +1434,21 @@ def test_a_sum_over_copies_of_a_source_is_coherent(axis, varying):
     """out_e = sum_k a_e b_ek / n over n (along width) of copies of a Gaussian vector a (e along ``axis``): with b
     copies of another one, every term is the same, out_e = a_e b_e exactly (coherent), whether e grows along another
     axis or the same one; with b varying along n (i.i.d. b_ek), out_e = a_e sum_k b_ek / n, a CLT sum of size n^-1/2."""
-    g = Graph()
-    e, n = g.dim("e", **{axis: 1}), g.dim("n", width=1)
-    x = g.input("x", g.dim("one", base_size=1))
-    a = g.expand(g.linear(x, e, "A"), (e, n), "copies_A", new=(1,))
-    b = g.linear(x, (e, n), "B") if varying else g.expand(g.linear(x, e, "B"), (e, n), "copies_B", new=(1,))
-    g.loss(g.linear(g.contract(a, b, n, "out", scale=Mono.of(width=-1)), g.dim("classes"), "head"))
+    g = _copies(axis, varying)
     assert [c.coherent for c in init_coherence(g) if c.op == "out"] == [not varying]
     d = derive_for(g, ADAM)
     assert d.forward["out"] == d.forward["A"] + d.forward["B"] - (Mono.of(width=Fraction(1, 2)) if varying else ONE)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("axis", ["experts", "width"])
+@pytest.mark.parametrize("varying", [False, True])
+def test_a_sum_over_copies_of_a_source_is_coherent_as_executed(axis, varying):
+    """`test_a_sum_over_copies_of_a_source_is_coherent`'s derived exponent of out matches its executed slope along each
+    axis alone and jointly."""
+    g = _copies(axis, varying)
+    rays = ({"width": 1}, {axis: 1}, {"width": 1, axis: 1}) if axis != "width" else ({"width": 1},)
+    _assert_executed(g, derive_for(g, ADAM), "out", 64, 64, rays, seeds=32, one=1, classes=4)
 
 
 def test_a_coherent_use_carries_one_entry_of_its_rows():
@@ -1306,6 +1463,7 @@ def test_a_coherent_use_carries_one_entry_of_its_rows():
     g.loss(g.linear(t, g.dim("classes"), "head"))
     d = derive_for(g, ADAM, Assumptions(init_coherent=(z, t)))
     assert d.own_fractions["t"].fraction == d.params["W"].sigma + d.forward["W"] - d.forward["z"]
+    _assert_executed(g, d, "t", 64, 4, ({"width": 1}, {"inner": 1}, {"width": 1, "inner": 1}), classes=4)
 
 
 def test_a_contraction_of_two_operands_with_a_mean_is_coherent():
@@ -1319,3 +1477,7 @@ def test_a_contraction_of_two_operands_with_a_mean_is_coherent():
     prov = init_provenance(g)
     assert not any(prov.copies.get(k) for k in "ab") and not provenance.zero_mean("a", prov)
     assert [c.coherent for c in prov.contractions if c.op == "s"] == [True]
+    rates = {"width": Fraction(1)}
+    check = _executed(g, derive_for(g, ADAM), "s", rates, _ray_base(g, rates, 256, 256, h=2, feats=8, classes=4))
+    clt = replace(check, engine=check.engine - 0.5)          # the independent reading's exponent: the gate fires
+    assert validate.off([check], EXECUTED_SIZES) == [] and validate.fired([clt], EXECUTED_SIZES)

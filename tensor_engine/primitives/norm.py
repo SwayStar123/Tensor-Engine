@@ -265,9 +265,10 @@ class Norm(Primitive):
                 and over.axes is None and op.attrs.get("constant_gain", 1.0) == 1.0)
         return over.extents if unit else None
 
-    def renormalises_output(self, op):
+    def renormalised_over(self, op):
         fresh = op.param is None or not (op.param.zero_init or op.param.pretrained)     # a gain starts at a constant
-        return op.attrs.get("norm_kind", "rms") == "rms" and op.attrs.get("constant_gain", 1.0) != 0 and fresh
+        rms = op.attrs.get("norm_kind", "rms") == "rms" and op.attrs.get("constant_gain", 1.0) != 0 and fresh
+        return op.attrs["over"].extents if rms else ()
 
     def floored(self, op):
         """Whether the divisor is bounded below by a positive constant: an added epsilon or a clamp (`clamp=True`)."""

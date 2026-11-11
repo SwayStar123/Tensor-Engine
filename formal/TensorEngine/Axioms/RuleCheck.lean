@@ -60,7 +60,7 @@ namespace TensorEngine
 #print axioms Rules.forward_rope_sound
 #print axioms Rules.forward_stream_sound
 #print axioms Rules.forward_residual_sound
-#print axioms Rules.forward_residual_tied_sound
+#print axioms Rules.forward_residual_tied_sound_from
 #print axioms Rules.forward_residual_normalized_sound
 #print axioms Rules.forward_contract_init_sound
 #print axioms Rules.forward_contract_self_sound

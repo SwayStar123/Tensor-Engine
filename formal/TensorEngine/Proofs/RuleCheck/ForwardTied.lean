@@ -98,17 +98,4 @@ theorem forward_residual_tied_sound_from (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (
     _ ≤ max K 0 * ((C1 + C2) * N ^ (2 * val A r x)) := mul_le_mul_of_nonneg_left (by linarith) (le_max_right _ _)
     _ = _ := by ring
 
-/-- Soundness with initially empty effects. -/
-theorem forward_residual_tied_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "residual")
-    (hn : op.normalized = false) (x y k d : Exp) (rest : List Exp) (p : Option ParamScales) (ctx : Ctx)
-    (ht : op.outputName ∈ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d)
-    (gs : List Exp) (hgs : sumGains d "aligned" one = pure gs) (ts : List Exp) (s' : Effects)
-    (h : (forwardPrim op (x :: y :: rest) p ctx).run {} = .ok (ts, s'))
-    (hreq : ∀ b ∈ s'.requires, b.1.le b.2 = true)
-    (qz qx qy kk L : ℝ → ℝ) (hx : Upper A r qx x) (hy : Upper A r qy y) (hkk : Upper A r kk k)
-    (hL : ∀ N : ℝ, 1 ≤ N → L N = N ^ val A r d) (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk) (K : ℝ)
-    (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qx N + kk N * L N ^ 2 * qy N)) :
-    ∃ m, maxList ts = some m ∧ Upper A r qz m := by
-  exact forward_residual_tied_sound_from hr op hk hn x y k d rest p ctx ht hf hd gs hgs {} ts s' h hreq qz qx qy kk L hx hy hkk hL h0 K hid
-
 end TensorEngine.Rules

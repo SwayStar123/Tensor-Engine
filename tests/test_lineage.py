@@ -1443,10 +1443,10 @@ def _routed():
 def test_a_route_reads_its_operands_given_their_shared_fixed_size_input():
     """claims.ROUTE_FORWARD reads the weights given the members (and the input): per position a weighted average of
     the top k members, maps of one fixed-size input sharing only its norm, so it is stated (GIVEN_INPUT), not
-    refused."""
+    refused. On the experts ray h = V x is of fixed size too, so they share its norm, a statistic of V."""
     found, stated = correlated_operands(_routed())
     assert found == [] and [s.name for s in stated] == [GIVEN_INPUT.name]
-    assert stated[0].statement.startswith("routed ('x'): ")
+    assert stated[0].statement.startswith("routed ('V', 'x'): ")
     assert stated[0] in derive_for(_routed(), ADAM).stated
 
 
@@ -1471,7 +1471,7 @@ def test_a_delta_rule_over_maps_of_one_fixed_size_input_reads_a_growing_memory_c
     from tensor_engine.provenance import COHERENT_AVERAGE
     found = correlated_operands(_recurrence())[0]
     pairs = [p for p in combinations(("W_q", "W_k", "W_v", "beta", "decay"), 2) if p != ("W_q", "W_k")]
-    assert [str(c) for c in found] == [_correlated("o", "delta_rule", a, b, "W_in", "x") + _coherent("seq")
+    assert [str(c) for c in found] == [_correlated("o", "delta_rule", a, b, "x") + _coherent("seq")
                                        for a, b in pairs]
     derivation = derive_for(_recurrence(), ADAM)
     assert derivation.assumptions.coherent_averages == ("o",) and COHERENT_AVERAGE.name in [s.name for s in
@@ -1516,7 +1516,7 @@ def test_a_weighted_read_over_maps_of_one_fixed_size_input_is_coherent_over_a_gr
     count^-1/2, as executed. The coherent read's init moment refuses."""
     base = {"in": 4, "d": 32, "out": 3, "block": 4}
     found = correlated_operands(_weighted_read(kind))[0]
-    assert [str(c) for c in found] == [_correlated("read", kind, weights, values, "W_x", "x") + _coherent(axis)]
+    assert [str(c) for c in found] == [_correlated("read", kind, weights, values, "x") + _coherent(axis)]
     derivation = derive_for(_weighted_read(kind), ADAM)
     assert derivation.assumptions.coherent_averages == ("read",)
     for shared, engine in ((True, 0), (False, -0.5)):
@@ -1578,11 +1578,13 @@ def _mla(*zero: str, own_values: bool = False):
 
 
 def test_mla_with_a_fixed_size_latent_reads_a_growing_sequence_coherently():
-    """Weights and values both map the fixed-size latent: they meet at each key (E[p_s v_s] does not vanish with T),
-    so the average over the keys is a coherent sum, Theta(1) in T as executed (the CLT reading's T^-1/2 is off); values
-    of a latent of an independent input average down by T^-1/2, as executed."""
+    """Weights and values both map the fixed-size latent, renormalised (no norm shared at a key): they meet across keys
+    through its Gram c_s . c_s', so the average over the keys is a coherent sum, Theta(1) in T as executed (the CLT
+    reading's T^-1/2 is off); values of a latent of an independent input average down by T^-1/2, as executed."""
     found = correlated_operands(_mla())[0]
-    assert [str(c) for c in found] == [_correlated("o", "attend", "probs", "W_vb", "W_a") + _coherent("seq")]
+    assert [str(c) for c in found] == [
+        "o: attend reads probs and W_vb as uncorrelated across positions at init, but both read 'idx': the products of "
+        "their covariances across positions do not cancel" + _coherent("seq")]
     assert derive_for(_mla(), ADAM).assumptions.coherent_averages == ("o",)
     assert derive_for(_mla(own_values=True), ADAM).assumptions.coherent_averages == ()
     base = {"width": 16, "latent": 4, "heads": 1, "hd": 8, "vocab": 64, "out": 3}

@@ -453,13 +453,13 @@ class Primitive:
         """Whether the norm this op divides by is bounded below by a positive constant (None: it divides by none)."""
         return None
 
-    def renormalises_output(self, op: Op) -> bool:
-        """Whether its output at init is c x / sqrt(m + eps) for a fixed c != 0, m the mean square of the x it divides
-        by (so mean square c^2 m / (m + eps)): at least c^2 / 2 only where m >= eps (`rms_norm_output_lower`). Every
-        primitive with this property answers (the RMS norm, a residual that renormalises its sum);
-        `attainment.InitStructure` also requires m not identically zero; m >= eps beyond that is the stated
-        `norm eps dominance`."""
-        return False
+    def renormalised_over(self, op: Op) -> tuple:
+        """The extents over which its output at init is c x / sqrt(m + eps) for a fixed c != 0, m the mean square of the
+        x it divides by there (so mean square c^2 m / (m + eps)): at least c^2 / 2 only where m >= eps
+        (`rms_norm_output_lower`); empty if it is not. Every primitive with this property answers (the RMS norm, a
+        residual that renormalises its sum); `attainment.InitStructure` also requires m not identically zero; m >= eps
+        beyond that is the stated `norm eps dominance`."""
+        return ()
 
     def averaging(self, op: Op, i: int) -> Averaging | None:
         """How input i enters the output when the op weights and sums it over positions (None: it does not)."""

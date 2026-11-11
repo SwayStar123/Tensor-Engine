@@ -158,7 +158,7 @@ theorem forward_stream_sound (op : OpInfo) (hk : op.kind = "stream") (x : Exp) (
     requirement the rule records (claims.RESIDUAL_DEPTH_BOUND: factor + depth/2 + branch - stream ≤ 0, i.e. the
     branches do not dominate the stream). The rule returns only the stream's scale: sound exactly when the
     requirement holds. The stream is not depth-tied (`hu`): a tied stream reads the branches as coherent, and its bound is
-    `forward_residual_tied_sound`. -/
+    `forward_residual_tied_sound_from`. -/
 theorem forward_residual_sound_from (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "residual")
     (hn : op.normalized = false) (x y k d : Exp) (rest : List Exp) (p : Option ParamScales) (ctx : Ctx)
     (hu : op.outputName ∉ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d) (s : Effects) (ts : List Exp) (s' : Effects)

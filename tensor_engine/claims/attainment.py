@@ -182,7 +182,7 @@ class InitStructure:
         self._met: dict[Op, frozenset[str]] = {}
         # the ops that renormalise a nonzero quantity (not eps-dominated, `Primitive.eps_dominated`) and meet their
         # structural conditions: a greatest fixed point, from the candidates down (`renormalised` reads the set)
-        self._renormalising = {o for o in graph.ops if primitives.of(o).renormalises_output(o)
+        self._renormalising = {o for o in graph.ops if primitives.of(o).renormalised_over(o)
                                and not primitives.of(o).eps_dominated(o, [self.zeros[t.name] for t in o.inputs])}
         failing = True
         while failing:
@@ -208,7 +208,7 @@ class InitStructure:
 
     def renormalised(self, t) -> bool:
         """Whether ms(t) is bounded below per draw by construction: t is nonzero at init and its producer renormalises
-        its output (`Primitive.renormalises_output`) and meets its own structural conditions; a stream tensor if its
+        its output (`Primitive.renormalised_over`) and meets its own structural conditions; a stream tensor if its
         start is and so is every update (the induction over depth)."""
         if not self.nonzero(t) or t.producer is None:
             return False

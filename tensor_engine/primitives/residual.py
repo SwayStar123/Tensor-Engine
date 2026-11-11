@@ -276,8 +276,8 @@ class Residual(Primitive):
         from ..torch_ops import NORMALIZED_EPS
         return (ins[0] * 2, NORMALIZED_EPS) if _normalized(op) else None     # it divides by sqrt(ms + eps)
 
-    def renormalises_output(self, op):
-        return _normalized(op)
+    def renormalised_over(self, op):
+        return op.output.dims if _normalized(op) else ()
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # the step a multiplies (branch - stream) entrywise
