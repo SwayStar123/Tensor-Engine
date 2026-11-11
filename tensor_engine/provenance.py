@@ -252,7 +252,7 @@ class InitProvenance:
     axes: frozenset = frozenset()       # the axes the graph's dims' sizes read: the rays a constant is read along
     copies: dict[str, frozenset] = field(default_factory=dict)       # tensor -> its exact copy axes (`exact_axes`)
     deterministic: frozenset = frozenset()  # tensors reading no lineage source at init: zero, or of such by an op
-                                            # adding none (random biases and dropout masks are no lineage source)
+                                            # adding none (a dropout mask adds none)
     reads: dict[str, frozenset] = field(default_factory=dict)        # tensor -> the graph inputs it reads (by edges)
     writes: dict[str, dict] = field(default_factory=dict)            # stream -> the sources every layer writes into it
     unsettled: dict[str, list] = field(default_factory=dict)         # stream -> sources still changing at SWEEP_BUDGET
@@ -394,6 +394,18 @@ def _refuse_undetermined(out: InitProvenance) -> None:
                               f"which {c.op}'s coherence may read")
 
 
+def drawn_lineage(op, own: dict) -> dict:
+    """An op's parameter drawn at init (`primitives.differs_at_init`, not pretrained) as a source its output reads,
+    where the op's own lineage ``own`` does not name it (a matrix use does): a random gain's entries are one draw
+    every reader of them shares (W1 (g u) and W2 (g u) meet on g over a fixed side). Read at its own coordinates where
+    it has the output's dims, else by every entry."""
+    from .primitives import differs_at_init
+    p = op.param
+    if p is None or p.name in own or p.pretrained is not None or not differs_at_init(op):
+        return {}
+    return lineage.onto(lineage.source(p.name, p.shape), p.shape, op.output.dims)
+
+
 def local_sources(graph: Graph, block) -> set[str]:
     """The block's own parameters: a copy per layer, each a source of its own (not depth-tied, not read outside)."""
     inside = {id(op) for op in block.ops}
@@ -439,10 +451,11 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict]], zero: frozenset,
         law = of(op).law(op, [out.law.get(t.name) for t in op.inputs], sweep)
         if law is not None and layers_parity is None:          # a stream also holds its other layers' writes
             out.law[op.output.name] = law
-        lin[op.output.name] = lineage.merged([of(op).lineage(op, [lin[t.name] for t in op.inputs], sweep),
-                                              layers_lineage])
+        own = of(op).lineage(op, [lin[t.name] for t in op.inputs], sweep)
+        lin[op.output.name] = lineage.merged([own, drawn_lineage(op, own), layers_lineage])
+        added = of(op).lineage(op, [{} for _ in op.inputs], sweep)
         if (not layers_lineage and all(t.name in deterministic for t in op.inputs)
-                and not of(op).lineage(op, [{} for _ in op.inputs], sweep)):
+                and not added and not drawn_lineage(op, added)):
             deterministic.add(op.output.name)
     out.deterministic = frozenset(deterministic)
     return out

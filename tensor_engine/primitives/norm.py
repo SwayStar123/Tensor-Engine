@@ -266,7 +266,7 @@ class Norm(Primitive):
         return over.extents if unit else None
 
     def renormalised_over(self, op):
-        fresh = op.param is None or not (op.param.zero_init or op.param.pretrained)     # a gain starts at a constant
+        fresh = op.param is None or not op.param.zero_init and unknown_value(op) is None  # a known nonzero gain
         rms = op.attrs.get("norm_kind", "rms") == "rms" and op.attrs.get("constant_gain", 1.0) != 0 and fresh
         return op.attrs["over"].extents if rms else ()
 

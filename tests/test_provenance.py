@@ -1322,24 +1322,51 @@ def _norm_carrier(left: str, e_axes: dict | None = None, copied: bool = False) -
     return g
 
 
-def _product_excess(graph: Graph, left: str, right: str, shape, seeds: int = 8) -> tuple[float, float]:
-    """Executed E[left^2 right^2] / (E[left^2] E[right^2]) over 4096 positions per init (1 for independent operands):
-    its mean over ``seeds`` inits and the half-width of its two-sided band at `validate.ERROR_RATE`."""
+def _product_excess(graph: Graph, left: str, right: str, shape, seeds: int = 32,
+                    positions: int = 4096) -> tuple[float, float]:
+    """Executed E[left^2 right^2] / (E[left^2] E[right^2]) over the ensemble (1 for independent operands): each moment
+    pooled over ``positions`` (each its own token; dense inputs N(0, 1)) of ``seeds`` inits before the ratio, so a
+    dependence drawn once per init (a shared gain) counts; and the half-width of its two-sided band at
+    `validate.ERROR_RATE` (jackknife over the inits)."""
     import torch
     from scipy import stats
     from tensor_engine.torch_model import GraphModel
     d = derive_for(graph, ADAM)
-    ratios = []
+    dense = [t for t in graph.tensors.values() if t.producer is None and t.encoding == "dense"]
+    moments = []
     for seed in range(seeds):
         torch.manual_seed(seed)
         model = GraphModel(graph, d, parameterize(d, ADAM), shape)
+        inputs = {t.name: torch.randn(positions // 64, 64, *(shape.size(graph, dim.name) for dim in t.dims))
+                  for t in dense}
         with torch.no_grad():
-            _, rec = model(torch.randperm(4096).view(64, 64), record=True)
+            _, rec = model(torch.randperm(positions).view(-1, 64), record=True, inputs=inputs)
         x, z = (rec[name][0].double().pow(2) for name in (left, right))
-        ratios.append(((x * z).mean() / (x.mean() * z.mean())).item())
-    values = torch.tensor(ratios, dtype=torch.float64)
-    k = stats.t.ppf(1 - validate.ERROR_RATE / 2, seeds - 1)
-    return values.mean().item(), k * (values.std() / seeds ** 0.5).item()
+        moments.append(torch.stack([(x * z).mean(), x.mean(), z.mean()]))
+    m = torch.stack(moments)
+
+    def ratio(rows):
+        xz, x, z = rows.mean(0)
+        return (xz / (x * z)).item()
+    leave_out = torch.tensor([ratio(torch.cat([m[:i], m[i + 1:]])) for i in range(seeds)], dtype=torch.float64)
+    se = ((seeds - 1) * (leave_out - leave_out.mean()).pow(2).mean()).sqrt().item()
+    return ratio(m), stats.t.ppf(1 - validate.ERROR_RATE / 2, seeds - 1) * se
+
+
+def test_the_product_excess_counts_a_dependence_drawn_once_per_init():
+    """y = g Y, z = g Z with one Gaussian scalar gain g shared (drawn per init) and Y, Z independent lookups: within an
+    init g cancels from the normalised ratio, over the ensemble E[g^4] / E[g^2]^2 = 3 is the excess. The engine reads
+    the drawn gain as a source both read (`provenance.drawn_lineage`), so p is refused."""
+    from tensor_engine.torch_model import Shape
+    g = Graph()
+    g.init_laws["g"] = "normal"
+    m, tokens = g.dim("m", width=1), g.input("tokens", g.dim("vocab"))
+    y, z = (g.gain(g.linear(tokens, m, k), "g" + k, dims=(), param_name="g") for k in "YZ")
+    g.loss(g.linear(g.mul(y, z, "p"), g.dim("classes"), "head"))
+    assert [(c.op, c.sources) for c in provenance.correlated_operands(g)[0]] == [("p", ("g",))]
+    shape = Shape({"vocab": 4096, "m": 64, "classes": 4}, {"width": 1.0}, {})
+    excess, band = _product_excess(g, "gY", "gZ", shape, seeds=256)
+    assert abs(excess - 3) < band and excess - 1 > band, (excess, band)
 
 
 def _carrier_shape(width: float, granularity: float = 1.0):
@@ -1420,29 +1447,26 @@ def _bottleneck(left: str) -> Graph:
 def test_a_fixed_bottleneck_keeps_its_input_s_norm_where_the_sum_is_fixed(left):
     """h = W a over e (along experts) is one entry: its output never grows, but y = U h spreads |a| over n (along
     width), so z carries it: E[a_j^2 z_j^2] = (1 + 2/e) E[a_j^2] E[z_j^2] at every n, executed 3x along width alone
-    (e = 1); along experts and jointly (e = 4) the excess shrinks (`_product_excess` averages per-init ratios, which
-    are not 1 + 2/e at e > 1). The norm concentrates only where e grows, so p is refused; with an independent b (the
-    control) it is predicted and executes 1x on every ray."""
+    (e = 1), 1.5x along experts and jointly (e = 4). The norm concentrates only where e grows, so p is refused; with
+    an independent b (the control) it is predicted and executes 1x on every ray."""
     from tensor_engine.torch_model import GraphModel, Shape
     g = _bottleneck(left)
     found = provenance.correlated_operands(g)[0]
     assert [(c.op, c.sources) for c in found] == ([("p", ("A",))] if left == "A" else [])
     d = derive_for(g, ADAM)
     for width, experts in ((1.0, 1.0), (4.0, 1.0), (1.0, 4.0), (4.0, 4.0)):
-        shape = Shape({"vocab": 4096, "e": 1, "n": 64, "one": 1, "classes": 4}, {"width": width, "experts": experts}, {})
+        shape = Shape({"vocab": 16384, "e": 1, "n": 64, "one": 1, "classes": 4}, {"width": width, "experts": experts},
+                      {})
         model = GraphModel(g, d, parameterize(d, ADAM), shape)
         if left == "A":
             with pytest.raises(NotImplementedError, match=r"^p: mul reads A and V as independent at init"):
                 model.predicted_rms(64)
         else:
             assert model.predicted_rms(64)["p"][0] > 0
-        measured, band = _product_excess(g, left, "V", shape)
-        if left == "B":
-            assert abs(measured - 1) < band, (width, experts, measured, band)
-        elif experts == 1:
-            assert abs(measured - 3) < band, (width, measured, band)
-        else:
-            assert 1 + band < measured < 3 - band, (width, experts, measured, band)
+        # at e = 1 a within-init moment's noise (E[a^4 b^4] / E[a^2 b^2]^2 = 9 per entry) needs every entry of A
+        measured, band = _product_excess(g, left, "V", shape, seeds=64, positions=16384)
+        excess = 1 + 2 / experts if left == "A" else 1
+        assert abs(measured - excess) < band and (excess == 1 or measured - 1 > band), (width, experts, measured, band)
 
 
 def test_moe_block_s_down_projection_keeps_its_input_s_norm_where_the_expert_width_is_fixed():
@@ -1472,6 +1496,37 @@ def test_maps_of_a_renormalised_input_share_no_norm(normed):
     shape = Shape({"vocab": 4096, "d": 2, "f": 256, "classes": 4}, {"width": 1.0, "experts": 1.0}, {})
     excess, band = _product_excess(g, "W1", "W2", shape)
     assert abs(excess - (1 if normed else 2)) < band, (excess, band)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("law", ["normal", None])
+def test_a_drawn_norm_gain_is_shared_by_the_maps_of_its_output(law):
+    """p = (W1 u) * (W2 u), u = RMSNorm(x) over f = 2 fixed features of a dense N(0, 1) x, m along width. With a gain
+    drawn N(0, 1) (traced "normal" law) |u|^2 = 2 (g_1^2 t + g_2^2 (1 - t)), t = x_1^2 / |x|^2 ~ Beta(1/2, 1/2), is
+    random: E[p^2] / (E[y^2] E[z^2]) = E|u|^4 / E[|u|^2]^2 = 5/2 along width; u is no renormalised input and both maps
+    meet on the gain, so p is refused. With the gain a known one (the control) |u|^2 = 2: read independent, predicted,
+    executed 1x."""
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = Graph()
+    if law:
+        g.init_laws["u"] = law
+    f, m = g.dim("f", base_size=2), g.dim("m", width=1)
+    u = g.norm(g.input("x", f, encoding="dense"), "u")
+    g.loss(g.linear(g.mul(g.linear(u, m, "W1"), g.linear(u, m, "W2"), "p"), g.dim("classes"), "head"))
+    found = provenance.correlated_operands(g)[0]
+    assert [(c.op, c.sources) for c in found] == ([("p", ("u", "x"))] if law else [])
+    d = derive_for(g, ADAM)
+    for width in (1.0, 4.0):
+        shape = Shape({"f": 2, "m": 64, "classes": 4}, {"width": width}, {})
+        model = GraphModel(g, d, parameterize(d, ADAM), shape)
+        if law:
+            with pytest.raises(NotImplementedError, match=r"^p: mul reads W1 and W2 as independent at init"):
+                model.predicted_rms(64)
+        else:
+            assert model.predicted_rms(64)["p"][0] > 0
+        excess, band = _product_excess(g, "W1", "W2", shape, seeds=256)
+        expected = 2.5 if law else 1
+        assert abs(excess - expected) < band and (expected == 1 or excess - 1 > band), (width, excess, band)
 
 
 @pytest.mark.parametrize("n_axes, m_axes, encoding, kind", [
