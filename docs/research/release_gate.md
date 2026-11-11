@@ -19,11 +19,13 @@ The rule (findings 2026-11-03, 2026-11-04): a row is one-sided in the direction 
 (`Derivation.crossover_reach`, probed) and gated beyond by their joint fitted law (fits, a > 0); a coefficient not
 derived leaves it undetermined; SP's rows resting on violated requirements are reported (PROTOCOL change log
 2026-11-04, 2026-11-05). Seed counts come from the power rule on a GPU pilot at the registered widths
-(`slurm/coord_chain.sh`); the current counts from CPU pilots are PROTOCOL change log 2026-11-07, seed-count options.
+(`slurm/coord_chain.sh`); the current counts from CPU pilots are PROTOCOL change log 2026-11-09, exact gate null
+and 2026-11-10, pilot size (registered pilots minimise pilot + count: Llama 46 + 66, DeepSeek 55920 + 6758).
 - Open (user, 2026-11-04: recorded, nothing changed): (i) the count is an upper 95 % confidence bound over the
   pilot's sampling error (PROTOCOL change log 2026-11-07, count bound; the plug-in undercounts in about half of
-  pilots); against the shipped gate's simulated count it is undetermined in 93 % of simulated 6-seed Llama pilots,
-  finite in 94 % at 48 seeds (median ×8.1 the truth): the pilot size is the user's choice; (ii) power is per row,
+  pilots); measured on #148's gate, it was undetermined in 93 % of simulated 6-seed Llama pilots, finite in 94 % at
+  48 seeds (median ×8.1 the truth); under the exact null Llama's bound is 260 / 84 / 52 / 40 at 7 / 14 / 28 / 56
+  pilot seeds (the registered 46 is planned for a correct engine at resolution probability 0.95); (ii) power is per row,
   not joint (about 0.95^k over k independent edge rows, floor 1 − 0.05k).
 
 ## DeepSeek is not release-ready
@@ -32,17 +34,17 @@ pass on CPU (Engine, μP), but its decoder stream's change cannot be shown free 
 
 ## Mix law (task 78, done)
 Tied and gain-1-cycle rows are fitted as RMS² in u to the highest order the widths identify (third at 128–2048), the
-lack-of-fit tested as the Hotelling distance to the null set K of its stated remainder box, normalised by the
-pilot's mean with K widened by that mean's error bound (level ≤ α at any covariance within `crossover.PATH_MIX`'s
-family), and the seed count powers it against n^−0.3 (PROTOCOL change log
-2026-11-06, mix law, decay; 2026-11-07, lack of fit; findings 2026-11-06). Open:
-- the seed count, pending the user's choice (PROTOCOL change log 2026-11-07, seed-count options): Llama no bound at
-  128–2048 from a 6-seed pilot (plug-in 461028: the normaliser bound brings μP's decayed logit mean to K's edge),
-  274 with (a); (a) needs DeepSeek measured at 4096, (c) a derived means of cutting the noise;
+lack of fit tested by P37's two-cone statistic against the exact cone of `crossover.PATH_MIX`'s family
+(`coord.mix_atoms`; the normaliser does not enter the null; rejections certified; level α at any covariance within the
+family), and the seed count powers it against n^−0.3 (PROTOCOL change log 2026-11-06, mix law, decay; 2026-11-09,
+exact gate null; findings 2026-11-09). Open:
+- the pilot size behind the count (user's choice; see above); P37's Gram restriction (implied by PATH_MIX) would
+  shrink K further (an SDP per β), not built;
 - DeepSeek's dec.stream change cannot be shown free of a slow decay at any count (its decayed mean lies inside K): it
   keeps its other low-side tests, unpowered against slow decay;
 - a path mix of several gaps is undetermined (the remainder bound is derived for one gap): the routing tests' moe /
-  res / routed changes, whose aligned-member mutant the gate therefore cannot tell apart; needs a several-gap bound;
+  res / routed changes, whose aligned-member mutant the gate therefore cannot tell apart; needs a several-gap cone
+  (p ≥ 2, refused now);
 - outside the stated family (cancelling paths with correlation below about −0.5, β above the crossover's reading) the
   test can false-fail; nothing measured detects it;
 - λ = Σ‖B_ℓ‖/a_ℓ (P18 Theorem 11) as a labelled CPU gate statistic: needs the hc mixers' secant operators A_ℓ, B_ℓ
