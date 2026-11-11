@@ -3,8 +3,8 @@
 ignores). Each source of a tensor's change (a trained parameter, or a stream's change over its blocks) is followed
 separately with the kinds all of its contribution is proved to belong to (the exact shifts, `SHIFTS`: the ops'
 invariances hold at every operand value, so the contributions telescope), and those some part of it may belong to
-(`TRACKED`: besides, any an affine op passes on, and a shift along the features where a broadcast creates one;
-elsewhere a part is generic, as onset reads sums). An op absorbs a proved contribution exactly; where it may absorb a
+(`TRACKED`: besides, any an affine op passes on, a shift along the features where a broadcast creates one, and a
+rescaling where such a shift is a factor of a product; elsewhere a part is generic, as onset reads sums). An op absorbs a proved contribution exactly; where it may absorb a
 part (a rescaling a norm ignores while its eps is negligible, a shift along the features a LayerNorm centres away), its
 attained change and its read of that operand are not known attained. `solve` reads the marks `refresh` sets."""
 from __future__ import annotations
@@ -83,9 +83,13 @@ def _through(op: Op, ins: list[dict[str, Kinds]], streams: dict[str, frozenset])
         return (all(_ignores(c[s].proved, slots[i]) for i, c in enumerate(ins) if s in c)
                 and (s != own or _ignores(frozenset({ANY}), slots[-1])))
 
+    # a factor's change constant along the features multiplies its value by one number per position: a rescaling
+    factors = {j for _, j in of(op).multiplicative_inputs(op)}
+
     def part(s, kind) -> bool:
         slots = invariant[kind]
-        return (any(_ignores(c[s].part, slots[i]) or affine and kind in c[s].part for i, c in enumerate(ins) if s in c)
+        return (any(_ignores(c[s].part, slots[i]) or affine and kind in c[s].part
+                    or kind == SCALE and i in factors and FEATURES in c[s].part for i, c in enumerate(ins) if s in c)
                 or s == own and _ignores(frozenset({ANY}), slots[-1]))
     return {s: Kinds(frozenset(k for k in SHIFTS if proved(s, invariant[k])),
                      frozenset(k for k in TRACKED if part(s, k)) | broadcast[0] | (broadcast[1] if s == own else frozenset()))
