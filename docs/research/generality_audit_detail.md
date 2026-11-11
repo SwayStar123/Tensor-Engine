@@ -100,10 +100,10 @@ in `tests/test_generality_audit_<area>.py`.
 - **files**: `solve.py` (`derive`, `_held_stated`), `rules_data.py`.
 ## P-3a
 - **narrow**: `attend.py:49` `_score_sizes` requires the softmax's producer to be `contracts_pairs`; one scale op
-  (temperature, 1/sqrt(d), softcap) between drops `uniform head scores`.
+  (temperature, 1/sqrt(d), softcap) between drops `head-averaged scores`.
 - **replacement**: read the contraction behind the scores by `base.pairwise_contractions`.
 - **covers**: traced `q @ k.T * scale`, softcaps, ALiBi-style bias paths.
-- **evidence**: `test_uniform_head_scores_stated_through_a_score_scale`.
+- **evidence**: `test_head_averaged_scores_stated_through_a_score_scale`.
 - **files**: `primitives/attend.py`, `base.py`.
 ## Q-4 / P-1
 - **narrow**: SCALE invariance is declared by hand (`base.py:784`; only norm / route do), not derived from `rescaling`

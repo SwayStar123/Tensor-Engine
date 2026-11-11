@@ -66,6 +66,7 @@ class Softmax(Primitive):
     sums = Sums.DECLARED
     layout_preserving = True
     assumes = (SPREAD_ATTENTION,)
+    normalises = (VISIBLE, (0,))
 
     def axis_links(self, op):
         return same_axes(op, [0])
