@@ -55,9 +55,9 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (29541 of 334063 lines); **claim-count share: 20%** (213 of 1056 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46353 of 334063 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 37865 lines, of which 20021 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 9%** (29541 of 334627 lines); **claim-count share: 20%** (213 of 1065 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46353 of 334627 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 37956 lines, of which 20021 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -69,9 +69,9 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | ops | 53 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
-| cited | 47730 | 14.3% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 100290 | 30.0% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 106791 | 32.0% | none (research) |
+| cited | 47756 | 14.3% | cited in `used_by` only (no code reads it; at best a numeric test) |
+| extra | 100565 | 30.1% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| research | 107054 | 32.0% | none (research) |
 | unreached | 3036 | 0.9% | none (no root uses it) |
 
 ### Per area
@@ -232,13 +232,13 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 | TrainedStack | 10 / 26 | 0 / 158 |
 | AbsInt | 64 / 64 | 50 / 50 |
 
-474 of 3254 theorem roots.
+474 of 3266 theorem roots.
 
 ### Flags: the engine relies on it, nothing proves it
 
 **Stated assumptions** (`assumptions.Stated`: every `Stated(...)` built with a literal name in `tensor_engine`, a name ending in … is an f-string's literal prefix; and the constants and class `assumes` holding one), with their audited disposition, the claims linked to them (`Stated.consequence` / `special_cases`, with each claim's bridge; neither discharges the assumption) and where they are built or held.
 
-*(a) Explicit assumption, its consequence proved given it (a special case too where listed)* (34):
+*(a) Explicit assumption, its consequence proved given it (a special case too where listed)* (36):
 
 - Gaussian drift seeds — distributional hypothesis of gate 2.1's level (losses are not Gaussian): the claims prove everything from that law to the coded bounds; consequence proved: `GateLevel.drift_level` (research), `GateLevel.sign_tail_domination` (research), `GateLevel.sign_reach_level` (research). At `assumptions.GAUSSIAN_DRIFT_SEEDS`
 - Gaussian gate seeds — distributional hypothesis of gate 1a.1's level (RMS^power is not Gaussian): the claims prove everything from that law to the coded rejection; consequence proved: `GateLevel.two_cone_level` (research), `GateLevel.certified_rejection_level` (research), `GateLevel.exact_law_level` (research). At `assumptions.GAUSSIAN_GATE_SEEDS`
@@ -604,11 +604,11 @@ Areas none of whose claims verifies an engine computation (rule, executor or rul
 - **HyperFeedback** (3 claims: research 3) — research context for the 2026-11-06 gain-1-cycle finding, not a rule
 - **HyperDepth** (3 claims: research 3) — executed Sinkhorn leakage, the sup-norm stack bound and consensus bounds on the executed stack; the per-op Sinkhorn leakage assumption (`Sinkhorn._leakage`) lists the first two as special cases, nothing reads the consensus claim, not a rule
 - **Readouts** (1 claims: cited 1) — aligned-update exponent at a readout, a consequence of the stated update-input alignment that `rules.tested_use_stated` records where `rules.update_gains` reads an aligned update (no rule computes from it), and supporting lemmas toward p20 (in-law coupled composition) nothing cites
-- **GateLevel** (9 claims: cited 1, research 8) — the release gates' levels, cited by experiments/release/coord.py and experiments/verdicts.py (which reads drift_level's split); the map scans no experiments: validation, not a rule
 - **SpreadAttention** (4 claims: cited 4) — deterministic cores of P42 (repeated-key spread, derivative noncancellation) on the executed softmax; special cases of `spread attention`, no rule computes from them
 - **HeadScores** (2 claims: cited 1, research 1) — deterministic cores of P43 (softmax extremes, head shares) behind the stated `head-averaged scores` and the `HeadSup` hypothesis; no rule computes from them
 - **StepShare** (5 claims: cited 5) — special cases of the step-one attainment, damping-floor and rank-window assumptions (P40); no rule reads them
 - **SignStein** (8 claims: cited 7, research 1) — special cases of the sign-update coherence and noncancellation assumptions (P41); no rule reads them
+- **GateLevel** (9 claims: cited 1, research 8) — the release gates' levels, cited by experiments/release/coord.py and experiments/verdicts.py (which reads drift_level's split); the map scans no experiments: validation, not a rule
 
 
 <!-- END GENERATED -->
