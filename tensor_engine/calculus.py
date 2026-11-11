@@ -476,31 +476,9 @@ class Transform:
 
     @property
     def pins_flat_rank(self) -> bool:
-        """A flat step whose entries do not carry its rank: its RMS operator, entry n / sqrt(r) at actual rank r, stays
-        within the gain at the counted rank r_c >= r only if its entry grows at least like sqrt(r); otherwise r_c is a
-        premise (`with_rank_premise`). Read between full rank and the first provably lower rank it accepts (a growing
-        cap, else one), using the entry's own block fans; establishing no rank reduction, it pins."""
-        if self.structure != Structure.FLAT or self.cap == ONE:
-            return False
-        g, fi, fo = Mono.of(gradient=1), Mono.of(fan_in=1), Mono.of(fan_out=1)
-        bi, bo = self.rank_fans(fi, fo)
-        full_rank = bi.min(bo)
-        half = Fraction(1, 2)
-        for cap in (RANK_PROBE, "one"):
-            try:
-                lower = self.ranked(cap)
-            except ValueError:      # a cap it or a part of it refuses (`RankCapRefused`, a fixed-rank branch): next
-                continue
-            rank = counted_rank(lower.cap, bi, bo)
-            if not rank.le(full_rank) or full_rank.le(rank):
-                continue
-            full = self.ranked("full").entry(g, fi, fo)
-            return not (lower.entry(g, fi, fo) + full_rank * half).le(full + rank * half)
-        return True
-
-    def rank_fans(self, fi: Mono, fo: Mono) -> tuple[Mono, Mono]:
-        """Fans of the block whose rank enters `entry`, including any resolved or blocked geometry."""
-        return fi, fo
+        """Flat operator readings retain their counted-rank premise. Entry exponents alone do not certify the
+        executed history's spectrum, including cached preconditioners (`with_rank_premise`)."""
+        return self.structure == Structure.FLAT and self.cap != ONE
 
     def ranked(self, cap) -> Transform:
         """This transform with its step's rank cap set to ``cap`` (only the part whose rank the step has)."""
@@ -666,7 +644,7 @@ def _entails_attainment(assumptions) -> bool:
 
 
 def with_rank_premise(transform: Transform, assumptions: tuple, rank_source: tuple) -> tuple:
-    """``assumptions`` plus `flat_rank_premise` where ``transform`` pins a flat step's entries, unless ``rank_source``
+    """``assumptions`` plus the flat step's counted-rank premise, unless ``rank_source``
     (the assumptions of the part whose rank the step has) already premises that rank."""
     premise = flat_rank_premise(transform.cap)
     sourced = any(s in RANK_PREMISES or s.rank_one_lift for s in rank_source)
@@ -740,7 +718,6 @@ class Wrapper(Transform):
     correlation_map = _inner_hook("correlation_map")
     stateless_step = _inner_hook("stateless_step")
     full_rank_rms = _inner_hook("full_rank_rms")
-    rank_fans = _inner_hook("rank_fans")
 
     def lifted_by(self, geometry):
         """This wrapper over the inner's (its own `lag_response`: none unless it declares one)."""
@@ -1409,11 +1386,10 @@ RANK_ONE_GRADIENT = Stated(
 
 
 RANK_PREMISES = (FULL_RANK_GRADIENT, CAPPED_RANK_GRADIENT, RANK_ONE_GRADIENT)
-RANK_PROBE = Mono.of(fan_in=Fraction(1, 3), fan_out=Fraction(1, 5))     # a cap below both fans, asymmetric in them
 
 
 def flat_rank_premise(cap) -> Stated | None:
-    """The premise of a flat step's counted rank where its entries do not carry it: no cap, `FULL_RANK_GRADIENT`; a
+    """The premise of a flat step's counted rank: no cap, `FULL_RANK_GRADIENT`; a
     declared cap or rank, `CAPPED_RANK_GRADIENT`; none for rank one or a rank read off the graph (`RANK_READING`)."""
     if cap == ONE or (isinstance(cap, ExactRank) and cap.read):
         return None
@@ -2251,9 +2227,6 @@ class Kronecker(Transform):
         (out,) = GRAM_EIGENVALUE.exponent(sing=sing)
         return out
 
-    def rank_fans(self, fi, fo):
-        return _blocks(self.block, fi, fo)
-
     def entry(self, g, fi, fo):
         lam_power = self._lam(g, fi, fo) * (self.e_left + self.e_right)
         if self.rank == "one":
@@ -2489,9 +2462,6 @@ class Rotated(Transform):
             return _spectral_entry(ONE, counted_rank(self.cap, b_in, b_out), b_in, b_out)
         return -self._rotated(fi, fo)
 
-    def rank_fans(self, fi, fo):
-        return _blocks(self.block, fi, fo)
-
     def eps(self, g, fi, fo):
         if self._flat:          # Adam on the singular values
             b_in, b_out = _blocks(self.block, fi, fo)
@@ -2680,9 +2650,6 @@ class Grafted(Transform):
     def ranked(self, cap):      # the direction's rank only (a graft onto itself, both: it executes that transform)
         direction = self.direction.ranked(cap)
         return Grafted(direction if self.norm == self.direction else self.norm, direction)
-
-    def rank_fans(self, fi, fo):
-        return self.direction.rank_fans(fi, fo)
 
     def resolved(self, geometry):
         return Grafted(self.norm.resolved(geometry), self.direction.resolved(geometry))

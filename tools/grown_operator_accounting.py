@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 from collections import Counter
+from pathlib import Path
 
 from tensor_engine import derive_for
 from tensor_engine.assumptions import DECAYED_UPDATE_OPERATOR, RETRACTED_UPDATE_OPERATOR
@@ -82,8 +83,13 @@ def markdown(report: dict) -> str:
     return "\n".join(lines)
 
 
-def pr_body(report: dict) -> str:
+def pr_body(report: dict, validation: str | None = None) -> str:
     """A replacement PR description using the complete derivation accounting, without stored totals."""
+    if validation is None:
+        validation = """Final-head validation is pending until fresh cloud logs identify the source plus regenerated outputs' SHA.
+Earlier fd259eb runs do not validate this implementation. Attach the final replica headers, raw pytest and Lean
+summaries, exit codes, accounting JSON and reviewed generated diffs from the commands in `NOTES_CX.md`.
+The execution golden requires a separate Windows reference verification at the same source revision."""
     return """Task 114a, P44. Sources: `pro_answers_compare/P44.md` and `pro_answers_open/P44.md` on `pro-answers`.
 
 ## Corrected certificate
@@ -103,12 +109,11 @@ These per-matrix events do not establish the common event over depths.
 An empty tuple is derived at its tested gain; a nonempty tuple requires every listed premise; None is a failed
 reading with an issue. Grown-map near identity stays stated.
 
-A flat step can discharge the counted-rank premise only when its entries carry sqrt(actual rank), under its
-own spectrum premises. Ordinary Muon retains both `orthogonal_flat_spectrum` and
-`orthogonal saturated Newton-Schulz branch`. Rank probes must provably lower the counted rank at the resolved
-block fans. Unchanged-rank or refused probes establish no evidence: try another admissible rank or retain
-`full_rank_gradient` / `capped_rank_gradient`. Graph-declared counts can read that rank; a supplied ExactRank
-read flag is evidence only if this graph re-reads it. Bare FLAT declarations keep their premise.
+Entry-based counted-rank discharge is removed: fresh entry exponents do not certify the executed history,
+including cached Gram roots. Flat readings retain `full_rank_gradient` / `capped_rank_gradient` alongside the
+transform's spectrum premises. Ordinary Muon retains its rank premise and both
+`orthogonal_flat_spectrum` and `orthogonal saturated Newton-Schulz branch`. Graph-declared counts can read that rank;
+a supplied ExactRank read flag is evidence only if this graph re-reads it. Bare FLAT declarations keep their premise.
 
 Retraction and decoupled decay are additional, overlapping obligations. Only supported raw spectral-ball
 projections under the Frobenius ceiling discharge retraction. Raw spheres lack a certified invariant radius;
@@ -122,10 +127,7 @@ Historical AdaMuon and SOAP validation failures remain open in `docs/todo.md`; t
 recorded revisions, separate from the derivation classifications above.
 
 ## Validation
-Final-head validation is pending until fresh cloud logs identify the source plus regenerated outputs' SHA.
-Earlier fd259eb runs do not validate this implementation. Attach the final replica headers, raw pytest and Lean
-summaries, exit codes, accounting JSON and reviewed generated diffs from the commands in `NOTES_CX.md`.
-The execution golden requires a separate Windows reference verification at the same source revision.
+""" + validation.strip() + """
 
 ## Open
 AdaMuon, SOAP and GraphModel's init_laws remain follow-ups. Bai-Yin, sign-operator asymptotics, the common event
@@ -134,17 +136,33 @@ over depths and the retraction's 2x bound are not formalised. The engine does no
 """
 
 
+def check_pr_body(report: dict, published: str, validation: str | None = None) -> None:
+    """Check the fetched publication against the complete current report and its recorded validation."""
+    if published.strip() != pr_body(report, validation).strip():
+        raise ValueError("published PR body differs from current assumption accounting or validation")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--format", choices=("json", "markdown", "pr-body"), default="json")
+    parser.add_argument("--validation", type=Path, help="final-revision validation Markdown for the PR body")
+    parser.add_argument("--check-pr-body", type=Path, help="check the fetched, published PR body")
     args = parser.parse_args()
+    if args.validation and args.format != "pr-body" and not args.check_pr_body:
+        parser.error("--validation requires --format pr-body or --check-pr-body")
     cases = ((label, derive_for(make(), optimizer, assumptions), optimizer)
              for label, make, optimizer, assumptions in derivation_cases() if label.endswith(" / default"))
     report = account(cases)
-    if args.format == "json":
+    validation = None if args.validation is None else args.validation.read_text(encoding="utf-8")
+    if args.check_pr_body:
+        check_pr_body(report, args.check_pr_body.read_text(encoding="utf-8"), validation)
+        print("Published PR body matches current assumption accounting and validation.")
+    elif args.format == "json":
         print(json.dumps(report, indent=2, sort_keys=True))
+    elif args.format == "pr-body":
+        print(pr_body(report, validation))
     else:
-        print((markdown if args.format == "markdown" else pr_body)(report))
+        print(markdown(report))
 
 
 if __name__ == "__main__":

@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-12 — Cached Gram roots refute entry-based rank discharge
+
+PR #190 review, by inspection: quarter-power Kronecker with r = sqrt(n) and cached roots maps a flat rank-r
+gradient followed by a flat rank-one gradient (both Frobenius norm g n) to Q2 = sqrt(r/2) u v^T at damping
+eps = (g n)^2/r. Its entry RMS is attained, but the emitted step exceeds the counted-rank budget by sqrt(r/2).
+Removed the entry-based discharge entirely, including its rank probes and descriptor premise deletion. All flat
+readings retain their counted-rank and spectrum premises; even exact polar loses the assumption-free shortcut.
+Graph-read ranks and rank-one/aligned readings keep their existing scope. Regression (cloud execution pending):
+`test_cached_quarter_power_roots_keep_the_capped_rank_premise` executes both gradients through `torch_ops.linear`
+and `EngineOptimizer`. This supersedes the earlier probe guard below.
+
 ## 2026-11-12 — Rank probes must reduce the counted rank
 
 PR #190 review, by inspection: at resolved block fans a^(1/10), the cap a^(1/3)b^(1/5) leaves the counted rank

@@ -15,9 +15,9 @@ from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive, der
 from tensor_engine.assumptions import (DECAYED_UPDATE_OPERATOR, FRACTIONAL_UPDATE_OPERATOR, GROWN_MAP_NEAR_IDENTITY,
                                        INDEPENDENT_UPDATE_OPERATOR, RETRACTED_UPDATE_OPERATOR, SIGN_UPDATE_OPERATOR,
                                        ExactRank, Structure)
-from tensor_engine.calculus import (CAPPED_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM, FULL_RANK_GRADIENT, RANK_PROBE, RANK_READING,
+from tensor_engine.calculus import (CAPPED_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM, FULL_RANK_GRADIENT, RANK_READING,
                                    Assignment, Chain, Elementwise, Grafted, Kronecker, Orthogonal, Rotated, Sphere,
-                                   SpectralBall, Stiefel, counted_rank, read_rank, with_rank_premise)
+                                   SpectralBall, Stiefel, read_rank, with_rank_premise)
 from tensor_engine.dual import Dual
 from tensor_engine.claims import GROWN_STEP_CERTIFICATE
 from tensor_engine.exponents import mono_max
@@ -37,7 +37,7 @@ CAP = Mono.of(width="1/2")       # a flat update's rank cap
 EXACT_POLAR = Orthogonal(orthogonaliser="exact_polar")
 EXACT_MUON = Chain(EXACT_POLAR, "muon_exact_polar")    # a flat spectrum exactly
 EXACT_GRAFT = Chain(Grafted(Elementwise(), EXACT_POLAR), "adam#muon")
-# flat steps whose entries a norm of their own fixes (`Transform.pins_flat_rank`): their operator carries the rank
+# Flat steps whose own norm fixes their entries: rank-one executions exceed the counted-rank gain.
 CAPPED_POLAR = Orthogonal(orthogonaliser="exact_polar", rank=CAP)
 EXECUTED_PINNED = {
     "adam#muon": (EXACT_GRAFT, FULL_RANK_GRADIENT),
@@ -80,10 +80,10 @@ def _row_witness(u: torch.Tensor) -> torch.Tensor:
 
 
 def _branch(act: str = "tanh", wide: str = "1", positions: Mono = Mono(),
-            axis: str = "width", power: str = "1") -> Graph:
+            axis: str = "width", power: str = "1", uses: Mono = Mono()) -> Graph:
     """A pre-norm residual block x -> x + L^-1/2 W_b act(W_a rms(x)), W_a: d -> f (d = axis^power, f = d^wide),
     W_b: f -> d; its weight gradients sum over ``positions`` (P_eff)."""
-    graph = Graph(positions=positions)
+    graph = Graph(positions=positions, uses=uses)
     d_in = graph.dim("in")
     d = graph.dim("d", **{axis: power})
     f = graph.dim("f", **{axis: Fraction(power) * Fraction(wide)})
@@ -187,7 +187,7 @@ def test_rank_one_sign_update_exceeds_its_tested_gain_and_stays_stated():
 def test_aligned_and_flat_updates_are_their_operator_scale():
     """Every normalised update has max(sqrt(n), n / sqrt(m)) <= ||U||_R <= n, n attained by rank one (SGD's executed
     step at one position); an executed exact-polar step on a rank-r gradient has ||U||_R = n / sqrt(r), the engine's
-    flat gain at rank cap r. SGD's and Muon's grown maps state no operator reading."""
+    flat gain at rank cap r. The flat reading retains its counted-rank premise."""
     gen = torch.Generator().manual_seed(1)
     m, n = 24, 96
     tol = (m * n + 2 * n + 8) * EPS          # the normalisation's sum of squares and a witness's sum, relative
@@ -209,7 +209,7 @@ def test_aligned_and_flat_updates_are_their_operator_scale():
     r = 6
     capped = EXACT_MUON.with_settings(rank=CAP)
     muon = derive_for(_branch(wide="1/2"), capped)
-    assert muon.grown_operators == {"W_a": (), "W_b": ()}
+    assert muon.grown_operators == {"W_a": (CAPPED_RANK_GRADIENT,), "W_b": (CAPPED_RANK_GRADIENT,)}
     assert not set(muon.stated) & OPERATOR_READINGS and GROWN_MAP_NEAR_IDENTITY in muon.stated
     n = r ** 2                                             # fans (n, sqrt(n) = r), rank cap sqrt(n) = r
     x, delta = torch.randn(r, n, generator=gen, **DOUBLE), torch.randn(r, r, generator=gen, **DOUBLE)
@@ -274,19 +274,19 @@ def _spectrum(optimizer, d, name: str = "W_a") -> tuple:
 
 
 def test_an_ordinary_muon_operator_reading_keeps_its_spectrum_conditions():
-    """A carried rank removes the counted-rank premise, not Muon's spectrum premises: these uses are conditional."""
+    """Ordinary Muon retains the counted-rank premise and both of its spectrum premises."""
     d = derive_for(_branch(), MUON)
-    expected = {"orthogonal_flat_spectrum", "orthogonal saturated Newton-Schulz branch"}
+    expected = {FULL_RANK_GRADIENT.name, "orthogonal_flat_spectrum", "orthogonal saturated Newton-Schulz branch"}
     for name in ("W_a", "W_b"):
         reading = d.grown_operators[name]
         assert reading and {s.name for s in reading} == expected
-        assert FULL_RANK_GRADIENT not in reading
+        assert FULL_RANK_GRADIENT in reading
         assert set(reading) <= set(d.stated) & set(d.param_stated[name])
     assert not [i for i in d.issues if "outgrows its tested gain" in i]
 
 
 def test_operator_accounting_keeps_joint_spectrum_readings_separate_from_failures():
-    """Muon is conditional on both spectrum premises; a bare independent contraction has a separate failed reading.
+    """Muon is conditional on rank and both spectrum premises; an independent contraction has a failed reading.
     Retraction and decay are additional obligations, never a partition of the transform classifications."""
     from tools.grown_operator_accounting import account, markdown, pr_body
 
@@ -296,7 +296,7 @@ def test_operator_accounting_keeps_joint_spectrum_readings_separate_from_failure
                       ("muon", derive_for(_branch(), MUON), MUON),
                       ("sphere", derive_for(_branch(), sphere), sphere),
                       ("independent", derive(_contraction_branch(), independent), SGD)))
-    spectrum = sorted(("orthogonal_flat_spectrum", "orthogonal saturated Newton-Schulz branch"))
+    spectrum = sorted((FULL_RANK_GRADIENT.name, "orthogonal_flat_spectrum", "orthogonal saturated Newton-Schulz branch"))
     assert report["joint_readings"] == sorted([
         dict(premises=[INDEPENDENT_UPDATE_OPERATOR.name], uses=1), dict(premises=spectrum, uses=2)],
         key=lambda row: row["premises"])
@@ -322,8 +322,9 @@ def test_operator_accounting_keeps_joint_spectrum_readings_separate_from_failure
     assert "Measured validation failures are separate" in published
     body = pr_body(report)
     assert body.count(published) == 1
-    assert "Ordinary Muon retains both `orthogonal_flat_spectrum` and\n`orthogonal saturated Newton-Schulz branch`" in body
-    assert "Rank probes must provably lower the counted rank at the resolved\nblock fans" in body
+    assert "Entry-based counted-rank discharge is removed" in body
+    assert "`full_rank_gradient` / `capped_rank_gradient`" in body
+    assert "`orthogonal_flat_spectrum` and `orthogonal saturated Newton-Schulz branch`" in body
     assert "Final-head validation is pending" in body and "Earlier fd259eb runs do not validate" in body
     assert "a separate Windows reference verification" in body
     assert "separate from the derivation classifications above" in body
@@ -333,62 +334,69 @@ def test_operator_accounting_keeps_joint_spectrum_readings_separate_from_failure
         assert stale not in body
 
 
+def test_published_operator_accounting_rejects_stale_body():
+    """The fetched publication must match the current report, including rank, spectrum, retraction and validation."""
+    from tools.grown_operator_accounting import account, check_pr_body, pr_body
+
+    report = account((("muon", derive_for(_branch(), MUON), MUON),))
+    validation = "Final revision: recorded-source-and-generated-output-SHA.\nRaw cloud summaries and exit codes."
+    published = pr_body(report, validation)
+    check_pr_body(report, published, validation)
+    for stale in ("130 certified\n" + published,
+                  published.replace("`full_rank_gradient` / `capped_rank_gradient`", "no rank premise"),
+                  published.replace("`orthogonal_flat_spectrum` and", ""),
+                  published.replace("Only supported raw spectral-ball", "All raw sphere and spectral-ball"),
+                  published.replace("| conditional | 2 |", "| conditional | 0 |"),
+                  published.replace(validation, "Validated fd259eb.")):
+        assert stale != published
+        with pytest.raises(ValueError, match="published PR body differs"):
+            check_pr_body(report, stale, validation)
+
+
 @pytest.mark.parametrize("wide", ("1/2", "1", "2"))
-@pytest.mark.parametrize("wrap, pinned", ((lambda q: q, False),
-                                       (lambda q: UnitRMS(q, 0.2, by="shape"), False),
-                                       (lambda q: Grafted(q, q), False),
-                                       (lambda q: Grafted(Elementwise(), q), True)))
-def test_a_resolved_dual_probes_rank_at_its_own_block_fans(wide, wrap, pinned):
-    """Resolved Dual stores its actual fans: the rank comparison must use them too, including through wrappers.
-    Its scaled exact polar carries sqrt(rank); a graft fixing the entries remains conditional on full rank."""
+@pytest.mark.parametrize("wrap", (lambda q: q, lambda q: UnitRMS(q, 0.2, by="shape"),
+                                  lambda q: Grafted(q, q), lambda q: Grafted(Elementwise(), q)))
+def test_a_resolved_dual_keeps_its_rank_premise_through_wrappers(wide, wrap):
+    """Resolution and wrappers cannot discharge rank from entry exponents."""
     optimizer = Chain(wrap(Dual(orthogonaliser="exact_polar")))
     d = derive_for(_branch(wide=wide), optimizer)
-    expected = (FULL_RANK_GRADIENT,) if pinned else ()
+    expected = (FULL_RANK_GRADIENT,)
     assert d.grown_operators == {"W_a": expected, "W_b": expected}
     for name in ("W_a", "W_b"):
         transform = optimizer.transform_for(d.graph.params[name], d.params[name].geometry)
-        assert transform.pins_flat_rank == pinned
-        assert (FULL_RANK_GRADIENT in d.param_stated[name]) == pinned
+        assert transform.pins_flat_rank
+        assert FULL_RANK_GRADIENT in d.param_stated[name]
     assert not [i for i in d.issues if "outgrows its tested gain" in i]
 
 
 @pytest.mark.parametrize("axis", ("fan_in", "fan_out"))
 @pytest.mark.parametrize("power", ("1/10", "1/6"))
 @pytest.mark.parametrize("actual_rms", (False, True))
-def test_a_probe_that_keeps_the_counted_rank_cannot_discharge_it(axis, power, actual_rms):
-    """Resolved fans below the growing probe's cap leave its counted rank unchanged. Compare the same graph on an
-    ordinary width axis: actual-RMS polar keeps full_rank_gradient; polar's carried rank still discharges it."""
+def test_rank_retention_is_independent_of_axis_names_and_entry_normalization(axis, power, actual_rms):
+    """Small resolved fans and entry normalization keep the same rank premise as ordinary width."""
     direction = Dual(orthogonaliser="exact_polar")
     optimizer = Chain(UnitRMS(direction, by="actual") if actual_rms else direction)
     ordinary = derive_for(_branch(), optimizer)
     aliased = derive_for(_branch(axis=axis, power=power), optimizer)
-    expected = (FULL_RANK_GRADIENT,) if actual_rms else ()
+    expected = (FULL_RANK_GRADIENT,)
     assert aliased.grown_operators == ordinary.grown_operators == {"W_a": expected, "W_b": expected}
     assert next(op.attrs["depth"] for op in aliased.graph.ops if op.kind == "stream") == Mono.of(depth=1)
     for name in ("W_a", "W_b"):
         transform = optimizer.transform_for(aliased.graph.params[name], aliased.params[name].geometry)
-        bi, bo = transform.rank_fans(Mono.of(fan_in=1), Mono.of(fan_out=1))
-        assert bi == bo == Mono.of(**{axis: power})
-        assert counted_rank(transform.ranked(RANK_PROBE).cap, bi, bo) == bi.min(bo)
-        assert counted_rank(transform.ranked("one").cap, bi, bo) == Mono()
-        assert transform.pins_flat_rank == actual_rms
-        assert (FULL_RANK_GRADIENT in aliased.param_stated[name]) == actual_rms
+        assert transform.pins_flat_rank
+        assert FULL_RANK_GRADIENT in aliased.param_stated[name]
         assert aliased.params[name].mu.get(axis) == Fraction(power) * ordinary.params[name].mu.get("width")
         assert aliased.params[name].mu.get("depth") == ordinary.params[name].mu.get("depth")
-    assert (FULL_RANK_GRADIENT in aliased.stated) == actual_rms
+    assert FULL_RANK_GRADIENT in aliased.stated
     assert not [i for i in aliased.issues if "outgrows its tested gain" in i]
 
 
-def test_a_nonlowering_probe_with_no_admissible_replacement_keeps_the_premise(monkeypatch):
-    """Accepting a cap is no evidence if it leaves the counted rank unchanged and a rank-one probe is refused."""
-    ranked = UnitRMS.ranked
+def test_rank_retention_does_not_probe_entry_rules(monkeypatch):
+    """A fresh entry rule establishes no history-wide operator certificate."""
+    def no_probe(self, cap):
+        raise AssertionError("rank retention must not probe entries")
 
-    def growing_caps_only(self, cap):
-        if cap == "one":
-            raise ValueError("fixed rank unsupported")
-        return ranked(self, cap)
-
-    monkeypatch.setattr(UnitRMS, "ranked", growing_caps_only)
+    monkeypatch.setattr(UnitRMS, "ranked", no_probe)
     fan = Mono.of(fan_in="1/10")
     transform = UnitRMS(Dual(kind="spectral", fan_in=fan, fan_out=fan,
                              orthogonaliser="exact_polar"), by="actual")
@@ -397,12 +405,11 @@ def test_a_nonlowering_probe_with_no_admissible_replacement_keeps_the_premise(mo
 
 
 @pytest.mark.parametrize("transform", (Kronecker(block=(N, N)), Rotated(block=(N, N))))
-def test_a_blocked_flat_step_probes_the_rank_of_its_preconditioned_block(transform):
-    """Changing the declared block rank changes the entry by sqrt(rank), so no extra counted-rank premise is needed.
-    Its spectrum premises remain assumptions even though the counted-rank probe is discharged."""
+def test_a_blocked_flat_step_keeps_its_rank_despite_sqrt_rank_entries(transform):
+    """Block entry exponents do not discharge rank; the primitive's existing rank premise is kept once."""
     g, fi, fo = Mono.of(gradient=1), Mono.of(fan_in=1), Mono.of(fan_out=1)
     assert transform.ranked("one").entry(g, fi, fo) + N * Fraction(1, 2) == transform.entry(g, fi, fo)
-    assert not transform.pins_flat_rank
+    assert transform.pins_flat_rank
     assert with_rank_premise(transform, transform.assumes, transform.assumes) == transform.assumes
 
 
@@ -412,15 +419,15 @@ def _widening(param, geometry) -> bool:
 
 def test_mixed_assignments_decide_each_use_from_its_descriptor():
     """An assignment by geometry: Adam on the widening matrices, rank-capped Muon on the others, and the reverse. Each
-    grown map's decision follows its own descriptor's structure: sign stated, flat certified at its rank cap under
-    Muon's spectrum premises."""
+    grown map's decision follows its descriptor's structure: sign stated, flat conditional on rank and spectrum."""
     capped = MUON.with_settings(rank=CAP)
     for widening_sign in (True, False):
         first, second = (ADAM, capped) if widening_sign else (capped, ADAM)
         mixed = Assignment([(_widening, first, None), (lambda _param, _geometry: True, second, None)], "mixed")
         d = derive_for(_contraction_branch(), mixed)
         sign, flat = ("W_a", "W_b") if widening_sign else ("W_b", "W_a")
-        assert d.grown_operators == {sign: (SIGN_UPDATE_OPERATOR,), flat: _spectrum(mixed, d, flat)}
+        assert d.grown_operators == {sign: (SIGN_UPDATE_OPERATOR,),
+                                     flat: (CAPPED_RANK_GRADIENT, *_spectrum(mixed, d, flat))}
         assert dict(d.assumptions.update_ranks)[flat] == CAP
 
 
@@ -506,13 +513,12 @@ def test_a_rank_one_pinned_step_breaks_its_stated_premise(name):
 
 @pytest.mark.parametrize("transform", (EXACT_POLAR, UnitRMS(EXACT_POLAR, 0.2, by="shape"),
                                        Grafted(EXACT_POLAR, EXACT_POLAR)))
-def test_a_flat_step_whose_entries_carry_the_rank_needs_no_rank_premise(transform):
-    """Polar's entries carry sqrt(r) (as do a shape-fixed RMS of them and polar grafted onto itself): at the engine's lr
-    its executed rank-one step stays within mu N^gain at r = min(fans), with no rank premise."""
-    assert not transform.pins_flat_rank and with_rank_premise(transform, (), ()) == ()
+def test_sqrt_rank_entries_alone_keep_the_counted_rank_premise(transform):
+    """Even a valid polar first-step bound does not reinstate the removed history-wide discharge."""
+    assert transform.pins_flat_rank and with_rank_premise(transform, (), ()) == (FULL_RANK_GRADIENT,)
     optimizer = Chain(transform, "flat")
     d = derive_for(_branch(), optimizer)
-    assert d.grown_operators["W_a"] == () and FULL_RANK_GRADIENT not in d.stated
+    assert d.grown_operators["W_a"] == (FULL_RANK_GRADIENT,) and FULL_RANK_GRADIENT in d.stated
     n = 64
     at = {"width": n, "depth": 1}
     step = _batch_one_step(optimizer, d, n, seed=n, lr=parameterize(d, optimizer)["W_a"].lr.value(at))
@@ -559,20 +565,20 @@ def test_a_supplied_rank_reading_is_evidence_only_as_this_graphs_own():
         assert derive(graph, ranked).grown_operators == {"W_a": expected, "W_b": expected}
 
 
-@pytest.mark.parametrize("power, certified", ((Fraction(1, 8), False), (Fraction(1, 4), True)))
-def test_a_flat_step_certifies_its_rank_only_if_its_entries_carry_sqrt_r(power, certified):
+@pytest.mark.parametrize("power", (Fraction(1, 8), Fraction(1, 4)))
+def test_a_fresh_kronecker_step_cannot_discharge_its_counted_rank(power):
     """Rank-capped Kronecker (r_c = sqrt(N)) with exponents e: its entries carry r^(2e). At a rank-one gradient s u v^T,
     executed at the engine's lr, ||dW||_R / (mu N^gain) reaches r_c^(1/2 - 2e): unbounded for e = 1/8 (the cap's
-    premise stays), 1 for e = 1/4 (certified at its rank, resting on its flat-spectrum premise only)."""
+    premise stays), 1 for e = 1/4. Both retain the counted-rank premise for later executed steps."""
     transform = Kronecker(e_left=float(power), e_right=float(power), rank=CAP)
     optimizer = Chain(transform, "kronecker")
     d = derive_for(_branch(), optimizer)
-    assert d.grown_operators["W_a"] == ((() if certified else (CAPPED_RANK_GRADIENT,)) + _spectrum(optimizer, d))
-    assert (CAPPED_RANK_GRADIENT in d.stated) != certified
+    assert d.grown_operators["W_a"] == (CAPPED_RANK_GRADIENT, *_spectrum(optimizer, d))
+    assert CAPPED_RANK_GRADIENT in d.stated
     g = Mono.of(gradient=1)
     carried = (transform.ranked(CAP).entry(g, N, N) - transform.ranked("one").entry(g, N, N)).get("width")
     excess = CAP.get("width") / 2 - carried
-    assert (excess == 0) == certified
+    assert excess == CAP.get("width") * (Fraction(1, 2) - 2 * power)
     for n in (64, 256, 1024):
         at, rule, r = {"width": n, "depth": 1}, parameterize(d, optimizer)["W_a"], d.params["W_a"]
         x = r.activation.value(at) * torch.ones(1, n, **DOUBLE)
@@ -581,7 +587,8 @@ def test_a_flat_step_certifies_its_rank_only_if_its_entries_carry_sqrt_r(power, 
         step = _executed_step(optimizer, d, "W_a", w, x, delta, rule.lr.value(at))
         bound = r.mu.value(at) * _tested_gain(d, "W_a", n)
         assert _rms_below(step, x[0]) >= n ** float(excess) * bound * (1 - n * n * EPS)
-        assert not certified or _rms_above(step) <= 2 * bound       # within its gain (a constant's room)
+        if excess == 0:
+            assert _rms_above(step) <= 2 * bound       # first-step control, within a constant's room
 
 
 def test_a_carried_rank_rests_on_the_transforms_own_spectrum_premises():
@@ -625,9 +632,70 @@ def test_a_carried_rank_rests_on_the_transforms_own_spectrum_premises():
         assert math.isclose(lr * _fro(g2) / eps, math.sqrt(n) * gain, rel_tol=n * n * EPS)
 
 
+def test_cached_quarter_power_roots_keep_the_capped_rank_premise():
+    """G1 = s sum_{j<=r} e_j e_j^T, G2 = g n e_1 e_1^T, r = sqrt(n), s = g n / sqrt(r).
+    Both have flat nonzero spectra and Frobenius norm g n. With eps = s^2, reused quarter roots give
+    Q2 = sqrt(r/2) e_1 e_1^T: attained entry RMS sqrt(r/2)/n, but operator excess sqrt(r/2).
+    The graph declares growing uses, without base counts establishing an attained rank."""
+    transform = Kronecker(e_left=0.25, e_right=0.25, rank=CAP, every=10)
+    optimizer = Chain(transform)
+    d = derive_for(_branch(uses=CAP), optimizer)
+    rule, result = parameterize(d, optimizer)["W_a"], d.params["W_a"]
+    for n in (64, 256):
+        at, rank = {"width": n, "depth": 1}, math.isqrt(n)
+        g, mu = result.grad.value(at), result.mu.value(at)
+        lr, eps = rule.lr.value(at), rule.eps.value(at)
+        b1, b2 = 1 - rule.one_minus_beta1.value(at), 1 - rule.one_minus_beta2.value(at)
+        s = g * n / math.sqrt(rank)
+        # Two n-wide products per root application, two rank-wide outer-product sums, plus scalar roots/divisions.
+        tol = (4 * n + 2 * rank + 32) * EPS
+        assert b1 == 0 and math.isclose(eps, s * s, rel_tol=8 * EPS)
+        assert math.isclose(lr, mu * n / math.sqrt(rank), rel_tol=8 * EPS)
+        p = torch.nn.Parameter(torch.zeros(n, n, **DOUBLE))
+        config = update_config(optimizer, d.graph.params["W_a"], result.geometry)
+        engine = EngineOptimizer([{**config, "params": [p], "lr": lr, "betas": (b1, b2), "eps": eps}])
+        basis = torch.eye(n, **DOUBLE)[:rank]
+        first = math.sqrt(s) * basis
+        second = math.sqrt(g * n / rank) * basis[:1].expand(rank, -1)
+        for t, inputs in enumerate((first, second), 1):
+            engine.zero_grad()
+            (torch_ops.linear(inputs, p, 1, 1) * inputs).sum().backward()
+            gradient = p.grad.detach()
+            diagonal = gradient.diagonal()
+            nonzero = diagonal[diagonal != 0]
+            assert torch.equal(gradient, torch.diag(diagonal))
+            assert nonzero.numel() == (rank if t == 1 else 1)
+            assert torch.equal(nonzero, nonzero[0].expand_as(nonzero))     # flat nonzero spectrum at both steps
+            assert math.isclose(_fro(gradient), g * n, rel_tol=tol)
+            before = p.detach().clone()
+            engine.step()
+            state = engine.state[p]
+            if t == 1:
+                roots = state["PL"].clone(), state["PR"].clone()
+            else:
+                assert torch.equal(state["PL"], roots[0]) and torch.equal(state["PR"], roots[1])
+        step = p.detach() - before
+        expected = -lr * math.sqrt(rank / 2) * torch.outer(basis[0], basis[0])
+        assert _fro(step - expected) <= tol * _fro(expected)
+        predicted_entry = transform.entry(result.grad, N, N).value(at)
+        assert math.isclose(_fro(step) / (lr * n), predicted_entry / math.sqrt(2), rel_tol=tol)
+        budget = mu * _tested_gain(d, "W_a", n)
+        assert math.isclose(budget, mu * n / math.sqrt(rank), rel_tol=tol)
+        excess = _rms_below(step, basis[0]) / budget
+        assert math.isclose(excess, math.sqrt(rank / 2), rel_tol=2 * tol)
+        assert excess > 1
+    # Before the fix this was (FLAT_GRADIENT_SPECTRUM,) despite the growing, attained two-step excess above.
+    assert transform.pins_flat_rank
+    assert with_rank_premise(transform, transform.assumes, transform.assumes) == (
+        FLAT_GRADIENT_SPECTRUM, CAPPED_RANK_GRADIENT)
+    assert d.grown_operators == dict.fromkeys(("W_a", "W_b"), (CAPPED_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM))
+    assert CAPPED_RANK_GRADIENT in d.stated
+    assert CAPPED_RANK_GRADIENT in d.param_stated["W_a"] and CAPPED_RANK_GRADIENT in rule.assumes
+
+
 def test_a_flat_step_refusing_every_lower_rank_keeps_its_premise():
     """An entrywise post-moment of a linear-branch orthogonaliser refuses a growing cap and the linear branch refuses a
-    fixed rank: no admissible probe tells whether its entries carry the rank, so the premise stays."""
+    fixed rank: rank retention requires no admissible entry probe."""
     transform = PostSecondMoment(Orthogonal(branch="linear"), block="entry")
     assert transform.pins_flat_rank
     optimizer = Chain(transform, "post_moment(linear)")
@@ -653,7 +721,7 @@ def test_a_manifold_steps_retraction_is_stated_outside_its_transform():
     lr (sqrt(n) - 1) / 2. Stated, not certified."""
     optimizer = Sphere(EXACT_MUON, step="raw")
     d = derive_for(_branch(), optimizer)
-    assert d.grown_operators["W_a"] == () and FULL_RANK_GRADIENT not in d.stated     # the polar entries carry the rank
+    assert d.grown_operators["W_a"] == (FULL_RANK_GRADIENT,) and FULL_RANK_GRADIENT in d.stated
     assert RETRACTED_UPDATE_OPERATOR in d.param_stated["W_a"] and RETRACTED_UPDATE_OPERATOR in d.stated
     assert DECAYED_UPDATE_OPERATOR not in d.stated                                    # the radius replaces decay
     n, lr = 256, 1e-6
@@ -668,7 +736,7 @@ def test_decoupled_decay_is_stated_outside_its_transform():
     """Muon with decoupled decay at a spectrally coherent W = sqrt(n) v v^T (||W||_op = ||W||_F = sqrt(n)): the polar
     part of the step has RMS operator lr, the decay part lr wd sqrt(n) along v. Stated, not certified."""
     d = derive_for(_branch(), EXACT_MUON)
-    assert d.grown_operators["W_a"] == () and DECAYED_UPDATE_OPERATOR in d.param_stated["W_a"]
+    assert d.grown_operators["W_a"] == (FULL_RANK_GRADIENT,) and DECAYED_UPDATE_OPERATOR in d.param_stated["W_a"]
     n, lr, wd = 64, 1e-3, 1.0
     gen = torch.Generator().manual_seed(n)
     v = torch.ones(n, **DOUBLE) / math.sqrt(n)

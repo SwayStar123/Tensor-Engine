@@ -99,7 +99,7 @@ from .parametric import ParametricBranch, ParametricFamily, ParametricPin, Param
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
-from .calculus import FULL_RANK_GRADIENT, ManifoldStep, flat_rank_premise, read_rank
+from .calculus import ManifoldStep, flat_rank_premise, read_rank
 from .provenance import (COHERENT_AVERAGE, averages, backward_regimes, broadcast_parameter_means, coherent_averages,
                          copy_common, correlated_operands, damp_propagation, derive_propagation,
                          extrapolate_propagation, init_coherence, stated_for, along_axis)
@@ -2721,32 +2721,25 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
 
 
 def _descriptor_flat_operators(d: Derivation, optimizer, geometry) -> None:
-    """The descriptor's evidence on its grown maps (`_grown_maps`), whose readings cover the transform's step only. A
-    flat transform whose entries carry its rank (neither it nor its constraint pins it: `pins_flat_rank`,
-    `Constraint.stated_for`) certifies that rank under its own premises on the gradient's rank or spectrum
-    (`Stated.gradient_rank`), which the use then reads in place of the counted rank's (dropped where nothing else
-    states them); a pinning one reads both. The executed step's other parts are stated: decoupled decay wherever the
-    engine derives one (`Assignment.weight_decay`: no fixed radius), sized by the init (lr wd = Theta(1)), not the
+    """The descriptor's evidence on its grown maps (`_grown_maps`), whose readings cover the transform's step only.
+    Flat readings retain the counted rank's premises and the transform's spectrum premises (`Stated.gradient_rank`);
+    entry exponents do not certify the executed history. The executed step's other parts are stated: decoupled decay
+    wherever the engine derives one (`Assignment.weight_decay`: no fixed radius), sized by the init (lr wd = Theta(1)), not the
     update, so no update ceiling bounds it; a constraint's retraction unless the Frobenius ceiling
     (claims.NORMALIZED_UPDATE_OPERATOR) certifies its raw spectral-ball projection. A Frobenius nearest point P on a
     set holding W gives ||P(x) - W||_F <= 2 ||x - W||_F. No descriptor certifies that invariant for spheres (zero stays
     zero) or Stiefel matrices (post-step coordinate scaling can leave unequal singular values). Their retractions
     stay stated, as does a normalised or tangent step (not the transform's own step)."""
     from .primitives.linear import read_fans
-    dropped = set()
     for op in d.graph.ops:
         if (reading := d.grown_operators.get(op.output.name)) is None:     # not a grown map, or refuted
             continue
         p = op.param
         transform, manifold = optimizer.transform_for(p, geometry[p.name]), optimizer.manifold_for(p, geometry[p.name])
         (fi, fo), how = read_fans(op), rules.param_structure(op, d.assumptions)
-        pinned = transform.pins_flat_rank or manifold is not None and FULL_RANK_GRADIENT in manifold.stated_for(
-            Structure.FLAT, None)
-        if how == transform.structure == Structure.FLAT:    # its reading: the counted rank's premises, unless carried
+        if how == transform.structure == Structure.FLAT:
             spectrum = tuple(s for s in transform.assumes if s.gradient_rank)     # what its entry rule rests on
-            read = spectrum if not pinned else tuple(dict.fromkeys(reading + spectrum))
-            dropped.update(set(reading) - set(read))
-            d.grown_operators[op.output.name] = read
+            d.grown_operators[op.output.name] = tuple(dict.fromkeys(reading + spectrum))
         rank = rules.update_rank(op, d.assumptions)
         ceiling = fi.le(mono_max(rules.update_gains(fi, fo, how, positions=fi, rank=rank)))
         bounded_retraction = (ceiling and manifold is not None and manifold.step == ManifoldStep.RAW
@@ -2754,8 +2747,6 @@ def _descriptor_flat_operators(d: Derivation, optimizer, geometry) -> None:
         parts = ((RETRACTED_UPDATE_OPERATOR,) if manifold is not None and not bounded_retraction else ()) + (
             (DECAYED_UPDATE_OPERATOR,) if manifold is None or not manifold.fixed_radius else ())
         d.param_stated[p.name] = tuple(dict.fromkeys(d.param_stated.get(p.name, ()) + parts))
-    kept = {s for reading in d.grown_operators.values() for s in reading or ()}
-    d.stated = tuple(s for s in d.stated if s not in dropped - kept)
 
 
 def _state_one_sided_gradients(d: Derivation, optimizer, geometry) -> None:
@@ -5488,8 +5479,8 @@ def _growing_updates(graph: Graph) -> list[Op]:
 def _grown_maps(graph: Graph, a: Assumptions, change: dict[Tensor, dict]) -> list[tuple[Op, tuple[Stated, ...] | None]]:
     """The trained matrix uses in a growing stream's branches whose grown part acts on a propagated stream change (the
     maps `GROWN_MAP_NEAR_IDENTITY` is about), each with its update operator's reading (`rules.grown_operator`). A flat
-    reading rests on its counted rank (`calculus.flat_rank_premise`) unless a descriptor's transform carries the rank
-    in its entries (`_descriptor_flat_operators`)."""
+    reading rests on its counted rank (`calculus.flat_rank_premise`) and the descriptor's spectrum premises
+    (`_descriptor_flat_operators`)."""
     from .primitives.linear import read_fans
     branches = [t for op in _growing_updates(graph) if change[op.output][Channel.PROP_GROWN] is not None
                 for t in op.inputs[1:]]

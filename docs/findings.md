@@ -18,11 +18,11 @@ Over growing heads the exponents read head averages, which converge; maxima over
 A residual block's grown map near identity needs one K/L bound on the full Jacobian change (init factors, update
 operators, the sandwiched gate change) over all depths; a 1/L update-gain budget does not give it (tanh counterexample),
 a first-layer budget 1/(L√h) is sufficient, not necessary. A tested gain bounds the operator always for aligned and
-flat updates (a flat step whose own norm pins its entries: given its counted rank, a premise); for sign ones iff
+flat updates (given their counted rank, a premise); for sign ones iff
 criterion (E) (t = O(P_*), t = O(fan_out)), for independent ones (in probability) iff fan_in = O(fan_out)
 ([log](findings_log.md#2026-11-10--the-grown-map-near-identity-is-not-given-by-tested-update-gains)).
-Rank probes must reduce the counted rank at the resolved block fans before discharging a rank premise
-([review finding](findings_log.md#2026-11-12--rank-probes-must-reduce-the-counted-rank)); flat steps retain their own spectrum premises.
+Entry-based rank discharge is removed: fresh entry exponents do not certify cached preconditioners on later gradients
+([review finding](findings_log.md#2026-11-12--cached-gram-roots-refute-entry-based-rank-discharge)); flat steps retain rank and spectrum premises.
 
 Measured slopes at small sizes sit off the engine's exponents by more than their seed-set band, gated at offsets recorded on held-out seed sets or as strict expected misses ([findings log](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)). SGD W_r's 0.47 against the engine's 1.0 is not finite-size: a worst-case bound W_r does not attain (embed does).
 

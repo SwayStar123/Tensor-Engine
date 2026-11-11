@@ -18,7 +18,7 @@ class ScaleTooComplex(DerivationError):
 
 
 class RankCapRefused(ValueError):
-    """A transform that keeps no growing rank cap refused one (`calculus.Transform.pins_flat_rank` probes rank one)."""
+    """A transform that keeps no growing rank cap refused one."""
 
 
 class FrontendError(RuntimeError):
