@@ -550,6 +550,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A norm keeps equal pair moments only from an iid input; an (F, F) operand hid its copy axis](findings_log.md#2026-11-11--a-norm-keeps-equal-pair-moments-only-from-an-iid-input-an-f-f-operand-hid-its-copy-axis)
 - [The five symmetry families need loss symmetries that do not exist; rotated operands discharge at init](findings_log.md#2026-11-10--the-five-symmetry-families-need-loss-symmetries-that-do-not-exist-rotated-operands-discharge-at-init)
 - [Two unsound discharges: a fixed member count under a biased selection, and slices without spread energy](findings_log.md#2026-11-10--two-unsound-discharges-a-fixed-member-count-under-a-biased-selection-and-slices-without-spread-energy)
 - [A dependence analysis discharges 0.56 assumptions per model, not the estimated 1.1–1.25](findings_log.md#2026-11-09--a-dependence-analysis-discharges-056-assumptions-per-model-not-the-estimated-11125)

@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-11 — A norm keeps equal pair moments only from an iid input; an (F, F) operand hid its copy axis
+
+Task 122, independent review and break-it. A rope certified on rows -> (H,3,4) -> l2 over 4 -> (H,2,6) -> l2 over 6
+was false: the second norm's group mixes a normalised 4-vector with half of another, so E y1^2 = ln2/4 != E y4^2 =
+(1-ln2)/2 and the rotated pair has E[z1 z4] = 3 ln2/8 - 1/4 (measured 0.0100 +- 0.0003). `alike` now has two levels: iid
+(parameter rows, kept by scalar maps and regroups) and exchangeable (a norm of an iid input); a norm of anything else
+drops it. Separately, an operand with the contracted dim on two axes was checked on its first axis only: every such
+axis must now be certified. Reach unchanged (13 models).
+
 ## 2026-11-10 — The five symmetry families need loss symmetries that do not exist; rotated operands discharge at init
 
 Task 122. Training keeps a parameter symmetry g exactly when the loss is invariant under g: then theta_t(g theta_0) =
