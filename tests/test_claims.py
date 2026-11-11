@@ -20,7 +20,7 @@ from tensor_engine import Mono, claims, rules
 from tensor_engine.assumptions import Stated
 from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, AREAS, CLAIMS, DEFAULT_LIBRARY, FORMAL, LINEAR_INIT_FORWARD,
                                   RMS_NORM_OUTPUT, ROPE_ROTATION, SUM_OF_MEAN_PLUS_NOISE)
-from tests.lean_runner import LAKE, failure, lake, lean_file, requires_lean
+from tests.lean_runner import failure, lake, lean_file, requires_lean
 from tests.patching import patch_claim
 from tools.lean_import_closure import reachable_project_modules
 
@@ -384,7 +384,7 @@ def _check_axioms(theorem: str, axioms: frozenset[str]) -> None:
 def full_build():
     """One `lake build` of the whole package, shared by the axiom scan and the sorry check (lake's start-up costs ~5 s
     a call); lake prints the messages of up-to-date modules too."""
-    return None if LAKE is None else lake("build")
+    return lake("build")
 
 
 @pytest.fixture(scope="session")
