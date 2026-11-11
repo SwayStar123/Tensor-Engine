@@ -149,7 +149,8 @@ class RegimeRead:
     is inactive on the current graph. ``desideratum`` makes a non-saturating read a nondegeneracy desideratum (its
     upper bound, if any, is a requirement of the rule's own). ``vanishing``: (a stated, its alternative or None) the
     derivation adds where this ratio read vanishes on a ray, in place of the stated where it vanishes on every ray and
-    ``replaces`` (`solve._vanishing_replaced`)."""
+    ``replaces`` (`solve._vanishing_replaced`); ``moved_by``: a tensor an init row reads, whose change that row sees,
+    so the alternative needs the read times its trained-over-init scale to vanish."""
     input_index: int | None
     what: str
     saturates: bool = True
@@ -161,6 +162,7 @@ class RegimeRead:
     desideratum: bool = False
     vanishing: tuple[Stated, Stated | None] | None = None
     replaces: bool = True
+    moved_by: Tensor | None = None
 
 
 def weights_logits(t: Tensor) -> Tensor | None:

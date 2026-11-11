@@ -71,7 +71,7 @@ from .crossover import Crossover, Rise
 from .primitives.base import unknown_value
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
-                         split_groups, violates as _violates)
+                         split_groups, violates as _violates, _vanishing_ray)
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, input_names, sym
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
@@ -341,7 +341,8 @@ class Derivation(DesiderataReport):
     param_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
     # What `_vanishing_replaced` dropped from ``stated`` on a fixed step, by the trained parameters upstream of the
     # read: `parameterize` states it again where a schedule moves such a parameter's step along batch or duration (its
-    # lr, eps, decay or betas set the read's trained scale) or gradient-coupled L2 steps every row (p34 Lemma 5).
+    # lr, eps, decay or betas set the read's trained scale); `derive_for` states it at once for a parameter under
+    # gradient-coupled L2, which steps every row (p34 Lemma 5).
     fixed_step_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
     # input-capture certificates of the parameters whose transform states the capture lr contract (`capture`)
     capture: dict = field(default_factory=dict)
@@ -2549,7 +2550,14 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     used = tuple(s for assumptions in by_param.values() for s in assumptions if s.name not in HELD_KINDS)
     from .provenance import coherent_readouts     # cycle: provenance imports solve
     readouts = readout_coherence(coherent_readouts(d, optimizer))
+    # gradient-coupled L2 steps every row (p34 Lemma 5): what a fixed step dropped (`_vanishing_replaced`) stays stated
+    for name, r in d.params.items():
+        if r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry):
+            by_param[name] = tuple(dict.fromkeys(by_param[name] + d.fixed_step_stated.get(name, ())))
+            used += d.fixed_step_stated.get(name, ())
     d.stated = tuple(dict.fromkeys(d.stated + used + capture_stated + readouts))
+    d.fixed_step_stated = {name: left for name, ss in d.fixed_step_stated.items()
+                           if (left := tuple(s for s in ss if s not in d.stated))}
     d.param_stated = by_param
     d.rises = _rises(graph, d, optimizer, geometry)
     return d
@@ -4844,8 +4852,9 @@ def _ratio_read(op: Op, read, attained: bool) -> Read:
 
 
 def _vanishing_replaced(d: Derivation) -> tuple[tuple, dict]:
-    """``d.stated`` with each ratio read's `RegimeRead.vanishing` alternative beside the stated where that read vanishes
-    on a ray, in its place where it vanishes on every ray of the graph's axes and ``replaces`` (the stated stays while
+    """``d.stated`` with each ratio read's `RegimeRead.vanishing` alternative beside the stated where that read (times
+    `RegimeRead.moved_by`'s trained over init scale) vanishes on a ray, in its place where it vanishes on every ray of
+    the graph's axes and ``replaces`` (the stated stays while
     another op's read keeps it); and what it dropped, by the trained parameters upstream of the read
     (`Derivation.fixed_step_stated`): the graph's axes leave out batch and duration, along which a schedule moves the
     step."""
@@ -4856,9 +4865,11 @@ def _vanishing_replaced(d: Derivation) -> tuple[tuple, dict]:
             if read.vanishing is None:
                 continue
             kept, alternative = read.vanishing
-            r = _ratio_read(op, read, False)
-            every = read.replaces and vanishes_on_every_ray(r.scale(d), d.graph.scaling_axes)
-            found = () if alternative is None or r.vanishing_ray(d) is None else (alternative,) if every else (
+            scale = _ratio_read(op, read, False).scale(d)
+            if read.moved_by is not None:
+                scale = scale + d.trained(read.moved_by.name) - d.forward[read.moved_by.name]
+            every = read.replaces and vanishes_on_every_ray(scale, d.graph.scaling_axes)
+            found = () if alternative is None or _vanishing_ray(scale) is None else (alternative,) if every else (
                 kept, alternative)
             by_stated.setdefault(kept, {}).update(dict.fromkeys(found or (kept,)))
             if found != (alternative,):

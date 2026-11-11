@@ -828,7 +828,8 @@ TWO_SCALE_SELECTION = Stated(
     "two-scale selection",
     "where the ranking's init vanishes against its trained scale, a member never selected keeps its init row (checked "
     "from the graph: its own row read against a shared input, entrywise maps to the route, no other reader or use) "
-    "and coarse score 0, so the selection is the lexicographic top-k of (coarse score, fresh readout), p34 Theorem 8 "
+    "and coarse score 0 where that row's reading of the input's change vanishes too (from the derivation: the margin "
+    "times the input's trained-over-init scale; another reader may move the input), so the selection is the lexicographic top-k of (coarse score, fresh readout), p34 Theorem 8 "
     "at fixed lr. With a selection bias only while it is equal across the members. Assumed: frozen-program "
     "convergence (worked out for router SGD only), the router input's trained RMS positive, a strict coarse cutoff "
     "where a trained row ties, and no optimizer-level cross-row operation beyond a rescaling common to the unselected "

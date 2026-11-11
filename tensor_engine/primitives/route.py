@@ -268,14 +268,17 @@ class Route(Primitive):
         """The selection margin at the ranking tensor (where a selection bias is equal across the members, as at init,
         the order is formed there too), init against trained scale. Where it vanishes on a ray and the graph keeps the
         unselected rows at their init (``rows_excluded``) a never-selected member's coarse score is surely 0 and the
-        selection is two-scale (p34 Theorem 8), its width limit discontinuous at lr -> 0 (Propositions 17-18); a
-        selection bias decides coarse ties once unequal, so there boundary avoidance stays beside it."""
+        selection is two-scale (p34 Theorem 8), its width limit discontinuous at lr -> 0 (Propositions 17-18), where
+        also the init row's reading of the shared input's change vanishes (``moved_by``: another reader may move that
+        input); a selection bias decides coarse ties once unequal, so there boundary avoidance stays beside it."""
         if not rules.reselects(op):
             return ()
         t = rules.ranking_tensor(rules.ranked(op))
+        excluded = op.attrs["rows_excluded"]
         return (RegimeRead(None, "selection margin", False, ratio_of=t, diagnostic=True,
-                           vanishing=(BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION if op.attrs["rows_excluded"] else None),
-                           replaces=not op.attrs["selection_bias"]),)
+                           vanishing=(BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION if excluded else None),
+                           replaces=not op.attrs["selection_bias"],
+                           moved_by=t.producer.inputs[0] if excluded else None),)
 
     def stated(self, op, assumptions=None):
         # the weights' change splits on member-private values at the init reading (`WEIGHTS`)
