@@ -6,7 +6,7 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-11)
 
-Every pair of a transformer block's crossover reaches composes (measured non-additive), so path composition leaves gate 1a.1's multi-reach null family as wide as before ([log](findings_log.md#2026-11-11--a-transformer-blocks-crossover-reaches-all-compose-path-composition-leaves-the-1a1-family-unchanged)).
+Every pair of a transformer block's crossover reaches composes (measured non-additive), so path composition leaves gate 1a.1's multi-reach null family as wide as before; DeepSeek's streams (14 and 28 reaches) are past `coord.MAX_FACTORS` and undetermined ([log](findings_log.md#2026-11-11--a-transformer-blocks-crossover-reaches-all-compose-path-composition-leaves-the-1a1-family-unchanged)).
 
 No lr exponent along a growing key count holds for every token Gram and loss (`KEY_COUNT_SCORE_RATE`); Gaussian scores
 spread with a largest weight keys^(-1+o(1)); converged scores need not spread: at the critical rate trained attention concentrates after three updates ([P49](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t), [log](findings_log.md#2026-11-10--no-lr-exponent-along-the-keys-holds-for-every-token-gram-and-loss-gaussian-scores-spread-without-c--keys), [noncancellation](findings_log.md#2026-11-10--spread-attentions-derivative-needs-an-exact-noncancellation-condition-uniformly-over-realizable-grams-one-step-convergence-over-keys--widthgamma-holds-iff-gamma--12-beta)).

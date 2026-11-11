@@ -23,8 +23,10 @@ changes may couple even with separate losses: traced toy models measured it thro
 (11 %), a global gradient clip (0.1 %) and a loss on a second returned tensor (3 %); at one step, changes meeting only
 at affine ops measured additive (1e-15). A family keeping only path-composed products therefore removes nothing at
 the gate's ten steps: `PATH_MIX`'s full product stays (Llama `blocks.stream`: 45 distinct atoms, section
-−3.07..+0.032; the 5-reach certification 131-155 s, undetermined). Open: the across-sublayer second difference falls
-with width (about n^-0.4), a width-dependent Gram outside `PATH_MIX`'s model.
+−3.07..+0.032; the 5-reach certification 131-155 s, undetermined). DeepSeek (μP and Engine, measured on #170's
+head): its gated streams read 14 (`enc.stream`) and 28 (`dec.stream`) tied reaches, past `coord.MAX_FACTORS` = 9, and
+are refused as undetermined; its other mixed rows read 2–8 reaches (up to 378 atoms) and are unchanged. Open: the
+across-sublayer second difference falls with width (about n^-0.4), a width-dependent Gram outside `PATH_MIX`'s model.
 
 ## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
 

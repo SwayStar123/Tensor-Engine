@@ -19,9 +19,13 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   - Power gap on multi-reach rows: PATH_MIX's products widen the null wedge (slope section −3.00 to +0.031 at five
     reaches of llama's stream change, vs (−0.0017, 0) at one), so a decay there sets no decay power
     (`test_a_mix_of_five_reaches_sets_no_decay_power`), and a 136.7 s `polar_support` run certified no departure at
-    numerical D² 6476 vs threshold 11.39. Path composition (task 126) does not close it: on both release models every
-    pair of a block's reaches composes (the stream feeds each block's writes on; measured non-additive in torch), so
-    the family is unchanged. The levers left are task 125's design and P37's Gram restriction.
+    numerical D² 6476 vs threshold 11.39. Path composition (task 126) does not close it: every pair of Llama's block
+    reaches measures non-additive (`tests/test_stream_reaches_compose.py`) and past one step any pair may couple, so
+    no family pruning applies at the gate. The levers left are task 125's design and P37's Gram restriction.
+  - DeepSeek's gated streams are refused on #170's head: `enc.stream` reads 14 tied reaches, `dec.stream` 28 (μP and
+    Engine; 16 / 30 at its mixers), past `coord.MAX_FACTORS` = 9, so `mix_atoms` leaves them undetermined and the
+    gate fails them (task 126 measurement, 2026-11-11). Pruning cannot lower these counts (every pair composes past one
+    step); a certificate for wide atoms, or task 125's design, can.
     Certificate exhaustion (2026-11-11; edges of K, 10 seeds, correlated noise):
     tie and two reaches 0 of 1000 per edge; the cycle 3, 1 (Llama) and 2, 0 (DeepSeek) of 100 at 0.05, none at the
     registered level. Four tied reaches of integer exponents leave a row at exact T± 108 (threshold 5.1) undetermined
