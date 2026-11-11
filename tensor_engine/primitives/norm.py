@@ -102,7 +102,8 @@ class Norm(Primitive):
         # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
         param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES,
                                               x=L2_SHIFT, mean=ONE_, noise=ONE_)))
-    claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE",)     # LayerNorm's centring (predict, first_step)
+    # LayerNorm's centring (predict, first_step); the slice flip a normalisation passes (flip_local)
+    claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE", "NORM_ODD_IN_SLICE")
 
     builders = ("norm",)
 

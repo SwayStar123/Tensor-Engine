@@ -110,7 +110,7 @@ class Rope(Primitive):
     # ----- theory: a fixed rotation per position, linear and norm-preserving ---------------------------------------
     rule_set = rulelang.RuleSet(
         "rope", forward=claim("ROPE_ROTATION", x=X), delta=present("ROPE_ROTATION", x=DX), backward=(G,))
-    claims = rule_set.claims()
+    claims = rule_set.claims() + ("ROPE_PAIR_ZERO_CROSS_MOMENT",)     # the pairs it keeps uncorrelated (entry_maps)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         from .. import rules
