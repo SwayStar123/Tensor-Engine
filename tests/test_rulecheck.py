@@ -58,6 +58,8 @@ NOT_EXPONENT_READS = {
     "ATTENTION_VALUE_WEIGHT_GRADIENT": "coefficient certificates, `Primitive.averaging`",
     "ATTENTION_AVERAGE_ENERGY": "coefficient certificates, `Primitive.averaging`",
     "SINKHORN_COLUMN_SENSITIVITY": "the sinkhorn copy rule's stated assumptions (`sinkhorn._copy_defect`)",
+    "NORM_ODD_IN_SLICE": "the init sign-flip facts a normalisation passes (`Norm.flip_local`, `measurable`)",
+    "ROPE_PAIR_ZERO_CROSS_MOMENT": "the init sign-flip facts a rotation keeps (`Rope.entry_maps`, `measurable`)",
 }
 # The registered activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md P0.8.1),
 # not a silent one; a new primitive must be added to the model, a new activation to the model or this list
