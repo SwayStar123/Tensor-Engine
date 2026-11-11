@@ -2265,7 +2265,7 @@ def test_a_refused_router_counts_failed_and_unchecked_in_the_reach_tool():
     counted = reach.counts(reach.assess(d, rules_list, "grid:routed", {}))
     without = reach.counts(reach.assess(replace(d, decided=tuple(o for o in d.decided if o is not failed)),
                                         rules_list, "grid:routed", {}))
-    assert counted[Decision.FAILED.value] >= 1 and counted["unchecked"] == without["unchecked"] + 1
+    assert counted["failed records"] >= 1 and counted["unchecked"] == without["unchecked"] + 1
 
 
 def test_a_fixed_k_flat_router_update_exceeds_its_reading_as_experts_grow():
