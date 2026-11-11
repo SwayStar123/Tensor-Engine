@@ -11,7 +11,6 @@ Effort: S < 1 day, M days, L a week+.
 ## 2. Silent overreach
 - **O-1b** Adam on a raw sphere drops MOVING_BETA_STEP_BOUND (`sde.py:511`). xfail calculus. S.
 - **O-3** slow Orthogonal's lag lift uses momentum 0.95, not beta1 (`calculus.py:1781`). xfail calculus. S.
-- **S-2** sampled multi-axis rules never state it (`solve.py:3496`). xfail solver. S.
 
 ## 3. Missed coverage
 - **Q-2** growing means with upstream parameters refused (`position_reduce.py:84`). xfail primitives_b. M.
@@ -19,7 +18,11 @@ Effort: S < 1 day, M days, L a week+.
 - **O-1c** hybrid Adam on a raw sphere refused (`sde.py:493`). xfail calculus. S.
 - **L-9** rule-check links miss the leaky_relu family (`OpInfo` carries no slope) and exp on a sub-Gaussian input.
   Open list `L9_OPEN` in lean tests. M.
-- **S-1** stream fixed point iterated under a 200 cap (`solve.py:3795`). M.
+- **S-1** fixed points iterated under caps where no exact solve covers them. `MAX_STREAM_ITERATIONS` caps the
+  rounds and sweeps of `solve._sweep` (the forward / stream sweep: copy-deviation rounds, each round's
+  `_sweep_changes`), stream noise (`_propagate_noise`) and gradients (`_backward`); `INTERIOR_SWEEPS` caps the
+  interior and growing-piece refusals in `_sweep_changes` once `_least_fixed_point` refuses; `PROBE_SWEEPS` the
+  crossover probes. Reported unsettled, never returned as rules. M.
 - **Q-5** hand MoE and copy-deficit caps (`route.py:631`, `hyper_residual.py:409`; tasks 86, 37). M.
 - **Q-10** Sinkhorn eps outside BOUNDED_LOGITS builds (`sinkhorn.py:101`; task 87). S.
 - **P-5** softmax average restated as four claim families (`base.py:411`). M-L.
@@ -46,11 +49,8 @@ Effort: S < 1 day, M days, L a week+.
 - **O-5** `StepForm` hand-lists three optimizers (`calculus.py:226`). M.
 - **O-6** manifold / ball kinds dispatched by string (`torch_optim.py:41`). M.
 - **O-7** dead or duplicate (`update_norms.py:483`, `torch_precond.py:11`). S.
-- **S-3** verdicts as strings parsed back (`solve.py:2497`). S.
 - **S-6** gauge encoded twice (`torch_model.py:102`). S.
 - **A2-4** contradicting `activation_alignment` override unreported. S.
-- **A2-5** desiderata stated when applicable, not binding (`solve.py:2728`). S-M.
-- **A2-7** row provenance rebuilt by `mock.patch` (`nondegeneracy.py`). M.
 - **F-10** growing table accepted added, refused multiplied. xfail frontend. S.
 - **F-13** layout capability is one frontend table (`LAYOUT_OPS`), not declared per op: the lowering is an if-chain
   on fx targets with no per-op object to carry it (encoding constants and the `ROPE_BASE` fallbacks done, task 100). M.
@@ -72,6 +72,10 @@ Effort: S < 1 day, M days, L a week+.
 - **Routed lookup** refuses (task 108 g2): its row gradient needs the routing's dependence on the looked-up id (id share times k / N when independent; all or none of the id's positions when the router reads the id's embedding), which structure does not give.
 
 ## Closed
+- Group 5 (task 108): S-3 (`assumptions.Verdict` built where a multi-axis check is decided, read by kind),
+  S-2 (`coupled rules sampled` on each rule reading a sampled rule, and its export), A2-5 (a desideratum stated, on an axis
+  or ray whose enforced solution was returned, on the rules dropping it alone moves; `Derivation.enforced` by desideratum), A2-7
+  (rows and rule calls logged by the LP context, `solve.row_log` / `solve_log`; no `mock.patch` or row regex).
 - P-3a / P-3b (task 108 g2): the score statement and the per-head bias invariance read the contractions behind the scores
   by `base.pairwise_contractions` (through any pair-keeping op); with several, the statement is stated if any meets the head-axis condition.
 - P-4 (task 108 g2): `base.weight_gradient` reads the member share k / N (`support_over`), so every parameterised

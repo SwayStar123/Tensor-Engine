@@ -502,6 +502,7 @@ def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, beta
     if not data.entrywise:
         return (Stated("fixed-memory offset condition", base + " control of joint third cumulants is required."),
                 CertificateStatus.UNCHECKED)
+    certificate = CertificateStatus.UNCHECKED
     if betas is None:
         status = "unchecked because the executed filter is not known"
     elif scale.rho3 is None or scale.eps_bias is None:
@@ -523,9 +524,9 @@ def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, beta
                 / (float(exposure.constant) * batch_scale.value(dict(zip(required, point))))
                 for point in itertools.product(*(ranges[axis] for axis in required))
             )
-            status = f"{'passes' if lhs <= scale.eps_bias else 'fails'} over the stated ranges ({lhs:.6g} <= {scale.eps_bias:g})"
-    certificate = (CertificateStatus.PASSED if status.startswith("passes") else
-                   CertificateStatus.FAILED if status.startswith("fails") else CertificateStatus.UNCHECKED)
+            certificate = CertificateStatus.PASSED if lhs <= scale.eps_bias else CertificateStatus.FAILED
+            status = (f"{'passes' if certificate is CertificateStatus.PASSED else 'fails'} over the stated ranges "
+                      f"({lhs:.6g} <= {scale.eps_bias:g})")
     return (Stated("fixed-memory offset condition",
                    base + " sufficient scalar condition 2*rho3*tau_w*sqrt(D)/B <= eps_bias " + status + "."),
             certificate)
