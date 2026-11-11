@@ -66,6 +66,15 @@ def AttendOverlapClaims (A : Finset String) (r : String → ℝ) (qw qv ql qz : 
       + n N ^ 2 * qw.1 N * (qv.1 N * ql.1 N * N ^ (2 * val A r e)) + n N * qw.1 N * qv.1 N)) ∧
     ∀ c (N : ℝ), 1 ≤ N → chq qz c N ≤ K * (G N * (chq qw c N * qv.1 N + qw.1 N * chq qv c N + chq qw c N * chq qv c N))
 
+/-- A smaller effective count weakens only the common-part premise, keeping every actual quantity unchanged. -/
+theorem AttendOverlapClaims.weaken_eff {qw qv ql qz : ChangeQ} {keys eff eff' e ag : Exp}
+    (h : AttendOverlapClaims A r qw qv ql qz keys eff e ag) (hle : val A r eff' ≤ val A r eff) :
+    AttendOverlapClaims A r qw qv ql qz keys eff' e ag := by
+  obtain ⟨n, qm, G, Km, K, hn, hG, hnn, hz, hcommon, hF, hid⟩ := h
+  refine ⟨n, qm, G, Km, K, hn, hG, hnn, hz, fun N hN => ?_, hF, hid⟩
+  exact (mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le hN hle) (hnn.2.1 N hN)).trans
+    (hcommon N hN)
+
 /-- A reshape: claims.RESHAPE_FORWARD (the same entries). -/
 def ReshapeClaims (A : Finset String) (r : String → ℝ) (qx qy : ChangeQ) : Prop :=
   ∃ K : ℝ, Nonneg qx.1 ∧ (∀ c, Nonneg (chq qx c)) ∧ (Nonneg qy.2.1 ∧ Nonneg qy.2.2.1 ∧ Nonneg qy.2.2.2.1 ∧ Nonneg qy.2.2.2.2) ∧

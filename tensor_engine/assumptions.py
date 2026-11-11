@@ -949,8 +949,19 @@ SCORE_REMAINDER = Stated(
     "linearised moment (upper bound). Regime: scores within M <= M_0 on the attended keys for every draw, with "
     "M^4 P^1/2 <= K (m + lambda P). Proved there: `AttentionScale.attention_exact_moment_dominated`, and for one fixed "
     "input the rule model's forward overlap hypothesis (`Rules.fwdHyp_attend_overlap_of_claim`). Cited otherwise "
-    "(lookup ids at Theta(1) scores, Gaussian W_q, W_k): p36 (2) / (50)",
+    "for Gaussian maps only under `Gaussian score moment regime`; the bounded-score theorem does not prove that case",
     consequence=("attention_score_scale_moment",))
+
+GAUSSIAN_SCORE_MOMENT_REGIME = Stated(
+    "Gaussian score moment regime",
+    "The overlap read assumes fresh independent iid Gaussian W_q, W_k, W_v, independent of the exactly normed "
+    "shared input, and score variance lambda <= s_0 with s_0 fixed along the ray. The cited Gaussian upper "
+    "comparison E[o_j^2] <= C sigma_v^2 (m + lambda P) additionally requires head_dim > 32 s_0 eventually "
+    "(p36 (50), results/pro_checks/p36_check.md section 3). This is a stated assumption, not checked from "
+    "exponents or base constants. Growing head_dim or vanishing lambda can satisfy it eventually; fixed small "
+    "head_dim at nonvanishing lambda need not. Without it the overlap read is conditional and can be false: "
+    "rare concentrated rows can dominate the mean square. The bounded-score Lean theorem supplies no Gaussian "
+    "tail bound. No exact-output Gaussian comparison outside this regime is claimed.")
 
 HEAD_AVERAGED_SCORES = Stated(
     "head-averaged scores",
@@ -1278,6 +1289,7 @@ class Assumptions:
     across_overlaps: per coherent average reading its score-value covariance (`RuleSet.reads_logits`), the exponent of
         P^1/2 of its input's Gram (P36, `provenance.GRAM_ACROSS_POSITIONS`). None (default): derived
         (`provenance.across_overlaps`); a tuple overrides it (an average not read coherent refuses).
+        Exact-output reads retain the stated remainder and Gaussian head-bound hypotheses; the Gram is not their proof.
     held_selection: the change rules read every top-k selection held over the step, as conformance's measured passes
         execute them (`validate.HeldSelection`): no re-selection, so no flip term (claims.ROUTE_FLIP). Default: a step
         re-selects.

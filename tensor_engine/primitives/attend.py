@@ -7,7 +7,8 @@ from functools import lru_cache
 import numpy as np
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS,
+from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, GAUSSIAN_SCORE_MOMENT_REGIME,
+                           PRODUCT_CHANGE_MOMENTS,
                            SCORE_REMAINDER, SPREAD_ATTENTION, TRAINED_GAIN_READING, HEAD_AVERAGED_SCORES,
                            VALUES_GRADIENT_INDEPENDENCE)
 from ..capture import averaged
@@ -63,7 +64,7 @@ class Attend(Primitive):
         # the overlap read's claim regime (claims.ATTENTION_SCORE_SCALE_MOMENT)
         overlap = assumptions is not None and op.output.name in dict(assumptions.across_overlaps or ())
         return (self.assumes + ((HEAD_AVERAGED_SCORES,) if heads else ()) + values
-                + ((SCORE_REMAINDER,) if overlap else ()))
+                + ((SCORE_REMAINDER, GAUSSIAN_SCORE_MOMENT_REGIME) if overlap else ()))
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)

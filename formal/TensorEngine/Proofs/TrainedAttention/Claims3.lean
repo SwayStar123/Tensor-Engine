@@ -160,12 +160,13 @@ theorem q7_nonnegQ (M0 M1 : ℝ) (qs : ChangeQ) (hs : NonnegQ qs) : NonnegQ (q7 
      positivity)
 
 /-- **The attention output's claims** (T = Θ(N^seq) keys, aligned gain T², `AttendOverlapClaims` at overlap exponent
-    e with the scores qs as logits), with the base point's claim E[1_E ms(attn)] ≤ K_Z (q_v / T + q_v q_s N^(2e)) for
-    its forward quantity zf (`zBound`). -/
+    e with the scores qs as logits). The model's common-part count is 1 (fixed-vocabulary collision floor).
+    The stronger base-point bound E[1_E ms(attn)] ≤ K_Z (q_v / T + q_v q_s N^(2e)) remains an explicit `zBound`
+    hypothesis of this trained theorem; it is not derived from that collision floor. -/
 theorem attend_claims (S : Scales A r p V H D T ed hk) (β KZ M0 : ℝ) (hKZ : 0 ≤ KZ) (M1 : ℝ)
     (qs qv : ChangeQ) (hs : NonnegQ qs) (hv : NonnegQ qv) (e : Exp) (zf : ℝ → ℝ)
     (hZ : ∀ N : ℝ, 1 ≤ N → zf N ≤ KZ * (qv.1 N / T N + qv.1 N * qs.1 N * N ^ (2 * val A r e))) :
-    AttendOverlapClaims A r (q7 M0 M1 T qs) qv qs (q8 β T qv (q7 M0 M1 T qs) zf) (Attn.seq 1) (Attn.seq 1) e
+    AttendOverlapClaims A r (q7 M0 M1 T qs) qv qs (q8 β T qv (q7 M0 M1 T qs) zf) (Attn.seq 1) one e
       (Attn.seq 1) := by
   obtain ⟨c2, hc2, hT⟩ := size_le S.sT
   obtain ⟨c1, hc1, hTl⟩ := size_ge S.sT

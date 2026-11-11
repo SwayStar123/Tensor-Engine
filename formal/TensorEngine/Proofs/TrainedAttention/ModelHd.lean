@@ -42,7 +42,7 @@ theorem attnHd_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
       (Attn.width 1) (Attn.width (1/2)) [Attn.width 1])
     (hscores : ContractClaims A r (q 3) (q 4) (q 6) (Attn.width 1) (Attn.width (-1)) (Attn.width 1))
     (hprobs : SoftmaxClaims A r (q 6) (q 7) (Attn.seq 1))
-    (hattn : AttendOverlapClaims A r (q 7) (q 5) (q 6) (q 8) (Attn.seq 1) (Attn.seq 1) one (Attn.seq 1))
+    (hattn : AttendOverlapClaims A r (q 7) (q 5) (q 6) (q 8) (Attn.seq 1) one one (Attn.seq 1))
     (hmerge : ReshapeClaims A r (q 8) (q 9))
     (hW_o : LinearInitClaims A r (q 9) (q 10) (Attn.width (-1/2)) (Attn.width (-1)) (Attn.width (-1)) one
       (Attn.width 1) (Attn.width (1/2)) [Attn.width 1])
@@ -152,7 +152,7 @@ theorem attnHd_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     | 7, _ =>
       exact nodeHyp_attendOverlap hr (gs := [Attn.seq 1]) (op := (AttnHd.ops[7]'(by decide)).op)
         (ctx := (AttnHd.ops[7]'(by decide)).ctx)
-        (p := none) rfl rfl (by decide) (eq_pure_of_run (pureLike_effectiveCount _ _ _) (by decide +kernel)) rfl
+        (p := none) rfl rfl (by decide) (eq_pure_of_run (pureLike_acrossEffectiveCount _ _ _) (by decide +kernel)) rfl
         (eq_pure_of_run (pureLike_alignedGain _ _) (by decide +kernel))
         (eq_pure_of_run (pureLike_valueChangeGains _ _) (by decide +kernel)) hattn
     | 8, _ =>

@@ -95,6 +95,7 @@ def ops : List GOp :=
              outputSize := width 1, outputName := "probs" },
      inputs := [6], p := none, ctx := { assumptions, exact := some Exp.one } },
    { op := { kind := "attend", fn := "-", normKind := "-", keys := some (seq 1), queries := some (seq 1),
+             meanCollision := some Exp.one,
              inputSizes := [width 1, width 1], outputSize := width 1, outputName := "attn" },
      inputs := [7, 5, 6], p := none, ctx := { assumptions, exact := some (seq (-1)) } },
    { op := { kind := "reshape", fn := "-", normKind := "-", inputSizes := [width 1], outputSize := width 1,

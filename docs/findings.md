@@ -84,14 +84,16 @@ For the delta rule this is closed: keys and values reading one graph input meet 
 (w^T (C∘C) w ≥ (Σw)²/rank), read coherent, an issue where only growing inputs carry the meeting; a self-query's own score
 is aligned in the backward too ([findings_log](findings_log.md#2026-11-07--a-delta-rules-keys-and-values-of-one-input-meet-across-positions-a-self-querys-own-score-is-aligned)).
 Softmax pooling's values and Θ(1) logits of one input are read coherent. Attention over one normed input of fresh
-Gaussian maps reads its score-value covariance (P36): E o²/E v² ≍ m + λP; a lookup gives o ~ max(T^-β/2, sqrt(π),
+Gaussian maps reads its score-value covariance (P36), conditional on lambda <= s_0 and head_dim > 32 s_0 eventually
+(`Gaussian score moment regime`, stated, not checked from exponents): E o²/E v² ≍ m + λP; a lookup gives o ~ max(T^-β/2, sqrt(π),
 sd(z)·P^½) v, exponents only; β is a stated data law, P^½ derived over a fixed dense input or a normed lookup
 (max(vocab^-½, d^-½): Θ(1) over a fixed vocabulary), the 2026-11-08 issues vanish there
 and stay where P is not derived. P is over the coordinates the maps contract, q, k, v at corresponding positions,
 certified only where every op from the input declares an exact carry (`Primitive.overlap_carry`): only toy graphs
 (`attention_block`, test builders) certify; every zoo transformer, frontier replica and corpus model refuses.
 Asymptotic along a ray: below the crossover along seq measurement falls under the read; joint-ray paired differences
-to the control are uncalibrated (finite-window null not derived)
+to the control are uncalibrated (finite-window null and operating-point rejection rates not derived); these
+measurements refuse both agreement and separation gates
 ([findings_log](findings_log.md#2026-11-10--attention-reads-its-score-value-covariance-m--lambda-p-exponents-only),
 [review](findings_log.md#2026-11-11--the-p36-overlap-per-contracted-gram-at-corresponding-positions-one-joint-read-unresolved),
 [vocab](findings_log.md#2026-11-11--a-lookups-overlap-is-maxvocab-12-d-12-a-fixed-vocabulary-keeps-the-values-scale)).
@@ -558,6 +560,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Gaussian attention moments need a head bound; finite-window gates remain uncalibrated](findings_log.md#2026-11-12--gaussian-attention-moments-need-a-head-bound-finite-window-gates-remain-uncalibrated)
 - [The P36 overlap: per contracted Gram, at corresponding positions; one joint read unresolved](findings_log.md#2026-11-11--the-p36-overlap-per-contracted-gram-at-corresponding-positions-one-joint-read-unresolved)
 - [Attention reads its score-value covariance, m + lambda P, exponents only](findings_log.md#2026-11-10--attention-reads-its-score-value-covariance-m--lambda-p-exponents-only)
 - [Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t)

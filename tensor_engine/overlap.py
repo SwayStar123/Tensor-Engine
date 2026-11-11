@@ -104,7 +104,10 @@ def _shared_input(op: Op) -> tuple[Tensor, tuple] | None:
 
 
 def overlap(op: Op) -> Mono | None:
-    """P^1/2 of the certified shared input's Gram, absent where its law is underived."""
+    """P^1/2 of the certified shared input's Gram, absent where its law is underived.
+
+    This certifies the Gram only; the exact-output comparison also assumes `GAUSSIAN_SCORE_MOMENT_REGIME`.
+    """
     shared = _shared_input(op)
     return None if shared is None else _gram(*shared)
 

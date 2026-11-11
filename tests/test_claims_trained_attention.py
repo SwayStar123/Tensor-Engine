@@ -166,6 +166,40 @@ def test_attention_read_is_the_lean_models(grow, name):
     assert engine["attn"][0] == Mono()
 
 
+@pytest.mark.lean
+@pytest.mark.parametrize("grow,name", [("heads", "attn_plain_adam"), ("head_dim", "attn_head_dim_adam")])
+def test_attention_builtin_operation_matches_the_collision_capped_python_read(grow, name):
+    """Compare the actual attend operands, structural floor, common count and raw read before taking envelopes."""
+    from types import SimpleNamespace
+
+    from tensor_engine import rules
+    from tensor_engine.overlap import mean_collision
+    from tensor_engine.rulelang.vocabulary import VARS
+    from .lean_runner import build_exe, run_exe
+    from .rulecheck_differential_shared import _call, _parse_opt
+
+    d, _ = _derived(grow)
+    op = d.graph.tensors["attn"].producer
+    operands = rules.operands(op)
+    xs = [d.forward[t.name] for t in operands]
+    (answer,) = run_exe(build_exe("rulecheck"),
+                        [f"sweep_builtin name={name} node=7 strict=1 cap={MAX_STREAM_ITERATIONS}"])
+    assert answer.startswith("ok "), answer
+    fields = dict(tok.split("=", 1) for tok in answer[3:].split())
+    tensors = [*(t for t in d.graph.tensors.values() if t.producer is None), *(o.output for o in d.graph.ops)]
+    assert [int(i) for i in fields["in"].split(".")] == [tensors.index(t) for t in operands]
+    assert [_parse_opt(v) for v in fields["xs"].split(";")] == xs
+    assert _parse_opt(fields["mean_collision"]) == mean_collision(op) == Mono()
+    env = SimpleNamespace(op=op, a=d.assumptions)
+    assert _parse_opt(fields["effective_count"]) == VARS["across_effective_count"](env) == Mono()
+    _, expected = _call({"forward": rules.forward}, "forward", op, xs, [], None, None, None, None,
+                        d.assumptions, "shared")
+    assert expected == ((Mono(),), (), ())
+    assert tuple(_parse_opt(v) for v in fields["terms"].split(";")) == expected[0]
+    # In particular, shrinking logits cannot erase a fixed table's mean as T grows.
+    assert d.forward["attn"] == d.forward["W_v"]
+
+
 class Block:
     """The trained block of the module docstring; ``decomposition`` is the Lean model's (`TrainedAttn.Inst`)."""
 

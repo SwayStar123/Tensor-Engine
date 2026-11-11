@@ -51,6 +51,8 @@
                                                   `Rules/AttnHeadDim.lean`), or (`Rules/PreNormStack.lean`)
                                                   `prenorm_stack_adam` (`PreNorm.ops`), `prenorm_stack_half_adam`
                                                   (`PreNorm.opsHalf`), one input each
+     Optional `node` on either sweep returns that operation's actual input indices/scales, collision floor,
+     effective count and forward terms instead of the final envelopes (zero-based operation index).
    Op keys (`OpInfo`; opt: a mono or `_` absent; bool: `1` / `0`):
      kind, fn (attrs["fn"], `-` none), oname (op.output.name), outsize (op.output.size), insizes (list: each input's
      size), infeat (optList: each input's last dim's size, `_` without dims), same (bool: inputs[0] is inputs[1]);
@@ -368,6 +370,25 @@ def answerSweep (f : Fields) : Except String String := do
       | none => throw "bad cap"
   match evaluateStreams (bool f "strict") ops (inputVals nIn) cap [] 0 with
   | some (vals, S, conv, k) =>
+    if let some index := lookupField f "node" then
+      let i ← match index.toNat? with
+        | some i => pure i
+        | none => throw "bad node index"
+      let o ← match ops[i]? with
+        | some o => pure o
+        | none => throw "node index out of range"
+      let vs ← o.inputs.mapM fun j => match vals[j]? with
+        | some v => pure v
+        | none => throw "node input out of range"
+      let xs := vs.map (·.1)
+      let (terms, _) ← (forward o.op xs o.p o.ctx).run {}
+      let eff ← match o.op.keys with
+        | none => pure none
+        | some keys => do
+          let (e, _) ← (acrossEffectiveCount o.op o.ctx.assumptions keys).run {}
+          pure (some e)
+      let ins := ".".intercalate (o.inputs.map toString)
+      return s!"ok in={ins} xs={showOptList (xs.map some)} mean_collision={showOpt o.op.meanCollision} effective_count={showOpt eff} terms={showOptList (terms.map some)}"
     let vs := if vals.isEmpty then "-" else ";".intercalate (vals.map showVal)
     return s!"ok iters={k} conv={if conv then 1 else 0} vals={vs} streams={showStreams S}"
   | none => throw "a rule failed"

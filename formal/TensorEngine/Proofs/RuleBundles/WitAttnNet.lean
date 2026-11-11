@@ -242,6 +242,7 @@ theorem attn_witness_bounds :
     rw [aq7_tied, aq5_tied, aq8_tied]
     exact (atWitnessG anA anr (by simpa using val_as 1)).claims
   exact attn_plain_adam_bounds anr_nonneg aq hx hxl hembed hembed_low hln hW_q hW_k hW_v hscores hprobs
-    (attendOverlap_of_meanNoise hattn hscores.nonneg) hmerge hW_o hres hres_low hln_f hunembed
+    ((attendOverlap_of_meanNoise hattn hscores.nonneg).weaken_eff (by simp [val_as]))
+    hmerge hW_o hres hres_low hln_f hunembed
 
 end TensorEngine.Rules.Bundles

@@ -579,7 +579,7 @@ GRAM_ACROSS_POSITIONS = Stated(
     "read (`Assumptions.across_overlaps`; p36, claims.attention_score_scale_moment) needs one normed input of fresh "
     "i.i.d. Gaussian q, k, v maps, every op from it declared (`overlap`; P its Gram's inverse effective rank: through a "
     "lookup max(pi, 1 / width), pi the ids' collision chance, 1 / vocab under `UNIFORM_IDS`, a skewed law raises it), "
-    "bounded scores and a stated "
+    "score variance lambda <= s_0, head_dim > 32 s_0 eventually (stated, not checked from exponents), and a stated "
     "value_independence beta; it holds along a ray, exponents only (at Theta(1) scores, zeta = 0, no unit-scaling "
     "constant comes from m + lambda P: it needs p36's integral (6)), the crossover (the values' common part against "
     "var(scores) P) at a constant the theory leaves undetermined. An average whose init moment carries the meeting "

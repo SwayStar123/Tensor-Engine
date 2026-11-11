@@ -46,7 +46,8 @@ ATTENTION_SCORE_SCALE_MOMENT = Claim(
                "(`AttentionScale.attention_exact_moment_le`; `_le_two`, `_dominated`; witness "
                "`attention_exact_witness`), an upper bound; entries +-sigma/sqrt(d) give |z_k| <= c n sigma_q "
                "sigma_k |h_t0|_1 |h_k|_1 / d, width-independent when that is <~ 1; Gaussian W_q, W_k give no such M "
-               "(p36 (2) / (50), cited)."),
+               "(p36 (2) / (50), cited only with lambda <= s_0 and head_dim > 32 s_0 eventually; "
+               "`Gaussian score moment regime` is stated, not inferred from score exponents)."),
     terms=((("common", F(1)),), (("logits", F(1)), ("overlap", F(1)))),
     counts=(),
     terms_kind="bound",

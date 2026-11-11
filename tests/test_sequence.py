@@ -24,6 +24,26 @@ T = lambda p: Mono.of(seq=p)  # noqa: E731
 N = lambda p: Mono.of(width=p)  # noqa: E731
 
 
+@pytest.mark.parametrize("score_factor", [1., 100.])
+def test_fixed_head_gaussian_overlap_explicitly_assumes_the_missing_moment_regime(score_factor):
+    """The review's scalar-head counterexample must never be reported as an unconditional Gaussian theorem."""
+    from tensor_engine.assumptions import GAUSSIAN_SCORE_MOMENT_REGIME, Rung, SCORE_REMAINDER
+    g = attention_block(seq=N(1), vocab=N(3))
+    g.tensors["scores"].producer.attrs["base_factor"] = score_factor
+    d = derive(g)
+    assert g.tensors["W_q"].dims[-1].size == Mono()
+    assert d.forward["scores"] == Mono()
+    assert d.forward["attn"] - d.forward["W_v"] == N("-1/2")
+    assert GAUSSIAN_SCORE_MOMENT_REGIME in d.stated and SCORE_REMAINDER in d.stated
+    assert GAUSSIAN_SCORE_MOMENT_REGIME.rung == Rung.STATED
+    text = GAUSSIAN_SCORE_MOMENT_REGIME.statement
+    assert "head_dim > 32 s_0 eventually" in text and "lambda <= s_0" in text
+    assert "not checked from exponents or base constants" in text
+    assert "bounded-score theorem does not prove that case" in SCORE_REMAINDER.statement
+    independent = derive(attention_block(seq=N(1), vocab=N(3), own_values=True))
+    assert GAUSSIAN_SCORE_MOMENT_REGIME not in independent.stated
+
+
 @pytest.mark.parametrize("beta,shrink", [("1", "-1/2"), ("13/20", "-13/40"), ("0", "0")])
 def test_attention_output_at_init_shrinks_with_independent_values(beta, shrink):
     """Uniform attention at init averages T values of tokens of their own; T^beta independent ones shrink it by
@@ -292,18 +312,21 @@ def _normed_attention(own_values: bool, seq: Mono, normed: bool = True, features
 # T = 64..1024 at d = 16 over a 2-feature input: the scores' part of the read's mean square (~ var(z) / features) is
 # above the values' mean part (~ log T / T, causal rows) from the base
 NORMED_ATTENTION = dict(base={"feats": 2, "d": 16, "heads": 2, "hd": 8, "hv": 16, "out": 4}, seq=64, batch=1)
-NORMED_ATTENTION_SEEDS, ATTENTION_SEPARATION_SLACK = 8, 0.15
+NORMED_ATTENTION_SEEDS = 8
+ATTENTION_NULL_UNDERIVED = "finite-window null and operating-point rejection rates not derived"
 
 
 def _record_attention_measurement(record_property, name, check):
+    assert check.uncalibrated == ATTENTION_NULL_UNDERIVED
     record_property(name, dict(engine=check.engine, measured=check.measured, se=check.se,
-                               status="uncalibrated: finite-window null not derived"))
+                               status=f"uncalibrated: {check.uncalibrated}"))
 
 
 def _normed_attention_read(own_values: bool):
     graph = _normed_attention(own_values, T(1))
-    return ratio_check(graph, derive_for(graph, ADAM), ADAM, "seq", (1, 4, 16), quantity="forward", num="o",
-                       den="W_v", seeds=NORMED_ATTENTION_SEEDS, positions=T(1), **NORMED_ATTENTION)
+    return replace(ratio_check(graph, derive_for(graph, ADAM), ADAM, "seq", (1, 4, 16), quantity="forward", num="o",
+                               den="W_v", seeds=NORMED_ATTENTION_SEEDS, positions=T(1), **NORMED_ATTENTION),
+                   uncalibrated=ATTENTION_NULL_UNDERIVED)
 
 
 @pytest.mark.usefixtures("one_thread")
@@ -334,7 +357,7 @@ def _normed_joint_seeds(own_values: bool, normed: bool = True):
 
 
 def _joint_check(engine: float, seeds) -> Check:
-    return slope_check("forward", "o / W_v", engine, RATIOS, seeds)
+    return slope_check("forward", "o / W_v", engine, RATIOS, seeds, uncalibrated=ATTENTION_NULL_UNDERIVED)
 
 
 def _normed_joint_read(own_values: bool, normed: bool = True):
@@ -344,19 +367,12 @@ def _normed_joint_read(own_values: bool, normed: bool = True):
 
 @pytest.mark.slow
 @pytest.mark.usefixtures("one_thread")
-def test_attention_over_maps_of_one_normed_input_rejects_the_coherent_read_where_seq_grows_with_width(record_property):
-    """The derived score multiplier makes the scores width^-1/2, so where seq grows with width the score-value
-    covariance falls with them: the engine reads o ~ max(T^-1/2, sd(z) P^1/2) v = width^-1/2 (P36), as for values of
-    their own, the control (measured -0.50 +- 0.04); the coherent read it replaces (`across_overlaps=()`, width^0) is
-    detected on this ray (separation only). The shared read's paired slope difference to the control, +0.12 +- 0.03
-    (held-out seeds 100..111: +0.13 +- 0.03), is an uncalibrated measurement (todo): the finite-window null is not
-    derived (the shared read carries the extra lambda P term), so it neither confirms nor refutes the read."""
+def test_measure_attention_over_maps_of_one_normed_input_on_the_joint_ray(record_property):
+    """Record both reads; neither agreement nor separation has a calibrated finite-window null."""
     (shared_d, shared), (own_d, own) = _normed_joint_seeds(False), _normed_joint_seeds(True)
     assert shared_d.issues == own_d.issues == []
     _record_attention_measurement(record_property, "own_values", _joint_check(*own))
-    coherent = derive_for(_normed_attention(False, Mono.of(width=1), True), ADAM, Assumptions(across_overlaps=()))
-    coherent_slope = float((coherent.forward["o"] - coherent.forward["W_v"]).get("width"))
-    assert validate.fired([_joint_check(coherent_slope, shared[1])], ATTENTION_SEPARATION_SLACK)
+    _record_attention_measurement(record_property, "shared_values", _joint_check(*shared))
 
 
 @pytest.mark.slow
@@ -370,7 +386,7 @@ def test_attention_over_maps_of_one_input_meeting_at_the_same_positions_reports_
     assert issue.startswith("o: attend reads its operands coherent") and "logits scores (n^(-1/2))" in issue
     assert own_d.issues == []
     _record_attention_measurement(record_property, "own_values", own)
-    assert validate.fired([shared], ATTENTION_SEPARATION_SLACK)
+    _record_attention_measurement(record_property, "shared_values", shared)
 
 
 @pytest.mark.parametrize("beta, read", [("0", "0"), ("1/2", "-1/4"), ("1", "-1/2")])
@@ -657,40 +673,33 @@ def _token_attention_seeds(output: str, own_values: bool, joint: bool):
 
 def _token_attention_read(output: str, own_values: bool, joint: bool):
     engine, seeds = _token_attention_seeds(output, own_values, joint)
-    return slope_check("forward", "attn / W_v", engine, RATIOS, seeds)
+    return slope_check("forward", "attn / W_v", engine, RATIOS, seeds, uncalibrated=ATTENTION_NULL_UNDERIVED)
 
 
 @pytest.mark.slow
 @pytest.mark.usefixtures("one_thread")
 @pytest.mark.parametrize("output", OUTPUTS)
-def test_attention_over_maps_of_one_token_input_keeps_its_values_scale_along_seq(output, record_property):
+def test_measure_attention_over_maps_of_one_token_input_along_seq(output, record_property):
     """Along seq at a fixed width, past the crossover (1 / T below var(scores) / d_model), the read over values of the
     queries' tokens is flat as derived, max(T^-1/2, sd(scores) P^1/2), P^1/2 = 1 over the fixed vocabulary (P36; at
     vocab 4096 > d_model the measured P is d_model's, flat along seq either way; plain: measured -0.08 +- 0.004),
     where values of tokens of their own shrink as the engine reads them (T^-1/2; plain: measured -0.38 +- 0.02,
-    causal rows' log T). Both finite-window measurements are uncalibrated; only separation is gated."""
+    causal rows' log T). Both finite-window measurements are uncalibrated; neither is gated."""
     shared, own = _token_attention_read(output, False, False), _token_attention_read(output, True, False)
     _record_attention_measurement(record_property, "shared_values", shared)
     _record_attention_measurement(record_property, "own_values", own)
-    assert validate.fired([replace(shared, engine=own.engine)], ATTENTION_SEPARATION_SLACK)
 
 
 @pytest.mark.slow
 @pytest.mark.usefixtures("one_thread")
 @pytest.mark.parametrize("output", OUTPUTS)
-def test_attention_over_maps_of_one_token_input_rejects_the_coherent_read_where_seq_grows_with_width(output):
-    """On the joint ray (seq ~ vocab ~ d_model) the engine reads the lookup's overlap, max(T^-1/2, sd(scores)
-    d_model^-1/2) = d_model^-1/2 (P36); the coherent read it replaces is detected on this ray (separation only). Against values of
-    tokens of their own the paired slope difference (plain: -0.38 +- 0.02 and -0.36 +- 0.01, difference -0.02 +-
-    0.02) is an uncalibrated measurement (todo): equal exponents need not give equal finite-window bias (the shared
-    read carries the extra lambda P term) and that null is not derived, so it confirms nothing."""
+def test_measure_attention_over_maps_of_one_token_input_on_the_joint_ray(output, record_property):
+    """On seq ~ vocab ~ d_model, record the shared read without an uncalibrated coefficient or separation gate."""
     shared = _token_attention_read(output, False, True)
     graph = attention_block(*OUTPUTS[output], seq=Mono.of(width=1), vocab=Mono.of(width=1))
     derived = derive_for(graph, ADAM)
     assert derived.forward["attn"] - derived.forward["W_v"] == N("-1/2")
-    coherent = derive_for(graph, ADAM, Assumptions(across_overlaps=()))
-    coherent_slope = float((coherent.forward["attn"] - coherent.forward["W_v"]).get("width"))
-    assert validate.fired([replace(shared, engine=coherent_slope)], ATTENTION_SEPARATION_SLACK)
+    _record_attention_measurement(record_property, "shared_values", shared)
 
 
 @lru_cache(maxsize=None)
@@ -701,8 +710,25 @@ def _repeating_token_attention_read(joint: bool):
     derivation = derive_for(graph, ADAM, Assumptions(value_independence="0"))
     axis, base, positions = ("width", {**TOKEN_ATTENTION["base"], "vocab": 16}, Mono.of(width=1)) if joint else (
         "seq", {**TOKEN_ATTENTION["base"], "vocab": 16, "d_model": 32, "head_dim": 32}, T(1))
-    return ratio_check(graph, derivation, ADAM, axis, (1, 4, 16), quantity="forward", num="attn", den="W_v", base=base,
-                       seq=64, positions=positions, batch=1, seeds=6, seed_offset=100)
+    return replace(ratio_check(graph, derivation, ADAM, axis, (1, 4, 16), quantity="forward", num="attn", den="W_v",
+                               base=base, seq=64, positions=positions, batch=1, seeds=6, seed_offset=100),
+                   uncalibrated=ATTENTION_NULL_UNDERIVED)
+
+
+@pytest.mark.parametrize("gate", [validate.off, validate.fired,
+                                  pytest.param(lambda checks, allowance: checks[0].seen(allowance, 0.05), id="seen")])
+@pytest.mark.parametrize("slope", [0., -0.5, 2.])
+def test_uncalibrated_attention_measurements_refuse_agreement_and_separation_gates(monkeypatch, gate, slope):
+    """Even zero sampling noise cannot calibrate causal/window bias or a rejection rate."""
+    seeds = [[ratio ** slope] * 4 for ratio in RATIOS]
+    monkeypatch.setattr(f"{__name__}.ratio_check", lambda *args, **kwargs: Check("forward", "ratio", 0., slope, 0., 4))
+    monkeypatch.setattr(f"{__name__}._token_attention_seeds", lambda *args: (0., seeds))
+    checks = [_joint_check(0., seeds), _normed_attention_read(False), _token_attention_read("plain", False, True),
+              _repeating_token_attention_read.__wrapped__(False)]
+    for check in checks:
+        assert check.uncalibrated == ATTENTION_NULL_UNDERIVED
+        with pytest.raises(ValueError, match="uncalibrated: finite-window null.*no gate"):
+            gate([check], 0.15)
 
 
 @pytest.mark.slow
