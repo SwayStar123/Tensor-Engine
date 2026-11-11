@@ -54,28 +54,27 @@ def meet(g: Graph, d, x_shape: tuple) -> bool:
     return bool((a * b).any())
 
 
-@pytest.mark.xfail(strict=True, reason="PositionReduce.read_region keys reduce_axes against the recorded layout, but "
-                   "_tabled maps reduce_axes[0] % x.dim() of the executed tensor: executed position-less (batch, "
-                   "hidden), axis 1 maps hidden and axis -2 the batch, so the certified-disjoint reads meet")
 def test_tables_on_a_position_less_tensor_are_disjoint_or_refused():
+    """Break-it regression: both tables keyed the position axis (-2), but run without it they met at h[1, 0]. Tables
+    now declare no region."""
     g = tables(-2)
     d = derive_for(g, ADAM)
     assert ("grad", "h") not in d.noncancelled or not meet(g, d, (2, 6))
 
 
 @pytest.mark.parametrize("axis_b, x_shape", [(-2, (2, 2, 6)), (1, (2, 6)), (1, (2, 2, 6))])
-def test_tables_addressing_one_executed_axis_are_disjoint_executed(axis_b, x_shape):
-    """Guard passed and sound: both tables map the same executed axis (the position axis, or both hidden)."""
+def test_tables_addressing_one_executed_axis_are_disjoint_executed_yet_not_certified(axis_b, x_shape):
+    """Executed disjoint, yet not certified: a table declares no region (the conservative side)."""
     g = tables(axis_b)
     d = derive_for(g, ADAM)
-    assert ("grad", "h") in d.noncancelled
+    assert ("grad", "h") not in d.noncancelled
     assert not meet(g, d, x_shape)
 
 
 def test_a_select_and_a_table_behind_a_trailing_position_axis_are_disjoint_executed():
     """Guard passed and sound: with the position axis after the features the select's key from the end and `run`'s
-    trailing axes both name the position axis, the table's too."""
+    trailing axes both name the position axis; executed disjoint, not certified (a table declares no region)."""
     g = permuted()
     d = derive_for(g, ADAM)
-    assert ("grad", "h") in d.noncancelled
+    assert ("grad", "h") not in d.noncancelled
     assert not meet(g, d, (3, 2, 6))

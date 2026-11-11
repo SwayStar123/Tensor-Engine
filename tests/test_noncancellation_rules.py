@@ -46,7 +46,7 @@ def slices() -> Graph:
 
 
 SIZES = {"in": 6, "hidden": 4, "k": 2, "f": 4, "half_a": 2, "half_b": 2, **{f"out_{s}": 3 for s in ("a", "b", 0, 1)}}
-REGION_CASES = {"reshape": slices, "position_reduce": lambda: tables([[1, 2, 0, 0]], [[0, 0, 1, 1], [0, 0, 0, 3]])}
+REGION_CASES = {"reshape": slices}
 
 
 def declaring() -> set[str]:
@@ -106,38 +106,18 @@ def test_every_read_region_bounds_the_executed_contribution(kind, width):
     assert checked >= 2
 
 
-def test_a_table_reads_the_span_of_its_nonzero_columns():
-    """`PositionReduce.read_region`: a table reads the span of its nonzero columns (a gap inside it is read), keyed at
-    its position axis from the end; a mean reads every position."""
-    g = tables([[1, 2, 0, 0]], [[0, 0, 1, 1], [0, 0, 0, 3]])
-    regions = [of(op).read_region(op, 0) for op in (g.tensors[f"rows_{s}"].producer for s in "ab")]
-    assert regions == [{-2: FIRST}, {-2: SECOND}]
-    gap = tables([[1, 0, 0, 2]], [[0, 0, 0, 1]]).tensors["rows_a"].producer
-    assert of(gap).read_region(gap, 0) == {-2: (F(0), F(1))}
-    mean = Graph()
-    x = mean.input("x", mean.dim("f"), encoding="dense")
-    reduced = mean.position_reduce(x, "mean", (1,)).producer
-    assert of(reduced).read_region(reduced, 0) is None
+def test_a_table_declares_no_region():
+    """A table's reduce axis is resolved on the executed tensor (`_tabled`), which may lack the layout's position axis
+    (break-it round 5: two 'disjoint' tables met at h[1, 0]): no region, so no certificate."""
+    g = tables([[1, 2, 0, 0]], [[0, 0, 1, 1]])
+    assert all(of(op).read_region(op, 0) is None for op in g.ops if op.kind == "position_reduce")
 
 
-def test_disjoint_tables_certify_overlapping_ones_stay_stated(monkeypatch):
-    """Tables over disjoint position spans certify h's gradient sum: its tie and only its statement drop, coefficients
-    do not move. Overlapping spans (the negative control) keep both, and executed both write the shared position."""
-    graph = tables([[1, 2, 0, 0]], [[0, 0, 1, 1]])
-    certified = derive_for(graph, ADAM)
-    with monkeypatch.context() as patch:
-        patch.setattr(noncancellation, "certificate", lambda *args: None)
-        uncertified = derive_for(graph, ADAM)
-    assert certified.noncancelled == {("grad", "h"): SUPPORT}
-    assert not gradient_attainment(certified)[1] & {("grad", "h"), ("param", "h")}
-    assert {("grad", "h"), ("param", "h")} <= gradient_attainment(uncertified)[1]
-    assert set(certified.stated) < set(uncertified.stated)
-    assert [s.name for s in set(uncertified.stated) - set(certified.stated)] == ["attained part not cancelled"]
-    assert certified.params == uncertified.params
-    overlapping = tables([[1, 1, 0, 0]], [[0, 1, 1, 0]])
-    plain = derive_for(overlapping, ADAM)
-    assert plain.noncancelled == {}
-    assert {("grad", "h"), ("param", "h")} <= gradient_attainment(plain)[1]
-    sent = [contribution(xs, out, 0)[0] for op, xs, out in taped(overlapping, 2) if op.kind == "position_reduce"]
+def test_tables_stay_stated_and_overlapping_ones_meet_executed():
+    """Negative control: tables keep h's statement; overlapping spans, executed, both write the shared position."""
+    for first, second in (([[1, 2, 0, 0]], [[0, 0, 1, 1]]), ([[1, 1, 0, 0]], [[0, 1, 1, 0]])):
+        d = derive_for(tables(first, second), ADAM)
+        assert d.noncancelled == {} and {("grad", "h"), ("param", "h")} <= gradient_attainment(d)[1]
+    sent = [contribution(xs, out, 0)[0] for op, xs, out in taped(tables([[1, 1, 0, 0]], [[0, 1, 1, 0]]), 2)
+            if op.kind == "position_reduce"]
     assert bool((sent[0].ne(0) & sent[1].ne(0))[:, 1].all())
-    assert not bool(sent[0][:, 2:].any()) and not bool(sent[1][:, ::3].any())
