@@ -243,19 +243,13 @@ SHIFTS = frozenset({POSITION, KEYS})
 
 @dataclass(frozen=True)
 class ZeroSum:
-    """Adding a change whose sum over these executed axes (`from_end`) is 0 in every slice of the rest: a reduction over
-    them reads none of it."""
+    """Adding a change whose sum over these executed axes (from the end, `executed_axes.from_end`) is 0 in every slice
+    of the rest: a reduction over them reads none of it."""
     axes: frozenset[int]
 
 
 def zero_sums(kinds: frozenset) -> frozenset[ZeroSum]:
     return frozenset(k for k in kinds if isinstance(k, ZeroSum))
-
-
-def from_end(axes, rank: int) -> frozenset[int]:
-    """Executed axes of a rank-``rank`` tensor counted from its end (-1 the last), as `fixed_sums` and `ZeroSum` name
-    them: a consumer reads the executed tensor, so the same axes whatever its dims' logical order."""
-    return frozenset(a - rank if a >= 0 else a for a in axes)
 
 
 def passes(out: frozenset, kinds=()) -> frozenset:
@@ -878,7 +872,7 @@ class Primitive:
     carries_copies: bool = False
 
     def fixed_sums(self, op: Op) -> dict[frozenset[int], float]:
-        """Sets of the output's executed axes (`from_end`) whose joint sum, in every slice of the rest, is exactly that
+        """Sets of the output's executed axes (from the end, `executed_axes.from_end`) whose joint sum, in every slice of the rest, is exactly that
         value whatever the inputs and parameter (in exact arithmetic)."""
         return {}
 

@@ -5,7 +5,7 @@ from collections import Counter
 import math
 from typing import Literal, get_args
 
-from .. import lineage, provenance
+from .. import executed_axes, lineage, provenance
 from ..assumptions import FIXED_SUM_READ, TRAINED_GAIN_READING, Stated
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
@@ -14,7 +14,7 @@ from ..rulelang import Flag, Var, linear_reduction
 from ..rulelang import semantics
 from ..tp.claim_bridge import sum_power
 from .base import (NONNEGATIVE, POSITION_WISE, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums, Tail,
-                   ZeroSum, bounded, derived_factor, from_end, independent_along, passes, rescaled, restricted,
+                   ZeroSum, bounded, derived_factor, independent_along, passes, rescaled, restricted,
                    scaled_tail, feature_axis)
 
 
@@ -27,19 +27,19 @@ ALIGNED_CHANGES = Stated(
 
 
 
-def reduced(op) -> frozenset[int]:
-    """The executed axes it sums (`from_end`; the builder requires the input's recorded layout)."""
-    return from_end(op.attrs["reduce_axes"], len(op.inputs[0].physical_layout))
+def reduced(op) -> frozenset[int] | None:
+    """The executed axes it sums, from the end (`executed_axes.from_end`; None: not named so at every rank)."""
+    return executed_axes.from_end(op.attrs["reduce_axes"])
 
 
 def fixed_values(op) -> list[float]:
     """The sums its input's producer fixes (`Primitive.fixed_sums`) over executed axis sets the reduction sums over
     whole: its output is constant."""
     from . import of
-    producer = op.inputs[0].producer
-    if producer is None:
+    producer, axes = op.inputs[0].producer, reduced(op)
+    if producer is None or axes is None:
         return []
-    return [v for axes, v in of(producer).fixed_sums(producer).items() if axes <= reduced(op)]
+    return [v for fixed, v in of(producer).fixed_sums(producer).items() if fixed <= axes]
 
 
 def reduction_sum(op, d, size, assumes: tuple[Stated, ...]) -> Accumulation:
@@ -197,7 +197,8 @@ class FeatureReduce(Primitive):
 
     def invariance(self, op, out, copies):
         # a change summing to 0 over the executed reduced axes leaves every output entry unchanged
-        return [passes(out) | {ZeroSum(reduced(op))}]
+        axes = reduced(op)
+        return [passes(out) | (set() if axes is None else {ZeroSum(axes)})]
 
     def stated(self, op, assumptions=None):
         return super().stated(op, assumptions) + ((FIXED_SUM_READ,) if fixed_values(op) else ())
@@ -248,7 +249,7 @@ class FeatureReduce(Primitive):
 
     def run(self, op, xs, w, ctx):
         over = op.attrs["over"]
-        total = xs[0].sum(op.attrs["reduce_axes"], keepdim=op.attrs["keepdim"])
+        total = xs[0].sum(executed_axes.at(op.attrs["reduce_axes"], xs[0].dim()), keepdim=op.attrs["keepdim"])
         return total * ctx.factor(op) * per_count(op, total_size(over).value(ctx.ratios), ctx.numel(over))
 
     def predict(self, op, xs, ctx):

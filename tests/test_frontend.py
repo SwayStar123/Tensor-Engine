@@ -7817,7 +7817,7 @@ def test_feature_slice_resolves_fx_bounds_in_each_build():
 
 
 def test_trace_check_fails_when_feature_slice_endpoint_is_off_by_one(monkeypatch):
-    from tensor_engine.primitives import reshape
+    from tensor_engine import executed_axes
 
     class Model(nn.Module):
         def __init__(self, width):
@@ -7830,7 +7830,7 @@ def test_trace_check_fails_when_feature_slice_endpoint_is_off_by_one(monkeypatch
 
     layouts = {"x": "BTF"}
     trace(Model, lambda _: (torch.randn(2, 3, 4),), (8, 16), layouts)
-    monkeypatch.setattr(reshape, "round", lambda value: int(value * 100) // 100 + 1, raising=False)
+    monkeypatch.setattr(executed_axes, "round", lambda value: int(value * 100) // 100 + 1, raising=False)
     with pytest.raises(FrontendError, match="graph check"):
         trace(Model, lambda _: (torch.randn(2, 3, 4),), (8, 16), layouts)
 

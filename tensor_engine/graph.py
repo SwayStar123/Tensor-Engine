@@ -23,6 +23,7 @@ from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 from typing import Any, Union
 
+from . import executed_axes
 from .assumptions import Stated
 from .activations import of_scale
 from .exponents import ONE, Mono, Number
@@ -144,9 +145,14 @@ class Reduction:
                              "axes")
         return Reduction(tuple(extents), tuple(axes), groups)
 
+    @property
+    def recorded(self) -> tuple[int, ...]:
+        """The axes holding the extents as recorded (`executed_axes`): the explicit ones, else the trailing ones."""
+        return executed_axes.features(len(self.extents)) if self.axes is None else self.axes
+
     def executed(self, rank: int) -> tuple[int, ...]:
         """The executed axes of a rank-``rank`` tensor that hold the extents."""
-        return tuple(range(rank - len(self.extents), rank)) if self.axes is None else self.axes
+        return executed_axes.at(self.recorded, rank)
 
     def split(self, rank: int) -> tuple[int, int] | None:
         """(the executed axis of the grouped feature dim, the group count), None without groups."""

@@ -6,7 +6,7 @@ import math
 from fractions import Fraction
 from typing import Literal, get_args
 
-from .. import lineage, provenance, rulelang, rules
+from .. import executed_axes, lineage, provenance, rulelang, rules
 from ..assumptions import (LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE,
                            SHARED_BATCH_MEAN, Coherence, Stated)
 from ..capture import Law
@@ -18,7 +18,7 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from .base import (PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap, Primitive, Sums,
-                   backward_sum, constant_start, from_end, gradient_formed, mapped_parameter, passes,
+                   backward_sum, constant_start, gradient_formed, mapped_parameter, passes,
                    refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
 
 
@@ -262,14 +262,13 @@ class Norm(Primitive):
         return z[0]
 
     def fixed_sums(self, op):
-        # a layer norm without a gain centres its statistic over the axes it executes: their entries sum to exactly 0
-        over, layout = op.attrs["over"], op.output.physical_layout
+        # a layer norm without a gain centres its statistic over the axes it executes: their entries sum to exactly 0,
+        # read where those axes have one name from the end at every executed rank
+        over = op.attrs["over"]
         if op.attrs.get("norm_kind", "rms") != "layer" or op.param is not None or over.groups != 1:
             return {}
-        if over.axes is None:                       # the trailing axes, at any rank
-            return {frozenset(range(-len(over.extents), 0)): 0.0}
-        # explicit axes are absolute: counted from the end only at the recorded rank
-        return {} if layout is None else {from_end(over.axes, len(layout)): 0.0}
+        axes = executed_axes.from_end(over.recorded)
+        return {} if axes is None else {axes: 0.0}
 
     def unit_l2_over(self, op):
         over = op.attrs["over"]

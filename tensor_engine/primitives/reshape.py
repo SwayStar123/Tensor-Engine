@@ -7,7 +7,7 @@ from fractions import Fraction
 
 import numpy as np
 
-from .. import coordinates, lineage, rulelang
+from .. import coordinates, executed_axes, lineage, rulelang
 from ..capture import Law
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
@@ -186,11 +186,9 @@ class Reshape(Gather, Primitive):
     def slice(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, select: dict | None = None,
               position_index=None) -> Tensor:
         """Select fractional feature ranges or positions, then regroup into the output dimensions. The ranges are
-        stored exact, the one value certification (`read_region`) and execution (`run`) both round."""
-        if bad := [k for k in (select or {}) if not 0 <= k < len(x.dims)]:
-            raise ValueError(f"{name}: select keys {bad} index no feature dim of {x.name} {x.dims}")
-        attrs = {} if select is None else {
-            "select": {k: (Fraction(lo), Fraction(hi)) for k, (lo, hi) in select.items()}}
+        stored exact, the one value certification (`read_region`) and execution (`run`) both resolve
+        (`executed_axes.select_region`)."""
+        attrs = {} if select is None else {"select": executed_axes.checked_select(select, len(x.dims), name)}
         if position_index is not None:
             attrs["position_index"] = position_index
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
@@ -257,11 +255,10 @@ class Reshape(Gather, Primitive):
         if {"physical_identity", "order", "physical_shape"} & set(attrs):
             return None
         if "physical_index" in attrs:
-            return _index_region(x, *attrs["physical_index"])
+            return executed_axes.index_region(x.physical_layout, x.dims, *attrs["physical_index"])
         if not attrs.get("select"):
             return None
-        # keyed from the end: `run` selects on the trailing len(dims) axes (`axis_links` refuses another layout)
-        return {k - len(x.dims): bounds for k, bounds in attrs["select"].items()}
+        return executed_axes.select_region(attrs["select"], len(x.dims), op.output.name)
 
     def entry_tail(self, op, tails):
         # a position selection (a gather of rows, no feature selected): each output row is an input row, its tails
@@ -419,13 +416,9 @@ class Reshape(Gather, Primitive):
             return value.select(axis, index)
         select = op.attrs.get("select")
         if select:
-            # Feature indices are recorded in the original executor layout; slice them before an integer
-            # position selector can remove an axis and shift those indices.
-            lead = value.dim() - len(op.inputs[0].dims)       # batch and position axes in front of the features
-            # the exact stored bounds `read_region` certifies, rounded half to even
-            kept = [slice(round(select[k][0] * n), round(select[k][1] * n)) if k in select else slice(None)
-                    for k, n in enumerate(value.shape[lead:])]
-            value = value[(*[slice(None)] * lead, *kept)]
+            # the features before an integer position selector can remove an axis and shift them
+            value = value[executed_axes.select_index(select, len(op.inputs[0].dims), tuple(value.shape),
+                                                     op.output.name)]
         if "position_index" in op.attrs:
             axis, index = op.attrs["position_index"]
             kept = [slice(None)] * value.ndim
@@ -498,8 +491,9 @@ def _base_count(dims) -> int | None:
 
 
 def _kept(op) -> dict | None:
-    """The fraction of each feature axis a slice keeps (``feature_select``; `Reshape.run`'s feature selection or physical
-    index, in the input's executed layout), or None where the selected executed axis is not a feature dim placed once."""
+    """The fraction of each feature axis a slice keeps (``feature_select``; `Reshape.run`'s feature selection, on the
+    trailing feature axes, or physical index, in the input's executed layout), or None where the selected executed axis
+    is not a feature dim placed once."""
     x = op.inputs[0]
     layout = x.physical_layout or ("batch", None, *x.dims)
 
@@ -507,11 +501,10 @@ def _kept(op) -> dict | None:
         entry = layout[position] if -len(layout) <= position < len(layout) else None
         return x.dims.index(entry) if isinstance(entry, Dim) and x.dims.count(entry) == 1 else None
     kept = dict(op.attrs.get("feature_select", {}))
-    for k, interval in op.attrs.get("select", {}).items():
-        axis = axis_of(2 + k)
-        if axis is None:
-            return None
-        kept[axis] = tuple(interval)
+    if op.attrs.get("select"):
+        if tuple(layout[len(layout) - len(x.dims):]) != x.dims:
+            return None                     # `run` selects trailing axes that are not the dims
+        kept.update(executed_axes.checked_select(op.attrs["select"], len(x.dims), op.output.name))
     if "physical_index" in op.attrs:
         position, index = op.attrs["physical_index"]
         axis = axis_of(position)
@@ -520,23 +513,6 @@ def _kept(op) -> dict | None:
             return None
         kept[axis] = (Fraction(index % n, n), Fraction(index % n + 1, n))
     return kept
-
-
-def _index_region(x: Tensor, position: int, index) -> dict | None:
-    """`Reshape.read_region` of ``x.select(position, index)``: entry i of an executed axis of exact extent n, the
-    fraction [i/n, (i+1)/n) keyed from the end. Not `_kept`'s reading: it keys feature dims at their base sizes (the
-    traced shape only) and guesses an unrecorded layout; an unrecorded one is refused (a permutation upstream moves
-    which dim executes last), and so is a nonnegative position (`run` counts it from the executed tensor's start, which
-    may lack the layout's position axis)."""
-    layout = x.physical_layout
-    if layout is None or not -len(layout) <= position < 0 or not isinstance(index, int):
-        return None
-    entry = layout[position]
-    n = entry.extent if isinstance(entry, Dim) else None
-    if n is None:
-        return None
-    i = index % n
-    return {position: (Fraction(i, n), Fraction(i + 1, n))}
 
 
 def _touched(op, n_in: Bound, n_out: Bound) -> Bound | None:

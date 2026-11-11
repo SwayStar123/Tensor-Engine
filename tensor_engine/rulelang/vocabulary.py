@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Callable
 
-from .. import rules
+from .. import executed_axes, rules
 from ..assumptions import Coherence, GradientScale
 from ..claims import LINEAR_LOOKUP_ROWS
 from ..exponents import Mono, leading, mono_max
@@ -123,7 +123,8 @@ def fixes_sums(op, index: int, attr: str) -> bool:
     axis, x = op.attrs.get(attr), op.inputs[index]
     if axis is None or axis not in x.dims or x.producer is None:
         return False
-    return frozenset({x.dims.index(axis) - len(x.dims)}) in of(x.producer).fixed_sums(x.producer)
+    executed = executed_axes.from_end((executed_axes.features(len(x.dims))[x.dims.index(axis)],))
+    return executed in of(x.producer).fixed_sums(x.producer)
 
 
 def _feature_size(env, index):
