@@ -55,9 +55,9 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (29541 of 334627 lines); **claim-count share: 20%** (213 of 1065 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46353 of 334627 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 37956 lines, of which 20021 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 9%** (29541 of 334629 lines); **claim-count share: 20%** (213 of 1065 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46353 of 334629 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 38158 lines, of which 20223 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -72,7 +72,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | cited | 47756 | 14.3% | cited in `used_by` only (no code reads it; at best a numeric test) |
 | extra | 100565 | 30.1% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
 | research | 107054 | 32.0% | none (research) |
-| unreached | 3036 | 0.9% | none (no root uses it) |
+| unreached | 3038 | 0.9% | none (no root uses it) |
 
 ### Per area
 
