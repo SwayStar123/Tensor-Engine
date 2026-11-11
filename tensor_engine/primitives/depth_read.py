@@ -130,6 +130,7 @@ class DepthRead(Primitive):
         "a softmax mixture over the depth stack's entries, an axis the first-step `Stat` does not carry (see "
         "depth_stack), with a zero-initialised pseudo-query")
     assumes = (UNCORRELATED, QUERY_UPDATE, NORM_EPS_DOMINANCE)       # the keys are RMS-normalised sources
+    normalises = (SOURCES, None)        # logits w . RMSNorm(v_s): the query, its parameter, and every source
 
     def axis_links(self, op):
         links = same_axes(op, list(range(len(op.inputs))))     # the stack (and the partial sum): the stack's dims
@@ -180,7 +181,7 @@ class DepthRead(Primitive):
         """Conditions behind depth mixing and the query update's action on tested keys."""
         update = (() if assumptions is None else rules.tested_use_stated(
             rules.param_structure(op, assumptions), op.attrs.get("positions", ONE), op.output.size))
-        return self.assumes + (NORM_EPS_DOMINANCE_BEYOND_SAMPLE,) + update
+        return super().stated(op, assumptions) + (NORM_EPS_DOMINANCE_BEYOND_SAMPLE,) + update
 
     def eps_moment(self, op, ins):
         return functools.reduce(Mono.min, ins) * 2, KEY_EPS      # each source's keys divide by sqrt(ms + eps)
