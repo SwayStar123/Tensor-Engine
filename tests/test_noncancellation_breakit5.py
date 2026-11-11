@@ -59,10 +59,12 @@ def test_tables_on_a_position_less_tensor_are_disjoint_or_refused():
     now declare no region."""
     g = tables(-2)
     d = derive_for(g, ADAM)
-    assert ("grad", "h") not in d.noncancelled or not meet(g, d, (2, 6))
+    assert ("grad", "h") not in d.noncancelled
+    with pytest.raises(ValueError, match="count from the start"):        # axis 1 runs at the recorded rank only
+        meet(g, d, (2, 6))
 
 
-@pytest.mark.parametrize("axis_b, x_shape", [(-2, (2, 2, 6)), (1, (2, 6)), (1, (2, 2, 6))])
+@pytest.mark.parametrize("axis_b, x_shape", [(-2, (2, 2, 6)), (1, (2, 2, 6))])
 def test_tables_addressing_one_executed_axis_are_disjoint_executed_yet_not_certified(axis_b, x_shape):
     """Executed disjoint, yet not certified: a table declares no region (the conservative side)."""
     g = tables(axis_b)

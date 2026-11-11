@@ -109,6 +109,7 @@ class Reduction:
     extents: tuple[Dim | Count, ...]
     axes: tuple[int, ...] | None = None
     groups: int = 1
+    rank: int | None = None     # the recorded rank the explicit ``axes`` count in (`executed_axes.at_layout`)
 
     def __post_init__(self):
         if not self.extents:        # executed, a reduction over dim=() reduces every axis: never a feature statistic
@@ -143,7 +144,7 @@ class Reduction:
         if len(axes) != len(extents) or len(set(axes)) != len(axes) or any(not 0 <= a < rank for a in axes):
             raise ValueError(f"{name}: executed axes {axes} of rank {rank} do not match the {len(extents)} reduced "
                              "axes")
-        return Reduction(tuple(extents), tuple(axes), groups)
+        return Reduction(tuple(extents), tuple(axes), groups, rank)
 
     @property
     def recorded(self) -> tuple[int, ...]:
@@ -151,7 +152,11 @@ class Reduction:
         return executed_axes.features(len(self.extents)) if self.axes is None else self.axes
 
     def executed(self, rank: int) -> tuple[int, ...]:
-        """The executed axes of a rank-``rank`` tensor that hold the extents."""
+        """The executed axes of a rank-``rank`` tensor that hold the extents (explicit nonnegative ones only at the
+        recorded rank)."""
+        if self.rank is not None and rank != self.rank and any(a >= 0 for a in self.recorded):
+            raise ValueError(f"axes {self.recorded} count from the start of a rank-{self.rank} layout: another axis of "
+                             f"the executed rank-{rank} tensor, refused")
         return executed_axes.at(self.recorded, rank)
 
     def split(self, rank: int) -> tuple[int, int] | None:

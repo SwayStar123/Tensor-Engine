@@ -4,6 +4,7 @@ fixed adjacency), the reduction a one-row table is."""
 import math
 from typing import Literal, get_args
 
+from .. import executed_axes
 from ..assumptions import Stated
 from ..capture import averaged
 from ..exponents import Mono, ONE
@@ -191,7 +192,9 @@ class PositionReduce(Primitive):
                                  f"{count_value(rows, runtime_leaf(ctx))}, but the fixed table has "
                                  f"{len(op.attrs['table'])} rows (the traced count)")
             return _tabled(op, xs[0]) * ctx.factor(op)
-        x, axes = xs[0], op.attrs["reduce_axes"]
+        x = xs[0]
+        layout = executed_axes.recorded_layout(op.inputs[0])
+        axes = executed_axes.at_layout(op.attrs["reduce_axes"], layout, x.dim())
         count = math.prod(x.shape[axis] for axis in axes)
         return x.sum(axes, keepdim=op.attrs["keepdim"]) * ctx.factor(op) * per_count(
             op, op.attrs["size"].value(ctx.ratios), count)
@@ -230,7 +233,8 @@ def _tabled(op, x, transpose: bool = False):
     table = torch.tensor(op.attrs["table"], dtype=torch.float64 if x.dtype == torch.bool else x.dtype, device=x.device)
     if x.dtype == torch.bool:
         table, x = (table != 0).double(), x.double()
-    axis = op.attrs["reduce_axes"][0] % x.dim()
+    layout = executed_axes.recorded_layout(op.inputs[0])
+    (axis,) = executed_axes.at_layout(op.attrs["reduce_axes"][:1], layout, x.dim())
     return torch.tensordot(table.T if transpose else table, x, dims=([1], [axis])).movedim(0, axis)
 
 

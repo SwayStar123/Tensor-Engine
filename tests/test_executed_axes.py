@@ -86,7 +86,8 @@ def centred_k() -> Graph:
 
 def test_an_explicit_norm_axis_is_not_read_as_a_fixed_sum_from_the_end():
     """Review r3 regression: `fixed_sums` named recorded axis 2 as -2, so the mean over -2 read as zero and W frozen.
-    Executed on a position-less input the tensor is (batch, k, f): the norm centres f (axis 2), the mean reduces k."""
+    Executed on a position-less input the tensor is (batch, k, f): axis 2 would centre f while the mean reduces k
+    (the reviewer's rows below); the norm's explicit axis now executes at its recorded rank only, so that run raises."""
     g = centred_k()
     m = g.tensors["m"].producer
     assert not primitives.of(m).forward_zero(m, [False], None)
@@ -94,10 +95,8 @@ def test_an_explicit_norm_axis_is_not_read_as_a_fixed_sum_from_the_end():
     d = derive_for(g, ADAM, INIT)
     assert d.params["W"].param.trainable
     executed = model(g, d, {"in": 6, "k": 3, "f": 3})
-    weight = executed.params[executed.key("W", 0)]
-    (out,), recorded = executed(None, record=True, inputs={"x": torch.randn(2, 6, dtype=torch.double)})
-    gw, = torch.autograd.grad((out * torch.randn_like(out)).sum(), (weight,))
-    assert float(out.detach().abs().max()) > 1e-3 and float(gw.abs().max()) > 1e-3
+    with pytest.raises(ValueError, match="count from the start of a rank-4 layout"):
+        executed(None, record=True, inputs={"x": torch.randn(2, 6, dtype=torch.double)})
     rows = torch.tensor([[[1.0, 2, 4], [2, 5, 3], [1, 2, 4]]], dtype=torch.double)
     mean = torch_ops.norm(rows, (2,), kind="layer", eps=0.0).mean(-2)
     assert torch.allclose(mean, torch.tensor([[-4.0, 1, 3]], dtype=torch.double) / 14 ** 0.5)
