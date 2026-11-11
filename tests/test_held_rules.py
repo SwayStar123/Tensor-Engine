@@ -181,4 +181,4 @@ def test_a_crossed_init_held_is_recorded_bounded_and_a_refused_one_failed(monkey
     rules = [parameterize(d, ADAM)]
     plain = reach.assess(replace(d, decided=()), rules, "m", {})
     data = reach.assess(replace(d, decided=failed.decided), rules, "m", {})
-    assert reach.counts(data)["failed"] == 1 and reach.unchecked(data) == reach.unchecked(plain) + 1
+    assert reach.counts(data)["failed records"] == 1 and reach.unchecked(data) == reach.unchecked(plain) + 1
