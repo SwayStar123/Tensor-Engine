@@ -24,8 +24,8 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..rulelang import semantics
-from .base import (ANY, FEATURES, POSITION_WISE, SCALE, Dependence, PositionMap, Primitive, Sums, coupled_examples,
-                   gradient_formed, own_first, passes, same_axes)
+from .base import (ANY, FEATURES, POSITION, POSITION_WISE, SCALE, Dependence, PositionMap, Primitive, Sums,
+                   coupled_examples, gradient_formed, own_first, passes, same_axes)
 from .softmax import mean_sum_p2, softmax_draws, softmax_sums
 
 SPREAD_MEMBERS = Stated(
@@ -100,10 +100,10 @@ class FeatureSoftmax(Primitive):
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def invariance(self, op, out, copies):
-        # softmax(x + c) = softmax(x) for c constant along ``over`` (one entry: always 1); a group's shift is not a
-        # features shift
+        # softmax(x + c) = softmax(x) for c constant along ``over`` (one entry: always 1); over a group of positions,
+        # for c the same at every position (a bias)
         if "groups" in op.attrs:
-            return [passes(out)]
+            return [passes(out) | {POSITION}]
         return [passes(out) | {FEATURES} | ({ANY} if op.attrs["over"].extent == 1 else set())]
 
     def local_along(self, op, dim, index):
