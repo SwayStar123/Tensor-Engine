@@ -120,6 +120,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 127 | audit fixes 1 (cl-linus-audit): isinstance patch, Lean require switch, honest formalisation credit, goldens, tp refusals |
 | 128 | audit fixes 2, after the merge queue: measured pass bands to undetermined, typed notes, generic solver, solve.py split |
 | 129 | P51 Theorem 1B / sum lemma in Lean: random backward independence on residual nets |
+| 130 | local Codex swarm: write-only audit leftovers and follow-ups, draft PRs for cloud verify |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
