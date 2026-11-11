@@ -444,6 +444,31 @@ def test_a_gradient_through_an_activation_rests_on_its_input_law(scale, obligati
         assert (row.error < -3 * row.se) if shift < 0 else not fired([row], SMALL_SIZES), (shift, row)
 
 
+def gain_on_relu(offset: float) -> Graph:
+    """A gain the loss reads, on a ReLU of a premise-free n^-1/2-scaled input shifted by ``offset``: the gain's
+    gradient never passes the ReLU but reads its output, which dies with width below zero."""
+    g = Graph()
+    vocab = g.dim("vocab")
+    z = g.scale(g.input("x", vocab, encoding="dense"), Mono.of(width=Fraction(-1, 2)), "s")
+    g.loss(g.gain(g.act(g.offset(z, "off", value=offset), "relu", "r"), "gn", (vocab,)))
+    return g
+
+
+@pytest.mark.parametrize("scale,obligation", [(GradientScale.TRAINING, SGD_PEAK), (GradientScale.INIT, INIT_SIZED_STEP)],
+                         ids=["training", "init"])
+def test_a_gradient_reading_a_nonlinear_output_keeps_its_statement(scale, obligation):
+    """gn's own gradient reads the ReLU's output, computed through an input the ReLU is not linear in
+    (`nonlinear_gradients`): the obligation stays stated on gn, not decided. Measured: gn's step falls with width."""
+    assumptions = Assumptions(gradient_scale=scale)
+    d = derive_for(gain_on_relu(-0.5), SGD, assumptions)
+    assert obligation in d.param_stated["gn"] and "gn" in nonlinear_gradients(d.graph, d.assumptions, d.scales)
+    assert not any(o.name == obligation.name for o in d.decided)
+    row = {(c.quantity, c.name): c for c in conformance(
+        gain_on_relu(-0.5), SGD, "width", ratios=(1, 2, 4, 8), base={"vocab": 32}, seeds=6, gradient_scale=scale.value,
+        assumptions=assumptions)}[("delta", "gn")]
+    assert row.error < -3 * row.se, row
+
+
 @pytest.mark.parametrize("offset,kind", [(False, "layer"), (True, "rms")], ids=["no-offset", "rms-norm"])
 def test_the_premised_peak_controls_step_at_their_derived_update(offset, kind):
     """Controls: without the offset, or with an RMS norm (no centring), the first steps are at the engine's exponents;
