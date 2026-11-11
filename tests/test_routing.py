@@ -1699,7 +1699,10 @@ def test_an_nn_module_moe_traces_along_width_and_experts(router):
     assert route_op.attrs["selection_bias"] and rules.operands(route_op)[2] is route_op.inputs[0]
     for opt in (ADAM, MUON, HYPERP):
         d = derive_for(t.graph, opt)
-        assert not d.issues, (opt.name, d.issues)
+        # an orthogonalised (flat) router update over a growing N is refused (`unsplit router update`), Adam's is not
+        refused = [i for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i]
+        assert [i for i in d.issues if i not in refused] == [], (opt.name, d.issues)
+        assert [("router.weight" in i.params) for i in refused] == ([] if opt is ADAM else [True]), opt.name
         assert "selection bias" in {s.name for s in d.stated}
     # HyperP's sphere steps rest on a full rank, which the trace's counts read: a member's k / N of its uses per step
     # is below its fans and shrinks along the experts, so it is the rank until one term per step, where the member's
@@ -1742,7 +1745,9 @@ def test_a_softmax_router_traces_as_a_softmax_over_the_experts(normalize):
     sigmoid = _trace("sigmoid").graph
     for opt in (ADAM, MUON, SGD):
         d = derive_for(t.graph, opt)
-        assert not d.unresolved, (opt.name, d.unresolved)
+        refused = [i for i in d.unresolved if isinstance(i, NotDerived) and "upstream of its scores" in i]
+        assert [i for i in d.unresolved if i not in refused] == [], (opt.name, d.unresolved)
+        assert bool(refused) == (opt is MUON), opt.name       # Muon's flat router update (`unsplit router update`)
         rules_, reference = parameterize(d, opt), parameterize(derive_for(sigmoid, opt), opt)
         assert set(rules_) == {name for name, _ in MoE().named_parameters()}
         differ = {(name, c) for name in rules_ for c in COEFFICIENTS
@@ -1847,10 +1852,12 @@ def _checks_bound() -> int:
 LEVEL = ERROR_RATE / _checks_bound()
 
 
-def _measured(graph, optimizer, axis: str, ratios, base: dict, *, seeds: int, batch: int, seq: int):
-    """The derivation at the init reading, its checks along ``axis`` and the per-seed RMS ({ratio: {key: [seeds]}})."""
+def _measured(graph, optimizer, axis: str, ratios, base: dict, *, seeds: int, batch: int, seq: int,
+              assumptions=INIT):
+    """The derivation (by default at the init reading), its checks along ``axis`` and the per-seed RMS ({ratio: {key:
+    [seeds]}})."""
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, {}, batch=batch, seq=seq, seeds=seeds,
-                                       assumptions=INIT)
+                                       assumptions=assumptions)
     checks = compare(d.graph, d, axis, ratios, data, rules, step=1, first_one_use_step=executed.first_one_use_step)
     return d, data, {(c.quantity, c.name): c for c in checks}
 
@@ -2203,14 +2210,41 @@ def test_muon_router_change_exceeds_its_rises(normalize):
         assert (SUMMED_ROUTER_UPDATE in d.stated) == (not fires), optimizer
 
 
-def _fixed_k_growing_experts(optimizer):
-    """The router-only MoE block along experts (N grows, k = 2 fixed), at 16 positions per step (32 seeds): the
-    derivation, the routed change's check and the most its exponent, TOL, finite-size factors and margin allow."""
-    graph = moe_block("sqrt_softplus", shared_act="softplus", normalize=True)
+def _identity_values_moe() -> Graph:
+    """`moe_block("sqrt_softplus", shared_act="softplus")` with an identity activation on the route's values."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    ff = g.dim("ff", width=1, granularity=-1)
+    experts = g.dim("experts", base_size=MOE_BASE["experts"], experts=1, granularity=1)
+    topk = g.dim("topk", base_size=MOE_BASE["topk"], granularity=1)
+    shared_ff = g.dim("shared_ff", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    x = g.norm(h, "ln")
+    scores = g.act(g.linear(x, experts, "W_router"), "sqrt_softplus", "scores")
+    glu = g.mul(g.act(g.grouped(x, experts, ff, "W_gate"), "silu", "gate"), g.grouped(x, experts, ff, "W_up"), "glu")
+    values = g.act(g.grouped(glu, experts, d, "W_down"), "identity", "values")
+    routed = g.route(scores, values, experts, topk, "routed")
+    shared = g.linear(g.act(g.linear(x, shared_ff, "W_shared_up"), "softplus", "shared_h"), d, "W_shared_down")
+    h = g.add(h, g.add(routed, shared, "moe"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    return g
+
+
+def _growing_experts_router(identity_values: bool = False) -> Graph:
+    """The router-only MoE block along experts (N grows, k = 2 fixed); ``identity_values``: the route reads its values
+    through an identity activation, so they are no member-private matrix use (`route.member_values` false)."""
+    graph = _identity_values_moe() if identity_values else moe_block("sqrt_softplus", shared_act="softplus")
     graph.freeze("embed", "ln", "W_gate", "W_up", "W_down", "W_shared_up", "W_shared_down")
-    graph = graph.along({"experts": Fraction(1)}, axis="t")
+    return graph.along({"experts": Fraction(1)}, axis="t")
+
+
+def _fixed_k_growing_experts(optimizer, assumptions=INIT, identity_values: bool = False):
+    """`_growing_experts_router` at 16 positions per step (32 seeds): the derivation, the routed change's check and
+    the most its exponent, TOL, finite-size factors and margin allow."""
+    graph = _growing_experts_router(identity_values)
     base, seeds, ratios = {**MOE_BASE, "experts": 16}, 32, (1, 2, 4)
-    d, _, checks = _measured(graph, optimizer, "t", ratios, base, seeds=seeds, batch=1, seq=16)
+    d, _, checks = _measured(graph, optimizer, "t", ratios, base, seeds=seeds, batch=1, seq=16,
+                             assumptions=assumptions)
     routed = checks["delta", "routed"]
     engine = float(held_reading(d).delta["routed"].get("t"))
     return d, routed, engine + TOL + _rise(d, "t", base, 16) + _band(routed, seeds, ratios)
@@ -2240,6 +2274,36 @@ def test_a_fixed_k_flat_router_update_exceeds_its_reading_as_experts_grow():
     assert FIXED_COUNT_ROUTER_UPDATE not in d.stated
     assert any(isinstance(i, NotDerived) and "upstream of its scores" in i for i in d.issues)
     assert routed.measured > ceiling, (routed, ceiling)
+
+
+@pytest.mark.parametrize("gradient_scale, identity_values", [("training", False), ("training", True),
+                                                              ("init", True)])
+def test_a_flat_router_update_is_refused_at_every_reading(gradient_scale, identity_values):
+    """Muon over a growing N at fixed k, at the training reading (the weights' change summed aligned over the selected
+    members) or with values that are no member-private matrix use (identity activation: never split): the routed
+    change lies above that reading too (its exponent plus TOL, finite-size factors and the slope's margin), so the
+    router's coefficients are refused (`NotDerived`) and `unsplit router update` recorded FAILED (counted unchecked),
+    as at the init reading (`test_a_fixed_k_flat_router_update_exceeds_its_reading_as_experts_grow`)."""
+    from tensor_engine.assumptions import UNSPLIT_ROUTER_UPDATE, Decision
+    assumptions = Assumptions(gradient_scale=gradient_scale)
+    d = derive_for(_growing_experts_router(identity_values), MUON, assumptions)
+    route_op = next(op for op in d.graph.ops if op.kind == "route")
+    assert route_op.attrs["member_values"] == (not identity_values)
+    assert [(o.name, o.outcome) for o in d.decided if o.name == UNSPLIT_ROUTER_UPDATE.name] == [
+        (UNSPLIT_ROUTER_UPDATE.name, Decision.FAILED)]
+    assert UNSPLIT_ROUTER_UPDATE not in d.stated
+    assert [i.params for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i] == [
+        ("W_router",)]
+    _, routed, ceiling = _fixed_k_growing_experts(MUON, assumptions, identity_values)
+    assert routed.measured > ceiling, (routed, ceiling)
+
+
+def test_a_flat_router_update_is_bounded_at_the_training_reading_under_adam():
+    """Control for the test above: Adam's sign update at the training reading, values not member-private, is not
+    refused and its routed change lies within the reading."""
+    d, routed, ceiling = _fixed_k_growing_experts(ADAM, Assumptions(), identity_values=True)
+    assert not any(isinstance(i, NotDerived) for i in d.issues)
+    assert routed.measured <= ceiling, (routed, ceiling)
 
 
 def test_a_fixed_k_summed_router_update_is_bounded_as_experts_grow():

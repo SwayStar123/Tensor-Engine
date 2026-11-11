@@ -251,14 +251,14 @@ def summed_writes(op: Op) -> tuple[int, ...]:
 
 
 def _update_means(graph: Graph):
-    """Each stream update with summed writes, their `_block_means` and those of its other inputs besides the stream
-    (e.g. a hyper-residual's write weights)."""
+    """Each stream update with summed writes, with its block, their `_block_means` and those of its other inputs
+    besides the stream (e.g. a hyper-residual's write weights)."""
     for block in blocks(graph).values():
         means = _block_means(graph, block, False)
         for op in block.updates:
             if writes := summed_writes(op):
                 others = [i for i in range(1, len(op.inputs)) if i not in writes]
-                yield (op, [means.get(id(op.inputs[i]), WHOLE) for i in writes],
+                yield (block, op, [means.get(id(op.inputs[i]), WHOLE) for i in writes],
                        [means.get(id(op.inputs[i]), WHOLE) for i in others])
 
 
@@ -290,13 +290,20 @@ def buffered_parts(graph: Graph) -> list[str]:
 
 def unproved_writes(graph: Graph) -> dict[str, str]:
     """By stream update, why a part of its summed writes is not shown to be either identical in every block or mean
-    zero given the earlier blocks (read as a CLT sum over depth), or is read coherently at an upper bound of its scale
-    (`_block_means`)."""
+    zero given the earlier blocks (read as a CLT sum over depth), is read coherently at an upper bound of its scale
+    (`_block_means`), or is mean zero only if the per-layer buffers feeding it are independent of the block's draws
+    (the parity reads them as fixed)."""
     out = {}
-    for op, means, others in _update_means(graph):
+    for block, op, means, others in _update_means(graph):
         whys = [m.rest for m in means if m.rest not in (None, MEAN_ZERO)] + [b for m in means for b in m.bounds]
         if any(m.carries for m in means) and any(m != WHOLE for m in others):
             whys.append(f"{op.kind} {op.output.name} weighs its writes by inputs that differ per block")
+        buffers = [o.output.name for o in block.ops if "buffer" in o.attrs
+                   and any(depends_on(t, o.output) for t in op.inputs[1:])]
+        if buffers and any(m.rest == MEAN_ZERO for m in means):
+            whys.append(f"its part read as mean zero (odd in the block's own draws) is computed from or weighed by the "
+                        f"per-layer buffers {', '.join(buffers)}, whose values the graph does not hold: mean zero only "
+                        "if they are independent of the block's draws")
         if whys:
             out[op.output.name] = "; ".join(dict.fromkeys(whys))
     return out
@@ -305,7 +312,7 @@ def unproved_writes(graph: Graph) -> dict[str, str]:
 def mean_zero_writes(graph: Graph) -> list[str]:
     """The stream updates whose summed writes are all mean zero given the earlier blocks (`_block_means`): a CLT sum
     over depth whatever they carry."""
-    return [op.output.name for op, means, _ in _update_means(graph) if all(m == ZERO_MEAN for m in means)]
+    return [op.output.name for _, op, means, _ in _update_means(graph) if all(m == ZERO_MEAN for m in means)]
 
 
 def _identical(graph: Graph, block_map: dict[str, Block], buffers_differ: bool) -> list[str]:

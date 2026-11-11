@@ -240,6 +240,15 @@ def known_issues(graph, model, optimizer):
     return [("act", op, logits, _ROUTER_RAY, _ROUTER_SCALE) for op, logits in router_reads(graph)]
 
 
+def flat_routers(d):
+    """The router weights (`router_reads`' logits' parameters) a flat update (e.g. Muon's polar) steps over a growing
+    member count: refused, `unsplit router update`."""
+    from tensor_engine.primitives.route import SPLIT_STRUCTURES
+    from tensor_engine.rules import param_structure
+    uses = [d.graph.tensors[logits].producer for _, logits in router_reads(d.graph)]
+    return [op.param.name for op in uses if param_structure(op, d.assumptions) not in SPLIT_STRUCTURES]
+
+
 def sinkhorn_reads(graph):
     """`SINKHORN_READS` of a replica, generated from its graph: (op, the mixing bias it reads) per Sinkhorn."""
     return [(op.output.name, op.inputs[0].name) for op in graph.ops if op.kind == "sinkhorn"]
@@ -279,9 +288,13 @@ def define_tests(namespace):
         vanishing = sorted((read.op, read.tensor, ray_label(ray)) for read, ray in d.regimes().items()
                            if isinstance(ray, dict))
         assert vanishing == sorted((op, tensor, ray) for _, op, tensor, ray, _ in known)
+        refused = [i for i in d.unresolved if isinstance(i, NotDerived) and "upstream of its scores" in i]
+        routers = flat_routers(d)          # one refusal per route, naming its router (and those upstream of it)
+        assert len(refused) == len(routers) and all(name in i.params for i, name in zip(refused, routers))
+        unresolved = [i for i in d.unresolved if i not in refused]
         projections = mhc_projections(t.graph) if optimizer in ROW_COUPLED else []
-        assert d.unresolved[:len(known)] == [_issue(*row) for row in known]
-        row_coupled = d.unresolved[len(known):]
+        assert unresolved[:len(known)] == [_issue(*row) for row in known]
+        row_coupled = unresolved[len(known):]
         assert [issue.params for issue in row_coupled] == [(name,) for name in projections]
         assert all(isinstance(issue, NotDerived) and ROW_COUPLED[optimizer] in issue for issue in row_coupled)
         if (model, optimizer) in ROUTER_DEGENERATE:

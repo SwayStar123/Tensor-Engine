@@ -12,6 +12,7 @@ Measured at init on the executor in `experiments/tied_blocks.py` (L = 2 .. 32, 3
 """
 import functools
 from dataclasses import replace
+from fractions import Fraction
 
 import pytest
 
@@ -363,6 +364,66 @@ def test_a_buffered_part_of_a_random_write_is_a_bound_and_its_fading_is_reported
         (Decision.BOUNDED, "res")]
 
 
+def _buffer_scaled_branch(buffered: bool) -> Graph:
+    """Frozen blocks writing W_l c, times a per-layer buffer b_l where ``buffered``, at a derived multiplier."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    w = g.linear(g.input("c", g.dim("cond"), encoding="dense"), d, "W")
+    if buffered:
+        w = g.scale(w, Mono(), "w_buf")
+        w.producer.attrs.update(buffer="scale", buffer_axis=-1, physical_rank=3)
+    h = g.residual(h, w, "res", scale=None, free_axes=("depth",))
+    g.loss(g.linear(g.norm(h, "ln_f"), g.dim("out"), "W_out"))
+    g.freeze("W")
+    return g
+
+
+def _scaled_sum_slope(g: Graph, d, correlated: bool) -> float:
+    """The executed blocks' write sum's RMS over 4 seeds, its log-slope along depth (L = 16 .. 256), each block's buffer
+    sign(W_l[:, 0]) (set from its own weight draw) or an independent sign draw."""
+    import math
+    import torch
+    from tensor_engine import parameterize
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.validate import _inputs
+    rms = []
+    for depth in (16, 256):
+        total = 0.0
+        for seed in range(4):
+            torch.manual_seed(seed)
+            shape = Shape({"in": 8, "d": 256, "cond": 8, "out": 4}, AxisRatios({"depth": depth}), {"stream": 1})
+            model = GraphModel(g, d, parameterize(d, ADAM), shape).double()
+            params = dict(model.named_parameters())
+            for layer in range(depth):
+                draw = params[f"params.W__{layer}"][:, 0] if correlated else torch.randn(256, dtype=torch.float64)
+                setattr(model, model._fixed_buffer_names["scale", layer], torch.sign(draw.detach()))
+            inputs = {k: v.double() for k, v in _inputs(g, shape, 4, 2).items()}
+            _, recorded = model(None, record=True, inputs=inputs)
+            total += (recorded["res"][-1] - recorded["stream"][0]).pow(2).mean().sqrt().item()
+        rms.append(total / 4)
+    return math.log(rms[1] / rms[0]) / math.log(16)
+
+
+def test_a_mean_zero_write_through_a_per_layer_buffer_states_its_independence():
+    """W_l c times a per-layer buffer b_l: odd in the block's own draw W_l, so read mean zero given the earlier blocks
+    (a CLT sum, multiplier L^-1/2), which holds only if b_l is independent of W_l. Executed, independent sign buffers
+    keep the sum within the derived exponent, buffers set from W_l (sign of its first column) add coherently above it;
+    so the CLT reading is stated (`writes mean zero over depth`, naming the buffer). Control: without the buffer the
+    same write is mean zero whatever, and nothing is stated."""
+    g = _buffer_scaled_branch(True)
+    d = derive_for(g, ADAM)
+    engine = float(d.forward["res"].get("depth") - d.forward["stream"].get("depth"))
+    assert roles.mean_zero_writes(g) == ["res"] and d.factors["res"] == Mono.of(depth=Fraction(-1, 2))
+    assert _scaled_sum_slope(g, d, False) < engine + 0.1
+    assert _scaled_sum_slope(g, d, True) > engine + 0.4
+    stated = [s.statement for s in d.stated if s.name == "writes mean zero over depth"]
+    assert len(stated) == 1 and "per-layer buffers w_buf" in stated[0]
+    plain = _buffer_scaled_branch(False)
+    assert roles.mean_zero_writes(plain) == ["res"] and roles.unproved_writes(plain) == {}
+    assert "writes mean zero over depth" not in [s.name for s in derive_for(plain, ADAM).stated]
+
+
 def _buffer_weighed_writes() -> Graph:
     """A multi-stream residual writing L^-1 C_l (norm(c) + W r) (W frozen, per block), its write weights C_l = L^-1 V e
     + b_l (V depth-tied) shifted by a per-layer buffer: the writes' part identical in every block is weighed by it."""
@@ -611,19 +672,21 @@ def _split_write(kind: str, scale: Mono = Mono.of(depth=-1)) -> Graph:
     ("injected", True, False, None), ("dropped", True, False, None), ("projected", False, True, None),
     ("dropped projection", False, True, None),
     ("zero", False, True, None), ("stream", False, False, "the stream evolves with depth"),
-    ("buffer", True, False, None)])
+    ("buffer", True, False, "per-layer buffers e_shift")])
 def test_a_write_splits_into_its_part_identical_in_every_block_and_a_mean_zero_rest(kind, carries, mean_zero, unproved):
     """`roles.write_means`: a tensor computed before the stream is read whole by every block, a dropout mask passes its
     mean, each block's own sign-symmetric draw (or a zero init) leaves its product mean zero; a per-layer buffer, whose
     values the graph does not hold, is read as the same in every block (the coherent upper bound: the attained init sum
     reads the buffers differing, and ln_f's division by the bound is stated); the stream itself is not shown either, and
-    is stated."""
+    is stated. The buffered write's mean-zero part (W_l's) sits beside a per-layer buffer, which the parity reads as
+    independent of W_l: stated, conservatively, though here the buffer only adds (`writes mean zero over depth`)."""
     g = _split_write(kind)
     op = g.tensors["res"].producer
     mean = roles.write_means(g, op)[id(op.inputs[1])]
     assert mean.carries == carries
     assert (op.output.name in roles.mean_zero_writes(g)) == mean_zero
-    assert roles.unproved_writes(g).get("res") == unproved
+    why = roles.unproved_writes(g).get("res")
+    assert (why is None) == (unproved is None) and (unproved is None or unproved in why), why
     d = derive_for(g, ADAM)
     stated = [s.statement for s in d.stated if s.name == "writes mean zero over depth"]
     assert bool(stated) == (unproved is not None)

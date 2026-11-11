@@ -906,16 +906,18 @@ SUMMED_ROUTER_UPDATE = Stated(
 UNSPLIT_ROUTER_UPDATE = Stated(
     "unsplit router update",
     "a router whose update has no derived coherent / own split (flat, independent or a fraction, e.g. Muon's polar "
-    "update) on a route whose selection is not fixed (k or N grows): not the router's own descent, so the init "
-    "reading of the weights' change (claims.ROUTE_WEIGHTS_SPLIT) is neither derived nor a bound for it (Muon's "
-    "router-only change measures above it, findings 2026-10-31, 2026-11-10). Never stated: its coefficients are "
-    "refused (`NotDerived`) and the obligation recorded failed (`Derivation.decided`)")
+    "update) on a route whose selection is not fixed (k or N grows): not the router's own descent, so no reading of "
+    "the weights' change (claims.ROUTE_WEIGHTS_SPLIT at the init reading, the aligned sum otherwise) is derived or a "
+    "bound for it, at any gradient scale (Muon's router-only change measures above it, findings 2026-10-31, "
+    "2026-11-10, 2026-11-11). Never stated: its coefficients are refused (`NotDerived`) and the obligation recorded "
+    "failed (`Derivation.decided`)")
 
 FIXED_COUNT_ROUTER_UPDATE = Stated(
     "fixed-count router update",
     "a router whose update has no derived coherent / own split (flat, independent or a fraction, e.g. Muon's polar "
-    "update) on a route selecting a fixed k of a fixed N members: the init reading of the weights' change (claims."
-    "ROUTE_WEIGHTS_SPLIT at top = 0) is the members' term, the coherent sum over the k members up to the constant k, "
+    "update) on a route selecting a fixed k of a fixed N members: the weights' change (the init reading, claims."
+    "ROUTE_WEIGHTS_SPLIT at top = 0, or the aligned sum) is the members' term, the coherent sum over the k members up to "
+    "the constant k, "
     "an upper bound; attained only if the k members' terms do not cancel (along a growing N, at a fixed k, Muon's "
     "routed change measures above it, so there the coefficients are not derived)")
 
