@@ -100,7 +100,11 @@ def test_a_derivation_reports_its_primitives_stated_assumptions():
     assert SPREAD_ATTENTION in stated and len(stated) == len(set(stated))
     linear = derive_for(M.mlp(2), ADAM).stated
     assert {VANISHING_Z_DOT, TESTED_USE_NONCANCELLATION} <= set(linear)
-    assert STATED_DESIDERATA["non_lazy"] in derive_for(M.mlp(2), ADAM).stated
+    bound = derive_for(M.mlp(2), ADAM)
+    without = derive_for(M.mlp(2), ADAM, Assumptions(desiderata=("nondegenerate",)))
+    moved = bound.factors != without.factors or any((r.sigma, r.mu) != (without.params[n].sigma, without.params[n].mu)
+                                                    for n, r in bound.params.items())
+    assert (STATED_DESIDERATA["non_lazy"] in bound.stated) is moved
     assert STATED_DESIDERATA["non_lazy"] not in derive_for(M.mlp(2), ADAM, Assumptions(desiderata=())).stated
 
 def test_tensor_program_assumptions_follow_the_linear_readings_that_use_them():

@@ -81,38 +81,63 @@ theorem bwdHyp_linearInit_of_claim [∀ N, IsProbabilityMeasure (volume : Measur
         mul_le_mul_of_nonneg_left h1 (by positivity)
     _ = c2 * (kf N ^ 2 * sd N ^ 2 * N ^ val A r (fans op).2 * ((∑ i, ∫ ω, (Gy N ω i) ^ 2) / m N)) := by ring
 
+/-- A norm's input gradient V with ms(V) ≤ ms(dy ⊙ w) / D pointwise, D ≥ xlow > 0 and gain entries w_i² ≤ hi:
+    E ms(V) ≤ E ms(dy) hi / xlow. -/
+theorem EQ_norm_ratio_le (n : ℝ → ℕ) (Gy w V : ∀ N, Ω N → Fin (n N) → ℝ) (hGy : MsInt Ω n Gy) (hi xlow : ℝ → ℝ)
+    (hw : ∀ N ω i, w N ω i ^ 2 ≤ hi N) (N : ℝ) (hxp : 0 < xlow N) (D : Ω N → ℝ) (hD : ∀ ω, xlow N ≤ D ω)
+    (hV : ∀ ω, Ops.meanSquare (n N) (V N ω) ≤ Ops.meanSquare (n N) (fun i => Gy N ω i * w N ω i) / D ω) :
+    EQ Ω n V N ≤ EQ Ω n Gy N * hi N / xlow N := by
+  have hpt : ∀ ω, Ops.meanSquare (n N) (V N ω) ≤ hi N / xlow N * Ops.meanSquare (n N) (Gy N ω) := by
+    intro ω
+    have hu := (gain_forward_identity_holds (n N) 0 (hi N) (w N ω) (Gy N ω)).2.2.2 (hw N ω)
+    have hu' : Ops.meanSquare (n N) (fun i => Gy N ω i * w N ω i) ≤ hi N * Ops.meanSquare (n N) (Gy N ω) := hu
+    have hu0 := Ops.meanSquare_nonneg (n N) (fun i => Gy N ω i * w N ω i)
+    calc Ops.meanSquare (n N) (V N ω)
+        ≤ Ops.meanSquare (n N) (fun i => Gy N ω i * w N ω i) / D ω := hV ω
+      _ ≤ Ops.meanSquare (n N) (fun i => Gy N ω i * w N ω i) / xlow N := div_le_div_of_nonneg_left hu0 hxp (hD ω)
+      _ ≤ hi N * Ops.meanSquare (n N) (Gy N ω) / xlow N := div_le_div_of_nonneg_right hu' hxp.le
+      _ = hi N / xlow N * Ops.meanSquare (n N) (Gy N ω) := by ring
+  calc EQ Ω n V N ≤ hi N / xlow N * EQ Ω n Gy N := EQ_le_one _ Gy hGy _ N hpt
+    _ = EQ Ω n Gy N * hi N / xlow N := by ring
+
 /-- An RMS norm with a gain (entries w_i² ≤ hi, hi with the gain's scale), from claims.RMS_NORM_BACKWARD:
     ms(dx) ≤ ms(dy ⊙ w) / (ms x + eps) ≤ hi ms(dy) / ms x. Its input's mean square is bounded below for every draw by
     xlow (`hxlow`, the norm input's exact scale from below: `Lower xlow x`), eps ≥ 0. -/
-theorem bwdHyp_normRms_of_claim {op : OpInfo} (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") {a : Assumptions}
+theorem bwdHyp_normRms_of_claim {op : OpInfo} (hk : op.kind = "norm") (hl : op.normKind ≠ "l2")
+    (hll : op.normKind ≠ "layer") {a : Assumptions}
     {x σ : Exp} {xr : List Exp} {μ gr f : Option Exp} (n : ℝ → ℕ) (hn : ∀ N, 0 < n N) (eps hi xlow : ℝ → ℝ)
     (heps : ∀ N, 0 ≤ eps N) (X Gy w : ∀ N, Ω N → Fin (n N) → ℝ) (hGy : MsInt Ω n Gy)
     (hw : ∀ N ω i, w N ω i ^ 2 ≤ hi N) (hhi : Upper A r hi σ) (hhi0 : Nonneg hi) (hx : Lower A r xlow x)
     (hxlow : ∀ N ω, xlow N ≤ Ops.meanSquare (n N) (X N ω)) :
     BwdHyp A r op (x :: xr) (some ⟨some σ, μ, gr⟩) f a (EQ Ω n Gy)
       [EQ Ω n fun N ω => Ops.rmsnormGainVjp (eps N) (w N ω) (Gy N ω) (X N ω)] := by
-  refine BwdHyp.normRms hk hl hhi hx ⟨EQ_nonneg n Gy, hhi0, fun N hN => (lower_pos' hx N hN).le⟩ 1 (fun N hN => ?_)
+  refine BwdHyp.normRms hk hl hll hhi hx ⟨EQ_nonneg n Gy, hhi0, fun N hN => (lower_pos' hx N hN).le⟩ 1
+    (fun N hN => ?_)
   have hxp := lower_pos' hx N hN
   rw [one_mul, ← le_div_iff₀ hxp]
-  have hpt : ∀ ω, Ops.meanSquare (n N) (Ops.rmsnormGainVjp (eps N) (w N ω) (Gy N ω) (X N ω))
-      ≤ hi N / xlow N * Ops.meanSquare (n N) (Gy N ω) := by
-    intro ω
-    have hpos : 0 < Ops.meanSquare (n N) (X N ω) + eps N := by linarith [hxlow N ω, heps N]
-    have h := (rms_norm_backward_identity_holds (n N) (eps N) (fun i => Gy N ω i * w N ω i) (X N ω) (hn N) (heps N)
-      hpos).2.1
-    have hu := (gain_forward_identity_holds (n N) 0 (hi N) (w N ω) (Gy N ω)).2.2.2 (hw N ω)
-    have hu' : Ops.meanSquare (n N) (fun i => Gy N ω i * w N ω i) ≤ hi N * Ops.meanSquare (n N) (Gy N ω) := hu
-    have hu0 := Ops.meanSquare_nonneg (n N) (fun i => Gy N ω i * w N ω i)
-    unfold Ops.rmsnormGainVjp
-    calc Ops.meanSquare (n N) (Ops.rmsnormVjp (eps N) (fun i => Gy N ω i * w N ω i) (X N ω))
-        ≤ Ops.meanSquare (n N) (fun i => Gy N ω i * w N ω i) / (Ops.meanSquare (n N) (X N ω) + eps N) := h
-      _ ≤ Ops.meanSquare (n N) (fun i => Gy N ω i * w N ω i) / xlow N :=
-          div_le_div_of_nonneg_left hu0 hxp (by linarith [hxlow N ω, heps N])
-      _ ≤ hi N * Ops.meanSquare (n N) (Gy N ω) / xlow N := div_le_div_of_nonneg_right hu' hxp.le
-      _ = hi N / xlow N * Ops.meanSquare (n N) (Gy N ω) := by ring
-  calc EQ Ω n (fun N ω => Ops.rmsnormGainVjp (eps N) (w N ω) (Gy N ω) (X N ω)) N
-      ≤ hi N / xlow N * EQ Ω n Gy N := EQ_le_one _ Gy hGy _ N hpt
-    _ = EQ Ω n Gy N * hi N / xlow N := by ring
+  refine EQ_norm_ratio_le n Gy w _ hGy hi xlow hw N hxp (fun ω => Ops.meanSquare (n N) (X N ω) + eps N)
+    (fun ω => by linarith [hxlow N ω, heps N]) fun ω => ?_
+  exact (rms_norm_backward_identity_holds (n N) (eps N) (fun i => Gy N ω i * w N ω i) (X N ω) (hn N) (heps N)
+    (by linarith [hxlow N ω, heps N])).2.1
+
+/-- A centred norm (LayerNorm) with a gain, from claims.LAYER_NORM_BACKWARD: ms(dx) ≤ ms(dy ⊙ w) / (ms(centre x) +
+    eps) ≤ hi ms(dy) / ms(centre x); the centred input's mean square is bounded below for every draw by xlow. -/
+theorem bwdHyp_normLayer_of_claim {op : OpInfo} (hk : op.kind = "norm") (hl : op.normKind = "layer")
+    {a : Assumptions} {x σ : Exp} {xr : List Exp} {μ gr f : Option Exp} (n : ℝ → ℕ) (hn : ∀ N, 0 < n N)
+    (eps hi xlow : ℝ → ℝ) (heps : ∀ N, 0 ≤ eps N) (X Gy w : ∀ N, Ω N → Fin (n N) → ℝ) (hGy : MsInt Ω n Gy)
+    (hw : ∀ N ω i, w N ω i ^ 2 ≤ hi N) (hhi : Upper A r hi σ) (hhi0 : Nonneg hi) (hx : Lower A r xlow x)
+    (hxlow : ∀ N ω, xlow N ≤ Ops.meanSquare (n N) (Ops.centre (n N) (X N ω))) :
+    BwdHyp A r op (x :: xr) (some ⟨some σ, μ, gr⟩) f a (EQ Ω n Gy)
+      [EQ Ω n fun N ω => Ops.layernormGainVjp (eps N) (w N ω) (Gy N ω) (X N ω)] := by
+  refine BwdHyp.normLayer hk hl hhi hx ⟨EQ_nonneg n Gy, hhi0, fun N hN => (lower_pos' hx N hN).le⟩ 1
+    (fun N hN => ?_)
+  have hxp := lower_pos' hx N hN
+  rw [one_mul, ← le_div_iff₀ hxp]
+  refine EQ_norm_ratio_le n Gy w _ hGy hi xlow hw N hxp
+    (fun ω => Ops.meanSquare (n N) (Ops.centre (n N) (X N ω)) + eps N) (fun ω => by linarith [hxlow N ω, heps N])
+    fun ω => ?_
+  exact (layer_norm_backward_identity_holds (n N) (eps N) (fun i => Gy N ω i * w N ω i) (X N ω) (hn N) (heps N)
+    (by linarith [hxlow N ω, heps N])).2.1
 
 /-- The causal softmax row's input gradient, from claims.SOFTMAX_DERIVATIVE (spread part), as for its change. -/
 theorem bwdHyp_softmax_of_claim {op : OpInfo} (hk : op.kind = "softmax") {kx : Exp} (hkeys : op.keys = some kx)

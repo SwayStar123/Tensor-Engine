@@ -1,4 +1,12 @@
 # Done
+- **Centred norm backward (2026-11-11).** LayerNorm / BatchNorm / GroupNorm read `layer_norm_backward` (Lean, on
+  `Ops.layernormVjp`) instead of the RMS claim and state `bounded centred share`; norm backward attainment is
+  `conditional` on the stated share (≥ 3 entries); a gain zero at init is a structural zero that never changes (fixed)
+  or refused (learned). No coefficient changes.
+- **Master defects (task 102, 2026-11-09).** #142's cut kept (the TP limit's), capped shares pinned per use and their
+  per-axis products qualified per coefficient (`coefficient_premises`) through rules_data and codegen, the damping test's #135 / #154 slowdowns fixed, item
+  4's onset reading, coord's refused SP arm, exposures over trained uses, `Linear.sum_rule`'s own gradient → findings
+  2026-11-09.
 - **Smaller Lean modules (task 116, 2026-11-10).** Solver certificates: one module per solve, per gauge check and per
   search; eight hand-written proof files split along their sections. Statements and `#print axioms` unchanged;
   worst one-edit re-check 55.7 s -> 17.7 s (mean 6.4 s over 164 modules).
@@ -39,6 +47,10 @@
   Gate 2.1: a divergence-valid drift gate on a local C⁰ estimand (t where a test's support is observed, P38's
   certified signs elsewhere) with a joint t across widths (cubic 0.95 at 21 seeds, was 39; mnar 31, was refused); the interim
   refusal removed. P37 / P38 checked (`experiments/p37_checks.py`, `p38_checks.py`); findings 2026-11-09.
+- **Audit group 5, solver provenance (task 108, 2026-11-09).** Multi-axis checks are `Verdict` records read by kind
+  (S-3); a rule sampled on joint rays states it on its rule (S-2); a desideratum is stated only where it bound
+  (A2-5, `Derivation.enforced` by desideratum); LP rows and rule calls are logged on emission, no `mock.patch` (A2-7).
+  S-1 left open as a record.
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
   `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: exact bounds on the drift of the spline argmins
