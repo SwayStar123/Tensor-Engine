@@ -570,7 +570,7 @@ class DeltaRule(Primitive):
         T = q.shape[1]
         lead_axes, dk, dv = tuple(q.axes[2:-1]), q.axes[-1], v.axes[-1]
         key_moment = (dk,) if model.layout.grows(dk) else ()
-        zero = lambda shape, axes: Node(Series(), axes, shape)       # noqa: E731
+        zero = lambda shape, axes: Node.leaf(Series(), axes, shape)       # noqa: E731
         slot_shape = (q.shape[0], T) + tuple(q.shape[2:])
         state = zero(slot_shape, ("B", "S") + lead_axes + (dk,))
 

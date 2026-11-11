@@ -398,8 +398,15 @@ class Node:
         self.set_noise(lambda: Unknown(name))
         self.clear()
 
+    @classmethod
+    def leaf(cls, value: Series, axes: tuple, shape: tuple, name: str = "") -> "Node":
+        """A value that samples no mean (an input, a constant, a parameter at init, a drawn mask): exact noise."""
+        node = cls(value, axes, shape, name)
+        node.set_noise(exact)
+        return node
+
     def set_noise(self, fn) -> None:
-        """``fn()`` gives `noise` (the default: `Unknown`, an op that does not carry it)."""
+        """``fn()`` gives `noise` (the default: `Unknown`, an op that does not carry it; a leaf's: `leaf`)."""
         self._noise_of, self._noise = fn, None
 
     def noise(self) -> Series | Unknown:

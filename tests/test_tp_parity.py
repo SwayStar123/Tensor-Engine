@@ -609,17 +609,18 @@ def _moe_trace():
 
 def _self_scores(via: str) -> Graph:
     """Scores h_i . h_j of a width-n linear h of dense inputs, a top-2 over keys selected by them directly, through an
-    add, or through a softmax over the keys."""
+    add, a fixed offset (an exact constant: `Node.leaf`), or a softmax over the keys."""
     g = Graph()
     feats, d = g.dim("feats"), g.dim("d", width=1)
     h = g.linear(g.input("x", feats, encoding="dense"), d, "W")
     s = g.contract(h, h, over=d, name="s")
-    selector = {"direct": s, "add": g.add(s, s, "sum"), "softmax": g.softmax(s, "p", mask="none")}[via]
+    selector = {"direct": s, "add": g.add(s, s, "sum"), "offset": g.offset(s, "shifted", value=1.0),
+                "softmax": g.softmax(s, "p", mask="none")}[via]
     g.loss(g.keymask(s, "kept", "topk", selector=selector, count=2))
     return g
 
 
-@pytest.mark.parametrize("via", ["direct", "add", "softmax"])
+@pytest.mark.parametrize("via", ["direct", "add", "offset", "softmax"])
 def test_a_selection_decided_by_monte_carlo_noise_is_reported(via):
     """h_p = W x_p, scores h_i . h_j: per row the LLN means x_i . x_j (one W slice per input feature, `_slices`, each
     an even sampled mean |W_a|^2 of per-particle spread sqrt 2). With the rows below the 2nd and 3rd largest differ by

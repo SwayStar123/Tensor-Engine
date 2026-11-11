@@ -66,7 +66,7 @@ from .nulltest import Resolution
 from .series import (MAX_PARTS, Families, Origin, Saturated, Scalar, Series, Term, par_generic, par_merge, par_mul,
                      smooth as series_smooth, sum_origin)
 from .spaces import split
-from .tape import Layout, Node, Tape, Unknown, exact, regroup
+from .tape import Layout, Node, Tape, Unknown, regroup
 from .updates import Hyper, take_unreached
 
 SLICES = 16     # the most slices of a random init given their own parity sources (a product computes one part each)
@@ -351,8 +351,6 @@ class LimitModel:
                 key = self._param_key(op, layer)
                 if key not in self.params:
                     self.params[key] = self._init(op, key)
-                    if isinstance(self.params[key], Node):       # a parameter at init samples no mean
-                        self.params[key].set_noise(exact)
                     transform = self.hyper[op.param.name].transform
                     self.state[key] = {} if transform is None else transform.limit_rule().new_state()
         self.tape = Tape(self.layout, dtype, fluctuations, self.resolution, self.issue)
@@ -415,21 +413,21 @@ class LimitModel:
             axes = tuple(parameter_map.storage_shape)
             shape = tuple(self.layout.vsize(d) for d in axes)
         if init is None:
-            return Node(Series(), axes, shape, key)
+            return Node.leaf(Series(), axes, shape, key)
         seed = int(torch.randint(0, 2 ** 62, (1,), generator=self.gen))
         value, again = (self._draw(op, shape, init.coef, s) for s in (seed, seed + 1))
         if not bool(torch.any(value != 0)):
-            return Node(Series(), axes, shape, key)
+            return Node.leaf(Series(), axes, shape, key)
         if torch.equal(value, again):
-            return Node(Series.of(value, init.exp), axes, shape, key)
+            return Node.leaf(Series.of(value, init.exp), axes, shape, key)
         self.layout.add_source(key, axes)
         parts = []
         for slice_key, mask in self._slices(key, axes, shape):
             self.layout.add_source(slice_key, axes)
             parts.append((value * mask, par_mul(source(key), source(slice_key)), Families()))
         if not parts:
-            return Node(Series.of(value, init.exp, source(key)), axes, shape, key)
-        return Node(Series({Fraction(init.exp): Term.of(parts, bound=len(parts))}), axes, shape, key)
+            return Node.leaf(Series.of(value, init.exp, source(key)), axes, shape, key)
+        return Node.leaf(Series({Fraction(init.exp): Term.of(parts, bound=len(parts))}), axes, shape, key)
 
     def _slices(self, key: str, axes: tuple, shape: tuple) -> list:
         """The slices of a random init along its fixed axes that are parity sources of their own besides the whole
@@ -506,8 +504,7 @@ class LimitModel:
             axes = self.act_axes(t)
             if len(axes) != x.ndim:
                 raise ValueError(f"input {t.name!r}: TP physical rank {x.ndim} does not match axes {axes}")
-            values[(t.name, 0)] = node = Node(Series.of(x), axes, tuple(x.shape), t.name)
-            node.set_noise(exact)
+            values[(t.name, 0)] = Node.leaf(Series.of(x), axes, tuple(x.shape), t.name)
         self._batch, self._same_batch = {k: v.value.coef(0) for k, v in values.items()}, None
         if step == 0:
             self.init_batch = self._batch

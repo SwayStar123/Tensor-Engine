@@ -340,8 +340,5 @@ def _masked(model, x, mask, shape: tuple, name: str):
     """x times a fixed mask series, exact (no sampled mean): a drawn mask, or the fading per-example branch's
     deterministic no-drop mask 1 + rho^2 r^(2e) in place of a draw (its rare drops are not drawn: `limit`'s
     approximation)."""
-    from ..tp.series import Series
     from ..tp.tape import Node
-    node = Node(mask, x.axes, shape)
-    node.set_noise(Series)
-    return model.tape.bilinear(lambda a, m: a * m, x, node, x.axes, name=name, same_sign=True)
+    return model.tape.bilinear(lambda a, m: a * m, x, Node.leaf(mask, x.axes, shape), x.axes, name=name, same_sign=True)
