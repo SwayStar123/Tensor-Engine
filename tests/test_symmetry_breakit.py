@@ -10,7 +10,7 @@ import pytest
 
 from tensor_engine import Graph, measurable
 from tests.test_measurable import build
-from tests.test_measurable_controls import HEADS, _off_diagonal, _states_uncorrelated
+from tests.test_measurable_controls import HEADS, OFF, _off_diagonal, _states_uncorrelated
 
 SIZES = {"vocab": 8, "d_model": 16, "heads": HEADS, "head_dim": 8, "half": 4, "kv": HEADS // 2}
 
@@ -116,12 +116,12 @@ def test_a_correlated_operand_is_stated_and_measured_correlated(name):
 @pytest.mark.parametrize("name", DISCHARGED)
 def test_an_uncorrelated_operand_is_discharged_and_measured_at_the_null(name):
     """An odd per-entry map, a tied projection (each operand alone), a repeat of whole heads: the entries stay
-    uncorrelated, certified at the contraction, and measured at the null (a repeat of every head twice: over the
-    distinct heads)."""
+    uncorrelated, certified at the contraction, and measured inside the null's calibrated threshold (`OFF`, level 1e-2; a repeat of
+    every head twice: over the distinct heads)."""
     graph = _attention(DISCHARGED[name])
     facts = measurable.analyse(graph)
     operand = graph.tensors["q_rep" if "q_rep" in graph.tensors else "q_out"]
     assert measurable.uncorrelated_along(facts, operand, operand.dims.index(graph.dims["head_dim"])), name
     assert not _states_uncorrelated(graph), name
     x = _operand(graph)
-    assert _off_diagonal(x[:, :, ::2] if "q_rep" in graph.tensors else x) <= 2, name
+    assert _off_diagonal(x[:, :, ::2] if "q_rep" in graph.tensors else x) <= OFF, name
