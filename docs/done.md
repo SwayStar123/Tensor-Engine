@@ -1,7 +1,7 @@
 # Done
 - **Centred norm backward (2026-11-11).** LayerNorm / BatchNorm / GroupNorm read `layer_norm_backward` (Lean, on
   `Ops.layernormVjp`) instead of the RMS claim, state `bounded centred share`, and attain at init only over ≥ 3
-  entries; a fixed zero gain is a structural zero (break-it). No coefficient changes.
+  entries; a gain zero at init is a structural zero (fixed) or refused (learned). No coefficient changes.
 - **Smaller Lean modules (task 116, 2026-11-10).** Solver certificates: one module per solve, per gauge check and per
   search; eight hand-written proof files split along their sections. Statements and `#print axioms` unchanged;
   worst one-edit re-check 55.7 s -> 17.7 s (mean 6.4 s over 164 modules).
