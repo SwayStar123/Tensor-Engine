@@ -7,10 +7,10 @@ one samples the shipped step.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 
 from .assumptions import Stated
-from .calculus import update_descriptors
+from .calculus import Transform, update_descriptors
 from .errors import DerivationError
 from .exponents import ONE, Envelope, Mono
 from .grades import Expression
@@ -122,10 +122,12 @@ def _moved_scales(d: Derivation, other: Derivation) -> dict[str, Mono] | None:
 
 def _graded_step(optimizer, r) -> bool:
     """Whether the parameter's declared step moves exactly with a rescaling of its weight as `rescaling.moved_rule` reads
-    it: no manifold, clip or gradient-coupled L2; its step and damped quantities each of one grade (`grades`)."""
+    it: no manifold, clip or gradient-coupled L2; its step and damped quantities each of one grade (`grades`). A clip
+    anywhere in its transform refuses, even under a wrapper that divides the step's RMS out: its state may hold the
+    clipped steps."""
     param, geometry = r.param, r.geometry
     transform = optimizer.transform_for(param, geometry)
-    if optimizer.manifold_for(param, geometry) is not None or transform.clip_premise is not None \
+    if optimizer.manifold_for(param, geometry) is not None or any(t.clip_premise is not None for t in _parts(transform)) \
             or optimizer.gradient_coupled_l2_for(param, geometry):
         return False
     output, damping = optimizer.records_for(param, geometry)
@@ -135,6 +137,14 @@ def _graded_step(optimizer, r) -> bool:
     if damping is None or damped is None:
         return damping is None and damped is None
     return all(_graded(quantity, damped, 0) for quantity in damping)
+
+
+def _parts(transform: Transform):
+    """``transform`` and every transform its fields hold, recursively."""
+    yield transform
+    for f in fields(transform):
+        if isinstance(part := getattr(transform, f.name), Transform):
+            yield from _parts(part)
 
 
 def _graded(expression: Expression, gradient, weight) -> bool:

@@ -425,7 +425,7 @@ class Transform:
     normalises_after_filter = False  # the direction is normalised after its momentum filter
     weight_relative = False # the step is a multiple of the weight's own RMS: ``entry`` is per unit of it (`Chain.lr`)
     # the premise that its clip of the step's RMS stays inactive (`update_norms.Clipped`), refused where the RMS grows
-    # (`clip_binds`); None: no clip, or the step is renormalised (`UnitRMS`, normalised `Relative`, `PostSecondMoment`).
+    # (`clip_binds`); None: no clip, or each step is divided by its own RMS (`UnitRMS` "actual", normalised `Relative`).
     # A composite exposes each part's whose clip reaches the step's size (`Wrapper`'s inner, `Grafted`'s norm)
     clip_premise: Stated | None = None
     second_moment_normalised = False # denominator is a running root second moment

@@ -14,7 +14,7 @@ import torch
 from tensor_engine import Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import Assumptions, Structure
 from tensor_engine.calculus import (ADAM, MUON, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise, OneUseDirection,
-                                    Orthogonal, executed_transforms, transform_named, transform_rule_data,
+                                    Identity, Orthogonal, executed_transforms, transform_named, transform_rule_data,
                                     with_settings)
 from tensor_engine.claims import update_norms as update_norm_claims
 from tensor_engine.claims.update_norms import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN
@@ -246,6 +246,17 @@ def test_rank_one_gradient_rms_by_shape_and_by_actual():
     actual = UnitRMS(by="actual").execute(g, {}, 1, (0.9, 0.99), 1e-7).pow(2).mean().sqrt().item()
     assert shape == pytest.approx(0.2 / math.sqrt(rows) * newton_schulz_polynomial(1.0), rel=1e-3)
     assert actual == pytest.approx(0.2, rel=1e-5)
+
+
+@pytest.mark.parametrize("transform", [UnitRMS(Identity(memory_class="fixed"), by="actual"), Balanced()],
+                         ids=["unit_rms_actual", "balanced"])
+def test_a_normalised_step_is_exactly_degree_zero_down_to_tiny_gradients(transform):
+    """Regression: the step's normalisation has no absolute floor above the dtype's smallest normal, so a gradient
+    2^-110 (~1e-33) times smaller gives the identical step (its RMS below 1e-30, its rows' norms on both sides)."""
+    gen = torch.Generator().manual_seed(0)
+    g = torch.randn(7, 8, generator=gen, dtype=torch.float64) * torch.logspace(-3, 3, 7, dtype=torch.float64)[:, None]
+    big, tiny = (transform.execute(g * scale, {}, 1, BETAS, 1e-8) for scale in (1.0, 2.0 ** -110))
+    assert torch.equal(big, tiny)
 
 
 def test_engine_optimizer_momentum_reaches_the_wrapped_transform():
@@ -644,7 +655,6 @@ def test_a_clip_on_sgd_is_refused_where_the_step_rms_grows_and_stated_elsewhere(
     alone only while it is inactive. Heavy-ball SGD on slow memory sums ~ D / B lags, so its derived step RMS (update
     over lr) grows along tokens: the clip binds there, refused. On fixed memory it falls along both: SGD's rule, on the
     stated clip premise. A gradient-free inner (Adam) is bounded, so it keeps its rule under the premise."""
-    from tensor_engine.calculus import Identity
     from tensor_engine.sde import Undetermined
     from tensor_engine.update_norms import UPDATE_CLIPPING
     scale = TrainingScale.weak_force()
@@ -664,8 +674,10 @@ def test_a_clip_on_sgd_is_refused_where_the_step_rms_grows_and_stated_elsewhere(
 
 def test_a_wrapper_over_a_clip_keeps_its_cap_unless_it_renormalises_the_step():
     """A8: the cap is read through a wrapper that leaves the step's RMS alone (`Corrected`), refused
-    on `schedule` and in `Chain.lr` exactly as the bare clip; a wrapper that divides the step's RMS out declares none."""
-    from tensor_engine.calculus import SGD, Identity
+    on `schedule` and in `Chain.lr` exactly as the bare clip, and through one that rescales it by a shape constant or
+    a running moment of the clipped steps (`UnitRMS` by shape, `PostSecondMoment`); a wrapper that divides each step's
+    RMS out declares none."""
+    from tensor_engine.calculus import SGD
     from tensor_engine.filter_transforms import Corrected
     from tensor_engine.errors import DerivationError
     from tensor_engine.model_zoo.models import mlp
@@ -684,8 +696,9 @@ def test_a_wrapper_over_a_clip_keeps_its_cap_unless_it_renormalises_the_step():
         with pytest.raises(DerivationError, match="its step RMS grows like .*, so its clip may bind"):
             Chain(wrapper).lr(grown, Mono())
     fixed = Clipped(Identity(memory_class="fixed"))
-    for wrapper in (UnitRMS(Clipped(Identity())), UnitRMS(fixed, by="actual"), Relative(fixed),
-                    PostSecondMoment(fixed)):
+    for wrapper in (UnitRMS(Clipped(Identity())), PostSecondMoment(fixed)):
+        assert wrapper.clip_premise == UPDATE_CLIPPING, wrapper
+    for wrapper in (UnitRMS(fixed, by="actual"), Relative(fixed)):
         assert wrapper.clip_premise is None, wrapper
     assert Relative(Clipped(Identity()), normalised=False).clip_premise == UPDATE_CLIPPING
 
@@ -693,7 +706,7 @@ def test_a_wrapper_over_a_clip_keeps_its_cap_unless_it_renormalises_the_step():
 def test_a_graft_exposes_its_norm_parts_clip_premise_not_its_directions():
     """The graft's step has its norm part's Frobenius norm, so that part's clip reaches it (refused in `Chain.lr` where
     the RMS grows); the direction part's size is divided out."""
-    from tensor_engine.calculus import Grafted, Identity
+    from tensor_engine.calculus import Grafted
     from tensor_engine.errors import DerivationError
     from tensor_engine.model_zoo.models import mlp
     from tensor_engine.update_norms import UPDATE_CLIPPING
@@ -711,7 +724,7 @@ def test_a_clip_on_sgd_is_refused_where_its_width_step_grows():
     """A8 along the derivation's axes: SGD's step is its gradient, so the clip binds where that grows along an axis
     (refused, naming it); where it falls the rule is SGD's. The derivation of an MLP has none growing; one is made by
     raising a parameter's output gradient by the width."""
-    from tensor_engine.calculus import SGD, Identity
+    from tensor_engine.calculus import SGD
     from tensor_engine.errors import DerivationError
     from tensor_engine.model_zoo.models import mlp
     clipped = Chain(Clipped(Identity()))

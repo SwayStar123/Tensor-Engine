@@ -18,7 +18,7 @@ from tensor_engine.rescaling import Rescalings
 from tensor_engine.solve import EXCHANGE_MIDPOINT
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.update_norms import NORMUON_STEP, Clipped
+from tensor_engine.update_norms import NORMUON_STEP, Clipped, PostSecondMoment, UnitRMS
 from tensor_engine.validate import _classes, _inputs, _mean_loss, _ratios
 from tests.derivation_grid import GRAPHS, OPTIMIZERS
 from tests.test_op_order import pair
@@ -50,15 +50,16 @@ def points(graph, optimizer):
     return d, [exchange.order_point(d, optimizer, Assumptions(), (), None, traded, k) for k in range(traded.orders)]
 
 
-def losses(d, rules, optimizer, shape, steps=6, scale=1.0):
-    """The loss before each of ``steps`` steps (lr 0.1 / ``scale`` on the loss times ``scale``: the same unclipped
-    dynamics on gradients ``scale`` times larger; eps 1e-3, decoupled weight decay 0.1), in float64."""
+def losses(d, rules, optimizer, shape, steps=6, scale=1.0, degree=1):
+    """The loss before each of ``steps`` steps (lr 0.1 / ``scale`` ** ``degree`` on the loss times ``scale``: for a
+    step of that gradient degree, the same unclipped dynamics on gradients ``scale`` times larger; eps 1e-3, decoupled
+    weight decay 0.1), in float64."""
     dtype = torch.get_default_dtype()
     torch.set_default_dtype(torch.float64)
     try:
         torch.manual_seed(0)
         model = GraphModel(d.graph, d, rules, shape)
-        opt = EngineOptimizer(param_groups(model, 0.1 / scale, 1e-3, optimizer=optimizer, base_weight_decay=0.1,
+        opt = EngineOptimizer(param_groups(model, 0.1 / scale ** degree, 1e-3, optimizer=optimizer, base_weight_decay=0.1,
                                            base_betas=(0.9, 0.99)))
         out = []
         for step in range(steps):
@@ -188,8 +189,11 @@ def far_clip():
 
 
 FIXED = MemoryClass.FIXED
-NESTED_CLIPS = {    # a clip at 1e8 in a graft's norm part: beyond the executed check's sampled gradients
+POST_MOMENT_CLIP = PostSecondMoment(Clipped(Identity(memory_class=FIXED), d=1e8))   # V holds the clipped steps
+NESTED_CLIPS = {    # a clip at 1e8 under a wrapper: beyond the executed check's sampled gradients
     "graft_muon": Chain(Grafted(far_clip(), Orthogonal())),
+    "post_moment": Chain(POST_MOMENT_CLIP),
+    "graft_post_moment": Chain(Grafted(POST_MOMENT_CLIP, Orthogonal())),
     "graft_adam": Chain(Grafted(far_clip(), Elementwise())),
     "graft_of_graft": Chain(Grafted(Grafted(far_clip(), Elementwise()), Orthogonal())),
     "graft_relative": Chain(Grafted(Relative(Clipped(Identity(memory_class=FIXED), d=1e8), normalised=False),
@@ -198,9 +202,9 @@ NESTED_CLIPS = {    # a clip at 1e8 in a graft's norm part: beyond the executed 
 
 
 @pytest.mark.parametrize("optimizer", NESTED_CLIPS.values(), ids=NESTED_CLIPS)
-def test_a_far_clip_nested_in_a_grafts_norm_keeps_the_statement_by_its_grades(optimizer):
-    """Regression: the graft exposes its norm part's clip premise, so the symbolic check refuses a clip the executed
-    check never reaches."""
+def test_a_far_clip_nested_in_a_wrapper_keeps_the_statement_by_its_grades(optimizer):
+    """Regression: the symbolic check refuses a clip anywhere in the step's transform, which the executed check never
+    reaches (a graft's norm part; a post second moment, whose V averages the clipped steps)."""
     d = derive_for(pair("contract"), optimizer)
     assert not d.exchange_certificates
     assert d.uncertified_exchanges == {("U", "W"): "U's step is not covariant with its weight by its declared grades"}
@@ -216,6 +220,31 @@ def test_a_far_clip_in_a_grafts_norm_trains_apart_once_it_binds():
     shape = Shape({"in": 8, "k": 4, "d": 16}, _ratios("width", 4), {})
     mid = losses(d, parameterize(d, optimizer), optimizer, shape, scale=1e7)
     assert max(gap(mid, losses(o, parameterize(o, optimizer), optimizer, shape, scale=1e7)) for o in others) > 1e-3
+
+
+def test_a_far_clip_under_a_post_second_moment_trains_apart_once_it_binds():
+    """Executed: the post second moment's step is of gradient degree 0, so on gradients 1e9 times larger (lr kept) the
+    unclipped dynamics are unchanged while the 1e8 clip binds, and the exchanged points train apart (s = 2: exactly
+    together at the base); uncertified."""
+    optimizer = NESTED_CLIPS["post_moment"]
+    d, others = points(pair("contract"), optimizer)
+    assert not d.exchange_certificates
+    shape = Shape({"in": 8, "k": 4, "d": 16}, _ratios("width", 4), {})
+    for scale, apart in ((1.0, False), (1e9, True)):
+        mid = losses(d, parameterize(d, optimizer), optimizer, shape, steps=8, scale=scale, degree=0)
+        gaps = [gap(mid, losses(o, parameterize(o, optimizer), optimizer, shape, steps=8, scale=scale, degree=0))
+                for o in others]
+        assert (max(gaps) > 1e-3) if apart else max(gaps) < ROUNDOFF, (scale, gaps)
+
+
+def test_a_clip_two_levels_under_renormalising_wrappers_is_refused():
+    """The symbolic check walks the transform's whole tree: a clip under two wrappers that each divide the step's RMS
+    out (so neither forwards its clip premise) still refuses."""
+    optimizer = Chain(UnitRMS(Relative(Clipped(Identity(memory_class=FIXED), d=1e8)), by="actual"))
+    assert optimizer.transform.clip_premise is None and optimizer.transform.inner.clip_premise is None
+    d = derive_for(pair("contract"), optimizer)
+    assert not d.exchange_certificates
+    assert d.uncertified_exchanges == {("U", "W"): "U's step is not covariant with its weight by its declared grades"}
 
 
 def test_a_rescaling_through_a_norm_rests_on_its_eps():

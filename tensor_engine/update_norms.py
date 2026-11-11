@@ -82,7 +82,10 @@ class UnitRMS(Wrapper):
     gamma: float = 0.2
     by: str = "shape"
     scalar_multiple = True
-    clip_premise = None         # the rescale to a target RMS sets the step's size, as the clip would
+
+    @property
+    def clip_premise(self):
+        return None if self.by == "actual" else self.inner.clip_premise    # "actual" divides the clipped RMS out
 
     def lag_response(self, t, uses):
         """The inner's for "shape" (a fixed per-shape rescale); none for "actual" (each step renormalised)."""
@@ -162,11 +165,12 @@ class UnitRMS(Wrapper):
         return self.inner.vectors()
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
+        import torch
         u = self._inner_step(g, state, t, betas, eps, weight)
         if self.by == "shape":
             rho = self._shape_rms(*g.shape)
         else:
-            rho = u.pow(2).mean().sqrt().clamp_min(1e-30)
+            rho = u.pow(2).mean().sqrt().clamp_min(torch.finfo(u.dtype).tiny)     # a zero step stays zero
         return u * (self.gamma / rho)
 
     def first_step(self, law, betas):
@@ -383,12 +387,13 @@ class Balanced(Transform):
     @staticmethod
     def balance(g, tau: float = 1e-3, iterations: int = 11, side: str = "in"):
         """Sinkhorn-balance a matrix, normalising rows last (columns when ``side="out"``)."""
+        import torch
         if side == "out":
             return Balanced.balance(g.T, tau, iterations, "in").T
         rho = g.norm(dim=1, keepdim=True)
         update = g * (rho > tau * rho.mean())
         for k in range(iterations):
-            update = update / update.norm(dim=1 - k % 2, keepdim=True).clamp_min(1e-30)
+            update = update / update.norm(dim=1 - k % 2, keepdim=True).clamp_min(torch.finfo(update.dtype).tiny)
         return update * update.shape[1] ** 0.5
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
@@ -580,7 +585,6 @@ class PostSecondMoment(Wrapper):
     second_moment_bias_corrected = False    # uncorrected, as published
     centred_response = False
     weight_relative = False         # the division removes a weight-relative inner's scale
-    clip_premise = None             # and renormalises a clipped step
     spectral = False                # D Q is not U f(S) V^T
 
     def __post_init__(self):
