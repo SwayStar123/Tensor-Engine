@@ -1393,9 +1393,11 @@ RANK_PREMISES = (FULL_RANK_GRADIENT, CAPPED_RANK_GRADIENT, RANK_ONE_GRADIENT)
 RANK_PROBE = Mono.of(fan_in=Fraction(1, 3), fan_out=Fraction(1, 5))     # a cap below both fans, asymmetric in them
 
 
-def flat_rank_premise(cap) -> Stated:
+def flat_rank_premise(cap) -> Stated | None:
     """The premise of a flat step's counted rank where its entries do not carry it: no cap, `FULL_RANK_GRADIENT`; a
-    declared cap or rank, `CAPPED_RANK_GRADIENT`."""
+    declared cap or rank, `CAPPED_RANK_GRADIENT`; none for rank one or a rank read off the graph (`RANK_READING`)."""
+    if cap == ONE or (isinstance(cap, ExactRank) and cap.read):
+        return None
     return FULL_RANK_GRADIENT if cap is None else CAPPED_RANK_GRADIENT
 
 
@@ -2650,6 +2652,11 @@ class Grafted(Transform):
 
     def ranked(self, cap):      # the direction's rank only: the norm part's is not the step's
         return Grafted(self.norm, self.direction.ranked(cap))
+
+    @property
+    def pins_flat_rank(self):
+        """A graft of a transform onto itself executes it exactly: its own; else the general probe."""
+        return self.direction.pins_flat_rank if self.norm == self.direction else super().pins_flat_rank
 
     def resolved(self, geometry):
         return Grafted(self.norm.resolved(geometry), self.direction.resolved(geometry))

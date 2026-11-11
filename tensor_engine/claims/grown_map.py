@@ -82,7 +82,8 @@ GROWN_STEP_CERTIFICATE = Claim(
                "<= kappa0, ||D|| <= beta and ||D - D0|| <= M s |eta1| q1 R (M-Lipschitz phi', input RMS R) give "
                "||kappa J_full|| <= kappa0 (beta (2G + 1) + G^2 M R) / L. Split: if kappa J (J_full without the "
                "sandwiched gate term W2 (D - D0) W1) is <= B / L, a K / L bound on kappa J_full forces kappa times the "
-               "gate term <= (K + B) / L. A 1/L budget on the first layer alone does not suffice (tanh counterexample, "
+               "gate term <= (K + B) / L. These budgets are sufficient, not necessary (with unchanged gates a 1/L "
+               "update operator suffices); a 1/L budget on the first layer alone does not suffice (tanh counterexample, "
                "`tests/test_grown_map.py`)."),
     terms=(),
     lean_identity="""

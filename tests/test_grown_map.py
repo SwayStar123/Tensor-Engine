@@ -10,10 +10,12 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive, derive_for, rules, torch_ops
-from tensor_engine.assumptions import (FRACTIONAL_UPDATE_OPERATOR, GROWN_MAP_NEAR_IDENTITY, INDEPENDENT_UPDATE_OPERATOR,
-                                       SIGN_UPDATE_OPERATOR, ExactRank, Structure)
+from tensor_engine.assumptions import (DECAYED_UPDATE_OPERATOR, FRACTIONAL_UPDATE_OPERATOR, GROWN_MAP_NEAR_IDENTITY,
+                                       INDEPENDENT_UPDATE_OPERATOR, RETRACTED_UPDATE_OPERATOR, SIGN_UPDATE_OPERATOR,
+                                       ExactRank, Structure)
 from tensor_engine.calculus import (CAPPED_RANK_GRADIENT, FULL_RANK_GRADIENT, Assignment, Chain, Elementwise, Grafted,
                                    Orthogonal, Sphere, with_rank_premise)
+from tensor_engine.claims import GROWN_STEP_CERTIFICATE
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import DENSE
 from tensor_engine.param_geometry import is_matrix
@@ -73,9 +75,10 @@ def _row_witness(u: torch.Tensor) -> torch.Tensor:
     return u[int(torch.linalg.vector_norm(u, dim=1).argmax())]
 
 
-def _branch(act: str = "tanh", wide: str = "1") -> Graph:
-    """A pre-norm residual block x -> x + L^-1/2 W_b act(W_a rms(x)), W_a: d -> f (f = N^wide), W_b: f -> d."""
-    graph = Graph()
+def _branch(act: str = "tanh", wide: str = "1", positions: Mono = Mono()) -> Graph:
+    """A pre-norm residual block x -> x + L^-1/2 W_b act(W_a rms(x)), W_a: d -> f (f = N^wide), W_b: f -> d; its
+    weight gradients sum over ``positions`` (P_eff)."""
+    graph = Graph(positions=positions)
     d_in, d, f, d_out = graph.dim("in"), graph.dim("d", width=1), graph.dim("f", width=wide), graph.dim("out")
     stream = graph.stream(graph.linear(graph.input("x", d_in, encoding=DENSE), d, "W_e"), "stream",
                           depth=Mono.of(depth=1))
@@ -86,13 +89,13 @@ def _branch(act: str = "tanh", wide: str = "1") -> Graph:
 
 
 def _executed_step(optimizer, d, name: str, w: torch.Tensor, x: torch.Tensor, delta: torch.Tensor,
-                   lr: float) -> torch.Tensor:
+                   lr: float, **group) -> torch.Tensor:
     """One step of the update ``optimizer`` runs on parameter ``name`` of derivation ``d`` (`update_config`), at weight
     ``w``, on the executed use y = W x (rows of ``x``: positions) with output gradient ``delta``: W_after - W_before."""
     p = torch.nn.Parameter(w.clone())
     (torch_ops.linear(x, p, 1, 1) * delta).sum().backward()
     config = update_config(optimizer, d.graph.params[name], d.params[name].geometry)
-    EngineOptimizer([{**config, "params": [p], "lr": lr, "betas": DEFAULT_BETAS, "eps": DEFAULT_EPS}]).step()
+    EngineOptimizer([{**config, "params": [p], "lr": lr, "betas": DEFAULT_BETAS, "eps": DEFAULT_EPS, **group}]).step()
     return p.detach() - w
 
 
@@ -150,9 +153,9 @@ def test_the_engines_step_budget_leaves_the_full_jacobian_change_above_inverse_d
 def test_rank_one_sign_update_exceeds_its_tested_gain_and_stays_stated():
     """The reconciliation's sign counterexample through Adam's executed first step: the gradient sum_p delta_p x_p^T
     over P = n positions with Sigma = v v^T, v uniform, has sign pattern sign(xi_i) sign(v^T h_j), rank one: ||S||_R = n
-    against the engine's tested gain n / sqrt(P_eff) = sqrt(n), while every position has P_eff(e_p) = P and P_* = 1. The
-    fans do not decide it: Adam's grown maps state the sign reading."""
-    d = derive_for(_branch(), ADAM)
+    against the use's tested gain n / sqrt(P_eff) = sqrt(n) on a graph declaring P = N positions, while every position
+    has P_eff(e_p) = P and P_* = 1. The fans do not decide it: Adam's grown maps state the sign reading."""
+    d = derive_for(_branch(positions=N), ADAM)
     assert d.grown_operators == {"W_a": (SIGN_UPDATE_OPERATOR,), "W_b": (SIGN_UPDATE_OPERATOR,)}
     assert SIGN_UPDATE_OPERATOR in d.stated and GROWN_MAP_NEAR_IDENTITY in d.stated
     n = 128
@@ -170,8 +173,7 @@ def test_rank_one_sign_update_exceeds_its_tested_gain_and_stays_stated():
     assert torch.equal(sign, sign[0, 0] * torch.outer(sign[:, 0], sign[0]))       # exactly rank one: ||S||_R = n
     off = _fro(update - sign)                                  # ||U||_R is within ||U - S||_F of ||S||_R (m = n)
     assert n - off <= _rms_below(update, sign[0]) and _rms_above(update) <= (n + off) * (1 + n * n * EPS)
-    gain = mono_max(rules.update_gains(N, N, Structure.SIGN, positions=N))
-    assert math.isclose(gain.value({"width": n}), math.sqrt(n))
+    assert math.isclose(_tested_gain(d, "W_a", n), math.sqrt(n)) and n - off >= 2 * math.sqrt(n)
 
 
 def test_aligned_and_flat_updates_are_their_operator_scale():
@@ -303,7 +305,8 @@ def _tested_gain(d, use: str, n: int) -> float:
     """The use's tested gain as the derivation reads it (its structure and rank), at width n."""
     op = next(op for op in d.graph.ops if op.output.name == use)
     how, rank = rules.param_structure(op, d.assumptions), rules.update_rank(op, d.assumptions)
-    return mono_max(rules.update_gains(*read_fans(op), how, rank=rank)).value({"width": n})
+    gains = rules.update_gains(*read_fans(op), how, positions=op.attrs["positions"], rank=rank)
+    return mono_max(gains).value({"width": n})
 
 
 def _batch_one_step(optimizer, d, n: int, seed: int, lr: float = 1.0) -> torch.Tensor:
@@ -330,11 +333,11 @@ def test_a_pinned_flat_step_reads_the_declared_rank(name):
 
 @pytest.mark.parametrize("name", PINNED)
 def test_a_pinned_flat_step_on_undeclared_counts_states_its_rank(name):
-    """Negative control: without declared counts the step reads its counted rank and states that premise
+    """Negative control: without declared counts the step reads its counted rank and rests on that premise
     (`full_rank_gradient`, or `capped_rank_gradient` under a cap)."""
     optimizer, premise = PINNED[name]
     d = derive_for(_branch(), optimizer)
-    assert d.grown_operators["W_a"] == () and premise in d.stated
+    assert d.grown_operators["W_a"] == (premise,) and premise in d.stated
 
 
 @pytest.mark.parametrize("name", EXECUTED_PINNED)
@@ -349,10 +352,11 @@ def test_a_rank_one_pinned_step_breaks_its_stated_premise(name):
     assert _rms_below(unit, _row_witness(unit)) >= 2 * _tested_gain(d, "W_a", n)
 
 
-@pytest.mark.parametrize("transform", (EXACT_POLAR, UnitRMS(EXACT_POLAR, 0.2, by="shape")))
+@pytest.mark.parametrize("transform", (EXACT_POLAR, UnitRMS(EXACT_POLAR, 0.2, by="shape"),
+                                       Grafted(EXACT_POLAR, EXACT_POLAR)))
 def test_a_flat_step_whose_entries_carry_the_rank_needs_no_rank_premise(transform):
-    """Polar's entries carry sqrt(r) (as does a shape-fixed RMS of them): at the engine's lr its executed rank-one step
-    stays within mu N^gain at r = min(fans), with no rank premise."""
+    """Polar's entries carry sqrt(r) (as do a shape-fixed RMS of them and polar grafted onto itself): at the engine's lr
+    its executed rank-one step stays within mu N^gain at r = min(fans), with no rank premise."""
     assert not transform.pins_flat_rank and with_rank_premise(transform, (), ()) == ()
     optimizer = Chain(transform, "flat")
     d = derive_for(_branch(), optimizer)
@@ -375,3 +379,54 @@ def test_a_bare_flat_declaration_states_its_rank():
         ranked = Assumptions(update_alignment=Structure.FLAT, update_ranks=(("W_a", rank), ("W_b", rank)))
         d = derive(_contraction_branch(), ranked)
         assert d.grown_operators == {"W_a": (CAPPED_RANK_GRADIENT,), "W_b": (CAPPED_RANK_GRADIENT,)}
+    # a per-parameter declaration is no descriptor evidence either; executed, a rank-one step there is n against sqrt(n)
+    d = derive(_branch(), Assumptions(structures=(("W_a", Structure.FLAT), ("W_b", Structure.FLAT))))
+    assert d.grown_operators == {"W_a": (FULL_RANK_GRADIENT,), "W_b": (FULL_RANK_GRADIENT,)}
+    n = 64
+    step = _batch_one_step(SGD, d, n, seed=n)
+    assert _rms_below(step / step.pow(2).mean().sqrt(), step[0]) >= 2 * _tested_gain(d, "W_a", n) == 2 * math.sqrt(n)
+
+
+def test_a_manifold_steps_retraction_is_stated_outside_its_transform():
+    """Sphere(Muon, raw) at W = (I + sqrt(n) v v^T) / sqrt(2 + 2 / sqrt(n)) (||W||_F = sqrt(n)) and G = I: the polar
+    direction is I (RMS operator lr, its flat gain), but the retraction's first-order -lr (I - <W, I> / n W) moves v by
+    lr (sqrt(n) - 1) / 2. Stated, not certified."""
+    optimizer = Sphere(EXACT_MUON, step="raw")
+    d = derive_for(_branch(), optimizer)
+    assert d.grown_operators["W_a"] == () and FULL_RANK_GRADIENT not in d.stated     # the polar entries carry the rank
+    assert RETRACTED_UPDATE_OPERATOR in d.param_stated["W_a"] and RETRACTED_UPDATE_OPERATOR in d.stated
+    assert DECAYED_UPDATE_OPERATOR not in d.stated                                    # the radius replaces decay
+    n, lr = 256, 1e-6
+    v = torch.ones(n, **DOUBLE) / math.sqrt(n)
+    w = (torch.eye(n, **DOUBLE) + math.sqrt(n) * torch.outer(v, v)) / math.sqrt(2 + 2 / math.sqrt(n))
+    eye = torch.eye(n, **DOUBLE)
+    step = _executed_step(optimizer, d, "W_a", w, eye, eye, lr)          # gradient delta^T x = I
+    assert _rms_below(step, v) >= lr * ((math.sqrt(n) - 1) / 2 - 1) > 4 * lr  # first order, lr^2 n terms aside
+
+
+def test_decoupled_decay_is_stated_outside_its_transform():
+    """Muon with decoupled decay at a spectrally coherent W = sqrt(n) v v^T (||W||_op = ||W||_F = sqrt(n)): the polar
+    part of the step has RMS operator lr, the decay part lr wd sqrt(n) along v. Stated, not certified."""
+    d = derive_for(_branch(), EXACT_MUON)
+    assert d.grown_operators["W_a"] == () and DECAYED_UPDATE_OPERATOR in d.param_stated["W_a"]
+    assert DECAYED_UPDATE_OPERATOR not in derive_for(_branch(), SGD).stated      # aligned: the Frobenius ceiling bounds it
+    n, lr, wd = 64, 1e-3, 1.0
+    gen = torch.Generator().manual_seed(n)
+    v = torch.ones(n, **DOUBLE) / math.sqrt(n)
+    eye = torch.eye(n, **DOUBLE)
+    step = _executed_step(EXACT_MUON, d, "W_a", math.sqrt(n) * torch.outer(v, v), eye,
+                          torch.randn(n, n, generator=gen, **DOUBLE), lr, weight_decay=wd)
+    assert _rms_below(step, v) >= lr * (wd * math.sqrt(n) - 1) > 4 * lr        # decay along v, less the polar part
+
+
+def test_the_operator_readings_keep_their_quantifiers():
+    """The sign and independent operator results keep their probability event, constants and limit; the grown-map
+    step budgets are sufficient, not necessary."""
+    sign, independent = SIGN_UPDATE_OPERATOR.statement, INDEPENDENT_UPDATE_OPERATOR.statement
+    for part in ("probability >= 1 - 6 exp(-min(m, n) / (128 pi^2))", "F / (64 pi^1.5) <= ||S||_op <= 512 F",
+                 "not the common one over depths"):
+        assert part in sign
+    for part in ("(1 + o_P(1)) as sqrt(m) + sqrt(n) -> infinity", "not a samplewise bound"):
+        assert part in independent
+    assert "sufficient, not necessary" in GROWN_STEP_CERTIFICATE.statement
+    assert "sufficient budgets" in GROWN_MAP_NEAR_IDENTITY.statement

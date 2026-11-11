@@ -483,6 +483,17 @@ INDEPENDENT_UPDATE_OPERATOR = Stated(
     special_cases=("normalized_update_operator",),
 )
 
+# The parts of an executed step outside its transform's (`solve._descriptor_flat_operators` states them)
+RETRACTED_UPDATE_OPERATOR = Stated(
+    "grown update operator: retraction",
+    "A constrained step's executed change adds its retraction's term (a sphere's: a multiple of W), whose RMS operator "
+    "is assumed within the transform's tested gain: along a spectrally coherent W it can exceed it by ~sqrt(n).")
+
+DECAYED_UPDATE_OPERATOR = Stated(
+    "grown update operator: decay",
+    "Decoupled weight decay adds -lr wd W to the step; its RMS operator lr wd ||W||_R is assumed within the "
+    "transform's tested gain: a spectrally coherent W (||W||_op ~ ||W||_F) exceeds it by ~sqrt(n).")
+
 FRACTIONAL_UPDATE_OPERATOR = Stated(
     "grown update operator: fractional coherence",
     "An update read with a fractional coherence has its RMS operator norm within a constant of its tested gain (only "
