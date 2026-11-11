@@ -22,31 +22,40 @@ from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Affine, Envelope, Var
 from tensor_engine.lp import combination
 from tests.lean_runner import failure, lake, lean_file as check_lean_file, requires_lean
-from tools.solver_certificates import CERTIFIED, certificates, derivations, lean_file, uniqueness
+from tools.solver_certificates import CERTIFIED, certificates, derivations, files, lean_modules, uniqueness
 
 F = Fraction
 
 
+def umbrella(name):
+    return lean_modules(name)[f"{name}.lean"]
+
+
+def all_modules(name):
+    return "".join(lean_modules(name).values())
+
+
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_certificate_files_are_current(name):
-    path = sc.CERT_DIR / f"{name}.lean"
-    assert path.exists() and path.read_text(encoding="utf-8") == lean_file(name), \
-        f"{path.name} is stale: run `python -m tensor_engine.claims.solver_certificates --write`"
+    for path, text in lean_modules(name).items():
+        path = sc.CERT_DIR / path
+        assert path.exists() and path.read_text(encoding="utf-8") == text, \
+            f"{path.name} is stale: run `python -m tensor_engine.claims.solver_certificates --write`"
 
 
 def test_no_stale_certificate_files():
-    expected = {"Check.lean", "Pruning.lean"} | {f"{name}.lean" for name in CERTIFIED}
-    assert {p.name for p in sc.CERT_DIR.glob("*.lean")} == expected
+    expected = {"Check.lean", "Pruning.lean"} | {path.relative_to(sc.CERT_DIR).as_posix() for path in files()}
+    assert {path.relative_to(sc.CERT_DIR).as_posix() for path in sc.CERT_DIR.rglob("*.lean")} == expected
 
 
 def test_every_certified_derivation_is_proved_in_lean():
     """Proofs/Solver.lean imports each certificate file and applies the claim to it; the axiom check covers it."""
     proofs = (FORMAL / "TensorEngine" / "Proofs" / "Solver.lean").read_text(encoding="utf-8")
-    with_envelopes = tuple(name for name in CERTIFIED if "def envelopes :" in lean_file(name))
+    with_envelopes = tuple(name for name in CERTIFIED if "def envelopes :" in umbrella(name))
     expected = tuple(f"Solver.{name}.{theorem}" for name in CERTIFIED
                      for theorem in ("lex_max", "unique", "pruning_checks"))
     expected += tuple(f"Solver.{name}.sampled_envelopes_match" for name in with_envelopes)
-    with_searches = tuple(name for name in CERTIFIED if "def searches :" in lean_file(name))
+    with_searches = tuple(name for name in CERTIFIED if "def searches :" in umbrella(name))
     expected += ("Solver.searchCheck_sound",)
     expected += tuple(f"Solver.{name}.searches_sound" for name in with_searches)
     expected += tuple(f"Solver.Controls.{name}" for name in (
@@ -71,7 +80,7 @@ def test_no_headline_theorem_quantifies_over_an_empty_generated_list():
     """A universal headline must not become true solely because its generated collection is empty."""
     proofs = (FORMAL / "TensorEngine" / "Proofs" / "Solver.lean").read_text(encoding="utf-8")
     for name in CERTIFIED:
-        generated = lean_file(name)
+        generated = all_modules(name)
         empty = re.findall(r"def (\w+) : List \w+ := \[\]", generated)
         for collection in empty:
             assert not re.search(rf"theorem Solver\.{name}\.[\w]*(?:exact|forall)[\w]*\s*:\s*∀ \w+ ∈ "
@@ -87,15 +96,16 @@ def test_retained_runtime_searches_are_kernel_checked():
                 if isinstance(certificate, sc.SearchCertificate)]
     all_searches = [certificate for _, corpus, _, _ in map(certificates, CERTIFIED)
                     for certificate in corpus.certificates if isinstance(certificate, sc.SearchCertificate)]
-    text = lean_file("PrenormTanhHalfSgd")
-    union_text = lean_file("AttentionUnitScoresAdam")
+    text = all_modules("PrenormTanhHalfSgd")
+    union_text = all_modules("AttentionUnitScoresAdam")
     for _, corpus, _, _ in map(certificates, CERTIFIED):
         retained = [c for c in corpus.certificates if isinstance(c, sc.SearchCertificate)]
         assert len({(repr(c.rows), repr(c.weights)) for c in retained}) == len(retained)
         assert all(c.samples for c in retained if len(c.weights) > 1)   # a joint ray's gradients, checked at its point
     assert all(sc.verify(certificate) == [] for certificate in searches)
     assert all(sc.search_check(certificate) for certificate in all_searches)
-    assert "theorem search_checks : searches.all searchCheck = true := by decide +kernel" in text
+    assert "theorem search_checks : searches.all searchCheck = true" in text
+    assert "theorem search0_check : searchCheck search0 = true := by decide +kernel" in text
     assert "SearchTree.leaf" in text
     assert "SearchTree.split" in union_text and "infeasible :=" in union_text
 
@@ -228,7 +238,7 @@ def test_every_pruning_step_has_an_independent_certificate():
                 assert combined == witness.target[0]
                 assert all(value >= 0 for value in witness.dual.values())
                 assert sum(value * assumptions[row][1] for row, value in witness.dual.items()) <= witness.target[1]
-        generated = lean_file(name)
+        generated = umbrella(name)
         assert "def prunings : List (List Row × Certificate × PruningTrace)" in generated
         assert "PruningEquivalent p.1 p.2.2.before p.2.2.after" in generated
 
