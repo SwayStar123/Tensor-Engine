@@ -1,10 +1,22 @@
 """`TE_REQUIRE_LEAN=1` turns a missing `lake` into an aborted run; the summary always counts the Lean skips."""
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
 
 pytest_plugins = ["pytester"]
 
 CASES = """
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
 from tests.lean_runner import LEAN_SKIP_REASON
 
 @pytest.mark.skipif(True, reason=LEAN_SKIP_REASON)
@@ -19,7 +31,13 @@ def test_does_not():
 @pytest.fixture
 def no_lake(pytester):
     pytester.makeconftest("""
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
 import tests.conftest as suite
 
 suite.LAKE = None
@@ -71,3 +89,9 @@ def test_any_other_value_is_an_error(no_lake, monkeypatch, value):
     result = no_lake.runpytest()
     assert f"TE_REQUIRE_LEAN must be unset, 0 or 1, not {value!r}" in result.stderr.str()
     assert result.ret == pytest.ExitCode.USAGE_ERROR
+
+
+def test_the_suite_hook_marks_a_requires_lean_test_as_lean():
+    out = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-m", "lean", "-p", "no:cacheprovider",
+                          "tests/test_lean_differential_linear.py"], capture_output=True, text=True, cwd=ROOT)
+    assert "test_lean_differential_linear.py::" in out.stdout, out.stdout + out.stderr

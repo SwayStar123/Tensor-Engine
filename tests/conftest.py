@@ -739,7 +739,8 @@ def pytest_collection_finish(session):
 
 
 def pytest_terminal_summary(terminalreporter):
-    skipped = sum(report.longrepr[2] == f"Skipped: {LEAN_SKIP_REASON}" for report in terminalreporter.stats.get("skipped", ()))
+    lean_skip = f"Skipped: {LEAN_SKIP_REASON}"
+    skipped = sum(report.longrepr[2] == lean_skip for report in terminalreporter.stats.get("skipped", ()))
     terminalreporter.write_line(f"lean skips: {skipped}")
 
 
