@@ -157,13 +157,12 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
   (octaves, per-seed shift 1σ): r = 0.25 / 0.5 / 1 → 0.075 / 0.17 / 0.32 at s = 3; 0.042 / 0.12–0.16 / 0.31 at
   s = 16. Extra seeds at best ± 1 buy little once r ≳ 0.5, because the fit mixes in seed-1-only points. At s = 3,
   the Δ resolvable at 5 % / 80 % is 2.8·√2·SE ≈ 1.2 r octaves.
-- **Gate 1a.1, slopes, lack of fit and seed count** (`coord.py`, `seeds.py`; history: change logs 2026-11-03 to
-  2026-11-10).
+- **Gate 1a.1, design, tests and looks** (`coord.py`, `design.py`, `seeds.py`; change log 2026-11-11; earlier history:
+  change logs 2026-11-03 to 2026-11-10).
   - **Rule** (the registered row's full text). `coord.py`, widths per model (`coord.WIDTHS`): Llama 128 / 256 / 512
     / 1024 / 2048 / 4096 (4096: change log 2026-11-09), DeepSeek 128 / 256 / 512 / 1024 / 2048 (2048: change log
-    2026-11-06, mix law), each model's seed count derived by the power rule below from a pilot at its widths, in the
-    same job (`slurm/coord_chain.sh`: pilot, `seeds.py`, gate; the count is recorded in `coord/<arch>.count.json`; a
-    CPU number is never used), at init and after 10 steps at lr 2⁻⁸ (engine base) / 2⁻¹⁰ (SP, μP), both models,
+    2026-11-06, mix law), at the registered design and looks below (`coord.py --gate`, `slurm/coord_chain.sh`; a CPU
+    number is never used), at init and after 10 steps at lr 2⁻⁸ (engine base) / 2⁻¹⁰ (SP, μP), both models,
     every arm. The per-width-doubling log₂ slope of the RMS of every residual stream (over its blocks) and every
     loss input (the logits), at init and of its change since init, lies within 0.15 plus its Student-t margin (the
     slope the mean of per-seed slopes; change log 2026-11-06, slope margin; a margin above 0.15 is underpowered and
@@ -181,7 +180,7 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     omitted, an approximation whose bias on a is unsigned). A row a crossover reaches as a tie or through a gain-1
     cycle is a path mix, fitted as RMS² in u = (n₀/n)^{p·(leading − dropped)} to the highest order the widths
     identify (fourth at Llama's 6 widths, third at DeepSeek's 5), undetermined below second (`coord.law_drops`,
-    `crossover.PATH_MIX`; change log 2026-11-06, mix law and remainder). The law's test and the count: below. A row
+    `crossover.PATH_MIX`; change log 2026-11-06, mix law and remainder). The law's tests and the looks: below. A row
     reached by a crossover of a claim that is not an identity, by one moving it both ways or whose coefficient is
     not derived (the small probes' sides move it by different amounts, or the raised sweep diverges without periodic
     growth), by crossovers lowering and raising it, or by laws of different powers is undetermined and fails (change
@@ -192,29 +191,54 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     2026-11-04); the others are two-sided (change log 2026-11-03, crossovers). The engine arm also passes
     `validate.module_conformance` on both models (widths 128 / 256 / 512, depth 2 / 4 / 8 blocks, experts 4 / 8 /
     16, every other stack at 2 blocks; a measurement error fails; change log 2026-10-30) under `validate.gate` at
-    allowance 0.4 (fails outside 0.4 plus k·se, or underpowered), with a seed count from the same pilot
-    (`seeds.conformance_count`; change log 2026-11-06, conformance).
-  - **Test.** A row's law must hold: its lack-of-fit test rejects only on a certified bound against the p-dimensional
-    Hotelling quantile (`experiments.quantiles`), level ≤ α at any cross-width covariance. An unmixed row: Hotelling's
-    T² of the seeds' residuals off the law (normaliser the law's leading power r^{qe}) against 0, bounded below on an
-    enclosed exact annihilator of the law's columns. A mixed row: gpt-6-pro's P37 two-cone statistic T± against the
-    exact cone K of `crossover.PATH_MIX`'s family (`coord.mix_atoms`), along certified polar directions (the count's
-    recorded ones first, re-certified at the gate). Its a must be significantly positive (one-sided t, seeds − 1 df).
-    Every test of a model run is at 0.05 / 2 over its slope checks, low-side fits and module-conformance checks
-    (Bonferroni): 0.05 bounds wrongful rejections; a missed one is bounded by the power. A fit is refused only on
-    certified degeneracy (too few widths or seeds, an exactly singular covariance), never on a numerical rank threshold.
-  - **Count.** Per model, the smallest n at which every low-side t-test, every lack-of-fit test against the row's true
-    mean × n^−0.3 per width (its covariance scaled alike), every slope margin (within 0.15) and every conformance check
-    has power ≥ 0.95, each test's required count computed at the least favourable end of its own confidence interval
-    over the confidence pilot (noncentral t / F inversions; Gaussian seeds). Coverage: the count the truth needs is the
-    binding test's, fixed by the truth; the derived count falls short only if that test's interval misses (γ), a mix's
-    own interval misses (its functional is chosen from the pilot; γ each of M), or the binding conformance check's does
-    (γ): γ = 0.05 / (1 + M + 1) bounds that by 0.05. It is a bound on the maximum count, not a joint region over every
-    test. A mix confidently inside an inner wedge of K sets no decay power; a region straddling K gives no count.
-  - **Pilots.** The selector (`coord.py --selector`, seeds 10⁶ on) registers `coord.PILOT_SIZES` (`seeds.pilot_size`,
-    planned for a correct engine: every region resolved with probability ≥ 0.95, then the least pilot + count); the
-    confidence pilot (`coord.py --pilot`, seeds 2·10⁶ on; module_conformance at p_max + 3) gives the count; the gate
-    runs 1..n (`coord.py --count`, refusing overlapping seed ranges and a count from other widths, steps or a CPU).
+    allowance 0.4 (fails outside 0.4 plus k·se, or underpowered), at the same looks.
+  - **Design** (`design.DESIGN`): per step Llama 1 sequence × 64 positions, vocabulary 64; DeepSeek 1 × 32, vocabulary
+    64; uniform tokens. These are the largest powers of two at which every crossover reaching a gated row lies below
+    width 128 (`design.search`, from `Derivation.crossover_reach`: sign coherence crosses at uses·π/2, 2× that for the
+    down-projections; the head's vocabulary split at the vocabulary). Before any seed, `design.certificate` certifies
+    for every low-side row that the decayed family d⊙K (RMS × n^−0.3) meets K only at 0: a mix by a separating
+    functional, polar to K and strictly positive on d⊙K, each side bounded by `polar_support`; an exact law by
+    disjoint exponent sets at enough widths (Descartes' rule of signs). A failing design refuses every run. The design
+    tests the regime n ≫ uses, where the theory's leading exponent is claimed. The release regime, uses ≫ n, is the
+    other side of the same crossovers and is not tested: it needs every crossover above the largest width (uses
+    ≳ 7000 per step for Llama, ≳ 10 000 for DeepSeek's sign crossovers; the experts' and hc's splits do not move with
+    uses), compared with the engine's reading of that side.
+  - **Tests.** A row's law must hold: its lack-of-fit test rejects only on a certified bound against the
+    p-dimensional Hotelling quantile (`experiments.quantiles`), level ≤ α at any cross-width covariance. An unmixed
+    row: Hotelling's T² of the seeds' residuals off the law (normaliser the law's leading power r^{qe}) against 0,
+    bounded below on an enclosed exact annihilator of the law's columns. A mixed row: gpt-6-pro's P37 two-cone
+    statistic T± against the exact cone K of `crossover.PATH_MIX`'s family (`coord.mix_atoms`), along certified polar
+    directions. Its a must be significantly positive (one-sided t, seeds − 1 df), and its decay excluded:
+    `coord.decay_exclusion` rejects H_dec: E y ∈ d⊙K by the same certified test on the law with its leading exponent
+    lowered by 0.3 (d⊙K's image in the shifted coordinates is K's; the statistic is unchanged by the normaliser). A
+    fit is refused only on certified degeneracy, never on a numerical rank threshold.
+  - **Levels.** Two shares (`claims.SPENT_LEVEL`): α_A = 0.025 for tests whose rejection fails the engine (slope
+    checks, lack of fit, module_conformance), Bonferroni over a run's such tests and the two models; α_B = 0.025 for
+    tests whose rejection is needed to pass (a > 0, decay exclusion), each at the full share: passing needs every one
+    to reject, so one true null bounds the pass (intersection-union). α_A bounds failing a correct engine by a
+    rejection; α_B passing an engine with a ≤ 0, or whose RMS on some low-side row is its law times n^−0.3. Gaussian
+    seeds (`assumptions.GAUSSIAN_GATE_SEEDS`) are the one approximation.
+  - **Looks** (`coord.LOOKS`, `coord.look_schedule`): n_k = ⌈n₀·2^{k/2}⌉ ≤ cap, seeds 1..n_k; look k spends
+    2^−(k+1) of each share (`coord.look_level`; Lean `spent_level`, `sequential_rejection_level`,
+    `sequential_exact_level`), so all looks together stay within each share. At look k (`coord.decide`) the gate fails
+    on any α_A rejection, an undetermined or missing row or a conformance error; passes when every row passes and
+    module_conformance is powered; else takes the next look; after the cap it fails as underpowered. Registered:
+    {LOOKS}. No option sets them; a run under another schedule, a re-look of a published output and a cap reaching
+    the selector's seeds are refused.
+  - **Planner** (`seeds.plan`; cost only, validity never rests on it). The selector pilot (`coord.py --selector`,
+    p_max + 3 seeds from 10⁶) gives point estimates; P_k is a union lower bound on every pass-class test rejecting and
+    every slope margin being within 0.15 at look k (noncentral t; an exact law's decay exclusion noncentral F; a mix's
+    directional noncentral t at its two-cone distance from ±d⊙K). n₀ is the least identifiable n with P₀ ≥ ½; the cap
+    four √2-steps past the first look with P_k ≥ 0.95.
+  - **Constants.** None is derived; each was registered before the data it is read on and is never re-tuned on pilot
+    data. SLOPE_TOLERANCE = 0.15: the slope error a two-sided row tolerates, registered with the gate before any
+    measurement (it predates the change log's 2026-10-29 entry); rows without a crossover have no derived finite-width
+    term to set it. DECAY = 0.3 (user decision, 2026-11-06): the slowest vanishing the gate must exclude, twice
+    SLOPE_TOLERANCE, so a decayed row misses the two-sided band by a full tolerance; slower decays are not covered.
+    TOLERANCE = 0.4 (module_conformance's allowance, registered with it before any stage ran): the rule mutations
+    conformance is checked against move a module's exponent by a multiple of ½ (a √fan_in or a √count misplaced),
+    which 0.4 fails with 0.1 left for finite width. Derived finite-width terms for the uncrossed rows and for
+    module_conformance would replace 0.15 and 0.4; nothing derives 0.3, which names the alternative.
 - **Gate 2.1, size and power** (`verdicts.optimum_drift`, decided by `collect._arm21`; this bullet is the method's
   one explanation, change log 2026-11-07 "drift test" says why it replaced the residual-SE test).
   - **Estimand.** Per width k, m*_k is the argmin over the grid's span of the local interpolant through the expected
@@ -276,11 +300,8 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     once the bound is on a known side of the verdict's thresholds (so the bounds it reports are as tight as the
     verdict needs; resolution 2⁻¹⁵, ≤ 2¹⁶ box evaluations); ≈ 0.1–0.25 s per gate decision at 16 seeds.
   - **Calibration** (`coupled_optimum.gate_rates`: the sweep's runs, seed 1's extension included, the collector's own
-    decision; τ from Llama's shapes, 0.125; laws below, 1000 draws per cell, Monte Carlo se 0.0069 at 0.05; the table:
-    `python -m experiments.coupled_optimum --families toy cubic quartic edge diverge mnar --reps 1000 --seeds-list
-    2,3,4,8,16,32,64 --record <CPU record JSON> --counts`, `--record` read by toy only; the counts at 200 draws per
-    probe). Size: the pass rate among draws whose truth on the collector's grids is in the null (fixed: \|θ\| ≥ τ;
-    falls: θ ≥ 0); power: the pass rate at drift 0; beyond t: the drift-0 passes the t-only bounds would not give. Laws:
+    walk over the registered looks, `analyze.drift_walk`; τ from Llama's shapes, 0.125). Size: the pass rate among draws whose truth on the collector's grids is in the null (fixed: \|θ\| ≥ τ;
+    falls: θ ≥ 0); power: the pass rate at drift 0. Laws:
     toy, CPU Llama widths 32–128 standing in for W's, its measured seed-mean curves moved to the drift and its measured
     covariance (past the grid: the end chords and the nearest end's noise, unmeasured; the record regenerated on #148's
     code, `coupled_optimum --designs registered --seeds 32`); cubic, 1 + 2u² + cu³ at W's four widths, c = 0.8 / 0 /
@@ -290,35 +311,24 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     cubics at a quarter of the asymmetry centred an octave right (seed 1's best on the grid edge in 0.5–37 % of draws
     per width: its extension runs); diverge, the cubics with every run at or past the top grid point diverging with
     probability 0.15; mnar, the cubics with a run at or past the top grid point diverging when its latent loss exceeds
-    its mean by 1.645 sd (5 % per run, depending on the loss). At 2 / 3 / 4 / 8 / 16 / 32 / 64 compared seeds (change
-    log 2026-11-10, local estimand):
+    its mean by 1.645 sd (5 % per run, depending on the loss).
+  - **Registered looks** (change log 2026-11-11): 24 / 34 / 48 / 68 / 96 compared seeds, look k at 2^-(k+1) of every
+    share. Calibration: `python -m experiments.coupled_optimum --families cubic quartic edge diverge mnar --reps 1000
+    --null-reps 300` (`gate_rates` through `collect._arm21`, seed 7; sizes 300 null draws, every draw's truth in the
+    null; power 1000 draws; 95 % Clopper–Pearson intervals; expected seeds = mean compared seeds the decision read):
 
-  | law | fixed at +τ / −τ, max over n | falls at 0, max | drift-0 pass | beyond t | 0.95 at | #148: pass at 16 / 32 | first gate (2026-11-09): 0.95 at |
-  |---|---|---|---|---|---|---|---|
-  | toy | 0.001 / 0.000 | 0.002 | 0.00 / 0.00 / 0.02 / 0.80 / 1.00 / 1.00 / 1.00 | 0.00 at every n | 11 [10, 11] | 1.00 / 1.00 | 11 |
-  | cubic | 0.004 / 0.002 | 0.000 | 0.00 / 0.00 / 0.00 / 0.04 / 0.79 / 1.00 / 1.00 | 0.00 at every n | 21 [21, 23] | 0.14 / 0.86 | 39 |
-  | quartic | 0.001 / 0.002 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.03 / 0.74 / 1.00 | 0.00 at every n | 42 [40, 44] | 0.39 / 0.98 | 28 |
-  | edge | 0.003 / 0.007 | 0.003 | 0.00 / 0.00 / 0.00 / 0.02 / 0.68 / 1.00 / 1.00 | 0.00 at every n | 23 [22, 24] | 0.14 / 0.95 | 34 |
-  | diverge | 0.004 / 0.002 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.01 / 0.36 / 0.98 | = pass | 58 [58, 60] | 0.00 / 0.00 (refused) | > 256 |
-  | mnar | 0.004 / 0.002 | 0.000 | 0.00 / 0.00 / 0.00 / 0.01 / 0.19 / 0.97 / 1.00 | 0.00 / 0.00 / 0.00 / 0.00 / 0.14 / 0.97 / 1.00 | 31 [29, 31] | refused | 123 |
+  | law | fixed at +τ / −τ | falls at 0 | drift-0 pass | expected seeds | pass per look | SP falls at −τ: pass, seeds | at −2τ | compared divergence read |
+  |---|---|---|---|---|---|---|---|---|
+  | cubic | 0 [0, 0.012] / 0 [0, 0.012] | 0 [0, 0.012] | 1.000 [0.996, 1] | 24.5 | 0.95 / 0.05 / 0 / 0 / 0 | 1.000 [0.996, 1], 24.2 | 1.000 [0.996, 1], 24.0 | 0.00 |
+  | quartic | 0 / 0 (same) | 0 | 1.000 [0.996, 1] | 38.7 | 0.25 / 0.37 / 0.30 / 0.08 / 0 | 0.299 [0.271, 0.328], 88.9 | 0.872 [0.850, 0.892], 63.6 | 0.00 |
+  | edge | 0 / 0 | 0 | 1.000 [0.996, 1] | 24.8 | 0.93 / 0.07 / 0.01 / 0 / 0 | 1.000 [0.996, 1], 24.0 | 0.958 [0.944, 0.970], 24.0 | 0.00 |
+  | diverge | 0 / 0 | 0 | 0.992 [0.984, 0.997] | 54.3 | 0.06 / 0.23 / 0.30 / 0.31 / 0.09 | 0.994 [0.987, 0.998], 46.1 | 0.999 [0.994, 1], 40.8 | 1.00 |
+  | mnar | 0 / 0 | 0 | 1.000 [0.996, 1] | 27.5 | 0.70 / 0.26 / 0.03 / 0 / 0 | 1.000 [0.996, 1], 26.3 | 1.000 [0.996, 1], 25.5 | 0.99 |
 
-    A compared divergence falls inside the block in 0.65 / 0.79 / 0.88 / 0.98 / 0.99 / 1.00 / 1.00 (diverge) and 0.29 /
-    0.38 / 0.49 / 0.77 / 0.93 / 1.00 / 1.00 (mnar) of drift-0 draws. The size stays far below 0.05 (the union bound is
-    loose; the sign test alone meets its binomial edge: a slope test at n = 16, k = 13, b = 0.0106 missed 0.0095 /
-    0.0100 of 2000 draws per side; the joint t alone missed 0.041–0.048 at 0.05 on correlated quadratics). The joint t
-    across widths buys most of the no-divergence power (cubic 16-seed pass 0.12 → 0.60 on the not-a-knot spline), the
-    local estimand the divergence power (mnar 0.95 at 31 instead of 123) and some more (cubic 0.79); its price is the
-    double well, whose minimum near a knot the C⁰ interpolant reads less well (quartic 42 instead of 28 with the first
-    gate and 30 with the joint t on the not-a-knot spline). The mnar and diverge counts' searches were not monotone near
-    the count (Monte Carlo). At 16 seeds a
-    diverged run still costs power: the pieces reading it are cut by signs only (≈ 2 diverged compared seeds per width
-    under the diverge law keep the top pieces). #148's column: its table (change log 2026-11-09); the first gate's:
-    the per-width t and sign reaches on the not-a-knot spline (change log 2026-11-09, divergence-valid drift gate).
-  - **Registered count: 16 compared seeds** (seeds 2..17, `sweep.PROTOCOL["w_compared_seeds"]`; user, change log
-    2026-11-09), unchanged: a drift-0 Engine passes 1.00 on the toy at 16 (0.95 at 11), and 0.79 (cubic), 0.03
-    (quartic double well), 0.68 (grid edge), 0.01 (diverge) and 0.19 (mnar) on the synthetic laws. The review's
-    well-jumping counterexample (change log; spline drift 0.903 under the local estimand) never passes, at 2, 16 and 256
-    seeds.
+    (every size cell 0 of 300, interval [0, 0.012].) The toy is not re-run (its CPU record is not on the box that ran
+    this; it reached 0.95 at 11 seeds at the full levels). SP's quartic power is low at −τ (0.30): a double well whose
+    fall of τ the C⁰ interpolant reads poorly; edge at −2τ 0.958, its 4 % failures at look 0 being the no-interior-
+    minimum rule. A look's levels are fixed (the shares spent as 2^-(k+1)), so "beyond t" is no longer reported.
 - **Seed counts and budget** (`python -m experiments.paired_power`, ≈ 10 min). At the true Δ the power rule (Δ/σ_d =
   1/(16r)) gives n = 10 / 35 / 210 / 834 / 1873 / 3328 at r = 0.05 / 0.1 / 0.25 / 0.5 / 0.75 / 1. The realised counts
   come through the chain `analyze` runs on synthetic P curves (the Engine's seeds 2..65 at its anchor; Δ_lcb and n from
@@ -518,7 +528,7 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 
 | gate | criterion | reference | on failure |
 |---|---|---|---|
-| 1a.1 coordinates | Every residual stream and loss input of both models, every arm, at init and after 10 steps, over each model's registered widths (`coord.WIDTHS`: Llama 128–4096, DeepSeek 128–2048): its width slope matches the engine's derived exponent (one-sided where crossovers move it, beyond that side its law fitted and tested), and the engine arm passes `validate.module_conformance`. Rule, test and count: "Gate 1a.1, slopes, lack of fit and seed count" (Noise floor and power). Registered pilots `coord.PILOT_SIZES`: Llama 46, DeepSeek 55920; expected counts 66 and 6758 | the engine's derived exponents per arm | engine failure: stop and report it as an engine finding. μP / SP failure: fix the baseline code. |
+| 1a.1 coordinates | Every residual stream and loss input of both models, every arm, at init and after 10 steps, over each model's registered widths (`coord.WIDTHS`: Llama 128–4096, DeepSeek 128–2048): its width slope matches the engine's derived exponent (one-sided where crossovers move it, beyond that side its law fitted and tested), and the engine arm passes `validate.module_conformance`. Design, tests and looks: "Gate 1a.1, design, tests and looks" (Noise floor and power). Design (uses per step, vocabulary): Llama 64, 64; DeepSeek 32, 64, certified before any seed. Levels α_A = α_B = 0.025; looks {LOOKS} | the engine's derived exponents per arm | engine failure: stop and report it as an engine finding. μP / SP failure: fix the baseline code. |
 | 1a.2 tiny landscape | both models, widths 128 / 256 / 512, depth 2 (Llama 4), 7 lrs, all arms, 2000 steps × B 64 on FineWeb-Edu; `analyze.py` produces every plot and gate table | — (a dry run of the analysis; the numbers are not a claim) | fix the pipeline |
 | 1a.3 GPU resume | on one GPU, deterministic mode: STOP after step 30 and resume gives bit-identical records to the uninterrupted 60-step run (both models); in non-deterministic bf16 mode, the per-step losses agree within 1e-3 relative | the uninterrupted run | fix checkpoint / RNG / data position |
 
@@ -535,7 +545,7 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 
 | gate | criterion | reference / null | on failure |
 |---|---|---|---|
-| 2.1 engine optimum fixed | Per architecture (Llama and DeepSeek), over W widths 256 to 2048: the OLS slope over log₂ width of the argmins of the local interpolants (`verdicts.exact_pieces`) through each width's expected losses is shown within ±τ octaves per doubling for the Engine (TOST) and below 0 for SP, each one-sided at 0.05 (`verdicts.optimum_drift`; level ≤ 0.05 at any curve, covariance and divergence pattern for Gaussian latent losses). W's 16 compared seeds (2..17, `sweep.PROTOCOL["w_compared_seeds"]`) of the Engine and SP run seed 1's whole grid (its extension included, cut where a seed-1 run diverged: `sweep.finite_block`); the gate reads each width on that block (`collect._seed_curves`). A compared seed diverging inside it is a missing value of its latent loss: only the tests reading that loss lose the seed, and are decided by certified signs (change log 2026-11-09, divergence-valid drift gate, and 2026-11-10, local estimand); a joint t across widths tightens the bound where every width's slope support is observed; a width with all compared losses finite whose seed-mean interpolant has no interior minimum fails. It tests the slope only: an optimum that wanders and returns passes. τ = h/(2D) with D = log₂(MEDIUM's target width / the proxy width) read from the sweep's shapes (Llama 2048/512: τ = 0.125; DeepSeek 1536/512: τ ≈ 0.158): the transferred optimum misses MEDIUM's by \|β\|D, costing κ(βD)²/2 ≤ the grid's Δ = κh²/8 iff \|β\|D ≤ h/2. Method, level, size and power: "Gate 2.1, size and power"; why: change log 2026-11-07 (drift test). An arm that fails fails the architecture even while the other arm's runs are missing. | the half-octave grid spacing; for SP, TP5 Table 3 (SP Adam needs lr ∝ 1/fan_in for hidden weights) | stop; diagnose the coefficients (coord check at the failing width, `module_conformance`); report as an engine finding; no MEDIUM |
+| 2.1 engine optimum fixed | Per architecture (Llama and DeepSeek), over W widths 256 to 2048: the OLS slope over log₂ width of the argmins of the local interpolants (`verdicts.exact_pieces`) through each width's expected losses is shown within ±τ octaves per doubling for the Engine (TOST) and below 0 for SP, each one-sided at 0.05 (`verdicts.optimum_drift`; level ≤ 0.05 at any curve, covariance and divergence pattern for Gaussian latent losses). W's Engine and SP run seed 1's whole grid (its extension included, cut where a seed-1 run diverged: `sweep.finite_block`) at compared seeds 2..n_k + 1 over registered looks n_k = 24 / 34 / 48 / 68 / 96 (`verdicts.DRIFT_LOOKS`, ⌈24·2^(k/2)⌉ to the cap 96; no CLI or config changes them; `verdicts.drift_look` refuses any other count); look k spends 2^-(k+1) of each share (`verdicts.drift_levels`, `claims.SPENT_LEVEL`), so every look together keeps each one-sided level ≤ 0.05. Each arm stops at its first look that passes (its later seeds are not run, `sweep` phase `w-seeds`, ladder keys `w-1`..`w-4`) and fails if the cap's look does not pass (`analyze.drift_walk`). Drift-0 Engine power ≥ 0.99 on every synthetic law at 22–54 expected compared seeds ("Gate 2.1, size and power"). A compared seed diverging inside it is a missing value of its latent loss: only the tests reading that loss lose the seed, and are decided by certified signs (change log 2026-11-09, divergence-valid drift gate, and 2026-11-10, local estimand); a joint t across widths tightens the bound where every width's slope support is observed; a width with all compared losses finite whose seed-mean interpolant has no interior minimum fails. It tests the slope only: an optimum that wanders and returns passes. τ = h/(2D) with D = log₂(MEDIUM's target width / the proxy width) read from the sweep's shapes (Llama 2048/512: τ = 0.125; DeepSeek 1536/512: τ ≈ 0.158): the transferred optimum misses MEDIUM's by \|β\|D, costing κ(βD)²/2 ≤ the grid's Δ = κh²/8 iff \|β\|D ≤ h/2. Method, level, size and power: "Gate 2.1, size and power"; why: change log 2026-11-07 (drift test). An arm that fails fails the architecture even while the other arm's runs are missing. | the half-octave grid spacing; for SP, TP5 Table 3 (SP Adam needs lr ∝ 1/fan_in for hidden weights) | stop; diagnose the coefficients (coord check at the failing width, `module_conformance`); report as an engine finding; no MEDIUM |
 | 2.2 parity | SP Llama with d 768, L 12, B 512, lr 6e-4, warmup 715 steps, 10B tokens (build-nanogpt's GPT-2-124M settings) reaches a test loss below the OpenAI GPT-2 124M checkpoint's loss on our test split. build-nanogpt's 124M run passes that checkpoint within 10B FineWeb-Edu tokens; the margin is unpublished, so only the inequality is used. | `gpt2` checkpoint evaluated by `gpt2_reference.py` | stop; audit data / loss / loop |
 | 2.3 transfer | per architecture, Engine's test loss at the pilot target non-inferior to tuned SP's within Δ, seeds 2..n + 1 ("Paired verdicts"; unconditional level ≤ 0.10); FAIL without Δ or n, or if tuned SP diverged at every seed-1 target grid point (no baseline) | tuned SP | stop and diagnose before MEDIUM |
 | 2.4 β control | report the paired Engine − control gap. FLAG to the user before MEDIUM unless the Engine is non-inferior to the control within Δ, seeds 2..n + 1. The headline arm stays as pre-registered. | Engine headline runs | decision for the user |
@@ -562,7 +572,8 @@ The table is generated: `python -m experiments.release.sweep --compute-table` pr
 - **Tokens:** W and L D_W; the others 20 × total params (embeddings and all experts included, counted exactly on the
   model), D at 0.25 / 1 / 4 × the proxy's.
 - **Runs** (`sweep.planned_runs`): seed 1's grid per arm (7 lrs, P 9; SP, μP and Engine, D SP and Engine), seeds 2 and
-  3 at best ± one grid step, except W's Engine and SP, whose 16 compared seeds run seed 1's whole grid (gate 2.1);
+  3 at best ± one grid step, except W's Engine and SP, whose compared seeds run seed 1's whole grid at gate 2.1's looks (counted at the first,
+  24; up to 72 more);
   T the target set at the 3 registered seeds (`sweep.target_runs(2)` = 13 runs per architecture), small adding the
   parity run. A row counts its own P and D, which MEDIUM reuses from the pilot (the same runs).
 - **Contingency** (assumed): +15% for grid extensions and failed or requeued jobs.
@@ -582,9 +593,9 @@ The table is generated: `python -m experiments.release.sweep --compute-table` pr
 
 | variant | D_W | d_L (Llama / DeepSeek) | T Llama | T DeepSeek | W | L | D | P | T (incl. β control) | total (+15%) | days on 32 GPUs |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| small (+ parity run) | 1.05B | 512 / 512 | d1024 L16, 283M, 5.67B tok (8.2 GPU-h/run) | d1024 L4, 234M, 4.69B tok (8.5 GPU-h/run) | 2583 | 287 | 273 | 90 | 225 | **3977** | 5.2 |
-| medium | 2.1B | 1024 / 512 | d2048 L24, 1.29B, 25.8B tok (145.3 GPU-h/run) | d1536 L6, 594M, 11.9B tok (40.5 GPU-h/run) | 5166 | 804 | 273 | 90 | 2416 | **10061** | 13.1 |
-| large | 4.2B | 1024 / 1024 | d2560 L32, 2.51B, 50.2B tok (549.5 GPU-h/run) | d2048 L8, 1.24B, 24.9B tok (158.4 GPU-h/run) | 10331 | 2062 | 273 | 90 | 9203 | **25253** | 32.9 |
+| small (+ parity run) | 1.05B | 512 / 512 | d1024 L16, 283M, 5.67B tok (8.2 GPU-h/run) | d1024 L4, 234M, 4.69B tok (8.5 GPU-h/run) | 3735 | 287 | 273 | 90 | 225 | **5302** | 6.9 |
+| medium | 2.1B | 1024 / 512 | d2048 L24, 1.29B, 25.8B tok (145.3 GPU-h/run) | d1536 L6, 594M, 11.9B tok (40.5 GPU-h/run) | 7470 | 804 | 273 | 90 | 2416 | **12712** | 16.6 |
+| large | 4.2B | 1024 / 1024 | d2560 L32, 2.51B, 50.2B tok (549.5 GPU-h/run) | d2048 L8, 1.24B, 24.9B tok (158.4 GPU-h/run) | 14941 | 2062 | 273 | 90 | 9203 | **30554** | 39.8 |
 
 - Each run uses whole nodes (4 GPUs); a stage runs at most 8 nodes at once (`sweep.MAX_NODES`).
 - A Slurm array holds at most MaxArraySize elements (indices 0..MaxArraySize − 1): Slurm's default 1001
@@ -654,11 +665,10 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    ```
 
 5. **Stage 1a** (one array of 1-node elements, 4 tasks each: 126 tiny-landscape runs, 8 resume runs, 2 coordinate
-   chains (pilot, seed count, gate: `slurm/coord_chain.sh`); ≈ 6 GPU-h of training at the assumed MFU, but start-up
-   dominated (compile, engine trace): budget ≤ 1 h per element apart from the coordinate chains (two coord runs each,
-   change log 2026-11-04; each run's derivations and crossover probes on the node's CPU, measured on a 4-CPU box
-   2026-11-09: Llama ≈ 4 s, DeepSeek ≈ 3.5 min; the seed counts and their cost: change log 2026-11-09 and Compute,
-   gate 1a.1), ≤ 140 GPU-h).
+   gates (`coord.py --gate` over the registered looks, `slurm/coord_chain.sh`); ≈ 6 GPU-h of training at the assumed
+   MFU, but start-up dominated (compile, engine trace): budget ≤ 1 h per element apart from the coordinate gates (each
+   run's derivations, crossover probes and design certificate on the node's CPU: Llama seconds, DeepSeek ≈ 10 min per
+   arm on a 4-CPU box; their cost: Compute, gate 1a.1), ≤ 140 GPU-h).
 
    ```bash
    bash experiments/release/slurm/stage1a.sh
