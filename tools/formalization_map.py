@@ -294,9 +294,15 @@ ASSUMPTION_DISPOSITIONS = {
         "fails for delta < 0, dropping a ~tau^2 p_X(20) E|d| floor"
     ),
     "LayerNorm uncorrelated coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes a zero off-diagonal sum sum_{i != j} E[x_i x_j]; moment propagation and the backward's centring term remain open (P0.10.1)",
-    "random backward independence": "conditional modelling assumption at init — the CLT size of W0^T g needs the backward signal's dependence on W0 neither to cancel it nor to exceed it by more than a constant; discharged per use by `chronology.ordered` (P51 Theorem 1A, TransposeBounds.transpose_event_program) where the source is an iid Gaussian read only by counted matrix-vector uses, every forward-type use precedes every transposed-type one jointly over the certified sources, rho = O(1) and every use count o(fan-in) on every scaling axis, at a use read per vector (no window fold; its W^T g summed with no other vector on the way up: a gradient fan-in, copies, growing positions); in the width limit within [1, 1 + rho] under that ordering (TransposeBounds.transpose_sandwich_limit, moment-free programs); in any order a square W0 can cancel it",
+    "random backward independence": ("conditional modelling assumption at init — the CLT size of W0^T g needs the "
+        "backward signal's dependence on W0 neither to cancel it nor to exceed it by more than a constant; retained "
+        "for stored parameter gradients, whose accumulated sums lack a certificate. The standalone "
+        "`chronology.ordered` API certifies ordered per-vector uses conditional on the transpose program bridge "
+        "(P51 Theorem 1A, TransposeBounds.transpose_event_program); it does not discharge this assumption"),
     "trained random backward independence": "conditional modelling assumption, refuted in general — the trained gradient correlates with W0 (P48 6.4, P51 7.1: a 2/5 ratio at zero drift, an SGD ratio growing with the horizon); read at training gradient scale, never discharged",
-    "transpose program bridge": "conditional modelling assumption, not in Lean — the engine's init pass in a topological order read as a GenX program; stated where `chronology.ordered` discharges random backward independence",
+    "transpose program bridge": ("conditional modelling assumption, not in Lean — an ordered init pass read as a "
+        "GenX program; an explicit premise of standalone `chronology.ordered` certificates, not substituted for "
+        "random backward independence in stored parameter gradients"),
     "gaussian backward law": "conditional modelling assumption, not proved — a formed gradient read as a Gaussian law in a step constant (`step_constants.gaussian_read`); the claims give its second moment only",
     "uncorrelated copy gradients": "conditional modelling assumption — a copy sum read CLT needs pairwise uncorrelated copies; identical copies (expand -> tanh -> quadratic loss) sum coherently",
     "update-input alignment": ("conditional modelling assumption — the muP LLN reading (recipe step 3): an aligned "

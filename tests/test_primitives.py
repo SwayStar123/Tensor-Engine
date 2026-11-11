@@ -252,12 +252,20 @@ def _readout_chain(cut=None, out_width=0, zero_init=True):
     return g
 
 
-@pytest.mark.parametrize("gradient_scale, carriers", [("init", set()), ("training", {"V"})])
-def test_random_backward_independence_rests_on_the_parameters_upstream_of_the_reading(gradient_scale, carriers):
+@pytest.mark.parametrize("gradient_scale", ["init", "training"])
+def test_random_backward_independence_rests_on_the_parameters_upstream_of_the_reading(gradient_scale):
     """Only V's gradient passes through W^T g; W's and R's do not (the use's own parameter is not upstream of it), and
-    a zero-init R reads no random backward. At init W's use is certified (`chronology`: W is used once, forward
-    before transposed), so the init reading is discharged; the trained one stays stated."""
-    assert _carriers(_readout_chain(), assumptions=Assumptions(gradient_scale=gradient_scale)) == carriers
+    a zero-init R reads no random backward. The ordered per-vector use does not certify V's stored gradient sum,
+    so V retains the reading at both init and training scales, without substituting the program bridge."""
+    from tensor_engine import ADAM, derive_for
+    from tensor_engine.assumptions import TRANSPOSE_PROGRAM_BRIDGE
+
+    assumptions = Assumptions(gradient_scale=gradient_scale)
+    d = derive_for(_readout_chain(), ADAM, assumptions)
+    assert _carried(d, _random_backward(assumptions)) == {"V"}
+    other = TRAINED_RANDOM_BACKWARD_INDEPENDENCE if gradient_scale == "init" else RANDOM_BACKWARD_INDEPENDENCE
+    assert _carried(d, other) == set()
+    assert _carried(d, TRANSPOSE_PROGRAM_BRIDGE) == set()
 
 
 def test_derive_reports_the_backward_regimes_without_an_optimizer():

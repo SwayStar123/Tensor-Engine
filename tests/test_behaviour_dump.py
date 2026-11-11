@@ -29,17 +29,20 @@ def test_derivation_behaviour_matches_golden():
     assert_behaviour_matches_golden("derivation")
 
 
-def test_derivation_golden_keeps_the_init_gradient_sum_reading():
+@pytest.mark.parametrize("optimizer", ["sgd", "adam", "muon", "hyperp", "ngpt"])
+def test_derivation_golden_keeps_the_init_gradient_sum_reading(optimizer):
     """Guard against the pre-accumulation golden advertising a discharge the engine refuses."""
     from tensor_engine import derive_for
     from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, TRANSPOSE_PROGRAM_BRIDGE
     from tests.derivation_grid import ASSUMPTIONS, GRAPHS, OPTIMIZERS
 
-    d = derive_for(GRAPHS["mlp2_relu"](), OPTIMIZERS["sgd"], ASSUMPTIONS["init_grads"])
+    d = derive_for(GRAPHS["mlp2_relu"](), OPTIMIZERS[optimizer], ASSUMPTIONS["init_grads"])
     assert RANDOM_BACKWARD_INDEPENDENCE in d.stated
     assert TRANSPOSE_PROGRAM_BRIDGE not in d.stated
+    assert any(RANDOM_BACKWARD_INDEPENDENCE in found for found in d.param_stated.values())
+    assert all(TRANSPOSE_PROGRAM_BRIDGE not in found for found in d.param_stated.values())
     golden = behaviour_dump.golden_path("derivation").read_text(encoding="utf-8")
-    section = golden.split("=== mlp2_relu / sgd / init_grads\n", 1)[1].split("\n=== ", 1)[0]
+    section = golden.split(f"=== mlp2_relu / {optimizer} / init_grads\n", 1)[1].split("\n=== ", 1)[0]
     recorded = ast.literal_eval(next(line.removeprefix("  stated=") for line in section.splitlines()
                                      if line.startswith("  stated=")))
     assert RANDOM_BACKWARD_INDEPENDENCE.name in recorded
