@@ -678,7 +678,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
 class Executed:
     """What `measure` ran: each ratio's log size fitted over (the executed positions' along a positions axis), and the
     executed optimizer where the update compared is the first at the derivation's use counts (None: a later one, or
-    positions growing along the axis; `bounds.rank_one_lifts` reads each parameter's uses from its geometry)."""
+    positions growing along the axis; `bounds.rank_one_lifts` reads each parameter's `bounds.executed_uses`)."""
     x: tuple[float, ...]
     first_step: Optimizer | None
 

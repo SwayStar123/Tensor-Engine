@@ -67,6 +67,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   Open (O-1a): input scale and clock of second moments of other than the raw gradient's squares
   (`second_moment_statistics`: post-moment Q(G)^2, Shampoo / SOAP Grams), now undetermined in range and compounding;
   a rank-one lift across a damping-regime change (`bounds._refuse_damping_change`) is refused, not derived.
+  Refused (r5): a nonzero rank-one lift where a parameter's executed uses (depth-tied layers included) are unrecorded;
+  range event rates of block statistics and eps-floored v (`Stored.law`); a lookup's gradient and v along batch
+  (`sde.sparse_batch_law`; position tables included, whose support is full).
 - **Optimizer-calculus upgrade follow-ups (task 79).** Grades, α, clocks, fixed-β certificates and exact polar landed;
   open: formalise what the fixed-memory rules state (p16, fast-state diffusion limit, polar PD), quintic Muon under an
   isotropic law, mixed fixed/slow clocks, typed claims. → `research/optimizer_calculus.md` "Open (task 79)"; SCG items

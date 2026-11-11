@@ -20,7 +20,7 @@ from ..calculus import MomentStatistic, Optimizer
 from ..exponents import ONE, Mono, Scale
 from ..formats import BlockScaled, Format, floor_log2
 from ..parameterization import Gauge, MultiplierFree
-from ..sde import B, D, TrainingScale, Undetermined, parameter_schedules
+from ..sde import B, D, TrainingScale, Undetermined, parameter_schedules, sparse_batch_law
 from ..solve import Derivation
 from .quantity import Open, Quantity, monomial, scheduled, weight_scale
 
@@ -31,9 +31,9 @@ READOUT_ENTRIES = Stated(
 INSTANTANEOUS_SQUARE = Stated(
     "instantaneous second moment", "Adam's v is read as one step's squared gradient, v ~ g^2 entrywise (a statistic "
     "over a fan: its mean or sum of squares) on one step's support (exact at the first step up to the factor "
-    "1 - beta2); its time average over ~1 / (1 - beta2) steps, a fan's average and eps inside v (a floor) narrow the "
-    "spread of v, and earlier steps' reads widen its support, which this law does not credit, so v's fractions and "
-    "windows are those of a square of the gradient law at v's RMS.")
+    "1 - beta2); its time average over ~1 / (1 - beta2) steps narrows the spread of v and earlier steps' reads widen "
+    "its support, which this law does not credit. Only one undamped square per entry has the square of the gradient "
+    "law as its entry law; a block's statistic or eps inside v has none (`Stored.law`).")
 MEAN_LOSS = Stated(
     "mean loss", "The loss is the mean over the step's B tokens: backward tensors carry 1/B on the derivation's "
     "per-token scale, and a parameter gradient's batch/token factor is the root second moment of its minibatch mean "
@@ -92,6 +92,7 @@ class Stored:
     # the share of its entries the law describes; the rest read no gradient square (a lookup's unread columns): exact
     # zeros, or a damped statistic's eps
     support: Mono = ONE
+    law: Undetermined | None = None     # why its entries do not follow the stated law to ``power`` (no event rates)
 
     @property
     def key(self) -> tuple[Kind, str, Regime]:
@@ -116,26 +117,40 @@ def _times(*factors: Scale | Undetermined) -> Scale | Undetermined:
 
 def _stored(name: str, kind: Kind, regime: Regime, rms: Scale | Undetermined, factor: Mono | Undetermined,
             axes, assumes: tuple[Stated, ...], power: int = 1, label: str | None = None,
-            support: Mono = ONE) -> Stored:
+            support: Mono = ONE, law: Undetermined | None = None) -> Stored:
     """A parameter's stored tensor of exponent ``rms`` times a schedule ``factor`` along ``axes`` (`scheduled`);
     ``label``: which of its several tensors of a kind."""
     q = scheduled(rms, factor, axes)
     row = name if label is None else f"{name} {label}"
-    return (Stored(row, kind, regime, q, name, power, assumes=assumes, support=support) if isinstance(q, Undetermined)
-            else Stored(row, kind, regime, q.exponent, name, power, q.open, assumes, support))
+    return (Stored(row, kind, regime, q, name, power, assumes=assumes, support=support, law=law)
+            if isinstance(q, Undetermined) else Stored(row, kind, regime, q.exponent, name, power, q.open, assumes,
+                                                       support, law))
+
+
+def _moment_law(name: str, s: MomentStatistic) -> Undetermined | None:
+    """Why statistic ``s``'s entries are not one square of the gradient law (None: they are, one undamped square)."""
+    if s.damped:
+        return Undetermined(f"{name}: eps inside its {s.label} floors each entry (g^2 + eps), which the square of the "
+                            "gradient law puts mass below; its event rates are not derived")
+    if s.counts != (1, 1) or s.read != ONE or s.terms != ONE:
+        return Undetermined(f"{name}: its {s.label} {'averages' if s.mean else 'sums'} {s.read} read squares of "
+                            f"{s.terms} (base {s.counts}), a block law, not one square's; its event rates are not "
+                            "derived")
+    return None
 
 
 def _moment(name: str, regime: Regime, s: MomentStatistic, gradient: Mono | Undetermined, batch: Mono | Undetermined,
             eps: Mono | Undetermined | None, axes, assumes: tuple[Stated, ...], label: str | None) -> Stored:
     """The row of statistic ``s`` of the stored ``gradient`` (times its schedule ``batch``), eps (in g^2's units, with
     its own schedule) inside it where it is damped there."""
+    law = _moment_law(name, s)
     if not s.damped:
         v = gradient if isinstance(gradient, Undetermined) else s.scale(gradient, None)
-        return _stored(name, Kind.SECOND_MOMENT, regime, v, batch, axes, assumes, 2, label, s.support)
+        return _stored(name, Kind.SECOND_MOMENT, regime, v, batch, axes, assumes, 2, label, s.support, law)
     open_part = next((x for x in (gradient, batch, eps) if isinstance(x, Undetermined)), None)
     v = (Undetermined(f"{name}: eps sits inside its second moment beside g^2, whose leading term is open: "
                       f"{open_part.reason}") if open_part is not None else s.scale(gradient + batch, eps))
-    return _stored(name, Kind.SECOND_MOMENT, regime, v, Mono(), axes, assumes, 2, label, s.support)
+    return _stored(name, Kind.SECOND_MOMENT, regime, v, Mono(), axes, assumes, 2, label, s.support, law)
 
 
 def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
@@ -182,7 +197,8 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
             group = training[name] if isinstance(training, Mapping) else training
             _, b, dominance, error = group.moments(batch=B + s.exposure.scale, tokens=D + s.exposure.scale,
                                                    require_first=False)
-            batch, step, axes = Undetermined(error) if error else b, s.update, s.axes
+            batch = Undetermined(error) if error else sparse_batch_law(name, r.geometry) or b
+            step, axes = s.update, s.axes
             moments, schedule = (*loss, dominance), s.assumes
             stated += [dominance, *s.assumes]
         grads = {Regime.TRAINED: r.grad}
@@ -290,6 +306,10 @@ def crossings(tensors, fmt: Format, base: Mapping[Key, float], base_sizes: Mappi
             out.extend(RangeCrossing(t, fmt.name, axis, threshold, None, rms.reason)
                        for axis in base_sizes for threshold in Threshold)
             continue
+        if t.law is not None:
+            out.extend(RangeCrossing(t, fmt.name, axis, threshold, None, t.law.reason)
+                       for axis in base_sizes for threshold in Threshold)
+            continue
         bounds = window(fmt, t.power, overflow_rate, underflow_rate)
         if bounds.empty:
             out.extend(RangeCrossing(t, fmt.name, axis, threshold, None, EMPTY)
@@ -315,9 +335,12 @@ def fixed_scale(tensors, fmt: Format, placement: float, overflow_rate: float,
                 underflow_rate: float) -> dict[Key, float]:
     """Each tensor's RMS after a per-tensor scale fixed at the base point puts it at log-position ``placement`` of its
     window (0: the subnormal bound, 1: the overflow bound): `crossings` of these bases are its drift out of ``fmt``.
-    Needs no base value, as the scale absorbs it. A tensor whose window is empty gets none (`crossings` reports it)."""
+    Needs no base value, as the scale absorbs it. A tensor whose window is empty or whose entry law is not derived
+    (`Stored.law`) gets none (`crossings` reports it)."""
     out = {}
     for t in tensors:
+        if t.law is not None:
+            continue
         bounds = window(fmt, t.power, overflow_rate, underflow_rate)
         if not bounds.empty:
             out[t.key] = bounds.subnormal * (bounds.overflow / bounds.subnormal) ** placement

@@ -321,7 +321,10 @@ def test_exponents_on_gpt():
     assert q.freeze == Mono.of(batch=1, tokens=-1)
     assert q.flush == Mono.of(width=-1, tokens="-1/2")       # n^-1 gradient, B^-1/2 minibatch mean, (B/D)^1/2
     assert q.update == Mono.of(width="-1/2", batch="1/2", tokens="-1/2")     # the SDE lr factor (B/D)^1/2
-    assert all(e.eps == e.flush for e in trained.values())    # eps tracks the gradient, so its margin moves with it
+    # eps tracks the gradient, so its margin moves with it; a lookup's gradient has no batch law (`sde.sparse_batch_law`)
+    lookups = {name for name, r in d.params.items() if r.geometry.lookup_only}
+    assert lookups == {"wte", "wpe"} and all(isinstance(trained[name].flush, Undetermined) for name in lookups)
+    assert all(e.eps == e.flush for name, e in trained.items() if name not in lookups)
     sgd = exponents(derive_for(gpt(), SGD), SGD, training=TrainingScale.weak_force())["W_q0"]
     assert sgd.freeze is sgd.flush is sgd.eps is None
     assert sgd.update == q.update

@@ -8,18 +8,20 @@ claim attained. Three such places, all read from the derivation's structure:
   * a coherent depth sum: along an axis its block count grows on, a residual stream's change whose grown channel (the
     blocks' updates and grown maps, summed aligned over the L blocks, `rules.depth_coherence`) exceeds its independent
     channel is the triangle inequality's upper bound; that it is attained is `GROWN_MAP_ATTAINMENT`;
-  * a first step (no history) of a parameter with one use (`ParamGeometry.base_uses`: batch x sequence x broadcast
-    copies, a rank-one gradient): where its rank-one total gain differs from its resolved gain it moves above or below
-    its rule by that ratio; its output's change and every change downstream are lower or upper bounds respectively.
+  * a first step (no history) of a parameter with one executed use (`executed_uses`: batch x sequence x broadcast
+    copies x the layers a depth-tied one runs in, a rank-one gradient): where its rank-one total gain differs from its
+    resolved gain it moves above or below its rule by that ratio; its output's change and every change downstream are
+    lower or upper bounds respectively.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from fractions import Fraction
 
-from . import primitives
+from . import primitives, roles
 from .assumptions import GROWN_MAP_ATTAINMENT, Stated, Structure
 from .exponents import ONE, Mono
+from .param_geometry import summed
 from .rules import Channel, update_gains
 from .sde import Undetermined
 from .solve import unattained_below, unattained_gradients
@@ -121,8 +123,9 @@ def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
     (`Transform.at_rank`: linear-branch Orthogonal is polar at a fixed rank), which a user's own setting would not."""
     one_optimizer = optimizer.with_settings(moving=True, rank="one")
     lifted = {}
+    in_block = {op: s for s, block in roles.blocks(d.graph).items() for op in block.ops}
     for name, r in d.params.items():
-        one = _one_use(r.geometry, axis)
+        one = _one_use(executed_uses(d.graph, name, in_block), axis)
         if r.mu is None or one is False:
             continue
         _refuse_damping_change(name, r, optimizer, one_optimizer, axis)
@@ -142,21 +145,39 @@ def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
             return max(g.get(axis) for g in update_gains(fi, fo, how, rank=rank)) - lr.get(axis)
         lift = gain(*readings[0]) - gain(*readings[1])
         if lift != 0 and one is None:
-            raise ValueError(f"{name}: its uses per step at the measured counts are unknown (`ParamGeometry."
-                             f"base_uses`), so whether its first gradient is rank one is not decided; its lift would "
-                             f"be {lift}")
+            raise ValueError(f"{name}: its executed uses per step at the measured counts are unknown (`ParamGeometry."
+                             f"base_uses`, `Graph.base_depths`), so whether its first gradient is rank one is not "
+                             f"decided; its lift would be {lift}")
         if lift != 0:
             lifted[name] = lift
     return lifted
 
 
-def _one_use(geometry, axis: str) -> bool | None:
-    """Whether its gradient sums one outer product per step at every size along ``axis``: one use at the base (every
-    executed use: batch x sequence x broadcast copies) not growing along ``axis``; None where the base count is
-    unknown."""
-    if geometry.uses.get(axis) > 0:
+def executed_uses(graph, name: str, in_block) -> tuple[Mono, int | None]:
+    """The outer-product terms per step in ``name``'s gradient as the executor runs it (``in_block``: op -> its stream,
+    as `GraphModel` walks it): each use's count, times its stream's blocks where the parameter is shared by every
+    layer (`Graph.tie_depth`). Scale and base summed over its uses; base None where a count is not recorded."""
+    counts = []
+    for op in graph.ops:
+        if op.param is None or op.param.name != name:
+            continue
+        count, base = op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name)
+        if name in graph.depth_tied and op in in_block:
+            start = graph.tensors[in_block[op]].producer
+            blocks = graph.base_depths.get(in_block[op])
+            count += primitives.of(start).stream_depth(start)
+            base = None if None in (base, blocks) else base * blocks
+        counts.append((count, base))
+    return summed(f"parameter {name!r}: executed use counts", counts or [(ONE, None)])
+
+
+def _one_use(uses: tuple[Mono, int | None], axis: str) -> bool | None:
+    """Whether its gradient sums one outer product per step at every size along ``axis``: one executed use at the base
+    not growing along ``axis``; None where the base count is unknown."""
+    scale, base = uses
+    if scale.get(axis) > 0:
         return False
-    return None if geometry.base_uses is None else geometry.base_uses == 1
+    return None if base is None else base == 1
 
 
 def _refuse_damping_change(name, r, optimizer, one_optimizer, axis: str) -> None:

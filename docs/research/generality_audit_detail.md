@@ -55,12 +55,19 @@ in `tests/test_generality_audit_<area>.py`.
   compares eps with the flush gradient, eps inside v its root, and the executor adds it to v as its own rounded term,
   so an entry flushes only where eps flushes too (`onsets` intersects both conditions). The schedule's refusal reads
   `uncorrected_damped_moment` part by part.
+- **refused (r5):** range keeps one stated entry law only for one undamped square per entry: a block's statistic
+  (executed: 16 inputs' row mean is chi^2_16 / 16) or eps inside v (a floor) has its exponent but no event rates
+  (`Stored.law`). A lookup reads the ids its batch holds: executed, its read share grows like B and a read entry falls
+  like B^-1, not B^-1/2, so its gradient and statistic rows leave batch open and compounding reading its gradient is
+  undetermined (`sde.sparse_batch_law`).
 - **open**: input scale and clock of moments of other than the raw gradient's squares (post-moment Q(G)^2, Shampoo /
   SOAP Grams: undetermined rows and conditions).
 - **evidence**: `test_range_lists_the_executed_second_moment`, `test_declared_second_moment_is_the_executed_state`
   (`tests/test_generality_audit_calculus.py`); `test_factored_statistics_are_stored_as_the_sums_the_executor_keeps`,
   `test_a_damped_factored_moment_on_a_sparse_lookup_sums_eps_over_its_stored_fan`,
   `test_an_undamped_statistic_on_a_sparse_lookup_holds_its_law_on_its_read_columns` (`tests/test_precision_range.py`);
+  `test_a_lookups_batch_law_on_its_read_columns_is_not_derived`,
+  `test_a_block_or_floored_statistic_has_no_square_law_window` (`tests/test_precision_range.py`);
   `test_eps_inside_v_flushes_only_with_it`, `test_a_fixed_block_flushes_by_its_block_law`
   (`tests/test_compounding_bias.py`).
 - **files**: `calculus.py`, `relative.py`, `precision/range.py`, `compounding.py`.
@@ -169,13 +176,14 @@ in `tests/test_generality_audit_<area>.py`.
   settings tied to the rank (`Transform.at_rank`); a reading pair that changes to or from sign is refused, and so is a
   lift where the resolved eps outgrows the quantity it damps at rank one while the step reads that quantity's size
   (`Expression.powers_of`). Each `Bound` names its parameters and lifts and states the rank reading's premise.
-  The one-use premise is per parameter: its executed uses per step (`ParamGeometry.base_uses`, batch x sequence x
-  broadcast copies, not growing along the axis) must be one; an unknown count refuses a nonzero lift. The lift reads
+  The one-use premise is per parameter: its executed uses per step (`bounds.executed_uses`: batch x sequence x
+  broadcast copies, x the blocks a depth-tied parameter runs in; not growing along the axis) must be one; an unknown
+  count refuses a nonzero lift (r5: a tied W in 4 layers has executed first-gradient rank 4). The lift reads
   the executed optimizer, which `validate.Executed.first_step` carries (a module's derivation has none of its own).
 - **open**: no executed first-step check of unconstrained or raw-sphere Shampoo2, or of unit-RMS / Adam at their
   declared P_eff (`docs/todo.md`).
 - **evidence**: `tests/test_bounds_rank.py` (control derivations incl. spheres and linear Muon; executed action ratio;
-  the damping-regime refusal with its executed slope; broadcast copies against a one-copy control),
+  the damping-regime refusal with its executed slope; broadcast copies against a one-copy control; depth-tied uses),
   `tests/test_grades.py` (`test_a_step_reads_its_damped_quantity_at_its_power`).
 - **files**: `bounds.py`, `calculus.py`, `assumptions.py`, `update_norms.py`, `validate.py`.
 ## F-1

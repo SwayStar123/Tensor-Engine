@@ -123,31 +123,12 @@ update gains: the entry scale plus the unit-entry action fan_in - min(rank, fan_
 dependent entry scale cancels its action difference; Shampoo2's inverse singular map instead makes the one-use total
 smaller (an upper bound). AdaMuon's normalised entries retain its lower bound, and one-position Adam has no lift.
 
-Re-review: Adafactor stores R and C as sums of g^2 over a fan (a hidden matrix's: n g^2, executed slope 1), now range
-rows of their own; its flush / eps onsets are undetermined. A rank-one control at its own eps hid a damping change: a
-post-moment's resolved eps n^-1/2 dominates its rank-one sqrt(V) ~ n^-1 (executed entries n^-1/2, not O(1)), so a
-step reading a damped size is refused a lift there.
-Comparing action alone would give Muon a false lower bound and Shampoo2 the wrong side. Controls use the engine's
-rank-one derivation, with no fitted exponents.
-
-Review (PR #175): a normalised sphere fixes the entry at its radius, so the action difference stands: Sphere(Shampoo2)
-and Sphere(Muon) are lower bounds (+1/2; executed action-ratio slope 0.50 / 0.51 at widths 32 / 128). Moments of
-other than the raw gradient (post-moment Q(G)^2, Shampoo / SOAP Grams) have no derived range scale: a 10x gradient
-leaves a post-moment's executed V unchanged where Adam's grows 100x.
-
-Re-review (r3): eps on g^2 enters every stored term, read or not: a sparse lookup's Adafactor R sums 1 read square
-and vocab eps, scale n g^2 with eps ~ g^2 (executed slope 1), not g^2. With eps inside v, torch adds (1-beta2) eps as
-its own rounded term, so a first v entry stays zero only where eps flushes too, and eps's condition compares its root
-with the flush gradient (both executed in fp16 at the derived onsets). A mean of several squares (Adam-mini) has no
-one-square flush law: its flush and eps conditions are now undetermined.
-
-Re-review (r4): a fixed block passed as one square (`terms` is an exponent): 16 fixed inputs' row mean is
-sigma^2 chi^2_16 / 16, so the one-square 50% onset flushed 15% of rows (fp16, executed). A statistic now carries its
-base counts, and a fixed known block reads the chi^2 law (executed 47% at the onset); growing or damped blocks stay
-undetermined. A lookup's unread columns hold no square: gradient and per-column rows carry their support (C: n^-1,
-executed), the law being their read entries'. Rank-one lifts read each parameter's executed uses (batch x sequence x
-broadcast copies, `base_uses`): 64 copies at batch = sequence = 1 make W's first gradient full rank, so no lift; an
-unknown count refuses a nonzero lift.
+Reviews (PR #175, r1-r5) fixed or refused, each with an executed regression (`docs/research/generality_audit_detail.md`
+O-1a, A2-2): normalised spheres' lifts; moments of other than g^2 (post-moments, Grams) have no range scale; Adafactor
+stores fan sums, with eps on g^2 in every stored term; eps inside v flushes only with eps; a fixed block flushes by
+chi^2_r / k. Range keeps an entry law only for one undamped square: blocks and eps floors give exponents, no event
+rates; a lookup's batch law is open (read share ~ B, read entry ~ B^-1, executed). Rank-one lifts need one executed
+use, depth-tied layers counted; an unrecorded count refuses a lift.
 
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 

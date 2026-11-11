@@ -6,7 +6,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Graph, Mono, derive, derive_for, parameterize
+from tensor_engine import Graph, Mono, compounding, derive, derive_for, parameterize
 from tensor_engine.assumptions import GAUSSIAN_ENTRIES
 from tensor_engine.calculus import ADAM, SGD, SHAMPOO2, Chain, Elementwise, Orthogonal, Sphere
 from tensor_engine.formats import BF16, E4M3, E5M2, FORMATS, FP16, FP32, MXFP8_E4M3, MXFP8_E5M2
@@ -220,6 +220,68 @@ def test_an_undamped_statistic_on_a_sparse_lookup_holds_its_law_on_its_read_colu
         support, rms = float(row.support.get("width")), float(row.power * row.rms.get("width"))
         assert abs(share - support) < 0.05 and abs(law - rms) < 0.05, row
         assert abs(every - (rms + support / 2)) < 0.05, row
+
+
+def _lookup_gradient(batch: int, seed: int) -> tuple[float, float]:
+    """The executed mean-loss gradient of `lookup_mlp`'s embedding (vocab 1024) on ``batch`` distinct ids: its read
+    column share and the RMS of its nonzero entries."""
+    from tensor_engine.torch_model import GraphModel, Shape
+    d = derive_for(lookup_mlp(vocab_grows=True), SGD)
+    torch.manual_seed(seed)
+    model = GraphModel(d.graph, d, parameterize(d, SGD), Shape({"vocab": 1024, "hidden": 64, "out": 8},
+                                                                {"width": 1.0}, {})).double()
+    gen = torch.Generator().manual_seed(seed)
+    (logits,), _ = model(torch.randperm(1024, generator=gen)[:batch].view(batch, 1))
+    torch.nn.functional.cross_entropy(logits.reshape(batch, -1), torch.randint(8, (batch,), generator=gen)).backward()
+    g = model.params["embed__0"].grad
+    return g.ne(0).any(0).double().mean().item(), g[g.ne(0)].square().mean().sqrt().item()
+
+
+def test_a_lookups_batch_law_on_its_read_columns_is_not_derived():
+    """Executed: on B distinct ids the read share grows like B and a read entry falls like B^-1, not the minibatch
+    mean's B^-1/2 (slopes over B = 4 -> 32, 3 seeds: +1.00, -1.00). The range rows of the gradient and of its
+    statistics leave batch open, and the compounding conditions reading the gradient are undetermined."""
+    batches = (4, 32)
+    measured = [[sum(x) / 3 for x in zip(*(_lookup_gradient(b, seed) for seed in range(3)))] for b in batches]
+    share, read = (math.log(measured[1][i] / measured[0][i]) / math.log(batches[1] / batches[0]) for i in range(2))
+    assert abs(share - 1) < 0.05 and abs(read + 1) < 0.05
+    training = TrainingScale.weak_force()
+    for optimizer in (Chain(Elementwise(moment="factored")), ADAM):
+        d = derive_for(lookup_mlp(vocab_grows=True), optimizer)
+        rows = [t for t in stored_tensors(d, optimizer, training=training)[0]
+                if t.param == "embed" and t.kind in (Kind.GRADIENT, Kind.SECOND_MOMENT)]
+        assert rows and all(t.open is not None and "batch" in t.open.axes for t in rows), rows
+    e = compounding.exponents(d, ADAM, training=training)["embed"]
+    assert isinstance(e.flush, Undetermined) and "batch" in e.flush.reason
+
+
+def _first_statistic(transform, sigma: float, eps: float) -> torch.Tensor:
+    """The executed first second-moment state over 1 - beta2 on a 4096 x 16 gradient of iid N(0, sigma^2) entries."""
+    g = sigma * torch.randn(4096, 16, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
+    state = {}
+    transform.execute(g, state, 1, (0.9, 0.95), eps)
+    return state["v"] / 0.05
+
+
+@pytest.mark.parametrize("transform, eps", [(Elementwise(moment="rows"), 1e-30), (Elementwise(power=2), 1e-3)],
+                         ids=["row-mean", "eps-floor"])
+def test_a_block_or_floored_statistic_has_no_square_law_window(transform, eps):
+    """Executed at the square law's FP16 subnormal bound (5% of a squared Gaussian below the normal boundary): a mean
+    of 16 squares (chi^2_16 / 16) or g^2 + eps (a floor above the boundary) puts none there. Their rows keep their
+    exponents but no event rates: no crossing, no fixed scale."""
+    sigma = window(FP16, 2, 1e-3, 0.05).subnormal
+    v = _first_statistic(transform, sigma, eps)
+    assert fractions(FP16, sigma, power=2).subnormal == pytest.approx(0.05)
+    assert (v.abs() < float(FP16.normal)).double().mean().item() < 0.005
+    g = Graph()
+    x = g.input("x", g.dim("in", base_size=16), encoding="dense")
+    g.loss(g.linear(g.linear(x, g.dim("hidden", width=1, base_size=64), "W_in"), g.dim("out", base_size=8), "W_out"))
+    optimizer = Sphere(Chain(transform))
+    d = derive_for(g, optimizer)
+    row = by_key(stored_tensors(d, optimizer)[0])[Kind.SECOND_MOMENT, "W_in", TRAINED]
+    assert row.power == 2 and isinstance(row.rms, Mono)
+    assert fixed_scale((row,), FP16, 0.5, 1e-3, 0.05) == {}
+    assert {c.why for c in crossings((row,), FP16, {row.key: 1.0}, {"width": 64}, 1e-3, 0.05)} == {row.law.reason}
 
 
 def test_init_gradient_behind_a_normaliser_is_its_own_row():

@@ -5,7 +5,7 @@ import pytest
 from tensor_engine import ADAM, derive_for
 from tensor_engine.bounds import LOWER, UPPER, bounds, rank_one_lifts
 from tensor_engine.calculus import SHAMPOO2, MUON, Chain, Grafted, Identity, Orthogonal, Sphere
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.primitives import of
@@ -182,3 +182,35 @@ def test_an_unknown_use_count_refuses_a_lift():
     assert d.params["W_h1"].geometry.base_uses is None
     with pytest.raises(ValueError, match="uses per step at the measured counts are unknown"):
         rank_one_lifts(d, "width", ADAMUON)
+
+
+def _tied_block(depths):
+    """stream -> A -> W -> tanh -> B -> residual, W shared by every layer (`Graph.tie_depth`), at batch = sequence = 1
+    with ``depths`` blocks recorded per stream."""
+    g = Graph()
+    n = g.dim("n", width=1, base_size=32)
+    h = g.stream(g.input("x", n, encoding="dense"), "stream", depth=Mono.of(depth=1))
+    h = g.residual(h, g.linear(g.act(g.linear(g.linear(h, n, "A"), n, "W"), "tanh", "t"), n, "B"), "res")
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head"))
+    g.tie_depth("W")
+    return at_measurement(g, {name: d.base_size for name, d in g.dims.items()}, depths, batch=1, seq=1)
+
+
+def test_a_depth_tied_parameter_runs_once_per_layer():
+    """The executor runs a tied W in each of L layers, so its first gradient sums L outer products (executed rank L):
+    no rank-one lift. Independent per-layer A, B keep theirs; with the blocks unrecorded W's lift is refused."""
+    import torch
+    from tensor_engine.parameterization import parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    layers = 4
+    d = derive_for(_tied_block({"stream": layers}), POLAR_RMS)
+    torch.manual_seed(0)
+    model = GraphModel(d.graph, d, parameterize(d, POLAR_RMS),
+                       Shape({"n": 32, "out": 8}, {"width": 1.0, "depth": 1.0}, {"stream": layers})).double()
+    (out,), _ = model(None, inputs={"x": torch.randn(1, 1, 32, dtype=torch.float64)})
+    out.square().sum().backward()
+    assert {k: int(torch.linalg.matrix_rank(p.grad)) for k, p in model.params.items() if k[0] in "AW"} == {
+        **{f"A__{layer}": 1 for layer in range(layers)}, "W__0": layers}
+    assert set(rank_one_lifts(d, "width", POLAR_RMS)) == {"A", "B"}
+    with pytest.raises(ValueError, match="W: its executed uses per step at the measured counts are unknown"):
+        rank_one_lifts(derive_for(_tied_block({}), POLAR_RMS), "width", POLAR_RMS)

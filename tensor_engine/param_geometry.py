@@ -328,7 +328,7 @@ class ParamGeometry:
     @property
     def input_set(self) -> tuple[Mono, int | None] | None:
         """The distinct inputs its uses read per step, summed over them, and at the base build (None: unbounded)."""
-        return None if self.input_sets is None else _summed("distinct-input bounds", self.input_sets)
+        return None if self.input_sets is None else summed("distinct-input bounds", self.input_sets)
 
     @property
     def fan_in_grows(self) -> bool:
@@ -391,7 +391,7 @@ def use_terms(uses: Mono, base: int | None, routed: Share | None):
             None if base is None else routed_share(base, routed.constant, "a routed member's terms per step"))
 
 
-def _summed(what: str, counts) -> tuple[Mono, int | None]:
+def summed(what: str, counts) -> tuple[Mono, int | None]:
     """A count summed over a parameter's uses: the largest scale (refusing incomparable ones), the bases' sum."""
     total = ONE
     for count, _ in counts:
@@ -439,7 +439,7 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     out = {}
     for name, p in graph.params.items():
         try:
-            count, base_uses = _summed("hard use counts", counts.get(name, [(ONE, None)]))
+            count, base_uses = summed("hard use counts", counts.get(name, [(ONE, None)]))
         except ValueError as error:
             raise ValueError(f"parameter {name!r}: {error}") from None
         bounds = inputs.get(name, [None])

@@ -355,6 +355,16 @@ class Undetermined:
         return f"undetermined ({self.reason})"
 
 
+def sparse_batch_law(name: str, geometry) -> Undetermined | None:
+    """Why a lookup-only parameter's gradient entries have no batch law (None: it has one): a step reads the columns of
+    the ids its batch holds, so the read share and the gradient on a read column move with B as the batch's ids fill
+    the table, which the minibatch-mean law (every entry a mean of B samples) does not describe."""
+    if not geometry.lookup_only:
+        return None
+    return Undetermined(f"{name}: a lookup's step reads the columns of the ids its batch holds; how that support and "
+                        "the gradient on a read column scale with the batch is not derived")
+
+
 @dataclass(frozen=True)
 class ScheduleExponents:
     steps: Mono
