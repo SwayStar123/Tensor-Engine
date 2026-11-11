@@ -19,6 +19,7 @@ order varies there too).
 import codecs
 import hashlib
 import importlib.metadata
+import inspect
 import json
 import locale
 import os
@@ -69,7 +70,8 @@ def environment(config) -> dict:
     flags = {name: getattr(sys.flags, name) for name in dir(sys.flags) if not name.startswith(("_", "n_", "utf8"))
              and not callable(getattr(sys.flags, name))}
     encoding = codecs.lookup(locale.getpreferredencoding(False)).name   # UTF-8 mode or a UTF-8 locale: the same
-    return {"python": (sys.version, sorted(flags.items()), sys.warnoptions, sys._xoptions, encoding), "platform": (platform.system(), platform.libc_ver()), "machine": platform.machine(), "cpu": cpu,
+    return {"python": (sys.version, sorted(flags.items()), sys.warnoptions, sys._xoptions, encoding),
+            "platform": (platform.system(), platform.libc_ver()), "machine": platform.machine(), "cpu": cpu,
             "kernels": torch.backends.cpu.get_cpu_capability(), "cores": os.cpu_count(),
             "workers": str(getattr(config.option, "numprocesses", None) or 1),
             "native": {k: [result_record.portable_path(entry) for entry in os.environ[k].split(os.pathsep)]
@@ -522,11 +524,12 @@ class Recording:
             RECORDER.pop(record)
             record.flags |= result_record.random_flags(before, result_record.State())
             fixturedef.result_record = record
-            # its value: what a test changes in it, a later one reads (a repository fixture's only: pytest's own, like
-            # `tmp_path_factory`, change with its bookkeeping every test, untracked like any library's state)
-            code = getattr(fixturedef.func, "__code__", None)
-            if fixturedef.cached_result is not None and code is not None and result_record.relative(code.co_filename):
-                RECORDER.watch(f"fixture {fixturedef.argname} {id(fixturedef)}", fixturedef.cached_result[0])
+            # its value: what a test changes in it, a later one reads (of pytest's own fixtures, what repository code
+            # sets on them: `result_record._public`)
+            code = getattr(inspect.unwrap(fixturedef.func), "__code__", None)
+            if fixturedef.cached_result is not None:
+                RECORDER.watch(f"fixture {fixturedef.argname} {id(fixturedef)}", fixturedef.cached_result[0],
+                               foreign=code is None or result_record.relative(code.co_filename) is None)
 
 
 def start_digest(item, before) -> str:

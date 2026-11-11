@@ -17,16 +17,15 @@ installed system that no frame of this process wrote. A frame's flags reach ever
 """
 import _posixsubprocess
 import atexit
+import builtins
 import collections
 import contextlib
 import decimal
-import dis
 import enum
 import fractions
 import functools
 import hashlib
 import importlib
-import importlib.util
 import hmac
 import itertools
 import os
@@ -392,6 +391,7 @@ class Recorder:
         self._track_environment()
         _posixsubprocess.fork_exec = self._spawning(_posixsubprocess.fork_exec)     # multiprocessing's spawn
         importlib.import_module = self._importing(importlib.import_module)
+        builtins.__import__ = self._imported(builtins.__import__)
         for name in ("getmtime", "getatime", "getctime"):
             setattr(os.path, name, self._clock(getattr(os.path, name)))
 
@@ -478,19 +478,20 @@ class Recorder:
                 # the import system's (a submodule bound to its package, __loader__, __spec__, ...) is no state
                 if type(value) is not ModuleType and not (name.startswith("__") and name.endswith("__")):
                     self._compare(top, rel, name, value, memo)
-        for owner, value in watched:
-            self._compare(top, owner, "", value, memo)
+        for owner, (value, foreign) in watched:
+            self._compare(top, owner, "", value, memo if not foreign else {}, foreign)
 
-    def watch(self, owner: str, value):
+    def watch(self, owner: str, value, foreign=False):
         """Track a higher-scope fixture's value from now (its first user's changes to it count)."""
-        self.watched[owner] = value
+        self.watched[owner] = value, foreign
         with self.quiet():
-            self._compare(None, owner, "", value, {})
+            self._compare(None, owner, "", value, {}, foreign)
 
-    def _compare(self, top, owner, name, value, memo):
+    def _compare(self, top, owner, name, value, memo, foreign=False):
         """Charge ``top`` with a change of ``owner``'s global ``name`` (or watched value) since the last look."""
         try:
-            now = id(value), hash(_fingerprint(value, memo))     # a hash: kept fingerprints would burden the collector
+            # a hash: kept fingerprints would burden the collector
+            now = id(value), hash(_public(value, memo) if foreign else _fingerprint(value, memo))
         except (RuntimeError, TypeError):       # resized while read (another thread), or not iterable after all
             now = id(value), next(_TOKENS)
         owners = {owner} if isinstance(value, IMMUTABLE) else self.owners.setdefault(id(value), set())
@@ -536,7 +537,6 @@ class Recorder:
             if rel is None or rel in OWN:
                 return DISABLE
             self.reaching.add(rel)
-            self.reaching |= _imported_by(code, rel)
             namespace = sys._getframe(1).f_globals
             if code.co_name == "<module>" and _initializing(namespace) and rel not in self.imports:
                 record = Record()
@@ -675,6 +675,21 @@ class Recorder:
                 self.flag("runs a subprocess")
             return spawn(*args, **kwargs)
         return spawned
+
+    def _imported(self, load):
+        """``__import__`` (every import statement): the repository modules it hands over are reached (a module's
+        state is then reachable by the code that imported it, also inside a function)."""
+        @functools.wraps(load)
+        def imported(name, globals=None, locals=None, fromlist=(), level=0):
+            module = load(name, globals, locals, fromlist, level)
+            if self.stack and not self.busy:
+                full = getattr(module, "__name__", "")
+                for found in (module, sys.modules.get(name) if not level else None,
+                              *(sys.modules.get(f"{full}.{part}") for part in fromlist or ())):
+                    if (rel := relative(getattr(found, "__file__", None) or "")) is not None:
+                        self.reaching.add(rel)
+            return module
+        return imported
 
     def _importing(self, import_module):
         """``import_module``: a repository module imported by name is reached (its import and import-time part)."""
@@ -919,32 +934,6 @@ class _Timed:
             self.recorder.flag("reads a file time")
 
 
-def _imported_by(code, rel: str) -> set[str]:
-    """The repository modules ``code`` (of module file ``rel``) imports by its own statements (a local import too)."""
-    return {file for module in _import_names(code, rel)
-            if (file := relative(getattr(sys.modules.get(module), "__file__", None) or "")) is not None}
-
-
-@functools.cache
-def _import_names(code, rel: str) -> tuple[str, ...]:
-    """The module names ``code``'s import statements name (``from a import b``: ``a`` and ``a.b``)."""
-    dotted = rel.removesuffix(".py").replace("/", ".")
-    package = dotted.removesuffix(".__init__") if dotted.endswith(".__init__") else dotted.rpartition(".")[0]
-    found, constants = [], []
-    for instruction in dis.get_instructions(code):
-        if instruction.opname == "LOAD_CONST":
-            constants = [*constants[-1:], instruction.argval]
-        elif instruction.opname == "IMPORT_NAME" and len(constants) == 2:
-            level, names = constants
-            try:
-                name = importlib.util.resolve_name("." * level + instruction.argval, package) if level else \
-                    instruction.argval
-            except (ImportError, ValueError):
-                continue
-            found += [name, *(f"{name}.{part}" for part in names or ())]
-    return tuple(found)
-
-
 def _directory(path) -> str | None:
     """The repository-relative name of folder ``path`` ("." for the repository), None outside it."""
     if os.path.abspath(path) == str(REPO):
@@ -996,26 +985,27 @@ def _initializing(namespace) -> bool:
 
 
 def _fingerprint(value, memo, depth=DEPTH, budget=None):
-    """What a change of a module global (or a fixture's value) changes, besides its identity, ``DEPTH`` levels deep: an
-    immutable's value, an object's type, a container's or tuple's items (keys too), an object's or slots' attributes, a repository class's attributes but its
-    methods, a function's closure cells, a tensor's in-place version, an array's bytes. Past ``DEPTH`` levels or
-    ``NODES`` values an object counts by identity; a container of more than ``SIZED`` items by its items' identities;
-    a larger array is a new token each look (every frame that may have changed it is charged). C types without
-    attributes (descriptors, patterns, locks), classes from outside the repository and the recorder's own functions
-    and classes (its cache wrappers: their entries are fills) count as values."""
+    """What a change of a module global (or a fixture's value) changes, besides its identity, ``DEPTH`` levels deep:
+    an immutable's value, an object's type, a container's or tuple's items (keys too), an object's or slots'
+    attributes, a repository class's attributes but its methods, a function's closure cells, a tensor's in-place
+    version, an array's bytes. Past ``DEPTH`` levels or ``NODES`` values an object counts by identity; a container of
+    more than ``SIZED`` items by its items' identities; a larger array is a new token each look (every frame that may
+    have changed it is charged). C types without attributes (descriptors, patterns, locks), classes from outside the
+    repository and the recorder's own functions and classes (its cache wrappers: their entries are fills) count as
+    values."""
     if isinstance(value, IMMUTABLE):    # by value: a freed object's id is reused
         return type(value), value
     kind = _kind(type(value))
-    if kind == "value" or _opaque(value):
+    if kind == "value" or _opaque(value) or memo.get(FOREIGN) and kind in ("object", "slots") \
+            and not isinstance(value, type) and _outside(type(value)):
         return type(value), id(value)
     if (frozen := _FROZEN.get(id(value))) is not None and frozen[0] is value:
         return frozen[1]
     key = id(value), depth
     if key not in memo:
         memo[key] = found = _fingerprint_of(kind, value, memo, depth, budget if budget is not None else [NODES])
-        if (kind == "tuple" or kind == "object" and _frozen_dataclass(type(value))) and all(
-                isinstance(part, IMMUTABLE) or id(part) in _FROZEN and _FROZEN[id(part)][0] is part
-                for part in (value if kind == "tuple" else vars(value).values())):
+        if kind == "tuple" and all(isinstance(part, IMMUTABLE) or id(part) in _FROZEN and _FROZEN[id(part)][0] is part
+                                   for part in value):
             _FROZEN[id(value)] = value, found     # nothing in it can change: kept (so its id is not reused)
     return memo[key]
 
@@ -1049,10 +1039,18 @@ def _fingerprint_of(kind, value, memo, depth, budget):
     return type(value), tuple((name, _fingerprint(item, memo, depth - 1, budget)) for name, item in attributes)
 
 
+def _public(value, memo):
+    """The fingerprint of a value of pytest's or a library's (a fixture defined outside the repository): its public
+    attributes (what repository code sets on it), objects of classes from outside the repository in them by identity
+    (their own bookkeeping changes every test)."""
+    memo[FOREIGN] = True
+    return type(value), tuple((name, _fingerprint(item, memo)) for name, item in list(vars(value).items())
+                              if not name.startswith("_")) if hasattr(value, "__dict__") else _fingerprint(value, memo)
+
+
 @functools.cache
-def _frozen_dataclass(kind: type) -> bool:
-    params = getattr(kind, "__dataclass_params__", None)
-    return params is not None and params.frozen and "__slots__" not in vars(kind)
+def _outside(kind: type) -> bool:
+    return relative(getattr(sys.modules.get(kind.__module__), "__file__", None) or "") is None
 
 
 def _opaque(value) -> bool:
@@ -1068,8 +1066,9 @@ def _opaque(value) -> bool:
 @functools.cache
 def _kind(kind: type) -> str:
     """How a value of type ``kind`` is fingerprinted (`_fingerprint`); an instance of the recorder's own: a value."""
-    if getattr(sys.modules.get(kind.__module__), "__file__", None) in OWN_FILES or issubclass(kind, IMMUTABLE) or issubclass(kind, (ModuleType, types.BuiltinFunctionType, types.MethodType,
-                                                         functools.partial, property, staticmethod, classmethod)):
+    if getattr(sys.modules.get(kind.__module__), "__file__", None) in OWN_FILES or issubclass(kind, IMMUTABLE) \
+            or issubclass(kind, (ModuleType, types.BuiltinFunctionType, types.MethodType, functools.partial, property,
+                                 staticmethod, classmethod)):
         return "value"
     if issubclass(kind, CONTAINERS):
         return "container"
@@ -1088,8 +1087,9 @@ def _kind(kind: type) -> str:
 
 
 _MISSING = object()
-_TOKENS = itertools.count()
-_FROZEN: dict[int, tuple] = {}     # id -> (a value nothing in which can change, its fingerprint)     # what cannot be seen whole: a new value each look
+_TOKENS = itertools.count()     # what cannot be seen whole: a new value each look
+FOREIGN = "foreign"     # a memo flag: `_public`'s fingerprint
+_FROZEN: dict[int, tuple] = {}     # id -> (a tuple nothing in which can change, its fingerprint)
 
 
 def _tracked_property(recorder):

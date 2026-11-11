@@ -1007,7 +1007,7 @@ def test_plain():
     again = run(project)
     assert (again.ran, again.cached, again.why) == (1, 2, "1 no record")
 
-# ---- reviews 3 and 4: each case hid a plain failure behind a cached pass (`change` is made after the recording run)
+# ---- reviews 3, 4 and 5: each case hid a plain failure behind a cached pass (`change` is made after the recording run)
 def _utime(seconds):
     return lambda root, outside: os.utime(root / "sample_tests/data.txt", (seconds, seconds))
 
@@ -1177,7 +1177,39 @@ REVIEW4 = {     # (files, change, tests that must run, the environment of the ru
     "interpreter warnings": ({"sample_tests/test_w.py": "import warnings\n\n\ndef test_w():\n    warnings.warn('x', UserWarning)\n"},
                              {}, set(), {"PYTHONWARNINGS": "error"}),
 }
-REVIEWED = {name: (*case, None) for name, case in REVIEW3.items()} | REVIEW4
+FROZEN = """\
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class C:
+    x: int = 0
+
+
+C0 = C()
+
+
+def bump(v):
+    object.__setattr__(C0, "x", v)
+"""
+REVIEW5 = {
+    # M1: state repository code keeps on one of pytest's own fixtures
+    "pytest config state": ({"sample_tests/conftest.py": "def pytest_configure(config):\n    config.shared = {}\n",
+                             "sample_tests/test_a.py": "def test_a(pytestconfig):\n    pytestconfig.shared['x'] = 1\n",
+                             "sample_tests/test_b.py": "def test_b(pytestconfig):\n    assert pytestconfig.shared['x'] == 1\n"},
+                            {"sample_tests/test_a.py": "def test_a(pytestconfig):\n    pytestconfig.shared['x'] = 2\n"},
+                            set(), None),
+    # M2: a frozen dataclass changed in place
+    "frozen dataclass": ({"cfg.py": FROZEN, "sample_tests/test_a.py": "import cfg\n\n\ndef test_a():\n    cfg.bump(1)\n",
+                          "sample_tests/test_b.py": "import cfg\n\n\ndef test_b():\n    assert cfg.C0.x == 1\n"},
+                         {"sample_tests/test_a.py": "import cfg\n\n\ndef test_a():\n    cfg.bump(2)\n"}, set(), None),
+    # M3: a module reached through __import__
+    "dunder import": ({"cfg.py": "LIST = []\n", "w.py": "def add(v):\n    __import__('cfg').LIST.append(v)\n",
+                       "sample_tests/test_a.py": "import w\n\n\ndef test_a():\n    w.add(1)\n",
+                       "sample_tests/test_b.py": "import cfg\n\n\ndef test_b():\n    assert cfg.LIST == [1]\n"},
+                      {"sample_tests/test_a.py": "import w\n\n\ndef test_a():\n    w.add(2)\n"}, set(), None),
+}
+REVIEWED = {name: (*case, None) for name, case in REVIEW3.items()} | REVIEW4 | REVIEW5
 
 
 @pytest.mark.parametrize("files, change, runs, env", REVIEWED.values(), ids=REVIEWED)
