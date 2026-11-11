@@ -237,7 +237,8 @@ LOCAL = "local"            # beside ANY: only every small one (gradient identica
 SCALE = "scale"            # a rescaling of all features by one positive factor per position: a normalisation's input
 POSITION = "position"      # adding a vector the same at every position (a bias)
 KEYS = "keys"              # adding a value constant along the key axis of a (query, key) tensor: softmax's invariance
-ALL = frozenset({ANY, SCALE, POSITION, KEYS})
+FEATURES = "features"      # adding a value constant along the features an op normalises: a LayerNorm's centring
+ALL = frozenset({ANY, SCALE, POSITION, KEYS, FEATURES})
 SHIFTS = frozenset({POSITION, KEYS})
 
 
@@ -1144,25 +1145,35 @@ def undeclared(kind: str, sums: str):
     raise UndeclaredSums(f"{kind}: accumulation of {sums} is not declared")
 
 
-def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE, within: Mono = ONE) -> Accumulation:
+def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE, within: Mono = ONE,
+                    spans: Mono | None = None) -> Accumulation:
     """A weight gradient's sum over its hard per-step count, the batch times `sequence_uses`, times ``share`` (<= 1:
-    the fraction of those terms one entry's gradient reads nonzero, e.g. a routed member's k / N; the others add exact
-    zeros), times ``within`` terms per use (e.g. the sources a query reads; a use's terms aligned in training). P_eff
-    (``effective`` <= uses) sets only its coherence: independent over batch x P_eff in training (over all the terms
-    when there are fewer), over every term at init (claims.EQUICORRELATED_SUM)."""
+    the fraction of those terms one entry's gradient reads nonzero; the others add exact zeros) and a routed use's own
+    k / N (``support_over``), times ``within`` terms per use (e.g. the sources a query reads; a use's terms aligned in
+    training). P_eff (``effective`` <= uses) sets only its coherence: independent over batch x P_eff in training (over
+    all the terms when there are fewer), over every term at init (claims.EQUICORRELATED_SUM). ``spans``, where the
+    primitive's rule gives it: the hard uses the parameter multiplies at once (a gain's statistic slots), which the hard
+    count, not the nonzero share, must cover."""
     uses = op.attrs.get("uses", ONE)
     if not effective.le(uses):
         raise ValueError(f"{op.output.name}: P_eff {effective} exceeds the hard use count {uses}; declare the graph's "
                          "uses (the per-step positions) as well as its positions")
+    over = op.attrs.get("support_over")
+    if over is not None:
+        share = share + op.attrs["support"] - over.size
     if not share.le(ONE):
         raise ValueError(f"{op.output.name}: a share {share} of the uses that grows")
     batch = Mono.of(batch=1)
+    if spans is not None and not spans.le(batch + sequence_uses(op)):
+        raise ValueError(f"{op.output.name}: the weight gradient sums {batch + sequence_uses(op)} hard terms, fewer "
+                         f"than the {spans} batch / position slots its statistic spans; declare the uses")
     count, pooled = batch + sequence_uses(op) + share + within, batch + effective
     # the fewer of the two on each ray: piecewise where they are incomparable (e.g. a lookup's growing copies and vocab)
     independent = count if d.assumptions.gradient_scale == GradientScale.INIT else mono_min([count, pooled])
     trained = independent != count
+    from .route import support_stated        # cycle: route imports base
     return Accumulation("weight gradient", count, mono_max(rules.effective_sum_gains(count, independent)),
-                        (TRAINED_GAIN_READING,) if trained else ())
+                        ((TRAINED_GAIN_READING,) if trained else ()) + support_stated(op))
 
 
 def backward_coherence(d: Derivation) -> tuple[Coherence, tuple[Stated, ...]]:

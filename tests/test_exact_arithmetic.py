@@ -21,7 +21,7 @@ from tensor_engine.assumptions import EXACT_CANCELLATION, EXACT_COPIES, LOSS_INV
 from tensor_engine.calculus import ManifoldStep, Sphere, transform_named
 from tensor_engine.model_zoo.models import gpt, mlp
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.onset import DegenerateInit, cancelled, block_null, onset, untrained
+from tensor_engine.onset import DegenerateInit, cancelled, block_null, onset, orders, untrained
 from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
@@ -148,15 +148,17 @@ def test_a_damped_step_before_its_onset_rests_on_zero_products_whatever_the_name
         assert {name for name, s in d.param_stated.items() if ZERO_PRODUCTS in s} == delayed
 
 
-def _coupled_readout(coupled: bool):
-    """`_zero_readout`'s graph under Adam, with L2 coupled into the gradient (``coupled``) of every nonzero-init
-    parameter; the zero-init one (no derived scale to couple to) steps plainly."""
+def _coupled_readout(coupled: bool, weight_decay: float | None = 0.1):
+    """`_zero_readout`'s graph under Adam, with L2 coupled into the gradient (``coupled``, its lambda declared as
+    ``weight_decay``) of every nonzero-init parameter; the zero-init one (no derived scale to couple to) steps
+    plainly."""
     from tensor_engine import Mono
     from tensor_engine.calculus import Assignment, Chain, Elementwise
     from tests.test_batch_duration import ranged
     graph, adam = _zero_readout(""), Chain(Elementwise(), "adam")
     optimizer = Assignment([(lambda p, g: p.zero_init, adam, None),
-                            (lambda p, g: True, Chain(Elementwise(), "adam", gradient_coupled_l2=coupled), None)], "l2")
+                            (lambda p, g: True, Chain(Elementwise(), "adam", gradient_coupled_l2=coupled,
+                                                      coupled_decay=weight_decay if coupled else None), None)], "l2")
     d = derive_for(graph, optimizer)
     return graph, optimizer, d, parameterize(d, optimizer, training=ranged(Mono.of(tokens="-1/2")))
 
@@ -164,7 +166,7 @@ def _coupled_readout(coupled: bool):
 def _first_step(coupled: bool, width: int, weight_decay: float, dtype=torch.float32):
     """(first's gradient, its init, its group's lr and weight decay, its value after one step) through `GraphModel` and
     `EngineOptimizer`, parameters and states in ``dtype``."""
-    graph, optimizer, d, rules = _coupled_readout(coupled)
+    graph, optimizer, d, rules = _coupled_readout(coupled, weight_decay)
     torch.manual_seed(width)
     model = GraphModel(graph, d, rules, Shape({"in": 16, "hidden": 32, "out": 8},
                                               {"width": width, "tokens": 4096, "batch": 16}, {})).to(dtype)
@@ -182,28 +184,31 @@ def _first_step(coupled: bool, width: int, weight_decay: float, dtype=torch.floa
 @pytest.mark.parametrize("width", [1, 4, 16])
 def test_coupled_l2_moves_a_zero_gradient_parameter_by_a_full_step(width):
     """Before the zero-init readout moves, ``first``'s gradient is exactly 0. With L2 coupled into Adam's gradient,
-    lambda W alone feeds the normaliser: a full sign step, RMS = lr at every width. The descriptor says so
-    (`steps_at_zero_gradient`), so onset moves it from step 1 and the step claims no exact zero (`ZERO_PRODUCTS`).
-    Control: decoupled decay leaves Adam's part 0 / (0 + eps) = 0 (the step is the decay alone), and the claim is
-    stated."""
+    lambda W alone feeds the normaliser: a full sign step, RMS = lr at every width. With lambda > 0 declared the
+    descriptor says so (`steps_at_zero_gradient`): onset moves it from step 1 and its step-1 update order is the full
+    step mu. The gradient is still an exact zero product a normaliser reads, so `ZERO_PRODUCTS` stays stated (eps must
+    not vanish there). An undeclared or zero lambda decides nothing. Control: decoupled decay leaves Adam's part
+    0 / (0 + eps) = 0 (the step is the decay alone), and the claim is stated."""
     grad, before, lr, _, after = _first_step(True, width, 0.1)
     assert not grad.any()
     assert (after - before).pow(2).mean().sqrt().item() == pytest.approx(lr, rel=1e-3)
     graph, optimizer, d, _ = _coupled_readout(True)
-    assert ZERO_PRODUCTS not in d.param_stated["first"]
-    stepping = [n for n, p in graph.params.items() if optimizer.steps_at_zero_gradient(p, param_geometry(graph)[n])]
+    assert orders(d, optimizer).at("update", "first", 1) == d.params["first"].mu
+    assert ZERO_PRODUCTS in d.param_stated["first"]
+    geometry = param_geometry(graph)
+    stepping = [n for n, p in graph.params.items() if optimizer.steps_at_zero_gradient(p, geometry[n])]
     assert stepping == ["first"]
     on = onset(graph, stepping=stepping)
     assert (on.update["first"], on.moved["first"]) == (2, 1)
+    for weight_decay in (None, 0.0):
+        silent = _coupled_readout(True, weight_decay)[1]
+        assert not silent.steps_at_zero_gradient(graph.params["first"], geometry["first"])
     assert ZERO_PRODUCTS in _coupled_readout(False)[2].param_stated["first"]
     grad, before, lr, decay, after = _first_step(False, width, 0.1)
     assert not grad.any() and decay > 0
     assert torch.equal(after, before * (1 - lr * decay))
 
 
-@pytest.mark.xfail(strict=True, reason="calculus.Optimizer.steps_at_zero_gradient (solve.py stepping -> onset.moved) "
-                   "drops ZERO_PRODUCTS for a coupled-L2 normalised step, but at the exact zero product only lambda W "
-                   "feeds the normaliser: its square underflows the fp16 state and the vanishing eps gives lambda W / 0")
 @pytest.mark.parametrize("width", [1, 4, 16])
 def test_a_coupled_l2_step_at_an_exact_zero_product_still_needs_a_nonvanishing_eps(width):
     """``first``'s gradient is exactly 0 (zero-init readout). Under coupled L2 the normaliser sees lambda W alone, whose

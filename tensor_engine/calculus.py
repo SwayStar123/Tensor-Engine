@@ -135,10 +135,17 @@ class Optimizer:
         """Whether L2 is added to the gradient before this update transform."""
         return False
 
+    def coupled_l2_decay(self, param, geometry: ParamGeometry) -> float | None:
+        """The base L2 lambda coupled into this parameter's gradient, where the descriptor declares it (None: not
+        declared, or no coupled L2)."""
+        return None
+
     def steps_at_zero_gradient(self, param, geometry: ParamGeometry) -> bool:
-        """Whether a nonzero parameter moves on an exactly zero gradient by a full step: L2 coupled into the gradient
-        of a step not linear in it, which normalises lambda W alone to an lr-sized step (`onset`'s ``stepping``)."""
-        return self.gradient_coupled_l2_for(param, geometry) and not self.gradient_linear(param, geometry)
+        """Whether a nonzero parameter moves on an exactly zero gradient by a full step: a declared lambda > 0 coupled
+        into the gradient of a step not linear in it, which normalises lambda W alone to an lr-sized step (`onset`'s
+        ``stepping``). An undeclared lambda decides nothing: `ZERO_PRODUCTS` states the coupled case."""
+        decay = self.coupled_l2_decay(param, geometry)
+        return decay is not None and decay > 0 and not self.gradient_linear(param, geometry)
 
     def gradient_linear(self, param, geometry: ParamGeometry) -> bool:
         """Whether a gradient residue ~u moves the weight by O(u lr) (`Transform.linear`): through a raw sphere or
@@ -2727,12 +2734,18 @@ class Chain(Optimizer):
     vector rule (`Transform.vectors`)."""
 
     def __init__(self, transform: Transform, name: str | None = None, *,
-                 memory_clocks: MemoryClocks | None = None, gradient_coupled_l2: bool = False):
+                 memory_clocks: MemoryClocks | None = None, gradient_coupled_l2: bool = False,
+                 coupled_decay: float | None = None):
+        """``coupled_decay``: the base L2 lambda coupled in (`coupled_l2_decay`), where declared; `param_groups` then
+        requires its ``base_weight_decay`` to match."""
+        if coupled_decay is not None and not gradient_coupled_l2:
+            raise ValueError("a declared coupled_decay is the coupled L2 lambda: set gradient_coupled_l2")
         self.transform = transform
         self.vectors = transform.vectors()
         self.name = name or transform.name
         self.memory_clocks = memory_clocks
         self.gradient_coupled_l2 = gradient_coupled_l2
+        self.coupled_decay = coupled_decay
 
     @property
     def normalises_gradient(self) -> bool:
@@ -2802,6 +2815,9 @@ class Chain(Optimizer):
 
     def gradient_coupled_l2_for(self, param, geometry: ParamGeometry) -> bool:
         return self.gradient_coupled_l2
+
+    def coupled_l2_decay(self, param, geometry: ParamGeometry) -> float | None:
+        return self.coupled_decay
 
     @staticmethod
     def _stored(r, alpha, grad: Mono | None = None) -> tuple[Mono, Mono, Mono]:
@@ -3155,6 +3171,10 @@ class Assignment(Optimizer):
         optimizer, manifold = self._update(param, geometry)
         # a manifold has no L2 (the radius replaces decay), and `parameterize` then runs no plain step
         return manifold is None and optimizer.gradient_coupled_l2_for(param, geometry)
+
+    def coupled_l2_decay(self, param, geometry):
+        optimizer, manifold = self._update(param, geometry)
+        return optimizer.coupled_l2_decay(param, geometry) if manifold is None else None
 
     def rule_data_for(self, param, geometry):
         data = super().rule_data_for(param, geometry)

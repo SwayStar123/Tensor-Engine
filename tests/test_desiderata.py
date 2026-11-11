@@ -20,12 +20,13 @@ from tensor_engine.exponents import ONE, Affine, Var
 from tensor_engine.lp import FeasibleRows
 from tensor_engine.rules import ParamScales
 from tensor_engine.lp import SearchCertificate, SearchNode, verify as verify_certificate
-from tensor_engine.model_zoo.models import (attention_block, deep_transformer, mlp, prenorm_tanh_stack,
+from tensor_engine.model_zoo.models import (attention_block, deep_transformer, dropout_mlp, mlp, prenorm_tanh_stack,
                                             readout_into_stack, transformer)
 from tests.tp_models import attention_graph, unit
 from tensor_engine.primitives.route import moe_block
 from tests.derivation_grid import derivation_cases
 from tests.patching import patch_depth_coherence
+from tests.test_op_order import equal_depth
 from tools import assumption_reach as reach
 
 F = Fraction
@@ -63,7 +64,7 @@ def test_a_derivation_the_order_already_satisfies_is_unchanged(graph, kwargs):
     """Where the order makes every desideratum hold exactly (or the desiderata cannot hold), the rules are the pure order's:
     the solver never moves a satisfied axis. (The golden behaviour dump has the same check on every graph of it.)"""
     on, off = derive_for(graph(), ADAM, **kwargs), derive_for(graph(), ADAM, OFF, **kwargs)
-    assert _same_rules(on, off) and on.enforced == ()
+    assert _same_rules(on, off) and on.enforced == {}
 
 
 def test_a_derived_parameterization_is_non_lazy_and_nondegenerate():
@@ -272,9 +273,6 @@ def _feature_shift_into_layer_norm() -> Graph:
     return g
 
 
-@pytest.mark.xfail(strict=True, reason="absorption.py follows only the shift kinds (SHIFTS): a norm's SCALE invariance "
-                                       "and a LayerNorm's feature-constant shift are not absorbed, so "
-                                       "solve._decide_desiderata derives non-lazy tensors for a tensor that never moves")
 @pytest.mark.parametrize("build", [_scale_into_norm, _feature_shift_into_layer_norm], ids=["rescale", "feature_shift"])
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
 def test_a_change_a_norm_absorbs_is_not_derived_non_lazy(build, optimizer):
@@ -289,6 +287,42 @@ def test_a_change_a_norm_absorbs_is_not_derived_non_lazy(build, optimizer):
     assert max(found["z"]) < FLOAT32_ROUNDING < 100 * FLOAT32_ROUNDING < min(found["a"]), found
     d = derive_for(build(), optimizer)
     assert "non-lazy tensors" not in {o.name for o in d.decided if o.outcome is Decision.DERIVED}, d.delta["z"]
+
+
+def _rescaled_query_into_qk_norm() -> Graph:
+    """Attention whose only trained input to the scores is a scalar gain on the frozen queries, inside a gain-free
+    QK-norm (it absorbs the rescaling); the gain also scales a side path to the logits, so it trains."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    a = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    q = g.norm(g.gain(g.linear(a, (heads, head_dim), "W_q"), "aq", dims=()), "q", gain=False, over=(head_dim,))
+    k = g.linear(a, (heads, head_dim), "W_k")
+    g.freeze("embed", "W_q", "W_k")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.reshape(g.attend(g.softmax(scores, "probs"), k, "attn"), (d,), "merge")
+    side = g.gain(g.linear(a, vocab, "W_side"), "aq_side", dims=(), param_name="aq")
+    g.loss(g.add(g.linear(o, vocab, "unembed"), side, "logits"))
+    return g
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
+def test_a_rescale_a_qk_norm_absorbs_is_not_derived_nondegenerate(optimizer):
+    """The queries' only change is a rescaling their norm ignores: GraphModel measures the scores moving at float32
+    rounding only while the gain moves, and their forward shrinking like n^-1/2 (the softmax read degenerate); the
+    derivation must not record nondegenerate reads DERIVED."""
+    from tensor_engine.validate import measure
+    ratios = (1, 2, 4, 8)
+    _, _, data, _ = measure(_rescaled_query_into_qk_norm(), optimizer, "width", ratios,
+                            {"vocab": 32, "d_model": 32, "heads": 2, "head_dim": 16}, {}, batch=2, seq=8, seeds=2,
+                            base_lr=1e-2)
+    rms = {r: {key: float(np.mean(v)) for key, v in data[r].items()} for r in ratios}
+    change = {name: [rms[r]["delta", name] / rms[r]["forward", name] for r in ratios] for name in ("aq", "scores")}
+    assert max(change["scores"]) < FLOAT32_ROUNDING < 100 * FLOAT32_ROUNDING < min(change["aq"]), change
+    slope = np.polyfit(np.log(ratios), np.log([rms[r]["forward", "scores"] for r in ratios]), 1)[0]
+    assert slope < -(0.5 - SIZES), slope
+    d = derive_for(_rescaled_query_into_qk_norm(), optimizer)
+    assert "nondegenerate reads" not in {o.name for o in d.decided if o.outcome is Decision.DERIVED}, d.delta["scores"]
 
 
 @pytest.mark.parametrize("optimizer", [SGD, MUON], ids=["sgd", "muon"])
@@ -390,7 +424,7 @@ def test_relaxed_change_bounds_cannot_hide_a_nondegenerate_violation(monkeypatch
     assert any(variable.kind.startswith("D") for item in relaxed_alternatives
                for alternative in item.alternatives for variable, _ in alternative.coeffs)
     assert d.delta["left"] == d.delta["right"] == d.delta["merged"] == Mono.of(width=-2)
-    assert d.enforced == ()
+    assert d.enforced == {}
     (read, scale), = d.unmet()["nondegenerate"].items()
     assert (read.op, read.tensor, read.what, scale) == ("tanh(merged)", "merged", "input", Mono.of(width=-2))
 
@@ -416,7 +450,7 @@ def test_attention_logits_are_nondegenerate_through_an_attained_aligned_change(o
     """muP's vanishing initial logits have a Theta(1) change under the stated update alignment (no unattained claim)."""
     d = derive_for(transformer(), optimizer)
     assert d.factors["scores0"] == Mono.of(width=-1) and d.forward["scores0"] == Mono.of(width=F(-1, 2))
-    assert d.delta["scores0"] == Mono() and d.enforced == ()
+    assert d.delta["scores0"] == Mono() and d.enforced == {}
     assert d.unmet() == {}
     assert _same_rules(d, derive_for(transformer(), optimizer, OFF))
 
@@ -446,7 +480,8 @@ def test_enforcement_changes_a_derivation_the_order_made_lazy_where_the_desidera
     from tensor_engine.model_zoo.models import dropout_mlp
     sp = {"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))}
     on, off = derive_for(dropout_mlp(p=0.2), ADAM, init=sp), derive_for(dropout_mlp(p=0.2), ADAM, OFF, init=sp)
-    assert set(off.lazy()) >= {"W_in", "h0", "W_h1", "h1"} and on.lazy() == {} and on.enforced == ("width",)
+    assert set(off.lazy()) >= {"W_in", "h0", "W_h1", "h1"} and on.lazy() == {}
+    assert on.enforced == {"non_lazy": ("width",)}
     assert on.issues == [] and on.params["W_out"].mu == Mono.of(width=F(-1, 2)) and off.params["W_out"].mu == Mono.of(width=-1)
 
 
@@ -508,7 +543,7 @@ def test_a_case_split_abandoned_at_its_limit_keeps_the_order_and_says_so(monkeyp
     monkeypatch.setattr(desiderata, "MAX_CASES", 0)
     sp = {"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))}
     d = derive_for(dropout_mlp(p=0.2), ADAM, init=sp)
-    assert d.enforced == () and set(d.lazy()) >= {"W_in", "h0", "W_h1", "h1"}
+    assert d.enforced == {} and set(d.lazy()) >= {"W_in", "h0", "W_h1", "h1"}
     assert d.unmet()["coupled"]["width=1"].startswith("order solution kept: the case split over the desiderata")
 
 
@@ -519,7 +554,7 @@ def test_an_enforced_axis_failing_the_exact_check_keeps_the_order_and_says_so(mo
     monkeypatch.setattr(solve, "_violates", lambda *args: ("non_lazy",))
     sp = {"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))}
     d = derive_for(dropout_mlp(p=0.2), ADAM, init=sp)
-    assert d.enforced == () and "conflict" not in d.unmet()
+    assert d.enforced == {} and "conflict" not in d.unmet()
     assert d.unmet()["coupled"] == {"width=1": "order solution kept: the enforced solution still violates non_lazy "
                                                "(the desiderata are not shown unattainable)"}
 
@@ -620,7 +655,7 @@ def test_nondegeneracy_alone_is_met_where_the_relaxed_change_bounds_hid_it(strea
     derived = derive_for(graph, ADAM, nondegenerate)
     assert derived.issues == []
     assert derived.unmet() == {}
-    assert derived.enforced == ("depth",)
+    assert derived.enforced == {"nondegenerate": ("depth",)}
     assert all(regime is None for regime in derived.regimes().values())
     assert derived.forward["scores"] == Mono.of()
     assert _same_rules(derived, derive_for(graph, ADAM, nondegenerate, init={"q_norm": Mono.of(), "k_norm": Mono.of()}))
@@ -1072,7 +1107,7 @@ def test_an_imposed_alpha_below_one_is_not_absorbed_by_block_init(alpha):
     off = derive_for(prenorm_tanh_stack(alpha), SGD, OFF)
     assert on.params["W"].sigma.get("depth") == off.params["W"].sigma.get("depth") == 0
     assert (set(on.lazy()) == set(off.lazy()) == {"W"}) == (alpha < 1)
-    assert on.enforced == ()
+    assert on.enforced == {}
 
 
 def test_no_desideratum_is_imposed_through_an_unattained_gradient():
@@ -1416,3 +1451,49 @@ def test_shifted_group_rejects_a_repeated_member():
     from tensor_engine import lp
     disjunctions = [[({0: F(1)}, F(0)), ({1: F(1)}, F(0))]]
     assert lp._shifted_group(disjunctions, (0,)) and not lp._shifted_group(disjunctions, (0, 0))
+
+
+@pytest.mark.parametrize("graph, init, binds", [
+    (lambda: dropout_mlp(p=0.2), {"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))}, True),
+    (lambda: mlp(), None, False),
+    (lambda: equal_depth(on_w=("tanh",), tied=False), None, False)])
+def test_non_laziness_binds_exactly_where_dropping_it_moves_a_rule(graph, init, binds, monkeypatch):
+    """`Derivation.bound` holds the rules dropping `non-lazy tensors` moves where its enforced solution is kept: the
+    SP-initialised dropout MLP, which the pure order leaves lazy, and not the muP MLP, nor where nondegeneracy alone
+    moves an order choice's probe (a tanh on one of two equal-depth branches). Every member is attained, so it is
+    decided and no rule rests on it; with a member left open, exactly the bound rules rest on its statement."""
+    on = derive_for(graph(), ADAM, init=init)
+    without = derive_for(graph(), ADAM, Assumptions(desiderata=("nondegenerate",)), init=init)
+    params = {op.output.name: op.param.name for op in on.graph.ops if op.param is not None}
+    moved = {name for name, r in on.params.items() if (r.sigma, r.mu) != (without.params[name].sigma,
+                                                                         without.params[name].mu)}
+    moved |= {params.get(t, t) for t, factor in on.factors.items() if factor != without.factors[t]}
+    assert bool(moved) is binds and set(on.bound.get("non_lazy", ())) == moved
+    assert ("non-lazy tensors", Decision.DERIVED) in {(o.name, o.outcome) for o in on.decided}
+
+    def resting(d) -> set[str]:
+        return {name for name, rule in parameterize(d, ADAM).items()
+                if any(s.name == "non-lazy tensors" for s in rule.assumes)}
+    assert resting(on) == set()
+    monkeypatch.setattr(solve.Derivation, "unattained_non_lazy", lambda self: ["h0"])
+    opened = derive_for(graph(), ADAM, init=init)
+    assert "non-lazy tensors" in {s.name for s in opened.stated} and resting(opened) == moved
+
+
+def test_desiderata_that_bind_only_together_are_stated_on_each():
+    """`solve._bound_by`: two families each redundant given the other (dropping either alone, the other forces the same
+    point) still bind together: what the solve without both moves rests on each. One that binds alone rests alone."""
+    x, y = Var("mu", "x"), Var("sigma", "y")
+    lazy, degenerate = (solve.Desideratum(family, (Affine.var(x),), "x") for family in DESIDERATA)
+    split = solve.Desideratum("stability", (Affine.var(y),), "a split")
+    solution, free = {x: F(0), y: F(0)}, {x: F(1), y: F(0)}
+    assert solve._bound_by(solution, (lazy, degenerate, split), lambda kept: solution if kept else free) == {
+        "non_lazy": frozenset({x}), "nondegenerate": frozenset({x})}
+    assert solve._bound_by(solution, (lazy, degenerate, split),
+                           lambda kept: solution if lazy in kept else free) == {"non_lazy": frozenset({x})}
+    x2 = Var("mu", "x2")
+    mixed = {x: F(0), x2: F(0), y: F(0)}
+    # dropping `lazy` alone moves x, dropping `degenerate` alone moves nothing, dropping both moves x and x2
+    points = {(): {**mixed, x: F(1), x2: F(1)}, (degenerate, split): {**mixed, x: F(1)}, (lazy, split): mixed}
+    assert solve._bound_by(mixed, (lazy, degenerate, split), lambda kept: points[kept]) == {
+        "non_lazy": frozenset({x, x2}), "nondegenerate": frozenset({x2})}

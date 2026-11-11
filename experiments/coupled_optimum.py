@@ -231,15 +231,15 @@ def mean_curve_statistics(cube, grid, widths):
 
 def drifting_curves(grid, axis, curves, slope):
     """Each width's mean loss curve (``curves``: widths x lrs) shifted along log lr, a natural cubic spline of it read
-    at the grid plus a shift (extrapolated past the grid), the shift solved so its `verdicts.spline_optimum` lies on
+    at the grid plus a shift (extrapolated past the grid), the shift solved so its `verdicts.interpolant_optimum` lies on
     the line of ``slope`` per doubling through the widths' mean optimum: the mean of a drift ``slope`` (0: none)."""
     grid = np.asarray(grid, dtype=float)
-    optima = [verdicts.spline_optimum(grid, curve) for curve in curves]
+    optima = [verdicts.interpolant_optimum(grid, curve) for curve in curves]
     targets = np.mean(optima) + slope * (np.asarray(axis) - np.mean(axis))
     step, shifted = grid[1] - grid[0], []
     for curve, at, target in zip(curves, optima, targets):
         spline = CubicSpline(grid, curve, bc_type="natural")
-        shift = brentq(lambda d: verdicts.spline_optimum(grid, spline(grid + d)) - target,
+        shift = brentq(lambda d: verdicts.interpolant_optimum(grid, spline(grid + d)) - target,
                        at - target - step, at - target + step, xtol=1e-12)
         shifted.append(spline(grid + shift))
     return np.array(shifted)
@@ -248,12 +248,14 @@ def drifting_curves(grid, axis, curves, slope):
 class GateLaw(NamedTuple):
     """A Gaussian law of W's runs for `gate_rates`: per seed one loss vector over widths x offsets (log2 lr − the arm's
     grid centre; the registered grid and its extensions), each run diverging independently with probability
-    ``diverge`` (widths x offsets)."""
+    ``diverge`` and whenever its loss exceeds ``ceiling`` (both widths x offsets; the ceiling makes divergence depend on
+    the loss: missing not at random)."""
     widths: tuple
     offsets: np.ndarray
     mean: np.ndarray    # widths x offsets
     sigma: np.ndarray    # (widths · offsets)², widths major
     diverge: np.ndarray
+    ceiling: np.ndarray
 
 
 def law_offsets():
@@ -263,20 +265,43 @@ def law_offsets():
 
 
 def curve_law(widths, shape, slope, sigma, diverge=0.0, centre=0.0):
-    """`GateLaw` of curves ``shape(k, x)`` (width index k, offsets x; an interior spline optimum on the registered
-    grid), each shifted along log lr so its `verdicts.spline_optimum` there lies on the line of ``slope`` per doubling
-    through ``centre``, with noise covariance ``sigma`` and divergence probability ``diverge``."""
+    """`GateLaw` of curves ``shape(k, x)`` (width index k, offsets x; an interior minimum on the registered grid), with
+    noise covariance ``sigma`` and divergence probability ``diverge``: at ``slope`` 0 each shifted along log lr so its
+    own argmin is ``centre``; otherwise the own argmins on a line through ``centre`` whose slope λ puts the estimand's θ
+    (`law_theta`) at ``slope``, or where θ jumps across it (the C⁰ interpolant's argmin jumps across knots) just on the
+    null side of the jump."""
     offsets = law_offsets()
     grid = sweep.half_grid(0.0, sweep.PROTOCOL["grid_points"]["W"])
-    axis = np.log2(widths)
-    means = []
-    for k, target in enumerate(centre + slope * (axis - axis.mean())):
-        at = verdicts.spline_optimum(grid, shape(k, np.asarray(grid)))
-        shift = brentq(lambda c: verdicts.spline_optimum(grid, shape(k, np.asarray(grid) - c)) - target,
-                       target - at - verdicts.STEP / 4, target - at + verdicts.STEP / 4, xtol=1e-12)
-        means.append(shape(k, offsets - shift))
-    return GateLaw(tuple(widths), offsets, np.array(means), np.asarray(sigma, dtype=float),
-                   np.broadcast_to(diverge, (len(widths), len(offsets))))
+    xs = np.linspace(grid[0], grid[-1], 3001)
+    axis = np.log2(widths) - np.mean(np.log2(widths))
+    own = []
+    for k in range(len(widths)):
+        i = int(np.clip(np.argmin(shape(k, xs)), 1, len(xs) - 2))
+        slope_at = lambda x: shape(k, x + 1e-5) - shape(k, x - 1e-5)    # its root: the argmin, to ~1e-10
+        own.append(brentq(slope_at, xs[i - 1], xs[i + 1], xtol=1e-13))
+
+    def law(drift):
+        means = np.array([shape(k, offsets - (centre + drift * z - at)) for k, (z, at) in enumerate(zip(axis, own))])
+        return GateLaw(tuple(widths), offsets, means, np.asarray(sigma, dtype=float),
+                       np.broadcast_to(diverge, (len(widths), len(offsets))), np.full((len(widths), len(offsets)), np.inf))
+
+    if slope == 0:
+        return law(0.0)
+    drift = brentq(lambda d: law_theta(law(d)) - slope, *sorted((0.0, 2 * slope)), xtol=1e-14)
+    step = math.ulp(drift) * 2**10
+    null = [d for d in (drift, drift + step, drift - step) if abs(law_theta(law(d))) >= abs(slope)]
+    if not null:
+        raise ValueError(f"no drift puts the estimand's θ on the null side of {slope}")
+    return law(null[0])
+
+
+def law_theta(law):
+    """θ = Σ a_k m*_k of ``law``'s mean on the registered grid (`verdicts.interpolant_minimum`)."""
+    grid = sweep.half_grid(0.0, sweep.PROTOCOL["grid_points"]["W"])
+    index = [int(np.argmin(np.abs(law.offsets - x))) for x in grid]
+    z = np.log2(law.widths) - np.mean(np.log2(law.widths))
+    return float(sum(z_k / (z @ z) * verdicts.interpolant_minimum(grid, mean[index])[0]
+                     for z_k, mean in zip(z, law.mean)))
 
 
 def _cubic(scale):
@@ -289,12 +314,14 @@ def _double_well(k, x):
 
 
 # PROTOCOL "Gate 2.1, size and power"'s synthetic laws at W's widths: `curve_law` shape, noise sd per run, per-seed tilt sd
-# per octave of offset common to all widths, divergence probability from the top grid point (`law_offsets` >= 1.5), centre
+# per octave of offset common to all widths, centre; from the top grid point on (`law_offsets` >= 1.5) a run diverges
+# with probability ``diverge`` (at random) or where its loss exceeds its mean by ``excess`` of its sd (on its loss: MNAR)
 CALIBRATION_LAWS = {
     "cubic": dict(shape=_cubic(1), sd=0.3, tilt=0.1),
     "quartic": dict(shape=_double_well, sd=0.01, tilt=0.005),
     "edge": dict(shape=_cubic(0.25), sd=0.3, tilt=0.1, centre=1.0),    # seed 1's best often on the edge: its extension runs
     "diverge": dict(shape=_cubic(1), sd=0.3, tilt=0.1, diverge=0.15),
+    "mnar": dict(shape=_cubic(1), sd=0.3, tilt=0.1, excess=1.645),    # 5 % of runs there
 }
 
 
@@ -306,13 +333,22 @@ def calibration_law(name, slope, record=None):
     widths = sweep.PROTOCOL["widths"]
     offsets = np.tile(law_offsets(), len(widths))
     sigma = spec.pop("sd")**2 * np.eye(len(offsets)) + spec.pop("tilt")**2 * np.outer(offsets, offsets)
-    top = np.where(law_offsets() >= 1.5, spec.pop("diverge", 0.0), 0.0)
-    return curve_law(widths, slope=slope, sigma=sigma, diverge=top, **spec)
+    top = law_offsets() >= 1.5
+    excess = spec.pop("excess", np.inf)
+    law = curve_law(widths, slope=slope, sigma=sigma, diverge=np.where(top, spec.pop("diverge", 0.0), 0.0), **spec)
+    spread = np.sqrt(np.diag(sigma)).reshape(law.mean.shape)
+    return law._replace(ceiling=np.where(top, law.mean + excess * spread, np.inf))
+
+
+CALIBRATION_HEADER = ("| law | fixed at +τ / −τ, max over n | falls at 0, max | se at 0.05 | drift-0 pass | beyond t "
+                      "| a compared divergence in the block |")
 
 
 def calibration_rows(names, seed_counts, reps, record=None, seed=7):
     """PROTOCOL's calibration table rows: per law the largest size over ``seed_counts`` (pass rate among null draws of
-    the Engine's test at drift +-τ and of SP's at 0) and the Engine's pass and refusal rates at drift 0 at each count."""
+    the Engine's test at drift ±τ and of SP's at 0), the Monte Carlo se of a 0.05 rate over ``reps`` draws, and at each
+    count the Engine's rates at drift 0 (`gate_rates`): pass, pass beyond the t bounds alone, compared divergence inside
+    seed 1's block."""
     tau = analyze.drift_tolerance("llama")
     rows = []
     for name in names:
@@ -320,29 +356,32 @@ def calibration_rows(names, seed_counts, reps, record=None, seed=7):
             law = calibration_law(name, slope, record)
             return [gate_rates(law, n, reps, seed, test=test) for n in seed_counts]
 
-        size = [max(r["null pass"] or 0.0 for r in rates(slope, test))
+        size = [max((r["null pass"] for r in rates(slope, test) if r["null pass"] is not None), default=None)
                 for slope, test in ((tau, "fixed"), (-tau, "fixed"), (0.0, "falls"))]
+        size = ["–" if rate is None else f"{rate:.3f}" for rate in size]    # –: no draw in the null
         power = rates(0.0, "fixed")
-        rows.append(f"| {name} | {size[0]:.3f} / {size[1]:.3f} | {size[2]:.3f} | "
-                    + " | ".join(" / ".join(f"{r[key]:.2f}" for r in power) for key in ("pass", "refused")) + " |")
+        se = math.sqrt(CALIBRATION_LEVEL * (1 - CALIBRATION_LEVEL) / reps)
+        rows.append(f"| {name} | {size[0]} / {size[1]} | {size[2]} | {se:.4f} | "
+                    + " | ".join(" / ".join(f"{r[key]:.2f}" for r in power) for key in ("pass", "beyond t", "diverged"))
+                    + " |")
     return rows
 
 
-def true_optimum(grid, curve):
-    """The global argmin over the grid's span of the not-a-knot spline through ``curve`` (an end allowed)."""
-    spline = CubicSpline(grid, curve)
-    candidates = [grid[0], grid[-1], *spline.derivative().roots(extrapolate=False)]
-    return float(min(candidates, key=spline))
+def calibration_counts(names, reps, record=None, seed=7):
+    """Per law, `law_count` of its Engine test at drift 0."""
+    return {name: law_count(calibration_law(name, 0.0, record), reps, seed) for name in names}
 
 
 def gate_rates(law, n, reps, seed=0, arch="llama", test="fixed"):
-    """{"pass", "refused", "null", "null pass"}: over ``reps`` draws of ``law``'s runs, W's widths and seeds 1..n + 1
-    standing in for the protocol's, the rate at which the collector (`collect._arm21`; Engine rows for ``test`` "fixed",
-    SP rows for "falls") passes gate 2.1, the rate it refuses (`collect.Diverged`), the share of draws whose truth is in
-    the test's null, and the pass rate among those. The runs are the sweep's: seed 1 on the registered grid plus
-    `sweep.extension_lrs`, the compared seeds on `sweep.finite_block` of seed 1's. The truth is the OLS slope of
-    `true_optimum` of ``law``'s mean on those blocks; null: |slope| ≥ τ (fixed), slope ≥ 0 (falls). Seed s's draw is the
-    same at every n (common random numbers)."""
+    """{"pass", "beyond t", "diverged", "diverged seeds", "null", "null pass"}: over ``reps`` draws of ``law``'s runs,
+    W's widths and seeds 1..n + 1 standing in for the protocol's, the rate at which the collector (`collect._arm21`;
+    Engine rows for ``test`` "fixed", SP rows for "falls") passes gate 2.1, the rate of passes the t bounds alone would
+    not give (`optimum_drift` with no sign tests), the share of draws with a compared run diverged inside seed 1's block, the
+    mean count per width of compared seeds with such a run, the share of draws whose truth is in the test's null, and
+    the pass rate among those. The runs are the sweep's: seed 1 on the registered grid plus `sweep.extension_lrs`, the
+    compared seeds on `sweep.finite_block` of seed 1's. The truth is the OLS slope of `verdicts.interpolant_minimum`'s
+    argmin of ``law``'s mean on those blocks; null: |slope| ≥ τ (fixed), slope ≥ 0 (falls). Seed s's draw is the same
+    at every n (common random numbers)."""
     arm = "engine" if test == "fixed" else "sp"
     tau = analyze.drift_tolerance(arch)
     centre = sweep.PROTOCOL["centres"][arch][arm]
@@ -352,28 +391,18 @@ def gate_rates(law, n, reps, seed=0, arch="llama", test="fixed"):
     root, shape = u * np.sqrt(s), np.shape(law.mean)
     a = np.asarray([math.log2(w) for w in law.widths]) - np.mean([math.log2(w) for w in law.widths])
     a /= a @ a
-    hits = dict.fromkeys(("pass", "refused", "null", "null pass"), 0)
+    hits = dict.fromkeys(("pass", "beyond t", "diverged", "diverged seeds", "null", "null pass"), 0)
 
     @cache
-    def optimum(k, block):    # width k's `true_optimum` on a block: a draw's blocks repeat across draws
-        return true_optimum(np.asarray(block) - centre, law.mean[k][[index[x] for x in block]])
+    def optimum(k, block):    # width k's interpolant argmin on a block: a draw's blocks repeat across draws
+        return verdicts.interpolant_minimum(np.asarray(block) - centre, law.mean[k][[index[x] for x in block]])[0]
 
-    original = collect._seed_curves
-
-    # one refusal per `_arm21` call relies on it calling `_seed_curves` exactly once and not catching `Diverged`
-    def seed_curves(*args):    # the collector's own, counting its refusals
-        try:
-            return original(*args)
-        except collect.Diverged:
-            hits["refused"] += 1
-            raise
-
-    with (mock.patch.dict(sweep.PROTOCOL, widths=list(law.widths), w_compared_seeds=n),
-          mock.patch.object(collect, "_seed_curves", seed_curves)):
+    with mock.patch.dict(sweep.PROTOCOL, widths=list(law.widths), w_compared_seeds=n):
         for rep in range(reps):
             losses = (np.ravel(law.mean) + np.random.default_rng([seed, rep]).standard_normal((n + 1, len(s))) @ root.T)
             losses = losses.reshape(n + 1, *shape)
-            losses[np.random.default_rng([seed, rep, 1]).random((n + 1, *shape)) < law.diverge] = np.inf
+            at_random = np.random.default_rng([seed, rep, 1]).random((n + 1, *shape)) < law.diverge
+            losses[at_random | (losses > law.ceiling)] = np.inf
 
             def row(k, lr, seed_index):
                 loss = losses[seed_index, k, index[lr]]
@@ -389,13 +418,21 @@ def gate_rates(law, n, reps, seed=0, arch="llama", test="fixed"):
                 block = sweep.finite_block([r["log2_lr"] for r in first], [analyze.measured_loss(r) for r in first])
                 runs += first + [row(k, lr, i) for i in range(1, n + 1) for lr in block]
                 blocks.append(block)
-            passed = collect._arm21(runs, arch, arm)[0] == "PASS"
+            status, _, _ = collect._arm21(runs, arch, arm)
+            passed = status == "PASS"
             truth = sum(a_k * optimum(k, tuple(block)) for k, (a_k, block) in enumerate(zip(a, blocks)))
-            null = abs(truth) >= tau - 1e-9 if test == "fixed" else truth >= -1e-9
+            null = bool(abs(truth) >= tau - 1e-9 if test == "fixed" else truth >= -1e-9)
             hits["pass"] += passed
+            hits["beyond t"] += passed and not verdicts.optimum_drift(
+                collect._seed_curves(runs, arch, arm, sweep.w_compared_seeds()), np.log2(law.widths), tau,
+                {**verdicts.DRIFT_LEVELS, "sign": 0})[test]
+            lost = [(~np.isfinite(losses[1:, k, [index[x] for x in grid]])).any(axis=1).sum()
+                    for k, grid in enumerate(blocks)]    # per width, the compared seeds with a diverged run
+            hits["diverged"] += any(lost)
+            hits["diverged seeds"] += np.mean(lost)
             hits["null"] += null
             hits["null pass"] += passed and null
-    return {"pass": hits["pass"] / reps, "refused": hits["refused"] / reps, "null": hits["null"] / reps,
+    return {**{key: float(hits[key] / reps) for key in ("pass", "beyond t", "diverged", "diverged seeds", "null")},
             "null pass": hits["null pass"] / hits["null"] if hits["null"] else None}
 
 
@@ -418,15 +455,19 @@ def loss_law(cube, grid, widths, slope):
                       curves[:, -1:] + (at - len(grid) + 1) * (curves[:, -1:] - curves[:, -2:-1]))
     mean = np.where((at >= 0) & (at < len(grid)), curves[:, np.clip(at, 0, len(grid) - 1)], chords)
     return GateLaw(tuple(widths), offsets, mean, spread @ np.cov(cube.reshape(-1, cube.shape[2]), ddof=1) @ spread.T,
-                   np.zeros((len(widths), len(offsets))))
+                   np.zeros((len(widths), len(offsets))), np.full((len(widths), len(offsets)), np.inf))
+
+
+def law_count(law, reps, seed=0, test="fixed"):
+    """The compared-seed count in [2, COUNT_CAP] at which `gate_rates`' pass rate of ``test`` on ``law`` reaches
+    verdicts.POWER (a `seeds.estimate` over ``reps`` draws); None above the cap."""
+    return release_seeds.estimate(lambda n: gate_rates(law, n, reps, seed, test=test)["pass"], verdicts.POWER,
+                                  reps, 2, COUNT_CAP)
 
 
 def gate_count(cube, grid, widths, reps, seed=0, slope=0.0, test="fixed"):
-    """The compared-seed count in [2, COUNT_CAP] at which `gate_rates`' pass rate of ``test`` reaches verdicts.POWER
-    on ``cube``'s `loss_law` at drift ``slope`` (a `seeds.estimate`); None above the cap."""
-    law = loss_law(cube, grid, widths, slope)
-    return release_seeds.estimate(lambda n: gate_rates(law, n, reps, seed, test=test)["pass"], verdicts.POWER,
-                                  reps, 2, COUNT_CAP)
+    """`law_count` on ``cube``'s `loss_law` at drift ``slope``."""
+    return law_count(loss_law(cube, grid, widths, slope), reps, seed, test)
 
 
 def gate_counted(cube, grid, widths, reps, seed=0, slope=0.0, test="fixed"):
@@ -773,6 +814,7 @@ def main():
     p.add_argument("--families", nargs="+", choices=("toy", *CALIBRATION_LAWS),
                    help="print PROTOCOL's gate 2.1 calibration table rows of these laws (--reps draws; nothing is measured)")
     p.add_argument("--seeds-list", default="2,3,4,8,16,32,64", help="with --families: compared-seed counts")
+    p.add_argument("--counts", action="store_true", help="with --families: also each law's count at verdicts.POWER")
     p.add_argument("--record", help="with --families toy: the CPU record JSON (this module's own output)")
     p.add_argument("--analyse", help="print the tables of this record JSON; nothing is measured")
     p.add_argument("--controls", help="write the control features of this record JSON to --out; builds models only")
@@ -787,7 +829,10 @@ def main():
     p.add_argument("--widths", type=int, nargs="+", default=list(WIDTHS))
     args = p.parse_args()
     if args.families:
-        print("\n".join(calibration_rows(args.families, [int(n) for n in args.seeds_list.split(",")], args.reps, args.record)))
+        counts = [int(n) for n in args.seeds_list.split(",")]
+        print("\n".join([CALIBRATION_HEADER, *calibration_rows(args.families, counts, args.reps, args.record)]))
+        if args.counts:
+            print(json.dumps(calibration_counts(args.families, args.reps, args.record)))
         return
     if args.controls:
         out = Path(args.out)
