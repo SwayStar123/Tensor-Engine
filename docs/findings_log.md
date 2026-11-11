@@ -10,7 +10,10 @@ was false: the second norm's group mixes a normalised 4-vector with half of anot
 (1-ln2)/2 and the rotated pair has E[z1 z4] = 3 ln2/8 - 1/4 (measured 0.0100 +- 0.0003). `alike` now has two levels: iid
 (parameter rows, kept by scalar maps and regroups) and exchangeable (a norm of an iid input); a norm of anything else
 drops it. Separately, an operand with the contracted dim on two axes was checked on its first axis only: every such
-axis must now be certified. Reach unchanged (13 models).
+axis must now be certified. A second review found a transpose before a regroup changed a grid's coordinate map
+unseen (y = (2x0, x1+x2, x1+x2, 2x3) certified): grids now keep their unravel order. Break-it then found the
+statement's lineage trigger blind to a same-dim axis swap, a fixed-group norm of spread reads and a feature roll
+(7 graphs, bit-identical coordinates, nothing stated): fixed per primitive. Reach unchanged (13 models).
 
 ## 2026-11-10 — The five symmetry families need loss symmetries that do not exist; rotated operands discharge at init
 
