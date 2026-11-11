@@ -68,12 +68,15 @@ def _chain(width_out: int = 1, uses: Mono | None = None, zero_init: bool = False
 
 def test_ordinary_untied_networks_are_certified_and_discharge_the_init_reading():
     """Every matrix of an MLP and of an unrolled untied transformer is used forward, then transposed in the reverse
-    pass: all certified (a fixed-fan-in input map in its transposed orientation), the init reading discharged on every
-    parameter, the trained one stated upstream of the MLP's hidden backward."""
+    pass: all certified (a fixed-fan-in input map in its transposed orientation). The MLP's gradient is summed nowhere:
+    the init reading is discharged on every parameter, the trained one stated upstream of its hidden backward. The
+    transformer's residual stream sums each block's W^T g with the skip gradient (non-cancellation, P51 4.5, is not in
+    Lean): every use's vector reaches a sum, none is discharged."""
     for graph in (M.mlp(), M.transformer()):
         matrices = {name for name, p in graph.params.items() if p.is_matrix}
         assert _certified(graph).keys() == matrices
-        assert _carriers(graph) == set()
+    assert _carriers(M.mlp()) == set()
+    assert _discharged(M.transformer()) == set()
     assert _carriers(M.mlp(), Assumptions(), TRAINED_RANDOM_BACKWARD_INDEPENDENCE) == TRAINED_MLP
     assert _certified(M.mlp()) == {"W_in": True, "W_h1": False, "W_out": False}
 
@@ -178,7 +181,7 @@ def test_depth_tied_weights_count_their_layers_and_order_across_them():
     W x after layer 1's W^T)."""
     half, full, own = Mono.of(width=Fraction(1, 2)), Mono.of(width=1), Mono.of(depth=1)
     assert _certified(_block(half, tied=True))["W"] is False
-    assert "embed" not in _carriers(_block(half, tied=True))
+    assert "embed" in _carriers(_block(half, tied=True))
     assert "W" not in _certified(_block(full, tied=True))
     assert "embed" in _carriers(_block(full, tied=True))
     assert _certified(_block(full, tied=False))["W"] is False
@@ -549,3 +552,40 @@ def test_one_tensor_read_twice_by_an_op_keeps_the_statement():
     assert _certified(g)["W"] is False
     assert _discharged(g) == set()
     assert _carriers(g) == {"E"}
+
+
+def _opposite_uses() -> Graph:
+    """x = E tok, W x and W (-x) read out (break-it 3): x's gradient is W^T (g_a - g_b), the sum of two transposed
+    vectors of one source on different tensors."""
+    g = Graph()
+    vocab, n = g.dim("vocab"), g.dim("n", width=1)
+    x = g.linear(g.input("tok", vocab), n, "E")
+    g.loss(g.linear(x, n, "W"))
+    g.loss(g.linear(g.scale(x, Mono(), "y", base_factor=-1.0), n, "W2", shared="W"))
+    return g
+
+
+def _opposite_terms(n: int, seed: int) -> tuple[float, float]:
+    """`_opposite_uses` executed (torch_ops) with cross-entropy on both readouts at one label: |grad_x|^2 and the two
+    uses' CLT size s^2 n (|g_a|^2 + |g_b|^2), s^2 n = 1."""
+    gen = torch.Generator().manual_seed(seed)
+    W = torch.randn(n, n, generator=gen, dtype=torch.float64)
+    x = torch.randn(1, n, generator=gen, dtype=torch.float64).requires_grad_()
+    a = torch_ops.linear(x, W, 1, 1, 1 / math.sqrt(n))
+    b = torch_ops.linear(-x, W, 1, 1, 1 / math.sqrt(n))
+    a.retain_grad()
+    b.retain_grad()
+    label = torch.tensor([seed % n])
+    (torch.nn.functional.cross_entropy(a, label) + torch.nn.functional.cross_entropy(b, label)).backward()
+    return float(x.grad.pow(2).sum()), float(a.grad.pow(2).sum() + b.grad.pow(2).sum())
+
+
+def test_two_transposed_vectors_of_one_source_summed_at_a_fan_in_keep_the_statement():
+    """Both uses are certified and each W^T g is in its band, but their sum at x cancels: its ratio to the CLT size
+    falls about as 1/n (executed), not Theta(1). The fan-in at x keeps the init reading stated on E."""
+    (small, small_se), (large, large_se) = (
+        _ratio_of_means([_opposite_terms(n, seed) for seed in range(SEEDS)]) for n in (64, 512))
+    assert large + SIGMAS * large_se < min(1 / 2, (small - SIGMAS * small_se) / 3), (small, large)
+    assert _certified(_opposite_uses())["W"] is False
+    assert _discharged(_opposite_uses()) == set()
+    assert _carriers(_opposite_uses()) == {"E"}

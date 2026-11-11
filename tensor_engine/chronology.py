@@ -6,10 +6,9 @@ reverse-pass transposes, oriented by whichever kind comes first. Certified: sour
 (b) every forward-type use precedes every transposed-type one in the forward, loss and reverse pass (a repeated block's
 output feeds its stream), and (d) on every scaling axis, of which there is one at least, rho = rows / cols does not grow
 and each use's vector count (max(uses x sequence, P_eff), x a depth-tied source's layers) grows slower than cols.
-The theorem bounds each transposed vector W^T g; its reading is discharged only at a use read per vector: one whose
-output position reads one input position (no fold of overlapping windows) and whose input gradient no growing sum over
-copies, or over a growing number of positions, reads later (`analyse`'s ``summed``), where the vectors' Z-dot parts, proportional to their shared
-inputs, add coherently. Init only (`assumptions.TRAINED_RANDOM_BACKWARD_INDEPENDENCE`).
+The theorem bounds each transposed vector W^T g, not sums of them; its reading is discharged only at a use read per
+vector: no fold of overlapping windows, and no sum with another vector on the way up (`_summed`). Init only
+(`assumptions.TRAINED_RANDOM_BACKWARD_INDEPENDENCE`).
 """
 from __future__ import annotations
 
@@ -35,7 +34,6 @@ class Chronology:
     flipped: Mapping[str, bool]     # certified source -> whether its forward-type uses apply it transposed
     uses: Mapping[str, int]         # certified source -> its most uses of one kind (forward- or transposed-type)
     summed: frozenset[str]          # tensors whose gradient a sum over copies (or growing positions) reads later
-    shared: frozenset[tuple[str, str]]  # (source, tensor) read by two uses of the source: their W^T g add there
 
     def band(self, rho: float, vectors: int, delta: float, d: int) -> tuple[float, float] | None:
         """The theorem's band of R / (rho Q) over these certified sources, ``vectors`` per use, at fan ratio ``rho``,
@@ -46,12 +44,11 @@ class Chronology:
 
 def ordered(chronology: Chronology, op: Op) -> bool:
     """``op``'s backward to its input (W^T g of a use W x) is a transposed-type use of a certified source, read per
-    vector: no window fold, no other use of the source on its input, no later sum over its input's gradient."""
+    vector: no window fold, and its W^T g is summed with no other vector on its way up (`analyse`'s ``summed``)."""
     from .primitives import of
     use = of(op).matrix_use(op)
     return (use is not None and chronology.flipped.get(op.param.name) == use.transposed
-            and of(op).position_map(op).rows is not None and op.inputs[0].name not in chronology.summed
-            and (op.param.name, op.inputs[0].name) not in chronology.shared)
+            and of(op).position_map(op).rows is not None and op.inputs[0].name not in chronology.summed)
 
 
 @dataclass(frozen=True)
@@ -87,29 +84,29 @@ def analyse(graph: Graph, gradients: Mapping[str, frozenset[int]]) -> Chronology
             break
         flipped = kept
     uses = {name: max(map(len, _split(sources[name], flip))) for name, flip in flipped.items()}
-    reads = [(op.param.name, op.inputs[0].name) for op in graph.ops if op.param is not None and op.inputs]
-    shared = frozenset(pair for pair in reads if reads.count(pair) > 1)
-    return Chronology(flipped, uses, _summed(graph, gradients, repeated), shared)
+    live = {t for node in (*edges, *(n for out in edges.values() for n in out)) for kind, t in [node] if kind == "g"}
+    return Chronology(flipped, uses, _summed(graph, gradients, repeated, live))
 
 
-def _summed(graph: Graph, gradients: Mapping[str, frozenset[int]], repeated) -> frozenset[str]:
-    """The tensors downstream, along ops passing gradient, of an op whose backward sums copies of its input's gradient
-    (`Primitive.backward_copies`, or one tensor read twice; any count: no bound excludes their cancellation, and `BROADCAST_BACKWARD_SUM`'s
-    uncorrelated copies state nothing) or a growing number of positions' (an output position reading another). A later
-    sum whose op states its own reading (a contraction, a mix, a refused use keeping this one) is left to it."""
+def _summed(graph: Graph, gradients: Mapping[str, frozenset[int]], repeated, live: set[str]) -> frozenset[str]:
+    """The tensors whose gradient sums several vectors, and those downstream of them along ops passing gradient: a
+    gradient fan-in (two consumers' contributions, one op reading a tensor twice, a repeated block's loop), an op whose
+    backward sums copies (`Primitive.backward_copies`) or a growing number of positions (an output position reading
+    another); ``live``: the tensors whose gradient is computed. The theorem bounds each transposed vector, not their sums: non-cancellation of a sum (P51 4.5, 1B) is
+    not in Lean, and `BROADCAST_BACKWARD_SUM`'s uncorrelated copies state nothing."""
     from .primitives import of
     from .provenance import count_grows
-
-    def sums(op: Op) -> bool:
-        names = [t.name for t in op.inputs]
-        return (of(op).backward_copies(op) or len(set(names)) < len(names)
-                or of(op).position_map(op).rows is None and count_grows(graph.seq + graph.positions))
-
-    out: set[str] = set()
+    contributions: dict[str, int] = {}
+    for name in [t.name for t in graph.loss_inputs] + [block.stream.name for block in repeated] + [
+            op.inputs[i].name for op in graph.ops for i in gradients.get(op.output.name, ())]:
+        contributions[name] = contributions.get(name, 0) + 1
+    out = {name for name, count in contributions.items() if count > 1 and name in live}
+    out |= {op.output.name for op in graph.ops if of(op).backward_copies(op) or (
+        of(op).position_map(op).rows is None and count_grows(graph.seq + graph.positions))}
     while True:
         before = len(out)
         for op in graph.ops:
-            if sums(op) or any(op.inputs[i].name in out for i in gradients.get(op.output.name, ())):
+            if any(op.inputs[i].name in out for i in gradients.get(op.output.name, ())):
                 out.add(op.output.name)
         out |= {block.stream.name for block in repeated if block.output.name in out}
         if len(out) == before:
