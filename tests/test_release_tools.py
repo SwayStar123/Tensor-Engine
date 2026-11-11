@@ -3,6 +3,7 @@ import csv
 import json
 import math
 import random
+import re
 import shutil
 import statistics
 from pathlib import Path
@@ -28,7 +29,7 @@ from experiments.release import (
 )
 from experiments.release.arms import TUNED_ROLES
 from experiments.release.data import Order
-from experiments.release.train import digest, main as train_main
+from experiments.release.train import NO_EDITS, digest, main as train_main
 from tests import release_fixtures
 from tests.release_fixtures import planted_optimum, write_planted
 from tests.test_release_train import _tiny_config, _write_data
@@ -607,7 +608,8 @@ def _coord_result(arch="llama", arms=("sp", "mup", "engine")):
     return {"arch": arch, "widths": widths, "steps": 10, "criteria": rows, "issues": {},
             "gated": {arm: ["blocks.stream", "out.weight"] for arm in ("sp", "mup", "engine")},
             "conformance_failures": [], "conformance_underpowered": [], "kind": "gate", "device": "cuda",
-            "schedule": coord.look_schedule(*coord.LOOKS[arch]), "verdict": "PASS", "passed": True, "seeds": [1, 2]}
+            "schedule": coord.look_schedule(*coord.LOOKS[arch]), "verdict": "PASS", "passed": True, "seeds": [1, 2],
+            "commit": "0" * 40, "edits": NO_EDITS}
 
 
 def _write_coord(root, arch, result):
@@ -636,6 +638,29 @@ def test_gate_1a1_fails_a_gate_result_not_run_at_its_registered_looks(tmp_path, 
     assert f"llama: run at looks {schedule}, not its registered" in _gate_line(tmp_path)
 
 
+@pytest.mark.parametrize("changes", [{"edits": "1" * 64}, {"edits": None}, {"commit": None}, {"edits": "absent"}])
+def test_gate_1a1_fails_a_gate_result_run_from_uncommitted_code(tmp_path, changes):
+    """Every row passes: a result whose code git could not tell, or that ran with uncommitted edits, fails."""
+    _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
+    result = {**_coord_result(), **changes}
+    if changes.get("edits") == "absent":
+        del result["edits"]
+    _write_coord(tmp_path, "llama", result)
+    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
+    assert "llama: run from commit" in _gate_line(tmp_path) and "not a committed checkout" in _gate_line(tmp_path)
+
+
+@pytest.mark.xfail(strict=True, reason="pending the selector pilot: the lead registers coord.LOOKS and the cell together")
+def test_the_registered_looks_are_the_protocol_cells():
+    """`coord.LOOKS` is what PROTOCOL's gate 1a.1 table cell registers ("looks Llama n₀ = A, cap = B; DeepSeek n₀ =
+    C, cap = D")."""
+    protocol = (Path(sweep.__file__).parent / "PROTOCOL.md").read_text(encoding="utf-8")
+    cell = next(line for line in protocol.splitlines() if line.startswith("| 1a.1 coordinates |"))
+    found = re.search(r"looks Llama n₀ = (\d+), cap = (\d+); DeepSeek n₀ = (\d+), cap = (\d+)", cell)
+    assert found, "the cell registers no looks"
+    assert coord.LOOKS == {"llama": (int(found[1]), int(found[2])), "deepseek": (int(found[3]), int(found[4]))}
+
+
 def test_gate_1a1_fails_a_gate_result_at_other_than_its_registered_widths(tmp_path):
     """Llama's registered widths reach 4096 (change log 2026-11-09): a gate at DeepSeek's 128-2048 fails."""
     _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
@@ -660,9 +685,9 @@ def test_gate_1a1_names_each_undetermined_row_with_its_cause(tmp_path):
 
 
 def test_gate_1a1_fails_a_cpu_check_that_passed(tmp_path):
-    """A CPU check (--gate at other widths or steps, or not on a GPU) has no verdict: passed is None."""
+    """A check (--gate at other widths or steps, or not on a GPU) has no verdict: passed is None."""
     _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
-    _write_coord(tmp_path, "llama", {**_coord_result(), "kind": "CPU check", "verdict": "PASS", "passed": None})
+    _write_coord(tmp_path, "llama", {**_coord_result(), "kind": "check", "verdict": "PASS", "passed": None})
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
 
 

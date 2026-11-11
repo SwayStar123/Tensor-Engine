@@ -218,11 +218,11 @@ def count_text(entry):
     return f"≈{entry['n']} [{low}, {high}]" + ("" if entry["monotone"] else f" non-monotone near {entry['n']}")
 
 
-def with_decayed(fit, rms):
-    """``fit`` with its law lowered by DECAY refitted on ``rms`` (seeds x widths) as ``decayed`` (`coord.law_fit`'s,
-    the decay exclusion's fit); a ValueError where that is unidentifiable."""
+def with_decayed(fit, rms, shift):
+    """``fit`` with its law's e shifted by ``shift`` (`coord.decay_shift`) refitted on ``rms`` (seeds x widths) as
+    ``decayed`` (`coord.law_fit`'s, the decay exclusion's fit); a ValueError where that is unidentifiable."""
     e, drops = coord.law_arguments(fit)
-    decayed = coord.low_side(e - coord.DECAY, fit["power"], drops, fit["ratios"], rms, fit.get("mix"))
+    decayed = coord.low_side(e + shift, fit["power"], drops, fit["ratios"], rms, fit.get("mix"))
     if "unidentifiable" in decayed:
         raise ValueError(decayed["unidentifiable"])
     return {**fit, "decayed": decayed}
@@ -248,7 +248,7 @@ def fit_statistics(row, fit, rms, level):
     mean = (np.asarray(rms, dtype=float) ** fit["power"]).mean(axis=0)
     q = coord.lack_of_fit_basis(fit["exponents"], fit["ratios"], mean)
     spread = fit["se"] * math.sqrt(fit["df"] + 1)
-    decayed = valued(with_decayed, "", fit, rms)
+    decayed = valued(with_decayed, "", fit, rms, coord.decay_shift(row["direction"]))
     planned = decayed["value"]
     return {"sigma": sigma, "basis": q, "trace": float(np.trace(q.T @ sigma @ q)), "spread_variance": spread**2,
             "t_info": fit["a"] ** 2 / spread**2, "t_count": counted(cs.t_count, "", fit["a"], spread, level),
@@ -258,17 +258,19 @@ def fit_statistics(row, fit, rms, level):
 
 
 def rejections(fit, means, n, level, reps, seed=0, shift=0):
-    """{name: (rate, Monte Carlo se)}: how often the shipped lack-of-fit test (`coord.low_side` of ``fit``'s law lowered
-    by ``shift``, DECAY: the decay exclusion's, `coord.decay_exclusion`, and its null family; `coord.lack_of_fit` at
-    ``level``) rejects over ``reps`` draws of ``n`` seeds of RMS^power = d ⊙ (mean + ε), ε ~ N(0, Σ_y) (Σ_y the
-    record's seeds' covariance of RMS^power), per named (mean, d) of ``means``. The noise is common across the means,
-    the shifts and nested across ``n`` (common random numbers)."""
+    """{name: (rate, Monte Carlo se, undetermined rate)} over ``reps`` draws of ``n`` seeds of RMS^power = d ⊙ (mean +
+    ε), ε ~ N(0, Σ_y) (Σ_y the record's seeds' covariance of RMS^power), per named (mean, d) of ``means``, of the
+    shipped lack-of-fit test (`coord.low_side` of ``fit``'s law with e shifted by ``shift``, `coord.lack_of_fit` at
+    ``level``) deciding as the gate does: shift 0, the fail-class lack of fit, fails on a rejection or an undetermined
+    certificate (`coord.lack_of_fit_fails`); a nonzero shift, the decay exclusion (`coord.decay_exclusion`), rejects
+    only where certified. The undetermined rate is reported beside either. The noise is common across the means, the
+    shifts and nested across ``n`` (common random numbers)."""
     e, drops = coord.law_arguments(fit)
     lead = np.asarray(fit["ratios"], dtype=float) ** float(Fraction(fit["exponents"][0]))
     sigma = np.asarray(fit["sigma"], dtype=float) * np.outer(lead, lead)
     u, s, _ = np.linalg.svd(sigma)
     root = (u * np.sqrt(s)).T
-    hits = dict.fromkeys(means, 0)
+    hits, undetermined = dict.fromkeys(means, 0), dict.fromkeys(means, 0)
     for start in range(0, reps, CHUNK):
         chunk = min(CHUNK, reps - start)
         noise = np.random.default_rng([seed, start]).standard_normal((n, chunk, len(sigma))) @ root
@@ -281,13 +283,16 @@ def rejections(fit, means, n, level, reps, seed=0, shift=0):
                                        fit.get("mix"))
                 if "unidentifiable" in found:
                     raise ValueError(found["unidentifiable"])
-                hits[name] += coord.lack_of_fit_fails(coord.lack_of_fit(found, level))
-    return {name: (h / reps, math.sqrt(h / reps * (1 - h / reps) / reps)) for name, h in hits.items()}
+                test = coord.lack_of_fit(found, level)
+                hits[name] += test["D2_rejects"] if shift else coord.lack_of_fit_fails(test)
+                undetermined[name] += test["D2_undetermined"]
+    return {name: (h / reps, math.sqrt(h / reps * (1 - h / reps) / reps), undetermined[name] / reps)
+            for name, h in hits.items()}
 
 
-def decay_factor(fit):
-    """d = r^(−DECAY power) per width: H_dec's factor (`coord.decay_exclusion`)."""
-    return np.asarray(fit["ratios"], dtype=float) ** (-float(coord.DECAY) * fit["power"])
+def decay_factor(fit, shift):
+    """d = r^(power shift) per width: H_dec's factor (`coord.decay_exclusion`, ``shift`` `coord.decay_shift`)."""
+    return np.asarray(fit["ratios"], dtype=float) ** (float(shift) * fit["power"])
 
 
 def null_means(fit):
@@ -304,14 +309,14 @@ def null_means(fit):
                              for name, k in (("low", slopes.argmin()), ("high", slopes.argmax()))}}
 
 
-def calibrate(fit, n, level, reps, seed=0):
+def calibrate(fit, n, level, reps, shift, seed=0):
     """`rejections` at ``n`` seeds: the lack-of-fit test on the null set's means (`null_means`: the level, ≤ ``level``
-    by `coord.low_side`'s argument), and the decay exclusion on the law ("exclusion at the law": power) and on the law
-    times d ("exclusion at its decay": in d⊙K, the level)."""
+    by `coord.low_side`'s argument), and the decay exclusion of ``shift`` (`coord.decay_shift`) on the law ("exclusion
+    at the law": power) and on the law times d ("exclusion at its decay": in d⊙K, the level)."""
     curve = fit["curve"]
+    decayed = {"exclusion at the law": (curve, 1.0), "exclusion at its decay": (curve, decay_factor(fit, shift))}
     return {**rejections(fit, {name: (mean, 1.0) for name, mean in null_means(fit).items()}, n, level, reps, seed),
-            **rejections(fit, {"exclusion at the law": (curve, 1.0), "exclusion at its decay": (curve, decay_factor(fit))},
-                         n, level, reps, seed, coord.DECAY)}
+            **rejections(fit, decayed, n, level, reps, seed, shift)}
 
 
 def rows_by_key(designs):
@@ -529,7 +534,8 @@ def analyse(record, reps=REPS, seed=0, controls=None):
                 "designs": by_fit, "trace_reduction": reductions({d: f["trace"] for d, f in by_fit.items()}),
                 "nested_trace": nested_trace(by_fit, widths), "combinations": combos,
                 "calibration": {d: valued(calibrate, "", by_design[d]["low_side"][index],
-                                          len(by_design[d]["rms"][str(widths[0])]), CALIBRATION_LEVEL, reps, seed)
+                                          len(by_design[d]["rms"][str(widths[0])]), CALIBRATION_LEVEL, reps,
+                                          coord.decay_shift(by_design[d]["direction"]), seed)
                                 for d in ("coupled", "registered") if d in by_fit}})
     return {"level": level, "calibration_level": CALIBRATION_LEVEL, "reps": reps, "rows": out, "skipped": skipped,
             "pilot": None if controls is None else CONTROL_PILOT, "gate": gate_counts(counts, infos)}
@@ -579,7 +585,8 @@ def level_text(result):
 
 
 def rate_text(rate):
-    return f"{rate[0]:.3f}±{rate[1]:.3f}"
+    """A `rejections` rate with its se, and its undetermined rate where any."""
+    return f"{rate[0]:.3f}±{rate[1]:.3f}" + (f" (undetermined {rate[2]:.3f})" if rate[2] else "")
 
 
 def render_calibration(result):
@@ -593,7 +600,7 @@ def render_calibration(result):
         f"Calibration of the lack-of-fit test, rejection rate at level {result['calibration_level']}, {result['reps']} "
         f"reps, each design's measured covariance and seed count, {CONDITIONAL}. law: on the law (level); edges: on "
         f"a mix's null cone's edges (level); the decay exclusion on the law (power) and on the law times "
-        f"n^-{float(coord.DECAY):g} (level).", "",
+        f"n^∓{float(coord.DECAY):g} on its open side (level).", "",
         table(["arm", "quantity", "tensor", "fit", "design", "law", "edges", "exclusion: law", "exclusion: decay"],
               rows)])
 
@@ -637,14 +644,15 @@ def operating_point(record, design, counts, curve_counts, reps=REPS):
     out = []
     for row in record["designs"][design]["criteria"]:
         rms = np.array([row["rms"][str(width)] for width in record["widths"]]).T
+        shift = coord.decay_shift(row["direction"])
         for fit in row["low_side"]:
-            planned = with_decayed(fit, rms)
-            means = {"law": (fit["curve"], 1.0), "decay": (fit["curve"], decay_factor(fit))}
+            planned = with_decayed(fit, rms, shift)
+            means = {"law": (fit["curve"], 1.0), "decay": (fit["curve"], decay_factor(fit, shift))}
             out.append({
                 "arm": row["arm"], "quantity": row["quantity"], "tensor": row["tensor"], "p": fit["p"],
                 "level": {n: rejections(fit, {name: (mean, 1.0) for name, mean in null_means(fit).items()}, n,
                                         CALIBRATION_LEVEL, reps) for n in counts},
-                "exclusion": {n: {**rejections(fit, means, n, level, reps, shift=coord.DECAY),
+                "exclusion": {n: {**rejections(fit, means, n, level, reps, shift=shift),
                                   "planned": release_seeds.fit_powers(planned, n, level)[1]} for n in curve_counts}})
     return {"design": design, "level": level, "calibration_level": CALIBRATION_LEVEL, "reps": reps, "fits": out}
 
@@ -664,7 +672,8 @@ def render_operating_point(result):
         "null cone's edges.", "",
         table(["arm", "quantity", "tensor", "seeds", "rates"], calibration), "",
         f"The decay exclusion at the gate's first look's pass-class level {result['level']:.3g}: its rate on the law "
-        f"(the planner's closed form in brackets) and on the law times n^-{float(coord.DECAY):g} (at most the level), "
+        f"(the planner's closed form in brackets) and on the law times n^∓{float(coord.DECAY):g} on its open side (at "
+        "most the level), "
         "common random numbers across counts.", "",
         table(["arm", "quantity", "tensor", "seeds", "law", "decayed law"], curves)])
 

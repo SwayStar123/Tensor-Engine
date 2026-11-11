@@ -19,7 +19,7 @@ from . import sweep
 from .arms import TUNED_ROLES
 from .coord import ARCHS, ARMS, LOOKS, QUANTITIES, UNSOUND_REPORTED, WIDTHS, look_schedule, on_gpu
 from .data import Order
-from .train import digest, next_logged
+from .train import NO_EDITS, digest, next_logged
 
 
 def _log(row):
@@ -516,12 +516,16 @@ def _coord_passed(result):
 
 def _coord_result(directory, arch):
     """``arch``'s coord JSON, None while its chain has not finished, or a failed result with its ``reason``: one not
-    run at ``arch``'s registered looks (`coord.LOOKS`) and widths (`coord.WIDTHS`), or not the registered gate on a
-    GPU (PROTOCOL 1a.1 never uses a CPU number)."""
+    run from a committed checkout without uncommitted edits (`train.git_edits` of an empty diff), at ``arch``'s
+    registered looks (`coord.LOOKS`) and widths (`coord.WIDTHS`), or not the registered gate on a GPU (PROTOCOL 1a.1
+    never uses a CPU number)."""
     path = directory / f"{arch}.json"
     if not path.exists():
         return None
     result = json.loads(path.read_text())
+    if result.get("commit") is None or result.get("edits") != NO_EDITS:
+        return {"passed": False, "reason": f"{arch}: run from commit {result.get('commit')} with uncommitted edits "
+                                           f"{result.get('edits')}, not a committed checkout"}
     schedule = look_schedule(*LOOKS[arch])
     if result.get("schedule") != schedule:
         return {"passed": False, "reason": f"{arch}: run at looks {result.get('schedule')}, not its registered "

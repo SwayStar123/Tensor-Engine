@@ -15,6 +15,7 @@ import numpy as np
 from scipy import integrate, special, stats
 
 from experiments import quantiles
+from experiments.looks import look_level, look_schedule
 from tensor_engine.assumptions import GAUSSIAN_DRIFT_SEEDS
 from tensor_engine.claims import DRIFT_LEVEL
 from tensor_engine.validate import t_isf
@@ -536,15 +537,13 @@ def optimum_drift(curves, axis, tolerance, levels=DRIFT_LEVELS):
             **drift_verdicts(bounds, tolerance), "assumes": GAUSSIAN_DRIFT_SEEDS.statement}
 
 
-DRIFT_LOOKS = (24, 34, 48, 68, 96)
-"""PROTOCOL 2.1's registered looks: each arm's compared seeds 2..n + 1 at look k, n = ⌈n0·2^(k/2)⌉ up to the cap (gate
-1a.1's `coord.look_schedule`)."""
+DRIFT_LOOKS = tuple(look_schedule(24, 96))
+"""PROTOCOL 2.1's registered looks (n0 24, cap 96): each arm's compared seeds 2..n + 1 at look k."""
 
 
 def drift_levels(look):
-    """The shares look ``look`` (from 0) spends: 2^-(look + 1) of each DRIFT_LEVELS share, so the looks together spend
-    less than each (`claims.SPENT_LEVEL`)."""
-    return {share: level / 2 ** (look + 1) for share, level in DRIFT_LEVELS.items()}
+    """The shares look ``look`` (from 0) spends of each DRIFT_LEVELS share (`looks.look_level`)."""
+    return {share: look_level(level, look) for share, level in DRIFT_LEVELS.items()}
 
 
 def drift_seeds(look):

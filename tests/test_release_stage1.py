@@ -18,7 +18,7 @@ from scipy import optimize, stats
 import torch
 
 from experiments.models.deepseek import DeepSeekV41, Dims, MoE, STREAMS
-from experiments.release import arms, check_env, collect, coord, seeds, sweep
+from experiments.release import arms, check_env, collect, coord, seeds, sweep, train
 from experiments.release.arms import predicted
 from experiments.release.config import RunConfig
 from tensor_engine import ADAM, SGD, Mono, crossover, derive_for, solve
@@ -271,7 +271,8 @@ def test_coord_judges_the_rows_in_one_family_with_the_conformance_checks(coord_r
 
 def test_coord_runs_conformance_at_each_looks_seeds_and_a_diagnostic_at_its_own(tmp_path):
     """Looks of 2 then 3 seeds (`coord.LOOKS` patched): conformance underpowered at 2 seeds continues to the next look,
-    which measures only the new seed of each width and runs conformance on seeds 1..3; a diagnostic at its own."""
+    which measures only the new seed of each width and runs conformance on seeds 1..3; a diagnostic at its own seeds,
+    from DIAGNOSTIC_FIRST_SEED."""
     seen, measured = [], []
     noisy = {"width": [Check("forward", "noisy", 0.0, 0.0, 0.5, 2)]}
     patches = {"engine_conformance": lambda cfg, **options: seen.append(options) or (
@@ -284,7 +285,77 @@ def test_coord_runs_conformance_at_each_looks_seeds_and_a_diagnostic_at_its_own(
     seen.clear()
     _invoke_coord(tmp_path / "diagnostic", "128,256", 1, ["--seeds", "3"], WIDTHS=PAIR, STEPS=1,
                   **{**_ALL_PASS, "engine_conformance": lambda cfg, **options: seen.append(options) or _CHECKS})
-    assert [(o["seeds"], o["first_seed"]) for o in seen] == [(3, 1)]
+    assert [(o["seeds"], o["first_seed"]) for o in seen] == [(3, coord.DIAGNOSTIC_FIRST_SEED)]
+
+
+class _Killed(BaseException):
+    """A kill mid-look: not an `Exception`, so `coord.conformance_checks` does not record it as a measurement error."""
+
+
+def test_coord_resumes_a_killed_gate_replaying_its_decided_looks(tmp_path):
+    """Looks of 2 then 3 seeds, killed while look 1 measures conformance: the resumed run replays look 0 from its
+    checkpoint, conformance result included, so it is not measured again (here it would now fail) and look 0 stays
+    "continue"; look 1 measures and decides."""
+    noisy = {"width": [Check("forward", "noisy", 0.0, 0.0, 0.5, 2)]}
+    failing = {"width": [Check("forward", "off", 0.0, 3.0, 0.0002, 2)]}
+
+    def killed(cfg, **options):
+        if options["seeds"] == 3:
+            raise _Killed
+        return noisy
+
+    with pytest.raises(_Killed):
+        _gate(tmp_path, {"llama": (2, 3)}, engine_conformance=killed)
+    seen = []
+    code, result = _gate(tmp_path, {"llama": (2, 3)}, engine_conformance=lambda cfg, **options: seen.append(
+        options["seeds"]) or (failing if options["seeds"] == 2 else _CHECKS))
+    assert seen == [3]
+    assert [(look["n"], look["verdict"]) for look in result["looks"]] == [(2, "continue"), (3, "PASS")] and code == 0
+    assert result["looks"][0]["conformance_underpowered"] and result["looks"][0]["conformance_failures"] == []
+
+
+def test_coord_returns_an_existing_outputs_verdict(tmp_path):
+    """An existing output is never looked at again: a rerun returns its recorded verdict's exit code."""
+    def failing(arm, derivation, widths, rms, steps):
+        return [{**row, "measured": 10.0} for row in _all_pass(arm, derivation, widths, rms, steps)]
+
+    code, result = _gate(tmp_path, criteria=failing)
+    assert result["verdict"] == "FAIL" and code == 1
+    assert _gate(tmp_path, measure=_unreachable)[0] == 1
+    passed = _gate(tmp_path / "passed")
+    assert passed[1]["verdict"] == "PASS" and passed[0] == 0 == _gate(tmp_path / "passed", measure=_unreachable)[0]
+
+
+def test_coord_records_the_code_it_ran(tmp_path):
+    _, result = _gate(tmp_path)
+    assert result["commit"] == train.git_commit() and result["edits"] == train.git_edits() is not None
+
+
+def _seed_row(undetermined, seed_limited):
+    return {"arm": "engine", "quantity": "delta", "tensor": "x", "reported": False, "undetermined": undetermined,
+            "seed_limited": seed_limited, "slope_failure": None, "low_side": [], "passed": False}
+
+
+def test_decide_continues_on_a_seed_limited_undetermined_row_and_fails_a_structural_one():
+    """A row undetermined for want of seeds is no decision (it continues, and at the cap fails as underpowered); one
+    undetermined by its structure fails at once."""
+    gated = {"engine": ["x"]}
+    limited = _seed_row("the low-side law is unidentifiable: 4 seeds leave the covariance singular", True)
+    reason = "engine delta x: undetermined (the low-side law is unidentifiable: 4 seeds leave the covariance singular)"
+    assert coord.decide([limited], gated, [], None, False) == ("continue", [reason])
+    assert coord.decide([limited], gated, [], None, True) == ("FAIL", [f"underpowered at the cap: {reason}"])
+    structural = _seed_row("the derivation's delta exponent is None", False)
+    assert coord.decide([structural], gated, [], None, False) == (
+        "FAIL", ["engine delta x: undetermined (the derivation's delta exponent is None)"])
+
+
+def test_low_side_marks_only_the_seed_limited_reasons():
+    ratios = [2.0 ** k for k in range(4)]
+    rms = np.sqrt(1 + 2 / np.asarray(ratios)) * np.exp(0.01 * np.random.default_rng(4).standard_normal((3, 4)))
+    assert coord.low_side(0, 2, [1], ratios, rms[:2])["seed_limited"] is True        # 2 seeds, p = 2
+    assert coord.low_side(0, 2, [1], ratios, rms[:1])["seed_limited"] is True
+    assert "seed_limited" not in coord.low_side(0, 2, [1, 2, 3], ratios, rms)        # 4 terms at 4 widths
+    assert "seed_limited" not in coord.low_side(0, 2, [1], ratios, rms)               # identified
 
 
 def _counting(measured):
@@ -319,7 +390,7 @@ def _invoke_coord(tmp_path, widths, steps, seeding, **patches):
 
 
 def _run_coord(tmp_path, widths, steps, seeds=1, selector=False, gate=False, skip_conformance=False, **patches):
-    """_invoke_coord as the selector pilot, at the registered looks (``gate``), or as a diagnostic at 1..seeds, with
+    """_invoke_coord as the selector pilot, at the registered looks (``gate``), or as a diagnostic at ``seeds`` seeds, with
     module_conformance skipped if ``skip_conformance``; (exit code, JSON)."""
     seeding = ["--selector"] if selector else ["--gate"] if gate else ["--seeds", str(seeds)]
     seeding += ["--skip-conformance"] * skip_conformance
@@ -390,7 +461,7 @@ def _vanishing(power):
 
 
 def _vanishing_run(tmp_path, power, seeds):
-    """The engine arm at VANISHING_WIDTHS, its lr shrinking like width^-power, at seeds 1..``seeds``, rows only (a
+    """The engine arm at VANISHING_WIDTHS, its lr shrinking like width^-power, at ``seeds`` seeds, rows only (a
     diagnostic without module_conformance): its rows, every change row's slope check holding and its law fitted."""
     _, result = _run_coord(tmp_path, ",".join(map(str, VANISHING_WIDTHS)), 2, seeds, ARMS=("engine",),
                            build=_vanishing(power), skip_conformance=True)
@@ -415,7 +486,7 @@ VANISHING_LOOKS = {"llama": (8, 16)}    # `coord.LOOKS` patched: looks of 8, 12 
 
 
 def _vanishing_gate(tmp_path, power):
-    """The sequential gate (`--gate`, a CPU check: rows only) on the engine arm at VANISHING_WIDTHS, its lr shrinking
+    """The sequential gate (`--gate`, a check: rows only) on the engine arm at VANISHING_WIDTHS, its lr shrinking
     like width^-power, at VANISHING_LOOKS; (exit code, JSON)."""
     return _run_coord(tmp_path, ",".join(map(str, VANISHING_WIDTHS)), 2, gate=True, ARMS=("engine",),
                       build=_vanishing(power), skip_conformance=True, LOOKS=VANISHING_LOOKS)
@@ -423,15 +494,17 @@ def _vanishing_gate(tmp_path, power):
 
 @pytest.mark.slow
 def test_the_gate_fails_an_update_vanishing_like_the_decay_and_excludes_the_decay_of_the_unscaled_one(tmp_path):
-    """The negative control through the sequential procedure (a CPU check, rows only): the engine arm with lr ~
-    width^-0.3 (its change rows RMS ~ their law times n^-0.3) passes no look, and fails at the cap. On the logits'
-    change, whose decay this design identifies, the decay exclusion separates the arms at every look: it rejects for
-    the unscaled arm (certified) and not for the mutant. The unscaled arm fails no fail-class test; it fails only as
-    underpowered, on the residual stream's change, a five-reach mix whose truth lies inside d⊙K at these widths and
-    this design's uses per step (the design's blindness that task 125's mechanism 1 removes)."""
+    """The negative control through the sequential procedure (a check, rows only, at the registered design and
+    VANISHING_WIDTHS, where the design certifies too; the refusal is patched only because the widths are not the
+    registered ones): the engine arm with lr ~ width^-0.3 (its change rows RMS ~ their law times n^-0.3) passes no
+    look, and fails at the cap. On the logits' change the decay exclusion separates the arms at every look: it rejects
+    for the unscaled arm (certified) and not for the mutant. The unscaled arm fails no fail-class test; it fails only
+    as underpowered at this short schedule's cap of 16 seeds, on the residual stream's change, a five-reach mix whose
+    decay exclusion has not rejected by then: it shows the cap bounding the pass, not a power claim at the registered
+    looks."""
     code, mutant = _vanishing_gate(tmp_path / "mutant", 0.3)
     _, unscaled = _vanishing_gate(tmp_path / "unscaled", 0.0)
-    assert mutant["kind"] == "CPU check" and mutant["verdict"] == "FAIL" and code == 1
+    assert mutant["kind"] == "check" and mutant["verdict"] == "FAIL" and code == 1
     assert [look["verdict"] for look in mutant["looks"]] == ["continue", "continue", "FAIL"]
     for result, excluded in ((mutant, False), (unscaled, True)):
         for look in result["looks"]:
@@ -456,7 +529,7 @@ def test_coord_fails_an_undetermined_prediction(tmp_path):
     row = _row(result, "mup", "delta", "out.weight")
     assert row["undetermined"] == "the derivation's delta exponent is None" and row["predicted"] is None
     assert math.isfinite(row["measured"])    # only the comparison is impossible
-    assert row["passed"] is False and result["kind"] == "CPU check" and result["verdict"] == "FAIL" and code == 1
+    assert row["passed"] is False and result["kind"] == "check" and result["verdict"] == "FAIL" and code == 1
     assert ("mup delta out.weight: undetermined (the derivation's delta exponent is None)"
             in result["looks"][0]["reasons"])
 
@@ -626,6 +699,24 @@ def test_coord_compares_a_row_its_crossovers_raise_one_sided_below():
     assert _slope_holds(shrinking) is False and shrinking["passed"] is False
     vanishing = _law_row(derivation, key, lambda r: 0.2 * r ** 0.5, FIRST_ORDER_SEEDS, rng)    # RMS^-4 ~ n^-1: a = 0
     assert _slope_holds(vanishing) is True and vanishing["passed"] is False
+
+
+def test_a_raising_rows_decay_exclusion_tests_growth_on_its_open_side():
+    """A raising row's slope check bounds it below (`coord.slope_check`), so the decay it must exclude is growth: RMS
+    times n^+DECAY (`coord.decay_shift`). On RMS^-2 = a + b/r (a crossover raising the row: coefficient −1) the
+    decayed fit's leading exponent is −2·DECAY, the law itself is excluded, and the law times n^+DECAY is not."""
+    claim = crossover.Crossover("c", "delta", "width", "claim", "identity", Fraction(1), Fraction(1, 2), (), 0.5, 2,
+                                None, (), True)
+    reached = (crossover.Reach(claim, crossover.RAISES, Fraction(-1)),)
+    ratios = [2.0 ** k for k in range(6)]
+    law = (1 + 2 / np.asarray(ratios)) ** -0.5
+    noise = np.exp(0.002 * np.random.default_rng(3).standard_normal((40, len(ratios))))
+    level = coord.pass_level(0)
+    for truth, excluded in ((law, True), (law * np.asarray(ratios) ** float(coord.DECAY), False)):
+        why, (fit,), _ = coord.law_fit(reached, Fraction(0), ratios, truth * noise)
+        assert why is None and fit["law"] == "RMS^-2 = a n^0 + b n^-1"
+        assert fit["decayed"]["exponents"][0] == str(-2 * coord.DECAY)
+        assert coord.decay_exclusion(fit, level)["D2_rejects"] is excluded
 
 
 @pytest.mark.parametrize("case, reason", [
@@ -1309,7 +1400,7 @@ def test_coord_mixed_null_set_contains_a_path_reading_several_reaches():
     ratios = np.asarray(_ratios("llama"))
     law = (1 + (1 + 4 / ratios) ** 1.5 * (1 + 9 / ratios) ** 1.5) ** 2
     ys = law * (1 + 0.001 * np.random.default_rng(0).standard_normal((30, len(ratios))))
-    why, (fit,) = coord.law_fit(tuple(reached), Fraction(0), ratios.tolist(), np.sqrt(ys))
+    why, (fit,), _ = coord.law_fit(tuple(reached), Fraction(0), ratios.tolist(), np.sqrt(ys))
     assert why is None
     mapping = np.asarray(fit["map"])
     assert _in_cones(coord.cone_generators(fit, mapping), mapping.T @ law, mapping)
@@ -1492,7 +1583,7 @@ def test_mix_atoms_combines_equal_factors_and_refuses_more_than_its_certifier_ca
     assert not worker.is_alive() and found == [
         f"its path mix reads 20 crossovers: an atom reading each has 20 betas, past the {coord.MAX_FACTORS} whose box "
         f"`polar_support` can halve once each within its {coord.SUPPORT_SPLITS} splits"]
-    assert coord.law_fit(_tied_branches(20), Fraction(0), _ratios("llama"), np.ones((10, 6))) == (found[0], [])
+    assert coord.law_fit(_tied_branches(20), Fraction(0), _ratios("llama"), np.ones((10, 6))) == (found[0], [], False)
     assert 2 ** coord.MAX_FACTORS - 1 <= coord.SUPPORT_SPLITS < 2 ** (coord.MAX_FACTORS + 1) - 1
 
 
@@ -1950,15 +2041,15 @@ def test_coord_at_its_looks_and_the_registered_widths_on_a_gpu_is_the_gate(tmp_p
 
 
 @pytest.mark.parametrize("registered, steps", [((128, 256, 512), 1), ((128, 256), 2), ((128, 256), 1)])
-def test_coord_gate_elsewhere_is_a_cpu_check_without_a_verdict(tmp_path, capsys, registered, steps):
+def test_coord_gate_elsewhere_is_a_check_without_a_verdict(tmp_path, capsys, registered, steps):
     """The run's widths or steps differ from the registered ones, or it runs on a CPU (PROTOCOL 1a.1 never uses a CPU
     number): the last case is at the registered widths and steps. The same sequential procedure runs."""
     assert not coord.on_gpu("cpu") and coord.on_gpu("cuda:0")
     code, result = _run_coord(tmp_path, "128,256", steps, gate=True, WIDTHS={"llama": registered}, STEPS=1,
                               LOOKS=ONE_LOOK, **_ALL_PASS)
-    assert result["kind"] == "CPU check" and result["seeds"] == [1, 2]
+    assert result["kind"] == "check" and result["seeds"] == [1, 2]
     assert result["verdict"] == "PASS" and result["passed"] is None and code == 0
-    assert "CPU check: PASS at look 0, seeds 1..2" in (out := capsys.readouterr().out) and "no verdict" in out
+    assert "check: PASS at look 0, seeds 1..2" in (out := capsys.readouterr().out) and "no verdict" in out
 
 
 def test_coord_gate_fails_when_a_check_fails(tmp_path):
@@ -1971,16 +2062,16 @@ def test_coord_gate_fails_when_a_check_fails(tmp_path):
 
 
 def test_coord_refuses_to_skip_conformance_for_the_gate(tmp_path, capsys):
-    """--skip-conformance is for a CPU check: a gate run (the registered widths and steps on a GPU, patched) with it is
+    """--skip-conformance is for a check: a gate run (the registered widths and steps on a GPU, patched) with it is
     refused before anything runs."""
     with pytest.raises(SystemExit) as exit_info:
         _invoke_coord(tmp_path, "128,256", 1, ["--gate", "--skip-conformance"], WIDTHS=PAIR, STEPS=1,
                       on_gpu=lambda device: True, **_ALL_PASS)
-    assert exit_info.value.code == 2 and "--skip-conformance is for a CPU check only" in capsys.readouterr().err
+    assert exit_info.value.code == 2 and "--skip-conformance is for a check only" in capsys.readouterr().err
     assert not (tmp_path / "coord.json").exists()
 
 
-def test_coord_skips_conformance_in_a_cpu_check_and_has_no_result(tmp_path, capsys):
+def test_coord_skips_conformance_in_a_check_and_has_no_result(tmp_path, capsys):
     """A run with --skip-conformance never runs module conformance, so it has no check result (exit 1, ``passed``
     None) and says so; its lines carry the run's kind unless it is the gate. Without the flag conformance runs."""
     ran = []
@@ -1991,13 +2082,13 @@ def test_coord_skips_conformance_in_a_cpu_check_and_has_no_result(tmp_path, caps
     code, out = _invoke_coord(tmp_path / "skipped", "128,256", 1, ["--gate", "--skip-conformance"],
                               WIDTHS={"llama": (128, 256, 512)}, STEPS=1, LOOKS=ONE_LOOK, **patches)
     result = json.loads(out.read_text())
-    assert code == 1 and not ran and result["kind"] == "CPU check"
+    assert code == 1 and not ran and result["kind"] == "check"
     assert result["skip_conformance"] is True and result["passed"] is None and result["verdict"] == "PASS"
     assert result["conformance_failures"] is None
     lines = capsys.readouterr().out.splitlines()
-    assert any("CPU check: NO RESULT, module conformance NOT run (--skip-conformance)" in line for line in lines)
+    assert any("check: NO RESULT, module conformance NOT run (--skip-conformance)" in line for line in lines)
     rows = [line for line in lines if " derived " in line]
-    assert rows and all(line.startswith("[CPU check] ") for line in rows)
+    assert rows and all(line.startswith("[check] ") for line in rows)
     _invoke_coord(tmp_path / "diagnostic", "128,256", 1, ["--seeds", "2", "--skip-conformance"], WIDTHS=PAIR,
                   STEPS=1, **patches)
     assert "[diagnostic] engine " in capsys.readouterr().out
@@ -2005,11 +2096,12 @@ def test_coord_skips_conformance_in_a_cpu_check_and_has_no_result(tmp_path, caps
 
 def test_coord_diagnostic_is_no_verdict_even_at_the_registered_widths(tmp_path, capsys):
     code, result = _run_coord(tmp_path, "128,256", 1, 2, WIDTHS=PAIR, STEPS=1, **_ALL_PASS)
-    assert result["kind"] == "diagnostic" and result["seeds"] == [1, 2] and result["schedule"] == [2]
+    first = coord.DIAGNOSTIC_FIRST_SEED
+    assert result["kind"] == "diagnostic" and result["seeds"] == [first, first + 1] and result["schedule"] == [2]
     assert (result["looks"][0]["fail_level"], result["looks"][0]["pass_level"]) == (
         coord.test_level(len(result["criteria"]) + 1, 0), coord.pass_level(0))
     assert result["verdict"] is None and result["passed"] is None and code == 0
-    assert "diagnostic: no verdict (seeds 1..2)" in capsys.readouterr().out
+    assert f"diagnostic: no verdict (seeds {first}..{first + 1})" in capsys.readouterr().out
 
 
 def test_look_schedule_is_strictly_increasing_and_spends_less_than_each_share():
@@ -2077,12 +2169,11 @@ def test_the_registered_looks_stay_below_the_selectors_seeds():
         assert looks[-1] <= cap < coord.SELECTOR_FIRST_SEED == coord.selector_seeds(len(coord.WIDTHS[arch])).start
 
 
-@pytest.mark.parametrize("seeding", [["--seeds", "4"], ["--gate"]])
-def test_coord_refuses_gate_seeds_reaching_the_selectors(tmp_path, seeding):
-    """With the selector from seed 4 (SELECTOR_FIRST_SEED patched), --seeds 4 or a cap of 4 would run seed 4: refused
-    before any measurement."""
+def test_coord_refuses_gate_seeds_reaching_the_selectors(tmp_path):
+    """With the selector from seed 4 (SELECTOR_FIRST_SEED patched), a cap of 4 would run seed 4: refused before any
+    measurement."""
     with pytest.raises(SystemExit) as exit_info:
-        _invoke_coord(tmp_path, "128,256", 1, seeding, SELECTOR_FIRST_SEED=4, LOOKS={"llama": (2, 4)},
+        _invoke_coord(tmp_path, "128,256", 1, ["--gate"], SELECTOR_FIRST_SEED=4, LOOKS={"llama": (2, 4)},
                       measure=_unreachable)
     assert exit_info.value.code == 2 and not (tmp_path / "coord.json").exists()
 
@@ -2091,16 +2182,14 @@ def _unreachable(*args):
     raise AssertionError("measured after a refusal")
 
 
-def test_coord_runs_every_admitted_count_on_seeds_disjoint_from_the_selectors(tmp_path):
-    """The largest count the refusal admits (SELECTOR_FIRST_SEED − 1, the selector patched to start at 4) runs seeds
-    1..3: disjoint from the selector's at every width count."""
-    _, result = _run_coord(tmp_path, "128,256", 1, 3, ARMS=("engine",), skip_conformance=True, SELECTOR_FIRST_SEED=4)
-    assert result["seeds"] == [1, 2, 3]
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(coord, "SELECTOR_FIRST_SEED", 4)
-        for widths in range(2, 9):
-            selector = coord.selector_seeds(widths)
-            assert selector.start == 4 and not set(result["seeds"]) & set(selector)
+def test_a_diagnostic_reads_no_seed_of_the_gate_or_the_selector(tmp_path):
+    """A diagnostic's seeds start at DIAGNOSTIC_FIRST_SEED, past every registered cap and the selector's seeds at any
+    width count, so no diagnostic is an unregistered look at the gate's data."""
+    _, result = _run_coord(tmp_path, "128,256", 1, 3, ARMS=("engine",), skip_conformance=True)
+    first = coord.DIAGNOSTIC_FIRST_SEED
+    assert result["seeds"] == [first, first + 1, first + 2]
+    assert max(cap for _, cap in coord.LOOKS.values()) < coord.SELECTOR_FIRST_SEED
+    assert all(coord.selector_seeds(widths).stop <= first for widths in range(2, 100))
 
 
 def test_coord_selector_runs_its_seeds_and_records_conformance_without_a_verdict(tmp_path):

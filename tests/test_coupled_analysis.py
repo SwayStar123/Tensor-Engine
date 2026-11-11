@@ -11,6 +11,7 @@ from experiments import coupled_optimum, coupled_widths, verdicts
 from experiments import coupling_stats as cs
 from experiments.release import analyze, arms, collect, coord, sweep
 from experiments.release import seeds as release_seeds
+from tensor_engine import crossover
 
 WIDTHS = [128, 160, 192, 224, 256]
 RATIOS = [w / WIDTHS[0] for w in WIDTHS]
@@ -49,6 +50,7 @@ def _rows(noise):
     rms = (LAW * (1 + noise)) ** 0.5    # seeds x widths
     fit = coord.low_side(0.0, 2.0, [1.0], RATIOS, rms)
     row = {"arm": "engine", "quantity": "forward", "tensor": "x", "undetermined": None, "reported": False,
+           "direction": crossover.LOWERS,
            "slope": None, "low_side": [fit], "rms": {str(w): rms[:, i].tolist() for i, w in enumerate(WIDTHS)}}
     return [row, {**row, "tensor": "skipped", "undetermined": "no single exponent", "low_side": []}]
 
@@ -102,7 +104,7 @@ def exclusion_power(row, n, level):
     `coupled_widths.rejections` draws it."""
     fit = row["low_side"][0]
     rms = np.array([row["rms"][str(w)] for w in WIDTHS]).T
-    mapping = np.asarray(coupled_widths.with_decayed(fit, rms)["decayed"]["map"])
+    mapping = np.asarray(coupled_widths.with_decayed(fit, rms, -coord.DECAY)["decayed"]["map"])
     lead = np.asarray(RATIOS) ** float(fit["exponents"][0])
     mean, cov = mapping.T @ fit["curve"], mapping.T @ (np.asarray(fit["sigma"]) * np.outer(lead, lead)) @ mapping
     p = len(mean)
@@ -163,17 +165,33 @@ def test_calibrate_holds_the_level_at_the_null_cones_edges():
     that the level binds there)."""
     fit = mixed_fit()
     level, reps = coupled_widths.CALIBRATION_LEVEL, 2000
-    rates = coupled_widths.calibrate(fit, 40, level, reps)
-    edges = [rate for name, (rate, _) in rates.items() if name.startswith("edge")]
+    rates = coupled_widths.calibrate(fit, 40, level, reps, -coord.DECAY)
+    edges = [rate for name, (rate, _, _) in rates.items() if name.startswith("edge")]
     assert len(edges) == 2 and all(rate <= level + rate_bound(level, reps) for rate in edges + [rates["law"][0]])
     assert max(edges) >= level / 2 - rate_bound(level, reps)
+
+
+def test_the_decay_exclusion_counts_only_certified_rejections_and_the_lack_of_fit_fails_on_undetermined(monkeypatch):
+    """Every certificate undetermined (`coord.lack_of_fit` patched): the fail-class lack of fit fails on each draw
+    (`coord.lack_of_fit_fails`), the decay exclusion rejects on none (only a certified rejection excludes the decay), and
+    both report the undetermined rate."""
+    fit = coord.low_side(0.0, 2.0, [1.0], RATIOS, LAW ** 0.5 * (1 + 0.01 * np.random.default_rng(2).standard_normal(
+        (40, len(RATIOS)))))
+    undecided = {"D2": math.nan, "D2_threshold": 1.0, "D2_reading": "undetermined", "D2_rejects": False,
+                 "D2_undetermined": True}
+    monkeypatch.setattr(coord, "lack_of_fit", lambda found, level: undecided)
+    rates = coupled_widths.calibrate(fit, 10, 0.05, 4, -coord.DECAY)
+    assert rates["law"] == (1.0, 0.0, 1.0)
+    assert rates["exclusion at the law"] == rates["exclusion at its decay"] == (0.0, 0.0, 1.0)
+    assert "(undetermined 1.000)" in coupled_widths.rate_text(rates["law"])
 
 
 def test_widths_calibrate_reports_too_few_seeds():
     """p = 3 lack-of-fit df (the exact law of two terms at 5 widths) need more than 3 seeds."""
     rms = (LAW * (1 + np.random.default_rng(1).multivariate_normal(np.zeros(5), equicorrelated(0.5, 5),
                                                                    size=40))) ** 0.5
-    found = coupled_widths.valued(coupled_widths.calibrate, "", coord.low_side(0.0, 2.0, [1.0], RATIOS, rms), 3, 0.05, 5)
+    found = coupled_widths.valued(coupled_widths.calibrate, "", coord.low_side(0.0, 2.0, [1.0], RATIOS, rms), 3, 0.05, 5,
+                                   -coord.DECAY)
     assert found["value"] is None and "3 seeds leave the covariance of the 3 lack-of-fit coordinates singular" in (
         found["reason"])
 
@@ -688,7 +706,7 @@ def expected_count(rms, level, features=None):
     y = rms**2
     y = y[PILOT:] if features is None else cs.control_adjust(y, features, PILOT)[0]
     fit = coord.low_side(0.0, 2.0, [1.0], RATIOS, y**0.5)
-    count = coupled_widths.plan_count(coupled_widths.with_decayed(fit, y**0.5), level)
+    count = coupled_widths.plan_count(coupled_widths.with_decayed(fit, y**0.5, -coord.DECAY), level)
     assert count is not None    # every case here has a count
     return count
 
@@ -823,7 +841,7 @@ def test_widths_information_is_the_effect_squared_over_the_per_seed_variance(wid
         assert stats["spread_variance"] == pytest.approx(spread**2)
         assert stats["t_info"] == pytest.approx(low_side["a"] ** 2 / spread**2)
         # H_dec's coordinates are the law's of y / d (`coord.decay_exclusion`): the seeds' λ̂ there
-        x = np.asarray(low_side["samples"]) / coupled_widths.decay_factor(low_side) @ np.asarray(low_side["map"])
+        x = np.asarray(low_side["samples"]) / coupled_widths.decay_factor(low_side, -coord.DECAY) @ np.asarray(low_side["map"])
         lam = x.mean(axis=0) @ np.linalg.solve(np.cov(x, rowvar=False), x.mean(axis=0))
         assert stats["decay_info"] == pytest.approx(lam)
         assert widths_result["gate"][design, "none"]["info"] == pytest.approx(min(stats["t_info"], stats["decay_info"]))

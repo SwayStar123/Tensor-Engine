@@ -82,13 +82,54 @@ def test_a_mixed_row_with_disjoint_sections_but_a_crossover_in_the_window_fails_
     assert len(record["reasons"]) == 1 and "at or above the smallest width" in record["reasons"][0]
 
 
+TIE = {"rate": "1", "atoms": [[], [["1/2", 4.0]], [["1", 4.0]]]}    # a tie's family: 1, √(1 + β / r), 1 + β / r
+TIE_DROPS = [Fraction(1, 2), Fraction(1), Fraction(3, 2), Fraction(2)]    # its law to fourth order at six widths
+
+
+@pytest.mark.parametrize("shift", [-coord.DECAY, coord.DECAY])
+def test_a_mixed_rows_certificate_reads_the_decay_tests_own_coordinates(shift):
+    """The decay test (`coord.decay_exclusion`) reads the decayed fit's Z' = M'ᵀy (`coord.low_side` at e + shift, M' =
+    diag(1/d) M), with null M'ᵀ(d⊙K) = MᵀK; a truth in K has its mean in M'ᵀK. The certificate's sections are those
+    two cones' in the decayed fit's own map, on the side `coord.decay_shift` gives (lowering −DECAY, raising +DECAY)."""
+    ratios = [2.0 ** k for k in range(6)]
+    seeds = np.sqrt(1 + 2 / np.asarray(ratios)) * np.exp(0.01 * np.random.default_rng(0).standard_normal((12, 6)))
+    fit, decayed = (coord.low_side(e, 2, TIE_DROPS, ratios, seeds, TIE) for e in (Fraction(0), shift))
+    mapping = np.asarray(decayed["map"])
+    k, d, bounds, failed = design._mixed(Fraction(2), Fraction(0), shift, TIE_DROPS, TIE, ratios)
+    assert k == coord.cross_section(coord.cone_generators(fit, mapping))
+    assert d == coord.cross_section(coord.cone_generators(decayed, mapping))
+    assert np.allclose(d, coord.cross_section(coord.cone_generators(fit, np.asarray(fit["map"]))), rtol=1e-9, atol=1e-12)
+    assert failed is None and bounds[0] <= 0 and bounds[1] < 0
+
+
+def test_a_raising_rows_certificate_shifts_to_growth():
+    """`coord.decay_shift`: the decay alternative lies on the side the one-sided slope check leaves open."""
+    assert coord.decay_shift(crossover.LOWERS) == -coord.DECAY and coord.decay_shift(crossover.RAISES) == coord.DECAY
+    up, down = (design._mixed(Fraction(2), Fraction(0), s, TIE_DROPS, TIE, [2.0 ** k for k in range(6)])
+                for s in (coord.DECAY, -coord.DECAY))
+    assert up[:2] != down[:2]
+
+
+def test_the_search_does_not_certify_while_an_arm_is_not_derived(registered, monkeypatch):
+    """An arm whose evaluation does not settle (`solve.Unsettled`) makes `coord.main` refuse (`design.refusal`), so the
+    search reports no certified design, though every derived row certifies."""
+    derived = {**registered, "sp": "Unsettled: the arm's evaluation does not settle"}
+    monkeypatch.setattr(design, "trace_arms", lambda *args, **kwargs: derived)
+    found, records, tried = design.search(ARGS, "llama", WIDTHS, coord.STEPS, design.DESIGN["llama"],
+                                          report=lambda line: None)
+    assert found is None and design.refusal(derived, WIDTHS, coord.STEPS).startswith("sp - -: not derived")
+    assert tried[0] == (design.DESIGN["llama"], "not derived: Unsettled: the arm's evaluation does not settle")
+    assert not [r for r in records if r["derived"] and r["reasons"]]
+
+
 def test_the_unmixed_rule_certifies_exactly_disjoint_exponents_at_enough_widths():
     ratios = [2.0 ** k for k in range(6)]
     power, e = Fraction(2), Fraction(0)
-    assert design._linear(power, e, [Fraction(1)], ratios) is None
-    assert "meet the decayed ones" in design._linear(power, e, [Fraction(3, 10)], ratios)     # 0 - 0.6 = -0.6 + 0
-    assert "widths for" in design._linear(power, e, [Fraction(1), Fraction(2)], ratios[:5])
-    assert design._linear(power, e, [Fraction(1), Fraction(2)], ratios) is None
+    shift = -coord.DECAY
+    assert design._linear(power, e, shift, [Fraction(1)], ratios) is None
+    assert "meet the decayed ones" in design._linear(power, e, shift, [Fraction(3, 10)], ratios)     # 0 - 0.6 = -0.6 + 0
+    assert "widths for" in design._linear(power, e, shift, [Fraction(1), Fraction(2)], ratios[:5])
+    assert design._linear(power, e, shift, [Fraction(1), Fraction(2)], ratios) is None
     for drops in ([Fraction(1)], [Fraction(1), Fraction(2)]):    # the rule's claim: X and d ⊙ X are independent
         exps = [power * e, *(power * (e - d) for d in drops)]
         columns = [float(x) for x in (*exps, *(x - power * Fraction(3, 10) for x in exps))]
@@ -105,7 +146,8 @@ def test_a_family_of_astronomically_many_atoms_is_not_enumerated():
     reached = tuple(reach(0.5) for _ in range(28))
     record = design._row("engine", None, ("delta", "dec.stream"), reached, WIDTHS, {})    # a hang or a crash fails
     assert record["law"] == "mixed" and (record["reaches"], record["gaps"]) == (28, 1)
-    assert record["k"] is None and "3^28 atoms" in record["reasons"][0]
+    assert record["k"] is None and record["reasons"] == [f"law undetermined: {coord.mix_atoms(reached)}"]
+    assert "its path mix reads 28 crossovers" in record["reasons"][0]     # `coord.mix_atoms`' own limit, MAX_FACTORS
 
 
 def test_the_search_grid_rounds_down_strictly():
