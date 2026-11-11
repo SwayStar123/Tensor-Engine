@@ -13,12 +13,12 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.calculus import Chain, Orthogonal
 from tensor_engine.step_damping import damping
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, LimitRefusal
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.linear_filter import Filter
 from tensor_engine.newton_schulz import Orthogonaliser, newton_schulz_polynomial, polar
 from tensor_engine.torch_optim import orthogonalise
-from tensor_engine.tp import BASE_EPS, LimitRefusal, finite
+from tensor_engine.tp import BASE_EPS, finite
 from tensor_engine.tp.compare import compare, width_exp
 from tensor_engine.tp.limits import ORTHOGONAL
 from tensor_engine.tp.nulltest import Resolution

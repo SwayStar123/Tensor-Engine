@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang
+from ..errors import LimitRefusal
 from ..exponents import ONE
 from ..graph import DENSE, Dim, count_value
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, scaled
@@ -10,7 +11,6 @@ from .base import (MOVES_COORDINATES, POSITION_WISE, Dependence, PositionMap, Pr
                    rescaled, same_axes)
 from .dependence import Gather
 from .offset import runtime_leaf
-from ..tp import LimitRefusal
 
 
 def inserts_constant(transform) -> bool:

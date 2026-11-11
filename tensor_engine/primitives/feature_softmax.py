@@ -19,6 +19,7 @@ import numpy as np
 
 from .. import provenance, rulelang
 from ..assumptions import Stated
+from ..errors import LimitRefusal
 from ..exponents import Mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
@@ -27,7 +28,6 @@ from ..rulelang import semantics
 from .base import (POSITION_WISE, SCALE, Dependence, PositionMap, Primitive, Sums, coupled_examples, gradient_formed,
                    own_first, same_axes)
 from .softmax import mean_sum_p2, softmax_draws, softmax_sums
-from ..tp import LimitRefusal
 
 SPREAD_MEMBERS = Stated(
     "spread feature softmax",

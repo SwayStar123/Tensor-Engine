@@ -17,7 +17,7 @@ from tensor_engine.tp.tape import Layout, Node, Pull, Tape, _diagnose_radial, _l
 from tensor_engine.tp.updates import REACH
 
 from .tp_checks import limit_vs_finite
-from tensor_engine.tp import LimitRefusal
+from tensor_engine.errors import LimitRefusal
 
 
 def _norm(kind: str, eps: float):

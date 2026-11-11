@@ -14,7 +14,7 @@ from tensor_engine.tp.updates import Hyper
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.model_zoo.models import dropout_mlp, prenorm_mlp_stack
-from tensor_engine.tp import LimitRefusal
+from tensor_engine.errors import LimitRefusal
 
 
 def _downstream_matrix_input(value):

@@ -17,7 +17,7 @@ from tensor_engine.provenance import OWN, odd_product, source
 from tensor_engine.tp.series import Series, Term, bilinear, par_merge
 from tensor_engine.tp.nulltest import Resolution, resolution_floor, threshold
 from tensor_engine.tp.tape import Layout, Node, Tape
-from tensor_engine.tp import LimitRefusal
+from tensor_engine.errors import LimitRefusal
 
 
 def particles(n: int, seed: int) -> torch.Tensor:

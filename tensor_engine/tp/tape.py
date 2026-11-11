@@ -24,13 +24,13 @@ from fractions import Fraction
 
 import torch
 
-from . import LimitRefusal
 from .series import (Families, Origin, Saturated, Scalar, Series, Term, WINDOW, bilinear as series_bilinear,
                      derivation_origin, par_mul, product_origin,
                      smooth as series_smooth)
 from .nulltest import Resolution
 from .updates import REACH, UNREACHED
 from .claim_bridge import sum_power
+from ..errors import LimitRefusal
 from ..graph import Dim, Graph
 from ..provenance import OWN, Parity, source_mask
 
@@ -103,7 +103,8 @@ class Layout:
             b = self.base[d.name]
             d.validate_extent(b)
             if DERIVED in d.name or VIEW in d.name:
-                raise LimitRefusal(f"dim {d.name}: {DERIVED!r} and {VIEW!r} separate a derived source's or a view's dims")
+                raise LimitRefusal(f"dim {d.name}: {DERIVED!r} and {VIEW!r} separate a derived source's or a view's "
+                                   "dims")
             w = d.size.get("width")
             if w not in (0, 1):
                 raise LimitRefusal(f"dim {d.name} grows like width^{w}; only fixed or linear dims are supported")

@@ -50,6 +50,7 @@ from .. import roles
 from .. import torch_ops as ops
 from ..assumptions import NORM_EPS_DOMINANCE, Stated
 from ..calculus import Transform, with_settings
+from ..errors import LimitRefusal
 from ..exponents import Envelope
 from ..graph import Dim, Graph, Op, Tensor
 from ..param_geometry import param_geometry
@@ -59,7 +60,7 @@ from ..primitives.base import weight_std
 from ..provenance import source
 from ..sde import Undetermined
 from ..torch_model import AxisRatios, Shape
-from . import BASE_EPS, LimitRefusal
+from . import BASE_EPS
 from .claim_bridge import gaussian_weight_power, sum_power
 from .gaussian import GaussianMatrix
 from .nulltest import Resolution
@@ -266,7 +267,7 @@ class LimitModel:
                  test_updates: bool = False):
         if any(p.ball is not None for p in graph.params.values()):
             raise LimitRefusal("a parameter with a norm ball: the limit does not execute the forward-time "
-                                      "renormalisation")
+                               "renormalisation")
         graph, base = split(graph, base)        # one dim per index space: the layout reads dims by name
         self.graph, self.rules, self.optimizer = graph, rules, optimizer
         self.layout = Layout(graph, base, virtual)
@@ -536,7 +537,7 @@ class LimitModel:
         """A fixed map's output axes (default its output's traced layout), after checking its traced input."""
         self.validate_axes(x, op.inputs[0], op, name)
         if axes is None and op.inputs[0].physical_layout is not None and op.output.physical_layout is None:
-            raise ValueError(f"{op.kind} {name}: TP physical layout for output {op.output.name!r} is unverified")
+            raise LimitRefusal(f"{op.kind} {name}: TP physical layout for output {op.output.name!r} is unverified")
         return self.act_axes(op.output) if axes is None else axes
 
     def fixed_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (),
@@ -575,11 +576,11 @@ class LimitModel:
                                    and node.axes != ("B", "P", *tensor.dims)
                                    for tensor, node in zip(op.inputs, xs))
         if carries_noncanonical and op.output.physical_layout is None and not primitive.tp_layout_transform:
-            raise ValueError(f"{op.kind} {op.output.name}@{layer}: TP physical layout for output "
-                             f"{op.output.name!r} is unverified")
+            raise LimitRefusal(f"{op.kind} {op.output.name}@{layer}: TP physical layout for output "
+                               f"{op.output.name!r} is unverified")
         if not primitive.limit_masked and any(x.mask is not None for x in xs):
             raise LimitRefusal(f"{op.kind} {op.output.name}: an input is key-masked (-inf entries) and the "
-                                      "op's limit does not read the mask")
+                               "op's limit does not read the mask")
         try:
             out = primitive.limit(op, self, xs, layer, f"{op.output.name}@{layer}")
         except Saturated as e:

@@ -6,6 +6,7 @@ from typing import Literal, get_args
 
 from ..assumptions import Stated
 from ..capture import averaged
+from ..errors import LimitRefusal
 from ..exponents import Mono, ONE
 from ..graph import count_value
 from ..lipschitz import OpBound, const, no_rule
@@ -15,7 +16,6 @@ from ..rulelang import Attr, Need, linear_reduction
 from ..rulelang import semantics
 from .feature_reduce import per_count, reduction_sum
 from .offset import runtime_leaf
-from ..tp import LimitRefusal
 
 SIZE = Need(Attr("size"), "attrs[size]")       # the reduced positions
 Operation = Literal["mean", "sum", "table"]     # "table": rows of a fixed table over a fixed axis

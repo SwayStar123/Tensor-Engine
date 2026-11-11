@@ -9,6 +9,7 @@ import numpy as np
 from .. import lineage, provenance, rulelang
 from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale
 from ..capture import join_scaled, leading_indices
+from ..errors import LimitRefusal
 from ..exponents import leading
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
@@ -19,7 +20,6 @@ from .base import (HELD, MASKED, MOVES_COORDINATES, POSITION_WISE, SHIFTS, ZERO,
 from .dependence import Gather
 from .keymask import Visibility
 from .softmax import noted_visibility
-from ..tp import LimitRefusal
 
 
 def _share(part: str):

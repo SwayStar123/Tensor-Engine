@@ -24,13 +24,13 @@ from typing import Literal, get_args
 from .. import rulelang, rules
 from ..assumptions import Stated
 from ..capture import averaged
+from ..errors import LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import factor, scaled
 from ..rulelang import DX, G, K, NOTHING, X, And, Cat, Do, Flag, If, Or, Require, Str, StrIn, claim, present, str_eq
 from .base import KEPT, ZERO, Dependence, Primitive, Sums, own_first, rescaled, same_axes, weights_logits
 from .dependence import pointwise
-from ..tp import LimitRefusal
 
 NOISE_CHANNEL = {"coordinate": rules.Channel.NOISE, "example": rules.Channel.EXAMPLE_NOISE}   # mask granularity -> channel
 Per = Literal["coordinate", "example"]
@@ -238,7 +238,7 @@ class Dropout(Primitive):
         if f.exp != 0:
             case = "coordinate rare events" if f.exp < 0 else "a growing noise ratio"
             raise LimitRefusal(f"dropout {op.output.name}: width-varying noise ratio r^{f.exp} has no supported "
-                                      f"fixed-particle series limit for {case}")
+                               f"fixed-particle series limit for {case}")
         keep = 1 / (1 + rho * rho)                       # q = 1 - p, with p = rho^2 / (1 + rho^2)
         shape = x.shape if op.attrs["per"] == "coordinate" else (x.shape[0],) + (1,) * (len(x.shape) - 1)
         drawn = (torch.rand(shape, generator=model.gen, dtype=model.dtype) < keep).to(model.dtype)

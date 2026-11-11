@@ -13,7 +13,7 @@ from tensor_engine.tp import compare as C
 from tensor_engine.validate import at_measurement
 
 from .tp_checks import growing_rank
-from tensor_engine.tp import LimitRefusal
+from tensor_engine.errors import LimitRefusal
 
 BASE = {"in": 8, "hidden": 16, "out": 8}
 TOKENS, TARGETS = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])

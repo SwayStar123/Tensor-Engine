@@ -182,10 +182,10 @@ derivation's graph in the limit under its own rules and gives each row's kind pe
 unresolved, onset, convention, or one of the open kinds nondegeneracy, bound and crossover), the `real`
 disagreements, the `open` rows (neither confirmed nor refuted), and in `out_of_reach` every op and trained parameter
 the limit has no rule for, or whose rules read an update rank its fixed batch does not realise (full-rank Muon:
-`derive_in_limit_regime` derives at the limit's counted rank), or the refusal its run raised (a `LimitRefusal`; any other error is a bug and propagates, and `real` raises
-on a refused reference). The limit shares code with the engine (`provenance`, `onset`, `roles`, the claims,
-`parameterization.rule_for`): where it does, the comparison checks two engine paths against each other, not an
-independent derivation.
+`derive_in_limit_regime` derives at the limit's counted rank), or the refusal its run raised (a `LimitRefusal`; other errors propagate, and `real` raises on a
+refused reference).
+The limit shares code with the engine (`provenance`, `onset`, `roles`, claims, `parameterization.rule_for`), so there
+its comparison is a consistency check of two engine paths, not an independent derivation.
 
 ```python
 from tensor_engine import limit_reference

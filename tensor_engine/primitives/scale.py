@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 
 from .. import rulelang
+from ..errors import LimitRefusal
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import const, factor, scaled
@@ -13,7 +14,6 @@ from .base import (KEPT, MASKED, POSITION, Dependence, OwnGains, PositionMap, Pr
                    loaded_table_stated, loaded_table_tail, passes, rescaled, same_axes)
 from .dependence import pointwise
 from .offset import _constant, table_rows
-from ..tp import LimitRefusal
 
 
 def _multiplier(primitive, op, step):

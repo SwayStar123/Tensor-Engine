@@ -20,7 +20,7 @@ from tensor_engine.tp import BASE_EPS
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, InvalidState, evaluate
 from tensor_engine.tp.compare import (STEP_QUANTITIES, ParticleNoise, Row, _first_steps, _nondegeneracy,
                                       _past_crossovers, compare, rank_regime_mismatches, scalar_exp, verdicts)
-from tensor_engine.tp import LimitRefusal
+from tensor_engine.errors import CertificateValidationError, LimitRefusal
 from tensor_engine.tp.reference import DERIVABLE, UNSUPPORTED, has_limit_rule, limit_data
 from tests.tp_models import diluted_tied_head
 
@@ -252,16 +252,16 @@ def test_a_refused_unaligned_recurrence_leaves_every_fixed_point_order_on_the_al
     assert zero and not any(ahead.rests_on_alignment("delta", n) for n in zero)
 
 
-def test_an_unsettled_derivation_is_the_engines_refusal_not_a_crash():
-    """`parameterize` refuses an unsettled derivation (`Derivation.unsettled`) with a DerivationError: the reference
-    reports it as a run refusal, naming why."""
+def test_an_unsettled_derivation_is_a_refusal_not_a_crash():
+    """`parameterize` refuses an unsettled derivation (`Derivation.unsettled`): the reference reports it as a run
+    refusal, naming why."""
     from tensor_engine import limit_reference
 
     d = derive_for(mlp(), SGD)
     result = limit_reference(replace(d, unsettled=("streams stopped",)), {"in": 8, "hidden": 8, "out": 8}, lr=0.1,
                              steps=1, robust=0, virtual=8, sample=16)
     (refusal,) = result.out_of_reach
-    assert not result.rows and refusal.kind == "DerivationError" and refusal.triage == UNSUPPORTED
+    assert not result.rows and refusal.kind == "unsettled" and refusal.triage == UNSUPPORTED
     assert "streams stopped" in refusal.reason
 
 
@@ -513,6 +513,15 @@ def test_a_bug_in_the_limit_propagates_instead_of_a_refusal(monkeypatch, error):
     monkeypatch.setattr("tensor_engine.tp.reference.compare", lambda *_, **__: (_ for _ in ()).throw(error))
     build, base, base_depth = GRAPHS["mlp"]
     with pytest.raises(type(error)):
+        run(derive_for(build(), SGD), base, base_depth=base_depth)
+
+
+def test_an_engine_derivation_error_from_parameterize_propagates(monkeypatch):
+    def broken(*_, **__):
+        raise CertificateValidationError("certificate failed")
+    monkeypatch.setattr("tensor_engine.tp.reference.parameterize", broken)
+    build, base, base_depth = GRAPHS["mlp"]
+    with pytest.raises(CertificateValidationError):
         run(derive_for(build(), SGD), base, base_depth=base_depth)
 
 

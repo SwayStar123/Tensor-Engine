@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from tensor_engine.tp import LimitRefusal
+from tensor_engine.errors import LimitRefusal
 from tensor_engine import ADAM, MUON, SGD, Assumptions, derive_for
 from tensor_engine.provenance import contractions
 from tensor_engine.solve import DerivationError

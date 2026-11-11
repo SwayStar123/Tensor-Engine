@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang
+from ..errors import LimitRefusal
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
 from .base import Dependence, PositionMap, Primitive, Sums, passes
 from .reshape import Reshape, _linked
 from .spatial_pool import _pair
-from ..tp import LimitRefusal
 
 EXTENT_DEFAULTS = {"kernel_size": 1, "stride": 1, "padding": 0, "dilation": 1}
 

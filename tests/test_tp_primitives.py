@@ -20,7 +20,7 @@ from .cached import cache
 from .tp_checks import assert_converges, assert_matches, data, limit_vs_finite, series_at
 from tensor_engine.model_zoo.models import dropout_mlp
 from .tp_models import lerp_offset, shared_kv_attention
-from tensor_engine.tp import LimitRefusal
+from tensor_engine.errors import LimitRefusal
 
 pytestmark = pytest.mark.slow
 
@@ -1197,7 +1197,8 @@ def test_unfold_limit_rejects():
                               f"{op.output.name}: unfold fluctuation requires {covariance} statistics"),
     }
     for hook, (call, message) in calls.items():
-        with pytest.raises(LimitRefusal, match=re.escape(message)):
+        refusal = LimitRefusal if hook.startswith("limit") else NotImplementedError
+        with pytest.raises(refusal, match=re.escape(message)):
             call()
 
 

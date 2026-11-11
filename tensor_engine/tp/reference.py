@@ -13,14 +13,14 @@ from pathlib import Path
 
 import torch
 
-from ..errors import DerivationError
+from ..errors import LimitRefusal
 from ..param_geometry import param_geometry
 from ..parameterization import parameterize
 from ..primitives import PRIMITIVES, Primitive
 from ..solve import derive_for
 from ..torch_ops import ENCODINGS
 from ..validate import at_measurement
-from . import BASE_EPS, LimitRefusal
+from . import BASE_EPS
 from .compare import OPEN_KINDS, Row, check_robust, compare, rank_regime_mismatches
 from .program import transform_of
 from .tape import check_regroups
@@ -134,24 +134,21 @@ def limit_reference(derivation, base: dict, *, lr: float, base_depth: dict | Non
                     **compare_kwargs) -> Reference:
     """``derivation`` against the limit at ``base`` (``base_depth`` blocks per stream), at base learning rate ``lr``
     under the optimizer it was derived for. ``rules`` replace its parameterisation (a planted fault). Refusals while
-    running: a `LimitRefusal`, or the engine's DerivationError from `parameterize` (e.g. an unsettled derivation), are
-    out of reach; any other error is a bug and propagates. Growing logits are a real row."""
+    running: a `LimitRefusal`, or an unsettled derivation (no rules), are out of reach; any other error is a bug and propagates. Growing logits are a real row."""
     if derivation.row_steps is None:
         raise ValueError("limit_reference: a derivation without an optimizer (`derive`): the limit trains under the "
                          "one its rules were derived for (`derive_for`)")
     check_robust(robust, {"virtual": virtual, "sample": sample})     # a caller's error, not a limit refusal
     optimizer, graph = derivation.row_steps[0], derivation.graph
     check_regroups(graph, base)
+    if rules is None and not derivation.settled:    # `parameterize` refuses it: no rules to run
+        return Reference(out_of_reach=[OutOfReach("run", "run refusal", "unsettled", "; ".join(derivation.unsettled))])
     gaps = declared_gaps(graph, optimizer) + rank_gaps(derivation, compare_kwargs.get("ratios"))
     if gaps:
         return Reference(out_of_reach=gaps)
     try:
         tokens, targets, inputs = limit_data(graph, base)
-        if rules is None:
-            try:
-                rules = parameterize(derivation, optimizer)
-            except DerivationError as e:    # the engine refuses the derivation itself (e.g. unsettled): no rules
-                return Reference(out_of_reach=[_refusal(e)])
+        rules = parameterize(derivation, optimizer) if rules is None else rules
         rows = compare(graph, derivation, rules, optimizer, base, tokens, targets, steps, base_depth=base_depth,
                        robust=robust, inputs=inputs, base_lr=lr, base_eps=BASE_EPS, virtual=virtual, sample=sample,
                        **compare_kwargs)

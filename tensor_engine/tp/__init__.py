@@ -16,7 +16,3 @@ subleading RMS truncations from represented CLT-order terms
 
 BASE_EPS = 1.0
 
-
-class LimitRefusal(Exception):
-    """The limit deliberately refuses a graph, op or optimizer it cannot reach (a bug raises another error)."""
-
