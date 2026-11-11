@@ -123,17 +123,19 @@ def _ar1(rho):
 
 
 def test_correlated_noise_breaks_the_identity_by_a_factor_that_grows_with_the_clock():
-    """Negative control: AR(1) noise (correlation time the filter's own) through the same shipped heavy-ball op. The
-    identity's V undercounts E m^2 by (1 + beta^2) / (1 - beta^2) ~ 1 / (1 - beta): the factor grows with the clock;
-    declaring no iid law (innovations=None) leaves the assumption stated."""
+    """Negative control: AR(1) noise (correlation the filter's own) through the same shipped heavy-ball op. With the
+    stationary start Cov(x_j, x_k) = beta^|j-k|, so E m^2 = sum_{j,k<n} beta^(j+k+|j-k|) = sum_{k<n} (2k+1) beta^(2k)
+    exactly, against the identity's V = sum_{k<n} beta^(2k): the factor grows with the clock (-> (1 + beta^2) /
+    (1 - beta^2)); declaring no iid law (innovations=None) leaves the assumption stated."""
     factors = []
     for beta in (0.9, 0.99, 0.999):
         steps = int(3 / (1 - beta))
         measured, error = _second_moment(_run(Identity(), _ar1(beta), steps=steps, betas=(beta, 0.99), mean=0.0,
                                               sigma=1.0, samples=20_000))
-        _, squared = _heavy_ball(beta, steps)
-        factors.append(measured / squared)
-        assert abs(factors[-1] - (1 + beta ** 2) / (1 - beta ** 2)) < 0.1 * factors[-1] + 4 * error / squared
+        k = np.arange(steps)
+        exact = ((2 * k + 1) * beta ** (2 * k)).sum()
+        assert abs(measured - exact) < 4 * error        # the exact finite-n expectation, to 4 standard errors
+        factors.append(exact / _heavy_ball(beta, steps)[1])
     assert factors[0] > 5 and factors[1] > 5 * factors[0] and factors[2] > 5 * factors[1]
     data = transform_rule_data(Identity())
     for innovations in (None, Innovations.SIGN_SYMMETRIC):
