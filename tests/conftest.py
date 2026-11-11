@@ -91,7 +91,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_claims_positivity.py::test_every_returned_term_is_attributed",
     "test_claims_positivity.py::test_every_configuration_with_a_downstream_divisor_derives[route.route[as built]]",
     "test_claims_positivity.py::test_every_configuration_with_a_downstream_divisor_derives[route.route[normalize=False]]",
-    "test_claims_positivity.py::test_forward_attainment_classifies_supported_graphs_during_derivation",
     "test_claims_prenorm_depth.py::test_executed_stream_follows_the_depth_exponent",
     "test_claims_programs.py::test_degenerate_general_programs_numeric",
     "test_claims_programs.py::test_master_theorem_reuse_numeric",
