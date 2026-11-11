@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import itertools
 import math
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
@@ -131,8 +132,9 @@ FIXED_MEMORY_RESPONSE = Stated(
     "fixed-memory stationary response",
     "At each scale the fixed-memory state has its stationary law (unique under fourth moments, P47 3(a)) with "
     "response J and integrated covariance Gamma; assumed: the moving-parameter limit's Poisson-corrector drift B (not "
-    "zero in general, P47 (C); zero when the innovations are parameter-independent and symmetric) is bounded in "
-    "normalised time, the corrector regular and summable, and J, Gamma and B "
+    "zero in general, P47 (C); zero only for a step that is a function of the gradient history alone (not "
+    "`Transform.weight_relative`), under parameter-independent symmetric innovations: a weight-relative step has "
+    "B(w) = 4 w / 3 at beta1 = 1/2) is bounded in normalised time, the corrector regular and summable, and J, Gamma and B "
     "convergent across scales.",
 )
 DECLARED_RESPONSE = Stated(
@@ -929,8 +931,11 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     second_moves = beta2 != Mono()
     if beta1 != Mono() or second_moves:
         assumptions.append(BETA_CLOCK_KEPT)
-    # eps > 0 for every reading below: at eps = 0 the executed 0/0 (a zero state and gradient) is nan where Lean reads 0
-    damped = eps is not None and eps > 0
+    # eps > 0 for every reading below: at eps = 0 the executed 0/0 (a zero state and gradient) is nan where Lean reads 0;
+    # and eps at least sqrt(tiny) / (1 - beta2), the representable second moment: below it a gradient's square
+    # (1 - beta2) g^2 underflows to 0 and the executed step is g / eps past the bound (Lean's reals do not underflow)
+    damped = (eps is not None and betas is not None and eps > 0
+              and eps >= math.sqrt(sys.float_info.min) / (1 - betas[1]))
     equal_betas = beta1 == beta2 and betas is not None and betas[0] == betas[1]
     if data.second_moment_normalised and second_moves and not (equal_betas and damped):
         # equal betas: S_t = 1 (adam_direction_bound (c)); adam_clock_bound (e): one clock keeps

@@ -635,9 +635,10 @@ def test_sign_teacher_entry_moments_are_the_enumerated_ones(size, burn, steps):
 @pytest.mark.parametrize("size", [16, 64])
 def test_sign_teacher_entry_moments_match_simulation_at_the_operating_point(size, seed):
     """The pure sign AR(1) (no optimizer), 20000 independent entries at the test's burn = 20 N, steps = 200 N: the
-    sample mean is within five standard errors of the exact mean of Q, and the sample variance within five standard
-    errors (from the sample's fourth central moment) of the exact one, on seeds the calculation never saw."""
-    entries, burn, steps = 20000, 20 * size, 200 * size
+    sample mean is within five standard errors of the exact mean of Q, and the mean of 20 unbiased group variances
+    within six studentised errors of the exact variance (a statistic calibrated on 12 further seeds per size), on seeds
+    the calculation never saw."""
+    entries, groups, burn, steps = 20000, 20, 20 * size, 200 * size
     eta = 1 / size
     a = 1 - eta
     gen = torch.Generator().manual_seed(seed)
@@ -650,11 +651,11 @@ def test_sign_teacher_entry_moments_match_simulation_at_the_operating_point(size
             q += w.square()
     expected, variance = _sign_teacher_entry_moments(size, burn, steps)
     assert abs(q.mean().item() - expected) < 5 * math.sqrt(variance / entries)
-    # the sample variance's standard error from Q's own fourth central moment (finite; no Gaussian assumption)
-    centred = q - q.mean()
-    sample = centred.square().mean().item()
-    error = math.sqrt((centred.pow(4).mean().item() - sample ** 2) / entries)
-    assert abs(sample - variance) < 5 * error, (sample, variance, error)
+    # batch means of the unbiased variance (E = Var Q exactly): 20 groups of 1000 independent entries, their spread
+    # studentising the mean over groups (t with 19 degrees of freedom, near Normal at 1000 per group)
+    group_variances = q.reshape(groups, -1).var(1, unbiased=True)
+    error = group_variances.std().item() / math.sqrt(groups)
+    assert abs(group_variances.mean().item() - variance) < 6 * error, (group_variances.mean().item(), variance, error)
 
 
 def test_negative_norm_eps_is_refused_so_unfloored_means_eps_free():

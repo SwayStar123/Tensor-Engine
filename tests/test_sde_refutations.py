@@ -154,7 +154,7 @@ def test_the_executed_fixed_adam_carries_a_corrector_drift_under_symmetric_noise
     assert rule.offset_certificate_status.value == "passed" and FIXED_MEMORY_RESPONSE in rule.assumes
     text = " ".join(FIXED_MEMORY_RESPONSE.statement.split())
     assert "Poisson-corrector drift B (not zero in general" in text
-    assert "zero when the innovations are parameter-independent and symmetric) is bounded" in text
+    assert "not `Transform.weight_relative`" in text and "parameter-independent symmetric innovations" in text
     assert "Theta(1) in normalised time" not in text      # B = 0 is a valid limit
 
 
@@ -278,3 +278,32 @@ def test_a_converging_adam_run_can_have_a_divergent_terminal_eighth_moment():
     for steps in range(2, 61):
         assert log_bound(steps) >= constant - 4 * math.log(steps) + (steps - 1) * rate
     assert "uniformly integrable" in OPTIMUM_TRANSFER.statement
+
+
+def test_a_weight_relative_step_has_a_nonzero_corrector_drift_under_symmetric_noise():
+    """`FIXED_MEMORY_RESPONSE`'s zero drift needs a step that is a function of the gradient history alone. Relative
+    (Identity, fixed memory, not normalised) at beta1 = 1/2, no decay, w_0 = 1, Rademacher gradients, lr delta: the
+    executed w_2 = w_1 (1 - delta m_2) has E w_2 = 1 + delta^2 / 2 (every path enumerated), while the same step with
+    no weight dependence has E w_2 = 1. So the zero-drift reading is gated on `weight_relative`."""
+    from tensor_engine.calculus import Identity
+    from tensor_engine.relative import Relative
+    relative = Relative(Identity(memory_class="fixed"), normalised=False)
+    plain = Identity(memory_class="fixed")
+    assert relative.weight_relative and not plain.weight_relative
+    delta = 2.0 ** -6
+
+    def mean_weight(transform):
+        total = 0.0
+        for xi1, xi2 in itertools.product((-1.0, 1.0), repeat=2):
+            w, state = torch.ones(1, 1, dtype=torch.float64), {}
+            for t, xi in enumerate((xi1, xi2), 1):
+                step = transform.execute(torch.full((1, 1), xi, dtype=torch.float64), state, t, (0.5, 0.5), 0.0,
+                                         weight=w)
+                w = w - delta * step
+            total += w.item() / 4
+        return total
+
+    assert mean_weight(relative) == pytest.approx(1 + delta ** 2 / 2, rel=0, abs=1e-15)
+    assert mean_weight(plain) == pytest.approx(1.0, rel=0, abs=1e-15)
+    text = " ".join(FIXED_MEMORY_RESPONSE.statement.split())
+    assert "B(w) = 4 w / 3 at beta1 = 1/2" in text

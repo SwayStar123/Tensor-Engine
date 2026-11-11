@@ -672,10 +672,11 @@ def bounded_data(name: str) -> Stated:
 MOVING_BETA_STEP_BOUND = Stated(
     "moving-beta step bound",
     "Every transform with a running second moment keeps its step O(1) when b2 moves with the duration rules and b1 "
-    "differs from it (as a clock or a base value; equal betas drop it only at base eps > 0), for the gradients "
+    "differs from it (as a clock or a base value; equal betas drop it only at a representable base eps), for the gradients "
     "training produces. Proved over every gradient "
-    "history (`adam_clock_bound`) for Adam's step on one clock from base betas 0 <= b1 < b2 < 1 and base eps > 0 "
-    "(at eps = 0 a zero state and gradient step by 0/0), given to `sde.schedule(betas=, eps=)`; elsewhere the worst "
+    "history (`adam_clock_bound`) for Adam's step on one clock from base betas 0 <= b1 < b2 < 1 and a base eps "
+    "at least sqrt(tiny) / (1 - b2) (the second moment representable: at eps = 0 a zero state and gradient step by 0/0, "
+    "and below that floor (1 - b2) g^2 underflows and the step is g / eps), given to `sde.schedule(betas=, eps=)`; elsewhere the worst "
     "case can be unbounded (b1^2 >= b2, different clocks, b1 fixed, a warmup moving b2 alone).",
     special_cases=("adam_clock_bound",),
 )

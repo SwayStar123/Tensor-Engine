@@ -256,3 +256,22 @@ def test_the_paper_warmups_do_not_restore_uniformity_in_the_duration():
         assert got >= lower
         finals.append(got)
     assert finals[1] > 20 * finals[0]
+
+
+@pytest.mark.parametrize("betas, bound", [((0.9, 0.999), 10.0), ((0.9, 0.9), 1.0)], ids=["moving", "equal"])
+def test_the_discharge_needs_a_representable_second_moment(betas, bound):
+    """eps = 1e-250 > 0, yet a float64 step at a zero state and gradient 1e-200 underflows (1 - b2) g^2 to 0 and steps
+    about g / eps = 1e50 past the bound (kappa^-1/2 = 10, 1 for equal betas): the bound is proved only from eps >=
+    sqrt(tiny) / (1 - b2), where the step is g / eps below sqrt(1 - b2)."""
+    floor = math.sqrt(torch.finfo(torch.float64).tiny) / (1 - betas[1])
+    assert abs(_steps(Elementwise(), [1e-200], betas, eps=1e-250)[0]) > 1e40 > bound
+    assert abs(_steps(Elementwise(), [1e-200], betas, eps=2 * floor)[0]) < bound
+    scale = TrainingScale(Mono.of(tokens=-1))
+
+    def proved(eps):
+        return [s.proved for s in schedule(Elementwise(), scale, betas=betas, eps=eps).assumes
+                if s.name == MOVING_BETA_STEP_BOUND.name]
+
+    below, above = proved(1e-250), proved(2 * floor)
+    assert below == [()]
+    assert above == ([(ADAM_CLOCK_BOUND.name,)] if betas[0] != betas[1] else [])
