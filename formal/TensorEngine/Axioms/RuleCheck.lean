@@ -104,7 +104,9 @@ namespace TensorEngine
 #print axioms Rules.sumGains_sound
 #print axioms Rules.delta_residual_sound
 #print axioms Rules.backward_linear_sound
+#print axioms Rules.backward_norm_ratio_sound
 #print axioms Rules.backward_norm_rms_sound
+#print axioms Rules.backward_norm_layer_sound
 #print axioms Rules.backward_softmax_sound
 #print axioms Rules.backward_mul_sound
 #print axioms Rules.backward_residual_sound
@@ -311,7 +313,9 @@ namespace TensorEngine
 #print axioms Rules.normChange_bounds
 #print axioms Rules.deltaHyp_normRms_of_lip
 #print axioms Rules.bwdHyp_linearInit_of_claim
+#print axioms Rules.EQ_norm_ratio_le
 #print axioms Rules.bwdHyp_normRms_of_claim
+#print axioms Rules.bwdHyp_normLayer_of_claim
 #print axioms Rules.bwdHyp_softmax_of_claim
 #print axioms Rules.bwdHyp_gain_of_claim
 #print axioms Rules.bwdHyp_lerp_of_claim

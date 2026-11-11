@@ -99,12 +99,12 @@ theorem muQ_zero (c : Fin 4) (N : ℝ) : muQ (fun _ => (0 : ℝ)) c N = 0 := by
   | 3 => rfl
 
 theorem nodeHyp_normNoGain {op : OpInfo} {i : Nat} {ctx : Ctx} {xe : Exp} {q : Nat → ChangeQ} {qy : ChangeQ}
-    (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") (hno : normOutput op none = pure one)
+    (hk : op.kind = "norm") (hzg : op.zeroGain = false) (hl : op.normKind ≠ "l2") (hno : normOutput op none = pure one)
     (hxe : ctx.exact = some xe) (hx : Lower A r (q i).1 xe) (hc : NormNoGainClaims (q i) qy) :
     NodeHyp A r ⟨op, [i], none, ctx, none, {}⟩ [q i] qy := by
   obtain ⟨qrel, K, K1, K2, h0, ⟨nyS, nyL, nyP, nyG⟩, hF, hrel1, hrel2, hid⟩ := hc
   refine ⟨FwdHyp.prim (FwdHypPrim.normRmsNoGain hk hl K hF) rfl, ?_, nyS, nyL, nyP, nyG⟩
-  refine DeltaHyp.norm (qg := fun _ => 1) (qmu := fun _ => 0) hk hno hxe hx (upper_one 1)
+  refine DeltaHyp.norm (qg := fun _ => 1) (qmu := fun _ => 0) hk hzg hno hxe hx (upper_one 1)
     (fun N _ => rfl) ⟨fun N _ => zero_le_one, fun N _ => le_refl 0, h0⟩ K1 K2
     (fun c N hN => by simpa using hrel1 c N hN) (fun c N hN => by simpa using hrel2 c N hN)
     (fun c N hN => by rw [muQ_zero, add_zero]; exact hid c N hN)
@@ -281,7 +281,7 @@ theorem ngpt_sphere_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hembed rfl
     | 1, _ =>
       exact nodeHyp_normNoGain (op := (Ngpt.ops[1]'(by decide)).op) (ctx := (Ngpt.ops[1]'(by decide)).ctx)
-        rfl (by decide) (eq_pure_of_run (pureLike_normOutput _ _) (by decide +kernel)) rfl (hL 1 (by decide) rfl) hembed_norm
+        rfl rfl (by decide) (eq_pure_of_run (pureLike_normOutput _ _) (by decide +kernel)) rfl (hL 1 (by decide) rfl) hembed_norm
     | 2, _ =>
       exact nodeHyp_stream (op := (Ngpt.ops[2]'(by decide)).op) (ctx := (Ngpt.ops[2]'(by decide)).ctx)
         (p := none) rfl hstream
@@ -302,10 +302,10 @@ theorem ngpt_sphere_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_v rfl
     | 6, _ =>
       exact nodeHyp_norm (op := (Ngpt.ops[6]'(by decide)).op) (ctx := (Ngpt.ops[6]'(by decide)).ctx)
-        (gr := one) rfl (by decide) rfl (hL 4 (by decide) rfl) hq_norm
+        (gr := one) rfl rfl (by decide) rfl (hL 4 (by decide) rfl) hq_norm
     | 7, _ =>
       exact nodeHyp_norm (op := (Ngpt.ops[7]'(by decide)).op) (ctx := (Ngpt.ops[7]'(by decide)).ctx)
-        (gr := one) rfl (by decide) rfl (hL 5 (by decide) rfl) hk_norm
+        (gr := one) rfl rfl (by decide) rfl (hL 5 (by decide) rfl) hk_norm
     | 8, _ =>
       exact nodeHyp_contract (op := (Ngpt.ops[8]'(by decide)).op) (ctx := (Ngpt.ops[8]'(by decide)).ctx)
         (p := none) rfl rfl rfl rfl rfl (eq_pure_of_run (pureLike_alignedGain _ _) (by decide +kernel)) hscores
@@ -328,7 +328,7 @@ theorem ngpt_sphere_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_o rfl
     | 13, _ =>
       exact nodeHyp_normNoGain (op := (Ngpt.ops[13]'(by decide)).op) (ctx := (Ngpt.ops[13]'(by decide)).ctx)
-        rfl (by decide) (eq_pure_of_run (pureLike_normOutput _ _) (by decide +kernel)) rfl
+        rfl rfl (by decide) (eq_pure_of_run (pureLike_normOutput _ _) (by decide +kernel)) rfl
         (lower_of_linearInitLower hW_o_low hmerge_low (by decide +kernel)) hres_attn_norm
     | 14, _ =>
       exact nodeHyp_residualNormalized (op := (Ngpt.ops[14]'(by decide)).op)
@@ -348,7 +348,7 @@ theorem ngpt_sphere_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_down rfl
     | 18, _ =>
       exact nodeHyp_normNoGain (op := (Ngpt.ops[18]'(by decide)).op) (ctx := (Ngpt.ops[18]'(by decide)).ctx)
-        rfl (by decide) (eq_pure_of_run (pureLike_normOutput _ _) (by decide +kernel)) rfl
+        rfl rfl (by decide) (eq_pure_of_run (pureLike_normOutput _ _) (by decide +kernel)) rfl
         (lower_of_linearInitLower hW_down_low hact_low (by decide +kernel)) hres_mlp_norm
     | 19, _ =>
       exact nodeHyp_residualNormalized (op := (Ngpt.ops[19]'(by decide)).op)

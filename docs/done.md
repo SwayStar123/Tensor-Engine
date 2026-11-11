@@ -3,6 +3,10 @@
   (#151) and write-mean (#154) readings in the sweep (`Rules/SplitForward.lean`, `GOp.split`); the differential sends solve's
   split per op and compares exactly. `splitForward_sound`, and the split hypothesis from `linear_init_coherent` /
   `sum_of_mean_plus_noise` on the executed ops for any scale list, with fair-sign witnesses.
+- **Centred norm backward (2026-11-11).** LayerNorm / BatchNorm / GroupNorm read `layer_norm_backward` (Lean, on
+  `Ops.layernormVjp`) instead of the RMS claim and state `bounded centred share`; norm backward attainment is
+  `conditional` on the stated share (≥ 3 entries); a gain zero at init is a structural zero that never changes (fixed)
+  or refused (learned). No coefficient changes.
 - **Smaller Lean modules (task 116, 2026-11-10).** Solver certificates: one module per solve, per gauge check and per
   search; eight hand-written proof files split along their sections. Statements and `#print axioms` unchanged;
   worst one-edit re-check 55.7 s -> 17.7 s (mean 6.4 s over 164 modules).

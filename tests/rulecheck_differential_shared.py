@@ -114,6 +114,24 @@ def depth_stack_graph() -> Graph:
     return g
 
 
+def layer_norm_graph() -> Graph:
+    """A trained map into a centred norm with a gain (the norm rules' `layer` arms)."""
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W")
+    g.loss(g.linear(g.norm(h, "ln", kind="layer"), g.dim("out"), "head"))
+    return g
+
+
+def zero_gain_norm_graph() -> Graph:
+    """head(h + norm(h) * 0): a trained h into a norm with a fixed zero gain (the `zero_gain` arms)."""
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W")
+    g.loss(g.linear(g.add(h, g.norm(h, "dead", gain=False, constant_gain=0.0), "sum"), g.dim("out"), "head"))
+    return g
+
+
 def random_bias_pool_graph() -> Graph:
     """Pool whose positional bias has a random initial part, complementing the zero-init conformance graph."""
     g = Graph()
@@ -475,6 +493,8 @@ GRAPHS = {
     "frontier_unfold": unfold_graph,
     "frontier_zero": zero_graph,
     "frontier_scan": scan_graph,
+    "frontier_layer_norm": layer_norm_graph,
+    "frontier_zero_gain_norm": zero_gain_norm_graph,
     **SHARED_GRAPHS,
 
     # depth-tied blocks (the `dt` assumption: coherent forward bound, delta and tied gradient) and the sum over expand copies
@@ -642,6 +662,7 @@ def _op_fields(op) -> dict:
          "normalize": "1" if at.get("normalize") else "0",
          "member_values": "1" if at.get("member_values") else "0",
          "selects_all": "1" if at.get("selects_all") else "0",
+         "zero_gain": "1" if at.get("constant_gain", 1.0) == 0 else "0",
          "private_input": "1" if at.get("private_input") else "0",
          "subgaussian_input": "1" if op.kind == "act" and subgaussian_read(op) else "0",
          "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
@@ -3176,6 +3197,8 @@ def _encoding_witness(key, args, owner, values, fields):
                 encoded.append(_o(size))
             elif attr == "transform":
                 encoded.append(str(int(inserts_constant(value))))
+            elif attr == "constant_gain":
+                encoded.append(str(int(value == 0)))
             elif isinstance(value, bool):
                 encoded.append(str(int(value)))
             elif isinstance(value, Mono):
@@ -3199,7 +3222,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
     values = {
         "per": ("coordinate", "example"), "normalized": (False, True), "normalize": (False, True),
         "member_values": (False, True), "private_input": (False, True), "selects_all": (False, True),
-        "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"),
+        "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"), "constant_gain": (1.0, 0.0),
         "batched": (False, True), "transpose": (False, True), "erase": (False, True),
         "transform": (("pad", (1, 1), 0), ("pad", (1, 1), 0.25)),      # no constant / a nonzero constant written
         ("scan", "fn"): ("sum", "prod"),    # a prefix product reads a regime, a sum does not
@@ -3208,7 +3231,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
     # copy_axis is witnessed through its size; its name is read through the deviation and the deviation axis, which
     # the direct queries (`_hyper_residual_queries`) and the sweep carry (`test_copy_axis_name_is_encoded`)
     fields = {"support_over": "routed_output", "over": "over", "transform": "inserts_constant",
-              "copy_axis": "copy_axis_size", "uses": "read_share"}
+              "constant_gain": "zero_gain", "copy_axis": "copy_axis_size", "uses": "read_share"}
     witnesses = {}
     active_reads = [None]
     with _attribute_accesses(active_reads):

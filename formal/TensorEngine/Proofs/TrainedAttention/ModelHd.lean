@@ -122,7 +122,7 @@ theorem attnHd_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hembed rfl
     | 1, _ =>
       exact nodeHyp_norm (op := (AttnHd.ops[1]'(by decide)).op) (ctx := (AttnHd.ops[1]'(by decide)).ctx)
-        (gr := one) rfl (by decide) rfl (hL 1 (by decide) rfl) hln
+        (gr := one) rfl rfl (by decide) rfl (hL 1 (by decide) rfl) hln
     | 2, _ =>
       exact nodeHyp_linearInit (op := (AttnHd.ops[2]'(by decide)).op) (ctx := (AttnHd.ops[2]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
@@ -163,7 +163,7 @@ theorem attnHd_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
         (p := none) rfl hres
     | 11, _ =>
       exact nodeHyp_norm (op := (AttnHd.ops[11]'(by decide)).op) (ctx := (AttnHd.ops[11]'(by decide)).ctx)
-        (gr := one) rfl (by decide) rfl (hL 11 (by decide) rfl) hln_f
+        (gr := one) rfl rfl (by decide) rfl (hL 11 (by decide) rfl) hln_f
     | 12, _ =>
       exact nodeHyp_linearInit (op := (AttnHd.ops[12]'(by decide)).op) (ctx := (AttnHd.ops[12]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
@@ -235,7 +235,7 @@ theorem attn_prefix_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hembed rfl
     | 1, _ =>
       exact nodeHyp_norm (op := (AttnPre.ops[1]'(by decide)).op) (ctx := (AttnPre.ops[1]'(by decide)).ctx)
-        (gr := one) rfl (by decide) rfl (hL 1 (by decide) rfl) hln
+        (gr := one) rfl rfl (by decide) rfl (hL 1 (by decide) rfl) hln
     | 2, _ =>
       exact nodeHyp_linearInit (op := (AttnPre.ops[2]'(by decide)).op) (ctx := (AttnPre.ops[2]'(by decide)).ctx)
         rfl rfl rfl rfl rfl

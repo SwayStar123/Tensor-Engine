@@ -188,7 +188,7 @@ theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
         (p := none) rfl hstream
     | 2, _ =>
       exact nodeHyp_norm (op := (Deep.ops[2]'(by decide)).op) (ctx := (Deep.ops[2]'(by decide)).ctx)
-        (gr := one) rfl (by decide) rfl (hL 2 (by decide) rfl) hln_attn
+        (gr := one) rfl rfl (by decide) rfl (hL 2 (by decide) rfl) hln_attn
     | 3, _ =>
       exact nodeHyp_linearInit (op := (Deep.ops[3]'(by decide)).op) (ctx := (Deep.ops[3]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
@@ -206,10 +206,10 @@ theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_v rfl
     | 6, _ =>
       exact nodeHyp_norm (op := (Deep.ops[6]'(by decide)).op) (ctx := (Deep.ops[6]'(by decide)).ctx)
-        (gr := one) rfl (by decide) rfl (hL 4 (by decide) rfl) hq_norm
+        (gr := one) rfl rfl (by decide) rfl (hL 4 (by decide) rfl) hq_norm
     | 7, _ =>
       exact nodeHyp_norm (op := (Deep.ops[7]'(by decide)).op) (ctx := (Deep.ops[7]'(by decide)).ctx)
-        (gr := one) rfl (by decide) rfl (hL 5 (by decide) rfl) hk_norm
+        (gr := one) rfl rfl (by decide) rfl (hL 5 (by decide) rfl) hk_norm
     | 8, _ =>
       exact nodeHyp_contract (op := (Deep.ops[8]'(by decide)).op) (ctx := (Deep.ops[8]'(by decide)).ctx)
         (p := none) rfl rfl rfl rfl rfl (eq_pure_of_run (pureLike_alignedGain _ _) (by decide +kernel)) hscores
@@ -235,7 +235,7 @@ theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
         rfl rfl (by decide) rfl rfl Deep.hsg13 hres_attn
     | 14, _ =>
       exact nodeHyp_norm (op := (Deep.ops[14]'(by decide)).op) (ctx := (Deep.ops[14]'(by decide)).ctx)
-        (gr := one) rfl (by decide) rfl (hL 14 (by decide) rfl) hln_mlp
+        (gr := one) rfl rfl (by decide) rfl (hL 14 (by decide) rfl) hln_mlp
     | 15, _ =>
       exact nodeHyp_linearInit (op := (Deep.ops[15]'(by decide)).op) (ctx := (Deep.ops[15]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
@@ -254,7 +254,7 @@ theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
         rfl rfl (by decide) rfl rfl Deep.hsg18 hres_mlp
     | 19, _ =>
       exact nodeHyp_norm (op := (Deep.ops[19]'(by decide)).op) (ctx := (Deep.ops[19]'(by decide)).ctx)
-        (gr := one) rfl (by decide) rfl (hL 19 (by decide) rfl) hln_f
+        (gr := one) rfl rfl (by decide) rfl (hL 19 (by decide) rfl) hln_f
     | 20, _ =>
       exact nodeHyp_linearInit (op := (Deep.ops[20]'(by decide)).op) (ctx := (Deep.ops[20]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
