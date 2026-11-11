@@ -67,11 +67,11 @@ def _attention(temperature: bool) -> Graph:
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-P-3a (rank 2): a score scale before the softmax drops `uniform head scores`")
-def test_uniform_head_scores_stated_through_a_score_scale():
+                   reason="GA2-P-3a (rank 2): a score scale before the softmax drops `head-averaged scores`")
+def test_head_averaged_scores_stated_through_a_score_scale():
     """A fixed factor 1 between the contraction and the softmax changes no scale, so the statement survives it."""
-    assert "uniform head scores" in [s.name for s in derive_for(_attention(False), ADAM).stated]
-    assert "uniform head scores" in [s.name for s in derive_for(_attention(True), ADAM).stated]
+    assert "head-averaged scores" in [s.name for s in derive_for(_attention(False), ADAM).stated]
+    assert "head-averaged scores" in [s.name for s in derive_for(_attention(True), ADAM).stated]
 
 
 def _score_bias(temperature: bool) -> Graph:
