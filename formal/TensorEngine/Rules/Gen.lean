@@ -68,6 +68,7 @@ import TensorEngine.Rules.Claims.HyperStreamDeviation
 import TensorEngine.Rules.Claims.KeymaskRestriction
 import TensorEngine.Rules.Claims.L2NormBackward
 import TensorEngine.Rules.Claims.L2NormOutput
+import TensorEngine.Rules.Claims.LayerNormBackward
 import TensorEngine.Rules.Claims.LerpBackward
 import TensorEngine.Rules.Claims.LerpDelta
 import TensorEngine.Rules.Claims.LerpForward
@@ -650,7 +651,7 @@ def sinkSoftmaxWeight : Expr :=
 @[simp] def norm : RuleSet where
   forward := (.seq (.regime (.input 0) normL2Length false) normOutput)
   delta := (.letE "gain" normOutput (.cat (.ite (.absent (.change 0)) .none (.saturate (.sub (.sum (.ref "gain") (.change 0)) (.input 0)) (.ref "gain"))) (.ite (.flag .hasParam) (.var .mu) .none)))
-  backward := .inputs [(.ite (.strIn (.var .normKind) ["l2"]) (.claim Claims.L2_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "size" (.var .overSize) (.cons "x" (.input 0) .nil)))) false) (.claim Claims.RMS_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "x" (.input 0) .nil))) false))]
+  backward := .inputs [(.ite (.strIn (.var .normKind) ["l2"]) (.claim Claims.L2_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "size" (.var .overSize) (.cons "x" (.input 0) .nil)))) false) (.ite (.strIn (.var .normKind) ["layer"]) (.claim Claims.LAYER_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "x" (.input 0) .nil))) false) (.claim Claims.RMS_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "x" (.input 0) .nil))) false)))]
   paramActivation := some (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" normL2Shift (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" normL2Shift (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" normL2Shift (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none))))
 
 /-- `offset` -/

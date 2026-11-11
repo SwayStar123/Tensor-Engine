@@ -143,6 +143,28 @@ def rms_norm_backward_lower_init_scaling : Prop :=
     (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ ξ) ^ 2 / 2
       = (N ^ ((1 : ℝ) * β + (1 : ℝ) * γ + (-1 : ℝ) * ξ)) ^ 2 / 2
 
+/-- The centred analogue of `rms_norm_backward_lower_init` (`Ops.layernormVjp`, z = centre x, R^2 = ms(z) + eps > 0, r = ms(z)/R^2, n > 0): for u with pairwise uncorrelated L^2 coordinates of second moment s^2 and a fixed x: E[ms(dx)] = (1 - (1 + r (2 - r)) / n) s^2 / R^2 exactly (centring removes E(sum u)^2 / n = s^2, the radial part r (2 - r) s^2), hence >= (1 - 2/n) s^2 / R^2. Exponent g + gain - x attained at init with constant 1 - 2/n >= 1/3 (n >= 3). A gradient with mass in span{1, z} (constant over the entries, or along the output) is annihilated: in training the term is attained only under `bounded centred share`.
+    Used by: ATTAINS (norm backward, centred kind, at init: the term g + gain - x of `layer_norm_backward` is attained). -/
+def layer_norm_backward_lower_init_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),
+    0 < n → 0 ≤ eps → 0 < Ops.meanSquare n (Ops.centre n x) + eps →
+    (∀ j, MemLp (u j) 2) →
+    (∀ i j, i ≠ j → ∫ ω, u i ω * u j ω = 0) →
+    (∀ j, ∫ ω, (u j ω) ^ 2 = s ^ 2) →
+    ∫ ω, Ops.meanSquare n (Ops.layernormVjp eps (fun j => u j ω) x)
+        = (1 - (1 + Ops.meanSquare n (Ops.centre n x) / (Ops.meanSquare n (Ops.centre n x) + eps)
+                * (2 - Ops.meanSquare n (Ops.centre n x) / (Ops.meanSquare n (Ops.centre n x) + eps))) / n)
+          * (s ^ 2 / (Ops.meanSquare n (Ops.centre n x) + eps)) ∧
+      (1 - 2 / (n : ℝ)) * (s ^ 2 / (Ops.meanSquare n (Ops.centre n x) + eps))
+        ≤ ∫ ω, Ops.meanSquare n (Ops.layernormVjp eps (fun j => u j ω) x)
+
+/-- Exponent reading of `layer_norm_backward_lower_init_identity` (coefficients generated from the engine). -/
+def layer_norm_backward_lower_init_scaling : Prop :=
+  ∀ (N β γ ξ : ℝ), 0 < N →
+    (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ ξ) ^ 2 / 3
+      = (N ^ ((1 : ℝ) * β + (1 : ℝ) * γ + (-1 : ℝ) * ξ)) ^ 2 / 3
+
 /-- The unit-L2 analogue of `rms_norm_backward_lower_init` (`Ops.l2normVjp`, S = sum_j x_j^2, S + eps > 0, n > 0): for u with pairwise uncorrelated L^2 coordinates of second moment s^2 and a fixed x: E[ms(dx)] = (1 - r (2 - r) / n) s^2 / (S + eps), r = S/(S + eps), exactly, hence >= (1 - 1/n) s^2 / (S + eps). Exponent g + gain - size/2 - x attained at init with constant 1 - 1/n; an upper bound only in training (radial gradients).
     Used by: ATTAINS (norm backward, l2 kind, at init: the term of `l2_norm_backward` is attained). -/
 def l2_norm_backward_lower_init_identity : Prop :=

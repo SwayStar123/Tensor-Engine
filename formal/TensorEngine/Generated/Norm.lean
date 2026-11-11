@@ -77,6 +77,39 @@ def rms_norm_backward_adjoint_identity : Prop :=
       HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.rmsnorm eps (fun j => x j + t * v j) i)
         (∑ j, Ops.rmsnormVjp eps dy x j * v j) 0
 
+/-- The backward map of a centred norm (LayerNorm; BatchNorm / GroupNorm per statistic) as executed (`Ops.layernormVjp` = centre (rmsnormVjp u (centre x)), centre z = z - mean z: the chain rule through `Ops.layernorm` = rmsnorm (centre x); checked against torch autograd of `torch_ops.norm(kind='layer')` by tests/test_lean_differential_norm.py, the adjoint is `layer_norm_backward_adjoint`). With z = centre x, R^2 = ms(z) + eps > 0, r = ms(z)/R^2, T = sum_j u_j z_j, n > 0, eps >= 0, for every u: mean(dx^2) = ms(centre u)/R^2 - T^2 (2 - r)/(n^2 R^4) <= mean(u^2)/R^2; a u constant over the entries gives dx = 0 exactly; and if u's share in span{1, z}, (sum u)^2/n + T^2/|z|^2 <= c |u|^2, then mean(dx^2) >= (1 - c) mean(u^2)/R^2. The rule reads mean(u^2)/R^2: exponent g + gain - x, x the centred RMS (the input's under `LayerNorm uncorrelated coordinates`), conditional on ms(z) >> eps (`norm eps dominance`) and exact in exponent while that share stays below c < 1 (`bounded centred share`). Deterministic.
+    Used by: rules.backward (norm, centred (layer) kind: gradient = gain times the output gradient over the centred RMS).
+    Read by (generated): primitives.norm.Norm.rule_set.backward. -/
+def layer_norm_backward_identity : Prop :=
+  ∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), 0 < n → 0 ≤ eps → 0 < Ops.meanSquare n (Ops.centre n x) + eps →
+    Ops.meanSquare n (Ops.layernormVjp eps u x)
+        = Ops.meanSquare n (Ops.centre n u) / (Ops.meanSquare n (Ops.centre n x) + eps)
+          - (∑ j, u j * Ops.centre n x j) ^ 2
+              * (2 - Ops.meanSquare n (Ops.centre n x) / (Ops.meanSquare n (Ops.centre n x) + eps))
+            / ((n : ℝ) ^ 2 * (Ops.meanSquare n (Ops.centre n x) + eps) ^ 2) ∧
+      Ops.meanSquare n (Ops.layernormVjp eps u x) ≤ Ops.meanSquare n u / (Ops.meanSquare n (Ops.centre n x) + eps) ∧
+      (∀ a : ℝ, Ops.layernormVjp eps (fun _ => a) x = fun _ => 0) ∧
+      (∀ c : ℝ, (∑ j, u j) ^ 2 / n + (∑ j, u j * Ops.centre n x j) ^ 2 / ∑ j, Ops.centre n x j ^ 2
+          ≤ c * ∑ j, u j ^ 2 →
+        (1 - c) * (Ops.meanSquare n u / (Ops.meanSquare n (Ops.centre n x) + eps))
+          ≤ Ops.meanSquare n (Ops.layernormVjp eps u x))
+
+/-- Exponent reading of `layer_norm_backward_identity` (coefficients generated from the engine).
+    Conditional: the normalising second moment dominates the recorded epsilon; otherwise epsilon attenuates the output. Exactly zero inputs are handled structurally (`Primitive.eps_dominated`). -/
+def layer_norm_backward_scaling : Prop :=
+  ∀ (N β γ ξ : ℝ), 0 < N →
+    (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ ξ) ^ 2
+      = (N ^ ((1 : ℝ) * β + (1 : ℝ) * γ + (-1 : ℝ) * ξ)) ^ 2
+
+/-- `Ops.layernormGainVjp eps g dy x` (without a gain `Ops.layernormVjp eps dy x`) is the vector-Jacobian product of `Ops.layernormGain` (`Ops.layernorm`) as executed: for every direction v the derivative at t = 0 of t -> <dy, layernormGain eps g (x + t v)> is <layernormGainVjp eps g dy x, v> (HasDerivAt). Hypotheses: n > 0, ms(centre x) + eps > 0. Deterministic. No exponent reading.
+    Used by: rules.backward (norm, centred kind: `Ops.layernormGainVjp` / `Ops.layernormVjp` are the true backward maps). -/
+def layer_norm_backward_adjoint_identity : Prop :=
+  ∀ (n : ℕ) (eps : ℝ) (g dy x v : Fin n → ℝ), 0 < n → 0 < Ops.meanSquare n (Ops.centre n x) + eps →
+    HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.layernormGain eps g (fun j => x j + t * v j) i)
+        (∑ j, Ops.layernormGainVjp eps g dy x j * v j) 0 ∧
+      HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.layernorm eps (fun j => x j + t * v j) i)
+        (∑ j, Ops.layernormVjp eps dy x j * v j) 0
+
 /-- The unit-L2 norm as executed (`Ops.l2normGain`: x_i / sqrt(S + eps) * g, S = sum_j x_j^2, eps >= 0 inside the square root; torch_ops.norm(kind='l2'), eps = 1e-12) with a uniform gain g, for every input x: sum_i out_i^2 = g^2 S / (S + eps) <= g^2, i.e. mean_i out_i^2 = g^2 (S/(S+eps)) / n. Deterministic. So the output is a vector of L2 norm |g| (up to the factor S/(S+eps) = 1 - O(eps/S)), whose D = n entries have RMS |g| D^-1/2: exponent gain - size/2 (size = the exponent of D = the total size of the normalised dims), conditional on S >> eps (the stated assumption `norm eps dominance`).
     Used by: primitives.norm.L2_SHIFT (norm_kind l2: forward, delta, backward, param_activation).
     Read by (generated): primitives.norm.Norm.rule_set.forward, primitives.norm.Norm.rule_set.delta, primitives.norm.Norm.rule_set.param_activation. -/
