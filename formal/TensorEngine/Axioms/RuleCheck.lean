@@ -215,8 +215,10 @@ namespace TensorEngine
 #print axioms Rules.fold_lower
 #print axioms Rules.evaluate_sound_lower
 #print axioms Rules.Attn.evaluate_eq
-#print axioms Rules.Attn.coherentEnd_evaluate_eq
 #print axioms Rules.attn_plain_adam_bounds
+#print axioms Rules.forward_attend_overlap_sound
+#print axioms Rules.nodeHyp_attendOverlap
+#print axioms Rules.AttendClaims.overlap
 #print axioms Rules.delta_norm_gen_sound
 #print axioms Rules.normOutput_chParam
 #print axioms Rules.deltaHyp_norm_sound

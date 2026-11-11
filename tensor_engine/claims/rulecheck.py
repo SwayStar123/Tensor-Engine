@@ -76,7 +76,8 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "forward op kind with a per-op theorem (linear: init, init-coherent, zero-init with aligned updates; bias, "
         "add, offset, gain, scale, mul, act relu / tanh / silu / gelu / sigmoid, norm rms with or without gain and l2 "
         "with gain, reshape, expand, rope, stream, residual pre-norm and normalized, contract init / self / "
-        "coherent, softmax, attend, lerp, concat, the identity activation fall-through, an l2 norm without "
+        "coherent, softmax, attend (with and without the score-value covariance read), lerp, concat, the identity "
+        "activation fall-through, an l2 norm without "
         "gain, a zero-initialised linear op with any update structure); `backward_graph_sound_of_claims` likewise "
         "for the reverse pass (`BwdHyp`: linear aligned / init-scale / non-aligned, norm rms and l2, softmax, mul, "
         "residual pre-norm and normalized, contract, attend, expand, gain, lerp, bias / act / offset / reshape / "
@@ -324,9 +325,8 @@ RULE_MODEL_EVALUATE_SOUND = Claim(
         "exponents), and feeds them to the norm's delta bridge. Concrete networks (Rules/Examples.lean, whose Lean "
         "evaluation the differential test checks equal to solve's, componentwise where solve's is piecewise): `mlp2_relu_adam_bounds` (the dump's mlp2_relu, "
         "Adam), `attn_plain_adam_bounds` (the dump's attn_plain attention block, Adam: embedding, RMS norm, "
-        "q/k/v, scores, softmax, attention, output projection, residual add, final norm, unembedding; its proof reads "
-        "the coherent end `coherentEnd`, which evaluates to the same values, so the attention's score-value covariance "
-        "branch is not covered) and "
+        "q/k/v, scores, softmax, attention, output projection, residual add, final norm, unembedding; the attention "
+        "through its score-value covariance branch, `forward_attend_overlap_sound`) and "
         "`deep_adam_bounds` (the dump's deep transformer, Adam: one representative layer for L = N^depth layers on "
         "a residual stream, QK-norm, GELU MLP, branch multiplier depth^-1; the stream's change computed at its fixed "
         "point after two sweeps, the stream ops covered by StreamHyp) state the "
@@ -554,7 +554,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "forward_norm_rms_lower", "forward_stream_lower", "forward_residual_lower", "forward_residual_tied_lower",
     "forward_gain_lower",
     "forward_add_lower", "lowHyp_sound", "fold_lower", "evaluate_sound_lower", "Attn.evaluate_eq",
-    "Attn.coherentEnd_evaluate_eq", "attn_plain_adam_bounds",
+    "attn_plain_adam_bounds", "forward_attend_overlap_sound", "nodeHyp_attendOverlap", "AttendClaims.overlap",
     # round 7: any norm's delta, concat totals and flat ranks from below, the deep transformer
     "delta_norm_gen_sound", "normOutput_chParam", "deltaHyp_norm_sound", "forward_norm_lower", "get_maxList_le",
     "val_maxList_of_dom", "concat_lower", "concat_total_lower", "bwdHyp_concatTraining_of_parts", "rank_min_lower",

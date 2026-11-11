@@ -40,7 +40,7 @@ theorem attnHd_trained_core {β KS KZ KU : ℝ} (hr : ∀ a, 0 ≤ r a)
     (contract_claims S β KS R.hβ R.hKS _ _ (prefix_nonneg S).1 (prefix_nonneg S).2.1)
     (softmax_claims S M0 M1 _ n6)
     ((attend_claims S β KZ M0 R.hβ R.hKZ M1 _ _ n6 (prefix_nonneg S).2.2 (Zf V H D T net E) Zf_nonneg
-      R.fZ).coherent hr)
+      R.fZ).overlap n6.1)
     (reshape_claims _ n9) (wo_claims hr S R M0 M1 hM0 hM1) (res_claims hr S R M0 M1) (res_lower S R.hβ R.hKS M0 M1)
     (lnf_claims hr S R M0 M1) (unembed_claims hr S R)
 
@@ -58,7 +58,7 @@ theorem attn_plain_trained_core {β KS KZ KU : ℝ} (hr : ∀ a, 0 ≤ r a)
     (contract_claims S β KS R.hβ R.hKS _ _ (prefix_nonneg S).1 (prefix_nonneg S).2.1)
     (softmax_claims S M0 M1 _ n6)
     ((attend_claims S β KZ M0 R.hβ R.hKZ M1 _ _ n6 (prefix_nonneg S).2.2 (Zf V H D T net E) Zf_nonneg
-      R.fZ).coherent hr)
+      R.fZ).overlap n6.1)
     (reshape_claims _ n9) (wo_claims hr S R M0 M1 hM0 hM1) (res_claims hr S R M0 M1) (res_lower S R.hβ R.hKS M0 M1)
     (lnf_claims hr S R M0 M1) (unembed_claims hr S R)
 

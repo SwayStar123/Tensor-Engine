@@ -4,7 +4,6 @@
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.AttentionScale
 import TensorEngine.Proofs.AttentionScale.Exact
-import TensorEngine.Proofs.AttentionScale.Witness
 
 namespace TensorEngine
 

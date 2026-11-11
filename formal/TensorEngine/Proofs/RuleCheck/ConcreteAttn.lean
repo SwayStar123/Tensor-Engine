@@ -62,6 +62,23 @@ theorem nodeHyp_attend (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {i j k : Nat} {p : 
     DeltaHyp.attend hk hkeys hag hvg hu hG hGu ⟨nG, nG, nw, nv, nch⟩ K
       (fun c N hN => (hid c N hN).trans_eq (by ring)), nzS, nzL, nzP⟩
 
+/-- The overlap branch (`Assumptions.across_overlaps` entry e of an average read coherent): input `k`, the weights'
+    logits, enters the forward bound (`forward_attend_overlap_sound`); the change as `nodeHyp_attend`. -/
+theorem nodeHyp_attendOverlap (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {i j k : Nat} {p : Option ParamScales} {ctx : Ctx}
+    {keys eff e ag : Exp} {gs : List Exp} {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "attend")
+    (hkeys : op.keys = some keys) (hcoh : op.outputName ∈ ctx.assumptions.coherentAverages)
+    (heff : effectiveCount keys ctx.assumptions.valueIndependence = pure eff)
+    (hao : acrossOverlapOf op ctx.assumptions = some e)
+    (hag : alignedGain keys ctx.assumptions.activationAlignment = pure ag)
+    (hvg : valueChangeGains keys ctx.assumptions = pure gs)
+    (hc : AttendOverlapClaims A r (q i) (q j) (q k) qz keys eff e ag) (hng : pretrainedShape p = false := by rfl) :
+    NodeHyp A r ⟨op, [i, j, k], p, ctx, none⟩ [q i, q j, q k] qz := by
+  obtain ⟨n, qm, G, Km, K, hn, hG, ⟨nw, nm, nv, nl, nG, nch⟩, ⟨nzS, nzL, nzP⟩, hcommon, hF, hid⟩ := hc
+  obtain ⟨u, hu, hGu⟩ := upper_valueChangeGain hr hag hvg hG
+  exact ⟨FwdHyp.prim (FwdHypPrim.attendOverlap hk hkeys hcoh heff hao hn ⟨nw, nm, nv, nl⟩ Km hcommon K hF) hng,
+    DeltaHyp.attend hk hkeys hag hvg hu hG hGu ⟨nG, nG, nw, nv, nch⟩ K
+      (fun c N hN => (hid c N hN).trans_eq (by ring)), nzS, nzL, nzP⟩
+
 theorem nodeHyp_reshape {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {q : Nat → ChangeQ}
     {qy : ChangeQ} (hk : op.kind = "reshape") (hc : ReshapeClaims A r (q i) qy) (hng : pretrainedShape p = false := by rfl) :
     NodeHyp A r ⟨op, [i], p, ctx, none⟩ [q i] qy := by
@@ -76,32 +93,19 @@ theorem nodeHyp_add {op : OpInfo} {i j : Nat} {p : Option ParamScales} {ctx : Ct
 
 /-! ### the attention block -/
 
-/-- `ops` without the score-value covariance read (`Assumptions.across_overlaps`, P36): the coherent end, whose attend
-    rule `forward_attend_sound` covers (its `hao`). -/
-def coherentEnd (ops : List GOp) : List GOp :=
-  ops.map fun o => { o with ctx := { o.ctx with assumptions := { o.ctx.assumptions with acrossOverlaps := [] } } }
-
 theorem Attn.evaluate_eq :
     evaluateStreams true Attn.ops (inputVals 1) MAX_STREAM_ITERATIONS [] 0 = some (Attn.vals, [], true, 1) := by
   decide +kernel
 
 theorem Attn.evaluates : EvaluatesTo 1 Attn.ops Attn.vals := evaluatesTo_of_run (S := []) (k := 1) (by decide +kernel)
 
-abbrev Attn.coherentOps : List GOp := coherentEnd Attn.ops
-
-/-- The coherent end evaluates to the same values: componentwise, the overlap read max(seq^-1/2, width^-1/2) is 1. -/
-theorem Attn.coherentEnd_evaluate_eq :
-    evaluateStreams true Attn.coherentOps (inputVals 1) MAX_STREAM_ITERATIONS [] 0
-      = some (Attn.vals, [], true, 1) := by
-  decide +kernel
-
 /-- **The engine's derived scales are upper bounds for the derived pre-norm attention block** (Adam,
     `Rules/Examples.lean`, solve's network by the differential test), at every tensor: the second moment at init
     and the mean-square change per step in each channel are at most a constant times N^(2 e) along any ray of the
     axes (width, seq) for the exponents e the model evaluates (the attention weights seq^-1; the attention output
     and the residual branch O(1) at init, the componentwise bound of the engine's max(seq^-1/2, width^-1/2): q, k
-    and v of one input, read coherent; the logits width^-1/2; every change O(1), the weights' seq^-1). The proof
-    reads the coherent end (`coherentEnd`, same values); the overlap branch's own rule is not covered.
+    and v of one input, read through the score-value covariance (`nodeHyp_attendOverlap`); the logits width^-1/2;
+    every change O(1), the weights' seq^-1).
     Given only the claims on the real quantities at each op, the input's scale, and (for the norms' inputs: the
     embedding's output and the residual sum) the lower claims: the embedding's init identity with its variance from
     below, the sum not cancelling its stream part. -/
@@ -118,7 +122,7 @@ theorem attn_plain_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
       (Attn.width 1) (Attn.width (1/2)) [Attn.width 1])
     (hscores : ContractClaims A r (q 3) (q 4) (q 6) one one one)
     (hprobs : SoftmaxClaims A r (q 6) (q 7) (Attn.seq 1))
-    (hattn : AttendClaims A r (q 7) (q 5) (q 8) (Attn.seq 1) one (Attn.seq 1))
+    (hattn : AttendOverlapClaims A r (q 7) (q 5) (q 6) (q 8) (Attn.seq 1) (Attn.seq 1) (Attn.width (-1/2)) (Attn.seq 1))
     (hmerge : ReshapeClaims A r (q 8) (q 9))
     (hW_o : LinearInitClaims A r (q 9) (q 10) (Attn.width (-1/2)) (Attn.width (-1)) (Attn.width (-1)) one
       (Attn.width 1) (Attn.width (1/2)) [Attn.width 1])
@@ -128,8 +132,8 @@ theorem attn_plain_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     (hunembed : LinearInitClaims A r (q 12) (q 13) (Attn.width (-1)) (Attn.width (-1)) (Attn.width (-1)) one
       (Attn.width 1) (Attn.width 1) [Attn.width 1]) :
     ∀ i (hi : i < Attn.vals.length), ChangeR A r (q i) Attn.vals[i] := by
-  have hlen : Attn.coherentOps.length = 13 := rfl
-  refine (evaluate_sound_lower hr Attn.lowerSet q Attn.coherentOps 1 Attn.vals [] 1 Attn.coherentEnd_evaluate_eq
+  have hlen : Attn.ops.length = 13 := rfl
+  refine (evaluate_sound_lower hr Attn.lowerSet q Attn.ops 1 Attn.vals [] 1 Attn.evaluate_eq
     (fun i hi => by
       have hi0 : i = 0 := by omega
       subst hi0
@@ -140,15 +144,15 @@ theorem attn_plain_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     match j, hj with
     | 0, _ =>
       obtain ⟨s2, kk, n, hs2, hkk, hn, hid⟩ := hembed_low
-      exact ⟨LowHyp.linearInit (op := (Attn.coherentOps[0]'(by decide)).op)
-        (ctx := (Attn.coherentOps[0]'(by decide)).ctx)
+      exact ⟨LowHyp.linearInit (op := (Attn.ops[0]'(by decide)).op)
+        (ctx := (Attn.ops[0]'(by decide)).ctx)
         rfl rfl rfl hs2 hkk hn hid, fun i hi => by
-          rw [show (Attn.coherentOps[0]'(by decide)).inputs = [0] from rfl] at hi; cases hi; rfl⟩
+          rw [show (Attn.ops[0]'(by decide)).inputs = [0] from rfl] at hi; cases hi; rfl⟩
     | 10, _ =>
       obtain ⟨c, hc, hid⟩ := hres_low
-      exact ⟨LowHyp.add (op := (Attn.coherentOps[10]'(by decide)).op) (ctx := (Attn.coherentOps[10]'(by decide)).ctx)
+      exact ⟨LowHyp.add (op := (Attn.ops[10]'(by decide)).op) (ctx := (Attn.ops[10]'(by decide)).ctx)
         (p := none) rfl c hc hid, fun i hi => by
-          rw [show (Attn.coherentOps[10]'(by decide)).inputs = [1, 10] from rfl] at hi; cases hi; rfl⟩
+          rw [show (Attn.ops[10]'(by decide)).inputs = [1, 10] from rfl] at hi; cases hi; rfl⟩
     | 1, _ => simp [Attn.lowerSet] at hP
     | 2, _ => simp [Attn.lowerSet] at hP
     | 3, _ => simp [Attn.lowerSet] at hP
@@ -165,16 +169,16 @@ theorem attn_plain_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     rw [hlen] at hj
     match j, hj with
     | 0, _ =>
-      have e : (Attn.coherentOps[0]'(by decide)).inputs.mapM (Attn.vals[·]?) = some [Attn.vals[0]'(by decide)] := by
+      have e : (Attn.ops[0]'(by decide)).inputs.mapM (Attn.vals[·]?) = some [Attn.vals[0]'(by decide)] := by
         decide +kernel
       rw [e] at hvs; cases hvs
-      exact (by decide +kernel : lowerOK (Attn.coherentOps[0]'(by decide)).op (Attn.coherentOps[0]'(by decide)).p
+      exact (by decide +kernel : lowerOK (Attn.ops[0]'(by decide)).op (Attn.ops[0]'(by decide)).p
         ([Attn.vals[0]'(by decide)].map (·.1)) = true)
     | 10, _ =>
-      have e : (Attn.coherentOps[10]'(by decide)).inputs.mapM (Attn.vals[·]?) =
+      have e : (Attn.ops[10]'(by decide)).inputs.mapM (Attn.vals[·]?) =
           some [Attn.vals[1]'(by decide), Attn.vals[10]'(by decide)] := by decide +kernel
       rw [e] at hvs; cases hvs
-      exact (by decide +kernel : lowerOK (Attn.coherentOps[10]'(by decide)).op (Attn.coherentOps[10]'(by decide)).p
+      exact (by decide +kernel : lowerOK (Attn.ops[10]'(by decide)).op (Attn.ops[10]'(by decide)).p
         ([Attn.vals[1]'(by decide), Attn.vals[10]'(by decide)].map (·.1)) = true)
     | 1, _ => simp [Attn.lowerSet] at hP
     | 2, _ => simp [Attn.lowerSet] at hP
@@ -192,62 +196,62 @@ theorem attn_plain_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     rw [hlen] at hj
     match j, hj with
     | 0, _ =>
-      exact nodeHyp_linearInit (op := (Attn.coherentOps[0]'(by decide)).op)
-        (ctx := (Attn.coherentOps[0]'(by decide)).ctx)
+      exact nodeHyp_linearInit (op := (Attn.ops[0]'(by decide)).op)
+        (ctx := (Attn.ops[0]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
         (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hembed rfl
     | 1, _ =>
-      exact nodeHyp_norm (op := (Attn.coherentOps[1]'(by decide)).op) (ctx := (Attn.coherentOps[1]'(by decide)).ctx)
+      exact nodeHyp_norm (op := (Attn.ops[1]'(by decide)).op) (ctx := (Attn.ops[1]'(by decide)).ctx)
         (gr := one) rfl (by decide) rfl (hL 1 (by decide) rfl) hln
     | 2, _ =>
-      exact nodeHyp_linearInit (op := (Attn.coherentOps[2]'(by decide)).op)
-        (ctx := (Attn.coherentOps[2]'(by decide)).ctx)
+      exact nodeHyp_linearInit (op := (Attn.ops[2]'(by decide)).op)
+        (ctx := (Attn.ops[2]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
         (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_q rfl
     | 3, _ =>
-      exact nodeHyp_linearInit (op := (Attn.coherentOps[3]'(by decide)).op)
-        (ctx := (Attn.coherentOps[3]'(by decide)).ctx)
+      exact nodeHyp_linearInit (op := (Attn.ops[3]'(by decide)).op)
+        (ctx := (Attn.ops[3]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
         (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_k rfl
     | 4, _ =>
-      exact nodeHyp_linearInit (op := (Attn.coherentOps[4]'(by decide)).op)
-        (ctx := (Attn.coherentOps[4]'(by decide)).ctx)
+      exact nodeHyp_linearInit (op := (Attn.ops[4]'(by decide)).op)
+        (ctx := (Attn.ops[4]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
         (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_v rfl
     | 5, _ =>
-      exact nodeHyp_contract (op := (Attn.coherentOps[5]'(by decide)).op) (ctx := (Attn.coherentOps[5]'(by decide)).ctx)
+      exact nodeHyp_contract (op := (Attn.ops[5]'(by decide)).op) (ctx := (Attn.ops[5]'(by decide)).ctx)
         (p := none) rfl rfl rfl rfl rfl (eq_pure_of_run (pureLike_alignedGain _ _) (by decide +kernel)) hscores
     | 6, _ =>
-      exact nodeHyp_softmax (op := (Attn.coherentOps[6]'(by decide)).op) (ctx := (Attn.coherentOps[6]'(by decide)).ctx)
+      exact nodeHyp_softmax (op := (Attn.ops[6]'(by decide)).op) (ctx := (Attn.ops[6]'(by decide)).ctx)
         (p := none) rfl rfl hprobs
     | 7, _ =>
-      exact nodeHyp_attend hr (gs := [Attn.seq 1]) (op := (Attn.coherentOps[7]'(by decide)).op)
-        (ctx := (Attn.coherentOps[7]'(by decide)).ctx)
-        (p := none) rfl rfl (eq_pure_of_run (pureLike_effectiveCount _ _ _) (by decide +kernel))
+      exact nodeHyp_attendOverlap hr (gs := [Attn.seq 1]) (op := (Attn.ops[7]'(by decide)).op)
+        (ctx := (Attn.ops[7]'(by decide)).ctx)
+        (p := none) rfl rfl (by decide) (eq_pure_of_run (pureLike_effectiveCount _ _ _) (by decide +kernel)) rfl
         (eq_pure_of_run (pureLike_alignedGain _ _) (by decide +kernel))
         (eq_pure_of_run (pureLike_valueChangeGains _ _) (by decide +kernel)) hattn
     | 8, _ =>
-      exact nodeHyp_reshape (op := (Attn.coherentOps[8]'(by decide)).op) (ctx := (Attn.coherentOps[8]'(by decide)).ctx)
+      exact nodeHyp_reshape (op := (Attn.ops[8]'(by decide)).op) (ctx := (Attn.ops[8]'(by decide)).ctx)
         (p := none) rfl hmerge
     | 9, _ =>
-      exact nodeHyp_linearInit (op := (Attn.coherentOps[9]'(by decide)).op)
-        (ctx := (Attn.coherentOps[9]'(by decide)).ctx)
+      exact nodeHyp_linearInit (op := (Attn.ops[9]'(by decide)).op)
+        (ctx := (Attn.ops[9]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
         (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_o rfl
     | 10, _ =>
-      exact nodeHyp_add (op := (Attn.coherentOps[10]'(by decide)).op) (ctx := (Attn.coherentOps[10]'(by decide)).ctx)
+      exact nodeHyp_add (op := (Attn.ops[10]'(by decide)).op) (ctx := (Attn.ops[10]'(by decide)).ctx)
         (p := none) rfl hres
     | 11, _ =>
-      exact nodeHyp_norm (op := (Attn.coherentOps[11]'(by decide)).op) (ctx := (Attn.coherentOps[11]'(by decide)).ctx)
+      exact nodeHyp_norm (op := (Attn.ops[11]'(by decide)).op) (ctx := (Attn.ops[11]'(by decide)).ctx)
         (gr := one) rfl (by decide) rfl (hL 11 (by decide) rfl) hln_f
     | 12, _ =>
-      exact nodeHyp_linearInit (op := (Attn.coherentOps[12]'(by decide)).op)
-        (ctx := (Attn.coherentOps[12]'(by decide)).ctx)
+      exact nodeHyp_linearInit (op := (Attn.ops[12]'(by decide)).op)
+        (ctx := (Attn.ops[12]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
         (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hunembed rfl

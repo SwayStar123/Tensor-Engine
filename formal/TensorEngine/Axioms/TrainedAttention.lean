@@ -47,7 +47,7 @@ namespace TensorEngine
 #print axioms Rules.TrainedAttn.unembed_claims
 #print axioms Rules.TrainedAttn.prefix_uppers
 #print axioms Rules.attnHd_adam_bounds
-#print axioms Rules.AttnHd.coherentEnd_evaluate_eq
+#print axioms Rules.AttnHd.evaluate_eq
 #print axioms Rules.attn_prefix_bounds
 #print axioms Rules.TrainedAttn.Witness.cond
 #print axioms Rules.TrainedAttn.Witness.randBase

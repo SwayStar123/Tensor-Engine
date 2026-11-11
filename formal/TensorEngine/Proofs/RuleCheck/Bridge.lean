@@ -197,6 +197,11 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
     obtain ⟨m, hm, hU⟩ := forward_attend_sound hr op hk _ _ hkeys ctx heff hao _ _ _ _ {} ts eff hrun _ _ _ _ _ hw
       (upper_common hs Km hcommon h0.2.2) hs hn h0 K hid
     exact fin m hm hU
+  | attendOverlap hk hkeys hcoh heff hao hn h0 Km hcommon K hid =>
+    cases hes with | cons hw hes => cases hes with | cons hs hes => cases hes with | cons hl _ =>
+    obtain ⟨m, hm, hU⟩ := forward_attend_overlap_sound hr op hk _ _ _ hkeys ctx hcoh heff hao _ _ _ _ _ {} ts eff hrun
+      _ _ _ _ _ _ hw (upper_common hs Km hcommon h0.2.2.1) hs hl hn h0 K hid
+    exact fin m hm hU
   | lerp hk hw h0 K hid =>
     cases hes with | cons ha hes => cases hes with | cons hb _ =>
     obtain ⟨m, hm, hU⟩ := forward_lerp_sound hr op hk _ _ _ _ _ _ ctx {} ts eff hrun _ _ _ _ ha hb hw h0 K hid

@@ -12,7 +12,7 @@ from .core import F, PROBABILITY, Claim, claim_exports
 AREA = "AttentionScale"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AttentionScale.Moment",)
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
-AXIOM_IMPORTS = ("TensorEngine.Proofs.AttentionScale.Exact", "TensorEngine.Proofs.AttentionScale.Witness")
+AXIOM_IMPORTS = ("TensorEngine.Proofs.AttentionScale.Exact",)
 EXTRA_THEOREMS: tuple[str, ...] = tuple(f"AttentionScale.{name}" for name in (
     "linCoef_eq", "linCoef_bounds", "attend_softmax_remainder", "attention_linearized_moment",
     "attention_linearized_comparable", "attention_linearized_witness", "attention_linearized_witness_masked",

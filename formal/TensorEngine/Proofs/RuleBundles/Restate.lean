@@ -32,8 +32,8 @@ open Exp Claims
 variable {A : Finset String} {r : String → ℝ}
 
 /-- **`attn_plain_adam_bounds` with the attention bundle derived** (new hypotheses: the real attention row `R` whose
-    quantities are tensors 7 (weights), 5 (values) and 8 (output)). Gap: attend's overlap branch
-    (`Assumptions.across_overlaps`) has no soundness theorem; the model reads it through `coherentEnd`. -/
+    quantities are tensors 7 (weights), 5 (values) and 8 (output)); its mean-plus-noise bound gives the overlap
+    branch's (`AttendClaims.overlap`). -/
 theorem attn_plain_adam_bounds_derived (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     (hx : ChangeR A r (q 0) (one, none, none, none, none)) (hxl : Lower A r (q 0).1 one)
     (hembed : LinearInitClaims A r (q 0) (q 1) one one one one one one [one])
@@ -59,10 +59,11 @@ theorem attn_plain_adam_bounds_derived (hr : ∀ a, 0 ≤ r a) (q : Nat → Chan
     (hunembed : LinearInitClaims A r (q 12) (q 13) (Attn.width (-1)) (Attn.width (-1)) (Attn.width (-1)) one
       (Attn.width 1) (Attn.width 1) [Attn.width 1]) :
     EvaluatesTo 1 Attn.ops Attn.vals ∧ ∀ i (hi : i < Attn.vals.length), ChangeR A r (q i) Attn.vals[i] := by
-  have hattn : AttendClaims A r (q 7) (q 5) (q 8) (Attn.seq 1) one (Attn.seq 1) := by
-    rw [h7, h5, h8]; exact R.claims.coherent hr
-  exact ⟨Attn.evaluates, attn_plain_adam_bounds hr q hx hxl hembed hembed_low hln hW_q hW_k hW_v hscores hprobs hattn
-    hmerge hW_o hres hres_low hln_f hunembed⟩
+  have hattn : AttendClaims A r (q 7) (q 5) (q 8) (Attn.seq 1) (Attn.seq 1) (Attn.seq 1) := by
+    rw [h7, h5, h8]
+    exact R.claims
+  exact ⟨Attn.evaluates, attn_plain_adam_bounds hr q hx hxl hembed hembed_low hln hW_q hW_k hW_v hscores hprobs
+    (hattn.overlap hscores.nonneg) hmerge hW_o hres hres_low hln_f hunembed⟩
 
 /-- **`deep_adam_bounds` with the attention and both residual bundles derived** (new hypotheses: the real attention
     row, and the two real residual stacks, the attention sublayers' (tensors 2, 13, 14) and the MLP sublayers'

@@ -47,7 +47,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedAttn.prefix_claims", "Rules.TrainedAttn.contract_claims", "Rules.TrainedAttn.softmax_claims",
     "Rules.TrainedAttn.attend_claims", "Rules.TrainedAttn.wo_claims", "Rules.TrainedAttn.res_claims",
     "Rules.TrainedAttn.lnf_claims", "Rules.TrainedAttn.unembed_claims", "Rules.TrainedAttn.prefix_uppers",
-    "Rules.attnHd_adam_bounds", "Rules.AttnHd.coherentEnd_evaluate_eq", "Rules.attn_prefix_bounds", "Rules.TrainedAttn.Witness.cond",
+    "Rules.attnHd_adam_bounds", "Rules.AttnHd.evaluate_eq", "Rules.attn_prefix_bounds", "Rules.TrainedAttn.Witness.cond",
     "Rules.TrainedAttn.Witness.randBase", "Rules.TrainedAttn.Witness.adamNet", "Rules.TrainedAttn.Witness.struct",
     "Rules.TrainedAttn.Witness.scales", "Rules.TrainedAttn.Witness.witness_conclusion",
     "Rules.TrainedAttn.Chi.chi_lower", "Rules.TrainedAttn.Gw.glin", "Rules.TrainedAttn.Gw.q_sq",
@@ -91,9 +91,8 @@ _QUANTITIES = (
     "of the model's evaluation of the graph (`EvaluatesTo 1 AttnHd.ops AttnHd.vals` / `Attn.ops Attn.vals`, the lax run; the strict run "
     "agrees, `AttnHd.evaluate_eq` / `Attn.evaluate_eq`), which the differential test "
     "(`sweep_builtin attn_head_dim_adam` / `attn_plain_adam`) checks equal to the engine's, componentwise where the "
-    "engine's is piecewise (the attention read max(seq^-1/2, sd(scores) P^1/2), P36: the model's 1 bounds it). The "
-    "soundness proof reads the coherent end (`coherentEnd`, no `across_overlaps`; same values, "
-    "`AttnHd.coherentEnd_evaluate_eq` / `Attn.coherentEnd_evaluate_eq`): the overlap branch's own rule is not covered.")
+    "engine's is piecewise (the attention read max(seq^-1/2, sd(scores) P^1/2), P36: the model's 1 bounds it), read by attend's overlap branch "
+    "(`forward_attend_overlap_sound`), whose claim the mean-plus-noise bound gives (`AttendClaims.overlap`).")
 
 _HYPS = (
     "Hypotheses. (1) `Scales`: the sizes V (Theta(1)), D, d_model = H D, T are `SizeTheta` along the ray; the "
@@ -119,8 +118,8 @@ _NOT_COVERED = (
     "learning rate beyond eta_s; the forward claims at a GROWN base point (the readout's forward is an init value, "
     "round-4 finding 7); the value-independence claim with a repeated-token vocabulary of size o(T) (then the "
     "attention output's init scale is Theta(ms v), not ms v / T: `tests/test_claims_trained_attention.py`); the "
-    "engine's attend overlap branch (Assumptions.across_overlaps: max of the values' common part and sd(scores) P^(1/2)), "
-    "which has no soundness theorem (the Lean models read attend through `coherentEnd`).")
+    "overlap branch's own term, sd(scores) P^(1/2), as a bound on the executed attention (here the mean-plus-noise bound "
+    "dominates it; its comparison with the exact output is claims.ATTENTION_SCORE_SCALE_MOMENT's regime).")
 
 TRAINED_ATTENTION_ADAM_ENTRIES = Claim(
     name="trained_attention_adam_entries",
