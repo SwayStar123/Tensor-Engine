@@ -183,6 +183,15 @@ def _carried(op: Op, slot: tuple, links: dict):
     return outs[0] if slot[-1] is not _MIXED and len(outs) == 1 and _local(op, slot) else _MIXED
 
 
+def _with_param(op: Op, axis, links: dict):
+    """Forward through an op whose parameter flips with its input (`Primitive.flips_with_input`): the output axis
+    ``axis`` where the parameter varies along it coordinate by coordinate (a slice's flip carries its entries there),
+    else `_MIXED` (one entry shared by every coordinate of the slice's axis: no slice flip carries it)."""
+    group = links.get(("out", axis), ()) if axis is not _MIXED else ()
+    varies = any(s[0] in ("param", "attr") for s in group) and primitives.of(op).local_param(op)
+    return axis if varies else _MIXED
+
+
 def _moved(op: Op, slot: tuple, i: int, links: dict, read: bool):
     """Backward: input i's axis a reach of ``slot`` (the output gradient's axis, or an operand's the Jacobian reads)
     passes to, or `_MIXED`: along a group the op acts on coordinate by coordinate, or a read through a matrix
@@ -335,6 +344,8 @@ class InitStructure:
                 links = linked_slots(op, primitives.of(op).axis_links(op))
                 parts = [_carried(op, ("in", i, reach[t.name]), links) for i, t in enumerate(op.inputs)
                          if t.name in reach]
+                if op.param is not None and primitives.of(op).flips_with_input(op, self.provenance):
+                    parts = [_with_param(op, a, links) for a in parts]
                 parts += [reach[u] for u in updates.get(op.output.name, ()) if u in reach]
                 if op.param is not None and op.param.name == name:
                     parts.append(_carried(op, ("param", side, k), links))

@@ -413,6 +413,12 @@ class Primitive:
         entries at that coordinate (`attainment.InitStructure.gradient_times_input_odd`). Default: elementwise ops."""
         return self.elementwise
 
+    def flips_with_input(self, op: Op, out) -> bool:
+        """Whether `init_parity` reads the parameter's flip as tied to the input's (a sign-symmetric bias read once:
+        x + b keeps x's parity), so a flip of part of the input carries the parameter only along the axes the parameter
+        varies on (`attainment.InitStructure._forward_reach`; ``out``: `provenance.InitProvenance`). Default: not."""
+        return False
+
     def multiplies_output(self, op: Op) -> bool:
         """Whether the parameter multiplies the output coordinate by coordinate after everything else the op computes
         (a norm's gain), so the rest of its backward reads the output gradient times the parameter

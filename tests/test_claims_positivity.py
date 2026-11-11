@@ -1260,6 +1260,53 @@ def test_a_gain_before_the_norm_keeps_its_parity():
     assert mean - half > 1 / (2 * math.pi), (mean, half)
 
 
+def _broadcast_bias(readout: str) -> Graph:
+    """P39 break-it survivor: x[i, j] = (W_in h)[i, j] + b[j], b a drawn bias read once and constant along hidden i,
+    RMSNorm over i alone (one statistic per j), readout C ("const": traced const; "fresh": a draw)."""
+    g = Graph()
+    d_in, n, k, classes = g.dim("in"), g.dim("hidden", width=1), g.dim("k"), g.dim("classes")
+    if readout == "const":
+        g.init_laws["C"] = "const"
+    x = g.bias(g.linear(g.input("x", d_in), (n, k), "W_in"), "b", dims=(k,), zero_init=False)
+    g.loss(g.linear(g.norm(g.reshape(x, (k, n), "T", order=(0, 1, 3, 2)), "n", gain=False, over=(n,)), classes, "C"))
+    return g
+
+
+@pytest.mark.parametrize("readout, how", [("const", "upper_only"), ("fresh", "lower")])
+def test_a_bias_flips_with_a_slice_only_along_its_axes(readout, how):
+    """Flipping row i of W_in negates (W_in h)[i, :] but cannot carry b[j], shared by every i: no slice flip along the
+    norm's dim negates x there, so a const readout (u constant along i) is upper_only; a fresh C certifies through its
+    own draw. Executed through `GraphModel` (C filled with its RMS where traced const, the law GraphModel does not draw):
+    per statistic share = mean(x)^2 / ms(x) -> L = b^2 / (b^2 + ms(W_in h)) for the const readout, 1/n for the fresh
+    one; 64 draws at width 256 of 32 x 512 statistics, Chebyshev band from the sample variance, on either side of
+    mean(L) / 2."""
+    from tensor_engine import parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = _broadcast_bias(readout)
+    assert _guarded(g) == {how}
+    d = derive_for(g, SGD)
+    width, draws, shares, limits = 256, 64, [], []
+    for seed in range(draws):
+        torch.manual_seed(seed)
+        model = GraphModel(g, d, parameterize(d, SGD), Shape({"in": 8, "hidden": 64, "k": 512, "classes": 4},
+                                                             {"width": width / 64}, {})).double()
+        params = dict(model.named_parameters())
+        if readout == "const":
+            with torch.no_grad():
+                params["params.C__0"].fill_(params["params.C__0"].pow(2).mean().sqrt().item())
+        outs, record = model(torch.zeros(1, 1, dtype=torch.long), record=True, retain_grad=True,
+                             inputs={"x": torch.randn(32, 1, 8, dtype=torch.float64)})
+        sum((o * torch.randn_like(o)).sum() for o in outs).backward()
+        (y,) = record["n"]
+        u, y = y.grad.reshape(-1, width), y.detach().reshape(-1, width)
+        shares.append(((u * y).sum(-1) ** 2 / (u.pow(2).sum(-1) * y.pow(2).sum(-1))).mean().item())
+        b2, a2 = params["params.b__0"].detach().pow(2), record["W_in"][0].detach().pow(2).mean(-2)
+        limits.append((b2 / (b2 + a2)).mean().item())
+    mean, threshold = sum(shares) / draws, sum(limits) / draws / 2
+    half = math.sqrt(sum((s - mean) ** 2 for s in shares) / (draws - 1) / (draws * CHEBYSHEV))
+    assert (mean - half > threshold) if readout == "const" else (mean + half < threshold), (mean, half, threshold)
+
+
 def test_a_rescaled_readout_is_no_flip_source():
     """relu(W_in x) -> RMSNorm -> V traced with a kept "rescaled" base (U(0, 2/n)): no zero-mean draw flips u x."""
     assert _guarded(_norm_feeding("direct", law="rescaled")) == {"upper_only"}
