@@ -6,7 +6,9 @@
   6.4). Break-it found and fixed: mean(LayerNorm) read Θ(1) (now an exact fixed sum in executed axes, stated on
   every path), select keys off the dims, an unrecorded permuted layout keyed as trailing, select bounds rounded
   as floats (now stored exact), an empty norm reduction (refused), nonnegative indices and tables keyed against
-  the layout rather than the executed rank (no region). `lean_cache` builds with
+  the layout rather than the executed rank (no region). Every recorded axis now resolves through one module
+  (`executed_axes`, `AXIS_ATTRS`): certification names axes from the end or on the recorded layout, execution at
+  another rank is refused; a coverage guard executes every registered axis attribute position-less. `lean_cache` builds with
   `LAKE_RESTORE_ARTIFACTS`, so `lake env lean` tools see modules Lake reused from its cache.
 - **Smaller Lean modules (task 116, 2026-11-10).** Solver certificates: one module per solve, per gauge check and per
   search; eight hand-written proof files split along their sections. Statements and `#print axioms` unchanged;
