@@ -13,7 +13,7 @@ from ..lipschitz import OpBound
 from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick,
                         claim, present)
 from .base import (POSITION_WISE, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient, param_axes,
-                   param_parity, same_axes, suffix_axes)
+                   same_axes, suffix_axes)
 from .dependence import param_copies, pointwise
 
 
@@ -118,8 +118,7 @@ class Lerp(Primitive):
         return d[0] or (dp and not (z1[0] and z1[1])) or (not pz0 and d[1])   # da + dw (b1 - a1) + w0 (db - da)
 
     def init_parity(self, op, xs, sweep):
-        # (1 - w) a + w b: a generic function of w
-        return provenance.par_mul(provenance.par_merge(xs[0], xs[1]), provenance.par_generic(param_parity(op, sweep)))
+        return provenance.par_merge(xs[0], xs[1])
 
     def constants(self, op, step):
         a, b = step.constants

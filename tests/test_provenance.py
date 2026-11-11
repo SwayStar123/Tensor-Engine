@@ -26,7 +26,7 @@ from tensor_engine.provenance import (OWN, Parity, change_coherence, coherence_d
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp, tied_roundtrip, transformer
 from tests.cached import copied
-from tests.test_transpose_bounds import CHEBYSHEV
+from tests.test_transpose_bounds import CHEBYSHEV, TAIL
 from .tp_models import attention_graph, lora_stack, mlp_autoencoder_tied, mlp_zero_readout, tied_through_projection
 
 n = Mono.of
@@ -1241,6 +1241,14 @@ def test_zero_mean_reads_only_the_independent_sums_that_are_the_output(build, ex
     assert zero_mean(name, prov) is expected
 
 
+def _sum_moments(n: int, m1: float, m2: float, m3: float, m4: float) -> tuple[float, float]:
+    """E[T^2], E[T^4] of T = z_1 + ... + z_n, z i.i.d. with raw moments m1..m4."""
+    second = n * m2 + n * (n - 1) * m1 ** 2
+    fourth = (n * m4 + 4 * n * (n - 1) * m1 * m3 + 3 * n * (n - 1) * m2 ** 2
+              + 6 * n * (n - 1) * (n - 2) * m1 ** 2 * m2 + n * (n - 1) * (n - 2) * (n - 3) * m1 ** 4)
+    return second, fourth
+
+
 def _gain_sum(case: str) -> Graph:
     """s = sum_i relu(W x)_i a, a traced "normal" gain: one scalar ("scalar"), one per column k of a (n, k) input summed
     over n ("partial"), or one per summed coordinate ("coordinate")."""
@@ -1254,23 +1262,23 @@ def _gain_sum(case: str) -> Graph:
 
 
 @pytest.mark.parametrize("case", ["scalar", "partial", "coordinate"])
-def test_a_drawn_gain_is_a_shared_factor_where_it_is_broadcast(case):
-    """A drawn gain (`param_parity`, `param_lineage`) shared by the summed coordinates is a common factor, a (LLN sum)
-    with E[S^2] = n m2 + n (n - 1) m1^2; one per coordinate makes the sum odd per entry, E[S^2] = n m2 (m_k the moments
-    of relu(g), g ~ N(0, 1)). The engine's exponent of the unit-gain sum (s's scale over a's) must be half the degree
-    of E[S^2] in n; executed (shipped act and gain, unit draws), the mean of S^2 at n = 64 / 256 / 1024 lies in the
-    Chebyshev band of its exact law (variance from E[S^4], exact)."""
+def test_a_drawn_gain_adds_no_parity_so_its_sum_reads_coherent(case):
+    """A drawn gain adds no sign parity (a broadcast one would also need its sharing tracked, review r5): the sum reads
+    coherent whatever its dims. Shared by the summed coordinates that is exact, E[S^2] = m1^2 n^2 + (m2 - m1^2) n;
+    one per coordinate it is an upper bound, E[S^2] = m2 n (m_k the moments of relu(g), g ~ N(0, 1)). The engine's
+    exponent of the unit-gain sum (s's scale over a's) is 1, at least half the degree of E[S^2] in n; executed (shipped
+    act and gain, unit draws), the mean of S^2 at n = 64 / 256 / 1024 lies in the Chebyshev band of its exact law
+    (variance from E[S^4], exact)."""
     d = derive_for(_gain_sum(case), SGD)
     exponent = d.forward["s"].get("width") - d.params["a"].sigma.get("width")
     m1, m2, m3, m4 = (2 * math.pi) ** -0.5, 0.5, 2 * (2 * math.pi) ** -0.5, 1.5
     shared = case != "coordinate"
-    assert 2 * exponent == (2 if shared else 1)            # the degree of E[S^2] = m1^2 n^2 + (m2 - m1^2) n, or m2 n
+    assert exponent == 1 and 2 * exponent >= (2 if shared else 1)     # the degree of E[S^2]
     draws, columns, generator = 4096, 4 if case == "partial" else 1, torch.Generator().manual_seed(11)
     for n in (64, 256, 1024):
         if shared:
-            second = n * m2 + n * (n - 1) * m1 ** 2
-            fourth = 3 * (n * m4 + 4 * n * (n - 1) * m1 * m3 + 3 * n * (n - 1) * m2 ** 2
-                          + 6 * n * (n - 1) * (n - 2) * m1 ** 2 * m2 + n * (n - 1) * (n - 2) * (n - 3) * m1 ** 4)
+            second, fourth = _sum_moments(n, m1, m2, m3, m4)
+            fourth *= 3                                     # E[a^4] = 3
         else:
             second, fourth = n * m2, 3 * n * m4 + 3 * n * (n - 1) * m2 ** 2
         h = torch_ops.act(torch.randn(draws, n, columns, generator=generator, dtype=torch.float64), "relu")
@@ -1278,6 +1286,58 @@ def test_a_drawn_gain_is_a_shared_factor_where_it_is_broadcast(case):
         squares = torch_ops.gain(h, a).sum(1).pow(2).flatten()
         half = math.sqrt((fourth - second ** 2) / (squares.numel() * CHEBYSHEV))
         assert abs(squares.mean().item() - second) <= half, (n, squares.mean().item(), second, half)
+
+
+def _scalar_gain_survivor(case: str) -> Graph:
+    """Review r5's survivors, a scalar drawn gain a: "normgroup" s = mean_n RMSNorm_k(relu(W x) a) over a fixed k = 4;
+    "twouse" s = mean_n (W (a x)) (W x) with x of size 1; "lingain" s = mean_n (W (a x)) relu(W x), x dense of size
+    4."""
+    g = Graph()
+    g.init_laws["a"] = "normal"
+    n, k = g.dim("n", width=1), g.dim("k", base_size=4)
+    if case == "normgroup":
+        h = g.act(g.linear(g.input("x", g.dim("one", base_size=1)), (n, k), "W"), "relu", name="h")
+        g.loss(g.feature_reduce(g.norm(g.gain(h, "a", ()), "nz", gain=False, over=(k,)), (n,), (k,), "s", "mean",
+                                (2,), False))
+        return g
+    x = g.input("x", g.dim("f", base_size=1 if case == "twouse" else 4), encoding="dense")
+    y, other = g.linear(g.gain(x, "a", ()), n, "W"), g.linear(x, n, "W2", shared="W")
+    other = other if case == "twouse" else g.act(other, "relu", name="h")
+    g.loss(g.feature_reduce(g.mul(y, other, "z"), (n,), (), "s", "mean", (2,), False))
+    return g
+
+
+@pytest.mark.parametrize("case", ["normgroup", "twouse", "lingain"])
+def test_a_scalar_drawn_gain_leaves_a_coherent_mean_coherent(case):
+    """The rule reads each mean coherent (an LLN limit), not a CLT fluctuation odd under a. Executed (shipped ops, unit
+    draws, x = 1 (the data fixed), so W x ~ N(0, I_n)): twouse s = a mean_i z_i, z = y^2; lingain z = y relu(y) =
+    relu(y)^2; E[s^2] = E[T^2] / n^2, E[s^4] = 3 E[T^4] / n^4 (`_sum_moments`; y^2's moments 1, 3, 15, 105, relu(y)^2's
+    half of them): the Chebyshev band holds at n = 64 / 256 / 1024 around a Theta(1) mean. normgroup: |mean_k s_k| =
+    mean_i q_i, q_i = mean_k r_ik / rms_k(r_i) in [0, 1] and >= 1/2 unless the row is 0 (prob 1/16), so per draw
+    mean_k s_k^2 >= (15/32 - (TAIL / (2 n))^1/2)^2 but with probability e^-TAIL (Hoeffding)."""
+    (record,) = [c for c in init_provenance(_scalar_gain_survivor(case)).contractions if c.op == "s"]
+    assert record.coherent, record
+    generator, draws, chunk = torch.Generator().manual_seed(13), 16384, 1024
+    for n in (64, 256, 1024):
+        if case == "normgroup":
+            a = torch.randn(chunk, 1, 1, generator=generator, dtype=torch.float64)
+            h = torch_ops.act(torch.randn(chunk, n, 4, generator=generator, dtype=torch.float64), "relu")
+            s = torch_ops.norm(torch_ops.gain(h, a), (-1,)).mean(1)
+            assert s.pow(2).mean(-1).min().item() >= (15 / 32 - math.sqrt(TAIL / (2 * n))) ** 2, n
+            continue
+        f, total = (1, 0.0) if case == "twouse" else (4, 0.0)
+        for _ in range(draws // chunk):
+            a = torch.randn(chunk, 1, 1, generator=generator, dtype=torch.float64)
+            w = torch.randn(chunk, n, f, generator=generator, dtype=torch.float64)
+            x = torch.ones(f, dtype=torch.float64)
+            y = (w @ torch_ops.gain(x, a.reshape(chunk, 1, 1)).transpose(-1, -2)).squeeze(-1) * f ** -0.5
+            other = w @ x * f ** -0.5                       # one W per draw: a batched product, not `linear`
+            other = other if f == 1 else torch_ops.act(other, "relu")
+            total += (y * other).mean(-1).pow(2).sum().item()
+        moments = (1, 3, 15, 105) if f == 1 else (0.5, 1.5, 7.5, 52.5)
+        second, fourth = (m / n ** p for m, p in zip(_sum_moments(n, *moments), (2, 4)))
+        half = math.sqrt((3 * fourth - second ** 2) / (draws * CHEBYSHEV))
+        assert abs(total / draws - second) <= half < second, (n, total / draws, second, half)
 
 
 @pytest.mark.parametrize("broadcast", [True, False])

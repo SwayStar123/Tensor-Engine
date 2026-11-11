@@ -37,7 +37,7 @@ from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
 from .base import (Accumulation, Dependence, PositionMap, Primitive, Sums, backward_coherence, rescaled,
-                   param_parity, weight_gradient, weight_std)
+                   weight_gradient, weight_std)
 
 SPREAD_POOLING = Stated(
     "spread pooling",
@@ -210,7 +210,7 @@ class Pool(Primitive):
         return d[0] or ((d[1] or dp) and not z1[0])         # dw v1 + w0 dv
 
     def init_parity(self, op, xs, sweep):
-        return provenance.par_mul(xs[0], provenance.par_generic(xs[1], param_parity(op, sweep)))
+        return provenance.par_mul(xs[0], provenance.par_generic(xs[1]))
 
     def lipschitz(self, op, xs, weight, ctx):
         # per output channel: |sum_j p_j dv_j| <= max_j |dv_j| (p fixed), and a logit change moves it by

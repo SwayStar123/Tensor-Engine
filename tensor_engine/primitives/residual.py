@@ -19,7 +19,7 @@ from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, 
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from .base import (IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare, OwnGains, Primitive,
                    Sums, backward_sum, constant_start, derived_factor, equal, identical_share, mix, passes, rescaled,
-                   stream_depth_sums, undeclared, weight_gradient, param_axes, param_parity, same_axes, suffix_axes)
+                   stream_depth_sums, undeclared, weight_gradient, param_axes, same_axes, suffix_axes)
 
 
 def _floored_end(branch):
@@ -328,10 +328,7 @@ class Residual(Primitive):
 
     def init_parity(self, op, xs, sweep):
         y = provenance.par_merge(xs[0], xs[1])
-        if not _normalized(op):
-            return y
-        # Norm(x + a (b - x)): a generic function of the step a
-        return provenance.par_mul(provenance.par_merge(y, xs[0]), provenance.par_generic(param_parity(op, sweep)))
+        return provenance.par_merge(y, xs[0]) if _normalized(op) else y
 
     def constants(self, op, step):
         x, branch = step.constants

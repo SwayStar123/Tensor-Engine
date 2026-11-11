@@ -1,15 +1,14 @@
 """gain: x * w with a learned parameter w broadcast over x (e.g. a per-head temperature)."""
 from __future__ import annotations
 
-from .. import lineage, provenance, rulelang
+from .. import rulelang
 from ..assumptions import PRODUCT_CHANGE_MOMENTS
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from .base import (KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive, Sums, Tail,
                    bounded, constant_start, derived_scale_tail, init_value, mapped_parameter, param_along, passes,
-                   param_lineage, param_parity, refuse_unknown_gain, rescaled, same_axes, sign_symmetric_draw,
-                   weight_gradient)
+                   refuse_unknown_gain, rescaled, same_axes, sign_symmetric_draw, weight_gradient)
 from .dependence import param_copies, pointwise
 
 
@@ -121,10 +120,7 @@ class Gain(Primitive):
         return (dp and not z1[0]) or (not pz0 and d[0])        # dw x1 + w0 dx
 
     def init_parity(self, op, xs, sweep):
-        return provenance.par_mul(xs[0], param_parity(op, sweep))       # w multiplies, independent of x
-
-    def lineage(self, op, ins, sweep):
-        return lineage.merged([super().lineage(op, ins, sweep), param_lineage(op, sweep)])
+        return xs[0]                        # w multiplies, independent of x: x's oddness holds
 
     def constants(self, op, step):
         return step.constants[0].where(step.constants[0] == 0, float("nan"))

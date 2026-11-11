@@ -2,8 +2,7 @@
 
 Symbolic, no numbers. Every random init object is a *source*: a matrix whose two sides grow is a
 Gaussian matrix W (products W x and W^T y), a matrix with a fixed side is a set of i.i.d. initial
-vectors (its columns or rows); a gain or other vector parameter is one where it is a sign-symmetric draw
-(`primitives.base.param_parity`; a bias read once flips with its input instead). Flipping a
+vectors (its columns or rows); gains, biases and residual steps are deterministic at init. Flipping a
 source's sign is a symmetry of the init distribution, so every tensor has a *parity* per source
 (odd -1, mixed 0, even when absent): an inner product (moment) of two tensors whose product is odd
 under some source is exactly zero in the infinite-width limit.

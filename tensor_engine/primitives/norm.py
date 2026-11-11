@@ -18,8 +18,7 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
 from ..rulelang import semantics
 from .base import (PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap, Primitive, Sums,
                    backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
-                   rescaled, unknown_value, weight_gradient, param_axes, param_lineage, param_parity, same_axes,
-                   suffix_axes)
+                   rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
 
 
 def _per_statistic(op, t, reduce):
@@ -229,11 +228,9 @@ class Norm(Primitive):
         # a statistic over a fixed-size group of feature coordinates couples them at O(1 / size) (over a growing one it
         # is a law-of-large-numbers constant in the width limit); subtracting its mean correlates them
         if _feature_group(op) == "fixed":
-            read = lineage.coupled(ins[0], "centred" if op.attrs.get("norm_kind", "rms") == "layer" else "scaled")
-        else:
-            read = super().lineage(op, ins, sweep)
-            read = lineage.unnormed(read) if _feature_group(op) == "growing" else read   # dividing out its input's norm
-        return lineage.merged([read, param_lineage(op, sweep)])                          # times a drawn gain
+            return lineage.coupled(ins[0], "centred" if op.attrs.get("norm_kind", "rms") == "layer" else "scaled")
+        read = super().lineage(op, ins, sweep)
+        return lineage.unnormed(read) if _feature_group(op) == "growing" else read   # dividing out its input's norm
 
     def law(self, op, ins, sweep):
         # its mean square over a feature group is fixed at every position; over a growing one a Gaussian stays one (its
@@ -294,7 +291,7 @@ class Norm(Primitive):
         return moment + over.size, None if None in sizes else eps * over.groups / math.prod(sizes)
 
     def init_parity(self, op, xs, sweep):
-        return provenance.par_mul(xs[0], param_parity(op, sweep))   # x / rms(x) is odd; a gain multiplies
+        return xs[0]                        # x / rms(x) is odd; a gain multiplies, independent of x
 
     def constants(self, op, step):
         import torch
