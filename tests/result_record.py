@@ -17,15 +17,16 @@ installed system that no frame of this process wrote. A frame's flags reach ever
 """
 import _posixsubprocess
 import atexit
-import builtins
 import collections
 import contextlib
 import decimal
+import dis
 import enum
 import fractions
 import functools
 import hashlib
 import importlib
+import importlib.util
 import hmac
 import itertools
 import os
@@ -391,7 +392,6 @@ class Recorder:
         self._track_environment()
         _posixsubprocess.fork_exec = self._spawning(_posixsubprocess.fork_exec)     # multiprocessing's spawn
         importlib.import_module = self._importing(importlib.import_module)
-        builtins.__import__ = self._imported(builtins.__import__)
         for name in ("getmtime", "getatime", "getctime"):
             setattr(os.path, name, self._clock(getattr(os.path, name)))
 
@@ -537,6 +537,7 @@ class Recorder:
             if rel is None or rel in OWN:
                 return DISABLE
             self.reaching.add(rel)
+            self.reaching |= _imported_by(code, rel)
             namespace = sys._getframe(1).f_globals
             if code.co_name == "<module>" and _initializing(namespace) and rel not in self.imports:
                 record = Record()
@@ -675,21 +676,6 @@ class Recorder:
                 self.flag("runs a subprocess")
             return spawn(*args, **kwargs)
         return spawned
-
-    def _imported(self, load):
-        """``__import__`` (every import statement): the repository modules it hands over are reached (a module's
-        state is then reachable by the code that imported it, also inside a function)."""
-        @functools.wraps(load)
-        def imported(name, globals=None, locals=None, fromlist=(), level=0):
-            module = load(name, globals, locals, fromlist, level)
-            if self.stack and not self.busy:
-                full = getattr(module, "__name__", "")
-                for found in (module, sys.modules.get(name) if not level else None,
-                              *(sys.modules.get(f"{full}.{part}") for part in fromlist or ())):
-                    if (rel := relative(getattr(found, "__file__", None) or "")) is not None:
-                        self.reaching.add(rel)
-            return module
-        return imported
 
     def _importing(self, import_module):
         """``import_module``: a repository module imported by name is reached (its import and import-time part)."""
@@ -932,6 +918,33 @@ class _Timed:
     def _read_time(self):
         if self.recorder.stack and not self.recorder.busy and _called_from_repo(sys._getframe(2)):
             self.recorder.flag("reads a file time")
+
+
+def _imported_by(code, rel: str) -> set[str]:
+    """The repository modules ``code`` (of module file ``rel``) can reach by name: its import statements' (a local
+    import too) and any module a string constant of it names (``__import__``, ``import_module``, ``sys.modules``)."""
+    return {file for module in _import_names(code, rel)
+            if (file := relative(getattr(sys.modules.get(module), "__file__", None) or "")) is not None}
+
+
+@functools.cache
+def _import_names(code, rel: str) -> tuple[str, ...]:
+    """The module names ``code``'s import statements (``from a import b``: ``a`` and ``a.b``) and constants name."""
+    dotted = rel.removesuffix(".py").replace("/", ".")
+    package = dotted.removesuffix(".__init__") if dotted.endswith(".__init__") else dotted.rpartition(".")[0]
+    found, constants = [constant for constant in code.co_consts if isinstance(constant, str)], []
+    for instruction in dis.get_instructions(code):
+        if instruction.opname == "LOAD_CONST":
+            constants = [*constants[-1:], instruction.argval]
+        elif instruction.opname == "IMPORT_NAME" and len(constants) == 2:
+            level, names = constants
+            try:
+                name = importlib.util.resolve_name("." * level + instruction.argval, package) if level else \
+                    instruction.argval
+            except (ImportError, ValueError):
+                continue
+            found += [name, *(f"{name}.{part}" for part in names or ())]
+    return tuple(found)
 
 
 def _directory(path) -> str | None:
