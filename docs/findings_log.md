@@ -12,8 +12,10 @@ b²/(b² + ms(W h))); and a contraction over a growing dim keeps no parity, thou
 untouched dim (x = (|a|²/n) w read by n⁻² w: u ∥ x, the l2 VJP keeps (ε/(S + ε))² = Θ(n⁻²) of the certified bound).
 Init parities are a limit bookkeeping, not an exact symmetry, so every norm backward term now reads upper_only at init
 (stated `bounded radial share`) and the certificate, its hooks and `zero-mean init draws` are gone. Kept: a drawn
-gain's (and lerp / pool / sink / depth-read parameter's) forward parity (`param_parity`), which corrects provenance's
-coherence (sum_i relu(h_i) g_i is CLT). Open: the coefficient certificates and first-step constant still read the
+gain's (and lerp / pool / sink / depth-read parameter's) forward parity (`param_parity`), with its entries in the
+lineage (`param_lineage`): a gain drawn per summed coordinate makes sum_i relu(h_i) g_i a CLT sum, one broadcast along
+the sum is a shared factor (a times an LLN sum, review r4); a drawn bias broadcast along a sum adds n b (it was read
+CLT before P39 too). Open: the coefficient certificates and first-step constant still read the
 uncorrelated kept fraction 1 − r(2 − r)/n.
 
 ## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T

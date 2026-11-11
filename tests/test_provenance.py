@@ -4,10 +4,11 @@ from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 
 import pytest
+import torch
 
 from experiments.tp_engine_check import base_lr
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive, derive_for,
-                           limit_reference, rules)
+                           limit_reference, rules, torch_ops)
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, BroadcastMean, GradientScale, Propagation, name_fields
 from tensor_engine.exponents import ONE
 from tensor_engine import onset as onset_module
@@ -25,6 +26,7 @@ from tensor_engine.provenance import (OWN, Parity, change_coherence, coherence_d
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp, tied_roundtrip, transformer
 from tests.cached import copied
+from tests.test_transpose_bounds import CHEBYSHEV
 from .tp_models import attention_graph, lora_stack, mlp_autoencoder_tied, mlp_zero_readout, tied_through_projection
 
 n = Mono.of
@@ -1239,14 +1241,63 @@ def test_zero_mean_reads_only_the_independent_sums_that_are_the_output(build, ex
     assert zero_mean(name, prov) is expected
 
 
-@pytest.mark.parametrize("law, coherent", [("normal", False), ("const", True)])
-def test_a_drawn_gain_makes_its_output_odd(law, coherent):
-    """sum_i relu(h_i) g_i: a traced "normal" gain is a sign-symmetric draw (`param_parity`), so the sum is odd in g
-    and a CLT fluctuation; a const gain leaves relu's mean, an LLN sum."""
+def _gain_sum(case: str) -> Graph:
+    """s = sum_i relu(W x)_i a, a traced "normal" gain: one scalar ("scalar"), one per column k of a (n, k) input summed
+    over n ("partial"), or one per summed coordinate ("coordinate")."""
     g = Graph()
-    d_in, hidden = g.dim("in"), g.dim("hidden", width=1)
-    g.init_laws["g"] = law
-    y = g.gain(g.act(g.linear(g.input("x", d_in), hidden, "W"), "relu", name="r"), "g", (hidden,))
-    g.loss(g.feature_reduce(y, (hidden,), (), "s", "sum", (2,), False))
-    (record,) = init_provenance(g).contractions
-    assert record.op == "s" and record.coherent is coherent
+    one, n, k = g.dim("one", base_size=1), g.dim("n", width=1), g.dim("k")
+    g.init_laws["a"] = "normal"
+    h = g.act(g.linear(g.input("x", one), (n, k) if case == "partial" else n, "W"), "relu", name="h")
+    y = g.gain(h, "a", {"scalar": (), "partial": (k,), "coordinate": (n,)}[case])
+    g.loss(g.feature_reduce(y, (n,), (k,) if case == "partial" else (), "s", "sum", (2,), False))
+    return g
+
+
+@pytest.mark.parametrize("case", ["scalar", "partial", "coordinate"])
+def test_a_drawn_gain_is_a_shared_factor_where_it_is_broadcast(case):
+    """A drawn gain (`param_parity`, `param_lineage`) shared by the summed coordinates is a common factor, a (LLN sum)
+    with E[S^2] = n m2 + n (n - 1) m1^2; one per coordinate makes the sum odd per entry, E[S^2] = n m2 (m_k the moments
+    of relu(g), g ~ N(0, 1)). The engine's exponent of the unit-gain sum (s's scale over a's) must be half the degree
+    of E[S^2] in n; executed (shipped act and gain, unit draws), the mean of S^2 at n = 64 / 256 / 1024 lies in the
+    Chebyshev band of its exact law (variance from E[S^4], exact)."""
+    d = derive_for(_gain_sum(case), SGD)
+    exponent = d.forward["s"].get("width") - d.params["a"].sigma.get("width")
+    m1, m2, m3, m4 = (2 * math.pi) ** -0.5, 0.5, 2 * (2 * math.pi) ** -0.5, 1.5
+    shared = case != "coordinate"
+    assert 2 * exponent == (2 if shared else 1)            # the degree of E[S^2] = m1^2 n^2 + (m2 - m1^2) n, or m2 n
+    draws, columns, generator = 4096, 4 if case == "partial" else 1, torch.Generator().manual_seed(11)
+    for n in (64, 256, 1024):
+        if shared:
+            second = n * m2 + n * (n - 1) * m1 ** 2
+            fourth = 3 * (n * m4 + 4 * n * (n - 1) * m1 * m3 + 3 * n * (n - 1) * m2 ** 2
+                          + 6 * n * (n - 1) * (n - 2) * m1 ** 2 * m2 + n * (n - 1) * (n - 2) * (n - 3) * m1 ** 4)
+        else:
+            second, fourth = n * m2, 3 * n * m4 + 3 * n * (n - 1) * m2 ** 2
+        h = torch_ops.act(torch.randn(draws, n, columns, generator=generator, dtype=torch.float64), "relu")
+        a = torch.randn(draws, n if case == "coordinate" else 1, columns, generator=generator, dtype=torch.float64)
+        squares = torch_ops.gain(h, a).sum(1).pow(2).flatten()
+        half = math.sqrt((fourth - second ** 2) / (squares.numel() * CHEBYSHEV))
+        assert abs(squares.mean().item() - second) <= half, (n, squares.mean().item(), second, half)
+
+
+@pytest.mark.parametrize("broadcast", [True, False])
+def test_a_drawn_bias_broadcast_along_the_sum_is_a_shared_term(broadcast):
+    """s = sum_i (W x)_i + b over n: a drawn bias constant along n adds n b, E[S^2] = n + n^2 (unit draws); one per
+    coordinate keeps the sum odd under W's and b's flips, E[S^2] = 2 n. The engine's exponent of the unit-draw sum (s's
+    scale over W's, b's the same) is half the degree; executed (shipped bias, unit draws), S is Gaussian, so the mean of
+    S^2 lies in the Chebyshev band of variance 2 E[S^2]^2."""
+    g = Graph()
+    one, n, k = g.dim("one", base_size=1), g.dim("n", width=1), g.dim("k")
+    x = g.bias(g.linear(g.input("x", one), (n, k), "W"), "b", dims=(k,) if broadcast else (n, k), zero_init=False)
+    g.loss(g.feature_reduce(x, (n,), (k,), "s", "sum", (2,), False))
+    d = derive_for(g, SGD)
+    assert d.params["b"].sigma == d.params["W"].sigma
+    assert 2 * (d.forward["s"].get("width") - d.params["W"].sigma.get("width")) == (2 if broadcast else 1)
+    draws, columns, generator = 4096, 4, torch.Generator().manual_seed(12)
+    for width in (64, 256, 1024):
+        h = torch.randn(draws, width, columns, generator=generator, dtype=torch.float64)      # W x at x = 1
+        b = torch.randn(draws, 1 if broadcast else width, columns, generator=generator, dtype=torch.float64)
+        squares = torch_ops.bias(h, b).sum(1).pow(2).flatten()
+        second = width + width ** 2 if broadcast else 2 * width
+        half = math.sqrt(2 * second ** 2 / (squares.numel() * CHEBYSHEV))
+        assert abs(squares.mean().item() - second) <= half, (width, squares.mean().item(), second, half)

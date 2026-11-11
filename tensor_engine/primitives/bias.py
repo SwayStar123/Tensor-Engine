@@ -9,8 +9,8 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
 from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
-                   Primitive, Sums, Tail, equal, heavier, mix, own_first, param_along, param_axes, passes,
-                   released_zeros_stated, rescaled, same_axes, scaled_tail, sign_symmetric_draw, stored_std,
+                   Primitive, Sums, Tail, equal, heavier, mix, own_first, param_along, param_axes, param_lineage,
+                   passes, released_zeros_stated, rescaled, same_axes, scaled_tail, sign_symmetric_draw, stored_std,
                    suffix_axes, weight_gradient, weight_std)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
@@ -153,16 +153,14 @@ class Bias(Primitive):
 
     def init_parity(self, op, xs, sweep):
         # x's parity where b is zero or a sign-symmetric draw read once (mean zero over it); a draw others also read
-        # is a source of its own (`lineage` keeps its entries); any other b breaks x's oddness, and x's law
+        # is a source of its own; any other b breaks x's oddness, and x's law
         if _reread_draw(op, sweep):
             return provenance.par_merge(xs[0], provenance.source(op.param.name))
         return provenance.par_generic(xs[0]) if _shifts(op, sweep) else xs[0]
 
     def lineage(self, op, ins, sweep):
-        read = super().lineage(op, ins, sweep)
-        if not _reread_draw(op, sweep):
-            return read
-        return lineage.merged([read, lineage.source(op.param.name, op.output.dims)])
+        # a drawn b's entries, spread where it is broadcast: x + b over a dim b is constant along sums n b (coherent)
+        return lineage.merged([super().lineage(op, ins, sweep), param_lineage(op, sweep)])
 
     def law(self, op, ins, sweep):
         return None if _shifts(op, sweep) else ins[0]      # plus zero or an independent Gaussian vector

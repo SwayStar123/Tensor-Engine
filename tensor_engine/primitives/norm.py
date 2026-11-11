@@ -18,7 +18,8 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
 from ..rulelang import semantics
 from .base import (PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap, Primitive, Sums,
                    backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
-                   rescaled, unknown_value, weight_gradient, param_axes, param_parity, same_axes, suffix_axes)
+                   rescaled, unknown_value, weight_gradient, param_axes, param_lineage, param_parity, same_axes,
+                   suffix_axes)
 
 
 def _per_statistic(op, t, reduce):
@@ -228,9 +229,11 @@ class Norm(Primitive):
         # a statistic over a fixed-size group of feature coordinates couples them at O(1 / size) (over a growing one it
         # is a law-of-large-numbers constant in the width limit); subtracting its mean correlates them
         if _feature_group(op) == "fixed":
-            return lineage.coupled(ins[0], "centred" if op.attrs.get("norm_kind", "rms") == "layer" else "scaled")
-        read = super().lineage(op, ins, sweep)
-        return lineage.unnormed(read) if _feature_group(op) == "growing" else read   # dividing out its input's norm
+            read = lineage.coupled(ins[0], "centred" if op.attrs.get("norm_kind", "rms") == "layer" else "scaled")
+        else:
+            read = super().lineage(op, ins, sweep)
+            read = lineage.unnormed(read) if _feature_group(op) == "growing" else read   # dividing out its input's norm
+        return lineage.merged([read, param_lineage(op, sweep)])                          # times a drawn gain
 
     def law(self, op, ins, sweep):
         # its mean square over a feature group is fixed at every position; over a growing one a Gaussian stays one (its

@@ -1320,12 +1320,23 @@ def sign_symmetric_draw(op: Op) -> bool:
             and (p.init_law == "normal" if p.init_law is not None else not of(op).constant_param))
 
 
+def _drawn(op: Op, sweep) -> bool:
+    p = op.param
+    return p is not None and p.name not in sweep.out.zero and sign_symmetric_draw(op)
+
+
 def param_parity(op: Op, sweep) -> "Parity":
     """The parameter's parity at init (`Primitive.init_parity`): its own source where it is a sign-symmetric draw not
     zero at init (flipping it is then an exact symmetry, however often it is read), else even."""
-    p = op.param
-    drawn = p is not None and p.name not in sweep.out.zero and sign_symmetric_draw(op)
-    return provenance.source(p.name) if drawn else provenance.Parity()
+    return provenance.source(op.param.name) if _drawn(op, sweep) else provenance.Parity()
+
+
+def param_lineage(op: Op, sweep) -> dict:
+    """The entries of a drawn parameter (`param_parity`) the output reads (`Primitive.lineage`): each its own where the
+    parameter has the output's dims, else spread (broadcast: one entry read at many coordinates, a shared factor)."""
+    if not _drawn(op, sweep):
+        return {}
+    return lineage.onto(lineage.source(op.param.name, op.param.shape), op.param.shape, op.output.dims)
 
 
 def unknown_value(op: Op) -> str | None:
