@@ -73,6 +73,12 @@ def test_duplicate_broadcast_means_raise():
                                      ("use", BroadcastMean(Mono.of(width=-1)))))
 
 
+def test_duplicate_across_overlaps_raise():
+    """Two overlaps for one average would read differently in Python (the last) and Lean (`find?`: the first)."""
+    with pytest.raises(ValueError, match=r"duplicate across_overlaps outputs \['attn'\]"):
+        Assumptions(across_overlaps=(("attn", Mono.of(width="-1/2")), ("attn", Mono())))
+
+
 def test_helpers_accept_strings_and_members():
     K, P = Mono.of(width=1), Mono.of(positions=1)
     assert rules.sum_gains(K, "aligned") == rules.sum_gains(K, Coherence.ALIGNED) == [K]

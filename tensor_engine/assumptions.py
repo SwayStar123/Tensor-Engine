@@ -1281,13 +1281,14 @@ class Assumptions:
                 put(named.path[0], tuple(getattr(self, named.path[0])))
         if not isinstance(self.sinkhorn_defect_decay, Mono) or any(p <= 0 for _, p in self.sinkhorn_defect_decay.powers):
             raise ValueError(f"sinkhorn_defect_decay must be a Mono of positive exponents, not {self.sinkhorn_defect_decay!r}")
+        for name in ("across_overlaps", "broadcast_means"):     # one entry per output (Python and Lean read alike)
+            names = [output for output, _ in getattr(self, name) or ()]
+            duplicates = sorted(output for output in set(names) if names.count(output) > 1)
+            if duplicates:
+                raise ValueError(f"duplicate {name} outputs {duplicates}")
         if self.broadcast_means is not None:
             if any(not isinstance(mean, BroadcastMean) for _, mean in self.broadcast_means):
                 raise ValueError("broadcast_means values must be BroadcastMean instances")
-            names = [name for name, _ in self.broadcast_means]
-            duplicates = sorted(name for name in set(names) if names.count(name) > 1)
-            if duplicates:
-                raise ValueError(f"duplicate broadcast_means outputs {duplicates}")
             put("broadcast_means", tuple(sorted(dict(self.broadcast_means).items())))
         unknown = sorted(set(self.desiderata) - set(DESIDERATA))
         if unknown:
