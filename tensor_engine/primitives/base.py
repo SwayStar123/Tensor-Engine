@@ -413,6 +413,12 @@ class Primitive:
         entries at that coordinate (`attainment.InitStructure.gradient_times_input_odd`). Default: elementwise ops."""
         return self.elementwise
 
+    def multiplies_output(self, op: Op) -> bool:
+        """Whether the parameter multiplies the output coordinate by coordinate after everything else the op computes
+        (a norm's gain), so the rest of its backward reads the output gradient times the parameter
+        (`attainment.InitStructure.gradient_times_input_odd`). Default: not."""
+        return False
+
     def summed_products(self, op: Op) -> bool:
         """Whether each linked group without an output axis (`axis_links`) is summed as products of its operands'
         entries at one coordinate (a matrix product), so one operand's gradient at a coordinate reads the others there

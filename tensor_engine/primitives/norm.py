@@ -179,6 +179,9 @@ class Norm(Primitive):
     def local_param(self, op):
         return True                         # the gain multiplies the normalised output coordinate by coordinate
 
+    def multiplies_output(self, op):
+        return True                         # y = gain * x-hat: the statistic's backward reads gain * dy
+
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale); a statistic over batch or
         # positions (BatchNorm, GroupNorm) sees a different factor per position

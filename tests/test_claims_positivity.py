@@ -1198,6 +1198,48 @@ def test_a_traced_positive_mixing_keeps_a_theta1_share():
     assert sum(shares) / draws - math.sqrt(TAIL / (2 * draws)) > 0.518 / 2, sum(shares) / draws
 
 
+class _GainReread(torch.nn.Module):
+    """P39 break-it survivor: y = rms_norm(relu(W x), weight=g), g ~ N(0, 1) (traced "normal"), out = C (y * g), C a
+    constant 1/n readout; ``relu`` False: the control without relu."""
+
+    def __init__(self, width: int, relu: bool = True):
+        super().__init__()
+        self.inp, self.out = torch.nn.Linear(8, width, bias=False), torch.nn.Linear(width, 4, bias=False)
+        self.g, self.relu = torch.nn.Parameter(torch.randn(width)), relu
+        with torch.no_grad():
+            torch.nn.init.normal_(self.inp.weight, std=8 ** -0.5)
+            self.out.weight.fill_(1 / width)
+
+    def forward(self, x):
+        h = self.inp(x)
+        self.x = torch.relu(h) if self.relu else h
+        self.y = torch.nn.functional.rms_norm(self.x, (self.x.shape[-1],), self.g, eps=1e-12)
+        return self.out(self.y * self.g)
+
+
+@pytest.mark.parametrize("relu, how", [(True, "upper_only"), (False, "lower")])
+def test_a_gain_read_again_is_tested_through_the_gain(relu, how):
+    """u = g C^T e is odd in g and x even, but the statistic's backward reads g u = g^2 C^T e, even in g: against
+    relu's nonzero mean its share tends to (E[g^2] E[r])^2 / (E[g^4] E[r^2]) = 1/(3 pi), so upper_only; without relu
+    x is odd in W, g u even: lower, share ~1/n. Executed through the module (64 draws, width 1024, Chebyshev band from
+    the sample variance) on either side of 1/(6 pi)."""
+    from tensor_engine.frontend import trace
+    graph = trace(partial(_GainReread, relu=relu), lambda m: (torch.randn(2, 3, 8),), (32, 64), {"x": "BTF"}).graph
+    assert graph.params["g"].init_law == "normal" and _guarded(graph) == {how}
+    width, draws, shares = 1024, 64, []
+    for seed in range(draws):
+        torch.manual_seed(seed)
+        model = _GainReread(width, relu).double()
+        out = model(torch.randn(4, 3, 8, dtype=torch.float64))
+        model.y.retain_grad()
+        (out * torch.randn_like(out)).sum().backward()
+        v, x = (model.y.grad * model.g).reshape(-1, width), model.x.detach().reshape(-1, width)
+        shares.append(((v * x).sum(-1) ** 2 / (v.pow(2).sum(-1) * x.pow(2).sum(-1))).mean().item())
+    mean = sum(shares) / draws
+    half = math.sqrt(sum((s - mean) ** 2 for s in shares) / (draws - 1) / (draws * CHEBYSHEV))
+    assert (mean - half > 1 / (6 * math.pi)) if relu else (mean + half < 1 / (6 * math.pi)), (mean, half)
+
+
 def test_a_rescaled_readout_is_no_flip_source():
     """relu(W_in x) -> RMSNorm -> V traced with a kept "rescaled" base (U(0, 2/n)): no zero-mean draw flips u x."""
     assert _guarded(_norm_feeding("direct", law="rescaled")) == {"upper_only"}

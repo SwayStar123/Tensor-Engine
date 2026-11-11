@@ -274,22 +274,30 @@ class InitStructure:
         return op in self._renormalising
 
     def gradient_times_input_odd(self, op: Op, over: tuple) -> bool:
-        """Whether some coordinate flip makes u x / n -> 0 (u the loss gradient at op's output, x its nonzero input):
-        a sign-symmetric draw (`sign_symmetric_draw`, not depth-tied) whose slice c along one of its axes reaches x and
-        u only at coordinate c of one growing axis of ``over`` (`_reach`), with u x odd under its exact flip
-        (`provenance.odd_product`). Flipping slices independently is then a symmetry that negates u_c x_c alone, so
-        u x / n is a Rademacher average of fixed magnitudes: a law of large numbers, not only a zero mean."""
+        """Whether some coordinate flip makes u x / n -> 0, u what the op's statistic backward reads (the loss gradient
+        at its output, times its parameter where that multiplies the output: `Primitive.multiplies_output`; another
+        parameter decides nothing) and x its nonzero input: a sign-symmetric draw (`sign_symmetric_draw`, not
+        depth-tied) whose slice c along one of its axes reaches x and u only at coordinate c of one growing axis of
+        ``over`` (`_reach`), with u x odd under its exact flip (`provenance.odd_product`). Flipping slices
+        independently is then a symmetry that negates u_c x_c alone, so u x / n is a Rademacher average of fixed
+        magnitudes: a law of large numbers, not only a zero mean."""
         g = self._gradient_sweep().get(op.output.name)
-        x = op.inputs[0]
-        if g is None or not self.nonzero(x):
+        x, p = op.inputs[0], op.param
+        if g is None or not self.nonzero(x) or p is not None and not primitives.of(op).multiplies_output(op):
             return False
+        if p is not None and p.name in self._symmetric:
+            g = provenance.par_mul(g, provenance.without_own(provenance.source(p.name)))
         exact = provenance.without_own(self.parity[x.name])
+        links = linked_slots(op, primitives.of(op).axis_links(op))
         for draw in self._draws():
             mask = provenance.source_mask((draw[0],))
-            if not provenance.odd_product(*(provenance.Parity(p.odd & mask, p.mixed & mask) for p in (g, exact))):
+            if not provenance.odd_product(*(provenance.Parity(q.odd & mask, q.mixed & mask) for q in (g, exact))):
                 continue
             forward, backward = self._reach(draw)
-            axes = {forward.get(x.name), backward.get(op.output.name)} - {None}
+            u = backward.get(op.output.name)
+            if p is not None and p.name == draw[0]:
+                u = _merge(u, _carried(op, ("param", *draw[1:]), links))
+            axes = {forward.get(x.name), u} - {None}
             dim = x.dims[next(iter(axes))] if len(axes) == 1 and _MIXED not in axes else None
             if dim in over and provenance.grows((dim,)):
                 return True
