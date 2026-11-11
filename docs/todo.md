@@ -115,8 +115,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   Open: a per-ray discharge (every certified fan-in must grow on every axis); the bridge "the graph in a topological
   order is a GenX program" (`transpose program bridge`, stated where the guard discharges) is not in Lean. Stated, not
   derived: `uncorrelated copy gradients` (every copy sum: expand, bias, gain, norm, lerp, nGPT step, sink, depth read),
-  `gaussian backward law` (every formed gradient read Gaussian in a step constant, `step_constants.gaussian_read`); still unstated: forward first-step
-  sums read Gaussian (mix's and bias's kurtosis 3), and step-constant Stateds are not counted by the reach tool.
+  `gaussian backward law` (every formed gradient read Gaussian in a step constant, `step_constants.gaussian_read`).
+  Still unstated: forward first-step sums read Gaussian (mix's and bias's kurtosis 3); the reach tool does not count
+  step-constant Stateds.
   The norm backward's attainment is gated by gradient parity (sign-symmetric flip sources, a growing statistic, the
   stated `deterministic loss gradient at init`); the coefficient certificate and first-step constant still read an
   uncorrelated gradient.
