@@ -42,19 +42,25 @@ class LexSolve:
 
 def capture(run) -> list[LexSolve]:
     """Every certified `_solve_axis` call of the final `_solve` of ``run()`` (a call of `derive` / `derive_for`): not
-    the uncertified probes of its order (`solve._order_choices`)."""
+    the uncertified probes of its order (`solve._order_choices`), nor the re-derives that certify an exchange
+    (`exchange.certify`, run under `solve.exchange_orders`)."""
     calls, state = [], {"final": False}
+
+    def certifying() -> bool:
+        return solve.exchange_orders.get() is not None
     solve_axis, solve_ = solve._solve_axis, solve._solve
     greatest = frozen_reads.greatest
 
     def recording_axis(rows, variables, order, axis, pinned, desiderata=()):
         solution = solve_axis(rows, variables, order, axis, pinned, desiderata)
-        if state["final"] and not solve.probing.get():
+        if state["final"] and not solve.probing.get() and not certifying():
             calls.append(LexSolve(rows, list(variables), list(order), axis, dict(pinned), dict(solution),
                                   tuple(desiderata), requested=tuple(desiderata), enforced=bool(desiderata)))
         return solution
 
     def recording_solve(*args, couplings=False, **kwargs):
+        if certifying():
+            return solve_(*args, couplings=couplings, **kwargs)
         state["final"] = couplings
         state["fixed_point"] = None
         calls.clear()
@@ -64,6 +70,8 @@ def capture(run) -> list[LexSolve]:
 
     def recording_greatest(*args):
         system = greatest(*args)
+        if certifying():
+            return system
         state["fixed_point"] = None if system is None else (system, args[-1])
         return system
 

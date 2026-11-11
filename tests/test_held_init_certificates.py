@@ -13,8 +13,8 @@ from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, Propagation, deri
 from tensor_engine.assumptions import NotMaximal
 from tensor_engine.graph import along_scale
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, hourglass, prenorm_attention_block
-from tensor_engine.primitives.route import moe_block
 from tensor_engine.validate import measure
+from tests.derivation_grid import ASSUMPTIONS
 
 HELD = "inits held on joint rays"
 FIXED_POINT = "previous-solve fixed point"
@@ -230,23 +230,33 @@ def test_certified_previous_solve_reads_let_the_held_inits_float(monkeypatch, op
 
 
 def test_uncertified_previous_solve_reads_keep_the_held_inits_stated():
-    """Executed negative control: moe (shares given) reads the residual's previous-solve scale and
-    `frozen_reads.greatest` does not certify it (the fixed point is stated). The atlas at reads 1 takes every returned
-    rule, yet a point meeting the rows at its own lower reads need not meet them at 1: the statement stays at every
-    held init."""
-    d = derive_for(moe_block(), ADAM, INIT_GRADS)
+    """attn_plain under independent activations (shares given): `frozen_reads.greatest` does not certify the reads (a
+    desideratum reads the held divisor), so the atlas proves nothing and the statement stays at every held init."""
+    independent = ASSUMPTIONS["indep_act_beta_half"]
+    shares = given(attention_block, assumptions=independent)
+    d = derive_for(attention_block(), ADAM, replace(independent, propagation=shares.propagation,
+                                                    grown_starts=shares.grown_starts))
     check = d.held_check
     assert check.reads == ("res",) and not check.reads_certified and not check.unchecked
     assert any(s.name == FIXED_POINT for s in d.stated)
-    assert all(solve.same(rule, solve._returned(d, label)) for label, rule in check.floated.items())
     assert d.held_inits and not d.held_maximal and held_stated(d) == set(d.held_inits)
 
 
 def test_certified_reads_give_no_gap():
     """prenorm_attention_block (ADAM, shares given): the reads are certified but the atlas at reads 1 moves past the
-    returned rules. That relaxation's maximum need not be self-consistent: no `NotMaximal`, the statement stays."""
+    returned rules. That relaxation's maximum need not be self-consistent: no `NotMaximal`, the statement stays.
+    Executed: along joint rays a held init really is below the single-axis maximum (and above the relaxation's)."""
     d = derive_for(prenorm_attention_block(), ADAM, given(prenorm_attention_block))
     check = d.held_check
     assert check.reads and check.reads_certified and not check.unchecked
     assert any(not solve.same(rule, solve._returned(d, label)) for label, rule in check.floated.items())
     assert not gaps(d) and not d.held_maximal and held_stated(d) == set(d.held_inits)
+    shortfalls = []
+    for ray in RAYS:
+        rates = dict(zip(check.axes, map(Fraction, ray)))
+        along = derive_for(fixed_multipliers(prenorm_attention_block(), d, rates).along(rates), ADAM)
+        for name in d.held_inits:
+            alone, returned = along.params[name].sigma.get("t"), d.params[name].sigma.at(rates)
+            if alone != returned:
+                shortfalls.append((alone, returned, check.floated[f"sigma[{name}]"].at(rates)))
+    assert shortfalls and all(returned < alone < floated for alone, returned, floated in shortfalls)

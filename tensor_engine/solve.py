@@ -3203,7 +3203,8 @@ def _check_previous_solve(graph: Graph, assumptions: Assumptions, known: dict[st
         return
     off = frozen_reads.mismatched(built.known_read, known, _known(graph, d))
     if not off and not d.enforced and frozen_reads.greatest(graph, assumptions, known, zero, grown, built):
-        if d.held_check is not None and set(d.held_check.reads) == built.known_read:
+        if d.held_check is not None:
+            assert set(d.held_check.reads) == built.known_read      # read off this same build
             d.held_check = replace(d.held_check, reads_certified=True)
         return
     fixed_point = previous_solve_fixed_point(*(sorted(v.owner for v in built.frozen_reads if v.kind == kind)
