@@ -101,8 +101,8 @@ from .parametric import ParametricBranch, ParametricFamily, ParametricPin, Param
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope, verify_atlas
-from .provenance import (COHERENT_AVERAGE, averages, backward_regimes, broadcast_parameter_means, coherent_averages,
-                         copy_common, correlated_operands, damp_propagation, derive_propagation,
+from .provenance import (COHERENT_AVERAGE, averages, gradient_premises, backward_regimes, broadcast_parameter_means,
+                         coherent_averages, copy_common, correlated_operands, damp_propagation, derive_propagation,
                          extrapolate_propagation, init_coherence, stated_for, along_axis)
 from .rules import Assumptions, Channel, ParamScales
 
@@ -2604,16 +2604,18 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
             d.issues.append(why)
         # its gradients are read below even so: ``d`` is unsettled, so no rule is rendered from them (`parameterize`)
         init_regimes = backward_regimes(graph, init_scale, d.scales)
+        premised = gradient_premises(graph, d.assumptions, d.scales)
         for name, r in d.params.items():
             if name in at_init.params:
                 r.grad_init = at_init.params[name].grad
                 if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry):  # the peak reads grad_init
                     if (gap := peak_sized_step(name, r, optimizer.noise_powers(r.param, r.geometry)[0])) is not None:
                         d.issues.append(gap)
-                    if above_somewhere(r.grad, r.grad_init):        # below its update at init: the gap
+                    # the two readings compared rest on their path's premises (a centred offset breaks a LayerNorm's)
+                    if above_somewhere(r.grad, r.grad_init) and not premised.get(name):    # the gap at init
                         _decide(d, TRAINING_GRADIENT_LR, Decision.BOUNDED, f"{name}: the NotMaximal gap at init")
                     # a trained step below the update the derivation reads as attained
-                    below = (SGD_PEAK,) if above_somewhere(r.grad_init, r.grad) else ()
+                    below = (SGD_PEAK,) if above_somewhere(r.grad_init, r.grad) or premised.get(name) else ()
                     if not below:
                         _decide(d, SGD_PEAK, Decision.BOUNDED if gap else Decision.DERIVED,
                                 f"{name}: its init-scale gradient nowhere above its training-scale one"
@@ -2625,11 +2627,12 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
         # same lr over-steps by their ratio
         training = evaluate_resolved(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING),
                                      d.evaluated_factors, unsettled=True)
+        premised = gradient_premises(graph, d.assumptions, d.scales)
         for name, r in d.params.items():
             if r.mu is None or r.grad is None or not optimizer.sized_by_peak(r.param, r.geometry):
                 continue
             grown = training.params[name].grad if name in training.params else None
-            if not training.settled or grown is None or above_somewhere(grown, r.grad):
+            if not training.settled or grown is None or above_somewhere(grown, r.grad) or premised.get(name):
                 d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (INIT_SIZED_STEP,)))
             elif above_somewhere(r.grad, grown):      # a step below its derived update once training shrinks it
                 degree = optimizer.noise_powers(r.param, r.geometry)[0]

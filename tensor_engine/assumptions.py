@@ -507,7 +507,8 @@ SGD_PEAK = Stated(
     "a step linear in the gradient is sized by the larger of its init-scale and training-scale gradients "
     "(`ParamResult.grad_peak`), so no step exceeds its derived update. Where the init-scale one is the larger (a "
     "normaliser dividing by an activation that has not grown yet), the trained step is below the update mu the "
-    "derivation reads as attained (nondegeneracy, attained changes read as lower bounds) by their ratio")
+    "derivation reads as attained (nondegeneracy, attained changes read as lower bounds) by their ratio. Also stated "
+    "where the two readings rest on a premise (`provenance.gradient_premises`): if it fails, either can be the larger")
 
 # decided, never stated (`Derivation.decided`): the peak convention's other side (`solve.peak_sized_step`)
 TRAINING_GRADIENT_LR = Stated(
@@ -518,8 +519,9 @@ TRAINING_GRADIENT_LR = Stated(
 INIT_SIZED_STEP = Stated(
     "step sized at the init gradient",
     "under `GradientScale.INIT` a step linear in the gradient is sized by its init-scale gradient; where the "
-    "training-scale gradient of the same parameterization exceeds it on some ray (or does not settle), the same lr "
-    "over-steps the derived update by their ratio once training grows the gradient: the rules hold only before then")
+    "training-scale gradient of the same parameterization exceeds it on some ray (or does not settle, or the two "
+    "readings rest on a premise: `provenance.gradient_premises`), the same lr over-steps the derived update by their "
+    "ratio once training grows the gradient: the rules hold only before then")
 
 UNIT_LOSS_GRADIENT = Stated(
     "unit loss gradient per coordinate",
