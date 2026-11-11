@@ -3,7 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-11 — P51 Theorem 1A holds on the executed program; the per-vector band does not license sums over copies
+## 2026-11-11 — Three readings were unstated: copy sums, fixed-fan-out readouts, Gaussian gradient laws
+
+Task 123's break-it passes. Three readings rested on no Stated (RBI stated upstream had hidden them): a sum over
+copies read as a CLT sum at init (identical copies, x -> expand -> tanh -> quadratic loss: K^2 s^2, not K s^2), a
+fixed-fan-out readout's W^T g (no Stated at all; a repeated gather cancels it, ratio ~ 1/n), and step constants
+reading a formed gradient as a Gaussian law. Now stated at every use: `uncorrelated copy gradients`, RBI at any
+fan-out, `gaussian backward law`.
+
+## 2026-11-11 — Five guard breaks: Theorem 1A controls per-vector norms, not sums
 
 Task 123. Lean `transpose_sandwich_program`: for iid Gaussian sources read by counted `Ops.linear`/`Ops.linearT`
 uses, inputs any measurable function of earlier outputs (norms, moments, the loss gradient), forward uses of each

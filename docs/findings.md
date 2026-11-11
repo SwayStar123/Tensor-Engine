@@ -10,7 +10,7 @@ A transposed use of W0 is within [1, 1 + ρ] of its CLT size when its matrix's f
 can exceed the CLT term for ρ > 1) and can cancel it out of order; a norm's output gradient at init can have a Θ(1)
 radial share, up to 1 − Π(1 + ρ_w)⁻¹ (P39; [log](findings_log.md#2026-11-10--a-transposed-uses-z-dot-term-can-exceed-its-clt-term-and-out-of-order-cancel-it), [log](findings_log.md#2026-11-10--a-norms-output-gradient-at-init-can-have-a-theta1-radial-share-not-1-over-n)).
 At finite width the ordered band holds per transposed vector, simultaneously, on the executed program (Lean, P51 1A);
-it bounds norms only: sums of those vectors, and readings along W's input, need more ([log](findings_log.md#2026-11-11--p51-theorem-1a-holds-on-the-executed-program-the-per-vector-band-does-not-license-sums-over-copies)).
+it bounds norms only: sums of those vectors, and readings along W's input, need more ([log](findings_log.md#2026-11-11--five-guard-breaks-theorem-1a-controls-per-vector-norms-not-sums)).
 
 No lr exponent along a growing key count holds for every token Gram and loss (`KEY_COUNT_SCORE_RATE`); Gaussian scores
 spread with a largest weight keys^(-1+o(1)); converged scores need not spread: at the critical rate trained attention concentrates after three updates ([P49](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t), [log](findings_log.md#2026-11-10--no-lr-exponent-along-the-keys-holds-for-every-token-gram-and-loss-gaussian-scores-spread-without-c--keys), [noncancellation](findings_log.md#2026-11-10--spread-attentions-derivative-needs-an-exact-noncancellation-condition-uniformly-over-realizable-grams-one-step-convergence-over-keys--widthgamma-holds-iff-gamma--12-beta)).
@@ -556,7 +556,8 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [P51 Theorem 1A holds on the executed program; the per-vector band does not license sums over copies](findings_log.md#2026-11-11--p51-theorem-1a-holds-on-the-executed-program-the-per-vector-band-does-not-license-sums-over-copies)
+- [Three readings were unstated: copy sums, fixed-fan-out readouts, Gaussian gradient laws](findings_log.md#2026-11-11--three-readings-were-unstated-copy-sums-fixed-fan-out-readouts-gaussian-gradient-laws)
+- [Five guard breaks: Theorem 1A controls per-vector norms, not sums](findings_log.md#2026-11-11--five-guard-breaks-theorem-1a-controls-per-vector-norms-not-sums)
 - [The Lean ordered sandwich reaches no engine graph: the loss end is outside the moment-free class](findings_log.md#2026-11-10--the-lean-ordered-sandwich-reaches-no-engine-graph-the-loss-end-is-outside-the-moment-free-class)
 - [Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t)
 - [Spread attention's derivative needs an exact noncancellation condition; uniformly over realizable Grams, one-step convergence over keys <= width^gamma holds iff gamma < 1/(2 beta)](findings_log.md#2026-11-10--spread-attentions-derivative-needs-an-exact-noncancellation-condition-uniformly-over-realizable-grams-one-step-convergence-over-keys--widthgamma-holds-iff-gamma--12-beta)
