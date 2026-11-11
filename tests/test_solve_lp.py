@@ -15,7 +15,7 @@ from scipy.optimize import linprog
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, solve
 from tensor_engine._parametric_affine import WorkBudgetExceeded
-from tensor_engine.assumptions import previous_solve_fixed_point
+from tensor_engine.assumptions import Checked, Verdict, previous_solve_fixed_point
 from tensor_engine.calculus import SGD
 from tensor_engine.exponents import Affine, Envelope, Var
 from tensor_engine.graph import Param
@@ -417,9 +417,9 @@ def test_couplings_compose_exact_and_sampled_axis_groups(monkeypatch):
 
     envelope = envelopes[("mu", "weight")]
     assert envelope.at({"a": F(5), "b": F(2), "c": F(7), "d": F(3)}) == 5
-    assert "(a, b): certified fixed-support atlas" in labels[str(variable)]
-    assert "(c, d): sampled-on-budget:" in labels[str(variable)]
-    assert "budget exhausted after 0 work units" in labels[str(variable)]
+    assert "(a, b): certified fixed-support atlas" in labels[str(variable)].reason
+    assert "(c, d): sampled-on-budget:" in labels[str(variable)].reason
+    assert "budget exhausted after 0 work units" in labels[str(variable)].reason
     assert unchecked == []
 
 
@@ -469,8 +469,57 @@ def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
 
     rule = derivation.params["weight"].mu
     assert rule.at({"a": F(5), "b": F(2), "c": F(7), "d": F(3)}) == 5
-    assert "(a, b): certified fixed-support atlas" in derivation.coupled[str(variable)]
-    assert "(c, d): sampled-on-budget: budget exhausted after 0 work units" in derivation.coupled[str(variable)]
+    assert "(a, b): certified fixed-support atlas" in derivation.coupled[str(variable)].reason
+    assert "(c, d): sampled-on-budget: budget exhausted after 0 work units" in derivation.coupled[str(variable)].reason
+
+
+@pytest.mark.parametrize("bounds, adopted", [((Mono.of(a=3), Mono.of(b=3)), False), ((Mono.of(a=1, b=1),), True)])
+def test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned(monkeypatch, bounds, adopted):
+    """mu <= -a, mu <= -b, desideratum mu <= -bound for some bound: the order violates it on the joint rays. Enforced
+    under the disjunction (-3a or -3b), the rays' maxima min(-max(a, b), max(-3a, -3b)) are no min or max of linear
+    pieces: the per-axis product is kept, so the rays' binding records go with the discarded solutions. Under -(a + b)
+    the enforced maximum is the product itself: returned, it binds where enforced."""
+    graph = Graph()
+    graph.params["weight"] = Param("weight", ())
+    x, sigma = Var("mu", "weight"), Var("sigma", "weight")
+    rows = [(Affine(Mono.of(a=1), ((x, F(1)),)), "mu <= -a"), (Affine(Mono.of(b=1), ((x, F(1)),)), "mu <= -b"),
+            (Affine(Mono(), ((sigma, F(1)),)), "sigma <= 0"), (Affine(Mono(), ((sigma, F(-1)),)), "sigma >= 0")]
+    lazy = solve.Desideratum("non_lazy", tuple(Affine(bound, ((x, F(1)),)) for bound in bounds), "mu")
+    order = [x, sigma]
+    built = solve.Build(rows=rows, stability=(), desiderata=(lazy,), reads=(), exempt=(), divided=frozenset(),
+                        forward_attainment={}, imposed=(), pruning=solve.Pruning((), (), ()), terms={},
+                        frozen_terms=frozenset(), pieces={}, held=frozenset(), frozen_reads=frozenset(),
+                        frozen_params=frozenset(), capped=frozenset(), known_read=frozenset())
+    real_along = solve.along_graph
+
+    def along(g, rates):
+        out = real_along(g, rates)
+        out.rates = rates           # the ray an evaluation is along, for `violates`
+        return out
+
+    def evaluated(g, scales, assumptions, factors, unsettled=False):
+        return solve.Derivation(g, assumptions, {"weight": SimpleNamespace(mu=scales["weight"].mu, grad=Mono())},
+                                {}, {}, {}, {})
+
+    def violates(d, reads, exempt, assumptions, weights):
+        rates = getattr(d.graph, "rates", weights)
+        value = d.params["weight"].mu.get(next(iter(weights)))
+        return ("non_lazy",) if all(value > -bound.at(rates) for bound in bounds) else ()
+
+    monkeypatch.setattr(solve, "_build", lambda *args, **kwargs: built)
+    monkeypatch.setattr(solve, "_objective_segments", lambda *args: [(None, list(order))])
+    monkeypatch.setattr(solve, "PARAMETRIC_REGION_BUDGET", 0)
+    monkeypatch.setattr(solve, "along_graph", along)
+    monkeypatch.setattr(solve, "_violates", violates)
+    monkeypatch.setattr(solve, "_evaluated", evaluated)
+    d = solve._at_returned_rules(graph, solve._solve(graph, solve.Assumptions(), (), {}, set(), {}, {}, frozenset(),
+                                                     couplings=True))
+    assert d.params["weight"].mu == Mono.of(a=-1, b=-1)
+    assert bool(d.enforced) is adopted and set(d.enforced) <= {"non_lazy"}
+    assert ("weight" in d.bound.get("non_lazy", ())) is adopted
+    for label in d.enforced.get("non_lazy", ()):
+        rates = {axis: F(rate) for axis, rate in (item.split("=") for item in label.split(", "))}
+        assert d.params["weight"].mu.at(rates) == max(-bound.at(rates) for bound in bounds) < -max(rates.values())
 
 
 def test_coupled_piece_slopes_remain_exact_above_denominator_64(monkeypatch):
@@ -508,7 +557,8 @@ def test_couplings_adopt_symbolically_distinct_narrow_cone_map():
 
     envelope = envelopes[("mu", "weight")]
     assert envelope.at({"u": F(3), "v": F(2)}) == 0
-    assert labels[str(variable)].startswith("certified for fixed-support component")
+    assert labels[str(variable)].kind is Checked.CERTIFIED
+    assert labels[str(variable)].reason.startswith("certified for fixed-support component")
     assert unchecked == []
 
 
@@ -533,8 +583,8 @@ def test_failed_interior_ray_discards_all_partially_fitted_pieces(monkeypatch):
 
     assert envelopes == {}
     assert sampled == {}
-    assert unchecked == [f"every sigma / mu / alpha over (a, b): no stable point along "
-                         f"a={failed_ray[0]}, b={failed_ray[1]} (probe failure); {solve.PRODUCT_KEPT}"]
+    assert unchecked == [Verdict(Checked.KEPT, None, f"every sigma / mu / alpha over (a, b): no stable point along "
+                                                     f"a={failed_ray[0]}, b={failed_ray[1]} (probe failure)")]
 
 
 def test_coupled_unmet_is_reported_when_axis_checks_pass():
@@ -1095,7 +1145,7 @@ def test_an_uncertified_atlas_holds_the_crossed_fans_inits(monkeypatch):
     monkeypatch.setattr(solve, "explore", uncertified)
     d = derive_for(hourglass(), ADAM)
     assert d.params["merge"].sigma == Mono.of(outer=-1) and d.params["split"].sigma == Mono.of(inner=-1)
-    assert any(note.startswith("every sigma over (inner, outer): held") and "(probe)" in note
+    assert any(note.reason.startswith("every sigma over (inner, outer): held") and "(probe)" in note.reason
                for note in d.joint_optimality_unchecked)
 
 
@@ -1129,8 +1179,8 @@ def test_a_weight_read_both_ways_holds_its_init_where_the_desiderata_bind_off_th
     d = derive(g)
     assert d.issues == [] and d.params["W"].sigma == Mono.of(a=-1, b=-1)
     assert d.params["W"].mu == Mono.min(Mono.of(a=-1), Mono.of(b=-1)) and "mu[W]" in d.coupled
-    assert [note for note in d.joint_optimality_unchecked if "desiderata leave the certified" in note]
-    assert not [note for note in d.joint_optimality_unchecked if "does not reproduce its certificates" in note]
+    assert [note for note in d.joint_optimality_unchecked if "desiderata leave the certified" in note.reason]
+    assert not [note for note in d.joint_optimality_unchecked if "does not reproduce its certificates" in note.reason]
 
 
 def test_a_component_whose_floated_atlas_fails_is_regrouped_with_the_inits_held(monkeypatch):
@@ -1153,7 +1203,7 @@ def test_a_component_whose_floated_atlas_fails_is_regrouped_with_the_inits_held(
     certificates, requests = solve._solve_certificates.set([]), solve._branch_requests.set([])
     try:
         envelopes, _, unchecked, _ = solve._couplings(
-            SimpleNamespace(params={}), [], (), lambda weights: (), [sigma, mu], [sigma, mu], ["a", "b", "c"],
+            SimpleNamespace(params={}, ops=[]), [], (), lambda weights: (), [sigma, mu], [sigma, mu], ["a", "b", "c"],
             {sigma: {"a": F(-1), "b": F(0), "c": F(0)}, mu: {"a": F(0), "b": F(-1), "c": F(-1)}},
             lambda weights, hold=False: {sigma: -weights.get("a", F(0))} if hold else {},
             lambda values, weights: SimpleNamespace(params={}))
@@ -1161,7 +1211,7 @@ def test_a_component_whose_floated_atlas_fails_is_regrouped_with_the_inits_held(
         solve._branch_requests.reset(requests)
         solve._solve_certificates.reset(certificates)
     assert explored == [("a", "b", "c"), ("b", "c")]
-    assert [note for note in unchecked if note.startswith("every sigma over (a, b, c): held")]
+    assert [note for note in unchecked if note.reason.startswith("every sigma over (a, b, c): held")]
     assert set(envelopes) == {("mu", "v")} and envelopes[("mu", "v")] == Mono.min(Mono.of(b=-1), Mono.of(c=-1))
 
 
@@ -1184,8 +1234,8 @@ def test_a_sampled_group_with_an_unidentified_piece_is_kept_at_the_product(monke
         {fits: {"a": F(-1), "b": F(-1)}, curved: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {},
         lambda values, weights: SimpleNamespace(params={}))
     assert envelopes == {}
-    assert sorted(note.split(":")[0] for note in unchecked) == ["mu[u]", "mu[v]"]
-    assert [note for note in unchecked if note.startswith("mu[u]: a, b coupled with mu[v], whose pieces")]
+    assert sorted(note.reason.split(":")[0] for note in unchecked) == ["mu[u]", "mu[v]"]
+    assert [note for note in unchecked if note.reason.startswith("mu[u]: a, b coupled with mu[v], whose pieces")]
 
 
 def test_only_a_floated_crossed_init_is_recorded():
@@ -1214,7 +1264,8 @@ def test_an_uncertified_atlas_discards_the_floated_diagonal_searches(monkeypatch
     monkeypatch.setattr(solve, "explore", uncertified)
     certificates, requests = solve._solve_certificates.set([]), solve._branch_requests.set([])
     try:
-        solve._couplings(SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], ["a", "b"],
+        solve._couplings(SimpleNamespace(params={}, ops=[]), [], (), lambda weights: (), [variable], [variable],
+                         ["a", "b"],
                          {variable: {"a": F(-1), "b": F(0)}},
                          lambda weights, hold=False: {variable: -weights.get("a", F(0))} if hold else {},
                          lambda values, weights: SimpleNamespace(params={}))
