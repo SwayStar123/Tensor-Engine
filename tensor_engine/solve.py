@@ -339,9 +339,10 @@ class Derivation(DesiderataReport):
     # What each trained parameter rests on: the regimes of the backward readings its gradient passes (`derive`), and
     # the optimizer transform's assumptions (`derive_for`).
     param_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
-    # What `_vanishing_replaced` dropped from ``stated`` on a fixed lr along the training axes, by the trained
-    # parameters upstream of the read: `parameterize` states it again where its schedule moves such a parameter's lr.
-    fixed_lr_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
+    # What `_vanishing_replaced` dropped from ``stated`` on a fixed step, by the trained parameters upstream of the
+    # read: `parameterize` states it again where a schedule moves such a parameter's step along batch or duration (its
+    # lr, eps, decay or betas set the read's trained scale) or gradient-coupled L2 steps every row (p34 Lemma 5).
+    fixed_step_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
     # input-capture certificates of the parameters whose transform states the capture lr contract (`capture`)
     capture: dict = field(default_factory=dict)
     pretraining: dict = field(default_factory=dict)        # pretrained parameters' (sigma, grown), `_pretraining`
@@ -4832,7 +4833,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
                           for t in graph.tensors.values()} if noise else {},
                    deviation={} if symmetry is None else {(t.name, a): v for (t, a), v in symmetry.deviations.items()},
                    scales=scales, evaluated_factors=dict(factors), unsettled=tuple(ctx.unsettled))
-    d.stated = _vanishing_replaced(d)
+    d.stated, d.fixed_step_stated = _vanishing_replaced(d)
     return _settled(d, unsettled)
 
 
@@ -4842,29 +4843,31 @@ def _ratio_read(op: Op, read, attained: bool) -> Read:
                 False, ratio=True, diagnostic=read.diagnostic)
 
 
-def _vanishing_replaced(d: Derivation) -> tuple:
+def _vanishing_replaced(d: Derivation) -> tuple[tuple, dict]:
     """``d.stated`` with each ratio read's `RegimeRead.vanishing` alternative beside the stated where that read vanishes
     on a ray, in its place where it vanishes on every ray of the graph's axes and ``replaces`` (the stated stays while
-    another op's read keeps it). The graph's axes leave out batch and duration, along which the trained parameters'
-    lr can move with a schedule: a replaced stated is recorded on them (`Derivation.fixed_lr_stated`)."""
+    another op's read keeps it); and what it dropped, by the trained parameters upstream of the read
+    (`Derivation.fixed_step_stated`): the graph's axes leave out batch and duration, along which a schedule moves the
+    step."""
     by_stated: dict = {}
     dropped: dict[str, dict] = {}
     for op in d.graph.ops:
         for read in primitives.of(op).regime_reads(op):
-            if read.vanishing is not None:
-                kept, alternative = read.vanishing
-                r = _ratio_read(op, read, False)
-                every = read.replaces and vanishes_on_every_ray(r.scale(d), d.graph.scaling_axes)
-                found = () if alternative is None or r.vanishing_ray(d) is None else (alternative,) if every else (
-                    kept, alternative)
-                by_stated.setdefault(kept, {}).update(dict.fromkeys(found or (kept,)))
-                for o in upstream_ops([read.ratio_of]) if found == (alternative,) else ():
-                    if o.param is not None and o.param.trainable:
-                        dropped.setdefault(o.param.name, {})[kept] = None
+            if read.vanishing is None:
+                continue
+            kept, alternative = read.vanishing
+            r = _ratio_read(op, read, False)
+            every = read.replaces and vanishes_on_every_ray(r.scale(d), d.graph.scaling_axes)
+            found = () if alternative is None or r.vanishing_ray(d) is None else (alternative,) if every else (
+                kept, alternative)
+            by_stated.setdefault(kept, {}).update(dict.fromkeys(found or (kept,)))
+            if found != (alternative,):
+                continue
+            for o in upstream_ops([read.ratio_of]):
+                if o.param is not None and o.param.trainable:
+                    dropped.setdefault(o.param.name, {})[kept] = None
     stated = tuple(dict.fromkeys(r for s in d.stated for r in by_stated.get(s, (s,))))
-    d.fixed_lr_stated = {name: left for name, ss in dropped.items()
-                         if (left := tuple(s for s in ss if s not in stated))}
-    return stated
+    return stated, {name: left for name, ss in dropped.items() if (left := tuple(s for s in ss if s not in stated))}
 
 
 def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str, ParamScales],

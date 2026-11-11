@@ -199,8 +199,10 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         plain = (optimizer.manifold_for(r.param, r.geometry) is None
                  and transform.plain_step)
         stated = d.param_stated.get(name, ())
-        if extra is not None and (isinstance(extra.lr, Undetermined) or extra.lr.axes & (B + D).axes):
-            stated += d.fixed_lr_stated.get(name, ())      # dropped on a fixed lr along batch / duration
+        moved = extra is not None and any(isinstance(f, Undetermined) or f.axes & (B + D).axes for f in (
+            extra.lr, extra.eps, extra.weight_decay, extra.one_minus_beta1, extra.one_minus_beta2) if f is not None)
+        if moved or coupled_l2:
+            stated += d.fixed_step_stated.get(name, ())    # dropped on a fixed step without gradient-coupled L2
         # a determined SDE lr factor is a trajectory match; transferring a tuned optimum with it is stated on top
         transfer = () if extra is None or isinstance(extra.lr, Undetermined) else (OPTIMUM_TRANSFER,)
         scheduled = () if extra is None else extra.assumes + per_token + transfer

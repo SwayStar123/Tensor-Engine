@@ -36,9 +36,9 @@ from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EX
                                        LOSS_INVARIANT_PARAMETER, ROUTED_SELECTION, ROUTED_SIGN_COHERENCE,
                                        SUMMED_ROUTER_UPDATE, UNSPLIT_ROUTER_UPDATE, ExactRank)
 from tensor_engine.bounds import LOWER, UPPER, Bound
-from tensor_engine.calculus import RANK_READING, Assignment, Chain, Orthogonal, _outer_products
+from tensor_engine.calculus import RANK_READING, Assignment, Chain, Elementwise, Orthogonal, _outer_products
 from tensor_engine.capture import ROW_SPACE_SHARE
-from tensor_engine.sde import Undetermined
+from tensor_engine.sde import TrainingScale, Undetermined
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import UnitInit, parameterize
 from tensor_engine.assumptions import attained_change_uncancelled
@@ -51,7 +51,7 @@ from tensor_engine.onset import cancelled, loss_ignored, orders, untrained
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.desiderata import _vanishing_ray
-from tensor_engine.exponents import mono_max, mono_min, ray_label, vanishes_on_every_ray
+from tensor_engine.exponents import ONE, mono_max, mono_min, ray_label, vanishes_on_every_ray
 from tensor_engine.linting import lint
 from tensor_engine.model_zoo.models import topk_moe
 from tensor_engine import onset
@@ -1362,6 +1362,30 @@ def test_a_moving_lr_along_duration_states_boundary_avoidance_again():
     assert isinstance(lr, Undetermined) or lr.axes & {"batch", "tokens"}
     assert BOUNDARY_AVOIDANCE in scheduled[route_flips.ROUTER].assumes
     assert BOUNDARY_AVOIDANCE not in held[route_flips.ROUTER].assumes
+
+
+@pytest.mark.parametrize("coupled", [False, True], ids=["no l2", "gradient-coupled l2"])
+def test_gradient_coupled_l2_states_boundary_avoidance_again(coupled, monkeypatch):
+    """Gradient-coupled L2 gives a never-selected row the gradient lambda w (p34 Lemma 5 fails): the router's rule
+    states boundary avoidance again even where its schedule holds every step factor fixed along batch and duration
+    (the schedules' lr, eps, decay and betas set to 1); without it the fixed step keeps two-scale selection alone."""
+    from tensor_engine import parameterization
+    opt = Chain(Elementwise(), gradient_coupled_l2=coupled)
+    _, d = _traced_derivation(route_flips.MoE, opt)
+    names = {s.name for s in d.stated}
+    assert "two-scale selection" in names and "boundary avoidance" not in names
+    schedules = parameterization.parameter_schedules
+
+    def fixed(*args, **kwargs):
+        return {name: replace(s, lr=ONE, eps=ONE, weight_decay=ONE, one_minus_beta1=ONE, one_minus_beta2=ONE)
+                for name, s in schedules(*args, **kwargs).items()}
+
+    monkeypatch.setattr(parameterization, "parameter_schedules", fixed)
+    training = TrainingScale(Mono.of(batch="-1/2", tokens="-1/2"), Mono.of(batch="-1/2"),
+                             axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)), mean_noise_ratio=1)
+    rule = parameterize(d, opt, training=training)[route_flips.ROUTER]
+    assert rule.lr.axes.isdisjoint({"batch", "tokens"}) and rule.gradient_coupled_l2 == coupled
+    assert (BOUNDARY_AVOIDANCE in rule.assumes) == coupled
 
 
 @pytest.mark.parametrize("opt", [ADAM, MUON, HYPERP], ids=lambda o: o.name)

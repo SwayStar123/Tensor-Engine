@@ -832,8 +832,9 @@ TWO_SCALE_SELECTION = Stated(
     "at fixed lr. With a selection bias only while it is equal across the members. Assumed: frozen-program "
     "convergence (worked out for router SGD only), the router input's trained RMS positive, a strict coarse cutoff "
     "where a trained row ties, and no optimizer-level cross-row operation beyond a rescaling common to the unselected "
-    "rows (a sphere retraction's, decoupled weight decay's; 0 at lr * lambda = 1: `resonant base constants`). Its "
-    "lr -> 0 limit differs (Propositions 17-18)",
+    "rows (a sphere retraction's, decoupled weight decay's; 0 at lr * lambda = 1: `resonant base constants`); "
+    "gradient-coupled L2 is read from the optimizer and keeps `boundary avoidance`. Its lr -> 0 limit differs "
+    "(Propositions 17-18)",
     consequence=("route_two_scale",))
 
 RESONANT_BASE_CONSTANTS = Stated(
