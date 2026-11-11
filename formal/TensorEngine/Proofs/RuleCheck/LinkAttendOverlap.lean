@@ -17,8 +17,9 @@ variable {A : Finset String} {r : String → ℝ}
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
 
 /-- One output row of attention read through its score-value covariance (`Assumptions.across_overlaps` entry `e`),
-    on the executed ops: queries, keys and values `W_q h`, `W_k h`, `W_v h` of one input `h` of squared norms `d`, the
-    scores of row `t0` by `contract` (factor `c`) on base scores `s0`, `causalSoftmaxRow`, `attend`. Premises:
+    on the executed ops: queries, keys and values `W_q h`, `W_k h`, `W_v h` of one input `h` (query row of squared
+    norm `d`), the scores of row `t0` by `contract` (factor `c`) on base scores `s0`, `causalSoftmaxRow`, `attend`.
+    Premises:
     `attention_exact_moment_dominated`'s (Theorem A's moments, scores within `M ≤ M₀` on the attended keys for every
     draw, `M⁴ √P ≤ K (m + λP)`), the overlap read `P ≤ C N^(2e)` (`hP`, the GRAM_ACROSS_POSITIONS premise), and the
     values' common part `m N^eff ≤ Km` (`hcommon`, the value-independence assumption), with `w = causalSoftmaxRow t0
@@ -39,8 +40,8 @@ theorem fwdHyp_attend_overlap_of_claim {op : OpInfo} (hk : op.kind = "attend") {
     (hkcov : ∀ N i a b, ∫ ω, Wk N ω i a * Wk N ω i b = if a = b then σk N ^ 2 / d N else 0)
     (hkmean : ∀ N i a, ∫ ω, Wk N ω i a = 0)
     (hvcov : ∀ N j a b, ∫ ω, Wv N ω j a * Wv N ω j b = if a = b then σv N ^ 2 / d N else 0)
-    (h : ∀ N, Fin (T N) → Fin (d N) → ℝ) (hx : ∀ N s, ∑ a, h N s a ^ 2 = d N) (c : ℝ → ℝ)
-    (s0 : ∀ N, Fin (T N) → ℝ) (t0 : ∀ N, Fin (T N)) (M : ℝ → ℝ) (M₀ K : ℝ)
+    (h : ∀ N, Fin (T N) → Fin (d N) → ℝ) (c : ℝ → ℝ) (s0 : ∀ N, Fin (T N) → ℝ) (t0 : ∀ N, Fin (T N))
+    (hx : ∀ N, ∑ a, h N (t0 N) a ^ 2 = d N) (M : ℝ → ℝ) (M₀ K : ℝ)
     (hz : ∀ N ω k, k ≤ t0 N → |Ops.contract (c N) (fun t => Ops.linear 1 (Wq N ω) (h N t))
       (fun s => Ops.linear 1 (Wk N ω) (h N s)) (t0 N) k| ≤ M N)
     (hM : ∀ N, M N ≤ M₀)
@@ -119,7 +120,7 @@ theorem fwdHyp_attend_overlap_of_claim {op : OpInfo} (hk : op.kind = "attend") {
   have hj : ∀ j, ∫ ω, Ops.attend (Pw ω) (fun s => Ops.linear 1 (Wv N ω) (h N s) j) ^ 2
       ≤ AK * σv N ^ 2 * (meanSq (h N) w + lam * DeltaMemory.gramQuad (h N) w) := fun j =>
     attention_exact_moment_dominated (Wq N) (Wk N) (Wv N) (hqk N) (hv N) (hq2 N) (hk2 N) (σq N) (σk N) (σv N) j
-      (hv2 N j) (hqcov N) (hkcov N) (hkmean N) (hvcov N j) (h N) (hd N) (hx N) (c N) (s0 N) (t0 N) (hz N) (hM N)
+      (hv2 N j) (hqcov N) (hkcov N) (hkmean N) (hvcov N j) (h N) (hd N) (c N) (s0 N) (t0 N) (hx N) (hz N) (hM N)
       (hK N hN)
   have hjint : ∀ j, Integrable fun ω => Ops.attend (Pw ω) (fun s => Ops.linear 1 (Wv N ω) (h N s) j) ^ 2 :=
     fun j => by

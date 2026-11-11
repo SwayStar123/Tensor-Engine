@@ -320,9 +320,11 @@ theorem attention_exact_moment_le_two [IsProbabilityMeasure μ] {T n m d : ℕ}
     ring_nf
   nlinarith [sq_nonneg (x - y)]
 
-/-- **Rule-model form.** Inputs of squared norm `d` (so `λ = c² n σq² σk²`), `M ≤ M₀` and `M⁴ √P ≤ K (m + λP)`:
-    `E o_j² ≤ (2 + 8e^{4M₀}K) σv² (m + λP)`. Constants `M₀`, `K` independent of the width make this an exponent
-    statement: the exact output's second moment is `O(σv² (m + λP))`. -/
+/-- **Rule-model form.** Query input of squared norm `d` (so `λ = c² n σq² σk²`), `M ≤ M₀` and `M⁴ √P ≤ K (m + λP)`:
+    `E o_j² ≤ (2 + 8e^{4M₀}K) σv² (m + λP)`, an upper bound only. `hz` holds for every draw: a width-independent `M₀`
+    needs `c n ‖h‖₁² ≲ 1`, not `c = d_h^-1/2` or `d_h^-1` with dense inputs. `hK` is informative only where
+    `√P ≲ m + λP`: dense inputs (`P = Θ(1)`) with `M⁴ ≲ λ`; ids through a lookup at `Θ(1)` scores (`P ~ 1/d`) and
+    Gaussian `W_q, W_k` rest on p36 (2) / (50) (ζ ≤ 0, head dim > 32 s₀), cited. -/
 theorem attention_exact_moment_dominated [IsProbabilityMeasure μ] {T n m d : ℕ}
     (Wq Wk : Ω → Fin n → Fin d → ℝ) (Wv : Ω → Fin m → Fin d → ℝ)
     (hqk : IndepFun Wq Wk μ) (hv : IndepFun Wv (fun ω => (Wq ω, Wk ω)) μ)
@@ -332,7 +334,7 @@ theorem attention_exact_moment_dominated [IsProbabilityMeasure μ] {T n m d : �
     (hkcov : ∀ i a b, ∫ ω, Wk ω i a * Wk ω i b ∂μ = if a = b then σk ^ 2 / d else 0)
     (hkmean : ∀ i a, ∫ ω, Wk ω i a ∂μ = 0)
     (hvcov : ∀ a b, ∫ ω, Wv ω j a * Wv ω j b ∂μ = if a = b then σv ^ 2 / d else 0)
-    (h : Fin T → Fin d → ℝ) (hd : 0 < d) (hx : ∀ s, ∑ a, h s a ^ 2 = d) (c : ℝ) (s0 : Fin T → ℝ) (t0 : Fin T)
+    (h : Fin T → Fin d → ℝ) (hd : 0 < d) (c : ℝ) (s0 : Fin T → ℝ) (t0 : Fin T) (hx : ∑ a, h t0 a ^ 2 = d)
     {M M₀ K : ℝ} (hz : ∀ ω k, k ≤ t0 →
       |contract c (fun t => linear 1 (Wq ω) (h t)) (fun s => linear 1 (Wk ω) (h s)) t0 k| ≤ M)
     (hM : M ≤ M₀) (hK : M ^ 4 * Real.sqrt (gramQuad h (causalSoftmaxRow t0 s0))
@@ -343,7 +345,7 @@ theorem attention_exact_moment_dominated [IsProbabilityMeasure μ] {T n m d : �
       ≤ (2 + 8 * Real.exp (4 * M₀) * K) * σv ^ 2
         * (meanSq h (causalSoftmaxRow t0 s0) + c ^ 2 * n * σq ^ 2 * σk ^ 2 * gramQuad h (causalSoftmaxRow t0 s0)) := by
   have hg : gram h t0 t0 = 1 := by
-    simp only [gram, ← sq, hx t0]
+    simp only [gram, ← sq, hx]
     exact div_self (Nat.cast_pos.2 hd).ne'
   have hb := attention_exact_moment_le_two Wq Wk Wv hqk hv hq2 hk2 σq σk σv j hv2 hqcov hkcov hkmean hvcov h c s0 t0
     hz
