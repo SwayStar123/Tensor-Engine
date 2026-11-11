@@ -272,9 +272,6 @@ def _feature_shift_into_layer_norm() -> Graph:
     return g
 
 
-@pytest.mark.xfail(strict=True, reason="absorption.py follows only the shift kinds (SHIFTS): a norm's SCALE invariance "
-                                       "and a LayerNorm's feature-constant shift are not absorbed, so "
-                                       "solve._decide_desiderata derives non-lazy tensors for a tensor that never moves")
 @pytest.mark.parametrize("build", [_scale_into_norm, _feature_shift_into_layer_norm], ids=["rescale", "feature_shift"])
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
 def test_a_change_a_norm_absorbs_is_not_derived_non_lazy(build, optimizer):
@@ -308,9 +305,6 @@ def _rescaled_query_into_qk_norm() -> Graph:
     return g
 
 
-@pytest.mark.xfail(strict=True, reason="absorption.py follows only the shift kinds (SHIFTS): the QK-norm's SCALE "
-                                       "invariance is not absorbed, so solve._decide_desiderata derives nondegenerate "
-                                       "reads for scores that never move")
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
 def test_a_rescale_a_qk_norm_absorbs_is_not_derived_nondegenerate(optimizer):
     """The queries' only change is a rescaling their norm ignores: GraphModel measures the scores moving at float32
