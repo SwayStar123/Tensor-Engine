@@ -27,6 +27,7 @@ from tensor_engine.rules import _present, aligned_gain
 from tensor_engine import solve
 from tensor_engine.errors import CaseSplitLimitError
 from tensor_engine.solve import evaluate
+from tests.cached import copied
 from tests.patching import patch_depth_coherence
 from tests.test_liveness import (FUSED, MARGIN, at_point, built, cancelled, fused_attention_graph,
                                  window_blocks_graph)
@@ -792,13 +793,19 @@ def test_a_parameter_with_two_exposures_raises():
 MOE_SIZES = {"experts": 4, "topk": 2}         # `route.MOE_BASE`'s, where liveness executes
 
 
+@copied
+def _moe_derivation(router, normalize):
+    return derive_for(moe_block(router, normalize=normalize), ADAM)
+
+
 @pytest.mark.parametrize("normalize", [True, False])
 def test_a_softmax_router_is_starved_only_under_normalised_weights(normalize):
     """Probabilities over all N experts couple every logit through the softmax's normaliser: dx_j = p_j (g_j - <p, g>).
     Normalised weights s_e / sum_selected s are invariant to a common scale of the scores, so <p, g> = 0 and the logits'
     gradient keeps the selection: the router is starved with the experts. Unnormalised weights are not: every logit
     gets gradient at every position, so the router is dense and only the experts are starved."""
-    (starved,) = [f for f in lint(moe_block("softmax", normalize=normalize), sizes=MOE_SIZES) if f.kind == "starved"]
+    derivation = _moe_derivation("softmax", normalize)
+    (starved,) = [f for f in lint(derivation.graph, sizes=MOE_SIZES, derivation=derivation) if f.kind == "starved"]
     assert starved.params == ("W_down", "W_gate", *(("W_router",) if normalize else ()), "W_up")
 
 
@@ -808,7 +815,8 @@ def test_unselected_logits_get_gradient_exactly_where_the_router_is_read_dense(r
     a gradient (relative to the selected ones', at every position) exactly where it reads the router dense, a softmax
     under unnormalised weights; a sigmoid's per-member scores and a normalised softmax's keep the selection (rounding)."""
     from tensor_engine.primitives.route import MOE_BASE
-    dense, leak = unselected_leak(moe_block(router, normalize=normalize), MOE_BASE)
+    derivation = _moe_derivation(router, normalize)
+    dense, leak = unselected_leak(derivation.graph, MOE_BASE, derivation)
     assert dense == (router == "softmax" and not normalize)
     assert (leak.min() > 1e-3) if dense else (leak.max() < 1e-12)
 
@@ -828,19 +836,18 @@ def test_a_softmax_with_another_feature_dim_is_read_dense_under_normalised_weigh
     scores = g.feature_reduce(n, (a,), (experts,), "scores", "sum", (-2,), False)
     h = g.add(h, g.route(scores, g.grouped(x, experts, d, "W_e"), experts, topk, "routed", normalize=True), "res")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
-    dense, leak = unselected_leak(g, {"vocab": 16, "d_model": 16, "experts": 4, "topk": 2, "A": 3})
+    dense, leak = unselected_leak(g, {"vocab": 16, "d_model": 16, "experts": 4, "topk": 2, "A": 3}, derive_for(g, ADAM))
     assert dense
     assert leak.min() > 1e-3
 
 
-def unselected_leak(graph, base):
+def unselected_leak(graph, base, derivation):
     """Whether `route.carried_selections` reads the logits ``W_router`` dense along the experts, and per position the
     largest executed (float64) gradient of the unselected members' logits relative to the selected ones'."""
     from tensor_engine.parameterization import parameterize
     from tensor_engine.primitives.route import DENSE, carried_selections
     from tensor_engine.torch_model import GraphModel, Shape
     dense = carried_selections(graph, graph.dims["experts"])[id(graph.tensors["W_router"])] == DENSE
-    derivation = derive_for(graph, ADAM)
     torch.manual_seed(0)
     model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
                        Shape(base, dict.fromkeys(graph.scaling_axes, 1.0), {})).double()

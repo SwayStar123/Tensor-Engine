@@ -296,8 +296,9 @@ def _stack_growths(stack: Stack, ray: Mapping[str, Fraction], leaf) -> dict[str,
 
 def weight_scales(certificate, derivation, init: bool = True, steps: bool = True) -> dict[str, Scale | str | None]:
     """Each weight symbol's growth under the derived rules (a `solve.Derivation`; a str: why none is derived; None:
-    zero): the larger of its ``init`` part, the effective init entry scale times a random block's gain in the use's
-    norm (`param_geometry.use_norm`), and its ``steps`` part, a step's entry scale times fan-in for operator and row
+    zero, also for a parameter the derivation drops, `Derivation.dropped`): the larger
+    of its ``init`` part, the effective init entry scale times a random block's gain in the use's norm
+    (`param_geometry.use_norm`), and its ``steps`` part, a step's entry scale times fan-in for operator and row
     norms (attained by an aligned rank-one step; for a flat-spectrum step, Muon's or a dual's, the spectral norm's
     gain is fan_in - rank / 2, `rules.update_gains`), else 1; a step of any other structure is bounded by the aligned
     one, loose for it. Assumed: `ASSUMED`'s first entry."""
@@ -305,14 +306,15 @@ def weight_scales(certificate, derivation, init: bool = True, steps: bool = True
     from .rules import param_structure, update_gains, update_rank
 
     def scale(op):
-        result = derivation.params.get(op.param.name)
+        name = op.param.name
+        result = derivation.params.get(name)
         if result is None:
-            return f"{op.param.name}: no derived rule"
+            return None if name in derivation.dropped else f"{name}: no derived rule"
         if "parameter_map" in op.attrs:
-            return f"{op.param.name}: used through a parameter map, whose norm's growth is not derived"
+            return f"{name}: used through a parameter map, whose norm's growth is not derived"
         norm = use_norm(op)
         if norm.kind is None:
-            return f"{op.param.name}: {norm.reason}"
+            return f"{name}: {norm.reason}"
         fan_in, fan_out = norm.fan_in, norm.fan_out
         # a Gaussian block's operator norm is Theta(sqrt(rows) + sqrt(cols)) with high probability
         random = {"spectral": (fan_in - fan_out / 2).max(fan_in / 2), "rows": fan_in}.get(norm.kind, UNIT)

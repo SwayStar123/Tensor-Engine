@@ -165,10 +165,10 @@ def test_vanishing_z_dot_is_stated_where_an_input_may_depend_on_its_weight(case)
     from tensor_engine import ADAM, derive_for
     build, expected = Z_DOT_CASES[case]
     graph = build()
+    d = derive_for(graph, ADAM)         # marks each use's input (`roles.refresh_weight_reads`)
     stated = {op.output.name for op in graph.ops
               if op.kind == "linear" and VANISHING_Z_DOT in primitives.of(op).stated(op)}
     assert stated == expected(graph)
-    d = derive_for(graph, ADAM)
     assert (VANISHING_Z_DOT in d.stated) == bool(stated)
     decided = {op.output.name for op in graph.ops if op.kind == "linear" and primitives.of(op).decided(op)}
     assert not decided & stated      # a use states it or records it derived, never both
@@ -254,9 +254,13 @@ def test_coherent_tied_linear_use_reports_the_clt_forward_assumption_of_its_rema
 def _carriers(graph, stated=RANDOM_BACKWARD_INDEPENDENCE, optimizer=None, assumptions=Assumptions()):
     """The parameters `derive_for` attaches ``stated`` to (default Adam), after checking the graph-level report."""
     from tensor_engine import ADAM, derive_for
-    d = derive_for(graph, optimizer or ADAM, assumptions)
-    carry = {name for name, found in d.param_stated.items() if stated in found}
-    assert (stated in d.stated) == bool(carry)
+    return _carried(derive_for(graph, optimizer or ADAM, assumptions), stated)
+
+
+def _carried(derivation, stated):
+    """`_carriers` of one derivation, for a graph read for more than one ``stated``."""
+    carry = {name for name, found in derivation.param_stated.items() if stated in found}
+    assert (stated in derivation.stated) == bool(carry)
     return carry
 
 
@@ -636,10 +640,11 @@ def test_contract_gradient_independence_rests_on_the_parameters_upstream_of_the_
 def test_fixed_sequence_attention_states_no_gradient_regime_over_positions(graph):
     """The attention gradients' sums over the keys (da) and the queries (db, dv) are over a fixed count when the
     sequence is fixed: no regime about a growing sum is stated."""
+    from tensor_engine import ADAM, derive_for
     from tensor_engine.assumptions import CONTRACT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE
-    g = getattr(M, graph)()
-    assert _carriers(g, CONTRACT_GRADIENT_INDEPENDENCE) == set()
-    assert _carriers(g, VALUES_GRADIENT_INDEPENDENCE) == set()
+    d = derive_for(getattr(M, graph)(), ADAM)
+    assert _carried(d, CONTRACT_GRADIENT_INDEPENDENCE) == set()
+    assert _carried(d, VALUES_GRADIENT_INDEPENDENCE) == set()
 
 
 ATTENTION_COUNT_CASES = {
@@ -1014,17 +1019,20 @@ def test_stream_gradient_independence_rests_on_the_parameters_upstream_of_the_br
     through the stream), not the head's collapse gate or readout, which carry only the coefficient gradients' regime
     (the collapse mix's weights); frozen block parameters carry neither. The conformance graph's streams are fixed, so
     the gate is off."""
+    from tensor_engine import ADAM, derive_for
     from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
     from tensor_engine.primitives import hyper_residual
     from tensor_engine.primitives.hyper_residual import HyperResidual, STREAM_GRADIENT_INDEPENDENCE
     assert STREAM_GRADIENT_INDEPENDENCE not in HyperResidual.assumes
     block = {"embed", "ln", "W_pre", "S_pre", "W_post", "S_post", "W_res", "S_res", "W_up", "W_down"}
     g = hyper_residual.conformance_graph()
-    assert _carriers(g, STREAM_GRADIENT_INDEPENDENCE) == block
-    assert _carriers(g, COEFFICIENT_GRADIENT_INDEPENDENCE) == block | {"W_head_pre", "S_head_pre"}
+    d = derive_for(g, ADAM)
+    assert _carried(d, STREAM_GRADIENT_INDEPENDENCE) == block
+    assert _carried(d, COEFFICIENT_GRADIENT_INDEPENDENCE) == block | {"W_head_pre", "S_head_pre"}
     g.freeze("W_up", "W_down")
-    assert _carriers(g, STREAM_GRADIENT_INDEPENDENCE) == block - {"W_up", "W_down"}
-    assert _carriers(g, COEFFICIENT_GRADIENT_INDEPENDENCE) == block - {"W_up", "W_down"} | {"W_head_pre", "S_head_pre"}
+    d = derive_for(g, ADAM)
+    assert _carried(d, STREAM_GRADIENT_INDEPENDENCE) == block - {"W_up", "W_down"}
+    assert _carried(d, COEFFICIENT_GRADIENT_INDEPENDENCE) == block - {"W_up", "W_down"} | {"W_head_pre", "S_head_pre"}
 
 
 def _routed_experts(cut=None):
@@ -1077,8 +1085,10 @@ def test_routed_grown_block_statements(experts_axes, top_axes, per_block, aligne
     scores = g.act(g.linear(g.linear(x, d, "A"), experts, "router"), "sigmoid", "scores")
     values = g.linear(g.linear(x, d, "B"), (experts, d), "W")
     g.loss(g.linear(g.route(scores, values, experts, top, "routed"), out, "R"))
-    assert _carriers(g, PER_BLOCK_ACTION, MUON) == per_block
-    assert _carriers(g, ALIGNED_MEMBERS, MUON) == aligned
+    from tensor_engine import derive_for
+    d = derive_for(g, MUON, Assumptions())
+    assert _carried(d, PER_BLOCK_ACTION) == per_block
+    assert _carried(d, ALIGNED_MEMBERS) == aligned
 
 
 def test_aligned_members_are_read_from_the_shared_claim(monkeypatch):

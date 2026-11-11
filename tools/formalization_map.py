@@ -57,6 +57,7 @@ import subprocess
 import sys
 import tempfile
 from collections import defaultdict
+from functools import cache
 from pathlib import Path
 from typing import NamedTuple
 
@@ -241,8 +242,9 @@ ASSUMPTION_DISPOSITIONS = {
     "structural depth …": "conditional modelling assumption — depth is read from one block repeated with identical "
                           "operations; a dependence on depth past the traced blocks is not seen",
     "first-step betas": "user input, stated — the betas the first steps were rendered at",
-    "uniform head scores": "conditional modelling assumption, not proved: head scores, score changes and shares are "
-    "uniform in a growing head count (a max over heads grows logarithmically at Gaussian init)",
+    "head-averaged scores": "conditional modelling assumption: head scores, score changes and shares read as averages "
+    "over a growing head count (shown for canonical-rate SGD in P43, not formalised); their maxima over heads grow "
+    "polylogarithmically",
     "decay equilibrium": "conditional modelling assumption — `claims.WEIGHT_DECAY_EQUILIBRIUM` is proved for updates "
     "orthogonal to the weight; training gradients depend on W",
     "first-step coherence ratios": "conditional modelling assumption, not proved: ratio-of-expectations closures and "
@@ -498,8 +500,11 @@ ASSUMPTION_DISPOSITIONS = {
     "router's own maximality": ("convention — the router's lr is sized by its scores' own Theta(1) step; the routed "
                                 "output's maximality does not force it (p22 Theorem 13)"),
     "boundary avoidance": ("conditional modelling assumption, not proved — trained scores keep a positive selection "
-                           "margin (p22 Theorem 14, at init only; Counterexamples A and B); task 95 measured the tie "
-                           "surviving on a vanishing ray with N - k >= 2, not certified from structure"),
+                           "margin (p22 Theorem 14, at init only; Counterexamples A and B); neither established nor "
+                           "refuted in general: task 95 measured the tie on a vanishing ray with N - k >= 2 on p25's "
+                           "model, and #177's reviews found guarded graphs keeping the cutoff"),
+    "resonant base constants": ("stated exclusion, not checked — the base constants avoid p25's codimension-one "
+                                "resonances (lr * lambda = 1, a resonant zero contrast, the stream collapse)"),
     "router's own descent": ("conditional modelling assumption — the weights' change takes its exponents from the "
                              "router's per-position descent step; claims.ROUTE_WEIGHTS_SPLIT proves its consequence "
                              "for i.i.d. Gaussian values only"),
@@ -521,7 +526,8 @@ ASSUMPTION_DISPOSITIONS = {
     "step sized at the init gradient": "conditional regime assumption — stated under `GradientScale.INIT` on each gradient-linear step whose training-scale gradient exceeds its init-scale one on some ray (or does not settle): the lr sized at the init gradient over-steps once training grows it (tests/test_gradient_peak.py)",
     "step falling with the gradient": "conditional modelling assumption — a step falling with the gradient is sized at the training scale; its damping caps the peak at the constant `calculus.falling_step_cap` (closed form for Shampoo-like damping, checked on executed steps at degrees -1 and -2 and numerically at other powers, not proved); another damping shape is capped without a number; an undamped one is refused",
     "per-token positions": "conditional modelling assumption — the ray coupling of the graph's positions axis to the tokens per step is not visible in the IR (an axis named batch or tokens is refused); tests/test_rule_findings.py section 5",
-    "spread attention": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys)",
+    "spread attention": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys), and a noncancelling output gradient (`claims.SOFTMAX_DERIVATIVE_NONCANCELLATION`)",
+    "key-count score rate": "conditional modelling assumption — the logit lr along a growing count depends on the input Gram and the loss (P42)",
     "spread feature softmax": "conditional modelling assumption — O(1) logits put a factor e^{sigma sqrt(2 ln N)} on "
                               "the largest weights; sharp logits violate the 1/N weights",
     "spread pooling": "conditional modelling assumption — pooled inputs may remain correlated instead of averaging down",
@@ -632,7 +638,8 @@ ASSUMPTION_DISPOSITIONS = {
                          "non-Gaussian law only for square hidden matrices in NETSOR⊤-form programs (`init_law.stated`); "
                          "vector-like parameters, rectangular matrices, softmax / norm ops and Adam / Muon training are "
                          "not covered; no derived exponent depends on the law"),
-    "probed effective positions": ("diagnostic — finite-size joint-gradient P_eff for the supplied examples, stored "
+    "probed effective positions": ("diagnostic — finite-size joint-gradient covariance P_eff (a sign update's only "
+                                   "for jointly Gaussian coordinates) for the supplied examples, stored "
                                    "on the ops by `frontend._probe_effective_positions`; no rule reads it"),
     "regular map of a constant parameter": ("frontend representation — an elementwise map of a constant-initialised "
                                             "parameter (f, f' finite and nonzero there) is read as that parameter"),
@@ -685,6 +692,8 @@ RESEARCH_AREA_REASONS = {
     "DepthRay": "joint width-depth research verifying the derived depth exponents (tested against derive_for); no rule reads it",
     "Steps": "worked training-step theory, not a shipped rule",
     "Gaussian": "probability infrastructure, not a shipped rule",
+    "StepShare": "special cases of the step-one attainment, damping-floor and rank-window assumptions (P40); no rule reads them",
+    "SignStein": "special cases of the sign-update coherence and noncancellation assumptions (P41); no rule reads them",
     "Programs": "Tensor Programs research semantics, not a shipped rule",
     "ProgramsAS": "almost-sure forms of the Tensor Programs limits, not a shipped rule",
     "AdamNet": "Tensor Programs limits of Adam-trained networks (generic IR), not a shipped rule",
@@ -724,6 +733,9 @@ RESEARCH_AREA_REASONS = {
     "ErfBridge": "verified numerical-function infrastructure, not a shipped exponent rule",
     "PreNormLimit": "pre-norm limit research, not a shipped rule",
     "AttentionHeads": "growing-head limit research, not a shipped rule",
+    "HeadScores": ("deterministic cores of P43 (softmax extremes, head shares) behind the stated "
+                   "`head-averaged scores` and the `HeadSup` hypothesis; no rule computes from them"),
+    "SpreadAttention": "deterministic cores of P42 (repeated-key spread, derivative noncancellation) on the executed softmax; special cases of `spread attention`, no rule computes from them",
     "Blocks": "block Tensor Programs research, not a shipped rule",
     "Universality": "init-law universality research (non-Gaussian and Haar init limits); `init_law.stated` cites it, no rule computes from it",
     "BlockDepthTwo": "two-step depth-scale research for blocks of two matrices (alpha=1/2 vs 1); verifies the stated depth exponents, no rule reads it",
@@ -1290,6 +1302,75 @@ def stated_sites() -> tuple[dict[str, dict], list[str]]:
     return dict(sites), computed
 
 
+DECIDERS = ("Decided", "_decide")     # the calls that record a decided obligation
+
+
+def _calls_decider(node) -> bool:
+    return any(isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", None)) in DECIDERS
+               for n in ast.walk(node))
+
+
+def _references(tree, idents: set[str]) -> tuple[set[str], set[str]]:
+    """The identifiers of ``idents`` this module (stated, decided): uses inside a `Decided` / `_decide` call (or a
+    comprehension building them from it) name a decided obligation; any other use, such as placing one in a stated
+    list, states it."""
+    stated: set[str] = set()
+    decided: set[str] = set()
+
+    def names_decision(node, ancestors) -> bool:
+        for a in ancestors:
+            if isinstance(a, ast.Call) and _calls_decider(a) and any(node in ast.walk(x) for x in
+                                                                     (*a.args, *(k.value for k in a.keywords))):
+                return True
+            if isinstance(a, (ast.ListComp, ast.SetComp, ast.GeneratorExp)) and _calls_decider(a.elt) \
+                    and any(node in ast.walk(g.iter) for g in a.generators):
+                return True
+        return False
+
+    def visit(node, ancestors):
+        ident = node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else None
+        if ident in idents and not isinstance(getattr(node, "ctx", None), ast.Store):
+            (decided if names_decision(node, ancestors) else stated).add(ident)
+        for child in ast.iter_child_nodes(node):
+            visit(child, (*ancestors, node))
+    visit(tree, ())
+    return stated, decided
+
+
+def decided_only_in(trees: list, sites: dict[str, dict]) -> frozenset[str]:
+    """The stated names of ``sites`` that nothing in ``trees`` states: each is held by module constants only, and
+    every use of those constants names a decided obligation (`_references`), at least one. They are `Decided`
+    records, not assumptions."""
+    held: dict[str, list[str]] = {}
+    for tree in trees:
+        constants = {t.id: node.value.value for node in tree.body if isinstance(node, ast.Assign)
+                     and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+                     for t in node.targets if isinstance(t, ast.Name)}
+        for node in tree.body:
+            value = node.value if isinstance(node, (ast.Assign, ast.AnnAssign)) else None
+            if isinstance(value, ast.Call) and getattr(value.func, "id", getattr(value.func, "attr", None)) == "Stated":
+                target = node.target if isinstance(node, ast.AnnAssign) else node.targets[0]
+                keywords = {k.arg: k.value for k in value.keywords}
+                held[target.id] = _literal_names(value.args[0] if value.args else keywords["name"], constants)
+    found = [_references(tree, set(held)) for tree in trees]
+    stated = set().union(*(f[0] for f in found))
+    decided = set().union(*(f[1] for f in found)) - stated
+    out = set()
+    for name, info in sites.items():
+        owners = [ident for ident, names in held.items() if name in names]
+        if owners and {x.rpartition(".")[2] for x in info["sites"]} == set(owners) and set(owners) <= decided:
+            out.add(name)
+    return frozenset(out)
+
+
+@cache
+def decided_only() -> frozenset[str]:
+    """`decided_only_in` over the engine's package."""
+    package = ROOT / "tensor_engine"
+    return decided_only_in([ast.parse(path.read_text(encoding="utf-8")) for path in sorted(package.rglob("*.py"))],
+                           stated_sites()[0])
+
+
 def rule_gaps() -> dict[str, str]:
     """Primitive kind or transform name -> its label, for every primitive / transform whose rule code reads no
     claim."""
@@ -1327,6 +1408,7 @@ def flags(bridge) -> list[str]:
         return ", ".join(f"`{area_of[n][0]}.{n}` ({bridge(*area_of[n])})" for n in names)
 
     sites, computed = stated_sites()
+    only_decided = decided_only()
     groups: dict[str, list[str]] = defaultdict(list)
     for name in sorted(sites):
         info = sites[name]
@@ -1335,7 +1417,7 @@ def flags(bridge) -> list[str]:
                         if info[key])
         line = (f"- {name} — {ASSUMPTION_DISPOSITIONS[name]}{links}. At "
                 + ", ".join(f"`{s}`" for s in info["sites"]))
-        group = ("d" if name in OUTSIDE_THE_DERIVATION else "a" if info["consequence"] else
+        group = ("e" if name in only_decided else "d" if name in OUTSIDE_THE_DERIVATION else "a" if info["consequence"] else
                  "b" if info["special_cases"] else "c")
         groups[group].append(line)
     out += ["**Stated assumptions** (`assumptions.Stated`: every `Stated(...)` built with a literal name in "
@@ -1347,7 +1429,9 @@ def flags(bridge) -> list[str]:
                        ("b", "Explicit assumption, only a special case proved"),
                        ("c", "Explicit assumption, nothing proved"),
                        ("d", "Not a derivation rule's assumption: diagnostic, executor or validation statements and "
-                             "solver obligations checked on the derived point")):
+                             "solver obligations checked on the derived point"),
+                       ("e", "Not an assumption: only a decided obligation (`Derivation.decided`) names it, nothing "
+                             "states it")):
         out += [f"*({key}) {title}* ({len(groups[key])}):", "", *groups[key], ""]
     out += ["`Stated(...)` calls whose name is computed (they rebuild serialised assumptions): "
             + ", ".join(f"`{s}`" for s in dict.fromkeys(computed)), ""]

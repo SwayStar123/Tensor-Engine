@@ -4,7 +4,8 @@
 A structural-zero analysis over the graph with one small rule per primitive (`Primitive.forward_zero`,
 `backward_zero`, `changes`), given the zero-initialised parameters. A parameter's update at step k is nonzero iff its
 gradient at theta_{k-1} is (every update transform has T(g) = 0 iff g = 0: the pairing claims; weight decay keeps 0 at
-0). A parameter whose gradient is zero at the analysis's fixed point never moves: an exact saddle
+0), except a nonzero parameter whose step moves it on a zero gradient (``stepping``: L2 coupled into a normalised
+step), which moves from step 1. A parameter whose gradient is zero at the analysis's fixed point never moves: an exact saddle
 (zero_gradient_fixed_point), reported as `DegenerateInit` (`solve.derive` rejects it), not as a rate; so is a selection
 whose ranking is zero or copied along the ranked dim at init (every position ties). Generically: a sum
 of structurally nonzero terms is nonzero (analyticity makes exact cancellation non-generic).
@@ -28,7 +29,7 @@ from .exponents import Envelope, Mono, Scale, mono_max, normal, ray_label, witne
 from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
-from .primitives.base import ANY, LOCAL, PARAM, passes
+from .primitives.base import ANY, LOCAL, PARAM, gets_gradient, passes
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError,
                     InvalidState, Unsettled, evaluate_with_shares, forward_scales, state)
 
@@ -363,8 +364,7 @@ def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool], nu
                                                  pzero[op.param.name] if op.param else None)
         for t, flag in zip(op.inputs, flags):
             gzero[t.name] = gzero[t.name] and flag
-        if (op.param is not None and param_zero is False and op.output.name not in null
-                and not op.attrs.get("parameter_detached")):        # a detached use passes the parameter no gradient
+        if gets_gradient(op, param_zero) and op.output.name not in null:
             live.add(op.param.name)
     return live, gzero
 
@@ -374,8 +374,9 @@ class Onset:
     """Structural onset of every parameter's update and every tensor's change.
 
     Steps are optimizer steps k = 1, 2, ...: step k uses the gradient at theta_{k-1} and produces theta_k
-    (theta_0 = init). ``update[p]``: the first k whose update of p is nonzero (it stays nonzero after: liveness
-    only grows). ``nonzero[x]``: the first index j with x(theta_j) not identically zero (0: at init), for
+    (theta_0 = init). ``update[p]``: the first k whose gradient of p, so its gradient-driven update, is nonzero (it
+    stays nonzero after: liveness only grows). ``moved[p]``: the first k whose step of p is nonzero (``update``, or 1
+    for a nonzero ``stepping`` parameter). ``nonzero[x]``: the first index j with x(theta_j) not identically zero (0: at init), for
     parameters and tensors. ``change[t]``: the first k with t(theta_k) - t(theta_{k-1}) not identically zero.
     ``grad[t]``: the first k with a tensor loss gradient (taken at theta_{k-1}) not identically zero.
     None: never (exactly, not "within a horizon": the analysis runs to its fixed point)."""
@@ -399,6 +400,7 @@ class Onset:
     # the other re-selecting ops whose ranking tensor is identical copies at init along the dim it ranks (its last) at
     # some query (`_init_blocks`, any block's; e.g. one score broadcast to every member), with that dim: it ties there
     copied: dict[str, str] = field(default_factory=dict)
+    moved: dict[str, int | None] = field(default_factory=dict)
 
     @property
     def never(self) -> list[str]:
@@ -444,9 +446,10 @@ def zero_at_init(graph: Graph, zero: Iterable[str] = ()) -> tuple[frozenset[str]
     return params, _zeros(graph, {p: p in params for p in graph.params})
 
 
-def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
+def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping: Collection[str] = ()) -> Onset:
     """Structural onset analysis, with the parameters `zero_params` zero at init. ``strict``: raise `DegenerateInit` on
-    an exact saddle (else it is listed in ``Onset.never``)."""
+    an exact saddle (else it is listed in ``Onset.never``). ``stepping``: the parameters whose step is nonzero on a
+    zero gradient (`Optimizer.steps_at_zero_gradient`); nonzero at init, they move from step 1."""
     zero = zero_params(graph, zero)
     nonzero: dict[str, int | None] = {p: None if p in zero else 0 for p in graph.params}
     update: dict[str, int | None] = {}
@@ -472,17 +475,19 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
             break
         j += 1
     states.append(states[-1])                       # nothing new after the fixed point
+    moved = {p: 1 if p in stepping and p not in zero and graph.params[p].trainable else update.get(p)
+             for p in graph.params}
     for t in graph.tensors.values():
         nonzero[t.name] = next((i for i, (_, z) in enumerate(states) if not z[t.name]), None)
     change: dict[str, int | None] = {t: None for t in graph.tensors}
     for k in range(1, len(states)):
         (pz0, z0), (_, z1) = states[k - 1], states[k]
-        moved = {p for p, s in update.items() if s <= k}
+        steps = {p for p, s in moved.items() if s is not None and s <= k}
 
-        def rule(op, d, z0=z0, z1=z1, pz0=pz0, moved=moved):
+        def rule(op, d, z0=z0, z1=z1, pz0=pz0, steps=steps):
             p = op.param.name if op.param else None
             return of(op).changes(op, [d[t.name] for t in op.inputs], [z0[t.name] for t in op.inputs],
-                                  [z1[t.name] for t in op.inputs], p in moved, pz0[p] if p else None)
+                                  [z1[t.name] for t in op.inputs], p in steps, pz0[p] if p else None)
         flags = forward_sweep(
             graph, rule, lambda name: False,
             lambda x, previous, start, ops: x or any(previous[r.output.name] for r in ops))
@@ -500,7 +505,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
     result = Onset(zero, {p: update.get(p) for p in graph.params}, nonzero, change, grad,
                    sorted(set(graph.params) - used), list(eps_dominated(graph, zero)),
                    sorted(p for p, prm in graph.params.items() if not prm.trainable), block_null(graph, zero), tied,
-                   copied)
+                   copied, moved)
     return result.check() if strict else result
 
 
@@ -682,14 +687,20 @@ def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
             derivation.evaluated_factors, optimizer, reading)
     key = (*map(id, read), damping)
     if key not in derivation.orders_memo:
-        derivation.orders_memo[key] = read, _orders(derivation, optimizer, damping, reading)
+        with rule_memo.scope():
+            derivation.orders_memo[key] = read, _orders(derivation, optimizer, damping, reading)
     return derivation.orders_memo[key][1]
 
 
 def _orders(derivation, optimizer, damping: bool, reading) -> Orders:
-    out = _recurrence(derivation, optimizer, damping, reading, aligned=True)
+    # both recurrences start from one reading and steady state (`rule_memo.once`: the second replays its logs)
+    read = (derivation.graph, rule_memo.token(derivation.assumptions), derivation.scales, derivation.forward,
+            derivation.evaluated_factors, reading)
+    def start():
+        return rule_memo.once(("orders start", *map(id, read)), read, lambda: _start(derivation, reading))
+    out = _recurrence(derivation, optimizer, damping, start, aligned=True)
     try:
-        unaligned = _recurrence(derivation, optimizer, damping, reading, aligned=False)
+        unaligned = _recurrence(derivation, optimizer, damping, start, aligned=False)
     except (InvalidState, NoLimit):     # no order to compare with: every order rests on the alignment
         unaligned = None
     inputs = {t for t, tensor in derivation.graph.tensors.items() if tensor.producer is None}   # gradients unused
@@ -703,27 +714,37 @@ def _orders(derivation, optimizer, damping: bool, reading) -> Orders:
     return out
 
 
-def _recurrence(derivation, optimizer, damping: bool, reading, aligned: bool) -> Orders:
-    """`orders`' recurrence; ``aligned`` false: every step's gradients and changes at the init-scale coherence (the
-    alignment training builds never built)."""
-    graph = derivation.graph
-    geometry = param_geometry(graph)
-    trained = [p for p, r in derivation.params.items() if r.mu is not None]      # not frozen or untrained
-    zero = zero_init_params(derivation)
-    dormant = zero - set(trained)       # frozen zero-init: zero for good, never read at its stand-in growth
-    on = onset(graph, zero, strict=False)
+def _start(derivation, reading) -> tuple:
+    """(the assumptions the steps are read under, their unsettled-share statements, the training state's change, tensor
+    gradient and parameter gradient, the init-scale parameter gradient): what `_recurrence` starts from."""
     scales, a = derivation.scales, derivation.assumptions
     unsettled = ()
     if reading is None:
         read = a
     else:
-        evaluated = evaluate_with_shares(graph, scales, replace(reading, propagation=None),
+        evaluated = evaluate_with_shares(derivation.graph, scales, replace(reading, propagation=None),
                                          derivation.evaluated_factors)
         if not evaluated.settled:       # no orders are read off an unsettled evaluation (`solve.Unsettled`)
             raise Unsettled(evaluated.unsettled)
         read = evaluated.assumptions
         unsettled = tuple(Stated("unsettled built shares", issue) for issue in evaluated.issues
                           if issue.startswith(UNSETTLED_SHARES))
+    training = state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING))
+    at_init = state(derivation, scales, replace(a, gradient_scale=GradientScale.INIT))[2]
+    return read, unsettled, *training, at_init
+
+
+def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple], aligned: bool) -> Orders:
+    """`orders`' recurrence from ``start()`` (`_start`); ``aligned`` false: every step's gradients and changes at the
+    init-scale coherence (the alignment training builds never built)."""
+    graph = derivation.graph
+    geometry = param_geometry(graph)
+    trained = [p for p, r in derivation.params.items() if r.mu is not None]      # not frozen or untrained
+    zero = zero_init_params(derivation)
+    dormant = zero - set(trained)       # frozen zero-init: zero for good, never read at its stand-in growth
+    on = onset(graph, zero, strict=False)
+    scales = derivation.scales
+    read, unsettled, change, tensor_grad, training, at_init = start()
     prop = read.propagation or Propagation()
 
     def built_by(k: int, scale: GradientScale):
@@ -731,8 +752,6 @@ def _recurrence(derivation, optimizer, damping: bool, reading, aligned: bool) ->
         dead = [(t, None) for t, j in on.grad.items() if j is None or j > k]
         return replace(read, gradient_scale=scale, propagation=Propagation((*prop.shares, *dead), prop.default))
 
-    change, tensor_grad, training = state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING))
-    at_init = state(derivation, scales, replace(a, gradient_scale=GradientScale.INIT))[2]
     steady = {"grad": {p: training[p] for p in trained}, "update": {p: scales[p].mu for p in trained},
               "tensor_grad": tensor_grad, "delta": change}
     out = Orders([], [], [], [], steady, (TRANSIENT_PROPAGATION, *unsettled))

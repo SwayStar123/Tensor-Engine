@@ -18,8 +18,8 @@ import torch.nn.utils.parametrize as parametrize
 from tensor_engine import ADAM, MUON, SGD, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
 from tensor_engine import rule_memo
 from tensor_engine import init_law
-from tensor_engine.activations import ACTIVATIONS, resolve
-from tensor_engine.assumptions import (UNREACHED_PARAMETER, ExactRank, bounded_data,
+from tensor_engine.activations import ACTIVATIONS, resolve, sqrt_softplus
+from tensor_engine.assumptions import (GRADIENT_CUT_PARAMETER, UNREACHED_PARAMETER, ExactRank, bounded_data,
                                        bounded_input_range, positive_input_floor, subgaussian_input)
 from tensor_engine.parameterization import Status
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
@@ -539,7 +539,7 @@ def test_probe_reports_effective_positions_without_fitting_an_exponent():
     op.attrs["probed_effective_positions"] = ((1000.0, 0.01), (7.0, 19.0))
     after = parameterize(derive_for(traced.graph, ADAM), ADAM)["proj.weight"]
     assert before == after
-    assert any("Finite-size joint-gradient P_eff diagnostics" in stated.statement for stated in derive_for(traced.graph, ADAM).stated)
+    assert any("Finite-size joint-gradient covariance P_eff diagnostics" in stated.statement for stated in derive_for(traced.graph, ADAM).stated)
 
     assert before.lr == Mono.of(width=-1)
 
@@ -4641,7 +4641,8 @@ class SharedProjectedCausal(ProjectedCausal):
 
 def _projected_causal_model(query, key, own_values=True):
     """`ProjectedCausal` traced with ``query * length`` queries over ``key * length`` keys (``own_values``: values of an
-    input of their own; keys and values of one input meet across the keys, which no constant reads)."""
+    input of their own; keys and values of one input meet across the keys, which the init moment carries through the
+    values' position correlation and the first-step constant does not read)."""
     from tensor_engine.torch_model import GraphModel, Shape
 
     def example(m):
@@ -9720,6 +9721,22 @@ def test_coordinate_dropout_first_step_uses_unequal_source_extent():
     gradient = rule.backward(Stat(3.0, uses=source_uses, positions=5))[0]
     np.testing.assert_allclose(gradient.uses.within, expected_within)
     np.testing.assert_allclose(gradient.uses.across_matrix, 0.75 * source_uses.across_matrix)
+
+
+def test_tracing_leaves_fx_patch_table_unchanged():
+    """A trace keeps a leaf function (here an activation) as one node, yet neither it nor a recompile of its graph adds
+    to fx's process-wide patch table, which every later trace walks (`frontend._unregistered`)."""
+    from torch.fx._symbolic_trace import _wrapped_fns_to_patch
+
+    class Score(nn.Module):
+        def forward(self, x):
+            return sqrt_softplus(x)
+
+    before = dict(_wrapped_fns_to_patch)
+    gm = _symbolic_trace(Score(), (torch.randn(2, 3),))
+    gm.recompile()
+    assert [n.target for n in gm.graph.nodes if n.op == "call_function"] == [sqrt_softplus]
+    assert _wrapped_fns_to_patch == before
 
 
 class _Hidden(nn.Module):

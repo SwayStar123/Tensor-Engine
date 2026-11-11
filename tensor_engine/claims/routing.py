@@ -239,8 +239,8 @@ ROUTED_EFFECTIVE_POSITIONS = Claim(
                "max(1, (n + 1) q) <= 1 + n q <= 2 max(1, (n + 1) q) for q in [0, 1]. The selected summands' sizes "
                "differ by bounded factors (each scaled by its position's routing weight; stated as routed sign "
                "coherence by the gains that read P_eff where M grows; the position-wise Jacobians between the route "
-               "and the parameter are those of the dense sign rule), so the sign update's "
-               "coherence c^2 / (c^2 + v) is Theta(1 / M): P_eff = Theta(M) (this step is stated, not proved; Lean "
+               "and the parameter are those of the dense sign rule), so the sign update's coherence c^2 / (c^2 + v) "
+               "is Theta(1 / M): P_eff = Theta(M) (Gaussian positions; this step is stated, not proved; Lean "
                "proves the count's mean, variance and bounds). Exponent reading along a scaling base s with P = "
                "s^positions, k = s^top, N = s^members: max(0, positions + top - members)."),
     terms=((), (("positions", F(1)), ("top", F(1)), ("members", F(-1)))),
@@ -394,7 +394,7 @@ _ROUTE_WEIGHTS = ("upper_only: the weights' part along the output gradient at th
                   "stated (`summed router update`; a toy layer measures it far below: findings 2026-10-31)")
 _TIES = "upper_only: product terms of a change can cancel (ties)"
 _POSITIONS = ("upper_only: routed_effective_positions proves only the selected-position count M's law; the effective "
-              "count P_eff = Theta(M) is stated (routed sign coherence) and enters negatively")
+              "count P_eff = Theta(M) (Gaussian positions) is stated (routed sign coherence) and enters negatively")
 _OWN = "exact: given uncorrelated members' own changes"
 ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- act: softplus, sqrt_softplus -----

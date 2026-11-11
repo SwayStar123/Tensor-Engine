@@ -8,7 +8,8 @@ lives here, outside the engine.
     python -m tensor_engine.claims.solver_certificates [--write]     # the same (the command the files name)
 
 prints (or writes) formal/TensorEngine/Proofs/Solver/<Name>.lean for every derivation in `CERTIFIED`: the LP
-certificates, sampled envelope checks and uniqueness data (order independence, trade-offs, face bounds) of each solve.
+certificates, sampled envelope checks and uniqueness data (order independence, trade-offs, face bounds) of each solve,
+with one module per solve and per retained search under <Name>/ (see `render_lean_modules`).
 
 The derivations: the MLPs under SGD / Adam / Muon, an MLP with a positions axis, the
 deep transformer on width and depth (also tied, with nGPT's normalised stream, and with grouped-query attention), a
@@ -27,7 +28,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))  # this checkout, not the editable install
 
-from tensor_engine.claims.solver_certificates import CERT_DIR, capture, certify, render_lean_file  # noqa: E402
+from tensor_engine.claims.solver_certificates import CERT_DIR, capture, certify, render_lean_modules  # noqa: E402
 from tensor_engine.uniqueness import analyse  # noqa: E402
 
 CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransformerAdam", "TransformerAdam",
@@ -103,12 +104,13 @@ def uniqueness(name: str) -> tuple:
     return tuple(dataclasses.replace(a.certificate, label=f"u{k}") for k, a in enumerate(analyses(name)))
 
 
-def lean_file(name: str) -> str:
-    return render_lean_file(name, *certificates(name), uniqueness=list(uniqueness(name)))
+def lean_modules(name: str) -> dict[str, str]:
+    """{path under Proofs/Solver: text} of one certified derivation (the umbrella <name>.lean and its modules)."""
+    return render_lean_modules(name, *certificates(name), uniqueness=list(uniqueness(name)))
 
 
 def files() -> dict[Path, str]:
-    return {CERT_DIR / f"{name}.lean": lean_file(name) for name in CERTIFIED}
+    return {CERT_DIR / path: text for name in CERTIFIED for path, text in lean_modules(name).items()}
 
 
 def main():
@@ -119,6 +121,7 @@ def main():
         if not args.write:
             print(f"-- {path}\n{text}")
         elif not path.exists() or path.read_text(encoding="utf-8") != text:
+            path.parent.mkdir(exist_ok=True)
             path.write_text(text, encoding="utf-8", newline="\n")
             print(f"wrote {path}")
 

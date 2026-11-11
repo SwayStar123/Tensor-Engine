@@ -413,11 +413,9 @@ class Graph:
         unknown = [n for n in names if n not in self.params]
         if unknown:
             raise ValueError(f"unknown parameters {unknown}")
-        from .roles import refresh_tied_reads           # cycle: roles imports the graph
         self.depth_tied |= set(names)
         for name in names:
             self.params[name].tied = self.params[name].depth_tied = True
-        refresh_tied_reads(self)
 
     def require_unit(self, t: Tensor) -> None:
         """Require ``t`` to be exactly unit scale at init, not merely O(1) or smaller: the
