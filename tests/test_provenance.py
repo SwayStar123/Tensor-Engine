@@ -1378,19 +1378,89 @@ def test_a_scalar_drawn_gain_leaves_a_coherent_mean_coherent(case):
         assert abs(total / draws - second) <= half < second, (n, total / draws, second, half)
 
 
+def test_a_shared_bias_does_not_certify_a_sum_after_an_independent_centred_product():
+    """S_j=sum_i(W_ij+b_j)V_ij has E[S_j^2]=2n and E[S_j^4]=18n^2+18n.
+
+    Conditional on W,b, S is Gaussian with variance Q=sum_i(W_i+b)^2; E[Q^2]=6n^2+6n.
+    Different summands have zero covariance (independent centred V entries), even though they share b.
+    Chebyshev bands use these exact finite-width moments and independent draw/column pairs.
+    """
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    one, n, k = g.dim("one", base_size=1), g.dim("n", width=1), g.dim("k", base_size=2)
+    w = g.linear(g.input("cw", one), (n, k), "W")
+    v = g.linear(g.input("cv", one), (n, k), "V")
+    h = g.bias(w, "b", dims=(k,), zero_init=False)
+    p = g.mul(h, v, "p")
+    prov = init_provenance(g)
+    assert prov.parity[p.name]["V"] == -1
+    assert "b" in lineage.repeated_along(prov.lineage[p.name], 0, n.base_size)
+    total = g.feature_reduce(p, (n,), (k,), "s", "sum", (2,), False)
+    g.loss(total)
+    for read in (init_provenance, lambda graph: derive_for(graph, SGD),
+                 lambda graph: derive_for(graph, SGD, Assumptions(init_coherent=()))):
+        with pytest.raises(DerivationError, match="unproved_sum_covariance: s"):
+            read(g)
+
+    draws, columns, generator = 4096, 2, torch.Generator().manual_seed(23)
+    unit_input = torch.ones(1, 1, 1, dtype=torch.float64)
+    for width in (8, 16, 32):
+        sizes = {"one": 1, "n": width, "k": columns}
+        ctx = SimpleNamespace(factor=lambda op: 1.0, ratios={"width": width},
+                              numel=lambda dims: math.prod(sizes[dim.name] for dim in dims))
+
+        def execute(weight, other, bias):
+            left = of(w.producer).run(w.producer, [unit_input], weight, ctx)
+            right = of(v.producer).run(v.producer, [unit_input], other, ctx)
+            biased = of(h.producer).run(h.producer, [left], bias, ctx)
+            product = of(p.producer).run(p.producer, [biased, right], None, ctx)
+            return product, of(total.producer).run(total.producer, [product], None, ctx)
+
+        weights = [torch.randn(draws, width, columns, 1, generator=generator, dtype=torch.float64)
+                   for _ in range(2)]
+        bias = torch.randn(draws, columns, generator=generator, dtype=torch.float64)
+        product, result = torch.vmap(execute)(*weights, bias)
+        samples, second = draws * columns, 2 * width
+        half = math.sqrt((14 * width ** 2 + 18 * width) / (samples * CHEBYSHEV))
+        assert abs(result.square().mean().item() - second) <= half
+        assert second + half < width ** 2  # even n^2 is outside the band; the coherent reading is 2n^2
+        covariance = (product[..., 0, :] * product[..., 1, :]).mean().item()
+        assert abs(covariance) <= math.sqrt(6 / (samples * CHEBYSHEV)) < 2
+
+
+@pytest.mark.parametrize("square", [False, True])
+def test_repeated_lineage_requires_covariance_without_a_bias_or_an_odd_parity(square):
+    g = Graph()
+    copies, channel = g.dim("copies", width=1), g.dim("channel", base_size=2)
+    vector = g.linear(g.input("unit", g.dim("unit_dim", base_size=1)), channel, "draw")
+    repeated = g.expand(vector, (copies, channel), "repeated", new=(0,))
+    value = g.mul(repeated, repeated, "squared") if square else repeated
+    g.loss(g.feature_reduce(value, copies, channel, "total", "mean", (2,), False))
+    for read in (init_provenance, lambda graph: derive_for(graph, SGD)):
+        with pytest.raises(DerivationError, match="unproved_sum_covariance: total"):
+            read(g)
+
+
 @pytest.mark.parametrize("broadcast", [True, False])
 def test_a_drawn_bias_broadcast_along_the_sum_is_a_shared_term(broadcast):
     """s = sum_i (W x)_i + b over n: a drawn bias constant along n adds n b, E[S^2] = n + n^2 (unit draws); one per
-    coordinate keeps the sum odd under W's and b's flips, E[S^2] = 2 n. The engine's exponent of the unit-draw sum (s's
-    scale over W's, b's the same) is half the degree; executed (shipped bias, unit draws), S is Gaussian, so the mean of
+    coordinate keeps the sum odd under W's and b's flips, E[S^2] = 2 n. Shared lineage alone no longer certifies the
+    broadcast case; the coordinate case retains its CLT reading. Executed (shipped bias), S is Gaussian, so the mean of
     S^2 lies in the Chebyshev band of variance 2 E[S^2]^2."""
     g = Graph()
     one, n, k = g.dim("one", base_size=1), g.dim("n", width=1), g.dim("k")
     x = g.bias(g.linear(g.input("x", one), (n, k), "W"), "b", dims=(k,) if broadcast else (n, k), zero_init=False)
     g.loss(g.feature_reduce(x, (n,), (k,), "s", "sum", (2,), False))
-    d = derive_for(g, SGD)
-    assert d.params["b"].sigma == d.params["W"].sigma
-    assert 2 * (d.forward["s"].get("width") - d.params["W"].sigma.get("width")) == (2 if broadcast else 1)
+    if broadcast:
+        for read in (init_provenance, lambda graph: derive_for(graph, SGD)):
+            with pytest.raises(DerivationError, match="unproved_sum_covariance: s"):
+                read(g)
+    else:
+        d = derive_for(g, SGD)
+        assert d.params["b"].sigma == d.params["W"].sigma
+        assert d.forward["s"].get("width") - d.params["W"].sigma.get("width") == Fraction(1, 2)
     draws, columns, generator = 4096, 4, torch.Generator().manual_seed(12)
     for width in (64, 256, 1024):
         h = torch.randn(draws, width, columns, generator=generator, dtype=torch.float64)      # W x at x = 1
@@ -1401,9 +1471,9 @@ def test_a_drawn_bias_broadcast_along_the_sum_is_a_shared_term(broadcast):
         assert abs(squares.mean().item() - second) <= half, (width, squares.mean().item(), second, half)
 
 
-@pytest.mark.parametrize("bias_rank, coherent", [(1, True), (2, None), (3, False)])
+@pytest.mark.parametrize("bias_rank", [1, 2, 3])
 @pytest.mark.parametrize("uniform", [False, True])
-def test_joint_reduction_requires_uniform_source_sharing(bias_rank, coherent, uniform):
+def test_joint_reduction_requires_uniform_source_sharing(bias_rank, uniform):
     g = Graph()
     one, k, n = g.dim("one", base_size=1), g.dim("k", width=1), g.dim("n", width=1)
     dims = (k, n, g.dim("c", base_size=2))
@@ -1412,19 +1482,23 @@ def test_joint_reduction_requires_uniform_source_sharing(bias_rank, coherent, un
     if uniform:
         y = g.bias(y, "shared", dims=dims[-1:], zero_init=False)
     g.loss(g.feature_reduce(y, (k, n), dims[-1:], "joint", "sum", (2, 3), False))
-    if coherent is None:
+    if bias_rank == 2:
         with pytest.raises(DerivationError, match="mixed_axis_coherence: joint"):
+            init_provenance(g)
+    elif bias_rank == 1 or uniform:
+        with pytest.raises(DerivationError, match="unproved_sum_covariance: joint"):
             init_provenance(g)
     else:
         (reading,) = [c for c in init_provenance(g).contractions if c.op == "joint"]
-        assert reading.coherent == (coherent or uniform)
+        assert not reading.coherent
 
 
 @pytest.mark.parametrize("axes", [(2, 3), (3, 2)])
 def test_a_joint_sum_refuses_partial_sharing_and_matches_successive_execution(axes):
-    """sum_ki(W_ki + b_i) has second moment n^2 + n^3 at x=1. Successive n then k sums read CLT
-    then coherent, giving exponent 3/2; a joint sum must refuse until it can express those distinct readings.
+    """sum_ki(W_ki + b_i) has second moment n^2 + n^3 at x=1. The inner sum reads CLT; the outer
+    sum refuses its shared entries. A joint sum refuses its mixed-axis sharing before reading an exponent.
     Each executed sum is Gaussian, so its sample mean square / second moment is chi2_draws / draws."""
+    from copy import deepcopy
     from types import SimpleNamespace
     from tensor_engine.primitives import of
 
@@ -1433,19 +1507,20 @@ def test_a_joint_sum_refuses_partial_sharing_and_matches_successive_execution(ax
     k, n = g.dim("k", width=1), g.dim("n", width=1)
     y = g.bias(g.linear(g.input("x", one), (k, n), "W"), "b", dims=(n,), zero_init=False)
     inner = g.feature_reduce(y, (n,), (k,), "inner", "sum", (3,), False)
+    assert not next(c for c in init_provenance(g).contractions if c.op == "inner").coherent
+    joint_graph = deepcopy(g)
     serial = g.feature_reduce(inner, (k,), (), "serial", "sum", (2,), False)
     g.loss(serial)
-    readings = {c.op: c.coherent for c in init_provenance(g).contractions}
-    assert not readings["inner"] and readings["serial"]
-    d = derive_for(g, SGD)
-    assert d.params["b"].sigma == d.params["W"].sigma
-    assert d.forward["serial"].get("width") - d.params["W"].sigma.get("width") == Fraction(3, 2)
+    for read in (init_provenance, lambda graph: derive_for(graph, SGD)):
+        with pytest.raises(DerivationError, match="unproved_sum_covariance: serial"):
+            read(g)
 
-    joint = g.feature_reduce(y, (k, n), (), "joint", "sum", axes, False)
-    g.loss(joint)
+    joint_y = joint_graph.tensors[y.name]
+    joint = joint_graph.feature_reduce(joint_y, joint_y.dims, (), "joint", "sum", axes, False)
+    joint_graph.loss(joint)
     for read in (init_provenance, lambda graph: derive_for(graph, SGD)):
         with pytest.raises(DerivationError, match="mixed_axis_coherence: joint"):
-            read(g)
+            read(joint_graph)
 
     draws, generator = 4096, torch.Generator().manual_seed(19)
     for width in (8, 16, 32):

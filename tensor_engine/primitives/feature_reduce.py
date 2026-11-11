@@ -48,7 +48,7 @@ class FeatureReduce(Primitive):
     builders = ("feature_reduce",)
     output_factor = True
     assumes = (ALIGNED_CHANGES,)
-    # a sum of entries that may share a mean or a source (`init_parity`) is a law-of-large-numbers sum
+    # `init_parity` selects a mean reading only without unresolved coordinate dependence
     rule_set = linear_reduction("feature_reduce", SIZE, Flag("init_coherent"))
 
     def axis_links(self, op):
@@ -191,8 +191,7 @@ class FeatureReduce(Primitive):
         return any(d)
 
     def init_parity(self, op, xs, sweep):
-        # over a growing dim: coherent (an LLN sum) if the entries may share a nonzero mean (no flip of a random source
-        # makes them odd; a graph input's entries rest on the data law) or read one source entry at several coordinates
+        # Repeated sources establish dependence, not a nonzero conditional mean or pair covariance.
         x, over = op.inputs[0], op.attrs["over"]
         if provenance.grows(over):
             read = sweep.out.lineage[x.name]
@@ -206,13 +205,17 @@ class FeatureReduce(Primitive):
                     f"mixed_axis_coherence: {op.output.name} reduces axes with different source sharing; "
                     "the joint init exponent requires per-axis covariance readings")
             repeated = sorted(set().union(*sharing))
+            if repeated:
+                raise DerivationError(
+                    f"unproved_sum_covariance: {op.output.name} reads {', '.join(repeated)} at several reduced "
+                    "coordinates; shared lineage gives only a coherent upper bound, not its attainment "
+                    "or a CLT reading")
             even = random and not provenance.zero_mean(x.name, sweep.out)
             odd = ", ".join(k for k, v in xs[0].items() if v == -1)
-            reason = (f"its entries read {', '.join(repeated)} at several coordinates" if repeated else
-                      f"no flip of {', '.join(sorted(random))} makes its entries odd" if even else
+            reason = (f"no flip of {', '.join(sorted(random))} makes its entries odd" if even else
                       f"odd under {odd}" if odd else "the data law's entries (independent data coordinates)")
-            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, bool(repeated or even),
-                                                                 bool(repeated or even), reason, lineage=True,
+            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, bool(even),
+                                                                 bool(even), reason, lineage=True,
                                                                  operands=(0,)))
         return xs[0]
 
