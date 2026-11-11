@@ -122,24 +122,16 @@ ROUTE_MARGIN's beta = 1 is an init reading; RESONANT_BASE_CONSTANTS states lr la
 the stream collapse (not refused). The exact-copy ranking refusal is `Onset.copied` (#150).
 ## 2026-11-09 — Executed optimizer state survives step normalisation; rank bounds read gain rules
 
-Task 108 group 3 (O-1a/b/c, O-3, A2-2). A wrapper normalising Q by RMS(Q) cancels its size but still executes v <-
-beta2 v + (1-beta2) g^2. Range and compounding therefore retain the inner second-moment prediction on spheres and
-LAMB. A raw sphere takes Q itself before retraction: its Adam moving-beta assumption and hybrid lr/beta clocks equal
-the unconstrained schedule. Normalised spheres, tangent steps and trust ratios set size externally; grafts take size
-from their norm part and bias correction per part (each part's V is corrected, or not, in its own state).
+Task 108 group 3 (PR #175). Normalising a step preserves its retained state. Grafts read bias correction per component;
+raw spheres keep their inner schedule. Adafactor stores fan sums, including eps on every stored term when it enters
+g^2. Compounding reads damping placement and fixed blocks' chi^2_r / k law. Range event rates require one undamped
+square per entry; block statistics and eps floors have no calibrated window. Sparse batch support and conditional
+gradient/statistic scales remain undetermined, as do post-moment and Gram scales.
 
-Orthogonal's per-lag amplitudes are p(h_k / (norm(h) sqrt(uses))) for the executed filter h. Slow memory needs emitted
-beta1, so its lag lift is undetermined, rather than fixed at momentum 0.95. Rank-one bounds compare total
-update gains: the entry scale plus the unit-entry action fan_in - min(rank, fan_in, fan_out)/2. Polar Muon's rank-
-dependent entry scale cancels its action difference; Shampoo2's inverse singular map instead makes the one-use total
-smaller (an upper bound). AdaMuon's normalised entries retain its lower bound, and one-position Adam has no lift.
-
-Reviews (PR #175, r1-r5) fixed or refused, each with an executed regression (`docs/research/generality_audit_detail.md`
-O-1a, A2-2): normalised spheres' lifts; moments of other than g^2 (post-moments, Grams) have no range scale; Adafactor
-stores fan sums, with eps on g^2 in every stored term; eps inside v flushes only with eps; a fixed block flushes by
-chi^2_r / k. Range keeps an entry law only for one undamped square: blocks and eps floors give exponents, no event
-rates; a lookup's batch law is open (read share ~ B, read entry ~ B^-1, executed). Rank-one lifts need one executed
-use, depth-tied layers counted; an unrecorded count refuses a lift.
+Rank-one bounds compare the optimizer's total action gain and require one executed use, including broadcast copies
+and depth-tied layers along the requested ray. Unknown counts or changed damping regimes refuse a lift. Slow-memory
+lag response needs emitted beta1. Evidence and remaining limits: `generality_audit_detail.md`, O-1a and A2-2;
+`test_bounds_rank.py`, `test_precision_range.py`, `test_compounding_bias.py`, `test_beta_clocks.py`.
 
 ## 2026-11-09 — Stream transport is stated along the executed streams, not the whole sphere
 

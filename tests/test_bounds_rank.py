@@ -1,4 +1,6 @@
 """Rank-one bounds come from update gain declarations, independently of named assumptions."""
+from fractions import Fraction
+
 import numpy as np
 import pytest
 
@@ -214,3 +216,21 @@ def test_a_depth_tied_parameter_runs_once_per_layer():
     assert set(rank_one_lifts(d, "width", POLAR_RMS)) == {"A", "B"}
     with pytest.raises(ValueError, match="W: its executed uses per step at the measured counts are unknown"):
         rank_one_lifts(derive_for(_tied_block({}), POLAR_RMS), "width", POLAR_RMS)
+
+
+@pytest.mark.parametrize("layers", [1, 4])
+def test_depth_tied_executions_on_a_joint_axis_do_not_get_a_rank_one_bound(layers):
+    """Even one layer at the base becomes several on the joint width/depth ray. A representative use count of one
+    cannot certify a rank-one gradient of the shared W on that ray."""
+    g = _tied_block({"stream": layers})
+    g.freeze("A", "B", "head")
+    joint = g.along({"width": Fraction(1), "depth": Fraction(1)})
+    d = derive_for(joint, POLAR_RMS)
+    assert d.params["W"].geometry.base_uses == 1
+    assert rank_one_lifts(d, "t", POLAR_RMS) == {}
+    assert bounds(d, d, "t", POLAR_RMS) == bounds(d, d, "t", None)
+
+    # At one fixed layer the same parameter really has one use, so the guard still admits its lift.
+    if layers == 1:
+        fixed_depth = derive_for(g.along({"width": Fraction(1)}), POLAR_RMS)
+        assert rank_one_lifts(fixed_depth, "t", POLAR_RMS)["W"] > 0

@@ -57,9 +57,10 @@ in `tests/test_generality_audit_<area>.py`.
   `uncorrected_damped_moment` part by part.
 - **refused (r5):** range keeps one stated entry law only for one undamped square per entry: a block's statistic
   (executed: 16 inputs' row mean is chi^2_16 / 16) or eps inside v (a floor) has its exponent but no event rates
-  (`Stored.law`). A lookup reads the ids its batch holds: executed, its read share grows like B and a read entry falls
-  like B^-1, not B^-1/2, so its gradient and statistic rows leave batch open and compounding reading its gradient is
-  undetermined (`sde.sparse_batch_law`).
+  (`Stored.law`). With distinct ids and fixed per-token derivatives, a lookup's read share grows like B, its active
+  gradient entries fall like B^-1 and its active column statistics like B^-2. Occupancy and conditional laws in
+  general are not derived, so its gradient and statistic rows leave batch open.
+  Compounding reading its gradient is undetermined (`sde.sparse_batch_law`).
 - **open**: input scale and clock of moments of other than the raw gradient's squares (post-moment Q(G)^2, Shampoo /
   SOAP Grams: undetermined rows and conditions).
 - **evidence**: `test_range_lists_the_executed_second_moment`, `test_declared_second_moment_is_the_executed_state`
@@ -181,7 +182,8 @@ in `tests/test_generality_audit_<area>.py`.
   (`Expression.powers_of`). Each `Bound` names its parameters and lifts and states the rank reading's premise.
   The one-use premise is per parameter: its executed uses per step (`bounds.executed_uses`: batch x sequence x
   broadcast copies, x the blocks a depth-tied parameter runs in; not growing along the axis) must be one; an unknown
-  count refuses a nonzero lift (r5: a tied W in 4 layers has executed first-gradient rank 4). The lift reads
+  count refuses a nonzero lift (a tied W in 4 layers has executed first-gradient rank 4; even one base layer grows
+  on a joint width/depth ray). The lift reads
   the executed optimizer, which `validate.Executed.first_step` carries (a module's derivation has none of its own).
 - **open**: no executed first-step check of unconstrained or raw-sphere Shampoo2, or of unit-RMS / Adam at their
   declared P_eff (`docs/todo.md`).

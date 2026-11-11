@@ -222,35 +222,49 @@ def test_an_undamped_statistic_on_a_sparse_lookup_holds_its_law_on_its_read_colu
         assert abs(every - (rms + support / 2)) < 0.05, row
 
 
-def _lookup_gradient(batch: int, seed: int) -> tuple[float, float]:
+def _lookup_gradient(batch: int, seed: int) -> tuple[float, float, float]:
     """The executed mean-loss gradient of `lookup_mlp`'s embedding (vocab 1024) on ``batch`` distinct ids: its read
-    column share and the RMS of its nonzero entries."""
+    column share, nonzero-entry RMS and first factored column-statistic RMS on its support, over 1 - beta2."""
     from tensor_engine.torch_model import GraphModel, Shape
     d = derive_for(lookup_mlp(vocab_grows=True), SGD)
     torch.manual_seed(seed)
     model = GraphModel(d.graph, d, parameterize(d, SGD), Shape({"vocab": 1024, "hidden": 64, "out": 8},
                                                                 {"width": 1.0}, {})).double()
+    # Equal columns and targets fix the per-token derivative while distinct ids keep disjoint gradient support.
+    with torch.no_grad():
+        embedding = model.params["embed__0"]
+        embedding.copy_(embedding[:, :1].clone().expand_as(embedding))
     gen = torch.Generator().manual_seed(seed)
     (logits,), _ = model(torch.randperm(1024, generator=gen)[:batch].view(batch, 1))
-    torch.nn.functional.cross_entropy(logits.reshape(batch, -1), torch.randint(8, (batch,), generator=gen)).backward()
+    torch.nn.functional.cross_entropy(logits.reshape(batch, -1), torch.zeros(batch, dtype=torch.long)).backward()
     g = model.params["embed__0"].grad
-    return g.ne(0).any(0).double().mean().item(), g[g.ne(0)].square().mean().sqrt().item()
+    state = {}
+    Elementwise(moment="factored").execute(g, state, 1, (0.9, 0.95), 1e-8)
+    c = state["c"] / 0.05
+    return (g.ne(0).any(0).double().mean().item(), g[g.ne(0)].square().mean().sqrt().item(),
+            c[c.ne(0)].square().mean().sqrt().item())
 
 
 def test_a_lookups_batch_law_on_its_read_columns_is_not_derived():
     """Executed: on B distinct ids the read share grows like B and a read entry falls like B^-1, not the minibatch
-    mean's B^-1/2 (slopes over B = 4 -> 32, 3 seeds: +1.00, -1.00). The range rows of the gradient and of its
+    mean's B^-1/2; the stored active column statistics fall like B^-2. The range rows of the gradient and of its
     statistics leave batch open, and the compounding conditions reading the gradient are undetermined."""
     batches = (4, 32)
     measured = [[sum(x) / 3 for x in zip(*(_lookup_gradient(b, seed) for seed in range(3)))] for b in batches]
-    share, read = (math.log(measured[1][i] / measured[0][i]) / math.log(batches[1] / batches[0]) for i in range(2))
-    assert abs(share - 1) < 0.05 and abs(read + 1) < 0.05
+    share, read, column = (_slope([m[i] for m in measured], batches) for i in range(3))
+    assert (share, read, column) == pytest.approx((1, -1, -2), abs=1e-10)
     training = TrainingScale.weak_force()
     for optimizer in (Chain(Elementwise(moment="factored")), ADAM):
         d = derive_for(lookup_mlp(vocab_grows=True), optimizer)
         rows = [t for t in stored_tensors(d, optimizer, training=training)[0]
                 if t.param == "embed" and t.kind in (Kind.GRADIENT, Kind.SECOND_MOMENT)]
         assert rows and all(t.open is not None and "batch" in t.open.axes for t in rows), rows
+        assert all("support" in t.open.why.reason and "read column" in t.open.why.reason for t in rows)
+        found = crossings(rows, FP16, {t.key: 1.0 for t in rows}, {"batch": 4}, 1e-3, 0.05)
+        assert found and all(c.size is None and c.why != EMPTY for c in found), found
+        scale = loss_scale(rows, FP16, {t.key: 1.0 for t in rows}, {"batch": 2}, {"batch": 4},
+                           1e-3, 0.05, TRAINED, "embed")
+        assert scale.low is scale.high is None and dict(scale.closes)["batch"] is None
     e = compounding.exponents(d, ADAM, training=training)["embed"]
     assert isinstance(e.flush, Undetermined) and "batch" in e.flush.reason
 
@@ -280,8 +294,12 @@ def test_a_block_or_floored_statistic_has_no_square_law_window(transform, eps):
     d = derive_for(g, optimizer)
     row = by_key(stored_tensors(d, optimizer)[0])[Kind.SECOND_MOMENT, "W_in", TRAINED]
     assert row.power == 2 and isinstance(row.rms, Mono)
-    assert fixed_scale((row,), FP16, 0.5, 1e-3, 0.05) == {}
-    assert {c.why for c in crossings((row,), FP16, {row.key: 1.0}, {"width": 64}, 1e-3, 0.05)} == {row.law.reason}
+    assert isinstance(row.law, Undetermined)
+    assert ("floors each entry" if eps == 1e-3 else "block law") in row.law.reason
+    for fmt in (FP16, E4M3):
+        assert fixed_scale((row,), fmt, 0.5, 1e-3, 0.05) == {}
+        found = crossings((row,), fmt, {row.key: 1.0}, {"width": 64}, 1e-3, 0.05)
+        assert found and all(c.size is None and c.why == row.law.reason for c in found), found
 
 
 def test_init_gradient_behind_a_normaliser_is_its_own_row():
