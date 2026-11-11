@@ -11,7 +11,7 @@ from torch import nn
 from tensor_engine import ADAM, ADEMAMIX, MARS, derive, derive_for, parameterize
 from tensor_engine.calculus import LION, MUON, SGD, Sphere
 from tensor_engine.geometry import HYPERP
-from tensor_engine.parameterization import MultiplierFree, UnitInit
+from tensor_engine.parameterization import MultiplierFree, UnitInit, factor_premises
 from tensor_engine.codegen import generate
 from tensor_engine.init_law import plan_stated, stated
 from tensor_engine.frontend import _MULTIPLIERS, multiplier, original_parameter_name, trace
@@ -34,12 +34,12 @@ def _states_after(init, model, seed):
 
 
 def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=None, base_weight_decay=None,
-           init_law="gaussian"):
+           init_law="gaussian", factor_premises=None):
     model = build()
     depths = depths or {}
     scales = derive(traced.graph).numeric_scales
     code = generate(traced, model, rules, {"width": width, **depths}, base_lr, base_eps, factors=factors,
-                    base_weight_decay=base_weight_decay,
+                    base_weight_decay=base_weight_decay, factor_premises=factor_premises,
                     numeric_scales=scales, init_law=init_law, base_betas=(0.9, 0.99))
     law = stated(init_law, traced.graph) + plan_stated(code.init)
     assert code.stated[:len(law)] == law        # then the rules' (`Traced.init_`, below)
@@ -117,7 +117,7 @@ def test_unchecked_joint_optimality_qualifies_the_generated_coefficients(monkeyp
     assert sorted(kept) == sorted(name for name, _ in MLP(1024).named_parameters())
     assert all(len(premises) == 1 and premises[0].startswith("per-axis product kept: ") and "injected" in premises[0]
                for premises in kept.values())
-    assert f"premises qualifying its coefficients above ({solver.PRODUCT_KEPT})" in code.source()
+    assert f"premises qualifying its coefficients above\n# ({solver.PRODUCT_KEPT})" in code.source()
     # and what a user calling init_ (or reading Generated.stated) is told the coefficients rest on
     premises = [s for s in traced.init_(MLP(1024), rules, {"width": 1024}) if s.name in PRODUCT_KEPT_KINDS]
     assert len(premises) == len(set(premises)) == len(rules)      # one per parameter, each once
@@ -132,7 +132,7 @@ def test_small_gpt_with_tied_head_multiplier(init_law):
     d = derive(traced.graph)
     rules = parameterize(d, ADAM)
     code = _check(traced, lambda: GPT(256, tied=True), rules, 256, base_lr=1e-2, base_eps=1e-8, factors=d.factors,
-                  init_law=init_law)
+                  init_law=init_law, factor_premises=factor_premises(d))
     assert code.factors == {"lm_head": d.factors["lm_head"].value(traced.ratios({"width": 256}))} == {"lm_head": 32 / 256}
     model, idx = GPT(256, tied=True), torch.randint(0, 64, (2, 16))
     plain = model(idx)
@@ -211,7 +211,8 @@ def test_marker_multiplier_uses_public_frontend_setter():
     traced = trace(lambda w: MarkerGPT(w, tied=True), TOKENS, (32, 64), {"idx": "BT"})
     d = derive(traced.graph)
     rules = parameterize(d, ADAM)
-    code = _check(traced, lambda: MarkerGPT(128, tied=True), rules, 128, 1e-2, 1e-8, factors=d.factors)
+    code = _check(traced, lambda: MarkerGPT(128, tied=True), rules, 128, 1e-2, 1e-8, factors=d.factors,
+                  factor_premises=factor_premises(d))
     assert code.multipliers["logits"] == d.factors["logits"].value(traced.ratios({"width": 128}))
 
 
@@ -557,13 +558,39 @@ class _DeadMarker(nn.Module):
         return multiplier(self.out(self.fc(x)), "live_marker")
 
 
+def test_a_free_factor_s_premise_reaches_the_generated_file(monkeypatch):
+    """A note on a marker's multiplier (alpha[live_marker]) qualifies that factor, which has no parameter rule: its
+    premise is in PRODUCT_KEPT and `Generated.stated`; rendering a factor without its premises is refused."""
+    import tensor_engine.solve as solver
+    original = solver._held_stated
+
+    def noted(graph, d):
+        d.joint_optimality_unchecked.append(f"alpha[live_marker]: injected; {solver.PRODUCT_KEPT}")
+        return original(graph, d)
+
+    monkeypatch.setattr(solver, "_held_stated", noted)
+    traced = trace(_DeadMarker, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
+    d = derive_for(traced.graph, ADAM)
+    rules, scale = parameterize(d, ADAM), {"width": 64}
+    assert "live_marker" not in rules and factor_premises(d)["live_marker"]
+    kwargs = dict(factors=d.factors, numeric_scales=d.numeric_scales, base_betas=(0.9, 0.99))
+    code = generate(traced, _DeadMarker(64), rules, scale, 1e-3, 1e-8, factor_premises=factor_premises(d), **kwargs)
+    kept = code.load()["PRODUCT_KEPT"]
+    assert set(code.multipliers) == {"live_marker"} and "live_marker" in kept
+    assert all("injected" in premise for premise in kept["live_marker"])
+    assert set(factor_premises(d)["live_marker"]) <= set(code.stated)
+    with pytest.raises(ValueError, match=r"factors \['live_marker'\] need their premises"):
+        generate(traced, _DeadMarker(64), rules, scale, 1e-3, 1e-8, **kwargs)
+
+
 def test_a_multiplier_marker_in_a_dead_branch_needs_no_factor():
     """The derivation's factors cover the ops a loss reaches: generation and application skip the dead marker."""
     traced = trace(_DeadMarker, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
     d = derive_for(traced.graph, ADAM)
     assert set(d.factors) == {"live_marker"} and "dead_marker" in traced.multiplier_names
     rules, model, scale = parameterize(d, ADAM), _DeadMarker(64), {"width": 64}
-    code = generate(traced, model, rules, scale, 1e-3, 1e-8, factors=d.factors, numeric_scales=d.numeric_scales,
+    code = generate(traced, model, rules, scale, 1e-3, 1e-8, factors=d.factors, factor_premises=factor_premises(d),
+                    numeric_scales=d.numeric_scales,
                     base_betas=(0.9, 0.99))
     assert set(code.multipliers) == {"live_marker"}
     traced.set_multipliers(d.factors, scale)

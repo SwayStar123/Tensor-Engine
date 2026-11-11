@@ -11,7 +11,8 @@ import:
 
     from tensor_engine.codegen import generate
     code = generate(traced, model, rules, scale={"width": 1024}, base_lr=3e-3, base_eps=1e-8, base_betas=(0.9, 0.99),
-                    factors=derivation.factors, numeric_scales=derivation.numeric_scales)
+                    factors=derivation.factors, factor_premises=factor_premises(derivation),
+                    numeric_scales=derivation.numeric_scales)
     code.write("mup_rules.py")
 
     # in the training script
@@ -155,9 +156,10 @@ class Generated:
     ``multipliers``: marker name -> value (`frontend.multiplier`). ``factors``: free module
     name -> its derived multiplier (`frontend.trace(free=...)`), applied to the module's output.
     ``parameter_multipliers`` maps each torch parameter use to its gauge multiplier. ``groups`` has one dict per
-    param group (its torch parameter ``name`` and scalar hyperparameters). ``product_kept``: torch parameter name ->
-    the premises qualifying its coefficients (`Rule.product_kept`). ``stated``: what the init law's limits, the init
-    plan and the coefficients assume (`Traced.init_`'s return; not part of the generated file)."""
+    param group (its torch parameter ``name`` and scalar hyperparameters). ``product_kept``: torch parameter, marker or
+    free module name -> the premises qualifying its coefficients (`Rule.product_kept`, `factor_premises`).
+    ``stated``: what the init law's limits, the init plan and the coefficients assume (`Traced.init_`'s, the factors'
+    premises; not part of the generated file)."""
     init: tuple[tuple[str, str, float | tuple[float, int, int]], ...]
     multipliers: dict[str, float] = field(default_factory=dict)
     factors: dict[str, float] = field(default_factory=dict)
@@ -187,7 +189,8 @@ class Generated:
                 "# numeric op constants for the user module to apply\n"
                 f"NUMERIC_CONSTANTS = {dict(sorted(self.numeric_constants.items()))!r}\n\n"
                 f"GROUPS = [\n{block(self.groups)}]\n\n"
-                f"# torch parameter -> premises qualifying its coefficients above ({PRODUCT_KEPT})\n"
+                f"# torch parameter, marker or free module -> premises qualifying its coefficients above\n"
+                f"# ({PRODUCT_KEPT})\n"
                 f"PRODUCT_KEPT = {dict(sorted(self.product_kept.items()))!r}\n")
         return _HEADER.format(title=title) + data + _RUNTIME
 
@@ -207,11 +210,13 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
              base_eps: float | None = None,
              factors: Mapping[str, Mono] | None = None, base_weight_decay: float | None = None,
              *, base_betas: tuple[float, float], numeric_scales: Mapping[tuple[str, str], tuple[Mono, str]],
-             init_law: InitLaw | str = InitLaw.GAUSSIAN) -> Generated:
+             init_law: InitLaw | str = InitLaw.GAUSSIAN,
+             factor_premises: Mapping[str, tuple[Stated, ...]] | None = None) -> Generated:
     """Render a traced model's initialization, multipliers, numeric constants, and optimizer groups at one shape.
 
     ``numeric_scales`` must be the corresponding derivation's complete mapping; unsupported transforms are rejected.
-    ``base_betas``: as `Traced.param_groups`'s; ``init_law``: as `Traced.init_`'s.
+    ``base_betas``: as `Traced.param_groups`'s; ``init_law``: as `Traced.init_`'s. ``factor_premises``: with
+    ``factors``, the derivation's `parameterization.factor_premises`, one entry per rendered factor.
     """
     undetermined = [(name, coefficient, value.reason) for name, rule in rules.items()
                     for coefficient in ("lr", "eps", "weight_decay")
@@ -253,7 +258,12 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
                                                base_weight_decay=base_weight_decay, base_betas=base_betas)]
 
     note = f"scale {dict(scale)}"
-    product_kept = {}
+    rendered = [*multipliers, *free]
+    if missing := [name for name in rendered if factor_premises is None or name not in factor_premises]:
+        raise ValueError(f"factors {missing} need their premises: pass factor_premises (`parameterization."
+                         "factor_premises` of the derivation)")
+    product_kept = {name: tuple(f"{item.name}: {item.statement}" for item in factor_premises[name])
+                    for name in rendered if factor_premises[name]}
     for stored_name, p in model.named_parameters():
         name = original_parameter_name(stored_name)
         if (engine := traced.engine_name(name)) not in traced.graph.params:
@@ -279,4 +289,5 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
                      parameter_multipliers=parameter_multipliers, numeric_constants=numeric_constants,
                      groups=tuple(groups), product_kept=product_kept, note=note,
                      stated=stated(init_law, traced.graph) + plan_stated(init) + unreached_stated(rules)
-                     + product_kept_stated(rules))
+                     + product_kept_stated(rules)
+                     + tuple(dict.fromkeys(s for name in rendered for s in factor_premises[name])))
