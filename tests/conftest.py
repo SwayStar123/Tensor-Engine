@@ -231,6 +231,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_release_dryrun.py::test_hard_kill_resume_equals_the_uninterrupted_run",
     "test_release_dryrun.py::test_stop_resume_is_bitwise_and_passes_gate_1a3",
     "test_release_ladder.py::test_small_then_medium_ladder_in_one_root_gates_each_variant",
+    "test_release_seeds.py::test_a_mean_between_k_and_the_shifted_polar_rays_is_never_exempt",
     "test_release_seeds.py::test_seed_options_names_a_binding_slope_and_scales_its_noise",
     "test_release_seeds.py::test_the_bound_covers_the_true_count_and_the_plug_in_does_not",
     "test_release_seeds.py::test_the_count_bound_covers_an_exact_law_truth[off its law]",
