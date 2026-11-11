@@ -76,8 +76,11 @@ def _through(op: Op, ins: list[dict[str, Kinds]], streams: dict[str, frozenset])
     invariant = {kind: _invariant(op, kind) for kind in (None, *TRACKED)}
     affine = of(op).affine
     # a broadcast's copies, or a parameter broadcast over some output dims, change alike along those features
+    # a parameter multiplying the input, broadcast over some output dims, rescales it alike along them
+    spread = own and not _covers(op)
     broadcast = (frozenset({FEATURES}) if of(op).copy_axes(op, repeated=True) else frozenset(),
-                 frozenset({FEATURES}) if own and affine and not _covers(op) else frozenset())
+                 (frozenset({FEATURES}) if spread and affine else frozenset())
+                 | (frozenset({SCALE}) if spread and of(op).parameter_multiplied_inputs(op) else frozenset()))
 
     def proved(s, slots) -> bool:
         return (all(_ignores(c[s].proved, slots[i]) for i, c in enumerate(ins) if s in c)
