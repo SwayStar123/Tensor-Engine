@@ -73,7 +73,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
 - **Generality audit 2 (task 88), wrong results and silent overreach.** Pool position counts, delta-rule memory,
-  unchecked rank "full", BatchNorm SCALE, unstated sampled rules, claims cited outside their domain; each has a strict
+  unchecked rank "full", BatchNorm SCALE, claims cited outside their domain; each has a strict
   xfail. → `research/generality_audit.md` "1.", "2."
 - **Optimizer-calculus upgrade follow-ups (task 79).** Grades, α, clocks, fixed-β certificates and exact polar landed;
   open: formalise what the fixed-memory rules state (p16, fast-state diffusion limit, polar PD), quintic Muon under an
@@ -144,6 +144,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   → `research/reference_audit.md`
 - **P0.13 Optimizer calculus follow-ups.** Memory classes (Adafactor, AdEMAMix), drawn first steps above
   `DRAWN_ENTRIES`, AdaMuon / NorMuon, capture on a manifold. → `research/optimizer_calculus.md`
+  - AdEMAMix first-moment correction: the whole-filter `bias_corrected` is inherited True, but the slow EMA α·ema(β3)
+    is uncorrected (constant-gradient step 0.56 off settled at t = 400). No exponent changes today (the corrected fast
+    EMA dominates `sde._filter_gain`, its only reader); False would break clocks beyond the run. Declare the uncorrected
+    part (`uncorrected_filter`, also giving `zero_state_term`), read it in `_filter_gain`, gate on an executed check.
 - **Theory Q2.** The zero-init depth read, the α = 1 stream `delta` decay (Q1, the fixed-filter sign / polar rule,
   is derived under stated assumptions: task 79). → `research/theory_fuzzer.md` "Theory"
 - **Frontier primitives.** MoE, mHC, delta rule, AttnRes open rules and conformance cases.
@@ -177,6 +181,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Precision (tasks 16, 17).** → `research/precision.md`
 - **Generality audit 2, coverage and smell.** Derived invariances, frontend reach, hand-tolerance tests, string
   dispatch, hook growth. → `research/generality_audit.md` "3.", "4."
+  S-1: fixed points with no exact solve (refused `_least_fixed_point`, copy deviations, stream noise and gradients)
+  still iterate under `MAX_STREAM_ITERATIONS`, `INTERIOR_SWEEPS`, `PROBE_SWEEPS`.
 
 ## Verification (Lean)
 
@@ -210,6 +216,7 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   → `research/gpu_validation_queue.md`
 - **P0.9 Maintenance** (seeded score_clip test, Lean module merges, G6 / UD3 / LC2; UD10 is F-1, the hook review
   P-8). → `research/generality_audit.md`
+- **Routed lookup row gradient.** Refuses: needs the routing's dependence on the looked-up id. → `research/generality_audit.md`
 - **P0.10.5 PyPI release.** Needs the license (user decision). → `research/library.md`
 - **26 Platform-sensitive execution golden.** Float round-off on another OS / torch changes thousands of rows, so
   cloud workers can't validate it; consider tolerance-based comparison for float rows.
