@@ -223,7 +223,7 @@ def test_attend_backward_drives_rule(monkeypatch):
 def test_attention_score_scale_drives_attend(monkeypatch):
     """attend's overlap read computes from claims.ATTENTION_SCORE_SCALE_MOMENT: doubling its overlap coefficient moves
     the derived read exactly as doubling the overlap derived from structure (`provenance.across_overlaps`) does (a
-    vocabulary growing like the width: a nonzero overlap exponent, d_model^-1/2)."""
+    vocabulary growing like width squared: the mean collision floor does not hide this mutation)."""
     from tensor_engine import Assumptions, derive
     from tensor_engine.model_zoo.models import attention_block
     from tensor_engine.provenance import across_overlaps
@@ -231,7 +231,7 @@ def test_attention_score_scale_drives_attend(monkeypatch):
     def read(d):
         return d.forward["attn"] - d.forward["W_v"]
 
-    vocab = Mono.of(width=1)
+    vocab = Mono.of(width=2)
     base = Assumptions(value_independence="1")
     before = derive(attention_block(vocab=vocab), base)
     (overlap,) = [m for name, m in across_overlaps(attention_block(vocab=vocab)) if name == "attn"]

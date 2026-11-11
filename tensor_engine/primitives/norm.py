@@ -264,8 +264,8 @@ class Norm(Primitive):
         return over.extents if unit else None
 
     def renormalises_output(self, op):
-        fresh = op.param is None or not (op.param.zero_init or op.param.pretrained)     # a gain starts at a constant
-        return (op.attrs.get("norm_kind", "rms") == "rms" and op.attrs.get("constant_gain", 1.0) != 0 and fresh
+        constant = op.param is None or (not op.param.zero_init and unknown_value(op) is None)
+        return (op.attrs.get("norm_kind", "rms") == "rms" and op.attrs.get("constant_gain", 1.0) != 0 and constant
                 and not couples_slots(op))      # its statistic over positions or batch leaves each slot's ms free
 
     def overlap_carry(self, op, i):

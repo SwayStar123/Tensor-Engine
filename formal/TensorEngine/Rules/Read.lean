@@ -71,6 +71,13 @@ def averageCoherence (op : OpInfo) (a : Assumptions) (otherwise : String) : Stri
 def acrossOverlapOf (op : OpInfo) (a : Assumptions) : Option Exp :=
   (a.acrossOverlaps.find? (·.1 == op.outputName)).map (·.2)
 
+/-- The overlap read's effective value count, capped by the shared lookup's collision floor. -/
+def acrossEffectiveCount (op : OpInfo) (a : Assumptions) (keys : Exp) : RuleM Exp := do
+  let eff ← effectiveCount keys a.valueIndependence
+  return match op.meanCollision with
+    | none => eff
+    | some pi => eff.min pi.neg
+
 /-- `rules.built_share`: the share of the change that op's input has built through its weight's transpose. -/
 def shareOf (op : OpInfo) (a : Assumptions) : Option Exp :=
   match a.propagation.shares.find? (·.1 == op.outputName) with

@@ -69,7 +69,7 @@ theorem nodeHyp_attend (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {i j k : Nat} {p : 
 theorem nodeHyp_attendOverlap (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {i j k : Nat} {p : Option ParamScales} {ctx : Ctx}
     {keys eff e ag : Exp} {gs : List Exp} {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "attend")
     (hkeys : op.keys = some keys) (hcoh : op.outputName ∈ ctx.assumptions.coherentAverages)
-    (heff : effectiveCount keys ctx.assumptions.valueIndependence = pure eff)
+    (heff : acrossEffectiveCount op ctx.assumptions keys = pure eff)
     (hao : acrossOverlapOf op ctx.assumptions = some e)
     (hag : alignedGain keys ctx.assumptions.activationAlignment = pure ag)
     (hvg : valueChangeGains keys ctx.assumptions = pure gs)
@@ -234,7 +234,7 @@ theorem attn_plain_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     | 7, _ =>
       exact nodeHyp_attendOverlap hr (gs := [Attn.seq 1]) (op := (Attn.ops[7]'(by decide)).op)
         (ctx := (Attn.ops[7]'(by decide)).ctx)
-        (p := none) rfl rfl (by decide) (eq_pure_of_run (pureLike_effectiveCount _ _ _) (by decide +kernel)) rfl
+        (p := none) rfl rfl (by decide) (eq_pure_of_run (pureLike_acrossEffectiveCount _ _ _) (by decide +kernel)) rfl
         (eq_pure_of_run (pureLike_alignedGain _ _) (by decide +kernel))
         (eq_pure_of_run (pureLike_valueChangeGains _ _) (by decide +kernel)) hattn
     | 8, _ =>

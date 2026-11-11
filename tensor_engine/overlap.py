@@ -76,8 +76,8 @@ def _gram(t: Tensor, contracted: tuple) -> Mono | None:
     return ONE if fixed else None
 
 
-def overlap(op: Op) -> Mono | None:
-    """The exponent of P^1/2 (P36) of the average ``op``'s shared input H: its weights a row-normalised pairwise
+def _shared_input(op: Op) -> tuple[Tensor, tuple] | None:
+    """The average ``op``'s certified shared input H and contracted coordinates: its weights a row-normalised pairwise
     contraction of two fresh maps of H, its values a third (distinct parameters, the same contracted coordinates, every
     kept coordinate in place), H normed exactly over those coordinates, every op from H's Gram source declared; None
     otherwise."""
@@ -100,4 +100,21 @@ def overlap(op: Op) -> Mono | None:
     norm, (normed,) = norms[0]
     if set(normed.axes) != set(carry.axes):
         return None                         # P36's |h|^2 = n holds over the contracted coordinates only
-    return _gram(norm.inputs[0], tuple(norm.output.dims[a] for a in carry.axes))
+    return norm.inputs[0], tuple(norm.output.dims[a] for a in carry.axes)
+
+
+def overlap(op: Op) -> Mono | None:
+    """P^1/2 of the certified shared input's Gram, absent where its law is underived."""
+    shared = _shared_input(op)
+    return None if shared is None else _gram(*shared)
+
+
+def mean_collision(op: Op) -> Mono | None:
+    """The mean-square collision floor pi in m = w^T C w, through the same exact carries as P."""
+    shared = _shared_input(op)
+    looked = None if shared is None else _producer(shared[0], Role.LOOKUP)
+    if looked is None:
+        return None
+    ids = looked[0].inputs[0]
+    collision = LOOKUP_ENCODINGS[ids.encoding].collision
+    return None if collision is None else collision(ids.size)

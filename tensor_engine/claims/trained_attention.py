@@ -106,7 +106,8 @@ _HYPS = (
     "about how the steps depend on the init weights (this is what makes it the trained network); (3) the base point's "
     "FORWARD claims, assumed to hold at initialisation: "
     "E[1_E ms(scores)] <= K_S kappa^2 D q_q q_k, E[1_E ms(attn)] <= K_Z (q_v / T + q_v q_s N^(2 e)) with q_s the "
-    "scores' quantity and e = width^-1/2 the engine's overlap exponent (`fZ`, `zBound`: the values' common part and "
+    "scores' quantity and e = width^-1/2 the theorem's assumed overlap exponent (the fixed-vocabulary engine instead "
+    "has P^1/2 = 1 and a nonshrinking mean; `fZ`, `zBound`: the values' common part and "
     "the score-value covariance term, not value independence; assumed at init, SCORE_REMAINDER, proved only for the "
     "Gaussian witness at its common part, `fZ_ok`), E[1_E ms(logits)] <= K_U ku^2 sU^2 "
     "d_model gamma_f^2; (4) the truncated mean squares of the attention output and of the changes of W_o, the residual sum and ln_f integrable (`iZ`, `iO`, `iR`, `iY`). ")

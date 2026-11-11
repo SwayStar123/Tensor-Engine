@@ -128,8 +128,8 @@ def test_scales_are_the_derived_rules(grow):
     assert fwd["scores"] == ("1" if grow == "heads" else "n^(-1/2)")
     read = d.forward["attn"]
     # P36: the values' common part seq^(-beta/2) or sd(scores) P^1/2 over the lookup's rows (P ~ max(1 / vocab,
-    # 1 / d_model)), from the stated value_independence beta, the derived scores and `across_overlaps`
-    common = Mono.of(seq=-Fraction(d.assumptions.value_independence) / 2)
+    # 1 / d_model)); its fixed vocabulary also floors m at 1 / vocab, even when scores shrink.
+    common = Mono()
     assert read == mono_max([common, d.forward["scores"] + dict(across_overlaps(d.graph))["attn"]])
     assert (fwd["probs"], d.forward["merge"], d.forward["W_o"], fwd["unembed"]) == ("seq^-1", read, read, "n^(-1/2)")
     assert read.le(Mono())
@@ -162,9 +162,8 @@ def test_attention_read_is_the_lean_models(grow, name):
     for (tensor, ours), theirs in zip(engine.items(), lean):
         assert [None if s is None else _componentwise(s) for s in ours] == theirs, tensor
         assert all(s is None or s.le(t) for s, t in zip(ours, theirs)), tensor
-    # over the fixed vocabulary P = Theta(1): the read is sd(scores), 1 at Theta(1) scores (heads), piecewise
-    # max(seq^-1/2, width^-1/2) where they fall (head_dim)
-    assert isinstance(engine["attn"][0], Mono) == (grow == "heads")
+    # The fixed vocabulary floors the mean too, so both head growth choices keep the values' scale.
+    assert engine["attn"][0] == Mono()
 
 
 class Block:

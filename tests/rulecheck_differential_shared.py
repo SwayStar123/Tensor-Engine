@@ -657,6 +657,8 @@ def _op_fields(op) -> dict:
     f["stack_depth"] = _o(vocabulary.VARS["stack_depth"](SimpleNamespace(op=op)))
     lookup = p is not None and is_lookup_input(op.inputs[0])
     f["read_share"] = _o(vocabulary.VARS["read_share"](SimpleNamespace(op=op)) if lookup else None)
+    from tensor_engine.overlap import mean_collision
+    f["mean_collision"] = _o(mean_collision(op))
     f["targets"] = _m(total_size(at["targets"])) if at.get("targets") else "_"
     f["kernel"] = _m(at["kernel"].size) if "kernel" in at else "_"
     f["group"] = _o(p.group if p else None)
@@ -2657,7 +2659,9 @@ def _attribute_accesses(active_reads):
     ``active_reads`` is set, through a descriptor only on that name: every other attribute access keeps the
     interpreter's own path."""
     graph_module = importlib.import_module("tensor_engine.graph")
+    overlap_module = importlib.import_module("tensor_engine.overlap")
     flag = vocabulary.FLAGS["subgaussian_input"]
+    collision = overlap_module.mean_collision
 
     def unrecorded(env):
         # its arms answer alike, so its upstream reads have no answer witness: its value is the witness instead
@@ -2667,11 +2671,21 @@ def _attribute_accesses(active_reads):
             return flag(env)
         finally:
             active_reads[0] = saved
+
+    def collision_snapshot(op):
+        # The protocol carries this structural certificate in one field. Its source mutations are checked by
+        # test_mean_collision_certificate_is_encoded_and_the_lean_rule_uses_it, including structural refusal.
+        saved, active_reads[0] = active_reads[0], None
+        try:
+            return collision(op)
+        finally:
+            active_reads[0] = saved
     with pytest.MonkeyPatch.context() as patch:
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
                 patch.setattr(cls, "attrs", _RecordedAttrs(active_reads), raising=False)
         patch.setitem(vocabulary.FLAGS, "subgaussian_input", unrecorded)
+        patch.setattr(overlap_module, "mean_collision", collision_snapshot)
         yield
 
 

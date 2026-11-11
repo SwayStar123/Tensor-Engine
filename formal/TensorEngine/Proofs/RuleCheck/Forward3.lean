@@ -187,13 +187,13 @@ theorem attendMeanPlusNoise_run (kx w v m : Exp) (s : Effects) :
 
 /-- `forward` of an average read coherent with a derived score-value covariance (`Assumptions.across_overlaps` entry
     e, P36): claims.ATTEND_MEAN_PLUS_NOISE (`attend_mean_sound`) at each mean term claims.ATTENTION_SCORE_SCALE_MOMENT
-    reads, the values' common part m (value_independence, `heff`, as `forward_attend_sound`) and the logits' quantity
+    reads, the values' common part m (`heff`: value independence capped by the lookup collision) and the logits' quantity
     ql times P = N^(2e); `hid` is that claim on the real quantities (`fwdHyp_attend_overlap_of_claim` derives it on
     the executed ops from the exact output's upper bound σ_v² (m + λP) under that lemma's premises; SCORE_REMAINDER
     otherwise). -/
 theorem forward_attend_overlap_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "attend") (kx eff e : Exp)
     (hkeys : op.keys = some kx) (ctx : Ctx) (hcoh : op.outputName ∈ ctx.assumptions.coherentAverages)
-    (heff : effectiveCount kx ctx.assumptions.valueIndependence = pure eff)
+    (heff : acrossEffectiveCount op ctx.assumptions kx = pure eff)
     (hao : acrossOverlapOf op ctx.assumptions = some e) (w v l : Exp) (rest : List Exp)
     (p : Option ParamScales) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op (w :: v :: l :: rest) p ctx).run s = .ok (ts, s'))
@@ -208,7 +208,7 @@ theorem forward_attend_overlap_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk :
           ((one.add (kx.smul (1 / 2))).add w).add v, ((one.add kx).add w).add (v.add ((one.add l).add e)),
           ((one.add (kx.smul (1 / 2))).add w).add v]), s) := by
     simp [forwardPrim, hk, hkeys, averageCoherence, hcoh, heff, hao, nth, need, Gen.softmaxVisible,
-      Gen.attendValuesCommon, Claim.coef, EQUICORRELATED_SUM, attentionScoreScale_run, combinations, List.foldlM,
+      Gen.attendOverlapCommon, Claim.coef, EQUICORRELATED_SUM, attentionScoreScale_run, combinations, List.foldlM,
       attendMeanPlusNoise_run]
   rw [heq] at h
   obtain ⟨hts, -⟩ := Prod.mk.inj (Except.ok.inj h)

@@ -18,7 +18,7 @@ from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
 from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
-                        averaged_product_delta, claim, common_part, semantics, trained_common)
+                        Scale, averaged_product_delta, claim, common_part, semantics, trained_common)
 from . import softmax
 from .base import (RELEASED, ZERO, Accumulation, Averaging, Dependence, Primitive, RegimeRead, Sums,
                    UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, pairwise_contractions, rescaled,
@@ -36,6 +36,7 @@ def _grows_apart(grows, fixed) -> bool:
 
 SUMMED = Sub(Var("output_size"), Var("input_size"))     # the output has the values' dims: those the probabilities lack
 VALUES_COMMON = common_part(softmax.VISIBLE, Str("value_independence"))     # the values' common part over the keys
+OVERLAP_COMMON = Scale("EQUICORRELATED_SUM", "effective", Var("across_effective_count"), term=0)
 
 
 class Attend(Primitive):
@@ -136,7 +137,7 @@ class Attend(Primitive):
         # across one input's derived overlap, that part or sd(logits) P^1/2 (claims.attention_score_scale_moment)
         forward=Prune(claim("ATTEND_MEAN_PLUS_NOISE", size=softmax.VISIBLE, weight=X, noise=Input(1), mean=Sum(
             Input(1), If(COHERENT_AVERAGE, If(Absent(Var("across_overlap")), common_part(softmax.VISIBLE, "aligned"),
-                                              claim("ATTENTION_SCORE_SCALE_MOMENT", common=VALUES_COMMON,
+                                              claim("ATTENTION_SCORE_SCALE_MOMENT", common=OVERLAP_COMMON,
                                                     logits=Input(2), overlap=Var("across_overlap"))),
                          VALUES_COMMON)))),
         # the probabilities' change and the weights on the values' change (`averaged_product_delta`)
