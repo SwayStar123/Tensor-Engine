@@ -81,12 +81,12 @@ def test_a_check_missing_a_held_init_proves_none(monkeypatch):
 
 @pytest.mark.parametrize("make", [hourglass, deep_transformer])
 def test_constants_derived_at_the_held_inits_keep_them_stated(make):
-    """Derived, the built shares (and deep_transformer's grown starts) would move with floated inits: the floated atlas
-    takes every returned rule, yet it proves nothing and the statement stays."""
+    """Derived, the built shares (and deep_transformer's grown starts) would move with floated inits: no atlas is
+    floated (it could prove nothing) and the statement stays."""
     d = derive_for(make(), ADAM)
     check = d.held_check
-    assert "the built shares are derived at the held inits" in check.unchecked and check.held is None
-    assert all(solve._same(rule, solve._returned(d, label)) for label, rule in check.floated.items())
+    assert "the built shares are derived at the held inits" in check.unchecked
+    assert check.floated is None and check.held is None
     assert not d.held_maximal and held_stated(d) == set(d.held_inits)
     assert rules(d) == rules(derive_for(make(), ADAM, given(make)))
 
@@ -114,13 +114,13 @@ def gaps(d) -> list:
 @pytest.mark.parametrize("optimizer", [None, SGD, ADAM])
 def test_a_held_init_below_the_joint_maximum_stays_stated_with_its_gap(optimizer):
     """With the built shares given, the floated atlas proves W's held init below the joint maximum: a `NotMaximal`
-    with the gap. Derived, they would move with W's init: the same atlas proves nothing and gives no gap."""
+    with the gap. Derived, they would move with W's init: no atlas is floated and there is no gap."""
     def run(assumptions):
         if optimizer is None:
             return derive(two_branch(), assumptions, init=INIT)
         return derive_for(two_branch(), optimizer, assumptions, init=INIT)
     derived = run(Assumptions())
-    assert derived.held_check.unchecked and derived.held_check.floated and not gaps(derived)
+    assert derived.held_check.unchecked and derived.held_check.floated is None and not gaps(derived)
     assert held_stated(derived) == {"A", "B", "W"}
     d = run(given(two_branch, init=INIT))
     check = d.held_check

@@ -3813,17 +3813,17 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
             setattr(derivation.params[name], kind, envelope)
     if derivation.held_inits:
         independent = sorted(set(axes) & set(init_independent_of))
-        # an init fixed along an axis cannot float; an exchange's midpoint, read at the held point, does not move
+        # an init fixed along an axis cannot float; an exchange's midpoint and the ``unproved`` constants, read at the
+        # held point, do not move: no atlas then
         unpinnable = "; ".join(why for why, applies in (
             (f"the inits are independent of {', '.join(independent)}", independent),
-            (f"an exchange fixes {', '.join(sorted(map(str, choices.moved)))} at its midpoint", choices.exchanges))
-            if applies)
+            (f"an exchange fixes {', '.join(sorted(map(str, choices.moved)))} at its midpoint", choices.exchanges),
+            (unproved, unproved)) if applies)
         check = _float_held(
             rows, stability + mandatory(axes), variables, order, axes, lambda w: pins(w, hold_inits),
             [name for name in derivation.held_inits if name not in fixed], set(fixed),
             lambda v: envelopes.get((v.kind, v.owner), Mono.from_dict(values[v])), unpinnable)
-        derivation.held_check = replace(check, unchecked=check.unchecked or unproved,   # a gap stays the family's
-                                        reads=tuple(sorted(built.known_read)))
+        derivation.held_check = replace(check, reads=tuple(sorted(built.known_read)))
     held = sorted(set(axes) & set(init_independent_of))
     unchecked += [f"sigma[{name}]: a crossed fan's init, held on the rays along {', '.join(held)} "
                   f"(init_independent_of); {PRODUCT_KEPT}" for name, gaps in crossed.items()
