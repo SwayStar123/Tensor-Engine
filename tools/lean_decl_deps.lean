@@ -282,32 +282,68 @@ def dumpDeps : MetaM Unit := do
 def constantNames (e : Expr) : Json :=
   toJson (e.getUsedConstants.toList.map toString |>.mergeSort (· < ·))
 
-/-- Value references, excluding binder/let type annotations retained in elaborated expressions. -/
-def valueConstants : Expr → List Name
-  | .const n _ => [n]
-  | .app f a => valueConstants f ++ valueConstants a
-  | .lam _ _ body _ => valueConstants body
-  | .letE _ _ value body _ => valueConstants value ++ valueConstants body
+/-- Runtime references only. Open binders before inspecting argument types so erased proof/type
+    arguments (including proofs passed to helpers) cannot fabricate executable calls. -/
+partial def valueConstants (e : Expr) : MetaM (List Name) := do
+  if (← isProof e) || (← whnf (← inferType e)).isSort then return []
+  match e with
+  | .const n _ => return [n]
+  | .app f a => return (← valueConstants f) ++ (← valueConstants a)
+  | .lam n type body bi =>
+    withLocalDecl n bi type fun x => valueConstants (body.instantiate1 x)
+  | .letE n type value body _ =>
+    let refs ← valueConstants value
+    withLetDecl n type value fun x => do
+      return refs ++ (← valueConstants (body.instantiate1 x))
   | .mdata _ body => valueConstants body
-  | .proj structName _ body => structName :: valueConstants body
-  | _ => []
+  | .proj structName _ body => return structName :: (← valueConstants body)
+  | _ => return []
 
-/-- A composition must apply the whole op to independent arguments, not certify just `op 0`. Scalar
-    types and their instances may be specialized (e.g. to Real), as in the differential bridges. -/
-def generalApplication (env : Environment) (lhs : Expr) : MetaM Bool := do
-  let .const n _ := lhs.getAppFn | return false
-  let some info := env.find? n | return false
-  forallTelescope info.type fun params _ => do
+/-- Certificates are parametric in EVERY op argument, including scalar types and instances.
+    No additional context is allowed: even a Type-valued bundle can contain a false premise. -/
+def applicationRefusal (env : Environment) (params : Array Expr) (lhs : Expr) : MetaM (Option String) := do
+  let .const n _ := lhs.getAppFn | return some "nonconstant_lhs"
+  let some info := env.find? n | return some "unknown_lhs"
+  forallTelescope info.type fun opParams _ => do
     let args := lhs.getAppArgs
-    if params.size != args.size then return false
+    if opParams.size != args.size then return some "partial_lhs"
     let mut seen : NameSet := {}
-    for (param, arg) in params.zip args do
-      let decl ← param.fvarId!.getDecl
-      if decl.binderInfo == .instImplicit || (← whnf decl.type).isSort then continue
-      let .fvar id := arg | return false
-      if seen.contains id.name then return false
+    for arg in args do
+      let .fvar id := arg | return some "specialized_parameter"
+      if seen.contains id.name then return some "repeated_parameter"
       seen := seen.insert id.name
-    return true
+    if params.any (fun p => !seen.contains p.fvarId!.name) then
+      return some "additional_context"
+    return none
+
+/-- A deliberately closed composition language: op applications and bound variables only.
+    Arithmetic, Real-only functions, helper definitions, literals, and constructed instances
+    require their own executable coverage; no unknown RHS term is silently discarded. -/
+partial def compositionData (env : Environment) (e : Expr) : MetaM (Array Name × Option String) := do
+  match e with
+  | .mdata _ body => compositionData env body
+  | .fvar _ => return (#[], none)
+  | .app .. | .const .. =>
+    let head := e.getAppFn
+    let mut ops := #[]
+    match head with
+    | .fvar _ => pure ()
+    | .const n _ =>
+      if !(`TensorEngine.Ops).isPrefixOf n then
+        return (#[], some s!"unsupported_rhs_operation:{n}")
+      let some info := env.find? n | return (#[], some "unknown_rhs_operation")
+      if env.isProjectionFn n || (← isInstance n) then
+        return (#[], some s!"unsupported_rhs_operation:{n}")
+      let full ← forallTelescope info.type fun args _ => pure (args.size == e.getAppArgs.size)
+      if !full then return (#[], some "partial_rhs_operation")
+      ops := #[n]
+    | _ => return (#[], some "unsupported_rhs_expression")
+    for arg in e.getAppArgs do
+      let (dependencies, refusal) ← compositionData env arg
+      if refusal.isSome then return (#[], refusal)
+      ops := ops ++ dependencies
+    return (ops, none)
+  | _ => return (#[], some "unsupported_rhs_expression")
 
 def equationData (env : Environment) (type : Expr) : MetaM Json :=
   forallTelescope type fun params result => do
@@ -317,10 +353,14 @@ def equationData (env : Environment) (type : Expr) : MetaM Json :=
     let args := result.getAppArgs
     let equation ← if result.isAppOfArity ``Eq 3 then do
       let lhs := args[1]!
+      let lhsRefusal ← applicationRefusal env params lhs
+      let (dependencies, rhsRefusal) ← compositionData env args[2]!
+      let refusal := if premises then some "prop_premise"
+        else if lhsRefusal.isSome then lhsRefusal else rhsRefusal
       pure <| Json.mkObj [
         ("lhs", toJson (lhs.getAppFn.constName?.map toString)),
-        ("general", toJson (← generalApplication env lhs)),
-        ("rhs", constantNames args[2]!)]
+        ("refusal", toJson refusal),
+        ("rhs", toJson (dependencies.toList.map toString))]
       else pure Json.null
     return Json.mkObj [("premises", toJson premises), ("equation", equation)]
 
@@ -330,35 +370,44 @@ def dumpPrimcheck (outFile : String) : MetaM Unit := do
   let env ← getEnv
   let mut declarations : Array Json := #[]
   let mut ops : Array String := #[]
+  let mut opsModules : Array String := #[]
+  let mut entries : Array (Name × Name) := #[]
   for h : i in [0:env.header.moduleNames.size] do
     let mod := env.header.moduleNames[i]
-    if !isProjectModule mod then continue
+    if (`TensorEngine.Ops).isPrefixOf mod then opsModules := opsModules.push mod.toString
     for n in env.header.moduleData[i]!.constNames do
-      let some info := env.find? n | continue
-      let (kind, value) := match info with
-        | .defnInfo v => ("definition", v.value)
-        | .opaqueInfo v => ("definition", v.value)
-        | .thmInfo v => ("theorem", v.value)
-        | _ => ("other", info.type)
-      if kind == "other" then continue
-      let opsModule := (`TensorEngine.Ops).isPrefixOf mod
-      if kind == "definition" && opsModule && (`TensorEngine.Ops).isPrefixOf n &&
-          !env.isProjectionFn n && !(← isInstance n) && (← findDeclarationRanges? n).isSome then
-        ops := ops.push n.toString
-      let candidate := kind == "theorem" && (opsModule ||
-        (`TensorEngine.OpsReal).isPrefixOf mod || (`TensorEngine.Proofs).isPrefixOf mod)
-      let statement ← if candidate then equationData env info.type else pure Json.null
-      let type ← if candidate then
-          withOptions (fun opts => opts.setBool `pp.fullNames true) do
-            pure (toJson (← ppExpr info.type).pretty)
-        else pure Json.null
-      declarations := declarations.push <| Json.mkObj [
-        ("name", toJson n.toString), ("module", toJson mod.toString), ("kind", toJson kind),
-        ("body", toJson ((valueConstants value).eraseDups.map toString)),
-        ("typeConstants", constantNames info.type),
-        ("type", type), ("statement", statement)]
+      if isProjectModule mod then entries := entries.push (n, mod)
+  -- Include inline regression declarations too: they are elaborated in this probe, not imported.
+  for (n, _) in env.constants.map₂.toList do
+    entries := entries.push (n, env.mainModule)
+  for (n, mod) in entries do
+    let some info := env.find? n | continue
+    let (kind, value) := match info with
+      | .defnInfo v => ("definition", v.value)
+      | .opaqueInfo v => ("definition", v.value)
+      | .thmInfo v => ("theorem", v.value)
+      | _ => ("other", info.type)
+    if kind == "other" then continue
+    let opsModule := (`TensorEngine.Ops).isPrefixOf mod
+    if kind == "definition" && opsModule && (`TensorEngine.Ops).isPrefixOf n &&
+        !env.isProjectionFn n && !(← isInstance n) && (← findDeclarationRanges? n).isSome then
+      ops := ops.push n.toString
+    let candidate := kind == "theorem" &&
+      info.type.getUsedConstants.any (fun c => (`TensorEngine.Ops).isPrefixOf c)
+    let statement ← if candidate then equationData env info.type else pure Json.null
+    let type ← if candidate then
+        withOptions (fun opts => opts.setBool `pp.fullNames true) do
+          pure (toJson (← ppExpr info.type).pretty)
+      else pure Json.null
+    declarations := declarations.push <| Json.mkObj [
+      ("name", toJson n.toString), ("module", toJson mod.toString), ("kind", toJson kind),
+      ("body", toJson ((← valueConstants value).eraseDups.map toString)),
+      ("proofBody", constantNames value),
+      ("typeConstants", constantNames info.type),
+      ("type", type), ("statement", statement)]
   IO.FS.writeFile outFile (Json.mkObj [
-    ("ops", toJson ops), ("declarations", Json.arr declarations)]).compress
+    ("ops", toJson ops), ("opsModules", toJson opsModules),
+    ("declarations", Json.arr declarations)]).compress
 
 end DeclDeps
 
