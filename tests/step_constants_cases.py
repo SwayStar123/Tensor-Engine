@@ -2602,6 +2602,14 @@ def _rotated():
     return g
 
 
+def _convolved():
+    g = Graph(seq=Mono.of(width=0))
+    d = g.dim("d", width=1)
+    g.loss(g.linear(g.shortconv(g.linear(g.input("x", g.dim("in")), d, "W_in"), g.dim("kernel", base_size=3), "conv"),
+                    g.dim("out"), "W_out"))
+    return g
+
+
 def _mixed():
     g = Graph()
     n, d = g.dim("n"), g.dim("d", width=1)
@@ -2621,6 +2629,7 @@ GAUSSIAN_READS = {
     "expand": (_expanded, (), {"vocab": 8, "n": 16, "copies": 2, "out": 4}, 1, {"E": True, "t": True}),
     "expand_frozen": (_expanded, ("E",), {"vocab": 8, "n": 16, "copies": 2, "out": 4}, 1, {"E": False, "t": False}),
     "rope": (_rotated, (), {"in": 8, "hd": 16, "out": 4}, 4, {"W_q": True, "q_rope": True}),
+    "shortconv": (_convolved, (), {"in": 8, "d": 16, "kernel": 3, "out": 4}, 4, {"W_in": True, "conv": True}),
     "mix": (_mixed, (), {"n": 3, "d": 16, "out": 4}, 1, {"mixed": True, "W_w": True}),
 }
 

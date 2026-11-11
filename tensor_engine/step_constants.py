@@ -542,7 +542,8 @@ class StepContext:
     loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
     loss_rows: int = 1                                  # the loss's rows, batch x its positions: the mean loss's divisor
     stated: dict = field(default_factory=dict)          # the assumptions the rules applied (`state`), in order
-    tracked: frozenset[str] = frozenset()     # tensors a trained parameter's gradient reads (`onset.gradient_tracked`)
+    # the tensors a trained parameter's gradient reads (`onset.gradient_tracked`); empty: nothing is stated
+    tracked: frozenset[str] = frozenset()
 
     def state(self, assumption: Stated) -> None:
         """Record an assumption a rule applied (reported by `StepConstants.stated`)."""
