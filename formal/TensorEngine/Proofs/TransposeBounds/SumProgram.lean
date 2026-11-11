@@ -355,7 +355,7 @@ lemma tail_jointQ (hX : Meas X) {C : Finset (Fin M)} (hG : GOrdered mat tr C K) 
     (1 − ε) D ≤ ‖g‖² ≤ (1 + R + ε) D, and for every vector y that every consumer reads forward,
     ⟨y, g⟩² ≤ (1 − (1 − ε)/(1 + R)) ‖y‖² ‖g‖². -/
 theorem transpose_sum_program (hX : Meas X) (Wc : Finset (Fin M)) (m d : Fin M → ℕ)
-    (hd : ∀ w ∈ Wc, m w ≤ N ∧ d w ≤ N)
+    (hd : ∀ w ∈ Wc, d w ≤ N)
     (hpF : ∀ w ∈ Wc, ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = false →
       ∀ i : Fin N, d w ≤ (i : ℕ) → xin X G t i = 0)
     (hpB : ∀ w ∈ Wc, ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = true →
@@ -442,7 +442,7 @@ theorem transpose_sum_program (hX : Meas X) (Wc : Finset (Fin M)) (m d : Fin M �
         (fun k hk => (Nat.cast_le.2 (hcap (mat k) (hsW v k hk).1).1).trans hu)
         ((Nat.cast_le.2 (hcapS v).1).trans huS) hε hε1 (hJ v) hJ1 (hsite v) E
         (fun k hk => (hA _ (hmem k hk)).1) (fun k hk => (hA _ (hmem k hk)).2) (hB v).1 (hB v).2
-      have h := (hd _ (hsW v k0 hk0).1).2
+      have h := hd _ (hsW v k0 hk0).1
       rwa [(hsW v k0 hk0).2.2] at h
     · rw [not_nonempty_iff_eq_empty.1 hne]
       exact siteOK_empty mat tr X _ _ _ _

@@ -113,13 +113,13 @@ lemma band_exec (W : Idx M N → ℝ) {w : Fin M} {m d : ℕ} (hd : 0 < d)
   exact ⟨div_le_div_of_nonneg_right hB.1 (Nat.cast_nonneg d), div_le_div_of_nonneg_right hB.2 (Nat.cast_nonneg d)⟩
 
 /-- **P51 Theorem 1A on the executed program.** Sources w ∈ Wc: the top-left m_w × d_w block of the N × N Gaussian
-    matrix w (m_w, d_w ≤ N), forward inputs supported on the first d_w coordinates, transposed inputs on the first m_w,
+    matrix w (d_w ≤ N), forward inputs supported on the first d_w coordinates, transposed inputs on the first m_w,
     every forward use of w before every transposed use (`Ordered`), at most `cap` uses of w in each direction.
     If u ≥ cap, |Wc| 4 9^cap e^{-u} ≤ δ and u/d_w ≤ ε²/(64 (1 + ρ_w)) for every w ∈ Wc, then with probability ≥ 1 − δ
     every transposed use k of every source, y = `Ops.linearT (1/√d)` T δ_k on the first m_w coordinates δ_k of its
     executed input, satisfies (1 − ε) ρQ ≤ R ≤ (1 + ρ_w + ε) ρQ, R = ‖y‖²/d, ρQ = ‖δ_k‖²/d, ρ_w = m_w/d_w. -/
 theorem transpose_sandwich_program (hX : Meas X) (Wc : Finset (Fin M)) (m d : Fin M → ℕ)
-    (hd : ∀ w ∈ Wc, m w ≤ N ∧ d w ≤ N) (hO : ∀ w ∈ Wc, Ordered mat tr w K)
+    (hd : ∀ w ∈ Wc, d w ≤ N) (hO : ∀ w ∈ Wc, Ordered mat tr w K)
     (hpF : ∀ w ∈ Wc, ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = false →
       ∀ i : Fin N, d w ≤ (i : ℕ) → xin X G t i = 0)
     (hpB : ∀ w ∈ Wc, ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = true →
@@ -185,7 +185,7 @@ theorem transpose_sandwich_program (hX : Meas X) (Wc : Finset (Fin M)) (m d : Fi
     refine ⟨w, hw, ?_⟩
     by_contra hc
     push Not at hc
-    exact hnot (band_resampled mat tr X (hO w hw) (hd w hw).2 hd0 (hpF w hw) (hpB w hw)
+    exact hnot (band_resampled mat tr X (hO w hw) (hd w hw) hd0 (hpF w hw) (hpB w hw)
       ((Nat.cast_le.2 (hcap w hw).1).trans hu) hε hε1 (hray w hw) E hc.1 hc.2 hk hmk htk)
   have h9 : ∀ r ≤ cap, ENNReal.ofReal (2 * 9 ^ r * Real.exp (-u)) ≤ ENNReal.ofReal (2 * 9 ^ cap * Real.exp (-u)) :=
     fun r hr => ENNReal.ofReal_le_ofReal (by
@@ -309,7 +309,7 @@ theorem program_witness :
           ≤ (1 + ((2 ^ 15 : ℕ) : ℝ) / (2 ^ 19 : ℕ) + 1 / 10) * ((∑ i, topV (2 ^ 15) (xin witX (gvarsT witMat witTr witX (2 ^ 20) 6 W) k) i ^ 2) / (2 ^ 19 : ℕ)))}
       ≤ ENNReal.ofReal (1 / 2) := by
   have h := transpose_sandwich_program (M := 2) (N := 2 ^ 20) (K := 6) witMat witTr witX measWitX
-    {0} (fun _ => 2 ^ 15) (fun _ => 2 ^ 19) (fun _ _ => ⟨by norm_num, by norm_num⟩)
+    {0} (fun _ => 2 ^ 15) (fun _ => 2 ^ 19) (fun _ _ => by norm_num)
     (fun w hw s t hs ht hms hmt hts htt => by
       rw [Finset.mem_singleton.1 hw] at hms hmt
       simp only [witMat, witTr, decide_eq_true_eq, decide_eq_false_iff_not] at hms hmt hts htt

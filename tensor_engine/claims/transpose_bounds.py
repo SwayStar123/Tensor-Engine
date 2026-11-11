@@ -168,7 +168,7 @@ TRANSPOSE_EVENT_PROGRAM = Claim(
     statement=("P51 Theorem 1A on the executed program (GenX): matrix-vector uses Ops.linear / Ops.linearT of iid "
                "Gaussian sources (N x N), every input a measurable function of earlier outputs and of fixed data "
                "(norms, empirical moments, gates and the loss gradient allowed). Certified source w: the top-left "
-               "m_w x d_w block (m_w, d_w <= N), forward inputs supported on the first d_w coordinates, transposed "
+               "m_w x d_w block (d_w <= N), forward inputs supported on the first d_w coordinates, transposed "
                "inputs on the first m_w, every forward use before every transposed use within the K instructions, at "
                "most `cap` uses in each direction (vectors, positions included); the band is about Ops.linearT on "
                "that block (`linearT_topBlk`: √(N/d) times the padded square op the program executes). If u >= cap, "
@@ -193,7 +193,7 @@ TRANSPOSE_EVENT_PROGRAM = Claim(
   Ops.linearT (1 / Real.sqrt d) (TransposeBounds.topBlk m d W) δ =
     Real.sqrt (N / d) • TransposeBounds.topV d (Ops.linearT (1 / Real.sqrt N) W (TransposeBounds.padV N δ))) ∧
 ∀ {M N K : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : Programs.GenX.InMap), Programs.GenX.Meas X →
-  ∀ (Wc : Finset (Fin M)) (m d : Fin M → ℕ), (∀ w ∈ Wc, m w ≤ N ∧ d w ≤ N) →
+  ∀ (Wc : Finset (Fin M)) (m d : Fin M → ℕ), (∀ w ∈ Wc, d w ≤ N) →
   (∀ w ∈ Wc, TransposeBounds.Ordered mat tr w K) →
   (∀ w ∈ Wc, ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = false →
     ∀ i : Fin N, d w ≤ (i : ℕ) → Programs.GenX.xin X G t i = 0) →
@@ -219,15 +219,15 @@ TRANSPOSE_EVENT_PROGRAM = Claim(
 
 )
 
-def _sum_band(constants, rhos, counts, cap, sources, sites, delta, d):
-    """P51 4.5's band (1 - eps, 1 + R + eps) of |g|^2 / D at a site of J = len(rhos) terms, R = sum(rhos), at
-    u / d = eps^2 / (tail J (1 + R)), u the least with u >= cap, capS and (|Wc| union net^cap + V union net^capS)
-    e^-u <= delta (cap: the most uses of any of the |Wc| = ``sources`` certified sources, capS = sum(counts) at this
-    site, V = ``sites``); None where eps > 1 (the theorem is silent)."""
+def _sum_band(constants, rhos, counts, cap, sources, delta, d):
+    """P51 4.5's band (1 - eps, 1 + R + eps) of |g|^2 / D at one site (V = 1: J, capS and eps are this site's) of
+    J = len(rhos) terms, R = sum(rhos), at u / d = eps^2 / (tail J (1 + R)), u the least with u >= cap, capS and
+    (|Wc| union net^cap + union net^capS) e^-u <= delta (cap: the most uses of any of the |Wc| = ``sources`` certified
+    sources, capS = sum(counts)); None where eps > 1 (the theorem is silent)."""
     total = sum(counts)
     top, net, union = max(cap, total), constants["net"], constants["union"]
     u = max(top, top * math.log(net)
-            + math.log(union * (sources * net ** (cap - top) + sites * net ** (total - top)) / delta))
+            + math.log(union * (sources * net ** (cap - top) + net ** (total - top)) / delta))
     J, R = len(rhos), sum(rhos)
     eps = math.sqrt(constants["tail"] * J * (1 + R) * u / d)
     return None if eps > 1 else (1 - eps, 1 + R + eps)
@@ -248,19 +248,22 @@ TRANSPOSE_SUM_PROGRAM = Claim(
                "m_k / d_v). Then with probability >= 1 - delta, at every site at once, (1 - eps) D <= |g|^2 <= "
                "(1 + R + eps) D (g = sum_k y_k, y_k = Ops.linearT of the m_k x d_v block on delta_k, D = sum_k "
                "|delta_k|^2), and g's radial share along any vector every consumer reads forward is at most "
-               "1 - (1 - eps) / (1 + R). On a scaling ray: two-sided at its largest term where every m_w / d_w and J "
-               "stay bounded (no term's layers grow) and every certified source's caps grow slower than every d_v. "
+               "1 - (1 - eps) / (1 + R). The engine evaluates it at one site (V = 1, Chronology.site_band). On a "
+               "scaling ray: two-sided at its largest term where every m_w / d_w and J stay bounded (no term's layers "
+               "grow), every certified source's caps grow slower than every d_v and (cap + log(|Wc| + V)) = "
+               "o(min_v d_v). "
                "Not covered: a cotangent term not of the form W^T delta (a loss gradient, a Jacobian after W^T, "
                "copies, folds), a source twice, J growing, a coefficient's gradient <v, g> (the radial share allows "
                "|v| |g|), trained readings; the bridge is assumptions.TRANSPOSE_PROGRAM_BRIDGE. Witnesses "
                "(TransposeBounds.sum_witness, sum_witness_reads): the theorem instantiated, all hypotheses discharged, "
-               "for a residual stream site and a two-reader site with moment feedback."),
+               "for a residual-shaped site (its cotangent a nonlinear function, not the exact residual backward) and a "
+               "two-reader site with moment feedback."),
     terms=(),
     constants=(("tail", Fraction(1024)), ("net", Fraction(9)), ("union", Fraction(4))),
     evaluator=_sum_band,
     lean_identity="""
 ∀ {M N K : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : Programs.GenX.InMap), Programs.GenX.Meas X →
-  ∀ (Wc : Finset (Fin M)) (m d : Fin M → ℕ), (∀ w ∈ Wc, m w ≤ N ∧ d w ≤ N) →
+  ∀ (Wc : Finset (Fin M)) (m d : Fin M → ℕ), (∀ w ∈ Wc, d w ≤ N) →
   (∀ w ∈ Wc, ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = false →
     ∀ i : Fin N, d w ≤ (i : ℕ) → Programs.GenX.xin X G t i = 0) →
   (∀ w ∈ Wc, ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = true →

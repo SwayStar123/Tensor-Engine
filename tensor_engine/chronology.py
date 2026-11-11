@@ -6,9 +6,9 @@ transposes, oriented by whichever kind comes first. Certified jointly: every for
 transposed-type one (forward, loss and reverse pass; a repeated block's output feeds its stream) and, on every scaling
 axis (one at least), rho = rows / cols does not grow and every certified use's vectors grow slower than cols. A use's
 reading is discharged where it is read per vector (no window fold) and its W^T g meets no sum on the way up (`_summed`)
-but a certified site's (`_sites`, P51 4.5, claims.TRANSPOSE_SUM_PROGRAM); a parameter's gradient other than a dense
-matrix use's is such a sum (over examples, positions and uses: `_contracts`). The bridge from the executed pass is
-`assumptions.TRANSPOSE_PROGRAM_BRIDGE`; init only (`assumptions.TRAINED_RANDOM_BACKWARD_INDEPENDENCE`).
+but a certified site's (`_sites`, P51 4.5, claims.TRANSPOSE_SUM_PROGRAM); every trainable parameter's gradient is such
+a sum (over the step's examples: `_contracts`), so no use with one upstream is discharged. The bridge from the executed
+pass is `assumptions.TRANSPOSE_PROGRAM_BRIDGE`; init only (`assumptions.TRAINED_RANDOM_BACKWARD_INDEPENDENCE`).
 """
 from __future__ import annotations
 
@@ -46,13 +46,12 @@ class Chronology:
 
     def site_band(self, terms: Sequence[tuple[str, float]], vectors: int, delta: float,
                   d: int) -> tuple[float, float] | None:
-        """The sum theorem's band of |g|^2 / sum |delta_k|^2 at a site of ``terms`` (source, its m / d), ``vectors`` per
-        use, common fan-in ``d``, failure probability ``delta``, its cap the largest over every certified source (None:
-        the theorem is silent there)."""
+        """The sum theorem's band of |g|^2 / sum |delta_k|^2 at one site (the theorem at V = 1) of ``terms`` (source,
+        its m / d), ``vectors`` per use, common fan-in ``d``, failure probability ``delta``, its cap the largest over
+        every certified source (None: the theorem is silent there)."""
         return TRANSPOSE_SUM_PROGRAM.evaluate(
             rhos=tuple(rho for _, rho in terms), counts=tuple(vectors * self.uses[name] for name, _ in terms),
-            cap=vectors * max(self.uses.values()), sources=len(self.flipped), sites=max(1, len(self.sites)),
-            delta=delta, d=d)
+            cap=vectors * max(self.uses.values()), sources=len(self.flipped), delta=delta, d=d)
 
 
 def ordered(chronology: Chronology, op: Op) -> bool:
@@ -273,12 +272,10 @@ def _summed(graph: Graph, gradients: Mapping[str, frozenset[int]], repeated, liv
     (unless elementwise: a mix, a fold, a gather that may repeat), or vectors summed into an operand's gradient
     (`_contracts`)."""
     from .primitives import of
-    readers = Counter(op.param.name for op in graph.ops if op.param is not None)
-    reused = {name for name, n in readers.items() if n > 1} | set(graph.depth_tied)
     out = set(fan_ins)
     out |= {op.output.name for op in graph.ops
             if of(op).backward_copies(op)
-            or _contracts(op, [i for i in gradients.get(op.output.name, ()) if op.inputs[i].name in live], reused)
+            or _contracts(op, [i for i in gradients.get(op.output.name, ()) if op.inputs[i].name in live])
             or of(op).position_map(op).rows is None and not of(op).elementwise}
     while True:
         before = len(out)
@@ -290,20 +287,17 @@ def _summed(graph: Graph, gradients: Mapping[str, frozenset[int]], repeated, liv
             return frozenset(out)
 
 
-def _contracts(op: Op, reached: list[int], reused: set[str]) -> bool:
+def _contracts(op: Op, reached: list[int]) -> bool:
     """Whether ``op``'s backward sums vectors of its output's gradient into an operand whose gradient is computed: its
-    trainable parameter (no batch axis: summed over the step's examples, positions and uses; break-it round 2) unless
-    a dense matrix use's outer products sum_p delta_p x_p^T read by this op alone (a one-hot input makes it a lookup,
-    whose columns sum vectors; a parameter in ``reused``, shared or depth-tied, sums one example's vectors over its
-    uses: break-it round 2's dense shared E); or an input in ``reached`` of an op no counted matrix use, along an output axis linked
-    (`Primitive.axis_links`) to another operand, not to it (a mix weight, a route score; break-it 5, round 1). One
-    source's transposed vectors summed can cancel (P51 4.5 bounds distinct sources only)."""
-    from .param_geometry import is_lookup_input
+    trainable parameter (no batch axis: its gradient sums its op's output vectors over the step's examples, re-summing
+    one source's transposed vectors; break-it round 3), or an input in ``reached`` of an op no counted matrix use,
+    along an output axis linked (`Primitive.axis_links`) to another operand, not to it (a mix weight, a route score;
+    break-it 5, round 1). One source's transposed vectors summed can cancel or add coherently (P51 4.5 bounds distinct
+    sources only)."""
     from .primitives import of
     from .primitives.base import linked_slots
     primitive = of(op)
-    if op.param is not None and op.param.trainable and (primitive.matrix_use(op) is None or op.param.name in reused
-                                                         or is_lookup_input(op.inputs[0])):
+    if op.param is not None and op.param.trainable:
         return True
     operands = [("in", i) for i in reached]
     if not operands or len(op.inputs) + (op.param is not None) < 2 or primitive.matrix_use(op) is not None:

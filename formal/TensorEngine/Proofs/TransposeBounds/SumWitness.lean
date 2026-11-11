@@ -1,5 +1,5 @@
-/- A fully instantiated `transpose_sum_program`: a residual program with moment feedback (M = 4 sources, N = 2^22,
-   every source certified with m = 2^17 rows and d = 2^21 columns), two sites. -/
+/- A fully instantiated `transpose_sum_program`: a residual-shaped program with moment feedback (M = 4 sources,
+   N = 2^22, every source certified with m = 2^17 rows and d = 2^21 columns), two sites. -/
 import TensorEngine.Proofs.TransposeBounds.SumProgram
 
 open Finset MeasureTheory
@@ -10,7 +10,8 @@ noncomputable section
 
 namespace TensorEngine.TransposeBounds
 
-/-- Inputs: x0 (data), the residual stream h = x0 + pad (W0 x0), x0 twice, then the cotangents. -/
+/-- Inputs: x0 (data), the residual stream h = x0 + pad (W0 x0), x0 twice, then the cotangents (site 0's δ5 is sin
+    of instruction 4's output: residual-shaped, not the exact residual backward). -/
 noncomputable def witX' : InMap := fun {_} a G i =>
   if a = 0 then (if (i : ℕ) < 2 ^ 21 then 1 else 0)
   else if a = 1 then (if (i : ℕ) < 2 ^ 21 then 1 else 0) +
@@ -49,11 +50,11 @@ def witMat' : ℕ → Fin 4 := fun t =>
 /-- Instructions 4–7 are transposed. -/
 def witTr' : ℕ → Bool := fun t => decide (4 ≤ t)
 
-/-- Site 0 = the residual stream {4, 5}; site 1 = the two readers of x0 {6, 7}. -/
+/-- Site 0 = the residual-shaped pair {4, 5} (transposed uses of W1, W0); site 1 = the two readers of x0 {6, 7}. -/
 def witSite : Fin 2 → Finset (Fin 8) := fun v => if v = 0 then {4, 5} else {6, 7}
 
 /-- `transpose_sum_program` instantiated (all hypotheses discharged): M = 4 certified sources (m = 2^17, d = 2^21,
-    ρ = 1/16), K = 8 instructions with moment feedback, a residual stream site and a shared-reader site,
+    ρ = 1/16), K = 8 instructions with moment feedback, a residual-shaped site and a shared-reader site,
     cap = 1, capS = 2, J = 2, u = 8, ε = 1/5, δ = 1/2. -/
 theorem sum_witness :
     matsLaw 4 (2 ^ 22) {W | ∃ v : Fin 2, ¬ (
@@ -71,7 +72,7 @@ theorem sum_witness :
             * ∑ j, siteGrad witMat' witTr' witX' (fun _ => 2 ^ 17) (2 ^ 21) (witSite v) W j ^ 2)}
       ≤ ENNReal.ofReal (1 / 2) := by
   have h := transpose_sum_program (M := 4) (N := 2 ^ 22) (K := 8) witMat' witTr' witX' measWitX'
-    Finset.univ (fun _ => 2 ^ 17) (fun _ => 2 ^ 21) (fun _ _ => ⟨by norm_num, by norm_num⟩)
+    Finset.univ (fun _ => 2 ^ 17) (fun _ => 2 ^ 21) (fun _ _ => by norm_num)
     (fun w hw G t ht hmt htt i hi => by
       have hi' : ¬ ((i : ℕ) < 2 ^ 21) := not_lt.2 hi
       norm_num at hi'
