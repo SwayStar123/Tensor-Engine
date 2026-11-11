@@ -4,13 +4,15 @@ size s^2 fan_out ms(g) (claims.LINEAR_BACKWARD_RANDOM). No rule reads the bounds
 class, docs/todo.md), so the assumption stays stated on every program here.
 Calibration, each check at level ``ALPHA``: the ordered program's checks are exact chi^2 tests (their docstring). The
 tied moments and ratios and the alternation's ratio and paired drop are studentized, (stat - truth) / se with se from
-the same seeds; their critical values are (1 - ALPHA) quantiles of that statistic over ``CALIBRATION`` seed batches of
-an exact reduced model, drawn from a numpy stream disjoint from the test's torch seeds. Golub-Kahan bidiagonalization
-from the start vector turns T into upper bidiagonal B with independent alpha_j ~ chi_{n-j+1} / n^1/2 on the diagonal
+the same seeds; their critical values are upper confidence bounds (confidence 1 - ALPHA, an order statistic) on the
+(1 - ALPHA) quantiles of that statistic over ``CALIBRATION`` seed batches of an exact reduced model, drawn from a
+numpy stream disjoint from the test's torch seeds. Golub-Kahan bidiagonalization from the start vector turns T into
+upper bidiagonal B with independent alpha_j ~ chi_{n-j+1} / n^1/2 on the diagonal
 and beta_j ~ chi_{n-j} / n^1/2 above it (Dumitriu-Edelman), and every quantity here is B's leading block applied to the
 start vector. Tied truths are the Wishart moments (the one-sided "> 2" uses the two-sided quantile); the
-alternation's, unknown at finite n, are the model's ratios of means over all its draws: "below 1" is one-sided, the
-paired drop two-sided against the model's and one-sided above 0.
+alternation's, unknown at finite n, are the model's ratios of means over all its draws, with their own standard
+errors carried into the checks: "below 1" is one-sided, the paired drop two-sided against the model's and one-sided
+above 0 where the model's is beyond its error.
 """
 from __future__ import annotations
 
@@ -20,7 +22,7 @@ from functools import cache
 import numpy as np
 import pytest
 import torch
-from scipy.stats import chi2
+from scipy.stats import binom, chi2, norm
 
 from tensor_engine import Assumptions, Graph, derive_for, torch_ops
 from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE
@@ -30,7 +32,7 @@ WIDTHS = (128, 256, 512)
 SEEDS = 8
 ALPHA = 1e-3                # level per check
 TIED_SEEDS = 64             # one shared input vector: few draws make a noisy standard error
-CALIBRATION = 20000         # model seed batches per critical value: 20 exceedances at ALPHA
+CALIBRATION = 20000         # model seed batches per critical value (an order-statistic upper bound, `_upper_quantile`)
 CALIBRATION_SEED = 2026     # the model's numpy stream
 INIT = Assumptions(gradient_scale="init")
 
@@ -44,6 +46,13 @@ def _influence(num: torch.Tensor, den: torch.Tensor) -> tuple[torch.Tensor, torc
     """mean(num) / mean(den) over the seeds (last dim) and each seed's delta-method influence on it."""
     ratio = num.mean(-1) / den.mean(-1)
     return ratio, (num - ratio[..., None] * den) / den.mean(-1, keepdim=True)
+
+
+def _upper_quantile(values: torch.Tensor) -> torch.Tensor:
+    """An upper confidence bound, at confidence 1 - ALPHA, on the (1 - ALPHA) quantile of ``values`` (last dim, N
+    draws): the order statistic X_(k), k - 1 the binomial (1 - ALPHA) quantile of Bin(N, 1 - ALPHA)."""
+    k = int(binom.ppf(1 - ALPHA, values.shape[-1], 1 - ALPHA))
+    return values.sort(-1).values[..., k]
 
 
 def _ratio_of_means(num: torch.Tensor, den: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -191,20 +200,22 @@ def _alternation_runs(n: int, terms: int, seeds: range) -> tuple[torch.Tensor, t
 
 
 @cache
-def _alternation_model(n: int) -> tuple[float, float, float]:
+def _alternation_model(n: int) -> tuple[float, float, float, float]:
     """From CALIBRATION batches of SEEDS model draws (block size terms + 2 is all 8 terms reach): the paired drop 4 -> 8
-    over all draws (the truth), the upper (1 - ALPHA) quantile of (truth - ratio) / se at 4 terms (truth its ratio of
-    means over all draws) and that of |drop - truth| / se."""
+    over all draws (the reference), its standard error, and upper confidence bounds (`_upper_quantile`) on the
+    (1 - ALPHA) quantiles of (truth - ratio) / se at 4 terms and of |drop - truth| / se. The 4-term reference (its
+    ratio of means over all draws) is raised by its own error band, so the "below 1" cutoff is not lowered by it."""
     B = _bidiagonal(n, 10, CALIBRATION * SEEDS, np.random.default_rng((CALIBRATION_SEED, n)))
     start = _start(n, 10, CALIBRATION * SEEDS)
     short, long = ([t.reshape(CALIBRATION, SEEDS) for t in _clt_terms(
         *_alternation(lambda v: v @ B.mT, lambda v: v @ B, start, terms), n)] for terms in (4, 8))
-    truth = _ratio_of_means(*(t.flatten() for t in short))[0]
-    drop_truth = truth - _ratio_of_means(*(t.flatten() for t in long))[0]
+    z = norm.ppf(1 - ALPHA / 2)
+    truth, truth_se = _ratio_of_means(*(t.flatten() for t in short))
+    drop_truth, drop_truth_se = _paired_difference(*(tuple(t.flatten() for t in pair) for pair in (short, long)))
     ratio, se = _ratio_of_means(*short)
     drop, drop_se = _paired_difference(short, long)
-    return (float(drop_truth), float(((truth - ratio) / se).quantile(1 - ALPHA)),
-            float(((drop - drop_truth) / drop_se).abs().quantile(1 - ALPHA)))
+    return (float(drop_truth), float(drop_truth_se), float(_upper_quantile((truth + z * truth_se - ratio) / se)),
+            float(_upper_quantile(((drop - drop_truth).abs() + z * drop_truth_se) / drop_se)))
 
 
 def _alternating() -> Graph:
@@ -225,12 +236,13 @@ def test_alternating_uses_cancel_below_the_ordered_lower_end_and_stay_stated():
     here; at n = 128 eight alternations amplify the finite-width corrections above the 4-term ratio)."""
     for n in WIDTHS:
         short, long = (_alternation_runs(n, terms, range(SEEDS)) for terms in (4, 8))
-        drop_truth, below, spread = _alternation_model(n)
+        drop_truth, drop_truth_se, below, spread = _alternation_model(n)
+        tolerance = norm.ppf(1 - ALPHA / 2) * drop_truth_se          # the reference's own error
         ratio, se = _ratio_of_means(*short)
         assert ratio + below * se < 1, (n, ratio, se, below)
         drop, se = _paired_difference(short, long)
-        assert abs(drop - drop_truth) <= spread * se, (n, drop, se, drop_truth, spread)
-        if drop_truth > 0:
+        assert abs(drop - drop_truth) <= spread * se + tolerance, (n, drop, se, drop_truth, spread)
+        if drop_truth - tolerance > 0:
             assert drop - spread * se > 0, (n, drop, se, spread)
     # W's backward products reach E's gradient, so E's coefficients carry the reading
     assert RANDOM_BACKWARD_INDEPENDENCE in derive_for(_alternating(), SGD, INIT).param_stated["E"]
@@ -269,15 +281,15 @@ def _tied_studentized(energies: torch.Tensor, n: int) -> torch.Tensor:
 
 @cache
 def _tied_critical(n: int) -> torch.Tensor:
-    """(1 - ALPHA) quantiles of |`_tied_studentized`| over CALIBRATION batches of TIED_SEEDS model draws (x = |1| e1;
-    the four products reach B's 3 x 3 block)."""
+    """Upper confidence bounds on the (1 - ALPHA) quantiles of |`_tied_studentized`| over CALIBRATION batches of
+    TIED_SEEDS model draws (x = |1| e1; the four products reach B's 3 x 3 block)."""
     B = _bidiagonal(n, 3, CALIBRATION * TIED_SEEDS, np.random.default_rng((CALIBRATION_SEED, n)))
     h = _start(n, 3, CALIBRATION * TIED_SEEDS) @ B.mT
     out = h @ B
     h_grad = out @ B.mT
     products = (h, out, h_grad, h_grad @ B)
     energies = torch.stack([v.pow(2).sum((-2, -1)).reshape(CALIBRATION, TIED_SEEDS) / n for v in products])
-    return _tied_studentized(energies, n).abs().quantile(1 - ALPHA, dim=-1)
+    return _upper_quantile(_tied_studentized(energies, n).abs())
 
 
 def _tied_graph() -> Graph:
