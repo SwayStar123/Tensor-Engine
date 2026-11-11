@@ -16,7 +16,8 @@ variable {A : Finset String} {r : String → ℝ} {p : Par} {V H D T : ℝ → �
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
 
 /-- The attention output's base-point bound as `AttendOverlapClaims` reads it: the values' common part q_v / T plus
-    the score-value covariance term q_v q_s N^(2e) (q_s the scores' quantity, e = width^-1/2 the overlap exponent). -/
+    the score-value covariance term q_v q_s N^(2e) (q_s the scores' quantity, e = width^-1/2 the overlap exponent of
+    distinct tokens; the rule model's fixed vocabulary reads e = 1, `zBound_le_one`). -/
 noncomputable def zBound (A : Finset String) (r : String → ℝ) (p : Par) (V H D T : ℝ → ℕ) (β KS N : ℝ) : ℝ :=
   (q5 A r p V H D).1 N / T N + (q5 A r p V H D).1 N * (q6 β KS p.κ D (q3 A r p V H D) (q4 A r p V H D)).1 N
     * N ^ (2 * val A r (Attn.width (-1/2)))
@@ -34,6 +35,21 @@ theorem common_le_zBound {β KS : ℝ} (hKS : 0 ≤ KS) (h3 : Nonneg (q3 A r p V
   show _ ≤ (q5 A r p V H D).1 N / T N + (q5 A r p V H D).1 N
     * (KS * p.κ N ^ 2 * D N * ((q3 A r p V H D).1 N * (q4 A r p V H D).1 N))
     * N ^ (2 * val A r (Attn.width (-1/2)))
+  linarith
+
+/-- `zBound` is below its bound at overlap exponent 1 (the rule model's `Attn.assumptions`): N^(2 width^-1/2) ≤ 1. -/
+theorem zBound_le_one {β KS N : ℝ} (hr : ∀ a, 0 ≤ r a)
+    (h56 : 0 ≤ (q5 A r p V H D).1 N * (q6 β KS p.κ D (q3 A r p V H D) (q4 A r p V H D)).1 N) (hN : 1 ≤ N) :
+    zBound A r p V H D T β KS N ≤ (q5 A r p V H D).1 N / T N
+      + (q5 A r p V H D).1 N * (q6 β KS p.κ D (q3 A r p V H D) (q4 A r p V H D)).1 N * N ^ (2 * val A r one) := by
+  have hv : val A r (Attn.width (-1/2)) ≤ 0 := Finset.sum_nonpos fun x _ => by
+    rw [Attn.width, get_cons]
+    by_cases h : "width" = x <;> simp [h, get_nil] <;> linarith [hr x]
+  have hNe : N ^ (2 * val A r (Attn.width (-1/2))) ≤ 1 := Real.rpow_le_one_of_one_le_of_nonpos hN (by linarith)
+  have h := mul_le_mul_of_nonneg_left hNe h56
+  rw [mul_one] at h
+  rw [val_one, mul_zero, Real.rpow_zero, mul_one]
+  unfold zBound
   linarith
 
 /-- The random realisation's hypotheses: the event (measurable) on which every realisation satisfies `Cond` and the

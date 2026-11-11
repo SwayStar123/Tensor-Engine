@@ -52,8 +52,9 @@ end Mlp2
 /- The behaviour dump's `attn_plain` (`tests/models.py`, `attention_block()`: one pre-norm attention block over a
     growing number of positions, width scaling d_model and the heads) with the parameterization `solve.derive_for`
     finds for Adam under the default assumptions, its attention read coherent (q, k and v of one token input meet
-    across the keys: `Assumptions.coherent_averages`) with the score-value covariance read over the lookup's d_model
-    features (`Assumptions.across_overlaps`, P^1/2 = width^-1/2; the logits are attend's third operand);
+    across the keys: `Assumptions.coherent_averages`) with the score-value covariance read over the lookup's rows
+    (`Assumptions.across_overlaps`, P^1/2 = 1: a fixed vocabulary, P >= 1 / vocab; the logits are attend's third
+    operand);
     equal to solve's evaluation where one power law, a componentwise bound where piecewise, by the differential test
     (`sweep_builtin name=attn_plain_adam`). -/
 namespace Attn
@@ -64,7 +65,7 @@ def assumptions : Assumptions :=
                    ("W_o", "sign"), ("ln_f", "sign"), ("unembed", "sign")],
     activationAlignment := "aligned", gradientScale := "training",
     valueIndependence := "1", updateRanks := [],
-    initCoherent := some [], coherentAverages := ["attn"], acrossOverlaps := [("attn", width (-1/2))] }
+    initCoherent := some [], coherentAverages := ["attn"], acrossOverlaps := [("attn", Exp.one)] }
 
 def linear (name : String) (i : Nat) (fi fo : Exp) (sigma mu : Exp) (exact : Exp) : GOp :=
   { op := { kind := "linear", fn := "-", paramName := some name, paramFanIn := fi, paramFanOut := fo,
