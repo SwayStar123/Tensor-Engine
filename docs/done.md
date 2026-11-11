@@ -1,4 +1,9 @@
 # Done
+- **Audit fixes 1 (task 127, 2026-11-11).** No `builtins.isinstance` patch (guarded `is_mono` / `is_envelope`, a
+  package-wide scan); `TE_REQUIRE_LEAN=1` and a `lean skips: N` line; formalisation credit only where engine code
+  computes from a claim and the statement is two-sided and unconditional (`Claim.bounds` / `conditional_on` /
+  `witness`, a Lean sidedness verdict; single-source 9% -> 3%, engine bridges 23% -> 12%); a `linearWeightVjp`
+  primcheck arm; behaviour dumps without `except Exception`; `LimitRefusal` in place of tp's broad catch; small bugs.
 - **Smaller Lean modules (task 116, 2026-11-10).** Solver certificates: one module per solve, per gauge check and per
   search; eight hand-written proof files split along their sections. Statements and `#print axioms` unchanged;
   worst one-edit re-check 55.7 s -> 17.7 s (mean 6.4 s over 164 modules).

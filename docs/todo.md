@@ -173,6 +173,10 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   at T ≥ 2, ReLU batches, `ZdotMom`, universality, finite-width rates, VarDim moment feedback, statement length.
 - **P0.7.1–7.6 General gaps.** Propagation, blocks (MoE, GQA, rectangular Ż), reuse, depth (task 57: Adam at a
   practical η₀, today ≈ 2⁻⁵³¹³), uniqueness / certification (7.5), first-step constants.
+- **Audit leftovers (task 127; `cl-linus-audit`).** Sidedness is declared by hand outside the Lean verdict's
+  predicates (a two-sided `≤` sandwich is undeclared EXACT); `min_width` re-implements four window claims instead of
+  evaluating them; the coefficient proofs' scaling left sides are hand-typed (#20); an every-`Ops.*`-has-an-arm test;
+  the structural items (#1, #5, #6, #9, #11–#13, #15–#19) are task 128 or the owner's.
 - **P0.8.1–8.4 Engine–formalization gap.** Coverage, one source (43 of 43 kinds generated; Python-only parts left),
   statement review per round, map follow-ups.
 - **P40 / P41 open parts (task 114b).** Measure-theoretic: fixed-P entry-share convergence, Gaussian ReLU F(0), the
