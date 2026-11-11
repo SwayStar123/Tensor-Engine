@@ -586,6 +586,12 @@ def refresh_routed_support(graph: Graph) -> None:
             op.attrs["rows_excluded"] = rows_excluded(op, graph)
 
 
+def selects_every_member(op: Op) -> bool:
+    """Whether a routed parameter use's route selects every member at every size (exposure exactly one): the routing
+    is constant, so the use's output gradient is the unrouted one."""
+    return op.attrs["exposure_scale"] == ONE and op.attrs["exposure_constant"] == 1
+
+
 def support_stated(op: Op) -> tuple[Stated, ...]:
     """What a parameter use carrying a route's selection rests on: the route's balance (its exposure and routed count),
     its members' selection at every step and spread weights."""

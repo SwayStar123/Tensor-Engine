@@ -274,8 +274,8 @@ def derive_engine(p: Protocol) -> Derived:
     traced, derivation, rules = hdit_engine(engine_bases(p))
     check_adamw_executable(rules)
     stated = "\n".join(f"- {item}" for item in derivation.stated)
-    coupled = "\n".join(f"- {name}: {how}" for name, how in derivation.coupled.items()) or "-"
-    unchecked = "\n".join(f"- {note}" for note in derivation.joint_optimality_unchecked) or "-"
+    coupled = "\n".join(f"- {name}: {how.text()}" for name, how in derivation.coupled.items()) or "-"
+    unchecked = "\n".join(f"- {note.text()}" for note in derivation.joint_optimality_unchecked) or "-"
     factors = "\n".join(f"- {name}: {factor}" for name, factor in derivation.factors.items()) or "-"
     init = "\n".join(f"- {name}: {kind} {value!r}" for name, (kind, value) in traced.base_init.items())
     axes = ", ".join(f"{axis} {value}" for axis, value in traced.bases.items())
