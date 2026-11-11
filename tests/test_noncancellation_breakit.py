@@ -38,30 +38,31 @@ def conditioned_stack(variant: str = "random") -> Graph:
     return g
 
 
-def stack_energies(g: Graph, d, optimizer, depth: int) -> tuple[float, float]:
-    """Summed over seeds at init, depth ratio ``depth``: (|h's gradient|^2, sum of the largest contribution's |.|^2),
-    the loss seeding y_c with y_b's seed negated (y_b's and y_c's contributions cancel exactly)."""
+def stack_energies(g: Graph, d, optimizer, depth: int, sign: int = -1, seeds=SEEDS) -> tuple[float, float]:
+    """Summed over ``seeds`` at init, depth ratio ``depth``: (|h's gradient|^2, sum of the largest contribution's
+    |.|^2), the loss seeding y_c with y_b's seed times ``sign`` (-1: their contributions cancel exactly; +1: they
+    add)."""
     rules, whole, largest = parameterize(d, optimizer), 0.0, 0.0
-    for seed in SEEDS:
+    for seed in seeds:
         torch.manual_seed(seed)
         model = GraphModel(g, d, rules, Shape({"in": 6, "d": 8, "out": 3}, {"width": 1, "depth": depth}, {"stream": 2}))
         (head, y_b, y_c), recorded = model(None, record=True, retain_grad=True, inputs={"x": torch.randn(4, 8, 6)})
         s = torch.randn_like(y_b)
-        ((head * torch.randn_like(head)).sum() + (y_b * s).sum() - (y_c * s).sum()).backward(retain_graph=True)
+        ((head * torch.randn_like(head)).sum() + (y_b * s).sum() + sign * (y_c * s).sum()).backward(retain_graph=True)
         h = recorded["h"][0]
         total = h.grad.clone()         # before the per-reader passes, whose retained gradients add to it
         cond = sum(torch.autograd.grad(t, h, t.grad, retain_graph=True)[0] for t in recorded["W_cond"])
         b, c = (torch.autograd.grad(recorded[n][0], h, recorded[n][0].grad, retain_graph=True)[0]
                 for n in ("y_b", "y_c"))
-        assert torch.allclose(cond + b + c, total, atol=1e-5) and torch.equal(b + c, torch.zeros_like(b))
+        assert torch.allclose(cond + b + c, total, atol=1e-5) and torch.equal(b - sign * c, torch.zeros_like(b))
         whole += float(total.square().sum())
         largest += max(float(p.square().sum()) for p in (cond, b, c))
     return whole, largest
 
 
-def depth_decay(g: Graph, d, optimizer) -> float:
+def depth_decay(g: Graph, d, optimizer, sign: int = -1, seeds=SEEDS) -> float:
     """||sum||^2 / max ||contribution||^2 at depth ratio 256 over that at 16."""
-    (w16, m16), (w256, m256) = (stack_energies(g, d, optimizer, depth) for depth in (16, 256))
+    (w16, m16), (w256, m256) = (stack_energies(g, d, optimizer, depth, sign, seeds) for depth in (16, 256))
     return (w256 / m256) / (w16 / m16)
 
 
@@ -74,14 +75,27 @@ def test_the_conditioned_stack_stays_stated(optimizer):
     assert h_statement(d)
 
 
+# Depth ratio 256 over 16 of ||sum||^2 / max ||contribution||^2, width 8, groups of 16 seeds. Null (y_c's seed equal to
+# y_b's: their contributions add): 120 groups (seeds 2000..3919) mean 0.9625, sd 0.0499, min 0.933. Cancelling (seed
+# negated): 60 groups (6000..6959) max 0.110. Cutoff 0.5: Cantelli at the null's moments bounds
+# P(null < 0.5) <= sd^2 / (sd^2 + (mean - 0.5)^2) = 0.012; every cancelling group is below it.
+SUPPRESSED = 0.5
+
+
 def test_the_conditioned_stack_cancels_executed():
-    """The peak's readers cancel, so h's gradient is W_cond's alone, below the peak on the depth ray: executed,
-    ||sum||^2 / max ||contribution||^2 is suppressed as depth grows (no rate is claimed). From depth 16 to 256 it
-    falls below half: over nine held-out groups of 16 seeds (16..159) the ratio spans 0.040-0.101 (these seeds: 0.066);
-    no cancellation would leave it near 1."""
+    """The peak's readers cancel, so h's gradient is W_cond's alone, below the peak on the depth ray: executed, the
+    ratio is suppressed as depth grows (no rate is claimed): below `SUPPRESSED` (level 0.012 against the null)."""
     g = conditioned_stack()
     d = derive_for(g, ADAM, INIT)
-    assert depth_decay(g, d, ADAM) < 0.5
+    assert depth_decay(g, d, ADAM) < SUPPRESSED
+
+
+def test_a_non_cancelling_stack_is_not_suppressed_executed():
+    """The null control: the same stack with y_c's seed equal to y_b's (their contributions add) stays above
+    `SUPPRESSED` on the test's own seeds."""
+    g = conditioned_stack()
+    d = derive_for(g, ADAM, INIT)
+    assert depth_decay(g, d, ADAM, sign=1) > SUPPRESSED
 
 
 def test_a_zero_writer_stack_stays_stated():

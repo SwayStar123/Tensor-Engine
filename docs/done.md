@@ -1,15 +1,6 @@
 # Done
-- **P48 acted on (task 114e, 2026-11-10).** Non-cancellation certificates at gradient sums (`noncancellation.py`):
-  disjoint support (reach: 1 use, Mixtral's fused gate/up), Lean claims, break-it rounds. The forward and init
-  innovation kinds were deleted: neither reached a real model under its sound guard (innovation needs a proved
-  cotangent lower bound along the backward path). `random backward independence` scoped to one pass at init (P48
-  6.4). Break-it found and fixed: mean(LayerNorm) read Θ(1) (now an exact fixed sum in executed axes, stated on
-  every path), select keys off the dims, an unrecorded permuted layout keyed as trailing, select bounds rounded
-  as floats (now stored exact), an empty norm reduction (refused), nonnegative indices and tables keyed against
-  the layout rather than the executed rank (no region). Every recorded axis now resolves through one module
-  (`executed_axes`, `AXIS_ATTRS`): certification names axes from the end or on the recorded layout, execution at
-  another rank is refused; a coverage guard executes every registered axis attribute position-less. `lean_cache` builds with
-  `LAKE_RESTORE_ARTIFACTS`, so `lake env lean` tools see modules Lake reused from its cache.
+- **P48 acted on (task 114e, 2026-11-11).** Disjoint-support non-cancellation certificate (1 use), executed axes
+  through one resolver (`executed_axes`), `random backward independence` scoped to one pass at init.
 - **Smaller Lean modules (task 116, 2026-11-10).** Solver certificates: one module per solve, per gauge check and per
   search; eight hand-written proof files split along their sections. Statements and `#print axioms` unchanged;
   worst one-edit re-check 55.7 s -> 17.7 s (mean 6.4 s over 164 modules).
