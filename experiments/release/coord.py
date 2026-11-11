@@ -882,15 +882,22 @@ def law_terms(reached, widths):
     return None, power, drops, order, mix
 
 
+def decay_shift(direction):
+    """The shift of e under H_dec, on the side the one-sided slope check leaves open (`slope_check`): −DECAY where the
+    crossovers lower the row (RMS times n^−DECAY), +DECAY where they raise it (RMS times n^+DECAY)."""
+    return {crossover.LOWERS: -DECAY, crossover.RAISES: DECAY}[direction]
+
+
 def law_fit(reached, engine, ratios, seeds):
     """(why the low side is undetermined, else None; its fits) of a row of derived width exponent ``engine`` (a
     Fraction: a mix's atoms carry it exactly) that the crossovers ``reached`` reach one-sidedly (`law_terms`), its RMS
-    per seed at ``ratios`` (``seeds``; `low_side`), and as ``decayed`` the same law with e lowered by DECAY on the same
-    seeds (H_dec's fit, `decay_exclusion`); a law the widths and seeds cannot identify is undetermined."""
+    per seed at ``ratios`` (``seeds``; `low_side`), and as ``decayed`` the same law with e shifted by `decay_shift` on
+    the same seeds (H_dec's fit, `decay_exclusion`); a law the widths and seeds cannot identify is undetermined."""
     why, power, drops, order, mix = law_terms(reached, len(ratios))
     if why:
         return why, []
-    fit, decayed = (low_side(lead, power, list(drops), ratios, seeds, mix) for lead in (engine, engine - DECAY))
+    shift = decay_shift(row_law(reached)[0])
+    fit, decayed = (low_side(lead, power, list(drops), ratios, seeds, mix) for lead in (engine, engine + shift))
     for found in (fit, decayed):
         if "unidentifiable" in found:
             return f"the low-side law is unidentifiable at the measured widths and seeds: {found['unidentifiable']}", []
@@ -899,13 +906,13 @@ def law_fit(reached, engine, ratios, seeds):
 
 def decay_exclusion(fit, level):
     """PROTOCOL 1a.1's decay exclusion of a low-side ``fit`` at ``level`` (`lack_of_fit`'s record): reject H_dec: E y
-    ∈ d⊙K, the row's null family times d = r^(−DECAY·power) per width (RMS times n^−DECAY), by the shipped lack-of-fit
-    test of its ``decayed`` fit, `low_side(e − DECAY, power, drops, ratios, seeds, mix)` (`law_fit`; exponents and a
-    mix's lead power·(e − DECAY) exact). Exactly H_dec: the shifted normaliser is v·d and the law's columns relative to
-    it are the unshifted ones, so M' = diag(1/(v·d))[e_W, Q] gives M'ᵀ(d⊙f) = Mᵀf, and T± and Hotelling's T² are
-    invariant under a fixed per-width normaliser; an exact law's null is span(d⊙X); a mix's two-cone null also holds
-    −d⊙K (conservative for passing). Only a certified rejection counts: "numerical, not certified" or "undetermined"
-    does not reject."""
+    ∈ d⊙K, the row's null family times d = r^(power·s) per width (s = `decay_shift`: RMS times n^∓DECAY on the open
+    side), by the shipped lack-of-fit test of its ``decayed`` fit, `low_side(e + s, power, drops, ratios, seeds, mix)`
+    (`law_fit`; exponents and a mix's lead power·(e + s) exact). Exactly H_dec: the shifted normaliser is v·d and the
+    law's columns relative to it are the unshifted ones, so M' = diag(1/(v·d))[e_W, Q] gives M'ᵀ(d⊙f) = Mᵀf, and T± and
+    Hotelling's T² are invariant under a fixed per-width normaliser; an exact law's null is span(d⊙X); a mix's two-cone
+    null also holds −d⊙K (conservative for passing). Only a certified rejection counts: "numerical, not certified" or
+    "undetermined" does not reject. Its power needs M'ᵀK ∩ M'ᵀ(d⊙K) = {0} (`design.certificate`)."""
     return lack_of_fit(fit["decayed"], level)
 
 

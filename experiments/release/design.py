@@ -1,6 +1,8 @@
-"""Gate 1a.1's measurement design (sequences, positions, vocabulary) and its data-free certificate that the design
-identifies the decay: every crossover reaching a gated row lies below the smallest measured width, and every row's
-decayed law family d ⊙ K meets its null family K only at 0. The search derives the design from the crossovers."""
+"""Gate 1a.1's measurement design (sequences, positions, vocabulary) and its data-free certificate: every crossover
+reaching a gated row lies below the smallest measured width, and on every low-side row the decay test's alternative is
+separable from its null family in the coordinates the test reads (`_mixed`, `_linear`). The certificate is about the
+population means only: it says the decay test can gain power with seeds, not how many it needs (`seeds.plan`). The
+search derives the design from the crossovers."""
 
 import argparse
 from fractions import Fraction
@@ -37,7 +39,6 @@ def grid(uses, vocab):
 MAX_POSITIONS = 128
 START = Design(8, 128, 320)     # the search's first candidate: the grid's top
 DESIGN = {"llama": Design(1, 64, 64), "deepseek": Design(1, 32, 64)}    # registered per model (`search`)
-MAX_ATOMS = 1000     # a mixed row's family has up to 3^(reaches) atoms (`coord.mix_atoms`): past this, not certified
 
 
 def trace_arms(args, arch, widths, layout=None):
@@ -51,17 +52,12 @@ def trace_arms(args, arch, widths, layout=None):
         try:
             traced, derivation = coord.predicted(cfg)
         except Unsettled as error:
-            derived[arm] = str(error)[:160]
+            derived[arm] = str(error)
             continue
         derivation = held_reading(derivation)
         derivation.crossover_reach("width")     # the probes: a failing derivation stops here
         derived[arm] = (traced, derivation, coord.gated_positions(cfg, traced))
     return derived
-
-
-def _decay():
-    """The registered decay as an exact fraction: d = r^(-decay power) per RMS^power."""
-    return Fraction(str(coord.DECAY))
 
 
 def _derivations(derived):
@@ -78,10 +74,11 @@ def _ratio(reach):
 
 
 def _separation(fit, decayed, mapping):
-    """(K's section, d ⊙ K's section, the two polar bounds, why not certified or None) of a mixed row: both cones'
-    numerical cross-sections in M's coordinates must be disjoint; a slope s between them gives w = (-s, 1) (negated
-    where K lies above), c = M w exact, and `coord.polar_support` bounds c·f over K (≤ 0 certifies K ⊂ {c·y ≤ 0}),
-    -c·f over d ⊙ K (< 0 certifies d ⊙ K \\ {0} ⊂ {c·y > 0}), each search decided."""
+    """(K's section, d ⊙ K's section, the two polar bounds, why not certified or None) of a mixed row in the
+    coordinates Z = ``mapping``ᵀ y: both cones' numerical cross-sections must be disjoint; a slope s between them gives
+    w = (-s, 1) (negated where K lies above), c = M w exact (M the float ``mapping`` read exactly), and
+    `coord.polar_support` bounds c·f over K (≤ 0 certifies K ⊂ {c·y ≤ 0}), -c·f over d ⊙ K (< 0 certifies
+    d ⊙ K \\ {0} ⊂ {c·y > 0}), each search decided: then Mᵀ K ∩ Mᵀ(d ⊙ K) = {0}."""
     k = coord.cross_section(coord.cone_generators(fit, mapping))
     d = coord.cross_section(coord.cone_generators(decayed, mapping))
     if k[0] <= d[1] and d[0] <= k[1]:
@@ -100,23 +97,27 @@ def _separation(fit, decayed, mapping):
     return k, d, bounds, None
 
 
-def _mixed(power, e, drops, mix, ratios):
-    """The `_separation` of a mixed row's law RMS^power = a r^(power e) + the drops' terms, from the law alone."""
-    exact = [power * e, *(power * (e - drop) for drop in drops)]
+def _mixed(power, e, shift, drops, mix, ratios):
+    """The `_separation` of a mixed row's law RMS^power = a r^(power e) + the drops' terms, from the law alone, in the
+    decay test's coordinates: its decayed fit's map M' = diag(1/(v d)) [e_W, Q], d = r^(power shift), as
+    `coord.low_side(e + shift, …)` builds it. The test compares M'ᵀȳ with M'ᵀ(d ⊙ K), and a truth in K has its mean in
+    M'ᵀK, so power needs M'ᵀK ∩ M'ᵀ(d ⊙ K) = {0}."""
+    exact = [power * (e + shift), *(power * (e + shift - drop) for drop in drops)]
     r = np.asarray(ratios, dtype=float)
     normaliser = r ** float(exact[0])
     q = coord.lack_of_fit_basis([float(x) for x in exact], r, normaliser)
     mapping = coord.lack_map(q, normaliser, True)
-    fit = {"ratios": list(ratios), "mix": {**mix, "lead": str(exact[0])}}
-    return _separation(fit, {**fit, "mix": {**mix, "lead": str(exact[0] - power * _decay())}}, mapping)
+    fit = {"ratios": list(ratios), "mix": {**mix, "lead": str(power * e)}}
+    return _separation(fit, {**fit, "mix": {**mix, "lead": str(exact[0])}}, mapping)
 
 
-def _linear(power, e, drops, ratios):
-    """(why not certified or None) of an unmixed row: d ⊙ span X meets span X only at 0 where the law's exponents and
-    the decayed ones are disjoint and the widths at least their count (Descartes' rule of signs: m distinct real exponents
-    give independent columns at m distinct positive ratios)."""
+def _linear(power, e, shift, drops, ratios):
+    """(why not certified or None) of an unmixed row: d ⊙ span X meets span X only at 0 (d = r^(power shift)) where the
+    law's exponents and the decayed ones are disjoint and the widths at least their count (Descartes' rule of signs: m
+    distinct real exponents give independent columns at m distinct positive ratios). A subspace pair, so the test's
+    coordinates do not matter."""
     exps = {power * e, *(power * (e - drop) for drop in drops)}
-    decayed = {x - power * _decay() for x in exps}
+    decayed = {x + power * shift for x in exps}
     if exps & decayed:
         return f"the law's exponents {sorted(map(str, exps))} meet the decayed ones"
     if len(set(ratios)) < len(exps) + len(decayed):
@@ -126,7 +127,7 @@ def _linear(power, e, drops, ratios):
 
 def _row(arm, derivation, key, reached, widths, cache):
     """The certificate record of one gated row ``key`` that ``reached`` crossovers reach."""
-    _, _, gaps, _, mixed = coord.row_law(reached)
+    direction, _, gaps, _, mixed = coord.row_law(reached)
     ratios = tuple(width / widths[0] for width in widths)
     unit = [r for r in reached if _ratio(r) is None or _ratio(r) >= 1]
     record = {"arm": arm, "quantity": key[0], "tensor": key[1], "derived": True, "reaches": len(reached),
@@ -139,23 +140,19 @@ def _row(arm, derivation, key, reached, widths, cache):
         record["reasons"].append(
             f"{len(unit)} of {len(reached)} crossovers at or above the smallest width {widths[0]}, largest "
             f"{worst.crossover.claim} at {worst.crossover.tensor} ({at})")
-    if mixed and 3 ** len(reached) > MAX_ATOMS:
-        record["reasons"].append(
-            f"not certified: {len(reached)} reaching crossovers give up to 3^{len(reached)} atoms (limit {MAX_ATOMS}), "
-            f"{len(gaps)} gap(s)")
-        return record
     why, power, drops, _, mix = coord.law_terms(reached, len(widths))
     if why:
         record["reasons"].append(f"law undetermined: {why}")
         return record
     exponent = (derivation.forward if key[0] == "forward" else derivation.delta)[key[1]].at({"width": Fraction(1)})
+    shift = coord.decay_shift(direction)
     if mixed:
-        signature = json.dumps([str(power), str(exponent), [str(d) for d in drops], mix, ratios])
+        signature = json.dumps([str(power), str(exponent), str(shift), [str(d) for d in drops], mix, ratios])
         if signature not in cache:
-            cache[signature] = _mixed(power, exponent, drops, mix, ratios)
+            cache[signature] = _mixed(power, exponent, shift, drops, mix, ratios)
         record["k"], record["decayed"], record["bounds"], failed = cache[signature]
     else:
-        failed = _linear(power, exponent, drops, ratios)
+        failed = _linear(power, exponent, shift, drops, ratios)
     if failed:
         record["reasons"].append(f"d ⊙ K meets K: {failed}")
     return record
@@ -229,7 +226,7 @@ def search(args, arch, widths, steps, start, report=print):
     while True:
         derived = trace_arms(args, arch, widths, layout)
         records = certificate(derived, widths, steps)
-        failing = [r for r in records if r["reasons"] and r["derived"]]
+        failing = [r for r in records if r["reasons"]]     # an arm not derived refuses, as in `refusal`
         tried.append((layout, failing[0]["reasons"][0] if failing else None))
         report(f"candidate {layout}: " + (f"{len(failing)} of {len(records)} rows fail" if failing else "certified"))
         if not failing:
@@ -281,9 +278,9 @@ def main():
     rows = [r for r in records if r["derived"]]
     failing = [r for r in rows if r["reasons"]]
     skipped = [r["arm"] for r in records if not r["derived"]]
-    print(f"{'CERTIFIED' if not failing else 'REFUSED'}: {len(rows) - len(failing)} of {len(rows)} rows certify"
-          + (f" (arms not derived: {', '.join(skipped)}; `coord.main` refuses them)" if skipped else ""))
-    return int(bool(failing))
+    print(f"{'CERTIFIED' if not (failing or skipped) else 'REFUSED'}: {len(rows) - len(failing)} of {len(rows)} rows "
+          "certify" + (f"; arms not derived: {', '.join(skipped)} (`coord.main` refuses them)" if skipped else ""))
+    return int(bool(failing or skipped))
 
 
 if __name__ == "__main__":
