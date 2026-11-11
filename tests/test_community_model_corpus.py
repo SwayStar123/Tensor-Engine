@@ -12,6 +12,7 @@ import pytest
 import torch
 import torch.nn as nn
 
+from tensor_engine.parameterization import coefficient_premises
 from tensor_engine import ADAM, codegen, derive, derive_for, lint, parameterize
 from tensor_engine.assumptions import NotDerived, NotMaximal
 from tensor_engine.errors import FrontendError
@@ -495,5 +496,5 @@ def test_tied_head_resolves_through_every_setup_entry(name):
     groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99))
     assert len(groups) == len(list(model.parameters()))
     assert codegen.generate(traced, model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99),
-                            numeric_scales=derivation.numeric_scales).groups
+                            premises=coefficient_premises(derivation), numeric_scales=derivation.numeric_scales).groups
     traced.apply_multipliers(model, rules, scale)

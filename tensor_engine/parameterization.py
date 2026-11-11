@@ -92,17 +92,13 @@ class Rule:
     response_source: str | None = field(default=None, kw_only=True)
     gradient_coupled_l2: bool = field(default=False, kw_only=True)
     capture: Capture | None = field(default=None, kw_only=True)    # its input-capture certificate (`capture`)
+    # the premises (of ``assumes``) qualifying its `PRODUCT_COEFFICIENTS` (`coefficient_premises`); empty: none
+    product_kept: tuple[Stated, ...] = field(default=(), kw_only=True)
     role: ParamRole | None = field(kw_only=True)    # None: not derived (the multi-axis check graph)
     # A plain per-parameter step (`Transform.plain_step`, no manifold): what a stock torch optimizer
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
     plain_step: bool = field(kw_only=True)
     status: Status = field(kw_only=True)
-
-    @property
-    def product_kept(self) -> tuple[Stated, ...]:
-        """The premises (of ``assumes``) under which its sigma / mu / alpha are a per-axis product whose joint
-        optimality is not checked (`solve.PRODUCT_KEPT_KINDS`): they qualify its `PRODUCT_COEFFICIENTS`. Empty: none."""
-        return tuple(s for s in self.assumes if s.name in PRODUCT_KEPT_KINDS)
 
 
 # the coefficients `parameterize` computes from sigma / mu / alpha (the 1 - beta clocks are not)
@@ -114,10 +110,15 @@ def unreached_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
     return (UNREACHED_PARAMETER,) if any(r.status is Status.UNREACHED for r in rules.values()) else ()
 
 
-def factor_premises(d: Derivation) -> dict[str, tuple[Stated, ...]]:
-    """By derived factor (a free module's or a marker's multiplier, `Derivation.factors`), the premises under which it
-    is a per-axis product whose joint optimality is not checked (`solve.PRODUCT_KEPT_KINDS`); empty: none."""
-    return {name: tuple(s for s in d.param_stated.get(name, ()) if s.name in PRODUCT_KEPT_KINDS) for name in d.factors}
+def coefficient_premises(d: Derivation) -> dict[str, tuple[Stated, ...]]:
+    """By coefficient owner, every parameter (stepped, frozen or not stepped) and every derived factor (a free module's
+    or a marker's multiplier), the premises under which its sigma / mu / alpha are a per-axis product whose joint
+    optimality is not checked (`solve.PRODUCT_KEPT_KINDS`); empty: none. The one source of `Rule.product_kept`,
+    `rules_data`'s premises and `codegen.generate`'s."""
+    if shared := set(d.source.params) & set(d.factors):
+        raise ValueError(f"factors {sorted(shared)} are named as parameters: their premises would merge")
+    return {name: tuple(s for s in d.param_stated.get(name, ()) if s.name in PRODUCT_KEPT_KINDS)
+            for name in (*d.source.params, *d.factors)}
 
 
 def product_kept_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
@@ -186,19 +187,22 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             raise ValueError(f"{name}: gradient-coupled L2 requires a derived parameter scale")
     schedules = {} if training is None else parameter_schedules(
         d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
+    premises = coefficient_premises(d)
     dropped = [name for name in d.unstepped if name not in d.params]
     source_roles = parameter_roles(d.source) if dropped else {}
     for name in dropped:
         status = Status.UNSTEPPED if name in d.dropped else Status.UNREACHED
         rules[name] = Rule(name, _shape(d.source.params[name]), ONE, None, None, None, None, None, None,
-                           assumes=d.unstepped[name], role=source_roles[name], plain_step=False, status=status)
+                           assumes=d.unstepped[name] + premises[name], product_kept=premises[name],
+                           role=source_roles[name], plain_step=False, status=status)
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)
         init = None if r.sigma is None else r.sigma - alpha
         if r.mu is None:                    # frozen, or not stepped (`Derivation.unstepped`): its init only
             status = Status.UNSTEPPED if name in d.unstepped else Status.FROZEN
             rules[name] = Rule(name, _shape(r.param), alpha, init, None, None, None, None, None,
-                               assumes=d.unstepped.get(name, ()), role=roles[name], plain_step=False, status=status)
+                               assumes=tuple(dict.fromkeys(d.unstepped.get(name, ()) + premises[name])),
+                               product_kept=premises[name], role=roles[name], plain_step=False, status=status)
             continue
         extra = schedules.get(name)
         coupled_l2 = name in coupled
@@ -233,6 +237,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                            optimizer.rule_data_for(r.param, r.geometry).memory_class.value,
                            response_source=None if extra is None else extra.response_source,
                            gradient_coupled_l2=coupled_l2, capture=capture, exposure=exposures[name],
+                           product_kept=premises[name],
                            role=roles[name], plain_step=plain and not coupled_l2, status=Status.STEPPED)
     return {name: rules[name] for name in d.source.params if name in rules}
 

@@ -1,6 +1,6 @@
 # Done
 - **Master defects (task 102, 2026-11-09).** #142's cut kept (the TP limit's), capped shares pinned per use and their
-  per-axis products qualified through rules_data and codegen, the damping test's #135 / #154 slowdowns fixed, item
+  per-axis products qualified per coefficient (`coefficient_premises`) through rules_data and codegen, the damping test's #135 / #154 slowdowns fixed, item
   4's onset reading, coord's refused SP arm, exposures over trained uses, `Linear.sum_rule`'s own gradient → findings
   2026-11-09.
 - **Smaller Lean modules (task 116, 2026-11-10).** Solver certificates: one module per solve, per gauge check and per

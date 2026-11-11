@@ -2869,9 +2869,9 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
 
 
 def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[str, tuple[Stated, ...]]]:
-    """Every rule ``d`` returns at a per-axis product where several axes grow together, stated with the parameters it
-    applies to (also by parameter, for their rules' provenance): crossed fans' inits held (`_crossed_fans`), the other
-    solved inits held, and coupled rules or built shares whose joint value is not derived. Read from
+    """Every rule ``d`` returns at a per-axis product where several axes grow together, stated with the coefficients it
+    applies to (also by parameter or factor, for `parameterization.coefficient_premises`): crossed fans' inits held
+    (`_crossed_fans`), the other solved inits held, and coupled rules or built shares whose joint value is not derived. Read from
     `Derivation.held_inits` and the notes of `Derivation.joint_optimality_unchecked`, each of which is one of these."""
     crossed = _crossed_fans(graph)
     by_output = {op.output.name: op.param.name for op in graph.ops if op.param is not None}
@@ -2896,8 +2896,8 @@ def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[
                 kept.setdefault(key, []).append(why)
         elif share := re.match(r"built share of (.*?): ", note):
             kept.setdefault(by_output.get(share.group(1), share.group(1)), []).append(why)
-        else:                                       # every rule over a group of axes
-            for name in d.params:
+        else:                                       # every rule over a group of axes: every coefficient's
+            for name in (*d.params, *d.factors):
                 kept.setdefault(name, []).append(why)
     stated, by_param = [], {}
 

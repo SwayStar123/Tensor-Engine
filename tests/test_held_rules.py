@@ -46,7 +46,7 @@ def test_every_unchecked_note_is_stated_for_its_parameters():
     assert own["W_in"] == [held.statement.replace("W_in, W_a, W_b, W_out", "W_in")]
     whole = SimpleNamespace(joint_optimality_unchecked=[f"every sigma / mu / alpha over (inner, outer): no stable "
                                                         f"point along inner=1, outer=1 (probe); {KEPT}"],
-                            held_inits=(), params=dict.fromkeys(graph.params))
+                            held_inits=(), params=dict.fromkeys(graph.params), factors={})
     items, by_param = solve._held_stated(graph, whole)
     assert [s.name for s in items] == ["per-axis product kept"] and set(by_param) == set(graph.params)
 

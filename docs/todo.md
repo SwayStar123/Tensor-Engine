@@ -78,8 +78,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Per-axis built shares.** `provenance.derive_propagation` reads a share whose evaluation does not settle per axis
   and keeps the product, checking neither joint optimality nor joint stability: the product can under-read the joint
   share (DeepSeek-V4's experts: g^-½ per axis, 1 at n = g). Derive the joint share or bound it soundly.
-- **Premises into export and codegen.** Every stated premise on a coefficient (held inits too) by one mechanism,
-  replacing `Rule.product_kept`'s path, `Traced.apply_multipliers` too (owner: separate task).
+- **Premises into export and codegen.** `coefficient_premises` carries the per-axis product premises to every
+  consumer; extend it to every stated premise on a coefficient (inits held on joint rays too) and to
+  `Traced.apply_multipliers` (owner: separate task).
 - **Geometric stream approaches, proved.** A stream approaching its fixed point geometrically while the exact solve
   refuses (its pass outgrows the 32-monomial cap) runs to the 200-sweep cap, twice per built sweep: test_damping_regime's
   DeepSeek case takes over an hour (step 1's built sweeps). An observed geometric phase can still meet a hidden piece
