@@ -1249,3 +1249,36 @@ def test_a_shared_beta_over_a_filter_of_two_tails_refuses_at_construction():
     with pytest.raises(ValueError, match="at most one geometric tail"):
         PostSecondMoment(AdEMAMix(), "entry", beta=None)
     PostSecondMoment(Elementwise(), "entry", beta=None)        # one tail: built
+
+
+# ----- normalisation in the extremes of the dtype's range ------------------------------------------------------------
+
+EXTREME_ENTRIES = [(torch.float32, 1e-30), (torch.float32, 1e-40), (torch.float32, 1e30), (torch.float16, 1e-7),
+                   (torch.bfloat16, 1e-30)]
+
+
+@pytest.mark.parametrize("dtype, entry", EXTREME_ENTRIES)
+def test_unit_rms_actual_hits_its_rms_and_stays_degree_zero_at_any_magnitude(dtype, entry):
+    transform = UnitRMS(Identity(memory_class="fixed"), by="actual", gamma=0.2)
+    g = torch.full((8, 6), entry, dtype=dtype) * torch.linspace(1, 2, 6).to(dtype)
+    step = transform.execute(g, {}, 1, (0.9, 0.99), 1e-8)
+    assert step.pow(2).double().mean().sqrt().item() == pytest.approx(0.2, rel=1e-3)
+    assert torch.equal(step, transform.execute(g * 2, {}, 1, (0.9, 0.99), 1e-8))
+
+
+@pytest.mark.parametrize("dtype, entry", EXTREME_ENTRIES)
+def test_balanced_and_clip_survive_any_magnitude(dtype, entry):
+    g = torch.full((8, 6), entry, dtype=dtype) * torch.linspace(1, 2, 6).to(dtype)
+    balanced = Balanced.balance(g)
+    assert torch.isfinite(balanced).all()
+    assert torch.equal(balanced, Balanced.balance(g * 2))
+    clipped = Clipped(Identity(memory_class="fixed")).execute(g, {}, 1, (0.9, 0.99), 1e-8)
+    assert torch.isfinite(clipped).all() and clipped.abs().max() > 0
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
+def test_normalisations_map_a_zero_gradient_to_a_zero_step(dtype):
+    g = torch.zeros(4, 4, dtype=dtype)
+    for transform in (UnitRMS(Identity(memory_class="fixed"), by="actual"), Clipped(Identity(memory_class="fixed"))):
+        assert not transform.execute(g, {}, 1, (0.9, 0.99), 1e-8).any()
+    assert not Balanced.balance(g).any()

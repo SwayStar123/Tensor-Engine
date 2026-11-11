@@ -17,7 +17,7 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import Stated
-from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wrapper
+from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wrapper, scaled_l2
 from .exponents import ONE
 from .grades import Grade, Norm, State
 
@@ -142,8 +142,7 @@ class Relative(Wrapper):
         u = self._inner_step(g, state, t, betas, eps, weight)
         if not self.normalised:
             return u * scale
-        size = u.pow(2).mean().sqrt()
-        return u * (scale / size.clamp_min(torch.finfo(u.dtype).tiny))       # a zero step stays zero (no host sync)
+        return scaled_l2(u, mean=True)[0] * scale       # a zero step stays zero (no host sync)
 
 
 # Both papers put their decay inside the normalised direction; here decay is decoupled and acts before the step (which

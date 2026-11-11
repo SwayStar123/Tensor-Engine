@@ -38,7 +38,7 @@ from dataclasses import dataclass
 from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, Stated, Structure
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
-                       _checked_rank, _entails_attainment, _linear_map, _rank_cap, read_rank)
+                       _checked_rank, _entails_attainment, _linear_map, _rank_cap, read_rank, scaled_l2)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .errors import DerivationError
 from .exponents import ONE, Mono, mono_max, mono_min
@@ -165,13 +165,10 @@ class UnitRMS(Wrapper):
         return self.inner.vectors()
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
-        import torch
         u = self._inner_step(g, state, t, betas, eps, weight)
         if self.by == "shape":
-            rho = self._shape_rms(*g.shape)
-        else:
-            rho = u.pow(2).mean().sqrt().clamp_min(torch.finfo(u.dtype).tiny)     # a zero step stays zero
-        return u * (self.gamma / rho)
+            return u * (self.gamma / self._shape_rms(*g.shape))
+        return scaled_l2(u, mean=True)[0] * self.gamma      # a zero step stays zero
 
     def first_step(self, law, betas):
         """Q'(G) = gamma Q(G) / rho: gain and step size are the inner transform's times gamma / rho (claim `unit_rms_rescale`), rho
@@ -238,7 +235,7 @@ class Clipped(Wrapper):
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
         u = self._inner_step(g, state, t, betas, eps, weight)
-        return u / (u.pow(2).mean().sqrt() / self.d).clamp_min(1.0)
+        return u / (scaled_l2(u, mean=True)[1] / self.d).clamp_min(1.0)
 
     def unit_ball(self):
         """The inner's where the clip cannot bind on it: every point of a radius-1 ball has entries, so RMS, at most 1
@@ -387,13 +384,12 @@ class Balanced(Transform):
     @staticmethod
     def balance(g, tau: float = 1e-3, iterations: int = 11, side: str = "in"):
         """Sinkhorn-balance a matrix, normalising rows last (columns when ``side="out"``)."""
-        import torch
         if side == "out":
             return Balanced.balance(g.T, tau, iterations, "in").T
-        rho = g.norm(dim=1, keepdim=True)
+        rho = scaled_l2(g, 1)[1]
         update = g * (rho > tau * rho.mean())
         for k in range(iterations):
-            update = update / update.norm(dim=1 - k % 2, keepdim=True).clamp_min(torch.finfo(update.dtype).tiny)
+            update = scaled_l2(update, 1 - k % 2)[0]
         return update * update.shape[1] ** 0.5
 
     def execute(self, g, state, t, betas, eps, *, weight=None):

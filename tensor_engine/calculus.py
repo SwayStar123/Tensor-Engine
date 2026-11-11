@@ -268,6 +268,17 @@ class GapOrder(Choice):
     OFF_HORIZON = "off the horizon"             # not a power of D/B (e.g. memory kept in examples, B^p)
 
 
+def scaled_l2(u, dim=None, *, mean: bool = False):
+    """(u / n, n) for the l2 norm (``mean``: the RMS) n of u over ``dim`` (all dims; kept), found after dividing by the
+    max-abs so squaring neither underflows nor overflows; n = 0 gives (0, 0)."""
+    dims = tuple(range(u.ndim)) if dim is None else dim
+    top = u.abs().amax(dim=dims, keepdim=True)
+    scaled = u / top.masked_fill(top == 0, 1)
+    square = scaled.square()
+    size = (square.mean(dim=dims, keepdim=True) if mean else square.sum(dim=dims, keepdim=True)).sqrt()
+    return scaled / size.masked_fill(size == 0, 1), top * size
+
+
 def horizon_power(clock: Mono) -> Fraction | None:
     """a in clock = (B/D)^a; None where the clock is not a power of B/D."""
     a = clock.get("batch")
