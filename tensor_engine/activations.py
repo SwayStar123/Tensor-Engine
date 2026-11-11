@@ -505,13 +505,6 @@ SHIFTED: dict[str, Shifted] = {
 }
 
 
-def of_scale(scale: str) -> set[str]:
-    """The activations of one scale class."""
-    if scale not in SCALE_CLASSES:
-        raise ValueError(f"unknown scale class {scale!r}; one of {SCALE_CLASSES}")
-    return {name for name, a in ACTIVATIONS.items() if a.scale == scale}
-
-
 def resolve(ref: Callable | str) -> Any:
     """A callable, or the object a dotted path names (e.g. "torch.nn.functional.relu")."""
     if not isinstance(ref, str):

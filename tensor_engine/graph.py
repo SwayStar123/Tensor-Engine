@@ -24,7 +24,6 @@ from fractions import Fraction
 from typing import Any, Union
 
 from .assumptions import Stated
-from .activations import of_scale
 from .exponents import ONE, Mono, Number
 from .norm_ball import NormBall, is_column_lookup
 
@@ -306,10 +305,6 @@ class Op:
         mapped = self.attrs.get("parameter_map")
         return mapped is not None and mapped.value_changing
 
-
-# Elementwise nonlinearities by scale class (`activations.ACTIVATIONS`). Homogeneous ones pass any scale
-# through; the others only behave as intended (neither saturated nor linearised) at O(1) inputs.
-BOUNDED_INPUT = of_scale("bounded_input")
 
 ONE_HOT, POSITION_INDEX, DENSE = "one_hot", "position_index", "dense"     # input encodings (`torch_ops.ENCODINGS`)
 INPUT_ENCODINGS = (ONE_HOT, POSITION_INDEX, DENSE)    # `Graph.input`
