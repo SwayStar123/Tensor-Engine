@@ -589,14 +589,10 @@ def drawn(p) -> bool:
 
 def input_may_depend_on_weight(op) -> bool:
     """Whether a use's input may depend on its weight at init: the weight is pretrained (not drawn independently of the
-    data), another use of it lies upstream of the input (tied or recurrent), or it is shared by every layer of a block
-    (`Graph.tie_depth`) whose stream the input depends on, so it carries the earlier layers' uses
-    (`roles.refresh_tied_reads`; unmarked: may). Otherwise W is independent of x, so the CLT reading of W x at init is
-    exact at every width (`VANISHING_Z_DOT`)."""
-    p = op.param
-    return (bool(p.pretrained) or any(u.param is not None and u.param.name == p.name
-                                      for u in Graph.upstream_ops(op.inputs))
-            or p.depth_tied and op.attrs.get("tied_stream_input", True))
+    data), or another use of it lies upstream of the input, through streams too (tied, recurrent, a stream written with
+    it, or a depth-tied block's earlier layers: `roles.refresh_weight_reads`; unmarked: may). Otherwise W is independent
+    of x, so the CLT reading of W x at init is exact at every width (`VANISHING_Z_DOT`)."""
+    return bool(op.param.pretrained) or op.attrs.get("input_reads_weight", True)
 
 
 def _selects(op) -> bool:

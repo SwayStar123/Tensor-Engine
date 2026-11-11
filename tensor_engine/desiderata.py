@@ -23,6 +23,7 @@ class Read:
     ratio: bool = False         # the read is the tensor's init scale over its trained scale (``gain`` applied)
     diagnostic: bool = False    # report separately from derivation failures
     desideratum: bool = False   # not saturating, yet a nondegeneracy desideratum (`RegimeRead.desideratum`)
+    change_seen: bool = True    # False: the op ignores all of the input's change (`absorption`)
 
     @property
     def attained(self) -> bool:
@@ -40,7 +41,7 @@ class Read:
         if self.parameter:
             s = derivation.scales[self.tensor]
             return (s.grown if s.sigma is None else s.sigma), s.mu
-        return derivation.forward[self.tensor], derivation.delta[self.tensor]
+        return derivation.forward[self.tensor], derivation.delta[self.tensor] if self.change_seen else None
 
     def scale(self, derivation):
         """The read's upper-bound envelope of forward/change alternatives, including its gain."""

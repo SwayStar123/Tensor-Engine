@@ -260,6 +260,48 @@ def test_a_weight_reading_its_own_transpose_is_stated_and_breaks_the_clt_reading
     assert abs(untied) < MLP_SIZES and tied - untied > 0.5 - MLP_SIZES, (tied, untied)
 
 
+def _stream_read(read: str, crossed: bool) -> Graph:
+    """A block writing W Q(..) into a stream; B = W^T (shared W) reads that stream's start ``read="start"`` (the stream
+    after its blocks), its last update ("update") or, the control, the input it starts from ("input": no write of W in
+    it). ``crossed``: two streams started before one block that writes W Q(s1) into s2 and V(s2) into s1; B reads s2."""
+    g = Graph()
+    vocab, n, code = g.dim("vocab"), g.dim("d_model", width=1), g.dim("code")
+    h = g.linear(g.input("tokens", vocab), n, "embed")
+    s = g.stream(h, "s", depth=Mono.of(depth=1))
+    first = g.stream(g.linear(g.input("tokens1", vocab), n, "embed1"), "s1", depth=Mono.of(depth=1)) if crossed else s
+    r = g.residual(s, g.linear(g.linear(g.norm(first, "ln", gain=False), code, "Q"), n, "W"), "res")
+    out = g.residual(first, g.linear(g.norm(r, "ln1", gain=False), n, "V"), "res1") if crossed else r
+    b = g.linear({"start": s, "update": r, "input": h}[read], code, "B", shared="W")
+    g.loss(g.add(g.linear(g.norm(out, "ln_f", gain=False), vocab, "unembed"), g.linear(b, vocab, "U2"), "logits"))
+    return g
+
+
+@pytest.mark.parametrize("crossed", [False, True], ids=["one_stream", "crossed_streams"])
+def test_a_stream_start_carries_its_blocks_writes_of_the_weight(crossed):
+    """Negative control for `linear.input_may_depend_on_weight` through streams (`roles.refresh_weight_reads`): B reads
+    the stream start after its blocks wrote W Q(..) into it, so W is not independent of B's input; it states vanishing
+    Z-dot exactly as where B reads the stream's last update (with one stream GraphModel executes the two identically),
+    and the measured slopes stay within the engine's. Reading the stream's input instead, W is independent of it and
+    the derived CLT reading holds as measured. Crossed: the write goes into another stream than the one the block's
+    input reads."""
+    from tensor_engine.assumptions import VANISHING_Z_DOT
+
+    def b_forward(read):
+        graph = _stream_read(read, crossed)
+        d = derive_for(graph, ADAM)
+        b = next(op for op in d.graph.ops if op.output.name == "B")
+        (check,) = (c for c in conformance(graph, ADAM, "width", ratios=(1, 2, 4, 8),
+                                           base={"vocab": 16, "d_model": 64, "code": 8},
+                                           base_depth={"s": 4, "s1": 4}, batch=2, seq=4, seeds=3)
+                    if (c.quantity, c.name) == ("forward", "B"))
+        return VANISHING_Z_DOT in of(b).stated(b) and VANISHING_Z_DOT in d.stated, bool(of(b).decided(b)), check
+    start, update, control = b_forward("start"), b_forward("update"), b_forward("input")
+    assert start[:2] == update[:2] == (True, False) and control[:2] == (False, True)
+    assert start[2].engine == update[2].engine and all(c.measured < c.engine + MLP_SIZES for c in (start[2], update[2]))
+    assert crossed or start[2].measured == update[2].measured
+    assert abs(control[2].measured - control[2].engine) < MLP_SIZES, control[2]
+
+
 class _ConstantMiddle(nn.Module):
     """in -> width -> width -> out; the middle matrix (growing fan-in) initialised to one constant."""
 

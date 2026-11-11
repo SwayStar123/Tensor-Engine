@@ -66,11 +66,11 @@ from math import gcd
 import highspy
 import numpy as np
 
-from . import copies, crossover, parts, primitives, rule_memo, rules
+from . import absorption, copies, crossover, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
 from .primitives.base import unknown_value
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
-from .roles import refresh_tied_reads
+from .roles import refresh_weight_reads
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
@@ -538,10 +538,19 @@ class _Channels:
         return [] if value is None else [value]
 
 
+def _blurred(op: Op) -> dict[Tensor, dict]:
+    """The operands part of whose change ``op`` absorbs, unless it absorbs every change (`absorption.refresh`): its
+    attained change is read without them, its own non-laziness left open."""
+    absorbed = op.attrs.get("absorbed", {})
+    return {} if op.attrs.get("silent") else {t: NO_CHANGE for t in op.inputs if t.name in absorbed}
+
+
 def _delta_terms(op: Op, xs: list, change: dict, live, frozen, ctx) -> dict[str, list]:
     """Delta terms of op's output in every channel, from its operands' (`rules.operands`) scales ``xs`` and changes;
-    parameters are live only in "shared"."""
+    parameters are live only in "shared". An op that absorbs every change reaching it (`absorption`) has none."""
     ctx.emitted = {c: [] for c in CHANNELS}
+    if op.attrs.get("silent"):
+        return {c: [] for c in CHANNELS}
     terms = {}
     operands = rules.operands(op)
     for c in CHANNELS:
@@ -1095,7 +1104,10 @@ def _decide_desiderata(graph: Graph, d: Derivation) -> None:
                if t.producer is not None and not _in_stream(t.producer) and d.delta[t.name] is not None]
     regimes = d.regimes()
     read = [r for r in d.reads if r.enforced]
-    cases = {"non_lazy": (non_lazy_tensors, covered, d.unattained_non_lazy() + d.exempt_non_lazy(), list(d.lazy()),
+    # an op absorbing every change reaching it (`absorption`) is constant in its parameters' updates
+    silent = [f"{op.output.name} (absorbs every change)" for op in graph.ops if op.attrs.get("silent")]
+    cases = {"non_lazy": (non_lazy_tensors, covered + silent, d.unattained_non_lazy() + d.exempt_non_lazy(),
+                          list(d.lazy()) + silent,
                           "every covered tensor's attained change reaches its natural scale (given `attained change not "
                           "cancelled` where it states one)"),
              "nondegenerate": (nondegenerate_reads, read,
@@ -1320,11 +1332,13 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             terms = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), ctx)
             ctx.frozen = ctx.used_known
         # The desiderata are lower bounds: none rests on a claim whose bound is not attained (`Claim.unattained`).
-        attained = not _unattained_inputs(graph, op, used)
+        blurred = _blurred(op)
+        attained = not _unattained_inputs(graph, op, used) and not blurred
         if not attained:
             exempt.append(out.name)
         claims_ok = not _unattained_inputs(graph, op, used[delta_before:])
-        whole = claims_ok and name not in weak_params and not any(t in partial for t in rules.operands(op))
+        whole = (claims_ok and name not in weak_params and not blurred
+                 and not any(t in partial for t in rules.operands(op)))
         if not whole:
             partial[out] = dict(NO_CHANGE)
         required = {(name if read.input_index is None else op.inputs[read.input_index], read.what)
@@ -1351,10 +1365,11 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             forward_scale = [exact[t]] if exact[t] is not None else forward_terms_of[t]
             if t.name in ctx.bounded or any(v in weak_updates for term in forward_scale if isinstance(term, Affine) for v, _ in term.coeffs):
                 forward_scale = []
-            change_scale = [term for terms in attained_terms_of.get(t, {}).values() for term in terms]
+            change_scale = ([] if t.name in op.attrs.get("absorbed", {}) else
+                            [term for terms in attained_terms_of.get(t, {}).values() for term in terms])
             scale = forward_scale + change_scale
-            read = Read(out.name, op.kind, t.name, what, saturates, gain,
-                        bool(forward_scale), bool(change_scale), desideratum=(t, what) in required)
+            read = Read(out.name, op.kind, t.name, what, saturates, gain, bool(forward_scale), bool(change_scale),
+                        desideratum=(t, what) in required, change_seen=not op.attrs.get("absorbed", {}).get(t.name))
             reads.append(read)
             if with_desiderata and "nondegenerate" in a.desiderata and scale and read.enforced:
                 desiderata.append(Desideratum("nondegenerate", tuple(Affine(-gain) - term for term in scale),
@@ -1404,7 +1419,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             own_terms = terms if at_exact is None else at_exact
             change_terms_of[out] = [term for c in CHANNELS for term in own_terms[c]]
             attained_terms_of[out] = own_terms if whole else _attained_change(
-                graph, op, operand_xs, change, live, frozen, partial, _carries_attained(op, unattained),
+                graph, op, operand_xs, change, live, frozen, partial | blurred, _carries_attained(op, unattained),
                 claims_ok and name not in weak_params, claims_ok, a, known, ctx,
                 exact if with_desiderata and None not in exact_inputs else None)
             change[out] = {c: _bound_var(ctx, terms[c], Var("D" + c, out.name), f"{out.name} changes by O(1) per step")
@@ -2907,7 +2922,8 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
     """`_derive_with` with `Assumptions.propagation` derived when it is None: each derivation fixes the shares the next one
     is solved with (`_derived_propagation`, from ``start``)."""
     refresh_routed_support(graph)
-    refresh_tied_reads(graph)
+    refresh_weight_reads(graph)
+    absorption.refresh(graph)
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
     # the frozen weights' pretraining derivations, which no share changes: derived once, by their own `derive` (which
@@ -4326,7 +4342,8 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     An evaluation whose fixed points are not reached is refused (`Unsettled`); ``unsettled`` returns it as a diagnostic
     (`Derivation.unsettled`, its rows the last iterate's: no prediction).
     """
-    refresh_tied_reads(graph)
+    refresh_weight_reads(graph)
+    absorption.refresh(graph)
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
     _check_averages(graph, assumptions)
@@ -5835,7 +5852,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                                           ctx)
         claims_ok = not _unattained_inputs(graph, op, used)
         update_ok = name not in ctx.weak_params
-        whole = claims_ok and update_ok and not any(t in partial for t in rules.operands(op))
+        blurred = _blurred(op)
+        whole = claims_ok and update_ok and not blurred and not any(t in partial for t in rules.operands(op))
         if injected and out in injected:
             terms[Channel.LOCAL] = terms[Channel.LOCAL] + [injected[out]]
         if _in_stream(op):
@@ -5854,7 +5872,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             attained = rest = change[out]
             if not whole:       # the rule re-run on the attained contributions (`_attained_change`)
                 carried = _carries_attained(op, ctx.unattained)
-                inputs = {t: change[t] if t not in partial else partial[t] if carried else NO_CHANGE
+                held = partial | blurred
+                inputs = {t: change[t] if t not in held else held[t] if carried else NO_CHANGE
                           for t in rules.operands(op)}
 
                 def run() -> dict:
