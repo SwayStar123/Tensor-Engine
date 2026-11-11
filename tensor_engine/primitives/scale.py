@@ -35,10 +35,17 @@ class Scale(Primitive):
     builders = ("scale",)
 
     sums = Sums.NONE  # a multiplier
-    covers_inputs = True  # multiplies by a table entrywise
 
     def position_map(self, op):
         return PositionMap(rows=1 if set(op.attrs) <= {"factor", "free_axes", "base_factor"} else table_rows(op))
+
+    def gradient_share(self, op, index, reach, inputs, output):
+        nonzero = lambda c: math.isfinite(c) and c != 0
+        if ("buffer" in op.attrs or not nonzero(op.attrs.get("base_factor", 1.0))
+                or not every_entry(op.attrs.get("table_value", 1.0), nonzero)):
+            raise ValueError(f"{op.output.name}: multiplier gradient support not derived: a finite nonzero "
+                             "multiplier at every input position is not established")
+        return reach
 
     @staticmethod
     def scale(graph: Graph, x: Tensor, factor: Mono | None = None, name: str | None = None,

@@ -19,7 +19,7 @@ from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, claim, present_, str_eq)
-from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap,
+from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap, Reach,
                    Primitive, Sums, Tail, bounded, derived_factor, gradient_formed, param_along,
                    passes, rescaled, stored_std, weight_gradient, weight_std)
 from .route import support_stated
@@ -161,7 +161,6 @@ def spatial(op, ctx) -> dict:
 class Linear(Primitive):
     kind = "linear"
     sums = Sums.DECLARED
-    covers_inputs = True  # a convolution's fixed window
     equivariant = True
     affine = True
     output_factor = True
@@ -183,6 +182,24 @@ class Linear(Primitive):
     def position_map(self, op):
         # a convolution reads a window of positions; contracted dims are features (positions are not in `Tensor.dims`)
         return POSITION_WISE if "kernel" not in op.attrs else PositionMap()
+
+    def gradient_share(self, op, index, reach, inputs, output):
+        if "kernel" not in op.attrs:
+            return super().gradient_share(op, index, reach, inputs, output)
+        config = op.attrs.get("spatial", {})
+        fixed = True
+        for key in ("kernel_size", "stride", "padding", "pre_padding", "dilation"):
+            padding = key in ("padding", "pre_padding")
+            values = config.get(key, 0 if padding else 1)
+            if key == "padding" and isinstance(values, str) and values in ("same", "valid"):
+                continue
+            values = values if isinstance(values, (tuple, list)) else (values,)
+            fixed = fixed and all(isinstance(v, int) and (v >= 0 if padding else v > 0) for v in values)
+        if reach.share != ONE or inputs[index] != output or op.attrs["kernel"].size != ONE or not fixed:
+            raise ValueError(f"{op.output.name}: convolution gradient support not derived: needs full output "
+                             "coverage and fixed windows preserving the input position power")
+        # Fixed windows preserve the power, but gaps and finite end remainders have no derived base count.
+        return Reach.of(ONE, base_full=False)
 
     def output_layout(self, op):
         x = op.inputs[0]

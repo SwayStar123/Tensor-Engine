@@ -756,6 +756,36 @@ def test_a_fixed_score_bias_is_not_refused_for_a_growing_independence_declaratio
     assert g.position_count(biased) == control.position_count(expected)
 
 
+@pytest.mark.parametrize("recorded_extents", [False, True])
+def test_score_bias_accepts_the_contractions_canonical_fixed_layout(recorded_extents):
+    from tensor_engine.primitives.score_bias import conformance_graph
+
+    graph = conformance_graph()
+    scores, biased = graph.tensors["scores"], graph.tensors["biased"]
+    assert scores.physical_layout == ("batch", Mono(), Mono(), *scores.dims)
+    assert biased.physical_layout == scores.physical_layout
+    if recorded_extents:
+        graph.position_extents[("x", 1)] = (5, Mono())
+        scores.layout = ("batch", ("input", "x", 1), ("input", "x", 1), *scores.dims)
+        biased = graph.score_bias(scores, "recorded", graph.dims["buckets"],
+                                  biased.producer.attrs["index_table"], (graph.dims["heads"],))
+        assert biased.physical_layout == scores.physical_layout
+    op = biased.producer
+    weights = torch.arange(8.0).reshape(4, 2)
+    inputs = torch.zeros(1, 5, 5, 2)
+    actual = of(op).run(op, [inputs], weights, None)
+    expected = torch.stack([weights[min(q - k, 3)] if k <= q else torch.zeros(2)
+                            for q in range(5) for k in range(5)]).reshape(1, 5, 5, 2)
+    assert torch.equal(actual, expected)
+
+
+def test_score_bias_validates_concrete_canonical_query_key_extents():
+    g, masked, _, _, heads = _window_graph(Mono())
+    masked.layout = ("batch", 3, 2, heads)
+    with pytest.raises(ValueError, match="index table does not match physical query/key extents"):
+        g.score_bias(masked, "sb", g.dim("rows", base_size=2), [[0, 1], [1, 0]], (heads,))
+
+
 @pytest.mark.parametrize("dims", ["shared", "suffix"])
 def test_a_score_bias_table_lands_on_its_own_dims(dims):
     """Executed scores (batch, query, key, groups, heads): a table over the heads, or shared by every dim."""

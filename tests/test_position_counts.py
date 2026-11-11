@@ -988,8 +988,8 @@ def test_independent_broadcast_heads_survive_the_mean_over_positions(gradient_sc
     assert parameterize(actual, ADAM) == parameterize(expected, ADAM)
 
 
-def _causal_cross(memory: Mono, sink: bool) -> Graph:
-    """T queries over a memory of ``memory`` keys, a learned temperature, a causal (sink) softmax declaring T keys."""
+def _causal_cross(memory: Mono, sink: bool, *, explicit: bool = False) -> Graph:
+    """T queries over ``memory`` physical keys with default causal normalization (optionally declared)."""
     length = Mono.of(length=1)
     graph = Graph(seq=length)
     width, head = graph.dim("w", width=1), graph.dim("head", width=1)
@@ -999,7 +999,7 @@ def _causal_cross(memory: Mono, sink: bool) -> Graph:
     q, k, v = (graph.linear(s, head, name) for s, name in ((x, "W_q"), (source, "W_k"), (source, "W_v")))
     scores = graph.gain(graph.contract(q, k, over=head, name="scores", keys=memory, queries=length), "temperature", ())
     weigh = graph.sink_softmax if sink else graph.softmax
-    probs = weigh(scores, "probs", mask="causal", keys=length)
+    probs = weigh(scores, "probs", mask="causal", keys=length if explicit else None)
     graph.loss(graph.linear(graph.attend(probs, v, "attended"), graph.dim("out"), "W_o"))
     return graph
 
@@ -1032,6 +1032,53 @@ def test_a_causal_softmax_reaches_only_the_keys_its_rows_see(sink, gradient_scal
         assert actual.params[name].grad == expected.params[name].grad, name
         assert actual.params[name].mu == expected.params[name].mu, name
     assert parameterize(actual, optimizer) == parameterize(expected, optimizer)
+
+
+@pytest.mark.parametrize("sink", [False, True])
+def test_default_causal_normalization_counts_visible_keys_and_retains_physical_keys(sink):
+    """Zero scores average i+1 independent values, regardless of the unreachable physical memory suffix."""
+    import torch
+    from types import SimpleNamespace
+    from tensor_engine import rules
+    from tensor_engine.primitives import of
+
+    length = Mono.of(length=1)
+    graph = _causal_cross(length + length, sink)
+    declared = _causal_cross(length + length, sink, explicit=True)
+    for name in ("probs", "attended"):
+        op = graph.tensors[name].producer
+        assert op.attrs["keys"] == length
+        assert op.attrs["queries"] == length
+        assert op.attrs == declared.tensors[name].producer.attrs
+    scores = graph.tensors["scores"]
+    assert scores.producer.own_pairs.keys == length + length
+    assert scores.physical_layout == ("batch", length, length + length)
+    probs = graph.tensors["probs"].producer
+    bounds = []
+    ctx = SimpleNamespace(regime=lambda *args: None,
+                          require_le=lambda value, bound, why: bounds.append((value, bound)))
+    p = rules.ParamScales(ONE, ONE) if sink else None
+    assert rules.forward(probs, [ONE], p, ctx) == [-length]
+    assert bounds and all(value.le(bound) for value, bound in bounds)
+
+    # An orthonormal value basis gives the exact row variance for independent unit-variance values.
+    queries, keys = 4, 16
+    weights = of(probs).run(probs, [torch.zeros(1, queries, keys)], torch.tensor(0.0) if sink else None, None)
+    values = torch.eye(keys).unsqueeze(0)
+    output = of(graph.tensors["attended"].producer).run(
+        graph.tensors["attended"].producer, [weights, values], None, None)
+    visible = torch.arange(1, queries + 1, dtype=weights.dtype)
+    expected = visible / (visible + int(sink)).square()
+    torch.testing.assert_close(output.square().sum(-1)[0], expected)
+    assert torch.equal(weights[:, :, queries:], torch.zeros_like(weights[:, :, queries:]))
+
+
+@pytest.mark.parametrize("sink", [False, True])
+def test_explicit_causal_normalization_cannot_count_unreachable_keys(sink):
+    graph = _causal_cross(Mono.of(length=2), sink)
+    weigh = graph.sink_softmax if sink else graph.softmax
+    with pytest.raises(ValueError, match="causal normalization counts contradict physical coverage"):
+        weigh(graph.tensors["scores"], "wrong", mask="causal", keys=Mono.of(length=2))
 
 
 @pytest.mark.parametrize("sink", [False, True])
@@ -1181,6 +1228,86 @@ def test_a_skipping_unfold_cannot_reuse_the_unread_rank_base(length):
     expected = model.factor(h.producer) * model.use_multiplier(h.producer) * torch.outer(gradient[0, 0], inputs[0, 0])
     torch.testing.assert_close(model.params["W__0"].grad, expected)
     assert torch.linalg.matrix_rank(model.params["W__0"].grad).item() == 1
+
+
+@pytest.mark.parametrize("length", [ONE, Mono.of(length=1)])
+def test_a_skipping_convolution_cannot_reuse_the_unread_rank_base(length):
+    """A kernel-one, stride-sixteen convolution reaches one of W's sixteen base outer products."""
+    import torch
+    from tensor_engine.calculus import Chain, Orthogonal
+    from tensor_engine.param_geometry import param_geometry
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.validate import _mean_loss
+
+    graph = Graph(seq=length, uses=length)
+    incoming = graph.dim("incoming", width=1, base_size=8)
+    hidden = graph.dim("hidden", width=1, base_size=8)
+    taps, classes = graph.dim("taps", base_size=1), graph.dim("classes", base_size=8)
+    h = graph.linear(graph.input("x", incoming, encoding="dense"), hidden, "W", base_uses=16)
+    channels = graph.reshape(h, h.dims, "channels", order=(0, 2, 1))
+    skipped = graph.conv(channels, hidden, taps, "convolution", base_uses=1)
+    skipped.producer.attrs["spatial"] = {"kernel_size": (1,), "stride": (16,)}
+    skipped.layout = ("batch", hidden, ("conv", length, 1, 16, 0, 1))
+    tokens = graph.reshape(skipped, skipped.dims, "tokens", order=(0, 2, 1))
+    graph.loss(graph.linear(tokens, classes, "readout", base_uses=1))
+    bind(graph)
+    assert h.producer.attrs["reached_base_full"] is False
+    assert param_geometry(graph)["W"].base_uses is None
+    with pytest.raises(ValueError, match="rank 'auto': unknown base.*narrowed support"):
+        derive_for(graph, Chain(Orthogonal(rank="auto")))
+
+    d = derive_for(graph, ADAM)
+    model = GraphModel(graph, d, parameterize(d, ADAM), Shape(
+        {"incoming": 8, "hidden": 8, "taps": 1, "classes": 8}, {}, {}))
+    inputs = torch.randn(1, 16, 8)
+    logits, rec = model(None, record=True, retain_grad=True, inputs={"x": inputs})
+    _mean_loss(graph, logits, torch.tensor([[0]]), 1).backward()
+    gradient = rec["W"][0].grad
+    assert torch.equal(gradient[:, 1:], torch.zeros_like(gradient[:, 1:]))
+    expected = model.factor(h.producer) * model.use_multiplier(h.producer) * torch.outer(gradient[0, 0], inputs[0, 0])
+    torch.testing.assert_close(model.params["W__0"].grad, expected)
+    assert torch.linalg.matrix_rank(model.params["W__0"].grad).item() == 1
+
+
+@pytest.mark.parametrize("table_container", [list, tuple])
+def test_a_zero_multiplier_table_refuses_an_unproved_gradient_support(table_container):
+    """A deterministic position mask leaves one outer product; being entrywise cannot certify full coverage."""
+    import torch
+    from types import SimpleNamespace
+    from tensor_engine.calculus import Chain, Orthogonal
+    from tensor_engine.primitives import of
+
+    graph = Graph()
+    features = graph.dim("features", width=1, base_size=8)
+    h = graph.linear(graph.input("x", features, encoding="dense"), features, "W", base_uses=16)
+    masked = graph.scale(h, ONE, "masked")
+    masked.producer.attrs["table_value"] = table_container([[[1.0]] + [[0.0]] * 15])
+    graph.loss(graph.linear(masked, graph.dim("classes", base_size=8), "readout", base_uses=16))
+    for read in (bind, lambda g: derive_for(g, Chain(Orthogonal(rank="auto")))):
+        with pytest.raises(ValueError, match="multiplier gradient support not derived"):
+            read(graph)
+
+    inputs = torch.arange(1, 129, dtype=torch.float64).reshape(1, 16, 8)
+    weight = torch.eye(8, dtype=torch.float64, requires_grad=True)
+    ctx = SimpleNamespace(factor=lambda op: 1.0)
+    hidden = of(h.producer).run(h.producer, [inputs], weight, ctx)
+    hidden.retain_grad()
+    of(masked.producer).run(masked.producer, [hidden], None, ctx).sum().backward()
+    assert torch.equal(hidden.grad[:, 1:], torch.zeros_like(hidden.grad[:, 1:]))
+    torch.testing.assert_close(weight.grad, torch.outer(hidden.grad[0, 0], inputs[0, 0]))
+    assert torch.linalg.matrix_rank(weight.grad).item() == 1
+
+
+@pytest.mark.parametrize("multiplier", [-2.0, 0.5])
+def test_nonzero_multiplier_tables_preserve_the_incoming_gradient_support(multiplier):
+    from tensor_engine.positions import FULL
+    from tensor_engine.primitives import of
+
+    graph = Graph()
+    x = graph.input("x", graph.dim("features"), encoding="dense")
+    op = graph.scale(x, ONE, "scaled").producer
+    op.attrs["table_value"] = [[[multiplier]] * 16]
+    assert of(op).gradient_share(op, 0, FULL, [ONE], ONE) is FULL
 
 
 @pytest.mark.parametrize("per", ["coordinate", "example"])

@@ -1433,8 +1433,8 @@ def weight_std(op: Op, ctx) -> float:
 
 
 def every_entry(table, test) -> bool:
-    """Whether ``test`` holds for every entry of a recorded constant (a number or a nested-list table)."""
-    return all(every_entry(entry, test) for entry in table) if isinstance(table, list) else test(table)
+    """Whether ``test`` holds for every entry of a recorded scalar or nested sequence table."""
+    return all(every_entry(entry, test) for entry in table) if isinstance(table, (list, tuple)) else test(table)
 
 
 def released_zeros_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:

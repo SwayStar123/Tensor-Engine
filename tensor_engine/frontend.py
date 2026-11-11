@@ -4333,7 +4333,8 @@ class _Builder:
             keys = None
         if bias is not None:
             scores = bias(scores, prefix + "_bias")
-        probs = self.g.softmax(scores, prefix + "_probs", mask=mask, keys=keys, queries=attending, key_count=count)
+        probs = self.g.softmax(scores, prefix + "_probs", mask=mask, keys=None if mask == "causal" else keys,
+                               queries=attending, key_count=count)
         probs = PRIMITIVES["dropout"].dropped(
             self, n, Value(probs, []), dropout, training, "coordinate", prefix + "_probs_drop").tensor
         if attention_layout and any(rate != 0 for rate in dropout):

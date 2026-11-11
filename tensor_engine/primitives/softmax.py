@@ -78,7 +78,8 @@ class Softmax(Primitive):
     def softmax(graph: Graph, x: Tensor, name: str, mask: Mask = "causal", keys: Mono | None = None,
                 queries: Mono | None = None, key_count=None) -> Tensor:
         """Softmax over the implicit key positions (``keys`` of them per query, ``queries`` per key; default: a
-        key-restricted input's (`Primitive.visible_keys`), else its contraction's counts, else the graph's ``seq``).
+        key-restricted input's (`Primitive.visible_keys`), else its contraction's counts under the mask, else the
+        graph's ``seq``). Causal contractions normalize over min(physical queries, physical keys).
         ``mask``: "causal" (each query sees itself and earlier positions; key k is seen by T - k queries, Theta(T))
         or "none" (every query sees every key,
         or every key a restricted input leaves visible). ``key_count``: the finite key-count expression when it is
@@ -350,10 +351,19 @@ def noted_visibility(t: Tensor, ctx) -> Visibility | None:
 
 
 def softmax_pairs(graph: Graph, x: Tensor, mask: str, keys: Mono | None, queries: Mono | None) -> PairCounts:
-    """The pairs a softmax over ``x`` normalises over (`pairs_of` its masked logits; a causal mask keeps them in
-    exponent). A restricted input already sets which keys each query sees, so its softmax takes no mask of its own."""
+    """Visible normalization counts; unrestricted physical counts remain on the scores' contraction.
+    A restricted input already sets which keys each query sees, so its softmax takes no mask of its own."""
     if not plain_rows(x) and mask != "none":
         raise ValueError(f"softmax of {x.name}: its keys are restricted upstream; use mask='none'")
+    physical = contracted_pairs(x)
+    if mask == "causal" and physical is not None:
+        visible = mono_min([physical.keys, physical.queries])
+        if not isinstance(visible, Mono):
+            raise ValueError(f"softmax of {x.name}: causal read pair counts not derived: incomparable query/key counts")
+        if (keys is not None and keys != visible) or (queries is not None and queries != physical.queries):
+            raise ValueError(f"softmax of {x.name}: causal normalization counts contradict physical coverage: "
+                             f"expected {visible} keys and {physical.queries} queries")
+        return PairCounts(visible, physical.queries)
     return pairs_of(graph, x, keys, queries, MASKED)
 
 

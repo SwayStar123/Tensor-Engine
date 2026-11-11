@@ -4635,12 +4635,29 @@ def test_rectangular_causal_attention_executes_with_shared_scaling_law(route):
 
 
 @pytest.mark.parametrize("route", CAUSAL_ROUTES)
+def test_traced_causal_normalization_uses_visible_rather_than_physical_key_powers(route):
+    build = lambda width, length: CausalRoute(route, width, length, length ** 2)  # noqa: E731
+    traced = trace(build, _causal_example, widths=None, axes={"width": (8, 16), "length": (2, 4)},
+                   layouts={"query": "BTF", "memory": "BTF"})
+    contraction = next(op for op in traced.graph.ops if op.kind == "contract")
+    assert contraction.own_pairs.keys == Mono.of(length=2)
+    for kind in ("softmax", "attend"):
+        op = next(op for op in traced.graph.ops if op.kind == kind)
+        assert op.attrs["keys"] == Mono.of(length=1)
+        assert op.attrs["queries"] == Mono.of(length=1)
+
+
+@pytest.mark.parametrize("route", CAUSAL_ROUTES)
 @pytest.mark.parametrize("case", ["more_queries_shared_law", "queries_le_keys_independent_laws"])
-def test_causal_attention_traces_saturated_and_independently_scaled_rows(route, case):
+def test_causal_attention_traces_saturated_rows_and_refuses_incomparable_scaling_laws(route, case):
     if case == "more_queries_shared_law":
         build, axes = lambda width, length: CausalRoute(route, width, 5 * length, 3 * length), {"length": (1, 2)}  # noqa: E731
     else:
         build, axes = lambda width, query, key: CausalRoute(route, width, query, key), {"query": (3, 6), "key": (10, 20)}  # noqa: E731
+        with pytest.raises(FrontendError, match="causal read pair counts not derived"):
+            trace(build, _causal_example, widths=None, axes={"width": (8, 16), **axes},
+                  layouts={"query": "BTF", "memory": "BTF"})
+        return
     traced = trace(build, _causal_example, widths=None, axes={"width": (8, 16), **axes},
                    layouts={"query": "BTF", "memory": "BTF"})
     softmax = next(op for op in traced.graph.ops if op.kind == "softmax")

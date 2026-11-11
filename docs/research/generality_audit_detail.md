@@ -4,56 +4,31 @@ Per-finding detail behind `generality_audit.md` (ranks, efforts and closed items
 in `tests/test_generality_audit_<area>.py`.
 
 ## Q-1
-- **fixed**: per-tensor position counts (`positions.py`: physical layouts, else each primitive's `position_count`,
-  inheriting by default). Tensor gradients are the position-summed loss's and the step averages the loss over P_loss
-  positions, so a use at P_use positions reads dL/dW = (1/P_loss) sum_uses g x = (P_use / P_loss) mean_uses g x
-  (`solve._param_uses`), P_use the positions the loss gradient reaches (`positions.gradient_reach`: back through the
-  inputs each primitive sends a gradient to, `backward_zero`, so a stop cuts it; a selection keeps the selected
-  support, `Reshape.gradient_share`; a key mask or softmax keeps the scores not at -inf, and the contraction the
-  query and key positions those pairs cover, `positions.Reach`; an op covers every input position only where it
-  declares so, `covers_inputs`, else refused). Each loss averages over its own positions,
-  so a use reads the P_loss of the losses it reaches (`positions.loss_fraction`; several counts refuse: the per-use
-  gradient cannot carry each loss's ratio). Before a block-r
-  pool P_use / P_loss = r cancels the backward 1/r: compression^0. P_eff transport assumes uniform covariance under
-  merges and subsets (`uniform position-covariance transport`); a global effective count does not prove that premise.
-  `positions.transported` holds the formula and refusal boundaries. The anchor comes only from inputs the use reads;
-  hard uses move uncapped (`positions.hard_uses`).
-- **fixed (r4)**: a loss's P_loss is the count its executed mean divides by (`positions.loss_count`, read by
-  `validate._loss_positions` through one `query_rows`): a pairwise objective is a cross-entropy over each query's keys,
-  so T_q, not its T_q T_k pairs. A linear's broadcast feature coordinates (``broadcast_positions``, e.g. H heads) are
-  independent of the positions: P_eff(use) = transported(declared) x H, the mean over T leaving H. A causal row of
-  query i sees keys j <= i (`softmax.logit_support`, sink softmax and attend's value side alike): min(T_q, T_k) of its
-  T_k keys, the first min(T_q, T_k) keys reached, so a temperature reads T^2 / 2 of T^3 pairs over T^2 keys (the T-key
-  control). The rank reading counts only the reached outer products (uses x reached share, `param_geometry`); their
-  base count is unrecorded after selection, including fixed-count and constant-fraction selections, so rank "auto"
-  refuses there (`Reach.base_full`, independent of the scaling exponent).
-- **r6**: a fixed table certifies base coverage only if its nonzero columns cover every input position and all output
-  rows are reached. Causal softmax readers pass their physical query/key restriction to contraction backward sums;
-  other readers retain their own counts in the union. The truncated-memory control now compares W_q and all
-  gradient-dependent coefficients, under both init and training readings.
-- **r7**: contractions derive physical query/key counts from their operands and reject contradictory declarations;
-  attention readers inherit those counts. Fixed-window unfolds preserve the position power but invalidate the rank
-  base count. Dropout refuses gradient-support readings for growing noise ratios; bounded ratios retain the power
-  without certifying finite base coverage. Stochastic support laws and exact window base counts remain open.
-- **r8**: equal total counts do not certify a position-wise join: its input position axes must match, or
-  `position correspondence not derived` refuses. Contractions, attention and feature concatenations retain verified
-  layouts. Block masks read min(K, Q/r) from their physical queries and keys, with the stated nonempty coverage
-  premise Q >= 2r, K >= 1; contradictory explicit counts and missing physical query/key axes refuse.
-- **r5**: P_eff transport no longer normalizes init gradients: a mean's readout keeps T^-1/2, matching a scaled
-  one-position Gaussian. An init use averaging over reached positions assumes entrywise noncancellation beyond its
-  primitive rule (`init position-gradient noncancellation`); P_eff alone proves no entrywise covariance law.
-  Pairwise losses are declared
-  (`Graph.loss(pairwise=)`), not inferred from a contraction upstream; uncontracted causal logits read their layout's
-  two physical query/key axes (`softmax.layout_pairs`; no query broadcasting), not count equality.
-  A feature loss over masked pairs refuses. Pool's coupled 14-seed case, including overlap, remains unchecked:
-  certification refuses until its finite-size law and operating-point null/power calibration exist. The uniform
-  Gaussian primitive's exact chi-square null and controls do not certify it.
-- **open**: a position-broadcast elementwise operand (`x(B,T,F) + c(B,F)[:, None]`: adaLN, FiLM, time conditioning)
-  refuses: its backward sums g over the T broadcast positions, which elementwise rules do not carry, so a parameter
-  feeding c would read 1 / T too small (`test_a_position_broadcast_operand_derives_like_a_fixed_length_control`).
-- **evidence**: `test_pool_upstream_gradient_does_not_shrink_with_the_block`, `test_position_counts`
-  (`test_a_selected_row_keeps_the_declared_correlation_like_a_row_input`,
-  `test_a_temperature_before_a_fixed_window_reads_like_at_a_fixed_length`).
+- **current**: `positions.py` derives per-tensor counts from physical layouts and primitive maps. Position-wise joins
+  require matching position axes; equal products cannot certify correspondence. A parameter's gradient reads
+  P_use / P_loss, counting reached uses and each loss's executed mean divisor. Pairwise objectives average over
+  queries. Stops cut gradient paths; selections and masks restrict support. Only contributing inputs anchor a use's
+  declared effective count, and independent broadcast feature coordinates survive position averaging.
+- **coverage**: contractions retain physical query/key counts separately from their readers' restrictions. Causal
+  softmax and sink softmax normalize over min(Q, K), including default counts. Fixed score biases accept canonical
+  pair layouts. Block masks read min(K, Q/r), conditional on Q >= 2r and K >= 1; exponents alone do not establish
+  these finite inequalities. Missing axes, contradictory counts and unproved intersections refuse.
+- **rank**: rank readings count reached outer products. Selections, fixed-window convolutions and unfolds, and
+  bounded stochastic dropout invalidate the finite base-use count, so automatic rank refuses. Growing dropout
+  support laws remain unproved. Scale requires established finite nonzero multipliers at every position; zero
+  tables and unrecorded buffers refuse with `multiplier gradient support not derived`.
+- **assumptions**: effective-count transport states uniform covariance under subsets and merges; a global average
+  correlation does not prove it. Init gradient means retain their real shrinkage and state entrywise
+  noncancellation. The Lean rules carry these premises; the composition theorem remains open.
+- **open**: per-input covariance declarations, growing row-exposure laws, position broadcasts, added-position
+  independence, partial reach through mixing maps, stochastic support laws, exact finite window counts, and
+  separate backward normalization for losses at different counts. The coupled 14-seed pool W_z graph, including
+  overlap, has no operating-point null/power calibration: certification refuses with
+  `pool operating-point calibration not derived`. The isolated uniform Gaussian primitive's exact chi-square
+  calibration does not certify that graph.
+- **evidence**: `tests/test_position_counts.py`, `tests/test_compression.py`,
+  `tests/test_position_reduce.py::test_a_growing_sum_derives_like_a_mean_times_its_count`, and
+  `tests/test_conformance.py::test_pool_coupled_maps_refuse_an_uncalibrated_conformance_claim`.
 ## P-2
 - **narrow**: `delta_rule.py:312` defaults `memory=ONE` (fixed); with no decay and `erase=False` (unnormalised causal
   linear attention) S_t sums every s <= t, so the memory is the sequence. W_v loses seq^-1 (gets n^-1/2 not seq^-1

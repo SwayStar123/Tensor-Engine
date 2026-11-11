@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
+from ..positions import extent_scale
 from .base import (ALL, KEYS, POSITION, SHIFTS, Dependence, PositionMap, Primitive, mix, passes, weight_std,
                    contracted_pairs, param_axes, same_axes, suffix_axes)
 from .bias import Bias
@@ -50,7 +51,11 @@ class ScoreBias(Bias):
         if pairs.queries.powers or pairs.keys.powers:
             raise ValueError(f"score bias {name}: a fixed index table over growing positions ({pairs.queries} "
                              f"queries, {pairs.keys} keys) needs its row-exposure law")
-        if x.physical_layout is not None:
+        layout = x.physical_layout
+        if layout is not None and (len(layout) != 3 + len(x.dims) or layout[0] != "batch"
+                                   or layout[3:] != x.dims
+                                   or tuple(extent_scale(graph, axis) for axis in layout[1:3])
+                                   != (pairs.queries, pairs.keys)):
             raise ValueError(f"score bias {name}: scores in the physical layout {x.physical_layout}")
         if rows.size.powers:
             raise ValueError(f"score bias {name}: its rows {rows} must be a fixed count, not scale")
@@ -61,6 +66,9 @@ class ScoreBias(Bias):
                 rows.base_size is not None and max(read) >= rows.base_size):
             raise ValueError(f"score bias {name}: index must be a rectangular (query, key) table of rows of {rows} "
                              "or -1")
+        if layout is not None and any(isinstance(axis, int) and axis != size
+                                      for axis, size in zip(layout[1:3], (len(index), len(index[0])))):
+            raise ValueError(f"score bias {name}: index table does not match physical query/key extents")
         dims = graph._suffix(x, dims) if dims else ()
         stored = (rows, *dims)
         p = graph._param(param_name or name, stored, zero_init=zero_init, shared=param_name is not None)
