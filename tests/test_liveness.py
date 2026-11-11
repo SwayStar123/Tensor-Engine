@@ -409,8 +409,7 @@ def case(kind):
 
 
 INEXACT = {"keymask", "spatial_pool", "route", "unrouted", "feature_softmax",    # a top-k, a max: selections by value
-           "stop_gradient", "hyper_residual", "mlp_relu", "dropout",       # these use relu: its active set
-           "completep_transformer"}
+           "stop_gradient", "hyper_residual", "mlp_relu", "dropout", "completep_transformer"}   # relu: its active set
 GRAPHS = {      # name -> (graph builder, generic_model kwargs)
     **{f"case_{kind}": case(kind) for kind in conformance_cases()},
     "mlp_gelu": (lambda: models.mlp(act="gelu"), {}),
@@ -495,7 +494,8 @@ def _with_table(table, name="scores_scale"):
 def _completep_keys(monkeypatch, between):
     """completep_transformer with ``between`` (graph, keys) -> keys applied to the scores' keys operand."""
     contract = Graph.contract
-    monkeypatch.setattr(Graph, "contract", lambda graph, q, k, **kwargs: contract(graph, q, between(graph, k), **kwargs))
+    monkeypatch.setattr(Graph, "contract",
+                        lambda graph, q, k, **kwargs: contract(graph, q, between(graph, k), **kwargs))
     graph = models.completep_transformer()
     monkeypatch.undo()
     return graph
@@ -519,17 +519,17 @@ def test_a_key_bias_stays_frozen_through_ops_that_keep_a_key_constant_shift(monk
     assert lr(_completep_scores(monkeypatch, _with_table([[[[1.0], [2.0], [3.0]]]]))) is not None
 
 
-
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=["sgd", "adam", "muon"])
 def test_a_scale_passes_a_position_shift_only_where_its_table_is_the_same_at_every_position(monkeypatch, optimizer):
-    """A scale on the keys (laid out batch, positions, heads, head_dim) between b_k and the scores: by a scalar or a table
-    the same at every position, b_k's shift stays the same at every key (frozen); by one varying over positions,
+    """A scale on the keys (laid out batch, positions, heads, head_dim) between b_k and the scores: by a scalar or a
+    table the same at every position, b_k's shift stays the same at every key (frozen); by one varying over positions,
     q . (b_k c_j) varies along the keys and b_k trains."""
     assert _b_k_lr(_completep_keys(monkeypatch, lambda graph, k: graph.scale(k, Mono.of(), "keys_scale")),
                    optimizer) is None
     assert _b_k_lr(_completep_keys(monkeypatch, _with_table([[[[2.0]]]], "keys_scale")), optimizer) is None
     assert _b_k_lr(_completep_keys(monkeypatch, _with_table([[[[1.0]], [[2.0]], [[3.0]]]], "keys_scale")),
                    optimizer) is not None
+
 
 @pytest.mark.parametrize("name", sorted(GRAPHS))
 def test_invariance_rules_are_unions_of_single_kinds(name):
