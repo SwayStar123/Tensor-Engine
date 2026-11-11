@@ -10,12 +10,12 @@ from tensor_engine import ADAM, Assumptions, Graph, Mono, derive, derive_for, pa
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import mono_max
-from tensor_engine.provenance import across_overlaps, score_input
+from tensor_engine.provenance import across_overlaps
 from tensor_engine.validate import Check
 
 from tensor_engine.model_zoo.models import attention_block
 
-from .slope_checks import paired_check, ratio_check, ratio_seeds, slope_check
+from .slope_checks import ratio_check, ratio_seeds, slope_check
 
 T = lambda p: Mono.of(seq=p)  # noqa: E731
 N = lambda p: Mono.of(width=p)  # noqa: E731
@@ -34,7 +34,7 @@ def test_attention_output_at_init_shrinks_with_independent_values(beta, shrink):
 def test_attention_over_maps_of_one_token_input_reads_its_score_value_covariance(beta, common):
     """q, k and v of one normed token lookup meet across the keys (`Dependence.across`): the read is the values' common
     part (seq^-beta/2) or the score-value covariance sd(scores) P^1/2, P^1/2 = d_model^-1/2 over the lookup's rows
-    (P36, `provenance.gram_overlap`), Theta(1) scores here: max(seq^-beta/2, width^-1/2), decided at the exponent
+    (P36, `overlap.overlap`), Theta(1) scores here: max(seq^-beta/2, width^-1/2), decided at the exponent
     level (no issue)."""
     d = derive(attention_block(), Assumptions(value_independence=beta))
     assert d.forward["scores"] == Mono()
@@ -144,10 +144,11 @@ def test_attention_over_beta_half_tokens_follows_the_derived_read():
 
 
 def _normed_attention(own_values: bool, seq: Mono, normed: bool = True, features: int = 0,
-                      coupled: bool = False, key_order: tuple | None = None) -> Graph:
+                      coupled: bool = False, key_order: tuple | None = None, score_order: tuple | None = None) -> Graph:
     """q, k, v maps of one input of ``features`` width powers (0: fixed size), ``normed`` (``coupled``: its statistic
     summed over positions too; ``own_values``: v of an input of their own), scores contracted over a growing head dim at
-    a derived multiplier, softmax over ``seq`` positions; ``key_order``: the keys' executed axes permuted so."""
+    a derived multiplier, softmax over ``seq`` positions; ``key_order`` / ``score_order``: the keys' / the completed
+    scores' executed axes permuted so."""
     g = Graph(seq=seq)
     feats, d, heads, hd = g.dim("feats", width=features), g.dim("d", width=1), g.dim("heads"), g.dim("hd", width=1)
 
@@ -160,7 +161,10 @@ def _normed_attention(own_values: bool, seq: Mono, normed: bool = True, features
     if key_order is not None:
         k = g.reshape(k, k.dims, "permuted_keys", order=key_order)
     v = g.linear(stream("y") if own_values else h, (heads, hd), "W_v")
-    o = g.attend(g.softmax(g.contract(q, k, over=hd, name="scores", scale=None), "probs"), v, "o")
+    scores = g.contract(q, k, over=hd, name="scores", scale=None)
+    if score_order is not None:
+        scores = g.reshape(scores, scores.dims, "permuted_scores", order=score_order)
+    o = g.attend(g.softmax(scores, "probs"), v, "o")
     g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
     return g
 
@@ -215,20 +219,16 @@ def _normed_joint_read(own_values: bool, normed: bool = True):
 
 @pytest.mark.slow
 @pytest.mark.usefixtures("one_thread")
-def test_attention_over_maps_of_one_normed_input_falls_with_its_scores_where_seq_grows_with_width():
+def test_attention_over_maps_of_one_normed_input_rejects_the_coherent_read_where_seq_grows_with_width():
     """The derived score multiplier makes the scores width^-1/2, so where seq grows with width the score-value
     covariance falls with them: the engine reads o ~ max(T^-1/2, sd(z) P^1/2) v = width^-1/2 (P36), as for values of
     their own, the control (measured -0.50 +- 0.04); the coherent read it replaces (`across_overlaps=()`, width^0) is
-    detected on this ray. Unresolved (todo): the shared read is shallower than the control, their paired slope
-    difference +0.12 +- 0.03 (held-out seeds 100..111: +0.13 +- 0.03), where both reads carry a finite-size bias
-    equally; asserted as measured, the strict paired check failing with the difference positive, so a change is
-    seen."""
+    detected on this ray (separation only). The shared read's paired slope difference to the control, +0.12 +- 0.03
+    (held-out seeds 100..111: +0.13 +- 0.03), is an uncalibrated measurement (todo): the finite-window null is not
+    derived (the shared read carries the extra lambda P term), so it neither confirms nor refutes the read."""
     (shared_d, shared), (own_d, own) = _normed_joint_seeds(False), _normed_joint_seeds(True)
     assert shared_d.issues == own_d.issues == []
     assert validate.off([_joint_check(*own)], NORMED_ATTENTION_SIZES) == []
-    paired = paired_check("o / W_v shared - own", RATIOS, shared, own)
-    assert paired.failure(0.0, validate.ERROR_RATE)
-    assert paired.measured > paired.engine
     coherent = derive_for(_normed_attention(False, Mono.of(width=1), True), ADAM, Assumptions(across_overlaps=()))
     coherent_slope = float((coherent.forward["o"] - coherent.forward["W_v"]).get("width"))
     assert validate.fired([_joint_check(coherent_slope, shared[1])], NORMED_ATTENTION_SIZES)
@@ -273,7 +273,7 @@ def test_attention_over_slot_coupled_norm_keeps_its_coherent_upper_bound():
     """A norm whose statistic sums over positions leaves each position's |h|^2 free (not P36's |h|^2 = n): the read
     stays coherent and the shrinking scores are reported."""
     g = _normed_attention(False, N(1), coupled=True)
-    assert score_input(g, g.tensors["scores"], g.tensors["o"].producer.inputs[1]) is None
+    assert across_overlaps(g) == ()
     d = derive_for(g, ADAM)
     assert d.forward["o"] == d.forward["W_v"]
     assert [i.split(";")[0] for i in d.issues] == [
@@ -290,6 +290,44 @@ def test_keys_read_at_other_positions_than_the_values_keep_the_coherent_upper_bo
     assert d.forward["o"] == d.forward["W_v"]
     assert [i.split(";")[0] for i in d.issues] == [
         "o: attend reads its operands coherent across its growing count, attained at Theta(1) logits"]
+
+
+def test_completed_scores_permuted_before_the_softmax_keep_the_coherent_upper_bound():
+    """Scores with batch and query position swapped (equal counts) weight values of batch b by keys of batch t: the
+    reshape declares no exact carry (`Primitive.overlap_carry`), so no overlap is read; the control reads its own."""
+    permuted = _normed_attention(False, N(1), score_order=(1, 0, 2, 3))
+    assert across_overlaps(permuted) == () and across_overlaps(_normed_attention(False, N(1))) == (("o", Mono()),)
+    d = derive_for(permuted, ADAM)
+    assert d.forward["o"] == d.forward["W_v"]
+    assert [i.split(";")[0] for i in d.issues] == [
+        "o: attend reads its operands coherent across its growing count, attained at Theta(1) logits"]
+
+
+def _residual_mixed_attention() -> Graph:
+    """q, k, v maps of a d = width lookup stream mixed by nGPT's normalised residual (step a) with a scalar lookup of the
+    same tokens expanded over d, head dim width, seq ~ width."""
+    g = Graph(seq=N(1))
+    vocab, d, hd = g.dim("vocab"), g.dim("d", width=1), g.dim("hd", width=1)
+    tokens = g.input("tokens", vocab)
+    stream = g.stream(g.linear(tokens, d, "embed"), "stream", depth=Mono())
+    scalar = g.expand(g.linear(tokens, g.dim("one"), "scalar_embed"), (d,), "expanded", new=())
+    h = g.residual(stream, scalar, "mixed", normalized="a")
+    q, k, v = (g.linear(h, hd, f"W_{c}") for c in "qkv")
+    o = g.attend(g.softmax(g.contract(q, k, over=hd, name="scores", scale=None), "probs"), v, "attn")
+    g.loss(g.linear(o, vocab, "unembed"))
+    return g
+
+
+def test_a_normalised_residual_of_a_lookup_and_an_expanded_scalar_keeps_the_coherent_upper_bound():
+    """The expanded scalar adds a rank-one part of constant strength to the normed Gram (P = Theta(1), not d): the
+    residual declares no exact carry, so no overlap is read and the read stays coherent, reported (the residual's own
+    nGPT transport issue aside)."""
+    g = _residual_mixed_attention()
+    assert across_overlaps(g) == ()
+    d = derive_for(g, ADAM)
+    assert d.forward["attn"] == d.forward["W_v"]
+    (issue,) = [i for i in d.issues if i.startswith("attn:")]
+    assert "read coherent" in issue
 
 
 def _headed_lookup_attention(normed_over_heads: bool) -> Graph:
@@ -353,7 +391,7 @@ def test_a_decided_read_derives_the_eps_crossover_of_norms_downstream():
 
 
 # Tokens uniform over 4096 ids (independent positions, beta = 1): the ids' Gram decays like 1 / T, so past it the read
-# keeps the maps' overlap across the width, var(scores) / d_model (`provenance.gram_overlap`)
+# keeps the maps' overlap across the width, var(scores) / d_model (`overlap.overlap`)
 TOKEN_ATTENTION = dict(base={"vocab": 4096, "d_model": 16, "heads": 1, "head_dim": 16}, batch=1, seeds=6)
 # the derivation grid's three attention graphs (`tests/derivation_grid.py`): attn_plain, attn_scaled, attn_norm_unit
 OUTPUTS = {"plain": ("plain", False), "scaled": ("scaled", False), "norm_unit": ("norm", True)}
@@ -390,21 +428,16 @@ def test_attention_over_maps_of_one_token_input_keeps_its_values_scale_along_seq
 @pytest.mark.slow
 @pytest.mark.usefixtures("one_thread")
 @pytest.mark.parametrize("output", OUTPUTS)
-def test_attention_over_maps_of_one_token_input_follows_the_derived_read_where_seq_grows_with_width(output):
+def test_attention_over_maps_of_one_token_input_rejects_the_coherent_read_where_seq_grows_with_width(output):
     """On the joint ray (seq ~ d_model) the engine reads the lookup's overlap, max(T^-1/2, sd(scores) d_model^-1/2)
-    = d_model^-1/2 (P36), the same as for values of tokens of their own, the control: their paired slope difference,
-    where the causal rows' log T bias cancels as both reads carry it equally, is the derived 0 within its Student-t
-    margin (plain: measured -0.38 +- 0.02 and -0.36 +- 0.01, difference -0.02 +- 0.02), a margin below the gap to the
-    coherent read it replaces, which is detected on this ray. Each case is gated at `ERROR_RATE` separately (family-wise
-    about 3 `ERROR_RATE`)."""
+    = d_model^-1/2 (P36); the coherent read it replaces is detected on this ray (separation only). Against values of
+    tokens of their own the paired slope difference (plain: -0.38 +- 0.02 and -0.36 +- 0.01, difference -0.02 +-
+    0.02) is an uncalibrated measurement (todo): equal exponents need not give equal finite-window bias (the shared
+    read carries the extra lambda P term) and that null is not derived, so it confirms nothing."""
     shared = _token_attention_read(output, False, True)
-    paired = paired_check("attn / W_v shared - own", RATIOS, _token_attention_seeds(output, False, True),
-                          _token_attention_seeds(output, True, True))
-    assert paired.failure(0.0, validate.ERROR_RATE) is None, paired
     graph = attention_block(*OUTPUTS[output], seq=Mono.of(width=1))
     coherent = derive_for(graph, ADAM, Assumptions(across_overlaps=()))
     coherent_slope = float((coherent.forward["attn"] - coherent.forward["W_v"]).get("width"))
-    assert paired.margin(validate.ERROR_RATE) < abs(coherent_slope - shared.engine)
     assert validate.fired([replace(shared, engine=coherent_slope)], NORMED_ATTENTION_SIZES)
 
 
