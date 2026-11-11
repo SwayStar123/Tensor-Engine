@@ -249,7 +249,7 @@ def test_memory_is_an_axis():
     assert d.forward["o"] - d.forward["W_v"] == fixed.forward["o"] - fixed.forward["W_v"] + Mono.of(seq=1)
     assert d.params["W_v"].sigma.get("seq") == -1        # a 1/T on the values: softmax's normalisation, derived
     pure = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay=False), ADAM, Assumptions(desiderata=()))
-    assert (pure.params["W_v"].sigma, pure.factors) == (d.params["W_v"].sigma, d.factors) and d.enforced == ()
+    assert (pure.params["W_v"].sigma, pure.factors) == (d.params["W_v"].sigma, d.factors) and d.enforced == {}
 
 
 def test_bounded_decay_gap_discharge_rejects_growing_memory():
