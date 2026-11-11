@@ -104,6 +104,13 @@ in `tests/test_generality_audit_<area>.py`.
 - **covers**: multi-axis rules whose atlas fails certification (MoE granularity x width, deep transformers).
 - **evidence**: `test_a_sampled_coupled_rule_is_stated_on_its_rule`.
 - **files**: `solve.py` (`derive`, `_held_stated`), `rules_data.py`.
+- **fixed**: a sampled coupled rule is a `Verdict(SAMPLED)` naming its variable; `_held_stated` states `coupled
+  rules sampled` for every rule that reads it (`Rule.assumes`, exported `rests_on`) and in `Derivation.stated`; a
+  kept product stays `per-axis product kept`. Readers (`solve._sampled_readers`): the parameters whose init, update,
+  gradient (training and init scale) or row-block step (slice shifts, eps gradient) moves when that rule moves
+  between its sampled value and its per-axis product at some choice of the other sampled rules' (a reader masked by
+  a redundant path, e.g. two parallel branches' W_down, is found where both move), e.g. MoE's W_up / W_gate gradients
+  (so lr, eps) through mu[W_down]; every rule where a point does not settle or the 2^k points exceed 64.
 ## P-3a
 - **narrow**: `attend.py:49` `_score_sizes` requires the softmax's producer to be `contracts_pairs`; one scale op
   (temperature, 1/sqrt(d), softcap) between drops `head-averaged scores`.
@@ -111,6 +118,7 @@ in `tests/test_generality_audit_<area>.py`.
 - **covers**: traced `q @ k.T * scale`, softcaps, ALiBi-style bias paths.
 - **evidence**: `test_head_averaged_scores_stated_through_a_score_scale`.
 - **files**: `primitives/attend.py`, `base.py`.
+- **fixed**: `_score_sizes` reads `pairwise_contractions(scores)`. A factor between contraction and softmax is one Mono, the same for every head, so it cannot break uniformity along heads; the condition reads sizes only, and a per-head factor (`gain(dims=(heads,))`, softcap, ALiBi-like add) keeps its entries on one scale exponent, their spread across heads being what the statement assumes (test: per-head gain). The statement is stated if any contraction behind the scores needs it.
 ## Q-4 / P-1
 - **narrow**: SCALE invariance is declared by hand (`base.py:784`; only norm / route do), not derived from `rescaling`
   (`linear.py:265`, `gain.py:72`, `act.py:141`, `expand.py:77`, `feature_reduce.py:129`). Zero-gradient parameters keep
@@ -127,13 +135,15 @@ in `tests/test_generality_audit_<area>.py`.
 - **replacement**: pair walk as P-3a.
 - **evidence**: `test_per_head_score_bias_behind_a_scale_is_invariant`.
 - **files**: `primitives/bias.py`.
+- **fixed**: `Bias.invariance` takes `bool(pairwise_contractions(x))` as implicit keys (the P-3a walk).
 ## P-4
 - **narrow**: route marks member share (`support_over`, k/N, `route.py:473-486`) but only `linear.py:384/397` reads it;
   a routed bias counts B gradient terms, not k/N. No emitted coefficient differs; only the precision accumulation report
   reads the count.
 - **replacement**: `weight_gradient` in base reads `support_over`.
 - **covers**: per-expert biases, gains, lerps (test: bias only).
-- **evidence**: `test_routed_bias_weight_gradient_counts_its_members_share`.
+- **evidence**: `test_routed_weight_gradient_counts_its_members_share` (bias, gain, lerp).
+- **fixed**: `weight_gradient` multiplies in `support - support_over.size` and states `support_stated`; linear's copy is deleted.
 - **files**: `primitives/bias.py`, `route.py`, `base.py`.
 ## Q-2
 - **fixed**: a mean over T positions sends g / T upstream and leaves P_loss = 1 (keepdim or not); the factor P_use /
@@ -162,6 +172,11 @@ in `tests/test_generality_audit_<area>.py`.
 - **replacement**: solve the min-max fixed point by policy iteration.
 - **evidence**: none; non-convergence is reported, only contrived scales (n^-29, n^-40) hit it.
 - **files**: `solve.py`.
+- **open (task 108)**: task 98's exact solve covers `_sweep_changes` only where `_least_fixed_point` does not
+  refuse. Caps left: `MAX_STREAM_ITERATIONS` (rounds and sweeps of `solve._sweep`, the forward / stream sweep
+  hosting the copy-deviation rounds; stream noise; stream gradients: no exact solve), `INTERIOR_SWEEPS` (after the
+  exact solve refuses: the interior and growing-piece refusals inside `_sweep_changes`), `PROBE_SWEEPS` (crossover
+  probes). All report unsettled.
 ## Q-5
 - **narrow**: `route.py:631-662` caps `ROUTED_POSITIONS` / `MEMBER_CHANGE` / `ROUTER_RANK` (0.3 / 0.4 / 0.3) and
   `hyper_residual.py:409` `COPY_DEFICIT_CAP` (0.4) are tripwires at held-out sizes, not bounds.
@@ -345,6 +360,9 @@ in `tests/test_generality_audit_<area>.py`.
   `_held_stated`, `sde.py:393`). Nothing misattributed today.
 - **replacement**: one record type, e.g. `Unchecked(kind, owners, axes, reason)`; base for S-2.
 - **files**: `solve.py`, `sde.py`.
+- **fixed**: `assumptions.Verdict(kind, owners, reason)` is built where `_couplings`, `_derive`,
+  `_at_returned_rules` and `provenance.derive_propagation` decide; `_held_stated` reads kind and owners, the
+  component atlas flag is a bool, `sde._fixed_offset_assumption` sets its status where computed. Golden unchanged.
 ## S-6
 - **narrow**: the gauge is encoded twice (`Gauge`, `GraphModel(unit=...)` `torch_model.py:102-109`, `base.py:1105`).
 - **replacement**: a `Gauge` method splitting the base gain like `multiplier` splits the exponent.
@@ -360,6 +378,15 @@ in `tests/test_generality_audit_<area>.py`.
   empty); `non-lazy tensors` on 118/118 runs, binding in about 2 of 50.
 - **replacement**: record per desideratum whether the final solve differs from the upstream-first one.
 - **files**: `solve.py`, `desiderata.py`.
+- **fixed**: a desideratum binds, on an axis or joint ray whose enforced solution was kept, the rule variables
+  the solve without it puts elsewhere (the order's point while its pins and order hold, else an uncertified probe;
+  where no family alone moves one but dropping all does, every family), and on an axis left at the order's point
+  those an order choice's probe moves by meeting it (per desideratum, `_bound_by`, as on enforced axes).
+  `Derivation.enforced` maps it to those axes / rays, the rules moved rest on its statement and only bound
+  desiderata are stated. A joint ray's record counts only where the returned rule takes its enforced solution: one
+  whose component falls back to the per-axis product (unidentified pieces, inits held, failed evaluation) is dropped
+  (`Derivation.ray_binding`, `_adopted_bound`). An axis whose desiderata conflict with
+  stability keeps the order's point: nothing binds there. Sound side: a probe with no point counts as bound.
 ## A2-7
 - **narrow**: row provenance is still recorded by patching: `nondegeneracy.py:215-220` (`rules.forward` / `delta`,
   `solve._build`, `_LPContext.le`, in one `ExitStack`) and `solver_certificates.py:61-62` (`solve._solve_axis` /
@@ -367,6 +394,12 @@ in `tests/test_generality_audit_<area>.py`.
   `rules.gain_helper` / `constant_read`, `exponents.maxes_reported`.
 - **replacement**: the LP context records (claim, term, channel, stated) per row on emission.
 - **files**: `solve.py` (`_LPContext`, `_Channels.emit`), `nondegeneracy.py`, `claims/solver_certificates.py`.
+- **fixed**: `_LPContext.le` takes a `RowSource` (term, stream change or bound variable) and `solve.rule_forward` /
+  `rule_delta` log the rule call running into a live `solve.row_log`; `_solve` / `_solve_axis` log into a
+  `solve.solve_log`. `nondegeneracy` and `solver_certificates.capture` read the logs (no `mock.patch`, no row regex;
+  the 67066 rows of the golden models classify as before, both certificate generators unchanged). The attribution
+  hooks (`claims.core.attributing`, `rules.gain_helper` / `constant_read`, `exponents.maxes_reported`) are
+  context-variable hooks of `attainment.Symbolic`, not row patching: kept.
 ## F-10
 - **narrow**: `h + buffer` (growing table) is accepted (`add_loaded_table`, `sampling_drift`), `h * buffer` is refused
   (`multiply`, ~`:5290`); an assumption call, the refusal is loud.

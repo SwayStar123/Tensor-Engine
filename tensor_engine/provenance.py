@@ -50,7 +50,7 @@ from fractions import Fraction
 from itertools import product
 
 from . import lineage, rule_memo
-from .assumptions import BroadcastMean, Propagation, Stated, Structure
+from .assumptions import BroadcastMean, Checked, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
 from .exponents import ONE, Mono, mono_max
 from .bitmask import Registry
@@ -1189,6 +1189,7 @@ def derive_propagation(d) -> Propagation:
     shares = {p.use: p.share for p in parts if p.change is not None}
     unsettled = [p.use for p in parts if p.change is not None and not p.settled]
     if unsettled:
+        from . import solve
         axes = sorted({a for s in d.scales.values() for m in (s.sigma, s.mu, s.grown) if m is not None for a in m.axes})
         along = {axis: {p.use: p for p in built_parts(along_axis(d, axis))} for axis in axes}
         for use in unsettled:
@@ -1196,8 +1197,9 @@ def derive_propagation(d) -> Propagation:
             exact = all(q is None or q.settled and q.share is not None for q in per_axis.values())
             shares[use] = Mono.from_dict({axis: 0 if q is None else q.share.get("t")
                                           for axis, q in per_axis.items()}) if exact else ONE
-            note = (f"built share of {use}: its evaluation does not settle inside the cone; the per-axis share "
-                    f"{shares[use]} is kept, joint optimality is not checked")
+            note = Verdict(Checked.KEPT, (solve._output_param(d.graph, use),),
+                           f"built share of {use}: its evaluation does not settle inside the cone; the per-axis share "
+                           f"{shares[use]} is kept")
             if note not in d.joint_optimality_unchecked:
                 d.joint_optimality_unchecked.append(note)
     return Propagation(tuple((use, share) for use, share in shares.items() if share != ONE))

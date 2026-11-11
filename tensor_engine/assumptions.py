@@ -15,7 +15,7 @@ from fractions import Fraction
 from statistics import NormalDist
 from typing import TYPE_CHECKING, NamedTuple
 
-from .exponents import Envelope, Mono
+from .exponents import Envelope, Mono, Var
 
 if TYPE_CHECKING:
     from .graph import Tensor
@@ -285,6 +285,57 @@ def previous_solve_fixed_point(saturations, trained) -> Stated:
     return Stated("previous-solve fixed point",
                   f"{len(saturations) + len(trained)} reads ({'; '.join(reads)}) are held at the previous solve's "
                   "value; the fixed point is self-consistent, not proved maximal or start-independent (todo P0.10 (b))")
+
+
+PRODUCT_KEPT = "per-axis product kept, joint optimality is not checked"
+
+
+# the statements `solve._held_stated` makes of the unexact kinds, their caveats; `joint_rule` prefixes the reasons
+SAMPLED_COUPLED_RULES = Stated(
+    "coupled rules sampled",
+    ". Each rule is the min or max of linear pieces, read by finite differences on sampled rays where no certified "
+    "atlas covers its axes, or summed from its axis groups' rules (certified atlases among them); either way it is "
+    "checked at sampled rays' certificates only, not on every ray along which its axes grow together")
+CROSSED_INITS_HELD = Stated(
+    "crossed-fan inits held",
+    ". Each init is held at the product of its per-axis rules, below the joint maximal init min(fan_in^-1/2, "
+    "fan_out^1/2 / fan_in) wherever its fans grow on different axes together (`solve._crossed_fans`)")
+PER_AXIS_PRODUCT_KEPT = Stated(
+    "per-axis product kept",
+    ". The joint rule is not derived: the per-axis product is returned, its joint maximality not checked")
+
+
+class Checked(StrEnum):
+    """How a rule returned where several axes grow together was checked (`Verdict`); a value other than CERTIFIED is
+    the name of the statement `solve._held_stated` makes of it."""
+    CERTIFIED = "certified on the cone"
+    SAMPLED = SAMPLED_COUPLED_RULES.name
+    HELD = CROSSED_INITS_HELD.name
+    KEPT = PER_AXIS_PRODUCT_KEPT.name
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """The check of a rule returned where several axes grow together (`Derivation.coupled`,
+    `Derivation.joint_optimality_unchecked`), made where it is decided. ``owners``: the parameters whose rules rest on
+    it (None: every rule); ``reason``: what was checked and why; ``rule``: the coupled variable it returns, if one."""
+    kind: Checked
+    owners: tuple[str, ...] | None
+    reason: str
+    rule: Var | None = None
+
+    def text(self) -> str:
+        return f"{self.reason}; {PRODUCT_KEPT}" if self.kind in (Checked.HELD, Checked.KEPT) else self.reason
+
+
+_JOINT_RULES = {Checked.SAMPLED: SAMPLED_COUPLED_RULES, Checked.HELD: CROSSED_INITS_HELD,
+                Checked.KEPT: PER_AXIS_PRODUCT_KEPT}
+
+
+def joint_rule(kind: Checked, reasons: str) -> Stated:
+    """The statement of the rules of one unexact `Checked` kind; ``reasons``: their verdicts' reasons, by parameter."""
+    caveat = _JOINT_RULES[kind]
+    return replace(caveat, statement=reasons + caveat.statement)
 
 
 READOUT_COHERENCE = "readout coherence"
@@ -978,17 +1029,21 @@ SOFTPLUS_RARE_STRADDLE = Stated(
 
 NORMALIZED_STREAM_TRANSPORT = Stated(
     "normalised-stream transport",
-    "at every interpolation point of a fixed number of optimizer steps, initialization included: the operator norm of "
-    "every stream Jacobian D h_m / D h_l (where it exists, else the Lipschitz constant of the block composition: ReLU "
-    "kinks are crossed along the interpolation), restricted from the tangent space at h_l to the tangent space at h_m, "
-    "is at most K for all l < m; the block average (not the minimum) of K_l Lambda_l is at most K, K_l the branch's "
+    "at every interpolation point of a fixed number of optimizer steps, initialization included, evaluated at the "
+    "streams the training inputs execute: the operator norm of every stream Jacobian D h_m / D h_l (where it exists, "
+    "else the Lipschitz constant of the block composition: ReLU kinks are crossed along the interpolation), "
+    "restricted from the tangent space at h_l to the tangent space at h_m, is at most K for all l < m; the block "
+    "average (not the minimum) of K_l Lambda_l is at most K, K_l the branch's "
     "Lipschitz constant and Lambda_l <= min(1 / sqrt(eps_b), 2 / sqrt(ms + eps_b)) the local constant of the floored "
     "normaliser ending it, ms the mean square it divides by at the realised states (eps_b > 0; the raw branch RMS is "
     "not bounded below at fixed width in general, findings log 2026-11-07); and every pre-normalisation sum has RMS at "
     "least 1/K. K is free of depth at each fixed width, with high probability over a random initialization and "
     "uniformly over a bounded range of the base learning rate, and grows at most subpolynomially in width. Special "
     "case: at alpha = 1 the transport bound follows from the K_l Lambda_l average clause (`ngpt_transport_local`); "
-    "that average is open",
+    "that average is open. Scope: over the whole sphere, or trained, the bound can fail polynomially in width for "
+    "activations whose derivative grows polynomially (p32 Thm 4.1, Thm 5.1: auxiliary loss, one Adam step, fixed "
+    "large L); it is stated for bounded-derivative activations and a loss that is a prescribed function of the "
+    "output, plausible but not established (p32 section 9)",
     special_cases=("ngpt_transport_local",))
 
 INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(

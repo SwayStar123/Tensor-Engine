@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (29541 of 334073 lines); **claim-count share: 20%** (213 of 1056 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46361 of 334073 lines).
+- **single-source (claims the engine reads): 9%** (29541 of 334065 lines); **claim-count share: 20%** (213 of 1056 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46353 of 334065 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 38067 lines, of which 20223 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -65,7 +65,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 |---|---:|---:|---|
 | rule | 29536 | 8.8% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 5 | 0.0% | claims -> executor (the training code reads the claim) |
-| rule model | 46361 | 13.9% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
+| rule model | 46353 | 13.9% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 53 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
@@ -84,7 +84,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | LrTransfer | 31655 | 0% | extra | 0 / 10 | - | 174 (0) |
 | Blocks | 25710 | 0% | extra | 0 / 44 | - | 623 (0) |
 | - | 25130 | 58% | rule model | - | - | 619 (0) |
-| RuleCheck | 16265 | 90% | rule model | 0 / 8 | - | 76 (0) |
+| RuleCheck | 16260 | 90% | rule model | 0 / 8 | - | 76 (0) |
 | DepthRay | 11835 | 0% | extra | 0 / 23 | - | 373 (0) |
 | CLT | 8274 | 0% | extra | 0 / 34 | - | 447 (0) |
 | BlockDepthTwo | 8122 | 0% | cited | 0 / 8 | - | 106 (0) |
@@ -123,7 +123,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | shared: Vardim, VardimPL, VardimUniform | 1791 | 0% | extra | - | - | 0 (0) |
 | AdamSdeLimit | 1769 | 100% | rule | 3 / 3 | calculus | 59 (0) |
 | UpdateActions | 1611 | 57% | rule model | 0 / 10 | - | 66 (0) |
-| RuleModel | 1543 | 99% | rule model | - | - | 968 (0) |
+| RuleModel | 1540 | 99% | rule model | - | - | 968 (0) |
 | Recurrence | 1490 | 29% | extra | 11 / 13 | primitives | 203 (0) |
 | Limits | 1413 | 40% | rule | 0 / 3 | tp | 44 (0) |
 | Calculus | 1385 | 100% | rule | 18 / 18 | calculus, dual, max_norm, tangent | 491 (0) |
@@ -287,7 +287,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - tested-use noncancellation — conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action; special case proved: `SignStein.sign_sum_second_moment` (cited), `SignStein.sign_sum_small_ball` (cited), `SignStein.sign_sum_coherent` (cited). At `assumptions.TESTED_USE_NONCANCELLATION`, `rules.TESTED_USE_NONCANCELLATION`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish; special case proved: `TrainedRules.propagation_zdot` (research), `Programs.netsor_transpose_zdot` (research). At `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 
-*(c) Explicit assumption, nothing proved* (226):
+*(c) Explicit assumption, nothing proved* (227):
 
 - Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
 - Gaussian response not derived — conditional transfer regime — a fixed-memory transform's response claims under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests on the stated response law it names. At `sde.schedule`
@@ -331,7 +331,8 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - correlated operands do not cancel — conditional modelling assumption — ops reading operands that share a source as independent keep the exponents of a non-cancelling sum or product; their constants reject (an init moment of a scalar function of one tensor is computed under the activations' Gaussian law) and averages over a growing count are read coherent. At `provenance.NONCANCELLING`
 - cotangent mean share — conditional modelling assumption — the cotangent position mean can vanish or decay with width. At `capture.COTANGENT_MEAN_SHARE`
 - coupled L2 force balance — conditional modelling assumption, not proved: gradient-coupled L2 balances the mean force at the init parameter scale, assumed independent of batch and duration (slow and hybrid memory). At `sde.COUPLED_L2_BALANCE`
-- crossed-fan inits held — conditional modelling assumption — the init keeps its per-axis product where its joint maximal init is not returned (no certified atlas, the desiderata off it, shares that do not settle, a failed evaluation, init-independent rays): stable, not maximal there. At `solve._held_stated`
+- coupled rules sampled — conditional modelling assumption — a coupled rule is read off sampled rays by finite differences where no certified atlas covers its axes, or summed from its axis groups' rules, and checked at sampled rays' certificates only, not on the whole cone. At `assumptions.SAMPLED_COUPLED_RULES`
+- crossed-fan inits held — conditional modelling assumption — the init keeps its per-axis product where its joint maximal init is not returned (no certified atlas, the desiderata off it, shares that do not settle, a failed evaluation, init-independent rays): stable, not maximal there. At `assumptions.CROSSED_INITS_HELD`
 - crossover cycle rate — diagnostic convention, not proved — a raised probe on a gain-1 cycle records a row's growth per hop as its coefficient; gate 1a.1 reads the row as a path mix, not by it. At `crossover.CYCLE_RATE`
 - crossover path mix — gate modelling assumption, not proved — a tied or cyclic row's RMS^2 is read as a series in the dropped-term ratio within its radius, to the order the widths identify; the path Gram matrix is not derived (gpt-6-pro P18, unverified). At `crossover.PATH_MIX`
 - crossover probe — diagnostic convention, not proved — a crossover's direction and coefficient on a row are read off the sweep probed by 1/1024 of the gap, taking the response monotone and linear between the probes; it decides how gate 1a.1 compares a slope, not the exponent. At `crossover.CROSSOVER_PROBE`
@@ -433,7 +434,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - own-row readout — approximation, leading order in the width limit — the input's coefficient on the own rows is read as deterministic and the rest as uncorrelated with them (a norm's spread and LayerNorm's centring are O(1/n)); given that, the mean square is `claims.LINEAR_INIT_COHERENT`'s exact identity. At `own_rows.OWN_ROW`
 - pair saddle — conditional modelling assumption — the pair's structure is checked from the graph (`seeded.pair_path`); the mode Hessian's constants are task statistics. At `assumptions.PAIR_SADDLE`, `seeded.PAIR_SADDLE`
 - path curvature — conditional modelling assumption, not proved: a curved path op's Jacobian moves by at most its input's relative change (`seeded.blocks`); checked against an executed tanh pair in tests/test_seeded.py. At `assumptions.PATH_CURVATURE`, `seeded.PATH_CURVATURE`
-- per-axis product kept — conditional modelling assumption — the joint rule is not derived (its pieces, its evaluation or its shares do not settle): the per-axis product is returned, its joint maximality not checked. At `solve._held_stated`
+- per-axis product kept — conditional modelling assumption — the joint rule is not derived (its pieces, its evaluation or its shares do not settle): the per-axis product is returned, its joint maximality not checked. At `assumptions.PER_AXIS_PRODUCT_KEPT`
 - per-block grown action — conditional modelling assumption — a grown part's top singular directions need not spread over its row blocks; read by `primitives.linear.routed_grown`, carried by the parameters upstream (`provenance.backward_regimes`). At `assumptions.PER_BLOCK_ACTION`, `primitives.linear.PER_BLOCK_ACTION`
 - per-layer buffers differ — optimistic reading, stated — a per-layer fixed buffer whose values the graph does not hold is read as differing across blocks (CLT, sqrt L); coinciding values add coherently (L), which this under-estimates. At `solve._tied_stated`
 - per-token positions — conditional modelling assumption — the ray coupling of the graph's positions axis to the tokens per step is not visible in the IR (an axis named batch or tokens is refused); tests/test_rule_findings.py section 5. At `assumptions.PER_TOKEN_POSITIONS`, `parameterization.PER_TOKEN_POSITIONS`
@@ -487,7 +488,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - structured step — conditional regime assumption: a steady step rounds the same way every step (`compounding.update_bias`, `compounding.constant_level` with decay = gain = 1); noisy steps go through `compounding.rounded_mean`. At `assumptions.STRUCTURED_STEP`, `compounding.STRUCTURED_STEP`
 - summed router update — conditional modelling approximation — a sign or aligned router update keeps the descent step's exponents, the part along the output gradient as an upper bound not derived. At `assumptions.SUMMED_ROUTER_UPDATE`, `primitives.route.SUMMED_ROUTER_UPDATE`
 - symmetric activation input — conditional modelling assumption — the act lower claims (`claims.act_lower.ACT_SILU_LOWER`, ...) are proved for a centred symmetric input law; a biased or skewed pre-activation is outside them. At `assumptions.SYMMETRIC_ACT_INPUT`
-- symmetric point — solver choice, structural — tied parameters an automorphism of the graph exchanges (`graph.Graph.automorphism`) but no rescaling relates take equal rules: the lexicographic maximum over the points the automorphism fixes (`solve._order_choices`). At `solve._solve`
+- symmetric point — solver choice, structural — tied parameters an automorphism of the graph exchanges (`graph.Graph.automorphism`) but no rescaling relates take equal rules: the lexicographic maximum over the points the automorphism fixes (`solve._order_choices`). At `solve._solve_rows`
 - tangent step: undamped, unit norm, the transform's step size — conditional modelling assumption — the tangent step is undamped by choice; its unit-norm entry scale needs the gradient's tangent part above the projection's rounding floor (modelled, not derived: a worst case on a sphere, eigh's unproven backward error on a Stiefel matrix) and its own dtype rounding. At `calculus.TANGENT_STEP`
 - tap independence — conditional modelling assumption — convolution taps can be correlated by the input process. At `primitives.shortconv.TAP_INDEPENDENCE`
 - traced power laws along … — conditional modelling assumption, checked not proved — every traced extent, scalar and RMS is one power law over three builds per width axis; a bend outside them is not seen. At `assumptions.traced_power_law`

@@ -11,8 +11,8 @@ from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, traili
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
 from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
                    Primitive, Sums, Tail, equal, heavier, mix, own_first, passes, released_zeros_stated, rescaled,
-                   param_along, scaled_tail, stored_std, weight_gradient, weight_std, param_axes, same_axes,
-                   suffix_axes)
+                   pairwise_contractions, param_along, scaled_tail, stored_std, weight_gradient, weight_std, param_axes,
+                   same_axes, suffix_axes)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 from .dependence import param_copies, pointwise
@@ -134,9 +134,7 @@ class Bias(Primitive):
     # ----- structural zeros: x + b ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):
         # a shift of x is a shift of x + b of the same kind; a change of b is a shift the same at every position
-        from . import of                  # cycle: primitives imports bias
-        producer = op.inputs[0].producer
-        implicit_keys = producer is not None and of(producer).bilinear_score
+        implicit_keys = bool(pairwise_contractions(op.inputs[0]))  # seen through pair-keeping ops
         # an implicit-keys producer has no key axis to index; an explicit one is the output's last axis, which a
         # bias (indexed by a suffix of the output's dims) covers exactly when it has dims
         key_constant = implicit_keys or not op.attrs.get("bias_dims", op.param.out_dims)

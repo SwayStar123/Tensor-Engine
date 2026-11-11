@@ -137,6 +137,7 @@ def deviation_dependencies(graph: Graph, flow: Flow, name: str,
 
 def deviation_terms(op: Op, xs: list, devs: list, p: ParamScales | None, update, ctx, flow: Flow) -> list:
     """Return primitive deviation terms for one copy flow."""
+    from .solve import rule_delta     # cycle: solve imports this module
     per_copy = op.param is not None and op.param.name in flow.per_copy
     none = [None] * len(devs)
     # (the noise channel whose assumptions the part reads, or None for the context's own)
@@ -154,7 +155,7 @@ def deviation_terms(op: Op, xs: list, devs: list, p: ParamScales | None, update,
                 ctx.assumptions, ctx.channel, ctx.deviation_axis = assumptions, Channel.DEVIATION, flow.axis
                 ctx.emitted = {c: [] for c in Channel}
                 q = None if p is None else ParamScales(p.sigma, deviation, p.grown)
-                terms += rules.delta(op, xs, ins, q, ctx) + ctx.emitted[Channel.DEVIATION]
+                terms += rule_delta(op, xs, ins, q, ctx) + ctx.emitted[Channel.DEVIATION]
     finally:
         ctx.assumptions, ctx.channel, ctx.deviation_axis, ctx.emitted = saved
     return terms
