@@ -1,4 +1,8 @@
 # Done
+- **Centred norm backward (2026-11-11).** LayerNorm / BatchNorm / GroupNorm read `layer_norm_backward` (Lean, on
+  `Ops.layernormVjp`) instead of the RMS claim and state `bounded centred share`; norm backward attainment is
+  `conditional` on the stated share (≥ 3 entries); a gain zero at init is a structural zero that never changes (fixed)
+  or refused (learned). No coefficient changes.
 - **Master defects (task 102, 2026-11-09).** #142's cut kept (the TP limit's), capped shares pinned per use and their
   per-axis products qualified per coefficient (`coefficient_premises`) through rules_data and codegen, the damping test's #135 / #154 slowdowns fixed, item
   4's onset reading, coord's refused SP arm, exposures over trained uses, `Linear.sum_rule`'s own gradient → findings

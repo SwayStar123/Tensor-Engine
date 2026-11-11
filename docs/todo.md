@@ -121,6 +121,14 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   T >= 2 score-convergence thresholds (P49 at beta = 2/3: gamma < 3/(4 zeta_T) vs failure from 3/(4T)), spread
   at the engine's derived keys rate past t = 2, and any `spread attention` discharge (data and loss facts).
   `rule_model_attn_plain_adam_trained`'s N-independent `HeadSup`, M0, M1 (refuted at growing heads) as polylog-in-H bounds.
+- **Centred norm backward leftovers (#207).** Each currently stated or refused, not derived:
+  - hand-written centring (`x − mean x`) into an RMSNorm cancels across two backward paths; only the generic
+    `correlated operands do not cancel` covers it;
+  - a learned gain with any entry exactly zero at init (ReZero α, a zeroed norm weight, a half-zero concat gain, a
+    GroupNorm group's zeroed gains) is refused by the frontend: the rules read a gain at its init scale. Support needs
+    per-entry zero support (which uses and statistics a zero entry gates) and grown-gain terms (Python and Lean);
+  - a centred statistic over a Count extent (BatchNorm at a fixed, known batch) reads its init attainment upper_only:
+    `three_centred_entries` does not evaluate Count sizes.
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.

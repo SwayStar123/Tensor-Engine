@@ -1629,7 +1629,7 @@ def test_learned_scalar_skip_uses_gain_and_preserves_parameter_storage(stored_sh
         def __init__(self, width):
             super().__init__()
             self.proj = nn.Linear(width, width, bias=False)
-            self.alpha = nn.Parameter(torch.zeros(stored_shape))
+            self.alpha = nn.Parameter(torch.full(stored_shape, 0.1))     # a zero start is refused (test_norm_zero_gain)
 
         def forward(self, x):
             return x + self.alpha * self.proj(x)
