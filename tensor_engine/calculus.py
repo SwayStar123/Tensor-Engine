@@ -477,16 +477,19 @@ class Transform:
     @property
     def pins_flat_rank(self) -> bool:
         """A flat step whose entry size does not read its counted rank (a norm of its own fixes it): its RMS operator,
-        entry n / sqrt(r), carries the actual rank r, so its counted rank is a premise (`with_rank_premise`)."""
-        if self.structure != Structure.FLAT or self.cap == ONE or (isinstance(self.cap, ExactRank) and self.cap.read):
+        entry n / sqrt(r), carries the actual rank r, so its counted rank is a premise (`with_rank_premise`). Probed at
+        the first lower rank it accepts (a growing cap, else one); accepting none, it is taken to pin."""
+        if self.structure != Structure.FLAT or self.cap == ONE:
             return False
         probe = (Mono.of(gradient=1), Mono.of(fan_in=1), Mono.of(fan_out=1))
-        try:
-            other = self.ranked(RANK_PROBE)
-        except RankCapRefused:      # it keeps no growing cap (Sign(M), an entrywise post-moment): probe rank one
-            other = self.ranked("one")
-        a, b = self.ranked("full").entry(*probe), other.entry(*probe)
-        return a.le(b) and b.le(a)
+        for cap in (RANK_PROBE, "one"):
+            try:
+                other = self.ranked(cap)
+            except ValueError:      # a cap it or a part of it refuses (`RankCapRefused`, a fixed-rank branch): next
+                continue
+            a, b = self.ranked("full").entry(*probe), other.entry(*probe)
+            return a.le(b) and b.le(a)
+        return True
 
     def ranked(self, cap) -> Transform:
         """This transform with its step's rank cap set to ``cap`` (only the part whose rank the step has)."""
@@ -654,9 +657,11 @@ def _entails_attainment(assumptions) -> bool:
 def with_rank_premise(transform: Transform, assumptions: tuple, rank_source: tuple) -> tuple:
     """``assumptions`` plus `flat_rank_premise` where ``transform`` pins a flat step's entries, unless ``rank_source``
     (the assumptions of the part whose rank the step has) already premises that rank."""
-    if any(s in RANK_PREMISES or s.rank_one_lift for s in rank_source) or not transform.pins_flat_rank:
+    premise = flat_rank_premise(transform.cap)
+    sourced = any(s in RANK_PREMISES or s.rank_one_lift for s in rank_source)
+    if premise is None or sourced or not transform.pins_flat_rank:
         return assumptions
-    return (*assumptions, flat_rank_premise(transform.cap))
+    return (*assumptions, premise)
 
 
 def reduced(assumptions) -> tuple:
@@ -2650,13 +2655,9 @@ class Grafted(Transform):
     def transposed(self):
         return Grafted(self.norm.transposed(), self.direction.transposed())
 
-    def ranked(self, cap):      # the direction's rank only: the norm part's is not the step's
-        return Grafted(self.norm, self.direction.ranked(cap))
-
-    @property
-    def pins_flat_rank(self):
-        """A graft of a transform onto itself executes it exactly: its own; else the general probe."""
-        return self.direction.pins_flat_rank if self.norm == self.direction else super().pins_flat_rank
+    def ranked(self, cap):      # the direction's rank only (a graft onto itself, both: it executes that transform)
+        direction = self.direction.ranked(cap)
+        return Grafted(direction if self.norm == self.direction else self.norm, direction)
 
     def resolved(self, geometry):
         return Grafted(self.norm.resolved(geometry), self.direction.resolved(geometry))
@@ -2669,6 +2670,12 @@ class Grafted(Transform):
     def entry(self, g, fi, fo):
         (out,) = GRAFT_NORM.exponent(norm_entry=self.norm.entry(g, fi, fo))
         return out
+
+    def full_rank(self):
+        return Grafted(self.norm.full_rank(), self.direction.full_rank())
+
+    def full_rank_rms(self, rows, cols):
+        return self.norm.full_rank_rms(rows, cols)      # its Frobenius norm is the norm part's
 
     def eps(self, g, fi, fo):
         """Its parts' one eps: the smaller damped quantity's on every ray (`SHARED_DAMPING`)."""

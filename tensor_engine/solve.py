@@ -99,7 +99,7 @@ from .parametric import ParametricBranch, ParametricFamily, ParametricPin, Param
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
-from .calculus import ManifoldStep, flat_rank_premise
+from .calculus import FULL_RANK_GRADIENT, ManifoldStep, flat_rank_premise, read_rank
 from .provenance import (COHERENT_AVERAGE, averages, backward_regimes, broadcast_parameter_means, coherent_averages,
                          copy_common, correlated_operands, damp_propagation, derive_propagation,
                          extrapolate_propagation, init_coherence, stated_for, along_axis)
@@ -2562,7 +2562,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
 def _descriptor_flat_operators(d: Derivation, optimizer, geometry) -> None:
     """The descriptor's evidence on its grown maps (`_grown_maps`), whose readings cover the transform's step only. A
     flat transform whose entries carry its rank (neither it nor its constraint pins it: `pins_flat_rank`,
-    `Constraint.stated_for`) certifies that rank, so the premise is dropped where nothing else states it. The executed
+    `Constraint.stated_for`) certifies that rank, so its rank's premises are dropped where nothing else states them. The executed
     step's other parts are stated: decoupled decay wherever the engine derives one (`Assignment.weight_decay`: no
     fixed radius), sized by the init (lr wd = Theta(1)), not the update, so no update ceiling bounds it; a constraint's
     retraction unless its step is raw (the transform's own) and the Frobenius ceiling (claims.NORMALIZED_UPDATE_OPERATOR)
@@ -2575,13 +2575,12 @@ def _descriptor_flat_operators(d: Derivation, optimizer, geometry) -> None:
             continue
         p = op.param
         transform, manifold = optimizer.transform_for(p, geometry[p.name]), optimizer.manifold_for(p, geometry[p.name])
-        premise = flat_rank_premise(transform.cap)
-        pinned = transform.pins_flat_rank or manifold is not None and premise in manifold.stated_for(
-            transform.structure, transform.cap)
-        if reading == (premise,) and transform.structure == Structure.FLAT and not pinned:
-            d.grown_operators[op.output.name] = ()
-            dropped.add(premise)
         (fi, fo), how = read_fans(op), rules.param_structure(op, d.assumptions)
+        pinned = transform.pins_flat_rank or manifold is not None and FULL_RANK_GRADIENT in manifold.stated_for(
+            Structure.FLAT, None)
+        if reading and how == transform.structure == Structure.FLAT and not pinned:     # a flat reading: rank premises
+            d.grown_operators[op.output.name] = ()
+            dropped.update(reading)
         rank = rules.update_rank(op, d.assumptions)
         ceiling = fi.le(mono_max(rules.update_gains(fi, fo, how, positions=fi, rank=rank)))
         raw = ceiling and manifold is not None and manifold.step == ManifoldStep.RAW
@@ -5128,10 +5127,26 @@ def _grown_maps(graph: Graph, a: Assumptions, change: dict[Tensor, dict]) -> lis
             continue
         how = rules.param_structure(op, a)
         reading = rules.grown_operator(*read_fans(op), how)
-        if reading == () and how == Structure.FLAT and (premise := flat_rank_premise(rules.update_rank(op, a))):
-            reading = (premise,)
+        if reading == () and how == Structure.FLAT:
+            reading = _flat_rank_reading(graph, op, rules.update_rank(op, a))
         out.append((op, reading))
     return out
+
+
+def _flat_rank_reading(graph: Graph, op: Op, rank) -> tuple[Stated, ...]:
+    """What a flat use's counted rank rests on: `calculus.flat_rank_premise`, where a rank marked read
+    (`ExactRank.read`) is evidence only as this graph's own reading (`read_rank`, its premises stated); one the graph
+    does not read is a declared rank."""
+    if isinstance(rank, ExactRank) and rank.read:
+        try:
+            reading = read_rank(param_geometry(graph)[op.param.name], None)
+        except ValueError:          # no reading here (unknown base sizes, a tie): the rank is only declared
+            reading = None
+        if reading is not None and reading.rank == rank:
+            return reading.stated
+        rank = ExactRank(rank.r)
+    premise = flat_rank_premise(rank)
+    return () if premise is None else (premise,)
 
 
 def _grown_operator_issues(grown: list[tuple[Op, tuple[Stated, ...] | None]], a: Assumptions) -> list[str]:

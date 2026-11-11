@@ -5,6 +5,7 @@ autograd's through `torch_ops`, and each example is checked against the derivati
 `grown-map near identity` staying stated."""
 import math
 import sys
+from pathlib import Path
 
 import pytest
 import torch
@@ -13,16 +14,16 @@ from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive, der
 from tensor_engine.assumptions import (DECAYED_UPDATE_OPERATOR, FRACTIONAL_UPDATE_OPERATOR, GROWN_MAP_NEAR_IDENTITY,
                                        INDEPENDENT_UPDATE_OPERATOR, RETRACTED_UPDATE_OPERATOR, SIGN_UPDATE_OPERATOR,
                                        ExactRank, Structure)
-from tensor_engine.calculus import (CAPPED_RANK_GRADIENT, FULL_RANK_GRADIENT, Assignment, Chain, Elementwise, Grafted,
-                                   Orthogonal, Sphere, with_rank_premise)
+from tensor_engine.calculus import (CAPPED_RANK_GRADIENT, FULL_RANK_GRADIENT, RANK_READING, Assignment, Chain,
+                                   Elementwise, Grafted, Orthogonal, Sphere, read_rank, with_rank_premise)
 from tensor_engine.claims import GROWN_STEP_CERTIFICATE
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import DENSE
-from tensor_engine.param_geometry import is_matrix
+from tensor_engine.param_geometry import is_matrix, param_geometry
 from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.relative import Relative
-from tensor_engine.update_norms import ADAMUON, NORMUON, UnitRMS
+from tensor_engine.update_norms import ADAMUON, NORMUON, Clipped, PostSecondMoment, UnitRMS
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer, update_config
 
 EPS = sys.float_info.epsilon
@@ -189,27 +190,30 @@ def test_aligned_and_flat_updates_are_their_operator_scale():
         assert _rms_below(u, column) >= math.sqrt(n) * (1 - tol)            # a column carries the average
         assert _rms_below(u, _row_witness(u)) >= n / math.sqrt(m) * (1 - tol)     # a row carries the average
         assert _rms_above(u) <= n * (1 + tol)
-    sgd = derive_for(_branch(wide="1/2"), SGD)
+    sgd, n = derive_for(_branch(wide="1/2"), SGD), 144
+    m = math.isqrt(n)                                        # W_a's declared shape: fans (N, sqrt(N))
     assert sgd.grown_operators == {"W_a": (), "W_b": ()}
+    tol = (m * n + 2 * n + 8) * EPS
     x, delta = torch.randn(1, n, generator=gen, **DOUBLE), torch.randn(1, m, generator=gen, **DOUBLE)
     step = _executed_step(SGD, sgd, "W_a", torch.zeros(m, n, **DOUBLE), x, delta, lr=1.0)
     step = step * math.sqrt(m * n) / torch.linalg.matrix_norm(step)
-    assert n * (1 - tol) <= _rms_below(step, x[0]) and _rms_above(step) <= n * (1 + tol)
+    gain = _tested_gain(sgd, "W_a", n)
+    assert gain * (1 - tol) <= _rms_below(step, x[0]) and _rms_above(step) <= gain * (1 + tol)
     r = 6
     capped = EXACT_MUON.with_settings(rank=CAP)
     muon = derive_for(_branch(wide="1/2"), capped)
     assert muon.grown_operators == {"W_a": (), "W_b": ()}
     assert not set(muon.stated) & OPERATOR_READINGS and GROWN_MAP_NEAR_IDENTITY in muon.stated
-    width = r * r                                          # fans N, rank cap sqrt(N) = r
-    x, delta = torch.randn(r, width, generator=gen, **DOUBLE), torch.randn(r, width, generator=gen, **DOUBLE)
-    flat = _executed_step(capped, muon, "W_a", torch.zeros(width, width, **DOUBLE), x, delta, lr=1.0)
-    flat = flat * width / torch.linalg.matrix_norm(flat)
-    gain = mono_max(rules.update_gains(N, N, Structure.FLAT, rank=CAP)).value({"width": width})
+    n = r ** 2                                             # fans (n, sqrt(n) = r), rank cap sqrt(n) = r
+    x, delta = torch.randn(r, n, generator=gen, **DOUBLE), torch.randn(r, r, generator=gen, **DOUBLE)
+    flat = _executed_step(capped, muon, "W_a", torch.zeros(r, n, **DOUBLE), x, delta, lr=1.0)
+    flat = flat * math.sqrt(r * n) / torch.linalg.matrix_norm(flat)
+    gain = _tested_gain(muon, "W_a", n) / math.sqrt(n / r)     # as an operator norm: ||U||_R = sqrt(n / m) ||U||_op
     # rank <= r: the r eigenvalues of G = U^T U have mean t1 / r and spread s = t2 - t1^2 / r (t1 = tr G, t2 = tr G^2),
     # so t1 / r <= ||U||_op^2 <= t1 / r + sqrt(s (r - 1) / r); flat iff s = 0, here within t's rounding delta t2
     gram = flat.T @ flat
     t1, t2 = torch.trace(gram).item(), gram.pow(2).sum().item()
-    delta = (2 * width + width * width + 4) * EPS
+    delta = (2 * n + n * n + 4) * EPS
     spread = t2 - t1 * t1 / r
     assert spread <= delta * (t2 + t1 * t1 / r)
     above = math.sqrt(t1 / r + math.sqrt((spread + delta * (t2 + t1 * t1 / r)) * (r - 1) / r))
@@ -288,16 +292,16 @@ def test_gate_change_is_first_order():
     assert abs(slope + w2 * w1 * math.sin(w1)) <= abs(w1 * w2) * (e / 2 + 2 * EPS / e)
 
 
-def _declared_branch(n_base: int = 64) -> Graph:
-    """`_branch` with its counts declared: one use per step (base_uses 1) and base sizes, so the rank is read."""
-    graph = Graph(uses=Mono())
+def _declared_branch(n_base: int = 64, uses: Mono = Mono(), base_uses: int = 1) -> Graph:
+    """`_branch` with its counts declared: ``uses`` per step (one by default) and base sizes, so the rank is read."""
+    graph = Graph(uses=uses)
     d_in, d, f, d_out = (graph.dim("in", base_size=8), graph.dim("d", width=1, base_size=n_base),
                          graph.dim("f", width=1, base_size=n_base), graph.dim("out", base_size=8))
-    stream = graph.stream(graph.linear(graph.input("x", d_in, encoding=DENSE), d, "W_e", base_uses=1), "stream",
+    stream = graph.stream(graph.linear(graph.input("x", d_in, encoding=DENSE), d, "W_e", base_uses=base_uses), "stream",
                           depth=Mono.of(depth=1))
-    hidden = graph.act(graph.linear(graph.norm(stream, "ln", gain=False), f, "W_a", base_uses=1), "tanh", name="act")
-    out = graph.residual(stream, graph.linear(hidden, d, "W_b", base_uses=1), "res", scale=Mono.of(depth="-1/2"))
-    graph.loss(graph.linear(graph.norm(out, "ln_f", gain=False), d_out, "W_out", base_uses=1))
+    hidden = graph.act(graph.linear(graph.norm(stream, "ln", gain=False), f, "W_a", base_uses=base_uses), "tanh", name="act")
+    out = graph.residual(stream, graph.linear(hidden, d, "W_b", base_uses=base_uses), "res", scale=Mono.of(depth="-1/2"))
+    graph.loss(graph.linear(graph.norm(out, "ln_f", gain=False), d_out, "W_out", base_uses=base_uses))
     return graph
 
 
@@ -385,6 +389,46 @@ def test_a_bare_flat_declaration_states_its_rank():
     n = 64
     step = _batch_one_step(SGD, d, n, seed=n)
     assert _rms_below(step / step.pow(2).mean().sqrt(), step[0]) >= 2 * _tested_gain(d, "W_a", n) == 2 * math.sqrt(n)
+
+
+def test_a_supplied_rank_reading_is_evidence_only_as_this_graphs_own():
+    """An `ExactRank` marked read in supplied assumptions is re-read off the graph: on undeclared counts it is a
+    declared rank (`capped_rank_gradient`; executed, a rank-one step is n against its gain sqrt(n)); on counts that
+    read it, the reading's own premises; on counts reading another rank, declared again."""
+    forged = Assumptions(update_alignment=Structure.FLAT, update_ranks=(("W_a", ExactRank.reading(N)),
+                                                                        ("W_b", ExactRank.reading(N))))
+    d = derive(_branch(), forged)
+    assert d.grown_operators == {"W_a": (CAPPED_RANK_GRADIENT,), "W_b": (CAPPED_RANK_GRADIENT,)}
+    n = 64
+    step = _batch_one_step(SGD, d, n, seed=n)
+    assert _rms_below(step / step.pow(2).mean().sqrt(), step[0]) >= 2 * _tested_gain(d, "W_a", n) == 2 * math.sqrt(n)
+    graph = _declared_branch(uses=CAP, base_uses=8)
+    reading = read_rank(param_geometry(graph)["W_a"], None)
+    assert reading.rank == ExactRank(CAP) and RANK_READING in reading.stated
+    for rank, expected in ((CAP, reading.stated), (N, (CAPPED_RANK_GRADIENT,))):
+        ranked = Assumptions(update_alignment=Structure.FLAT, update_ranks=(("W_a", ExactRank.reading(rank)),
+                                                                            ("W_b", ExactRank.reading(rank))))
+        assert derive(graph, ranked).grown_operators == {"W_a": expected, "W_b": expected}
+
+
+def test_a_flat_step_refusing_every_lower_rank_keeps_its_premise():
+    """An entrywise post-moment of a linear-branch orthogonaliser refuses a growing cap and the linear branch refuses a
+    fixed rank: no admissible probe tells whether its entries carry the rank, so the premise stays."""
+    transform = PostSecondMoment(Orthogonal(branch="linear"), block="entry")
+    assert transform.pins_flat_rank
+    d = derive_for(_branch(), Chain(transform, "post_moment(linear)"))
+    assert d.grown_operators == {"W_a": (FULL_RANK_GRADIENT,), "W_b": (FULL_RANK_GRADIENT,)}
+
+
+@pytest.mark.parametrize("wrap", (lambda q: q, lambda q: UnitRMS(q, 0.2, by="actual"),
+                                  lambda q: UnitRMS(q, 0.2, by="shape"), Clipped))
+def test_a_graft_onto_itself_composes_as_that_transform(wrap):
+    """Grafted(Q, Q) executes Q: under any wrapper it decides the rank premise as the wrapper of Q does."""
+    graft, polar = wrap(Grafted(EXACT_POLAR, EXACT_POLAR)), wrap(EXACT_POLAR)
+    assert graft.pins_flat_rank == polar.pins_flat_rank
+    assert with_rank_premise(graft, (), ()) == with_rank_premise(polar, (), ())
+    assert derive_for(_branch(), Chain(graft, "graft")).grown_operators == \
+        derive_for(_branch(), Chain(polar, "polar")).grown_operators
 
 
 def test_a_manifold_steps_retraction_is_stated_outside_its_transform():
@@ -480,6 +524,17 @@ def test_a_tangent_step_is_not_its_transforms_and_states_its_retraction():
     delta = r.grad_out.value(at) * torch.randn(1, n, generator=gen, **DOUBLE)
     step = _executed_step(optimizer, d, "W_a", w, x, delta, rule.lr.value(at))
     assert _rms_below(step, torch.linalg.svd(step)[2][0]) >= 2 * r.mu.value(at) * _tested_gain(d, "W_a", n)
+
+
+def test_the_findings_keep_the_budgets_sufficient_not_necessary():
+    """The findings record claims.GROWN_STEP_CERTIFICATE's budgets as sufficient, not necessary."""
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    summary = next(part for part in (docs / "findings.md").read_text(encoding="utf-8").split("\n\n")
+                   if "grown map near identity" in part)
+    log = (docs / "findings_log.md").read_text(encoding="utf-8")
+    entry = log.split("The grown-map near-identity is not given by tested update gains")[1].split("\n## ")[0]
+    assert "1/(L√h) is sufficient, not necessary" in summary
+    assert "Not necessary" in entry and "sufficient certificates" in entry
 
 
 def test_the_operator_readings_keep_their_quantifiers():
