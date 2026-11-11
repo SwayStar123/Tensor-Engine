@@ -36,6 +36,7 @@ from scipy import stats
 
 from .assumptions import GradientScale, Stated
 from .bounds import LOWER, UPPER, Bound, bounds
+from .calculus import Optimizer
 from .exponents import ONE, Mono
 from .init_law import InitLaw
 from .onset import forward_sweep, onset
@@ -669,16 +670,17 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     x = np.log(np.array(ratios, dtype=float))
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([executed[r] for r in ratios], dtype=float)) / float(positions.get(axis))
-    return d, rules, out, Executed(tuple(x), step == 1 and positions.get(axis) == 0)
+    first = optimizer if step == 1 and positions.get(axis) == 0 else None
+    return d, rules, out, Executed(tuple(x), first)
 
 
 @dataclass(frozen=True)
 class Executed:
-    """What `measure` ran: each ratio's log size fitted over (the executed positions' along a positions axis), and
-    whether the update compared is the first at the derivation's use counts (`bounds.rank_one_lifts` reads each
-    parameter's from its geometry; positions growing along the axis grow them)."""
+    """What `measure` ran: each ratio's log size fitted over (the executed positions' along a positions axis), and the
+    executed optimizer where the update compared is the first at the derivation's use counts (None: a later one, or
+    positions growing along the axis; `bounds.rank_one_lifts` reads each parameter's uses from its geometry)."""
     x: tuple[float, ...]
-    first_step: bool
+    first_step: Optimizer | None
 
 
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
@@ -1116,7 +1118,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     finally:
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
-    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), steps == 1 and len(rows) == 1)
+    first = optimizer if steps == 1 and len(rows) == 1 else None
+    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first)
 
 
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
@@ -1231,12 +1234,12 @@ def measured(checks: list[Check]) -> set[tuple[str, str]]:
 
 
 def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, *, step: int,
-            first_step: bool) -> list[Check]:
+            first_step: Optimizer | None) -> list[Check]:
     """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): [value per seed]}}) of
     the change through optimizer step ``step``, and parameter gradients given the rendered ``rules``, against the
     derivation at its own gradient scale; fitted over log ``ratios``. The data must come from passes holding the
     measured step's selections (`HeldSelection`), as `_checks` reads the change rows held. ``first_step``:
-    whether the update compared is the first at the derivation's use counts (`Executed`)."""
+    the executed optimizer where the update compared is the first at the derivation's use counts (`Executed`)."""
     params = sorted(name for ratio in ratios for quantity, name in data[ratio] if quantity == "param")
     if params and rules is None:
         raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; pass the rendered rules")

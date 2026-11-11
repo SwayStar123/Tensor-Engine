@@ -44,10 +44,10 @@ def test_first_one_use_lift_is_the_control_rules_gain_difference(graph, optimize
     one = derive_for(graph, optimizer.with_settings(moving=True, rank="one"))
     expected = _gain(one, "W_h1") - _gain(resolved, "W_h1")
     assert expected != 0
-    assert rank_one_lifts(resolved, "width")["W_h1"] == expected
-    found = bounds(resolved, resolved, "width", True)
+    assert rank_one_lifts(resolved, "width", optimizer)["W_h1"] == expected
+    found = bounds(resolved, resolved, "width", optimizer)
     assert found["delta", "h1"].side == (LOWER if expected > 0 else UPPER)
-    assert ("delta", "h1") not in bounds(resolved, resolved, "width", False)
+    assert ("delta", "h1") not in bounds(resolved, resolved, "width", None)
 
 
 def test_adams_one_use_sign_gain_has_no_lift():
@@ -56,8 +56,8 @@ def test_adams_one_use_sign_gain_has_no_lift():
     assert _gain(d, "W_h1") == max(g.get("width") for g in update_gains(
         d.params["W_h1"].geometry.read_fan_in, d.params["W_h1"].geometry.fan_out,
         ADAM.transform.structure, positions=ONE, rank=ONE))
-    assert rank_one_lifts(d, "width") == {}
-    assert bounds(d, d, "width", True) == bounds(d, d, "width", False)
+    assert rank_one_lifts(d, "width", ADAM) == {}
+    assert bounds(d, d, "width", ADAM) == bounds(d, d, "width", None)
 
 
 @pytest.mark.parametrize("optimizer", [MUON, Chain(Orthogonal(orthogonaliser="exact_polar"))])
@@ -66,7 +66,7 @@ def test_polar_entry_scale_cancels_the_rank_action_gain(optimizer):
     resolved = derive_for(graph, optimizer)
     one = derive_for(graph, optimizer.with_settings(moving=True, rank="one"))
     assert _gain(one, "W_h1") == _gain(resolved, "W_h1")
-    assert rank_one_lifts(resolved, "width") == {}
+    assert rank_one_lifts(resolved, "width", optimizer) == {}
 
 
 def _action(optimizer, r, n: int, uses: int, seed: int) -> float:
@@ -97,7 +97,7 @@ def test_normalised_sphere_lift_matches_the_executed_action_ratio(optimizer):
     ratios = [np.mean([_action(optimizer, r, n, 1, seed) / _action(optimizer, r, n, 4 * n, seed) for seed in range(4)])
               for n in widths]
     slope = np.log(ratios[1] / ratios[0]) / np.log(widths[1] / widths[0])
-    assert abs(slope - float(rank_one_lifts(d, "width")["W_h1"])) < 0.2
+    assert abs(slope - float(rank_one_lifts(d, "width", optimizer)["W_h1"])) < 0.2
 
 
 def test_a_users_rank_one_linear_muon_is_refused():
@@ -131,9 +131,9 @@ def test_a_rank_one_step_past_its_executed_damping_is_refused():
                    / _post_moment_rms(widths[0], widths[0] ** float(executed.get("width")))) / np.log(4)
     assert abs(slope - float(at_one.get("width") - executed.get("width"))) < 0.05
     with pytest.raises(ValueError, match="damping regime"):
-        rank_one_lifts(d, "width")
+        rank_one_lifts(d, "width", optimizer)
     with pytest.raises(ValueError, match="damping regime"):
-        bounds(d, d, "width", True)
+        bounds(d, d, "width", optimizer)
 
 
 def test_a_renormalised_step_keeps_its_lift_past_its_inner_damping():
@@ -144,7 +144,7 @@ def test_a_renormalised_step_keeps_its_lift_past_its_inner_damping():
     assert ADAMUON.eps(r, ONE).get("width") > ADAMUON.with_settings(moving=True, rank="one").eps(r, ONE).get("width")
     output, damping = ADAMUON.records_for(r.param, r.geometry)
     assert all(output.powers_of(q) == {0} for q in damping)
-    assert rank_one_lifts(d, "width")["W_h1"] != 0
+    assert rank_one_lifts(d, "width", ADAMUON)["W_h1"] != 0
 
 
 POLAR_RMS = Chain(UnitRMS(Orthogonal(orthogonaliser="exact_polar"), by="actual"))
@@ -167,13 +167,13 @@ def test_broadcast_copies_make_a_first_gradient_full_rank(copies):
     """At batch = sequence = 1, W's gradient sums one outer product per copy (rank up to the copies): its uses per step
     (`ParamGeometry.base_uses`) decide the one-use premise, so no rank-one lift; a single copy keeps it."""
     single = derive_for(_copied(None), POLAR_RMS)
-    lifted = rank_one_lifts(single, "width")
+    lifted = rank_one_lifts(single, "width", POLAR_RMS)
     assert lifted["W"] != 0
-    assert bounds(single, single, "width", True)["delta", "h"].side == (LOWER if lifted["W"] > 0 else UPPER)
+    assert bounds(single, single, "width", POLAR_RMS)["delta", "h"].side == (LOWER if lifted["W"] > 0 else UPPER)
     d = derive_for(_copied(copies), POLAR_RMS)
     assert d.params["W"].geometry.base_uses > 1
-    assert rank_one_lifts(d, "width") == {}
-    assert ("delta", "h") not in bounds(d, d, "width", True)
+    assert rank_one_lifts(d, "width", POLAR_RMS) == {}
+    assert ("delta", "h") not in bounds(d, d, "width", POLAR_RMS)
 
 
 def test_an_unknown_use_count_refuses_a_lift():
@@ -181,4 +181,4 @@ def test_an_unknown_use_count_refuses_a_lift():
     d = derive_for(mlp(biases=False), ADAMUON)
     assert d.params["W_h1"].geometry.base_uses is None
     with pytest.raises(ValueError, match="uses per step at the measured counts are unknown"):
-        rank_one_lifts(d, "width")
+        rank_one_lifts(d, "width", ADAMUON)

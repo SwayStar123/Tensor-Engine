@@ -125,9 +125,9 @@ def test_conformance_refuses_to_compare_an_exponent_unsound_along_its_axis(key):
     data = {ratio: {key: [float(ratio)]} for ratio in (1, 2, 4)}    # one seed each
     with pytest.raises(ValueError, match=f"{key[0]} {key[1]}: the derivation's exponent rests on rule requirements "
                                          "violated along depth"):
-        compare(g, d, "depth", (1, 2, 4), data, step=1, first_step=False)
+        compare(g, d, "depth", (1, 2, 4), data, step=1, first_step=None)
     # the violation holds along depth only
-    (check,) = compare(g, d, "width", (1, 2, 4), data, step=1, first_step=False)
+    (check,) = compare(g, d, "width", (1, 2, 4), data, step=1, first_step=None)
     assert (check.quantity, check.name) == key
 
 
@@ -138,7 +138,7 @@ def test_conformance_refuses_a_parameter_row_resting_on_a_violation():
     with pytest.raises(ValueError, match="param W1: the derivation's exponent rests on rule requirements violated "
                                          "along depth"):
         _checks(g, d, parameterize(derive_for(g, ADAM), ADAM), "depth", (1, 2, 4), data, d.assumptions.gradient_scale,
-                Executed(tuple(np.log([1.0, 2.0, 4.0])), False), step=1)
+                Executed(tuple(np.log([1.0, 2.0, 4.0])), None), step=1)
 
 
 def test_attribution_returns_to_the_enclosing_rule():
@@ -160,4 +160,4 @@ def test_compare_refuses_a_parameter_row_without_the_rules():
     d = evaluate(g, scales)
     data = {ratio: {("param", "W1"): [float(ratio)]} for ratio in (1, 2, 4)}
     with pytest.raises(ValueError, match="need the rules' multipliers"):
-        compare(g, d, "width", (1, 2, 4), data, step=1, first_step=False)
+        compare(g, d, "width", (1, 2, 4), data, step=1, first_step=None)

@@ -170,7 +170,8 @@ in `tests/test_generality_audit_<area>.py`.
   lift where the resolved eps outgrows the quantity it damps at rank one while the step reads that quantity's size
   (`Expression.powers_of`). Each `Bound` names its parameters and lifts and states the rank reading's premise.
   The one-use premise is per parameter: its executed uses per step (`ParamGeometry.base_uses`, batch x sequence x
-  broadcast copies, not growing along the axis) must be one; an unknown count refuses a nonzero lift.
+  broadcast copies, not growing along the axis) must be one; an unknown count refuses a nonzero lift. The lift reads
+  the executed optimizer, which `validate.Executed.first_step` carries (a module's derivation has none of its own).
 - **open**: no executed first-step check of unconstrained or raw-sphere Shampoo2, or of unit-RMS / Adam at their
   declared P_eff (`docs/todo.md`).
 - **evidence**: `tests/test_bounds_rank.py` (control derivations incl. spheres and linear Muon; executed action ratio;

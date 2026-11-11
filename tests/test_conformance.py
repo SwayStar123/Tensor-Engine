@@ -191,7 +191,7 @@ def _lifts(graph, opt) -> bool:
     measured_graph = validate.at_measurement(graph, MLP_KWARGS["base"], {}, batch=MLP_KWARGS["batch"],
                                              seq=MLP_KWARGS["seq"])
     d = derive_for(measured_graph, opt, init_independent_of=("depth",))
-    return bool(rank_one_lifts(d, "width"))
+    return bool(rank_one_lifts(d, "width", opt))
 
 
 def _seen_above(checks, allowance) -> set[tuple[str, str]]:
@@ -1429,7 +1429,7 @@ def test_a_multi_stream_mixing_s_own_gradient_over_copies_is_an_upper_bound():
     from tensor_engine.primitives.hyper_residual import conformance_graph
     d = derive_for(conformance_graph(), ADAM, init_independent_of=())
     for axis in ("width", "depth"):
-        found = bounds(d, d, axis, False)
+        found = bounds(d, d, axis, None)
         assert found[("grad", "B")].side == UPPER
         assert ("grad", "C") not in found and ("grad", "A") not in found
 

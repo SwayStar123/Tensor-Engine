@@ -35,12 +35,13 @@ class Bound:
     floor: Mono | None = None       # an UPPER bound's attained part, its rest shown smaller: a lower bound (or None)
 
 
-def bounds(d, grads, axis: str, first_step: bool) -> dict[tuple[str, str], Bound]:
+def bounds(d, grads, axis: str, first_step) -> dict[tuple[str, str], Bound]:
     """(quantity, name) -> its `Bound` along ``axis``: the exponents that are one-sided there, changes of ``d`` and
-    gradients of ``grads`` (``d`` at the gradient scale compared). ``first_step``: the update compared is the first."""
+    gradients of ``grads`` (``d`` at the gradient scale compared). ``first_step``: the executed optimizer where the
+    update compared is the first (None: a later one)."""
     found: dict[tuple[str, str], Bound] = {}
     for more in (_gradients(grads), _depth_sums(d, axis), _unattained(d, axis),
-                 _rank_one_lift(d, axis) if first_step else {}):
+                 _rank_one_lift(d, axis, first_step) if first_step is not None else {}):
         for key, bound in more.items():
             found[key] = _merged(key, found[key], bound) if key in found else bound
     return found
@@ -109,18 +110,15 @@ def forward_reach(graph, marks) -> dict[str, tuple]:
     return reached
 
 
-def rank_one_lifts(d, axis: str) -> dict[str, Fraction]:
+def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
     """Per parameter with one use at the derivation's counts (`_one_use`), the signed difference of total first-step
-    update gain at rank one and the resolved rank. A step's entry per unit lr is read
-    through the optimizer's own lr (stored update - lr: `Chain.lr`'s transform entry, or a manifold's, e.g. a normalised
-    sphere's radius, whatever the rank). Only the rank varies: a one-use step's P_eff is the declared one under both
+    update gain under the executed ``optimizer`` at rank one and at its resolved rank. A step's entry per unit lr is
+    read through the optimizer's own lr (stored update - lr: `Chain.lr`'s transform entry, or a manifold's, e.g. a
+    normalised sphere's radius, whatever the rank). Only the rank varies: a one-use step's P_eff is the declared one under both
     readings (a run below it is a misdeclaration to catch, not a lift), so it cancels unless the readings differ in a
     P_eff-diluted (sign) structure, refused; so is a damping-regime change (`_refuse_damping_change`). The rank-one
     reading moves the settings a transform's rules tie to its rank
     (`Transform.at_rank`: linear-branch Orthogonal is polar at a fixed rank), which a user's own setting would not."""
-    if d.row_steps is None:
-        raise ValueError("rank-one first-step bounds need the derivation's executed optimizer")
-    optimizer = d.row_steps[0]
     one_optimizer = optimizer.with_settings(moving=True, rank="one")
     lifted = {}
     for name, r in d.params.items():
@@ -175,8 +173,8 @@ def _refuse_damping_change(name, r, optimizer, one_optimizer, axis: str) -> None
                          "damping regime is not derived")
 
 
-def _rank_one_lift(d, axis: str) -> dict[tuple[str, str], Bound]:
-    lifted = rank_one_lifts(d, axis)
+def _rank_one_lift(d, axis: str, optimizer) -> dict[tuple[str, str], Bound]:
+    lifted = rank_one_lifts(d, axis, optimizer)
 
     def lift(op):
         return ((op.param.name, lifted[op.param.name]),) if op.param is not None and op.param.name in lifted else ()
@@ -185,7 +183,7 @@ def _rank_one_lift(d, axis: str) -> dict[tuple[str, str], Bound]:
         sides = {LOWER if value > 0 else UPPER for _, value in marks}
         if len(sides) != 1:
             raise ValueError(f"{name}: rank-one steps shift its upstream gains in opposite directions along {axis}")
-        readings = (d.row_steps[0].rank_reading(d.params[p].param, d.params[p].geometry) for p, _ in marks)
+        readings = (optimizer.rank_reading(d.params[p].param, d.params[p].geometry) for p, _ in marks)
         premises = next((reading.premises for reading in readings if reading is not None and reading.premises), ())
         found["delta", name] = Bound(
             sides.pop(), "a rank-one first step changes the resolved update gain of "

@@ -16,7 +16,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
-from tensor_engine import Mono, crossover
+from tensor_engine import ADAM, Mono, crossover
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.frontend import _symbolic_trace
 from tensor_engine.validate import (STACK_RATIOS, Check, HeldSelection, UnsupportedMeasurementError, _change,
@@ -594,7 +594,7 @@ def criteria(arm, derivation, widths, rms, steps, scales=None):
     data = {ratio: {key: rms[width][key] for key in comparable} for ratio, width in zip(ratios, widths)}
     checks = {(check.quantity, check.name): check
               for check in compare(derivation.graph, derivation, "width", ratios, data, step=steps,
-                                   first_one_use_step=False)        # every step has batch x positions > 1 uses
+                                   first_step=ADAM if steps == 1 else None)     # AdamW, as `measure` runs
               } if comparable else {}
     rows = []
     for key in keys:
