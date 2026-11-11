@@ -50,10 +50,11 @@ in `tests/test_generality_audit_<area>.py`.
   sums 1 read square but vocab eps: with eps ~ g^2 its scale is n g^2, not g^2. Each statistic also carries its
   `support` (the share of entries a step's read columns feed; a lookup's C and per-entry v: read / vocab, the gradient
   row likewise) and its base `counts`: rows are the law on the support. Compounding reads flush and eps from the
-  damping's place: only a fused one-square update has a flush law (`flushed_fraction`). Blocks are undetermined:
+  damping's place: only a fused undamped one-square update has a flush law (`flushed_fraction`). Blocks are undetermined:
   their squares and reduction round before the EMA gain (`intermediate-rounding`); eps on sqrt(v)
   compares eps with the flush gradient, eps inside v its root, and the executor adds it to v as its own rounded term,
-  so an entry flushes only where eps flushes too (`onsets` intersects both conditions). The schedule's refusal reads
+  so an entry flushes only where eps flushes too (`onsets` intersects both conditions); the fraction helper refuses
+  eps inside v (`damped-statistic`). The schedule's refusal reads
   `uncorrected_damped_moment` part by part.
 - **refused (r5):** range keeps one stated entry law only for one undamped square per entry: a block's statistic
   (a rounded mean of squares) or eps inside v (a floor) has its exponent but no event rates
@@ -61,15 +62,17 @@ in `tests/test_generality_audit_<area>.py`.
   gradient entries fall like B^-1 and its active column statistics like B^-2. Occupancy and conditional laws in
   general are not derived, so its gradient and statistic rows leave batch open.
   Compounding reading its gradient is undetermined (`sde.sparse_batch_law`).
-- **open**: input scale and clock of moments of other than the raw gradient's squares (post-moment Q(G)^2, Shampoo /
-  SOAP Grams: undetermined rows and conditions).
+- **open**: input scale, entry law and clock of moments of other than the raw gradient's squares (post-moment Q(G)^2,
+  Shampoo / SOAP Grams: undetermined rows and conditions, no format placement).
 - **evidence**: `test_range_lists_the_executed_second_moment`, `test_declared_second_moment_is_the_executed_state`
   (`tests/test_generality_audit_calculus.py`); `test_factored_statistics_are_stored_as_the_sums_the_executor_keeps`,
   `test_a_damped_factored_moment_on_a_sparse_lookup_sums_eps_over_its_stored_fan`,
   `test_an_undamped_statistic_on_a_sparse_lookup_holds_its_law_on_its_read_columns` (`tests/test_precision_range.py`);
   `test_a_lookups_batch_law_on_its_read_columns_is_not_derived`,
+  `test_an_undeclared_moment_law_has_no_format_placement`,
   `test_a_block_or_floored_statistic_has_no_square_law_window` (`tests/test_precision_range.py`);
-  `test_eps_inside_v_flushes_only_with_it`, `test_a_fixed_block_flush_law_refuses_intermediate_rounding`,
+  `test_a_damped_statistic_has_no_undamped_flush_fraction`, `test_eps_inside_v_flushes_only_with_it`,
+  `test_a_fixed_block_flush_law_refuses_intermediate_rounding`,
   `test_a_fixed_block_mean_rounds_to_the_zero_gain_tie`
   (`tests/test_compounding_bias.py`).
 - **files**: `calculus.py`, `relative.py`, `precision/range.py`, `compounding.py`.

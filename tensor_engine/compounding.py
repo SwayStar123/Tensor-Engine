@@ -186,8 +186,10 @@ def _block(statistic: MomentStatistic | None) -> tuple[int, int]:
 
 def flushed_fraction(gradient_rms: float, gain, tiny: Fraction, statistic: MomentStatistic | None = None) -> float:
     """The fraction of entries whose first v stays zero (GAUSSIAN_GRADIENT_ENTRIES), for a fused one-square update.
-    Block statistics are refused: their intermediate rounding does not follow the single-round chi-square law."""
+    Blocks and eps inside v are refused: the single-round undamped chi-square law does not model their execution."""
     read, over = _block(statistic)
+    if statistic is not None and statistic.damped:
+        raise ValueError("damped-statistic: eps inside v is a separately rounded term; its flush fraction is not derived")
     return float(stats.chi2.cdf(over * (flush_gradient(gain, tiny) / gradient_rms) ** 2, read))
 
 

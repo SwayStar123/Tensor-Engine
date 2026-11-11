@@ -214,8 +214,8 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
             out.append(_stored(name, Kind.GRADIENT, regime, stored_grad, batch, axes, moments,
                                support=r.geometry.read_fan_in - r.geometry.fan_in))
             if isinstance(statistics, str):
-                v = Undetermined(f"{name}: {statistics}; its scale is not derived")
-                out.append(_stored(name, Kind.SECOND_MOMENT, regime, v, batch, axes, moments, power=2))
+                v = Undetermined(f"{name}: {statistics}; its scale and entry law are not derived")
+                out.append(_stored(name, Kind.SECOND_MOMENT, regime, v, batch, axes, moments, power=2, law=v))
                 continue
             for s in statistics:
                 label = s.label if len(statistics) > 1 else None

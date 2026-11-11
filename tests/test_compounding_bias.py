@@ -359,6 +359,27 @@ def _first_v(transform, gradient, eps: float, one_minus_beta2: float):
     return state["v"]
 
 
+def test_a_damped_statistic_has_no_undamped_flush_fraction():
+    """A separately rounded eps term keeps fp16 v nonzero even when the undamped square law predicts all flush."""
+    transform = Elementwise(power=2)
+    optimizer = Chain(transform)
+    d = derive_for(mlp(biases=False), optimizer)
+    geometry = d.params["W_h1"].geometry
+    (statistic,) = transform.second_moment_statistics(geometry)
+    assert statistic.damped and statistic.counts == (1, 1)
+    store, gain, rms, eps = FORMAT_OF[torch.float16], 0.5, 2.0 ** -20, 2.0 ** -20
+    gradient = torch.full((8, 8), rms, dtype=torch.float16)
+    assert torch.equal(_first_v(transform, gradient, eps, gain), torch.full_like(gradient, 2.0 ** -21))
+    undamped = Elementwise()
+    assert torch.equal(_first_v(undamped, gradient, eps, gain), torch.zeros_like(gradient))
+    (plain_statistic,) = undamped.second_moment_statistics(geometry)
+    assert not plain_statistic.damped
+    assert flushed_fraction(rms, gain, store.min_subnormal, plain_statistic) == 1.0
+    assert flushed_fraction(rms, gain, store.min_subnormal) == 1.0
+    with pytest.raises(ValueError, match="damped-statistic"):
+        flushed_fraction(rms, gain, store.min_subnormal, statistic)
+
+
 def test_eps_inside_v_flushes_only_with_it():
     """Adam with eps on g^2 (power 2) executes v <- b2 v + (1 - b2) g^2, then + (1 - b2) eps, each rounded: an entry
     stays zero only where both terms flush. At the derived onsets along width (gradient and eps at their derived

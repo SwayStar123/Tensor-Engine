@@ -132,6 +132,27 @@ def test_a_moment_of_other_than_the_gradient_has_no_gradient_square_row():
         assert INSTANTANEOUS_SQUARE not in stated
 
 
+@pytest.mark.parametrize("optimizer", [Sphere(Chain(PostSecondMoment(Orthogonal(orthogonaliser="exact_polar"),
+                                                                  block="rows"))),
+                                       Sphere(Chain(PostSecondMoment(Orthogonal()))), SHAMPOO2],
+                         ids=["polar-row-moment", "post-moment", "gram"])
+def test_an_undeclared_moment_law_has_no_format_placement(optimizer):
+    """An unknown law of Q(G)^2 or a Gram statistic supplies neither a window nor a calibrated placement."""
+    d = derive_for(mlp(biases=False), optimizer)
+    rows = [t for t in stored_tensors(d, optimizer)[0] if t.kind is Kind.SECOND_MOMENT]
+    assert rows
+    for row in rows:
+        r = d.params[row.param]
+        reason = optimizer.transform_for(r.param, r.geometry).second_moment_statistics(r.geometry)
+        assert isinstance(reason, str)
+        assert isinstance(row.rms, Undetermined) and reason in row.rms.reason
+        assert isinstance(row.law, Undetermined) and reason in row.law.reason
+        for fmt in (BF16, FP16):
+            assert fixed_scale((row,), fmt, 0.5, 1e-3, 0.05) == {}
+            found = crossings((row,), fmt, {row.key: 1.0}, {"width": 64}, 1e-3, 0.05)
+            assert found and all(c.size is None and c.why == row.law.reason for c in found)
+
+
 def _executed_statistics(transform, rows: int, cols: int) -> dict[str, float]:
     """Exact first stored sums on unit entries; beta2=1/2 makes the EMA arithmetic dyadic."""
     g = torch.ones(rows, cols, dtype=torch.float64)
