@@ -819,8 +819,10 @@ def test_known_cancellation_cases_are_upper_only():
     # exact GELU (Lean computes erf; Proofs/Gelu): attained at every input scale, forward and backward
     assert attains("act", "forward", "act_bounded_forward", 0, "gelu: x0") == ("lower", "act_gelu_lower")
     assert attains("act", "backward", "act_backward", 0, "gelu: in0: g") == ("lower", "act_gelu_backward_lower")
-    # norm backward: attained at init only; the at-init claim states it (training: radial cancellation)
-    assert attains("norm", "backward", "rms_norm_backward", 0, "in0: g-x0") == ("lower", "rms_norm_backward_lower_init")
+    # norm backward: the at-init claim needs an uncorrelated cotangent, which no graph check establishes (a radial one
+    # cancels): attained only under the stated share
+    assert attains("norm", "backward", "rms_norm_backward", 0, "in0: g-x0") == (
+        "conditional", "rms_norm_backward_lower_init given bounded radial share")
 
 
 # ----- numeric spot checks of the lower bounds --------------------------------------------------------------------
