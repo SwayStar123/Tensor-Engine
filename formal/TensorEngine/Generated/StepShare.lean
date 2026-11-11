@@ -2,7 +2,6 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/StepShare.lean. -/
 import Mathlib.LinearAlgebra.Matrix.Trace
 import Mathlib.Analysis.SpecialFunctions.Sqrt
-import Mathlib.Order.Filter.AtTopBot.Basic
 import Mathlib.Topology.Instances.Real.Lemmas
 
 namespace TensorEngine
