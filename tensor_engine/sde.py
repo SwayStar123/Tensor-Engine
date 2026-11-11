@@ -263,8 +263,8 @@ _PROVED_STATEMENT = {
                            "step's E u^2 is within [1/8, 4 + 15 M0] of E m^2 / (s + eps)^2, M0 = 2 (1 - b1^2) / (b2 - "
                            "b1^2) <= 2 / (1 - kappa), kappa = (1 - b2) / (1 - b1) of the base betas, once 2 max(1/n, "
                            "1 - b2) <= 3/128 (Lean). The exponent concerns the scaling's tail, which the moving slow "
-                           "clock reaches (1 - b2 <= 3/256, n >= 86); nothing is claimed for scales before it. Read at "
-                           "the late-run step, mean and noise compared by two-moment dominance.",
+                           "clock reaches (1 - b2 <= 3/256, n >= 86), and both mean-versus-noise readings hold there "
+                           "(`_tail_regime`); nothing is claimed for scales before it. Read at the late-run step.",
     SDE_FROZEN_LIFETIME.name: _PREMISE + " (Gaussian gives the claim's L2 innovation): at constant lr, one step's "
                               "innovation of RMS sigma moves the heavy-ball recursion's end by exactly lr sigma L_j, "
                               "L_j within [1 - 1/e, 1] of min(K - j, 1/(1 - beta)) (Lean); decoupled decay multiplies "
@@ -666,15 +666,26 @@ def _step_diffusion_stated(data: TransformRuleData, scale: TrainingScale, joint:
 
 
 def _filter_rms(scale: TrainingScale, first_clock: Mono, step_noise: Mono,
-                gain: Mono) -> tuple[Mono | None, str | None]:
+                gain: Mono) -> tuple[Mono | None, str | None, bool]:
     """RMS scale of the executed first moment, or why it is unresolved: the larger of the mean and the per-step noise
-    ``step_noise`` averaged over the EMA's effective count (`_averaging`), times the filter's gain (`_filter_gain`)."""
+    ``step_noise`` averaged over the EMA's effective count (`_averaging`), times the filter's gain (`_filter_gain`);
+    and whether that comparison holds on the slow clock's tail (`_tail_regime`)."""
     averaging, error = _averaging(first_clock)
     if error:
-        return None, error
-    first, error = scale._dominant("filtered first moment", SDE_FILTERED_NOISE.exponent(noise=step_noise,
-                                                                                       averaging=averaging)[0])
-    return (None, error) if error else (first + gain, None)
+        return None, error, False
+    noise = SDE_FILTERED_NOISE.exponent(noise=step_noise, averaging=averaging)[0]
+    first, error = scale._dominant("filtered first moment", noise)
+    return (None, error, False) if error else (first + gain, None, _tail_regime(scale, noise, first))
+
+
+def _tail_regime(scale: TrainingScale, noise: Mono, read: Mono) -> bool:
+    """Whether the side ``read`` of the mean-versus-``noise`` comparison still dominates on the tail B/D -> 0: the
+    ratio depends on batch and tokens only through B/D, and the side read does not lose ground as B/D falls."""
+    ratio = scale.mean_gradient - noise         # exponent of A / noise
+    power = ratio.get("batch")
+    if ratio.get("tokens") != -power:
+        return False
+    return power <= 0 if read == scale.mean_gradient and ratio != Mono() else power >= 0
 
 
 def _frozen_linear_readout(data: TransformRuleData, scale: TrainingScale, parameter_scale: Mono | None) -> bool:
@@ -1241,12 +1252,13 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     if isinstance(lr, Undetermined):
         update = step_diffusion = lr
     else:
-        first, error = _filter_rms(scale, beta1, step_noise, gain) if grade.first else (Mono(), None)
+        first, error, first_tail = _filter_rms(scale, beta1, step_noise, gain) if grade.first else (Mono(), None, True)
         if error:
             update = Undetermined(f"step RMS: {error}")
         else:
             if grade.first:
-                if ratio_rms_proved:
+                # the ratio claim holds only on the scaling's tail: the dominances read must hold there too
+                if ratio_rms_proved and first_tail and _tail_regime(scale, step_noise, b):
                     claim = FROZEN_RATIO_RMS
                 elif _frozen_linear_readout(data, scale, parameter_scale):
                     claim = SDE_FROZEN_FILTER_RMS

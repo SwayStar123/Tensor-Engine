@@ -80,6 +80,35 @@ def test_a_base_before_the_tail_is_discharged_only_for_the_tail():
     assert "nothing is claimed for scales before it" in item.statement
 
 
+def _tail_rms_squares(z, replicas=2000):
+    """u^2 of the executed step at step 200 z, betas (0.9, 0.95) transferred by the duration factor z at fixed batch
+    (gaps / z), frozen iid gradients 2 / sqrt(z) + N(0, 1): the scale below, past the theorem's tail start z = 64/15."""
+    betas = tuple(1 - (1 - b) / z for b in (0.9, 0.95))
+    generator, transform, state = torch.Generator().manual_seed(0), Elementwise(), {}
+    for t in range(1, 200 * z + 1):
+        gradient = 2 / math.sqrt(z) + torch.randn(replicas, 1, generator=generator, dtype=torch.float64)
+        step = transform.execute(gradient, state, t, betas, 1e-8)
+    return step.flatten().numpy() ** 2
+
+
+def test_a_regime_that_ends_before_the_tail_keeps_the_statement():
+    """Negative control: mean-dominated over the declared range (A / sigma = 2 at tokens in [1, 2]), the engine reads
+    update - lr = 1, but A / sigma = 2 / sqrt(z) falls below 1 at z = 4, before the theorem's tail; there the executed
+    step RMS falls (leading quantity sqrt(E m^2) / (s + eps), E m^2 ~ 1/z, s^2 = 1 + 4/z: slope -0.40). The
+    discharge needs the dominance read to hold on the tail, so the assumption stays stated."""
+    scale = TrainingScale(mean_gradient=Mono.of(tokens="-1/2"), mean_noise_ratio=2,
+                          axis_ranges=(("batch", 1, 1), ("tokens", 1, 2)))
+    used = schedule(Elementwise(), scale, betas=(0.9, 0.95), eps=1e-8)
+    assert used.update - used.lr == Mono()
+    assert [a.proved for a in used.assumes if a.name == FILTERED_RMS.name] == [()]
+    low, high = (_tail_rms_squares(z) for z in (8, 32))
+    span = math.log(32 / 8)
+    slope = (math.log(high.mean()) - math.log(low.mean())) / (2 * span)
+    # standard error of log RMS per point is SE(mean u^2) / (2 mean u^2); the slope's SE combines both points
+    se = math.hypot(*(x.std() / math.sqrt(len(x)) / (2 * x.mean()) for x in (low, high))) / span
+    assert slope + 4 * se < 0
+
+
 def test_the_guard_keeps_the_statement_outside_its_hypotheses():
     assert _discharged(Elementwise(), betas=BASE) == [()]                                   # eps not given
     assert _discharged(Elementwise(), betas=BASE, eps=0.0) == [()]

@@ -98,7 +98,7 @@ def test_the_engines_exponents_are_the_theorems_orders():
         clock = Mono.of(batch=p, tokens=-p)
         data = transform_rule_data(Identity(), memory_clocks=MemoryClocks(clock, Mono()))
         gain, error = _filter_gain(data, (clock, Mono()), None)
-        rms, error = _filter_rms(WEAK, clock, Mono(), gain)
+        rms, error, _ = _filter_rms(WEAK, clock, Mono(), gain)
         assert error is None
         slopes = []
         for steps in (low, high):

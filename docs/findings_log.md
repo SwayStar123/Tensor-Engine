@@ -26,7 +26,9 @@ Task 119, P47 §7. Heavy ball with independent mean-0 L2 innovations at a frozen
 sigma^2 V exactly (P in [1/2, 1], V in [1/4, 1] of min(k, 1/(1-beta))); one step's noise moves the end of the run by
 exactly lr L_j, L_j = (1 - beta^(K-j))/(1 - beta), at constant lr. Adam (iid Gaussian, eps > 0, b1^2 < b2, both moments
 bias-corrected): E u^2 is within [1/8, 4 + 15 M0] of E m^2/(s + e)^2 once 2 max(1/n, 1 - beta2) <= 3/128,
-M0 = 2(1 - b1^2)/(b2 - b1^2) (bounded along one slow clock). With curvature
+M0 = 2(1 - b1^2)/(b2 - b1^2) (bounded along one slow clock). That holds only on the tail B/D -> 0, so the
+dominances read must hold there too: A/sigma = 2 at tokens in [1, 2] reads the step as mean-dominated (exponent 0),
+but A/sigma = 2/sqrt(z) ends before the tail, where the executed step RMS falls with slope -0.39 (z = 8 -> 32). With curvature
 (a moving parameter) the lifetime is damped by a factor that grows with the horizon at fixed lr x curvature: the
 frozen premise, stated once in the innovation model, carries that.
 
