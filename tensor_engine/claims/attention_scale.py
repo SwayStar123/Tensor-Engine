@@ -2,8 +2,8 @@
 moment, the exact output's pointwise distance from it, and the exact output's moment under bounded scores.
 
 Lean: statement generated into `formal/TensorEngine/Generated/AttentionScale.lean`; proof in
-`formal/TensorEngine/Proofs/AttentionScale.lean` from `Proofs/AttentionScale/{Moment,Remainder,Exact}.lean` (witnesses in
-`Witness.lean`, `Exact.lean`)."""
+`formal/TensorEngine/Proofs/AttentionScale.lean` from `Proofs/AttentionScale/{Moment,Remainder,Exact}.lean`
+(witnesses in `Witness.lean`, `Exact.lean`)."""
 from __future__ import annotations
 
 from ..assumptions import SCORE_REMAINDER
