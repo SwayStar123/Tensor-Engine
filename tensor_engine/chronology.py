@@ -8,18 +8,18 @@ output feeds its stream), and (d) on every scaling axis, of which there is one a
 and each use's vector count (max(uses x sequence, P_eff), x a depth-tied source's layers) grows slower than cols.
 The theorem bounds each transposed vector W^T g, not sums of them; its reading is discharged only at a use read per
 vector: no fold of overlapping windows, and no sum with another vector on the way up (`_summed`), where the bridge
-from the executed pass to a GenX program is stated in its place (`assumptions.TRANSPOSE_PROGRAM_BRIDGE`). Init only
+from the executed pass to a GenX program is stated in its place (`assumptions.TRANSPOSE_PROGRAM_BRIDGE`). Sums at a
+shared parameter's stored gradient also refuse discharge, even for independently certified terms. Init only
 (`assumptions.TRAINED_RANDOM_BACKWARD_INDEPENDENCE`).
 """
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 
 from .claims import TRANSPOSE_EVENT_PROGRAM
 from .exponents import ONE, Mono, Scale
-from .graph import Graph, Op
+from .graph import Graph, Op, parameter_axes
 
 
 @dataclass(frozen=True)
@@ -35,7 +35,7 @@ class MatrixUse:
 class Chronology:
     flipped: Mapping[str, bool]     # certified source -> whether its forward-type uses apply it transposed
     uses: Mapping[str, int]         # certified source -> its most uses of one kind (forward- or transposed-type)
-    summed: frozenset[str]          # tensors whose gradient a sum over copies (or growing positions) reads later
+    summed: frozenset[str]          # tensors whose gradient a later sum reads (including stored parameter gradients)
 
     def band(self, rho: float, vectors: int, delta: float, d: int) -> tuple[float, float] | None:
         """The theorem's band of R / (rho Q) over these certified sources, ``vectors`` per use, at fan ratio ``rho``,
@@ -109,6 +109,7 @@ def _summed(graph: Graph, gradients: Mapping[str, frozenset[int]], repeated, liv
     for op in graph.ops:
         if op.param is not None and op.param.trainable and op.output.name in live:
             accumulated.setdefault(op.param.name, []).append(op.output.name)
+    # Independent term certificates do not certify their sum (task 129).
     out |= {name for param, outputs in accumulated.items() if len(outputs) > 1 or param in graph.depth_tied
             for name in outputs}
     out |= {op.output.name for op in graph.ops
@@ -132,8 +133,11 @@ def _contracts(op: Op) -> bool:
     from .primitives import of
     if op.param is None or of(op).matrix_use(op) is not None:
         return False
-    own = Counter(dim.name for dim in (*op.param.out_dims, *op.param.in_dims, *op.param.group_dims))
-    return bool(Counter(dim.name for dim in op.output.dims) - own)
+    try:
+        axes = parameter_axes(op.output.dims, op.param.shape, op.output.name)
+    except ValueError:
+        return True                       # a non-broadcast parameter layout has no per-coordinate certificate
+    return len(axes) < len(op.output.dims)
 
 
 def _passes(source: _Source, flip: bool, caps: list[Scale], edges: Mapping, axes) -> bool:

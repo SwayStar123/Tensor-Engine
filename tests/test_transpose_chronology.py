@@ -16,7 +16,7 @@ from typing import NamedTuple
 import numpy as np
 import pytest
 import torch
-from scipy.stats import norm
+from scipy.stats import norm, t
 
 from tensor_engine import Assumptions, Graph, Mono, chronology, derive_for, provenance, torch_ops
 from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
@@ -35,6 +35,7 @@ from tests.test_backward_chronology import (ALPHA, CALIBRATION, CALIBRATION_SEED
 INIT = Assumptions(gradient_scale="init")
 SEEDS = 8
 OPPOSITE_SEEDS, GATHER_SEEDS = 24, 32      # power of the paired falls at level ALPHA, by their models: 0.98, 0.997
+SHARED_SEEDS = 64           # fixed-vocabulary shared-gradient cancellation
 DELTA = 0.05                # the theorem's failure probability at the executed positive check
 HALF = Mono.of(width=Fraction(1, 2))
 TRAINED_MLP = {"W_in", "b_in", "W_h1", "b_h1"}      # upstream of W_h1^T g and of the fixed-fan-out W_out^T g
@@ -461,6 +462,17 @@ def _conforms(stat: float, se: float, model: Calibrated) -> bool:
     return abs(stat - model.truth) <= model.critical * se + Z * model.truth_se
 
 
+def test_calibration_covers_small_seed_tails_that_a_gaussian_cutoff_rejects():
+    """Normal seed means with a constant denominator have an exact Student-t(SEEDS - 1) studentization. The Gaussian
+    cutoff undercovers at level ALPHA; the calibrated cutoff and the operating check must cover the exact quantile."""
+    draws = torch.from_numpy(np.random.default_rng(CALIBRATION_SEED).standard_normal((CALIBRATION, SEEDS)))
+    model = _calibrated(_ratio_of_means, draws, torch.ones_like(draws))
+    exact = t.ppf(1 - ALPHA / 2, SEEDS - 1)
+    assert 2 * t.sf(Z, SEEDS - 1) > ALPHA
+    assert model.critical >= exact, (model, exact)
+    assert _conforms(model.truth + exact, 1.0, model), (model, exact)
+
+
 def _cancelling_fan_out(r: np.ndarray, w: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Logits r w and -r w (rows), label 0: softmax(r w) - softmax(-r w) and the two cross-entropy gradients' |.|^2."""
     e = np.exp(r[:, None] * w)          # O(1) logits: no overflow
@@ -768,7 +780,7 @@ def _shared_opposite(readout: str) -> Graph:
     W (-x2) read out to ``readout`` ("n" or a fixed "vocab"): no tensor fan-in, but E's gradient accumulates
     W^T g_a - W^T g_b."""
     g = Graph()
-    vocab, n = g.dim("vocab"), g.dim("n", width=1)
+    vocab, n = g.dim("vocab", base_size=8), g.dim("n", width=1)
     out = n if readout == "n" else vocab
     tok = g.input("tok", vocab)
     x1, x2 = g.linear(tok, n, "E"), g.linear(tok, n, "E2", shared="E")
@@ -777,30 +789,84 @@ def _shared_opposite(readout: str) -> Graph:
     return g
 
 
-def _shared_terms(n: int, seed: int) -> tuple[float, float]:
-    """`_shared_opposite` executed (torch_ops, one token, E's column x): |grad E|^2 and the two uses' CLT size, the
-    draws of `_opposite_terms`."""
+def _accumulation(kind: str, shared: bool) -> Graph:
+    """Independent certified readouts feeding P's stored gradient; no tensor-gradient fan-in on those paths."""
+    g = Graph()
+    vocab, n = g.dim("vocab"), g.dim("n", width=1)
+    if kind == "depth_tied":
+        stream = g.stream(g.input("data", n, encoding="dense"), "stream", depth=HALF)
+        x = g.linear(g.input("tok", vocab), n, "P")
+        g.loss(g.residual(stream, g.linear(x, n, "R1"), "res"))
+        if shared:
+            g.tie_depth("P")
+        return g
+    if kind == "gain":
+        tok = g.input("tok", vocab)
+        x1, x2 = (g.linear(tok, n, name) for name in ("E1", "E2"))
+        y1 = g.gain(x1, "P", (n,))
+        y2 = g.gain(x2, "P2", (n,), param_name="P" if shared else None)
+    else:
+        x1, x2 = (g.input(name, n, encoding="dense") for name in ("data1", "data2"))
+        y1 = g.linear(x1, n, "P")
+        y2 = g.linear(x2, n, "P2", shared="P" if shared else None,
+                      parameter_transpose=kind == "transposed")
+    g.loss(g.linear(y1, n, "R1"))
+    g.loss(g.linear(y2, n, "R2"))
+    return g
+
+
+@pytest.mark.parametrize("kind", ["linear", "transposed", "gain", "depth_tied"])
+def test_a_shared_parameter_gradient_is_never_certified_as_a_sum(kind):
+    """Every accumulated term has an ordered source, including independent sources. A sum certificate is additionally
+    required: sharing, transposed reuse and depth tying keep RBI on P, with no bridge. The untied twin discharges it."""
+    for shared in (False, True):
+        g = _accumulation(kind, shared)
+        chron = _chronology(g)
+        readers = [op for op in g.ops if op.output.name in {"R1", "R2"}]
+        assert all(op.param.name in chron.flipped for op in readers)
+        assert all(chronology.ordered(chron, op) is (not shared) for op in readers)
+        outputs = {op.output.name for op in g.ops if op.param is not None and op.param.name == "P"}
+        assert (outputs <= chron.summed) is shared
+        assert ("P" in _carriers(g)) is shared
+        assert ("P" in _carriers(g, stated=TRANSPOSE_PROGRAM_BRIDGE)) is (not shared)
+
+
+def _shared_terms(n: int, seed: int, readout: str) -> tuple[float, float]:
+    """`_shared_opposite` executed at one token: |grad E|^2 and the two contributions' CLT size. Fixed vocabulary:
+    W is 8 x n with std 1/n (E entries order one); square readout: W is n x n with std 1/sqrt(n)."""
     gen = torch.Generator().manual_seed(seed)
-    W = torch.randn(n, n, generator=gen, dtype=torch.float64)
-    E = torch.randn(1, n, generator=gen, dtype=torch.float64).T.contiguous().requires_grad_()
-    tok = torch.ones(1, 1, dtype=torch.float64)
-    a = torch_ops.linear(torch_ops.embedding(tok, E), W, 1, 1, 1 / math.sqrt(n))
-    b = torch_ops.linear(-torch_ops.embedding(tok, E), W, 1, 1, 1 / math.sqrt(n))
+    rows, std = (n, 1 / math.sqrt(n)) if readout == "n" else (8, 1 / n)
+    W = torch.randn(rows, n, generator=gen, dtype=torch.float64, requires_grad=True)
+    E = torch.randn(8, n, generator=gen, dtype=torch.float64).T.contiguous().requires_grad_()
+    tok = torch.nn.functional.one_hot(torch.tensor([0]), 8).to(torch.float64)
+    a = torch_ops.linear(torch_ops.embedding(tok, E), W, 1, 1, std)
+    b = torch_ops.linear(-torch_ops.embedding(tok, E), W, 1, 1, std)
     a.retain_grad()
     b.retain_grad()
-    label = torch.tensor([seed % n])
+    label = torch.tensor([seed % rows])
     (torch.nn.functional.cross_entropy(a, label) + torch.nn.functional.cross_entropy(b, label)).backward()
-    return float(E.grad.pow(2).sum()), float(a.grad.pow(2).sum() + b.grad.pow(2).sum())
+    return float(E.grad.pow(2).sum()), n * std ** 2 * float(a.grad.pow(2).sum() + b.grad.pow(2).sum())
+
+
+def _shared_readout_model(n: int):
+    """Fixed-vocab `_shared_terms`: a = |x| w/n, w ~ N(0, I_8), |x|^2 ~ chi^2_n. Conditional on x and w,
+    n^2 |grad E|^2 = (w . delta)^2 + |delta|^2 chi^2_{n-1}, delta = softmax(a) - softmax(-a). CLT size = clt/n.
+    Thus numerator is Theta(n^-2), denominator Theta(n^-1); their ratio vanishes as 1/n."""
+    def draw(rng, size):
+        w = rng.standard_normal((size, 8))
+        delta, clt = _cancelling_fan_out(np.sqrt(rng.chisquare(n, size)) / n, w)
+        return ((w * delta).sum(-1) ** 2 + (delta ** 2).sum(-1) * rng.chisquare(n - 1, size)) / n ** 2, clt / n
+    return draw
 
 
 @pytest.mark.parametrize("readout", ["n", "vocab"])
 def test_a_shared_parameter_accumulating_opposite_transposed_vectors_keeps_the_statement(readout):
     """E's gradient sums its two uses' output gradients (`Primitive.param_activation`): W^T g_a - W^T g_b, the
-    fan-in control's sum, executed to the same numbers (so `_opposite_model` is its exact model) and falling with width
-    below the band. Neither readout is discharged; the init reading stays stated on E."""
-    for n, seeds in ((64, range(OPPOSITE_SEEDS)), (256, range(OPPOSITE_SEEDS, 2 * OPPOSITE_SEEDS))):
-        assert all(_shared_terms(n, seed) == _opposite_terms(n, seed) for seed in seeds)
-    _check_falls(_shared_terms, _opposite_model, 4, 64, 256, OPPOSITE_SEEDS)
+    fan-in control's sum. Both readout shapes execute their own graph with an exact reduced model: square
+    `_opposite_model`, fixed-vocab `_shared_readout_model`. Neither readout is discharged; E keeps the init reading."""
+    model, key, seeds = (_opposite_model, 4, OPPOSITE_SEEDS) if readout == "n" else (
+        _shared_readout_model, 6, SHARED_SEEDS)
+    _check_falls(lambda n, seed: _shared_terms(n, seed, readout), model, key, 64, 256, seeds)
     g = _shared_opposite(readout)
     assert _certified(g)["W"] is False
     assert _discharged(g) == set()
@@ -905,16 +971,21 @@ def test_a_discharge_states_the_bridge_where_the_init_reading_was(make, monkeypa
     assert _carriers(make(), stated=TRANSPOSE_PROGRAM_BRIDGE) == set()
 
 
-@pytest.mark.parametrize("gain", ["scalar", "per_feature", "one_of_two_axes"])
+@pytest.mark.parametrize("gain", ["scalar", "per_feature", "one_of_two_axes", "both_axes"])
 def test_a_scalar_gain_upstream_keeps_the_statement(gain):
     """tok -> E -> tanh -> gain -> W_h -> tanh -> loss (break-it 5). A scalar gain's gradient <h, W_h^T g> sums the
     transposed vector's coordinates along its Z-dot direction (measured by break-it 5: n, not n^1/2): W_h is not
     discharged. A per-feature gain sums nothing over features: W_h is discharged. On (n, n) features a gain over one
-    axis sums over the other (dims counted with multiplicity), W_h square over both: not discharged."""
+    axis sums over the other (dims counted with multiplicity), W_h square over both: not discharged. A gain over
+    both repeated axes sums nothing and discharges the reading."""
     g = Graph()
     vocab, n = g.dim("vocab"), g.dim("n", width=1)
-    features = (n, n) if gain == "one_of_two_axes" else n
+    features = (n, n) if gain in {"one_of_two_axes", "both_axes"} else (n,)
+    gain_dims = () if gain == "scalar" else features if gain == "both_axes" else (n,)
     h = g.act(g.linear(g.input("tok", vocab), features, "E"), "tanh", "h")
-    g.loss(g.act(g.linear(g.gain(h, "alpha", () if gain == "scalar" else (n,)), features, "W_h"), "tanh", "y"))
+    g.loss(g.act(g.linear(g.gain(h, "alpha", gain_dims), features, "W_h"), "tanh", "y"))
+    summed = gain in {"scalar", "one_of_two_axes"}
     assert _certified(g)["W_h"] is False
-    assert _discharged(g) == ({"W_h"} if gain == "per_feature" else set())
+    assert _discharged(g) == (set() if summed else {"W_h"})
+    assert ("alpha" in _carriers(g)) is summed
+    assert ("alpha" in _carriers(g, stated=TRANSPOSE_PROGRAM_BRIDGE)) is (not summed)
