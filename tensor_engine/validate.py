@@ -28,6 +28,7 @@ import math
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from types import MappingProxyType
 from typing import Callable, Mapping, NamedTuple, Sequence
 
 import numpy as np
@@ -1295,15 +1296,17 @@ class Verdict:
     """A check's reading of one assumption on one model: per op it covers (by output), each seed's margin (the
     assumption holds on the op where every margin is at least 1); ``unmeasured``: the ops it could not read (at some
     seed), and why; ``partial``: measured ops some of whose sampled rows it could not read, and why. Every op the check
-    covers is in ``margins`` or ``unmeasured``; one given no margin is unmeasured."""
-    margins: dict[str, tuple[float, ...]]
-    unmeasured: dict[str, str]
-    partial: dict[str, str] = field(default_factory=dict)
+    covers is in ``margins`` or ``unmeasured``; one given no margin is unmeasured. Read-only once built."""
+    margins: Mapping[str, tuple[float, ...]]
+    unmeasured: Mapping[str, str]
+    partial: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self):
-        empty = [name for name, found in self.margins.items() if not found]
-        object.__setattr__(self, "margins", {name: found for name, found in self.margins.items() if found})
-        object.__setattr__(self, "unmeasured", self.unmeasured | {name: "no observation" for name in empty})
+        empty = {name: "no observation" for name, found in self.margins.items() if not found}
+        frozen = {"margins": {name: tuple(found) for name, found in self.margins.items() if found},
+                  "unmeasured": {**self.unmeasured, **empty}, "partial": dict(self.partial)}
+        for name, value in frozen.items():
+            object.__setattr__(self, name, MappingProxyType(value))
 
     @property
     def observations(self) -> int:

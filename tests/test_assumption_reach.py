@@ -572,6 +572,19 @@ def test_a_check_never_run_stays_unchecked_in_the_report_and_the_totals(path):
     _assert_counted_unchecked(unrun, confirmed, "unmeasured")
 
 
+def test_a_runs_verdict_cannot_be_edited_into_a_confirmation():
+    d = derive_for(_norm_mlp(1e3), ADAM)
+    rules_list = [parameterize(d, ADAM)]
+    (run,) = reach.runs_on(d, rules_list, MODEL, validate.ShippedModel(d, ADAM)).values()
+    assert run.status == "refuted"
+    for edit in (lambda v: v.margins.__setitem__("norm", (5.0,)), lambda v: v.unmeasured.clear(),
+                 lambda v: v.partial.__setitem__("norm", "r")):
+        with pytest.raises((TypeError, AttributeError)):
+            edit(run.verdict)
+    assert reach.assess(d, rules_list, MODEL, {NORM_EPS_DOMINANCE.name: run})["stated"][
+        NORM_EPS_DOMINANCE.name]["status"] == "refuted"
+
+
 def test_a_check_that_raises_is_never_confirmed(monkeypatch):
     def broken(model, **_):
         raise RuntimeError("the check failed to run")

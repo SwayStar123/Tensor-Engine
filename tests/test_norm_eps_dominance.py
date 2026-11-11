@@ -160,6 +160,8 @@ def test_an_op_with_no_nonzero_row_is_unmeasured_not_confirmed():
 
 def test_an_empty_verdict_confirms_nothing():
     assert not Verdict({}, {}).confirmed
+    empty = Verdict({"op": ()}, {})
+    assert not empty.confirmed and empty.unmeasured == {"op": "no observation"} and empty.observations == 0
 
 
 def test_an_op_the_model_returns_nothing_for_raises():
