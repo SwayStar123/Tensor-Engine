@@ -16,12 +16,14 @@ from pathlib import Path
 import pytest
 
 import tensor_engine
-from tensor_engine import Mono, claims, rules
+from tensor_engine import Mono, claim_readers, claims, rules
 from tensor_engine.assumptions import Stated
 from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, AREAS, CLAIMS, DEFAULT_LIBRARY, FORMAL, LINEAR_INIT_FORWARD,
                                   RMS_NORM_OUTPUT, ROPE_ROTATION, SUM_OF_MEAN_PLUS_NOISE)
+from tensor_engine.claims.core import DRAW_INDEPENDENT_HISTORY, GRADIENT_INDEPENDENCE, Bounds, History
 from tests.lean_runner import failure, lake, lean_file, requires_lean
 from tests.patching import patch_claim
+from tools import formalization_map as fm
 from tools.lean_import_closure import reachable_project_modules
 
 GENERATED = claims.generated_files()
@@ -88,6 +90,105 @@ def test_every_claim_states_its_theorems():
                 assert f"def {c.name}_{fact} : Prop" in c.lean() and f"{c.name}_{fact}_holds" in c.theorems()
             if c.terms:
                 assert c.lean_scaling is not None, f"{c.name}: terms without a Lean exponent reading"
+
+
+_SIDES = {name.rpartition(".")[2]: side for names, side in ((fm.UPPER_PREDICATES, Bounds.UPPER),
+                                                             (fm.LOWER_PREDICATES, Bounds.LOWER)) for name in names}
+_MARKERS = (   # (statement text, the declaration it requires)
+    (re.compile(r"GRADIENT INDEPENDENCE"), lambda c: GRADIENT_INDEPENDENCE in c.conditional_on),
+    (re.compile(r"not a theorem about real training", re.I), lambda c: DRAW_INDEPENDENT_HISTORY in c.conditional_on),
+    (re.compile(r"\b(?:training history zero|zero training history|training history is trivial)\b", re.I),
+     lambda c: c.witness is History.ZERO),
+    (re.compile(r"\bhistor(?:y is|ies are) deterministic\b|\bconstant-gradient\b", re.I),
+     lambda c: c.witness is History.DRAW_INDEPENDENT))
+_OPEN, _CLOSE = "([{⟨", ")]}⟩"
+
+
+def _split(text: str, separator: str) -> list[str]:
+    """``text`` split at ``separator`` outside brackets."""
+    parts, depth, start = [], 0, 0
+    for i, ch in enumerate(text):
+        depth += (ch in _OPEN) - (ch in _CLOSE)
+        if depth == 0 and text.startswith(separator, i):
+            parts.append(text[start:i])
+            start = i + len(separator)
+    return parts + [text[start:]]
+
+
+def _closes(text: str) -> int:
+    """Where the bracket opening ``text`` closes."""
+    depth = 0
+    for i, ch in enumerate(text):
+        depth += (ch in _OPEN) - (ch in _CLOSE)
+        if depth == 0:
+            return i
+    return len(text)
+
+
+def _conclusions(text: str) -> list[str]:
+    """A Lean proposition's conclusions: past `∀`/`∃` binders, `let`s and `→` hypotheses, through `∧`, outer brackets
+    dropped."""
+    text = text.strip()
+    while text[:1] in _OPEN and _closes(text) == len(text) - 1:
+        text = text[1:-1].strip()
+    if text.startswith(("∀", "∃")):
+        return _conclusions(",".join(_split(text, ",")[1:]))
+    if text.startswith("let "):
+        return _conclusions(re.split(r";|\n", text, maxsplit=1)[1])
+    for separator in ("→", "∧"):
+        if len(parts := _split(text, separator)) > 1:
+            return [leaf for part in (parts[-1:] if separator == "→" else parts) for leaf in _conclusions(part)]
+    return [text]
+
+
+def _relations(leaf: str) -> set[str]:
+    """The relation symbols outside brackets of a conclusion (`=>`, `<;>` and `->` excluded)."""
+    depth, found = 0, set()
+    for i, ch in enumerate(leaf):
+        depth += (ch in _OPEN) - (ch in _CLOSE)
+        if depth == 0 and ch in "=≤<≥>↔" and not leaf.startswith(("=>", "<;>"), i) and (
+                i == 0 or leaf[i - 1] not in "=-:"):
+            found.add(ch)
+    return found
+
+
+def test_conclusion_scan_reads_binders_hypotheses_and_conjunctions():
+    text = "∀ (n : ℕ) (x : Fin n → ℝ), (∀ i, 0 ≤ x i) → (a = b ∧ (∀ j, c j ≤ d)) ∧ ∃ m, Rules.Upper A r q m"
+    assert _conclusions(text) == ["a = b", "c j ≤ d", "Rules.Upper A r q m"]
+    assert [_relations(leaf) for leaf in _conclusions(text)] == [{"="}, {"≤"}, set()]
+    assert _conclusions("let v := f x\n  q ≤ v") == ["q ≤ v"] and _relations("≤ x") == {"≤"}
+
+
+def test_one_sided_and_conditional_claims_declare_it():
+    """A TEXTUAL scan, not a semantic one (Lean's verdict on the statements is the map's cross-check,
+    `formalization_map.sidedness_mismatches`). A claim declares `Claim.bounds`: UPPER or LOWER when a conclusion of its
+    generated Lean (identity, scaling reading, facts) is a one-sided predicate (`Upper`, `OpBound`, ... or `Lower`)
+    and none of the other side; explicitly (any value) when the engine computes from it (`claim_readers.readers`)
+    and its identity's conclusions relate by inequalities only (a sandwich c <= q <= C is EXACT; text cannot tell).
+    One whose statement carries a conditionality marker declares it in `conditional_on` / `witness`."""
+    read = claim_readers.readers()
+    undeclared, fired = [], set()
+    for c in CLAIMS.values():
+        leaves = [leaf for text in (c.lean_identity, c.lean_scaling or "", *c.facts.values()) if text.strip()
+                  for leaf in _conclusions(text)]
+        heads = {m.group(1) for leaf in leaves if (m := re.match(r"(?:[\w.]*\.)?(\w+)\b", leaf))}
+        sides = {_SIDES[h] for h in heads & set(_SIDES)}
+        if len(sides) == 1:
+            fired.add("predicate")
+            if c.bounds not in sides:
+                undeclared.append((c.name, "bounds", sides))
+        relations = set().union(*map(_relations, _conclusions(c.lean_identity)))
+        if c.name in read and relations & set("≤<≥>") and not relations & set("=↔"):
+            fired.add("inequality")
+            if c.bounds is None:
+                undeclared.append((c.name, "bounds undeclared: an inequality the engine reads"))
+        for i, (marker, declared) in enumerate(_MARKERS):
+            if marker.search(c.statement):
+                fired.add(i)
+                if not declared(c):
+                    undeclared.append((c.name, marker.pattern))
+    assert undeclared == []
+    assert fired == {"predicate", "inequality", *range(len(_MARKERS))}     # every pattern still matches a claim
 
 
 def _engine_object(ref: str) -> bool:

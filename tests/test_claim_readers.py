@@ -4,22 +4,136 @@ import sys
 from pathlib import Path
 
 from tensor_engine import calculus, claims
-from tensor_engine.claim_readers import (_members, claim_fields, claim_names, claims_read, engine_sources,
-                                         module_functions, readers)
+from tensor_engine.claim_readers import (_definitions, claim_fields, engine_sources, function_readings, mentions,
+                                         readers)
 from tensor_engine.primitives import CLAIMS_USED, PRIMITIVES
 
 
-def test_every_claim_the_rules_read_has_readers():
+def test_every_claim_the_primitives_hold_is_read():
+    """Each claim a primitive declares (`Primitive.claims`, `CLAIMS_USED`) is computed from by some engine function,
+    except these, whose holders only check a fact and raise without it (the map files them `named`): shrink only."""
     found = readers()
-    assert all(getattr(claims, name).name in found for name in CLAIMS_USED)
+    unread = {getattr(claims, name).name for name in CLAIMS_USED} - set(found)
+    assert unread == {claims.SINKHORN_COLUMN_SENSITIVITY.name, claims.ATTENTION_VALUE_WEIGHT_GRADIENT.name,
+                      claims.ATTENTION_AVERAGE_ENERGY.name}
 
 
-def test_a_primitive_is_among_the_readers_of_each_claim_it_declares():
-    found = readers()
+def test_a_primitive_reads_or_mentions_each_claim_it_declares():
+    found, named = readers(), mentions()
     for primitive in PRIMITIVES.values():
         module = type(primitive).__module__.removeprefix("tensor_engine.")
         for name in type(primitive).claims:
-            assert any(label.startswith(module + ".") for label in found[getattr(claims, name).name]), (module, name)
+            claim = getattr(claims, name).name
+            assert any(label.startswith(module + ".") for label in found.get(claim, ()) + named.get(claim, ())), \
+                (module, name)
+
+
+_SOURCE = """
+from .n import imported
+LINEAR_INIT_FORWARD_TEXT = 1
+RMS_NORM_OUTPUT = "a string of this module, not the claim"
+def exponent(a): return LINEAR_INIT_FORWARD.exponent(x=a)
+def restricted(a): return LINEAR_INIT_FORWARD.restricted((0,)).exponent(x=a)
+def aliased(a):
+    claim = LINEAR_INIT_FORWARD if a else ROPE_ROTATION
+    return claim.coef(0, "x")
+def looped(): return [c.value("k") for c in (LINEAR_INIT_FORWARD,)]
+def helper(claim, a): return claim.exponent(x=a)
+def through_helper(a): return helper(LINEAR_INIT_FORWARD, a)
+def through_import(a): return imported(LINEAR_INIT_FORWARD, a)
+def returned(): return LINEAR_INIT_FORWARD
+def caller(a): return returned().evaluate(x=a)
+def decided(a): return a and "fact" in LINEAR_INIT_FORWARD.facts
+def guarded(a):
+    if "fact" not in LINEAR_INIT_FORWARD.facts:
+        raise ValueError("needs the fact")
+    return a
+def asserted(a):
+    assert "fact" in LINEAR_INIT_FORWARD.facts
+    return a
+def bound_guard(a):
+    ok = "fact" in LINEAR_INIT_FORWARD.facts
+    if not ok:
+        raise ValueError("needs the fact")
+    return a
+def in_message(): return f"the bound is {LINEAR_INIT_FORWARD.value('k')}"
+def in_message_local(a):
+    k = LINEAR_INIT_FORWARD.value("k")
+    return Note(a, f"k = {k}")
+def raised(): raise ValueError(LINEAR_INIT_FORWARD.coef(0, "x"))
+def rebound(a):
+    for c in (LINEAR_INIT_FORWARD,):
+        print(c.name)
+    for c in (ROPE_ROTATION,):
+        return c.exponent(x=a)
+def unresolved(a): return elsewhere(LINEAR_INIT_FORWARD, a)
+def listed(): return (LINEAR_INIT_FORWARD, ROPE_ROTATION)
+def printed(): return LINEAR_INIT_FORWARD.name
+def shadowed(): return RMS_NORM_OUTPUT.exponent()
+def if_message(): return Note(f"{'big' if LINEAR_INIT_FORWARD.value('k') > 1 else 'small'}")
+def k_text(): return LINEAR_INIT_FORWARD.value("k")
+def report(): return f"k = {k_text()}"
+def lambda_read(xs): return sorted(xs, key=lambda x: x * LINEAR_INIT_FORWARD.value("k"))
+def warned(a):
+    if "fact" not in LINEAR_INIT_FORWARD.facts:
+        warn("missing fact")
+    return a
+def both_raise():
+    if "fact" in LINEAR_INIT_FORWARD.facts:
+        raise ValueError("a")
+    else:
+        raise TypeError("b")
+class Holder:
+    def set(self):
+        self.held = LINEAR_INIT_FORWARD
+        return self.exponent()
+def keyed(k):
+    table = {}
+    table[k] = LINEAR_INIT_FORWARD
+    return k.exponent()
+def nested_scope(a):
+    c = LINEAR_INIT_FORWARD
+    def inner(c): return c.exponent(x=a)
+    return inner, [c.coef(0, "x") for c in ()]
+"""
+_OTHER = """
+def imported(claim, a): return claim.exponent(x=a)
+def elsewhere(claim, a): return claim.exponent(x=a)
+"""
+
+
+def test_a_function_reads_a_claim_only_when_it_computes_from_it():
+    """Read: a reading whose value is used (directly, through `restricted`, a local name, a loop, a parameter of a
+    helper of its module or imported, a return value) or a decision on a fact. Mentioned: a guard that only raises
+    (an `if`, an `assert`, a flag tested by one), a reading only formatted into a message or raised, a name rebound
+    before its reading, a helper of the same name the module does not import, a listing, its name, a conditional
+    expression or a return only formatted into a message, a guard that only warns or raises on both branches, a
+    ``self.x =`` or ``d[k] =`` binding (not ``self`` nor ``k``), a name a nested scope rebinds. Read through a lambda.
+    Not even mentioned: the module's own binding of the name."""
+    read, named = function_readings({"m": ast.parse(_SOURCE), "n": ast.parse(_OTHER)})
+    assert set(read["LINEAR_INIT_FORWARD"]) == {"m." + f for f in (
+        "exponent", "restricted", "aliased", "looped", "through_helper", "through_import", "returned", "decided",
+        "lambda_read")}
+    assert set(named["LINEAR_INIT_FORWARD"]) == {"m." + f for f in (
+        "guarded", "asserted", "bound_guard", "in_message", "in_message_local", "raised", "rebound", "unresolved",
+        "listed", "printed", "if_message", "k_text", "warned", "both_raise", "Holder.set", "keyed", "nested_scope")}
+    assert set(read["ROPE_ROTATION"]) == {"m.aliased", "m.rebound"} and named["ROPE_ROTATION"] == ["m.listed"]
+    assert "RMS_NORM_OUTPUT" not in read and "RMS_NORM_OUTPUT" not in named
+
+
+def test_a_reading_formatted_into_a_message_is_a_mention():
+    """`capture`: CAPTURE_DESCENT's and CAPTURE_FRAME's constants only enter the obligations' text."""
+    found, named = readers(), mentions()
+    for claim, label in ((claims.CAPTURE_DESCENT, "capture.certificates"), (claims.CAPTURE_FRAME, "capture._capture")):
+        assert claim.name not in found and label in named[claim.name]
+
+
+def test_a_guard_or_a_listing_does_not_read_a_claim():
+    """SINKHORN_COLUMN_SENSITIVITY: listed in Sinkhorn's `claims`; the copy rule only checks it has a fact (raising if
+    not)."""
+    assert claims.SINKHORN_COLUMN_SENSITIVITY.name not in readers()
+    assert set(mentions()[claims.SINKHORN_COLUMN_SENSITIVITY.name]) == {"primitives.sinkhorn._copy_defect",
+                                                                       "primitives.sinkhorn.Sinkhorn"}
 
 
 def test_readers_are_functions_that_name_the_claim():
@@ -30,13 +144,20 @@ def test_readers_are_functions_that_name_the_claim():
     assert "calculus.Optimizer.weight_decay" in found[claims.WEIGHT_DECAY_EQUILIBRIUM.name]   # a descriptor's rule
 
 
-def test_every_claim_calculus_names_has_its_reader():
+def test_every_claim_calculus_names_has_its_reader_or_mention():
     """The optimizer descriptors (Optimizer, Manifold, Assignment), not only the transforms, are scanned."""
-    found = readers()
-    names = claim_names()
-    for label, used in module_functions(Path(calculus.__file__)):
-        for claim in used & names:
-            assert label in found[getattr(claims, claim).name], (label, claim)
+    found, named = readers(), mentions()
+    tree = ast.parse(Path(calculus.__file__).read_text(encoding="utf-8"))
+    checked = 0
+    for label, function in _definitions(tree.body, "calculus"):
+        used = {n.id if isinstance(n, ast.Name) else n.attr for n in ast.walk(function)
+                if isinstance(n, (ast.Name, ast.Attribute))}
+        for claim in used & set(vars(claims)) - {"claims"}:
+            if isinstance(getattr(claims, claim), claims.Claim):
+                name = getattr(claims, claim).name
+                assert label in found.get(name, ()) + named.get(name, ()), (label, claim)
+                checked += 1
+    assert checked
 
 
 def test_readers_outside_any_listed_module_are_found():
@@ -45,32 +166,34 @@ def test_readers_outside_any_listed_module_are_found():
     assert "lipschitz.certify" in found[claims.LIPSCHITZ_COMPOSITION.name]
     assert "own_rows.OwnRow.moments" in found[claims.LINEAR_INIT_COHERENT.name]
     assert "newton_schulz.spectrum_status" in found[claims.NEWTON_SCHULZ_BAND.name]
-    assert "assumptions.readout_coherence" in found[claims.READOUT_COHERENCE.name]
+    assert "step_constants.wishart_inv_width" in found[claims.READOUT_COHERENCE.name]      # its `formula`
+    # `assumptions.READOUT_COHERENCE` is that module's own string (a `Stated` name), not the claim
+    assert "assumptions.readout_coherence" not in found[claims.READOUT_COHERENCE.name] + mentions().get(
+        claims.READOUT_COHERENCE.name, ())
 
 
 def test_a_claim_a_dataclass_field_receives_is_read_by_the_readers_of_that_field():
     """`act_rms` reads relu's claim ACT_RELU_FORWARD through `Activation.second_moment_claim`, never by name."""
-    fields = claim_fields(engine_sources())
+    fields = claim_fields([ast.parse(path.read_text(encoding="utf-8")) for path in engine_sources()])
     assert fields["second_moment_claim"] == {"ACT_RELU_FORWARD", "ACT_ABS_FORWARD"}
     assert fields["lipschitz_claim"] == {"ACT_SOFTPLUS_LIPSCHITZ", "ACT_EXP_LIPSCHITZ", "ACT_SQRT_LIPSCHITZ"}
     assert "constants.act_rms" in readers()[claims.ACT_RELU_FORWARD.name]
     assert "constants.act_rms" not in readers()[claims.ACT_SOFTPLUS_LIPSCHITZ.name]
 
 
-def test_only_a_dataclass_field_and_only_its_own_readers_credit_a_claim(tmp_path):
-    source = tmp_path / "m.py"
-    source.write_text(
+def test_only_a_dataclass_field_and_only_its_own_readers_credit_a_claim():
+    tree = ast.parse(
         "from dataclasses import dataclass\n"
         "@dataclass\nclass Registry:\n    holds: str | None = None\n"
         "class Plain:\n    def __init__(self, other=None): ...\n"
         "ENTRIES = [Registry(holds='ACT_RELU_FORWARD'), Plain(other='ACT_SIGMOID_FORWARD')]\n"
-        "class Outer:\n    class Inner:\n        def nested(self): return self.holds\n")
-    fields = claim_fields([source])
-    assert fields == {"holds": {"ACT_RELU_FORWARD"}}                  # not a keyword of a class that is no dataclass
-    names = claim_names()
-    assert claims_read({"holds"}, names, fields) == {"ACT_RELU_FORWARD"}
-    assert claims_read({"other", "forward", "second_moment_claim"}, names, fields) == set()    # unrelated identifiers
-    assert ("m.Outer.Inner.nested", {"self", "holds"}) in _members(ast.parse(source.read_text()).body, "m")  # nested
+        "class Outer:\n    class Inner:\n        def nested(self): return getattr(claims, self.holds).exponent()\n"
+        "def named(entry): return entry.holds\n"
+        "def unrelated(entry): return entry.other, entry.second_moment_claim\n")
+    assert claim_fields([tree]) == {"holds": {"ACT_RELU_FORWARD"}}       # not a keyword of a class that is no dataclass
+    read, named = function_readings({"m": tree})
+    assert read == {"ACT_RELU_FORWARD": ["m.Outer.Inner.nested"]}         # a nested class's method, by its field
+    assert named == {"ACT_RELU_FORWARD": ["m.named"]}
 
 
 def test_the_generated_lean_prints_them():

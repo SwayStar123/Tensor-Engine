@@ -19,7 +19,7 @@ def attention_value_backward_energy_identity : Prop :=
 
 /-- One causal-softmax query row p (K=q+1 visible keys), output cotangent u, inputs a_j, x_bar=sum_j p_j a_j: the executed weight gradient of the value projection is k u x_bar^T; linear k D x_bar is the attend of the per-key outputs linear k D a_j (the attend output's change at fixed p); <G, D>_F = <u, linear k D x_bar>; the bias gradient is u. Exact, any K>=1, one head (H heads: H such terms). Covers every row the averaging hook answers: executed causal row t is q = min(t, T - 1) (rows past the last key are full rows), self- or cross-attention; an unmasked (mask none) row is q = Fin.last with T the key count (`causalSoftmaxRow_last`: e^{z_j} / sum_k e^{z_k}); the query count does not enter.
     Used by: coefficient_certificates: attend's value backward, W_v update.
-    Read by (generated): primitives.attend.Attend.averaging. -/
+    Mentioned, not read, by (generated): primitives.attend.Attend.averaging, primitives.attend.Attend. -/
 def attention_value_weight_gradient_identity : Prop :=
   ∀ (T n d : ℕ) (q : Fin T) (z : Fin T → ℝ) (u : Fin d → ℝ) (a : Fin T → Fin n → ℝ)
       (k : ℝ) (D : Fin d → Fin n → ℝ),
@@ -38,7 +38,7 @@ def attention_value_weight_gradient_probability_weights : Prop :=
 
 /-- Causal-softmax row p (any scores, K=q+1 visible keys), vectors y_j, x_bar=sum_j p_j y_j: if visible ||y_j||^2>=m>=0 and <y_j,y_l> >= -c, c>=0 (j!=l visible), then ||x_bar||^2 >= (m+c)/K - c; if visible ||y_j||^2<=M then ||x_bar||^2<=M (Jensen). Deterministic, any probabilities. With y_j the value projection's inputs (m = n ms(x), c = o(n)): ms(x_bar) >= ms(x)/K; with y_j = k D a_j: the change at fixed p is at most the largest per-key change. Sharp: `attention_average_energy_sharp`. Covers every row the averaging hook answers: executed causal row t is q = min(t, T - 1) (rows past the last key are full rows), self- or cross-attention; an unmasked (mask none) row is q = Fin.last with T the key count (`causalSoftmaxRow_last`: e^{z_j} / sum_k e^{z_k}); the query count does not enter.
     Used by: coefficient_certificates `_averaged_input`.
-    Read by (generated): primitives.attend.Attend.averaging. -/
+    Mentioned, not read, by (generated): primitives.attend.Attend.averaging, primitives.attend.Attend. -/
 def attention_average_energy_identity : Prop :=
   ∀ (T n : ℕ) (q : Fin T) (z : Fin T → ℝ) (y : Fin T → Fin n → ℝ) (m c M : ℝ),
     let xbar : Fin n → ℝ := fun i => Ops.attend (Ops.causalSoftmaxRow q z) fun j => y j i

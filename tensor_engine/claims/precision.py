@@ -9,7 +9,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Precision.lean`; 
 `formal/TensorEngine/Proofs/Precision.lean`."""
 from __future__ import annotations
 
-from .core import F, PROBABILITY, Claim, claim_exports
+from .core import Bounds, F, PROBABILITY, Claim, claim_exports
 
 AREA = "Precision"
 LEAN_IMPORTS = (
@@ -21,6 +21,7 @@ EXTRA_THEOREMS = ("round_nearest_stall_witness", "stochastic_rounding_uniform_dr
 
 ROUND_NEAREST_STALL = Claim(
     name="round_nearest_stall",
+    bounds=Bounds.EXACT,
     used_by=("precision.stagnation.stagnation (the sure-stall crossing |d| < stall u|w|), precision.stagnation.fixes "
              "(the fixes' sure-stall bounds), precision.accumulation._error (swamping: no term t is absorbed into the "
              "partial sum s while |t| > move u|s|)"),
@@ -44,6 +45,7 @@ ROUND_NEAREST_STALL = Claim(
 
 STOCHASTIC_ROUNDING_VARIANCE = Claim(
     name="stochastic_rounding_variance",
+    bounds=Bounds.UPPER,
     used_by=("precision.rounding.sr_variance and rounding_variance (the exact variance), "
              "precision.rounding.RoundingNoise.variance and crossings (the bound)"),
     statement=("Stochastic rounding of x as `rounding.stochastic_round` computes it: a = floor(|x| / h) h and "

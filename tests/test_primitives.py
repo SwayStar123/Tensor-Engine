@@ -58,13 +58,15 @@ def test_declared_monotonicity_and_sign_match_the_executed_function(fn):
 @pytest.mark.parametrize("kind", sorted(primitives.PRIMITIVES))
 def test_declared_claims_are_the_ones_the_module_reads(kind):
     """A primitive's ``claims`` are the claims its module imports (and so reads through its globals, where a test can
-    patch them) and those its rule set reads by name from the claims package, and may add the shared helper's claim
-    that a node of its rule set reads (a `SumGains` reads `EQUICORRELATED_SUM` through `rules.sum_gains`)."""
+    patch them) and those its rule set reads by name from the claims package, and may add the claims the engine
+    helpers of its rule set's nodes read (`claim_readers.evaluator_claims`: a `SumGains` reads `EQUICORRELATED_SUM`
+    through `rules.sum_gains`)."""
     import sys
 
+    from tensor_engine.claim_readers import evaluator_claims
     from tensor_engine.claims.core import Claim
     from tensor_engine import claims
-    from tensor_engine.rulelang import SumGains, walk
+    from tensor_engine.rulelang import walk
     primitive = primitives.PRIMITIVES[kind]
     module = sys.modules[type(primitive).__module__]
     held = {name for name, value in vars(module).items() if isinstance(value, Claim)}
@@ -72,8 +74,8 @@ def test_declared_claims_are_the_ones_the_module_reads(kind):
     named, helped = set(held), set()
     if own_rules:
         named |= set(primitive.rule_set.claims())
-        if any(isinstance(n, SumGains) for _, roots in primitive.rule_set.roots() for r in roots for n in walk(r)):
-            helped = {"EQUICORRELATED_SUM"}
+        helped = set().union(*(evaluator_claims().get(type(n).__name__, ())
+                               for _, roots in primitive.rule_set.roots() for r in roots for n in walk(r)))
     assert named <= set(primitive.claims) <= named | helped
     assert all(isinstance(getattr(claims, name), Claim) for name in primitive.claims)
 

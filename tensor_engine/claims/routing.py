@@ -18,7 +18,7 @@ The flip term a re-selection adds (`route_flip`) is in `claims/route_flips.py`."
 from __future__ import annotations
 
 from ..assumptions import ALIGNED_MEMBERS, ROUTER_OWN_DESCENT, SOFTPLUS_RARE_STRADDLE
-from .core import F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
 AREA = "Routing"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.OpsReal.Gates")
@@ -265,6 +265,7 @@ ROUTED_EFFECTIVE_POSITIONS = Claim(
 
 ACT_SOFTPLUS_FORWARD = Claim(
     name="act_softplus_forward",
+    bounds=Bounds.EXACT,
     used_by="rules.forward (act: softplus, sqrt_softplus)",
     statement=("softplus as executed (`Ops.softplus`, torch's threshold 20: z above 20, else log(1 + e^z)) and "
                "sqrt_softplus z = sqrt(softplus z) (`Ops.sqrtSoftplus`). Per entry: "
@@ -350,6 +351,7 @@ ACT_SOFTPLUS_LIPSCHITZ = Claim(
 
 ACT_SOFTPLUS_BACKWARD = Claim(
     name="act_softplus_backward",
+    bounds=Bounds.UPPER,
     used_by="rules.backward (act: softplus, sqrt_softplus: the input's gradient is the output's times the derivative)",
     statement=("The backward maps as executed: `Ops.softplusVjp` (ATen's softplus_backward: dy above 20, else "
                "dy z / (z + 1), z = e^x) and `Ops.sqrtSoftplusVjp` (torch autograd of sqrt_softplus: sqrt's "

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from fractions import Fraction as F
 
-from .core import Claim, PROBABILITY, claim_exports
+from .core import Bounds, Claim, PROBABILITY, claim_exports
 
 AREA = "AdamSdeLimit"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.OpsReal.Updates")
@@ -105,6 +105,7 @@ ADAM_SDE_LIMIT_CLASSES = Claim(
 
 ADAM_SDE_LIMIT_DECAY = Claim(
     name="adam_sde_limit_decay",
+    bounds=Bounds.EXACT,
     used_by=("Elementwise.response_claims, read by sde.schedule (cited like adam_sde_limit_classes); "
              "tests/test_adam_sde_limit.py checks that its exponent is sde.schedule's decoupled weight decay for "
              "fixed, hybrid and slow memory under TrainingScale.weak_force()"),

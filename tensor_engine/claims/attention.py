@@ -8,7 +8,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Attention.lean`; 
 from __future__ import annotations
 
 from ..assumptions import CONTRACT_GRADIENT_INDEPENDENCE
-from .core import F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
 AREA = "Attention"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Attention.lean`) and the
@@ -73,6 +73,7 @@ ATTEND_MEAN_PLUS_NOISE = Claim(
 
 CONTRACT_INIT_FORWARD = Claim(
     name="contract_init_forward",
+    bounds=Bounds.EXACT,
     used_by="rules.forward (contract of two different tensors, at init)",
     statement=("A score as executed (`Ops.contract`: S_qk = (sum_c a_qc b_kc) * factor, d contracted coordinates) "
                "at init, CONDITIONALLY on the block's input. The probability space is a product, (input x) x "
@@ -209,6 +210,7 @@ CONTRACT_SELF_DIAGONAL = Claim(
 
 CONTRACT_BACKWARD_KEYS = Claim(
     name="contract_backward_keys",
+    bounds=Bounds.UPPER,
     used_by="rules.backward (contract: gradient to the first input, a sum over the keys)",
     statement=("The gradient of a score contraction to the queries as executed (`Ops.contractBackA`, torch "
                "autograd of `torch_ops.contract`, proved to be the adjoint of contract's derivative: "
@@ -259,6 +261,7 @@ CONTRACT_BACKWARD_KEYS = Claim(
 
 CONTRACT_BACKWARD_QUERIES = Claim(
     name="contract_backward_queries",
+    bounds=Bounds.UPPER,
     used_by="rules.backward (contract: gradient to the second input, a sum over the queries)",
     statement=("The gradient of a score contraction to the keys as executed (`Ops.contractBackB`, torch autograd of `torch_ops.contract`; `contract_vjp`): "
                "db_kc = sum_q (dS_qk * factor) a_qc. For queries a_qc = mu_q + xi_q (xi_q pairwise uncorrelated over "
@@ -303,6 +306,7 @@ CONTRACT_BACKWARD_QUERIES = Claim(
 
 SOFTMAX_UNIFORM_INIT = Claim(
     name="softmax_uniform_init",
+    bounds=Bounds.EXACT,
     used_by="rules.forward (softmax)",
     statement=("The causal softmax as executed (`Ops.causalSoftmaxRow`, max-shifted, masked keys k > q) at "
                "constant scores (zero-init queries or keys) gives row q exactly the uniform weights 1/(q+1) on "
@@ -448,6 +452,7 @@ SOFTMAX_DERIVATIVE = Claim(
 
 ATTEND_BACKWARD_VALUES = Claim(
     name="attend_backward_values",
+    bounds=Bounds.UPPER,
     used_by="rules.backward (attend: gradient to the values, a sum over the queries)",
     statement=("The gradient of attention's weighted sum to the values as executed (`Ops.attendBackV`, "
                "autograd of `primitives.attend.attend`; `attend_vjp`): dv_kc = sum_q g_qc p_qk, a sum over the queries "
@@ -488,6 +493,7 @@ ATTEND_BACKWARD_VALUES = Claim(
 
 ATTEND_BACKWARD_PROBS = Claim(
     name="attend_backward_probs",
+    bounds=Bounds.UPPER,
     used_by="rules.backward (attend: gradient to the weights, a sum over the value dims)",
     statement=("The gradient of attention's weighted sum to the weights as executed (`Ops.attendBackP`, "
                "autograd of `primitives.attend.attend`; `attend_vjp`): dp_qk = sum_c g_qc v_kc, a sum over the D value "
