@@ -526,16 +526,17 @@ def _index_region(x: Tensor, position: int, index) -> dict | None:
     """`Reshape.read_region` of ``x.select(position, index)``: entry i of an executed axis of exact extent n, the
     fraction [i/n, (i+1)/n) keyed from the end. Not `_kept`'s reading: it keys feature dims at their base sizes (the
     traced shape only) and guesses an unrecorded layout; an unrecorded one is refused (a permutation upstream moves
-    which dim executes last)."""
+    which dim executes last), and so is a nonnegative position (`run` counts it from the executed tensor's start, which
+    may lack the layout's position axis)."""
     layout = x.physical_layout
-    if layout is None or not -len(layout) <= position < len(layout) or not isinstance(index, int):
+    if layout is None or not -len(layout) <= position < 0 or not isinstance(index, int):
         return None
     entry = layout[position]
     n = entry.extent if isinstance(entry, Dim) else None
     if n is None:
         return None
     i = index % n
-    return {position % len(layout) - len(layout): (Fraction(i, n), Fraction(i + 1, n))}
+    return {position: (Fraction(i, n), Fraction(i + 1, n))}
 
 
 def _touched(op, n_in: Bound, n_out: Bound) -> Bound | None:

@@ -181,8 +181,9 @@ def two_entries(first: int, second: int) -> Graph:
 
 def test_an_unbound_entry_reads_its_fraction_of_the_executed_axis():
     """`Reshape.read_region` of a `physical_index`: entry i of an axis of exact extent n is [i/n, (i+1)/n), keyed from
-    the end. A recorded layout counts positive positions over its executed axes (negative ones too); an unrecorded one
-    is refused (a permutation upstream moves which dim executes last); an axis growing with width, a position axis or one out of range: unknown."""
+    the end. Only a negative position on a recorded layout is read (a nonnegative one counts from the executed tensor's
+    start, which may lack the position axis); an unrecorded one is refused (a permutation upstream moves which dim
+    executes last); an axis growing with width, a position axis or one out of range: unknown."""
     g = two_entries(0, 1)
     op, h = g.tensors["part_a"].producer, g.tensors["h"]
     assert h.physical_layout[0] == "batch" and h.physical_layout[2:] == h.dims      # a linear map's: recorded
@@ -191,10 +192,10 @@ def test_an_unbound_entry_reads_its_fraction_of_the_executed_axis():
         op.attrs["physical_index"] = (position, index)
         return of(op).read_region(op, 0)
     first, second = {-2: (F(0), F(1, 2))}, {-2: (F(1, 2), F(1))}
-    assert region(2, 0) == region(-2, 0) == first
-    assert region(2, 1) == region(-2, 1) == region(2, -1) == region(-2, -1) == second
-    assert region(3, 0) is None and region(-1, 0) is None        # f grows with width: no exact extent
-    assert region(1, 0) is None and region(4, 0) is None and region(-5, 0) is None
+    assert region(-2, 0) == first and region(-2, 1) == region(-2, -1) == second
+    assert region(2, 0) is None and region(2, 1) is None          # nonnegative: `run` counts from the executed start
+    assert region(-1, 0) is None                                  # f grows with width: no exact extent
+    assert region(-3, 0) is None and region(-5, 0) is None        # a position axis, out of range
     h.layout = None
     assert region(-2, 1) is None and region(2, 1) is None       # unrecorded: refused (break-it round 3)
 

@@ -46,19 +46,18 @@ def parts(g: Graph, d, x_shape: tuple) -> tuple[torch.Tensor, torch.Tensor]:
     return a, b
 
 
-@pytest.mark.xfail(strict=True, reason="`_index_region` keys a nonnegative physical_index position modulo the "
-                   "recorded layout's length (2 -> k), but `Reshape.run` selects axis 2 of the executed tensor, which "
-                   "without the position axis is mid: certified 'disjoint', the reads meet at h[:, 0, 1]")
 def test_a_nonnegative_index_on_a_position_less_tensor_is_disjoint_or_refused():
+    """Break-it regression: position 2 was keyed k's entry 1 against the recorded layout, but `run` selects axis 2 of
+    an executed tensor lacking the position axis (mid): the reads met while certified. Now refused."""
     g = indexed(2, 1)
     d = derive_for(g, ADAM)
     a, b = parts(g, d, (3, 6))                    # executed h: (batch, k, mid)
     assert ("grad", "h") not in d.noncancelled or not bool((a * b).any())
 
 
-@pytest.mark.parametrize("position, x_shape", [(2, (3, 5, 6)), (-2, (3, 5, 6)), (-2, (3, 6))])
-def test_an_index_keyed_from_the_end_or_on_the_recorded_rank_is_disjoint_executed(position, x_shape):
-    """Guard passed and sound: the same reads with the position axis executed, or keyed from the end."""
+@pytest.mark.parametrize("position, x_shape", [(-2, (3, 5, 6)), (-2, (3, 6))])
+def test_an_index_keyed_from_the_end_is_disjoint_executed(position, x_shape):
+    """Guard passed and sound: keyed from the end, at either executed rank."""
     g = indexed(position, 1)
     d = derive_for(g, ADAM)
     assert ("grad", "h") in d.noncancelled
