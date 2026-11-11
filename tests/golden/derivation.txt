@@ -1,13 +1,3 @@
-HighsPostsolveStack::DuplicateColumn::undo Col is nonbasic at zero with upper bound of 0.25
-HighsPostsolveStack::DuplicateColumn::undo Col is nonbasic at zero with upper bound of 0.25
-HighsPostsolveStack::DuplicateColumn::undo Col is nonbasic at zero with upper bound of 0.25
-HighsPostsolveStack::DuplicateColumn::undo Col is nonbasic at zero with upper bound of 0.25
-HighsPostsolveStack::DuplicateColumn::undo Col is nonbasic at zero with upper bound of 0.25
-HighsPostsolveStack::DuplicateColumn::undo Col is nonbasic at zero with upper bound of 0.25
-HighsPostsolveStack::DuplicateColumn::undo Col is nonbasic at zero with upper bound of 0.25
-HighsPostsolveStack::DuplicateColumn::undo Col is nonbasic at zero with upper bound of 0.25
-HighsPostsolveStack::DuplicateColumn::undo Col is nonbasic at zero with upper bound of 0.25
-HighsPostsolveStack::DuplicateColumn::undo Col is nonbasic at zero with upper bound of 0.25
 === mlp2_relu / sgd / default
   param W_in: sigma=1 mu=1 grad_out=n^-1 act=1 struct=aligned
   param b_in: sigma=None mu=1 grad_out=n^-1 act=1 struct=aligned
