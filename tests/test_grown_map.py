@@ -439,21 +439,47 @@ def test_decay_at_the_engines_coefficients_outgrows_an_aligned_step():
     assert _rms_below(decayed, top) >= 4 * bound
 
 
-def test_an_aligned_steps_retraction_is_within_twice_its_frobenius_ceiling():
-    """Negative control of the retraction: on an aligned use the ceiling bounds the transform's step, and the sphere's
+RANK_ONE_MUON = MUON.with_settings(rank=Mono())
+
+
+def _coherent(n: int, gen: torch.Generator) -> torch.Tensor:
+    """A spectrally coherent weight (Z + 1 1^T) / sqrt(2 n): ||W||_op ~ ||W||_F."""
+    return (torch.randn(n, n, generator=gen, **DOUBLE) + 1) / math.sqrt(2 * n)
+
+
+# a raw step's transform output's Frobenius norm per unit lr, at gradient G (SGD: G; rank-one polar: 1)
+@pytest.mark.parametrize("optimizer, unit", ((Sphere(SGD, step="raw"), _fro),
+                                             (Sphere(RANK_ONE_MUON, per="row", step="raw"), lambda g: 1.0)))
+def test_an_aligned_raw_steps_retraction_is_within_twice_its_frobenius_ceiling(optimizer, unit):
+    """Negative control of the retraction: on an aligned use the ceiling bounds the transform's raw step, and the
     retraction (a Frobenius nearest point on a set holding W) moves W by at most twice it, at a coherent W too; nothing
     is stated, and the fixed radius replaces decay."""
-    optimizer = Sphere(SGD, step="raw")
     d = derive_for(_branch(), optimizer)
     assert d.grown_operators["W_a"] == ()
     assert RETRACTED_UPDATE_OPERATOR not in d.stated and DECAYED_UPDATE_OPERATOR not in d.stated
     n, lr = 128, 0.3
     gen = torch.Generator().manual_seed(n)
-    v = torch.ones(n, **DOUBLE) / math.sqrt(n)
-    w = (torch.eye(n, **DOUBLE) + math.sqrt(n) * torch.outer(v, v)) / math.sqrt(2 + 2 / math.sqrt(n))
+    w = _coherent(n, gen)
     x, delta = torch.randn(1, n, generator=gen, **DOUBLE), torch.randn(1, n, generator=gen, **DOUBLE)
     step = _executed_step(optimizer, d, "W_a", w, x, delta, lr)
-    assert _fro(step) <= 2 * lr * _fro(torch.outer(delta[0], x[0])) * (1 + n * n * EPS)
+    assert _fro(step) <= 2 * lr * unit(torch.outer(delta[0], x[0])) * (1 + n * n * EPS)
+
+
+def test_a_tangent_step_is_not_its_transforms_and_states_its_retraction():
+    """A tangent step (an LMO on the tangent space, not the transform's output) of rank-one Muon on row spheres at a
+    coherent W is nearly full rank: at the engine's coefficients its RMS operator exceeds twice the aligned ceiling, so
+    the retraction stays stated though the transform's reading is ()."""
+    optimizer = Sphere(RANK_ONE_MUON, per="row", step="tangent")
+    d = derive_for(_branch(), optimizer)
+    assert d.grown_operators["W_a"] == () and RETRACTED_UPDATE_OPERATOR in d.param_stated["W_a"]
+    n = 1024
+    at, rule, r = {"width": n, "depth": 1}, parameterize(d, optimizer)["W_a"], d.params["W_a"]
+    gen = torch.Generator().manual_seed(0)       # the LMO's rank, and so this ratio, varies with the draw
+    w = _coherent(n, gen)
+    x = r.activation.value(at) * torch.randn(1, n, generator=gen, **DOUBLE)
+    delta = r.grad_out.value(at) * torch.randn(1, n, generator=gen, **DOUBLE)
+    step = _executed_step(optimizer, d, "W_a", w, x, delta, rule.lr.value(at))
+    assert _rms_below(step, torch.linalg.svd(step)[2][0]) >= 2 * r.mu.value(at) * _tested_gain(d, "W_a", n)
 
 
 def test_the_operator_readings_keep_their_quantifiers():
