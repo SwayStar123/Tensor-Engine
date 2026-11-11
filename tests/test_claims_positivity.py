@@ -1051,12 +1051,14 @@ def _norm_feeding(readout: str, law: str | None = None) -> Graph:
     return g
 
 
-@pytest.mark.parametrize("readout, how", [("own output", "upper_only"), ("fresh", "lower"), ("zero-init", "upper_only"),
-                                          ("residual", "lower")])
+@pytest.mark.parametrize("readout, how", [("direct", "lower"), ("own output", "upper_only"), ("fresh", "upper_only"),
+                                          ("zero-init", "upper_only"), ("residual", "upper_only")])
 def test_the_norm_backward_lower_bound_is_read_only_where_gradient_times_input_is_odd(readout, how):
-    """`rms_norm_backward_lower_init` is read where u x is odd under a zero-mean draw's flip. Route "u odd, x even":
-    a fresh readout V (also through a residual stream). A loss on the consumers' own outputs (P39's witness, share 3/4
-    in `test_transpose_bounds`) has no such flip; a zero-init readout leaves u identically zero at init."""
+    """`rms_norm_backward_lower_init` is read where a fresh readout V reads y directly: u = V^T a reaches coordinate c
+    only through V's column c (route "u odd, x even"). A loss on the consumers' own outputs (P39's witness, share 3/4
+    in `test_transpose_bounds`) has no such flip; nor does a consumer W whose backward W^T reads its own forward W y,
+    a contraction over the reduced dim (fresh: W then V; residual: W1 in a block), which the reader does not decide;
+    a zero-init readout leaves u identically zero at init."""
     assert _guarded(_norm_feeding(readout)) == {how}
 
 
@@ -1069,7 +1071,7 @@ def test_an_even_gradient_against_an_odd_input_is_certified():
 def test_a_readout_whose_output_does_not_vanish_at_init_gives_no_certificate():
     """A loss input whose init scale does not vanish in width (an SP readout, Theta(1) logits) has a loss derivative
     that is a random function of it, so its gradient is generic: no route, upper_only."""
-    g = _norm_feeding("fresh")
+    g = _norm_feeding("direct")
     forward = dict(derive_for(g, SGD).forward)
     assert forward["V"].get("width") < 0 and _guarded(g, forward) == {"lower"}
     forward["V"] = Mono()
@@ -1088,8 +1090,8 @@ def _shared_scalar_witness() -> Graph:
 
 def test_a_flip_carried_by_a_shared_scalar_gives_no_certificate():
     """u = w / n^2 is odd under w's flip and x = r w even, but the oddness of x's mean reaches every coordinate through
-    one random scalar r: no law of large numbers, u is parallel to x. The reader needs the flip to avoid tensors of no
-    growing dim. Executed: share exactly 1, and at eps = 0 the norm's input gradient is exactly 0."""
+    one random scalar r: no law of large numbers, u is parallel to x. The reduction over the norm's dim mixes w's
+    slices. Executed: share exactly 1, and at eps = 0 the norm's input gradient is exactly 0."""
     assert _guarded(_shared_scalar_witness()) == {"upper_only"}
     width, generator = 512, torch.Generator().manual_seed(7)
     for _ in range(4):
@@ -1102,12 +1104,98 @@ def test_a_flip_carried_by_a_shared_scalar_gives_no_certificate():
 
 
 def test_no_derived_scales_give_no_certificate():
-    """Without a derivation's init scales no loss input counts as vanishing: the fresh readout reads upper_only."""
-    g = _norm_feeding("fresh")
+    """Without a derivation's init scales no loss input counts as vanishing: the direct readout reads upper_only."""
+    g = _norm_feeding("direct")
     init = attainment.InitStructure(g, *zero_at_init(g))
     norm = next(op for op in g.ops if op.kind == "norm")
     assert {attainment.gated(key, attains(*key), lambda: init.met(norm))[0] for key in NORM_BACKWARD_KEYS} == {
         "upper_only"}
+
+
+def _re_expanded_mean() -> Graph:
+    """P39 break-it survivor: w (n x 1) on a scalar input; mean(w) carried as a growing vector r (all entries mean(w)),
+    re-expanded and averaged over the second dim: s_i = mean(w); x = s w, RMSNorm, readout w^T y (w reused)."""
+    g = Graph()
+    one, n, m = g.dim("one"), g.dim("hidden", width=1), g.dim("hidden2", width=1)
+    w = g.linear(g.input("u", one), n, "w")
+    r = g.feature_reduce(g.expand(w, (n, m), "M", new=(1,)), (n,), (m,), "r", "mean", (2,), False)
+    s = g.feature_reduce(g.expand(r, (n, m), "R", new=(0,)), (m,), (n,), "s", "mean", (3,), False)
+    g.loss(g.linear(g.norm(g.mul(s, w, name="x"), "n", gain=False), one, "z", shared="w"))
+    return g
+
+
+def test_a_mean_through_growing_reductions_gives_no_certificate():
+    """No tensor of the survivor lacks a growing dim, yet s = mean(w) is one random scalar at every coordinate: the
+    reductions over the norm's dim mix w's slices, so upper_only. Executed through `GraphModel`: share 1 (u, y both
+    along w) at every width."""
+    from tensor_engine import parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = _re_expanded_mean()
+    assert _guarded(g) == {"upper_only"}
+    d = derive_for(g, SGD)
+    norm = next(op for op in g.ops if op.kind == "norm")
+    for width in (64, 1024):
+        for seed in range(3):
+            torch.manual_seed(seed)
+            model = GraphModel(g, d, parameterize(d, SGD), Shape({"one": 1, "hidden": 64, "hidden2": 64},
+                                                                {"width": width / 64}, {})).double()
+            outs, record = model(torch.zeros(1, 1, dtype=torch.long), record=True, retain_grad=True)
+            sum((o * torch.randn_like(o)).sum() for o in outs).backward()
+            (y,) = record[norm.output.name]
+            u, y = y.grad.reshape(-1, width), y.detach().reshape(-1, width)
+            share = ((u * y).sum(-1) ** 2 / (u.pow(2).sum(-1) * y.pow(2).sum(-1))).min().item()
+            assert share > 1 - 1e-9, (width, seed, share)
+
+
+class _SelfMixed(torch.nn.Module):
+    """P39 break-it survivors: h = w(c), x = h * A(h), rms_norm, readout F.linear(y, w^T) (w reused); A filled 1/n
+    (traced "const": A(h) = mean(h)) or ~ U(0, 2/n) (traced "rescaled": mean(h) plus noise of its order)."""
+
+    def __init__(self, width: int, law: str = "const"):
+        super().__init__()
+        self.w, self.A = torch.nn.Linear(1, width, bias=False), torch.nn.Linear(width, width, bias=False)
+        with torch.no_grad():
+            torch.nn.init.normal_(self.w.weight)
+            self.A.weight.fill_(1 / width) if law == "const" else self.A.weight.uniform_(0, 2 / width)
+
+    def forward(self, c):
+        h = self.w(c)
+        self.y = torch.nn.functional.rms_norm(h * self.A(h), (h.shape[-1],), eps=1e-12)
+        return torch.nn.functional.linear(self.y, self.w.weight.t())
+
+
+def _self_mixed_shares(law: str, width: int, draws: int) -> list[float]:
+    """Per draw, the radial share at the norm through the module and autograd (every row has the same share)."""
+    shares = []
+    for seed in range(draws):
+        torch.manual_seed(seed)
+        model = _SelfMixed(width, law).double()
+        out = model(torch.randn(4, 3, 1, dtype=torch.float64))
+        model.y.retain_grad()
+        out.sum().backward()
+        u, y = model.y.grad.reshape(-1, width), model.y.detach().reshape(-1, width)
+        shares.append(((u * y).sum(-1) ** 2 / (u.pow(2).sum(-1) * y.pow(2).sum(-1))).mean().item())
+    return shares
+
+
+def test_a_traced_constant_mixing_gives_no_certificate():
+    """A(h) contracts the draw w over the norm's dim: upper_only. Executed: share 1 (x = mean(w) w, u = w)."""
+    from tensor_engine.frontend import trace
+    graph = trace(_SelfMixed, lambda m: (torch.randn(2, 3, 1),), (32, 64), {"c": "BTF"}).graph
+    assert graph.params["A.weight"].init_law == "const" and _guarded(graph) == {"upper_only"}
+    assert min(_self_mixed_shares("const", 1024, 3)) > 1 - 1e-9
+
+
+def test_a_traced_positive_mixing_keeps_a_theta1_share():
+    """A ~ U(0, 2/n): x_c = w_c (s + eta_c), s = mean(w) ~ S / sqrt(n), eta_c ~ N(0, 1 / 3n) independent across c,
+    u = w: the share tends to S^2 / (S^2 + 1/3), mean 0.518 (Gauss-Hermite). upper_only; executed, the Hoeffding lower bound
+    of the mean share over draws stays above half that limit, not ~1/n."""
+    from tensor_engine.frontend import trace
+    graph = trace(partial(_SelfMixed, law="rescaled"), lambda m: (torch.randn(2, 3, 1),), (32, 64), {"c": "BTF"}).graph
+    assert graph.params["A.weight"].init_law == "rescaled" and _guarded(graph) == {"upper_only"}
+    draws = 256
+    shares = _self_mixed_shares("rescaled", 512, draws)
+    assert sum(shares) / draws - math.sqrt(TAIL / (2 * draws)) > 0.518 / 2, sum(shares) / draws
 
 
 def test_a_rescaled_readout_is_no_flip_source():

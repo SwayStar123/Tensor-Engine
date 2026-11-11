@@ -10,7 +10,7 @@ from .. import primitives, provenance, roles, rules
 from ..exponents import Affine, Envelope, Mono, Var, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
-from ..primitives.base import sign_symmetric_draw
+from ..primitives.base import linked_slots, sign_symmetric_draw
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
 from .core import attributing, unlogged
 from .positivity import READINGS, STRUCTURAL
@@ -160,6 +160,53 @@ def gated(key: tuple, value: tuple[str, str], holds: Callable[[], frozenset[str]
     return value
 
 
+_MIXED = "mixed"        # a draw's slice reaching a tensor at more than one coordinate (`InitStructure._reach`)
+
+
+def _merge(*reaches):
+    """The reach of a sum of terms with these reaches (None: no term reaches)."""
+    found = set(reaches) - {None}
+    return found.pop() if len(found) == 1 else _MIXED if found else None
+
+
+def _local(op: Op, slot: tuple) -> bool:
+    """Whether the op acts along an operand slot coordinate by coordinate (`local_along`, `local_param`)."""
+    primitive = primitives.of(op)
+    if slot[0] == "param":
+        return primitive.local_param(op)
+    return primitive.local_along(op, op.inputs[slot[1]].dims[slot[2]], slot[1]) is True
+
+
+def _carried(op: Op, slot: tuple, links: dict):
+    """Forward: the output axis a reach of operand ``slot`` passes to, or `_MIXED`."""
+    outs = [s[1] for s in links.get(slot, ()) if s[0] == "out"]
+    return outs[0] if slot[-1] is not _MIXED and len(outs) == 1 and _local(op, slot) else _MIXED
+
+
+def _moved(op: Op, slot: tuple, i: int, links: dict, read: bool):
+    """Backward: input i's axis a reach of ``slot`` (the output gradient's axis, or an operand's the Jacobian reads)
+    passes to, or `_MIXED`: along a group the op acts on coordinate by coordinate, or a read through a matrix
+    product's summed group (`Primitive.summed_products`)."""
+    group = links.get(slot, ()) if slot[-1] is not _MIXED else ()
+    targets = [s for s in group if s[0] == "in" and s[1] == i]
+    if len(targets) != 1:
+        return _MIXED
+    if any(s[0] == "out" for s in group):
+        ok = _local(op, targets[0]) and (slot[0] == "out" or _local(op, slot))
+    else:
+        ok = read and primitives.of(op).summed_products(op)
+    return targets[0][2] if ok else _MIXED
+
+
+def _jacobian_reads(op: Op) -> list[tuple[int, ...]]:
+    """Per input, the operands (inputs, then the parameter at index len(inputs)) its Jacobian reads, as its
+    `Primitive.backward_parity` says (probed with a mixed source per operand)."""
+    probes = [provenance.Parity(0, provenance.source_mask((f"\0operand {j}",))) for j in range(len(op.inputs) + 1)]
+    parts = primitives.of(op).backward_parity(op, provenance.Parity(), list(probes[:-1]),
+                                              probes[-1] if op.param is not None else provenance.Parity())
+    return [tuple(j for j, probe in enumerate(probes) if (part.odd | part.mixed) & probe.mixed) for part in parts]
+
+
 class InitStructure:
     """What `positivity.STRUCTURAL`'s predicates read of a graph at init. ``zero``, ``zeros``: the parameters zero at
     init and each tensor's exact-zero flag there (`onset.zero_at_init`); ``forward``: the derivation's init scales
@@ -171,7 +218,7 @@ class InitStructure:
         self.provenance = provenance.init_provenance(graph)
         self.parity = self.provenance.parity
         self._gradients: dict[str, provenance.Parity] | None = None
-        self._local: dict[str, provenance.Parity] | None = None
+        self._reaches: dict[tuple, tuple[dict, dict]] = {}
         users: dict[str, list[Op]] = {}
         for o in graph.ops:
             if o.param is not None:
@@ -227,67 +274,105 @@ class InitStructure:
         return op in self._renormalising
 
     def gradient_times_input_odd(self, op: Op, over: tuple) -> bool:
-        """Whether the loss gradient at op's output times op's (nonzero) input is odd under the flip of a sign-symmetric
-        draw indexed by a dim of ``over`` (`provenance.odd_product`: g odd and x even, or g even and x odd), neither
-        parity passing through a tensor of no growing dim (`_coordinatewise`): the flip then acts on independent
-        coordinates along the reduced dims, so their average u x / n has the limit E[U X] = 0 (a law of large numbers,
-        not only a zero mean)."""
+        """Whether some coordinate flip makes u x / n -> 0 (u the loss gradient at op's output, x its nonzero input):
+        a sign-symmetric draw (`sign_symmetric_draw`, not depth-tied) whose slice c along one of its axes reaches x and
+        u only at coordinate c of one growing axis of ``over`` (`_reach`), with u x odd under its exact flip
+        (`provenance.odd_product`). Flipping slices independently is then a symmetry that negates u_c x_c alone, so
+        u x / n is a Rademacher average of fixed magnitudes: a law of large numbers, not only a zero mean."""
         g = self._gradient_sweep().get(op.output.name)
         x = op.inputs[0]
-        indexed = provenance.source_mask(key for name in self._symmetric
-                                         if set(self.graph.params[name].shape) & set(over)
-                                         for key in (name, name + provenance.OWN))
-        return (g is not None and self.nonzero(x) and provenance.odd_product(
-            *(provenance.summed_parity(provenance.Parity(parity.odd & indexed, parity.mixed & indexed), self.provenance)
-              for parity in (g, self._coordinatewise()[x.name]))))
+        if g is None or not self.nonzero(x):
+            return False
+        exact = provenance.without_own(self.parity[x.name])
+        for draw in self._draws():
+            mask = provenance.source_mask((draw[0],))
+            if not provenance.odd_product(*(provenance.Parity(p.odd & mask, p.mixed & mask) for p in (g, exact))):
+                continue
+            forward, backward = self._reach(draw)
+            axes = {forward.get(x.name), backward.get(op.output.name)} - {None}
+            dim = x.dims[next(iter(axes))] if len(axes) == 1 and _MIXED not in axes else None
+            if dim in over and provenance.grows((dim,)):
+                return True
+        return False
 
-    def _coordinatewise(self) -> dict[str, provenance.Parity]:
-        """Each tensor's exact-flip parity with every draw that reaches it through a tensor of no growing dim mixed:
-        that tensor is shared by all coordinates (a random scalar flips them together), so such a flip gives no
-        average over a growing dim. A stream start also reads what its updates read (its other layers)."""
-        if self._local is not None:
-            return self._local
-        updates = {}
+    def _draws(self) -> list[tuple]:
+        """Each (parameter, side, axis) of a sign-symmetric draw not tied across depth."""
+        params = self.graph.params
+        return [(name, side, k) for name in sorted(self._symmetric - self.graph.depth_tied)
+                for side in ("group_dims", "out_dims", "in_dims") for k in range(len(getattr(params[name], side)))]
+
+    def _reach(self, draw: tuple) -> tuple[dict, dict]:
+        """Where slice c of ``draw`` reaches each tensor (forward) and each loss gradient (backward): absent where it
+        does not, the axis whose coordinate c alone it reaches, or `_MIXED`. A path stays on one coordinate only through
+        a linked group (`Primitive.axis_links`) that the op acts along coordinate by coordinate (`local_along`,
+        `local_param`; backward, the Jacobian's reads (`_jacobian_reads`) also through a matrix product's summed
+        group, `summed_products`); any other path, e.g. a reduction or contraction over the coordinate, mixes it. A
+        stream start also reads its updates (its other layers); a loss input's gradient vanishing in width reads no
+        draw (its deterministic limit), any other every draw upstream of it."""
+        if draw not in self._reaches:
+            self._reaches[draw] = (forward := self._forward_reach(draw)), self._backward_reach(draw, forward)
+        return self._reaches[draw]
+
+    def _forward_reach(self, draw: tuple) -> dict:
+        name, side, k = draw
+        updates: dict[str, list[str]] = {}
         for o in self.graph.ops:
             if primitives.of(o).stream_role == "update":
                 updates.setdefault(self.graph.stream_of(o.output).name, []).append(o.output.name)
-        up, shared, changed = {}, {}, True
+        reach: dict = {}
+        changed = True
         while changed:
             changed = False
             for op in self.graph.ops:
-                names = [t.name for t in op.inputs] + updates.get(op.output.name, [])
-                p = op.param
-                reached, carried = 0 if p is None else provenance.source_mask((p.name, p.name + provenance.OWN)), 0
-                for name in names:
-                    reached |= up.get(name, 0)
-                    carried |= shared.get(name, 0)
-                if not provenance.grows(op.output.dims):
-                    carried |= reached
-                if (up.get(op.output.name), shared.get(op.output.name)) != (reached, carried):
-                    up[op.output.name], shared[op.output.name], changed = reached, carried, True
-        exact = {name: provenance.without_own(p) for name, p in self.parity.items()}
-        self._local = {name: provenance.Parity(p.odd & ~shared.get(name, 0), p.mixed | shared.get(name, 0))
-                       for name, p in exact.items()}
-        return self._local
+                links = linked_slots(op, primitives.of(op).axis_links(op))
+                parts = [_carried(op, ("in", i, reach[t.name]), links) for i, t in enumerate(op.inputs)
+                         if t.name in reach]
+                parts += [reach[u] for u in updates.get(op.output.name, ()) if u in reach]
+                if op.param is not None and op.param.name == name:
+                    parts.append(_carried(op, ("param", side, k), links))
+                merged = _merge(reach.get(op.output.name), *parts)
+                if merged != reach.get(op.output.name):
+                    reach[op.output.name], changed = merged, True
+        return reach
+
+    def _backward_reach(self, draw: tuple, forward: dict) -> dict:
+        name, side, k = draw
+        grads = self._gradient_sweep()
+        reach = {t.name: _MIXED for t in self.graph.loss_inputs
+                 if not self._vanishing(t) and name in self._upstream(t)}
+        for op in reversed(self.graph.ops):
+            if op.output.name not in grads:
+                continue
+            links, g = linked_slots(op, primitives.of(op).axis_links(op)), reach.get(op.output.name)
+            p = op.param
+            operands = [forward.get(t.name) for t in op.inputs] + [k if p is not None and p.name == name else None]
+            cut, _ = primitives.of(op).backward_zero(op, [self.zeros[t.name] for t in op.inputs],
+                                                     None if p is None else p.name in self.zero)
+            for i, (t, reads) in enumerate(zip(op.inputs, _jacobian_reads(op))):
+                if cut[i]:
+                    continue
+                parts = [] if g is None else [_moved(op, ("out", g), i, links, False)]
+                parts += [_moved(op, ("param", side, operands[j]) if j == len(op.inputs) else ("in", j, operands[j]),
+                                 i, links, True)
+                          for j in reads if operands[j] is not None]
+                reach[t.name] = _merge(reach.get(t.name), *parts)
+        return {n: s for n, s in reach.items() if s is not None}
 
     def _gradient_sweep(self) -> dict[str, provenance.Parity]:
         """Each tensor's loss gradient at init: its parity under the exact flips (absent: identically zero), swept
         back from the loss (`Primitive.backward_parity`). A loss input's gradient is even where the input has no
         growing dim and vanishes in width (its derived init scale: a deterministic limit of the loss's derivative),
         else generic in every draw upstream. A stream's other layers enter through its update ops' generic Jacobians
-        (the stream's parity holds their writes). Only a sign-symmetric draw (`sign_symmetric_draw`) flips; the
-        forward parities are `_coordinatewise`, and a gradient at a tensor of no growing dim is mixed in its flips."""
+        (the stream's parity holds their writes). Only a sign-symmetric draw (`sign_symmetric_draw`) flips."""
         if self._gradients is not None:
             return self._gradients
-        exact = self._coordinatewise()
+        exact = {name: provenance.without_own(p) for name, p in self.parity.items()}
         grads = {t.name: provenance.Parity() if self._vanishing(t) else self._upstream(t)
                  for t in self.graph.loss_inputs}
         for op in reversed(self.graph.ops):
             g, primitive, p = grads.get(op.output.name), primitives.of(op), op.param
             if g is None:
                 continue
-            if not provenance.grows(op.output.dims):          # a shared scalar: its flips act on no coordinate alone
-                g = provenance.Parity(0, g.odd | g.mixed)
             cut, _ = primitive.backward_zero(op, [self.zeros[t.name] for t in op.inputs],
                                              None if p is None else p.name in self.zero)
             flips = p is not None and p.name in self._symmetric
@@ -301,7 +386,7 @@ class InitStructure:
 
     def at_scales(self, forward: dict) -> "InitStructure":
         """This structure read at a derivation's init scales (the conditions met are re-read)."""
-        self.forward, self._gradients, self._met = forward, None, {}
+        self.forward, self._gradients, self._reaches, self._met = forward, None, {}, {}
         return self
 
     def _upstream(self, t) -> provenance.Parity:

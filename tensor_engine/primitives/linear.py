@@ -195,6 +195,12 @@ class Linear(Primitive):
     def local_along(self, op, dim, index):
         return dim not in summed_side(op)
 
+    def local_param(self, op):
+        return True                         # row c of W (its output side) writes output coordinate c only
+
+    def summed_products(self, op):
+        return True                         # W x sums W_oc x_c over the input side
+
     def stated(self, op, assumptions=None):
         """Conditions behind the random-matrix readings and sign-update gains."""
         update = () if assumptions is None else rules.tested_use_stated(

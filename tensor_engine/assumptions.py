@@ -1009,7 +1009,8 @@ ZERO_MEAN_INIT_DRAWS = Stated(
     "init draws (see 'module init redrawn'; a module's own init with a mean the two-seed test misses keeps a Theta(1) "
     "radial share), and reads a vanishing fixed-size loss input's gradient as even: the loss a fixed function with a "
     "continuous gradient near that input's limit (C^1 there; differentiability at the limit alone does not make the "
-    "gradient converge)")
+    "gradient converge); no coordinate of the reduced dim holds a Theta(1) share of the norm's input or output "
+    "gradient")
 
 SYMMETRIC_ACT_INPUT = Stated(
     "symmetric activation input",

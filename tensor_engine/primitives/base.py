@@ -408,6 +408,17 @@ class Primitive:
         invariant to that change (its gradient there is the loss's derivative along it)."""
         return True if self.elementwise else None
 
+    def local_param(self, op: Op) -> bool:
+        """Whether the parameter's entry at a coordinate of an output-linked axis (`axis_links`) reaches only output
+        entries at that coordinate (`attainment.InitStructure.gradient_times_input_odd`). Default: elementwise ops."""
+        return self.elementwise
+
+    def summed_products(self, op: Op) -> bool:
+        """Whether each linked group without an output axis (`axis_links`) is summed as products of its operands'
+        entries at one coordinate (a matrix product), so one operand's gradient at a coordinate reads the others there
+        only (`attainment.InitStructure.gradient_times_input_odd`). Default: not."""
+        return False
+
     def declared_regime_reads(self, op) -> tuple[RegimeRead, ...]:
         """Diagnostic reads (`ratio_of`) of this variant, reported and never applied. The operand reads a forward
         applies are `Regime` effects of its rule set."""

@@ -251,9 +251,11 @@ RMS_NORM_BACKWARD_LOWER_INIT = Claim(
                "hypotheses, the rule's reading mean(u^2)/(ms + eps), exponent g + gain - x, is attained at init with constant 1 - 1/n >= 1/2 "
                "(n >= 2). At init u need not be uncorrelated (delta built from W applied to the normalised output, "
                "e.g. a loss on it): the share can be Theta(1), the constant then `radial_share_bound`'s. The engine "
-               "reads this claim for a norm only where the graph shows the width-limit counterpart: u x is odd under "
-               "a zero-mean draw's sign flip (u odd and x even, as under a fresh readout, or u even and x odd), so "
-               "E[U X] = 0 and cos^2(u, x) -> 0 (P39's executed radial share), over a growing statistic; a loss "
+               "reads this claim for a norm only where the graph shows a per-coordinate flip: a zero-mean draw whose "
+               "slice c along a growing reduced dim reaches x and u only at coordinate c (no reduction or contraction "
+               "over that dim on the way), with u x odd under it (u odd and x even, as under a fresh readout of y, or "
+               "u even and x odd): flipping the slices independently makes u x / n a Rademacher average, so "
+               "cos^2(u, x) -> 0 (P39's executed radial share) where no coordinate holds a Theta(1) share; a loss "
                "input of no growing dim counts as deterministic only where its derived init scale vanishes, and the "
                "draws are the engine's (stated `zero-mean init draws`); "
                "elsewhere the term is upper_only. "
@@ -590,7 +592,8 @@ def _renormalised_inputs(op, init) -> bool:
 
 
 def _gradient_times_input_odd(op, init) -> bool:
-    """u x odd under a zero-mean draw's flip, so cos^2(u, x) -> 0 (`InitStructure.gradient_times_input_odd`)."""
+    """u x odd under a per-coordinate flip along the reduced dim, so cos^2(u, x) -> 0
+    (`InitStructure.gradient_times_input_odd`)."""
     return init.gradient_times_input_odd(op, op.attrs["over"].extents)
 
 
