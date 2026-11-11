@@ -217,8 +217,8 @@ class Linear(Primitive):
         p = op.param
         if op.value_mapped or p.ball is not None:
             return None
-        count = op.attrs.get("uses", ONE).max(op.attrs.get("positions", ONE))
-        return chronology.MatrixUse(bool(op.attrs.get("transpose")), p.fan_out, p.fan_in, count)
+        return chronology.MatrixUse(bool(op.attrs.get("transpose")), p.fan_out, p.fan_in, op.attrs.get("uses", ONE),
+                                    op.attrs.get("positions", ONE))
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
     @staticmethod

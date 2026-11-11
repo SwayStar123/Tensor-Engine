@@ -1,9 +1,9 @@
 """The per-use chronology guard (`chronology`, P51 Theorem 1A, claims.TRANSPOSE_EVENT_PROGRAM): which sources it
-certifies, hypothesis by hypothesis, and whether the init reading of `random backward independence` is discharged at
-the uses it reads. Each graph that passes has a twin just outside one hypothesis that keeps the statement. Executed
-checks run the shipped ops (float64 `torch_ops`, torch autograd): a certified program's backward ratio inside the
-theorem's band at the claim's constants, and a transposed-forward-transposed program whose ratio leaves the ordered
-band (the tied embedding / unembedding control is `test_backward_chronology`'s).
+certifies, hypothesis by hypothesis, and at which uses the init reading of `random backward independence` is
+discharged (read per vector, no growing copy sum after it). Each graph that passes has a twin just outside one
+hypothesis that keeps the statement. Executed checks run the shipped ops (float64 `torch_ops`, `GraphModel`, torch
+autograd): a certified program's backward ratio in the limit band and the theorem's, and programs outside the guard
+whose ratio leaves them (the tied embedding / unembedding control is `test_backward_chronology`'s).
 """
 from __future__ import annotations
 
@@ -13,24 +13,42 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Assumptions, Graph, Mono, chronology, claims, derive_for, provenance, torch_ops
+from tensor_engine import Assumptions, Graph, Mono, chronology, derive_for, provenance, torch_ops
 from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE
 from tensor_engine.calculus import SGD
+from tensor_engine.init_law import InitLaw, stated
 from tensor_engine.model_zoo import models as M
 from tensor_engine.norm_ball import NormBall
-from tensor_engine.torch_model import loss_fn
+from tensor_engine.parameterization import parameterize
+from tensor_engine.primitives import of
+from tensor_engine.torch_model import GraphModel, Shape, loss_fn
 
 INIT = Assumptions(gradient_scale="init")
 SEEDS = 8
 SIGMAS = 4                  # two-sided ~6e-5 per check for a ratio of seed means (`test_backward_chronology`)
 DELTA = 0.05                # the theorem's failure probability at the executed positive check
+HALF = Mono.of(width=Fraction(1, 2))
+TRAINED_MLP = {"W_in", "b_in"}      # upstream of W_h1^T g, the one random backward over a growing fan-out
+
+
+def _chronology(graph: Graph) -> chronology.Chronology:
+    """The guard's output on the graph `derive_for` derives at init gradients."""
+    d = derive_for(graph, SGD, INIT)
+    reads = provenance.backward_reads(d.graph, d.assumptions, d.scales)
+    return chronology.analyse(d.graph, {op.output.name: frozenset(f) for op, f in reads.items()})
 
 
 def _certified(graph: Graph) -> dict[str, bool]:
-    """The guard's certified sources -> orientation, on the graph `derive_for` derives at init gradients."""
+    """The guard's certified sources -> orientation."""
+    return dict(_chronology(graph).flipped)
+
+
+def _discharged(graph: Graph) -> set[str]:
+    """The uses (by output) at whose backward the guard discharges the init reading."""
     d = derive_for(graph, SGD, INIT)
-    reads = provenance.backward_reads(d.graph, d.assumptions, d.scales)
-    return dict(chronology.analyse(d.graph, {op.output.name: frozenset(f) for op, f in reads.items()}).flipped)
+    chron = _chronology(graph)
+    return {op.output.name for op in d.graph.ops if op.param is not None and of(op).matrix_use(op) is not None
+            and chronology.ordered(chron, op)}
 
 
 def _carriers(graph: Graph, assumptions: Assumptions = INIT, stated=RANDOM_BACKWARD_INDEPENDENCE) -> set[str]:
@@ -39,7 +57,7 @@ def _carriers(graph: Graph, assumptions: Assumptions = INIT, stated=RANDOM_BACKW
 
 def _chain(width_out: int = 1, uses: Mono | None = None, zero_init: bool = False, seq: Mono = Mono()) -> Graph:
     """tok -> E -> W -> tanh -> loss: W^T g is read on E's gradient. ``width_out``: W's fan-out exponent (fan-in n),
-    ``uses``: W's vectors per use, ``seq``: the sequence's positions."""
+    ``uses``: W's vectors per position, ``seq``: the sequence's positions."""
     g = Graph(seq=seq)
     vocab, n, m = g.dim("vocab"), g.dim("n", width=1), g.dim("m", width=width_out)
     g.loss(g.act(g.linear(g.linear(g.input("tok", vocab), n, "E"), m, "W", uses=uses, zero_init=zero_init), "tanh"))
@@ -51,12 +69,12 @@ def _chain(width_out: int = 1, uses: Mono | None = None, zero_init: bool = False
 def test_ordinary_untied_networks_are_certified_and_discharge_the_init_reading():
     """Every matrix of an MLP and of an unrolled untied transformer is used forward, then transposed in the reverse
     pass: all certified (a fixed-fan-in input map in its transposed orientation), the init reading discharged on every
-    parameter, the trained one stated."""
+    parameter, the trained one stated upstream of the MLP's hidden backward."""
     for graph in (M.mlp(), M.transformer()):
         matrices = {name for name, p in graph.params.items() if p.is_matrix}
         assert _certified(graph).keys() == matrices
         assert _carriers(graph) == set()
-        assert _carriers(graph, Assumptions(), TRAINED_RANDOM_BACKWARD_INDEPENDENCE)
+    assert _carriers(M.mlp(), Assumptions(), TRAINED_RANDOM_BACKWARD_INDEPENDENCE) == TRAINED_MLP
     assert _certified(M.mlp()) == {"W_in": True, "W_h1": False, "W_out": False}
 
 
@@ -221,6 +239,18 @@ def test_only_a_gaussian_draw_is_a_source():
     assert _carriers(frozen) == set()
 
 
+def test_a_non_gaussian_init_law_states_what_the_guard_discharges():
+    """The derivation reads its draws as Gaussian; a uniform or orthogonal law is chosen at execution, where its own
+    statement (`init_law.stated`, returned by `codegen` and `Traced.init_`) names the init reading the guard
+    discharged, on a graph whose sources it certifies."""
+    graph = _chain()
+    assert _certified(graph) and _carriers(graph) == set()
+    assert stated(InitLaw.GAUSSIAN, graph) == ()
+    for law in (InitLaw.UNIFORM, InitLaw.ORTHOGONAL):
+        (law_stated,) = stated(law, graph)
+        assert RANDOM_BACKWARD_INDEPENDENCE.name in law_stated.statement
+
+
 # ----- (c), (d) the caps and the ray condition -------------------------------------------------------------------------
 
 @pytest.mark.parametrize("width_out, certified", [(1, True), (0, True), (2, False)])
@@ -245,6 +275,25 @@ def test_a_sequence_as_long_as_the_fan_in_is_not_certified(seq, certified):
     assert ("E" in _carriers(_chain(seq=seq))) is not certified
 
 
+@pytest.mark.parametrize("rate, certified", [(Fraction(2, 5), True), (Fraction(3, 5), False)])
+def test_a_use_counts_its_uses_at_every_position(rate, certified):
+    """Vectors per use are uses x positions: n^rate uses at each of n^rate positions pass on fan-in n only while
+    2 rate < 1."""
+    scale = Mono.of(width=rate)
+    assert ("W" in _certified(_chain(uses=scale, seq=scale))) is certified
+    assert ("E" in _carriers(_chain(uses=scale, seq=scale))) is not certified
+
+
+def test_a_graph_without_a_scaling_axis_certifies_nothing():
+    """The theorem is asymptotic in the fan-in: with no axis nothing grows and no source is certified (nor is the
+    reading, gated on a growing fan-out, made)."""
+    g = Graph()
+    vocab, n = g.dim("vocab"), g.dim("n")
+    g.loss(g.act(g.linear(g.linear(g.input("tok", vocab), n, "E"), n, "W"), "tanh"))
+    assert not g.scaling_axes
+    assert _certified(g) == {}
+
+
 def test_one_large_count_drops_every_source_it_outgrows():
     """u is a max over the certified sources: a second source with fan-in n^1/2 is dropped once W's count reaches it,
     while W itself, at fan-in n, stays."""
@@ -256,11 +305,101 @@ def test_one_large_count_drops_every_source_it_outgrows():
     assert "W" in certified and "S" not in certified
 
 
+# ----- read per vector: no window fold at the use, no growing copy sum after it ----------------------------------------
+
+def _copies_contracted() -> Graph:
+    """x -> V (fixed slot) -> expand into ~n heads -> W_c contracting the heads x slot copies -> loss: expand's backward
+    sums the copies' slices of W_c^T g, whose Z-dot parts (proportional to the copied v) add coherently."""
+    g = Graph()
+    d_in, slot, heads, n = g.dim("in"), g.dim("slot"), g.dim("heads", width=1), g.dim("hidden", width=1)
+    v = g.linear(g.input("x", d_in), slot, "V")
+    g.loss(g.linear(g.expand(v, (heads, slot), "v_rep", new=(0,)), n, "W_c"))
+    return g
+
+
+def _copies_shared(rate: Fraction) -> Graph:
+    """tok -> E -> expand into n^rate copies -> W applied to each copy -> loss: expand sums W^T g_h over the copies."""
+    g = Graph()
+    vocab, n, r = g.dim("vocab"), g.dim("n", width=1), g.dim("r", base_size=2, width=rate)
+    x = g.linear(g.input("tok", vocab), n, "E")
+    g.loss(g.linear(g.expand(x, (r, n), "x_rep", new=(0,)), n, "W", over=(n,)))
+    return g
+
+
+def test_a_growing_copy_sum_after_the_use_keeps_the_statement():
+    """W_c and W are certified sources, read per vector, but their transposed vectors (or slices of one) are summed
+    over copies by expand's backward: the init reading stays stated upstream (V, E), for a fixed number of copies too
+    (a constant bounds the sum from above, nothing from below)."""
+    assert _certified(_copies_contracted()) == {"W_c": False}
+    assert _discharged(_copies_contracted()) == set()
+    assert _carriers(_copies_contracted()) == {"V"}
+    assert _certified(_copies_shared(Fraction(1, 2))) == {"E": True, "W": False}
+    assert _discharged(_copies_shared(Fraction(1, 2))) == set()
+    assert _carriers(_copies_shared(Fraction(1, 2))) == {"E"}
+    assert _discharged(_copies_shared(Fraction(0))) == set()
+    assert _carriers(_copies_shared(Fraction(0))) == {"E"}
+
+
+def _experts(batched: bool, rate: int) -> Graph:
+    """tok -> E -> G = 4 n^rate experts W_g x, as one broadcast use (the stacked G n x n matrix) or batched on
+    expand(x)."""
+    g = Graph()
+    vocab, n = g.dim("vocab"), g.dim("n", width=1)
+    experts = g.dim("experts", base_size=4, width=rate)
+    x = g.linear(g.input("tok", vocab), n, "E")
+    if batched:
+        x = g.expand(x, (experts, n), "x_rep", new=(0,))
+    g.loss(g.grouped(x, experts, n, "W"))
+    return g
+
+
+@pytest.mark.parametrize("rate, carriers", [(1, {"E"}), (0, set())])
+def test_a_grouped_use_broadcast_or_batched_on_copies(rate, carriers):
+    """`Grouped.matrix_use`: a broadcast use applies the stacked members (rows G n), a batched one each member. With
+    a growing group the stacked rho grows (broadcast refused) and expand sums a growing number of members' W_g^T g_g
+    (batched: certified per member, not discharged). With a fixed group the stacked use is the theorem's object
+    (band [1, 1 + G]: discharged); the batched spelling still sums copies and keeps the statement (conservative)."""
+    assert ("W" in _certified(_experts(False, rate))) is not rate
+    assert _certified(_experts(True, rate))["W"] is False
+    assert _discharged(_experts(False, rate)) == (set() if rate else {"W"})
+    assert _carriers(_experts(False, rate)) == carriers
+    assert _discharged(_experts(True, rate)) == set()
+    assert _carriers(_experts(True, rate)) == {"E"}
+
+
+@pytest.mark.parametrize("base, grouped", [(1, False), (3, False), (3, True)])
+def test_a_convolution_folds_its_windows_and_keeps_the_statement(base, grouped):
+    """A convolution's backward (grouped or not) sums the transposed vectors of the windows that overlap each input
+    position (col2im), not one W^T g: its source is certified, the reading at it is not discharged (a one-wide kernel
+    too: its position map is not position-wise)."""
+    g = Graph()
+    vocab, n, kernel = g.dim("vocab"), g.dim("n", width=1), g.dim("kernel", base_size=base)
+    groups = g.dim("groups", base_size=2)
+    x = g.linear(g.input("tok", vocab), (groups, n) if grouped else n, "E")
+    y = g.grouped_conv(x, groups, n, n, kernel, "W") if grouped else g.conv(x, n, kernel, "W")
+    g.loss(g.act(y, "tanh"))
+    assert _certified(g) == {"E": True, "W": False}
+    assert _discharged(g) == set()
+    assert _carriers(g) == {"E"}
+
+
+@pytest.mark.parametrize("seq, discharged", [(Mono(), {"W"}), (HALF, set())])
+def test_a_growing_mix_over_positions_after_the_use_keeps_the_statement(seq, discharged):
+    """A position-mixing op (here a convolution, its own use folded) between the input and W sums W's per-position
+    transposed vectors over the sequence in its backward: with a growing sequence W's reading stays stated."""
+    g = Graph(seq=seq)
+    vocab, n, kernel = g.dim("vocab"), g.dim("n", width=1), g.dim("kernel", base_size=3)
+    mixed = g.conv(g.linear(g.input("tok", vocab), n, "E"), n, kernel, "C")
+    g.loss(g.act(g.linear(g.act(mixed, "tanh"), n, "W"), "tanh"))
+    assert {"E", "C", "W"} <= _certified(g).keys()
+    assert _discharged(g) == discharged
+
+
 # ----- executed through the shipped ops --------------------------------------------------------------------------------
 
-def _positive_ratio(d: int, m: int, seed: int) -> float:
-    """tok -> E (one-hot column) -> W (m x d, N(0, 1/d)) -> cross-entropy (`torch_model.loss_fn`): R / (rho Q) =
-    |W^T g|^2 / |g|^2 at W's backward."""
+def _positive_terms(d: int, m: int, seed: int) -> tuple[float, float]:
+    """tok -> E (one-hot column) -> W (m x d, N(0, 1/d)) -> cross-entropy (`torch_model.loss_fn`): |W^T g|^2 and its
+    CLT size |g|^2 at W's backward."""
     gen = torch.Generator().manual_seed(seed)
     E = torch.randn(d, 8, generator=gen, dtype=torch.float64)
     W = torch.randn(m, d, generator=gen, dtype=torch.float64) / math.sqrt(d)
@@ -271,21 +410,68 @@ def _positive_ratio(d: int, m: int, seed: int) -> float:
     logits = torch_ops.linear(x, W, 1, 1)
     logits.retain_grad()
     loss_fn([logits], torch.tensor([seed % m])).backward()
-    return float(x.grad.pow(2).sum() / logits.grad.pow(2).sum())
+    return float(x.grad.pow(2).sum()), float(logits.grad.pow(2).sum())
 
 
-def test_a_certified_program_lies_in_the_theorem_band():
-    """The executed program of a certified graph (E and W certified, one vector per use) at d = 2^17, m = 256: each
-    seed's ratio lies in the band [1 - eps, 1 + rho + eps] the claim's constants give at M = 2 sources, delta 0.05."""
-    d, m = 2 ** 17, 256
+def _ratio_of_means(pairs: list[tuple[float, float]]) -> tuple[float, float]:
+    """mean(num) / mean(den) over the seeds and its delta-method standard error."""
+    num, den = (sum(v) / len(pairs) for v in zip(*pairs))
+    ratio = num / den
+    residuals = [a - ratio * b for a, b in pairs]
+    mean = sum(residuals) / len(pairs)
+    return ratio, math.sqrt(sum((r - mean) ** 2 for r in residuals) / (len(pairs) - 1) / len(pairs)) / den
+
+
+def test_a_certified_program_lies_in_the_limit_band_and_the_theorems():
+    """The executed program of a certified graph at d = 2^14, m = 256, with rho, the sources and their use counts read
+    from the guard: the ratio of seed means lies in the limit band [1, 1 + rho] (P39) up to SIGMAS standard errors, and
+    each seed's ratio in the theorem's band at delta (one vector per use)."""
+    d, m = 2 ** 14, 256
     g = Graph()
     vocab, n, out = g.dim("vocab", base_size=8), g.dim("n", width=1, base_size=d), g.dim("out", base_size=m)
     g.loss(g.linear(g.linear(g.input("tok", vocab), n, "E"), out, "W"))
-    assert _certified(g) == {"E": True, "W": False}
+    chron = _chronology(g)
+    assert chron.flipped == {"E": True, "W": False} and _discharged(g) == {"W"}
     assert _carriers(g) == set()
-    lower, upper = claims.TRANSPOSE_EVENT_PROGRAM.evaluate(rho=m / d, counts=(1, 1), sources=2, delta=DELTA, d=d)
-    for seed in range(4):
-        assert lower <= _positive_ratio(d, m, seed) <= upper, seed
+    stored = g.params["W"]
+    rows, cols = (math.prod(dim.base_size for dim in dims) for dims in (stored.out_dims, stored.in_dims))
+    rows, cols = (cols, rows) if chron.flipped["W"] else (rows, cols)
+    band = chron.band(rows / cols, 1, DELTA, cols)
+    pairs = [_positive_terms(d, m, seed) for seed in range(SEEDS)]
+    for seed, (num, den) in enumerate(pairs):
+        assert band[0] <= num / den <= band[1], seed
+    ratio, se = _ratio_of_means(pairs)
+    assert 1 - SIGMAS * se <= ratio <= 1 + rows / cols + SIGMAS * se, (ratio, se)
+
+
+def _expert_terms(batched: bool, ratio: int, seed: int) -> tuple[float, float]:
+    """`_experts` executed by `GraphModel` at n = 16 ratio, G = 2 ratio, quadratic loss: E's output gradient (expand's
+    or the broadcast backward's sum of the members' W_g^T g_g) and its CLT size sum_g s^2 fan-in |g_g|^2."""
+    g = _experts(batched, 1)
+    d = derive_for(g, SGD, INIT)
+    torch.manual_seed(seed)
+    model = GraphModel(g, d, parameterize(d, SGD), Shape({"vocab": 8, "n": 16, "experts": 2}, {"width": ratio}, {}))
+    (y,), record = model.double().forward(torch.tensor([[seed % 8]]), record=True, retain_grad=True)
+    y.pow(2).sum().div(2).backward()
+    W = model.used_parameter(next(op for op in g.ops if op.output.name == "W"), 0).detach()
+    clt = W.pow(2).mean().item() * W.shape[-1] * record["W"][0].grad.pow(2).sum().item()
+    return record["E"][0].grad.pow(2).sum().item(), clt
+
+
+def test_a_growing_copy_sum_leaves_every_band_executed():
+    """Negative control (`_experts`, G growing with n): both spellings execute the same program, whose input gradient
+    over its CLT size grows with G (about G + 1), past the per-vector band's 1 + rho = 2; the guard keeps the init
+    reading stated on E in both."""
+    by_width = []
+    for ratio in (2, 8):
+        found = [_ratio_of_means([_expert_terms(batched, ratio, seed) for seed in range(SEEDS)])
+                 for batched in (False, True)]
+        assert found[0] == pytest.approx(found[1], rel=1e-12)
+        by_width.append(found[1])
+    (small, small_se), (large, large_se) = by_width
+    assert small - SIGMAS * small_se > 2, (small, small_se)
+    assert large - small > SIGMAS * math.hypot(small_se, large_se), (small, large)
+    assert _carriers(_experts(False, 1)) == _carriers(_experts(True, 1)) == {"E"}
 
 
 def _transposed_forward_terms(n: int, seed: int) -> tuple[float, float]:
@@ -315,12 +501,7 @@ def test_a_transposed_forward_transposed_program_leaves_the_band_and_stays_state
     against 1 is checked, by SIGMAS standard errors of the ratio of seed means). The guard refuses S and the engine
     states the init reading on S's gradient."""
     for n in (256, 512):
-        pairs = [_transposed_forward_terms(n, seed) for seed in range(SEEDS)]
-        num, den = (sum(v) / SEEDS for v in zip(*pairs))
-        ratio = num / den
-        residuals = [a - ratio * b for a, b in pairs]
-        mean = sum(residuals) / SEEDS
-        se = math.sqrt(sum((r - mean) ** 2 for r in residuals) / (SEEDS - 1) / SEEDS) / den
+        ratio, se = _ratio_of_means([_transposed_forward_terms(n, seed) for seed in range(SEEDS)])
         assert ratio + SIGMAS * se < 1, (n, ratio, se)
     assert "S" not in _certified(_transposed_forward_graph())
     assert "S" in _carriers(_transposed_forward_graph())

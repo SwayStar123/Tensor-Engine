@@ -3,7 +3,8 @@ import pytest
 
 from tensor_engine import Assumptions, Mono, activations, primitives
 from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, ROUTED_SIGN_COHERENCE, TESTED_USE_NONCANCELLATION,
-                                       TRAINED_RANDOM_BACKWARD_INDEPENDENCE, VANISHING_Z_DOT, declared_positions)
+                                       TRAINED_RANDOM_BACKWARD_INDEPENDENCE, VANISHING_Z_DOT, GradientScale,
+                                       declared_positions)
 from tensor_engine.exponents import ONE, Envelope
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.rulelang import DIRECTIONS
@@ -224,7 +225,7 @@ def _carriers(graph, stated=None, optimizer=None, assumptions=Assumptions()):
 
 def _random_backward(assumptions):
     """The random backward reading at ``assumptions``' gradient scale (`Stated.trained`)."""
-    init = assumptions.gradient_scale == Assumptions(gradient_scale="init").gradient_scale
+    init = assumptions.gradient_scale == GradientScale.INIT
     return RANDOM_BACKWARD_INDEPENDENCE if init else TRAINED_RANDOM_BACKWARD_INDEPENDENCE
 
 

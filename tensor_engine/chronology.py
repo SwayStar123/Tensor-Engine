@@ -1,31 +1,22 @@
-"""Forward-before-transpose chronology at init, decided per source from the graph (P51 Theorem 1A,
-claims.TRANSPOSE_EVENT_PROGRAM).
+"""Forward-before-transpose chronology at init (P51 Theorem 1A, claims.TRANSPOSE_EVENT_PROGRAM), decided per source.
 
-The executed init pass is a program of matrix-vector uses of iid Gaussian sources whose every input is a measurable
-function of earlier outputs and of data independent of the sources (norms, moments, gates and the loss gradient
-included). A source is a parameter that is a random draw at every copy (`measurable.Facts.draws`: the engine's Gaussian
-init, any other law stating its own limits, `init_law.stated`; the data is independent of it, measurable's data atom)
-and whose every read is a counted matrix-vector use (`Primitive.matrix_use`; any other read is uncounted access). Its
-uses are those of the forward pass and their live reverse-pass transposes (the backward of W x is W^T g, of W^T x is
-W g): a gradient is live where the loss reaches it and its tensor depends on a parameter through ops that pass gradient
-(stop_gradient cuts it; a parameter's own gradient is no use of it). The theorem is symmetric under W <-> W^T, so a
-source's orientation picks which kind of use is forward-type.
-
-Certified: sources, each oriented, such that (b) the dataflow graph of the forward, loss and reverse pass plus an edge
-from every forward-type to every transposed-type use of every certified source is acyclic (a repeated block's output
-feeds its stream, forward and backward: a cycle through that loop is a reuse across layers, of a depth-tied source or,
-conservatively, a layer-local one); (d) on every scaling axis of the graph each certified source's fan ratio rho = rows
-/ cols (as oriented) does not grow and every certified use's vector count (c: times the blocks repeating it, for a
-depth-tied source) grows strictly slower than its cols, so the log of the number of sources is o(cols) too. Sources
-failing either are dropped until both hold. There the reading of rms(W^T g) at sigma + f/2 + gamma + kappa
-(claims.LINEAR_BACKWARD_RANDOM) is the tolerated band [1 - eps, 1 + rho + eps] times the CLT size with probability
-1 - delta. Init only: the trained reading stays stated (`assumptions.TRAINED_RANDOM_BACKWARD_INDEPENDENCE`).
+A source is an iid Gaussian draw (`measurable.Facts.draws`; another init law states its own limits, `init_law.stated`)
+read only by counted matrix-vector uses (`Primitive.matrix_use`); its uses are the forward ones and their live
+reverse-pass transposes, oriented by whichever kind comes first. Certified: sources such that, jointly,
+(b) every forward-type use precedes every transposed-type one in the forward, loss and reverse pass (a repeated block's
+output feeds its stream), and (d) on every scaling axis, of which there is one at least, rho = rows / cols does not grow
+and each use's vector count (max(uses x sequence, P_eff), x a depth-tied source's layers) grows slower than cols.
+The theorem bounds each transposed vector W^T g; its reading is discharged only at a use read per vector: one whose
+output position reads one input position (no fold of overlapping windows) and whose input gradient no growing sum over
+copies, or over a growing number of positions, reads later (`analyse`'s ``summed``), where the vectors' Z-dot parts, proportional to their shared
+inputs, add coherently. Init only (`assumptions.TRAINED_RANDOM_BACKWARD_INDEPENDENCE`).
 """
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from .claims import TRANSPOSE_EVENT_PROGRAM
 from .exponents import ONE, Mono, Scale
 from .graph import Graph, Op
 
@@ -35,21 +26,30 @@ class MatrixUse:
     transposed: bool    # its forward applies the source transposed (W^T x)
     rows: Mono          # the source's rows as stored (a broadcast group's members stacked)
     cols: Mono
-    count: Scale        # vectors per use, at most (its hard use count `Graph._parameter_uses` and its P_eff)
+    count: Scale        # vectors per position (its hard use count `Graph._parameter_uses`)
+    positions: Scale    # its P_eff: vectors per step, at least
 
 
 @dataclass(frozen=True)
 class Chronology:
     flipped: Mapping[str, bool]     # certified source -> whether its forward-type uses apply it transposed
+    uses: Mapping[str, int]         # certified source -> its most uses of one kind (forward- or transposed-type)
+    summed: frozenset[str]          # tensors whose gradient a sum over copies (or growing positions) reads later
+
+    def band(self, rho: float, vectors: int, delta: float, d: int) -> tuple[float, float] | None:
+        """The theorem's band of R / (rho Q) over these certified sources, ``vectors`` per use, at fan ratio ``rho``,
+        fan-in ``d`` and failure probability ``delta`` (None: the theorem is silent there)."""
+        counts = tuple(vectors * n for n in self.uses.values())
+        return TRANSPOSE_EVENT_PROGRAM.evaluate(rho=rho, counts=counts, sources=len(self.flipped), delta=delta, d=d)
 
 
 def ordered(chronology: Chronology, op: Op) -> bool:
-    """``op``'s backward to its input (W^T g of a use W x) is a transposed-type use of a certified source."""
-    from .claims import TRANSPOSE_EVENT_PROGRAM
+    """``op``'s backward to its input (W^T g of a use W x) is a transposed-type use of a certified source, read per
+    vector."""
     from .primitives import of
     use = of(op).matrix_use(op)
-    _ = TRANSPOSE_EVENT_PROGRAM     # the claim whose hypotheses `analyse` decided for the certified sources
-    return use is not None and chronology.flipped.get(op.param.name) == use.transposed
+    return (use is not None and chronology.flipped.get(op.param.name) == use.transposed
+            and of(op).position_map(op).rows is not None and op.inputs[0].name not in chronology.summed)
 
 
 @dataclass(frozen=True)
@@ -63,7 +63,8 @@ def analyse(graph: Graph, gradients: Mapping[str, frozenset[int]]) -> Chronology
     """The certified sources of ``graph`` (module docstring); ``gradients``: each op's (by output name) inputs its
     gradient reaches (`provenance.backward_reads`)."""
     from .roles import blocks
-    edges, backward = _dataflow(graph, gradients, blocks(graph).values())
+    repeated = blocks(graph).values()
+    edges, backward = _dataflow(graph, gradients, repeated)
     sources = _sources(graph, backward)
     axes = graph.scaling_axes
     flipped = {}
@@ -81,15 +82,40 @@ def analyse(graph: Graph, gradients: Mapping[str, frozenset[int]]) -> Chronology
                 joint.setdefault(node, set()).update(transposed)
         kept = {name: flip for name, flip in flipped.items() if _passes(sources[name], flip, caps, joint, axes)}
         if kept == flipped:
-            return Chronology(kept)
+            break
         flipped = kept
+    uses = {name: max(map(len, _split(sources[name], flip))) for name, flip in flipped.items()}
+    return Chronology(flipped, uses, _summed(graph, gradients, repeated))
+
+
+def _summed(graph: Graph, gradients: Mapping[str, frozenset[int]], repeated) -> frozenset[str]:
+    """The tensors downstream, along ops passing gradient, of an op whose backward sums copies of its input's gradient
+    (`Primitive.copy_axes`; any count: no bound excludes their cancellation, and `BROADCAST_BACKWARD_SUM`'s
+    uncorrelated copies state nothing) or a growing number of positions' (an output position reading another)."""
+    from .primitives import of
+    from .provenance import count_grows
+
+    def sums(op: Op) -> bool:
+        return bool(of(op).copy_axes(op, repeated=True)) or (of(op).position_map(op).rows is None
+                                                             and count_grows(graph.seq))
+
+    out: set[str] = set()
+    while True:
+        before = len(out)
+        for op in graph.ops:
+            if sums(op) or any(op.inputs[i].name in out for i in gradients.get(op.output.name, ())):
+                out.add(op.output.name)
+        out |= {block.stream.name for block in repeated if block.output.name in out}
+        if len(out) == before:
+            return frozenset(out)
 
 
 def _passes(source: _Source, flip: bool, caps: list[Scale], edges: Mapping, axes) -> bool:
-    """Oriented by ``flip``: on every axis rho does not grow and each of ``caps`` grows strictly slower than its cols,
-    and no transposed-type use reaches a forward-type one along ``edges``."""
+    """Oriented by ``flip``: on every axis (one at least) rho does not grow and each of ``caps`` grows strictly slower
+    than its cols, and no transposed-type use reaches a forward-type one along ``edges``."""
     rows, cols = (source.cols, source.rows) if flip else (source.rows, source.cols)
-    return (all((rows - cols).get(a) <= 0 and all(cap.get(a) < cols.get(a) for cap in caps) for a in axes)
+    return (bool(axes) and all((rows - cols).get(a) <= 0 and all(cap.get(a) < cols.get(a) for cap in caps)
+                               for a in axes)
             and not _reaches(edges, *_split(source, flip)))
 
 
@@ -192,7 +218,7 @@ def _sources(graph: Graph, backward: set[str]) -> dict[str, _Source]:
             continue
         uses = []
         for op, use, (_, size) in zip(ops, found, held):
-            count = use.count.max(graph.seq) + (size if tied else ONE)       # a sequence's positions, at most
+            count = (use.count + graph.seq).max(use.positions) + (size if tied else ONE)
             uses.append((("f", op.output.name), use.transposed, count))
             if op.output.name in backward:
                 uses.append((("b", op.output.name), not use.transposed, count))

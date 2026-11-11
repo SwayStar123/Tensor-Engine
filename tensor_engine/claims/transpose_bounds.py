@@ -161,8 +161,8 @@ def _band(constants, rho, counts, sources, delta, d):
 
 TRANSPOSE_EVENT_PROGRAM = Claim(
     name="transpose_event_program",
-    used_by=("chronology.ordered (per use: discharges RANDOM_BACKWARD_INDEPENDENCE's init reading where its hypotheses "
-             "are decided from the graph, `chronology.analyse`)"),
+    used_by=("chronology.Chronology.band (the certified sources' band); the guard chronology.ordered discharges "
+             "RANDOM_BACKWARD_INDEPENDENCE's init reading at a certified use read per vector"),
     statement=("P51 Theorem 1A on the executed program (GenX): matrix-vector uses Ops.linear / Ops.linearT of iid "
                "Gaussian sources (N x N), every input a measurable function of earlier outputs and of fixed data "
                "(norms, empirical moments, gates and the loss gradient allowed). Certified source w: the top-left "

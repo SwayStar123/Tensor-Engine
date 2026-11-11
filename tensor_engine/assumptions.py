@@ -394,16 +394,8 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "The backward product W0^T g of a random init matrix at init is read at its CLT size over fan-out "
     "(claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from g's dependence on W0 neither cancels the CLT term nor "
     "exceeds it by more than a constant. Discharged at a use `chronology.ordered` certifies (P51 Theorem 1A, "
-    "claims.TRANSPOSE_EVENT_PROGRAM): an iid Gaussian source read only by counted matrix-vector uses, every "
-    "forward-type use before every transposed-type one over the init forward, loss and reverse pass of every certified "
-    "source at once, fan ratio O(1) and every certified use count o(fan-in) on every scaling axis; there the product's "
-    "mean square is within [1 - eps, 1 + rho + eps] of the CLT size with high probability (a tolerated two-sided size, "
-    "not independence or a CLT equality). In the width limit at fixed rho with every forward use first it lies in "
-    "[1, 1 + rho] (P39; Lean: claims.TRANSPOSE_SANDWICH_LIMIT). In any order the bounds are [(1 - rho^1/2)_+^2, "
-    "(1 + rho^1/2)^2], so a square W0 reused on inputs built from W0^T (a transposed use in the forward pass, a tied "
-    "embedding and unembedding) can cancel it or exceed 1 + rho (P51 6.1: 5/2 and 14/5). A fan ratio growing with "
-    "width has only the operator-norm upper bound when fan-out <= fan-in (claims.PROPAGATION_SPLIT). At training "
-    "gradient scale the reading is `trained random backward independence`.",
+    "claims.TRANSPOSE_EVENT_PROGRAM: within [1 - eps, 1 + rho + eps] of the CLT size). Out of order a square W0 can "
+    "cancel it or exceed 1 + rho (P51 6.1). At training gradient scale: `trained random backward independence`.",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
                    "transpose_sandwich", "transpose_sandwich_limit", "transpose_unordered", "transpose_event_program"),
     trained=TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
