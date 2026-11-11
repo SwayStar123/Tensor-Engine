@@ -272,9 +272,10 @@ class Norm(Primitive):
 
     def renormalised_axes(self, op):
         over = op.attrs["over"]
-        if not self.renormalises_output(op) or over.groups != 1:
-            return None
-        return tuple(map(op.output.dims.index, over.extents))
+        dims = op.output.dims
+        if not self.renormalises_output(op) or over.groups != 1 or len(set(dims)) != len(dims):
+            return None             # a repeated dim leaves its axis ambiguous
+        return tuple(map(dims.index, over.extents))
 
     def floored(self, op):
         """Whether the divisor is bounded below by a positive constant: an added epsilon or a clamp (`clamp=True`)."""

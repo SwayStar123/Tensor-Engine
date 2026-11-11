@@ -220,12 +220,15 @@ def test_attention_over_maps_of_one_normed_input_falls_with_its_scores_where_seq
     covariance falls with them: the engine reads o ~ max(T^-1/2, sd(z) P^1/2) v = width^-1/2 (P36), as for values of
     their own, the control (measured -0.50 +- 0.04); the coherent read it replaces (`across_overlaps=()`, width^0) is
     detected on this ray. Unresolved (todo): the shared read is shallower than the control, their paired slope
-    difference +0.12 +- 0.03 (held-out seeds 100..111: +0.13 +- 0.03), where a finite-size bias both share cancels;
-    asserted as measured, so a change is seen."""
+    difference +0.12 +- 0.03 (held-out seeds 100..111: +0.13 +- 0.03), where both reads carry a finite-size bias
+    equally; asserted as measured, the strict paired check failing with the difference positive, so a change is
+    seen."""
     (shared_d, shared), (own_d, own) = _normed_joint_seeds(False), _normed_joint_seeds(True)
     assert shared_d.issues == own_d.issues == []
     assert validate.off([_joint_check(*own)], NORMED_ATTENTION_SIZES) == []
-    assert paired_check("o / W_v shared - own", RATIOS, shared, own).failure(0.0, validate.ERROR_RATE)
+    paired = paired_check("o / W_v shared - own", RATIOS, shared, own)
+    assert paired.failure(0.0, validate.ERROR_RATE)
+    assert paired.measured > paired.engine
     coherent = derive_for(_normed_attention(False, Mono.of(width=1), True), ADAM, Assumptions(across_overlaps=()))
     coherent_slope = float((coherent.forward["o"] - coherent.forward["W_v"]).get("width"))
     assert validate.fired([_joint_check(coherent_slope, shared[1])], NORMED_ATTENTION_SIZES)
@@ -390,17 +393,19 @@ def test_attention_over_maps_of_one_token_input_keeps_its_values_scale_along_seq
 def test_attention_over_maps_of_one_token_input_follows_the_derived_read_where_seq_grows_with_width(output):
     """On the joint ray (seq ~ d_model) the engine reads the lookup's overlap, max(T^-1/2, sd(scores) d_model^-1/2)
     = d_model^-1/2 (P36), the same as for values of tokens of their own, the control: their paired slope difference,
-    where the causal rows' log T bias both share cancels, is the derived 0 within its Student-t margin (plain: measured
-    -0.38 +- 0.02 and -0.36 +- 0.01, difference -0.02 +- 0.02); the coherent read it replaces is detected on this
-    ray."""
+    where the causal rows' log T bias cancels as both reads carry it equally, is the derived 0 within its Student-t
+    margin (plain: measured -0.38 +- 0.02 and -0.36 +- 0.01, difference -0.02 +- 0.02), a margin below the gap to the
+    coherent read it replaces, which is detected on this ray. Each case is gated at `ERROR_RATE` separately (family-wise
+    about 3 `ERROR_RATE`)."""
     shared = _token_attention_read(output, False, True)
     paired = paired_check("attn / W_v shared - own", RATIOS, _token_attention_seeds(output, False, True),
                           _token_attention_seeds(output, True, True))
     assert paired.failure(0.0, validate.ERROR_RATE) is None, paired
     graph = attention_block(*OUTPUTS[output], seq=Mono.of(width=1))
     coherent = derive_for(graph, ADAM, Assumptions(across_overlaps=()))
-    assert validate.fired([replace(shared, engine=float((coherent.forward["attn"] - coherent.forward["W_v"]).get(
-        "width")))], NORMED_ATTENTION_SIZES)
+    coherent_slope = float((coherent.forward["attn"] - coherent.forward["W_v"]).get("width"))
+    assert paired.margin(validate.ERROR_RATE) < abs(coherent_slope - shared.engine)
+    assert validate.fired([replace(shared, engine=coherent_slope)], NORMED_ATTENTION_SIZES)
 
 
 @lru_cache(maxsize=None)

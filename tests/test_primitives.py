@@ -1121,3 +1121,29 @@ def test_a_family_endpoint_is_its_equal_activation_and_outside_the_range_is_refu
         g.act(x, "leaky_relu", "bad", negative_slope=2.0)
     with pytest.raises(ValueError, match="not its parameter"):
         g.act(x, "relu", "bad2", negative_slope=0.3)
+
+
+def _normed_axes(over_of, dims_of):
+    """`renormalised_axes` of an RMS norm over ``over_of(g, d)`` of a lookup shaped ``dims_of(d, h)``."""
+    from tensor_engine import Graph
+    g = Graph()
+    d, h = g.dim("d", width=1), g.dim("h", width=1)
+    out = g.norm(g.linear(g.input("tokens", g.dim("vocab")), dims_of(d, h), "embed"), "ln", over=over_of(g, d))
+    return primitives.of(out.producer).renormalised_axes(out.producer)
+
+
+def test_renormalised_axes_follow_the_normed_axis_and_decline_where_dims_repeat():
+    """A norm over one of two distinct dims names its axis; over one axis of (d, d) the Dim does not say which, so no
+    axes (the maps contracting the other axis would otherwise gain an overlap); groups name no one statistic."""
+    from tensor_engine.graph import Reduction
+    assert _normed_axes(lambda g, d: (d,), lambda d, h: (h, d)) == (1,)
+    assert _normed_axes(lambda g, d: Reduction.of(g, (d,), "ln", ((1,), 2)), lambda d, h: (d, d)) is None
+    assert _normed_axes(lambda g, d: Reduction.of(g, (d,), "ln", None, groups=2), lambda d, h: (h, d)) is None
+
+
+def test_the_normalised_residual_renormalises_every_feature_axis():
+    g = _stream_graph(normalized=True)
+    res = g.tensors["res"]
+    assert primitives.of(res.producer).renormalised_axes(res.producer) == tuple(range(len(res.dims)))
+    plain = _stream_graph(normalized=False).tensors["res"]
+    assert primitives.of(plain.producer).renormalised_axes(plain.producer) is None

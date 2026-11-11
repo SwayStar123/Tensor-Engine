@@ -36,8 +36,8 @@ def ratio_check(graph, derivation, optimizer, axis: str, ratios, base: dict, qua
 
 def paired_check(name: str, ratios, a: tuple[float, list], b: tuple[float, list]) -> Check:
     """The derived slope difference of two `ratio_seeds` reads ``a`` - ``b`` against the mean of the seeds' slope
-    differences (seed i of each), its standard error their spread: a finite-size bias both share cancels, so it is
-    gated at no allowance (`Check.failure` at 0: the Student-t margin alone)."""
+    differences (seed i of each), its standard error their spread: a finite-size bias cancels where both reads carry it equally, so it
+    is gated at no allowance (`Check.failure` at 0: the Student-t margin alone)."""
     x = np.log(np.array(ratios, dtype=float))
     diff = validate.seed_slopes(x, a[1], 1) - validate.seed_slopes(x, b[1], 1)
     return Check("forward", name, a[0] - b[0], float(diff.mean()), float(diff.std(ddof=1) / np.sqrt(len(diff))),
