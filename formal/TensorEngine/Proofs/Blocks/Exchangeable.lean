@@ -3,7 +3,7 @@
    with replacement; no finite-width independence is used. -/
 import Mathlib.Analysis.SpecialFunctions.Choose
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Blocks.RandStream
+import TensorEngine.Proofs.Blocks.RandStream.Limit
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 noncomputable section

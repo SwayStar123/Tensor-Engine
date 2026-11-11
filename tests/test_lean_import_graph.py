@@ -6,24 +6,16 @@ import pytest
 from tests.lean_runner import requires_lean
 from tools import lean_imports
 from tools.lean_import_closure import strip_comments
-from tools.lean_import_graph import import_graph, reverse_dependents
+from tools.lean_import_graph import import_graph, rebuild_lines, reverse_dependents
 
 FORMAL = Path(__file__).parents[1] / "formal"
-# Rebuild sizes (the module and its transitive importers), rounded up to the next ten. After the 2026-10-14 split;
-# before it: 347 (Generated.Norm), 228 (Rules.Model), 229 (the claim table), 432 (Ops.Norm). Ops.Norm is 201 with
-# every claim about the executed norm (attention-ball VJP and query bounds, NormAdam, certificates, the pre-norm
-# transformer, DepthRay; BlockDepthTwo reads only DepthRay's norm-free modules); Rules.Model / Rules.Forward are 74 / 92
-# since the trained-claim statements read the model's evaluation (`EvaluatesTo`). The AbsInt area (task 70) adds its
-# modules that read the rule model (27, plus its claim files: 101 / 119 / 117), 94 / 112 / 110 once the rule-free
-# `AbsInt.Node` / `AbsInt.StepBasic` / `ActBounded` split off what the preconditions read; Ops.Norm is 190 once the
-# normalised-residual claims moved to area Norm. Task 72's per-kind obligations and graph witnesses (each stated about
-# the generated rule, their witnesses in their own modules) make them 116 / 134 / 133; measured now 120 / 138 / 137
-# (Model / Forward / Delta). Task 107's forward split adds four modules reading `forward` (`Rules.SplitForward`,
-# `Proofs.RuleCheck.SplitHyp` / `SplitBasic` / `SplitClaims`; `SweepHyp` imports only `SplitHyp`), and `Bridge` now
-# reads `RequiresMono` (so `Delta`): 124 / 142 / 142, the budgets, no headroom left.
-BUDGETS = {"TensorEngine.Rules.Model": 124, "TensorEngine.Rules.Forward": 142, "TensorEngine.Rules.Delta": 142,
-           "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 210}
-GENERATED_BUDGET = 130
+# Rebuild sizes in source lines (the module and its transitive importers: what Lake re-elaborates; splitting a file
+# adds modules, not lines), measured on master 2026-11-11 and rounded up to the next thousand: 29215 (Rules.Model),
+# 31743 (Rules.Forward), 32514 (Rules.Delta), 2399 (Rules.Backward), 43787 (Ops.Norm); a generated claim file's at
+# most 22164 (Generated.Norm).
+BUDGETS = {"TensorEngine.Rules.Model": 30000, "TensorEngine.Rules.Forward": 32000, "TensorEngine.Rules.Delta": 33000,
+           "TensorEngine.Rules.Backward": 3000, "TensorEngine.Ops.Norm": 44000}
+GENERATED_BUDGET = 23000
 
 
 def test_transitive_reverse_dependents(tmp_path: Path):
@@ -38,6 +30,7 @@ def test_transitive_reverse_dependents(tmp_path: Path):
     assert paths["TensorEngine.Leaf"] == package / "Leaf.lean"
     assert reverse_dependents(graph, "TensorEngine.Leaf") == {"TensorEngine.Middle", "TensorEngine"}
     assert reverse_dependents(graph, "TensorEngine.Other") == {"TensorEngine"}
+    assert rebuild_lines(paths, graph, "TensorEngine.Leaf") == 3      # Leaf 0, Middle 1, TensorEngine 2
 
 
 def test_import_graph_accepts_lean_import_forms(tmp_path: Path):
@@ -294,14 +287,14 @@ def graph():
 def test_edit_rebuilds_only_its_users(graph, module):
     paths, imports = graph
     assert module in paths
-    size = len(reverse_dependents(imports, module)) + 1
-    assert size <= BUDGETS[module], f"editing {module} rebuilds {size} modules (budget {BUDGETS[module]})"
+    size = rebuild_lines(paths, imports, module)
+    assert size <= BUDGETS[module], f"editing {module} re-elaborates {size} lines (budget {BUDGETS[module]})"
 
 
 def test_generated_claim_edit_rebuilds_only_its_users(graph):
     paths, imports = graph
     generated = [m for m in paths if m.startswith("TensorEngine.Generated.")]
-    sizes = {m: len(reverse_dependents(imports, m)) + 1 for m in generated}
+    sizes = {m: rebuild_lines(paths, imports, m) for m in generated}
     over = {m: n for m, n in sizes.items() if n > GENERATED_BUDGET}
     assert len(generated) > 40 and not over, f"generated claim files over budget {GENERATED_BUDGET}: {over}"
 
