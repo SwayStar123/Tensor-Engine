@@ -264,8 +264,8 @@ lemma meas_wcol (n a b : ℕ) : Measurable fun G : Fin n → Fin a → ℝ => wc
 
 noncomputable def wipn {n : ℕ} (x y : Fin n → ℝ) : ℝ := (∑ i, x i * y i) / n
 
-/-- Witness program: moment feedback in the inputs, forward inputs supported on d = 2^19 and transposed ones on m = 2^15
-    (N = 2^20), matrix 1 uncertified and used transposed before forward. -/
+/-- Witness program: moment feedback in the inputs; matrix 0's forward inputs supported on d = 2^19 and its transposed
+    ones on m = 2^15 (N = 2^20); matrix 1 uncertified, used transposed before forward. -/
 noncomputable def witX : InMap := fun {_} a G i =>
   if a = 0 then (if (i : ℕ) < 2 ^ 19 then 1 else 0)
   else if a = 1 then wcol G 0 i
@@ -296,7 +296,7 @@ def witMat : ℕ → Fin 2 := fun t => if t = 1 ∨ t = 2 then 1 else 0
 def witTr : ℕ → Bool := fun t => decide (t = 1 ∨ t = 4 ∨ t = 5)
 
 /-- `transpose_sandwich_program` instantiated (all hypotheses discharged): M = 2 matrices, matrix 1 uncertified and used
-    transposed before forward, certified source 0 rectangular and padded (m = 2^15, ρ = 1/16, d = 2^19 < N = 2^20) with
+    transposed before forward, certified source 0 rectangular and padded (m = 2^15, ρ_w = 1/16, d = 2^19 < N = 2^20) with
     two forward then two transposed uses among K = 6 instructions (inputs with moment feedback, zero beyond d resp. m),
     cap = 2, u = 7, ε = 1/10, δ = 1/2. -/
 theorem program_witness :

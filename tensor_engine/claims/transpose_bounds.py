@@ -176,12 +176,11 @@ TRANSPOSE_EVENT_PROGRAM = Claim(
                "rho_w = m_w / d_w). The theorem holds for every fixed X; integrating it over the data and randomness "
                "independent of the matrices (Fubini, X jointly measurable in them) and reading the engine's pass as "
                "such a program are not formalised (assumptions.TRANSPOSE_PROGRAM_BRIDGE); the engine checks only the "
-               "asymptotic ray reading, with delta fixed. On a scaling ray the reading of rms(W^T g) at sigma + f/2 + gamma + "
-               "kappa "
-               "(claims.LINEAR_BACKWARD_RANDOM) is then a tolerated two-sided size where rho_w = O(1) and "
+               "asymptotic ray reading, with delta fixed. On a scaling ray the reading of rms(W^T g) at "
+               "sigma + f/2 + gamma + kappa (claims.LINEAR_BACKWARD_RANDOM) is then a tolerated two-sided size where rho_w = O(1) and "
                "(1 + rho*)(max cap + log |Wc|) = o(min_w d_w). Witness (`TransposeBounds.program_witness`): the "
                "theorem instantiated, all hypotheses discharged, for two matrices (matrix 1 uncertified, "
-               "transposed before forward), certified source 0 rectangular and padded (m = 2^15, rho = 1/16, "
+               "transposed before forward), certified source 0 rectangular and padded (m = 2^15, rho_w = 1/16, "
                "d = 2^19 < N = 2^20) with two forward then two transposed uses among K = 6, moment feedback in the "
                "inputs, eps = 1/10, delta = 1/2: the bad event has probability <= 1/2."),
     terms=(),
