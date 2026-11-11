@@ -264,6 +264,12 @@ class Stated:
         return (Rung.REFERENCED if self.references else Rung.CHECKABLE if self.check else
                 Rung.IRREDUCIBLE if self.irreducible else Rung.STATED)
 
+    def refused_by(self, error: Exception) -> Stated:
+        """This statement read where an evaluation was refused, with the refusal's message (an engine limit, e.g. the
+        scale cap, is no derived result)."""
+        return replace(self, statement=f"{self.statement} Read so because an evaluation was refused: "
+                                       f"{type(error).__name__}: {error}")
+
 
 class Decision(Choice):
     """How the engine decided an obligation in place of stating it (`Decided`)."""
@@ -410,8 +416,9 @@ class Checked(StrEnum):
 @dataclass(frozen=True)
 class Verdict:
     """The check of a rule returned where several axes grow together (`Derivation.coupled`,
-    `Derivation.joint_optimality_unchecked`), made where it is decided. ``owners``: the parameters whose rules rest on
-    it (None: every rule); ``reason``: what was checked and why; ``rule``: the coupled variable it returns, if one."""
+    `Derivation.joint_optimality_unchecked`), made where it is decided. ``owners``: the parameters and factors whose
+    rules rest on it (None: every rule); ``reason``: what was checked and why; ``rule``: the coupled variable it
+    returns, if one."""
     kind: Checked
     owners: tuple[str, ...] | None
     reason: str
@@ -1183,8 +1190,22 @@ LAYER_NORM_UNCORRELATED = Stated(
     "(sum_{i != j} E[x_i x_j] = 0), so centring multiplies its expected mean square by 1 - 1/n; a common mean or "
     "correlations, including those created by an earlier LayerNorm, violate this. The first-step rule plugs this "
     "expected mean square into ms / (ms + eps) and 1 / sqrt(ms + eps) (a concentration step, O(1/sqrt n) at fixed "
-    "width), and its backward's (1 + r(2 - r))/n is not derived from a claim",
+    "width), as does its backward's (1 + r(2 - r))/n (`layer_norm_backward_lower_init`)",
     consequence=("centred_mean_square",))
+
+BOUNDED_RADIAL_SHARE = Stated(
+    "bounded radial share",
+    "the output gradient's radial share stays below a constant c < 1, so the input gradient is the output gradient times "
+    "the gain over the input's RMS (exact in exponent); a consumer reading the output's magnitude at a higher order than "
+    "its direction (a loss on it) breaks this: over-estimate, stable")
+
+BOUNDED_CENTRED_SHARE = Stated(
+    "bounded centred share",
+    "a centred norm's output gradient u (gain times dy) keeps its share in span{1, y} below a constant c < 1 (1 the "
+    "constant over the centred entries, y the normalised output; `layer_norm_backward` annihilates the first exactly and "
+    "shrinks the second by eps / (ms + eps), negligible under `norm eps dominance`), so the input "
+    "gradient is u over the centred input's RMS (exact in exponent); a consumer summing or averaging the output over the "
+    "centred entries, or reading its magnitude (a loss on it), breaks this: over-estimate, stable")
 
 SHARED_BATCH_MEAN = Stated(
     "shared batch mean",

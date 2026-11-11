@@ -9,8 +9,8 @@ import torch
 from experiments import damping_regime
 from experiments._context import default_dtype
 from tensor_engine import torch_ops
-from tensor_engine.errors import ScaleTooComplex
-from tensor_engine.exponents import Mono
+from tensor_engine.exponents import ONE, Mono
+from tests.frontier_replicas_shared import pinned_uses
 
 
 RS = np.array([1.0, 2.0, 4.0])
@@ -144,9 +144,10 @@ def test_registered_cli_exercises_real_case_and_optimizer_wiring(
 
 
 @pytest.mark.slow
-def test_registered_deepseek_case_derives_sinkhorn_eps_at_inverse_composed_depth(monkeypatch):
+def test_registered_deepseek_case_derives_sinkhorn_eps_at_inverse_composed_depth(monkeypatch, tmp_path):
     """The registered P3.2 case derives through the executed eps-final Sinkhorn (each eps scaled as the inverse
-    composed depth); the damping report that follows then exceeds the scale-complexity limit."""
+    composed depth), its capped built shares pinned; the damping report and the registered check follow, P3.2 its
+    expected failure."""
     monkeypatch.setattr(damping_regime, "REGISTERED", {"P3.2": damping_regime.REGISTERED["P3.2"]})
     derived = []
     real = damping_regime.derive_for
@@ -157,13 +158,16 @@ def test_registered_deepseek_case_derives_sinkhorn_eps_at_inverse_composed_depth
         return derivation
 
     monkeypatch.setattr(damping_regime, "derive_for", spy)
-    with pytest.raises(ScaleTooComplex, match="monomials"):
-        damping_regime.main([
-            "--case", "deepseek_v4", "--ratios", "0.5", "1", "2", "--seeds", "1", "--steps", "3",
-        ])
+    monkeypatch.chdir(tmp_path)
+    assert damping_regime.main([
+        "--case", "deepseek_v4", "--ratios", "0.5", "1", "2", "--seeds", "1", "--steps", "3",
+    ]) == 0
 
     (derivation,) = derived
-    assert not derivation.unresolved
+    # its only issues: the uses whose built-share evaluation outgrew the scale cap, pinned at the operator-norm bound
+    pinned = pinned_uses(derivation.unresolved)
+    shares = derivation.assumptions.propagation
+    assert pinned and len(pinned) == len(derivation.unresolved) and all(shares.share(use) == ONE for use in pinned)
     sinkhorns = [op for op in derivation.graph.ops if op.kind == "sinkhorn"]
     assert sinkhorns and all(op.attrs["eps"] > 0 for op in sinkhorns)
     inverse_depth = Mono.of(depth=Fraction(-1))

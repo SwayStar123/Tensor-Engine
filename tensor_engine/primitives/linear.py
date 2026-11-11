@@ -423,13 +423,13 @@ class Linear(Primitive):
         routed = support_stated(op)
         sums = [Accumulation("forward", fi, d.trained(y) - factor - entry - d.trained(x), trained)]
         if gradient_formed(op, d, 0):
-            p = d.params[op.param.name]
-            contribution, = self.backward(op, [d.trained(x)], p.grad_out, s, factor, d.assumptions)
+            g = d.grad[y]           # this use's output gradient (not the parameter's gradient)
+            contribution, = self.backward(op, [d.trained(x)], g, s, factor, d.assumptions)
             members = () if op.attrs.get("batched") else op.param.group_dims     # dx = sum_g W_g^T dy_g
             summed = members + (op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims)
             active = share if over in summed else ONE
             sums.append(Accumulation("input gradient", fo + total_size(members) + active,
-                                     contribution - factor - entry - p.grad_out + active / 2,
+                                     contribution - factor - entry - g + active / 2,
                                      trained + ((ALIGNED_MEMBERS,) if members else ()) + (routed if over in summed else ())))
         if op.param.trainable:
             sums.append(weight_gradient(op, d, semantics.quantity(POSITIONS, op)))

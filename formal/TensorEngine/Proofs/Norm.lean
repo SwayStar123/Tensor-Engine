@@ -269,6 +269,129 @@ theorem rms_norm_backward_adjoint_identity_holds : rms_norm_backward_adjoint_ide
       simp only [rmsnormVjp_apply, hms]
       ring
 
+/-! ### Centred norm (LayerNorm) backward: the RMS backward of the centred gradient at the centred input -/
+
+/-- The centred input sums to zero. -/
+theorem centre_sum (n : ℕ) (x : Fin n → ℝ) : ∑ i, centre n x i = 0 := by
+  rcases Nat.eq_zero_or_pos n with rfl | hn
+  · simp
+  · have hn' : (n : ℝ) ≠ 0 := by exact_mod_cast hn.ne'
+    simp only [centre_apply, Finset.sum_sub_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
+      nsmul_eq_mul]
+    field_simp
+    ring
+
+/-- Pairing with a zero-sum vector ignores centring. -/
+theorem centre_dot_of_sum_zero (n : ℕ) (u z : Fin n → ℝ) (hz : ∑ j, z j = 0) :
+    ∑ j, centre n u j * z j = ∑ j, u j * z j := by
+  simp only [centre_apply, sub_mul, Finset.sum_sub_distrib, ← Finset.mul_sum, hz, mul_zero, sub_zero]
+
+/-- Centring is self-adjoint. -/
+theorem centre_dot_comm (n : ℕ) (a b : Fin n → ℝ) : ∑ j, centre n a j * b j = ∑ j, a j * centre n b j := by
+  simp only [centre_apply, sub_mul, mul_sub, Finset.sum_sub_distrib, ← Finset.mul_sum, ← Finset.sum_mul]
+  ring
+
+/-- Centring is linear along a line. -/
+theorem centre_affine (n : ℕ) (x v : Fin n → ℝ) (t : ℝ) :
+    centre n (fun j => x j + t * v j) = fun j => centre n x j + t * centre n v j := by
+  funext i
+  simp only [centre_apply, Finset.sum_add_distrib, ← Finset.mul_sum]
+  ring
+
+/-- Centring annihilates constants. -/
+theorem centre_const (n : ℕ) (a : ℝ) : centre n (fun _ => a) = fun _ => 0 := by
+  funext i
+  have hn : (n : ℝ) ≠ 0 := by exact_mod_cast (Fin.pos i).ne'
+  simp [centre_apply, hn]
+
+/-- ∑ (centre u)² = ∑ u² - (∑ u)² / n. -/
+theorem sum_sq_centre (n : ℕ) (u : Fin n → ℝ) : ∑ j, centre n u j ^ 2 = ∑ j, u j ^ 2 - (∑ j, u j) ^ 2 / n := by
+  have h := centre_dot_of_sum_zero n u (centre n u) (centre_sum n u)
+  simp only [sq]
+  rw [h]
+  simp only [centre_apply, mul_sub, Finset.sum_sub_distrib, ← Finset.sum_mul]
+  ring
+
+/-- `layernormVjp` is `rmsnormVjp` of the centred gradient at the centred input. -/
+theorem layernormVjp_eq {n : ℕ} (eps : ℝ) (u x : Fin n → ℝ) :
+    layernormVjp eps u x = rmsnormVjp eps (centre n u) (centre n x) := by
+  funext i
+  have hz := centre_sum n x
+  rw [layernormVjp_apply, rmsnormVjp_apply, rmsnormVjp_apply, centre_dot_of_sum_zero n u _ hz]
+  simp only [rmsnormVjp_apply, Finset.sum_sub_distrib, ← Finset.sum_div, ← Finset.sum_mul, hz, zero_mul,
+    zero_div, sub_zero]
+  rw [centre_apply n u]
+  ring
+
+theorem layer_norm_backward_scaling_holds : layer_norm_backward_scaling := by
+  intro N β γ ξ hN
+  simp only [rpow_sq_eq hN]
+  rw [← Real.rpow_add hN, ← Real.rpow_sub hN]
+  congr 1; ring
+
+theorem layer_norm_backward_identity_holds : layer_norm_backward_identity := by
+  intro n eps u x hn heps hR
+  have hnpos : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+  have hz := centre_sum n x
+  have hT : ∑ j, centre n u j * centre n x j = ∑ j, u j * centre n x j := centre_dot_of_sum_zero n u _ hz
+  obtain ⟨heq, hup, -, -, -⟩ := rms_norm_backward_identity_holds n eps (centre n u) (centre n x) hn heps hR
+  rw [← layernormVjp_eq] at heq hup
+  rw [hT] at heq
+  set R := meanSquare n (centre n x) + eps with hRdef
+  set m := meanSquare n (centre n x) with hmdef
+  set T := ∑ j, u j * centre n x j with hTdef
+  have hm := meanSquare_nonneg n (centre n x)
+  have hcu : meanSquare n (centre n u) = (∑ j, u j ^ 2 - (∑ j, u j) ^ 2 / n) / n := by
+    rw [meanSquare_eq, sum_sq_centre]
+  have hu : meanSquare n u = (∑ j, u j ^ 2) / n := meanSquare_eq n u
+  have hZ : ∑ j, centre n x j ^ 2 = n * m := by
+    rw [hmdef, meanSquare_eq]; field_simp
+  refine ⟨heq, hup.trans (div_le_div_of_nonneg_right ?_ hR.le), fun a => ?_, fun c hc => ?_⟩
+  · rw [hcu, hu]
+    exact div_le_div_of_nonneg_right (by have := sq_nonneg (∑ j, u j); have := div_nonneg this hnpos.le; linarith)
+      hnpos.le
+  · rw [layernormVjp_eq, centre_const]
+    funext i
+    simp [rmsnormVjp_apply]
+  -- the radial loss T² (2 - m/R) / (n R) is at most T² / |z|²
+  have hK : T ^ 2 * (2 - m / R) / (n * R) ≤ T ^ 2 / ∑ j, centre n x j ^ 2 := by
+    rcases (Finset.sum_nonneg fun j (_ : j ∈ Finset.univ) => sq_nonneg (centre n x j)).eq_or_lt with h0 | h0
+    · have hz0 : ∀ j, centre n x j = 0 := fun j =>
+        pow_eq_zero_iff two_ne_zero |>.mp ((Finset.sum_eq_zero_iff_of_nonneg fun j _ => sq_nonneg _).mp h0.symm j
+          (Finset.mem_univ j))
+      have : T = 0 := by simp [hTdef, hz0]
+      simp [this]
+    · have hmpos : 0 < m := by rw [hZ] at h0; exact pos_of_mul_pos_right h0 hnpos.le
+      have hρ : m / R * (2 - m / R) ≤ 1 := by nlinarith [sq_nonneg (1 - m / R)]
+      rw [hZ, div_le_div_iff₀ (by positivity) (by positivity)]
+      calc T ^ 2 * (2 - m / R) * (n * m) = T ^ 2 * n * R * (m / R * (2 - m / R)) := by
+            field_simp
+        _ ≤ T ^ 2 * n * R * 1 := mul_le_mul_of_nonneg_left hρ (by positivity)
+        _ = T ^ 2 * (n * R) := by ring
+  have hlow : (1 - c) * ∑ j, u j ^ 2 ≤ ∑ j, u j ^ 2 - (∑ j, u j) ^ 2 / n - T ^ 2 * (2 - m / R) / (n * R) := by
+    linarith
+  have hrhs : meanSquare n (centre n u) / R - T ^ 2 * (2 - m / R) / ((n : ℝ) ^ 2 * R ^ 2)
+      = (∑ j, u j ^ 2 - (∑ j, u j) ^ 2 / n - T ^ 2 * (2 - m / R) / (n * R)) / (n * R) := by
+    rw [hcu]
+    field_simp
+  rw [heq, hrhs, hu, show (1 - c) * ((∑ j, u j ^ 2) / n / R) = (1 - c) * (∑ j, u j ^ 2) / (n * R) by
+    field_simp]
+  exact div_le_div_of_nonneg_right hlow (by positivity)
+
+theorem layer_norm_backward_adjoint_identity_holds : layer_norm_backward_adjoint_identity := by
+  intro n eps g dy x v _ hR
+  obtain ⟨hg, h1⟩ := rms_norm_backward_adjoint_identity_holds n eps g dy (centre n x) (centre n v) hR
+  constructor
+  · refine (hg.congr_of_eventuallyEq (Filter.Eventually.of_forall fun t => ?_)).congr_deriv ?_
+    · simp only [layernormGain, layernorm, centre_affine]
+      rfl
+    · show _ = ∑ j, centre n (rmsnormGainVjp eps g dy (centre n x)) j * v j
+      rw [centre_dot_comm]
+  · refine (h1.congr_of_eventuallyEq (Filter.Eventually.of_forall fun t => ?_)).congr_deriv ?_
+    · simp only [layernorm, centre_affine]
+    · show _ = ∑ j, centre n (rmsnormVjp eps dy (centre n x)) j * v j
+      rw [centre_dot_comm]
+
 /-! ### Unit-L2 norm -/
 
 theorem l2_norm_output_scaling_holds : l2_norm_output_scaling := by
