@@ -237,7 +237,7 @@ class Stated:
         if self.irreducible is not None:
             if not isinstance(self.irreducible, Irreducible):
                 raise TypeError(f"{self.name}: irreducible is an `Irreducible`, not {self.irreducible!r}")
-            if self.irreducible.token is not _SUPPLIED:
+            if type(self.irreducible) is not Irreducible or self.irreducible.token is not _SUPPLIED:
                 raise ValueError(f"{self.name}: an `Irreducible` is built at the use, by `supplied`")
             if tuple(name for name, _ in self.irreducible.values) != _declared(self.irreducible.owner, self.name):
                 raise ValueError(f"{self.name}: the record's values are not the fields deciding it")
@@ -1094,9 +1094,9 @@ class DataLaw:
     def __post_init__(self):
         for name in ("tokens", "targets"):
             law = getattr(self, name)
-            if law is not None and not (law and all(math.isfinite(p) and p >= 0 for p in law)
+            if law is not None and not (type(law) is tuple and law and all(type(p) is float and math.isfinite(p) and p >= 0 for p in law)
                                         and math.isclose(math.fsum(law), 1.0, rel_tol=0, abs_tol=1e-9)):
-                raise ValueError(f"DataLaw.{name}: not a probability vector (finite, nonnegative, summing to 1)")
+                raise ValueError(f"DataLaw.{name}: not a probability vector (a tuple of finite nonnegative floats summing to 1)")
 
     @classmethod
     def from_counts(cls, tokens=None, targets=None) -> "DataLaw":

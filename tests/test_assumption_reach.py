@@ -6,6 +6,7 @@ from functools import cache
 import pytest
 
 from tensor_engine import derive_for, parameterize, validate
+from tensor_engine.assumptions import _SUPPLIED
 from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, NORM_EPS_DOMINANCE, DataLaw, Decided, Decision, Irreducible,
                                        Rung, Stated, supplied)
 from tensor_engine.claims import CLAIMS
@@ -200,6 +201,19 @@ def test_a_check_run_is_built_only_by_running_the_check(monkeypatch):
             reach.assess(moved, moved_rules, MODEL, {target.name: forged})
 
 
+def test_a_check_run_subclass_carrying_the_token_is_refused(monkeypatch):
+    d, rules_list = derived("attn_plain", "adam")
+    target = _first_stated(d)
+    _stub_check(monkeypatch, target, (3, True))
+    moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check="stub_check"))
+
+    class Sub(reach.CheckRun):
+        token = reach._RAN
+
+    with pytest.raises(ValueError, match="not built by"):
+        reach.assess(moved, moved_rules, MODEL, {target.name: Sub("stub_check", MODEL, 3, True)})
+
+
 def test_one_evidence_kind_per_assumption():
     with pytest.raises(ValueError, match="one kind of evidence"):
         Stated("s", "statement", references=("a",), check="conformance")
@@ -274,6 +288,23 @@ def test_an_irreducible_mark_is_built_only_at_a_use():
                    replace(decided.irreducible, values=(("tokens", (1.0,)), ("targets", (1.0,))))):
         with pytest.raises(ValueError, match="at the use"):
             replace(decided, irreducible=forged)
+
+
+def test_an_irreducible_subclass_carrying_the_token_is_refused():
+    decided = LAW.statements()[0]
+
+    class Sub(Irreducible):
+        token = _SUPPLIED
+
+    with pytest.raises(ValueError, match="at the use"):
+        replace(decided, irreducible=Sub(DataLaw, decided.irreducible.values))
+
+
+@pytest.mark.parametrize("law", [[0.5, 0.5], (1,), (True,), (0.5, 0.5, 0), [1.0]], ids=["list", "int", "bool", "mixed", "list one"])
+@pytest.mark.parametrize("name", ["tokens", "targets"])
+def test_a_data_law_is_a_tuple_of_floats(law, name):
+    with pytest.raises(ValueError, match="probability vector"):
+        DataLaw(**{name: law})
 
 
 def test_decided_obligations_are_counted_and_a_failed_one_is_unchecked():
