@@ -190,6 +190,34 @@ def test_a_loaded_premise_must_agree_with_its_parameter(monkeypatch, damage, mat
         load_rules(data)
 
 
+def _free_gain(first: Mono, second: Mono) -> Graph:
+    """A parameter-free graph whose loss reads a free gain over two scaled branches."""
+    g = Graph()
+    x = g.input("x", g.dim("f", base_size=2), encoding="dense")
+    g.loss(g.scale(g.add(g.scale(x, first, "u"), g.scale(x, second, "v"), "sum"), name="gain"))
+    return g
+
+
+def test_an_envelope_factor_round_trips():
+    """The gain's input is max(a^-1, b^-1): its factor min(a, b) is no monomial, and is exported and loaded as is."""
+    derivation = derive_for(_free_gain(Mono.of(a=-1), Mono.of(b=-1)), ADAM)
+    assert str(derivation.factors["gain"]) == "min(a, b)"
+    data = json.loads(json.dumps(export_rules(derivation, {}, optimizer=ADAM, base_sizes={"a": 4, "b": 8})))
+    assert load_rules(data).factors == derivation.factors
+
+
+def test_a_factor_s_axes_need_their_reference_sizes():
+    """A factor-only axis (no rule reads width here) still needs its base size, on export and on load."""
+    derivation = derive_for(_free_gain(Mono.of(width=-1), Mono.of(width=-1)), ADAM)
+    assert derivation.factors["gain"] == Mono.of(width=1)
+    with pytest.raises(ValueError, match=r"base_sizes: missing axes \['width'\]"):
+        export_rules(derivation, {}, optimizer=ADAM, base_sizes={})
+    data = json.loads(json.dumps(export_rules(derivation, {}, optimizer=ADAM, base_sizes={"width": 32})))
+    data["base_sizes"] = {}
+    with pytest.raises(ValueError, match=r"base_sizes: missing axes \['width'\]"):
+        load_rules(data)
+
+
 def test_a_dropped_loss_invariant_parameter_exports_a_zero_init_not_an_unreached_one():
     """A zero-init parameter the loss ignores is dropped from the derived graph (`unstepped_graph`) but reached: its
     status is "unstepped" and its absent init a zero one, unlike an unreached parameter's."""

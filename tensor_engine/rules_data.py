@@ -41,7 +41,7 @@ class LoadedRules:
     provenance_computed: bool
     provenance_requires: dict[str, tuple[str, ...]]
     numeric_scales: dict[tuple[str, str], tuple[Mono, str]]
-    factors: dict[str, Mono]              # `Derivation.factors`
+    factors: dict[str, Mono | Envelope]     # `Derivation.factors`
     premises: dict[str, tuple[Stated, ...]]     # by parameter and factor (`coefficient_premises`)
 
 
@@ -332,6 +332,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             for axis in _axes(getattr(rule, coefficient))}
     used |= {axis for rule in rules.values() for axis in rule.exposure.scale.axes}
     used |= {axis for scale, _ in derivation.numeric_scales.values() for axis in scale.axes}
+    used |= {axis for factor in derivation.factors.values() for axis in factor.axes}
     sizes = _validate_base_sizes(base_sizes, used)
 
     rendered = parameterize(derivation, optimizer, gauge, training, decay_radius)
@@ -400,7 +401,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "diagnostics": _diagnostics(derivation), "unsound": _unsound(derivation),
             "crossovers": _crossovers(derivation),
             "numeric_scales": numeric_scales, "parameters": parameters,
-            "factors": {name: {"expression": _mono_data(factor),
+            "factors": {name: {"expression": _expression(factor),
                                "premises": [_stated(item) for item in qualified_by[name]]}
                         for name, factor in sorted(derivation.factors.items())}}
 
@@ -572,6 +573,9 @@ def load_rules(data: Mapping) -> LoadedRules:
             for axis in _axes(getattr(rule, coefficient))}
     used |= {axis for rule in result.values() for axis in rule.exposure.scale.axes}
     used |= {axis for scale, _ in numeric_scales.values() for axis in scale.axes}
+    factors = {name: _decode_expression(entry["expression"], f"factors.{name}.expression")
+               for name, entry in data["factors"].items()}
+    used |= {axis for factor in factors.values() for axis in factor.axes}
     sizes = _validate_base_sizes(data["base_sizes"], used)
     assumptions = tuple(_load_stated(item, "derivation_rests_on") for item in data["derivation_rests_on"])
     notes = {}
@@ -582,8 +586,6 @@ def load_rules(data: Mapping) -> LoadedRules:
         notes[key] = tuple(raw)
     metadata = data["provenance"]
     requires = {label: tuple(items) for label, items in metadata["requires"].items()}
-    factors = {name: _decode_monomial_expression(entry["expression"], f"factors.{name}.expression")
-               for name, entry in data["factors"].items()}
     premises = {name: _load_premises(entry, f"factors.{name}") for name, entry in data["factors"].items()}
     if differ := sorted(name for name in premises.keys() & result.keys()
                         if premises[name] != result[name].product_kept):

@@ -318,7 +318,7 @@ class Derivation(DesiderataReport):
     own_fractions: dict[str, OwnFraction] = field(default_factory=dict)   # by use output (`_own_fractions`)
     # by stream update, the scale of its writes' part identical in every block (`_write_means`)
     write_means: dict[str, Mono] = field(default_factory=dict)
-    factors: dict[str, Mono] = field(default_factory=dict)  # derived free multipliers, by tensor name
+    factors: dict[str, Mono | Envelope] = field(default_factory=dict)  # derived free multipliers, by tensor name
     # Numeric op attributes whose value must transfer with the graph axes: (output, attribute) -> (scale, reason).
     numeric_scales: dict[tuple[str, str], tuple[Mono, str]] = field(default_factory=dict)
     # coupled rules, by variable: either certified on the cone or certificate-checked on sampled rays

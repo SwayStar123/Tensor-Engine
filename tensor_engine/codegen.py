@@ -38,7 +38,7 @@ from typing import Mapping
 import torch.nn as nn
 
 from .assumptions import Stated
-from .exponents import Mono
+from .exponents import Envelope, Mono
 from .frontend import original_parameter_name
 from .init_law import InitLaw, plan_stated, stated
 from .parameterization import Rule, rule_for, unreached_stated
@@ -208,7 +208,7 @@ class Generated:
 
 def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
              base_eps: float | None = None,
-             factors: Mapping[str, Mono] | None = None, base_weight_decay: float | None = None,
+             factors: Mapping[str, Mono | Envelope] | None = None, base_weight_decay: float | None = None,
              *, base_betas: tuple[float, float], numeric_scales: Mapping[tuple[str, str], tuple[Mono, str]],
              init_law: InitLaw | str = InitLaw.GAUSSIAN,
              premises: Mapping[str, tuple[Stated, ...]]) -> Generated:

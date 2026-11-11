@@ -669,6 +669,35 @@ def test_every_premise_reaches_every_coefficient_s_consumers(monkeypatch, origin
                  numeric_scales=d.numeric_scales, base_betas=(0.9, 0.99))
 
 
+class _Grams(nn.Module):
+    """Two inputs' Gram scores, a^-1 and b^-1, under one marker: its factor is the envelope min(a, b)."""
+    def __init__(self, a, b):
+        super().__init__()
+        self.a, self.b = a, b
+        self.v = nn.Linear(8, 8, bias=False)
+
+    def forward(self, xa, xb, x):
+        scores = xa @ xa.transpose(-1, -2) / self.a ** 2 + xb @ xb.transpose(-1, -2) / self.b ** 2
+        return torch.softmax(multiplier(scores, "mix"), -1) @ self.v(x)
+
+
+def test_an_envelope_factor_round_trips_through_export_load_and_codegen():
+    """A factor need not be a monomial: min(a, b) is exported, loaded and rendered at its value."""
+    import json
+    from tensor_engine import Envelope
+    from tensor_engine.rules_data import export_rules, load_rules
+    traced = trace(_Grams, lambda m: (torch.randn(2, 4, m.a), torch.randn(2, 4, m.b), torch.randn(2, 4, 8)), None,
+                   {"xa": "BTF", "xb": "BTF", "x": "BTF"}, axes={"a": (16, 32), "b": (16, 32)})
+    d = derive_for(traced.graph, ADAM)
+    assert isinstance(d.factors["mix"], Envelope) and str(d.factors["mix"]) == "min(a, b)"
+    rules = parameterize(d, ADAM)
+    loaded = load_rules(json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes=traced.bases))))
+    assert loaded.factors == d.factors and loaded.rules == rules and loaded.premises == coefficient_premises(d)
+    code = generate(traced, _Grams(64, 32), loaded.rules, {"a": 64, "b": 32}, 1e-3, 1e-8, factors=loaded.factors,
+                    premises=loaded.premises, numeric_scales=d.numeric_scales, base_betas=(0.9, 0.99))
+    assert code.multipliers == code.load()["MULTIPLIERS"] == {"mix": min(64 / 16, 32 / 16)}
+
+
 def test_a_multiplier_marker_in_a_dead_branch_needs_no_factor():
     """The derivation's factors cover the ops a loss reaches: generation and application skip the dead marker."""
     traced = trace(_DeadMarker, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
