@@ -438,17 +438,6 @@ class Derivation(DesiderataReport):
         noise is a Theta(1) part of the tensor (its effect does not vanish); negative: it fades with scale."""
         return {t: n - self.trained(t) for t, n in self.noise.items() if n is not None}
 
-    def noise_target(self, name: str) -> Mono:
-        """An alternative desideratum, stated: keep the noise ratio of tensor ``name`` (e.g. a residual stream) Theta(1)
-        rather than the noise at its source. Returns the factor by which every noise source's ratio must scale
-        (`Graph.dropout(ratio=...)`) relative to this derivation's ratios. The noise is linear in the ratio, so this
-        is minus the tensor's noise ratio. Re-derive with it: a source whose own output then exceeds O(1) (e.g. a
-        dropout before a residual multiplier that shrinks it) makes the derivation infeasible."""
-        ratio = self.noise_ratio().get(name)
-        if ratio is None:
-            raise KeyError(f"no noise reaches {name}")
-        return -ratio
-
     def vanishing(self) -> dict[str, Mono]:
         """Tensors that go to zero with scale at init (fine for logits, suspicious elsewhere)."""
         return {t: s for t, s in self.forward.items() if s != ONE and s.le(ONE)}
@@ -2734,13 +2723,6 @@ def _certifying():
     finally:
         for var, token in reversed(tokens):
             var.reset(token)
-
-
-def _sampled_value(derivation: Derivation, label: str):
-    kind, name = label[:-1].split("[", 1)
-    if kind == "alpha":
-        return derivation.factors[name]
-    return derivation.params[name].mu if kind == "mu" else derivation.params[name].grad
 
 
 def _verify_sampled_rules(derivation: Derivation, certificates: tuple) -> None:
