@@ -1491,7 +1491,7 @@ def test_mix_atoms_combines_equal_factors_and_refuses_more_than_its_certifier_ca
     assert not worker.is_alive() and found == [
         f"its path mix reads 20 crossovers: an atom reading each has 20 betas, past the {coord.MAX_FACTORS} whose box "
         f"`polar_support` can halve once each within its {coord.SUPPORT_SPLITS} splits"]
-    assert coord.law_fit(_tied_branches(20), Fraction(0), _ratios("llama"), np.ones((10, 6)), None) == (found[0], [])
+    assert coord.law_fit(_tied_branches(20), Fraction(0), _ratios("llama"), np.ones((10, 6))) == (found[0], [])
     assert 2 ** coord.MAX_FACTORS - 1 <= coord.SUPPORT_SPLITS < 2 ** (coord.MAX_FACTORS + 1) - 1
 
 
