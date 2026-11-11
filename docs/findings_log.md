@@ -10,6 +10,86 @@ coordinate exactly zero at the top order lost its own leading terms (fixed-axis 
 at order -j). The window now runs below each coordinate's own leading order. The zoo sweep gains 2-10 compared rows
 per attention graph, all `agree`; no verdict changed.
 
+## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
+
+P49 (gpt-6-pro, pro_answers/p49.txt; referee pro_answers/verify/p49.md: 14 correct, one gap repaired by sigma_0 = 1),
+folded into `SPREAD_ATTENTION`.
+- **Refuted: spread at the critical rate for all T.** beta = 2/3 (keys^-1/3 at the sum loss, which normalises the
+  two-step scores), equicorrelated tokens (rho = 1/2), squared targets equal to 1 (zero targets keep the trajectory
+  at 0), eta = 1/100. In the deterministic limit the third update's simultaneous query/key cross term gives the last
+  row a nonconstant score profile of scale keys^(59/3), so K_eff / keys -> 0 and keys P_max -> infinity on every row
+  p + 1 >= delta keys (fixed 0 < delta <= 1), while those rows spread through t = 2. At finite width, for every
+  T >= 3, the final executed row concentrates in probability along keys = n^(3 / (8 zeta_T)), where the scores converge.
+  The engine stated no such discharge; the keys^-1/3 normalisation (P42) holds for two steps only.
+  Tests: the shipped plain SGD (momentum off: the engine's SGD executes heavy-ball at base_betas[0], which the first
+  harness left at 0.9) resolves the limit's third update at width 8192 (paired increment: present, its sign; its
+  coefficient only to 1.04 +- 0.18, so not x0.8 vs x1.25), and at S = 8, theta = 1.6 its final row's K_eff drops after the third update,
+  not the second, on every seed: a finite-size drop, not an executed refutation of asymptotic spread.
+- **Comparison theorem for every fixed T.** At beta = 2/3, over realizable normalised Grams (PSD, unit diagonal,
+  rank <= width) and losses with |l'(0)| <= 1 and a common Lipschitz constant L on l', the scores' error after T
+  steps is O_P((1 + theta)^zeta_T sqrt(log(S + 1) / n)) in probability under P49's (57), theta = eta keys^(2/3),
+  zeta_T = (15 (5^T - 1) - 8 T^2 - 52 T + 16) / 16 (zeta_2 = 15; P42's e_2 = 146 stays for other beta), so
+  gamma < 3 / (4 zeta_T) suffices, without the log for boundedly many distinct tokens. A theorem over the whole loss
+  class needs both: l_S(f) = -e^S f (L = 0) has unbounded steps, and P42's explosive-curvature losses need the common
+  L. Sufficient only: antipodal tokens
+  fail from gamma >= 3 / (4 T); the sharp thresholds stay open.
+- **Not discharged:** repeated-key spread and the one-token case need token facts the graph does not decide.
+Tests: tests/test_spread_attention.py. Lean: `softmax_score_comparison`, `softmax_concentration`.
+
+## 2026-11-10 — Spread attention's derivative needs an exact noncancellation condition; uniformly over realizable Grams, one-step convergence over keys <= width^gamma holds iff gamma < 1/(2 beta)
+
+P42's open-item answers (pro_answers_open/P42.md; referee: no WRONG or GAP), folded into `SPREAD_ATTENTION`.
+- **Noncancellation.** With every weight in [a/k, b/k], a/k |v - mean v| <= |J v| <= b/k |v - mean v|, so the
+  two-sided derivative needs |v - mean v| >= eps |v| exactly. Spread does not give it (constant v), nor does
+  repeated-key spread replace the weight bounds (two types: ratio 4 delta (1 - delta)). Replaces the old clause.
+- **Premise.** K_eff = Theta(keys) supports only the aggregate reading; the per-entry derivative v - keys (softmax,
+  sink_softmax rules) needs every weight in [a/keys, b/keys] (p_1 = keys^-1/2, the rest uniform: K_eff ~ keys / 2,
+  |J e_1| ~ keys^-1/2). `SPREAD_ATTENTION` tied v - keys to K_eff; it now names these bounds.
+- **Uniform convergence.** For beta > 0 (the averaged-loss score rate, 1 at the derived rate), after T = 1 SGD step
+  the fixed-keys limits hold uniformly over realizable normalised Grams and over losses with |l'(0)| <= 1 and
+  a common Lipschitz constant L on l', over keys <= width^gamma, iff gamma < 1/(2 beta), the boundary excluded
+  (antipodal tokens). Sharp over that class, not for each model; beta <= 0 is not covered. For T >= 2 only
+  gamma < 1/(2 beta e_T) is proved, with e_T = T + (8T+2)(7^T-1)/6 (e_2 = 146).
+- **Conditional tail, refuted:** two steps at the equicorrelated critical rate give conditional score variance
+  Omega(S/n), not polylog(n)/n (not stated by the engine).
+
+## 2026-11-10 — No lr exponent along the keys holds for every token Gram and loss; Gaussian scores spread without C / keys
+
+P42 (pro_answers_compare/P42.md) against the engine's attention readings over a growing key count.
+- **Score rate (F1-F2).** One causal head on frozen tokens, two SGD steps, sum loss: at the engine's derived lr
+  (keys^0 on every weight) equicorrelated tokens move the scores Theta(1) under a linear loss and Theta(keys) under
+  squared targets (keys^-1/3 normalises them); orthogonal tokens need keys^1/3 (ln keys)^-1/2, repeated vocabulary
+  tokens keys^-1. `KEY_COUNT_SCORE_RATE` (any softmax whose count grows; grid: attn_plain / attn_scaled /
+  attn_norm_unit) states the rate undetermined in general.
+- **Max weight (F7).** `SPREAD_ATTENTION` read K_eff = Theta(keys) as every weight ~1/keys. Theta(1) Gaussian scores
+  give K_eff / keys -> e^(-sigma^2) but a largest weight keys^(-1+o(1)); the text now asks a bounded score range for
+  that. Per-weight exponents are unchanged (the gap is keys^o(1)).
+- **Not stated by the engine, so unchanged:** an unconditional discharge of spread from the Gram (F4) and its
+  persistence from a spread init (F8).
+Tests: tests/test_spread_attention.py.
+
+## 2026-11-10 — Fully trained head-score maxima are polylogarithmic at every fixed step; stable queries are not automatic
+
+pro_answers_open/P43.md (refereed CORRECT, verify/P43.md) sets in `HEAD_AVERAGED_SCORES`, for
+fully trained SGD at t ≥ 3, the unconditional power k_t = 3(5^(t-1)+1)/2 (2t+1 under SG or frozen output layers).
+Its new counterexample: SG is not automatic, a raw query-history Gram eigenvalue is positive but O_P(1/n)
+(`test_stable_query_hypothesis_is_not_automatic`). Powers 3 and 5 at t = 1, 2 are attained by examples (t = 1 at a
+bounded initial readout norm; S = 2 gives 2 at t = 1); 39 and 189 at t = 3, 4 are not known sharp. Open: the optimal powers (5 ≤ k_t* ≤ k_t) and tail orders.
+
+## 2026-11-10 — Uniform head scores are refuted as stated: head averages converge, maxima over heads grow polylogarithmically
+
+P43 (pro_answers_compare/P43.md, task 114c) refutes `UNIFORM_HEAD_SCORES` (now `HEAD_AVERAGED_SCORES`) literally:
+maxima over heads of scores, score changes and shares grow polylogarithmically, also from changes alone with a linear
+backward signal. The smallest weight over heads in row p is, at init, H^(-beta_p + o_P(1)), not H^-o(1); after t
+steps it is at least (p + 1)^-1 exp(-O_P(ln^k_t H)), with -log P_min = Theta_P(ln^3 H) at t = 1 and Theta_P(ln^5 H) at
+t = 2 in the attaining examples. All at fixed positions S, d and T, on frozen tokens, under canonical-rate SGD. `trained_attention_heads_finding`'s
+√(2 ln HT) init maximum was wrong (a product of Gaussians). Head averages, what the exponents read, converge; the
+assumption now states that and the maxima (`tests/test_head_score_tails.py`). `rule_model_attn_plain_adam_trained`
+(+ natural, `head_share_sup`) keep N-independent `HeadSup`, M0, M1: refuted at growing heads, so no longer cited as
+this assumption; their polylog-in-H restatement is open. Not stated by the engine: exact
+conditional independence of head blocks, one-hot equivalence including P_00; maximality of a_X = 1 rests on the stated
+`unit loss gradient per coordinate`, which P43's a_X = 5/4 example (ℓ'(f_0) → 0) violates. Open: the positions axis.
+
 ## 2026-11-10 — Step-one attainment is tr(A B_x) > 0, not a nonzero gradient; the rank window is non-strict
 
 P40 (task 114b). Step-one entry attainment is tr(A B_x) > 0, strictly between spectral (m^T A m > 0) and Frobenius
@@ -26,6 +106,7 @@ hypotheses its statement names. Covariance P_eff misreads activated coordinates 
 and in sign; the governing quantity is the response mu, E y^2 = n + n(n-1) mu^2. `positions_stein`, the probes and
 `declared_positions` said otherwise; corrected. The rule's exponent is unchanged. Lean area SignStein;
 `tests/test_sign_response.py`.
+
 ## 2026-11-10 — Structure alone certifies no refutation of boundary avoidance
 
 #177 tried to state boundary avoidance refuted on a vanishing-margin ray with N - k >= 2, no selection bias and the
@@ -478,6 +559,7 @@ layers' TP gradients and updates have the same orders. So the rest of Δq is not
 lineage does not separate the layers (in both, Δq's rest and k share the embedding's and earlier blocks' sources).
 Open: why layer 1 is aligned at step 1. Onset keeps the aligned reading, an upper bound; a test pins onset ≥ TP on
 every step-1 change of 1- and 2-layer transformers.
+
 ## 2026-11-07 — p24 triage: engine readouts are p24's K = 0 case; the TP limit's trained-step fluctuation is now stated
 
 gpt-6-pro's unverified answer p24 (origin/pro-answers): μP readouts have init std n^-1, so p24's Gaussian kernel is
@@ -894,6 +976,7 @@ large f (f (1 - beta) > 1: `param_groups` raises), which the power form never do
 fuzzer tests (the SCG paper states its alpha as 1 - beta). So the linear rendering stays, a stated convention
 ("beta clock kept"); neither form is the finite-K optimum. A clock beyond the horizon (a > 1) has a = 1's grade (p15
 Lemma 3, unverified) and derives; only an uncorrected running second moment under it is refused.
+
 ## 2026-11-06 — Witness rows cite by dataflow; shortconv's change through random taps was wrongly "exact"
 
 Nondegeneracy rows now cite the ATTAINS keys of the rule terms they are (`attainment.Symbolic` tags every claim
@@ -1080,6 +1163,7 @@ Task 68 S5. Per-channel statistics over B·T entries leave the width calculus un
 O(1/(B·T)) mean bias, so the rules hold at leading order in B: stated (`batch-coupled statistics`, by any op whose
 reduction covers the batch). Found: `module_conformance` probed in eval mode and stepped in train mode (BatchNorm
 measured with running statistics, readout change -0.33 against 0); `GroupNorm(1, C)` failed its graph check.
+
 ## 2026-11-05 — The slow tier gates routed changes' full mean by a bootstrap-t interval
 
 The trimmed gate cannot see a re-selection share that grows (40% of seeds at +2 passes it). The slow tier now gates the
@@ -1141,6 +1225,7 @@ routed-MoE changes under Muon are too heavy-tailed to power at affordable seeds 
 seeds trimmed where a mechanism is stated). At power-rule seeds
 two first-step gain predictions miss by 20-26% (Adam-mini batch 1 `W_out` 1.26, Adafactor batch 8 `W_h1` 1.20; se ≤
 0.02), which the old 3·se band hid; open (todo, generality audit item 2).
+
 ## 2026-11-05 — SCG's batch rules against the engine: decay and lr powers agree, the momentum clock does not
 
 arXiv 2603.21191 (`docs/papers/scg_batch.md`) against `sde.schedule` (`docs/research/scg_batch.md`):
@@ -1301,6 +1386,7 @@ in late training: the graft keeps Q1's step size (Frobenius) while its action fa
 the engine (action read from Q2's rank, not step size from Q1's); it is not a disagreement, so it is not in
 `KNOWN_DISAGREEMENTS`. A graft's lr is still taken at one rank for all of training, so it transfers only while the
 counted rank stays in the regime derived at the base (`Derivation.crossovers`).
+
 ## 2026-11-04 — Square attention signal checks on hashed seeds: W_k's RMS is high on correlated operands
 
 `step_constants_cases`' 1,800-seed square checks (and the 600-seed selection check) now draw hashed seeds
@@ -1312,6 +1398,7 @@ resolved at 1,800 seeds, so `OPEN_RMS` pins a cell outside the 0.20 budget or wi
 check would pass a regression of that size there): W_k on two layers 1.147 -> 1.212 and on a lookup 1.157 -> 1.214
 join it, W_q under a random key bias stays pinned (0.796 -> 0.831, 1.3 SE inside the edge), and W_q dense at T = 4
 (0.846, 1.5 SE inside) is newly pinned.
+
 ## 2026-11-04 — The composition theorem's per-tensor reading: depth_stack's and depth_push's change rules certify the read share
 
 The abstract interpreter (task 70) reads each tensor's change certificate as a bound on that executed tensor. Two
