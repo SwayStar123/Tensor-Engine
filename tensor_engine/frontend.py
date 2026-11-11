@@ -3166,12 +3166,14 @@ class _Builder:
     def is_zero(self, name: str) -> bool:
         return self.traced.base_init.get(name) == ("const", 0.0)
 
-    def refuse_zero_gain(self, node: str, name: str, parameter_map: ParameterMap | None = None) -> None:
+    def refuse_zero_gain(self, node: str, name: str, source: fx.Node | None = None) -> None:
         """A learned gain (a norm's weight, a broadcast multiplier) whose rule reads it at its init scale: one whose
-        value at this use (through its map: a selection, 1 + w) is zero in any traced build would be read as Theta(1)
-        there, with the gradient it cuts at step 1 read as live."""
-        if not all(torch.any(params[name] if parameter_map is None else parameter_map.apply(params[name]))
-                   for params in self.params):
+        value at this use (``source``'s traced value, after any selection or map such as 1 + w; None: the module's own
+        parameter) is zero in any traced build would be read as Theta(1) there, with the gradient it cuts at step 1
+        read as live."""
+        values = ([params[name] for params in self.params] if source is None else
+                  [record[source.name] for record in self.records])
+        if not all(torch.any(value) for value in values):
             raise FrontendError(f"{node}: learned gain {name!r} is zero at init (not supported: its rule reads the "
                                 "gain at its init scale)")
 
@@ -4300,7 +4302,7 @@ class _Builder:
         name = self.parameter_owner(weight.param, self.params[0][weight.param]) if weight is not None else n.name
         if weight is not None:
             self.record_param(name, self.params[0][name])
-            self.refuse_zero_gain(n.name, name, weight.parameter_map)
+            self.refuse_zero_gain(n.name, name, node_argument(n, "weight", 2) if n.op == "call_function" else None)
         y = self.g.norm(x.tensor, self.use_name(name, n.name), gain=weight is not None, over=over,
                         gain_dims=channels if weight else None, kind="layer", eps=float(epses[0]),
                         param_name=name if weight is not None else None)
@@ -4832,7 +4834,7 @@ class _Builder:
             name = self.parameter_owner(weight.param, self.params[0][weight.param]) if gain else n1.name
             if gain:
                 self.record_param(name, self.params[0][name])
-                self.refuse_zero_gain(n1.name, name, weight.parameter_map)
+                self.refuse_zero_gain(n1.name, name, weight_node)
             eps_index, eps_default = (4, 1e-5) if is_layer_norm else (3, None)     # torch's defaults
             eps_values = [node_argument(node, "eps", eps_index, eps_default)
                           for node in self.groups[n1.name]]
@@ -5957,7 +5959,8 @@ class _Builder:
                                             "axes of a recorded physical layout is not supported")
                     order = self.physical_token_order(n, x, positions=None)
                     tensor = self.g.reshape(tensor, self.feat_dims(x.axes), n.name + "_gain_canonical", order=order)
-                self.refuse_zero_gain(n.name, c.param, c.parameter_map)
+                self.refuse_zero_gain(n.name, c.param, next(node for node in n.args
+                                                            if isinstance(node, fx.Node) and self.val(node) is c))
                 output = self.parameter_use(self.g.gain(tensor, n.name, dims, param_name=c.param), c)
                 if x.physical_axes is not None and len(dims) == 1:
                     output.producer.attrs["channel_axis"] = varied[0]      # executed in torch's axis order
