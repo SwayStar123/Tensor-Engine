@@ -129,6 +129,21 @@ def test_the_zero_product_condition_is_stated_where_the_deadlock_claim_is_made()
         derive_for(saddle, ADAM)
 
 
+@pytest.mark.parametrize("act,offset", [("relu", -1.0), ("hardsigmoid", 5.0)])
+@pytest.mark.xfail(strict=True, reason="onset reads a zero-init linear's output shifted by a constant as live through "
+                   "the activation: it does not evaluate act(c) and act'(c) at the constant, so a flat piece (relu "
+                   "below 0, hardsigmoid above 3) leaves every gradient upstream exactly 0 at every step, an exact "
+                   "saddle the engine derives rates for; measured 0.0 for first's and embed's gradient and change (todo)")
+def test_a_constant_in_an_activations_flat_piece_is_an_exact_saddle(act, offset):
+    g = Graph()
+    vocab, n = g.dim("vocab"), g.dim("hidden", width=1)
+    e = g.linear(g.input("x", vocab), n, "embed")
+    h = g.act(g.offset(g.linear(e, n, "first", zero_init=True), "off", value=offset), act, "h")
+    g.loss(g.linear(h, vocab, "last"))
+    with pytest.raises(DegenerateInit):
+        derive_for(g, ADAM)
+
+
 def _zero_readout(prefix: str) -> Graph:
     g = Graph()
     hidden = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), prefix + "first"), "relu")

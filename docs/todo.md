@@ -104,6 +104,13 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   rises above the reading as experts grow 16 -> 64. The rank='auto' reading counts the terms per step (R = 16 here):
   refuse or flag a declared rank below it. Reproducer: `tests/test_routing.py`
   `test_a_rank_one_polar_router_step_exceeds_its_aligned_reading_as_experts_grow`.
+- **Router refusal reads the inner transform, not the executed step.** `PRESETS["synthesis"]` runs Adam on a
+  whole-matrix normalised sphere: a fraction with no coherent / own split, read SIGN and not refused (routed slope
+  0.380 +- 0.012 vs ceiling 0.291 at 16 positions; within it at 512). `tests/test_routing.py`
+  `test_a_sphere_normalised_router_step_is_refused_as_experts_grow` (xfail).
+- **Onset misses an activation's flat piece at a constant.** A zero-init linear shifted by c into relu (c < 0) or
+  hardsigmoid (c > 3) is an exact saddle (every upstream gradient 0), read live. `tests/test_exact_arithmetic.py`
+  `test_a_constant_in_an_activations_flat_piece_is_an_exact_saddle` (xfail).
 - **A one-entry RMSNorm reads sign(x).** Its change is a rescale only while no sign flips and eps is negligible, so
   absorption does not mark it and the desiderata read it non-lazy; a one-entry softmax or LayerNorm is decided
   constant. Reproducer: `tests/test_desiderata.py` `_one_entry` with `g.norm(a, "z", gain=False)`.

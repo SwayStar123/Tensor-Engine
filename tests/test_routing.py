@@ -2252,6 +2252,17 @@ def _fixed_k_growing_experts(optimizer, assumptions=INIT, identity_values: bool 
     return d, routed, engine + TOL + _rise(d, "t", base, 16) + _band(routed, seeds, ratios)
 
 
+@pytest.mark.xfail(strict=True, reason="route._unsplit reads the router's inner transform (Adam: SIGN, split), not the "
+                   "executed step: the synthesis preset normalises it over the whole matrix on a sphere, a fraction with "
+                   "no coherent / own split; its routed change measures 0.380 +- 0.012 against a 0.291 ceiling at 16 "
+                   "positions, 96 seeds (todo)")
+def test_a_sphere_normalised_router_step_is_refused_as_experts_grow():
+    from tensor_engine.geometry import PRESETS
+    d = derive_for(_growing_experts_router(), PRESETS["synthesis"].optimizer, INIT)
+    assert [i.params for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i] == [
+        ("W_router",)]
+
+
 def test_a_refused_router_counts_failed_and_unchecked_in_the_reach_tool():
     """A Muon router over a growing N at the init reading: refused (`NotDerived`), recorded `unsplit router update`
     FAILED, which the reach tool counts once more unchecked than the same derivation without that record."""
