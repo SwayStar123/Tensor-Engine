@@ -8,7 +8,7 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 `adam_clock_bound` is real-arithmetic. Each executed step loses less than tiny = finfo(dtype).tiny of v (underflow, flush),
 so v misses <= tiny/(1 - b2); bias correction makes v_hat miss <= tiny/(1 - b2)^2; sqrt subadditivity then keeps the
 step within the real bound once eps >= sqrt(tiny)/(1 - b2) (underflow only shrinks m). Executed: fp32, eps 1e-30,
-g 1e-25 gave a step > 1e3 x the bound under PROVED, before the floor. Enforced in `param_groups` and `EngineOptimizer`.
+g 1e-25 gave a step > 1e3 x the bound under PROVED, before the floor. Enforced in `param_groups`, every `EngineOptimizer` step and generated `param_groups`.
 
 ## 2026-11-10 — A prose entailment hid `attained step magnitude` at every Muon matrix
 
