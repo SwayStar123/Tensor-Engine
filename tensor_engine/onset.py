@@ -4,7 +4,8 @@
 A structural-zero analysis over the graph with one small rule per primitive (`Primitive.forward_zero`,
 `backward_zero`, `changes`), given the zero-initialised parameters. A parameter's update at step k is nonzero iff its
 gradient at theta_{k-1} is (every update transform has T(g) = 0 iff g = 0: the pairing claims; weight decay keeps 0 at
-0). A parameter whose gradient is zero at the analysis's fixed point never moves: an exact saddle
+0), except a nonzero parameter whose step moves it on a zero gradient (``stepping``: L2 coupled into a normalised
+step), which moves from step 1. A parameter whose gradient is zero at the analysis's fixed point never moves: an exact saddle
 (zero_gradient_fixed_point), reported as `DegenerateInit` (`solve.derive` rejects it), not as a rate; so is a selection
 whose ranking is zero or copied along the ranked dim at init (every position ties). Generically: a sum
 of structurally nonzero terms is nonzero (analyticity makes exact cancellation non-generic).
@@ -364,8 +365,9 @@ class Onset:
     """Structural onset of every parameter's update and every tensor's change.
 
     Steps are optimizer steps k = 1, 2, ...: step k uses the gradient at theta_{k-1} and produces theta_k
-    (theta_0 = init). ``update[p]``: the first k whose update of p is nonzero (it stays nonzero after: liveness
-    only grows). ``nonzero[x]``: the first index j with x(theta_j) not identically zero (0: at init), for
+    (theta_0 = init). ``update[p]``: the first k whose gradient of p, so its gradient-driven update, is nonzero (it
+    stays nonzero after: liveness only grows). ``moved[p]``: the first k whose step of p is nonzero (``update``, or 1
+    for a nonzero ``stepping`` parameter). ``nonzero[x]``: the first index j with x(theta_j) not identically zero (0: at init), for
     parameters and tensors. ``change[t]``: the first k with t(theta_k) - t(theta_{k-1}) not identically zero.
     ``grad[t]``: the first k with a tensor loss gradient (taken at theta_{k-1}) not identically zero.
     None: never (exactly, not "within a horizon": the analysis runs to its fixed point)."""
@@ -389,6 +391,7 @@ class Onset:
     # the other re-selecting ops whose ranking tensor is identical copies at init along the dim it ranks (its last) at
     # some query (`_init_blocks`, any block's; e.g. one score broadcast to every member), with that dim: it ties there
     copied: dict[str, str] = field(default_factory=dict)
+    moved: dict[str, int | None] = field(default_factory=dict)
 
     @property
     def never(self) -> list[str]:
@@ -434,9 +437,10 @@ def zero_at_init(graph: Graph, zero: Iterable[str] = ()) -> tuple[frozenset[str]
     return params, _zeros(graph, {p: p in params for p in graph.params})
 
 
-def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
+def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping: Collection[str] = ()) -> Onset:
     """Structural onset analysis, with the parameters `zero_params` zero at init. ``strict``: raise `DegenerateInit` on
-    an exact saddle (else it is listed in ``Onset.never``)."""
+    an exact saddle (else it is listed in ``Onset.never``). ``stepping``: the parameters whose step is nonzero on a
+    zero gradient (`Optimizer.steps_at_zero_gradient`); nonzero at init, they move from step 1."""
     zero = zero_params(graph, zero)
     nonzero: dict[str, int | None] = {p: None if p in zero else 0 for p in graph.params}
     update: dict[str, int | None] = {}
@@ -462,17 +466,19 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
             break
         j += 1
     states.append(states[-1])                       # nothing new after the fixed point
+    moved = {p: 1 if p in stepping and p not in zero and graph.params[p].trainable else update.get(p)
+             for p in graph.params}
     for t in graph.tensors.values():
         nonzero[t.name] = next((i for i, (_, z) in enumerate(states) if not z[t.name]), None)
     change: dict[str, int | None] = {t: None for t in graph.tensors}
     for k in range(1, len(states)):
         (pz0, z0), (_, z1) = states[k - 1], states[k]
-        moved = {p for p, s in update.items() if s <= k}
+        steps = {p for p, s in moved.items() if s is not None and s <= k}
 
-        def rule(op, d, z0=z0, z1=z1, pz0=pz0, moved=moved):
+        def rule(op, d, z0=z0, z1=z1, pz0=pz0, steps=steps):
             p = op.param.name if op.param else None
             return of(op).changes(op, [d[t.name] for t in op.inputs], [z0[t.name] for t in op.inputs],
-                                  [z1[t.name] for t in op.inputs], p in moved, pz0[p] if p else None)
+                                  [z1[t.name] for t in op.inputs], p in steps, pz0[p] if p else None)
         flags = forward_sweep(
             graph, rule, lambda name: False,
             lambda x, previous, start, ops: x or any(previous[r.output.name] for r in ops))
@@ -490,7 +496,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
     result = Onset(zero, {p: update.get(p) for p in graph.params}, nonzero, change, grad,
                    sorted(set(graph.params) - used), list(eps_dominated(graph, zero)),
                    sorted(p for p, prm in graph.params.items() if not prm.trainable), block_null(graph, zero), tied,
-                   copied)
+                   copied, moved)
     return result.check() if strict else result
 
 
