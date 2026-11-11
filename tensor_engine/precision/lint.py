@@ -268,7 +268,9 @@ def _shared_scale(scaled, regime: Regime, fmt: Format, width: float, upstream) -
         params = {g for g in off if g is not None}
         if None in off:     # tensors of no parameter: the parameters upstream of them
             params.update(q for t in members if t.param is None for q in upstream(t.name))
-        named = sorted(g for g in powers if g is not None)     # tensors of no parameter have no per-group scale
+        # tensors of no parameter have no per-group scale; a group with a row open along the ray has no checked one
+        partial = sorted({t.param for t in scaled if t.param is not None and t.open and t.open.axes & set(ray)})
+        named = sorted(g for g in powers if g is not None and g not in partial)
         flat = [g for g in named if max(powers[g]) == min(powers[g])]
         loose = [g for g in named if max(powers[g]) != min(powers[g])]
         if flat:
@@ -280,6 +282,8 @@ def _shared_scale(scaled, regime: Regime, fmt: Format, width: float, upstream) -
                    + (f"; {PIECEWISE}" if piecewise else ""))
         else:
             fix = "no group's own window stays open: per-tensor scales or a wider-range format"
+        if partial:
+            fix += f"; {', '.join(partial)} not checked along {_label(ray)} (rows open there)"
         unowned = sorted({t.name for t in members if t.param is None})
         assumes = tuple(dict.fromkeys(a for t in members for a in t.assumes))
         items.append(("range", tuple(sorted(params)), f"one loss scale shared by every group ({regime.value}): its "

@@ -111,11 +111,16 @@ def test_range_toward_overflow():
 
 def test_zero_init_rows_are_skipped():
     """A zero-init bias's init weight is exact zeros, inside every format: the analysis marks it `ZERO_INIT` and lint
-    reports no unchecked row for it."""
+    reports no unchecked row for it. The only unchecked rows are the lookup W_in's gradient and v along batch and
+    tokens (`sde.sparse_batch_law`)."""
     tensors, _ = stored_tensors(derive_for(mlp(), ADAM), ADAM)
     assert {t.key: t for t in tensors}[Kind.WEIGHT, "b_in", Regime.INIT].rms is ZERO_INIT
     found = lint(mlp(), ADAM, training=WEAK, precision=Precision(BF16, FP16))
-    assert not [f for f in of_kind(found, "precision unchecked") if f.params]
+    unchecked = [f for f in of_kind(found, "precision unchecked") if f.params]
+    assert [(f.params, f.reason.split(":")[0]) for f in unchecked] == [
+        (("W_in",), "range (gradient entries, trained)"), (("W_in",), "range (second moment entries, trained)")]
+    assert all(f.scaling == "not checked along batch, tokens" and "W_in: a lookup's step reads the columns" in f.reason
+               for f in unchecked)
     assert not [f for f in found if "zero init" in f.reason]
 
 
@@ -253,7 +258,8 @@ def test_shared_loss_scale():
     readout being off the common power, while each group's own spread is zero. With a training scale the per-token
     backward tensors carry 1/B (mean loss) and the minibatch-mean gradients B^-1/2 (noise-dominated): every parameter
     group spreads along batch (within 2^(30 / (1/2))). The activations' backward tensors are all 1/B, but tensors of
-    no parameter have no per-group scale (`loss_scale(group=None)` is every group), so no group's window stays open."""
+    no parameter have no per-group scale (`loss_scale(group=None)` is every group), so no group's window stays open.
+    The lookup W_in's gradient has no batch law (`sde.sparse_batch_law`): its group is not checked along batch."""
     (width,) = [f for f in of_kind(lint(mlp(), ADAM, precision=Precision(BF16, FP16)), "range")
                 if f.reason.startswith("one loss scale")]
     assert width.params == ("W_out", "b_out")
@@ -264,9 +270,10 @@ def test_shared_loss_scale():
     trained = [f for f in lint(mlp(), ADAM, training=WEAK, precision=Precision(BF16, FP16))
                if f.reason.startswith("one loss scale")]
     (batch,) = [f for f in trained if "along batch" in f.scaling]
-    assert batch.params == ("W_h1", "W_in", "W_out", "b_h1", "b_in", "b_out")
+    assert batch.params == ("W_h1", "W_out", "b_h1", "b_in", "b_out")
     assert batch.scaling == "their powers along batch span -1 to -1/2: closed within a size ratio of 2^60.0"
-    assert batch.fix == "no group's own window stays open: per-tensor scales or a wider-range format"
+    assert batch.fix == ("no group's own window stays open: per-tensor scales or a wider-range format; W_in not "
+                         "checked along batch (rows open there)")
     assert MEAN_LOSS in batch.assumes
 
 
