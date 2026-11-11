@@ -30,7 +30,8 @@ from tools.formalization_map import PREFIX_MARK, stated_sites  # noqa: E402
 RUNGS = tuple(Rung)
 STATUSES = ("stated", "referenced", "unmeasured", "refuted", "checked", "irreducible")     # `describe`
 DISCHARGED = ("checked", "irreducible")     # the statuses not counted unchecked
-COLUMNS = ("assumptions", *STATUSES, *(d.value for d in Decision), "unchecked")     # `counts`, per model and in total
+RECORDS = tuple(f"{d.value} records" for d in Decision)    # `Decided` records by outcome: records, not assumptions
+COLUMNS = ("assumptions", *STATUSES, *RECORDS, "unchecked")     # `counts`, per model and in total
 
 
 @cache
@@ -184,11 +185,11 @@ def heaviest_first(labels: list[str]) -> list[str]:
 
 
 def counts(data: dict) -> dict[str, int]:
-    """A model's assumptions, each status, each decision and the unchecked count."""
+    """A model's assumptions, each status, its decision records by outcome and the unchecked count."""
     statuses = [a["status"] for a in data["stated"].values()]
     outcomes = [o["outcome"] for o in data["decided"]]
     return {"assumptions": len(statuses), **{s: statuses.count(s) for s in STATUSES},
-            **{d.value: outcomes.count(d.value) for d in Decision},
+            **{record: outcomes.count(d.value) for d, record in zip(Decision, RECORDS)},
             "unchecked": sum(s not in DISCHARGED for s in statuses) + outcomes.count(Decision.FAILED.value)}
 
 
@@ -253,11 +254,37 @@ def compare(before: dict[str, dict], after: dict[str, dict]) -> str:
     out += _table(["family", "before", "after"],
                   [[label(f), len(f0[f]["models"]) if f in f0 else "-", len(f1[f]["models"]) if f in f1 else "-"]
                    for f in sorted(set(f0) | set(f1))])
+    moved = removals(before, after)
+    columns = ["removed", *(f"removed, {d.value} record" for d in Decision), "removed, no record", "added"]
+    out += ["", "## Instances (models in both dumps)", "", "removed: an assumption a model states before and not after, "
+            "by the decision record of its name after (the worst where several); added: stated after only.", ""]
+    out += _table(["family", *columns], [[label(f), *(e[c] for c in columns)] for f, e in sorted(moved.items())]
+                  + [["total", *(sum(e[c] for e in moved.values()) for c in columns)]])
     out += ["", "## Models (unchecked)", ""]
     out += _table(["model", "before", "after"],
                   [[m, unchecked(before[m]) if m in before else "-", unchecked(after[m]) if m in after else "-"]
                    for m in sorted(set(before) | set(after))])
     return "\n".join(out) + "\n"
+
+
+def removals(before: dict[str, dict], after: dict[str, dict]) -> dict[str, dict[str, int]]:
+    """Per family, over the models in both dumps: the instances stated before and not after ("removed", and by the
+    worst outcome among the decision records of the same name after, or "no record") and stated after only ("added")."""
+    worst = {d.value: rank for rank, d in enumerate(Decision)}     # DERIVED < BOUNDED < FAILED
+    out: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for model in sorted(before.keys() & after.keys()):
+        was, now = before[model]["stated"], after[model]["stated"]
+        records: dict[str, str] = {}
+        for o in after[model]["decided"]:
+            if worst[o["outcome"]] >= worst.get(records.get(o["name"]), -1):
+                records[o["name"]] = o["outcome"]
+        for name in was.keys() - now.keys():
+            entry = out[was[name]["family"]]
+            entry["removed"] += 1
+            entry[f"removed, {records[name]} record" if name in records else "removed, no record"] += 1
+        for name in now.keys() - was.keys():
+            out[now[name]["family"]]["added"] += 1
+    return out
 
 
 def main(argv=None) -> None:
