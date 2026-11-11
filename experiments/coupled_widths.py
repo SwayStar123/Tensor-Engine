@@ -266,7 +266,8 @@ def rejections(fit, means, n, level, reps, seed=0, recorded=None):
                                        fit.get("mix"), recorded)
                 if "unidentifiable" in found:
                     raise ValueError(found["unidentifiable"])
-                hits[name] += coord.lack_of_fit(found, level)["D2_rejects"]
+                decided = coord.lack_of_fit(found, level)    # an undetermined fit fails the gate as a rejection does
+                hits[name] += decided["D2_rejects"] or decided["D2_undetermined"]
     return {name: (h / reps, math.sqrt(h / reps * (1 - h / reps) / reps)) for name, h in hits.items()}
 
 

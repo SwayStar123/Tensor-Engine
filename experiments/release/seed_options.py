@@ -145,7 +145,7 @@ def gate_rates(gated, draw, pilot, level, n, reps, decay_tested, memo, gamma):
                     hits[f"{name} slope"] = hits.get(f"{name} slope", 0) + (check.margin(level) <= SLOPE_TOLERANCE)
                 for i, fit in enumerate(measured["low_side"]):
                     passed = fit_passes(fit, level)
-                    met = fit["D2_rejects"] if kind else passed
+                    met = (fit["D2_rejects"] or fit["D2_undetermined"]) if kind else passed    # undetermined fails
                     hits[f"{kind}{name} fit {i}"] = hits.get(f"{kind}{name} fit {i}", 0) + met
     return {test: hit / reps for test, hit in hits.items()}
 
