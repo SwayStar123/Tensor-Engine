@@ -10,9 +10,9 @@ but its ALiBi `offset` between the scores and the softmax passed no invariance, 
 where the TP limit's update is exactly 0 (one `real` row, now gone). `Offset` now passes every shift (identity
 Jacobian). `Scale` passed a position shift through any table, unsound for one varying over positions ((k + b) c_j: b's
 shift varies along the keys; a bias froze that trains); it now passes it only for a table the same at every position, and
-a key shift for a scalar factor. b_k is frozen under SGD, Adam and Muon. `tests/test_references_completep.py`: the zoo
-model's b_k cells now fail as the traced fixture's already did (engine None; paper lr at alpha = 1, a pinned
-literal-score disagreement at alpha = 1/2); open.
+a key shift for a scalar factor. b_k is frozen under SGD, Adam and Muon. CompleteP's Table 1 gives b_k a learning rate
+that never acts: now a recorded disagreement at alpha = 1/2 and 1 (`tests/references.py`, engine None), which also
+fixes the traced fixture's two b_k failures on master.
 
 ## 2026-11-10 — The series window is per coordinate: a coordinate zero at the top order keeps its own leading terms
 
