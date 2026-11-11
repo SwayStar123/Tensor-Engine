@@ -3167,15 +3167,15 @@ class _Builder:
         return self.traced.base_init.get(name) == ("const", 0.0)
 
     def refuse_zero_gain(self, node: str, name: str, source: fx.Node | None = None) -> None:
-        """A learned gain (a norm's weight, a broadcast multiplier) whose rule reads it at its init scale: one whose
-        value at this use (``source``'s traced value, after any selection or map such as 1 + w; None: the module's own
-        parameter) is zero in any traced build would be read as Theta(1) there, with the gradient it cuts at step 1
-        read as live."""
+        """A learned gain (a norm's weight, a broadcast multiplier) whose rule reads it at its init scale: an entry of it
+        exactly zero at this use (``source``'s traced value, after any selection or map such as 1 + w; None: the
+        module's own parameter) in any traced build gates off what it multiplies (a concatenated branch, a group's
+        statistic) at step 1, which the rules would read as live. Refused until zero support is tracked per entry."""
         values = ([params[name] for params in self.params] if source is None else
                   [record[source.name] for record in self.records])
-        if not all(torch.any(value) for value in values):
-            raise FrontendError(f"{node}: learned gain {name!r} is zero at init (not supported: its rule reads the "
-                                "gain at its init scale)")
+        if not all(torch.all(value != 0) for value in values):
+            raise FrontendError(f"{node}: learned gain {name!r} has an entry exactly zero at init (not supported: its "
+                                "rule reads the gain at its init scale)")
 
     def record_param(self, name: str, p: torch.Tensor) -> None:
         if name in self.traced.base_init:

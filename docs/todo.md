@@ -110,8 +110,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Centred norm backward leftovers (#207).** Each currently stated or refused, not derived:
   - hand-written centring (`x − mean x`) into an RMSNorm cancels across two backward paths; only the generic
     `correlated operands do not cancel` covers it;
-  - a learned gain that starts at zero (ReZero α, a zeroed norm weight) is refused by the frontend: the norm and gain
-    rules read the gain at its init scale, and supporting it needs grown-gain terms (Python and the Lean rule model);
+  - a learned gain with any entry exactly zero at init (ReZero α, a zeroed norm weight, a half-zero concat gain, a
+    GroupNorm group's zeroed gains) is refused by the frontend: the rules read a gain at its init scale. Support needs
+    per-entry zero support (which uses and statistics a zero entry gates) and grown-gain terms (Python and Lean);
   - a centred statistic over a Count extent (BatchNorm at a fixed, known batch) reads its init attainment upper_only:
     `three_centred_entries` does not evaluate Count sizes.
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
