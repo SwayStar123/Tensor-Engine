@@ -372,6 +372,46 @@ def test_a_change_a_norm_absorbs_is_not_derived_non_lazy(build, optimizer):
     assert "non-lazy tensors" not in {o.name for o in d.decided if o.outcome is Decision.DERIVED}, d.delta["z"]
 
 
+def _lerp_of_equal_operands() -> Graph:
+    """lerp(y, y) with a trained weight "a" (shared with a side lerp, so it trains): its change multiplies y - y = 0."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    y = g.act(g.linear(g.input("x1", d_in, encoding="dense"), n, "W_in"), "tanh", "y")
+    y2 = g.act(g.linear(g.input("x2", d_in, encoding="dense"), n, "W_2"), "tanh", "y2")
+    z = g.lerp(y, y, "z", "a", (n,))
+    side = g.lerp(y2, g.act(y2, "sigmoid", "y2b"), "side", "a", (n,))
+    g.loss(g.add(g.linear(z, d_out, "W_out"), g.linear(side, d_out, "W_s"), "logits"))
+    g.freeze("W_in", "W_2")
+    return g
+
+
+def _attention_over_key_constant_values() -> Graph:
+    """Attention whose values are one frozen vector at every key (a bias on a zeroed projection): the weights sum to 1,
+    so their change moves nothing; W_q also feeds the logits, so it trains."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    a = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    q, k = g.linear(a, (heads, head_dim), "W_q"), g.linear(a, (heads, head_dim), "W_k")
+    v = g.bias(g.zero(g.linear(a, (heads, head_dim), "W_v"), "v0z"), "c", zero_init=False)
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "z"), (d,), "merge")
+    side = g.linear(a, (heads, head_dim), "W_q_side", shared="W_q")
+    g.loss(g.add(g.linear(o, vocab, "unembed"), g.linear(g.reshape(side, (d,), "side_r"), vocab, "W_s"), "logits"))
+    g.freeze("embed", "W_k", "W_v", "unembed", "W_s", "c")
+    return g
+
+
+@pytest.mark.xfail(strict=True, reason="lerp and attend declare no invariance: lerp of equal operands ignores its "
+                   "weight, attend over values equal at every key ignores its weights (they sum to 1); GraphModel "
+                   "measures z exactly still / at float32 rounding while the trained input moves (todo)")
+@pytest.mark.parametrize("build", [_lerp_of_equal_operands, _attention_over_key_constant_values],
+                         ids=["lerp", "attend"])
+def test_an_undeclared_absorption_is_not_derived_non_lazy(build):
+    d = derive_for(build(), ADAM)
+    assert "non-lazy tensors" not in {o.name for o in d.decided if o.outcome is Decision.DERIVED}, d.delta["z"]
+
+
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
 def test_negative_control_a_per_feature_gate_moves_the_norm_and_is_derived(optimizer):
     """One gate per feature is no rescaling: z moves well above rounding, and the derivation keeps it non-lazy."""
