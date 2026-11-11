@@ -277,17 +277,16 @@ class GapOrder(Choice):
 
 def scaled_l2(u, dim=None, *, mean: bool = False):
     """(u / n, n) for the l2 norm (``mean``: the RMS) n of u over ``dim`` (all dims; kept), found after dividing by the
-    max-abs so squaring neither underflows nor overflows; n = 0 gives (0, 0)."""
+    max-abs in at least float32; n = 0 gives (0, 0). Results use u's dtype (n may exceed its range)."""
     import torch
 
     dims = tuple(range(u.ndim)) if dim is None else dim
-    top = u.abs().amax(dim=dims, keepdim=True)
-    scaled = u / top.masked_fill(top == 0, 1)
+    working = u.to(torch.promote_types(u.dtype, torch.float32))
+    top = working.abs().amax(dim=dims, keepdim=True)
+    scaled = working / top.masked_fill(top == 0, 1)
     square = scaled.square()
-    dtype = torch.promote_types(u.dtype, torch.float32)
-    size = (square.mean(dim=dims, keepdim=True, dtype=dtype) if mean else
-            square.sum(dim=dims, keepdim=True, dtype=dtype)).sqrt().to(u.dtype)
-    return scaled / size.masked_fill(size == 0, 1), top * size
+    size = (square.mean(dim=dims, keepdim=True) if mean else square.sum(dim=dims, keepdim=True)).sqrt()
+    return (scaled / size.masked_fill(size == 0, 1)).to(u.dtype), (top * size).to(u.dtype)
 
 
 def horizon_power(clock: Mono) -> Fraction | None:
@@ -450,7 +449,7 @@ class Transform:
     # (`clip_binds`); None: no clip, or each step is divided by its own RMS (`UnitRMS` "actual", normalised `Relative`).
     # A composite exposes each part's whose clip reaches the step's size (`Wrapper`'s inner, `Grafted`'s norm)
     clip_premise: Stated | None = None
-    # its executed step is exactly the homogeneous map its records grade (`homogeneity`): it compares no magnitude with
+    # its real update formula is the homogeneous map its records grade (`homogeneity`): it compares no magnitude with
     # a fixed positive constant (including dtype.tiny) and picks no solver-dependent basis. False unless declared:
     # a wrapper whose own map is exactly homogeneous declares its inner's (not inherited, `Wrapper`)
     covariant = False
@@ -498,7 +497,7 @@ class Transform:
 
     @property
     def homogeneity(self) -> Homogeneity | None:
-        """How its executed step scales, read off its records (`grades.Homogeneity.of`); None where it is not
+        """How its real update formula scales, read off its records (`grades.Homogeneity.of`); None where it is not
         `covariant` or does not execute (a nominal step: nothing to scale)."""
         return Homogeneity.of(self.output, self.damping) if self.covariant and self.executable else None
 
@@ -2676,16 +2675,19 @@ class Grafted(Transform):
         return self.norm.vectors()
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
+        import torch
+
         self._executed()
         norm = self.norm.execute(g, state.setdefault("norm", {}), t, betas, eps, weight=weight)
         direction = self.direction.execute(g, state.setdefault("direction", {}), t, betas, eps, weight=weight)
-        requested_norm = norm.norm()
-        direction_norm = direction.norm()
+        dtype = torch.promote_types(torch.promote_types(norm.dtype, direction.dtype), torch.float32)
+        requested_norm = scaled_l2(norm.to(dtype))[1]
+        unit, direction_norm = scaled_l2(direction.to(dtype))
         if direction_norm == 0:
             if requested_norm == 0:
                 return direction.clone()
             raise ValueError(f"graft {self.name}: zero direction with nonzero requested norm")
-        return direction * (requested_norm / direction_norm)
+        return (unit * requested_norm).to(direction.dtype)
 
     def momentum_filter(self, betas):
         return self.direction.momentum_filter(betas)     # each step a positive multiple of the direction's

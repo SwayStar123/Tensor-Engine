@@ -13,7 +13,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 
-from .assumptions import DECAY_EQUILIBRIUM, PER_TOKEN_POSITIONS, UNREACHED_PARAMETER, Stated
+from .assumptions import (DECAY_EQUILIBRIUM, EXCHANGE_EXECUTION_ARITHMETIC, PER_TOKEN_POSITIONS, UNREACHED_PARAMETER,
+                          Stated)
 from .capture import Capture
 from .errors import DerivationError
 from .calculus import DecayRadius, Optimizer, update_descriptors
@@ -208,9 +209,10 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         transform = optimizer.transform_for(r.param, r.geometry)
         plain = (optimizer.manifold_for(r.param, r.geometry) is None
                  and transform.plain_step)
-        # an exchange certified for other updates is stated again (`exchange.Certificate`)
-        stated = d.param_stated.get(name, ()) + tuple(c.stated for c in d.exchange_certificates
-                                                      if name in c.params and c.descriptors != descriptors)
+        # Certificates are conditional on execution arithmetic and bound to their update descriptors.
+        exchanges = tuple(EXCHANGE_EXECUTION_ARITHMETIC if c.descriptors == descriptors else c.stated
+                          for c in d.exchange_certificates if name in c.params)
+        stated = d.param_stated.get(name, ()) + exchanges
         # a determined SDE lr factor is a trajectory match; transferring a tuned optimum with it is stated on top
         transfer = () if extra is None or isinstance(extra.lr, Undetermined) else (OPTIMUM_TRANSFER,)
         scheduled = () if extra is None else extra.assumes + per_token + transfer

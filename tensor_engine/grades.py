@@ -210,7 +210,7 @@ class Polynomial(Expression):
 
 @dataclass(frozen=True)
 class Homogeneity:
-    """An exactly covariant step's scaling: under g -> c g, every state carried along and its one eps -> c^``damped``
+    """A real update formula's scaling: under g -> c g, every state carried along and its one eps -> c^``damped``
     eps (W fixed), the step moves by c^``gradient``; under W -> c W (g and eps fixed), by c^``weight``."""
     gradient: Fraction
     weight: Fraction

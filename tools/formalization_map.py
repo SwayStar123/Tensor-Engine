@@ -557,6 +557,10 @@ ASSUMPTION_DISPOSITIONS = {
                           "exact rescaling of the loss (`rescaling.Rescalings.exact`), is taken at the mean of their "
                           "solutions "
                           "(`solve._order_choices`): the gauge point no spelling picks"),
+    "exchange execution arithmetic": ("conditional numerical assumption — `exchange.certify` proves real update "
+                                      "identities; finite-precision trajectory equality additionally requires "
+                                      "representable intermediates and states without lost underflow contributions, "
+                                      "and rounding that commutes with the rescaling; neither is checked"),
     "order selection": ("solver choice, stated, not derived — an order within a depth (operand walk or read counts) "
                         "picks between points no rescaling of the loss relates and no automorphism of the graph "
                         "exchanges (`solve._order_choices`); stated on each rule it decides"),

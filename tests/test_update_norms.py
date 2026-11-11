@@ -1301,6 +1301,23 @@ def test_unit_rms_actual_hits_its_rms_and_stays_degree_zero_at_any_magnitude(dty
     assert torch.equal(step, transform.execute(g * 2, {}, 1, (0.9, 0.99), 1e-8))
 
 
+def test_unit_rms_actual_preserves_mixed_fp16_energy_before_squaring():
+    """The small entries carry one fifth of the energy even though their individual fp16 squares vanish."""
+    transform = UnitRMS(Identity(memory_class="fixed"), by="actual", gamma=1)
+    g = torch.full((4096, 4096), 2 ** -13, dtype=torch.float16)
+    g[0, 0] = 1
+    assert g[0, 1].square() == 0
+    step = transform.execute(g, {}, 1, (0, 0), 0)
+    assert step.dtype == g.dtype and torch.isfinite(step).all()
+    rms = math.sqrt((1 + (g.numel() - 1) * 2 ** -26) / g.numel())
+    expected_top = torch.tensor(1 / rms, dtype=g.dtype)
+    expected_small = torch.tensor(2 ** -13 / rms, dtype=g.dtype)
+    assert torch.equal(step[0, 0], expected_top)
+    assert torch.equal(step[0, 1:], expected_small.expand_as(step[0, 1:]))
+    assert torch.equal(step[1:], expected_small.expand_as(step[1:]))
+    assert torch.equal(step, transform.execute(g / 2, {}, 1, (0, 0), 0))
+
+
 @pytest.mark.parametrize("dtype, entry", EXTREME_ENTRIES)
 def test_balanced_and_clip_survive_any_magnitude(dtype, entry):
     g = torch.full((8, 6), entry, dtype=dtype) * torch.linspace(1, 2, 6).to(dtype)

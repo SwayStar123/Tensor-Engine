@@ -2,14 +2,14 @@
 
 Each order's point must differ from the midpoint by an exact loss rescaling resting on nothing and moving no stream,
 with every rule the midpoint's moved by that law (`rescaling.moved_rule`) and each moved parameter's step covariant by
-its transform's declared homogeneity (`calculus.Transform.homogeneity`): then it is a gauge. Symbolic and exact; the
-executed trajectories are validation (tests/test_exchange.py).
+its transform's declared homogeneity (`calculus.Transform.homogeneity`): then it is a gauge over real arithmetic.
+Finite-precision trajectory equality retains `exchange execution arithmetic`; execution tests are validation only.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .assumptions import Stated
+from .assumptions import EXCHANGE_EXECUTION_ARITHMETIC, Stated
 from .calculus import update_descriptors
 from .errors import DerivationError
 from .exponents import ONE, Mono
@@ -63,7 +63,8 @@ def certify(d: Derivation, optimizer, assumptions, init_independent_of, init) ->
             if why is not None:
                 break
         if why is None:
-            d.stated = tuple(s for s in d.stated if s != exchange.stated)
+            d.stated = tuple(dict.fromkeys((*[s for s in d.stated if s != exchange.stated],
+                                           EXCHANGE_EXECUTION_ARITHMETIC)))
             d.exchange_certificates += (Certificate(exchange.params, update_descriptors(optimizer, d.params),
                                                     exchange.stated),)
         else:
@@ -114,7 +115,7 @@ def _moved_scales(d: Derivation, other: Derivation) -> dict[str, Mono] | None:
 
 
 def _covariant(optimizer, r) -> bool:
-    """Whether the parameter's executed step moves exactly with a rescaling of its weight as `rescaling.moved_rule`
+    """Whether the parameter's real update formula moves exactly with its weight as `rescaling.moved_rule`
     reads it: its declared homogeneity (`Optimizer.homogeneity_for`) has the gradient degree and damped grade of its
     noise powers, and weight degree 1 for a weight-relative step (0 else)."""
     declared = optimizer.homogeneity_for(r.param, r.geometry)

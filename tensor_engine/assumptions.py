@@ -204,6 +204,14 @@ class Stated:
                 Rung.IRREDUCIBLE if self.irreducible else Rung.STATED)
 
 
+EXCHANGE_EXECUTION_ARITHMETIC = Stated(
+    "exchange execution arithmetic",
+    "Exchange certificates prove identities of real update formulas. Equality of finite-precision trajectories "
+    "additionally assumes that both runs' intermediates and states remain representable without losing nonzero "
+    "contributions to underflow, and that rounding commutes with the rescaling. The derivation checks neither "
+    "premise; finite inputs and outputs alone do not establish them, nor does validation at another dtype or scale.")
+
+
 @dataclass(frozen=True)
 class Monotonicity:
     """Whether a direction map T is monotone, <T(A) - T(B), A - B> >= 0 for all A, B (its mean response under any

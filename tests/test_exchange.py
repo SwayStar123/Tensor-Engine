@@ -16,7 +16,7 @@ import torch
 
 from tensor_engine import Assumptions, Mono, derive_for, parameterize
 from tensor_engine import exchange, solve, torch_bridge
-from tensor_engine.assumptions import NORM_EPS_DOMINANCE
+from tensor_engine.assumptions import EXCHANGE_EXECUTION_ARITHMETIC, NORM_EPS_DOMINANCE
 from tensor_engine.calculus import (ADAM, MUON, SGD, Chain, Elementwise, Grafted, Identity, Kronecker, MemoryClass,
                                     Orthogonal, executed_transforms)
 from tensor_engine.dual import Dual
@@ -226,6 +226,49 @@ def test_balanced_keeps_tiny_nonzero_rows_when_the_threshold_is_zero():
     assert torch.equal(step, torch.ones_like(g))
 
 
+def test_a_certified_muon_step_survives_fp16_frobenius_norm_overflow():
+    """Scaling finite 10000 entries and eps by four must not turn a nonzero degree-zero step into zero."""
+    optimizer = Chain(Orthogonal(momentum=0))
+    d = derive_for(pair("contract"), optimizer)
+    assert d.exchange_certificates
+    g = torch.full((4, 4), 10000, dtype=torch.float16)
+    assert torch.isfinite(g.norm()) and torch.isinf((4 * g).norm())
+    base = optimizer.transform.execute(g, {}, 1, (0, 0), 1)
+    scaled = optimizer.transform.execute(4 * g, {}, 1, (0, 0), 4)
+    assert base.dtype == scaled.dtype == g.dtype
+    assert torch.isfinite(base).all() and base.count_nonzero() == base.numel()
+    assert torch.equal(base, scaled)
+
+
+@pytest.mark.parametrize("norm_is_gradient", [True, False])
+def test_a_certified_graft_survives_fp16_frobenius_norm_overflow(norm_is_gradient):
+    """Either component's norm can exceed fp16's range while every required output entry remains finite."""
+    gradient, sign = Identity(), Elementwise(damped=False)
+    optimizer = Chain(Grafted(gradient, sign) if norm_is_gradient else Grafted(sign, gradient))
+    d = derive_for(pair("contract"), optimizer)
+    assert d.exchange_certificates
+    g = torch.full((4, 4), 10000, dtype=torch.float16)
+    assert torch.isinf((4 * g).norm())
+    base = optimizer.transform.execute(g, {}, 1, (0, 0), 1)
+    scaled = optimizer.transform.execute(4 * g, {}, 1, (0, 0), 4)
+    assert base.dtype == scaled.dtype == g.dtype
+    assert torch.equal(base, g if norm_is_gradient else torch.ones_like(g))
+    assert torch.equal(scaled, 4 * base if norm_is_gradient else base)
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON, Chain(Grafted(Identity(), Elementwise(damped=False)))])
+def test_exchange_certificates_keep_the_execution_arithmetic_premise(optimizer):
+    """Symbolic homogeneity alone establishes no unconditional equality of floating-point trajectories."""
+    d = derive_for(pair("contract"), optimizer)
+    assert d.exchange_certificates
+    assert d.stated.count(EXCHANGE_EXECUTION_ARITHMETIC) == 1
+    assert not [s for s in d.stated if s.name == EXCHANGE_MIDPOINT]
+    rules = parameterize(d, optimizer)
+    for name in ("U", "W"):
+        assert rules[name].assumes.count(EXCHANGE_EXECUTION_ARITHMETIC) == 1
+    assert EXCHANGE_EXECUTION_ARITHMETIC not in rules["A"].assumes
+
+
 @pytest.mark.parametrize("normalised", [False, True])
 @pytest.mark.parametrize("floor, ceiling", [(0.0, float("inf")), (0.5, 1.5)])
 def test_a_certified_relative_step_rescales_weights_across_fp16_square_underflow(normalised, floor, ceiling):
@@ -288,7 +331,11 @@ def test_the_certificate_drops_the_grid_models_statement_and_keeps_their_rules(g
     monkeypatch.setattr(exchange, "certify", lambda *args: None)
     uncertified = derive_for(GRAPHS[graph](), OPTIMIZERS[optimizer])
     assert [s.name for s in uncertified.stated].count(EXCHANGE_MIDPOINT) == 1
-    assert parameterize(uncertified, OPTIMIZERS[optimizer]) == parameterize(d, OPTIMIZERS[optimizer])
+    before, after = parameterize(uncertified, OPTIMIZERS[optimizer]), parameterize(d, OPTIMIZERS[optimizer])
+    for name, rule in after.items():
+        assert replace(rule, assumes=tuple(s for s in rule.assumes if s != EXCHANGE_EXECUTION_ARITHMETIC)) == before[name]
+        expected = (EXCHANGE_EXECUTION_ARITHMETIC,) if name in traded.params else ()
+        assert tuple(s for s in rule.assumes if s == EXCHANGE_EXECUTION_ARITHMETIC) == expected
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
