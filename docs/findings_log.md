@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-11 — P51 Theorem 1A holds on the executed program; the per-vector band does not license sums over copies
+
+Task 123. Lean `transpose_sandwich_program`: for iid Gaussian sources read by counted `Ops.linear`/`Ops.linearT`
+uses, inputs any measurable function of earlier outputs (norms, moments, the loss gradient), forward uses of each
+certified source first, every transposed vector has (1-eps) rho Q <= R <= (1+rho+eps) rho Q with probability >= 1-delta
+once u/d <= eps^2/(64(1+rho)) (P51: 1024). A break-it pass found the band is per vector only: a later backward sum
+over copies (expand, batched members on copies, conv window folds) adds the vectors' Z-dot parts coherently (ratios
+growing ~ copies, G+1; a K = 3 conv at 2 vs 1+rho = 4/3), so the guard discharges only at uses read per vector.
+
 ## 2026-11-10 — The Lean ordered sandwich reaches no engine graph: the loss end is outside the moment-free class
 
 Task 121. `transpose_sandwich_limit` proves P39's ordered sandwich on the engine's limit row map, at finite width too,
