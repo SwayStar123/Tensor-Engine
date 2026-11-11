@@ -9626,33 +9626,52 @@ def test_chained_matmul_cross_attention_keeps_query_lineage_and_source_key_count
             for op in attention_ops] == [3] * 6
 
 
-def test_shared_key_projection_merge_keeps_unequal_source_extent():
-    from tensor_engine.step_constants import step_constants
-    from tensor_engine.torch_model import GraphModel, Shape
-
+def _two_attentions_over_the_shared_key(normalised):
     class Attention(nn.Module):
         def __init__(self, width):
             super().__init__()
             self.q, self.q2, self.k = (nn.Linear(width, width, bias=False) for _ in range(3))
             self.head, self.head2 = nn.Linear(width, 5, bias=False), nn.Linear(width, 5, bias=False)
-            self.norm = nn.RMSNorm(width, elementwise_affine=False)
+            self.norm = nn.RMSNorm(width, elementwise_affine=False) if normalised else nn.Identity()
 
         def forward(self, x, source):
             # two attentions share the key projection; their queries read x only (a query read from the first's output
-            # refuses: `test_a_query_read_from_an_attention_over_the_shared_key_refuses_its_first_step`); the heads read
-            # them renormalised (an attention output's norm carries its weights, which both read through the key)
+            # refuses: `test_a_query_read_from_an_attention_over_the_shared_key_refuses_its_first_step`)
             key = self.k(source).transpose(-2, -1)
             first = torch.softmax(self.q(x) @ key, dim=-1) @ source
             second = torch.softmax(self.q2(x) @ key, dim=-1) @ source
             return self.head(self.norm(first)) + self.head2(self.norm(second))
 
-    traced = trace(Attention, lambda model: (torch.randn(2, 5, model.q.in_features),
-                                             torch.randn(2, 3, model.q.in_features)),
-                   (8, 16), {"x": "BTF", "source": "BTF"})
+    return trace(Attention, lambda model: (torch.randn(2, 5, model.q.in_features),
+                                           torch.randn(2, 3, model.q.in_features)),
+                 (8, 16), {"x": "BTF", "source": "BTF"})
+
+
+def test_shared_key_projection_merge_keeps_unequal_source_extent():
+    """The heads read the attentions renormalised: an attention output's norm carries its weights, which both read
+    through the key, so the un-normalised model refuses (`test_shared_key_heads_reading_attentions_directly_refuse`)."""
+    from tensor_engine.step_constants import step_constants
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    traced = _two_attentions_over_the_shared_key(normalised=True)
     derivation = derive_for(traced.graph, ADAM)
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
     assert step_constants(model, ADAM, batch=2, seq_len=5, betas=DEFAULT_BETAS).params[("k.weight", 0)].law.delta.positions == 3
+
+
+def test_shared_key_heads_reading_attentions_directly_refuse():
+    from tensor_engine.step_constants import step_constants
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    traced = _two_attentions_over_the_shared_key(normalised=False)
+    derivation = derive_for(traced.graph, ADAM)
+    model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                       Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
+    with pytest.raises(NotImplementedError, match=r"^add: add reads head\.weight and head2\.weight as independent at init, but both read "
+                                                  r"'k\.weight', 'source' at the same coordinates: its first-step constant "
+                                                  r"has no rule for correlated operands$"):
+        step_constants(model, ADAM, batch=2, seq_len=5, betas=DEFAULT_BETAS)
 
 
 def test_a_query_read_from_an_attention_over_the_shared_key_refuses_its_first_step():
