@@ -615,6 +615,48 @@ def test_a_small_radius_retraction_is_the_nearest_point(per):
     assert _fro(step) <= 2 * e * _fro(w) and _fro(step) <= n * n * EPS * _fro(w)     # the norm: n^2 squares
 
 
+@pytest.mark.parametrize("per, side, shape", (("matrix", "in", (1, 1)),
+                                           ("row", "in", (2, 1)), ("row", "out", (1, 2))))
+@pytest.mark.parametrize("radius", (0.0, 128.0))
+def test_a_float16_normalized_sphere_step_does_not_overflow(per, side, shape, radius):
+    """128 / 2^-10 overflows half precision, though the normalized direction 128 is representable.
+    Every nonzero operation here is exact in float16; zero-radius and zero-vector controls stay zero."""
+    optimizer = Sphere(SGD, per=per, step="normalized")
+    d = derive_for(_branch(), optimizer)
+    w = torch.zeros(shape, dtype=torch.float16)
+    w[0, 0] = radius
+    x = torch.eye(shape[1], dtype=w.dtype)
+    delta = torch.zeros(shape[1], shape[0], dtype=w.dtype)
+    delta[0, 0] = 2**-10
+    step = _executed_step(optimizer, d, "W_a", w, x, delta, lr=1 / 8, side=side, betas=(0.0, 0.99))
+    assert torch.isfinite(step).all()
+    assert torch.equal(step, torch.zeros_like(w))     # 128 -> 112 -> 128; all other entries stay zero
+
+
+@pytest.mark.parametrize("per, side, shape", (("matrix", "in", (1, 1)),
+                                           ("row", "in", (2, 1)), ("row", "out", (1, 2))))
+def test_a_float16_sphere_retraction_does_not_overflow(per, side, shape):
+    """Cancel W, then take a raw step to -2^-10: retraction must reach -128 without forming 128 / 2^-10."""
+    optimizer = Sphere(SGD, per=per, step="raw")
+    d = derive_for(_branch(), optimizer)
+    p = torch.nn.Parameter(torch.zeros(shape, dtype=torch.float16))
+    with torch.no_grad():
+        p[0, 0] = 128
+    expected = -p.detach().clone()
+    config = update_config(optimizer, d.graph.params["W_a"], d.params["W_a"].geometry, side=side)
+    engine = EngineOptimizer([{**config, "params": [p], "lr": 1.0, "betas": (0.0, 0.99)}])
+    x = torch.eye(shape[1], dtype=p.dtype)
+    for cotangent in (128.0, 2**-10):
+        engine.zero_grad()
+        delta = torch.zeros(shape[1], shape[0], dtype=p.dtype)
+        delta[0, 0] = cotangent
+        (torch_ops.linear(x, p, 1, 1) * delta).sum().backward()
+        assert torch.equal(p.grad, delta.T)
+        engine.step()
+        assert torch.isfinite(p).all()
+        assert torch.equal(p, torch.zeros_like(p) if cotangent == 128.0 else expected)
+
+
 @pytest.mark.parametrize("per", ("matrix", "row"))
 def test_a_raw_sphere_keeps_its_premise_after_an_iterate_reaches_zero(per):
     """Two executed rank-one uses: Delta_1 = -W leaves zero off the sphere; Delta_2 = -e W then retracts to -W.
