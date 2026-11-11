@@ -89,9 +89,9 @@ def test_random_routed_streams_settle_at_the_kleene_limit(seed, monkeypatch):
     assert _settles_at_the_kleene_limit(*routed_stream(random.Random(seed)), monkeypatch)
 
 
-def test_a_free_pass_outgrowing_the_size_bound_within_twice_it_is_solved_exactly(monkeypatch):
+def test_a_free_pass_outgrowing_the_size_bound_within_its_budget_is_solved_exactly(monkeypatch):
     """Under a 12-monomial bound the route-flip stream's states fit (11) and its solver's free pass (16) only within
-    the doubled bound a `free` block holds: solved exactly at the plain sweeps' limit, not left to approach it."""
+    a `free` block's budget (four times the bound): solved exactly at the plain sweeps' limit, not left approaching."""
     sizes = {True: 0, False: 0}
     normal = exponents.normal
 
@@ -103,7 +103,7 @@ def test_a_free_pass_outgrowing_the_size_bound_within_twice_it_is_solved_exactly
     monkeypatch.setattr(exponents, "normal", spied)
     monkeypatch.setattr(exponents, "MAX_MONOMIALS", 12)
     assert _settles_at_the_kleene_limit(*routed_stream(), monkeypatch)
-    assert sizes[False] <= 12 < sizes[True] <= 24
+    assert sizes[False] <= 12 < sizes[True] <= 48
 
 
 CAPPED = "a reduced scale of 4 monomials (more than 3)"
