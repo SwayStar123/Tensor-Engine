@@ -155,7 +155,7 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   mean(dx²) = mean(u²)/(ms+ε) − T²(2 − ms/(ms+ε))/(n²(ms+ε)²), T = Σ u x, so ≤ mean(u²)/(ms+ε) with
   equality iff T = 0 (`rms_norm_backward`, `l2_norm_backward`); the rule reads the bound (over-estimates a
   radial gradient; in exponent only when a consumer reads the output's magnitude, findings 2026-10-29)
-- [x] norm backward (centred: LayerNorm, BatchNorm, GroupNorm): `Ops.layernormVjp` = centre ∘ rmsnormVjp(·, centre x)
+- [x] norm backward (centred; differential-tested for LayerNorm): `Ops.layernormVjp` = centre ∘ rmsnormVjp(·, centre x)
   is the VJP (`layer_norm_backward_adjoint`); exact mean(dx²), ≤ mean(u²)/R², a constant u gives dx = 0, and
   ≥ (1 − c) mean(u²)/R² when u's share in span{1, centre x} is ≤ c (`layer_norm_backward`); at init
   E ms(dx) = (1 − (1 + r(2 − r))/n) s²/R² (`layer_norm_backward_lower_init`)

@@ -151,7 +151,8 @@ RMS_NORM_BACKWARD_ADJOINT = Claim(
 LAYER_NORM_BACKWARD = Claim(
     name="layer_norm_backward",
     used_by="rules.backward (norm, centred (layer) kind: gradient = gain times the output gradient over the centred RMS)",
-    statement=("The backward map of a centred norm (LayerNorm; BatchNorm / GroupNorm per statistic) as executed "
+    statement=("The backward map of a centred norm (LayerNorm; the same formula per BatchNorm / GroupNorm statistic) "
+               "as executed "
                "(`Ops.layernormVjp` = centre (rmsnormVjp u (centre x)), centre z = z - mean z: the chain rule through "
                "`Ops.layernorm` = rmsnorm (centre x); checked against torch autograd of `torch_ops.norm(kind='layer')` "
                "by tests/test_lean_differential_norm.py, the adjoint is `layer_norm_backward_adjoint`). With z = "
