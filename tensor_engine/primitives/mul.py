@@ -32,6 +32,11 @@ class Mul(Primitive):
     def position_map(self, op):
         return POSITION_WISE
 
+    def gradient_share(self, op, index, reach, inputs, output):
+        # A forward position map proves no nonzero support for the other operand in this input's VJP.
+        raise ValueError(f"{op.output.name}: product gradient support not derived at input "
+                         f"{op.inputs[index].name}: the other operand's nonzero support is not certified")
+
     def multiplicative_inputs(self, op):
         return ((0, 1), (1, 0))
 

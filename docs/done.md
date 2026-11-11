@@ -35,7 +35,8 @@
   reuse, a BVLS bound screen) with identical results. Derivation golden byte-identical.
 - **Position counts (task 108 group 1, 2026-11-09).** Per-tensor position counts from physical layouts and primitive
   count rules (`positions.py`); a parameter use reads its count over the loss's and transports the declared P_eff.
-  Closes Q-1 (pool upstream gradients, pool conformance without offsets) and Q-2 (growing means and sums derive).
+  Addresses Q-1's upstream pool gradients and closes Q-2 (growing means and sums derive). Coupled pool conformance
+  remains unchecked: certification refuses pending coupled operating-point calibration (r4/r5).
 - **Exact gate nulls (task 104, 2026-11-09).** Gate 1a.1: P37's two-cone lack-of-fit test against the exact path-mix
   cone, certified rejections, power rule re-derived; registered pilots minimise pilot + count (Llama 7 + 274 → 46 +
   66, DeepSeek 2800 + 17419 → 55920 + 6758).

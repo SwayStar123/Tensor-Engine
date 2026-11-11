@@ -10,6 +10,94 @@ from tensor_engine.exponents import ONE
 from tensor_engine.positions import bind
 
 
+def _diagonal_product(length, swap):
+    graph = Graph(seq=length, uses=length * 2)
+    features = graph.dim("features", width=1, base_size=8)
+    classes = graph.dim("classes", base_size=8)
+    dot = graph.dim("dot", base_size=3)
+    x = graph.input("x", features, encoding="dense")
+    x.layout = ("batch", length, length, features)
+    h = graph.linear(x, classes, "W", base_uses=4)
+    q, k = (graph.input(name, (classes, dot), encoding="dense") for name in ("q", "k"))
+    scores = graph.contract(q, k, dot, "scores")
+    masked = graph.keymask(scores, "diagonal", "window", count=1)
+    p = graph.softmax(masked, "probs", mask="none")
+    weighted = graph.mul(p, h, "weighted") if swap else graph.mul(h, p, "weighted")
+    graph.loss(graph.position_reduce(weighted, "logits", axes=(2,), operation="sum"), pairwise=False)
+    return graph
+
+
+@pytest.mark.parametrize("length", [ONE, Mono.of(length=1)])
+@pytest.mark.parametrize("swap", [False, True])
+def test_a_diagonal_product_refuses_unproved_gradient_counts_and_rank(length, swap):
+    """The pair graph executes exactly like a token graph, but its product has no backward support certificate."""
+    import torch
+    from tensor_engine.calculus import Chain, Orthogonal
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.validate import _mean_loss
+
+    graph = _diagonal_product(length, swap)
+    control = Graph(seq=length, uses=length)
+    features = control.dim("features", width=1, base_size=8)
+    classes = control.dim("classes", base_size=8)
+    control.loss(control.linear(control.input("x", features, encoding="dense"), classes, "W", base_uses=2))
+    optimizers = (ADAM, SGD, Chain(Orthogonal(rank="auto")))
+    for read in (bind, *(lambda g, opt=opt: derive_for(g, opt) for opt in optimizers)):
+        with pytest.raises(ValueError, match="weighted: product gradient support not derived"):
+            read(graph)
+    bind(control)
+    assert control.tensors["W"].producer.attrs["loss_ratio"] == ONE
+    for optimizer in optimizers:
+        assert derive_for(control, optimizer).issues == []
+
+    # Reuse only the valid control's coefficients for execution; no derivation is claimed for the product graph.
+    d = derive_for(control, ADAM)
+    rules = parameterize(d, ADAM)
+    shape = Shape({name: dim.base_size for name, dim in graph.dims.items()}, {}, {})
+    model = GraphModel(graph, None, rules, shape).double()
+    token_model = GraphModel(control, d, rules, Shape({"features": 8, "classes": 8}, {}, {})).double()
+    with torch.no_grad():
+        token_model.params["W__0"].copy_(model.params["W__0"])
+    for tokens in (2, 5):
+        model.zero_grad(set_to_none=True)
+        token_model.zero_grad(set_to_none=True)
+        x = torch.randn(1, tokens, tokens, 8, dtype=torch.float64)
+        inputs = {"x": x, **{name: torch.randn(1, tokens, 8, 3, dtype=torch.float64) for name in ("q", "k")}}
+        output, rec = model(None, record=True, retain_grad=True, inputs=inputs)
+        selected = x[:, torch.arange(tokens), torch.arange(tokens)]
+        expected, _ = token_model(None, inputs={"x": selected})
+        indicator = torch.eye(tokens, dtype=torch.float64)[None, :, :, None].expand_as(rec["probs"][0])
+        assert torch.equal(rec["probs"][0], indicator)
+        torch.testing.assert_close(output[0], expected[0])
+        targets = torch.arange(tokens)[None] % 8
+        loss = _mean_loss(graph, output, targets, 1)
+        token_loss = _mean_loss(control, expected, targets, 1)
+        torch.testing.assert_close(loss, token_loss)
+        loss.backward()
+        token_loss.backward()
+        gradient = rec["W"][0].grad
+        off_diagonal = ~torch.eye(tokens, dtype=torch.bool)
+        assert torch.equal(gradient[:, off_diagonal], torch.zeros_like(gradient[:, off_diagonal]))
+        torch.testing.assert_close(model.params["W__0"].grad, token_model.params["W__0"].grad)
+        assert torch.linalg.matrix_rank(model.params["W__0"].grad).item() <= tokens
+
+
+@pytest.mark.parametrize("index", [0, 1])
+@pytest.mark.parametrize("partial", [False, True])
+def test_a_product_has_no_implicit_positionwise_gradient_support(index, partial):
+    """Even dense inputs and a fixed count cannot prove a product's other operand nonzero."""
+    from tensor_engine.positions import FULL, Reach
+    from tensor_engine.primitives import of
+
+    graph = Graph()
+    features = graph.dim("features")
+    a, b = (graph.input(name, features, encoding="dense") for name in ("a", "b"))
+    product = graph.mul(a, b, "product")
+    reach = Reach.of(Mono.of(length=-1)) if partial else FULL
+    with pytest.raises(ValueError, match="product: product gradient support not derived"):
+        of(product.producer).gradient_share(product.producer, index, reach, [ONE, ONE], ONE)
+
+
 @pytest.mark.parametrize("metadata", ["singleton", "different_keys", "unrecorded_weights", "unrecorded_values",
                                       "recorded_output", "fixed_keys"])
 def test_attend_refuses_an_unproved_key_position_correspondence(metadata):
