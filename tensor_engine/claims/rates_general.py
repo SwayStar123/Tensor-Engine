@@ -36,6 +36,7 @@ _PIVOTS = """(∀ u < K, RatesGen.PivotOK lam (Programs.cholRec (Programs.cls ma
 
 NETSOR_MASTER_RATE = Claim(
     name="netsor_master_rate",
+    conditional_on=("bounded limit parameters (not checked)",),
     used_by=("no engine width reads it: the n^-1/2 exponent and the 1/δ dependence for general NETSOR⊤+ programs; "
              "nontrivial only for n ≳ 1e14/(t² δ) (one instruction) to 1e115/(t² δ) (the 3-instruction witness)"),
     statement=("Exponent-only result (the n^-1/2 rate and the 1/δ dependence; the constants are astronomical, not a "

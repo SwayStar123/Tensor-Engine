@@ -241,6 +241,7 @@ def test_the_static_scan_reads_inline_conditional_constant_and_prefixed_names():
 PREFIX = "mean at "
 TOP = Stated("top", "s", consequence=("c1",))
 ANNOTATED: Stated = Stated("annotated", "s")
+PROVED = Stated("proved", "s", consequence=("c3",), proved=("c4",))
 class P:
     assumes = (Stated("held", "s", special_cases=("c2",)),)
     def rule(self, op, flag):
@@ -253,10 +254,12 @@ class P:
 '''
     visitor = fm._StatedCalls("m", {"PREFIX": "mean at "})
     visitor.visit(ast.parse(source))
-    assert visitor.calls == [(["top"], "m.TOP", ("c1",), ()), (["annotated"], "m.ANNOTATED", (), ()),
-                             (["held"], "m.P.assumes", (), ("c2",)),
-                             (["inline"], "m.P.rule", (), ()), (["x", "y"], "m.P.rule", (), ()),
-                             (["mean at " + fm.PREFIX_MARK], "m.P.rule", (), ()), (["mean at "], "m.P.rule", (), ())]
+    assert visitor.calls == [(["top"], "m.TOP", ("c1",), (), False), (["annotated"], "m.ANNOTATED", (), (), False),
+                             (["proved"], "m.PROVED", ("c3",), (), True),            # discharged: proved
+                             (["held"], "m.P.assumes", (), ("c2",), False),
+                             (["inline"], "m.P.rule", (), (), False), (["x", "y"], "m.P.rule", (), (), False),
+                             (["mean at " + fm.PREFIX_MARK], "m.P.rule", (), (), False),
+                             (["mean at "], "m.P.rule", (), (), False)]
     assert visitor.computed == ["m.P.rule", "m.P.rule"]
 
 

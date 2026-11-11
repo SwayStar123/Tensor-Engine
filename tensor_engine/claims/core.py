@@ -10,7 +10,7 @@ from fractions import Fraction
 from functools import lru_cache
 from typing import Any, Callable, Mapping
 
-from ..assumptions import Stated
+from ..assumptions import DEPTH_COHERENCE, Stated
 from ..exponents import ONE, ZERO, Envelope, Mono, exact_key, sweeping
 
 F = Fraction
@@ -260,12 +260,10 @@ class History(Enum):
     GRADIENT = "gradient"                   # backpropagated: it depends on the init draw
 
 
-# hypotheses of a claim that its use does not discharge (`Claim.conditional_on`)
+# hypotheses of a claim that its use does not discharge (`Claim.conditional_on`): a `Stated`'s name where one exists
 GRADIENT_INDEPENDENCE = "gradient independence: the init weights independent of the changes reaching them (GIA)"
 DRAW_INDEPENDENT_HISTORY = "a training history independent of the init draw (not a gradient-based one)"
-DEPTH_SUM = "HDEPTH: the depth-sum hypothesis on the trained network"
-UPDATES_ORTHOGONAL_TO_WEIGHT = "updates orthogonal to the weight (or to W_0, with a stationary update Gram)"
-STATIONARY_STEP = "a stationary step size"
+DEPTH_SUM = DEPTH_COHERENCE.name            # HDEPTH and HORTH
 
 # the Lake library of `lake build`'s default target, which builds every claim's proof unless the claim names another
 DEFAULT_LIBRARY = "TensorEngine"

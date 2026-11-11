@@ -121,7 +121,7 @@ SELECTED_MEAN_CENTERING = Stated(
     "read 1; the factor recorded is the root of the smaller proved one: where every update upstream of the scores is "
     "linear in the gradient the changes rise toward the rules as k grows by at most it; otherwise only the off part "
     "is bounded and how far the along part rises is not derived",
-    rise=_centering)
+    consequence=("route_weight_change", "route_weights_split"), rise=_centering)
 
 UNCORRELATED_MEMBERS = Stated(
     "uncorrelated selected members",

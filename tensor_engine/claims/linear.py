@@ -242,7 +242,6 @@ LINEAR_BACKWARD_RANDOM = Claim(
 
 LINEAR_BACKWARD_ALIGNED = Claim(
     name="linear_backward_aligned",
-    conditional_on=("the output side aligned with the backward signal",),
     used_by="rules.backward (linear, grown part with aligned update structure: acts on g like an update on x)",
     statement=("The gradient through the accumulated (grown) part of a weight, modelled as the rank-one "
                "'aligned' matrix W_ij = a_i x_j built from an input direction x and an output direction a "

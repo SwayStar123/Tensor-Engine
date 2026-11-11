@@ -52,7 +52,8 @@ BALANCED_FLAT_SPECTRUM = Stated(
     "value; a sign outer product only after three normalisations or more, claims.BALANCED_RANK_ONE_SIGN, so with fewer "
     "the first step is read on the gradient's draw, `step_constants.drawn_step`); comparable singular values for R > 1 "
     "require comparable, nearly orthogonal terms, as for Muon's flat spectrum.",
-    special_cases=("balanced_rank_one_sign",))
+    special_cases=("balanced_rank_one_sign",),
+    consequence=("balanced_diagonal",))
 
 DENSE_RANK_ONE_FACTOR = Stated(
     "dense rank-one factor",
@@ -68,7 +69,8 @@ CLIP_AS_MULTIPLIER = Stated(
     "QK-Clip's repeated rescaling of a score's two factors acts on training like a fixed score multiplier of the "
     "clip's factor (claims.QK_CLIP, (3)): exact for the forward at the step it fires, approximate for the dynamics "
     "after it (a normalising optimizer's steps keep their size while the clipped weights shrink, so the clipped "
-    "factors move relatively faster than under a multiplier).")
+    "factors move relatively faster than under a multiplier).",
+    consequence=("qk_clip",))
 
 
 @dataclass(frozen=True)

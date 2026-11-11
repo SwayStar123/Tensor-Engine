@@ -29,9 +29,9 @@ _MASKS = """
   (∀ i ω, m i ω = 0 ∨ m i ω = 1) →
   (∀ i, ∫ ω, m i ω = q) →"""
 
+# conditional in the map: the backward-only `MASK_INDEPENDENT_GRADIENT` names it in its consequence
 DROPOUT_FORWARD = Claim(
     name="dropout_forward",
-    conditional_on=("the output gradient independent of the mask (MASK_INDEPENDENT_GRADIENT)",),
     used_by=("the dropout primitive's forward (y = m x / q) and backward (the input gradient is m g / q: the same "
              "map applied to the gradient, so the same identity with g in place of x)"),
     statement=("Inverted dropout y = m x / q, mask m in {0, 1} with P(m = 1) = q in (0, 1], m independent of x, "

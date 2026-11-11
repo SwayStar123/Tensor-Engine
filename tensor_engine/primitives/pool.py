@@ -46,7 +46,7 @@ SPREAD_POOLING = Stated(
     "output up to n^1/2 larger) and its derivatives O(1) instead of ~1/n: the rules then under-estimate. Only a growing "
     "block size makes this an exponent; at a fixed r it is a constant. The derivative readings also take the values "
     "not concentrated on their weighted mean (their centred part at their own scale)",
-    consequence=("convex_mean_plus_noise",))
+    consequence=("convex_mean_plus_noise", "block_softmax_weights"))
 
 
 SIZE = Var("block_size")        # how the entries pooled per output grow (2r with overlap: the same exponent)

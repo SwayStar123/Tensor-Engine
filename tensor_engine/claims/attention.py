@@ -211,7 +211,6 @@ CONTRACT_SELF_DIAGONAL = Claim(
 
 CONTRACT_BACKWARD_KEYS = Claim(
     name="contract_backward_keys",
-    conditional_on=(GRADIENT_INDEPENDENCE,),
     bounds=Bounds.UPPER,
     used_by="rules.backward (contract: gradient to the first input, a sum over the keys)",
     statement=("The gradient of a score contraction to the queries as executed (`Ops.contractBackA`, torch "

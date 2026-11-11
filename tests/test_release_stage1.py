@@ -1984,7 +1984,8 @@ def test_coord_resumes_a_killed_run_exactly(tmp_path):
     calls.clear()
     _invoke_coord(tmp_path / "resumed", "128,256", 1, seeding, measure=counted, **patches)
     assert len(calls) == 2 * 2 * len(coord.ARMS) - kill_after + 1 and not partial.exists()    # widths x seeds x arms
-    assert json.loads(out.read_text(encoding="utf-8"))["criteria"] == json.loads(whole.read_text())["criteria"]
+    whole_criteria = json.loads(whole.read_text(encoding="utf-8"))["criteria"]
+    assert json.loads(out.read_text(encoding="utf-8"))["criteria"] == whole_criteria
 
 
 @pytest.mark.parametrize("helper, before, after", [("git_commit", "aaaa111", "bbbb222"),

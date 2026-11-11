@@ -173,6 +173,7 @@ _BLOCKS = "(∀ n, ∀ i ∈ s n, 0 ≤ c n i)"
 
 RESIDUAL_PRODUCT = ConstClaim(
     name="lipschitz_residual_product",
+    conditional_on=("the blocks' constants summing to O(1) (total exponent 0)",),
     bounds=Bounds.UPPER,
     used_by=("lipschitz_growth.blocks_product (the product along depth of a stream's blocks' factors 1 + c_l, from the "
              "block count's exponent d > 0 and the per-block exponent, read as exact and uniform over blocks)"),

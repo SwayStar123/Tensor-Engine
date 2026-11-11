@@ -12,7 +12,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Schedules.lean`; 
 `formal/TensorEngine/Proofs/Schedules.lean`."""
 from __future__ import annotations
 
-from .core import Bounds, Claim, F, PROBABILITY, STATIONARY_STEP, UPDATES_ORTHOGONAL_TO_WEIGHT, claim_exports
+from .core import Bounds, Claim, F, PROBABILITY, claim_exports
 
 AREA = "Schedules"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic",)
@@ -175,6 +175,7 @@ SDE_DECAY_DISPLACEMENT = Claim(
 
 SDE_FILTERED_NOISE = Claim(
     name="sde_filtered_noise",
+    conditional_on=("independent per-step noise",),
     used_by=("sde._filter_rms (the bias-corrected first moment's noise: noise + averaging / 2) and "
              "sde._filtered_state (the readout's filtered state, averaging = its filter's squared-weight ratio "
              "exponent, `sde._squared_weight_ratio`; the Lean statement covers the EMA's)"),
@@ -391,7 +392,6 @@ GRADIENT_NOISE_SCALE = Claim(
 
 WEIGHT_DECAY_EQUILIBRIUM = Claim(
     name="weight_decay_equilibrium",
-    conditional_on=(UPDATES_ORTHOGONAL_TO_WEIGHT, STATIONARY_STEP,),
     used_by=("calculus.Optimizer.weight_decay and step_correlation.decay_correlation_factor (coupled weight decay, "
              "wd = 2 ratio - lr, ratio = step / radius: the decay whose "
              "equilibrium weight norm is the weight's own scale, its init, or for a zero-initialised weight the grown "

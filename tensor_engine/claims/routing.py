@@ -48,7 +48,6 @@ ROUTE_NORMALIZER = Claim(
 
 ROUTE_FORWARD = Claim(
     name="route_forward",
-    conditional_on=("members conditionally uncorrelated with mean zero (route.UNCORRELATED_MEMBERS)",),
     used_by=("the route primitive's forward (the routed sum at init) and its change in the local channel (the members' "
              "own changes; that they meet the hypotheses, conditionally uncorrelated with mean zero, is stated, "
              "`route.UNCORRELATED_MEMBERS`, not derived)"),
@@ -103,7 +102,6 @@ ROUTE_BACKWARD_VALUES = Claim(
 
 ROUTE_WEIGHT_CHANGE = Claim(
     name="route_weight_change",
-    conditional_on=("the router update's along part, beyond the per-position descent step",),
     used_by=("the route primitive (normalize=True): the change of the weights' contribution over a step (delta) and "
              "the gradient w.r.t. a selected score (backward)"),
     statement=("Normalised weights over a fixed selected set, w_j = s_j / S (S = sum_j s_j > 0), new scores s' "
@@ -127,7 +125,6 @@ ROUTE_WEIGHT_CHANGE = Claim(
 
 ROUTE_WEIGHTS_SPLIT = Claim(
     name="route_weights_split",
-    conditional_on=("the router update's along part, beyond the per-position descent step",),
     used_by=("the route primitive's change at the init reading on member-private values: the weights' part "
              "sum_e dw_e (v_e - u) split along the output gradient and off it"),
     statement=("k vectors x_e in R^D (a selected member's weights' term dw_e (v_e - u)) and a unit vector g^ (the "
@@ -301,7 +298,6 @@ ACT_SOFTPLUS_FORWARD = Claim(
 
 ACT_SOFTPLUS_LIPSCHITZ = Claim(
     name="act_softplus_lipschitz",
-    conditional_on=("no rare threshold straddle (SOFTPLUS_RARE_STRADDLE; an approximation for delta < 0)",),
     used_by=("rules.delta (act: softplus, sqrt_softplus: the output's change is bounded by the input's while threshold "
              "straddles are rare, `assumptions.SOFTPLUS_RARE_STRADDLE`)"),
     statement=("softplus and sqrt_softplus as executed (`Ops.softplus`, `Ops.sqrtSoftplus`: torch's threshold 20) are "

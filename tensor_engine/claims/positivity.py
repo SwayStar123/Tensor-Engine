@@ -22,7 +22,7 @@ from __future__ import annotations
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..assumptions import INIT_STREAM_BRANCH_ORTHOGONALITY, SYMMETRIC_ACT_INPUT
 from .act_lower import ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER
-from .core import Bounds, F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
 from .elementwise import ACT_HARDSIGMOID_FORWARD, ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
 from .norm import L2_NORM_BACKWARD, L2_NORM_OUTPUT, NORMALIZED_RESIDUAL_FORWARD, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 
@@ -324,6 +324,7 @@ SOFTMAX_SPREAD_LOWER = Claim(
 
 ATTEND_NOISE_LOWER = Claim(
     name="attend_noise_lower",
+    conditional_on=(GRADIENT_INDEPENDENCE,),
     used_by="ATTAINS (attend forward: the noise term of `attend_mean_plus_noise` is attained for any weights)",
     statement=("Attention's weighted sum as executed (`Ops.attend`: sum_k p_k v_k) of values v_k = m + xi_k "
                "(xi_k in L^2, pairwise uncorrelated, mean zero, second moment s^2) with fixed weights p: "

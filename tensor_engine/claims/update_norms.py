@@ -191,7 +191,6 @@ BALANCED_RANK_ONE_SIGN = Claim(
 
 QK_CLIP = Claim(
     name="qk_clip",
-    conditional_on=("the clip acts as a fixed multiplier after it fires (CLIP_AS_MULTIPLIER)",),
     used_by=("update_norms.clip_factor (the clip's factor on a bilinear score, from the score's trained scale) and "
              "score_clip.ScoreClip (the executed rescaling)"),
     statement=("Engine QK-Clip generalizes Kimi K2's signed-maximum clipping to a maximum-absolute-score bound. For a "

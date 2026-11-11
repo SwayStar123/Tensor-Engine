@@ -152,6 +152,7 @@ CENTRED_RESPONSE_LAW = Stated(
     "exponent, v its squared-weight ratio's, `_squared_weight_ratio`) and p_b in states at b has m = A + gamma + "
     "(p_a - 1) f + p_b b and Gamma = 2 (p_a f + p_b b) - v (on a fixed clock m = A + (q - 1) b, Gamma = 2 q b), and "
     "matching requires 2m - Gamma = h.",
+    consequence=("sde_fixed_mean_response", "sde_fixed_integrated_covariance"),
 )
 BETA_CLOCK_KEPT = Stated(
     "beta clock kept",

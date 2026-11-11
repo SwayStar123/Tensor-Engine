@@ -141,6 +141,7 @@ SPECTRAL_ENTRY_SCALE = Claim(
 
 DUAL_STEP = Claim(
     name="dual_step",
+    conditional_on=("a norm that is the max over independent blocks",),
     bounds=Bounds.UPPER,
     used_by=("dual.Dual.entry (steepest descent in each parameter's derived norm, `param_geometry.ParamNorm`: the "
              "singular values of its unit-norm step, which `spectral_entry_scale` turns into the entry scale)"),
@@ -419,7 +420,6 @@ TANGENT_DUALITY = Claim(
 
 FLAT_SINGULAR_VALUE = Claim(
     name="flat_singular_value",
-    conditional_on=("comparable singular values",),
     used_by=("calculus._singular (full-rank block: ||G||_F spread over r = min(b_in, b_out) comparable singular "
              "values), calculus.Orthogonal.entry (linear branch: the values of G / ||G||_F)"),
     statement=("If G = U diag(s, ..., s) V^T with r orthonormal columns in U and V (all r singular values "
@@ -465,6 +465,7 @@ GRAM_EIGENVALUE = Claim(
 
 KRONECKER_RANK_ONE = Claim(
     name="kronecker_rank_one",
+    conditional_on=("rank-one Kronecker statistics (one example per step)",),
     used_by="calculus.Kronecker.entry (rank one: Q(G) = lambda^-(e_left + e_right) G, lambda = ||G||_F^2)",
     statement=("For a rank-one G = a b^T (a, b nonzero) with lambda = ||G||_F^2 = sum_ij G_ij^2, and ANY functions f, "
                "h of the eigenvalues (the matrix function is Mathlib's continuous functional calculus `cfc` of the "
@@ -874,7 +875,7 @@ ROTATED_RANK_ONE = Claim(
 
 ROTATED_DAMPING = Claim(
     name="rotated_damping",
-    conditional_on=("the step-1 reading at later steps; the spread reduction",),
+    conditional_on=("the step-1 reading holding at later steps (EMA statistics, stale bases)", "the spread reduction"),
     used_by=("calculus.Rotated.eps (SOAP, rank one: eps is added to the rotated entry, g + the rotated sides' "
              "fans / 2) and calculus.Rotated._rotated (the norm a rotation collects into one coordinate)"),
     statement=("SOAP's first step as executed (`torch_precond.chain_direction('soap')` at t = 1: zero-initialised "

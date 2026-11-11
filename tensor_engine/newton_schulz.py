@@ -170,7 +170,8 @@ def orthogonal_saturated_branch() -> Stated:
         "fixed K beside a growing r this is a finite-range premise (polar is asymptotically exact only with K >~ "
         "log r / (2 log a)); past r ~ a^(2K) the derived rule is "
         "`Orthogonal(branch='linear')` (`ORTHOGONAL_LINEAR_BRANCH`).",
-        consequence=("newton_schulz_spectral", "newton_schulz_band", "muon_rank_cap"), special_cases=("rank_window",))
+        consequence=("newton_schulz_spectral", "newton_schulz_band", "muon_rank_cap", "spectral_entry_scale"),
+        special_cases=("rank_window",))
 
 
 ORTHOGONAL_LINEAR_BRANCH = Stated(

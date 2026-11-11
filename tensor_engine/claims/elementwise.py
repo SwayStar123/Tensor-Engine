@@ -7,7 +7,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Elementwise.lean`
 torch by `tests/test_lean_differential_elementwise.py`)."""
 from __future__ import annotations
 
-from .core import Bounds, F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
 
 AREA = "Elementwise"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Elementwise.lean`; abs, exp, leaky
@@ -665,6 +665,7 @@ MUL_BACKWARD_ADJOINT = Claim(
 
 MUL_BACKWARD = Claim(
     name="mul_backward",
+    conditional_on=(GRADIENT_INDEPENDENCE,),
     used_by="rules.backward (mul: [g + b, g + a])",
     statement=("The gradient w.r.t. one factor of a product as executed (`Ops.mulElem dy other`, see "
                "`mul_backward_adjoint`) for an incoming gradient entry DY independent of the other factor's "

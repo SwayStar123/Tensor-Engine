@@ -26,7 +26,7 @@ INDEPENDENT_POSITIONS = Stated(
     "positions entering a reduction are pairwise orthogonal in uncentered second moment at initialization "
     "(in particular, zero-mean pairwise-uncorrelated fluctuations suffice); the relevant trained changes are "
     "coherently aligned across every growing reduced position axis and therefore add with the full reduced count",
-    consequence=("equicorrelated_sum",))
+    consequence=("equicorrelated_sum", "obl_position_reduce_orthogonal"))
 
 
 def _reduction_size(reduced):

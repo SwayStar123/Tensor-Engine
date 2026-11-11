@@ -197,72 +197,87 @@ def test_one_sided_and_conditional_claims_declare_it():
 
 
 _ASSUMED = re.compile(r"is an assumption|an assumption, not|assumed,? not (?:derived|proved|bounded)|\bnot derived\b"
-                      r"|remains? (?:a )?hypothes|\b(?:is|are) (?:only |still )?assumed\b|taken as given|\bwe assume\b",
+                      r"|remains? (?:a )?hypothes|\b(?:is|are) (?:only |still )?assumed\b|taken as given|\bwe assume\b"
+                      r"|\bapproximation\b|stated, not proved|a stated assumption|the rules?'s? assumption|not checked",
                       re.I)
 _STATED_ASSUMED = re.compile(r"\bassumed\b|is an assumption|not derived|\bapproximat", re.I)
-_GAUSSIAN_INIT = "Gaussian weights: the shipped init draws them (`codegen`: normal_)"
-_COHERENT_AVERAGE = "the cross moment is not derived, and the engine refuses the constants that would read it"
-_ASSUMED_EXEMPT = {      # reviewed: the prose's "assumed" is one the claim's uses meet or check, or outside its scope
+_GAUSSIAN_INIT = ("Gaussian weights: the default init law; the others are stated (`init_law.stated` / "
+                  "`init_law.plan_stated`)")
+_ASSUMED_EXEMPT = {      # reviewed: the prose's hypothesis is one the claim's uses meet, or outside its scope
     **dict.fromkeys(("mlp_gaussian_process_limit", "transpose_reuse_spectral", "mlp_layer_concentration",
                      "netsor_resample_law", "netsor_reuse_master_theorem", "netsor_general_resample_law",
                      "trained_gaussian_event", "trained_attention_gaussian_event"), _GAUSSIAN_INIT),
-    **dict.fromkeys(("attend_coherent_bound", "delta_rule_readout_moment", "depthmix_convex_bound",
-                     "weighted_sum_coherent"), _COHERENT_AVERAGE),
     "norm_mlp_init_eps0": "'not derived' is about steps t >= 1, which the claim does not cover",
     "prenorm_gain_adam_trained_alpha_one": "'not derived' is about alpha = 1/2, outside this alpha = 1 claim",
     "rank_window": "'not derived' names its scope: a sequence, not a matrix",
     "rank_fraction_spread": "'not derived' names its scope: a sequence, not a matrix",
     "activated_covariance_counterexamples": "the constants are given to Lean and checked by quadrature",
-    "transformer_adam_limit_program": "eps > 0: the shipped Adam's eps",
-    "obl_linear_step_unchanged_input": "a generated obligation: the independence model is its precondition (`Pre.*`), "
-                                       "checked by the abstract interpreter at each use",
-    "forced_response_near_identity": "assumed only where hyper_residual / depth_push skip the claim's check",
+    "transformer_adam_limit_program": "eps > 0 is a hypothesis the shipped config meets (its eps is fixed > 0)",
+    **dict.fromkeys(("residual_init_limit", "prenorm_init_limit"), _GAUSSIAN_INIT),
+    **dict.fromkeys(("attend_coherent_bound", "delta_rule_readout_moment", "depthmix_convex_bound",
+                     "weighted_sum_coherent"), "the cross moment is not derived; the engine refuses the constants "
+                                               "that would read it (`provenance.COHERENT_AVERAGE`)"),
+    **dict.fromkeys(("program_stability", "program_stability_quantitative"),
+                    "negated in a list: 'no measurability, pseudo-Lipschitz or rowwise structure is assumed'"),
+    "attention_value_backward_energy": "negated: 'has no independence approximation'",
+    "homogeneous_energy_clt": "negated: 'not an iid-row approximation'",
+    "block_ray_transfer": "a rational approximation of the ratios, not a hypothesis",
+    "mlp_readout_test_bound": "its used_by names the approximation it validates",
+    "adam_net_small_lr_positivity": "its eta = 0 hypotheses are `adam_net_step_alignment`'s conclusion",
+    "absint_reduce_witness": "a witness: its iid Gaussian positions meet the stated assumption",
 }
 
 
-def _engine_stateds() -> list:
-    """Every `Stated` the engine's modules and the claims' regimes hold."""
-    from tensor_engine.assumptions import Stated
-    found = {}
-
-    def visit(value):
-        if isinstance(value, Stated):
-            found[id(value)] = value
-        elif isinstance(value, (tuple, list)):
-            for item in value:
-                visit(item)
-    for info in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine."):
-        module = importlib.import_module(info.name)
-        for value in vars(module).values():
-            visit(value)
-            if isinstance(value, type) and value.__module__ == info.name:
-                for member in vars(value).values():
-                    visit(member)
-    for claim in CLAIMS.values():
-        visit((claim.regime, claim.identity_under))
-    return list(found.values())
+def _stated_objects() -> list:
+    """The `Stated` objects the engine's modules and classes hold (`formalization_map.held_stateds`)."""
+    out = []
+    for labels in fm.held_stateds().values():
+        module, _, attr = labels[0].rpartition(".")
+        if attr == "assumes":
+            module, _, cls = module.rpartition(".")
+            holder = getattr(importlib.import_module(f"tensor_engine.{module}"), cls)
+        else:
+            holder = importlib.import_module(f"tensor_engine.{module}")
+        value = getattr(holder, attr)
+        out += list(value) if isinstance(value, tuple) else [value]
+    return out
 
 
-def test_a_claim_resting_on_an_assumption_declares_it():
-    """A TEXTUAL cross-check of `Claim.conditional_on`: a claim whose statement or ``used_by`` says a hypothesis is
-    assumed / not derived (outside a negated clause such as "no ... is assumed"), or that a `Stated` (anywhere in the
-    engine, a regime included) names while calling it assumed, not derived or an approximation, declares what it rests
-    on, unless reviewed in `_ASSUMED_EXEMPT`."""
+def test_a_claim_resting_on_an_undischarged_stated_is_conditional():
+    """Structural: a claim an undischarged `Stated` names in ``consequence``, or whose regime / identity_under is
+    undischarged, has conditions in the map (`formalization_map.claim_conditions`), so no engine bridge."""
+    sites, _ = fm.stated_sites()
+    linked = {claim for info in sites.values() if not info["discharged"] for claim in info["consequence"]}
+    linked |= {c.name for c in CLAIMS.values() for s in (c.regime, c.identity_under)
+               if s is not None and not fm._discharged(s)}
+    conditions = fm.claim_conditions()
+    assert "weight_decay_equilibrium" in linked and "forced_response_near_identity" in linked
+    assert [name for name in sorted(linked) if not conditions[name]] == []
+    for name in linked:
+        assert fm._demoted(CLAIMS[name], "rule") == fm.CONDITIONAL, name
+
+
+def test_a_claim_whose_prose_says_it_rests_on_an_assumption_is_conditional():
+    """A TEXTUAL net beside the structural rule: a claim whose statement or ``used_by`` says a hypothesis is assumed,
+    not derived, stated or an approximation (unless a negation is the clause's subject: "no ... is assumed"), or that a
+    `Stated` names while calling it assumed, not derived or an approximation, has conditions in the map, unless
+    reviewed in `_ASSUMED_EXEMPT`."""
     python = {value.name: name for name, value in vars(claims).items() if isinstance(value, claims.Claim)}
     flagged = set()
     for c in CLAIMS.values():
         text = c.statement + " " + c.used_by
         for match in _ASSUMED.finditer(text):
-            clause = re.split(r"[.;:(]", text[:match.start()])[-1]
-            if not re.search(r"\b(?:no|nothing)\b", clause, re.I):
+            clause = re.split(r"[.;:(,]", text[:match.start()])[-1]
+            if not re.match(r"\s*(?:no|nothing)\b", clause, re.I):
                 flagged.add(c.name)
-    for stated in _engine_stateds():
+    for stated in _stated_objects():
         if _STATED_ASSUMED.search(stated.statement):
             flagged |= {name for name in CLAIMS
                         if re.search(rf"\b(?:{'|'.join(filter(None, (name, python.get(name))))})\b", stated.statement)}
+    assert "weight_decay_equilibrium" in flagged
     assert set(_ASSUMED_EXEMPT) <= flagged                    # every exemption still needed
-    assert sorted(n for n in flagged - set(_ASSUMED_EXEMPT) if not CLAIMS[n].conditional_on) == []
-    assert CLAIMS["weight_decay_equilibrium"].conditional_on      # the scan reaches it
+    conditions = fm.claim_conditions()
+    assert sorted(n for n in flagged - set(_ASSUMED_EXEMPT) if not conditions[n]) == []
 
 
 def _engine_object(ref: str) -> bool:

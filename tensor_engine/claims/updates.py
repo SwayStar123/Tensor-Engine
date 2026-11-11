@@ -65,7 +65,6 @@ INDEPENDENT_UPDATE_ACTION = Claim(
 
 SIGN_UPDATE_COHERENCE = Claim(
     name="sign_update_coherence",
-    conditional_on=("conditionally Gaussian coordinates (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)",),
     used_by="rules.update_gains ('sign': Adam / sign descent, coherent part diluted by P_eff positions)",
     statement=("Sign (Adam-like) update dW_ij = sign(c_i x_j + R_ij) acting on x through the executed linear map "
                "(`Ops.linear`, fused factor k; sign(0) = 0 as torch.sign). Model (approximations, from "

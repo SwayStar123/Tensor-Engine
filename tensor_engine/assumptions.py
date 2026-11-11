@@ -455,7 +455,8 @@ COEFFICIENT_GRADIENT_INDEPENDENCE = Stated(
     "the gradient of a coefficient (a mix weight, a multi-stream mixing or write entry, an attention probability, a "
     "routing weight), a sum over a growing number of coordinates, is read with the output gradient fixed, independent "
     "of the noise of the vector it multiplies; in training the two are correlated, which the aligned (training) "
-    "reading takes as complete alignment")
+    "reading takes as complete alignment",
+    consequence=("coefficient_gradient", "attend_backward_probs"))
 
 TRAINING_GRADIENT_LR = Stated(
     "gradient-linear lr at the training gradient",
@@ -471,7 +472,8 @@ VALUES_GRADIENT_INDEPENDENCE = Stated(
     "values-gradient independence",
     "the values' gradient sum_k w_k g_k over a growing number of output gradients (a mix's targets, attention's "
     "queries) is read with the gradients independent of the weights at init (attention: a common part per "
-    "value_independence) and completely aligned with them in training")
+    "value_independence) and completely aligned with them in training",
+    consequence=("attend_backward_values",))
 
 ALIGNED_MEMBERS = Stated(
     "aligned members",
@@ -737,7 +739,7 @@ DECAY_EQUILIBRIUM = Stated(
     "A derived decay coefficient holds the weight's norm at the equilibrium of updates orthogonal to the weight "
     "(claim `weight_decay_equilibrium`): <W_t, u_t> = 0 (or <W_0, u_j> = 0 with a stationary update Gram) and a "
     "stationary step size. Training gradients depend on W, so this is assumed, not derived.",
-)
+    consequence=("weight_decay_equilibrium",))
 
 CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
     "conditionally Gaussian update coherence",
@@ -756,7 +758,7 @@ CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
     "kernel h(t) = E sign(t + R) has h(0) = 0 and both h(t) and -h(-t) lie in [q_1 min(1, t/sqrt v), q_2 min(1, "
     "t/sqrt v)] for t > 0, up to the constant conversion q_1 = a/sqrt 2, q_2 = b. v is a variance scale only under "
     "a tail-energy bound.",
-    consequence=("sign_response_sum",),
+    consequence=("sign_response_sum", "sign_update_coherence"),
     special_cases=("sign_update_coherence", "gaussian_effective_positions"),
 )
 
@@ -926,7 +928,8 @@ SPREAD_ATTENTION = Stated(
     "threshold that falls with T are sufficient for the trained scores to reach their fixed-keys limits (not "
     "necessary: identical tokens reach them at any keys), and converged scores need not spread (findings 2026-11-10 "
     "\"Spread attention's derivative\" and \"Trained attention at the critical keys rate\")",
-    special_cases=("softmax_uniform_init", "softmax_repeated_key_spread", "softmax_derivative_noncancellation"))
+    special_cases=("softmax_uniform_init", "softmax_repeated_key_spread", "softmax_derivative_noncancellation"),
+    consequence=("softmax_derivative", "softmax_uniform_init", "sink_softmax_normalisation"))
 
 KEY_COUNT_SCORE_RATE = Stated(
     "key-count score rate",
@@ -961,7 +964,8 @@ FIRST_STEP_COHERENCE_RATIOS = Stated(
     "first-step coherence ratios",
     "The function-space coherence factors read ratios of random quadratic forms (gamma^2 / w, the Wishart anisotropy) "
     "as ratios of their expectations, and a spectral step's response through the Daleckii-Krein divided differences; "
-    "not proved, not exact at a fixed number of uses.")
+    "not proved, not exact at a fixed number of uses.",
+    consequence=("step_function_space_coherent", "readout_coherence"))
 
 
 # stated by the concat primitive (its training backward)
