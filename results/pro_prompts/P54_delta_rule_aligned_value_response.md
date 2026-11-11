@@ -6,7 +6,7 @@ Give the complete result with full proofs. Label every claim **proved**, **heuri
 Unit keys u_1..u_T ∈ ℝ^n, θ ∈ (0, 2), h = θ(2 − θ), A_s = I − θ u_s u_sᵀ, P_{T:s+1} = A_T ⋯ A_{s+1} (P_{T:T+1} = I). The read's response to a common value change is R = Σ_{s ≤ T} P_{T:s+1} u_s (times θ/‖k‖ and the change), and to a value change δ_s at position s it is Σ_s P_{T:s+1} u_s δ_sᵀ.
 
 ## Take as given (proved; quote, do not re-derive)
-- Write–erasure telescoping (deterministic, any unit keys; formalised on the executed scan): I − P_{T:1}P_{T:1}ᵀ = Σ_s P_{T:s+1}(I − A_sA_sᵀ)P_{T:s+1}ᵀ, I − A_sA_sᵀ = h u_s u_sᵀ, hence Σ_s (qᵀP_{T:s+1}u_s)² ≤ ‖q‖²/h for every q, uniformly in T and the keys.
+- Write–erasure telescoping (deterministic, any unit keys; formalised on the executed scan on PR #162's branch): I − P_{T:1}P_{T:1}ᵀ = Σ_s P_{T:s+1}(I − A_sA_sᵀ)P_{T:s+1}ᵀ, I − A_sA_sᵀ = h u_s u_sᵀ, hence Σ_s (qᵀP_{T:s+1}u_s)² ≤ ‖q‖²/h for every q, uniformly in T and the keys.
 - Direct computation: identical keys give ‖R‖ = |1 − (1 − θ)^T|/θ ≤ 2/θ; orthonormal keys (T ≤ n) give ‖R‖ = √T, so √n at T = n.
 
 ## Target

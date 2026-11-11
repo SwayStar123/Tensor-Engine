@@ -3,7 +3,7 @@ I need the fluctuation of a contraction between two vectors produced by the same
 Give the complete result with full proofs. Label every claim **proved**, **heuristic** or **numerical**, with explicit hypotheses and constants. If the target is false, give the counterexample and the strongest true replacement.
 
 ## Setting
-A NETSOR⊤ program at width d with Gaussian matrices W (iid entries N(0, 1/d)); vectors x = φ(W g_1, …) and y = ψ(W g_2, …) built from the same W through coordinatewise nonlinearities, with g_i earlier vectors (possibly also depending on W through earlier applications). Rows P_i = x_i y_i, F = d^{-1/2} Σ_i (P_i − E P_i).
+A NETSOR⊤ program at width d with Gaussian matrices W (iid entries N(0, 1/d)); vectors x = φ(W g_1, …) and y = ψ(W g_2, …) built from the same W through coordinatewise nonlinearities, with g_i earlier vectors (possibly also depending on W through earlier applications of W or of Wᵀ). Ẑ^{Wg} denotes the Gaussian part of a coordinate of Wg in the TP limit and Ż^{Wg} the correction from earlier Wᵀ uses (Z^{Wg} = Ẑ^{Wg} + Ż^{Wg}). Rows P_i = x_i y_i, F = d^{-1/2} Σ_i (P_i − E P_i).
 
 ## Take as given (proved; quote, do not re-derive)
 - Linear case: W iid N(0, 1/d), u, v ~ N(0, I_d), all independent, x = Wu, y = Wv. Then (uᵀv/√d, xᵀy/√d) ⇒ (H, H + G), H, G iid N(0, 1), and Var(xᵀy/√d) = 2 + 1/d exactly (E P_i² = 1 + 2/d, E P_iP_j = 1/d for i ≠ j); with independent W_1, W_2 the variance is 1. The particle kernel (iid limiting coordinates) gives 1.
@@ -15,5 +15,5 @@ A NETSOR⊤ program at width d with Gaussian matrices W (iid entries N(0, 1/d));
 
 ## Target
 1. For the setting's class (general pseudo-Lipschitz φ, ψ, not necessarily odd or bounded, nonzero means allowed, g_i depending on W through earlier applications): Δ as an explicit expectation over the program's limit variables (Ẑ / Ż, or the Gaussian conditioning on W's earlier applications), and F ⇒ N(0, V_iid + Δ), V_iid the particle (iid-row) variance, via the certificate above or otherwise; or the counterexample and the strongest true replacement.
-2. Δ for x = φ(Wu), y = ψ(Wu′) with u, u′ correlated (correlation ρ), as Gaussian expectations, reducing to κ² for bounded odd maps of independent inputs.
+2. Δ for x = φ(Wu), y = ψ(Wu′) with (u_i, u′_i) iid standard bivariate Gaussian with correlation ρ, independent of W, as Gaussian expectations, reducing to κ² for bounded odd maps of independent inputs.
 3. Conditions on the program, decidable from its graph, under which Δ = 0 (which shared-weight readouts are safe).

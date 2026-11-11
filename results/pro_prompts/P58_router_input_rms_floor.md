@@ -3,7 +3,7 @@ I need a structural lower bound on the trained RMS of a router's input when the 
 Give the complete result with full proofs. Label every claim **proved**, **heuristic** or **numerical**, with explicit hypotheses and constants. If the target is false, give the counterexample and the strongest true replacement.
 
 ## Setting
-h = γ ⊙ RMSNorm(z) with a trained gain γ ∈ ℝ^d (init 𝟙), z the stream, router scores s = W_r h/d with W_r rows U_e iid N(0, I_d) at init (so s_0 = d^{-1/2}G with G Gaussian, and √d(s_e − s_f) = (U_e − U_f)ᵀh/√d for unchanged rows), fixed expert count N, top-k selection. K fixed steps of SGD (router lr dη) or Adam at the maximal-update rates on γ, W_r and the upstream parameters; decoupled weight decay optionally on γ and the upstream parameters, none on W_r.
+h = γ ⊙ RMSNorm(z) with a trained gain γ ∈ ℝ^d (init 𝟙), z the stream, router scores s = W_r h/d with W_r rows U_e iid N(0, I_d) at init (so s_0 = d^{-1/2}G with G Gaussian, and √d(s_e − s_f) = (U_e − U_f)ᵀh/√d for unchanged rows), fixed expert count N, top-k selection. K fixed steps of SGD (router lr dη) or Adam at the maximal-update rates on γ, W_r and the upstream parameters; decoupled weight decay optionally on γ and the upstream parameters with a fixed product ηλ ≤ λ_max < 1 per step, none on W_r.
 
 ## Take as given (proved; quote, do not re-derive)
 - Row exclusion: fix a frozen history prefix and two rows e, f. If (1) U_e, U_f are independent of all other initial tensors, (2) neither row has been selected at any token before the readout, (3) router rows affect the computation only through selected scores and gates, (4) there is no parameter sharing, score regularizer or cross-row optimizer operation involving them, and (5) optimizer state starts at zero and zero gradients give zero state and zero updates (this excludes weight decay on these rows), then both rows stay at init, the frozen trained stream h is measurable w.r.t. a σ-field B independent of U_e, U_f, and exactly at finite width √d(s_e − s_f) | B ~ N(0, 2‖h‖²/d).
@@ -14,4 +14,4 @@ h = γ ⊙ RMSNorm(z) with a trained gain γ ∈ ℝ^d (init 𝟙), z the stream
 
 ## Target
 1. A lower bound on ‖h‖/√d after K steps in terms of the gain's update and the optimizer (SGD vs Adam's per-coordinate step bound), with the counterexample's mechanism excluded by a checkable structural condition (e.g. the normalisation sits directly before the router, the gain's lr exponent).
-2. Whether decoupled weight decay on γ can drive it to 0 within K steps at the maximal-update rates.
+2. Whether gradient steps plus decoupled weight decay on γ (ηλ ≤ λ_max < 1) can drive RMS(h) → 0 within K steps at the maximal-update rates.
