@@ -50,10 +50,23 @@ def test_the_particle_noise_test_fires_on_the_dropout_residue():
         assert not [str(r) for r in rows if r.verdict.startswith(("noise", "unresolved")) and r.name != "W_out"], seed
         (summary,) = [r for r in rows if r.name == "particle noise"]
         assert summary.tested == summary.family == 1, (seed, summary.note)
+        assert "below the 128 where its level is measured" in summary.note       # 64 per unit: outside the domain
         (logits,) = [r for r in rows if (r.quantity, r.name) == ("noise", "W_out")]
         assert logits.t is not None and logits.verdict.endswith("TP LARGER"), (seed, logits.verdict)
         calls += logits.verdict.startswith("noise")
     assert calls >= bound, (calls, bound)
+
+
+def test_a_particle_count_below_the_supported_domain_is_stated_in_the_summary():
+    """The t test's level is measured from `SUPPORTED_PARTICLES` per unit (anti-conservative at 64): below it the
+    summary row says so, at it (and above) it does not."""
+    from tensor_engine.tp.compare import ParticleNoise
+    from tensor_engine.tp.nulltest import SUPPORTED_PARTICLES
+    noise = ParticleNoise(seeds=16, family=1)
+    below = noise.summary(SUPPORTED_PARTICLES // 2).note
+    assert f"{SUPPORTED_PARTICLES // 2} particles per unit is below the {SUPPORTED_PARTICLES}" in below
+    assert below.endswith("anti-conservative (`nulltest`)")
+    assert "below" not in noise.summary(SUPPORTED_PARTICLES).note
 
 
 @pytest.mark.slow
@@ -97,7 +110,7 @@ def test_particle_noise_fixes_its_family_and_judges_a_full_count_replicas_larger
     neither tested nor untested, but a full-count replica's larger order still leaves it unresolved."""
     from tensor_engine.tp import compare as C
     from tensor_engine.tp.compare import FEWER_SEEDS, PARTICLE_DOMINATED, particle_noise, replica_seed, verdicts
-    from tensor_engine.tp.nulltest import particle_dominated, particle_threshold
+    from tensor_engine.tp.nulltest import SUPPORTED_PARTICLES, particle_dominated, particle_threshold
     families = []
     monkeypatch.setattr(C, "particle_dominated", lambda *a: families.append(a[3]) or particle_dominated(*a))
     seeds, half = 4, Fraction(1, 2)
@@ -128,7 +141,7 @@ def test_particle_noise_fixes_its_family_and_judges_a_full_count_replicas_larger
     assert noise.t.keys() == {("delta", "real", 1), ("delta", "residue", 1)}
     assert noise.larger == {("delta", name, 1): half for name in ("above", "below", "both", "outside")}
     assert noise.untested.keys() == {("delta", "fewer", 1), ("delta", "lacking", 1), ("delta", "both", 1)}
-    summary = noise.summary()
+    summary = noise.summary(SUPPORTED_PARTICLES)
     assert (summary.tested, summary.family) == (2, 7)
     assert summary.note.startswith("1 of 2 rows tested are noise (family: the 7 rows larger than the engine's order; "
                                    f"4 full-count and 8 1/4-count seeds, called at t < -"

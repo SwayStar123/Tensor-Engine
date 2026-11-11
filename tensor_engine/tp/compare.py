@@ -33,7 +33,7 @@ from ..onset import (TRAINED_ALIGNMENT, Orders, common_parts, forward_sweep, ini
 from ..primitives import of
 from ..solve import DerivationError
 from . import BASE_EPS
-from .nulltest import particle_dominated, particle_t, particle_threshold
+from .nulltest import SUPPORTED_PARTICLES, particle_dominated, particle_t, particle_threshold
 from .program import LimitModel, Trace, to_scalar
 from .series import Series
 
@@ -266,15 +266,18 @@ class ParticleNoise:
     larger: dict = field(default_factory=dict)      # key -> the largest order a full-count replica leads it at
     untested: dict = field(default_factory=dict)    # family key -> why the t test skipped it (may be in `larger`)
 
-    def summary(self) -> Row:
+    def summary(self, virtual: int) -> Row:
+        """The summary row, stating that ``virtual`` (particles per unit) is below the test's supported domain."""
         fewer = FEWER_SEEDS * self.seeds
+        unsupported = (f"; {virtual} particles per unit is below the {SUPPORTED_PARTICLES} where its level is measured: "
+                       "anti-conservative (`nulltest`)") if virtual < SUPPORTED_PARTICLES else ""
         threshold = particle_threshold(self.seeds, fewer, max(self.family, 1))
         return Row("limit", "particle noise", 0, None, None, 0.0, "agree",
                    f"{len(self.flagged)} of {len(self.t)} rows tested are noise (family: the {self.family} rows larger "
                    f"than the engine's order; {self.seeds} full-count and {fewer} 1/{FEWER}-count seeds, called at "
                    f"t < -{threshold:.3g}); {len(self.larger)} unresolved; "
                    f"{len(self.untested.keys() - self.larger.keys())} otherwise untested "
-                   f"(`nulltest.particle_threshold`)",
+                   f"(`nulltest.particle_threshold`){unsupported}",
                    tested=len(self.t), family=self.family)
 
 
@@ -641,7 +644,7 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
         out = _nondegeneracy(out, derivation, optimizer, limit_kwargs.get("base_eps", BASE_EPS) is not None, floors,
                              trace.resolution.told, ratios)
     if robust:
-        out.append(flagged.summary())
+        out.append(flagged.summary(model.layout.virtual))
     if trace.crossover is not None:
         out.append(Row("limit", "crossover", 0, None, None, 0.0, "agree",
                        f"the smallest reported regime crossover is beyond r ~ {trace.crossover:.0e}; the damped "

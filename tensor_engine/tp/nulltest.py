@@ -43,6 +43,7 @@ from fractions import Fraction
 import torch
 from scipy.stats import t as student
 
+SUPPORTED_PARTICLES = 128   # particles per unit from which `particle_t`'s level is measured (module docstring); below, stated
 ALPHA = 0.05            # family-wise false-alarm rate of a run: the chance that any zero-mean sum is read as a growing term
 FIRST_BUDGET = 4096     # entries the first epoch of a run may test
 GROWTH = 16             # each epoch's budget over the last's (the overshoot, at most GROWTH, costs sqrt(ln GROWTH) in z)
