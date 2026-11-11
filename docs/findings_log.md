@@ -10,10 +10,13 @@ sources, globally ordered (every consumer's forward use before any consumer's tr
 ≥ 1 − δ every site has (1 − ε) D ≤ ‖g‖² ≤ (1 + R + ε) D (D = Σ ‖δ_k‖², R = Σ m_k / d) and the radial bound (4.5),
 once u/d ≤ ε²/(1024 J (1 + R)). `chronology` now certifies such fan-ins (`sites`). Three break-it rounds through the
 shipped ops found that the guard's per-vector reading was not the only sum: a tensor coefficient's gradient (mix
-weights, route scores: ⟨v, Wᵀg⟩ grows as n) and any trainable parameter's gradient other than a single-use dense
-matrix's (a bias, a lookup column, a shared or depth-tied matrix: Σ over uses, positions, examples of one source's
-Wᵀδ, which cancels as n⁻¹ under sign-structured data and exceeds 1 + R + ε without it) re-sum transposed vectors of one
-source. Seeding them removes every discharge #208 made: random backward independence (init reading) 44 → 53 models,
+weights, route scores: ⟨v, Wᵀg⟩ grows as n) and every trainable parameter's gradient (a bias, a lookup column, a shared,
+depth-tied or single-use dense matrix: Σ over the step's examples, positions and uses of one source's Wᵀδ) re-sum
+transposed vectors of one source: under sign-structured data they cancel as n⁻¹; with a repeated input and random
+signs the Z-dot parts add coherently, |Σ|²/ΣCLT = P + 1 for P repeats (independent-Wᵀ control 1), growing as n^½ on a
+seq = n^½ ray; without signs a shared bias reaches 2 > 1 + R + ε. P51 bounds no same-source sum.
+Seeding them, the discharge reaches no use with a trainable parameter upstream and removes no statement: random
+backward independence (init reading) 44 → 53 models,
 495 → 530 params; transpose program bridge 9 → 0. Of the 44 models, 33 fail the ray fit (cap ties cols on a constant
 axis: depth, experts, inner/outer; cap past cols on seq), 8 transformers the norm backward on the stream plus
 attention's coefficient contraction, 3 pretrained sources; allowing a norm Jacobian on a certified sum (P51 4.2) or J
