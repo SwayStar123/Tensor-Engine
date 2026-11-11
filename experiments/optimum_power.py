@@ -19,6 +19,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.release.analyze import parabola_fit
+from experiments.reporting import quadratic_vertex
 
 H = 0.5
 
@@ -30,8 +31,9 @@ def se_formula(r, d, seeds):
 
 def vertex(centre, means):
     """Vertex of the parabola through (centre − h, centre, centre + h); no argmin re-selection, no fallback."""
-    low, mid, high = means
-    return centre + H * (low - high) / (2 * (low - 2 * mid + high))
+    return centre + quadratic_vertex(
+        [-H, 0.0, H], means, method="equally_spaced", allow_nonconvex=True
+    )[0]
 
 
 def fixed_window(rng, r, d, seeds):
