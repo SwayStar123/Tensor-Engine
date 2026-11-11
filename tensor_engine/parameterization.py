@@ -114,9 +114,8 @@ def coefficient_premises(d: Derivation) -> dict[str, tuple[Stated, ...]]:
     """By coefficient owner, every parameter (stepped, frozen or not stepped) and every derived factor (a free module's
     or a marker's multiplier), the premises under which its sigma / mu / alpha are a per-axis product whose joint
     optimality is not checked (`solve.PRODUCT_KEPT_KINDS`); empty: none. The one source of `Rule.product_kept`,
-    `rules_data`'s premises and `codegen.generate`'s."""
-    if shared := set(d.source.params) & set(d.factors):
-        raise ValueError(f"factors {sorted(shared)} are named as parameters: their premises would merge")
+    `rules_data`'s premises and `codegen.generate`'s. A factor named as a parameter (its op's output) shares its
+    premises."""
     return {name: tuple(s for s in d.param_stated.get(name, ()) if s.name in PRODUCT_KEPT_KINDS)
             for name in (*d.source.params, *d.factors)}
 
@@ -193,7 +192,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     for name in dropped:
         status = Status.UNSTEPPED if name in d.dropped else Status.UNREACHED
         rules[name] = Rule(name, _shape(d.source.params[name]), ONE, None, None, None, None, None, None,
-                           assumes=tuple(dict.fromkeys(d.unstepped[name] + premises[name])), product_kept=premises[name],
+                           assumes=tuple(dict.fromkeys(d.unstepped[name] + premises[name])),
+                           product_kept=premises[name],
                            role=source_roles[name], plain_step=False, status=status)
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)

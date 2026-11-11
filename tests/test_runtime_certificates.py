@@ -159,7 +159,7 @@ def test_returned_rule_evaluation_outgrowing_the_scale_cap_keeps_the_product(mon
             r"W_h\.one_minus_beta1: invalid status 'per_axis_product'")
     refused("lr", lambda entry: entry.pop("premises"), r"W_h\.lr: missing premises")
     refused("lr", lambda entry: entry.update(premises=["crossed-fan inits held"]),
-            r"W_h\.lr: premises \['crossed-fan inits held'\] are not its rests_on's \['per-axis product kept'\]")
+            r"W_h\.lr: premises \['crossed-fan inits held'\] are not its parameter's \['per-axis product kept'\]")
 
 
 def test_corrupted_gradient_evaluation_and_sample_are_rejected(monkeypatch):

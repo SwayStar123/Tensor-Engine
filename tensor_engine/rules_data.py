@@ -583,10 +583,11 @@ def load_rules(data: Mapping) -> LoadedRules:
     requires = {label: tuple(items) for label, items in metadata["requires"].items()}
     factors = {name: _decode_monomial_expression(entry["expression"], f"factors.{name}.expression")
                for name, entry in data["factors"].items()}
-    if shared := set(factors) & set(result):
-        raise ValueError(f"factors {sorted(shared)} are named as parameters")
-    premises = {name: rule.product_kept for name, rule in result.items()} | {
-        name: _load_premises(entry, f"factors.{name}") for name, entry in data["factors"].items()}
+    premises = {name: _load_premises(entry, f"factors.{name}") for name, entry in data["factors"].items()}
+    if differ := sorted(name for name in premises.keys() & result.keys()
+                        if premises[name] != result[name].product_kept):
+        raise ValueError(f"factors {differ} are named as parameters with other premises (`coefficient_premises`)")
+    premises |= {name: rule.product_kept for name, rule in result.items()}
     return LoadedRules(result, sizes, assumptions, notes["derivation_assumed"], notes["diagnostics"],
                        _load_unsound(data["unsound"]), _load_crossovers(data["crossovers"]), provenance,
                        metadata["computed"], requires, numeric_scales, factors, premises)

@@ -263,11 +263,12 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
         name = original_parameter_name(stored_name)
         if (engine := traced.engine_name(name)) in traced.graph.params:   # else no coefficient (a frozen zero bias)
             owners[name], trainable[engine] = engine, p.requires_grad
-    if shared := sorted(owners.keys() & {*multipliers, *free}):
-        raise ValueError(f"factors {shared} are named as torch parameters: their premises would merge")
-    owners |= {name: name for name in (*multipliers, *free)}
-    if missing := sorted({owner for owner in owners.values() if owner not in premises}):
+    if missing := sorted({*owners.values(), *multipliers, *free} - premises.keys()):
         raise ValueError(f"coefficients {missing} have no premises: pass the derivation's `coefficient_premises`")
+    if shared := sorted(name for name in owners.keys() & {*multipliers, *free}
+                        if premises[owners[name]] != premises[name]):
+        raise ValueError(f"factors {shared} are named as torch parameters with other premises")
+    owners |= {name: name for name in (*multipliers, *free)}
     if differ := [name for name, grad in trainable.items()
                   if rule_for(rules, name, grad).product_kept != premises[name]]:
         raise ValueError(f"the rules of {differ} carry other premises than the given ones: pass the "
