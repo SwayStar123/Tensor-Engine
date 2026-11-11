@@ -1,9 +1,9 @@
 /- Vector-valued statistics on width-dependent spaces: convergence in probability, the delta method for a
    differentiable map, and replacing a random parameter of centred fresh noise by its limit. -/
-import TensorEngine.Proofs.CLT.VaryingLimit
-import TensorEngine.Proofs.CLT.Iid
-import TensorEngine.Proofs.Blocks.RandStream
 import Mathlib.Analysis.SpecialFunctions.Sqrt
+import TensorEngine.Proofs.Blocks.RandStream.Limit
+import TensorEngine.Proofs.CLT.Iid
+import TensorEngine.Proofs.CLT.VaryingLimit
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
