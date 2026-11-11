@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import os
 import re
 import shutil
 import struct
@@ -36,6 +37,14 @@ TOL = 1e-12
 LAKE = shutil.which("lake")
 LEAN_SKIP_REASON = "Lean toolchain (lake) not installed"
 requires_lean = pytest.mark.skipif(LAKE is None, reason=LEAN_SKIP_REASON)
+
+
+def lean_required() -> bool:
+    """Whether `TE_REQUIRE_LEAN=1` demands Lean (a missing `lake` then aborts the run instead of skipping)."""
+    value = os.environ.get("TE_REQUIRE_LEAN", "0")
+    if value not in ("0", "1"):
+        raise pytest.UsageError(f"TE_REQUIRE_LEAN must be unset, 0 or 1, not {value!r}")
+    return value == "1"
 
 
 def lake(*args: str, timeout: float | None = None) -> subprocess.CompletedProcess:
