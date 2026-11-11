@@ -2,6 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/TransposeBounds.lean. -/
 import TensorEngine.Proofs.TransposeBounds.Limit
 import TensorEngine.Proofs.TransposeBounds.Program
+import TensorEngine.Proofs.TransposeBounds.SumWitness
 import TensorEngine.Proofs.VardimReal.Coupled
 open Finset
 open MeasureTheory
@@ -115,6 +116,42 @@ def transpose_event_program_identity : Prop :=
           ≤ (1 + m w / d w + ε) *
             ((∑ i, TransposeBounds.topV (m w) (Programs.GenX.xin X (Programs.GenX.gvarsT mat tr X N K W) k) i ^ 2) /
               d w))}
+      ≤ ENNReal.ofReal δ
+
+/-- P51 4.5 (the sum lemma) on the executed program (GenX), certified sources as in transpose_event_program. A site v is a set of transposed uses k of distinct certified sources (one instruction each) with common d_v > 0, globally ordered (every forward use of every consumer before every transposed use of any), at most J of them and at most capS uses of the consumers each way; g = sum_k y_k (y_k = Ops.linearT of the m_k x d_v block on delta_k), D = sum_k |delta_k|^2, R = sum_k m_k / d_v. If u >= cap, capS, (|Wc| 4 9^cap + V 4 9^capS) e^-u <= delta and u / d_v <= eps^2 / (1024 J^2 (1 + R)) at every site (0 < eps <= 1), then with probability >= 1 - delta, at every site at once, (1 - eps) D <= |g|^2 <= (1 + R + eps) D, and g's radial share along any vector every consumer reads forward is at most 1 - (1 - eps) / (1 + R). On a scaling ray the sum is two-sided at its largest term where J and every m_w / d_w stay bounded and the summed caps grow slower than d_v. Not covered: a cotangent term not of the form W^T delta (a loss gradient, a Jacobian after W^T, copies, folds), a source twice (W^T (delta_1 + delta_2) can cancel), J growing (a residual stream over L layers on a depth ray), trained readings; the bridge from the engine's pass is assumptions.TRANSPOSE_PROGRAM_BRIDGE. Witnesses (TransposeBounds.sum_witness, sum_witness_reads): the theorem instantiated, all hypotheses discharged, for a residual stream site and a two-reader site with moment feedback.
+    Used by: chronology._sites (the guard reading the hypotheses at each fan-in: distinct certified sources, global order, J, common fan-in, summed cap); discharges RANDOM_BACKWARD_INDEPENDENCE's init reading at a certified use whose vector reaches a certified site.
+    Read by (generated): chronology.Chronology.site_band. -/
+def transpose_sum_program_identity : Prop :=
+  ∀ {M N K : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : Programs.GenX.InMap), Programs.GenX.Meas X →
+    ∀ (Wc : Finset (Fin M)) (m d : Fin M → ℕ), (∀ w ∈ Wc, m w ≤ N ∧ d w ≤ N) →
+    (∀ w ∈ Wc, ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = false →
+      ∀ i : Fin N, d w ≤ (i : ℕ) → Programs.GenX.xin X G t i = 0) →
+    (∀ w ∈ Wc, ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = true →
+      ∀ i : Fin N, m w ≤ (i : ℕ) → Programs.GenX.xin X G t i = 0) →
+    ∀ (cap : ℕ), (∀ w ∈ Wc, (TransposeBounds.uses mat tr w false K).card ≤ cap ∧
+      (TransposeBounds.uses mat tr w true K).card ≤ cap) →
+    ∀ {V : ℕ} (site : Fin V → Finset (Fin K)) (dv : Fin V → ℕ), (∀ v, 0 < dv v) →
+    (∀ v, ∀ k ∈ site v, mat k ∈ Wc ∧ tr k = true ∧ d (mat k) = dv v) →
+    (∀ v, Set.InjOn (fun k : Fin K => mat k) (site v : Set (Fin K))) →
+    (∀ v, TransposeBounds.GOrdered mat tr (TransposeBounds.consumers mat (site v)) K) →
+    ∀ (capS J : ℕ), (∀ v, (TransposeBounds.usesC mat tr (TransposeBounds.consumers mat (site v)) false K).card ≤ capS ∧
+      (TransposeBounds.usesC mat tr (TransposeBounds.consumers mat (site v)) true K).card ≤ capS) →
+    (∀ v, (site v).card ≤ J) → 1 ≤ J →
+    ∀ {u ε δ : ℝ}, (cap : ℝ) ≤ u → (capS : ℝ) ≤ u → 0 < ε → ε ≤ 1 →
+    ((Wc.card : ℝ) * (4 * 9 ^ cap) + V * (4 * 9 ^ capS)) * Real.exp (-u) ≤ δ →
+    (∀ v, u / dv v ≤ ε ^ 2 / (1024 * J ^ 2 * (1 + TransposeBounds.siteRho mat m (dv v) (site v)))) →
+    Programs.matsLaw M N {W | ∃ v, ¬ (
+      (1 - ε) * TransposeBounds.siteIn mat tr X m (site v) W ≤
+        ∑ j, TransposeBounds.siteGrad mat tr X m (dv v) (site v) W j ^ 2 ∧
+      ∑ j, TransposeBounds.siteGrad mat tr X m (dv v) (site v) W j ^ 2
+        ≤ (1 + TransposeBounds.siteRho mat m (dv v) (site v) + ε) * TransposeBounds.siteIn mat tr X m (site v) W ∧
+      ∀ a : ℕ, (∀ G : Fin N → Fin K → ℝ, ∀ k ∈ site v, ∃ f < K, mat f = mat k ∧ tr f = false ∧
+          Programs.GenX.xin X G f = Programs.GenX.xin X G a) →
+        (∑ j, TransposeBounds.topV (dv v) (Programs.GenX.xin X (Programs.GenX.gvarsT mat tr X N K W) a) j *
+            TransposeBounds.siteGrad mat tr X m (dv v) (site v) W j) ^ 2
+          ≤ (1 - (1 - ε) / (1 + TransposeBounds.siteRho mat m (dv v) (site v)))
+            * (∑ j, TransposeBounds.topV (dv v) (Programs.GenX.xin X (Programs.GenX.gvarsT mat tr X N K W) a) j ^ 2)
+            * ∑ j, TransposeBounds.siteGrad mat tr X m (dv v) (site v) W j ^ 2)}
       ≤ ENNReal.ofReal δ
 
 /-- A use of a matrix in any order of its uses (P39, no ordering): ξ_t, dir_t the opposite orientation's Gaussians and directions (orthonormal), X the use's input, H its Gaussian part with ‖H‖² = q ‖X‖² (q = 1 forward, fan_out / fan_in transposed; h = the use's input over output size: fan_in / fan_out forward, fan_out / fan_in transposed), with no orthogonality between H and the directions. Then Z = H + √(q h) Σ_t ⟨ξ_t, X⟩ dir_t has q (1 - √h)_+² ‖X‖² ≤ ‖Z‖² ≤ q (1 + √h)² ‖X‖². Witness (`TransposeBounds.unordered_witness`): the limit of a square W used transposed, forward, then transposed on X = h - c: ‖Z‖² / ‖X‖² = ((2 - c)² + 1) / ((1 - c)² + 1), 1/2 at c = 2 (below the ordered lower end), 5/2 at c = 0 (above the ordered upper end). The lower constant, 0 for h >= 1, is approached only as programs lengthen (P39, witnessed for square W). Not formalised: the limit row map's form.

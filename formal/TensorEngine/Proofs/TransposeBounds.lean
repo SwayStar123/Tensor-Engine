@@ -1,5 +1,5 @@
 /- Proofs of the TransposeBounds claims (`tensor_engine/claims/transpose_bounds.py`), from
-   `Proofs/TransposeBounds/{Core,Limit,Width,Event,Program}.lean`. -/
+   `Proofs/TransposeBounds/{Core,Limit,Width,Event,Program,SumProgram}.lean`. -/
 import TensorEngine.Generated.TransposeBounds
 import TensorEngine.Proofs.TransposeBounds.LimitWitness
 import TensorEngine.Proofs.TransposeBounds.Width
@@ -24,6 +24,12 @@ theorem transpose_event_program_identity_holds : transpose_event_program_identit
   ⟨fun W δ => TransposeBounds.linearT_topBlk W δ,
     fun mat tr X hX Wc m d hd hO hpF hpB cap hcap u ε δ hu hε hε1 hδ hray =>
       TransposeBounds.transpose_sandwich_program mat tr X hX Wc m d hd hO hpF hpB cap hcap hu hε hε1 hδ hray⟩
+
+theorem transpose_sum_program_identity_holds : transpose_sum_program_identity :=
+  fun mat tr X hX Wc m d hd hpF hpB cap hcap _ site dv hdv hsW hdist hG capS J hcapS hJ hJ1 _ _ _ hu huS hε hε1 hδ
+      hsite =>
+    TransposeBounds.transpose_sum_program mat tr X hX Wc m d hd hpF hpB cap hcap site dv hdv hsW hdist hG capS J hcapS
+      hJ hJ1 hu huS hε hε1 hδ hsite
 
 theorem transpose_unordered_identity_holds : transpose_unordered_identity :=
   fun ξ dir X H q h hξ hd hq hh hHn => TransposeBounds.unordered ξ dir X H q h hξ hd hq hh hHn

@@ -394,21 +394,24 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "The backward product W0^T g of a random init matrix at init is read at its CLT size over fan-out "
     "(claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from g's dependence on W0 neither cancels the CLT term nor "
     "exceeds it by more than a constant. Discharged at a use `chronology.ordered` certifies (P51 Theorem 1A, "
-    "claims.TRANSPOSE_EVENT_PROGRAM: within [1 - eps, 1 + rho + eps] of the CLT size). Out of order a square W0 can "
-    "cancel it or exceed 1 + rho (P51 6.1). At training gradient scale: `trained random backward independence`.",
+    "claims.TRANSPOSE_EVENT_PROGRAM: within [1 - eps, 1 + rho + eps] of the CLT size; summed on its way up only at "
+    "certified sites, P51 4.5, claims.TRANSPOSE_SUM_PROGRAM). Out of order a square W0 can cancel it or exceed 1 + rho "
+    "(P51 6.1). At training gradient scale: `trained random backward independence`.",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
-                   "transpose_sandwich", "transpose_sandwich_limit", "transpose_unordered", "transpose_event_program"),
+                   "transpose_sandwich", "transpose_sandwich_limit", "transpose_unordered", "transpose_event_program",
+                   "transpose_sum_program"),
     trained=TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
 )
 
 TRANSPOSE_PROGRAM_BRIDGE = Stated(
     "transpose program bridge",
     "Where `chronology.ordered` discharges `random backward independence`: the engine's init forward, loss and "
-    "reverse pass in a topological order is a GenX program (claims.TRANSPOSE_EVENT_PROGRAM; not in Lean): each "
+    "reverse pass in a topological order is a GenX program (claims.TRANSPOSE_EVENT_PROGRAM and, at a certified "
+    "site, claims.TRANSPOSE_SUM_PROGRAM, globally ordered there; not in Lean): each "
     "certified source, as oriented, an iid centred Gaussian block up to its init scale, read only by its counted "
     "matrix-vector uses, one instruction per vector; every other value a measurable function of earlier outputs, the "
     "data and randomness independent of the sources (dropout masks: fixed by conditioning, integrated out by Fubini).",
-    consequence=("transpose_event_program",),
+    consequence=("transpose_event_program", "transpose_sum_program"),
 )
 
 GAUSSIAN_BACKWARD_LAW = Stated(
