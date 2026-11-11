@@ -210,7 +210,8 @@ ADEMAMIX_SLOW_MOMENT = Claim(
     used_by=("`ADEMAMIX_SLOW_BOUND`'s statement (`filter_transforms.AdEMAMix` at alpha > 0, its degree-0 entries): "
              "(a)-(c) bound the unmultiplied slow term `slowDir`, (d) the step at a given alpha"),
     statement=("AdEMAMix's step past its warmup, (m_hat_1 + alpha m_2)/(sqrt(v_hat) + eps) with the uncorrected slow "
-               "EMA m_2 of beta3 = c, one entry, every gradient sequence, eps >= 0, t >= 1 (pro answer P45, "
+               "EMA m_2 of beta3 = c, one entry normalised by its own second moment (the per-entry estimator, not the "
+               "factored or block ones), 0 < beta2 < 1, every gradient sequence, eps >= 0, t >= 1 (pro answer P45, "
                "reconciled). Lean `Rules.Actions.ademamixDir` and its slow term `slowDir` mirror `AdEMAMix.execute`, "
                "checked only in Python (tests/test_adam_clock_bound.py). (a) The step is Adam's plus alpha times the "
                "slow term, (1 - c^t) times Adam's step at (c, b); its exact constant S3_t = (1 - c^t) S_t(c, b) is "

@@ -427,3 +427,42 @@ def test_corrected_first_step_is_the_inners(chain):
     x = Stat(1.0)
     law = GradientLaw(16, dense_columns(16, 8, x), 1.0, Stat(0.1), 8.0, True, x)
     assert chain.transform.first_step(law, BETAS) == chain.transform.inner.first_step(law, BETAS)
+
+
+def _slow_part(transform, grads, betas, eps):
+    """The executed slow contribution at the last step: the alpha = 0 step (the inner's) is subtracted from it, the
+    denominators being equal."""
+    adam, state, plain = AdEMAMix(inner=transform.inner, alpha=0.0), {}, {}
+    for t, g in enumerate(grads, 1):
+        mixed = transform.execute(g, state, t, betas, eps)
+        base = adam.execute(g, plain, t, betas, eps)
+    return mixed - base
+
+
+def test_ademamix_slow_bound_is_not_claimed_at_beta2_zero():
+    """beta2 = 0 (outside `ademamix_slow_moment`'s 0 < beta2): beta3^2 < beta2 is false, yet the slow part
+    g / (|g| + eps) stays below alpha at every gradient size, and the assumption names the domain."""
+    from tensor_engine.filter_transforms import ADEMAMIX_SLOW_BOUND
+    transform, betas = AdEMAMix(alpha=1.0, memory=1.0), (0.0, 0.0)
+    assert 1 - (1 - betas[0]) / transform.memory == 0.0 and not 0.0 ** 2 < betas[1]
+    for scale in (1.0, 1e3, 1e9):
+        g = torch.tensor([[scale]], dtype=torch.float64)
+        assert torch.allclose(_slow_part(transform, [g], betas, 1.0), g / (g.abs() + 1.0))
+    assert "0 < beta2 < 1" in " ".join(ADEMAMIX_SLOW_BOUND.statement.split())
+
+
+def test_ademamix_slow_bound_does_not_cover_the_factored_estimator():
+    """AdEMAMix over the factored second moment at betas (0.5, 0.75), beta3 = 0.5 (beta3^2 < beta2), eps = 1: gradients
+    diag(A, 0) then diag(0, A^2). The slow numerator at entry (0, 0) is A / 4 while the factored denominator tends to
+    1 + 3 / (2 sqrt 7), so the slow part grows like A, though the per-entry criterion holds."""
+    from tensor_engine.filter_transforms import ADEMAMIX_SLOW_BOUND
+    transform = AdEMAMix(inner=Elementwise(moment="factored", power=1), alpha=1.0, memory=1.0)
+    betas = (0.5, 0.75)
+    assert (1 - (1 - betas[0]) / transform.memory) ** 2 < betas[1]
+    limit = 0.25 / (1 + 3 / (2 * math.sqrt(7)))
+    for scale in (1e4, 1e8):
+        grads = [torch.diag(torch.tensor([scale, 0.0], dtype=torch.float64)),
+                 torch.diag(torch.tensor([0.0, scale ** 2], dtype=torch.float64))]
+        slow = _slow_part(transform, grads, betas, 1.0)[0, 0].item()
+        assert abs(slow / scale - limit) < 1e-3 * limit
+    assert "factored" in " ".join(ADEMAMIX_SLOW_BOUND.statement.split())
