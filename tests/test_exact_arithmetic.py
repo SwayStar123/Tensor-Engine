@@ -30,7 +30,7 @@ from tools.desiderata_scan import MODEL_ZOO
 from tests.test_liveness import FUSED, fused_attention_graph
 
 EIGH = ("shampoo", "soap")      # their eigendecompositions have no CPU bf16 / fp16 kernel
-DIVIDES = tuple(k for k in KINDS if k not in ("sgd", "lion", "mars_lion"))   # divide by (a quantity that is 0) + eps
+DIVIDES = tuple(k for k in KINDS if transform_named(k).damping is not None)   # divide by (a quantity that is 0) + eps
 RELATIVE = tuple(k for k in KINDS if transform_named(k).weight_relative)     # no scale to step relative to at 0
 SEEDS = (0, 1, 2)
 BETAS = (0.9, 0.99)    # each group carries its own (`EngineOptimizer`)
