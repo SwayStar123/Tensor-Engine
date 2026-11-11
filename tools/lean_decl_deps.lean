@@ -27,6 +27,9 @@
 
      model-root <root>
 
+   A flagged root named in the file TE_DEMOTE (one per line: the theorems of claims whose statements do not pin the
+   reading, `Claim.conditional`) is still listed so, but joins the group TE_DEMOTED_GROUP instead of TE_MODEL_GROUP.
+
    Every requested theorem root is listed, and so are the theorems its proof applies (seen through auxiliary
    declarations without a source range, such as `proof_1`, and through the definitions of its area, such as a
    hypothesis bundle built from lemmas) that lie in its area, transitively through such theorems,
@@ -200,6 +203,11 @@ def dumpDeps : MetaM Unit := do
       for n in names do
         moduleOf := moduleOf.insert n mod
   let table := useTable env moduleOf project
+  let mut demote : NameSet := {}
+  if let some file := ← IO.getEnv "TE_DEMOTE" then
+    for line in (← IO.FS.readFile file).splitOn "\n" do
+      if line ≠ "" then
+        demote := demote.insert line.toName
   -- the roots of every group
   let mut groups : Array String := #[]
   let mut rootsOf : Std.HashMap String (Array Name) := {}
@@ -227,13 +235,19 @@ def dumpDeps : MetaM Unit := do
     IO.eprintln s!"evaluator modules: {evaluator.toList.map toString}"
     let clean ← IO.mkRef ({} : NameSet)
     let mut flagged : Array Name := #[]
+    let mut demoted : Array Name := #[]
     for (root, _) in requestedRoots do
       if (← statementUsesModel env moduleOf evaluator root clean) then
-        flagged := flagged.push root
-    modelRoots := flagged.qsort (fun a b => a.toString < b.toString)
-    if !groups.contains group then
-      groups := groups.push group
-    rootsOf := rootsOf.insert group ((rootsOf.getD group #[]) ++ modelRoots)
+        if demote.contains root then
+          demoted := demoted.push root
+        else
+          flagged := flagged.push root
+    modelRoots := (flagged ++ demoted).qsort (fun a b => a.toString < b.toString)
+    let demotedGroup := (← IO.getEnv "TE_DEMOTED_GROUP").getD "demoted"
+    for (g, members) in [(group, flagged), (demotedGroup, demoted)] do
+      if !groups.contains g then
+        groups := groups.push g
+      rootsOf := rootsOf.insert g ((rootsOf.getD g #[]) ++ members)
   -- per group: what its roots use (`reach`, the roots included) and what some root uses through its dependencies
   -- (`users`: a root is there only when a root uses it)
   let mut reach : Std.HashMap Name (Array String) := {}

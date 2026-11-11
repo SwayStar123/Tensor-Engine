@@ -30,7 +30,7 @@ def capture_descent_identity : Prop :=
 
 /-- The shared `Ops.linearWeightVjp` for one executed plain linear op splits exactly into its position-mean term and centred remainder.
     Used by: capture.certificates (rule B: decomposition of the single-use plain linear weight VJP identified by pairing.FIRST_STEP_DESCENT into its position-mean term and centred remainder).
-    Read by (generated): capture._capture. -/
+    Mentioned, not read, by (generated): capture._capture. -/
 def linear_mean_decomposition_identity : Prop :=
   ∀ (m n N : ℕ), 0 < N → ∀ (k : ℝ) (y : Fin N → Fin m → ℝ) (x : Fin N → Fin n → ℝ) (i : Fin m) (l : Fin n),
     Ops.linearWeightVjp k y x i l =
@@ -99,7 +99,7 @@ def depth_cone_identity : Prop :=
 
 /-- For every nonzero matrix and nonnegative damping, the executed five-step shared Muon direction descends on the sum of use-site gradients -G and 2G but ascends at the first use.
     Used by: capture.certificates (why the depth-tied shared-update obligation remains undetermined).
-    Read by (generated): capture.certificates. -/
+    Mentioned, not read, by (generated): capture.certificates. -/
 def tied_coherence_identity : Prop :=
   ∀ (m n : ℕ) (eps : ℝ) (G : Fin m → Fin n → ℝ), 0 ≤ eps → G ≠ 0 →
     let u := Ops.orthogonalise 5 eps G

@@ -20,6 +20,7 @@ from tensor_engine import Mono, claims, rules
 from tensor_engine.assumptions import Stated
 from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, AREAS, CLAIMS, DEFAULT_LIBRARY, FORMAL, LINEAR_INIT_FORWARD,
                                   RMS_NORM_OUTPUT, ROPE_ROTATION, SUM_OF_MEAN_PLUS_NOISE)
+from tensor_engine.claims.core import DRAW_INDEPENDENT_HISTORY, GRADIENT_INDEPENDENCE, Bounds, History
 from tests.lean_runner import LAKE, failure, lake, lean_file, requires_lean
 from tests.patching import patch_claim
 from tools.lean_import_closure import reachable_project_modules
@@ -88,6 +89,40 @@ def test_every_claim_states_its_theorems():
                 assert f"def {c.name}_{fact} : Prop" in c.lean() and f"{c.name}_{fact}_holds" in c.theorems()
             if c.terms:
                 assert c.lean_scaling is not None, f"{c.name}: terms without a Lean exponent reading"
+
+
+_SIDES = {"Upper": Bounds.UPPER, "ChangeR": Bounds.UPPER, "UpperSum": Bounds.UPPER, "Lower": Bounds.LOWER}
+_MARKERS = (   # (statement text, the declaration it requires)
+    (re.compile(r"GRADIENT INDEPENDENCE"), lambda c: GRADIENT_INDEPENDENCE in c.conditional_on),
+    (re.compile(r"not a theorem about real training", re.I), lambda c: DRAW_INDEPENDENT_HISTORY in c.conditional_on),
+    (re.compile(r"\b(?:training history zero|zero training history|training history is trivial)\b", re.I),
+     lambda c: c.witness is History.ZERO),
+    (re.compile(r"\bhistor(?:y is|ies are) deterministic\b|\bconstant-gradient\b", re.I),
+     lambda c: c.witness is History.DRAW_INDEPENDENT))
+
+
+def test_one_sided_and_conditional_claims_declare_it():
+    """A TEXTUAL scan, not a semantic one. A claim whose generated Lean (identity, scaling reading, facts) applies the
+    rule model's one-sided scale predicates (`Upper`, `ChangeR` and `UpperSum` bound from above, `Lower` from below)
+    and not the other side declares `Claim.bounds` so; one whose statement carries a conditionality marker (gradient
+    independence, not a theorem about real training, a zero or deterministic witness history) declares it in
+    `conditional_on` / `witness`, which demotes it in the formalization map. Raw inequalities are not scanned: text
+    cannot tell a two-sided sandwich c <= q <= C from a one-sided bound."""
+    undeclared, fired = [], set()
+    for c in CLAIMS.values():
+        text = "\n".join([c.lean_identity, c.lean_scaling or "", *c.facts.values()])
+        sides = {_SIDES[p] for p in re.findall(r"\b(?:Rules\.)?(Upper|ChangeR|UpperSum|Lower)\b", text)}
+        if len(sides) == 1:
+            fired.add("bounds")
+            if c.bounds not in sides:
+                undeclared.append((c.name, "bounds", sides))
+        for i, (marker, declared) in enumerate(_MARKERS):
+            if marker.search(c.statement):
+                fired.add(i)
+                if not declared(c):
+                    undeclared.append((c.name, marker.pattern))
+    assert undeclared == []
+    assert fired == {"bounds", *range(len(_MARKERS))}      # every pattern still matches a statement
 
 
 def _engine_object(ref: str) -> bool:

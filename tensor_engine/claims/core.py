@@ -5,6 +5,7 @@ import re
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
+from enum import Enum
 from fractions import Fraction
 from functools import lru_cache
 from typing import Any, Callable, Mapping
@@ -241,6 +242,26 @@ def growing(count: Mono | None) -> bool:
 PROBABILITY_WEIGHTS = "probability_weights"
 TERMS_KINDS = ("identity", "bound", "alternatives", "lower")     # `Claim.terms_kind`
 
+
+class Bounds(Enum):
+    """What a claim's Lean conclusion pins (`Claim.bounds`)."""
+    EXACT = "exact"         # an identity, or a two-sided (Theta) bound
+    UPPER = "upper"
+    LOWER = "lower"
+
+
+class History(Enum):
+    """The training history of a claim's non-vacuity witness (`Claim.witness`)."""
+    ZERO = "zero"                           # no step: every change identically zero
+    DRAW_INDEPENDENT = "draw-independent"   # nonzero, fixed in advance (a frozen or constant gradient)
+    GRADIENT = "gradient"                   # backpropagated: it depends on the init draw
+
+
+# hypotheses of a claim that its use does not discharge (`Claim.conditional_on`)
+GRADIENT_INDEPENDENCE = "gradient independence: the init weights independent of the changes reaching them (GIA)"
+DRAW_INDEPENDENT_HISTORY = "a training history independent of the init draw (not a gradient-based one)"
+DEPTH_SUM = "HDEPTH: the depth-sum hypothesis on the trained network"
+
 # the Lake library of `lake build`'s default target, which builds every claim's proof unless the claim names another
 DEFAULT_LIBRARY = "TensorEngine"
 
@@ -275,6 +296,9 @@ class Claim:
     "alternatives" (a max or min) or "lower". ``identity_under``: the assumption an identity holds under, where the Lean
     statement alone is weaker. ``power``, ``term_constants``: how the terms add (None: constants not derived).
     ``crossover`` reads these.
+    ``bounds``: what its Lean conclusion pins; ``conditional_on``: its hypotheses that no use discharges (they fail
+    or are unproved in real training); ``witness``: the history of its non-vacuity witness (a witness claim's own;
+    None: no training history). `conditional` combines them.
     """
     name: str
     used_by: str                                     # where the engine uses it
@@ -299,6 +323,9 @@ class Claim:
     # (constant, the terms it belongs to): a rule reading the constant reads those terms (`attainment.Symbolic`;
     # undeclared: every term)
     constant_terms: tuple[tuple[str, tuple[int, ...]], ...] = ()
+    bounds: Bounds = Bounds.EXACT
+    conditional_on: tuple[str, ...] = ()
+    witness: History | None = None
 
     def __post_init__(self):
         arguments = {name for term in self.terms for name, _ in term}
@@ -317,6 +344,13 @@ class Claim:
             raise ValueError(f"claim {self.name}: constant_terms names constants it does not have")
         if self.term_constants is not None and len(self.term_constants) != len(self.terms):
             raise ValueError(f"claim {self.name}: one term constant per term")
+
+    @property
+    def conditional(self) -> bool:
+        """Whether its conclusion falls short of an unconditional exact reading: one-sided, resting on hypotheses no
+        use discharges, or witnessed only by a zero or draw-independent history."""
+        return (self.bounds is not Bounds.EXACT or bool(self.conditional_on)
+                or self.witness in (History.ZERO, History.DRAW_INDEPENDENT))
 
     def exponent(self, **inputs: Mono) -> list[Mono]:
         """The output exponent's terms (their max is the exponent) for the given input exponents."""
@@ -386,9 +420,10 @@ class Claim:
         return _PLACEHOLDER.sub(sub, template)
 
     def lean(self) -> str:
-        from ..claim_readers import readers         # generated from the engine's registries (imports the engine)
-        read_by = readers().get(self.name)
-        read = f"\n    Read by (generated): {', '.join(read_by)}." if read_by else ""
+        from ..claim_readers import mentions, readers     # generated from the engine's source (imports the engine)
+        read = "".join(f"\n    {title} (generated): {', '.join(found[self.name])}."
+                       for title, found in (("Read by", readers()), ("Mentioned, not read, by", mentions()))
+                       if self.name in found)
         out = (f"/-- {self.statement}\n    Used by: {self.used_by}.{read} -/\n"
                f"def {self.name}_identity : Prop :=\n{indent(self._fill(self.lean_identity))}\n")
         if self.lean_scaling is not None:

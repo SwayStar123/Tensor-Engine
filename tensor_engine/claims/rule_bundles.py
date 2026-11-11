@@ -13,7 +13,7 @@ the change of the executed op when its inputs move by their channel-c changes. `
 """
 from __future__ import annotations
 
-from .core import Claim, PROBABILITY, claim_exports
+from .core import Bounds, Claim, GRADIENT_INDEPENDENCE, History, PROBABILITY, claim_exports
 
 AREA = "RuleBundles"
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
@@ -195,6 +195,9 @@ ATTEND_SPREAD_PRODUCT = Claim(
 
 ATTEND_CLAIMS_REAL = Claim(
     name="attend_claims_real",
+    bounds=Bounds.UPPER,
+    conditional_on=(GRADIENT_INDEPENDENCE,),
+    witness=History.ZERO,
     used_by=("`attn_plain_adam_bounds` / `deep_adam_bounds`: the per-op bundle `AttendClaims` "
              "(Proofs/RuleCheck/ConcreteAttn.lean), the only rule-level bundle of the attention block that was not "
              "derived (round 3)"),
@@ -239,6 +242,8 @@ ATTEND_CLAIMS_REAL = Claim(
 
 ATTEND_CLAIMS_SPREAD = Claim(
     name="attend_claims_spread",
+    bounds=Bounds.UPPER,
+    conditional_on=(GRADIENT_INDEPENDENCE,),
     used_by=("`attn_plain_adam_bounds` / `deep_adam_bounds`: the `AttendClaims` slot when the scores are bounded on "
              "every draw (qk-norm with a bounded score scale, or zero-init queries) and the tokens are fixed, "
              "assumptions.SPREAD_ATTENTION in pointwise form discharging p2; not `attn_plain`'s Gaussian W_q, W_k "
@@ -432,6 +437,9 @@ RESIDUAL_STACK_FORWARD_REAL = Claim(
 
 RESIDUAL_CLAIMS_REAL = Claim(
     name="residual_claims_real",
+    bounds=Bounds.UPPER,
+    conditional_on=(GRADIENT_INDEPENDENCE,),
+    witness=History.ZERO,
     used_by=("`deep_adam_bounds`: the per-op bundle `ResidualClaims` (Proofs/RuleCheck/ConcreteDeep.lean) of both "
              "residual sums, not derived in round 3; `rules.forward` / `rules.delta` (residual)"),
     statement=(_SEMANTICS + " For a real residual stack over L(N) blocks, a count of order N^d (c1 N^d <= L(N) <= c2 N^d "
@@ -481,6 +489,8 @@ RESIDUAL_CLAIMS_REAL = Claim(
 
 RESIDUAL_CLAIMS_LAST_MATRIX = Claim(
     name="residual_claims_last_matrix",
+    bounds=Bounds.UPPER,
+    conditional_on=(GRADIENT_INDEPENDENCE,),
     used_by=("`deep_adam_bounds`: the per-op bundle `ResidualClaims` with the engine's depth readings (`Deep.ods`, "
              "the residual rule's `sum_gains`) from blocks ending in a random matrix"),
     statement=(_SEMANTICS + " As `residual_claims_real` (`Rules.Bundles.ResData`, L blocks of order N^depth), for ANY "

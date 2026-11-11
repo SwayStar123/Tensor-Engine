@@ -11,7 +11,8 @@ assumption it verifies, and through which bridge. Derived mechanically:
 A declaration's lines count for the best bridge among the roots that reach it, in this order:
 
 1. ``rule``: a claim read by the engine's derivation code (`rules`, the primitives, the calculus transforms, `sde`,
-   `solve`, `constants`, ...): claims -> rule, single-source.
+   `solve`, `constants`, ...): claims -> rule, single-source. Read means computed from (`claim_readers`): an exponent,
+   coefficient, constant or evaluation of the claim, or a decision on its facts; naming it is not reading it.
 2. ``executor``: a claim read by the training code path (`torch_optim`, `newton_schulz`, ...).
 3. ``rule model``: the Lean rule model, tied to `rules.py` by the differential test
    (`tests/test_rulecheck_differential_*.py`). A declaration counts for it when it is reachable from the model's
@@ -24,19 +25,25 @@ A declaration's lines count for the best bridge among the roots that reach it, i
 5. ``certificate``: the generated per-name certificate modules (not the hand-written modules they import) of
    `CERTIFICATE_BRIDGES`, each name tied by a declared, existing test to the engine: Solver against a fresh solve and
    the derivation's rules; Coefficients as a measured lower bound / band against the executed first step.
-6. ``TP``: a claim read only by the Tensor Programs limit calculator (`tensor_engine/tp/`), whose limits the TP
+6. ``conditional``: a claim that would take one of the bridges above but whose statement does not pin the reading
+   unconditionally (`Claim.conditional`: a one-sided conclusion, hypotheses no use discharges, or a witness history
+   that is zero or independent of the init draw). Reported apart from the engine bridges.
+7. ``TP``: a claim read only by the Tensor Programs limit calculator (`tensor_engine/tp/`), whose limits the TP
    comparison (`tp/compare.py`) checks against the engine's exponents: validation, not the engine.
-7. ``cited``: a claim no code reads, but whose ``used_by`` names live engine code (the link is prose plus, at best, a
+8. ``named``: a claim engine code names (lists, prints, or guards with a raise) but computes nothing from.
+9. ``cited``: a claim no code names, but whose ``used_by`` names live engine code (the link is prose plus, at best, a
    numeric test).
-8. ``extra``: an area's extra theorems (checked for axioms) that no claim uses and whose statements are not about the
-   rule model.
-9. ``research``: a claim nothing reads or cites.
-10. ``unreached``: declarations no root uses.
+10. ``extra``: an area's extra theorems (checked for axioms) that no claim uses and whose statements are not about the
+    rule model.
+11. ``research``: a claim nothing reads or cites.
+12. ``unreached``: declarations no root uses.
 
 A claim's bridge is its own category (who reads it, upgraded to ``rule model`` by its statement), or, credited *via
 use*, a better engine bridge when its proof lies inside that bridge's roots' proofs: each of its theorems is used by
 such a root, or decomposes, through the theorems of its own area it applies (seen through its area's definitions,
-such as a hypothesis bundle built from lemmas), into theorems that are (`use_category`).
+such as a hypothesis bundle built from lemmas), into theorems that are (`use_category`). A conditional claim taking an
+engine bridge any of these ways is ``conditional`` instead, and its roots are the dump's ``conditional`` group, never
+the statement-based rule model group (`TE_DEMOTE`).
 
 Run: ``python -m tools.formalization_map --write`` (runs Lean, ~20 min; ``--deps FILE`` reuses a dump). Needs the
 built formal/ tree. Generated Lean (the claims' statements and axiom checks, `Rules/Claims/`, and the generated
@@ -70,7 +77,8 @@ FORMAL = ROOT / "formal"
 DOC = ROOT / "docs" / "formalization_map.md"
 BEGIN, END = "<!-- BEGIN GENERATED (tools/formalization_map.py) -->", "<!-- END GENERATED -->"
 
-ORDER = ("rule", "executor", "rule model", "ops", "certificate", "TP", "cited", "extra", "research", "unreached")
+ORDER = ("rule", "executor", "rule model", "ops", "certificate", "conditional", "TP", "named", "cited", "extra",
+         "research", "unreached")
 CERTIFICATE_BRIDGES = (     # (generator whose CERTIFIED names are bridged, tests parametrized by `name` that compare
     # each name's certificate data with what the engine computes; `uncovered_certificates` checks they exist)
     ("tools.solver_certificates",
@@ -82,6 +90,7 @@ MODEL_ENTRY = "TensorEngine.Rules.Protocol"      # the rule model's module, run 
 MODEL_EVALUATOR = ("TensorEngine.Rules.Sweep", "TensorEngine.Rules.Backward")    # rules.py + solve.evaluate's sweep
 MODEL_ALGEBRA = "TensorEngine.Rules.Exp"         # the exponent algebra: its functions are not the evaluation
 MODEL_BRIDGE = "rule model"
+CONDITIONAL = "conditional"
 ENGINE = ("rule", "executor", "rule model", "ops", "certificate")  # verifies something the engine computes
 EXECUTOR_MODULES = ("torch_optim", "torch_precond", "torch_model", "torch_ops", "torch_bridge",
                     "newton_schulz", "gradient_spectrum")
@@ -99,8 +108,11 @@ BRIDGE_TEXT = {
     "rule model": "Lean rule model (and theorems whose statements are about it) + differential test against `rules.py`",
     "ops": "executable ops + differential test against `torch_ops.py`",
     "certificate": "generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound)",
+    "conditional": "would verify the engine, but the statement is one-sided, rests on hypotheses training breaks, or "
+                   "is witnessed only by a zero or draw-independent history (`Claim.conditional`)",
     "TP": "TP comparison (`tp/compare.py`): validation tooling, not the engine",
-    "cited": "cited in `used_by` only (no code reads it; at best a numeric test)",
+    "named": "engine code names the claim (lists, prints or guards it) but computes nothing from it",
+    "cited": "cited in `used_by` only (no code names it; at best a numeric test)",
     "extra": "axiom-checked lemmas no claim uses, whose statements are not about the rule model",
     "research": "none (research)",
     "unreached": "none (no root uses it)",
@@ -120,6 +132,9 @@ INTENTIONAL_RULE_GAPS = {
     "zero": "an exact-zero tensor; every value, change and gradient is zero by definition, so there is no asymptotic claim",
     "Wrapper": "the forwarding base: it computes no exponent of its own",
     "Clipped": "forwards its inner's exponents; the clip is an O(1) rescale (stated, `UPDATE_CLIPPING`)",
+    "AdEMAMix": ("forwards its inner Adam step's exponents; the slow EMA's share is stated "
+                 "(`ADEMAMIX_SLOW_BOUND`); its SDE response claims are named for the duration rule, which computes "
+                 "nothing from them"),
     "Corrected": "forwards its inner's exponents; the prefilter's taps are O(1) (stated, `MARS_APPROXIMATE`)",
     "Relative": "the inner's exponents shifted by the weight scale over the update's (a ratio of two derived scales); "
                 "its trust-ratio norm identity is a Lean candidate (todo P0.13)",
@@ -678,6 +693,12 @@ OUTSIDE_THE_DERIVATION = frozenset({
     "query cross-row correlation unconfirmed"})
 
 RESEARCH_AREA_REASONS = {
+    "RuleCheck": "the rule model's soundness theorems conclude upper bounds (`Upper`, `ChangeR`, `UpperSum`), so they "
+                 "are `conditional`; the model itself is credited through `Rules.Protocol`'s differential test",
+    "AttnBall": "the attention averaging's claims are handed to `Averaging`, which only checks their facts (`named`)",
+    "AdamSdeLimit": "the duration rule names the response claims (`response_claims`) but computes nothing from them",
+    "AdamSdeVariants": "the duration rule names AdEMAMix's response claims but computes nothing from them",
+    "SinkhornSensitivity": "the copy rule only checks the claim's fact and raises without it (`named`)",
     "Solver": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
     "DepthRay": "joint width-depth research verifying the derived depth exponents (tested against derive_for); no rule reads it",
     "Steps": "worked training-step theory, not a shipped rule",
@@ -744,32 +765,43 @@ def _top(label: str) -> str:
     return label.split(".")[0]
 
 
-def claim_category(claim, area: str, readers: tuple[str, ...]) -> str:
+def claim_category(claim, area: str, readers: tuple[str, ...], mentions: tuple[str, ...] = ()) -> str:
+    """Who computes from the claim (``readers``) or only names it (``mentions``); an engine bridge of a conditional
+    claim is `CONDITIONAL`."""
     tops = {_top(r) for r in readers}
     executor = tops & set(EXECUTOR_MODULES)
     validation = tops & set(VALIDATION_MODULES)
     if tops - executor - validation:
-        return "rule"
+        return _demoted(claim, "rule")
     if executor:
-        return "executor"
+        return _demoted(claim, "executor")
     if validation:
         return "TP"
+    if mentions:
+        return "named"
     if _cites_live_code(claim.used_by):
         return "cited"
     return "research"
 
 
-def claim_bridge(claim, area: str, readers: tuple[str, ...], model_roots: set[str], uses: Uses | None = None) \
-        -> tuple[str, bool]:
+def _demoted(claim, bridge: str) -> str:
+    return CONDITIONAL if bridge in ENGINE and claim.conditional else bridge
+
+
+def claim_bridge(claim, area: str, readers: tuple[str, ...], model_roots: set[str], uses: Uses | None = None,
+                 mentions: tuple[str, ...] = ()) -> tuple[str, bool]:
     """(bridge, credited via use). Directly: `claim_category`, upgraded to the rule model when a `_holds` theorem's
     statement is about the model (Lean's `model-root` evidence). Via use (`use_category` over the dump's ``uses``): a
-    better engine bridge whose roots' proofs use the claim's proof, so it verifies part of their engine computation."""
-    category = claim_category(claim, area, readers)
+    better engine bridge whose roots' proofs use the claim's proof, so it verifies part of their engine computation.
+    A conditional claim never takes an engine bridge (`_demoted`)."""
+    category = claim_category(claim, area, readers, mentions)
     if ORDER.index(category) > ORDER.index(MODEL_BRIDGE) and any(f"TensorEngine.{t}" in model_roots
                                                                  for t in claim.theorems()):
-        category = MODEL_BRIDGE
+        category = _demoted(claim, MODEL_BRIDGE)
     used = None if uses is None else use_category(claim, area, category, uses)
-    return (used, True) if used else (category, False)
+    if used is None or _demoted(claim, used) == category:
+        return category, False
+    return _demoted(claim, used), True
 
 
 def _cites_live_code(used_by: str) -> bool:
@@ -833,16 +865,21 @@ def certificate_modules() -> set[str]:
 
 def roots() -> list[tuple[str, str, str]]:
     """(Lean root, category, area) for every root: claim theorems, extra theorems, differential-test modules."""
-    readers = claim_readers.readers()
+    readers, mentions = claim_readers.readers(), claim_readers.mentions()
     out = []
     for area, module in AREAS.items():
         for claim in module.CLAIMS:
-            category = claim_category(claim, area, readers.get(claim.name, ()))
+            category = claim_category(claim, area, readers.get(claim.name, ()), mentions.get(claim.name, ()))
             out += [(f"TensorEngine.{t}", category, area) for t in claim.theorems()]
         out += [(f"TensorEngine.{t}", "extra", area) for t in module.EXTRA_THEOREMS]
     out += [(f"module:{m}", category, "-") for m, category in DIFFERENTIAL_MODULES.items()]
     out += [(f"module:{m}", "certificate", "-") for m in sorted(certificate_modules())]
     return out
+
+
+def demoted_roots() -> list[str]:
+    """The theorems of the conditional claims: a statement about the rule model credits them `CONDITIONAL`."""
+    return [f"TensorEngine.{t}" for c in CLAIMS.values() if c.conditional for t in c.theorems()]
 
 
 def run_lean(root_list: list[tuple[str, str, str]], out: Path) -> None:
@@ -853,6 +890,7 @@ def run_lean(root_list: list[tuple[str, str, str]], out: Path) -> None:
     others = sorted({c.library for c in CLAIMS.values()} - {DEFAULT_LIBRARY})
     texts = {"roots": "\n".join(f"{category.replace(' ', '_')} {r} {area}" for r, category, area in root_list) + "\n",
              "areas": "\n".join(f"{module} {area}" for module, area in file_areas().items()) + "\n",
+             "demote": "".join(f"{root}\n" for root in demoted_roots()),
              "deps": "".join(f"import {m}\n" for library in others for m in axiom_modules(library))
              + (ROOT / "tools" / "lean_decl_deps.lean").read_text(encoding="utf-8")}
     paths = {}
@@ -864,7 +902,8 @@ def run_lean(root_list: list[tuple[str, str, str]], out: Path) -> None:
             paths[key] = f.name
         env = dict(os.environ, TE_ROOTS=paths["roots"], TE_OUT=str(out), TE_AREAS=paths["areas"],
                    TE_MODEL_ENTRY=" ".join(MODEL_EVALUATOR), TE_MODEL_ALGEBRA=MODEL_ALGEBRA,
-                   TE_MODEL_GROUP=MODEL_BRIDGE.replace(" ", "_"))
+                   TE_MODEL_GROUP=MODEL_BRIDGE.replace(" ", "_"), TE_DEMOTE=paths["demote"],
+                   TE_DEMOTED_GROUP=CONDITIONAL)
         proc = subprocess.run([lake, "env", "lean", paths["deps"]], cwd=FORMAL, env=env,
                               capture_output=True, text=True, encoding="utf-8")
     finally:
@@ -1038,7 +1077,7 @@ def report(deps_file: Path | None = None) -> str:
     model_roots = read_model_roots(deps_file)
     lines = line_categories(deps)
     areas = file_areas()
-    readers = claim_readers.readers()
+    readers, mentions = claim_readers.readers(), claim_readers.mentions()
 
     table: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     generated: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
@@ -1055,19 +1094,20 @@ def report(deps_file: Path | None = None) -> str:
     single_source = sum(v[c] for v in table.values() for c in ("rule", "executor"))
     rule_model = sum(v["rule model"] for v in table.values())
     engine = sum(v[c] for v in table.values() for c in ENGINE)
+    conditional = sum(v[CONDITIONAL] for v in table.values())
     with_tp = engine + sum(v["TP"] for v in table.values())
     generated_total = sum(sum(v.values()) for v in generated.values())
     generated_certificates = sum(v["certificate"] for v in generated.values())
     claims = [c for module in AREAS.values() for c in module.CLAIMS]
     uses = read_uses(deps_file, areas)
-    credits = {c.name: claim_bridge(c, area, readers.get(c.name, ()), model_roots, uses)
+    credits = {c.name: claim_bridge(c, area, readers.get(c.name, ()), model_roots, uses, mentions.get(c.name, ()))
                for area, module in AREAS.items() for c in module.CLAIMS}
 
     def bridge(area, c):
         return credits[c.name][0]
 
-    def read(area, c):          # read by the engine itself, not credited via a use
-        return claim_category(c, area, readers.get(c.name, ())) in ("rule", "executor")
+    def read(area, c):          # computed from by the engine itself (conditional or not), not credited via a use
+        return bool({_top(r) for r in readers.get(c.name, ())} - set(VALIDATION_MODULES))
 
     read_claims = [c for area, module in AREAS.items() for c in module.CLAIMS if read(area, c)]
     out = ["**Headlines (hand-written declaration lines reachable from the corresponding roots):**",
@@ -1081,7 +1121,10 @@ def report(deps_file: Path | None = None) -> str:
            f"roots, not a fraction of engine behavior proved. The five engine-related bridges total "
            f"{100 * engine / total:.0f}%; {100 * with_tp / total:.0f}% including TP. Generated Lean is not counted "
            f"in those hand-written shares: {generated_total} lines, of which {generated_certificates} are "
-           f"verified by a certificate bridge.", ""]
+           f"verified by a certificate bridge.",
+           f"- **conditional (demoted from the engine bridges: one-sided, resting on hypotheses training breaks, or "
+           f"witnessed by a zero or draw-independent history): {100 * conditional / total:.0f}%** ({conditional} of "
+           f"{total} lines; {sum(credits[c.name][0] == CONDITIONAL for c in claims)} claims).", ""]
 
     out += ["### Volume by bridge", "", "| bridge | lines | share | what ties it to the engine |", "|---|---:|---:|---|"]
     for c in ORDER:
@@ -1091,10 +1134,12 @@ def report(deps_file: Path | None = None) -> str:
 
     out += ["### Per area", "",
             "Lines are the lines hand-written declarations span (their doc comments included; file headers, section comments and imports excluded); a line counts for the best "
-            "bridge of the roots that use it. Claims: read by the engine (rule or executor) / total. Readers: the "
-            "engine modules whose code names one of the area's claims.", "",
-            "| area | lines | verifies engine | main bridge | claims read | readers | generated lines (bridged) |",
-            "|---|---:|---:|---|---:|---|---:|"]
+            "bridge of the roots that use it. Verifies engine: the engine bridges; conditional: the lines only "
+            "conditional claims reach. Claims: computed from by the engine (conditional included) / total. Readers: "
+            "the engine modules whose code computes from one of the area's claims.", "",
+            "| area | lines | verifies engine | conditional | main bridge | claims read | readers | "
+            "generated lines (bridged) |",
+            "|---|---:|---:|---:|---|---:|---|---:|"]
     for area in sorted(table, key=lambda a: -sum(table[a].values())):
         counts = table[area]
         n = sum(counts.values())
@@ -1107,7 +1152,8 @@ def report(deps_file: Path | None = None) -> str:
             reader_text = ", ".join(tops) if tops else "-"
         else:
             claims_read, reader_text = "-", "-"
-        out.append(f"| {area} | {n} | {100 * eng / n:.0f}% | {main} | {claims_read} | {reader_text} | "
+        out.append(f"| {area} | {n} | {100 * eng / n:.0f}% | {100 * counts[CONDITIONAL] / n:.0f}% | {main} | "
+                   f"{claims_read} | {reader_text} | "
                    f"{sum(generated[area].values())} ({generated[area]['certificate']}) |")
     out.append("")
 
@@ -1116,7 +1162,8 @@ def report(deps_file: Path | None = None) -> str:
             "category (who reads it, or its statement) is worse, but every theorem of the claim is used by roots of "
             "that bridge (other than itself), or decomposes, through the theorems of its area its proof applies "
             "(through its area's definitions too), into theorems that are; so it verifies part of those roots' engine "
-            "computation. `cited` and `research` claims are proved but nothing in the engine executes them.", ""]
+            "computation. `named`, `cited` and `research` claims are proved but nothing in the engine computes from "
+            "them; `conditional` ones are demoted from an engine bridge (`Claim.conditional`).", ""]
     by_cat: dict[str, list[str]] = defaultdict(list)
     for area, module in AREAS.items():
         for c in module.CLAIMS:
@@ -1293,9 +1340,10 @@ def stated_sites() -> tuple[dict[str, dict], list[str]]:
 
 
 def rule_gaps() -> dict[str, str]:
-    """Primitive kind or transform name -> its label, for every primitive / transform whose rule code reads no
-    claim."""
-    from tensor_engine import calculus
+    """Primitive kind or transform name -> its label, for every primitive / transform whose rule code reads no claim:
+    none of its functions computes from one, and (a primitive) no claim it declares in ``claims`` is computed from by
+    any engine function (a shared helper its rule language calls)."""
+    from tensor_engine import calculus, claims
     from tensor_engine.primitives import PRIMITIVES
     labels = {label for found in claim_readers.readers().values() for label in found}
 
@@ -1309,7 +1357,8 @@ def rule_gaps() -> dict[str, str]:
     for kind, primitive in sorted(PRIMITIVES.items()):
         cls = type(primitive)
         prefix = cls.__module__.removeprefix("tensor_engine.")
-        if not reads(prefix, cls, True) and not getattr(cls, "claims", ()):
+        if not reads(prefix, cls, True) and not {getattr(claims, c).name for c in cls.claims} & set(
+                claim_readers.readers()):
             out[kind] = f"primitive `{kind}` ({prefix})"
     for cls in calculus._TRANSFORMS:
         prefix = cls.__module__.removeprefix("tensor_engine.")

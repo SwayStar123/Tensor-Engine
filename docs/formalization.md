@@ -39,7 +39,7 @@ material"):
   per area: `pytest tests/test_claims.py -k <Area>`). The scan is one batched `lake build` of every
   `TensorEngine.Axioms.*` module; `test_lake_build_everything` also fails on a `declaration uses 'sorry'` warning, and a
   reachability test fails on any `.lean` file under `formal/TensorEngine` that no lake root imports (otherwise it is
-  never built or scanned). Known orphan, compiles, deferred: `Proofs/AttentionLimit/NetGenEq.lean` (todo P0.9).
+  never built or scanned).
 
 An item is checked off only when **all** of the following hold:
 1. the claim is in `tensor_engine/claims/<area>.py`;

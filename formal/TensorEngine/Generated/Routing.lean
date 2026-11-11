@@ -140,7 +140,8 @@ def routed_effective_positions_scaling : Prop :=
 
 /-- softplus as executed (`Ops.softplus`, torch's threshold 20: z above 20, else log(1 + e^z)) and sqrt_softplus z = sqrt(softplus z) (`Ops.sqrtSoftplus`). Per entry: softplus z > 0, log(1 + e^-|z|) <= softplus z <= log(1 + e^|z|) and softplus z <= log 2 + |z|. Hence for every vector x: ms(softplus x) <= 2 (log 2)^2 + 2 ms(x) and ms(sqrt_softplus x) <= log 2 + (1 + ms(x)) / 2 (|z| <= (1 + z^2) / 2), so an input with O(1) mean square (Gaussian entries included) has an O(1) output; for n > 0 entries bounded by R: log(1 + e^-R)^2 <= ms(softplus x) <= log(1 + e^R)^2 and log(1 + e^-R) <= ms(sqrt_softplus x) <= log(1 + e^R). For an O(1) input (the rule requires it: softplus grows like a large input) the output's scale is O(1) (exponent 0); like the sigmoid's it does not shrink with a small input: softplus 0 = log 2. Deterministic.
     Used by: rules.forward (act: softplus, sqrt_softplus).
-    Read by (generated): primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.rule_set.forward. -/
+    Read by (generated): primitives.act.Act.rule_set.forward.
+    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._rule_set. -/
 def act_softplus_forward_identity : Prop :=
   (∀ z : ℝ, 0 < Ops.softplus z ∧
       Real.log (1 + Real.exp (-|z|)) ≤ Ops.softplus z ∧ Ops.softplus z ≤ Real.log (1 + Real.exp |z|) ∧
@@ -160,7 +161,8 @@ def act_softplus_forward_scaling : Prop :=
 
 /-- softplus and sqrt_softplus as executed (`Ops.softplus`, `Ops.sqrtSoftplus`: torch's threshold 20) are not Lipschitz: softplus jumps by tau = log(1 + e^-20) ~ 2.06e-9 at 20 (softplus 20 = 20 + tau, softplus z = z above), sqrt_softplus by at most tau_s = tau / (2 sqrt 20) ~ 2.3e-10. Each is within [0, tau] (resp. [0, tau_s]) below the ideal log(1 + e^z) (resp. its root), which is 1-Lipschitz (derivative the sigmoid) resp. 1/2-Lipschitz (sigmoid z <= softplus z: log(1 + u) >= u / (1 + u)). Hence per entry |f(a) - f(b)| <= c |a - b| + tau_f (c = 1, 1/2), and on one side of the threshold (a, b both <= 20 or both > 20) |f(a) - f(b)| <= c |a - b| (the ideal function below, z resp. sqrt z with sqrt a + sqrt b >= 2 above). In mean square, for every x and change d, with s the fraction of entries straddling 20 (x_i and x_i + d_i not both <= 20 nor both > 20): ms(f(x + d) - f(x)) <= 2 c^2 ms(d) + 2 tau_f^2 s (s <= 1: the unconditional floor). Deterministic. Mean-square exponent reading: where s <= K ms(d), K independent of N (`assumptions.SOFTPLUS_RARE_STRADDLE`, in expectation), ms(d) = N^(2 delta) gives ms(Delta) <= (2 c^2 + 2 tau_f^2 K) N^(2 delta), a scale exponent of at most delta; unconditionally the mean-square exponent is max(2 delta, 0), the floor dominating a shrinking change. For an unbounded input (a Gaussian pre-activation, a nonzero change) entries straddle with positive probability at every N: E s ~ p_X(20) E|d| ~ N^delta, so the hypothesis fails for delta < 0, leaving an expected floor 2 tau_f^2 p_X(20) E|d| above N^(2 delta). The delta rule's [dx] reads the first, an upper bound attained where the derivative is bounded below on the input's range (an O(1) input).
     Used by: rules.delta (act: softplus, sqrt_softplus: the output's change is bounded by the input's while threshold straddles are rare, `assumptions.SOFTPLUS_RARE_STRADDLE`).
-    Read by (generated): primitives.act.range_claims, primitives.act._lipschitz_claim, primitives.act._rule_set, primitives.act.Act.rule_set.delta. -/
+    Read by (generated): primitives.act.Act.rule_set.delta.
+    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._lipschitz_claim, primitives.act._rule_set. -/
 def act_softplus_lipschitz_identity : Prop :=
   (Ops.softplus 20 = 20 + Real.log (1 + Real.exp (-20)) ∧ ∀ z : ℝ, 20 < z → Ops.softplus z = z) ∧
     (∀ a b : ℝ, |Ops.softplus a - Ops.softplus b| ≤ |a - b| + Real.log (1 + Real.exp (-20)) ∧
@@ -191,7 +193,8 @@ def act_softplus_lipschitz_scaling : Prop :=
 
 /-- The backward maps as executed: `Ops.softplusVjp` (ATen's softplus_backward: dy above 20, else dy z / (z + 1), z = e^x) and `Ops.sqrtSoftplusVjp` (torch autograd of sqrt_softplus: sqrt's dy / (2 sqrt_softplus x), then softplusVjp). Off the threshold (x != 20) each is the executed op's derivative times dy (HasDerivAt); |softplusVjp dy x| <= |dy| and |sqrtSoftplusVjp dy x| <= |dy| / 2 (on the log1p branch softplus x >= sigmoid x, above 20 1 / (2 sqrt x) < 1/2). Hence ms(vjp) <= c^2 ms(dy) with c = 1, 1/2 for every dy and x. Deterministic. The rule's [g] is an upper bound, attained where the derivative is bounded below on the input's range (an O(1) input).
     Used by: rules.backward (act: softplus, sqrt_softplus: the input's gradient is the output's times the derivative).
-    Read by (generated): primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.rule_set.backward. -/
+    Read by (generated): primitives.act.Act.rule_set.backward.
+    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._rule_set. -/
 def act_softplus_backward_identity : Prop :=
   (∀ x : ℝ, x ≠ 20 → HasDerivAt (fun t => Ops.softplus t) (Ops.softplusVjp 1 x) x ∧
       HasDerivAt (fun t => Ops.sqrtSoftplus t) (Ops.sqrtSoftplusVjp 1 x) x) ∧

@@ -4,7 +4,7 @@ Lean proofs are under `formal/TensorEngine/Proofs/TrainedStack/`; exclusions are
 """
 from __future__ import annotations
 
-from .core import Claim, claim_exports  # noqa: F401
+from .core import Bounds, Claim, DEPTH_SUM, DRAW_INDEPENDENT_HISTORY, History, claim_exports  # noqa: F401
 from .trained_deep import (_GAUSS, _MEAS_HYPS, _ONE_CONCL, _HALF_CONCL, _SCOPE, _SCOPE_GAIN, _SEMANTICS, _SYM_MEAS,
                            _UNION, _W, _binders)
 
@@ -155,6 +155,8 @@ MUON_STEP_OPBOUND = Claim(
 
 PRENORM_MUON_TRAINED_ALPHA_ONE = Claim(
     name="prenorm_muon_trained_alpha_one",
+    bounds=Bounds.UPPER,
+    witness=History.DRAW_INDEPENDENT,
     used_by=("solve.evaluate on the derived pre-norm residual stack with Muon (orthogonalised steps) at alpha = 1 "
              "(`PreNorm.ops`): upper bounds of the Muon-trained stack's channel model (`PNNet`), which equal Adam's"),
     statement=("alpha = 1, TRAINED by Muon. " + _SEMANTICS + _GAUSS + _MUON +
@@ -179,6 +181,9 @@ PRENORM_MUON_TRAINED_ALPHA_ONE = Claim(
 
 PRENORM_MUON_TRAINED_ALPHA_HALF = Claim(
     name="prenorm_muon_trained_alpha_half",
+    bounds=Bounds.UPPER,
+    conditional_on=(DEPTH_SUM,),
+    witness=History.DRAW_INDEPENDENT,
     used_by=("solve.evaluate on the pre-norm residual stack with Muon at alpha = 1/2 (`PreNorm.opsHalf`, imposed Depth-muP): "
              "the incoherent propagated-change reading over depth on a Muon-trained stack, under "
              "`assumptions.DEPTH_COHERENCE` (HDEPTH) and HORTH"),
@@ -199,6 +204,9 @@ PRENORM_MUON_TRAINED_ALPHA_HALF = Claim(
 
 PRENORM_MUON_TRAINED_ALPHA_HALF_SYM = Claim(
     name="prenorm_muon_trained_alpha_half_sym",
+    bounds=Bounds.UPPER,
+    conditional_on=(DRAW_INDEPENDENT_HISTORY,),
+    witness=History.DRAW_INDEPENDENT,
     used_by=("a sufficient condition (deterministic histories) for the HDEPTH and HORTH premises of "
              "`prenorm_muon_trained_alpha_half`: the sign symmetry gives them (`pnHalf_of_sym`)"),
     statement=("alpha = 1/2, TRAINED by Muon, sign-symmetric history. " + _SEMANTICS + _GAUSS + _MUON +
@@ -215,6 +223,8 @@ PRENORM_MUON_TRAINED_ALPHA_HALF_SYM = Claim(
 
 PRENORM_MUON_TRAINED_NONVACUOUS = Claim(
     name="prenorm_muon_trained_nonvacuous",
+    bounds=Bounds.UPPER,
+    witness=History.DRAW_INDEPENDENT,
     used_by=("the satisfiability of the hypotheses of `prenorm_muon_trained_alpha_one` and `prenorm_muon_trained_alpha_half_sym` "
              "on a growing width-and-depth ray"),
     statement=("The witness network of `prenorm_trained_nonvacuous` (widths and block count Theta(N), independent standard "
@@ -316,6 +326,8 @@ _HALF_ABS = _HALF_CONCL.replace("(M.q", "(" + _ABS + ".q")
 
 PRENORM_GAIN_ADAM_TRAINED_ALPHA_ONE = Claim(
     name="prenorm_gain_adam_trained_alpha_one",
+    bounds=Bounds.UPPER,
+    witness=History.DRAW_INDEPENDENT,
     used_by=("solve.evaluate on the derived pre-norm residual stack WITH learned RMS-norm gains (`prenorm_mlp_stack(gain=True, "
              "final_gain=True)`) under Adam at alpha = 1: upper bounds of the absorbed-gain channel model (`PNNet.absorb`, second-order "
              "gain terms dropped) equal those of the gain-free graph (`PreNorm.ops`)"),
@@ -334,6 +346,9 @@ PRENORM_GAIN_ADAM_TRAINED_ALPHA_ONE = Claim(
 
 PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF = Claim(
     name="prenorm_gain_adam_trained_alpha_half",
+    bounds=Bounds.UPPER,
+    conditional_on=(DEPTH_SUM,),
+    witness=History.DRAW_INDEPENDENT,
     used_by=("solve.evaluate on the pre-norm residual stack with learned RMS-norm gains under Adam at alpha = 1/2 "
              "(`PreNorm.opsHalf`, imposed Depth-muP): the incoherent propagated-change reading over depth on a stack whose "
              "norm gains are trained too, under `assumptions.DEPTH_COHERENCE` (HDEPTH) and HORTH"),
@@ -350,6 +365,9 @@ PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF = Claim(
 
 PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF_SYM = Claim(
     name="prenorm_gain_adam_trained_alpha_half_sym",
+    bounds=Bounds.UPPER,
+    conditional_on=(DRAW_INDEPENDENT_HISTORY,),
+    witness=History.DRAW_INDEPENDENT,
     used_by=("a sufficient condition (deterministic histories) for the HDEPTH and HORTH premises of "
              "`prenorm_gain_adam_trained_alpha_half`: the sign symmetry, with every gain history invariant under it, "
              "gives them (`PNHalfSG.toG0`)"),
@@ -387,6 +405,9 @@ _BINDERS_MIX = """∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r 
 
 PRENORM_GAIN_MUON_TRAINED = Claim(
     name="prenorm_gain_muon_trained",
+    bounds=Bounds.UPPER,
+    conditional_on=(DRAW_INDEPENDENT_HISTORY,),
+    witness=History.DRAW_INDEPENDENT,
     used_by=("solve.evaluate on the pre-norm residual stack with learned RMS-norm gains when the matrices are trained by Muon "
              "and the gains by Adam (HyperP-style mixed optimizers: `Optimizer.structure_for`): alpha = 1 "
              "(`PreNorm.ops`) and alpha = 1/2 (`PreNorm.opsHalf`) under `assumptions.DEPTH_COHERENCE` (HDEPTH) and "
@@ -424,6 +445,8 @@ _UNION_W = """(∀ N : ℝ, volume (Rules.TrainedDeep.PNEvent {W}.Lb {W}.Ze {W}.
 
 PRENORM_GAIN_TRAINED_NONVACUOUS = Claim(
     name="prenorm_gain_trained_nonvacuous",
+    bounds=Bounds.UPPER,
+    witness=History.DRAW_INDEPENDENT,
     used_by=("the satisfiability of the hypotheses of `prenorm_gain_adam_trained_alpha_one`, `prenorm_gain_adam_trained_alpha_half_sym` "
              "and `prenorm_gain_muon_trained` on a growing width-and-depth ray, with NONZERO gain histories"),
     statement=("The witness network of `prenorm_trained_nonvacuous_history` / `_history_half` (widths and block count Theta(N), independent "
@@ -477,6 +500,8 @@ _GF = f"({_W}.gainHist b1 b2 ε t c 0)"
 
 PRENORM_HDEPTH_TRAINED_NONVACUOUS = Claim(
     name="prenorm_hdepth_trained_nonvacuous",
+    bounds=Bounds.UPPER,
+    witness=History.DRAW_INDEPENDENT,
     used_by=("the satisfiability of the hypotheses of `prenorm_muon_trained_alpha_half`, "
              "`prenorm_gain_adam_trained_alpha_half` and the HDEPTH statement of `prenorm_gain_muon_trained` on a "
              "growing width-and-depth ray, with NONZERO histories"),
@@ -918,6 +943,9 @@ _SP_CONCL = """
 
 PRENORM_STREAM_INIT_PART_ONE = Claim(
     name="prenorm_stream_init_part_one",
+    bounds=Bounds.UPPER,
+    conditional_on=(DRAW_INDEPENDENT_HISTORY,),
+    witness=History.DRAW_INDEPENDENT,
     used_by=("solve.evaluate on the derived pre-norm residual stack with Adam or Muon at alpha = 1 (`PreNorm.vals`): the "
              "prop exponent depth^-1/2 of the stream and of the norms reading it, the blocks' init-map changes summed "
              "independently over depth (`rules.depth_coherence`), which the trained theorems' decomposition leaves at "
