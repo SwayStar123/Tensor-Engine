@@ -377,9 +377,9 @@ ASSUMPTION_DISPOSITIONS = {
     "streams read at their start's change": (
         "conditional modelling assumption — the start's change overtakes the stream's init only above a crossover "
         "width set by the base lr; the zero-init writes' depth bound reads the larger"),
-    "init gradients relative to the declared P_eff": (
-        "conditional modelling assumption — init gradients omit the averaging over a growing declared P_eff: exact "
-        "for entries reading one position's terms, P_eff^1/2 high for entries averaging them"),
+    "init position-gradient noncancellation": (
+        "conditional modelling assumption — an init parameter-gradient mean over reached positions has no "
+        "cancellation beyond its primitive rule; P_eff does not determine entrywise gradient covariance"),
     "first-order change": "conditional modelling assumption — neglecting higher-order update products requires a small-step regime",
     "flat_gradient_spectrum": "conditional modelling assumption — gradient singular values depend on data and training state",
     "full_rank_gradient": "conditional modelling assumption — whether per-step batch x positions exceed the fans, and the inputs and backward signals span them, at the trained sizes is not fixed by the graph's use count",

@@ -338,13 +338,20 @@ class ConformanceCase:
     holds no torch objects), gated by `gate` at a stated finite-size ``allowance``, with the known deviations the
     derivation does not mark (``deviations``, each seen in some run: `stale`; built on use, as a derived offset needs a
     derivation, which `functools.cache` keeps). ``kwargs`` go to `conformance` (base sizes, ratios, batch, seq, seeds,
-    gradient_scale, ...)."""
+    gradient_scale, ...). ``certify`` refuses uncalibrated cases; ``measure`` still returns their diagnostics."""
     graph: object                                   # () -> Graph
     allowance: float
     axes: tuple[str, ...] = ("width",)
     optimizers: tuple[str, ...] = ("adam", "muon")
     kwargs: tuple = ()                              # ((key, value), ...) for `conformance`
     deviations: Callable[[], tuple[Deviation, ...]] = tuple     # built on use (no deviations: `tuple`)
+    calibration_refusal: str | None = None          # diagnostics may run; no conformance claim without calibration
+
+    def certify(self, checks: Sequence[Check]) -> tuple[list[str], list[str]]:
+        """Gate measured diagnostics, refusing a case whose operating-point error band is unestablished."""
+        if self.calibration_refusal is not None:
+            raise ValueError(self.calibration_refusal)
+        return gate(checks, self.allowance)
 
     def measure(self, axis: str, optimizer) -> list[Check]:
         """One run's checks, the deviations along ``axis`` attached."""

@@ -1410,21 +1410,70 @@ def test_a_depth_sum_upper_bound_fires_on_its_closed_side():
     assert fired and "(upper bound)" in fired[0], validate.fired(checks, DEPTH_SIZES)
 
 
-def test_the_pool_gradient_check_fires_on_a_mutated_values_multiplier():
-    """The pool case along compression with its values' multiplier r^+1 off: the logits' parameter gradient leaves
-    its derived exponent and its cap, which fails.
-
-    Calibration of the case's 0.25 allowance and 14 seeds (seed sets 0, 1000, ..., 4000; both axes, Adam and Muon: 20
-    runs): no check fails or is underpowered; each slope's spread over the sets (sd <= 0.038, median 0.008) matches its
-    per-run se, and every slope but W_z's along compression is within the allowance (largest 0.249). W_z sits at
-    +0.25 to +0.33, a deviation (`Pool.conformance_case`, cap 0.4). This mutant fires 13 checks on each of the five
-    sets, W_z at +1.37 to +1.42."""
+def test_the_pool_diagnostics_detect_a_mutated_values_multiplier():
+    """A values multiplier r^+1 off violates its forward reading; the coupled graph still refuses certification."""
     case = _cases()["pool"]
     checks = expect(conformance(case.graph(), ADAM, "compression", **dict(case.kwargs),
                                 edit_rules=_shifted({("W_v", "multiplier"): Fraction(1)}, "compression")),
                     case.deviations(), "compression")
-    assert _fired(checks, case.allowance, "param   W_z "), validate.fired(checks, case.allowance)
-    assert next(c for c in checks if (c.quantity, c.name) == ("param", "W_z")).error > 0     # larger values: upward
+    assert _fired(checks, case.allowance, "forward W_v "), validate.fired(checks, case.allowance)
+    with pytest.raises(ValueError, match="pool operating-point calibration not derived"):
+        case.certify(checks)
+
+
+def test_pool_coupled_maps_refuse_an_uncalibrated_conformance_claim():
+    case = _cases()["pool"]
+    assert all(d.cap is None and d.offset is None for d in case.deviations())
+    with pytest.raises(ValueError, match="pool operating-point calibration not derived"):
+        case.certify(())
+
+
+@pytest.mark.parametrize("axis", ["width", "compression"])
+def test_uniform_pool_logit_gradient_has_an_exact_operating_point_null_and_power(axis):
+    """At the case's B=8,T=32,D=32,r=2 base, uniform pooling with a unit cotangent gives dz=(v-mean(v))/r.
+    For iid N(0,1) values, r^2 ||dz||^2 is chi-square with B*(T/r)*D*(r-1) degrees of freedom. Its exact quantiles
+    need no slope allowance or fitted cap. Independent runs check null size and both r^+/-1/2 multiplier mutants.
+    This primitive operating point does not calibrate the coupled W_z graph, whose certification still refuses."""
+    from tensor_engine.primitives.pool import pool
+    from tensor_engine import rules
+
+    graph = Graph()
+    features = graph.dim("features")
+    block_dim = graph.dim("block", compression=1)
+    pooled = graph.pool(graph.input("values", features, encoding="dense"),
+                        graph.input("logits", features, encoding="dense"), block_dim, "pooled", bias=False)
+    predicted = rules.backward(pooled.producer, [ONE, ONE], ONE, None, ONE, Assumptions())[1]
+    assert predicted == -block_dim.size
+
+    draws, alpha = 128, 0.05
+    # Simultaneous binomial acceptance bands for 2 axes x 4 ratios x 3 readings; failure probability <= 0.001.
+    tail = 0.001 / (2 * 4 * 3 * 2)
+    generator = torch.Generator().manual_seed(18205 if axis == "width" else 18206)
+    for ratio in (1, 2, 4, 8):
+        batch, seq = 8, 32
+        width = 32 * ratio if axis == "width" else 32
+        block = 2 * ratio if axis == "compression" else 2
+        degrees = batch * (seq // block) * width * (block - 1)
+        low, high = stats.chi2.ppf([alpha / 2, 1 - alpha / 2], degrees)
+        readings = []
+        for _ in range(draws):
+            values = torch.randn(batch, seq, width, dtype=torch.float64, generator=generator)
+            row = []
+            for scale in (1.0, math.sqrt(block), 1.0 / math.sqrt(block)):
+                logits = torch.zeros_like(values, requires_grad=True)
+                gradient, = torch.autograd.grad(pool(values * scale, logits, block).sum(), logits)
+                row.append(block ** 2 * gradient.square().sum().item())
+            readings.append(row)
+        readings = np.asarray(readings)
+        for column, multiplier in enumerate((1.0, float(block), 1.0 / block)):
+            # Scaling the values by r^+/-1/2 scales the squared gradient statistic by r^+/-1.
+            probability = stats.chi2.cdf(low / multiplier, degrees) + stats.chi2.sf(high / multiplier, degrees)
+            if multiplier == 1:
+                assert probability == pytest.approx(alpha)
+            else:
+                assert probability >= POWER
+            fired = np.count_nonzero((readings[:, column] < low) | (readings[:, column] > high))
+            assert stats.binom.ppf(tail, draws, probability) <= fired <= stats.binom.ppf(1 - tail, draws, probability)
 
 
 def test_a_multi_stream_mixing_s_own_gradient_over_copies_is_an_upper_bound():
@@ -1595,8 +1644,14 @@ def _case_checks(kind, axis, opt):
 
 @pytest.mark.parametrize("kind,axis,opt", _case_ids(), ids=lambda v: str(v))
 def test_primitive_case(kind, axis, opt):
-    """The run conforms: no check fails or is underpowered."""
-    assert gate(_case_checks(kind, axis, opt), _cases()[kind].allowance) == ([], [])
+    """A calibrated case conforms; an uncalibrated case explicitly refuses certification."""
+    case = _cases()[kind]
+    checks = _case_checks(kind, axis, opt)
+    if case.calibration_refusal is not None:
+        with pytest.raises(ValueError, match=re.escape(case.calibration_refusal)):
+            case.certify(checks)
+    else:
+        assert case.certify(checks) == ([], [])
 
 
 @pytest.mark.parametrize("kind", sorted(kind for kind, case in _cases().items() if case.deviations is not tuple))

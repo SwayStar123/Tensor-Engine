@@ -244,7 +244,7 @@ def logit_support(op, count: Mono) -> Reach:
     x = op.inputs[0]
     if not plain_rows(x):
         return masked_support(x, count)
-    if _mask(op) == "none" or count == ONE:
+    if _mask(op) == "none":
         return FULL
     pairs = contracted_pairs(x)
     if pairs is None:

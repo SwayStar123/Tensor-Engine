@@ -25,8 +25,8 @@ in `tests/test_generality_audit_<area>.py`.
   frontend refuses features merged into positions). A fixed declaration needs no anchor; a growing one is stated at the
   use's own upstream input count, of several the one that can hold it (P_eff <= count, so P_eff(use) <= P_use), else
   refused; inputs the use does not read never enter. Hard uses move
-  uncapped (`positions.hard_uses`). Pool's conformance case passes with no offsets at the init gradient scale it
-  measures; uniform counts derive as before.
+  uncapped (`positions.hard_uses`). Pool's case measures init gradients without offsets; certification now refuses
+  its uncalibrated full-graph allowance (r5).
 - **fixed (r4)**: a loss's P_loss is the count its executed mean divides by (`positions.loss_count`, read by
   `validate._loss_positions` through one `query_rows`): a pairwise objective is a cross-entropy over each query's keys,
   so T_q, not its T_q T_k pairs. A linear's broadcast feature coordinates (``broadcast_positions``, e.g. H heads) are
@@ -35,13 +35,14 @@ in `tests/test_generality_audit_<area>.py`.
   T_k keys, the first min(T_q, T_k) keys reached, so a temperature reads T^2 / 2 of T^3 pairs over T^2 keys (the T-key
   control). The rank reading counts only the reached outer products (uses x reached share, `param_geometry`); their
   base count is unrecorded, so rank "auto" refuses there.
-- **r5**: the init gradient omits the averaging over the declared P_eff for every use alike (a use's transported
-  ratio carried): a mean's readout reads T^0 where (p - y) mean(x) executes T^-1/2, as does a dense map before the
-  mean (both measured at slope -0.50, so the relative reading is consistent); a lookup row reads one position's terms
-  (conformance: exactly -1), so the absolute averaging needs each gradient entry's share of the terms, which no rule
-  records: stated (`init gradients relative to the declared P_eff`). Pairwise losses are declared
+- **r5**: P_eff transport no longer normalizes init gradients: a mean's readout keeps T^-1/2, matching a scaled
+  one-position Gaussian. An init use averaging over reached positions assumes entrywise noncancellation beyond its
+  primitive rule (`init position-gradient noncancellation`); P_eff alone proves no entrywise covariance law.
+  Pairwise losses are declared
   (`Graph.loss(pairwise=)`), not inferred from a contraction upstream; uncontracted causal logits read their layout's
   query axis (`softmax.layout_pairs`; key masks and pair-valued mixes record theirs), not count equality.
+  A feature loss over masked pairs refuses. Pool's coupled-map conformance certification refuses its uncalibrated
+  allowance; uniform Gaussian pooling has an exact chi-square gradient null and two-sided multiplier controls.
 - **open**: a position-broadcast elementwise operand (`x(B,T,F) + c(B,F)[:, None]`: adaLN, FiLM, time conditioning)
   refuses: its backward sums g over the T broadcast positions, which elementwise rules do not carry, so a parameter
   feeding c would read 1 / T too small (`test_a_position_broadcast_operand_derives_like_a_fixed_length_control`).

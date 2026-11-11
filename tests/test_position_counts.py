@@ -5,6 +5,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import ADAM, Assumptions, Graph, Mono, derive_for, parameterize
+from tensor_engine.calculus import SGD
 from tensor_engine.exponents import ONE
 from tensor_engine.positions import bind
 
@@ -201,7 +202,9 @@ def test_uniform_position_counts_preserve_the_declared_independence(optimizer, g
         control_result = expected.params[name]
         for field in ("sigma", "mu", "grad", "grad_init", "grad_out", "activation", "structure"):
             assert getattr(result, field) == getattr(control_result, field)
-    assert actual.stated == expected.stated
+    name = "init position-gradient noncancellation"
+    assert tuple(s for s in actual.stated if s.name != name) == expected.stated
+    assert any(s.name == name for s in actual.stated) == (gradient_scale == "init" or optimizer == "sgd")
     assert actual.issues == expected.issues
     assert parameterize(actual, opt) == parameterize(expected, opt)
 
@@ -351,26 +354,27 @@ def test_uniform_declared_noise_preserves_the_existing_per_use_gradient_baseline
     assert parameterize(actual, ADAM) == parameterize(expected, ADAM)
 
 
-def _averaged(length: Mono, positions: Mono) -> Graph:
-    """W reading the mean of iid x over T positions, P_eff ``positions`` declared."""
-    graph = Graph(seq=length, positions=positions)
-    x = graph.input("x", graph.dim("features", width=1), encoding="dense")
-    graph.loss(graph.linear(graph.position_reduce(x, "mean", keepdim=False), graph.dim("classes"), "W"))
-    return graph
-
-
-@pytest.mark.parametrize("gradient_scale", ["training", "init"])
-def test_a_growing_declaration_states_the_init_gradient_baseline(gradient_scale):
-    """At init each use's gradient is read relative to the averaging over its declared P_eff: the mean's readout W reads
-    T^0 where (p - y) mean(x) executes T^-1/2, as a dense map before the mean does (both measured at slope -0.50). The
-    absolute reading needs each entry's share of the terms (a lookup row reads one position's), so it is stated."""
+@pytest.mark.parametrize("optimizer", [ADAM, SGD])
+def test_an_init_mean_readout_matches_its_distributionally_equivalent_scaled_gaussian(optimizer):
+    """mean_T of iid Gaussian x equals one Gaussian scaled by T^-1/2 in law; dW = (p-y) mean(x)^T keeps that factor."""
     length = Mono.of(length=1)
-    assumptions = Assumptions(gradient_scale=gradient_scale)
-    growing, default = ({s.name for s in derive_for(_averaged(length, positions), ADAM, assumptions).stated}
-                        for positions in (length, Mono()))
-    stated = "init gradients relative to the declared P_eff"
-    assert (stated in growing) == (gradient_scale == "init")
-    assert stated not in default
+    assumptions = Assumptions(gradient_scale="init")
+    actual, expected = (derive_for(_averaged(length, mean), optimizer, assumptions) for mean in (True, False))
+    assert actual.params["W"].grad == expected.params["W"].grad == length * Fraction(-1, 2)
+    assert actual.params["W"].mu == expected.params["W"].mu
+    assert parameterize(actual, optimizer) == parameterize(expected, optimizer)
+    assert "init position-gradient noncancellation" not in {s.name for s in actual.stated}
+
+
+def test_init_position_means_state_the_unproved_entrywise_noncancellation():
+    length = Mono.of(length=1)
+    graph = Graph(seq=length, positions=length)
+    x = graph.input("x", graph.dim("features"), encoding="dense")
+    graph.loss(graph.linear(x, graph.dim("classes"), "W"))
+    actual = derive_for(graph, ADAM, Assumptions(gradient_scale="init"))
+    statement = next(s for s in actual.stated if s.name == "init position-gradient noncancellation")
+    assert "W:" in statement.statement
+    assert "Independent zero-mean terms violate this assumption" in statement.statement
 
 
 def _mean_pooled(seq: Mono) -> Graph:
@@ -758,15 +762,16 @@ def test_the_rank_reading_counts_only_the_terms_a_loss_gradient_reaches():
     derive_for(_ranked(Mono.of(length=1), False), optimizer)
 
 
-def _uncontracted_causal(positions: tuple, mask: str) -> Graph:
+def _uncontracted_causal(positions: tuple, mask: str, sink: bool = False, queries: Mono | None = None) -> Graph:
     """A temperature on logits no contraction forms, laid out (batch, *positions, head), under ``mask``."""
-    graph = Graph(seq=Mono.of(length=1))
-    head = graph.dim("head", width=1)
+    graph = Graph(seq=Mono.of(length=1), uses=Mono.of(length=1))
+    head = graph.dim("head", width=1, base_size=8)
     scores = graph.input("scores", head, encoding="dense")
     scores.layout = ("batch", *positions, head)
-    values = graph.input("values", head, encoding="dense")
-    probs = graph.softmax(graph.gain(scores, "temperature", ()), "probs", mask=mask)
-    graph.loss(graph.linear(graph.attend(probs, values, "attended"), graph.dim("out"), "W_o"))
+    values = graph.linear(graph.input("values", head, encoding="dense"), head, "W_v", base_uses=16)
+    weigh = graph.sink_softmax if sink else graph.softmax
+    probs = weigh(graph.gain(scores, "temperature", ()), "probs", mask=mask, queries=queries)
+    graph.loss(graph.linear(graph.attend(probs, values, "attended"), graph.dim("out", base_size=8), "W_o", base_uses=2))
     return graph
 
 
@@ -783,12 +788,29 @@ def test_causal_rows_over_logits_no_contraction_forms_reach_them_all(pairwise):
     assert ratios[0] == ratios[1]
 
 
-def test_a_causal_softmax_over_logits_with_a_fixed_query_axis_refuses():
+@pytest.mark.parametrize("sink", [False, True])
+@pytest.mark.parametrize("queries", [None, ONE])
+def test_a_causal_softmax_over_logits_with_a_fixed_query_axis_refuses(sink, queries):
     """Raw scores (B, 2, T, H): the executed causal rows (dims 1, 2) reach three pairs and the first two keys, not every
     key. Their T positions equal the softmax's T keys, as one-per-key logits' do, so only the layout's query axis tells
     them apart."""
-    with pytest.raises(ValueError, match="query axis"):
-        bind(_uncontracted_causal((2, Mono.of(length=1)), "causal"))
+    reason = "query axis" if queries is None else "with no contraction, which keys its readers reach is not derived"
+    with pytest.raises(ValueError, match=reason):
+        bind(_uncontracted_causal((2, Mono.of(length=1)), "causal", sink, queries))
+    from tensor_engine.calculus import Chain, Orthogonal
+    with pytest.raises(ValueError, match=reason):
+        derive_for(_uncontracted_causal((2, Mono.of(length=1)), "causal", sink, queries), Chain(Orthogonal(rank="auto")))
+
+
+def test_causal_support_requires_query_axes_even_when_the_total_count_is_fixed():
+    """Equal total powers, including zero, cannot recover missing physical axes."""
+    from tensor_engine.primitives.softmax import logit_support
+
+    graph = _uncontracted_causal((ONE, ONE), "causal")
+    graph.tensors["scores"].layout = None
+    graph.tensors["temperature"].layout = None
+    with pytest.raises(ValueError, match="establishes no query axis"):
+        logit_support(graph.tensors["probs"].producer, ONE)
 
 
 def _masked_scores(pairwise: bool | None) -> Graph:
@@ -824,3 +846,27 @@ def test_a_loss_over_pair_scores_no_contraction_forms_declares_its_objective():
     (logits,), loss = executed(graph, None)
     assert torch.isfinite(loss)
     assert (_loss_positions(graph, graph.loss_inputs[0], logits, 2), loss_count(graph, graph.loss_inputs[0])) == (5, ONE)
+
+
+def test_a_feature_objective_over_masked_raw_pairs_refuses_before_execution():
+    """A matching (B,Q,K) target would otherwise silently turn a key objective into CE over masked heads."""
+    with pytest.raises(ValueError, match="feature objective over masked key pairs"):
+        _masked_scores(False)
+
+
+def test_a_declared_raw_pairwise_loss_uses_visible_keys_and_averages_its_queries():
+    """Two equally weighted visible keys give log(2) per head, regardless of head offsets or the number of queries."""
+    import math
+    import torch
+    from tensor_engine.validate import _mean_loss
+
+    graph = _masked_scores(True)
+    for queries in (3, 7):
+        logits = torch.tensor([-100.0, 100.0]).expand(2, queries, 5, 2).clone()
+        logits[:, :, 2:] = -torch.inf
+        logits.requires_grad_()
+        loss = _mean_loss(graph, [logits], None, 2)
+        torch.testing.assert_close(loss, torch.tensor(2 * math.log(2)))
+        loss.backward()
+        assert torch.isfinite(logits.grad).all()
+        assert torch.equal(logits.grad[:, :, 2:], torch.zeros_like(logits.grad[:, :, 2:]))

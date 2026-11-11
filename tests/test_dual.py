@@ -299,6 +299,10 @@ def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind):
     deviations, open on their side) and DUAL's own deviations (`DUAL_DEVIATIONS`, within their caps), which must be
     seen in its runs."""
     case = conformance_cases()[kind]
+    if case.calibration_refusal is not None:
+        with pytest.raises(ValueError, match="operating-point calibration not derived"):
+            case.certify(())
+        return
     own, runs = DUAL_DEVIATIONS.get(kind, ()), []
     for axis in case.axes:
         runs.append(expect(conformance(case.graph(), DUAL, axis, **dict(case.kwargs)), case.deviations() + own, axis))

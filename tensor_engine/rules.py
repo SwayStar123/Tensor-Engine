@@ -568,8 +568,8 @@ def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE)
     (`solve._param_uses`, `positions.bind`): the executed loss is the mean over its P_loss positions
     (`torch_model.loss_fn`, `validate`, `step_constants`) and tensor gradients are the position-summed loss's (O(1) per
     output entry). The mean's coherent part is one use's (the aligned reading), its noise one use's / sqrt(P_noise), which
-    `sde` reads as B^-1/2. The declared P_eff moves with a use's positions (`positions.transported`); `_param_uses`
-    adds that move's init noise, relative to the declared P_eff's.
+    `sde` reads as B^-1/2. P_eff transport describes update action, not an entrywise gradient covariance law;
+    the init parameter mean's unproved noncancellation is stated by `solve._position_gradient_stated`.
     """
     return primitives.of(op).param_activation(op, xs, a, factor)
 

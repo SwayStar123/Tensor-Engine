@@ -467,12 +467,16 @@ class Graph:
         positions (``pairwise`` False), or over each query's keys of (batch, queries, keys, *dims) logits averaged over
         the queries (True). Undeclared (None) only for logits with at most one position axis: (query, key) pairs (a
         contraction's or a key mask's) or several laid-out position axes of other than one entry refuse."""
-        from .primitives.base import pairwise_contractions, read_pairs, visible_keys
+        from .primitives.base import MASKED, pairwise_contractions, read_pairs, visible_keys
         layout = logits.physical_layout or ()
         axes = [e for e in layout[1:len(layout) - len(logits.dims)] if not (isinstance(e, int) and e == 1)]
         if pairwise is None and (pairwise_contractions(logits) or visible_keys(logits) is not None or len(axes) > 1):
             raise ValueError(f"loss over {logits.name}: its logits hold several position axes; declare whether the "
                              "loss is pairwise (over each query's keys) or over its features at each position")
+        restriction = visible_keys(logits)
+        if pairwise is False and restriction is not None and restriction.hidden == MASKED:
+            raise ValueError(f"loss over {logits.name}: a feature objective over masked key pairs includes -inf "
+                             "feature rows; declare a pairwise objective over visible keys")
         self.loss_inputs.append(logits)
         if pairwise is not None:
             self.pairwise[logits.name] = pairwise

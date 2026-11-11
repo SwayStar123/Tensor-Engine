@@ -95,7 +95,7 @@ from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .overdrive import overdrive_issues
 from .param_geometry import ParamGeometry, param_geometry, use_norm
-from .positions import bind as bind_positions, declared_positions, effective_positions
+from .positions import bind as bind_positions, effective_positions
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
@@ -2654,6 +2654,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
         # gradient of the same parameterization, where a normaliser divides by an activation that has not grown yet
         init_scale = replace(d.assumptions, gradient_scale=GradientScale.INIT)
         at_init = evaluate_resolved(graph, d.scales, init_scale, d.evaluated_factors, unsettled=True)
+        d.stated = tuple(dict.fromkeys(d.stated + _position_gradient_stated(graph, init_scale)))
         if not at_init.settled:     # its gradients size the steps: the rules rest on no fixed point
             why = "the init-scale evaluation the steps are sized by did not settle: " + "; ".join(at_init.unsettled)
             d.unsettled += (why,)
@@ -5200,7 +5201,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
                    numeric_scales=ctx.numeric_records,
                    stated=_stated(graph, assumptions, change) + ctx.regimes + _tied_stated(graph, assumptions)
                    + _copies_stated(assumptions) + _grown_starts_stated(assumptions)
-                   + _declared_baseline_stated(graph, assumptions)
+                   + _position_gradient_stated(graph, assumptions)
                    + crossover.stated(c for cs in crossovers.values() for c in cs),
                    noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                           for t in graph.tensors.values()} if noise else {},
@@ -5248,12 +5249,8 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: 
         if g is not None:
             activation = rules.param_activation(op, [acts[t] for t in op.inputs], ctx.assumptions,
                                                 ctx.factor(op) if op.has_factor else ONE)
-            # the executed mean loss is P_use / P_loss times the use mean; at init a use at a transported P_eff
-            # averages its independent terms over that many positions, relative to the declared one's
-            # (`_declared_baseline_stated`)
-            moved = (rules.gradient_common(effective_positions(op, graph.positions), ctx.assumptions)
-                     - rules.gradient_common(declared_positions(op, graph.positions), ctx.assumptions))
-            uses.setdefault(op.param.name, []).append(g + activation + op.attrs["loss_ratio"] + moved
+            # P_eff describes update action, not an entry's gradient terms: no noise correction follows from it.
+            uses.setdefault(op.param.name, []).append(g + activation + op.attrs["loss_ratio"]
                                                      + tied.get(op.param.name, ONE))
     return uses
 
@@ -5434,19 +5431,23 @@ def _grown_starts_stated(a: Assumptions) -> tuple:
                    "change); the change overtakes the init only above a crossover width set by the base lr"),)
 
 
-def _declared_baseline_stated(graph: Graph, a: Assumptions) -> tuple:
-    """At the init gradient scale, the uses whose declared P_eff grows read their gradient relative to its averaging
-    (`_param_uses`), stated."""
-    growing = sorted({op.param.name for op in graph.ops if op.param is not None
-                      and declared_positions(op, graph.positions) != ONE})
-    if a.gradient_scale != GradientScale.INIT or not growing:
+def _position_gradient_stated(graph: Graph, a: Assumptions) -> tuple:
+    """The unproved cancellation in an init parameter gradient's mean over positions, stated per use."""
+    from .positions import parameter_count
+    if a.gradient_scale != GradientScale.INIT:
         return ()
-    return (Stated("init gradients relative to the declared P_eff",
-                   f"{', '.join(growing)}: each use's init gradient omits the P_eff^-1/2 of averaging its terms over "
-                   "its declared P_eff (a use whose transported P_eff differs carries the ratio): exact where a "
-                   "gradient entry reads one position's terms (a lookup row), P_eff^1/2 above the executed gradient, "
-                   "and Adam's eps and SGD's lr read from it, where an entry averages them (a dense map, a mean's "
-                   "readout). The absolute averaging needs each entry's share of the terms, which no rule records."),)
+    known = {}
+    growing = sorted({op.output.name for op in graph.ops if op.param is not None
+                      and "loss_ratio" in op.attrs and parameter_count(graph, op, known) + op.attrs["reached"] != ONE})
+    if not growing:
+        return ()
+    return (Stated("init position-gradient noncancellation",
+                   f"{', '.join(growing)}: the per-entry parameter-gradient mean over reached positions is assumed "
+                   "to have no cancellation beyond the primitive's parameter-activation rule. P_eff describes "
+                   "update action and does not establish the number or covariance of one gradient entry's terms. "
+                   "Independent zero-mean terms violate this assumption: their extra averaging shrinkage, and thus "
+                   "Adam's epsilon and SGD's learning rate, require an entrywise gradient law not yet recorded. "
+                   "A use at one reached position needs no such assumption."),)
 
 
 def _grown_starts_off(streams: tuple[str, ...]) -> Stated:
