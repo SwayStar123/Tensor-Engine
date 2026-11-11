@@ -415,3 +415,20 @@ def test_a_decided_concat_is_counted_derived_and_its_gap_bounded():
     assert {(o["name"], o["outcome"]) for o in data["decided"]} >= {
         ("input-proportional consumer update", "derived"), ("input-proportional consumer update", "bounded")}
     assert [i.params for i in d.issues if isinstance(i, NotMaximal) and "feature concat" in i] == [("W_c",)]
+
+
+def test_decided_only_families_are_not_assumptions_in_the_family_table():
+    from tools.formalization_map import decided_only
+    names = {"gradient-linear lr at the training gradient", "route crossing", "expert contrast",
+             "crossed-fan inits held"}
+    assert names <= decided_only()
+    assert not names & set(reach.inventory())
+    dump = {"m": {"stated": {}, "decided": [{"name": n, "outcome": "derived", "reason": "r"} for n in sorted(names)]}}
+    assert not names & reach.family_reach(dump).keys()
+    text = reach.report(dump, True)
+    families, decided = text.split("## Decided obligations")
+    for n in names:
+        assert f"| {n} |" not in families
+        assert f"| {n} | derived |" in decided
+    assert "unexercised" not in "".join(l for l in families.splitlines() if any(n in l for n in names))
+

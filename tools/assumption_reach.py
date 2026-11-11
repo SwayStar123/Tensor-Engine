@@ -25,7 +25,7 @@ sys.path.insert(0, str(REPO))  # this checkout, not the editable install
 from tensor_engine import ADAM, MultiplierFree, derive_for, parameterize, validate  # noqa: E402
 from tensor_engine.assumptions import Decision, Rung, Stated  # noqa: E402
 from tests.derivation_grid import RULE_SETTINGS, derivation_cases, rank_cases  # noqa: E402
-from tools.formalization_map import PREFIX_MARK, stated_sites  # noqa: E402
+from tools.formalization_map import PREFIX_MARK, decided_only, stated_sites  # noqa: E402
 
 RUNGS = tuple(Rung)
 STATUSES = ("stated", "referenced", "unmeasured", "refuted", "checked", "irreducible")     # `describe`
@@ -45,7 +45,8 @@ def _rank_cases() -> dict:
 
 @cache
 def inventory() -> tuple[str, ...]:
-    return tuple(stated_sites()[0])
+    """The stated families: every stated name but the decided-only ones, which only `Decided` records name."""
+    return tuple(n for n in stated_sites()[0] if n not in decided_only())
 
 
 def family(name: str) -> str:
@@ -131,9 +132,9 @@ def describe(found: dict[str, tuple[Stated, list[str]]], model: str, runs: dict[
 
 def assess(derivation, rules_list, model: str, runs: dict[str, CheckRun]) -> dict:
     """What ``derivation`` and its rules rest on (`describe`), and the obligations it decided: a derived or bounded
-    one replaces an inventory assumption (`family` raises otherwise)."""
+    one replaces an inventory assumption (`family` raises otherwise), a decided-only one none."""
     for o in derivation.decided:
-        if o.outcome is not Decision.FAILED:
+        if o.outcome is not Decision.FAILED and o.name not in decided_only():
             family(o.name)
     return {"stated": describe(rests_on(derivation, rules_list), model, runs),
             "decided": [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason} for o in derivation.decided]}

@@ -57,6 +57,7 @@ import subprocess
 import sys
 import tempfile
 from collections import defaultdict
+from functools import cache
 from pathlib import Path
 from typing import NamedTuple
 
@@ -1278,6 +1279,75 @@ def stated_sites() -> tuple[dict[str, dict], list[str]]:
     return dict(sites), computed
 
 
+DECIDERS = ("Decided", "_decide")     # the calls that record a decided obligation
+
+
+def _calls_decider(node) -> bool:
+    return any(isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", None)) in DECIDERS
+               for n in ast.walk(node))
+
+
+def _references(tree, idents: set[str]) -> tuple[set[str], set[str]]:
+    """The identifiers of ``idents`` this module (stated, decided): uses inside a `Decided` / `_decide` call (or a
+    comprehension building them from it) name a decided obligation; any other use, such as placing one in a stated
+    list, states it."""
+    stated: set[str] = set()
+    decided: set[str] = set()
+
+    def names_decision(node, ancestors) -> bool:
+        for a in ancestors:
+            if isinstance(a, ast.Call) and _calls_decider(a) and any(node in ast.walk(x) for x in
+                                                                     (*a.args, *(k.value for k in a.keywords))):
+                return True
+            if isinstance(a, (ast.ListComp, ast.SetComp, ast.GeneratorExp)) and _calls_decider(a.elt) \
+                    and any(node in ast.walk(g.iter) for g in a.generators):
+                return True
+        return False
+
+    def visit(node, ancestors):
+        ident = node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else None
+        if ident in idents and not isinstance(getattr(node, "ctx", None), ast.Store):
+            (decided if names_decision(node, ancestors) else stated).add(ident)
+        for child in ast.iter_child_nodes(node):
+            visit(child, (*ancestors, node))
+    visit(tree, ())
+    return stated, decided
+
+
+def decided_only_in(trees: list, sites: dict[str, dict]) -> frozenset[str]:
+    """The stated names of ``sites`` that nothing in ``trees`` states: each is held by module constants only, and
+    every use of those constants names a decided obligation (`_references`), at least one. They are `Decided`
+    records, not assumptions."""
+    held: dict[str, list[str]] = {}
+    for tree in trees:
+        constants = {t.id: node.value.value for node in tree.body if isinstance(node, ast.Assign)
+                     and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+                     for t in node.targets if isinstance(t, ast.Name)}
+        for node in tree.body:
+            value = node.value if isinstance(node, (ast.Assign, ast.AnnAssign)) else None
+            if isinstance(value, ast.Call) and getattr(value.func, "id", getattr(value.func, "attr", None)) == "Stated":
+                target = node.target if isinstance(node, ast.AnnAssign) else node.targets[0]
+                keywords = {k.arg: k.value for k in value.keywords}
+                held[target.id] = _literal_names(value.args[0] if value.args else keywords["name"], constants)
+    found = [_references(tree, set(held)) for tree in trees]
+    stated = set().union(*(f[0] for f in found))
+    decided = set().union(*(f[1] for f in found)) - stated
+    out = set()
+    for name, info in sites.items():
+        owners = [ident for ident, names in held.items() if name in names]
+        if owners and {x.rpartition(".")[2] for x in info["sites"]} == set(owners) and set(owners) <= decided:
+            out.add(name)
+    return frozenset(out)
+
+
+@cache
+def decided_only() -> frozenset[str]:
+    """`decided_only_in` over the engine's package."""
+    package = ROOT / "tensor_engine"
+    return decided_only_in([ast.parse(path.read_text(encoding="utf-8")) for path in sorted(package.rglob("*.py"))],
+                           stated_sites()[0])
+
+
 def rule_gaps() -> dict[str, str]:
     """Primitive kind or transform name -> its label, for every primitive / transform whose rule code reads no
     claim."""
@@ -1315,6 +1385,7 @@ def flags(bridge) -> list[str]:
         return ", ".join(f"`{area_of[n][0]}.{n}` ({bridge(*area_of[n])})" for n in names)
 
     sites, computed = stated_sites()
+    only_decided = decided_only()
     groups: dict[str, list[str]] = defaultdict(list)
     for name in sorted(sites):
         info = sites[name]
@@ -1323,7 +1394,7 @@ def flags(bridge) -> list[str]:
                         if info[key])
         line = (f"- {name} — {ASSUMPTION_DISPOSITIONS[name]}{links}. At "
                 + ", ".join(f"`{s}`" for s in info["sites"]))
-        group = ("d" if name in OUTSIDE_THE_DERIVATION else "a" if info["consequence"] else
+        group = ("e" if name in only_decided else "d" if name in OUTSIDE_THE_DERIVATION else "a" if info["consequence"] else
                  "b" if info["special_cases"] else "c")
         groups[group].append(line)
     out += ["**Stated assumptions** (`assumptions.Stated`: every `Stated(...)` built with a literal name in "
@@ -1335,7 +1406,9 @@ def flags(bridge) -> list[str]:
                        ("b", "Explicit assumption, only a special case proved"),
                        ("c", "Explicit assumption, nothing proved"),
                        ("d", "Not a derivation rule's assumption: diagnostic, executor or validation statements and "
-                             "solver obligations checked on the derived point")):
+                             "solver obligations checked on the derived point"),
+                       ("e", "Not an assumption: only a decided obligation (`Derivation.decided`) names it, nothing "
+                             "states it")):
         out += [f"*({key}) {title}* ({len(groups[key])}):", "", *groups[key], ""]
     out += ["`Stated(...)` calls whose name is computed (they rebuild serialised assumptions): "
             + ", ".join(f"`{s}`" for s in dict.fromkeys(computed)), ""]
