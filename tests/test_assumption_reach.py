@@ -216,14 +216,14 @@ def test_a_check_run_is_built_only_by_running_the_check(monkeypatch):
 def test_a_check_run_subclass_carrying_the_token_is_refused(monkeypatch):
     d, rules_list = derived("attn_plain", "adam")
     target = _first_stated(d)
-    _stub_check(monkeypatch, target, (3, True))
+    _stub_check(monkeypatch, target, CONFIRMED)
     moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check="stub_check"))
 
     class Sub(reach.CheckRun):
         token = reach._RAN
 
     with pytest.raises(ValueError, match="not built by"):
-        reach.assess(moved, moved_rules, MODEL, {target.name: Sub("stub_check", MODEL, 3, True)})
+        reach.assess(moved, moved_rules, MODEL, {target.name: Sub("stub_check", MODEL, CONFIRMED)})
 
 
 def test_one_evidence_kind_per_assumption():
