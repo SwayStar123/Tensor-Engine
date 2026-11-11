@@ -25,13 +25,10 @@ Nothing here feeds a derivation: positivity-table classification shared with the
 from __future__ import annotations
 
 import dataclasses
-import re
 from collections import Counter
-from contextlib import ExitStack
 from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import NamedTuple
-from unittest import mock
 
 from . import primitives, rules, solve
 from .assumptions import GROWN_MAP_ATTAINMENT, Assumptions
@@ -53,11 +50,9 @@ PENALTY = {"stability": 1, "init": 1, "update": 2, "requirement": 3, "local": 10
            "definition": 10, "grown": 20, "stream": 50, "desideratum": 100}
 
 _CHANGE_KINDS = frozenset({"S", *(k + channel for k in "DA" for channel in rules.CHANGE_CHANNELS)})
-_TERM = re.compile(r"^term of (\w+)\[(.*)\]$")
-_STREAM = re.compile(r"^(init-map|grown-map) change of stream (.*)$")
-_STABLE = re.compile(r"^(?:stream (.+?)(?:'s (?:init-map|grown-map) change)? is O\(1\) per step"
-                     r"|(.+?)(?: is O\(1\) at init| changes by O\(1\) per step"
-                     r"|'s attained change is O\(1\) per step))$")
+# the variables whose "<= 1" row is a stability row: init scales and changes (a trained scale's or a noise's is the
+# rule's own requirement)
+_STABLE_KINDS = _CHANGE_KINDS | {"F", "Sprop"}
 
 
 @dataclass
@@ -150,88 +145,22 @@ def _call(op: Op, direction: str, xs: list, dxs: list | None, p, ctx) -> _Call:
     return _Call(config, values, ctx)
 
 
-class _Recorder:
-    def __init__(self):
-        self.building = False
-        self.builds: dict[int, tuple] = {}
-        self.reset()
-
-    def reset(self):
-        self.op: Op | None = None
-        self.phase = ""
-        self.nested = False         # inside a recorded rule call
-        self.calls: dict[tuple[int, str], list[_Call]] = {}   # (id(op), phase) -> its rule's calls
-        self.row_ops: list[tuple[Op | None, str, object]] = []     # (op, phase, the context the row went to)
-
-
 def _capture(run) -> tuple[list[sc.LexSolve], dict[int, tuple]]:
-    """`solver_certificates.capture`, also recording for every LP row which op emitted it and, by phase ("forward" or
-    a change / noise channel), the calls of the op's rule."""
-    rec = _Recorder()
-    forward, delta, build, le = rules.forward, rules.delta, solve._build, solve._LPContext.le
-
-    def phase(op, name, ctx, call, record):
-        # an LP context's calls only (`attainment.Symbolic`'s own re-runs, `solve._symbolic_forward`, are not)
-        if not rec.building or not isinstance(ctx, solve._LPContext):
-            return call()
-        if not ctx.requirements_only:
-            calls = rec.calls.setdefault((id(op), name), [])
-            if (made := record()) not in calls:
-                calls.append(made)
-        outer = rec.op, rec.phase, rec.nested
-        rec.op, rec.phase, rec.nested = op, name, True
-        try:
-            return call()
-        finally:
-            rec.nested = outer[2]
-            if outer[2]:                   # a nested call; a top-level one stays: the rows of its terms come after it
-                rec.op, rec.phase = outer[:2]
-
-    def rec_forward(op, xs, p, ctx):
-        return phase(op, "forward", ctx, lambda: forward(op, xs, p, ctx),
-                     lambda: _call(op, "forward", xs, None, p, ctx))
-
-    def rec_delta(op, xs, dxs, p, ctx):
-        return phase(op, str(ctx.channel), ctx, lambda: delta(op, xs, dxs, p, ctx),
-                     lambda: _call(op, "delta", xs, dxs, p, ctx))
-
-    def rec_le(self, expr, bound, why):
-        if rec.building:
-            rec.row_ops.append((rec.op, rec.phase, self))
-        return le(self, expr, bound, why)
-
-    def rec_build(*args, **kwargs):
-        rec.reset()
-        rec.building = True
-        try:
-            built = build(*args, **kwargs)
-        finally:
-            rec.building = False
-        rows = built.rows       # the main context's: a scratch context's rows and rule calls are no LP rows' source
-        row_ops = [(op, name) for op, name, ctx in rec.row_ops if ctx.rows is rows]
-        calls = {key: kept for key, records in rec.calls.items()
-                 if (kept := [record for record in records if record.ctx.rows is rows])}
-        rec.builds[id(rows)] = (rows, row_ops, calls, dict(built.pieces))
-        return built
-
-    patches = [(rules, "forward", rec_forward), (rules, "delta", rec_delta), (solve, "_build", rec_build),
-               (solve._LPContext, "le", rec_le)]
-    with ExitStack() as stack:
-        for owner, attr, replacement in patches:
-            stack.enter_context(mock.patch.object(owner, attr, replacement))
+    """`solver_certificates.capture`, with every LP row's provenance as the engine logs it (`solve.row_log`)."""
+    with solve.row_log(_call) as log:
         calls = sc.capture(run)
-    return calls, rec.builds
+    return calls, log.builds
 
 
 def _vars(term: Affine) -> list[Var]:
     return [v for v, _ in term.coeffs]
 
 
-def _classify(why: str, term: Affine | None, op: Op | None) -> tuple[str, str | None, str | None, str | None]:
-    """(class, channel, owner, structural assumption) of a row, from its channel and its term's variables."""
-    m = _TERM.match(why)
-    if m:
-        channel, owner = m.groups()
+def _classify(source: solve.RowSource | None, term: Affine | None,
+              op: Op | None) -> tuple[str, str | None, str | None, str | None]:
+    """(class, channel, owner, structural assumption) of a row, from what it bounds and its term's variables."""
+    if source is not None and source.kind == "term":
+        channel, owner = source.var.kind, source.var.owner
         if channel.startswith("A"):                  # an attained change (`solve._attained_change`): as its change's
             channel = "D" + channel[1:]
         kinds = {v.kind for v in _vars(term)}
@@ -245,15 +174,12 @@ def _classify(why: str, term: Affine | None, op: Op | None) -> tuple[str, str | 
         if channel.startswith("N"):                  # a fresh-per-step noise channel (`rules.NOISE_CHANNELS`)
             return "noise", channel, owner, None
         return ("local" if channel == "Dlocal" else "prop"), channel, owner, None
-    m = _STREAM.match(why)
-    if m:
-        route, owner = m.groups()
-        if route == "init-map":
-            return "prop", "Sprop", owner, None     # propagated stream change: a random (CLT) sum
-        return "stream", "S", owner, GROWN_MAP_ATTAINMENT.name   # grown-map changes add coherently over depth
-    m = _STABLE.match(why)
-    if m:
-        return "stability", None, m.group(1) or m.group(2), None
+    if source is not None and source.kind == "stream":
+        if source.var.kind == "Sprop":
+            return "prop", "Sprop", source.var.owner, None     # propagated stream change: a random (CLT) sum
+        return "stream", "S", source.var.owner, GROWN_MAP_ATTAINMENT.name   # grown-map changes add coherently over depth
+    if source is not None and source.var.kind in _STABLE_KINDS:
+        return "stability", None, source.var.owner, None
     return "requirement", None, (op.output.name if op else None), None
 
 
@@ -348,20 +274,17 @@ def _values(term, call: _Call) -> list[Affine]:
 
 def _row_infos(call: sc.LexSolve, build: tuple, init: attainment.InitStructure, symbolic: attainment.Symbolic,
                cache: dict) -> list[RowInfo]:
-    rows, row_ops, calls, pieces = build
-    producers = {op.output.name: op for op, _ in row_ops if op is not None}
+    rows, sources, calls, pieces = build
+    producers = {op.output.name: op for op, _, _ in sources if op is not None}
     infos = []
     for r, (expr, why) in enumerate(call.rows):
-        op, phase = row_ops[r]
-        m, s = _TERM.match(why), _STREAM.match(why)
+        op, phase, source = sources[r]
         term = None
-        if m:
-            op = producers.get(m.group(2), op)
-            term = expr + Affine.var(Var(m.group(1), m.group(2)))
-        elif s:
-            route, owner = s.groups()
-            term = expr + Affine.var(Var("Sprop" if route == "init-map" else "S", owner))
-        cls, channel, owner, assumption = _classify(why, term, op)
+        if source is not None and source.kind in ("term", "stream"):
+            if source.kind == "term":
+                op = producers.get(source.var.owner, op)
+            term = expr + Affine.var(source.var)
+        cls, channel, owner, assumption = _classify(source, term, op)
         cites = (_cites(term, op, _targets(channel), calls, pieces, symbolic, cache)
                  if term is not None and op is not None and cls != "definition" else ())
         symbols = attainment.symbols(term, op) if term is not None and op is not None else ()
@@ -471,6 +394,7 @@ def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]
     "assumption":  attained only under a named structural assumption (stream rows: grown-map attainment);
     "attained":    in every form of the row's term (each piece of a minimum) every reading is covered by an attained
                    one sharing a claim reading (`attainment.attained`);
+    "conditional": attained only if the conditional entries' stated premises hold (unchecked; basis: those entries);
     "upper_only":  the above fails whatever the keys the table lacks (`attainment.missing`) say (basis: the upper-only
                    keys' reasons);
     "uncited":     the row's term is no rule term, or its classification needs a key the table lacks (basis: those
@@ -493,6 +417,9 @@ def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]
     if attainment.attained(row.cites, found):
         return "attained", list(dict.fromkeys(detail or key.source for key, (how, detail) in found.items()
                                               if how in ("exact", "lower")))
+    granted = {key: ("lower", detail) if how == "conditional" else (how, detail) for key, (how, detail) in found.items()}
+    if attainment.attained(row.cites, granted):
+        return "conditional", [detail for how, detail in found.values() if how == "conditional"]
     return "upper_only", reasons
 
 
@@ -517,7 +444,7 @@ class ParamReport:
     @property
     def flags(self) -> list[str]:
         return sorted({f"{w.row.why}: {w.status}" for rows in self.witness.values() for w in rows
-                       if w.status in ("assumption", "upper_only", "uncited")})
+                       if w.status in ("assumption", "conditional", "upper_only", "uncited")})
 
 
 def onset_of(derivation: solve.Derivation, strict: bool = True) -> Onset:

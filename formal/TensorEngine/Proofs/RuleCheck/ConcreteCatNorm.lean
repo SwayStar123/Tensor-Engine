@@ -146,7 +146,7 @@ theorem cat_norm_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
         (p := none) rfl (eq_pure_of_run (by unfold dominantInputSize maxOf; pl_tac) (by decide +kernel)) rfl hcat
     | 3, _ =>
       exact nodeHyp_normNoGain (op := (CatNorm.ops[3]'(by decide)).op) (ctx := (CatNorm.ops[3]'(by decide)).ctx)
-        rfl (by decide) (eq_pure_of_run (pureLike_normOutput _ _) (by decide +kernel)) rfl (hL 3 (by decide) rfl) hln
+        rfl rfl (by decide) (eq_pure_of_run (pureLike_normOutput _ _) (by decide +kernel)) rfl (hL 3 (by decide) rfl) hln
     | 4, _ =>
       exact nodeHyp_linearInit (op := (CatNorm.ops[4]'(by decide)).op) (ctx := (CatNorm.ops[4]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
