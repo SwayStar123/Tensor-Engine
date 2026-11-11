@@ -572,7 +572,8 @@ COHERENT_AVERAGE = Stated(
     " It is attained while that cross moment is Theta(1) and the effective count is the declared one (a decayed memory"
     " averages O(1) positions: the read is smaller). The cross moment's size is a statistic of the data and init laws,"
     " not derived: the constants read from it refuse. Sums the backward takes through such an average are still read "
-    "as CLT sums at the init gradient scale (executed flatter); the training scale reads them aligned")
+    "as CLT sums at the init gradient scale (executed flatter); the training scale reads them aligned",
+    consequence=("weighted_sum_coherent",))
 
 
 GIVEN_INPUT = Stated(

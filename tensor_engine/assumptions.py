@@ -739,6 +739,7 @@ ATTAINED_STEP_MAGNITUDE = Stated(
     "(m^T A m <= M tr(A B_x), formalised); the m^T A m > 0 band criterion is not formalised (the reconciliation "
     "proves it). A share eta of entries with |g| >= c rms(G), eps <= d rms(G), gives the damped magnitude "
     "eta (c / (c + d))^2 (`damped_entry_share`).",
+    consequence=("adam_step_bound",),
     special_cases=("entry_attainment_criterion", "damped_entry_share"))
 
 DECAY_EQUILIBRIUM = Stated(

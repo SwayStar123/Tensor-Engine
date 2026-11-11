@@ -5,7 +5,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Linear.lean`; pro
 from __future__ import annotations
 
 from ..assumptions import BACKWARD_ALIGNMENT, RANDOM_BACKWARD_INDEPENDENCE
-from .core import F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
 AREA = "Linear"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
@@ -14,6 +14,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 LINEAR_INIT_FORWARD = Claim(
     name="linear_init_forward",
+    bounds=Bounds.EXACT,
     used_by="rules.forward (linear, random init)",
     statement=("A random linear map at init, as executed (`Ops.linear`: y_i = (sum_j W_ij x_j) * k with the "
                "fused factor k). Hypotheses (exactly what the proof uses): row i's entries W_ij in L^2, pairwise "
@@ -51,6 +52,7 @@ def _coherent_mean_square(constants, *, k: float, c: float, n: int, s: float, m4
 
 LINEAR_INIT_COHERENT = Claim(
     name="linear_init_coherent",
+    bounds=Bounds.EXACT,
     used_by=("rules.forward (linear, random init, a contraction coherent at init: the input carries the weights' "
              "own row, e.g. a tied unembedding acting on a stream holding its token's embedding; "
              "`provenance.init_coherence`). The reading is the largest entry (the input token's logit), at the own "

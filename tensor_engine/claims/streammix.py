@@ -14,6 +14,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 WEIGHTED_SUM_COHERENT = Claim(
     name="weighted_sum_coherent",
+    bounds=Bounds.UPPER,
     used_by=("the mix primitive's forward when the sum is coherent at init (the weights and values share a random "
              "source: `provenance`, e.g. streams that start as copies), the route primitive's forward over a top k "
              "read coherent (`Assumptions.coherent_averages`), and the multi-stream residual's branch gradient in "

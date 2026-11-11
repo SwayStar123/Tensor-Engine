@@ -11,6 +11,7 @@ import importlib
 import re
 from functools import cache
 from pathlib import Path
+from typing import NamedTuple
 
 PACKAGE = Path(__file__).parent
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -157,6 +158,14 @@ _CLAIM_CARRIERS = (ast.Tuple, ast.List, ast.Set, ast.Starred, ast.BinOp, ast.Boo
 _BLOCKS = ("body", "orelse", "finalbody", "handlers")
 
 
+class _Slot(NamedTuple):
+    """A claim or reading held at one position of a literal tuple/list, retained across bindings and calls."""
+    mode: str | _Slot
+    index: int
+    size: int
+    origin: int
+
+
 class _Flow:
     """Whether a claim (mode "claim") or a value read from one (mode "value") reaches a computation, across the engine:
     a reachability search over successors (`_next`), calls followed only to callees resolved through the module, its
@@ -168,10 +177,10 @@ class _Flow:
         self.imports = {label: _imports(label, tree, modules) for label, tree in modules.items()}
         self.uses: dict[str, list] = {}         # attribute name -> its loads
         self.named_calls: dict[str, list] = {}  # name -> the calls by it, and its loads other than as a callee
-        self.memo: dict[tuple[int, str], bool] = {}
+        self.memo: dict[tuple[int, str | _Slot], bool] = {}
         self.found_callers: dict[int, list] = {}
         self.found_escapes: dict[int, bool] = {}
-        self.active: set[tuple[int, str]] = set()     # searches in progress
+        self.active: set[tuple[int, str | _Slot]] = set()     # searches in progress
         self.cuts = 0                                   # nested searches cut short by one in progress
         for tree in modules.values():
             _link(tree, None, tree)
@@ -203,7 +212,7 @@ class _Flow:
         """Whether the claim ``node`` holds reaches a reading whose value is used other than in a message."""
         return self._reaches(node, "claim")
 
-    def _reaches(self, node: ast.AST, mode: str) -> bool:
+    def _reaches(self, node: ast.AST, mode: str | _Slot) -> bool:
         """Whether the value of ``node`` (in ``mode``) reaches a computation: a search over `_next`. A nested search
         (an unpacking's targets) meeting one in progress answers no, and then no "no" is cached."""
         key = (id(node), mode)
@@ -232,7 +241,7 @@ class _Flow:
         finally:
             self.active.discard(key)
 
-    def _next(self, node: ast.AST, mode: str):
+    def _next(self, node: ast.AST, mode: str | _Slot):
         """True (``node``'s value is computed with here), or the (node, mode) pairs its value flows to."""
         parent = node.parent
         if isinstance(parent, ast.Call) and node is not parent.func:
@@ -241,20 +250,47 @@ class _Flow:
             return self._argument(parent, parent.args.index(node), mode)
         if isinstance(parent, ast.keyword):
             return self._argument(parent.parent, parent.arg, mode) if parent.arg else []
-        if isinstance(parent, (ast.Tuple, ast.List)) and isinstance(parent.parent, ast.Assign) \
-                and parent is parent.parent.value:           # one element of a literal: its own target, by position
+        if isinstance(parent, (ast.Tuple, ast.List)):
+            if any(isinstance(element, ast.Starred) for element in parent.elts):
+                return []                       # a spread changes the positions
+            held = mode
+            while isinstance(held, _Slot):
+                if held.origin == id(parent):
+                    return []                   # recursive packing has no finite position to establish
+                held = held.mode
             i = next(k for k, element in enumerate(parent.elts) if element is node)
-            return self._bound([t.elts[i] if isinstance(t, (ast.Tuple, ast.List)) and len(t.elts) == len(
-                parent.elts) and not any(isinstance(e, ast.Starred) for e in t.elts) else t
-                                for t in parent.parent.targets], mode)
+            return [(parent, _Slot(mode, i, len(parent.elts), id(parent)))]
         if isinstance(parent, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr)) and node is parent.value:
             out = self._bound(parent.targets if isinstance(parent, ast.Assign) else [parent.target], mode)
             return out + [(parent, mode)] if isinstance(parent, ast.NamedExpr) and out is not True else out
         if isinstance(parent, (ast.For, ast.comprehension)) and node is parent.iter:
-            return self._bound([parent.target], mode)
+            return self._bound([parent.target], mode.mode if isinstance(mode, _Slot) else mode)
+        if isinstance(mode, _Slot):
+            return self._slot_next(node, parent, mode)
         if mode == "claim":
             return self._claim_next(node, parent)
         return self._value_next(node, parent)
+
+    def _slot_next(self, node: ast.AST, parent: ast.AST, slot: _Slot):
+        if isinstance(parent, ast.Subscript) and node is parent.value:
+            try:
+                index = ast.literal_eval(parent.slice)
+            except (ValueError, TypeError):
+                return []                       # an unknown projection establishes no selected position
+            if type(index) is int and -slot.size <= index < slot.size and index % slot.size == slot.index:
+                return [(parent, slot.mode)]
+            return []
+        if isinstance(parent, ast.Return):
+            callers = self.callers(node.scope) if node.scope is not None else []
+            base = slot.mode
+            while isinstance(base, _Slot):
+                base = base.mode
+            if base == "value" and (node.scope is None or self.escapes(node.scope) or not callers):
+                return True                     # the entire returned container includes the reading
+            return [(call, slot) for call in callers]
+        if isinstance(parent, ast.IfExp) and node is not parent.test:
+            return [(parent, slot)]
+        return []
 
     def _claim_next(self, node: ast.AST, parent: ast.AST):
         if isinstance(parent, ast.Attribute):
@@ -289,12 +325,19 @@ class _Flow:
             return []                           # a message, or a statement that drops it (raise, assert, expression)
         return [(parent, "value")]              # an expression of it, a lambda returning it, an `x if it else y`
 
-    def _bound(self, targets: list, mode: str):
+    def _bound(self, targets: list, mode: str | _Slot):
         """The loads a binding of the value reaches: a name's until rebound, a container's (``d[k] = v``) the same,
         a field's (``self.x = v``) in its module. Unpacked into several targets (no literal to match positions), it
         is used only if every target's value reaches a computation (sound for credit)."""
         out = []
         for target in targets:
+            if isinstance(target, (ast.Tuple, ast.List)) and isinstance(mode, _Slot):
+                if len(target.elts) == mode.size and not any(isinstance(e, ast.Starred) for e in target.elts):
+                    following = self._bound([target.elts[mode.index]], mode.mode)
+                    if following is True:
+                        return True
+                    out += following
+                continue
             if isinstance(target, (ast.Tuple, ast.List, ast.Starred)):
                 leaves = [n for n in ast.walk(target) if isinstance(n, (ast.Name, ast.Attribute, ast.Subscript))
                           and isinstance(n.ctx, ast.Store)]
@@ -311,13 +354,13 @@ class _Flow:
     def _reaches_any(self, following) -> bool:
         return following is True or any(self._reaches(node, mode) for node, mode in following)
 
-    def _argument(self, call: ast.Call, key: int | str, mode: str):
+    def _argument(self, call: ast.Call, key: int | str, mode: str | _Slot):
         """Where an argument goes: the resolved callees' parameter (or dataclass field). A value passed to an
         unresolved callee flows into its result, or is used if the call is kept only for its effect; a claim is not
         followed into one."""
         targets = self.resolve(call)
         if not targets:
-            if mode == "claim" or _callee(call) in _MESSAGES:
+            if mode == "claim" or isinstance(mode, _Slot) or _callee(call) in _MESSAGES:
                 return []
             return True if isinstance(call.parent, ast.Expr) else [(call, "value")]
         out = []
@@ -337,7 +380,7 @@ class _Flow:
                 out += self._parameter(target, key, isinstance(call.func, ast.Attribute), mode)
         return out
 
-    def _parameter(self, function, key: int | str, method: bool, mode: str):
+    def _parameter(self, function, key: int | str, method: bool, mode: str | _Slot):
         params = function.args.posonlyargs + function.args.args
         if method and params and params[0].arg in ("self", "cls"):
             params = params[1:]

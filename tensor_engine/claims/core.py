@@ -271,7 +271,7 @@ DEFAULT_LIBRARY = "TensorEngine"
 
 @dataclass(frozen=True)
 class Claim:
-    """One exact finite-size identity the engine uses, with its exponent reading.
+    """One finite-size statement the engine uses, with its exponent reading.
 
     ``terms``: the output's scale exponent is the max over terms of sum coef * input exponent (empty for
     claims without an exponent reading, e.g. a deterministic algebraic identity used as a constant).
@@ -299,8 +299,9 @@ class Claim:
     "alternatives" (a max or min) or "lower". ``identity_under``: the assumption an identity holds under, where the Lean
     statement alone is weaker. ``power``, ``term_constants``: how the terms add (None: constants not derived).
     ``crossover`` reads these.
-    ``bounds``: what its Lean conclusion pins (None: undeclared, read as exact; a "bound" ``terms_kind`` is UPPER, a
-    "lower" one LOWER); ``conditional_on``: its hypotheses that no use discharges (they fail or are unproved in real
+    ``bounds``: what its Lean conclusion pins (None: undeclared, no engine credit; EXACT: an identity or two-sided
+    bound, eligible only with every attainment premise discharged; a "bound" ``terms_kind`` is UPPER, a "lower" one
+    LOWER); ``conditional_on``: its hypotheses that no use discharges (they fail or are unproved in real
     training) that no `Stated`'s ``consequence`` links to it; ``witness``: the history of its non-vacuity witness (a witness claim's own;
     None: no training history). `tools.formalization_map.conditions` combines them with the `Stated`s it rests on.
     """

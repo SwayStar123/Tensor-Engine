@@ -30,20 +30,24 @@ A declaration's lines count for the best bridge among the roots that reach it, i
 7. ``conditional``: would take a bridge above, but rests on hypotheses no use discharges (declared, or an
    undischarged `Stated` naming it in ``consequence`` or serving as its regime: `conditions`) or a degenerate
    witness.
-8. ``TP``: a claim read only by the Tensor Programs limit calculator (`tensor_engine/tp/`), whose limits the TP
+8. ``undeclared``: would take an engine bridge, but declares no ``bounds``.
+9. ``TP``: a claim read only by the Tensor Programs limit calculator (`tensor_engine/tp/`), whose limits the TP
    comparison (`tp/compare.py`) checks against the engine's exponents: validation, not the engine.
-9. ``named``: a claim engine code names (lists, prints, or guards with a raise) but computes nothing from.
-10. ``cited``: a claim no code names, but whose ``used_by`` names live engine code (prose, at best a numeric test).
-11. ``extra``: an area's extra theorems that no claim uses and whose statements are not about the rule model.
-12. ``research``: a claim nothing reads or cites.
-13. ``unreached``: declarations no root uses.
+10. ``named``: a claim engine code names (lists, prints, or guards with a raise) but computes nothing from.
+11. ``cited``: a claim no code names, but whose ``used_by`` names live engine code (prose, at best a numeric test).
+12. ``extra``: an area's extra theorems that no claim uses and whose statements are not about the rule model.
+13. ``research``: a claim nothing reads or cites.
+14. ``unreached``: declarations no root uses.
+
+Claims without declared ``bounds`` are ``undeclared``, outside the engine bridges. An exact declaration qualifies
+only when every attainment premise linked through ``consequence``, ``regime`` or ``identity_under`` is discharged.
 
 A claim's bridge is its own category (who reads it, upgraded to ``rule model`` by its statement), or, credited *via
 use*, a better engine bridge when its proof lies inside that bridge's roots' proofs: each of its theorems is used by
 such a root, or decomposes, through the theorems of its own area it applies (seen through its area's definitions,
 such as a hypothesis bundle built from lemmas), into theorems that are (`use_category`). A claim taking an engine
-bridge any of these ways is ``conditional`` or ``one-sided`` instead when it is so (`_demoted`); Lean files such roots,
-and every model root whose conclusion is one-sided, under those groups, never the rule model's. Demotion is per root:
+bridge any of these ways is ``undeclared``, ``conditional`` or ``one-sided`` instead when it is so (`_demoted`); Lean
+files such roots, and every model root whose conclusion is one-sided, under those groups, never the rule model's. Demotion is per root:
 a demoted claim's proof lines that an engine root also uses still count for that root's bridge.
 
 Run: ``python -m tools.formalization_map --write`` (runs Lean, ~20 min; ``--deps FILE`` reuses a dump). Needs the
@@ -73,15 +77,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 
 from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_stem
-from tensor_engine.claims.core import History
+from tensor_engine.claims.core import Bounds, History
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMAL = ROOT / "formal"
 DOC = ROOT / "docs" / "formalization_map.md"
 BEGIN, END = "<!-- BEGIN GENERATED (tools/formalization_map.py) -->", "<!-- END GENERATED -->"
 
-ORDER = ("rule", "executor", "rule model", "ops", "certificate", "one-sided", "conditional", "TP", "named", "cited",
-         "extra", "research", "unreached")
+ORDER = ("rule", "executor", "rule model", "ops", "certificate", "one-sided", "conditional", "undeclared", "TP",
+         "named", "cited", "extra", "research", "unreached")
 CERTIFICATE_BRIDGES = (     # (generator whose CERTIFIED names are bridged, tests parametrized by `name` that compare
     # each name's certificate data with what the engine computes; `uncovered_certificates` checks they exist)
     ("tools.solver_certificates",
@@ -93,7 +97,7 @@ MODEL_ENTRY = "TensorEngine.Rules.Protocol"      # the rule model's module, run 
 MODEL_EVALUATOR = ("TensorEngine.Rules.Sweep", "TensorEngine.Rules.Backward")    # rules.py + solve.evaluate's sweep
 MODEL_ALGEBRA = "TensorEngine.Rules.Exp"         # the exponent algebra: its functions are not the evaluation
 MODEL_BRIDGE = "rule model"
-CONDITIONAL, ONE_SIDED = "conditional", "one-sided"
+CONDITIONAL, ONE_SIDED, UNDECLARED = "conditional", "one-sided", "undeclared"
 UPPER_PREDICATES = ("TensorEngine.Rules.Upper", "TensorEngine.Rules.ChangeR", "TensorEngine.Rules.UpperSum",
                     "TensorEngine.Rules.Actions.OpBound", "TensorEngine.Rules.Trained.OpBound",
                     "TensorEngine.Rules.Bundles.ProdBound", "TensorEngine.Rules.TrainedDeep.FeatG",
@@ -118,6 +122,7 @@ BRIDGE_TEXT = {
     "certificate": "generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound)",
     "one-sided": "would verify the engine, but concludes only an upper or lower bound",
     "conditional": "would verify the engine, but rests on hypotheses training breaks or a degenerate witness",
+    "undeclared": "would verify the engine, but has no declared bounds",
     "TP": "TP comparison (`tp/compare.py`): validation tooling, not the engine",
     "named": "engine code names it, computes nothing from it",
     "cited": "cited in `used_by` only (at best a numeric test)",
@@ -796,7 +801,7 @@ def _top(label: str) -> str:
 
 def claim_category(claim, area: str, readers: tuple[str, ...], mentions: tuple[str, ...] = ()) -> str:
     """Who computes from the claim (``readers``) or only names it (``mentions``); an engine bridge of a conditional
-    claim is `CONDITIONAL`."""
+    claim is `CONDITIONAL`, and undeclared bounds earn no engine credit."""
     tops = {_top(r) for r in readers}
     executor = tops & set(EXECUTOR_MODULES)
     validation = tops & set(VALIDATION_MODULES)
@@ -816,7 +821,13 @@ def claim_category(claim, area: str, readers: tuple[str, ...], mentions: tuple[s
 def _demoted(claim, bridge: str) -> str:
     if bridge not in ENGINE:
         return bridge
-    return CONDITIONAL if conditions(claim) else ONE_SIDED if claim.one_sided else bridge
+    if claim.bounds is None:
+        return UNDECLARED
+    if conditions(claim):
+        return CONDITIONAL
+    if claim.one_sided:
+        return ONE_SIDED
+    return bridge if claim.bounds is Bounds.EXACT else UNDECLARED
 
 
 def claim_bridge(claim, area: str, readers: tuple[str, ...], model_roots: set[str], uses: Uses | None = None,
@@ -824,7 +835,7 @@ def claim_bridge(claim, area: str, readers: tuple[str, ...], model_roots: set[st
     """(bridge, credited via use). Directly: `claim_category`, upgraded to the rule model when a `_holds` theorem's
     statement is about the model (Lean's `model-root` evidence). Via use (`use_category` over the dump's ``uses``): a
     better engine bridge whose roots' proofs use the claim's proof, so it verifies part of their engine computation.
-    A conditional or one-sided claim never takes an engine bridge (`_demoted`)."""
+    An undeclared, conditional or one-sided claim never takes an engine bridge (`_demoted`)."""
     category = claim_category(claim, area, readers, mentions)
     if ORDER.index(category) > ORDER.index(MODEL_BRIDGE) and any(f"TensorEngine.{t}" in model_roots
                                                                  for t in claim.theorems()):
@@ -909,7 +920,7 @@ def roots() -> list[tuple[str, str, str]]:
 
 
 def demoted_roots() -> dict[str, str]:
-    """Theorem -> the group a statement about the rule model credits it: the conditional and one-sided claims'."""
+    """Theorem -> its disposition outside the engine bridges, including undeclared bounds."""
     return {f"TensorEngine.{t}": _demoted(c, MODEL_BRIDGE) for c in CLAIMS.values()
             if _demoted(c, MODEL_BRIDGE) != MODEL_BRIDGE for t in c.theorems()}
 
@@ -1141,7 +1152,7 @@ def report(deps_file: Path | None = None) -> str:
     single_source = sum(v[c] for v in table.values() for c in ("rule", "executor"))
     rule_model = sum(v["rule model"] for v in table.values())
     engine = sum(v[c] for v in table.values() for c in ENGINE)
-    demoted = {c: sum(v[c] for v in table.values()) for c in (ONE_SIDED, CONDITIONAL)}
+    demoted = {c: sum(v[c] for v in table.values()) for c in (ONE_SIDED, CONDITIONAL, UNDECLARED)}
     with_tp = engine + sum(v["TP"] for v in table.values())
     generated_total = sum(sum(v.values()) for v in generated.values())
     generated_certificates = sum(v["certificate"] for v in generated.values())
@@ -1181,12 +1192,12 @@ def report(deps_file: Path | None = None) -> str:
 
     out += ["### Per area", "",
             "Lines are the lines hand-written declarations span (their doc comments included; file headers, section comments and imports excluded); a line counts for the best "
-            "bridge of the roots that use it. One-sided, conditional: the lines only such roots reach. Claims: "
+            "bridge of the roots that use it. One-sided, conditional, undeclared: the lines only such roots reach. Claims: "
             "computed from by the engine (demoted included) / total. Readers: the engine modules whose code computes "
             "from one of the area's claims.", "",
-            "| area | lines | verifies engine | one-sided | conditional | main bridge | claims read | readers | "
+            "| area | lines | verifies engine | one-sided | conditional | undeclared | main bridge | claims read | readers | "
             "generated lines (bridged) |",
-            "|---|---:|---:|---:|---:|---|---:|---|---:|"]
+            "|---|---:|---:|---:|---:|---:|---|---:|---|---:|"]
     for area in sorted(table, key=lambda a: -sum(table[a].values())):
         counts = table[area]
         n = sum(counts.values())
@@ -1200,7 +1211,7 @@ def report(deps_file: Path | None = None) -> str:
         else:
             claims_read, reader_text = "-", "-"
         out.append(f"| {area} | {n} | {100 * eng / n:.0f}% | {100 * counts[ONE_SIDED] / n:.0f}% | "
-                   f"{100 * counts[CONDITIONAL] / n:.0f}% | {main} | "
+                   f"{100 * counts[CONDITIONAL] / n:.0f}% | {100 * counts[UNDECLARED] / n:.0f}% | {main} | "
                    f"{claims_read} | {reader_text} | "
                    f"{sum(generated[area].values())} ({generated[area]['certificate']}) |")
     out.append("")
@@ -1210,8 +1221,8 @@ def report(deps_file: Path | None = None) -> str:
             "category (who reads it, or its statement) is worse, but every theorem of the claim is used by roots of "
             "that bridge (other than itself), or decomposes, through the theorems of its area its proof applies "
             "(through its area's definitions too), into theorems that are; so it verifies part of those roots' engine "
-            "computation. Nothing in the engine computes from `named`, `cited` and `research` claims; `one-sided` and "
-            "`conditional` ones are demoted from an engine bridge.", ""]
+            "computation. Nothing in the engine computes from `named`, `cited` and `research` claims; `one-sided`, "
+            "`conditional` and `undeclared` ones are demoted from an engine bridge.", ""]
     by_cat: dict[str, list[str]] = defaultdict(list)
     for area, module in AREAS.items():
         for c in module.CLAIMS:

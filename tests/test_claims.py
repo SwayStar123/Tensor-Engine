@@ -213,9 +213,9 @@ _ASSUMED_EXEMPT = {      # reviewed: the prose's hypothesis is one the claim's u
     "rank_fraction_spread": "'not derived' names its scope: a sequence, not a matrix",
     "activated_covariance_counterexamples": "the constants are given to Lean and checked by quadrature",
     **dict.fromkeys(("residual_init_limit", "prenorm_init_limit"), _GAUSSIAN_INIT),
-    **dict.fromkeys(("attend_coherent_bound", "delta_rule_readout_moment", "depthmix_convex_bound",
-                     "weighted_sum_coherent"), "the cross moment is not derived; the engine refuses the constants "
-                                               "that would read it (`provenance.COHERENT_AVERAGE`)"),
+    **dict.fromkeys(("attend_coherent_bound", "delta_rule_readout_moment", "depthmix_convex_bound"),
+                    "the cross moment is not derived; the engine refuses the constants "
+                    "that would read it (`provenance.COHERENT_AVERAGE`)"),
     **dict.fromkeys(("program_stability", "program_stability_quantitative"),
                     "negated in a list: 'no measurability, pseudo-Lipschitz or rowwise structure is assumed'"),
     "attention_value_backward_energy": "negated: 'has no independence approximation'",
