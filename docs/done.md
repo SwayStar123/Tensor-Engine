@@ -1,9 +1,11 @@
 # Done
 - **Exact limits of geometric stream sweeps (task 115, 2026-11-11).** DeepSeek's mHC built sweeps approach their fixed
   point geometrically; the exact solve refused them only because its free pass held 36-72 monomials (cap 32), so they
-  swept to the 200-sweep cap unsettled. A `free` block now holds four times the cap: every built sweep settles within 5
-  sweeps; test_damping_regime's DeepSeek case 7474 s -> 816 s. The brief's verify-the-limit jump was not built: a
-  verified limit need not be the least fixed point (`_creeping`). No coefficient changes.
+  swept to the 200-sweep cap unsettled. A `free` block now holds four times the cap (a tractability budget fitted to
+  DeepSeek, 2x was not enough; not derived): every built sweep settles within 5 sweeps, test_damping_regime's DeepSeek
+  case 7474 s -> 816 s, short of the brief's 10 minutes (todo). Derivation-time refusals are unchanged (threshold rule,
+  uncapped too); derivation golden byte-identical. The brief's verify-the-limit jump was not built: a verified limit
+  need not be the least fixed point (`_creeping`).
 - **Centred norm backward (2026-11-11).** LayerNorm / BatchNorm / GroupNorm read `layer_norm_backward` (Lean, on
   `Ops.layernormVjp`) instead of the RMS claim and state `bounded centred share`; norm backward attainment is
   `conditional` on the stated share (≥ 3 entries); a gain zero at init is a structural zero that never changes (fixed)

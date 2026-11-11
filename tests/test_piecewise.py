@@ -479,7 +479,7 @@ def test_a_scale_beyond_the_size_bound_is_reported_not_normalised():
         mono_max([mono_min([a, b]) for i, a in enumerate(axes) for b in axes[i + 1:]])
 
 
-def test_a_free_block_holds_four_times_the_size_bound_and_its_forms_stay_bounded_outside():
+def test_a_free_block_holds_more_than_the_size_bound_and_its_forms_stay_bounded_outside():
     """Inside `free` the median of 7 axes (42 monomials) is formed; the same form outside is refused: the bound is read
     at each call, not cached with the form."""
     axes = [Mono.of(**{f"a{i}": 1}) for i in range(7)]

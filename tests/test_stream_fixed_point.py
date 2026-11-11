@@ -103,7 +103,7 @@ def test_a_free_pass_outgrowing_the_size_bound_within_its_budget_is_solved_exact
     monkeypatch.setattr(exponents, "normal", spied)
     monkeypatch.setattr(exponents, "MAX_MONOMIALS", 12)
     assert _settles_at_the_kleene_limit(*routed_stream(), monkeypatch)
-    assert sizes[False] <= 12 < sizes[True] <= 48
+    assert sizes[False] <= 12 < sizes[True] <= 4 * 12
 
 
 CAPPED = "a reduced scale of 4 monomials (more than 3)"
