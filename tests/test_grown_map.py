@@ -268,6 +268,18 @@ def _spectrum(optimizer, d, name: str = "W_a") -> tuple:
     return tuple(s for s in transform.assumes if s.gradient_rank)
 
 
+def test_an_ordinary_muon_operator_reading_keeps_its_spectrum_conditions():
+    """A carried rank removes the counted-rank premise, not Muon's spectrum premises: these uses are conditional."""
+    d = derive_for(_branch(), MUON)
+    expected = {"orthogonal_flat_spectrum", "orthogonal saturated Newton-Schulz branch"}
+    for name in ("W_a", "W_b"):
+        reading = d.grown_operators[name]
+        assert reading and {s.name for s in reading} == expected
+        assert FULL_RANK_GRADIENT not in reading
+        assert set(reading) <= set(d.stated) & set(d.param_stated[name])
+    assert not [i for i in d.issues if "outgrows its tested gain" in i]
+
+
 def _widening(param, geometry) -> bool:
     return is_matrix(param, geometry) and geometry.fan_in.le(geometry.fan_out)
 
@@ -573,12 +585,12 @@ def _coherent(n: int, gen: torch.Generator) -> torch.Tensor:
 @pytest.mark.parametrize("optimizer, unit", ((Sphere(SGD, step="raw"), _fro),
                                              (Sphere(RANK_ONE_MUON, per="row", step="raw"), lambda g: 1.0)))
 def test_an_aligned_raw_steps_retraction_is_within_twice_its_frobenius_ceiling(optimizer, unit):
-    """Negative control of the retraction: on an aligned use the ceiling bounds the transform's raw step, and the
-    retraction (a Frobenius nearest point on a set holding W) moves W by at most twice it, at a coherent W too; nothing
-    is stated, and the fixed radius replaces decay."""
+    """At nonzero ordinary radii the raw retraction obeys the ceiling, but this single step does not establish that
+    every iterate stays on the sphere: the retraction remains stated. The fixed radius replaces decay."""
     d = derive_for(_branch(), optimizer)
     assert d.grown_operators["W_a"] == ()
-    assert RETRACTED_UPDATE_OPERATOR not in d.stated and DECAYED_UPDATE_OPERATOR not in d.stated
+    assert RETRACTED_UPDATE_OPERATOR in d.param_stated["W_a"] and RETRACTED_UPDATE_OPERATOR in d.stated
+    assert DECAYED_UPDATE_OPERATOR not in d.stated
     n, lr = 128, 0.3
     gen = torch.Generator().manual_seed(n)
     w = _coherent(n, gen)
@@ -589,17 +601,44 @@ def test_an_aligned_raw_steps_retraction_is_within_twice_its_frobenius_ceiling(o
 
 @pytest.mark.parametrize("per", ("matrix", "row"))
 def test_a_small_radius_retraction_is_the_nearest_point(per):
-    """The raw-step exemption's nearest-point bound at a radius far below any clamp: W = r u v^T, r = 1e-14, and a
+    """The executed nonzero retraction at a radius far below the old clamp: W = r u v^T, r = 1e-14, and a
     gradient through the executed use making the raw step -e W; the retraction maps (1 - e) W back to W exactly
     (rescaling, within its rounding), never further than 2 ||e W||_F."""
     optimizer = Sphere(SGD, per=per, step="raw")
     d = derive_for(_branch(), optimizer)
-    assert RETRACTED_UPDATE_OPERATOR not in d.stated
+    assert d.grown_operators["W_a"] == ()
+    assert RETRACTED_UPDATE_OPERATOR in d.param_stated["W_a"] and RETRACTED_UPDATE_OPERATOR in d.stated
     n, radius, e = 64, 1e-14, 1e-6
     u = torch.ones(n, **DOUBLE) / math.sqrt(n)
     w = radius * torch.outer(u, u)
     step = _executed_step(optimizer, d, "W_a", w, u[None], e * radius * u[None], lr=1.0)    # gradient e W
     assert _fro(step) <= 2 * e * _fro(w) and _fro(step) <= n * n * EPS * _fro(w)     # the norm: n^2 squares
+
+
+@pytest.mark.parametrize("per", ("matrix", "row"))
+def test_a_raw_sphere_keeps_its_premise_after_an_iterate_reaches_zero(per):
+    """Two executed rank-one uses: Delta_1 = -W leaves zero off the sphere; Delta_2 = -e W then retracts to -W.
+    Its change is 1/e times the raw step, so the nonzero-only projection cannot justify an unconditional exemption."""
+    optimizer = Sphere(SGD, per=per, step="raw")
+    d = derive_for(_branch(), optimizer)
+    assert d.grown_operators["W_a"] == ()
+    assert RETRACTED_UPDATE_OPERATOR in d.param_stated["W_a"] and RETRACTED_UPDATE_OPERATOR in d.stated
+    n, radius, e = 4, 1e-14, 1e-6
+    u = torch.ones(n, **DOUBLE) / math.sqrt(n)
+    w = radius * torch.outer(u, u)
+    p = torch.nn.Parameter(w.clone())
+    config = update_config(optimizer, d.graph.params["W_a"], d.params["W_a"].geometry)
+    engine = EngineOptimizer([{**config, "params": [p], "lr": 1.0, "betas": (0.0, 0.99), "eps": DEFAULT_EPS}])
+    for scale in (1.0, e):
+        engine.zero_grad()
+        (torch_ops.linear(u[None], p, 1, 1) * (scale * radius * u[None])).sum().backward()
+        before, raw = p.detach().clone(), p.grad.detach().clone()
+        engine.step()
+        if scale == 1.0:
+            assert torch.count_nonzero(p) == 0     # powers of two in u make cancellation exact
+    change = p.detach() - before
+    assert _fro(change) >= _fro(w) * (1 - n * n * EPS)
+    assert _fro(change) > 2 * _fro(raw)
 
 
 def test_a_tangent_step_is_not_its_transforms_and_states_its_retraction():

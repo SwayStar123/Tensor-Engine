@@ -540,7 +540,9 @@ INDEPENDENT_UPDATE_OPERATOR = Stated(
 RETRACTED_UPDATE_OPERATOR = Stated(
     "grown update operator: retraction",
     "A constrained step's executed change adds its retraction's term (a sphere's: a multiple of W), whose RMS operator "
-    "is assumed within the transform's tested gain: along a spectrally coherent W it can exceed it by ~sqrt(n).")
+    "is assumed within the transform's tested gain: along a spectrally coherent W it can exceed it by ~sqrt(n). "
+    "A raw sphere also needs its iterates to stay on the fixed-radius set; the executed zero-vector handling does not "
+    "establish this invariant.")
 
 DECAYED_UPDATE_OPERATOR = Stated(
     "grown update operator: decay",

@@ -2728,9 +2728,10 @@ def _descriptor_flat_operators(d: Derivation, optimizer, geometry) -> None:
     states them); a pinning one reads both. The executed step's other parts are stated: decoupled decay wherever the
     engine derives one (`Assignment.weight_decay`: no fixed radius), sized by the init (lr wd = Theta(1)), not the
     update, so no update ceiling bounds it; a constraint's retraction unless its step is raw (the transform's own) and
-    the Frobenius ceiling (claims.NORMALIZED_UPDATE_OPERATOR) certifies it: each executed retraction is a Frobenius
-    nearest point P on a set holding W, so ||P(x) - W||_F <= 2 ||x - W||_F; a normalised or tangent step is not the
-    transform's, so the ceiling does not read it."""
+    the Frobenius ceiling (claims.NORMALIZED_UPDATE_OPERATOR) certifies it for Stiefel and spectral-ball projection:
+    a Frobenius nearest point P on a set holding W gives ||P(x) - W||_F <= 2 ||x - W||_F. The executed sphere leaves
+    zero vectors at zero, outside a positive-radius sphere; no descriptor proves all iterates stay on it. Its
+    retraction stays stated, as does a normalised or tangent step (not the transform's own step)."""
     from .primitives.linear import read_fans
     dropped = set()
     for op in d.graph.ops:
@@ -2748,8 +2749,9 @@ def _descriptor_flat_operators(d: Derivation, optimizer, geometry) -> None:
             d.grown_operators[op.output.name] = read
         rank = rules.update_rank(op, d.assumptions)
         ceiling = fi.le(mono_max(rules.update_gains(fi, fo, how, positions=fi, rank=rank)))
-        raw = ceiling and manifold is not None and manifold.step == ManifoldStep.RAW
-        parts = ((RETRACTED_UPDATE_OPERATOR,) if manifold is not None and not raw else ()) + (
+        bounded_retraction = (ceiling and manifold is not None and manifold.step == ManifoldStep.RAW
+                              and manifold.constraint in ("stiefel", "spectral_ball"))
+        parts = ((RETRACTED_UPDATE_OPERATOR,) if manifold is not None and not bounded_retraction else ()) + (
             (DECAYED_UPDATE_OPERATOR,) if manifold is None or not manifold.fixed_radius else ())
         d.param_stated[p.name] = tuple(dict.fromkeys(d.param_stated.get(p.name, ()) + parts))
     kept = {s for reading in d.grown_operators.values() for s in reading or ()}
