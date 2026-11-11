@@ -393,7 +393,9 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
     "The backward product W0^T g of a random init matrix at init is read at its CLT size over fan-out "
     "(claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from g's dependence on W0 neither cancels the CLT term nor "
-    "exceeds it by more than a constant. Discharged at a use `chronology.ordered` certifies (P51 Theorem 1A, "
+    "exceeds it by more than a constant; sums read through it, including a stored parameter gradient's batch and "
+    "position accumulation, are assumed not to cancel at leading order. Discharged only at a use read per vector "
+    "that `chronology.ordered` certifies (P51 Theorem 1A, "
     "claims.TRANSPOSE_EVENT_PROGRAM: within [1 - eps, 1 + rho + eps] of the CLT size). Out of order a square W0 can "
     "cancel it or exceed 1 + rho (P51 6.1). At training gradient scale: `trained random backward independence`.",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",

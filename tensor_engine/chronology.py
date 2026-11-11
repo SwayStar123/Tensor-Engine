@@ -9,7 +9,8 @@ and each use's vector count (max(uses x sequence, P_eff), x a depth-tied source'
 The theorem bounds each transposed vector W^T g, not sums of them; its reading is discharged only at a use read per
 vector: no fold of overlapping windows, and no sum with another vector on the way up (`_summed`), where the bridge
 from the executed pass to a GenX program is stated in its place (`assumptions.TRANSPOSE_PROGRAM_BRIDGE`). Sums at a
-shared parameter's stored gradient also refuse discharge, even for independently certified terms. Init only
+stored parameter's gradient also refuse discharge, including positions/batch within one use: scaling counts do not
+certify a singleton, and independently certified terms do not certify their sum. Init only
 (`assumptions.TRAINED_RANDOM_BACKWARD_INDEPENDENCE`).
 """
 from __future__ import annotations
@@ -40,6 +41,8 @@ class Chronology:
     def band(self, rho: float, vectors: int, delta: float, d: int) -> tuple[float, float] | None:
         """The theorem's band of R / (rho Q) over these certified sources, ``vectors`` per use, at fan ratio ``rho``,
         fan-in ``d`` and failure probability ``delta`` (None: the theorem is silent there)."""
+        if not self.uses:
+            return None
         counts = tuple(vectors * n for n in self.uses.values())
         return TRANSPOSE_EVENT_PROGRAM.evaluate(rho=rho, counts=counts, sources=len(self.flipped), delta=delta, d=d)
 
@@ -93,9 +96,9 @@ def analyse(graph: Graph, gradients: Mapping[str, frozenset[int]]) -> Chronology
 
 def _summed(graph: Graph, gradients: Mapping[str, frozenset[int]], repeated, live: set[str]) -> frozenset[str]:
     """The tensors whose gradient sums several vectors, and those downstream of them along ops passing gradient: a
-    gradient fan-in (two consumers, one op reading a tensor twice, a repeated block's loop), a parameter gradient
-    accumulating several uses (the output gradients `Primitive.param_activation` multiplies, of a parameter read by
-    several ops or depth-tied), copies (`Primitive.backward_copies`), a position read (unless elementwise: a mix, a
+    gradient fan-in (two consumers, one op reading a tensor twice, a repeated block's loop), a stored parameter
+    gradient (the output gradients `Primitive.param_activation` multiplies and sums over batch/positions, also across
+    shared or depth-tied uses), copies (`Primitive.backward_copies`), a position read (unless elementwise: a mix, a
     fold, a gather that may repeat), or coordinates summed into a parameter's gradient (`_contracts`). ``live``: the
     tensors whose gradient is computed. The theorem bounds each transposed vector, not sums of them (P51 4.5 / 1B are
     not in Lean; task 129's sum lemma would discharge them)."""
@@ -105,13 +108,9 @@ def _summed(graph: Graph, gradients: Mapping[str, frozenset[int]], repeated, liv
             op.inputs[i].name for op in graph.ops for i in gradients.get(op.output.name, ())]:
         contributions[name] = contributions.get(name, 0) + 1
     out = {name for name, count in contributions.items() if count > 1 and name in live}
-    accumulated: dict[str, list[str]] = {}      # trained parameter -> its uses' live outputs
-    for op in graph.ops:
-        if op.param is not None and op.param.trainable and op.output.name in live:
-            accumulated.setdefault(op.param.name, []).append(op.output.name)
-    # Independent term certificates do not certify their sum (task 129).
-    out |= {name for param, outputs in accumulated.items() if len(outputs) > 1 or param in graph.depth_tied
-            for name in outputs}
+    # Even ONE is a scaling exponent, not an exact singleton batch/position count (task 129).
+    out |= {op.output.name for op in graph.ops
+            if op.param is not None and op.param.trainable and op.output.name in live}
     out |= {op.output.name for op in graph.ops
             if of(op).backward_copies(op) or _contracts(op)
             or of(op).position_map(op).rows is None and not of(op).elementwise}

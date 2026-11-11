@@ -1,7 +1,8 @@
 """The transposed-use bounds of the random backward reading (claims.TRANSPOSE_SANDWICH, TRANSPOSE_SANDWICH_LIMIT),
 executed through the shipped ops (float64 `torch_ops`, torch autograd): a use's backward product W^T g against its CLT
 size s^2 fan_out ms(g) (claims.LINEAR_BACKWARD_RANDOM). The ordered program is certified (`chronology`, P51 Theorem 1A):
-its init reading is discharged, its trained one stays stated; the out-of-order programs keep the init reading.
+its per-vector bound does not certify a stored parameter gradient's position sum, so the init and trained readings
+stay stated; the out-of-order programs also fail source certification.
 Calibration, each check at level ``ALPHA``: the ordered program's checks are exact chi^2 tests (their docstring). The
 tied moments and ratios and the alternation's ratio and paired drop are studentized, (stat - truth) / se with se from
 the same seeds; their critical values are upper confidence bounds (confidence 1 - ALPHA, an order statistic) on the
@@ -158,7 +159,7 @@ def test_an_ordered_program_lies_in_the_sandwich(act, rho):
     part is only checked against its per-seed bound |W U|_op^2 |g|^2; no finite-width upper band is derived, the upper
     end 1 + rho is the limit (P39). Identity: n |W^T W x|^2 / |W x|^2 is chi^2_{m + n - 1} exactly (W x / |x| and
     W P_x^perp independent), mean 1 + rho - 1/n: the upper end is attained. The graph is certified: the init reading
-    is discharged onto the GenX bridge, the trained one stated."""
+    stays stated until the stored gradient's sum has a certificate, as does the trained reading."""
     for n in WIDTHS:
         runs = _check_ordered(n, rho, act)
         if act == "identity":
@@ -166,7 +167,7 @@ def test_an_ordered_program_lies_in_the_sandwich(act, rho):
             assert _chi2_holds(first, SEEDS * (rho * n + n - 1)), (n, first)
     # W^T g is the backward signal E's gradient reads (W's own gradient does not use it)
     at_init = derive_for(_ordered_graph(act, rho), SGD, INIT).param_stated["E"]
-    assert RANDOM_BACKWARD_INDEPENDENCE not in at_init and TRANSPOSE_PROGRAM_BRIDGE in at_init
+    assert RANDOM_BACKWARD_INDEPENDENCE in at_init and TRANSPOSE_PROGRAM_BRIDGE not in at_init
     assert TRAINED_RANDOM_BACKWARD_INDEPENDENCE in derive_for(_ordered_graph(act, rho), SGD).param_stated["E"]
 
 

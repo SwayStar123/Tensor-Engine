@@ -1,8 +1,9 @@
 """The per-use chronology guard (`chronology`, P51 Theorem 1A, claims.TRANSPOSE_EVENT_PROGRAM): which sources it
 certifies, hypothesis by hypothesis, and at which uses the init reading of `random backward independence` is
-discharged (read per vector, no growing copy sum after it). Each graph that passes has a twin just outside one
-hypothesis that keeps the statement. Executed checks run the shipped ops (float64 `torch_ops`, `GraphModel`, torch
-autograd): a certified program's backward ratio in the limit band and the theorem's, and programs outside the guard
+discharged (read per vector, no sum after it). Stored parameter gradients sum over batch/positions even within one
+use, so they retain the reading. Each certified graph has a twin outside one hypothesis. Executed checks run the
+shipped ops (float64 `torch_ops`, `GraphModel`, torch autograd): a certified program's backward ratio in the limit band
+and the theorem's, and programs outside the guard
 whose ratio leaves them (the tied embedding / unembedding control is `test_backward_chronology`'s), each statistic
 calibrated by an exact reduced model of its program (the executed section's comment).
 """
@@ -76,17 +77,16 @@ def _chain(width_out: int = 1, uses: Mono | None = None, zero_init: bool = False
 
 # ----- (b) chronology over the complete init forward + loss + reverse pass ------------------------------------------
 
-def test_ordinary_untied_networks_are_certified_and_discharge_the_init_reading():
+def test_ordinary_untied_networks_are_certified_but_parameter_sums_keep_the_init_reading():
     """Every matrix of an MLP and of an unrolled untied transformer is used forward, then transposed in the reverse
-    pass: all certified (a fixed-fan-in input map in its transposed orientation). The MLP's gradient is summed nowhere:
-    the init reading is discharged on every parameter, the trained one stated upstream of its hidden backward. The
-    transformer's residual stream sums each block's W^T g with the skip gradient (non-cancellation, P51 4.5, is not in
-    Lean): every use's vector reaches a sum, none is discharged. A discharge states the GenX bridge in its place."""
+    pass: all certified (a fixed-fan-in input map in its transposed orientation). Their stored gradients sum over
+    batch/positions, so neither network discharges the reading. The transformer also sums skip gradients."""
     for graph in (M.mlp(), M.transformer()):
         matrices = {name for name, p in graph.params.items() if p.is_matrix}
         assert _certified(graph).keys() == matrices
-    assert _carriers(M.mlp()) == set()
-    assert _carriers(M.mlp(), stated=TRANSPOSE_PROGRAM_BRIDGE) == TRAINED_MLP
+    assert _carriers(M.mlp()) == TRAINED_MLP
+    assert _discharged(M.mlp()) == set()
+    assert _carriers(M.mlp(), stated=TRANSPOSE_PROGRAM_BRIDGE) == set()
     assert _carriers(M.transformer(), stated=TRANSPOSE_PROGRAM_BRIDGE) == set()
     assert _discharged(M.transformer()) == set()
     assert _carriers(M.mlp(), Assumptions(), TRAINED_RANDOM_BACKWARD_INDEPENDENCE) == TRAINED_MLP
@@ -107,6 +107,12 @@ def test_tied_embedding_and_unembedding_is_not_certified():
     assert _carriers(_tied()) == {"E"}
 
 
+def test_an_empty_chronology_certificate_has_no_band():
+    chron = _chronology(_tied())
+    assert not chron.flipped and not chron.uses
+    assert chron.band(rho=1.0, vectors=1, delta=DELTA, d=2 ** 14) is None
+
+
 def _reuse(detach: bool = False) -> Graph:
     """E -> x, h = W x read out, and W^T y on y = tanh(h) (``detach``: y cut from the gradient)."""
     g = Graph()
@@ -120,12 +126,12 @@ def _reuse(detach: bool = False) -> Graph:
 
 def test_a_transposed_forward_reuse_is_not_certified_unless_its_gradient_is_cut():
     """W x, then W^T y forward: the reverse pass applies W again (W g, the backward of W^T y) after W^T y. Detaching y
-    removes that reverse use: W x precedes W^T y and the reverse W^T g, so W is certified and E's reading discharged;
-    the trained reading stays stated either way."""
+    removes that reverse use: W x precedes W^T y and the reverse W^T g, so W is certified. E's stored gradient still
+    needs a sum certificate; both init and trained readings stay stated."""
     assert "W" not in _certified(_reuse())
     assert "E" in _carriers(_reuse())
     assert _certified(_reuse(detach=True))["W"] is False
-    assert "E" not in _carriers(_reuse(detach=True))
+    assert "E" in _carriers(_reuse(detach=True))
     assert "E" in _carriers(_reuse(detach=True), Assumptions(), TRAINED_RANDOM_BACKWARD_INDEPENDENCE)
 
 
@@ -162,12 +168,11 @@ def _crossed(cycle: bool) -> Graph:
 def test_a_cycle_through_two_shared_matrices_is_caught():
     """A and B, each orderable alone (forward-type: its transposed use, before its stored one), close a cycle
     together: neither is certified, and the readings at A^T x's and B^T z's backward stay stated on B and A. Without
-    the cycle both are certified in that orientation and A^T x's reading is discharged; B^T z's lands on A's output,
-    whose gradient A's gradient accumulates with its other use's (`chronology._summed`): stated on A."""
+    the cycle both are certified in that orientation; parameter-gradient accumulation still keeps the readings."""
     certified = _certified(_crossed(cycle=False))
     assert certified["A"] is True and certified["B"] is True
-    assert _discharged(_crossed(cycle=False)) == {"V", "At"}
-    assert _carriers(_crossed(cycle=False)) == {"A"}
+    assert _discharged(_crossed(cycle=False)) == set()
+    assert _carriers(_crossed(cycle=False)) == {"A", "V"}
     assert not {"A", "B"} & _certified(_crossed(cycle=True)).keys()
     assert _carriers(_crossed(cycle=True)) == {"A", "B"}
 
@@ -213,7 +218,7 @@ def test_packed_rows_read_by_one_use_are_one_source():
     parts = [g.slice(y, (n,), f"part{i}", {0: (Fraction(i, 3), Fraction(i + 1, 3))}) for i in range(3)]
     g.loss(g.act(g.add(g.add(parts[0], parts[1]), parts[2]), "tanh"))
     assert _certified(g)["W"] is False
-    assert "E" not in _carriers(g)
+    assert "E" in _carriers(g)
 
 
 def _columns(ball: bool) -> Graph:
@@ -231,7 +236,7 @@ def _columns(ball: bool) -> Graph:
 
 def test_a_weight_read_by_a_non_matrix_access_is_not_certified():
     assert _certified(_columns(ball=False))["W"] is False
-    assert _carriers(_columns(ball=False)) == set()
+    assert _carriers(_columns(ball=False)) == {"V"}
     assert "W" not in _certified(_columns(ball=True))
     assert _carriers(_columns(ball=True)) == {"V"}
 
@@ -253,15 +258,15 @@ def test_only_a_gaussian_draw_is_a_source():
     frozen = _chain()
     frozen.freeze("W")
     assert _certified(frozen)["W"] is False
-    assert _carriers(frozen) == set()
+    assert _carriers(frozen) == {"E"}
 
 
-def test_a_non_gaussian_init_law_states_what_the_guard_discharges():
+def test_a_non_gaussian_init_law_states_the_certificate_scope():
     """The derivation reads its draws as Gaussian; a uniform or orthogonal law is chosen at execution, where its own
-    statement (`init_law.stated`, returned by `codegen` and `Traced.init_`) names the init reading the guard
-    discharged, on a graph whose sources it certifies."""
+    statement (`init_law.stated`, returned by `codegen` and `Traced.init_`) names the init reading. The Gaussian
+    per-vector certificate does not discharge the stored gradient's sum."""
     graph = _chain()
-    assert _certified(graph) and _carriers(graph) == set()
+    assert _certified(graph) and _carriers(graph) == {"E"}
     assert stated(InitLaw.GAUSSIAN, graph) == ()
     for law in (InitLaw.UNIFORM, InitLaw.ORTHOGONAL):
         (law_stated,) = stated(law, graph)
@@ -275,13 +280,13 @@ def test_a_fan_ratio_growing_with_width_is_not_certified(width_out, certified):
     """rho = fan-out / fan-in must not grow: a fixed or proportional fan-out passes, n^2 rows over n columns does not
     (and the other orientation has W^T g before W x)."""
     assert ("W" in _certified(_chain(width_out))) is certified
-    assert ("E" in _carriers(_chain(width_out))) is (not certified and width_out > 0)
+    assert "E" in _carriers(_chain(width_out))
 
 
 @pytest.mark.parametrize("uses, certified", [(Mono.of(width=Fraction(1, 2)), True), (Mono.of(width=1), False)])
 def test_a_use_count_growing_as_fast_as_the_fan_in_is_not_certified(uses, certified):
     assert ("W" in _certified(_chain(uses=uses))) is certified
-    assert ("E" in _carriers(_chain(uses=uses))) is not certified
+    assert "E" in _carriers(_chain(uses=uses))
 
 
 @pytest.mark.parametrize("seq, certified", [(Mono.of(width=Fraction(1, 2)), True), (Mono.of(width=1), False)])
@@ -289,7 +294,7 @@ def test_a_sequence_as_long_as_the_fan_in_is_not_certified(seq, certified):
     """A use applies its matrix at every position: the sequence bounds its vectors from above where the declared use
     count does not grow."""
     assert ("W" in _certified(_chain(seq=seq))) is certified
-    assert ("E" in _carriers(_chain(seq=seq))) is not certified
+    assert "E" in _carriers(_chain(seq=seq))
 
 
 @pytest.mark.parametrize("rate, certified", [(Fraction(2, 5), True), (Fraction(3, 5), False)])
@@ -298,7 +303,7 @@ def test_a_use_counts_its_uses_at_every_position(rate, certified):
     2 rate < 1."""
     scale = Mono.of(width=rate)
     assert ("W" in _certified(_chain(uses=scale, seq=scale))) is certified
-    assert ("E" in _carriers(_chain(uses=scale, seq=scale))) is not certified
+    assert "E" in _carriers(_chain(uses=scale, seq=scale))
 
 
 def test_a_graph_without_a_scaling_axis_certifies_nothing():
@@ -370,16 +375,16 @@ def _experts(batched: bool, rate: int) -> Graph:
     return g
 
 
-@pytest.mark.parametrize("rate, carriers", [(1, {"E"}), (0, set())])
-def test_a_grouped_use_broadcast_or_batched_on_copies(rate, carriers):
+@pytest.mark.parametrize("rate", [1, 0])
+def test_a_grouped_use_broadcast_or_batched_on_copies(rate):
     """`Grouped.matrix_use`: a broadcast use applies the stacked members (rows G n), a batched one each member. With
     a growing group the stacked rho grows (broadcast refused) and expand sums a growing number of members' W_g^T g_g
     (batched: certified per member, not discharged). With a fixed group the stacked use is the theorem's object
-    (band [1, 1 + G]: discharged); the batched spelling still sums copies and keeps the statement (conservative)."""
+    (band [1, 1 + G]); both spellings keep the statement at E's stored gradient's position sum."""
     assert ("W" in _certified(_experts(False, rate))) is (rate == 0)
     assert _certified(_experts(True, rate))["W"] is False
-    assert _discharged(_experts(False, rate)) == (set() if rate else {"W"})
-    assert _carriers(_experts(False, rate)) == carriers
+    assert _discharged(_experts(False, rate)) == set()
+    assert _carriers(_experts(False, rate)) == {"E"}
     assert _discharged(_experts(True, rate)) == set()
     assert _carriers(_experts(True, rate)) == {"E"}
 
@@ -525,14 +530,15 @@ def test_a_certified_program_lies_in_the_limit_band_and_the_theorems():
     from the guard. Statistic: the ratio of seed means of |W^T g|^2 / |g|^2; null: the exact model (`_positive_model`)
     and, at its two-sided critical value (level ALPHA), not below 1 nor above 1 + rho (P39's limit band; the model's
     value lies in it). Exact: the part outside x is chi^2 with SEEDS (d - 1) degrees (two-sided, level ALPHA). Each
-    seed's ratio lies in the theorem's band at delta (one vector per use)."""
+    seed's ratio lies in the theorem's band at delta (one vector per use). The graph's parameter-gradient reading
+    remains stated: its scaling counts alone cannot certify this execution's single position."""
     d, m = 2 ** 14, 256
     g = Graph()
     vocab, n, out = g.dim("vocab", base_size=8), g.dim("n", width=1, base_size=d), g.dim("out", base_size=m)
     g.loss(g.linear(g.linear(g.input("tok", vocab), n, "E"), out, "W"))
     chron = _chronology(g)
-    assert chron.flipped == {"E": True, "W": False} and _discharged(g) == {"W"}
-    assert _carriers(g) == set()
+    assert chron.flipped == {"E": True, "W": False} and _discharged(g) == set()
+    assert _carriers(g) == {"E"}
     stored = g.params["W"]
     rows, cols = (math.prod(dim.base_size for dim in dims) for dims in (stored.out_dims, stored.in_dims))
     rows, cols = (cols, rows) if chron.flipped["W"] else (rows, cols)
@@ -818,17 +824,18 @@ def _accumulation(kind: str, shared: bool) -> Graph:
 @pytest.mark.parametrize("kind", ["linear", "transposed", "gain", "depth_tied"])
 def test_a_shared_parameter_gradient_is_never_certified_as_a_sum(kind):
     """Every accumulated term has an ordered source, including independent sources. A sum certificate is additionally
-    required: sharing, transposed reuse and depth tying keep RBI on P, with no bridge. The untied twin discharges it."""
+    required: sharing, transposed reuse and depth tying keep RBI on P, with no bridge. The untied twin still sums
+    positions within one operation, so it also keeps the reading."""
     for shared in (False, True):
         g = _accumulation(kind, shared)
         chron = _chronology(g)
         readers = [op for op in g.ops if op.output.name in {"R1", "R2"}]
         assert all(op.param.name in chron.flipped for op in readers)
-        assert all(chronology.ordered(chron, op) is (not shared) for op in readers)
+        assert all(not chronology.ordered(chron, op) for op in readers)
         outputs = {op.output.name for op in g.ops if op.param is not None and op.param.name == "P"}
-        assert (outputs <= chron.summed) is shared
-        assert ("P" in _carriers(g)) is shared
-        assert ("P" in _carriers(g, stated=TRANSPOSE_PROGRAM_BRIDGE)) is (not shared)
+        assert outputs <= chron.summed
+        assert "P" in _carriers(g)
+        assert "P" not in _carriers(g, stated=TRANSPOSE_PROGRAM_BRIDGE)
 
 
 def _shared_terms(n: int, seed: int, readout: str) -> tuple[float, float]:
@@ -857,6 +864,55 @@ def _shared_readout_model(n: int):
         delta, clt = _cancelling_fan_out(np.sqrt(rng.chisquare(n, size)) / n, w)
         return ((w * delta).sum(-1) ** 2 + (delta ** 2).sum(-1) * rng.chisquare(n - 1, size)) / n ** 2, clt / n
     return draw
+
+
+def _position_accumulation() -> Graph:
+    """One dense-input use per parameter; implicit batch/positions can still cancel E's stored gradient."""
+    g = Graph()
+    one, n, vocab = g.dim("one", base_size=1), g.dim("n", width=1), g.dim("vocab", base_size=8)
+    g.loss(g.linear(g.linear(g.input("u", one, encoding="dense"), n, "E"), vocab, "W"))
+    return g
+
+
+def test_one_parameter_use_does_not_certify_a_single_batch_or_position():
+    g = _position_accumulation()
+    chron = _chronology(g)
+    assert chron.flipped["W"] is False
+    assert "E" in chron.summed
+    assert _discharged(g) == set()
+    assert _carriers(g) == {"E"}
+    assert _carriers(g, stated=TRANSPOSE_PROGRAM_BRIDGE) == set()
+    # Freezing E removes its stored gradient, leaving the certified per-vector read of W.
+    g.freeze("E")
+    assert "E" not in _chronology(g).summed
+    assert _discharged(g) == {"W"}
+
+
+def _position_terms(n: int, seed: int, axis: str) -> tuple[float, float]:
+    """`_position_accumulation` at u = (+1, -1) over sequence or batch, one linear call per parameter. Mean CE with
+    identical labels gives grad E = W^T (softmax(a) - softmax(-a)) / 2, W's effective std 1/n, a = W E[:, 0]."""
+    gen = torch.Generator().manual_seed(seed)
+    W = torch.randn(8, n, generator=gen, dtype=torch.float64, requires_grad=True)
+    E = torch.randn(n, 1, generator=gen, dtype=torch.float64, requires_grad=True)
+    u = torch.tensor([1.0, -1.0], dtype=torch.float64).reshape((1, 2, 1) if axis == "sequence" else (2, 1, 1))
+    logits = torch_ops.linear(torch_ops.linear(u, E, 1, 1), W, 1, 1, 1 / n)
+    logits.retain_grad()
+    loss_fn([logits], torch.full(u.shape[:-1], seed % 8, dtype=torch.long)).backward()
+    return float(E.grad.pow(2).sum()), float(logits.grad.pow(2).sum()) / n
+
+
+@pytest.mark.parametrize("axis", ["sequence", "batch"])
+def test_one_parameter_use_accumulating_opposite_positions_keeps_the_statement_executed(axis):
+    """The dense +/- input executes one E and one W use with no fan-out or feature contraction. The exact reduced
+    model is `_shared_readout_model`, both terms divided by four by the mean loss (ratios unchanged): the numerator
+    is Theta(n^-2), denominator Theta(n^-1). Model-calibrated checks reject the per-vector band and a non-falling
+    ratio; the engine must keep RBI on E instead of replacing it with the bridge."""
+    _check_falls(lambda n, seed: _position_terms(n, seed, axis), _shared_readout_model, 6, 64, 256, SHARED_SEEDS)
+    g = _position_accumulation()
+    assert _certified(g)["W"] is False
+    assert _discharged(g) == set()
+    assert _carriers(g) == {"E"}
+    assert _carriers(g, stated=TRANSPOSE_PROGRAM_BRIDGE) == set()
 
 
 @pytest.mark.parametrize("readout", ["n", "vocab"])
@@ -948,11 +1004,11 @@ def _readout() -> Graph:
 
 def test_a_fixed_fan_out_readout_reads_its_backward_like_any_linear():
     """claims.LINEAR_BACKWARD_RANDOM's reading of W^T g rests on g's dependence on W0, whatever the fan-out: certified
-    (rho -> 0), the init reading is discharged onto the bridge; the trained reading is stated."""
+    (rho -> 0), but E's position accumulation keeps the init reading stated, as well as the trained reading."""
     assert _certified(_readout()) == {"E": True, "W": False}
-    assert _discharged(_readout()) == {"W"}
-    assert _carriers(_readout()) == set()
-    assert _carriers(_readout(), stated=TRANSPOSE_PROGRAM_BRIDGE) == {"E"}
+    assert _discharged(_readout()) == set()
+    assert _carriers(_readout()) == {"E"}
+    assert _carriers(_readout(), stated=TRANSPOSE_PROGRAM_BRIDGE) == set()
     assert _carriers(_readout(), Assumptions(), TRAINED_RANDOM_BACKWARD_INDEPENDENCE) == {"E"}
 
 
@@ -962,22 +1018,24 @@ GUARDED = {"mlp": M.mlp, "transformer": M.transformer, "tied": _tied, "reuse": _
 
 
 @pytest.mark.parametrize("make", GUARDED.values(), ids=GUARDED.keys())
-def test_a_discharge_states_the_bridge_where_the_init_reading_was(make, monkeypatch):
-    """The guard swaps the init reading for the bridge at each discharged use, on the same parameters: with the guard
-    off, the init reading's carriers are those of the two with it on."""
-    on = _carriers(make()) | _carriers(make(), stated=TRANSPOSE_PROGRAM_BRIDGE)
-    monkeypatch.setattr(chronology, "ordered", lambda facts, op: False)
-    assert _carriers(make()) == on
+def test_a_discharge_requires_a_certificate_and_states_its_bridge(make, monkeypatch):
+    """Stored sums currently keep RBI; simulate a future certificate to check that a discharge states its premise
+    on exactly the same parameters. This tests the premise plumbing without claiming that certificate exists."""
+    held = _carriers(make())
+    assert held
     assert _carriers(make(), stated=TRANSPOSE_PROGRAM_BRIDGE) == set()
+    monkeypatch.setattr(chronology, "ordered", lambda facts, op: True)
+    assert _carriers(make()) == set()
+    assert _carriers(make(), stated=TRANSPOSE_PROGRAM_BRIDGE) == held
 
 
 @pytest.mark.parametrize("gain", ["scalar", "per_feature", "one_of_two_axes", "both_axes"])
 def test_a_scalar_gain_upstream_keeps_the_statement(gain):
     """tok -> E -> tanh -> gain -> W_h -> tanh -> loss (break-it 5). A scalar gain's gradient <h, W_h^T g> sums the
     transposed vector's coordinates along its Z-dot direction (measured by break-it 5: n, not n^1/2): W_h is not
-    discharged. A per-feature gain sums nothing over features: W_h is discharged. On (n, n) features a gain over one
-    axis sums over the other (dims counted with multiplicity), W_h square over both: not discharged. A gain over
-    both repeated axes sums nothing and discharges the reading."""
+    discharged. A per-feature gain sums nothing over features, but still sums batch/positions. On (n, n) features a
+    gain over one axis sums over the other (dims counted with multiplicity). Freezing the upstream parameters
+    isolates this feature contraction: only the gains covering every feature axis then allow a per-vector use."""
     g = Graph()
     vocab, n = g.dim("vocab"), g.dim("n", width=1)
     features = (n, n) if gain in {"one_of_two_axes", "both_axes"} else (n,)
@@ -986,6 +1044,9 @@ def test_a_scalar_gain_upstream_keeps_the_statement(gain):
     g.loss(g.act(g.linear(g.gain(h, "alpha", gain_dims), features, "W_h"), "tanh", "y"))
     summed = gain in {"scalar", "one_of_two_axes"}
     assert _certified(g)["W_h"] is False
+    assert _discharged(g) == set()
+    assert "alpha" in _carriers(g)
+    assert "alpha" not in _carriers(g, stated=TRANSPOSE_PROGRAM_BRIDGE)
+    g.freeze("E")
+    g.freeze("alpha")
     assert _discharged(g) == (set() if summed else {"W_h"})
-    assert ("alpha" in _carriers(g)) is summed
-    assert ("alpha" in _carriers(g, stated=TRANSPOSE_PROGRAM_BRIDGE)) is (not summed)
