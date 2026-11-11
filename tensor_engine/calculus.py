@@ -207,7 +207,7 @@ class Optimizer:
         momentum-coherent step ``eta U sqrt(K)``; at fixed momentum its exponent is mu, so the code is unchanged).
 
         ``radius`` says which scale the equilibrium holds (`DecayRadius`). The default "update" sets radius = step,
-        so ratio = 1 and claim arithmetic reproduces the old lr * wd invariant. Only "init" carries the equilibrium-
+        so ratio = 1 and weight decay times lr is the update scale. Only "init" carries the equilibrium-
         radius principle's content; a zero-init weight has no init radius and falls back to "update". Experiments
         validate these predictions; they do not select a constant for this theory-only engine.
         """
