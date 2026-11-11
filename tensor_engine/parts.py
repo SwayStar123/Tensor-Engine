@@ -15,7 +15,7 @@ from .calculus import ManifoldPer, RowBlocks
 from .exponents import ONE, Envelope, Mono
 from .graph import Graph, Op, Tensor
 from .primitives import of
-from .provenance import init_provenance, memoized
+from .provenance import init_provenance, scoped, zero_set
 
 
 @dataclass(frozen=True)
@@ -170,7 +170,7 @@ def row_steps_mismatch(d, optimizer) -> str | None:
     """Why ``d``'s row-block steps (`Derivation.row_steps`) are not ``optimizer``'s, if they differ."""
     if d.row_steps is not None and d.row_steps[0] is optimizer:
         return None
-    with memoized(d.derived_with[1] if d.derived_with else {}):     # the derivation's zero set
+    with scoped(zero_set(d)):
         steps = row_block_steps(d, optimizer)
     held = RowBlockSteps() if d.row_steps is None else d.row_steps[1]
     if steps == held:

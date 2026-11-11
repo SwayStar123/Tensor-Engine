@@ -139,7 +139,7 @@ def _trace_arch(arch):
     cfg = RunConfig(**_target_config(arch))
     started = time.perf_counter()
     traced, derivation, _ = arms._engine(cfg)
-    findings = lint(traced, ADAM, training=arms.engine_training(traced), derivation=derivation)
+    findings = lint(traced, ADAM, training=arms.engine_training(traced, derivation), derivation=derivation)
     return {
         "seconds": time.perf_counter() - started,
         "issues": list(derivation.issues),    # every issue, `NotMaximal` included: a report, not a gate

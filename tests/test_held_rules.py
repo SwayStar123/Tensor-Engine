@@ -32,8 +32,9 @@ def crossed(d) -> dict[str, NotMaximal]:
 
 
 def test_every_verdict_is_stated_for_its_parameters():
-    """Each verdict is stated for its owners (every rule if None), grouped by kind; a held crossed fan's verdicts are
-    its `NotMaximal` issue, not a statement, and it is not listed among the other held inits."""
+    """Each verdict is stated for its owners (every parameter and factor if None), grouped by kind; a held crossed fan's
+    verdicts are its `NotMaximal` issue and a per-axis product kept, and it is not listed among the other held
+    inits."""
     graph = hourglass()
     group = "every sigma over (inner, outer): held, its coupling is returned from a certified atlas only (probe)"
     verdicts = [Verdict(Checked.HELD, ("merge", "split"), group),
@@ -42,7 +43,8 @@ def test_every_verdict_is_stated_for_its_parameters():
                 Verdict(Checked.KEPT, ("W_b",), "mu[W_b]: inner, outer coupled but pieces not identified"),
                 Verdict(Checked.KEPT, ("W_a",), "alpha[W_a]: coupled in axis groups that do not add up")]
     d = SimpleNamespace(joint_optimality_unchecked=verdicts, coupled={}, held_inits=("W_in", "split", "W_out"),
-                        params={name: SimpleNamespace(sigma=Mono()) for name in graph.params}, evaluated_factors={})
+                        params={name: SimpleNamespace(sigma=Mono()) for name in graph.params}, evaluated_factors={},
+                        factors={})
     items, by_param, issues = solve._held_stated(graph, d)
     assert [s.name for s in items] == ["inits held on joint rays", "per-axis product kept"]
     held, kept = items
@@ -51,14 +53,18 @@ def test_every_verdict_is_stated_for_its_parameters():
     assert group in merge and group in split and "init_independent_of" in split and "init_independent_of" not in merge
     assert held.statement.startswith("W_in, W_out: ")
     assert kept.statement.startswith("W_a: alpha[W_a]: coupled in axis groups that do not add up; W_b: mu[W_b]: ")
-    assert {name for name, s in by_param.items() if s[-1].name == "per-axis product kept"} == {"W_b", "W_a"}
+    assert f"merge: {group}; split: {group}, sigma[split]: " in kept.statement     # a held init is a product kept
+    assert {name for name, s in by_param.items() if s[-1].name == "per-axis product kept"} == {
+        "W_b", "W_a", "merge", "split"}
     own = {name: [item.statement for item in items] for name, items in by_param.items()}
-    assert "merge" not in own and "split" not in own
+    assert own["merge"] == [f"merge: {group}" + kept.statement[kept.statement.index(". The joint"):]]
     assert own["W_in"] == [held.statement.replace("W_in, W_out", "W_in")]
     whole = SimpleNamespace(joint_optimality_unchecked=[Verdict(Checked.KEPT, None, "every coupled rule: not sampled")],
-                            coupled={}, held_inits=(), params=dict.fromkeys(graph.params), evaluated_factors={})
+                            coupled={}, held_inits=(), params=dict.fromkeys(graph.params), evaluated_factors={},
+                            factors={"gain": Mono()})
     items, by_param, issues = solve._held_stated(graph, whole)
-    assert [s.name for s in items] == ["per-axis product kept"] and set(by_param) == set(graph.params) and not issues
+    assert [s.name for s in items] == ["per-axis product kept"] and set(by_param) == {*graph.params, "gain"}
+    assert not issues
 
 
 def test_a_crossed_init_held_on_budget_reports_its_gap_and_exports_it():

@@ -24,7 +24,8 @@ from ..assumptions import INIT_STREAM_BRANCH_ORTHOGONALITY, SYMMETRIC_ACT_INPUT
 from .act_lower import ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER
 from .core import F, Claim, PROBABILITY, claim_exports
 from .elementwise import ACT_HARDSIGMOID_FORWARD, ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
-from .norm import L2_NORM_BACKWARD, L2_NORM_OUTPUT, NORMALIZED_RESIDUAL_FORWARD, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
+from .norm import (L2_NORM_BACKWARD, L2_NORM_OUTPUT, LAYER_NORM_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, RMS_NORM_BACKWARD,
+                   RMS_NORM_OUTPUT)
 
 AREA = "Positivity"
 # Lean modules the generated statements import: the executable ops of the areas whose primitives are bounded here, and
@@ -283,6 +284,37 @@ RMS_NORM_BACKWARD_LOWER_INIT = Claim(
 ∀ (N β γ ξ : ℝ), 0 < N →
   (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ ξ) ^ 2 / 2
     = (N ^ ({c0_g} * β + {c0_gain} * γ + {c0_x} * ξ)) ^ 2 / 2
+""",
+)
+
+LAYER_NORM_BACKWARD_LOWER_INIT = Claim(
+    name="layer_norm_backward_lower_init",
+    used_by="ATTAINS (norm backward, centred kind, at init: the term g + gain - x of `layer_norm_backward` is attained)",
+    statement=("The centred analogue of `rms_norm_backward_lower_init` (`Ops.layernormVjp`, z = centre x, "
+               "R^2 = ms(z) + eps > 0, r = ms(z)/R^2, n > 0): for u with pairwise uncorrelated L^2 coordinates of "
+               "second moment s^2 and a fixed x: E[ms(dx)] = (1 - (1 + r (2 - r)) / n) s^2 / R^2 exactly (centring "
+               "removes E(sum u)^2 / n = s^2, the radial part r (2 - r) s^2), hence >= (1 - 2/n) s^2 / R^2. "
+               "Exponent g + gain - x attained at init with constant 1 - 2/n >= 1/3 (n >= 3). A gradient constant "
+               "over the entries is annihilated, one along the output shrunk by eps / (ms(z) + eps) (zero only at "
+               "eps = 0): in training the term is attained only under `bounded centred share`."),
+    terms=LAYER_NORM_BACKWARD.terms,
+    lean_identity=PROBABILITY + """
+  (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),
+  0 < n → 0 ≤ eps → 0 < Ops.meanSquare n (Ops.centre n x) + eps →
+  (∀ j, MemLp (u j) 2) →
+  (∀ i j, i ≠ j → ∫ ω, u i ω * u j ω = 0) →
+  (∀ j, ∫ ω, (u j ω) ^ 2 = s ^ 2) →
+  ∫ ω, Ops.meanSquare n (Ops.layernormVjp eps (fun j => u j ω) x)
+      = (1 - (1 + Ops.meanSquare n (Ops.centre n x) / (Ops.meanSquare n (Ops.centre n x) + eps)
+              * (2 - Ops.meanSquare n (Ops.centre n x) / (Ops.meanSquare n (Ops.centre n x) + eps))) / n)
+        * (s ^ 2 / (Ops.meanSquare n (Ops.centre n x) + eps)) ∧
+    (1 - 2 / (n : ℝ)) * (s ^ 2 / (Ops.meanSquare n (Ops.centre n x) + eps))
+      ≤ ∫ ω, Ops.meanSquare n (Ops.layernormVjp eps (fun j => u j ω) x)
+""",
+    lean_scaling="""
+∀ (N β γ ξ : ℝ), 0 < N →
+  (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ ξ) ^ 2 / 3
+    = (N ^ ({c0_g} * β + {c0_gain} * γ + {c0_x} * ξ)) ^ 2 / 3
 """,
 )
 
@@ -595,7 +627,15 @@ def _renormalised_inputs(op, init) -> bool:
 # Lower entries whose side conditions are structural: condition name -> predicate (op, `attainment.InitStructure`);
 # where one fails the entry reads as upper_only for that op. READINGS: what an attained entry rests on, stated where an
 # op of its kind (and activation) meets its structural conditions.
+def _three_centred_entries(op, init) -> bool:
+    """A centred norm's init constant 1 - 2/n is positive (n >= 3 entries per statistic); other norms centre nothing."""
+    from ..primitives.norm import three_centred_entries
+    return op.attrs.get("norm_kind", "rms") != "layer" or three_centred_entries(op)
+
+
 STRUCTURAL = {
+    **{('norm', 'backward', 'layer_norm_backward', 0, role): {"three centred entries": _three_centred_entries}
+       for role in ('in0: g+sigma-x0', 'in0: g-x0')},
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
@@ -604,7 +644,8 @@ STRUCTURAL = {
 CLAIMS: tuple[Claim, ...] = (
     NONCANCEL_CORRELATED, NONCANCEL_SUM, CENTRED_SUM_NONCANCEL, FRESH_WEIGHT_CONDITIONING, FRESH_WEIGHT_CONDITIONING_SUM,
     NONCANCEL_STRICT_DOMINANCE,
-    RMS_NORM_OUTPUT_LOWER, L2_NORM_OUTPUT_LOWER, RMS_NORM_BACKWARD_LOWER_INIT, L2_NORM_BACKWARD_LOWER_INIT,
+    RMS_NORM_OUTPUT_LOWER, L2_NORM_OUTPUT_LOWER, RMS_NORM_BACKWARD_LOWER_INIT, LAYER_NORM_BACKWARD_LOWER_INIT,
+    L2_NORM_BACKWARD_LOWER_INIT,
     SOFTMAX_SPREAD_LOWER, ATTEND_NOISE_LOWER, SOFTMAX_BACKWARD_LOWER_INIT, CONTRACT_SELF_LOWER,
     LERP_LOWER, OFFSET_LOWER, MUL_LOWER_GLU,
     GAUSSIAN_LAYER_KURTOSIS,
@@ -615,7 +656,8 @@ CLAIMS: tuple[Claim, ...] = (
 # Gaussian init, satisfy the uncorrelatedness hypotheses)
 EXTRA_THEOREMS: tuple[str, ...] = ("centred_sum_noncancel_rademacher", "fresh_weight_conditioning_witness",
                                   "fresh_weight_conditioning_sum_witness",
-                                  "rms_norm_backward_lower_init_independent", "l2_norm_backward_lower_init_independent",
+                                  "rms_norm_backward_lower_init_independent", "layer_norm_backward_lower_init_independent",
+                                   "l2_norm_backward_lower_init_independent",
                                    "softmax_backward_lower_init_independent", "attend_noise_lower_independent",
                                    "mul_lower_glu_gaussian",
                                    # the helper lemmas the claims are assembled from (generic, reusable)
@@ -1120,10 +1162,13 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('norm', 'delta', 'rms_norm_output', 0, 'sigma'):
         ("upper_only: the saturated bound (the output's own scale): attained only by a change comparable "
          'to the input (a rotation by Theta(1))'),
-    ('norm', 'backward', 'l2_norm_backward', 0, 'in0: g+sigma-x0'): 'lower: l2_norm_backward_lower_init',
-    ('norm', 'backward', 'l2_norm_backward', 0, 'in0: g-x0'): 'lower: l2_norm_backward_lower_init',
-    ('norm', 'backward', 'rms_norm_backward', 0, 'in0: g+sigma-x0'): 'lower: rms_norm_backward_lower_init',
-    ('norm', 'backward', 'rms_norm_backward', 0, 'in0: g-x0'): 'lower: rms_norm_backward_lower_init',
+    # the init lower bounds need a pairwise uncorrelated cotangent, which the graph does not establish (a loss on the
+    # output's magnitude shrinks to the eps scale, a centred norm's output averaged vanishes): attained only under the
+    # stated share
+    **{('norm', 'backward', f'{kind}_norm_backward', 0, role):
+       f'conditional: {kind}_norm_backward_lower_init given bounded {share} share'
+       for kind, share in (('l2', 'radial'), ('rms', 'radial'), ('layer', 'centred'))
+       for role in ('in0: g+sigma-x0', 'in0: g-x0')},
     ('norm', 'param_activation', 'gain_param_gradient', 0, '1'):
         ('upper_only: the coherent term needs sum_c x_c not to cancel (an assumption: random-sign x over-'
          'estimates)'),
@@ -1279,7 +1324,8 @@ READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT
             **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items()
                if key[0] == 'act' and how.startswith('lower: ') and how.removeprefix('lower: ') in _PAIRED}}
 
-ATTAIN_KINDS = ("exact", "lower", "upper_only")
+# conditional: "<lower-bound claim> given <stated premises, joined by '; '>", attained only under that premise (unchecked)
+ATTAIN_KINDS = ("exact", "lower", "conditional", "upper_only")
 
 
 def attains(kind: str, direction: str, source: str, term: int, role: str) -> tuple[str, str]:

@@ -567,12 +567,13 @@ def test_measurement_rederives_the_route_exposure():
     k, n = base["topk"], base["experts"]
     members = {op.param.name for op in g.ops if "support_over" in op.attrs}
     assert {"W_gate", "W_up", "W_down"} <= members
-    built = parameter_exposures(g)
+    built = parameter_exposures(g, {op.output.name for op in g.ops if op.param is not None})
     declared = Fraction(g.dims["topk"].base_size, g.dims["experts"].base_size)
     assert {built[name].constant for name in members} == {declared}
     measured_graph = validate.at_measurement(g, base, {}, batch=2, seq=16)
     assert {op.param.name for op in measured_graph.ops if "support_over" in op.attrs} == members
-    exposures = parameter_exposures(measured_graph)
+    exposures = parameter_exposures(
+        measured_graph, {op.output.name for op in measured_graph.ops if op.param is not None})
     assert {exposures[name].constant for name in members} == {Fraction(k, n)} != {declared}
     for op in measured_graph.ops:
         if op.param is not None and op.param.name in members:
@@ -1876,9 +1877,26 @@ def _differences(base_d, d) -> list[tuple[str, object]]:
             continue
         if isinstance(after, dict) and isinstance(before, dict):
             out += [(f.name, k) for k in before.keys() | after.keys() if repr(before.get(k)) != repr(after.get(k))]
+        elif isinstance(after, frozenset):
+            if before != after:             # a set's repr carries its iteration order, not its contents
+                out.append((f.name, None))
         elif repr(before) != repr(after):
             out.append((f.name, None))
     return out
+
+
+def test_derivation_differences_read_a_set_by_its_members():
+    """Equal `gradient_uses` built in different orders are no difference; a member more is one."""
+    class Reordered(frozenset):
+        """The same members, printed in another order (as a set built another way can be)."""
+        def __repr__(self):
+            return f"frozenset({sorted(self, reverse=True)})"
+
+    base = derive_for(mlp(2), ADAM)
+    same = dataclasses.replace(base, gradient_uses=Reordered(base.gradient_uses))
+    assert repr(same.gradient_uses) != repr(base.gradient_uses) and _differences(base, same) == []
+    assert _differences(base, dataclasses.replace(base, gradient_uses=base.gradient_uses | {"x"})) == [
+        ("gradient_uses", None)]
 
 
 def _unexplained(label, baseline, base_d, checks, d, allowance) -> str | None:
