@@ -56,7 +56,7 @@ PILOT_FIRST_SEED = 2 * 10 ** 6
 # PROTOCOL 1a.1, per model at its registered widths: the rows' pilot size (`rows_pilot_seeds`; other widths and
 # module_conformance keep `pilot_seeds`), the size minimising pilot + count read from the model's CPU pilot
 # (`seeds.pilot_size`, `seed_options.py --pilot-size`); a row still unresolved at it leaves no count (`seeds.bounded`)
-PILOT_SIZES = {"llama": 40, "deepseek": 22364}
+PILOT_SIZES = {"llama": 44, "deepseek": 53585}
 POWER = 0.95    # PROTOCOL 1a.1: the power each low-side test and slope margin must reach at the count its pilot derives
 # PROTOCOL 1a.1: the slowest vanishing the low side must detect at that count, RMS ~ its law times n^-DECAY
 DECAY = 0.3
@@ -758,30 +758,25 @@ def _polar_check(key):
 
 def lack_of_fit(fit, level):
     """{"D2", "D2_threshold", "D2_reading", "D2_rejects", "D2_undetermined"} of ``fit``'s lack-of-fit test at ``level``
-    (threshold `lack_of_fit_threshold` at p). An exact law: Hotelling's T², a float rejection decided again on an
-    enclosed exact annihilator (`exact_hotelling`) against `certified_threshold`. A mix: p37's two-cone T± = n
-    min(d²(Z̄, K), d²(−Z̄, K)) (Theorem 9), rejected only on a certified lower bound past `certified_threshold`. Levels:
-    `claims.CERTIFIED_REJECTION_LEVEL`, an exact law's `claims.EXACT_LAW_LEVEL`, given
-    `assumptions.GAUSSIAN_GATE_SEEDS`. First, where the count recorded two functionals (``functionals``: c = M w, fixed
-    before the gate's seeds) that `recorded_polar` certifies, both sides' n `directional` statistics ("certified lower
-    bound, the count's functionals": each at most its side's part of T±; the rejection the count's power rests on,
-    `seeds.directional_power`). Else the numerical cone's T± (an upper bound) within the threshold passes ("numerical");
-    else each side's `certified_distance` (from −e₀, polar to K as it stands, else from its numerical direction)
-    ("certified lower bound", their smaller); a numerical rejection not certified passes where each certificate decided
-    (`polar_support`) and is undetermined where one ran out undecided, as is an exact law whose `exact_hotelling` stays
-    singular."""
+    (threshold `lack_of_fit_threshold` at p). An exact law: Hotelling's T², decided by `exact_hotelling`'s certified
+    lower bound against `certified_threshold`. A mix: p37's two-cone T± = n min(d²(Z̄, K), d²(−Z̄, K)) (Theorem 9),
+    rejected only on a certified lower bound past `certified_threshold`. Levels: `claims.CERTIFIED_REJECTION_LEVEL`, an
+    exact law's `claims.EXACT_LAW_LEVEL`, given `assumptions.GAUSSIAN_GATE_SEEDS`. First, where the count recorded two
+    functionals (``functionals``: c = M w, fixed before the gate's seeds) that `recorded_polar` certifies, both sides'
+    n `directional` statistics ("certified lower bound, the count's functionals": each at most its side's part of T±;
+    the rejection the count's power rests on, `seeds.directional_power`). Else the numerical cone's T± (an upper bound)
+    within the threshold passes ("numerical"); else each side's `certified_distance` (from −e₀, polar to K as it
+    stands, else from its numerical direction) ("certified lower bound", their smaller); a numerical rejection not
+    certified passes where each certificate decided (`polar_support`) and is undetermined where one ran out undecided,
+    as is an exact law whose `exact_hotelling` stays singular."""
     n = fit["df"] + 1
     threshold = lack_of_fit_threshold(level, fit["p"], n)
     if "mix" not in fit:
-        d2 = float(n * cone_distance(fit["centre"], fit["cov"], None)[0])
-        if d2 <= threshold * (1 - 1e-6):      # clear of the threshold by far more than the float error
-            return {"D2": d2, "D2_threshold": threshold, "D2_reading": "Hotelling's T²", "D2_rejects": False,
-                    "D2_undetermined": False}
         exact = exact_hotelling(fit)
         if exact is None:
-            return {"D2": d2, "D2_threshold": threshold, "D2_rejects": False, "D2_undetermined": True,
-                    "D2_reading": "undetermined: the float T² is past the threshold and `exact_hotelling`'s covariance "
-                    "enclosure is singular"}
+            return {"D2": float(n * cone_distance(fit["centre"], fit["cov"], None)[0]), "D2_threshold": threshold,
+                    "D2_rejects": False, "D2_undetermined": True,
+                    "D2_reading": "undetermined: `exact_hotelling`'s covariance enclosure is singular"}
         return {"D2": float(exact), "D2_threshold": threshold, "D2_reading": "Hotelling's T², exact",
                 "D2_rejects": exact > certified_threshold(level, fit["p"], n), "D2_undetermined": False}
     target = certified_threshold(level, fit["p"], n)

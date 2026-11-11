@@ -620,18 +620,10 @@ def mutant_power(fit, decay, n, level):
     found = release_seeds.decayed(fit, decay)
     if "mix" not in fit:
         return release_seeds.decay_power(found, n, level), None
-    _, _, _, mapping = found
     d = release_seeds.decay_factor(fit, decay)
-    lead = np.asarray(fit["ratios"], dtype=float) ** float(Fraction(fit["exponents"][0]))
-    sides = release_seeds.candidates(fit)
-    deltas = []
-    for side in sides:
-        deltas.append([])
-        for w in side:
-            c = mapping @ np.array([float(x) for x in w])
-            scaled = c * d * lead
-            deltas[-1].append(float(c @ (d * np.asarray(fit["curve"], dtype=float))
-                                    / math.sqrt(scaled @ np.asarray(fit["sigma"], dtype=float) @ scaled)))
+    lead = d * np.asarray(fit["ratios"], dtype=float) ** float(Fraction(fit["exponents"][0]))
+    cov = np.asarray(fit["sigma"], dtype=float) * np.outer(lead, lead)      # diag(d) Σ_y diag(d)
+    sides, deltas = release_seeds.candidate_gaps(fit, d * np.asarray(fit["curve"], dtype=float), cov)
     gaps, functionals = release_seeds.chosen(sides, deltas)
     return release_seeds.directional_power(gaps, n, level), release_seeds.record(fit, functionals)
 
