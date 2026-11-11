@@ -2865,8 +2865,11 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
                 derivation.params[name].eps_gradient = gradient
             derivation.coupled = _sampled_readers(derivation, optimizer, slices, steps)
         _report_balls(graph, derivation)
-        for name, regimes in backward_regimes(graph, derivation.assumptions, derivation.scales).items():   # beside `_solve`'s
-            derivation.param_stated[name] = regimes + derivation.param_stated.get(name, ())
+        regimes = backward_regimes(graph, derivation.assumptions, derivation.scales)      # beside `_solve`'s
+        solved = derivation.param_stated          # in graph order, not the order the solve first stated a parameter
+        derivation.param_stated = {name: regimes.get(name, ()) + solved.get(name, ())
+                                   for name in dict.fromkeys([*graph.params, *regimes, *solved])
+                                   if name in regimes or name in solved}
         for name, items in steps.param_stated.items():      # each sliced step rests on its row-block statements
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
         held, by_param = _held_stated(derivation)
@@ -4090,7 +4093,7 @@ def _state_bound(graph: Graph, d: Derivation, bound: dict[str, dict[str, frozens
             d.enforced[family] = tuple(dict.fromkeys(d.enforced.get(family, ()) + (label,)))
             # a param-less free multiplier keys by its tensor, as the verdicts `_held_stated` reads do: its statement
             # reaches `Derivation.stated` (`_derive_for`), no `Rule`
-            for name in {_rule_param(graph, v) for v in moved}:
+            for name in dict.fromkeys(_rule_param(graph, v) for v in sorted(moved, key=str)):
                 if STATED_DESIDERATA[family] not in d.param_stated.get(name, ()):
                     d.param_stated[name] = d.param_stated.get(name, ()) + (STATED_DESIDERATA[family],)
 
