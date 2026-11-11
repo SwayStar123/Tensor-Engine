@@ -1,0 +1,253 @@
+import Mathlib.Algebra.Order.Chebyshev
+import TensorEngine.Proofs.Blocks.RectZdot.RayTransfer
+
+/-! Deterministic estimates for bounded Lipschitz nonlinearities (the inputs of `RayReal`). -/
+
+open MeasureTheory ProbabilityTheory Filter Topology
+
+noncomputable section
+
+namespace TensorEngine.Blocks
+
+open Programs Programs.GenX
+
+section Det
+
+lemma card_Ico_le {w : ℕ} (p p' : ℕ) :
+    ((Finset.univ : Finset (Fin w)).filter (fun j : Fin w => p ≤ (j : ℕ) ∧ (j : ℕ) < p')).card ≤ p' - p := by
+  have := Finset.card_le_card_of_injOn (s := (Finset.univ : Finset (Fin w)).filter
+      (fun j : Fin w => p ≤ (j : ℕ) ∧ (j : ℕ) < p')) (t := Finset.Ico p p') (fun j : Fin w => (j : ℕ))
+    (fun j hj => Finset.mem_Ico.2 (Finset.mem_filter.1 hj).2) (fun j _ j' _ h => Fin.ext h)
+  simpa using this
+
+/-- Pointwise bound of the input difference of two masked rescaled rows with bounded values. -/
+lemma input_pt_b (a1 a2 σ B u1 u2 : ℝ) (h1 : |u1| ≤ B) (h2 : |u2| ≤ B) (p1 p2 j : ℕ) :
+    ((if j < p1 then a1 * (σ * u1) else 0) - (if j < p2 then a2 * (σ * u2) else 0)) ^ 2
+      ≤ 2 * σ ^ 2 * a1 ^ 2 * (u1 - u2) ^ 2 + 2 * σ ^ 2 * (a1 - a2) ^ 2 * B ^ 2
+        + σ ^ 2 * B ^ 2 * (a1 ^ 2 + a2 ^ 2) * (if min p1 p2 ≤ j ∧ j < max p1 p2 then 1 else 0) := by
+  have hu1 : u1 ^ 2 ≤ B ^ 2 := by simpa [sq_abs] using pow_le_pow_left₀ (abs_nonneg _) h1 2
+  have hu2 : u2 ^ 2 ≤ B ^ 2 := by simpa [sq_abs] using pow_le_pow_left₀ (abs_nonneg _) h2 2
+  refine (input_pt a1 a2 σ u1 u2 p1 p2 j).trans ?_
+  have e1 : 2 * σ ^ 2 * (a1 - a2) ^ 2 * (if j < p2 then u2 ^ 2 else 0) ≤ 2 * σ ^ 2 * (a1 - a2) ^ 2 * B ^ 2 := by
+    refine mul_le_mul_of_nonneg_left ?_ (by positivity)
+    split_ifs
+    · exact hu2
+    · positivity
+  have e2 : σ ^ 2 * a1 ^ 2 * (if p2 ≤ j ∧ j < p1 then u1 ^ 2 else 0)
+      + σ ^ 2 * a2 ^ 2 * (if p1 ≤ j ∧ j < p2 then u2 ^ 2 else 0)
+      ≤ σ ^ 2 * B ^ 2 * (a1 ^ 2 + a2 ^ 2) * (if min p1 p2 ≤ j ∧ j < max p1 p2 then 1 else 0) := by
+    have t1 : σ ^ 2 * a1 ^ 2 * u1 ^ 2 ≤ σ ^ 2 * a1 ^ 2 * B ^ 2 :=
+      mul_le_mul_of_nonneg_left hu1 (by positivity)
+    have t2 : σ ^ 2 * a2 ^ 2 * u2 ^ 2 ≤ σ ^ 2 * a2 ^ 2 * B ^ 2 :=
+      mul_le_mul_of_nonneg_left hu2 (by positivity)
+    have t3 : 0 ≤ σ ^ 2 * a1 ^ 2 * B ^ 2 := by positivity
+    have t4 : 0 ≤ σ ^ 2 * a2 ^ 2 * B ^ 2 := by positivity
+    by_cases c1 : p2 ≤ j ∧ j < p1
+    · have hc : min p1 p2 ≤ j ∧ j < max p1 p2 :=
+        ⟨(min_le_right _ _).trans c1.1, lt_of_lt_of_le c1.2 (le_max_left _ _)⟩
+      have c2 : ¬ (p1 ≤ j ∧ j < p2) := fun h => absurd c1.2 (not_lt.2 h.1)
+      simp only [c1, c2, hc, and_self, ↓reduceIte, mul_zero, add_zero, mul_one]
+      nlinarith
+    · by_cases c2 : p1 ≤ j ∧ j < p2
+      · have hc : min p1 p2 ≤ j ∧ j < max p1 p2 :=
+          ⟨(min_le_left _ _).trans c2.1, lt_of_lt_of_le c2.2 (le_max_right _ _)⟩
+        simp only [c1, c2, hc, and_self, ↓reduceIte, mul_zero, zero_add, mul_one]
+        nlinarith
+      · simp only [c1, c2, ↓reduceIte, mul_zero, add_zero]
+        split_ifs <;> positivity
+  linarith
+
+lemma ms_input_le_b {w : ℕ} (p1 p2 : ℕ) (a1 a2 σ B : ℝ) (u1 u2 : Fin w → ℝ) (h1 : ∀ j, |u1 j| ≤ B)
+    (h2 : ∀ j, |u2 j| ≤ B) :
+    Stab.ms (fun j : Fin w => (if (j : ℕ) < p1 then a1 * (σ * u1 j) else 0)
+        - (if (j : ℕ) < p2 then a2 * (σ * u2 j) else 0))
+      ≤ 2 * σ ^ 2 * a1 ^ 2 * Stab.ms (fun j => u1 j - u2 j) + 2 * σ ^ 2 * (a1 - a2) ^ 2 * B ^ 2
+        + σ ^ 2 * B ^ 2 * (a1 ^ 2 + a2 ^ 2) *
+          (((Finset.univ : Finset (Fin w)).filter (fun j : Fin w => min p1 p2 ≤ (j : ℕ) ∧ (j : ℕ) < max p1 p2)).card
+            / (w : ℝ)) := by
+  rcases Nat.eq_zero_or_pos w with rfl | hw
+  · simp [Stab.ms]
+    positivity
+  have hw' : (0 : ℝ) < w := by exact_mod_cast hw
+  unfold Stab.ms
+  have hsum : (∑ j : Fin w, (if min p1 p2 ≤ (j : ℕ) ∧ (j : ℕ) < max p1 p2 then (1 : ℝ) else 0))
+      = (((Finset.univ : Finset (Fin w)).filter
+        (fun j : Fin w => min p1 p2 ≤ (j : ℕ) ∧ (j : ℕ) < max p1 p2)).card : ℝ) := by
+    rw [← Finset.sum_filter]
+    simp
+  calc (∑ j : Fin w, ((if (j : ℕ) < p1 then a1 * (σ * u1 j) else 0)
+          - (if (j : ℕ) < p2 then a2 * (σ * u2 j) else 0)) ^ 2) / w
+      ≤ (∑ j : Fin w, (2 * σ ^ 2 * a1 ^ 2 * (u1 j - u2 j) ^ 2 + 2 * σ ^ 2 * (a1 - a2) ^ 2 * B ^ 2
+          + σ ^ 2 * B ^ 2 * (a1 ^ 2 + a2 ^ 2) *
+            (if min p1 p2 ≤ (j : ℕ) ∧ (j : ℕ) < max p1 p2 then 1 else 0))) / w :=
+        div_le_div_of_nonneg_right (Finset.sum_le_sum fun j _ => input_pt_b a1 a2 σ B _ _ (h1 j) (h2 j) p1 p2 j)
+          hw'.le
+    _ = _ := by
+        simp only [Finset.sum_add_distrib, ← Finset.mul_sum, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
+          nsmul_eq_mul, hsum]
+        field_simp
+
+lemma real_avg_ineq {a b q X X' Y Y' Bf : ℝ} (hBf : 0 ≤ Bf) (hq : 0 < q) (hqa : q ≤ a) (hqb : q ≤ b)
+    (hab : a - q ≤ |a - b|) (hba : b - q ≤ |a - b|) (hqab : q * q ≤ a * b)
+    (hX : |X - X'| ≤ Bf * (a - q)) (hY : |Y - Y'| ≤ Bf * (b - q)) (hY' : |Y'| ≤ Bf * q) :
+    |X / a - Y / b| ≤ 3 * Bf * |a - b| / q + |X' - Y'| / a := by
+  have ha : 0 < a := lt_of_lt_of_le hq hqa
+  have hb : 0 < b := lt_of_lt_of_le hq hqb
+  have e : X / a - Y / b = (X - X') / a + (X' - Y') / a + (Y' / a - Y' / b) + (Y' - Y) / b := by
+    field_simp
+    ring
+  have mono : ∀ (t s c : ℝ), 0 ≤ t → t ≤ s → q ≤ c → Bf * t / c ≤ Bf * s / q := fun t s c ht hts hc =>
+    div_le_div₀ (mul_nonneg hBf (ht.trans hts)) (mul_le_mul_of_nonneg_left hts hBf) hq hc
+  have b1 : |(X - X') / a| ≤ Bf * |a - b| / q := by
+    rw [abs_div, abs_of_pos ha]
+    refine (div_le_div_of_nonneg_right hX ha.le).trans ?_
+    exact mono _ _ _ (by linarith) hab hqa
+  have b4 : |(Y' - Y) / b| ≤ Bf * |a - b| / q := by
+    rw [abs_div, abs_of_pos hb, abs_sub_comm]
+    refine (div_le_div_of_nonneg_right hY hb.le).trans ?_
+    exact mono _ _ _ (by linarith) hba hqb
+  have b3 : |Y' / a - Y' / b| ≤ Bf * |a - b| / q := by
+    have : Y' / a - Y' / b = Y' * (b - a) / (a * b) := by field_simp
+    rw [this, abs_div, abs_mul, abs_of_pos (mul_pos ha hb), abs_sub_comm b a]
+    calc |Y'| * |a - b| / (a * b) ≤ Bf * q * |a - b| / (a * b) :=
+          div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_right hY' (abs_nonneg _)) (mul_pos ha hb).le
+      _ ≤ Bf * |a - b| / q := by
+          rw [div_le_div_iff₀ (mul_pos ha hb) hq]
+          have : 0 ≤ Bf * |a - b| := mul_nonneg hBf (abs_nonneg _)
+          nlinarith
+  have b2 : |(X' - Y') / a| = |X' - Y'| / a := by rw [abs_div, abs_of_pos ha]
+  rw [e]
+  have h1 := abs_add_le ((X - X') / a + (X' - Y') / a + (Y' / a - Y' / b)) ((Y' - Y) / b)
+  have h2 := abs_add_le ((X - X') / a + (X' - Y') / a) (Y' / a - Y' / b)
+  have h3 := abs_add_le ((X - X') / a) ((X' - Y') / a)
+  rw [b2] at h3
+  have : 3 * Bf * |a - b| / q = Bf * |a - b| / q + Bf * |a - b| / q + Bf * |a - b| / q := by ring
+  rw [this]
+  linarith
+
+lemma tail_sum_le {w : ℕ} (g : Fin w → ℝ) {Bf : ℝ} (hB : 0 ≤ Bf) (hg : ∀ j, |g j| ≤ Bf) {p p' : ℕ}
+    (hp : p ≤ p') :
+    |(∑ j : Fin w, if (j : ℕ) < p' then g j else 0) - (∑ j : Fin w, if (j : ℕ) < p then g j else 0)|
+      ≤ Bf * ((p' : ℝ) - p) := by
+  have e : (∑ j : Fin w, if (j : ℕ) < p' then g j else 0) - (∑ j : Fin w, if (j : ℕ) < p then g j else 0)
+      = ∑ j ∈ (Finset.univ : Finset (Fin w)).filter (fun j : Fin w => p ≤ (j : ℕ) ∧ (j : ℕ) < p'), g j := by
+    rw [Finset.sum_filter, ← Finset.sum_sub_distrib]
+    refine Finset.sum_congr rfl fun j _ => ?_
+    by_cases h1 : (j : ℕ) < p
+    · have h1' : (j : ℕ) < p' := lt_of_lt_of_le h1 hp
+      simp [h1, h1', not_le.2 h1]
+    · by_cases h2 : (j : ℕ) < p'
+      · simp [h1, h2, not_lt.1 h1]
+      · simp [h1, h2]
+  rw [e]
+  refine (Finset.abs_sum_le_sum_abs _ _).trans ?_
+  refine (Finset.sum_le_sum fun j _ => hg j).trans ?_
+  rw [Finset.sum_const, nsmul_eq_mul]
+  have hc := card_Ico_le (w := w) p p'
+  have : ((((Finset.univ : Finset (Fin w)).filter (fun j : Fin w => p ≤ (j : ℕ) ∧ (j : ℕ) < p')).card : ℕ) : ℝ)
+      ≤ (p' : ℝ) - p := by
+    have := (Nat.cast_le (α := ℝ)).2 hc
+    rwa [Nat.cast_sub hp] at this
+  nlinarith
+
+/-- The average of a bounded Lipschitz test over the first p1 rows of one array and the first p2 rows of another,
+    both programs' rows being close. -/
+lemma avg_det {w K : ℕ} (f : (Fin K → ℝ) → ℝ) {Bf Lf κ : ℝ} (hBf : 0 ≤ Bf) (hLf : 0 ≤ Lf) (hκ : 0 < κ)
+    (hb : ∀ u, |f u| ≤ Bf) (hl : ∀ u v, |f u - f v| ≤ Lf * ‖u - v‖) (v1 v2 : Fin w → Fin K → ℝ) {p1 p2 : ℕ}
+    (hp1 : p1 ≤ w) (hq : κ * w ≤ min p1 p2) (hκw : 0 < κ * w) :
+    |(∑ j : Fin w, if (j : ℕ) < p1 then f (v1 j) else 0) / p1
+        - (∑ j : Fin w, if (j : ℕ) < p2 then f (v2 j) else 0) / p2|
+      ≤ 3 * Bf * |(p1 : ℝ) - p2| / (min p1 p2 : ℕ) + Lf * Real.sqrt ((∑ s : Fin K, Stab.ms (fun i => v1 i s - v2 i s)) / κ) := by
+  set q := min p1 p2 with hqdef
+  have hq0 : (0 : ℝ) < q := lt_of_lt_of_le hκw hq
+  have hqa : (q : ℝ) ≤ p1 := by exact_mod_cast min_le_left _ _
+  have hqb : (q : ℝ) ≤ p2 := by exact_mod_cast min_le_right _ _
+  have hqw : (q : ℝ) ≤ w := hqa.trans (by exact_mod_cast hp1)
+  have hw0 : (0 : ℝ) < w := by
+    by_contra h
+    have : (w : ℝ) = 0 := le_antisymm (not_lt.1 h) (Nat.cast_nonneg w)
+    rw [this, mul_zero] at hκw
+    exact lt_irrefl _ hκw
+  set g1 : Fin w → ℝ := fun j => f (v1 j)
+  set g2 : Fin w → ℝ := fun j => f (v2 j)
+  have hbl : ∀ j, |g1 j| ≤ Bf := fun j => hb _
+  have hbl2 : ∀ j, |g2 j| ≤ Bf := fun j => hb _
+  have hS0 : ∀ g : Fin w → ℝ, (∑ j : Fin w, if (j : ℕ) < 0 then g j else 0) = 0 := fun g => by simp
+  have hmain := real_avg_ineq (a := p1) (b := p2) (q := q)
+    (X := ∑ j : Fin w, if (j : ℕ) < p1 then g1 j else 0) (X' := ∑ j : Fin w, if (j : ℕ) < q then g1 j else 0)
+    (Y := ∑ j : Fin w, if (j : ℕ) < p2 then g2 j else 0) (Y' := ∑ j : Fin w, if (j : ℕ) < q then g2 j else 0)
+    hBf hq0 hqa hqb
+    (by rcases le_total p1 p2 with h | h
+        · have : (q : ℝ) = p1 := by rw [hqdef, min_eq_left h]
+          rw [this]; simp [abs_nonneg]
+        · have : (q : ℝ) = p2 := by rw [hqdef, min_eq_right h]
+          rw [this]; exact le_trans (by linarith [(Nat.cast_le (α := ℝ)).2 h]) (le_abs_self _))
+    (by rcases le_total p1 p2 with h | h
+        · have : (q : ℝ) = p1 := by rw [hqdef, min_eq_left h]
+          rw [this, abs_sub_comm]; exact le_abs_self _
+        · have : (q : ℝ) = p2 := by rw [hqdef, min_eq_right h]
+          rw [this]; simp)
+    (mul_le_mul hqa hqb hq0.le (hq0.le.trans hqa))
+    (tail_sum_le g1 hBf hbl (min_le_left p1 p2))
+    (tail_sum_le g2 hBf hbl2 (min_le_right p1 p2))
+    (by have := tail_sum_le g2 hBf hbl2 (Nat.zero_le q)
+        rwa [hS0, sub_zero, Nat.cast_zero, sub_zero] at this)
+  set S : ℝ := ∑ s : Fin K, Stab.ms (fun i => v1 i s - v2 i s) with hSdef
+  have hS0' : 0 ≤ S := Finset.sum_nonneg fun s _ => Stab.ms_nonneg _
+  have hdiff : |(∑ j : Fin w, if (j : ℕ) < q then g1 j else 0) - (∑ j : Fin w, if (j : ℕ) < q then g2 j else 0)|
+      ≤ Lf * Real.sqrt (q * w * S) := by
+    set sq := (Finset.univ : Finset (Fin w)).filter (fun j : Fin w => (j : ℕ) < q) with hsq
+    have e : (∑ j : Fin w, if (j : ℕ) < q then g1 j else 0) - (∑ j : Fin w, if (j : ℕ) < q then g2 j else 0)
+        = ∑ j ∈ sq, (g1 j - g2 j) := by
+      rw [Finset.sum_sub_distrib, hsq, Finset.sum_filter, Finset.sum_filter]
+    rw [e]
+    set T : ℝ := ∑ j ∈ sq, ‖v1 j - v2 j‖ with hT
+    have h1 : |∑ j ∈ sq, (g1 j - g2 j)| ≤ Lf * T := by
+      refine (Finset.abs_sum_le_sum_abs _ _).trans ?_
+      rw [hT, Finset.mul_sum]
+      exact Finset.sum_le_sum fun j _ => hl _ _
+    have hT0 : 0 ≤ T := Finset.sum_nonneg fun j _ => norm_nonneg _
+    have hcard : (sq.card : ℝ) ≤ q := by
+      have := card_Ico_le (w := w) 0 q
+      have h' : sq.card ≤ q := by simpa [hsq] using this
+      exact_mod_cast h'
+    have h2 : T ^ 2 ≤ sq.card * ∑ j ∈ sq, ‖v1 j - v2 j‖ ^ 2 := sq_sum_le_card_mul_sum_sq
+    have h3 : ∑ j ∈ sq, ‖v1 j - v2 j‖ ^ 2 ≤ w * S := by
+      calc ∑ j ∈ sq, ‖v1 j - v2 j‖ ^ 2 ≤ ∑ j : Fin w, ‖v1 j - v2 j‖ ^ 2 :=
+            Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ _) fun j _ _ => sq_nonneg _
+        _ ≤ ∑ j : Fin w, ∑ t : Fin K, (v1 j t - v2 j t) ^ 2 :=
+            Finset.sum_le_sum fun j _ => Stab.norm_sq_le_sum_sq _
+        _ = w * S := by
+            rw [Finset.sum_comm, hSdef, Finset.mul_sum]
+            refine Finset.sum_congr rfl fun t _ => ?_
+            unfold Stab.ms
+            field_simp
+    have h4 : T ^ 2 ≤ q * w * S := by
+      calc T ^ 2 ≤ sq.card * ∑ j ∈ sq, ‖v1 j - v2 j‖ ^ 2 := h2
+        _ ≤ q * (w * S) := mul_le_mul hcard h3 (Finset.sum_nonneg fun j _ => sq_nonneg _) (Nat.cast_nonneg q)
+        _ = q * w * S := by ring
+    have h5 : T ≤ Real.sqrt (q * w * S) := Real.le_sqrt_of_sq_le h4
+    exact h1.trans (mul_le_mul_of_nonneg_left h5 hLf)
+  have h6 : Real.sqrt (q * w * S) / q ≤ Real.sqrt (S / κ) := by
+    rw [div_le_iff₀ hq0]
+    have : Real.sqrt (S / κ) * q = Real.sqrt (S / κ * (q * q)) := by
+      rw [Real.sqrt_mul (div_nonneg hS0' hκ.le), Real.sqrt_mul_self hq0.le]
+    rw [this]
+    refine Real.sqrt_le_sqrt ?_
+    have : (w : ℝ) ≤ q / κ := by rw [le_div_iff₀ hκ]; linarith
+    calc (q : ℝ) * w * S = q * S * w := by ring
+      _ ≤ q * S * (q / κ) := mul_le_mul_of_nonneg_left this (by positivity)
+      _ = S / κ * (q * q) := by ring
+  have hp1' : (q : ℝ) ≤ p1 := hqa
+  calc _ ≤ _ := hmain
+    _ ≤ 3 * Bf * |(p1 : ℝ) - p2| / (q : ℝ) + Lf * Real.sqrt (S / κ) := by
+        refine add_le_add le_rfl ?_
+        calc |(∑ j : Fin w, if (j : ℕ) < q then g1 j else 0) - (∑ j : Fin w, if (j : ℕ) < q then g2 j else 0)| / p1
+            ≤ Lf * Real.sqrt (q * w * S) / q :=
+              (div_le_div_of_nonneg_left (abs_nonneg _) hq0 hp1').trans (div_le_div_of_nonneg_right hdiff hq0.le)
+          _ = Lf * (Real.sqrt (q * w * S) / q) := by ring
+          _ ≤ Lf * Real.sqrt (S / κ) := mul_le_mul_of_nonneg_left h6 hLf
+
+end Det
+
+end TensorEngine.Blocks

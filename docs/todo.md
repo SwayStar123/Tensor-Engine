@@ -8,12 +8,12 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 ## Now: the library path and the release
 
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
-  - Llama: registered 40-seed pilot (planned count 68, total 108). → PROTOCOL change log
+  - Llama: registered 44-seed pilot (planned count 65, total 109). → PROTOCOL change log
     2026-11-10 (pilot size)
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its coord run stops at SP
     (`solve.Unsettled`, task 102); its decoder stream cannot be shown free of a slow decay; its straddling decay rows
-    get a registered 22364-seed pilot (expected count 8415, ≈ 1.1 GPU-h with the gate; set by Engine keymask_1's decayed
-    mean ≈ 0.02 per seed inside K: resolving it is the registered rule, the user's to revisit; PROTOCOL change log 2026-11-10,
+    get a registered 53585-seed pilot (planned count 6731, ≈ 2.1 GPU-h with the gate; set by Engine keymask_1's decayed
+    mean ≈ 0.02 per seed inside K: resolving it with probability 0.95 is the registered rule, the user's to revisit; PROTOCOL change log 2026-11-10,
     pilot size); its conformance count needs a pilot in more than 15 GB. P37's Gram restriction (Lemma 13,
     implied by PATH_MIX) would shrink K further (an SDP per β), not implemented.
   - Power gap on multi-reach rows: PATH_MIX's products widen the null wedge (slope section −3.00 to +0.031 at five
@@ -22,6 +22,14 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     numerical D² 6476 vs threshold 11.39. Path composition (task 126) does not close it: on both release models every
     pair of a block's reaches composes (the stream feeds each block's writes on; measured non-additive in torch), so
     the family is unchanged. The levers left are task 125's design and P37's Gram restriction.
+    Certificate exhaustion (2026-11-11; edges of K, 10 seeds, correlated noise):
+    tie and two reaches 0 of 1000 per edge; the cycle 3, 1 (Llama) and 2, 0 (DeepSeek) of 100 at 0.05, none at the
+    registered level. Four tied reaches of integer exponents leave a row at exact T± 108 (threshold 5.1) undetermined
+    (`polar_support` ran out): power, not level.
+  - Decay power's exemption (`seeds.decay_bound`'s `unpowered`) certifies the decayed mean inside K widened by the
+    candidates' polar shifts (K′), not K (#176's review). The gate lists each exempt fit with that reason
+    (`coord.decay_unpowered`); switch `decay_bound` and `test_a_row_whose_null_set_holds_the_decay_sets_no_decay_power`
+    to an inside-K certificate once one exists (not on master or #176 as of 2026-11-11).
   - Gate 2.1 (PROTOCOL "Gate 2.1, size and power"): 16 compared seeds registered (user, 2026-11-09); local C⁰
     estimand and a joint t across widths (task 104): 0.95 drift-0 power at 11 (toy) / 21 / 23 / 31 (mnar) / 42
     (double well) / 58 (diverge) seeds. Open, P50 (`results/pro_prompts/`): an interpolant with C⁰ locality and the
@@ -195,6 +203,8 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   60c1846 (error text not recorded); its import closure is unchanged since, and a42bbef builds it with and without the
   cache on Linux. Reproducing needs that session's command, host and log; Windows (`D:\Lean\locked`) is untried.
 - **Lean refactors.** Helper duplicates, TorchLean / FloatLib. → `formalization.md` "Open Lean refactors and tooling"
+- **Lean module splits left (task 116).** Split `Proofs/StreamMix.lean` after #180 and `Proofs/Elementwise.lean`
+  after #179 merge (open PRs change them).
 - **Lean build tooling (task 109 leftovers).** A plain `lake build` does not upload (only `lean_cache.py build`
   does); `lean_cache.py` has not run on Windows (needs `R2_*` there; the lock and `.cmd` paths are untested); every warm build
   re-reads 2,408 module objects (~40 s).

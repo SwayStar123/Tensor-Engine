@@ -313,8 +313,8 @@ ASSUMPTION_DISPOSITIONS = {
                                                "state, so no order's attainment step is derived"),
     "attained step magnitude": "conditional modelling assumption — damping claims are upper bounds; step-1 attainment at init is proved for a norm gain (a batch: under an aggregated-cotangent condition), trained attainment is not derived (docs/research/gain_cotangent_nondegeneracy.md)",
     "exact cancellation": "conditional numerical regime, not proved: the Lean statements are over ℝ; executed in floats a cancelled gradient is a rounding residue (tests/test_exact_arithmetic.py)",
-    "Gaussian gate seeds": "distributional hypothesis of gate 1a.1's level (RMS^power is not Gaussian): the claims prove everything from that law to the coded rejection",
-    "Gaussian drift seeds": "distributional hypothesis of gate 2.1's level (losses are not Gaussian): the claims prove everything from that law to the coded bounds",
+    "Gaussian gate seeds": "distributional hypothesis of gate 1a.1's level (RMS^power is not Gaussian): the claims prove the rejection's form from that law, given its computed bounds (exact annihilator, interval T², polar_support's branch and bound, certified quantiles: Python only)",
+    "Gaussian drift seeds": "distributional hypothesis of gate 2.1's level (losses are not Gaussian): the claims prove the bounds' form from that law, given the t / sign interval cuts and certified quantiles (Python only)",
     "loss-invariant parameter": "conditional numerical regime, not proved: the loss's invariance (`onset.invariant_params`) is exact over ℝ, a normaliser's up to its eps; executed, the gradient is a rounding residue (checked against autograd in tests/test_liveness.py, tests/test_nondegeneracy.py)",
     "exact zero products": "conditional numerical regime, not proved: the Lean statements are over ℝ; an exact zero product stays 0 in floats only while values are finite and no eps vanishes in the state dtype (tests/test_exact_arithmetic.py)",
     "bitwise copies": "conditional numerical regime, not proved: the Lean statements are over ℝ; copies stay bitwise identical only under copy-alike arithmetic (tests/test_exact_arithmetic.py)",
@@ -683,7 +683,7 @@ OUTSIDE_THE_DERIVATION = frozenset({
     "query cross-row correlation unconfirmed"})
 
 RESEARCH_AREA_REASONS = {
-    "GateLevel": "the release gates' levels, cited by experiments/release/coord.py and experiments/verdicts.py (which reads drift_level's split); the map scans no experiments: validation, not a rule",
+    "GateLevel": "the release gates' levels, cited by experiments/release/coord.py and experiments/verdicts.py (which reads drift_level's split); the map scans no experiments: validation, not a rule; the bounds the levels assume are computed in Python only",
     "PathComposition": "when two reaches compose and which monomials a row's RMS² holds, cited by `tensor_engine/path_composition.py` and experiments/release/coord.py; the algebra under the guard, not a rule",
     "Solver": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
     "DepthRay": "joint width-depth research verifying the derived depth exponents (tested against derive_for); no rule reads it",

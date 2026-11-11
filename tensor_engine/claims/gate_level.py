@@ -1,7 +1,10 @@
 """The release gates' finite-sample levels, as the gates compute them: gate 1a.1's two-cone lack-of-fit test
 (`experiments/release/coord.lack_of_fit`, p37 Theorem 9) and gate 2.1's drift bounds (`experiments/verdicts.
 optimum_drift`, p38). Each level rests on a distributional law taken as a hypothesis (`assumptions.GAUSSIAN_GATE_SEEDS`,
-`assumptions.GAUSSIAN_DRIFT_SEEDS`); what is proved is everything between that law and the rejection the code makes.
+`assumptions.GAUSSIAN_DRIFT_SEEDS`). What is proved is the rejection's form as the code composes it, given that law and
+the coverage of each computed bound as hypotheses; those computations are Python only: `exact_hotelling`'s exact
+annihilator B' and interval T² enclosure, `polar_support`'s branch and bound, gate 2.1's t / sign interval cuts, and the
+quantiles certified by `experiments.quantiles`.
 
 Lean: statements generated into `formal/TensorEngine/Generated/GateLevel.lean`; proofs in
 `formal/TensorEngine/Proofs/GateLevel/*.lean` (collected in `Proofs/GateLevel.lean`)."""
@@ -82,8 +85,8 @@ DRIFT_LEVEL = Claim(
                "reach_k is past it, so a_k reach_k >= min(a_k t_k, a_k s_k) always. The bound is `joint_reach` over "
                "the box from each width's opposite grid end to its reach, at least theta whenever every reach holds "
                "and the joint t (at joint) does not cut m*: the event J. Then the bound is below theta with "
-               "probability at most the four shares' sum (each test's law: `assumptions.GAUSSIAN_DRIFT_SEEDS`). The "
-               "other side is the same statement at -a."),
+               "probability at most the four shares' sum (each test's law: `assumptions.GAUSSIAN_DRIFT_SEEDS`; the t "
+               "and sign cuts' interval computations are Python only). The other side is the same statement at -a."),
     terms=(),
     constants=(("slope", F(3, 500)), ("gap", F(3, 125)), ("sign", F(1, 200)), ("joint", F(3, 200))),
     lean_identity=PROBABILITY + """
@@ -139,7 +142,8 @@ CERTIFIED_REJECTION_LEVEL = Claim(
     used_by=("gate 1a.1's mixed-row rejection as `lack_of_fit` computes it in experiments/release/coord.py: per sign, "
              "c = `polar`(M w) (or the count's recorded c, `recorded_polar`: shift 0), x_s = sign c.y_s, n "
              "`certified_distance` (`directional`) above `certified_threshold`"),
-    statement=("The rejection exactly as coded has level at most eta. Seeds y_s (n >= 2, W widths), M (W x d) with its "
+    statement=("The rejection's form as coded has level at most eta, given the shift bounds the atoms (`polar_support`) "
+               "and thr >= q (`certified_threshold`), both computed in Python only. Seeds y_s (n >= 2, W widths), M (W x d) with its "
                "amplitude column e_W / v (v > 0), Z_s = M' y_s, zbar and S their mean and sample covariance (Sinv: S's "
                "inverse, symmetric positive semidefinite), the null cone K = M' hull(G) of the law's atoms G holding "
                "the true mean M' theta. The gate rejects when for each sign some w and shift s >= the atoms' bound "
@@ -169,10 +173,10 @@ CERTIFIED_REJECTION_LEVEL = Claim(
 EXACT_LAW_LEVEL = Claim(
     name="exact_law_level",
     used_by="gate 1a.1's exact-law rejection, `lack_of_fit` / `exact_hotelling` in experiments/release/coord.py",
-    statement=("An exact law's rejection (K = {0}: `exact_hotelling`'s lower bound on n zbar' S^-1 zbar above "
-               "`certified_threshold` >= q, z = B'y with B'X = 0 exactly for the law's columns X, B enclosed in "
-               "interval arithmetic; the float T^2 only accepts) has level "
-               "at most eta given the Hotelling tail at the true mean 0 (`assumptions.GAUSSIAN_GATE_SEEDS`)."),
+    statement=("An exact law's rejection (K = {0}: n zbar' S^-1 zbar above thr >= q) has level at most eta given the "
+               "Hotelling tail at the true mean 0 (`assumptions.GAUSSIAN_GATE_SEEDS`): its event lies in the tail's. "
+               "Python only: that `exact_hotelling` bounds that T² below (z = B'y, B'X = 0 exactly for the law's "
+               "columns X, B and T² enclosed in interval arithmetic) and that `certified_threshold` >= q."),
     terms=(),
     lean_identity=PROBABILITY + """
   (d : ℕ) (n thr q η : ℝ) (z : Ω → Fin d → ℝ) (Sinv : Ω → Matrix (Fin d) (Fin d) ℝ),

@@ -1,7 +1,7 @@
 /- Deterministic finite-width first-order expansion in the learning rate of the executed μP tanh MLP trained by
    squared-loss SGD: |f_t − f_0 − t (f_1 − f_0)| ≤ C |η|^{3/2} on GoodInit, with explicit C and radius. -/
 import TensorEngine.Proofs.LearningRateTransfer.Expansion.Defs
-import TensorEngine.Proofs.LearningRateTransfer.Instance.OneStep
+import TensorEngine.Proofs.LearningRateTransfer.Instance.OneStep.Moments
 import TensorEngine.Proofs.LearningRateTransferOneStep
 
 open Finset
