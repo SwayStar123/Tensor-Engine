@@ -287,6 +287,27 @@ def test_a_reader_of_a_derivation_evaluates_at_its_zero_set(monkeypatch):
     assert calls == [provenance.zero_params(graph, init)]
 
 
+def test_a_step_read_at_per_axis_shares_is_undetermined(monkeypatch):
+    """Damping's evaluations whose built shares do not settle jointly but do on each axis keep the per-axis product
+    (`provenance.derive_propagation`): it checks neither joint stability nor optimality, so the step's changes are
+    undetermined, not exact or bounds, and its reason is an issue of the report."""
+    graph = attention_graph(scale_heads=False)
+    for name, p in graph.params.items():
+        p.trainable = name in ("W_q", "W_k")
+    d = derive_for(graph, ADAM)
+    real = provenance.built_parts
+
+    def unsettled(derivation):
+        found = real(derivation)
+        return found if isinstance(derivation, provenance._Along) else [replace(p, settled=False) for p in found]
+
+    monkeypatch.setattr(provenance, "built_parts", unsettled)
+    r = damping(d, ADAM)
+    reasons = [i for i in r.derivation.issues if i.startswith("step damping")]
+    assert reasons and all("the per-axis share" in i for i in reasons)
+    assert all(c.status == "undetermined" for change in r.change for c in change.values() if c is not None)
+
+
 def test_a_built_term_leading_on_some_ray_carries_its_bound():
     """Retained n^-1 exact, built bounded above by L^-1: their max is neither (the built term sets it where n > L), so
     the gradient is a bound; a built bound below or equal to the retained term leaves it exact."""
