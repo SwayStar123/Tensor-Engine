@@ -1,4 +1,8 @@
 # Done
+- **P51 4.5 sum lemma in Lean; the guard's sums audited (task 129, 2026-11-11).** `transpose_sum_program` (distinct
+  globally ordered sources at a fan-in: (1 − ε) D ≤ ‖g‖² ≤ (1 + R + ε) D, radial (4.5)) with witness; `chronology`
+  certifies such sites. Three break-it rounds: coefficient and parameter gradients re-sum one source's vectors, now
+  seeded; net discharge on the grid is none (bridge 9 → 0 models).
 - **P51 Theorem 1A in Lean, random backward independence per use (task 123, 2026-11-11).**
   `transpose_sandwich_program` (Lemmas 2-3, union bound) on the executed GenX program; where W^T g is summed with
   nothing on the way up (5 break-it narrowings), `chronology.ordered` replaces RBI's init reading by the narrower

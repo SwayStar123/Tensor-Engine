@@ -108,12 +108,14 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   logits is strictly positive without one (no such floor kind): Mixtral and Qwen3-MoE state it again.
   The act backward lower bounds pair phi'(z) with phi'(-z) on a Gaussian, but no input-law reading is stated for them
   (`positivity.READINGS` lists forward keys only): pre-existing, found in review.
-  Random backward independence (tasks 121, 123): split into the init reading, discharged per use by `chronology`
-  (Lean `transpose_sandwich_program`, P51 1A on the executed program) where the use's W^T g is summed with no other
-  vector on the way up, and `trained random backward independence` (stated). Missing lemma for residual / fan-in
-  graphs: non-cancellation of a sum of transposed vectors (P51 4.5 sum bound or 1B, under global consumer ordering).
-  Open: a per-ray discharge (every certified fan-in must grow on every axis); the bridge "the graph in a topological
-  order is a GenX program" (`transpose program bridge`, stated where the guard discharges) is not in Lean. Stated, not
+  Random backward independence (tasks 121, 123, 129): the init reading is discharged per use by `chronology` (Lean
+  `transpose_sandwich_program`, P51 1A; `transpose_sum_program`, P51 4.5, at certified fan-ins of distinct globally
+  ordered sources) where nothing re-sums one source's transposed vectors on the way up; `trained random backward
+  independence` stays stated. It reaches no grid or corpus model (findings 2026-11-11): every bias, lookup, coefficient
+  or reused matrix upstream re-sums one source's vectors (needs a lemma for a same-source sum over positions/examples:
+  not in P51), and 33 of 53 models fail the ray fit (cap ties cols on a constant axis: decide whether a tie on a
+  non-growing axis may pass). Open: the norm Jacobian on a certified sum (P51 4.2; clears no model alone); the bridge
+  "the graph in a topological order is a GenX program" (`transpose program bridge`) is not in Lean. Stated, not
   derived: `uncorrelated copy gradients` (every copy sum: expand, bias, gain, norm, lerp, nGPT step, sink, depth read),
   `gaussian backward law` (every formed gradient read Gaussian in a step constant, `step_constants.gaussian_read`).
   Still unstated: forward first-step sums read Gaussian (mix's and bias's kurtosis 3); the reach tool does not count

@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-11 — A parameter's gradient re-sums one source's transposed vectors: the P51 discharge reaches no grid model
+
+Task 129. Lean `transpose_sum_program` (P51 4.5): at a site whose cotangent is Σ_k T_kᵀ δ_k over distinct certified
+sources, globally ordered (every consumer's forward use before any consumer's transposed use), with probability
+≥ 1 − δ every site has (1 − ε) D ≤ ‖g‖² ≤ (1 + R + ε) D (D = Σ ‖δ_k‖², R = Σ m_k / d) and the radial bound (4.5),
+once u/d ≤ ε²/(1024 J (1 + R)). `chronology` now certifies such fan-ins (`sites`). Three break-it rounds through the
+shipped ops found that the guard's per-vector reading was not the only sum: a tensor coefficient's gradient (mix
+weights, route scores: ⟨v, Wᵀg⟩ grows as n) and any trainable parameter's gradient other than a single-use dense
+matrix's (a bias, a lookup column, a shared or depth-tied matrix: Σ over uses, positions, examples of one source's
+Wᵀδ, which cancels as n⁻¹ under sign-structured data and exceeds 1 + R + ε without it) re-sum transposed vectors of one
+source. Seeding them removes every discharge #208 made: random backward independence (init reading) 44 → 53 models,
+495 → 530 params; transpose program bridge 9 → 0. Of the 44 models, 33 fail the ray fit (cap ties cols on a constant
+axis: depth, experts, inner/outer; cap past cols on seq), 8 transformers the norm backward on the stream plus
+attention's coefficient contraction, 3 pretrained sources; allowing a norm Jacobian on a certified sum (P51 4.2) or J
+growing with depth clears no model.
+
 ## 2026-11-11 — Three readings were unstated: copy sums, fixed-fan-out readouts, Gaussian gradient laws
 
 Task 123's break-it passes. Three readings rested on no Stated (RBI stated upstream had hidden them): a sum over
