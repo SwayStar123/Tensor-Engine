@@ -9,8 +9,8 @@ from ..capture import shifted
 from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..rulelang import DX, G, ONE_, X, claim, present
-from .base import (KEPT, MASKED, POSITIVE, RELEASED, Dependence, PositionMap, Primitive, Sums, every_entry,
-                   loaded_table_stated, loaded_table_tail, own_first, same_axes)
+from .base import (KEPT, MASKED, POSITIVE, RELEASED, SHIFTS, Dependence, PositionMap, Primitive, Sums, every_entry,
+                   loaded_table_stated, loaded_table_tail, own_first, passes, same_axes)
 from .dependence import pointwise
 
 
@@ -106,6 +106,9 @@ class Offset(Primitive):
 
     def own_gains(self, op):
         return own_first()                  # a fixed table added
+
+    def invariance(self, op, out, copies):
+        return [passes(out, SHIFTS)]        # (x + s) + c = (x + c) + s: the identity Jacobian passes every shift
 
     def forward_zero(self, op, z, pz):
         return False                        # x + c with c != 0

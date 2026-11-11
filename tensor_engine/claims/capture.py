@@ -124,7 +124,7 @@ KEY_POSITION_NULL = Claim(
                "sum_j' p_ij' g_ij') q_i) x_j for the key projection's gradient (the softmax VJP written inline, not "
                "Ops's executable backward maps) annihilates every input direction v with x_j . v the same at every "
                "position. That chain is linear -> contract -> softmax only; the engine's composition "
-               "also passes through reshape, scale, add and bias ops, which it does not cover."),
+               "also passes through reshape, scale, offset, add and bias ops, which it does not cover."),
     terms=(),
     facts={"causal_softmax_shift_invariant": _CAUSAL_SHIFT, "softmax_shift_invariant": _SHIFT,
            "contract_key_shift": _CONTRACT_SHIFT,
