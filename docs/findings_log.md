@@ -8,9 +8,10 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 The norm rule read LayerNorm's (BatchNorm's, GroupNorm's) backward through `rms_norm_backward` and its init lower
 bound, while centring also annihilates a cotangent constant over the entries: executed, |dx| / (|u| / RMS_c) is at
 rounding level for that cotangent at d = 64..1024, and master stated nothing covering it. Now `layer_norm_backward`
-(Lean, on `Ops.layernormVjp`), the stated `bounded centred share`, and an init reading gated to ≥ 3 entries; no
-coefficient changes. Break-it: a gain zero at init (fixed: now a structural zero; learned: now refused) cut the gradient
-the engine read as live. Tests: tests/test_centred_norm_backward.py, tests/test_norm_zero_gain.py.
+(Lean, on `Ops.layernormVjp`) and the stated `bounded centred share`. Every norm backward's init attainment is
+`conditional` on its stated share (no graph check establishes the uncorrelated cotangent the lower bounds need), and
+needs ≥ 3 entries; no coefficient changes. Break-it and review: a gain zero at init cut the gradient the engine read as
+live (fixed: a structural zero that never changes; learned, selections included: now refused). Tests: tests/test_centred_norm_backward.py, tests/test_norm_zero_gain.py.
 
 ## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
 
