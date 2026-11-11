@@ -50,7 +50,7 @@ constraints and assumptions and computes backward (gradient) scales.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, fields, replace
@@ -4538,7 +4538,14 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     An evaluation whose fixed points are not reached is refused (`Unsettled`); ``unsettled`` returns it as a diagnostic
     (`Derivation.unsettled`, its rows the last iterate's: no prediction).
     """
+    from .provenance import memoized, memoized_state     # cycle: provenance imports solve
     refresh_tied_reads(graph)
+    with nullcontext() if memoized_state() is not None else memoized({}):   # the graph is unchanged from here
+        return _evaluate(graph, scales, assumptions, factors, unsettled)
+
+
+def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono] | None,
+              unsettled: bool) -> Derivation:
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
     _check_averages(graph, assumptions)

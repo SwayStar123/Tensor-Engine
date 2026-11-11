@@ -216,7 +216,14 @@ def _block_means(graph: Graph, block: Block, buffers_differ: bool) -> dict[int, 
     """By tensor id, every block op's output's mean over the blocks: the part identical in every block it carries
     (tensors computed outside the block, or from nothing that differs across blocks, carried linearly by exact own
     rules) and whether the rest is mean zero given the earlier blocks (odd under a sign flip of one of the block's own
-    symmetric draws: a CLT sum over depth). The stream, and anything nonlinear in what varies, is not derived."""
+    symmetric draws: a CLT sum over depth). The stream, and anything nonlinear in what varies, is not derived. Once per
+    graph within a `provenance.memoized` scope, as `provenance.init_provenance`."""
+    from .provenance import cached      # cycle: provenance reads the roles
+    return cached(("block means", block.stream.name, buffers_differ), graph,
+                  lambda: _computed_block_means(graph, block, buffers_differ))
+
+
+def _computed_block_means(graph: Graph, block: Block, buffers_differ: bool) -> dict[int, _Mean]:
     from .provenance import init_provenance, local_sources      # cycle: provenance reads the roles
     found = init_provenance(graph)
     reads = Counter(op.param.name for op in graph.ops if op.param is not None)
@@ -269,12 +276,16 @@ def buffered_parts(graph: Graph) -> list[str]:
     change their `write_means` when the per-layer buffers feeding them are read as differing across blocks: a part of
     the writes is read as identical in every block (a coherent sum, L) only because the buffers' values are read as
     coinciding; a sign-symmetric per-block draw gives sqrt L."""
-    out = []
-    for block in blocks(graph).values():
-        same, differ = _block_means(graph, block, False), _block_means(graph, block, True)
-        out += [op.output.name for op in block.updates if summed_writes(op)
-                and any(same.get(id(t), WHOLE) != differ.get(id(t), WHOLE) for t in op.inputs[1:])]
-    return out
+    from .provenance import cached      # cycle: provenance reads the roles
+
+    def compute():
+        out = []
+        for block in blocks(graph).values():
+            same, differ = _block_means(graph, block, False), _block_means(graph, block, True)
+            out += [op.output.name for op in block.updates if summed_writes(op)
+                    and any(same.get(id(t), WHOLE) != differ.get(id(t), WHOLE) for t in op.inputs[1:])]
+        return out
+    return list(cached(("buffered parts",), graph, compute))
 
 
 def unproved_writes(graph: Graph) -> dict[str, str]:
@@ -321,9 +332,13 @@ def identical_writes(graph: Graph) -> list[str]:
 def buffered_writes(graph: Graph) -> list[str]:
     """The `identical_writes` read so only because the per-layer buffers feeding them are read as coinciding across
     blocks: were their values a sign-symmetric per-block draw the writes would add as a CLT sum (sqrt L, not L)."""
-    block_map = blocks(graph)
-    read = set(_identical(graph, block_map, True))
-    return [name for name in _identical(graph, block_map, False) if name not in read]
+    from .provenance import cached      # cycle: provenance reads the roles
+
+    def compute():
+        block_map = blocks(graph)
+        read = set(_identical(graph, block_map, True))
+        return [name for name in _identical(graph, block_map, False) if name not in read]
+    return list(cached(("buffered writes",), graph, compute))
 
 
 def tied_params(graph: Graph) -> dict[str, str]:

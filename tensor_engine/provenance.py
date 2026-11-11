@@ -307,6 +307,11 @@ def _cached(kind: str, graph: Graph, init: dict | None, compute):
     return memo[key][1]
 
 
+def cached(kind: tuple, graph: Graph, compute):
+    """``compute()`` once per ``kind``, graph and enclosing `memoized`'s zero set (outside one: every time)."""
+    return _cached(kind, graph, None, lambda _: compute())
+
+
 def init_provenance(graph: Graph, init: dict | None = None) -> InitProvenance:
     """Parities and lineages of every tensor at init (`Primitive.init_parity`, `Primitive.lineage`; ``init``: `derive`'s,
     default the enclosing `memoized`'s) and the coherence of every growing contraction. A graph input is a source of its
