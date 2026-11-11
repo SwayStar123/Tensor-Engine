@@ -12,7 +12,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from experiments.dropout_noise import bigram_task, build, derive, measure, mlp_task, slope, train
+from experiments.dropout_noise import ADAM_EPS, bigram_task, build, derive, measure, mlp_task, slope, train
 from tensor_engine import Assumptions, Graph, Mono
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.parameterization import parameterize
@@ -308,7 +308,7 @@ def _relative_feature_change(d, seed: int, width: int, steps: int = 30) -> dict[
     from tensor_engine.parameterization import parameterize
     from tensor_engine.torch_model import GraphModel, Shape
     torch.manual_seed(seed)
-    model = GraphModel(d.graph, d, parameterize(d, ADAM),
+    model = GraphModel(d.graph, d, parameterize(d, ADAM_EPS),        # `train`'s optimizer
                        Shape({"in": 32, "hidden": 64, "out": 10}, {"width": width / 64}, {}))
     batches, probe = mlp_task(64, seed)
     model.eval()
