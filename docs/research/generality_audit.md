@@ -11,7 +11,7 @@ Effort: S < 1 day, M days, L a week+.
 ## 2. Silent overreach
 - **O-1b** Adam on a raw sphere drops MOVING_BETA_STEP_BOUND (`sde.py:511`). xfail calculus. S.
 - **O-3** slow Orthogonal's lag lift uses momentum 0.95, not beta1 (`calculus.py:1781`). xfail calculus. S.
-- **P-3a** a score scale drops stated `uniform head scores` (`attend.py:49`). xfail primitives_a. S.
+- **P-3a** a score scale drops stated `head-averaged scores` (`attend.py:49`). xfail primitives_a. S.
 
 ## 3. Missed coverage
 - **P-3b** per-head score bias behind a scale read live (`bias.py:118`). xfail primitives_a. S.

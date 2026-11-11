@@ -305,15 +305,12 @@ def test_a_sweep_not_the_engine_s_propagation_is_refused_not_solved(monkeypatch)
     assert streams["s"]["prop"].le(n(width=2))
 
 
-def test_a_primitive_rule_of_its_own_python_is_refused_on_free_axes(monkeypatch):
-    """The routed stream, its route's delta rule a Python method (wrapping the rule set's, which no guard can tell from
-    one reading a scale's form): the swept pass refuses it (`rules._certified`), so the run stays unsettled."""
-    g, scales = routed_stream()
-    route = next(op for op in g.ops if op.kind == "route")
-    kind = type(primitives.of(route))
-    rule_set_delta = kind.delta
-
-    monkeypatch.setattr(kind, "delta", lambda self, *args: rule_set_delta(self, *args))
-    assumptions = solve.resolve_assumptions(g, Assumptions(propagation=Propagation(), grown_starts=()))
-    d = solve.evaluate_resolved(g, scales, assumptions, {"res": n(depth=-1)}, unsettled=True)
-    assert not d.settled and "route's delta rule is its own Python, not the rule language" in d.unsettled[0]
+@pytest.mark.parametrize("direction", ["forward", "delta"])
+def test_a_primitive_rule_of_its_own_python_is_refused_by_the_registry(direction):
+    """A route whose rule is a Python method (wrapping the rule set's, which no guard can tell from one reading a
+    scale's form) is refused as the registry is built, so the free pass runs only rule sets; the shipped one passes."""
+    route = primitives.PRIMITIVES["route"]
+    own = type("OwnRule", (type(route),), {direction: lambda self, *args: getattr(route, direction)(*args)})
+    primitives.check_rule_sets(primitives.PRIMITIVES)
+    with pytest.raises(TypeError, match="^route: forward and delta must run the kind's rule set"):
+        primitives.check_rule_sets(primitives.PRIMITIVES | {"route": own()})
