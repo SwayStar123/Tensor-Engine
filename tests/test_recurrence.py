@@ -1469,6 +1469,9 @@ def _mean_band(values, comparisons):
     return x.mean().item(), k * (x.std() / len(x) ** 0.5).item()
 
 
+# the two-sided level of the Monte-Carlo comparisons of the delta-rule read tests (stated, under their null)
+LEVEL = 1e-4
+
 # the relative error the mean square's band must resolve (stated): below the few-percent misses of a dropped erasure,
 # decay or gate-mean term at these laws
 POWER_RESOLUTION = 0.01
@@ -1607,32 +1610,50 @@ def _weak_bulk_reads(T, n, p, bulk_rate, runs, gen):
 
 
 def test_trained_keys_may_remember_longer_than_the_isotropic_horizon():
-    """Keys on p spike axes, rarely in the bulk (anisotropic): the executed read's mean square at T = 64 >> dk / h = 16
-    is Lemma 12's closed form b / N M_T(1 - h b / N) (theta = 1: h = 1), within 4 standard errors of the mean (the
-    null: the sample sd of the reads over sqrt(runs)), whose horizon N / (h b) = 120 exceeds the random-key dk / h = 16
-    (`EFFECTIVE_MEMORY`); the read itself is below half the isotropic read variance at T (`DeltaRule.predict`)."""
-    n, p, T, runs, rate = 16, 4, 64, 5000, 0.1
+    """Keys on p spike axes, rarely in the bulk (anisotropic): the executed read's mean square is Lemma 12's closed
+    form b / N M_T(1 - h b / N) (theta = 1: h = 1), whose horizon N / (h b) = 120 exceeds the random-key dk / h = 16
+    (`EFFECTIVE_MEMORY`). So the read variance still grows from T = 64 to 128 by the predicted 1.585 (isotropic keys,
+    `DeltaRule.predict`: 1.016, saturated). Both means within the two-sided 1e-4 normal band of the measured values
+    (the null: the sample sds of the reads over sqrt(runs), the ratio's by the delta method), and the isotropic ratio
+    outside it. Null: 0 of 500 seeds reject (0.05 expected at 1e-4). Mutation: keys drawn at bulk rate 0.2 against the
+    rate-0.1 law (ratio 1.34) are rejected in 500 of 500."""
+    n, p, runs, rate = 16, 4, 5000, 0.1
+    lengths = (64, 128)
+    z = stats.norm.isf(LEVEL / 2)
     bulk = n - p
     ratio = 1 - rate / bulk
-    exact = rate / bulk * (1 - ratio ** T) / (1 - ratio)
-    reads = _weak_bulk_reads(T, n, p, rate, runs, torch.Generator().manual_seed(0))
-    assert reads.mean().item() == pytest.approx(exact, abs=4 * reads.std().item() / runs ** 0.5)
-    assert 1 / (1 - ratio) > n               # Lemma 12's horizon 120 against the random-key dk / h = 16
-    op, ctx = _delta_op(True, n, T)
+
+    def exact(T):
+        return rate / bulk * (1 - ratio ** T) / (1 - ratio)
+
+    op, ctx = _delta_op(True, n, lengths[0])
     law = {"q": (n ** -0.5, 0.0), "k": (n ** -0.5, 0.0), "v": (1.0, 0.0), "beta": (1.0, 1.0), "decay": (1.0, 1.0)}
 
     def power(length):
         step = replace(ctx, seq_len=length)
         return length * of(op).predict(op, [law[s] for s in op.attrs["slots"]], step)[0] ** 2
 
-    isotropic = power(T) - power(T - 1)      # the isotropic keys' read variance at T, ~ 0.98
-    assert exact < isotropic / 2             # Lemma 12's value is 0.42 of it
+    def isotropic(T):                        # the isotropic keys' read variance at T
+        return power(T) - power(T - 1)
+
+    gen = torch.Generator().manual_seed(0)
+    reads = [_weak_bulk_reads(T, n, p, rate, runs, gen) for T in lengths]
+    means = [r.mean().item() for r in reads]
+    errors = [r.std().item() / runs ** 0.5 for r in reads]
+    for T, mean, error in zip(lengths, means, errors):
+        assert abs(mean - exact(T)) < z * error, (T, mean, exact(T), error)
+    measured = means[1] / means[0]
+    band = z * measured * math.hypot(errors[0] / means[0], errors[1] / means[1])
+    assert abs(measured - exact(lengths[1]) / exact(lengths[0])) < band, (measured, band)
+    assert abs(measured - isotropic(lengths[1]) / isotropic(lengths[0])) > band, (measured, band)
 
 
 def test_the_state_covariance_is_capped_whatever_the_keys():
     """Fixed anisotropic, temporally dependent unit keys, no decay, Gaussian values: the executed read's variance is
     Theorem 8's (beta r nu)^2 / h (|q|^2 - |P^T q|^2), P the product of the key erasures, below the cap
-    (beta r nu)^2 / h |q|^2 (keys fixed, values resampled; the variance's null sd is sqrt(2 / (runs - 1)))."""
+    (beta r nu)^2 / h |q|^2 (keys fixed, values resampled; the variance's null sd is sqrt(2 / (runs - 1)), the read being Gaussian), within the
+    two-sided 1e-4 normal band. Null: 0 of 500 value seeds reject (0.05 expected). Mutation: keys and query redrawn with the spike's
+    weight 2 in place of 3, against the weight-3 prediction, are rejected in 500 of 500."""
     n, T, runs, theta, r, nu = 12, 40, 50000, 0.6, 1.3, 0.8
     beta, h = theta / r ** 2, theta * (2 - theta)
     gen = torch.Generator().manual_seed(1)
@@ -1654,17 +1675,18 @@ def test_the_state_covariance_is_capped_whatever_the_keys():
     queries[:, -1, 0] = q
     values = nu * torch.randn(runs, T, 1, 1, generator=gen, dtype=DT)
     out = delta_rule(queries, k, values, beta=torch.full((runs, T, 1), beta, dtype=DT))[:, -1, 0, 0]
-    assert out.var().item() == pytest.approx(exact.item(), rel=4 * (2 / (runs - 1)) ** 0.5)
+    assert out.var().item() == pytest.approx(exact.item(), rel=stats.norm.isf(LEVEL / 2) * (2 / (runs - 1)) ** 0.5)
     assert exact < cap
 
 
 def test_keys_that_read_the_values_can_exceed_the_state_cap():
     """The cap needs values independent of the keys: scalar q = 1, beta = 1/2, N(0, 1) values and k = sign(v) give
-    S_t = S_(t-1) / 2 + |v_t| / 2, whose read's mean square tends to (1 + 4 / pi) / 3 ~ 0.758 (within 4 standard errors
-    of the mean), above the cap b^2 c ||q||^2 / h = 1/3 (b = 1/2, c = 1, h = 3/4) of `claims.DELTA_RULE_STATE_CAP`."""
+    S_t = S_(t-1) / 2 + |v_t| / 2, whose read's mean square tends to (1 + 4 / pi) / 3 ~ 0.758 (within the two-sided 1e-4
+    normal band of the mean, sd from the sample; null: 1 of 2000 seeds rejects, 0.2 expected, the reads being skewed;
+    mutation: independent keys k = 1 are rejected in 2000 of 2000), above the cap b^2 c ||q||^2 / h = 1/3 (b = 1/2, c = 1, h = 3/4) of `claims.DELTA_RULE_STATE_CAP`."""
     runs, T, b = 20000, 40, 0.5
     v = torch.randn(runs, T, 1, generator=torch.Generator().manual_seed(2), dtype=DT)
     reads = delta_rule(torch.ones_like(v), torch.sign(v), v, beta=torch.full((runs, T), b, dtype=DT))[:, -1, 0].pow(2)
     exact = (1 + 4 / math.pi) / 3
-    assert reads.mean().item() == pytest.approx(exact, abs=4 * reads.std().item() / runs ** 0.5)
+    assert reads.mean().item() == pytest.approx(exact, abs=stats.norm.isf(LEVEL / 2) * reads.std().item() / runs ** 0.5)
     assert exact > b ** 2 / (b * (2 - b))

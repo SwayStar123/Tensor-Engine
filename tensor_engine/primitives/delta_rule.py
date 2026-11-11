@@ -61,9 +61,8 @@ EFFECTIVE_MEMORY = Stated(
     "at init with random keys, is ~ dk / h, h = beta ||k||^2 (2 - beta ||k||^2) (`DeltaRule.predict`), read Theta(dk) "
     "at beta ||k||^2 bounded away from 0 and 2. For any keys it bounds the read's energy "
     "(claims.DELTA_RULE_STATE_CAP): with |decay| <= 1 and 0 <= beta_s <= C (2 - beta_s ||k_s||^2) the read's squared "
-    "weights sum to at most C ||q||^2 uniformly in T (dk / h random-key positions at a constant beta and ||k||; a "
-    "varying beta scales the horizon by C over its floor), and the read's second moment is nu^2 times that for values "
-    "of variance nu^2 uncorrelated across positions and independent of the keys, queries, decay and beta (keys that "
+    "weights sum to at most C ||q||^2 uniformly in T (dk / h random-key positions at a constant beta and ||k||), and the read's second moment is nu^2 times that for "
+    "values of variance nu^2 uncorrelated across positions and independent of the keys, queries, decay and beta (keys that "
     "read the values, e.g. k = sign(v), break it). The aligned count and a lower bound for trained keys are read, not "
     "derived; anisotropic trained keys can shorten or lengthen the memory",
     consequence=("delta_rule_state_bound",))
