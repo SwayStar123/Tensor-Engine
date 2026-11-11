@@ -3,9 +3,8 @@ on it, its ladder rung and its status, and the obligations the engine decided it
 headline is the count still unchecked: every status but checked or irreducible, plus each failed decision (a derived
 or bounded one is counted beside it and never lowers it); computed, never hand-kept. A check counts only where it ran
 on the model and confirmed (`run_check`): grid and rank models on the shipped model, corpus models on their module.
-A coefficient
-whose capture obligation is undetermined does not rest on that obligation's premises (`Capture.stated`, as
-`derivation_rests_on` exports); it is reported undetermined instead.
+A coefficient whose capture obligation is undetermined does not rest on that obligation's premises (`Capture.stated`,
+as `derivation_rests_on` exports); it is reported undetermined instead.
 
     python tools/assumption_reach.py [--golden-only] [--jobs N] [--json PATH] [--compare BEFORE.json]
 """
@@ -136,7 +135,7 @@ def describe(found: dict[str, tuple[Stated, list[str]]], model: str, runs: dict[
             entry["status"] = "unmeasured" if run is None else run.status
             if run is not None:
                 v = run.verdict
-                entry.update(refuted=list(v.refuted), unmeasured=v.unmeasured, partial=v.partial)
+                entry.update(refuted=list(v.refuted), unmeasured=dict(v.unmeasured), partial=dict(v.partial))
     return out
 
 
