@@ -82,9 +82,13 @@ def test_fully_correlated_values_need_no_correction():
 
 def test_averaged_value_change_keeps_the_values_common_part():
     """One position-shared W_v change acts on every key's input, so the attention average of the values' change keeps
-    their common part (seq^-beta/2), not a CLT sum over the keys (seq^-1/2), at the values' change scale."""
+    their common part: delta attn = seq^-beta/2 = seq^-1/4 exactly (not a CLT sum over the keys, seq^-1/2), at the
+    values' change scale (delta W_v = 1). The forward is attend's overlap read, W_v's scale times max(common part,
+    scores n^-1/2), so it lies strictly below that change: forward <= delta, not equal."""
     d = derive_for(attention_block(), ADAM, Assumptions(activation_alignment="independent", value_independence="1/2"))
-    assert d.delta["attn"] - d.delta["W_v"] == T("-1/4")
+    assert d.delta["W_v"] == Mono() and d.delta["attn"] == T("-1/4")
+    assert d.forward["attn"] - d.forward["W_v"] == mono_max([T("-1/4"), d.forward["scores"] + N("-1/2")])
+    assert d.forward["attn"].le(d.delta["attn"]) and not d.delta["attn"].le(d.forward["attn"])
     assert d.lazy() == {}
 
 
@@ -197,10 +201,14 @@ def _normed_joint_read(own_values: bool, normed: bool = True):
 def test_attention_over_maps_of_one_normed_input_falls_with_its_scores_where_seq_grows_with_width():
     """The derived score multiplier makes the scores width^-1/2, so where seq grows with width the score-value
     covariance falls with them: the engine reads o ~ max(T^-1/2, sd(z) P^1/2) v = width^-1/2 (P36; measured
-    -0.37 +- 0.02), as for values of their own, the control (measured -0.50 +- 0.04)."""
+    -0.37 +- 0.02), as for values of their own, the control (measured -0.50 +- 0.04); the coherent read it replaces
+    (`across_overlaps=()`, width^0) is detected on this ray."""
     (shared_d, shared), (own_d, own) = _normed_joint_read(False), _normed_joint_read(True)
     assert shared_d.issues == own_d.issues == []
     assert validate.off([shared, own], NORMED_ATTENTION_SIZES) == []
+    coherent = derive_for(_normed_attention(False, Mono.of(width=1), True), ADAM, Assumptions(across_overlaps=()))
+    assert validate.fired([replace(shared, engine=float((coherent.forward["o"] - coherent.forward["W_v"]).get(
+        "width")))], NORMED_ATTENTION_SIZES)
 
 
 @pytest.mark.slow
