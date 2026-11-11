@@ -109,6 +109,10 @@ class Reduction:
     axes: tuple[int, ...] | None = None
     groups: int = 1
 
+    def __post_init__(self):
+        if not self.extents:        # executed, a reduction over dim=() reduces every axis: never a feature statistic
+            raise ValueError("a reduction over no axes")
+
     @staticmethod
     def of(graph: "Graph", extents: tuple[Dim | Count, ...], name: str,
            executed: tuple[tuple[int, ...], int] | None = None, groups: int = 1) -> "Reduction":

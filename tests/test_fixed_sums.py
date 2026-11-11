@@ -3,7 +3,8 @@ a mix after a reshape that permutes the physical axes, executed through `GraphMo
 import pytest
 import torch
 
-from tensor_engine import ADAM, Assumptions, Graph, Propagation, derive_for, primitives
+from tensor_engine import ADAM, Assumptions, Graph, Propagation, derive_for, primitives, torch_ops
+from tensor_engine.graph import Reduction
 from tensor_engine.onset import loss_ignored
 from tensor_engine.parameterization import parameterize
 from tensor_engine.rulelang.vocabulary import fixes_sums
@@ -95,3 +96,17 @@ def test_a_mix_reads_a_fixed_sum_only_on_the_axis_it_executes(names, order, read
                 w.normal_()
         (out,), recorded = model(None, record=True, inputs={"x": torch.randn(2, 4, 6, dtype=torch.float64)})
         assert float(out.detach().abs().max()) < 1e-12 * float(recorded["values"][0].detach().abs().max())
+
+
+def test_an_empty_reduction_is_refused():
+    """Executed, a norm over dim=() centres every axis, so its features do not sum to 0: no graph may record one (it
+    would fix that sum)."""
+    x = torch.tensor([[1.0, 2.0], [3.0, 8.0]], dtype=torch.float64)
+    expected = torch.tensor([-2.0, 2.0], dtype=torch.float64) / 7.25 ** 0.5
+    assert torch.allclose(torch_ops.norm(x, (), kind="layer").mean(-1), expected)
+    g = Graph()
+    x = g.input("x", g.dim("in"), encoding="dense")
+    with pytest.raises(ValueError, match="a reduction over no axes"):
+        g.norm(x, "z", gain=False, kind="layer", over=Reduction.of(g, (), "empty"))
+    with pytest.raises(ValueError, match="is not a suffix"):
+        g.norm(x, "z", gain=False, kind="layer", over=())

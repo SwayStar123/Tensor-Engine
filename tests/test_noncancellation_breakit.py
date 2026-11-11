@@ -14,7 +14,7 @@ from tensor_engine.torch_model import GraphModel, Shape
 
 INIT = Assumptions(gradient_scale="init", propagation=Propagation(default=None))
 UNCANCELLED = "attained part not cancelled"
-SEEDS = range(4)
+SEEDS = range(16)
 
 
 def h_statement(d) -> bool:
@@ -60,9 +60,9 @@ def stack_energies(g: Graph, d, optimizer, depth: int) -> tuple[float, float]:
 
 
 def depth_decay(g: Graph, d, optimizer) -> float:
-    """||sum||^2 / max ||contribution||^2 at depth ratio 64 over that at 1."""
-    (w1, m1), (w64, m64) = (stack_energies(g, d, optimizer, depth) for depth in (1, 64))
-    return (w64 / m64) / (w1 / m1)
+    """||sum||^2 / max ||contribution||^2 at depth ratio 256 over that at 16."""
+    (w16, m16), (w256, m256) = (stack_energies(g, d, optimizer, depth) for depth in (16, 256))
+    return (w256 / m256) / (w16 / m16)
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
@@ -76,10 +76,11 @@ def test_the_conditioned_stack_stays_stated(optimizer):
 
 def test_the_conditioned_stack_cancels_executed():
     """The peak's readers cancel, so h's gradient is W_cond's alone, L^-1/2 below the peak: executed,
-    ||sum||^2 / max ||contribution||^2 falls ~ 1/L."""
+    ||sum||^2 / max ||contribution||^2 falls ~ 1/L: from depth 16 to 256, 1/16 (L^-1/2: 1/4). The bound is their
+    geometric mean; over nine held-out groups of 16 seeds (16..159) the ratio spans 0.040-0.101 (these seeds: 0.066)."""
     g = conditioned_stack()
     d = derive_for(g, ADAM, INIT)
-    assert depth_decay(g, d, ADAM) < 0.25
+    assert depth_decay(g, d, ADAM) < 0.125
 
 
 def test_a_zero_writer_stack_stays_stated():
