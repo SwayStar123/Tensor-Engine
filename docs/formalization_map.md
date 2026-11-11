@@ -55,9 +55,9 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (29541 of 334458 lines); **claim-count share: 20%** (213 of 1057 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46353 of 334458 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 39359 lines, of which 21511 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 9%** (29541 of 334460 lines); **claim-count share: 20%** (213 of 1057 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46353 of 334460 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 39561 lines, of which 20223 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -72,7 +72,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | cited | 48109 | 14.4% | cited in `used_by` only (no code reads it; at best a numeric test) |
 | extra | 100306 | 30.0% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
 | research | 106791 | 31.9% | none (research) |
-| unreached | 3036 | 0.9% | none (no root uses it) |
+| unreached | 3038 | 0.9% | none (no root uses it) |
 
 ### Per area
 
@@ -85,7 +85,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Blocks | 25710 | 0% | extra | 0 / 44 | - | 623 (0) |
 | - | 25130 | 58% | rule model | - | - | 619 (0) |
 | RuleCheck | 16260 | 90% | rule model | 0 / 8 | - | 76 (0) |
-| DepthRay | 11833 | 0% | extra | 0 / 23 | - | 373 (0) |
+| DepthRay | 11835 | 0% | extra | 0 / 23 | - | 373 (0) |
 | CLT | 8274 | 0% | extra | 0 / 34 | - | 447 (0) |
 | BlockDepthTwo | 8122 | 0% | cited | 0 / 8 | - | 106 (0) |
 | UniformInTime | 6791 | 0% | cited | 0 / 4 | - | 30 (0) |
@@ -113,7 +113,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | RatesPair | 2309 | 0% | extra | 0 / 3 | - | 115 (0) |
 | NetLaw | 2272 | 0% | research | 0 / 23 | - | 391 (0) |
 | Composition | 2271 | 6% | cited | 1 / 7 | primitives | 272 (0) |
-| Solver | 2262 | 0% | cited | 0 / 4 | - | 20658 (20638) |
+| Solver | 2262 | 0% | cited | 0 / 4 | - | 20860 (19350) |
 | ResidualLimit | 2229 | 13% | research | 0 / 7 | - | 138 (0) |
 | NormLimit | 2179 | 0% | research | 0 / 9 | - | 176 (0) |
 | StableDegree | 2031 | 0% | research | 0 / 9 | - | 154 (0) |

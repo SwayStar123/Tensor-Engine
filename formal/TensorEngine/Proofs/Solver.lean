@@ -28,6 +28,10 @@ import TensorEngine.Proofs.Solver.PrenormTanhHalfSgd
 import TensorEngine.Proofs.Solver.TransformerAdam
 import TensorEngine.Proofs.Solver.AttentionUnitScoresAdam
 import TensorEngine.Proofs.Solver.AdapterPinnedAdam
+import TensorEngine.Proofs.Solver.AdapterPinnedAdam.FixedPoint
+import TensorEngine.Proofs.Solver.AttentionScaledAdam.FixedPoint
+import TensorEngine.Proofs.Solver.AttentionUnitScoresAdam.FixedPoint
+import TensorEngine.Proofs.Solver.TransformerAdam.FixedPoint
 
 open MeasureTheory ProbabilityTheory
 
