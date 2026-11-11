@@ -620,6 +620,22 @@ def test_a_gradient_whose_leading_order_cancels_over_its_rows_updates_from_the_n
     assert leading_common([(Series.of(torch.zeros(8, 1, dtype=torch.float64)), Series.of(x0))]) is None
 
 
+def test_a_cancellation_a_hidden_residue_would_overtake_within_reach_is_refused():
+    """Rows cancelling at r^0 to rounding over a next order 1e-5 smaller at r^-1: a residue the rounding test cannot tell
+    from zero (up to `ROUNDING` of the terms) would lead from r ~ 1e-5 / 1e-10 = 1e5, within `REACH`: refused, not
+    read as an exact cancellation. With the next order O(1) at r^-1/2 the bound is r ~ 1e20, beyond reach: read (a
+    balance 0.5 +- 1e-12 is then that regime, its own crossover ~1e24)."""
+    from tensor_engine.tp.updates import leading_common
+    gen = torch.Generator().manual_seed(0)
+    d0, d1, x0 = (torch.randn(8, 1, generator=gen, dtype=torch.float64) for _ in range(3))
+    small = [(Series.of(d0) + Series.of(1e-5 * d1, Fraction(-1)), Series.of(x0)), (Series.of(-d0), Series.of(x0))]
+    with pytest.raises(NotImplementedError, match="within reach"):
+        leading_common(small)
+    imbalanced = [(Series.of((0.5 + 1e-12) * d0) + Series.of(d1, Fraction(-1, 2)), Series.of(x0)),
+                  (Series.of(-(0.5 - 1e-12) * d0), Series.of(x0))]
+    assert leading_common(imbalanced)[2] == Fraction(-1, 2)
+
+
 def test_adam_damped_coefficients_beyond_the_float_range_are_refused():
     """eps = 1e-12 r^(1/32) over a gradient [1, 0] at r^0: the damped expansion's terms (m / eps) (sqrt(v) / eps)^j reach
     1e12^33, beyond the float range: refused, never an inf (or a 0 * 0 / 0 nan where the truth is 0) in the step."""

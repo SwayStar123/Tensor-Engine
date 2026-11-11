@@ -52,7 +52,10 @@ def leading_common(pairs: list[tuple[Series, Series]]):
     norm within `ROUNDING` of its terms': balanced targets cancel the loss gradient's leading order over the rows), as
     arrays. Returns arrays, exponents, parities and their shift origin, or None if every product is exactly zero. Only orders
     within `WINDOW` of the top are complete (each factor keeps its own window): cancellation through all of them is
-    refused, as the order a scale-invariant update reads is then not kept."""
+    refused, as the order a scale-invariant update reads is then not kept. A cancellation is told from a true residue
+    only to `ROUNDING` of its terms (balance 0.5 +- 1e-12 reads as exact), so reading the next order r^b over a cancelled
+    r^a rests on the bound: a residue up to ROUNDING x its terms' scale leads only from r = (|next| / that)^(1 / (a - b)),
+    which must lie beyond `REACH` (no run sees that regime); within reach it is refused."""
     orders: dict = {}
     for d, x in pairs:
         for ed, td in d.terms.items():
@@ -61,12 +64,21 @@ def leading_common(pairs: list[tuple[Series, Series]]):
     if not orders or not any(td.coef.any() and tx.coef.any() for products in orders.values() for td, tx in products):
         return None         # every product exactly zero: no gradient (not a cancellation)
     top = max(orders)
+    cancelled = []
     for best in sorted((e for e in orders if e >= top - WINDOW), reverse=True):
-        if not _cancels(orders[best]):
+        norm, scale = _residue(orders[best])
+        if norm > ROUNDING * scale:
             break
+        cancelled.append((best, scale))
     else:
         raise NotImplementedError(f"the gradient cancels (to rounding) in every order from r^{top} to r^{top - WINDOW}: "
                                   "its leading order is below the kept window")
+    for e, scale in cancelled:
+        reach = crossover(norm / (ROUNDING * scale), 1 / float(e - best))
+        if reach <= REACH:
+            raise NotImplementedError(f"the gradient cancels at r^{e} only to rounding: a residue rounding hides would "
+                                      f"overtake its r^{best} order from r ~ {reach:.1e}, within reach: its leading "
+                                      "order is not established")
     ds, xs, pd, px, dd, dx, origins = [], [], None, None, Families(), Families(), []
     for td, tx in orders[best]:
         ds.append(td.coef)
@@ -81,14 +93,13 @@ def leading_common(pairs: list[tuple[Series, Series]]):
     return torch.cat(ds, 1), torch.cat(xs, 1), best, Fraction(0), pd, px, dd, dx, sum_origin(*origins)
 
 
-def _cancels(products: list) -> bool:
-    """Whether D X^T = sum_k d_k x_k^T over the products' columns is zero to `ROUNDING` of sum_k |d_k| |x_k|: |D X^T|_F
-    = |R_D R_X^T|_F (R the QR factors), accurate where the Gram form loses half the digits."""
+def _residue(products: list) -> tuple[float, float]:
+    """(|D X^T|_F, sum_k |d_k| |x_k|) of D X^T = sum_k d_k x_k^T over the products' columns: |D X^T|_F = |R_D R_X^T|_F
+    (R the QR factors), accurate where the Gram form loses half the digits."""
     d = torch.cat([td.coef for td, _ in products], 1)
     x = torch.cat([tx.coef for _, tx in products], 1)
-    scale = float((d.norm(dim=0) * x.norm(dim=0)).sum())
     r_d, r_x = torch.linalg.qr(d, mode="r")[1], torch.linalg.qr(x, mode="r")[1]
-    return float((r_d @ r_x.T).norm()) <= ROUNDING * scale
+    return float((r_d @ r_x.T).norm()), float((d.norm(dim=0) * x.norm(dim=0)).sum())
 
 
 PARALLEL = 1e-6        # 1 - cos^2 below which two columns are proportional (the series' rounding is `ROUNDING`)
