@@ -542,8 +542,9 @@ PRETRAINED_SOURCES = Stated(
 
 def distinct_uses(p: lineage.Piece, q: lineage.Piece) -> bool:
     """Whether two pieces read independent uses of one matrix: in the width limit its Gaussian products W x and W y
-    with E[x y] = 0 there (an odd product, `source`) are independent; over a fixed summed side or of a pretrained
-    matrix (``via`` None) they stay dependent (E[(w.x)^2 (w.y)^2] carries (x.y)^2; its rows are not independent)."""
+    with E[x y] = 0 there (an odd product, `source`) are independent; over a summed side that does not concentrate
+    (`linear.concentrates`) or of a pretrained matrix (``via`` None) they stay dependent (E[(w.x)^2 (w.y)^2] carries
+    (x.y)^2; its rows are not independent)."""
     return p.via is not None and q.via is not None and odd_product(dict(p.via), dict(q.via))
 
 

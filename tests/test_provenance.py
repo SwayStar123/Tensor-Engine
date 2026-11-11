@@ -1255,8 +1255,9 @@ def test_a_matrix_is_gaussian_only_along_an_axis_both_sides_grow_on():
     assert [(c.op, c.sources, c.uncorrelated) for c in found] == [("skip", ("W_a",), True)]
 
 
-# Finite-size allowance on an executed init slope (`validate.off`), stated: at `_ray_base`'s sizes (a dim growing
-# slower on the ray at 1/16 of the fastest's base) the closed forms' subleading terms move a slope by at most 0.02.
+# Allowance on an executed init slope (`validate.off`), stated, not derived: the checks' power threshold (k se above it
+# fails as underpowered) and the finite-size departure they admit. Where a closed form gives that departure at
+# `_ray_base`'s sizes it is at most 0.013 (the transposes' m (m + n + 1), the mean's 1 + 9/d: 0.006).
 EXECUTED_SIZES = 0.03
 
 
@@ -1268,7 +1269,7 @@ def _ray_base(graph: Graph, rates: dict, fast: int, slow: int, **fixed: int) -> 
     return {**{name: fast if r == top else slow for name, r in rate.items()}, **fixed}
 
 
-def _executed(graph: Graph, d, name: str, rates: dict, base: dict, selected: bool = False, seeds: int = 12):
+def _executed(graph: Graph, d, name: str, rates: dict, base: dict, selected: bool = False, seeds: int = 16):
     """``d``'s exponent of ``name``'s init RMS along ``rates`` (axis -> rate) as a `validate.Check` of its executed slope:
     GraphModel with each axis of ``rates`` at 1, 4, 16 to its rate (the others at 1), dense inputs N(0, 1), one-hot
     ones uniform tokens; ``selected``: only the coordinate the one-hot input selects (the engine's largest entry)."""
@@ -1298,7 +1299,7 @@ def _executed(graph: Graph, d, name: str, rates: dict, base: dict, selected: boo
 
 
 def _assert_executed(graph: Graph, d, name: str, fast: int, slow: int, rays, selected: bool = False,
-                     seeds: int = 12, **fixed: int):
+                     seeds: int = 16, **fixed: int):
     """``name``'s derived init exponent matches its executed slope along every ray (`_executed`)."""
     for ray in rays:
         rates = {axis: Fraction(r) for axis, r in ray.items()}
@@ -1306,14 +1307,16 @@ def _assert_executed(graph: Graph, d, name: str, fast: int, slow: int, rays, sel
         assert validate.off([check], EXECUTED_SIZES) == [], rates
 
 
-def _norm_carrier(left: str) -> Graph:
-    """a = A[:, t] over e (along experts), z = V W a through n (along width), p = left * z: ``left`` "A"
-    reads a, "B" an independent lookup B[:, t]. Each position looks up its own token, so draws its own column."""
+def _norm_carrier(left: str, e_axes: dict | None = None, copied: bool = False) -> Graph:
+    """a = A[:, t] over e (``e_axes``, default along experts), z = V W a through n (along width), p = left * z:
+    ``left`` "A" reads a, "B" an independent lookup B[:, t]. ``copied``: W maps a copied along n to m (along width).
+    Each position looks up its own token, so draws its own column."""
     g = Graph()
-    e, n, vocab = g.dim("e", experts=1), g.dim("n", width=1), g.dim("vocab")
+    e, n, vocab = g.dim("e", **(e_axes or {"experts": 1})), g.dim("n", width=1), g.dim("vocab")
     tokens = g.input("tokens", vocab)
     a = g.linear(tokens, e, "A")
-    z = g.linear(g.linear(a, n, "W"), e, "V")
+    h = g.linear(g.expand(a, (e, n), "c", new=(1,)), g.dim("m", width=1), "W") if copied else g.linear(a, n, "W")
+    z = g.linear(h, e, "V")
     g.loss(g.linear(g.mul(a if left == "A" else g.linear(tokens, e, "B"), z, "p"), g.dim("classes"), "head"))
     return g
 
@@ -1338,9 +1341,10 @@ def _product_excess(graph: Graph, left: str, right: str, shape, seeds: int = 8) 
     return values.mean().item(), k * (values.std() / seeds ** 0.5).item()
 
 
-def _carrier_shape(width: float):
+def _carrier_shape(width: float, granularity: float = 1.0):
     from tensor_engine.torch_model import Shape
-    return Shape({"vocab": 4096, "e": 1, "n": 64, "classes": 4}, {"width": width, "experts": 1.0}, {})
+    return Shape({"vocab": 4096, "e": 1, "n": 64, "m": 64, "classes": 4},
+                 {"width": width, "experts": 1.0, "granularity": granularity}, {})
 
 
 @pytest.mark.parametrize("width", [1.0, 4.0])
@@ -1371,6 +1375,42 @@ def test_independent_operands_through_a_dim_growing_on_another_axis_are_read_ind
     assert rms["p"][0] == pytest.approx(rms["B"][0] * rms["V"][0])
     excess, band = _product_excess(g, "B", "V", _carrier_shape(4.0))
     assert abs(excess - 1) < band, (excess, band)
+
+
+@pytest.mark.parametrize("left, copied, e_axes, ratios, excess", [
+    ("A", False, {"width": 1, "granularity": -1}, {"width": 4.0, "granularity": 4.0}, 3),
+    ("A", True, None, {"width": 4.0}, 3),
+    ("B", True, None, {"width": 4.0}, 1)])
+def test_a_norm_is_read_concentrated_only_on_rays_where_its_sum_grows(left, copied, e_axes, ratios, excess):
+    """Two ways a summed side growing on some axis leaves |a| a fixed-size statistic that z = V (W .) carries: e =
+    width / granularity is fixed on the ray width = granularity while n grows; a copied along n sums n copies of e
+    entries (|c|^2 / (e n) = |a|^2 / e). Either way p = a * z executes 1 + 2/e = 3x at e = 1 and is refused; with an
+    independent b in place of a (the control) nothing is read, predicted, and it executes 1x."""
+    from tensor_engine.torch_model import GraphModel
+    g = _norm_carrier(left, e_axes, copied)
+    shape = _carrier_shape(ratios["width"], ratios.get("granularity", 1.0))
+    found = provenance.correlated_operands(g)[0]
+    d = derive_for(g, ADAM)
+    model = GraphModel(g, d, parameterize(d, ADAM), shape)
+    if excess == 1:
+        assert found == [] and model.predicted_rms(64)["p"][0] > 0
+    else:
+        assert [(c.op, c.sources) for c in found] == [("p", ("A",))]
+        with pytest.raises(NotImplementedError, match=r"^p: mul reads A and V as independent at init"):
+            model.predicted_rms(64)
+    measured, band = _product_excess(g, left, "V", shape)
+    assert abs(measured - excess) < band and (excess == 1 or measured - 1 > band), (measured, band)
+
+
+def test_moe_block_s_down_projection_keeps_its_input_s_norm_where_the_expert_width_is_fixed():
+    """moe_block's batched W_down sums ff = width / granularity: on the ray width = granularity ff is fixed while its
+    d_model outputs grow, so they all read its input's norm (W_gate's and W_up's sources) and are no Gaussian (a scale
+    mixture)."""
+    from tensor_engine.primitives.route import moe_block
+    prov = init_provenance(moe_block())
+    read = {name: {(p.own, p.coupled) for p in pieces} for name, pieces in prov.lineage["W_down"].items()}
+    assert read == {"W_down": {(True, None)}, "W_gate": {(False, "scaled")}, "W_up": {(False, "scaled")}}
+    assert prov.law.get("W_down") is None
 
 
 @pytest.mark.parametrize("normed", [False, True])
