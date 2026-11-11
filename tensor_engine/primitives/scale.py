@@ -9,7 +9,7 @@ from ..graph import Graph, Tensor
 from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
-from .base import (KEPT, MASKED, POSITION, Dependence, OwnGains, PositionMap, Primitive, Sums, every_entry,
+from .base import (KEPT, KEYS, MASKED, POSITION, Dependence, OwnGains, PositionMap, Primitive, Sums, every_entry,
                    loaded_table_stated, loaded_table_tail, passes, rescaled, same_axes)
 from .dependence import pointwise
 from .offset import _constant, table_rows
@@ -97,7 +97,10 @@ class Scale(Primitive):
                         "a fixed table's entries scale it" if "table_value" in op.attrs else None)
 
     def invariance(self, op, out, copies):
-        return [passes(out, {POSITION})] + [passes(out)] * (op.param is not None)
+        # a shift s becomes s * c: the same at every position where c is, constant along the keys where c is one scalar
+        kinds = {POSITION} if self.position_map(op).rows == 1 else set()
+        kinds |= {KEYS} if self.scalar_function(op) == () else set()
+        return [passes(out, kinds)] + [passes(out)] * (op.param is not None)
 
     def forward_zero(self, op, z, pz):
         return z[0]

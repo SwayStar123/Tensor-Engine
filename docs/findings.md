@@ -210,6 +210,7 @@ rows: a fixed norm ε the limit resolves and the engine assumed away (now a per-
 rows ([log](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)).
 Step-0 forward rows are judged against the init-time forward (`onset.init_forward`: zero-init parameters, untrained ones included, at zero); "bound" rows remain only where its zeta limit refuses ([log](findings_log.md#2026-11-06--step-0-forward-rows-are-judged-against-the-init-time-forward)).
 A scalar gate's training-built common part is nonzero but below the limit's 32-particle floor (0.04 sd at width 16; resolved at 1024): stated per parameter, such rows are open "nondegeneracy" rows; the q/k-norm gains' mean is attained under SGD and not shown either way under Adam up to r = 64 (a candidate eps fault); the stated training-built means are now upper bounds ([log](findings_log.md#2026-11-07--the-qk-norm-gains-common-part-is-attained-under-sgd-not-shown-under-adam)).
+A fixed offset (ALiBi) or scalar scale between the scores and the softmax passes a key bias's key-constant shift (completep's b_k frozen, as the TP limit shows; CompleteP's table gives it an lr, open); a scale by a position-varying table no longer passes a position shift ([log](findings_log.md#2026-11-10--a-fixed-offset-or-scalar-scale-on-the-scores-kept-the-key-bias-live)).
 The TP limit's series window is per coordinate, so a coordinate zero at the top order keeps its leading terms; no verdict changed ([log](findings_log.md#2026-11-10--the-series-window-is-per-coordinate-a-coordinate-zero-at-the-top-order-keeps-its-own-leading-terms)).
 The TP limit reads dims per index space (`spaces.split`), not per name: spaces come from each primitive's positional axis links (`Primitive.axis_links`) ([log](findings_log.md#2026-11-07--the-tp-limit-reads-dims-per-index-space-not-per-name)).
 A depth read over one source has an exactly zero query gradient (a softmax over one entry); the engine and onset read its update nonzero (open, [log](findings_log.md#2026-11-07--a-one-source-depth-reads-query-takes-no-step-the-engine-reads-it-nonzero)).
@@ -545,6 +546,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A fixed offset or scalar scale on the scores kept the key bias live](findings_log.md#2026-11-10--a-fixed-offset-or-scalar-scale-on-the-scores-kept-the-key-bias-live)
 - [The series window is per coordinate: a coordinate zero at the top order keeps its own leading terms](findings_log.md#2026-11-10--the-series-window-is-per-coordinate-a-coordinate-zero-at-the-top-order-keeps-its-own-leading-terms)
 - [Step-one attainment is tr(A B_x) > 0, not a nonzero gradient; the rank window is non-strict](findings_log.md#2026-11-10--step-one-attainment-is-tra-b_x--0-not-a-nonzero-gradient-the-rank-window-is-non-strict)
 - [Structure alone certifies no refutation of boundary avoidance](findings_log.md#2026-11-10--structure-alone-certifies-no-refutation-of-boundary-avoidance)
