@@ -135,6 +135,14 @@ class Optimizer:
         """Whether L2 is added to the gradient before this update transform."""
         return False
 
+    def second_moment_statistics_for(self, param, geometry: ParamGeometry) -> tuple[MomentStatistic, ...] | str:
+        """Stored statistics of this parameter's transform input, including optimizer preprocessing."""
+        statistics = self.transform_for(param, geometry).second_moment_statistics(geometry)
+        if statistics and self.gradient_coupled_l2_for(param, geometry):
+            return ("coupled-l2-statistic: moments read g + lambda W, whose joint entry scale, support and law "
+                    "are not derived from the data gradient")
+        return statistics
+
     def gradient_linear(self, param, geometry: ParamGeometry) -> bool:
         """Whether a gradient residue ~u moves the weight by O(u lr) (`Transform.linear`): through a raw sphere or
         Stiefel retraction linearly to first order, through a spectral ball's projection 1-Lipschitz (not linear: the
@@ -595,7 +603,8 @@ class Transform:
 
     def second_moment_statistics(self, geometry: ParamGeometry) -> tuple[MomentStatistic, ...] | str:
         """Each running second-moment statistic it stores (`keeps_second_moment`); a str: why some statistic is not a
-        sum of the gradient's squares."""
+        sum of the gradient's squares. Model-gradient reports use `Optimizer.second_moment_statistics_for` to include
+        preprocessing."""
         return "its running second moment's statistics are not declared" if self.keeps_second_moment else ()
 
     def execute(self, g, state: dict, t: int, betas, eps: float, *, weight=None):

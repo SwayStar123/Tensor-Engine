@@ -259,6 +259,74 @@ def test_an_undamped_statistic_on_a_sparse_lookup_holds_its_law_on_its_read_colu
             assert executed[1][i][j] / executed[0][i][j] == (widths[1] / widths[0]) ** exponent, row
 
 
+@pytest.mark.parametrize("gauge", [MultiplierFree(), UnitInit()], ids=lambda g: g.name)
+def test_coupled_l2_moments_refuse_the_data_gradients_sparse_scale_and_support(gauge):
+    """Rendered coupled decay fills unread columns before the first factored EMA; the data-gradient law cannot
+    describe it. Dyadic weights, gradients and beta2 make both stored sums exact."""
+    from tensor_engine.torch_bridge import param_groups
+    from tensor_engine.torch_optim import EngineOptimizer
+
+    optimizer = Chain(Elementwise(moment="factored"), gradient_coupled_l2=True)
+    training = TrainingScale.weak_force()
+    d = derive_for(lookup_mlp(vocab_grows=True), optimizer)
+    rules = parameterize(d, optimizer, gauge, training=training)
+    tensors, stated = stored_tensors(d, optimizer, gauge, training=training)
+    gradient = by_key(tensors)[Kind.GRADIENT, "embed", TRAINED]
+    for n in (64, 256):
+        ratios = {"width": n}
+        magnitude = gradient.rms.value(ratios)
+        signs = torch.ones(n, n, dtype=torch.float64)
+        signs[:, 1::2] = -1
+        weight = torch.nn.Parameter(signs * rules["embed"].init_std.value(ratios))
+        groups = param_groups({"embed": weight}, rules, ratios, 2 ** -10, 2 ** -20,
+                              base_betas=(0.5, 0.5), base_weight_decay=1.0, optimizer=optimizer, graph=d.graph)
+        (group,) = groups
+        assert group["gradient_coupled_l2"] and group["weight_decay"] > 0
+        assert group["betas"][1] == 0.5
+        assert group["weight_decay"] * rules["embed"].init_std.value(ratios) == magnitude
+        weight.grad = torch.zeros_like(weight)
+        weight.grad[:, :4] = magnitude * signs[:, :4]
+        assert weight.grad.ne(0).sum().item() == 4 * n
+        executed = EngineOptimizer(groups)
+        executed.step()
+        state = executed.state[weight]
+        assert torch.equal(state["r"], torch.full_like(state["r"], (n + 12) * magnitude ** 2 / 2))
+        expected_c = torch.full_like(state["c"], n * magnitude ** 2 / 2)
+        expected_c[..., :4] *= 4
+        assert torch.equal(state["c"], expected_c)
+        assert state["c"].ne(0).all()      # the data-gradient support 4/n no longer describes C
+
+    rows = [t for t in tensors if t.kind is Kind.SECOND_MOMENT and t.param == "embed"]
+    assert rows
+    for row in rows:
+        assert all(isinstance(x, Undetermined) and "coupled-l2-statistic" in x.reason
+                   for x in (row.rms, row.support, row.law))
+        assert fixed_scale((row,), FP16, 0.5, 1e-3, 0.05) == {}
+        found = crossings((row,), FP16, {row.key: 1.0}, {"width": 64}, 1e-3, 0.05)
+        assert found and all(c.size is None and "coupled-l2-statistic" in c.why for c in found)
+    assert INSTANTANEOUS_SQUARE not in stated
+
+
+@pytest.mark.parametrize("moment", ["entry", "rows", "columns", "block", "factored"])
+@pytest.mark.parametrize("graph", [lookup_mlp(vocab_grows=True), mlp(biases=False)], ids=["lookup", "dense"])
+def test_coupled_l2_statistics_are_refused_for_every_partition_and_consumer(moment, graph):
+    """The missing joint law applies to every partition, including dense gradients; no moment keeps the raw law."""
+    optimizer = Chain(Elementwise(moment=moment), gradient_coupled_l2=True)
+    training = TrainingScale.weak_force()
+    d = derive_for(graph, optimizer)
+    rows = [t for t in stored_tensors(d, optimizer, training=training)[0] if t.kind is Kind.SECOND_MOMENT]
+    assert rows
+    for row in rows:
+        assert all(isinstance(x, Undetermined) and "coupled-l2-statistic" in x.reason
+                   for x in (row.rms, row.support, row.law))
+    conditions = compounding.exponents(d, optimizer, training=training)
+    assert conditions
+    for e in conditions.values():
+        assert all(isinstance(x, Undetermined) and "coupled-l2-statistic" in x.reason
+                   for x in (e.freeze, e.flush, e.eps))
+        assert e.statistic is None
+
+
 def _lookup_gradient(batch: int, seed: int) -> tuple[float, float, float]:
     """The executed mean-loss gradient of `lookup_mlp`'s embedding (vocab 1024) on ``batch`` distinct ids: its read
     column share, nonzero-entry RMS and first factored column-statistic RMS on its support, over 1 - beta2."""

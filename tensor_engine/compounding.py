@@ -291,7 +291,7 @@ def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree
             gradient = _sum(gradient, Undetermined(error) if error else sparse_batch_law(name, r.geometry) or b)
             assumes.append(dominance)
         moments = (None, None, None, None)
-        statistics = optimizer.transform_for(r.param, r.geometry).second_moment_statistics(r.geometry)
+        statistics = optimizer.second_moment_statistics_for(r.param, r.geometry)
         if isinstance(statistics, str):
             moments = (Undetermined(f"{name}: {statistics}; its v's scale and clock are not derived"),) * 3 + (None,)
         elif statistics:

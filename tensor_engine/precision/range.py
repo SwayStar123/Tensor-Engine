@@ -91,7 +91,7 @@ class Stored:
     assumes: tuple[Stated, ...] = ()    # what its exponent rests on (the entry laws apart)
     # the share of its entries the law describes; the rest read no gradient square (a lookup's unread columns): exact
     # zeros, or a damped statistic's eps
-    support: Mono = ONE
+    support: Mono | Undetermined = ONE
     law: Undetermined | None = None     # why its entries do not follow the stated law to ``power`` (no event rates)
 
     @property
@@ -117,7 +117,7 @@ def _times(*factors: Scale | Undetermined) -> Scale | Undetermined:
 
 def _stored(name: str, kind: Kind, regime: Regime, rms: Scale | Undetermined, factor: Mono | Undetermined,
             axes, assumes: tuple[Stated, ...], power: int = 1, label: str | None = None,
-            support: Mono = ONE, law: Undetermined | None = None) -> Stored:
+            support: Mono | Undetermined = ONE, law: Undetermined | None = None) -> Stored:
     """A parameter's stored tensor of exponent ``rms`` times a schedule ``factor`` along ``axes`` (`scheduled`);
     ``label``: which of its several tensors of a kind."""
     q = scheduled(rms, factor, axes)
@@ -204,7 +204,7 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
         grads = {Regime.TRAINED: r.grad}
         if r.grad_init is not None and r.grad_init != r.grad:
             grads[Regime.INIT] = r.grad_init
-        statistics = optimizer.transform_for(r.param, r.geometry).second_moment_statistics(r.geometry)
+        statistics = optimizer.second_moment_statistics_for(r.param, r.geometry)
         eps = None
         if not isinstance(statistics, str) and any(s.damped for s in statistics):
             eps = alpha if isinstance(alpha, Undetermined) else optimizer.eps(r, alpha)
@@ -215,7 +215,8 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
                                support=r.geometry.read_fan_in - r.geometry.fan_in))
             if isinstance(statistics, str):
                 v = Undetermined(f"{name}: {statistics}; its scale and entry law are not derived")
-                out.append(_stored(name, Kind.SECOND_MOMENT, regime, v, batch, axes, moments, power=2, law=v))
+                out.append(_stored(name, Kind.SECOND_MOMENT, regime, v, batch, axes, moments, power=2,
+                                   support=v, law=v))
                 continue
             for s in statistics:
                 label = s.label if len(statistics) > 1 else None
