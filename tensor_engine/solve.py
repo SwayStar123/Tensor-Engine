@@ -66,11 +66,11 @@ from math import gcd
 import highspy
 import numpy as np
 
-from . import copies, crossover, parts, primitives, rule_memo, rules
+from . import absorption, copies, crossover, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
 from .primitives.base import unknown_value
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
-from .roles import refresh_tied_reads
+from .roles import refresh_weight_reads
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
@@ -100,9 +100,9 @@ from .param_geometry import ParamGeometry, param_geometry, use_norm
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
-from .parametric_verify import atlas_envelope, verify_atlas
-from .provenance import (COHERENT_AVERAGE, averages, backward_regimes, broadcast_parameter_means, coherent_averages,
-                         copy_common, correlated_operands, damp_propagation, derive_propagation,
+from .parametric_verify import atlas_envelope
+from .provenance import (COHERENT_AVERAGE, averages, gradient_premises, backward_regimes, broadcast_parameter_means,
+                         coherent_averages, copy_common, correlated_operands, damp_propagation, derive_propagation,
                          extrapolate_propagation, init_coherence, stated_for, along_axis)
 from .rules import Assumptions, Channel, ParamScales
 
@@ -399,6 +399,12 @@ class Derivation(DesiderataReport):
     def settled(self) -> bool:
         return not self.unsettled
 
+    @property
+    def dropped(self) -> frozenset[str]:
+        """The unstepped parameters `unstepped_graph` drops: zero at init with an identically zero gradient (loss
+        invariance or a cut path, e.g. a stop_gradient); a nonzero-init one is kept, frozen."""
+        return frozenset(name for name in self.unstepped if name not in self.params and name not in self.unreached)
+
     def unsound_along(self, rates: dict[str, Fraction]) -> dict[tuple[str, str], tuple[Violation, ...]]:
         """`unsound` on the ray ``rates`` (`Mono.at`): only the violations failing there."""
         along = {key: tuple(v for v in rests if v.excess.at(rates) > 0) for key, rests in self.unsound.items()}
@@ -547,10 +553,19 @@ class _Channels:
         return [] if value is None else [value]
 
 
+def _blurred(op: Op) -> dict[Tensor, dict]:
+    """The operands part of whose change ``op`` absorbs, unless it absorbs every change (`absorption.refresh`): its
+    attained change is read without them, its own non-laziness left open."""
+    absorbed = op.attrs.get("absorbed", {})
+    return {} if op.attrs.get("silent") else {t: NO_CHANGE for t in op.inputs if t.name in absorbed}
+
+
 def _delta_terms(op: Op, xs: list, change: dict, live, frozen, ctx) -> dict[str, list]:
     """Delta terms of op's output in every channel, from its operands' (`rules.operands`) scales ``xs`` and changes;
-    parameters are live only in "shared"."""
+    parameters are live only in "shared". An op that absorbs every change reaching it (`absorption`) has none."""
     ctx.emitted = {c: [] for c in CHANNELS}
+    if op.attrs.get("silent"):
+        return {c: [] for c in CHANNELS}
     terms = {}
     operands = rules.operands(op)
     for c in CHANNELS:
@@ -974,9 +989,8 @@ def _imposed_ancestors(graph: Graph) -> set[Tensor]:
 def _unattained_inputs(graph: Graph, op, used) -> frozenset[int]:
     """The inputs of ``op`` resting on an unattained claim among ``used``, where it fails (`Primitive.unattained_inputs`)."""
     found: set[int] = set()
-    for claim in dict.fromkeys(used):
-        if claim.unattained:
-            found |= primitives.of(op).unattained_inputs(op, claim, graph)
+    for claim in dict.fromkeys(claim for claim in used if claim.unattained):    # (a claim's hash reads all its terms)
+        found |= primitives.of(op).unattained_inputs(op, claim, graph)
     return frozenset(found)
 
 
@@ -1104,7 +1118,10 @@ def _decide_desiderata(graph: Graph, d: Derivation) -> None:
                if t.producer is not None and not _in_stream(t.producer) and d.delta[t.name] is not None]
     regimes = d.regimes()
     read = [r for r in d.reads if r.enforced]
-    cases = {"non_lazy": (non_lazy_tensors, covered, d.unattained_non_lazy() + d.exempt_non_lazy(), list(d.lazy()),
+    # an op absorbing every change reaching it (`absorption`) is constant in its parameters' updates
+    silent = [f"{op.output.name} (absorbs every change)" for op in graph.ops if op.attrs.get("silent")]
+    cases = {"non_lazy": (non_lazy_tensors, covered + silent, d.unattained_non_lazy() + d.exempt_non_lazy(),
+                          list(d.lazy()) + silent,
                           "every covered tensor's attained change reaches its natural scale (given `attained change not "
                           "cancelled` where it states one)"),
              "nondegenerate": (nondegenerate_reads, read,
@@ -1329,7 +1346,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             terms = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), ctx)
             ctx.frozen = ctx.used_known
         # The desiderata are lower bounds: none rests on a claim whose bound is not attained (`Claim.unattained`).
-        attained = not _unattained_inputs(graph, op, used)
+        attained = not _unattained_inputs(graph, op, used) and not _blurred(op)
         if not attained:
             exempt.append(out.name)
         claims_ok = not _unattained_inputs(graph, op, used[delta_before:])
@@ -1360,10 +1377,14 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             forward_scale = [exact[t]] if exact[t] is not None else forward_terms_of[t]
             if t.name in ctx.bounded or any(v in weak_updates for term in forward_scale if isinstance(term, Affine) for v, _ in term.coeffs):
                 forward_scale = []
-            change_scale = [term for terms in attained_terms_of.get(t, {}).values() for term in terms]
+            # an absorbed change is not read; one the op may absorb part of is not known attained (`absorption`)
+            absorbed = op.attrs.get("absorbed", {})
+            change_scale = [] if absorbed.get(t.name) else [term for terms in attained_terms_of.get(t, {}).values()
+                                                             for term in terms]
             scale = forward_scale + change_scale
-            read = Read(out.name, op.kind, t.name, what, saturates, gain,
-                        bool(forward_scale), bool(change_scale), desideratum=(t, what) in required)
+            read = Read(out.name, op.kind, t.name, what, saturates, gain, bool(forward_scale),
+                        bool(change_scale) and t.name not in absorbed, desideratum=(t, what) in required,
+                        change_seen=not absorbed.get(t.name), change_open=bool(change_scale) and t.name in absorbed)
             reads.append(read)
             if with_desiderata and "nondegenerate" in a.desiderata and scale and read.enforced:
                 desiderata.append(Desideratum("nondegenerate", tuple(Affine(-gain) - term for term in scale),
@@ -2134,7 +2155,7 @@ def _row_forms(rows, index: dict[Var, int], weights) -> list[tuple]:
 
 def _exact_rows(rows, index: dict[Var, int], weights) -> list:
     """The exact rows (index -> coefficient, bound) of ``rows`` (expr <= 0) along ``weights``, shared as `_row_forms`."""
-    return [(exact, bound) for exact, bound, *_ in _row_forms(rows, index, weights)]
+    return [(exact, bound) for exact, bound, _, _ in _row_forms(rows, index, weights)]
 
 
 def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, evaluator=None):
@@ -2426,7 +2447,7 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     index = {v: i for i, v in enumerate(variables)}
     forms = _row_forms([expr for expr, _ in rows], index, weights)
-    exact_rows = [(exact, bound) for exact, bound, *_ in forms]
+    exact_rows = [(exact, bound) for exact, bound, _, _ in forms]
     requested_pins = {index[v]: value for v, value in pinned.items() if v in index}
     memo = _solve_memo.get()
     infeasible = None if memo is None else ("infeasible", *_memo_key(rows, variables, order, axis, pinned, ()))
@@ -2447,7 +2468,7 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
             lower[index[v]] = upper[index[v]] = float(value)
     lp.col_cost_, lp.col_lower_, lp.col_upper_ = np.zeros(len(variables)), lower, upper
     lp.row_lower_ = np.full(len(rows), -inf)
-    lp.row_upper_ = np.array([bound for *_, bound in forms])
+    lp.row_upper_ = np.array([bound for _, _, _, bound in forms])
     lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
     lp.a_matrix_.start_, lp.a_matrix_.index_, lp.a_matrix_.value_ = A.indptr, A.indices, A.data
     model = highspy.Highs()
@@ -2558,7 +2579,9 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
         transform selected from parameter geometry; no role or name selects a rule.
     """
     from .provenance import memoized     # cycle: provenance imports solve
-    with memoized(dict(init or {})):     # the parameters' stated conditions read the derivation's zero set
+    # the parameters' stated conditions read the derivation's zero set; one rule memo serves the derivation and the
+    # readings of it after (`onset.orders`' recurrence repeats its rule calls)
+    with memoized(dict(init or {})), rule_memo.scope():
         return _derive_for(graph, optimizer, assumptions, init_independent_of, init)
 
 
@@ -2607,16 +2630,18 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
             d.issues.append(why)
         # its gradients are read below even so: ``d`` is unsettled, so no rule is rendered from them (`parameterize`)
         init_regimes = backward_regimes(graph, init_scale, d.scales)
+        premised = gradient_premises(graph, d.assumptions, d.scales)
         for name, r in d.params.items():
             if name in at_init.params:
                 r.grad_init = at_init.params[name].grad
                 if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry):  # the peak reads grad_init
                     if (gap := peak_sized_step(name, r, optimizer.noise_powers(r.param, r.geometry)[0])) is not None:
                         d.issues.append(gap)
-                    if above_somewhere(r.grad, r.grad_init):        # below its update at init: the gap
+                    # the two readings compared rest on their path's premises (a centred offset breaks a LayerNorm's)
+                    if above_somewhere(r.grad, r.grad_init) and not premised.get(name):    # the gap at init
                         _decide(d, TRAINING_GRADIENT_LR, Decision.BOUNDED, f"{name}: the NotMaximal gap at init")
                     # a trained step below the update the derivation reads as attained
-                    below = (SGD_PEAK,) if above_somewhere(r.grad_init, r.grad) else ()
+                    below = (SGD_PEAK,) if above_somewhere(r.grad_init, r.grad) or premised.get(name) else ()
                     if not below:
                         _decide(d, SGD_PEAK, Decision.BOUNDED if gap else Decision.DERIVED,
                                 f"{name}: its init-scale gradient nowhere above its training-scale one"
@@ -2628,11 +2653,12 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
         # same lr over-steps by their ratio
         training = evaluate_resolved(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING),
                                      d.evaluated_factors, unsettled=True)
+        premised = gradient_premises(graph, d.assumptions, d.scales)
         for name, r in d.params.items():
             if r.mu is None or r.grad is None or not optimizer.sized_by_peak(r.param, r.geometry):
                 continue
             grown = training.params[name].grad if name in training.params else None
-            if not training.settled or grown is None or above_somewhere(grown, r.grad):
+            if not training.settled or grown is None or above_somewhere(grown, r.grad) or premised.get(name):
                 d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (INIT_SIZED_STEP,)))
             elif above_somewhere(r.grad, grown):      # a step below its derived update once training shrinks it
                 degree = optimizer.noise_powers(r.param, r.geometry)[0]
@@ -2646,8 +2672,9 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
                 _decide(d, INIT_SIZED_STEP, Decision.DERIVED, f"{name}: its two gradients agree on every ray")
     from .onset import alignment_params, onset
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
-    on = onset(graph, zero)             # with the graph's zero inits (`onset.zero_params`)
-    updates, cancels = on.update, on.block_null
+    stepping = [name for name, p in graph.params.items() if optimizer.steps_at_zero_gradient(p, geometry[name])]
+    on = onset(graph, zero, stepping=stepping)      # with the graph's zero inits (`onset.zero_params`)
+    updates, cancels = on.moved, on.block_null
     # a residue ~u acts only through an update not linear in the gradient (`Optimizer.gradient_linear`); SGD moves it ~u lr
     # the steps before a zero-init's dependents first move (`updates[name] > 1`) are the exact-zero claim; a stopped
     # onset is `DegenerateInit`, raised above
@@ -3085,7 +3112,8 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
     """`_derive_with` with `Assumptions.propagation` derived when it is None: each derivation fixes the shares the next one
     is solved with (`_derived_propagation`, from ``start``)."""
     refresh_routed_support(graph)
-    refresh_tied_reads(graph)
+    refresh_weight_reads(graph)
+    absorption.refresh(graph)
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
     # the frozen weights' pretraining derivations, which no share changes: derived once, by their own `derive` (which
@@ -4190,9 +4218,6 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                 if not floated:
                     raise
                 return None, str(error)
-            problems = verify_atlas(family, atlas)
-            if problems:
-                raise CertificateValidationError("parametric atlas: " + "; ".join(problems))
             try:
                 with _memoised_feasibility():       # the variables' envelopes ask the same region questions
                     rendered = {v: atlas_envelope(family, atlas, index[v]) for v in candidates}
@@ -4539,7 +4564,8 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     (`Derivation.unsettled`, its rows the last iterate's: no prediction).
     """
     from .provenance import memoized, memoized_state     # cycle: provenance imports solve
-    refresh_tied_reads(graph)
+    refresh_weight_reads(graph)
+    absorption.refresh(graph)
     with nullcontext() if memoized_state() is not None else memoized({}):   # the graph is unchanged from here
         return _evaluate(graph, scales, assumptions, factors, unsettled)
 
@@ -4669,6 +4695,8 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
         return final(assumptions)
 
     assumed = {}        # id(shares) -> (shares, the assumptions with them): one object per shares (`rule_memo` keys on it)
+    stepped = {}        # (step, the shares' exact key) -> (its result, implied shares): a restarted iteration revisits them
+    unread = {}         # final -> a copy of its result at the default shares before `implied` (which can append notes)
 
     def iterate(step, shares):
         """(the derivation at the fixed point, None), or (the last derivation, why the shares are not derived)."""
@@ -4677,10 +4705,15 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
         def evaluate(current):
             if current not in evaluations:
-                if id(current) not in assumed:
-                    assumed[id(current)] = (current, replace(assumptions, propagation=current))
-                result = step(assumed[id(current)][1])
-                evaluations[current] = (result, implied(result) if result.settled else None)
+                key = step, tuple((use, exact_key(share)) for use, share in current.shares), exact_key(current.default)
+                if key not in stepped:
+                    if id(current) not in assumed:
+                        assumed[id(current)] = (current, replace(assumptions, propagation=current))
+                    result = step(assumed[id(current)][1])
+                    if step is final and key[1:] == ((), ONE):           # the final step at the default shares, exactly
+                        unread[step] = _own_copy(result)
+                    stepped[key] = (result, implied(result) if result.settled else None)
+                evaluations[current] = stepped[key]
             return evaluations[current]
 
         for _ in range(MAX_FIXED_POINT_ITERATIONS):
@@ -4727,7 +4760,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     if why is None:
         return derivation
     if derivation is None or derivation.assumptions.propagation != Propagation():
-        derivation = final(replace(assumptions, propagation=Propagation()))
+        derivation = unread.pop(final) if final in unread else final(replace(assumptions, propagation=Propagation()))
     derivation.issues.append(f"{UNSETTLED_SHARES}{why}: read as the whole change built (the operator-norm bound)")
     return derivation
 
@@ -4800,7 +4833,7 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         kept: it is tried once outside a proof). A cheaper solve of the changes that moved, the others held, filters
         first: its refusal refuses, its solution is discarded (the sweep's monotonicity in the held changes is
         unchecked). The concrete sweep at the solution checks only that it is a fixed point: that it is the least rests
-        on the certified extraction (`rules._certified`, `exponents.free`) and `fixpoint`'s elimination. Inside an
+        on the certified extraction (`exponents.free` over rule-set rules) and `fixpoint`'s elimination. Inside an
         enclosing proof (`swept`) a ``final`` refusal refuses that proof: a slice could solve."""
         if refusal:
             return None
@@ -6180,7 +6213,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                                           ctx)
         claims_ok = not _unattained_inputs(graph, op, used)
         update_ok = name not in ctx.weak_params
-        whole = claims_ok and update_ok and not any(t in partial for t in rules.operands(op))
+        blurred = _blurred(op)
+        whole = claims_ok and update_ok and not blurred and not any(t in partial for t in rules.operands(op))
         if injected and out in injected:
             terms[Channel.LOCAL] = terms[Channel.LOCAL] + [injected[out]]
         if _in_stream(op):
@@ -6199,7 +6233,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             attained = rest = change[out]
             if not whole:       # the rule re-run on the attained contributions (`_attained_change`)
                 carried = _carries_attained(op, ctx.unattained)
-                inputs = {t: change[t] if t not in partial else partial[t] if carried else NO_CHANGE
+                held = partial | blurred
+                inputs = {t: change[t] if t not in held else held[t] if carried else NO_CHANGE
                           for t in rules.operands(op)}
 
                 def run() -> dict:

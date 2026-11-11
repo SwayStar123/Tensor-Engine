@@ -63,8 +63,8 @@ from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 from .. import lineage, provenance, rules
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
-from ..assumptions import (BATCH_COUPLED_STATISTICS, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, TRAINED_GAIN_READING,
-                           Assumptions, Coherence, Decided, GradientScale, Stated)
+from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
+                           TRAINED_GAIN_READING, Assumptions, Coherence, Decided, GradientScale, Stated)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, mono_max, mono_min
@@ -383,6 +383,8 @@ class Primitive:
     tp_layout_transform: bool = False     # TP rule validates and converts a physical layout to its tape layout
     elementwise: bool = False             # each output entry reads only the inputs' entries at the same place
     sums: Sums | str | None = None        # stated by every primitive; a str names undeclared sums (they raise)
+    # a normalisation of exp-logits: (its count's expression, the inputs its logits read; None: every input)
+    normalises: tuple[Any, tuple[int, ...] | None] | None = None
 
     def output_layout(self, op):
         """Verified physical output axes, or None when this primitive has not established them."""
@@ -434,8 +436,8 @@ class Primitive:
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """The assumptions this op's rules make (reported by `Derivation.stated`): ``assumes`` and `coupled_examples`,
-        or fewer or more when they depend on the op's attributes (a variant of the kind)."""
-        return self.assumes + coupled_examples(op)
+        or fewer or more when they depend on the op's attributes (a variant of the kind), and `count_rate_stated`."""
+        return self.assumes + coupled_examples(op) + count_rate_stated(op)
 
     def decided(self, op: Op, assumptions=None) -> tuple[Decided, ...]:
         """The obligations this op's rules decide in place of stating them (`Derivation.decided`)."""
@@ -1099,6 +1101,43 @@ def coupled_examples(op: Op) -> tuple[Stated, ...]:
     from ..graph import Reduction           # graph imports the primitives
     coupled = any(isinstance(v, Reduction) and v.couples_examples for v in op.attrs.values())
     return (BATCH_COUPLED_STATISTICS,) if coupled else ()
+
+
+def gets_gradient(op: Op, param_zero: bool | None) -> bool:
+    """Whether ``op``'s parameter gets a gradient (``param_zero``: `Primitive.backward_zero`'s flag; a detached use
+    passes none)."""
+    return op.param is not None and param_zero is False and not op.attrs.get("parameter_detached")
+
+
+def trains(op: Op, inputs) -> bool:
+    """Whether training changes ``op``'s parameter or its ``inputs``: a stepped parameter is forward-upstream of them
+    along any path, stop_gradient and detached uses included (they cut the gradient, not the value). Stepped is
+    trainable on a derivation's graph: `solve.unstepped_graph` froze the trainable ones whose gradient is identically
+    zero (`onset.untrained`)."""
+    if op.param is not None and op.param.trainable:
+        return True
+    todo, seen = [op.inputs[i] for i in inputs], set()
+    while todo:
+        producer = todo.pop().producer
+        if producer is None or id(producer) in seen:
+            continue
+        if producer.param is not None and producer.param.trainable:
+            return True
+        seen.add(id(producer))
+        todo.extend(producer.inputs)
+    return False
+
+
+def count_rate_stated(op: Op) -> tuple[Stated, ...]:
+    """`KEY_COUNT_SCORE_RATE` where ``op`` normalises exp-logits (`Primitive.normalises`) over a count growing along a
+    scaling axis and its logits change in training (`trains`)."""
+    from . import of
+    normalises = of(op).normalises
+    if normalises is None:
+        return ()
+    count, logits = normalises
+    read = range(len(op.inputs)) if logits is None else logits
+    return (KEY_COUNT_SCORE_RATE,) if semantics.quantity(count, op).powers and trains(op, read) else ()
 
 
 def undeclared(kind: str, sums: str):

@@ -80,8 +80,9 @@ def free(axes: Iterable[str]):
     slice of such an envelope can be a monomial or another envelope, so outside this module a type test telling `Mono`
     from `Envelope` on a scale carrying one of ``axes`` raises `NotUniform` (`_type_test`; the other reads are guarded
     as in `swept`). Type reads bypassing `isinstance` (``type(x) is``, ``match``, union types) are not guarded here: a
-    free pass runs only the rule language's primitive rules (`rules._certified`), and the modules it runs make no such
-    read but the reviewed ones (`tests/test_stream_sweeps.py`, `UNGUARDED_FORM_READS`)."""
+    free pass runs only the rule language's primitive rules (every kind's forward and delta are its rule set's,
+    checked as `primitives.PRIMITIVES` is built), and the modules it runs make no such read but the reviewed ones
+    (`tests/test_stream_sweeps.py`, `UNGUARDED_FORM_READS`)."""
     axes = frozenset(axes)
     token = _FREE.set(_FREE.get() | axes)
     with _HOOK_LOCK:        # installed while any thread is inside: other threads' `_FREE` is empty
@@ -284,8 +285,7 @@ class Mono:
         if isinstance(other, Envelope):
             below = _violation(_groups(self), other.groups) is None
         else:
-            mine, theirs = dict(self._powers), dict(other._powers)
-            below = all(mine.get(a, ZERO) <= theirs.get(a, ZERO) for a in mine.keys() | theirs.keys())
+            below = _powers_le(self._powers, other._powers)
         return _read(below, self, other) if _SWEPT.get() else below
 
     def strictly_below(self, other: "Mono") -> bool:
@@ -322,6 +322,16 @@ class Mono:
 
 ONE = Mono()
 _POWERS = attrgetter("_powers")
+
+
+def _powers_le(mine: tuple[tuple[str, Fraction], ...], theirs: tuple[tuple[str, Fraction], ...]) -> bool:
+    """Every axis's power in ``mine`` at most its power in ``theirs`` (absent: 0), compared as integer cross products."""
+    rest = dict(theirs)
+    for a, p in mine:
+        q = rest.pop(a, ZERO)
+        if p.numerator * q.denominator > q.numerator * p.denominator:
+            return False
+    return all(q.numerator >= 0 for q in rest.values())
 
 
 @lru_cache(maxsize=1 << 16)            # pure in the power lists (raw: unguarded keys) and the sign

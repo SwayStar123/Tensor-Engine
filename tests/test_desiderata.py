@@ -9,6 +9,7 @@ from dataclasses import replace
 from fractions import Fraction
 from unittest import mock
 
+import numpy as np
 import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, parameterize, solve
@@ -28,6 +29,7 @@ from tests.patching import patch_depth_coherence
 from tools import assumption_reach as reach
 
 F = Fraction
+FLOAT32_ROUNDING = 1e-6     # a relative change float32 rounding leaves (eps 1.2e-7, a few roundings)
 SIZES = 0.15        # finite-size allowance on a width slope over 16x (tests/test_conformance.py MLP_SIZES)
 OFF = Assumptions(desiderata=())
 CONFLICT = "the stated desiderata conflict with stability"   # prefix of `Derivation.unmet()["conflict"]` reasons
@@ -191,6 +193,102 @@ def test_a_failed_nondegenerate_read_is_measured_degenerate():
         "nondegenerate reads": "W_in (read by h0)"}
     checks = _width_checks(graph(), d, ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32}, batch=1, seq=1)
     assert ("delta", "W_in") not in checks and checks["forward", "W_in"].measured < -(0.5 - SIZES)
+
+
+def _key_bias_attention(query: bool) -> Graph:
+    """Attention over keys that carry a trained bias, the values the keys; ``query``: the query projection trains and
+    the bias is frozen instead (the control: a weight change that moves the logits along the keys)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    a = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    q = g.linear(a, (heads, head_dim), "W_q")
+    k = g.bias(g.linear(a, (heads, head_dim), "W_k"), "b_k", zero_init=False)
+    g.freeze("embed", "W_k", "b_k" if query else "W_q")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.reshape(g.attend(g.softmax(scores, "probs"), k, "attn"), (d,), "merge")
+    g.loss(g.linear(o, vocab, "unembed"))
+    return g
+
+
+def _relative_changes(optimizer, query: bool, ratios) -> dict[str, list[float]]:
+    """Per width ratio, each tensor's measured change over its forward RMS through one GraphModel step, and the scores'
+    forward RMS ("forward scores")."""
+    from tensor_engine.validate import measure
+    _, _, data, _ = measure(_key_bias_attention(query), optimizer, "width", ratios,
+                            {"vocab": 32, "d_model": 32, "heads": 2, "head_dim": 16}, {}, batch=2, seq=8, seeds=3)
+    rms = {r: {key: float(np.mean(v)) for key, v in data[r].items()} for r in ratios}
+    out = {name: [rms[r]["delta", name] / rms[r]["forward", name] for r in ratios] for name in ("probs", "scores")}
+    out["forward scores"] = [rms[r]["forward", "scores"] for r in ratios]
+    return out
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
+def test_a_shift_the_softmax_ignores_moves_no_attention(optimizer):
+    """The key bias moves every key's score by one amount, which the softmax ignores (`absorption`): the attention
+    weights have no change, so they are recorded lazy and the scores' read, left at its init scale, degenerate (FAILED,
+    not derived). GraphModel measures the weights moving at float32 rounding only while the scores move at a
+    small fraction of their size (above rounding), and the scores' forward shrinking like n^-1/2. Control: a trained query projection moves
+    the logits along the keys, so the weights change and the derivation keeps them non-lazy."""
+    ratios = (1, 2, 4, 8)
+    d = derive_for(_key_bias_attention(False), optimizer)
+    assert d.delta["probs"] is None
+    assert {o.name: (o.outcome, o.reason) for o in d.decided if o.name in ("non-lazy tensors", "nondegenerate reads")} == {
+        "non-lazy tensors": (Decision.FAILED, "probs (absorbs every change)"),
+        "nondegenerate reads": (Decision.FAILED, "scores (read by probs)")}
+    found = _relative_changes(optimizer, False, ratios)
+    assert max(found["probs"]) < FLOAT32_ROUNDING < 10 * FLOAT32_ROUNDING < min(found["scores"]), found
+    slope = np.polyfit(np.log(ratios), np.log(found["forward scores"]), 1)[0]
+    assert slope < -(0.5 - SIZES), slope
+    control = derive_for(_key_bias_attention(True), optimizer)
+    assert control.delta["probs"] is not None and "probs" not in control.lazy()
+    assert min(_relative_changes(optimizer, True, ratios)["probs"]) > 10 * FLOAT32_ROUNDING
+
+
+def _scale_into_norm() -> Graph:
+    """Frozen features times a trained scalar gain into a gain-free RMSNorm (it absorbs every rescaling); the gain also
+    scales a side path to the logits, so it trains."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    x = g.input("x", d_in, encoding="dense")
+    z = g.norm(g.gain(g.linear(x, n, "W_in"), "a", dims=()), "z", gain=False)
+    side = g.gain(g.linear(x, d_out, "W_side"), "a_side", dims=(), param_name="a")
+    g.loss(g.add(g.linear(z, d_out, "W_out"), side, "logits"))
+    g.freeze("W_in")
+    return g
+
+
+def _feature_shift_into_layer_norm() -> Graph:
+    """Frozen features plus a trained per-position scalar broadcast over the features, into a gain-free LayerNorm (it
+    absorbs every shift constant along the features); the scalar's weight also feeds the logits, so it trains."""
+    g = Graph()
+    d_in, n, d_out, one = g.dim("in"), g.dim("hidden", width=1), g.dim("out"), g.dim("one", base_size=1)
+    x = g.input("x", d_in, encoding="dense")
+    shifted = g.add(g.linear(x, n, "W_in"), g.expand(g.linear(x, one, "w"), (n,), "a", new=()), "shifted")
+    z = g.norm(shifted, "z", gain=False, kind="layer")
+    side = g.linear(g.linear(x, one, "w_side", shared="w"), d_out, "W_s")
+    g.loss(g.add(g.linear(z, d_out, "W_out"), side, "logits"))
+    g.freeze("W_in")
+    return g
+
+
+@pytest.mark.xfail(strict=True, reason="absorption.py follows only the shift kinds (SHIFTS): a norm's SCALE invariance "
+                                       "and a LayerNorm's feature-constant shift are not absorbed, so "
+                                       "solve._decide_desiderata derives non-lazy tensors for a tensor that never moves")
+@pytest.mark.parametrize("build", [_scale_into_norm, _feature_shift_into_layer_norm], ids=["rescale", "feature_shift"])
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
+def test_a_change_a_norm_absorbs_is_not_derived_non_lazy(build, optimizer):
+    """The only change reaching z is one its norm ignores: GraphModel measures z moving at float32 rounding only while
+    the trained input "a" moves well above it; the derivation must not record non-lazy tensors DERIVED."""
+    from tensor_engine.validate import measure
+    ratios = (1, 4)
+    _, _, data, _ = measure(build(), optimizer, "width", ratios, {"in": 32, "hidden": 32, "out": 16, "one": 1}, {},
+                            batch=2, seq=4, seeds=2, base_lr=1e-2)
+    found = {name: [float(np.mean(data[r]["delta", name]) / np.mean(data[r]["forward", name])) for r in ratios]
+             for name in ("a", "z")}
+    assert max(found["z"]) < FLOAT32_ROUNDING < 100 * FLOAT32_ROUNDING < min(found["a"]), found
+    d = derive_for(build(), optimizer)
+    assert "non-lazy tensors" not in {o.name for o in d.decided if o.outcome is Decision.DERIVED}, d.delta["z"]
 
 
 @pytest.mark.parametrize("optimizer", [SGD, MUON], ids=["sgd", "muon"])

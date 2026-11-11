@@ -149,6 +149,82 @@ def test_a_damped_step_before_its_onset_rests_on_zero_products_whatever_the_name
         assert {name for name, s in d.param_stated.items() if ZERO_PRODUCTS in s} == delayed
 
 
+def _coupled_readout(coupled: bool):
+    """`_zero_readout`'s graph under Adam, with L2 coupled into the gradient (``coupled``) of every nonzero-init
+    parameter; the zero-init one (no derived scale to couple to) steps plainly."""
+    from tensor_engine import Mono
+    from tensor_engine.calculus import Assignment, Chain, Elementwise
+    from tests.test_batch_duration import ranged
+    graph, adam = _zero_readout(""), Chain(Elementwise(), "adam")
+    optimizer = Assignment([(lambda p, g: p.zero_init, adam, None),
+                            (lambda p, g: True, Chain(Elementwise(), "adam", gradient_coupled_l2=coupled), None)], "l2")
+    d = derive_for(graph, optimizer)
+    return graph, optimizer, d, parameterize(d, optimizer, training=ranged(Mono.of(tokens="-1/2")))
+
+
+def _first_step(coupled: bool, width: int, weight_decay: float, dtype=torch.float32):
+    """(first's gradient, its init, its group's lr and weight decay, its value after one step) through `GraphModel` and
+    `EngineOptimizer`, parameters and states in ``dtype``."""
+    graph, optimizer, d, rules = _coupled_readout(coupled)
+    torch.manual_seed(width)
+    model = GraphModel(graph, d, rules, Shape({"in": 16, "hidden": 32, "out": 8},
+                                              {"width": width, "tokens": 4096, "batch": 16}, {})).to(dtype)
+    groups = param_groups(model, 1e-2, 1e-8, optimizer=optimizer, base_weight_decay=weight_decay, base_betas=BETAS)
+    (W,) = [p for name, p in model.named_parameters() if name.split(".")[-1].split("__")[0] == "first"]
+    (group,) = [g for g in groups if g["params"][0] is W]
+    before = W.detach().clone()
+    tokens, targets = torch.randint(0, 16, (4, 8)), torch.randint(0, 8, (4, 8))
+    torch.nn.functional.cross_entropy(model(tokens)[0][0].float().reshape(-1, 8), targets.reshape(-1)).backward()
+    grad = W.grad.clone()
+    EngineOptimizer(groups).step()
+    return grad, before, group["lr"], group["weight_decay"], W.detach()
+
+
+@pytest.mark.parametrize("width", [1, 4, 16])
+def test_coupled_l2_moves_a_zero_gradient_parameter_by_a_full_step(width):
+    """Before the zero-init readout moves, ``first``'s gradient is exactly 0. With L2 coupled into Adam's gradient,
+    lambda W alone feeds the normaliser: a full sign step, RMS = lr at every width. The descriptor says so
+    (`steps_at_zero_gradient`), so onset moves it from step 1 and the step claims no exact zero (`ZERO_PRODUCTS`).
+    Control: decoupled decay leaves Adam's part 0 / (0 + eps) = 0 (the step is the decay alone), and the claim is
+    stated."""
+    grad, before, lr, _, after = _first_step(True, width, 0.1)
+    assert not grad.any()
+    assert (after - before).pow(2).mean().sqrt().item() == pytest.approx(lr, rel=1e-3)
+    graph, optimizer, d, _ = _coupled_readout(True)
+    assert ZERO_PRODUCTS not in d.param_stated["first"]
+    stepping = [n for n, p in graph.params.items() if optimizer.steps_at_zero_gradient(p, param_geometry(graph)[n])]
+    assert stepping == ["first"]
+    on = onset(graph, stepping=stepping)
+    assert (on.update["first"], on.moved["first"]) == (2, 1)
+    assert ZERO_PRODUCTS in _coupled_readout(False)[2].param_stated["first"]
+    grad, before, lr, decay, after = _first_step(False, width, 0.1)
+    assert not grad.any() and decay > 0
+    assert torch.equal(after, before * (1 - lr * decay))
+
+
+@pytest.mark.xfail(strict=True, reason="calculus.Optimizer.steps_at_zero_gradient (solve.py stepping -> onset.moved) "
+                   "drops ZERO_PRODUCTS for a coupled-L2 normalised step, but at the exact zero product only lambda W "
+                   "feeds the normaliser: its square underflows the fp16 state and the vanishing eps gives lambda W / 0")
+@pytest.mark.parametrize("width", [1, 4, 16])
+def test_a_coupled_l2_step_at_an_exact_zero_product_still_needs_a_nonvanishing_eps(width):
+    """``first``'s gradient is exactly 0 (zero-init readout). Under coupled L2 the normaliser sees lambda W alone, whose
+    square underflows an fp16 state; with eps = 1e-8 vanishing there (`compounding.vanishes`) the step is non-finite,
+    the `ZERO_PRODUCTS` failure mode, yet the statement is not made. fp32: the same step is finite (RMS = lr)."""
+    grad, _, _, decay, after = _first_step(True, width, 0.1, torch.float16)
+    assert not grad.any() and decay > 0 and not torch.isfinite(after).all()
+    assert torch.isfinite(_first_step(True, width, 0.1)[-1]).all()
+    assert ZERO_PRODUCTS in _coupled_readout(True)[2].param_stated["first"]
+
+
+@pytest.mark.parametrize("width", [1, 4, 16])
+def test_a_decoupled_step_at_an_exact_zero_product_in_fp16_is_nan_where_zero_products_is_stated(width):
+    """Negative control just outside `steps_at_zero_gradient` (decay decoupled): Adam's part at the exact zero is
+    0 / (0 + eps) with eps vanishing in fp16, so NaN, and `ZERO_PRODUCTS` is stated on ``first``."""
+    grad, _, _, decay, after = _first_step(False, width, 0.1, torch.float16)
+    assert not grad.any() and decay > 0 and torch.isnan(after).any()
+    assert ZERO_PRODUCTS in _coupled_readout(False)[2].param_stated["first"]
+
+
 @pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
 def test_an_adam_step_on_an_exactly_zero_gradient_leaves_the_parameter_bit_identical(dtype):
     """The damped step `ZERO_PRODUCTS` covers: torch's Adam and the engine's on a zero gradient (decay 0) move a

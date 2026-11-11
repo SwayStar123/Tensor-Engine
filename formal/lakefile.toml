@@ -3,6 +3,8 @@ defaultTargets = ["TensorEngine", "primcheck", "primcheck_norm", "primcheck_atte
                   "primcheck_updates", "primcheck_recurrence", "primcheck_sinkhorn", "primcheck_hyper_residual",
                   "primcheck_route",
                   "rulecheck"]
+# Lake keeps build outputs content-addressed in its cache: `tools/lean_cache.py` shares them module by module.
+enableArtifactCache = true
 
 [[require]]
 name = "mathlib"
