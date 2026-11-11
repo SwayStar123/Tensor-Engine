@@ -27,6 +27,14 @@ in `tests/test_generality_audit_<area>.py`.
   refused; inputs the use does not read never enter. Hard uses move
   uncapped (`positions.hard_uses`). Pool's conformance case passes with no offsets at the init gradient scale it
   measures; uniform counts derive as before.
+- **fixed (r4)**: a loss's P_loss is the count its executed mean divides by (`positions.loss_count`, read by
+  `validate._loss_positions` through one `query_rows`): a pairwise objective is a cross-entropy over each query's keys,
+  so T_q, not its T_q T_k pairs. A linear's broadcast feature coordinates (``broadcast_positions``, e.g. H heads) are
+  independent of the positions: P_eff(use) = transported(declared) x H, the mean over T leaving H. A causal row of
+  query i sees keys j <= i (`softmax.logit_support`, sink softmax and attend's value side alike): min(T_q, T_k) of its
+  T_k keys, the first min(T_q, T_k) keys reached, so a temperature reads T^2 / 2 of T^3 pairs over T^2 keys (the T-key
+  control). The rank reading counts only the reached outer products (uses x reached share, `param_geometry`); their
+  base count is unrecorded, so rank "auto" refuses there.
 - **open**: a position-broadcast elementwise operand (`x(B,T,F) + c(B,F)[:, None]`: adaLN, FiLM, time conditioning)
   refuses: its backward sums g over the T broadcast positions, which elementwise rules do not carry, so a parameter
   feeding c would read 1 / T too small (`test_a_position_broadcast_operand_derives_like_a_fixed_length_control`).

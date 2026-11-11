@@ -282,13 +282,19 @@ class Pool(Primitive):
                                  [1, None, None][:len(inputs)], model.act_axes(op.output), name=name, linear=0)
 
     def conformance_case(self):
-        from ..validate import SMALL_SIZES, ConformanceCase
+        from ..validate import SMALL_SIZES, ConformanceCase, Deviation
         base = {"feats": 16, "d": 32, "d2": 64, "block": 2, "classes": 8}
+        # the block sum of (v_k - mean v) h_k may hold a part coherent through W_v, (r / d)^1/2 of the CLT one, which
+        # the init reading does not carry (open, docs/todo.md); its cap is a regression tripwire, not a bound
+        logits = ("measured +0.25 to +0.33 over five seed sets (+0.25, +0.28 at blocks 4-16, 8-32), not shrinking with "
+                  "the block as the other checks' finite-size errors do")
         # gradients are measured at init: compare them with the init-scale reading (a use at T / r positions averages
         # r times fewer independent terms than the declared positions', `solve._param_uses`)
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, axes=("width", "compression"),
                                kwargs=(("base", base), ("seq", 32), ("batch", 8), ("seeds", 14),
-                                       ("gradient_scale", "init")))
+                                       ("gradient_scale", "init")),
+                               deviations=lambda: (Deviation("param", "W_z", "lower", logits, axis="compression",
+                                                             cap=LOGITS_CAP),))
 
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):
@@ -326,6 +332,11 @@ class Pool(Primitive):
             feature_axes = tuple(i for i, axis in enumerate(logits.axes) if axis.role == "feat")
             out.producer.attrs["uses"] = builder.parameter_uses(node.args[1].name, feature_axis=feature_axes)
         return Value(out, axes)
+
+
+# W_z's cap along compression (`validate.Deviation`: a tripwire): its largest size over held-out seed sets (1000+),
+# rounded up to a tenth
+LOGITS_CAP = 0.4
 
 
 def conformance_graph() -> Graph:

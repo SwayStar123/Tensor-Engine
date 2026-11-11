@@ -1412,7 +1412,13 @@ def test_a_depth_sum_upper_bound_fires_on_its_closed_side():
 
 def test_the_pool_gradient_check_fires_on_a_mutated_values_multiplier():
     """The pool case along compression with its values' multiplier r^+1 off: the logits' parameter gradient leaves
-    its derived exponent (no offset since the use/loss count ratio is derived, `positions.bind`), which fails."""
+    its derived exponent and its cap, which fails.
+
+    Calibration of the case's 0.25 allowance and 14 seeds (seed sets 0, 1000, ..., 4000; both axes, Adam and Muon: 20
+    runs): no check fails or is underpowered; each slope's spread over the sets (sd <= 0.038, median 0.008) matches its
+    per-run se, and every slope but W_z's along compression is within the allowance (largest 0.249). W_z sits at
+    +0.25 to +0.33, a deviation (`Pool.conformance_case`, cap 0.4). This mutant fires 13 checks on each of the five
+    sets, W_z at +1.37 to +1.42."""
     case = _cases()["pool"]
     checks = expect(conformance(case.graph(), ADAM, "compression", **dict(case.kwargs),
                                 edit_rules=_shifted({("W_v", "multiplier"): Fraction(1)}, "compression")),

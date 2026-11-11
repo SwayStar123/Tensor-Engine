@@ -40,7 +40,9 @@ r times fewer positions averages r times fewer independent terms, at least min(1
 so a pool bias's P_eff is P_eff / r and a mean's readout reads one, also under the default declaration of one. Uniform
 counts derive as before (derivation golden unchanged). Position-broadcast elementwise operands stay refused.
 P_use counts only the positions the loss gradient reaches: a parameter before a one-position selection reads one
-position (as at fixed length), and a stop-gradient hides the losses past it.
+position (as at fixed length), and a stop-gradient hides the losses past it; a causal softmax's own mask reaches the
+first min(T_q, T_k) keys. A pairwise objective's P_loss is its queries (the executed mean's), and a linear's broadcast
+heads stay independent through the transport of the declared P_eff.
 
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 

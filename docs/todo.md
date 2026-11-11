@@ -90,8 +90,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   averages positions as independent whatever P_eff is declared (a mean-pooled readout's backward assumes P_eff); a use
   reaching losses of different position counts refuses; a gradient reaching part of a mixing map's positions (a
   class token selected after attention or a scan) refuses: per-primitive `gradient_share` rules (key masks already
-  decide the pairs, queries and keys reached), and declared hard uses are not narrowed to the reached positions. Fix: seed each loss's backward at its own 1 / P_loss
-  (`solve._backward_sweep` seeds) with per-use factor P_use, so such uses take the max (unblocks BERT MLM + pooled NSP).
+  decide the pairs, queries and keys reached); a rank "auto" over a narrowed share of the uses refuses (its base count is
+  not recorded). Fix: seed each loss's backward at its own 1 / P_loss (`solve._backward_sweep` seeds) with per-use
+  factor P_use, so such uses take the max (unblocks BERT MLM + pooled NSP). Pool's W_z gradient at init sits +0.25 to
+  +0.35 above its exponent along compression, not shrinking with the block (`Pool.conformance_case`): derive or
+  refute the coherent block sum through W_v.
 - **Batch / duration critical path.** The axis with the weakest evidence.
   - γ ≈ 0.33 vs the weak-force ½ (task 93): neither p23 explanation excluded; needs noise-free q and ~40 seeds: P1.7;
   - a moving-parameter weak limit for concrete chains (p9 / p15's local-to-global lemma needs derived defects): P0.11;
