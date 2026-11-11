@@ -126,7 +126,9 @@ theorem isProjLe_projQ : IsProjLe F.card (projQ F q) := by
           rw [projQ]
           refine sum_congr rfl fun t ht => ?_
           rw [sum_congr rfl fun t' ht' => by rw [hon t' ht' t ht]]
-          by_cases h0 : q t = 0 <;> simp [h0, ite_and, ht]
+          by_cases h0 : q t = 0
+          · simp [h0, ite_and, ht]
+          · simp [h0, ite_and, ht]
   · calc ∑ i, projQ F q i i = ∑ t ∈ F, ∑ i, q t i * q t i := by
           simp only [projQ]
           rw [sum_comm]

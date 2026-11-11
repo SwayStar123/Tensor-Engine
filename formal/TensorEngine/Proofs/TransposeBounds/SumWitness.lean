@@ -10,10 +10,11 @@ noncomputable section
 
 namespace TensorEngine.TransposeBounds
 
-/-- Inputs: x0 (data), the residual stream h = x0 + moment-feedback branch, x0 twice, then the cotangents. -/
+/-- Inputs: x0 (data), the residual stream h = x0 + pad (W0 x0), x0 twice, then the cotangents. -/
 noncomputable def witX' : InMap := fun {_} a G i =>
   if a = 0 then (if (i : ℕ) < 2 ^ 21 then 1 else 0)
-  else if a = 1 then (if (i : ℕ) < 2 ^ 21 then 1 + wcol G 0 i * wipn (wcol G 0) (wcol G 0) else 0)
+  else if a = 1 then (if (i : ℕ) < 2 ^ 21 then 1 else 0) +
+    (if (i : ℕ) < 2 ^ 17 then wcol G 0 i * wipn (wcol G 0) (wcol G 0) else 0)
   else if a = 2 then (if (i : ℕ) < 2 ^ 21 then 1 else 0)
   else if a = 3 then (if (i : ℕ) < 2 ^ 21 then 1 else 0)
   else if a = 4 then (if (i : ℕ) < 2 ^ 17 then wcol G 1 i * wipn (wcol G 1) (wcol G 1) else 0)
@@ -74,9 +75,11 @@ theorem sum_witness :
     (fun w hw G t ht hmt htt i hi => by
       have hi' : ¬ ((i : ℕ) < 2 ^ 21) := not_lt.2 hi
       norm_num at hi'
+      have h21 : ¬ ((i : ℕ) < 2097152) := by omega
+      have h17 : ¬ ((i : ℕ) < 131072) := by omega
       simp only [witTr', decide_eq_false_iff_not] at htt
       interval_cases t
-      all_goals simp [xin, witX', hi'])
+      all_goals simp [xin, witX', h21, h17])
     (fun w hw G t ht hmt htt i hi => by
       have hi' : ¬ ((i : ℕ) < 2 ^ 17) := not_lt.2 hi
       norm_num at hi'
@@ -130,8 +133,8 @@ theorem sum_witness :
     all_goals simp [siteRho, witSite]
     all_goals norm_num
 
-/-- The radial hypothesis holds on site 1 at a = 0 (x0): both consumers read x0 forward, so the radial conclusion is
-    not vacuous. -/
+/-- The radial hypothesis holds on site 1 at a = 0: both consumers' forward inputs (x2, x3) equal x0 as functions,
+    so the radial conclusion is not vacuous. -/
 theorem sum_witness_reads :
     ∀ G : Fin (2 ^ 22) → Fin 8 → ℝ, ∀ k ∈ witSite 1, ∃ f < 8, witMat' f = witMat' k ∧
       witTr' f = false ∧ xin witX' G f = xin witX' G 0 := by

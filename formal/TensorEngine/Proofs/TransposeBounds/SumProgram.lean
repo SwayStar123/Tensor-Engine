@@ -35,9 +35,15 @@ def siteRho (m : Fin M → ℕ) (d : ℕ) (S : Finset (Fin K)) : ℝ := ∑ k �
 lemma sum_topV_mul (d : ℕ) (y v : Fin N → ℝ) :
     ∑ j : Fin d, topV d y j * topV d v j = ∑ j : Fin N, if (j : ℕ) < d then y j * v j else 0 := by
   have h := sum_fin_swap d N fun j => if h : j < N then y ⟨j, h⟩ * v ⟨j, h⟩ else 0
-  convert h using 1 <;> refine sum_congr rfl fun i _ => ?_
-  · by_cases hi : (i : ℕ) < N <;> simp [topV, hi]
-  · by_cases hi : (i : ℕ) < d <;> simp [hi]
+  convert h using 1
+  · refine sum_congr rfl fun i _ => ?_
+    by_cases hi : (i : ℕ) < N
+    · simp [topV, hi]
+    · simp [topV, hi]
+  · refine sum_congr rfl fun i _ => ?_
+    by_cases hi : (i : ℕ) < d
+    · simp [hi]
+    · simp [hi]
 
 lemma sum_topV_sq {a : ℕ} {x : Fin N → ℝ} (hx : ∀ i : Fin N, a ≤ (i : ℕ) → x i = 0) :
     ∑ i : Fin a, topV a x i ^ 2 = ∑ i, x i ^ 2 := by
@@ -93,7 +99,9 @@ lemma site_exec (W : Idx M N → ℝ) {S : Finset (Fin K)} {d : ℕ} {m : Fin M 
     unfold siteGrad
     rw [sum_congr rfl hleg, Finset.sum_apply]
     simp only [Pi.smul_apply, smul_eq_mul, ← mul_sum, topV]
-    by_cases hj : (j : ℕ) < N <;> simp [hj, hs]
+    by_cases hj : (j : ℕ) < N
+    · simp [hj, hs]
+    · simp [hj, hs]
   have hsq : ∑ j, siteGrad mat tr X m d S W j ^ 2 = siteZ d S G / d := by
     have h1 : ∑ j, siteGrad mat tr X m d S W j ^ 2
         = (N / d) * ∑ j : Fin N, if (j : ℕ) < d then s j * s j else 0 := by
@@ -343,7 +351,7 @@ lemma tail_jointQ (hX : Meas X) {C : Finset (Fin M)} (hG : GOrdered mat tr C K) 
     blocks, inputs supported, at most `cap` uses each way). Sites v: sets of transposed uses of distinct certified
     sources with common d_v > 0, globally ordered, at most J of them, at most capS forward and capS transposed uses of
     their sources in all. If u ≥ cap, capS, (|Wc| 4 9^cap + V 4 9^capS) e^{-u} ≤ δ and
-    u / d_v ≤ ε² / (1024 J² (1 + R_v)) at every site, then with probability ≥ 1 − δ, at every site at once,
+    u / d_v ≤ ε² / (1024 J (1 + R_v)) at every site, then with probability ≥ 1 − δ, at every site at once,
     (1 − ε) D ≤ ‖g‖² ≤ (1 + R + ε) D, and for every vector y that every consumer reads forward,
     ⟨y, g⟩² ≤ (1 − (1 − ε)/(1 + R)) ‖y‖² ‖g‖². -/
 theorem transpose_sum_program (hX : Meas X) (Wc : Finset (Fin M)) (m d : Fin M → ℕ)
@@ -362,7 +370,7 @@ theorem transpose_sum_program (hX : Meas X) (Wc : Finset (Fin M)) (m d : Fin M �
     (hJ : ∀ v, (site v).card ≤ J) (hJ1 : 1 ≤ J)
     {u ε δ : ℝ} (hu : (cap : ℝ) ≤ u) (huS : (capS : ℝ) ≤ u) (hε : 0 < ε) (hε1 : ε ≤ 1)
     (hδ : ((Wc.card : ℝ) * (4 * 9 ^ cap) + V * (4 * 9 ^ capS)) * Real.exp (-u) ≤ δ)
-    (hsite : ∀ v, u / dv v ≤ ε ^ 2 / (1024 * J ^ 2 * (1 + siteRho mat m (dv v) (site v)))) :
+    (hsite : ∀ v, u / dv v ≤ ε ^ 2 / (1024 * J * (1 + siteRho mat m (dv v) (site v)))) :
     matsLaw M N {W | ∃ v, ¬ (
       (1 - ε) * siteIn mat tr X m (site v) W ≤ ∑ j, siteGrad mat tr X m (dv v) (site v) W j ^ 2 ∧
       ∑ j, siteGrad mat tr X m (dv v) (site v) W j ^ 2
@@ -438,7 +446,8 @@ theorem transpose_sum_program (hX : Meas X) (Wc : Finset (Fin M)) (m d : Fin M �
       rwa [(hsW v k0 hk0).2.2] at h
     · rw [not_nonempty_iff_eq_empty.1 hne]
       exact siteOK_empty mat tr X _ _ _ _
-  have hb : ∀ w ∈ Wsrc, Limits.weightLaw N K (bad1 w ∪ badQ w) ≤ ENNReal.ofReal (2 * (2 * 9 ^ cap * Real.exp (-u))) := by
+  have hb : ∀ w ∈ Wsrc, Limits.weightLaw N K (bad1 w ∪ badQ w) ≤ 
+        ENNReal.ofReal (2 * (2 * 9 ^ cap * Real.exp (-u))) := by
     intro w hw
     obtain ⟨hwW, v, hv⟩ := mem_filter.1 hw
     exact union_two (by positivity) ((tail_fwd mat tr w (m w) hu0).trans (tail_mono (hcap w hwW).1 u))

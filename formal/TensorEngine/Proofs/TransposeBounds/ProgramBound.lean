@@ -85,7 +85,9 @@ lemma projC_apply (z : Fin N → ℝ) (i : Fin N) :
     ∑ j, projC F q d i j * z j = (if (i : ℕ) < d then z i else 0) - ∑ t ∈ F, q t i * ∑ j, q t j * z j := by
   simp only [projC, sub_mul, sum_sub_distrib, sum_mul, mul_sum]
   congr 1
-  · by_cases h : (i : ℕ) < d <;> simp [h]
+  · by_cases h : (i : ℕ) < d
+    · simp [h]
+    · simp [h]
   · rw [sum_comm]
     exact sum_congr rfl fun t _ => sum_congr rfl fun j _ => by ring
 
@@ -101,7 +103,9 @@ lemma projC_q {t : Fin K} (ht : t ∈ F) (i : Fin N) : ∑ j, projC F q d i j * 
     · exact (hs t ht i (not_lt.1 h)).symm
   have h2 : ∑ t' ∈ F, q t' i * ∑ j, q t' j * q t j = if q t = 0 then 0 else q t i := by
     rw [sum_congr rfl fun t' ht' => by rw [hon t' ht' t ht]]
-    by_cases h0 : q t = 0 <;> simp [h0, ite_and, ht]
+    by_cases h0 : q t = 0
+    · simp [h0, ite_and, ht]
+    · simp [h0, ite_and, ht]
   rw [h1, h2]
   split_ifs with h0
   · rw [h0, Pi.zero_apply, sub_zero]
@@ -123,7 +127,8 @@ lemma projC_idem (i j : Fin N) : ∑ k, projC F q d i k * projC F q d k j = proj
 
 include hon in
 lemma projC_trace :
-    ∑ i, projC F q d i i = ((univ.filter fun i : Fin N => (i : ℕ) < d).card : ℝ) - (F.filter fun t => q t ≠ 0).card := by
+    ∑ i, projC F q d i i =
+      ((univ.filter fun i : Fin N => (i : ℕ) < d).card : ℝ) - (F.filter fun t => q t ≠ 0).card := by
   simp only [projC, true_and, sum_sub_distrib]
   congr 1
   · rw [sum_boole]
@@ -168,7 +173,9 @@ lemma sum_dir_coef_sq_le (y : Fin N → ℝ) :
           rw [← hon t ht t' ht', mul_sum]
           exact sum_congr rfl fun i _ => by ring
       _ = c t * c t := by
-          by_cases h0 : q t = 0 <;> simp [c, h0, ht]
+          by_cases h0 : q t = 0
+          · simp [c, h0, ht]
+          · simp [c, h0, ht]
   have h4 : 0 ≤ ∑ i, (y i - ∑ t ∈ F, c t * q t i) ^ 2 := sum_nonneg fun i _ => sq_nonneg _
   have h5 : ∑ i, (y i - ∑ t ∈ F, c t * q t i) ^ 2
       = ∑ i, y i ^ 2 - 2 * ∑ i, y i * ∑ t ∈ F, c t * q t i + ∑ i, (∑ t ∈ F, c t * q t i) ^ 2 := by
@@ -244,8 +251,11 @@ lemma qd_orthon {w : Fin M} {b : Bool} (G : Fin N → Fin K → ℝ) :
     have := dot_qd_self mat tr X G t
     simp only [dot] at this
     rw [this]
-    by_cases h0 : qd (cls mat tr) X G t = 0 <;> simp [h0]
-  · have := dot_qd_ne mat tr X G (Fin.val_injective.ne htt) ((cls_eq_iff mat tr).2 ⟨hm.trans hm'.symm, hb.trans hb'.symm⟩)
+    by_cases h0 : qd (cls mat tr) X G t = 0
+    · simp [h0]
+    · simp [h0]
+  · have := dot_qd_ne mat tr X G (Fin.val_injective.ne htt)
+      ((cls_eq_iff mat tr).2 ⟨hm.trans hm'.symm, hb.trans hb'.symm⟩)
     simp only [dot] at this
     rw [this]
     simp [htt]
@@ -291,7 +301,8 @@ theorem bwd_decomp {w : Fin M} (hO : Ordered mat tr w K) {k : ℕ} (hk : k < K) 
     congr 2
     · simp [colOf]
     · refine sum_congr rfl fun t _ => ?_
-      split_ifs <;> simp [dot, colOf, G, A, mul_comm]
+      split_ifs
+      all_goals simp [dot, colOf, G, A, mul_comm]
 
 /-- **The forward part, read.** Off the forward Gram event of an ordered matrix w, for x supported on the first m
     coordinates and any y: ⟨y, p⟩² ≤ (m + 4√(mu) + 4u) ‖x‖² ‖y‖². -/
@@ -385,7 +396,8 @@ theorem fwd_part_le {w : Fin M} (hO : Ordered mat tr w K) {m : ℕ} {u : ℝ}
     ∑ j, fwdPart mat tr X w (ansS mat tr X K E) (Fprog mat tr X K (ansS mat tr X K E)) x j ^ 2
       ≤ (m + 4 * √(m * u) + 4 * u) * ∑ i, x i ^ 2 := by
   have hu0 : 0 ≤ u := (Nat.cast_nonneg _).trans hcap
-  have h := fwd_read_le mat tr X hO hcap E h1 x hx (fwdPart mat tr X w (ansS mat tr X K E) (Fprog mat tr X K (ansS mat tr X K E)) x)
+  have h := fwd_read_le mat tr X hO hcap E h1 x hx
+    (fwdPart mat tr X w (ansS mat tr X K E) (Fprog mat tr X K (ansS mat tr X K E)) x)
   set S := ∑ j, fwdPart mat tr X w (ansS mat tr X K E) (Fprog mat tr X K (ansS mat tr X K E)) x j ^ 2
   have hS : 0 ≤ S := sum_nonneg fun j _ => sq_nonneg _
   simp only [← sq] at h
@@ -431,14 +443,18 @@ theorem band_resampled {w : Fin M} (hO : Ordered mat tr w K) {m d : ℕ} (hdN : 
   have hzk : ∀ j, z j = ∑ s ∈ Tk, c s * E j s := fun j => by
     rw [show z j = ∑ s ∈ Tw, E j s * if (s : ℕ) ≤ k then c s else 0 from
       sum_enum Tw (fun s : Fin K => E j s * if (s : ℕ) ≤ k then c s else 0), hTk, sum_filter]
-    exact sum_congr rfl fun s _ => by split_ifs <;> ring
+    exact sum_congr rfl fun s _ => by
+      split_ifs
+      all_goals ring
   have hc'sq : ∑ l, c' l ^ 2 = ∑ i, x i ^ 2 := by
     rw [show ∑ l, c' l ^ 2 = ∑ s ∈ Tw, (if (s : ℕ) ≤ k then c s else 0) ^ 2 from
       sum_enum Tw (fun s : Fin K => (if (s : ℕ) ≤ k then c s else 0) ^ 2)]
     have h := sum_coef_sq mat tr X G hmk htk
     rw [sum_fin_succ_filter hk (fun s => mat s = w ∧ tr s = true) (fun s => dot (q s) x ^ 2)] at h
     rw [← h, sum_filter]
-    exact sum_congr rfl fun s _ => by split_ifs <;> simp [dot, c]
+    exact sum_congr rfl fun s _ => by
+      split_ifs
+      all_goals simp [dot, c]
   have hg : ∀ j, √N * colOf G k j = ∑ s ∈ Tk, c s * freshCol mat tr X w G E s j + p j :=
     bwd_decomp mat tr X hO hk hmk htk E
   -- crop_d √N g = v + p
@@ -489,7 +505,8 @@ theorem band_resampled {w : Fin M} (hO : Ordered mat tr w K) {m d : ℕ} (hdN : 
       = ∑ j, p j ^ 2 + ∑ j, v j ^ 2 := by
     have h : ∀ j : Fin N, (if (j : ℕ) < d then (√N * colOf G k j) ^ 2 else 0) = (v j + p j) ^ 2 := fun j => by
       rw [← hK1 j]
-      split_ifs <;> simp
+      split_ifs
+      all_goals simp
     have h2vp : ∑ j, 2 * v j * p j = 0 := by
       simp_rw [mul_assoc]
       rw [← mul_sum, hK2, mul_zero]

@@ -1,5 +1,5 @@
 /- The real arithmetic of P51 §4.5 (the sum of a site's transposed vectors): under the site width condition
-   u / d ≤ ε² / (1024 J² (1 + R)), the Gram-event bounds on the complement and the span of the consumers' forward
+   u / d ≤ ε² / (1024 J (1 + R)), the Gram-event bounds on the complement and the span of the consumers' forward
    inputs give (1 − ε) D ≤ ‖g‖² ≤ (1 + R + ε) D and the radial bound (4.5). -/
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 
@@ -9,7 +9,7 @@ namespace TensorEngine.TransposeBounds
 
 /-- The site width condition read as a root a = √(u/d), with the scalar bounds the three bounds below consume. -/
 theorem site_root {d u ε J R : ℝ} (hd : 0 < d) (hu : 0 ≤ u) (hε : 0 < ε) (hε1 : ε ≤ 1) (hJ : 1 ≤ J) (hR : 0 ≤ R)
-    (hsite : u / d ≤ ε ^ 2 / (1024 * J ^ 2 * (1 + R))) :
+    (hsite : u / d ≤ ε ^ 2 / (1024 * J * (1 + R))) :
     ∃ a : ℝ, 0 ≤ a ∧ u = d * a ^ 2 ∧ √(d * u) = d * a ∧ √(J * u) = √J * √d * a ∧ √(R * d) = √R * √d ∧
       4 * a + 5 * a ^ 2 ≤ ε / 4 ∧ 16 * (√R * √J * a) ≤ ε / 2 ∧ 64 * J * a ^ 2 ≤ ε / 16 := by
   have hq : 0 < 1 + R := by linarith
@@ -27,33 +27,23 @@ theorem site_root {d u ε J R : ℝ} (hd : 0 < d) (hu : 0 ≤ u) (hε : 0 < ε) 
   have hσ1 : 1 ≤ √J := by
     calc (1 : ℝ) = √1 := Real.sqrt_one.symm
       _ ≤ √J := Real.sqrt_le_sqrt hJ
-  have hσJ : √J ≤ J := by
-    nlinarith [Real.sq_sqrt hJ0]
-  have hJq : 1 ≤ J * √(1 + R) := one_le_mul_of_one_le_of_one_le hJ hq1
-  have hsq : a ^ 2 * (1024 * J ^ 2 * (1 + R)) ≤ ε ^ 2 := by
+  have hJq : 1 ≤ J * (1 + R) := one_le_mul_of_one_le_of_one_le hJ (by linarith)
+  have hsq : a ^ 2 * (1024 * J * (1 + R)) ≤ ε ^ 2 := by
     rw [ha2]
     exact (le_div_iff₀ (by positivity)).1 hsite
-  have hkey : a * (J * √(1 + R)) ≤ ε / 32 := by
-    refine le_of_not_gt fun h => ?_
-    have hx : 0 ≤ a * (J * √(1 + R)) := by positivity
-    have : (a * (J * √(1 + R))) ^ 2 = a ^ 2 * J ^ 2 * (1 + R) := by
-      rw [mul_pow, mul_pow, hq2]
-      ring
-    nlinarith
-  have ha32 : a ≤ ε / 32 := by
-    nlinarith [mul_le_mul_of_nonneg_left hJq ha0]
-  have hρσ : √R * √J * a ≤ ε / 32 := by
-    have : √R * √J ≤ √(1 + R) * J := mul_le_mul hρq hσJ (Real.sqrt_nonneg _) (Real.sqrt_nonneg _)
-    nlinarith [mul_le_mul_of_nonneg_right this ha0]
+  have hb : J * (1 + R) * a ^ 2 ≤ (ε / 32) ^ 2 := by nlinarith
+  have hsqrt : ∀ x : ℝ, 0 ≤ x → x ^ 2 ≤ J * (1 + R) * a ^ 2 → x ≤ ε / 32 := fun x hx h =>
+    (pow_le_pow_iff_left₀ hx (by positivity) two_ne_zero).1 (h.trans hb)
   have hJa : J * a ^ 2 ≤ ε ^ 2 / 1024 := by
-    have h1 : J * a ^ 2 ≤ (a * (J * √(1 + R))) ^ 2 := by
-      have e : (a * (J * √(1 + R))) ^ 2 = J * a ^ 2 * (J * (1 + R)) := by
-        rw [mul_pow, mul_pow, hq2]
-        ring
-      rw [e]
-      exact le_mul_of_one_le_right (by positivity) (one_le_mul_of_one_le_of_one_le hJ (by linarith))
-    have h2 : (a * (J * √(1 + R))) ^ 2 ≤ (ε / 32) ^ 2 := pow_le_pow_left₀ (by positivity) hkey 2
-    nlinarith
+    nlinarith [mul_nonneg hR (mul_nonneg hJ0 (sq_nonneg a))]
+  have ha32 : a ≤ ε / 32 :=
+    hsqrt a ha0 (by nlinarith [sq_nonneg a, mul_le_mul_of_nonneg_right hJq (sq_nonneg a)])
+  have hρσ : √R * √J * a ≤ ε / 32 := by
+    refine hsqrt _ (by positivity) ?_
+    have : (√R * √J * a) ^ 2 = R * J * a ^ 2 := by
+      rw [mul_pow, mul_pow, Real.sq_sqrt hR, Real.sq_sqrt hJ0]
+    rw [this]
+    nlinarith [mul_nonneg hJ0 (sq_nonneg a)]
   have hεε : ε ^ 2 ≤ ε := by nlinarith
   have ha2' : a ^ 2 ≤ ε / 1024 := by
     nlinarith [mul_le_mul_of_nonneg_left ha32 ha0]
@@ -68,7 +58,7 @@ theorem site_root {d u ε J R : ℝ} (hd : 0 < d) (hu : 0 ≤ u) (hε : 0 < ε) 
 
 /-- **Lower side.** ‖P_H^⊥ z‖² ≥ (d − r − 4√(du) − 4u) D with r ≤ u gives (1 − ε) D ≤ ‖z‖² / d. -/
 theorem sum_lower_arith {d u r ε J R D L : ℝ} (hd : 0 < d) (hr0 : 0 ≤ r) (hru : r ≤ u) (hε : 0 < ε) (hε1 : ε ≤ 1)
-    (hJ : 1 ≤ J) (hR : 0 ≤ R) (hsite : u / d ≤ ε ^ 2 / (1024 * J ^ 2 * (1 + R))) (hD : 0 ≤ D)
+    (hJ : 1 ≤ J) (hR : 0 ≤ R) (hsite : u / d ≤ ε ^ 2 / (1024 * J * (1 + R))) (hD : 0 ≤ D)
     (hL : (d - r - (4 * √(d * u) + 4 * u)) * D ≤ L) :
     (1 - ε) * D ≤ L / d := by
   obtain ⟨a, ha0, hu', hdu, -, -, hf, -, -⟩ :=
@@ -83,7 +73,7 @@ theorem sum_lower_arith {d u r ε J R D L : ℝ} (hd : 0 < d) (hr0 : 0 ≤ r) (h
 /-- **Upper side.** The complement part at most (d + 4√(du) + 4u) D and the span part at most (√(Rd) + 8√(Ju))² D
     give ‖z‖² / d ≤ (1 + R + ε) D. -/
 theorem sum_upper_arith {d u ε J R D Pn Qn : ℝ} (hd : 0 < d) (hu : 0 ≤ u) (hε : 0 < ε) (hε1 : ε ≤ 1)
-    (hJ : 1 ≤ J) (hR : 0 ≤ R) (hsite : u / d ≤ ε ^ 2 / (1024 * J ^ 2 * (1 + R))) (hD : 0 ≤ D)
+    (hJ : 1 ≤ J) (hR : 0 ≤ R) (hsite : u / d ≤ ε ^ 2 / (1024 * J * (1 + R))) (hD : 0 ≤ D)
     (hP : Pn ≤ (d + 4 * √(d * u) + 4 * u) * D) (hQ : Qn ≤ (√(R * d) + 8 * √(J * u)) ^ 2 * D) :
     (Pn + Qn) / d ≤ (1 + R + ε) * D := by
   obtain ⟨a, ha0, hu', hdu, hJu, hRd, hf, he1, he2⟩ := site_root hd hu hε hε1 hJ hR hsite
@@ -101,8 +91,8 @@ theorem sum_upper_arith {d u ε J R D Pn Qn : ℝ} (hd : 0 < d) (hu : 0 ≤ u) (
     y of the span (|y|² = Y) at most √(Y Qn) and at most (√(Rd) + 2√(Ju)) √(D Y):
     I² ≤ (1 − (1 − ε)/(1 + R)) Y (Pn + Qn). -/
 theorem sum_angle_arith {d u r ε J R D Pn Qn I Y : ℝ} (hd : 0 < d) (hr0 : 0 ≤ r) (hru : r ≤ u) (hε : 0 < ε)
-    (hε1 : ε ≤ 1) (hJ : 1 ≤ J) (hR : 0 ≤ R) (hsite : u / d ≤ ε ^ 2 / (1024 * J ^ 2 * (1 + R))) (hD : 0 ≤ D)
-    (hY : 0 ≤ Y) (hQn : 0 ≤ Qn) (hP : (d - r - (4 * √(d * u) + 4 * u)) * D ≤ Pn)
+    (hε1 : ε ≤ 1) (hJ : 1 ≤ J) (hR : 0 ≤ R) (hsite : u / d ≤ ε ^ 2 / (1024 * J * (1 + R))) (hD : 0 ≤ D)
+    (hY : 0 ≤ Y) (hP : (d - r - (4 * √(d * u) + 4 * u)) * D ≤ Pn)
     (hIQ : I ^ 2 ≤ Y * Qn) (hIC : I ^ 2 ≤ (√(R * d) + 2 * √(J * u)) ^ 2 * D * Y) :
     I ^ 2 ≤ (1 - (1 - ε) / (1 + R)) * Y * (Pn + Qn) := by
   obtain ⟨a, ha0, hu', hdu, hJu, hRd, hf, he1, he2⟩ :=
