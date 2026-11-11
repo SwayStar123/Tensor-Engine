@@ -2302,7 +2302,8 @@ def test_one_quantile_sweep_does_not_balance_top_k():
     """Counterexample 23's law (three score clusters with a shared Gaussian shift): one frozen-cutoff sweep leaves the
     top-1 loads near (3/8, 1/2, 1/8), not 1/3 each. Conditioned on the realised bias, the loads are the law's exact
     ones; the evaluation sample then only adds binomial noise (6 standard deviations), so the calibration sample's
-    quantile error does not enter the band. The gap to balance must exceed 3 such bands."""
+    quantile error does not enter the band. The gap to balance must exceed 3 such bands. The quantile's value is
+    pinned by `test_quantile_balancing_executes_the_exact_scale_free_update`, not here."""
     gen = torch.Generator().manual_seed(0)
 
     def tokens(n):
