@@ -3346,12 +3346,15 @@ MAX_FIXED_POINT_ITERATIONS = 10
 def _check_previous_solve(graph: Graph, assumptions: Assumptions, known: dict[str, Mono], zero: set[str],
                           grown: dict[str, Mono], d: Derivation, built: Build) -> None:
     """Stated unless `frozen_reads.greatest` certifies the reads the final solve (``built``) took from the previous one.
-    Certified, they certify `HeldCheck.reads` too: a row only tightens as a read falls to the returned point's 1."""
+    Certified, they certify `HeldCheck.reads` too: a row only tightens as a read falls to the returned point's 1.
+    Desiderata enforced, or abandoned (`coupled_unmet`), read the held reads uncertified: stated."""
     from . import frozen_reads           # cycle: frozen_reads imports solve
     if not built.frozen_reads:
         return
     off = frozen_reads.mismatched(built.known_read, known, _known(graph, d))
-    system = not off and not d.enforced and frozen_reads.greatest(graph, assumptions, known, zero, grown, built)
+    system = (not off and not d.enforced and not d.coupled_unmet
+              and frozen_reads.greatest(graph, assumptions, known, zero, grown, built, d.desiderata_conflicts,
+                                        frozenset(d.given_inits)))
     if system:
         if (log := _logged_solve()) is not None:
             log.fixed_point = (system, built)

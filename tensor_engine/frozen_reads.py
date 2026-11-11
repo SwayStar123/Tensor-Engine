@@ -1,6 +1,7 @@
 """The previous-solve fixed point (`solve.Frozen` rows) re-read at the returned point (`mismatched`). `greatest` puts
 each read on a formal axis: every row tightening as a read falls, and the final system the formal one at reads 1, no
-self-consistent point is lexicographically greater (`docs/findings_log.md`; Lean: `Proofs/Solver/FixedPoint.lean`).
+self-consistent point is lexicographically greater (`docs/findings_log.md`; Lean: `Proofs/Solver/FixedPoint.lean`),
+and a desiderata solve refused at reads 1 is refused at every start (`stays_refused`, Python).
 """
 from __future__ import annotations
 
@@ -21,11 +22,18 @@ def mismatched(names, known: dict, returned: dict) -> dict:
             if not solve.same(known.get(name), returned.get(name))}
 
 
-def greatest(graph, assumptions, known: dict, zero, grown, built: solve.Build) -> Formal | None:
+def greatest(graph, assumptions, known: dict, zero, grown, built: solve.Build, refused: dict | None = None,
+             given=frozenset()) -> Formal | None:
     """The formal system certifying that ``built``, the final solve's build at ``known``, holds every self-consistent
-    point (None: not certified)."""
+    point (None: not certified). ``refused``: the final solve's desiderata conflicts
+    (`Derivation.desiderata_conflicts`), which must stay refused at every lower read (`stays_refused`; ``given``: the
+    given inits), else another start can meet them."""
     system = formal_system(graph, assumptions, known, zero, grown, built)
-    return system if system is not None and holds(system, built) else None
+    if system is None or not holds(system, built):
+        return None
+    if refused and not stays_refused(graph, assumptions, known, zero, grown, built, refused, given):
+        return None
+    return system
 
 
 @dataclass(frozen=True)
@@ -36,7 +44,8 @@ class Formal:
     touched: dict
 
 
-def formal_system(graph, assumptions, known: dict, zero, grown, built: solve.Build) -> Formal | None:
+def formal_system(graph, assumptions, known: dict, zero, grown, built: solve.Build,
+                  with_desiderata: bool = False) -> Formal | None:
     """The formal build of ``built``'s reads, or None where the reads are not all at 1 or it cannot be made."""
     names = built.known_read
     if {v.owner for v in built.frozen_reads} != names or not all(solve.same(known.get(name), ONE) for name in names):
@@ -49,7 +58,7 @@ def formal_system(graph, assumptions, known: dict, zero, grown, built: solve.Bui
             stack.enter_context(context)
         try:
             with solve.formal(formal_axes):     # every branch alike at every read <= 1: it is each concrete build
-                formal = solve.build(graph, assumptions, reads, zero, grown)
+                formal = solve.build(graph, assumptions, reads, zero, grown, with_desiderata)
         except NotUniform:
             return None
     if not formal.known_read <= names or {v.owner for v in formal.frozen_reads} != names:
@@ -66,9 +75,33 @@ def holds(system: Formal, built: solve.Build) -> bool:
         return False        # a lowered minimum would be a variable of the final solve
     if not _monotone(formal.rows, splits(formal), formal_axes, touched):
         return False
-    formal_rows, formal_splits = _at_one(formal, formal_axes, touched, built)
+    formal_rows, formal_splits = _at_one(formal, formal_axes, touched, splits(formal))
     solved_rows, solved_splits = _system(built.rows, splits(built))
     return not solved_rows - formal_rows and not solved_splits - formal_splits     # each solved one is a formal one
+
+
+def stays_refused(graph, assumptions, known: dict, zero, grown, built: solve.Build, conflicts: dict, given) -> bool:
+    """Whether each refused desiderata solve stays refused as a read falls: its named conflict pins only ``given``
+    inits, and each of its desiderata and splits is at reads 1 only formal ones that get no looser as a read falls
+    (the desiderata build's rows formal ones, which tighten). So no start meets them."""
+    cores = [c.conflict for c in conflicts.values()]
+    if any(core is None or not set(core.pins) <= {f"sigma[{name}]" for name in given} for core in cores):
+        return False
+    system = formal_system(graph, assumptions, known, zero, grown, built, True)
+    if system is None:
+        return False
+    formal, formal_axes, touched = system.build, system.axes, system.touched
+    concrete = solve._built(graph, assumptions, known, zero, grown, True)
+    formal_rows, _ = _at_one(formal, formal_axes, touched, ())
+    concrete_rows, _ = _system(concrete.rows, ())
+    if not _monotone(formal.rows, (), formal_axes, touched) or concrete_rows - formal_rows:
+        return False
+    one = _one(formal, formal_axes, touched)
+    images: dict[frozenset, list] = {}
+    for item in splits(formal) + formal.desiderata + formal.splits:
+        images.setdefault(frozenset(map(one, item.alternatives)), []).append(item)
+    found = [images.get(frozenset(item.alternatives)) for core in cores for item in core.desiderata]
+    return all(items and _monotone((), items, formal_axes, touched) for items in found)
 
 
 def splits(build: solve.Build) -> tuple[Desideratum, ...]:
@@ -108,18 +141,22 @@ def _monotone(rows, cases, axes, touched: dict) -> bool:
             and all(frozenset(d.alternatives) in own or all(map(tightens, d.alternatives)) for d in cases))
 
 
-def _at_one(formal: solve.Build, axes, touched: dict, built: solve.Build) -> tuple[Counter, Counter]:
-    """``formal``'s system with every read at 1, each touched minimum replaced by its first piece
+def _one(formal: solve.Build, axes, touched: dict):
+    """``formal``'s expressions with every read at 1, each touched minimum replaced by its first piece
     (`_LPContext.saturate` proved it below the second there)."""
     def at_one(expr: Affine) -> Affine:
         moves = {axis: expr.const.get(axis) for axis in axes if axis in expr.const.axes}
         return expr - Mono.of(**moves) if moves else expr
 
     values = {m: Affine.var(m) - at_one(pieces[0]) for m, pieces in touched.items()}
-    rows = [(solve.substitute(at_one(expr), values), why) for expr, why in formal.rows]
-    cases = [Desideratum(d.family, tuple(solve.substitute(at_one(a), values) for a in d.alternatives), d.why,
-                         d.frozen) for d in splits(formal)]
-    return _system(rows, cases)
+    return lambda expr: solve.substitute(at_one(expr), values)
+
+
+def _at_one(formal: solve.Build, axes, touched: dict, cases) -> tuple[Counter, Counter]:
+    """``formal``'s rows and the splits ``cases`` at reads 1 (`_one`)."""
+    one = _one(formal, axes, touched)
+    rows = [(one(expr), why) for expr, why in formal.rows]
+    return _system(rows, [Desideratum(d.family, tuple(map(one, d.alternatives)), d.why, d.frozen) for d in cases])
 
 
 def _system(rows, cases) -> tuple[Counter, Counter]:

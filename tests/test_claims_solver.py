@@ -509,7 +509,7 @@ def _frow(cert, expr):
 def _assert_formal_at_zero(system, built, call):
     """The call's returned point is the formal system's lexicographic maximum at t = 0 (each touched minimum at its
     first piece, the least there): the system is not vacuous."""
-    rows, splits = frozen_reads._at_one(system.build, system.axes, system.touched, built)
+    rows, splits = frozen_reads._at_one(system.build, system.axes, system.touched, frozen_reads.splits(system.build))
     variables = sorted({v for e in (*rows, *(a for d in splits for a in d)) for v, _ in e.coeffs}
                        | set(call.solution), key=str)
     desiderata = tuple(solve.Desideratum("formal", tuple(d), "formal") for d in splits)
