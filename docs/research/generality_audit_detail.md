@@ -82,6 +82,7 @@ in `tests/test_generality_audit_<area>.py`.
 - **covers**: traced `q @ k.T * scale`, softcaps, ALiBi-style bias paths.
 - **evidence**: `test_head_averaged_scores_stated_through_a_score_scale`.
 - **files**: `primitives/attend.py`, `base.py`.
+- **fixed**: `_score_sizes` reads `pairwise_contractions(scores)`. A factor between contraction and softmax is one Mono, the same for every head, so it cannot break uniformity along heads; the condition reads sizes only, and a per-head factor (`gain(dims=(heads,))`, softcap, ALiBi-like add) keeps its entries on one scale exponent, their spread across heads being what the statement assumes (test: per-head gain). The statement is stated if any contraction behind the scores needs it.
 ## Q-4 / P-1
 - **narrow**: SCALE invariance is declared by hand (`base.py:784`; only norm / route do), not derived from `rescaling`
   (`linear.py:265`, `gain.py:72`, `act.py:141`, `expand.py:77`, `feature_reduce.py:129`). Zero-gradient parameters keep
@@ -98,13 +99,15 @@ in `tests/test_generality_audit_<area>.py`.
 - **replacement**: pair walk as P-3a.
 - **evidence**: `test_per_head_score_bias_behind_a_scale_is_invariant`.
 - **files**: `primitives/bias.py`.
+- **fixed**: `Bias.invariance` takes `bool(pairwise_contractions(x))` as implicit keys (the P-3a walk).
 ## P-4
 - **narrow**: route marks member share (`support_over`, k/N, `route.py:473-486`) but only `linear.py:384/397` reads it;
   a routed bias counts B gradient terms, not k/N. No emitted coefficient differs; only the precision accumulation report
   reads the count.
 - **replacement**: `weight_gradient` in base reads `support_over`.
 - **covers**: per-expert biases, gains, lerps (test: bias only).
-- **evidence**: `test_routed_bias_weight_gradient_counts_its_members_share`.
+- **evidence**: `test_routed_weight_gradient_counts_its_members_share` (bias, gain, lerp).
+- **fixed**: `weight_gradient` multiplies in `support - support_over.size` and states `support_stated`; linear's copy is deleted.
 - **files**: `primitives/bias.py`, `route.py`, `base.py`.
 ## Q-2
 - **narrow**: `position_reduce.py:84-90`, `score_bias.py:42-43` refuse growing means / tables with upstream parameters
