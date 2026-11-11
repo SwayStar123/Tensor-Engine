@@ -40,10 +40,6 @@ theorem l2normVjp_apply {n : ℕ} (eps : ℝ) (u x : Fin n → ℝ) (i : Fin n) 
 theorem centre_apply (n : ℕ) (x : Fin n → ℝ) (i : Fin n) : centre n x i = x i - (∑ j, x j) / n := by
   simp [centre, sumFin_eq_sum]
 
-theorem layernorm_apply {n : ℕ} (eps : ℝ) (x : Fin n → ℝ) (i : Fin n) :
-    layernorm eps x i = centre n x i / Real.sqrt (meanSquare n (centre n x) + eps) := by
-  rw [layernorm, rmsnorm_apply]
-
 theorem layernormVjp_apply {n : ℕ} (eps : ℝ) (u x : Fin n → ℝ) (i : Fin n) :
     layernormVjp eps u x i = rmsnormVjp eps u (centre n x) i - (∑ j, rmsnormVjp eps u (centre n x) j) / n :=
   centre_apply n _ i
