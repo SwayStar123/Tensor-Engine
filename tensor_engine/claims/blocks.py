@@ -22,9 +22,11 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Mul
                                  "TensorEngine.Proofs.Blocks.GqaG",
                                  "TensorEngine.Proofs.Blocks.MoeShared", "TensorEngine.Proofs.Blocks.MoeTrainGrad",
                                  "TensorEngine.Proofs.Blocks.MqaG", "TensorEngine.Proofs.Blocks.RandOut",
+                                 "TensorEngine.Proofs.Blocks.RandStream",
                                  "TensorEngine.Proofs.Blocks.RectZdot.ClassRay",
                                  "TensorEngine.Proofs.Blocks.RectZdot.OppPair", "TensorEngine.Proofs.Blocks.RectZdot.WitnessT",
-                                 "TensorEngine.Proofs.Blocks.TrainGrad", "TensorEngine.Proofs.Blocks.TrainWit2")
+                                 "TensorEngine.Proofs.Blocks.TrainAllExec", "TensorEngine.Proofs.Blocks.TrainGrad",
+                                 "TensorEngine.Proofs.Blocks.TrainWit2")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 _SETTING = (

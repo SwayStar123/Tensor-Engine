@@ -1,8 +1,6 @@
 /- The Gaussian P_eff (claim `gaussian_effective_positions`): regression formula, diagonal and equicorrelation bounds,
    and that vanishing covariance alone does not make P_eff diverge. -/
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
-import Mathlib.Analysis.SpecialFunctions.Trigonometric.Bounds
-import Mathlib.Data.Fin.VecNotation
 import Mathlib.Algebra.BigOperators.Field
 import Mathlib.Analysis.Real.Pi.Bounds
 

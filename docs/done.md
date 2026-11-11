@@ -4,6 +4,9 @@
   selections reported, smooth-map noise as a Lipschitz bound. Use-sum noncancellation stated per use (unknown counts
   conservative), the p29 gate generalised; the state cap read by the erasure horizon; two-scale selection triggered
   from the graph. Lean: decay weights (read by `effective_memory`), ordered-scales top-k, the shared-matrix moment.
+- **Smaller Lean modules (task 116, 2026-11-10).** Solver certificates: one module per solve, per gauge check and per
+  search; eight hand-written proof files split along their sections. Statements and `#print axioms` unchanged;
+  worst one-edit re-check 55.7 s -> 17.7 s (mean 6.4 s over 164 modules).
 - **Master defects 2 (2026-11-10).** `weight_scales` reads a parameter #141 drops (`Derivation.dropped`: zero at init,
   loss-invariant, gpt's key biases) as zero, not "no derived rule"; the loop-change differential also refuses #149's
   exact fixed point (the cap alone no longer changes the answer); `rules._certified`'s per-call guard, unreachable,
