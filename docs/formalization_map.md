@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (29541 of 334065 lines); **claim-count share: 20%** (213 of 1056 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46353 of 334065 lines).
+- **single-source (claims the engine reads): 9%** (29541 of 334687 lines); **claim-count share: 20%** (213 of 1056 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46982 of 334687 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 38067 lines, of which 20223 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -65,14 +65,14 @@ The line volume is dominated by a few large files. All bridge figures describe c
 |---|---:|---:|---|
 | rule | 29536 | 8.8% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 5 | 0.0% | claims -> executor (the training code reads the claim) |
-| rule model | 46353 | 13.9% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
+| rule model | 46982 | 14.0% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 53 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 47730 | 14.3% | cited in `used_by` only (no code reads it; at best a numeric test) |
 | extra | 100290 | 30.0% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 106791 | 32.0% | none (research) |
-| unreached | 3038 | 0.9% | none (no root uses it) |
+| research | 106791 | 31.9% | none (research) |
+| unreached | 3031 | 0.9% | none (no root uses it) |
 
 ### Per area
 
@@ -84,12 +84,12 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | LrTransfer | 31655 | 0% | extra | 0 / 10 | - | 174 (0) |
 | Blocks | 25710 | 0% | extra | 0 / 44 | - | 623 (0) |
 | - | 25130 | 58% | rule model | - | - | 619 (0) |
-| RuleCheck | 16260 | 90% | rule model | 0 / 8 | - | 76 (0) |
+| RuleCheck | 16823 | 90% | rule model | 0 / 8 | - | 76 (0) |
 | DepthRay | 11835 | 0% | extra | 0 / 23 | - | 373 (0) |
 | CLT | 8274 | 0% | extra | 0 / 34 | - | 447 (0) |
 | BlockDepthTwo | 8122 | 0% | cited | 0 / 8 | - | 106 (0) |
 | UniformInTime | 6791 | 0% | cited | 0 / 4 | - | 30 (0) |
-| TrainedAttention | 5976 | 84% | rule model | 0 / 13 | - | 216 (0) |
+| TrainedAttention | 5982 | 84% | rule model | 0 / 13 | - | 216 (0) |
 | AdamBatch | 5458 | 0% | research | 0 / 20 | - | 370 (0) |
 | SinkhornSensitivity | 4963 | 94% | rule | 1 / 1 | primitives | 23 (0) |
 | TrainedStack | 4850 | 34% | cited | 0 / 26 | - | 591 (0) |
@@ -123,7 +123,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | shared: Vardim, VardimPL, VardimUniform | 1791 | 0% | extra | - | - | 0 (0) |
 | AdamSdeLimit | 1769 | 100% | rule | 3 / 3 | calculus | 59 (0) |
 | UpdateActions | 1611 | 57% | rule model | 0 / 10 | - | 66 (0) |
-| RuleModel | 1540 | 99% | rule model | - | - | 968 (0) |
+| RuleModel | 1593 | 99% | rule model | - | - | 968 (0) |
 | Recurrence | 1490 | 29% | extra | 11 / 13 | primitives | 203 (0) |
 | Limits | 1413 | 40% | rule | 0 / 3 | tp | 44 (0) |
 | Calculus | 1385 | 100% | rule | 18 / 18 | calculus, dual, max_norm, tangent | 491 (0) |
@@ -222,7 +222,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 
 | area | claim theorems about the model | extra theorems about the model |
 |---|---:|---:|
-| RuleCheck | 7 / 8 | 300 / 419 |
+| RuleCheck | 7 / 8 | 306 / 425 |
 | UpdateActions | 1 / 10 | 5 / 25 |
 | TrainedRules | 10 / 20 | 8 / 47 |
 | RuleBundles | 0 / 14 | 3 / 25 |
@@ -231,7 +231,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 | TrainedStack | 10 / 26 | 0 / 158 |
 | AbsInt | 64 / 64 | 50 / 50 |
 
-474 of 3254 theorem roots.
+480 of 3260 theorem roots.
 
 ### Flags: the engine relies on it, nothing proves it
 
