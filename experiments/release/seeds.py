@@ -19,8 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 from tensor_engine.validate import t_isf, t_ppf
 
 from .coord import (DECAY, POWER, SLOPE_TOLERANCE, TOLERANCE, _family, _fraction, _interval,
-                    beta_grid, certified_threshold, cone_generators, cross_section, exact_hotelling, lack_of_fit_fails,
-                    n_row_tests, on_gpu, polar_support, recorded_polar, rows_pilot_seeds, slope_check, test_level,
+                    beta_grid, certified_threshold, check_family, cone_generators, cross_section, exact_hotelling,
+                    lack_of_fit_fails, n_row_tests, on_gpu, polar_support, recorded_polar, rows_pilot_seeds, slope_check, test_level,
                     two_cone_distance)
 
 CAP = 1 << 24    # `seed_count`'s search cap (a guard against a search running away): a larger count is none
@@ -201,6 +201,7 @@ def _edge_slopes(fit, gate):
     """(l, h): exact slopes with [l, h] inside the cross-section of the cone of the two atoms whose numerical slopes
     are the extremes (`coord.family_atoms`, in Z = ``gate``ᵀ y): each atom's slope enclosed in interval arithmetic
     (its betas the grid's, never past the family's certified bounds), l the low atom's upper end, h the high's lower."""
+    check_family(fit)
     _, atoms = _family(fit)
     keys = [(atom, point * np.array([bound for _, bound in factors], dtype=float))
             for atom, factors in zip(fit["mix"]["atoms"], atoms) for point in beta_grid(len(factors))]

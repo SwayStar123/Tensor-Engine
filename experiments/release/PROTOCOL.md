@@ -205,7 +205,7 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     threshold: level ≤ α at any count and covariance, up to the screen's rounding and the probability that an
     ill-conditioned covariance skips the screen (bounded below 10⁻⁶ α at the calibration rows; change log 2026-11-11).
     Undetermined, so failing: more reaches than
-    `coord.MAX_FACTORS` (the certificate cannot halve each β once within its split budget), a certificate whose
+    `coord.MAX_FACTORS` (the certificate cannot halve each β once within its split budget), a family whose grid columns pass `coord.FAMILY_BYTES` (counted before any is built; seven distinct reaches), a certificate whose
     support search runs out undecided, an exact law whose covariance enclosure stays singular. Its a must be significantly positive (one-sided t, seeds − 1 df).
     Every test of a model run is at 0.05 / 2 over its slope checks, low-side fits and module-conformance checks
     (Bonferroni): 0.05 bounds wrongful rejections; a missed one is bounded by the power. A fit is refused only on

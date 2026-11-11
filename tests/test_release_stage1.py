@@ -11,6 +11,8 @@ import math
 from pathlib import Path
 import re
 import threading
+import time
+import tracemalloc
 
 from mpmath import iv, libmp, mp
 import numpy as np
@@ -1520,6 +1522,26 @@ def test_mix_atoms_combines_equal_factors_and_refuses_more_than_its_certifier_ca
         f"`polar_support` can halve once each within its {coord.SUPPORT_SPLITS} splits"]
     assert coord.law_fit(_tied_branches(20), Fraction(0), _ratios("llama"), np.ones((10, 6)), None) == (found[0], [])
     assert 2 ** coord.MAX_FACTORS - 1 <= coord.SUPPORT_SPLITS < 2 ** (coord.MAX_FACTORS + 1) - 1
+
+
+def test_mix_atoms_refuses_nine_distinct_reaches_before_allocating_their_grid():
+    """Nine distinct crossovers (3^9 = 19,683 atoms, 22,428,179 grid columns: ~1.08 GB of floats at six widths) are
+    refused with that count, quickly and allocating little; `family_atoms` and `_edge_slopes` check the same way."""
+    reaches = [r for k in range(coord.MAX_FACTORS)
+               for r in _tied_branches(1, ratio=MIX_CROSSOVER * (1 + k))]
+    tracemalloc.start()
+    start = time.perf_counter()
+    found = coord.mix_atoms(tuple(reaches))
+    elapsed, (_, peak) = time.perf_counter() - start, tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert found == (f"its null family has up to 19683 atoms and 22428179 grid columns at 6 widths, past the "
+                     f"{coord.FAMILY_BYTES} bytes of floats one copy of them may take")
+    assert elapsed < 10 and peak < 50 * 2 ** 20
+    assert 22428179 * 6 * 8 > 1.0e9 > coord.FAMILY_BYTES
+    fit = {"ratios": _ratios("llama"), "mix": {"rate": "1", "lead": "0", "atoms": [[("1/2", 1.0)] * 9] * 19683}}
+    for call in (coord.family_atoms, lambda f: seeds._edge_slopes(f, [[1, 0]] * 6)):
+        with pytest.raises(ValueError, match="grid columns"):
+            call(fit)
 
 
 def _planned_counts():

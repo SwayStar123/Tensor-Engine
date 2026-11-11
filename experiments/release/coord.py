@@ -67,6 +67,9 @@ SUPPORT_ORDER = 4    # `polar_support`'s Taylor models: the total degree whose m
 SUPPORT_SPLITS = 1000    # `polar_support`'s guard on its splits per atom: past it, its bound is the leaves' largest
 # `mix_atoms`' most factors per atom: halving each of an atom's d betas once takes `polar_support` 2^d − 1 splits
 MAX_FACTORS = (SUPPORT_SPLITS + 1).bit_length() - 1
+# the float memory one copy of `family_atoms`' columns (widths x grid points, 8 bytes each) may take: the pipeline holds
+# about three (the columns, their concatenation, the mapped generators), so ~200 MB; it admits six distinct reaches
+FAMILY_BYTES = 2 ** 26
 HOTELLING_BITS = (128, 512, 2048, 8192)    # `exact_hotelling`'s interval precisions, tried in turn
 CERTIFY_SHARE = 0.5    # `certified_distance`'s budget: this share of the shift that would bring its bound to the target
 ARMS = ("sp", "mup", "engine")
@@ -300,6 +303,17 @@ def lack_of_fit_basis(exponents, ratios, mean):
     return np.linalg.qr(terms, mode="complete")[0][:, len(exponents):]
 
 
+def family_refusal(atoms_by_factors, widths):
+    """Why a family of ``atoms_by_factors`` ({factor count: atoms}, at ``widths`` widths) is refused (a string), or
+    None: its `beta_grid` columns (at least one per atom, so this bounds the atoms too) would take more than
+    FAMILY_BYTES. Closed form, so nothing is allocated before the check."""
+    columns = sum(count * (max(2, round(BETA_POINTS ** (1 / d))) ** d if d else 1)
+                  for d, count in atoms_by_factors.items())
+    if columns * widths * 8 > FAMILY_BYTES:
+        return (f"its null family has up to {sum(atoms_by_factors.values())} atoms and {columns} grid columns at "
+                f"{widths} widths, past the {FAMILY_BYTES} bytes of floats one copy of them may take")
+
+
 def mix_atoms(reached):
     """A one-gap mix's null family (`crossover.PATH_MIX`; p37 Theorems 8, 12): {"rate": p (leading − dropped),
     "atoms": [[(s_k kappa_k / p, ratio_k) per factor]]} as exact strings, one factor per ``reached`` crossover read
@@ -307,8 +321,9 @@ def mix_atoms(reached):
     An atom is f = r^lead prod_k (1 + beta_k u)^(s_k kappa_k / p), u = r^-rate, each 0 ≤ beta_k ≤ ratio_k^rate on its
     own (`low_side` adds lead = power e). Equal factors are combined first: per distinct factor, how many of its
     copies are read once and twice. Why the family is refused instead (a string): a reaching crossover's ratio is
-    unknown, or an atom reading every reach has more than MAX_FACTORS factors (`polar_support` could not halve each
-    beta once within SUPPORT_SPLITS)."""
+    unknown, an atom reading every reach has more than MAX_FACTORS factors (`polar_support` could not halve each
+    beta once within SUPPORT_SPLITS), or its grid columns, counted before any is built (`family_refusal`, at the
+    most registered widths), pass FAMILY_BYTES."""
     if any(r.crossover.crossover is None for r in reached):
         return ("a reaching crossover's ratio is unknown, so its path mix's null family has no bound "
                 "(`crossover.PATH_MIX`)")
@@ -319,6 +334,11 @@ def mix_atoms(reached):
     copies = Counter((Fraction(r.coefficient) / r.crossover.power, float(r.crossover.crossover)) for r in reached)
     choices = [[((str(kappa), ratio),) * once + ((str(2 * kappa), ratio),) * twice
                 for once in range(m + 1) for twice in range(m + 1 - once)] for (kappa, ratio), m in copies.items()]
+    sizes = Counter({0: 1})
+    for options in choices:
+        sizes = sum((Counter({d + len(option): n for d, n in sizes.items()}) for option in options), Counter())
+    if refusal := family_refusal(sizes, max(map(len, WIDTHS.values()))):
+        return refusal
     atoms = {tuple(sorted(sum(picked, ()))) for picked in product(*choices)}
     return {"rate": str(rate), "atoms": [[list(factor) for factor in atom] for atom in sorted(atoms, key=str)]}
 
@@ -339,8 +359,16 @@ def beta_grid(factors):
     return np.stack(np.meshgrid(*[side] * factors, indexing="ij"), axis=-1).reshape(-1, factors)
 
 
+def check_family(fit):
+    """Raise `family_refusal`'s reason if a mixed ``fit``'s family is too large to build (before building any of it)."""
+    sizes = Counter(len(atom) for atom in fit["mix"]["atoms"])
+    if refusal := family_refusal(sizes, len(fit["ratios"])):
+        raise ValueError(refusal)
+
+
 def family_atoms(fit):
     """The y-space atoms (widths x J) of a mixed ``fit``'s family at `beta_grid` times each factor's bound (floats)."""
+    check_family(fit)
     r = np.asarray(fit["ratios"], dtype=float)
     u, atoms = _family(fit)
     lead = r[:, None] ** float(Fraction(fit["mix"]["lead"]))
