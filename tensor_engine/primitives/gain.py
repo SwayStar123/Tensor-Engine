@@ -1,7 +1,7 @@
 """gain: x * w with a learned parameter w broadcast over x (e.g. a per-head temperature)."""
 from __future__ import annotations
 
-from .. import rulelang
+from .. import provenance, rulelang
 from ..assumptions import PRODUCT_CHANGE_MOMENTS
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
@@ -121,6 +121,10 @@ class Gain(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # w multiplies, independent of x: x's oddness holds
+
+    def backward_parity(self, op, g, xs, p):
+        # J = diag(w) whatever the input
+        return [provenance.par_mul(g, p)]
 
     def constants(self, op, step):
         return step.constants[0].where(step.constants[0] == 0, float("nan"))

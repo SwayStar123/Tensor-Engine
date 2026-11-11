@@ -1007,8 +1007,9 @@ ZERO_MEAN_INIT_DRAWS = Stated(
     "zero-mean init draws",
     "a norm backward's lower bound (`attainment.InitStructure.gradient_times_input_odd`) flips the engine's zero-mean "
     "init draws (see 'module init redrawn'; a module's own init with a mean the two-seed test misses keeps a Theta(1) "
-    "radial share), and reads a vanishing fixed-size loss input's gradient as even: the loss a fixed function, "
-    "differentiable at that input's limit")
+    "radial share), and reads a vanishing fixed-size loss input's gradient as even: the loss a fixed function with a "
+    "continuous gradient near that input's limit (C^1 there; differentiability at the limit alone does not make the "
+    "gradient converge)")
 
 SYMMETRIC_ACT_INPUT = Stated(
     "symmetric activation input",

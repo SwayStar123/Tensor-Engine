@@ -591,7 +591,7 @@ def _renormalised_inputs(op, init) -> bool:
 
 def _gradient_times_input_odd(op, init) -> bool:
     """u x odd under a zero-mean draw's flip, so cos^2(u, x) -> 0 (`InitStructure.gradient_times_input_odd`)."""
-    return init.gradient_times_input_odd(op)
+    return init.gradient_times_input_odd(op, op.attrs["over"].extents)
 
 
 def _growing_statistic(op, init) -> bool:

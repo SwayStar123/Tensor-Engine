@@ -423,7 +423,7 @@ ASSUMPTION_DISPOSITIONS = {
                                     "which is open; its retraction, attention bounds, the branch-RMS lower bound and "
                                     "depth-uniform envelopes are open"),
     "norm eps dominance": "conditional modelling assumption — the input mean square need not dominate the executor epsilon",
-    "zero-mean init draws": "conditional modelling assumption — the engine's init is applied (`Traced.init_` redraws a zero-mean base) and the loss is a fixed function differentiable at a vanishing loss input's limit; stated where a norm backward's lower bound rests on it",
+    "zero-mean init draws": "conditional modelling assumption — the engine's init is applied (`Traced.init_` redraws a zero-mean base) and the loss is a fixed function, C^1 near a vanishing loss input's limit; stated where a norm backward's lower bound rests on it",
     "init stream/branch orthogonality": "width-limit reading, not proved at finite width — the stream/branch cross moment of a normalised residual is O(n^-1/2) per layer; width is taken before depth",
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
     "own-frame gap": "conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights",

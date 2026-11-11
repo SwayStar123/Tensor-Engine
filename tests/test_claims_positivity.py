@@ -1076,6 +1076,31 @@ def test_a_readout_whose_output_does_not_vanish_at_init_gives_no_certificate():
     assert _guarded(g, forward) == {"upper_only"}
 
 
+def _shared_scalar_witness() -> Graph:
+    """x = r w with r = sum_i w_i, w (n x 1) applied to a scalar input, y = RMSNorm(x), loss z = w^T y (w reused)."""
+    g = Graph()
+    one, n = g.dim("one"), g.dim("hidden", width=1)
+    w = g.linear(g.input("u", one), n, "w")
+    r = g.expand(g.feature_reduce(w, (n,), (), "r", "sum", (2,), False), (n,), "rb", new=(0,))
+    g.loss(g.linear(g.norm(g.mul(r, w, name="x"), "n", gain=False), one, "z", shared="w"))
+    return g
+
+
+def test_a_flip_carried_by_a_shared_scalar_gives_no_certificate():
+    """u = w / n^2 is odd under w's flip and x = r w even, but the oddness of x's mean reaches every coordinate through
+    one random scalar r: no law of large numbers, u is parallel to x. The reader needs the flip to avoid tensors of no
+    growing dim. Executed: share exactly 1, and at eps = 0 the norm's input gradient is exactly 0."""
+    assert _guarded(_shared_scalar_witness()) == {"upper_only"}
+    width, generator = 512, torch.Generator().manual_seed(7)
+    for _ in range(4):
+        w = torch.randn(width, generator=generator, dtype=torch.float64).requires_grad_()
+        x = (w.sum() * width ** -0.5) * w
+        y = torch_ops.norm(x, (-1,), eps=0.0)
+        u, dx = torch.autograd.grad(torch.dot(w, y) / width ** 2, (y, x))
+        assert math.isclose(torch.dot(u, y).item() ** 2, u.pow(2).sum().item() * y.pow(2).sum().item(), rel_tol=1e-12)
+        assert dx.abs().max().item() <= 1e-12 * u.abs().max().item() * width ** 0.5
+
+
 def test_no_derived_scales_give_no_certificate():
     """Without a derivation's init scales no loss input counts as vanishing: the fresh readout reads upper_only."""
     g = _norm_feeding("fresh")

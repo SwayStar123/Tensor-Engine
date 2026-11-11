@@ -171,6 +171,7 @@ class InitStructure:
         self.provenance = provenance.init_provenance(graph)
         self.parity = self.provenance.parity
         self._gradients: dict[str, provenance.Parity] | None = None
+        self._local: dict[str, provenance.Parity] | None = None
         users: dict[str, list[Op]] = {}
         for o in graph.ops:
             if o.param is not None:
@@ -178,8 +179,6 @@ class InitStructure:
         # the parameters whose sign flip is a symmetry of the init law: every use a fresh sign-symmetric draw
         self._symmetric = frozenset(name for name, uses in users.items()
                                     if self.fresh(uses[0].param) and all(map(sign_symmetric_draw, uses)))
-        self._asymmetric = provenance.source_mask(key for name in set(users) - self._symmetric
-                                                  for key in (name, name + provenance.OWN))
         self._sources: dict[Op, frozenset[str]] = {}
         for block in roles.blocks(graph).values():
             inside = set(block.ops)
@@ -227,31 +226,68 @@ class InitStructure:
             return self.renormalised(op.inputs[0]) and all(o in self._renormalising for o in updates)
         return op in self._renormalising
 
-    def gradient_times_input_odd(self, op: Op) -> bool:
-        """Whether the loss gradient at op's output times op's (nonzero) input is odd under a sign-symmetric draw's
-        flip (`provenance.odd_product`: g odd and x even, or g even and x odd): their moment over a growing dim is zero
-        in the width limit."""
+    def gradient_times_input_odd(self, op: Op, over: tuple) -> bool:
+        """Whether the loss gradient at op's output times op's (nonzero) input is odd under the flip of a sign-symmetric
+        draw indexed by a dim of ``over`` (`provenance.odd_product`: g odd and x even, or g even and x odd), neither
+        parity passing through a tensor of no growing dim (`_coordinatewise`): the flip then acts on independent
+        coordinates along the reduced dims, so their average u x / n has the limit E[U X] = 0 (a law of large numbers,
+        not only a zero mean)."""
         g = self._gradient_sweep().get(op.output.name)
         x = op.inputs[0]
+        indexed = provenance.source_mask(key for name in self._symmetric
+                                         if set(self.graph.params[name].shape) & set(over)
+                                         for key in (name, name + provenance.OWN))
         return (g is not None and self.nonzero(x) and provenance.odd_product(
-            *(provenance.summed_parity(parity.without(self._asymmetric), self.provenance)
-              for parity in (g, provenance.without_own(self.parity[x.name])))))
+            *(provenance.summed_parity(provenance.Parity(parity.odd & indexed, parity.mixed & indexed), self.provenance)
+              for parity in (g, self._coordinatewise()[x.name]))))
+
+    def _coordinatewise(self) -> dict[str, provenance.Parity]:
+        """Each tensor's exact-flip parity with every draw that reaches it through a tensor of no growing dim mixed:
+        that tensor is shared by all coordinates (a random scalar flips them together), so such a flip gives no
+        average over a growing dim. A stream start also reads what its updates read (its other layers)."""
+        if self._local is not None:
+            return self._local
+        updates = {}
+        for o in self.graph.ops:
+            if primitives.of(o).stream_role == "update":
+                updates.setdefault(self.graph.stream_of(o.output).name, []).append(o.output.name)
+        up, shared, changed = {}, {}, True
+        while changed:
+            changed = False
+            for op in self.graph.ops:
+                names = [t.name for t in op.inputs] + updates.get(op.output.name, [])
+                p = op.param
+                reached, carried = 0 if p is None else provenance.source_mask((p.name, p.name + provenance.OWN)), 0
+                for name in names:
+                    reached |= up.get(name, 0)
+                    carried |= shared.get(name, 0)
+                if not provenance.grows(op.output.dims):
+                    carried |= reached
+                if (up.get(op.output.name), shared.get(op.output.name)) != (reached, carried):
+                    up[op.output.name], shared[op.output.name], changed = reached, carried, True
+        exact = {name: provenance.without_own(p) for name, p in self.parity.items()}
+        self._local = {name: provenance.Parity(p.odd & ~shared.get(name, 0), p.mixed | shared.get(name, 0))
+                       for name, p in exact.items()}
+        return self._local
 
     def _gradient_sweep(self) -> dict[str, provenance.Parity]:
         """Each tensor's loss gradient at init: its parity under the exact flips (absent: identically zero), swept
         back from the loss (`Primitive.backward_parity`). A loss input's gradient is even where the input has no
         growing dim and vanishes in width (its derived init scale: a deterministic limit of the loss's derivative),
         else generic in every draw upstream. A stream's other layers enter through its update ops' generic Jacobians
-        (the stream's parity holds their writes). Only a sign-symmetric draw (`sign_symmetric_draw`) flips."""
+        (the stream's parity holds their writes). Only a sign-symmetric draw (`sign_symmetric_draw`) flips; the
+        forward parities are `_coordinatewise`, and a gradient at a tensor of no growing dim is mixed in its flips."""
         if self._gradients is not None:
             return self._gradients
-        exact = {name: provenance.without_own(p) for name, p in self.parity.items()}
+        exact = self._coordinatewise()
         grads = {t.name: provenance.Parity() if self._vanishing(t) else self._upstream(t)
                  for t in self.graph.loss_inputs}
         for op in reversed(self.graph.ops):
             g, primitive, p = grads.get(op.output.name), primitives.of(op), op.param
             if g is None:
                 continue
+            if not provenance.grows(op.output.dims):          # a shared scalar: its flips act on no coordinate alone
+                g = provenance.Parity(0, g.odd | g.mixed)
             cut, _ = primitive.backward_zero(op, [self.zeros[t.name] for t in op.inputs],
                                              None if p is None else p.name in self.zero)
             flips = p is not None and p.name in self._symmetric

@@ -123,9 +123,10 @@ c = 2 (5/2 at c = 0). Executed (32 draws, width 512): 3.014 vs the exact finite-
 ## 2026-11-10 — A norm's output gradient at init can have a Theta(1) radial share, not 1 over n
 
 P39: y feeding a fixed set of matrices each used forward before transposed has radial share s ≤ 1 − Π_w (1 + ρ_w)⁻¹,
-sharp (one square consumer 1/2, two 3/4; a backward not built from the output, e.g. a cubic loss on A y, keeps it
-~1/n); the sum bound R/(1 + R) needs every consumer's forward directions independent
-of every consumer's transpose Gaussians. `claims.norm` said "init: ~1/n" and `rms_norm_backward_lower_init` gave
+sharp (one square consumer 1/2, two 3/4; a cubic loss on A y, whose backward h² is built from the output but has
+E[ξ h²] = 0, keeps it ~1/n); the sum bound R/(1 + R) needs every consumer's forward directions independent of every
+consumer's transpose Gaussians. The guard reading `rms_norm_backward_lower_init` needs u x odd under a zero-mean draw
+indexed by the reduced dim, not carried by a tensor of no growing dim (a shared scalar r in x = r w gives share 1). `claims.norm` said "init: ~1/n" and `rms_norm_backward_lower_init` gave
 u = W^T δ as its uncorrelated example even when δ is built from W y. Executed RMSNorm (32 draws, width 512): share 0.495
 / 0.746 against 1/2 / 3/4 (sum bound 2/3 rejected), the norm backward keeping 0.505 / 0.254 of its bound against 1 − 1/n.
 The exponent reading stands (the gap Π_w (1 + ρ_w)⁻¹ is Θ(1) for fixed consumers); the statements are corrected and
