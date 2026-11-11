@@ -114,9 +114,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   - Schedule readings (task 119), open:
     - `slow-memory OU limit` / `hybrid two-moment limit`: Lean for the joint (theta, M, V) weak convergence (P47 1-2:
       martingale CLT, Gronwall, entrance at t = 0); Mathlib has no SDE / Ito calculus.
-    - Adam's step RMS (`frozen_ratio_rms`) reaches 0 models as shipped; with every preset declaring a base (#199,
-      measured on `cl-119-on-118`) 115 models / 1055 params, unchecked 7558 -> 7384. Not reached: fixed-memory Adam
-      vectors (Muon, HyperP) and nGPT's projected sphere steps.
+    - Adam's step RMS (`frozen_ratio_rms`) reaches 0 models, also with every preset declaring a base (#199, measured
+      on `cl-119-on-118`: unchecked 7558 -> 7443, all from the moving-beta bound): every model's rules include the
+      grid's mean-dominated iso-horizon scale, whose regime ends before the theorem's tail (`_tail_regime`). It fires
+      under the weak-force scales. Not reached either way: fixed-memory Adam vectors (Muon, HyperP), nGPT's
+      projected sphere steps. Reaching the mean-dominated case needs a theorem on finite scales, not only the tail.
     - Hybrid Adam's step RMS: `frozen_ratio_rms` needs executed b2 > b1^2; with beta1 fixed a transferred b2 falls
       below b1^2 at clock factors > 1, and no condition decided at the use rules it out.
     - Per-entry dominance: `update` reads one A/sigma per layer; a layer with 2 % mean- and 98 % noise-dominated
