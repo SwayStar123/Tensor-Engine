@@ -585,9 +585,10 @@ GRAM_ACROSS_POSITIONS = Stated(
 UNCORRELATED_COORDINATES = Stated(
     "operand coordinates uncorrelated",
     "ops reading an operand's coordinates along a fixed dim as uncorrelated where its lineage reads one source entry "
-    "at several of them (`Dependence.uncorrelated`): a rotation of each pair keeps them uncorrelated, a copy does not "
-    "(k copies multiply a contraction's second moment by k); lineage cannot tell them apart, so it is stated unless "
-    "`measurable` certifies the operand's coordinates uncorrelated (slices through the rotation)")
+    "at several of them, or no flip makes them odd so they may share a nonzero mean (`Dependence.uncorrelated`): a "
+    "rotation of each pair keeps them uncorrelated, a copy or a shared mean does not (k copies multiply a "
+    "contraction's second moment by k); stated unless `measurable` certifies the operand's coordinates uncorrelated "
+    "(slices through the rotation)")
 
 
 def noncancelling(found: list[Correlated]) -> Stated:
@@ -754,8 +755,10 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             t = op.inputs[i]
             axes = [k for k, d in enumerate(t.dims) if d == dim]    # on several axes: each may be the one contracted
             repeated = {r for k in axes for r in lineage.repeated_along(lineages[t.name], k, dim.base_size)}
-            if repeated and not all(measurable.uncorrelated_along(facts, t, k) for k in axes):
-                rotated.append(f"{op.output.name} ({t.name} along {dim.name}: {_names(repeated)})")
+            random = lineages[t.name].keys() - inputs       # no flip making them odd: they may share a nonzero mean
+            shared = repeated or (random if t.name not in prov.deterministic and not zero_mean(t.name, prov) else set())
+            if shared and not all(measurable.uncorrelated_along(facts, t, k) for k in axes):
+                rotated.append(f"{op.output.name} ({t.name} along {dim.name}: {_names(shared)})")
         for i in dependence.layers:
             t = op.inputs[i]
             repeated = sorted(prov.writes.get(graph.stream_of(t).name, {}).keys() | prov.undetermined)

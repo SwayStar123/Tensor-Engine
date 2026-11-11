@@ -165,9 +165,6 @@ def test_shared_mean_operand_is_correlated_at_its_derived_value(name):
     assert _mean_t(cross) >= Z and abs(_mean_t(residual(cross, square))) <= Z, (name, _mean_t(cross))
 
 
-@pytest.mark.xfail(strict=True, reason="provenance.correlated_operands checks Dependence.uncorrelated only for repeated "
-                                       "lineage (no zero-mean check, unlike Dependence.along): a shared nonzero mean "
-                                       "correlates the operand's coordinates and nothing is stated")
 @pytest.mark.parametrize("name", SHARED_MEAN)
 def test_shared_mean_operand_is_stated(name):
     assert _states(_scores(SHARED_MEAN[name][0], DIMS)), name
