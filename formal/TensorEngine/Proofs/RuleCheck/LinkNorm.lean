@@ -129,7 +129,8 @@ theorem normChange_bounds (n : ℝ → ℕ) (eps gv dg xlow : ℝ → ℝ) (heps
     gain step dg ~ μ in the shared channel, ε ≥ 0), given that its input's mean square is at least xlow > 0 for every
     draw and at most Cx xlow in expectation (`hxlow`, `hconc`), its expectation attaining the input's exact scale xe
     (`hx`), and the integrability of the mean squares involved. -/
-theorem deltaHyp_normRms_of_lip {op : OpInfo} (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") {σ μ xe : Exp}
+theorem deltaHyp_normRms_of_lip {op : OpInfo} (hk : op.kind = "norm") (hzg : op.zeroGain = false) (hl : op.normKind ≠ "l2")
+    {σ μ xe : Exp}
     {gr : Option Exp} {ctx : Ctx} (hxe : ctx.exact = some xe) {rest : List ChangeQ} (n : ℝ → ℕ)
     (eps gv dg xlow : ℝ → ℝ) (heps : ∀ N, 0 ≤ eps N) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hDX : ∀ c, MsInt Ω n (DX c)) (hrel : ∀ c, MsInt Ω n (normRel n eps gv X DX c))
@@ -140,7 +141,7 @@ theorem deltaHyp_normRms_of_lip {op : OpInfo} (hk : op.kind = "norm") (hl : op.n
       (CQ Ω n (fun N ω => Ops.rmsnormGain (eps N) (fun _ => gv N) (X N ω)) (normChg n eps gv dg X DX)) := by
   obtain ⟨hb1, hb2, hb3⟩ := normChange_bounds n eps gv dg xlow heps X DX hDX hrel hxlow hxpos Cx hconc
   refine DeltaHyp.normRms (qg := fun N => gv N ^ 2) (qmu := fun N => 2 * dg N ^ 2)
-    (qrel := fun c N => 2 * EQ Ω n (normRel n eps gv X DX c) N) hk hl hxe hx hg
+    (qrel := fun c N => 2 * EQ Ω n (normRel n eps gv X DX c) N) hk hzg hl hxe hx hg
     (by obtain ⟨C, hC⟩ := hmu; exact ⟨2 * C, fun N hN => by have := hC N hN; show 2 * dg N ^ 2 ≤ _; nlinarith⟩)
     ⟨fun N _ => sq_nonneg _, fun N _ => by positivity, fun c => ⟨fun N hN => by
       have := EQ_nonneg n (normRel n eps gv X DX c) N hN; linarith, CQ_nonneg n X DX c⟩⟩

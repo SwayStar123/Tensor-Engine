@@ -34,12 +34,13 @@ from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, 
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
 from tensor_engine.assumptions import (BALANCED_EXPOSURE, EXACT_CANCELLATION, LOSS_INVARIANT_PARAMETER,
                                        ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
-                                       UNSPLIT_ROUTER_UPDATE, ExactRank)
+                                       UNSPLIT_ROUTER_UPDATE, ExactRank, GradientScale)
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import RANK_READING, Assignment, Chain, Orthogonal, _outer_products
 from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
-from tensor_engine.parameterization import UnitInit, parameterize
+from tensor_engine.parameterization import Status, UnitInit, parameterize
+from tensor_engine.sde import TrainingScale, parameter_exposures, parameter_schedules
 from tensor_engine.assumptions import attained_change_uncancelled
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.claims import attainment
@@ -564,6 +565,97 @@ def test_locally_constant_selection_weights_give_the_router_a_zero_gradient(top,
     out.square().mean().backward()
     largest = router.grad.abs().max().item()
     assert largest < 1e-12 if ignored else largest > 1e-3
+
+
+def _tied_router(cut: bool, top: int = 1) -> Graph:
+    """A router tied to a dense use whose output is cut (``cut``: so the router gets no gradient at all) or read by the
+    loss. Normalised top-1 routing (``top`` 1) is loss-invariant (`onset.invariant_params`): its routed use gets
+    none."""
+    g = Graph()
+    d, experts = g.dim("d", width=1), g.dim("experts", base_size=8, experts=1)
+    x = g.input("x", d, encoding="dense")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
+    routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=top), "routed")
+    dense = g.linear(x, experts, "router_dense", shared="router")
+    g.loss(g.add(routed, g.linear(g.stop_gradient(dense, "dense_cut") if cut else dense, d, "readout"), "out"))
+    return g
+
+
+@pytest.mark.parametrize("cut", [True, False], ids=["unstepped", "trained by its dense use only"])
+def test_a_use_no_gradient_reaches_does_not_set_the_exposure(cut):
+    """Exposures are read over the uses a gradient reaches (`Derivation.trained_uses`): the routed use's k / N is
+    dropped whether the router gets no step (its dense use cut) or is trained by its dense use alone."""
+    graph = _tied_router(cut)
+    exposures = {op.output.name: op.attrs.get("exposure_scale") for op in graph.ops if op.param is not None
+                 and op.param.name == "router"}
+    assert exposures == {"router": -graph.dims["experts"].size, "router_dense": None}     # k / N on the routed use
+    d = derive_for(graph, ADAM)
+    assert d.grad["router"] is None and (d.params["router"].mu is None) == cut
+    rules_by_param = parameterize(d, ADAM, training=TrainingScale())
+    assert rules_by_param["router"].exposure == Exposure()
+    assert (rules_by_param["router"].status is Status.UNSTEPPED) == cut
+    assert ("router" in parameter_schedules(d, ADAM, TrainingScale())) != cut
+
+
+def test_a_weight_trained_through_differently_exposed_uses_is_refused():
+    """Top-2 routing reaches the routed use with a gradient too: the router's two trained uses see different data."""
+    d = derive_for(_tied_router(cut=False, top=2), ADAM)
+    assert {"router", "router_dense"} <= d.trained_uses
+    with pytest.raises(ValueError, match="router: parameter uses have different data exposures"):
+        parameterize(d, ADAM, training=TrainingScale())
+    with pytest.raises(ValueError, match="router: parameter uses have different data exposures"):
+        parameter_schedules(d, ADAM, TrainingScale())
+
+
+def test_every_stepped_parameter_has_a_trained_use_read_off_its_own_gradient():
+    """multi_stream's pre-projections get their gradient only with the copies broken (`solve._param_uses`' re-read):
+    their uses are trained all the same, so every stepped parameter has an exposure and the rules render."""
+    from tensor_engine.model_zoo.models import multi_stream
+    d = derive_for(multi_stream(), ADAM)
+    assert any(d.grad[op.output.name] is None for op in d.graph.ops if op.output.name in d.trained_uses)
+    assert set(parameter_exposures(d.graph, d.trained_uses)) == d.stepped
+    parameterize(d, ADAM, training=TrainingScale())
+
+
+def _gated_copies() -> Graph:
+    """W_pre shared by a read gate over exact copies (its gradient zero at the copies' symmetric point: identical at the
+    block's start, the norm ignores the read's scalar) and a top-2 router's routed use (k / N of the data)."""
+    g = Graph()
+    width, n, vocab = g.dim("d", width=1), g.dim("experts", base_size=8, experts=1), g.dim("vocab")
+    X = g.expand(g.linear(g.input("tokens", vocab), width, "embed"), (n, width), "copies", new=(0,))
+    xh = g.norm(X, "xh", gain=False)
+    h = g.norm(g.mix(g.act(g.linear(xh, (n,), "W_pre"), "sigmoid", name="A"), X, n, "read"), "ln")
+    scores = g.act(g.linear(xh, n, "router", shared="W_pre"), "sigmoid", "scores")
+    routed = g.route(scores, g.grouped(h, n, width, "expert"), n, g.dim("top", base_size=2), "routed")
+    g.loss(g.linear(g.add(routed, h, "out"), vocab, "head"))
+    return g
+
+
+def test_a_use_zero_at_the_copies_symmetric_point_is_trained_only_where_they_may_break():
+    """At the training scale the copies stay exact (their trained deviation is None): the gate use gets no gradient all
+    run, so only the routed use's exposure is read. At the init scale the copies may yet break: the gate use is read with
+    them broken, stated, and its exposure conflicts with the routed use's."""
+    trained = derive_for(_gated_copies(), ADAM)
+    assert trained.deviation[("copies", "experts")] is None and "W_pre" not in trained.trained_uses
+    rule = parameterize(trained, ADAM, training=TrainingScale())["W_pre"]
+    routed = next(op for op in trained.graph.ops if op.output.name == "router")
+    assert rule.exposure == Exposure(routed.attrs["exposure_scale"], routed.attrs["exposure_constant"])
+    at_init = derive_for(_gated_copies(), ADAM, Assumptions(gradient_scale=GradientScale.INIT))
+    assert at_init.grad["W_pre"] is None and {"W_pre", "router"} <= at_init.trained_uses
+    assert any(i.startswith("use W_pre of a parameter is zero at the copies' symmetric point") for i in at_init.issues)
+    with pytest.raises(ValueError, match="W_pre: parameter uses have different data exposures"):
+        parameterize(at_init, ADAM, training=TrainingScale())
+
+
+@pytest.mark.parametrize("uses", ["router", ("not_a_use",)], ids=["bare str", "unknown name"])
+def test_exposures_of_names_that_are_not_parameter_uses_are_refused(uses):
+    with pytest.raises(ValueError, match="not parameter uses of the graph"):
+        parameter_exposures(_tied_router(cut=False), uses)
+
+
+def test_exposures_read_a_one_shot_iterable_of_uses_once():
+    graph = _tied_router(cut=False)
+    assert parameter_exposures(graph, iter(("router",))) == parameter_exposures(graph, ("router",)) != {}
 
 
 @pytest.mark.parametrize("bias", [False, True])
