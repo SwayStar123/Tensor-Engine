@@ -165,14 +165,14 @@ def centred_columns(axes: tuple[int, ...]) -> Graph:
 
 
 @pytest.mark.parametrize("axes, zero", [((2,), True), ((2, 3), False), ((3,), False)])
-def test_explicit_non_trailing_centring_is_read_where_executed(axes, zero):
-    """An explicit LayerNorm axis that is not trailing (k): the mean over k, reduced by a positive axis, is a
-    structural zero iff the centring covers k only among the reduced axes; executed it is 0 to rounding exactly then
-    (with every parameter generic)."""
+def test_explicit_non_trailing_centring_is_not_read(axes, zero):
+    """An explicit LayerNorm axis that is not trailing (k), reduced by a positive axis: executed at the recorded rank
+    the mean over k is 0 to rounding iff the centring covers k only among the reduced axes, yet never read as a
+    structural zero (a nonnegative axis names another executed axis at another rank: `executed_axes.from_end`)."""
     g = centred_columns(axes)
     m = g.tensors["m"]
-    assert primitives.of(m.producer).forward_zero(m.producer, [False], None) is zero
-    assert ("W" in loss_ignored(g)) is zero
+    assert not primitives.of(m.producer).forward_zero(m.producer, [False], None)
+    assert "W" not in loss_ignored(g)
     d = derive_for(g, ADAM, INIT)
     (out,), recorded = run(g, d, {"in": 6, "mid": 8, "k": 2, "j": 3}, width=2)
     ratio = float(out.detach().abs().max() / recorded["z"][0].detach().abs().max())
