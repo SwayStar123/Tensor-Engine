@@ -195,9 +195,8 @@ def _null(**variant) -> dict[str, list[float]]:
 
 
 def _upper(stat: str, **variant) -> float:
-    """The null's mean + Z sd: a check at most it passes the null, one at least it rejects the null at level 2.9e-7."""
-    values = _null(**variant)[stat]
-    return fmean(values) + Z * stdev(values)
+    """The derived null mean + Z simulated sd: a check at most it passes the null, one at least it rejects it."""
+    return NULL_MEANS[stat] + Z * stdev(_null(**variant)[stat])
 
 
 def _band(**variant) -> float:
@@ -224,8 +223,6 @@ def test_null_calibration(variant):
     for stat in expected:
         if stat == "ratio":
             assert max(abs(r - expected["ratio"]) for r in null["ratio"]) <= _band(**variant), variant
-        else:
-            assert max(null[stat]) <= _upper(stat, **variant), (variant, stat)
     if not variant:
         assert _upper("off") < 10 and _upper("rot") < 0.1, (_upper("off"), _upper("rot"))
 

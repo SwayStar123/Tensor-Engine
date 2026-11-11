@@ -249,8 +249,8 @@ def passes(out: frozenset, kinds=()) -> frozenset:
 
 
 PARAM = "param"            # the op's parameter as a `Rescaling` slot (the inputs are their indices)
-# a grid's entries alike in law given the rest (`measurable`, `Primitive.alike_map`): i.i.d., or jointly exchangeable
-# within each normalisation group, the groups i.i.d. copies (identically distributed, but a regroup can mix groups)
+# a grid's entries alike in law given the data (`measurable`, `Primitive.alike_map`): i.i.d., or jointly exchangeable
+# within each normalisation group, the groups i.i.d. copies (every entry one marginal law)
 IID, EXCHANGEABLE = "iid", "exchangeable"
 
 

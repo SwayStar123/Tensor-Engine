@@ -124,8 +124,8 @@ ROPE_PAIR_ZERO_CROSS_MOMENT = Claim(
     name="rope_pair_zero_cross_moment",
     used_by=("primitives.rope.Rope.entry_maps (`rotation_keeps_zero_cross_moments`: any rotation, whatever its "
              "base, position scale, frequencies or direction, keeps pairs with zero cross moments and equal second "
-             "moments so; the within-pair hypothesis is the `alike` grid flag: the pair's entries identically "
-             "distributed given the rest: i.i.d. parameter rows, or a norm's exchangeable groups of them, "
+             "moments so; the within-pair hypothesis is the `alike` grid flag: the pair's entries marginally "
+             "identically distributed, given the data: i.i.d. parameter rows, or a norm's exchangeable groups of them, "
              "`measurable`)"),
     statement=("Raw moments, no means needed; integrability of the products (finite second moments of the init draws) "
                "is a hypothesis per data value, as in `slice_flip_zero_cross_moment`. (1), (2) are on the executed "

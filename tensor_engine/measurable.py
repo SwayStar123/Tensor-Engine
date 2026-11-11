@@ -13,10 +13,10 @@ this layer's. Per tensor the analysis keeps
 * ``grids``: per flip, the (axes, parameter axis, alike, regrouped) along which negating the parameter's slice negates
   exactly the entries at one coordinate of each of ``axes`` and leaves the rest unchanged (a positional coordinate map:
   `Primitive.axis_links`, `Primitive.flip_local`). A row-major regroup of whole blocks of axes (`Primitive.regroups`)
-  turns a grid over a block into one over its output axes. ``alike``: the entries are also identically distributed
-  given the rest, so no few entries hold the energy: `IID` from a parameter axis indexing the output alone, or
-  `EXCHANGEABLE` within a normalisation's groups, through the one varying slot (`Primitive.alike_map`); a regroup keeps
-  only `IID` (it can mix exchangeable groups' entries of unequal laws);
+  turns a grid over a block into one over its output axes. ``alike``: the entries are also marginally identically
+  distributed, given the data, so no few entries hold the energy: `IID` from a parameter axis indexing the output
+  alone, or `EXCHANGEABLE` within a normalisation's groups (the groups i.i.d. copies, so one marginal law), through the
+  one varying slot (`Primitive.alike_map`); a regroup keeps both, and `Norm.alike_map` refuses a non-IID input;
 * ``sliced``: the single-axis grids no regroup made, as (axis, parameter axis, alike); a slice fact implies odd parity;
 * ``uncorrelated``: the axes along which entries differing along them alone are pairwise uncorrelated given the data:
   an axis of a grid (negating entry e alone gives E[t_a t_b] = 0), one an entry copy keeps in place, or one a rotation
@@ -269,7 +269,7 @@ def _grids(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool,
                     found |= {((k,), (s[1], s[2]), None if any(t[0] == "in" for t in linked) else IID, False)
                               for s in linked if s[0] == "param"}
             else:
-                found = {(to, pair, _level(op, prim, alike if single else None, axes, moved), regrouped or moved)
+                found = {(to, pair, _level(op, prim, alike if single else None, axes), regrouped or moved)
                          for axes, pair, alike, regrouped in ins[slot].get(flip, ())
                          for to, moved in _carry(op, prim, links, slot, axes)}
             carried = found if carried is None else carried & found
@@ -278,14 +278,12 @@ def _grids(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool,
     return {flip: frozenset(els) for flip, els in out.items()}
 
 
-def _level(op: Op, prim, level: str | None, axes: tuple, moved: bool) -> str | None:
-    """The alike level of an input grid over ``axes`` at the output: a sum's terms keep it, else `Primitive.alike_map`;
-    a regroup (``moved``) keeps `IID` alone."""
-    from .primitives.base import IID
+def _level(op: Op, prim, level: str | None, axes: tuple) -> str | None:
+    """The alike level of an input grid over ``axes`` at the output: a sum's terms keep it, else
+    `Primitive.alike_map`."""
     if not level:
         return None
-    out = level if prim.flip_sum else prim.alike_map(op, level, axes)
-    return out if out == IID or not moved else None
+    return level if prim.flip_sum else prim.alike_map(op, level, axes)
 
 
 def odd_in(xs: list[Mapping | None], w: Mapping | None, odd) -> Parity:

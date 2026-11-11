@@ -654,6 +654,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
     from .primitives import of
     prov = init_provenance(graph, init)
     lineages, pretrained, inputs = prov.lineage, prov.pretrained, prov.inputs
+    facts = measurable.analyse(graph, init)
 
     found, stated, given, rotated, gram = [], [], [], [], []
     for op in graph.canonical_ops():
@@ -737,7 +738,8 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             if i in coherent:
                 continue
             t = op.inputs[i]
-            repeated = sorted(set(lineage.repeated_along(lineages[t.name], t.dims.index(dim), dim.base_size))
+            repeated = sorted({r for k, d in enumerate(t.dims) if d == dim
+                               for r in lineage.repeated_along(lineages[t.name], k, dim.base_size)}
                               | prov.undetermined)
             random = sorted(lineages[t.name].keys() - inputs)
             if repeated:
@@ -750,10 +752,9 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                 stated.append(INDEPENDENT_DATA)
         for i, dim in dependence.uncorrelated:
             t = op.inputs[i]
-            axis = t.dims.index(dim)
-            repeated = lineage.repeated_along(lineages[t.name], axis, dim.base_size)
-            facts = measurable.analyse(graph, init)     # a dim on several axes: each may be the one contracted
-            if repeated and not all(measurable.uncorrelated_along(facts, t, k) for k, d in enumerate(t.dims) if d == dim):
+            axes = [k for k, d in enumerate(t.dims) if d == dim]    # on several axes: each may be the one contracted
+            repeated = {r for k in axes for r in lineage.repeated_along(lineages[t.name], k, dim.base_size)}
+            if repeated and not all(measurable.uncorrelated_along(facts, t, k) for k in axes):
                 rotated.append(f"{op.output.name} ({t.name} along {dim.name}: {_names(repeated)})")
         for i in dependence.layers:
             t = op.inputs[i]

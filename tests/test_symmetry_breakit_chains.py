@@ -92,7 +92,7 @@ def test_distinct_dims_twin_of_the_copy_is_stated():
 
 def test_norm_regroup_norm_rope_is_stated_for_every_kind():
     """rows -> (H, 2, 4) normed over the 4 -> regrouped (H, 8) -> normed over the 8 -> rope: every combination of rms /
-    l2 / clamped l2 / layer, a gain on either norm; the regroup drops the exchangeable level, so the engine states the reading."""
+    l2 / clamped l2 / layer, a gain on either norm: the engine states the reading."""
     for (kind1, clamp1), (kind2, clamp2) in ((a, b) for a in KINDS for b in KINDS):
         for gain1, gain2 in ((True, False), (False, True)):
             def chain(g, h, c, D):
@@ -102,6 +102,24 @@ def test_norm_regroup_norm_rope_is_stated_for_every_kind():
                 return _rope(g, g.norm(x, f"{c}_n2", gain=gain2, over=(D["eight"],), kind=kind2, clamp=clamp2), c)
             graph = _scores(chain, {"heads": None, "rows": None, "two": 2, "four": 4, "eight": 8})
             assert _states(graph), (kind1, clamp1, gain1, kind2, clamp2, gain2)
+
+
+def _regrouped_l2(g, h, c, D):
+    """Rows -> (H, 3, 4) l2-normed over the 4 -> regrouped (H, 12), rotated over the 12."""
+    x = g.reshape(g.linear(h, D["rows"], f"W_{c}"), (D["heads"], D["three"], D["four"]), f"{c}_split")
+    x = g.norm(x, f"{c}_n", gain=False, over=(D["four"],), kind="l2")
+    return _rope(g, g.reshape(x, (D["heads"], D["twelve"]), f"{c}_regroup"), c)
+
+
+def test_regrouped_exchangeable_l2_is_certified_and_at_its_null():
+    """Exchangeable l2 groups keep one marginal law through a regroup: certified, cross moments at the null."""
+    graph = _scores(_regrouped_l2, {"heads": None, "rows": None, "three": 3, "four": 4, "twelve": 12})
+    rotated = graph.tensors["q_rope"]
+    assert measurable.uncorrelated_along(measurable.analyse(graph), rotated, len(rotated.dims) - 1)
+    assert not _states(graph)
+    sizes = {"vocab": 8, "d_model": 16, "heads": HEADS, "rows": 12 * HEADS, "three": 3, "four": 4, "twelve": 12}
+    largest, threshold = _cross_t(graph, sizes, unit_axis=0)
+    assert largest <= threshold, (largest, threshold)
 
 
 def _grouped(g, h, c, D):
