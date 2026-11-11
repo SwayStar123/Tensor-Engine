@@ -167,7 +167,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   own items. gpt-6-pro prompts: P52-P58.
   - p29: use-sum noncancellation counts are conservative where a traced position change has no recorded layout; the
     cone / finite-Gram certificates (task 114e) could discharge it per use. The diffuse read: item (C). Declared
-    position law, per-primitive Gram carrying and the spherical identity: P52, P53.
+    position law and per-primitive Gram carrying; the read scale between fixed-rank and spherical inputs: P52; the
+    trained averaged-loss read: P53.
   - p30: the decay horizon is invariant to its claim at a fixed gap; the aligned count and the trained-key lower
     bound are read from `EFFECTIVE_MEMORY`, not derived (the state cap bounds the weights' energy, not their sum); the
     aligned count: P54.
@@ -176,7 +177,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     noise bound uses sup|φ'| (conservative); a shared-matrix pair's CLT is refused, not computed (P56), and its Lean
     joint CLT is open beyond the second moment; the particle-level null reads 11 of 120 (≈0.09) at 128 per unit against
     nominal 0.05; at 64 per unit the loss seed's series moved it from 10 to 14 of 120 on one draw
-    (`tests/test_tp_particle_level.py`).
+    (`tests/test_tp_particle_level.py` at cl-moon-4-p33 b2cbd8acc6c7).
   - p34: row exclusion is checked from the graph, not in Lean; `TWO_SCALE_SELECTION` for a fixed lr (Props 17–18) and
     frozen-program convergence stay stated; the router input's positive trained RMS: P58.
   - p35: exposure: P57.
