@@ -152,6 +152,91 @@ def test_a_renormalised_step_keeps_its_lift_past_its_inner_damping():
 POLAR_RMS = Chain(UnitRMS(Orthogonal(orthogonaliser="exact_polar"), by="actual"))
 
 
+@pytest.mark.parametrize("width", [16, 64])
+def test_coupled_l2_removes_the_grafts_rank_one_premise(width):
+    """An executed coupled decay supplies every polar direction; the graft divides by the full-rank norm."""
+    import torch
+    from tensor_engine.torch_optim import EngineOptimizer, update_config
+
+    transform = Grafted(Identity(), Orthogonal(memory_class="slow", orthogonaliser="exact_polar"))
+    optimizer = Chain(transform, gradient_coupled_l2=True)
+    d = derive_for(_one_use(mlp(biases=False)), optimizer)
+    r = d.params["W_h1"]
+    x = torch.eye(width, dtype=torch.float64)[0]
+    data_gradient = torch.outer(x, x)
+    assert torch.linalg.matrix_rank(data_gradient).item() == 1
+    for decay in (0.0, 0.25):
+        weight = torch.nn.Parameter(torch.eye(width, dtype=torch.float64))
+        weight.grad = data_gradient.clone()
+        gradient = data_gradient + decay * weight.detach()
+        assert torch.linalg.matrix_rank(gradient).item() == (1 if decay == 0 else width)
+        before = weight.detach().clone()
+        opt = EngineOptimizer([{**update_config(optimizer, r.param, r.geometry), "params": [weight], "lr": 1.0,
+                                "betas": (0.0, 0.5), "eps": 0.0, "weight_decay": decay,
+                                "gradient_coupled_l2": optimizer.gradient_coupled_l2_for(r.param, r.geometry)}])
+        opt.step()
+        update = before - weight.detach()
+        divisor = torch.linalg.vector_norm(gradient) / torch.linalg.vector_norm(update @ x)
+        assert divisor.item() == pytest.approx(1.0 if decay == 0 else width ** 0.5, rel=1e-12)
+    uncoupled = Chain(transform)
+    assert rank_one_lifts(derive_for(d.graph, uncoupled), "width", uncoupled)["W_h1"] == Fraction(1, 2)
+    with pytest.raises(ValueError, match="coupled-l2-rank"):
+        rank_one_lifts(d, "width", optimizer)
+    with pytest.raises(ValueError, match="coupled-l2-rank"):
+        bounds(d, d, "width", optimizer)
+
+
+@pytest.mark.parametrize("batch, seq", [(1, 1), (1024, 1), (1, 64)])
+def test_measure_validates_executed_uses_of_a_supplied_derivation(batch, seq):
+    from tensor_engine.validate import measure
+
+    d = derive_for(_copied(None), POLAR_RMS)
+    base = {name: dim.base_size for name, dim in d.graph.dims.items()}
+    assert rank_one_lifts(d, "width", POLAR_RMS)["W"] > 0
+    if batch * seq == 1:
+        _, _, _, executed = measure(d.graph, POLAR_RMS, "width", (1, 2), base, {}, batch=batch, seq=seq,
+                                     seeds=1, derivation=d)
+        assert executed.first_step is POLAR_RMS
+    else:
+        with pytest.raises(ValueError, match=f"rank-one-use-count: executed {batch * seq} outer-product terms"):
+            measure(d.graph, POLAR_RMS, "width", (1, 2), base, {}, batch=batch, seq=seq, seeds=1, derivation=d)
+    assert d.params["W"].geometry.base_uses == 1
+
+
+@pytest.mark.parametrize("batch", [1, 64])
+def test_module_measure_validates_each_parameters_executed_uses(batch):
+    import torch
+    from tensor_engine import parameterize, trace
+    from tensor_engine.validate import _module_measure
+
+    class Net(torch.nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.a = torch.nn.Linear(width, width, bias=False)
+            self.b = torch.nn.Linear(width, width, bias=False)
+            self.out = torch.nn.Linear(width, 4, bias=False)
+
+        def forward(self, x):
+            return self.out(torch.tanh(self.b(torch.tanh(self.a(x)))))
+
+    traced = trace(Net, lambda m: (torch.randn(1, 1, m.a.in_features),), (16, 32), {"x": "BTF"})
+    d = derive_for(traced.graph, POLAR_RMS)
+    assert rank_one_lifts(d, "width", POLAR_RMS)
+    rules = parameterize(d, POLAR_RMS)
+
+    def run():
+        return _module_measure(Net, lambda m: (torch.randn(batch, 1, m.a.in_features),), traced, d, rules,
+                               POLAR_RMS, "width", (1, 2), base_lr=1e-3, base_eps=1e-8,
+                               base_betas=(0.9, 0.95), seeds=1, steps=1, device="cpu", stack_sizes={})
+
+    if batch == 1:
+        _, executed = run()
+        assert executed.first_step is POLAR_RMS
+    else:
+        with pytest.raises(ValueError, match=f"rank-one-use-count: executed {batch} outer-product terms"):
+            run()
+
+
 def _copied(copies):
     """x (copies, n) through one matrix over n: each copy is a further use of W per position (``copies`` None: x is
     (n,), one use)."""
@@ -216,6 +301,23 @@ def test_a_depth_tied_parameter_runs_once_per_layer():
     assert set(rank_one_lifts(d, "width", POLAR_RMS)) == {"A", "B"}
     with pytest.raises(ValueError, match="W: its executed uses per step at the measured counts are unknown"):
         rank_one_lifts(derive_for(_tied_block({}), POLAR_RMS), "width", POLAR_RMS)
+
+
+@pytest.mark.parametrize("layers", [1, 4])
+def test_measure_validates_executed_tied_layers_of_a_supplied_derivation(layers):
+    from tensor_engine.validate import measure
+
+    d = derive_for(_tied_block({"stream": 1}), POLAR_RMS)
+    base = {name: dim.base_size for name, dim in d.graph.dims.items()}
+    assert rank_one_lifts(d, "width", POLAR_RMS)["W"] > 0
+    if layers == 1:
+        _, _, _, executed = measure(d.graph, POLAR_RMS, "width", (1, 2), base, {"stream": layers},
+                                     batch=1, seq=1, seeds=1, derivation=d)
+        assert executed.first_step is POLAR_RMS
+    else:
+        with pytest.raises(ValueError, match=f"W: rank-one-use-count: executed {layers} outer-product terms"):
+            measure(d.graph, POLAR_RMS, "width", (1, 2), base, {"stream": layers},
+                    batch=1, seq=1, seeds=1, derivation=d)
 
 
 @pytest.mark.parametrize("layers", [1, 4])

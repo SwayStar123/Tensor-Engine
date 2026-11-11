@@ -120,7 +120,8 @@ def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
     readings (a run below it is a misdeclaration to catch, not a lift), so it cancels unless the readings differ in a
     P_eff-diluted (sign) structure, refused; so is a damping-regime change (`_refuse_damping_change`). The rank-one
     reading moves the settings a transform's rules tie to its rank
-    (`Transform.at_rank`: linear-branch Orthogonal is polar at a fixed rank), which a user's own setting would not."""
+    (`Transform.at_rank`: linear-branch Orthogonal is polar at a fixed rank), which a user's own setting would not.
+    Coupled L2 refuses a nonzero lift: graph uses count data-gradient terms, not the added weight's directions."""
     one_optimizer = optimizer.with_settings(moving=True, rank="one")
     lifted = {}
     in_block = {op: s for s, block in roles.blocks(d.graph).items() for op in block.ops}
@@ -144,6 +145,9 @@ def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
                 raise ValueError(f"{name}: its lr is not derived ({lr}), so neither is its rank-one lift")
             return max(g.get(axis) for g in update_gains(fi, fo, how, rank=rank)) - lr.get(axis)
         lift = gain(*readings[0]) - gain(*readings[1])
+        if lift != 0 and optimizer.gradient_coupled_l2_for(r.param, r.geometry):
+            raise ValueError(f"{name}: coupled-l2-rank: gradient-coupled L2 can add a full-rank weight to the data "
+                             "gradient; its first-step rank-one lift is not derived")
         if lift != 0 and one is None:
             raise ValueError(f"{name}: its executed uses per step at the measured counts are unknown (`ParamGeometry."
                              f"base_uses`, `Graph.base_depths`), so whether its first gradient is rank one is not "

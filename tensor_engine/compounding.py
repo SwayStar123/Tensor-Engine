@@ -178,17 +178,15 @@ def vanishes(eps, tiny: Fraction) -> bool:
 
 
 def _block(statistic: MomentStatistic | None) -> tuple[int, int]:
-    """(r, k): a first v entry over (1 - beta2) sigma^2 is chi^2_r / k, r read squares of its known
-    `MomentStatistic.counts` over k (its terms for a mean, 1 for a sum); one square without a ``statistic``."""
-    if statistic is None:
-        return 1, 1
-    read, terms = statistic.counts
-    return read, terms if statistic.mean else 1
+    """The one-square law's counts; block reductions round their squares and reduction before the EMA gain."""
+    if statistic is not None and (statistic.mean or statistic.counts != (1, 1)):
+        raise ValueError("intermediate-rounding: the executed block flush law is not derived")
+    return 1, 1
 
 
 def flushed_fraction(gradient_rms: float, gain, tiny: Fraction, statistic: MomentStatistic | None = None) -> float:
-    """The fraction of entries whose first v stays zero (GAUSSIAN_GRADIENT_ENTRIES): chi^2_r / k (`_block`) below the
-    flush gradient's square over sigma^2."""
+    """The fraction of entries whose first v stays zero (GAUSSIAN_GRADIENT_ENTRIES), for a fused one-square update.
+    Block statistics are refused: their intermediate rounding does not follow the single-round chi-square law."""
     read, over = _block(statistic)
     return float(stats.chi2.cdf(over * (flush_gradient(gain, tiny) / gradient_rms) ** 2, read))
 
@@ -245,8 +243,8 @@ def _flush_and_eps(name: str, statistics, gradient: Mono | Undetermined, eps: Mo
                    half: Mono | Undetermined
                    ) -> tuple[Mono | Undetermined, Mono | Undetermined, MomentStatistic | None]:
     """The flush and eps exponents of a parameter's v (`GroupExponents`), from where its damping sits, and the statistic
-    whose flush law `onsets` reads: one statistic of a fixed, known number of squares (`flushed_fraction`), with eps
-    inside it only on one square (where the executor adds it as its own term). eps on the root has g's units; eps
+    whose flush law `onsets` reads: one square (`flushed_fraction`), with eps
+    inside it where the executor adds it as its own term. eps on the root has g's units; eps
     inside v g^2's, so its root is compared with the flush gradient."""
     refused = None
     if len(statistics) > 1:
@@ -259,6 +257,9 @@ def _flush_and_eps(name: str, statistics, gradient: Mono | Undetermined, eps: Mo
         refused = "its v's block size at the base is unknown (declare the base sizes)"
     elif statistics[0].damped and statistics[0].counts != (1, 1):
         refused = "eps enters each square of its v's block, so v flushes where their sum does; that law is not derived"
+    elif statistics[0].mean or statistics[0].counts != (1, 1):
+        refused = ("intermediate-rounding: its block squares and reduction round before the EMA gain; "
+                   "the flush law is not derived")
     if refused is not None:
         return (Undetermined(f"{name}: {refused}"),) * 2 + (None,)
     (statistic,) = statistics

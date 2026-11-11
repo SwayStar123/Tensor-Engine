@@ -50,13 +50,13 @@ in `tests/test_generality_audit_<area>.py`.
   sums 1 read square but vocab eps: with eps ~ g^2 its scale is n g^2, not g^2. Each statistic also carries its
   `support` (the share of entries a step's read columns feed; a lookup's C and per-entry v: read / vocab, the gradient
   row likewise) and its base `counts`: rows are the law on the support. Compounding reads flush and eps from the
-  damping's place: one statistic of a fixed, known block of r read squares over k (mean) flushes by
-  chi^2_r / k (`flushed_fraction`; one square: r = k = 1), a growing or damped block is undetermined; eps on sqrt(v)
+  damping's place: only a fused one-square update has a flush law (`flushed_fraction`). Blocks are undetermined:
+  their squares and reduction round before the EMA gain (`intermediate-rounding`); eps on sqrt(v)
   compares eps with the flush gradient, eps inside v its root, and the executor adds it to v as its own rounded term,
   so an entry flushes only where eps flushes too (`onsets` intersects both conditions). The schedule's refusal reads
   `uncorrected_damped_moment` part by part.
 - **refused (r5):** range keeps one stated entry law only for one undamped square per entry: a block's statistic
-  (executed: 16 inputs' row mean is chi^2_16 / 16) or eps inside v (a floor) has its exponent but no event rates
+  (a rounded mean of squares) or eps inside v (a floor) has its exponent but no event rates
   (`Stored.law`). With distinct ids and fixed per-token derivatives, a lookup's read share grows like B, its active
   gradient entries fall like B^-1 and its active column statistics like B^-2. Occupancy and conditional laws in
   general are not derived, so its gradient and statistic rows leave batch open.
@@ -69,7 +69,8 @@ in `tests/test_generality_audit_<area>.py`.
   `test_an_undamped_statistic_on_a_sparse_lookup_holds_its_law_on_its_read_columns` (`tests/test_precision_range.py`);
   `test_a_lookups_batch_law_on_its_read_columns_is_not_derived`,
   `test_a_block_or_floored_statistic_has_no_square_law_window` (`tests/test_precision_range.py`);
-  `test_eps_inside_v_flushes_only_with_it`, `test_a_fixed_block_flushes_by_its_block_law`
+  `test_eps_inside_v_flushes_only_with_it`, `test_a_fixed_block_flush_law_refuses_intermediate_rounding`,
+  `test_a_fixed_block_mean_rounds_to_the_zero_gain_tie`
   (`tests/test_compounding_bias.py`).
 - **files**: `calculus.py`, `relative.py`, `precision/range.py`, `compounding.py`.
 ## O-1b
@@ -183,12 +184,16 @@ in `tests/test_generality_audit_<area>.py`.
   The one-use premise is per parameter: its executed uses per step (`bounds.executed_uses`: batch x sequence x
   broadcast copies, x the blocks a depth-tied parameter runs in; not growing along the axis) must be one; an unknown
   count refuses a nonzero lift (a tied W in 4 layers has executed first-gradient rank 4; even one base layer grows
-  on a joint width/depth ray). The lift reads
-  the executed optimizer, which `validate.Executed.first_step` carries (a module's derivation has none of its own).
+  on a joint width/depth ray). Coupled L2 refuses a nonzero lift: the weight can supply full-rank directions.
+  Both measurement paths verify proposed lifts from recorded matrix inputs on every execution, refusing mismatched
+  or uncountable uses. The lift reads the executed optimizer, which `validate.Executed.first_step` carries.
 - **open**: no executed first-step check of unconstrained or raw-sphere Shampoo2, or of unit-RMS / Adam at their
   declared P_eff (`docs/todo.md`).
 - **evidence**: `tests/test_bounds_rank.py` (control derivations incl. spheres and linear Muon; executed action ratio;
-  the damping-regime refusal with its executed slope; broadcast copies against a one-copy control; depth-tied uses),
+  the damping-regime refusal with its executed slope; broadcast copies against a one-copy control; depth-tied uses;
+  `test_coupled_l2_removes_the_grafts_rank_one_premise`,
+  `test_measure_validates_executed_uses_of_a_supplied_derivation`,
+  `test_module_measure_validates_each_parameters_executed_uses`),
   `tests/test_grades.py` (`test_a_step_reads_its_damped_quantity_at_its_power`).
 - **files**: `bounds.py`, `calculus.py`, `assumptions.py`, `update_norms.py`, `validate.py`.
 ## F-1

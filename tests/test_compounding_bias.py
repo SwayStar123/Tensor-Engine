@@ -5,7 +5,7 @@ from fractions import Fraction
 import numpy as np
 import pytest
 import torch
-from scipy import special
+from scipy import special, stats
 
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import ADAM, SGD, TrainingScale, derive_for, parameterize
@@ -394,28 +394,44 @@ def _fixed_input_mlp(features: int) -> Graph:
     return g
 
 
-def test_a_fixed_block_flushes_by_its_block_law():
-    """Adam-mini's rows estimator on 16 fixed input features keeps one v per row, the mean of 16 squares: its first v is
-    (1 - beta2) sigma^2 chi^2_16 / 16, which flushes where the block mean does, not where one square does (at the
-    one-square onset only ~17% of rows flush). Executed in fp16 (1 - beta2 = 1e-4: squares near the flush gradient are
-    normal): at the base the zero fraction is `flushed_fraction`'s, and along width a fraction ``level`` of rows is zero
-    just past the reported onset, fewer just before it."""
+@pytest.mark.parametrize("features, decay", [(1, 0.5), (16, 1e-4), (1024, 0.5)])
+def test_a_fixed_block_flush_law_refuses_intermediate_rounding(features, decay):
+    """A fixed block rounds squares and their mean before applying the gain, even with just one feature.
+    The tiny-gain case's former approximation is refused along with the subnormal counterexample."""
     transform = Elementwise(moment="rows")
     optimizer = Chain(transform)
-    d = derive_for(_fixed_input_mlp(16), optimizer)
+    d = derive_for(_fixed_input_mlp(features), optimizer)
     e = exponents(d, optimizer)["W_in"]
-    store, decay, width, level = FORMAT_OF[torch.float16], 1e-4, 64.0, 0.5
+    store, width, level = FORMAT_OF[torch.float16], 64.0, 0.5
     flush = flush_gradient(decay, store.min_subnormal)
     base = Base(update=1e-3, micro_batches=1, one_minus_beta2=decay, gradient_rms=flush, eps=flush)
-    sample = torch.randn(1024, 16, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
+    for value in (e.flush, e.eps):
+        assert isinstance(value, Undetermined) and "intermediate-rounding" in value.reason
+    found = onsets(e, base, {"width": width}, store, level)
+    assert all(isinstance(found[key]["width"], Undetermined) for key in ("flush", "eps"))
+    assert e.statistic is None
+    (statistic,) = transform.second_moment_statistics(d.params["W_in"].geometry)
+    with pytest.raises(ValueError, match="intermediate-rounding"):
+        flushed_fraction(base.gradient_rms, decay, store.min_subnormal, statistic)
 
-    def zeros(size):
-        g = base.gradient_rms * (size / width) ** float(e.flush.get("width")) * sample
-        return (_first_v(transform, g, base.eps, decay) == 0).double().mean().item()
-    onset = onsets(e, base, {"width": width}, store, level)["flush"]["width"]
-    assert zeros(onset * 1.2) >= level > zeros(onset / 1.2)
-    assert e.statistic.counts == (16, 16) and e.statistic.mean
-    assert abs(zeros(width) - flushed_fraction(base.gradient_rms, decay, store.min_subnormal, e.statistic)) < 0.05
+
+def test_a_fixed_block_mean_rounds_to_the_zero_gain_tie():
+    """At the old 50% chi-square operating point, fp16's rounded mean is one subnormal; gain 1/2 flushes it."""
+    features, gain = 1024, 0.5
+    transform = Elementwise(moment="rows")
+    optimizer = Chain(transform)
+    d = derive_for(_fixed_input_mlp(features), optimizer)
+    store = FORMAT_OF[torch.float16]
+    sigma = flush_gradient(gain, store.min_subnormal) * math.sqrt(features / stats.chi2.ppf(0.5, features))
+    sample = torch.randn(1024, features, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
+    g = (sigma * sample).to(torch.float16)
+    mean = (g * g).mean(1, keepdim=True)
+    assert (mean == float(store.min_subnormal)).double().mean().item() > 0.99
+    assert (_first_v(transform, g, 0.0, gain) == 0).double().mean().item() > 0.99
+    e = exponents(d, optimizer)["W_in"]
+    base = Base(update=1e-3, micro_batches=1, one_minus_beta2=gain, gradient_rms=sigma, eps=1e-8)
+    onset = onsets(e, base, {"width": 64.0}, store, 0.5)["flush"]["width"]
+    assert isinstance(onset, Undetermined) and "intermediate-rounding" in onset.reason
 
 
 def test_onsets_solve_their_conditions():

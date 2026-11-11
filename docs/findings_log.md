@@ -124,12 +124,13 @@ the stream collapse (not refused). The exact-copy ranking refusal is `Onset.copi
 
 Task 108 group 3 (PR #175). Normalising a step preserves its retained state. Grafts read bias correction per component;
 raw spheres keep their inner schedule. Adafactor stores fan sums, including eps on every stored term when it enters
-g^2. Compounding reads damping placement and fixed blocks' chi^2_r / k law. Range event rates require one undamped
+g^2. Compounding reads damping placement; block flush laws refuse intermediate rounding. Range event rates require one undamped
 square per entry; block statistics and eps floors have no calibrated window. Sparse batch support and conditional
 gradient/statistic scales remain undetermined, as do post-moment and Gram scales.
 
 Rank-one bounds compare the optimizer's total action gain and require one executed use, including broadcast copies
-and depth-tied layers along the requested ray. Unknown counts or changed damping regimes refuse a lift. Slow-memory
+and depth-tied layers along the requested ray; measurements verify those uses from recorded inputs. Unknown or
+mismatched counts, coupled L2, or changed damping regimes refuse a lift. Slow-memory
 lag response needs emitted beta1. Evidence and remaining limits: `generality_audit_detail.md`, O-1a and A2-2;
 `test_bounds_rank.py`, `test_precision_range.py`, `test_compounding_bias.py`, `test_beta_clocks.py`.
 
