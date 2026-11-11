@@ -285,14 +285,10 @@ class Reshape(Gather, Primitive):
         x, y = op.inputs[0], op.output
         if op.attrs.get("slice") or not _keeps_positions(op):
             return None
+        if "order" in op.attrs:
+            order = self._feature_order(op)
+            return None if order is None else tuple(held[k] for k in order)
         try:
-            if "order" in op.attrs:
-                moved = {}
-                for group in self.axis_links(op):
-                    outs, ins = ([s[k] for s in group if s[0] == side] for side, k in (("out", 1), ("in", 2)))
-                    if len(outs) == 1 and len(ins) == 1:
-                        moved[outs[0]] = ins[0]
-                return tuple(held[moved[q]] for q in range(len(y.dims))) if len(moved) == len(y.dims) else None
             if "physical_shape" in op.attrs:
                 _features(x, x.physical_layout)
                 _features(y, op.attrs["physical_shape"])
@@ -320,12 +316,26 @@ class Reshape(Gather, Primitive):
     def dependence(self, op):
         return Dependence()     # its input's entries regrouped, selected or rearranged
 
+    def _feature_order(self, op) -> tuple | None:
+        """An axis order's input feature axis for each output one (`axis_links`); None: the links do not tell."""
+        try:
+            links = self.axis_links(op)
+        except NotImplementedError:
+            return None
+        moved = {}
+        for group in links:
+            outs, ins = ([s[k] for s in group if s[0] == side] for side, k in (("out", 1), ("in", 2)))
+            if len(outs) == 1 and len(ins) == 1:
+                moved[outs[0]] = ins[0]
+        return tuple(moved[q] for q in range(len(op.output.dims))) if len(moved) == len(op.output.dims) else None
+
     def lineage(self, op, ins, sweep):
         x, y = op.inputs[0], op.output
         if self.keeps_entries(op):
-            if y.dims == x.dims:
+            if y.dims == x.dims and ("order" not in op.attrs or self._feature_order(op) == tuple(range(len(x.dims)))):
                 return ins[0]
-            # the same features regrouped row-major (an axis permutation or a fold of positions is spread)
+            # the same features regrouped row-major (an axis permutation, even of one dim's axes, or a fold of
+            # positions is spread)
             regroup = "order" not in op.attrs and y.size == x.size and _base_count(y.dims) == _base_count(x.dims)
             return lineage.regrouped(ins[0], x.dims, y.dims) if regroup else lineage.spread(ins[0], y.dims)
         kept = _kept(op)

@@ -7,8 +7,8 @@ along the contracted axis) the raw cross moment E[z_i z_j | data] over independe
 head its own rows of the map); t = mean / standard error is N(0, 1) under the null, thresholded by Bonferroni over the
 cells at family level 1e-3. Identical coordinates are checked bit for bit.
 
-Counterexamples (correlated, even identical coordinates, yet nothing stated) are strict xfails of "the engine states
-it"; their measured correlation is pinned by a passing test, so an xfail cannot hide a broken probe."""
+Counterexamples (correlated, even identical coordinates: a swap of one dim's two axes, a fixed-group norm of spread
+reads, a feature roll) must be stated; their measured correlation is pinned too, so a statement rests on a live probe."""
 import itertools
 from statistics import NormalDist
 
@@ -196,22 +196,9 @@ def _case(name: str) -> tuple[Graph, str, dict]:
 
 IDENTICAL = {"square-flat": [(1, 2)], "square-param": [(1, 2)], "twin-rms": [(1, 2)], "twin-l2": [(1, 2)],
              "twin-rms-depth": [(1, 2)], "repeat-rms": [(0, 1), (2, 3)], "roll": []}
-ROOT = {
-    "square-flat": "reshape.py:326 Reshape.lineage hands an axis order on unchanged when y.dims == x.dims, so a swap "
-                   "of two axes of one dim reads as the identity (no repeated source); measurable rightly refuses",
-    "square-param": "reshape.py:326 (as square-flat): W's own (a, a) axes swapped and added read as the same "
-                    "coordinates",
-    "twin-rms": "norm.py:245 couples a fixed-group norm's input pieces as 'scaled', and lineage.py:176 skips scaled "
-                "spread pieces, so the sum's permuted (spread) reads stop counting as repeated",
-    "twin-l2": "norm.py:245 / lineage.py:176 (as twin-rms)",
-    "twin-rms-depth": "norm.py:245 / lineage.py:176 (as twin-rms), inside a repeated block",
-    "repeat-rms": "norm.py:245 / lineage.py:176: a repeat's spread copies, rms-normed, read as uncorrelated",
-    "roll": "spatial_transform.py:58 carries its input, so base.py:784 `lineage.onto` keeps a feature roll's "
-            "coordinates in place: y + roll(y) reads as one source at the same coordinates",
-}
 
 
-@pytest.mark.parametrize("name", list(ROOT))
+@pytest.mark.parametrize("name", list(IDENTICAL))
 def test_counterexample_is_correlated_when_executed(name):
     """Each counterexample's operand is measurably correlated along the contracted axis (and has the listed bitwise
     identical coordinates), and `measurable` does not certify that axis."""
@@ -223,8 +210,7 @@ def test_counterexample_is_correlated_when_executed(name):
     assert largest > threshold and same == IDENTICAL[name]
 
 
-@pytest.mark.parametrize("name", [pytest.param(n, marks=pytest.mark.xfail(strict=True, reason=why))
-                                  for n, why in ROOT.items()])
+@pytest.mark.parametrize("name", list(IDENTICAL))
 def test_counterexample_is_stated(name):
     """The engine must state `UNCORRELATED_COORDINATES` for a correlated operand it does not certify."""
     assert _states(_case(name)[0])

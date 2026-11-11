@@ -33,7 +33,8 @@ class Piece:
     own: bool               # each entry reads the one entry the per-axis increasing affine map region -> image gives
     via: frozenset | None   # a matrix use's input parity (`provenance.distinct_uses`); None: its uses are one source
     coupled: str | None = None  # its entries passed a statistic of a fixed-size group (a norm over a head, `normed`):
-                                # "scaled" by it, or "centred" (its mean subtracted: correlated at second order)
+                                # "scaled" by it (own, or read only through it), or "centred" (its mean subtracted:
+                                # correlated at second order)
 
 
 def whole(dims) -> tuple:
@@ -62,7 +63,8 @@ def spread(lineage: dict, dims) -> dict:
 def normed(lineage: dict, dims) -> dict:
     """Every entry of a tensor of ``dims`` reads ``lineage``'s tensor only through its norm (a random map over a fixed
     side: uncorrelated entries, dependent through it)."""
-    return coupled(spread(lineage, dims), "scaled")
+    return {name: frozenset(p if p.coupled == "centred" else replace(p, coupled="scaled") for p in pieces)
+            for name, pieces in spread(lineage, dims).items()}
 
 
 def unnormed(lineage: dict) -> dict:
@@ -81,9 +83,12 @@ def _kept(lineage: dict, keep) -> dict:
 
 
 def coupled(lineage: dict, how: str) -> dict:
-    """Every entry having passed a statistic over a fixed-size group of entries (``how``: `Piece.coupled`)."""
+    """Every entry having passed a statistic over a fixed-size group of entries (``how``: `Piece.coupled`). Scaling
+    couples only an own piece: a spread one already reads its source at many coordinates, and stays read so."""
     def couple(p):
-        return replace(p, coupled="centred" if "centred" in (p.coupled, how) else how)
+        if "centred" in (p.coupled, how):
+            return replace(p, coupled="centred")
+        return replace(p, coupled=how) if p.own else p
     return {name: frozenset(map(couple, pieces)) for name, pieces in lineage.items()}
 
 
