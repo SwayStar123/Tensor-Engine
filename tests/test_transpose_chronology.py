@@ -4,7 +4,8 @@ discharged (read per vector, no uncertified sum after it; P51 4.5, claims.TRANSP
 Each graph that passes has a twin just outside one hypothesis that keeps the statement. Executed checks run the shipped
 ops (float64; the guard's own graphs through `GraphModel`, a few single-op programs on `torch_ops`): a certified
 program's backward ratio (or site sum) in the limit band and the theorem's, and programs outside the guard whose ratio
-leaves them (the tied embedding / unembedding control is `test_backward_chronology`'s).
+leaves them (the tied embedding / unembedding control is `test_backward_chronology`'s). Token inputs are dense one-hot
+data unless a test is about a lookup, whose columns sum their positions' gradients (break-it round 2).
 """
 from __future__ import annotations
 
@@ -64,7 +65,8 @@ def _chain(width_out: int = 1, uses: Mono | None = None, zero_init: bool = False
     ``uses``: W's vectors per position, ``seq``: the sequence's positions."""
     g = Graph(seq=seq)
     vocab, n, m = g.dim("vocab"), g.dim("n", width=1), g.dim("m", width=width_out)
-    g.loss(g.act(g.linear(g.linear(g.input("tok", vocab), n, "E"), m, "W", uses=uses, zero_init=zero_init), "tanh"))
+    x = g.linear(g.input("tok", vocab, encoding="dense"), n, "E")
+    g.loss(g.act(g.linear(x, m, "W", uses=uses, zero_init=zero_init), "tanh"))
     return g
 
 
@@ -72,15 +74,16 @@ def _chain(width_out: int = 1, uses: Mono | None = None, zero_init: bool = False
 
 def test_ordinary_untied_networks_are_certified_and_discharge_the_init_reading():
     """Every matrix of an MLP and of an unrolled untied transformer is used forward, then transposed in the reverse
-    pass: all certified (a fixed-fan-in input map in its transposed orientation). The MLP's gradient is summed nowhere:
-    the init reading is discharged on every parameter, the trained one stated upstream of its hidden backward. The
+    pass: all certified (a fixed-fan-in input map in its transposed orientation). The MLP's biases sum each W^T g over
+    the step's examples (break-it round 2): the init reading stays stated upstream of every hidden backward. The
     transformer's residual stream sums each block's norm Jacobian on W^T g with the skip gradient (no term of the sum
-    lemma, P51 4.5): every use's vector reaches an uncertified sum, none is discharged. A discharge states the GenX bridge in its place."""
+    lemma, P51 4.5): every use's vector reaches an uncertified sum, none is discharged."""
     for graph in (M.mlp(), M.transformer()):
         matrices = {name for name, p in graph.params.items() if p.is_matrix}
         assert _certified(graph).keys() == matrices
-    assert _carriers(M.mlp()) == set()
-    assert _carriers(M.mlp(), stated=TRANSPOSE_PROGRAM_BRIDGE) == TRAINED_MLP
+    assert _discharged(M.mlp()) == set()
+    assert _carriers(M.mlp()) == TRAINED_MLP
+    assert _carriers(M.mlp(), stated=TRANSPOSE_PROGRAM_BRIDGE) == set()
     assert _carriers(M.transformer(), stated=TRANSPOSE_PROGRAM_BRIDGE) == set()
     assert _discharged(M.transformer()) == set()
     assert _carriers(M.mlp(), Assumptions(), TRAINED_RANDOM_BACKWARD_INDEPENDENCE) == TRAINED_MLP
@@ -90,7 +93,8 @@ def test_ordinary_untied_networks_are_certified_and_discharge_the_init_reading()
 def _tied() -> Graph:
     g = Graph()
     vocab, n = g.dim("vocab", width=1), g.dim("n", width=1)
-    g.loss(g.linear(g.linear(g.input("tok", vocab), n, "E"), vocab, "U", shared="E", parameter_transpose=True))
+    x = g.linear(g.input("tok", vocab, encoding="dense"), n, "E")
+    g.loss(g.linear(x, vocab, "U", shared="E", parameter_transpose=True))
     return g
 
 
@@ -105,7 +109,7 @@ def _reuse(detach: bool = False) -> Graph:
     """E -> x, h = W x read out, and W^T y on y = tanh(h) (``detach``: y cut from the gradient)."""
     g = Graph()
     vocab, n = g.dim("vocab"), g.dim("n", width=1)
-    h = g.linear(g.linear(g.input("tok", vocab), n, "E"), n, "W")
+    h = g.linear(g.linear(g.input("tok", vocab, encoding="dense"), n, "E"), n, "W")
     y = g.act(h, "tanh", "y")
     g.loss(y)
     g.loss(g.linear(g.stop_gradient(y, "y_cut") if detach else y, n, "Wt", shared="W", parameter_transpose=True))
@@ -127,7 +131,7 @@ def test_a_detach_elsewhere_does_not_certify():
     """A stop_gradient that cuts no offending reverse use (on the readout's own branch) leaves the reuse failing."""
     g = Graph()
     vocab, n = g.dim("vocab"), g.dim("n", width=1)
-    h = g.linear(g.linear(g.input("tok", vocab), n, "E"), n, "W")
+    h = g.linear(g.linear(g.input("tok", vocab, encoding="dense"), n, "E"), n, "W")
     y = g.act(h, "tanh", "y")
     g.loss(g.stop_gradient(g.act(y, "relu", "side"), "side_cut"))
     g.loss(y)
@@ -169,7 +173,7 @@ def _block(depth: Mono, tied: bool, transposed: bool = False) -> Graph:
     zero-init readout. ``tied``: one W at every layer (a recurrence)."""
     g = Graph()
     vocab, n = g.dim("vocab"), g.dim("n", width=1)
-    h = g.stream(g.linear(g.input("tok", vocab), n, "embed"), "stream", depth=depth)
+    h = g.stream(g.linear(g.input("tok", vocab, encoding="dense"), n, "embed"), "stream", depth=depth)
     branch = g.act(g.linear(h, n, "W"), "tanh", "a")
     if transposed:
         branch = g.linear(branch, n, "Wt", shared="W", parameter_transpose=True)
@@ -201,7 +205,7 @@ def test_packed_rows_read_by_one_use_are_one_source():
     """A fused projection to 3 n rows sliced into three parts is one source used once forward and once transposed."""
     g = Graph()
     vocab, n, packed = g.dim("vocab"), g.dim("n", width=1), g.dim("packed", width=1, base_size=3)
-    y = g.linear(g.linear(g.input("tok", vocab), n, "E"), packed, "W")
+    y = g.linear(g.linear(g.input("tok", vocab, encoding="dense"), n, "E"), packed, "W")
     parts = [g.slice(y, (n,), f"part{i}", {0: (Fraction(i, 3), Fraction(i + 1, 3))}) for i in range(3)]
     g.loss(g.act(g.add(g.add(parts[0], parts[1]), parts[2]), "tanh"))
     assert _certified(g)["W"] is False
@@ -238,7 +242,7 @@ def test_only_a_gaussian_draw_is_a_source():
     kept = Graph()
     kept.init_laws["W"] = "rescaled"
     vocab, n = kept.dim("vocab"), kept.dim("n", width=1)
-    kept.loss(kept.act(kept.linear(kept.linear(kept.input("tok", vocab), n, "E"), n, "W"), "tanh"))
+    kept.loss(kept.act(kept.linear(kept.linear(kept.input("tok", vocab, encoding="dense"), n, "E"), n, "W"), "tanh"))
     assert "W" not in _certified(kept)
     assert "E" in _carriers(kept)
     assert "W" not in _certified(_chain(zero_init=True))
@@ -298,7 +302,7 @@ def test_a_graph_without_a_scaling_axis_certifies_nothing():
     reading, gated on a growing fan-out, made)."""
     g = Graph()
     vocab, n = g.dim("vocab"), g.dim("n")
-    g.loss(g.act(g.linear(g.linear(g.input("tok", vocab), n, "E"), n, "W"), "tanh"))
+    g.loss(g.act(g.linear(g.linear(g.input("tok", vocab, encoding="dense"), n, "E"), n, "W"), "tanh"))
     assert not g.scaling_axes
     assert _certified(g) == {}
 
@@ -308,7 +312,7 @@ def test_one_large_count_drops_every_source_it_outgrows():
     while W itself, at fan-in n, stays."""
     g = Graph()
     vocab, n, small = g.dim("vocab"), g.dim("n", width=1), g.dim("small", width=Fraction(1, 2))
-    x = g.act(g.linear(g.linear(g.input("tok", vocab), small, "E"), small, "S"), "tanh")
+    x = g.act(g.linear(g.linear(g.input("tok", vocab, encoding="dense"), small, "E"), small, "S"), "tanh")
     g.loss(g.act(g.linear(g.linear(x, n, "P"), n, "W", uses=Mono.of(width=Fraction(3, 4))), "tanh"))
     certified = _certified(g)
     assert "W" in certified and "S" not in certified
@@ -330,7 +334,7 @@ def _copies_shared(rate: Fraction) -> Graph:
     """tok -> E -> expand into n^rate copies -> W applied to each copy -> loss: expand sums W^T g_h over the copies."""
     g = Graph()
     vocab, n, r = g.dim("vocab"), g.dim("n", width=1), g.dim("r", base_size=2, width=rate)
-    x = g.linear(g.input("tok", vocab), n, "E")
+    x = g.linear(g.input("tok", vocab, encoding="dense"), n, "E")
     g.loss(g.linear(g.expand(x, (r, n), "x_rep", new=(0,)), n, "W", over=(n,)))
     return g
 
@@ -355,7 +359,7 @@ def _experts(batched: bool, rate: int) -> Graph:
     g = Graph()
     vocab, n = g.dim("vocab"), g.dim("n", width=1)
     experts = g.dim("experts", base_size=4, width=rate)
-    x = g.linear(g.input("tok", vocab), n, "E")
+    x = g.linear(g.input("tok", vocab, encoding="dense"), n, "E")
     if batched:
         x = g.expand(x, (experts, n), "x_rep", new=(0,))
     g.loss(g.grouped(x, experts, n, "W"))
@@ -384,7 +388,7 @@ def test_a_convolution_folds_its_windows_and_keeps_the_statement(base, grouped):
     g = Graph()
     vocab, n, kernel = g.dim("vocab"), g.dim("n", width=1), g.dim("kernel", base_size=base)
     groups = g.dim("groups", base_size=2)
-    x = g.linear(g.input("tok", vocab), (groups, n) if grouped else n, "E")
+    x = g.linear(g.input("tok", vocab, encoding="dense"), (groups, n) if grouped else n, "E")
     y = g.grouped_conv(x, groups, n, n, kernel, "W") if grouped else g.conv(x, n, kernel, "W")
     g.loss(g.act(y, "tanh"))
     assert _certified(g) == {"E": True, "W": False}
@@ -399,7 +403,7 @@ def test_a_mix_over_positions_after_the_use_keeps_the_statement(seq):
     W's reading stays stated."""
     g = Graph(seq=seq)
     vocab, n, kernel = g.dim("vocab"), g.dim("n", width=1), g.dim("kernel", base_size=3)
-    mixed = g.conv(g.linear(g.input("tok", vocab), n, "E"), n, kernel, "C")
+    mixed = g.conv(g.linear(g.input("tok", vocab, encoding="dense"), n, "E"), n, kernel, "C")
     g.loss(g.act(g.linear(g.act(mixed, "tanh"), n, "W"), "tanh"))
     assert {"E", "C", "W"} <= _certified(g).keys()
     assert _discharged(g) == set()
@@ -456,6 +460,11 @@ def _model(graph: Graph, sizes: dict, ratio: int, seed: int) -> GraphModel:
     return GraphModel(graph, d, parameterize(d, SGD), Shape(sizes, {"width": ratio}, {})).double()
 
 
+def _hot(tokens: list[int]) -> dict[str, torch.Tensor]:
+    """The dense input ``tok``: one-hot rows of 8 at ``tokens`` (one position each), batch 1."""
+    return {"tok": torch.nn.functional.one_hot(torch.tensor([tokens]), 8).double()}
+
+
 def _clt(model: GraphModel, graph: Graph, record: dict, name: str) -> float:
     """The CLT size of use ``name``'s transposed vector: s^2 fan-in |delta|^2 (s^2: its entries' mean square)."""
     W = model.used_parameter(next(op for op in graph.ops if op.output.name == name), 0).detach()
@@ -469,7 +478,7 @@ def test_a_certified_program_lies_in_the_limit_band_and_the_theorems():
     d, m = 2 ** 14, 256
     g = Graph()
     vocab, n, out = g.dim("vocab", base_size=8), g.dim("n", width=1, base_size=d), g.dim("out", base_size=m)
-    g.loss(g.linear(g.linear(g.input("tok", vocab), n, "E"), out, "W"))
+    g.loss(g.linear(g.linear(g.input("tok", vocab, encoding="dense"), n, "E"), out, "W"))
     chron = _chronology(g)
     assert chron.flipped == {"E": True, "W": False} and _discharged(g) == {"W"}
     assert _carriers(g) == set()
@@ -490,7 +499,7 @@ def _expert_terms(batched: bool, ratio: int, seed: int) -> tuple[float, float]:
     or the broadcast backward's sum of the members' W_g^T g_g) and its CLT size sum_g s^2 fan-in |g_g|^2."""
     g = _experts(batched, 1)
     model = _model(g, {"vocab": 8, "n": 16, "experts": 2}, ratio, seed)
-    (y,), record = model.forward(torch.tensor([[seed % 8]]), record=True, retain_grad=True)
+    (y,), record = model.forward(None, record=True, retain_grad=True, inputs=_hot([seed % 8]))
     y.pow(2).sum().div(2).backward()
     return record["E"][0].grad.pow(2).sum().item(), _clt(model, g, record, "W")
 
@@ -549,7 +558,7 @@ def test_two_uses_of_a_source_on_one_tensor_keep_the_statement():
     vectors add at x's gradient (a two-copy sum, cancelled by opposite gradients), so neither use is discharged."""
     g = Graph()
     vocab, n = g.dim("vocab"), g.dim("n", width=1)
-    x = g.linear(g.input("tok", vocab), n, "E")
+    x = g.linear(g.input("tok", vocab, encoding="dense"), n, "E")
     g.loss(g.add(g.act(g.linear(x, n, "W"), "tanh"), g.linear(x, n, "W2", shared="W")))
     assert _certified(g)["W"] is False
     assert _discharged(g) == set()
@@ -562,7 +571,7 @@ def _mixed_copies(members: bool) -> Graph:
     g = Graph()
     vocab, n, one = g.dim("vocab"), g.dim("n", width=1), g.dim("one", base_size=1)
     k = g.dim("k", base_size=2, width=Fraction(1, 2))
-    tok = g.input("tok", vocab)
+    tok = g.input("tok", vocab, encoding="dense")
     w = g.act(g.linear(tok, (one, k), "P", zero_init=True), "sigmoid", "w")
     out = g.mix(w, g.linear(tok, (one, n), "E"), one, "out")
     g.loss(g.act(g.grouped(out, k, n, "W") if members else g.linear(out, n, "W", over=(n,)), "tanh"))
@@ -581,7 +590,7 @@ def test_one_tensor_read_twice_by_an_op_keeps_the_statement():
     """concat([x, x]) then W: W's transposed vector is summed over the two copies of x."""
     g = Graph()
     vocab, n, two = g.dim("vocab"), g.dim("n", width=1), g.dim("two", base_size=2, width=1)
-    x = g.linear(g.input("tok", vocab), n, "E")
+    x = g.linear(g.input("tok", vocab, encoding="dense"), n, "E")
     g.loss(g.act(g.linear(g.concat([x, x], (two,), "xx"), n, "W"), "tanh"))
     assert _certified(g)["W"] is False
     assert _discharged(g) == set()
@@ -593,7 +602,7 @@ def _opposite_uses() -> Graph:
     vectors of one source on different tensors."""
     g = Graph()
     vocab, n = g.dim("vocab"), g.dim("n", width=1)
-    x = g.linear(g.input("tok", vocab), n, "E")
+    x = g.linear(g.input("tok", vocab, encoding="dense"), n, "E")
     g.loss(g.linear(x, n, "W"))
     g.loss(g.linear(g.scale(x, Mono(), "y", base_factor=-1.0), n, "W2", shared="W"))
     return g
@@ -633,7 +642,7 @@ def _repeated_gather() -> Graph:
     scale pi), read out by W (break-it 4): the gather's backward adds W^T g_0 and W^T g_1 at x's position 0."""
     g = Graph(seq=Mono())
     vocab, n = g.dim("vocab", base_size=8), g.dim("n", width=1, base_size=16)
-    xs = g.slice(g.linear(g.input("tok", vocab), n, "E"), (n,), "xs", position_index=(1, (0, 0)))
+    xs = g.slice(g.linear(g.input("tok", vocab, encoding="dense"), n, "E"), (n,), "xs", position_index=(1, (0, 0)))
     g.loss(g.linear(g.rope(xs, "r", n, base=1.0, position_scale=math.pi), vocab, "W"))
     return g
 
@@ -643,7 +652,7 @@ def _gather_terms(ratio: int, seed: int) -> tuple[float, float]:
     W's CLT size s^2 fan_in |g|^2."""
     g = _repeated_gather()
     model = _model(g, {"vocab": 8, "n": 16}, ratio, seed)
-    (y,), rec = model.forward(torch.tensor([[seed % 8, (seed + 3) % 8]]), record=True, retain_grad=True)
+    (y,), rec = model.forward(None, record=True, retain_grad=True, inputs=_hot([seed % 8, (seed + 3) % 8]))
     loss_fn([y], torch.tensor([[seed % 8, seed % 8]])).backward()
     return float(rec["E"][0].grad[0, 0].pow(2).sum()), _clt(model, g, rec, "W")
 
@@ -667,7 +676,7 @@ def _readout() -> Graph:
     """tok -> E -> x -> W (n -> 8 vocab) -> loss: W^T g has a fixed fan-out."""
     g = Graph()
     vocab, n = g.dim("vocab", base_size=8), g.dim("n", width=1)
-    g.loss(g.linear(g.linear(g.input("tok", vocab), n, "E"), vocab, "W"))
+    g.loss(g.linear(g.linear(g.input("tok", vocab, encoding="dense"), n, "E"), vocab, "W"))
     return g
 
 
@@ -687,7 +696,7 @@ def _gated() -> Graph:
     """tok -> E -> x, read by up U and gate G (silu), their product read out by D: x's gradient is U^T d_u + G^T d_g."""
     g = Graph()
     vocab, n, hidden = g.dim("vocab"), g.dim("n", width=1), g.dim("hidden", width=1)
-    x = g.linear(g.input("tok", vocab), n, "E")
+    x = g.linear(g.input("tok", vocab, encoding="dense"), n, "E")
     gate = g.act(g.linear(x, hidden, "G"), "silu", "gate")
     g.loss(g.linear(g.mul(g.linear(x, hidden, "U"), gate), vocab, "D"))
     return g
@@ -699,7 +708,7 @@ def _readers(upstream: str | None = None, readers: int = 2) -> Graph:
     loss (a direct gradient term)."""
     g = Graph()
     vocab, n = g.dim("vocab"), g.dim("n", width=1)
-    x = g.linear(g.input("tok", vocab), n, "E")
+    x = g.linear(g.input("tok", vocab, encoding="dense"), n, "E")
     if upstream == "conv":
         x = g.conv(x, n, g.dim("kernel", base_size=3), "C")
     if upstream == "loss":
@@ -715,8 +724,8 @@ def _stack(depth: Mono, tied: bool = False, conditioned: bool = False) -> Graph:
     also reads c = C tok, computed once before the stream (c's gradient sums every layer's Wc^T delta)."""
     g = Graph()
     vocab, n = g.dim("vocab"), g.dim("n", width=1)
-    c = g.linear(g.input("c", vocab), n, "C") if conditioned else None
-    h = g.stream(g.linear(g.input("tok", vocab), n, "embed"), "stream", depth=depth)
+    c = g.linear(g.input("c", vocab, encoding="dense"), n, "C") if conditioned else None
+    h = g.stream(g.linear(g.input("tok", vocab, encoding="dense"), n, "embed"), "stream", depth=depth)
     a = g.linear(h, n, "W1")
     if conditioned:
         a = g.add(a, g.linear(c, n, "Wc"))
@@ -734,7 +743,7 @@ def _crossing(unordered: bool) -> Graph:
     otherwise w = V u for a third source V."""
     g = Graph()
     vocab, n = g.dim("vocab"), g.dim("n", width=1)
-    x = g.linear(g.input("tok", vocab), n, "E")
+    x = g.linear(g.input("tok", vocab, encoding="dense"), n, "E")
     u = g.input("u", n, encoding="dense")
     a = g.linear(x, n, "A")
     w = g.linear(u, n, "At", shared="A", parameter_transpose=True) if unordered else g.linear(u, n, "V")
@@ -747,7 +756,7 @@ def _twice() -> Graph:
     """tok -> E -> x, read twice by W (a shared use), both read out, one negated: x's gradient is W^T (g_a + g_b)."""
     g = Graph()
     vocab, n = g.dim("vocab"), g.dim("n", width=1)
-    x = g.linear(g.input("tok", vocab), n, "E")
+    x = g.linear(g.input("tok", vocab, encoding="dense"), n, "E")
     g.loss(g.linear(x, n, "W"))
     g.loss(g.scale(g.linear(x, n, "W2", shared="W"), Mono(), "nb", base_factor=-1.0))
     return g
@@ -848,7 +857,7 @@ def _site_terms(graph: Graph, sizes: dict, ratio: int, seed: int, loss, uses: tu
     """``graph`` through `GraphModel` (`_model`), ``loss`` of its outputs backpropagated: |grad x|^2 at the fan-in
     x = E's output and D, the CLT sizes of ``uses``' transposed vectors summed there."""
     model = _model(graph, sizes, ratio, seed)
-    ys, record = model.forward(torch.tensor([[seed % 8]]), record=True, retain_grad=True, inputs=inputs)
+    ys, record = model.forward(None, record=True, retain_grad=True, inputs={**_hot([seed % 8]), **(inputs or {})})
     loss(ys, seed).backward()
     return record["E"][0].grad.pow(2).sum().item(), sum(_clt(model, graph, record, name) for name in uses)
 
@@ -869,7 +878,7 @@ def test_a_certified_site_lies_in_the_sum_theorems_band():
     d, m = 2 ** 18, 16
     g = Graph()
     vocab, n, out = g.dim("vocab", base_size=8), g.dim("n", width=1, base_size=d), g.dim("out", base_size=m)
-    x = g.linear(g.input("tok", vocab), n, "E")
+    x = g.linear(g.input("tok", vocab, encoding="dense"), n, "E")
     g.loss(g.linear(x, out, "A"))
     g.loss(g.linear(x, out, "B"))
     chron = _chronology(g)
@@ -947,7 +956,7 @@ def _coefficients(kind: str, detach: bool = False) -> Graph:
     g = Graph()
     vocab, n = g.dim("vocab"), g.dim("n", width=1)
     k = g.dim("k", base_size={"scalar": 1, "mix": 3, "route": 4}[kind])
-    tok = g.input("tok", vocab)
+    tok = g.input("tok", vocab, encoding="dense")
     w = g.act(g.linear(tok, (k,), "P"), "sigmoid", "w")
     if detach:
         w = g.stop_gradient(w, "w_cut")
@@ -962,7 +971,7 @@ def _coefficient_site() -> Graph:
     reads."""
     g = Graph()
     vocab, n, one = g.dim("vocab"), g.dim("n", width=1), g.dim("k", base_size=1)
-    tok = g.input("tok", vocab)
+    tok = g.input("tok", vocab, encoding="dense")
     w = g.act(g.linear(tok, (one,), "P"), "sigmoid", "w")
     x = g.mix(w, g.act(g.linear(tok, (one, n), "E"), "tanh", "v"), one, "x")
     g.loss(g.linear(x, n, "A"))
@@ -974,7 +983,7 @@ def _coefficient_stream() -> Graph:
     """A norm-free residual stream whose branch W2 tanh(W1 h) is scaled by a scalar mix weight w, read out by R."""
     g = Graph()
     vocab, n, one = g.dim("vocab"), g.dim("n", width=1), g.dim("k", base_size=1)
-    tok = g.input("tok", vocab)
+    tok = g.input("tok", vocab, encoding="dense")
     h = g.stream(g.linear(tok, n, "embed"), "stream", depth=Mono())
     w = g.act(g.linear(tok, (one,), "P"), "sigmoid", "w")
     branch = g.linear(g.act(g.linear(h, n, "W1"), "tanh", "a"), (one, n), "W2")
@@ -1015,7 +1024,7 @@ def test_a_coefficient_gradient_outgrows_its_reading_executed(make, use):
         pairs = []
         for seed in range(SEEDS):
             model = _model(graph, {"vocab": 8, "n": 16, "k": 1}, ratio, seed)
-            ys, record = model.forward(torch.tensor([[seed % 8]]), record=True, retain_grad=True)
+            ys, record = model.forward(None, record=True, retain_grad=True, inputs=_hot([seed % 8]))
             _squares(ys, seed).backward()
             pairs.append((record["w"][0].grad.pow(2).sum().item(), record[use][0].grad.pow(2).sum().item()))
         found.append(_ratio_of_means(pairs))
@@ -1043,11 +1052,135 @@ def test_a_discharge_states_the_bridge_where_the_init_reading_was(make, monkeypa
 @pytest.mark.parametrize("per_feature", [False, True])
 def test_a_scalar_gain_upstream_keeps_the_statement(per_feature):
     """tok -> E -> tanh -> gain -> W_h -> tanh -> loss (break-it 5). A scalar gain's gradient <h, W_h^T g> sums the
-    transposed vector's coordinates along its Z-dot direction (measured by break-it 5: n, not n^1/2): W_h is not
-    discharged. A per-feature gain sums nothing over features: W_h is discharged."""
+    transposed vector's coordinates along its Z-dot direction (measured by break-it 5: n, not n^1/2); a per-feature
+    gain sums h * W_h^T g over the step's examples (break-it round 2): W_h is discharged in neither."""
     g = Graph()
     vocab, n = g.dim("vocab"), g.dim("n", width=1)
-    h = g.act(g.linear(g.input("tok", vocab), n, "E"), "tanh", "h")
+    h = g.act(g.linear(g.input("tok", vocab, encoding="dense"), n, "E"), "tanh", "h")
     g.loss(g.act(g.linear(g.gain(h, "alpha", (n,) if per_feature else ()), n, "W_h"), "tanh", "y"))
     assert _certified(g)["W_h"] is False
-    assert _discharged(g) == ({"W_h"} if per_feature else set())
+    assert _discharged(g) == set()
+    assert "alpha" in _carriers(g)
+
+
+# ----- a parameter's gradient summing one source's transposed vectors (break-it round 2) -----------------------------
+
+def _shared_bias(shared: bool, bias: bool = True) -> Graph:
+    """u1 = E1 x + b, u2 = E2 x + b (one bias on two tensors: no fan-in), read out by W and by W2 (``shared``: W again;
+    else an independent V), loss y1 and -y2 (CX-A): b's gradient is W^T d1 + W^T d2. ``bias`` False: u = E x."""
+    g = Graph()
+    vocab, n = g.dim("vocab", base_size=8), g.dim("n", width=1)
+    x = g.input("tok", vocab, encoding="dense")
+    u1, u2 = g.linear(x, n, "E1"), g.linear(x, n, "E2")
+    if bias:
+        u1, u2 = g.bias(u1, "u1", param_name="b"), g.bias(u2, "u2", param_name="b")
+    g.loss(g.linear(u1, vocab, "W"))
+    g.loss(g.scale(g.linear(u2, vocab, "W2", shared="W") if shared else g.linear(u2, vocab, "V"), Mono(), "y2n",
+                   base_factor=-1.0))
+    return g
+
+
+def _shared_lookup() -> Graph:
+    """CX-A with a shared lookup E (E2 shared E) in place of the bias: E's column sums W^T d1 and W^T d2."""
+    g = Graph()
+    vocab, n = g.dim("vocab", base_size=8), g.dim("n", width=1)
+    tok = g.input("tok", vocab)
+    g.loss(g.linear(g.linear(tok, n, "E"), vocab, "W"))
+    g.loss(g.scale(g.linear(g.linear(tok, n, "E2", shared="E"), vocab, "W2", shared="W"), Mono(), "y2n",
+                   base_factor=-1.0))
+    return g
+
+
+def _signed(bias: bool, lookup: bool = False) -> Graph:
+    """u = E tok (+ b), times a data sign s, read out by W (CX-B; ``lookup``: E a lookup, CX-B'): over positions or
+    examples with s = +1, -1, b's gradient (E's column at a repeated token) is the sum of s_p * W^T d_p."""
+    g = Graph(seq=Mono())
+    vocab, n = g.dim("vocab", base_size=8), g.dim("n", width=1)
+    u = g.linear(g.input("tok", vocab) if lookup else g.input("tok", vocab, encoding="dense"), n, "E")
+    if bias:
+        u = g.bias(u, "u", param_name="b")
+    g.loss(g.linear(g.mul(u, g.input("s", n, encoding="dense"), "us"), vocab, "W"))
+    return g
+
+
+def test_a_parameter_summing_one_sources_transposed_vectors_keeps_the_statement():
+    """A parameter has no batch axis: its gradient sums its uses' output vectors over the step's examples, positions and
+    uses (a bias shared by two uses read by one W, CX-A; a shared lookup, CX-A'; a bias or a lookup column over
+    positions, CX-B, CX-B'). W is certified, but its W^T g reaches that sum: not discharged, and the init reading stays
+    on b or E, an independent V too (b still sums over examples). Without the bias (E dense: its outer-product sum is
+    not this rule's) W is discharged."""
+    for graph, held in ((_shared_bias(True), "b"), (_shared_bias(False), "b"), (_shared_lookup(), "E"),
+                        (_signed(True), "b"), (_signed(False, lookup=True), "E")):
+        assert _certified(graph)["W"] is False
+        assert _discharged(graph) == set()
+        assert held in _carriers(graph)
+    assert _discharged(_shared_bias(True, bias=False)) == {"W", "W2"}
+    assert _discharged(_signed(False)) == {"W"}
+
+
+def _same_label(ys: list[torch.Tensor], seed: int) -> torch.Tensor:
+    """Cross-entropy of every output at every position at one label."""
+    return sum(torch.nn.functional.cross_entropy(y.reshape(-1, 8), torch.full((y.numel() // 8,), seed % 8),
+                                                 reduction="sum") for y in ys)
+
+
+def _parameter_terms(graph: Graph, ratio: int, seed: int, inputs: dict, uses: tuple[str, ...]) -> tuple[float, float]:
+    """``graph`` through `GraphModel` (`_model`, n = 16 ratio), `_same_label` backpropagated: |grad b|^2 (w.r.t. the
+    effective bias) and the CLT sizes of ``uses``' transposed vectors summed in it."""
+    model = _model(graph, {"vocab": 8, "n": 16}, ratio, seed)
+    ys, record = model.forward(None, record=True, retain_grad=True, inputs=inputs)
+    _same_label(ys, seed).backward()
+    op = next(op for op in graph.ops if op.param is not None and op.param.name == "b")
+    grad = model.params[model._key(op, 0)].grad / float(model.use_multiplier(op))
+    return grad.pow(2).sum().item(), sum(_clt(model, graph, record, name) for name in uses)
+
+
+def test_a_shared_bias_cancels_one_sources_transposed_vectors_executed():
+    """CX-A executed: with W shared, |grad b|^2 over the two terms' CLT size falls about as 1/n (below the two-term
+    limit band at rho = 8 / n and, from n = 64 to 1024, by more than 16^1/2, each by SIGMAS standard errors); with an
+    independent V it lies in that band (the measurement fires on the shared source only)."""
+    found = {}
+    for shared in (True, False):
+        for ratio in (4, 64):
+            found[shared, ratio] = _ratio_of_means([_parameter_terms(
+                _shared_bias(shared), ratio, seed, _hot([seed % 8]), ("W", "W2" if shared else "V"))
+                for seed in range(SEEDS)])
+            lower, upper = _limit((1 / (2 * ratio),) * 2)
+            value, se = found[shared, ratio]
+            if not shared:
+                assert lower - SIGMAS * se <= value <= upper + SIGMAS * se, (ratio, value, se)
+    large, large_se = found[True, 64]
+    assert large + SIGMAS * large_se < _limit((1 / 128,) * 2)[0], found
+    slope, se = _log_growth(found[True, 4], found[True, 64])
+    assert slope + SIGMAS * se < -math.log(16) / 2, found
+
+
+def _signs(ratio: int, seed: int, flip: bool, batch: bool) -> dict[str, torch.Tensor]:
+    """`_signed`'s inputs: two vectors (positions, or examples if ``batch``) of tokens seed and seed + 3 and sign s = 1,
+    then -1 if ``flip``."""
+    shape = (2, 1) if batch else (1, 2)
+    s = torch.ones(*shape, 16 * ratio, dtype=torch.float64)
+    if flip:
+        s.view(2, -1)[1] = -1
+    tokens = torch.tensor([seed % 8, (seed + 3) % 8]).reshape(shape)
+    return {"tok": torch.nn.functional.one_hot(tokens, 8).double(), "s": s}
+
+
+@pytest.mark.parametrize("batch", [False, True], ids=["positions", "examples"])
+def test_a_bias_over_several_vectors_leaves_every_band_executed(batch):
+    """CX-B executed, over two positions or two examples (one label): with the sign flipped the bias's sum of W^T d_p
+    cancels, its ratio to the CLT sizes falling about as 1/n (below the two-term limit band and, from n = 64 to 1024,
+    by more than 16^1/2); unflipped it adds coherently, above the band (about 2), each by SIGMAS standard errors."""
+    found = {}
+    for flip in (True, False):
+        for ratio in (4, 64):
+            found[flip, ratio] = _ratio_of_means([_parameter_terms(_signed(True), ratio, seed,
+                                                                   _signs(ratio, seed, flip, batch), ("W",))
+                                                  for seed in range(SEEDS)])
+    lower, upper = _limit((1 / 128,) * 2)
+    large, large_se = found[True, 64]
+    assert large + SIGMAS * large_se < lower, found
+    slope, se = _log_growth(found[True, 4], found[True, 64])
+    assert slope + SIGMAS * se < -math.log(16) / 2, found
+    coherent, coherent_se = found[False, 64]
+    assert coherent - SIGMAS * coherent_se > upper, found

@@ -146,7 +146,7 @@ def _ordered_graph(act: str, rho: int) -> Graph:
     """The graph `_backward_terms` executes; its loss is `Graph.loss`'s, not the quadratic one."""
     g = Graph()
     vocab, n, m = g.dim("vocab"), g.dim("n", width=1), g.dim("m", width=1, base_size=rho)
-    g.loss(g.act(g.linear(g.linear(g.input("tok", vocab), n, "E"), m, "W"), act, "h"))
+    g.loss(g.act(g.linear(g.linear(g.input("tok", vocab, encoding="dense"), n, "E"), m, "W"), act, "h"))
     return g
 
 
@@ -225,7 +225,7 @@ def _alternating() -> Graph:
     """P39's cancellation program on a graph: x = E e, W x, W^T (W x), W (W^T W x - 2 x), read out."""
     g = Graph()
     vocab, n = g.dim("vocab"), g.dim("n", width=1)
-    x = g.linear(g.input("tok", vocab), n, "E")
+    x = g.linear(g.input("tok", vocab, encoding="dense"), n, "E")
     h1 = g.linear(g.linear(x, n, "W"), n, "Wt", shared="W", parameter_transpose=True)
     h2 = g.linear(g.add(h1, g.scale(x, g.dim("one").size, "cx", base_factor=-2.0), "d"), n, "W2", shared="W")
     g.loss(g.linear(h2, vocab, "U"))
@@ -299,7 +299,8 @@ def _tied_critical(n: int) -> torch.Tensor:
 def _tied_graph() -> Graph:
     g = Graph()
     vocab, n = g.dim("vocab", width=1), g.dim("n", width=1)
-    g.loss(g.linear(g.linear(g.input("tok", vocab), n, "E"), vocab, "U", shared="E", parameter_transpose=True))
+    x = g.linear(g.input("tok", vocab, encoding="dense"), n, "E")
+    g.loss(g.linear(x, vocab, "U", shared="E", parameter_transpose=True))
     return g
 
 
