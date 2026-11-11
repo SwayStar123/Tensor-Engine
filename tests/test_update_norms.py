@@ -1257,6 +1257,20 @@ EXTREME_ENTRIES = [(torch.float32, 1e-30), (torch.float32, 1e-40), (torch.float3
                    (torch.bfloat16, 1e-30)]
 
 
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
+def test_unit_rms_actual_normalises_tiny_inputs_and_their_halves(dtype):
+    """Squaring 1e-30 underflows in both dtypes; max scaling still gives the requested RMS and degree zero."""
+    transform = UnitRMS(Identity(memory_class="fixed"), by="actual", gamma=0.2)
+    g = torch.full((8, 6), 1e-30, dtype=dtype)
+    assert not g.square().any()
+    step = transform.execute(g, {}, 1, BETAS, 1e-8)
+    half_step = transform.execute(g / 2, {}, 1, BETAS, 1e-8)
+    assert step.dtype == dtype
+    assert torch.equal(step, torch.full_like(g, transform.gamma))
+    assert step.double().square().mean().sqrt().item() == pytest.approx(transform.gamma, rel=torch.finfo(dtype).eps)
+    assert torch.equal(step, half_step)
+
+
 @pytest.mark.parametrize("dtype, entry", EXTREME_ENTRIES)
 def test_unit_rms_actual_hits_its_rms_and_stays_degree_zero_at_any_magnitude(dtype, entry):
     transform = UnitRMS(Identity(memory_class="fixed"), by="actual", gamma=0.2)

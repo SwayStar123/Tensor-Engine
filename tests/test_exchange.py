@@ -18,7 +18,7 @@ from tensor_engine import Assumptions, Mono, derive_for, parameterize
 from tensor_engine import exchange, solve, torch_bridge
 from tensor_engine.assumptions import NORM_EPS_DOMINANCE
 from tensor_engine.calculus import (ADAM, MUON, SGD, Chain, Elementwise, Grafted, Identity, Kronecker, MemoryClass,
-                                    Orthogonal)
+                                    Orthogonal, executed_transforms)
 from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE, Envelope
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
@@ -171,6 +171,32 @@ CERTIFIED = {   # graft, relative, unit-RMS and preconditioner compositions the 
     "dual_solve": Chain(Dual(solve=True)),
     "ademamix_eps_on_squares": Chain(AdEMAMix(Elementwise(power=2))),
 }
+
+
+DECLARED_TRANSFORMS = tuple(t for t in (
+    *executed_transforms(), *(o.transform for o in CERTIFIED.values()),
+    Dual(kind="rows"), Dual(kind="sign"), UnitRMS(Identity(memory_class=FIXED), by="actual"),
+    Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR),
+) if t.homogeneity is not None)
+
+
+@pytest.mark.parametrize("transform", DECLARED_TRANSFORMS, ids=str)
+@pytest.mark.parametrize("gradient_scale, weight_scale", [(4.0, 1.0), (1.0, 4.0)])
+def test_each_declared_covariance_matches_execution(transform, gradient_scale, weight_scale):
+    """Validate each declared transform and composition, scaling gradients/eps and weights independently. Powers of
+    two make the scaling bitwise (including the Gram fourth root); eight steps cross cached preconditioner refreshes."""
+    h = transform.homogeneity
+    generator = torch.Generator().manual_seed(8)
+    base_state, scaled_state = {}, {}
+    eps = 0.3
+    for t in range(1, 9):
+        g = torch.randn(4, 6, generator=generator, dtype=torch.float64)
+        weight = torch.randn(4, 6, generator=generator, dtype=torch.float64)
+        base = transform.execute(g.clone(), base_state, t, (0.8, 0.95), eps, weight=weight.clone())
+        scaled = transform.execute(gradient_scale * g, scaled_state, t, (0.8, 0.95),
+                                   eps * gradient_scale ** float(h.damped or 0), weight=weight_scale * weight)
+        factor = gradient_scale ** float(h.gradient) * weight_scale ** float(h.weight)
+        assert torch.equal(scaled, factor * base), (transform, t, gradient_scale, weight_scale)
 
 
 @pytest.mark.parametrize("graph, optimizer",
