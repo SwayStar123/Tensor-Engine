@@ -180,9 +180,9 @@ def meet(p: Piece, q: Piece) -> bool:
 
 def repeated_along(lineage: dict, axis: int, extent: int | None) -> list[str]:
     """The sources a tensor reads one entry of at two coordinates that differ along feature ``axis`` (of ``extent``
-    entries; None: unknown), correlating them: a spread piece (but one read through a norm, `normed`) or a centred one
-    spanning more than one of them, an own piece broadcast along it, or two pieces whose regions meet off the axis
-    reading overlapping entries."""
+    fixed entries; None: varying or unknown), correlating them: a spread piece (but one read through a norm,
+    `normed`) or a centred one spanning more than one of them, an own piece broadcast along it, or two pieces whose
+    regions meet off the axis reading overlapping entries."""
     def spans(p):
         r0, r1 = p.region[axis]
         return extent is None or (r1 - r0) * extent > 1

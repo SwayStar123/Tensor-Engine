@@ -5,7 +5,7 @@ from collections import Counter
 import math
 from typing import Literal, get_args
 
-from .. import lineage, provenance
+from .. import lineage, provenance, rules
 from ..assumptions import TRAINED_GAIN_READING, Stated
 from ..errors import DerivationError
 from ..exponents import ONE
@@ -21,7 +21,14 @@ from .base import (NONNEGATIVE, POSITION_WISE, POSITIVE, SUBGAUSSIAN, Accumulati
 ALIGNED_CHANGES = Stated(
     "feature-reduction trained-change coherence",
     "a feature reduction reads the trained changes of the coordinates it sums as aligned, adding coherently (an upper "
-    "bound, not derived; its init sum's coherence is derived, `FeatureReduce.init_parity`)",
+    "bound, not derived; `FeatureReduce.init_parity` checks its init sum's source sharing)",
+    consequence=("equicorrelated_sum",))
+
+
+INIT_MEAN_READING = Stated(
+    "feature-reduction init mean",
+    "the coherent init reading is a Cauchy-Schwarz upper bound; attaining it requires the coordinate mean's RMS "
+    "to remain comparable to an entry's RMS, which absence of an odd sign parity does not prove",
     consequence=("equicorrelated_sum",))
 
 
@@ -50,6 +57,10 @@ class FeatureReduce(Primitive):
     assumes = (ALIGNED_CHANGES,)
     # `init_parity` selects a mean reading only without unresolved coordinate dependence
     rule_set = linear_reduction("feature_reduce", SIZE, Flag("init_coherent"))
+
+    def stated(self, op, assumptions=None):
+        coherent = assumptions is None or rules.init_coherent(op, assumptions)
+        return super().stated(op, assumptions) + ((INIT_MEAN_READING,) if coherent else ())
 
     def axis_links(self, op):
         x = op.inputs[0]
@@ -197,7 +208,7 @@ class FeatureReduce(Primitive):
             read = sweep.out.lineage[x.name]
             random = read.keys() - sweep.out.inputs
             axes = [feature_axis(x.physical_layout, x.dims, a) for a in op.attrs["reduce_axes"]]
-            sharing = [frozenset(lineage.repeated_along(read, axis, x.dims[axis].base_size))
+            sharing = [frozenset(lineage.repeated_along(read, axis, x.dims[axis].extent))
                        for axis in axes if provenance.grows((x.dims[axis],))]
             # One coherence flag cannot represent a source shared over only some growing reduced axes.
             if any(sources != sharing[0] for sources in sharing):

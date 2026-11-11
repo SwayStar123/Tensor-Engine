@@ -751,7 +751,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             if i in coherent:
                 continue
             t = op.inputs[i]
-            repeated = sorted(set(lineage.repeated_along(lineages[t.name], t.dims.index(dim), dim.base_size))
+            repeated = sorted(set(lineage.repeated_along(lineages[t.name], t.dims.index(dim), dim.extent))
                               | prov.undetermined)
             random = sorted(lineages[t.name].keys() - inputs)
             if repeated:
@@ -764,7 +764,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                 stated.append(INDEPENDENT_DATA)
         for i, dim in dependence.uncorrelated:
             t = op.inputs[i]
-            repeated = lineage.repeated_along(lineages[t.name], t.dims.index(dim), dim.base_size)
+            repeated = lineage.repeated_along(lineages[t.name], t.dims.index(dim), dim.extent)
             if repeated:
                 rotated.append(f"{op.output.name} ({t.name} along {dim.name}: {_names(repeated)})")
         for i in dependence.layers:

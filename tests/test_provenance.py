@@ -1262,18 +1262,25 @@ def _gain_sum(case: str) -> Graph:
 
 
 @pytest.mark.parametrize("case", ["scalar", "partial", "coordinate"])
-def test_a_drawn_gain_adds_no_parity_so_its_sum_reads_coherent(case):
-    """A drawn gain adds no sign parity (a broadcast one would also need its sharing tracked, review r5): the sum reads
-    coherent whatever its dims. Shared by the summed coordinates that is exact, E[S^2] = m1^2 n^2 + (m2 - m1^2) n;
-    one per coordinate it is an upper bound, E[S^2] = m2 n (m_k the moments of relu(g), g ~ N(0, 1)). The engine's
-    exponent of the unit-gain sum (s's scale over a's) is 1, at least half the degree of E[S^2] in n; executed (shipped
-    act and gain, unit draws), the mean of S^2 at n = 64 / 256 / 1024 lies in the Chebyshev band of its exact law
-    (variance from E[S^4], exact)."""
-    d = derive_for(_gain_sum(case), SGD)
+def test_a_drawn_gain_sum_keeps_its_unproved_mean_reading_upper_only(case):
+    """Missing odd parity does not prove a mean: independent gains give E[S^2]=n/2, RMS exponent 1/2.
+    Shared gains give E[S^2]=m1^2 n^2+(m2-m1^2)n. The engine's coherent bound is explicitly unattained;
+    executed moments use exact finite-width Chebyshev bands, with m_k the moments of relu(N(0,1))."""
+    from tensor_engine.nondegeneracy import row_status, witnesses
+    from tensor_engine.primitives.feature_reduce import INIT_MEAN_READING
+
+    d, sets = witnesses(lambda: derive_for(_gain_sum(case), SGD))
     exponent = d.forward["s"].get("width") - d.params["a"].sigma.get("width")
+    mean_rows = [row for found in sets for row in found.rows if row.op == "s" and row.init and row.cited
+                 and any(key.source == "equicorrelated_sum" and key.index == 0 for key in row.cited)
+                 and not any(key.source == "equicorrelated_sum" and key.index == 1 for key in row.cited)]
+    assert mean_rows and all(row_status(row)[0] == "upper_only" for row in mean_rows)
+    assert INIT_MEAN_READING in d.stated
     m1, m2, m3, m4 = (2 * math.pi) ** -0.5, 0.5, 2 * (2 * math.pi) ** -0.5, 1.5
     shared = case != "coordinate"
-    assert exponent == 1 and 2 * exponent >= (2 if shared else 1)     # the degree of E[S^2]
+    law_exponent = Fraction(1) if shared else Fraction(1, 2)
+    assert exponent == 1  # the reported upper bound, whose dominant witness is classified above
+    assert (exponent == law_exponent) is shared
     draws, columns, generator = 4096, 4 if case == "partial" else 1, torch.Generator().manual_seed(11)
     for n in (64, 256, 1024):
         if shared:
@@ -1443,29 +1450,51 @@ def test_repeated_lineage_requires_covariance_without_a_bias_or_an_odd_parity(sq
             read(g)
 
 
+@pytest.mark.parametrize("base_size", [None, 1])
 @pytest.mark.parametrize("broadcast", [True, False])
-def test_a_drawn_bias_broadcast_along_the_sum_is_a_shared_term(broadcast):
+def test_a_drawn_bias_broadcast_along_the_sum_is_a_shared_term(broadcast, base_size):
     """s = sum_i (W x)_i + b over n: a drawn bias constant along n adds n b, E[S^2] = n + n^2 (unit draws); one per
     coordinate keeps the sum odd under W's and b's flips, E[S^2] = 2 n. Shared lineage alone no longer certifies the
     broadcast case; the coordinate case retains its CLT reading. Executed (shipped bias), S is Gaussian, so the mean of
-    S^2 lies in the Chebyshev band of variance 2 E[S^2]^2."""
+    S^2 lies in the Chebyshev band of variance 2 E[S^2]^2. A reference size of 1 still grows asymptotically."""
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+
     g = Graph()
-    one, n, k = g.dim("one", base_size=1), g.dim("n", width=1), g.dim("k")
-    x = g.bias(g.linear(g.input("x", one), (n, k), "W"), "b", dims=(k,) if broadcast else (n, k), zero_init=False)
-    g.loss(g.feature_reduce(x, (n,), (k,), "s", "sum", (2,), False))
+    columns = 1 if base_size == 1 else 4
+    one, n, k = g.dim("one", base_size=1), g.dim("n", base_size=base_size, width=1), g.dim("k", base_size=columns)
+    h = g.linear(g.input("x", one), (n, k), "W")
+    x = g.bias(h, "b", dims=(k,) if broadcast else (n, k), zero_init=False)
+    read = init_provenance(g)
+    assert lineage.repeated_along(read.lineage[x.name], 0, n.extent) == (["b"] if broadcast else [])
+    total = g.feature_reduce(x, (n,), (k,), "s", "sum", (2,), False)
+    g.loss(total)
     if broadcast:
-        for read in (init_provenance, lambda graph: derive_for(graph, SGD)):
+        for read in (init_provenance, lambda graph: derive_for(graph, SGD),
+                     lambda graph: derive_for(graph, SGD, Assumptions(init_coherent=()))):
             with pytest.raises(DerivationError, match="unproved_sum_covariance: s"):
                 read(g)
     else:
+        assert not next(c for c in init_provenance(g).contractions if c.op == "s").coherent
         d = derive_for(g, SGD)
         assert d.params["b"].sigma == d.params["W"].sigma
         assert d.forward["s"].get("width") - d.params["W"].sigma.get("width") == Fraction(1, 2)
-    draws, columns, generator = 4096, 4, torch.Generator().manual_seed(12)
+    draws, generator = 4096, torch.Generator().manual_seed(12)
+    unit_input = torch.ones(1, 1, 1, dtype=torch.float64)
     for width in (64, 256, 1024):
-        h = torch.randn(draws, width, columns, generator=generator, dtype=torch.float64)      # W x at x = 1
-        b = torch.randn(draws, 1 if broadcast else width, columns, generator=generator, dtype=torch.float64)
-        squares = torch_ops.bias(h, b).sum(1).pow(2).flatten()
+        sizes = {"one": 1, "n": width, "k": columns}
+        ctx = SimpleNamespace(factor=lambda op: 1.0, ratios={"width": width},
+                              numel=lambda dims: math.prod(sizes[dim.name] for dim in dims))
+
+        def execute(weight, bias):
+            projected = of(h.producer).run(h.producer, [unit_input], weight, ctx)
+            biased = of(x.producer).run(x.producer, [projected], bias, ctx)
+            return of(total.producer).run(total.producer, [biased], None, ctx)
+
+        w = torch.randn(draws, width, columns, 1, generator=generator, dtype=torch.float64)
+        b = torch.randn((draws, columns) if broadcast else (draws, width, columns),
+                        generator=generator, dtype=torch.float64)
+        squares = torch.vmap(execute)(w, b).pow(2).flatten()
         second = width + width ** 2 if broadcast else 2 * width
         half = math.sqrt(2 * second ** 2 / (squares.numel() * CHEBYSHEV))
         assert abs(squares.mean().item() - second) <= half, (width, squares.mean().item(), second, half)
