@@ -13,6 +13,7 @@ from the executed pass to a GenX program is stated in its place (`assumptions.TR
 """
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -92,16 +93,24 @@ def analyse(graph: Graph, gradients: Mapping[str, frozenset[int]]) -> Chronology
 
 def _summed(graph: Graph, gradients: Mapping[str, frozenset[int]], repeated, live: set[str]) -> frozenset[str]:
     """The tensors whose gradient sums several vectors, and those downstream of them along ops passing gradient: a
-    gradient fan-in (two consumers, one op reading a tensor twice, a repeated block's loop), copies
-    (`Primitive.backward_copies`), a position read (unless elementwise: a mix, a fold, a gather that may repeat), or
-    coordinates summed into a parameter's gradient (`_contracts`). ``live``: the tensors whose gradient is computed.
-    The theorem bounds each transposed vector, not sums of them (P51 4.5 / 1B are not in Lean)."""
+    gradient fan-in (two consumers, one op reading a tensor twice, a repeated block's loop), a parameter gradient
+    accumulating several uses (the output gradients `Primitive.param_activation` multiplies, of a parameter read by
+    several ops or depth-tied), copies (`Primitive.backward_copies`), a position read (unless elementwise: a mix, a
+    fold, a gather that may repeat), or coordinates summed into a parameter's gradient (`_contracts`). ``live``: the
+    tensors whose gradient is computed. The theorem bounds each transposed vector, not sums of them (P51 4.5 / 1B are
+    not in Lean; task 129's sum lemma would discharge them)."""
     from .primitives import of
     contributions: dict[str, int] = {}
     for name in [t.name for t in graph.loss_inputs] + [block.stream.name for block in repeated] + [
             op.inputs[i].name for op in graph.ops for i in gradients.get(op.output.name, ())]:
         contributions[name] = contributions.get(name, 0) + 1
     out = {name for name, count in contributions.items() if count > 1 and name in live}
+    accumulated: dict[str, list[str]] = {}      # trained parameter -> its uses' live outputs
+    for op in graph.ops:
+        if op.param is not None and op.param.trainable and op.output.name in live:
+            accumulated.setdefault(op.param.name, []).append(op.output.name)
+    out |= {name for param, outputs in accumulated.items() if len(outputs) > 1 or param in graph.depth_tied
+            for name in outputs}
     out |= {op.output.name for op in graph.ops
             if of(op).backward_copies(op) or _contracts(op)
             or of(op).position_map(op).rows is None and not of(op).elementwise}
@@ -116,14 +125,15 @@ def _summed(graph: Graph, gradients: Mapping[str, frozenset[int]], repeated, liv
 
 
 def _contracts(op: Op) -> bool:
-    """A parameter other than a counted matrix broadcast over a dim of the op's output (a scalar or per-head gain, a
-    bias over features): its gradient sums the incoming vector's coordinates, along the Z-dot direction of a
-    transposed vector that reaches it (break-it 5: a scalar gain's gradient grows as n, not n^1/2)."""
+    """A parameter other than a counted matrix broadcast over a dim of the op's output, dims counted with multiplicity
+    (a scalar or per-head gain, a bias over features, a gain over one of two equal axes): its gradient sums the incoming
+    vector's coordinates, along the Z-dot direction of a transposed vector that reaches it (break-it 5: a scalar gain's
+    gradient grows as n, not n^1/2)."""
     from .primitives import of
     if op.param is None or of(op).matrix_use(op) is not None:
         return False
-    own = {dim.name for dim in (*op.param.out_dims, *op.param.in_dims, *op.param.group_dims)}
-    return any(dim.name not in own for dim in op.output.dims)
+    own = Counter(dim.name for dim in (*op.param.out_dims, *op.param.in_dims, *op.param.group_dims))
+    return bool(Counter(dim.name for dim in op.output.dims) - own)
 
 
 def _passes(source: _Source, flip: bool, caps: list[Scale], edges: Mapping, axes) -> bool:

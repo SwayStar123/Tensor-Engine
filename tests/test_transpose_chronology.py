@@ -161,10 +161,12 @@ def _crossed(cycle: bool) -> Graph:
 def test_a_cycle_through_two_shared_matrices_is_caught():
     """A and B, each orderable alone (forward-type: its transposed use, before its stored one), close a cycle
     together: neither is certified, and the readings at A^T x's and B^T z's backward stay stated on B and A. Without
-    the cycle both are certified in that orientation and the readings are discharged."""
+    the cycle both are certified in that orientation and A^T x's reading is discharged; B^T z's lands on A's output,
+    whose gradient A's gradient accumulates with its other use's (`chronology._summed`): stated on A."""
     certified = _certified(_crossed(cycle=False))
     assert certified["A"] is True and certified["B"] is True
-    assert _carriers(_crossed(cycle=False)) == set()
+    assert _discharged(_crossed(cycle=False)) == {"V", "At"}
+    assert _carriers(_crossed(cycle=False)) == {"A"}
     assert not {"A", "B"} & _certified(_crossed(cycle=True)).keys()
     assert _carriers(_crossed(cycle=True)) == {"A", "B"}
 
@@ -761,6 +763,51 @@ def test_two_transposed_vectors_of_one_source_summed_at_a_fan_in_keep_the_statem
     assert _carriers(_opposite_uses()) == {"E"}
 
 
+def _shared_opposite(readout: str) -> Graph:
+    """`_opposite_uses` spelled by parameter sharing: x1 = E tok and x2 = E tok (shared), W x1 and
+    W (-x2) read out to ``readout`` ("n" or a fixed "vocab"): no tensor fan-in, but E's gradient accumulates
+    W^T g_a - W^T g_b."""
+    g = Graph()
+    vocab, n = g.dim("vocab"), g.dim("n", width=1)
+    out = n if readout == "n" else vocab
+    tok = g.input("tok", vocab)
+    x1, x2 = g.linear(tok, n, "E"), g.linear(tok, n, "E2", shared="E")
+    g.loss(g.linear(x1, out, "W"))
+    g.loss(g.linear(g.scale(x2, Mono(), "neg", base_factor=-1.0), out, "W2", shared="W"))
+    return g
+
+
+def _shared_terms(n: int, seed: int) -> tuple[float, float]:
+    """`_shared_opposite` executed (torch_ops, one token, E's column x): |grad E|^2 and the two uses' CLT size, the
+    draws of `_opposite_terms`."""
+    gen = torch.Generator().manual_seed(seed)
+    W = torch.randn(n, n, generator=gen, dtype=torch.float64)
+    E = torch.randn(1, n, generator=gen, dtype=torch.float64).T.contiguous().requires_grad_()
+    tok = torch.ones(1, 1, dtype=torch.float64)
+    a = torch_ops.linear(torch_ops.embedding(tok, E), W, 1, 1, 1 / math.sqrt(n))
+    b = torch_ops.linear(-torch_ops.embedding(tok, E), W, 1, 1, 1 / math.sqrt(n))
+    a.retain_grad()
+    b.retain_grad()
+    label = torch.tensor([seed % n])
+    (torch.nn.functional.cross_entropy(a, label) + torch.nn.functional.cross_entropy(b, label)).backward()
+    return float(E.grad.pow(2).sum()), float(a.grad.pow(2).sum() + b.grad.pow(2).sum())
+
+
+@pytest.mark.parametrize("readout", ["n", "vocab"])
+def test_a_shared_parameter_accumulating_opposite_transposed_vectors_keeps_the_statement(readout):
+    """E's gradient sums its two uses' output gradients (`Primitive.param_activation`): W^T g_a - W^T g_b, the
+    fan-in control's sum, executed to the same numbers (so `_opposite_model` is its exact model) and falling with width
+    below the band. Neither readout is discharged; the init reading stays stated on E."""
+    for n, seeds in ((64, range(OPPOSITE_SEEDS)), (256, range(OPPOSITE_SEEDS, 2 * OPPOSITE_SEEDS))):
+        assert all(_shared_terms(n, seed) == _opposite_terms(n, seed) for seed in seeds)
+    _check_falls(_shared_terms, _opposite_model, 4, 64, 256, OPPOSITE_SEEDS)
+    g = _shared_opposite(readout)
+    assert _certified(g)["W"] is False
+    assert _discharged(g) == set()
+    assert _carriers(g) == {"E"}
+    assert _carriers(g, stated=TRANSPOSE_PROGRAM_BRIDGE) == set()
+
+
 def _repeated_gather() -> Graph:
     """x = E tok at two positions, position 0 gathered twice, the copy at position 1 negated (RoPE at base 1, position
     scale pi), read out by W (break-it 4): the gather's backward adds W^T g_0 and W^T g_1 at x's position 0."""
@@ -858,14 +905,16 @@ def test_a_discharge_states_the_bridge_where_the_init_reading_was(make, monkeypa
     assert _carriers(make(), stated=TRANSPOSE_PROGRAM_BRIDGE) == set()
 
 
-@pytest.mark.parametrize("per_feature", [False, True])
-def test_a_scalar_gain_upstream_keeps_the_statement(per_feature):
+@pytest.mark.parametrize("gain", ["scalar", "per_feature", "one_of_two_axes"])
+def test_a_scalar_gain_upstream_keeps_the_statement(gain):
     """tok -> E -> tanh -> gain -> W_h -> tanh -> loss (break-it 5). A scalar gain's gradient <h, W_h^T g> sums the
     transposed vector's coordinates along its Z-dot direction (measured by break-it 5: n, not n^1/2): W_h is not
-    discharged. A per-feature gain sums nothing over features: W_h is discharged."""
+    discharged. A per-feature gain sums nothing over features: W_h is discharged. On (n, n) features a gain over one
+    axis sums over the other (dims counted with multiplicity), W_h square over both: not discharged."""
     g = Graph()
     vocab, n = g.dim("vocab"), g.dim("n", width=1)
-    h = g.act(g.linear(g.input("tok", vocab), n, "E"), "tanh", "h")
-    g.loss(g.act(g.linear(g.gain(h, "alpha", (n,) if per_feature else ()), n, "W_h"), "tanh", "y"))
+    features = (n, n) if gain == "one_of_two_axes" else n
+    h = g.act(g.linear(g.input("tok", vocab), features, "E"), "tanh", "h")
+    g.loss(g.act(g.linear(g.gain(h, "alpha", () if gain == "scalar" else (n,)), features, "W_h"), "tanh", "y"))
     assert _certified(g)["W_h"] is False
-    assert _discharged(g) == ({"W_h"} if per_feature else set())
+    assert _discharged(g) == ({"W_h"} if gain == "per_feature" else set())
