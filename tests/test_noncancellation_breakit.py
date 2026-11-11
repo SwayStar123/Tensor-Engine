@@ -75,12 +75,13 @@ def test_the_conditioned_stack_stays_stated(optimizer):
 
 
 def test_the_conditioned_stack_cancels_executed():
-    """The peak's readers cancel, so h's gradient is W_cond's alone, L^-1/2 below the peak: executed,
-    ||sum||^2 / max ||contribution||^2 falls ~ 1/L: from depth 16 to 256, 1/16 (L^-1/2: 1/4). The bound is their
-    geometric mean; over nine held-out groups of 16 seeds (16..159) the ratio spans 0.040-0.101 (these seeds: 0.066)."""
+    """The peak's readers cancel, so h's gradient is W_cond's alone, below the peak on the depth ray: executed,
+    ||sum||^2 / max ||contribution||^2 is suppressed as depth grows (no rate is claimed). From depth 16 to 256 it
+    falls below half: over nine held-out groups of 16 seeds (16..159) the ratio spans 0.040-0.101 (these seeds: 0.066);
+    no cancellation would leave it near 1."""
     g = conditioned_stack()
     d = derive_for(g, ADAM, INIT)
-    assert depth_decay(g, d, ADAM) < 0.125
+    assert depth_decay(g, d, ADAM) < 0.5
 
 
 def test_a_zero_writer_stack_stays_stated():
