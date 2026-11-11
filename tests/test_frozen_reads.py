@@ -10,9 +10,10 @@ import pytest
 from tensor_engine import ADAM, Mono, derive_for, frozen_reads, solve
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.desiderata import Desideratum
-from tensor_engine.exponents import Affine, NotUniform, Var, swept
+from tensor_engine.exponents import Affine, NotUniform, Var, mono_min, swept
 from tensor_engine.model_zoo.models import attention_block, readout_into_stack, transformer
 from tensor_engine.primitives.route import moe_block
+from tensor_engine.validate import measure
 
 FIXED_POINT = "previous-solve fixed point"
 
@@ -108,10 +109,8 @@ def test_desiderata_that_read_a_held_divisor_keep_the_statement(monkeypatch):
     """Real-graph control: attn_plain with independent activations enforces the desiderata on seq: its non-lazy lower
     bound reads the saturated change of ln_f, which grows as the held residual read falls, so rows at reads 1 need not
     hold every self-consistent point (the formal build's desiderata fail `_monotone`): stated. The failure is
-    conservative here: re-solved with res at seq^-1 or n^-1 the point is the same. No graph built from the engine's
-    builders was found with a fixed point greater than the returned one or reached from another start: re-solved with
-    the reads lower (or raised to 1 where held below it), the graphs where the certificate fails (ADAM: this one,
-    readout_into_stack(final_norm), two_stage_stack, multi_stream, hyper_residual) give the same or a lower point. The synthetic system below is the control where a greater fixed point exists."""
+    conservative here: re-solved with res at seq^-1 or n^-1 the point is the same; with embed, W_o and ln_f frozen it
+    is not (`test_negative_control_a_refused_desideratum_is_met_from_a_lower_read`)."""
     a = Assumptions(activation_alignment="independent", value_independence="1/2")
     d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, attention_block(), ADAM, a)
     inputs, resolve = _final_solve(monkeypatch, attention_block(), ADAM, a)
@@ -126,6 +125,61 @@ def test_desiderata_that_read_a_held_divisor_keep_the_statement(monkeypatch):
     splits = frozen_reads.splits(formal)
     assert frozen_reads._monotone(formal.rows, splits, frozenset(axes.values()), touched)
     assert not frozen_reads._monotone(formal.rows, splits + formal.desiderata, frozenset(axes.values()), touched)
+
+
+INDEPENDENT = Assumptions(activation_alignment="independent", value_independence="1/2")
+HELD = {"embed": Mono.of(seq="-1/2"), "W_o": Mono.of(width="-1/2")}       # given inits of the frozen embed and W_o
+BASE = {"vocab": 4096, "d_model": 64, "heads": 2, "head_dim": 32}
+
+
+def _frozen_attention():
+    """attention_block with embed, W_o and ln_f's gain frozen: res changes only through merge, by seq^-1/4."""
+    g = attention_block()
+    g.freeze("embed", "W_o", "ln_f")
+    return g
+
+
+def _started(monkeypatch, read: Mono):
+    """derive_for of `_frozen_attention` whose first solve reads res at ``read`` (`_derive_with` starts at 1)."""
+    original = solve._solve
+
+    def started(graph, assumptions, independent, known, *args, **options):
+        return original(graph, assumptions, independent, known or {"res": read}, *args, **options)
+    monkeypatch.setattr(solve, "_solve", started)
+    d = derive_for(_frozen_attention(), ADAM, INDEPENDENT, init=HELD)
+    monkeypatch.setattr(solve, "_solve", original)
+    return d
+
+
+def test_negative_control_a_refused_desideratum_is_met_from_a_lower_read(monkeypatch):
+    """Executed negative control, shipped ops: `_frozen_attention` (ADAM, independent activations). Started at res's
+    read 1, ln_f's non-lazy lower bound asks res's change seq^-1/4 to reach that read: stability refuses the
+    desiderata on seq, the order's point is kept (W_v at n^-1/2, res at 1, self-consistent). Started at res =
+    seq^-1/4, every desideratum holds: W_v at seq^-1/4 n^-1/2, res's own scale the read, another fixed point. The rows
+    alone pass `holds`, but the refused conflict reads ln_f's saturated change, which loosens as the read falls
+    (`stays_refused`): stated. Executed with the same draws, merge's forward under the second rules is the first's
+    times r^-1/4 along seq (their one difference, W_v's init), to float32 roundoff."""
+    d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, _frozen_attention(), ADAM, INDEPENDENT, (), HELD)
+    assert known["res"] == d.forward["res"] == Mono() and not d.enforced
+    core = d.desiderata_conflicts["seq=1"].conflict
+    assert "ln_f's own change is not below its init scale" in [item.why for item in core.desiderata]
+    built = solve._built(graph, assumptions, known, zero, grown)
+    assert frozen_reads.holds(frozen_reads.formal_system(graph, assumptions, known, zero, grown, built), built)
+    assert not frozen_reads.stays_refused(graph, assumptions, known, zero, grown, built, d.desiderata_conflicts,
+                                          frozenset(d.given_inits))
+    assert _stated(d)
+    low = Mono.of(seq="-1/4")
+    other = _started(monkeypatch, low)
+    assert other.forward["res"] == low and other.enforced == {"non_lazy": ("seq",)} and not other.unmet()
+    assert (d.params["W_v"].sigma, other.params["W_v"].sigma) == (Mono.of(width="-1/2"), low + Mono.of(width="-1/2"))
+    assert {**_rules(other), "W_v": None} == {**_rules(d), "W_v": None}
+
+    def merge(derivation) -> dict:
+        _, _, data, _ = measure(_frozen_attention(), ADAM, "seq", (1, 4, 16), BASE, {}, seq=16, batch=2, seeds=1,
+                                derivation=derivation, positions=Mono.of(seq=1))
+        return {r: data[r]["forward", "merge"][0] for r in data}
+    top, lowered = merge(d), merge(other)
+    assert all(lowered[r] / top[r] == pytest.approx(r ** -0.25, rel=1e-6) for r in top)
 
 
 def _saturated_system(read: Mono):
@@ -177,20 +231,34 @@ def test_mismatched_compares_on_the_whole_cone(names, known, returned, off):
     assert frozen_reads.mismatched(names, known, returned) == off
 
 
+PURE = Assumptions(desiderata=())      # the pure upstream-first order: no desiderata solve to refuse
+
+
+def _pinned_conflicts(d) -> set:
+    """The rays of ``d``'s refused desiderata whose conflict pins a variable other than a given init."""
+    given = {f"sigma[{name}]" for name in d.given_inits}
+    return {ray for ray, c in d.desiderata_conflicts.items() if c.conflict is None or set(c.conflict.pins) - given}
+
+
 def test_a_binding_held_read_is_certified(monkeypatch):
-    """readout_into_stack (ADAM): the final solve holds mid.res's trained stream read at 1, and it binds: re-solved with
-    it at inner^-1 (resp. outer^-1), mu[mid.down] falls from inner^-1 to inner^-2 (resp. inner^-1 outer^-1). The
-    rows are monotone in it, so lower reads only lower the point: certified, not stated."""
-    d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, readout_into_stack(), ADAM)
+    """readout_into_stack (ADAM, pure order): the final solve holds mid.res's trained stream read at 1, and it binds:
+    re-solved with it at inner^-1 (resp. outer^-1), mu[mid.down] falls from inner^-1 to min(L^1/2 inner^-2, inner^-1)
+    (resp. min(L^1/2 inner^-1 outer^-1, inner^-1)). The rows are monotone in it, so lower reads only lower the point:
+    certified, not stated. With the desiderata, stability refuses them on a joint ray whose conflict pins per-axis
+    inits, which a lower read moves: the same rules, stated."""
+    d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, readout_into_stack(), ADAM, PURE)
     built = solve._built(graph, assumptions, known, zero, grown)
     (name,) = built.known_read
     assert name == "mid.res:trained stream" and known[name] == Mono()
     assert frozen_reads.greatest(graph, assumptions, known, zero, grown, built) and not _stated(d)
-    inputs, resolve = _final_solve(monkeypatch, readout_into_stack(), ADAM)
+    inputs, resolve = _final_solve(monkeypatch, readout_into_stack(), ADAM, PURE)
     assert inputs[3] == known
     assert resolve(known).params["mid.down"].mu == Mono.of(inner=-1)
-    assert resolve({**known, name: Mono.of(inner=-1)}).params["mid.down"].mu == Mono.of(inner=-2)
-    assert resolve({**known, name: Mono.of(outer=-1)}).params["mid.down"].mu == Mono.of(inner=-1, outer=-1)
+    for low, lowered in ((Mono.of(inner=-1), Mono.of(depth="1/2", inner=-2)), (Mono.of(outer=-1),
+                                                                           Mono.of(depth="1/2", inner=-1, outer=-1))):
+        assert resolve({**known, name: low}).params["mid.down"].mu == mono_min([lowered, Mono.of(inner=-1)])
+    refused = derive_for(readout_into_stack(), ADAM)
+    assert _pinned_conflicts(refused) == {"depth=1, outer=1"} and _stated(refused) and _rules(refused) == _rules(d)
 
 
 def _attained_minimums(system: frozen_reads.Formal) -> list:
@@ -199,28 +267,30 @@ def _attained_minimums(system: frozen_reads.Formal) -> list:
 
 
 def test_an_attained_change_minimum_joins_the_formal_build(monkeypatch):
-    """moe_block (ADAM): ln_f's attained change saturates against the held read of res. At res 1 the cap is proved
-    and the final solve has ln_f's attained rows without a minimum; on the formal axis it is not, and the attained
-    re-run's exact minimum joins the formal LP, so those rows are formal ones: certified. Uncertified, the same rules
-    state the fixed point at ln_f."""
-    d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, moe_block(), ADAM)
+    """moe_block (ADAM, pure order): ln_f's attained change saturates against the held read of res. At res 1 the cap
+    is proved and the final solve has ln_f's attained rows without a minimum; on the formal axis it is not, and the
+    attained re-run's exact minimum joins the formal LP, so those rows are formal ones: certified. Uncertified, the
+    same rules state the fixed point at ln_f, as with the desiderata, refused on joint rays pinning per-axis inits."""
+    d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, moe_block(), ADAM, PURE)
     built = solve._built(graph, assumptions, known, zero, grown)
     assert built.known_read == {"res"} and built.frozen_params == {"ln_f"}
     system = frozen_reads.formal_system(graph, assumptions, known, zero, grown, built)
     assert _attained_minimums(system) and frozen_reads.holds(system, built)
     assert not _stated(d)
+    refused = derive_for(moe_block(), ADAM)
+    assert _pinned_conflicts(refused) == set(refused.desiderata_conflicts) and _rules(refused) == _rules(d)
     monkeypatch.setattr(frozen_reads, "greatest", lambda *args: False)
-    uncertified = derive_for(moe_block(), ADAM)
-    assert _rules(uncertified) == _rules(d)
-    assert [name for name, stated in uncertified.param_stated.items()
-            if any(s.name == FIXED_POINT for s in stated)] == ["ln_f"]
+    for uncertified in (derive_for(moe_block(), ADAM, PURE), refused):
+        assert _rules(uncertified) == _rules(d)
+        assert [name for name, stated in uncertified.param_stated.items()
+                if any(s.name == FIXED_POINT for s in stated)] == ["ln_f"]
 
 
 def test_negative_control_an_attained_minimum_shrinking_as_the_read_falls_is_stated(monkeypatch):
     """Planted: the attained re-runs' minimums of moe_block (ADAM) read res the other way on the formal axis (their
-    piece shrinks as the read falls; at res 1, the concrete builds, nothing changes). `_monotone` rejects the formal
-    build and the statement stays, on the same rules."""
-    plain = derive_for(moe_block(), ADAM)
+    piece shrinks as the read falls; at res 1, the concrete builds, nothing changes). Pure order: `_monotone` rejects
+    the formal build and the statement stays, on the same rules."""
+    plain = derive_for(moe_block(), ADAM, PURE)
     minimum = solve._LPContext.minimum
 
     def planted(self, op, left, right):
@@ -229,7 +299,7 @@ def test_negative_control_an_attained_minimum_shrinking_as_the_read_falls_is_sta
             left = left + Mono.of(**{axis: -2 * left.const.get(axis) for axis in axes})
         return minimum(self, op, left, right)
     monkeypatch.setattr(solve._LPContext, "minimum", planted)
-    d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, moe_block(), ADAM)
+    d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, moe_block(), ADAM, PURE)
     built = solve._built(graph, assumptions, known, zero, grown)
     system = frozen_reads.formal_system(graph, assumptions, known, zero, grown, built)
     assert _attained_minimums(system)
