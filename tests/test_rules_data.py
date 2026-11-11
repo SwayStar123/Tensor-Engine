@@ -557,7 +557,7 @@ def test_load_requires_referenced_base_and_nonempty_envelopes():
         load_rules(data)
     data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32})
     data["parameters"]["out"]["entries"]["lr"]["expression"] = {"kind": "min", "terms": []}
-    with pytest.raises(ValueError, match="at least one term"):
+    with pytest.raises(ValueError, match="nonempty list of terms"):
         load_rules(data)
     data["parameters"]["out"]["entries"]["lr"]["expression"] = {
         "kind": "min", "terms": [{"kind": "max", "terms": []}]}
