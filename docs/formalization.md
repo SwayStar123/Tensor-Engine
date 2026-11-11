@@ -1,9 +1,8 @@
 # Formalization checklist
 
 What each area verifies in the engine, and through which bridge (claims → rule, rule model, ops, TP, cited, research), is
-in the generated [`formalization_map.md`](formalization_map.md) (2026-10-04: single-source 7% of the hand-written lines,
-rule model 27% by a sampled differential test, engine-related 33%, research 34%). This file says what is proved; the map
-says what the proofs are for.
+in the generated [`formalization_map.md`](formalization_map.md) (its headlines are the only current figures). This file
+says what is proved; the map says what the proofs are for.
 
 Goal: what the engine implements is what is formally verified. Mechanism (CLAUDE.md, "Reference
 material"):
