@@ -18,7 +18,7 @@ from tensor_engine.primitives import PRIMITIVES, depth_read, of
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.validate import ShippedModel, UserModule, Verdict, _ModuleRecorder, norm_eps_dominance
+from tensor_engine.validate import ShippedModel, UserModule, CheckReading, _ModuleRecorder, norm_eps_dominance
 
 SEEDS = 3
 TRANSFORMER = {"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
@@ -159,8 +159,8 @@ def test_an_op_with_no_nonzero_row_is_unmeasured_not_confirmed():
 
 
 def test_an_empty_verdict_confirms_nothing():
-    assert not Verdict({}, {}).confirmed
-    empty = Verdict({"op": ()}, {})
+    assert not CheckReading({}, {}).confirmed
+    empty = CheckReading({"op": ()}, {})
     assert not empty.confirmed and empty.unmeasured == {"op": "no observation"} and empty.observations == 0
 
 
@@ -321,7 +321,7 @@ def test_a_non_finite_epsilon_is_unmeasured_not_confirmed(eps):
 
 
 def test_a_nan_margin_is_refuted():
-    assert Verdict({"norm": (2.0, float("nan"))}, {}).refuted == ("norm",)
+    assert CheckReading({"norm": (2.0, float("nan"))}, {}).refuted == ("norm",)
 
 
 def test_an_infinite_moment_raises():

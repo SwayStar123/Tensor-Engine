@@ -92,10 +92,10 @@ _RAN = object()     # `CheckRun`'s builder's token (`run_check`)
 
 @dataclass(frozen=True)
 class CheckRun:
-    """A check's run on one model (`run_check`): the `validate` function, the model and its `validate.Verdict`."""
+    """A check's run on one model (`run_check`): the `validate` function, the model and its `validate.CheckReading`."""
     check: str
     model: str
-    verdict: validate.Verdict
+    verdict: validate.CheckReading
     token: object = field(default=None, init=False, compare=False, repr=False)    # `run_check`'s; `replace` drops it
 
     @property
@@ -108,10 +108,10 @@ class CheckRun:
 
 def run_check(check: str, model: str, executed) -> CheckRun:
     """Run the `validate` function ``check`` on ``executed`` (``model``'s executable form); it returns a
-    `validate.Verdict`."""
+    `validate.CheckReading`."""
     verdict = getattr(validate, check)(executed)
-    if not isinstance(verdict, validate.Verdict):
-        raise ValueError(f"{check}: returned {verdict!r}, not a `validate.Verdict`")
+    if not isinstance(verdict, validate.CheckReading):
+        raise ValueError(f"{check}: returned {verdict!r}, not a `validate.CheckReading`")
     run = CheckRun(check, model, verdict)
     object.__setattr__(run, "token", _RAN)
     return run
