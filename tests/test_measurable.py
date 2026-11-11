@@ -33,8 +33,7 @@ from tensor_engine import Graph, Mono, measurable, parameterize, roles
 from tensor_engine.calculus import SGD
 from tensor_engine.primitives import PRIMITIVES, conformance_cases, of
 from tensor_engine.primitives.base import PARAM
-from tensor_engine.provenance import Parity
-from tensor_engine.provenance import local_sources
+from tensor_engine.provenance import Parity, count_grows, local_sources
 from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.validate import _draw_inputs, at_measurement
@@ -321,7 +320,7 @@ def check_grids(case) -> Counter:
         axis = stored_axis(model, flip, side, j)
         extent = model.params[copies(model, flip)[0]].shape[axis]
         for layer in range(local[flip]) if flip in local else [None]:
-            for index in sorted({0, extent - 1}):
+            for index in probed(model.graph.params[flip], side, j, extent):
                 rec = exp.negate(flip, layer, axis, index)
                 for tname, i in flip_records(layers, layer):
                     base, new = exp.base[tname][i], rec[tname][i]
@@ -344,6 +343,13 @@ def check_grids(case) -> Counter:
                         assert torch.equal(base != new, torch.isin(base, was)), (name, flip, layer, index, tname, i)
                         found["copy executed"] += bool(changed.any())
     return found
+
+
+def probed(param, side: str, j: int, extent: int) -> list[int]:
+    """The slice indices a grid check negates: every one along a fixed-size axis, else the first, a middle and the last
+    (interior indices tell coordinate maps apart that the ends do not)."""
+    grows = count_grows(getattr(param, side)[j].size)
+    return sorted({0, extent // 2, extent - 1}) if grows else list(range(extent))
 
 
 def test_grids(case):

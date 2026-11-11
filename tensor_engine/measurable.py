@@ -13,10 +13,12 @@ this layer's. Per tensor the analysis keeps
 * ``grids``: per flip, the (axes, parameter axis, alike, regrouped) along which negating the parameter's slice negates
   exactly the entries at one coordinate of each of ``axes`` and leaves the rest unchanged (a positional coordinate map:
   `Primitive.axis_links`, `Primitive.flip_local`). A row-major regroup of whole blocks of axes (`Primitive.regroups`)
-  turns a grid over a block into one over its output axes. ``alike``: the entries are also marginally identically
-  distributed, given the data, so no few entries hold the energy: `IID` from a parameter axis indexing the output
-  alone, or `EXCHANGEABLE` within a normalisation's groups (the groups i.i.d. copies, so one marginal law), through the
-  one varying slot (`Primitive.alike_map`); a regroup keeps both, and `Norm.alike_map` refuses a non-IID input;
+  turns a grid over a block into one over its output axes. ``axes`` are in the order the slice index unravels over
+  them (row-major), so equal grids have one coordinate map (a sum's terms may share it). ``alike``: the entries are
+  also marginally identically distributed, given the data, so no few entries hold the energy: `IID` from a parameter
+  axis indexing the output alone, or `EXCHANGEABLE` within a normalisation's groups (the groups i.i.d. copies, so one
+  marginal law), through the one varying slot (`Primitive.alike_map`); a regroup keeps both, and `Norm.alike_map`
+  refuses a non-IID input;
 * ``sliced``: the single-axis grids no regroup made, as (axis, parameter axis, alike); a slice fact implies odd parity;
 * ``uncorrelated``: the axes along which entries differing along them alone are pairwise uncorrelated given the data:
   an axis of a grid (negating entry e alone gives E[t_a t_b] = 0), one an entry copy keeps in place, or one a rotation
@@ -224,18 +226,25 @@ def _uncorrelated(facts: Facts, op: Op, prim, found: dict) -> frozenset[int]:
 
 
 def _carry(op: Op, prim, links: dict, slot: int, axes: tuple) -> list[tuple[tuple, bool]]:
-    """The output axes (and whether a regroup moved them) of an input grid's axes: each kept in place (linked and local)
-    or in a whole regrouped block; none where an axis is neither, or a block is partly in the grid."""
-    regroups = prim.regroups(op)
-    blocks = [b for b in regroups if set(b[0]) & set(axes)]
-    if any(not set(b[0]) <= set(axes) for b in blocks):
+    """The output axes, in unravel order, (and whether a regroup moved them) of an input grid's axes: each kept in place
+    (linked and local) keeps its place, a regrouped block whose input axes run in ``axes`` in their order becomes its
+    output axes there (row-major composes); none where an axis is neither or a block is not such a run."""
+    parts, k = [], 0
+    blocks = {b[0][0]: b for b in prim.regroups(op) if set(b[0]) & set(axes)}
+    if any(first not in axes or axes[axes.index(first):axes.index(first) + len(into)] != into
+           for first, (into, _) in blocks.items()):
         return []
-    moved = {k for b in blocks for k in b[1]}
-    options = [[s[1] for s in links.get(("in", slot, axis), ()) if s[0] == "out"]
-               if prim.flip_local(op, op.inputs[slot].dims[axis], slot) is True else []
-               for axis in axes if not any(axis in b[0] for b in blocks)]
-    return [(tuple(sorted({*chosen, *moved})), bool(blocks)) for chosen in itertools.product(*options)
-            if len({*chosen, *moved}) == len(chosen) + len(moved)]
+    while k < len(axes):
+        if axes[k] in blocks:
+            into, outs = blocks[axes[k]]
+            parts.append([outs])
+            k += len(into)
+        else:
+            local = prim.flip_local(op, op.inputs[slot].dims[axes[k]], slot) is True
+            parts.append([(s[1],) for s in links.get(("in", slot, axes[k]), ()) if s[0] == "out"] if local else [])
+            k += 1
+    return [(to, bool(blocks)) for chosen in itertools.product(*parts)
+            if len(set(to := sum(chosen, ()))) == len(to)]
 
 
 def _grids(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool, flips: frozenset) -> dict:
