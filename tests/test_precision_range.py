@@ -259,6 +259,75 @@ def test_an_undamped_statistic_on_a_sparse_lookup_holds_its_law_on_its_read_colu
             assert executed[1][i][j] / executed[0][i][j] == (widths[1] / widths[0]) ** exponent, row
 
 
+@pytest.mark.parametrize("vocab_grows", [True, False], ids=["growing", "fixed"])
+def test_sparse_lookup_range_consumers_refuse_whole_tensor_rates(vocab_grows):
+    """Four ids leave at least 1020/1024 columns below normal at every scale; a conditional 5% window cannot fit."""
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    torch.manual_seed(0)
+    d = derive_for(lookup_mlp(vocab_grows=vocab_grows), ADAM)
+    model = GraphModel(d.graph, d, parameterize(d, ADAM),
+                       Shape({"vocab": 1024, "hidden": 64, "out": 8}, {"width": 1.0}, {})).double()
+    (logits,), _ = model(torch.tensor([[0], [1], [2], [3]]))
+    torch.nn.functional.cross_entropy(logits.reshape(4, -1), torch.zeros(4, dtype=torch.long)).backward()
+    embedding = model.params["embed__0"]
+    gradient = embedding.grad.clone()
+    opt = torch.optim.Adam([embedding], betas=(0.5, 0.5))
+    opt.step()
+    statistic = opt.state[embedding]["exp_avg_sq"] / 0.5
+    rows = by_key(stored_tensors(d, ADAM)[0])
+    for kind, sample in ((Kind.GRADIENT, gradient), (Kind.SECOND_MOMENT, statistic)):
+        row = rows[kind, "embed", TRAINED]
+        assert sample.ne(0).any(0).sum().item() == 4
+        bounds = window(FP16, row.power, 1e-3, 0.05)
+        assert not bounds.empty
+        conditional_base = math.sqrt(bounds.subnormal * bounds.overflow)
+        active_rms = sample[sample.ne(0)].abs().pow(2 / row.power).mean().sqrt().item()
+        placed_sample = sample * (conditional_base / active_rms) ** row.power
+        assert fractions(FP16, conditional_base, row.power).subnormal < 0.05
+        assert _events(placed_sample, torch.float16)["subnormal"] >= 1020 / 1024
+        assert fixed_scale((row,), FP16, 0.5, 1e-3, 0.05) == {}
+        found = crossings((row,), FP16, {row.key: conditional_base}, {"width": 64}, 1e-3, 0.05)
+        assert {(c.axis, c.threshold) for c in found} == {("width", threshold) for threshold in Threshold}
+        assert all(c.size is None and "sparse-support-range" in c.why for c in found)
+
+    row = rows[Kind.GRADIENT, "embed", TRAINED]
+    dense = Stored("dense", Kind.BACKWARD, TRAINED, Mono.of(width=1), "other")
+    base = {row.key: 1.0, dense.key: 1.0}
+    for group in (None, "embed"):
+        for ratio in (1.0, 2.0):
+            scale = loss_scale((row, dense), FP16, base, {"width": ratio}, {"width": 64},
+                               1e-3, 0.05, TRAINED, group)
+            assert scale.low is scale.high is None
+            assert scale.closes == (("width", None),)
+            assert "sparse-support-range" in scale.why
+    control = loss_scale((row, dense), FP16, base, {"width": 1}, {"width": 64},
+                         1e-3, 0.05, TRAINED, "other")
+    assert control.low < control.high and control.why is None
+
+
+@pytest.mark.parametrize("support", [Mono.of(width=-1), Undetermined("unknown-support")])
+def test_range_consumers_require_a_whole_tensor_support_law(support):
+    """The support contract applies to any stored row, including unknown support and constant conditional RMS."""
+    row = Stored("arbitrary", Kind.GRADIENT, TRAINED, Mono(), "parameter", support=support)
+    assert fixed_scale((row,), FP16, 0.5, 1e-3, 0.05) == {}
+    expected = support.reason if isinstance(support, Undetermined) else row.range_law.reason
+    found = crossings((row,), FP16, {row.key: 1.0}, {"width": 64}, 1e-3, 0.05)
+    assert {(c.axis, c.threshold) for c in found} == {("width", threshold) for threshold in Threshold}
+    assert all(c.size is None and c.why == expected for c in found)
+    scale = loss_scale((row,), FP16, {row.key: 1.0}, {"width": 1}, {"width": 64}, 1e-3, 0.05, TRAINED)
+    assert scale.low is scale.high is None and scale.closes == (("width", None),)
+    assert scale.why == expected
+
+
+def test_loss_scale_refuses_an_unproved_entry_law():
+    law = Undetermined("unproved-entry-law")
+    row = Stored("arbitrary", Kind.GRADIENT, TRAINED, Mono(), "parameter", law=law)
+    scale = loss_scale((row,), FP16, {row.key: 1.0}, {}, {"width": 64}, 1e-3, 0.05, TRAINED)
+    assert scale.low is scale.high is None and scale.closes == (("width", None),)
+    assert scale.why == law.reason
+
+
 @pytest.mark.parametrize("gauge", [MultiplierFree(), UnitInit()], ids=lambda g: g.name)
 def test_coupled_l2_moments_refuse_the_data_gradients_sparse_scale_and_support(gauge):
     """Rendered coupled decay fills unread columns before the first factored EMA; the data-gradient law cannot

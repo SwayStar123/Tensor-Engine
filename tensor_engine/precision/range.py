@@ -3,6 +3,7 @@
 Entry-RMS exponents come from the derivation and the gauge: stored weight, gradient and update are the effective ones
 divided by (gradient: times) the multiplier. The RMS-to-extreme relation is the stated entry law (`GAUSSIAN_ENTRIES`);
 thresholds are the format's round-to-nearest-even boundaries (`formats`); tolerated event rates are the caller's.
+Whole-tensor windows require a full-support entry law; a conditional law without an occupancy law is refused.
 """
 from __future__ import annotations
 
@@ -43,6 +44,11 @@ ZERO_INIT = Undetermined("zero init: the entries are exact zeros at init")
 _LAW = NormalDist()
 
 
+def _support_law(name: str) -> Undetermined:
+    return Undetermined(f"sparse-support-range: {name}: the entry law is conditional on active support; its base "
+                        "fraction and occupancy law are not derived, so whole-tensor event rates are undetermined")
+
+
 def beyond(t: float) -> float:
     """Fraction of entries with |x| > t * rms."""
     return math.erfc(t / math.sqrt(2))
@@ -80,7 +86,7 @@ class Regime(Enum):
 
 @dataclass(frozen=True)
 class Stored:
-    """A stored tensor: the exact exponent of its law variable's RMS; its entries are that variable to ``power``."""
+    """A stored tensor: its law variable's RMS exponent on active support; entries there are that variable to power."""
     name: str
     kind: Kind
     regime: Regime
@@ -89,10 +95,18 @@ class Stored:
     power: int = 1
     open: Open | None = None      # axes its exponent is undetermined along (`Quantity.open`)
     assumes: tuple[Stated, ...] = ()    # what its exponent rests on (the entry laws apart)
-    # the share of its entries the law describes; the rest read no gradient square (a lookup's unread columns): exact
-    # zeros, or a damped statistic's eps
+    # exponent of the active share, not its base fraction; inactive entries read no square (zeros, or eps if damped)
     support: Mono | Undetermined = ONE
     law: Undetermined | None = None     # why its entries do not follow the stated law to ``power`` (no event rates)
+
+    @property
+    def range_law(self) -> Undetermined | None:
+        """Why whole-tensor event rates cannot be read from the conditional entry law."""
+        if self.law is not None:
+            return self.law
+        if isinstance(self.support, Undetermined):
+            return self.support
+        return _support_law(self.name) if self.support != ONE else None
 
     @property
     def key(self) -> tuple[Kind, str, Regime]:
@@ -140,10 +154,11 @@ def _moment_law(name: str, s: MomentStatistic) -> Undetermined | None:
 
 
 def _moment(name: str, regime: Regime, s: MomentStatistic, gradient: Mono | Undetermined, batch: Mono | Undetermined,
-            eps: Mono | Undetermined | None, axes, assumes: tuple[Stated, ...], label: str | None) -> Stored:
+            eps: Mono | Undetermined | None, axes, assumes: tuple[Stated, ...], label: str | None,
+            input_law: Undetermined | None) -> Stored:
     """The row of statistic ``s`` of the stored ``gradient`` (times its schedule ``batch``), eps (in g^2's units, with
     its own schedule) inside it where it is damped there."""
-    law = _moment_law(name, s)
+    law = _moment_law(name, s) or input_law
     if not s.damped:
         v = gradient if isinstance(gradient, Undetermined) else s.scale(gradient, None)
         return _stored(name, Kind.SECOND_MOMENT, regime, v, batch, axes, assumes, 2, label, s.support, law)
@@ -211,8 +226,10 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
             eps = _times(eps, schedules[name].eps) if name in schedules else eps
         for regime, grad in grads.items():
             stored_grad = _times(grad, alpha)
+            # A constant support exponent does not establish dense support either (e.g. a fixed vocabulary).
+            input_law = _support_law(name) if r.geometry.lookup_only else None
             out.append(_stored(name, Kind.GRADIENT, regime, stored_grad, batch, axes, moments,
-                               support=r.geometry.read_fan_in - r.geometry.fan_in))
+                               support=r.geometry.read_fan_in - r.geometry.fan_in, law=input_law))
             if isinstance(statistics, str):
                 v = Undetermined(f"{name}: {statistics}; its scale and entry law are not derived")
                 out.append(_stored(name, Kind.SECOND_MOMENT, regime, v, batch, axes, moments, power=2,
@@ -220,7 +237,7 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
                 continue
             for s in statistics:
                 label = s.label if len(statistics) > 1 else None
-                out.append(_moment(name, regime, s, stored_grad, batch, eps, axes, moments, label))
+                out.append(_moment(name, regime, s, stored_grad, batch, eps, axes, moments, label, input_law))
         if statistics and not isinstance(statistics, str):
             stated.append(INSTANTANEOUS_SQUARE)
         out.append(_stored(name, Kind.UPDATE, Regime.TRAINED, _times(r.mu, over_alpha), step, axes, schedule))
@@ -261,6 +278,7 @@ class Window:
 
 
 def window(fmt: Format, power: int, overflow_rate: float, underflow_rate: float) -> Window:
+    """Bounds for the entry law alone; a Stored row also needs its whole-tensor support law."""
     tail, inner = beyond_quantile(overflow_rate), within_quantile(underflow_rate)
     root = 1 / power
     return Window(float(fmt.overflow) ** root / tail, float(fmt.normal) ** root / inner,
@@ -276,7 +294,7 @@ class Fractions:
 
 
 def fractions(fmt: Format, rms: float, power: int = 1) -> Fractions:
-    """Predicted event fractions for a tensor whose law variable has RMS ``rms``."""
+    """Event fractions within the entry law of RMS ``rms``; excludes any inactive-support mixture."""
     root = 1 / power
     return Fractions(beyond(float(fmt.overflow) ** root / rms), within(float(fmt.normal) ** root / rms),
                      within(float(fmt.flush) ** root / rms))
@@ -307,8 +325,9 @@ def crossings(tensors, fmt: Format, base: Mapping[Key, float], base_sizes: Mappi
             out.extend(RangeCrossing(t, fmt.name, axis, threshold, None, rms.reason)
                        for axis in base_sizes for threshold in Threshold)
             continue
-        if t.law is not None:
-            out.extend(RangeCrossing(t, fmt.name, axis, threshold, None, t.law.reason)
+        law = t.range_law
+        if law is not None:
+            out.extend(RangeCrossing(t, fmt.name, axis, threshold, None, law.reason)
                        for axis in base_sizes for threshold in Threshold)
             continue
         bounds = window(fmt, t.power, overflow_rate, underflow_rate)
@@ -337,10 +356,10 @@ def fixed_scale(tensors, fmt: Format, placement: float, overflow_rate: float,
     """Each tensor's RMS after a per-tensor scale fixed at the base point puts it at log-position ``placement`` of its
     window (0: the subnormal bound, 1: the overflow bound): `crossings` of these bases are its drift out of ``fmt``.
     Needs no base value, as the scale absorbs it. A tensor whose window is empty or whose entry law is not derived
-    (`Stored.law`) gets none (`crossings` reports it)."""
+    (`Stored.range_law`, including unknown support mixtures) gets none (`crossings` reports it)."""
     out = {}
     for t in tensors:
-        if t.law is not None:
+        if t.range_law is not None:
             continue
         bounds = window(fmt, t.power, overflow_rate, underflow_rate)
         if not bounds.empty:
@@ -353,12 +372,13 @@ def fixed_scale(tensors, fmt: Format, placement: float, overflow_rate: float,
 @dataclass(frozen=True)
 class LossScale:
     """Loss scales keeping a group's loss-scaled tensors in [subnormal bound, overflow bound] at ``ratios``: the
-    window [low, high] (empty if low > high; None: a base RMS is missing), and per axis the size where low meets high
-    as it grows (None: never along it, or a base missing)."""
+    window [low, high] (empty if low > high; None: undetermined), and per axis the size where low meets high
+    as it grows (None: never along it, or undetermined). ``why`` names an unproved whole-tensor entry law."""
     group: str | None              # a parameter, or None for one scale shared by every group
     low: float | None
     high: float | None
     closes: tuple[tuple[str, float | None], ...]
+    why: str | None = None
 
 
 def loss_scale(tensors, fmt: Format, base: Mapping[Key, float], ratios: Mapping[str, float],
@@ -368,12 +388,16 @@ def loss_scale(tensors, fmt: Format, base: Mapping[Key, float], ratios: Mapping[
     unscaled before the optimizer step); weights, updates and v (accumulated from unscaled gradients) are untouched.
     Only the rows of one ``regime`` coexist (`at_regime`): init and trained gradients are never in one step.
     Loss-scaled tensors are linear in the loss gradient (power 1), so S multiplies their law RMS. A member open along
-    an axis (`Stored.open`) leaves the window None where ``ratios`` move that axis, and no closing size along it."""
+    an axis (`Stored.open`) leaves the window None where ``ratios`` move that axis, and no closing size along it.
+    An unproved entry law or support mixture refuses the entire group's window with ``why``."""
     members = [t for t in at_regime(tensors, regime) if t.loss_scaled and (group is None or t.param == group)]
     if not members:
         raise ValueError(f"no loss-scaled tensor in group {group}")
     if any(t.power != 1 for t in members):
         raise ValueError("a loss-scaled tensor is linear in the loss gradient: power 1")
+    laws = tuple(dict.fromkeys(t.range_law.reason for t in members if t.range_law is not None))
+    if laws:
+        return LossScale(group, None, None, tuple((axis, None) for axis in base_sizes), "; ".join(laws))
     if any(not isinstance(t.rms, Mono) or t.key not in base for t in members):     # no single power law
         return LossScale(group, None, None, tuple((axis, None) for axis in base_sizes))
     opened = frozenset().union(*(t.open.axes for t in members if t.open))

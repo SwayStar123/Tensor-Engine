@@ -41,45 +41,16 @@ in `tests/test_generality_audit_<area>.py`.
 - **evidence**: `test_batch_statistics_are_not_per_position_scale_invariant`.
 - **files**: `primitives/norm.py`.
 ## O-1a
-- **fixed:** Each transform declares whether it executes a running second moment (`keeps_second_moment`; Grafted ORs
-  its parts, wrappers forward it) and its stored statistics (`second_moment_statistics`), read by range and
-  compounding independently of `second_moment_sized`: normalising Q / RMS(Q) changes neither the executed EMA nor its
-  scale (spheres, LAMB keep their inner's rows, under `INSTANTANEOUS_SQUARE`). A `MomentStatistic` entry adds `terms`
-  squares, `read` of them nonzero, summed or averaged, with eps inside each term where the damping sits there (power
-  2): its root is max(g sqrt(read), sqrt(terms eps)) (over sqrt(terms) for a mean). A sparse lookup's Adafactor R
-  sums 1 read square but vocab eps: with eps ~ g^2 its scale is n g^2, not g^2. Each statistic also carries its
-  `support` (the share of entries a step's read columns feed; a lookup's C and per-entry v: read / vocab, the gradient
-  row likewise) and its base `counts`: rows are the law on the support. Compounding reads flush and eps from the
-  damping's place: only a fused undamped one-square update has a flush law (`flushed_fraction`). Blocks are undetermined:
-  their squares and reduction round before the EMA gain (`intermediate-rounding`); eps on sqrt(v)
-  compares eps with the flush gradient, eps inside v its root, and the executor adds it to v as its own rounded term,
-  so an entry flushes only where eps flushes too (`onsets` intersects both conditions); the fraction helper refuses
-  eps inside v (`damped-statistic`). The schedule's refusal reads
-  `uncorrected_damped_moment` part by part.
-- **refused (r5):** range keeps one stated entry law only for one undamped square per entry: a block's statistic
-  (a rounded mean of squares) or eps inside v (a floor) has its exponent but no event rates
-  (`Stored.law`). With distinct ids and fixed per-token derivatives, a lookup's read share grows like B, its active
-  gradient entries fall like B^-1 and its active column statistics like B^-2. Occupancy and conditional laws in
-  general are not derived, so its gradient and statistic rows leave batch open.
-  Compounding reading its gradient is undetermined (`sde.sparse_batch_law`).
-- **refused (coupled L2):** `Optimizer.second_moment_statistics_for` refuses `coupled-l2-statistic` in range and
-  compounding: the executed input is g + lambda W, whose joint scale, support and entry law are not derived. A dense
-  weight fills unread columns before the EMA; the data gradient's sparse declarations no longer describe its moments.
-- **open**: input scale, entry law and clock of moments of other than the raw gradient's squares (post-moment Q(G)^2,
-  Shampoo / SOAP Grams: undetermined rows and conditions, no format placement).
-- **evidence**: `test_range_lists_the_executed_second_moment`, `test_declared_second_moment_is_the_executed_state`
-  (`tests/test_generality_audit_calculus.py`); `test_factored_statistics_are_stored_as_the_sums_the_executor_keeps`,
-  `test_a_damped_factored_moment_on_a_sparse_lookup_sums_eps_over_its_stored_fan`,
-  `test_an_undamped_statistic_on_a_sparse_lookup_holds_its_law_on_its_read_columns` (`tests/test_precision_range.py`);
-  `test_coupled_l2_moments_refuse_the_data_gradients_sparse_scale_and_support`,
-  `test_coupled_l2_statistics_are_refused_for_every_partition_and_consumer` (`tests/test_precision_range.py`);
-  `test_a_lookups_batch_law_on_its_read_columns_is_not_derived`,
-  `test_an_undeclared_moment_law_has_no_format_placement`,
-  `test_a_block_or_floored_statistic_has_no_square_law_window` (`tests/test_precision_range.py`);
-  `test_a_damped_statistic_has_no_undamped_flush_fraction`, `test_eps_inside_v_flushes_only_with_it`,
-  `test_a_fixed_block_flush_law_refuses_intermediate_rounding`,
-  `test_a_fixed_block_mean_rounds_to_the_zero_gain_tie`
-  (`tests/test_compounding_bias.py`).
+- **contract:** Transforms declare executed second moments, their sums/means, support, damping and correction;
+  wrappers compose these independently of step sizing. Range retains conditional magnitude exponents, but refuses
+  whole-tensor rates without a support law (`sparse-support-range`), including fixed vocabularies. Loss scaling
+  refuses the whole group if any member's entry law is unproved.
+- **limitations:** Block and floored entry laws, lookup occupancy/batch laws, transformed-gradient and Gram moments
+  remain undetermined. Coupled L2 requires the joint law of g + lambda W (`coupled-l2-statistic`). Compounding refuses
+  block flush fractions (`intermediate-rounding`) and eps-inside-v fractions (`damped-statistic`).
+- **evidence:** Executed state declarations: `tests/test_generality_audit_calculus.py`; stored scales and range
+  refusals: `tests/test_precision_range.py` (including `test_sparse_lookup_range_consumers_refuse_whole_tensor_rates`);
+  damping and rounding: `tests/test_compounding_bias.py`.
 - **files**: `calculus.py`, `relative.py`, `precision/range.py`, `compounding.py`.
 ## O-1b
 - **fixed:** SDE reads `second_moment_sized`. A raw retraction takes the inner Q before retraction, so its second-
@@ -183,34 +154,14 @@ in `tests/test_generality_audit_<area>.py`.
 - **replacement**: one averaging law over a declared axis (keys, features, depth).
 - **files**: `primitives/base.py`, `attend.py`, `softmax.py`, `claims/`.
 ## A2-2
-- **fixed:** `rank_one_lifts` compares total gain at rank one against the resolved transform: the step's entry per unit
-  lr read through the optimizer's own lr (a chain's transform entry, a normalised sphere's radius, a raw sphere's inner
-  entry), plus `update_gains`, along the requested axis, with P_eff the declared one. Only the rank-one control moves
-  settings tied to the rank (`Transform.at_rank`); a reading pair that changes to or from sign is refused, and so is a
-  lift where the resolved eps outgrows the quantity it damps at rank one while the step reads that quantity's size
-  (`Expression.powers_of`). Each `Bound` names its parameters and lifts and states the rank reading's premise.
-  The one-use premise is per parameter: its gradient-contributing uses per step (`bounds.executed_uses`: batch x sequence x
-  broadcast copies, x the blocks a depth-tied parameter runs in; not growing along the axis) must be one; an unknown
-  count refuses a nonzero lift (a tied W in 4 layers has executed first-gradient rank 4; even one base layer grows
-  on a joint width/depth ray). Parameter-detached applications contribute no gradient terms. A use in overlapping
-  stream blocks refuses with `overlapping-stream-blocks` where a rank premise is needed: block membership alone
-  does not establish which stream's depth the executor repeats it over. Unchanged actions need no rank exemption.
-  Coupled L2 refuses a nonzero lift: the weight can supply full-rank directions.
-  Both measurement paths verify proposed lifts from recorded matrix inputs on every execution, refusing mismatched
-  or uncountable uses. The lift reads the executed optimizer, which `validate.Executed.first_step` carries.
-- **open**: executed unit-RMS / Adam checks at their declared P_eff and general Gaussian-spectrum coverage.
-  Raw/unconstrained Shampoo2 is checked on coordinate singular directions, with exact finite-damping correction;
-  its flat-spectrum premise remains stated (`docs/todo.md`).
-- **evidence**: `tests/test_bounds_rank.py` (control derivations incl. spheres and linear Muon; executed action ratio;
-  the damping-regime refusal with its exact finite-eps response; broadcast copies against a one-copy control; depth-tied uses;
-  `test_raw_shampoo_lift_matches_a_diagonal_executed_action`,
-  `test_only_gradient_contributing_applications_count_towards_rank`,
-  `test_overlapping_stream_blocks_need_no_rank_premise_for_an_unchanged_action`,
-  `test_coupled_l2_removes_the_grafts_rank_one_premise`,
-  `test_measure_validates_executed_uses_of_a_supplied_derivation`,
-  `test_module_measure_validates_each_parameters_executed_uses`,
-  `test_overlapping_stream_blocks_refuse_a_lift_on_a_joint_width_depth_ray`),
-  `tests/test_grades.py` (`test_a_step_reads_its_damped_quantity_at_its_power`).
+- **contract:** `rank_one_lifts` compares the executed optimizer's gain against its rank-one control at declared
+  P_eff. A nonzero lift needs exactly one gradient-contributing use per parameter, counting broadcast copies and
+  depth ties; both measurement paths check recorded executions. The bound states its rank premise.
+- **limitations:** Unknown or growing use counts, overlapping stream blocks, coupled L2, sign-branch changes and
+  damping-regime changes refuse nonzero lifts. Unit-RMS/Adam checks at declared P_eff and general Gaussian-spectrum
+  coverage remain open; raw Shampoo2's coordinate-direction checks retain a stated flat-spectrum premise.
+- **evidence:** `tests/test_bounds_rank.py` (control gains, executed actions and use guards);
+  `tests/test_grades.py::test_a_step_reads_its_damped_quantity_at_its_power` (damping dependence).
 - **files**: `bounds.py`, `calculus.py`, `assumptions.py`, `update_norms.py`, `validate.py`.
 ## F-1
 - **narrow**: `validate.py:824` module conformance backprops the output sum (rank-one head gradient; measured 1 vs 4
