@@ -23,6 +23,9 @@ criterion (E) (t = O(P_*), t = O(fan_out)), for independent ones (in probability
 ([log](findings_log.md#2026-11-10--the-grown-map-near-identity-is-not-given-by-tested-update-gains)).
 Entry-based rank discharge is removed: fresh entry exponents do not certify cached preconditioners on later gradients
 ([review finding](findings_log.md#2026-11-12--cached-gram-roots-refute-entry-based-rank-discharge)); flat steps retain rank and spectrum premises.
+The square exact-polar operator bound survives every rank and history; only its explicit primitive/composition
+certificates omit rank from the operator reading, leaving coefficient/attainment conditions stated
+([log](findings_log.md#2026-11-12--exact-polar-has-a-rank-independent-operator-bound)).
 
 Measured slopes at small sizes sit off the engine's exponents by more than their seed-set band, gated at offsets recorded on held-out seed sets or as strict expected misses ([findings log](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)). SGD W_r's 0.47 against the engine's 1.0 is not finite-size: a worst-case bound W_r does not attain (embed does).
 

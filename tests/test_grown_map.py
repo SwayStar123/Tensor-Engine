@@ -5,6 +5,7 @@ autograd's through `torch_ops`, and each example is checked against the derivati
 `grown-map near identity` staying stated."""
 import math
 import sys
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 
@@ -324,10 +325,12 @@ def test_operator_accounting_keeps_joint_spectrum_readings_separate_from_failure
     assert body.count(published) == 1
     assert "Entry-based counted-rank discharge is removed" in body
     assert "`full_rank_gradient` / `capped_rank_gradient`" in body
-    assert "`orthogonal_flat_spectrum` and `orthogonal saturated Newton-Schulz branch`" in body
+    assert "`orthogonal_flat_spectrum` and\n`orthogonal saturated Newton-Schulz branch`" in body
     assert "Final-head validation is pending" in body and "Earlier fd259eb runs do not validate" in body
     assert "a separate Windows reference verification" in body
     assert "separate from the derivation classifications above" in body
+    assert "NOTES_CX.md" not in body
+    assert len(body.split()) <= 850
     for stale in ("130 certified", "190 stated", "128 sign", "62 `full_rank_gradient`",
                   "except after a raw step under the Frobenius ceiling", "Nothing else changes",
                   "no change is expected", "found no survivor"):
@@ -335,7 +338,7 @@ def test_operator_accounting_keeps_joint_spectrum_readings_separate_from_failure
 
 
 def test_published_operator_accounting_rejects_stale_body():
-    """The fetched publication must match the current report, including rank, spectrum, retraction and validation."""
+    """Saved-body comparison rejects changes to rank, spectrum, retraction, totals and validation."""
     from tools.grown_operator_accounting import account, check_pr_body, pr_body
 
     report = account((("muon", derive_for(_branch(), MUON), MUON),))
@@ -351,6 +354,56 @@ def test_published_operator_accounting_rejects_stale_body():
         assert stale != published
         with pytest.raises(ValueError, match="published PR body differs"):
             check_pr_body(report, stale, validation)
+
+
+def test_default_grid_publication_is_brief_and_includes_all_joint_readings():
+    from tests.derivation_grid import derivation_cases
+    from tools.grown_operator_accounting import account, markdown, pr_body
+
+    report = account((label, derive_for(make(), optimizer, assumptions), optimizer)
+                     for label, make, optimizer, assumptions in derivation_cases() if label.endswith(" / default"))
+    body = pr_body(report)
+    assert body.count(markdown(report)) == 1
+    assert len(body.split()) <= 1000
+    assert body.count("## Assumption accounting") == body.count("## Validation") == 1
+
+
+def test_live_publication_check_fetches_github_and_rejects_stale_accounting(monkeypatch, tmp_path, capsys):
+    """The publication CLI reads GitHub, never substitutes its own generated draft or hides a fetch failure."""
+    import subprocess
+    from tools import grown_operator_accounting as accounting
+
+    report = accounting.account((("muon", derive_for(_branch(), MUON), MUON),))
+    validation = "Final revision: source-and-regenerated-artifacts-SHA. Raw summaries and exit codes."
+    recorded = tmp_path / "validation.md"
+    recorded.write_text(validation, encoding="utf-8")
+    monkeypatch.setattr(accounting, "derivation_cases", lambda: ())
+    monkeypatch.setattr(accounting, "account", lambda _cases: report)
+    monkeypatch.setattr(sys, "argv", ["accounting", "--check-live-pr", "SwayStar123/Tensor-Engine#190",
+                                     "--validation", str(recorded)])
+    calls = []
+    live = "130 certified / 190 stated; raw spheres exempt; entry-based rank discharge."
+
+    def fetch(command, **kwargs):
+        calls.append(command)
+        assert kwargs == dict(check=True, capture_output=True, text=True, encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0, live)
+
+    monkeypatch.setattr(accounting.subprocess, "run", fetch)
+    with pytest.raises(ValueError, match="published PR body differs"):
+        accounting.main()
+    assert calls == [["gh", "pr", "view", "190", "--repo", "SwayStar123/Tensor-Engine",
+                      "--json", "body", "--jq", ".body"]]
+    live = accounting.pr_body(report, validation)
+    accounting.main()
+    assert "Live PR body matches" in capsys.readouterr().out
+
+    def failed_fetch(command, **kwargs):
+        raise subprocess.CalledProcessError(1, command, stderr="network unavailable")
+
+    monkeypatch.setattr(accounting.subprocess, "run", failed_fetch)
+    with pytest.raises(subprocess.CalledProcessError):
+        accounting.main()
 
 
 @pytest.mark.parametrize("wide", ("1/2", "1", "2"))
@@ -393,10 +446,10 @@ def test_rank_retention_is_independent_of_axis_names_and_entry_normalization(axi
 
 def test_rank_retention_does_not_probe_entry_rules(monkeypatch):
     """A fresh entry rule establishes no history-wide operator certificate."""
-    def no_probe(self, cap):
+    def no_probe(self, *args):
         raise AssertionError("rank retention must not probe entries")
 
-    monkeypatch.setattr(UnitRMS, "ranked", no_probe)
+    monkeypatch.setattr(UnitRMS, "entry", no_probe)
     fan = Mono.of(fan_in="1/10")
     transform = UnitRMS(Dual(kind="spectral", fan_in=fan, fan_out=fan,
                              orthogonaliser="exact_polar"), by="actual")
@@ -408,7 +461,7 @@ def test_rank_retention_does_not_probe_entry_rules(monkeypatch):
 def test_a_blocked_flat_step_keeps_its_rank_despite_sqrt_rank_entries(transform):
     """Block entry exponents do not discharge rank; the primitive's existing rank premise is kept once."""
     g, fi, fo = Mono.of(gradient=1), Mono.of(fan_in=1), Mono.of(fan_out=1)
-    assert transform.ranked("one").entry(g, fi, fo) + N * Fraction(1, 2) == transform.entry(g, fi, fo)
+    assert replace(transform, rank="one").entry(g, fi, fo) + N * Fraction(1, 2) == transform.entry(g, fi, fo)
     assert transform.pins_flat_rank
     assert with_rank_premise(transform, transform.assumes, transform.assumes) == transform.assumes
 
@@ -511,20 +564,55 @@ def test_a_rank_one_pinned_step_breaks_its_stated_premise(name):
     assert _rms_below(unit, _row_witness(unit)) >= 2 * _tested_gain(d, "W_a", n)
 
 
-@pytest.mark.parametrize("transform", (EXACT_POLAR, UnitRMS(EXACT_POLAR, 0.2, by="shape"),
-                                       Grafted(EXACT_POLAR, EXACT_POLAR)))
-def test_sqrt_rank_entries_alone_keep_the_counted_rank_premise(transform):
-    """Even a valid polar first-step bound does not reinstate the removed history-wide discharge."""
+@pytest.mark.parametrize("transform", (EXACT_POLAR, Grafted(EXACT_POLAR, EXACT_POLAR),
+                                       Clipped(EXACT_POLAR, d=0.01),
+                                       Clipped(Grafted(EXACT_POLAR, EXACT_POLAR), d=0.01)))
+def test_exact_square_polar_operator_bound_needs_no_rank_premise(transform):
+    """The declared history-wide bound certifies the operator even when the counted full rank is false."""
     assert transform.pins_flat_rank and with_rank_premise(transform, (), ()) == (FULL_RANK_GRADIENT,)
     optimizer = Chain(transform, "flat")
     d = derive_for(_branch(), optimizer)
-    assert d.grown_operators["W_a"] == (FULL_RANK_GRADIENT,) and FULL_RANK_GRADIENT in d.stated
+    assert d.grown_operators == {"W_a": (), "W_b": ()}
+    assert GROWN_MAP_NEAR_IDENTITY in d.stated
+    # Operator upper bounds do not discharge coefficient/attainment conditions.
+    assert FULL_RANK_GRADIENT in d.stated
     n = 64
     at = {"width": n, "depth": 1}
     step = _batch_one_step(optimizer, d, n, seed=n, lr=parameterize(d, optimizer)["W_a"].lr.value(at))
     certified = d.params["W_a"].mu.value(at) * _tested_gain(d, "W_a", n)
     # a rank-one step: its Frobenius norm is its operator; equality up to the two sides' rounding
     assert _rms_above(step) <= certified * (1 + 8 * EPS) * (1 + 2 * n * n * EPS)
+    state = {}
+    for t, gradient in enumerate((torch.zeros(n, n, **DOUBLE), torch.eye(n, **DOUBLE), torch.ones(n, n, **DOUBLE),
+                                  torch.zeros(n, n, **DOUBLE), torch.diag(torch.arange(n, **DOUBLE))), 1):
+        direction = transform.execute(gradient, state, t, DEFAULT_BETAS, DEFAULT_EPS)
+        # An SVD/matrix product has O(n^2) rounding; no spectrum flattening or rank lower bound is assumed.
+        assert torch.linalg.matrix_norm(direction, ord=2).item() <= 1 + 2 * n * n * EPS
+
+
+@pytest.mark.parametrize("transform", (Orthogonal(), CAPPED_POLAR, UnitRMS(EXACT_POLAR, by="actual"),
+                                       UnitRMS(EXACT_POLAR, by="shape"), Relative(EXACT_POLAR),
+                                       PostSecondMoment(EXACT_POLAR), Kronecker(e_left=0.25, e_right=0.25),
+                                       Grafted(Elementwise(), EXACT_POLAR)))
+def test_operator_certificates_refuse_undeclared_transform_compositions(transform):
+    """Neither entry formulas, an inner certificate nor spectral structure is an operator declaration."""
+    assert transform.operator_bound(N, N) is None
+    d = derive_for(_branch(), Chain(transform))
+    assert d.grown_operators["W_a"]
+    assert any(s in d.grown_operators["W_a"] for s in (FULL_RANK_GRADIENT, CAPPED_RANK_GRADIENT))
+
+
+@pytest.mark.parametrize("wide", ("1/2", "2"))
+def test_square_polar_operator_certificate_refuses_other_use_fans(wide):
+    d = derive_for(_branch(wide=wide), EXACT_MUON)
+    assert d.grown_operators == {"W_a": (FULL_RANK_GRADIENT,), "W_b": (FULL_RANK_GRADIENT,)}
+
+
+@pytest.mark.parametrize("step", ("normalized", "tangent"))
+def test_polar_operator_certificate_does_not_cover_a_manifold_step(step):
+    d = derive_for(_branch(), Sphere(EXACT_MUON, step=step))
+    assert d.grown_operators["W_a"] == (FULL_RANK_GRADIENT,)
+    assert RETRACTED_UPDATE_OPERATOR in d.param_stated["W_a"]
 
 
 def test_a_bare_flat_declaration_states_its_rank():
@@ -576,7 +664,7 @@ def test_a_fresh_kronecker_step_cannot_discharge_its_counted_rank(power):
     assert d.grown_operators["W_a"] == (CAPPED_RANK_GRADIENT, *_spectrum(optimizer, d))
     assert CAPPED_RANK_GRADIENT in d.stated
     g = Mono.of(gradient=1)
-    carried = (transform.ranked(CAP).entry(g, N, N) - transform.ranked("one").entry(g, N, N)).get("width")
+    carried = (transform.entry(g, N, N) - replace(transform, rank="one").entry(g, N, N)).get("width")
     excess = CAP.get("width") / 2 - carried
     assert excess == CAP.get("width") * (Fraction(1, 2) - 2 * power)
     for n in (64, 256, 1024):
@@ -721,7 +809,7 @@ def test_a_manifold_steps_retraction_is_stated_outside_its_transform():
     lr (sqrt(n) - 1) / 2. Stated, not certified."""
     optimizer = Sphere(EXACT_MUON, step="raw")
     d = derive_for(_branch(), optimizer)
-    assert d.grown_operators["W_a"] == (FULL_RANK_GRADIENT,) and FULL_RANK_GRADIENT in d.stated
+    assert d.grown_operators["W_a"] == () and FULL_RANK_GRADIENT in d.stated
     assert RETRACTED_UPDATE_OPERATOR in d.param_stated["W_a"] and RETRACTED_UPDATE_OPERATOR in d.stated
     assert DECAYED_UPDATE_OPERATOR not in d.stated                                    # the radius replaces decay
     n, lr = 256, 1e-6
@@ -736,7 +824,7 @@ def test_decoupled_decay_is_stated_outside_its_transform():
     """Muon with decoupled decay at a spectrally coherent W = sqrt(n) v v^T (||W||_op = ||W||_F = sqrt(n)): the polar
     part of the step has RMS operator lr, the decay part lr wd sqrt(n) along v. Stated, not certified."""
     d = derive_for(_branch(), EXACT_MUON)
-    assert d.grown_operators["W_a"] == (FULL_RANK_GRADIENT,) and DECAYED_UPDATE_OPERATOR in d.param_stated["W_a"]
+    assert d.grown_operators["W_a"] == () and DECAYED_UPDATE_OPERATOR in d.param_stated["W_a"]
     n, lr, wd = 64, 1e-3, 1.0
     gen = torch.Generator().manual_seed(n)
     v = torch.ones(n, **DOUBLE) / math.sqrt(n)

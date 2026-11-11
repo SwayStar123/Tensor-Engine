@@ -50,7 +50,7 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS,
                      ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
-from .errors import DerivationError, RankCapRefused
+from .errors import DerivationError
 from .exponents import ONE, Mono, mono_min
 from .grades import Expression, Grade, Norm, State
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
@@ -476,13 +476,14 @@ class Transform:
 
     @property
     def pins_flat_rank(self) -> bool:
-        """Flat operator readings retain their counted-rank premise. Entry exponents alone do not certify the
-        executed history's spectrum, including cached preconditioners (`with_rank_premise`)."""
+        """Flat entry/attainment readings retain counted rank. Only a separate primitive operator bound can avoid
+        that premise for an upper bound; entry exponents do not certify cached history (`with_rank_premise`)."""
         return self.structure == Structure.FLAT and self.cap != ONE
 
-    def ranked(self, cap) -> Transform:
-        """This transform with its step's rank cap set to ``cap`` (only the part whose rank the step has)."""
-        return with_settings(self, rank=cap)
+    def operator_bound(self, fi: Mono, fo: Mono) -> Mono | None:
+        """A rank-independent RMS operator upper-bound exponent per unit lr, for every input and history.
+        None unless this primitive explicitly certifies it; wrappers must declare their own bound."""
+        return None
 
     def needs_attained_step(self, capture_kept: bool = True) -> bool:
         """Whether its derived step rests on `attained step magnitude`: it is damped (eps enters its step) or its size
@@ -775,9 +776,6 @@ class Wrapper(Transform):
 
     def full_rank(self):
         return dataclasses.replace(self, inner=self.inner.full_rank())
-
-    def ranked(self, cap):      # not `with_settings`: it would reach a nested graft's norm part too
-        return dataclasses.replace(self, inner=self.inner.ranked(cap))
 
     def _inner_step(self, g, state, t, betas, eps, weight):
         self._executed()
@@ -2006,6 +2004,12 @@ class Orthogonal(Transform):
         (sing,) = FLAT_SINGULAR_VALUE.exponent(frob=ONE, rank=rank)
         return _spectral_entry(sing, rank, fi, fo)
 
+    def operator_bound(self, fi, fo):
+        # Only the square, nominal-full-rank polar rule: ||P(M)||_op <= 1 at every rank, including zero.
+        if self.cap is None and fi == fo and self.branch == "polar" and self.orthogonaliser.rules.unit_operator_bound:
+            return ONE
+        return None
+
     def eps(self, g, fi, fo):
         if self.orthogonaliser.rules.eps_inert:
             return None
@@ -2647,9 +2651,9 @@ class Grafted(Transform):
     def transposed(self):
         return Grafted(self.norm.transposed(), self.direction.transposed())
 
-    def ranked(self, cap):      # the direction's rank only (a graft onto itself, both: it executes that transform)
-        direction = self.direction.ranked(cap)
-        return Grafted(direction if self.norm == self.direction else self.norm, direction)
+    def operator_bound(self, fi, fo):
+        # Equal transforms execute the same step on their equal histories; the graft adds no scale.
+        return self.direction.operator_bound(fi, fo) if self.norm == self.direction else None
 
     def resolved(self, geometry):
         return Grafted(self.norm.resolved(geometry), self.direction.resolved(geometry))

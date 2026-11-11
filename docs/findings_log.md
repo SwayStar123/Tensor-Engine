@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-12 — Exact polar has a rank-independent operator bound
+
+PR #190 review, by inspection: ||P(M)||_op <= 1 for every rank, including zero, independently of momentum history.
+An explicit per-primitive certificate restores the square nominal-full-rank operator bound, equal-transform grafts
+and clipping only, at matching stored/use fans and no manifold or raw steps. Undeclared compositions refuse by
+default; entry formulas confer no certificate. Coefficient/attainment conditions, decay, retraction and grown-map
+near identity remain stated. Regression (cloud execution pending):
+`test_exact_square_polar_operator_bound_needs_no_rank_premise` checks the emitted-lr rank-one step and histories.
+This refines the blanket operator-premise retention below without restoring entry-based rank discharge.
+
 ## 2026-11-12 — Cached Gram roots refute entry-based rank discharge
 
 PR #190 review, by inspection: quarter-power Kronecker with r = sqrt(n) and cached roots maps a flat rank-r

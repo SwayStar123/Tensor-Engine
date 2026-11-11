@@ -2722,8 +2722,9 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
 
 def _descriptor_flat_operators(d: Derivation, optimizer, geometry) -> None:
     """The descriptor's evidence on its grown maps (`_grown_maps`), whose readings cover the transform's step only.
-    Flat readings retain the counted rank's premises and the transform's spectrum premises (`Stated.gradient_rank`);
-    entry exponents do not certify the executed history. The executed step's other parts are stated: decoupled decay
+    Flat readings retain rank and spectrum premises unless a primitive's history-wide operator bound alone proves
+    the tested ceiling. This changes only the operator reading, not coefficient/attainment assumptions.
+    Entry exponents do not certify the executed history. The executed step's other parts are stated: decoupled decay
     wherever the engine derives one (`Assignment.weight_decay`: no fixed radius), sized by the init (lr wd = Theta(1)), not the
     update, so no update ceiling bounds it; a constraint's retraction unless the Frobenius ceiling
     (claims.NORMALIZED_UPDATE_OPERATOR) certifies its raw spectral-ball projection. A Frobenius nearest point P on a
@@ -2739,7 +2740,15 @@ def _descriptor_flat_operators(d: Derivation, optimizer, geometry) -> None:
         (fi, fo), how = read_fans(op), rules.param_structure(op, d.assumptions)
         if how == transform.structure == Structure.FLAT:
             spectrum = tuple(s for s in transform.assumes if s.gradient_rank)     # what its entry rule rests on
-            d.grown_operators[op.output.name] = tuple(dict.fromkeys(reading + spectrum))
+            bound = transform.operator_bound(fi, fo)
+            # The bound covers the transform at the stored entry rule's lr, not a manifold's normalized step.
+            stored = geometry[p.name]
+            same_fans = fi == stored.read_fan_in and fo == p.fan_out
+            gain = mono_max(rules.update_gains(fi, fo, how, positions=fi, rank=rules.update_rank(op, d.assumptions)))
+            certified = (bound is not None and same_fans
+                         and (manifold is None or manifold.step == ManifoldStep.RAW)
+                         and (bound - transform.entry(ONE, fi, fo)).le(gain))
+            d.grown_operators[op.output.name] = () if certified else tuple(dict.fromkeys(reading + spectrum))
         rank = rules.update_rank(op, d.assumptions)
         ceiling = fi.le(mono_max(rules.update_gains(fi, fo, how, positions=fi, rank=rank)))
         bounded_retraction = (ceiling and manifold is not None and manifold.step == ManifoldStep.RAW

@@ -17,9 +17,5 @@ class ScaleTooComplex(DerivationError):
     """A scale whose max-of-mins form exceeds `exponents.MAX_MONOMIALS`: no piecewise power law of tractable size."""
 
 
-class RankCapRefused(ValueError):
-    """A transform that keeps no growing rank cap refused one."""
-
-
 class FrontendError(RuntimeError):
     """A model the frontend cannot turn into an engine graph."""

@@ -40,7 +40,7 @@ from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_D
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
                        _checked_rank, _entails_attainment, _linear_map, _rank_cap, read_rank)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
-from .errors import DerivationError, RankCapRefused
+from .errors import DerivationError
 from .exponents import ONE, Mono, mono_max, mono_min
 from .grades import Expression, Norm
 
@@ -235,6 +235,10 @@ class Clipped(Wrapper):
     def execute(self, g, state, t, betas, eps, *, weight=None):
         u = self._inner_step(g, state, t, betas, eps, weight)
         return u / (u.pow(2).mean().sqrt() / self.d).clamp_min(1.0)
+
+    def operator_bound(self, fi, fo):
+        # The executed scalar is in [0, 1], including while the clip binds.
+        return self.inner.operator_bound(fi, fo)
 
     def unit_ball(self):
         """The inner's where the clip cannot bind on it: every point of a radius-1 ball has entries, so RMS, at most 1
@@ -447,8 +451,8 @@ class SignOrthogonal(Orthogonal):
     def __post_init__(self):
         super().__post_init__()
         if isinstance(self.rank, Mono) and self.rank != ONE:
-            raise RankCapRefused(f"SignOrthogonal rank {self.rank}: Sign(M) keeps no rank cap; use 'one', 'full' or "
-                                 "'auto'")
+            raise ValueError(f"SignOrthogonal rank {self.rank}: Sign(M) keeps no rank cap; use 'one', 'full' or "
+                             "'auto'")
 
     @classmethod
     def variants(cls):
@@ -601,8 +605,8 @@ class PostSecondMoment(Wrapper):
                                  f"inner's filter, which has {tails}")
         if (self.block is SecondMoment.ENTRY and not self.inner.unresolved_rank
                 and self.inner.structure == Structure.FLAT and self.inner.cap is not None):
-            raise RankCapRefused(f"PostSecondMoment of {self.inner.name} with rank {self.inner.cap}: an entrywise "
-                                 "division of a flat update below full rank is not derived")
+            raise ValueError(f"PostSecondMoment of {self.inner.name} with rank {self.inner.cap}: an entrywise "
+                             "division of a flat update below full rank is not derived")
 
     @property
     def name(self):
