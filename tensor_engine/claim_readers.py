@@ -1,8 +1,7 @@
 """Which engine code reads each claim: one parse (no import, so no torch) of every `tensor_engine` module outside
 `claims/` (the claims state each other, which is not engine reading). A reader is a function or method whose code
 names the claim or reads a dataclass field a call fills with its name (``Activation.second_moment_claim``); module-level
-code is not scanned and a nested function counts with its enclosing one. The attainment table's forward lower-bound
-claims (`positivity.ATTAINS`) are read where the solver consults them. Printed under each claim and used by the
+code is not scanned and a nested function counts with its enclosing one. Printed under each claim and used by the
 formalization map; `used_by_references` / `resolves` check the `used_by` links."""
 from __future__ import annotations
 
@@ -180,7 +179,6 @@ def readers() -> dict[str, tuple[str, ...]]:
     """Claim (its `Claim.name`) -> the engine functions that read it (labels such as
     ``primitives.linear.Linear.rule_set.forward``)."""
     from . import claims, rulelang
-    from .claims.attainment import attains_table
     from .primitives import PRIMITIVES
     names = claim_names()
     facts = [_facts(path, names) for path in engine_sources()]
@@ -207,12 +205,4 @@ def readers() -> dict[str, tuple[str, ...]]:
     by_claim: dict[str, list[str]] = {}       # keyed by the claim's own (Lean) name
     for attr, labels in sorted(found.items()):
         by_claim.setdefault(getattr(claims, attr).name, []).extend(labels)
-    # the attainment table (`positivity.ATTAINS`) names lower-bound claims as data; the solver consults its forward
-    # entries only (`claims.attainment.forward_attained`), so those claims are read where that is called
-    tabled = sorted({detail for key, (how, detail) in attains_table().items()
-                     if how == "lower" and key[1] == "forward"})
-    consulted = [label for functions, _, _ in facts for label, used in functions
-                 if {"attains_table", "forward_attained"} <= used]
-    for claim in tabled:
-        by_claim.setdefault(claim, []).extend(consulted)
     return {claim: tuple(dict.fromkeys(labels)) for claim, labels in by_claim.items()}

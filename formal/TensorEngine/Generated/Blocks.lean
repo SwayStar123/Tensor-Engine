@@ -6,9 +6,11 @@ import TensorEngine.Proofs.Blocks.MoeShared
 import TensorEngine.Proofs.Blocks.MoeTrainGrad
 import TensorEngine.Proofs.Blocks.MqaG
 import TensorEngine.Proofs.Blocks.RandOut
+import TensorEngine.Proofs.Blocks.RandStream
 import TensorEngine.Proofs.Blocks.RectZdot.ClassRay
 import TensorEngine.Proofs.Blocks.RectZdot.OppPair
 import TensorEngine.Proofs.Blocks.RectZdot.WitnessT
+import TensorEngine.Proofs.Blocks.TrainAllExec
 import TensorEngine.Proofs.Blocks.TrainGrad
 import TensorEngine.Proofs.Blocks.TrainWit2
 open MeasureTheory

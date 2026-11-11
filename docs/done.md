@@ -3,6 +3,9 @@
   `transpose_sandwich_program` (Lemmas 2-3, union bound) on the executed GenX program; `chronology.ordered` discharges
   the init reading where W^T g is summed with nothing on the way up (10 params of 5 models lose it, after 5 break-it
   narrowings); the trained reading split out, stated.
+- **Smaller Lean modules (task 116, 2026-11-10).** Solver certificates: one module per solve, per gauge check and per
+  search; eight hand-written proof files split along their sections. Statements and `#print axioms` unchanged;
+  worst one-edit re-check 55.7 s -> 17.7 s (mean 6.4 s over 164 modules).
 - **Master defects 2 (2026-11-10).** `weight_scales` reads a parameter #141 drops (`Derivation.dropped`: zero at init,
   loss-invariant, gpt's key biases) as zero, not "no derived rule"; the loop-change differential also refuses #149's
   exact fixed point (the cap alone no longer changes the answer); `rules._certified`'s per-call guard, unreachable,
