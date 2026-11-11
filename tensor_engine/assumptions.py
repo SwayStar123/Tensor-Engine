@@ -1003,15 +1003,6 @@ INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
     "width-limit cross moment 0 (width before depth): at width n it is O(n^-1/2) per layer, so at a fixed width a deep "
     "enough stack can break the depth-uniform lower bound on the stream (`normalized_residual_forward_lower`)")
 
-ZERO_MEAN_INIT_DRAWS = Stated(
-    "zero-mean init draws",
-    "a norm backward's lower bound (`attainment.InitStructure.gradient_times_input_odd`) flips the engine's zero-mean "
-    "init draws (see 'module init redrawn'; a module's own init with a mean the two-seed test misses keeps a Theta(1) "
-    "radial share), and reads a vanishing fixed-size loss input's gradient as even: the loss a fixed function with a "
-    "continuous gradient near that input's limit (C^1 there; differentiability at the limit alone does not make the "
-    "gradient converge); no coordinate of the reduced dim holds a Theta(1) share of the norm's input or output "
-    "gradient")
-
 SYMMETRIC_ACT_INPUT = Stated(
     "symmetric activation input",
     "an activation's pre-activation is a centred Gaussian at init: the lower bounds of silu, gelu, gelu_tanh, relu6, "

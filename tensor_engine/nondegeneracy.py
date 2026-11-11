@@ -431,8 +431,7 @@ def witnesses(run, penalty: dict[str, float] | None = None):
     penalty = {**PENALTY, **(penalty or {})}
     result = {}
     calls, builds = _capture(lambda: result.setdefault("d", run()))
-    init = attainment.InitStructure(result["d"].graph, *zero_at_init(result["d"].graph, _zero(result["d"])),
-                                    forward=result["d"].forward)
+    init = attainment.InitStructure(result["d"].graph, *zero_at_init(result["d"].graph, _zero(result["d"])))
     sets, cache, symbolic = [], {}, attainment.Symbolic()
     infos_of = [_row_infos(call, builds[id(call.rows)], init, symbolic, cache) for call in calls]
     for k, (call, infos) in enumerate(zip(calls, infos_of)):

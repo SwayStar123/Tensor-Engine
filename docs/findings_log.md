@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-11 — The norm backward is upper-only at init: parity certificates are unsound through contractions
+
+P39 gated `rms_norm_backward_lower_init` / `l2_norm_backward_lower_init` per norm by a flip certificate (u x odd under a
+zero-mean draw's slice reaching the reduced dim coordinate-wise). Three re-reviews broke it: a gain's forward parity
+dropped its draw (x = relu(W h) g, share → 1/π); a bias read once flips with W only globally, not per slice (share
+b²/(b² + ms(W h))); and a contraction over a growing dim keeps no parity, though it carries dependence along an
+untouched dim (x = (|a|²/n) w read by n⁻² w: u ∥ x, the l2 VJP keeps (ε/(S + ε))² = Θ(n⁻²) of the certified bound).
+Init parities are a limit bookkeeping, not an exact symmetry, so every norm backward term now reads upper_only at init
+(stated `bounded radial share`) and the certificate, its hooks and `zero-mean init draws` are gone. Kept: a drawn
+gain's (and lerp / pool / sink / depth-read parameter's) forward parity (`param_parity`), which corrects provenance's
+coherence (sum_i relu(h_i) g_i is CLT). Open: the coefficient certificates and first-step constant still read the
+uncorrelated kept fraction 1 − r(2 − r)/n.
+
 ## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
 
 P49 (gpt-6-pro, pro_answers/p49.txt; referee pro_answers/verify/p49.md: 14 correct, one gap repaired by sigma_0 = 1),
@@ -129,11 +142,8 @@ consumer's transpose Gaussians. `claims.norm` said "init: ~1/n" and `rms_norm_ba
 its uncorrelated example even when δ is built from W y. Executed RMSNorm (32 draws, width 512): share 0.495 / 0.746
 against 1/2 / 3/4 (sum bound 2/3 rejected), the norm backward keeping 0.505 / 0.254 of its bound against 1 − 1/n. The
 exponent reading stands (the gap Π_w (1 + ρ_w)⁻¹ is Θ(1) for fixed consumers); the statements are corrected and
-`radial_share_bound` proves the Hilbert-space core. The attainment table reads `rms_norm_backward_lower_init` only where
-a zero-mean draw's slice c reaches x and u only at coordinate c of the reduced dim, u x odd under it (`STRUCTURAL`): a
-mean(w) shared by every coordinate gives share 1 even through growing tensors (x = mean(w) w), so a norm a fresh
-readout reads directly certifies, a pre-norm whose consumer's transpose reads its own forward does not. Open: the
-coefficient certificate's norm backward and the first-step constant still read an uncorrelated gradient (removed share r(2 − r)/n).
+`radial_share_bound` proves the Hilbert-space core. (The per-norm attainment gate added here was withdrawn on
+2026-11-11: the norm backward is upper_only at init.)
 
 ## 2026-11-10 — A nonzero Z-dot coefficient does not make the limit non-Gaussian
 

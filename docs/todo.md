@@ -101,10 +101,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   symmetry analysis (task 113), theorems P39-P47 (gpt-6-pro).
   P39 open: the sandwich and radial hypotheses on the limit row map (`GenX.zG`, rectangular) and a graph decision
   of per-matrix use order; with both, their init readings discharge per use (fixed consumers and aspect ratios).
-  The norm backward's attainment is gated by gradient parity (u x odd under a zero-mean draw, a growing statistic, a
-  vanishing fixed-size loss input; stated `zero-mean init draws`); the coefficient certificate and first-step
-  constant still read an uncorrelated gradient. Conservative: multi-head / multi-loss readouts with no flip making
-  u x odd read upper_only though their share is ~1/n.
+  The norm backward is upper_only at init everywhere (init parities are no exact symmetry through contractions;
+  findings 2026-11-11); the coefficient certificate and first-step constant still read an uncorrelated gradient.
   P42/P43/P49 (114c, 114f): open are the positions axis of `head-averaged scores`, the optimal k_t, the sharp
   T >= 2 score-convergence thresholds (P49 at beta = 2/3: gamma < 3/(4 zeta_T) vs failure from 3/(4T)), spread
   at the engine's derived keys rate past t = 2, and any `spread attention` discharge (data and loss facts).

@@ -195,12 +195,6 @@ class Linear(Primitive):
     def local_along(self, op, dim, index):
         return dim not in summed_side(op)
 
-    def local_param(self, op):
-        return True                         # row c of W (its output side) writes output coordinate c only
-
-    def summed_products(self, op):
-        return True                         # W x sums W_oc x_c over the input side
-
     def stated(self, op, assumptions=None):
         """Conditions behind the random-matrix readings and sign-update gains."""
         update = () if assumptions is None else rules.tested_use_stated(
@@ -392,10 +386,6 @@ class Linear(Primitive):
         # after the other side: correlated with the vectors fed there (W^T tanh(W h) with h, at O(fixed side / n)^1/2),
         # through a fixed-size sum whose sign the parities do not follow: mixed
         return provenance.par_generic(y, *(sweep.out.parity[t.name] for t in sweep.fed[(p.name, not transpose)]))
-
-    def backward_parity(self, op, g, xs, p):
-        # J = W whatever the input: W^T g flips with W and g only
-        return [provenance.par_mul(g, p), *super().backward_parity(op, g, xs, p)[1:]]
 
     def change_coherence(self, op, trained, assumptions, zero):
         if provenance.kind_of(op.param) == "nn" or not provenance.grows(summed_side(op)) or op.param.name in zero:

@@ -1237,3 +1237,16 @@ def test_zero_mean_reads_only_the_independent_sums_that_are_the_output(build, ex
     prov = init_provenance(graph)
     assert [c.coherent for c in prov.contractions if c.op == name] == [False]
     assert zero_mean(name, prov) is expected
+
+
+@pytest.mark.parametrize("law, coherent", [("normal", False), ("const", True)])
+def test_a_drawn_gain_makes_its_output_odd(law, coherent):
+    """sum_i relu(h_i) g_i: a traced "normal" gain is a sign-symmetric draw (`param_parity`), so the sum is odd in g
+    and a CLT fluctuation; a const gain leaves relu's mean, an LLN sum."""
+    g = Graph()
+    d_in, hidden = g.dim("in"), g.dim("hidden", width=1)
+    g.init_laws["g"] = law
+    y = g.gain(g.act(g.linear(g.input("x", d_in), hidden, "W"), "relu", name="r"), "g", (hidden,))
+    g.loss(g.feature_reduce(y, (hidden,), (), "s", "sum", (2,), False))
+    (record,) = init_provenance(g).contractions
+    assert record.op == "s" and record.coherent is coherent

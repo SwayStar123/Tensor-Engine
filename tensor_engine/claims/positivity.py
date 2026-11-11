@@ -20,8 +20,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
-from ..assumptions import INIT_STREAM_BRANCH_ORTHOGONALITY, SYMMETRIC_ACT_INPUT, ZERO_MEAN_INIT_DRAWS
-from ..graph import Dim
+from ..assumptions import INIT_STREAM_BRANCH_ORTHOGONALITY, SYMMETRIC_ACT_INPUT
 from .act_lower import ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER
 from .core import F, Claim, PROBABILITY, claim_exports
 from .elementwise import ACT_HARDSIGMOID_FORWARD, ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
@@ -238,8 +237,8 @@ L2_NORM_OUTPUT_LOWER = Claim(
 
 RMS_NORM_BACKWARD_LOWER_INIT = Claim(
     name="rms_norm_backward_lower_init",
-    used_by=("ATTAINS (norm backward, rms kind, at init: the term g + gain - x of `rms_norm_backward` is attained), "
-             "per norm where STRUCTURAL's conditions hold"),
+    used_by=("the RMS norm's executed backward constant (its kept fraction 1 - r (2 - r) / n); not ATTAINS, whose "
+             "norm backward rows are upper_only at init"),
     statement=("For a gradient uncorrelated across coordinates the RMSNorm backward (`Ops.rmsnormVjp`, the executed "
                "vector-Jacobian product) removes only a 1/n share of its energy with the radial component: for a fixed "
                "input x (n > 0, eps >= 0, "
@@ -251,14 +250,8 @@ RMS_NORM_BACKWARD_LOWER_INIT = Claim(
                "hypotheses, the rule's reading mean(u^2)/(ms + eps), exponent g + gain - x, is attained at init with constant 1 - 1/n >= 1/2 "
                "(n >= 2). At init u need not be uncorrelated (delta built from W applied to the normalised output, "
                "e.g. a loss on it): the share can be Theta(1), the constant then `radial_share_bound`'s. The engine "
-               "reads this claim for a norm only where the graph shows a per-coordinate flip: a zero-mean draw whose "
-               "slice c along a growing reduced dim reaches x and u only at coordinate c (no reduction or contraction "
-               "over that dim on the way), with u x odd under it (u odd and x even, as under a fresh readout of y, or "
-               "u even and x odd): flipping the slices independently makes u x / n a Rademacher average, so "
-               "cos^2(u, x) -> 0 (P39's executed radial share) where no coordinate holds a Theta(1) share; a loss "
-               "input of no growing dim counts as deterministic only where its derived init scale vanishes, and the "
-               "draws are the engine's (stated `zero-mean init draws`); "
-               "elsewhere the term is upper_only. "
+               "has no per-graph test of uncorrelatedness, so the term is upper_only at init too (stated `bounded "
+               "radial share`). "
                "In TRAINING the radial share is not controlled (a gradient aligned with x cancels): "
                "there the term is an upper bound only (the assumption stated in `rms_norm_backward`)."),
     terms=RMS_NORM_BACKWARD.terms,
@@ -285,8 +278,7 @@ RMS_NORM_BACKWARD_LOWER_INIT = Claim(
 
 L2_NORM_BACKWARD_LOWER_INIT = Claim(
     name="l2_norm_backward_lower_init",
-    used_by=("ATTAINS (norm backward, l2 kind, at init: the term of `l2_norm_backward` is attained), per norm where "
-             "STRUCTURAL's conditions hold"),
+    used_by="the l2 analogue of `rms_norm_backward_lower_init`; not ATTAINS (norm backward rows upper_only at init)",
     statement=("The unit-L2 analogue of `rms_norm_backward_lower_init` (`Ops.l2normVjp`, S = sum_j x_j^2, "
                "S + eps > 0, n > 0): for u with pairwise uncorrelated L^2 coordinates of second moment s^2 and a fixed "
                "x: E[ms(dx)] = (1 - r (2 - r) / n) s^2 / (S + eps), r = S/(S + eps), exactly, hence "
@@ -591,18 +583,12 @@ def _renormalised_inputs(op, init) -> bool:
     return all(init.renormalised(t) for t in op.inputs[:2])
 
 
-def _gradient_times_input_odd(op, init) -> bool:
-    """u x odd under a per-coordinate flip along the reduced dim, so cos^2(u, x) -> 0
-    (`InitStructure.gradient_times_input_odd`)."""
-    return init.gradient_times_input_odd(op, op.attrs["over"].extents)
-
-
-def _growing_statistic(op, init) -> bool:
-    """The statistic sums over growing feature dims only, so the radial moment is a width-limit average."""
-    from ..provenance import grows          # cycle: provenance imports the claims
-    extents = op.attrs["over"].extents
-    return all(isinstance(e, Dim) for e in extents) and grows(extents)
-
+# the norm backward at init: attained only for a gradient uncorrelated across coordinates
+# (`rms_norm_backward_lower_init`), which no structural test certifies: P39's provenance-parity certificate failed three
+# times (the parities are not an exact flip symmetry through contractions)
+_NORM_BACKWARD_UPPER = ("upper_only: at init the output gradient's radial share is bounded below 1 (stated `bounded "
+                        "radial share`), not ~1/n: a backward built from the norm's own output keeps a Theta(1) share "
+                        "(`radial_share_bound`)")
 
 # Lower entries whose side conditions are structural: condition name -> predicate (op, `attainment.InitStructure`);
 # where one fails the entry reads as upper_only for that op. READINGS: what an attained entry rests on, stated where an
@@ -611,9 +597,6 @@ STRUCTURAL = {
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
-    **{('norm', 'backward', source, 0, role): {"gradient times input odd": _gradient_times_input_odd,
-                                                "growing statistic": _growing_statistic}
-       for source in ('rms_norm_backward', 'l2_norm_backward') for role in ('in0: g-x0', 'in0: g+sigma-x0')},
 }
 
 CLAIMS: tuple[Claim, ...] = (
@@ -1135,10 +1118,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('norm', 'delta', 'rms_norm_output', 0, 'sigma'):
         ("upper_only: the saturated bound (the output's own scale): attained only by a change comparable "
          'to the input (a rotation by Theta(1))'),
-    ('norm', 'backward', 'l2_norm_backward', 0, 'in0: g+sigma-x0'): 'lower: l2_norm_backward_lower_init',
-    ('norm', 'backward', 'l2_norm_backward', 0, 'in0: g-x0'): 'lower: l2_norm_backward_lower_init',
-    ('norm', 'backward', 'rms_norm_backward', 0, 'in0: g+sigma-x0'): 'lower: rms_norm_backward_lower_init',
-    ('norm', 'backward', 'rms_norm_backward', 0, 'in0: g-x0'): 'lower: rms_norm_backward_lower_init',
+    **{('norm', 'backward', source, 0, role): _NORM_BACKWARD_UPPER
+       for source in ('l2_norm_backward', 'rms_norm_backward') for role in ('in0: g+sigma-x0', 'in0: g-x0')},
     ('norm', 'param_activation', 'gain_param_gradient', 0, '1'):
         ('upper_only: the coherent term needs sum_c x_c not to cancel (an assumption: random-sign x over-'
          'estimates)'),
@@ -1292,8 +1273,7 @@ _PAIRED = {claim.name for claim in (ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_SIL
                                     ACT_HARDSWISH_LOWER, ACT_HARDSIGMOID_FORWARD)}
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
             **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items()
-               if key[0] == 'act' and how.startswith('lower: ') and how.removeprefix('lower: ') in _PAIRED},
-            **{key: ZERO_MEAN_INIT_DRAWS for key in STRUCTURAL if key[:2] == ('norm', 'backward')}}
+               if key[0] == 'act' and how.startswith('lower: ') and how.removeprefix('lower: ') in _PAIRED}}
 
 ATTAIN_KINDS = ("exact", "lower", "upper_only")
 

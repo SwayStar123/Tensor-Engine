@@ -516,7 +516,6 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - weight binade phase at base — conditional numerical regime — the stalled-fraction crossing holds the weight's binade position at the base RMS. At `precision.stagnation.BASE_PHASE`
 - write/erasure path noncancellation — conditional modelling assumption — the two gradient paths are bounded separately (dk^2 <= 2 (write^2 + erase^2)); their noncancellation is not derived. At `primitives.delta_rule.WRITE_ERASURE_NONCANCELLATION`
 - writes mean zero over depth — optimistic reading, stated — a stream write's part not shown identical in every block or mean zero is read as a CLT sum (sqrt L); a mean kept across blocks adds coherently (L). At `solve._tied_stated`
-- zero-mean init draws — conditional modelling assumption — the engine's init is applied (`Traced.init_` redraws a zero-mean base) and the loss is a fixed function, C^1 near a vanishing loss input's limit; stated where a norm backward's lower bound rests on it. At `assumptions.ZERO_MEAN_INIT_DRAWS`
 
 *(d) Not a derivation rule's assumption: diagnostic, executor or validation statements and solver obligations checked on the derived point* (10):
 

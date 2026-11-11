@@ -3606,8 +3606,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         derivation.stated += (statement,)
         for name in sorted({p for read in uncancelled for p in nearest_params(graph, read.tensor)}):
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
-    derivation.stated += tuple(s for s in structure.at_scales(derivation.forward).readings()
-                               if s not in derivation.stated)
+    derivation.stated += tuple(s for s in structure.readings() if s not in derivation.stated)
     if built.frozen_reads:
         fixed_point = previous_solve_fixed_point(*(sorted(v.owner for v in built.frozen_reads if v.kind == kind)
                                                    for kind in ("F", "T")))

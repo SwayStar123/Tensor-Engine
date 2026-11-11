@@ -122,10 +122,6 @@ class Gain(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], param_parity(op, sweep))       # w multiplies, independent of x
 
-    def backward_parity(self, op, g, xs, p):
-        # J = diag(w) whatever the input
-        return [provenance.par_mul(g, p)]
-
     def constants(self, op, step):
         return step.constants[0].where(step.constants[0] == 0, float("nan"))
 

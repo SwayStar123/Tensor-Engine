@@ -408,29 +408,6 @@ class Primitive:
         invariant to that change (its gradient there is the loss's derivative along it)."""
         return True if self.elementwise else None
 
-    def local_param(self, op: Op) -> bool:
-        """Whether the parameter's entry at a coordinate of an output-linked axis (`axis_links`) reaches only output
-        entries at that coordinate (`attainment.InitStructure.gradient_times_input_odd`). Default: elementwise ops."""
-        return self.elementwise
-
-    def flips_with_input(self, op: Op, out) -> bool:
-        """Whether `init_parity` reads the parameter's flip as tied to the input's (a sign-symmetric bias read once:
-        x + b keeps x's parity), so a flip of part of the input carries the parameter only along the axes the parameter
-        varies on (`attainment.InitStructure._forward_reach`; ``out``: `provenance.InitProvenance`). Default: not."""
-        return False
-
-    def multiplies_output(self, op: Op) -> bool:
-        """Whether the parameter multiplies the output coordinate by coordinate after everything else the op computes
-        (a norm's gain), so the rest of its backward reads the output gradient times the parameter
-        (`attainment.InitStructure.gradient_times_input_odd`). Default: not."""
-        return False
-
-    def summed_products(self, op: Op) -> bool:
-        """Whether each linked group without an output axis (`axis_links`) is summed as products of its operands'
-        entries at one coordinate (a matrix product), so one operand's gradient at a coordinate reads the others there
-        only (`attainment.InitStructure.gradient_times_input_odd`). Default: not."""
-        return False
-
     def declared_regime_reads(self, op) -> tuple[RegimeRead, ...]:
         """Diagnostic reads (`ratio_of`) of this variant, reported and never applied. The operand reads a forward
         applies are `Regime` effects of its rule set."""
@@ -978,13 +955,6 @@ class Primitive:
         """Parity of the output at init from the inputs' (`provenance.init_provenance`); ``sweep`` holds the
         analysis state (its result, the vectors fed to each weight, the op's transpose history)."""
         raise NotImplementedError(f"provenance: no parity rule for op kind {self.kind!r}")
-
-    def backward_parity(self, op: Op, g: Parity, xs: list[Parity], p: Parity) -> list[Parity]:
-        """Each input's gradient J_i^T g's parity under the exact flips from the output gradient's
-        (`attainment.InitStructure._gradient_sweep`; ``xs``, ``p``: the inputs' and parameter's). Default: J_i is a
-        generic function of the inputs and parameter, so g's parity survives only the flips leaving all of them even."""
-        jacobian = provenance.par_generic(*xs, p)
-        return [provenance.par_mul(g, jacobian) for _ in op.inputs]
 
     def accumulations(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
         """The sums the op computes (forward, backward, weight gradient), their gains read off the derivation ``d``

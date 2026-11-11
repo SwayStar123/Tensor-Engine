@@ -154,21 +154,18 @@ class Bias(Primitive):
     def init_parity(self, op, xs, sweep):
         # x's parity where b is zero or a sign-symmetric draw read once (mean zero over it); a draw others also read
         # is a source of its own (`lineage` keeps its entries); any other b breaks x's oddness, and x's law
-        if _reread_draw(op, sweep.out):
+        if _reread_draw(op, sweep):
             return provenance.par_merge(xs[0], provenance.source(op.param.name))
-        return provenance.par_generic(xs[0]) if _shifts(op, sweep.out) else xs[0]
-
-    def flips_with_input(self, op, out):
-        return op.param.name not in out.zero and not _shifts(op, out) and not _reread_draw(op, out)
+        return provenance.par_generic(xs[0]) if _shifts(op, sweep) else xs[0]
 
     def lineage(self, op, ins, sweep):
         read = super().lineage(op, ins, sweep)
-        if not _reread_draw(op, sweep.out):
+        if not _reread_draw(op, sweep):
             return read
         return lineage.merged([read, lineage.source(op.param.name, op.output.dims)])
 
     def law(self, op, ins, sweep):
-        return None if _shifts(op, sweep.out) else ins[0]      # plus zero or an independent Gaussian vector
+        return None if _shifts(op, sweep) else ins[0]      # plus zero or an independent Gaussian vector
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz_layouts(self, op):
@@ -258,15 +255,15 @@ def _init_std(op, ctx) -> tuple[float, float]:
     return (0.0, 0.0) if op.param.zero_init else (stored_std(op, ctx), weight_std(op, ctx))
 
 
-def _shifts(op, out) -> bool:
+def _shifts(op, sweep) -> bool:
     """Whether the bias is neither zero nor a sign-symmetric draw at init (a traced "const" or "rescaled" law, a
-    pretrained value; ``out``: `provenance.InitProvenance`)."""
+    pretrained value)."""
     p = op.param
-    return p.name not in out.zero and not sign_symmetric_draw(op)
+    return p.name not in sweep.out.zero and not sign_symmetric_draw(op)
 
 
-def _reread_draw(op, out) -> bool:
+def _reread_draw(op, sweep) -> bool:
     """Whether the bias is a sign-symmetric draw whose entries another read also sees (`provenance.reread_params`): a
     flip of x and of b together is then no symmetry ((A x + b) b keeps b^2 under A's flip), so b is a source."""
     p = op.param
-    return p.name not in out.zero and not _shifts(op, out) and p.name in out.reread
+    return p.name not in sweep.out.zero and not _shifts(op, sweep) and p.name in sweep.out.reread
