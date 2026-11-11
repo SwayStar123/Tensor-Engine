@@ -445,7 +445,7 @@ def test_the_bounds_levels_decisions_are_counted(label, expected):
     _, data = reach.analyse(f"grid:{label}")
     assert expected <= {(o["name"], o["outcome"]) for o in data["decided"]}
     counts = reach.counts(data)
-    assert all(counts[d.value] == sum(o["outcome"] == d.value for o in data["decided"]) for d in Decision)
+    assert all(counts[f"{d.value} records"] == sum(o["outcome"] == d.value for o in data["decided"]) for d in Decision)
     graph, optimizer, assumptions = label.split(" / ")
     d = derive_for(GRAPHS[graph](), OPTIMIZERS[optimizer], ASSUMPTIONS[assumptions])
     gapped = {p for issue in d.issues if isinstance(issue, NotMaximal) for p in issue.params}
