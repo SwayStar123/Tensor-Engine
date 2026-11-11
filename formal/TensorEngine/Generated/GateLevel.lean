@@ -9,7 +9,7 @@ open Matrix
 namespace TensorEngine
 
 /-- A certified two-cone rejection has level at most eta. z: the seeds' mean coordinates, S their sample covariance (symmetric) with inverse Sinv (symmetric, positive semidefinite), K a cone holding the true mean mu (the PATH_MIX family). The gate rejects only when, for each sign sigma, some w polar to K (w.k <= 0 on K) has w.(sigma z) > 0 and n (w.(sigma z))^2 / (w' S w) > thr (Mahalanobis Cauchy-Schwarz: then n d^2(sigma z, K) > thr), with thr at least the Hotelling quantile q. As K and -K hold the line through mu, the rejection forces n inf_t (z - t mu)' Sinv (z - t mu) > q (p37 (27)-(28)); given that statistic's law (its tail above q at most eta: the central T^2(p, n-1) law for Gaussian seeds, `assumptions.GAUSSIAN_GATE_SEEDS`), the rejection's probability is at most eta.
-    Used by: gate 1a.1's mixed-row rejection, `lack_of_fit` in experiments/release/coord.py (both signs certified by the count's recorded functionals or `certified_distance` above `certified_threshold`). -/
+    Used by: gate 1a.1's mixed-row rejections, `lack_of_fit` and `decay_exclusion` in experiments/release/coord.py (both signs certified by `certified_distance` above `certified_threshold`). -/
 def two_cone_level_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (d : ℕ) (n thr q η : ℝ) (K : Set (Fin d → ℝ)) (μ : Fin d → ℝ) (z : Ω → Fin d → ℝ)
@@ -87,7 +87,7 @@ def projected_form_identity : Prop :=
     ⨅ t : ℝ, (z - t • μ) ⬝ᵥ (Sinv *ᵥ (z - t • μ)) = z ⬝ᵥ (Sinv *ᵥ z) - (μ ⬝ᵥ (Sinv *ᵥ z)) ^ 2 / (μ ⬝ᵥ (Sinv *ᵥ μ))
 
 /-- The rejection's form as coded has level at most eta, given the shift bounds the atoms (`polar_support`) and thr >= q (`certified_threshold`), both computed in Python only. Seeds y_s (n >= 2, W widths), M (W x d) with its amplitude column e_W / v (v > 0), Z_s = M' y_s, zbar and S their mean and sample covariance (Sinv: S's inverse, symmetric positive semidefinite), the null cone K = M' hull(G) of the law's atoms G holding the true mean M' theta. The gate rejects when for each sign some w and shift s >= the atoms' bound (c.g <= s g_W, c = M w) give, for c' = c - s e_W and x_s = sign c'.y_s, a positive total and n total^2 (n - 1) / (n^2 spread) > thr >= q. Composed from `polar_shift`, `certified_distance_formula` and `two_cone_level`; the hypothesis is p37 (28)'s statistic's tail (`projected_form`).
-    Used by: gate 1a.1's mixed-row rejection as `lack_of_fit` computes it in experiments/release/coord.py: per sign, c = `polar`(M w) (or the count's recorded c, `recorded_polar`: shift 0), x_s = sign c.y_s, n `certified_distance` (`directional`) above `certified_threshold`. -/
+    Used by: gate 1a.1's mixed-row rejection as `lack_of_fit` computes it in experiments/release/coord.py: per sign, c = `polar`(M w), x_s = sign c.y_s, n `certified_distance` (`directional`) above `certified_threshold`. -/
 def certified_rejection_level_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (W d n : ℕ) (thr q η v : ℝ) (M : Matrix (Fin W) (Fin d) ℝ) (last : Fin W) (amp : Fin d)

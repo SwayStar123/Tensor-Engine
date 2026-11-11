@@ -18,8 +18,8 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Matrix")
 
 TWO_CONE_LEVEL = Claim(
     name="two_cone_level",
-    used_by=("gate 1a.1's mixed-row rejection, `lack_of_fit` in experiments/release/coord.py (both signs certified by "
-             "the count's recorded functionals or `certified_distance` above `certified_threshold`)"),
+    used_by=("gate 1a.1's mixed-row rejections, `lack_of_fit` and `decay_exclusion` in experiments/release/coord.py "
+             "(both signs certified by `certified_distance` above `certified_threshold`)"),
     statement=("A certified two-cone rejection has level at most eta. z: the seeds' mean coordinates, S their sample "
                "covariance (symmetric) with inverse Sinv (symmetric, positive semidefinite), K a cone holding the "
                "true mean mu (the PATH_MIX family). The gate rejects only when, for each sign sigma, some w polar to K "
@@ -166,7 +166,7 @@ PROJECTED_FORM = Claim(
 CERTIFIED_REJECTION_LEVEL = Claim(
     name="certified_rejection_level",
     used_by=("gate 1a.1's mixed-row rejection as `lack_of_fit` computes it in experiments/release/coord.py: per sign, "
-             "c = `polar`(M w) (or the count's recorded c, `recorded_polar`: shift 0), x_s = sign c.y_s, n "
+             "c = `polar`(M w), x_s = sign c.y_s, n "
              "`certified_distance` (`directional`) above `certified_threshold`"),
     statement=("The rejection's form as coded has level at most eta, given the shift bounds the atoms (`polar_support`) "
                "and thr >= q (`certified_threshold`), both computed in Python only. Seeds y_s (n >= 2, W widths), M (W x d) with its "
