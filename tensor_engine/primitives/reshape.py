@@ -115,7 +115,7 @@ class Reshape(Gather, Primitive):
         if len(set(x.dims)) < len(x.dims):      # which of two same dims is which is the layout's alone
             raise NotImplementedError(f"{why}cannot tell its repeated dims apart")
         try:
-            links = self._executed_links(op, ("batch", "position", *x.dims))
+            links = self._executed_links(op, executed_axes.recorded_layout(x))
         except NotImplementedError as error:
             raise NotImplementedError(f"{why}contradicts it ({error})") from error
         if {s[2] for group in links for s in group if s[0] == "in"} != set(range(len(x.dims))):
@@ -135,7 +135,7 @@ class Reshape(Gather, Primitive):
             after = tuple(op.attrs["physical_shape"])
             placed = [[("out", k), ("attr", "physical_shape", q)] for q, k in _features(y, after).items()]
             return _linked(op, before, after, _row_major_kept(before, after)) + placed
-        removed = op.attrs["physical_index"][0] % len(before)        # a select
+        (removed,) = executed_axes.on_layout(op.attrs["physical_index"][:1], before)        # a select
         after = before[:removed] + before[removed + 1:]
         return _linked(op, before, after, [(p if p < removed else p + 1, p) for p in range(len(after))])
 
@@ -413,6 +413,7 @@ class Reshape(Gather, Primitive):
         value = xs[0]
         if "physical_index" in op.attrs:
             axis, index = op.attrs["physical_index"]
+            (axis,) = executed_axes.at_layout((axis,), executed_axes.recorded_layout(op.inputs[0]), value.dim())
             return value.select(axis, index)
         select = op.attrs.get("select")
         if select:
@@ -492,13 +493,17 @@ def _base_count(dims) -> int | None:
 
 def _kept(op) -> dict | None:
     """The fraction of each feature axis a slice keeps (``feature_select``; `Reshape.run`'s feature selection, on the
-    trailing feature axes, or physical index, in the input's executed layout), or None where the selected executed axis
+    trailing feature axes, or physical index, in the input's recorded layout), or None where the selected executed axis
     is not a feature dim placed once."""
     x = op.inputs[0]
-    layout = x.physical_layout or ("batch", None, *x.dims)
+    layout = executed_axes.recorded_layout(x)
 
     def axis_of(position: int) -> int | None:
-        entry = layout[position] if -len(layout) <= position < len(layout) else None
+        try:
+            (at,) = executed_axes.on_layout((position,), layout)
+        except ValueError:
+            return None
+        entry = layout[at]
         return x.dims.index(entry) if isinstance(entry, Dim) and x.dims.count(entry) == 1 else None
     kept = dict(op.attrs.get("feature_select", {}))
     if op.attrs.get("select"):

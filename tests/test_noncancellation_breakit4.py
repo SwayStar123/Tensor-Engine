@@ -48,11 +48,13 @@ def parts(g: Graph, d, x_shape: tuple) -> tuple[torch.Tensor, torch.Tensor]:
 
 def test_a_nonnegative_index_on_a_position_less_tensor_is_disjoint_or_refused():
     """Break-it regression: position 2 was keyed k's entry 1 against the recorded layout, but `run` selects axis 2 of
-    an executed tensor lacking the position axis (mid): the reads met while certified. Now refused."""
+    an executed tensor lacking the position axis (mid): the reads met while certified. Now refused: by the certificate,
+    and by execution, which runs a nonnegative recorded axis at the recorded rank only (`executed_axes.at_layout`)."""
     g = indexed(2, 1)
     d = derive_for(g, ADAM)
-    a, b = parts(g, d, (3, 6))                    # executed h: (batch, k, mid)
-    assert ("grad", "h") not in d.noncancelled or not bool((a * b).any())
+    assert ("grad", "h") not in d.noncancelled
+    with pytest.raises(ValueError, match="count from the start of the recorded rank-4 layout"):
+        parts(g, d, (3, 6))                       # executed h: (batch, k, mid)
 
 
 @pytest.mark.parametrize("position, x_shape", [(-2, (3, 5, 6)), (-2, (3, 6))])

@@ -1,7 +1,7 @@
 """Causal prefix scans along one physical axis of fixed extent: a prefix sum (cumsum) and a prefix product (cumprod)."""
 from __future__ import annotations
 
-from .. import provenance, rulelang
+from .. import executed_axes, provenance, rulelang
 from ..assumptions import Stated
 from ..exponents import ONE, Mono
 from ..graph import Dim
@@ -124,14 +124,14 @@ class Scan(Primitive):
     def constants(self, op, step):
         # a prefix of constants is constant (NaN, varying, propagates); a product is an exact zero after a zero factor
         import torch
-        c, axis = step.constants[0], op.attrs["axis"]
+        c, axis = step.constants[0], _executed(op, len(step.shapes[0]))
         if op.attrs["fn"] == "sum":
             return c.cumsum(axis)
         return torch.where(_after(c == 0, axis), 0.0, c.cumprod(axis))
 
     def demand(self, op, step, out):
         import torch
-        axis = op.attrs["axis"]
+        axis = _executed(op, len(step.shapes[0]))
         if op.attrs["fn"] == "sum":
             return [_after(out.flip(axis), axis).flip(axis)], None     # entry k is read by every row from k on
         # entry k is read by a demanded row q >= k whose other factors p <= q are not exact zeros
@@ -145,7 +145,7 @@ class Scan(Primitive):
         return [read.movedim(-1, axis)], None
 
     def run(self, op, xs, w, ctx):
-        return getattr(xs[0], "cum" + op.attrs["fn"])(op.attrs["axis"])
+        return getattr(xs[0], "cum" + op.attrs["fn"])(_executed(op, xs[0].dim()))
 
     def predict(self, op, xs, ctx):
         raise NotImplementedError(f"{op.output.name}: scan moments require covariance statistics along its axis")
@@ -163,6 +163,12 @@ class Scan(Primitive):
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES,
                                kwargs=(("base", {"in": 16, "width": 32, "state": 4, "out": 8}), ("seq", 4),
                                        ("batch", 4), ("seeds", 16)))
+
+
+def _executed(op, rank: int) -> int:
+    """The executed axis it scans at ``rank`` (`executed_axes.at_layout` on its input's recorded layout, as `copy_flow`
+    reads it)."""
+    return executed_axes.at_layout((op.attrs["axis"],), op.inputs[0].physical_layout, rank)[0]
 
 
 def _after(mask, axis):

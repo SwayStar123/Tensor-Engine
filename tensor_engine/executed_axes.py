@@ -6,7 +6,9 @@ the executed tensor's rank (`at`, `select_index`); certification names them from
 The graph does not fix a tensor's executed rank: `GraphModel.forward` takes each graph input at whatever leading shape
 it is given (dense ``inputs`` unchecked; token encodings built on ``tokens``' shape, with or without a position axis),
 and a feature op executes its tensor's dims at the trailing axes, after ``dim() - len(dims)`` leading ones (`features`).
-So a negative axis names one executed axis at every rank, a nonnegative one another axis per rank."""
+So a negative axis names one executed axis at every rank, a nonnegative one another axis per rank. Where certification
+reads an axis on a tensor's recorded layout (`recorded_layout`, `on_layout`: axis links, layouts, copies), execution of
+a nonnegative one is refused at any other rank (`at_layout`), so that reading is exact for every execution that runs."""
 from __future__ import annotations
 
 from fractions import Fraction
@@ -23,6 +25,25 @@ def at(axes, rank: int) -> tuple[int, ...]:
     if any(not 0 <= a < rank for a in resolved) or len(set(resolved)) != len(resolved):
         raise ValueError(f"axes {tuple(axes)} name no distinct axes of a rank-{rank} tensor")
     return resolved
+
+
+def recorded_layout(t) -> tuple:
+    """``t``'s recorded executed layout, else the canonical (batch, position, *dims) certification reads in its place."""
+    return ("batch", "position", *t.dims) if t.physical_layout is None else tuple(t.physical_layout)
+
+
+def on_layout(axes, layout) -> tuple[int, ...]:
+    """The axes of the recorded ``layout`` that ``axes`` name: exact at every execution (`at_layout`)."""
+    return at(axes, len(layout))
+
+
+def at_layout(axes, layout, rank: int) -> tuple[int, ...]:
+    """`at` for axes certification reads on the recorded ``layout`` (`on_layout`): a nonnegative one names an axis of
+    that layout only, so it is refused at another executed rank."""
+    if rank != len(layout) and any(a >= 0 for a in _ints(axes)):
+        raise ValueError(f"axes {tuple(axes)} count from the start of the recorded rank-{len(layout)} layout {layout}: "
+                         f"another axis of the executed rank-{rank} tensor, refused")
+    return at(axes, rank)
 
 
 def from_end(axes) -> frozenset[int] | None:

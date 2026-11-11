@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import math
 
-from .. import lineage, provenance, rulelang, rules
+from .. import executed_axes, lineage, provenance, rulelang, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, VALUES_GRADIENT_INDEPENDENCE,
                            Coherence, Stated)
 from ..capture import averaged
@@ -68,26 +68,40 @@ def annihilated(seen):
 
 def _laid_out(op, step):
     """The weights' and values' nonzero masks laid out as `mix_values` multiplies them, and the summed axes."""
-    pairs, order = op.attrs.get("keys") is not None, op.attrs.get("values_order")
-    n_over, n_targets = len(op.attrs["over"]), len(op.attrs.get("targets", ()))
-    w = step.nonzero(0).unsqueeze(2) if pairs else step.nonzero(0)
+    order = op.attrs.get("values_order")
     x = step.nonzero(1) if order is None else step.nonzero(1).permute(order)
-    lead = w.dim() - n_targets - n_over
-    laid_w = w.reshape(*w.shape, *[1] * (x.dim() - lead - n_over))
-    laid_x = x.reshape(*x.shape[:lead + n_over], *[1] * n_targets, *x.shape[lead + n_over:])
-    return laid_w, laid_x, tuple(range(lead, lead + n_over))
+    return aligned(step.nonzero(0), x, *_counts(op))
 
 
-def mix_values(w, x, n_over: int, factor: float = 1.0, pairs: bool = False, n_targets: int = 0):
+def _counts(op) -> tuple[int, int, int, bool]:
+    """(summed, target, rest dims, pair values): how `aligned` reads its weights and values."""
+    n_over = len(op.attrs["over"])
+    return (n_over, len(op.attrs.get("targets", ())), len(op.inputs[1].dims) - n_over,
+            op.attrs.get("keys") is not None)
+
+
+def aligned(w, x, n_over: int, n_targets: int, n_rest: int, pairs: bool):
+    """w (*lead, *over, *targets) and x (*lead[, keys], *over, *rest) laid out to broadcast, each's feature axes
+    trailing (`executed_axes.features`), and the summed axes; refused unless both hold the same leading axes (which of
+    the values' leading axes a missing weight axis is is not recorded)."""
+    lead = w.dim() - n_over - n_targets
+    if lead < 0 or x.dim() - n_over - n_rest != lead + pairs:
+        raise ValueError(f"mix: weights of shape {tuple(w.shape)} ({n_over} summed, {n_targets} target dims) and "
+                         f"values of shape {tuple(x.shape)} ({n_over} summed, {n_rest} rest dims"
+                         f"{', per key' if pairs else ''}) hold different leading axes: not aligned")
+    if pairs:                                                 # the weights broadcast over the keys
+        w = w.unsqueeze(-1 - n_over - n_targets)
+    w = w.reshape(*w.shape, *[1] * n_rest)
+    x = x.reshape(*x.shape[:x.dim() - n_rest], *[1] * n_targets, *x.shape[x.dim() - n_rest:])
+    summed = executed_axes.features(n_over + n_targets + n_rest)[:n_over]
+    return w, x, executed_axes.at(summed, w.dim())
+
+
+def mix_values(w, x, n_over: int, n_rest: int, factor: float = 1.0, pairs: bool = False, n_targets: int = 0):
     """The executed weighted sum: w (B, T, *over, *targets), x (B, T, *over, *rest) or, with ``pairs``, x (B, Tq, Tk,
-    *over, *rest) with w broadcast over the keys -> (B, T[, Tk], *targets, *rest)."""
-    if pairs:
-        w = w.unsqueeze(2)
-    lead = w.dim() - n_targets - n_over
-    extra = x.dim() - lead - n_over                           # the values' rest dims
-    w = w.reshape(*w.shape, *([1] * extra))
-    x = x.reshape(*x.shape[:lead + n_over], *([1] * n_targets), *x.shape[lead + n_over:])
-    return (w * x).sum(dim=tuple(range(lead, lead + n_over))) * factor
+    *over, *rest) with w broadcast over the keys -> (B, T[, Tk], *targets, *rest), aligned from the end (`aligned`)."""
+    w, x, summed = aligned(w, x, n_over, n_targets, n_rest, pairs)
+    return (w * x).sum(dim=summed) * factor
 
 
 def mix(weights, values):
@@ -310,7 +324,6 @@ class Mix(Primitive):
         laid_w, laid_x, axes = _laid_out(op, step)
         dw, dx = summed_product(out, laid_w, laid_x, axes)
         order = op.attrs.get("values_order")
-        dw = dw.reshape(step.shapes[0][:2] + (1,) * (op.attrs.get("keys") is not None) + step.shapes[0][2:])
         if order is not None:
             dx = dx.reshape([step.shapes[1][i] for i in order]).permute(torch.tensor(order).argsort().tolist())
         return [dw.reshape(step.shapes[0]), dx.reshape(step.shapes[1])], None
@@ -331,8 +344,8 @@ class Mix(Primitive):
         values = xs[1]
         if "values_order" in op.attrs:
             values = values.permute(op.attrs["values_order"])
-        return mix_values(xs[0], values, len(op.attrs["over"]), ctx.factor(op), pairs=op.attrs.get("keys") is not None,
-                          n_targets=len(op.attrs.get("targets", ())))
+        n_over, n_targets, n_rest, pairs = _counts(op)
+        return mix_values(xs[0], values, n_over, n_rest, ctx.factor(op), pairs=pairs, n_targets=n_targets)
 
     def predict(self, op, xs, ctx):
         """Orthogonal terms (CLT): sqrt(n) w x; correlations across positions multiply. Terms that share a source

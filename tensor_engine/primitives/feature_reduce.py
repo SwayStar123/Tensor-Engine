@@ -32,6 +32,11 @@ def reduced(op) -> frozenset[int] | None:
     return executed_axes.from_end(op.attrs["reduce_axes"])
 
 
+def executed(op, rank: int) -> tuple[int, ...]:
+    """The executed axes it sums at ``rank`` (`executed_axes.at_layout` on its input's recorded layout)."""
+    return executed_axes.at_layout(op.attrs["reduce_axes"], op.inputs[0].physical_layout, rank)
+
+
 def fixed_values(op) -> list[float]:
     """The sums its input's producer fixes (`Primitive.fixed_sums`) over executed axis sets the reduction sums over
     whole: its output is constant."""
@@ -93,7 +98,7 @@ class FeatureReduce(Primitive):
         layout = op.inputs[0].physical_layout
         if layout is None:
             return None
-        reduced = {axis % len(layout) for axis in op.attrs["reduce_axes"]}
+        reduced = set(executed_axes.on_layout(op.attrs["reduce_axes"], layout))
         feature_slots = sum(isinstance(axis, Dim) and (op.attrs["keepdim"] or index not in reduced)
                             for index, axis in enumerate(layout))
         if feature_slots != len(op.output.dims):
@@ -241,15 +246,15 @@ class FeatureReduce(Primitive):
 
     def constants(self, op, step):
         from .dependence import reduced_constants
-        return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
+        return reduced_constants(step, executed(op, len(step.shapes[0])), op.attrs["keepdim"])
 
     def demand(self, op, step, out):
         from .dependence import reduction
-        return reduction(step, out, op.attrs["reduce_axes"], op.attrs["keepdim"]), None
+        return reduction(step, out, executed(op, len(step.shapes[0])), op.attrs["keepdim"]), None
 
     def run(self, op, xs, w, ctx):
         over = op.attrs["over"]
-        total = xs[0].sum(executed_axes.at(op.attrs["reduce_axes"], xs[0].dim()), keepdim=op.attrs["keepdim"])
+        total = xs[0].sum(executed(op, xs[0].dim()), keepdim=op.attrs["keepdim"])
         return total * ctx.factor(op) * per_count(op, total_size(over).value(ctx.ratios), ctx.numel(over))
 
     def predict(self, op, xs, ctx):

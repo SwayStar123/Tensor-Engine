@@ -1805,10 +1805,12 @@ def param_axes(op: Op, side: str) -> list:
 
 
 def feature_axis(layout, dims: tuple, physical: int) -> int:
-    """The feature axis (of ``dims``) at physical axis ``physical`` of ``layout``, whose feature entries are ``dims`` in
-    order; refused for another layout (which feature axis it is is not recorded)."""
+    """The feature axis (of ``dims``) at physical axis ``physical`` of the recorded ``layout`` (`executed_axes.on_layout`),
+    whose feature entries are ``dims`` in order; refused for another layout (which feature axis it is is not recorded)."""
+    from .. import executed_axes
     from ..graph import Dim
     features = [i for i, a in enumerate(layout) if isinstance(a, Dim)]
-    if [layout[i] for i in features] != list(dims) or physical % len(layout) not in features:
+    (axis,) = executed_axes.on_layout((physical,), layout)
+    if [layout[i] for i in features] != list(dims) or axis not in features:
         raise NotImplementedError(f"physical axis {physical} of {layout}: no feature axis of {dims} in dims order")
-    return features.index(physical % len(layout))
+    return features.index(axis)

@@ -1,9 +1,9 @@
 """Break-it round on `executed_axes`: certifications that read a recorded axis outside the resolver, against `GraphModel`
 in float64 at the executed ranks it accepts (an input with or without its position axis). `onset.block_null` (stated
 as `exact cancellation`) reads W's gradient as identically zero at init from the values' copies (`copy_flow`, from
-`axis_links`) and the weights' fixed sum (`fixes_sums`); `FeatureReduce.axis_links` and `Reshape.axis_links` resolve a
-nonnegative recorded axis on the recorded layout, and `mix_values` aligns the values' axes from the weights' start
-(``w.unsqueeze(2)`` for pair values), so on a position-less executed tensor they name other axes."""
+`axis_links`) and the weights' fixed sum (`fixes_sums`); `FeatureReduce.axis_links` and `Reshape.axis_links` read a
+nonnegative recorded axis on the recorded layout, so execution refuses it at another rank (`executed_axes.at_layout`),
+and `mix_values` aligns weights and values from the end, refusing different leading axes."""
 import pytest
 import torch
 
@@ -81,12 +81,14 @@ def test_copies_reduced_from_the_start_are_null_at_the_recorded_rank(kind):
     assert_null_executed(copies_read(kind, 2), {"x": WITH})
 
 
-@pytest.mark.xfail(strict=True, reason="FeatureReduce.axis_links / Reshape.axis_links resolve nonnegative axis 2 on "
-                   "the recorded layout (j); executed position-less it is k, so the values are not copies along k, "
-                   "yet block_null reads W's gradient as zero (it is O(1))")
 @pytest.mark.parametrize("kind", ["mean", "index"])
-def test_copies_reduced_from_the_start_are_null_position_less(kind):
-    assert_null_executed(copies_read(kind, 2), {"x": WITHOUT})
+def test_copies_reduced_from_the_start_are_refused_position_less(kind):
+    """Axis 2 names j on the recorded layout, which `axis_links` reads: execution at another rank (position-less, where
+    it is k) is refused, so the stated null holds at every rank that runs."""
+    g = copies_read(kind, 2)
+    assert "W" in onset(g).block_null
+    with pytest.raises(ValueError, match="count from the start of the recorded rank-5 layout"):
+        gradient(g, {"x": WITHOUT})
 
 
 @pytest.mark.parametrize("pairs", [False, True])
@@ -96,13 +98,15 @@ def test_mixed_inputs_at_one_leading_shape_are_null_executed(pairs):
     assert_null_executed(mixed_inputs(pairs), {"x": WITH, "p": p})
 
 
-@pytest.mark.xfail(strict=True, reason="mix_values aligns the values' axes from the weights' start (and unsqueezes "
-                   "pair weights at axis 2): weights executed position-less meet the values' position axis, not n, "
-                   "so W's O(1) gradient is read as zero by block_null via fixes_sums")
 @pytest.mark.parametrize("pairs", [False, True])
-def test_position_less_weights_mixing_positioned_values_are_null(pairs):
+def test_position_less_weights_mixing_positioned_values_are_refused(pairs):
+    """Weights without the values' position axis: which of the values' leading axes the weights lack is not recorded,
+    so `mix_values` (aligning feature axes from the end) refuses them rather than meet n with a position axis."""
+    g = mixed_inputs(pairs)
+    assert "W" in onset(g).block_null
     p = (2, 3, 3, 4) if pairs else (2, 3, 4)
-    assert_null_executed(mixed_inputs(pairs), {"x": WITHOUT, "p": p})
+    with pytest.raises(ValueError, match="hold different leading axes: not aligned"):
+        gradient(g, {"x": WITHOUT, "p": p})
 
 
 def test_a_sinkhorn_on_a_permuted_layout_fixes_its_executed_column_sums():
