@@ -1,7 +1,8 @@
 # Done
 - **P51 Theorem 1A in Lean, random backward independence per use (task 123, 2026-11-11).**
   `transpose_sandwich_program` (Lemmas 2-3, union bound) on the executed GenX program; `chronology.ordered` discharges
-  the init reading on 90 params of 10 models; the trained reading split out, stated.
+  the init reading where W^T g is summed with nothing on the way up (10 params of 5 models lose it, after 5 break-it
+  narrowings); the trained reading split out, stated.
 - **Master defects 2 (2026-11-10).** `weight_scales` reads a parameter #141 drops (`Derivation.dropped`: zero at init,
   loss-invariant, gpt's key biases) as zero, not "no derived rule"; the loop-change differential also refuses #149's
   exact fixed point (the cap alone no longer changes the answer); `rules._certified`'s per-call guard, unreachable,

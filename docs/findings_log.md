@@ -8,9 +8,12 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 Task 123. Lean `transpose_sandwich_program`: for iid Gaussian sources read by counted `Ops.linear`/`Ops.linearT`
 uses, inputs any measurable function of earlier outputs (norms, moments, the loss gradient), forward uses of each
 certified source first, every transposed vector has (1-eps) rho Q <= R <= (1+rho+eps) rho Q with probability >= 1-delta
-once u/d <= eps^2/(64(1+rho)) (P51: 1024). A break-it pass found the band is per vector only: a later backward sum
-over copies (expand, batched members on copies, conv window folds) adds the vectors' Z-dot parts coherently (ratios
-growing ~ copies, G+1; a K = 3 conv at 2 vs 1+rho = 4/3), so the guard discharges only at uses read per vector.
+once u/d <= eps^2/(64(1+rho)) (P51: 1024). Five break-it passes found the band controls each vector's norm only:
+sums of transposed vectors (copies by expand or mix, conv folds, two uses of one source meeting at a fan-in, a
+repeated gather) add the Z-dot parts (along W's input) coherently or cancel them (ratios ~ copies, ~ 1/n), and a
+scalar gain's gradient <h, W^T g> reads the Z-dot direction (n, not n^1/2). So the guard discharges only where
+W^T g reaches every reading through a single chain of per-vector ops; residual networks keep the statement until
+the sum bound (P51 4.5 / 1B) is in Lean.
 
 ## 2026-11-10 — The Lean ordered sandwich reaches no engine graph: the loss end is outside the moment-free class
 
