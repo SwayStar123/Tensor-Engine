@@ -44,9 +44,8 @@ def out_of_place_augmented(gm: fx.GraphModule, record: Mapping[str, Any]) -> boo
 def stacks_as_cat(gm: fx.GraphModule) -> fx.GraphModule:
     """Rewrite ``torch.stack(xs, dim)`` to its definition ``torch.cat([x.unsqueeze(dim) for x in xs], dim)``, keeping
     the stack's name and module path (every trace of a module rewrites it alike, so structural positions agree)."""
-    for node in list(gm.graph.nodes):
-        if node.op != "call_function" or node.target is not torch.stack:
-            continue
+    stacks = [node for node in gm.graph.nodes if node.op == "call_function" and node.target is torch.stack]
+    for node in stacks:
         tensors = node_argument(node, "tensors", 0)
         dim = node_argument(node, "dim", 1, 0)
         if node.kwargs.keys() - {"tensors", "dim"} or not isinstance(tensors, (tuple, list)):
@@ -60,7 +59,8 @@ def stacks_as_cat(gm: fx.GraphModule) -> fx.GraphModule:
         name = node.name
         gm.graph.erase_node(node)
         joined._rename(name)
-    gm.recompile()
+    if stacks:
+        gm.recompile()
     return gm
 
 
@@ -139,6 +139,8 @@ def einsums_as_matmul(gm: fx.GraphModule, inputs: tuple = ()) -> fx.GraphModule:
         plan = einsum_plan(node.name, node.args[0], len(operands_of(node)))
         if plan is not None:
             plans[node] = plan
+    if not plans:
+        return gm
     if inputs and any(shape(operand) is None for node in plans if len(operands_of(node)) == 2
                       for operand in operands_of(node)):
         _fake_shapes(gm, inputs)
@@ -191,6 +193,7 @@ def _computed_by(node: fx.Node, new: fx.Node) -> None:
 def canonical_addmm(gm: fx.GraphModule) -> None:
     """Rewrite ``addmm(bias, x, weight)`` with unit alpha and beta and a weight attribute (e.g. GPT-2's Conv1D) to the
     identical ``F.linear(x, weight.t(), bias)``."""
+    rewritten = False
     for node in list(gm.graph.nodes):
         if node.target is not torch.addmm or len(node.args) != 3 or node.kwargs.keys() - {"alpha", "beta"} \
                 or any(node.kwargs.get(key, 1) != 1 for key in ("alpha", "beta")) \
@@ -202,7 +205,9 @@ def canonical_addmm(gm: fx.GraphModule) -> None:
             linear = gm.graph.call_function(F.linear, (x, transposed, bias))
         node.replace_all_uses_with(linear)
         gm.graph.erase_node(node)
-    gm.recompile()
+        rewritten = True
+    if rewritten:
+        gm.recompile()
 
 
 def parameter_matmuls_as_linear(gm: fx.GraphModule) -> None:
@@ -225,6 +230,7 @@ def parameter_matmuls_as_linear(gm: fx.GraphModule) -> None:
                                                or node.target == "permute" and tuple(rest) in ((1, 0), ((1, 0),)))
                 or node.op == "call_function" and node.target is getattr and tuple(rest) in (("T",), ("mT",)))
 
+    rewritten = False
     for node in list(gm.graph.nodes):
         if op_key(node) != "matmul" or len(node.args) != 2 or node.kwargs:
             continue
@@ -241,12 +247,15 @@ def parameter_matmuls_as_linear(gm: fx.GraphModule) -> None:
             _computed_by(node, gm.graph.call_function(F.linear, (x, weight)))
         if view is not None and not view.users:
             gm.graph.erase_node(view)
-    gm.recompile()
+        rewritten = True
+    if rewritten:
+        gm.recompile()
 
 
 def canonical_activations(gm: fx.GraphModule) -> None:
     """Rewrite a subgraph that computes a registry activation's hand-written formula (`Activation.formulas`, e.g.
     GPT-2's tanh GELU) to that activation's call, when no other node reads its intermediates."""
+    rewritten = False
     for formula, name in traced_formulas().items():
         activation = ACTIVATIONS[name]
         root = _formula_root(formula)
@@ -270,7 +279,9 @@ def canonical_activations(gm: fx.GraphModule) -> None:
             for dead in [current for current in reversed(gm.graph.nodes) if current in inner]:
                 gm.graph.erase_node(dead)
             erased |= inner
-    gm.recompile()
+            rewritten = True
+    if rewritten:
+        gm.recompile()
 
 
 def _computes(template, node, binding: dict) -> bool:

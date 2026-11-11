@@ -116,7 +116,7 @@ def describe(found: dict[str, tuple[Stated, list[str]]], model: str, runs: dict[
     checkable assumption is checked only where that run read an observation and confirmed it, refuted where it read
     one and did not, unmeasured otherwise."""
     for name, run in runs.items():
-        if run.token is not _RAN:
+        if type(run) is not CheckRun or run.token is not _RAN:
             raise ValueError(f"{name}: {run} was not built by `run_check`")
         if name not in found or run.check != found[name][0].check or not run.check or run.model != model:
             raise ValueError(f"{name}: {run} is not a run of its check on {model}")

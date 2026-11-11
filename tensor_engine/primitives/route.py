@@ -39,8 +39,8 @@ from fractions import Fraction
 
 from .. import provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
-                           JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, ROUTE_CROSSING, ROUTE_MARGIN,
-                           ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
+                           JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
+                           ROUTE_MARGIN, ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
                            UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, JointLaw,
                            Stated, Structure)
 from ..capture import Law, averaged
@@ -280,7 +280,7 @@ class Route(Primitive):
                 + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
                 + ((ROUTE_MARGIN,) if flips else ())
                 + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
-                + ((BOUNDARY_AVOIDANCE,) if rules.reselects(op) else ())  # the free steps re-select, held or not
+                + ((BOUNDARY_AVOIDANCE, RESONANT_BASE_CONSTANTS) if rules.reselects(op) else ())  # free steps re-select
                 + ((ROUTER_MAXIMALITY,) if _trained_router(op) else ())
                 + ((ROUTER_OWN_DESCENT,) if split else ())
                 + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] else ())

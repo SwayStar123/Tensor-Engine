@@ -97,8 +97,8 @@ def test_a_build_that_loads_an_unkeyed_repository_module_fails(root):
     keyed = [*disk_cache.default_sources(), Path(__file__)]
     with pytest.raises(RuntimeError, match=r"not keyed on: \[.*tools.lean_cache\.py"):
         disk_cache.payload("n", builder, (), keyed)
-    tool = disk_cache.REPO / "tools" / "lean_cache.py"
-    assert bytes(disk_cache.payload("n", builder, (), [*keyed, tool])) == b"built"
+    tools = [disk_cache.REPO / "tools" / name for name in ("lean_cache.py", "lean_identity.py", "lean_import_closure.py")]
+    assert bytes(disk_cache.payload("n", builder, (), [*keyed, *tools])) == b"built"
 
 
 def _edit_content(a, b, tmp):

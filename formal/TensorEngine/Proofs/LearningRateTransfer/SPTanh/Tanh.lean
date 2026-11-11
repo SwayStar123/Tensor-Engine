@@ -1,6 +1,6 @@
 /- Scalar tanh facts with explicit constants for the SP tanh expansion: d = 1 − tanh² is 1-Lipschitz,
    0 ≤ d ≤ 1, and the first-order Taylor remainder of tanh is at most h². -/
-import TensorEngine.Proofs.LearningRateTransfer.Instance.OneStep
+import TensorEngine.Proofs.LearningRateTransfer.Instance.OneStep.Moments
 import TensorEngine.Proofs.Programs.General.X.MlpTanh
 
 noncomputable section

@@ -40,6 +40,12 @@ def reverse_dependents(graph: dict[str, set[str]], module: str) -> set[str]:
     return found
 
 
+def rebuild_lines(paths: dict[str, Path], graph: dict[str, set[str]], module: str) -> int:
+    """Source lines Lake re-elaborates after ``module`` changes: its own and its transitive importers'."""
+    rebuilt = reverse_dependents(graph, module) | {module}
+    return sum(len(paths[m].read_text(encoding="utf-8").splitlines()) for m in rebuilt)
+
+
 def import_graph(root: Path) -> tuple[dict[str, Path], dict[str, set[str]]]:
     paths = modules(root)
     graph = {
@@ -68,7 +74,8 @@ def main() -> None:
     for module in args.changed:
         if module not in paths:
             parser.error(f"unknown module: {module}")
-        print(f"rebuild {module}: {counts[module] + 1} modules ({counts[module]} dependents)")
+        print(f"rebuild {module}: {counts[module] + 1} modules ({counts[module]} dependents), "
+              f"{rebuild_lines(paths, graph, module)} lines")
 
 
 if __name__ == "__main__":

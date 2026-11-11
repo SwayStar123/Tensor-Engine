@@ -229,7 +229,10 @@ def gradient_noise_scale(
 
 
 def effective_positions(use_gradients: Sequence[Tensor], *, query: int | None = None) -> Tensor:
-    """Within-state covariance diagnostic; averages uses unless ``query`` selects one. Zero coherence yields infinite ``P_eff``."""
+    """Within-state covariance P_eff; averages uses unless ``query`` selects one. Zero coherence yields infinite ``P_eff``.
+
+    It is a sign update's P_eff (mu^2 = (2/pi) / P_eff) only for jointly Gaussian coordinates; for activated ones it can
+    be off by any factor (`assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE`): use `optimizer_response_fraction`."""
     if len(use_gradients) == 0:
         raise ValueError("effective-positions probe has no use gradients")
     detached = []
@@ -300,7 +303,7 @@ def _linear_coherence(values: Tensor, signals: Tensor, gradient: Tensor | None =
 
 @dataclass(frozen=True)
 class LinearEffectivePositions:
-    """Joint and per-use covariance and gradient-energy diagnostics."""
+    """Joint and per-use covariance and gradient-energy diagnostics (covariance P_eff: see `effective_positions`)."""
 
     forward: Tensor
     backward: Tensor
@@ -574,7 +577,9 @@ def tested_use_noncancellation(update: Tensor, values: Tensor, effective_positio
 
     ``update`` is a matrix (with any leading output dimensions) and ``values`` is one or more tested input vectors.
     The prediction is the product of their entrywise RMS values and
-    ``sqrt(n + n² / P_eff)``, including both the fluctuation and coherent terms.
+    ``sqrt(n + n² / P_eff)``, including both the fluctuation and coherent terms; ``effective_positions`` may be
+    infinite (zero response). One draw's ratio can be 0: `assumptions.TESTED_USE_NONCANCELLATION` bounds it in root
+    second moment over draws and with fixed probability, not per draw.
     """
     if update.ndim < 2 or values.ndim < 1 or update.shape[-1] != values.shape[-1]:
         raise ValueError(f"tested-use shapes do not contract: {tuple(update.shape)} and {tuple(values.shape)}")
@@ -583,8 +588,8 @@ def tested_use_noncancellation(update: Tensor, values: Tensor, effective_positio
     if not bool(torch.isfinite(matrix).all()) or not bool(torch.isfinite(tested).all()):
         raise ValueError("tested-use action requires finite updates and values")
     positions = torch.as_tensor(effective_positions, dtype=torch.double, device=matrix.device)
-    if positions.numel() != 1 or not bool(torch.isfinite(positions)) or not bool(positions >= 1):
-        raise ValueError("tested-use effective positions must be finite and at least one")
+    if positions.numel() != 1 or bool(torch.isnan(positions)) or not bool(positions >= 1):
+        raise ValueError("tested-use effective positions must be at least one")
     fan_in = matrix.shape[-1]
     action = (tested @ matrix.T).square().mean().sqrt()
     diluted_gain = torch.sqrt(fan_in + fan_in**2 / positions)
