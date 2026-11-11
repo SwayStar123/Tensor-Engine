@@ -253,9 +253,10 @@ def test_every_optimizer_keeps_a_parallel_sum_additive_for_one_step(optimizer):
 # ----- several steps -------------------------------------------------------------------------------------------------
 
 def test_two_separate_objectives_keep_a_returned_row_additive_and_a_shared_one_composes():
-    """Each parameter trained by its own loss input only: the row they both reach (returned, read by no loss) adds.
-    Control: the row feeds the first loss input."""
-    assert not _verdict("two_objectives", "a.weight", "b.weight", 2)
+    """Each parameter trained by its own loss input only: the row they both reach (returned, read by no loss) adds,
+    which the guard over-includes (every pair composes past one step: a loss or the optimizer may couple them, as the
+    counterexamples below do). Control: the row feeds the first loss input."""
+    assert _verdict("two_objectives", "a.weight", "b.weight", 2)
     assert _second("two_objectives", "a.weight", "b.weight", 2, loss=_every) < ADDITIVE
     assert _verdict("two_objectives_shared", "a.weight", "b.weight", 2)
     assert _second("two_objectives_shared", "a.weight", "b.weight", 2, loss=_every) > NON_ADDITIVE
