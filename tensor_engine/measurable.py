@@ -14,8 +14,9 @@ this layer's. Per tensor the analysis keeps
   exactly the entries at one coordinate of each of ``axes`` and leaves the rest unchanged (a positional coordinate map:
   `Primitive.axis_links`, `Primitive.flip_local`). A row-major regroup of whole blocks of axes (`Primitive.regroups`)
   turns a grid over a block into one over its output axes. ``alike``: the entries are also identically distributed
-  given the rest (a parameter axis indexing the output alone, through one scalar function per place of the one varying
-  slot, `Primitive.alike_map`), so no few entries hold the energy;
+  given the rest, so no few entries hold the energy: `IID` from a parameter axis indexing the output alone, or
+  `EXCHANGEABLE` within a normalisation's groups, through the one varying slot (`Primitive.alike_map`); a regroup keeps
+  only `IID` (it can mix exchangeable groups' entries of unequal laws);
 * ``sliced``: the single-axis grids no regroup made, as (axis, parameter axis, alike); a slice fact implies odd parity;
 * ``uncorrelated``: the axes along which entries differing along them alone are pairwise uncorrelated given the data:
   an axis of a grid (negating entry e alone gives E[t_a t_b] = 0), one an entry copy keeps in place, or one a rotation
@@ -242,9 +243,8 @@ def _grids(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool,
     and its parameter's parity ``w`` (None: none, or zero; ``varies``: it is not one known value). Through a sum
     (`Primitive.flip_sum`) every nonzero term must carry the grid; otherwise exactly one odd slot
     (`Primitive.odd_slots`) reads the flip and carries it, an input along its grid (`_carry`), the parameter where an
-    output axis is linked to one of its axes. An input's entries stay alike where it is the only varying slot of one
-    scalar function per place or a sum."""
-    from .primitives.base import PARAM
+    output axis is linked to one of its axes. An input's entries stay alike only through the one varying slot."""
+    from .primitives.base import IID, PARAM
     if not any(ins_ for ins_ in ins if ins_) and (w is None or not any(v == -1 for v in w.values())):
         return {}                                       # nothing sliced reaches it and its parameter is no flip
     links = prim.links(op)
@@ -252,8 +252,7 @@ def _grids(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool,
         return {}                                       # positions not derived
     odd = set(prim.odd_slots(op))
     nonzero = [i for i, s in enumerate(ins) if s is not None] + ([PARAM] if w is not None else [])
-    keeps = (len(nonzero) - (w is not None and not varies) == 1
-             and (prim.flip_sum or prim.alike_map(op)))
+    single = len(nonzero) - (w is not None and not varies) == 1
 
     out: dict[str, set] = {}
     for flip in flips:
@@ -267,16 +266,26 @@ def _grids(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool,
                 found = set()
                 for k in range(len(op.output.dims)):
                     linked = links.get(("out", k), ())
-                    found |= {((k,), (s[1], s[2]), not any(t[0] == "in" for t in linked), False)
+                    found |= {((k,), (s[1], s[2]), None if any(t[0] == "in" for t in linked) else IID, False)
                               for s in linked if s[0] == "param"}
             else:
-                found = {(to, pair, alike and keeps, regrouped or moved)
+                found = {(to, pair, _level(op, prim, alike if single else None, axes, moved), regrouped or moved)
                          for axes, pair, alike, regrouped in ins[slot].get(flip, ())
                          for to, moved in _carry(op, prim, links, slot, axes)}
             carried = found if carried is None else carried & found
         if carried:
             out[flip] = carried
     return {flip: frozenset(els) for flip, els in out.items()}
+
+
+def _level(op: Op, prim, level: str | None, axes: tuple, moved: bool) -> str | None:
+    """The alike level of an input grid over ``axes`` at the output: a sum's terms keep it, else `Primitive.alike_map`;
+    a regroup (``moved``) keeps `IID` alone."""
+    from .primitives.base import IID
+    if not level:
+        return None
+    out = level if prim.flip_sum else prim.alike_map(op, level, axes)
+    return out if out == IID or not moved else None
 
 
 def odd_in(xs: list[Mapping | None], w: Mapping | None, odd) -> Parity:

@@ -41,8 +41,8 @@ class Gain(Primitive):
 
     builders = ("gain",)
 
-    def alike_map(self, op):
-        return True                         # alike entries stay so; a varying gain is excluded by `keeps` (measurable)
+    def alike_map(self, op, level, axes):
+        return level                        # a known uniform gain; a varying one is excluded by `measurable`
 
     def position_map(self, op):
         return POSITION_WISE

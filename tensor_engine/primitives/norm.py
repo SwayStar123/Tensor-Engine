@@ -16,9 +16,9 @@ from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rul
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
-from .base import (PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap, Primitive, Sums,
-                   backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
-                   rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
+from .base import (EXCHANGEABLE, IID, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap,
+                   Primitive, Sums, backward_sum, constant_start, gradient_formed, mapped_parameter, passes,
+                   refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
 
 
 def _per_statistic(op, t, reduce):
@@ -182,8 +182,13 @@ class Norm(Primitive):
             return True
         return kind == "layer" and dim not in op.attrs["over"].extents
 
-    def alike_map(self, op):
-        return not couples_slots(op)        # divides every entry of a group alike; a varying gain is excluded by `keeps`
+    def alike_map(self, op, level, axes):
+        # a permutation-equivariant map of each group: i.i.d. groups stay i.i.d. where no grid axis is normalised, a
+        # normalised one leaves its entries exchangeable within the group; an exchangeable input is not derived. A
+        # varying gain is excluded by `measurable`'s one varying slot
+        if couples_slots(op) or level != IID:
+            return None
+        return EXCHANGEABLE if any(op.inputs[0].dims[a] in op.attrs["over"].extents for a in axes) else IID
 
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale); a statistic over batch or

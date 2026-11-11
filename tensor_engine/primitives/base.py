@@ -249,6 +249,9 @@ def passes(out: frozenset, kinds=()) -> frozenset:
 
 
 PARAM = "param"            # the op's parameter as a `Rescaling` slot (the inputs are their indices)
+# a grid's entries alike in law given the rest (`measurable`, `Primitive.alike_map`): i.i.d., or jointly exchangeable
+# within each normalisation group, the groups i.i.d. copies (identically distributed, but a regroup can mix groups)
+IID, EXCHANGEABLE = "iid", "exchangeable"
 
 
 @dataclass(frozen=True)
@@ -733,11 +736,11 @@ class Primitive:
         """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`)."""
         return None
 
-    def alike_map(self, op: Op) -> bool:
-        """Whether entries identically distributed along an axis (exchangeable) stay so through the op's one varying
-        slot (`measurable`): a scalar function at every place, or a symmetric statistic's normalisation. Default: the
-        former."""
-        return self.scalar_function(op) is not None
+    def alike_map(self, op: Op, level: str, axes: tuple[int, ...]) -> str | None:
+        """The level (`IID`, `EXCHANGEABLE`, None: not alike) at the output of a grid of the one varying input's
+        entries along its ``axes``, alike at ``level`` (`measurable`). Default: a scalar function at every place keeps
+        it."""
+        return level if self.scalar_function(op) is not None else None
 
     def scalar_function(self, op: Op) -> tuple[float, ...] | None:
         """If the output is one fixed scalar function of the inputs' entries at the same place, the same at every place

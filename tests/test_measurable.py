@@ -24,6 +24,7 @@ comparisons are `torch.equal`, except that a structural -inf (a masked score) is
 import math
 from collections import Counter
 from dataclasses import replace
+from statistics import NormalDist
 
 import pytest
 import torch
@@ -96,6 +97,14 @@ class Experiment:
         def edit(params):
             for key in self.keys(name, layer):
                 params[key].copy_(self.model._init(self.drawn_by[key]))
+        return self.run(edit)
+
+    def draw(self, seed: int):
+        """A run from a fresh init draw of every stored parameter (seeded), the data fixed."""
+        def edit(params):
+            torch.manual_seed(seed)
+            for key, op in self.drawn_by.items():
+                params[key].copy_(self.model._init(op))
         return self.run(edit)
 
     def negate(self, name: str, layer: int | None, axis: int | None = None, index: int = 0):
@@ -254,14 +263,39 @@ def grid_entries(base: torch.Tensor, lead: int, axes: tuple, regrouped: bool, in
     return where
 
 
+CROSS_DRAWS, CROSS_LEVEL = 200, 1e-3
+
+
+def cross_moment_t(exp: Experiment, axes: dict[str, set[int]], draws: int = CROSS_DRAWS) -> tuple[float, float]:
+    """(the largest |t|, its threshold) over the cells of ``axes`` (tensor -> axes): each record, pair of entries
+    (i < j) along an axis and coordinate of the other axes, t = sum p / sqrt(sum p^2) of p = x_i x_j over ``draws``
+    independent init draws (seeds 1.., the data fixed). Null (zero raw cross moment given the data): t is N(0, 1) up to
+    the CLT over the draws; the threshold is Bonferroni at family level `CROSS_LEVEL` over the cells (valid whatever
+    their dependence)."""
+    sums: dict[tuple, list] = {}
+    for seed in range(1, draws + 1):
+        rec = exp.draw(seed)
+        for tname, ks in axes.items():
+            for i, x in enumerate(rec[tname]):
+                for k in ks:
+                    x_k = x.movedim(x.dim() - len(exp.model.graph.tensors[tname].dims) + k, -1)
+                    upper = torch.triu_indices(x_k.shape[-1], x_k.shape[-1], 1)
+                    p = x_k[..., upper[0]] * x_k[..., upper[1]]
+                    total = sums.setdefault((tname, i, k), [0, 0])
+                    total[0], total[1] = total[0] + p, total[1] + p * p
+    t = torch.cat([torch.where(sq > 0, s / sq.sqrt(), 0).reshape(-1) for s, sq in sums.values()])
+    return t.abs().max().item(), NormalDist().inv_cdf(1 - CROSS_LEVEL / (2 * t.numel()))
+
+
 def check_grids(case) -> Counter:
     """Negating a parameter slice negates exactly the entries of every grid fact it indexes (torch.equal on the rest).
     Every uncorrelated axis is an axis of a grid, one an entry copy keeps from an input's uncorrelated axis, or one a
     rotation keeps of an input's alike grid; where a copy justifies one, the entries that change at the output are
-    exactly those equal to an entry that changed at the input. Returns what was checked."""
+    exactly those equal to an entry that changed at the input; where a rotation does, the entries' raw cross moments
+    over independent init draws are at their null (`cross_moment_t`). Returns what was checked."""
     name, exp, facts, layers, local = case
     model, found = exp.model, Counter()
-    copied = {}
+    copied, rotations = {}, {}
     for tname, axes in facts.uncorrelated.items():
         op = model.graph.tensors[tname].producer
         if op is None:
@@ -275,8 +309,13 @@ def check_grids(case) -> Counter:
                 if s[0] == "out"} if copy else set()
         assert axes <= grid | kept | (rotated & alike), (name, tname, axes)
         copied[tname] = bool(kept - grid & axes)
-        found["rotation"] += len((rotated & alike & axes) - grid - kept)
+        if rotation := (rotated & alike & axes) - grid - kept:
+            rotations[tname] = rotation
+    found["rotation"] = sum(map(len, rotations.values()))
     found["copy"] = sum(copied.values())
+    if rotations:
+        largest, threshold = cross_moment_t(exp, rotations)
+        assert largest <= threshold, (name, rotations, largest, threshold)
     for flip, (side, j) in sorted({(f, pair) for per in facts.grids.values() for f, els in per.items()
                                    for _, pair, _, _ in els}):
         axis = stored_axis(model, flip, side, j)
@@ -462,7 +501,7 @@ def test_a_one_hot_gains_energy_is_one_entry():
         base = {"d": size, "out": SIZE}
         model, inputs = build(g, base, batch=BATCH, seq=size)
         facts = measurable.analyse(model.graph)
-        assert facts.sliced["gn"] == {"gn": frozenset({(0, ("out_dims", 0), False)})}
+        assert facts.sliced["gn"] == {"gn": frozenset({(0, ("out_dims", 0), None)})}
         model.tape = []
         with torch.no_grad():
             model(None, inputs=inputs)
