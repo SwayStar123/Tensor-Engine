@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-11 — A transformer block's crossover reaches all compose: path composition leaves the 1a.1 family unchanged
+
+Task 126 (mechanism 3 of the cl-seed-ideas seed-count analysis). The analysis read Llama's stream reaches as
+three serial chains (wv→wo, w1→w2, w3→w2) with parallel attention and MLP writes, and estimated a wedge 880 times
+narrower. Measured on the shipped Llama (width 128 / 512, AdamW, one block, every other parameter restored after each
+step), the second difference of the block output's change is nonzero for every pair: wv·wo 6.2 / 3.1 %, w1·w3 4.8 /
+4.1 % at one step, about 50 % at ten; attention·MLP pairs (wo·w1, wv·w2, wo·w2) 0.5–1 % at one step, 7–17 % at ten,
+falling slowly with width. The MLP reads the stream after attention's write (a norm, SiLU and a product in between),
+and over steps the loss couples everything. So the graph-derived family (`path_composition`) equals #170's full
+product (45 distinct atoms, section −3.07..+0.032) and the 5-reach certification is unchanged (131.5 s vs 154.5 s,
+undetermined). Open: the across-sublayer second difference falls with width (about n^-0.4), so a width-dependent Gram,
+outside `PATH_MIX`'s model, is present in real rows.
+
 ## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
 
 P49 (gpt-6-pro, pro_answers/p49.txt; referee pro_answers/verify/p49.md: 14 correct, one gap repaired by sigma_0 = 1),
