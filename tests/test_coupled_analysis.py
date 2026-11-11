@@ -363,20 +363,21 @@ TAU = analyze.drift_tolerance("llama")
 
 @pytest.mark.parametrize("slope", [TAU, -TAU])
 def test_gate_pipeline_holds_its_level_at_the_tolerance(slope):
-    """Through the collector: a drift of ±τ is declared fixed at most at the level, and a flat optimum is not shown
-    falling more often; every draw's truth is in the null (cubics: the extended grid's spline keeps the argmin)."""
+    """Through the collector at looks of 2 and 8 compared seeds: a drift of ±τ is declared fixed at some look at most
+    at the level, and a flat optimum is not shown falling more often; every draw's truth is in the null (cubics: the
+    extended grid's spline keeps the argmin)."""
     shape, widths, reps = cubic_shape((0.0, 0.0, 0.0)), coupled_optimum.WIDTHS, 1000
-    for n in (2, 8):
-        rates = coupled_optimum.gate_rates(coupled_optimum.curve_law(widths, shape, slope, iid(widths, 0.05)), n, reps)
-        assert rates["null"] == 1 and rates["null pass"] <= verdicts.LEVEL + rate_bound(verdicts.LEVEL, reps)
-    rates = coupled_optimum.gate_rates(coupled_optimum.curve_law(widths, shape, 0.0, iid(widths, 0.05)), 8, reps,
-                                       test="falls")
+    rates = coupled_optimum.gate_rates(coupled_optimum.curve_law(widths, shape, slope, iid(widths, 0.05)), reps,
+                                       looks=(2, 8))
+    assert rates["null"] == 1 and rates["null pass"] <= verdicts.LEVEL + rate_bound(verdicts.LEVEL, reps)
+    rates = coupled_optimum.gate_rates(coupled_optimum.curve_law(widths, shape, 0.0, iid(widths, 0.05)), reps,
+                                       test="falls", looks=(2, 8))
     assert rates["null"] == 1 and rates["null pass"] <= verdicts.LEVEL + rate_bound(verdicts.LEVEL, reps)
 
 
 def test_gate_pipeline_fires_at_drift_0_before_a_drift_of_half_tau():
-    """Loss noise sd 0.05 (r = σ/(κh²) = 0.1: parabola curvature κ = 2, grid step h = 0.5), so the counts are about 5 and
-    8: a drift of τ/2 is shown fixed only at a larger count than no drift; SP's test shows a fall of τ at its own count.
+    """Loss noise sd 0.05 (r = σ/(κh²) = 0.1: parabola curvature κ = 2, grid step h = 0.5), one look at the count: a
+    drift of τ/2 is shown fixed only at a larger count than no drift; SP's test shows a fall of τ at its own count.
     The counts' Monte Carlo bands (100 reps, se 0.022 on the power) do not overlap: they sit 2-3 counts apart."""
     rng = np.random.default_rng(6)
     mean = coupled_optimum.drifting_curves(GRID, AXIS, parabolas([0.1, 0.0, -0.1]), 0.0)
@@ -387,16 +388,17 @@ def test_gate_pipeline_fires_at_drift_0_before_a_drift_of_half_tau():
     assert base["band"][1] < half["band"][0] and falls["n"] >= 2
 
 
-@pytest.mark.slow    # 128 compared seeds through the collector, ≈ 5 min
+@pytest.mark.slow    # the registered looks through the collector at the null, ≈ 25 min per curve
 @pytest.mark.parametrize("asymmetry", [(0.0, 0.0, 0.0, 0.0), (0.0, 0.8, -0.8, 0.4)])
-def test_gate_pipeline_holds_its_level_at_few_and_many_seeds_on_asymmetric_curves(asymmetry):
-    """Loss noise sd 0.3 at the protocol's four widths: a drift of ±τ is declared fixed at most at the level at 2 and at
-    128 compared seeds, on parabolas and on cubic terms differing across widths."""
+def test_gate_pipeline_holds_its_level_at_few_seeds_and_at_the_registered_looks_on_asymmetric_curves(asymmetry):
+    """Loss noise sd 0.3 at the protocol's four widths: a drift of ±τ is declared fixed at most at the level with one
+    look at 2 compared seeds and over the registered looks (`verdicts.DRIFT_LOOKS`, up to its cap), on parabolas and on
+    cubic terms differing across widths."""
     widths, reps = tuple(sweep.PROTOCOL["widths"]), 1000
     for slope in (TAU, -TAU):
         law = coupled_optimum.curve_law(widths, cubic_shape(asymmetry), slope, iid(widths, 0.3))
-        for n in (2, 128):
-            rates = coupled_optimum.gate_rates(law, n, reps)
+        for looks in ((2,), verdicts.DRIFT_LOOKS):
+            rates = coupled_optimum.gate_rates(law, reps, looks=looks)
             assert rates["null"] == 1 and rates["null pass"] <= verdicts.LEVEL + rate_bound(verdicts.LEVEL, reps)
 
 
@@ -408,38 +410,41 @@ def test_gate_pipeline_reads_seed_1s_extension_and_cuts_at_divergence():
     shape = cubic_shape((0.0, 0.0, 0.0))
     past = coupled_optimum.GateLaw(widths, offsets, np.array([1 + 2 * (offsets - 1.75) ** 2] * 3), iid(widths, 1e-3),
                                    np.zeros((3, len(offsets))), np.full((3, len(offsets)), np.inf))
-    assert coupled_optimum.gate_rates(past, 4, 20) == {"pass": 1.0, "beyond t": 0.0, "diverged": 0.0,
-                                                       "diverged seeds": 0.0, "null": 0.0, "null pass": None}
+    assert coupled_optimum.gate_rates(past, 20, looks=(4,)) == {
+        "pass": 1.0, "seeds": 4.0, "looks": [1.0], "diverged": 0.0, "diverged seeds": 0.0, "null": 0.0,
+        "null pass": None}
     cut = coupled_optimum.curve_law(widths, shape, 0.0, iid(widths, 1e-3), np.where(offsets >= 1.5, 1.0, 0.0))
-    assert coupled_optimum.gate_rates(cut, 4, 20)["pass"] == 1.0
+    assert coupled_optimum.gate_rates(cut, 20, looks=(4,))["pass"] == 1.0
     beside = coupled_optimum.curve_law(widths, shape, 0.0, iid(widths, 1e-3), np.where(offsets >= 0.0, 1.0, 0.0))
-    assert coupled_optimum.gate_rates(beside, 4, 20)["pass"] == 0.0
+    assert coupled_optimum.gate_rates(beside, 20, looks=(4,))["pass"] == 0.0
 
 
-def test_gate_pipeline_reads_a_compared_divergence_inside_seed_1s_block_as_missing():
-    """Seed 1 finite everywhere, compared seed 2 diverging at the top grid point of every width, 16 compared seeds whose
-    curves differ by a constant: the collector passes the inf through; the tests reading the top point stand their t's
-    down (the t's alone keep the top pieces, so do not show the drift fixed) and their sign tests, the slope cutting
-    with 15 certified seeds of 16 at every width, do."""
+def test_gate_pipeline_reads_a_compared_divergence_inside_seed_1s_block_as_missing(monkeypatch):
+    """Seed 1 finite everywhere, compared seed 2 diverging at the top grid point of every width, one look at 16 compared
+    seeds whose curves differ by a constant: the collector passes the inf through; the tests reading the top point
+    stand their t's down (the t's alone keep the top pieces, so do not show the drift fixed) and their sign tests, the
+    slope cutting with 15 certified seeds of 16 at every width, do."""
+    monkeypatch.setattr(verdicts, "DRIFT_LOOKS", (16,))
     grid = sweep.half_grid(sweep.PROTOCOL["centres"]["llama"]["engine"], sweep.PROTOCOL["grid_points"]["W"])
     runs = [{"stage": "W", "arch": "llama", "arm": "engine", "width": width, "log2_lr": x, "seed": seed,
              "val_loss": None if (seed, x) == (2, grid[-1]) else 1 + 2 * (x - grid[3]) ** 2 + 1e-3 * seed,
              "name": f"d{width} lr{x:g} s{seed}"} for width in sweep.PROTOCOL["widths"] for x in grid
             for seed in range(1, 18)]
     assert collect._arm21(runs, "llama", "engine")[0] == "PASS"
-    curves = collect._seed_curves(runs, "llama", "engine", range(2, 18))
-    t_only = verdicts.optimum_drift(curves, np.log2(sweep.PROTOCOL["widths"]), TAU, {**verdicts.DRIFT_LEVELS, "sign": 0})
+    curves = analyze.w_curves(runs, "llama", "engine", range(2, 18))
+    t_only = verdicts.optimum_drift(curves, np.log2(sweep.PROTOCOL["widths"]), TAU,
+                                    {**verdicts.drift_levels(0), "sign": 0})
     assert not t_only["fixed"] and all(math.isinf(table[0][-1]) for _, table in curves)
 
 
 def test_gate_pipeline_holds_its_level_when_divergence_depends_on_the_loss():
     """Missing not at random: from the top grid point on, a run diverges iff its loss exceeds its mean by z = 2.054 sd
-    (p = 2 %), noise sd 1e-3, 16 compared seeds, three widths. At either null edge ±τ the collector declares fixed at
-    most at the level. At drift 0 it provably can pass: a width with at most one diverged compared seed (probability
-    q = P(Bin(16, p) ≤ 1) or more, seed 1's own divergence cutting the point) is shown by its t's where no test reads
-    the top point and by the sign slope test's 15 certified seeds of 16 where one does, so the pass rate is at least
-    q³ (0.885); some passes need the sign tests. Two diverged seeds at a width leave its top pieces uncut (the method's
-    limit at 16 seeds)."""
+    (p = 2 %), noise sd 1e-3, one look at 16 compared seeds, three widths. At either null edge ±τ the collector
+    declares fixed at most at the level. At drift 0 it provably can pass: a width with at most one diverged compared
+    seed (probability q = P(Bin(16, p) ≤ 1) or more, seed 1's own divergence cutting the point) is shown by its t's
+    where no test reads the top point and by the sign slope test's 15 certified seeds of 16 where one does, so the pass
+    rate is at least q³ (0.885). Two diverged seeds at a width leave its top pieces uncut (the method's limit at 16
+    seeds)."""
     widths, offsets, reps, sd, z = coupled_optimum.WIDTHS, coupled_optimum.law_offsets(), 300, 1e-3, 2.054
 
     def law(slope):
@@ -447,17 +452,17 @@ def test_gate_pipeline_holds_its_level_when_divergence_depends_on_the_loss():
         return found._replace(ceiling=np.where(offsets >= 1.5, found.mean + z * sd, np.inf))
 
     for slope in (TAU, -TAU):
-        rates = coupled_optimum.gate_rates(law(slope), 16, reps)
+        rates = coupled_optimum.gate_rates(law(slope), reps, looks=(16,))
         assert rates["null"] == 1 and rates["null pass"] <= verdicts.LEVEL + rate_bound(verdicts.LEVEL, reps)
     floor = stats.binom.cdf(1, 16, stats.norm.sf(z)) ** len(widths)
-    rates = coupled_optimum.gate_rates(law(0.0), 16, reps)
-    assert rates["pass"] >= floor - 4 * math.sqrt(floor * (1 - floor) / reps)
-    assert rates["diverged"] > 0 and rates["beyond t"] > 0
+    rates = coupled_optimum.gate_rates(law(0.0), reps, looks=(16,))
+    assert rates["pass"] >= floor - 4 * math.sqrt(floor * (1 - floor) / reps) and rates["diverged"] > 0
 
 
 def test_gate_pipeline_holds_its_level_at_tiny_noise():
     """The review's repro through the collector (240 / 500 passes at the null edge before the certified reaches):
-    quadratics with minima on a line of slope τ, noise sd 1e-9, 8 compared seeds; at drift 0 it always passes."""
+    quadratics with minima on a line of slope τ, noise sd 1e-9, one look at 8 compared seeds; at drift 0 it always
+    passes."""
     widths, offsets = coupled_optimum.WIDTHS, coupled_optimum.law_offsets()
 
     def law(slope):
@@ -465,9 +470,9 @@ def test_gate_pipeline_holds_its_level_at_tiny_noise():
         return coupled_optimum.GateLaw(widths, offsets, np.array([1 + (offsets - m) ** 2 for m in minima]),
                                        iid(widths, 1e-9), np.zeros((3, len(offsets))), np.full((3, len(offsets)), np.inf))
 
-    rates = coupled_optimum.gate_rates(law(TAU), 8, 500)
+    rates = coupled_optimum.gate_rates(law(TAU), 500, looks=(8,))
     assert rates["null"] == 1 and rates["null pass"] <= verdicts.LEVEL + rate_bound(verdicts.LEVEL, 500)
-    assert coupled_optimum.gate_rates(law(0.0), 8, 50)["pass"] == 1    # not by never passing
+    assert coupled_optimum.gate_rates(law(0.0), 50, looks=(8,))["pass"] == 1    # not by never passing
 
 
 @pytest.mark.parametrize("seeds", [2, 16, 256])
@@ -478,8 +483,9 @@ def test_gate_pipeline_fails_the_reviews_well_jumping_drift(seeds):
     well = lambda x: 1 + x**4 / 4 - 1.4 * x**3 / 3 + 0.2 * x**2
     law = coupled_optimum.GateLaw(widths, offsets, np.array([well(-offsets), 1 + offsets**2, well(offsets)]),
                                   iid(widths, 1e-6), np.zeros((3, len(offsets))), np.full((3, len(offsets)), np.inf))
-    assert coupled_optimum.gate_rates(law, seeds, 20) == {"pass": 0.0, "beyond t": 0.0, "diverged": 0.0,
-                                                          "diverged seeds": 0.0, "null": 1.0, "null pass": 0.0}
+    assert coupled_optimum.gate_rates(law, 20, looks=(seeds,)) == {
+        "pass": 0.0, "seeds": float(seeds), "looks": [0.0], "diverged": 0.0, "diverged seeds": 0.0, "null": 1.0,
+        "null pass": 0.0}
 
 
 def test_valued_records_why_there_is_no_value():
@@ -1054,20 +1060,27 @@ def test_operating_point_holds_the_level_and_the_decay_exclusion_has_its_exact_p
 def test_calibration_laws_build_at_the_registered_widths_and_a_cell_runs(name):
     law = coupled_optimum.calibration_law(name, 0.0)
     assert law.widths == tuple(sweep.PROTOCOL["widths"]) and law.mean.shape == (4, len(coupled_optimum.law_offsets()))
-    rows = coupled_optimum.calibration_rows([name], [2, 3], 4)
+    rows = coupled_optimum.calibration_rows([name], 3, 2)
     assert len(rows) == 1 and rows[0].startswith(f"| {name} | ")
-    assert rows[0].count("/") == 4    # the size pair, the two counts' pass, beyond-t and divergence rates
+    assert rows[0].count("|") == coupled_optimum.CALIBRATION_HEADER.count("|")
+    assert rows[0].split(" | ")[5].count("/") == len(verdicts.DRIFT_LOOKS) - 1    # a pass share per registered look
 
 
 def test_calibration_rows_print_a_dash_where_no_draw_is_in_the_null(monkeypatch):
     """A size cell with no null draw has no rate: it prints –, not 0.000."""
-    rates = {"pass": 0.0, "beyond t": 0.0, "diverged": 0.0, "diverged seeds": 0.0, "null": 0.0, "null pass": None}
+    rates = {"pass": 0.0, "seeds": 24.0, "looks": [0.0], "diverged": 0.0, "diverged seeds": 0.0, "null": 0.0,
+             "null pass": None}
     monkeypatch.setattr(coupled_optimum, "gate_rates", lambda *args, **kwargs: rates)
-    assert coupled_optimum.calibration_rows(["cubic"], [2], 4)[0].startswith("| cubic | – / – | – | ")
+    assert coupled_optimum.calibration_rows(["cubic"], 4, 4)[0].startswith("| cubic | – / – | – | ")
 
 
-def test_calibration_counts_reach_power_at_two_seeds_on_a_nearly_noiseless_law(monkeypatch):
-    """`calibration_counts` through `law_count`: a cubic law at noise sd 1e-6 passes at drift 0 from 2 compared seeds."""
-    monkeypatch.setitem(coupled_optimum.CALIBRATION_LAWS, "quiet", dict(shape=lambda k, x: 1 + 2 * x**2, sd=1e-6, tilt=0.0))
-    assert coupled_optimum.calibration_counts(["quiet"], 100) == {"quiet": {
-        "n": 2, "band": [2, 2], "monotone": True, "se": math.sqrt(verdicts.POWER * (1 - verdicts.POWER) / 100)}}
+def test_gate_rates_read_the_registered_looks_until_a_pass():
+    """A nearly noiseless drift-0 law passes at the first registered look; a drift of 2τ never passes and reads every
+    look up to the cap (its seed count is the cap's)."""
+    widths, shape = coupled_optimum.WIDTHS, cubic_shape((0.0, 0.0, 0.0))
+    quiet = coupled_optimum.gate_rates(coupled_optimum.curve_law(widths, shape, 0.0, iid(widths, 1e-6)), 2)
+    assert quiet["pass"] == 1 and quiet["seeds"] == verdicts.DRIFT_LOOKS[0]
+    assert quiet["looks"] == [1.0] + [0.0] * (len(verdicts.DRIFT_LOOKS) - 1)
+    far = coupled_optimum.gate_rates(coupled_optimum.curve_law(widths, shape, 2 * TAU, iid(widths, 1e-3)), 2,
+                                     looks=(2, 3))
+    assert far["pass"] == 0 and far["seeds"] == 3 and far["null pass"] == 0

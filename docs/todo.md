@@ -21,9 +21,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     (`test_a_mix_of_five_reaches_sets_no_decay_power`), and a 136.7 s `polar_support` run certified no departure at
     numerical D² 6476 vs threshold 11.39. A tighter family from which crossovers compose multiplicatively on a path
     (option iii) is a separate task.
-  - Gate 2.1 (PROTOCOL "Gate 2.1, size and power"): 16 compared seeds registered (user, 2026-11-09); local C⁰
-    estimand and a joint t across widths (task 104): 0.95 drift-0 power at 11 (toy) / 21 / 23 / 31 (mnar) / 42
-    (double well) / 58 (diverge) seeds. Open, P50 (`results/pro_prompts/`): an interpolant with C⁰ locality and the
+  - Gate 2.1 (PROTOCOL "Gate 2.1, size and power"): registered looks at 24 / 34 / 48 / 68 / 96 compared seeds, look k
+    spending 2^-(k+1) of each share (task 125, 2026-11-11); local C⁰ estimand and a joint t across widths (task 104).
+    Open: a Lean statement of `drift_level` at spent shares (the per-look bound `spent_level` composes with). Open,
+    P50 (`results/pro_prompts/`): an interpolant with C⁰ locality and the
     not-a-knot spline's accuracy (the double well and the toy's widths 64 / 128 read 1.5–3× worse); the best exact cut
     at a masked grid end (signs need k + m); a test within 1 + o(1) of the delta-method oracle. The joint t is conservative
     at a dropped end and at a knot (a box bounds both terms / pieces; split the box there: power only). P38's joint sign-flip

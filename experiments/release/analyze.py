@@ -9,6 +9,7 @@ import json
 import math
 import sys
 from pathlib import Path
+from typing import NamedTuple
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
@@ -183,6 +184,71 @@ def drift_tolerance(arch):
     """τ for gate 2.1: the width doublings MEDIUM's transfer extrapolates over (proxy width to MEDIUM's target width)."""
     (target, _), = sweep._shape("T", arch, "medium")
     return verdicts.drift_tolerance(math.log2(target / sweep.PROTOCOL["proxy"][arch][0]))
+
+
+def w_curves(runs, arch, arm, compared):
+    """One arm's gate-2.1 input over W's widths: per width (seed 1's grid, its extension included, cut to the finite
+    block around its best point (`sweep.finite_block`); the compared seeds' losses there, a diverged run's inf passed
+    through as missing). ValueError (naming the curve) when a width with every compared loss finite has no interior
+    minimum of its seed-mean interpolant (`verdicts.point_optimum`), a known failure that beats missing runs elsewhere;
+    else Pending (the first width's) while runs are missing."""
+    curves, pending = [], []
+    for width in sweep.PROTOCOL["widths"]:
+        name = f"{arch} {arm} W d{width}"
+        rows = [row for row in runs if row.get("stage") == "W" and row.get("arch") == arch and row.get("arm") == arm
+                and row.get("width") == width]
+        losses = {}
+        for row in rows:
+            if (row["log2_lr"], row["seed"]) in losses:
+                raise ValueError(f"{name}: two runs at log2 lr {row['log2_lr']}, seed {row['seed']}: {row['name']}")
+            losses[row["log2_lr"], row["seed"]] = measured_loss(row)
+        first = sorted(x for x, seed in losses if seed == 1)
+        registered = sweep.half_grid(sweep.PROTOCOL["centres"][arch][arm], sweep.PROTOCOL["grid_points"]["W"])
+        if not set(registered) <= set(first):
+            pending.append(Pending(f"{name}: seed 1's grid is incomplete"))
+            continue
+        if not set(sweep.extension_lrs("W", arch, arm, [row for row in rows if row["seed"] == 1])) <= set(first):
+            pending.append(Pending(f"{name}: seed 1's best point is a grid edge and its extension has not run"))
+            continue
+        block = sweep.finite_block(first, [losses[x, 1] for x in first])
+        if missing := [(x, seed) for seed in compared for x in block if (x, seed) not in losses]:
+            pending.append(Pending(f"{name} lacks runs (lr, seed) {missing}", missing))
+            continue
+        table = [[losses[x, seed] for x in block] for seed in compared]
+        try:
+            verdicts.point_optimum(block, table)
+        except ValueError as error:
+            raise ValueError(f"{name}: {error}") from error
+        curves.append((block, table))
+    if pending:
+        raise pending[0]
+    return curves
+
+
+class DriftWalk(NamedTuple):
+    status: str            # "PASS", "FAIL", or "MISSING" while ``look``'s runs are absent
+    look: int              # the look that decided, or the one due
+    reason: str | None     # why it failed or waits; None on a pass
+    found: dict | None     # `verdicts.optimum_drift`'s record at the deciding look; None on a known failure or a wait
+
+
+def drift_walk(rows, arch, arm):
+    """Gate 2.1's registered looks for one arm (PROTOCOL 2.1): at look k its compared seeds `verdicts.drift_seeds`(k)
+    on each W width's seed-1 block (`w_curves`), decided at the look's levels (`verdicts.drift_look`); PASS at the first
+    look that shows the Engine's slope within ±τ (SP's below 0), FAIL on a known failure or when the cap's look does
+    not show it, else the next look."""
+    axis = [math.log2(width) for width in sweep.PROTOCOL["widths"]]
+    for look in range(len(verdicts.DRIFT_LOOKS)):
+        try:
+            curves = w_curves(rows, arch, arm, verdicts.drift_seeds(look))
+            found = verdicts.drift_look(curves, axis, drift_tolerance(arch), look)
+        except Pending as error:
+            return DriftWalk("MISSING", look, str(error), None)
+        except ValueError as error:
+            return DriftWalk("FAIL", look, f"{arch} {arm}: {error}", None)
+        if found["fixed" if arm == "engine" else "falls"]:
+            return DriftWalk("PASS", look, None, found)
+    return DriftWalk("FAIL", look, f"{arch} {arm}: not shown by the last look ({verdicts.DRIFT_LOOKS[-1]} seeds)", found)
 
 
 def anchor(rows, arch, arm):

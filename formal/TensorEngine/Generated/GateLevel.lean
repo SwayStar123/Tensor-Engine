@@ -109,7 +109,7 @@ def sign_reach_level_identity : Prop :=
     volume {ω | ∃ j, kk j ≤ count j ω} ≤ ENNReal.ofReal (∑ j, ℓ j)
 
 /-- Spending share / 2^(k+1) at look k bounds a wrong decision over any number of looks by the share: events E_k (look k's wrong rejection), each of probability at most alpha / 2^(k+1) (alpha >= 0), have union at most alpha. The gate's two shares fail and pass sum to its registered 0.05.
-    Used by: gate 1a.1's registered looks, `look_level` in experiments/release/coord.py: look k spends share / 2^(k+1) of each share (fail: the tests whose rejection fails the engine; pass: those whose rejection is needed to pass). -/
+    Used by: gate 1a.1's registered looks, `look_level` in experiments/release/coord.py: look k spends share / 2^(k+1) of each share (fail: the tests whose rejection fails the engine; pass: those whose rejection is needed to pass); gate 2.1's registered looks, `drift_levels` in experiments/verdicts.py (each `drift_level` share). -/
 def spent_level_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (looks : ℕ) (α : ℝ) (E : ℕ → Set Ω), 0 ≤ α →

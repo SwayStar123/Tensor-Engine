@@ -536,6 +536,31 @@ def optimum_drift(curves, axis, tolerance, levels=DRIFT_LEVELS):
             **drift_verdicts(bounds, tolerance), "assumes": GAUSSIAN_DRIFT_SEEDS.statement}
 
 
+DRIFT_LOOKS = (24, 34, 48, 68, 96)
+"""PROTOCOL 2.1's registered looks: each arm's compared seeds 2..n + 1 at look k, n = ⌈n0·2^(k/2)⌉ up to the cap (gate
+1a.1's `coord.look_schedule`)."""
+
+
+def drift_levels(look):
+    """The shares look ``look`` (from 0) spends: 2^-(look + 1) of each DRIFT_LEVELS share, so the looks together spend
+    less than each (`claims.SPENT_LEVEL`)."""
+    return {share: level / 2 ** (look + 1) for share, level in DRIFT_LEVELS.items()}
+
+
+def drift_seeds(look):
+    """The compared seeds look ``look`` reads."""
+    return range(2, DRIFT_LOOKS[look] + 2)
+
+
+def drift_look(curves, axis, tolerance, look):
+    """`optimum_drift` at registered look ``look``'s levels (`drift_levels`); ValueError unless every width holds exactly
+    that look's DRIFT_LOOKS seeds (a reading at an unregistered look)."""
+    if look not in range(len(DRIFT_LOOKS)) or {len(table) for _, table in curves} != {DRIFT_LOOKS[look]}:
+        raise ValueError(f"look {look} with {sorted({len(table) for _, table in curves})} seeds: gate 2.1 reads only its "
+                         f"registered looks {DRIFT_LOOKS}")
+    return optimum_drift(curves, axis, tolerance, drift_levels(look))
+
+
 def differences(losses, reference):
     """losses[seed] − reference[seed] over their seeds, which must be the same (≥ 2) seeds: a diverged run is inf, so a
     difference is +inf (``losses`` diverged), −inf (only ``reference`` did) or nan (both)."""
