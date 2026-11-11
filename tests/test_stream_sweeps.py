@@ -1,11 +1,13 @@
 """`solve.evaluate`'s stream loop: a slowly converging stream is reported as unconverged, not as divergent; a growth
 proved constant (`solve._constant_growth`) is reported and extrapolated to the cap exactly."""
+import ast
 import builtins
 import threading
 from collections import defaultdict
 from dataclasses import fields
 from fractions import Fraction
 from itertools import product
+from pathlib import Path
 
 import pytest
 
@@ -13,13 +15,15 @@ from tensor_engine import Assumptions, Graph, Mono, Propagation
 from tensor_engine import solve
 from tensor_engine.exponents import (ONE, Affine, Envelope, NotUniform, Var, leading, mono_max, mono_min,
                                    same_on_axes, swept, sweeping, witness)
-from tensor_engine.exponents import carries_axis, free, without_axes
+from tensor_engine.exponents import carries_axis, free, freed, is_envelope, is_mono, without_axes
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.rules import Channel, ParamScales
 from tests.frontier_replicas_shared import traced
 from tests.sweep_context import SweepContext
+from tests.test_stream_fixed_point import routed_stream
 
 n = Mono.of
+ISINSTANCE = builtins.isinstance
 WHOLE_CHANGE_BUILT = Assumptions(propagation=Propagation())
 
 
@@ -393,47 +397,32 @@ def test_the_stated_readings_are_those_of_the_returned_sweep(monkeypatch):
     assert not cut.settled and cut.delta["score"] is None and ACTIVATION_ALIGNMENT not in cut.stated
 
 
-def _is_mono(x) -> bool:
-    """A type test from outside `exponents`, as a rule's would be."""
-    return isinstance(x, Mono)
-
-
 def test_free_refuses_a_type_test_that_tells_mono_from_envelope_on_a_carrying_scale():
-    """Inside `free`, `Mono` vs `Envelope` on a scale carrying the axis raises; testing both classes or a scale without
-    the axis answers normally."""
+    """Inside `free`, `is_mono` / `is_envelope` of a scale carrying the axis raise; of a scale without it they answer,
+    as they do after the block, also after an exception, and in an inner block's enclosing one after it exits."""
     carrying, plain = n(**{":f": 1}) + n(width=1), n(width=1)
-    with free([":f"]):
-        with pytest.raises(NotUniform, match="type test"):
-            _is_mono(carrying)
-        assert isinstance(carrying, (Mono, Envelope))
-        assert _is_mono(plain)
-
-
-def test_free_restores_isinstance_when_it_exits_or_raises_and_nested_blocks_keep_the_hook():
-    """The builtin is back after the block, also after an exception; an inner block's exit leaves the outer hook."""
-    original = builtins.isinstance
     with pytest.raises(ZeroDivisionError), free([":f"]):
-        assert builtins.isinstance is not original
+        for test in (is_mono, is_envelope):
+            with pytest.raises(NotUniform, match="type test"):
+                test(carrying)
+        assert is_mono(plain) and not is_envelope(plain)
         1 / 0
-    assert builtins.isinstance is original
+    assert is_mono(carrying) and not is_envelope(carrying)
     with free([":f"]):
-        hooked = builtins.isinstance
         with free([":g"]):
-            assert builtins.isinstance is hooked
-        assert builtins.isinstance is hooked
+            pass
         with pytest.raises(NotUniform):
-            _is_mono(n(**{":f": 1}) + n(width=1))
-    assert builtins.isinstance is original
+            is_mono(carrying)
 
 
 def test_another_thread_s_type_tests_answer_as_usual_while_a_free_block_is_open():
-    """The hook is global but each thread's free axes are its own: a thread outside `free` gets ordinary answers."""
+    """Each thread's free axes are its own: a thread outside `free` gets ordinary answers."""
     inside, done = threading.Event(), threading.Event()
     answers = []
 
     def other():
         inside.wait()
-        answers.append(_is_mono(n(**{":f": 1}) + n(width=1)))
+        answers.append(is_mono(n(**{":f": 1}) + n(width=1)))
         done.set()
 
     thread = threading.Thread(target=other)
@@ -443,6 +432,23 @@ def test_another_thread_s_type_tests_answer_as_usual_while_a_free_block_is_open(
         assert done.wait(10)
     thread.join()
     assert answers == [True]
+
+
+def test_a_free_pass_leaves_every_global_alone(monkeypatch):
+    """While a derivation's free pass runs (`solve._least_fixed_point`), ``builtins.isinstance`` is the builtin: the
+    pass's own propagation sees it, as would another thread's code."""
+    seen = []
+    propagate = solve._propagate
+
+    def spied(*args):
+        seen.append((freed(), builtins.isinstance))
+        return propagate(*args)
+    monkeypatch.setattr(solve, "_propagate", spied)
+    g, scales = routed_stream()
+    assumptions = solve.resolve_assumptions(g, Assumptions(propagation=Propagation(), grown_starts=()))
+    assert solve.evaluate_resolved(g, scales, assumptions, {"res": n(depth=-1)}).settled
+    assert any(axes for axes, _ in seen)
+    assert all(found is ISINSTANCE for _, found in seen)
 
 
 def test_carries_axis_refuses_a_mixed_scale_only_while_its_axis_is_swept():
@@ -464,33 +470,45 @@ def test_without_axes_drops_the_prefixed_axes():
     assert without_axes(scale, ":t") == n(**{":u": 1, "width": 3, "depth": 1})
 
 
-# A free pass (`exponents.free`) runs these modules' Python on swept scales: a read of a scale's form that bypasses
-# `isinstance` (the guarded test) would answer by representation unseen, so none may appear but the reviewed ones.
-FREE_PATH = ("solve.py", "rules.py", "crossover.py", "provenance.py", "copies.py", "rule_memo.py", "assumptions.py",
-             "claims", "rulelang", "primitives")
-UNGUARDED_FORM_READS = {
-    ("claims/core.py", "type(m) is Mono"): "behind `not sweeping()`: never on a free pass",
-    ("claims/core.py", "type(m) is Envelope"): "behind `not sweeping()`: never on a free pass",
-    ("claims/core.py", "type(key) is tuple"): "a memo key, not a scale",
-    ("primitives/spatial_transform.py", "type(amount) is not int"): "torch execution's pad amounts (`run`), not a scale",
-}
+def _form_reads(source: str) -> set[str]:
+    """The reads in ``source`` telling `Mono` from `Envelope` by type: an isinstance / issubclass, ``type(x)`` or
+    ``__class__`` comparison naming one of the two (or two types), or a ``match`` class pattern naming one."""
+    def named(node) -> set[str]:
+        return {getattr(x, "id", getattr(x, "attr", None)) for x in ast.walk(node)} & {"Mono", "Envelope"}
 
-
-def test_the_free_path_reads_no_scale_s_form_past_the_guard():
-    """No `type(x) is` / `==` comparison, `match` statement or `.__class__` read in the modules a free pass runs, but
-    the reviewed ones (`UNGUARDED_FORM_READS`, keyed by source text): the extraction's certificate covers them."""
-    import ast
-    from pathlib import Path
-    root = Path(solve.__file__).parent
+    def type_read(node) -> bool:
+        return (isinstance(node, ast.Call) and getattr(node.func, "id", None) == "type"
+                or isinstance(node, ast.Attribute) and node.attr == "__class__")
     found = set()
-    for path in sorted(p for name in FREE_PATH for p in ([root / name] if name.endswith(".py")
-                                                         else (root / name).rglob("*.py"))):
-        where = path.relative_to(root).as_posix()
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.Compare) and any(isinstance(o, (ast.Is, ast.IsNot, ast.Eq, ast.NotEq))
-                                                     for o in node.ops):
-                found |= {(where, ast.unparse(node)) for side in (node.left, *node.comparators)
-                          if isinstance(side, ast.Call) and getattr(side.func, "id", None) == "type"}
-            elif isinstance(node, ast.Match) or isinstance(node, ast.Attribute) and node.attr == "__class__":
-                found.add((where, ast.unparse(node).splitlines()[0]))
-    assert found == set(UNGUARDED_FORM_READS)
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Call) and getattr(node.func, "id", None) in ("isinstance", "issubclass"):
+            reads = len(named(node.args[1])) == 1
+        elif isinstance(node, ast.Compare) and any(map(type_read, sides := (node.left, *node.comparators))):
+            reads = len(named(node)) == 1 or all(map(type_read, sides))
+        else:
+            reads = isinstance(node, ast.MatchClass) and bool(named(node.cls))
+        if reads:
+            found.add(ast.unparse(node))
+    return found
+
+
+def test_form_reads_finds_each_way_to_tell_mono_from_envelope():
+    """The scan below sees every form; tests naming both classes, or other types, are not reads."""
+    reads = ["isinstance(x, Mono)", "isinstance(x, (int, Envelope))", "issubclass(c, Mono)", "type(x) is Mono",
+             "type(x) != exponents.Envelope", "x.__class__ is Mono", "type(x) is type(y)", "type(x) in (Mono, int)"]
+    others = ["isinstance(x, (Mono, Envelope))", "isinstance(x, Scale)", "type(x) in (Mono, Envelope)",
+              "type(x) is int", "type(a) is type(b) is int"]
+    for read in reads:
+        assert _form_reads(read) == {read}
+    assert _form_reads("match x:\n    case Mono():\n        pass") == {"Mono()"}
+    assert not _form_reads("\n".join(others))
+
+
+def test_the_engine_tells_mono_from_envelope_only_through_the_guarded_test():
+    """Outside `exponents` (whose arithmetic answers by representation on every slice), no module of the engine reads
+    a scale's type but by `is_mono` / `is_envelope`, which refuse it on a `free` axis: a free pass runs through any of
+    them."""
+    root = Path(solve.__file__).parent
+    found = {(path.relative_to(root).as_posix(), read) for path in sorted(root.rglob("*.py"))
+             if path != root / "exponents.py" for read in _form_reads(path.read_text(encoding="utf-8"))}
+    assert not found

@@ -24,7 +24,7 @@ from typing import Callable, Collection, Iterable, NamedTuple
 
 from . import copies as copy_sets, provenance, rule_memo, rules
 from .assumptions import EXACT_COPIES, ZERO_PRODUCTS, Assumptions, GradientScale, Propagation, Stated
-from .exponents import Envelope, Mono, Scale, mono_max, normal, ray_label, witness
+from .exponents import Mono, Scale, is_envelope, mono_max, normal, ray_label, witness
 from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
@@ -606,7 +606,7 @@ def _vanishing(v: Scale, zetas: set[str]) -> tuple[Scale | None, Scale]:
     axes at rate 0). A max of mins: a min group vanishes with any monomial falling in some zeta and loses its monomials
     rising in one; a group of rising monomials alone, or a monomial falling in one zeta and rising in another, has no
     limit (refused)."""
-    groups, terms = [], v.groups if isinstance(v, Envelope) else ((v,),)
+    groups, terms = [], v.groups if is_envelope(v) else ((v,),)
     for g in terms:
         signs = [{z: m.get(z) for z in zetas if m.get(z)} for m in g]
         if any(min(e.values()) < 0 < max(e.values()) for e in signs if e):

@@ -15,7 +15,7 @@ from fractions import Fraction
 from statistics import NormalDist
 from typing import TYPE_CHECKING, NamedTuple
 
-from .exponents import Envelope, Mono
+from .exponents import Envelope, Mono, is_mono
 
 if TYPE_CHECKING:
     from .graph import Tensor
@@ -1261,7 +1261,7 @@ class Assumptions:
         for named in name_fields():
             if len(named.path) == 1 and getattr(self, named.path[0]) is not None:
                 put(named.path[0], tuple(getattr(self, named.path[0])))
-        if not isinstance(self.sinkhorn_defect_decay, Mono) or any(p <= 0 for _, p in self.sinkhorn_defect_decay.powers):
+        if not is_mono(self.sinkhorn_defect_decay) or any(p <= 0 for _, p in self.sinkhorn_defect_decay.powers):
             raise ValueError(f"sinkhorn_defect_decay must be a Mono of positive exponents, not {self.sinkhorn_defect_decay!r}")
         if self.broadcast_means is not None:
             if any(not isinstance(mean, BroadcastMean) for _, mean in self.broadcast_means):

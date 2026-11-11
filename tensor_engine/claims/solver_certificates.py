@@ -10,7 +10,7 @@ from unittest import mock
 
 from .. import solve
 from ..assumptions import DESIDERATA
-from ..exponents import Affine, Envelope, Mono, Var
+from ..exponents import Affine, Envelope, Mono, Var, is_envelope
 from ..lp import TOL, combination, rational, solve_exact
 from ..lp import exact_dual as lp_exact_dual
 from ..lp import Certificate, Polyhedron, Row, SearchCertificate, SearchNode, search_check, verify as verify_certificate
@@ -706,7 +706,7 @@ def envelope_rules(derivation, calls: list[LexSolve]) -> list[EnvelopeRule]:
     axes = sorted({a for call in calls for a in ([call.axis] if isinstance(call.axis, str) else call.axis)})
     out = []
     for var, rule in rules:
-        if not isinstance(rule, Envelope):
+        if not is_envelope(rule):
             continue
         samples = []
         for k, call in enumerate(calls):

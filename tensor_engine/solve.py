@@ -82,8 +82,8 @@ from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARA
                           previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
-                        freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping,
-                        vanishes_where_grows, without_axes)
+                        freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, same_on_axes, sweeping,
+                        swept, vanishes_where_grows, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
 from .exponents import normal as normal_scale
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
@@ -650,7 +650,7 @@ class _LPContext(_Channels):
     def minimum(self, op: Op, left, right):
         """min(left, right) exactly: an auxiliary variable below both, and the case split (a stability disjunction)
         that it attains one of them. Shared between the main build and its exact-scale terms (`_build`)."""
-        pieces = frozenset(Affine(piece) if isinstance(piece, Mono) else piece for piece in (left, right))
+        pieces = frozenset(Affine(piece) if is_mono(piece) else piece for piece in (left, right))
         key = (op.output.name, self.channel, pieces)
         if key not in self.minimums:
             name = f"{op.output.name}:{self.channel.value}"
@@ -893,7 +893,7 @@ def _forward_paths(op: Op, terms: list[Affine], paths_of: dict[Tensor, list[Affi
     alternatives = []
     by_name = {tensor.name: paths for tensor, paths in paths_of.items()}
     for term in terms:
-        if isinstance(term, Mono):
+        if is_mono(term):
             term = Affine(term)
         base = Affine(term.const, tuple((var, coefficient) for var, coefficient in term.coeffs if var.kind != "F"))
         paths = [base]
@@ -1051,7 +1051,7 @@ def unattained_below(d: Derivation, name: str, axis: str | None = None) -> bool:
 def _strictly_below(low, high) -> bool:
     """Whether ``low`` (a scale or envelope) grows strictly slower than ``high`` on every axis either grows on: each of
     ``low``'s groups has a member strictly below every member of one of ``high``'s groups (a lower bound of it)."""
-    lows, highs = (x.groups if isinstance(x, Envelope) else ((x,),) for x in (low, high))
+    lows, highs = (x.groups if is_envelope(x) else ((x,),) for x in (low, high))
     return any(all(any(all(m.strictly_below(h) for h in floor) for m in group) for group in lows) for floor in highs)
 
 
@@ -2971,7 +2971,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     if pretrained_off:
         raise DerivationError(f"{pretrained_off}: pretrained at an init other than their fixed constant")
     fixed = {name: sigma for name, (sigma, _) in pretraining.items() if sigma is not None}
-    fixed.update({name: m for name, m in init.items() if isinstance(m, Mono)})
+    fixed.update({name: m for name, m in init.items() if is_mono(m)})
     fixed.update(dict.fromkeys(pinned, ONE))
     grown = {name: g for name, (_, g) in pretraining.items()}
     known: dict[str, Mono] = {}
@@ -3207,7 +3207,7 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
         d = derive(pre, assumptions if how is True else _for(pre, how, assumptions), init_independent_of, own)
         for name in names:
             r = d.params[name]
-            if not isinstance(r.mu, Mono) or not (r.sigma is None or isinstance(r.sigma, Mono)):
+            if not is_mono(r.mu) or not (r.sigma is None or is_mono(r.sigma)):
                 raise DerivationError(f"pretrained {name}: its trained scales ({r.sigma}, {r.mu}) are not single power "
                                       "laws (coupled axes); not supported")
             result[name] = (r.sigma, r.mu)
@@ -3215,7 +3215,7 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
                 updates[name] = (dict(d.assumptions.structures).get(name, d.assumptions.update_alignment),
                                  dict(d.assumptions.update_ranks).get(name))
         for name in multipliers:
-            if not isinstance(d.factors[name], Mono):
+            if not is_mono(d.factors[name]):
                 raise DerivationError(f"pretrained multiplier {name}: its derived value {d.factors[name]} is not a "
                                       "single power law (coupled axes); not supported")
             if factors is not None:
@@ -3868,7 +3868,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
 
         def parametric_row(expr):
             bound = -expr.const
-            if isinstance(bound, Mono):
+            if is_mono(bound):
                 bound = Fraction(0), tuple(bound.get(axis) for axis in comp)
             if not isinstance(bound, (Mono, Envelope, tuple)):
                 raise DerivationError(f"parametric row has non-symbolic bound {bound!r}")
@@ -4405,7 +4405,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                     return derivation, None
                 if derived in seen and weight == 1:      # revisiting a state: oscillating
                     if floated is not None and floated(derivation) and any(
-                            isinstance(share, Envelope) for p in (shares, derived) for _, share in p.shares):
+                            is_envelope(share) for p in (shares, derived) for _, share in p.shares):
                         raise _UnverifiedInits("leaves the built shares oscillating between envelopes")
                     weight = Fraction(1, 2)
                     trail = []                           # the damped iterates start here
@@ -4620,7 +4620,7 @@ def _least_fixed_point(sweep, streams: dict, solved: set) -> dict:
 
 def _floor(x) -> Mono:
     """A monomial at most ``x`` on every ray: the least power per axis over the monomials of one of its mins."""
-    group = x.groups[0] if isinstance(x, Envelope) else (x,)
+    group = x.groups[0] if is_envelope(x) else (x,)
     return Mono.from_dict({a: min(m.get(a) for m in group) for a in set().union(*(m.axes for m in group))})
 
 
@@ -4667,10 +4667,10 @@ def _constant_growth(step, before: dict, after: dict) -> dict | None:
         growth = {k: v - old[k] for k, v in new.items() if v is not None}
     except ScaleTooComplex:
         return None
-    if not all(isinstance(g, Mono) and ONE.le(g) for g in growth.values()):
+    if not all(is_mono(g) and ONE.le(g) for g in growth.values()):
         return None
     growth = {k: g for k, g in growth.items() if g != ONE}
-    if not growth or not all(isinstance(new[k], Mono) for k in growth):
+    if not growth or not all(is_mono(new[k]) for k in growth):
         return None
     # fresh axes when nested in an enclosing proof's step
     axes = {g: f":step {len(sweeping())}.{i}" for i, g in enumerate(dict.fromkeys(growth.values()))}
@@ -4736,7 +4736,7 @@ INTERIOR_SWEEPS = 4
 
 def _pieces(streams: dict) -> int:
     """The monomials in every stream's changes."""
-    return sum(sum(map(len, v.groups)) if isinstance(v, Envelope) else 1
+    return sum(sum(map(len, v.groups)) if is_envelope(v) else 1
                for by_channel in streams.values() for v in by_channel.values() if v is not None)
 
 

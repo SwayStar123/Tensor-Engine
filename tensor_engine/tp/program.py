@@ -50,7 +50,7 @@ from .. import roles
 from .. import torch_ops as ops
 from ..assumptions import NORM_EPS_DOMINANCE, Stated
 from ..calculus import Transform, with_settings
-from ..exponents import Envelope
+from ..exponents import is_envelope
 from ..graph import Dim, Graph, Op, Tensor
 from ..param_geometry import param_geometry
 from ..parameterization import rule_for
@@ -81,7 +81,7 @@ def to_scalar(m, ratios: dict) -> Scalar:
     if isinstance(m, Undetermined):
         raise ValueError(f"coefficient is undetermined: {m.reason}")
     at = AxisRatios({**ratios, "width": 1.0})
-    groups = m.groups if isinstance(m, Envelope) else ((m,),)
+    groups = m.groups if is_envelope(m) else ((m,),)
     e, c = max(min((t.get("width"), t.value(at)) for t in g) for g in groups)
     return Scalar(c, e)
 

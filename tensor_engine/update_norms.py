@@ -41,7 +41,7 @@ from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_D
                        _checked_rank, _entails_attainment, _linear_map, _rank_cap, read_rank)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .errors import DerivationError
-from .exponents import ONE, Mono, mono_max, mono_min
+from .exponents import ONE, Mono, is_mono, mono_max, mono_min
 from .grades import Expression, Norm
 
 BALANCED_FLAT_SPECTRUM = Stated(
@@ -446,7 +446,7 @@ class SignOrthogonal(Orthogonal):
 
     def __post_init__(self):
         super().__post_init__()
-        if isinstance(self.rank, Mono) and self.rank != ONE:
+        if is_mono(self.rank) and self.rank != ONE:
             raise ValueError(f"SignOrthogonal rank {self.rank}: Sign(M) keeps no rank cap; use 'one', 'full' or 'auto'")
 
     @classmethod

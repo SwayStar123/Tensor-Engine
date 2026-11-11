@@ -6,7 +6,7 @@ from typing import Literal, get_args
 
 from ..assumptions import Stated
 from ..capture import averaged
-from ..exponents import Mono, ONE
+from ..exponents import ONE, is_mono
 from ..graph import count_value
 from ..lipschitz import OpBound, const, no_rule
 from .base import (POSITION, RELEASED, ZERO, Dependence, PositionMap, Primitive, Sums, own_first, passes, rescaled,
@@ -31,7 +31,7 @@ INDEPENDENT_POSITIONS = Stated(
 def _reduction_size(reduced):
     size = ONE
     for dim in reduced:
-        if isinstance(dim, Mono):
+        if is_mono(dim):
             size += dim
     return size
 
@@ -90,12 +90,12 @@ class PositionReduce(Primitive):
         if table is not None:
             table = _checked_table(name, table, axes)
         reduced = fixed_reduction_dims(x, axes, name, input_shape, allow_growing=table is None)
-        if any(power < 0 for dim in reduced if isinstance(dim, Mono) for _, power in dim.powers):
+        if any(power < 0 for dim in reduced if is_mono(dim) for _, power in dim.powers):
             raise ValueError(f"{name}: growing dimensions must have positive powers")
         if any(dim in x.dims for dim in reduced):
             raise ValueError(f"{name}: position_reduce feature-axis reduction is not represented in output dimensions")
         normalized = tuple(axis % len(input_shape) for axis in axes)
-        if any(not isinstance(input_shape[axis], Mono) for axis in normalized):
+        if any(not is_mono(input_shape[axis]) for axis in normalized):
             raise ValueError(f"{name}: position_reduce unverified reduction layout for {x.name}; "
                              "reduced axes must be verified position axes")
         size = _reduction_size(reduced)
@@ -242,7 +242,6 @@ def reduction_shape(x, name, input_shape=None):
 
 def fixed_reduction_dims(x, axes, name, input_shape=None, allow_growing=False):
     """Validate the dimensions actually reduced, including physical reshape layouts."""
-    from ..exponents import Mono
     from ..graph import Dim
 
     input_shape = reduction_shape(x, name, input_shape)
@@ -257,9 +256,9 @@ def fixed_reduction_dims(x, axes, name, input_shape=None, allow_growing=False):
             raise ValueError(f"{name}: reduction axis {axis} outside input rank {len(input_shape)}")
         dim = input_shape[axis]
         size = dim.size if isinstance(dim, Dim) else dim
-        if not isinstance(size, (int, Mono)):
+        if not (isinstance(size, int) or is_mono(size)):
             raise ValueError(f"{name}: unverified reduction dimension {dim} on axis {axis}")
-        if isinstance(size, Mono) and size.powers and not allow_growing:
+        if is_mono(size) and size.powers and not allow_growing:
             raise ValueError(f"{name}: requires a fixed pooled count; growing dimension {dim} on axis {axis}")
         reduced.append(dim)
     return tuple(reduced)
