@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import functools
 import io
 import math
 from dataclasses import replace
@@ -28,14 +29,14 @@ import torch.nn.functional as F
 from scipy import stats
 from scipy.stats import binom, poisson
 
-from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation, copies,
+from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation, Structure, copies,
                            derive_for, export_rules, primitives, provenance, rules)
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
 from tensor_engine.assumptions import (BALANCED_EXPOSURE, EXACT_CANCELLATION, LOSS_INVARIANT_PARAMETER,
                                        FIXED_COUNT_ROUTER_UPDATE, ROUTED_SELECTION, ROUTED_SIGN_COHERENCE,
                                        SUMMED_ROUTER_UPDATE, ExactRank, NotDerived)
 from tensor_engine.bounds import LOWER, UPPER, Bound
-from tensor_engine.calculus import RANK_READING, Assignment, Chain, Orthogonal, _outer_products
+from tensor_engine.calculus import RANK_READING, Assignment, Chain, Orthogonal, Rotated, _outer_products
 from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import UnitInit, parameterize
@@ -2311,6 +2312,39 @@ def test_a_fixed_k_summed_router_update_is_bounded_as_experts_grow():
     d, routed, ceiling = _fixed_k_growing_experts(ADAM)
     assert SUMMED_ROUTER_UPDATE in d.stated
     assert routed.measured <= ceiling, (routed, ceiling)
+
+
+# polar steps read at rank one (`rank_one_gradient`: a Θ(1) rank, here the 16 positions per step held as N grows)
+RANK_ONE_STEPS = {"muon": Chain(Orthogonal(rank="one"), "muon_rank_one"),
+                  "soap": Chain(Rotated(True, True, rank="one"), "soap_rank_one")}
+
+
+@functools.cache
+def _rank_one_router(step: str):
+    """`_fixed_k_growing_experts` under ``RANK_ONE_STEPS[step]``."""
+    return _fixed_k_growing_experts(RANK_ONE_STEPS[step])
+
+
+@pytest.mark.parametrize("step", sorted(RANK_ONE_STEPS))
+def test_a_rank_one_polar_router_step_exceeds_its_aligned_reading_as_experts_grow(step):
+    """Muon or two-sided SOAP read at rank one: the router's update reads ALIGNED (`summed router update`), but over 16
+    positions per step the executed step is U V^T over the gradient's 16 directions (SOAP: Adam in its own eigenbases),
+    Muon's polar step: the routed change lies above the reading's ceiling, as flat Muon's does
+    (`test_a_fixed_k_flat_router_update_exceeds_its_reading_as_experts_grow`)."""
+    d, routed, ceiling = _rank_one_router(step)
+    assert dict(d.assumptions.structures)["W_router"] == Structure.ALIGNED and SUMMED_ROUTER_UPDATE in d.stated
+    assert routed.measured > ceiling, (routed, ceiling)
+
+
+@pytest.mark.xfail(strict=True, reason="route._unsplit (primitives/route.py:158) refuses by the router's structure, "
+                   "and Orthogonal.structure / Rotated.structure (calculus.py:1937, 2379) read rank 'one' ALIGNED though "
+                   "`rank_one_gradient` states only a Θ(1) rank: over 16 positions the step is flat, so the over-step "
+                   "is read under `summed router update` instead of refused")
+@pytest.mark.parametrize("step", sorted(RANK_ONE_STEPS))
+def test_a_rank_one_polar_router_step_is_refused_as_experts_grow(step):
+    d, _, _ = _rank_one_router(step)
+    assert [i.params for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i] == [
+        ("W_router",)]
 
 
 # seeds giving every check of the Muon granularity run k se within the allowance (`validate.gate`'s power rule)
