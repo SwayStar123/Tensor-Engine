@@ -7,7 +7,7 @@
      E H(Y) → E H(ζ) for every bounded continuous H. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Blocks.GaussRows
-import TensorEngine.Proofs.Blocks.RandStream
+import TensorEngine.Proofs.Blocks.RandStream.Limit
 
 open MeasureTheory ProbabilityTheory Filter Topology Matrix
 
