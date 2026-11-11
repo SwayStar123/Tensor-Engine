@@ -113,14 +113,14 @@ def test_the_search_grid_rounds_down_strictly():
     assert design.grid(32, 64) == design.Design(1, 32, 64) and design.grid(256, 64) == design.Design(2, 128, 64)
 
 
-def test_a_cpu_run_at_a_failing_design_refuses_before_measuring(monkeypatch, capsys):
+def test_a_cpu_run_at_a_failing_design_refuses_before_measuring(monkeypatch, capsys, tmp_path):
     def measured(*args, **kwargs):
         raise AssertionError("a seed ran")
 
     monkeypatch.setitem(design.DESIGN, "llama", design.START)
     monkeypatch.setattr(coord, "run_sample", measured)
     monkeypatch.setattr("sys.argv", ["coord", "--arch", "llama", "--seeds", "2", "--skip-conformance", "--out",
-                                     "/nonexistent/never-written.json", "--device", "cpu"])
+                                     str(tmp_path / "coord.json"), "--device", "cpu"])
     with pytest.raises(SystemExit) as exit_info:
         coord.main()
     assert exit_info.value.code == 2

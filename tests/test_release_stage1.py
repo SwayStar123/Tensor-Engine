@@ -1988,6 +1988,7 @@ def test_coord_runs_its_models_registered_widths_by_default(tmp_path):
         patch.setattr("sys.argv", ["coord", "--arch", "llama", "--seeds", "2", "--skip-conformance", "--steps", "1",
                                    "--out", str(out), "--device", "cpu"])
         patch.setattr(coord, "ARMS", ("engine",))
+        patch.setattr(coord.design, "refusal", lambda *refused: None)    # two widths certify no law
         coord.main()
     assert json.loads(out.read_text())["widths"] == [128, 256]
 
