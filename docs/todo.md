@@ -62,7 +62,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
 - **Generality audit 2 (task 88), wrong results and silent overreach.** Pool position counts, delta-rule memory,
-  unchecked rank "full", BatchNorm SCALE, unstated sampled rules, claims cited outside their domain; each has a strict
+  unchecked rank "full", BatchNorm SCALE, claims cited outside their domain; each has a strict
   xfail. → `research/generality_audit.md` "1.", "2."
 - **Optimizer-calculus upgrade follow-ups (task 79).** Grades, α, clocks, fixed-β certificates and exact polar landed;
   open: formalise what the fixed-memory rules state (p16, fast-state diffusion limit, polar PD), quintic Muon under an
@@ -174,6 +174,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Precision (tasks 16, 17).** → `research/precision.md`
 - **Generality audit 2, coverage and smell.** Derived invariances, frontend reach, hand-tolerance tests, string
   dispatch, hook growth. → `research/generality_audit.md` "3.", "4."
+  S-1: fixed points with no exact solve (refused `_least_fixed_point`, copy deviations, stream noise and gradients)
+  still iterate under `MAX_STREAM_ITERATIONS`, `INTERIOR_SWEEPS`, `PROBE_SWEEPS`.
 
 ## Verification (Lean)
 
