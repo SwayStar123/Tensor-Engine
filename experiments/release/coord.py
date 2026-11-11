@@ -30,7 +30,8 @@ from tensor_engine.validate import (STACK_RATIOS, Check, HeldSelection, Unsuppor
                                     _structural_position, compare, gate, held_reading, n_tests, t_isf)
 
 from ..quantiles import f_isf, iv_precision
-from .arms import TRACE_BATCH, _builders, _engine_key, build, engine_conformance, predicted
+from . import design
+from .arms import _builders, _engine_key, build, engine_conformance, predicted
 from .config import RunConfig
 from .train import _sync, _write_durable, git_commit, git_edits, training_loss
 
@@ -98,7 +99,9 @@ def look_level(share, k):
     return share / 2 ** (k + 1)
 
 
-def _config(args, arch, arm, width, seed, widths):
+def _config(args, arch, arm, width, seed, widths, layout=None):
+    """One run's `RunConfig`; ``layout``: a `design.Design` (default: the model's registered one)."""
+    layout = layout or design.DESIGN[arch]
     dims = (
         {
             "head_dim": 32,
@@ -122,15 +125,15 @@ def _config(args, arch, arm, width, seed, widths):
         1,
         4 if arch == "deepseek" else 0,
         dims,
-        320,
-        128,
+        layout.vocab,
+        layout.positions,
         32,
         True,
         args.log2_lr,
         seed,
-        TRACE_BATCH,        # one step's sequences: the engine traces them (`Graph.base_uses`, the crossovers' counts)
-        TRACE_BATCH * 128 * args.steps,
-        TRACE_BATCH,
+        layout.sequences,        # one step's sequences: the engine traces them (`Graph.base_uses`, the crossovers' counts)
+        layout.uses * args.steps,
+        layout.sequences,
         0.02,
         0.1,
         [0.9, 0.95],
@@ -144,7 +147,7 @@ def _config(args, arch, arm, width, seed, widths):
             "depth": [1, 2],
             **({"experts": [4, 8]} if arch == "deepseek" else {}),
         },
-        {"batch_seqs": TRACE_BATCH, "tokens": TRACE_BATCH * 128 * args.steps},
+        {"batch_seqs": layout.sequences, "tokens": layout.uses * args.steps, "trace_seqs": layout.sequences},
         0,
         128,
         128,
@@ -297,6 +300,12 @@ def lack_of_fit_basis(exponents, ratios, mean):
     r = np.asarray(ratios, dtype=float)
     terms = np.stack([r ** float(Fraction(x)) for x in exponents], axis=1) / np.asarray(mean, dtype=float)[:, None]
     return np.linalg.qr(terms, mode="complete")[0][:, len(exponents):]
+
+
+def lack_map(q, normaliser, mixed):
+    """M = diag(1 / v) Q (an exact law's lack-of-fit coordinates), diag(1 / v) [e_W, Q] for a ``mixed`` row (the
+    amplitude beside them), v the ``normaliser``, Q `lack_of_fit_basis`."""
+    return (np.column_stack([np.eye(len(q))[-1], q]) if mixed else q) / normaliser[:, None]
 
 
 def mix_atoms(reached):
@@ -651,7 +660,7 @@ def low_side(e, power, drops, ratios, seeds, mix=None):
     if not (se > 0 and math.isfinite(se)) or not np.ptp(ys, axis=0).any():
         return {"law": law, "unidentifiable": f"{law}: the seeds do not vary, so a has no standard error"}
     q = lack_of_fit_basis(exponents, r, normaliser)
-    mapping = (q if mix is None else np.column_stack([np.eye(len(r))[-1], q])) / normaliser[:, None]
+    mapping = lack_map(q, normaliser, mix is not None)
     dims = mapping.shape[1]
     if len(a) <= dims:
         return {"law": law, "unidentifiable": f"{law}: {len(a)} seeds leave the covariance of the {dims} lack-of-fit "
@@ -854,23 +863,33 @@ def law_drops(gaps, mixed, widths):
     return tuple(drops), order, None
 
 
-def law_fit(reached, engine, ratios, seeds):
-    """(why the low side is undetermined, else None; its fits) of a row of derived width exponent ``engine`` (a
-    Fraction: a mix's atoms carry it exactly) that the crossovers ``reached`` reach one-sidedly (`row_law`), its RMS
-    per seed at ``ratios`` (``seeds``; `low_side`): the law to the order `law_drops` reads, a mix's with its null
-    family (`mix_atoms`), and as ``decayed`` the same law with e lowered by DECAY on the same seeds (H_dec's fit,
-    `decay_exclusion`); a mix of several gaps or an unknown crossover, or a law the widths and seeds cannot identify,
-    is undetermined."""
-    _, power, gaps, _, mixed = row_law(reached)
-    drops, order, unidentified = law_drops(gaps, mixed, len(ratios))
+def law_terms(reached, widths):
+    """(why the low side is undetermined, else None; the law's leading power, its drops, their order, a mix's null
+    family (`mix_atoms`)) of a row the crossovers ``reached`` reach one-sidedly (`row_law`) at ``widths`` widths: the
+    law to the order `law_drops` reads; a mix of several gaps or an unknown crossover is undetermined."""
+    _, power, gaps, why, mixed = row_law(reached)
+    if why:
+        return why, None, (), 0, None
+    drops, order, unidentified = law_drops(gaps, mixed, widths)
     if unidentified:
-        return unidentified, []
+        return unidentified, None, (), 0, None
     if mixed and len(gaps) > 1:
         return ("its path mix has several gaps; the null set its lack-of-fit test rests on is derived for one gap "
-                "(`crossover.PATH_MIX`)"), []
+                "(`crossover.PATH_MIX`)"), None, (), 0, None
     mix = mix_atoms(reached) if mixed else None
     if isinstance(mix, str):
-        return mix, []
+        return mix, None, (), 0, None
+    return None, power, drops, order, mix
+
+
+def law_fit(reached, engine, ratios, seeds):
+    """(why the low side is undetermined, else None; its fits) of a row of derived width exponent ``engine`` (a
+    Fraction: a mix's atoms carry it exactly) that the crossovers ``reached`` reach one-sidedly (`law_terms`), its RMS
+    per seed at ``ratios`` (``seeds``; `low_side`), and as ``decayed`` the same law with e lowered by DECAY on the same
+    seeds (H_dec's fit, `decay_exclusion`); a law the widths and seeds cannot identify is undetermined."""
+    why, power, drops, order, mix = law_terms(reached, len(ratios))
+    if why:
+        return why, []
     fit, decayed = (low_side(lead, power, list(drops), ratios, seeds, mix) for lead in (engine, engine - DECAY))
     for found in (fit, decayed):
         if "unidentifiable" in found:
@@ -1150,18 +1169,6 @@ def append_sample(path, key, sample):
         os.fsync(file.fileno())
 
 
-def prepare(args, arm, widths):
-    """(the trace, its held derivation as `measure` executes it, its issues, the gated positions) of ``arm``: the
-    probes run before any measurement, so a failing derivation stops here; an arm's issues are reported, they do not
-    block its exponents."""
-    args.log2_lr = LOG2_LR[arm]
-    traced, derivation = predicted(_config(args, args.arch, arm, widths[0], 1, widths))
-    derivation = held_reading(derivation)
-    derivation.crossover_reach("width")
-    positions = gated_positions(_config(args, args.arch, arm, widths[0], 1, widths), traced)
-    return traced, derivation, [str(issue) for issue in derivation.issues], positions
-
-
 def measured(args, arm, widths, seeds, traced, positions, done, checkpoint):
     """{width: {(quantity, tensor): RMS per seed}} of ``arm`` over ``seeds``, measuring (and checkpointing) only the
     samples ``done`` lacks, so a later look extends the earlier ones."""
@@ -1239,11 +1246,13 @@ def main():
         "--device", default="cuda" if torch.cuda.is_available() else "cpu"
     )
     args = parser.parse_args()
-    # refusals of the design itself, before any seed runs, go here
     output = Path(args.out)
     if output.exists():     # published atomically (`_publish`): an existing output is complete, never looked at again
         return 0
     widths = list(WIDTHS[args.arch]) if args.widths is None else [int(value) for value in args.widths.split(",")]
+    derived = design.trace_arms(args, args.arch, widths)
+    if reason := design.refusal(derived, widths, args.steps):
+        parser.error(f"the measurement design is refused: {reason}")    # before any seed runs, whatever the run
     kind = ("selector" if args.selector else "diagnostic" if args.seeds is not None
             else "gate" if (tuple(widths), args.steps) == (WIDTHS[args.arch], STEPS) and on_gpu(args.device)
             else "CPU check")
@@ -1274,7 +1283,8 @@ def main():
                 "kind": kind, "device": args.device, "skip_conformance": args.skip_conformance, "commit": git_commit(),
                 "edits": git_edits()}
     done = load_checkpoint(checkpoint, identity, parser)
-    prepared = {arm: prepare(args, arm, widths) for arm in ARMS}
+    prepared = {arm: (traced, derivation, [str(issue) for issue in derivation.issues], positions)
+                for arm, (traced, derivation, positions) in derived.items()}    # an arm's issues are reported
     gated = {arm: list(positions) for arm, (_, _, _, positions) in prepared.items()}
     tag = "" if kind == "gate" else f"[{kind}] "     # a line read out of context still says it is not the gate
     evaluations, record = [], None

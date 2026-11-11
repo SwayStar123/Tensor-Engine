@@ -313,6 +313,7 @@ def _invoke_coord(tmp_path, widths, steps, seeding, **patches):
     with pytest.MonkeyPatch.context() as patch:
         for name, value in patches.items():
             patch.setattr(coord, name, value)
+        patch.setattr(coord.design, "refusal", lambda *refused: None)    # these runs' widths and seeds are not the design's
         patch.setattr("sys.argv", ["coord", *args])
         return coord.main(), out
 
@@ -573,7 +574,7 @@ def test_coord_compares_a_row_resting_on_crossovers_one_sided():
     key = ("delta", "out.weight")
     found = derivation.crossover_reach("width")[key]
     assert {(r.crossover.claim, r.crossover.base[0].base) for r in found if r.crossover.tensor == "out.weight"} == {
-        ("sign_update_coherence", arms.TRACE_BATCH * cfg.seq), ("propagation_split", cfg.vocab)}
+        ("sign_update_coherence", cfg.batch_seqs * cfg.seq), ("propagation_split", cfg.vocab)}
     assert all(r.crossover.kind == "identity" and r.crossover.crossover is not None and r.direction == crossover.LOWERS
                for r in found)
     assert _slope_criteria("mup", derivation, key, 1.0, LLAMA_WIDTHS)["predicted"] == pytest.approx(0.0)
@@ -2151,6 +2152,7 @@ def test_coord_runs_its_models_registered_widths_by_default(tmp_path):
         patch.setattr("sys.argv", ["coord", "--arch", "llama", "--seeds", "2", "--skip-conformance", "--steps", "1",
                                    "--out", str(out), "--device", "cpu"])
         patch.setattr(coord, "ARMS", ("engine",))
+        patch.setattr(coord.design, "refusal", lambda *refused: None)    # two widths certify no law
         coord.main()
     assert json.loads(out.read_text())["widths"] == [128, 256]
 
