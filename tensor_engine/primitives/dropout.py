@@ -69,7 +69,17 @@ class Dropout(Primitive):
     builders = ("dropout",)
 
     sums = Sums.NONE  # elementwise
-    covers_inputs = True  # drops a fixed fraction
+
+    def gradient_share(self, op, index, reach, inputs, output):
+        from dataclasses import replace
+
+        if op.attrs["p"] == 0:
+            return reach
+        if op.factor is not None and not op.factor.le(ONE):
+            raise ValueError(f"{op.output.name}: dropout gradient support not derived: a growing noise ratio "
+                             "makes the keep probability vanish; RMS moments do not certify reached positions or rank")
+        # A derived ratio is constrained to O(1) by the forward desideratum; finite masks still drop base terms.
+        return replace(reach, base_full=False)
 
     @staticmethod
     def dropout(graph: Graph, x: Tensor, p: float = 0.1, name: str | None = None, ratio: Mono | None = ONE,

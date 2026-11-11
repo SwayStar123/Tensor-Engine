@@ -287,10 +287,17 @@ def test_backward_includes_the_ratio_term_for_a_growing_ratio():
     """The input gradient of a dropout is m g / q: the max of g and g + ratio (claims.DROPOUT_FORWARD with g for x).
     A growing ratio must reach the input's gradient exponent (the rule once returned both terms as if they were two
     inputs' gradients and `solve._backward` read only the first: width^-3/4 here instead of width^-1/2)."""
+    from tensor_engine.primitives import of
+
     ratio = Mono.of(width=Fraction(1, 4))
-    d = derive_for(dropout_mlp(ratio=ratio), ADAM)
-    assert d.grad["h1"] == d.grad["drop1"] + ratio == Mono.of(width=-HALF)
-    assert d.grad["h0"] == d.grad["drop0"] + ratio
+    graph = dropout_mlp(ratio=ratio)
+    # The moment identity still holds; a whole-graph support/rank reading now refuses vanishing keep probabilities.
+    for op in graph.ops:
+        if op.kind == "dropout":
+            gradient = Mono.of(width=-Fraction(3, 4))
+            assert of(op).backward(op, [Mono()], gradient, None, ratio, Assumptions()) == [gradient + ratio]
+    with pytest.raises(ValueError, match="dropout gradient support not derived"):
+        derive_for(graph, ADAM)
     # a shrinking ratio changes nothing: the max is g itself
     shrinking = derive_for(dropout_mlp(ratio=Mono.of(width=-Fraction(1, 4))), ADAM)
     assert shrinking.grad["h1"] == shrinking.grad["drop1"]

@@ -4160,9 +4160,12 @@ def test_fixed_attention_masks_execute_at_changed_extents(frontend, growing_wind
     if visibility == "causal":                      # causal rows need queries <= keys under one scaling law
         axes = {"width": (8, 16), "length": (3, 6)}
         build = lambda width, length: model_type(width, length, 2 * length, 2)  # noqa: E731
-    elif growing_window:
-        axes["window"] = (2, 4)
-        build = model_type
+    elif visibility == "sliding":
+        # Masked coverage requires the query/key extents to share one declared growth law.
+        axes = {"width": (8, 16), "length": (12, 24)}
+        if growing_window:
+            axes["window"] = (2, 4)
+        build = lambda width, length, window=2: model_type(width, length, 4 * length, window)
     else:
         build = lambda width, query, key: model_type(width, query, key, 2)
     traced = trace(build, example, widths=None, axes=axes,
@@ -4192,6 +4195,8 @@ def test_fixed_attention_masks_execute_at_changed_extents(frontend, growing_wind
                {"width": 16, "query": 12, "key": 32}]
     if visibility == "causal":
         configs = [{"width": 8, "length": 3}, {"width": 16, "length": 6}]
+    elif visibility == "sliding":
+        configs = [{"width": 8, "length": 6}, {"width": 16, "length": 12}]
     if growing_window:
         configs[0]["window"], configs[1]["window"] = 2, 4
     for config in configs:
@@ -4237,23 +4242,44 @@ def test_traced_attention_records_the_queries_that_see_each_key(route, growing_w
     executed visibility's largest column count, read here independently from each build's mask; it differs from the
     keys a query sees (cross-attention over a longer memory; a window shows a key to at most w queries)."""
     axes = {"width": (8, 16), "query": (12, 24), "key": (48, 96), **({"window": (2, 4)} if growing_window else {})}
+    if not route.endswith("none"):
+        axes = {"width": (8, 16), "length": (1, 2), **({"window": (2, 4)} if growing_window else {})}
     base = {axis: sizes[0] for axis, sizes in axes.items()}
+
+    def build(**config):
+        if "length" in config:
+            length = config.pop("length")
+            config.update(query=12 * length, key=48 * length)
+        return AttendingRoute(route, **config)
 
     def largest_column(axis=None):
         config = base if axis is None else {**base, axis: axes[axis][1]}
-        return int(AttendingRoute(route, **config).visible.sum(dim=0).max())
+        return int(build(**config).visible.sum(dim=0).max())
 
     expected = Mono.from_dict({axis: Fraction(math.log(largest_column(axis) / largest_column())
                                               / math.log(sizes[1] / sizes[0])).limit_denominator(16)
                                for axis, sizes in axes.items()})
-    assert expected == {"none": Mono.of(query=1), "causal": Mono.of(query=1),
+    assert expected == {"none": Mono.of(query=1), "causal": Mono.of(length=1),
                         "window": Mono.of(window=1) if growing_window else Mono()}[route.split("_")[1]]
     example = lambda m: tuple(torch.randn(2, extent, m.width) for extent in m.visible.shape)  # noqa: E731
-    traced = trace(lambda **config: AttendingRoute(route, **config), example, widths=None, axes=axes,
+    traced = trace(build, example, widths=None, axes=axes,
                    layouts={"query": "BTF", "memory": "BTF"})
     kinds = ("contract", "softmax", "attend") + (("keymask",) if route.endswith("window") else ())
     for kind in kinds:
         assert next(op for op in traced.graph.ops if op.kind == kind).attrs["queries"] == expected, kind
+    contraction = next(op for op in traced.graph.ops if op.kind == "contract")
+    assert contraction.own_pairs.queries == (Mono.of(query=1) if route.endswith("none") else Mono.of(length=1))
+    assert contraction.own_pairs.keys == (Mono.of(key=1) if route.endswith("none") else Mono.of(length=1))
+
+
+@pytest.mark.parametrize("route", [route for route in ATTENDING_ROUTES if not route.endswith("none")])
+def test_traced_masked_attention_refuses_independent_physical_query_key_axes(route):
+    reason = "rectangular window coverage not derived" if route.endswith("window") else "causal read pair counts not derived"
+    example = lambda m: tuple(torch.randn(2, extent, m.width) for extent in m.visible.shape)  # noqa: E731
+    with pytest.raises(FrontendError, match=reason):
+        trace(lambda **config: AttendingRoute(route, **config), example, widths=None,
+              axes={"width": (8, 16), "query": (12, 24), "key": (48, 96)},
+              layouts={"query": "BTF", "memory": "BTF"})
 
 
 class WrittenCrossAttention(nn.Module):

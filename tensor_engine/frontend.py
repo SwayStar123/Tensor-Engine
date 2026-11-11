@@ -4318,7 +4318,7 @@ class _Builder:
         count = checked_key_count(n, query_axis, key_axis, query_sizes, key_sizes)
         first_op = len(self.g.ops)
         scores = self.g.contract(q, k, over=over, name=prefix + "_scores", scale=self.factor(*scales), keys=keys,
-                                 queries=attending, key_count=count)
+                                 queries=self.factor(*query_sizes), key_count=count)
         if count is not None and mask == "window":
             if keys == ONE:
                 raise FrontendError(f"{n.name}: a sliding-window mask over a fixed key extent different from the "

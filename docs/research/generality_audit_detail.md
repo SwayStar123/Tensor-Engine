@@ -31,6 +31,10 @@ in `tests/test_generality_audit_<area>.py`.
   rows are reached. Causal softmax readers pass their physical query/key restriction to contraction backward sums;
   other readers retain their own counts in the union. The truncated-memory control now compares W_q and all
   gradient-dependent coefficients, under both init and training readings.
+- **r7**: contractions derive physical query/key counts from their operands and reject contradictory declarations;
+  attention readers inherit those counts. Fixed-window unfolds preserve the position power but invalidate the rank
+  base count. Dropout refuses gradient-support readings for growing noise ratios; bounded ratios retain the power
+  without certifying finite base coverage. Stochastic support laws and exact window base counts remain open.
 - **r5**: P_eff transport no longer normalizes init gradients: a mean's readout keeps T^-1/2, matching a scaled
   one-position Gaussian. An init use averaging over reached positions assumes entrywise noncancellation beyond its
   primitive rule (`init position-gradient noncancellation`); P_eff alone proves no entrywise covariance law.

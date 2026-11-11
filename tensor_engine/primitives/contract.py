@@ -71,18 +71,29 @@ class Contract(Primitive):
                  keys: Mono | None = None, queries: Mono | None = None, key_count=None) -> Tensor:
         """Scaled inner product of two activations over ``over`` (a suffix of both), e.g. q . k per head, for every
         (query, key) pair of positions; ``keys`` / ``queries``: how the numbers of key and query positions grow
-        (default: the graph's ``seq``; its readers narrow them, `base.read_pairs`); ``key_count``: the key
+        (derived from the operands; its readers narrow them, `base.read_pairs`); ``key_count``: the key
         positions' finite count expression when it is not the queries'.
 
         The scale is fused (as in attention kernels): the unscaled product is never a
         tensor of its own. ``scale=None`` makes it a free multiplier for the engine to
         derive, varying only along ``free_axes`` (default: all axes).
         """
+        from ..positions import count, extent_scale
+
         graph._same(a, b)
         over = graph._suffix(a, as_dims(over))
+        known = {}
+        physical_queries, physical_keys = (count(graph, x, known) for x in (a, b))
+        for axis, declared, physical in (("queries", queries, physical_queries), ("keys", keys, physical_keys)):
+            if declared is not None and declared != physical:
+                raise ValueError(f"{name}: contraction position count inconsistent: {axis} declared {declared}, "
+                                 f"operands have {physical}")
+        if key_count is not None and extent_scale(graph, key_count) != physical_keys:
+            raise ValueError(f"{name}: contraction position count inconsistent: key_count {key_count} "
+                             f"does not scale as its operand's {physical_keys} keys")
         return graph._op(Contract.kind, (a, b), a.dims[:len(a.dims) - len(over)], name, over=over,
-                         factor=scale, free_axes=free_axes, keys=graph.seq if keys is None else keys,
-                         queries=graph.seq if queries is None else queries, **count_attrs(key_count))
+                         factor=scale, free_axes=free_axes, keys=physical_keys,
+                         queries=physical_queries, **count_attrs(key_count))
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(

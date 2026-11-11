@@ -526,7 +526,8 @@ def test_a_window_over_one_key_and_growing_queries_refuses_coverage():
     g = Graph(seq=T)
     hd = g.dim("hd")
     h = g.input("x", g.dim("feats"), encoding="dense")
-    scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores", keys=Mono())
+    key = g.slice(g.linear(h, hd, "W_k"), (hd,), "one_key", position_index=(1, slice(0, 1)))
+    scores = g.contract(g.linear(h, hd, "W_q"), key, over=hd, name="scores", keys=Mono())
     with pytest.raises(ValueError, match="rectangular window coverage not derived"):
         g.keymask(scores, "m", "window", count=g.dim("w", seq=1))
 
@@ -563,7 +564,8 @@ def test_a_read_is_capped_by_each_contractions_own_pairs(given):
     hd = g.dim("hd")
     h = g.input("x", g.dim("feats"), encoding="dense")
     q = g.linear(h, hd, "W_q")
-    local = g.contract(q, g.linear(h, hd, "W_k"), over=hd, name="local", keys=Mono())
+    key = g.slice(g.linear(h, hd, "W_k"), (hd,), "one_key", position_index=(1, slice(0, 1)))
+    local = g.contract(q, key, over=hd, name="local", keys=Mono())
     scores = local if given else g.concat([local, g.contract(q, g.linear(h, hd, "W_m"), over=hd, name="memory")], (),
                                           "joined", along="positions")
     window = g.dim("w", seq=F(1, 2))
@@ -581,7 +583,8 @@ def test_given_counts_do_not_establish_a_rectangular_windows_coverage():
     hd = g.dim("hd")
     h = g.input("x", g.dim("feats"), encoding="dense")
     q = g.linear(h, hd, "W_q")
-    one_key = g.contract(q, g.linear(h, hd, "W_k"), over=hd, name="one_key", keys=Mono())
+    key = g.slice(g.linear(h, hd, "W_k"), (hd,), "selected_key", position_index=(1, slice(0, 1)))
+    one_key = g.contract(q, key, over=hd, name="one_key", keys=Mono())
     with pytest.raises(ValueError, match="rectangular window coverage not derived"):
         g.keymask(one_key, "m", "window", count=g.dim("w", seq=F(1, 2)), keys=Mono.of(seq=F(1, 2)),
                   queries=Mono.of(width=1))

@@ -78,8 +78,9 @@ class Softmax(Primitive):
     def softmax(graph: Graph, x: Tensor, name: str, mask: Mask = "causal", keys: Mono | None = None,
                 queries: Mono | None = None, key_count=None) -> Tensor:
         """Softmax over the implicit key positions (``keys`` of them per query, ``queries`` per key; default: a
-        key-restricted input's (`Primitive.visible_keys`), else the graph's ``seq``). ``mask``: "causal" (each query sees
-        itself and earlier positions; key k is seen by T - k queries, Theta(T)) or "none" (every query sees every key,
+        key-restricted input's (`Primitive.visible_keys`), else its contraction's counts, else the graph's ``seq``).
+        ``mask``: "causal" (each query sees itself and earlier positions; key k is seen by T - k queries, Theta(T))
+        or "none" (every query sees every key,
         or every key a restricted input leaves visible). ``key_count``: the finite key-count expression when it is
         not the queries'."""
         if mask not in MASKS:
@@ -310,13 +311,13 @@ def softmax_of(t: Tensor):
 
 def pairs_of(graph: Graph, t: Tensor, keys: Mono | None, queries: Mono | None, hidden: str) -> PairCounts:
     """``keys`` / ``queries`` where given, else the pairs ``t`` is restricted to with the others held at ``hidden``
-    (`visible_counts`), else the graph's ``seq``. An underived restriction refuses even given counts, as do zero
-    weights read from masked logits (-inf, not 0, at the hidden pairs)."""
+    (`visible_counts`), else its contraction's physical counts, else the graph's ``seq``. An underived restriction
+    refuses even given counts, as do zero weights read from masked logits (-inf, not 0, at the hidden pairs)."""
     restriction = visible_keys(t)
     if hidden == ZERO and restriction is not None and restriction.hidden == MASKED:
         raise ValueError(f"{t.name}: masked logits read as attention weights hold -inf, not 0, at their hidden pairs, "
                          "so the pairs an attend sums over are not derivable")
-    shown = visible_counts(t, hidden) or PairCounts(graph.seq, graph.seq)
+    shown = visible_counts(t, hidden) or contracted_pairs(t) or PairCounts(graph.seq, graph.seq)
     return PairCounts(shown.keys if keys is None else keys, shown.queries if queries is None else queries)
 
 

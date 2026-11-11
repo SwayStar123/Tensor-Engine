@@ -1065,17 +1065,19 @@ def test_graph_builders_are_the_primitives():
             assert getattr(Graph, name) is getattr(type(primitive), name)
 
 
-def test_per_op_keys_and_positions_override_the_graph_defaults():
+def test_physical_keys_and_per_op_positions_override_the_graph_defaults():
     from tensor_engine import Graph, Mono
     g = Graph(seq=Mono.of(seq=1), positions=Mono.of(positions=1))
     d = g.dim("d", width=1)
     x = g.stream(g.linear(g.input("x", g.dim("in")), d, "embed"), "s", depth=Mono.of(depth=1))
-    q = g.linear(x, d, "W_q", positions=Mono.of(batch=1))
+    queries = g.input("queries", d, encoding="dense")
+    queries.layout = ("batch", Mono.of(window=1), d)
+    q = g.linear(queries, d, "W_q", positions=Mono.of(batch=1))
     g.softmax(g.contract(q, q, over=d, name="scores", keys=Mono.of(window=1)), "probs")
     g.linear(x, d, "W_v")
     ops = {op.output.name: op for op in g.ops}
     assert ops["W_q"].attrs["positions"] == Mono.of(batch=1) and ops["W_v"].attrs["positions"] == g.positions
-    assert ops["scores"].attrs["keys"] == Mono.of(window=1) and ops["probs"].attrs["keys"] == g.seq
+    assert ops["scores"].attrs["keys"] == ops["probs"].attrs["keys"] == Mono.of(window=1)
     assert ops["embed"].attrs["positions"] == g.positions
 
 

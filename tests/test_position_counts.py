@@ -641,6 +641,7 @@ def test_a_pair_support_reader_refuses_key_coverage_greater_than_the_key_set():
     graph = Graph(seq=queries)
     feature = graph.dim("feature")
     q, k = (graph.input(name, feature, encoding="dense") for name in ("q", "k"))
+    k.layout = ("batch", keys, feature)
     scores = graph.contract(q, k, over=feature, name="scores", keys=keys, queries=queries)
     with pytest.raises(ValueError, match="mask coverage not derived"):
         pair_support(PairCounts(ONE, ONE), scores)
@@ -747,6 +748,56 @@ def _paired(token: bool, pairwise: bool) -> Graph:
     if pairwise:
         graph.loss(graph.contract(h, h, over=h.dims, name="scores", keys=length, queries=length), pairwise=True)
     return graph
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD])
+@pytest.mark.parametrize("gradient_scale", ["training", "init"])
+def test_a_pairwise_fixed_window_counts_its_physical_queries_like_a_fixed_length(optimizer, gradient_scale):
+    from tensor_engine.positions import loss_count
+    from tensor_engine.primitives.base import own_counts
+
+    def windowed(length):
+        graph = Graph(seq=length)
+        features = graph.dim("features", base_size=8)
+        x = graph.input("x", features, encoding="dense")
+        selected = graph.slice(x, x.dims, "selected", position_index=(1, slice(0, 4)))
+        scores = graph.contract(selected, selected, over=features, name="scores")
+        graph.loss(graph.gain(scores, "temperature", ()), pairwise=True)
+        assert own_counts(scores.producer).queries == own_counts(scores.producer).keys == ONE
+        assert loss_count(graph, graph.loss_inputs[0]) == ONE
+        return graph
+
+    actual, fixed = windowed(Mono.of(length=1)), windowed(ONE)
+    assumptions = Assumptions(gradient_scale=gradient_scale)
+    derived, control = (derive_for(g, optimizer, assumptions) for g in (actual, fixed))
+    assert derived.issues == control.issues == []
+    assert actual.tensors["temperature"].producer.attrs["loss_ratio"] == ONE
+    assert derived.params["temperature"].grad == control.params["temperature"].grad
+    assert derived.params["temperature"].mu == control.params["temperature"].mu
+    assert parameterize(derived, optimizer) == parameterize(control, optimizer)
+
+
+@pytest.mark.parametrize("axis", ["keys", "queries", "key_count"])
+def test_a_contraction_refuses_counts_inconsistent_with_its_operands(axis):
+    length = Mono.of(length=1)
+    graph = Graph(seq=length)
+    features = graph.dim("features")
+    x = graph.input("x", features, encoding="dense")
+    selected = graph.slice(x, x.dims, "selected", position_index=(1, slice(0, 4)))
+    with pytest.raises(ValueError, match="contraction position count inconsistent"):
+        graph.contract(selected, selected, features, "scores", **{axis: length})
+
+
+@pytest.mark.parametrize("sink", [False, True])
+def test_attention_readers_inherit_operand_pair_counts_after_selection(sink):
+    graph = Graph(seq=Mono.of(length=1))
+    features = graph.dim("features")
+    x = graph.input("x", features, encoding="dense")
+    selected = graph.slice(x, x.dims, "selected", position_index=(1, slice(0, 4)))
+    scores = graph.contract(selected, selected, features, "scores")
+    weigh = graph.sink_softmax if sink else graph.softmax
+    probs = weigh(scores, "probs")
+    assert probs.producer.attrs["keys"] == probs.producer.attrs["queries"] == ONE
 
 
 def test_a_pairwise_objective_averages_over_its_queries_like_a_token_loss():
@@ -964,6 +1015,84 @@ def test_a_constant_fraction_selection_also_invalidates_the_rank_base():
     assert param_geometry(graph)["W"].base_uses is None
     with pytest.raises(ValueError, match="rank 'auto': unknown base.*narrowed support"):
         derive_for(graph, Chain(Orthogonal(rank="auto")))
+
+
+@pytest.mark.parametrize("length", [ONE, Mono.of(length=1)])
+def test_a_skipping_unfold_cannot_reuse_the_unread_rank_base(length):
+    """A size-one, stride-sixteen window reads one token at the base, giving W one outer product."""
+    import torch
+    from tensor_engine.calculus import Chain, Orthogonal
+    from tensor_engine.param_geometry import param_geometry
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.validate import _mean_loss
+
+    graph = Graph(seq=length, uses=length)
+    incoming = graph.dim("incoming", width=1, base_size=8)
+    hidden = graph.dim("hidden", width=1, base_size=8)
+    taps = graph.dim("taps", base_size=1)
+    classes = graph.dim("classes", base_size=8)
+    x = graph.input("x", incoming, encoding="dense")
+    h = graph.linear(x, hidden, "W", base_uses=16)
+    windows = graph.unfold(h, (hidden, taps), "windows", {"kind": "tensor", "dimension": 1, "size": 1, "step": 16})
+    graph.loss(graph.linear(windows, classes, "readout", base_uses=1))
+    bind(graph)
+    assert h.producer.attrs["reached_base_full"] is False
+    assert param_geometry(graph)["W"].base_uses is None
+    with pytest.raises(ValueError, match="rank 'auto': unknown base.*narrowed support"):
+        derive_for(graph, Chain(Orthogonal(rank="auto")))
+
+    d = derive_for(graph, ADAM)
+    model = GraphModel(graph, d, parameterize(d, ADAM), Shape(
+        {"incoming": 8, "hidden": 8, "taps": 1, "classes": 8}, {}, {}))
+    inputs = torch.randn(1, 16, 8)
+    logits, rec = model(None, record=True, retain_grad=True, inputs={"x": inputs})
+    _mean_loss(graph, logits, torch.tensor([[0]]), 1).backward()
+    gradient = rec["W"][0].grad
+    assert torch.equal(gradient[:, 1:], torch.zeros_like(gradient[:, 1:]))
+    expected = model.factor(h.producer) * model.use_multiplier(h.producer) * torch.outer(gradient[0, 0], inputs[0, 0])
+    torch.testing.assert_close(model.params["W__0"].grad, expected)
+    assert torch.linalg.matrix_rank(model.params["W__0"].grad).item() == 1
+
+
+@pytest.mark.parametrize("per", ["coordinate", "example"])
+def test_a_growing_dropout_ratio_refuses_the_unproved_gradient_support(per):
+    from tensor_engine.calculus import Chain, Orthogonal
+
+    length = Mono.of(length=1)
+    graph = Graph(seq=length, uses=length)
+    incoming = graph.dim("incoming", length=1, base_size=8)
+    hidden = graph.dim("hidden", length=1, base_size=8)
+    h = graph.linear(graph.input("x", incoming, encoding="dense"), hidden, "W", base_uses=16)
+    dropped = graph.dropout(h, p=0.5, ratio=length, per=per, name="dropped")
+    graph.loss(graph.linear(dropped, graph.dim("classes", base_size=8), "readout"))
+    # q = 1/(1+T^2): coordinate masks leave only O(1) of Theta(T^2) entries; example masks drop whole steps.
+    for optimizer in (ADAM, Chain(Orthogonal(rank="auto"))):
+        with pytest.raises(ValueError, match="dropout gradient support not derived:.*keep probability vanish"):
+            derive_for(graph, optimizer)
+
+
+@pytest.mark.parametrize("ratio", [ONE, Mono.of(length=-1), None])
+def test_bounded_dropout_ratios_keep_the_position_power_but_do_not_certify_base_terms(ratio):
+    from tensor_engine.param_geometry import param_geometry
+
+    graph = Graph(seq=Mono.of(length=1), uses=Mono.of(length=1))
+    features = graph.dim("features", width=1, base_size=8)
+    h = graph.linear(graph.input("x", features, encoding="dense"), features, "W", base_uses=16)
+    graph.loss(graph.dropout(h, p=0.5, ratio=ratio))
+    bind(graph)
+    assert h.producer.attrs["reached"] == ONE
+    assert h.producer.attrs["reached_base_full"] is False
+    assert param_geometry(graph)["W"].base_uses is None
+    assert derive_for(graph, ADAM).issues == []
+
+
+def test_zero_dropout_does_not_refuse_a_growing_unused_ratio():
+    graph = Graph(seq=Mono.of(length=1))
+    h = graph.linear(graph.input("x", graph.dim("features"), encoding="dense"), graph.dim("hidden", width=1), "W")
+    graph.loss(graph.dropout(h, p=0, ratio=Mono.of(length=1)))
+    bind(graph)
+    assert h.producer.attrs["reached"] == ONE
+    assert h.producer.attrs["reached_base_full"] is True
 
 
 @pytest.mark.parametrize("column", [0, 7, 15])

@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang
+from ..exponents import ONE
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
-from .base import Dependence, PositionMap, Primitive, Sums, passes
+from .base import FULL, Dependence, PositionMap, Primitive, Reach, Sums, passes
 from .reshape import Reshape, _linked
 from .spatial_pool import _pair
 
@@ -17,6 +18,7 @@ class Unfold(Reshape):
     claims = ()
     rule_set = rulelang.identity("unfold")        # each output entry is an input entry
     lineage = Primitive.lineage             # taps gather channels across positions: spread, not a regrouping
+    covers_inputs = False                  # strides, dilation and incomplete end windows can skip entries
 
     sums = Sums.NONE  # a gather: its backward adds a fixed window of overlapping copies, not a scaling axis
 
@@ -26,6 +28,25 @@ class Unfold(Reshape):
 
     def position_count(self, op, inputs, recorded=None):
         return inputs[0] if recorded is None else recorded      # fixed windows and strides keep the leading power
+
+    def gradient_share(self, op, index, reach, inputs, output):
+        config, layout = op.attrs["unfold"], op.inputs[index].physical_layout
+        if config["kind"] == "tensor":
+            extents = (config["size"], config["step"])
+            axis = config["dimension"] % len(layout) if layout else None
+            positions = axis is not None and axis > 0 and not isinstance(layout[axis], Dim)
+            fixed = all(isinstance(v, int) and v > 0 for v in extents)
+        elif config["kind"] == "spatial":
+            positions = layout is not None and len(layout) == 4 and not any(isinstance(e, Dim) for e in layout[2:])
+            fixed = all(isinstance(v, int) and (v >= 0 if k == "padding" else v > 0)
+                        for k, default in EXTENT_DEFAULTS.items() for v in _pair(config.get(k, default)))
+        else:
+            raise ValueError(f"{op.output.name}: unfold gradient support not derived: unknown kind {config['kind']!r}")
+        if reach != FULL or inputs[index] != output or not positions or not fixed:
+            raise ValueError(f"{op.output.name}: unfold gradient support not derived: needs full output coverage "
+                             "and recorded position axes with fixed windows preserving their power")
+        # Fixed windows read Theta(input positions), but neither gaps nor the finite end remainder are counted.
+        return Reach.of(ONE, base_full=False)
 
     @staticmethod
     def unfold(graph, x, dims, name, config):

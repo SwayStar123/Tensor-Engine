@@ -466,8 +466,13 @@ def test_exchangeability_is_refused_where_operands_are_read_differently():
     """A contraction counting keys and queries differently (by its declared counts, or a finite key count), a concat
     along positions (their order is read downstream), and a concat of unequal parts declare no exchangeable
     operands; a three-part feature concat of equal parts declares all three."""
+    def rectangular(g, a, b, d, k):
+        queries = g.input("queries", a.dims, encoding="dense")
+        queries.layout = ("batch", Mono.of(seq=1), *a.dims)
+        return g.contract(queries, b, over=d, name="s", queries=Mono.of(seq=1))
+
     assert exchangeable(lambda g, a, b, d, k: g.contract(a, b, over=d, name="s")) == (0, 1)
-    assert exchangeable(lambda g, a, b, d, k: g.contract(a, b, over=d, name="s", queries=Mono.of(seq=1))) == ()
+    assert exchangeable(rectangular) == ()
     assert exchangeable(lambda g, a, b, d, k: g.contract(a, b, over=d, name="s", key_count=4)) == ()
     assert exchangeable(lambda g, a, b, d, k: g.concat([a, b], (k, d), "c", along="positions")) == ()
     assert exchangeable(lambda g, a, b, d, k: g.concat(
@@ -483,8 +488,8 @@ def test_a_contraction_whose_own_pairs_differ_keeps_its_operands_apart():
     g = Graph(seq=Mono.of(seq=1))
     d, k = g.dim("d", width=1), g.dim("k")
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), (k, d), "A")
-    s = g.contract(g.linear(h, (k, d), "U"), g.linear(h, (k, d), "W"), over=d, name="s", keys=Mono.of(seq=1),
-                   queries=ONE)
+    q = g.slice(g.linear(h, (k, d), "U"), (k, d), "queries", position_index=(1, slice(0, 4)))
+    s = g.contract(q, g.linear(h, (k, d), "W"), over=d, name="s", keys=Mono.of(seq=1), queries=ONE)
     g.softmax(g.keymask(s, "m", "window", count=4), "p", mask="none")
     op = s.producer
     assert op.attrs["keys"] == op.attrs["queries"] and op.own_pairs.keys != op.own_pairs.queries
