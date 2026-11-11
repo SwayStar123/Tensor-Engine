@@ -56,23 +56,23 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine computes from, credited): 2%** (5245 of 334065 lines); **claims: 78 credited of the 174 the engine computes from** (1056 in all).
+- **single-source (claims the engine computes from, credited): 2%** (5296 of 334065 lines); **claims: 78 credited of the 174 the engine computes from** (1056 in all).
 - **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 10%** (31956 of 334065 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 11%; 11% including TP. Generated Lean is not counted in those hand-written shares: 38095 lines, of which 20223 are verified by a certificate bridge.
-- **one-sided (demoted from the engine bridges): 4%** (14511 of 334065 lines; 50 claims).
-- **conditional (demoted from the engine bridges): 4%** (12803 of 334065 lines; 93 claims).
+- **one-sided (demoted from the engine bridges): 4%** (14651 of 334065 lines; 50 claims).
+- **conditional (demoted from the engine bridges): 4%** (12612 of 334065 lines; 93 claims).
 
 ### Volume by bridge
 
 | bridge | lines | share | what ties it to the engine |
 |---|---:|---:|---|
-| rule | 5245 | 1.6% | claims -> rule (single-source; the rule computes from the claim) |
+| rule | 5296 | 1.6% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 0 | 0.0% | claims -> executor (the training code reads the claim) |
 | rule model | 31956 | 9.6% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 81 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
-| one-sided | 14511 | 4.3% | would verify the engine, but concludes only an upper or lower bound |
-| conditional | 12803 | 3.8% | would verify the engine, but rests on hypotheses training breaks or a degenerate witness |
+| one-sided | 14651 | 4.4% | would verify the engine, but concludes only an upper or lower bound |
+| conditional | 12612 | 3.8% | would verify the engine, but rests on hypotheses training breaks or a degenerate witness |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | named | 11351 | 3.4% | engine code names it, computes nothing from it |
 | cited | 47730 | 14.3% | cited in `used_by` only (at best a numeric test) |
@@ -132,7 +132,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | RuleModel | 1540 | 99% | 0% | 0% | rule model | - | - | 968 (0) |
 | Recurrence | 1490 | 11% | 15% | 2% | extra | 11 / 13 | primitives | 204 (0) |
 | Limits | 1413 | 5% | 35% | 0% | extra | 0 / 3 | tp | 44 (0) |
-| Calculus | 1385 | 60% | 0% | 21% | rule | 17 / 18 | calculus, dual, max_norm | 493 (0) |
+| Calculus | 1385 | 60% | 3% | 19% | rule | 17 / 18 | calculus, dual, max_norm | 493 (0) |
 | Elementwise | 1376 | 61% | 5% | 10% | rule model | 37 / 42 | constants, primitives | 633 (0) |
 | Coefficients | 1370 | 0% | 0% | 0% | cited | 0 / 17 | - | 989 (873) |
 | ActLower | 1345 | 24% | 0% | 0% | cited | 0 / 13 | - | 173 (0) |
@@ -172,12 +172,12 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | shared: Steps, TrainedRules | 295 | 0% | 0% | 0% | research | - | - | 0 (0) |
 | Linear | 292 | 64% | 0% | 18% | rule | 7 / 8 | own_rows, primitives, rulelang, rules | 156 (0) |
 | StepShare | 285 | 0% | 0% | 0% | cited | 0 / 5 | - | 66 (0) |
-| UpdateNorms | 281 | 30% | 0% | 70% | conditional | 6 / 6 | calculus, update_norms | 107 (0) |
+| UpdateNorms | 281 | 48% | 0% | 52% | conditional | 6 / 6 | calculus, update_norms | 107 (0) |
 | PositionPairing | 280 | 0% | 0% | 0% | research | 0 / 8 | - | 71 (0) |
 | shared: AdamPositions, AdamSde, AdamSdeLimit, AdamSdeVariants, AttentionLimit, AttnBall, Calculus, Capture, DepthRay, MuonBatch, MuonLimit, NetLaw, Pairing, PositionPairing, PostFilter, RuleCheck, ShiftExp, SignStein, StepConstants, TrainedAttention, TrainedDeep, TrainedRules, TrainedStack, UpdateActions, Updates | 279 | 43% | 18% | 39% | rule | - | - | 0 (0) |
 | Steps | 265 | 0% | 0% | 0% | research | 0 / 7 | - | 128 (0) |
 | shared: BlockDepthTwo, DepthRay, RuleBundles | 262 | 0% | 0% | 53% | conditional | - | - | 0 (0) |
-| shared: Calculus, TrainedRules, UpdateActions | 259 | 61% | 0% | 39% | rule | - | - | 0 (0) |
+| shared: Calculus, TrainedRules, UpdateActions | 259 | 61% | 39% | 0% | rule | - | - | 0 (0) |
 | Updates | 243 | 50% | 0% | 50% | rule | 5 / 6 | newton_schulz, primitives, rules | 105 (0) |
 | HeadScores | 236 | 0% | 0% | 0% | extra | 0 / 2 | - | 18 (0) |
 | Attention | 234 | 49% | 0% | 29% | rule model | 10 / 10 | primitives | 244 (0) |
