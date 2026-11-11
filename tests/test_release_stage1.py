@@ -1287,13 +1287,16 @@ def test_coord_reads_every_row_of_an_arm_whose_evaluation_does_not_settle_as_und
     assert any(why.startswith("residual stream changes diverge") for why in refusal.unsettled)
     keys = [(quantity, name) for quantity in coord.QUANTITIES for name in coord.gated_positions(cfg, traced)]
     rng = np.random.default_rng(0)
-    rows = _judged("sp", refusal, widths, {width: {key: _seeds(float(width), rng) for key in keys} for width in widths})
+    rms = {width: {key: _seeds(float(width), rng) for key in keys} for width in widths}
+    rows = _judged("sp", refusal, widths, rms)
     assert list(rows) == keys
-    for row in rows.values():
+    ratios = np.log([width / widths[0] for width in widths])
+    for key, row in rows.items():
         assert row["undetermined"].startswith("an evaluation did not settle; no reading is taken off it: ")
         assert row["undetermined"].endswith("; ".join(refusal.unsettled))
         assert row["predicted"] is None and row["passed"] is False and row["reported"] is False
-        assert row["measured"] == pytest.approx(1.0, abs=0.05)
+        # the planted RMS's own log-log slope (the undetermined row's estimator), exactly
+        assert row["measured"] == float(np.polyfit(ratios, np.log([np.mean(rms[w][key]) for w in widths]), 1)[0])
 
 
 def test_coord_reads_every_row_of_an_arm_whose_evaluation_outgrows_the_scale_cap_as_undetermined(tmp_path):

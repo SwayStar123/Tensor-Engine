@@ -1,19 +1,8 @@
 # Done
-- **Master defects (task 102, 2026-11-09).** #142's fixed-size built-gradient cut is the TP limit's (checked); replica
-  and tied_roundtrip expectations re-derived, V4.1's k = 1 router refusal asserted; a use whose built share outgrows the
-  cap is pinned alone; a capped sweep is ScaleTooComplex, caught where Unsettled was. test_damping_regime's DeepSeek
-  case: #135 read a mid-sweep cap as unsettled, so `built_parts` re-read it per axis (hours), #142's correct cut moved
-  DeepSeek-V4's shares over the cap (derivation ~100 -> ~350 s), and #154's write means re-swept the init provenance per
-  forward op outside a derivation's memo (an evaluation now opens one); it now runs the full damping report (new work):
-  over an hour, its geometric sweeps run to the cap (todo). Onset reads no init-scale peak it does not size by
-  (readout_into_stack(final_norm=True) compares under Adam / Muon); coord reads a refused arm as undetermined. The
-  solve.py NameError was not reachable (the lambda ran inside its except block). Exposures are read over the uses a
-  gradient reaches (`Derivation.trained_uses`): a weight's gradient-free use no longer refuses it; `Linear.sum_rule`
-  reads its use's output gradient (`ParamResult.grad` replaces grad_out / activation); pretraining refuses a
-  gradient-free target as never trained. Review round 2: a capped share is the bound without negating its change;
-  damping keeps its steps' bound reasons and reads their changes as bounds; refusals carry their message; a use zero at
-  the copies' symmetric point is read copies-broken at the init scale only (at the training scale it gets no gradient
-  all run).
+- **Master defects (task 102, 2026-11-09).** #142's cut kept (the TP limit's), capped shares pinned per use and their
+  per-axis products qualified through rules_data and codegen, the damping test's #135 / #154 slowdowns fixed, item
+  4's onset reading, coord's refused SP arm, exposures over trained uses, `Linear.sum_rule`'s own gradient → findings
+  2026-11-09.
 - **Master defects 2 (2026-11-10).** `weight_scales` reads a parameter #141 drops (`Derivation.dropped`: zero at init,
   loss-invariant, gpt's key biases) as zero, not "no derived rule"; the loop-change differential also refuses #149's
   exact fixed point (the cap alone no longer changes the answer); `rules._certified`'s per-call guard, unreachable,
