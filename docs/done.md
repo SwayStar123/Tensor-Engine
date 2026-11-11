@@ -1,4 +1,7 @@
 # Done
+- **Centred norm backward (2026-11-11).** LayerNorm / BatchNorm / GroupNorm read `layer_norm_backward` (Lean, on
+  `Ops.layernormVjp`) instead of the RMS claim, state `bounded centred share`, and attain at init only over ≥ 3
+  entries; a fixed zero gain is a structural zero (break-it). No coefficient changes.
 - **Master defects 2 (2026-11-10).** `weight_scales` reads a parameter #141 drops (`Derivation.dropped`: zero at init,
   loss-invariant, gpt's key biases) as zero, not "no derived rule"; the loop-change differential also refuses #149's
   exact fixed point (the cap alone no longer changes the answer); `rules._certified`'s per-call guard, unreachable,

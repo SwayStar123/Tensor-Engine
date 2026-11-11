@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-11 — A centred norm's backward annihilates span{1, y}; the engine read it through the RMS claim
+
+The norm rule read LayerNorm's (BatchNorm's, GroupNorm's) backward through `rms_norm_backward` and ATTAINS
+`rms_norm_backward_lower_init`, which cover RMS only. Executed (`GraphModel`, autograd, d = 64..1024): a gain-free
+LayerNorm whose cotangent is constant over the features (a feature mean head) has |dx| / (|u| / RMS_c) ≤ 4.4e-16, one
+along y (a mean of squares) ≤ 2.2e-12, while RMSNorm keeps ≈ 1 on the constant cotangent; master stated nothing
+covering the constant direction. Now: the rule reads `layer_norm_backward` (proved on `Ops.layernormVjp`) for the
+centred kind, a centred norm states `bounded centred share` (cotangent share in span{1, y} below c < 1), and the init
+reading `layer_norm_backward_lower_init` (E ms(dx) = (1 − (1 + r(2 − r))/n) s²/R², measured within 0.5 % at
+d = 64..1024) is gated to statistics of ≥ 3 entries. No coefficient changes. Break-it: a fixed zero gain
+(`constant_gain = 0`) was read as an attained backward; now a structural zero.
+Tests: tests/test_centred_norm_backward.py, tests/test_norm_zero_gain.py.
+
 ## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
 
 P49 (gpt-6-pro, pro_answers/p49.txt; referee pro_answers/verify/p49.md: 14 correct, one gap repaired by sigma_0 = 1),
