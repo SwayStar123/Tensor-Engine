@@ -1230,7 +1230,8 @@ class DataLaw:
     def __post_init__(self):
         for name in ("tokens", "targets"):
             law = getattr(self, name)
-            if law is not None and not (type(law) is tuple and law and all(type(p) is float and math.isfinite(p) and p >= 0 for p in law)
+            if law is not None and not (type(law) is tuple and law
+                                        and all(type(p) is float and math.isfinite(p) and p >= 0 for p in law)
                                         and math.isclose(math.fsum(law), 1.0, rel_tol=0, abs_tol=1e-9)):
                 raise ValueError(f"DataLaw.{name}: not a probability vector (a tuple of finite nonnegative floats summing to 1)")
 
