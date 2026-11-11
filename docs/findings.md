@@ -4,7 +4,13 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-## Current beliefs (summary; updated 2026-11-08)
+## Current beliefs (summary; updated 2026-11-10)
+
+No lr exponent along a growing key count holds for every token Gram and loss (`KEY_COUNT_SCORE_RATE`); Gaussian scores
+spread with a largest weight keys^(-1+o(1)); converged scores need not spread: at the critical rate trained attention concentrates after three updates ([P49](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t), [log](findings_log.md#2026-11-10--no-lr-exponent-along-the-keys-holds-for-every-token-gram-and-loss-gaussian-scores-spread-without-c--keys), [noncancellation](findings_log.md#2026-11-10--spread-attentions-derivative-needs-an-exact-noncancellation-condition-uniformly-over-realizable-grams-one-step-convergence-over-keys--widthgamma-holds-iff-gamma--12-beta)).
+
+Over growing heads the exponents read head averages, which converge; maxima over heads grow polylogarithmically
+(`head-averaged scores`, [log](findings_log.md#2026-11-10--uniform-head-scores-are-refuted-as-stated-head-averages-converge-maxima-over-heads-grow-polylogarithmically)).
 
 Measured slopes at small sizes sit off the engine's exponents by more than their seed-set band, gated at offsets recorded on held-out seed sets or as strict expected misses ([findings log](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)). SGD W_r's 0.47 against the engine's 1.0 is not finite-size: a worst-case bound W_r does not attain (embed does).
 
@@ -546,6 +552,11 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [The series window is per coordinate: a coordinate zero at the top order keeps its own leading terms](findings_log.md#2026-11-10--the-series-window-is-per-coordinate-a-coordinate-zero-at-the-top-order-keeps-its-own-leading-terms)
+- [Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t)
+- [Spread attention's derivative needs an exact noncancellation condition; uniformly over realizable Grams, one-step convergence over keys <= width^gamma holds iff gamma < 1/(2 beta)](findings_log.md#2026-11-10--spread-attentions-derivative-needs-an-exact-noncancellation-condition-uniformly-over-realizable-grams-one-step-convergence-over-keys--widthgamma-holds-iff-gamma--12-beta)
+- [No lr exponent along the keys holds for every token Gram and loss; Gaussian scores spread without C / keys](findings_log.md#2026-11-10--no-lr-exponent-along-the-keys-holds-for-every-token-gram-and-loss-gaussian-scores-spread-without-c--keys)
+- [Fully trained head-score maxima are polylogarithmic at every fixed step; stable queries are not automatic](findings_log.md#2026-11-10--fully-trained-head-score-maxima-are-polylogarithmic-at-every-fixed-step-stable-queries-are-not-automatic)
+- [Uniform head scores are refuted as stated: head averages converge, maxima over heads grow polylogarithmically](findings_log.md#2026-11-10--uniform-head-scores-are-refuted-as-stated-head-averages-converge-maxima-over-heads-grow-polylogarithmically)
 - [Step-one attainment is tr(A B_x) > 0, not a nonzero gradient; the rank window is non-strict](findings_log.md#2026-11-10--step-one-attainment-is-tra-b_x--0-not-a-nonzero-gradient-the-rank-window-is-non-strict)
 - [Structure alone certifies no refutation of boundary avoidance](findings_log.md#2026-11-10--structure-alone-certifies-no-refutation-of-boundary-avoidance)
 - [Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention](findings_log.md#2026-11-09--attentions-across-meeting-is-in-its-init-moments-rho-term-refusing-it-dropped-unit-gauge-attention)
