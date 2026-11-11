@@ -575,14 +575,20 @@ def _sorted(groups) -> tuple[tuple[Mono, ...], ...]:
     return tuple(sorted({tuple(sorted(set(g), key=_POWERS)) for g in groups}, key=lambda g: [m._powers for m in g]))
 
 
-# Every derivation of the behaviour dump, routed blocks and frontier replicas needs at most 10 monomials.
+# Every derivation of the behaviour dump, routed blocks and frontier replicas needs at most 10 monomials. Inside a
+# `free` block twice as many: a scale there is a map over every state above a floor at once, with more pieces than any
+# one state (DeepSeek's mHC stream sweep: 36 in the free pass, 4 in each state).
 MAX_MONOMIALS = 32
 
 
 def normal(groups) -> Scale:
-    """The max over ``groups`` of their mins, without redundant monomials or groups, as a `Mono` where it is one."""
+    """The max over ``groups`` of their mins, without redundant monomials or groups, as a `Mono` where it is one.
+    Raises `ScaleTooComplex` past the cap (`MAX_MONOMIALS`), read at each call: the cached form carries no cap."""
     groups = _sorted(groups)
     result = _reduced(groups)
+    size, limit = sum(map(len, _groups(result))), MAX_MONOMIALS * (2 if _FREE.get() else 1)
+    if size > limit:
+        raise ScaleTooComplex(f"a reduced scale of {size} monomials (more than {limit})")
     if _SWEPT.get() and isinstance(result, Envelope):
         _unswept(groups)
     return result
@@ -604,11 +610,7 @@ def _reduced(groups: tuple[tuple[Mono, ...], ...]) -> Scale:
     groups = _sorted(groups)
     singles = [g[0] for g in groups if len(g) == 1]
     groups = tuple(g for g in groups if not any(m.le(h) and g != (h,) for m in g for h in singles))
-    result = _normal_form(groups)
-    reduced_size = sum(map(len, _groups(result)))
-    if reduced_size > MAX_MONOMIALS:
-        raise ScaleTooComplex(f"a reduced scale of {reduced_size} monomials (more than {MAX_MONOMIALS})")
-    return result
+    return _normal_form(groups)
 
 
 @lru_cache(maxsize=1 << 16)
