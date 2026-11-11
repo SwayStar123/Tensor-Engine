@@ -474,3 +474,16 @@ def test_ademamix_slow_bound_does_not_cover_the_factored_estimator():
         slow = _slow_part(transform, grads, betas, 1.0)[0, 0].item()
         assert abs(slow / scale - limit) < 1e-3 * limit
     assert "factored" in " ".join(ADEMAMIX_SLOW_BOUND.statement.split())
+
+
+def test_ademamix_at_alpha_zero_runs_no_beta3_warmup():
+    """alpha = 0 is Adam's step (`own_assumptions` drops the slow term), so a declared warmup is not entered: at beta1 = 0,
+    where the beta3 warmup is undefined, the executed step is the inner's."""
+    g = torch.ones(1, 1, dtype=torch.float64)
+    transform = AdEMAMix(alpha=0.0, warmup=2)
+    assert not transform.own_assumptions
+    state, adam = {}, {}
+    for t in (1, 2, 3):
+        assert torch.equal(transform.execute(g, state, t, (0.0, 0.9), 1.0), Elementwise().execute(g, adam, t, (0.0, 0.9), 1.0))
+    with pytest.raises(ValueError, match="beta1 > 0"):
+        AdEMAMix(alpha=1.0, warmup=2).execute(g, {}, 1, (0.0, 0.9), 1.0)

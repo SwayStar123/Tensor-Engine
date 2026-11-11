@@ -160,13 +160,14 @@ def test_tangent_momentum_counts_the_coherence_once():
     assert inner < 0 and inner ** 2 / (radius * steps) == beta ** 2 * (1 - a ** 2) / (1 - a ** 2 * beta ** 2)
 
 
-def _sign_teacher_moments(size: int, burn: int, steps: int) -> tuple[float, float]:
-    """Exact mean and sd of the sign-teacher test's statistic (1 - a^2) / (eta N)^2 times the mean over t in
-    (burn, burn + steps] of sum over the N^2 independent entries of w_t^2, for w_t = -eta sum_{j <= t} a^(t-j) s_j from
-    w_0 = 0 with s_j i.i.d. -1 (3/4), +1 (1/4). With e_j = s_j - mu, w_t = m_t + sum_j c_tj e_j and
-    Q = sum_t w_t^2 = sum_t m_t^2 + 2 sum_j b_j e_j + e'Ae (b_j = sum_t m_t c_tj, A = C'C), so
-    var Q = 4 v |b|^2 + 4 mu3 sum_j b_j A_jj + (mu4 - 3 v^2) sum_j A_jj^2 + 2 v^2 |A|_F^2. A's lags are summed to
-    where a^(2 lag) is below 1e-50."""
+def _sign_teacher_entry_moments(size: int, burn: int, steps: int) -> tuple[float, float]:
+    """Exact mean and variance of one entry's Q = sum over t in (burn, burn + steps] of w_t^2, for
+    w_t = -eta sum_{j <= t} a^(t-j) s_j from w_0 = 0 (eta = 1 / size, a = 1 - eta), s_j i.i.d. -1 (3/4), +1 (1/4).
+    With e_j = s_j - mu, w_t = m_t + sum_j c_tj e_j, c_tj = -eta a^(t-j) for j <= t, and
+    Q = sum_t m_t^2 + 2 sum_j b_j e_j + e'Ae (b_j = sum_t m_t c_tj, A = C'C), so
+    var Q = 4 v |b|^2 + 4 mu3 sum_j b_j A_jj + (mu4 - 3 v^2) sum_j A_jj^2 + 2 v^2 |A|_F^2, where for
+    m = max(j, k, burn + 1) A_jk = eta^2 a^(2m - j - k) (1 - a^(2 (end - m + 1))) / (1 - a^2). A's lags are summed to
+    where a^(2 lag) is below 1e-50 (|A_jk| <= eta^2 a^|j-k| / (1 - a^2))."""
     eta = 1 / size
     a = 1 - eta
     probs = torch.tensor([0.75, 0.25], dtype=torch.float64)
@@ -181,16 +182,27 @@ def _sign_teacher_moments(size: int, burn: int, steps: int) -> tuple[float, floa
     b = torch.zeros(end, dtype=torch.float64)
     for t, m in zip(range(burn + 1, end + 1), mean_t):      # b_j = -eta sum_{t >= max(j, burn + 1)} m_t a^(t - j)
         b[:t] += -eta * m * a ** (t - j[:t])
-    diag = eta ** 2 * (1 - a ** (2 * (end - torch.maximum(j, torch.tensor(burn + 1.0)) + 1))) / (1 - a ** 2)
+
+    def entries(lag: int) -> torch.Tensor:
+        low, high = j[:end - lag], j[lag:]
+        m = torch.clamp(high, min=burn + 1.0)
+        return eta ** 2 * a ** (2 * m - low - high) * (1 - a ** (2 * (end - m + 1))) / (1 - a ** 2)
+
+    diag = entries(0)
     frobenius = (diag ** 2).sum()
-    for d in range(1, int(math.log(1e-50) / (2 * math.log(a))) + 1):
-        k = j[d:]
-        entry = eta ** 2 * a ** d * (1 - a ** (2 * (end - torch.maximum(k, torch.tensor(burn + 1.0)) + 1))) / (1 - a ** 2)
-        frobenius += 2 * (entry ** 2).sum()
+    for lag in range(1, min(end - 1, int(math.log(1e-50) / (2 * math.log(a)))) + 1):
+        frobenius += 2 * (entries(lag) ** 2).sum()
     variance = (4 * v * (b ** 2).sum() + 4 * mu3 * (b * diag).sum() + (mu4 - 3 * v ** 2) * (diag ** 2).sum()
                 + 2 * v ** 2 * frobenius)
-    scale = (1 - a ** 2) / (eta * size) ** 2 / steps
-    return scale * size ** 2 * expected, scale * size * float(variance) ** 0.5
+    return expected, float(variance)
+
+
+def _sign_teacher_moments(size: int, burn: int, steps: int) -> tuple[float, float]:
+    """Exact mean and sd of the sign-teacher test's statistic (1 - a^2) / (eta N)^2 times the mean over t in
+    (burn, burn + steps] of the sum over the N^2 independent entries of w_t^2."""
+    expected, variance = _sign_teacher_entry_moments(size, burn, steps)
+    scale = (1 - (1 - 1 / size) ** 2) / (1 / size * size) ** 2 / steps
+    return scale * size ** 2 * expected, scale * size * variance ** 0.5
 
 
 @pytest.mark.parametrize("size", [16, 64])
@@ -599,23 +611,43 @@ def test_decay_coherence_is_not_certified_through_a_spectral_ball_projection():
     assert DECAY_EQUILIBRIUM in rules["W_in"].assumes and DECAY_EQUILIBRIUM_TANGENT not in rules["W_in"].assumes
 
 
-def test_sign_teacher_statistic_matches_its_exact_null_moments():
-    """The i.i.d. sign AR(1) itself (no optimizer), 200 replicas at size 16: the statistic's mean and sd are
-    `_sign_teacher_moments`'. The sd estimate has relative error about 1 / sqrt(2 * 199) = 5% (more with the
-    statistic's excess kurtosis), so 25% is five of its sd; the mean is within five standard errors."""
-    size, replicas = 16, 200
-    burn, steps = 20 * size, 200 * size
+@pytest.mark.parametrize("size, burn, steps", [(2, 1, 1), (3, 2, 2), (4, 3, 3), (2, 0, 4), (3, 4, 2)])
+def test_sign_teacher_entry_moments_are_the_enumerated_ones(size, burn, steps):
+    """`_sign_teacher_entry_moments` against enumeration of every sign path with exact rationals (size 2, burn 1,
+    steps 1: Var Q = 60 / 1024), burn-in innovations included."""
+    eta = F(1, size)
+    a = 1 - eta
+    mean = second = F(0)
+    for path in itertools.product((-1, 1), repeat=burn + steps):
+        prob, w, q = F(1), F(0), F(0)
+        for t, s in enumerate(path, 1):
+            prob *= F(3, 4) if s == -1 else F(1, 4)
+            w = a * w - eta * s
+            q += w * w if t > burn else 0
+        mean, second = mean + prob * q, second + prob * q * q
+    expected, variance = _sign_teacher_entry_moments(size, burn, steps)
+    assert expected == pytest.approx(float(mean), rel=1e-12)
+    assert variance == pytest.approx(float(second - mean ** 2), rel=1e-12)
+    assert (size, burn, steps) != (2, 1, 1) or second - mean ** 2 == F(60, 1024)
+
+
+@pytest.mark.parametrize("seed", [101, 202])
+@pytest.mark.parametrize("size", [16, 64])
+def test_sign_teacher_entry_moments_match_simulation_at_the_operating_point(size, seed):
+    """The pure sign AR(1) (no optimizer), 20000 independent entries at the test's burn = 20 N, steps = 200 N: the
+    sample mean is within five standard errors of the exact mean of Q, and the sample sd within 3% of the exact sd (its
+    standard error is 1 / sqrt(2 * 20000) = 0.5% for the nearly Gaussian Q), on seeds the calculation never saw."""
+    entries, burn, steps = 20000, 20 * size, 200 * size
     eta = 1 / size
     a = 1 - eta
-    gen = torch.Generator().manual_seed(7)
-    w = torch.zeros(replicas, size * size, dtype=torch.float64)
-    acc = torch.zeros(replicas, dtype=torch.float64)
+    gen = torch.Generator().manual_seed(seed)
+    w = torch.zeros(entries, dtype=torch.float64)
+    q = torch.zeros(entries, dtype=torch.float64)
     for t in range(burn + steps):
-        s = torch.where(torch.rand(replicas, size * size, generator=gen, dtype=torch.float64) < 0.75, -1.0, 1.0)
+        s = torch.where(torch.rand(entries, generator=gen, dtype=torch.float64) < 0.75, -1.0, 1.0)
         w = a * w - eta * s
         if t >= burn:
-            acc += w.square().sum(1)
-    stats = (1 - a ** 2) * (acc / steps) / (eta * size) ** 2
-    mean, sd = _sign_teacher_moments(size, burn, steps)
-    assert abs(stats.mean().item() - mean) < 5 * sd / math.sqrt(replicas)
-    assert stats.std().item() == pytest.approx(sd, rel=0.25)
+            q += w.square()
+    expected, variance = _sign_teacher_entry_moments(size, burn, steps)
+    assert abs(q.mean().item() - expected) < 5 * math.sqrt(variance / entries)
+    assert q.std().item() == pytest.approx(math.sqrt(variance), rel=0.03)
