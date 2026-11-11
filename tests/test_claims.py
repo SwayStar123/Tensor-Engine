@@ -49,6 +49,15 @@ def test_generated_lean_is_current(path):
     assert path.exists() and path.read_text(encoding="utf-8") == GENERATED[path],         f"{path.name} is stale: run `python -m tensor_engine.claims --write` (then re-check the proofs)"
 
 
+def test_generated_layer_norm_backward_states_only_the_centred_share():
+    claim = claims.positivity.LAYER_NORM_BACKWARD_LOWER_INIT
+    assert "span{1, z}" in claim.statement
+    assert "`bounded centred share`" in claim.statement
+    assert "`bounded radial share`" not in claim.statement
+    generated = (FORMAL / "TensorEngine/Generated/Positivity.lean").read_text(encoding="utf-8")
+    assert claim.lean() in generated, "run `python -m tensor_engine.claims --write`"
+
+
 def test_no_stale_generated_files():
     assert not claims.stale_files(), "run `python -m tensor_engine.claims --write` to remove them"
 

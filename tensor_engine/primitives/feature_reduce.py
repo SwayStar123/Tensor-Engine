@@ -7,6 +7,7 @@ from typing import Literal, get_args
 
 from .. import lineage, provenance
 from ..assumptions import TRAINED_GAIN_READING, Stated
+from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, extent
@@ -196,8 +197,15 @@ class FeatureReduce(Primitive):
         if provenance.grows(over):
             read = sweep.out.lineage[x.name]
             random = read.keys() - sweep.out.inputs
-            repeated = sorted({k for dim in over if provenance.grows((dim,))
-                               for k in lineage.repeated_along(read, x.dims.index(dim), dim.base_size)})
+            axes = [feature_axis(x.physical_layout, x.dims, a) for a in op.attrs["reduce_axes"]]
+            sharing = [frozenset(lineage.repeated_along(read, axis, x.dims[axis].base_size))
+                       for axis in axes if provenance.grows((x.dims[axis],))]
+            # One coherence flag cannot represent a source shared over only some growing reduced axes.
+            if any(sources != sharing[0] for sources in sharing):
+                raise DerivationError(
+                    f"mixed_axis_coherence: {op.output.name} reduces axes with different source sharing; "
+                    "the joint init exponent requires per-axis covariance readings")
+            repeated = sorted(set().union(*sharing))
             even = random and not provenance.zero_mean(x.name, sweep.out)
             odd = ", ".join(k for k, v in xs[0].items() if v == -1)
             reason = (f"its entries read {', '.join(repeated)} at several coordinates" if repeated else

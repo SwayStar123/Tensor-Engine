@@ -1204,7 +1204,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         'can cancel',
     # ----- feature reduce -----
     # forward: a fixed sum of n coordinates; under the stated pairwise-uncorrelated coordinates E[S^2] = n x^2 factor^2,
-    # attained (both terms of the sum model have size sqrt(n))
+    # attained (both terms of the sum model have size sqrt(n)); init_parity refuses mixed-axis source sharing,
+    # which the single coherent flag cannot represent
     ('feature_reduce', 'forward', 'equicorrelated_sum', 0, 'factor+gain+x0'): 'exact',
     ('feature_reduce', 'forward', 'equicorrelated_sum', 1, 'factor+gain+x0'): 'exact',
     ('feature_reduce', 'delta', 'equicorrelated_sum', 0, 'dx0+factor+gain'):

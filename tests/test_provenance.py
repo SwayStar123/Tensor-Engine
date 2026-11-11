@@ -1401,6 +1401,70 @@ def test_a_drawn_bias_broadcast_along_the_sum_is_a_shared_term(broadcast):
         assert abs(squares.mean().item() - second) <= half, (width, squares.mean().item(), second, half)
 
 
+@pytest.mark.parametrize("bias_rank, coherent", [(1, True), (2, None), (3, False)])
+@pytest.mark.parametrize("uniform", [False, True])
+def test_joint_reduction_requires_uniform_source_sharing(bias_rank, coherent, uniform):
+    g = Graph()
+    one, k, n = g.dim("one", base_size=1), g.dim("k", width=1), g.dim("n", width=1)
+    dims = (k, n, g.dim("c", base_size=2))
+    h = g.linear(g.input("x", one), dims, "W")
+    y = g.bias(h, "b", dims=dims[-bias_rank:], zero_init=False)
+    if uniform:
+        y = g.bias(y, "shared", dims=dims[-1:], zero_init=False)
+    g.loss(g.feature_reduce(y, (k, n), dims[-1:], "joint", "sum", (2, 3), False))
+    if coherent is None:
+        with pytest.raises(DerivationError, match="mixed_axis_coherence: joint"):
+            init_provenance(g)
+    else:
+        (reading,) = [c for c in init_provenance(g).contractions if c.op == "joint"]
+        assert reading.coherent == (coherent or uniform)
+
+
+@pytest.mark.parametrize("axes", [(2, 3), (3, 2)])
+def test_a_joint_sum_refuses_partial_sharing_and_matches_successive_execution(axes):
+    """sum_ki(W_ki + b_i) has second moment n^2 + n^3 at x=1. Successive n then k sums read CLT
+    then coherent, giving exponent 3/2; a joint sum must refuse until it can express those distinct readings.
+    Each executed sum is Gaussian, so its sample mean square / second moment is chi2_draws / draws."""
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    one = g.dim("one", base_size=1)
+    k, n = g.dim("k", width=1), g.dim("n", width=1)
+    y = g.bias(g.linear(g.input("x", one), (k, n), "W"), "b", dims=(n,), zero_init=False)
+    inner = g.feature_reduce(y, (n,), (k,), "inner", "sum", (3,), False)
+    serial = g.feature_reduce(inner, (k,), (), "serial", "sum", (2,), False)
+    g.loss(serial)
+    readings = {c.op: c.coherent for c in init_provenance(g).contractions}
+    assert not readings["inner"] and readings["serial"]
+    d = derive_for(g, SGD)
+    assert d.params["b"].sigma == d.params["W"].sigma
+    assert d.forward["serial"].get("width") - d.params["W"].sigma.get("width") == Fraction(3, 2)
+
+    joint = g.feature_reduce(y, (k, n), (), "joint", "sum", axes, False)
+    g.loss(joint)
+    for read in (init_provenance, lambda graph: derive_for(graph, SGD)):
+        with pytest.raises(DerivationError, match="mixed_axis_coherence: joint"):
+            read(g)
+
+    draws, generator = 4096, torch.Generator().manual_seed(19)
+    for width in (8, 16, 32):
+        sizes = {"one": 1, "k": width, "n": width}
+        ctx = SimpleNamespace(factor=lambda op: 1.0, ratios={"width": width},
+                              numel=lambda dims: math.prod(sizes[dim.name] for dim in dims))
+        h = torch.randn(draws, 1, width, width, generator=generator, dtype=torch.float64)
+        b = torch.randn(draws, 1, 1, width, generator=generator, dtype=torch.float64)
+        biased = of(y.producer).run(y.producer, [h], b, ctx)
+        direct = of(joint.producer).run(joint.producer, [biased], None, ctx)
+        first = of(inner.producer).run(inner.producer, [biased], None, ctx)
+        successive = of(serial.producer).run(serial.producer, [first], None, ctx)
+        torch.testing.assert_close(direct, successive, rtol=1e-12, atol=1e-12)
+        second = width ** 2 + width ** 3
+        lo = second * (1 - 2 * math.sqrt(TAIL / draws))
+        hi = second * (1 + 2 * math.sqrt(TAIL / draws) + 2 * TAIL / draws)
+        assert lo <= direct.square().mean().item() <= hi < width ** 4
+
+
 @pytest.mark.parametrize("sliced", [False, True])
 def test_a_drawn_bias_keeps_independent_coordinates_when_broadcast_off_the_sum(sliced):
     """s_k = sum_i(W_ki + b_i) has E[s_k^2]=2n, although b is shared over k. The square mean over k has
