@@ -681,6 +681,7 @@ OUTSIDE_THE_DERIVATION = frozenset({
 
 RESEARCH_AREA_REASONS = {
     "GateLevel": "the release gates' levels, cited by experiments/release/coord.py and experiments/verdicts.py (which reads drift_level's split); the map scans no experiments: validation, not a rule",
+    "PathComposition": "when two reaches compose and which monomials a row's RMS² holds, cited by `tensor_engine/path_composition.py` and experiments/release/coord.py; the algebra under the guard, not a rule",
     "Solver": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
     "DepthRay": "joint width-depth research verifying the derived depth exponents (tested against derive_for); no rule reads it",
     "Steps": "worked training-step theory, not a shipped rule",
