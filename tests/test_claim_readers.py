@@ -87,10 +87,24 @@ class Holder:
     def set(self):
         self.held = LINEAR_INIT_FORWARD
         return self.exponent()
+    def held_read(self):
+        self.kept = LINEAR_INIT_FORWARD
+        return self.kept.exponent()
 def keyed(k):
     table = {}
     table[k] = LINEAR_INIT_FORWARD
     return k.exponent()
+def keyed_read(k):
+    table = {}
+    table[k] = LINEAR_INIT_FORWARD
+    return table[k].exponent()
+class H:
+    def gain(self): return ROPE_ROTATION.value("k")
+    def __repr__(self): return f"H({self.gain()})"
+def use(h): return h.gain() * 2
+def tabled(): return ROPE_ROTATION.coef(0, "x")
+TABLE = {"a": tabled}
+def through_table(): return f"{tabled()}"
 def nested_scope(a):
     c = LINEAR_INIT_FORWARD
     def inner(c): return c.exponent(x=a)
@@ -108,17 +122,54 @@ def test_a_function_reads_a_claim_only_when_it_computes_from_it():
     (an `if`, an `assert`, a flag tested by one), a reading only formatted into a message or raised, a name rebound
     before its reading, a helper of the same name the module does not import, a listing, its name, a conditional
     expression or a return only formatted into a message, a guard that only warns or raises on both branches, a
-    ``self.x =`` or ``d[k] =`` binding (not ``self`` nor ``k``), a name a nested scope rebinds. Read through a lambda.
-    Not even mentioned: the module's own binding of the name."""
+    ``self.x =`` or ``d[k] =`` binding (not ``self`` nor ``k``), a name a nested scope rebinds. Read through a lambda,
+    the field or the container so bound, and a return value whose function is also called unresolved (``h.gain()``)
+    or held as a value (a table). Not even mentioned: the module's own binding of the name."""
     read, named = function_readings({"m": ast.parse(_SOURCE), "n": ast.parse(_OTHER)})
     assert set(read["LINEAR_INIT_FORWARD"]) == {"m." + f for f in (
         "exponent", "restricted", "aliased", "looped", "through_helper", "through_import", "returned", "decided",
-        "lambda_read")}
+        "lambda_read", "Holder.held_read", "keyed_read")}
     assert set(named["LINEAR_INIT_FORWARD"]) == {"m." + f for f in (
         "guarded", "asserted", "bound_guard", "in_message", "in_message_local", "raised", "rebound", "unresolved",
         "listed", "printed", "if_message", "k_text", "warned", "both_raise", "Holder.set", "keyed", "nested_scope")}
-    assert set(read["ROPE_ROTATION"]) == {"m.aliased", "m.rebound"} and named["ROPE_ROTATION"] == ["m.listed"]
+    assert set(read["ROPE_ROTATION"]) == {"m.aliased", "m.rebound", "m.H.gain", "m.tabled"}
+    assert named["ROPE_ROTATION"] == ["m.listed"]
     assert "RMS_NORM_OUTPUT" not in read and "RMS_NORM_OUTPUT" not in named
+
+
+_SEMANTICS = """
+from .. import rules
+from .internal import inner
+def _eval_A(node, env): return rules.helper(node)
+def _eval_B(node, env): return inner(node)
+def _eval_C(node, env): return unknown(node)
+_EVALUATORS = {A: _eval_A, B: _eval_B, C: _eval_C}
+"""
+
+
+def test_a_rule_language_node_reads_what_its_evaluators_engine_helpers_read():
+    """`_eval_A` calls an engine helper reading a claim: credited; `_eval_B` a `rulelang` helper reading one: not;
+    `_eval_C` an unresolved function: nothing."""
+    from tensor_engine.claim_readers import _evaluator_claims, _function_readings
+    modules = {"rulelang.semantics": ast.parse(_SEMANTICS),
+               "rulelang.internal": ast.parse("def inner(node): return LINEAR_INIT_FORWARD.exponent()"),
+               "rules": ast.parse("def helper(node): return EQUICORRELATED_SUM.exponent(size=node)")}
+    read, _, flow, labels = _function_readings(modules)
+    assert _evaluator_claims(read, flow, labels) == {"A": {"EQUICORRELATED_SUM"}, "B": set(), "C": set()}
+
+
+def test_a_rule_set_without_a_summing_node_does_not_read_the_sum_claim():
+    """Softmax's rules hold no node whose evaluator reads EQUICORRELATED_SUM; Linear's do."""
+    from tensor_engine import rulelang
+    from tensor_engine.claim_readers import evaluator_claims
+    labels = readers()[claims.EQUICORRELATED_SUM.name]
+    for kind, holds in (("softmax", False), ("linear", True)):
+        rule_set = PRIMITIVES[kind].rule_set
+        reads = any("EQUICORRELATED_SUM" in evaluator_claims().get(type(n).__name__, ())
+                    for _, roots in rule_set.roots() for r in roots for n in rulelang.walk(r))
+        listed = any(label.startswith(f"{type(PRIMITIVES[kind]).__module__.removeprefix('tensor_engine.')}.")
+                     and ".rule_set." in label for label in labels)
+        assert reads == listed == holds, kind
 
 
 def test_a_reading_formatted_into_a_message_is_a_mention():

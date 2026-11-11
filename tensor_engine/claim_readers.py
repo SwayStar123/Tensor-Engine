@@ -167,25 +167,35 @@ class _Flow:
         self.label = {id(tree): label for label, tree in modules.items()}
         self.imports = {label: _imports(label, tree, modules) for label, tree in modules.items()}
         self.uses: dict[str, list] = {}         # attribute name -> its loads
-        self.named_calls: dict[str, list] = {}  # callee name -> the calls by that name, and the attribute loads
+        self.named_calls: dict[str, list] = {}  # name -> the calls by it, and its loads other than as a callee
         self.memo: dict[tuple[int, str], bool] = {}
         self.found_callers: dict[int, list] = {}
+        self.found_escapes: dict[int, bool] = {}
         for tree in modules.values():
             _link(tree, None, tree)
         for tree in modules.values():
             for node in ast.walk(tree):
                 if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
                     self.uses.setdefault(node.attr, []).append(node)
-                if isinstance(node, ast.Call) or isinstance(node, ast.Attribute) and node is not getattr(
-                        node.parent, "func", None):
+                if isinstance(node, ast.Call) or isinstance(node, (ast.Attribute, ast.Name)) and isinstance(
+                        node.ctx, ast.Load) and node is not getattr(node.parent, "func", None):
                     self.named_calls.setdefault(_callee(node), []).append(node)
 
     def callers(self, function: ast.AST) -> list:
         """The calls (and property loads) that resolve to ``function``."""
         if id(function) not in self.found_callers:
             self.found_callers[id(function)] = [node for node in self.named_calls.get(function.name, ())
-                                                if function in self.resolve(node)]
+                                                if not isinstance(node, ast.Name) and function in self.resolve(node)]
         return self.found_callers[id(function)]
+
+    def escapes(self, function: ast.AST) -> bool:
+        """Whether some reference to ``function``'s name may run it unseen: a call by that name resolving to nothing,
+        or the name loaded as a value (an attribute not a resolved property, or a name resolving to it)."""
+        if id(function) not in self.found_escapes:
+            self.found_escapes[id(function)] = any(
+                function in self._named(node.id, node) if isinstance(node, ast.Name) else not self.resolve(node)
+                for node in self.named_calls.get(function.name, ()))
+        return self.found_escapes[id(function)]
 
     def computes(self, node: ast.AST) -> bool:
         """Whether the claim ``node`` holds reaches a reading whose value is used other than in a message."""
@@ -248,9 +258,10 @@ class _Flow:
         if isinstance(parent, (ast.If, ast.While)) and node is parent.test:
             guard = isinstance(parent, ast.If) and _effectless(parent.body) and _effectless(parent.orelse)
             return [] if guard else True        # a guard only raises or reports; a branch that computes uses it
-        if isinstance(parent, ast.Return):
-            callers = self.callers(node.scope) if node.scope is not None else []
-            return [(call, "value") for call in callers] if callers else True    # unresolved callers: used
+        if isinstance(parent, ast.Return):          # followed only into callers when every reference resolves
+            if node.scope is None or self.escapes(node.scope) or not self.callers(node.scope):
+                return True
+            return [(call, "value") for call in self.callers(node.scope)]
         if isinstance(parent, ast.comprehension):           # a filter decides the comprehension
             return [(parent.parent, "value")]
         if isinstance(parent, (ast.JoinedStr, ast.FormattedValue)) or not isinstance(parent, ast.expr):
@@ -539,17 +550,20 @@ def _function_readings(modules: dict[str, ast.Module]):
 
 
 def _evaluator_claims(read: dict[str, list[str]], flow: _Flow, labels: dict) -> dict[str, set[str]]:
-    """Rule-language node type -> the claims (Python names) its evaluator ``rulelang.semantics._eval_<type>`` reads
-    through the engine functions outside `rulelang` it calls, transitively (resolved calls)."""
+    """Rule-language node type -> the claims (Python names) its evaluator (`rulelang.semantics._EVALUATORS`) reads
+    through the engine functions outside `rulelang` it calls, transitively (resolved calls). A callee nested in a
+    function is followed as its whole enclosing function (an over-approximation)."""
     claims_of: dict[str, set[str]] = {}
     for claim, found in read.items():
         for label in found:
             claims_of.setdefault(label, set()).add(claim)
+    semantics = flow.modules.get("rulelang.semantics")
+    tables = [stmt.value for stmt in (semantics.body if semantics else ()) if isinstance(stmt, ast.Assign)
+              and isinstance(stmt.value, ast.Dict) and [ast.unparse(t) for t in stmt.targets] == ["_EVALUATORS"]]
+    table = tables[0] if tables else None
     out = {}
-    for label, function in {v[0]: v[1] for v in labels.values()}.items():
-        if not label.startswith("rulelang.semantics._eval_"):
-            continue
-        seen, todo, found = {label}, [function], set()
+    for key, value in zip(table.keys, table.values) if table else ():
+        seen, todo, found = set(), list(_top(semantics, value.id)), set()
         while todo:
             for call in (n for n in ast.walk(todo.pop()) if isinstance(n, ast.Call)):
                 for callee in flow.resolve(call):
@@ -558,7 +572,7 @@ def _evaluator_claims(read: dict[str, list[str]], flow: _Flow, labels: dict) -> 
                         seen.add(owner[0])
                         found |= claims_of.get(owner[0], set())
                         todo.append(owner[1])
-        out[label.removeprefix("rulelang.semantics._eval_")] = found
+        out[key.id] = found
     return out
 
 
