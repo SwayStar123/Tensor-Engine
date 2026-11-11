@@ -121,7 +121,7 @@ def test_the_desiderata_are_stated_only_where_the_derived_point_leaves_them_open
         assert ONE.le(r.scale(d))          # its bound reaches Theta(1): open, not degenerate
 
 
-HALF_DEPTH = [case for case in derivation_cases()
+HALF_DEPTH = [case[:4] for case in derivation_cases()
               if case[0].split(" / ")[0] in ("deep_alpha_half", "deep_normalized_alpha_half")
               and case[0].endswith(" / default")]
 
