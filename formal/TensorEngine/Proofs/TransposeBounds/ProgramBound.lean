@@ -219,6 +219,48 @@ lemma qd_orthon {w : Fin M} {b : Bool} (G : Fin N → Fin K → ℝ) :
     rw [this]
     simp [htt]
 
+/-- Lemma 2's forward part of a transposed use with input x: p = Σ_{t ∈ F_w} ⟨a_t, x⟩ q_t. -/
+def fwdPart (w : Fin M) (A G : Fin N → Fin K → ℝ) (x : Fin N → ℝ) (j : Fin N) : ℝ :=
+  ∑ t ∈ uses mat tr w false K, (∑ i, colOf A t i * x i) * qd (cls mat tr) X G t j
+
+/-- The fresh column of a transposed use s: (I − Σ_{t ∈ F_w} q_t q_tᵀ) e_s. -/
+def freshCol (w : Fin M) (G E : Fin N → Fin K → ℝ) (s : Fin K) (j : Fin N) : ℝ :=
+  E j s - ∑ t ∈ uses mat tr w false K, qd (cls mat tr) X G t j * ∑ i, qd (cls mat tr) X G t i * E i s
+
+/-- **Lemma 2, resampled.** For an ordered matrix w and its transposed use k:
+    √N g^k = Σ_{s ≤ k, transposed use of w} c_s (I − Σ_{t∈F_w} q_t q_tᵀ) e_s + p, c_s = ⟨q_s, x⟩. -/
+theorem bwd_decomp {w : Fin M} (hO : Ordered mat tr w K) {k : ℕ} (hk : k < K) (hmk : mat k = w) (htk : tr k = true)
+    (E : Fin N → Fin K → ℝ) (j : Fin N) :
+    √N * colOf (Fprog mat tr X K (ansS mat tr X K E)) k j
+      = ∑ s ∈ (uses mat tr w true K).filter (fun s : Fin K => (s : ℕ) ≤ k),
+          (∑ i, qd (cls mat tr) X (Fprog mat tr X K (ansS mat tr X K E)) s i
+            * xin X (Fprog mat tr X K (ansS mat tr X K E)) k i)
+          * freshCol mat tr X w (Fprog mat tr X K (ansS mat tr X K E)) E s j
+        + fwdPart mat tr X w (ansS mat tr X K E) (Fprog mat tr X K (ansS mat tr X K E))
+          (xin X (Fprog mat tr X K (ansS mat tr X K E)) k) j := by
+  sorry
+
+/-- **The forward part, read.** Off the forward Gram event of an ordered matrix w, for x supported on the first m
+    coordinates and any y: ⟨y, p⟩² ≤ (m + 4√(mu) + 4u) ‖x‖² ‖y‖². -/
+theorem fwd_read_le {w : Fin M} (hO : Ordered mat tr w K) {m : ℕ} {u : ℝ}
+    (hcap : ((uses mat tr w false K).card : ℝ) ≤ u) (E : Fin N → Fin K → ℝ)
+    (h1 : ¬ GramBad (4 * √(m * u) + 4 * u) (projC (∅ : Finset (Fin 0)) 0 m)
+      (fun i l => E i (enum (uses mat tr w false K) l)))
+    (x : Fin N → ℝ) (hx : ∀ i : Fin N, m ≤ (i : ℕ) → x i = 0) (y : Fin N → ℝ) :
+    (∑ j, y j * fwdPart mat tr X w (ansS mat tr X K E) (Fprog mat tr X K (ansS mat tr X K E)) x j) ^ 2
+      ≤ (m + 4 * √(m * u) + 4 * u) * (∑ i, x i ^ 2) * ∑ j, y j ^ 2 := by
+  sorry
+
+/-- The forward part's size: ‖p‖² ≤ (m + 4√(mu) + 4u) ‖x‖² (`fwd_read_le` at y = p). -/
+theorem fwd_part_le {w : Fin M} (hO : Ordered mat tr w K) {m : ℕ} {u : ℝ}
+    (hcap : ((uses mat tr w false K).card : ℝ) ≤ u) (E : Fin N → Fin K → ℝ)
+    (h1 : ¬ GramBad (4 * √(m * u) + 4 * u) (projC (∅ : Finset (Fin 0)) 0 m)
+      (fun i l => E i (enum (uses mat tr w false K) l)))
+    (x : Fin N → ℝ) (hx : ∀ i : Fin N, m ≤ (i : ℕ) → x i = 0) :
+    ∑ j, fwdPart mat tr X w (ansS mat tr X K E) (Fprog mat tr X K (ansS mat tr X K E)) x j ^ 2
+      ≤ (m + 4 * √(m * u) + 4 * u) * ∑ i, x i ^ 2 := by
+  sorry
+
 /-- **The deterministic step.** Off the Gram events of an ordered matrix w (its forward table against
     diag(1_{i<m}) at level 4√(mu) + 4u, its transposed table against I_d − Σ_{t∈F} q_t q_tᵀ at level 4√(du) + 4u),
     every transposed use k of w in the resampled program is in the band. -/
