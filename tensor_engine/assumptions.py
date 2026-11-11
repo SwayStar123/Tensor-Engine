@@ -583,7 +583,9 @@ ZERO_PRODUCTS = Stated(
     "rounding, summation order or stochastic rounding, but only while every value is finite (inf * 0 = NaN) and no "
     "eps vanishes in the state dtype (0 / 0 = NaN, `compounding.vanishes`); otherwise the executed state is NaN, not "
     "the saddle. A damped step on it is then exactly 0 / (0 + eps) = 0: no rounding noise for the damping to "
-    "suppress.")
+    "suppress. With L2 coupled into a normalised step, lambda W alone reaches the normaliser: a full step from step 1 "
+    "(`Optimizer.steps_at_zero_gradient`, where lambda is declared), finite only while eps or (lambda W)^2 does not "
+    "vanish in the state dtype.")
 
 EXACT_CANCELLATION = Stated(
     "exact cancellation",

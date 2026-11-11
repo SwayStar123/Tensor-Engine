@@ -2669,9 +2669,9 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
                 _decide(d, INIT_SIZED_STEP, Decision.DERIVED, f"{name}: its two gradients agree on every ray")
     from .onset import alignment_params, onset
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
-    stepping = [name for name, p in graph.params.items() if optimizer.steps_at_zero_gradient(p, geometry[name])]
-    on = onset(graph, zero, stepping=stepping)      # with the graph's zero inits (`onset.zero_params`)
-    updates, cancels = on.moved, on.block_null
+    on = onset(graph, zero)             # with the graph's zero inits (`onset.zero_params`)
+    # an exact-zero gradient a normaliser reads (`ZERO_PRODUCTS`), whether or not coupled decay moves the parameter
+    updates, cancels = on.update, on.block_null
     # a residue ~u acts only through an update not linear in the gradient (`Optimizer.gradient_linear`); SGD moves it ~u lr
     # the steps before a zero-init's dependents first move (`updates[name] > 1`) are the exact-zero claim; a stopped
     # onset is `DegenerateInit`, raised above
