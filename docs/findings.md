@@ -75,7 +75,7 @@ for the per-head RoPE query, and no action for the shared RoPE key ([finding](fi
 
 An average over a growing count (attention, MLA's fixed-size kv latent along seq, pool, delta rule, a zero-query depth
 read) whose operands meet at init is a coherent (LLN) sum: their cross moment at one position does not vanish with the
-count (for the delta rule, with independent random maps, the across-position fourth moment ~ n C_sr²; E[(q·k_s)v_s] itself is 0), so a normalised
+count (delta rule, independent random maps: the across-position fourth moment ~ n C_sr²), so a normalised
 average is Θ(1) in it and an unnormalised sum gains it (the Cauchy–Schwarz upper bound, as
 executed; its constant refuses). Over a growing d, or a fixed-size input behind a growing map, lineage sees no meeting:
 missed, off along seq once T ≫ d ([findings_log](findings_log.md#2026-11-03--an-average-over-a-growing-count-whose-operands-meet-is-a-coherent-sum)).
@@ -160,7 +160,7 @@ monomials is a diagnostic (the minimum over slices), not a deletion rule. Growin
 parity cannot prove remain on the executed or null-tested paths.
 
 TP fluctuation after step 0 (trained reader) is unproved: [log](findings_log.md#2026-11-07--p24-triage-engine-readouts-are-p24s-k--0-case-the-tp-limits-trained-step-fluctuation-is-now-stated).
-p29–p35 triage: the TP limit's loss seed and per-matrix parity were silently wrong (fixed); the rest were stated-assumption fixes ([log](findings_log.md#2026-11-09--p29p35-triage-two-silent-tp-bugs-one-silent-init-read-the-rest-stated-assumption-fixes)).
+p29–p35 triage: the TP limit's loss seed and per-matrix parity were silently wrong (fixed); the rest were stated-assumption fixes ([log](findings_log.md#2026-11-11--p29p35-triage-two-silent-tp-bugs-the-rest-stated-assumption-fixes)).
 
 Expert granularity changes routed input initialization by g^-1/2 and routed output
 initialization by g^1/2, where g is expert granularity; RoPE changes no exponent. Corrected replicas' derived rows are

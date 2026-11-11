@@ -163,23 +163,25 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Generality audit 2, coverage and smell.** Derived invariances, frontend reach, hand-tolerance tests, string
   dispatch, hook growth. → `research/generality_audit.md` "3.", "4."
 
-- **Moonshots 4 opens (task 106).** Open items per proof; the p29 diffuse read and the p34 route-flips notes have their
+- **Moonshots 4 opens (task 106, 2026-11-11).** Open items per proof; the p29 diffuse read and the p34 route-flips notes have their
   own items. gpt-6-pro prompts: P52-P58.
   - p29: use-sum noncancellation counts are conservative where a traced position change has no recorded layout; the
     cone / finite-Gram certificates (task 114e) could discharge it per use. The diffuse read: item (C). Declared
     position law, per-primitive Gram carrying and the spherical identity: P52, P53.
   - p30: the decay horizon is invariant to its claim at a fixed gap; the aligned count and the trained-key lower
-    bound are read from `EFFECTIVE_MEMORY`, not derived (the state cap bounds the weights' energy, not their sum): P54.
+    bound are read from `EFFECTIVE_MEMORY`, not derived (the state cap bounds the weights' energy, not their sum); the
+    aligned count: P54.
   - p31 / p32: trained transport along executed streams: P55.
   - p33: explicit-parameter Adam / Muon read the gradient's leading order without a cancellation check; the Lipschitz
     noise bound uses sup|φ'| (conservative); a shared-matrix pair's CLT is refused, not computed (P56), and its Lean
-    joint CLT is open beyond the second moment; the particle-level null measured ~0.09 at 128 particles per unit
-    (nominal 0.05; recorded nowhere else, above nominal before the task).
-  - p34: row exclusion is unformalised in Lean (no executed route backward); the router input's positive trained RMS: P58.
+    joint CLT is open beyond the second moment; the particle-level null reads 11 of 120 (≈0.09) at 128 per unit against
+    nominal 0.05, 6 of 120 before the loss seed carried the logits' series (`tests/test_tp_particle_level.py` on
+    cl-moon-4-p33).
+  - p34: row exclusion is checked from the graph, not in Lean; `TWO_SCALE_SELECTION` for a fixed lr (Props 17–18) and
+    frozen-program convergence stay stated; the router input's positive trained RMS: P58.
   - p35: exposure: P57.
-  - Infrastructure: `tools/lean_imports.py --write` exits 1 on master's SignStein / StepShare (redundant external
-    imports, report-only); a shared `.lake` can report success with .olean files missing (restore from the artifact
-    cache).
+  - Infrastructure: `tools/lean_imports.py --write` exits 1 at f7ddf61eb on master's own SignStein / StepShare
+    modules (redundant external imports; seen by the p30 and p33 runs).
 
 ## Verification (Lean)
 
