@@ -587,6 +587,21 @@ def test_an_aligned_raw_steps_retraction_is_within_twice_its_frobenius_ceiling(o
     assert _fro(step) <= 2 * lr * unit(torch.outer(delta[0], x[0])) * (1 + n * n * EPS)
 
 
+@pytest.mark.parametrize("per", ("matrix", "row"))
+def test_a_small_radius_retraction_is_the_nearest_point(per):
+    """The raw-step exemption's nearest-point bound at a radius far below any clamp: W = r u v^T, r = 1e-14, and a
+    gradient through the executed use making the raw step -e W; the retraction maps (1 - e) W back to W exactly
+    (rescaling, within its rounding), never further than 2 ||e W||_F."""
+    optimizer = Sphere(SGD, per=per, step="raw")
+    d = derive_for(_branch(), optimizer)
+    assert RETRACTED_UPDATE_OPERATOR not in d.stated
+    n, radius, e = 64, 1e-14, 1e-6
+    u = torch.ones(n, **DOUBLE) / math.sqrt(n)
+    w = radius * torch.outer(u, u)
+    step = _executed_step(optimizer, d, "W_a", w, u[None], e * radius * u[None], lr=1.0)    # gradient e W
+    assert _fro(step) <= 2 * e * _fro(w) and _fro(step) <= n * n * EPS * _fro(w)     # the norm: n^2 squares
+
+
 def test_a_tangent_step_is_not_its_transforms_and_states_its_retraction():
     """A tangent step (an LMO on the tangent space, not the transform's output) of rank-one Muon on row spheres at a
     coherent W is nearly full rank: at the engine's coefficients its RMS operator exceeds twice the aligned ceiling, so

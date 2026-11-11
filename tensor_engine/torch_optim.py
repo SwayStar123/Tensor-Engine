@@ -42,6 +42,12 @@ CONSTRAINTS = (None, "stiefel", "spectral_ball")
 TANGENT_DEFAULTS = {"tangent_gap": 1e-3, "tangent_iterations": 5000}      # a tangent group's (`tangent.steepest`)
 
 
+def _onto(radius: torch.Tensor, norms: torch.Tensor) -> torch.Tensor:
+    """The factors taking vectors of ``norms`` to ``radius``: the nearest point for every nonzero norm; a zero vector,
+    which has none, is kept."""
+    return torch.where(norms > 0, radius / norms, torch.ones_like(norms))
+
+
 def update_config(optimizer: Optimizer, param, geometry, side: str = "in") -> dict:
     """How the engine descriptor updates one parameter (``param``: the engine Param; ``geometry``: its
     `param_geometry.ParamGeometry`; ``side``: which of its vectors run along the residual stream, the unit vectors of a
@@ -182,7 +188,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                 u, s, vh = torch.linalg.svd(m, full_matrices=False)
                 m.copy_((u * s.clamp(max=state["radius"])) @ vh)
         elif group["sphere"]:
-            m.mul_(state["radius"] / self._norms(m, group["per"], group["side"]).clamp_min(1e-12))
+            m.mul_(_onto(state["radius"], self._norms(m, group["per"], group["side"])))
 
     @staticmethod
     def _members(group, p) -> tuple[int, int]:
@@ -267,5 +273,5 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         u = group["transform"].execute(g.reshape(rows, -1), state, state["t"], group["betas"], group.get("eps"),
                                        weight=weight.reshape(rows, -1))
         if group["sphere"] and group["step"] == "normalized":
-            u = u * state["radius"] / self._norms(u, group["per"], group["side"]).clamp_min(1e-12)
+            u = u * _onto(state["radius"], self._norms(u, group["per"], group["side"]))
         return u
