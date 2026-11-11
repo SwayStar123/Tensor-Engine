@@ -1149,10 +1149,11 @@ def report(deps_file: Path | None = None) -> str:
         return bool({_top(r) for r in readers.get(c.name, ())} - set(VALIDATION_MODULES))
 
     read_claims = [c for area, module in AREAS.items() for c in module.CLAIMS if read(area, c)]
+    credited = [c for c in read_claims if credits[c.name][0] in ("rule", "executor")]
     out = ["**Headlines (hand-written declaration lines reachable from the corresponding roots):**",
-           f"- **single-source (claims the engine reads): {100 * single_source / total:.0f}%** "
-           f"({single_source} of {total} lines); **claim-count share: {100 * len(read_claims) / len(claims):.0f}%** "
-           f"({len(read_claims)} of {len(claims)} claims).",
+           f"- **single-source (claims the engine computes from, credited): {100 * single_source / total:.0f}%** "
+           f"({single_source} of {total} lines); **claims: {len(credited)} credited of the {len(read_claims)} the "
+           f"engine computes from** ({len(claims)} in all).",
            f"- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a "
            f"differential test (sampled, not proved): "
            f"{100 * rule_model / total:.0f}%** ({rule_model} of {total} lines).",
