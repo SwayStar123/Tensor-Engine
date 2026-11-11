@@ -550,6 +550,7 @@ _BACK = "(∀ k, k ≤ L → Programs.ResNet.nrm (Programs.PreNorm.netDk act dac
 
 PRENORM_DEPTH_INCOHERENCE = Claim(
     name="prenorm_depth_incoherence",
+    conditional_on=("depth incoherence (the limit-side HDEPTH)",),
     used_by=("the depth claim of the engine's SGD rule for the pre-norm stream at alpha in [1/2, 1): what makes one step's "
              "stream change depth-uniform. The CompleteP (alpha = 1) vs Complete(d)P (alpha = 1/2) difference on the limit "
              "side (tests/test_claims_prenorm_depth.py::test_incoherence_bound_holds_and_kappa_is_order_one, "

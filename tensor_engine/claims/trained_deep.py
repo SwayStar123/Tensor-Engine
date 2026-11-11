@@ -388,6 +388,7 @@ _SYM_MEAS = """ Rules.TrainedDeep.PNMeas M →
 
 PRENORM_HDEPTH_FROM_SYMMETRY = Claim(
     name="prenorm_hdepth_from_symmetry",
+    conditional_on=(DRAW_INDEPENDENT_HISTORY,),
     used_by=("the alpha = 1/2 depth-sum hypothesis HDEPTH and the forward orthogonality HORTH of "
              "`prenorm_adam_trained_alpha_half`, DERIVED from the sign symmetry of the blocks' second init matrices "
              "(tests/test_claims_trained_deep_sym.py)"),

@@ -171,6 +171,8 @@ class _Flow:
         self.memo: dict[tuple[int, str], bool] = {}
         self.found_callers: dict[int, list] = {}
         self.found_escapes: dict[int, bool] = {}
+        self.active: set[tuple[int, str]] = set()     # searches in progress
+        self.cuts = 0                                   # nested searches cut short by one in progress
         for tree in modules.values():
             _link(tree, None, tree)
         for tree in modules.values():
@@ -199,23 +201,36 @@ class _Flow:
 
     def computes(self, node: ast.AST) -> bool:
         """Whether the claim ``node`` holds reaches a reading whose value is used other than in a message."""
-        start = (node, "claim")
-        stack, seen = [start], {(id(node), "claim")}
-        while stack:
-            current, mode = stack.pop()
-            known = self.memo.get((id(current), mode))
-            if known is False:
-                continue
-            following = True if known else self._next(current, mode)
-            if following is True:
-                self.memo[(id(node), "claim")] = True
-                return True
-            for item in following:
-                if (id(item[0]), item[1]) not in seen:
-                    seen.add((id(item[0]), item[1]))
-                    stack.append(item)
-        self.memo.update(dict.fromkeys(seen, False))       # nothing reachable from any of them computes
-        return False
+        return self._reaches(node, "claim")
+
+    def _reaches(self, node: ast.AST, mode: str) -> bool:
+        """Whether the value of ``node`` (in ``mode``) reaches a computation: a search over `_next`. A nested search
+        (an unpacking's targets) meeting one in progress answers no, and then no "no" is cached."""
+        key = (id(node), mode)
+        if key in self.active:
+            self.cuts += 1
+            return False
+        self.active.add(key)
+        cuts, stack, seen = self.cuts, [(node, mode)], {key}
+        try:
+            while stack:
+                current, current_mode = stack.pop()
+                known = self.memo.get((id(current), current_mode))
+                if known is False:
+                    continue
+                following = True if known else self._next(current, current_mode)
+                if following is True:
+                    self.memo[key] = True
+                    return True
+                for item in following:
+                    if (id(item[0]), item[1]) not in seen:
+                        seen.add((id(item[0]), item[1]))
+                        stack.append(item)
+            if self.cuts == cuts:
+                self.memo.update(dict.fromkeys(seen, False))   # nothing reachable from any of them computes
+            return False
+        finally:
+            self.active.discard(key)
 
     def _next(self, node: ast.AST, mode: str):
         """True (``node``'s value is computed with here), or the (node, mode) pairs its value flows to."""
@@ -226,9 +241,15 @@ class _Flow:
             return self._argument(parent, parent.args.index(node), mode)
         if isinstance(parent, ast.keyword):
             return self._argument(parent.parent, parent.arg, mode) if parent.arg else []
+        if isinstance(parent, (ast.Tuple, ast.List)) and isinstance(parent.parent, ast.Assign) \
+                and parent is parent.parent.value:           # one element of a literal: its own target, by position
+            i = next(k for k, element in enumerate(parent.elts) if element is node)
+            return self._bound([t.elts[i] if isinstance(t, (ast.Tuple, ast.List)) and len(t.elts) == len(
+                parent.elts) and not any(isinstance(e, ast.Starred) for e in t.elts) else t
+                                for t in parent.parent.targets], mode)
         if isinstance(parent, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr)) and node is parent.value:
             out = self._bound(parent.targets if isinstance(parent, ast.Assign) else [parent.target], mode)
-            return out + [(parent, mode)] if isinstance(parent, ast.NamedExpr) else out
+            return out + [(parent, mode)] if isinstance(parent, ast.NamedExpr) and out is not True else out
         if isinstance(parent, (ast.For, ast.comprehension)) and node is parent.iter:
             return self._bound([parent.target], mode)
         if mode == "claim":
@@ -270,13 +291,15 @@ class _Flow:
 
     def _bound(self, targets: list, mode: str):
         """The loads a binding of the value reaches: a name's until rebound, a container's (``d[k] = v``) the same,
-        a field's (``self.x = v``) in its module."""
+        a field's (``self.x = v``) in its module. Unpacked into several targets (no literal to match positions), it
+        is used only if every target's value reaches a computation (sound for credit)."""
         out = []
         for target in targets:
-            if isinstance(target, (ast.Tuple, ast.List)):
-                out += self._bound(target.elts, mode)
-            elif isinstance(target, ast.Starred):
-                out += self._bound([target.value], mode)
+            if isinstance(target, (ast.Tuple, ast.List, ast.Starred)):
+                leaves = [n for n in ast.walk(target) if isinstance(n, (ast.Name, ast.Attribute, ast.Subscript))
+                          and isinstance(n.ctx, ast.Store)]
+                if leaves and all(self._reaches_any(self._bound([leaf], mode)) for leaf in leaves):
+                    return True
             elif isinstance(target, ast.Attribute):
                 out += [(load, mode) for load in self.uses.get(target.attr, ()) if load.home is target.home]
             elif isinstance(target, ast.Subscript):
@@ -284,6 +307,9 @@ class _Flow:
             elif isinstance(target, ast.Name):
                 out += [(load, mode) for load in _reached(target)]
         return out
+
+    def _reaches_any(self, following) -> bool:
+        return following is True or any(self._reaches(node, mode) for node, mode in following)
 
     def _argument(self, call: ast.Call, key: int | str, mode: str):
         """Where an argument goes: the resolved callees' parameter (or dataclass field). A value passed to an

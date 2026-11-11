@@ -419,6 +419,7 @@ TANGENT_DUALITY = Claim(
 
 FLAT_SINGULAR_VALUE = Claim(
     name="flat_singular_value",
+    conditional_on=("comparable singular values",),
     used_by=("calculus._singular (full-rank block: ||G||_F spread over r = min(b_in, b_out) comparable singular "
              "values), calculus.Orthogonal.entry (linear branch: the values of G / ||G||_F)"),
     statement=("If G = U diag(s, ..., s) V^T with r orthonormal columns in U and V (all r singular values "
@@ -873,6 +874,7 @@ ROTATED_RANK_ONE = Claim(
 
 ROTATED_DAMPING = Claim(
     name="rotated_damping",
+    conditional_on=("the step-1 reading at later steps; the spread reduction",),
     used_by=("calculus.Rotated.eps (SOAP, rank one: eps is added to the rotated entry, g + the rotated sides' "
              "fans / 2) and calculus.Rotated._rotated (the norm a rotation collects into one coordinate)"),
     statement=("SOAP's first step as executed (`torch_precond.chain_direction('soap')` at t = 1: zero-initialised "

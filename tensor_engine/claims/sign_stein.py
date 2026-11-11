@@ -180,6 +180,7 @@ ACTIVATED_COVARIANCE_COUNTEREXAMPLES = Claim(
 
 GAUSSIAN_EFFECTIVE_POSITIONS = Claim(
     name="gaussian_effective_positions",
+    conditional_on=("jointly Gaussian positions (the declared P_eff)",),
     used_by=("assumptions.declared_positions (the P_eff it declares, identified for jointly Gaussian positions; not "
              "derived for network data) and `positions_effective`"),
     statement=("Jointly Gaussian positions with covariance S, backward coefficients g and tested position i "

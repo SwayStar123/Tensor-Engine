@@ -42,7 +42,7 @@ def test_roots_cover_every_claim_theorem_and_the_differential_modules():
     assert {c for _, c, _ in roots} <= set(fm.ORDER)
     demoted = fm.demoted_roots()
     assert demoted["TensorEngine.rule_model_mlp2_real_identity_holds"] == fm.CONDITIONAL
-    assert demoted["TensorEngine.rule_model_graph_sound_identity_holds"] == fm.ONE_SIDED
+    assert demoted["TensorEngine.rule_model_forward_graph_from_claims_identity_holds"] == fm.ONE_SIDED
     assert [r for r, c, _ in roots if r in demoted and c in fm.ENGINE] == []
 
 

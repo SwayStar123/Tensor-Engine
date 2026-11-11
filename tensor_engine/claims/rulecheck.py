@@ -62,6 +62,7 @@ def extra_generated_files() -> dict[Path, str]:
 
 RULE_MODEL_GRAPH_SOUND = Claim(
     name="rule_model_graph_sound",
+    conditional_on=("the per-op hypotheses no claim derives (update and grown actions)",),
     bounds=Bounds.UPPER,
     used_by="solve.evaluate (the propagation of exponents through a graph, rule by rule, in graph order)",
     statement=(
@@ -238,6 +239,7 @@ RULE_MODEL_FORWARD_GRAPH_FROM_CLAIMS = Claim(
 
 RULE_LANGUAGE_SOUND = Claim(
     name="rule_language_sound",
+    conditional_on=("per-op inequalities taken as hypotheses, not derived from the claims",),
     bounds=Bounds.UPPER,
     used_by="rulelang.semantics.evaluate (the rules written in the rule language: `Primitive.rule_set`)",
     statement=(

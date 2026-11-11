@@ -98,6 +98,12 @@ def keyed_read(k):
     table = {}
     table[k] = LINEAR_INIT_FORWARD
     return table[k].exponent()
+def unpacked_away():
+    discarded, result = (LINEAR_INIT_FORWARD.coef(0, "x"), 0)
+    return result
+def unpacked_kept():
+    result, discarded = (LINEAR_INIT_FORWARD.coef(0, "x"), 0)
+    return result
 class H:
     def gain(self): return ROPE_ROTATION.value("k")
     def __repr__(self): return f"H({self.gain()})"
@@ -124,14 +130,15 @@ def test_a_function_reads_a_claim_only_when_it_computes_from_it():
     expression or a return only formatted into a message, a guard that only warns or raises on both branches, a
     ``self.x =`` or ``d[k] =`` binding (not ``self`` nor ``k``), a name a nested scope rebinds. Read through a lambda,
     the field or the container so bound, and a return value whose function is also called unresolved (``h.gain()``)
-    or held as a value (a table). Not even mentioned: the module's own binding of the name."""
+    or held as a value (a table); a literal unpacked by position (the discarded slot is not read). Not even mentioned: the module's own binding of the name."""
     read, named = function_readings({"m": ast.parse(_SOURCE), "n": ast.parse(_OTHER)})
     assert set(read["LINEAR_INIT_FORWARD"]) == {"m." + f for f in (
         "exponent", "restricted", "aliased", "looped", "through_helper", "through_import", "returned", "decided",
-        "lambda_read", "Holder.held_read", "keyed_read")}
+        "lambda_read", "Holder.held_read", "keyed_read", "unpacked_kept")}
     assert set(named["LINEAR_INIT_FORWARD"]) == {"m." + f for f in (
         "guarded", "asserted", "bound_guard", "in_message", "in_message_local", "raised", "rebound", "unresolved",
-        "listed", "printed", "if_message", "k_text", "warned", "both_raise", "Holder.set", "keyed", "nested_scope")}
+        "listed", "printed", "if_message", "k_text", "warned", "both_raise", "Holder.set", "keyed", "nested_scope",
+        "unpacked_away")}
     assert set(read["ROPE_ROTATION"]) == {"m.aliased", "m.rebound", "m.H.gain", "m.tabled"}
     assert named["ROPE_ROTATION"] == ["m.listed"]
     assert "RMS_NORM_OUTPUT" not in read and "RMS_NORM_OUTPUT" not in named

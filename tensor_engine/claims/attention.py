@@ -8,7 +8,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Attention.lean`; 
 from __future__ import annotations
 
 from ..assumptions import CONTRACT_GRADIENT_INDEPENDENCE
-from .core import Bounds, F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
 
 AREA = "Attention"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Attention.lean`) and the
@@ -38,6 +38,7 @@ ROPE_ROTATION = Claim(
 
 ATTEND_MEAN_PLUS_NOISE = Claim(
     name="attend_mean_plus_noise",
+    conditional_on=("value independence (the engine's beta)",),
     used_by="rules.forward (attend: weights x values summed over the keys)",
     statement=("Attention's weighted sum as executed (`Ops.attend`: sum_k p_k v_k) of values v_k = m + xi_k "
                "(xi_k pairwise uncorrelated, E[xi_k xi_k'] = 0 for k != k', mean zero, second moment s^2, in "
@@ -210,6 +211,7 @@ CONTRACT_SELF_DIAGONAL = Claim(
 
 CONTRACT_BACKWARD_KEYS = Claim(
     name="contract_backward_keys",
+    conditional_on=(GRADIENT_INDEPENDENCE,),
     bounds=Bounds.UPPER,
     used_by="rules.backward (contract: gradient to the first input, a sum over the keys)",
     statement=("The gradient of a score contraction to the queries as executed (`Ops.contractBackA`, torch "

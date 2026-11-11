@@ -150,6 +150,7 @@ ADAM_DIRECTION_BOUND = Claim(
 
 SIGN_ROW_ACTION = Claim(
     name="sign_row_action",
+    conditional_on=("independence across positions and weak correlation in a trained network",),
     used_by=("`sign_coherent_actions` (rules.update_gains 'sign': the diluted gain n^2/P + n); generalises "
              "`sign_update_coherence`'s Gaussian model"),
     statement=("One output row of a step with bounded entries (the sign structure's action, from a coherence "
@@ -219,6 +220,7 @@ UPDATE_GAINS_COVER = Claim(
 
 ADAM_ACTIONS = Claim(
     name="adam_actions",
+    conditional_on=("independence across positions and weak correlation in a trained network",),
     bounds=Bounds.UPPER,
     used_by=("`LinLayer.Claims.actions` for Adam / sign-like updates (rules.update_gains 'aligned' or 'sign' with bounded "
              "positions; `update_gains_cover`)"),
@@ -248,6 +250,7 @@ ADAM_ACTIONS = Claim(
 
 SIGN_COHERENT_ACTIONS = Claim(
     name="sign_coherent_actions",
+    conditional_on=("independence across positions and weak correlation in a trained network",),
     bounds=Bounds.UPPER,
     used_by=("`LinLayer.Claims.actions` for the 'sign' structure with positions P > 1 (rules.update_gains 'sign': gain "
              "n^2/P + n)"),

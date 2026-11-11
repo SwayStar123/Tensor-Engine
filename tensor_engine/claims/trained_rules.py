@@ -387,6 +387,7 @@ RULE_MODEL_MLP2_TRAINED = Claim(
 
 RULE_MODEL_MLP2_TRAINED_GAUSSIAN = Claim(
     name="rule_model_mlp2_trained_gaussian",
+    conditional_on=("base-point rows independent of the layer input (fails for grown biases)",),
     bounds=Bounds.UPPER,
     used_by=("solve.evaluate on the derived MLP + Adam, Gaussian init: the bounds hold for the network's own changes "
              "on an event of probability 1 - O((9 e^-8)^width)"),

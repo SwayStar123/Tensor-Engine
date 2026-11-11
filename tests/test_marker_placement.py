@@ -23,4 +23,4 @@ def misplaced(tree: ast.Module) -> list[str]:
 
 @pytest.mark.parametrize("path", sorted(TESTS.glob("*.py")), ids=lambda p: p.name)
 def test_marks_sit_on_tests(path):
-    assert misplaced(ast.parse(path.read_text())) == []
+    assert misplaced(ast.parse(path.read_text(encoding="utf-8"))) == []

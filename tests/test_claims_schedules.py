@@ -180,3 +180,25 @@ def test_moving_beta_step_bound_is_stated_when_beta2_moves_and_differs_from_beta
     assert not stated(clocked(-2, -2), betas=(0.9, 0.9))             # equal clocks and base betas
     assert not stated(Elementwise(damped=False))                     # no second moment
     assert not stated(Identity())                                    # no normalising second moment
+
+
+def test_weight_decay_equilibrium_premise_fails_on_a_trained_readout():
+    """The equilibrium law's premise <W_t, u_t> = 0 (`weight_decay_equilibrium`, `assumptions.DECAY_EQUILIBRIUM`)
+    fails at the first SGD step of a linear readout through the shipped ops: input 1, logits (1, 0), cross-entropy at
+    target 0 give u = (-q, q), q = 1 / (1 + e), and <W, u> = -q, so the claim is conditional in the map."""
+    import math
+
+    import torch
+
+    from tensor_engine import claim_readers, torch_ops
+    from tensor_engine.claims import WEIGHT_DECAY_EQUILIBRIUM
+    from tensor_engine.torch_model import loss_fn
+    from tools import formalization_map as fm
+    w = torch.tensor([[1.0], [0.0]], dtype=torch.float64, requires_grad=True)
+    loss_fn([torch_ops.linear(torch.ones(1, dtype=torch.float64), w, 1, 1)], torch.tensor(0)).backward()
+    q = 1 / (1 + math.e)
+    assert torch.allclose(w.grad, torch.tensor([[-q], [q]], dtype=torch.float64))
+    assert float((w * w.grad).sum()) == pytest.approx(-q)
+    read = claim_readers.readers()[WEIGHT_DECAY_EQUILIBRIUM.name]
+    assert fm.claim_category(WEIGHT_DECAY_EQUILIBRIUM, "Schedules", read) == "conditional"
+    assert fm.claim_bridge(WEIGHT_DECAY_EQUILIBRIUM, "Schedules", read, set()) == ("conditional", False)

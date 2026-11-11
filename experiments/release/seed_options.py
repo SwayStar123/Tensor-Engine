@@ -229,7 +229,7 @@ def print_pilot_size(pilot, rows, conformance, out):
     sampled = found and expected_count(rows, level, found["n"], planned=False, conformance=shared)
     sampled = sampled and (sampled[0] and sampled[0]["n"], None if sampled[0] else sampled[1])
     out.write_text(json.dumps({"level": level, "pilot_seeds": len(pilot["seeds"]), "start": start, **(found or {}),
-                               "sampled": sampled}, indent=1) + "\n")
+                               "sampled": sampled}, indent=1) + "\n", encoding="utf-8")
     name = f"{pilot['arch']} (arms {sorted({row['arm'] for row in rows})}, level {level:.3g})"
     if found is None:
         print(f"{name}: no pilot size up to {CAP} gives a count")

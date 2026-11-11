@@ -196,6 +196,75 @@ def test_one_sided_and_conditional_claims_declare_it():
     assert fired == {"predicate", "inequality", *range(len(_MARKERS))}     # every pattern still matches a claim
 
 
+_ASSUMED = re.compile(r"is an assumption|an assumption, not|assumed,? not (?:derived|proved|bounded)|\bnot derived\b"
+                      r"|remains? (?:a )?hypothes|\b(?:is|are) (?:only |still )?assumed\b|taken as given|\bwe assume\b",
+                      re.I)
+_STATED_ASSUMED = re.compile(r"\bassumed\b|is an assumption|not derived|\bapproximat", re.I)
+_GAUSSIAN_INIT = "Gaussian weights: the shipped init draws them (`codegen`: normal_)"
+_COHERENT_AVERAGE = "the cross moment is not derived, and the engine refuses the constants that would read it"
+_ASSUMED_EXEMPT = {      # reviewed: the prose's "assumed" is one the claim's uses meet or check, or outside its scope
+    **dict.fromkeys(("mlp_gaussian_process_limit", "transpose_reuse_spectral", "mlp_layer_concentration",
+                     "netsor_resample_law", "netsor_reuse_master_theorem", "netsor_general_resample_law",
+                     "trained_gaussian_event", "trained_attention_gaussian_event"), _GAUSSIAN_INIT),
+    **dict.fromkeys(("attend_coherent_bound", "delta_rule_readout_moment", "depthmix_convex_bound",
+                     "weighted_sum_coherent"), _COHERENT_AVERAGE),
+    "norm_mlp_init_eps0": "'not derived' is about steps t >= 1, which the claim does not cover",
+    "prenorm_gain_adam_trained_alpha_one": "'not derived' is about alpha = 1/2, which this alpha = 1 claim does not cover",
+    "rank_window": "'not derived' names its scope: a sequence, not a matrix",
+    "rank_fraction_spread": "'not derived' names its scope: a sequence, not a matrix",
+    "activated_covariance_counterexamples": "the constants are given to Lean and checked by quadrature",
+    "transformer_adam_limit_program": "eps > 0: the shipped Adam's eps",
+    "obl_linear_step_unchanged_input": "a generated obligation: the independence model is its precondition (`Pre.*`), "
+                                       "checked by the abstract interpreter at each use",
+    "forced_response_near_identity": "assumed only where hyper_residual / depth_push skip the claim's check",
+}
+
+
+def _engine_stateds() -> list:
+    """Every `Stated` the engine's modules and the claims' regimes hold."""
+    from tensor_engine.assumptions import Stated
+    found = {}
+
+    def visit(value):
+        if isinstance(value, Stated):
+            found[id(value)] = value
+        elif isinstance(value, (tuple, list)):
+            for item in value:
+                visit(item)
+    for info in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine."):
+        module = importlib.import_module(info.name)
+        for value in vars(module).values():
+            visit(value)
+            if isinstance(value, type) and value.__module__ == info.name:
+                for member in vars(value).values():
+                    visit(member)
+    for claim in CLAIMS.values():
+        visit((claim.regime, claim.identity_under))
+    return list(found.values())
+
+
+def test_a_claim_resting_on_an_assumption_declares_it():
+    """A TEXTUAL cross-check of `Claim.conditional_on`: a claim whose statement or ``used_by`` says a hypothesis is
+    assumed / not derived (outside a negated clause such as "no ... is assumed"), or that a `Stated` (anywhere in the
+    engine, a regime included) names while calling it assumed, not derived or an approximation, declares what it rests
+    on, unless reviewed in `_ASSUMED_EXEMPT`."""
+    python = {value.name: name for name, value in vars(claims).items() if isinstance(value, claims.Claim)}
+    flagged = set()
+    for c in CLAIMS.values():
+        text = c.statement + " " + c.used_by
+        for match in _ASSUMED.finditer(text):
+            clause = re.split(r"[.;:(]", text[:match.start()])[-1]
+            if not re.search(r"\b(?:no|nothing)\b", clause, re.I):
+                flagged.add(c.name)
+    for stated in _engine_stateds():
+        if _STATED_ASSUMED.search(stated.statement):
+            flagged |= {name for name in CLAIMS
+                        if re.search(rf"\b(?:{'|'.join(filter(None, (name, python.get(name))))})\b", stated.statement)}
+    assert set(_ASSUMED_EXEMPT) <= flagged                    # every exemption still needed
+    assert sorted(n for n in flagged - set(_ASSUMED_EXEMPT) if not CLAIMS[n].conditional_on) == []
+    assert CLAIMS["weight_decay_equilibrium"].conditional_on      # the scan reaches it
+
+
 def _engine_object(ref: str) -> bool:
     """Whether ``a.b.c`` names an object of the engine (a module of `tensor_engine`, `primitives` or `claims`, then
     attributes), or ``name.py`` an engine file."""

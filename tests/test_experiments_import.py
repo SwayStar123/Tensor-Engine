@@ -41,11 +41,11 @@ def bound(statements) -> set[str]:
 def defined(module: str) -> set[str] | None:
     """The names `module` defines; None when it is not a repository module."""
     if module == "tensor_engine":
-        return set(tensor_engine.__all__) | bound(ast.parse(module_file(module).read_text()).body)
+        return set(tensor_engine.__all__) | bound(ast.parse(module_file(module).read_text(encoding="utf-8")).body)
     path = module_file(module)
     if path is None:
         return set() if ROOT.joinpath(*module.split(".")).is_dir() else None   # a namespace package (tools)
-    tree = ast.parse(path.read_text())
+    tree = ast.parse(path.read_text(encoding="utf-8"))
     names = bound(tree.body)
     package = module if path.name == "__init__.py" else module.rpartition(".")[0]
     for node in tree.body:
@@ -57,7 +57,7 @@ def defined(module: str) -> set[str] | None:
 def exported(module: str) -> set[str]:
     """What `from module import *` binds: a literal `__all__`, else the public names (a superset of a computed
     `__all__`, so a name only the computed list drops goes unflagged)."""
-    tree = ast.parse(module_file(module).read_text())
+    tree = ast.parse(module_file(module).read_text(encoding="utf-8"))
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "__all__" for t in node.targets):
             if isinstance(node.value, (ast.List, ast.Tuple)):
@@ -67,7 +67,7 @@ def exported(module: str) -> set[str]:
 
 def missing(source: Path) -> list[str]:
     problems = []
-    for node in ast.walk(ast.parse(source.read_text())):
+    for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
         if not isinstance(node, ast.ImportFrom) or node.level or node.module.split(".")[0] not in (
                 "experiments", "tools", "tensor_engine"):
             continue

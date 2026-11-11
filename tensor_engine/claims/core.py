@@ -264,6 +264,8 @@ class History(Enum):
 GRADIENT_INDEPENDENCE = "gradient independence: the init weights independent of the changes reaching them (GIA)"
 DRAW_INDEPENDENT_HISTORY = "a training history independent of the init draw (not a gradient-based one)"
 DEPTH_SUM = "HDEPTH: the depth-sum hypothesis on the trained network"
+UPDATES_ORTHOGONAL_TO_WEIGHT = "updates orthogonal to the weight (or to W_0, with a stationary update Gram)"
+STATIONARY_STEP = "a stationary step size"
 
 # the Lake library of `lake build`'s default target, which builds every claim's proof unless the claim names another
 DEFAULT_LIBRARY = "TensorEngine"

@@ -17,6 +17,7 @@ EXTRA_THEOREMS: tuple[str, ...] = tuple(f"Readouts.{name}" for name in (
 
 ALIGNED_READOUT_EXPONENT = Claim(
     name="aligned_readout_exponent",
+    conditional_on=("the alignment law",),
     used_by=("assumptions.UPDATE_INPUT_ALIGNMENT, a consequence (`rules.tested_use_stated` states it where "
              "`rules.update_gains` reads an aligned update): under a tight alignment law with a nonzero limit a = 1/2 "
              "is the only order-one reader exponent, the readout case of the gain fan_in"),

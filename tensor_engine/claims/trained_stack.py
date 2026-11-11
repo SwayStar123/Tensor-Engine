@@ -874,6 +874,7 @@ _OWN = """(∀ j ≤ 2 * Lb N, Mt.kres N ^ 2 * Rules.TrainedDeep.mxs T (n N) (Ru
 
 PRENORM_TRANSFORMER_ALPHA_HALF_TRAINED = Claim(
     name="prenorm_transformer_alpha_half_trained",
+    conditional_on=("bounded own-channel sums and a prefix bound on the propagated channel",),
     bounds=Bounds.UPPER,
     used_by=("solve.evaluate on `deep_transformer(scale_heads=False)` at imposed alpha = 1/2 under AdamW: the two "
              "hypotheses the engine's independent reading of untied propagated changes (`rules.depth_coherence`) must "
