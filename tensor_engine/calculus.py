@@ -52,7 +52,7 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      WEIGHT_DECAY_EQUILIBRIUM)
 from .errors import DerivationError
 from .exponents import ONE, Mono, mono_min
-from .grades import Expression, Grade, Norm, State
+from .grades import Expression, Grade, Homogeneity, Norm, State
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .linear_filter import Filter
 from .newton_schulz import Orthogonaliser
@@ -142,6 +142,13 @@ class Optimizer:
         to lr * radius, whatever the gradient's size."""
         manifold = self.manifold_for(param, geometry)
         return self.transform_for(param, geometry).linear and (manifold is None or manifold.step == ManifoldStep.RAW)
+
+    def homogeneity_for(self, param, geometry: ParamGeometry) -> Homogeneity | None:
+        """How this parameter's executed step scales (`Transform.homogeneity`); None on a manifold (its radius is fixed)
+        or under gradient-coupled L2 (the weight joins the gradient)."""
+        if self.manifold_for(param, geometry) is not None or self.gradient_coupled_l2_for(param, geometry):
+            return None
+        return self.transform_for(param, geometry).homogeneity
 
     def records_for(self, param, geometry: ParamGeometry) -> tuple[Expression, tuple[Expression, ...] | None]:
         """This parameter's executed step per unit lr and the quantities its eps is added to (None: undamped), read off
@@ -428,6 +435,10 @@ class Transform:
     # (`clip_binds`); None: no clip, or each step is divided by its own RMS (`UnitRMS` "actual", normalised `Relative`).
     # A composite exposes each part's whose clip reaches the step's size (`Wrapper`'s inner, `Grafted`'s norm)
     clip_premise: Stated | None = None
+    # its executed step is exactly the homogeneous map its records grade (`homogeneity`): it compares no magnitude with
+    # a fixed constant (a clip's threshold) and picks no solver-dependent basis. False unless declared: a wrapper whose
+    # own map is exactly homogeneous declares its inner's (not inherited, `Wrapper`)
+    covariant = False
     second_moment_normalised = False # denominator is a running root second moment
     memory_class = MemoryClass.SLOW
     linear = False          # the step is a linear map of the gradient history (homogeneity degree 1 is not enough)
@@ -469,6 +480,12 @@ class Transform:
     def output(self) -> Expression:
         """Its executed step per unit lr over its states (`grades`)."""
         raise NotImplementedError(f"transform {self}: no grade record")
+
+    @property
+    def homogeneity(self) -> Homogeneity | None:
+        """How its executed step scales, read off its records (`grades.Homogeneity.of`); None where it is not
+        `covariant` or does not execute (a nominal step: nothing to scale)."""
+        return Homogeneity.of(self.output, self.damping) if self.covariant and self.executable else None
 
     @property
     def gradient_free_step(self) -> bool:
@@ -670,6 +687,7 @@ class Wrapper(Transform):
     # filtered gradient, its unit rows, its one-use direction and its signs carry over (`keeps_row_space`, `unit_rows`,
     # `one_use_direction`, `keeps_sign`)
     scalar_multiple = False
+    covariant = False       # not the inner's: a wrapper whose own map is exactly homogeneous declares it
 
     executable = _inner("executable")
     entrywise = _inner("entrywise")
@@ -815,6 +833,7 @@ class Identity(Transform):
     memory_class: MemoryClass = MemoryClass.SLOW
     output = MOMENTUM
     centred_response = True
+    covariant = True
 
     def __post_init__(self):
         try:
@@ -1050,6 +1069,7 @@ class Elementwise(Transform):
     moment: SecondMoment = SecondMoment.ENTRY
     structure = Structure.SIGN
     keeps_sign = True           # g over a positive per-entry, factored or block denominator, or Sign(g)
+    covariant = True
 
     @property
     def bias_corrected(self) -> bool:
@@ -1843,6 +1863,7 @@ class Orthogonal(Transform):
     keeps_row_space = True      # U V^T: the polar factor of M has M's row space (the damping only scales M)
     one_use_direction = OneUseDirection.GRADIENT      # M_1 a positive multiple of G: p(s) u v^T
     row_blocks = RowBlocks.SPANNED      # p(M M^T) M = M p(M^T M); ||M||_F + eps is D's
+    covariant = True            # the exact polar's rank cut is relative to the top singular value
 
     def __post_init__(self):
         try:
@@ -2097,6 +2118,7 @@ class Kronecker(Transform):
     every: int = 10          # executed: steps between inverse roots
     memory_class: MemoryClass = MemoryClass.SLOW
     bias_corrected = True
+    covariant = True        # eps enters L + eps I and its clamp alike: both the damped Grams' grade
 
     spectral = True
     second_moment_normalised = True
@@ -2291,6 +2313,9 @@ class Rotated(Transform):
     every: int = 10          # executed: steps between eigenbasis refreshes
     memory_class: MemoryClass = MemoryClass.SLOW
     bias_corrected = True
+    # not covariant: its eps also enters eigh(L + eps I) at sqrt(v)'s grade, not L's, and a degenerate eigenspace's
+    # basis is the solver's choice (`DEGENERATE_EIGENBASIS`), which a rescaled L need not repeat
+    covariant = False
     second_moment_normalised = True
     second_moment_bias_corrected = True
 
@@ -2525,6 +2550,10 @@ class Grafted(Transform):
     @property
     def clip_premise(self):
         return self.norm.clip_premise       # the step's Frobenius norm is the norm part's; the direction's is divided out
+
+    @property
+    def covariant(self):
+        return self.norm.covariant and self.direction.covariant     # ||Q1|| Q2 / ||Q2||: both parts' states run
 
     @property
     def keeps_row_space(self):

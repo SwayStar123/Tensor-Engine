@@ -17,7 +17,7 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import Stated
-from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wrapper
+from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wrapper, _inner
 from .exponents import ONE
 from .grades import Grade, Norm, State
 
@@ -45,6 +45,7 @@ class Relative(Wrapper):
     entrywise = False           # RMS(W) and the normalisation couple the entries
     own_assumptions = (RELATIVE_WEIGHT_SCALE,)
     scalar_multiple = True
+    covariant = _inner("covariant")     # its clamp is in units of RMS(W_1)
 
     def __post_init__(self):
         super().__post_init__()
