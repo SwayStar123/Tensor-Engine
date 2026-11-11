@@ -291,6 +291,45 @@ def test_a_change_a_norm_absorbs_is_not_derived_non_lazy(build, optimizer):
     assert "non-lazy tensors" not in {o.name for o in d.decided if o.outcome is Decision.DERIVED}, d.delta["z"]
 
 
+def _rescaled_query_into_qk_norm() -> Graph:
+    """Attention whose only trained input to the scores is a scalar gain on the frozen queries, inside a gain-free
+    QK-norm (it absorbs the rescaling); the gain also scales a side path to the logits, so it trains."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    a = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    q = g.norm(g.gain(g.linear(a, (heads, head_dim), "W_q"), "aq", dims=()), "q", gain=False, over=(head_dim,))
+    k = g.linear(a, (heads, head_dim), "W_k")
+    g.freeze("embed", "W_q", "W_k")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.reshape(g.attend(g.softmax(scores, "probs"), k, "attn"), (d,), "merge")
+    side = g.gain(g.linear(a, vocab, "W_side"), "aq_side", dims=(), param_name="aq")
+    g.loss(g.add(g.linear(o, vocab, "unembed"), side, "logits"))
+    return g
+
+
+@pytest.mark.xfail(strict=True, reason="absorption.py follows only the shift kinds (SHIFTS): the QK-norm's SCALE "
+                                       "invariance is not absorbed, so solve._decide_desiderata derives nondegenerate "
+                                       "reads for scores that never move")
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
+def test_a_rescale_a_qk_norm_absorbs_is_not_derived_nondegenerate(optimizer):
+    """The queries' only change is a rescaling their norm ignores: GraphModel measures the scores moving at float32
+    rounding only while the gain moves, and their forward shrinking like n^-1/2 (the softmax read degenerate); the
+    derivation must not record nondegenerate reads DERIVED."""
+    from tensor_engine.validate import measure
+    ratios = (1, 2, 4, 8)
+    _, _, data, _ = measure(_rescaled_query_into_qk_norm(), optimizer, "width", ratios,
+                            {"vocab": 32, "d_model": 32, "heads": 2, "head_dim": 16}, {}, batch=2, seq=8, seeds=2,
+                            base_lr=1e-2)
+    rms = {r: {key: float(np.mean(v)) for key, v in data[r].items()} for r in ratios}
+    change = {name: [rms[r]["delta", name] / rms[r]["forward", name] for r in ratios] for name in ("aq", "scores")}
+    assert max(change["scores"]) < FLOAT32_ROUNDING < 100 * FLOAT32_ROUNDING < min(change["aq"]), change
+    slope = np.polyfit(np.log(ratios), np.log([rms[r]["forward", "scores"] for r in ratios]), 1)[0]
+    assert slope < -(0.5 - SIZES), slope
+    d = derive_for(_rescaled_query_into_qk_norm(), optimizer)
+    assert "nondegenerate reads" not in {o.name for o in d.decided if o.outcome is Decision.DERIVED}, d.delta["scores"]
+
+
 @pytest.mark.parametrize("optimizer", [SGD, MUON], ids=["sgd", "muon"])
 def test_a_tensor_the_desideratum_is_not_enforced_on_stays_open(optimizer):
     """The routed output reads an unattained claim (`exempt`: no desideratum is enforced on it), so its non-laziness
