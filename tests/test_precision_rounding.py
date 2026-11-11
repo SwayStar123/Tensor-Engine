@@ -147,7 +147,7 @@ B, D = Mono.of(batch=1), Mono.of(tokens=1)
 def test_step_diffusion_hand_derived(transform, scale, diffusion):
     """Weak force (A ~ D^-1/2, sigma fixed): a = -D/2, b = noise_b = -B/2, h = B - D."""
     s = schedule(transform, scale)
-    assert s.step_diffusion == diffusion and STEP_DIFFUSION_RESPONSE in s.assumes
+    assert s.step_diffusion == diffusion and STEP_DIFFUSION_RESPONSE.name in [a.name for a in s.assumes]
 
 
 @pytest.mark.parametrize("transform", [Identity(), Elementwise(), Elementwise(memory_class="hybrid")], ids=str)

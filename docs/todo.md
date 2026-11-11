@@ -62,8 +62,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   xfail. → `research/generality_audit.md` "1.", "2."
 - **Optimizer-calculus upgrade follow-ups (task 79).** Grades, α, clocks, fixed-β certificates and exact polar landed;
   open: formalise what the fixed-memory rules state (p16, fast-state diffusion limit, polar PD), quintic Muon under an
-  isotropic law, mixed fixed/slow clocks, typed claims. → `research/optimizer_calculus.md` "Open (task 79)"; SCG items
-  → `research/scg_batch.md` "Open (todo, 2026-11-05)"
+  isotropic law, mixed fixed/slow clocks, typed claims. P47 (task 114d): the coloured limit of a filter whose DC gain
+  rides a run-clock tail (mixed-clock Lion, refused) and fixed memory's off-family ODE limit (6f) are not derived.
+  → `research/optimizer_calculus.md` "Open (task 79)"; SCG items → `research/scg_batch.md` "Open (todo, 2026-11-05)"
 - **The TP limit as the reference: leftovers.** The reference and the sweep are done (task 81); open: step-1
   transients, uncertified nondegeneracy means, unheld crossovers, out-of-reach ops; a linear over a growing prefix
   axis crashes the limit (gaussian.py shapes) and, with the prefix a copy axis, `derive_for` (copies.py KeyError);
@@ -95,14 +96,42 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 
 - **Test-result cache (task 111).** The fast tier is 20 min of real computing per PR: reuse a pass only when all the test
   ran is unchanged, shown by mutation checks; trains and release always run in full.
-- **Fewer assumptions (task 110).** Each `Stated` is trust the user must supply: derive it, make it unneeded, prove it
-  or check it on the user's module; the rest are irreducible with a reason. Counted per model by a tool.
-  Batches #164 #167-#169 in review; general mechanisms next: attainment by dominance (task 112), dependence and
-  symmetry analysis (task 113), theorems P39-P47 (gpt-6-pro).
-  P42/P43/P49 (114c, 114f): open are the positions axis of `head-averaged scores`, the optimal k_t, the sharp
-  T >= 2 score-convergence thresholds (P49 at beta = 2/3: gamma < 3/(4 zeta_T) vs failure from 3/(4T)), spread
-  at the engine's derived keys rate past t = 2, and any `spread attention` discharge (data and loss facts).
-  `rule_model_attn_plain_adam_trained`'s N-independent `HeadSup`, M0, M1 (refuted at growing heads) as polylog-in-H bounds.
+- **Fewer assumptions (task 110).** `tools/assumption_reach.py` counts them (195 models: 7382 unchecked at master
+  (#155 baseline); triage in #155). Open, by reach:
+  - Attainment by the dominating path: `solve.unattained_gradients` calls a gradient attained if any attained path reaches
+    it, whatever dominates (`COEFFICIENT_GRADIENT`, `SINKHORN_STEP_DERIVATIVE`, `ROUTE_FLIP` too). It blocks the
+    upper-only move for backward alignment (170) and readout coherence (151 + 25); a per-channel desiderata
+    exemption is the other blocker (WIP: branch `cl-assume-attained-wip`).
+  - Proofs behind P39–P46 (#166): random backward independence, radial share, step-one attainment, sign coherence,
+    spread attention, head scores, grown-map norm (EMA step bound and decay equilibrium: task 114d, entries below).
+  - Decay equilibrium after P46: proved only for one-pole linear steps on exactly scale-invariant weights (eps-free
+    norms, rare); K_a = Theta(1) for Adam / sign / Muon and eps-floored norms has no theorem (counterexamples give
+    Theta(N)), and `decay step stationarity` is unproved. The uniform-noise teacher theorem (P46 item 3) and A's
+    variable-step pathwise bound are not formalised, nor the open answer's Gaussian-noise teacher, burn-in, sign
+    four-cycle and invariant-sigma-field accumulation (probabilistic).
+  - `declared P_eff` (119): not derivable at fixed P (P_eff unbounded when the tested coefficient is small); needs
+    a data statement or a check.
+  - Schedule readings (task 119), open:
+    - `slow-memory OU limit` / `hybrid two-moment limit`: Lean for the joint (theta, M, V) weak convergence (P47 1-2:
+      martingale CLT, Gronwall, entrance at t = 0); Mathlib has no SDE / Ito calculus.
+    - Adam's step RMS (`frozen_ratio_rms`) reaches 0 models, also with every preset declaring a base (#199, measured
+      on `cl-119-on-118`: unchecked 7558 -> 7443, all from the moving-beta bound): every model's rules include the
+      grid's mean-dominated iso-horizon scale, whose regime ends before the theorem's tail (`_tail_regime`). It fires
+      under the weak-force scales. Not reached either way: fixed-memory Adam vectors (Muon, HyperP), nGPT's
+      projected sphere steps. Reaching the mean-dominated case needs a theorem on finite scales, not only the tail.
+    - Hybrid Adam's step RMS: `frozen_ratio_rms` needs executed b2 > b1^2; with beta1 fixed a transferred b2 falls
+      below b1^2 at clock factors > 1, and no condition decided at the use rules it out.
+    - Per-entry dominance: `update` reads one A/sigma per layer; a layer with 2 % mean- and 98 % noise-dominated
+      entries measures +0.14 / -0.14 against the engine's +0.5 / -0.5 (`two-moment dominance` says nothing per entry).
+    - `two-moment dominance`: declared A / sigma scalings and P_noise / B fixed along width and depth (not derived).
+    - `beta clock kept` on fp32 states (findings 2026-11-10); `compounding` should flag the clock distortion
+      u / (2 (1 - beta)) before the freeze, for beta1 and beta2.
+    - Nonlinear readouts (sign, Lion, Muon) and the moving-parameter RMS (P47 item 2 subclasses only).
+  - P42/P43/P49 (114c, 114f): open are the positions axis of `head-averaged scores`, the optimal k_t, the sharp
+    T >= 2 score-convergence thresholds (P49 at beta = 2/3: gamma < 3/(4 zeta_T) vs failure from 3/(4T)), spread
+    at the engine's derived keys rate past t = 2, and any `spread attention` discharge (data and loss facts).
+    `rule_model_attn_plain_adam_trained`'s N-independent `HeadSup`, M0, M1 (refuted at growing heads) as polylog-in-H bounds.
+  - Gemma3's sandwich norms refute norm eps dominance at init (#168): the norm rule's reading fails there.
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.
@@ -129,6 +158,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   → `research/reference_audit.md`
 - **P0.13 Optimizer calculus follow-ups.** Memory classes (Adafactor, AdEMAMix), drawn first steps above
   `DRAWN_ENTRIES`, AdaMuon / NorMuon, capture on a manifold. → `research/optimizer_calculus.md`
+  - moving-beta step bounds (P45, task 114d): the `adam_clock_bound` discharge is reachable only via
+    `schedule(betas=, eps=)` (`parameter_schedules` and the optimizer descriptor carry no base betas or eps), and `ademamix
+    slow-moment bound` (a transform assumption) is never discharged; per-step-beta `adamDirS`, `ademamixDir` and
+    `slowDir` are Python-checked mirrors without a Lean differential; kappa in (1, 2) toward h -> 0, the bounded-horizon certificate
+    (P45 R8), the AdEMAMix warmup refutation (R6) and P47's stochastic L^p bound are not in Lean.
 - **Theory Q2.** The zero-init depth read, the α = 1 stream `delta` decay (Q1, the fixed-filter sign / polar rule,
   is derived under stated assumptions: task 79). → `research/theory_fuzzer.md` "Theory"
 - **Frontier primitives.** MoE, mHC, delta rule, AttnRes open rules and conformance cases.
@@ -187,6 +221,10 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 - **Lean build tooling (task 109 leftovers).** A plain `lake build` does not upload (only `lean_cache.py build`
   does); `lean_cache.py` has not run on Windows (needs `R2_*` there; the lock and `.cmd` paths are untested); every warm build
   re-reads 2,408 module objects (~40 s).
+
+- **P47 diffusion limits (task 114d).** Open in Lean (paper proofs exist): joint slow/hybrid Adam limits, slow sign
+  under moving covariance, fast Adam for 0 < a < 1; the stationary-state W2 and sign-susceptibility criterion in general (need SDE convergence /
+  Wasserstein theory the proofs here do not build); finite-level pieces are in FilterKernels / FilterStates / FilterWitnesses.
 
 ## Later
 

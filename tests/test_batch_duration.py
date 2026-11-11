@@ -19,7 +19,7 @@ from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MON
                                     Grafted, Identity, MemoryClass, Kronecker, MemoryClocks, Momentum, Orthogonal,
                                     Rotated, TransformRuleData, executed_transforms, horizon_power,
                                     transform_rule_data)
-from tensor_engine.claims import JOINT_CLOCK_ALGEBRA, SDE_STEP_DIFFUSION
+from tensor_engine.claims import JOINT_CLOCK_ALGEBRA, SDE_FROZEN_FILTER_RMS, SDE_STEP_DIFFUSION
 from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
@@ -28,7 +28,8 @@ from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.relative import Relative
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, FAST_STATE_DIFFUSION_LIMIT,
-                               DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON,
+                               DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION, HYBRID_LIMIT, INNOVATION_MODEL,
+                               ISO_HORIZON,
                                NO_ISO_HORIZON_FAMILY, NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
                                OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain,
                                _memory_error, _squared_weight_ratio, _trained_scale, momentum_filter_tau,
@@ -509,7 +510,7 @@ DETERMINED_SCALES = [  # (scale, exposure) with a determined fixed-memory schedu
 
 NO_CLAIMS = [LION.transform, Elementwise(power=2), Elementwise(damped=False), Identity(), MUON.transform,
              *(Elementwise(moment=moment) for moment in ("block", "factored"))]
-NO_CLAIMS_FIXED = [LION.transform, MUON.transform, Orthogonal(), Identity(memory_class="fixed"),
+NO_CLAIMS_FIXED = [LION.transform, MUON.transform, Orthogonal(),
                    Elementwise(power=2, memory_class="fixed"),
                    *(Elementwise(moment=moment, memory_class="fixed")
                      for moment in ("block", "factored"))]
@@ -787,6 +788,21 @@ def test_innovations_leave_transforms_without_claims_unchanged_and_unstated(tran
     assert schedule(transform, with_innovations(scale, innovations), betas=(0.9, 0.99)) == before
     assert schedule(transform, scale, betas=(0.9, 0.99)) == before
     assert before.offset_certificate_status.value != "passed"
+
+
+@pytest.mark.parametrize("innovations", [None, Innovations.SIGN_SYMMETRIC])
+def test_a_linear_fixed_readout_changes_only_by_the_frozen_filter_discharge_under_gaussian_innovations(innovations):
+    transform = Identity(memory_class="fixed")
+    scale = ranged(Mono.of(tokens="-1/2"), stationary_response="centred")
+    before = schedule(transform, with_innovations(scale, innovations), betas=(0.9, 0.99))
+    gaussian = schedule(transform, scale, betas=(0.9, 0.99))
+    assert not any(item.name == INNOVATION_MODEL.name for item in before.assumes)
+    assert sum(item.name == INNOVATION_MODEL.name for item in gaussian.assumes) == 1
+    stated = {item.name: item for item in gaussian.assumes}
+    assert stated[FILTERED_RMS.name].proved == (SDE_FROZEN_FILTER_RMS.name,)
+    rest = tuple(item for item in gaussian.assumes if item.name not in (INNOVATION_MODEL.name, FILTERED_RMS.name))
+    assert rest == tuple(item for item in before.assumes if item.name != FILTERED_RMS.name)
+    assert replace(gaussian, assumes=before.assumes) == before
 
 
 @pytest.mark.parametrize("field", ["rho3", "eps_bias"])

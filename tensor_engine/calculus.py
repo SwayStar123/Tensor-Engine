@@ -203,8 +203,9 @@ class Optimizer:
 
     def weight_decay(self, r: ParamResult, lr: Mono, radius: str = "update") -> Mono | None:
         """PyTorch-coupled decay whose equilibrium weight norm is the weight's scale (claim
-        `weight_decay_equilibrium`: wd = 2 ratio - lr, ratio = step / radius. Here step is the long-run
-        momentum-coherent step ``eta U sqrt(K)``; at fixed momentum its exponent is mu, so the code is unchanged).
+        `weight_decay_equilibrium`: wd = 2 ratio - lr, ratio = step / radius. Here step is the long-run step
+        ``eta U sqrt(K_a)``, read at mu: K_a = Theta(1) is `DECAY_EQUILIBRIUM`, which `parameterize` states, or
+        `DECAY_EQUILIBRIUM_TANGENT`, proved, for an unweighted one-pole linear step on an exactly scale-invariant weight).
 
         ``radius`` says which scale the equilibrium holds (`DecayRadius`). The default "update" sets radius = step,
         so ratio = 1 and claim arithmetic reproduces the old lr * wd invariant. Only "init" carries the equilibrium-
@@ -365,6 +366,7 @@ class TransformRuleData:
     response_claims: tuple = ()
     response_scope: ResponseScope | None = None
     monotonicity: Monotonicity | None = None     # its step's map's (`Transform.monotonicity`); None: not the transform's
+    projected: bool = False                      # a weight manifold maps the transform's step before it is applied
 
     def __post_init__(self):
         if self.damping is not None:
@@ -3167,9 +3169,9 @@ class Assignment(Optimizer):
         data = super().rule_data_for(param, geometry)
         optimizer, manifold = self._update(param, geometry)
         if manifold is not None and manifold.normalises_after_filter(False):
-            return dataclasses.replace(data, centred_response=False, entrywise=False,
+            return dataclasses.replace(data, centred_response=False, entrywise=False, projected=True,
                                        centring_claims=(), response_claims=(), response_scope=None, monotonicity=None)
-        return data
+        return dataclasses.replace(data, projected=manifold is not None)
 
     def below_damping_degree(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)

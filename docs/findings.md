@@ -550,6 +550,20 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [float32 states run a different beta: the executed clock is fp32(beta), off by up to u / (2 (1 - beta))](findings_log.md#2026-11-10--float32-states-run-a-different-beta-the-executed-clock-is-fp32beta-off-by-up-to-u--2-1---beta)
+- [Open: is the frozen lifetime's exponent kept under curvature on the iso-horizon family?](findings_log.md#2026-11-10--open-is-the-frozen-lifetimes-exponent-kept-under-curvature-on-the-iso-horizon-family)
+- [The frozen-filter readings are exact for heavy ball and bracketed for slow one-clock Adam](findings_log.md#2026-11-10--the-frozen-filter-readings-are-exact-for-heavy-ball-and-bracketed-for-slow-one-clock-adam)
+- [Independent gradients hold the decay radius only when centred](findings_log.md#2026-11-10--independent-gradients-hold-the-decay-radius-only-when-centred)
+- [Centring does not make Adam's susceptibility positive: a centred three-point law makes it negative](findings_log.md#2026-11-10--centring-does-not-make-adams-susceptibility-positive-a-centred-three-point-law-makes-it-negative)
+- [Sign's susceptibility exists iff the filtered state's law has a positive density at zero](findings_log.md#2026-11-10--signs-susceptibility-exists-iff-the-filtered-states-law-has-a-positive-density-at-zero)
+- [A readout's homogeneity does not fix its response degree](findings_log.md#2026-11-10--a-readouts-homogeneity-does-not-fix-its-response-degree)
+- [Fixed-memory and fast-state limits carry a nonzero Poisson-corrector drift](findings_log.md#2026-11-10--fixed-memory-and-fast-state-limits-carry-a-nonzero-poisson-corrector-drift)
+- [A run-clock tail carrying the filter's DC gain blocks a parameter-only diffusion](findings_log.md#2026-11-10--a-run-clock-tail-carrying-the-filters-dc-gain-blocks-a-parameter-only-diffusion)
+- [A converging Adam run can have a divergent terminal eighth moment](findings_log.md#2026-11-10--a-converging-adam-run-can-have-a-divergent-terminal-eighth-moment)
+- [Slow and hybrid limits read the second moment over its bias correction](findings_log.md#2026-11-10--slow-and-hybrid-limits-read-the-second-moment-over-its-bias-correction)
+- [Step RMS, step diffusion and the beta clock are readings, not identities](findings_log.md#2026-11-10--step-rms-step-diffusion-and-the-beta-clock-are-readings-not-identities)
+- [Decay equilibrium's K_a = Theta(1) holds for tangent linear momentum, not for unbiased noise or sign steps](findings_log.md#2026-11-10--decay-equilibriums-k_a--theta1-holds-for-tangent-linear-momentum-not-for-unbiased-noise-or-sign-steps)
+- [Adam's worst-case step is clock-uniform only on stable beta pairs; AdEMAMix's defaults are unbounded](findings_log.md#2026-11-10--adams-worst-case-step-is-clock-uniform-only-on-stable-beta-pairs-ademamixs-defaults-are-unbounded)
 - [Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t)
 - [Spread attention's derivative needs an exact noncancellation condition; uniformly over realizable Grams, one-step convergence over keys <= width^gamma holds iff gamma < 1/(2 beta)](findings_log.md#2026-11-10--spread-attentions-derivative-needs-an-exact-noncancellation-condition-uniformly-over-realizable-grams-one-step-convergence-over-keys--widthgamma-holds-iff-gamma--12-beta)
 - [No lr exponent along the keys holds for every token Gram and loss; Gaussian scores spread without C / keys](findings_log.md#2026-11-10--no-lr-exponent-along-the-keys-holds-for-every-token-gram-and-loss-gaussian-scores-spread-without-c--keys)

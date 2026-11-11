@@ -13,16 +13,19 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 
-from .assumptions import DECAY_EQUILIBRIUM, PER_TOKEN_POSITIONS, UNREACHED_PARAMETER, Stated
+from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY, PER_TOKEN_POSITIONS,
+                          UNREACHED_PARAMETER, Stated)
 from .capture import Capture
 from .errors import DerivationError
 from .calculus import DecayRadius, Optimizer
 from .exponents import ONE, Envelope, Mono
+from .linear_filter import one_pole
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
 from .solve import Derivation, ParamResult, steps_grow_with_gradient
 from .roles import ParamRole, parameter_roles
+from .symbolic_betas import Gaps
 
 
 # ----- gauges ----------------------------------------------------------------------------------
@@ -150,6 +153,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         raise DerivationError("coefficients not derived: the derivation's fixed points did not settle ("
                          + "; ".join(d.unsettled) + ")")
     rules = {}
+    invariant = None        # the exactly scale-invariant parameters, found once where a decay needs them
     positions = d.graph.positions
     if training and positions.axes & (B + D).axes:
         raise ValueError(f"graph positions {positions} grow with the training batch/tokens; they must be per token")
@@ -202,7 +206,17 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         # a determined SDE lr factor is a trajectory match; transferring a tuned optimum with it is stated on top
         transfer = () if extra is None or isinstance(extra.lr, Undetermined) else (OPTIMUM_TRANSFER,)
         scheduled = () if extra is None else extra.assumes + per_token + transfer
-        decay = (DECAY_EQUILIBRIUM,) if decayed else ()
+        decay = ()
+        if decayed:
+            # `decay_tangent_momentum`'s step: a constant eta (not weight-relative) times a one-pole linear filter
+            betas = Gaps.betas()
+            tangent = (transform.linear and not transform.weight_relative and beta1 == ONE
+                       and one_pole(transform.momentum_filter(betas), betas))
+            if tangent and invariant is None:
+                from .rescaling import scale_invariant      # rescaling imports this module
+                invariant = scale_invariant(d.graph, optimizer)
+            decay = (DECAY_STEP_STATIONARITY,
+                     DECAY_EQUILIBRIUM_TANGENT if tangent and name in invariant else DECAY_EQUILIBRIUM)
         rules[name] = Rule(name, _shape(r.param), alpha, init, lr, eps, wd, beta1, beta2,
                            assumes=tuple(dict.fromkeys(scheduled + stated + decay)),
                            corrector_status=None if extra is None else extra.corrector_status,

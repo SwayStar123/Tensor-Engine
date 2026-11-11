@@ -3,8 +3,10 @@
 Coupled decay settles at a radius set by the long-run update contribution; momentum correlations inflate it.
 `parameterize(decay_radius=...)` reads the rule at the update scale ("update", the lr * wd invariant) or the init
 scale ("init", the principle)."""
+import dataclasses
 import itertools
 import math
+import re
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -23,6 +25,7 @@ from tensor_engine.sde import TrainingScale, schedule
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.step_correlation import decay_correlation_factor
 from tensor_engine.model_zoo.models import deep_transformer, mlp
+from tensor_engine.relative import Relative
 from tests.patching import patch_claim
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -47,15 +50,220 @@ def test_update_reading_is_the_lr_wd_invariant(opt):
 
 
 def test_derived_decay_states_its_equilibrium_assumption():
-    """A rule carries `DECAY_EQUILIBRIUM` exactly when it has a derived decay; a sphere's radius replaces decay."""
-    from tensor_engine.assumptions import DECAY_EQUILIBRIUM
+    """A rule carries the decay's step stationarity and one coherence statement exactly when it has a derived decay; a
+    sphere's radius replaces decay. On a graph with no norm (no op of degree 0 in a weight, so no weight is
+    scale-invariant) the coherence is the stated `DECAY_EQUILIBRIUM`."""
+    from tensor_engine.assumptions import DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY
     for opt in (ADAM, SGD, MUON, Sphere(MUON, edge=ADAM)):
         _, rules = _rules(opt, deep_transformer(modern=True))
         decayed = [r for r in rules.values() if r.weight_decay is not None]
         assert decayed
-        assert all((DECAY_EQUILIBRIUM in r.assumes) == (r.weight_decay is not None) for r in rules.values())
+        for r in rules.values():
+            coherence = (DECAY_EQUILIBRIUM in r.assumes) + (DECAY_EQUILIBRIUM_TANGENT in r.assumes)
+            assert coherence == (r.weight_decay is not None) == (DECAY_STEP_STATIONARITY in r.assumes)
+        graph = mlp(2)
+        assert not any(op.kind == "norm" for op in graph.ops)
+        assert all(DECAY_EQUILIBRIUM in r.assumes for r in _rules(opt, graph)[1].values() if r.weight_decay is not None)
     sphere_rules = _rules(Sphere(MUON, edge=ADAM), deep_transformer(modern=True))[1]
     assert any(r.weight_decay is None and r.lr is not None for r in sphere_rules.values())
+
+
+def _norm_without_eps(eps):
+    from tensor_engine.graph import Graph
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
+    g.loss(g.linear(g.norm(h, "bare", eps=eps), g.dim("out"), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("opt,eps,proved", [(SGD, 0.0, True), (SGD, 1e-6, False), (ADAM, 0.0, False),
+                                            (calculus.LION, 0.0, False)], ids=["sgd", "sgd-eps", "adam", "lion"])
+def test_decay_coherence_is_proved_only_where_the_graph_and_step_decide_it(opt, eps, proved):
+    """`decay_tangent_momentum` discharges the coherence where the loss is exactly invariant under scaling the weight
+    alone (an eps-free norm of W_in x) and the step is a one-pole linear filter (SGD's heavy ball); an eps, a sign or
+    an Adam step leaves it stated: sign and Adam updates of a scale-invariant weight admit K_a = Theta(N)."""
+    from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
+                                           Rung)
+    rules = parameterize(derive_for(_norm_without_eps(eps), opt), opt)
+    assert DECAY_EQUILIBRIUM_TANGENT.rung is Rung.PROVED and DECAY_EQUILIBRIUM.rung is Rung.STATED
+    expected = DECAY_EQUILIBRIUM_TANGENT if proved else DECAY_EQUILIBRIUM
+    assert expected in rules["W_in"].assumes and DECAY_STEP_STATIONARITY in rules["W_in"].assumes
+    assert DECAY_EQUILIBRIUM in rules["W_out"].assumes        # the readout is not scale-invariant
+    assert DECAY_EQUILIBRIUM_TANGENT not in rules["W_out"].assumes
+
+
+@pytest.fixture
+def negative_pole(monkeypatch):
+    """Heavy ball with pole -beta1: one-pole and linear, outside `decay_tangent_momentum`'s beta in [0, 1). Defined
+    against a copy of the transform registry, so the probe never reaches `executed_transforms` or later tests."""
+    monkeypatch.setattr(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS))
+
+    @dataclasses.dataclass(frozen=True)
+    class AlternatingMomentum(calculus.Identity):
+        def momentum_filter(self, betas):
+            return calculus.Momentum.HEAVY_BALL.filter(-betas[0])
+
+    return AlternatingMomentum()
+
+
+@pytest.mark.parametrize("probe", ["weight-relative", "negative-pole"])
+def test_decay_coherence_stays_stated_outside_the_theorem_step(probe, request):
+    """A linear one-pole step the theorem does not cover keeps the stated `DECAY_EQUILIBRIUM` on a scale-invariant
+    weight: an RMS(W)-scaled step (no constant eta) and a negative pole."""
+    from tensor_engine.assumptions import DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT
+    transform = (Relative(calculus.Identity(), normalised=False) if probe == "weight-relative"
+                 else request.getfixturevalue("negative_pole"))
+    opt = calculus.Chain(transform, "probe")
+    assert transform.linear
+    rules = parameterize(derive_for(_norm_without_eps(0.0), opt), opt)
+    assert DECAY_EQUILIBRIUM in rules["W_in"].assumes and DECAY_EQUILIBRIUM_TANGENT not in rules["W_in"].assumes
+
+
+def test_tangent_momentum_counts_the_coherence_once():
+    """Heavy-ball SGD (the shipped step) on tangent gradients, and the induced radial share and the temporal coherence
+    are one correction. The executed step is m' = beta m + g, W' = a W - eta m' entry by entry (to its rounding). With g
+    the projection of an independent standard Gaussian onto W's tangent space (<W, g> = 0, E|g|^2 = N - 1,
+    E<m, g'> = 0), (E|W|^2, E<W,m>, E|m|^2) follow `decay_tangent_momentum`'s linear recursions exactly, whose fixed
+    point has radius eta^2 E|m|^2 K / (1 - a^2) with K = (1 + a beta) / (1 - a beta), `decay_correlation_factor`'s K for
+    the step (not K times a radial factor), and radial share -beta sqrt((1 - a^2) / (1 - a^2 beta^2))."""
+    beta, eta, a, size = F(7, 8), F(1, 128), F(63, 64), 32      # dyadic: lr * wd = 1 - a exactly
+    K = (1 + a * beta) / (1 - a * beta)
+    gen = torch.Generator().manual_seed(1)
+    weight = torch.zeros(size, size, dtype=torch.float64, requires_grad=True)
+    opt = EngineOptimizer([{"betas": (float(beta), 0.99), "params": [weight], "lr": float(eta),
+                            "weight_decay": float((1 - a) / eta), "direction": "sgd"}])
+    # truncation where a^n reaches machine epsilon (tail <= 2 eps beta / (1 - a beta)), plus n terms' rounding
+    unit = 2.0 ** -53
+    terms = math.ceil(math.log(2 * unit) / math.log(a))
+    budget = 4 * unit * float(beta / (1 - a * beta)) + (terms + 8) * unit * float(K)
+    factor = decay_correlation_factor(opt.param_groups[0]["transform"], (float(beta), 0.99), float(a), size, size)
+    assert abs(factor - float(K)) <= budget
+    with torch.no_grad():
+        weight.add_(torch.randn(size, size, generator=gen, dtype=torch.float64))
+    m = torch.zeros(size, size, dtype=torch.float64)
+    for _ in range(200):
+        w = weight.detach().clone()
+        xi = torch.randn(size, size, generator=gen, dtype=torch.float64)
+        g = xi - (xi * w).sum() / w.square().sum() * w
+        weight.grad = g
+        opt.step()
+        m_next = opt.state[weight]["m"].clone()
+        # each side takes at most three roundings, each within one unit of the bracket, and the difference one more
+        assert ((m_next - (float(beta) * m + g)).abs() <= 8 * unit * (float(beta) * m.abs() + g.abs())).all()
+        assert ((weight.detach() - (float(a) * w - float(eta) * m_next)).abs()
+                <= 8 * unit * (float(a) * w.abs() + float(eta) * m_next.abs())).all()
+        m = m_next
+    steps = (size * size - 1) / (1 - beta ** 2)                  # E|m|^2 = beta^2 E|m|^2 + N - 1
+    inner = -beta * eta * steps / (1 - a * beta)                  # E<W,m> = beta (a E<W,m> - eta E|m|^2)
+    radius = (eta ** 2 * steps - 2 * a * eta * inner) / (1 - a ** 2)    # E|W|^2 = a^2 E|W|^2 - 2 a eta E<W,m> + eta^2 E|m|^2
+    assert (1 - a ** 2) * radius / (eta ** 2 * steps) == K
+    assert inner < 0 and inner ** 2 / (radius * steps) == beta ** 2 * (1 - a ** 2) / (1 - a ** 2 * beta ** 2)
+
+
+@pytest.mark.parametrize("size", [16, 64])
+def test_unbiased_noise_sign_teacher_refutes_width_independent_coherence(size):
+    """P46's asymmetric teacher through the shipped sign step (Lion at beta1 = 0): unbiased noise xi = -3 (3/4), 9 (1/4)
+    on the raw gradient W - W*, eta = 1 - a = 1/N. On |W - W*| <= 2 the sign is i.i.d. with mean -1/2 and variance 3/4
+    whatever W is, so each entry is an AR(1) with stationary mean 1/2 and variance (3/4) / (2N - 1): K_a = (N + 1) / 2
+    exactly (`decay_coherence_certificate` (d)), while the engine's i.i.d.-gradient K_a for the step is 1. Hence
+    `DECAY_EQUILIBRIUM` stays stated for sign steps."""
+    from tensor_engine.assumptions import DECAY_EQUILIBRIUM
+    eta = 1 / size
+    a = 1 - eta
+    gen = torch.Generator().manual_seed(size)
+    target = torch.full((size, size), size ** -0.5, dtype=torch.float64)
+    weight = torch.zeros(size, size, dtype=torch.float64, requires_grad=True)
+    opt = EngineOptimizer([{"betas": (0.0, 0.5), "params": [weight], "lr": eta, "weight_decay": 1.0,
+                            "direction": "lion"}])
+    assert decay_correlation_factor(opt.param_groups[0]["transform"], (0.0, 0.5), a, size, size) == 1.0
+    radii, burn, steps, offset = [], 20 * size, 200 * size, 0.0
+    for t in range(burn + steps):
+        noise = torch.where(torch.rand(size, size, generator=gen, dtype=torch.float64) < 0.75, -3.0, 9.0)
+        weight.grad = weight.detach() - target + noise
+        offset = max(offset, weight.grad.sub(noise).abs().max().item())
+        opt.step()
+        if t >= burn:
+            radii.append(float(weight.detach().square().sum()))
+    assert offset <= 2.0        # the i.i.d. sign reading's premise held at every step
+    measured = (1 - a ** 2) * (sum(radii) / len(radii)) / (eta * size) ** 2    # |u| = N: N^2 unit-sign entries
+    # error budget: 2 mu z dominates w^2's fluctuation (var 4 mu^2 v, integrated autocorrelation (1 + a) / (1 - a)),
+    # so the mean radius has relative sd sqrt(3 / (4 T)) / (N (1/4 + v)) over N^2 independent entries; tolerance 5 sd
+    sd = math.sqrt(3 / (4 * steps)) / (size * (0.25 + 0.75 / (2 * size - 1)))
+    assert measured == pytest.approx((size + 1) / 2, rel=5 * sd)
+    rules = parameterize(derive_for(mlp(2), calculus.LION), calculus.LION)
+    assert all(DECAY_EQUILIBRIUM in r.assumes for r in rules.values() if r.weight_decay is not None)
+
+
+@pytest.mark.parametrize("a", [F(7, 8), F(15, 16)])
+@pytest.mark.parametrize("law", [(0.0, 2.0), (-1.0, 1.0)], ids=["mean-one", "centred"])
+def test_iid_gradients_hold_the_radius_only_when_centred(a, law):
+    """The shipped SGD step (beta1 = 0) with coupled decay on gradients i.i.d. uniform on ``law``, independent of W.
+    The parameter's 2^T entries enumerate every gradient path and every executed value is a dyadic rational float64
+    holds exactly, so the entries' mean square IS E W_T^2 and equals the exact moment recurrence. Its stationary
+    K_a = (1 - a^2) E W^2 / (eta^2 E g^2) is 1 + 2 a mu^2 / ((1 - a) E g^2): 1 when centred (the engine's i.i.d. K,
+    `decay_correlation_factor`) and 1 / (1 - a) for {0, 2}, unbounded as a -> 1. Independence alone does not give
+    K_a = Theta(1), so the texts claim it only for mean-zero gradients."""
+    from tensor_engine.assumptions import DECAY_EQUILIBRIUM
+    steps, eta = 12, 1 - a                          # lr = 1 - a, wd = 1: every value has at most 4 T + 2 bits
+    g0, g1 = law
+    paths = torch.arange(2 ** steps)
+    weight = torch.zeros(1, 2 ** steps, dtype=torch.float64, requires_grad=True)
+    opt = EngineOptimizer([{"betas": (0.0, 0.99), "params": [weight], "lr": float(eta), "weight_decay": 1.0,
+                            "direction": "sgd"}])
+    for t in range(steps):
+        weight.grad = torch.where((paths >> t) & 1 == 1, g1, g0).to(torch.float64).reshape(1, -1)
+        opt.step()
+    executed = sum(F(w) ** 2 for w in weight.detach().flatten().tolist()) / 2 ** steps
+    mu, g2 = (F(g0) + F(g1)) / 2, (F(g0) ** 2 + F(g1) ** 2) / 2
+    mean, square = F(0), F(0)
+    for _ in range(steps):
+        mean, square = a * mean - eta * mu, a * a * square - 2 * a * eta * mu * mean + eta * eta * g2
+    assert executed == square
+    stationary_mean = -eta * mu / (1 - a)
+    stationary = (eta * eta * g2 - 2 * a * eta * mu * stationary_mean) / (1 - a * a)
+    K = (1 - a * a) * stationary / (eta * eta * g2)
+    assert K == (1 / (1 - a) if mu else 1)
+    assert decay_correlation_factor(opt.param_groups[0]["transform"], (0.0, 0.99), float(a), 1, 2 ** steps) == 1.0
+    for text in (WEIGHT_DECAY_EQUILIBRIUM.statement, DECAY_EQUILIBRIUM.statement,
+                 calculus.Optimizer.weight_decay.__doc__, decay_correlation_factor.__doc__):
+        for sentence in re.split(r"\.\s+(?=[A-Z(])", text):
+            if "Theta(1)" in sentence and ("i.i.d." in sentence or "independent" in sentence):
+                assert "mean zero" in sentence, sentence
+
+
+@pytest.mark.parametrize("eps", [0.25, 1e-8])
+def test_adam_tangent_orbit_runs_on_the_shipped_step(eps):
+    """`decay_adam_tangent_orbit` on the shipped Adam step with coupled decay: from the orbit's state at t (stationary
+    buffers, bias corrections at their limit 1, i.e. zero beta products), with autograd's gradient of
+    F = log(y^2 / x^2) / 2, one step gives the orbit's state at t + 1. Adam from zero buffers is not the orbit. The
+    claim's identity proves the loss's gradient, not only the vector field it names."""
+    from tensor_engine.claims import DECAY_ADAM_TANGENT_ORBIT
+    assert "HasDerivAt (fun x' : ℝ => Real.log (y ^ 2 / x' ^ 2) / 2) (-1 / x) x" in DECAY_ADAM_TANGENT_ORBIT.lean_identity
+    a, eta, beta1, beta2 = 0.5, 0.1, 0.5, 0.75
+    kappa = (1 - beta1) / (1 + beta1)
+    c, d = eta / (1 - a), eta * kappa / (1 + a)
+    H, b = 2 * c / (1 + math.sqrt(1 + 4 * eps * c)), 2 * d / (1 + math.sqrt(1 + 4 * eps * d))
+    weight = torch.zeros(1, 2, dtype=torch.float64, requires_grad=True)
+    opt = EngineOptimizer([{"betas": (beta1, beta2), "params": [weight], "lr": eta, "weight_decay": (1 - a) / eta,
+                            "direction": "adam", "eps": eps}])
+    sign = lambda t: (-1.0) ** t
+    point = lambda t: torch.tensor([[H, sign(t) * b]], dtype=torch.float64)
+    first = lambda t: torch.tensor([[-1 / H, kappa * sign(t) / b]], dtype=torch.float64)
+    second = torch.tensor([[1 / H ** 2, 1 / b ** 2]], dtype=torch.float64)
+    # every quantity is at most 16 roundings deep, and the alternating coordinate's two cancellations (its buffer and
+    # its decayed step) each lose at most a factor 1 + 2 max(a, beta1) = 2: 4 * 16 ulps
+    tol = 64 * 2.0 ** -53
+    for t in range(1, 5):
+        with torch.no_grad():
+            weight.copy_(point(t))
+        opt.state[weight] = {"t": t, "m": first(t - 1), "v": second.clone(), "m_beta_product": 0.0,
+                             "m_constant_beta": None, "v_beta_product": 0.0, "v_constant_beta": None}
+        x, y = weight[0, 0], weight[0, 1]
+        (weight.grad,) = torch.autograd.grad(torch.log(y ** 2 / x ** 2) / 2, weight)
+        opt.step()
+        state = opt.state[weight]
+        for executed, orbit in ((weight.detach(), point(t + 1)), (state["m"], first(t)), (state["v"], second)):
+            assert ((executed - orbit).abs() <= tol * orbit.abs()).all(), (executed, orbit)
 
 
 def test_schedule_undetermined_decay_states_no_equilibrium_assumption():

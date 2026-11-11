@@ -58,6 +58,7 @@ from . import step_constants
 from . import position_pairing
 # frontier architectures
 from . import compression, routing, streammix, update_norms
+from . import decay
 # input capture
 from . import capture
 from . import post_filter
@@ -92,8 +93,16 @@ from . import hyper_depth
 from . import sinkhorn_sensitivity
 from . import readouts
 from . import route_flips
+from . import filter_kernels
+from . import beta_clock_kernel
+from . import frozen_filter_rms
+from . import filter_witnesses
+from . import filter_states
+from . import frozen_lifetime
+from . import frozen_ratio_rms
 from . import spread_attention
 from . import head_scores
+
 from . import sign_stein
 from . import step_share
 from .act_lower import *         # noqa: F401,F403
@@ -186,8 +195,17 @@ from .hyper_depth import *  # noqa: F401,F403
 from .sinkhorn_sensitivity import *  # noqa: F401,F403
 from .readouts import *  # noqa: F401,F403
 from .route_flips import *  # noqa: F401,F403
+from .decay import *  # noqa: F401,F403
+from .filter_kernels import *  # noqa: F401,F403
+from .beta_clock_kernel import *  # noqa: F401,F403
+from .frozen_filter_rms import *  # noqa: F401,F403
+from .filter_witnesses import *  # noqa: F401,F403
+from .filter_states import *  # noqa: F401,F403
+from .frozen_lifetime import *  # noqa: F401,F403
+from .frozen_ratio_rms import *  # noqa: F401,F403
 from .spread_attention import *  # noqa: F401,F403
 from .head_scores import *  # noqa: F401,F403
+
 from .sign_stein import *  # noqa: F401,F403
 from .step_share import *  # noqa: F401,F403
 from .core import DEFAULT_LIBRARY, Claim  # noqa: F401  (after the star imports, which also bind these names)
@@ -205,8 +223,10 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              transformer_adam, depth_ray, rates_general, soundness, adam_sde, adam_sde_limit,
                              adam_sde_variants, stream_transport, uniform_in_time, clt, block_depth_two, vardim,
                              lr_transfer, precision, vardim_poincare, vardim_uniform, vardim_pl, absint,
-                             sinkhorn_sensitivity, hyper_feedback, hyper_depth, readouts,
-                             route_flips, spread_attention, head_scores, step_share, sign_stein)}
+                             sinkhorn_sensitivity, hyper_feedback, hyper_depth, readouts, decay,
+                             route_flips, filter_kernels, beta_clock_kernel, frozen_filter_rms, filter_witnesses,
+                             filter_states, frozen_lifetime, frozen_ratio_rms, spread_attention, head_scores,
+                             step_share, sign_stein)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():

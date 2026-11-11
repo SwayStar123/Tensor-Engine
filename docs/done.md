@@ -1,4 +1,26 @@
 # Done
+- **Frozen-filter schedule readings (task 119, 2026-11-10).** Lean: `sde_frozen_filter_rms`, `sde_frozen_lifetime`,
+  `frozen_ratio_rms`, `sde_beta_clock_equivalence`. `filtered step RMS` and `linear step-diffusion response` proved per
+  use for executed linear heavy-ball readouts; slow one-clock Adam's step RMS proved when base betas
+  and eps are given and its dominances hold on the theorem's tail. Beta clock kept and the slow-memory limit stay stated (kernel equivalence a special case).
+- **P47 refutations (task 114d, 2026-11-10).** The batch / duration assumptions P47 refutes as stated now state
+  the sharp version (susceptibility, sign CDF criterion, response law, corrector drift, slow / hybrid limits, risk
+  transfer, RMS / lifetime / clock readings); mixed-clock Lion refused; counterexamples run through the executed
+  steps (`tests/test_sde_refutations.py`).
+- **Decay equilibrium refined (P46, task 114d, 2026-11-10).** `DECAY_EQUILIBRIUM` narrowed to K_a = Theta(1) with its
+  refutations; stationarity split out; proved per use for one-pole linear steps on exact one-parameter gauges
+  (`DECAY_EQUILIBRIUM_TANGENT`). Claims `decay_tangent_momentum`, `decay_coherence_certificate`, `decay_radius_branches`.
+  Review fixes: i.i.d. gradients give K_a = Theta(1) only when mean zero; `decay_adam_tangent_orbit` proves its loss's
+  gradient and runs on the shipped Adam step from stationary buffers.
+- **Moving-beta step bounds (task 114d / P45, 2026-11-10).** `adam_clock_bound`, `ademamix_slow_moment` (Lean): the
+  exact constant S_t, the local criterion for beta schedules, the corrected clock box, the κ ≤ 1 clock bound, AdEMAMix's
+  μκ < 2 threshold and the refutation witnesses. The κ ≤ 1 bound proves `moving-beta step bound` in `sde.schedule`
+  only when base betas and an eps > 0 reach it through `schedule(betas=, eps=)` (at eps = 0 the executed 0/0 is nan):
+  no shipped model path passes them. `ademamix slow-moment bound` is carried for alpha > 0 only.
+- **P47 finite-level formalisation (task 114d, 2026-11-10).** Areas FilterKernels (EMA kernel l1 under gap vs power
+  clock transfer; frozen linear-filter second moments), FilterStates (fixed-memory stationary state; Adam entrance and
+  bias-correction bounds), FilterWitnesses (centred finite-support law with negative Adam susceptibility at t = 2; sign
+  response from the CDF on concrete laws). No diffusion limit; no discharges attached.
 - **Smaller Lean modules (task 116, 2026-11-10).** Solver certificates: one module per solve, per gauge check and per
   search; eight hand-written proof files split along their sections. Statements and `#print axioms` unchanged;
   worst one-edit re-check 55.7 s -> 17.7 s (mean 6.4 s over 164 modules).
@@ -33,6 +55,7 @@
   projection, MLP body) under every frontier optimizer; the replica's attention and MoE bodies stay covered fast by
   the Muon case only. Exact-LP layer, atlas affine sums, release-gate statistics (cached t quantiles, `argmin_reach`
   reuse, a BVLS bound screen) with identical results. Derivation golden byte-identical.
+  (reach per family, unchecked per model; checks land with #168); a triage table of all 277 families (#155's description; evidence lands in the later batches).
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
   `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: exact bounds on the drift of the spline argmins

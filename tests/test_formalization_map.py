@@ -97,7 +97,8 @@ def test_every_lean_file_has_an_area():
     # a non-default library's proof root (`Claim.library`) attributes what it imports to its area
     assert areas["TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Final"] == "LrTransfer"
     assert areas["TensorEngine.Axioms.LrTransferTwoStepCert"] == "LrTransfer"
-    assert areas["TensorEngine.Proofs.SchedulesNoise"] == "Schedules"
+    # FilterKernels (P47) imports Proofs.Schedules, so the schedule proofs are shared between the two areas
+    assert areas["TensorEngine.Proofs.SchedulesNoise"] == "shared: FilterKernels, FrozenFilterRms, FrozenRatioRms, Schedules"
     assert areas["TensorEngine.Rules.Model"] == "RuleModel" and areas["TensorEngine.Ops.Norm"] == "Ops"
 
 
