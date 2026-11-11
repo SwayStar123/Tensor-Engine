@@ -62,6 +62,7 @@ import math
 import re
 from functools import cached_property, reduce, wraps
 from math import gcd
+from typing import TYPE_CHECKING
 
 import highspy
 import numpy as np
@@ -102,6 +103,9 @@ from .provenance import (COHERENT_AVERAGE, averages, backward_regimes, broadcast
                          copy_common, correlated_operands, damp_propagation, derive_propagation,
                          extrapolate_propagation, init_coherence, stated_for, along_axis)
 from .rules import Assumptions, Channel, ParamScales
+
+if TYPE_CHECKING:
+    from .exchange import Certificate as ExchangeCertificate
 
 STREAM_OPS = primitives.stream_kinds()       # ("stream", "residual"): the kinds with a `Primitive.stream_role`
 CHANNELS = rules.CHANGE_CHANNELS
@@ -298,11 +302,9 @@ class Violation:
 
 @dataclass(frozen=True)
 class HeldCheck:
-    """The held ``inits`` floated over the whole cone of ``axes`` in the joint-ray rows, other pins as on a joint ray:
-    each rule's certified lexicographic maximum (``floated``, by label; ``certificate``: family and atlas) and, where
-    it differs from the returned rule, the same with the inits held (``held``). ``unchecked``: why it proves nothing.
-    ``reads``: the previous solve's scales its rows read; it proves nothing unless `_check_previous_solve` certifies
-    them (``reads_certified``), and then only maxima at the returned rules (a gap is the relaxation's)."""
+    """The held ``inits`` floated over the cone of ``axes``: each rule's certified maximum (``floated``) and, where one
+    is not the returned rule, the maximum with them held (``held``). It proves nothing if ``unchecked`` or, with
+    ``reads``, until `_check_previous_solve` certifies them (``reads_certified``; even then a gap is a relaxation's)."""
     axes: tuple[str, ...]
     inits: tuple[str, ...]
     floated: dict[str, Envelope | Mono] | None = None
@@ -310,7 +312,6 @@ class HeldCheck:
     unchecked: str = ""
     reads: tuple[str, ...] = ()
     reads_certified: bool = False
-    certificate: tuple | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass
@@ -407,7 +408,8 @@ class Derivation(DesiderataReport):
     reach: dict[str, dict] = field(default_factory=dict, repr=False, compare=False)    # `crossover_reach`, by axis
     exchanges: tuple[Exchange, ...] = ()    # the final solve's exchanges fixed at their midpoint (`_order_choices`)
     # the `exchange.Certificate`s showing an exchange's midpoint trains as each order's maximal point (not stated)
-    exchange_certificates: tuple = ()
+    exchange_certificates: tuple[ExchangeCertificate, ...] = ()
+    uncertified_exchanges: dict[tuple[str, ...], str] = field(default_factory=dict)    # the others' params -> why
 
     @property
     def settled(self) -> bool:
@@ -565,14 +567,14 @@ def _formal_choice(method):
 
 
 def _proof(expr: Affine) -> bool:
-    """`_nonpositive`, in a `formal` build only where it holds at every value of its axes (swept: a true comparison
+    """`nonpositive`, in a `formal` build only where it holds at every value of its axes (swept: a true comparison
     holds on every ray of them; an answer that can differ between their values is no proof)."""
     axes = _formal_axes.get()
     if not axes:
-        return _nonpositive(expr)
+        return nonpositive(expr)
     try:
         with swept(axes):
-            return _nonpositive(expr)
+            return nonpositive(expr)
     except NotUniform:
         return False
 
@@ -602,7 +604,7 @@ class _LPContext(_Channels):
         self.frozen = False            # rows being added come from such rules
         self.bounded: set[str] = set()     # tensors whose forward scale may rest on an unattained claim
         self.divided: set[str] = set()     # tensors a rule reads negatively (divides by)
-        # forward scales read negatively without an exact affine form: held at one of their terms (`_build`), so the
+        # forward scales read negatively without an exact affine form: held at one of their terms (`build`), so the
         # read is exact, not the previous solve's
         self.held: dict[Var, None] = {}
         self.known_reads: dict[Var, None] = {}   # the variables read at the previous solve's scale (`_known_reads`)
@@ -615,7 +617,7 @@ class _LPContext(_Channels):
         (self.rows if rows is None else rows).append((expr - bound, Frozen(why) if self.frozen else why))
 
     def regime(self, input_index: int | None, what: str, saturates: bool, gain: Mono) -> None:
-        if self.operands is None:           # the rule re-read at exact or earlier scales (`_build`)
+        if self.operands is None:           # the rule re-read at exact or earlier scales (`build`)
             return
         if input_index is None:
             self.reads.append((self.parameter, what, saturates, gain))
@@ -639,11 +641,11 @@ class _LPContext(_Channels):
         its path is single-term (`divisors`), else its variable held at one of its terms (`held`); a trained scale read
         negatively takes the previous solve's (`derive` iterates to the fixed point; the rows are `Frozen`); a change
         read negatively is an error. A forward scale read positively is its ``exact`` affine form where given
-        (`_build`'s exact-scale terms)."""
+        (`build`'s exact-scale terms)."""
         if not isinstance(expr, Affine):
             return expr
         expr = self._known_reads(expr)
-        return _substitute(expr, {v: self.exact[v.owner] for v, _ in expr.coeffs if v.kind == "F" and v.owner in self.exact})
+        return substitute(expr, {v: self.exact[v.owner] for v, _ in expr.coeffs if v.kind == "F" and v.owner in self.exact})
 
     def _known_reads(self, expr: Affine, hold: bool = True) -> Affine:
         """``expr`` with every forward scale it reads negatively at its exact affine form or, where it has none, its
@@ -654,7 +656,7 @@ class _LPContext(_Channels):
         self.used_known = self.used_known or bool(known)
         self.known_reads.update(dict.fromkeys(known))
         self.divided |= {v.owner for v, c in expr.coeffs if c < 0 and _bound(v) and v.kind == "F"}
-        return _substitute(expr, {**exact, **known})
+        return substitute(expr, {**exact, **known})
 
     def read_values(self, expr: Affine, hold: bool = True) -> tuple[dict, list, dict]:
         """`_known_reads`' values of ``expr``'s negative reads, without its effects: (exact affine forms, the held
@@ -688,7 +690,7 @@ class _LPContext(_Channels):
 
     @_formal_choice
     def _proved(self, expr: Affine, read: Var, owner: Var | None) -> bool:
-        """Whether ``expr`` <= 0 at every point of the rows (`_nonpositive`), with a forward scale it reads negatively
+        """Whether ``expr`` <= 0 at every point of the rows (`nonpositive`), with a forward scale it reads negatively
         replaced by any one of its terms, each a lower bound of it (its term rows), except ``owner`` (the variable
         whose term row ``expr`` is: one of its terms is ``expr``'s own, reading ``read`` unheld). Past MAX_PROOF_FORMS
         forms, False and ``read`` is recorded in `capped` (it is then held at its terms: exact, one more case split)."""
@@ -703,7 +705,7 @@ class _LPContext(_Channels):
             held = next((v for v, c in form.coeffs if c < 0 and v.kind == "F" and v in self.terms and v != owner),
                         None)
             if held is not None:
-                forms += [_substitute(form, {held: term if isinstance(term, Affine) else Affine(term)})
+                forms += [substitute(form, {held: term if isinstance(term, Affine) else Affine(term)})
                           for term in self.terms[held]]
         if any(form not in seen for form in forms):
             self.capped[read] = None
@@ -715,7 +717,7 @@ class _LPContext(_Channels):
 
     def minimum(self, op: Op, left, right):
         """min(left, right) exactly: an auxiliary variable below both, and the case split (a stability disjunction)
-        that it attains one of them. Shared between the main build and its exact-scale terms (`_build`)."""
+        that it attains one of them. Shared between the main build and its exact-scale terms (`build`)."""
         pieces = frozenset(Affine(piece) if isinstance(piece, Mono) else piece for piece in (left, right))
         key = (op.output.name, self.channel, pieces)
         if key not in self.minimums:
@@ -739,7 +741,7 @@ class _LPContext(_Channels):
 MAX_PROOF_FORMS = 64     # term substitutions `_LPContext._proved` tries before it reads a held scale as binding
 
 
-def _substitute(expr: Affine, values: dict) -> Affine:
+def substitute(expr: Affine, values: dict) -> Affine:
     """``expr`` with the given variables replaced by the given scales or affine expressions."""
     if not values:
         return expr
@@ -833,12 +835,12 @@ def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: d
         all_terms = []
         attained_terms = []
         for term, locally_attained in alternatives[op.output]:
-            all_terms.append(_substitute(term, {v: value(v, False) for v, _ in term.coeffs}).const)
+            all_terms.append(substitute(term, {v: value(v, False) for v, _ in term.coeffs}).const)
             dependencies = [v for v, coefficient in term.coeffs if v.kind == "F" and coefficient]
             if (locally_attained and all(v.owner in attained for v in dependencies)
                     and all(attained[v.owner] == d.forward[v.owner]
                             for v, coefficient in term.coeffs if v.kind == "F" and coefficient < 0)):
-                attained_terms.append(_substitute(term, {v: value(v, True) for v, _ in term.coeffs}).const)
+                attained_terms.append(substitute(term, {v: value(v, True) for v, _ in term.coeffs}).const)
         full = mono_max(all_terms)
         if full != d.forward[op.output.name]:
             raise DerivationError(f"forward alternatives for {op.output.name} do not reproduce its derived scale")
@@ -862,7 +864,7 @@ def _bound(v: Var) -> bool:
     raise ValueError(f"unknown LP variable kind {v.kind!r}")
 
 
-def _nonpositive(expr: Affine, minus: Affine | None = None) -> bool:
+def nonpositive(expr: Affine, minus: Affine | None = None) -> bool:
     """Whether ``expr`` (minus ``minus``) <= 0 at every point of the rows on every ray: a nonnegative sum of upper-bound
     variables (each <= 1) plus a constant <= 1. Read off the coefficients, without building the difference."""
     rest = dict(minus.coeffs) if minus is not None else {}
@@ -880,7 +882,7 @@ def _pruned(desiderata: list[Desideratum]) -> Pruning:
     b <= 0: a adds no point), a desideratum one of whose alternatives every point satisfies, and a desideratum another
     one implies (each of the other's alternatives implies one of its own)."""
     def implies(a: Affine, b: Affine) -> bool:
-        return _nonpositive(b, a)
+        return nonpositive(b, a)
 
     current = list(desiderata)
     steps = []
@@ -909,7 +911,7 @@ def _pruned(desiderata: list[Desideratum]) -> Pruning:
                 current[position] = replacement
                 d = replacement
                 alternatives.remove(a)
-        always = next((a for a in alternatives if _nonpositive(a)), None)
+        always = next((a for a in alternatives if nonpositive(a)), None)
         if always is not None:
             steps.append(PruningStep("always", position, d, None, ((None, always),)))
             del current[position]
@@ -1125,7 +1127,7 @@ def _attained_change(graph, op, xs, change, live, frozen, partial, carried, upda
                      exact) -> dict:
     """The change terms per channel of ``op`` that rest on attained claims and updates only: its delta rule re-run with
     each input whose change is not wholly attained at its attained part (``partial``: tensor -> per channel its
-    attained-change variable, `_build`, or None; absent unless ``carried``, `_carries_attained`), if its update is not
+    attained-change variable, `build`, or None; absent unless ``carried``, `_carries_attained`), if its update is not
     attained its parameter frozen, and where it reads an unattained claim (not ``claims_ok``) without that claim's
     terms (`_attained_terms`). An attained term is read as a lower bound of the change, assuming it does not cancel
     against the unattained contributions; a lower input gives a lower term because the main build ran the same rule on
@@ -1170,7 +1172,7 @@ def _init_structure(graph: Graph, zero: set[str]) -> InitStructure:
     return InitStructure(graph, *zero_at_init(graph, zero))
 
 
-def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
+def build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
            with_desiderata: bool = False, structure: InitStructure | None = None):
     """Build the LP rows and metadata, including negatively read forward tensors and each output's classified
     forward alternatives.
@@ -1492,7 +1494,7 @@ def _term_splits(desiderata: tuple[Desideratum, ...], terms: dict[Var, list], fr
     same rule exponents. A `Frozen` term reads the previous solve's scales (a saturation's divisor, a trained scale:
     `_frozen_note`), so a split on one (the second result, last in the first) can cut a point whose true divisor is
     smaller (marked ``frozen``). A stream's variables (S, N, V) have no terms and stay loose: its change is the fixed
-    point's. Variables the build already ``held`` (`_build`: their splits are its rows and stability) are skipped."""
+    point's. Variables the build already ``held`` (`build`: their splits are its rows and stability) are skipped."""
     return _held_at_terms([v for d in desiderata for alternative in d.alternatives for v, c in alternative.coeffs
                            if c < 0], terms, frozen_terms, pieces, held)[0]
 
@@ -1521,11 +1523,11 @@ def _held_at_terms(todo, terms: dict[Var, list], frozen_terms: frozenset[Var], p
 
 def _built(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
            with_desiderata: bool = False, structure: InitStructure | None = None) -> Build:
-    """`_build`, once per equal inputs within a `derive` call (`_solve_memo`), a hit replaying the logs the build
-    wrote. The key is every input `_build` reads; nothing mutates a `Build`."""
+    """`build`, once per equal inputs within a `derive` call (`_solve_memo`), a hit replaying the logs the build
+    wrote. The key is every input `build` reads; nothing mutates a `Build`."""
     memo = _solve_memo.get()
     if memo is None:
-        return _build(graph, a, known, zero, grown, with_desiderata, structure)
+        return build(graph, a, known, zero, grown, with_desiderata, structure)
     # the graph hashes by identity; ``a`` by its `rule_memo.token`'s (its propagation shares can be equal
     # `Envelope`s that print differently), both kept alive by the entry; scales by representation (`Envelope` equality
     # is semantic); ``structure`` is not keyed: it is a function of the graph and ``zero``
@@ -1533,9 +1535,9 @@ def _built(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     key = ("build", graph, id(same), tuple((n, exact_key(v)) for n, v in known.items()), frozenset(zero),
            tuple((n, exact_key(v)) for n, v in grown.items()), with_desiderata)
     if key not in memo:
-        build, logs = rule_memo.recorded(lambda: _build(graph, a, known, zero, grown, with_desiderata, structure))
-        memo[key] = (same, build, logs)
-        return build
+        made, logs = rule_memo.recorded(lambda: build(graph, a, known, zero, grown, with_desiderata, structure))
+        memo[key] = (same, made, logs)
+        return made
     memo[key][2].replay()       # the claim reads and branches the skipped build logged
     return memo[key][1]
 
@@ -1552,7 +1554,7 @@ class _KnownReads(dict):
 
 
 class _Recorded(dict):
-    """The previous solve's scales, recording the names read (every read in `_build` is a ``get``)."""
+    """The previous solve's scales, recording the names read (every read in `build` is a ``get``)."""
 
     def __init__(self, scales: dict[str, Mono]):
         super().__init__(scales)
@@ -1778,11 +1780,11 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
 
     def midpoint(group: list[Op], points) -> dict[Var, Mono]:
         """Each moved variable's mean over the orders' solutions (``values`` the walk's, then ``points``), or its value
-        at the order `_exchange_orders` names for the moved parameters."""
+        at the order `exchange_orders` names for the moved parameters."""
         solutions = [values, *points]
         moved = [v for op in group for v in of_op[id(op)] if any(
             point[v][axis] != values[v][axis] for point in points for axis in axes)]
-        order = (_exchange_orders.get() or {}).get(tuple(sorted({v.owner for v in moved})))
+        order = (exchange_orders.get() or {}).get(tuple(sorted({v.owner for v in moved})))
 
         def at(v: Var, axis: str) -> Fraction:
             if order is None:
@@ -1933,10 +1935,10 @@ def _is_exchange(graph: Graph, point: dict[Var, dict[str, Fraction]], values: di
                 return False
         elif moved.setdefault(v.owner, shift) != shift:
             return False
-    return _rescalings(graph).exact(moved)
+    return rescalings(graph).exact(moved)
 
 
-def _rescalings(graph: Graph):
+def rescalings(graph: Graph):
     """`rescaling.Rescalings` of ``graph``, built once per `derive` call (`_solve_memo`; the entry keeps the graph)."""
     from .rescaling import Rescalings        # (imports solve)
     memo = _solve_memo.get()
@@ -2007,7 +2009,7 @@ _branch_requests: ContextVar[list | None] = ContextVar("_branch_requests", defau
 _gradient_evaluators: ContextVar[dict[int, object] | None] = ContextVar("_gradient_evaluators", default=None)
 probing: ContextVar[bool] = ContextVar("probing", default=False)      # inside `_order_choices`' probe solves
 # traded parameters -> the order (0: the walk's) whose maximal point `_order_choices` fixes instead of the orders' mean
-_exchange_orders: ContextVar[dict[tuple[str, ...], int] | None] = ContextVar("_exchange_orders", default=None)
+exchange_orders: ContextVar[dict[tuple[str, ...], int] | None] = ContextVar("exchange_orders", default=None)
 
 
 def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
@@ -2567,7 +2569,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     # the parameters' stated conditions read the derivation's zero set; one rule memo serves the derivation and the
     # readings of it after (`onset.orders`' recurrence repeats its rule calls)
     with memoized(dict(init or {})), rule_memo.scope():
-        d = _derive_for(graph, optimizer, assumptions, init_independent_of, init)
+        d = derive_uncertified(graph, optimizer, assumptions, init_independent_of, init)
         if d.exchanges:
             from .exchange import certify     # cycle: exchange re-derives through this module
             certify(d, optimizer, assumptions, init_independent_of, init)
@@ -2579,7 +2581,7 @@ def lifts_training_gradient(grad: Mono | Envelope, grad_init: Mono | Envelope) -
     return not grad.le(grad_init)
 
 
-def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
+def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                 init: dict[str, Mono | str] | None) -> Derivation:
     stepped = unstepped_graph(graph, init)              # `_for`'s entries name only what the derivation steps
     d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
@@ -2702,7 +2704,7 @@ def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]
 def _use_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[Stated, ...]]:
     """Record in ``d`` the crossovers at each trained parameter use's change row, closed like the rules'
     (`rests_on`): its rank reading's (`Optimizer.rank_reading`) and a routed member's selection's
-    (`selection_crossovers`); what each parameter's reading rests on (`_derive_for` states it)."""
+    (`selection_crossovers`); what each parameter's reading rests on (`derive_uncertified` states it)."""
     readings = {name: reading for name, p in d.graph.params.items()
                 if p.trainable and (reading := optimizer.rank_reading(p, geometry[name])) is not None}
     own: dict[tuple[str, str], tuple] = {}
@@ -2963,19 +2965,16 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
 
 
 def _held_outcome(graph: Graph, d: Derivation) -> None:
-    """Where the held inits floated over the whole cone (`HeldCheck`) take every rule ``d`` returns, holding them lost
-    nothing on any joint ray: `Derivation.held_maximal` (with the given inits, which every ray pins; not the other
-    pretrained ones, held by their own pretraining derivation, whose statements ``d`` does not carry). Where they take
-    a larger lexicographic maximum than the held one ``d`` returns, a `NotMaximal` gives the certified family's gap.
-    Neither unless the check covers every held init (its sigma floated) and proves something (not ``unchecked``, its
-    ``reads`` certified; a gap only without reads)."""
+    """`Derivation.held_maximal` where the floated inits (`HeldCheck`) take every rule ``d`` returns (of the pretrained
+    inits, only the given ones); a `NotMaximal` gap only where holding them reproduces the returned rules and no reads
+    are left. Neither unless the check proves something and floats every held init."""
     check = d.held_check
     if check is None or check.floated is None:
         return
 
     def moved(rules: dict[str, Envelope | Mono]) -> dict[str, Envelope | Mono]:
         return {label: rule for label, rule in rules.items()
-                if (returned := _returned(d, label)) is None or not _same(rule, returned)}
+                if (returned := _returned(d, label)) is None or not same(rule, returned)}
 
     if (check.unchecked or (check.reads and not check.reads_certified)
             or not all(f"sigma[{name}]" in check.floated for name in check.inits)):
@@ -3079,7 +3078,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     unknown = set(init) - set(graph.params)
     if unknown:
         raise DerivationError(f"init given for unknown parameters: {sorted(unknown)}")
-    # the solver's zero init scales (a pretrained one's grown part is its init: `_build`)
+    # the solver's zero init scales (a pretrained one's grown part is its init: `build`)
     zero = {name for name, p in graph.params.items() if p.zero_init or init.get(name) == "zero"}
     pinned = graph.fixed_inits
     if pinned & zero:
@@ -3197,12 +3196,9 @@ MAX_FIXED_POINT_ITERATIONS = 10
 
 def _check_previous_solve(graph: Graph, assumptions: Assumptions, known: dict[str, Mono], zero: set[str],
                           grown: dict[str, Mono], d: Derivation, built: Build) -> None:
-    """The reads the final solve (``built``, its build) took from the previous one (`Frozen` rows), re-read at the
-    returned point: stated (naming the reads that differ: no exact fixed point) unless `frozen_reads.greatest`
-    certifies the hold. Certified, it also certifies the held inits' check (`HeldCheck.reads`, from ``built``): a
-    floated point meeting the rows at its own reads (each <= 1; each row only tightens as one falls) meets them at
-    reads 1, the returned point's, which are the rows `_float_held` floated the inits in."""
-    from . import frozen_reads           # (it imports solve)
+    """Stated unless `frozen_reads.greatest` certifies the reads the final solve (``built``) took from the previous one.
+    Certified, they certify `HeldCheck.reads` too: a row only tightens as a read falls to the returned point's 1."""
+    from . import frozen_reads           # cycle: frozen_reads imports solve
     if not built.frozen_reads:
         return
     off = frozen_reads.mismatched(built.known_read, known, _known(graph, d))
@@ -3746,7 +3742,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
             raise DerivationError(f"the exchanges' midpoint {choices.moved} is no exact rescaling of the order's point")
         moved = {v.owner: Mono.from_dict({axis: m.get(axis) - before[v][axis] for axis in axes})
                  for v, m in choices.moved.items()}
-        if _rescalings(graph).moves_stream(moved):
+        if rescalings(graph).moves_stream(moved):
             # unreachable: a stream's block parameters have absolute targets, so two orders' maxima differ by no stream
             # factor; the stream order and grown starts were decided at the order's point
             raise DerivationError(f"the exchanges' midpoint {choices.moved} rescales a residual stream")
@@ -4175,10 +4171,10 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
 
 
 def _float_held(rows, branches, variables: list[Var], order: list[Var], axes: list[str], pins, inits: list[str],
-                given: set[str], returned, unpinnable: str) -> HeldCheck:
+                given: set[str], rule_at, unpinnable: str) -> HeldCheck:
     """The held ``inits`` floated over the whole cone of ``axes`` (`HeldCheck`): the family of ``rows`` and the case
     splits ``branches`` with ``pins`` (a joint ray's) but for their sigmas; every other sigma pinned must be ``given``.
-    ``unpinnable``: why the inits cannot float, if they cannot. ``returned``: each rule as `_solve` returns it. The
+    ``unpinnable``: why the inits cannot float, if they cannot. ``rule_at``: each rule as `_solve` returns it. The
     enforced desiderata are left out: a relaxation, whose maximum at the returned rules proves them maximal."""
     check = HeldCheck(tuple(axes), tuple(inits))
     floated = {Var("sigma", name) for name in inits}
@@ -4198,14 +4194,13 @@ def _float_held(rows, branches, variables: list[Var], order: list[Var], axes: li
         except (WorkBudgetExceeded, ValueError) as error:    # AtlasUncertified and unrenderable maps are ValueErrors
             return replace(check, unchecked=f"the {label} atlas: {error}", **maps)
         maps[label] = {str(v): rule for v, rule in rules.items()}
-        if label == "floated":
-            maps["certificate"] = family, atlas
-            if all(_same(rule, returned(v)) for v, rule in rules.items()):
-                break
+        # the held atlas only where floating moved a rule: a gap is reported only where holding reproduces the rules
+        if label == "floated" and all(same(rule, rule_at(v)) for v, rule in rules.items()):
+            break
     return replace(check, **maps)
 
 
-def _same(a: Envelope | Mono | None, b: Envelope | Mono | None) -> bool:
+def same(a: Envelope | Mono | None, b: Envelope | Mono | None) -> bool:
     """Equal on every ray (None only to None)."""
     return a is b or (a is not None and b is not None and a.le(b) and b.le(a))
 
@@ -4434,7 +4429,7 @@ class _EvalContext(_Channels):
             self.reading = outer
 
     def regime(self, input_index: int | None, what: str, saturates: bool, gain: Mono) -> None:
-        """Checked on the evaluated scales (`Derivation.regimes`, from `_build`'s reads)."""
+        """Checked on the evaluated scales (`Derivation.regimes`, from `build`'s reads)."""
 
     def issue(self, message: str) -> None:
         if message not in self.issues:

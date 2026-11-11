@@ -1,9 +1,7 @@
 """Exchange certificates: an exchange midpoint (`solve._order_choices`) trains exactly as every order's maximal point.
 
-`certify` re-derives at each order's maximal point (`order_point`) and checks exactly that they differ from the
-midpoint by an exact rescaling of the loss (`rescaling.Rescalings`) that rests on nothing and moves no stream, each
-moved parameter's step is covariant with its weight (`_covariant`) and every rule is the midpoint's moved by that law
-(`rescaling.moved_rule`). The midpoint is then a gauge choice: its statement is dropped.
+Each order's point must differ from the midpoint by an exact loss rescaling resting on nothing and moving no stream,
+with covariant steps and every rule the midpoint's moved by that law (`rescaling.moved_rule`): then it is a gauge.
 """
 from __future__ import annotations
 
@@ -14,68 +12,75 @@ from .calculus import update_descriptors
 from .errors import DerivationError
 from .exponents import ONE, Mono
 from .grades import Expression
-from .parameterization import parameterize
+from .parameterization import parameterize, refusal
 from .rescaling import moved_rule
-from .solve import Derivation, Exchange, _derive_for, _exchange_orders, _rescalings
+from .solve import Derivation, Exchange, derive_uncertified, exchange_orders, rescalings
 
 COEFFICIENTS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
 
 
 @dataclass(frozen=True)
 class Certificate:
-    """The exchange of ``params`` certified for the updates ``descriptors`` (`update_descriptors`, the data the checks
-    read): each order's maximal point (the walk's first) as each moved parameter's scale over the midpoint's, every one
-    checked to train as the midpoint does. Dropping ``stated`` from `Derivation.stated` holds for rules rendered under
-    these updates; under any other it is stated again (`Rule.assumes`, `parameterize`)."""
+    """The exchange of ``params`` certified for the updates ``descriptors`` (`update_descriptors`): rules rendered under
+    other updates state ``stated`` again (`parameterize`)."""
     params: tuple[str, ...]
     descriptors: dict
     stated: Stated
-    shifts: tuple[dict[str, Mono], ...]
 
 
 def order_point(d: Derivation, optimizer, assumptions, init_independent_of, init, exchange: Exchange,
                 order: int) -> Derivation:
     """``d``'s derivation (`derive_for` with its arguments) with ``exchange`` fixed at the ``order``-th order's
     maximal point instead of the mean."""
-    token = _exchange_orders.set({exchange.params: order})
+    token = exchange_orders.set({exchange.params: order})
     try:
-        return _derive_for(d.source, optimizer, assumptions, init_independent_of, init)
+        return derive_uncertified(d.source, optimizer, assumptions, init_independent_of, init)
     finally:
-        _exchange_orders.reset(token)
+        exchange_orders.reset(token)
 
 
 def certify(d: Derivation, optimizer, assumptions, init_independent_of, init) -> None:
-    """Drop each of ``d.exchanges``' statements a `Certificate` shows is a gauge choice, recording the certificate."""
+    """Drop each of ``d.exchanges``' statements a `Certificate` shows is a gauge choice, recording the certificate, and
+    why each other is not certified (`Derivation.uncertified_exchanges`)."""
     pending = [e for e in d.exchanges if e.stated in d.stated]
     if not pending:
         return
-    try:
-        rules = parameterize(d, optimizer)
-    except (DerivationError, ValueError, NotImplementedError):     # nothing rendered certifies nothing
+    if (error := refusal(d, optimizer)) is not None:
+        d.uncertified_exchanges = {e.params: f"the midpoint renders no rules: {error}" for e in pending}
         return
-    rescalings = _rescalings(d.graph)
+    rules = parameterize(d, optimizer)
+    laws = rescalings(d.graph)
     for exchange in pending:
-        try:
-            shifts = tuple(_shift(d, rules, rescalings, order_point(d, optimizer, assumptions, init_independent_of,
-                                                                    init, exchange, order), optimizer, exchange)
-                           for order in range(exchange.orders))
-        except (DerivationError, ValueError, NotImplementedError):     # a point not derived certifies nothing
-            continue
-        if all(shift is not None for shift in shifts):
+        why = None
+        for order in range(exchange.orders):
+            try:
+                other = order_point(d, optimizer, assumptions, init_independent_of, init, exchange, order)
+            except DerivationError as error:
+                why = f"order {order}'s point is not derived: {error}"
+            else:
+                why = _departure(d, rules, laws, other, optimizer, exchange)
+            if why is not None:
+                break
+        if why is None:
             d.stated = tuple(s for s in d.stated if s != exchange.stated)
-            d.exchange_certificates += (Certificate(exchange.params, update_descriptors(optimizer, d.params), exchange.stated,
-                                                        shifts),)
+            d.exchange_certificates += (Certificate(exchange.params, update_descriptors(optimizer, d.params),
+                                                    exchange.stated),)
+        else:
+            d.uncertified_exchanges[exchange.params] = why
 
 
-def _shift(d: Derivation, rules: dict, rescalings, other: Derivation, optimizer, exchange: Exchange) -> dict[str, Mono] | None:
-    """Each moved parameter's scale at ``other`` over ``d``'s if ``other`` trains as ``d`` does, else None."""
+def _departure(d: Derivation, rules: dict, laws, other: Derivation, optimizer, exchange: Exchange) -> str | None:
+    """Why ``other`` may not train as ``d`` does (None: it does)."""
     shift = _moved_scales(d, other)
-    if shift is None or not set(shift) <= set(exchange.params) or not rescalings.exact(shift) \
-            or rescalings.moves_stream(shift) or rescalings.rests_on(shift):
-        return None
+    if shift is None or not set(shift) <= set(exchange.params):
+        return "its scales do not move as one rescaling of the exchanged parameters"
+    if not laws.exact(shift) or laws.moves_stream(shift) or laws.rests_on(shift):
+        return f"its move {shift} is no exact, stream-preserving, unconditional loss rescaling"
+    if (error := refusal(other, optimizer)) is not None:
+        return f"it renders no rules: {error}"
     moved = parameterize(other, optimizer)
     if moved.keys() != rules.keys():
-        return None
+        return "it rules other parameters"
     for name, rule in rules.items():
         if name not in shift:
             expected = {f: getattr(rule, f) for f in COEFFICIENTS}
@@ -83,10 +88,10 @@ def _shift(d: Derivation, rules: dict, rescalings, other: Derivation, optimizer,
                                                            for f in COEFFICIENTS):
             expected = moved_rule(rule, shift[name], optimizer, d.params[name])
         else:
-            return None
+            return f"{name}'s step is not covariant with its weight"
         if any(getattr(moved[name], f) != expected[f] for f in COEFFICIENTS):
-            return None
-    return shift
+            return f"{name}'s rule is not the midpoint's moved by its rescaling"
+    return None
 
 
 def _moved_scales(d: Derivation, other: Derivation) -> dict[str, Mono] | None:
@@ -128,4 +133,3 @@ def _covariant(optimizer, r) -> bool:
 
 def _graded(expression: Expression, gradient, weight) -> bool:
     return expression.homogeneous and expression.grade.gradient == gradient and expression.grade.weight == weight
-

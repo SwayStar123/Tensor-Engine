@@ -103,7 +103,7 @@ def sameAt0 (a b : FRow) : Bool :=
   let d := a.sub 1 b
   clean d.form == [] && clean d.base == [] && clean d.kappa == []
 
-/-- Nonpositive at `t = 0` on every ray, at every point with `x_i ≤ 0` on `bounds` (`solve._nonpositive`). -/
+/-- Nonpositive at `t = 0` on every ray, at every point with `x_i ≤ 0` on `bounds` (`solve.nonpositive`). -/
 def nonpositive (bounds : List ℕ) (r : FRow) : Bool :=
   (clean r.form).all (fun e => decide (0 ≤ e.2) && bounds.contains e.1) &&
     (clean r.base).all (fun e => decide (e.2 ≤ 0)) && clean r.kappa == []

@@ -120,10 +120,10 @@ def test_desiderata_that_read_a_held_divisor_keep_the_statement(monkeypatch):
     assert d.enforced and _stated(d)
     built = solve._built(graph, assumptions, known, zero, grown)
     axes = {name: f"read {name}" for name in built.known_read}
-    formal = solve._build(graph, assumptions, {**known, **{n: Mono.of(**{x: -1}) for n, x in axes.items()}}, zero,
+    formal = solve.build(graph, assumptions, {**known, **{n: Mono.of(**{x: -1}) for n, x in axes.items()}}, zero,
                           grown, True)
     touched = {m: p for m, p in formal.pieces.items() if any(frozen_reads._moves(x, axes.values()) for x in p)}
-    splits = frozen_reads._splits(formal)
+    splits = frozen_reads.splits(formal)
     assert frozen_reads._monotone(formal.rows, splits, frozenset(axes.values()), touched)
     assert not frozen_reads._monotone(formal.rows, splits + formal.desiderata, frozenset(axes.values()), touched)
 
@@ -233,7 +233,7 @@ def test_negative_control_an_attained_minimum_shrinking_as_the_read_falls_is_sta
     built = solve._built(graph, assumptions, known, zero, grown)
     system = frozen_reads.formal_system(graph, assumptions, known, zero, grown, built)
     assert _attained_minimums(system)
-    assert not frozen_reads._monotone(system.build.rows, frozen_reads._splits(system.build), system.axes,
+    assert not frozen_reads._monotone(system.build.rows, frozen_reads.splits(system.build), system.axes,
                                       system.touched)
     assert _stated(d) and _rules(d) == _rules(plain)
 
@@ -247,7 +247,7 @@ def test_the_formal_build_is_swept_along_the_reads(monkeypatch):
     axes = {name: f"read {name}" for name in built.known_read}
     reads = {**known, **{name: Mono.of(**{axis: -1}) for name, axis in axes.items()}}
     with pytest.raises(NotUniform), swept(axes.values()):
-        solve._build(graph, assumptions, reads, zero, grown)
+        solve.build(graph, assumptions, reads, zero, grown)
 
     @contextmanager
     def unexempt(axes):
@@ -263,13 +263,13 @@ def test_a_formal_build_reading_other_scales_fails_the_certificate(monkeypatch, 
     axes) proves nothing about them: refused."""
     d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, transformer(), ADAM)
     built = solve._built(graph, assumptions, known, zero, grown)
-    build = solve._build
+    build = solve.build
     stray = {"known_read": "x", "frozen_reads": Var("F", "x")}[extra]
 
     def straying(*args):
         formal = build(*args)
         return replace(formal, **{extra: getattr(formal, extra) | {stray}})
-    monkeypatch.setattr(solve, "_build", straying)
+    monkeypatch.setattr(solve, "build", straying)
     assert not frozen_reads.greatest(graph, assumptions, known, zero, grown, built)
 
 
@@ -280,7 +280,7 @@ def test_a_formal_proof_holds_at_every_read():
     axis = "read t"
     below, at_one = Affine(Mono.of(**{axis: -1})), Affine(Mono.of(**{axis: 1}))
     with pytest.raises(NotUniform), swept({axis}):
-        solve._nonpositive(at_one)
+        solve.nonpositive(at_one)
     with solve.formal({axis}):
         assert solve._proof(below) and not solve._proof(at_one)
 

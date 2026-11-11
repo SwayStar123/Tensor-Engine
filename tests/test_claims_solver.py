@@ -412,7 +412,7 @@ def test_perturbed_certificates_are_rejected(name):
 
 
 def _one_variable_lp(coef: int, const: int):
-    """max mu[x] s.t. coef * mu[x] - const <= 0 (as a row of `solve._build`, over the width axis)."""
+    """max mu[x] s.t. coef * mu[x] - const <= 0 (as a row of `solve.build`, over the width axis)."""
     x = Var("mu", "x")
     rows = [(Affine(Mono.of(width=-const), ((x, F(coef)),)), "test row")]
     solution = solve._solve_axis(rows, [x], [x], "width", {})
@@ -525,12 +525,12 @@ def test_fixed_point_certificates_are_greatests(name):
     assert [cert.names[m] for m in cert.vars] == [sc._name(m) for m in system.touched]
     assert [q for _, pieces, _ in cert.minima for q in pieces] == [
         _frow(cert, p) for pieces in system.touched.values() for p in pieces]
-    formal_splits = frozen_reads._splits(system.build)
+    formal_splits = frozen_reads.splits(system.build)
     assert cert.splits == [[_frow(cert, a) for a in d.alternatives] for d in formal_splits
                            if frozenset(d.alternatives) not in own]
     assert len(cert.splits) + len(cert.minima) == len(formal_splits)
     assert [r for r, _ in cert.solved_rows] == [_frow(cert, e) for e, _ in built.rows]
-    assert cert.solved_splits == [[_frow(cert, a) for a in d.alternatives] for d in frozen_reads._splits(built)]
+    assert cert.solved_splits == [[_frow(cert, a) for a in d.alternatives] for d in frozen_reads.splits(built)]
     assert any(q.reads for _, pieces, _ in cert.minima for q in pieces)     # the reads move something
     lowered = {cert.names[m] for m in cert.vars}
     assert not lowered & {sc._name(v) for call in calls for v in call.variables}
@@ -558,8 +558,8 @@ def test_a_flipped_read_sign_is_rejected(name):
     touched = {**system.touched, m: tuple(flipped if q == p else q for q in pieces)}
     rows = [(flipped if e == p else e, why) for e, why in formal.rows]
     splits = [solve.Desideratum(d.family, tuple(-flipped if a == -p else a for a in d.alternatives), d.why)
-              for d in frozen_reads._splits(formal)]
-    assert frozen_reads._monotone(formal.rows, frozen_reads._splits(formal), axes, system.touched)
+              for d in frozen_reads.splits(formal)]
+    assert frozen_reads._monotone(formal.rows, frozen_reads.splits(formal), axes, system.touched)
     assert not frozen_reads._monotone(rows, splits, axes, touched)
     k = next(k for k, (v, _, _) in enumerate(cert.minima) if cert.names[v] == sc._name(m))
     v, qs, s = cert.minima[k]

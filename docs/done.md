@@ -1,14 +1,8 @@
 # Done
-- **Held inits floated (task 117, 2026-11-10).** `solve._float_held` floats them over the whole cone (certified atlas);
-  where it takes every returned rule and no row constant was derived at them, the statement is dropped (grid: 1 of 115
-  models, 13 of 1300 uses); where it moves past them, a `NotMaximal` gives the gap.
-- **Previous-solve fixed point certified (task 117, 2026-11-10).** Held reads re-read at the returned point (the statement
-  names those that differ); `frozen_reads.greatest` certifies the greatest fixed point where reads are 1 and the formal build
-  is monotone in them. Grid: 93 -> 29 models, 190 -> 25 uses.
-  Checked in Lean per certified derivation (`Solver.<Name>.fixed_point_greatest`, 4 derivations).
-- **Exchange midpoint certified (task 117, 2026-11-10).** `exchange.certify` checks each order's maximal point is the
-  midpoint moved by an exact, covariant rescaling; the statement is dropped. Grid: 10 -> 0 cases, rules unchanged;
-  NorMuon (one eps on two grades) stays stated.
+- **Task 117 (2026-11-10): three statements certified away, rules unchanged.** Held inits floated over the cone
+  (`solve._float_held`, a `NotMaximal` gap where they move); the previous-solve fixed point certified greatest
+  (`frozen_reads.greatest`, checked in Lean per derivation); exchange midpoints certified a gauge (`exchange.certify`;
+  NorMuon's eps on two grades stays stated).
 - **Master defects 2 (2026-11-10).** `weight_scales` reads a parameter #141 drops (`Derivation.dropped`: zero at init,
   loss-invariant, gpt's key biases) as zero, not "no derived rule"; the loop-change differential also refuses #149's
   exact fixed point (the cap alone no longer changes the answer); `rules._certified`'s per-call guard, unreachable,

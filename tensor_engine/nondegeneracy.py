@@ -168,7 +168,7 @@ def _capture(run) -> tuple[list[sc.LexSolve], dict[int, tuple]]:
     """`solver_certificates.capture`, also recording for every LP row which op emitted it and, by phase ("forward" or
     a change / noise channel), the calls of the op's rule."""
     rec = _Recorder()
-    forward, delta, build, le = rules.forward, rules.delta, solve._build, solve._LPContext.le
+    forward, delta, build, le = rules.forward, rules.delta, solve.build, solve._LPContext.le
 
     def phase(op, name, ctx, call, record):
         # an LP context's calls only (`attainment.Symbolic`'s own re-runs, `solve._symbolic_forward`, are not)
@@ -214,7 +214,7 @@ def _capture(run) -> tuple[list[sc.LexSolve], dict[int, tuple]]:
         rec.builds[id(rows)] = (rows, row_ops, calls, dict(built.pieces))
         return built
 
-    patches = [(rules, "forward", rec_forward), (rules, "delta", rec_delta), (solve, "_build", rec_build),
+    patches = [(rules, "forward", rec_forward), (rules, "delta", rec_delta), (solve, "build", rec_build),
                (solve._LPContext, "le", rec_le)]
     with ExitStack() as stack:
         for owner, attr, replacement in patches:
@@ -342,7 +342,7 @@ def _values(term, call: _Call) -> list[Affine]:
     out = []
     for hold in (True, False):
         exact, _, known = call.ctx.read_values(value, hold)
-        out.append(solve._substitute(value, {**exact, **known}))
+        out.append(solve.substitute(value, {**exact, **known}))
     return out
 
 

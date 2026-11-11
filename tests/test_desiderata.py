@@ -381,7 +381,7 @@ def test_nondegeneracy_alone_is_met_where_the_relaxed_change_bounds_hid_it(strea
 
 def test_term_splits_record_which_rest_on_frozen_term_rows():
     graph = transformer(qk_norm=True)     # its norms divide by multi-term scales: `Frozen` change rows
-    built = solve._build(graph, solve.resolve_assumptions(graph, Assumptions()), {}, set(), {}, True)
+    built = solve.build(graph, solve.resolve_assumptions(graph, Assumptions()), {}, set(), {}, True)
     frozen_terms = {why.removeprefix("term of ") for _, why in built.rows
                     if isinstance(why, solve.Frozen) and why.startswith("term of ")}
     split_variable = {split.why: split.why.removesuffix(" attains one of its terms") for split in built.splits}
@@ -948,7 +948,7 @@ def test_build_shares_each_norm_minimum_between_the_lp_and_exact_input_passes():
     from tensor_engine.model_zoo.models import deep_transformer
     graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth="-1/2"))
     assumptions = solve.resolve_assumptions(graph, Assumptions())
-    built = solve._build(graph, assumptions, {}, set(), {}, True)
+    built = solve.build(graph, assumptions, {}, set(), {}, True)
     rows, stability = built.rows, built.stability
     owners = [{v.owner for a in d.alternatives for v, _ in a.coeffs if v.kind == "M"} for d in stability]
     assert all(len(o) == 1 for o in owners)

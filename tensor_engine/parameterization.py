@@ -112,6 +112,31 @@ def rule_for(rules: Mapping[str, Rule], name: str, trainable: bool) -> Rule:
     return rules[name]
 
 
+def refusal(d: Derivation, optimizer: Optimizer,
+            training: TrainingScale | Mapping[str, TrainingScale] | None = None) -> Exception | None:
+    """The error `parameterize` refuses ``d`` with under ``optimizer`` and ``training`` (None: it renders it)."""
+    if d.assumptions.grown_starts and steps_grow_with_gradient(d.graph, optimizer):
+        streams = ", ".join(d.assumptions.grown_starts)
+        return ValueError(f"the derivation reads streams {streams} at their start's change, which a step growing with "
+                          "the gradient does not support: derive it with derive_for(graph, optimizer), which reads "
+                          "them at their init")
+    if (why := row_steps_mismatch(d, optimizer)) is not None:
+        return ValueError(f"{why}: derive it with derive_for(graph, optimizer)")
+    if not d.settled:
+        return DerivationError("coefficients not derived: the derivation's fixed points did not settle ("
+                               + "; ".join(d.unsettled) + ")")
+    if training and d.graph.positions.axes & (B + D).axes:
+        return ValueError(f"graph positions {d.graph.positions} grow with the training batch/tokens; they must be per "
+                          "token")
+    for name, r in d.params.items():
+        if r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry):
+            if training is None:
+                return ValueError(f"{name}: gradient-coupled L2 requires batch/duration training assumptions")
+            if r.sigma is None:
+                return ValueError(f"{name}: gradient-coupled L2 requires a derived parameter scale")
+    return None
+
+
 def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
                  decay_radius: DecayRadius | str = DecayRadius.UPDATE) -> dict[str, Rule]:
@@ -139,30 +164,14 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     A derivation whose sliced parameters' row-block steps are not ``optimizer``'s (`parts.row_steps_mismatch`), or whose
     fixed points did not settle (`Derivation.unsettled`: its scales rest on no fixed point), is refused.
     """
-    if d.assumptions.grown_starts and steps_grow_with_gradient(d.graph, optimizer):
-        streams = ", ".join(d.assumptions.grown_starts)
-        raise ValueError(f"the derivation reads streams {streams} at their start's change, which a step growing with "
-                         "the gradient does not support: derive it with derive_for(graph, optimizer), which reads "
-                         "them at their init")
-    if (why := row_steps_mismatch(d, optimizer)) is not None:
-        raise ValueError(f"{why}: derive it with derive_for(graph, optimizer)")
-    if not d.settled:
-        raise DerivationError("coefficients not derived: the derivation's fixed points did not settle ("
-                         + "; ".join(d.unsettled) + ")")
+    if (error := refusal(d, optimizer, training)) is not None:
+        raise error
     rules = {}
-    positions = d.graph.positions
-    if training and positions.axes & (B + D).axes:
-        raise ValueError(f"graph positions {positions} grow with the training batch/tokens; they must be per token")
-    per_token = (PER_TOKEN_POSITIONS,) if positions != ONE else ()
+    per_token = (PER_TOKEN_POSITIONS,) if d.graph.positions != ONE else ()
     exposures = parameter_exposures(d.graph)
     roles = parameter_roles(d.graph)
     coupled = {name: r for name, r in d.params.items()
                if r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry)}
-    for name, r in coupled.items():
-        if training is None:
-            raise ValueError(f"{name}: gradient-coupled L2 requires batch/duration training assumptions")
-        if r.sigma is None:
-            raise ValueError(f"{name}: gradient-coupled L2 requires a derived parameter scale")
     schedules = {} if training is None else parameter_schedules(
         d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
     descriptors = update_descriptors(optimizer, d.params) if d.exchange_certificates else {}

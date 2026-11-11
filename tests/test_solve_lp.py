@@ -32,7 +32,7 @@ A, B, C = Var("mu", "a"), Var("mu", "b"), Var("mu", "c")
 
 
 def _rows(rows):
-    """'sum coef * var <= bound' over the width axis, as the rows of `solve._build` (expr <= 0)."""
+    """'sum coef * var <= bound' over the width axis, as the rows of `solve.build` (expr <= 0)."""
     return [(Affine(Mono.of(width=-bound), tuple((v, F(c)) for v, c in coefs.items())), f"row {k}")
             for k, (coefs, bound) in enumerate(rows)]
 
@@ -447,7 +447,7 @@ def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
                         forward_attainment={}, imposed=(), pruning=pruning, terms={},
                         frozen_terms=frozenset(), pieces={}, held=frozenset(), frozen_reads=frozenset(),
                         frozen_params=frozenset(), capped=frozenset(), known_read=frozenset())
-    monkeypatch.setattr(solve, "_build", lambda *args, **kwargs: built)
+    monkeypatch.setattr(solve, "build", lambda *args, **kwargs: built)
     monkeypatch.setattr(solve, "_objective_segments", lambda *args: [(None, list(order))])   # one op-free segment
 
     def evaluated(g, scales, assumptions, factors, unsettled=False):

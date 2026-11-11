@@ -54,7 +54,7 @@ def test_held_inits_proved_maximal_are_not_stated(monkeypatch, make, rays):
     assert d.held_inits and d.held_maximal == d.held_inits and not check.unchecked and check.held is None
     assert not [s for s in d.stated if s.name == HELD] and not held_stated(d)
     assert {f"sigma[{name}]" for name in check.inits} <= set(check.floated)
-    assert all(solve._same(rule, solve._returned(d, label)) for label, rule in check.floated.items())
+    assert all(solve.same(rule, solve._returned(d, label)) for label, rule in check.floated.items())
     before = unchecked(monkeypatch, make, ADAM, assumptions=assumptions)
     assert rules(before) == rules(d)
     assert held_stated(before) == set(d.held_inits) and not before.held_maximal
@@ -214,7 +214,7 @@ def test_certified_previous_solve_reads_let_the_held_inits_float(monkeypatch, op
     assert check.reads == ("res",) and check.reads_certified and not check.unchecked
     assert d.held_inits and d.held_maximal == d.held_inits and not held_stated(d)
     assert not any(s.name == FIXED_POINT for s in d.stated)
-    assert all(solve._same(rule, solve._returned(d, label)) for label, rule in check.floated.items())
+    assert all(solve.same(rule, solve._returned(d, label)) for label, rule in check.floated.items())
     before = unchecked(monkeypatch, attention_block, optimizer, assumptions=INIT_GRADS)
     assert rules(before) == rules(d) and held_stated(before) == set(d.held_inits)
     monkeypatch.undo()
@@ -238,7 +238,7 @@ def test_uncertified_previous_solve_reads_keep_the_held_inits_stated():
     check = d.held_check
     assert check.reads == ("res",) and not check.reads_certified and not check.unchecked
     assert any(s.name == FIXED_POINT for s in d.stated)
-    assert all(solve._same(rule, solve._returned(d, label)) for label, rule in check.floated.items())
+    assert all(solve.same(rule, solve._returned(d, label)) for label, rule in check.floated.items())
     assert d.held_inits and not d.held_maximal and held_stated(d) == set(d.held_inits)
 
 
@@ -248,5 +248,5 @@ def test_certified_reads_give_no_gap():
     d = derive_for(prenorm_attention_block(), ADAM, given(prenorm_attention_block))
     check = d.held_check
     assert check.reads and check.reads_certified and not check.unchecked
-    assert any(not solve._same(rule, solve._returned(d, label)) for label, rule in check.floated.items())
+    assert any(not solve.same(rule, solve._returned(d, label)) for label, rule in check.floated.items())
     assert not gaps(d) and not d.held_maximal and held_stated(d) == set(d.held_inits)

@@ -340,7 +340,7 @@ def test_depth_read_routes_init_and_grown_queries_acting_on_a_change(channel, te
 
 def test_solver_keeps_init_and_grown_stream_recurrences_separate():
     graph = prenorm_mlp_stack(Mono.of(depth="-1/2"))
-    rows = solve._build(graph, solve.resolve_assumptions(graph, Assumptions()), {}, set(), {}).rows
+    rows = solve.build(graph, solve.resolve_assumptions(graph, Assumptions()), {}, set(), {}).rows
     init_rows = [row for row, why in rows if str(why).startswith("init-map change of stream")]
     grown_rows = [row for row, why in rows if str(why).startswith((
         "grown-map change of stream", "per-block grown-map action through"))]

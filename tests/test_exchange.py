@@ -80,16 +80,16 @@ def gap(a, b) -> float:
 @pytest.mark.parametrize("graph", GRID)
 def test_the_certificate_drops_the_grid_models_statement_and_keeps_their_rules(graph, optimizer, monkeypatch):
     """The q and k norm gains trade exactly and their vector steps are covariant: certified, so not stated; each
-    shift is the order's maximal point over the midpoint, an exact rescaling; the rules are those of the uncertified
+    order's maximal point is the midpoint moved by an exact rescaling; the rules are those of the uncertified
     derivation, which states it."""
     d = derive_for(GRAPHS[graph](), OPTIMIZERS[optimizer])
     assert not [s for s in d.stated if s.name == EXCHANGE_MIDPOINT]
     (certificate,), (traded,) = d.exchange_certificates, d.exchanges
-    assert certificate.params == traded.params and len(certificate.shifts) == traded.orders
-    for order, shift in enumerate(certificate.shifts):
+    assert certificate.params == traded.params and not d.uncertified_exchanges
+    for order in range(traded.orders):
         other = exchange.order_point(d, OPTIMIZERS[optimizer], Assumptions(), (), None, traded, order)
         moved = {name: other.params[name].sigma - d.params[name].sigma for name in traded.params}
-        assert shift == moved and ONE not in moved.values() and Rescalings.of(d.graph).exact(moved)
+        assert ONE not in moved.values() and Rescalings.of(d.graph).exact(moved)
     monkeypatch.setattr(exchange, "certify", lambda *args: None)
     uncertified = derive_for(GRAPHS[graph](), OPTIMIZERS[optimizer])
     assert [s.name for s in uncertified.stated].count(EXCHANGE_MIDPOINT) == 1
@@ -131,6 +131,9 @@ def test_a_step_whose_eps_damps_two_grades_keeps_the_statement_and_trains_apart(
     differ far above roundoff (they agree under Muon, `test_certified_points_train_identically_at_two_depths`)."""
     d, others = points(qk(), NORMUON)
     assert not d.exchange_certificates
+    (why,) = d.uncertified_exchanges.values()
+    assert list(d.uncertified_exchanges) == [("W_k", "W_q")]
+    assert why.endswith("'s step is not covariant with its weight")
     assert [s.statement.split(":")[0] for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["W_k, W_q"]
     assert not exchange._covariant(NORMUON, d.params["W_q"])
     for ratio in (2, 3):
