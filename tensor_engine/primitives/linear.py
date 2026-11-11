@@ -295,7 +295,8 @@ class Linear(Primitive):
 
     def overlap_carry(self, op, i):
         # a fresh i.i.d. Gaussian matrix in its stored orientation, applied position-wise and whole (no conv, routing,
-        # group or embedding option): ids in, a lookup; else a map over its in_dims, the leading axes kept
+        # group or embedding option): ids in, a lookup (of the whole ids: a slot axis repeats rows); else a map over its
+        # in_dims, the leading axes kept
         x, p = op.inputs[0], op.param
         options = {"kernel", "spatial", "support", "support_over", "batched", "embedding", "transpose",
                     "execution_transpose"}
@@ -303,7 +304,7 @@ class Linear(Primitive):
                 or p.init_law not in (None, "normal") or any(op.attrs.get(key) for key in options)):
             return None
         if is_lookup_input(x):
-            return Carry(Role.LOOKUP)
+            return Carry(Role.LOOKUP) if x.dims == p.in_dims else None
         prefix = len(x.dims) - len(p.in_dims)
         return Carry(Role.MAP, tuple(range(prefix, len(x.dims))), tuple(range(prefix)) + (None,) * len(p.out_dims))
 

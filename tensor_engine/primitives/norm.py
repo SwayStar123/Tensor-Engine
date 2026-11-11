@@ -271,8 +271,12 @@ class Norm(Primitive):
     def overlap_carry(self, op, i):
         over = op.attrs["over"]
         dims = op.output.dims
-        if len(op.inputs) != 1 or not self.renormalises_output(op) or over.groups != 1 or len(set(dims)) != len(dims):
-            return None             # one statistic per position over named axes (a repeated dim leaves its axis open)
+        layout = op.inputs[0].physical_layout
+        executed = (dims[len(dims) - len(over.extents):] if over.axes is None
+                    else None if layout is None else tuple(layout[a] for a in over.executed(len(layout))))
+        if (len(op.inputs) != 1 or not self.renormalises_output(op) or over.groups != 1 or len(set(dims)) != len(dims)
+                or executed != over.extents):
+            return None     # one statistic per position over exactly its named axes (a repeated dim leaves one open)
         return Carry(Role.NORM, tuple(map(dims.index, over.extents)))
 
     def floored(self, op):

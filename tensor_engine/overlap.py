@@ -10,6 +10,7 @@ from fractions import Fraction
 
 from .exponents import ONE, Mono
 from .graph import DENSE, Op, Tensor, total_size
+from .param_geometry import LOOKUP_ENCODINGS
 
 
 class Role(Enum):
@@ -52,11 +53,22 @@ def _producer(t: Tensor, *roles: Role) -> tuple[Op, tuple[Carry, ...]] | None:
     return None if carries is None or tuple(c.role for c in carries) != roles else (op, carries)
 
 
+def _lookup(ids: Tensor, contracted: tuple) -> Mono | None:
+    """P^1/2 of a fresh lookup's normed rows: P ~ max(pi, 1 / |contracted|) (p36 3(b)), pi the chance two positions hold
+    one id (`LookupLaw.collision`); None where the two are not ordered on every ray."""
+    collision = LOOKUP_ENCODINGS[ids.encoding].collision
+    rows = -total_size(contracted)
+    p = rows if collision is None else collision(ids.size)
+    if rows.le(p):
+        return p * Fraction(1, 2)
+    return rows * Fraction(1, 2) if p.le(rows) else None
+
+
 def _gram(t: Tensor, contracted: tuple) -> Mono | None:
-    """The exponent of P^1/2 of the normed input's Gram over ``contracted``: a fresh lookup's rows, 1 / |contracted|;
-    a dense input of fixed size through fresh maps, of fixed rank, Theta(1); None otherwise."""
-    if _producer(t, Role.LOOKUP) is not None:
-        return total_size(contracted) * Fraction(-1, 2)
+    """The exponent of P^1/2 of the normed input's Gram over ``contracted``: a fresh lookup's rows (`_lookup`); a dense
+    input of fixed size through fresh maps, of fixed rank, Theta(1); None otherwise."""
+    if (looked := _producer(t, Role.LOOKUP)) is not None:
+        return _lookup(looked[0].inputs[0], contracted)
     while (mapped := _producer(t, Role.MAP)) is not None:
         t = mapped[0].inputs[0]
     t = _through(t)
