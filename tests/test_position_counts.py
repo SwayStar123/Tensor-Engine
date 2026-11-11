@@ -371,7 +371,8 @@ def test_a_default_declaration_keeps_a_mean_pooled_readout_at_one_independent_po
     assert actual.params["W_out"].grad == readout_control.params["W_out"].grad
 
 
-def _cross_attention(keys: Mono, positions: Mono = Mono()) -> Graph:
+def _cross_attention(keys: Mono, positions: Mono = Mono(), mask: str = "none") -> Graph:
+    """Queries over x attending to a memory of ``keys`` positions, every key visible to every query unless ``mask``."""
     queries = Mono.of(queries=1)
     graph = Graph(seq=queries, positions=positions)
     width, head = graph.dim("w", width=1), graph.dim("head", width=1)
@@ -380,8 +381,15 @@ def _cross_attention(keys: Mono, positions: Mono = Mono()) -> Graph:
     memory.layout = ("batch", keys, width)
     q, k, v = (graph.linear(source, head, name) for source, name in ((x, "W_q"), (memory, "W_k"), (memory, "W_v")))
     scores = graph.contract(q, k, over=head, name="scores", keys=keys, queries=queries)
-    graph.loss(graph.linear(graph.attend(graph.softmax(scores, "probs"), v, "attended"), graph.dim("out"), "W_o"))
+    graph.loss(graph.linear(graph.attend(graph.softmax(scores, "probs", mask=mask), v, "attended"), graph.dim("out"),
+                            "W_o"))
     return graph
+
+
+def test_causal_rows_over_an_independent_memory_axis_refuse():
+    """A causal row sees min(queries, keys) of its keys, a different count on each side of keys = queries."""
+    with pytest.raises(ValueError, match="the keys its causal rows see are not derived"):
+        bind(_cross_attention(Mono.of(keys=1), mask="causal"))
 
 
 @pytest.mark.parametrize("gradient_scale", ["training", "init"])
@@ -586,3 +594,130 @@ def test_a_mask_over_uncontracted_scores_at_fixed_positions_reaches_them_all():
     assert fixed.tensors["temperature"].producer.attrs["loss_ratio"] == ONE
     with pytest.raises(ValueError, match="have no contraction to count them out of"):
         bind(_uncontracted(Mono.of(length=1)))
+
+
+def _paired(token: bool, pairwise: bool) -> Graph:
+    """h = W x read by a token readout loss and / or a pairwise objective contract(h, h) over T queries and keys."""
+    length = Mono.of(length=1)
+    graph = Graph(seq=length)
+    h = graph.linear(graph.input("x", graph.dim("features"), encoding="dense"), graph.dim("hidden", width=1), "W")
+    if token:
+        graph.loss(graph.linear(h, graph.dim("classes"), "readout"))
+    if pairwise:
+        graph.loss(graph.contract(h, h, over=h.dims, name="scores", keys=length, queries=length))
+    return graph
+
+
+def test_a_pairwise_objective_averages_over_its_queries_like_a_token_loss():
+    """The executed mean of a pairwise objective (a cross-entropy over each query's keys) runs over its T queries, the
+    token loss's count: W reads the two losses' means as one, and the pairwise one alone as the token one alone."""
+    ratios = {}
+    for token, pairwise in ((True, False), (False, True), (True, True)):
+        graph = _paired(token, pairwise)
+        bind(graph)
+        ratios[token, pairwise] = graph.tensors["W"].producer.attrs["loss_ratio"]
+    assert ratios[False, True] == ratios[True, True] == ratios[True, False]
+
+
+def test_the_executed_mean_divides_by_the_engines_loss_count():
+    """`validate._loss_positions` and `positions.loss_count` read one definition: each loss's queries or positions."""
+    from tensor_engine.positions import loss_count
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.validate import _inputs, _loss_positions
+
+    graph, batch, seq = _paired(True, True), 2, 5
+    d = derive_for(graph, ADAM)
+    shape = Shape({"features": 4, "hidden": 8, "classes": 3}, {"width": 1.0}, {})
+    logits, _ = GraphModel(graph, d, parameterize(d, ADAM), shape)(None, inputs=_inputs(graph, shape, batch, seq))
+    assert [_loss_positions(t, y, batch) for t, y in zip(graph.loss_inputs, logits)] == [seq, seq]
+    assert [loss_count(graph, t) for t in graph.loss_inputs] == [graph.seq, graph.seq]
+
+
+def _heads(averaged: bool) -> Graph:
+    """iid x (B, T, H, F), H = T, averaged over T (else x (B, 1, H, F) at the mean's scale T^-1/2), read by W over F
+    alone at each of the H heads, summed over them into the loss."""
+    length = Mono.of(length=1)
+    graph = Graph(seq=length)
+    heads, features = graph.dim("heads", length=1), graph.dim("features", width=1)
+    x = graph.input("x", (heads, features), encoding="dense")
+    x.layout = ("batch", length if averaged else ONE, heads, features)
+    if not averaged:
+        x = graph.scale(x, Mono.of(length=Fraction(-1, 2)), "scaled")
+    mean = graph.position_reduce(x, "mean", keepdim=False)
+    out = graph.dim("out", width=1)
+    graph.loss(graph.feature_reduce(graph.linear(mean, out, "W", over=(features,)), (heads,), (out,), "summed", "sum",
+                                    axes=(1,), keepdim=False))
+    return graph
+
+
+@pytest.mark.parametrize("gradient_scale", ["training", "init"])
+def test_independent_broadcast_heads_survive_the_mean_over_positions(gradient_scale):
+    """The H heads W is broadcast over are independent coordinates, not the averaged positions: transporting the
+    declared P_eff through the mean leaves them, as at an input that has no positions to average."""
+    from tensor_engine.positions import effective_positions
+
+    assumptions = Assumptions(gradient_scale=gradient_scale)
+    graphs = _heads(True), _heads(False)
+    actual, expected = (derive_for(graph, ADAM, assumptions) for graph in graphs)
+    assert actual.issues == expected.issues
+    heads = graphs[1].dims["heads"].size
+    assert [effective_positions(g.tensors["W"].producer, g.positions) for g in graphs] == [heads, heads]
+    assert actual.params["W"].grad == expected.params["W"].grad
+    assert actual.params["W"].mu == expected.params["W"].mu
+    assert parameterize(actual, ADAM) == parameterize(expected, ADAM)
+
+
+def _causal_cross(memory: Mono, sink: bool) -> Graph:
+    """T queries over a memory of ``memory`` keys, a learned temperature, a causal (sink) softmax declaring T keys."""
+    length = Mono.of(length=1)
+    graph = Graph(seq=length)
+    width, head = graph.dim("w", width=1), graph.dim("head", width=1)
+    x = graph.input("x", width, encoding="dense")
+    source = graph.input("memory", width, encoding="dense")
+    source.layout = ("batch", memory, width)
+    q, k, v = (graph.linear(s, head, name) for s, name in ((x, "W_q"), (source, "W_k"), (source, "W_v")))
+    scores = graph.gain(graph.contract(q, k, over=head, name="scores", keys=memory, queries=length), "temperature", ())
+    weigh = graph.sink_softmax if sink else graph.softmax
+    probs = weigh(scores, "probs", mask="causal", keys=length)
+    graph.loss(graph.linear(graph.attend(probs, v, "attended"), graph.dim("out"), "W_o"))
+    return graph
+
+
+@pytest.mark.parametrize("sink", [False, True])
+def test_a_causal_softmax_reaches_only_the_keys_its_rows_see(sink):
+    """Query i sees keys j <= i: of T^2 memory keys the first T get a gradient, T^2 / 2 of the T^3 score pairs; the
+    temperature and the key and value maps read as over a memory of those T keys."""
+    length = Mono.of(length=1)
+    graphs = _causal_cross(length + length, sink), _causal_cross(length, sink)
+    for graph in graphs:
+        bind(graph)
+    for name in ("temperature", "W_k", "W_v"):
+        actual, expected = (graph.tensors[name].producer.attrs for graph in graphs)
+        assert (actual["loss_ratio"], actual["position_ratio"]) == (expected["loss_ratio"], expected["position_ratio"])
+
+
+def _ranked(length: Mono, select: bool) -> Graph:
+    """A growing square W (uses T per step) before a one-position selection (else read at every position)."""
+    graph = Graph(seq=length, uses=length)
+    d_in, d, out = graph.dim("in", base_size=8), graph.dim("d", width=1, base_size=64), graph.dim("out", base_size=8)
+    h = graph.linear(graph.input("x", d_in, encoding="dense"), d, "W", base_uses=16)
+    if select:
+        h = graph.slice(h, h.dims, "selected", position_index=(1, 0))
+    graph.loss(graph.linear(graph.act(h, "relu", "h"), out, "head", base_uses=1 if select else 16))
+    return graph
+
+
+def test_the_rank_reading_counts_only_the_terms_a_loss_gradient_reaches():
+    """After a one-position selection one of W's T outer products per example is nonzero: its terms read as at a fixed
+    length, whose count at the base is unrecorded, so rank "auto" refuses; read at every position it reads them."""
+    from tensor_engine.calculus import Chain, Orthogonal
+    from tensor_engine.param_geometry import param_geometry
+
+    optimizer = Chain(Orthogonal(rank="auto"))
+    selected, fixed = _ranked(Mono.of(length=1), True), _ranked(Mono(), True)
+    for graph in (selected, fixed):
+        bind(graph)
+    assert param_geometry(selected)["W"].uses == param_geometry(fixed)["W"].uses
+    with pytest.raises(ValueError, match="reaches a shrinking share of its positions has no base count"):
+        derive_for(selected, optimizer)
+    derive_for(_ranked(Mono.of(length=1), False), optimizer)

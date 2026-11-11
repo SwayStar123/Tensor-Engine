@@ -282,8 +282,10 @@ class ParamGeometry:
     ``input_norm``: "ℓ1" (some use reads one-hot / position-index data) or "RMS"; ``vector``: no fan-in;
     ``lookup_only``: every use is a column lookup in the stored orientation; ``uses``: the hard number of per-step
     outer-product terms (batch x sequence positions, summed over the parameter's uses) in its gradient, as an
-    exponent over the scaling axes. A sum of K outer products has rank at most K without any independence
-    assumption: the use count of the rank reading (`calculus.read_rank`). ``input_sets``: each use's (bound, base) on
+    exponent over the scaling axes, only those at the share of positions a loss gradient reaches (``reached``,
+    `positions.bind`, which a derivation runs first; an unbound graph reads every term; a narrower share has no base
+    count). A sum of K outer products has rank at most K without any independence assumption: the use count of the
+    rank reading (`calculus.read_rank`). ``input_sets``: each use's (bound, base) on
     the distinct inputs it reads per step (`input_set.distinct_inputs`; None: some use's are unbounded), which caps
     that rank too; ``input_drifts``: some bounded use's inputs depend on trained parameters (`input_set.drifting`).
     ``routed``: each use's `Share` of the positions selecting a routed member of a stack (None: not routed,
@@ -426,7 +428,10 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
                 f"parameter {op.param.name!r}, {op.kind} {op.output.name}: hard use count {count} "
                 "must not shrink along any axis"
             )
-        counts.setdefault(op.param.name, []).append((count, graph.base_uses.get(op.output.name)))
+        # only the terms at positions a loss gradient reaches are nonzero; their base count is not recorded
+        reached = op.attrs.get("reached", ONE)
+        counts.setdefault(op.param.name, []).append(
+            (count + reached, graph.base_uses.get(op.output.name) if reached == ONE else None))
         routed.setdefault(op.param.name, []).append(member_share(op))
         matrix_use = of(op).applies_matrix and len(op.inputs) == 1
         bound = use_bound(op, distinct) if matrix_use else None

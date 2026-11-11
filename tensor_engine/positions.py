@@ -218,10 +218,11 @@ def hard_uses(graph, x, declared: Mono, span: Mono = ONE, known=None) -> Mono:
 
 
 def bind(graph) -> None:
-    """Record each parameter use's count relative to its loss's (``loss_ratio``, `loss_fraction`: the executed mean loss's
-    per-use factor; none for a use passing no loss gradient) and its transported P_eff relative to its declared one
-    (``position_ratio``); a use's count is the positions its gradient reaches (`gradient_reach`). Declarations stay
-    intact."""
+    """Record each parameter use's reached share of its positions (``reached``, `loss_fraction`), its count relative to
+    its loss's (``loss_ratio``: the executed mean loss's per-use factor; none for a use passing no loss gradient) and
+    its transported P_eff relative to its declared one (``position_ratio``; a broadcast feature dim's coordinates,
+    ``broadcast_positions``, are independent and not transported); a use's count is the positions its gradient reaches
+    (`gradient_reach`). Declarations stay intact."""
     from .primitives import of
     known, memo = {}, {}
     reach = gradient_reach(graph, known)
@@ -231,9 +232,10 @@ def bind(graph) -> None:
         passes = not op.attrs.get("parameter_detached") and \
             of(op).backward_zero(op, [False] * len(op.inputs), False)[1] is False
         losses = reach.get(op.output, {}) if passes else {}
-        reached = loss_fraction(op, losses)
+        reached = op.attrs["reached"] = loss_fraction(op, losses)
         use = parameter_count(graph, op, known) + reached
-        declared = declared_positions(op, graph.positions)
+        # the declaration about the data, apart from the independent coordinates of broadcast feature dims
+        declared = declared_positions(op, graph.positions) - op.attrs.get("broadcast_positions", ONE)
         if losses:
             op.attrs["loss_ratio"] = use - next(iter(losses))
         else:
@@ -244,14 +246,28 @@ def bind(graph) -> None:
             lambda: {(source, kept - reached) for source, kept in lineages(graph, op.output, known, memo)}) - declared
 
 
+def query_rows(tensor) -> bool:
+    """Whether a loss over ``tensor`` is a cross-entropy over each query's keys, averaged over its queries (it holds
+    (query, key) pairs), rather than over its features at each of its positions."""
+    from .primitives.base import pairwise_contractions
+    return bool(pairwise_contractions(tensor))
+
+
+def loss_count(graph, tensor, known=None) -> Mono:
+    """The count the executed mean over loss input ``tensor`` divides by (`validate._loss_positions`): its queries where
+    its rows are (`query_rows`), else its positions."""
+    from .primitives.base import contracted_pairs
+    return contracted_pairs(tensor).queries if query_rows(tensor) else count(graph, tensor, known)
+
+
 def gradient_reach(graph, known) -> dict:
-    """Per tensor, per loss count: the `Reach` of that loss's gradient, back from each loss input through the inputs
-    each primitive sends a gradient to (`backward_zero`), by its `gradient_share`; several consumers' reach is their
-    union, refused without a leading share."""
+    """Per tensor, per loss count (`loss_count`): the `Reach` of that loss's gradient, back from each loss input through
+    the inputs each primitive sends a gradient to (`backward_zero`), by its `gradient_share`; several consumers' reach
+    is their union, refused without a leading share."""
     from .primitives import of
     reach = {}
     for tensor in graph.loss_inputs:
-        reach.setdefault(tensor, {})[count(graph, tensor, known)] = FULL
+        reach.setdefault(tensor, {})[loss_count(graph, tensor, known)] = FULL
     for op in reversed(graph.ops):
         losses = reach.get(op.output)
         if not losses:

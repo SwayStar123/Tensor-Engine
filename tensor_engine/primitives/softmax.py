@@ -14,14 +14,14 @@ from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError
-from ..exponents import ONE, Mono, mono_max
+from ..exponents import ONE, Mono, mono_max, mono_min
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from ..rulelang import semantics
-from .base import (KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
-                   UnsupportedFirstStepError, backward_sum, count_attrs, finite_keys, gradient_formed, masked_support,
-                   passes, visible_counts, visible_keys, same_axes)
+from .base import (FULL, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts, Primitive,
+                   Reach, Sums, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs, finite_keys,
+                   gradient_formed, masked_support, pair_support, passes, visible_counts, visible_keys, same_axes)
 from .keymask import Visibility
 
 Mask = Literal["causal", "none"]      # which keys a query sees (`Graph.softmax`)
@@ -147,7 +147,7 @@ class Softmax(Primitive):
     def gradient_share(self, op, index, reach, inputs, output):
         if reach.share != ONE:
             return super().gradient_share(op, index, reach, inputs, output)
-        return masked_support(op.inputs[0], inputs[0])     # a logit at -inf has weight 0 and gets no gradient
+        return logit_support(op, inputs[0])
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
@@ -230,6 +230,24 @@ def plain_rows(scores: Tensor) -> bool:
     `Primitive.visible_keys`)."""
     restriction = visible_keys(scores)
     return restriction is None or restriction.hidden != MASKED
+
+
+def logit_support(op, count: Mono) -> Reach:
+    """The `Reach` of the logits (``count`` positions) a softmax-like ``op`` gives weight, where their gradient can be
+    nonzero (a logit at -inf or outside its own mask has weight 0 and gets none): rows restricted upstream show their
+    masked logits' (`masked_support`); a causal row of query i sees keys j <= i (`causal_softmax`), Theta(min(queries,
+    keys)) of its contraction's keys, each of the first Theta(queries) keys seen by Theta(queries) queries."""
+    x = op.inputs[0]
+    if not plain_rows(x):
+        return masked_support(x, count)
+    if _mask(op) == "none" or count == ONE:
+        return FULL
+    pairs = contracted_pairs(x)
+    seen = None if pairs is None else mono_min([pairs.keys, pairs.queries])
+    if not isinstance(seen, Mono):
+        raise ValueError(f"{op.output.name}: the keys its causal rows see are not derived from {x.name}'s pair counts "
+                         f"({pairs})")
+    return pair_support(PairCounts(seen, pairs.queries), x)
 
 
 def softmax_of(t: Tensor):

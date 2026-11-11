@@ -29,8 +29,8 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
 from ..rulelang import semantics
 from . import softmax
 from .base import (MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, Sums, gradient_formed,
-                   contracted_pairs, masked_support, same_axes, visible_counts, weight_gradient)
-from .softmax import MASKS, Mask, readable, row_visibility, softmax_pairs, softmax_sums
+                   contracted_pairs, same_axes, visible_counts, weight_gradient)
+from .softmax import MASKS, Mask, logit_support, readable, row_visibility, softmax_pairs, softmax_sums
 
 
 WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
@@ -156,7 +156,7 @@ class SinkSoftmax(Primitive):
     def gradient_share(self, op, index, reach, inputs, output):
         if reach.share != ONE:
             return super().gradient_share(op, index, reach, inputs, output)
-        return masked_support(op.inputs[0], inputs[0])     # a logit at -inf has weight 0 and gets no gradient
+        return logit_support(op, inputs[0])
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return d[0] or dp

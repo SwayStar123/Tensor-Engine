@@ -40,6 +40,7 @@ from .exponents import ONE, Mono
 from .init_law import InitLaw
 from .onset import forward_sweep, onset
 from .parameterization import Gauge, MultiplierFree, parameterize
+from .positions import query_rows
 from .primitives import of
 from .rules import reselects
 from .primitives.keymask import objective
@@ -440,7 +441,7 @@ def _objective(t, y, targets, batch: int):
     None; the first positions if ``y`` has fewer, e.g. after a `pool`), or, for a pairwise (batch, queries, keys,
     *dims) tensor such as a top-k selector's scores (`keymask.objective`), cross-entropy over the keys against a
     uniform random visible (finite) key per row (rows without one are left out)."""
-    if y.dim() == 3 + len(t.dims):
+    if query_rows(t):
         rows = y.movedim(2, -1).reshape(-1, y.shape[2])
         finite = torch.isfinite(rows)
         keep = finite.any(dim=1)
@@ -459,10 +460,10 @@ def _objective(t, y, targets, batch: int):
 
 
 def _loss_positions(t, y, batch: int) -> int:
-    """The positions T of loss input ``t`` (executed value ``y``) the mean runs over: a pairwise input's queries, else
-    its lead (non-feature) entries per sequence (1 without a position axis, e.g. after a `position_reduce`)."""
-    lead = y.dim() - len(t.dims)
-    return y.shape[1] if lead == 3 else math.prod(y.shape[:lead]) // batch
+    """The count T of loss input ``t`` (executed value ``y``) the mean runs over (`positions.loss_count`): a pairwise
+    input's queries (`positions.query_rows`), else its lead (non-feature) entries per sequence (1 without a position
+    axis, e.g. after a `position_reduce`)."""
+    return y.shape[1] if query_rows(t) else math.prod(y.shape[:y.dim() - len(t.dims)]) // batch
 
 
 def _mean_loss(graph, logits, targets, batch: int):

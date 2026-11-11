@@ -220,7 +220,8 @@ class Linear(Primitive):
         ``scale`` is a multiplier fused into this use; ``None`` lets the engine derive it (only
         meaningful for a shared parameter: otherwise it duplicates the weight's own scale).
         ``positions``: P_eff, the independent positions this use's weight gradient sums over per step (default:
-        the graph's ``positions``).
+        the graph's ``positions``), times the broadcast feature dims' coordinates (``broadcast_positions``: independent
+        of the positions, so `positions.bind` transports only the declared part).
         ``uses``: the hard count of this parameter use (default: the graph's ``uses``); ``base_uses``: its value at
         the traced base build, before the broadcast feature dims (`Graph.base_uses`).
         """
@@ -230,13 +231,14 @@ class Linear(Primitive):
         if not over or x.dims[-len(over):] != over:
             raise ValueError(f"{name}: linear contraction must use trailing feature dims, got {over}")
         prefix = x.dims[:-len(over)]
-        for dim in prefix:
-            positions += dim.size
+        broadcast = sum((dim.size for dim in prefix), ONE)
+        positions += broadcast
         uses = graph._parameter_uses(x, over, uses, name, base_uses)
         if shared is None:
             p = graph._param(name, out, over, zero_init=zero_init)
             return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=False,
-                             factor=scale, free_axes=free_axes, positions=positions, uses=uses)
+                             factor=scale, free_axes=free_axes, positions=positions, broadcast_positions=broadcast,
+                             uses=uses)
         p = graph.params[shared]
         if parameter_transpose is None:
             transpose = (p.out_dims, p.in_dims) != (out, over) and (p.in_dims, p.out_dims) == (out, over)
@@ -245,7 +247,8 @@ class Linear(Primitive):
             transpose, read = parameter_transpose, (p.out_dims, p.in_dims)
         p = graph._param(shared, *read, group_dims=p.group_dims, shared=True)     # every member, as declared
         return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=transpose,
-                         factor=scale, free_axes=free_axes, positions=positions, uses=uses)
+                         factor=scale, free_axes=free_axes, positions=positions, broadcast_positions=broadcast,
+                         uses=uses)
 
     @staticmethod
     def conv(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], kernel: Dim, name: str, zero_init: bool = False,

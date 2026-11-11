@@ -1589,7 +1589,8 @@ def read_rank(geometry: ParamGeometry, lifted_by: Transform) -> RankReading:
     unknown = [count.what for count in terms if count.base is None]
     if unknown:
         raise ValueError(f"rank 'auto': unknown base {'; '.join(unknown)} (declare base sizes and base_uses, or "
-                         "trace the model)")
+                         "trace the model; a use whose loss gradient reaches a shrinking share of its positions has no "
+                         "base count: give the rank)")
     base = min(count.base for count in terms)
     tied = [count for count in terms if count.base == base]
     axes = sorted({axis for count in terms for axis in count.size.axes})

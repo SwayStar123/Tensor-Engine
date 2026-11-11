@@ -175,6 +175,20 @@ def weights_logits(t: Tensor) -> Tensor | None:
     return None if t.producer is None else of(t.producer).logits(t.producer)
 
 
+def weights_support(t: Tensor, count: Mono) -> Reach:
+    """The `Reach` of weights ``t``'s nonzero entries (``count`` positions, kept along the chain to its logits,
+    `weights_logits`): where the logits' gradient can be nonzero from all of ``t``, by each op's
+    `Primitive.gradient_share` down that chain."""
+    from . import of
+    logits, reach = weights_logits(t), FULL
+    while t is not logits:
+        op = t.producer
+        index = next(i for i, x in enumerate(op.inputs) if x is logits or weights_logits(x) is logits)
+        reach = of(op).gradient_share(op, index, reach, [count] * len(op.inputs), count)
+        t = op.inputs[index]
+    return reach
+
+
 def _stored_transposed(op: Op) -> bool:
     """Whether ``op`` reads its parameter from raw storage holding the matrix as (in, out) (a parameter map transposing
     it: `nn.Embedding`'s table); any other raw layout of a matrix has no orthogonal draw."""
