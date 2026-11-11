@@ -22,7 +22,7 @@ from tensor_engine.assumptions import (INIT_SIZED_STEP, LAYER_NORM_UNCORRELATED,
 from tensor_engine.claims.core import read_under
 from tensor_engine.geometry import PRESETS
 from tensor_engine.linting import lint
-from tensor_engine.provenance import gradient_premises
+from tensor_engine.provenance import gradient_premises, nonlinear_gradients
 from tensor_engine.solve import above_somewhere, evaluate_resolved
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.validate import SMALL_SIZES, conformance, fired
@@ -305,8 +305,9 @@ def _later_step_slope(d, quantity: str, step: int, ratios=(1, 4, 16, 64), seeds:
 
 def test_an_init_sized_step_above_its_training_gradient_is_reported_below_its_update(monkeypatch):
     """Under `GradientScale.INIT` W_r's step is sized at its init-scale gradient n^1/2, above its training-scale 1 (the
-    normaliser amplifies the init one). Both readings rest on the norms' premises (`gradient_premises`), so
-    `INIT_SIZED_STEP` stays stated on W_r and no gap is recorded. With those premises taken as holding (patched away),
+    normaliser amplifies the init one). Both readings rest on the norms' premises (`gradient_premises`) and pass the
+    norms' nonlinear inputs (`nonlinear_gradients`), so `INIT_SIZED_STEP` stays stated on W_r and no gap is recorded.
+    With those taken as holding (patched away),
     there is no over-step: in training the step is below its derived update by up to n^-1/2, a `NotMaximal` recorded
     BOUNDED. Measured: the first step at the delta, the 12th below it, within that gap. ln_r's two gradients agree on
     no premise: recorded DERIVED, no gap."""
@@ -315,6 +316,7 @@ def test_an_init_sized_step_above_its_training_gradient_is_reported_below_its_up
     assert INIT_SIZED_STEP in d.param_stated["W_r"]
     assert not any("W_r: " in o.reason for o in d.decided if o.name == INIT_SIZED_STEP.name)
     monkeypatch.setattr(solve, "gradient_premises", lambda graph, assumptions, scales: {})
+    monkeypatch.setattr(solve, "nonlinear_gradients", lambda graph, assumptions, scales: frozenset())
     d = derive_for(normalised_projection(), SGD, init)
     assert INIT_SIZED_STEP not in d.stated
     gaps = {p for i in d.issues if isinstance(i, NotMaximal) and "init-scale gradient" in i for p in i.params}
@@ -412,22 +414,34 @@ def relu_after_readout(offset: float) -> Graph:
     return g
 
 
+def relu_after_scaled_input(offset: float) -> Graph:
+    """`relu_after_readout` with the readout replaced by a dense input scaled by n^-1/2: no op upstream of the ReLU
+    states a premise, so only its own derivative's reading of its input carries the dependence."""
+    g = Graph()
+    vocab = g.dim("vocab")
+    z = g.bias(g.scale(g.input("x", vocab, encoding="dense"), Mono.of(width=Fraction(-1, 2)), "s"), "b")
+    g.loss(g.act(g.offset(z, "off", value=offset), "relu", "r"))
+    return g
+
+
 @pytest.mark.parametrize("scale,obligation", [(GradientScale.TRAINING, SGD_PEAK), (GradientScale.INIT, INIT_SIZED_STEP)],
                          ids=["training", "init"])
-def test_a_gradient_through_an_activation_rests_on_its_input_law(scale, obligation):
-    """b's gradient passes the ReLU, whose derivative reads its input's law at its value (not only its scale): its
-    readings rest on the premises upstream of that input, so the decision comparing them is not made and the
-    obligation stays stated on b. Measured: shifted below zero, b's step falls with width (the ReLU dies); shifted
-    above, it does not."""
+@pytest.mark.parametrize("build,offset,base", [(relu_after_readout, 0.25, {"vocab": 32, "d": 32}),
+                                               (relu_after_scaled_input, 1.0, {"vocab": 32})],
+                         ids=["readout", "scaled_input"])
+def test_a_gradient_through_an_activation_rests_on_its_input_law(scale, obligation, build, offset, base):
+    """b's gradient passes the ReLU, whose derivative reads its input's law at its value, not only its scale
+    (`nonlinear_gradients`), so the decision comparing b's readings is not made and the obligation stays stated on b.
+    Measured: shifted below zero, b's step falls with width (the ReLU dies); shifted above, it does not."""
     assumptions = Assumptions(gradient_scale=scale)
-    d = derive_for(relu_after_readout(-0.25), SGD, assumptions)
-    assert obligation in d.param_stated["b"] and gradient_premises(d.graph, d.assumptions, d.scales)["b"]
+    d = derive_for(build(-offset), SGD, assumptions)
+    assert obligation in d.param_stated["b"] and "b" in nonlinear_gradients(d.graph, d.assumptions, d.scales)
     assert not any(o.name == obligation.name for o in d.decided)
-    for offset in (-0.25, 0.25):
+    for shift in (-offset, offset):
         row = {(c.quantity, c.name): c for c in conformance(
-            relu_after_readout(offset), SGD, "width", ratios=(1, 2, 4, 8), base={"vocab": 32, "d": 32}, seeds=6,
-            gradient_scale=scale.value, assumptions=assumptions)}[("delta", "b")]
-        assert (row.error < -3 * row.se) if offset < 0 else not fired([row], SMALL_SIZES), (offset, row)
+            build(shift), SGD, "width", ratios=(1, 2, 4, 8), base=base, seeds=6, gradient_scale=scale.value,
+            assumptions=assumptions)}[("delta", "b")]
+        assert (row.error < -3 * row.se) if shift < 0 else not fired([row], SMALL_SIZES), (shift, row)
 
 
 @pytest.mark.parametrize("offset,kind", [(False, "layer"), (True, "rms")], ids=["no-offset", "rms-norm"])
