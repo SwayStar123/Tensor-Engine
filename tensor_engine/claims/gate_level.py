@@ -218,11 +218,65 @@ SPENT_LEVEL = Claim(
 """,
 )
 
+SEQUENTIAL_REJECTION_LEVEL = Claim(
+    name="sequential_rejection_level",
+    used_by=("gate 1a.1's decay-exclusion test over its registered looks: `look_level` spends each look's level and "
+             "`decay_exclusion` / `lack_of_fit` in experiments/release/coord.py reject \"E y lies in the decayed "
+             "family d (.) K\", the cone hull(G') of the decayed atoms G', so `certified_rejection_level` applies "
+             "with G'"),
+    statement=("The coded rejection, run at looks k < looks on the first n_k seeds of one seed stream (n_k >= 2, "
+               "thresholds thr_k >= q_k), has probability at most alpha of rejecting at some look when at each look "
+               "p37 (28)'s statistic exceeds q_k with probability at most alpha / 2^(k+1) (the hypothesis of "
+               "`certified_rejection_level` at eta = alpha / 2^(k+1)); the looks' events need no independence "
+               "(union bound, `spent_level`)."),
+    terms=(),
+    lean_identity=PROBABILITY + """
+  (W d : ℕ) (looks : ℕ) (n : ℕ → ℕ) (thr q : ℕ → ℝ) (α v : ℝ) (M : Matrix (Fin W) (Fin d) ℝ) (last : Fin W)
+  (amp : Fin d) (G : Set (Fin W → ℝ)) (θ : Fin W → ℝ) (y : Ω → ℕ → Fin W → ℝ)
+  (Sinv : ℕ → Ω → Matrix (Fin d) (Fin d) ℝ),
+  0 ≤ α → 0 < v → (∀ i, M i amp = if i = last then 1 / v else 0) → θ ∈ PointedCone.hull ℝ G →
+  (∀ k < looks, 2 ≤ n k ∧ q k ≤ thr k) →
+  let Z : ∀ k, Ω → Fin (n k) → Fin d → ℝ := fun k ω (s : Fin (n k)) => Mᵀ *ᵥ y ω s
+  let zbar : ℕ → Ω → Fin d → ℝ := fun k ω j => (∑ s, Z k ω s j) / (n k : ℝ)
+  let S : ℕ → Ω → Matrix (Fin d) (Fin d) ℝ :=
+    fun k ω i j => (∑ s, (Z k ω s i - zbar k ω i) * (Z k ω s j - zbar k ω j)) / ((n k : ℝ) - 1)
+  (∀ k < looks, ∀ ω, (Sinv k ω).IsSymm) → (∀ k < looks, ∀ ω (u : Fin d → ℝ), 0 ≤ u ⬝ᵥ (Sinv k ω *ᵥ u)) →
+  (∀ k < looks, ∀ ω, S k ω * Sinv k ω = 1) →
+  (∀ k < looks, volume {ω | q k < (n k : ℝ) * ⨅ t : ℝ, (zbar k ω - t • (Mᵀ *ᵥ θ)) ⬝ᵥ
+      (Sinv k ω *ᵥ (zbar k ω - t • (Mᵀ *ᵥ θ)))} ≤ ENNReal.ofReal (α / 2 ^ (k + 1))) →
+  volume {ω | ∃ k < looks, ∀ σ : ℝ, (σ = 1 ∨ σ = -1) → ∃ (w : Fin d → ℝ) (sh : ℝ),
+      (∀ g ∈ G, (M *ᵥ w) ⬝ᵥ g ≤ sh * g last) ∧
+      0 < ∑ s : Fin (n k), σ * ((M *ᵥ w - sh • Pi.single last 1) ⬝ᵥ y ω s) ∧
+      thr k < (n k : ℝ) * ((∑ s : Fin (n k), σ * ((M *ᵥ w - sh • Pi.single last 1) ⬝ᵥ y ω s)) ^ 2 *
+        ((n k : ℝ) - 1) / ((n k : ℝ) ^ 2 * (∑ s : Fin (n k), (σ * ((M *ᵥ w - sh • Pi.single last 1) ⬝ᵥ y ω s)) ^ 2 -
+          (∑ s : Fin (n k), σ * ((M *ᵥ w - sh • Pi.single last 1) ⬝ᵥ y ω s)) ^ 2 / (n k : ℝ))))}
+    ≤ ENNReal.ofReal α
+""",
+)
+
+SEQUENTIAL_EXACT_LEVEL = Claim(
+    name="sequential_exact_level",
+    used_by=("gate 1a.1's exact-law rejection over its registered looks, `look_level` and `lack_of_fit` in "
+             "experiments/release/coord.py"),
+    statement=("`exact_law_level` at every look: rejecting at some look k < looks (n_k zbar_k' S_k^-1 zbar_k above "
+               "thr_k >= q_k) has probability at most alpha when each look's Hotelling tail above q_k is at most "
+               "alpha / 2^(k+1) (`spent_level`)."),
+    terms=(),
+    lean_identity=PROBABILITY + """
+  (d looks : ℕ) (n thr q : ℕ → ℝ) (α : ℝ) (z : ℕ → Ω → Fin d → ℝ) (Sinv : ℕ → Ω → Matrix (Fin d) (Fin d) ℝ),
+  0 ≤ α → (∀ k < looks, q k ≤ thr k) →
+  (∀ k < looks, volume {ω | q k < n k * (z k ω ⬝ᵥ (Sinv k ω *ᵥ z k ω))} ≤ ENNReal.ofReal (α / 2 ^ (k + 1))) →
+  volume {ω | ∃ k < looks, thr k < n k * (z k ω ⬝ᵥ (Sinv k ω *ᵥ z k ω))} ≤ ENNReal.ofReal α
+""",
+)
+
 CLAIMS = (TWO_CONE_LEVEL, POLAR_SHIFT, CERTIFIED_DISTANCE, DRIFT_LEVEL, SIGN_TAIL_DOMINATION, PROJECTED_FORM,
-          CERTIFIED_REJECTION_LEVEL, EXACT_LAW_LEVEL, SIGN_REACH_LEVEL, SPENT_LEVEL)
+          CERTIFIED_REJECTION_LEVEL, EXACT_LAW_LEVEL, SIGN_REACH_LEVEL, SPENT_LEVEL,
+          SEQUENTIAL_REJECTION_LEVEL, SEQUENTIAL_EXACT_LEVEL)
 
 EXTRA_THEOREMS: tuple[str, ...] = ("GateLevel.two_cone_level_witness", "GateLevel.drift_level_witness",
-                                   "GateLevel.sign_tail_domination_witness")
+                                   "GateLevel.sign_tail_domination_witness",
+                                   "GateLevel.spent_level_witness")
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

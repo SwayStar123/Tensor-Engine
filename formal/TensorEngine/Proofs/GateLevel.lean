@@ -3,6 +3,7 @@
    `Proofs/GateLevel/*.lean`. -/
 import TensorEngine.Proofs.GateLevel.Compose
 import TensorEngine.Proofs.GateLevel.Drift
+import TensorEngine.Proofs.GateLevel.Looks
 import TensorEngine.Proofs.GateLevel.SignReach
 
 namespace TensorEngine
@@ -26,5 +27,12 @@ theorem exact_law_level_identity_holds : exact_law_level_identity := GateLevel.e
 
 theorem certified_rejection_level_identity_holds : certified_rejection_level_identity :=
   GateLevel.certified_rejection_level
+
+theorem spent_level_identity_holds : spent_level_identity := GateLevel.spent_level
+
+theorem sequential_rejection_level_identity_holds : sequential_rejection_level_identity :=
+  GateLevel.sequential_rejection_level
+
+theorem sequential_exact_level_identity_holds : sequential_exact_level_identity := GateLevel.sequential_exact_level
 
 end TensorEngine
