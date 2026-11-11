@@ -2331,21 +2331,12 @@ def test_a_rank_one_polar_router_step_exceeds_its_aligned_reading_as_experts_gro
     """Muon or two-sided SOAP read at rank one: the router's update reads ALIGNED (`summed router update`), but over 16
     positions per step the executed step is U V^T over the gradient's 16 directions (SOAP: Adam in its own eigenbases),
     Muon's polar step: the routed change lies above the reading's ceiling, as flat Muon's does
-    (`test_a_fixed_k_flat_router_update_exceeds_its_reading_as_experts_grow`)."""
+    (`test_a_fixed_k_flat_router_update_exceeds_its_reading_as_experts_grow`). The aligned reading rests on the
+    declared rank (`rank_one_gradient`: 16 positions are not few beside 16-64 experts), which W_router's rule states."""
     d, routed, ceiling = _rank_one_router(step)
     assert dict(d.assumptions.structures)["W_router"] == Structure.ALIGNED and SUMMED_ROUTER_UPDATE in d.stated
+    assert "rank_one_gradient" in {s.name for s in parameterize(d, RANK_ONE_STEPS[step])["W_router"].assumes}
     assert routed.measured > ceiling, (routed, ceiling)
-
-
-@pytest.mark.xfail(strict=True, reason="route._unsplit (primitives/route.py:158) refuses by the router's structure, "
-                   "and Orthogonal.structure / Rotated.structure (calculus.py:1937, 2379) read rank 'one' ALIGNED though "
-                   "`rank_one_gradient` states only a Θ(1) rank: over 16 positions the step is flat, so the over-step "
-                   "is read under `summed router update` instead of refused")
-@pytest.mark.parametrize("step", sorted(RANK_ONE_STEPS))
-def test_a_rank_one_polar_router_step_is_refused_as_experts_grow(step):
-    d, _, _ = _rank_one_router(step)
-    assert [i.params for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i] == [
-        ("W_router",)]
 
 
 # seeds giving every check of the Muon granularity run k se within the allowance (`validate.gate`'s power rule)

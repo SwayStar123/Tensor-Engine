@@ -99,6 +99,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 
 - **Test-result cache (task 111).** The fast tier is 20 min of real computing per PR: reuse a pass only when all the test
   ran is unchanged, shown by mutation checks; trains and release always run in full.
+- **A declared rank='one' is not checked against the graph.** Muon / SOAP rank='one' on a router over 16 positions
+  per step reads aligned (`rank_one_gradient`, stated) and escapes the unsplit-router refusal; its routed change
+  rises above the reading as experts grow 16 -> 64. The rank='auto' reading counts the terms per step (R = 16 here):
+  refuse or flag a declared rank below it. Reproducer: `tests/test_routing.py`
+  `test_a_rank_one_polar_router_step_exceeds_its_aligned_reading_as_experts_grow`.
 - **A parameter only absorbed is live.** A trained scalar broadcast over the features into a gain-free LayerNorm (centring
   removes it) and into the logits as a class-constant shift (logsumexp ignores it) has an exactly zero gradient, yet
   `onset.invariant_params` keeps it live: the backward sweep follows no `FEATURES` shift (`absorption` reads it forward
