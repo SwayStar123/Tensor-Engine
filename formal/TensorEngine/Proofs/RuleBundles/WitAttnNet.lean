@@ -161,7 +161,7 @@ theorem upper_one_fn : Upper anA anr (fun _ => (1 : ℝ)) one := ⟨1, fun N hN 
 
 /-- On the witness's ray, mean plus noise (its weights are independent of its values, `AttendReal`) bounds the output
     with the covariance term too. -/
-theorem attendOverlap_of_meanNoise {qw qv ql qz : ChangeQ} {keys eff e ag : Exp}
+private theorem attendOverlap_of_meanNoise {qw qv ql qz : ChangeQ} {keys eff e ag : Exp}
     (h : AttendClaims anA anr qw qv qz keys eff ag) (hl : Nonneg ql.1) :
     AttendOverlapClaims anA anr qw qv ql qz keys eff e ag := by
   obtain ⟨n, qm, G, Km, K, hn, hG, ⟨nw, nm, nv, nG, nch⟩, hz, hcommon, hF, hid⟩ := h

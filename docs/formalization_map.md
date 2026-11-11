@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (30163 of 335452 lines); **claim-count share: 20%** (214 of 1057 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (47023 of 335452 lines).
+- **single-source (claims the engine reads): 9%** (30163 of 335480 lines); **claim-count share: 20%** (214 of 1057 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (47051 of 335480 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 37924 lines, of which 20033 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -65,7 +65,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 |---|---:|---:|---|
 | rule | 30158 | 9.0% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 5 | 0.0% | claims -> executor (the training code reads the claim) |
-| rule model | 47023 | 14.0% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
+| rule model | 47051 | 14.0% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 53 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
@@ -84,7 +84,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | LrTransfer | 31655 | 0% | extra | 0 / 10 | - | 174 (0) |
 | Blocks | 25710 | 0% | extra | 0 / 44 | - | 623 (0) |
 | - | 25130 | 58% | rule model | - | - | 619 (0) |
-| RuleCheck | 16542 | 90% | rule model | 0 / 8 | - | 76 (0) |
+| RuleCheck | 16570 | 90% | rule model | 0 / 8 | - | 76 (0) |
 | DepthRay | 11833 | 0% | extra | 0 / 23 | - | 373 (0) |
 | CLT | 8274 | 0% | extra | 0 / 34 | - | 447 (0) |
 | BlockDepthTwo | 8122 | 0% | cited | 0 / 8 | - | 106 (0) |
@@ -226,13 +226,13 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 | RuleCheck | 7 / 8 | 303 / 422 |
 | UpdateActions | 1 / 10 | 5 / 25 |
 | TrainedRules | 10 / 20 | 8 / 47 |
-| RuleBundles | 0 / 14 | 2 / 25 |
+| RuleBundles | 0 / 14 | 2 / 24 |
 | TrainedDeep | 9 / 10 | 1 / 50 |
 | TrainedAttention | 6 / 13 | 1 / 67 |
 | TrainedStack | 10 / 26 | 0 / 158 |
 | AbsInt | 64 / 64 | 50 / 50 |
 
-477 of 3271 theorem roots.
+477 of 3270 theorem roots.
 
 ### Flags: the engine relies on it, nothing proves it
 
@@ -267,7 +267,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - route crossing — conditional modelling assumption, not proved — the flip term's lower side: a step within the margin reverses the cutoff pair with probability bounded below (p22 eq. 19); consequence proved: `RouteFlips.route_flip` (rule). At `assumptions.ROUTE_CROSSING`, `primitives.route.ROUTE_CROSSING`
 - route margin — conditional modelling assumption — the flip fraction's power modulus (beta: `Assumptions.route_margin_exponent`, default 1) at the ranking tensor; Lean proves the flip probability's power bracket and its exponent reading (claims.ROUTE_FLIP), not the margin's law (p22 Lemmas 8-9, unverified); consequence proved: `RouteFlips.route_flip` (rule). At `assumptions.ROUTE_MARGIN`, `primitives.route.ROUTE_MARGIN`
 - router's own descent — conditional modelling assumption — the weights' change takes its exponents from the router's per-position descent step; claims.ROUTE_WEIGHTS_SPLIT proves its consequence for i.i.d. Gaussian values only; consequence proved: `Routing.route_weights_split` (rule). At `assumptions.ROUTER_OWN_DESCENT`, `primitives.route.ROUTER_OWN_DESCENT`
-- score remainder — conditional regime — the exact attention output's mean square is at most a constant times sigma_v^2 (m + lambda P), proved for scores bounded on every draw with M^4 P^1/2 <~ m + lambda P (linked to the rule model's overlap read on the executed ops); ids through a lookup at Theta(1) scores and Gaussian W_q, W_k rest on p36 (2) / (50), cited; consequence proved: `AttentionScale.attention_score_scale_moment` (rule). At `assumptions.SCORE_REMAINDER`, `primitives.attend.SCORE_REMAINDER`
+- score remainder — conditional regime — the exact attention output within a constant of its linearised bound, proved under bounded scores, cited (p36) otherwise; consequence proved: `AttentionScale.attention_score_scale_moment` (rule). At `assumptions.SCORE_REMAINDER`, `primitives.attend.SCORE_REMAINDER`
 - selection bias — conditional modelling approximation — a biased selection's margin is read at the scores' scale; a bias updated between steps re-selects outside the graph; consequence proved: `RouteFlips.route_flip` (rule). At `primitives.route.SELECTION_BIAS`
 - spread pooling — conditional modelling assumption — pooled inputs may remain correlated instead of averaging down; consequence proved: `Compression.convex_mean_plus_noise` (rule). At `primitives.pool.SPREAD_POOLING`, `primitives.pool.Pool.assumes`
 - spread routing weights — conditional modelling assumption — routers may concentrate mass on a bounded number of experts; consequence proved: `Routing.route_normalizer` (rule). At `primitives.route.SPREAD_ROUTING`, `primitives.route.Route.assumes`

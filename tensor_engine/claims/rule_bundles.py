@@ -47,7 +47,6 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.Bundles.atWitness_claims",
     "Rules.Bundles.rsWitness_claims",
     "Rules.Bundles.attn_witness_bounds",
-    "Rules.Bundles.attendOverlap_of_meanNoise",
     "Rules.Bundles.deep_witness_bounds",
     # the same rays for the primitive-hypothesis constructors: moving spread weights with a value change on their most
     # peaked draws (p2's true constant above 1, the value change not concentrated), a nonzero propagated change through
@@ -197,9 +196,10 @@ ATTEND_CLAIMS_REAL = Claim(
     name="attend_claims_real",
     used_by=("`deep_adam_bounds`: the per-op bundle `AttendClaims` (Proofs/RuleCheck/ConcreteAttn.lean), the only "
              "rule-level bundle of the attention block that was not derived (round 3); not `attn_plain_adam_bounds`, "
-             "whose attend reads the score-value covariance (q, k, v of one input: P is not independent of V) and "
-             "takes `AttendOverlapClaims` as a hypothesis (its witness `attn_witness_bounds` meets it from this "
-             "bundle, `attendOverlap_of_meanNoise`)"),
+             "whose attend reads the score-value covariance and takes `AttendOverlapClaims` as a hypothesis (its "
+             "witness `attn_witness_bounds` meets it from this bundle): for q, k, v of one fixed shared input W_v is "
+             "independent of (W_q, W_k); what fails is the cross-mass bound rho at the values' common part when "
+             "lambda P is comparable to it"),
     statement=(_SEMANTICS + " For one REPRESENTATIVE query row of a real attention (the causal mask makes the number of "
                "attended keys vary by row; the row's key count is the full T and the bundle is for a typical row, "
                "a row average is not covered) (`Rules.Bundles.AttendData`: the weights P over T keys, a count of "
@@ -228,6 +228,8 @@ ATTEND_CLAIMS_REAL = Claim(
                "Theta(E avgMs V); this is "
                "round-3 finding 1, spread attention for the keys reading), independence of P and V (at init with "
                "fixed tokens (W_q, W_k) are independent of W_v; in a trained network both depend on all weights), "
+               "the cross-mass bound rho (a hypothesis here and of `deep_adam_bounds_derived`; it fails at the values' "
+               "common part when lambda P is comparable), "
                "the product bounds for the changes (the gradient-independence assumption fails for a network "
                "trained by backpropagation; the deterministic parts survive), the other bundles of the network."),
     terms=(),
@@ -244,7 +246,8 @@ ATTEND_CLAIMS_SPREAD = Claim(
     used_by=("`deep_adam_bounds`: the `AttendClaims` slot when the scores are bounded on "
              "every draw (qk-norm with a bounded score scale, or zero-init queries) and the tokens are fixed, "
              "assumptions.SPREAD_ATTENTION in pointwise form discharging p2; not `attn_plain`'s Gaussian W_q, W_k "
-             "without qk-norm over a random embedding, nor the overlap branch (P is not independent of V there)"),
+             "without qk-norm over a random embedding, nor the overlap branch (its token-Gram condition, a hypothesis here "
+             "as rho is in `attend_claims_real`, fails at the values' common part when lambda P is comparable)"),
     statement=(_SEMANTICS + " As `attend_claims_real` (one query row, `Rules.Bundles.AttendData`, T keys of order "
                "N^keys, d >= 1), with primitive hypotheses in place of fields of `AttendReal` (built by "
                "`Rules.Bundles.AttendReal.ofSpreadLinear`): P the executed causal softmax row at a query q of "

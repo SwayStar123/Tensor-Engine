@@ -104,10 +104,11 @@ _HYPS = (
     "`abs_adamDir_le_cs`; any gradient sequence), the gains are bounded, eps >= 0, the base point's norm inputs have mean "
     "square at least xl (embed, every position) and xlf (the residual sum), the query row attends all keys; NOTHING "
     "about how the steps depend on the init weights (this is what makes it the trained network); (3) the base point's "
-    "FORWARD claims, which hold at initialisation: "
+    "FORWARD claims, assumed to hold at initialisation: "
     "E[1_E ms(scores)] <= K_S kappa^2 D q_q q_k, E[1_E ms(attn)] <= K_Z (q_v / T + q_v q_s N^(2 e)) with q_s the "
     "scores' quantity and e = width^-1/2 the engine's overlap exponent (`fZ`, `zBound`: the values' common part and "
-    "the score-value covariance term, not value independence), E[1_E ms(logits)] <= K_U ku^2 sU^2 "
+    "the score-value covariance term, not value independence; assumed at init, SCORE_REMAINDER, proved only for the "
+    "Gaussian witness at its common part, `fZ_ok`), E[1_E ms(logits)] <= K_U ku^2 sU^2 "
     "d_model gamma_f^2; (4) the truncated mean squares of the attention output and of the changes of W_o, the residual sum and ln_f integrable (`iZ`, `iO`, `iR`, `iY`). ")
 
 _NOT_COVERED = (
@@ -119,10 +120,9 @@ _NOT_COVERED = (
     "(the model's channel decomposition only); several query rows; weight decay, retraction, per-group rescaling of the "
     "learning rate beyond eta_s; the forward claims at a GROWN base point (the readout's forward is an init value, "
     "round-4 finding 7); `fZ` (either term) with a repeated-token vocabulary of size o(T) (then the "
-    "attention output's init scale is Theta(ms v), not ms v / T: `tests/test_claims_trained_attention.py`); `fZ` is a "
-    "hypothesis, proved for the Gaussian witness at its common part (`fZ_ok`, distinct tokens), not derived from "
-    "claims.ATTENTION_SCORE_SCALE_MOMENT (`fwdHyp_attend_overlap_of_claim` covers the forward on the executed ops "
-    "under its own premises, SCORE_REMAINDER otherwise).")
+    "attention output's init scale is Theta(ms v), not ms v / T: `tests/test_claims_trained_attention.py`); `fZ` in general "
+    "(`fwdHyp_attend_overlap_of_claim` gives the rule model's forward hypothesis for one fixed input, in sigma_v^2 and "
+    "lambda, and is not wired into these cores; it has no witness on a ray).")
 
 TRAINED_ATTENTION_ADAM_ENTRIES = Claim(
     name="trained_attention_adam_entries",

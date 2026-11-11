@@ -4,8 +4,9 @@
    (`ResidualReal`) whose quantities they are (`q i = ...`: the graph's tensor quantities are those of the real
    objects; the representative branch's are the layer averages, the values' the key average). It also states the
    evaluator's run (`EvaluatesTo`) whose values bound the real network. `attn_plain_adam_bounds` has no such form:
-   its attend reads the score-value covariance (q, k, v of one input, so the weights are not independent of the
-   values), and its `AttendOverlapClaims` stays a hypothesis.
+   its attend reads the score-value covariance (for one fixed shared input W_v is independent of (W_q, W_k); what
+   fails is `AttendReal`'s cross-mass bound ρ at the values' common part when λP is comparable), and its
+   `AttendOverlapClaims` stays a hypothesis. The same ρ is a hypothesis here.
 
    Remaining hypotheses, besides the other per-op bundles (unchanged, derived separately by Link3-9 / LinkBundles):
    * attention: the weights a random probability row independent of the values; the values' second moment

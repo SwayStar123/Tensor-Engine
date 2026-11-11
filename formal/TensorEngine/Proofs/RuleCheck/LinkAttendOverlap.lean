@@ -21,11 +21,12 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityM
     norm `d`), the scores of row `t0` by `contract` (factor `c`) on base scores `s0`, `causalSoftmaxRow`, `attend`.
     Premises:
     `attention_exact_moment_dominated`'s (Theorem A's moments, scores within `M ≤ M₀` on the attended keys for every
-    draw, `M⁴ √P ≤ K (m + λP)`), the overlap read `P ≤ C N^(2e)` (`hP`, the GRAM_ACROSS_POSITIONS premise), and the
-    values' common part `m N^eff ≤ Km` (`hcommon`, the value-independence assumption), with `w = causalSoftmaxRow t0
-    s0`, `m = wᵀCw`, `P = wᵀ(C∘C)w`, `λ = c² n σq² σk²`, `T` of order `N^keys`. The inputs' quantities: the executed
-    weights' E ms, `σv²` and `λ`; the common part `σv² m`. `n² E ms(weights) ≥ 1 / cT²` (a probability row) carries
-    `σv² (m + λP)` to the rule's terms. -/
+    draw, `M⁴ √P ≤ K (m + λP)`), the overlap read `P ≤ C (N^(2e) + N^-keys)` (`hP`; the `1/T` part is the floor
+    `P ≥ Σ w² ≥ 1/T` of normed inputs), `λ ≤ L` (`hL`), and the values' common part `m N^eff ≤ Km` (`hcommon`, the
+    value-independence assumption), with `w = causalSoftmaxRow t0 s0`, `m = wᵀCw`, `P = wᵀ(C∘C)w`,
+    `λ = c² n σq² σk²`, `T` of order `N^keys`. For one FIXED input `h`. The inputs' quantities: the executed weights'
+    E ms, `σv²` and `λ`; the common part `σv² m`. `n² E ms(weights) ≥ 1 / cT²` (a probability row) carries
+    `σv² (m + λP)` to the rule's terms, `λP`'s `1/T` part to the noise term `n qw σv²`. -/
 theorem fwdHyp_attend_overlap_of_claim {op : OpInfo} (hk : op.kind = "attend") {kx eff e : Exp}
     (hkeys : op.keys = some kx) {p : Option ParamScales} {ctx : Ctx}
     (hcoh : op.outputName ∈ ctx.assumptions.coherentAverages)
@@ -50,7 +51,9 @@ theorem fwdHyp_attend_overlap_of_claim {op : OpInfo} (hk : op.kind = "attend") {
         + c N ^ 2 * nh N * σq N ^ 2 * σk N ^ 2 * DeltaMemory.gramQuad (h N) (Ops.causalSoftmaxRow (t0 N) (s0 N))))
     (hT : SizeTheta A r T kx) (C : ℝ)
     (hP : ∀ N : ℝ, 1 ≤ N →
-      DeltaMemory.gramQuad (h N) (Ops.causalSoftmaxRow (t0 N) (s0 N)) ≤ C * N ^ (2 * val A r e))
+      DeltaMemory.gramQuad (h N) (Ops.causalSoftmaxRow (t0 N) (s0 N))
+        ≤ C * (N ^ (2 * val A r e) + N ^ (-val A r kx)))
+    (L : ℝ) (hL : ∀ N : ℝ, 1 ≤ N → c N ^ 2 * nh N * σq N ^ 2 * σk N ^ 2 ≤ L)
     (Km : ℝ) (hcommon : ∀ N : ℝ, 1 ≤ N → meanSq (h N) (Ops.causalSoftmaxRow (t0 N) (s0 N)) * N ^ val A r eff ≤ Km) :
     FwdHypPrim A r op p ctx
       ((EQ Ω T fun N ω => Ops.causalSoftmaxRow (t0 N) fun k => s0 N k + Ops.contract (c N)
@@ -68,7 +71,7 @@ theorem fwdHyp_attend_overlap_of_claim {op : OpInfo} (hk : op.kind = "attend") {
     (fun N hN => by
       rw [mul_assoc, mul_comm Km]
       exact mul_le_mul_of_nonneg_left (hcommon N hN) (sq_nonneg _))
-    (|AK| * cT ^ 2 * (1 + |C|)) (fun N hN => ?_)
+    (|AK| * cT ^ 2 * (1 + |C| * (1 + |L|))) (fun N hN => ?_)
   set w := Ops.causalSoftmaxRow (t0 N) (s0 N)
   set lam := c N ^ 2 * nh N * σq N ^ 2 * σk N ^ 2
   set n := N ^ val A r kx
@@ -148,32 +151,57 @@ theorem fwdHyp_attend_overlap_of_claim {op : OpInfo} (hk : op.kind = "attend") {
   have hnw : 0 ≤ n ^ 2 * qw := by positivity
   have hX1 : σv N ^ 2 * meanSq (h N) w ≤ cT ^ 2 * (n ^ 2 * qw * (σv N ^ 2 * meanSq (h N) w)) := by
     nlinarith [mul_le_mul_of_nonneg_right hG hmean]
-  have hX2 : σv N ^ 2 * (lam * DeltaMemory.gramQuad (h N) w)
-      ≤ cT ^ 2 * |C| * (n ^ 2 * qw * (σv N ^ 2 * lam * N ^ (2 * val A r e))) := by
-    have h1 : σv N ^ 2 * lam * DeltaMemory.gramQuad (h N) w ≤ σv N ^ 2 * lam * (|C| * N ^ (2 * val A r e)) :=
-      mul_le_mul_of_nonneg_left ((hP N hN).trans (mul_le_mul_of_nonneg_right (le_abs_self C) hNe)) hlam
-    have h2 := mul_le_mul_of_nonneg_right hG (by positivity : 0 ≤ σv N ^ 2 * lam * (|C| * N ^ (2 * val A r e)))
-    nlinarith
-  have hX3 : 0 ≤ n * qw * σv N ^ 2 := by positivity
-  have hR : 0 ≤ σv N ^ 2 * (meanSq (h N) w + lam * DeltaMemory.gramQuad (h N) w) := by
-    have hl : 0 ≤ lam := by positivity
-    exact mul_nonneg (sq_nonneg _) (add_nonneg (meanSq_nonneg _ _)
-      (mul_nonneg hl (gramQuad_nonneg (h := h N) (causalSoftmaxRow_nonneg (t0 N) (s0 N)))))
+  have hnpos : 0 < n := Real.rpow_pos_of_pos (by linarith) _
+  have hinv : n⁻¹ ≤ cT ^ 2 * (n * qw) := by
+    have := mul_le_mul_of_nonneg_left hG (inv_nonneg.2 hnpos.le)
+    rwa [mul_one, show n⁻¹ * (cT ^ 2 * (n ^ 2 * qw)) = cT ^ 2 * (n * qw) by field_simp] at this
+  have hlamL : lam ≤ |L| := (hL N hN).trans (le_abs_self L)
+  set e1 := n ^ 2 * qw * (σv N ^ 2 * meanSq (h N) w)
+  set e2 := n ^ 2 * qw * (σv N ^ 2 * lam * N ^ (2 * val A r e))
+  set e3 := n * qw * σv N ^ 2
+  have he1 : 0 ≤ e1 := mul_nonneg hnw hmean
+  have he2 : 0 ≤ e2 := mul_nonneg hnw (mul_nonneg hlam hNe)
+  have he3 : 0 ≤ e3 := mul_nonneg (mul_nonneg hnpos.le hq0) (sq_nonneg _)
+  have hR : 0 ≤ σv N ^ 2 * (meanSq (h N) w + lam * DeltaMemory.gramQuad (h N) w) :=
+    mul_nonneg (sq_nonneg _) (add_nonneg (meanSq_nonneg _ _)
+      (mul_nonneg (by positivity) (gramQuad_nonneg (h := h N) (causalSoftmaxRow_nonneg (t0 N) (s0 N)))))
+  -- λP ≤ |C| (λ N^(2e) + λ/n), the second part on the noise term
+  have hX2 : σv N ^ 2 * (lam * DeltaMemory.gramQuad (h N) w) ≤ cT ^ 2 * |C| * e2 + cT ^ 2 * |C| * |L| * e3 := by
+    have h1 : σv N ^ 2 * lam * DeltaMemory.gramQuad (h N) w
+        ≤ σv N ^ 2 * lam * (|C| * (N ^ (2 * val A r e) + n⁻¹)) := by
+      have hneg : N ^ (-val A r kx) = n⁻¹ := Real.rpow_neg (by linarith) _
+      exact mul_le_mul_of_nonneg_left ((hneg ▸ hP N hN).trans (mul_le_mul_of_nonneg_right (le_abs_self C)
+        (add_nonneg hNe (inv_nonneg.2 hnpos.le)))) hlam
+    have ha := mul_le_mul_of_nonneg_right hG (mul_nonneg hlam (mul_nonneg (abs_nonneg C) hNe))
+    have hb : σv N ^ 2 * lam * |C| * n⁻¹ ≤ σv N ^ 2 * |L| * |C| * (cT ^ 2 * (n * qw)) :=
+      mul_le_mul (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left hlamL (sq_nonneg _)) (abs_nonneg C)) hinv
+        (inv_nonneg.2 hnpos.le) (by positivity)
+    have hsplit : σv N ^ 2 * lam * (|C| * (N ^ (2 * val A r e) + n⁻¹))
+        = 1 * (σv N ^ 2 * lam * (|C| * N ^ (2 * val A r e))) + σv N ^ 2 * lam * |C| * n⁻¹ := by ring
+    have e' : cT ^ 2 * (n ^ 2 * qw) * (σv N ^ 2 * lam * (|C| * N ^ (2 * val A r e))) = cT ^ 2 * |C| * e2 := by
+      simp only [e2]
+      ring
+    have e'' : σv N ^ 2 * |L| * |C| * (cT ^ 2 * (n * qw)) = cT ^ 2 * |C| * |L| * e3 := by
+      simp only [e3]
+      ring
+    rw [← mul_assoc]
+    linarith
   have hS : σv N ^ 2 * (meanSq (h N) w + lam * DeltaMemory.gramQuad (h N) w)
-      ≤ cT ^ 2 * (1 + |C|) * (n ^ 2 * qw * (σv N ^ 2 * meanSq (h N) w)
-        + n ^ 2 * qw * (σv N ^ 2 * lam * N ^ (2 * val A r e)) + n * qw * σv N ^ 2) := by
-    have e1 : 0 ≤ n ^ 2 * qw * (σv N ^ 2 * meanSq (h N) w) := mul_nonneg hnw hmean
-    have e2 : 0 ≤ n ^ 2 * qw * (σv N ^ 2 * lam * N ^ (2 * val A r e)) := by positivity
-    nlinarith [mul_nonneg (sq_nonneg cT) (abs_nonneg C), mul_nonneg (mul_nonneg (sq_nonneg cT) (abs_nonneg C)) e1,
-      mul_nonneg (sq_nonneg cT) e2, mul_nonneg (sq_nonneg cT) hX3,
-      mul_nonneg (mul_nonneg (sq_nonneg cT) (abs_nonneg C)) hX3]
+      ≤ cT ^ 2 * (1 + |C| * (1 + |L|)) * (e1 + e2 + e3) := by
+    have hd : cT ^ 2 * (1 + |C| * (1 + |L|)) * (e1 + e2 + e3) - (cT ^ 2 * e1 + cT ^ 2 * |C| * e2
+        + cT ^ 2 * |C| * |L| * e3) = cT ^ 2 * ((|C| + |C| * |L|) * e1 + (1 + |C| * |L|) * e2 + (1 + |C|) * e3) := by
+      ring
+    have hd0 : 0 ≤ cT ^ 2 * ((|C| + |C| * |L|) * e1 + (1 + |C| * |L|) * e2 + (1 + |C|) * e3) :=
+      mul_nonneg (sq_nonneg _) (add_nonneg (add_nonneg (mul_nonneg (by positivity) he1)
+        (mul_nonneg (by positivity) he2)) (mul_nonneg (by positivity) he3))
+    linarith
   calc _ ≤ AK * σv N ^ 2 * (meanSq (h N) w + lam * DeltaMemory.gramQuad (h N) w) := hz'
     _ ≤ |AK| * (σv N ^ 2 * (meanSq (h N) w + lam * DeltaMemory.gramQuad (h N) w)) := by
         rw [mul_assoc]
         exact mul_le_mul_of_nonneg_right (le_abs_self _) hR
-    _ ≤ |AK| * (cT ^ 2 * (1 + |C|) * (n ^ 2 * qw * (σv N ^ 2 * meanSq (h N) w)
-        + n ^ 2 * qw * (σv N ^ 2 * lam * N ^ (2 * val A r e)) + n * qw * σv N ^ 2)) :=
-        mul_le_mul_of_nonneg_left hS (abs_nonneg _)
-    _ = _ := by ring
+    _ ≤ |AK| * (cT ^ 2 * (1 + |C| * (1 + |L|)) * (e1 + e2 + e3)) := mul_le_mul_of_nonneg_left hS (abs_nonneg _)
+    _ = _ := by
+        simp only [e1, e2, e3]
+        ring
 
 end TensorEngine.Rules

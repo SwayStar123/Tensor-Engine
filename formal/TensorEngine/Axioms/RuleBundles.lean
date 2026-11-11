@@ -37,7 +37,6 @@ namespace TensorEngine
 #print axioms Rules.Bundles.atWitness_claims
 #print axioms Rules.Bundles.rsWitness_claims
 #print axioms Rules.Bundles.attn_witness_bounds
-#print axioms Rules.Bundles.attendOverlap_of_meanNoise
 #print axioms Rules.Bundles.deep_witness_bounds
 #print axioms Rules.Bundles.asWitness_claims
 #print axioms Rules.Bundles.asWitness_p2_gt

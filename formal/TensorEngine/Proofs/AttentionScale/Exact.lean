@@ -321,9 +321,9 @@ theorem attention_exact_moment_le_two [IsProbabilityMeasure μ] {T n m d : ℕ}
   nlinarith [sq_nonneg (x - y)]
 
 /-- **Rule-model form.** Query input of squared norm `d` (so `λ = c² n σq² σk²`), `M ≤ M₀` and `M⁴ √P ≤ K (m + λP)`:
-    `E o_j² ≤ (2 + 8e^{4M₀}K) σv² (m + λP)`, an upper bound only. `hz` holds for every draw: a width-independent `M₀`
-    needs `c n ‖h‖₁² ≲ 1`, not `c = d_h^-1/2` or `d_h^-1` with dense inputs. `hK` is informative only where
-    `√P ≲ m + λP`: dense inputs (`P = Θ(1)`) with `M⁴ ≲ λ`; ids through a lookup at `Θ(1)` scores (`P ~ 1/d`) and
+    `E o_j² ≤ (2 + 8e^{4M₀}K) σv² (m + λP)`, an upper bound only. `hz` holds for every draw: entries `±σ/√d` give
+    `|z_k| ≤ c n σq σk ‖h_t0‖₁ ‖h_k‖₁ / d`, a width-independent `M₀` when that is `≲ 1`. `hK` is informative only where
+    `√P ≲ m + λP`: dense inputs (`P = Θ(1)`) with `M⁴ ≲ m + λ`; ids through a lookup at `Θ(1)` scores (`P ~ 1/d`) and
     Gaussian `W_q, W_k` rest on p36 (2) / (50) (ζ ≤ 0, head dim > 32 s₀), cited. -/
 theorem attention_exact_moment_dominated [IsProbabilityMeasure μ] {T n m d : ℕ}
     (Wq Wk : Ω → Fin n → Fin d → ℝ) (Wv : Ω → Fin m → Fin d → ℝ)

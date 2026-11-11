@@ -41,12 +41,12 @@ ATTENTION_SCORE_SCALE_MOMENT = Claim(
                "Deterministic, weights w >= 0 summing to 1, inputs of squared norm d, lambda >= 0: "
                "(m + lambda P) / (1 + 2 lambda) <= m + lambda A <= m + lambda P, and m^2 <= P - H_0 <= 4 m for "
                "p36's H_0 = P - 4 mu^T Q mu + 3 m^2. Exponent reading, a bound: m + lambda P bounds (3)'s m + lambda A above, "
-               "and below within 1 + 2 lambda (two-sided only for bounded lambda, (4)); the exact output's comparison "
-               "is the regime (SCORE_REMAINDER): proved for scores bounded by M on the attended keys for every draw "
-               "(`AttentionScale.attention_exact_moment_le`: E o^2 <= sigma_v^2 (sqrt(m + lambda A) + 2 e^{2M} M^2 "
-               "P^1/4)^2; `_le_two`, `_dominated`; witness `attention_exact_witness`), an upper bound only; bounded-entry inits give such M, "
-               "width-independent only when c n |h|_1^2 <~ 1, and Gaussian W_q, W_k do not; the general case is p36 "
-               "(2) / (50), cited."),
+               "and below within 1 + 2 lambda ((4)). The exact output (SCORE_REMAINDER), for scores within M on the "
+               "attended keys for every draw: E o^2 <= sigma_v^2 (sqrt(m + lambda A) + 2 e^{2M} M^2 P^1/4)^2 "
+               "(`AttentionScale.attention_exact_moment_le`; `_le_two`, `_dominated`; witness "
+               "`attention_exact_witness`), an upper bound; entries +-sigma/sqrt(d) give |z_k| <= c n sigma_q "
+               "sigma_k |h_t0|_1 |h_k|_1 / d, width-independent when that is <~ 1; Gaussian W_q, W_k give no such M "
+               "(p36 (2) / (50), cited)."),
     terms=((("common", F(1)),), (("logits", F(1)), ("overlap", F(1)))),
     counts=(),
     terms_kind="bound",
