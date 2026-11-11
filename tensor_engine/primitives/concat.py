@@ -19,6 +19,7 @@ from .base import (HELD, MASKED, MOVES_COORDINATES, POSITION_WISE, SHIFTS, ZERO,
 from .dependence import Gather
 from .keymask import Visibility
 from .softmax import noted_visibility
+from ..tp import LimitRefusal
 
 
 def _share(part: str):
@@ -305,7 +306,7 @@ class Concat(Gather, Primitive):
         """The parts placed side by side along the positions (or the keys of a pairwise tensor), a linear sum of the
         parts' series; their key masks are concatenated too (a part without a mask is fully visible)."""
         if op.attrs.get("along") != "positions":
-            raise NotImplementedError(f"concat {op.output.name} along features is not executed")
+            raise LimitRefusal(f"concat {op.output.name} along features is not executed")
         import torch
         pairwise = len(xs[0].shape) == 3 + len(op.output.dims)
         dim = 2 if pairwise else 1

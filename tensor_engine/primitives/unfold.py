@@ -7,6 +7,7 @@ from ..lipschitz import OpBound, const, feature_axes, no_rule
 from .base import Dependence, PositionMap, Primitive, Sums, passes
 from .reshape import Reshape, _linked
 from .spatial_pool import _pair
+from ..tp import LimitRefusal
 
 EXTENT_DEFAULTS = {"kernel_size": 1, "stride": 1, "padding": 0, "dilation": 1}
 
@@ -111,10 +112,10 @@ class Unfold(Reshape):
         raise NotImplementedError(f"{op.output.name}: unfold requires first-step gradient statistics")
 
     def limit(self, op, model, xs, layer, name):
-        raise NotImplementedError(f"{name}: unfold TP requires sliding-window position covariance statistics")
+        raise LimitRefusal(f"{name}: unfold TP requires sliding-window position covariance statistics")
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
-        raise NotImplementedError(
+        raise LimitRefusal(
             f"{op.output.name}: unfold fluctuation requires sliding-window position covariance statistics")
 
     def conformance_case(self):

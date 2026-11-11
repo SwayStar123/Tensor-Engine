@@ -18,7 +18,7 @@ from tensor_engine.graph import Count, Reduction
 from tensor_engine.linear_filter import Filter
 from tensor_engine.newton_schulz import Orthogonaliser, newton_schulz_polynomial, polar
 from tensor_engine.torch_optim import orthogonalise
-from tensor_engine.tp import BASE_EPS, finite
+from tensor_engine.tp import BASE_EPS, LimitRefusal, finite
 from tensor_engine.tp.compare import compare, width_exp
 from tensor_engine.tp.limits import ORTHOGONAL
 from tensor_engine.tp.nulltest import Resolution
@@ -732,7 +732,7 @@ def test_limit_muon_spectrum_against_the_declared_structure(rank, monkeypatch):
     assert bool(growing) == (rank == "full")
     assert set(flat_failures(record, graph, opt)) == {(name, t) for name in growing for t in (1, 2)}
     if growing:
-        with pytest.raises(NotImplementedError, match="rank regime mismatch") as refused:
+        with pytest.raises(LimitRefusal, match="rank regime mismatch") as refused:
             _verdicts(graph, opt, MLP_BASE)
         assert all(f"{name}: counted rank r^{e}," in str(refused.value) for name, e in growing.items())
     else:
@@ -777,7 +777,7 @@ def test_linear_branch_needs_a_diffuse_law_and_overshoots_the_finite_rank_limit(
     d = derive_for(graph, linear, init_independent_of=("depth",))
     x = torch.randn(4, 1, 8, generator=torch.Generator().manual_seed(0))
     tokens, rules = torch.zeros(4, 1, dtype=torch.long), parameterize(d, linear)
-    with pytest.raises(NotImplementedError, match="rank regime mismatch") as refused:
+    with pytest.raises(LimitRefusal, match="rank regime mismatch") as refused:
         compare(graph, d, rules, linear, MLP_BASE, tokens, TARGETS, 2, base_lr=0.02, virtual=64, sample=256,
                 inputs={"x": x})
     growing = growing_rank(graph, linear)
@@ -971,7 +971,7 @@ def test_clamped_l2_limit_rejects_a_norm_that_does_not_grow(over_width, zero_ini
     g = _clamped_l2_graph(over_width=over_width, zero_init=zero_init)
     d = derive_for(g, SGD)
     model = LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, seed=0)
-    with pytest.raises(NotImplementedError, match="clamp may bind"):
+    with pytest.raises(LimitRefusal, match="clamp may bind"):
         model.train(TOKENS, TARGETS, 1)
 
 
@@ -985,5 +985,5 @@ def test_tp_limit_rejects_a_norm_over_executed_axes(kind):
     g.loss(g.linear(g.norm(h, "nrm", gain=False, kind=kind, over=over), g.dim("out"), "W_out"))
     d = derive_for(g, SGD)
     model = LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, seed=0)
-    with pytest.raises(NotImplementedError, match="reduces executed axes"):
+    with pytest.raises(LimitRefusal, match="reduces executed axes"):
         model.train(TOKENS, TARGETS, 1)

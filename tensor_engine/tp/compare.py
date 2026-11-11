@@ -32,7 +32,7 @@ from ..onset import (TRAINED_ALIGNMENT, Orders, common_parts, forward_sweep, ini
                      zero_init_params)
 from ..primitives import of
 from ..solve import DerivationError
-from . import BASE_EPS
+from . import BASE_EPS, LimitRefusal
 from .nulltest import particle_dominated, particle_t, particle_threshold
 from .program import LimitModel, Trace, to_scalar
 from .series import Series
@@ -585,7 +585,7 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
     check_robust(robust)
     mismatched = rank_regime_mismatches(derivation, ratios)
     if mismatched:
-        raise NotImplementedError("rank regime mismatch: " + "; ".join(f"{name}: {why}"
+        raise LimitRefusal("rank regime mismatch: " + "; ".join(f"{name}: {why}"
                                                                       for name, why in mismatched.items()))
     limit = (graph, derivation, rules, optimizer, base, base_depth, ratios)
     data = {"tokens": tokens, "targets": targets, "steps": steps, "inputs": inputs, "noise": noise}

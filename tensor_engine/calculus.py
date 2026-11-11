@@ -51,6 +51,7 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
 from .errors import DerivationError
+from .tp import LimitRefusal
 from .exponents import ONE, Mono, mono_min
 from .grades import Expression, Grade, Norm, State
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
@@ -565,7 +566,7 @@ class Transform:
 
     def limit_rule(self):
         """Its update in the infinite-width limit (`tp.limits.LimitRule`)."""
-        raise NotImplementedError(f"limit of transform {self}: no update rule in the limit")
+        raise LimitRefusal(f"limit of transform {self}: no update rule in the limit")
 
     def action_ratio(self, law, betas) -> float:
         """E ||dW x_u||^2 over its isotropic value ||dW||_F^2 E x^2 for the step dW = T(G) on one use's input x_u whose pair
@@ -1276,7 +1277,7 @@ class Elementwise(Transform):
 
     def limit_rule(self):
         if not (self.damped and self.plain_step):
-            raise NotImplementedError(f"limit of transform {self}: only Adam's entrywise update is in the limit")
+            raise LimitRefusal(f"limit of transform {self}: only Adam's entrywise update is in the limit")
         from .tp.limits import ADAM_ENTRYWISE
         return ADAM_ENTRYWISE
 

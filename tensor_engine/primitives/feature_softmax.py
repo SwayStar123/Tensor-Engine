@@ -27,6 +27,7 @@ from ..rulelang import semantics
 from .base import (POSITION_WISE, SCALE, Dependence, PositionMap, Primitive, Sums, coupled_examples, gradient_formed,
                    own_first, same_axes)
 from .softmax import mean_sum_p2, softmax_draws, softmax_sums
+from ..tp import LimitRefusal
 
 SPREAD_MEMBERS = Stated(
     "spread feature softmax",
@@ -191,7 +192,7 @@ class FeatureSoftmax(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         if "groups" in op.attrs:
-            raise NotImplementedError(f"{name}: grouped softmax TP requires position covariance statistics")
+            raise LimitRefusal(f"{name}: grouped softmax TP requires position covariance statistics")
         return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)       # a fixed number of entries
 
     # ----- validation ----------------------------------------------------------------------------------------------

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
+from tensor_engine.tp import LimitRefusal
 from tensor_engine import ADAM, MUON, SGD, Assumptions, derive_for
 from tensor_engine.provenance import contractions
 from tensor_engine.solve import DerivationError
@@ -170,7 +171,7 @@ def tp_rows(case: Case, optimizer_name: str, assumptions: Assumptions | None, *,
         rows = compare(graph, d, rules, opt, case.base, tokens, targets, steps, base_depth=case.base_depth,
                        robust=robust, base_lr=LR[optimizer_name], virtual=virtual, sample=sample,
                        init_derivation=at_init)
-    except NotImplementedError:      # a declared gap of the limit (e.g. `rank_regime_mismatches`), not a row
+    except LimitRefusal:      # a declared gap of the limit (e.g. `rank_regime_mismatches`), not a row
         raise
     except RuntimeError as e:        # the limit refuses a parameterization whose logits grow with width
         return [["error", "limit", 0, None, None, str(e)]]

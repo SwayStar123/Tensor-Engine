@@ -177,12 +177,15 @@ initialization, multipliers, numeric op constants, and parameter groups as stand
 `validate.conformance` performs the corresponding checks on a
 hand-built `Graph` and `GraphModel`.
 
-The Tensor Programs infinite-width limit is a second, independent reference: `limit_reference` trains the
+The Tensor Programs infinite-width limit is a second reference: `limit_reference` trains the
 derivation's graph in the limit under its own rules and gives each row's kind per step (`kinds`: agree, real, noise,
 unresolved, onset, convention, or one of the open kinds nondegeneracy, bound and crossover), the `real`
 disagreements, the `open` rows (neither confirmed nor refuted), and in `out_of_reach` every op and trained parameter
 the limit has no rule for, or whose rules read an update rank its fixed batch does not realise (full-rank Muon:
-`derive_in_limit_regime` derives at the limit's counted rank), or the refusal its run raised:
+`derive_in_limit_regime` derives at the limit's counted rank), or the refusal its run raised (a `LimitRefusal`; any other error is a bug and propagates, and `real` raises
+on a refused reference). The limit shares code with the engine (`provenance`, `onset`, `roles`, the claims,
+`parameterization.rule_for`): where it does, the comparison checks two engine paths against each other, not an
+independent derivation.
 
 ```python
 from tensor_engine import limit_reference

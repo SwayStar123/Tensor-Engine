@@ -14,6 +14,7 @@ from tensor_engine.tp.updates import Hyper
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.model_zoo.models import dropout_mlp, prenorm_mlp_stack
+from tensor_engine.tp import LimitRefusal
 
 
 def _downstream_matrix_input(value):
@@ -390,7 +391,7 @@ def test_sigmoid_vjp_degree_fifty_error_names_the_op_degree_gap_and_budget():
     x = Node(Series({Fraction(0): Term(base, {}), Fraction(-1, 50): Term(torch.ones_like(base), {})}),
              ("B",), (1,), "x")
     out = tape.smooth(torch.sigmoid, [x], [None], ("B",), name="sigmoid")
-    with pytest.raises(NotImplementedError, match=(
+    with pytest.raises(LimitRefusal, match=(
             r"sigmoid VJP input 0: exact Taylor degree 50 for window 1 and gap 1/50 exceeds "
             r"the directional-JVP budget degree 12 "
             r"with 1 corrections \(cost is exponential in the degree\)")):
@@ -426,7 +427,7 @@ def test_unsupported_width_varying_dropout_names_the_case(per, exponent):
     model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
                        {"in": 4, "hidden": 4, "out": 3}, virtual=16, sample=32)
     case = "coordinate rare events" if exponent < 0 else "growing noise ratio"
-    with pytest.raises(NotImplementedError, match=case):
+    with pytest.raises(LimitRefusal, match=case):
         model.forward(torch.zeros(2, 1, dtype=torch.long),
                       inputs={"x": torch.ones(2, 1, 4, dtype=torch.float64)})
 
@@ -511,7 +512,7 @@ def test_fading_per_example_correction_outside_the_series_window_is_rejected(exp
     derivation = derive_for(graph, ADAM)
     model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
                        {"in": 4, "hidden": 4, "out": 3}, virtual=16, sample=32)
-    with pytest.raises(NotImplementedError, match=rf"dropout drop0: fading per-example correction r\^{2 * exponent} "):
+    with pytest.raises(LimitRefusal, match=rf"dropout drop0: fading per-example correction r\^{2 * exponent} "):
         model.forward(torch.zeros(2, 1, dtype=torch.long),
                       inputs={"x": torch.ones(2, 1, 4, dtype=torch.float64)})
 

@@ -9,6 +9,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
 from .base import Dependence, Primitive, Sums, own_first, rescaled, same_axes
+from ..tp import LimitRefusal
 
 
 ROPE_BASE = 10000.0       # RoPE's conventional frequency base
@@ -198,7 +199,7 @@ class Rope(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         if "buffer" in op.attrs:
-            raise NotImplementedError(f"rope {op.output.name}: its frequencies are the module buffer "
+            raise LimitRefusal(f"rope {op.output.name}: its frequencies are the module buffer "
                                       f"{op.attrs['buffer']!r} loaded at each scale; the limit has no module to load "
                                       "it at its virtual size")
         return model.linear_map(op, xs[0], model.fn(op), name)

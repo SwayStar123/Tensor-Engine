@@ -16,6 +16,7 @@ from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rul
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
+from ..tp import LimitRefusal
 from .base import (PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap, Primitive, Sums,
                    backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
                    rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
@@ -413,7 +414,7 @@ class Norm(Primitive):
         """The normalisation (the executor's, without its gain), then the gain as a product. An L2 norm over growing
         dims divides by a sum over them: true sum = r^power x coef x the particles' sum."""
         axes = model.act_axes(op.output)
-        _feature_statistics(op)
+        _feature_statistics(op, LimitRefusal)
         over, clamp = op.attrs["over"].extents, op.attrs.get("clamp", False)
         grows = [d for d in over if model.layout.grows(d)]
         coef, power = model.layout.sum_factor(grows)
@@ -421,7 +422,7 @@ class Norm(Primitive):
         # only: a row whose leading coefficient vanishes (structurally zero, masked) could still clamp.
         lead = xs[0].value.lead
         if clamp and (lead is None or lead + Fraction(power, 2) <= 0):
-            raise NotImplementedError(f"{name}: the TP limit of a clamped l2 norm whose clamp may bind (the norm is "
+            raise LimitRefusal(f"{name}: the TP limit of a clamped l2 norm whose clamp may bind (the norm is "
                                       "Theta(1) or smaller: not smooth at its threshold)")
 
         def normalise(a):
@@ -467,14 +468,13 @@ def radial_share(op, x, eps):
     return eps / (ms + eps)
 
 
-def _feature_statistics(op) -> None:
+def _feature_statistics(op, refusal=NotImplementedError) -> None:
     """Rules that read the statistic as one over the trailing feature dims (init prediction of rms / layer norms,
     first-step coefficients, the TP limit)."""
     over = op.attrs["over"]
     if over.axes is not None or over.groups != 1:
         where = "" if over.axes is None else "executed axes "
-        raise NotImplementedError(f"norm {op.output.name} reduces {where}{over}, not its trailing feature dims as one "
-                                  "statistic")
+        raise refusal(f"norm {op.output.name} reduces {where}{over}, not its trailing feature dims as one statistic")
 
 
 def _normalise(op, x, w, ctx, eps=None):

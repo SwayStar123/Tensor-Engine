@@ -13,6 +13,7 @@ from .base import (KEPT, MASKED, POSITION, Dependence, OwnGains, PositionMap, Pr
                    loaded_table_stated, loaded_table_tail, passes, rescaled, same_axes)
 from .dependence import pointwise
 from .offset import _constant, table_rows
+from ..tp import LimitRefusal
 
 
 def _multiplier(primitive, op, step):
@@ -158,12 +159,12 @@ class Scale(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         if "table_value" in op.attrs:
-            raise NotImplementedError(f"scale {op.output.name}: fixed table statistics are not implemented")
+            raise LimitRefusal(f"scale {op.output.name}: fixed table statistics are not implemented")
         return model.tape.scale(xs[0], model.factor(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         if "table_value" in op.attrs:
-            raise NotImplementedError(f"scale {op.output.name}: fixed table statistics are not implemented")
+            raise LimitRefusal(f"scale {op.output.name}: fixed table statistics are not implemented")
         f = model.factor(op)
         return exponent + f.exp, coef * abs(f.coef)
 

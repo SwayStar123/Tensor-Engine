@@ -9,6 +9,7 @@ import copy
 import dataclasses
 
 from ..graph import Dim, Graph
+from . import LimitRefusal
 
 SPACE = "'"     # separates a dim's name from its space's index (`split`)
 
@@ -211,7 +212,7 @@ def _substitute(value, local: dict, own: tuple = ()):
         if not _grows(value) or value.name not in local:
             return value
         if local[value.name] is None:
-            raise NotImplementedError(f"{value.name} names two index spaces where an attribute reads it")
+            raise LimitRefusal(f"{value.name} names two index spaces where an attribute reads it")
         return local[value.name]
     if isinstance(value, tuple):
         names = sorted(v.name for v in value if isinstance(v, Dim) and _grows(v))

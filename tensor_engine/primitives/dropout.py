@@ -30,6 +30,7 @@ from ..lipschitz import factor, scaled
 from ..rulelang import DX, G, K, NOTHING, X, And, Cat, Do, Flag, If, Or, Require, Str, StrIn, claim, present, str_eq
 from .base import KEPT, ZERO, Dependence, Primitive, Sums, own_first, rescaled, same_axes, weights_logits
 from .dependence import pointwise
+from ..tp import LimitRefusal
 
 NOISE_CHANNEL = {"coordinate": rules.Channel.NOISE, "example": rules.Channel.EXAMPLE_NOISE}   # mask granularity -> channel
 Per = Literal["coordinate", "example"]
@@ -226,7 +227,7 @@ class Dropout(Primitive):
             return x
         if f.exp < 0 and op.attrs["per"] == "example":
             if 2 * f.exp < -WINDOW:
-                raise NotImplementedError(
+                raise LimitRefusal(
                     f"dropout {op.output.name}: fading per-example correction r^{2 * f.exp} exceeds the "
                     f"series window r^-{WINDOW}"
                 )
@@ -236,7 +237,7 @@ class Dropout(Primitive):
             return model.tape.bilinear(lambda a, m: a * m, x, Node(mask, x.axes, shape), x.axes, name=name)
         if f.exp != 0:
             case = "coordinate rare events" if f.exp < 0 else "a growing noise ratio"
-            raise NotImplementedError(f"dropout {op.output.name}: width-varying noise ratio r^{f.exp} has no supported "
+            raise LimitRefusal(f"dropout {op.output.name}: width-varying noise ratio r^{f.exp} has no supported "
                                       f"fixed-particle series limit for {case}")
         keep = 1 / (1 + rho * rho)                       # q = 1 - p, with p = rho^2 / (1 + rho^2)
         shape = x.shape if op.attrs["per"] == "coordinate" else (x.shape[0],) + (1,) * (len(x.shape) - 1)

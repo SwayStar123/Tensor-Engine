@@ -41,6 +41,7 @@ from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_D
                        _checked_rank, _entails_attainment, _linear_map, _rank_cap, read_rank)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .errors import DerivationError
+from .tp import LimitRefusal
 from .exponents import ONE, Mono, mono_max, mono_min
 from .grades import Expression, Norm
 
@@ -499,7 +500,7 @@ class SignOrthogonal(Orthogonal):
         return super().filtered(g, state, betas).sign()
 
     def limit_rule(self):
-        raise NotImplementedError("limit of Newton-Schulz of Sign(M): not derived")
+        raise LimitRefusal("limit of Newton-Schulz of Sign(M): not derived")
 
     def first_step(self, law, betas):
         """M_1 is a positive multiple of G. One use: Sign(G) is the sign outer product, rank one with ||.||_F =

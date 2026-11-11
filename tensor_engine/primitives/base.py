@@ -69,6 +69,7 @@ from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, mono_max, mono_min
 from ..netsor import Outside
+from ..tp import LimitRefusal
 from ..graph import DENSE
 from ..param_geometry import is_lookup_input
 
@@ -1008,7 +1009,7 @@ class Primitive:
     # ----- the infinite-width limit (`tp.program.LimitModel`) ----------------------------------------------------
     def limit(self, op: Op, model, xs: list, layer: int, name: str):
         """The output's tape node from the inputs' (which series operation the op is)."""
-        raise NotImplementedError(f"limit of op kind {self.kind!r}")
+        raise LimitRefusal(f"limit of op kind {self.kind!r}")
 
     limit_masked: bool = False              # its `limit` reads the key mask of its inputs (`tp.tape.Node.mask`)
 
