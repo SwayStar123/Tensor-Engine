@@ -1,7 +1,7 @@
-"""Second break-it round on `executed_axes`: recorded axes executed outside the resolver, each attempt run through
-`GraphModel` in float64. A grouped `feature_softmax` executes its nonnegative recorded position axis at any rank
-(copy facts read it on the recorded layout); `Rope.demand` (liveness) reads positions at axis 1 while `Rope.run`
-reads the recorded ``position_axis``; a `Reduction` built without `Reduction.of` carries explicit axes but no rank."""
+"""Second break-it round on `executed_axes`, regressions run through `GraphModel` in float64: a grouped
+`feature_softmax`'s nonnegative recorded position axis (copy facts read it on the recorded layout) is refused at another
+rank; `Rope.demand` (liveness) and `Rope.run` read one recorded ``position_axis``; a `Reduction`'s explicit axes need
+the recorded rank they count in, which `Graph.norm` checks against its input's layout."""
 from fractions import Fraction as F
 
 import pytest
@@ -58,18 +58,13 @@ def test_grouped_copies_at_the_recorded_rank_are_null_executed():
     assert float(gw.abs().max()) < 1e-12 and float(out.abs().max()) < 1e-12
 
 
-@pytest.mark.xfail(strict=True, reason="bypass: FeatureSoftmax.run / _in_groups execute a grouped softmax's recorded "
-                   "nonnegative `axis` (stored `axis % len(layout)`) at any rank, not through `executed_axes.at_layout`;"
-                   " position-less, axis 1 is k, the groups (0, 0, 1) break the copies `copy_flow` keeps, and W's "
-                   "certified-null gradient (block_null, `exact cancellation`) is O(1)")
-def test_grouped_copies_position_less_are_null_or_refused():
+def test_grouped_copies_position_less_are_refused():
+    """Was a bypass: position-less, recorded axis 1 executed as k, the groups (0, 0, 1) broke the copies `copy_flow`
+    keeps and W's certified-null gradient was O(1) (3.53). The recorded axis now executes at the recorded rank only."""
     g = grouped_copies()
     assert "W" in onset(g).block_null
-    try:
-        gw, out = gradient(g, GROUPED, "W", torch.randn(*WITHOUT, dtype=torch.double))
-    except ValueError:
-        return
-    assert float(gw.abs().max()) < 1e-12 and float(out.abs().max()) < 1e-12, float(gw.abs().max())
+    with pytest.raises(ValueError, match="count from the start of the recorded rank-4 layout"):
+        gradient(g, GROUPED, "W", torch.randn(*WITHOUT, dtype=torch.double))
 
 
 # ----- rope's recorded position axis and its liveness -----------------------------------------------------------------
@@ -109,25 +104,40 @@ def test_rope_liveness_matches_execution_on_the_canonical_layout():
     assert bool(live.all()) and torch.equal(live, moved)
 
 
-@pytest.mark.xfail(strict=True, reason="bypass: Rope.demand reads positions at executed axis 1 (`shape[1]`) while "
-                   "Rope.run moves the recorded `position_axis` (2 on a permuted layout): liveness takes h as the "
-                   "position, finds sin = 0 at h = 0 and reports W's (h = 0, second half of d) entries dead, which the "
-                   "executed gradient moves")
 def test_rope_liveness_matches_execution_on_a_permuted_layout():
+    """Was a bypass: `Rope.demand` read positions at axis 1 (h here), found sin = 0 at h = 0 and marked W's (h = 0,
+    second half of d) entries dead, which the executed gradient moves."""
     live, moved = live_and_moved(True)
     assert torch.equal(live, moved), (live.int(), moved.int())
 
 
-# ----- a Reduction built without `Reduction.of` ------------------------------------------------------------------------
-@pytest.mark.xfail(strict=True, reason="`Reduction(extents, axes)` without `Reduction.of` carries nonnegative axes and "
-                   "rank None, which `Graph.norm` accepts: `Reduction.executed` refuses no rank, so position-less the "
-                   "norm over recorded axis 2 (k) silently normalises v")
-def test_a_reduction_without_a_rank_is_refused_at_another_rank():
+# ----- a Reduction's explicit axes and their rank -----------------------------------------------------------------------
+def centred(over) -> Graph:
+    """W x on (k, v), recorded (batch, position, k, v), through a gainless LayerNorm ``over(g, k)``."""
     g = Graph()
     k, v = g.dim("k", base_size=3), g.dim("v", base_size=4)
     y = g.linear(g.input("x", g.dim("in"), encoding="dense"), (k, v), "W")
-    g.loss(g.norm(y, "z", gain=False, over=Reduction((k,), axes=(2,)), kind="layer"))
+    g.loss(g.norm(y, "z", gain=False, over=over(g, k), kind="layer"))
+    return g
+
+
+def test_reduction_axes_without_a_rank_are_refused():
+    """Was a bypass: `Reduction((k,), axes=(2,))` carried rank None, so position-less the norm over recorded axis 2 (k)
+    silently normalised v."""
+    with pytest.raises(ValueError, match="need the recorded rank"):
+        centred(lambda g, k: Reduction((k,), axes=(2,)))
+
+
+def test_reduction_axes_of_another_rank_than_the_input_layout_are_refused():
+    """`Reduction.of`'s rank is checked against the normalised input's recorded layout (rank 4 here)."""
+    with pytest.raises(ValueError, match="has another rank"):
+        centred(lambda g, k: Reduction.of(g, (k,), "z", ((2,), 5)))
+
+
+def test_reduction_axes_execute_at_the_recorded_rank_only():
+    g = centred(lambda g, k: Reduction.of(g, (k,), "z", ((2,), 4)))
     model = model_of(g, {"in": 6, "k": 3, "v": 4})
-    model(None, inputs={"x": torch.randn(*WITH, dtype=torch.double)})
-    with pytest.raises(ValueError):
+    (out,), _ = model(None, record=True, inputs={"x": torch.randn(*WITH, dtype=torch.double)})
+    assert float(out.detach().sum(2).abs().max()) < 1e-12        # centred over k, the executed axis 2
+    with pytest.raises(ValueError, match="count from the start of the recorded rank-4 layout"):
         model(None, inputs={"x": torch.randn(*WITHOUT, dtype=torch.double)})
