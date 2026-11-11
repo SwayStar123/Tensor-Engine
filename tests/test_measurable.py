@@ -278,12 +278,29 @@ def cross_moment_t(exp: Experiment, axes: dict[str, set[int]], draws: int = CROS
             for i, x in enumerate(rec[tname]):
                 for k in ks:
                     x_k = x.movedim(x.dim() - len(exp.model.graph.tensors[tname].dims) + k, -1)
+                    assert torch.isfinite(x_k).all(), (tname, seed, "a non-finite sample is no evidence of a null")
                     upper = torch.triu_indices(x_k.shape[-1], x_k.shape[-1], 1)
                     p = x_k[..., upper[0]] * x_k[..., upper[1]]
                     total = sums.setdefault((tname, i, k), [0, 0])
                     total[0], total[1] = total[0] + p, total[1] + p * p
+    assert all(torch.isfinite(s).all() and torch.isfinite(sq).all() for s, sq in sums.values()), "non-finite moments"
     t = torch.cat([torch.where(sq > 0, s / sq.sqrt(), 0).reshape(-1) for s, sq in sums.values()])
     return t.abs().max().item(), NormalDist().inv_cdf(1 - CROSS_LEVEL / (2 * t.numel()))
+
+
+def test_cross_moment_t_rejects_non_finite_samples():
+    """A NaN in a rotated record makes its moments NaN, which `torch.where(sq > 0, ...)` would read as t = 0 (a pass):
+    `cross_moment_t` must fail instead."""
+    from types import SimpleNamespace
+    dims = SimpleNamespace(tensors={"r": SimpleNamespace(dims=(None, None))})
+
+    def draw(seed):
+        x = torch.randn(1, 3, 4, generator=torch.Generator().manual_seed(seed))
+        x[0, 1, 2] = float("nan")
+        return {"r": [x]}
+    stub = SimpleNamespace(draw=draw, model=SimpleNamespace(graph=dims))
+    with pytest.raises(AssertionError, match="non-finite"):
+        cross_moment_t(stub, {"r": {1}}, draws=4)
 
 
 def check_grids(case) -> Counter:
