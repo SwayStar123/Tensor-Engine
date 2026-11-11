@@ -15,7 +15,7 @@ import torch.nn.functional as F
 
 from tensor_engine import (ADAM, DUAL, LAMB, LION, MUON, SGD, SHAMPOO, SOAP, derive_for, lint,
                            parameterize, trace)
-from tensor_engine.assumptions import NotDerived
+from tensor_engine.assumptions import Checked, NotDerived, Verdict
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
 from tensor_engine.errors import DerivationError
@@ -293,9 +293,10 @@ def test_a_factor_named_as_its_parameter_shares_its_premises(monkeypatch):
     from tensor_engine.parameterization import coefficient_premises
     original = solve._held_stated
 
-    def noted(graph, d):
-        d.joint_optimality_unchecked.append(f"every sigma / mu / alpha over (width): injected; {solve.PRODUCT_KEPT}")
-        return original(graph, d)
+    def noted(d):
+        d.joint_optimality_unchecked.append(Verdict(Checked.KEPT, None, "every sigma / mu / alpha over (width): "
+                                                                        "injected"))
+        return original(d)
 
     monkeypatch.setattr(solve, "_held_stated", noted)
     d = derive_for(shared_free(None), ADAM, init={"W_s": ONE})

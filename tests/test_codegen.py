@@ -10,7 +10,9 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, ADEMAMIX, MARS, Envelope, derive, derive_for, export_rules, load_rules, parameterize
+from tensor_engine.assumptions import PRODUCT_KEPT, Checked, Verdict
 from tensor_engine.calculus import LION, MUON, SGD, Sphere
+from tensor_engine.exponents import Var
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises
 from tensor_engine.codegen import generate
@@ -109,9 +111,10 @@ def test_unchecked_joint_optimality_qualifies_the_generated_coefficients(monkeyp
     import tensor_engine.solve as solver
     original = solver._held_stated
 
-    def noted(graph, d):
-        d.joint_optimality_unchecked.append(f"every sigma / mu / alpha over (width): injected; {solver.PRODUCT_KEPT}")
-        return original(graph, d)
+    def noted(d):
+        d.joint_optimality_unchecked.append(Verdict(Checked.KEPT, None, "every sigma / mu / alpha over (width): "
+                                                                        "injected"))
+        return original(d)
 
     monkeypatch.setattr(solver, "_held_stated", noted)
     traced = trace(MLP, lambda m: (torch.randn(4, 32),), widths=(32, 64), layouts={"x": "BF"})
@@ -122,7 +125,7 @@ def test_unchecked_joint_optimality_qualifies_the_generated_coefficients(monkeyp
     assert sorted(kept) == sorted(name for name, _ in MLP(1024).named_parameters())
     assert all(len(premises) == 1 and premises[0].startswith("per-axis product kept: ") and "injected" in premises[0]
                for premises in kept.values())
-    assert f"premises qualifying its coefficients above\n# ({solver.PRODUCT_KEPT})" in code.source()
+    assert f"premises qualifying its coefficients above\n# ({PRODUCT_KEPT})" in code.source()
     # and what a user calling init_ (or reading Generated.stated) is told the coefficients rest on
     premises = [s for s in traced.init_(MLP(1024), rules, {"width": 1024}) if s.name in PRODUCT_KEPT_KINDS]
     assert len(premises) == len(set(premises)) == len(rules)      # one per parameter, each once
@@ -608,13 +611,14 @@ class _Kinds(nn.Module):
 _KIND_OWNERS = {"stepped": ("out.weight",), "frozen": ("fc.weight",), "unstepped": ("gate.weight",),
                 "factor": ("live_marker",), "tied module": ("lm_head", "wte.weight")}
 _HELD = "a crossed fan's init, held (injected)"
-# (origin, kind) -> (the injected note, the owners it qualifies); a factor has no init, so no held init names one
+# (origin, kind) -> (the injected verdict's kind, its rule (None: every rule, else owned as `solve._rule_owners`
+# derives), its reason, the owners it qualifies); a factor has no init, so no held init names one
 _PREMISE_CASES = {
-    **{("individual note", kind): (f"{'alpha' if kind in ('factor', 'tied module') else 'sigma'}[{owners[0]}]: "
-                                   "injected", owners) for kind, owners in _KIND_OWNERS.items()},
-    **{("group note", kind): ("every sigma / mu / alpha over (width): injected", sum(_KIND_OWNERS.values(), ()))
-       for kind in _KIND_OWNERS},
-    **{("held init", kind): (f"sigma[{owners[-1]}]: {_HELD}", owners[-1:])
+    **{("individual note", kind): (Checked.KEPT, Var(rule, owners[0]), f"{rule}[{owners[0]}]: injected", owners)
+       for kind, owners in _KIND_OWNERS.items() for rule in ["alpha" if kind in ("factor", "tied module") else "sigma"]},
+    **{("group note", kind): (Checked.KEPT, None, "every sigma / mu / alpha over (width): injected",
+                              sum(_KIND_OWNERS.values(), ())) for kind in _KIND_OWNERS},
+    **{("held init", kind): (Checked.HELD, Var("sigma", owners[-1]), f"sigma[{owners[-1]}]: {_HELD}", owners[-1:])
        for kind, owners in _KIND_OWNERS.items() if kind != "factor"},
 }
 
@@ -624,12 +628,13 @@ def test_every_premise_reaches_every_coefficient_s_consumers(monkeypatch, origin
     """A premise on a coefficient (`coefficient_premises`), whatever its origin, reaches its owner's `Rule`, the JSON
     (exported and loaded), PRODUCT_KEPT and `Generated.stated`; no other owner gets it."""
     import tensor_engine.solve as solver
-    note, owners = _PREMISE_CASES[origin, kind]
+    checked, rule, reason, owners = _PREMISE_CASES[origin, kind]
     original = solver._held_stated
 
-    def noted(graph, d):
-        d.joint_optimality_unchecked.append(f"{note}; {solver.PRODUCT_KEPT}")
-        return original(graph, d)
+    def noted(d):
+        d.joint_optimality_unchecked.append(
+            Verdict(checked, None if rule is None else solver._rule_owners(d.graph, rule), reason))
+        return original(d)
 
     monkeypatch.setattr(solver, "_held_stated", noted)
     traced = trace(_Kinds, lambda m: (torch.randint(0, 64, (2, 8)),), (32, 64), {"idx": "BT"},

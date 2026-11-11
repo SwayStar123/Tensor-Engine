@@ -50,7 +50,7 @@ from fractions import Fraction
 from itertools import product
 
 from . import lineage, rule_memo
-from .assumptions import BroadcastMean, Propagation, Stated, Structure
+from .assumptions import BroadcastMean, Checked, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
 from .errors import ScaleTooComplex
 from .exponents import ONE, Mono, mono_max
@@ -1220,6 +1220,7 @@ def derive_propagation(d) -> Propagation:
     d.capped_shares = {p.use: p.capped for p in parts if p.capped is not None}
     unsettled = [p.use for p in parts if p.change is not None and p.capped is None and not p.settled]
     if unsettled:
+        from . import solve
         axes = sorted({a for s in d.scales.values() for m in (s.sigma, s.mu, s.grown) if m is not None for a in m.axes})
         along = {axis: {p.use: p for p in built_parts(along_axis(d, axis))} for axis in axes}
         for use in unsettled:
@@ -1227,9 +1228,10 @@ def derive_propagation(d) -> Propagation:
             exact = all(q is None or q.settled and q.capped is None and q.share is not None for q in per_axis.values())
             shares[use] = Mono.from_dict({axis: 0 if q is None else q.share.get("t")
                                           for axis, q in per_axis.items()}) if exact else ONE
-            note = (f"built share of {use}: its evaluation does not settle inside the cone; "
-                    + (f"the per-axis share {shares[use]} is kept, {PER_AXIS_KEPT}" if exact else
-                       f"nor on every axis: {WHOLE_CHANGE_READ}"))
+            note = Verdict(Checked.KEPT, (solve._output_param(d.graph, use),),
+                           f"built share of {use}: its evaluation does not settle inside the cone; "
+                           + (f"the per-axis share {shares[use]} is kept, {PER_AXIS_KEPT}" if exact else
+                              f"nor on every axis: {WHOLE_CHANGE_READ}"))
             if note not in d.joint_optimality_unchecked:
                 d.joint_optimality_unchecked.append(note)
     return Propagation(tuple((use, share) for use, share in shares.items() if share != ONE))

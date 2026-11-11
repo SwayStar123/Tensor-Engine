@@ -44,13 +44,13 @@ import pytest
 import torch
 
 from tensor_engine import derive_for
-from tensor_engine.assumptions import NotDerived
+from tensor_engine.assumptions import Checked, NotDerived
 from tensor_engine.exponents import ONE, Mono, ray_label
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterization import parameterize
 from tensor_engine.provenance import contractions
-from tensor_engine.solve import PRODUCT_KEPT, upstream_params
+from tensor_engine.solve import upstream_params
 
 from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REDUCED, REPLICAS
@@ -305,10 +305,10 @@ def define_tests(namespace):
             # read's ray; one whose whole change is built keeps its own coupled rule, whose evaluation fails
             shared = {op.param.name for op in t.graph.ops if op.param is not None and op.param.name in routers
                       and d.assumptions.propagation.share(op.output.name) != ONE}
-            own = {note.split(":")[0] for note in d.joint_optimality_unchecked
-                   if "coupled-rule evaluation failed" in note and note.endswith(PRODUCT_KEPT)}
-            group = [note for note in d.joint_optimality_unchecked if note.startswith("every sigma / mu / alpha over (")
-                     and f"no stable point along {_ROUTER_RAY} (" in note and note.endswith(PRODUCT_KEPT)]
+            kept = [note for note in d.joint_optimality_unchecked if note.kind is Checked.KEPT]
+            own = {note.reason.split(":")[0] for note in kept if "coupled-rule evaluation failed" in note.reason}
+            group = [note for note in kept if note.reason.startswith("every sigma / mu / alpha over (")
+                     and f"no stable point along {_ROUTER_RAY} (" in note.reason]
             assert own == {f"mu[{name}]" for name in routers - shared}
             assert bool(group) == bool(shared)
         rep = registry(replica_tier)[model]

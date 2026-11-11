@@ -10,8 +10,8 @@ from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mon
 from tensor_engine.frontend import trace
 from tensor_engine.solve import evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
-from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DEPTH_COHERENCE, GROWN_MAP_NEAR_IDENTITY, Beta, Coherence,
-                                       GradientScale, NORM_EPS_DOMINANCE)
+from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DEPTH_COHERENCE, GROWN_MAP_NEAR_IDENTITY, Beta, Checked,
+                                       Coherence, GradientScale, NORM_EPS_DOMINANCE, Verdict)
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations, _load_stated, _stated
@@ -162,9 +162,10 @@ def _premised_export(monkeypatch):
     from tensor_engine import solve
     original = solve._held_stated
 
-    def noted(graph, d):
-        d.joint_optimality_unchecked.append(f"every sigma / mu / alpha over (width): injected; {solve.PRODUCT_KEPT}")
-        return original(graph, d)
+    def noted(d):
+        d.joint_optimality_unchecked.append(Verdict(Checked.KEPT, None, "every sigma / mu / alpha over (width): "
+                                                                        "injected"))
+        return original(d)
 
     monkeypatch.setattr(solve, "_held_stated", noted)
     traced = trace(MLP, lambda m: (torch.randn(2, 32),), (16, 32), {"x": "BF"})
@@ -561,7 +562,7 @@ def test_load_requires_referenced_base_and_nonempty_envelopes():
         load_rules(data)
     data["parameters"]["out"]["entries"]["lr"]["expression"] = {
         "kind": "min", "terms": [{"kind": "max", "terms": []}]}
-    with pytest.raises(ValueError, match=r"terms\[0\]: envelope must contain at least one term"):
+    with pytest.raises(ValueError, match=r"terms\[0\]: envelope must contain a nonempty list of terms"):
         load_rules(data)
 
 

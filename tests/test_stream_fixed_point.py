@@ -10,7 +10,7 @@ import pytest
 
 from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, exponents, fixpoint, primitives,
                            solve)
-from tensor_engine.assumptions import GradientScale
+from tensor_engine.assumptions import Checked, GradientScale, Verdict
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.exponents import NotUniform, mono_max, swept
 from tensor_engine.model_zoo import models as M
@@ -253,7 +253,6 @@ def test_moves_halving_into_a_capping_piece_reach_its_fixed_point(monkeypatch):
 def test_an_unsettled_derivation_samples_no_coupled_rule_and_says_so(monkeypatch):
     """With one stream sweep the deep transformer's rounds do not settle: it is returned unsettled at once, its per-axis
     product named unchecked, no coupled rule sampled off its rows; with enough sweeps it settles and holds its inits."""
-    from tensor_engine import derive_for
     from tensor_engine.model_zoo.models import deep_transformer
     settled = derive_for(deep_transformer(), ADAM)
     assert settled.settled and settled.held_inits
@@ -261,7 +260,7 @@ def test_an_unsettled_derivation_samples_no_coupled_rule_and_says_so(monkeypatch
     d = derive_for(deep_transformer(), ADAM)
     assert d.unsettled and not d.coupled and not d.held_inits
     assert d.joint_optimality_unchecked == [
-        f"every coupled rule: not sampled, the derivation did not settle; {solve.PRODUCT_KEPT}"]
+        Verdict(Checked.KEPT, None, "every coupled rule: not sampled, the derivation did not settle")]
 
 
 def _swept_channels(writes, monkeypatch) -> tuple[SweepContext, dict]:

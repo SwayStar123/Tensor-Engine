@@ -12,6 +12,7 @@ import pytest
 
 from experiments.tp_engine_check import base_lr
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, limit_reference, rules, solve
+from tensor_engine.assumptions import Checked, Verdict
 from tensor_engine.errors import ScaleTooComplex
 from tensor_engine.exponents import ONE, mono_max, mono_min
 from tensor_engine import provenance
@@ -92,7 +93,7 @@ def test_a_consumer_much_weaker_than_the_other_builds_a_vanishing_part_of_the_ch
 def test_a_share_that_does_not_settle_inside_the_cone_is_read_on_each_axis(monkeypatch):
     """A built change whose fixed point jumps inside the cone (`solve._sweep`) has no envelope: its share is read on each
     axis alone (exact there) and the product kept, named in `joint_optimality_unchecked`."""
-    _, d = audited(W * F(-3, 2))
+    g, d = audited(W * F(-3, 2))
     real = provenance.built_parts
 
     def unsettled(derivation):
@@ -101,9 +102,10 @@ def test_a_share_that_does_not_settle_inside_the_cone_is_read_on_each_axis(monke
 
     monkeypatch.setattr(provenance, "built_parts", unsettled)
     assert derive_propagation(d) == Propagation((("W_side", W * F(-1, 2)),))
-    assert [n for n in d.joint_optimality_unchecked if n.startswith("built share of W_side:")] == [
-        "built share of W_side: its evaluation does not settle inside the cone; the per-axis share n^(-1/2) is kept, "
-        "neither joint optimality nor joint stability is checked"]
+    assert [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of W_side:")] == [
+        Verdict(Checked.KEPT, tuple(op.param.name for op in g.ops if op.output.name == "W_side"),
+                "built share of W_side: its evaluation does not settle inside the cone; the per-axis share n^(-1/2) is "
+                "kept, neither joint optimality nor joint stability is checked")]
 
 
 def test_a_capped_share_in_an_unsettled_evaluation_is_not_read_per_axis(monkeypatch):
@@ -122,7 +124,7 @@ def test_a_capped_share_in_an_unsettled_evaluation_is_not_read_per_axis(monkeypa
     monkeypatch.setattr(provenance, "built_parts", capped)
     assert derive_propagation(d) == Propagation()
     assert d.capped_shares == {"W_side": "a reduced scale of 33 monomials (more than 32)"}
-    assert not [n for n in d.joint_optimality_unchecked if n.startswith("built share of W_side:")]
+    assert not [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of W_side:")]
 
 
 def test_a_capped_share_is_the_bound_without_negating_its_change(monkeypatch):

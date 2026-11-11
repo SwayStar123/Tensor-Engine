@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 
-from .assumptions import DECAY_EQUILIBRIUM, PER_TOKEN_POSITIONS, UNREACHED_PARAMETER, Stated
+from .assumptions import DECAY_EQUILIBRIUM, PER_TOKEN_POSITIONS, PRODUCT_KEPT, UNREACHED_PARAMETER, Stated
 from .capture import Capture
 from .errors import DerivationError
 from .calculus import DecayRadius, Optimizer
@@ -21,7 +21,7 @@ from .exponents import ONE, Envelope, Mono
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
-from .solve import PRODUCT_KEPT, PRODUCT_KEPT_KINDS, Derivation, ParamResult, steps_grow_with_gradient
+from .solve import PRODUCT_KEPT_KINDS, Derivation, ParamResult, steps_grow_with_gradient
 from .roles import ParamRole, parameter_roles
 
 

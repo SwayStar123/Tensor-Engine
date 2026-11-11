@@ -250,7 +250,8 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
         # every share pinned or read at the bound is an issue (`solve._derived_propagation`): its changes are bounds;
         # a share read per axis (`provenance.derive_propagation`) checks neither joint stability nor optimality, so
         # its changes are undetermined; those of tensors the shares do not reach too (conservative)
-        shares = [note for note in evaluated.joint_optimality_unchecked if note.startswith("built share of ")]
+        shares = [note.reason for note in evaluated.joint_optimality_unchecked
+                  if note.reason.startswith("built share of ")]
         bounded = [f"step damping at step {k}: {i}" for i in (*evaluated.issues, *shares)
                    if i.startswith(UNSETTLED_SHARES) or i.endswith(WHOLE_CHANGE_READ)]
         per_axis = [f"step damping at step {k}: {note}" for note in shares if note.endswith(PER_AXIS_KEPT)]

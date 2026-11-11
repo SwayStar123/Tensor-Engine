@@ -37,13 +37,12 @@ from typing import Mapping
 
 import torch.nn as nn
 
-from .assumptions import Stated
+from .assumptions import PRODUCT_KEPT, Stated
 from .exponents import Envelope, Mono
 from .frontend import original_parameter_name
 from .init_law import InitLaw, plan_stated, stated
 from .parameterization import Rule, rule_for, unreached_stated
 from .sde import Undetermined
-from .solve import PRODUCT_KEPT
 
 _HEADER = '''"""{title}.
 
