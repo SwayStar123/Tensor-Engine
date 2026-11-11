@@ -59,6 +59,22 @@ class Unfold(Reshape):
     def keeps_entries(self, op):
         return False
 
+    # ----- sign flips (`measurable`): a gather of windows, not Reshape's regroup --------------------------------------
+    def regroups(self, op):
+        return ()
+
+    def entry_maps(self, op):
+        # each entry an input entry or a padding zero: entries differing along a kept axis alone (`axis_links`; the
+        # window and tap fixed) are entries at one position, so they keep zero cross moments; the overlapping windows'
+        # repeats lie along the window and tap axes, which no input axis links to
+        return True, frozenset()
+
+    def flip_local(self, op, dim, index):
+        # a kept axis keeps its coordinate in every window and tap; the unfolded one spreads it over them
+        links, dims = self.links(op), op.inputs[0].dims
+        return links is not None and dim in dims and all(
+            any(s[0] == "out" for s in links.get(("in", 0, k), ())) for k, d in enumerate(dims) if d == dim)
+
     def dependence(self, op):
         # its input's entries gathered into windows; its moments are not predicted (`predict` raises)
         return Dependence()

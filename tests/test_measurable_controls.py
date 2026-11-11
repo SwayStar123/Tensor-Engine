@@ -4,7 +4,7 @@ for each, a graph just outside the guard where the assumption really fails, meas
 import functools
 import math
 from collections import Counter
-from statistics import NormalDist, fmean, stdev
+from statistics import fmean, stdev
 
 import pytest
 import torch
@@ -177,29 +177,36 @@ def _states_uncorrelated(graph) -> bool:
 Z = 5                       # standard errors of a mean (`_t`, `test_null_calibration`)
 ALPHA, CALIBRATION_SEEDS, VALIDATION_SEEDS = 1e-2, 2000, 2000
 NULL_MEANS = {"off": FEATURES / (FEATURES + 2), "rot": math.sqrt(2 * FEATURES / (math.pi * (FEATURES + 2) * HEADS))}
-VARIANTS = {"certified": {}, "partial": {"partial": True}, "concat": {"copy": "concat"}, "repeat": {"copy": "repeat"}}
+VARIANTS = {"certified": {}, "partial": {"partial": True}, "concat": {"copy": "concat"}, "repeat": {"copy": "repeat"},
+            "gain_q": {"random_gain": "q"}, "gain_k": {"random_gain": "k"}}
 CENTRES = {"certified": 1.0, "partial": 1.0, "concat": 2.0, "repeat": 2.0}     # the second-moment ratio's null value
-STATISTICS = {"certified": ("off", "rot", "band"), "partial": ("off",), "concat": ("band",), "repeat": ("band",)}
+STATISTICS = {"certified": ("off", "rot", "band"), "partial": ("off",), "concat": ("band",), "repeat": ("band",),
+              "gain_q": ("rot",), "gain_k": ("rot",)}
+OPERANDS = {"gain_q": "k", "gain_k": "q"}       # a random gain's control reads the other operand at its null
 # The (1 - ALPHA) quantiles of each null statistic over the CALIBRATION_SEEDS draws (`_calibrated`, recorded to 3
-# figures): "off" and "rot" of one operand, "band" the |second-moment ratio - centre|.
+# figures): "off" and "rot" of one operand, "band" the |second-moment ratio - centre|. A random gain's graph draws
+# other data, so its gain-free operand's null is its own.
 THRESHOLDS = {("certified", "off"): 1.07, ("certified", "rot"): 0.0235, ("certified", "band"): 0.0204,
-              ("partial", "off"): 1.46, ("concat", "band"): 0.0296, ("repeat", "band"): 0.0296}
+              ("partial", "off"): 1.46, ("concat", "band"): 0.0296, ("repeat", "band"): 0.0296,
+              ("gain_q", "rot"): 0.0233, ("gain_k", "rot"): 0.0232}
 OFF, ROT, BAND = (THRESHOLDS["certified", s] for s in ("off", "rot", "band"))
 
 
 @functools.cache
 def _simulated(variant: str) -> dict[str, list[list[float]]]:
     """Per init draw (seeds 1 .. CALIBRATION_SEEDS + VALIDATION_SEEDS, none the checks' seed 0) of the shipped
-    ``_scores`` model of ``VARIANTS[variant]``, the data fixed: "off" and "rot" of both operands (the weights of q and
-    k are independent draws), "ratio" and its "band" of the contraction."""
+    ``_scores`` model of ``VARIANTS[variant]``, the data fixed: "off" and "rot" of its `OPERANDS` (default both: the
+    weights of q and k are independent draws), "ratio" and its "band" of the contraction (where it has a centre)."""
     model, _, _, inputs = _operands(_scores(**VARIANTS[variant]))
     exp, out = Experiment(model, inputs), {"off": [], "rot": [], "ratio": [], "band": []}
     for seed in range(1, CALIBRATION_SEEDS + VALIDATION_SEEDS + 1):
         rec = {name: value[0] for name, value in exp.draw(seed).items()}
-        out["off"].append([_off_diagonal(rec.get(f"{c}_copy", rec[f"{c}_rope"])) for c in "qk"])
-        out["rot"].append([_rotated_pair(rec[f"{c}_rope"]) for c in "qk"])
-        out["ratio"].append([_second_moment_ratio(rec)])
-        out["band"].append([abs(out["ratio"][-1][0] - CENTRES[variant])])
+        operands = OPERANDS.get(variant, "qk")
+        out["off"].append([_off_diagonal(rec.get(f"{c}_copy", rec[f"{c}_rope"])) for c in operands])
+        out["rot"].append([_rotated_pair(rec[f"{c}_rope"]) for c in operands])
+        if variant in CENTRES:
+            out["ratio"].append([_second_moment_ratio(rec)])
+            out["band"].append([abs(out["ratio"][-1][0] - CENTRES[variant])])
     return out
 
 
@@ -219,6 +226,18 @@ def _calibrated(variant: str, stat: str) -> float:
     return _quantile(_samples(variant, stat)[0], 1 - ALPHA)
 
 
+def check_threshold(label, calibration: list[float], validation: list[float], recorded: float):
+    """A recorded (1 - ALPHA) quantile on its calibration and disjoint validation draws (`test_null_calibration`)."""
+    n = len(calibration)
+    spread = 3 * math.sqrt(ALPHA * (1 - ALPHA) / n)
+    low, high = _quantile(calibration, 1 - ALPHA - spread), _quantile(calibration, 1 - ALPHA + spread)
+    assert low * 0.995 <= recorded <= high * 1.005, (label, low, recorded, high)
+    rate = sum(x > recorded for x in validation) / len(validation)
+    bound = 3 * math.sqrt(ALPHA * (1 - ALPHA) * (1 / n + 1 / len(validation)))
+    print(f"null {label}: threshold {recorded}, validation exceedance {rate:.4f} (alpha {ALPHA})")
+    assert abs(rate - ALPHA) <= bound, (label, rate, bound)
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("variant", VARIANTS)
 def test_null_calibration(variant):
@@ -233,21 +252,14 @@ def test_null_calibration(variant):
     (F + 2); a copy doubles the ratio) hold within Z standard errors. The controls' thresholds (10, 0.1) lie at least
     twice beyond the certified nulls' quantiles."""
     for stat in STATISTICS[variant]:
-        calibration, validation = _samples(variant, stat)
-        n, recorded = len(calibration), THRESHOLDS[variant, stat]
-        spread = 3 * math.sqrt(ALPHA * (1 - ALPHA) / n)
-        low, high = _quantile(calibration, 1 - ALPHA - spread), _quantile(calibration, 1 - ALPHA + spread)
-        assert low * 0.995 <= recorded <= high * 1.005, (variant, stat, low, recorded, high)
-        rate = sum(x > recorded for x in validation) / len(validation)
-        bound = 3 * math.sqrt(ALPHA * (1 - ALPHA) * (1 / n + 1 / len(validation)))
-        print(f"null {variant} {stat}: threshold {recorded}, validation exceedance {rate:.4f} (alpha {ALPHA})")
-        assert abs(rate - ALPHA) <= bound, (variant, stat, rate, bound)
-    for stat, mean in {"off": NULL_MEANS["off"], "rot": NULL_MEANS["rot"], "ratio": CENTRES[variant]}.items():
+        check_threshold((variant, stat), *_samples(variant, stat), THRESHOLDS[variant, stat])
+    for stat, mean in {"off": NULL_MEANS["off"], "rot": NULL_MEANS["rot"], "ratio": CENTRES.get(variant)}.items():
         if stat in STATISTICS[variant] or (stat == "ratio" and "band" in STATISTICS[variant]):
             values = [x for part in _samples(variant, stat) for x in part]
             assert abs(fmean(values) - mean) <= Z * stdev(values) / len(values) ** 0.5, (variant, stat, fmean(values))
     if variant == "certified":
-        assert 10 >= 2 * max(OFF, THRESHOLDS["partial", "off"]) and 0.1 >= 2 * ROT, (OFF, ROT)
+        rots = (ROT, THRESHOLDS["gain_q", "rot"], THRESHOLDS["gain_k", "rot"])
+        assert 10 >= 2 * max(OFF, THRESHOLDS["partial", "off"]) and 0.1 >= 2 * max(rots), (OFF, rots)
 
 
 @pytest.mark.parametrize("split", [False, True], ids=["rows", "split rows"])
@@ -326,14 +338,14 @@ def test_copy_control_a_repeated_entry_is_stated_and_multiplies_the_second_momen
 def test_unequal_moment_control_a_random_gain_rotates_a_correlated_pair():
     """A random gain before the rotation: entries stay uncorrelated but their second moments g_i^2 differ within a pair,
     so the rotated pair has covariance cs (g_a^2 - g_b^2) E x^2 (equal moments are what keeps it zero), measured at
-    least 0.1, beyond the null's threshold (`_rotated_pair`, `ROT`); the engine states the reading (the gain's
+    least 0.1, beyond the null's threshold (`_rotated_pair`, `THRESHOLDS`); the engine states the reading (the gain's
     entries are not alike) while the key, with no gain draw, is certified."""
     graph = _scores(random_gain="q")
     _, facts, recorded, _ = _operands(graph)
     assert _states_uncorrelated(graph)
     assert not measurable.uncorrelated_along(facts, graph.tensors["q_rope"], 1)
     assert measurable.uncorrelated_along(facts, graph.tensors["k_rope"], 1)
-    assert _rotated_pair(recorded["q_rope"]) >= 0.1 and _rotated_pair(recorded["k_rope"]) <= ROT
+    assert _rotated_pair(recorded["q_rope"]) >= 0.1 and _rotated_pair(recorded["k_rope"]) <= THRESHOLDS["gain_q", "rot"]
 
 
 def test_centring_control_a_layer_norm_correlates_the_entries():
@@ -355,7 +367,7 @@ def test_unequal_moment_control_on_the_key_side_alone():
     assert _states_uncorrelated(graph)
     assert not measurable.uncorrelated_along(facts, graph.tensors["k_rope"], 1)
     assert measurable.uncorrelated_along(facts, graph.tensors["q_rope"], 1)
-    assert _rotated_pair(recorded["k_rope"]) >= 0.1 and _rotated_pair(recorded["q_rope"]) <= ROT
+    assert _rotated_pair(recorded["k_rope"]) >= 0.1 and _rotated_pair(recorded["q_rope"]) <= THRESHOLDS["gain_k", "rot"]
 
 
 def test_partial_regroup_control_is_stated_though_the_executed_operand_is_at_its_null():
@@ -491,3 +503,97 @@ def test_cross_moment_check_fires_on_unequal_pairs():
     assert not measurable.uncorrelated_along(measurable.analyse(model.graph), model.graph.tensors["rotated"], 1)
     largest, threshold = cross_moment_t(Experiment(model, inputs), {"rotated": {1}})
     assert largest > threshold, (largest, threshold)
+
+
+POOL_WIDTH, POOL_DRAWS = 256, 2000      # the projections' input width; independent init draws (the units of `_t`)
+
+
+def _pooled_scores(kind: str) -> Graph:
+    """Per operand: a map of a dense input to FEATURES channels, rope over them, the two positions laid out as a
+    (1, 2) image and pooled (``kind``) to one, viewed as a token; q . k over the channels."""
+    g = Graph()
+    d, feature = g.dim("d", width=1), g.dim("feature", base_size=FEATURES)
+    x = g.input("x", d, encoding="dense")
+
+    def operand(c):
+        rotated = g.rope(g.linear(x, feature, f"W_{c}"), f"{c}_rope", over=feature)
+        image = g.reshape(g.reshape(rotated, (feature,), f"{c}_channels", order=(0, 2, 1)), (feature,), f"{c}_image")
+        image.producer.attrs.update(physical_shape=("batch", feature, 1, 2), source_batch_axis=0)
+        pooled = g.spatial_pool(image, f"{c}_pool", {"kind": kind, "kernel_size": (1, 2)},
+                                input_shape=("batch", feature, 1, 2))
+        token = g.reshape(pooled, (feature,), f"{c}_token")
+        token.producer.attrs.update(physical_shape=("batch", 1, feature), source_batch_axis=0)
+        return token
+    scores = g.contract(operand("q"), operand("k"), over=feature, name="scores", scale=None)
+    g.loss(g.linear(g.attend(g.softmax(scores, "probs"), g.linear(x, g.dim("dv"), "W_v"), "attn"), g.dim("vocab"),
+                    "unembed"))
+    return g
+
+
+def _pooled_units(kind: str) -> dict[str, torch.Tensor]:
+    """Per init draw (seeds 1 .. POOL_DRAWS) of the shipped model, one example whose positions are all ones and
+    alternating +-1 (orthogonal, equal length: the rotated projections are independent N(0, v I) vectors at the two
+    positions): per operand the pooled channels' mean cross product over i != j and mean square, and per draw s^2 and
+    sum_i q_i^2 k_i^2 of the contraction s = q . k."""
+    model, _ = build(_pooled_scores(kind), {"d": POOL_WIDTH, "feature": FEATURES, "dv": 8, "vocab": 8}, batch=1, seq=2)
+    ones = torch.ones(POOL_WIDTH, dtype=torch.float64)
+    exp, out = Experiment(model, {"x": torch.stack([ones, (-1) ** torch.arange(POOL_WIDTH) * ones])[None]}), {}
+    for seed in range(1, POOL_DRAWS + 1):
+        rec = exp.draw(seed)
+        q, k = (rec[f"{c}_token"][0].reshape(-1) for c in "qk")
+        for m in (q, k):
+            out.setdefault("cross", []).append((m.sum() ** 2 - m.pow(2).sum()) / (FEATURES * (FEATURES - 1)))
+            out.setdefault("square", []).append(m.pow(2).mean())
+        out.setdefault("s2", []).append((q @ k) ** 2)
+        out.setdefault("diagonal", []).append((q * k).pow(2).sum())
+    return {key: torch.stack(values) for key, values in out.items()}
+
+
+def test_max_pool_control_selects_correlated_channels():
+    """A max selects by value, so zero cross moments do not pass it: of independent Z1, Z2 ~ N(0, v I) the pooled
+    M = max(Z1, Z2) has E M_i^2 = v and E[M_i M_j] = (E M_i)^2 = v / pi for i != j, and the contraction of independent
+    operands has E s^2 = vq vk F [1 + (F - 1) / pi^2], 1 + 7 / pi^2 = 1.71 times the diagonal reading's sum_i E q_i^2
+    E k_i^2 at F = 8. The engine keeps no uncorrelated axis through the pool and states `UNCORRELATED_COORDINATES`.
+    Measured over POOL_DRAWS independent draws (`_t`, Z standard errors): the cross moment is positive, and it and E s^2
+    are their predictions (zero-mean unit statistics: cross - square / pi, s^2 - (1 + 7 / pi^2) diagonal), while s^2
+    exceeds the diagonal reading."""
+    graph = _pooled_scores("max")
+    facts = measurable.analyse(graph)
+    assert measurable.uncorrelated_along(facts, graph.tensors["q_rope"], 0)
+    assert not any(measurable.uncorrelated_along(facts, graph.tensors[f"{c}_{t}"], 0)
+                   for c in "qk" for t in ("pool", "token"))
+    assert _states_uncorrelated(graph)
+    u, ratio = _pooled_units("max"), 1 + (FEATURES - 1) / math.pi ** 2
+    print(f"max pool: cross / square {(u['cross'].mean() / u['square'].mean()).item():.4f} (1 / pi = "
+          f"{1 / math.pi:.4f}), s^2 / diagonal {(u['s2'].mean() / u['diagonal'].mean()).item():.4f} ({ratio:.4f})")
+    assert _t(u["cross"]) >= Z and abs(_t(u["cross"] - u["square"] / math.pi)) <= Z
+    assert abs(_t(u["s2"] - ratio * u["diagonal"])) <= Z and _t(u["s2"] - u["diagonal"]) >= Z
+
+
+def test_average_pool_twin_is_stated_and_at_its_null_here():
+    """The same chain with an average: it is linear and pools each channel alone (a slice flip passes it), but it mixes
+    positions, so an uncorrelatedness held at each position does not pass (sum_{p, r} E[y_ip y_jr] reads the cross
+    positions); rope left no slice, so the engine states `UNCORRELATED_COORDINATES`. Conservative here: the pooled
+    (Z1 + Z2) / 2 ~ N(0, v / 2 I), and over the same units the cross moment and s^2 - diagonal are within Z standard
+    errors of 0."""
+    graph = _pooled_scores("avg")
+    assert not measurable.uncorrelated_along(measurable.analyse(graph), graph.tensors["q_pool"], 0)
+    assert _states_uncorrelated(graph)
+    u = _pooled_units("avg")
+    print(f"avg pool: cross / square {(u['cross'].mean() / u['square'].mean()).item():.4f}, "
+          f"s^2 / diagonal {(u['s2'].mean() / u['diagonal'].mean()).item():.4f}")
+    assert abs(_t(u["cross"])) <= Z and abs(_t(u["s2"] - u["diagonal"])) <= Z
+
+
+def test_unfold_keeps_a_kept_axis_grid_executed():
+    """A tensor unfold of positions (windows of 2, overlapping) gathers entries without regrouping them: negating a row
+    of the map negates its channel in every window and tap alone, the grid the engine carries (`check_grids`
+    executes it); the taps repeat entries and carry none."""
+    g = Graph()
+    width, taps = g.dim("width", width=1), g.dim("taps")
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
+    windows = g.unfold(h, (width, taps), "windows", {"kind": "tensor", "dimension": 1, "size": 2, "step": 1})
+    g.loss(g.linear(windows, g.dim("out"), "W_out"))
+    case = make_case("unfold", g, {"in": 12, "width": 24, "taps": 2, "out": 8})
+    assert {axes for els in case[2].grids["windows"].values() for axes, _, _, _ in els} == {(0,)}
+    assert case[2].uncorrelated["windows"] == {0} and check_grids(case)["grids"]

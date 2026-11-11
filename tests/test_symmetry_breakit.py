@@ -1,16 +1,21 @@
 """Adversarial probes of the readings `measurable` discharges for a contraction's rotated operand
 (`UNCORRELATED_COORDINATES`), run after the discharge widened. Each graph is a q . k contraction whose operands are
 built by one chain; the engine's verdict (`derive_for(...).stated`) is held against the executed operand's correlation
-over HEADS independent heads (`_off_diagonal`: null 1, sd 0.13; at least 10 for a correlation).
+over HEADS independent heads (`_off_diagonal`: at most the chain's calibrated null quantile, `OWN_OFF`; at least 10
+for a correlation).
 
 Stated and measured correlated: a nonzero mean or a shared random vector before the rotation, unequal moments in a
 pair. Discharged and measured at the null: odd per-entry maps, a tied projection, a repeat of whole heads, the order
 of a norm and a rotation."""
+import functools
+
 import pytest
+import torch
 
 from tensor_engine import Graph, measurable
-from tests.test_measurable import build
-from tests.test_measurable_controls import HEADS, OFF, _off_diagonal, _states_uncorrelated
+from tests.test_measurable import Experiment, build
+from tests.test_measurable_controls import (CALIBRATION_SEEDS, HEADS, VALIDATION_SEEDS, _off_diagonal,
+                                            _states_uncorrelated, check_threshold)
 
 SIZES = {"vocab": 8, "d_model": 16, "heads": HEADS, "head_dim": 8, "half": 4, "kv": HEADS // 2}
 
@@ -82,11 +87,13 @@ def _repeated_heads(g, h, heads, head_dim, c):
     return g.expand(_rotated(g, x, head_dim, c), (heads, head_dim), f"{c}_rep", new=())
 
 
-def _operand(graph: Graph):
-    model, inputs = build(graph, {d.name: SIZES[d.name] for d in graph.dims.values()}, batch=2, seq=3)
-    import torch
-    with torch.no_grad():
-        return model(None, record=True, inputs=inputs)[1]["q_out" if "q_out" in graph.tensors else "q_rep"][0]
+def _model(graph: Graph) -> Experiment:
+    return Experiment(*build(graph, {d.name: SIZES[d.name] for d in graph.dims.values()}, batch=2, seq=3))
+
+
+def _query(graph: Graph, recorded: dict) -> torch.Tensor:
+    """The executed query operand, over its distinct heads (a repeat of every head twice: every other one)."""
+    return recorded["q_rep"][0][:, :, ::2] if "q_rep" in graph.tensors else recorded["q_out"][0]
 
 
 STATED = {
@@ -102,6 +109,32 @@ DISCHARGED = {
     "negated, detached l2 norm": _l2_scaled_detached,
     "kv heads repeated after the rotation": _repeated_heads,
 }
+# Each discharged chain's own (1 - ALPHA) quantile of `_off_diagonal` of its query at its operating point, recorded to 3
+# figures (`test_own_null_calibration`): the controls' certified null (`OFF`) is a normed Gaussian's (uniform on the
+# sphere) at their data, and these differ in the entries' law (tanh), the data drawn, or the distinct heads (N / 2).
+OWN_OFF = {"tanh before the norm": 1.18, "W_k tied to W_q": 1.13, "negated, detached l2 norm": 1.07,
+           "kv heads repeated after the rotation": 1.13}
+
+
+@functools.cache
+def _null_draws(name: str) -> list[float]:
+    """`_off_diagonal` of the query per init draw (seeds 1 .. CALIBRATION_SEEDS + VALIDATION_SEEDS, none the check's
+    seed 0) of the shipped chain, the data fixed."""
+    graph = _attention(DISCHARGED[name])
+    exp = _model(graph)
+    return [_off_diagonal(_query(graph, exp.draw(seed)))
+            for seed in range(1, CALIBRATION_SEEDS + VALIDATION_SEEDS + 1)]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", DISCHARGED)
+def test_own_null_calibration(name):
+    """Each chain's `OWN_OFF` against CALIBRATION_SEEDS = 2000 draws and VALIDATION_SEEDS = 2000 disjoint ones, as
+    `test_null_calibration` checks the controls' (`check_threshold`), and the correlated chains' 10 at least twice
+    beyond it."""
+    draws = _null_draws(name)
+    check_threshold(name, draws[:CALIBRATION_SEEDS], draws[CALIBRATION_SEEDS:], OWN_OFF[name])
+    assert 10 >= 2 * OWN_OFF[name]
 
 
 @pytest.mark.parametrize("name", STATED)
@@ -110,18 +143,17 @@ def test_a_correlated_operand_is_stated_and_measured_correlated(name):
     states the reading."""
     graph = _attention(STATED[name])
     assert _states_uncorrelated(graph), name
-    assert _off_diagonal(_operand(graph)) >= 10, name
+    assert _off_diagonal(_query(graph, _model(graph).base)) >= 10, name
 
 
 @pytest.mark.parametrize("name", DISCHARGED)
 def test_an_uncorrelated_operand_is_discharged_and_measured_at_the_null(name):
     """An odd per-entry map, a tied projection (each operand alone), a repeat of whole heads: the entries stay
-    uncorrelated, certified at the contraction, and measured inside the null's calibrated threshold (`OFF`, level 1e-2; a repeat of
-    every head twice: over the distinct heads)."""
+    uncorrelated, certified at the contraction, and measured inside the chain's own calibrated null threshold
+    (`OWN_OFF`, level 1e-2; a repeat of every head twice: over the distinct heads)."""
     graph = _attention(DISCHARGED[name])
     facts = measurable.analyse(graph)
     operand = graph.tensors["q_rep" if "q_rep" in graph.tensors else "q_out"]
     assert measurable.uncorrelated_along(facts, operand, operand.dims.index(graph.dims["head_dim"])), name
     assert not _states_uncorrelated(graph), name
-    x = _operand(graph)
-    assert _off_diagonal(x[:, :, ::2] if "q_rep" in graph.tensors else x) <= OFF, name
+    assert _off_diagonal(_query(graph, _model(graph).base)) <= OWN_OFF[name], name

@@ -94,6 +94,27 @@ class SpatialPool(Reshape):
 
     claims = ()                             # no reshape claim: a pool is not a regrouping
     lineage = Primitive.lineage             # channel by channel over positions (untracked), not a regrouping
+    flip_sum = False                        # not a gather's sum of entries: a max selects by value
+
+    # ----- sign flips (`measurable`): not Reshape's entry copy or regroup ---------------------------------------------
+    def odd_slots(self, op):
+        # an average is linear in its input; a max is not odd (max(-x) = -min(x))
+        return () if "max" in op.attrs["spatial_pool"]["kind"] else (0,)
+
+    def flip_local(self, op, dim, index):
+        # an average pools each channel alone: negating a channel's slice negates its pooled entries alone
+        return "max" not in op.attrs["spatial_pool"]["kind"]
+
+    def alike_map(self, op, level, axes):
+        # an average is one fixed linear map of every channel's positions: i.i.d. or exchangeable channels stay so
+        return None if "max" in op.attrs["spatial_pool"]["kind"] else level
+
+    def regroups(self, op):
+        return ()
+
+    def entry_maps(self, op):
+        # no entry copy: a max selects by value and an average mixes positions; neither keeps zero cross moments
+        return False, frozenset()
 
     sums = Sums.NONE  # a max, or an average over a fixed window of fixed spatial dims: no scaling axis
 
@@ -131,10 +152,6 @@ class SpatialPool(Reshape):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0]) if "max" in op.attrs["spatial_pool"]["kind"] else xs[0]
-
-    def flip_parity(self, op, xs, w):
-        generic = "max" in op.attrs["spatial_pool"]["kind"]
-        return provenance.par_generic(*filter(None, xs)) if generic else super().flip_parity(op, xs, w)
 
     def lipschitz_layouts(self, op):
         return True                    # checks its channel axis
