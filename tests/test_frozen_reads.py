@@ -12,6 +12,7 @@ from tensor_engine.assumptions import Assumptions
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.exponents import Affine, NotUniform, Var, swept
 from tensor_engine.model_zoo.models import attention_block, readout_into_stack, transformer
+from tensor_engine.primitives.route import moe_block
 
 FIXED_POINT = "previous-solve fixed point"
 
@@ -109,9 +110,8 @@ def test_desiderata_that_read_a_held_divisor_keep_the_statement(monkeypatch):
     hold every self-consistent point (the formal build's desiderata fail `_monotone`): stated. The failure is
     conservative here: re-solved with res at seq^-1 or n^-1 the point is the same. No graph built from the engine's
     builders was found with a fixed point greater than the returned one or reached from another start: re-solved with
-    the reads lower (or raised to 1 where held below it), the graphs where the certificate fails (ADAM: MoE, this one,
-    readout_into_stack(final_norm), two_stage_stack, multi_stream, topk_moe, hyper_residual) give the same or a lower
-    point. The synthetic system below is the control where a greater fixed point exists."""
+    the reads lower (or raised to 1 where held below it), the graphs where the certificate fails (ADAM: this one,
+    readout_into_stack(final_norm), two_stage_stack, multi_stream, hyper_residual) give the same or a lower point. The synthetic system below is the control where a greater fixed point exists."""
     a = Assumptions(activation_alignment="independent", value_independence="1/2")
     d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, attention_block(), ADAM, a)
     inputs, resolve = _final_solve(monkeypatch, attention_block(), ADAM, a)
@@ -191,6 +191,51 @@ def test_a_binding_held_read_is_certified(monkeypatch):
     assert resolve(known).params["mid.down"].mu == Mono.of(inner=-1)
     assert resolve({**known, name: Mono.of(inner=-1)}).params["mid.down"].mu == Mono.of(inner=-2)
     assert resolve({**known, name: Mono.of(outer=-1)}).params["mid.down"].mu == Mono.of(inner=-1, outer=-1)
+
+
+def _attained_minimums(system: frozen_reads.Formal) -> list:
+    """The touched minimums of the formal build whose pieces read an attained change (`solve._attained_change`)."""
+    return [m for m, pieces in system.touched.items() if any(v.kind.startswith("A") for p in pieces for v, _ in p.coeffs)]
+
+
+def test_an_attained_change_minimum_joins_the_formal_build(monkeypatch):
+    """moe_block (ADAM): ln_f's attained change saturates against the held read of res. At res 1 the cap is proved
+    and the final solve has ln_f's attained rows without a minimum; on the formal axis it is not, and the attained
+    re-run's exact minimum joins the formal LP, so those rows are formal ones: certified. Uncertified, the same rules
+    state the fixed point at ln_f."""
+    d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, moe_block(), ADAM)
+    built = solve._built(graph, assumptions, known, zero, grown)
+    assert built.known_read == {"res"} and built.frozen_params == {"ln_f"}
+    system = frozen_reads.formal_system(graph, assumptions, known, zero, grown, built)
+    assert _attained_minimums(system) and frozen_reads.holds(system, built)
+    assert not _stated(d)
+    monkeypatch.setattr(frozen_reads, "greatest", lambda *args: False)
+    uncertified = derive_for(moe_block(), ADAM)
+    assert _rules(uncertified) == _rules(d)
+    assert [name for name, stated in uncertified.param_stated.items()
+            if any(s.name == FIXED_POINT for s in stated)] == ["ln_f"]
+
+
+def test_negative_control_an_attained_minimum_shrinking_as_the_read_falls_is_stated(monkeypatch):
+    """Planted: the attained re-runs' minimums of moe_block (ADAM) read res the other way on the formal axis (their
+    piece shrinks as the read falls; at res 1, the concrete builds, nothing changes). `_monotone` rejects the formal
+    build and the statement stays, on the same rules."""
+    plain = derive_for(moe_block(), ADAM)
+    minimum = solve._LPContext.minimum
+
+    def planted(self, op, left, right):
+        axes = solve._formal_axes.get()
+        if self.minimum_rows is not self.rows and isinstance(left, Affine) and isinstance(left.const, Mono):
+            left = left + Mono.of(**{axis: -2 * left.const.get(axis) for axis in axes})
+        return minimum(self, op, left, right)
+    monkeypatch.setattr(solve._LPContext, "minimum", planted)
+    d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, moe_block(), ADAM)
+    built = solve._built(graph, assumptions, known, zero, grown)
+    system = frozen_reads.formal_system(graph, assumptions, known, zero, grown, built)
+    assert _attained_minimums(system)
+    assert not frozen_reads._monotone(system.build.rows, frozen_reads._splits(system.build), system.axes,
+                                      system.touched)
+    assert _stated(d) and _rules(d) == _rules(plain)
 
 
 def test_the_formal_build_is_swept_along_the_reads(monkeypatch):

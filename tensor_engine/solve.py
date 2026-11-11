@@ -592,6 +592,7 @@ class _LPContext(_Channels):
         self.frozen_terms: set[Var] = set()    # those whose term rows are `Frozen`
         self.term_rows: dict[int, Var] = {}    # the index in `rows` of each term row, and its variable
         self.pieces: dict[Var, tuple] = {}     # each exact minimum's rows below its two pieces (`minimum`)
+        self.minimum_rows = self.rows          # where `minimum` puts its rows (the main build's, in a scratch run)
         # for the op being built: its operands (None outside its forward rule's first call), and the inputs its rule
         # reads against an O(1) scale of its own (`rules._regime`)
         self.operands: tuple[Tensor, ...] | None = None
@@ -608,10 +609,10 @@ class _LPContext(_Channels):
         self.noise_rows: set[int] = set()        # indices in ``rows`` of the noise channels' rows
         self.capped: dict[Var, None] = {}   # held reads whose proof search hit MAX_PROOF_FORMS (`_proved`)
 
-    def le(self, expr, bound: Mono, why: str) -> None:
+    def le(self, expr, bound: Mono, why: str, rows: list | None = None) -> None:
         if not isinstance(expr, Affine):
             expr = Affine(expr)
-        self.rows.append((expr - bound, Frozen(why) if self.frozen else why))
+        (self.rows if rows is None else rows).append((expr - bound, Frozen(why) if self.frozen else why))
 
     def regime(self, input_index: int | None, what: str, saturates: bool, gain: Mono) -> None:
         if self.operands is None:           # the rule re-read at exact or earlier scales (`_build`)
@@ -725,8 +726,8 @@ class _LPContext(_Channels):
             self.minimums[key] = variable
             self.pieces[minimum] = (variable - left, variable - right)
             why = f"saturated change of {op.output.name}"
-            self.le(variable - left, ONE, why)
-            self.le(variable - right, ONE, why)
+            self.le(variable - left, ONE, why, self.minimum_rows)
+            self.le(variable - right, ONE, why, self.minimum_rows)
             self.disjunctions.append(Desideratum("stability", (left - variable, right - variable), why))
         return self.minimums[key]
 
@@ -1129,27 +1130,39 @@ def _attained_change(graph, op, xs, change, live, frozen, partial, carried, upda
     terms (`_attained_terms`). An attained term is read as a lower bound of the change, assuming it does not cancel
     against the unattained contributions; a lower input gives a lower term because the main build ran the same rule on
     the upper-bound variables, where reading a change negatively is refused (`_LPContext.read_values`), and no branch
-    reads a change's value. Sound but incomplete: a rule that needs a new exact minimum for it (not in the LP)
-    contributes none. ``exact``: the exact forward scales of the inputs, for the desiderata."""
+    reads a change's value. The exact minimums its first (untagged, `_split_terms`) run adds join the LP with their
+    rows and case splits (`_LPContext.minimum`); its other rows are dropped. ``exact``: the exact forward scales of
+    the inputs, for the desiderata."""
     name = op.param.name if op.param else None
     if _in_stream(op):
         return {}
     inputs = {t: change[t] if t not in partial else partial[t] if carried else NO_CHANGE for t in rules.operands(op)}
-    added = []
+    runs = []
 
     def run() -> dict:
         scratch = _LPContext(a, known)
         # its terms feed only the desiderata, whose `_term_splits` hold what they read negatively: its `held` is not
         # kept
-        scratch.divisors, scratch.minimums = ctx.divisors, dict(ctx.minimums)
+        scratch.divisors, scratch.minimums, scratch.pieces = ctx.divisors, dict(ctx.minimums), dict(ctx.pieces)
+        scratch.minimum_rows = []
         if exact is not None:
             scratch.exact = {t.name: exact[t] for t in op.inputs}
-        terms = _delta_terms(op, xs, inputs, live.get(name) if update_ok else frozen.get(name), frozen.get(name),
-                             scratch)
-        added.append(len(scratch.minimums) != len(ctx.minimums))
-        return terms
+        runs.append(scratch)
+        return _delta_terms(op, xs, inputs, live.get(name) if update_ok else frozen.get(name), frozen.get(name),
+                            scratch)
     terms = run() if claims_ok else _attained_terms(graph, op, run)
-    return {} if terms is None or any(added) else terms
+    if terms is None:
+        return {}
+    first = runs[0]
+    ctx.minimums.update(first.minimums)
+    ctx.pieces.update(first.pieces)
+    was_frozen, ctx.frozen = ctx.frozen, False
+    for expr, why in first.minimum_rows:        # through `le`, as the main build's own rows
+        ctx.le(expr, ONE, why)
+    ctx.frozen = was_frozen
+    ctx.disjunctions.extend(first.disjunctions)
+    ctx.known_reads.update(first.known_reads)
+    return terms
 
 
 def _init_structure(graph: Graph, zero: set[str]) -> InitStructure:

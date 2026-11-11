@@ -60,7 +60,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Solver certificates, open (task 117).** Held inits: constants an earlier solve derived at them (built shares,
   grown starts, previous-solve reads, exchanges) keep the statement on 107 of 115 grid models (a fixed-point argument
   like `frozen_reads` over those constants), 7 exceed the atlas budget; no Lean checker for parametric atlases.
-  Previous-solve fixed point: enforced desiderata, MoE's attained-change rows, reads below 1. Exchange midpoint: no
+  Previous-solve fixed point: enforced desiderata, reads below 1. Exchange midpoint: no
   Lean certificate; Sphere / clipped steps kept stated. `attainment step undetermined` not attempted.
 - **Generality audit 2 (task 88), wrong results and silent overreach.** Pool position counts, delta-rule memory,
   unchecked rank "full", BatchNorm SCALE, unstated sampled rules, claims cited outside their domain; each has a strict
