@@ -1,6 +1,6 @@
 """Third adversarial round on `noncancellation._disjoint_support` (`Reshape.read_region`'s `physical_index` reading)
 and on exact fixed sums (`ZeroSum` through a scalar `Scale`), each attempt executed through `GraphModel` in float64:
-counterexamples (strict xfails, the reason naming the hole), a guard-passing traced graph that holds, and per claim a
+counterexamples (now refused or stated), a guard-passing traced graph that holds, and per claim a
 control just outside the guard."""
 from fractions import Fraction as F
 
@@ -63,10 +63,6 @@ def test_the_permuted_reads_cancel_executed(recorded):
     assert bool(a.any()) and torch.equal(a, -b) and not bool(total.any())
 
 
-@pytest.mark.xfail(strict=True, reason="`_index_region` reads an unrecorded layout as the dims at the trailing axes, "
-                                       "but after a permutation the executed last axis is mid (2), not k (4): it keys "
-                                       "entry 1 as k's [1/4, 1/2), disjoint from the select's [1/2, 1), while both "
-                                       "execute mid entry 1, so p is certified and its gradient cancels to 0")
 def test_an_index_on_an_unrecorded_permuted_layout_is_not_certified():
     g = permuted_reads(False)
     d = derive_for(g, ADAM)
@@ -159,10 +155,6 @@ def test_fixed_sum_control_a_direct_mean_states_the_reading_for_w1():
     assert rests_on_fixed_sum(derive_for(renormalised_beside_readout(False), ADAM, INIT), "W1")
 
 
-@pytest.mark.xfail(strict=True, reason="through a scalar Scale the fixed-sum reading reaches only the unstepped W's "
-                                       "reliance (`Derivation.unstepped`): neither the global statements nor W1's "
-                                       "state it, yet W1's coefficients drop W's contribution to h's gradient, "
-                                       "executed as large as the readout's")
 def test_a_scaled_mean_states_the_reading_for_the_stepped_upstream_parameter():
     d = derive_for(renormalised_beside_readout(True), ADAM, INIT)
     assert FIXED_SUM in {s.name for s in d.unstepped["W"]}

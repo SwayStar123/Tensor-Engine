@@ -182,7 +182,7 @@ def two_entries(first: int, second: int) -> Graph:
 def test_an_unbound_entry_reads_its_fraction_of_the_executed_axis():
     """`Reshape.read_region` of a `physical_index`: entry i of an axis of exact extent n is [i/n, (i+1)/n), keyed from
     the end. A recorded layout counts positive positions over its executed axes (negative ones too); an unrecorded one
-    is known at its trailing features only; an axis growing with width, a position axis or one out of range: unknown."""
+    is refused (a permutation upstream moves which dim executes last); an axis growing with width, a position axis or one out of range: unknown."""
     g = two_entries(0, 1)
     op, h = g.tensors["part_a"].producer, g.tensors["h"]
     assert h.physical_layout[0] == "batch" and h.physical_layout[2:] == h.dims      # a linear map's: recorded
@@ -196,7 +196,7 @@ def test_an_unbound_entry_reads_its_fraction_of_the_executed_axis():
     assert region(3, 0) is None and region(-1, 0) is None        # f grows with width: no exact extent
     assert region(1, 0) is None and region(4, 0) is None and region(-5, 0) is None
     h.layout = None
-    assert region(-2, 1) == second and region(2, 1) is None     # unrecorded: a positive position names no known axis
+    assert region(-2, 1) is None and region(2, 1) is None       # unrecorded: refused (break-it round 3)
 
 
 def test_unbound_entries_certify_when_distinct_and_their_executed_contributions_are_disjoint():

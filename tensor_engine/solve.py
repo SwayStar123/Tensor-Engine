@@ -2982,8 +2982,11 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
         held, by_param, crossed_issues = _held_stated(graph, derivation)
         derivation.issues.extend(crossed_issues)
+        # an unstepped parameter's reasons are also premises of every coefficient that drops its branch (upstream)
+        dropped = tuple(s for reasons in invariant.values() for s in reasons)
         derivation.stated = tuple(dict.fromkeys(
-            derivation.stated + held + tuple(s for regimes in derivation.param_stated.values() for s in regimes)))
+            derivation.stated + held + tuple(s for regimes in derivation.param_stated.values() for s in regimes)
+            + dropped))
         for name, items in by_param.items():      # each rule rests on the statement about itself
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
         certificates = derivation.certificates

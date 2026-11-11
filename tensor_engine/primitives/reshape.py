@@ -522,11 +522,9 @@ def _kept(op) -> dict | None:
 def _index_region(x: Tensor, position: int, index) -> dict | None:
     """`Reshape.read_region` of ``x.select(position, index)``: entry i of an executed axis of exact extent n, the
     fraction [i/n, (i+1)/n) keyed from the end. Not `_kept`'s reading: it keys feature dims at their base sizes (the
-    traced shape only) and guesses an unrecorded layout; here an unrecorded one is known only at its trailing features
-    (a negative position)."""
+    traced shape only) and guesses an unrecorded layout; an unrecorded one is refused (a permutation upstream moves
+    which dim executes last)."""
     layout = x.physical_layout
-    if layout is None and position < 0:
-        layout = x.dims
     if layout is None or not -len(layout) <= position < len(layout) or not isinstance(index, int):
         return None
     entry = layout[position]
