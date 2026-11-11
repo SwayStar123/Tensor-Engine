@@ -35,6 +35,7 @@ class Chronology:
     flipped: Mapping[str, bool]     # certified source -> whether its forward-type uses apply it transposed
     uses: Mapping[str, int]         # certified source -> its most uses of one kind (forward- or transposed-type)
     summed: frozenset[str]          # tensors whose gradient a sum over copies (or growing positions) reads later
+    shared: frozenset[tuple[str, str]]  # (source, tensor) read by two uses of the source: their W^T g add there
 
     def band(self, rho: float, vectors: int, delta: float, d: int) -> tuple[float, float] | None:
         """The theorem's band of R / (rho Q) over these certified sources, ``vectors`` per use, at fan ratio ``rho``,
@@ -45,11 +46,12 @@ class Chronology:
 
 def ordered(chronology: Chronology, op: Op) -> bool:
     """``op``'s backward to its input (W^T g of a use W x) is a transposed-type use of a certified source, read per
-    vector."""
+    vector: no window fold, no other use of the source on its input, no later sum over its input's gradient."""
     from .primitives import of
     use = of(op).matrix_use(op)
     return (use is not None and chronology.flipped.get(op.param.name) == use.transposed
-            and of(op).position_map(op).rows is not None and op.inputs[0].name not in chronology.summed)
+            and of(op).position_map(op).rows is not None and op.inputs[0].name not in chronology.summed
+            and (op.param.name, op.inputs[0].name) not in chronology.shared)
 
 
 @dataclass(frozen=True)
@@ -85,19 +87,22 @@ def analyse(graph: Graph, gradients: Mapping[str, frozenset[int]]) -> Chronology
             break
         flipped = kept
     uses = {name: max(map(len, _split(sources[name], flip))) for name, flip in flipped.items()}
-    return Chronology(flipped, uses, _summed(graph, gradients, repeated))
+    reads = [(op.param.name, op.inputs[0].name) for op in graph.ops if op.param is not None and op.inputs]
+    shared = frozenset(pair for pair in reads if reads.count(pair) > 1)
+    return Chronology(flipped, uses, _summed(graph, gradients, repeated), shared)
 
 
 def _summed(graph: Graph, gradients: Mapping[str, frozenset[int]], repeated) -> frozenset[str]:
     """The tensors downstream, along ops passing gradient, of an op whose backward sums copies of its input's gradient
     (`Primitive.copy_axes`; any count: no bound excludes their cancellation, and `BROADCAST_BACKWARD_SUM`'s
-    uncorrelated copies state nothing) or a growing number of positions' (an output position reading another)."""
+    uncorrelated copies state nothing) or a growing number of positions' (an output position reading another). A later
+    sum whose op states its own reading (a contraction, a mix, a refused use keeping this one) is left to it."""
     from .primitives import of
     from .provenance import count_grows
 
     def sums(op: Op) -> bool:
         return bool(of(op).copy_axes(op, repeated=True)) or (of(op).position_map(op).rows is None
-                                                             and count_grows(graph.seq))
+                                                             and count_grows(graph.seq + graph.positions))
 
     out: set[str] = set()
     while True:

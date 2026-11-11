@@ -359,7 +359,7 @@ def test_a_grouped_use_broadcast_or_batched_on_copies(rate, carriers):
     a growing group the stacked rho grows (broadcast refused) and expand sums a growing number of members' W_g^T g_g
     (batched: certified per member, not discharged). With a fixed group the stacked use is the theorem's object
     (band [1, 1 + G]: discharged); the batched spelling still sums copies and keeps the statement (conservative)."""
-    assert ("W" in _certified(_experts(False, rate))) is not rate
+    assert ("W" in _certified(_experts(False, rate))) is (rate == 0)
     assert _certified(_experts(True, rate))["W"] is False
     assert _discharged(_experts(False, rate)) == (set() if rate else {"W"})
     assert _carriers(_experts(False, rate)) == carriers
@@ -505,3 +505,15 @@ def test_a_transposed_forward_transposed_program_leaves_the_band_and_stays_state
         assert ratio + SIGMAS * se < 1, (n, ratio, se)
     assert "S" not in _certified(_transposed_forward_graph())
     assert "S" in _carriers(_transposed_forward_graph())
+
+
+def test_two_uses_of_a_source_on_one_tensor_keep_the_statement():
+    """tok -> E -> x, W x twice (a shared use) summed into the loss: W is ordered and certified, but its two transposed
+    vectors add at x's gradient (a two-copy sum, cancelled by opposite gradients), so neither use is discharged."""
+    g = Graph()
+    vocab, n = g.dim("vocab"), g.dim("n", width=1)
+    x = g.linear(g.input("tok", vocab), n, "E")
+    g.loss(g.add(g.act(g.linear(x, n, "W"), "tanh"), g.linear(x, n, "W2", shared="W")))
+    assert _certified(g)["W"] is False
+    assert _discharged(g) == set()
+    assert _carriers(g) == {"E"}
