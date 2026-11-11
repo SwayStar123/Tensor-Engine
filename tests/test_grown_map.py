@@ -448,9 +448,11 @@ def test_a_flat_step_certifies_its_rank_only_if_its_entries_carry_sqrt_r(power, 
 
 def test_a_carried_rank_rests_on_the_transforms_own_spectrum_premises():
     """Kronecker (1/2, 1/2) carries its rank in its entries only under its own `full_rank_gradient` and
-    `flat_gradient_spectrum`: the use reads them, not (). Executed at the engine's lr, eps and betas, a second step on a
-    fresh one-position gradient has entries at the engine's scale mu (measured 0.89 - 1.07 of it) and rank one, so
-    ||dW||_R = n RMS(dW), sqrt(n) times its gain: the premise does the work (asserted with half the entry scale)."""
+    `flat_gradient_spectrum`: the use reads them, not (). Executed at the engine's lr, eps and betas on two
+    one-position gradients G_k = delta_k^T x_k with orthogonal directions (constant and alternating signs), the second
+    step reuses step one's roots (`Kronecker.every`): P = (s^2 + eps)^-1/2 on G_1's directions, eps^-1/2 off them, so
+    U_2 = (b1 (1 - b1) G_1 / (s_1^2 + eps) + (1 - b1) G_2 / eps) / (1 - b1^2), s_1 = ||G_1||_op. Its G_2 part is
+    rank one at entries lr |G_2| / eps (the engine's mu): ||dW||_R = n RMS(dW) is sqrt(n) times the tested gain."""
     optimizer = Chain(Kronecker(e_left=0.5, e_right=0.5), "kronecker")
     d = derive_for(_branch(), optimizer)
     assert d.grown_operators["W_a"] == (FULL_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM)
@@ -458,21 +460,31 @@ def test_a_carried_rank_rests_on_the_transforms_own_spectrum_premises():
     rule, r = parameterize(d, optimizer)["W_a"], d.params["W_a"]
     for n in (64, 256, 1024):
         at = {"width": n, "depth": 1}
-        gen = torch.Generator().manual_seed(n)
-        p = torch.nn.Parameter(rule.init_std.value(at) * torch.randn(n, n, generator=gen, **DOUBLE))
-        betas = (1 - rule.one_minus_beta1.value(at), 1 - rule.one_minus_beta2.value(at))
+        lr, eps = rule.lr.value(at), rule.eps.value(at)
+        b1, b2 = 1 - rule.one_minus_beta1.value(at), 1 - rule.one_minus_beta2.value(at)
+        p = torch.nn.Parameter(torch.zeros(n, n, **DOUBLE))
         config = update_config(optimizer, d.graph.params["W_a"], r.geometry)
-        engine = EngineOptimizer([{**config, "params": [p], "lr": rule.lr.value(at), "betas": betas,
-                                   "eps": rule.eps.value(at)}])
-        for _ in range(2):
-            x = r.activation.value(at) * torch.randn(1, n, generator=gen, **DOUBLE)
-            delta = r.grad_out.value(at) * torch.randn(1, n, generator=gen, **DOUBLE)
+        engine = EngineOptimizer([{**config, "params": [p], "lr": lr, "betas": (b1, b2), "eps": eps}])
+        signs = (torch.ones(1, n, **DOUBLE), torch.ones(1, n, **DOUBLE).index_fill(1, torch.arange(1, n, 2), -1.0))
+        grads = []
+        for sign in signs:
+            x, delta = r.activation.value(at) * sign, r.grad_out.value(at) * sign
+            grads.append(delta.T @ x)
             engine.zero_grad()
             (torch_ops.linear(x, p, 1, 1) * delta).sum().backward()
             before = p.detach().clone()
             engine.step()
-        step = p.detach() - before
-        assert _rms_below(step, x[0]) >= math.sqrt(n) / 2 * r.mu.value(at) * _tested_gain(d, "W_a", n)
+        step, (g1, g2) = p.detach() - before, grads
+        s1 = torch.linalg.matrix_norm(g1).item()                 # rank one: ||G_1||_op = ||G_1||_F
+        expected = -lr * (b1 * (1 - b1) * g1 / (s1 * s1 + eps) + (1 - b1) * g2 / eps) / (1 - b1 * b1)
+        # eigh's backward error n eps ||L_1 + eps I|| on the eigenvalue eps, over the n^2 products
+        tol = n * n * EPS * (1 + s1 * s1 / eps)
+        assert _fro(step - expected) <= tol * _fro(expected)
+        # b1 = 0 here: dW = -lr G_2 / eps, rank one, so ||dW||_R = n RMS(dW) (witness x_2 meets the Frobenius bound)
+        assert b1 == 0 and _rms_below(step, signs[1][0]) >= _rms_above(step) * (1 - 2 * tol)
+        assert _rms_below(step, signs[1][0]) >= lr * _fro(g2) / eps * (1 - 2 * tol)
+        gain = r.mu.value(at) * _tested_gain(d, "W_a", n)          # ||G_2||_F: n^2 squares summed
+        assert math.isclose(lr * _fro(g2) / eps, math.sqrt(n) * gain, rel_tol=n * n * EPS)
 
 
 def test_a_flat_step_refusing_every_lower_rank_keeps_its_premise():
