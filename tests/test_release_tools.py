@@ -234,7 +234,7 @@ def test_extend_edge_and_w_seeds_on_seed_ones_finite_grid(tmp_path):
     extended = sweep.generate("small", "W", "extend", tmp_path)
     assert [x["log2_lr"] for x in extended] == [grid[0] - 1, grid[0] - 0.5]
     seeds = sweep.generate("small", "W", "seeds", tmp_path)    # gate 2.1: the compared seeds on seed 1's finite block
-    compared = range(2, sweep.PROTOCOL["w_compared_seeds"] + 2)
+    compared = verdicts.drift_seeds(0)
     assert len(seeds) == len(compared) * 4 and {(x["seed"], x["log2_lr"]) for x in seeds} == {
         (seed, lr) for seed in compared for lr in grid[:4]
     }
@@ -1151,6 +1151,7 @@ def _stage2_fixture(root):
     for stage in ("W", "P"):
         for phase in ("grid", "extend", "seeds"):    # exact W optima: gate 2.1 tests their slope, not the seed noise
             write_planted(root, sweep.generate("small", stage, phase, root / "runs"), noise=stage != "W")
+    assert not sweep.generate("small", "W", "w-seeds", root / "runs")    # exact optima: decided at gate 2.1's first look
     while looks := sweep.generate("small", "P", "kappa-seeds", root / "runs"):    # P's κ looks until the walk is done
         write_planted(root, looks)
     for phase in ("target", "target-seeds"):
@@ -1165,7 +1166,7 @@ def planted(tmp_path_factory):
     built = {}
 
     def copy_into(root, build):
-        key = build, json.dumps(sweep.PROTOCOL, sort_keys=True, default=repr)
+        key = build, json.dumps(sweep.PROTOCOL, sort_keys=True, default=repr), verdicts.DRIFT_LOOKS
         if key not in built:
             built[key] = tmp_path_factory.mktemp(build.__name__)
             build(built[key])
@@ -1493,6 +1494,8 @@ def _synthetic_small_run(root, engine_drift=0.0, noise=True):
     for stage in ("W", "L", "D", "P"):
         for phase in ("grid", "extend", "seeds"):
             save(stage, phase)
+    while save("W", "w-seeds"):    # gate 2.1's later looks until every arm's walk is decided
+        pass
     while save("P", "kappa-seeds"):    # P's κ looks until the walk is done
         pass
     for stage, phase in (
@@ -1564,7 +1567,7 @@ def _anchored_statuses(root):
 
 
 def test_gates_are_anchored_on_the_seed_1_best_point_where_the_seeds_ran(tmp_path, monkeypatch, planted):
-    monkeypatch.setitem(sweep.PROTOCOL, "w_compared_seeds", 2)    # few enough seeds for the fixture's noise to move a mean
+    monkeypatch.setattr(verdicts, "DRIFT_LOOKS", (2,))    # few enough seeds for the fixture's noise to move a mean
     planted(tmp_path, _synthetic_small_run)
     _passing_parity(tmp_path)
     assert _averaged_best_moved(analyze.load_runs(tmp_path))    # the fixture's seed noise exercises the anchor
@@ -1646,7 +1649,7 @@ def _engine_seed_drift(root, drift):
 
 
 def test_gate_21_decides_on_the_compared_seeds_spread_and_their_own_vertices(tmp_path, monkeypatch):
-    monkeypatch.setitem(sweep.PROTOCOL, "w_compared_seeds", 2)    # the last case is two disagreeing seeds
+    monkeypatch.setattr(verdicts, "DRIFT_LOOKS", (2,))    # the last case is two disagreeing seeds
     _stage2_fixture(tmp_path)
     tau = min(analyze.drift_tolerance(arch) for arch in ("llama", "deepseek"))
     _engine_seed_drift(tmp_path, lambda seed: 0.5 * tau)    # seed 1 fixed: only seeds 2 and 3 enter, and they agree
@@ -1657,12 +1660,41 @@ def test_gate_21_decides_on_the_compared_seeds_spread_and_their_own_vertices(tmp
     assert _gate_status("2", tmp_path, "2.1") == "FAIL"
 
 
-def test_gate_21_a_missing_engine_run_does_not_mask_sps_failure(tmp_path):
+def test_gate_21_runs_its_next_registered_look_where_a_look_does_not_decide(tmp_path, monkeypatch):
+    """Looks (2, 6): seeds alternating ±0.05τ leave look 0 (1 df) unshown, so look 1's seeds 4..7 are due for the
+    Engine arms alone, on each width's block, and the gate waits for them (MISSING, not FAIL); look 1 shows the slope.
+    Alternating ±τ is not shown by the last look: FAIL."""
+    monkeypatch.setattr(verdicts, "DRIFT_LOOKS", (2, 6))
+    _stage2_fixture(tmp_path)
+    tau = min(analyze.drift_tolerance(arch) for arch in ("llama", "deepseek"))
+    _engine_seed_drift(tmp_path, lambda seed: (-1) ** seed * 0.05 * tau)
+    assert _gate_status("2", tmp_path, "2.1") == "MISSING"
+    assert "look 1 of 2 (6 seeds)" in (collect.collect("2", tmp_path) / "summary.md").read_text()
+    due = sweep.generate("small", "W", "w-seeds", tmp_path / "runs")
+    blocks = {(row["arch"], row["width"]): set() for row in due}
+    for row in analyze.load_runs(tmp_path):
+        if row["stage"] == "W" and row["arm"] == "engine" and row["seed"] == 2:
+            blocks.get((row["arch"], row["width"]), set()).add(row["log2_lr"])
+    assert {row["arm"] for row in due} == {"engine"} and set(blocks) == {
+        (arch, width) for arch in ("llama", "deepseek") for width in sweep.PROTOCOL["widths"]}
+    assert sorted((row["arch"], row["width"], row["log2_lr"], row["seed"]) for row in due) == sorted(
+        (arch, width, lr, seed) for (arch, width), lrs in blocks.items() for lr in lrs for seed in range(4, 8))
+    write_planted(tmp_path, due, noise=False)
+    _engine_seed_drift(tmp_path, lambda seed: (-1) ** seed * 0.05 * tau)
+    assert _gate_status("2", tmp_path, "2.1") == "PASS"
+    assert not sweep.generate("small", "W", "w-seeds", tmp_path / "runs")
+    _engine_seed_drift(tmp_path, lambda seed: (-1) ** seed * tau)
+    assert _gate_status("2", tmp_path, "2.1") == "FAIL"
+    assert "not shown by the last look (6 seeds)" in (collect.collect("2", tmp_path) / "summary.md").read_text()
+
+
+def test_gate_21_a_missing_engine_run_does_not_mask_sps_failure(tmp_path, monkeypatch):
+    monkeypatch.setattr(verdicts, "DRIFT_LOOKS", verdicts.DRIFT_LOOKS[:1])    # one look: SP not shown there has failed
     _stage2_fixture(tmp_path)
     (_run_dir(tmp_path, stage="W", arch="llama", arm="engine", width=256, seed=2, log2_lr=-8.0) / "final.json").unlink()
     assert _gate_status("2", tmp_path, "2.1") == "MISSING"
     _set_val_loss(tmp_path, lambda row: row["stage"] == "W" and row["arm"] == "sp" and row["seed"] > 1,
-                  lambda row: 1 + release_fixtures.CURVATURE / 2 * (    # seeds 2, 3: rising 0.1 per doubling
+                  lambda row: 1 + release_fixtures.CURVATURE / 2 * (    # compared seeds: rising 0.1 per doubling
                       row["log2_lr"] + 10 - 0.1 * math.log2(row["width"] / 256)) ** 2)
     assert _gate_status("2", tmp_path, "2.1") == "FAIL"
 
@@ -1687,7 +1719,7 @@ def test_gate_21_reads_a_compared_seeds_divergence_inside_seed_1s_block_as_missi
                                          and row["width"] == 512 and row["seed"] == 2 and row["log2_lr"] == -6.5),
                   lambda row: None)
     assert _gate_status("2", tmp_path, "2.1") == "PASS"
-    assert "llama engine: slope" in (summary := (collect.collect("2", tmp_path) / "summary.md").read_text())
+    assert "llama engine: look 0 of " in (summary := (collect.collect("2", tmp_path) / "summary.md").read_text())
     assert "(a compared run diverged: the tests reading its loss use certified signs)" in summary
     (_run_dir(tmp_path, stage="W", arch="llama", arm="engine", width=256, seed=3, log2_lr=-8.0) / "final.json").unlink()
     assert _gate_status("2", tmp_path, "2.1") == "MISSING"

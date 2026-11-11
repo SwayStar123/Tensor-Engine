@@ -294,67 +294,28 @@ def _target_gates(runs):
     )
 
 
-def _seed_curves(runs, arch, arm, compared):
-    """One arm's gate-2.1 input over W's widths: per width (seed 1's grid, its extension included, cut to the finite
-    block around its best point (`sweep.finite_block`); the compared seeds' losses there, a diverged run's inf passed
-    through as missing). ValueError (naming the curve) when a width with every compared loss finite has no interior
-    minimum of its seed-mean interpolant (`verdicts.point_optimum`), a known failure that beats missing runs elsewhere;
-    else Pending (the first width's) while runs are missing."""
-    curves, pending = [], []
-    for width in sweep.PROTOCOL["widths"]:
-        name = f"{arch} {arm} W d{width}"
-        rows = [row for row in runs if row.get("stage") == "W" and row.get("arch") == arch and row.get("arm") == arm
-                and row.get("width") == width]
-        losses = {}
-        for row in rows:
-            if (row["log2_lr"], row["seed"]) in losses:
-                raise ValueError(f"{name}: two runs at log2 lr {row['log2_lr']}, seed {row['seed']}: {row['name']}")
-            losses[row["log2_lr"], row["seed"]] = analyze.measured_loss(row)
-        first = sorted(x for x, seed in losses if seed == 1)
-        registered = sweep.half_grid(sweep.PROTOCOL["centres"][arch][arm], sweep.PROTOCOL["grid_points"]["W"])
-        if not set(registered) <= set(first):
-            pending.append(analyze.Pending(f"{name}: seed 1's grid is incomplete"))
-            continue
-        if not set(sweep.extension_lrs("W", arch, arm, [row for row in rows if row["seed"] == 1])) <= set(first):
-            pending.append(analyze.Pending(f"{name}: seed 1's best point is a grid edge and its extension has not run"))
-            continue
-        block = sweep.finite_block(first, [losses[x, 1] for x in first])
-        if missing := [(x, seed) for seed in compared for x in block if (x, seed) not in losses]:
-            pending.append(analyze.Pending(f"{name} lacks runs (lr, seed) {missing}", missing))
-            continue
-        table = [[losses[x, seed] for x in block] for seed in compared]
-        try:
-            verdicts.point_optimum(block, table)
-        except ValueError as error:
-            raise ValueError(f"{name}: {error}") from error
-        curves.append((block, table))
-    if pending:
-        raise pending[0]
-    return curves
-
-
 def _arm21(runs, arch, arm):
-    """One arm's gate-2.1 decision as (status, note, `verdicts.optimum_drift`'s record or None): the compared seeds
-    (`sweep.w_compared_seeds`) on each W width's seed-1 block (`_seed_curves`; a compared seed's divergence there is a
-    missing loss, a complete width whose seed-mean interpolant has no interior minimum fails); the Engine's drift slope
-    shown within ±τ, SP's below 0 (`verdicts.optimum_drift`: per-width t and sign argmin reaches and the joint t over
-    widths, a test reading a missing loss by certified signs, exact, PROTOCOL 2.1)."""
-    tau = analyze.drift_tolerance(arch)
-    try:
-        curves = _seed_curves(runs, arch, arm, sweep.w_compared_seeds())
-        found = verdicts.optimum_drift(curves, [math.log2(width) for width in sweep.PROTOCOL["widths"]], tau)
-    except analyze.Pending as error:
-        return "MISSING", str(error), None
-    except ValueError as error:
-        return "FAIL", f"{arch} {arm}: {error}", None
-    low, high = found["bounds"]
-    slope = "undetermined" if found["slope"] is None else f"{found['slope']:+.3g}"
-    note = f"{arch} {arm}: slope {slope} in [{low:+.3g}, {high:+.3g}]"
-    note += f", τ {tau:.3g}" if arm == "engine" else ""
+    """One arm's gate-2.1 decision as (status, note, its `analyze.drift_walk`): the walk over the registered looks
+    (`verdicts.DRIFT_LOOKS`; per look the compared seeds on each W width's seed-1 block, a compared seed's divergence
+    there a missing loss, a complete width whose seed-mean interpolant has no interior minimum failing); the Engine's
+    drift slope shown within ±τ, SP's below 0 (per-width t and sign argmin reaches and the joint t over widths, a test
+    reading a missing loss by certified signs, exact, PROTOCOL 2.1)."""
+    walk = analyze.drift_walk(runs, arch, arm)
+    looks = f"look {walk.look} of {len(verdicts.DRIFT_LOOKS)} ({verdicts.DRIFT_LOOKS[walk.look]} seeds)"
+    if walk.status == "MISSING":
+        return "MISSING", f"{walk.reason} ({looks})", walk
+    if walk.found is None:
+        return "FAIL", f"{walk.reason} ({looks})", walk
+    low, high = walk.found["bounds"]
+    slope = "undetermined" if walk.found["slope"] is None else f"{walk.found['slope']:+.3g}"
+    note = f"{arch} {arm}: {looks}, slope {slope} in [{low:+.3g}, {high:+.3g}]"
+    note += f", τ {analyze.drift_tolerance(arch):.3g}" if arm == "engine" else ""
+    curves = analyze.w_curves(runs, arch, arm, verdicts.drift_seeds(walk.look))
     diverged = not all(math.isfinite(loss) for _, table in curves for row in table for loss in row)
     note += " (a compared run diverged: the tests reading its loss use certified signs)" if diverged else ""
+    note += f"; {walk.reason}" if walk.reason else ""
     note += f"; level resting on {GAUSSIAN_DRIFT_SEEDS.name} (`assumptions.GAUSSIAN_DRIFT_SEEDS`)"
-    return ("PASS" if found["fixed" if arm == "engine" else "falls"] else "FAIL"), note, found
+    return walk.status, note, walk
 
 
 def _gate21(runs):
@@ -507,8 +468,9 @@ def _stage2(runs, root):
         (
             "2.1 engine optimum fixed",
             "Engine's optimum slope within ±τ per doubling (TOST 0.05), SP's below 0 (one-sided 0.05); seeds "
-            f"2..{sweep.w_compared_seeds()[-1]} on seed 1's grid, bounds on the slope of their expected-loss "
-            "interpolants' argmins (argmin reaches and the joint t, exact; PROTOCOL 2.1)" + gate21_detail,
+            f"2..n + 1 on seed 1's grid at the registered looks n = {verdicts.DRIFT_LOOKS} (look k spends 2^-(k+1) of "
+            "each share), bounds on the slope of their expected-loss interpolants' argmins (argmin reaches and the joint "
+            "t, exact; PROTOCOL 2.1)" + gate21_detail,
             gate21,
         ),
         ("2.2 parity", "parity test loss below GPT-2 reference" + parity_detail, parity),
