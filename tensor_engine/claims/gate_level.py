@@ -201,8 +201,25 @@ SIGN_REACH_LEVEL = Claim(
 """,
 )
 
+SPENT_LEVEL = Claim(
+    name="spent_level",
+    used_by=("gate 1a.1's registered looks, `look_level` in experiments/release/coord.py: look k spends "
+             "share / 2^(k+1) of each share (fail: the tests whose rejection fails the engine; pass: those whose "
+             "rejection is needed to pass)"),
+    statement=("Spending share / 2^(k+1) at look k bounds a wrong decision over any number of looks by the share: "
+               "events E_k (look k's wrong rejection), each of probability at most alpha / 2^(k+1) (alpha >= 0), have "
+               "union at most alpha. The gate's two shares fail and pass sum to its registered 0.05."),
+    terms=(),
+    constants=(("fail", F(1, 40)), ("pass", F(1, 40))),
+    lean_identity=PROBABILITY + """
+  (looks : ℕ) (α : ℝ) (E : ℕ → Set Ω), 0 ≤ α →
+  (∀ k < looks, volume (E k) ≤ ENNReal.ofReal (α / 2 ^ (k + 1))) →
+  volume (⋃ k < looks, E k) ≤ ENNReal.ofReal α ∧ ({k_fail} : ℝ) + {k_pass} = 1 / 20
+""",
+)
+
 CLAIMS = (TWO_CONE_LEVEL, POLAR_SHIFT, CERTIFIED_DISTANCE, DRIFT_LEVEL, SIGN_TAIL_DOMINATION, PROJECTED_FORM,
-          CERTIFIED_REJECTION_LEVEL, EXACT_LAW_LEVEL, SIGN_REACH_LEVEL)
+          CERTIFIED_REJECTION_LEVEL, EXACT_LAW_LEVEL, SIGN_REACH_LEVEL, SPENT_LEVEL)
 
 EXTRA_THEOREMS: tuple[str, ...] = ("GateLevel.two_cone_level_witness", "GateLevel.drift_level_witness",
                                    "GateLevel.sign_tail_domination_witness")
