@@ -80,9 +80,10 @@ def cache_root(config) -> Path:
     return run_root(config)
 
 
-def published(config, worker: str) -> Path:
-    """Where the xdist worker ``worker`` leaves its collection's readers for the controller."""
-    return run_root(config) / f"readers-{worker}.json"
+def published(config, worker: str, what: str = "readers") -> Path:
+    """Where the xdist worker ``worker`` leaves ``what`` of its collection (its readers, its time classes) for the
+    controller."""
+    return run_root(config) / f"{what}-{worker}.json"
 
 
 class Prebuild:
