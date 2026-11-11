@@ -11,6 +11,9 @@
   fixed-member bracket now needs scores floored at a positive constant and capped): 6806 → 6698 stated, 34.90 → 34.35 per model. Atoms, parity and
   slice signs checked bitwise on 14 executed graphs, odd slots on every primitive's tapes; the alike flag only through
   its energy spread at two widths (4 graphs), not as an exchangeability test.
+- **Smaller Lean modules (task 116, 2026-11-10).** Solver certificates: one module per solve, per gauge check and per
+  search; eight hand-written proof files split along their sections. Statements and `#print axioms` unchanged;
+  worst one-edit re-check 55.7 s -> 17.7 s (mean 6.4 s over 164 modules).
 - **Master defects 2 (2026-11-10).** `weight_scales` reads a parameter #141 drops (`Derivation.dropped`: zero at init,
   loss-invariant, gpt's key biases) as zero, not "no derived rule"; the loop-change differential also refuses #149's
   exact fixed point (the cap alone no longer changes the answer); `rules._certified`'s per-call guard, unreachable,
