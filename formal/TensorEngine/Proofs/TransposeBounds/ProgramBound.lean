@@ -147,7 +147,7 @@ lemma isProjLe_projC : IsProjLe d (projC F q d) := by
 
 include hon in
 /-- Bessel for orthonormal-or-zero vectors. -/
-lemma sum_coef_sq_le (y : Fin N → ℝ) :
+lemma sum_dir_coef_sq_le (y : Fin N → ℝ) :
     ∑ t ∈ F, (if q t = 0 then 0 else ∑ i, q t i * y i) ^ 2 ≤ ∑ i, y i ^ 2 := by
   set c : Fin K → ℝ := fun t => if q t = 0 then 0 else ∑ i, q t i * y i with hc
   have h2 : ∑ i, y i * ∑ t ∈ F, c t * q t i = ∑ t ∈ F, c t ^ 2 := by
@@ -366,7 +366,7 @@ theorem fwd_read_le {w : Fin M} (hO : Ordered mat tr w K) {m : ℕ} {u : ℝ}
           exact sum_congr rfl fun i _ => sum_congr rfl fun l _ => by ring
   have hc0sq : ∑ l, c0 l ^ 2 ≤ ∑ j, y j ^ 2 := by
     rw [sum_enum Fw (fun t => (if q t = 0 then 0 else ∑ j, q t j * y j) ^ 2)]
-    exact sum_coef_sq_le (qd_orthon mat tr X G) y
+    exact sum_dir_coef_sq_le (qd_orthon mat tr X G) y
   have hβ : 0 ≤ (m : ℝ) + (4 * √(m * u) + 4 * u) := by positivity
   rw [hread]
   calc _ ≤ (∑ i, x i ^ 2) * ∑ i, (∑ l, B i l * c0 l) ^ 2 := sum_mul_sq_le_sq_mul_sq _ _ _
