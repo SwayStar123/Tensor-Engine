@@ -124,6 +124,13 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   row-norm ratio (exact after qk-norm)
 - [x] softmax: constant scores give exactly 1/(q+1) on the q+1 unmasked keys, 0 ≤ p ≤ 1 for any scores
   (`softmax_uniform_init`; row sums to 1: `causalSoftmaxRow_sum`); forward and delta read it
+- [x] spread attention (P42, `SpreadAttention`): repeated keys with equal in-class scores and every class >= delta K give
+  P_max <= 1/(delta K), K_eff >= delta K (sharp; `softmax_repeated_key_spread`, special case of SPREAD_ATTENTION); weights
+  in [a/K, b/K] give a/K |v - mean v| <= |J v| <= b/K |v - mean v|, so the two-sided derivative needs noncancellation
+  (necessary and sufficient; constant and two-type counterexamples: `softmax_derivative_noncancellation`)
+- [x] head scores (P43, `HeadScores`, `head_softmax_extremes`): causal weights P_k = P_j e^(s_k - s_j), so a row of score
+  range R has smallest weight <= e^-R; a tied group's 1/|G| is attained as its score -> infinity (tied keys: SpreadAttention)
+- [x] head shares (`head_share_sup`): per-head shares <= beta of q, k, v and their changes give `HeadSup beta`
 - [x] attend: E[(Σp v)²] = (Σp)²m² + (Σp²)s² for independent values (`attend_mean_plus_noise`)
 - [x] residual: stack E[out²] = x0² + L a² s² for independent branches at init (`residual_forward`)
 - [x] normalized residual (nGPT): output RMS 1 (deterministic, eps stated)
@@ -760,11 +767,11 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   - `rule_model_attn_plain_adam_trained` (+ natural): the same with heads growing, where the per-head share condition
     `HeadSup` and score bounds |S| ≤ M0, |dS| ≤ M1 are HYPOTHESES: the operator-norm event does not imply them for growing H
     (`trained_attention_heads_finding`, `heads_concentration`: a matrix with one nonzero row puts all of W dx in one head, H
-    times the average share). By a hand argument, at Gaussian init these hold with N-independent constants only with
-    probability → 0 (maxima over H·T heads and keys grow like √(2 ln HT)), so this variant is close to vacuous as stated;
-    numerically (shipped Adam, widths 32–4096, 8–512 heads) the max/mean head share grows only logarithmically and no
-    exponent is violated. A proof-technique limit, not an engine bug; whether the softmax rule survives an adversarial
-    one-head concentration is open;
+    times the average share). At Gaussian init these hold with N-independent constants only with probability → 0 (score
+    maxima over H·T heads and keys grow like ln(HT), sums of products of Gaussians: P43), so this variant is close to
+    vacuous as stated. Numerically (shipped Adam, widths 32–4096, 8–512 heads) the max/mean head share grows only
+    logarithmically and no exponent is violated. A proof-technique limit, not an engine bug; whether the softmax rule
+    survives an adversarial one-head concentration is open;
   - consistent with finding 9: upper bounds only, no attainment asserted, no hypothesis implies nonzero step-1 scores;
   - the trained embedding is covered for a fixed vocabulary (V = Θ(1)); `fZ` (value independence) needs distinct tokens:
     with Θ(1) vocabulary and T → ∞, ms(Z) is Θ(ms v), not ms v / T (`test_repeated_tokens_break_value_independence`),

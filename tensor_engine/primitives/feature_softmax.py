@@ -46,6 +46,7 @@ class FeatureSoftmax(Primitive):
         "the weights' second moments and the backward energy of a softmax over a feature dim depend on the logits' "
         "law over its N entries; no closed form is derived for the step constants")
     assumes = (SPREAD_MEMBERS,)
+    normalises = (OVER, (0,))
 
     def axis_links(self, op):
         links = same_axes(op, [0])

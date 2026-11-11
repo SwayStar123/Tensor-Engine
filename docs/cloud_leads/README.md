@@ -112,6 +112,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 116 | smaller Lean modules: split the largest generated and hand-written proof files |
 | 117 | exact certificates for the solver's own output (held inits, previous-solve fixed point, exchange midpoint) |
 | 118 | proved entailment between assumptions; optimizer betas in the descriptor for the schedule discharge |
+| 119-122 | rest of the Fable analysis: schedule limits, orthogonalised operator bound, backward chronology (P51), training symmetries |
+| 123 | formalise P51 Theorem 1A and discharge random backward independence per use |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
