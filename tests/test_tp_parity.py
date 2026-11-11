@@ -729,6 +729,24 @@ def test_an_entrywise_maps_noise_is_bounded_by_its_lipschitz_constant(fn, degree
     assert topk_mask(y.value, 1, -1, (1, 2), noise=noise)[1:] == (0, 1)
 
 
+def test_identical_sampled_contributions_add_their_errors_linearly():
+    """h = (1 + r^-1/2 + r^-1) u, h . h over a growing d: its order -1 (+1 for the sum) holds the one sampled mean
+    Q = mean u^2 three times (pairs (0, -1), (-1/2, -1/2), (-1, 0)), standard deviation 3 sqrt(2 / V), not the
+    sqrt 3 sqrt(2 / V) of independent samples: the per-pair errors add linearly (3 sqrt(sum u^4) / V >= the truth)."""
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    virtual = 4096
+    tape = Tape(Layout(graph, {"d": 1}, virtual))
+    u = particles(virtual, 0).flatten()
+    value = sum((Series.of(u, Fraction(e, 2)) for e in (0, -1, -2)), Series())
+    h = Node(value, (d,), (virtual,), "h")
+    h.set_noise(Series)
+    dot = tape.bilinear(lambda a, b: (a * b).sum(0, keepdim=True), h, h, ("B",), moment=(d,), name="dot", same_sign=True)
+    error = dot.noise().coef(Fraction(0))
+    torch.testing.assert_close(error, 3 * u.pow(4).sum().sqrt()[None] / virtual)
+    assert float(error) >= 3 * math.sqrt(2 / virtual)
+
+
 def test_a_gap_between_anticorrelated_scores_counts_both_errors():
     """Scores s and -s (one sampled mean, error 1 each) at order -1/2 under a tied order 0: their gap 2 s has error 2,
     not sqrt 2 (independence), so s = 2.2 is not resolved at z = `nulltest.threshold`(1) ~ 2.7 (2.7 sqrt 2 < 4.4 <

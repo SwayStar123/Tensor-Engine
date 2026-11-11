@@ -728,8 +728,9 @@ class Tape:
 
     def _sampled(self, fn, a: Series, b: Series, shift, moment: tuple, axes: tuple) -> Series:
         """The standard errors of the law-of-large-numbers parts of ``fn(a, b)`` summed over ``moment`` (`bilinear`):
-        a sampled mean coef * sum_v x_v has sqrt(coef^2 sum_v x_v^2) about a zero mean."""
-        squares: dict = {}
+        a sampled mean coef * sum_v x_v has sqrt(coef^2 sum_v x_v^2) about a zero mean. The parts of one order share
+        their particles (h . h of h = (1 + r^-1/2) u holds mean u^2 twice), so their errors add linearly (`bound`)."""
+        errors: dict = {}
         for ea, ta in a.terms.items():
             for eb, tb in b.terms.items():
                 for ca, pa, _ in ta.parts():
@@ -737,9 +738,9 @@ class Tape:
                         coef, power, clt = self.layout.sum_of(par_mul(pa, pb), moment, axes)
                         if not clt and coef != 0:
                             e = ea + eb + Fraction(shift) + power
-                            square = fn(ca * ca, cb * cb) * coef ** 2
-                            squares[e] = square + squares[e] if e in squares else square
-        return Series({e: Term(v.clamp_min(0).sqrt(), {}) for e, v in squares.items()})
+                            error = fn(ca * ca, cb * cb).clamp_min(0).sqrt() * abs(coef)
+                            errors[e] = error + errors[e] if e in errors else error
+        return Series({e: Term(v, {}) for e, v in errors.items()})
 
     def _weighted(self, fn, out: Node, operands: tuple, k: int, pull) -> Pull | None:
         """The gradient of the weights w (operand k) of out = sum_c w_c v_c when out carries a covered part G with its
