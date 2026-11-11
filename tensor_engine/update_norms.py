@@ -387,10 +387,16 @@ class Balanced(Transform):
     @staticmethod
     def balance(g, tau: float = 1e-3, iterations: int = 11, side: str = "in"):
         """Sinkhorn-balance a matrix, normalising rows last (columns when ``side="out"``)."""
+        import torch
+
         if side == "out":
             return Balanced.balance(g.T, tau, iterations, "in").T
-        rho = scaled_l2(g, 1)[1]
-        update = g * (rho > tau * rho.mean())
+        # Row RMS removes the common sqrt(row length); scale the mean reduction to avoid overflow too.
+        comparison = g.to(torch.promote_types(g.dtype, torch.float32))
+        rho = scaled_l2(comparison, 1, mean=True)[1]
+        top = rho.amax()
+        mean = (rho / top.masked_fill(top == 0, 1)).mean() * top
+        update = g * (rho > tau * mean)
         for k in range(iterations):
             update = scaled_l2(update, 1 - k % 2)[0]
         return update * update.shape[1] ** 0.5

@@ -134,7 +134,7 @@ class Relative(Wrapper):
 
         if weight is None:
             raise ValueError(f"transform {self.name}: a weight-relative step needs the weight it updates")
-        rms = weight.pow(2).mean().sqrt()
+        rms = scaled_l2(weight.to(torch.promote_types(weight.dtype, torch.float32)), mean=True)[1].reshape(())
         if "weight_rms" not in state:
             if rms == 0:
                 raise ValueError(f"transform {self.name}: zero weight at its first step has no scale to step relative to")

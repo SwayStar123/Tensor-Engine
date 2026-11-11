@@ -37,7 +37,6 @@ from tests.test_op_order import pair
 GRID = ("deep_alpha_half", "deep_normalized_alpha_half")    # the grid's models whose q / k norm gains trade
 BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
 NORMUON = Chain(NORMUON_STEP)   # one eps added to ||M||_F (gradient grade 1) and to a row moment of O (grade 0)
-ROUNDOFF = 1e-13
 REFUSED = "U's step is not covariant with its weight by its declared homogeneity"
 
 
@@ -94,8 +93,8 @@ def gap(a, b) -> float:
 
 # Power-of-two shifts: multiplying by one commutes with every float64 rounding (no under- or overflow here), so where
 # every quantity of a covariant step moves by a power of two (s = 4: a Gram's 1/4 root by 16^(1/4) = 2) the moved run
-# is the base run times s bit for bit; at s = 2 that root moves by the rounded 2^(1/2), a few ulps over the steps.
-SHIFTS = {4.0: 0.0, 2.0: 8 * 2.0 ** -52}
+# is the base run times s bit for bit. Even powers of two make the inverse Gram roots' shifts binary too.
+SHIFTS = (4.0, 16.0)
 GRADIENT_SIZES = tuple(10.0 ** k for k in range(-4, 5, 2))
 CONSTANTS = {"lr": 1e-2, "eps": 1e-3, "weight_decay": 0.1, "betas": (0.9, 0.99)}
 
@@ -121,13 +120,10 @@ def trajectory(graph, rules, name, optimizer, ratios, scale):
     return path
 
 
-def executed_gaps(graph, optimizer) -> dict[tuple[str, float], float]:
-    """For each parameter an order's point moves by m and each shift s of `SHIFTS` (m = s along each of m's axes alone,
-    the other axes at their base): the largest relative distance of its weight's trajectory under the point's rules, on
-    the gradients over s, from s times its trajectory under the midpoint's (0: bit for bit)."""
+def executed_pairs(graph, optimizer):
+    """Paired trajectories at each order point and shift s (m = s along each moved axis alone)."""
     d, others = points(graph, optimizer)
     rules = parameterize(d, optimizer)
-    gaps = {}
     for other in others:
         moved = parameterize(other, optimizer)
         for name, m in exchange._moved_scales(d, other).items():
@@ -138,15 +134,24 @@ def executed_gaps(graph, optimizer) -> dict[tuple[str, float], float]:
                 assert m.value(ratios) == s
                 base = trajectory(d.graph, rules, name, optimizer, ratios, 1.0)
                 scaled = trajectory(d.graph, moved, name, optimizer, ratios, s)
-                distance = max(float((s * b - c).norm() / (s * b).norm().clamp_min(torch.finfo(b.dtype).tiny))
-                               for b, c in zip(base, scaled))
-                gaps[name, s] = max(distance, gaps.get((name, s), 0.0))
+                yield name, s, base, scaled
+
+
+def executed_gaps(graph, optimizer) -> dict[tuple[str, float], float]:
+    """Relative trajectory distances for the negative controls."""
+    gaps = {}
+    for name, s, base, scaled in executed_pairs(graph, optimizer):
+        distance = max(float((s * b - c).norm() / (s * b).norm().clamp_min(torch.finfo(b.dtype).tiny))
+                       for b, c in zip(base, scaled))
+        gaps[name, s] = max(distance, gaps.get((name, s), 0.0))
     return gaps
 
 
 def assert_covariant_when_executed(graph, optimizer):
-    gaps = executed_gaps(graph, optimizer)
-    assert gaps and all(gap <= SHIFTS[s] for (_, s), gap in gaps.items()), gaps
+    pairs = list(executed_pairs(graph, optimizer))
+    assert pairs
+    for name, s, base, scaled in pairs:
+        assert all(torch.equal(s * b, c) for b, c in zip(base, scaled)), (name, s)
 
 
 FIXED = MemoryClass.FIXED
@@ -199,6 +204,49 @@ def test_each_declared_covariance_matches_execution(transform, gradient_scale, w
         assert torch.equal(scaled, factor * base), (transform, t, gradient_scale, weight_scale)
 
 
+@pytest.mark.parametrize("side", ["in", "out"])
+@pytest.mark.parametrize("iterations", [1, 11])
+def test_a_certified_balanced_step_survives_fp16_row_norm_overflow(side, iterations):
+    """Finite 40000 entries have fp16 line norm inf; halving them must keep the same unit-RMS step."""
+    optimizer = Chain(Balanced(momentum=0, side=side, iterations=iterations))
+    assert derive_for(pair("contract"), optimizer).exchange_certificates
+    g = torch.full((4, 4), 40000, dtype=torch.float16)
+    assert torch.isinf(torch.linalg.vector_norm(g, dim=1)).all()
+    step = optimizer.transform.execute(g, {}, 1, (0, 0), 0)
+    half = optimizer.transform.execute(g / 2, {}, 1, (0, 0), 0)
+    assert step.dtype == g.dtype
+    assert torch.equal(step, torch.ones_like(g))
+    assert torch.equal(step, half)
+
+
+def test_balanced_keeps_tiny_nonzero_rows_when_the_threshold_is_zero():
+    """A common input scale would erase the tiny row; line norms and their mean also overflow without scaling."""
+    g = torch.tensor([[1e308] * 4, [1e308] * 4, [1e-300] * 4], dtype=torch.float64)
+    step = Balanced(momentum=0, tau=0, iterations=1).execute(g, {}, 1, (0, 0), 0)
+    assert torch.equal(step, torch.ones_like(g))
+
+
+@pytest.mark.parametrize("normalised", [False, True])
+@pytest.mark.parametrize("floor, ceiling", [(0.0, float("inf")), (0.5, 1.5)])
+def test_a_certified_relative_step_rescales_weights_across_fp16_square_underflow(normalised, floor, ceiling):
+    """RMS(W) stays nonzero and degree one when W^2 underflows, including both initial-relative clamp bounds."""
+    inner = Elementwise(memory_class=FIXED if normalised else MemoryClass.SLOW)
+    optimizer = Chain(Relative(inner, normalised=normalised, floor=floor, ceiling=ceiling))
+    assert derive_for(pair("contract"), optimizer).exchange_certificates
+    weight = torch.full((4, 4), 1e-4, dtype=torch.float16)
+    assert not weight.square().any() and (4 * weight).square().all()
+    base_state, scaled_state = {}, {}
+    g = torch.ones_like(weight)
+    for t, factor in enumerate((1.0, 0.25, 4.0), 1):
+        current = factor * weight
+        base = optimizer.transform.execute(g, base_state, t, (0, 0), 0, weight=current)
+        scaled = optimizer.transform.execute(g, scaled_state, t, (0, 0), 0, weight=4 * current)
+        expected = current.clamp(min=floor * weight, max=ceiling * weight)
+        assert base.dtype == weight.dtype and torch.equal(base, expected)
+        assert torch.equal(scaled, 4 * base)
+        assert torch.equal(scaled_state["weight_rms"], 4 * base_state["weight_rms"])
+
+
 @pytest.mark.parametrize("graph, optimizer",
                          [(GRAPHS[g], OPTIMIZERS[o]) for g in GRID for o in OPTIMIZERS]
                          + [(qk, o) for o in (ADAM, SGD, MUON)] + [(lambda: pair("contract"), o) for o in CERTIFIED.values()],
@@ -245,17 +293,17 @@ def test_the_certificate_drops_the_grid_models_statement_and_keeps_their_rules(g
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
 def test_certified_points_train_identically_at_two_depths(optimizer):
-    """The grid model's midpoint and each order's maximal point, run through torch at depth ratios 2 and 4: one loss
-    trajectory to roundoff. The check can fire: the order's point with one coefficient of a moved gain left at the
+    """Fourth-power depth ratios make the quarter-power gain shifts binary: identical loss trajectories.
+    The check can fire: the order's point with one coefficient of a moved gain left at the
     midpoint's departs."""
     d, others = points(GRAPHS["deep_alpha_half"](), optimizer)
     assert d.exchange_certificates
     rules = parameterize(d, optimizer)
-    for ratio in (2, 4):
+    for ratio in (1 / 16, 16):
         shape = Shape(BASE, _ratios("depth", ratio), {"stream": 2})
         mid = losses(d, rules, optimizer, shape)
         for other in others:
-            assert gap(mid, losses(other, parameterize(other, optimizer), optimizer, shape)) < ROUNDOFF
+            assert mid == losses(other, parameterize(other, optimizer), optimizer, shape)
     other = parameterize(others[0], optimizer)
     broken = {**other, "q_norm": replace(other["q_norm"], lr=rules["q_norm"].lr)}
     assert gap(mid, losses(others[0], broken, optimizer, shape)) > 1e-6
@@ -265,11 +313,11 @@ def test_certified_points_train_identically_at_two_depths(optimizer):
 def test_a_width_exchange_of_matrices_trains_identically_at_two_widths(optimizer):
     d, others = points(qk(), optimizer)
     assert [c.params for c in d.exchange_certificates] == [("W_k", "W_q")]
-    for ratio in (2, 3):
-        shape = Shape(BASE, _ratios("width", ratio), {})
+    for ratio in (1 / 16, 16):
+        shape = Shape({**BASE, "d_model": 32, "head_dim": 16}, _ratios("width", ratio), {})
         mid = losses(d, parameterize(d, optimizer), optimizer, shape)
         for other in others:
-            assert gap(mid, losses(other, parameterize(other, optimizer), optimizer, shape)) < ROUNDOFF
+            assert mid == losses(other, parameterize(other, optimizer), optimizer, shape)
 
 
 def test_a_step_whose_eps_damps_two_grades_keeps_the_statement_and_trains_apart():
@@ -290,7 +338,7 @@ def test_a_step_whose_eps_damps_two_grades_keeps_the_statement_and_trains_apart(
 
 def test_the_executed_check_can_fire():
     """The executed validation's sensitivity: a clipped step's size stops following its gradient past the threshold,
-    far above the shifts' tolerance; Adam's moves with its weight bit for bit."""
+    while Adam's moves with its weight bit for bit."""
     assert_covariant_when_executed(pair("contract"), ADAM)
     gaps = executed_gaps(pair("contract"), Chain(Clipped(Identity(), d=1)))
     assert {name for name, _ in gaps} == {"U", "W"} and min(gaps.values()) > 1e-2
@@ -369,9 +417,12 @@ def test_a_far_clip_under_a_post_second_moment_trains_apart_once_it_binds():
     shape = Shape({"in": 8, "k": 4, "d": 16}, _ratios("width", 4), {})
     for scale, apart in ((1.0, False), (1e9, True)):
         mid = losses(d, parameterize(d, optimizer), optimizer, shape, steps=8, scale=scale, degree=0)
-        gaps = [gap(mid, losses(o, parameterize(o, optimizer), optimizer, shape, steps=8, scale=scale, degree=0))
-                for o in others]
-        assert (max(gaps) > 1e-3) if apart else max(gaps) < ROUNDOFF, (scale, gaps)
+        moved = [losses(o, parameterize(o, optimizer), optimizer, shape, steps=8, scale=scale, degree=0)
+                 for o in others]
+        if apart:
+            assert max(gap(mid, path) for path in moved) > 1e-3
+        else:
+            assert all(mid == path for path in moved)
 
 
 def test_a_clip_two_levels_under_renormalising_wrappers_is_refused():
@@ -439,8 +490,8 @@ def test_a_certificate_holds_for_any_optimizer_with_its_update_data():
     rules = parameterize(d, same)
     assert rules == parameterize(d, ADAM)
     assert all(traded.stated not in rules[name].assumes for name in traded.params)
-    shape = Shape(BASE, _ratios("width", 2), {})
+    shape = Shape(BASE, _ratios("width", 16), {})
     mid = losses(d, rules, same, shape)
-    assert max(gap(mid, losses(o, parameterize(o, same), same, shape)) for o in others) < ROUNDOFF
+    assert all(mid == losses(o, parameterize(o, same), same, shape) for o in others)
     differing = Chain(Elementwise(damped=False), "undamped")
     assert all(traded.stated in parameterize(d, differing)[name].assumes for name in traded.params)
