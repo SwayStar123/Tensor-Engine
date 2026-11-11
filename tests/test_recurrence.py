@@ -1019,6 +1019,14 @@ USE_COUNTS = {   # graph -> the parameters that sum over a count per example not
                            MLP_PARAMS),
     "from -5 to -2": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, -5, -2, None),))),
                       MLP_PARAMS),
+    "reversed to a stop: T[:4:-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.seq, None, 4, -1),))), MLP_PARAMS),
+    "reversed from -3: T[-3::-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.seq, -3, None, -1),))), MLP_PARAMS),
+    "reversed from 5: T[5::-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.seq, 5, None, -1),))), set()),
+    "reversed last 2: T[:-3:-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.seq, None, -3, -1),))), set()),
     "inferred batch axis, fixed counts": (lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: ("infer",),
                                                                        seq=ONE)), set()),
     "inferred batch axis, growing seq": (lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: ("infer",))),

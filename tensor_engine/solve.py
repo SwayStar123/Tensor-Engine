@@ -2670,6 +2670,8 @@ def _raw_scale(graph: Graph, count, inferred: tuple[Mono, ...] | None = None) ->
             raise ValueError(f"pool count {count!r}: ceil_mode {ceil_mode!r} is not a flag")
     if kind == "slice":
         source, start, stop, step = args
+        if _is_int(step) and step < 0:              # a reversed slice: its stop bounds as a forward start does
+            start, stop, step = stop, start, -step
         scale = _raw_scale(graph, source, inferred)
         nonnegative = [_is_int(bound) and bound >= 0 for bound in (start, stop)]
         if not _grows(scale) or nonnegative[1] or (_is_int(start) and start < 0 and stop is None):
