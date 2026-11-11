@@ -43,7 +43,7 @@ def attention_score_scale_moment_identity : Prop :=
       DeltaMemory.gramQuad h w - AttentionScale.secondOrder h w ≤ 4 * AttentionScale.meanSq h w
 
 /-- Exponent reading of `attention_score_scale_moment_identity` (coefficients generated from the engine).
-    Conditional: attention's exact output has mean square within a constant of its linearised reading sigma_v^2 (m + lambda P) (claims.attention_score_scale_moment): proved on the executed ops for inputs of squared norm d and scores bounded by M <= M_0 on the attended keys for every draw with M^4 P^1/2 <= K (m + lambda P), constant 2 + 8 e^{4 M_0} K (`AttentionScale.attention_exact_moment_dominated`); Gaussian W_q, W_k give unbounded scores and Theta(1) scores break the premise when P falls faster than M^4, so in general it rests on p36 (2) / (50), cited (head dim > 32 s_0) -/
+    Conditional: attention's exact output has mean square within a constant of its linearised reading sigma_v^2 (m + lambda P) (claims.attention_score_scale_moment), so attend's overlap read holds on the executed ops: proved for inputs of squared norm d and scores bounded by M <= M_0 on the attended keys for every draw with M^4 P^1/2 <= K (m + lambda P) (`AttentionScale.attention_exact_moment_dominated`, constant 2 + 8 e^{4 M_0} K), and from it the rule model's overlap hypothesis given P <= C N^(2 overlap) and the values' common part (`Rules.fwdHyp_attend_overlap_of_claim`); Gaussian W_q, W_k (unbounded scores) and Theta(1) scores with P falling faster than M^4 rest on p36 (2) / (50), cited (head dim > 32 s_0) -/
 def attention_score_scale_moment_scaling : Prop :=
   ∀ (N μ ℓ ρ : ℝ), 0 < N →
     (N ^ μ) ^ 2 + (N ^ ℓ) ^ 2 * (N ^ ρ) ^ 2

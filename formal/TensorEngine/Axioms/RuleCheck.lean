@@ -280,6 +280,7 @@ namespace TensorEngine
 #print axioms Rules.fwdHyp_softmax_of_claim
 #print axioms Rules.fwdHyp_attend_of_claim
 #print axioms Rules.fwdHyp_attend_coherent_of_claim
+#print axioms Rules.fwdHyp_attend_overlap_of_claim
 #print axioms Rules.dominantInputSize_mem
 #print axioms Rules.fwdHyp_concat_of_claim
 #print axioms Rules.deltaHyp_add_of_claim
