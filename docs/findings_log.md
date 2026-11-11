@@ -121,6 +121,20 @@ behind a trained bias. So boundary avoidance stays stated on every route, with t
 ROUTE_MARGIN's beta = 1 is an init reading; RESONANT_BASE_CONSTANTS states lr lambda = 1, G4A's resonant contrast and
 the stream collapse (not refused). The exact-copy ranking refusal is `Onset.copied` (#150).
 
+## 2026-11-09 — Stream transport is stated along the executed streams, not the whole sphere
+
+Refines 2026-10-29 "Init transport is proved at fixed width ...". `NORMALIZED_STREAM_TRANSPORT` is evaluated at the
+streams the training inputs execute. It can fail over the whole sphere: φ = sin(x^k), k ≥ 2, gives a single block a
+spherical Jacobian norm of order c n^((k−1)/2), c = L^-α, any α > 0 (p32 Thm 4.1, Cor 4.2, a single-block lower bound).
+For ReLU, p31 Thm 3 gives the whole-sphere bound in probability as L → ∞ at fixed n, qualitatively: no useful quantile
+at ρ = 1e-6, init only. At init along a fixed number N of training inputs (initial streams independent of the init), α ≥
+½, L ≥ L_* independent of n, activation derivative of polynomial growth: sup_{L≥L_*} P(Z > n^ε) → 0 (p32 Thm 2.1); its
+constant B_q is exp(poly(1/ρ)). The transported-source identity (p32 Lemma 8.1) needs only the executed streams.
+Trained: with one fixed input, an auxiliary deterministic loss and one Adam step at fixed large L, log Z / log n →
+(k−1)/2 in probability (p32 Thm 5.1, (5.1)); for α ∈ [½, 1), L = n^β, 0 < β < a/(k−1+α), a block's gain is
+n^(a−β(k−1+α)) (5.2). A loss that is a prescribed function of the output is not covered (p32); the clause for bounded-
+derivative activations stays a stated assumption.
+
 ## 2026-11-09 — Exact gate nulls: the two-cone lack of fit halves DeepSeek's gate-1a.1 seeds; Llama's count is set by its pilot; the divergence-valid drift gate is valid but powerless under divergence at 16 seeds
 
 Task 104 (gpt-6-pro's P37, P38; PROTOCOL change log 2026-11-09, exact gate null and divergence-valid drift gate).
