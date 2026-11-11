@@ -958,11 +958,7 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
             if unstated:
                 raise RuntimeError(f"{op.param.name}'s gradient reading at {op.output.name} rests on {unstated}, "
                                    f"which its {op.kind}'s stated lacks")
-        # a derivative not constant in its input (an input slot the op is not linear in) reads that input's law at
-        # its value, whatever its scale reading shows (a ReLU's live fraction at an offset input)
-        linear = set(primitives.of(op).linear_inputs(op))
-        backward = {i for i, grad in enumerate(grads) if grad is not None and i not in linear}
-        param = set()
+        backward, param = set(), set()
         for i in range(len(op.inputs)):
             xs = unit[:i] + [_PROBE] + unit[i + 1:]
             with claims_used(), regimes_read(len(op.inputs)):
@@ -1055,6 +1051,21 @@ def gradient_premises(graph: Graph, assumptions, scales: dict) -> dict[str, tupl
                     out[name] = tuple(dict.fromkeys(out.get(name, ()) + regimes + passed))
         if out == before:
             return {name: stated for name, stated in out.items() if stated}
+
+
+def nonlinear_gradients(graph: Graph, assumptions, scales: dict) -> frozenset[str]:
+    """The trained parameters whose gradient passes an op through an input it is not linear in
+    (`Primitive.linear_inputs`): its derivative there reads that input's law at its value (a ReLU's live fraction at
+    an offset input), which no scale reading shows."""
+    from . import primitives
+    flows, _, _, live, upstream = _gradient_flow(graph, assumptions, scales)
+    out: set[str] = set()
+    for op in (op for op in graph.ops if op.output.name in live):
+        linear = set(primitives.of(op).linear_inputs(op))
+        for i, t in enumerate(op.inputs):
+            if i not in linear and any(name == t.name for name, _ in flows[op]):
+                out |= upstream[t.name]
+    return frozenset(out)
 
 
 # ----- the built part of a change: how a fixed init weight acts on it (`Assumptions.propagation`) -------------------
