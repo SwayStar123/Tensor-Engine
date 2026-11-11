@@ -256,6 +256,10 @@ class Value:
         return tuple(part.role for axis in self.axes
                      for part in ([p for p, _ in axis.merged] if axis.merged else [axis]))
 
+    def pairwise(self) -> bool | None:
+        """Whether a loss over this value is pairwise (`Graph.loss`): it has a key axis; None with keys flattened."""
+        return None if any(axis.keys is None for axis in self.axes) else any(axis.keys for axis in self.axes)
+
     def loss_roles(self) -> tuple[str, ...] | None:
         """The roles of the torch axes as a loss reads them: pairwise scores' key axis is "key" (its loss positions
         are the queries); None for pairwise scores in a recorded executor order (the key axis is not located there) or
@@ -3482,7 +3486,7 @@ class _Builder:
                     values[k] = self.materialize_layout(
                         n1, value, item, force=True, suffix=f"_{k}" if len(values) > 1 else "")
             self.g.return_inputs.extend(value.tensor for value in values)
-            self.g.loss(values[0].tensor)
+            self.g.loss(values[0].tensor, values[0].pairwise())
             return None
         if op == "get_attr":
             if n1.target in self.params[0]:

@@ -268,6 +268,9 @@ class Keymask(Primitive):
                                kwargs=(("base", base), ("seq", 8), ("batch", 2), ("seeds", 48),
                                        ("gradient_scale", "init")))
 
+    def output_layout(self, op):
+        return op.inputs[0].physical_layout        # the scores, masked in place
+
     # ----- frontend ----------------------------------------------------------------------------------------------------
     def traced(self):
         return (keymask, objective)
@@ -277,7 +280,7 @@ class Keymask(Primitive):
         from ..frontend import Value
         if node.target is objective:
             x = args[0]
-            builder.g.loss(x.tensor)
+            builder.g.loss(x.tensor, x.pairwise())
             if (roles := x.loss_roles()) is not None:
                 builder.traced.loss_roles[node.name] = roles
             return x
@@ -313,7 +316,7 @@ def conformance_graph() -> Graph:
     ki = g.norm(g.pool(g.linear(detached, di, "W_ki"), g.linear(detached, di, "W_zi", zero_init=True), block,
                        "ki_pooled", bias=False), "ki", gain=False)
     selector = g.keymask(g.contract(qi, ki, over=di, name="index"), "selector", "blocks", block=block)
-    g.loss(selector)
+    g.loss(selector, pairwise=True)
     far = g.keymask(g.contract(q, kv_pooled, over=hd, name="scores_far"), "far", "topk", selector=selector, count=2)
     probs = g.softmax(g.concat([near, far], (heads,), "scores", along="positions"), "probs", mask="none")
     values = g.concat([kv, kv_pooled], (heads, hd), "values", along="positions")

@@ -4,7 +4,7 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, Assumptions, Graph, Mono, derive_for, parameterize
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, parameterize
 from tensor_engine.exponents import ONE
 from tensor_engine.positions import bind
 
@@ -316,27 +316,30 @@ def test_along_transports_counts_inside_nested_physical_extent_expressions():
     assert actual.params["weight"].grad_out == reference.params["weight"].grad_out
 
 
+def _averaged(length: Mono, averaged: bool) -> Graph:
+    """W reading the mean of iid x over T independent positions, else a one-position x at the mean's scale T^-1/2."""
+    graph = Graph(seq=length if averaged else Mono(), positions=length if averaged else Mono())
+    x = graph.input("x", graph.dim("features", width=1), encoding="dense")
+    if averaged:
+        x = graph.position_reduce(x, "mean", keepdim=False)
+    else:
+        x = graph.scale(x, length * Fraction(-1, 2), "mean")
+    graph.loss(graph.linear(x, graph.dim("classes"), "W"))
+    return graph
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
 @pytest.mark.parametrize("gradient_scale", ["training", "init"])
-def test_uniform_declared_noise_preserves_the_existing_per_use_gradient_baseline(gradient_scale):
-    declared = Mono.of(independent=1)
-
-    def make(positions):
-        graph = Graph(seq=Mono.of(length=1), positions=positions)
-        x = graph.input("x", graph.dim("features"), encoding="dense")
-        h = graph.act(graph.linear(x, graph.dim("hidden", width=1), "weight"), "relu", "h")
-        graph.loss(graph.linear(h, graph.dim("classes"), "readout"))
-        return graph
-
-    graph, control = make(declared), make(Mono())
-    for op in control.ops:
-        if op.param is not None:
-            op.attrs["action_positions"] = declared
+def test_a_mean_over_independent_positions_reads_like_its_averaged_input(optimizer, gradient_scale):
+    """W's gradient (p - y) mean(x) is T^-1/2 at init: the mean's forward already averaged the T independent positions,
+    and W's one use has one, so nothing moves it back up; Adam's eps and SGD's lr read it as at the control."""
     assumptions = Assumptions(gradient_scale=gradient_scale)
-    actual, expected = derive_for(graph, ADAM, assumptions), derive_for(control, ADAM, assumptions)
-    for name in graph.params:
-        assert actual.params[name].grad == expected.params[name].grad
-        assert actual.params[name].mu == expected.params[name].mu
-    assert parameterize(actual, ADAM) == parameterize(expected, ADAM)
+    length = Mono.of(length=1)
+    actual, expected = (derive_for(_averaged(length, averaged), optimizer, assumptions) for averaged in (True, False))
+    assert actual.issues == expected.issues
+    assert actual.params["W"].grad == expected.params["W"].grad
+    assert actual.params["W"].mu == expected.params["W"].mu
+    assert parameterize(actual, optimizer) == parameterize(expected, optimizer)
 
 
 def _mean_pooled(seq: Mono) -> Graph:
@@ -466,7 +469,8 @@ def test_a_growing_declaration_read_at_added_positions_refuses():
         width, head = graph.dim("w", width=1), graph.dim("head", width=1)
         x = graph.input("x", width, encoding="dense")
         q, k = (graph.linear(x, head, name) for name in ("W_q", "W_k"))
-        graph.loss(graph.bias(graph.contract(q, k, over=head, name="scores", keys=length, queries=length), "b"))
+        graph.loss(graph.bias(graph.contract(q, k, over=head, name="scores", keys=length, queries=length), "b"),
+                   pairwise=True)
         return graph
 
     fixed = scored(Mono())
@@ -604,7 +608,7 @@ def _paired(token: bool, pairwise: bool) -> Graph:
     if token:
         graph.loss(graph.linear(h, graph.dim("classes"), "readout"))
     if pairwise:
-        graph.loss(graph.contract(h, h, over=h.dims, name="scores", keys=length, queries=length))
+        graph.loss(graph.contract(h, h, over=h.dims, name="scores", keys=length, queries=length), pairwise=True)
     return graph
 
 
@@ -629,7 +633,7 @@ def test_the_executed_mean_divides_by_the_engines_loss_count():
     d = derive_for(graph, ADAM)
     shape = Shape({"features": 4, "hidden": 8, "classes": 3}, {"width": 1.0}, {})
     logits, _ = GraphModel(graph, d, parameterize(d, ADAM), shape)(None, inputs=_inputs(graph, shape, batch, seq))
-    assert [_loss_positions(t, y, batch) for t, y in zip(graph.loss_inputs, logits)] == [seq, seq]
+    assert [_loss_positions(graph, t, y, batch) for t, y in zip(graph.loss_inputs, logits)] == [seq, seq]
     assert [loss_count(graph, t) for t in graph.loss_inputs] == [graph.seq, graph.seq]
 
 
@@ -723,13 +727,12 @@ def test_the_rank_reading_counts_only_the_terms_a_loss_gradient_reaches():
     derive_for(_ranked(Mono.of(length=1), False), optimizer)
 
 
-def _uncontracted_causal(pairwise: bool, mask: str) -> Graph:
-    """A temperature on logits no contraction forms, (query, key) pair scores or one per key, under ``mask``."""
-    length = Mono.of(length=1)
-    graph = Graph(seq=length)
+def _uncontracted_causal(positions: tuple, mask: str) -> Graph:
+    """A temperature on logits no contraction forms, laid out (batch, *positions, head), under ``mask``."""
+    graph = Graph(seq=Mono.of(length=1))
     head = graph.dim("head", width=1)
     scores = graph.input("scores", head, encoding="dense")
-    scores.layout = ("batch", length, length, head) if pairwise else ("batch", length, head)
+    scores.layout = ("batch", *positions, head)
     values = graph.input("values", head, encoding="dense")
     probs = graph.softmax(graph.gain(scores, "temperature", ()), "probs", mask=mask)
     graph.loss(graph.linear(graph.attend(probs, values, "attended"), graph.dim("out"), "W_o"))
@@ -738,11 +741,55 @@ def _uncontracted_causal(pairwise: bool, mask: str) -> Graph:
 
 @pytest.mark.parametrize("pairwise", [False, True])
 def test_causal_rows_over_logits_no_contraction_forms_reach_them_all(pairwise):
-    """Over T x T pair scores a causal row sees Theta(T) of T keys, and logits one per key are each seen by a query:
-    the temperature reads as with every key visible."""
+    """Over T x T pair scores laid out (queries, keys) a causal row sees Theta(T) of T keys, and logits laid out one per
+    key, shared by the T query rows, are each seen by a query: the temperature reads as with every key visible."""
+    length = Mono.of(length=1)
     ratios = []
     for mask in ("causal", "none"):
-        graph = _uncontracted_causal(pairwise, mask)
+        graph = _uncontracted_causal((length, length) if pairwise else (length,), mask)
         bind(graph)
         ratios.append({k: graph.tensors["temperature"].producer.attrs[k] for k in ("loss_ratio", "position_ratio")})
     assert ratios[0] == ratios[1]
+
+
+def test_a_causal_softmax_over_logits_with_a_fixed_query_axis_refuses():
+    """Raw scores (B, 2, T, H): the executed causal rows (dims 1, 2) reach three pairs and the first two keys, not every
+    key. Their T positions equal the softmax's T keys, as one-per-key logits' do, so only the layout's query axis tells
+    them apart."""
+    with pytest.raises(ValueError, match="query axis"):
+        bind(_uncontracted_causal((2, Mono.of(length=1)), "causal"))
+
+
+def _masked_scores(pairwise: bool | None) -> Graph:
+    """Raw (B, T, T, H) scores at a fixed T, a learned gain and a key window, read by a loss declared ``pairwise``."""
+    graph = Graph()
+    heads = graph.dim("heads", width=1)
+    scores = graph.input("scores", heads, encoding="dense")
+    scores.layout = ("batch", ONE, ONE, heads)
+    masked = graph.keymask(graph.gain(scores, "gain", ()), "masked", "window", count=2)
+    graph.loss(masked, pairwise)
+    return graph
+
+
+def test_a_loss_over_pair_scores_no_contraction_forms_declares_its_objective():
+    """No contraction marks the masked scores as (query, key) pairs: undeclared, the executed objective was a
+    cross-entropy over the heads at every pair, fully masked ones included (NaN). The loss must say which it is;
+    declared pairwise, it is a cross-entropy over each query's visible keys, averaged over the laid-out queries."""
+    import torch
+
+    from tensor_engine.positions import loss_count
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.validate import _loss_positions, _mean_loss
+
+    def executed(graph, targets):
+        d = derive_for(graph, ADAM)
+        shape = Shape({"heads": 3}, {"width": 1.0}, {})
+        logits, _ = GraphModel(graph, d, parameterize(d, ADAM), shape)(None, inputs={"scores": torch.randn(2, 5, 5, 3)})
+        return logits, _mean_loss(graph, logits, targets, 2)
+
+    with pytest.raises(ValueError, match="declare whether the loss is pairwise"):
+        executed(_masked_scores(None), torch.randint(0, 3, (2, 5, 5)))
+    graph = _masked_scores(True)
+    (logits,), loss = executed(graph, None)
+    assert torch.isfinite(loss)
+    assert (_loss_positions(graph, graph.loss_inputs[0], logits, 2), loss_count(graph, graph.loss_inputs[0])) == (5, ONE)

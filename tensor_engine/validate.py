@@ -435,13 +435,18 @@ def _classes(graph, shape: Shape) -> int:
     return shape.size(graph, logits.dims[0].name)
 
 
-def _objective(t, y, targets, batch: int):
+def _objective(graph, t, y, targets, batch: int):
     """The loss of one loss input ``t`` (executed value ``y``), summed over positions and averaged over the batch:
     cross-entropy over its classes (its one feature dim) against ``targets`` (uniform random classes, drawn now if
-    None; the first positions if ``y`` has fewer, e.g. after a `pool`), or, for a pairwise (batch, queries, keys,
-    *dims) tensor such as a top-k selector's scores (`keymask.objective`), cross-entropy over the keys against a
-    uniform random visible (finite) key per row (rows without one are left out)."""
-    if query_rows(t):
+    None; the first positions if ``y`` has fewer, e.g. after a `pool`), or, for a declared pairwise (batch, queries,
+    keys, *dims) tensor such as a top-k selector's scores (`keymask.objective`), cross-entropy over the keys against a
+    uniform random visible (finite) key per row (rows without one are left out). Several position axes need the
+    declaration (`Graph.loss`)."""
+    axes = y.shape[1:y.dim() - len(t.dims)]
+    if query_rows(graph, t) and len(axes) != 2 or sum(a > 1 for a in axes) > 1 and t.name not in graph.pairwise:
+        raise ValueError(f"loss over {t.name}: logits {tuple(y.shape)} with position axes {tuple(axes)} and the "
+                         f"declaration pairwise={graph.pairwise.get(t.name)}")
+    if query_rows(graph, t):
         rows = y.movedim(2, -1).reshape(-1, y.shape[2])
         finite = torch.isfinite(rows)
         keep = finite.any(dim=1)
@@ -459,22 +464,22 @@ def _objective(t, y, targets, batch: int):
     return F.cross_entropy(y.reshape(-1, y.shape[-1]), targets.reshape(-1), reduction="sum") / batch
 
 
-def _loss_positions(t, y, batch: int) -> int:
+def _loss_positions(graph, t, y, batch: int) -> int:
     """The count T of loss input ``t`` (executed value ``y``) the mean runs over (`positions.loss_count`): a pairwise
     input's queries (`positions.query_rows`), else its lead (non-feature) entries per sequence (1 without a position
     axis, e.g. after a `position_reduce`)."""
-    return y.shape[1] if query_rows(t) else math.prod(y.shape[:y.dim() - len(t.dims)]) // batch
+    return y.shape[1] if query_rows(graph, t) else math.prod(y.shape[:y.dim() - len(t.dims)]) // batch
 
 
 def _mean_loss(graph, logits, targets, batch: int):
     """The mean loss: the sum of every loss input's `_objective` over the loss inputs' common position count T
     (`_loss_positions`), so the step averages each parameter's uses (`rules.param_activation`). Loss inputs of different
     position counts raise: the T that rescales tensor gradients to the summed loss's would be ambiguous."""
-    counts = {_loss_positions(t, y, batch) for t, y in zip(graph.loss_inputs, logits)}
+    counts = {_loss_positions(graph, t, y, batch) for t, y in zip(graph.loss_inputs, logits)}
     if len(counts) != 1:
         raise NotImplementedError(f"a mean loss over loss inputs of different position counts {sorted(counts)}: "
                                   "the count rescaling tensor gradients to the summed loss is ambiguous")
-    return sum(_objective(t, y, targets, batch) for t, y in zip(graph.loss_inputs, logits)) / counts.pop()
+    return sum(_objective(graph, t, y, targets, batch) for t, y in zip(graph.loss_inputs, logits)) / counts.pop()
 
 
 def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int], *, batch: int, seq: int):
@@ -644,7 +649,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
                 _mean_loss(graph, logits, targets, batch).backward()
                 # the mean's batch x T, rescaling tensor gradients to the summed loss's
-                count = batch * _loss_positions(graph.loss_inputs[0], logits[0], batch)
+                count = batch * _loss_positions(graph, graph.loss_inputs[0], logits[0], batch)
                 for name, xs in rec.items():
                     acc.setdefault(("forward", name), []).append(_rms(xs))
                     if all(x.grad is not None for x in xs):

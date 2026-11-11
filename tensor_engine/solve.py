@@ -94,7 +94,7 @@ from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .overdrive import overdrive_issues
 from .param_geometry import ParamGeometry, param_geometry, use_norm
-from .positions import bind as bind_positions, declared_positions, effective_positions
+from .positions import bind as bind_positions, effective_positions
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
@@ -3156,6 +3156,8 @@ def _bypass(g: Graph, op: Op) -> None:
     for reader in g.ops:
         reader.inputs = tuple(x if t is y else t for t in reader.inputs)
     g.loss_inputs = [x if t is y else t for t in g.loss_inputs]
+    if y.name in g.pairwise:
+        g.pairwise[x.name] = g.pairwise.pop(y.name)
     g.return_inputs = [x if t is y else t for t in g.return_inputs]
     g.unit_tensors = [t for t in g.unit_tensors if t is not y]
     g.ops.remove(op)
@@ -4876,11 +4878,10 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: 
         if g is not None:
             activation = rules.param_activation(op, [acts[t] for t in op.inputs], ctx.assumptions,
                                                 ctx.factor(op) if op.has_factor else ONE)
-            # the executed mean loss is P_use / P_loss times the use mean; at init a use at a transported P_eff
-            # averages its independent terms over that many positions, relative to the declared one's
-            moved = (rules.gradient_common(effective_positions(op, graph.positions), ctx.assumptions)
-                     - rules.gradient_common(declared_positions(op, graph.positions), ctx.assumptions))
-            uses.setdefault(op.param.name, []).append(g + activation + op.attrs["loss_ratio"] + moved
+            # the executed mean loss is P_use / P_loss times the use mean, which at init averages the use's
+            # independent terms over its transported P_eff
+            averaged = rules.gradient_common(effective_positions(op, graph.positions), ctx.assumptions)
+            uses.setdefault(op.param.name, []).append(g + activation + op.attrs["loss_ratio"] + averaged
                                                      + tied.get(op.param.name, ONE))
     return uses
 

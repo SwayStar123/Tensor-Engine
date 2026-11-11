@@ -352,6 +352,7 @@ class Graph:
         self.tensors: dict[str, Tensor] = {}
         self.ops: list[Op] = []
         self.loss_inputs: list[Tensor] = []
+        self.pairwise: dict[str, bool] = {}     # loss input -> its declared objective (`loss`)
         self.return_inputs: list[Tensor] = []
         self.unit_tensors: list[Tensor] = []
         self.depth_tied: set[str] = set()      # parameters shared by every layer of their stream's block (`tie_depth`)
@@ -461,10 +462,20 @@ class Graph:
             raise ValueError(f"parameter {op.param.name!r} already has the norm ball {op.param.ball}, not {ball}")
         op.param.ball = ball
 
-    def loss(self, logits: Tensor) -> None:
-        """Mark a tensor as feeding a loss (e.g. cross-entropy) with O(1) sensitivity."""
-        from .primitives.base import read_pairs
+    def loss(self, logits: Tensor, pairwise: bool | None = None) -> None:
+        """Mark a tensor as feeding a cross-entropy loss with O(1) sensitivity: over its features at each of its
+        positions (``pairwise`` False), or over each query's keys of (batch, queries, keys, *dims) logits averaged over
+        the queries (True). Undeclared (None) only for logits with at most one position axis: (query, key) pairs (a
+        contraction's or a key mask's) or several laid-out position axes of other than one entry refuse."""
+        from .primitives.base import pairwise_contractions, read_pairs, visible_keys
+        layout = logits.physical_layout or ()
+        axes = [e for e in layout[1:len(layout) - len(logits.dims)] if not (isinstance(e, int) and e == 1)]
+        if pairwise is None and (pairwise_contractions(logits) or visible_keys(logits) is not None or len(axes) > 1):
+            raise ValueError(f"loss over {logits.name}: its logits hold several position axes; declare whether the "
+                             "loss is pairwise (over each query's keys) or over its features at each position")
         self.loss_inputs.append(logits)
+        if pairwise is not None:
+            self.pairwise[logits.name] = pairwise
         read_pairs(logits)
 
     # ----- internals ----------------------------------------------------------------

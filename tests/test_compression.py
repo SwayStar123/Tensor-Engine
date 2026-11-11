@@ -459,7 +459,8 @@ def test_a_softcap_before_the_mask_still_restricts_the_contraction():
     hd = g.dim("hd")
     h = g.input("x", g.dim("feats"), encoding="dense")
     scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
-    g.loss(g.keymask(g.act(g.scale(scores, Mono.of(width=-1), "s"), "tanh", "capped"), "masked", "window", count=4))
+    g.loss(g.keymask(g.act(g.scale(scores, Mono.of(width=-1), "s"), "tanh", "capped"), "masked", "window", count=4),
+           pairwise=True)
     assert (scores.producer.attrs["keys"], scores.producer.attrs["queries"]) == (Mono(), Mono())
 
 
@@ -471,7 +472,7 @@ def test_a_mask_over_a_mask_restricts_the_contraction_not_the_earlier_mask():
     h = g.input("x", g.dim("feats"), encoding="dense")
     scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
     first = g.keymask(scores, "wide", "window", count=g.dim("w", seq=1))
-    g.loss(g.keymask(g.scale(first, Mono.of(width=-1), "s"), "narrow", "window", count=2))
+    g.loss(g.keymask(g.scale(first, Mono.of(width=-1), "s"), "narrow", "window", count=2), pairwise=True)
     assert (first.producer.attrs["keys"], first.producer.attrs["queries"]) == (T, T)
     assert (scores.producer.attrs["keys"], scores.producer.attrs["queries"]) == (Mono(), Mono())
 
@@ -499,15 +500,15 @@ def test_every_gradient_reader_of_a_contraction_counts():
     h = g.input("x", g.dim("feats"), encoding="dense")
     q = g.linear(h, hd, "W_q")
     masked = g.contract(q, g.linear(h, hd, "W_a"), over=hd, name="masked")
-    g.loss(g.keymask(masked, "m", "window", count=2))
+    g.loss(g.keymask(masked, "m", "window", count=2), pairwise=True)
     assert (masked.producer.attrs["keys"], masked.producer.attrs["queries"]) == (Mono(), Mono())
     raw = g.contract(q, g.linear(h, hd, "W_b"), over=hd, name="raw")
     g.softmax(g.keymask(raw, "n", "window", count=2), "probs", mask="none")
-    g.loss(raw)
+    g.loss(raw, pairwise=True)
     assert (raw.producer.attrs["keys"], raw.producer.attrs["queries"]) == (T, T)
 
 
-@pytest.mark.parametrize("read", [lambda g, s: g.loss(g.stop_gradient(s, "detached")),
+@pytest.mark.parametrize("read", [lambda g, s: g.loss(g.stop_gradient(s, "detached"), pairwise=True),
                                   lambda g, s: g.softmax(g.stop_gradient(s, "detached"), "target", mask="none")],
                          ids=["loss", "softmax"])
 def test_a_detached_read_does_not_widen_a_contraction(read):
@@ -1026,7 +1027,7 @@ def test_a_topk_selector_without_an_objective_leaves_its_parameters_untrained():
     probs = g.softmax(g.keymask(s, "m", "topk", selector=sel, count=2), "p", mask="none")
     g.loss(g.linear(g.attend(probs, g.linear(h, hd, "W_v"), "att"), g.dim("c"), "out"))
     assert set(onset(g).unused) == {"W_a", "W_b"}
-    g.loss(sel)                                                      # its own objective trains it
+    g.loss(sel, pairwise=True)                                       # its own objective trains it
     assert onset(g).unused == []
 
 
@@ -1193,7 +1194,7 @@ def _v4_graph(growing_input: bool, separate_values: bool = True) -> Graph:
     ki = g.norm(g.pool(g.linear(detached, di, "W_ki"), g.linear(detached, di, "W_zi", zero_init=True), block,
                        "ki_pooled", bias=False), "ki", gain=False)
     selector = g.keymask(g.contract(qi, ki, over=di, name="index"), "selector", "blocks", block=block)
-    g.loss(selector)
+    g.loss(selector, pairwise=True)
     far = g.keymask(g.contract(q, kv_pooled, over=hd, name="scores_far"), "far", "topk", selector=selector, count=2)
     probs = g.softmax(g.concat([near, far], (heads,), "scores", along="positions"), "probs", mask="none")
     values = g.concat(values, (heads, hd), "values", along="positions")

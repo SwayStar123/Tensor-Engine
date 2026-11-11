@@ -17,6 +17,7 @@ from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max, mono_min
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
+from ..positions import position_axes
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from ..rulelang import semantics
 from .base import (FULL, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts, Primitive,
@@ -236,9 +237,10 @@ def plain_rows(scores: Tensor) -> bool:
 def logit_support(op, count: Mono) -> Reach:
     """The `Reach` of the logits (``count`` positions) a softmax-like ``op`` gives weight, where their gradient can be
     nonzero (a logit at -inf or outside its own mask has weight 0 and gets none): rows restricted upstream show their
-    masked logits' (`masked_support`). A causal row of query i sees keys j <= i (`causal_softmax`): over (query, key)
-    pairs, its contraction's or else its own (``count`` their product), Theta(min(queries, keys)) of each query's keys
-    and the first Theta(min(queries, keys)) keys; logits with no query axis (one per key) are each seen by a query."""
+    masked logits' (`masked_support`). A causal row of query i sees keys j <= i (`causal_softmax`): over its
+    contraction's (query, key) pairs, Theta(min(queries, keys)) of each query's keys and the first Theta(min(queries,
+    keys)) keys; over logits no contraction forms, every key where their layout's queries are at least their keys
+    (`layout_pairs`), else refused."""
     x = op.inputs[0]
     if not plain_rows(x):
         return masked_support(x, count)
@@ -246,18 +248,34 @@ def logit_support(op, count: Mono) -> Reach:
         return FULL
     pairs = contracted_pairs(x)
     if pairs is None:
-        pairs = PairCounts(op.attrs["keys"], op.attrs["queries"])
-        if count in (pairs.keys, pairs.queries):
-            return FULL
-        if count != pairs.keys + pairs.queries:
-            raise ValueError(f"{op.output.name}: {x.name}'s {count} positions are neither its {pairs.keys} keys nor "
-                             f"their pairs with its {pairs.queries} queries, so its causal rows are not derived")
+        pairs = layout_pairs(op, x)
+        if not pairs.keys.le(pairs.queries):
+            raise ValueError(f"{op.output.name}: causal rows over {x.name}'s {pairs.queries} queries reach only that "
+                             f"many of its {pairs.keys} keys; with no contraction, which keys its readers reach is not "
+                             "derived")
+        return FULL
     seen = mono_min([pairs.keys, pairs.queries])
     if not isinstance(seen, Mono):
         raise ValueError(f"{op.output.name}: the keys its causal rows see are not derived from {x.name}'s pair counts "
                          f"({pairs})")
     share = seen - pairs.keys
     return Reach(share, ONE, share)
+
+
+def layout_pairs(op, x: Tensor) -> PairCounts:
+    """The pair counts of logits ``x`` no contraction forms, from the position axes of their recorded layout: (query,
+    key) axes, or one key axis whose logits every query row shares; refused where the layout records neither or they
+    differ from ``op``'s own."""
+    axes = position_axes(x)
+    if axes is None or len(axes) not in (1, 2):
+        raise ValueError(f"{op.output.name}: the layout {x.physical_layout} of {x.name} establishes no query axis of its "
+                         "logits, so its causal rows are not derived")
+    pairs = PairCounts(axes[-1], axes[0] if len(axes) == 2 else op.attrs["queries"])
+    if pairs[:2] != (op.attrs["keys"], op.attrs["queries"]):
+        raise ValueError(f"{op.output.name}: the query axis of {x.name}'s layout {x.physical_layout} gives "
+                         f"{pairs.queries} queries over {pairs.keys} keys, not its own {op.attrs['queries']} over "
+                         f"{op.attrs['keys']}")
+    return pairs
 
 
 def softmax_of(t: Tensor):

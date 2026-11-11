@@ -35,6 +35,12 @@ in `tests/test_generality_audit_<area>.py`.
   T_k keys, the first min(T_q, T_k) keys reached, so a temperature reads T^2 / 2 of T^3 pairs over T^2 keys (the T-key
   control). The rank reading counts only the reached outer products (uses x reached share, `param_geometry`); their
   base count is unrecorded, so rank "auto" refuses there.
+- **fixed (r5)**: at init a use's gradient averages its independent terms over its transported P_eff, absolutely
+  (`gradient_common(P_eff(use))`), not relative to the declared one's: a mean's readout reads (p - y) mean(x), already
+  T^-1/2 from the mean's forward, so the relative +1/2 cancelled a real shrinkage (T^0 against the executed T^-1/2,
+  measured slope -0.50 for W1 and W2 alike); uniform declarations now average at init too. Pairwise losses are
+  declared (`Graph.loss(pairwise=)`), not inferred from a contraction upstream; uncontracted causal logits read their
+  layout's query axis (`softmax.layout_pairs`; key masks and pair-valued mixes record theirs), not count equality.
 - **open**: a position-broadcast elementwise operand (`x(B,T,F) + c(B,F)[:, None]`: adaLN, FiLM, time conditioning)
   refuses: its backward sums g over the T broadcast positions, which elementwise rules do not carry, so a parameter
   feeding c would read 1 / T too small (`test_a_position_broadcast_operand_derives_like_a_fixed_length_control`).

@@ -69,6 +69,16 @@ def extent_scale(graph, extent) -> Mono:
     raise ValueError(f"position count: no monomial law for extent {extent!r}")
 
 
+def position_axes(tensor, graph=None) -> tuple[Mono, ...] | None:
+    """The scaling of each position axis of ``tensor``'s recorded layout (between the batch and its features), None
+    where it is unrecorded or, without ``graph`` to read input extents by, an extent is not a plain size."""
+    layout = tensor.physical_layout
+    axes = None if layout is None else layout[1:len(layout) - len(tensor.dims)]
+    if axes is None or graph is None and not all(isinstance(a, (Mono, Dim, int)) for a in axes):
+        return None
+    return tuple(extent_scale(graph, a) for a in axes)
+
+
 def selected_count(source: Mono, index) -> Mono:
     """A fixed index list or bounded end slice has O(1) slots; a fixed-stride interior keeps the source's power."""
     if isinstance(index, (int, tuple, list)):
@@ -246,18 +256,27 @@ def bind(graph) -> None:
             lambda: {(source, kept - reached) for source, kept in lineages(graph, op.output, known, memo)}) - declared
 
 
-def query_rows(tensor) -> bool:
-    """Whether a loss over ``tensor`` is a cross-entropy over each query's keys, averaged over its queries (it holds
-    (query, key) pairs), rather than over its features at each of its positions."""
-    from .primitives.base import pairwise_contractions
-    return bool(pairwise_contractions(tensor))
+def query_rows(graph, tensor) -> bool:
+    """Whether the loss over ``tensor`` is declared a cross-entropy over each query's keys averaged over its queries
+    (`Graph.loss`), rather than over its features at each of its positions."""
+    return graph.pairwise.get(tensor.name, False)
 
 
 def loss_count(graph, tensor, known=None) -> Mono:
-    """The count the executed mean over loss input ``tensor`` divides by (`validate._loss_positions`): its queries where
-    its rows are (`query_rows`), else its positions."""
+    """The count the executed mean over loss input ``tensor`` divides by (`validate._loss_positions`): where its rows are
+    (`query_rows`) its contraction's queries, else its layout's query axis (refused without either), else its
+    positions."""
     from .primitives.base import contracted_pairs
-    return contracted_pairs(tensor).queries if query_rows(tensor) else count(graph, tensor, known)
+    if not query_rows(graph, tensor):
+        return count(graph, tensor, known)
+    pairs = contracted_pairs(tensor)
+    if pairs is not None:
+        return pairs.queries
+    axes = position_axes(tensor, graph)
+    if axes is None or len(axes) != 2:
+        raise ValueError(f"the pairwise loss over {tensor.name} reaches no contraction and its layout "
+                         f"{tensor.physical_layout} has no (query, key) axes to count its queries")
+    return axes[0]
 
 
 def gradient_reach(graph, known) -> dict:

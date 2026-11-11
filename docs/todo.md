@@ -91,7 +91,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   reaching losses of different position counts refuses; a gradient reaching part of a mixing map's positions (a
   class token selected after attention or a scan) refuses: per-primitive `gradient_share` rules (key masks already
   decide the pairs, queries and keys reached); a rank "auto" over a narrowed share of the uses refuses (its base count is
-  not recorded). Fix: seed each loss's backward at its own 1 / P_loss (`solve._backward_sweep` seeds) with per-use
+  not recorded); a loss over logits with (query, key) pairs or several laid-out position axes refuses unless
+  declared (`Graph.loss(pairwise=)`); a declared pairwise loss with neither a contraction nor laid-out (query, key)
+  axes refuses; a causal softmax over uncontracted logits refuses unless its layout's position axes ((query, key), or
+  one key axis every query shares) match its own counts with keys <= queries. Fix: seed each loss's backward at its own 1 / P_loss (`solve._backward_sweep` seeds) with per-use
   factor P_use, so such uses take the max (unblocks BERT MLM + pooled NSP). Pool's W_z gradient at init sits +0.25 to
   +0.35 above its exponent along compression, not shrinking with the block (`Pool.conformance_case`): derive or
   refute the coherent block sum through W_v.

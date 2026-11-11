@@ -191,6 +191,13 @@ class Mix(Primitive):
                          targets=targets, factor=scale, free_axes=free_axes, keys=keys, slots=("weights", "values"),
                          **copies)
 
+    def output_layout(self, op):
+        # pair values: the weights' query positions, then the keys (`mix_values`' (batch, queries, keys, *rest))
+        layout = op.inputs[0].physical_layout
+        if op.attrs.get("keys") is None or layout is None or len(layout) != 2 + len(op.inputs[0].dims):
+            return None
+        return (*layout[:2], op.attrs["keys"], *op.output.dims)
+
     def capture_law(self, op, laws, scales):
         # per position a mixture over a feature-like dim (streams, heads), or with ``keys`` an average over positions
         return averaged(laws[1]) if op.attrs.get("keys") is not None else laws[1]

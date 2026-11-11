@@ -32,6 +32,7 @@ from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, C
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.claims import attainment
 from tensor_engine.onset import DegenerateInit, zero_at_init
+from tensor_engine.primitives.base import pairwise_contractions
 from tensor_engine.provenance import memoized
 from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE_LOWER, CONTRACT_SELF_LOWER,
                                              L2_NORM_BACKWARD_LOWER_INIT, L2_NORM_OUTPUT_LOWER, LERP_LOWER,
@@ -462,7 +463,8 @@ def _with_divisor(make, builder: str, overrides: dict) -> Graph:
                                 if isinstance(v, _Derived) else v for name, v in overrides.items()})
         out = original(*bound.args, **bound.kwargs)
         g = next(iter(bound.arguments.values()))
-        g.loss(g.linear(g.norm(out, "divisor"), g.dim("divisor_out"), "W_divisor"))
+        readout = g.linear(g.norm(out, "divisor"), g.dim("divisor_out"), "W_divisor")
+        g.loss(readout, pairwise=bool(pairwise_contractions(readout)))   # pair scores: over their queries
         return out
 
     with _patched(builder, call):
