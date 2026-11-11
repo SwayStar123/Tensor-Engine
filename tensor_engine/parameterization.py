@@ -172,7 +172,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     dropped = [name for name in d.unstepped if name not in d.params]
     source_roles = parameter_roles(d.source) if dropped else {}
     for name in dropped:
-        status = Status.UNREACHED if name in d.unreached else Status.UNSTEPPED
+        status = Status.UNSTEPPED if name in d.dropped else Status.UNREACHED
         rules[name] = Rule(name, _shape(d.source.params[name]), ONE, None, None, None, None, None, None,
                            assumes=d.unstepped[name], role=source_roles[name], plain_step=False, status=status)
     for name, r in d.params.items():

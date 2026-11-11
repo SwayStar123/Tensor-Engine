@@ -6,8 +6,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "FilterStates"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.SpecialFunctions.Exp", "Mathlib.Analysis.SpecialFunctions.Log.Basic",
-                                 "Mathlib.Topology.Algebra.InfiniteSum.Real", "TensorEngine.Ops.Updates", "TensorEngine.OpsReal")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Ops.Updates", "TensorEngine.OpsReal")
 
 SDE_FIXED_STATIONARY_STATE = Claim(
     name="sde_fixed_stationary_state",

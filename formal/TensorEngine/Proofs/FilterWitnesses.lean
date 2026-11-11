@@ -3,10 +3,6 @@
 import TensorEngine.Generated.FilterWitnesses
 import TensorEngine.OpsReal.Updates
 import Mathlib.MeasureTheory.Integral.Bochner.Set
-import Mathlib.Analysis.Calculus.Deriv.Add
-import Mathlib.Analysis.Calculus.Deriv.Inv
-import Mathlib.Analysis.Calculus.Deriv.Mul
-import Mathlib.Analysis.Calculus.Deriv.Pow
 import Mathlib.Analysis.SpecialFunctions.Pow.Deriv
 
 open MeasureTheory

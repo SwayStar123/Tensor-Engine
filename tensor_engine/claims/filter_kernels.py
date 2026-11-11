@@ -6,8 +6,7 @@ from __future__ import annotations
 from .core import Claim, PROBABILITY, claim_exports
 
 AREA = "FilterKernels"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.SpecialFunctions.Pow.Real", "Mathlib.Analysis.SpecialFunctions.Log.Basic",
-                                 "Mathlib.Probability.Moments.Variance", "TensorEngine.OpsReal.Updates")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Variance", "TensorEngine.OpsReal.Updates")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 SDE_BETA_CLOCK_KERNEL = Claim(

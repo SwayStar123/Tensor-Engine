@@ -11,7 +11,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "Decay"
-LEAN_IMPORTS = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Analysis.InnerProductSpace.LinearMap",
+LEAN_IMPORTS = ("Mathlib.Analysis.InnerProductSpace.LinearMap",
                 "Mathlib.Analysis.SpecialFunctions.Log.Basic", "Mathlib.Analysis.SpecialFunctions.Sqrt",
                 "Mathlib.Basic.Real.Sign")
 LEAN_OPENS = ("Filter", "Topology")

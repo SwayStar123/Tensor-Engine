@@ -1,34 +1,20 @@
-# State (2026-11-09)
+# State (2026-11-11)
 
 Orchestration only: open PRs, running and queued tasks, pending user decisions. What to build next and why is in
 `docs/todo.md`. A snapshot: check it against `gh pr list` and `git log origin/master`.
 
 ## Open PRs and running leads
-- #159 merged (b18d9486f, Lean build cache on R2: full build 70 -> 4 min); #184 (incremental checker) next. #177 merged
-  (f89ee3757). #156 merged (ca9f894e6, fast tier 28-37 % faster). #145 merged (52f068027). #147 (task 95) in a fix round: detached-query delta-rule gradient (review r5); then
-  task 105 (p36) and #143 (prompts). #159 (task 109, Lean cache) in its self-check; #155-#158 (tasks 110, 106) to review.
-- Task 102 (master defects: DeepSeek replicas, solve NameError, 80-min test_damping_regime, final-norm stack, coord SP
-  arm), task 103 (fast tier under 20 min), task 104 (exact gates p37 / p38): cloud, running.
-- Task 106 (moonshots 4, p29-p35): cl-moon-4-p29, p30, p32, p34, p35 pushed; on bulbasaur (draining), whose 5h limit
-  resets 19:09. Bulbasaur is removed when it closes.
-- Tasks 107 (formalisation, cl-formal-splits / -proofs / -gates) and 108 (audit groups; cl-audit-g1, g3; specs on
-  cl-audit-specs, never merge): moved to cloud Claude leads after the PC froze from RAM at ~19:45 on 2026-11-09.
-  Local agents now write code only; tests and builds run in the cloud, under a shared 24 GB cap (CLAUDE.md "Agents").
-- Task 109 (Lean cache on R2, incremental checks, lean-beam trial): cloud, running in the `tensor-engine` environment.
-- Task 114a-d (act on P39-P47, reconciled gpt-6-pro vs Codex on origin/pro-answers): four cloud leads, running.
-  Task 106 re-dispatched (932988c4) after its 23 h session died; task 95 stops after #177; task 105 starts fresh.
-  TP calculator gaps: seven local Codex writers on cl-tp-g1..g7 (code only), then one cloud lead to test / PR.
-- Tasks 112 (dominance-aware attainment) and 113 (dependence / symmetry analysis): cloud, running; analyses on
-  cl-assume-ideas (never merge). Task 110's stack #155 -> #167 -> #164 -> #168 -> #169 in its self-check; prompts #166 (P39-P47).
-- #147 and #143 merged. Task 106's seven PRs (#157, #158, #160, #162, #163, #165, #173) in their self-check.
-- Task 111 (test-result cache, on cl-fast-tier): cloud, running. Task 103's #156 is in its self-check.
-- Task 110 (fewer assumptions): cloud, running; hard proofs go to a later local Codex batch or gpt-6-pro.
-- Later: audit group 9 and F-1 (cl-audit-frontend-f1, 33 checks to recalibrate); TP reference gaps (score_bias, scan,
-  unfold, feature concat, RoPE buffers) as Codex work; one plain GPU budget number for the user after task 104.
-- 2026-11-09 18:01: the PC crashed (bugcheck 0x101, CPU watchdog) under two local leads with Codex, tests and Lean. Keep
-  local load lower: one Codex run per lead, never pytest and Lean together.
-- Accounts: pikachu, chansey, charmander, eevee, psyduck, onix active; bulbasaur draining; swayam retired; snorlax and
-  squirtle removed.
+Merged 2026-11-11: #197 (master defects 2), #192 (114f, P49). Merge queue: task 110's stack (#155 -> #167 -> #164 ->
+#168 -> #169, lead b796e867, r3 + the `Rung.CHECKED` finding), then #185, #186, #179 (my cloud break-it 2b9be8c7
+first), #180's fix branch, #198 (114e, stacked on #180 / #179), #199 (118, on #186), #201 (121, on #179 / #189).
+- In a fix round: #174 (102, r3: kept product's qualification, damping status), #182 / #175 (108, r3; #171 / #178
+  approved), #176 (104), #189 / #190 (ed418ff0), #170 / #161 (107; #170 decided: protocol count-bound rule).
+- In the self-check: TP gaps #187 -> #188 -> #191 -> #193 -> #194 -> #195 -> #196 (73865bc3), #198 (114e),
+  #199 (118), #200 (116, Lean split), #201 (121: no removal; is P51 1A the route? then a fresh formalisation lead).
+- Running: 105 (attention score scale), 106 (moonshots 4), 111 (test cache), 117 (solver certificates), 119-122
+  (Fable mechanisms; 121 reported). After #174: task 115. After #170: a task for (iii), the path-composition family.
+- P51 answered and refereed (pro-answers: pro_answers/p51.txt, verify/p51.md); gpt-6-pro queue empty.
+- Accounts: pikachu, chansey, charmander, eevee, psyduck, onix.
 
 ## Queued (agreed; they edit frontend / primitives broadly)
 In `docs/todo.md`'s "Now" order:
