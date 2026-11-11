@@ -20,4 +20,8 @@ theorem attention_score_scale_moment_identity_holds : attention_score_scale_mome
     obtain ⟨hgl, hgu⟩ := AttentionScale.secondOrder_gap hw h1 hx
     exact ⟨hlo, hhi, hgl, by nlinarith [sq_nonneg (AttentionScale.meanSq h w)]⟩
 
+theorem attention_score_scale_moment_scaling_holds : attention_score_scale_moment_scaling := by
+  intro N μ ℓ ρ hN
+  simp only [← mul_pow, ← Real.rpow_add hN, one_mul]
+
 end TensorEngine

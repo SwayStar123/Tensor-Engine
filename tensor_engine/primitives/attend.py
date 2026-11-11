@@ -15,7 +15,7 @@ from ..errors import DerivationError
 from ..exponents import Mono
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
-from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Cat, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
+from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
                         averaged_product_delta, claim, common_part, semantics, trained_common)
 from . import softmax
 from .base import (RELEASED, ZERO, Accumulation, Averaging, Dependence, Primitive, RegimeRead, Sums,
@@ -122,7 +122,8 @@ class Attend(Primitive):
         # `provenance.GRAM_ACROSS_POSITIONS`)
         forward=Prune(claim("ATTEND_MEAN_PLUS_NOISE", size=softmax.VISIBLE, weight=X, noise=Input(1), mean=Sum(
             Input(1), If(COHERENT_AVERAGE, If(Absent(Var("across_overlap")), common_part(softmax.VISIBLE, "aligned"),
-                                              Cat(VALUES_COMMON, Sum(Input(2), Var("across_overlap")))),
+                                              claim("ATTENTION_SCORE_SCALE_MOMENT", common=VALUES_COMMON,
+                                                    logits=Input(2), overlap=Var("across_overlap"))),
                          VALUES_COMMON)))),
         # the probabilities' change and the weights on the values' change (`averaged_product_delta`)
         delta=averaged_product_delta(X, DX, Input(1), Change(1), softmax.VISIBLE),

@@ -28,6 +28,7 @@ import TensorEngine.Rules.Claims.AddForward
 import TensorEngine.Rules.Claims.AttendBackwardProbs
 import TensorEngine.Rules.Claims.AttendBackwardValues
 import TensorEngine.Rules.Claims.AttendMeanPlusNoise
+import TensorEngine.Rules.Claims.AttentionScoreScaleMoment
 import TensorEngine.Rules.Claims.BlockSoftmaxDerivative
 import TensorEngine.Rules.Claims.BlockSoftmaxWeights
 import TensorEngine.Rules.Claims.BoundedDecayForward
@@ -512,7 +513,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `attend` -/
 @[simp] def attend : RuleSet where
-  forward := (.prune (.claim Claims.ATTEND_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "weight" (.input 0) (.cons "noise" (.input 1) (.cons "mean" (.sum (.input 1) (.ite (.flag .coherentAverage) (.ite (.absent (.var .acrossOverlap)) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount softmaxVisible (.lit "aligned"))) (.cat attendValuesCommon (.sum (.input 2) (.var .acrossOverlap)))) attendValuesCommon)) .nil)))) false))
+  forward := (.prune (.claim Claims.ATTEND_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "weight" (.input 0) (.cons "noise" (.input 1) (.cons "mean" (.sum (.input 1) (.ite (.flag .coherentAverage) (.ite (.absent (.var .acrossOverlap)) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount softmaxVisible (.lit "aligned"))) (.claim Claims.ATTENTION_SCORE_SCALE_MOMENT (.cons "common" attendValuesCommon (.cons "logits" (.input 2) (.cons "overlap" (.var .acrossOverlap) .nil))) false)) attendValuesCommon)) .nil)))) false))
   delta := (.letE "moved" (.change 0) (.letE "gain" (.term (.sumGains softmaxVisible (.var .activationAlignment)) 0 (some 1)) (.cat (.cat (.sum (.claim Claims.MUL_DELTA (.cons "da" (.ref "moved") (.cons "b" (.input 1) .nil)) true) (.ref "gain")) (.sum (.claim Claims.MUL_DELTA (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "db" (.change 1) .nil))) true) (.prune (.cat (.sumGains softmaxVisible (.var .activationAlignment)) (.sumGains softmaxVisible (.var .valueIndependence)))))) (.sum (.claim Claims.MUL_DELTA (.cons "da" (.ref "moved") (.cons "db" (.change 1) .nil)) true) (.ref "gain")))))
   backward := .inputs [(.claim Claims.ATTEND_BACKWARD_PROBS (.cons "grad" (.var .grad) (.cons "count" attendSummed (.cons "noise" (.input 1) (.cons "mean" (.sum (.input 1) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount attendSummed (.var .gradientCoherence)))) .nil)))) false), (.claim Claims.ATTEND_BACKWARD_VALUES (.cons "weight" (.input 0) (.cons "count" (.need (.attr .queries) "attrs[queries]") (.cons "noise" (.var .grad) (.cons "mean" (.sum (.var .grad) (.ite (.strIn (.var .gradientScale) ["training"]) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount (.need (.attr .queries) "attrs[queries]") (.lit "aligned"))) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount (.need (.attr .queries) "attrs[queries]") (.var .valueIndependence))))) .nil)))) false)]
   paramActivation := none

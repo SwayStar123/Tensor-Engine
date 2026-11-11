@@ -6,8 +6,9 @@ open ProbabilityTheory
 
 namespace TensorEngine
 
-/-- (1) The executed output at scores s0 + t z (`causal_softmax`, `attend`) has derivative attend(causalSoftmaxBackRow(s0) z, v) at t = 0. (2) p36 B1 (9), deterministic: if |z_k| <= M on the attended keys, the executed output at s0 + z is within 2 e^{2M} M^2 sum_k w_k |v_k| of attend(w, v) + attend(back(z), v), w = softmax(s0). (3) p36 Theorem A on the executed ops: queries W_q h_t, keys W_k h_s, values W_v h_s of one input h (factor-1 `linear`), scores of row t0 by `contract` with factor c; W_q independent of W_k, W_v of (W_q, W_k), entry covariances delta sigma^2 / d (W_q across rows too), E W_k = 0: the linearised output has exactly E[o_j^2] = sigma_v^2 (m + lambda A), lambda = c^2 n sigma_q^2 sigma_k^2 C_{t0 t0}, C = Gram / d, A = tr S^2 of the weighted covariance S = Q - mu mu^T (`AttentionScale.linCoef_eq`), not m + lambda P. (4) Deterministic, weights w >= 0 summing to 1, inputs of squared norm d, lambda >= 0: (m + lambda P) / (1 + 2 lambda) <= m + lambda A <= m + lambda P, and m^2 <= P - H_0 <= 4 m for p36's H_0 = P - 4 mu^T Q mu + 3 m^2.
-    Used by: a citation, not a computation (terms=()): attend's forward rule reads amplitudes, the values' common part against sd(scores) P^1/2, i.e. max(m, lambda P) on squares (`provenance.gram_overlap`); (4) says m + lambda A is comparable to m + lambda P (constant 1 / (1 + 2 lambda)); cited, not proved: the Theta(1)-score comparison (p36 (50), head dim > 32 s_0) and the exact output's bound (13) / (2). -/
+/-- (1) The executed output at scores s0 + t z (`causal_softmax`, `attend`) has derivative attend(causalSoftmaxBackRow(s0) z, v) at t = 0. (2) p36 B1 (9), deterministic: if |z_k| <= M on the attended keys, the executed output at s0 + z is within 2 e^{2M} M^2 sum_k w_k |v_k| of attend(w, v) + attend(back(z), v), w = softmax(s0). (3) p36 Theorem A on the executed ops: queries W_q h_t, keys W_k h_s, values W_v h_s of one input h (factor-1 `linear`), scores of row t0 by `contract` with factor c; W_q independent of W_k, W_v of (W_q, W_k), entry covariances delta sigma^2 / d (W_q across rows too), E W_k = 0: the linearised output has exactly E[o_j^2] = sigma_v^2 (m + lambda A), lambda = c^2 n sigma_q^2 sigma_k^2 C_{t0 t0}, C = Gram / d, A = tr S^2 of the weighted covariance S = Q - mu mu^T (`AttentionScale.linCoef_eq`), not m + lambda P. (4) Deterministic, weights w >= 0 summing to 1, inputs of squared norm d, lambda >= 0: (m + lambda P) / (1 + 2 lambda) <= m + lambda A <= m + lambda P, and m^2 <= P - H_0 <= 4 m for p36's H_0 = P - 4 mu^T Q mu + 3 m^2. Exponent reading, a bound: m + lambda P bounds (3)'s m + lambda A above, and below within 1 + 2 lambda (two-sided only for bounded lambda, (4)); the exact output's comparison is the regime (SCORE_REMAINDER): proved for scores bounded by M on the attended keys for every draw (`AttentionScale.attention_exact_moment_le`: E o^2 <= sigma_v^2 (sqrt(m + lambda A) + 2 e^{2M} M^2 P^1/4)^2; `_le_two`, `_dominated`; witness `attention_exact_witness`), which bounded-entry inits give and Gaussian W_q, W_k do not; the general case is p36 (2) / (50), cited.
+    Used by: primitives.attend.Attend.rule_set.forward (an average read coherent with a derived `Assumptions.across_overlaps` entry): the mean term's amplitude, the values' common part against sd(logits) P^1/2 (`provenance.gram_overlap`), i.e. m + lambda P on squares.
+    Read by (generated): primitives.attend.Attend.rule_set.forward. -/
 def attention_score_scale_moment_identity : Prop :=
   (∀ (T : ℕ) (t0 : Fin T) (s0 z v : Fin T → ℝ),
     HasDerivAt (fun t : ℝ => Ops.attend (Ops.causalSoftmaxRow t0 (fun k => s0 k + t * z k)) v)
@@ -40,5 +41,12 @@ def attention_score_scale_moment_identity : Prop :=
         ≤ AttentionScale.meanSq h w + lam * DeltaMemory.gramQuad h w ∧
       AttentionScale.meanSq h w ^ 2 ≤ DeltaMemory.gramQuad h w - AttentionScale.secondOrder h w ∧
       DeltaMemory.gramQuad h w - AttentionScale.secondOrder h w ≤ 4 * AttentionScale.meanSq h w
+
+/-- Exponent reading of `attention_score_scale_moment_identity` (coefficients generated from the engine).
+    Conditional: attention's exact output has mean square within a constant of its linearised reading sigma_v^2 (m + lambda P) (claims.attention_score_scale_moment): proved on the executed ops for inputs of squared norm d and scores bounded by M <= M_0 on the attended keys for every draw with M^4 P^1/2 <= K (m + lambda P), constant 2 + 8 e^{4 M_0} K (`AttentionScale.attention_exact_moment_dominated`); Gaussian W_q, W_k give unbounded scores and Theta(1) scores break the premise when P falls faster than M^4, so in general it rests on p36 (2) / (50), cited (head dim > 32 s_0) -/
+def attention_score_scale_moment_scaling : Prop :=
+  ∀ (N μ ℓ ρ : ℝ), 0 < N →
+    (N ^ μ) ^ 2 + (N ^ ℓ) ^ 2 * (N ^ ρ) ^ 2
+      = (N ^ ((1 : ℝ) * μ)) ^ 2 + (N ^ ((1 : ℝ) * ℓ + (1 : ℝ) * ρ)) ^ 2
 
 end TensorEngine

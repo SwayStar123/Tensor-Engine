@@ -3,11 +3,13 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.AttentionScale
+import TensorEngine.Proofs.AttentionScale.Exact
 import TensorEngine.Proofs.AttentionScale.Witness
 
 namespace TensorEngine
 
 #print axioms attention_score_scale_moment_identity_holds
+#print axioms attention_score_scale_moment_scaling_holds
 #print axioms AttentionScale.linCoef_eq
 #print axioms AttentionScale.linCoef_bounds
 #print axioms AttentionScale.attend_softmax_remainder
@@ -15,5 +17,9 @@ namespace TensorEngine
 #print axioms AttentionScale.attention_linearized_comparable
 #print axioms AttentionScale.attention_linearized_witness
 #print axioms AttentionScale.attention_linearized_witness_masked
+#print axioms AttentionScale.attention_exact_moment_le
+#print axioms AttentionScale.attention_exact_moment_le_two
+#print axioms AttentionScale.attention_exact_moment_dominated
+#print axioms AttentionScale.attention_exact_witness
 
 end TensorEngine

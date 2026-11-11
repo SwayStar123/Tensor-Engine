@@ -1,20 +1,23 @@
 """Attention's score scale (gpt-6-pro p36, Theorem A and B1 (9)) on the executed ops: the linearised output's second
-moment and the exact output's pointwise distance from it.
+moment, the exact output's pointwise distance from it, and the exact output's moment under bounded scores.
 
 Lean: statement generated into `formal/TensorEngine/Generated/AttentionScale.lean`; proof in
-`formal/TensorEngine/Proofs/AttentionScale.lean` from `Proofs/AttentionScale/{Moment,Remainder}.lean` (witnesses in
-`Witness.lean`)."""
+`formal/TensorEngine/Proofs/AttentionScale.lean` from `Proofs/AttentionScale/{Moment,Remainder,Exact}.lean` (witnesses in
+`Witness.lean`, `Exact.lean`)."""
 from __future__ import annotations
 
-from .core import PROBABILITY, Claim, claim_exports
+from ..assumptions import SCORE_REMAINDER
+from .core import F, PROBABILITY, Claim, claim_exports
 
 AREA = "AttentionScale"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AttentionScale.Moment",)
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
-AXIOM_IMPORTS = ("TensorEngine.Proofs.AttentionScale.Witness",)
+AXIOM_IMPORTS = ("TensorEngine.Proofs.AttentionScale.Exact", "TensorEngine.Proofs.AttentionScale.Witness")
 EXTRA_THEOREMS: tuple[str, ...] = tuple(f"AttentionScale.{name}" for name in (
     "linCoef_eq", "linCoef_bounds", "attend_softmax_remainder", "attention_linearized_moment",
-    "attention_linearized_comparable", "attention_linearized_witness", "attention_linearized_witness_masked"))
+    "attention_linearized_comparable", "attention_linearized_witness", "attention_linearized_witness_masked",
+    "attention_exact_moment_le", "attention_exact_moment_le_two", "attention_exact_moment_dominated",
+    "attention_exact_witness"))
 
 _OUT = """(Ops.attend (Ops.causalSoftmaxRow t0 s0) (fun s => Ops.linear 1 (Wv ω) (h s) j)
       + Ops.attend (Ops.causalSoftmaxBackRow t0 s0
@@ -23,10 +26,9 @@ _OUT = """(Ops.attend (Ops.causalSoftmaxRow t0 s0) (fun s => Ops.linear 1 (Wv ω
 
 ATTENTION_SCORE_SCALE_MOMENT = Claim(
     name="attention_score_scale_moment",
-    used_by=("a citation, not a computation (terms=()): attend's forward rule reads amplitudes, the values' common "
-             "part against sd(scores) P^1/2, i.e. max(m, lambda P) on squares (`provenance.gram_overlap`); (4) says "
-             "m + lambda A is comparable to m + lambda P (constant 1 / (1 + 2 lambda)); cited, not proved: the "
-             "Theta(1)-score comparison (p36 (50), head dim > 32 s_0) and the exact output's bound (13) / (2)"),
+    used_by=("primitives.attend.Attend.rule_set.forward (an average read coherent with a derived "
+             "`Assumptions.across_overlaps` entry): the mean term's amplitude, the values' common part against "
+             "sd(logits) P^1/2 (`provenance.gram_overlap`), i.e. m + lambda P on squares"),
     statement=("(1) The executed output at scores s0 + t z (`causal_softmax`, `attend`) has derivative "
                "attend(causalSoftmaxBackRow(s0) z, v) at t = 0. (2) p36 B1 (9), deterministic: if |z_k| <= M on the "
                "attended keys, the executed output at s0 + z is within 2 e^{2M} M^2 sum_k w_k |v_k| of "
@@ -38,8 +40,17 @@ ATTENTION_SCORE_SCALE_MOMENT = Claim(
                "the weighted covariance S = Q - mu mu^T (`AttentionScale.linCoef_eq`), not m + lambda P. (4) "
                "Deterministic, weights w >= 0 summing to 1, inputs of squared norm d, lambda >= 0: "
                "(m + lambda P) / (1 + 2 lambda) <= m + lambda A <= m + lambda P, and m^2 <= P - H_0 <= 4 m for "
-               "p36's H_0 = P - 4 mu^T Q mu + 3 m^2."),
-    terms=(),
+               "p36's H_0 = P - 4 mu^T Q mu + 3 m^2. Exponent reading, a bound: m + lambda P bounds (3)'s m + lambda A above, "
+               "and below within 1 + 2 lambda (two-sided only for bounded lambda, (4)); the exact output's comparison "
+               "is the regime (SCORE_REMAINDER): proved for scores bounded by M on the attended keys for every draw "
+               "(`AttentionScale.attention_exact_moment_le`: E o^2 <= sigma_v^2 (sqrt(m + lambda A) + 2 e^{2M} M^2 "
+               "P^1/4)^2; `_le_two`, `_dominated`; witness `attention_exact_witness`), which bounded-entry inits give and "
+               "Gaussian W_q, W_k do not; the general case is p36 (2) / (50), cited."),
+    terms=((("common", F(1)),), (("logits", F(1)), ("overlap", F(1)))),
+    counts=(),
+    terms_kind="bound",
+    power=2,
+    regime=SCORE_REMAINDER,
     lean_identity="""
 (∀ (T : ℕ) (t0 : Fin T) (s0 z v : Fin T → ℝ),
   HasDerivAt (fun t : ℝ => Ops.attend (Ops.causalSoftmaxRow t0 (fun k => s0 k + t * z k)) v)
@@ -69,6 +80,11 @@ ATTENTION_SCORE_SCALE_MOMENT = Claim(
       ≤ AttentionScale.meanSq h w + lam * DeltaMemory.gramQuad h w ∧
     AttentionScale.meanSq h w ^ 2 ≤ DeltaMemory.gramQuad h w - AttentionScale.secondOrder h w ∧
     DeltaMemory.gramQuad h w - AttentionScale.secondOrder h w ≤ 4 * AttentionScale.meanSq h w
+""",
+    lean_scaling="""
+∀ (N μ ℓ ρ : ℝ), 0 < N →
+  (N ^ μ) ^ 2 + (N ^ ℓ) ^ 2 * (N ^ ρ) ^ 2
+    = (N ^ ({c0_common} * μ)) ^ 2 + (N ^ ({c1_logits} * ℓ + {c1_overlap} * ρ)) ^ 2
 """,
 )
 

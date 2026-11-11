@@ -891,6 +891,17 @@ ALIGNED_HEAD_CHANGE = Stated(
     "at its initialization scale; this width-limit regime is stated, not inferred from the optimizer, and at finite "
     "horizon can depend on the O(1) step-size constant")
 
+# stated on every read of claims.ATTENTION_SCORE_SCALE_MOMENT (attend's score-value covariance, `Assumptions.across_overlaps`)
+SCORE_REMAINDER = Stated(
+    "score remainder",
+    "attention's exact output has mean square within a constant of its linearised reading sigma_v^2 (m + lambda P) "
+    "(claims.attention_score_scale_moment): proved on the executed ops for inputs of squared norm d and scores "
+    "bounded by M <= M_0 on the attended keys for every draw with M^4 P^1/2 <= K (m + lambda P), constant "
+    "2 + 8 e^{4 M_0} K (`AttentionScale.attention_exact_moment_dominated`); Gaussian W_q, W_k give unbounded scores and "
+    "Theta(1) scores break the premise when P falls faster than M^4, so in general it rests on p36 (2) / (50), cited "
+    "(head dim > 32 s_0)",
+    consequence=("attention_score_scale_moment",))
+
 HEAD_AVERAGED_SCORES = Stated(
     "head-averaged scores",
     "with a growing retained score axis (heads, positions) at a fixed contracted size d, the exponents read scores, "

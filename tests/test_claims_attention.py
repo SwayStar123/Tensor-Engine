@@ -15,9 +15,9 @@ from fractions import Fraction as F
 import pytest
 
 from tensor_engine import Mono, rules
-from tensor_engine.claims import (ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, CONTRACT_BACKWARD_KEYS,
-                                  CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,
-                                  SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT)
+from tensor_engine.claims import (ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTENTION_SCORE_SCALE_MOMENT,
+                                  CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD,
+                                  CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT)
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import Graph, total_size
 from tests.patching import patch_claim
@@ -218,6 +218,27 @@ def test_attend_backward_drives_rule(monkeypatch):
     assert dp == G + X_B + summed * F(3, 4)    # init: the noise term (count 3/4) now dominates the rule's 1/2
     _, dv = rules.backward(op, [X_A, X_B], G, None, None, rules.Assumptions())
     assert dv == G + X_A + queries * 2
+
+
+def test_attention_score_scale_drives_attend(monkeypatch):
+    """attend's overlap read computes from claims.ATTENTION_SCORE_SCALE_MOMENT: doubling its overlap coefficient moves
+    the derived read exactly as doubling the overlap derived from structure (`provenance.across_overlaps`) does."""
+    from tensor_engine import Assumptions, derive
+    from tensor_engine.model_zoo.models import attention_block
+    from tensor_engine.provenance import across_overlaps
+
+    def read(d):
+        return d.forward["attn"] - d.forward["W_v"]
+
+    base = Assumptions(value_independence="1")
+    before = derive(attention_block(), base)
+    (overlap,) = [m for name, m in across_overlaps(attention_block()) if name == "attn"]
+    doubled = derive(attention_block(), Assumptions(value_independence="1", across_overlaps=(("attn", overlap * 2),)))
+    patch_claim(monkeypatch, rules, "ATTENTION_SCORE_SCALE_MOMENT", _with_terms(
+        ATTENTION_SCORE_SCALE_MOMENT, (ATTENTION_SCORE_SCALE_MOMENT.terms[0], (("logits", F(1)), ("overlap", F(2))))))
+    patched = derive(attention_block(), base)
+    assert patched.assumptions.across_overlaps == before.assumptions.across_overlaps == (("attn", overlap),)
+    assert read(patched) == read(doubled) != read(before)
 
 
 def test_mean_plus_noise_claims_need_only_uncorrelated_terms():
