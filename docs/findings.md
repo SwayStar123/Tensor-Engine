@@ -332,10 +332,9 @@ before they are relied on.
 - **Formal verification** (`docs/formalization.md`). About 15,700 Lean theorems and lemmas, using only propext /
   Classical.choice / Quot.sound; the scan enforces it.
   - **Rules from claims:** the rules compute from single-source claims.
-  - **What the Lean verifies** (`formalization_map.md`, 2026-10-04): of the hand-written lines, 7% are single-source
-    claims the engine reads (26% of the claims), 27% are the rule model and the theorems about it, 33% in all are
-    engine-related, 34% research. The rule-model share is tied to `rules.py` by a sampled differential test, not
-    proved, and its classification by statement evidence is generous.
+  - **What the Lean verifies** (`formalization_map.md`, 2026-11-11): 3% of the hand-written lines are claims engine
+    code computes from, 9% the rule model and two-sided theorems about it, 12% engine-related; one-sided (5%) and
+    conditional (2%) statements are no longer credited. Sidedness rests on declarations and Lean's predicate heads.
   - **Noise scale (SGD):** McCandlish's quadratic-model result is a claim;
     `sde.regime` derives the noise / signal
     regime from it. Per-parameter moment clocks use graph-derived exposure (dense 1, balanced routed $k/N$), including

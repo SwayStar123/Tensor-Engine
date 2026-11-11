@@ -10,13 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 pytest_plugins = ["pytester"]
 
 CASES = """
-import subprocess
-import sys
-from pathlib import Path
-
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
 from tests.lean_runner import LEAN_SKIP_REASON
 
 @pytest.mark.skipif(True, reason=LEAN_SKIP_REASON)
@@ -31,13 +26,8 @@ def test_does_not():
 @pytest.fixture
 def no_lake(pytester):
     pytester.makeconftest("""
-import subprocess
-import sys
-from pathlib import Path
-
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
 import tests.conftest as suite
 
 suite.LAKE = None

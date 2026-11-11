@@ -1,6 +1,6 @@
 # Formalization checklist
 
-What each area verifies in the engine, and through which bridge (claims → rule, rule model, ops, TP, cited, research), is
+What each area verifies in the engine, and through which bridge (claims → rule, rule model, ops, one-sided, conditional, TP, named, cited, research), is
 in the generated [`formalization_map.md`](formalization_map.md) (its headlines are the only current figures). This file
 says what is proved; the map says what the proofs are for.
 

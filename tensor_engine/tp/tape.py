@@ -270,7 +270,7 @@ class Layout:
         shared = sorted(keys for keys in map(sorted, roots.values()) if len(keys) > 1)
         if shared:
             raise LimitRefusal(f"a sum over {sorted(names)} reads one source through {shared[0]}: the "
-                                      "correlation of a CLT fluctuation with its own summands is not represented")
+                               "correlation of a CLT fluctuation with its own summands is not represented")
 
     def vsize(self, d: Dim) -> int:
         return round(self.base[d.name] * self.virtual) if self.grows(d) else self.base[d.name]
@@ -302,7 +302,7 @@ class Layout:
             source_dims = self.dims(key)
             if source_dims is None and len(growing) > 1:
                 raise LimitRefusal(f"odd source {key} of unknown dims in a sum over "
-                                          f"{sorted(d.name for d in growing)}: its CLT and LLN dims are not determined")
+                                   f"{sorted(d.name for d in growing)}: its CLT and LLN dims are not determined")
             varying |= {d.name for d in growing} if source_dims is None else source_dims
         coef, power = 1.0, Fraction(0)
         for d in growing:

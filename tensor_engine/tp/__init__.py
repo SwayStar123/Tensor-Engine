@@ -15,4 +15,3 @@ subleading RMS truncations from represented CLT-order terms
 """
 
 BASE_EPS = 1.0
-

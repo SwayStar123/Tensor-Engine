@@ -250,6 +250,9 @@ class Bounds(Enum):
     LOWER = "lower"
 
 
+TERMS_BOUNDS = {"bound": Bounds.UPPER, "lower": Bounds.LOWER}     # the `bounds` a one-sided `terms_kind` declares
+
+
 class History(Enum):
     """The training history of a claim's non-vacuity witness (`Claim.witness`)."""
     ZERO = "zero"                           # no step: every change identically zero
@@ -344,7 +347,7 @@ class Claim:
             raise ValueError(f"claim {self.name}: constant_terms names constants it does not have")
         if self.term_constants is not None and len(self.term_constants) != len(self.terms):
             raise ValueError(f"claim {self.name}: one term constant per term")
-        sided = {"bound": Bounds.UPPER, "lower": Bounds.LOWER}.get(self.terms_kind)
+        sided = TERMS_BOUNDS.get(self.terms_kind)
         if sided is not None and self.bounds is not sided:
             raise ValueError(f"claim {self.name}: terms_kind {self.terms_kind!r} declares bounds={sided}")
 
