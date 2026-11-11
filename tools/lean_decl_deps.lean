@@ -190,7 +190,9 @@ partial def conclusionHeads (moduleOf : ModuleOf) (preds : Array Name) (fuel : N
       return (← conclusionHeads moduleOf preds fuel body.appFn!.appArg!) ++
         (← conclusionHeads moduleOf preds fuel body.appArg!)
     if body.isAppOfArity ``Exists 2 then
-      return (← lambdaTelescope (← etaExpand body.appArg!) fun _ inner => conclusionHeads moduleOf preds fuel inner)
+      -- `etaExpand` of a lambda applies it to the new variable: reduce that redex
+      return (← lambdaTelescope (← etaExpand body.appArg!) fun _ inner =>
+        conclusionHeads moduleOf preds fuel inner.headBeta)
     if body.isAppOfArity ``Not 1 then
       return #[]
     if body.isAppOfArity ``Iff 2 then
