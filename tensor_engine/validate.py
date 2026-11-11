@@ -576,13 +576,13 @@ def _stored_lead(x, lead: tuple) -> tuple:
 
 
 def _verify_rank_one_uses(graph, lifted, values, size) -> None:
-    """Check each proposed lift against recorded matrix inputs and executions, including copies and tied layers."""
+    """Check each proposed lift against gradient-contributing inputs/executions, including copies and tied layers."""
     from .input_set import further_uses
 
     for name in lifted:
         total = 0
         for op in graph.ops:
-            if op.param is None or op.param.name != name:
+            if op.param is None or op.param.name != name or op.attrs.get("parameter_detached"):
                 continue
             reason = f"{name}: rank-one-use-count: "
             if not of(op).applies_matrix or len(op.inputs) != 1 or (further := further_uses(op)) is None:

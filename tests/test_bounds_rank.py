@@ -117,6 +117,64 @@ def test_normalised_sphere_lift_matches_the_executed_action_ratio(optimizer):
         assert abs(ratio / wrong - 1) > error
 
 
+@pytest.mark.parametrize("optimizer", [SHAMPOO2, Sphere(SHAMPOO2, step="raw")], ids=lambda o: o.name)
+def test_raw_shampoo_lift_matches_a_diagonal_executed_action(optimizer):
+    """G=s P_k has equal nonzero singular values and Q=s/(s^2+eps) P_k. At equal entry RMS g, s_1=ng and
+    s_n=sqrt(n)g. With eps=kappa*s_n^2 the one/full action ratio is n^-1/2 (1+kappa)/(1+kappa/n).
+    Removing this exact finite-damping factor tests the declared lift, including the raw sphere's entry scale."""
+    import torch
+    from tensor_engine.torch_optim import EngineOptimizer, update_config
+
+    d = derive_for(_one_use(mlp(biases=False)), optimizer)
+    r = d.params["W_h1"]
+    lift = rank_one_lifts(d, "width", optimizer)["W_h1"]
+    kappa = 2 ** -12
+    widths, corrected = (16, 64), []
+    for n in widths:
+        g = n ** float(r.grad.get("width"))
+        eps = kappa * n * g * g
+        actions = []
+        for uses in (1, n):
+            support = torch.diag(torch.cat((torch.ones(uses), torch.zeros(n - uses)))).double()
+            singular = n * g / uses ** 0.5
+            x = n ** 0.5 * torch.eye(n, dtype=torch.float64)[:uses]
+            delta = singular / n ** 0.5 * torch.eye(n, dtype=torch.float64)[:uses]
+            gradient = delta.T @ x
+            assert torch.equal(gradient, singular * support)
+            assert torch.linalg.matrix_rank(gradient).item() == uses
+            weight = torch.nn.Parameter(torch.eye(n, dtype=torch.float64))
+            opt = EngineOptimizer([{**update_config(optimizer, r.param, r.geometry), "params": [weight],
+                                    "lr": 1.0, "betas": (0.5, 0.5), "eps": eps}])
+            group = opt.param_groups[0]
+            state = {"t": 1, "radius": opt._norms(weight.detach(), group["per"], group["side"])}
+            u = opt._direction(group, state, gradient, weight)
+            assert torch.isfinite(u).all() and u[0, 0] > 0
+            assert torch.equal(u, u[0, 0] * support)
+            expected = singular / (singular * singular + eps)
+            # Diagonal Grams/eigenvectors are exact here. Bound the products, roots, divisions and ratios by gamma_m.
+            operations = 16 * n * n + 64
+            unit_roundoff = np.finfo(np.float64).eps / 2
+            error = operations * unit_roundoff / (1 - operations * unit_roundoff)
+            assert abs(u[0, 0].item() / expected - 1) <= error
+            actions.append(u[0, 0].item())
+        corrected.append(actions[0] / actions[1] * (1 + kappa / n) / (1 + kappa))
+
+        # n independent terms are outside the one-use guard; the executed full-rank control gets no exemption.
+        many = _one_use(mlp(biases=False))
+        many.base_uses = {name: n for name in many.base_uses}
+        full = derive_for(many, optimizer)
+        assert rank_one_lifts(full, "width", optimizer) == {}
+        assert ("delta", "h1") not in bounds(full, full, "width", optimizer)
+    ratio = corrected[1] / corrected[0]
+    expected = (widths[1] / widths[0]) ** float(lift)
+    operations = 16 * sum(n * n for n in widths) + 128
+    error = operations * unit_roundoff / (1 - operations * unit_roundoff)
+    assert abs(ratio / expected - 1) <= error
+    for wrong_lift in (lift - Fraction(1, 2), lift + Fraction(1, 2)):
+        wrong = (widths[1] / widths[0]) ** float(wrong_lift)
+        assert abs(ratio / wrong - 1) > error
+
+
 def test_a_users_rank_one_linear_muon_is_refused():
     """Only the rank-one control moves the branch (`moving`); a user's setting keeps the constructor's refusal."""
     with pytest.raises(ValueError, match="only the polar branch applies"):
@@ -127,26 +185,34 @@ def test_a_users_rank_one_linear_muon_is_refused():
 POLAR_MOMENT = PostSecondMoment(Orthogonal(orthogonaliser="exact_polar"))
 
 
-def _post_moment_rms(n: int, eps: float) -> float:
-    """RMS of the executed post-moment's first step on a rank-one n x n gradient at ``eps``."""
-    import torch
-    gen = torch.Generator().manual_seed(0)
-    g = torch.outer(*(torch.randn(n, generator=gen, dtype=torch.float64) for _ in range(2)))
-    return POLAR_MOMENT.execute(g, {}, 1, (0.9, 0.95), eps).square().mean().sqrt().item()
-
-
 def test_a_rank_one_step_past_its_executed_damping_is_refused():
     """The resolved eps tracks sqrt(V) at full rank (n^-1/2); at rank one the polar entries and sqrt(V) are n^-1, so the
-    executed eps dominates: the step's entries fall as n^-1/2 (executed below) where the rank-one control, at its own
-    eps, keeps them O(1) with an unchanged gain declaration. No gain reading gives that lift: refused."""
+    executed eps dominates. No gain reading gives that lift: refused. A coordinate projector separately checks the
+    executor's exact finite-eps response, 1/(sqrt(1-beta)+eps), without estimating a Gaussian slope."""
+    import torch
+
     optimizer = Chain(Grafted(POLAR_MOMENT, Identity(memory_class="fixed")))
     d = derive_for(_one_use(mlp(biases=False)), optimizer)
     r = d.params["W_h1"]
     executed, at_one = optimizer.eps(r, ONE), optimizer.with_settings(moving=True, rank="one").eps(r, ONE)
-    widths = (64, 256)
-    slope = np.log(_post_moment_rms(widths[1], widths[1] ** float(executed.get("width")))
-                   / _post_moment_rms(widths[0], widths[0] ** float(executed.get("width")))) / np.log(4)
-    assert abs(slope - float(at_one.get("width") - executed.get("width"))) < 0.05
+    assert executed.get("width") > at_one.get("width")
+    for n in (64, 256):
+        g = torch.zeros(n, n, dtype=torch.float64)
+        g[0, 0] = 1
+        # The diagonal SVD gives this projector exactly; no spectral sampling error is admitted.
+        assert torch.equal(POLAR_MOMENT.inner.execute(g, {}, 1, (0.5, 0.5), 0.0), g)
+        measured = []
+        for reading in (executed, at_one):
+            eps = n ** float(reading.get("width"))
+            u = POLAR_MOMENT.execute(g, {}, 1, (0.5, 0.5), eps)
+            assert torch.equal(u, u[0, 0] * g)
+            expected = 1 / ((1 - POLAR_MOMENT.beta) ** 0.5 + eps)
+            # EMA multiplication, sqrt, addition, division, and the comparison: <= 8 rounded operations.
+            unit_roundoff = np.finfo(np.float64).eps / 2
+            error = 8 * unit_roundoff / (1 - 8 * unit_roundoff)
+            assert abs(u[0, 0].item() / expected - 1) <= error
+            measured.append(u[0, 0].item())
+        assert measured[0] < measured[1]
     with pytest.raises(ValueError, match="damping regime"):
         rank_one_lifts(d, "width", optimizer)
     with pytest.raises(ValueError, match="damping regime"):
@@ -278,6 +344,62 @@ def test_broadcast_copies_make_a_first_gradient_full_rank(copies):
     assert ("delta", "h") not in bounds(d, d, "width", POLAR_RMS)
 
 
+def _shared_dense_inputs(detached, separate_activations=False):
+    g = Graph()
+    n = g.dim("n", width=1, base_size=32)
+    a = g.linear(g.input("x", n, encoding="dense"), n, "W")
+    b = g.linear(g.input("z", n, encoding="dense"), n, "other", shared="W")
+    b.producer.attrs["parameter_detached"] = detached
+    if separate_activations:
+        a, b = g.act(a, "tanh", "a"), g.act(b, "tanh", "b")
+    h = g.act(g.add(a, b, "sum"), "tanh", "h")
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head"))
+    g.freeze("head")
+    return at_measurement(g, {name: dim.base_size for name, dim in g.dims.items()}, {}, batch=1, seq=1)
+
+
+@pytest.mark.parametrize("detached", [True, False], ids=["detached", "two-contributors"])
+def test_only_gradient_contributing_applications_count_towards_rank(detached):
+    """A detached read changes the forward and its input gradient, but adds no term to the stored W gradient.
+    The control activates each independent application separately, giving two independent backward factors."""
+    import torch
+    from tensor_engine.bounds import executed_uses
+    from tensor_engine.parameterization import parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.validate import _verify_rank_one_uses, measure
+
+    g = _shared_dense_inputs(detached, separate_activations=not detached)
+    d = derive_for(g, ADAMUON)
+    g = d.graph
+    lifted = rank_one_lifts(d, "width", ADAMUON)
+    assert executed_uses(g, "W", {}) == (ONE, 1 if detached else 2)
+    torch.manual_seed(0)
+    model = GraphModel(g, d, parameterize(d, ADAMUON), Shape({"n": 32, "out": 8}, {"width": 1}, {})).double()
+    inputs = {name: torch.randn(1, 1, 32, dtype=torch.float64) for name in ("x", "z")}
+    (out,), rec = model(None, inputs=inputs, record=True)
+    out.square().sum().backward()
+    assert torch.linalg.matrix_rank(model.params["W__0"].grad).item() == (1 if detached else 2)
+    if detached:
+        assert lifted == {"W": Fraction(1, 2)}
+        single = _copied(None)
+        single.freeze("head")
+        assert lifted == rank_one_lifts(derive_for(single, ADAMUON), "width", ADAMUON)
+        assert bounds(d, d, "width", ADAMUON)["delta", "h"].side == LOWER
+        _verify_rank_one_uses(g, lifted, lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
+                              lambda dim: dim.base_size)
+        base = {name: dim.base_size for name, dim in g.dims.items()}
+        _, _, _, executed = measure(g, ADAMUON, "width", (1, 2), base, {}, batch=1, seq=1,
+                                     seeds=1, derivation=d)
+        assert executed.first_step is ADAMUON
+    else:
+        assert lifted == {}
+        assert ("delta", "h") not in bounds(d, d, "width", ADAMUON)
+        with pytest.raises(ValueError, match="rank-one-use-count: executed 2 outer-product terms"):
+            _verify_rank_one_uses(g, {"W": Fraction(1, 2)},
+                                  lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
+                                  lambda dim: dim.base_size)
+
+
 def test_an_unknown_use_count_refuses_a_lift():
     """Without the measured counts a first gradient's rank is not decided: a nonzero lift is refused, not assumed."""
     d = derive_for(mlp(biases=False), ADAMUON)
@@ -353,13 +475,7 @@ def test_depth_tied_executions_on_a_joint_axis_do_not_get_a_rank_one_bound(layer
         assert rank_one_lifts(fixed_depth, "t", POLAR_RMS)["W"] > 0
 
 
-def test_overlapping_stream_blocks_refuse_a_lift_on_a_joint_width_depth_ray():
-    """The outer walk repeats W even with one recorded inner layer: its gradient rank grows with outer depth."""
-    import torch
-    from tensor_engine.parameterization import parameterize
-    from tensor_engine.roles import blocks
-    from tensor_engine.torch_model import GraphModel, Shape
-
+def _overlapping_streams():
     g = Graph()
     n = g.dim("n", width=1, base_size=32)
     outer = g.stream(g.input("x", n, encoding="dense"), "outer", depth=Mono.of(outer_depth=1))
@@ -370,7 +486,32 @@ def test_overlapping_stream_blocks_refuse_a_lift_on_a_joint_width_depth_ray():
     g.tie_depth("W")
     g.freeze("head")
     depths = {"outer": 1, "inner": 1}
-    g = at_measurement(g, {name: dim.base_size for name, dim in g.dims.items()}, depths, batch=1, seq=1)
+    return at_measurement(g, {name: dim.base_size for name, dim in g.dims.items()}, depths, batch=1, seq=1)
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=lambda o: o.name)
+def test_overlapping_stream_blocks_need_no_rank_premise_for_an_unchanged_action(optimizer):
+    from tensor_engine.validate import measure
+
+    g = _overlapping_streams().along({"width": Fraction(1), "outer_depth": Fraction(1)})
+    d = derive_for(g, optimizer)
+    assert rank_one_lifts(d, "t", optimizer) == {}
+    assert bounds(d, d, "t", optimizer) == bounds(d, d, "t", None)
+    base = {name: dim.base_size for name, dim in g.dims.items()}
+    _, _, _, executed = measure(g, optimizer, "t", (1, 2), base, {"outer": 1, "inner": 1},
+                                 batch=1, seq=1, seeds=1, derivation=d)
+    assert executed.first_step is optimizer
+
+
+def test_overlapping_stream_blocks_refuse_a_lift_on_a_joint_width_depth_ray():
+    """The outer walk repeats W even with one recorded inner layer: its gradient rank grows with outer depth."""
+    import torch
+    from tensor_engine.parameterization import parameterize
+    from tensor_engine.roles import blocks
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    g = _overlapping_streams()
+    depths = {"outer": 1, "inner": 1}
     d = derive_for(g.along({"width": Fraction(1), "outer_depth": Fraction(1)}), POLAR_RMS)
     use = next(op for op in d.graph.ops if op.param is not None and op.param.name == "W")
     assert [name for name, block in blocks(d.graph).items() if use in block.ops] == ["outer", "inner"]

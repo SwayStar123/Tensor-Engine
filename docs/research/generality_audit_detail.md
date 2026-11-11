@@ -181,18 +181,23 @@ in `tests/test_generality_audit_<area>.py`.
   settings tied to the rank (`Transform.at_rank`); a reading pair that changes to or from sign is refused, and so is a
   lift where the resolved eps outgrows the quantity it damps at rank one while the step reads that quantity's size
   (`Expression.powers_of`). Each `Bound` names its parameters and lifts and states the rank reading's premise.
-  The one-use premise is per parameter: its executed uses per step (`bounds.executed_uses`: batch x sequence x
+  The one-use premise is per parameter: its gradient-contributing uses per step (`bounds.executed_uses`: batch x sequence x
   broadcast copies, x the blocks a depth-tied parameter runs in; not growing along the axis) must be one; an unknown
   count refuses a nonzero lift (a tied W in 4 layers has executed first-gradient rank 4; even one base layer grows
-  on a joint width/depth ray). A use in overlapping stream blocks refuses with `overlapping-stream-blocks`:
-  block membership alone does not establish which stream's depth the executor repeats it over.
+  on a joint width/depth ray). Parameter-detached applications contribute no gradient terms. A use in overlapping
+  stream blocks refuses with `overlapping-stream-blocks` where a rank premise is needed: block membership alone
+  does not establish which stream's depth the executor repeats it over. Unchanged actions need no rank exemption.
   Coupled L2 refuses a nonzero lift: the weight can supply full-rank directions.
   Both measurement paths verify proposed lifts from recorded matrix inputs on every execution, refusing mismatched
   or uncountable uses. The lift reads the executed optimizer, which `validate.Executed.first_step` carries.
-- **open**: no executed first-step check of unconstrained or raw-sphere Shampoo2, or of unit-RMS / Adam at their
-  declared P_eff (`docs/todo.md`).
+- **open**: executed unit-RMS / Adam checks at their declared P_eff and general Gaussian-spectrum coverage.
+  Raw/unconstrained Shampoo2 is checked on coordinate singular directions, with exact finite-damping correction;
+  its flat-spectrum premise remains stated (`docs/todo.md`).
 - **evidence**: `tests/test_bounds_rank.py` (control derivations incl. spheres and linear Muon; executed action ratio;
-  the damping-regime refusal with its executed slope; broadcast copies against a one-copy control; depth-tied uses;
+  the damping-regime refusal with its exact finite-eps response; broadcast copies against a one-copy control; depth-tied uses;
+  `test_raw_shampoo_lift_matches_a_diagonal_executed_action`,
+  `test_only_gradient_contributing_applications_count_towards_rank`,
+  `test_overlapping_stream_blocks_need_no_rank_premise_for_an_unchanged_action`,
   `test_coupled_l2_removes_the_grafts_rank_one_premise`,
   `test_measure_validates_executed_uses_of_a_supplied_derivation`,
   `test_module_measure_validates_each_parameters_executed_uses`,

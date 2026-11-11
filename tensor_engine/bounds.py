@@ -118,7 +118,7 @@ def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
     read through the optimizer's own lr (stored update - lr: `Chain.lr`'s transform entry, or a manifold's, e.g. a
     normalised sphere's radius, whatever the rank). Only the rank varies: a one-use step's P_eff is the declared one under both
     readings (a run below it is a misdeclaration to catch, not a lift), so it cancels unless the readings differ in a
-    P_eff-diluted (sign) structure, refused; so is a damping-regime change (`_refuse_damping_change`). The rank-one
+    P_eff-diluted (sign) structure, refused; so is a damping-regime change (`_damping_change`). The rank-one
     reading moves the settings a transform's rules tie to its rank
     (`Transform.at_rank`: linear-branch Orthogonal is polar at a fixed rank), which a user's own setting would not.
     Coupled L2 refuses a nonzero lift: graph uses count data-gradient terms, not the added weight's directions."""
@@ -131,18 +131,13 @@ def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
     for name, r in d.params.items():
         if r.mu is None:
             continue
-        one = _one_use(executed_uses(d.graph, name, in_blocks), axis)
-        if one is False:
-            continue
-        _refuse_damping_change(name, r, optimizer, one_optimizer, axis)
         fi, fo = r.geometry.read_fan_in, r.geometry.fan_out
         readings = [(opt, opt.structure_for(r.param, r.geometry), opt.rank_for(r.param, r.geometry))
                     for opt in (one_optimizer, optimizer)]
-        if readings[0][1:] == readings[1][1:] and one_optimizer.lr(r, ONE) == optimizer.lr(r, ONE):
+        damping = _damping_change(name, r, optimizer, one_optimizer, axis)
+        sign_change = readings[0][1] != readings[1][1] and Structure.SIGN in (readings[0][1], readings[1][1])
+        if damping is None and readings[0][1:] == readings[1][1:] and one_optimizer.lr(r, ONE) == optimizer.lr(r, ONE):
             continue        # the same action and entry (a vector's, a rank-free transform's step): no lift
-        if readings[0][1] != readings[1][1] and Structure.SIGN in (readings[0][1], readings[1][1]):
-            raise ValueError(f"{name}: a rank-one step changes its structure to or from sign, whose action reads the "
-                             "use's P_eff; its first-step lift is not derived")
 
         def gain(opt, how, rank):
             lr = opt.lr(r, ONE)     # the gauge's multiplier and a relative step's weight scale cancel in the difference
@@ -150,25 +145,35 @@ def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
                 raise ValueError(f"{name}: its lr is not derived ({lr}), so neither is its rank-one lift")
             return max(g.get(axis) for g in update_gains(fi, fo, how, rank=rank)) - lr.get(axis)
         lift = gain(*readings[0]) - gain(*readings[1])
-        if lift != 0 and optimizer.gradient_coupled_l2_for(r.param, r.geometry):
+        if lift == 0 and damping is None and not sign_change:
+            continue
+        one = _one_use(executed_uses(d.graph, name, in_blocks), axis)
+        if one is False:
+            continue
+        if damping is not None:
+            raise ValueError(damping)
+        if sign_change:
+            raise ValueError(f"{name}: a rank-one step changes its structure to or from sign, whose action reads the "
+                             "use's P_eff; its first-step lift is not derived")
+        if optimizer.gradient_coupled_l2_for(r.param, r.geometry):
             raise ValueError(f"{name}: coupled-l2-rank: gradient-coupled L2 can add a full-rank weight to the data "
                              "gradient; its first-step rank-one lift is not derived")
-        if lift != 0 and one is None:
+        if one is None:
             raise ValueError(f"{name}: its executed uses per step at the measured counts are unknown (`ParamGeometry."
                              f"base_uses`, `Graph.base_depths`), so whether its first gradient is rank one is not "
                              f"decided; its lift would be {lift}")
-        if lift != 0:
-            lifted[name] = lift
+        lifted[name] = lift
     return lifted
 
 
 def executed_uses(graph, name: str, in_blocks) -> tuple[Mono, int | None]:
-    """Outer-product terms in ``name``'s gradient (``in_blocks``: op -> containing streams). Refuse overlapping
+    """Outer-product terms in ``name``'s gradient, excluding parameter-detached applications
+    (``in_blocks``: op -> containing streams). Refuse overlapping
     blocks: the executor's walk can repeat a use through a different containing stream. Otherwise multiply each
     use by its stream's depth when tied (`Graph.tie_depth`), then sum; base None where a count is not recorded."""
     counts = []
     for op in graph.ops:
-        if op.param is None or op.param.name != name:
+        if op.param is None or op.param.name != name or op.attrs.get("parameter_detached"):
             continue
         streams = in_blocks.get(op, ())
         if len(streams) > 1:
@@ -193,18 +198,19 @@ def _one_use(uses: tuple[Mono, int | None], axis: str) -> bool | None:
     return None if base is None else base == 1
 
 
-def _refuse_damping_change(name, r, optimizer, one_optimizer, axis: str) -> None:
+def _damping_change(name, r, optimizer, one_optimizer, axis: str) -> str | None:
     """The rank-one control reads its own eps, the execution keeps the resolved one: where that outgrows the quantity it
     damps at rank one (`Optimizer.eps` tracks it), the rank-one step is in its damped regime, so a step reading a
     damped quantity's size (`grades.Expression.powers_of`) has a lift no gain reading gives."""
     executed, at_one = optimizer.eps(r, ONE), one_optimizer.eps(r, ONE)
     if executed is None or at_one is None or executed.get(axis) <= at_one.get(axis):
-        return
+        return None
     output, damping = optimizer.records_for(r.param, r.geometry)
     if damping is not None and any(output.powers_of(q) != {0} for q in damping):
-        raise ValueError(f"{name}: at rank one its executed eps ({executed}) outgrows the quantity it damps ({at_one}) "
-                         f"along {axis}, and its step reads that quantity's size: the first-step lift across the "
-                         "damping regime is not derived")
+        return (f"{name}: at rank one its executed eps ({executed}) outgrows the quantity it damps ({at_one}) "
+                f"along {axis}, and its step reads that quantity's size: the first-step lift across the "
+                "damping regime is not derived")
+    return None
 
 
 def _rank_one_lift(d, axis: str, optimizer) -> dict[tuple[str, str], Bound]:

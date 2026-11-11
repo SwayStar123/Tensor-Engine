@@ -133,16 +133,18 @@ def test_a_moment_of_other_than_the_gradient_has_no_gradient_square_row():
 
 
 def _executed_statistics(transform, rows: int, cols: int) -> dict[str, float]:
-    """Each executed second-moment state's entry RMS over (1 - beta2) g^2 after one step on a unit-RMS gradient."""
-    g = torch.randn(rows, cols, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
+    """Exact first stored sums on unit entries; beta2=1/2 makes the EMA arithmetic dyadic."""
+    g = torch.ones(rows, cols, dtype=torch.float64)
     state = {}
-    transform.execute(g, state, 1, (0.9, 0.95), 1e-30)
-    return {key: (state[key].square().mean().sqrt() / 0.05).item() for key in ("r", "c")}
+    transform.execute(g, state, 1, (0.5, 0.5), 0.0)
+    assert torch.equal(state["r"], torch.full_like(state["r"], cols / 2))
+    assert torch.equal(state["c"], torch.full_like(state["c"], rows / 2))
+    return {key: 2 * state[key].flatten()[0].item() for key in ("r", "c")}
 
 
 def test_factored_statistics_are_stored_as_the_sums_the_executor_keeps():
     """Adafactor's executor stores R and C as sums of g^2 over a fan, not as g^2: the stored rows carry each fan's sum,
-    whose width slope is the executed states' (a hidden n x n matrix: both sum n squares; the input matrix's fan-in and
+    whose width ratio is the executed states' (a hidden n x n matrix: both sum n squares; the input matrix's fan-in and
     the readout's fan-out are fixed)."""
     transform = Elementwise(power=2, moment="factored")
     optimizer = Sphere(Chain(transform))
@@ -158,16 +160,17 @@ def test_factored_statistics_are_stored_as_the_sums_the_executor_keeps():
         # the executed (out, in) matrix: R sums each row over the fan-in, C each column over the fan-out
         for label, key in (("row sums", "r"), ("column sums", "c")):
             v = rows[Kind.SECOND_MOMENT, f"{name} {label}", TRAINED]
-            slope = math.log(executed[1][key] / executed[0][key]) / math.log(widths[1] / widths[0])
             assert v.power == 2 and v.rms - grad == statistics[label] * Fraction(1, 2)
-            assert abs(slope - float(statistics[label].get("width"))) < 0.05
+            ratio = (widths[1] / widths[0]) ** float(statistics[label].get("width"))
+            assert executed[1][key] / executed[0][key] == ratio
         assert (Kind.SECOND_MOMENT, name, TRAINED) not in rows
 
 
 def test_a_damped_factored_moment_on_a_sparse_lookup_sums_eps_over_its_stored_fan():
     """A lookup's step reads a fixed number of columns, but eps on g^2 (power 2) enters every stored term: R's entry
     sums the read g^2 and the whole vocabulary's eps. Executed on a gradient of the derived scale on 4 read columns,
-    with the derived eps: each stored statistic's width slope is its row's."""
+    with the derived eps. Unit read entries and beta2=1/2 give exact dyadic sums. Removing R's known read term
+    isolates its leading stored-fan contribution; C's unread entries isolate the same epsilon contribution."""
     transform = Elementwise(power=2, moment="factored")
     optimizer = Chain(transform)
     d = derive_for(lookup_mlp(vocab_grows=True), optimizer)
@@ -179,15 +182,21 @@ def test_a_damped_factored_moment_on_a_sparse_lookup_sums_eps_over_its_stored_fa
     widths, executed = (256, 1024), []
     for n in widths:
         g = torch.zeros(n, n, dtype=torch.float64)
-        g[:, :4] = n ** float(grad.get("width")) * torch.randn(n, 4, dtype=torch.float64,
-                                                                 generator=torch.Generator().manual_seed(0))
+        magnitude = n ** float(grad.get("width"))
+        damping = n ** float(eps.get("width"))
+        g[:, :4] = magnitude
         state = {}
-        transform.execute(g, state, 1, (0.9, 0.95), n ** float(eps.get("width")))
-        executed.append([state[key].square().mean().sqrt().item() for key in ("r", "c")])
-    assert len(rows) == 2       # R, then C
+        transform.execute(g, state, 1, (0.5, 0.5), damping)
+        assert torch.equal(state["r"], torch.full_like(state["r"], (4 * magnitude ** 2 + n * damping) / 2))
+        expected_c = torch.full_like(state["c"], n * damping / 2)
+        expected_c[..., :4] += n * magnitude ** 2 / 2
+        assert torch.equal(state["c"], expected_c)
+        executed.append([state["r"].flatten()[0].item() - 2 * magnitude ** 2,
+                         state["c"].flatten()[-1].item()])
+    assert [row.name for row in rows] == ["embed row sums", "embed column sums"]
     for i, row in enumerate(rows):
-        slope = math.log(executed[1][i] / executed[0][i]) / math.log(widths[1] / widths[0])
-        assert abs(slope - float(row.power * row.rms.get("width"))) < 0.05, row
+        expected = (widths[1] / widths[0]) ** float(row.power * row.rms.get("width"))
+        assert executed[1][i] / executed[0][i] == expected, row
 
 
 def _slope(values, widths) -> float:
@@ -197,8 +206,8 @@ def _slope(values, widths) -> float:
 def test_an_undamped_statistic_on_a_sparse_lookup_holds_its_law_on_its_read_columns():
     """With eps on sqrt(V) (power 1) nothing fills a lookup's unread columns: the gradient's and C's entries there are
     exact zeros, C's read entries each sum n squares. Executed on a gradient of the derived scale on 4 read columns:
-    per row, the width slopes of the nonzero share, of the RMS over the nonzero entries and of the RMS over every entry
-    are its support's, its law's and their product's."""
+    unit read magnitudes and beta2=1/2 make support, nonzero magnitudes and all-entry mean squares exact dyadic
+    quantities. Their width ratios must equal the support, conditional-scale and combined declarations exactly."""
     transform = Elementwise(moment="factored")
     optimizer = Chain(transform)
     d = derive_for(lookup_mlp(vocab_grows=True), optimizer)
@@ -208,18 +217,25 @@ def test_an_undamped_statistic_on_a_sparse_lookup_holds_its_law_on_its_read_colu
     widths, executed = (256, 1024), []
     for n in widths:
         g = torch.zeros(n, n, dtype=torch.float64)
-        g[:, :4] = n ** float(rows[0].rms.get("width")) * torch.randn(n, 4, dtype=torch.float64,
-                                                                       generator=torch.Generator().manual_seed(0))
+        magnitude = n ** float(rows[0].rms.get("width"))
+        g[:, :4] = magnitude
         state = {}
-        transform.execute(g, state, 1, (0.9, 0.95), 1e-8)
-        executed.append([(t.ne(0).double().mean().item(), t[t.ne(0)].square().mean().sqrt().item(),
-                          t.square().mean().sqrt().item()) for t in (g, state["r"], state["c"])])
+        transform.execute(g, state, 1, (0.5, 0.5), 1e-8)
+        assert torch.equal(state["r"], torch.full_like(state["r"], 2 * magnitude ** 2))
+        expected_c = torch.zeros_like(state["c"])
+        expected_c[..., :4] = n * magnitude ** 2 / 2
+        assert torch.equal(state["c"], expected_c)
+        samples = []
+        for t in (g, state["r"], state["c"]):
+            nonzero = t[t.ne(0)]
+            assert torch.equal(nonzero, nonzero[0].expand_as(nonzero))
+            samples.append((nonzero.numel() / t.numel(), nonzero[0].item(), t.square().mean().item()))
+        executed.append(samples)
     assert [row.name for row in rows] == ["embed", "embed row sums", "embed column sums"]
     for i, row in enumerate(rows):
-        share, law, every = (_slope([executed[k][i][j] for k in range(2)], widths) for j in range(3))
         support, rms = float(row.support.get("width")), float(row.power * row.rms.get("width"))
-        assert abs(share - support) < 0.05 and abs(law - rms) < 0.05, row
-        assert abs(every - (rms + support / 2)) < 0.05, row
+        for j, exponent in enumerate((support, rms, 2 * rms + support)):
+            assert executed[1][i][j] / executed[0][i][j] == (widths[1] / widths[0]) ** exponent, row
 
 
 def _lookup_gradient(batch: int, seed: int) -> tuple[float, float, float]:

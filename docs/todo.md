@@ -64,13 +64,12 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Generality audit 2 (task 88), wrong results and silent overreach.** Pool position counts, delta-rule memory,
   unchecked rank "full", BatchNorm SCALE, unstated sampled rules, claims cited outside their domain; each has a strict
   xfail. → `research/generality_audit.md` "1.", "2."
-  Open (A2-2): no executed first-step check of unconstrained or raw-sphere Shampoo2, or of unit-RMS / Adam at their
-  declared P_eff (only normalised spheres are checked, `test_bounds_rank.py`). Raw Shampoo2's per-seed slopes at
-  widths 32 / 128 spread from -1.35 to 0.66 over 8 seeds (unexplained; its s^-1 map weights the smallest singular
-  values), too wide to test -1/2 without a variance-controlled design.
+  Open (A2-2): executed unit-RMS / Adam checks at their declared P_eff, and general Gaussian-spectrum coverage.
+  `test_bounds_rank.py` checks raw/unconstrained Shampoo2 on equal coordinate singular directions with exact
+  finite-damping correction and a rounding bound; this does not remove its flat-spectrum assumption.
   Open (O-1a): input scale and clock of second moments of other than the raw gradient's squares
   (`second_moment_statistics`: post-moment Q(G)^2, Shampoo / SOAP Grams), now undetermined in range and compounding;
-  a rank-one lift across a damping-regime change (`bounds._refuse_damping_change`) is refused, not derived.
+  a rank-one lift across a damping-regime change (`bounds._damping_change`) is refused, not derived.
   Refused (r5): a nonzero rank-one lift where a parameter's executed uses (depth-tied layers included) are unrecorded;
   range event rates of block statistics and eps-floored v (`Stored.law`); a lookup's gradient and v along batch
   (`sde.sparse_batch_law`; position tables included, whose support is full).

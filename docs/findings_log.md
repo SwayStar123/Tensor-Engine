@@ -128,9 +128,10 @@ g^2. Compounding reads damping placement; block flush laws refuse intermediate r
 square per entry; block statistics and eps floors have no calibrated window. Sparse batch support and conditional
 gradient/statistic scales remain undetermined, as do post-moment and Gram scales.
 
-Rank-one bounds compare the optimizer's total action gain and require one executed use, including broadcast copies
-and depth-tied layers along the requested ray; measurements verify those uses from recorded inputs. Unknown or
-mismatched counts, overlapping stream blocks, coupled L2, or changed damping regimes refuse a lift. Slow-memory
+Rank-one bounds compare the optimizer's total action gain and require one gradient-contributing use, including
+broadcast copies and depth-tied layers along the requested ray; parameter-detached applications add no terms.
+Measurements verify those uses from recorded inputs. Unknown or mismatched counts, overlapping stream blocks,
+coupled L2, or changed damping regimes refuse a lift; unchanged actions need no rank exemption. Slow-memory
 lag response needs emitted beta1. Evidence and remaining limits: `generality_audit_detail.md`, O-1a and A2-2;
 `test_bounds_rank.py`, `test_precision_range.py`, `test_compounding_bias.py`, `test_beta_clocks.py`.
 
