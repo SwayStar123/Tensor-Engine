@@ -301,7 +301,7 @@ class Claim:
     ``crossover`` reads these.
     ``bounds``: what its Lean conclusion pins (None: undeclared, read as exact; a "bound" ``terms_kind`` is UPPER, a
     "lower" one LOWER); ``conditional_on``: its hypotheses that no use discharges (they fail or are unproved in real
-    training) where no `Stated` names it; ``witness``: the history of its non-vacuity witness (a witness claim's own;
+    training) that no `Stated`'s ``consequence`` links to it; ``witness``: the history of its non-vacuity witness (a witness claim's own;
     None: no training history). `tools.formalization_map.conditions` combines them with the `Stated`s it rests on.
     """
     name: str

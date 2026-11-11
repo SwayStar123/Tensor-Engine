@@ -123,6 +123,14 @@ def test_a_claim_lean_finds_one_sided_must_declare_it(tmp_path):
     assert fm.sidedness_mismatches(fm.read_one_sided_roots(dump)) == [LINEAR_INIT_FORWARD.name]
 
 
+def test_a_computed_proof_is_refused():
+    """A `Stated`'s ``proved`` must be literal: a computed one is never read as its site's computed consequence."""
+    import ast
+    visitor = fm._StatedCalls("m", {})
+    with pytest.raises(ValueError, match="proved claims must be literal"):
+        visitor.visit(ast.parse('A = Stated("x", "s", consequence=("c",), proved=f())'))
+
+
 def test_a_claim_resting_on_an_undischarged_stated_is_conditional():
     """`stated_conditions` from the `Stated` calls: only a proof discharges; ``irreducible``, a ``check`` or
     ``proved=()`` leave the claims they name (and a regime) conditional."""

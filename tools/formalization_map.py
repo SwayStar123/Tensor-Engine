@@ -28,7 +28,7 @@ A declaration's lines count for the best bridge among the roots that reach it, i
 6. ``one-sided``: would take a bridge above, but its conclusion is only an upper or lower bound (`Claim.bounds`, or
    Lean's verdict on a root's statement).
 7. ``conditional``: would take a bridge above, but rests on hypotheses no use discharges (declared, or an
-   undischarged `Stated` naming it in ``consequence`` or serving as its regime: `claim_conditions`) or a degenerate
+   undischarged `Stated` naming it in ``consequence`` or serving as its regime: `conditions`) or a degenerate
    witness.
 8. ``TP``: a claim read only by the Tensor Programs limit calculator (`tensor_engine/tp/`), whose limits the TP
    comparison (`tp/compare.py`) checks against the engine's exponents: validation, not the engine.
@@ -1335,12 +1335,14 @@ class _StatedCalls(ast.NodeVisitor):
 
     visit_AnnAssign = visit_Assign
 
-    def _links(self, node) -> tuple[str, ...]:
-        """A literal claim tuple, or one the call computes, read from `COMPUTED_LINKS` at its site."""
+    def _links(self, node, key: str) -> tuple[str, ...]:
+        """A literal claim tuple, or one the call computes, read from `COMPUTED_LINKS` at its site (never ``proved``)."""
         try:
             return tuple(ast.literal_eval(node))
         except ValueError:
             site = ".".join(self.scope)
+            if key == "proved":
+                raise ValueError(f"{site}: a Stated's proved claims must be literal") from None
             if site not in COMPUTED_LINKS:
                 raise ValueError(f"{site}: a Stated's linked claims are computed; add its site to COMPUTED_LINKS")
             return COMPUTED_LINKS[site]()
@@ -1351,7 +1353,7 @@ class _StatedCalls(ast.NodeVisitor):
             name = node.args[0] if node.args else keywords["name"]
             names = _literal_names(name, self.constants)
             if names:
-                links = (self._links(keywords[k]) if k in keywords else ()
+                links = (self._links(keywords[k], k) if k in keywords else ()
                          for k in ("consequence", "special_cases", "proved"))
                 self.calls.append((names, ".".join(self.scope), *links))
             else:
