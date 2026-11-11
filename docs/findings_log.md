@@ -13,7 +13,9 @@ drops it. Separately, an operand with the contracted dim on two axes was checked
 axis must now be certified. A second review found a transpose before a regroup changed a grid's coordinate map
 unseen (y = (2x0, x1+x2, x1+x2, 2x3) certified): grids now keep their unravel order. Break-it then found the
 statement's lineage trigger blind to a same-dim axis swap, a fixed-group norm of spread reads and a feature roll
-(7 graphs, bit-identical coordinates, nothing stated): fixed per primitive. Reach unchanged (13 models).
+(7 graphs, bit-identical coordinates, nothing stated): fixed per primitive. A third review found a max pool inheriting
+Reshape's entry copy (pooled channels correlate at v/pi): pool and unfold declare their own hooks; a shared nonzero mean
+now also triggers the statement, which the pretrained grid models (10) correctly gain. Reach 6833 -> 6830.
 
 ## 2026-11-10 — The five symmetry families need loss symmetries that do not exist; rotated operands discharge at init
 
