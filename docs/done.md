@@ -1,8 +1,7 @@
 # Done
-- **Task 117 (2026-11-10): three statements certified away, rules unchanged.** Held inits floated over the cone
-  (`solve._float_held`, a `NotMaximal` gap where they move); the previous-solve fixed point certified greatest
-  (`frozen_reads.greatest`, checked in Lean per derivation); exchange midpoints certified a gauge (`exchange.certify`;
-  NorMuon's eps on two grades stays stated).
+- **Task 117 (2026-11-11): solver statements certified, rules unchanged.** Grid (165): previous-solve fixed point 93
+  -> 9 models (`frozen_reads.greatest`, Lean per derivation), exchange midpoint 10 -> 0 (`exchange.certify`, per update
+  descriptor), held inits 115 -> 104 (`solve._float_held`, chained onto certified reads). Grid derive +12 %.
 - **Master defects 2 (2026-11-10).** `weight_scales` reads a parameter #141 drops (`Derivation.dropped`: zero at init,
   loss-invariant, gpt's key biases) as zero, not "no derived rule"; the loop-change differential also refuses #149's
   exact fixed point (the cap alone no longer changes the answer); `rules._certified`'s per-call guard, unreachable,
