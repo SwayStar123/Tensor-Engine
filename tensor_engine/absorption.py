@@ -1,19 +1,23 @@
 """Absorbed changes: parts of an operand's per-step change an op ignores, read forward from the ops' own invariances
-(`Primitive.invariance`; e.g. a key bias's change moves the scores by a shift along the keys, which the softmax
+(`Primitive.derived_invariance`; e.g. a key bias's change moves the scores by a shift along the keys, which the softmax
 ignores). Each source of a tensor's change (a trained parameter, or a stream's change over its blocks) is followed
-separately with the shift kinds (`SHIFTS`) all of its contribution is proved to belong to (the ops' invariances hold at
-every operand value, so the contributions telescope), and those some part of it may belong to (besides, any an affine
-op passes on; elsewhere a part is generic, as onset reads sums). An op absorbs a proved contribution exactly; where it
-may absorb a part, its attained change and its read of that operand are unknown. `solve` reads the marks `refresh`
-sets."""
+separately with the kinds all of its contribution is proved to belong to (the exact shifts, `SHIFTS`: the ops'
+invariances hold at every operand value, so the contributions telescope), and those some part of it may belong to
+(`TRACKED`: besides, any an affine op passes on, and a shift along the features where a broadcast creates one;
+elsewhere a part is generic, as onset reads sums). An op absorbs a proved contribution exactly; where it may absorb a
+part (a rescaling a norm ignores while its eps is negligible, a shift along the features a LayerNorm centres away), its
+attained change and its read of that operand are not known attained. `solve` reads the marks `refresh` sets."""
 from __future__ import annotations
 
 from typing import NamedTuple
 
 from .graph import Graph, Op
 from .primitives import of
-from .primitives.base import ANY, LOCAL, SHIFTS
+from .primitives.base import ANY, FEATURES, LOCAL, SCALE, SHIFTS
 from .rules import operands
+
+
+TRACKED = SHIFTS | {SCALE, FEATURES}
 
 
 class Kinds(NamedTuple):
@@ -38,7 +42,7 @@ def _read(op: Op) -> bool:
 def _invariant(op: Op, kind: str | None) -> list[frozenset]:
     """Per operand (the parameter last), the changes that change ``op``'s output only by a ``kind`` change (None: not
     at all), at no copy axes."""
-    return of(op).invariance(op, frozenset({kind} if kind else ()), [frozenset()] * len(op.inputs))
+    return of(op).derived_invariance(op, frozenset({kind} if kind else ()), [frozenset()] * len(op.inputs))
 
 
 def contributions(graph: Graph) -> dict[str, dict[str, Kinds]]:
@@ -69,8 +73,11 @@ def _through(op: Op, ins: list[dict[str, Kinds]], streams: dict[str, frozenset])
             stream = Graph.stream_of(op.output).name
             out[f"stream {stream}"] = Kinds(frozenset(), streams.get(stream, frozenset()))
         return out
-    invariant = {kind: _invariant(op, kind) for kind in (None, *SHIFTS)}
+    invariant = {kind: _invariant(op, kind) for kind in (None, *TRACKED)}
     affine = of(op).affine
+    # a broadcast's copies, or a parameter broadcast over some output dims, change alike along those features
+    broadcast = (frozenset({FEATURES}) if of(op).copy_axes(op, repeated=True) else frozenset(),
+                 frozenset({FEATURES}) if own and affine and not _covers(op) else frozenset())
 
     def proved(s, slots) -> bool:
         return (all(_ignores(c[s].proved, slots[i]) for i, c in enumerate(ins) if s in c)
@@ -80,8 +87,14 @@ def _through(op: Op, ins: list[dict[str, Kinds]], streams: dict[str, frozenset])
         slots = invariant[kind]
         return (any(_ignores(c[s].part, slots[i]) or affine and kind in c[s].part for i, c in enumerate(ins) if s in c)
                 or s == own and _ignores(frozenset({ANY}), slots[-1]))
-    return {s: Kinds(frozenset(k for k in SHIFTS if proved(s, invariant[k])), frozenset(k for k in SHIFTS if part(s, k)))
+    return {s: Kinds(frozenset(k for k in SHIFTS if proved(s, invariant[k])),
+                     frozenset(k for k in TRACKED if part(s, k)) | broadcast[0] | (broadcast[1] if s == own else frozenset()))
             for s in sources if not proved(s, invariant[None])}
+
+
+def _covers(op: Op) -> bool:
+    """Whether ``op``'s parameter has every dim of its output."""
+    return {d.name for d in op.output.dims} <= {d.name for d in (*op.param.out_dims, *op.param.in_dims)}
 
 
 def refresh(graph: Graph) -> None:

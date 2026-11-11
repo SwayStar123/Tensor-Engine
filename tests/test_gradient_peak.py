@@ -273,13 +273,15 @@ def test_init_scale_steps_state_their_over_step_where_training_grows_the_gradien
     """Under `GradientScale.INIT` W_h's SGD lr is sized at its init-scale gradient. With W_out's init n^-2, below what
     its updates grow it to, the training-scale gradient is n above it: `INIT_SIZED_STEP` is stated on W_h, and it is
     real: measured, hh's change per step after 12 steps grows with width above the engine's delta. With W_out at n^-1
-    the two gradients agree: nothing stated, and the change stays at the delta."""
+    the two gradients agree, but W_h's backward reads W_out's scale, which rests on W_out's premises
+    (`gradient_premises`): stated too, conservatively; the change stays at the delta."""
     from tests.test_rule_findings import _step_change_slopes
     graph = _small_readout()
     d = derive_for(graph, SGD, Assumptions(gradient_scale=GradientScale.INIT), init_independent_of=("depth",),
                    init={"W_out": Mono.of(width=readout)})
     over = readout == -2
-    assert (INIT_SIZED_STEP in d.param_stated["W_h"]) == over and (INIT_SIZED_STEP in d.stated) == over
+    assert INIT_SIZED_STEP in d.param_stated["W_h"]
+    assert over or "W_h" in gradient_premises(d.graph, d.assumptions, d.scales)
     (measured,) = _step_change_slopes(graph, SGD, d, ("hh",), steps=12)
     delta = float(d.delta["hh"].get("width"))
     assert (measured > delta + 0.3) if over else abs(measured - delta) < 0.15, measured
@@ -332,13 +334,12 @@ def test_an_init_sized_step_above_its_training_gradient_is_reported_below_its_up
 
 def test_a_peak_stated_parameter_is_not_recorded_decided():
     """Negative control: in training, W_r's init-scale gradient is the larger, so `SGD_PEAK` stays stated on it, and no
-    `sgd sized by its largest gradient` decision names it; ln_r's gain, whose readings rest on no premise and agree, is
-    decided."""
+    `sgd sized by its largest gradient` decision names it. Every parameter's readings rest on a norm's premises, so
+    none is decided."""
     d = derive_for(normalised_projection(), SGD)
     assert SGD_PEAK in d.param_stated["W_r"]
-    reasons = "; ".join(o.reason for o in d.decided if o.name == SGD_PEAK.name)
-    assert "W_r: " not in reasons and "ln_r: " in reasons
-    assert "ln_r" not in gradient_premises(d.graph, d.assumptions, d.scales)
+    assert not any(o.name == SGD_PEAK.name for o in d.decided)
+    assert set(gradient_premises(d.graph, d.assumptions, d.scales)) == set(d.params)
 
 
 def offset_projection(offset: bool = True, kind: str = "layer", mixed: bool = False) -> Graph:

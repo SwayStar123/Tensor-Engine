@@ -50,7 +50,7 @@ from fractions import Fraction
 from itertools import product
 
 from . import lineage, rule_memo
-from .assumptions import BroadcastMean, Propagation, Stated, Structure
+from .assumptions import BroadcastMean, Checked, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
 from .exponents import ONE, Mono, mono_max
 from .bitmask import Registry
@@ -1014,7 +1014,8 @@ def gradient_premises(graph: Graph, assumptions, scales: dict) -> dict[str, tupl
     """Every premise each trained parameter's gradient readings rest on, wherever it is reported: the backward regimes
     of the ops on its backward path and of its own reading; where one of those readings reads an input's forward scale,
     the premises (`Primitive.stated`) of every op that input is computed from, and of a backward-path op its own (a
-    LayerNorm's centring premise sets the divisor its backward reads)."""
+    LayerNorm's centring premise sets the divisor its backward reads); and a backward-path op's weight's own premises
+    and its op's (the weight scale its backward reads, conservatively for every weighted op)."""
     from . import primitives
     from .primitives.base import SCALE
     from .roles import blocks
@@ -1041,15 +1042,20 @@ def gradient_premises(graph: Graph, assumptions, scales: dict) -> dict[str, tupl
         return tuple(s for i in sorted(inputs) for s in cone(op.inputs[i].name))
 
     out: dict[str, tuple[Stated, ...]] = {}
-    for op in (op for op in graph.ops if op.output.name in live):
-        backward, param = reads[op]
-        if op in own:                   # its own reading's regimes are `own`'s
-            out[op.param.name] = tuple(dict.fromkeys(out.get(op.param.name, ()) + own[op] + read(op, param)))
-        passed = primitives.of(op).stated(op, assumptions) + read(op, backward) if backward else ()
-        for t, regimes in flows[op]:
-            for name in sorted(upstream[t]):
-                out[name] = tuple(dict.fromkeys(out.get(name, ()) + regimes + passed))
-    return {name: stated for name, stated in out.items() if stated}
+    while True:                         # a weight's own premises reach the parameters upstream, to a fixed point
+        before = dict(out)
+        for op in (op for op in graph.ops if op.output.name in live):
+            backward, param = reads[op]
+            if op in own:               # its own reading's regimes are `own`'s
+                out[op.param.name] = tuple(dict.fromkeys(out.get(op.param.name, ()) + own[op] + read(op, param)))
+            passed = primitives.of(op).stated(op, assumptions) + read(op, backward) if backward else ()
+            if op.param is not None:    # its backward reads the weight's scale, which its own premises set
+                passed += primitives.of(op).stated(op, assumptions) + out.get(op.param.name, ())
+            for t, regimes in flows[op]:
+                for name in sorted(upstream[t]):
+                    out[name] = tuple(dict.fromkeys(out.get(name, ()) + regimes + passed))
+        if out == before:
+            return {name: stated for name, stated in out.items() if stated}
 
 
 # ----- the built part of a change: how a fixed init weight acts on it (`Assumptions.propagation`) -------------------
@@ -1263,6 +1269,7 @@ def derive_propagation(d) -> Propagation:
     shares = {p.use: p.share for p in parts if p.change is not None}
     unsettled = [p.use for p in parts if p.change is not None and not p.settled]
     if unsettled:
+        from . import solve
         axes = sorted({a for s in d.scales.values() for m in (s.sigma, s.mu, s.grown) if m is not None for a in m.axes})
         along = {axis: {p.use: p for p in built_parts(along_axis(d, axis))} for axis in axes}
         for use in unsettled:
@@ -1270,8 +1277,9 @@ def derive_propagation(d) -> Propagation:
             exact = all(q is None or q.settled and q.share is not None for q in per_axis.values())
             shares[use] = Mono.from_dict({axis: 0 if q is None else q.share.get("t")
                                           for axis, q in per_axis.items()}) if exact else ONE
-            note = (f"built share of {use}: its evaluation does not settle inside the cone; the per-axis share "
-                    f"{shares[use]} is kept, joint optimality is not checked")
+            note = Verdict(Checked.KEPT, (solve._output_param(d.graph, use),),
+                           f"built share of {use}: its evaluation does not settle inside the cone; the per-axis share "
+                           f"{shares[use]} is kept")
             if note not in d.joint_optimality_unchecked:
                 d.joint_optimality_unchecked.append(note)
     return Propagation(tuple((use, share) for use, share in shares.items() if share != ONE))

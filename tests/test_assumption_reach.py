@@ -158,7 +158,7 @@ def test_a_declared_proof_reference_does_not_leave_unchecked(monkeypatch):
     assert reach.unchecked(after) == reach.unchecked(before)
 
 
-CONFIRMED = validate.Verdict({"op": (2.0, 2.0)}, {})
+CONFIRMED = validate.CheckReading({"op": (2.0, 2.0)}, {})
 
 
 def _stub_check(monkeypatch, target, result):
@@ -174,11 +174,11 @@ def test_a_checkable_assumption_counts_checked_only_where_its_check_ran_and_conf
     before = reach.assess(d, rules_list, MODEL, {})
     target = _first_stated(d)
     moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check="stub_check"))
-    for result, status, removed in ((validate.Verdict({"op": (0.5,)}, {}), "refuted", 0),
-                                    (validate.Verdict({}, {"op": "not executed"}), "unmeasured", 0),
-                                    (validate.Verdict({"op": ()}, {}), "unmeasured", 0),
-                                    (validate.Verdict({"op": (2.0,)}, {}, {"op": "1 of 2 rows zero"}), "partial", 0),
-                                    (validate.Verdict({}, {}), "unmeasured", 0), (CONFIRMED, "checked", 1)):
+    for result, status, removed in ((validate.CheckReading({"op": (0.5,)}, {}), "refuted", 0),
+                                    (validate.CheckReading({}, {"op": "not executed"}), "unmeasured", 0),
+                                    (validate.CheckReading({"op": ()}, {}), "unmeasured", 0),
+                                    (validate.CheckReading({"op": (2.0,)}, {}, {"op": "1 of 2 rows zero"}), "partial", 0),
+                                    (validate.CheckReading({}, {}), "unmeasured", 0), (CONFIRMED, "checked", 1)):
         _stub_check(monkeypatch, target, result)
         after = reach.assess(moved, moved_rules, MODEL, {target.name: reach.run_check("stub_check", MODEL, None)})
         assert after["stated"][target.name]["rung"] == Rung.CHECKABLE
@@ -198,14 +198,14 @@ def test_a_checkable_assumption_counts_checked_only_where_its_check_ran_and_conf
 def test_a_check_run_takes_a_verdict(monkeypatch, result):
     d, _ = derived("attn_plain", "adam")
     _stub_check(monkeypatch, _first_stated(d), result)
-    with pytest.raises(ValueError, match="not a `validate.Verdict`"):
+    with pytest.raises(ValueError, match="not a `validate.CheckReading`"):
         reach.run_check("stub_check", MODEL, None)
 
 
 def test_a_check_run_is_built_only_by_running_the_check(monkeypatch):
     d, rules_list = derived("attn_plain", "adam")
     target = _first_stated(d)
-    _stub_check(monkeypatch, target, validate.Verdict({"op": (0.5,)}, {}))
+    _stub_check(monkeypatch, target, validate.CheckReading({"op": (0.5,)}, {}))
     moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check="stub_check"))
     for forged in (reach.CheckRun("stub_check", MODEL, CONFIRMED),
                    replace(reach.run_check("stub_check", MODEL, None), verdict=CONFIRMED)):
@@ -426,8 +426,9 @@ def test_compare_reports_a_family_removed_from_the_inventory():
 
 @pytest.mark.parametrize("label,expected", [
     ("moe / sgd / default", {("route crossing", "derived"), ("expert contrast", "derived"),
-                             ("crossed-fan inits held", "bounded"), ("sgd sized by its largest gradient", "derived")}),
-    ("transformer / sgd / init_grads", {("step sized at the init gradient", "derived")})])
+                             ("crossed-fan inits held", "bounded")}),
+    ("mlp2_relu / sgd / default", {("sgd sized by its largest gradient", "derived")}),
+    ("mlp2_relu / sgd / init_grads", {("step sized at the init gradient", "derived")})])
 def test_the_bounds_levels_decisions_are_counted(label, expected):
     """The obligations the bounds level stopped stating are recorded decided (`Derivation.decided`), each bounded one
     with its `NotMaximal` gap on the parameters it names, and counted by outcome."""

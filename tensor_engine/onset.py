@@ -742,7 +742,8 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     trained = [p for p, r in derivation.params.items() if r.mu is not None]      # not frozen or untrained
     zero = zero_init_params(derivation)
     dormant = zero - set(trained)       # frozen zero-init: zero for good, never read at its stand-in growth
-    on = onset(graph, zero, strict=False)
+    stepping = [p for p in trained if optimizer.steps_at_zero_gradient(graph.params[p], geometry[p])]
+    on = onset(graph, zero, strict=False, stepping=stepping)
     scales = derivation.scales
     read, unsettled, change, tensor_grad, training, at_init = start()
     prop = read.propagation or Propagation()
@@ -775,6 +776,9 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
         update = {p: _step_order(optimizer, graph.params[p], geometry[p], scales[p].mu, grads[p], training[p],
                                  at_init[p], damping) for p in trained}
+        for p in stepping:              # before its gradient: lambda W alone, normalised to a full step
+            if grads[p] is None and on.moved[p] is not None and on.moved[p] <= k:
+                update[p] = scales[p].mu
         step = {p: replace(s, mu=update[p], grown=grown[p]) if p in grown else s for p, s in scales.items()}
         changed = GradientScale.TRAINING if aligned else GradientScale.INIT
         change = state(derivation, step, built_by(k, changed), forward)[0]

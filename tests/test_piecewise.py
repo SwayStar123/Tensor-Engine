@@ -22,6 +22,7 @@ from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import _LPContext, evaluate
 from tensor_engine.assumptions import Assumptions, NotMaximal, Propagation
+from tests.test_held_rules import crossed_fans
 
 N, L = Mono.of(width=1), Mono.of(depth=1)
 AXES = ("width", "depth", "batch", "tokens")
@@ -348,7 +349,7 @@ def test_a_diagonal_that_floated_a_held_init_does_not_certify_the_held_rules():
     (init_independent_of): that diagonal's searches are dropped, so the rules derive without the held-init retry."""
     d = derive_for(readout_into_stack(final_norm=True), SGD, init_independent_of=("depth",))
     assert d.unresolved == [] and "mu[mid.down]" in d.coupled and d.params["merge"].sigma == Mono.of(outer=-1)
-    assert not [note for note in d.joint_optimality_unchecked if "does not reproduce its certificates" in note]
+    assert not [note for note in d.joint_optimality_unchecked if "does not reproduce its certificates" in note.reason]
 
 
 # Finite-size allowances (`validate.off`): base widths 32-64 up to x8 through norms and residual streams, where
@@ -415,7 +416,7 @@ def test_a_crossed_fan_held_by_an_init_independent_axis_is_reported():
     """merge's init may not depend on ``depth``; on rays along it the crossed fan is held and the derivation says so."""
     d = derive_for(readout_into_stack(), ADAM, Assumptions(grown_starts=()), init_independent_of=("depth",))
     assert d.params["merge"].sigma == Mono.of(outer=-1)
-    assert any(note.startswith("sigma[merge]: a crossed fan's init, held on the rays along depth")
+    assert any(note.reason.startswith("sigma[merge]: a crossed fan's init, held on the rays along depth")
                for note in d.joint_optimality_unchecked)
 
 
@@ -423,11 +424,14 @@ def test_an_init_coupling_without_a_certified_atlas_is_held_and_reported(monkeyp
     """Sampled pieces are not trusted for an init: where the component's atlas is not certified (here its budget is
     exhausted), the crossed fans' inits keep their per-axis product and the derivation says so."""
     monkeypatch.setattr(solve, "PARAMETRIC_REGION_BUDGET", 1)
-    d = derive_for(hourglass(), ADAM)
+    graph = hourglass()
+    d = derive_for(graph, ADAM)
     assert d.unresolved == []
     assert (d.params["merge"].sigma, d.params["split"].sigma) == (Mono.of(outer=-1), Mono.of(inner=-1))
     assert {i.params for i in d.issues if isinstance(i, NotMaximal) and "crossed_fans" in i} == {("merge",), ("split",)}
-    assert any(note.startswith("every sigma over (inner, outer): held") for note in d.joint_optimality_unchecked)
+    held = [note for note in d.joint_optimality_unchecked
+            if note.reason.startswith("every sigma over (inner, outer): held")]
+    assert held and all(set(note.owners) == crossed_fans(graph, ("inner", "outer")) for note in held)
 
 
 def test_noise_rows_built_from_the_previous_solve_are_frozen():

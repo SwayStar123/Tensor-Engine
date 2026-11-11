@@ -8,11 +8,17 @@ from types import SimpleNamespace
 import pytest
 
 from tensor_engine import ADAM, SGD, Mono, derive_for, export_rules, parameterize, solve
-from tensor_engine.assumptions import NotDerived, NotMaximal
+from tensor_engine.assumptions import Checked, NotDerived, NotMaximal, Verdict
 from tensor_engine.model_zoo.models import hourglass, readout_into_stack, two_stage_stack
 from tensor_engine.primitives.route import moe_block
 
-KEPT = solve.PRODUCT_KEPT
+
+def crossed_fans(graph, axes) -> set[str]:
+    """The parameters (nonzero init) whose fan_out grows along one of ``axes`` and fan_in along another."""
+    def grows(dims) -> set[str]:
+        return {a for dim in dims for a in dim.size.axes if a in axes}
+    return {name for name, p in graph.params.items()
+            if not p.zero_init and grows(p.out_dims) - grows(p.in_dims) and grows(p.in_dims) - grows(p.out_dims)}
 
 
 def stated(d, name: str):
@@ -25,35 +31,32 @@ def crossed(d) -> dict[str, NotMaximal]:
     return {issue.params[0]: issue for issue in d.issues if isinstance(issue, NotMaximal) and "crossed_fans" in issue}
 
 
-def test_every_unchecked_note_is_stated_for_its_parameters():
-    """Each note kind maps to its parameters: a held group's crossed fans, a held crossed fan, the retry's every
-    crossed fan, a coupled step's owner, a free multiplier's and a built share's parameter, and a whole group."""
+def test_every_verdict_is_stated_for_its_parameters():
+    """Each verdict is stated for its owners (every rule if None), grouped by kind; a held crossed fan's verdicts are
+    its `NotMaximal` issue, not a statement, and it is not listed among the other held inits."""
     graph = hourglass()
-    notes = [f"every sigma over (inner, outer): held, its coupling is returned from a certified atlas only (probe); "
-             f"{KEPT}",
-             f"sigma[split]: a crossed fan's init, held on the rays along depth (init_independent_of); {KEPT}",
-             f"every crossed fan's init: held, as the coupled derivation probes; {KEPT}",
-             f"mu[W_b]: inner, outer coupled but pieces not identified; {KEPT}",
-             f"alpha[W_a]: coupled in axis groups that do not add up; {KEPT}",
-             "built share of W_out: its evaluation does not settle inside the cone; the per-axis share 1 is kept, "
-             "joint optimality is not checked"]
-    d = SimpleNamespace(joint_optimality_unchecked=notes, held_inits=("W_in", "W_a", "W_b", "W_out"),
+    group = "every sigma over (inner, outer): held, its coupling is returned from a certified atlas only (probe)"
+    verdicts = [Verdict(Checked.HELD, ("merge", "split"), group),
+                Verdict(Checked.HELD, ("split",), "sigma[split]: a crossed fan's init, held on the rays along depth "
+                                                  "(init_independent_of)"),
+                Verdict(Checked.KEPT, ("W_b",), "mu[W_b]: inner, outer coupled but pieces not identified"),
+                Verdict(Checked.KEPT, ("W_a",), "alpha[W_a]: coupled in axis groups that do not add up")]
+    d = SimpleNamespace(joint_optimality_unchecked=verdicts, coupled={}, held_inits=("W_in", "split", "W_out"),
                         params={name: SimpleNamespace(sigma=Mono()) for name in graph.params}, evaluated_factors={})
     items, by_param, issues = solve._held_stated(graph, d)
     assert [s.name for s in items] == ["inits held on joint rays", "per-axis product kept"]
     held, kept = items
     assert [issue.params for issue in issues] == [("merge",), ("split",)]
     merge, split = issues
-    assert "every sigma over (inner, outer)" in merge and "init_independent_of" in split
-    assert "the coupled derivation probes" in merge and "the coupled derivation probes" in split
-    assert held.statement.startswith("W_in, W_a, W_b, W_out: ")
-    assert {name for name, s in by_param.items() if s[-1].name == "per-axis product kept"} == {"W_b", "W_a", "W_out"}
+    assert group in merge and group in split and "init_independent_of" in split and "init_independent_of" not in merge
+    assert held.statement.startswith("W_in, W_out: ")
+    assert kept.statement.startswith("W_a: alpha[W_a]: coupled in axis groups that do not add up; W_b: mu[W_b]: ")
+    assert {name for name, s in by_param.items() if s[-1].name == "per-axis product kept"} == {"W_b", "W_a"}
     own = {name: [item.statement for item in items] for name, items in by_param.items()}
     assert "merge" not in own and "split" not in own
-    assert own["W_in"] == [held.statement.replace("W_in, W_a, W_b, W_out", "W_in")]
-    whole = SimpleNamespace(joint_optimality_unchecked=[f"every sigma / mu / alpha over (inner, outer): no stable "
-                                                        f"point along inner=1, outer=1 (probe); {KEPT}"],
-                            held_inits=(), params=dict.fromkeys(graph.params), evaluated_factors={})
+    assert own["W_in"] == [held.statement.replace("W_in, W_out", "W_in")]
+    whole = SimpleNamespace(joint_optimality_unchecked=[Verdict(Checked.KEPT, None, "every coupled rule: not sampled")],
+                            coupled={}, held_inits=(), params=dict.fromkeys(graph.params), evaluated_factors={})
     items, by_param, issues = solve._held_stated(graph, whole)
     assert [s.name for s in items] == ["per-axis product kept"] and set(by_param) == set(graph.params) and not issues
 
@@ -129,9 +132,13 @@ def test_a_coupled_init_whose_evaluation_fails_is_held_and_stated(monkeypatch):
         return original(graph, d, refuse)
 
     monkeypatch.setattr(solve, "_at_returned_rules", failing)
-    d = derive_for(hourglass(), ADAM)
+    graph = hourglass()
+    d = derive_for(graph, ADAM)
     held = crossed(d)
     assert "every crossed fan's init: held, as the coupled derivation fails" in held["merge"]
+    verdict, = [v for v in d.joint_optimality_unchecked if v.reason.startswith("every crossed fan's init")]
+    assert set(verdict.owners) == crossed_fans(graph, {a for p in graph.params.values()
+                                                       for dim in (*p.out_dims, *p.in_dims) for a in dim.size.axes})
     assert "every crossed fan's init" in held["split"] and d.params["merge"].sigma == d.scales["merge"].sigma
 
 

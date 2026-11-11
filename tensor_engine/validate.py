@@ -1315,10 +1315,10 @@ def measure_noise(model: GraphModel, inputs: dict, names=None, pairs: int = 2,
     return out
 
 
-# ----- checks of stated assumptions (`Stated.check`): each reads a `ShippedModel` or a `UserModule`, gives a `Verdict`
+# ----- checks of stated assumptions (`Stated.check`): each reads a `ShippedModel` or a `UserModule`, gives a `CheckReading`
 
 @dataclass(frozen=True)
-class Verdict:
+class CheckReading:
     """A check's reading of one assumption on one model: per op it covers (by output), each seed's margin (the
     assumption holds on the op where every margin is at least 1); ``unmeasured``: the ops it could not read (at some
     seed), and why; ``partial``: measured ops some of whose sampled rows it could not read, and why. Every op the check
@@ -1536,7 +1536,7 @@ def _smallest_ratio(op, executions) -> tuple[float, int, int] | str:
     return min(ratios), rows, zero
 
 
-def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> Verdict:
+def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.NORM_EPS_DOMINANCE` checked at init: per op stating it, each seed's smallest ratio of a sampled
     row's normalising moment to its epsilon (`_smallest_ratio`; the claim's eps <= ms holds at 1); an op whose
     sampled rows include zero ones (data-dependent: not the claim's) is partial; one whose inputs as executed are no
@@ -1566,7 +1566,7 @@ def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, firs
                 zero_rows[op.output.name][1] += rows
     partial = {name: f"{zero} of {rows} sampled rows have a zero moment (at most its rounding floor)"
                for name, (zero, rows) in zero_rows.items() if zero}
-    return Verdict({name: tuple(found) for name, found in margins.items() if found}, unmeasured, partial)
+    return CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured, partial)
 
 
 norm_eps_dominance.checks = (NORM_EPS_DOMINANCE.name,)

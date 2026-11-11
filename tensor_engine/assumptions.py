@@ -16,7 +16,7 @@ from fractions import Fraction
 from statistics import NormalDist
 from typing import TYPE_CHECKING, ClassVar, NamedTuple
 
-from .exponents import Envelope, Mono
+from .exponents import Envelope, Mono, Var
 
 if TYPE_CHECKING:
     from .graph import Tensor
@@ -378,6 +378,58 @@ def previous_solve_fixed_point(saturations, trained) -> Stated:
                   "value; the fixed point is self-consistent, not proved maximal or start-independent (todo P0.10 (b))")
 
 
+PRODUCT_KEPT = "per-axis product kept, joint optimality is not checked"
+
+
+# the statements `solve._held_stated` makes of the unexact kinds, their caveats (`joint_rule` prefixes the reasons)
+SAMPLED_COUPLED_RULES = Stated(
+    "coupled rules sampled",
+    ". Each rule is the min or max of linear pieces, read by finite differences on sampled rays where no certified "
+    "atlas covers its axes, or summed from its axis groups' rules (certified atlases among them); either way it is "
+    "checked at sampled rays' certificates only, not on every ray along which its axes grow together")
+# decided, never stated (`Derivation.decided`): a held crossed-fan init, a `NotMaximal` (`solve._crossed_init_held`)
+CROSSED_FAN_INITS = Stated(
+    "crossed-fan inits held",
+    "a crossed fan's init held at the product of its per-axis rules is stable and below its joint stable bound: "
+    "decided as that `NotMaximal` gap, or refused (`NotDerived`) where it is not below it")
+PER_AXIS_PRODUCT_KEPT = Stated(
+    "per-axis product kept",
+    ". The joint rule is not derived: the per-axis product is returned, its joint maximality not checked")
+
+
+class Checked(StrEnum):
+    """How a rule returned where several axes grow together was checked (`Verdict`); a value other than CERTIFIED is
+    the name of the statement `solve._held_stated` makes of it, but HELD: a held crossed fan, decided as
+    `CROSSED_FAN_INITS` (`solve._crossed_init_held`)."""
+    CERTIFIED = "certified on the cone"
+    SAMPLED = SAMPLED_COUPLED_RULES.name
+    HELD = "crossed fan's init held"
+    KEPT = PER_AXIS_PRODUCT_KEPT.name
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """The check of a rule returned where several axes grow together (`Derivation.coupled`,
+    `Derivation.joint_optimality_unchecked`), made where it is decided. ``owners``: the parameters whose rules rest on
+    it (None: every rule); ``reason``: what was checked and why; ``rule``: the coupled variable it returns, if one."""
+    kind: Checked
+    owners: tuple[str, ...] | None
+    reason: str
+    rule: Var | None = None
+
+    def text(self) -> str:
+        return f"{self.reason}; {PRODUCT_KEPT}" if self.kind in (Checked.HELD, Checked.KEPT) else self.reason
+
+
+_JOINT_RULES = {Checked.SAMPLED: SAMPLED_COUPLED_RULES, Checked.KEPT: PER_AXIS_PRODUCT_KEPT}
+
+
+def joint_rule(kind: Checked, reasons: str) -> Stated:
+    """The statement of the rules of one unexact `Checked` kind; ``reasons``: their verdicts' reasons, by parameter."""
+    caveat = _JOINT_RULES[kind]
+    return replace(caveat, statement=reasons + caveat.statement)
+
+
 READOUT_COHERENCE = "readout coherence"
 READOUT_COHERENCE_GENERIC = "readout coherence, generic constants"
 
@@ -585,7 +637,9 @@ ZERO_PRODUCTS = Stated(
     "rounding, summation order or stochastic rounding, but only while every value is finite (inf * 0 = NaN) and no "
     "eps vanishes in the state dtype (0 / 0 = NaN, `compounding.vanishes`); otherwise the executed state is NaN, not "
     "the saddle. A damped step on it is then exactly 0 / (0 + eps) = 0: no rounding noise for the damping to "
-    "suppress.")
+    "suppress. With L2 coupled into a normalised step, lambda W alone reaches the normaliser: a full step from step 1 "
+    "(`Optimizer.steps_at_zero_gradient`, where lambda is declared), finite only while eps or (lambda W)^2 does not "
+    "vanish in the state dtype.")
 
 EXACT_CANCELLATION = Stated(
     "exact cancellation",
@@ -1035,13 +1089,6 @@ FIRST_STEP_COHERENCE_RATIOS = Stated(
 
 
 # stated by the concat primitive (its training backward)
-# decided, never stated (`Derivation.decided`): a held crossed-fan init, a `NotMaximal` (`solve._crossed_init_held`)
-CROSSED_FAN_INITS = Stated(
-    "crossed-fan inits held",
-    "a crossed fan's init held at the product of its per-axis rules is stable and below its joint stable bound: "
-    "decided as that `NotMaximal` gap, or refused (`NotDerived`) where it is not below it")
-
-
 INPUT_PROPORTIONAL_UPDATE = Stated(
     "input-proportional consumer update",
     "a feature concatenation's training backward reads each part's gradient slice as its readers' updates build it; "

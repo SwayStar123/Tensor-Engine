@@ -17,8 +17,8 @@ from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rul
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
-from .base import (PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap, Primitive, Sums,
-                   backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
+from .base import (FEATURES, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap, Primitive,
+                   Sums, backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
                    rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
 
 
@@ -175,7 +175,10 @@ class Norm(Primitive):
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale); a statistic over batch or
         # positions (BatchNorm, GroupNorm) sees a different factor per position
-        return [passes(out) | (set() if couples_slots(op) else {SCALE})] + [passes(out)] * (op.param is not None)
+        # centring removes a shift constant along the normalised features
+        centred = {FEATURES} if op.attrs.get("norm_kind", "rms") == "layer" else set()
+        scale = set() if couples_slots(op) else {SCALE}
+        return [passes(out) | centred | scale] + [passes(out)] * (op.param is not None)
 
     def parameter_multiplied_inputs(self, op):
         return (0,) if op.param is not None else ()      # the learned weight multiplies the normalised output
@@ -200,11 +203,8 @@ class Norm(Primitive):
             gradient = (("mean gradient",) if layer else ()) + ("radial gradient",)
             sums += tuple(backward_sum(what, size, d) for what in gradient)
         if op.param is not None and op.param.trainable:
-            gradient = weight_gradient(op, d, d.graph.positions)
             slots = sum((e.scale for e in op.attrs["over"].extents if isinstance(e, Count)), Mono())
-            if not slots.le(gradient.length):     # the gain multiplies every slot its statistic sums over
-                raise ValueError(f"{op.output.name}: the gain's weight gradient sums {gradient.length} terms, fewer "
-                                 f"than the {slots} batch / position slots its statistic spans; declare the uses")
+            gradient = weight_gradient(op, d, d.graph.positions, spans=slots)   # the gain multiplies every slot
             sums += (gradient,)
         return sums
 
