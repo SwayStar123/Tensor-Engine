@@ -123,7 +123,8 @@ def test_repeated_position_selection_accumulates_independent_and_correlated_grad
     from tensor_engine.use_kernels import Uses
 
     source = Stat(1.0, uses=Uses(np.eye(3), 0.0), positions=3)
-    op = SimpleNamespace(attrs={"position_index": (1, [0, 0])}, output=SimpleNamespace(name="selected"))
+    op = SimpleNamespace(attrs={"position_index": (1, [0, 0])}, output=SimpleNamespace(name="selected"),
+                         inputs=(SimpleNamespace(dims=("f",), physical_layout=("batch", "position", "f")),))
     sc = SimpleNamespace(uses_of=lambda stat: stat.uses)
     rule = Reshape().first_step(op, [source], None, sc)
     output_covariance = np.array([[1.0, correlation], [correlation, 1.0]])
@@ -144,7 +145,8 @@ def test_position_selection_scatters_the_signals_and_their_loss_kernel():
     from tensor_engine.use_kernels import Uses
 
     source = Stat(1.0, uses=Uses(np.eye(3), 0.0), positions=3)
-    op = SimpleNamespace(attrs={"position_index": (1, [0, 2])}, output=SimpleNamespace(name="selected"))
+    op = SimpleNamespace(attrs={"position_index": (1, [0, 2])}, output=SimpleNamespace(name="selected"),
+                         inputs=(SimpleNamespace(dims=("f",), physical_layout=("batch", "position", "f")),))
     rule = Reshape().first_step(op, [source], None, SimpleNamespace(uses_of=lambda stat: stat.uses))
     gradient = rule.backward(Stat(1.0, uses=Uses(np.diag([2.0, 4.0]), 0.0), positions=2,
                                   loss_kernel=Uses(np.diag([1.0, 3.0]), 0.0)))[0]
