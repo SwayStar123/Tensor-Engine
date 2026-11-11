@@ -380,6 +380,9 @@ ASSUMPTION_DISPOSITIONS = {
     "init position-gradient noncancellation": (
         "conditional modelling assumption — an init parameter-gradient mean over reached positions has no "
         "cancellation beyond its primitive rule; P_eff does not determine entrywise gradient covariance"),
+    "uniform position-covariance transport": (
+        "conditional modelling assumption — position subsets and merged groups preserve a uniform covariance law; "
+        "a global average off-diagonal correlation does not establish it"),
     "first-order change": "conditional modelling assumption — neglecting higher-order update products requires a small-step regime",
     "flat_gradient_spectrum": "conditional modelling assumption — gradient singular values depend on data and training state",
     "full_rank_gradient": "conditional modelling assumption — whether per-step batch x positions exceed the fans, and the inputs and backward signals span them, at the trained sizes is not fixed by the graph's use count",

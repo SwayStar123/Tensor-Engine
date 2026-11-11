@@ -464,17 +464,16 @@ def test_a_softcap_before_the_mask_still_restricts_the_contraction():
     assert (scores.producer.attrs["keys"], scores.producer.attrs["queries"]) == (Mono(), Mono())
 
 
-def test_a_mask_over_a_mask_restricts_the_contraction_not_the_earlier_mask():
-    """A growing window, then a window of 2 on its scaled scores: the contraction sums over the tighter window; the
-    first mask keeps its own counts."""
+def test_a_mask_over_scaled_masked_scores_refuses_an_underived_intersection():
+    """Scaling preserves the first mask, so an outer mask still needs intersection geometry."""
     g = Graph(seq=T)
     hd = g.dim("hd")
     h = g.input("x", g.dim("feats"), encoding="dense")
     scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
     first = g.keymask(scores, "wide", "window", count=g.dim("w", seq=1))
-    g.loss(g.keymask(g.scale(first, Mono.of(width=-1), "s"), "narrow", "window", count=2), pairwise=True)
+    with pytest.raises(ValueError, match="mask intersection not derived"):
+        g.keymask(g.scale(first, Mono.of(width=-1), "s"), "narrow", "window", count=2)
     assert (first.producer.attrs["keys"], first.producer.attrs["queries"]) == (T, T)
-    assert (scores.producer.attrs["keys"], scores.producer.attrs["queries"]) == (Mono(), Mono())
 
 
 def test_a_contraction_read_by_several_softmaxes_sums_over_the_union_of_their_pairs():
@@ -522,19 +521,19 @@ def test_a_detached_read_does_not_widen_a_contraction(read):
     assert (scores.producer.attrs["keys"], scores.producer.attrs["queries"]) == (Mono(), Mono())
 
 
-def test_a_read_never_widens_a_contraction_past_its_own_pairs():
-    """A growing window over one key: the contraction still has one key per query."""
+def test_a_window_over_one_key_and_growing_queries_refuses_coverage():
+    """Capping per-query key counts does not establish how many queries the window supports."""
     g = Graph(seq=T)
     hd = g.dim("hd")
     h = g.input("x", g.dim("feats"), encoding="dense")
     scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores", keys=Mono())
-    g.softmax(g.keymask(scores, "m", "window", count=g.dim("w", seq=1)), "probs", mask="none")
-    assert scores.producer.attrs["keys"] == Mono()
+    with pytest.raises(ValueError, match="rectangular window coverage not derived"):
+        g.keymask(scores, "m", "window", count=g.dim("w", seq=1))
 
 
 def test_a_mask_is_capped_by_the_keys_it_restricts():
-    """A growing window over one key shows each query one key: the mask, its softmax and the contraction read 1."""
-    g = Graph(seq=T)
+    """A growing window over a fixed square pair set is capped by that set in the mask, softmax and contraction."""
+    g = Graph()
     hd = g.dim("hd")
     h = g.input("x", g.dim("feats"), encoding="dense")
     scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores", keys=Mono())
@@ -559,8 +558,7 @@ def test_a_derived_count_growing_along_other_axes_than_its_keys_fails_closed():
 
 @pytest.mark.parametrize("given", [False, True], ids=["joined", "explicit"])
 def test_a_read_is_capped_by_each_contractions_own_pairs(given):
-    """A window of seq^1/2 over one key (alone, with explicit keys, or joined with seq memory keys): the one-key
-    contraction still reads one key."""
+    """A square join caps each contraction's read; a rectangular single-key window refuses even with explicit keys."""
     g = Graph(seq=T)
     hd = g.dim("hd")
     h = g.input("x", g.dim("feats"), encoding="dense")
@@ -569,30 +567,28 @@ def test_a_read_is_capped_by_each_contractions_own_pairs(given):
     scores = local if given else g.concat([local, g.contract(q, g.linear(h, hd, "W_m"), over=hd, name="memory")], (),
                                           "joined", along="positions")
     window = g.dim("w", seq=F(1, 2))
-    g.softmax(g.keymask(scores, "m", "window", count=window, keys=T if given else None), "probs", mask="none")
+    if given:
+        with pytest.raises(ValueError, match="rectangular window coverage not derived"):
+            g.keymask(scores, "m", "window", count=window, keys=T)
+        return
+    g.softmax(g.keymask(scores, "m", "window", count=window), "probs", mask="none")
     assert local.producer.attrs["keys"] == Mono()
 
 
-def test_a_given_count_is_trusted_only_where_it_was_given():
-    """Given incomparable queries do not lift the cap on comparable keys; given keys do not exempt derived queries."""
+def test_given_counts_do_not_establish_a_rectangular_windows_coverage():
+    """Explicit per-query keys and per-key queries do not supply the missing supported-query fraction."""
     g = Graph(seq=T)
     hd = g.dim("hd")
     h = g.input("x", g.dim("feats"), encoding="dense")
     q = g.linear(h, hd, "W_q")
     one_key = g.contract(q, g.linear(h, hd, "W_k"), over=hd, name="one_key", keys=Mono())
-    g.softmax(g.keymask(one_key, "m", "window", count=g.dim("w", seq=F(1, 2)), keys=Mono.of(seq=F(1, 2)),
-                        queries=Mono.of(width=1)), "probs", mask="none")
-    assert (one_key.producer.attrs["keys"], one_key.producer.attrs["queries"]) == (Mono(), Mono.of(width=1))
-    narrow = g.contract(q, g.linear(h, hd, "W_a"), over=hd, name="narrow", queries=Mono.of(width=1))
-    joined = g.concat([narrow, g.contract(q, g.linear(h, hd, "W_b"), over=hd, name="wide")], (), "joined",
-                      along="positions")
-    with pytest.raises(ValueError, match="grow differently by direction"):
-        g.softmax(g.keymask(joined, "n", "window", count=g.dim("v", seq=F(1, 2)), keys=Mono.of(seq=F(1, 2))),
-                  "joined_probs", mask="none")
+    with pytest.raises(ValueError, match="rectangular window coverage not derived"):
+        g.keymask(one_key, "m", "window", count=g.dim("w", seq=F(1, 2)), keys=Mono.of(seq=F(1, 2)),
+                  queries=Mono.of(width=1))
 
 
-def test_a_mask_over_a_joined_mask_reads_each_parts_fewest_pairs():
-    """An outer top-k over a window of seq^1/4 joined with unmasked keys: the window's contraction keeps seq^1/4."""
+def test_a_mask_over_a_joined_mask_refuses_the_underived_intersection():
+    """Joining masked and plain keys does not establish their overlap with an outer selector."""
     g = Graph(seq=T)
     hd = g.dim("hd")
     h = g.input("x", g.dim("feats"), encoding="dense")
@@ -602,17 +598,18 @@ def test_a_mask_over_a_joined_mask_reads_each_parts_fewest_pairs():
     joined = g.concat([g.keymask(local, "w", "window", count=g.dim("w", seq=F(1, 4))), memory], (), "joined",
                       along="positions")
     selector = g.contract(q, q, over=hd, name="sel")
-    g.softmax(g.keymask(joined, "k", "topk", selector=selector, count=g.dim("k", seq=F(1, 2))), "probs", mask="none")
-    assert local.producer.attrs["keys"] == Mono.of(seq=F(1, 4))
+    with pytest.raises(ValueError, match="mask intersection not derived"):
+        g.keymask(joined, "k", "topk", selector=selector, count=g.dim("k", seq=F(1, 2)))
 
 
-def test_explicit_keys_under_an_earlier_mask_are_kept():
+def test_explicit_keys_do_not_prove_an_intersection_with_an_earlier_mask():
     g = Graph(seq=T)
     hd = g.dim("hd")
     h = g.input("x", g.dim("feats"), encoding="dense")
     scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
     inner = g.keymask(scores, "inner", "window", count=2)
-    assert g.keymask(inner, "outer", "window", count=2, keys=T).producer.attrs["keys"] == T
+    with pytest.raises(ValueError, match="mask intersection not derived"):
+        g.keymask(inner, "outer", "window", count=2, keys=T)
 
 
 def test_nested_combinations_of_weights_keep_their_counts():

@@ -36,9 +36,10 @@ from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EF
 from ..exponents import ONE, Mono, mono_max, mono_min
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
+from ..positions import position_axes
 from ..rulelang import DX, G, X, claim, present
 from .base import (MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs, masked_support,
-                   own_first, visible_counts, same_axes)
+                   own_first, visible_keys, same_axes)
 
 Mode = Literal["window", "blocks", "topk"]
 MODES = get_args(Mode)
@@ -105,7 +106,8 @@ class Keymask(Primitive):
         claims.KEYMASK_VISIBLE_COUNTS). ``queries``: how the number of queries seeing a key grows (default, from the
         input's query count Q: a window's min(w, Q) and block causality's Q, claims.KEYMASK_ATTENDING_COUNTS; top-k's
         max(1, Q k / K) under balanced exposure, claims.ROUTED_EFFECTIVE_POSITIONS, as a router's members). A read
-        of the output gives the contraction behind it these counts (`base.read_pairs`)."""
+        of the output gives the contraction behind it these counts (`base.read_pairs`). Rectangular windows and
+        masks on already restricted scores refuse until their coverage/intersection geometry is derived."""
         if mode not in MODES:
             raise ValueError(f"unknown keymask mode {mode!r}; one of {MODES}")
         if (mode == "topk") != (selector is not None):
@@ -120,10 +122,23 @@ class Keymask(Primitive):
             if count is None:
                 raise ValueError(f"keymask {name}: mode {mode!r} needs a count")
             default = count.size if isinstance(count, Dim) else ONE
-        before = visible_counts(scores, MASKED) or contracted_pairs(scores) or PairCounts(graph.seq, graph.seq)
+        if visible_keys(scores) is not None:
+            raise ValueError(f"keymask {name}: mask intersection not derived; count summaries do not establish overlap")
+        before = contracted_pairs(scores)
+        if before is None and mode == "window":
+            axes = position_axes(scores)
+            if axes is None or len(axes) != 2:
+                raise ValueError(f"keymask {name}: rectangular window coverage not derived: the layout "
+                                 f"{scores.physical_layout} establishes no query/key axes")
+            before = PairCounts(axes[1], axes[0])
+        if before is None:
+            before = PairCounts(graph.seq, graph.seq)
+        if mode == "window" and before.keys != before.queries:
+            raise ValueError(f"keymask {name}: rectangular window coverage not derived: {before.queries} queries "
+                             f"and {before.keys} keys require query coverage as well as per-query counts")
         # top-k: a selected key is seen by 1 + Binomial(Q - 1, k / K) queries under balanced exposure; a window by
         # min(w, Q), block causality by Q (each attained by a constant fraction of keys); none exceeds the keys and
-        # queries it restricts (an earlier mask's, else the contraction's own)
+        # queries of the unrestricted contraction (composing another mask needs its intersection geometry)
         given = (keys is not None, queries is not None)
         if keys is None:
             keys = _within(default, before.keys, name)
@@ -152,7 +167,7 @@ class Keymask(Primitive):
 
     def pair_restriction(self, op):
         return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"], op.attrs.get("given", (False, False))),
-                              MASKED)
+                              MASKED, support=frozenset((op.output,)))
 
     def pair_inputs(self, op):
         return (0,)                         # its scores (a selector is not read through it)

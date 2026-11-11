@@ -1422,6 +1422,7 @@ def test_the_pool_diagnostics_detect_a_mutated_values_multiplier():
 
 
 def test_pool_coupled_maps_refuse_an_uncalibrated_conformance_claim():
+    """The 14-seed coupled W_z graph lacks a finite-size law; the primitive chi-square null does not discharge it."""
     case = _cases()["pool"]
     assert all(d.cap is None and d.offset is None for d in case.deviations())
     with pytest.raises(ValueError, match="pool operating-point calibration not derived"):

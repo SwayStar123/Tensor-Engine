@@ -286,7 +286,7 @@ class Pool(Primitive):
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, Deviation
         base = {"feats": 16, "d": 32, "d2": 64, "block": 2, "classes": 8}
-        # The coupled maps' coherent block sum has no finite-size bound; these remain diagnostics, not certification.
+        # The 14-seed coupled graph still needs its own null and power calibration; a primitive null cannot certify it.
         logits = "the centered-value/logit block sum through shared hidden features has no derived moment law"
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, axes=("width", "compression"),
                                kwargs=(("base", base), ("seq", 32), ("batch", 8), ("seeds", 14),

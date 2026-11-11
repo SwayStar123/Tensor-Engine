@@ -1,7 +1,7 @@
 """Per-sample position counts from the executed layouts and primitive position maps."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .exponents import ONE, Mono, mono_max, mono_min
 from .graph import Dim
@@ -14,6 +14,7 @@ class Reach:
     share: Mono
     queries: Mono | None = None
     keys: Mono | None = None
+    support: frozenset = field(default_factory=frozenset, repr=False)  # mask identities, not their counts
 
     @classmethod
     def of(cls, share: Mono) -> "Reach":
@@ -21,12 +22,13 @@ class Reach:
         return FULL if share == ONE else cls(share)
 
     def within(self, support: "Reach", where: str) -> "Reach":
-        """The part on ``support`` (where an op's gradient can be nonzero): either if the other is full or they are
-        equal; else refused (their overlap is not derived)."""
-        if self.share == ONE or self == support:
+        """Intersect with a full support or the very same established masks; counts alone cannot prove overlap."""
+        if self == FULL:
             return support
-        if support.share == ONE:
+        if support == FULL:
             return self
+        if self.support and self.support == support.support and self == support:
+            return support
         raise ValueError(f"{where}: a gradient reaching {self} of its positions meets a support of {support}; their "
                          "overlap is not derived")
 
@@ -185,7 +187,8 @@ def anchor(graph, tensors, declared: Mono, known=None) -> Mono:
 
 def transported(declared: Mono, use: Mono, data, whole) -> Mono:
     """A declared P_eff at the inputs' ``data()`` positions read at a use's, along each lineage from that count
-    (``whole()``, `lineages`) that kept ``kept`` of the drop whole: equicorrelated positions
+    (``whole()``, `lineages`) that kept ``kept`` of the drop whole: under the stated uniform position-covariance
+    transport premise (not implied by an average off-diagonal correlation), equicorrelated positions
     (claims.EQUICORRELATED_SUM, K_eff = min(K, 1 / rho)) merged m at a time are min(1, m rho)-correlated, a subset keeps
     rho, so P_eff(use) = min(use, declared x use x kept / data), at least min(1, use); a subset needs ``declared <=
     data`` (with one input count, `anchor`, a declaration beyond it moves uncapped where nothing is kept). Added
@@ -251,9 +254,15 @@ def bind(graph) -> None:
         else:
             op.attrs.pop("loss_ratio", None)
         # the reached positions are a subset of the use's: kept whole
+        data = None if declared == ONE else anchor(graph, op.inputs, declared, known)
+        whole = set() if declared == ONE else {
+            (source, kept - reached) for source, kept in lineages(graph, op.output, known, memo)}
+        if any(source == data and (source != use or kept != ONE) for source, kept in whole):
+            op.attrs["position_transport"] = True
+        else:
+            op.attrs.pop("position_transport", None)
         op.attrs["position_ratio"] = transported(
-            declared, use, lambda: anchor(graph, op.inputs, declared, known),
-            lambda: {(source, kept - reached) for source, kept in lineages(graph, op.output, known, memo)}) - declared
+            declared, use, lambda: data, lambda: whole) - declared
 
 
 def query_rows(graph, tensor) -> bool:
@@ -312,7 +321,8 @@ def union(a: Reach, b: Reach, name: str) -> Reach:
         raise ValueError(f"{name}: its consumers pass gradients to shares {a.share} and {b.share} of its positions, "
                          "with no leading one")
     axes = [None if None in pair else leading(pair) for pair in ((a.queries, b.queries), (a.keys, b.keys))]
-    return Reach(share, *axes)
+    support = a.support if a.support == b.support and a.share == b.share else frozenset()
+    return Reach(share, *axes, support)
 
 
 def loss_fraction(op, losses: dict) -> Mono:

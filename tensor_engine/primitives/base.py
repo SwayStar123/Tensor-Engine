@@ -131,6 +131,7 @@ class KeyRestriction:
     pairs: PairCounts | None
     hidden: str
     why: str = ""
+    support: frozenset = field(default_factory=frozenset, repr=False)  # carried with kept hidden entries
 
     @property
     def keys(self) -> Mono | None:
@@ -1660,21 +1661,24 @@ def visible_counts(t, hidden: str) -> PairCounts | None:
     return restriction.pairs
 
 
-def pair_support(shown: PairCounts, t) -> Reach:
+def pair_support(shown: PairCounts, t, support: frozenset = frozenset()) -> Reach:
     """The `Reach` of ``shown`` pairs of pairwise ``t`` out of its contraction's: each query sees ``shown.keys`` of its
     keys, each key seen ``shown.queries`` of its queries see, so Q k / q keys are seen (`KeyRestriction`)."""
     pairs = contracted_pairs(t)
     if pairs is None:
         raise ValueError(f"{t.name}: its shown pairs {shown} have no contraction to count them out of")
     share = shown.keys - pairs.keys
-    return Reach(share, ONE, share - shown.queries + pairs.queries)
+    keys = share - shown.queries + pairs.queries
+    if not share.le(ONE) or not keys.le(ONE):
+        raise ValueError(f"{t.name}: mask coverage not derived: pair/key shares {share}, {keys} exceed full coverage")
+    return Reach(share, ONE, keys, support)
 
 
 def masked_support(t, count: Mono) -> Reach:
     """The `Reach` of pairwise ``t``'s entries not held at -inf, where a gradient through a mask or a softmax can be
     nonzero (`FULL`: none are, or ``t``'s positions, ``count``, are fixed, so each query's shown keys are Theta(all))."""
     shown = visible_counts(t, MASKED)
-    return FULL if shown is None or count == ONE else pair_support(shown, t)
+    return FULL if shown is None or count == ONE else pair_support(shown, t, visible_keys(t).support)
 
 
 def union_restrictions(parts: list[KeyRestriction], hidden: str) -> KeyRestriction:
@@ -1692,8 +1696,9 @@ def union_restrictions(parts: list[KeyRestriction], hidden: str) -> KeyRestricti
 
 def _reached(t, gradient: bool = True):
     """The contractions (`Primitive.contracts_pairs`) a read of ``t`` reaches, each with the pairs the key masks on the
-    way show (`Primitive.pair_restriction`; None: every pair; several: the fewest), back through the inputs ops pass
-    pairs from (`Primitive.pair_inputs`; ``gradient``: only those they send a gradient to, `Primitive.backward_zero`)."""
+    way show (`Primitive.pair_restriction`; None: every pair; several: intersection underived, refused), through inputs
+    ops pass pairs from (`Primitive.pair_inputs`; ``gradient``: only those they send a gradient to,
+    `Primitive.backward_zero`)."""
     from . import of
     seen, stack = set(), [(t, None)]
     while stack:
@@ -1710,7 +1715,12 @@ def _reached(t, gradient: bool = True):
         stopped = _stopped(op) if gradient and passed else [False] * len(op.inputs)
         restricted = primitive.pair_restriction(op)
         if restricted is not None:
-            shown = _tighter(shown, restricted.pairs, op)
+            if restricted.pairs is None:
+                raise ValueError(f"{op.output.name}: its mask support is not derived: {restricted.why}")
+            if shown is not None:
+                raise ValueError(f"{op.output.name}: mask intersection not derived; count summaries do not "
+                                 "establish overlap")
+            shown = restricted.pairs
         stack.extend((op.inputs[i], shown) for i in passed if not stopped[i])
 
 
@@ -1773,18 +1783,6 @@ def _capped(shown: PairCounts | None, own: PairCounts, op) -> PairCounts:
                              "direction")
         capped.append(least if isinstance(least, Mono) else count)
     return PairCounts(*capped)
-
-
-def _tighter(shown: PairCounts | None, counts: PairCounts, op) -> PairCounts:
-    """The pairs both an outer restriction (``shown``) and a mask's ``counts`` show: the fewest."""
-    if shown is None:
-        return counts
-    tighter = PairCounts(mono_min([shown.keys, counts.keys]), mono_min([shown.queries, counts.queries]),
-                         (shown.given[0] and counts.given[0], shown.given[1] and counts.given[1]))
-    if not isinstance(tighter.keys, Mono) or not isinstance(tighter.queries, Mono):
-        raise ValueError(f"{op.output.name}: nested key masks show pair counts {shown}, {counts} that grow differently "
-                         "by direction")
-    return tighter
 
 
 def count_attrs(key_count) -> dict:

@@ -99,12 +99,16 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   declared (`Graph.loss(pairwise=)`); a declared pairwise loss with neither a contraction nor laid-out (query, key)
   axes refuses; a causal softmax over uncontracted logits refuses unless its layout's position axes ((query, key), or
   one key axis every query shares) match its own counts with keys <= queries; an init parameter-gradient mean over
-  reached positions assumes no extra entrywise cancellation (stated; P_eff alone cannot derive it). Fix: seed each
-  loss's backward at its own 1 / P_loss (`solve._backward_sweep` seeds) with per-use
+  reached positions assumes no extra entrywise cancellation (stated; P_eff alone cannot derive it). Position-count
+  transport states a uniform covariance premise: a global effective count does not prove subset covariance.
+  Rectangular windows and composed key masks refuse until query coverage and mask intersections are derived.
+  Fix: seed each loss's backward at its own 1 / P_loss (`solve._backward_sweep` seeds) with per-use
   factor P_use, so such uses take the max (unblocks BERT MLM + pooled NSP). Pool's W_z gradient at init sits +0.25 to
   +0.35 above its exponent along compression, not shrinking with the block (`Pool.conformance_case`): derive or
   refute the coherent block sum through W_v. Its conformance certification refuses: the full graph's finite-size
-  allowance is uncalibrated; the uniform Gaussian primitive has an exact chi-square null, not a fitted cap.
+  allowance is uncalibrated. Still required: derive the 14-seed coupled W_z graph's finite-size allowance and
+  calibrate its null and controls on both sides at the operating point, including overlap. The uniform Gaussian
+  primitive's exact chi-square null does not calibrate that graph.
 - **Batch / duration critical path.** The axis with the weakest evidence.
   - γ ≈ 0.33 vs the weak-force ½ (task 93): neither p23 explanation excluded; needs noise-free q and ~40 seeds: P1.7;
   - a moving-parameter weak limit for concrete chains (p9 / p15's local-to-global lemma needs derived defects): P0.11;

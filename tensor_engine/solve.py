@@ -5201,7 +5201,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
                    numeric_scales=ctx.numeric_records,
                    stated=_stated(graph, assumptions, change) + ctx.regimes + _tied_stated(graph, assumptions)
                    + _copies_stated(assumptions) + _grown_starts_stated(assumptions)
-                   + _position_gradient_stated(graph, assumptions)
+                   + _position_gradient_stated(graph, assumptions) + _position_transport_stated(graph)
                    + crossover.stated(c for cs in crossovers.values() for c in cs),
                    noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                           for t in graph.tensors.values()} if noise else {},
@@ -5429,6 +5429,22 @@ def _grown_starts_stated(a: Assumptions) -> tuple:
     return (Stated("streams read at their start's change",
                    f"stream {streams}: its zero-init writes are bounded over depth against max(init, its start's "
                    "change); the change overtakes the init only above a crossover width set by the base lr"),)
+
+
+def _position_transport_stated(graph: Graph) -> tuple:
+    """Transport needs covariance of the subsets and groups actually read, beyond a global effective count."""
+    uses = sorted(op.output.name for op in graph.ops if op.attrs.get("position_transport"))
+    if not uses:
+        return ()
+    return (Stated("uniform position-covariance transport",
+                   f"{', '.join(uses)}: transporting the declared P_eff assumes equal marginal variances and a "
+                   "common nonnegative off-diagonal covariance at the declaration's input positions, preserved "
+                   "by each selected subset (including gradient support); disjoint groups merged along a lineage "
+                   "have equal sizes and obey that same covariance law. The resulting use-level covariance is "
+                   "assumed to follow positions.transported through intervening primitives. A global average "
+                   "off-diagonal correlation does not establish this premise. In particular x_ij = z_i with "
+                   "independent rows and identical columns violates it: selecting a row has P_eff = 1 even when "
+                   "the full input has P_eff = T. Without this premise the transported reading is unproved."),)
 
 
 def _position_gradient_stated(graph: Graph, a: Assumptions) -> tuple:

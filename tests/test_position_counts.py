@@ -570,7 +570,7 @@ def _row(declared: Mono, select: bool, before: bool) -> Graph:
 @pytest.mark.parametrize("before", [False, True])
 @pytest.mark.parametrize("declared", [Mono.of(length=1), Mono.of(length=Fraction(1, 2))])
 def test_a_selected_row_keeps_the_declared_correlation_like_a_row_input(declared, before, gradient_scale):
-    """A subset of equicorrelated positions keeps their correlation 1 / P_eff (claims.EQUICORRELATED_SUM), so one row
+    """Under the explicit uniform covariance premise, a subset keeps its correlation 1 / P_eff, so one row
     of T^2 positions reads min(T, P_eff) independent ones, as an input of that row's T positions; averaging the T^2
     down to T (the merge law) would leave one. W after the row reads its positions, W before it the ones its gradient
     reaches."""
@@ -582,6 +582,108 @@ def test_a_selected_row_keeps_the_declared_correlation_like_a_row_input(declared
         assert actual.params[name].grad == expected.params[name].grad
         assert actual.params[name].mu == expected.params[name].mu
     assert parameterize(actual, ADAM) == parameterize(expected, ADAM)
+
+
+@pytest.mark.parametrize("gradient_scale", ["training", "init"])
+@pytest.mark.parametrize("before", [False, True])
+def test_row_transport_states_the_covariance_premise_a_global_effective_count_cannot_prove(before, gradient_scale):
+    """x_ij=z_i and equicorrelated data both have P_eff=T globally, but a selected row of the former has P_eff=1."""
+    length = 8
+    positions = [(i, j) for i in range(length) for j in range(length)]
+    # Unit variances; two entries have covariance one exactly when their independent row sources coincide.
+    covariance_sum = sum(i == k for i, j in positions for k, l in positions)
+    assert Fraction(len(positions) ** 2, covariance_sum) == length
+    row = [(0, j) for j in range(length)]
+    assert Fraction(len(row) ** 2, sum(i == k for i, j in row for k, l in row)) == 1
+
+    assumptions = Assumptions(gradient_scale=gradient_scale)
+    declared = Mono.of(length=1)
+    actual = derive_for(_row(declared, True, before), ADAM, assumptions)
+    premise, = (s for s in actual.stated if s.name == "uniform position-covariance transport")
+    assert "W" in premise.statement and "readout" in premise.statement
+    assert "common nonnegative off-diagonal covariance" in premise.statement
+    assert "selected subset (including gradient support)" in premise.statement
+    assert "x_ij = z_i" in premise.statement and "violates" in premise.statement
+    control = derive_for(_row(declared, False, before), ADAM, assumptions)
+    assert all(s.name != premise.name for s in control.stated)
+
+
+@pytest.mark.parametrize("query_power,key_power", [(2, 1), (1, 2)])
+@pytest.mark.parametrize("given", [False, True])
+@pytest.mark.parametrize("raw", [False, True])
+def test_a_rectangular_window_refuses_underived_query_coverage(query_power, key_power, given, raw):
+    """Q=T^2,K=T,w=4 reaches Theta(T) queries, not all Q; supplying per-row counts cannot prove coverage."""
+    queries, keys = Mono.of(length=query_power), Mono.of(length=key_power)
+    graph = Graph(seq=queries)
+    width = graph.dim("width", width=1)
+    x, memory = (graph.input(name, width, encoding="dense") for name in ("x", "memory"))
+    memory.layout = ("batch", keys, width)
+    q = graph.linear(x, width, "query")
+    k, v = (graph.linear(memory, width, name) for name in ("key", "value"))
+    if raw:
+        scores = graph.input("scores", width, encoding="dense")
+        scores.layout = ("batch", queries, keys, width)
+    else:
+        scores = graph.contract(q, k, over=width, name="scores", keys=keys, queries=queries)
+    scores = graph.gain(scores, "temperature", ())
+    counts = {"keys": ONE, "queries": ONE} if given else {}
+    with pytest.raises(ValueError, match="rectangular window coverage not derived"):
+        masked = graph.keymask(scores, "window", "window", count=4, **counts)
+        probs = graph.sink_softmax(masked, "probs", mask="none")
+        graph.loss(graph.linear(graph.attend(probs, v, "attended"), graph.dim("out"), "readout"))
+        bind(graph)
+
+
+def test_a_pair_support_reader_refuses_key_coverage_greater_than_the_key_set():
+    from tensor_engine.primitives.base import PairCounts, pair_support
+
+    keys, queries = Mono.of(length=1), Mono.of(length=2)
+    graph = Graph(seq=queries)
+    feature = graph.dim("feature")
+    q, k = (graph.input(name, feature, encoding="dense") for name in ("q", "k"))
+    scores = graph.contract(q, k, over=feature, name="scores", keys=keys, queries=queries)
+    with pytest.raises(ValueError, match="mask coverage not derived"):
+        pair_support(PairCounts(ONE, ONE), scores)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_equal_mask_counts_do_not_certify_a_window_block_intersection(reverse):
+    """Both masks have Theta(T) pairs separately; their intersection has exactly three pairs for T>=5."""
+    for length in (5, 8, 32):
+        pairs = {(q, k) for q in range(length) for k in range(length)
+                 if k <= q and q - k < 4 and k < q // 2}
+        assert pairs == {(2, 0), (3, 0), (4, 1)}
+    length = Mono.of(length=1)
+    graph = Graph(seq=length)
+    width, block = graph.dim("width", width=1), graph.dim("block", base_size=2)
+    x = graph.input("x", width, encoding="dense")
+    q, k, v = (graph.linear(x, width, name) for name in ("query", "key", "value"))
+    scores = graph.gain(graph.contract(q, k, over=width, name="scores"), "temperature", ())
+    masks = [("window", {"count": 4}), ("blocks", {"block": block})]
+    if reverse:
+        masks.reverse()
+    first, second = masks
+    masked = graph.keymask(scores, "first", first[0], **first[1])
+    with pytest.raises(ValueError, match="mask intersection not derived"):
+        masked = graph.keymask(masked, "second", second[0], **second[1])
+        probs = graph.sink_softmax(masked, "probs", mask="none")
+        graph.loss(graph.linear(graph.attend(probs, v, "attended"), graph.dim("out"), "readout"))
+        bind(graph)
+
+
+@pytest.mark.parametrize("share", [Mono.of(length=-1), ONE])
+def test_equal_reach_summaries_without_a_common_mask_witness_refuse_intersection(share):
+    from tensor_engine.positions import Reach
+
+    if share != ONE:
+        with pytest.raises(ValueError, match="overlap is not derived"):
+            Reach(share, ONE, ONE).within(Reach(share, ONE, ONE), "equal counts")
+    with pytest.raises(ValueError, match="overlap is not derived"):
+        Reach(share, ONE, ONE, frozenset({object()})).within(
+            Reach(share, ONE, ONE, frozenset({object()})), "different masks")
+    witness = frozenset({object()})
+    reached = Reach(share, ONE, ONE, witness)
+    assert reached.within(Reach(share, ONE, ONE, witness), "same mask") == reached
 
 
 def _windowed(length: Mono) -> Graph:
