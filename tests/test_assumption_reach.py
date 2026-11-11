@@ -277,6 +277,16 @@ def test_family_parameters_are_distinct_per_model():
     assert reach.family_reach(dump)[name]["params"] == 2 + 1
 
 
+def test_a_family_renamed_since_an_older_dump_keeps_its_own_row():
+    """An older `--json` dump names a family the inventory no longer has (renamed since): `--compare` reads it as its
+    own row, not a crash."""
+    dump = {"m": {"stated": {"gone": {"rung": Rung.STATED.value, "status": Rung.STATED.value,
+                                      "family": "a family since renamed", "params": ["p"]}}, "not_maximal": []}}
+    rows = reach.family_reach(dump)
+    assert rows["a family since renamed"]["models"] == {"m"} and rows["a family since renamed"]["params"] == 1
+    assert set(reach.inventory()) < rows.keys()
+
+
 def test_every_inventory_family_has_a_row_and_unexercised_ones_are_marked():
     name, dump = dump_of(("m", "first", ["p"]))
     rows = reach.family_reach(dump)

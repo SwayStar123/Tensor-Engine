@@ -190,7 +190,8 @@ def family_reach(dump: dict[str, dict]) -> dict[str, dict]:
     reach = {name: {"rungs": set(), "models": set(), "pairs": set()} for name in inventory()}
     for model, entry in dump.items():
         for a in entry["stated"].values():
-            row = reach[a["family"]]
+            # a family no longer in the inventory (an older dump, before a rename) keeps its own row
+            row = reach.setdefault(a["family"], {"rungs": set(), "models": set(), "pairs": set()})
             row["rungs"].add(a["rung"])
             row["models"].add(model)
             row["pairs"].update((model, param) for param in a["params"])
