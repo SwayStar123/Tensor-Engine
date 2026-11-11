@@ -25,7 +25,7 @@ from typing import Callable, Collection, Iterable, NamedTuple
 from . import copies as copy_sets, provenance, rule_memo, rules
 from .assumptions import EXACT_COPIES, ZERO_PRODUCTS, Assumptions, GradientScale, Propagation, Stated
 from .errors import ScaleTooComplex
-from .exponents import ONE, Envelope, Mono, Scale, is_envelope, mono_max, normal, ray_label, witness
+from .exponents import ONE, Mono, Scale, is_envelope, mono_max, normal, ray_label, witness
 from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
