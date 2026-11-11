@@ -1,5 +1,6 @@
 """Sequence-length axis: attention averaging over T key positions (the muS observation)."""
 from dataclasses import replace
+from fractions import Fraction
 from functools import lru_cache
 
 import pytest
@@ -9,7 +10,7 @@ from tensor_engine import ADAM, Assumptions, Graph, Mono, derive, derive_for, pa
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import mono_max
-from tensor_engine.provenance import score_input
+from tensor_engine.provenance import across_overlaps, score_input
 
 from tensor_engine.model_zoo.models import attention_block
 
@@ -142,10 +143,10 @@ def test_attention_over_beta_half_tokens_follows_the_derived_read():
 
 
 def _normed_attention(own_values: bool, seq: Mono, normed: bool = True, features: int = 0,
-                      coupled: bool = False) -> Graph:
+                      coupled: bool = False, key_order: tuple | None = None) -> Graph:
     """q, k, v maps of one input of ``features`` width powers (0: fixed size), ``normed`` (``coupled``: its statistic
     summed over positions too; ``own_values``: v of an input of their own), scores contracted over a growing head dim at
-    a derived multiplier, softmax over ``seq`` positions."""
+    a derived multiplier, softmax over ``seq`` positions; ``key_order``: the keys' executed axes permuted so."""
     g = Graph(seq=seq)
     feats, d, heads, hd = g.dim("feats", width=features), g.dim("d", width=1), g.dim("heads"), g.dim("hd", width=1)
 
@@ -155,6 +156,8 @@ def _normed_attention(own_values: bool, seq: Mono, normed: bool = True, features
         return g.norm(h, f"h_{name}", over=over) if normed else h
     h = stream("x")
     q, k = g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_k")
+    if key_order is not None:
+        k = g.reshape(k, k.dims, "permuted_keys", order=key_order)
     v = g.linear(stream("y") if own_values else h, (heads, hd), "W_v")
     o = g.attend(g.softmax(g.contract(q, k, over=hd, name="scores", scale=None), "probs"), v, "o")
     g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
@@ -255,6 +258,39 @@ def test_attention_over_slot_coupled_norm_keeps_its_coherent_upper_bound():
     assert d.forward["o"] == d.forward["W_v"]
     assert [i.split(";")[0] for i in d.issues] == [
         "o: attend reads its operands coherent across its growing count, attained at Theta(1) logits"]
+
+
+def test_keys_read_at_other_positions_than_the_values_keep_the_coherent_upper_bound():
+    """Keys with batch and position swapped (equal counts) read h[s, b] where the values read h[b, s]: no score-value
+    covariance through one Gram (P36 needs q, k, v at corresponding positions), so the read stays coherent and the
+    shrinking scores are reported; the unpermuted control reads its overlap."""
+    permuted, control = (_normed_attention(False, N(1), key_order=order) for order in ((1, 0, 2, 3), None))
+    assert across_overlaps(permuted) == () and across_overlaps(control) == (("o", Mono()),)
+    d = derive_for(permuted, ADAM)
+    assert d.forward["o"] == d.forward["W_v"]
+    assert [i.split(";")[0] for i in d.issues] == [
+        "o: attend reads its operands coherent across its growing count, attained at Theta(1) logits"]
+
+
+def _headed_lookup_attention(normed_over_heads: bool) -> Graph:
+    """A lookup to (heads, d), normed over d (or over (heads, d)), fresh q, k, v maps over d to head_dim, heads = d =
+    head_dim = width, seq ~ width^4."""
+    g = Graph(seq=N(4))
+    vocab, heads, d, hd = g.dim("vocab"), g.dim("heads", width=1), g.dim("d", width=1), g.dim("head_dim", width=1)
+    h = g.norm(g.linear(g.input("tokens", vocab), (heads, d), "embed"), "ln",
+               over=(heads, d) if normed_over_heads else (d,))
+    q, k, v = (g.linear(h, hd, f"W_{c}", over=(d,)) for c in "qkv")
+    o = g.attend(g.softmax(g.contract(q, k, over=hd, name="scores", scale=None), "probs"), v, "attn")
+    g.loss(g.linear(g.reshape(o, (g.dim("merged", width=2),), "merge"), vocab, "unembed"))
+    return g
+
+
+def test_the_overlap_is_over_the_coordinates_the_maps_contract():
+    """Maps over d keep heads apart: one Gram per head over d, P^1/2 = d^-1/2 (not (heads d)^-1/2); a norm over
+    (heads, d) leaves each head's |h|^2 free (not P36's |u|^2 = n over the contracted d), so no overlap is derived."""
+    g = _headed_lookup_attention(False)
+    assert across_overlaps(g) == (("attn", g.tensors["ln"].dims[1].size * Fraction(-1, 2)),)
+    assert across_overlaps(_headed_lookup_attention(True)) == ()
 
 
 def test_an_overlap_assumption_replaces_the_derived_one():

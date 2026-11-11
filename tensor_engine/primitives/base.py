@@ -60,7 +60,7 @@ from enum import Enum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
-from .. import lineage, provenance, rules
+from .. import coordinates, lineage, provenance, rules
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
@@ -460,6 +460,11 @@ class Primitive:
         `attainment.InitStructure` also requires m not identically zero; m >= eps beyond that is the stated
         `norm eps dominance`."""
         return False
+
+    def renormalised_axes(self, op: Op) -> tuple[int, ...] | None:
+        """The output's feature axes one statistic of a renormalising op (`renormalises_output`) spans, each position
+        and each coordinate of the other axes on its own; None: not one such statistic."""
+        return None
 
     def averaging(self, op: Op, i: int) -> Averaging | None:
         """How input i enters the output when the op weights and sums it over positions (None: it does not)."""
@@ -1576,6 +1581,19 @@ def value_path(t) -> tuple:
         path.append((t.producer, kept[0]))
         t = t.producer.inputs[kept[0]]
     return t, path
+
+
+def held_values(t) -> tuple | None:
+    """(root, held, path): `value_path`'s, ``held`` the root coordinate each feature coordinate of ``t`` holds at the
+    same position (`coordinates`, composed from the rules' exact index maps, `Primitive.held_coordinates`); None where
+    a rule on the path has no exact map (a moved position, a slice: not guessed)."""
+    from . import of
+    root, path = value_path(t)
+    held = coordinates.source(root.name, root.dims)
+    for op, _ in reversed(path):
+        if (held := of(op).held_coordinates(op, held)) is None:
+            return None
+    return root, held, path
 
 
 def _upstream(t, known=()) -> list:
