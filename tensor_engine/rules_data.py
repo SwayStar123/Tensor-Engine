@@ -170,7 +170,6 @@ def _ablations(derivation: Derivation):
     }
     # a member's label key: init_coherent holds tensors, across_overlaps (op, Mono) pairs, the rest names
     member_key = {"init_coherent": lambda tensor: tensor.name, "across_overlaps": lambda pair: pair[0]}
-    seen: set[str] = set()
     for item in fields(assumptions):
         name = item.name
         # desiderata below; held selections are a measurement's reading; the margin law's beta has no vocabulary
@@ -220,17 +219,15 @@ def _ablations(derivation: Derivation):
         elif name in structural_items:
             # These have already been structurally resolved by derive. Toggle one selected
             # item at a time, including applicable items absent from an empty override.
-            selected = value or ()
-            members = tuple(dict.fromkeys((*structural_items[name], *selected)))
-            for member in members:
-                alternative = (tuple(item for item in selected if item != member)
-                               if member in selected else selected + (member,))
-                key = member_key.get(name, str)(member)
-                label = f"assumption:{name}:{key}"
-                if label in seen:
-                    raise DerivationError(f"two {name} members share the label {label!r}")
-                seen.add(label)
-                yield label, replace(assumptions, **{name: alternative})
+            # one member per key, a selected entry replacing the structure's (an overlap override): a selected member's
+            # alternative drops it (an average's coherent end), an unselected one's adds it
+            selected, key = value or (), member_key.get(name, str)
+            chosen = {key(item) for item in selected}
+            members = {key(item): item for item in structural_items[name]} | {key(item): item for item in selected}
+            for label, member in members.items():
+                alternative = (tuple(item for item in selected if key(item) != label)
+                               if label in chosen else selected + (member,))
+                yield f"assumption:{name}:{label}", replace(assumptions, **{name: alternative})
             continue
         for alternative, ablated in _alternatives(assumptions, name):
             yield f"assumption:{name}:{alternative}", ablated
