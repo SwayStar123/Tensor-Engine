@@ -752,7 +752,8 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             t = op.inputs[i]
             axis = t.dims.index(dim)
             repeated = lineage.repeated_along(lineages[t.name], axis, dim.base_size)
-            if repeated and not measurable.uncorrelated_along(measurable.analyse(graph, init), t, axis):
+            facts = measurable.analyse(graph, init)     # a dim on several axes: each may be the one contracted
+            if repeated and not all(measurable.uncorrelated_along(facts, t, k) for k, d in enumerate(t.dims) if d == dim):
                 rotated.append(f"{op.output.name} ({t.name} along {dim.name}: {_names(repeated)})")
         for i in dependence.layers:
             t = op.inputs[i]

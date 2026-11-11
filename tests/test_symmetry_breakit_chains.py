@@ -69,16 +69,13 @@ def _copied(norm: bool):
     return chain
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "provenance._correlated_operands maps the contracted Dim to its FIRST axis (t.dims.index(dim)): on an (F, F) "
-    "operand it checks axis 0 (a slice grid of the map, uncorrelated) while the contraction and rope run over axis 1, "
-    "the copies"))
 @pytest.mark.parametrize("norm", [False, True], ids=["copy-rope", "copy-l2norm-rope"])
 def test_duplicated_dim_copy_operand_is_stated(norm):
     """x = W h (F entries) copied along a new axis of the same dim, (F, F), rope and q . k over the last F: every entry
     along the contracted axis is x_i (c - s) or x_i (c + s) (normed: x_i replaced by sign(x_i) / sqrt F), so its pairs'
-    raw cross moments are products of those factors times E x_i^2, measured beyond the null over the iid rows i; the engine should state
-    `UNCORRELATED_COORDINATES` (it does with two distinct dims) but certifies the operand."""
+    raw cross moments are products of those factors times E x_i^2, measured beyond the null over the iid rows i: the
+    engine states `UNCORRELATED_COORDINATES` (each axis carrying the contracted dim must be certified; a rope over a
+    repeated dim certifies none)."""
     graph = _scores(_copied(norm), {"f": 8})
     largest, threshold = _cross_t(graph, {"vocab": 8, "d_model": 16, "f": 8}, unit_axis=0, draws=64)
     if largest <= threshold:

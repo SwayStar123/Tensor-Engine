@@ -38,7 +38,8 @@ class Rope(Primitive):
     def entry_maps(self, op):
         # rotates fixed pairs within ``over``: they keep zero cross moments where equal in second moment
         kept = "rotation_keeps_zero_cross_moments" in ROPE_PAIR_ZERO_CROSS_MOMENT.facts
-        return False, frozenset({op.output.dims.index(op.attrs["over"])} if kept else ())
+        dims = op.output.dims
+        return False, frozenset({dims.index(op.attrs["over"])} if kept and dims.count(op.attrs["over"]) == 1 else ())
 
     def output_layout(self, op):
         return op.inputs[0].physical_layout
