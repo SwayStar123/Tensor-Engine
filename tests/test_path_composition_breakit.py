@@ -165,7 +165,8 @@ def _row(traced, join):
     input of the readout ``out`` it feeds."""
     if join not in SEQUENCE:
         return "row"
-    (read,) = [op for op in traced.graph.ops if op.param is not None and op.param.name == traced.engine_name("out.weight")]
+    name = traced.engine_name("out.weight")
+    (read,) = [op for op in traced.graph.ops if op.param is not None and op.param.name == name]
     return read.inputs[0].name
 
 
@@ -254,20 +255,20 @@ def test_every_optimizer_keeps_a_parallel_sum_additive_for_one_step(optimizer):
 
 def test_two_separate_objectives_keep_a_returned_row_additive_and_a_shared_one_composes():
     """Each parameter trained by its own loss input only: the row they both reach (returned, read by no loss) adds,
-    which the guard over-includes (every pair composes past one step: a loss or the optimizer may couple them, as the
-    counterexamples below do). Control: the row feeds the first loss input."""
+    which the guard over-includes on purpose (every pair composes past one step: a loss or the optimizer may couple
+    them, as the tests below measure). Control: the row feeds the first loss input."""
     assert _verdict("two_objectives", "a.weight", "b.weight", 2)
     assert _second("two_objectives", "a.weight", "b.weight", 2, loss=_every) < ADDITIVE
     assert _verdict("two_objectives_shared", "a.weight", "b.weight", 2)
     assert _second("two_objectives_shared", "a.weight", "b.weight", 2, loss=_every) > NON_ADDITIVE
 
 
-def test_counterexample_a_trained_second_output_is_not_a_loss_input():
-    """COUNTEREXAMPLE: the frontend marks only the first returned tensor a loss input (`Graph.loss`), so a loss on the
-    second output (an auxiliary head, read by the training loss) is invisible to the several-step clause, which then
-    calls the two reaches parallel although b's later gradient reads a's state through the curved loss."""
+def test_a_loss_on_an_unmarked_second_output_couples_past_one_step():
+    """Former counterexample: the frontend marks only the first returned tensor a loss input (`Graph.loss`), so a
+    shared-loss-input clause missed a loss on the second output, through which b's later gradient reads a's state."""
     second = _second("aux_returned", "a.weight", "b.weight", 2, loss=_every)
-    assert _verdict("aux_returned", "a.weight", "b.weight", 2) or second <= COUNTEREXAMPLE, second
+    assert _verdict("aux_returned", "a.weight", "b.weight", 2)
+    assert second > COUNTEREXAMPLE, second
 
 
 def test_control_an_objective_marked_second_output_composes():
@@ -275,12 +276,12 @@ def test_control_an_objective_marked_second_output_composes():
     assert _second("aux_objective", "a.weight", "b.weight", 2, loss=_every) > NON_ADDITIVE
 
 
-def test_counterexample_a_loss_coupling_two_loss_inputs():
-    """COUNTEREXAMPLE: a reaches only the first loss input, b only an `objective`; the objective's loss is a KL to the
-    first output, detached (the form of the release indexer KL), so b's second gradient reads a's first step. The
-    several-step clause asks only for one loss input both reach."""
+def test_a_loss_coupling_two_loss_inputs_couples_past_one_step():
+    """Former counterexample: a reaches only the first loss input, b only an `objective` whose loss is a KL to the
+    first output, detached (the release indexer KL's form), so b's second gradient reads a's first step."""
     second = _second("two_objectives", "a.weight", "b.weight", 2, loss=_distilled)
-    assert _verdict("two_objectives", "a.weight", "b.weight", 2) or second <= COUNTEREXAMPLE, second
+    assert _verdict("two_objectives", "a.weight", "b.weight", 2)
+    assert second > COUNTEREXAMPLE, second
 
 
 def test_control_a_coupled_loss_on_a_shared_loss_input_composes():
@@ -288,12 +289,14 @@ def test_control_a_coupled_loss_on_a_shared_loss_input_composes():
     assert _second("two_objectives_shared", "a.weight", "b.weight", 2, loss=_distilled) > NON_ADDITIVE
 
 
-def test_counterexample_a_global_gradient_clip_couples_separate_losses():
-    """COUNTEREXAMPLE: under a global gradient-norm clip (the release training's), each step scales every update by
+def test_a_global_gradient_clip_couples_separate_losses_past_one_step():
+    """Former counterexample: under a global gradient-norm clip (the release training's), each step scales every update
+    by
     the norm of all gradients, so a's second step reads b's moved gradient though no loss input is shared (separate
-    objectives, without the clip, measure additive: `test_two_separate_objectives...`)."""
+    objectives, without the clip, measure additive: the separate-objectives test above)."""
     second = _second("two_objectives", "a.weight", "b.weight", 2, loss=_every, optimizer=_Clipped)
-    assert _verdict("two_objectives", "a.weight", "b.weight", 2) or second <= COUNTEREXAMPLE, second
+    assert _verdict("two_objectives", "a.weight", "b.weight", 2)
+    assert second > COUNTEREXAMPLE, second
 
 
 def test_control_a_global_gradient_clip_on_a_shared_loss_input_composes():

@@ -1,7 +1,7 @@
 """Path composition's soundness: when two reaches compose (the row's change has a second difference in them) and
-which monomials a row's RMS² can hold. What is proved is the algebra behind the rule's affine-join test and the clique-pair
-family; the link from a graph's `Primitive.affine` / `linear_inputs` to the abstract affine map, `composes` on a graph
-(including its several-step and shared-parameter verdicts) and the Gram's sign are stated.
+which monomials a row's RMS² can hold. What is proved is the algebra behind the rule's affine-join test and the
+clique-pair family; the link from a graph's `Primitive.affine` / `linear_inputs` to the abstract affine map,
+`composes` on a graph (including its several-step and shared-parameter verdicts) and the Gram's sign are stated.
 
 Lean: statements generated into `formal/TensorEngine/Generated/PathComposition.lean`; definitions and proofs in
 `formal/TensorEngine/Proofs/PathComposition/*.lean` (collected in `Proofs/PathComposition.lean`)."""
@@ -84,7 +84,8 @@ COUPLED_STEPS = Claim(
     name="coupled_steps_second_difference",
     used_by=("the several-step rule of `composes` in `path_composition.py`: why separate reaches are not assumed "
              "parallel over steps"),
-    statement=("A shared curved loss couples the reaches from the second step (a witness that separation fails): two scalars whose rates a, b scale the "
+    statement=("A shared curved loss couples the reaches from the second step (a witness that separation fails): "
+               "two scalars whose rates a, b scale the "
                "gradient x + y + 1 of the loss (x + y + 1)^2 / 2, read as the row x + y after T steps from 0, have "
                "zero second difference at T = 1 and 2 a b at T = 2 (nonzero for a, b != 0)."),
     terms=(),
@@ -96,8 +97,8 @@ COUPLED_STEPS = Claim(
 FAMILY_CONTAINMENT = Claim(
     name="family_containment",
     used_by=("the clique-pair family behind `atoms` in `path_composition.py` and `mix_atoms` in "
-             "experiments/release/coord.py: a row's RMS² lies in the nonnegative cone of its monomials (the twin-class "
-             "enumeration and `mix_atoms`' kind quantisation are checked against brute force in "
+             "experiments/release/coord.py: a row's RMS² lies in the nonnegative cone of its monomials (the "
+             "twin-class enumeration and `mix_atoms`' kind quantisation are checked against brute force in "
              "tests/test_path_composition.py only)"),
     statement=("Paths i read the factor sets A_i (each a clique of the relation `composes`, `IsClique`) with a "
                "nonnegative Gram G (stated). The row's RMS² = sum_ij G_ij prod_(k in A_i) z_k prod_(k in A_j) z_k "

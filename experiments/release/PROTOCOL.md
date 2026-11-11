@@ -1212,6 +1212,6 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   and 166 (DeepSeek). Cost: Compute, gate 1a.1.
 - 2026-11-11, before any release stage ran (realizable path products; task 126): a mixed row's null family keeps only
   the products a term can read: A ⊎ B over sets of pairwise composing reaches (`path_composition`: one feeds the
-  other, they meet at a curved or multiplying op, or over several steps they reach one loss), not every subset of
+  other, they meet at a curved or multiplying op, or they share a parameter; past one step every pair), not every subset of
   the reaching crossovers. On Llama every tied pair composes (each block's writes reach the next through the stream;
   measured non-additive, 3-50 %), so its families, and the gate, are unchanged.

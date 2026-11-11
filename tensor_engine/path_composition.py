@@ -114,8 +114,16 @@ def atoms(kinds: list, related: set[tuple[int, int]]) -> set[tuple]:
     ``related`` (i < j, `composing`): a realizable set is a clique, the empty one included. Each atom is a sorted
     tuple of (kind, reads), one entry per reach it reads once or twice. Twin reaches (one kind, one neighbourhood
     apart from each other) are counted per class, never enumerated one by one. Cost: pairs of cliques of the
-    twin-class graph, up to 4^classes when every distinct-kind class composes, versus the 3^m it replaces."""
+    twin-class graph; where every pair composes (any row past one step), the per-kind counts read once and twice
+    directly, as many as the atoms."""
     m = len(kinds)
+    if len(related) == m * (m - 1) // 2:      # every subset is a clique: per kind, any twice / once counts
+        counts = defaultdict(int)
+        for kind in kinds:
+            counts[kind] += 1
+        per_kind = [[[(kind, 2)] * twice + [(kind, 1)] * once
+                     for twice in range(n + 1) for once in range(n + 1 - twice)] for kind, n in counts.items()]
+        return {tuple(sorted(sum(choice, []))) for choice in product(*per_kind)}
     near = [{j for j in range(m) if (min(i, j), max(i, j)) in related and i != j} for i in range(m)]
     closed = defaultdict(list)
     for i in range(m):
