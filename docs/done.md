@@ -3,7 +3,8 @@
   disjoint support (reach: 1 use, Mixtral's fused gate/up), Lean claims, break-it rounds. The forward and init
   innovation kinds were deleted: neither reached a real model under its sound guard (innovation needs a proved
   cotangent lower bound along the backward path). `random backward independence` scoped to one pass at init (P48
-  6.4); no coefficient moves. `lean_cache` builds with
+  6.4). Break-it found and fixed: mean(LayerNorm) read Θ(1) (now an exact fixed sum in executed axes, stated on
+  every path), select keys off the dims, an unrecorded permuted layout keyed as trailing. `lean_cache` builds with
   `LAKE_RESTORE_ARTIFACTS`, so `lake env lean` tools see modules Lake reused from its cache.
 - **Master defects 2 (2026-11-10).** `weight_scales` reads a parameter #141 drops (`Derivation.dropped`: zero at init,
   loss-invariant, gpt's key biases) as zero, not "no derived rule"; the loop-change differential also refuses #149's
