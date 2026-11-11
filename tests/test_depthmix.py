@@ -167,7 +167,6 @@ def test_zero_query_reads_of_a_tied_stack_take_the_convex_bound():
     assert rules.forward(h.producer, [x, p], rules.ParamScales(None, None), ctx) == [x, p + weight[0]]
 
 
-@pytest.mark.slow
 def zero_query_reads(seeds) -> tuple[dict, dict]:
     """{(graph, read): Mean over ``seeds``} of the log-log slope of RMS(read) / RMS(embedding) along depth 2 .. 32 at
     init (`attnres_graph` and its tie, both at the untied parameterization; one seed per seed set), and the engine's
@@ -206,6 +205,7 @@ ZERO_QUERY_OFFSETS = {("tied", "read_attn0"): Mean(0.179, 0.023, 7), ("tied", "r
                       ("untied", "read_attn0"): Mean(0.100, 0.0066, 7), ("untied", "read_out"): Mean(0.137, 0.0075, 7)}
 
 
+@pytest.mark.slow
 def test_measured_zero_query_reads_of_a_tied_stack_do_not_shrink():
     """Executor at init (`zero_query_reads`, SETS seed sets): each read's slope is at the exponent the engine derives
     for its graph (tied L^0, untied L^-1/2) and rejects the other graph's with power. Tied reads reach the entries'
