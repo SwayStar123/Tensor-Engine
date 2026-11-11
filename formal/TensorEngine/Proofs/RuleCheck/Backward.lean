@@ -83,39 +83,65 @@ theorem backward_linear_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kin
   refine ⟨m, ?_, upper_of_upperSum hr u hm⟩
   rw [← hout.1, hm]
 
-/-- `backward` of an RMS norm: claims.RMS_NORM_BACKWARD, mean(dx²) ≤ mean(u²)/(ms + eps) with u = gain · dy: the
-    gradient times the gain over the input's RMS. The input RMS enters with coefficient -1, so it needs a LOWER bound
-    (`hx`: the input is at least of scale x; the engine passes the forward scale, which it treats as exact). -/
-theorem backward_norm_rms_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "norm") (hl : op.normKind ≠ "l2")
-    (x : Exp) (xr : List Exp) (g σ : Exp) (μ gr : Option Exp) (factor : Option Exp) (a : Assumptions) (s : Effects)
+/-- `backward` of an RMS norm or a centred norm, read by a claim `C` of shape g + gain - x (mean(dx²) ≤
+    mean(u²)/R², u = gain · dy): the gradient times the gain over the input's RMS. The input RMS enters with
+    coefficient -1, so it needs a LOWER bound (`hx`: the input is at least of scale x; the engine passes the forward
+    scale, which it treats as exact). -/
+theorem backward_norm_ratio_sound (hr : ∀ a, 0 ≤ r a) (C : Claim)
+    (hC : C.terms = [[("g", (1 : Rat)), ("gain", (1 : Rat)), ("x", (-1 : Rat))]]) (x g σ : Exp) (s : Effects)
     (out : List (Option Exp)) (s' : Effects)
+    (h : ((fun ts => [maxList ts]) <$> C.exponent [("g", g), ("gain", σ), ("x", x)]).run s = .ok (out, s'))
+    (qgx qg qw qx : ℝ → ℝ) (hg : Upper A r qg g) (hw : Upper A r qw σ) (hx : Lower A r qx x)
+    (h0 : Nonneg qg ∧ Nonneg qw ∧ Nonneg qx) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qgx N * qx N ≤ K * (qg N * qw N)) : ∃ m, out = [some m] ∧ Upper A r qgx m := by
+  obtain ⟨ts, h1, rfl⟩ := run_map_ok _ _ _ _ _ h
+  let Q : String → ℝ → ℝ := fun nm => if nm = "g" then qg else if nm = "gain" then qw else qx
+  have hq : ∃ K', ∀ N : ℝ, 1 ≤ N → qgx N ≤ K' * claimSum C Q N := by
+    refine ⟨K, fun N hN => ?_⟩
+    obtain ⟨c, hc, hcx⟩ := hx
+    have hxpos : 0 < qx N := lt_of_lt_of_le (mul_pos hc (Real.rpow_pos_of_pos (by linarith) _)) (hcx N hN)
+    simp [claimSum, termProd, hC, Q]
+    rw [Real.rpow_neg_one, ← div_eq_mul_inv]
+    rw [show K * (qg N * (qw N / qx N)) = K * (qg N * qw N) / qx N by ring, le_div_iff₀ hxpos]
+    exact hid N hN
+  obtain ⟨m, hm, hU⟩ := exponent_sound_max hr _ (by simp [hC]) _ ts s s' h1 Q
+    (fun _ _ p _ N hN => by
+      simp only [Q]; split_ifs
+      exacts [h0.1 N hN, h0.2.1 N hN, h0.2.2 N hN])
+    (by
+      simp only [hC, List.mem_singleton, forall_eq, Scaled, List.forall_mem_cons, lookupE, Q]
+      simp
+      exact ⟨hg, hw, hx⟩) qgx hq
+  exact ⟨m, by rw [hm], hU⟩
+
+/-- `backward` of an RMS norm: claims.RMS_NORM_BACKWARD (`backward_norm_ratio_sound`). -/
+theorem backward_norm_rms_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "norm") (hl : op.normKind ≠ "l2")
+    (hll : op.normKind ≠ "layer") (x : Exp) (xr : List Exp) (g σ : Exp) (μ gr : Option Exp) (factor : Option Exp)
+    (a : Assumptions) (s : Effects) (out : List (Option Exp)) (s' : Effects)
     (h : (backward op (x :: xr) g (some ⟨some σ, μ, gr⟩) factor a).run s = .ok (out, s'))
     (qgx qg qw qx : ℝ → ℝ) (hg : Upper A r qg g) (hw : Upper A r qw σ) (hx : Lower A r qx x)
     (h0 : Nonneg qg ∧ Nonneg qw ∧ Nonneg qx) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qgx N * qx N ≤ K * (qg N * qw N)) : ∃ m, out = [some m] ∧ Upper A r qgx m := by
   have heq : (backward op (x :: xr) g (some ⟨some σ, μ, gr⟩) factor a).run s
       = ((fun ts => [maxList ts]) <$> RMS_NORM_BACKWARD.exponent [("g", g), ("gain", σ), ("x", x)]).run s := by
+    simp [backward, hk, hl, hll, nth, need]
+  rw [heq] at h
+  exact backward_norm_ratio_sound hr _ (by simp [RMS_NORM_BACKWARD]) x g σ s out s' h qgx qg qw qx hg hw hx h0 K hid
+
+/-- `backward` of a centred norm (LayerNorm): claims.LAYER_NORM_BACKWARD (`backward_norm_ratio_sound`, x the centred
+    input's scale). -/
+theorem backward_norm_layer_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "norm")
+    (hl : op.normKind = "layer") (x : Exp) (xr : List Exp) (g σ : Exp) (μ gr : Option Exp) (factor : Option Exp)
+    (a : Assumptions) (s : Effects) (out : List (Option Exp)) (s' : Effects)
+    (h : (backward op (x :: xr) g (some ⟨some σ, μ, gr⟩) factor a).run s = .ok (out, s'))
+    (qgx qg qw qx : ℝ → ℝ) (hg : Upper A r qg g) (hw : Upper A r qw σ) (hx : Lower A r qx x)
+    (h0 : Nonneg qg ∧ Nonneg qw ∧ Nonneg qx) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qgx N * qx N ≤ K * (qg N * qw N)) : ∃ m, out = [some m] ∧ Upper A r qgx m := by
+  have heq : (backward op (x :: xr) g (some ⟨some σ, μ, gr⟩) factor a).run s
+      = ((fun ts => [maxList ts]) <$> LAYER_NORM_BACKWARD.exponent [("g", g), ("gain", σ), ("x", x)]).run s := by
     simp [backward, hk, hl, nth, need]
   rw [heq] at h
-  obtain ⟨ts, h1, rfl⟩ := run_map_ok _ _ _ _ _ h
-  let Q : String → ℝ → ℝ := fun nm => if nm = "g" then qg else if nm = "gain" then qw else qx
-  have hq : ∃ K', ∀ N : ℝ, 1 ≤ N → qgx N ≤ K' * claimSum RMS_NORM_BACKWARD Q N := by
-    refine ⟨K, fun N hN => ?_⟩
-    obtain ⟨c, hc, hcx⟩ := hx
-    have hxpos : 0 < qx N := lt_of_lt_of_le (mul_pos hc (Real.rpow_pos_of_pos (by linarith) _)) (hcx N hN)
-    simp [claimSum, termProd, RMS_NORM_BACKWARD, Q]
-    rw [Real.rpow_neg_one, ← div_eq_mul_inv]
-    rw [show K * (qg N * (qw N / qx N)) = K * (qg N * qw N) / qx N by ring, le_div_iff₀ hxpos]
-    exact hid N hN
-  obtain ⟨m, hm, hU⟩ := exponent_sound_max hr _ (by simp [RMS_NORM_BACKWARD]) _ ts s s' h1 Q
-    (fun _ _ p _ N hN => by
-      simp only [Q]; split_ifs
-      exacts [h0.1 N hN, h0.2.1 N hN, h0.2.2 N hN])
-    (by
-      simp only [RMS_NORM_BACKWARD, List.mem_singleton, forall_eq, Scaled, List.forall_mem_cons, lookupE, Q]
-      simp
-      exact ⟨hg, hw, hx⟩) qgx hq
-  exact ⟨m, by rw [hm], hU⟩
+  exact backward_norm_ratio_sound hr _ (by simp [LAYER_NORM_BACKWARD]) x g σ s out s' h qgx qg qw qx hg hw hx h0 K hid
 
 /-- `backward` of the causal softmax: claims.SOFTMAX_DERIVATIVE (spread attention: Σ_k dS_k² ≤ e^{4M} Σ_k v_k²/K²,
     so the score gradient's mean square is ≤ K' qg/n² for n = N^keys keys; `hid`). `hid` is essentially the

@@ -45,17 +45,18 @@ import torch
 
 from tensor_engine import derive_for
 from tensor_engine.assumptions import Checked, NotDerived
-from tensor_engine.exponents import Mono, ray_label
+from tensor_engine.exponents import ONE, Mono, ray_label
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterization import parameterize
+from tensor_engine.provenance import contractions
 from tensor_engine.solve import upstream_params
 
 from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REDUCED, REPLICAS
 from tests.cached import copied
 from tests.propagation_cases import read_snapshot
-from tests.propagation_prereg_shared import DERIVED, FRONTIER_KEYS
+from tests.propagation_prereg_shared import CAPPED_ISSUE, CAPPED_USES, DERIVED, FRONTIER_KEYS
 from tests.test_mhc_depth import behind_sinkhorns, mhc_projections, mixing_logits, upper_gradients
 
 
@@ -141,8 +142,9 @@ def shard(model, optimizer=None):
 
 
 # Under orthogonalised updates the routers' joint rule is not returned (evaluated at it, the residual streams do
-# not settle: findings 2026-10-14): each router keeps its per-axis product, named in `joint_optimality_unchecked`, at
-# which its input vanishes in training where width and the experts grow together (a degenerate read, reported).
+# not settle: findings 2026-10-14): each router keeps its per-axis product, named in `joint_optimality_unchecked` (by
+# its own coupled rule, or, with a vanishing built share, by its axis group's evaluation on the ray below), at which its
+# input vanishes in training where width and the experts grow together (a degenerate read, reported).
 # HyperP's sphere step reads the router's rank off the trace's counts (`calculus.declared_rank`): exactly its N
 # outputs, below the width at the base, which lifts its lr by sqrt(N) and keeps its scores Θ(1).
 ROUTER_DEGENERATE = {("deepseek_v4", "muon"), ("deepseek_v41", "muon"), ("kimi_k3", "muon"),
@@ -209,6 +211,21 @@ MHC_PROJECTIONS = {model: [f"{param.rpartition('.')[0]}.fn.weight" for _, param 
 # own-row step sizes eps at the smallest slice and keeps every slice at the rule.
 ROW_COUPLED = {"muon": "fixed-K Newton-Schulz saturates every slice", "dual": "declares no share (`RowBlocks`)",
                "deepseek_v41": "declares no share (`RowBlocks`)", "hyperp": "manifold's retraction couples them"}
+# DeepSeek under Adam: with built gradients cut at fixed-size tensors (the TP limit, `solve._backward_sweep`), the routed
+# experts' joint built share reaches min(1, (n / granularity)^1/2) with the crossed-fan inits held, where the built-part
+# evaluations of the routers, the experts' inputs (and on V4.1 others) exceed `exponents.MAX_MONOMIALS`: those uses are
+# read as the whole change built, each an issue, and the others keep their derived shares (the indexers' None)
+TOO_COMPLEX_SHARES = {("deepseek_v4", "adam"), ("deepseek_v41", "adam")}
+
+
+def pinned_uses(issues):
+    """The uses the leading issues name as pinned at the operator-norm bound for outgrowing the scale cap."""
+    uses = []
+    for match in map(CAPPED_ISSUE.fullmatch, map(str, issues)):
+        if match is None:
+            break
+        uses.append(match[1])
+    return uses
 
 
 def _issue(kind, op, tensor, ray, scale):
@@ -279,13 +296,34 @@ def define_tests(namespace):
         projections = mhc_projections(t.graph) if optimizer in ROW_COUPLED else []
         assert unresolved[:len(known)] == [_issue(*row) for row in known]
         row_coupled = unresolved[len(known):]
+        if (model, optimizer) in TOO_COMPLEX_SHARES:
+            capped = pinned_uses(row_coupled)
+            row_coupled = row_coupled[len(capped):]
+            shares = d.assumptions.propagation
+            assert capped and all(shares.share(use) == ONE for use in capped)
+            if registry(replica_tier)[model] is REPLICAS[model]:    # a reduced replica of fewer blocks pins fewer uses
+                assert capped == CAPPED_USES[model]
+            # beside the pinned ones, exact shares kept: None for the uses whose input reaches parameters only through a
+            # stop-gradient (the indexers)
+            carrying = {id(op) for op in d.graph.ops if op.kind != "stop_gradient"}
+            detached = {use.output.name for use in contractions(d.graph)
+                        if upstream_params(use.inputs) and not upstream_params(use.inputs, carrying)}
+            assert detached and {use for use, share in shares.shares if share is None} == detached
         assert [issue.params for issue in row_coupled] == [(name,) for name in projections]
         assert all(isinstance(issue, NotDerived) and ROW_COUPLED[optimizer] in issue for issue in row_coupled)
         if (model, optimizer) in ROUTER_DEGENERATE:
+            # a consistency check against the derivation's own propagation (which router's built share vanishes)
             routers = {name for name in d.params if ".router." in name}
-            kept = {note.reason.split(":")[0] for note in d.joint_optimality_unchecked
-                    if "coupled-rule evaluation failed" in note.reason and note.kind is Checked.KEPT}
-            assert kept == {f"mu[{name}]" for name in routers}
+            # a router with a vanishing built share is solved in its axis group, which fails first on the degenerate
+            # read's ray; one whose whole change is built keeps its own coupled rule, whose evaluation fails
+            shared = {op.param.name for op in t.graph.ops if op.param is not None and op.param.name in routers
+                      and d.assumptions.propagation.share(op.output.name) != ONE}
+            kept = [note for note in d.joint_optimality_unchecked if note.kind is Checked.KEPT]
+            own = {note.reason.split(":")[0] for note in kept if "coupled-rule evaluation failed" in note.reason}
+            group = [note for note in kept if note.reason.startswith("every sigma / mu / alpha over (")
+                     and f"no stable point along {_ROUTER_RAY} (" in note.reason]
+            assert own == {f"mu[{name}]" for name in routers - shared}
+            assert bool(group) == bool(shared)
         rep = registry(replica_tier)[model]
         names = {t.engine_name(n) for n, _ in rep.build(**rep.defaults).named_parameters()}
         assert set(r) == names

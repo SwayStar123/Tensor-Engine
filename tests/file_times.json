@@ -420,7 +420,7 @@
  },
  "tests/test_damping_regime.py": {
   "fast": 0.3,
-  "slow": 148.6
+  "slow": 9280.0
  },
  "tests/test_delta_rule_value.py": {
   "fast": 18.1

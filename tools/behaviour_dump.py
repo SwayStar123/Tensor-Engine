@@ -55,8 +55,7 @@ def derivation() -> str:
     def show(d):
         out = []
         for n, r in d.params.items():
-            out.append(f"  param {n}: sigma={r.sigma} mu={r.mu} grad_out={r.grad_out} act={r.activation} "
-                       f"struct={r.structure}")
+            out.append(f"  param {n}: sigma={r.sigma} mu={r.mu} grad={r.grad} struct={r.structure}")
         for name in ("forward", "delta", "own", "grad"):
             for t, v in getattr(d, name).items():
                 out.append(f"  {name} {t}: {v}")

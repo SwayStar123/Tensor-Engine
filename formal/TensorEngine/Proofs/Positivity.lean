@@ -226,6 +226,16 @@ theorem rms_norm_backward_lower_init_scaling_holds : rms_norm_backward_lower_ini
   rw [← Real.rpow_add hN, ← Real.rpow_sub hN]
   congr 2; ring
 
+theorem layer_norm_backward_lower_init_identity_holds : layer_norm_backward_lower_init_identity := by
+  intro Ω _ _ n eps s x u hn heps hD hL2 horth hvar
+  exact Positivity.layer_backward_lower_init n eps s x u hn heps hD hL2 horth hvar
+
+theorem layer_norm_backward_lower_init_scaling_holds : layer_norm_backward_lower_init_scaling := by
+  intro N β γ ξ hN
+  simp only [rpow_sq_eq hN]
+  rw [← Real.rpow_add hN, ← Real.rpow_sub hN]
+  congr 2; ring
+
 theorem l2_norm_backward_lower_init_identity_holds : l2_norm_backward_lower_init_identity := by
   intro Ω _ _ n eps s x u hn heps hD hL2 horth hvar
   exact Positivity.l2_backward_lower_init n eps s x u hn heps hD hL2 horth hvar
@@ -334,6 +344,16 @@ theorem rms_norm_backward_lower_init_independent {Ω : Type*} [MeasureSpace Ω]
     (1 - 1 / (n : ℝ)) * (s ^ 2 / (meanSquare n x + eps))
       ≤ ∫ ω, meanSquare n (rmsnormVjp eps (fun j => u j ω) x) :=
   (Positivity.rms_backward_lower_init n eps s x u hn heps hD hL2
+    (uncorrelated_of_iIndepFun u hL2 hind hmean) hvar).2
+
+/-- `layer_norm_backward_lower_init` with independent, mean-zero gradient coordinates. -/
+theorem layer_norm_backward_lower_init_independent {Ω : Type*} [MeasureSpace Ω]
+    [IsProbabilityMeasure (volume : Measure Ω)] (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ)
+    (hn : 0 < n) (heps : 0 ≤ eps) (hD : 0 < meanSquare n (centre n x) + eps) (hL2 : ∀ j, MemLp (u j) 2)
+    (hind : iIndepFun u) (hmean : ∀ j, ∫ ω, u j ω = 0) (hvar : ∀ j, ∫ ω, (u j ω) ^ 2 = s ^ 2) :
+    (1 - 2 / (n : ℝ)) * (s ^ 2 / (meanSquare n (centre n x) + eps))
+      ≤ ∫ ω, meanSquare n (layernormVjp eps (fun j => u j ω) x) :=
+  (Positivity.layer_backward_lower_init n eps s x u hn heps hD hL2
     (uncorrelated_of_iIndepFun u hL2 hind hmean) hvar).2
 
 /-- `l2_norm_backward_lower_init` with independent, mean-zero gradient coordinates. -/
