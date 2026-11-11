@@ -267,6 +267,7 @@ def isolate(args, pytest_args) -> int:
     files = sorted({nodeid.split("::")[0] for nodeid in full})
     sampled = random.Random(args.seed).sample(sorted(full), min(args.tests, len(full)))
     work = Path(args.work)
+    (work / "bt").mkdir(parents=True, exist_ok=True)     # pytest makes a base temp, not its parent
     env = {k: v for k, v in os.environ.items() if not k.startswith(OWN_VARIABLES)}
 
     def alone(number_target):
