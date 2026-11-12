@@ -55,9 +55,9 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (30164 of 336143 lines); **claim-count share: 20%** (215 of 1071 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46464 of 336143 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 38336 lines, of which 20223 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 9%** (30786 of 337628 lines); **claim-count share: 20%** (216 of 1072 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (47218 of 337628 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 38398 lines, of which 20235 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -65,13 +65,13 @@ The line volume is dominated by a few large files. All bridge figures describe c
 |---|---:|---:|---|
 | rule | 30781 | 9.1% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 5 | 0.0% | claims -> executor (the training code reads the claim) |
-| rule model | 46464 | 13.8% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
+| rule model | 47218 | 14.0% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 61 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
-| cited | 48751 | 14.5% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 100392 | 29.9% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 107004 | 31.8% | none (research) |
+| cited | 48751 | 14.4% | cited in `used_by` only (no code reads it; at best a numeric test) |
+| extra | 100501 | 29.8% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| research | 107004 | 31.7% | none (research) |
 | unreached | 3038 | 0.9% | none (no root uses it) |
 
 ### Per area
@@ -244,7 +244,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 
 **Stated assumptions** (`assumptions.Stated`: every `Stated(...)` built with a literal name in `tensor_engine`, a name ending in … is an f-string's literal prefix; and the constants and class `assumes` holding one), with their audited disposition, the claims linked to them (`Stated.consequence` / `special_cases`, with each claim's bridge; neither discharges the assumption) and where they are built or held.
 
-*(a) Explicit assumption, its consequence proved given it (a special case too where listed)* (32):
+*(a) Explicit assumption, its consequence proved given it (a special case too where listed)* (33):
 
 - LayerNorm uncorrelated coordinates — conditional modelling assumption: LayerNorm's centring correction assumes a zero off-diagonal sum sum_{i != j} E[x_i x_j]; moment propagation remains open (P0.10.1); the backward's centring term at init is layer_norm_backward_lower_init; consequence proved: `Sums.centred_mean_square` (rule). At `assumptions.LAYER_NORM_UNCORRELATED`, `primitives.norm.LAYER_NORM_UNCORRELATED`
 - balanced exposure — conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router; consequence proved: `Routing.routed_effective_positions` (rule). At `assumptions.BALANCED_EXPOSURE`, `calculus.BALANCED_EXPOSURE`, `primitives.keymask.BALANCED_EXPOSURE`, `primitives.keymask.Keymask.assumes`, `primitives.route.BALANCED_EXPOSURE`, `primitives.route.Route.assumes`
@@ -296,7 +296,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - tested-use noncancellation — conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action; special case proved: `SignStein.sign_sum_second_moment` (cited), `SignStein.sign_sum_small_ball` (cited), `SignStein.sign_sum_coherent` (cited). At `assumptions.TESTED_USE_NONCANCELLATION`, `rules.TESTED_USE_NONCANCELLATION`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish; special case proved: `TrainedRules.propagation_zdot` (research), `Programs.netsor_transpose_zdot` (research). At `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 
-*(c) Explicit assumption, nothing proved* (231):
+*(c) Explicit assumption, nothing proved* (232):
 
 - Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
 - Gaussian response not derived — conditional transfer regime — a fixed-memory transform's response claims under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests on the stated response law it names. At `sde.schedule`
