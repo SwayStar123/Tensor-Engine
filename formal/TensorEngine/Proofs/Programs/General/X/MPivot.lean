@@ -346,6 +346,26 @@ def l2Form (u : ℕ) : plSub u →ₗ[ℝ] plSub u →ₗ[ℝ] ℝ :=
 lemma l2Form_apply {u : ℕ} (f g : plSub u) :
     l2Form u f g = ∫ ξ, (f : (Fin u → ℝ) → ℝ) ξ * (g : (Fin u → ℝ) → ℝ) ξ ∂(stdPi u) := rfl
 
+lemma l2Form_symm (u : ℕ) : ∀ f g : plSub u, l2Form u f g = l2Form u g f := fun f g => by
+  simp only [l2Form_apply]
+  congr 1
+  funext ξ
+  ring
+
+lemma l2Form_self_nonneg (u : ℕ) : ∀ f : plSub u, 0 ≤ l2Form u f f := fun f => by
+  rw [l2Form_apply]
+  exact integral_nonneg fun ξ => mul_self_nonneg _
+
+/-- A pseudo-Lipschitz f with E f(ξ)² = 0 vanishes at every row (continuous, N(0, I_u) has full support). -/
+lemma eq_zero_of_integral_mul_self {u : ℕ} {f : (Fin u → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hf : PseudoLipschitz f L p)
+    (h : ∫ ξ, f ξ * f ξ ∂(stdPi u) = 0) (ξ : Fin u → ℝ) : f ξ = 0 := by
+  by_contra hy
+  have := isOpenPosMeasure_stdPi u
+  have hp := integral_pos_of_integrable_nonneg_nonzero (μ := stdPi u) (x := ξ)
+    (hf.continuous.mul hf.continuous) (integrable_sq_of_pl hf) (fun ξ => mul_self_nonneg _) (mul_ne_zero hy hy)
+  simp only [Pi.mul_apply] at hp
+  linarith
+
 /-! ### Gram-Schmidt in L² for the limit row map, and the later-use pivot lemma -/
 
 variable (ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) {φ}
@@ -416,8 +436,7 @@ theorem pivot_sq_eq (hφ : JointPL φ) {K u : ℕ} (hu : u < K)
   let D : ℕ → plSub u := fun s => ⟨fun ξ => sg (stG mat tr σ φ u θ ξ) 1 s, hDpl s⟩
   have hΓ : (fun a b => l2Form u (X a) (X b)) = gramG mat tr σ φ u θ := rfl
   have hgs := gs_bilin (l2Form u) (cls mat tr) X D
-    (fun f g => by simp only [l2Form_apply]; congr 1; funext ξ; ring)
-    (fun f => by rw [l2Form_apply]; exact integral_nonneg fun ξ => mul_self_nonneg _)
+    (l2Form_symm u) (l2Form_self_nonneg u)
     (u := u) (by rw [hΓ]; exact hprev)
     (fun s hs hc => by
       rw [hΓ]
@@ -472,19 +491,11 @@ theorem pivot_ne_of_dep (hφ : JointPL φ) {K u j : ℕ} (hu : u < K) (hju : j <
     intro h
     exact hx (by linarith)
   obtain ⟨L, p, hpl⟩ := locPL_resStar mat tr σ ψ hφ K u
-  have hnz : ∃ y, resStar mat tr σ φ ψ K u y ≠ 0 := by
-    by_cases h0 : resStar mat tr σ φ ψ K u ξ = 0
-    · exact ⟨_, fun h => hres (h.trans h0.symm)⟩
-    · exact ⟨ξ, h0⟩
-  obtain ⟨y, hy⟩ := hnz
-  have := isOpenPosMeasure_stdPi u
-  have hpos := integral_pos_of_integrable_nonneg_nonzero (μ := stdPi u) (x := y)
-    (hpl.continuous.mul hpl.continuous) (integrable_sq_of_pl hpl) (fun ξ => mul_self_nonneg _) (mul_ne_zero hy hy)
   -- the earlier pivots nonzero, so the pivot is the L² norm of the residual
   by_contra h0
   have hsq := pivot_sq_eq mat tr σ ψ hφ hu hprev
   rw [h0] at hsq
   simp only [ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow] at hsq
-  exact absurd hsq hpos.ne'
+  exact hres ((eq_zero_of_integral_mul_self hpl hsq _).trans (eq_zero_of_integral_mul_self hpl hsq ξ).symm)
 
 end TensorEngine.Programs.GenX

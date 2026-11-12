@@ -8,7 +8,8 @@
    * `pivot_zero_of_span`: if X_u is a linear combination of the earlier X_s of its class, its pivot is 0
      (used for the EMPIRICAL Gram matrix of a program whose input is exactly in the span);
    * `dir_mem_span`: every direction D_s lies in the span of the X_t of its class (used to turn the LIMIT
-     identity X_u = Σ L_us D_s into a linear relation between the inputs). -/
+     identity X_u = Σ L_us D_s into a linear relation between the inputs);
+   * `gs_bilin0_cross`: B(X_a, D_t) = L_at for every pair of members of a class, in either order. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Chol
 
@@ -328,5 +329,81 @@ theorem dir_mem_span {u : ℕ} (L : ℕ → ℕ → ℝ) (lam : ℕ → ℝ) (D 
     · exact Submodule.zero_mem _
 
 end GS0
+
+section GSCross
+
+variable {E : Type*} [AddCommGroup E] [Module ℝ E] {B : E →ₗ[ℝ] E →ₗ[ℝ] ℝ} {N : ℕ} {c : ℕ → Fin N} {X : ℕ → E}
+
+/-- **Gram-Schmidt across a class** (positive semidefinite B, zero pivots allowed): B(X_a, D_t) = L_at for every
+    pair a, t < m of members of the class w, in either order. -/
+theorem gs_bilin0_cross (hB : ∀ x y, B x y = B y x) (hpos : ∀ x, 0 ≤ B x x) {m : ℕ} {w : Fin N} (D : ℕ → E)
+    (hD : ∀ s < m, c s = w → D s = (cholRec c (gramB B X) s s)⁻¹ •
+      (X s - ∑ t : Fin s, if c t = w then cholRec c (gramB B X) s t • D t else 0)) :
+    ∀ a < m, c a = w → ∀ t < m, c t = w → B (X a) (D t) = cholRec c (gramB B X) a t := by
+  set L := cholRec c (gramB B X) with hL
+  set res : ℕ → E := fun s => X s - ∑ t : Fin s, if c t = w then L s t • D t else 0 with hres
+  have hDt : ∀ t < m, c t = w → ∀ s < t, c s = c t → D s = (cholRec c (gramB B X) s s)⁻¹ •
+      (X s - ∑ r : Fin s, if c r = c t then cholRec c (gramB B X) s r • D r else 0) := by
+    intro t ht htc s hs hsc
+    rw [htc] at hsc ⊢
+    exact hD s (hs.trans ht) hsc
+  have hLz : ∀ s a, s < a → c s = c a → L s s = 0 → L a s = 0 := fun s a hsa hc h0 => by
+    rw [hL, cholRec_lt_same c _ hsa hc]
+    simp [← hL, h0]
+  have hDres : ∀ t < m, c t = w → D t = (L t t)⁻¹ • res t := fun t ht htc => hD t ht htc
+  -- the residual of t is orthogonal to the earlier directions of the class
+  have hF1 : ∀ t < m, c t = w → ∀ r < t, c r = w → B (D r) (res t) = 0 := by
+    intro t ht htc r hr hrc
+    obtain ⟨hA, hO, -, -⟩ := gs_bilin0 B c X hB hpos (u := t) D (hDt t ht htc)
+    simp only [← hL, htc] at hA hO
+    have horth : ∀ t1 < t, c t1 = w → ∀ t2 < t, c t2 = w → B (D t1) (D t2) = if t1 = t2 ∧ L t1 t1 ≠ 0 then 1 else 0 :=
+      fun t1 h1 hc1 t2 h2 hc2 => hO t2 h2 hc2 t1 h1 hc1
+    have h2 := bil_orth_sum0 (B := B) (c := c) D (fun r => L r r ≠ 0) hr hrc horth (L t)
+    show B (D r) (X t - ∑ t' : Fin t, if c t' = w then L t t' • D t' else 0) = 0
+    rw [map_sub, h2, hB, hA r hr hrc t le_rfl htc hr]
+    by_cases h0 : L r r = 0
+    · simp [h0, hLz r t hr (hrc.trans htc.symm) h0]
+    · simp [h0]
+  -- the residual of t has B-square L_tt²
+  have hF2 : ∀ t < m, c t = w → B (res t) (res t) = L t t ^ 2 := by
+    intro t ht htc
+    obtain ⟨-, -, hR, -⟩ := gs_bilin0 B c X hB hpos (u := t) D (hDt t ht htc)
+    simp only [← hL, htc] at hR
+    exact hR t le_rfl htc
+  have hF4 : ∀ a < m, c a = w → ∀ y, B (res a) y = L a a * B (D a) y := by
+    intro a ha hac y
+    by_cases h0 : L a a = 0
+    · have hnull : B (res a) (res a) = 0 := by rw [hF2 a ha hac, h0]; ring
+      rw [hB, psd_orth B hB hpos hnull y, h0, zero_mul]
+    · rw [hDres a ha hac, map_smul, LinearMap.smul_apply, smul_eq_mul]
+      field_simp
+  have hX : ∀ a, X a = res a + ∑ r : Fin a, if c r = w then L a r • D r else 0 := fun a => by
+    simp only [hres, sub_add_cancel]
+  intro a ha hac t ht htc
+  rcases lt_trichotomy t a with hta | rfl | hat
+  · obtain ⟨hA, -, -, -⟩ := gs_bilin0 B c X hB hpos (u := a) D (hDt a ha hac)
+    simp only [← hL, hac] at hA
+    exact hA t hta htc a le_rfl hac hta
+  · have hsum : B (∑ r : Fin t, if c r = w then L t r • D r else 0) (D t) = 0 := by
+      rw [bil_sum_ite_l]
+      refine Finset.sum_eq_zero fun r _ => ?_
+      split_ifs with hrc
+      · rw [hDres t ht htc, map_smul, smul_eq_mul, hF1 t ht htc r r.isLt hrc, mul_zero, mul_zero]
+      · rfl
+    rw [hX t, map_add, LinearMap.add_apply, hsum, add_zero, hDres t ht htc, map_smul, smul_eq_mul,
+      hF2 t ht htc]
+    by_cases h0 : L t t = 0
+    · simp [h0]
+    · field_simp
+  · have hXr : B (X a) (res t) = 0 := by
+      rw [hX a, map_add, LinearMap.add_apply, bil_sum_ite_l, hF4 a ha hac, hF1 t ht htc a hat hac, mul_zero,
+        zero_add]
+      refine Finset.sum_eq_zero fun r _ => ?_
+      split_ifs with hrc
+      · rw [hF1 t ht htc r (r.isLt.trans hat) hrc, mul_zero]
+      · rfl
+    rw [hDres t ht htc, map_smul, smul_eq_mul, hXr, mul_zero, hL, cholRec_gt c _ hat]
+
+end GSCross
 
 end TensorEngine.Programs

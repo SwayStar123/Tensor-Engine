@@ -5,6 +5,7 @@ import TensorEngine.Proofs.Gelu.Pointwise
 import TensorEngine.Proofs.Programs.Degenerate.Defs
 import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
 import TensorEngine.Proofs.Programs.General.X.MMom
+import TensorEngine.Proofs.Programs.General.X.MZdotDefs
 import TensorEngine.Proofs.Programs.General.X.MlpTDefs
 import TensorEngine.Proofs.Programs.Training.Defs
 import TensorEngine.Proofs.Programs.Transpose.Defs
@@ -559,6 +560,46 @@ def netsor_yang_zdot_identity : Prop :=
       Programs.GenX.yangA mat tr σ φ ψ K k j
         = ∫ ξ, fderiv ℝ (Programs.GenX.resStar mat tr σ φ ψ K k) ξ (Programs.GenX.yangDir mat tr σ φ ψ K k j)
             ∂(Programs.stdPi k))
+
+/-- Every NETSOR⊤+ program (`Programs.GenX`, moments allowed), φ jointly pseudo-Lipschitz, NO pivot hypothesis (0⁻¹ = 0). Stage-K limit row: ξ ~ N(0, I_K), Z = `zG`, x̃^a = `xStar`, Ẑ_j = `zHat` = Σ_(s in j's class) L_js ξ_s (L = `cholK K K`; linear in ξ, so jointly Gaussian). (1) Cov(Ẑ_i, Ẑ_j) = [same class] E x̃^i x̃^j; each class's Ẑ is independent of the rest. For each k, Ż_k = Z_k − Ẑ_k: (2) is a combination of the x̃^t, t < k of the opposite class; (3) E[x̃^t Ż_k] = E[Ẑ_t x̃^k]; (4) every a with C a = b (C_tt' = E x̃^t x̃^t', b_t = E Ẑ_t x̃^k) gives Ż_k at every row, so Rem F.2's C⁺b does; (5) every differentiable PL unwinding x̃^k = Φ(Ẑ_<k) gives Ż_k = Σ_t E[∂_tΦ] x̃^t (eqn:Zdot); (6) one exists if φ is differentiable in the row. By induction over k, (1), (2), (4) are Yang's recursive definition (σ_W² in x̃; θ̊ = E ψ read as Yang's for PL ψ); unused earlier uses get coefficient 0 (prose, not stated).
+    Used by: reading the limit of `netsor_moment_master_theorem` / `netsor_general_master_theorem` as Yang's Z of TP4 Def 7.3 / Remark F.2 at every program, zero pivots included (gap G3 of docs/formalization.md); `netsor_yang_zdot` is the nonzero-pivot special case. -/
+def netsor_zdot_identification_identity : Prop :=
+  ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
+    Programs.GenX.JointPL φ → ∀ K : ℕ,
+    (∀ i j : ℕ, i < K → j < K →
+      ∫ ξ, Programs.GenX.zHat mat tr σ φ ψ K i ξ * Programs.GenX.zHat mat tr σ φ ψ K j ξ ∂(Programs.stdPi K)
+        = if Programs.cls mat tr i = Programs.cls mat tr j then
+            Programs.GenX.gramG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) i j else 0) ∧
+    (∀ c : Fin (2 * M),
+      IndepFun (fun ξ (j : Fin K) => if Programs.cls mat tr j = c then Programs.GenX.zHat mat tr σ φ ψ K j ξ else 0)
+        (fun ξ (j : Fin K) => if Programs.cls mat tr j = c then 0 else Programs.GenX.zHat mat tr σ φ ψ K j ξ)
+        (Programs.stdPi K)) ∧
+    ∀ k (hk : k < K),
+      (∃ b : ℕ → ℝ, ∀ ξ, Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
+          = Programs.GenX.zHat mat tr σ φ ψ K k ξ + ∑ t : Fin k, if Programs.cls mat tr t = Programs.oppClass mat tr k
+              then b t * Programs.GenX.xStar mat tr σ ψ (φ := φ) K t ξ else 0) ∧
+      (∀ t < k, Programs.cls mat tr t = Programs.oppClass mat tr k →
+        ∫ ξ, Programs.GenX.xStar mat tr σ ψ (φ := φ) K t ξ
+            * (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
+              - Programs.GenX.zHat mat tr σ φ ψ K k ξ) ∂(Programs.stdPi K)
+          = ∫ ξ, Programs.GenX.zHat mat tr σ φ ψ K t ξ * Programs.GenX.xStar mat tr σ ψ (φ := φ) K k ξ ∂(Programs.stdPi K)) ∧
+      (∀ a : ℕ → ℝ, (∀ t < k, Programs.cls mat tr t = Programs.oppClass mat tr k →
+          ∑ t' : Fin k, (if Programs.cls mat tr t' = Programs.oppClass mat tr k then
+              a t' * Programs.GenX.gramG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) t t' else 0)
+            = ∫ ξ, Programs.GenX.zHat mat tr σ φ ψ K t ξ * Programs.GenX.xStar mat tr σ ψ (φ := φ) K k ξ
+                ∂(Programs.stdPi K)) →
+        ∀ ξ, Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
+          = Programs.GenX.zHat mat tr σ φ ψ K k ξ + ∑ t : Fin k, if Programs.cls mat tr t = Programs.oppClass mat tr k
+              then a t * Programs.GenX.xStar mat tr σ ψ (φ := φ) K t ξ else 0) ∧
+      (∀ Φ : (Fin k → ℝ) → ℝ, Differentiable ℝ Φ → (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz Φ L p) →
+        (∀ ξ, Programs.GenX.xStar mat tr σ ψ (φ := φ) K k ξ = Φ (fun j : Fin k => Programs.GenX.zHat mat tr σ φ ψ K j ξ)) →
+        ∀ ξ, Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
+          = Programs.GenX.zHat mat tr σ φ ψ K k ξ + ∑ t : Fin k, if Programs.cls mat tr t = Programs.oppClass mat tr k
+              then (∫ η, fderiv ℝ Φ (fun j : Fin k => Programs.GenX.zHat mat tr σ φ ψ K j η) (Pi.single t 1)
+                  ∂(Programs.stdPi K)) * Programs.GenX.xStar mat tr σ ψ (φ := φ) K t ξ else 0) ∧
+      ((∀ a (v : Fin a → ℝ), Differentiable ℝ (φ a v)) →
+        ∃ Φ : (Fin k → ℝ) → ℝ, Differentiable ℝ Φ ∧ (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz Φ L p) ∧
+          ∀ ξ, Programs.GenX.xStar mat tr σ ψ (φ := φ) K k ξ = Φ (fun j : Fin k => Programs.GenX.zHat mat tr σ φ ψ K j ξ))
 
 /-- Exact, every width n, every weight value, by induction on the steps. Executed network of `netsor_mlp_sgd_step_executed` on the training input x0 = (1, 0), starting from the T-step program's arrays as weights (U = [g0, 0], W = W_0 = the matrix of the uses of W, v = g1; `Programs.GenX.tState` iterates the executed SGD step `netStepU`/`netStepW`/`netStepV`, learning rate η n on U, W, v, whose gradients are the derivatives of the loss, `netsor_mlp_sgd_step_executed`). After t ≤ T steps: the output is the program moment f_t (`momF … (outIdx T t)`), the first layer is h1_t (`h1F`), the second layer is h2_t (`h2F`), the readout weights are v_t (`vF`), all evaluated on the program's G-vars (`tRw`) and moments (`tMo`); the invariant also states W_t x/√n = W_0 x/√n − η Σ_(s<t) ⟨act(h1_s), x⟩_n δh2_s and its transpose (`Programs.GenX.tInv`). Consequently, under the hypotheses of `netsor_mlp_t_steps`, the executed output after t ≤ T steps converges in probability to the limit f*_t (`Programs.GenX.tExec_out_limit`). Not formalized: that U = [A1/√n, 0], v = C1/√n have iid N(0, 1) entries.
     Used by: makes `netsor_mlp_t_steps` a statement about T executed SGD steps of the network computed with `Ops.linear` / `Ops.linearT`. -/
