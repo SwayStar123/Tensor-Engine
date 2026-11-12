@@ -1,0 +1,1326 @@
+# The proposed uniform lower bound is false
+
+**PROVED.** There are no functions with the dependencies in (21) that establish the full bracket for the stated conditional-moment oracle class.
+
+The failure is substantive:
+
+- It occurs with fixed \(\alpha,e,\lambda,\Lambda,\kappa\), constant \(S\), and bounded innovations.
+- It can occur when the filtered drift and innovation energies are comparable:
+  \[
+  \frac{\mathbb E B_{k,i}^{2}}{\nu_{k,i}^{2}}\longrightarrow1.
+  \]
+- Both intermediate comparisons in (23) can fail.
+- The **upper half of (BR)** does hold under the original assumptions, with constants independent of \(\alpha,e,d,\theta_0\).
+
+I will also prove a replacement theorem with actual feedback and moving variance. It permits bounded, nonsymmetric, nonidentically distributed innovations, including state-dependent innovation laws generated from fresh randomness through a stated Lipschitz map. Its constants are explicit and uniform in \(\alpha\) and \(e\ge0\). It covers every executed step, including startup and \(k=K\). Dimension enters only through a logarithm in one constant; a sharper interior version moves that dependence into an explicit horizon threshold.
+
+All results below are **proved**, except the final research direction explicitly marked **heuristic**.
+
+---
+
+## 1. Normalization and notation
+
+Use
+\[
+x=\theta/c,\qquad
+f(x)=F(cx)/\sigma,\qquad
+\tau_i(x)=s_i(cx)/\sigma,\qquad
+e=\varepsilon/\sigma.
+\]
+Then
+\[
+x_j=x_{j-1}-hu_j,\qquad
+\operatorname{Lip}_\infty(f)\le\Lambda,\qquad
+\sqrt\lambda\le\tau_i\le1.
+\]
+
+In the proofs, write
+\[
+N=\widehat m_{k,i}/\sigma,\quad
+V=\widehat v_{k,i}/\sigma^2,\quad
+B=B_{k,i}/\sigma,\quad
+Z=Z_{k,i}/\sigma,
+\]
+and
+\[
+T=\mathbb E B^2+\mathbb E Z^2,\qquad
+D=(\sqrt{\mathbb EV}+e)^2.
+\]
+Thus \(R_{k,i}=T/D\), without any change to the comparator.
+
+Set
+\[
+h_{\rm clk}
+=\min\{1,(2c_1)^{-1},(2c_2)^{-1}\},
+\qquad
+U=(1+c_1)\exp(c_2).
+\]
+Throughout the finite-horizon arguments, \(h\le h_{\rm clk}\) and \(kh\le1\). The supplied envelope (10) gives
+\[
+|u_{j,i}|\le U,\qquad
+\|x_j-x_0\|_\infty\le U.
+\tag{24}
+\]
+
+---
+
+# 2. Counterexample to innovation survival and the lower bracket
+
+## 2.1 A finite-dimensional support controller
+
+Fix
+\[
+c=c_1=c_2=\sigma=\lambda=A=L=1,\qquad
+\kappa=4,\qquad e=4.
+\tag{25}
+\]
+Consequently \(\alpha=\Lambda=1\). Also take \(S=I\).
+
+For every \(K\ge256\), let
+\[
+h=K^{-1},\quad b=1-h,\quad
+n=\lfloor K^{7/8}\rfloor,\quad J=K-n,\quad \ell=nh.
+\]
+Then
+\[
+J\ge K/2,\qquad
+\tfrac12h^{1/8}\le\ell\le h^{1/8}.
+\tag{26}
+\]
+
+There is one target coordinate, indexed by \(0\), and two blocks of \(N_{\rm aux}\) auxiliary coordinates. All initial parameters are zero.
+
+For an amplitude \(a\in[1,2]\), define an auxiliary innovation by
+\[
+\Pr(\xi=a)=\Pr(\xi=-a)=\frac1{2a^2},
+\qquad
+\Pr(\xi=0)=1-\frac1{a^2}.
+\tag{27}
+\]
+Its mean is zero, variance is one, and fourth moment is \(a^2\le4\).
+
+The reference block always uses \(a_0=3/2\). The control block uses \(a_0\) through step \(J\), followed by an amplitude \(a\in[1,2]\) selected measurably at time \(J\). Conditional on the past, all auxiliary draws and the current target innovation are independent.
+
+Define the time-homogeneous force
+\[
+F_0(x)=
+\operatorname{clip}_{[-1,1]}
+\left(
+\frac{\min_r x_r^{\rm ctl}-\min_r x_r^{\rm ref}}2
+\right),
+\qquad F_r(x)=0\quad(r\ne0).
+\tag{28}
+\]
+This force is globally bounded by \(1\) and globally \(1\)-Lipschitz in the sup norm.
+
+Thus all the parameters named in (21) are fixed independently of \(h\) and dimension.
+
+### Monotonicity of the auxiliary trajectories
+
+The clocks coincide, so \(a_{sj}=q_{sj}\). For a scalar gradient history in \([-2,2]\), let \(m=\widehat m_s\), \(v=\widehat v_s\). Jensen gives \(|m|\le\sqrt v\), and
+\[
+\frac{\partial}{\partial g_j}
+\frac{m}{\sqrt v+4}
+=
+\frac{a_{sj}}{\sqrt v+4}
+\left(
+1-\frac{mg_j}{\sqrt v(\sqrt v+4)}
+\right)
+\ge \frac{a_{sj}}{12}.
+\tag{29}
+\]
+The inequality extends across the zero history by continuity, or by integrating along coordinate lines.
+
+Therefore every readout is increasing in every gradient entry. A coordinate taking the positive support value at every step realizes its block’s minimum parameter at every prefix.
+
+Also,
+\[
+|u_s|\le\frac{\sqrt v}{\sqrt v+4}\le\frac13,
+\]
+so every auxiliary parameter stays in \([-1/3,1/3]\). The clipping in (28) is consequently inactive on all realized trajectories.
+
+### The deterministic response of the support envelope
+
+For the control history that equals \(a_0\) through \(J\) and \(a\) afterward, define
+\[
+w_s=\frac{1-b^{s-J}}{1-b^s},\qquad
+U_s(a)=
+\frac{a_0+(a-a_0)w_s}
+{\sqrt{a_0^2+(a^2-a_0^2)w_s}+4},
+\quad s>J,
+\]
+and \(u_0=a_0/(a_0+4)\).
+
+Put
+\[
+W_s=\sum_{j=s+1}^K a_{Kj},
+\qquad
+T_h(a)=\frac h2
+\sum_{s=J+1}^{K-1}(U_s(a)-u_0)W_s.
+\tag{30}
+\]
+
+On the event that both blocks contain a full positive-support history, direct substitution in (28) gives
+\[
+B_{K,0}=-T_h(a).
+\tag{31}
+\]
+
+By (29),
+\[
+U_s'(a)\ge w_s/12.
+\]
+The elementary weight bounds give
+\[
+w_s\ge \exp(-2)h(s-J),\qquad
+W_s\ge \exp(-2)h(K-s).
+\]
+Hence
+\[
+\begin{aligned}
+T_h'(a)
+&\ge \frac{\exp(-4)h^3}{24}
+\sum_{r=1}^{n-1}r(n-r)\\
+&=\frac{\exp(-4)h^3n(n^2-1)}{144}\\
+&\ge\frac{\exp(-4)\ell^3}{192}.
+\end{aligned}
+\tag{32}
+\]
+Since \(T_h(a_0)=0\), its image contains
+\[
+[-t_h,t_h],\qquad
+t_h=\frac{\exp(-4)\ell^3}{384}.
+\tag{33}
+\]
+
+This establishes a concrete actuator inside the executed Adam dynamics: the allowed conditional innovation law controls a nonconstant, time-homogeneous Lipschitz force.
+
+## 2.2 Canceling the old target innovations
+
+Let the target innovations be iid Rademachers. Define
+\[
+Z_{\rm old}=\sum_{j=1}^J a_{Kj}\xi_{j,0},
+\qquad
+Z_{\rm new}=\sum_{j=J+1}^K a_{Kj}\xi_{j,0}.
+\]
+At time \(J\), choose
+\[
+a=
+T_h^{-1}
+\left(
+\operatorname{clip}_{[-t_h,t_h]} Z_{\rm old}
+\right).
+\tag{34}
+\]
+This is an admissible predictable choice of the auxiliary innovation law.
+
+Conditional on the entire target innovation sequence, each auxiliary full positive-support history has probability at least \(8^{-K}\). Choose
+\[
+N_{\rm aux}
+=\left\lceil 8^K\log(2/h^2)\right\rceil.
+\]
+If \(\mathcal G\) is the event that both blocks contain such a history, then
+\[
+\Pr(\mathcal G^c)\le h^2.
+\tag{35}
+\]
+
+On \(\mathcal G\), the actual numerator is
+\[
+\widehat m_{K,0}
+=
+Z_{\rm new}+Z_{\rm old}
+-\operatorname{clip}_{[-t_h,t_h]}Z_{\rm old}.
+\tag{36}
+\]
+
+Now
+\[
+\mathbb EZ_{\rm old}^4
+\le3\rho_K^2\le3\exp(4)h^2,
+\qquad
+\mathbb EZ_{\rm new}^2\le\exp(4)h\ell.
+\]
+For every \(z\),
+\[
+\bigl(z-\operatorname{clip}_{[-t_h,t_h]}z\bigr)^2
+\le z^4/t_h^2.
+\]
+The target gradients have magnitude at most \(2\), so \(|\widehat m_{K,0}|\le2\). Therefore
+\[
+\boxed{
+\mathbb E\widehat m_{K,0}^2
+\le
+2\exp(4)h\ell+
+6\cdot384^2\exp(12)\frac{h^2}{\ell^6}
++4h^2
+=o(h).
+}
+\tag{37}
+\]
+
+On the other hand,
+\[
+\nu_{K,0}^2=\rho_K\ge h,
+\qquad
+1\le\mathbb E\widehat v_{K,0}\le2.
+\]
+Thus
+\[
+R_{K,0}\ge\frac{h}{(4+\sqrt2)^2},
+\qquad
+\mathbb Eu_{K,0}^2
+\le\frac{\mathbb E\widehat m_{K,0}^2}{16},
+\]
+and consequently
+\[
+\boxed{\frac{\mathbb Eu_{K,0}^2}{R_{K,0}}\longrightarrow0.}
+\tag{38}
+\]
+
+The terminal step belongs to every requested interior window.
+
+Moreover, from \(B=\widehat m-Z\), (37), and \(\nu^2\asymp h\),
+\[
+\boxed{\frac{\mathbb EB_{K,0}^2}{\nu_{K,0}^2}\longrightarrow1.}
+\tag{39}
+\]
+The failure occurs in the comparable filtered-energy regime.
+
+This also disproves the first comparison in (23). It does **not** show that dimension dependence is necessary under iid innovations: the construction jointly uses growing dimension and the allowed history dependence of the auxiliary laws.
+
+---
+
+# 3. The denominator comparison can separately fail
+
+The preceding example isolates cancellation: there, \(V\le4\), so replacing the denominator by its mean remains valid up to fixed constants. The following modification also defeats the second comparison in (23).
+
+Retain (25), (27), and (28), but use target innovations with rare large magnitudes. Let
+\[
+Q=h^{-1/32},\qquad
+M_h^2=Q/h,\qquad
+p=M_h^{-4}=h^2/Q^2,
+\]
+and let the iid target innovations equal
+\[
+\pm M_h\quad\text{with total probability }p,
+\qquad
+\pm r_h\quad\text{otherwise},
+\]
+with independent symmetric signs and
+\[
+r_h^2=\frac1{1+M_h^{-2}}.
+\]
+They have mean zero, variance one, and
+\[
+\mathbb E\xi_j^4
+=1+\frac{1-M_h^{-2}}{1+M_h^{-2}}<2.
+\tag{40}
+\]
+
+Let \(E\) be the event of at least one target spike in the first
+\(L_0=\lfloor K/4\rfloor\) steps. Write \(P=\Pr(E)\). Then
+\[
+\frac{h}{16Q^2}\le P\le\frac{h}{4Q^2}.
+\tag{41}
+\]
+
+Use the support controller as follows:
+
+- On \(E\), switch the control amplitude to \(2\) after \(L_0\), producing a fixed nonzero filtered drift.
+- On \(E^c\), use the late-window cancellation construction (34).
+
+Take
+\[
+N_{\rm aux}
+=\left\lceil8^K\log(2/h^{10})\right\rceil.
+\]
+The envelope event \(\mathcal G\) then fails with conditional probability at most \(h^{10}\), given the entire target sequence.
+
+By (32), on \(E\cap\mathcal G\),
+\[
+B_K=-b_h,\qquad
+b_h\ge b_0:=\frac{\exp(-4)}{2048}.
+\tag{42}
+\]
+
+## 3.1 Energy on the large-denominator event
+
+The event \(E\) depends only on target magnitudes, so the cross terms in \(\mathbb E[Z_K^2\mathbf1_E]\) vanish. For an early index,
+\[
+\mathbb E[\xi_j^2\mathbf1_E]\le pM_h^2+P;
+\]
+for a later index it equals \(P\). Consequently
+\[
+\mathbb E[Z_K^2\mathbf1_E]
+\le \exp(2)(Ph+h^2/Q)
+\le C_EPhQ,
+\quad C_E=17\exp(2).
+\tag{43}
+\]
+
+A spike implies \(|g_j|\ge M_h/2\), since \(|F|\le1\). Hence
+\[
+V_K\ge v_0Q\quad\text{on }E,
+\qquad v_0=\exp(-2)/4.
+\tag{44}
+\]
+Also
+\[
+\mathbb E[N_K^2\mathbf1_E]\le C_TP,
+\qquad C_T=2(1+C_E).
+\]
+It follows that
+\[
+\mathbb E[u_K^2\mathbf1_E]
+\le C_T\exp(2)h^{35/32}.
+\tag{45}
+\]
+
+## 3.2 Energy off the trigger
+
+Put \(t_0=\exp(-4)/384\), and let the late-window length be \(\ell=nh\) as before. On \(E^c\cap\mathcal G\),
+\[
+N_K=Z_{\rm new}+Z_{\rm old}
+-\operatorname{clip}_{[-t_0\ell^3,t_0\ell^3]}Z_{\rm old}.
+\]
+The fourth-moment estimate (12) and the weight bounds give
+\[
+\mathbb E[N_K^2\mathbf1_{E^c\cap\mathcal G}]
+\le
+2\exp(4)h\ell+
+32\exp(4)t_0^{-2}h^2\ell^{-6}.
+\]
+On the exceptional event,
+\[
+\mathbb E[N_K^2\mathbf1_{\mathcal G^c}]
+\le2h^{10}+8\exp(2)h^6.
+\]
+Thus
+\[
+\mathbb E[N_K^2\mathbf1_{E^c}]
+\le C_Ah^{9/8},
+\]
+where one explicit choice is
+\[
+C_A=
+2\exp(4)+2048\exp(4)t_0^{-2}+2+8\exp(2).
+\]
+Since \(e=4\),
+\[
+\mathbb Eu_K^2\le C_Uh^{35/32},
+\qquad
+C_U=C_T\exp(2)+C_A/16.
+\tag{46}
+\]
+
+Conversely, \((B+Z)^2\ge B^2/2-Z^2\), together with (42)–(43), gives
+\[
+\mathbb EN_K^2
+\ge\frac{b_0^2}{2}(P-h^{10})-C_EPhQ.
+\]
+For
+\[
+h\le h_1:=
+\min\left\{
+\frac1{256},
+\left(\frac{b_0^2}{8C_E}\right)^{32/31}
+\right\},
+\]
+this implies
+\[
+\mathbb EN_K^2\ge\frac{b_0^2}{64}h^{17/16}.
+\tag{47}
+\]
+Meanwhile,
+\[
+25\le D_K\le D_1:=(4+\sqrt2)^2.
+\]
+Therefore
+\[
+\boxed{
+\frac{\mathbb Eu_K^2}{\mathbb EN_K^2/D_K}
+\le
+\frac{64D_1C_U}{b_0^2}h^{1/32}
+\longrightarrow0.
+}
+\tag{48}
+\]
+
+This is an explicit failure of the second comparison in (23), with fixed \(\alpha,e,\lambda,\Lambda,\kappa\) and \(S=I\). The lower-tail estimate (13) cannot prevent it: the problematic events have **large** denominators.
+
+---
+
+# 4. What survives for the original oracle class
+
+## 4.1 A universal upper bracket
+
+**PROVED.** Define
+\[
+p_*=\frac{\lambda^2}{32\kappa},
+\qquad
+v_*=\frac{\exp(-2c_2)\lambda p_*}{4},
+\]
+and, for \(a\ge0\),
+\[
+C_{\rm den}(a)
+=
+2\bigl[1+(1+c_1)^2\bigr]\frac{a^2+1}{v_*}.
+\tag{49}
+\]
+Let
+\[
+a_{\rm loc}=3\Lambda U+2
+\]
+and
+\[
+C_{\rm big}
+=
+(\sqrt{5/2}+1)^2\max\{4U^2,2\}.
+\]
+Then the original oracle class satisfies
+\[
+\boxed{
+\mathbb Eu_{k,i}^2\le C_{\rm univ}R_{k,i},
+\qquad
+C_{\rm univ}
+=\max\{C_{\rm den}(a_{\rm loc}),C_{\rm big}\},
+}
+\tag{50}
+\]
+for every \(1\le k\le K\), without regularity of \(S\), without independence, and uniformly in \(\alpha,e,d,\theta_0\).
+
+### Proof
+
+By (24), the visited force differs from \(f_i(x_0)\) by at most \(\Lambda U\).
+
+If
+\[
+|f_i(x_0)|<2(\Lambda U+1),
+\]
+then \(|f_i|\le a_{\rm loc}\) on every visited state. Hence
+\[
+\mathbb EV\le a_{\rm loc}^2+1,\qquad
+\mathbb EN^2\le2T,\qquad
+T\ge\lambda\rho_k\ge\lambda/k.
+\]
+On \(V<v_*\), use \(N^2\le U^2V\) and the monotonicity of
+\(v/(\sqrt v+e)^2\). Together with (13),
+\[
+\mathbb Eu^2
+\le
+\frac{2T+U^2v_*\exp(-p_*k/8)}
+     {(\sqrt{v_*}+e)^2}.
+\]
+Using \(k\exp(-p_*k/8)\le8/p_*\) gives (49).
+
+Otherwise put \(q=|f_i(x_0)|\). Then
+\[
+T\ge q^2/4,\qquad
+\mathbb EV\le(5/2)q^2.
+\]
+For \(e\le q\), use \(\mathbb Eu^2\le U^2\). For \(e>q\), use
+\(\mathbb Eu^2\le2T/e^2\). These give \(C_{\rm big}\). ∎
+
+## 4.2 A useful upper-tail denominator lemma
+
+This identifies a sufficient denominator estimate without assuming independence.
+
+Suppose the visited normalized force satisfies \(|f_j|\le a\). Define
+\[
+v=a^2+1,\quad
+J_v=\exp(c_2)(2a+\sqrt{\kappa-1}),\quad
+C_Z=\sqrt\kappa+\sqrt2,
+\]
+and
+\[
+\mathcal M
+=
+2v+1+\frac{a^2J_v^2+2C_ZJ_v}{\lambda}.
+\tag{51}
+\]
+Then
+\[
+\boxed{\mathbb E[N^2V]\le\mathcal M T.}
+\tag{52}
+\]
+
+Indeed, write
+\[
+V=\overline V+Y,\qquad
+\overline V=\sum_jq_{kj}(f_j^2+\tau_j^2)\le v.
+\]
+The centered increments forming \(Y\) are
+\[
+2f_j\tau_j\xi_j+\tau_j^2(\xi_j^2-1),
+\]
+whose conditional \(L^2\) norm is at most \(2a+\sqrt{\kappa-1}\). Thus
+\[
+\|Y\|_2\le J_v/\sqrt k.
+\]
+If \(b^2=\mathbb EB^2\), then
+\[
+\mathbb E[B^2V]
+\le(v+\tfrac12)b^2+\frac{a^2J_v^2}{2k},
+\]
+and
+\[
+\mathbb E[Z^2V]
+\le v\nu^2+C_Z\rho_kJ_v/\sqrt k.
+\]
+Use \(N^2\le2B^2+2Z^2\) and \(\nu^2\ge\lambda\rho_k\ge\lambda/k\).
+
+If a separate dynamics argument proves
+\[
+m:=\mathbb EN^2\ge\beta T,\qquad0<\beta\le1,
+\]
+then weighted Cauchy–Schwarz gives
+\[
+\begin{aligned}
+\mathbb Eu^2
+&\ge
+\frac{m^2}{\mathbb E[N^2(\sqrt V+e)^2]}\\
+&\ge\frac{m}{(\sqrt{\mathcal M/\beta}+e)^2}\\
+&\ge
+\boxed{\frac{\beta^2\lambda}{\mathcal M}\frac TD}.
+\end{aligned}
+\tag{53}
+\]
+Thus a derived survival estimate, rather than a lower-tail denominator estimate alone, is enough to complete a bracket even for unbounded innovations. The next sections derive survival on a checkable feedback class.
+
+---
+
+# 5. Replacement oracle class and explicit constants
+
+## 5.1 Accepted regularity of the moving law
+
+Assume
+\[
+\operatorname{Lip}_\infty(f)\le\Lambda,\qquad
+\sqrt\lambda\le\tau_i\le1,\qquad
+\max_i\operatorname{Lip}_\infty(\tau_i)\le H.
+\tag{54}
+\]
+
+Assume the innovations have a **fresh-randomness realization**
+\[
+\xi_j=\Phi_j(x_{j-1},\zeta_j),
+\tag{55}
+\]
+where the sources \(\zeta_j\) are independent and fresh relative to the past. For every state \(x\),
+\[
+\mathbb E_\zeta\Phi_j(x,\zeta)=0,\qquad
+\mathbb E_\zeta[\Phi_j(x,\zeta)\Phi_j(x,\zeta)^\top]=I,
+\tag{56}
+\]
+\[
+\|\Phi_j(x,\zeta)\|_\infty\le M,\qquad
+\mathbb E_\zeta|\Phi_{j,i}(x,\zeta)|^4\le\kappa,
+\tag{57}
+\]
+and, on a common full-measure set of sources,
+\[
+\|\Phi_j(x,\zeta)-\Phi_j(y,\zeta)\|_\infty
+\le K_\xi\|x-y\|_\infty.
+\tag{58}
+\]
+Here \(M\ge1\).
+
+All maps are measurable, and these bounds are uniform in \(j,h\).
+
+Independent innovation vectors are the special case \(K_\xi=0\). Their distributions may vary with time and \(h\); their coordinates need not be independent, and no symmetry or density is required.
+
+Conditions (55)–(58) are conditions on the actual oracle realization. They do not assume a correlation gap or numerator survival.
+
+## 5.2 Constants
+
+Define
+\[
+a=3\Lambda U+2M+2,\qquad G=a+M,
+\tag{59}
+\]
+\[
+b_*=\tfrac12\exp(-c_2)\sqrt{v_*},
+\]
+\[
+\mathcal J
+=
+2\left(
+\frac{\exp(2c_1)}{b_*}
++\frac{G^2\exp(2c_2)}{b_*^3}
+\right),
+\qquad
+\mathcal L=\Lambda+MH+K_\xi.
+\tag{60}
+\]
+Set
+\[
+r^2=
+\min\left\{
+\frac14,\,
+\frac1{\mathcal J(1+\mathcal L)},\,
+\frac{\sqrt\lambda}
+ {8M\exp(1+4c_1)\mathcal J(1+\Lambda)}
+\right\}.
+\tag{61}
+\]
+Thus \(0<r\le1/2\).
+
+Let
+\[
+\omega=p_*/32,
+\]
+\[
+k_0=
+\left\lceil
+\max\left\{
+4,\,
+\frac2\omega
+\log\left(
+1+\frac{8ad\exp(2c_1)}{\omega\sqrt\lambda}
+\right)
+\right\}
+\right\rceil,
+\tag{62}
+\]
+and
+\[
+\gamma_\infty=\frac{\lambda r\exp(-6c_1)}4,
+\qquad
+\gamma=\min\{\gamma_\infty,\lambda/k_0\},
+\qquad
+\beta=\frac{\gamma}{2\gamma+3}.
+\tag{63}
+\]
+
+Finally, take
+\[
+\boxed{
+c_-=\min\left\{\frac1{90},\frac{\beta\lambda}{G^2}\right\},
+\qquad
+C_+=\max\{18,C_{\rm den}(a)\}.
+}
+\tag{64}
+\]
+
+These constants depend only on
+\[
+(c_1,c_2,\kappa,\lambda,\Lambda,H,M,K_\xi,d).
+\]
+They are independent of \(\alpha,e,\theta_0,\delta\). They are conservative constants; no sharpness claim is made.
+
+---
+
+# 6. Proof of the replacement bracket
+
+## 6.1 Removing the force-amplitude dependence
+
+Let
+\[
+D_{\rm move}=\Lambda U,\qquad
+R_0=2(D_{\rm move}+M+1).
+\]
+
+Every actual or resampled trajectory satisfies
+\[
+|f_i(x_j)-f_i(x_0)|\le D_{\rm move}.
+\tag{65}
+\]
+
+If \(q_i:=|f_i(x_0)|>R_0\), every gradient in that coordinate has the same sign and
+\[
+q_i/2\le |g_{j,i}/\sigma|\le3q_i/2.
+\]
+Hence
+\[
+q_i^2/4\le V,\mathbb EV\le9q_i^2/4,
+\qquad
+\mathbb EN^2\ge q_i^2/4,
+\]
+while
+\[
+T\le(q_i+D_{\rm move})^2+1\le(5/2)q_i^2.
+\]
+Therefore
+\[
+\frac1{90}\frac TD\le\mathbb Eu^2\le18\frac TD.
+\tag{66}
+\]
+
+For all remaining target coordinates, the force along every trajectory obeys
+\[
+|f_i(x_j)|\le R_0+D_{\rm move}=a.
+\tag{67}
+\]
+
+The same dichotomy will control all coordinates in a coupled trajectory. It is the reason a large global \(A/\sigma\) does not appear in the constants.
+
+## 6.2 A common-prefix denominator floor
+
+Fix a target coordinate satisfying (67), an index \(k\ge k_0\), and
+\[
+\mathcal I_k=\{j:1\le j\le k,\ k-j\le rk\}.
+\]
+Then \(j\ge k/2\) and \(|\mathcal I_k|\ge rk\).
+
+For \(j\in\mathcal I_k\), let
+\[
+E_j=\{V_{j-1,\ell}\ge v_*
+             \text{ for every }1\le\ell\le d\}.
+\]
+By the supplied estimate (13),
+\[
+\Pr(E_j^c)\le d\exp(-p_*(j-1)/8)
+\le d\exp(-\omega k).
+\tag{68}
+\]
+
+Resample the complete fresh source \(\zeta_j\), keeping every other source fixed. The two trajectories agree through \(j-1\). On \(E_j\), their later denominator estimates satisfy, for \(j\le l\le k\),
+\[
+V_{l,\ell}
+\ge
+b_2^{l-j+1}
+\frac{1-b_2^{j-1}}{1-b_2^l}v_*
+\ge
+\frac14\exp(-2c_2)v_*
+=b_*^2.
+\tag{69}
+\]
+The middle inequality uses
+\[
+\frac{1-b_2^{j-1}}{1-b_2^l}\ge\frac{j-1}{l},
+\qquad
+j-1\ge k/4.
+\]
+
+This floor comes entirely from the shared prefix, so it survives all changes caused by the resampled source.
+
+## 6.3 Sensitivity of the executed dynamics
+
+For two scalar histories with gradient magnitudes at most \(G\) and denominator square roots at least \(b_*\), subtraction of the two quotients gives
+\[
+|u_l-u_l'|
+\le
+\sum_{q\le l}
+\left(
+\frac{a_{lq}}{b_*}
++\frac{G^2q_{lq}}{b_*^3}
+\right)
+|g_q-g_q'|.
+\tag{70}
+\]
+This estimate is uniform in \(e\ge0\).
+
+For a large-initial-force coordinate, the same subtraction gives coefficients \(2/q_i\) and \(18/q_i\), which are bounded by \(1/b_*\) and \(G^2/b_*^3\). Thus (70), with the common constants, controls every coordinate.
+
+For \(l\ge j\ge k/2\), the EMA weight bounds imply
+\[
+\|\Delta u_l\|_\infty
+\le\frac{\mathcal J}{k}
+\sum_{q=j}^l\|\Delta g_q/\sigma\|_\infty.
+\tag{71}
+\]
+
+Put
+\[
+W=\|\xi_j-\xi_j'\|_\infty,\qquad
+X_l=\|x_l-x_l'\|_\infty.
+\]
+At step \(j\), the gradient difference is at most \(W\). At subsequent steps, (54) and (58) imply
+\[
+\|\Delta g_l/\sigma\|_\infty
+\le(\Lambda+MH+K_\xi)X_{l-1}
+=\mathcal L X_{l-1}.
+\]
+Consequently,
+\[
+X_l\le X_{l-1}
++\frac{h\mathcal J}{k}
+\left(W+\mathcal L\sum_{s=j}^{l-1}X_s\right).
+\tag{72}
+\]
+
+Let \(n=k-j\). Summing (72) and applying the elementary discrete Gronwall bound yields, for \(j\le l\le k-1\),
+\[
+X_l
+\le
+\mathcal Jh\frac nk
+\exp\!\left(\mathcal J\mathcal L(n/k)^2\right)W.
+\tag{73}
+\]
+For completeness, after summation one bounds the double sum by
+\(n\sum_{s=j}^{l-1}X_s\), obtaining a geometric Gronwall factor
+\[
+\left(1+\frac{h\mathcal J\mathcal L n}{k}\right)^n
+\le
+\exp(\mathcal J\mathcal L(n/k)^2),
+\]
+using \(hk\le1\).
+
+Only the force terms after \(j\) change in \(B_k\). Therefore
+\[
+|B_{k,i}-B'_{k,i}|
+\le
+\Lambda\exp(2c_1)\mathcal Jh(n/k)^2
+\exp\!\left(\mathcal J\mathcal L(n/k)^2\right)W.
+\tag{74}
+\]
+
+## 6.4 Derived survival of a window of innovations
+
+Conditional resampling gives the exact identity
+\[
+\mathbb E[B_{k,i}\xi_{j,i}\mathbf1_{E_j}]
+=
+\frac12\mathbb E[
+(B_{k,i}-B'_{k,i})
+(\xi_{j,i}-\xi'_{j,i})\mathbf1_{E_j}].
+\tag{75}
+\]
+To justify it, condition on the common prefix. The original and resampled sources are independent copies, each centered at that prefix; the future sources are independent of both. The two cross terms vanish.
+
+Moreover,
+\[
+\frac12\mathbb E[
+\|\xi_j-\xi_j'\|_\infty
+|\xi_{j,i}-\xi'_{j,i}|
+\mid\mathcal F_{j-1}]
+\le\sqrt2M\le2M.
+\]
+Combining this with (61) and (74),
+\[
+\left|\mathbb E[B_{k,i}\xi_{j,i}\mathbf1_{E_j}]\right|
+\le\frac14\sqrt\lambda\,a_{kj}.
+\tag{76}
+\]
+
+On the bad-prefix event, use the local force bound and conditional
+\(\mathbb E[|\xi_{j,i}|\mid\mathcal F_{j-1}]\le1\):
+\[
+\left|\mathbb E[B_{k,i}\xi_{j,i}\mathbf1_{E_j^c}]\right|
+\le a\,\Pr(E_j^c)
+\le ad\exp(-\omega k).
+\]
+The definition of \(k_0\) ensures
+\[
+ad\exp(-\omega k)
+\le\frac{\sqrt\lambda\exp(-2c_1)}{4k}
+\le\frac14\sqrt\lambda\,a_{kj}.
+\tag{77}
+\]
+One verifies this using
+\[
+k\exp(-\omega k)\le(2/\omega)\exp(-\omega k/2).
+\]
+
+Martingale orthogonality gives
+\[
+\mathbb E[Z_{k,i}\xi_{j,i}]
+=a_{kj}\mathbb E\tau_i(x_{j-1})
+\ge\sqrt\lambda\,a_{kj}.
+\tag{78}
+\]
+Therefore
+\[
+\mathbb E[N_{k,i}\xi_{j,i}]
+\ge\tfrac12\sqrt\lambda\,a_{kj}.
+\tag{79}
+\]
+
+The variables \(\xi_{j,i}\), \(j\in\mathcal I_k\), are orthonormal in \(L^2\), including for the state-dependent realization (55). Bessel’s inequality now supplies the required projection argument:
+\[
+\begin{aligned}
+\mathbb EN_{k,i}^2
+&\ge\frac\lambda4\sum_{j\in\mathcal I_k}a_{kj}^2\\
+&\ge\frac{\lambda r\exp(-4c_1)}{4k}\\
+&\ge\gamma_\infty\rho_k.
+\end{aligned}
+\tag{80}
+\]
+
+Thus a whole window containing order \(k\) innovations survives. No non-cancellation hypothesis has been assumed.
+
+## 6.5 Startup and the final-innovation limitation
+
+For \(k<k_0\), conditioning on \(\mathcal F_{k-1}\) gives
+\[
+\mathbb EN_{k,i}^2\ge\lambda a_{kk}^2.
+\]
+Since \(a_{kk}\) is the largest weight,
+\[
+\rho_k\le k a_{kk}^2,
+\]
+and hence
+\[
+\mathbb EN_{k,i}^2\ge(\lambda/k_0)\rho_k.
+\tag{81}
+\]
+
+At interior times \(k\asymp h^{-1}\), the final-innovation bound alone is only order \(h^2\). Equation (80), which sums a positive fraction of the innovation directions, is what recovers order \(h\). Equation (81) is used only for the bounded startup range.
+
+Combining (80)–(81),
+\[
+\mathbb EN^2\ge\gamma\rho_k\ge\gamma\nu^2.
+\]
+Since \(B=N-Z\),
+\[
+\mathbb EB^2\le2\mathbb EN^2+2\nu^2.
+\]
+Therefore
+\[
+\boxed{
+\beta T\le\mathbb EN^2\le2T.
+}
+\tag{82}
+\]
+Large-initial-force coordinates also satisfy (82), by the stronger estimate used in (66).
+
+## 6.6 Denominator completion
+
+For a small-initial-force coordinate, \(|g_j/\sigma|\le G\), so
+\[
+V\le G^2,\qquad \mathbb EV\ge\lambda.
+\]
+Thus
+\[
+\mathbb Eu^2
+\ge\frac{\mathbb EN^2}{(G+e)^2}
+\ge\frac{\beta\lambda}{G^2}\frac TD.
+\tag{83}
+\]
+This directly prevents numerator energy from being hidden on arbitrarily large-denominator events in the accepted class.
+
+The upper argument from Section 4 applies with force bound \(a\), giving
+\[
+\mathbb Eu^2\le C_{\rm den}(a)T/D.
+\]
+Together with (66), this proves (64).
+
+It also establishes both intermediate comparisons:
+\[
+\boxed{\beta T\le\mathbb EN^2\le2T,}
+\]
+\[
+\boxed{
+\frac{\lambda}{G^2}\frac{\mathbb EN^2}{D}
+\le\mathbb Eu^2
+\le\frac{C_+}{\beta}\frac{\mathbb EN^2}{D}.
+}
+\tag{84}
+\]
+
+---
+
+# 7. Actual increment RMS and every filtered dominance regime
+
+Restore the original units. Write
+\[
+E_i=\mathbb EB_{k,i}^2,\qquad
+N_i=\nu_{k,i}^2,\qquad
+d_i=\sqrt{\mathbb E\widehat v_{k,i}}+\varepsilon.
+\]
+The coordinate increment satisfies
+\[
+\boxed{
+ch\sqrt{c_-}\frac{\sqrt{E_i+N_i}}{d_i}
+\le
+\bigl(\mathbb E\Delta\theta_{k,i}^2\bigr)^{1/2}
+\le
+ch\sqrt{C_+}\frac{\sqrt{E_i+N_i}}{d_i}.
+}
+\tag{85}
+\]
+
+Define the **filtered energy ratio**
+\[
+r_i=E_i/N_i.
+\]
+It is well-defined because \(\lambda>0\).
+
+| Regime | Explicit assumption | Lower and upper bounds after removing \(ch/d_i\) |
+|---|---|---|
+| Noise dominated | \(0\le r_i\le r_N\), with a named \(r_N\le1\) | \(\sqrt{c_-}\sqrt{N_i}\), \(\sqrt{C_+(1+r_N)}\sqrt{N_i}\) |
+| Comparable | \(0<r_L\le r_i\le r_U<\infty\) | \(\sqrt{c_-(1+r_L)}\sqrt{N_i}\), \(\sqrt{C_+(1+r_U)}\sqrt{N_i}\) |
+| Drift dominated | \(r_i\ge r_D\ge1\) | \(\sqrt{c_-}\sqrt{E_i}\), \(\sqrt{C_+(1+1/r_D)}\sqrt{E_i}\) |
+
+These are assumptions on the filtered quantities themselves. A bound on \(A\) does not establish any row.
+
+For \(\lceil\delta K\rceil\le k\le K\), (11) gives
+\[
+h\le\rho_k\le\frac{\exp(2c_1)}{\delta}h,
+\]
+so
+\[
+\boxed{
+\lambda\sigma^2h
+\le N_i
+\le\frac{\exp(2c_1)}{\delta}\sigma^2h.
+}
+\tag{86}
+\]
+Consequently, in the noise-dominated and comparable regimes, the step RMS has scale
+\[
+\frac{c\sigma h^{3/2}}{d_i},
+\]
+with the explicit factors in (85)–(86). This scale statement retains \(d_i\); it does not assume the denominator, \(\sigma\), or epsilon stays fixed in a separate width/depth limit.
+
+For the vector RMS, linearity of expectation gives
+\[
+\boxed{
+ch\sqrt{c_-}
+\left(\frac1d\sum_i\frac{E_i+N_i}{d_i^2}\right)^{1/2}
+\le
+\operatorname{RMS}_d(\Delta\theta_k)
+\le
+ch\sqrt{C_+}
+\left(\frac1d\sum_i\frac{E_i+N_i}{d_i^2}\right)^{1/2}.
+}
+\tag{87}
+\]
+No independence between coordinates is needed for this averaging. Their denominators must remain inside the sum.
+
+Finally,
+\[
+\lambda R^{\rm lead}_{k,i}\le R_{k,i}\le R^{\rm lead}_{k,i},
+\]
+so the lead comparator satisfies
+\[
+\boxed{
+\lambda c_-R^{\rm lead}_{k,i}
+\le\mathbb Eu_{k,i}^2
+\le C_+R^{\rm lead}_{k,i}.
+}
+\tag{88}
+\]
+
+These are instantaneous bounds for the learning rate \(ch\). They are neither P47’s \(c\sqrt h\) process limit nor bounds on accumulated displacement, innovation lifetime, integrated covariance, or optimal learning rate.
+
+---
+
+# 8. Boundaries, explicit feedback examples, and remaining scope
+
+## 8.1 Which restrictions are necessary?
+
+**All-time clock stability.** The condition \(b_1^2<b_2\) is unnecessary on \(kh\le1\). Every proof above uses the finite-horizon envelope, so arbitrary \(c_1,c_2>0\) are allowed at \(h\le h_{\rm clk}\).
+
+**Epsilon.** The replacement is uniform as \(e\downarrow0\), including \(e=0\) with \(0/0=0\). No proof step introduces \(1/e\).
+
+**Force amplitude.** The replacement is uniform as \(\alpha\to\infty\) with \(\Lambda\) fixed. The local-force dichotomy proves this independence. In fact, the same proof permits globally Lipschitz unbounded forces, since all trajectories stay in the deterministic ball (24).
+
+**Interior fraction.** The all-step theorem is independent of \(\delta\). A sharper interior theorem replaces \(\gamma\) in (63) by \(\gamma_\infty\), provided
+\[
+h\le\min\{h_{\rm clk},\delta/k_0\}.
+\tag{89}
+\]
+Thus startup need not be excluded; excluding it improves the constant.
+
+**Dimension.** The original joint dimension/law uniformity is false by Section 2. For the replacement, dimension enters through \(k_0=O(\log d)\). The proof does not establish that this logarithmic dependence is necessary.
+
+There is also a dimension-uniform subclass. If the innovations are iid Rademachers and
+\[
+|f_i(x)|\le a_g<\sqrt\lambda,
+\]
+then every gradient has magnitude at least
+\[
+b_g=\sqrt\lambda-a_g>0.
+\]
+Repeat the influence proof using this deterministic floor, with
+\[
+G_g=1+a_g,\quad
+\mathcal J_g=
+2\left(\frac{\exp(2c_1)}{b_g}
++\frac{G_g^2\exp(2c_2)}{b_g^3}\right),
+\]
+and (61) with \(M=1\), \(\mathcal L=\Lambda+H\), and \(\mathcal J=\mathcal J_g\).
+There is no bad-prefix event and no \(k_0\). With
+\[
+\gamma_g=\lambda r_g\exp(-6c_1)/4,\qquad
+\beta_g=\gamma_g/(2\gamma_g+3),
+\]
+one obtains, for all steps,
+\[
+c_g=\beta_g(b_g/G_g)^2,\qquad
+C_g=2(G_g/b_g)^2.
+\tag{90}
+\]
+These constants are independent of \(d,\delta,e\).
+
+**Ellipticity.** The factor \(\lambda\) for \(R^{\rm lead}\) is sharp. With \(F=0\), constant \(s=\sqrt\lambda\,\sigma\), and Rademacher innovations,
+\[
+\widehat v=\lambda\sigma^2
+\]
+pathwise, and exactly
+\[
+\mathbb Eu_k^2=R_{k,i}=\lambda R^{\rm lead}_{k,i}.
+\tag{91}
+\]
+
+For the actual-\(\nu\) comparator, a uniform \(\lambda\downarrow0\) statement also fails over the full Borel-\(S\) class. Here is a short realized example.
+
+Fix \(K\ge2\), equal clocks, and \(F=0\). Use \(m\) auxiliary Rademacher coordinates with scale \(1\) at position zero and \(\sqrt\lambda\) elsewhere. If
+\[
+\sqrt\lambda\le h\exp(-2)/2,
+\]
+the first momentum contribution dominates all later contributions, so each auxiliary parameter permanently retains sign \(-\xi_{1,r}\). Set the target scale to \(1\) exactly when all auxiliary positions are negative, and to \(\sqrt\lambda\) otherwise. The high-variance mode has probability \(p=2^{-m}\), and the target scale is low at its first step.
+
+Let
+\[
+V_H=1-(1-\lambda)q_{K1},\qquad
+\nu_H^2=\rho_K-(1-\lambda)a_{K1}^2.
+\]
+Then
+\[
+\mathbb Eu_K^2
+=(1-p)\frac{\lambda\rho_K}{(\sqrt\lambda+e)^2}
++p\frac{\nu_H^2}{(\sqrt{V_H}+e)^2},
+\]
+whereas \(R\) uses the corresponding averaged numerator and denominator moments. Taking \(\lambda=p^4\), \(e=p\), gives
+\[
+R\longrightarrow
+\frac{\rho_K-a_{K1}^2}{1-q_{K1}}>0,
+\qquad
+\mathbb Eu_K^2\longrightarrow0.
+\]
+This example has iid bounded innovations and \(F=0\), but its state-dependent scale lacks a uniform Lipschitz bound. It is not a necessity proof for the narrower regular class (54)–(58).
+
+## 8.2 An exact genuine-feedback example
+
+Take scalar
+\[
+f(x)=q\tanh x,\qquad
+\tau(x)=s_0+s_1\tanh x,
+\]
+where
+\[
+s_0=(1+\sqrt\lambda)/2,\qquad
+s_1=(1-\sqrt\lambda)/2,
+\]
+with iid Rademacher innovations and \(x_0=0\). This is covered with
+\[
+\Lambda=q,\qquad H=s_1,\qquad M=\kappa=1,\qquad K_\xi=0.
+\]
+
+Let
+\[
+r_0=s_0/(s_0+e),\qquad t=\tanh(hr_0)>0.
+\]
+Then
+\[
+x_1=-hr_0\xi_1,\quad
+f(x_1)=-qt\xi_1,\quad
+\tau(x_1)=s_0-s_1t\xi_1.
+\]
+Consequently,
+\[
+B_2=-a_{22}qt\xi_1,
+\]
+\[
+Z_2=a_{21}s_0\xi_1+
+a_{22}(s_0-s_1t\xi_1)\xi_2,
+\]
+and exactly
+\[
+\boxed{\mathbb E[B_2Z_2]
+=-a_{21}a_{22}qs_0t<0.}
+\tag{92}
+\]
+Also
+\[
+\mathbb EB_2=0,\qquad
+\mathbb EB_2^2=a_{22}^2q^2t^2>0.
+\]
+Thus the theorem covers genuine negative feedback covariance and moving variance, while retaining the required \(\mathbb EB^2\).
+
+For a moving innovation law as well, use fresh Rademacher pairs and
+\[
+\Phi(x,\zeta)
+=
+\cos(w\tanh x)\zeta_1+\sin(w\tanh x)\zeta_2.
+\]
+Then
+\[
+\mathbb E\Phi=0,\quad \mathbb E\Phi^2=1,\quad
+|\Phi|\le\sqrt2,\quad
+\mathbb E\Phi^4\le2,\quad
+\operatorname{Lip}_x\Phi\le\sqrt2|w|.
+\]
+This is covered with \(M=\sqrt2,\kappa=2,K_\xi=\sqrt2|w|\).
+
+## 8.3 Engine scope and next result
+
+A reading can use the replacement only after verifying the executed Adam convention, the clock range, ellipticity, force and scale Lipschitz bounds, and the bounded fresh-randomness realization. Independence of a convenient synthetic noise model cannot be substituted for verification of the actual gradient oracle.
+
+The theorem does not cover Gaussian innovations, because Gaussian support is unbounded. Nor does it cover every law satisfying only the conditional moments (1). Therefore it does not by itself discharge the reported Gaussian-premise readings or establish any inventory count.
+
+**HEURISTIC — next research target.** The most valuable extension is a derived innovation-survival theorem for independent Gaussian or general fourth-moment innovations under regular moving \(S\). Section 4.2 already handles the denominator once that survival theorem is proved. The remaining task is to replace the bounded-source influence estimate by an appropriate moment estimate; it is not another slow-Adam process-limit calculation.
+
+---
+
+# 9. Final usable theorem
+
+**THEOREM — PROVED: finite-scale filtered RMS for regular moving Adam oracles.**
+
+Assume the executed recursion (3), deterministic initial parameter, positive \(c,c_1,c_2,\sigma\), \(0<\lambda\le1\), and the normalized oracle conditions (54)–(58), with parameters
+\[
+\Lambda,H,M,K_\xi,\kappa,\qquad M\ge1.
+\]
+A global finite force bound may be imposed as in the question, but the constants do not depend on it.
+
+Let \(c_-,C_+\) be the explicit constants (49), (59)–(64).
+
+For every integer
+\[
+K\ge\left\lceil h_{\rm clk}^{-1}\right\rceil,
+\qquad h=1/K,
+\]
+every executed index \(1\le k\le K\), every coordinate \(1\le i\le d\), and every \(\varepsilon\ge0\), using \(0/0=0\) at zero epsilon,
+\[
+\boxed{
+c_-R_{k,i}\le\mathbb Eu_{k,i}^2\le C_+R_{k,i}.
+}
+\]
+The constants depend only on
+\[
+(c_1,c_2,\kappa,\lambda,\Lambda,H,M,K_\xi,d),
+\]
+and are independent of \(\alpha,e,\theta_0,\delta\) and the particular admissible oracle family.
+
+For the lead comparator,
+\[
+\boxed{
+\lambda c_-R^{\rm lead}_{k,i}
+\le\mathbb Eu_{k,i}^2
+\le C_+R^{\rm lead}_{k,i}.
+}
+\]
+
+For the actual increment,
+\[
+\boxed{
+ch\sqrt{\frac{c_-}{d}\sum_iR_{k,i}}
+\le\operatorname{RMS}_d(\Delta\theta_k)
+\le ch\sqrt{\frac{C_+}{d}\sum_iR_{k,i}}.
+}
+\]
+
+A sharper interior theorem uses
+\[
+\beta_\infty=\frac{\gamma_\infty}{2\gamma_\infty+3}
+\]
+in place of \(\beta\), and the explicit threshold
+\[
+\boxed{
+h_0=\min\{h_{\rm clk},\delta/k_0\}.
+}
+\]
+Equivalently, it suffices that
+\[
+K\ge
+\left\lceil\max\{h_{\rm clk}^{-1},k_0/\delta\}\right\rceil.
+\]
+It then holds simultaneously for every
+\(\lceil\delta K\rceil\le k\le K\).
+
+If the primary restriction \(c_2<2c_1\) is retained, replace \(h_{\rm clk}\) by \(h_{\rm adm}\) in either threshold. The restriction is not otherwise needed on the finite horizon.
+
+This theorem derives both numerator survival and denominator comparability from the stated oracle dynamics and yields the noise-dominated, comparable, and drift-dominated increment bounds in (85)–(87).

@@ -1,0 +1,1324 @@
+# P60: results, counterexamples, and a fully trained nonlinear theorem
+
+**The unrestricted deterministic-limit assertion is false, at arbitrarily small positive budgets.** This is true for general vanishing Adam damping and, with a different example, for exactly undamped Adam and sign updates even when all labels are nonzero.
+
+Those failures do **not** establish cancellation. In the counterexamples below, the finite-width non-cancellation inequality holds exactly.
+
+There is also a substantive affirmative result within the requested architecture:
+
+> **For one Rademacher input, one tanh residual block, and one simultaneous training step of both matrices and the readout, the deterministic joint law can be derived explicitly for SGD, Adam in all three damping regimes, and sign descent.**
+>
+> At an explicit budget \(0\le \tau\le10^{-3}\), both tagged contributions have positive limiting energy. SGD has a strictly positive trained cross moment. There are explicit finite-width probability and expectation bounds.
+
+I additionally prove an arbitrary-finite-horizon SGD extension for this one-block data model, and a depth-uniform finite-width **energy** certificate for Adam/sign under an explicit branch-norm condition.
+
+I do **not** establish the unrestricted trained theorem for arbitrary \(L,P,\mathcal D\), nor a depth-uniform trained correlation gap for that full class. Those parts are left unproved, not refuted by an out-of-scope construction.
+
+## 1. Status of the requested assertions
+
+| Assertion | Status |
+|---|---|
+| Initialization, arbitrary fixed \(L,P\), bounded iid data, activation satisfying (6) | **PROVED:** deterministic joint limits, moment and expectation convergence, \(C_{\ell,0}^p=0\) |
+| Exact finite-width initialization cross moment is always zero | **REFUTED:** an explicit positive finite-width example appears below |
+| General vanishing Adam damping gives deterministic empirical and expected moment limits | **REFUTED:** the required alternating example |
+| Exact-undamped Adam/sign always has deterministic per-position limits after small training | **REFUTED:** a fixed \(P=2\) example with \(K=I_2\) and nonzero labels |
+| Fully trained nonlinear one-step subclass | **PROVED**, including all Adam damping regimes |
+| Arbitrary fixed \(T\), one-block Rademacher/tanh SGD subclass | **PROVED:** deterministic laws and an explicit correlation gap |
+| Arbitrary-depth Adam/sign under the explicit norm condition in §10 | **PROVED:** finite-width energy preservation, uniformly in depth |
+| General deep trained SGD or positively damped Adam correlation theorem | **UNPROVED HERE** |
+| General differentiable pseudo-Lipschitz activation extension after training | **UNPROVED HERE** |
+
+All affirmative mathematical results below are **proved**. No numerical experiment is used as evidence for a theorem.
+
+---
+
+# 2. Optimal consequences of a correlation certificate
+
+**PROVED.** Suppose
+\[
+C\ge-\rho\sqrt{q_Aq_B},\qquad 0\le\rho<1.
+\]
+Then the best coefficients implied solely by this certificate are
+\[
+\boxed{c_{\mathrm{nc}}=1-\rho^2,\qquad c_{\mathrm{sum}}=1-\rho.}
+\]
+
+Indeed,
+\[
+q_A+q_B+2C
+\ge
+(\sqrt{q_B}-\rho\sqrt{q_A})^2+(1-\rho^2)q_A,
+\]
+and
+\[
+q_A+q_B+2C
+\ge
+(1-\rho)(q_A+q_B)
++\rho(\sqrt{q_A}-\sqrt{q_B})^2.
+\]
+
+The first coefficient is attained when \(q_B=\rho^2q_A\) and the correlation is \(-\rho\); the second when \(q_B=q_A\) and the correlation is \(-\rho\). These are homogeneous statements, including zero-energy cases.
+
+---
+
+# 3. The limit-existence counterexamples
+
+## 3.1 Required alternating-damping example
+
+**PROVED — refutation of unrestricted empirical and expected moment convergence.**
+
+Use exactly the parameters specified in the question:
+\[
+P=L=T=r=1,\quad X=1,\quad y=0,\quad \phi\equiv0,
+\quad \sigma_a=\chi_a=1.
+\]
+
+The hidden gradients vanish. Write
+\[
+\bar a_n=\frac1n\sum_i a_{0,i},\qquad
+v_n=\frac1n\sum_i a_{0,i}^2.
+\]
+The first bias-corrected Adam moments equal \(G\) and \(G^2\), so
+\[
+u_n=\frac{\bar a_n}{|\bar a_n|+e_n},
+\]
+with the declared zero convention, and
+\[
+a_{1,i}=a_{0,i}-\eta u_n,\qquad
+f_1=\bar a_n-\eta u_n.
+\]
+Consequently
+\[
+A_i=f_1a_{1,i},\qquad B=0,
+\]
+and exactly
+\[
+\|A\|_n^2
+=(\bar a_n-\eta u_n)^2
+\left(v_n-2\eta u_n\bar a_n+\eta^2u_n^2\right).
+\tag{30}
+\]
+
+For even \(n\), \(u_n=\operatorname{sign}\bar a_n\) almost surely. Since
+\(\bar a_n\to0\) and \(v_n\to1\),
+\[
+\|A\|_n^2\xrightarrow{\mathbb P}\eta^2(1+\eta^2).
+\]
+
+For odd \(n\),
+\[
+|u_n|\le n^{1/4}|\bar a_n|
+=O_{\mathbb P}(n^{-1/4}),
+\]
+so
+\[
+\|A\|_n^2\xrightarrow{\mathbb P}0.
+\]
+
+The expectation limits agree with these probability limits. To justify that separately, observe
+\[
+\|A\|_n^2\le(\sqrt{v_n}+\eta)^4,
+\]
+and Jensen gives
+\[
+\sup_n\mathbb E\bigl(\|A\|_n^2\bigr)^2
+\le128(105+\eta^8).
+\]
+Thus the energies are uniformly integrable.
+
+The tagged empirical row laws have deterministic but different subsequential limits:
+\[
+\begin{cases}
+(\eta^2+\eta G,0),& n\text{ even},\\
+(0,0),& n\text{ odd},
+\end{cases}
+\qquad G\sim N(0,1).
+\]
+
+This fails at **every fixed \(\eta>0\)**. Nevertheless,
+\[
+\boxed{\|A+B\|_n^2=\|A\|_n^2}
+\]
+at every width.
+
+## 3.2 The precise damping scale in that example
+
+**PROVED.** Put
+\[
+d_n=\sqrt n\,e_n,\qquad Z_n=\sqrt n\,\bar a_n\sim N(0,1).
+\]
+Then
+\[
+u_n=\frac{Z_n}{|Z_n|+d_n}.
+\]
+
+If \(d_n\to d\in[0,\infty]\), define
+\[
+U_d(Z)=\frac{Z}{|Z|+d},
+\]
+with \(U_0=\operatorname{sign}Z\), \(U_\infty=0\). Jointly with \(Z_n\), the empirical row law converges **in distribution** to
+\[
+\mu_Z
+=
+N\!\left(\eta^2U_d(Z)^2,\ \eta^2U_d(Z)^2\right)\otimes\delta_0.
+\tag{31}
+\]
+Its conditional energy is
+\[
+Q_d(Z)=\eta^2U_d(Z)^2\bigl(1+\eta^2U_d(Z)^2\bigr).
+\]
+
+Therefore:
+
+- \(d=0\): the tagged law and energy are deterministic.
+- \(0<d<\infty\): the tagged law and energy are genuinely random.
+- \(d=\infty\): the tagged law is \(\delta_{(0,0)}\).
+
+In particular, the everywhere-positive sequence
+\[
+e_n=n^{-1/2}
+\]
+already destroys deterministic empirical-moment convergence. Width-dependent zeros are not necessary.
+
+Conversely, strictly positive limiting normalized damping has \(d_n\to\infty\), so this particular instability disappears.
+
+These are random-environment limits in distribution; an unconditional mixture of (31) is not a deterministic empirical limit. The conditional non-cancellation certificate holds almost surely in the environment because \(B=0\).
+
+## 3.3 Exact undamping and sign can fail with nonzero labels
+
+**PROVED — refutation for one fixed admissible law at arbitrarily small budgets.**
+
+Take
+\[
+P=2,\quad L=T=r=1,\quad \phi\equiv0,\quad y_1=y_2=y>0,
+\]
+and iid rows
+\[
+(X^1,X^2)\sim\operatorname{Unif}\{-1,1\}^2.
+\]
+Then \(K=I_2\). Set \(\sigma_a=\chi_a=1\).
+
+Use exactly undamped Adam or any sign filter in (8). At the first step every such filter has \(b_{00}=1\).
+
+The readout gradient is
+\[
+G_{a,0,i}
+=\frac{(f_0^1-y)x_i^1+(f_0^2-y)x_i^2}{2n}.
+\]
+With probability tending to one, \(f_0^1+f_0^2<2y\). On this event its sign is
+
+- \(-x_i^1\) when \(x_i^1=x_i^2\);
+- \(\operatorname{sign}(f_0^1-f_0^2)x_i^1\) when \(x_i^1=-x_i^2\).
+
+Except on an asymptotically negligible tie event, define
+\[
+J_n=
+\begin{cases}
+1,&f_0^1<f_0^2,\\
+2,&f_0^1>f_0^2.
+\end{cases}
+\]
+The actual update is then
+\[
+a_1=a_0+\eta x^{J_n}.
+\tag{32}
+\]
+
+The multivariate CLT and the input Gram law give
+\[
+\sqrt n(f_0^1,f_0^2)\Rightarrow N(0,I_2),\qquad
+J_n\Rightarrow J,
+\]
+where \(J\) is uniform on \(\{1,2\}\), and
+\[
+f_1^p\Rightarrow\eta1_{\{p=J\}},\qquad
+\|a_1\|_n^2\to1+\eta^2.
+\]
+Thus
+\[
+\boxed{
+\|A_{0,1,n}^p\|_n^2
+\Rightarrow
+\frac{1+\eta^2}{4}
+\bigl(\eta1_{\{p=J\}}-y\bigr)^2.
+}
+\tag{33}
+\]
+
+For every \(0<\eta<y\), the two possible limits are distinct and positive. Hence deterministic per-position moment convergence fails.
+
+The conditional row law is
+\[
+\mathsf A^p
+=\frac{\eta1_{\{p=J\}}-y}{2}(G+\eta X^J),
+\qquad \mathsf B^p=0,
+\]
+with fresh \(G\sim N(0,1)\) and a fresh Rademacher pair independent of \(J\).
+
+Expected energies do converge:
+\[
+\mathbb E\|A_{0,1,n}^p\|_n^2
+\longrightarrow
+\frac{1+\eta^2}{8}\bigl((\eta-y)^2+y^2\bigr).
+\]
+The pooled energy also has a deterministic limit. Neither fact repairs the per-position failure.
+
+The obstruction is concrete:
+\[
+-y(X^1+X^2)=0
+\]
+on half the input rows. Positive-definite \(K\) and nonzero labels do not exclude positive-mass boundaries of a summed coordinate gradient.
+
+Again, \(B=0\), so finite-width non-cancellation holds identically.
+
+---
+
+# 4. Initialization for the full fixed-depth model
+
+## 4.1 Explicit limiting recursion
+
+**PROVED.** Under (1)–(6), for every fixed \(L,P\), the initialization row laws and their empirical second moments converge in probability to deterministic limits. Their expectations converge too.
+
+Let
+\[
+Q_0=K,\qquad
+d_\ell^p=\sqrt{\nu^2+Q_{\ell,pp}},
+\]
+and let \(Z_\ell\) be a centered Gaussian \(P\)-vector with covariance
+\[
+\Sigma_{\ell,pq}
+=\frac{\sigma_{U,\ell}^2Q_{\ell,pq}}{d_\ell^p d_\ell^q}.
+\]
+Define
+\[
+H_{\ell,pq}
+=\mathbb E[\phi(Z_\ell^p)\phi(Z_\ell^q)],
+\qquad
+D_{\ell,pq}
+=\mathbb E[\phi'(Z_\ell^p)\phi'(Z_\ell^q)].
+\]
+Then
+\[
+Q_{\ell+1}=Q_\ell+\gamma_L^2\sigma_{V,\ell}^2H_\ell.
+\tag{34}
+\]
+
+For the actual scaled loss cotangents, set
+\[
+K^{\mathrm b}_{L,pq}
+=\frac{\sigma_a^2y_py_q}{P^2},
+\]
+and recursively
+\[
+K^{\mathrm b}_{\ell,pq}
+=
+K^{\mathrm b}_{\ell+1,pq}
+\left(
+1+
+\frac{\gamma_L^2\sigma_{U,\ell}^2\sigma_{V,\ell}^2D_{\ell,pq}}
+{d_\ell^pd_\ell^q}
+\right).
+\tag{35}
+\]
+
+At site \((\ell,p)\),
+\[
+\boxed{
+\begin{aligned}
+q_{A,\ell,0}^p&=K^{\mathrm b}_{\ell+1,pp},\\
+q_{B,\ell,0}^p
+&=K^{\mathrm b}_{\ell+1,pp}
+\frac{\gamma_L^2\sigma_{U,\ell}^2\sigma_{V,\ell}^2D_{\ell,pp}}
+{(d_\ell^p)^2},\\
+C_{\ell,0}^p&=0.
+\end{aligned}}
+\tag{36}
+\]
+
+At each site the limiting pair is centered jointly Gaussian with independent components. This conclusion is specific to the independent centered readout and the output loss in the question.
+
+If \(y_p=0\), both limiting constituents at that position vanish. No attained scale follows there.
+
+### Proof
+
+Condition on the complete trunk forward pass, excluding the readout output. A source \(U_\ell\) has been observed on at most \(P\) normalized input directions, and \(V_\ell\) on at most \(P\) activation directions.
+
+Gaussian conditioning supplies independent fresh Gaussian completions \(G_{U,\ell},G_{V,\ell}\), independent of the forward sigma-field, such that
+\[
+\operatorname{rank}(U_\ell-G_{U,\ell})\le P,\qquad
+\operatorname{rank}(V_\ell-G_{V,\ell})\le P.
+\]
+No inverse-Gram bound is needed.
+
+For the branch Jacobian
+\[
+J_\ell^p=\gamma_LV_\ell D_\ell^pU_\ell DN_\nu(s_\ell^p),
+\]
+replace it by
+\[
+\widetilde J_\ell^p
+=\frac{\gamma_L}{d_{\ell,n}^p}
+G_{V,\ell}D_\ell^pG_{U,\ell}.
+\]
+By the normalization formula in G4,
+\[
+\operatorname{rank}(J_\ell^p-\widetilde J_\ell^p)\le2P+1.
+\tag{37}
+\]
+
+Differences of downstream products therefore have rank \(O(LP)\). All their operator norms have dimension-uniform moments, because \(\phi'\) is bounded, \(\|DN_\nu\|\le\nu^{-1}\), and the Gaussian operator norms have such moments.
+
+For a trunk-measurable matrix \(R\),
+\[
+\mathbb E_{a_0}\|R^\top a_0\|_n^2
+=\frac{\sigma_a^2}{n}\|R\|_F^2
+\le
+\frac{\sigma_a^2}{n}\operatorname{rank}(R)\|R\|_{\mathrm{op}}^2.
+\]
+Thus the finite-rank replacements change the cotangents by \(O(n^{-1/2})\) in normalized \(L^2\).
+
+Also
+\[
+\mathbb E_{a_0}(f_0^p)^2
+=\frac{\sigma_a^2}{n}\|s_L^p\|_n^2.
+\]
+Gaussian fourth-moment expansion shows that replacing \(f_0^p-y_p\) by \(-y_p\) in the cotangent likewise has normalized \(L^2\) error \(O(n^{-1/2})\).
+
+In the resulting bulk reverse pass, condition on the forward pass and the incoming downstream cotangents. The current \(G_V^\top\) creates iid Gaussian hidden rows. Multiplication by \(D_\ell\) and then the independent \(G_U^\top\) creates a new Gaussian input-space increment. Its conditional mean is zero; its covariance converges to the second term in (35). Its empirical cross moment with the incoming cotangent has conditional mean zero and variance \(O(n^{-1})\). This proves (35)–(36).
+
+The forward recursion follows by successive conditional Gaussian laws and laws of large numbers. Bounded derivatives imply continuity of the required Gaussian expectations, including at singular covariance matrices.
+
+Finally, the stream and transport norms are bounded by fixed-degree expressions in Gaussian operator norms. Higher moments are therefore uniformly bounded at fixed \(L,P\), giving uniform integrability and expectation convergence. ∎
+
+## 4.2 Initial margins and their limitations
+
+**PROVED.** Set
+\[
+F_2=2M_0^2+2M_1^2\sigma_+^2,\qquad
+k_0=\frac{\sigma_+^4M_1^2}{\nu^2}.
+\]
+Since \(L\gamma_L^2\le1\),
+\[
+Q_{\ell,pp}\le R^2+\sigma_+^2F_2,
+\]
+and
+\[
+\frac{\sigma_-^2y_p^2}{P^2}
+\le q_{A,\ell,0}^p
+\le \frac{\sigma_+^2Y^2}{P^2}e^{k_0}.
+\tag{38}
+\]
+These initialization bounds are depth-uniform.
+
+A positive branch-energy bound requires activation information. For example, if
+\[
+\phi'(u)\ge d_*>0\quad(a\le u\le b),
+\]
+put
+\[
+v_{\min}=\frac{\sigma_-^2\lambda_0}{\nu^2+\lambda_0},
+\qquad M=\max(|a|,|b|).
+\]
+Then
+\[
+D_{\ell,pp}\ge
+\frac{d_*^2(b-a)}{\sqrt{2\pi}\sigma_+}
+\exp\!\left(-\frac{M^2}{2v_{\min}}\right).
+\tag{39}
+\]
+
+Positive-definite \(K\) alone does not provide this: constant activations are permitted. Nor does \(K\succ0\) establish a positive trained feature-kernel or tangent-kernel eigenvalue.
+
+The limiting zero cross moment is not an exact finite-width identity. For \(P=L=1\), \(\phi(z)=z\), and deterministic \(x\), with \(q=\|x\|_n^2\),
+\[
+\boxed{
+\mathbb E\langle A,B\rangle_n
+=
+\frac{
+2\sigma_a^4\sigma_U^2\sigma_V^2q\nu^2(n+2)}
+{n^3(\nu^2+q)^2}.
+}
+\tag{40}
+\]
+This is positive for \(q>0\). It follows by writing \(W=VU\), using
+\[
+\mathbb E W_{ij}W_{kl}
+=\frac{\sigma_U^2\sigma_V^2}{n}\delta_{ik}\delta_{jl},
+\]
+and applying Gaussian fourth-moment expansion in \(a_0\).
+
+---
+
+# 5. A complete nonlinear trained theorem
+
+## Theorem A: one simultaneous step
+
+**PROVED.** Take
+\[
+P=L=T=r=1,\qquad X_i\overset{\mathrm{iid}}{\sim}\operatorname{Unif}\{-1,1\},
+\]
+\[
+y=\nu=\sigma_U=\sigma_V=\sigma_a=\chi_U=\chi_V=\chi_a=1,
+\qquad \phi=\tanh,
+\]
+and
+\[
+h_0=1,\qquad 0\le\eta=\tau\le10^{-3}.
+\tag{41}
+\]
+
+Both matrices and the readout are trained by their actual simultaneous updates.
+
+For Adam, require only that each actual normalized damping sequence converges to a specified finite \(d_U,d_V,d_a\ge0\). Different blocks may use different regimes.
+
+Then:
+
+1. The joint empirical row laws at \(t=0,1\), including all three second moments, converge in probability to deterministic limits.
+2. The corresponding expectations converge.
+3. For SGD,
+   \[
+   C_0=0,\qquad C_1\ge\eta^2/640,
+   \]
+   so one may take
+   \[
+   \boxed{\rho=0,\quad c_{\mathrm{nc}}=c_{\mathrm{sum}}=1.}
+   \]
+4. For Adam, including exact undamping and arbitrary vanishing sequences,
+   \[
+   \boxed{
+   \rho=\frac{10^{-3}}{\sqrt{1+10^{-6}}},
+   \quad c_{\mathrm{nc}}=1-\rho^2,\quad c_{\mathrm{sum}}=1-\rho.
+   }
+   \]
+   This includes sign descent. At one step every filter in (8) coincides with sign descent.
+5. At \(t=1\),
+   \[
+   \boxed{q_A\ge1/4,\qquad q_B\ge1/320.}
+   \tag{42}
+   \]
+6. For every fixed admissible \(\eta\), every \(0<\delta<1\), and
+   \[
+   \boxed{n\ge\left\lceil16\log(12/\delta)+2\right\rceil,}
+   \tag{43}
+   \]
+   simultaneously at \(t=0,1\),
+   \[
+   \Pr\!\left\{
+   \|A_t+B_t\|_n^2\ge\frac1{64}\|A_t\|_n^2
+   \right\}\ge1-\delta.
+   \tag{44}
+   \]
+7. For \(n\ge4096\), at each snapshot,
+   \[
+   \boxed{
+   \mathbb E\|A_t+B_t\|_n^2
+   \ge\frac1{128}\mathbb E\|A_t\|_n^2.
+   }
+   \tag{45}
+   \]
+
+The probability in (44) is for the event covering both snapshots. Its constants are uniform in the chosen budget and finite-width damping values. It does not assert a single event simultaneously covering a continuum of budgets.
+
+For SGD and \(\eta>0\), the limiting tagged pair is dependent, as its covariance is strictly positive. Thus this is a genuinely nonlinear, fully trained, co-leading example.
+
+## 5.1 The exact fresh-source lemma
+
+This is the structural reason the theorem is possible.
+
+Let \(P=L=1\), \(x_i\in\{-1,1\}\), and
+\[
+c=(1+\nu^2)^{-1/2},\qquad z_t=cU_tx,\qquad
+P_x=xx^\top/n.
+\]
+Decompose
+\[
+U_0=\frac{z_0x^\top}{cn}+U_\perp.
+\]
+
+Conditional on \(x,z_0\), \(U_\perp\) is Gaussian with row covariance
+\[
+\frac{\sigma_U^2}{n}(I-P_x),
+\]
+and is independent of \(a_0,V_0,z_0,x\).
+
+Every SGD \(U\)-update is a row coefficient times \(x^\top\). For Adam/sign, every gradient history in column \(i\) is \(x_i\) times the same row history; the squared histories are identical because \(x_i^2=1\). Their updates therefore also have this form.
+
+Hence
+\[
+U_t(I-P_x)=U_\perp
+\]
+at every snapshot for every optimizer in the question.
+
+Moreover, the executed training graph accesses \(U_t\) only through \(U_tx\). Thus **the entire training graph is independent of \(U_\perp\)**. Diagnostic input cotangents are not fed back into parameter updates.
+
+Put
+\[
+e_t=f_t-y,\qquad j_t=\phi'(z_t)\odot V_t^\top a_t.
+\]
+For \(r=1\), exactly,
+\[
+A_t=e_ta_t,
+\]
+\[
+\boxed{
+B_t=e_t\left[
+(1-c^2)\langle z_t,j_t\rangle_n x
++cU_\perp^\top j_t
+\right].
+}
+\tag{46}
+\]
+The formula is written without division, so includes \(e_t=0\).
+
+Conditionally on the training graph, the last term is centered Gaussian with covariance
+\[
+c^2\sigma_U^2\|j_t\|_n^2(I-P_x).
+\tag{47}
+\]
+
+For \(m=rn\), replace \(\langle z_t,j_t\rangle_n\) by
+\(r\langle z_t,j_t\rangle_m\), and the Gaussian coordinate variance by
+\(c^2\sigma_U^2r\|j_t\|_m^2\).
+
+This proves freshness against the whole training graph; it does not presume it.
+
+---
+
+# 6. Closed joint law and the adaptive kernel calculation
+
+The following unified formulas prove the joint-limit part of Theorem A.
+
+Set
+\[
+c=1/\sqrt2,\quad Z\sim N(0,1/2),\quad
+p=\tanh Z,\quad Q=\mathbb Ep^2.
+\]
+Let \(B_0,G\sim N(0,1)\) and \(w\sim N(0,Q)\), independent.
+
+Define the response functions as follows.
+
+| Quantity | SGD | Adam with limiting normalized damping |
+|---|---|---|
+| \(g(w)\) | \(1+w\) | \(\dfrac{1+w}{|1+w|+d_a}\) |
+| \(R_U(z,b)\) | \(c\,\operatorname{sech}^2(z)b\) | \(\dfrac{c\,\operatorname{sech}^2(z)b}{c\,\operatorname{sech}^2(z)|b|+d_U}\) |
+| \(K_V(a,p)\) | \(ap\) | \(\dfrac{ap}{|ap|+d_V}\) |
+
+At zero damping use the declared sign/zero conventions.
+
+Put
+\[
+\mu_g=\mathbb Eg(w),\quad s_g=\mathbb Eg(w)^2,\quad
+k=\frac{\mathbb E[w\,g(w)]}{Q},
+\]
+\[
+\psi(p)=\mathbb E_G[G K_V(G,p)],
+\]
+and take \(H\sim N(0,s_g)\), independent of \(Z,B_0\). Define
+\[
+Z_1=Z+\eta cR_U(Z,B_0),
+\]
+\[
+v_1=B_0+\eta\bigl(H+kp+\psi(p)\bigr),
+\]
+\[
+J=\operatorname{sech}^2(Z_1)v_1,
+\]
+\[
+f_1=\eta\mu_g+\mathbb E[v_1\tanh Z_1],\qquad e_1=f_1-1,
+\]
+\[
+\beta=\frac12\mathbb E[Z_1J],\qquad
+\lambda^2=\frac12\mathbb EJ^2.
+\tag{48}
+\]
+
+With an independent Rademacher \(X\) and independent \(\xi\sim N(0,1)\), the limiting tagged pair is
+\[
+\boxed{
+\mathsf A=e_1X\bigl(G+\eta g(w)\bigr),\qquad
+\mathsf B=e_1X(\beta+\lambda\xi).
+}
+\tag{49}
+\]
+In particular,
+\[
+\boxed{
+\begin{aligned}
+q_A&=e_1^2(1+\eta^2s_g),\\
+q_B&=e_1^2(\beta^2+\lambda^2),\\
+C&=e_1^2\eta\mu_g\beta.
+\end{aligned}}
+\tag{50}
+\]
+
+## 6.1 Why these formulas retain source reuse
+
+Gauge-transform by \(D_x=\operatorname{diag}(x)\):
+\[
+\widetilde U=UD_x,\qquad
+\widetilde V=D_xV,\qquad
+\widetilde a=D_xa.
+\]
+The transformed initialization has the original independent Gaussian law and is independent of \(x\). The transformed input is \(\mathbf1\). All the specified optimizers commute with these sign changes.
+
+In this gauge, write \(p=\tanh z\), \(w=Vp\), \(q=\|p\|_n^2\). Gaussian conditioning gives
+\[
+V=\frac{wp^\top}{nq}+V_{\mathrm{res}}(I-P_p).
+\tag{51}
+\]
+
+The simultaneously updated readout is asymptotically
+\[
+a_1=a+\eta g(w).
+\]
+The reused transpose \(V^\top a_1\) has mean correction
+\[
+\eta\frac{\mathbb E[w g(w)]}{Q}p=\eta kp.
+\]
+Its remaining Gaussian part is
+\[
+B_0+\eta H.
+\]
+The covariance between \(B_0\) and \(H\) is zero because
+\(\mathbb E[Gg(w)]=0\). Their variances are \(1\) and \(s_g\), respectively.
+
+The trained \(V\) contributes the additional term \(\eta\psi(p)\).
+
+For SGD this gives
+\[
+k=1,\qquad \psi(p)=p,\qquad H\sim N(0,1+Q),
+\]
+so
+\[
+v_1=B_0+2\eta p+\eta H.
+\tag{52}
+\]
+Both copies of \(\eta p\) are necessary: one comes from source reuse and one from the matrix update.
+
+Finally,
+\[
+f_1=\langle a_1,\mathbf1\rangle_n+
+\langle V_1^\top a_1,\tanh z_1\rangle_n,
+\]
+and the exact fresh-source formula (46) gives (49).
+
+## 6.2 Direct treatment of the two-index Adam kernel
+
+The first \(V\)-update has the nonlinear entrywise kernel
+\[
+(\Delta V)_{ij}=\frac{\eta}{n}K_V(a_i,p_j)
+\]
+in the limit. Its transpose action on the simultaneously updated readout is governed by
+\[
+\mathbb E_{G,w}\!\left[
+K_V(G,p)\bigl(G+\eta g(w)\bigr)
+\right].
+\]
+Because \(K_V(G,p)\) is odd in \(G\), and \(G,w\) are independent, this equals
+\[
+\psi(p).
+\tag{53}
+\]
+
+Thus the dense kernel is integrated directly; no ordinary matrix-vector Tensor Program theorem is being silently applied to it.
+
+For \(d_V>0\), a finite mesh in \(p\in[-1,1]\), followed by a law of large numbers with an integrable Lipschitz envelope, proves uniform convergence of this action.
+
+For \(d_V=0\), truncate away from \(|G|=0\) and \(|p|=0\), prove convergence on the truncated set, and remove it by integrability. The \(U\) and readout maps are handled the same way.
+
+The required first-step limiting gradients are nonzero almost surely:
+\[
+1+w\ne0,\qquad
+\operatorname{sech}^2(Z)B_0\ne0,\qquad
+G\tanh Z\ne0.
+\]
+This is exactly why arbitrary sequences \(e_{w,0,n}\to0\), including mixed zeros, have the same limit here.
+
+Explicit boundary controls are available. For example,
+\[
+\Pr(|1+w|\le\epsilon)
+\le\frac{2\epsilon}{\sqrt{2\pi Q}},
+\]
+and
+\[
+\Pr(|G\tanh Z|\le\epsilon)
+\le
+\Pr(|G|\le\sqrt\epsilon)
++\Pr(|\tanh Z|\le\sqrt\epsilon)
+=O(\sqrt\epsilon),
+\]
+with constants given by the Gaussian density bounds. For the \(U\) boundary, first restrict \(|Z|\le K\), where
+\(\operatorname{sech}^2Z\ge\operatorname{sech}^2K\), and then use the Gaussian density of \(B_0\).
+
+These arguments prove empirical \(L^2\) convergence of the updates. Conditional Gaussian laws from (51), followed by (46), then prove the joint row law and all three empirical moments.
+
+The distinction between ordinary Tensor Programs and adaptive optimizer programs is substantive: the general adaptive framework introduces the larger NEXORT language for such kernels. Here only the explicitly evaluated one-step kernel is needed. [arxiv.org](https://arxiv.org/abs/2308.01814?utm_source=chatgpt.com)
+
+---
+
+# 7. Quantitative trained margins
+
+## 7.1 SGD has a positive cross moment
+
+**PROVED.** In the SGD case, write
+\[
+d=\operatorname{sech}^2Z,\qquad
+Z_\eta=Z+\frac\eta2dB_0,
+\]
+\[
+J_\eta=\operatorname{sech}^2(Z_\eta)
+(B_0+2\eta p+\eta H).
+\]
+Let
+\[
+M(\eta)=\mathbb E[Z_\eta J_\eta].
+\]
+Since \(H\) is centered and independent,
+\[
+M(\eta)=\mathbb E[g_0(Z_\eta)(B_0+2\eta p)],
+\qquad g_0(z)=z\operatorname{sech}^2z.
+\]
+
+First,
+\[
+\mathbb Ed^2\ge1/10.
+\tag{54}
+\]
+Indeed, \(\Pr(|\sqrt2Z|\le1)\ge1/3\), and
+\(\cosh(1/\sqrt2)\le4/3\), giving a contribution at least
+\(27/256>1/10\).
+
+Gaussian integration by parts yields
+\[
+\mathbb E[d(d+Zd')]
+=
+\frac12\mathbb Ed^2+
+\frac1{2\operatorname{Var}Z}\mathbb E[Z^2d^2].
+\]
+Therefore
+\[
+M'(0)
+=\frac12\mathbb E[d(d+Zd')]+2\mathbb E[Zpd]
+\ge1/40.
+\]
+
+The elementary bounds
+\[
+|g_0'|\le3,\qquad |g_0''|\le10
+\]
+give, by differentiation under the Gaussian integral,
+\[
+|M''(\eta)|\le14,\qquad 0\le\eta\le1.
+\]
+Hence
+\[
+M(\eta)\ge\eta/40-7\eta^2\ge\eta/80
+\quad(0\le\eta\le10^{-3}).
+\tag{55}
+\]
+
+Also,
+\[
+\|J_\eta-dB_0\|_2
+\le\eta(\sqrt3+2+\sqrt2)<6\eta,
+\]
+so \(\mathbb EJ_\eta^2\ge1/40\). Finally,
+\[
+|f_1|\le\frac72\eta,
+\]
+using Lipschitzness of tanh and \(\mathbb E[B_0\tanh Z]=0\). Thus \(|e_1|\ge1/2\).
+
+Substitution in (50) proves
+\[
+q_A\ge1/4,\qquad q_B\ge1/320,\qquad
+C=\frac12e_1^2\eta M(\eta)\ge\eta^2/640.
+\]
+
+The Rademacher factor makes both row means zero. Thus this positive uncentered cross moment is also a positive covariance, proving dependence.
+
+## 7.2 Adam/sign margin
+
+**PROVED.** For Adam, \(|g|\le1\). Equations (49)–(50) imply
+\[
+|c|
+\le
+\frac{\eta|\mu_g|}{\sqrt{1+\eta^2s_g}}
+\le
+\frac{\eta}{\sqrt{1+\eta^2}}.
+\tag{56}
+\]
+
+This bound is uniform over all finite limiting dampings. It uses the fresh Gaussian variance \(1\) in the trained readout, rather than an assumed gradient-history pairing.
+
+Moreover,
+\[
+|Z_1-Z|\le\eta/\sqrt2,\qquad
+|k|\sqrt Q\le1,\qquad
+\|\psi(p)\|_2\le1,\qquad \|H\|_2\le1.
+\]
+Since \(\|\tanh''\|_\infty\le2\),
+\[
+\|J-dB_0\|_2<5\eta,\qquad |f_1|\le4\eta.
+\]
+Together with (54), these prove the same positive energy bounds (42).
+
+---
+
+# 8. Executed finite-width and expectation bounds
+
+These arguments do not obtain a probability statement from an expectation statement.
+
+## 8.1 Probability bound
+
+Condition on the training graph in (46). In the \(d=n-1\) dimensional space perpendicular to \(x\), the transverse part of \((A_t+B_t)/e_t\) has the form
+\[
+a_{t,\perp}+\sigma_tG,\qquad G\sim N(0,I_d).
+\]
+
+For \(u>0\), except with probability \(3e^{-u}\), when \(d\ge16u\),
+\[
+|\langle a_{t,\perp},G\rangle|
+\le\sqrt{2u}\|a_{t,\perp}\|,
+\qquad
+\|G\|^2\ge d/2.
+\]
+Completing the square in the arbitrary \(\sigma_t\) gives
+\[
+\|a_{t,\perp}+\sigma_tG\|^2
+\ge
+\left(1-\frac{4u}{d}\right)\|a_{t,\perp}\|^2
+\ge\frac34\|a_{t,\perp}\|^2.
+\tag{57}
+\]
+
+Let \(w_0=V_0\tanh z_0\). The Gaussian \(a_0\) is independent of
+\(\operatorname{span}\{x,w_0\}\). For \(n\ge16u+2\), except with probability \(e^{-u}\),
+\[
+\|P_{\operatorname{span}\{x,w_0\}^\perp}a_0\|_n^2\ge1/4.
+\]
+
+For SGD, the readout update lies in \(\operatorname{span}\{x,w_0\}\), so this projection is unchanged. For Adam/sign,
+\[
+\|a_1-a_0\|_n\le\eta,
+\]
+so the transverse norm is at least \(1/2-\eta\).
+
+Also, except with probability \(2e^{-n/2}\),
+\[
+\|a_0\|_n,\|w_0\|_n\le2.
+\]
+On this event, the SGD residual satisfies \(|e_0|\le7\), and
+\[
+\|a_t\|_n\le2+21\eta<3.
+\]
+The Adam/sign bound is smaller.
+
+Apply (57) at both snapshots and take a union bound. With
+\(u=\log(12/\delta)\), the failure probability is at most \(9e^{-u}<\delta\), and the resulting relative coefficient exceeds \(1/64\). This proves (43)–(44).
+
+The proof is homogeneous in \(e_t\), so exact fitting causes no exception.
+
+## 8.2 Uniform integrability
+
+Put
+\[
+Z_*=1+\|a_0\|_n+\|V_0\|_{\mathrm{op}}.
+\]
+For SGD with \(\eta\le1\),
+\[
+\|a_1\|_n,\|V_1\|_{\mathrm{op}}\le3Z_*^3,\qquad
+|e_1|\le13Z_*^6.
+\]
+Hence
+\[
+\|A_t\|_n^2\le1521Z_*^{18}.
+\]
+Adam/sign satisfy the same upper bound.
+
+A \(1/4\)-net and a chi-square Chernoff bound give
+\[
+\Pr(\|V_0\|_{\mathrm{op}}>4)\le e^{-n/2},
+\]
+\[
+\Pr(\|V_0\|_{\mathrm{op}}>v)\le e^{-nv^2/32},
+\qquad v\ge4.
+\]
+Integrating these tails and using Jensen for \(\|a_0\|_n\) yields
+\[
+\|Z_*\|_{L^{36}}\le35.
+\]
+Therefore
+\[
+\boxed{
+\sqrt{\mathbb E(\|A_t\|_n^2)^2}
+\le K_*:=1521\cdot35^{18}.
+}
+\tag{58}
+\]
+
+The branch energy is similarly bounded by a fixed polynomial in
+\(Z_*\) and \(\|U_0\|_{\mathrm{op}}\). For example, with
+\(Z_{**}=1+\|a_0\|_n+\|V_0\|+\|U_0\|\),
+\[
+\|U_1\|\le3Z_{**}^4,\qquad
+\|B_1\|_n^2\le123201Z_{**}^{32}.
+\]
+Thus all three empirical second moments are uniformly integrable, establishing expectation convergence separately from probability convergence.
+
+## 8.3 Explicit expectation coefficient
+
+For \(n\ge4096\), the event
+\[
+\|a_0\|_n,\|w_0\|_n\le2,\quad
+\|V_0\|\le4,\quad |f_0|\le1/4,
+\]
+together with the preceding projected-energy event, has probability at least \(1/2\).
+
+The output tail follows conditionally on \(w_0\):
+\[
+\Pr(|f_0|>1/4,\ \|w_0\|_n\le2)
+\le2e^{-n/288}.
+\]
+
+On this event, SGD satisfies
+\[
+\|\Delta V\|\le0.0025,\qquad
+\|\Delta z\|_n\le0.005,\qquad
+\|\Delta s\|_n\le0.0225,
+\]
+and \(|f_1-f_0|<0.077\). Adam/sign have smaller bounds from their step caps. Consequently,
+\[
+\mathbb E\|A_t\|_n^2\ge1/64.
+\tag{59}
+\]
+
+Apply the probability theorem with
+\[
+\delta_E=(128K_*)^{-2}.
+\]
+Its width threshold is below \(4096\). By Cauchy–Schwarz and (58),
+\[
+\mathbb E[\|A_t\|_n^2\,1_{\mathrm{bad}}]
+\le K_*\sqrt{\delta_E}=1/128
+\le\frac12\mathbb E\|A_t\|_n^2.
+\]
+The empirical coefficient \(1/64\) now gives (45).
+
+No damping convergence modulus is needed for these finite-width inequalities: they hold uniformly over the actual damping values. A quantitative error bound for convergence to the particular limiting law would require the actual damping sequences or their moduli. I do not claim such a rate from their limits alone.
+
+---
+
+# 9. Extensions beyond the one-step theorem
+
+## 9.1 Arbitrary fixed training horizon for one-block SGD
+
+**PROVED.** Retain the unit-parameter Rademacher/tanh model, but allow any fixed finite \(T\) and any deterministic nonnegative profile with total budget
+\[
+\tau\le10^{-3}.
+\]
+Then deterministic joint row laws, empirical moments, and expectations exist at every snapshot, and
+\[
+\boxed{
+|C_t|\le\frac17\sqrt{q_{A,t}q_{B,t}}.
+}
+\tag{60}
+\]
+Thus
+\[
+c_{\mathrm{nc}}=48/49,\qquad c_{\mathrm{sum}}=6/7.
+\]
+
+Here is the closed recursion and proof.
+
+Work in the constant-input gauge. With \(\ell_u=\eta_ue_u\),
+\[
+h_t=\tanh z_t,\qquad
+z_t=z_0-\frac12\sum_{u<t}\ell_u j_u,
+\]
+\[
+a_t=a_0-\sum_{u<t}\ell_us_u,
+\]
+\[
+s_t
+=1+V_0h_t-\sum_{u<t}\ell_u\,a_u\,\mathbb E[h_uh_t],
+\]
+\[
+v_t
+=V_0^\top a_t-\sum_{u<t}\ell_u\,h_u\,\mathbb E[a_ua_t],
+\]
+\[
+j_t=\operatorname{sech}^2(z_t)v_t,\qquad
+f_t=\mathbb E[a_ts_t],\qquad e_t=f_t-1.
+\tag{61}
+\]
+
+Every \(V_0\) or \(V_0^\top\) call in (61) is evaluated by the complete source-reuse recursion (14), in chronological order. The same source is retained throughout; no fresh-matrix replacement is made.
+
+This is exactly a constant-seeded G2 program: generate \(z_0\sim N(0,1/2)\) and \(a_0\sim N(0,1)\) with independent auxiliary Gaussian sources applied once to constant vectors. All coordinate and feedback maps are jointly pseudo-Lipschitz. The final independent Rademacher signs are restored by conditional laws of large numbers.
+
+For rational aspect ratios in analogous programs, \(r=a/b\) is realized as \(n=bN,m=aN\). The theorem displayed here uses \(r=1\).
+
+The exact lemma (46) gives, jointly across snapshots,
+\[
+\mathsf A_t=e_tX\mathsf a_t,\qquad
+\mathsf B_t=e_tX(\beta_t+W_t),
+\]
+where
+\[
+\beta_t=\frac12\mathbb E[z_tj_t],\qquad
+\mathbb E[W_tW_u]=\frac12\mathbb E[j_tj_u].
+\]
+The centered Gaussian vector \(W\) is independent of the readout row process.
+
+It remains to prove the margin from training. On
+\(\|a_0\|_n\le2,\|V_0\|\le4\), bootstrap
+\[
+\|a_t\|_n\le3,\qquad \|V_t\|\le5.
+\]
+Then
+\[
+\|s_t\|_n\le6,\qquad |e_t|\le19,
+\]
+and the actual SGD updates satisfy
+\[
+\|\Delta a_t\|_n\le114\eta_t,\qquad
+\|\Delta V_t\|\le57\eta_t.
+\]
+The total budget closes the bootstrap and gives
+\[
+\|a_t-a_0\|_n\le0.114<1/8.
+\]
+Passing to the deterministic law,
+\[
+|\mathbb E\mathsf a_t|\le1/8,\qquad
+\|\mathsf a_t\|_2\ge7/8.
+\]
+The exact row representation therefore gives (60).
+
+For uniform integrability at each fixed \(T\), let
+\[
+H_t=1+\|a_t\|_n+\|V_t\|.
+\]
+The updates imply \(H_{t+1}\le5H_t^3\); \(U_t\) is bounded by another fixed polynomial in \(H_0,\|U_0\|\). Gaussian moments then give uniform integrability.
+
+This proof is uniform over profiles. It supplies an explicit budget independent of \(T\), although the program size and moment upper bounds depend on \(T\).
+
+## 9.2 Finite-width adaptive certificate for any finite horizon
+
+**PROVED.** For the same one-block Rademacher input, the exact fresh-source lemma holds for every stated Adam/sign rule, including arbitrary zero histories.
+
+Let
+\[
+S=\max_{1\le s\le T}S_s
+\]
+for Adam, using G6; let \(S=1\) for sign. If
+\[
+\tau\chi_+S\le\sigma_-/8,
+\tag{62}
+\]
+then an explicit Gaussian-angle argument yields
+\[
+|\langle A_t,B_t\rangle_n|
+\le\frac12\|A_t\|_n\|B_t\|_n
+\]
+simultaneously over \(t\le T\), with probability at least \(1-\delta\), whenever
+\[
+n\ge
+\left\lceil
+\max\left\{
+3,\;
+512\log\frac8\delta,\;
+2+24\log\frac{4(T+1)}\delta
+\right\}
+\right\rceil.
+\tag{63}
+\]
+
+To see the constants, in the constant-input gauge the readout cap gives
+\[
+\|a_t-a_0\|_n\le\sigma_-/8.
+\]
+On
+\[
+|\bar a_0|\le\sigma_a/16,\qquad
+\|a_0\|_n\ge3\sigma_a/4,
+\]
+the constant-direction energy fraction has square root at most \(3/10\). Conditional on the training graph, the Gaussian transverse direction has cosine at most \(2/5\) with the centered readout except with probability
+\(2e^{-(n-2)/24}\). Orthogonal decomposition gives
+\[
+\sqrt{(3/10)^2+(2/5)^2}=1/2.
+\]
+
+Hence the finite-width coefficients are \(3/4\) and \(1/2\).
+
+This theorem proves non-cancellation directly despite adaptive boundaries. It does not assert that their deterministic row limits always exist.
+
+## 9.3 Stronger one-step SGD horizon
+
+**PROVED.** The one-step SGD law is valid for every fixed finite \(\eta\ge0\). From (50),
+\[
+|c|\le
+\frac{\eta}{\sqrt{1+\eta^2(1+Q)}}
+\le\frac1{\sqrt{1+Q}}<1.
+\tag{64}
+\]
+Therefore the one-step homogeneous energy theorem actually has no finite budget restriction:
+\[
+q_A+q_B+2C\ge\frac{Q}{1+Q}q_A.
+\]
+
+The small-budget restriction in Theorem A supplies the stronger positive-cross certificate, positive skip-energy floor, and its simple uniform finite-width constants.
+
+For a completely elementary numerical-free bound,
+\[
+Q=\mathbb E\tanh^2N(0,1/2)\ge2/75,
+\]
+by restricting to \(1/2\le|Z|\le1\). Thus the all-budget coefficient can be taken as \(2/77\).
+
+---
+
+# 10. Depth, normalization, and regularity boundaries
+
+## 10.1 A depth-uniform finite-width energy theorem
+
+**PROVED.** This theorem applies to arbitrary \(P,L\), all the data laws in the question, and Adam/sign, but gives an energy certificate rather than a correlation certificate.
+
+Assume \(M_1<\infty\). Define
+\[
+u_*=4\sigma_+\sqrt{(1+r_+)\log9},\qquad
+v_*=4\sigma_+\sqrt{(1+r_-^{-1})\log9}.
+\]
+A two-sphere \(1/4\)-net and scalar Gaussian tails give
+\[
+\Pr\{\forall\ell:\|U_{\ell,0}\|\le u_*,
+\ \|V_{\ell,0}\|\le v_*\}
+\ge1-4L\,9^{-n}.
+\]
+
+By G6, the actual adaptive updates satisfy
+\[
+\|U_{\ell,t}-U_{\ell,0}\|,
+\|V_{\ell,t}-V_{\ell,0}\|
+\le
+\tau\chi_+S\sqrt{r_+}\,L^{\alpha-1}.
+\tag{65}
+\]
+
+Suppose
+\[
+\nu>2M_1u_*v_*.
+\]
+Let \(d_*>0\) solve
+\[
+(u_*+d_*)(v_*+d_*)=\frac{\nu}{2M_1},
+\]
+and set
+\[
+\boxed{\tau_*=\frac{d_*}{\chi_+S\sqrt{r_+}}.}
+\tag{66}
+\]
+Then, for every \(\alpha\in[1/2,1]\), every \(L\), and every \(\tau\le\tau_*\),
+\[
+\|B_{\ell,t}^p\|_n\le\frac12\|A_{\ell,t}^p\|_n
+\]
+on the initialization event. This uses the exact trained Jacobian and
+\(\|DN_\nu\|\le1/\nu\), so includes moving streams and cotangents.
+
+Consequently,
+\[
+\boxed{
+\|A+B\|_n^2\ge\frac14\|A\|_n^2,\qquad
+\|A+B\|_n^2\ge\frac15(\|A\|_n^2+\|B\|_n^2).
+}
+\tag{67}
+\]
+A sufficient width is
+\[
+n\ge\left\lceil\frac{\log(4L/\delta)}{\log9}\right\rceil.
+\]
+
+The budget and coefficients are independent of depth. This also supplies a simultaneous growing-depth energy bound whenever the displayed width condition holds. It does not establish a growing-depth row-law theorem.
+
+When \(M_1=0\), \(B=0\) and the statement is immediate.
+
+Outside this explicit norm regime, a depth-uniform trained correlation theorem is not proved here. Initialization’s \(L\gamma_L^2\le1\) estimate does not itself close that trained problem.
+
+## 10.2 LayerNorm
+
+**PROVED.** The energy theorem (65)–(67) also holds for regularized affine-free LayerNorm because its exact derivative satisfies
+\[
+\|DN_\nu^{\mathrm{LN}}(s)\|\le1/\nu.
+\]
+No lower bound on its branch derivative is asserted.
+
+At initialization, the finite-rank proof in §4 also applies, with rank bound \(2P+2\) instead of \(2P+1\). The forward normalized covariance uses
+\[
+Q_\ell-\mu\mu^\top,\qquad \mu_p=\mathbb EX^p,
+\]
+and denominators \(\sqrt{\nu^2+Q_{\ell,pp}-\mu_p^2}\).
+
+The normalization boundary is real. Take \(P=1,X=1,\phi=\mathrm{ReLU}\). Then \(K=1\), but the centered input is exactly zero. With the declared derivative at zero, the branch signal is zero. The readout can train while
+\[
+A+B=A.
+\]
+Thus preservation of the whole residual cotangent does not certify attainment of the LayerNorm branch.
+
+I do not transfer the detailed Rademacher/tanh trained row-law theorem to LayerNorm without a separate proof controlling its centering and two-dimensional projection.
+
+## 10.3 ReLU and wider pseudo-Lipschitz activations
+
+**PROVED for initialization:** the RMSNorm initialization proof extends to the declared ReLU backward pass. The limiting preactivation variance is at least \(v_{\min}>0\), and
+\[
+\Pr(|Z|\le\epsilon)
+\le\sqrt{\frac2\pi}\frac{\epsilon}{\sqrt{v_{\min}}}
+\]
+controls the derivative boundary. Classical differentiability still needs exclusion of finite-width kink events.
+
+**PROVED for executed finite-width energy:** the fresh-source and norm-based adaptive certificates remain valid for ReLU. They use the executed derivative and do not pass a discontinuous derivative through an unproved limit.
+
+For arbitrary differentiable pseudo-Lipschitz monotone \(\phi\), the polynomial bound on \(\phi'\) does not make \(\phi'\) a pseudo-Lipschitz map. Consequently G2 does not automatically apply to its backward program. I leave that trained joint-limit extension unproved.
+
+---
+
+# 11. Effective certification and the precise engine clause
+
+The quantitative nonlinear theorem uses a finite-support law,
+\[
+\mathcal D=\tfrac12\delta_{-1}+\tfrac12\delta_1,
+\]
+an explicit activation, and fixed parameter values. Its Gaussian expectations are effective:
+
+- truncate the Gaussian variables to a finite box, using polynomial Gaussian tail bounds;
+- for positive damping, use derivative bounds on that box;
+- for zero damping, remove boundary bands using the explicit estimates in §6.2;
+- integrate the remaining smooth functions with interval bounds.
+
+There is no instruction to “compute an unknown trained covariance and hope it has a gap.” The gap and the admissible budget have already been proved analytically. Nor is any decidability claim made for arbitrary black-box pseudo-Lipschitz functions.
+
+The checks divide as follows:
+
+| Check | What establishes it |
+|---|---|
+| Untied independent Gaussian initialization | Graph and initialization specification |
+| A single fixed Rademacher input and one block | Declared data law and architecture |
+| The unused part of \(U_0\) remains fresh through training | Exact update symmetry and the full-graph argument in §5.1 |
+| Adaptive first-step boundaries have zero mass | Explicit Gaussian/Rademacher law and tanh |
+| Nonzero skip and branch energies | Bounds (42) |
+| Finite-width probability and expectation conclusions | Separate arguments in §8 |
+| Arbitrary deep trained correlation control | Still an additional mathematical obligation |
+
+For Theorem A,
+\[
+n\,\partial_{s_0}\mathcal L=A+B.
+\]
+Therefore its positive limiting energies give
+\[
+\operatorname{rms}(\partial_{s_0}\mathcal L)=\Theta(n^{-1}),
+\]
+with explicit limiting lower bounds. At finite width the homogeneous inequalities retain their meaning even after exact fitting; fitting itself establishes no nonzero attained scale.
+
+**The usable local theorem is this:** in the fully trained Rademacher/tanh residual block specified in (41), for every \(0\le\tau\le10^{-3}\), the executed skip and branch have deterministic joint limits, both attain a nonzero width scale, and their sum preserves that scale. SGD admits \(C\ge0\); Adam/sign admit the explicit gap in Theorem A. The finite-width guarantees are (43)–(45).
+
+That discharges **“attained part not cancelled” at this residual site**. It does not certify fan-out correlations, momentum-numerator non-cancellation, readout coherence elsewhere, or coherent forcing across depth.
+
+The most valuable next theorem is a quantitative extension of the fresh-source argument to **moving normalized inputs in a second trained block**. That is where the untouched Gaussian complement used here ceases to be automatically independent of the training graph. Establishing its surviving energy—or replacing it with another explicit trained certificate—is the remaining substantive step toward the general deep result.

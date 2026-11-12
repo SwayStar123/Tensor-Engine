@@ -1,0 +1,2133 @@
+# P61: a finite-step replacement theorem
+
+**The unrestricted proposal is false. A quantitative finite-step replacement is provable for experts whose interaction passes through a fixed number of averaged quantities, with controlled differentiability in those quantities.** That replacement covers a genuinely trained shared state and trained softmax gates on certified stable top-\(k\) supports. It gives:
+
+\[
+\begin{array}{c|c}
+\text{Conclusion}&\text{Rate for fixed }T\\ \hline
+\text{Fixed-subcollection comparison in }W_2&O(k^{-1/2})\\
+\text{Distinct-expert centered cross moments}&O(k^{-1})\\
+\text{Exact mean minus comparison mean}&O(k^{-1})\\
+\text{Joint Gaussian characteristic-function approximation}&O(k^{-1/2})\\
+\text{Error in the computed, }k\text{-scaled covariance}&O(k^{-1/2})
+\end{array}
+\]
+
+The Gaussian covariance must include the response of shared parameters, gates, and backward signals. It generally differs from the covariance obtained by treating trained experts as independent.
+
+There is also a stronger conditioning obstruction than the sign example: **a smooth, scalar trained router that converges to a constant at rate \(1/k\) can reveal information making two experts have conditional covariance approaching \(-1/2\).** The useful theorem is conditional on the **exogenous environment**, jointly with the trained router—not conditional on its exact realized path.
+
+All results designated **PROVED** below include their hypotheses and proofs. The general theorem is deliberately restricted; I distinguish its restrictions from necessary conditions.
+
+---
+
+## 1. Exact obstructions
+
+### Proposition 1 — PROVED: sign descent creates an order-one common field
+
+Put \(n=N=k\), and write
+
+\[
+Y_0=\frac1n\sum_i\theta_i^0=\frac Z{\sqrt n},
+\qquad
+\varepsilon_i=\theta_i^0-Y_0.
+\]
+
+Gaussian orthogonal decomposition gives
+
+\[
+Z\sim N(0,1),\qquad
+\varepsilon\perp Z,\qquad
+\operatorname{Cov}(\varepsilon_i,\varepsilon_j)
+=\delta_{ij}-\frac1n.
+\]
+
+Under normalized sign descent,
+
+\[
+\boxed{
+\theta_i^1=\varepsilon_i+\frac Z{\sqrt n}
+-\eta\operatorname{sign}Z,
+\qquad
+D_i=-\eta\operatorname{sign}Z.
+}
+\tag{1}
+\]
+
+This is the complete joint one-step law, including all cross-expert dependencies.
+
+Let \(c=\sqrt{2/\pi}\). All unconditional means vanish. Since
+\(\mathbb E[Z\operatorname{sign}Z]=c\),
+
+\[
+\begin{aligned}
+\operatorname{Var}(\theta_i^1)
+&=1-\frac{2\eta c}{\sqrt n}+\eta^2,\\
+\operatorname{Cov}(\theta_i^1,\theta_j^1)
+&=\eta^2-\frac{2\eta c}{\sqrt n},
+&&i\ne j,\\
+\operatorname{Cov}(D_i,D_j)&=\eta^2,\\
+\operatorname{Cov}(\theta_i^1,D_j)
+&=\eta^2-\frac{\eta c}{\sqrt n},\\
+\boxed{\mathbb E Y_1^2
+&=\frac1n-\frac{2\eta c}{\sqrt n}+\eta^2.}
+\end{aligned}
+\tag{2}
+\]
+
+Thus every fixed subcollection converges to
+
+\[
+(\zeta_i-\eta H,\,-\eta H)_i,
+\]
+
+where the \(\zeta_i\) are independent standard Gaussians and \(H\) is an independent symmetric sign. The empirical expert distribution has the **random** limit
+
+\[
+N(-\eta H,1).
+\]
+
+Consequently:
+
+- Exchangeability survives.
+- Vanishing cross covariance fails.
+- A deterministic mean-field limit fails.
+- A Gaussian fluctuation theorem around the deterministic mean fails.
+- The routed noise has order one, rather than \(n^{-1/2}\).
+
+These conclusions follow directly from (1)–(2), without any inference from optimizer metadata.
+
+#### What conditioning changes
+
+Conditioning on a permutation-invariant statistic does not itself break exchangeability. In this example, conditioning on \(Y_0\), \(Y_1\), or \(\operatorname{sign}Y_0\) preserves it.
+
+Given \(H=\operatorname{sign}Y_0\),
+
+\[
+\mathbb E[\theta_i^1\mid H]
+=H\left(\sqrt{\frac2{\pi n}}-\eta\right),
+\qquad
+\operatorname{Cov}(\theta_i^1,\theta_j^1\mid H)
+=-\frac2{\pi n}\quad(i\ne j).
+\]
+
+Given \(Y_0\), the conditional mean is \(Y_1\) and the conditional covariance matrix is \(I-\mathbf1\mathbf1^\top/n\). The same statement for the **values** holds given \(Y_1\), because \(\varepsilon\) is independent of \(Y_1\).
+
+These decompositions put the order-one randomness into a random coherent mean. They do not make that randomness negligible.
+
+#### Every fixed horizon
+
+For constant \(\eta\),
+
+\[
+Y_{t+1}=Y_t-\eta\operatorname{sign}Y_t,
+\qquad
+\theta_i^t=\varepsilon_i+Y_t.
+\]
+
+On \(\{|Y_0|<\eta\}\),
+
+\[
+Y_{2j}=Y_0,\qquad
+Y_{2j+1}=Y_0-\eta\operatorname{sign}Y_0.
+\]
+
+The exceptional probability is at most \(2e^{-\eta^2n/2}\). Thus this is also an explicit finite-horizon common-field law.
+
+---
+
+### Proposition 2 — PROVED: smooth SGD can cancel the entire noise
+
+For deterministic normalized SGD steps \(\eta_t\), define
+
+\[
+c_0=1,\qquad c_t=\prod_{u<t}(1-\eta_u).
+\]
+
+Then, exactly,
+
+\[
+\theta_i^t=\varepsilon_i+c_tY_0,
+\qquad
+D_{i,t}=(c_{t+1}-c_t)Y_0.
+\tag{3}
+\]
+
+Therefore
+
+\[
+\begin{aligned}
+\operatorname{Cov}(V_{i,t},V_{j,u})
+&=\delta_{ij}+\frac{c_tc_u-1}{n},\\
+\operatorname{Cov}(V_{i,t},D_{j,u})
+&=\frac{c_t(c_{u+1}-c_u)}n,\\
+\operatorname{Cov}(D_{i,t},D_{j,u})
+&=\frac{(c_{t+1}-c_t)(c_{u+1}-c_u)}n.
+\end{aligned}
+\tag{4}
+\]
+
+The routed trajectories satisfy the exact joint Gaussian law
+
+\[
+\sqrt n\,(Z_t^V,Z_t^D)_t
+=(c_tZ,(c_{t+1}-c_t)Z)_t.
+\]
+
+At \(\eta_0=1\),
+
+\[
+Y_1=0,\qquad
+\operatorname{Cov}(\theta_i^1,\theta_j^1)=-1/n
+\quad(i\ne j),
+\]
+
+while \(\operatorname{Var}\theta_i^1\to1\).
+
+There is a separate obstruction for the engine’s own-change reading:
+
+> In (3), all \(D_{i,t}\) are perfectly correlated whenever they are nonzero, although their absolute pair covariance is \(O(1/n)\).
+
+Their marginal variance is itself \(O(1/n)\). A diagonal-only calculation predicts routed own-change variance \(O(n^{-2})\); the actual variance is \(O(n^{-1})\).
+
+Thus **absolute \(O(1/k)\) cross covariance is insufficient to certify either an iid variance constant or a relative “uncorrelated changes” reading.**
+
+---
+
+### Proposition 3 — PROVED: width cannot remove these examples
+
+Let every expert have genuinely private coordinates
+
+\[
+\vartheta_{ij}^0\stackrel{\mathrm{iid}}{\sim}N(0,1),
+\qquad
+F_d(\vartheta_i)=d^{-1/2}\sum_{j=1}^d\vartheta_{ij}.
+\]
+
+Every coordinate participates, and \(F_d(\vartheta_i^0)\sim N(0,1)\) exactly.
+
+Normalized SGD with coordinate learning rate \(\eta\) induces the scalar SGD update, because
+
+\[
+G_{ij}=Y/\sqrt d.
+\]
+
+Coordinatewise sign descent with the declared width-dependent rate \(\eta/\sqrt d\) induces the scalar sign update:
+
+\[
+\Delta F_d
+=d^{-1/2}\sum_j\left[-\frac{\eta}{\sqrt d}\operatorname{sign}Y\right]
+=-\eta\operatorname{sign}Y.
+\]
+
+Both embeddings are exact for every \(d\). No polynomial—or faster—lower bound on width repairs the unrestricted claim.
+
+---
+
+## 2. A complete quantitative finite-step theorem
+
+The appropriate abstraction is a finite causal program of averaged feedback quantities.
+
+### Definition — the certified program class
+
+Condition throughout this section on \(\mathcal E\). All expectations and norms are conditional unless indicated otherwise.
+
+Let \(Z_1,\ldots,Z_N\) be independent private seeds. They may have the common law \(\nu_d\), while the maps below depend on declared expert types.
+
+Suppose the entire executed training program, including all required shared gradients and the requested routed observables, compiles into \(J\) ordered summary nodes
+
+\[
+h_\ell
+=\sum_{e=1}^N p_{\ell e}
+f_{\ell e}(Z_e,h_{<\ell}),
+\qquad 1\le\ell\le J,
+\tag{5}
+\]
+
+where
+
+\[
+p_{\ell e}\ge0,\qquad
+\sum_ep_{\ell e}\le1,\qquad
+p_{\ell e}\le C/k,
+\qquad C\ge1.
+\tag{6}
+\]
+
+The \(p_{\ell e}\) are \(\mathcal E\)-measurable. They are **compilation coefficients**, not necessarily the executed gates.
+
+For example, on a certified selected set \(S\), take
+
+\[
+p_{\ell e}=\frac{\mathbf1_{\{e\in S\}}}{k}
+\]
+
+and put the factor \(kw_e(h)\), including its trained denominator, inside \(f_{\ell e}\).
+
+Private parameter and optimizer trajectories are functions of \(Z_e\) and the preceding summaries. Shared parameters are functions of the preceding summaries. Their actual updates must be compiled, including the normalized expert gradient \(G=kg\), every width scaling, and every shared learning rate.
+
+The functions may be merely measurable in \(Z_e\). Their required regularity is in the **shared history**.
+
+Use finite-dimensional Hilbert norms on the summary blocks, the Hilbert direct-sum norm for covariance operators, and the sum of block norms for the following derivative estimates. On a convex domain containing actual and comparison histories, assume
+
+\[
+\begin{aligned}
+\|f_{\ell e}\|&\le M_\ell,\\
+\|D_jf_{\ell e}\|_{\rm op}&\le L_{\ell j},\\
+\|Df_{\ell e}\|_{\rm HS}&\le H_\ell,
+\end{aligned}
+\tag{7}
+\]
+
+and the \(C^{1,1}\) Taylor bound
+
+\[
+\|f_{\ell e}(z,h+u)-f_{\ell e}(z,h)-Df_{\ell e}(z,h)u\|
+\le
+\frac{Q_\ell}{2}
+\left(\sum_{j<\ell}\|u_j\|\right)^2.
+\tag{8}
+\]
+
+The Hilbert–Schmidt bounds are part of the certificate: they must not hide dimension dependence.
+
+For a private observable—possibly the concatenation of all requested values and own changes—write
+
+\[
+A_e=\Phi_e(Z_e,h),
+\tag{9}
+\]
+
+and assume corresponding bounds
+
+\[
+\|\Phi_e\|\le M_e^A,\qquad
+\|D\Phi_e\|\le L_e^A,\qquad
+\text{Taylor constant }Q_e^A.
+\tag{10}
+\]
+
+The definition of an own change in this compilation is exactly the question’s definition: both forward evaluations use the same \(R^t\) and evaluation input.
+
+Boundedness is a sufficient restriction. It can be replaced by \(L^4\) seed envelopes uniform over the declared history domain; the bounded version below also gives a particularly simple routing exceptional-event estimate.
+
+---
+
+### Theorem 4 — PROVED: quantitative chaos, bias, covariance and fluctuations
+
+Construct the comparison history recursively:
+
+\[
+\boxed{
+\bar h_\ell
+=\sum_ep_{\ell e}
+\mathbb E f_{\ell e}(Z_e,\bar h_{<\ell}).
+}
+\tag{11}
+\]
+
+Construct the comparison particles using the same seeds:
+
+\[
+\bar A_e=\Phi_e(Z_e,\bar h).
+\tag{12}
+\]
+
+They are independent conditional on \(\mathcal E\), generally with type-dependent laws.
+
+Define the following finite recurrences:
+
+\[
+\begin{aligned}
+P_\ell
+&=\sqrt C\,M_\ell+\sum_{j<\ell}L_{\ell j}P_j,\\
+P_{\ell,4}
+&=3\sqrt C\,M_\ell+\sum_{j<\ell}L_{\ell j}P_{j,4},\\
+R_\ell
+&=\sum_{j<\ell}L_{\ell j}R_j
++3\sqrt C\,H_\ell\sum_{j<\ell}P_{j,4}
++\frac{Q_\ell}{2}
+ \left(\sum_{j<\ell}P_{j,4}\right)^2.
+\end{aligned}
+\tag{13}
+\]
+
+Put
+
+\[
+P=\sum_\ell P_\ell,\qquad R=\sum_\ell R_\ell.
+\]
+
+Then
+
+\[
+\|h_\ell-\bar h_\ell\|_2\le P_\ell/\sqrt k,
+\qquad
+\|h_\ell-\bar h_\ell\|_4\le P_{\ell,4}/\sqrt k.
+\tag{14}
+\]
+
+The following stronger conclusions hold.
+
+#### A. Fixed-subcollection comparison
+
+For distinct \(e_1,\ldots,e_m\),
+
+\[
+\boxed{
+W_2\!\left(
+\mathcal L((A_{e_i})_{i=1}^m\mid\mathcal E),
+\bigotimes_{i=1}^m\mathcal L(\bar A_{e_i}\mid\mathcal E)
+\right)
+\le
+\frac P{\sqrt k}
+\left(\sum_{i=1}^m(L_{e_i}^A)^2\right)^{1/2}.
+}
+\tag{15}
+\]
+
+#### B. Exact means versus comparison means
+
+Define
+
+\[
+\mu_e=\mathbb E[A_e\mid\mathcal E],
+\qquad
+\bar\mu_e=\mathbb E[\bar A_e\mid\mathcal E].
+\]
+
+Let
+
+\[
+q_\ell=M_\ell+\sum_{j<\ell}L_{\ell j}q_j,
+\qquad
+\mathscr D=2\sum_\ell q_\ell.
+\tag{16}
+\]
+
+Then
+
+\[
+\boxed{
+\|\mu_e-\bar\mu_e\|
+\le
+\frac{
+L_e^A\mathscr D JC+L_e^A R+\tfrac12Q_e^A P^2
+}{k}.
+}
+\tag{17}
+\]
+
+#### C. The required cross moments
+
+Define exact route-sensitivity bounds
+
+\[
+I_{\ell e}
+=2M_\ell p_{\ell e}
++\sum_{j<\ell}L_{\ell j}I_{je},
+\qquad
+I_e=\sum_\ell I_{\ell e}.
+\tag{18}
+\]
+
+For two different experts and two possibly different tested observables,
+
+\[
+\boxed{
+\begin{aligned}
+\left|
+\mathbb E\langle A_e-\mu_e,A'_f-\mu'_f\rangle
+\right|
+\le{}&
+2M_e^A L_f^{A'}I_e
++2M_f^{A'}L_e^A I_f\\
+&+L_e^A L_f^{A'}\sum_jI_j^2.
+\end{aligned}
+}
+\tag{19}
+\]
+
+In particular,
+
+\[
+\boxed{
+\left|
+\mathbb E\langle A_e-\mu_e,A'_f-\mu'_f\rangle
+\right|
+\le
+\frac{
+2\mathscr D JC(M_e^A L_f^{A'}+M_f^{A'}L_e^A)
++L_e^A L_f^{A'}\mathscr D^2J^2C
+}{k}.
+}
+\tag{20}
+\]
+
+This applies to all \(V\)–\(V\), \(V\)–\(D\), and \(D\)–\(D\) combinations, across the whole fixed horizon.
+
+For the exact certified class there is **no additional pair remainder**: \(r_T=0\).
+
+#### D. Computable fluctuation covariance
+
+Define
+
+\[
+\zeta_{\ell e}
+=f_{\ell e}(Z_e,\bar h_{<\ell})
+-\mathbb E f_{\ell e}(Z_e,\bar h_{<\ell}),
+\]
+
+\[
+\epsilon_\ell=\sum_ep_{\ell e}\zeta_{\ell e},
+\qquad
+\mathsf J_{\ell j}
+=\sum_ep_{\ell e}\mathbb E D_jf_{\ell e}(Z_e,\bar h_{<\ell}).
+\tag{21}
+\]
+
+The matrix \(\mathsf J\) is strictly lower triangular. Set
+
+\[
+K_{\ell u}
+=k\sum_ep_{\ell e}p_{ue}
+\mathbb E[\zeta_{\ell e}\otimes\zeta_{ue}],
+\tag{22}
+\]
+
+and
+
+\[
+\boxed{
+\Omega=(I-\mathsf J)^{-1}
+K(I-\mathsf J)^{-\!*}.
+}
+\tag{23}
+\]
+
+All times use the **same initial seeds** in (22). The increments are not declared independent across training steps.
+
+Equation (23) is the required global-feedback correction. Gate derivatives, shared-state derivatives and backward-signal derivatives enter \(\mathsf J\); overlap and temporal dependence enter \(K\).
+
+#### E. Explicit Gaussian approximation and expectation convergence
+
+For any deterministic tested vector \(z\),
+
+\[
+\boxed{
+\left|
+\mathbb E e^{i\langle z,\sqrt k(h-\bar h)\rangle}
+-e^{-\langle z,\Omega z\rangle/2}
+\right|
+\le
+\frac{
+\|z\|R+\frac12\|z\|^3\mathscr D^3J^3C^2
+}{\sqrt k}.
+}
+\tag{24}
+\]
+
+With centering by \(\mathbb Eh\), replace \(R\) by \(2R\).
+
+Also,
+
+\[
+\boxed{
+\left\|
+\operatorname{Cov}(\sqrt k\,h)-\Omega
+\right\|_{\rm op}
+\le
+\frac{2PR}{\sqrt k}+\frac{R^2}{k}.
+}
+\tag{25}
+\]
+
+The corresponding trace/energy estimate holds in the declared Hilbert norm. Thus second-moment convergence is proved, rather than inferred from weak convergence.
+
+For growing output dimension, apply (24) to finitely many deterministic projections whose operator norms, from the output RMS norm to Euclidean space, are uniformly bounded.
+
+---
+
+### Proof of Theorem 4
+
+#### Step 1: concentration around the comparison recursion
+
+At the deterministic comparison history, the summands defining \(\epsilon_\ell\) are independent and centered. Therefore
+
+\[
+\mathbb E\|\epsilon_\ell\|^2
+\le M_\ell^2\sum_ep_{\ell e}^2
+\le CM_\ell^2/k.
+\]
+
+For independent centered Hilbert-valued \(X_e\), expansion of the fourth power gives
+
+\[
+\mathbb E\left\|\sum_eX_e\right\|^4
+\le
+3\left(\sum_e\mathbb E\|X_e\|^2\right)^2
++\sum_e\mathbb E\|X_e\|^4.
+\tag{26}
+\]
+
+Indeed, the surviving mixed terms are products of squared norms and squared inner products; Cauchy–Schwarz bounds the latter by the former.
+
+Using \(\|\zeta_{\ell e}\|\le2M_\ell\),
+
+\[
+\mathbb E\|\epsilon_\ell\|^4
+\le19M_\ell^4\left(\sum_ep_{\ell e}^2\right)^2
+\le19C^2M_\ell^4/k^2.
+\]
+
+Since \(19^{1/4}<3\), the first two recurrences in (13), the Lipschitz bounds and induction prove (14). The natural seed coupling then proves (15).
+
+#### Step 2: linear response with an \(L^2\) remainder
+
+Define
+
+\[
+\chi_\ell=\epsilon_\ell+\sum_{j<\ell}\mathsf J_{\ell j}\chi_j.
+\tag{27}
+\]
+
+Taylor expansion gives
+
+\[
+h_\ell-\bar h_\ell
+=\epsilon_\ell+
+\sum_{j<\ell}\mathsf J_{\ell j}(h_j-\bar h_j)
++\rho_\ell.
+\]
+
+The empirical derivative minus its expectation has Hilbert–Schmidt \(L^4\) norm at most \(3\sqrt C\,H_\ell/\sqrt k\). Hölder’s inequality bounds its product with the history error by
+
+\[
+\frac{3\sqrt C\,H_\ell\sum_{j<\ell}P_{j,4}}k.
+\]
+
+The quadratic Taylor term contributes at most
+
+\[
+\frac{Q_\ell}{2k}
+\left(\sum_{j<\ell}P_{j,4}\right)^2.
+\]
+
+Induction proves
+
+\[
+\boxed{
+\|h_\ell-\bar h_\ell-\chi_\ell\|_2\le R_\ell/k.
+}
+\tag{28}
+\]
+
+In particular, \(\|\mathbb Eh_\ell-\bar h_\ell\|\le R_\ell/k\).
+
+#### Step 3: the sharper particle mean bound
+
+Write \(\chi=\sum_j\kappa_j\), where \(\kappa_j\) is the response generated by seed \(Z_j\). Let
+
+\[
+b_j=\sum_\ell p_{\ell j}.
+\]
+
+The triangular recurrence implies
+
+\[
+\|\kappa_j\|_{\rm sum}\le\mathscr D b_j,
+\qquad
+b_j\le JC/k.
+\tag{29}
+\]
+
+Taylor-expand \(\Phi_e\). Its first derivative at \((Z_e,\bar h)\) depends only on \(Z_e\). Hence
+
+\[
+\mathbb E[D\Phi_e\,\kappa_j]=0\quad(j\ne e).
+\]
+
+The surviving first-order term is bounded by
+\(L_e^A\mathscr D JC/k\). Equation (28) contributes \(L_e^A R/k\), and the quadratic term contributes \(Q_e^AP^2/(2k)\). This proves (17).
+
+#### Step 4: pair covariance requires a separate argument
+
+Replace seed \(Z_j\) by an independent copy. The history change is bounded by (18). Consequently the change in \(A_e\) is at most
+
+\[
+2M_e^A\mathbf1_{\{j=e\}}+L_e^A I_j.
+\tag{30}
+\]
+
+For independent seeds, let \(D_jF\) denote the Doob martingale difference when revealing seed \(j\). If \(F^{(j)}\) is the resampled version,
+
+\[
+D_jF=\mathbb E[F-F^{(j)}\mid Z_1,\ldots,Z_j],
+\]
+
+so
+
+\[
+\|D_jF\|_2\le\|F-F^{(j)}\|_2.
+\]
+
+Orthogonality of martingale differences yields
+
+\[
+|\mathbb E\langle F-\mathbb EF,G-\mathbb EG\rangle|
+\le
+\sum_j\|F-F^{(j)}\|_2\|G-G^{(j)}\|_2.
+\tag{31}
+\]
+
+Apply (30) to (31). For \(e\ne f\), the product of the two direct-seed terms vanishes, giving (19).
+
+Finally,
+
+\[
+I_j\le\mathscr D b_j,\qquad
+\sum_jb_j\le J,\qquad
+\sum_jb_j^2\le J^2C/k,
+\]
+
+which proves (20). This avoids the invalid inference of an \(O(1/k)\) covariance bound from an \(O(k^{-1/2})\) coupling alone.
+
+#### Step 5: Gaussianity
+
+The vectors \(\kappa_j\) are independent and centered, and
+
+\[
+\operatorname{Cov}(\sqrt k\,\chi)=\Omega.
+\]
+
+Moreover,
+
+\[
+\sum_j\mathbb E\|\sqrt k\,\kappa_j\|^3
+\le k^{3/2}\mathscr D^3\sum_jb_j^3
+\le\frac{\mathscr D^3J^3C^2}{\sqrt k}.
+\tag{32}
+\]
+
+Replace each independent summand by an independent Gaussian with the same covariance. In the scalar characteristic function, constant, linear and quadratic Taylor terms match. The total cubic error is at most one half of \(\|z\|^3\) times (32). Adding the \(L^1\) error from (28) proves (24).
+
+Finally, \(\|\sqrt k\,\chi\|_2\le P\) and
+\(\|\sqrt k(h-\bar h-\chi)\|_2\le R/\sqrt k\). Expanding the covariance proves (25). ∎
+
+---
+
+### Scope of the theorem
+
+Several distinctions matter.
+
+**Common means.** A common exact mean follows if the conditional law is invariant under the relevant expert permutations. For heterogeneous route profiles, (17)–(20) are typed statements. Initialization symmetry alone does not identify those means.
+
+**Pseudo-Lipschitz tests.** On a trajectory ball of radius \(M\), a test with parameters \(L,p\) is Lipschitz with constant \(L(1+2M^p)\). Thus (15) gives quantitative convergence for such tests. The \(O(1/k)\) mean-bias assertion requires \(C^{1,1}\) history dependence of the observable; it does not hold for every nonsmooth pseudo-Lipschitz test. For example, \(\mathbb E|\frac1k\sum Z_i|\asymp k^{-1/2}\).
+
+**Necessity.** Uniform \(C^{1,1}\) regularity is sufficient, not necessary. Structured sign maps can satisfy the theorem because their discontinuities concern the seed, while their dependence on shared history is smooth. Conversely, a Lipschitz but nondifferentiable response can preserve chaos and destroy Gaussianity.
+
+For example, normalized SGD with the convex \(C^1\) loss \(\ell(y)=(y_+)^2\) gives
+
+\[
+\sqrt k\,Y_1=Z-2\eta Z_+.
+\]
+
+This is generally non-Gaussian, despite \(O(1/k)\) cross covariances.
+
+---
+
+## 3. A specified wide architecture with genuinely trained gates
+
+### Proposition 5 — PROVED: the theorem covers this model jointly in \((N,k,d)\)
+
+Fix finitely many input labels \(a\), and deterministic dense vectors \(h_a^{(d)}\) such that
+
+\[
+d^{-1}h_a^{(d)\top}h_b^{(d)}=C_{ab},
+\qquad C_{aa}=1,
+\]
+
+with \(C\) independent of \(d\). Initialize every coordinate of every private vector \(\theta_e^0\in\mathbb R^d\) independently as \(N(0,1)\). Define
+
+\[
+z_{e,a}=d^{-1/2}\theta_e^\top h_a^{(d)},
+\qquad
+F_d(\theta_e,R,a)=\tanh(z_{e,a}+R).
+\tag{33}
+\]
+
+This is a restricted wide pooled architecture; it is not a theorem for every conventional MoE MLP. Every coordinate can participate—for one input, take \(h=(1,\ldots,1)\).
+
+For each input \(a\), prescribe a set \(A_a\) of size \(k<N\), allowing arbitrary overlaps, and marks \(\tau_{e,a}\in[-1,1]\). Set
+
+\[
+s_e(R,a)=L\,\mathbf1_{\{e\in A_a\}}
++b\tau_{e,a}\tanh R,\qquad L>2b>0.
+\tag{34}
+\]
+
+For every \(R\), the selected set is exactly \(A_a\), with gap at least \(L-2b\). The gates nevertheless train:
+
+\[
+c_{e,a}(R):=kw_{e,a}(R)
+=
+\frac{e^{b\tau_{e,a}\tanh R}}
+{k^{-1}\sum_{j\in A_a}e^{b\tau_{j,a}\tanh R}}
+\quad(e\in A_a),
+\tag{35}
+\]
+
+and \(c_{e,a}=0\) outside \(A_a\). In particular,
+
+\[
+e^{-2b}\le c_{e,a}\le e^{2b}=C_w
+\quad(e\in A_a).
+\tag{36}
+\]
+
+Use square losses with \(|y_{t,b}|\le Y_0\), normalized private SGD rates \(\eta_t\), declared retention \(a_t=1-\eta_t\lambda_t\), and actual shared raw-gradient SGD rates \(\zeta_t\). With \(\phi=\tanh\), the exact private update is
+
+\[
+z_{e,a}^{t+1}
+=a_tz_{e,a}^t
+-\frac{\eta_t}{B}\sum_{b=1}^B
+c_{e,b}(R^t)(Y_{t,b}-y_{t,b})
+\phi'(z_{e,b}^t+R^t)C_{ab}.
+\tag{37}
+\]
+
+For each training input, define the actual aggregates
+
+\[
+\begin{aligned}
+Y_b&=\sum_ew_{e,b}\phi(z_{e,b}+R),\\
+P_b&=\sum_ew_{e,b}\phi'(z_{e,b}+R),\\
+Q_b&=\sum_ew_{e,b}\tau_{e,b}\phi(z_{e,b}+R),\\
+\bar\tau_b(R)&=\sum_ew_{e,b}(R)\tau_{e,b}.
+\end{aligned}
+\]
+
+The shared update, including differentiation of the gates, is
+
+\[
+\boxed{
+R^{t+1}
+=R^t-\frac{\zeta_t}{B}\sum_b
+(Y_b-y_{t,b})
+\left[
+P_b+b\operatorname{sech}^2R^t
+(Q_b-\bar\tau_bY_b)
+\right].
+}
+\tag{38}
+\]
+
+The strict selection gap proves that this executed derivative equals the derivative of the routed objective.
+
+Equations (35), (37) and (38) compile into (5). Their averages have coefficients \(\mathbf1_{A_a}/k\). All required summaries are bounded; the private seed \(z^0\) may be unbounded, but it enters aggregated quantities through bounded activations.
+
+#### Explicit derivative bounds
+
+Let \(K_0=1+Y_0\). In the combined max norm on local inputs, valid bounds are
+
+\[
+|c'|\le2bC_w,\qquad
+|c''|\le(5b^2+4b)C_w.
+\]
+
+Useful primitive certificates are:
+
+| Map | First derivative bound | Second derivative bound |
+|---|---:|---:|
+| \(c(R)\phi(z+R)\) | \(C_w(2b+2)\) | \(C_w(5b^2+12b+8)\) |
+| \(c(R)\phi'(z+R)\) | \(C_w(2b+4)\) | \(C_w(5b^2+20b+24)\) |
+| Private update (37) | \(|a_t|+\eta_tC_w[1+K_0(2b+4)]\) | \(\eta_tC_w[K_0(5b^2+20b+24)+4b+8]\) |
+
+These follow by differentiating the displayed formulas and using
+
+\[
+|\phi'|\le1,\qquad |\phi''|\le2,\qquad |\phi'''|\le6.
+\]
+
+For the shared update, one can apply the composition recurrences in Section 8 directly to (38). Its state range is bounded explicitly by
+
+\[
+|R^t|
+\le |R^0|+\sum_{u<t}\zeta_u K_0(1+2b).
+\tag{39}
+\]
+
+Thus every constant in Theorem 4 is obtained by finite arithmetic recurrences, independent of \(N,k,d\).
+
+#### Joint width and expert-count regime
+
+Crucially,
+
+\[
+(z_{e,a}^0)_a\sim N(0,C)
+\]
+
+independently across experts, **exactly for every \(d\)**. Consequently the entire effective training program has a \(d\)-independent law.
+
+The theorem therefore holds for any joint sequence
+
+\[
+d\to\infty,\qquad k\to\infty,\qquad k\le N.
+\]
+
+It covers both \(k/N\to\alpha\in(0,1]\) and \(k/N\to0\), with no positive lower bound on \(k/N\).
+
+For covariance convergence, restrict the marks to finitely many values and encode all route memberships and marks in finitely many types. Assume the active type masses
+
+\[
+\pi_{\tau,k}
+=\frac1k\#\{e:\text{active type of }e=\tau\}
+\]
+
+converge. The union of the fixed number of routes has \(O(k)\) members. All comparison recursions and covariance integrals then converge by finite induction and dominated convergence.
+
+Without this convergence assumption, (24) still approximates a **dimension-dependent Gaussian law** with the explicitly computed covariance \(\Omega_{N,k,d}\).
+
+For another architecture with a comparison-mean approximation error \(O(d^{-\beta})\), centering at the infinite-width mean requires
+
+\[
+\sqrt k\,d^{-\beta}\to0.
+\tag{40}
+\]
+
+This condition concerns fluctuation-scale centering. It is not a universal width theorem.
+
+---
+
+## 4. Coherent means, noise energy and positivity
+
+### Proposition 6 — PROVED: the exact conditional identity
+
+Let \(\mathcal C\) make the weights measurable, and assume square integrability. Put
+
+\[
+m_e=\mathbb E[A_e\mid\mathcal C],\qquad
+\xi_e=A_e-m_e,\qquad
+\gamma_{ef}
+=\mathbb E[\langle\xi_e,\xi_f\rangle_q\mid\mathcal C].
+\]
+
+Expanding the square, the mixed mean–noise terms vanish because
+\(\mathbb E[\xi_e\mid\mathcal C]=0\). Therefore
+
+\[
+\boxed{
+\mathbb E\left[\left\|\sum_ew_eA_e\right\|_q^2\middle|\mathcal C\right]
+=
+\left\|\sum_ew_em_e\right\|_q^2
++\sum_ew_e^2\gamma_{ee}
++\sum_{e\ne f}w_ew_f\gamma_{ef}.
+}
+\tag{41}
+\]
+
+If the mean is common, its term is \((\sum_ew_e)^2\|m\|_q^2\).
+
+For normalized weights with support at most \(k\),
+
+\[
+1=(\sum_ew_e)^2\le k\sum_ew_e^2,
+\]
+
+while \(w_e^2\le(C_w/k)w_e\). Hence
+
+\[
+\frac1k\le\sum_ew_e^2\le\frac{C_w}{k}.
+\tag{42}
+\]
+
+If \(\underline\sigma^2\le\gamma_{ee}\le\overline\sigma^2\), the diagonal term lies between \(\underline\sigma^2/k\) and \(C_w\overline\sigma^2/k\). A pair bound \(K/k\) permits an off-diagonal contribution of magnitude \(K/k\), at the same order. Proposition 2 shows exact cancellation.
+
+---
+
+### Endogenous gates require a different evaluation
+
+Theorem 4 conditions on \(\mathcal E\). Its trained weights need not be \(\mathcal E\)-measurable. One must not apply (41) while pulling those weights outside the conditional expectation.
+
+There are two sound alternatives.
+
+**First, compile the complete routed observable.** For its exact mean \(\mu_Z=\mathbb E[Z\mid\mathcal E]\),
+
+\[
+\boxed{
+\mathbb E[\|Z\|_q^2\mid\mathcal E]
+=
+\|\mu_Z\|_q^2
++\frac{\operatorname{tr}_q\Omega_Z}{k}
++O(k^{-3/2}),
+}
+\tag{43}
+\]
+
+with the explicit error from (25). The comparison mean locates \(\mu_Z\) to \(O(1/k)\).
+
+If using the comparison mean \(\bar Z\), retain the bias cross term
+
+\[
+2\langle\bar Z,\mu_Z-\bar Z\rangle_q.
+\]
+
+It is \(O(1/k)\), potentially the same order as the noise.
+
+**Second, compile the engine’s residual noise itself.** Define
+
+\[
+N=\sum_ew_e(h)(A_e-\mu_e).
+\]
+
+The exact means can be replaced for computation by \(\bar\mu_e\):
+
+\[
+\widetilde N=\sum_ew_e(h)(A_e-\bar\mu_e),
+\qquad
+\|N-\widetilde N\|
+\le\max_e\|\mu_e-\bar\mu_e\|=O(1/k).
+\]
+
+The comparison mean of \(\widetilde N\) is zero. Appending it to (5) gives its own covariance \(\Omega_N\), and
+
+\[
+\boxed{
+\mathbb E[\|N\|_q^2\mid\mathcal E]
+=\frac{\operatorname{tr}_q\Omega_N}{k}+O(k^{-3/2}),
+\qquad
+\mathbb E[N\mid\mathcal E]=O(1/k).
+}
+\tag{44}
+\]
+
+For typed means, the coherent term
+
+\[
+C(h)=\sum_ew_e(h)\mu_e
+\]
+
+is random. Its fluctuation and its covariance with \(N\) must be retained. Generally \(\Omega_N\ne\Omega_Z\).
+
+A verifiable sufficient condition for a positive noise limit in a declared nonzero projection \(a\) is
+
+\[
+a^\top\Omega_N a\ge v_*>0.
+\tag{45}
+\]
+
+This is a condition on the **computed response covariance**, not on an assumed trained covariance.
+
+---
+
+### Proposition 7 — PROVED: explicit positive noise with a trained router
+
+The wide model above admits a parameter domain where both value noise and own-change noise have a positive limit through every prescribed fixed horizon.
+
+Take one fixed selected cohort, one input, target \(2\), \(R^0=0\), no decay, two mark types \(\tau=\pm1\) with fixed positive proportions, \(0<b\le1/4\), and
+
+\[
+\eta_t=\zeta_t=h,\qquad
+0<h\le
+\frac1{16000\cdot48\sqrt{48}\,T}.
+\tag{46}
+\]
+
+Let
+
+\[
+\phi=\tanh,\qquad
+\psi=\phi'^2,\qquad
+\kappa=\mathbb E\psi(G),\qquad
+\sigma^2=\mathbb E\phi(G)^2.
+\]
+
+Gaussian interval bounds give
+
+\[
+\kappa\ge1/48,\qquad \sigma^2\ge1/48.
+\tag{47}
+\]
+
+For example, use \(|G|\le1\) for the first bound and \(1\le|G|\le2\) for the second.
+
+At \(h=0\), the value influence is \(\phi(G)\). The influence of the routed own change divided by \(h\) is
+
+\[
+J_0(G)=2(\psi(G)-\kappa)-\kappa\phi(G).
+\tag{48}
+\]
+
+Odd/even symmetry gives
+
+\[
+\operatorname{Var}J_0
+=4\operatorname{Var}\psi+\kappa^2\sigma^2
+\ge1/48^3.
+\tag{49}
+\]
+
+Here are explicit bounds controlling the perturbation through the whole horizon. They also account for subtracting type-specific means inside the random weighted sum:
+
+\[
+\|H_t-\phi\|_\infty\le250th,
+\qquad
+\|J_t-J_0\|_\infty\le8000(t+1)h,
+\tag{50}
+\]
+
+where \(H_t\) is the residual value influence and \(J_t\) the residual own-change influence divided by \(h\).
+
+For completeness, these constants follow from the following chain of inequalities. Since \(c\le2\) and \(|c_R|\le1\),
+
+\[
+|z_t-G|\le6th,\quad |R_t|\le5th,\quad
+|z_t+R_t-G|\le11th,\quad |Y_t|\le22th.
+\]
+
+Perturb the seed law at one fixed type, preserving type mass, and let \(E_t\) bound the resulting private-plus-shared state response. Differentiating (37)–(38) gives
+
+\[
+E_{t+1}\le(1+50h)E_t+32h,\qquad E_0=0.
+\]
+
+For \(hT\le1/100\),
+
+\[
+E_t\le64th.
+\]
+
+The direct value influence differs from \(\phi\) by at most \(49th\); the state response is at most \(3E_t\). Subtracting the random-gate coherent term adds at most \(11th\,E_t\). Their sum is at most \(250th\).
+
+For own changes, set \(s=z+R\) and \(A=c(2-Y)\phi'(s)\), so \(0\le A\le6\). The exact identity
+
+\[
+D/h=A\int_0^1\phi'(s+uhA)\,du
+\]
+
+has leading routed term
+
+\[
+(2-Y)K,\qquad K=\mathbb E[c^2\psi(s)].
+\]
+
+Using \(|\psi'|\le4\), \(|\psi''|\le20\) and the preceding state bounds gives
+
+\[
+|K-\kappa|\le191th,\qquad
+|\delta K-(\psi(g)-\kappa)|\le1647th.
+\]
+
+The resulting leading-response error is at most \(6118th\). The integral Taylor remainder contributes at most \(900h\) to the response. The type-mean subtraction contributes at most \(216(t+1)h\), using \(\sum_\tau\pi_\tau c'_\tau=0\). These bounds imply the second inequality in (50).
+
+By (46), each influence error is at most half the relevant lower \(L^2\) norm in (47)–(49). Therefore
+
+\[
+\boxed{
+\Omega_N^{V_tV_t}\ge\frac1{4\cdot48},
+\qquad
+\Omega_N^{D_tD_t}\ge\frac{h^2}{4\cdot48^3}.
+}
+\tag{51}
+\]
+
+These are marginal scalar-projection bounds, not a claim that the full joint time covariance is positive definite.
+
+The shared variable really trains:
+
+\[
+\bar R^1=2h\,\mathbb E\operatorname{sech}^2G>0.
+\]
+
+Because the marks differ, its movement changes the gates. The expert changes are of order \(h\), with \(h>0\) fixed independently of \(N,k,d\).
+
+---
+
+## 5. Optimizers through the whole horizon
+
+### 5.1 SGD and momentum — PROVED coverage
+
+SGD and momentum are smooth functions of their declared gradient histories. Include every momentum state and retention factor in the private recursion. Theorem 4 applies once the resulting history derivative bounds are verified.
+
+For momentum,
+
+\[
+M_{t+1}=\beta M_t+(1-\beta)G_t,
+\]
+
+the history sensitivity is bounded by the corresponding weighted sum of the sensitivities of the \(G_u\). There is no additional cross-expert interaction unless the implementation introduces one.
+
+Smooth optimizer syntax is not sufficient by itself: the executed gradients and routing program must satisfy the regularity certificate.
+
+---
+
+### 5.2 Adam — PROVED distinctions
+
+Use the effective epsilon \(\bar\varepsilon\), not the raw-gradient epsilon.
+
+For the bias-corrected finite history, write
+
+\[
+z_j=\sqrt{b_j}G_j,\qquad l_j=a_j/\sqrt{b_j}.
+\]
+
+The supplied P45 bound gives \(\|l\|=S_{t+1}\), and for \(\bar\varepsilon>0\),
+
+\[
+\operatorname{Lip}(U)\le S_{t+1}/\bar\varepsilon,
+\qquad
+\operatorname{Lip}(DU)\le6S_{t+1}/\bar\varepsilon^2.
+\tag{52}
+\]
+
+These are constants for the full retained history, including both moment states. For fixed \(T\), no condition \(\beta_1^2<\beta_2\) is needed.
+
+In Euclidean/Frobenius norms, coordinatewise block composition preserves these derivative bounds. In RMS norms, the generic second-derivative bound can acquire a factor \(\sqrt P\) for \(P\) coordinates. The certificate must track that factor.
+
+For \(\bar\varepsilon=\bar\varepsilon_k\downarrow0\), substitute (52) into (13), (16) and the particle bounds. A sufficient condition for the same fluctuation approximation is
+
+\[
+\frac{R_k+\mathscr D_k^3J_k^3C_k^2}{\sqrt k}\to0,
+\tag{53}
+\]
+
+together with the stated covariance convergence and coupling conditions. Fixed positive epsilon makes these constants finite; shrinking epsilon does not.
+
+#### Exact shrinking-epsilon diagnostic
+
+In Proposition 1’s scalar model, Adam’s first step is
+
+\[
+U_0=\frac{Z}{|Z|+\sqrt k\,\bar\varepsilon_k}.
+\]
+
+For \(a\ge0\), define
+
+\[
+A(a)=\mathbb E\frac{Z^2}{(|Z|+a)^2},
+\qquad
+B(a)=\mathbb E\frac{Z^2}{|Z|+a}.
+\]
+
+Then, for distinct experts,
+
+\[
+\operatorname{Cov}(\theta_i^1,\theta_j^1)
+=\eta^2A(\sqrt k\,\bar\varepsilon_k)
+-\frac{2\eta}{\sqrt k}B(\sqrt k\,\bar\varepsilon_k),
+\tag{54}
+\]
+
+and the routed second moment is this expression plus \(1/k\).
+
+Thus:
+
+- If \(\sqrt k\,\bar\varepsilon_k\to a<\infty\),
+
+  \[
+  Y_1\Rightarrow-\eta Z/(|Z|+a),
+  \]
+
+  an order-one common field.
+
+- If \(\bar\varepsilon_k\downarrow0\) and
+  \(\sqrt k\,\bar\varepsilon_k\to\infty\),
+
+  \[
+  \sqrt k\,\bar\varepsilon_kY_1\Rightarrow-\eta Z,
+  \qquad
+  \operatorname{Cov}(\theta_i^1,\theta_j^1)
+  \sim\eta^2/(k\bar\varepsilon_k^2).
+  \]
+
+- For fixed \(\bar\varepsilon>0\),
+
+  \[
+  \sqrt k\,Y_1\Rightarrow(1-\eta/\bar\varepsilon)Z.
+  \]
+
+  At \(\bar\varepsilon=\eta\), this leading fluctuation cancels and
+
+  \[
+  kY_1\Rightarrow Z|Z|/\eta.
+  \]
+
+Through every fixed horizon, this example has the exact representation
+
+\[
+\theta_i^t=\varepsilon_i+Y_t,
+\]
+
+where \(Y_t\) and the common Adam moment states follow one scalar recursion. This supplies the correct common-field replacement when the singular regime applies.
+
+---
+
+### 5.3 Sign: a quantitative perturbation theorem — PROVED
+
+Suppose a **trained comparison filtered gradient** satisfies
+
+\[
+\Pr(|\bar g|\le r\mid\mathcal E)\le Cr^\alpha,
+\tag{55}
+\]
+
+and \(\mathbb E|g-\bar g|\le\delta\). No independence between the perturbation and \(\bar g\) is required.
+
+For every \(r>0\),
+
+\[
+\mathbb E|\operatorname{sign}g-\operatorname{sign}\bar g|
+\le2Cr^\alpha+2\delta/r.
+\]
+
+Choosing \(r=\delta^{1/(\alpha+1)}\) gives
+
+\[
+\boxed{
+\mathbb E|\operatorname{sign}g-\operatorname{sign}\bar g|
+\le2(C+1)\delta^{\alpha/(\alpha+1)}.
+}
+\tag{56}
+\]
+
+If the smooth parts of an executed model give
+
+\[
+\mathbb E|g_{e,t}-\bar g_{e,t}|
+\le L_t(\delta_t+\sigma_t/\sqrt k),
+\]
+
+then, with \(a=\alpha/(\alpha+1)\),
+
+\[
+\delta_{t+1}
+\le A_t\delta_t+
+2\eta_t(C_t+1)
+[L_t(\delta_t+\sigma_t/\sqrt k)]^a.
+\tag{57}
+\]
+
+The explicit recurrence
+
+\[
+K_0=0,\qquad
+K_{t+1}=A_tK_t+
+2\eta_t(C_t+1)[L_t(K_t+\sigma_t)]^a
+\]
+
+proves
+
+\[
+\delta_t\le K_t k^{-a^t/2}.
+\tag{58}
+\]
+
+For bounded observables of magnitude at most \(M\), with Lipschitz constant \(L\) in the coupled states, comparison independence gives a pair covariance bound \(4ML\delta_t\).
+
+This proves finite-horizon chaos at a weaker rate. It proves neither \(O(1/k)\) covariance nor a Gaussian fluctuation law.
+
+#### A model where the trained small-ball bound is verified
+
+Take a fixed selected cohort, \(\theta_i^0\sim\mathrm{Unif}[-1,1]\), and
+
+\[
+F(\theta_i,r)=(\theta_i+r,\theta_i^2/2),
+\qquad
+\ell(Y_1,Y_2)=\tfrac12(Y_1-y)^2+\lambda Y_2,
+\quad\lambda>0.
+\tag{59}
+\]
+
+The normalized private gradient is
+
+\[
+g_i=\lambda\theta_i+\frac1k\sum_j\theta_j+r-y.
+\]
+
+Use sign descent privately and shared SGD on \(r\) from this same loss.
+
+In the comparison recursion, \(\bar\theta_t(z)\) is a translate of \(z\) on at most \(2^t\) intervals. On each interval,
+
+\[
+\bar g_t(z)=\lambda z+\text{constant}.
+\]
+
+The uniform seed density therefore gives
+
+\[
+\boxed{
+\Pr(|\bar g_t|\le u)\le(2^t/\lambda)u.
+}
+\tag{60}
+\]
+
+This is a whole-horizon trained-gradient estimate, not an initialization-only density assumption. The states stay bounded for fixed \(T\), and (57) yields
+
+\[
+\delta_t\le K_t k^{-1/2^{t+1}}
+\]
+
+with explicit constants.
+
+For undamped Adam in the same model, the retained denominator includes the first gradient with coefficient
+
+\[
+b_{t,0}=\frac{(1-\beta_2)\beta_2^t}{1-\beta_2^{t+1}}>0.
+\]
+
+Since that first comparison gradient is affine in the uniform seed,
+
+\[
+\Pr(\|\bar z_t\|\le u)
+\le\frac{u}{\lambda\sqrt{b_{t,0}}}.
+\tag{61}
+\]
+
+Together with
+
+\[
+|U(z)-U(z')|
+\le2S_{t+1}\min\!\left(1,\frac{\|z-z'\|}{\|z\|}\right),
+\]
+
+this proves a corresponding finite-horizon weak chaos estimate for zero-epsilon Adam. Correlations among history coordinates do not invalidate (61).
+
+#### Why \(O(1/k)\) is not a general small-ball consequence
+
+Here is an explicit sharper obstruction. Let private seeds be independent pairs \((a_i,b_i)\), where \(b_i\sim N(0,1)\) and
+
+\[
+p_a(x)=\frac\alpha2|x|^{\alpha-1}\mathbf1_{\{|x|\le1\}},
+\qquad0<\alpha<1.
+\]
+
+Use
+
+\[
+F_i=(a_i,a_i^2/2,b_i),\qquad
+\ell(Y)=Y_2+Y_1Y_3,
+\]
+
+uniform routing and sign descent. The normalized gradient in \(a_i\) is \(a_i+\bar b\), so
+
+\[
+D_i^a=-\eta\operatorname{sign}(a_i+\bar b).
+\]
+
+Conditional on \(\bar b=y\), these signs are independent and their common mean is
+
+\[
+m(y)=\operatorname{sign}(y)\min(|y|^\alpha,1).
+\]
+
+Consequently, for \(i\ne j\),
+
+\[
+k^\alpha\operatorname{Cov}(D_i^a,D_j^a)
+\longrightarrow\eta^2\mathbb E|Z|^{2\alpha},
+\]
+
+and
+
+\[
+\boxed{
+k^{\alpha/2}\frac1k\sum_iD_i^a
+\Rightarrow-\eta\operatorname{sign}Z\,|Z|^\alpha.
+}
+\tag{62}
+\]
+
+The conditional averaging error vanishes because its scaled variance is at most \(k^{\alpha-1}\). This proves both the slower covariance scale and the non-Gaussian limit.
+
+Atoms at zero are more severe; Proposition 1 is the limiting-common-gradient obstruction.
+
+---
+
+### 5.4 A whole-horizon sign subclass with the full Gaussian theorem — PROVED
+
+Discontinuity does not automatically exclude the strong theorem.
+
+Let
+
+\[
+\xi_i\sim\mathrm{Unif}([-b,-a]\cup[a,b]),\quad0<a<b,
+\]
+
+\[
+F(\theta_i,r)=\tanh\theta_i+r,\qquad
+\ell(Y)=\tfrac12(Y-7)^2,\qquad r_0=0.
+\]
+
+Use external uniform routes, sign steps \(\eta_t>0\), no decay, and shared SGD steps \(\zeta_t\). Set
+
+\[
+m=\operatorname{sech}^2\!\left(b+\sum_{t<T}\eta_t\right),
+\qquad
+0<\zeta_t\le m/(2T).
+\tag{63}
+\]
+
+Writing \(z_t=\sum_iw_{i,t}\tanh\theta_i^t\),
+
+\[
+r_{t+1}=(1-\zeta_t)r_t+\zeta_t(7-z_t).
+\]
+
+Since \(|z_t|\le1\) and \(\sum_t\zeta_t\le1/2\),
+
+\[
+0\le r_t\le4,\qquad Y_t-7\le-2.
+\]
+
+Every selected normalized gradient is therefore at most \(-2m\). Inactive zero gradients are protected. Thus
+
+\[
+\theta_i^t=\xi_i+a_{i,t},
+\qquad
+a_{i,t}=\sum_{u<t}\eta_u\mathbf1_{\{i\in S_u\}},
+\tag{64}
+\]
+
+exactly.
+
+The shared state is an affine combination of independent empirical seed functions:
+
+\[
+r_t-\mathbb Er_t
+=\sum_i\sum_{u<t}b_{t,u}w_{i,u}
+\left[\tanh(\xi_i+a_{i,u})
+-\mathbb E\tanh(\xi_i+a_{i,u})\right],
+\]
+
+\[
+b_{t,u}=-\zeta_u\prod_{v=u+1}^{t-1}(1-\zeta_v).
+\tag{65}
+\]
+
+Every centered routed value and own-change trajectory is therefore an exact sum of independent seed contributions. The covariance is obtained from their within-seed covariance matrices, and the characteristic-function proof above applies.
+
+For one fixed cohort, the routed value influence is the centered version of
+
+\[
+H_t(z)=\tanh(z+a_t)+\sum_{u<t}b_{t,u}\tanh(z+a_u).
+\]
+
+On \([-b,b]\),
+
+\[
+H_t'(z)\ge m-\sum_u\zeta_u\ge m/2.
+\]
+
+Hence
+
+\[
+k\operatorname{Var}(Z_t^V)
+\ge\frac{m^2}{4}\operatorname{Var}\xi>0.
+\tag{66}
+\]
+
+Own changes are independent nonconstant seed functions
+
+\[
+D_t(z)=\tanh(z+a_t+\eta_t)-\tanh(z+a_t).
+\]
+
+Let \(L=b-a\) and
+
+\[
+d_t=D_t(a+L/4)-D_t(b-L/4)>0.
+\]
+
+Each of the corresponding quarter intervals has probability \(1/8\). The identity
+\(\operatorname{Var}X=\frac12\mathbb E(X-X')^2\) gives
+
+\[
+k\operatorname{Var}(Z_t^D)
+=\operatorname{Var}(D_t(\xi))
+\ge d_t^2/64>0.
+\tag{67}
+\]
+
+This gives a fully explicit positive whole-horizon singular-optimizer subclass with an actually trained shared variable.
+
+The same compact model supplies a denominator floor for zero-epsilon Adam. Replace the state bound by \(b+\sum_t\eta_tS_{t+1}\). After an expert’s first selection, its retained denominator is at least
+
+\[
+2m\sqrt{(1-\beta_2)\beta_2^{T-1}}.
+\]
+
+Never-selected histories remain protected zeros. The smooth-history theorem applies on these declared branches.
+
+---
+
+### 5.5 Matrix optimizers — PROVED coverage and failure boundaries
+
+For
+
+\[
+P(X)=\tfrac32X-\tfrac12XX^\top X
+\]
+
+on \(\|X\|_{\rm op}\le1\), differentiation of the cubic gives
+
+\[
+\|DP\|_{F\to F}\le3,\qquad
+\|D^2P\|_{F,F\to F}\le3.
+\]
+
+For \(X_0=H/(\|H\|_F+\delta_F)\), \(\delta_F>0\),
+
+\[
+L_0\le1/\delta_F,\qquad Q_0\le6/\delta_F^2.
+\]
+
+The singular-value map \(s\mapsto\frac32s-\frac12s^3\) preserves \([0,1]\). Therefore
+
+\[
+\boxed{
+L_J\le\frac{3^J}{\delta_F},
+\qquad
+Q_J\le
+\frac{3^J[6+(3^J-1)/2]}{\delta_F^2},
+\qquad
+\|X_J\|_F\le(3/2)^J.
+}
+\tag{68}
+\]
+
+Multiply these bounds by the declared final scale and compose them with the filtered-gradient bounds.
+
+At \(\delta_F=0\), a certified norm floor is sufficient. Without one, rank-one
+
+\[
+H=Yab^\top,\qquad \|a\|=\|b\|=1
+\]
+
+gives
+
+\[
+X_J=\operatorname{sign}(Y)ab^\top
+\]
+
+for every \(J\). The sign obstruction is therefore present in every finite undamped iteration.
+
+For the exact polar map, a sufficient full-column-rank certificate is
+
+\[
+\sigma_{\min}(H)\ge s>0,\qquad \|H\|_{\rm op}\le M.
+\]
+
+Writing \(U(H)=H(H^\top H)^{-1/2}\), one obtains
+
+\[
+\boxed{
+\|DU\|\le s^{-1}+M^2s^{-3},
+\qquad
+\|D^2U\|\le3Ms^{-3}+3M^3s^{-5}.
+}
+\tag{69}
+\]
+
+To prove this, use
+
+\[
+A^{-1/2}
+=\frac1\pi\int_0^\infty t^{-1/2}(A+tI)^{-1}\,dt.
+\]
+
+Differentiating the resolvent under the integral gives bounds \(1/(2s^3)\) and \(3/(4s^5)\) for the first and second derivatives of \(A^{-1/2}\); the chain rule gives (69).
+
+Full-row rank follows by transpose. Fixed rank with fixed source and target subspaces reduces to this case. Arbitrary rank changes do not:
+
+\[
+\operatorname{polar}(\epsilon I)=I\quad(\epsilon>0),
+\qquad
+\operatorname{polar}(0)=0.
+\]
+
+A tested projection may avoid the failure only if its insensitivity to the unstable singular subspaces is separately proved.
+
+---
+
+## 6. Training the router without circular conditioning
+
+### Proposition 8 — PROVED: a uniform selection-stability certificate
+
+Run a smooth surrogate on the selected sets of the deterministic comparison path. Suppose every candidate score, over every required query and time, satisfies the same bound
+
+\[
+|s_e(h)-s_e(\bar h)|
+\le L_s\|h-\bar h\|_{\rm sum},
+\tag{70}
+\]
+
+and every comparison cutoff gap is at least \(\gamma>0\).
+
+The bounded-difference estimates (18) imply
+
+\[
+\Pr\left(
+\|h-\bar h\|_{\rm sum}>
+P/\sqrt k+r
+\middle|\mathcal E
+\right)
+\le
+\exp\left[-\frac{2kr^2}{\mathscr D^2J^2C}\right].
+\tag{71}
+\]
+
+Indeed, resampling seed \(e\) changes the history norm by at most \(I_e\), and
+\(\sum_eI_e^2\le\mathscr D^2J^2C/k\).
+
+If the history error is below \(\gamma/(2L_s)\), every selected/outside comparison retains its sign. Induction through the training steps then shows equality of the actual execution and the surrogate. Hence
+
+\[
+\boxed{
+p_{\rm route}\le
+\exp\left[
+-\frac{2k}{\mathscr D^2J^2C}
+\left(\frac{\gamma}{2L_s}-\frac P{\sqrt k}\right)^2
+\right]
+}
+\tag{72}
+\]
+
+when the bracket is positive.
+
+This is not a union over selection histories. The uniform score bound already controls all \(N\) candidates.
+
+For bounded observables, transfer to the actual execution adds at most
+
+\[
+6M_e^AM_f^{A'}p_{\rm route}
+\]
+
+to the pair-covariance bound. Thus
+
+\[
+r_T=6M_e^AM_f^{A'}p_{\rm route},
+\qquad
+kr_T\to0
+\]
+
+when \(kp_{\rm route}\to0\). At the fluctuation scale, the \(L^2\) coupling error is \(O(\sqrt{kp_{\rm route}})\).
+
+With only \(L^{2+\delta}\) control, a sufficient replacement is
+
+\[
+k\,p_{\rm route}^{\delta/(2+\delta)}\to0.
+\tag{73}
+\]
+
+If candidatewise score approximation errors satisfy
+\(\Pr(|E_e|>u)\le2e^{-cd u^2}\), a separate union bound contributes \(2QN e^{-cd u^2}\), where \(Q\) is the number of queried times/inputs. That contribution must also satisfy the moment-weighted condition. Its \(N\)-dependence cannot be omitted.
+
+A gap condition is not necessary. For example,
+
+\[
+s_e(R,x)=a(R)\rho_e(x)+b(R,x),\qquad a(R)>0,
+\]
+
+preserves ranking exactly, even with arbitrarily small cutoff gaps; the gates can still train through \(a(R)\).
+
+---
+
+### Proposition 9 — PROVED: selected-set changes must be controlled by total mass
+
+Suppose \(\|s-s'\|_\infty\le\epsilon\), with top-\(k\) sets \(A,B\), and let
+
+\[
+m=|A\triangle B|/2.
+\]
+
+If both gate vectors are capped by \(C_w/k\),
+
+\[
+\boxed{
+\|w(s)-w(s')\|_1
+\le2\epsilon+2C_wm/k.
+}
+\tag{74}
+\]
+
+To prove it, separate the mass removed from each support; both removed masses are at most \(C_wm/k\). On the common support, normalized softmax is \(2\)-Lipschitz from score \(\ell_\infty\) to probability \(\ell_1\). The missing-mass contribution is twice the larger removed mass.
+
+For \(\|v_e\|\le M\), the aggregate difference is at most
+
+\[
+2M(\epsilon+C_wm/k).
+\]
+
+The smooth gate response belongs in (23). Discarding the support-change term requires, for example,
+
+\[
+m=o_{L^2}(\sqrt k).
+\tag{75}
+\]
+
+A switched expert having mass \(O(1/k)\) does not make the total effect negligible.
+
+For continuous score populations, a perturbation of order \(k^{-1/2}\) can move enough experts across the cutoff to contribute at the leading fluctuation scale. The stable-support theorem does not certify that regime.
+
+---
+
+### Proposition 10 — PROVED: exact trained-router conditioning can destroy chaos
+
+Take a fixed selected set \(A\) of size \(k>2\), iid scalar Gaussian experts, output \(F_e=\theta_e\), and linear loss \(\ell(Y)=Y\). Use
+
+\[
+s_e(R)=L\mathbf1_{\{e\in A\}}+b\tau_e\tanh R,\qquad R^0=0,
+\]
+
+where \(\tau_1=\tau_2=1\) and the other selected marks are zero.
+
+The selected expert update is the deterministic shift
+
+\[
+\theta_e^1=\theta_e-\eta.
+\]
+
+The actual shared update is
+
+\[
+R^1=-\frac{\zeta b}{k}L_0,
+\qquad
+L_0=\theta_1+\theta_2-2Y_0.
+\tag{76}
+\]
+
+Now
+
+\[
+\operatorname{Var}L_0=2(1-2/k),
+\qquad
+\operatorname{Cov}(\theta_i,L_0)=1-2/k
+\quad(i=1,2).
+\]
+
+Gaussian conditioning gives
+
+\[
+\boxed{
+\operatorname{Cov}(\theta_1^1,\theta_2^1\mid R^1)
+=-\frac{1-2/k}{2}\to-\frac12.
+}
+\tag{77}
+\]
+
+Unconditionally, the covariance is zero, and \(R^1=O_P(k^{-1})\).
+
+Moreover, \(L_0\) and \(Y_0\) are independent. Conditioning on the executed aggregate history as well gives
+
+\[
+\operatorname{Cov}(\theta_1^1,\theta_2^1\mid R^1,Y_0)=-1/2.
+\]
+
+The later aggregate for this one-step example is already determined by these group sums, so this directly applies to the natural history field in the question.
+
+The posterior obstruction is therefore present on typical paths, not merely exceptional ones.
+
+---
+
+### Proposition 11 — PROVED: smooth SGD can have non-Gaussian routing fluctuations
+
+Let \(N=2k\), with groups \(A,B\) of size \(k\). Train one input with output \(R\theta_e\), fixed route \(A\), target \(1\), square loss, and \(R^0=0\).
+
+Private gradients vanish, while shared SGD gives
+
+\[
+R^1=\zeta\bar\theta_A.
+\]
+
+Evaluate another input with output \(\theta_e\) and scores \(+R^1\) on \(A\), \(-R^1\) on \(B\). For independent standard Gaussians \(H_A,H_B\),
+
+\[
+\boxed{
+\sqrt k\,Z_1
+=H_A\mathbf1_{\{H_A>0\}}
++H_B\mathbf1_{\{H_A<0\}}
+}
+\tag{78}
+\]
+
+exactly for every \(k\).
+
+Its density is \(\frac32\varphi(x)\) for \(x>0\) and \(\frac12\varphi(x)\) for \(x<0\). Its mean is \(1/\sqrt{2\pi}\); centering does not make it Gaussian.
+
+An order-one routing common field is also possible with two smooth updates. Initialize independent Gaussian pairs \((u_e,v_e)\). First train \(u\) on \(A\), target \(1\), normalized SGD rate \(1\), so \(\bar u_A=1\). Next train \(Rv\) at \(R=0\) on \(A\), target \(1\), obtaining \(R=\zeta\bar v_A\). Evaluate \(u\), selecting \(A\) or \(B\) according to the sign of \(R\). Then
+
+\[
+Z\Rightarrow\mathrm{Bernoulli}(1/2).
+\tag{79}
+\]
+
+Thus a concentrating shared state does not by itself imply a concentrating selected aggregate.
+
+---
+
+### Conditional and stable convergence
+
+Theorem 4 is conditional on \(\mathcal E\). If its constants are uniformly bounded and
+
+\[
+\Omega_{N,k,d}(\mathcal E)\to\Omega(\mathcal E)
+\]
+
+in probability, multiply (24) by any bounded \(\mathcal E\)-measurable random variable and take expectations. Dominated convergence proves stable convergence relative to \(\mathcal E\) to the Gaussian kernel \(N(0,\Omega(\mathcal E))\).
+
+This does not enlarge the conditioning field to the trained router history. Proposition 10 rules out that enlargement in general.
+
+---
+
+## 7. Fixed \(k\), unnormalized gates, and necessity
+
+### Fixed \(k\) — PROVED boundary
+
+With fixed \(B,T,k\), externally fixed routes involve at most \(BTk\) trained experts. Increasing \(N\) adds unused experts but does not dilute the interactions among the selected ones.
+
+The theorem’s finite-\(k\) inequalities remain valid, but their errors do not tend to zero. There is generally:
+
+- no large-population chaos limit for selected members;
+- no expert-count CLT;
+- no iid variance formula;
+- no automatic positive lower noise constant.
+
+Proposition 2 with \(k=2\) already gives a persistent covariance \(-1/2\) after one unit SGD step.
+
+A separate width limit may yield a finite interacting stochastic system. It must be proved as such; the word “wide” does not turn its finitely many interacting members into independent particles.
+
+### Unnormalized gates — PROVED scaling rule
+
+Let \(w=a_{N,k,d}\widetilde w\). After computing the **correct executed comparison dynamics**, multiplication of a readout by \(a\) multiplies its coherent term by \(a\) and its covariance by \(a^2\). Thus a certified normalized noise scale \(k^{-1/2}\) becomes \(a/\sqrt k\).
+
+Training itself changes. In the scalar square-loss example, \(w_i=a/k\) gives
+
+\[
+G_i=a^2Y_{\rm normalized},
+\]
+
+and hence
+
+\[
+Y_{\rm routed}^1
+=a(1-\eta a^2)Y_{\rm normalized}^0.
+\]
+
+It is generally incorrect to train the normalized model and multiply its answer by \(a\) afterward.
+
+### Necessary conditions versus proof restrictions
+
+The following are different kinds of assumptions:
+
+| Condition | Status |
+|---|---|
+| Square-integrable observables for the requested energies | Necessary |
+| A verified positive response variance for an attained noise scale | Necessary at the tested observable level |
+| Control of concentration-amplifying singularities | Necessary for a deterministic Gaussian conclusion, though its form can vary |
+| Independent private initial sources conditional on \(\mathcal E\) | Assumption of this theorem; other initial dependence classes need a different theorem |
+| Fixed number of averaged feedback nodes | Restriction of this proof |
+| Bounded \(C^{1,1}\) history dependence | Sufficient, not necessary |
+| Fixed positive Adam epsilon | Sufficient, not necessary; denominator floors or structured laws are alternatives |
+| Uniform cutoff gap | Sufficient, not necessary; rank preservation or fluctuation-resolved routing are alternatives |
+| Positive lower bound on \(k/N\) | Not needed here |
+| Polynomial width lower bound | Neither generally necessary nor generally sufficient |
+
+Sign symmetry of initial parameters is not used to manufacture centering. For example, \(F(\theta)=\theta^2\) is not centered under a symmetric law.
+
+---
+
+## 8. An assembled engine theorem and a terminating sufficient checker
+
+### Theorem 12 — PROVED: the assembled certificate
+
+For a fixed prescribed \(T\), accept a graph/law/optimizer certificate satisfying:
+
+1. Independent private seeds conditional on an explicitly exogenous \(\mathcal E\).
+2. An exact compilation of all executed expert and shared updates into (5)–(6).
+3. Certified bounds (7)–(10), with declared norms and dimension dependence.
+4. Exact stable routing, or the exceptional-event transfer conditions (72)–(73).
+5. Explicit finite-\((N,k,d)\) comparison centering.
+6. Convergence of the computed projected covariance, or acceptance of a dimension-dependent Gaussian approximation.
+7. A proved lower bound such as (45) whenever an attained noise exponent is requested.
+
+Then the certificate returns:
+
+- The comparison recursion (11) and independent typed comparison particles.
+- Conditioning scope \(\mathcal C=\mathcal E\), with the stated stable extension.
+- The finite-subcollection bound (15).
+- Exact-mean error (17).
+- Cross-expert bounds (19)–(20), plus the explicit exceptional remainder.
+- The coherent/noise decomposition (41) for exogenous weights, or (43)–(44) for trained gates.
+- The corrected joint fluctuation covariance (23), approximation (24), and second-moment bound (25).
+- The permitted joint regime determined by these explicit errors.
+
+This is a finite-step theorem for trained trajectories, not an initialization theorem or a frozen-gradient oracle.
+
+### Structural checks
+
+These are finite graph checks:
+
+- Private source provenance, including reuse of the same parameter inside an expert.
+- Absence of undeclared cross-expert parameter or optimizer-state sharing.
+- Exact formulas for permitted aggregate couplings.
+- Correct normalization \(G=kg\) and declared width scalings.
+- Simultaneous-update semantics.
+- Expert-permutation equivariance where claimed.
+- Blockwise scope of matrix optimizers.
+- Exact treatment of the selected branch.
+
+They do not establish analytic stability or positivity.
+
+### Analytic checks
+
+For a precisely restricted primitive library, attach to each node a value bound \(M\), first-history-derivative bound \(L\), and derivative-Lipschitz/Taylor bound \(Q\).
+
+For affine combinations,
+
+\[
+M\le\sum_i|c_i|M_i+\|b\|,
+\quad
+L\le\sum_i|c_i|L_i,
+\quad
+Q\le\sum_i|c_i|Q_i.
+\]
+
+For a bilinear map of norm \(\beta\),
+
+\[
+\begin{aligned}
+M&\le\beta M_uM_v,\\
+L&\le\beta(M_vL_u+M_uL_v),\\
+Q&\le\beta(M_vQ_u+M_uQ_v+2L_uL_v).
+\end{aligned}
+\tag{80}
+\]
+
+For a primitive \(\Psi\) with certified first and second derivative bounds,
+
+\[
+L_{\rm out}\le L_\Psi\sum_iL_i,
+\qquad
+Q_{\rm out}\le
+L_\Psi\sum_iQ_i+
+Q_\Psi\left(\sum_iL_i\right)^2.
+\tag{81}
+\]
+
+If history block \(j\) has Hilbert dimension \(r_j\),
+
+\[
+H_{\rm out}^2\le\sum_jr_jL_{{\rm out},j}^2.
+\tag{82}
+\]
+
+Matrix multiplication’s \(\beta\) must be computed in the declared norms; it is not automatically one in RMS-normalized norms.
+
+A practical restricted library can include:
+
+- rational affine and bilinear maps;
+- bounded smooth activations with certified derivatives;
+- exponentials on certified bounded score ranges;
+- reciprocals with certified positive floors;
+- fused fixed-epsilon Adam primitives;
+- finite damped Newton–Schulz primitives;
+- polar primitives with certified spectral floors;
+- protected sign branches;
+- finite-support seed laws, or fixed-dimensional Gaussian projections with certified integration and tail bounds.
+
+Gradient graphs are differentiated on the executed branch before applying these rules. Certifying their \(C^{1,1}\) bounds can require third derivatives of the forward/loss primitives.
+
+For Gaussian expectations, interval quadrature with explicit tail bounds can enclose the comparison integrals and the response covariance. Give the checker a finite refinement budget. It terminates with either a certificate or **unresolved**.
+
+A positive floating-point eigenvalue is not a proof. Nor may the checker accept the desired trained covariance as an input premise.
+
+### What the engine may certify
+
+| Requested reading | Sound outcome |
+|---|---|
+| Exact zero trained cross covariance | Generally reject; require an additional exact factorization |
+| Absolute cross covariance tends to zero | Accept under (20) and negligible exceptional remainder |
+| Vanishing correlation coefficients | Require marginal lower bounds and a relative bound |
+| iid sum variance constant | Accept only after verifying the feedback correction leaves that constant unchanged |
+| Noise is at most \(O(k^{-1/2})\) | Accept from the joint response theorem |
+| Noise attains order \(k^{-1/2})\) | Require a positive computed response variance |
+| “Uncorrelated members’ own changes” | Discharge separately; Proposition 2 shows why the value result does not suffice |
+| Conditional independence given trained router history | Reject in general |
+| Unrelated trained backward-independence claims | Not established |
+
+The replacement engine rule is therefore
+
+\[
+\boxed{
+\texttt{SUM\_OF\_MEAN\_PLUS\_NOISE}:
+\quad
+Z=\mu_Z+k^{-1/2}G_{\rm feedback}+r_k,
+\qquad
+\|r_k\|_2\le C_T/k,
+}
+\tag{83}
+\]
+
+interpreted through the explicit Gaussian approximation, with the typed coherent term retained when needed. The covariance of \(G_{\rm feedback}\) is computed by (23), not inferred from individual-expert marginals.
+
+Training-induced correlations changing fluctuations are also a central issue in existing dynamical CLT work for shallow mean-field networks; that literature does not itself certify the routed, optimizer-specific program here. [proceedings.neurips.cc](https://proceedings.neurips.cc/paper/2020/hash/fc5b3186f1cf0daece964f78259b7ba0-Abstract.html?utm_source=chatgpt.com)
+
+---
+
+## 9. Further results beyond the fixed-horizon certificate
+
+### PROVED extension: effective exposure replaces expert count
+
+The proof fundamentally uses
+
+\[
+b_e=\sum_\ell p_{\ell e}.
+\]
+
+Without the uniform cap, retain the exact sensitivity recurrence (18). History errors scale with
+
+\[
+\left(\sum_eb_e^2\right)^{1/2}.
+\]
+
+For a proposed fluctuation scale \(s_n\), sufficient independent-influence and Taylor-remainder conditions are
+
+\[
+s_n^3\sum_eb_e^3\to0,
+\qquad
+s_n\sum_eb_e^2\to0,
+\tag{84}
+\]
+
+together with convergence of the scaled response covariance.
+
+The usual capped regime gives \(s_n=\sqrt k\). Formula (84) also identifies why average balanced exposure is insufficient: a few highly exposed experts can dominate these sums.
+
+### PROVED extension: growing horizons under an explicit stability budget
+
+The same proof permits \(T=T_k\), provided the computed constants satisfy, for the requested fixed-dimensional outputs,
+
+\[
+\frac{P_{T_k}}{\sqrt k}\to0,
+\qquad
+\frac{R_{T_k}+\mathscr D_{T_k}^3J_{T_k}^3C_{T_k}^2}{\sqrt k}\to0,
+\tag{85}
+\]
+
+and the exceptional-event and covariance conditions continue to hold.
+
+If a particular certified state recursion gives an upper bound \(Ae^{cT}\) for the relevant combined error constant, then
+
+\[
+T_k\le\left(\frac1{2c}-\epsilon\right)\log k
+\]
+
+is sufficient. That exponential bound must be derived for the particular program; it is not automatic from graph syntax.
+
+### The most valuable next theorem
+
+The remaining substantial extension is **fluctuation-resolved changing-support routing**: derive the empirical cutoff response, its correlation with trained expert values, and the induced shared-state feedback when many candidates cross a shrinking top-\(k\) boundary.
+
+Propositions 9 and 11 show why this needs its own theorem. The boundary contribution may be Gaussian with a corrected influence function, non-Gaussian at a tie, or an order-one common field. A generic fixed-history boundary-avoidance argument cannot distinguish those outcomes.
+
+For the completed class above, however, the result is concrete: **finite-step quantitative chaos and a corrected joint Gaussian law are proved, sparse \(k/N\to0\) is allowed, trained gates and shared parameters are included, and exact conditioning on the trained router is expressly excluded by a counterexample.**
