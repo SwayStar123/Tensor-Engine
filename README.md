@@ -68,8 +68,8 @@ The primary path is **trace → inspect/export coefficients → apply them → v
 relative scaling laws; tune the remaining O(1) base constants on a small model, then reuse those constants at scale.
 
 Only names in `tensor_engine.__all__` are public API; every other module is internal (importable by path for the
-repository's tests, tools and experiments, with no stability promise). Every python block from here to "Geometry"
-runs as a test (`tests/test_library_api.py`, fast tier).
+repository's tests, tools and experiments, with no stability promise). Every python block of this section runs
+as a test (`tests/test_library_api.py`, fast tier).
 
 ### Quickstart
 
@@ -336,7 +336,7 @@ from tensor_engine import PRESETS, EngineOptimizer, derive_for
 
 geometry = PRESETS["hyperp"]
 rules = parameterize(derive_for(traced.graph, geometry.optimizer), geometry.optimizer, geometry.gauge)
-groups = traced.param_groups(model, rules, {"width": 1024}, base_lr=1.0, base_eps=1e-8, base_betas=(0.9, 0.99),
+groups = traced.param_groups(model, rules, scale, base_lr=1.0, base_eps=1e-8, base_betas=(0.9, 0.99),
                              optimizer=geometry.optimizer)
 opt = EngineOptimizer(groups)
 ```
@@ -483,7 +483,7 @@ questions, such as the duration exponent γ, are in [`docs/findings.md`](docs/fi
 - **Trained networks:** the derived exponents are proved to bound a trained 2-layer relu MLP under Adam or
   Muon, with no gradient-independence assumption.
 
-Status (`docs/formalization_map.md`): 215 of 1080 claims are read by the engine's rules (single source). Every claim's
+Status (`docs/formalization_map.md`): 216 of 1084 claims are read by the engine's rules (single source). Every claim's
 proof uses only Lean's three standard axioms: no `sorry`, no `native_decide` (`tests/test_claims.py`). Verify it with
 `python tools/lean_cache.py build --no-cache` (Lean 4.34.1, Mathlib v4.34.1; see "Running").
 

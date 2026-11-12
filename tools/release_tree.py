@@ -20,6 +20,7 @@ ROOT_FILES = {"LICENSE", "NOTICE", "README.md", "pyproject.toml", "MANIFEST.in",
 DIRS = ("tensor_engine/", "tests/", "tools/", "formal/", "experiments/", "docs/")
 PRIVATE = Path(__file__).with_suffix(".private.py")  # never exported
 DROPPED = "names a dropped file"
+BINARY = "binary file (unscanned)"
 AWS_EXAMPLES = ("AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")  # AWS's documented example pair
 # a literal of letters and digits, 16+: quoted, or unquoted and not code (a call, an attribute, a hex number)
 VALUE = (r"\s*[:=]\s*(?:(?P<q>['\"])(?=[\w/+=-]*[0-9])(?=[\w/+=-]*[A-Za-z])[\w/+=-]{16,}(?P=q)|"
@@ -75,8 +76,8 @@ def problems(texts: dict[str, bytes], patterns: dict[str, tuple[re.Pattern, ...]
              names: frozenset[str] = frozenset(), detail: bool = False) -> list[str]:
     """`path:line: kind`, once per line and kind, for each pattern match in a text file and each mention of one of
     ``names`` (dropped files, and dirs ending in `/` with anything below them, behind any prefix such as `./` or a URL),
-    which a shipped file must not name; with ``detail``, `path:line: kind: 'match'` once per match (never a secret's
-    text)."""
+    which a shipped file must not name, and each binary file (the detectors read text only); with ``detail``,
+    `path:line: kind: 'match'` once per match (never a secret's text)."""
     lowered = {name.rstrip("/").lower() for name in names}
     if names:
         patterns = patterns | {DROPPED: (re.compile(r"(?<!\w)(?:" + "|".join(
@@ -85,6 +86,7 @@ def problems(texts: dict[str, bytes], patterns: dict[str, tuple[re.Pattern, ...]
     found = {}
     for path, data in sorted(texts.items()):
         if b"\0" in data:
+            found[f"{path}:1: {BINARY}"] = None
             continue
         text = data.decode("utf-8", errors="replace")
         lower = text.lower()
@@ -142,15 +144,20 @@ def export(head: dict[str, tuple[int, bytes]], rules) -> dict[str, tuple[int, by
     return {path: (mode, cited[path]) for path, (mode, _) in files.items()}
 
 
+def readable(files: dict[str, tuple[int, bytes]]) -> dict[str, bytes]:
+    """What the detectors read: each file's text, and each path as a text of its own (`<path> (path)`)."""
+    return {path: data for path, (_, data) in files.items()} | {f"{path} (path)": path.encode() for path in files}
+
+
 def blockers(head: dict[str, tuple[int, bytes]], files: dict[str, tuple[int, bytes]], rules) -> list[str]:
-    """Why the tree cannot be released, per match: the generic detectors, the private terms, and mentions of a dropped
-    file (by path, or by a file name no other file of HEAD has) or of a cited dir (a reference the citation table does
-    not map)."""
+    """Why the tree cannot be released, per match in a file or a path: the generic detectors, the private terms, and
+    mentions of a dropped file (by path, or by a file name no other file of HEAD has) or of a cited dir (a reference the
+    citation table does not map)."""
     dropped = set(head) - set(files)
     names = collections.Counter(path.rsplit("/", 1)[-1] for path in head)
     unique = {path.rsplit("/", 1)[-1] for path in dropped if names[path.rsplit("/", 1)[-1]] == 1}
-    return problems({path: data for path, (_, data) in files.items()}, GENERIC | rules.TERMS,
-                    frozenset(dropped | unique) | frozenset(rules.CITED_DIRS), detail=True)
+    return problems(readable(files), GENERIC | rules.TERMS, frozenset(dropped | unique) | frozenset(rules.CITED_DIRS),
+                    detail=True)
 
 
 def main(out: Path) -> int:

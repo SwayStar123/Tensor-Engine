@@ -45,7 +45,8 @@ def test_the_export_drops_only_the_excluded_paths(head, export):
 
 
 def test_the_export_has_no_secret_or_local_path(export):
-    found = release_tree.problems(export, release_tree.GENERIC)
+    found = release_tree.problems(release_tree.readable({path: (0, data) for path, data in export.items()}),
+                                  release_tree.GENERIC)
     assert not found, "\n".join(found)
 
 
@@ -85,6 +86,12 @@ def test_each_generic_detector_fires(kind, text):
 ])
 def test_detectors_ignore_examples_placeholders_code_and_tex(text):
     assert release_tree.problems({"x.md": text.encode()}, release_tree.GENERIC) == []
+
+
+def test_binary_files_and_paths_are_read():
+    files = {"a.bin": (0o644, b"\0data"), "docs/hidden.md": (0o644, b"text\n")}
+    assert release_tree.problems(release_tree.readable(files), {"term": (re.compile("hidden"),)}) == [
+        "a.bin:1: binary file (unscanned)", "docs/hidden.md (path):1: term"]
 
 
 def test_mentions_of_dropped_files_are_found():
