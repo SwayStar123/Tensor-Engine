@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (29642 of 334606 lines); **claim-count share: 20%** (214 of 1062 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46417 of 334606 lines).
+- **single-source (claims the engine reads): 9%** (29642 of 334602 lines); **claim-count share: 20%** (214 of 1062 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46417 of 334602 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 38153 lines, of which 20223 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -70,7 +70,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 47753 | 14.3% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 100417 | 30.0% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| extra | 100413 | 30.0% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
 | research | 107009 | 32.0% | none (research) |
 | unreached | 3038 | 0.9% | none (no root uses it) |
 
@@ -109,7 +109,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | shared: Vardim, VardimPL | 3195 | 0% | extra | - | - | 0 (0) |
 | TransformerAdam | 3171 | 0% | research | 0 / 10 | - | 101 (0) |
 | VardimPL | 2918 | 0% | research | 0 / 11 | - | 139 (0) |
-| RuleBundles | 2657 | 34% | extra | 1 / 13 | primitives | 179 (0) |
+| RuleBundles | 2653 | 34% | extra | 1 / 13 | primitives | 179 (0) |
 | RatesPair | 2309 | 0% | extra | 0 / 3 | - | 115 (0) |
 | NetLaw | 2272 | 0% | research | 0 / 23 | - | 391 (0) |
 | Composition | 2271 | 6% | cited | 1 / 7 | primitives | 272 (0) |
@@ -238,7 +238,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 
 **Stated assumptions** (`assumptions.Stated`: every `Stated(...)` built with a literal name in `tensor_engine`, a name ending in … is an f-string's literal prefix; and the constants and class `assumes` holding one), with their audited disposition, the claims linked to them (`Stated.consequence` / `special_cases`, with each claim's bridge; neither discharges the assumption) and where they are built or held.
 
-*(a) Explicit assumption, its consequence proved given it (a special case too where listed)* (34):
+*(a) Explicit assumption, its consequence proved given it (a special case too where listed)* (35):
 
 - LayerNorm uncorrelated coordinates — conditional modelling assumption: LayerNorm's centring correction assumes a zero off-diagonal sum sum_{i != j} E[x_i x_j]; moment propagation remains open (P0.10.1); the backward's centring term for an uncorrelated cotangent is layer_norm_backward_lower_init; consequence proved: `Sums.centred_mean_square` (rule). At `assumptions.LAYER_NORM_UNCORRELATED`, `primitives.norm.LAYER_NORM_UNCORRELATED`
 - balanced exposure — conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router; consequence proved: `Routing.routed_effective_positions` (rule). At `assumptions.BALANCED_EXPOSURE`, `calculus.BALANCED_EXPOSURE`, `primitives.keymask.BALANCED_EXPOSURE`, `primitives.keymask.Keymask.assumes`, `primitives.route.BALANCED_EXPOSURE`, `primitives.route.Route.assumes`
@@ -252,7 +252,8 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - dictionary frame gap — conditional modelling assumption — the dictionary's Gram gap at the parameter's input depends on the data and the weights; consequence proved: `Capture.capture_frame` (rule). At `capture.DICTIONARY_GAP`
 - effective memory — conditional modelling assumption — the scan's memory length depends on its gates and input sequence; consequence proved: `Recurrence.delta_rule_state_bound` (rule). At `primitives.delta_rule.EFFECTIVE_MEMORY`, `primitives.delta_rule.DeltaRule.assumes`
 - expert contrast — conditional modelling assumption, not checked — the flip term's lower side: route_flip_rms's Gram hypothesis on zero-sum weights over A u B (p22 eq. 13), impossible where the value dimension D < |A u B| - 1; the flip terms are upper_only; consequence proved: `RouteFlips.route_flip` (rule). At `assumptions.EXPERT_CONTRAST`, `primitives.route.EXPERT_CONTRAST`
-- feature-reduction trained-change coherence — conditional modelling assumption, not proved: the update rule assumes trained changes add fully coherently (count); the init sum's coherence is derived (`primitives.feature_reduce.FeatureReduce.init_parity`); exercised by the width-scaling conformance case (tol 0.3, two documented slow-slope exceptions); consequence proved: `Sums.equicorrelated_sum` (rule). At `primitives.feature_reduce.ALIGNED_CHANGES`, `primitives.feature_reduce.FeatureReduce.assumes`
+- feature-reduction init mean — conditional modelling assumption, not derived: the coherent init reading is a Cauchy-Schwarz upper bound; attainment requires the coordinate mean's RMS comparable to an entry's RMS; absence of odd sign parity does not establish it (EQUICORRELATED_SUM proves only the consequence given the covariance reading); consequence proved: `Sums.equicorrelated_sum` (rule). At `primitives.feature_reduce.INIT_MEAN_READING`
+- feature-reduction trained-change coherence — conditional modelling assumption, not proved: trained changes add fully coherently (count); init coherence is not derived: shared reduced coordinates refuse an exponent, and the coherent init reading requires the separately stated feature-reduction init mean; consequence proved: `Sums.equicorrelated_sum` (rule). At `primitives.feature_reduce.ALIGNED_CHANGES`, `primitives.feature_reduce.FeatureReduce.assumes`
 - flat_gradient_spectrum — conditional modelling assumption — gradient singular values depend on data and training state; consequence proved: `Calculus.flat_singular_value` (rule). At `calculus.FLAT_GRADIENT_SPECTRUM`
 - fresh masks — conditional modelling assumption — mask resampling is an executor/data-stream choice; consequence proved: `Dropout.dropout_forward` (rule), `Dropout.dropout_noise` (rule), `Dropout.dropout_fresh_pair` (research). At `primitives.dropout.MASK_INDEPENDENCE`, `primitives.dropout.Dropout.assumes`
 - gradient independence — conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent; the linked identities hold for a fixed score gradient dS, so they give the rule's reading conditionally on dS, which this independence licenses; consequence proved: `Attention.contract_backward_keys` (rule), `Attention.contract_backward_queries` (rule). At `assumptions.CONTRACT_GRADIENT_INDEPENDENCE`
