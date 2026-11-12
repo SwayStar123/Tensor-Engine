@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-12 — mHC first steps: copied streams as second moments along fixed axes; Sinkhorn by quadrature
+
+Task 134. `Stat.along` carries a tensor's mean and covariance over its fixed-size axes (copies, mixed streams, a gate's
+mean); a normalisation's input gradient carries its orthogonality (`Stat.radial`). Sinkhorn's moments and Jacobian
+are scrambled-Sobol expectations through the executed op over the logits' Gaussian law (init logit RMS ≈ 0.95 in
+`multi_stream`: not the uniform matrix), shift-averaged (an exact symmetry). Block 0 is exact: the read gate (a
+normalised read of copies) and the Sinkhorn logits (a source-constant cotangent) get no gradient, measured
+0 to rounding. Measured / predicted gains (`multi_stream`, 64 seeds, SGD) are within 0.78–1.23 per group; the misses
+are the read gates of later blocks (0.78–0.83: their values' coefficients vary per use, read at the ratio of
+expectations) and `ln_f` (0.79). An unbounded (sigmoid) mixing of streams was ×2–8 off: a normalisation's
+orthogonality passes through mixings with varying column sums, which second moments do not carry; it is refused.
+
 ## 2026-11-12 — The desiderata are never derived: four break-it rounds refuted the absorbed-change reading
 
 Task 110. Recording non-lazy tensors / nondegenerate reads derived rested on `absorption` knowing every change an op

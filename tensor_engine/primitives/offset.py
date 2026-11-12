@@ -140,6 +140,9 @@ class Offset(Primitive):
         return math.sqrt(power), (rho * rms * rms + c * c) / power
 
     def first_step(self, op, xs, y, sc):
+        from dataclasses import replace
+
+        from ..along import Along, fixed_dims, structured, summed
         from ..step_constants import Stat, StepRule, mix_uses
         x, c = xs[0], _constant(op)
         ms = x.rms ** 2
@@ -154,7 +157,11 @@ class Offset(Primitive):
         else:
             abs_mean = abs(c)
         kurt = (x.kurt * ms ** 2 + 6 * ms * c * c + c ** 4) / (ms + c * c) ** 2 if ms + c * c > 0 else 3.0
-        return StepRule(lambda g: (g,), abs_mean=abs_mean, kurt=kurt, uses=uses)
+        # x and a deterministic constant (mean sign(c), no fluctuation): second moments along fixed axes add
+        along = summed([(x.along, x.rms), (Along(math.copysign(1.0, c)), abs(c))],
+                       sc.ctx.numel(fixed_dims(op.output.dims)) if structured(x.along) else 1)
+        return StepRule(lambda g: (replace(g, radial=1.0),), abs_mean=abs_mean, kurt=kurt, uses=uses, structured=True,
+                        along=along)
 
     def limit(self, op, model, xs, layer, name):
         import torch
