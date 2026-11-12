@@ -31,21 +31,31 @@ from tests.step_constants_cases import hashed_seeds, predict, sampling_sds
 SEED_BLOCK = 4          # `hashed_seeds` block (0-3: the attention, selection and signal tests')
 SEEDS = 50
 BASE = {"in": 32, "in2": 32, "hidden": 64, "quarter": 16, "rest": 48, "narrow": 16, "joined": 80, "classes": 10,
-        "heads": 8, "head_dim": 8, "half": 4}
+        "heads": 8, "head_dim": 8, "half": 4, "mid": 8, "merged": 32}
 TOLERANCE = {"adam": 0.15, "sgd": 0.30}
 SHAPES = [(1, 1), (4, 4)]           # one use; 16 correlated uses
 QUARTER = {0: (Fraction(0), Fraction(1, 4))}
-KINDS = ["sliced", "joined", "split", "rms", "layer", "rope_heads"]
+KINDS = ["sliced", "joined", "split", "rms", "layer", "rope_heads", "heads"]
 
 
 def _graph(kind):
     """``sliced``: W_in's output keeps its first quarter; ``joined``: two linears concatenated (16 + 64 features) before a
     tanh; ``split``: W_in's output cut in a quarter and the rest, concatenated swapped, the quarter also read by W_side;
     ``rms`` / ``layer``: a normalisation (no gain) between W_in and the quarter; ``rope_heads``: rope over the head dim,
-    then half the heads (each rotated pair one scale); ``rope_dim``: rope, then half the head dim (pairs straddle)."""
+    then half the heads (each rotated pair one scale); ``heads``: a linear over the head dim shared by the heads (W_mid,
+    frozen), then half the heads. Refused (their own tests): ``rope_dim``, rope then half the head dim (pairs
+    straddle); ``heads_trained``, ``heads`` with W_mid stepped (its summed uses of unequal scale)."""
     g = Graph()
     hidden, classes = g.dim("hidden", width=1), g.dim("classes")
     x = g.input("x", g.dim("in"), encoding="dense")
+    if kind.startswith("heads"):
+        heads, head_dim, mid = g.dim("heads", width=1), g.dim("head_dim"), g.dim("mid")
+        h = g.linear(g.linear(x, (heads, head_dim), "W_in"), mid, "W_mid", over=(head_dim,))
+        if kind == "heads":
+            g.freeze("W_mid")
+        kept = g.slice(h, (g.dim("half", width=1), mid), "kept", select={0: (Fraction(0), Fraction(1, 2))})
+        g.loss(g.linear(g.reshape(kept, (g.dim("merged", width=1),), "merged"), classes, "W_out"))
+        return g
     if kind.startswith("rope"):
         heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
         h = g.rope(g.linear(x, (heads, head_dim), "W_in"), "roped", over=head_dim)
@@ -84,9 +94,13 @@ def _measured(kind, optimizer, batch, seq):
 
 
 def _check(kind, optimizer, batch, seq):
-    """Every parameter's gain and step size (predicted over measured) within the budget plus the sampling margin."""
     sc = predict(_graph(kind), optimizer, _base(kind), {"width": 1.0}, batch, seq)
-    ms = _measured(kind, optimizer, batch, seq)
+    _compare(sc, _measured(kind, optimizer, batch, seq), optimizer)
+    return sc
+
+
+def _compare(sc, ms, optimizer):
+    """Every parameter's gain and step size (predicted over measured) within the budget plus the sampling margin."""
     k = sampling_sds(len(ms), 2 * len(sc.params))
     failures = []
     for key, p in sc.params.items():
@@ -98,7 +112,6 @@ def _check(kind, optimizer, batch, seq):
             elif abs(ratio - 1) > TOLERANCE[optimizer.name] + k * se:
                 failures.append((key, name, "off", ratio, se))
     assert not failures, failures
-    return sc
 
 
 @pytest.mark.parametrize("batch,seq", SHAPES)
@@ -112,6 +125,8 @@ def test_first_steps_through_feature_slices_and_concats_match_the_executed_step(
     if kind == "split":             # the slices' pads add per row: the quarter's gradient, then the rest's
         rows = np.repeat([sc.backward["a"][0], sc.backward["b"][0]], [16, 48])
         np.testing.assert_allclose(profile, rows / rows.mean(), rtol=1e-12)
+    if kind == "heads":             # W_mid's map keeps each head's mean: the kept heads' rows at twice the mean
+        np.testing.assert_allclose(profile, np.repeat([2.0, 0.0], [32, 32]))
     if kind in ("rms", "layer"):    # the projection's floor fills the padded rows
         assert profile[16:].min() > 0.0
         assert NORM_PROFILE_FLOOR in sc.stated
@@ -122,6 +137,45 @@ def test_rope_pairs_straddling_a_slice_are_refused():
     vary with the position (no fixed profile)."""
     with pytest.raises(UnsupportedFirstStepError, match="rotated pairs of different gradient scales"):
         predict(_graph("rope_dim"), ADAM, BASE, {"width": 1.0}, 2, 4)
+
+
+def test_a_trained_weight_shared_by_heads_of_unequal_scale_is_refused():
+    """W_mid's gradient sums the heads' uses, half of them zero: uses of unequal scale, whose law is not derived."""
+    with pytest.raises(UnsupportedFirstStepError, match="differs between the uncontracted coordinates"):
+        predict(_graph("heads_trained"), ADAM, BASE, {"width": 1.0}, 2, 4)
+
+
+def test_a_fused_projection_chunked_after_its_bias_matches_the_executed_step():
+    """GPT-2's fused c_attn: nn.Linear with a bias, chunked in two, one chunk read out (the bias carries the profile)."""
+    import torch
+    from torch import nn
+
+    from tensor_engine import derive_for, parameterize
+    from tensor_engine.frontend import trace
+    from tensor_engine.step_constants import step_constants
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.torch_optim import DEFAULT_BETAS
+
+    class Fused(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.c_attn = nn.Linear(16, 2 * width)
+            self.head = nn.Linear(width, 10)
+
+        def forward(self, x):
+            return self.head(self.c_attn(x).chunk(2, dim=-1)[0])
+
+    traced = trace(Fused, lambda model: (torch.randn(2, 4, 16),), (16, 32), {"x": "BTF"})
+    derivation = derive_for(traced.graph, ADAM)
+    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+    model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                       Shape(base, traced.ratios({"width": 16}), {}))
+    sc = step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
+    rows = {key[0]: p.law.delta.profile for key, p in sc.params.items()}
+    np.testing.assert_array_equal(rows["c_attn.weight"], np.repeat([2.0, 0.0], [16, 16]))
+    np.testing.assert_array_equal(rows["c_attn.bias"], np.repeat([2.0, 0.0], [16, 16]))
+    _compare(sc, [measure_first_step(traced.graph, ADAM, base, traced.ratios({"width": 16}), batch=2, seq=4, seed=s,
+                                     derivation=derivation) for s in hashed_seeds(SEEDS, SEED_BLOCK)], ADAM)
 
 
 def _flattened(stat, ms):
@@ -149,6 +203,15 @@ def _split_by_size(original):
     return first_step
 
 
+def _linear_flattens(original):
+    """Mutant: a linear's backward drops the profile (each head's mean), as a full random map would."""
+    def first_step(self, op, xs, y, sc):
+        rule = original(self, op, xs, y, sc)
+        return dataclasses.replace(rule, backward=lambda g: tuple(
+            dataclasses.replace(gi, profile=None) for gi in rule.backward(g)))
+    return first_step
+
+
 def _no_floor(original):
     """Mutant: the normalisation's projection keeps the zero rows zero."""
     def floor(self, op, g, kind, r, n):
@@ -162,10 +225,15 @@ def _no_floor(original):
     ("sliced", ADAM, "profile_active", _every_row_active),
     ("joined", ADAM, "concat", _split_by_size),
     ("rms", ADAM, "norm", _no_floor),
-], ids=["zero-rows-forgotten", "undiluted", "zero-rows-step", "concat-by-size", "norm-without-floor"])
+    ("heads", ADAM, "linear", _linear_flattens),
+], ids=["zero-rows-forgotten", "undiluted", "zero-rows-step", "concat-by-size", "norm-without-floor",
+        "per-head-map-flattened"])
 def test_backward_mutants_fail_the_executed_comparison(monkeypatch, kind, optimizer, target, mutant):
     if target == "concat":
         monkeypatch.setattr(Concat, "first_step", mutant(Concat.first_step))
+    elif target == "linear":
+        linear = type(PRIMITIVES["linear"])
+        monkeypatch.setattr(linear, "first_step", mutant(linear.first_step))
     elif target == "norm":
         norm = type(PRIMITIVES["norm"])
         monkeypatch.setattr(norm, "_profile_floor", mutant(norm._profile_floor))

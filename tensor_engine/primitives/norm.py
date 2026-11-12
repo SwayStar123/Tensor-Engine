@@ -17,9 +17,10 @@ from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rul
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
-from .base import (MAPS, ANY, FEATURES, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap,
-                   Primitive, Sums, UnsupportedFirstStepError, backward_sum, constant_start, gradient_formed, mapped_parameter,
-                   passes, refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
+from .base import (ANY, FEATURES, MAPS, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap,
+                   Primitive, Sums, UnsupportedFirstStepError, backward_sum, constant_start, gradient_formed,
+                   mapped_parameter, passes, refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes,
+                   same_axes, suffix_axes)
 
 NORM_PROFILE_FLOOR = Stated(
     "normalisation's profile floor",
