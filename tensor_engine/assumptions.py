@@ -201,14 +201,16 @@ class Stated:
             raise ValueError(f"{self.name}: an irreducible assumption is neither proved nor checked")
 
     def _validate_evidence(self) -> None:
-        from . import validate
         from .claims import CLAIMS
         for name in self.proved:
             if name not in CLAIMS:
                 raise ValueError(f"{self.name}: proved names {name!r}, not a registered claim")
             if self.name not in CLAIMS[name].discharges:
                 raise ValueError(f"{self.name}: claim {name!r} does not declare that it discharges this assumption")
-        if self.check and self.name not in getattr(getattr(validate, self.check, None), "checks", ()):
+        if not self.check:
+            return
+        from . import validate      # torch: only a checked assumption reads its check
+        if self.name not in getattr(getattr(validate, self.check, None), "checks", ()):
             raise ValueError(f"{self.name}: check {self.check!r} is not a validate function that checks this "
                              "assumption")
 
@@ -684,7 +686,8 @@ MOVING_BETA_STEP_BOUND = Stated(
 REPRESENTABLE_SECOND_MOMENT = Stated(
     "representable second moment",
     "The executed second-moment update g² stays representable (no underflow to zero) at the rendered betas, eps "
-    "and state dtype; checked at execution by the optimizer's eps floor, not derived here.",
+    "and state dtype: stated, neither checked at execution nor derived (a base-betas eps floor does not establish "
+    "it after the clock transfer).",
 )
 
 ATTAINED_STEP_MAGNITUDE = Stated(
