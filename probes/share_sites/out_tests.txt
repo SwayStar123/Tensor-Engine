@@ -1,0 +1,37 @@
+bringing up nodes...
+bringing up nodes...
+
+.................................F...................ss................. [ 87%]
+..........                                                               [100%]
+=================================== FAILURES ===================================
+____________ test_every_intentionally_unconnected_flag_has_a_reason ____________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_every_intentionally_unconnected_flag_has_a_reason():
+        """Against the published map, whose categorisation comes from the Lean dump: regenerate it after a change."""
+        import re
+        published = fm.DOC.read_text(encoding="utf-8").split("### Flags: the engine relies on it, nothing proves it")[1]
+        gaps = fm.rule_gaps()
+        assert set(gaps) == set(fm.INTENTIONAL_RULE_GAPS)
+        for key, label in gaps.items():
+            assert f"- {label} — {fm.INTENTIONAL_RULE_GAPS[key]}" in published
+        research = published.split("### Flags: proved, nothing relies on it")[1]
+        assert dict(re.findall(r"^- \*\*(\w+)\*\* \(.*?\) — (.*)$", research, re.M)) == fm.RESEARCH_AREA_REASONS
+        sites, _ = fm.stated_sites()
+        assert _flagged_assumption_names() <= set(sites)
+        assert set(fm.ASSUMPTION_DISPOSITIONS) == set(sites)
+        assert fm.OUTSIDE_THE_DERIVATION <= set(sites)
+        for name in sites:
+>           assert f"- {name} — {fm.ASSUMPTION_DISPOSITIONS[name]}" in published
+E           assert "- built shares bounded — conditional modelling assumption — a built share read at an upper bound (a stream's pre-fixe...tio past the scale cap, the change itself): stable since every size is monotone in a share, its maximality not checked" in '\n\n**Stated assumptions** (`assumptions.Stated`: every `Stated(...)` built with a literal name in `tensor_engine`, a... length, not importance. A one-line claim -> rule identity and a 2,000-line limit theorem weigh as\n    their sizes.\n'
+
+tests/test_formalization_map.py:184: AssertionError
+=============================== warnings summary ===============================
+tests/test_propagation.py::test_a_gradient_through_a_fixed_size_tensor_builds_nothing_through_the_weight[sgd]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_formalization_map.py::test_every_intentionally_unconnected_flag_has_a_reason
+1 failed, 79 passed, 2 skipped, 1 warning in 42.11s
