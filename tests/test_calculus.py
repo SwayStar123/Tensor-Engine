@@ -424,7 +424,8 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         assert capture <= set(d.stated)
         crossover = {s for found in d.crossovers.values() for c in found for s in c.stated}
         assert crossover <= set(d.stated)       # a recorded crossover's premises reach `stated` (tests/test_crossovers.py)
-        return tuple(s for s in d.stated if s not in primitive | capture | crossover
+        desiderata = {"non-lazy tensors", "nondegenerate reads"}     # the solver's, stated with their members
+        return tuple(s for s in d.stated if s not in primitive | capture | crossover and s.name not in desiderata
                      and not s.name.startswith((BROADCAST_MEAN_PREFIX, READOUT_COHERENCE)))
 
     assert transforms(MUON) == (*orthogonal, POST_FILTER_NORMALISATION_MEMORY, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
