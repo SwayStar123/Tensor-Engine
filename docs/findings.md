@@ -498,6 +498,11 @@ before they are relied on.
     measured); stated incoherent it gives alpha = 1/2. The desideratum alone does not decide between them.
   - The master theorem covers rectangular weights, per-head blocks (fixed head_dim, H ~ n), GQA / MQA, MoE experts and
     top-k at init, and trained limits for one attention layer (T steps, frozen stream) and one all-parameter step (T10).
+- **mHC first steps** (task 134): κ derives on Sinkhorn-mixed streams from second moments along the stream axis
+  and a quadrature of the executed Sinkhorn (SGD 0.62–1.50 at three and four blocks, Adam 0.77–1.25); unbounded
+  mixings, norms over at most two vanishing gates and Muon on entries correlated along fixed axes refused; a
+  normalisation whose statistic varies with a few gates is read at its mean, stated (~2x for tanh-gated writes)
+  ([log](findings_log.md#2026-11-12--mhc-first-steps-copied-streams-as-second-moments-along-fixed-axes-sinkhorn-by-quadrature)).
 - **mHC copy flow:** copy axes are positions; executed Sinkhorn keeps row copies, makes column-constant logits a
   constant matrix at any eps and row-constant ones only at eps = 0 ([log](findings_log.md#2026-11-08--copy-axes-are-positions-a-row-constant-sinkhorn-is-constant-only-at-eps--0)). Under bounded logits and small positive epsilon, Lean proves
   iteration-uniform entries and a Theta(epsilon) column-defect band. Its defect sensitivity gives an epsilon-scaled
@@ -567,6 +572,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [mHC first steps: copied streams as second moments along fixed axes; Sinkhorn by quadrature](findings_log.md#2026-11-12--mhc-first-steps-copied-streams-as-second-moments-along-fixed-axes-sinkhorn-by-quadrature)
 - [QK-norm's κ sign flip: a norm's backward read 1/E m for E 1/m](findings_log.md#2026-11-12--qk-norms-κ-sign-flip-a-norms-backward-read-1e-m-for-e-1m)
 - [A sink's first-step gradient is mostly its population part; feature and sink softmaxes get κ](findings_log.md#2026-11-12--a-sinks-first-step-gradient-is-mostly-its-population-part-feature-and-sink-softmaxes-get-κ)
 - [Pool's first step: block rows hold; one input's values and logits break gradient independence by (r − 1)/D_eff](findings_log.md#2026-11-12--pools-first-step-block-rows-hold-one-inputs-values-and-logits-break-gradient-independence-by-r--1d_eff)

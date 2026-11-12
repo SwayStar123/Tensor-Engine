@@ -438,6 +438,9 @@ class Reshape(Gather, Primitive):
     def first_step(self, op, xs, y, sc):
         """A regroup keeps its entries in order; a feature selection keeps its features' laws and pads the gradient
         with zeros (`Stat.profile`); a position selection restricts the uses and scatters the signals back."""
+        from dataclasses import replace
+
+        from ..along import INDEPENDENT, structured
         from ..step_constants import GAUSSIAN_ROWS, StepRule, restrict_gradient, with_profile
         from ..use_kernels import Uses
         source = xs[0]
@@ -456,8 +459,13 @@ class Reshape(Gather, Primitive):
             ms[kept] = 1.0 if g.profile is None else g.profile
             return with_profile(g, ms)
         if "position_index" not in op.attrs:
-            # a regroup or selection of i.i.d. Gaussian entries keeps them so; a fixed statistic's groups are not kept
-            return StepRule(lambda g: (features(g),), abs_mean=source.abs, kurt=source.kurt, inherit=True,
+            # independent entries of one mean stay so, selected or regrouped (their order along fixed axes is not
+            # composed: a covariance is not derived); g . x = g_out . y keeps the radial share; a regroup or selection
+            # of i.i.d. Gaussian entries keeps them so, a fixed statistic's groups are not kept
+            def backward(g):
+                return (replace(features(g), along=None if structured(g.along) else INDEPENDENT),)
+            return StepRule(backward, abs_mean=source.abs, kurt=source.kurt, inherit=True, structured=True,
+                            along=None if structured(source.along) else source.along, vanishing=source.vanishing,
                             row=GAUSSIAN_ROWS if source.row == GAUSSIAN_ROWS else None)
         axis, index = op.attrs["position_index"]
         if axis != 1:

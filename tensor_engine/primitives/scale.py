@@ -153,9 +153,16 @@ class Scale(Primitive):
     def first_step(self, op, xs, y, sc):
         if "table_value" in op.attrs:
             raise NotImplementedError(f"scale {op.output.name}: fixed table statistics are not implemented")
+        from dataclasses import replace
+
         from ..step_constants import StepRule, scaled
         f = sc.ctx.factor(op)
-        return StepRule(lambda g: (scaled(g, abs(f)),), abs_mean=abs(f) * xs[0].abs, kurt=xs[0].kurt, inherit=True)
+        along = xs[0].along
+        if f < 0 and along is not None and along.mean:
+            along = replace(along, mean=-along.mean)
+        return StepRule(lambda g: (scaled(g, abs(f)),), abs_mean=abs(f) * xs[0].abs, kurt=xs[0].kurt, inherit=True,
+                        structured=True, along=along,
+                        vanishing=xs[0].vanishing)
 
     def limit(self, op, model, xs, layer, name):
         if "table_value" in op.attrs:
