@@ -926,107 +926,110 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 
 ## L4 — Master Theorem coverage (task 136)
 
-The contract of task 136: each master theorem of TP I–VI, quoted from `docs/papers/tp*.md` (TeX anchors as given there;
-the TeX itself was not in the checkout, so the quotes are the transcriptions'), the Lean theorem that proves it or the
-nearest one, every difference, and the gaps G1–G10 below that close it. Applications (TP4's MLP limits, TP4b's NT / μ
-limits and dichotomy) are listed after the table and are not part of the contract. TP5 states no master theorem
-(tp5.md: "nothing is proved in this paper"); neither does TP6 (Def 4.1 and App. B cite TP4b; Prop 4.4 assumes its fixed
-point; Claims 7.x, E.1 and App. F are heuristic).
+Task 136's contract: each master theorem of TP I–VI, the Lean theorem that proves it or the nearest one, every
+difference, and the gaps G1–G10 that close it. Quotes are from `docs/papers/tp*.md` (TeX anchors as given there; the
+TeX was not in the checkout); "paraphrase" marks the rest. TP5 states no master theorem ("nothing is proved in this
+paper"); TP6's rigorous results (Thm 4.1, Prop C.2 assuming its fixed point, Thm C.3, App. D) are depth limits of linear
+networks, not master theorems. Corollaries (GP / NTK convergence, TP2b `thm:main`, TP3's semicircle, Marchenko–Pastur,
+free independence, Jacobian spectra) and applications (below the gaps) are outside the contract.
 
-Shared conventions. Lean programs (`Programs.GenX`) use square n×n Gaussian matrices N(0, 1)·σ_k/√n with σ per use,
-any forward / transposed uses in any order, nonlinearities of all earlier G-vars and (NETSOR⊤+) of earlier moments.
-`Limits.PseudoLipschitz f L p` (L(1+‖u‖+‖u′‖)^p‖u−u′‖) is TP4's pseudo-Lipschitz class with degree p = ⌈d⌉. a.s.
-results hold under every coupling of the widths (`as_coupling`: equivalent to summable bad events). Lean's limit is a
-pseudo-Lipschitz map of a standard Gaussian with Ż coefficients c*_tk = E[ξ_t res_k] (Stein / Yang forms:
-`netsor_moment_zdot_stein`, `netsor_yang_zdot`).
+Lean's programs (`Programs.GenX`): square n×n matrices N(0, 1)·σ_k/√n with σ per use (0 allowed), forward / transposed
+uses in any order, nonlinearities of earlier G-vars and (NETSOR⊤+) earlier moments; no LinComb, no initial vectors or
+scalars. ∪_d TP4's pseudo-Lipschitz degree d = ∪_p `Limits.PseudoLipschitz _ _ p`. a.s. results hold under every
+coupling of the widths (`as_coupling`). The limit is a PL map of a standard Gaussian with Ż coefficients
+c*_tk = E[ξ_t res_k] (Stein form `netsor_moment_zdot_stein`; Yang's form `netsor_yang_zdot` needs nonzero
+opposite-class pivots).
 
-### The master theorems
+### Statements
 
-**TP1 NETSOR** (`thm:netsorMasterTheorem` [L:490]): "Fix any NETSOR program satisfying `assm:equalDimNoNonlin+` with
-all nonlinearities controlled. If g¹, …, g^M are all of the G-vars …, then for any controlled ψ, as n → ∞,
-(1/n)Σ_α ψ(g¹_α, …, g^M_α) →a.s. E_{Z∼N(μ,Σ)} ψ(Z)". Inputs: iid rows N(μ^in, Σ^in), possibly singular.
-**TP1 NETSOR⁺** (`thm:Netsor+MasterTheorem` [L:2464], self-parametrized form [L:2649]): adds `assm:asRankStab`,
-parameter-controlled φ(−; Θ) with Θ →a.s. Θ̊ (external random parameters and input C-vars), ψ(g; Θ) parameter-controlled.
-**TP1 VarDim** (`thm:netsorMasterTheoremVarDim` [L:3771]): per-CDC limit; "only requires the minimum of all dimensions
-to go to infinity" (no ratio limit).
-
-**TP2 NETSOR⊤** (`thm:netsorTMasterTheoremFormal` [F:201-214], simple form [M:603-616]): "Fix any BP-like NETSOR⊤
-program satisfying `assm:equalDimSampling` and with all nonlinearities polynomially bounded. … →a.s. E_{Z∼N(μ,Σ)} ψ(Z)",
-Σ from `eqn:extendedMuSigma` (Wh and Wᵀh′ uncorrelated). Also NETSOR⊤⁺ [F:270-294] (rank stability, parameter-controlled)
-and both VarDim forms [F:520-541, F:577-636].
-**TP2b** (`thm:PLNetsorT+MasterTheorem` [T:1014-1027], "c.f. Theorem E.15 of [yang3]"): TP4 Thm 7.4's statement.
-
-**TP3 NETSOR⊤** (`thm:NetsorTMasterTheorem` [N:186-200]): "Assume all nonlinearities φ used in Nonlin are polynomially
-bounded. Then for any fixed k and any polynomially bounded ψ : ℝ^k → ℝ, as n → ∞, (1/n)Σ_α ψ(h¹_α, …, h^k_α) →a.s.
-E ψ(Z^{h¹}, …, Z^{h^k}) … for any collection of vectors h¹, …, h^k in the program". Also: modes (L¹, in distribution)
-[X:11-161]; rank stability (`thm:rankstabilitymain` [PS:129-130]): "If Z^y = b₁Z^{y¹} + … + b_kZ^{y^k}, then almost surely,
-for large enough n, y = b₁y¹ + … + b_ky^k"; NETSOR⊤⁺ pseudo-Lipschitz [A:73-86] and parameter-controlled [A:144-159], both
-under rank stability; **without rank stability** (`thm:PLNetsorT+MasterTheoremNoRS` [A:215-227]): "all nonlinearities
-pseudo-Lipschitz … Then (1) for any fixed k and any pseudo-Lipschitz ψ, (1/n)Σ_α ψ(h¹_α..h^k_α) →a.s. E ψ(Z^{h¹}..Z^{h^k});
-(2) any scalar θ →a.s. θ̊"; VarDim NETSOR⊤ [A:356-364] (n/m → ρ ∈ (0, ∞)) and NETSOR⊤⁺ [A:366-399].
-
-**TP4 Thm 7.4** (`thm:PLNetsorT+MasterTheorem` [TP4:1536-1549]): "Fix a Tensor Program initialized per Setup 7.2 and
-adopt `assm:MasterTheoremSmoothness`. Then (1) for any fixed k and any pseudo-Lipschitz ψ : ℝ^k → ℝ, as n → ∞,
-(1/n)Σ_α ψ(h¹_α, …, h^k_α) →a.s. E ψ(Z^{h¹}, …, Z^{h^k}) for any vectors h¹..h^k in the program, Z^{h^i} as in Def 7.3;
-(2) any scalar θ in the program tends to θ̊ almost surely." Setup 7.2 [TP4:1456-1459]: Gaussian W, Gaussian initial
-vectors, initial scalars θ →a.s. θ̊. A3 [TP4:2484-2491]: parameter-only Moment φ continuous; every other φ
-"pseudo-Lipschitz in all arguments, inputs and parameters" (= `GenX.JointPL`). No rank stability; proof cited to TP3.
-
-**TP4b NE⊗OR⊤** (Thm 2.6.10 [TP4b:1219-1239]): "Consider a NE⊗OR⊤ program under Setup 2.6.3 (Gaussian) or Setup 2.6.4
-(non-Gaussian). Then as n → ∞, its scalars satisfy c →a.s. c̊. In Setup 2.6.4 this convergence also holds in L^p for every
-p ∈ [1,∞). In either setup, if the initial scalars are all Õ(n^-1/2) then c − c̊ = Õ(n^-1/2) as well." OuterNonlin
-[1020-1046]: y_α = n^-r Σ_{β₁..β_r} ψ(x_α; x_β₁; …; x_β_r; c), ψ pseudo-Lipschitz (2.6.3) or polynomially smooth (2.6.4).
+- **TP1 NETSOR** (`thm:netsorMasterTheorem` [L:490]): "Fix any NETSOR program satisfying `assm:equalDimNoNonlin+` with
+  all nonlinearities controlled. If g¹, …, g^M are all the G-vars (inputs included), then for any controlled
+  ψ : ℝ^M → ℝ, as n → ∞, (1/n)Σ_α ψ(g¹_α, …, g^M_α) →a.s. E_{Z∼N(μ,Σ)} ψ(Z)". Proved for NETSOR⁻ (no LinComb,
+  `thm:netsorminMasterTheorem` [L:3574]); NETSOR∘ [L:3706] by unwinding. Paraphrase: NETSOR⁺ [L:2464], NETSOR∘⁺ [L:3721]
+  and self-parametrized [L:2649] add `assm:asRankStab`, parameter-controlled φ(−; Θ) with external Θ →a.s. Θ̊ and input
+  C-vars; VarDim [L:3771] needs no ratio limit, only min dimension → ∞.
+- **TP2 NETSOR⊤** (`thm:netsorTMasterTheoremFormal` [F:201-214]): "Fix any BP-like NETSOR⊤ program satisfying
+  `assm:equalDimSampling` and with all nonlinearities polynomially bounded. If g¹, …, g^M are all the G-vars in the
+  entire program, including all input G-vars, then for any polynomially bounded ψ : ℝ^M → ℝ" the average →a.s.
+  E_{Z∼N(μ,Σ)} ψ(Z) (`eqn:extendedMuSigma`: Wh and Wᵀh′ uncorrelated). BP-like [F:157-165]: transposed uses read H-vars
+  odd in the readouts v (others fixed), forward uses read H-vars not depending on v, v zero-mean, independent input
+  G-vars. Paraphrase: NETSOR⊤⁺ [F:270-294], simplified ⁺ [F:451-472] (tests on any vectors, parameter-controlled ψ;
+  initial vectors and scalars), VarDim [F:520-541] (ratios → ρ ∈ (0, ∞)), VarDim⁺ [F:577-636].
+- **TP3 NETSOR⊤** (`thm:NetsorTMasterTheorem` [N:186-200]): "Assume all nonlinearities φ used in Nonlin are polynomially
+  bounded. Then for any fixed k and any polynomially bounded ψ : ℝ^k → ℝ, as n → ∞, (1/n)Σ_α ψ(h¹_α, …, h^k_α) →a.s.
+  E ψ(Z^{h¹}, …, Z^{h^k}) … for any collection of vectors h¹, …, h^k in the program". Rank stability
+  (`thm:rankstabilitymain` [PS:129-130]): "If Z^y = b₁Z^{y¹} + … + b_kZ^{y^k}, then almost surely, for large enough n,
+  y = b₁y¹ + … + b_ky^k". Paraphrase: L¹ for bounded ψ and conditional means [X:11-32], multi-coordinate convergence
+  in distribution [X:103-116], NETSOR⊤⁺ mean convergence [X:150-161]; NETSOR⊤⁺ with rank stability, PL φ and
+  polynomially bounded ψ [A:73-86], or parameter-controlled φ, ψ with external Θ [A:144-159]; VarDim NETSOR⊤ [A:356-364]
+  and ⁺ (PL [A:366-379], PC [A:383-399]).
+- **TP3 without rank stability = TP4 Thm 7.4 = TP2b** (`thm:PLNetsorT+MasterTheoremNoRS` [A:215-227];
+  `thm:PLNetsorT+MasterTheorem` [TP4:1536-1549], [T:1014-1027], both "c.f. Theorem E.15" of TP3): "Fix a Tensor Program
+  initialized per Setup 7.2 and adopt `assm:MasterTheoremSmoothness`. Then (1) for any fixed k and any pseudo-Lipschitz
+  ψ : ℝ^k → ℝ, as n → ∞, (1/n)Σ_α ψ(h¹_α, …, h^k_α) →a.s. E ψ(Z^{h¹}, …, Z^{h^k}) for any vectors h¹..h^k in the program,
+  Z^{h^i} as in Def 7.3; (2) any scalar θ in the program tends to θ̊ almost surely." Setup 7.2: Gaussian W, Gaussian
+  initial vectors, initial scalars θ →a.s. θ̊. A3: parameter-only Moment φ continuous; every other φ "pseudo-Lipschitz
+  in all arguments, inputs and parameters" (= `GenX.JointPL`).
+- **TP4b NE⊗OR⊤** (Thm 2.6.10 [TP4b:1219-1239]): "Consider a NE⊗OR⊤ program under Setup 2.6.3 (Gaussian) or Setup
+  2.6.4 (non-Gaussian). Then as n → ∞, its scalars satisfy c →a.s. c̊. In Setup 2.6.4 this convergence also holds in L^p
+  for every p ∈ [1,∞). In either setup, if the initial scalars are all Õ(n^-1/2) then c − c̊ = Õ(n^-1/2) as well."
+  OuterNonlin: y_α = n^-r Σ_{β₁..β_r} ψ(x_α; x_β₁; …; x_β_r; c), ψ PL (2.6.3); no rank hypothesis (Assumption 4.7.5's
+  "WLOG full rank" is applied to the scalar-free integrated program). Paraphrase: vector-wise NETSOR⊤ (Thm 4.7.2, Õ(n^-1/2))
+  and NE⊗OR⊤ (§4.8, Lemma 4.8.2) master theorems.
 
 ### Coverage
 
 | Paper theorem | Lean (nearest) | Differences (Lean vs paper) | Paper errors | Status |
 |---|---|---|---|---|
-| TP1 NETSOR | `netsor_general_master_as` (tr ≡ false), `netsor_reuse_limit_kernel` | stronger: O(n⁻²), any coupling, transposes, σ per use; weaker: PL φ, ψ vs controlled (G5); inputs only by an unstated encoding (G1) | 9a#7: the 𝖠-term bound is not summable, so the a.s. proof slips; the statement stands for PL (Lean's own proof) | PARTIAL |
-| TP1 NETSOR⁺ / self-param. | `netsor_moment_master_rate`, `netsor_moment_master_stable_as`, `netsor_moment_master_theorem` | rank hyp. weaker (zero-pivot uses only, `RankStableI SummableRate`) or none (degree 1, `StableLipAt`); missing: external Θ, input C-vars (G1); JointPL / StableLipAt ⊂ parameter-controlled (G5) | — | PARTIAL |
-| TP1 VarDim | `netsor_master_vardim_real_pl`, `cdc_master_real_ratios`, `block_master_rate` | ratios must converge (paper: none); a.s. only commensurate (G9); PL (G5) | 9a#11 (extension unproved) | PARTIAL |
-| TP2 NETSOR⊤ (BP-like) | `netsor_general_master_as`, `netsor_transpose_master_theorem` | no BP-like hypothesis, but the limit carries Ż: BP-like ⇒ c* = 0 ⇒ N(μ, Σ) is proved only for FwdThenBwd (G2); PL vs poly. bounded (G5) | — | PARTIAL |
-| TP2 NETSOR⊤⁺, VarDim forms | as TP1 NETSOR⁺ / VarDim | as above + G2 | typos only | PARTIAL |
-| TP3 NETSOR⊤ | `netsor_general_master_theorem`, `netsor_general_master_as` | stronger: any coupling, O(n⁻²); weaker: PL vs poly. bounded (G5); 𝒱 by encoding (G1) | — | PARTIAL (COVERED for PL) |
-| TP3 modes (L¹, distribution) | none for square programs (Lʳ only VarDim) | G6 | — | OPEN |
-| TP3 rank stability | `netsor_rank_stability(_rate)` | exact at every n (stronger), but only for the inputs of zero-pivot uses; any y, y^i and ker K = ker K̊ missing (G4) | — | PARTIAL |
-| TP3 NETSOR⊤⁺ PL | `netsor_moment_master_theorem`, `netsor_moment_master_rate` | `RankStableI SummableRate` ⇐ Yang's rank stability under the product coupling; random 𝒞 missing (G1); A3(1) continuous-only parameter moments (G1) | — | COVERED (with G1) |
-| TP3 NETSOR⊤⁺ param.-controlled | `netsor_moment_master_stable(_as)`, `netsor_piecewise_master_theorem` | no rank hyp. (stronger); row-Lipschitz ⊂ PC, degree-1 tests, no external Θ (G1, G5, G8) | — | PARTIAL |
-| TP3 NoRS = TP4 Thm 7.4 = TP2b | `netsor_moment_master_moments` (every degree ⇔ `MomBdd`), `_zdot` (`ZdotMom` ⇒ `MomBdd`), `_rank_opp` (`RankStableOpp`), `netsor_moment_master_stable_as` (a.s., degree 1, `StableLipAt`) | rank-free at every degree only under `RankStableOpp` (G7); a.s. beyond `StableLipAt` / degree 1 (G8); initial scalars (G1); Def 7.3 / Rem F.2 Ż at zero pivots (G3) | TP3's proof has a gap (`lemma:ADeltah` asserted, cases 1–2 condition on the core set only, P:3932 normalisation; tp3 9a#12, #13, #15; findings 2026-10-31); TP4 and TP2b inherit it. No counterexample; numerics agree | PARTIAL |
-| TP3 VarDim NETSOR⊤ / ⁺ | `netsor_master_vardim_real_pl`, `cdc_plus_master_real_ratios`, `cdc_plus_master_commensurate` | in probability and Lʳ only; ⁺ at real ratios: degree 1, feedback class (G9) | — | PARTIAL |
-| TP4b Thm 2.6.10 | no language with OuterNonlin; instances `adam_net_avg_limit`, `adam_batch_limit`, `attention_adam_limit`, …; `Outer.outer_lln` (order 2, in prob.) | no general theorem; order ≥ 3 (Baranyai); a.s.; L^p non-Gaussian; Õ(n^-1/2) (G10); instances need no rank hyp. | — | OPEN (instances PARTIAL) |
+| TP1 NETSOR / NETSOR⁻ / ∘ | `netsor_general_master_as` (tr ≡ false), `netsor_reuse_limit_kernel` | stronger: O(n⁻²), any coupling, transposes, σ per use; weaker: PL vs controlled (G5), inputs by an unstated encoding (G1) | 9a#7: eqn:U's n^{2k−1} should be n^k, so the a.s. step as printed fails; corrected, the proof stands | PARTIAL: G1, G5 |
+| TP1 NETSOR⁺ / ∘⁺ / self-param. | `netsor_moment_master_rate`, `netsor_moment_master_stable_as`, `netsor_moment_master_theorem` | rank hyp. on zero-pivot uses only (`RankStableI SummableRate`), or none at degree 1 (`StableLipAt`); no external Θ, input C-vars (G1); JointPL / StableLipAt ⊂ parameter-controlled (G5) | — | PARTIAL: G1, G5 |
+| TP1 VarDim | `netsor_master_vardim_real_pl`, `cdc_master_real_ratios`, `block_master_rate` | ratios must converge; a.s. only for commensurate sizes (G9); PL (G5) | 9a#5 typo; 9a#11 extension unproved | PARTIAL: G5, G9 |
+| TP2 NETSOR⊤ (BP-like) | `netsor_general_master_as`; `netsor_transpose_master_theorem` (2) | no BP-like hypothesis needed, but the limit carries Ż: "c* = 0 ⇒ Gaussian" only for FwdThenBwd, "BP-like ⇒ c* = 0" not stated (G2); readouts are input G-vars with covariance (G1); PL (G5) | 9a#2 typo; 9a#13 σ ≥ 0 (Lean allows σ = 0) | PARTIAL: G1, G2, G5 |
+| TP2 NETSOR⊤⁺, simplified ⁺, VarDim(⁺) | as TP1 NETSOR⁺ / VarDim | as above + G2; simplified ⁺ tests any vectors with parameters (G1) | typos | PARTIAL: G1, G2, G5, G9 |
+| TP3 NETSOR⊤ | `netsor_general_master_theorem`, `netsor_general_master_as` | stronger: any coupling, O(n⁻²); weaker: PL vs polynomially bounded (G5); 𝒱 by encoding (G1); Z = Yang's at zero pivots (G3) | — | PARTIAL: G1, G3, G5 |
+| TP3 modes | Lʳ: `netsor_master_vardim_real_pl` (moment-free, any ratios, square included) | conditional means, distribution (G6); bounded discontinuous ψ (G5); ⁺ mean convergence (G7) | — | PARTIAL: G5, G6, G7 |
+| TP3 rank stability | `netsor_rank_stability(_rate)` | exact at every n (stronger) but only for inputs of zero-pivot uses; any y, y^i (G4) | — | PARTIAL: G4 |
+| TP3 NETSOR⊤⁺ PL | `netsor_moment_master_theorem`, `netsor_moment_master_rate` | ψ PL vs polynomially bounded (G5); "Yang's rank stability ⇒ `RankStableI SummableRate`" argued under the product coupling, not formalised (G4); random 𝒞, continuous parameter-only moments (G1); G3 | — | PARTIAL: G1, G3, G4, G5 |
+| TP3 NETSOR⊤⁺ PC | `netsor_moment_master_stable(_as)` (no rank hyp., degree 1, φ row-Lipschitz); `netsor_piecewise_master_theorem` (`RankStableG`, in prob., kinks without atoms) | no external Θ (G1); PC class (G5); degree > 1 (G7, G8) | 9a#3 "Fix a NETSOR⊤ program" | PARTIAL: G1, G5, G7, G8 |
+| TP3 NoRS = TP4 7.4 = TP2b | `netsor_moment_master_moments` (every degree ⇔ `MomBdd`), `_zdot` (`ZdotMom` ⇒ `MomBdd`), `_rank_opp` (`RankStableOpp`), `netsor_moment_stable_all_degrees` (one orientation, `MsStab`), `netsor_moment_master_stable_as` (a.s., degree 1, `StableLipAt`) | without `RankStableG`, every degree only under `RankStableOpp` (G7); a.s. beyond degree 1 / `StableLipAt` (G8); initial scalars (G1, G7); Def 7.3 / Rem F.2 at zero pivots (G3) | TP3's proof has a gap (tp3 9a#12, #13, #15; findings 2026-10-31); TP4b §4.8's integrated-program comparison is an independent route. No counterexample | PARTIAL: G1, G3, G7, G8 |
+| TP3 VarDim NETSOR⊤ / ⁺ | `netsor_master_vardim_real_pl`, `cdc_plus_master_real_ratios`, `cdc_plus_master_commensurate`, `cdc_zdot_identification` | in prob. and Lʳ at real ratios; ⁺ at real ratios: degree 1, feedback class; PC form (G5); a.s. (G9) | 9a#3; 9a#12b variance /n vs /m | PARTIAL: G5, G9 |
+| TP4b NE⊗OR⊤ | no language with OuterNonlin; instances `adam_net_avg_limit`, `adam_batch_limit`, `attention_adam_limit`, …; `Outer.outer_lln` (order 2, in prob., Q bounded Lipschitz in u, degree-1 PL in w) | no general theorem; order ≥ 3 (Baranyai); a.s.; L^p non-Gaussian; Õ(n^-1/2) (G10); instances need no rank hyp. | 9a#7 undefined l in the domain | OPEN (instances PARTIAL): G10 |
 
 ### Gaps, in dependency order
 
-Effort: **L** = Lean engineering on existing machinery; **H** = hard, a gpt-6-pro prompt goes in the PR that opens it.
-- **G1 (L)** Inputs and scalars: Gaussian initial vectors with any covariance and initial / random scalars θ → θ̊
-  (a.s. or in probability, width-dependent), external parameters Θ in φ and ψ, A3(1) continuous parameter-only
-  moments. First: state the encoding theorem (initial vectors = G-vars of fresh matrices on a constant input), then
-  add initial scalars to `GenX` as moments with a prescribed limit.
-- **G2 (L)** TP2's Gaussian limit: BP-like ⇒ every c*_tk = 0 ⇒ the limit is N(μ, Σ) with `eqn:extendedMuSigma`.
-- **G3 (L)** Def 7.3 / Rem F.2: Lean's Ż equals Yang's at zero opposite-class pivots (pseudoinverse form).
-- **G4 (L)** Rank and zero stability for any vectors (ker K = ker K̊), NETSOR⊤ and rank-stable NETSOR⊤⁺.
+**L** = Lean engineering on existing machinery; **H** = hard: a gpt-6-pro prompt in the PR that opens it.
+- **G1 (L)** Initial vectors (Gaussian, any covariance) by a stated encoding (G-vars of fresh matrices on a constant,
+  then affine Nonlins); initial / random scalars and external parameters Θ under the existing rank hypotheses or
+  rank-free routes; continuous parameter-only moments. Rank-free scalars feeding nonlinearities belong to G7 (TP3's
+  necessity example uses θ = e^-n).
+- **G2 (L, after G1)** "BP-like ⇒ every c*_tk = 0", so the limit is N(μ, Σ) of `eqn:extendedMuSigma`: a joint sign flip
+  of the readouts and every coordinate odd in them, invariant through the Cholesky / Ż recursion (0⁻¹ = 0 included).
+- **G3 (L)** Lean's Ż = Def 7.3 / Rem F.2's at zero opposite-class pivots (pseudoinverse form); moment-free square case
+  from `cdc_zdot_identification`.
+- **G4 (L)** Rank stability for any vectors y, y^i (NETSOR⊤ with PL φ: `rowmap_surj` plus continuity); Yang's
+  `assm:asRankStab` ⇒ `RankStableI SummableRate` under the product coupling.
 - **G5 (H)** Nonlinearity classes beyond PL: polynomially bounded (TP2, TP3), controlled (TP1), parameter-controlled
-  (TP1, TP3), possibly discontinuous. Prove, or give the counterexample where a discontinuity meets an atom of Z.
-- **G6 (L)** TP3's other modes: L¹ convergence of averages and convergence in distribution, from a.s. plus uniform
-  moment bounds.
+  (TP1–3), discontinuous included; the piecewise theorem covers kinks without atoms. Prove, or give the counterexample
+  where a discontinuity meets an atom of Z.
+- **G6 (L, after G5 for discontinuous ψ)** TP3's modes: L¹ and conditional means from a.s. by dominated convergence;
+  multi-coordinate convergence in distribution (needs row exchangeability).
 - **G7 (H)** No rank stability, every degree, in probability: `JointPL φ ψ → NoRank.ZdotMom` (first missing lemma;
-  (M1)+(M2) proposed sufficient, P0.4). Decides whether TP3 NoRS / TP4 Thm 7.4 is true as stated.
-- **G8 (H, after G7)** a.s. at every degree with no rank hypothesis and outside `StableLipAt`: rated higher-moment
-  closeness of executed and frozen G-vars, ∀ r, avg ‖P_i − F_i‖^(2r) → 0 summably (P0.4 (i)).
+  (M1)+(M2) proposed, P0.4), or TP4b's integrated-program comparison; with initial scalars. Decides TP3 NoRS / TP4 7.4.
+- **G8 (H, after G7)** a.s. at every degree, no rank hypothesis, outside `StableLipAt`: rated higher-moment closeness
+  of executed and frozen G-vars, ∀ r, avg ‖P_i − F_i‖^(2r) → 0 summably (P0.4 (i)).
 - **G9 (H)** VarDim: a.s. at real ratios, no ratio limit (TP1), every degree with moment feedback (uniform moments with
-  feedback, "VarDim (task 56)" open).
-- **G10 (H, after G7/G8)** NE⊗OR⊤: the language with OuterNonlin of any order r + 1, its master theorem in probability
-  then a.s., the Õ(n^-1/2) rate (P0.4 (iii)); the non-Gaussian L^p form joins "L4 — universality".
+  feedback, "VarDim (task 56)").
+- **G10 (H, shares a route with G7/G8)** NE⊗OR⊤: OuterNonlin of any order r + 1, its master theorem in probability then
+  a.s., the Õ(n^-1/2) rate (P0.4 (iii)); the non-Gaussian L^p form joins "L4 — universality".
 
 ### Applications (not in the contract)
 TP4 Thm 6.1 / 6.4 (μP SGD, one and two hidden layers): PARTIAL (`training_multistep_mup_limit`,
-`netsor_mlp_t_steps_free(_as)`, `netsor_relu_mlp_t_steps`): one fixed training input, test inputs at t = 1 only, φ, φ′
-Lipschitz (relu included, polynomial φ excluded). TP4 Cor 6.2 / Thm D.1, Thm 6.3: instances of the general theorems, no
-program stated. TP4 classification (Thms 3.3–3.8, 5.6) and TP4b's NT limits, dichotomy (§2.8) and WD / clipping limits:
-OPEN, not master theorems. TP4b μ-limits (Thms 2.5.2, 2.7.1, 2.9.25): PARTIAL through the Adam instances (ε > 0,
-in probability, degree 1 for h2_t; ε = 0 at T = 1 only, `adam_eps0_one_step_limit`; `adam_eps0_degenerate_no_limit`
-bounds Rem 2.8.4's Q = sgn conjecture). TP4b paper errors there: Lemma 3.1.5 false (E XY = 1/6, F = G = relu gives 0),
-Rem 2.8.4's gelu claim, Rem 2.2.7 (tp4b 9a.1–3).
+`netsor_mlp_t_steps_free(_as)`; relu through `netsor_relu_mlp_t_steps` and the piecewise route): one fixed training
+input, test inputs at t = 1 only, φ, φ′ Lipschitz. TP4 Cor 6.2 / Thm D.1, Thm 6.3: instances of the general theorems,
+no program stated. TP4 classification (Thms 3.3–3.8, 5.6) and TP4b's NT limits, dichotomy (§2.8), WD / clipping limits:
+OPEN. TP4b μ-limits (Thms 2.5.2, 2.7.1, 2.9.25): PARTIAL through the Adam instances (ε > 0, in probability, degree 1 for
+h2_t; ε = 0 only at T = 1, `adam_eps0_one_step_limit`; `adam_eps0_degenerate_no_limit` bounds Rem 2.8.4's Q = sgn
+conjecture). Paper errors there: tp4b 9a#1–3 (Lemma 3.1.5 false).
 
 ## L4 — infinite-width limits (`claims/limits.py`, `claims/gaussian.py`)
 - [x] One layer exactly at finite width: Gaussian law of h, E ms(h) = σ²ms(a), Var = 2(σ²ms(a))²/m
