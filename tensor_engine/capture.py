@@ -407,7 +407,7 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None],
     for name, (law, premises) in laws.items():
         p = graph.params[name]
         transform = optimizer.transform_for(p, geometry[name])
-        if contract not in optimizer.assumptions_for(p, geometry[name], updates[name]):
+        if contract not in optimizer.assumptions_for(p, geometry[name]):
             continue
         uses = [op for op in graph.ops if op.param is p]
         null = all(kinds[op.output.name] & {ANY, POSITION} for op in uses)

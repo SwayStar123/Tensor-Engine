@@ -304,6 +304,8 @@ class Claim:
     LOWER); ``conditional_on``: its hypotheses that no use discharges (they fail or are unproved in real
     training) that no `Stated`'s ``consequence`` links to it; ``witness``: the history of its non-vacuity witness (a witness claim's own;
     None: no training history). `tools.formalization_map.conditions` combines them with the `Stated`s it rests on.
+    ``discharges``: names of the `Stated` assumptions the claim declares it proves (`Stated.references`); none of
+    its `premises`.
     """
     name: str
     used_by: str                                     # where the engine uses it
@@ -331,6 +333,7 @@ class Claim:
     bounds: Bounds | None = None
     conditional_on: tuple[str, ...] = ()
     witness: History | None = None
+    discharges: tuple[str, ...] = ()
 
     def __post_init__(self):
         arguments = {name for term in self.terms for name, _ in term}
@@ -352,6 +355,19 @@ class Claim:
         sided = TERMS_BOUNDS.get(self.terms_kind)
         if sided is not None and self.bounds is not sided:
             raise ValueError(f"claim {self.name}: terms_kind {self.terms_kind!r} declares bounds={sided}")
+        if circular := sorted(set(self.discharges) & self.premises):
+            raise ValueError(f"claim {self.name}: cannot discharge {circular}, a premise of its own reading")
+
+    @property
+    def premises(self) -> frozenset[str]:
+        """Names of the assumptions its reading rests on: `regime`, `identity_under` and what they entail."""
+        out, todo = set(), [s for s in (self.regime, self.identity_under) if s is not None]
+        while todo:
+            item = todo.pop()
+            if item.name not in out:
+                out.add(item.name)
+                todo += item.entails
+        return frozenset(out)
 
     @property
     def one_sided(self) -> bool:

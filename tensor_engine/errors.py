@@ -23,3 +23,7 @@ class LimitRefusal(Exception):
 
 class FrontendError(RuntimeError):
     """A model the frontend cannot turn into an engine graph."""
+
+
+class UnsupportedMeasurementError(RuntimeError):
+    """An executor cannot observe a quantity required by the traced graph."""

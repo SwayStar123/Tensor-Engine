@@ -501,7 +501,7 @@ def test_a_forward_reading_repeated_rows_as_a_clt_sum_is_a_violation(monkeypatch
     write read as a CLT sum), the forward reads the stream below the own component the blocks repeat, and the
     derivation says so (a violation: the path is attained)."""
     from tensor_engine import roles
-    monkeypatch.setattr(roles, "write_means", lambda graph, op: None)
+    monkeypatch.setattr(roles, "write_means", lambda graph, op, buffers_differ=False: None)
     d = _repeated_rows(lambda g, rows, s: g.add(rows, g.linear(g.norm(s, "ln", gain=False), rows.dims[-1], "W"), "w"))
     assert not d.own_fractions["head"].fraction.le(ONE)
     assert any(i.startswith("violated: head's input's own component") for i in d.issues)
@@ -566,7 +566,7 @@ def test_an_underived_own_component_whose_derived_part_exceeds_the_input_is_a_vi
     but the part every block writes already exceeds the head's input, so the full-scale reading is no upper bound: a
     violation, not an overestimate."""
     from tensor_engine import ADAM, derive_for, roles
-    monkeypatch.setattr(roles, "write_means", lambda graph, op: None)
+    monkeypatch.setattr(roles, "write_means", lambda graph, op, buffers_differ=False: None)
     g = Graph()
     vocab, d, feat = g.dim("vocab"), g.dim("d", width=1), g.dim("feat")
     tokens = g.input("tokens", vocab)

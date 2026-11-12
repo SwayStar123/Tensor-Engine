@@ -96,7 +96,7 @@ def build(family: str, depth: int, p0: float, seed: int):
     alpha, a2 = FAMILIES[family]
     graph = stack(alpha, a2, p0)
     d = derive_for(graph, ADAM, init_independent_of=("depth",))
-    assert not d.issues, d.issues
+    assert not d.unresolved, d.unresolved
     rules = parameterize(d, ADAM)
     torch.manual_seed(seed)
     ratios = {"width": 1.0, "depth": depth / L0}

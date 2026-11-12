@@ -7,8 +7,7 @@ from functools import reduce
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, RANDOM_FORWARD_INDEPENDENCE,
-                           TRAINED_GAIN_READING,
-                           VANISHING_Z_DOT)
+                           TRAINED_GAIN_READING, UNDRAWN_INIT_READING, VANISHING_Z_DOT, Decided, Decision)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -204,9 +203,17 @@ class Linear(Primitive):
         rows = _row_law(op).stated if _selects(op) else ()       # the gradient's `read_share`
         if provenance.zero_at_init(op.param):
             return self.assumes + update + rows
-        # A coherent use's remainder is a CLT reading too; parity does not establish independence.
-        forward = () if _selects(op) else (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)
-        return self.assumes + forward + update + rows
+        dependent = not _selects(op) and input_may_depend_on_weight(op)
+        forward = (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE) if dependent else ()
+        undrawn = () if drawn(op.param) else (UNDRAWN_INIT_READING,)
+        return self.assumes + forward + undrawn + update + rows
+
+    def decided(self, op, assumptions=None):
+        if (provenance.zero_at_init(op.param) or not drawn(op.param) or _selects(op)
+                or input_may_depend_on_weight(op)):
+            return ()
+        return tuple(Decided(s.name, Decision.DERIVED, f"{op.param.name}: independent of its input at init")
+                     for s in (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE))
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
     @staticmethod
@@ -573,6 +580,19 @@ class Linear(Primitive):
     def limit(self, op, model, xs, layer, name):
         f = model.factor(op)
         return model.tape.scale(_product(op, model, xs[0], layer, name, f), f, name)
+
+
+def drawn(p) -> bool:
+    """Whether ``p``'s init is an i.i.d. zero-mean draw: not a constant or a module's kept tensor (`init_law.base_law`)."""
+    return p.init_law in (None, "normal")
+
+
+def input_may_depend_on_weight(op) -> bool:
+    """Whether a use's input may depend on its weight at init: the weight is pretrained (not drawn independently of the
+    data), or another use of it lies upstream of the input, through streams too (tied, recurrent, a stream written with
+    it, or a depth-tied block's earlier layers: `roles.refresh_weight_reads`; unmarked: may). Otherwise W is independent
+    of x, so the CLT reading of W x at init is exact at every width (`VANISHING_Z_DOT`)."""
+    return bool(op.param.pretrained) or op.attrs.get("input_reads_weight", True)
 
 
 def _selects(op) -> bool:

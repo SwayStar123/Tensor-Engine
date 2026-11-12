@@ -199,6 +199,7 @@ class Param:
     # a traced module's base init ("const", "normal" or "rescaled": `init_law.base_law`); None: its primitive's `init`
     init_law: str | None = None
     tied: bool = False              # read by more than one op, or at every layer of its block (`Graph.tie_depth`)
+    depth_tied: bool = False        # read at every layer of its block (`Graph.tie_depth`)
 
     @property
     def is_matrix(self) -> bool:
@@ -409,7 +410,7 @@ class Graph:
             raise ValueError(f"unknown parameters {unknown}")
         self.depth_tied |= set(names)
         for name in names:
-            self.params[name].tied = True
+            self.params[name].tied = self.params[name].depth_tied = True
 
     def require_unit(self, t: Tensor) -> None:
         """Require ``t`` to be exactly unit scale at init, not merely O(1) or smaller: the

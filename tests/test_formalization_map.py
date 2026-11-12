@@ -210,17 +210,9 @@ def test_undeclared_bounds_never_take_an_engine_bridge(monkeypatch):
     assert fm.demoted_roots() == dict.fromkeys(model_roots, fm.UNDECLARED)
 
 
-def test_a_computed_proof_is_refused():
-    """A `Stated`'s ``proved`` must be literal: a computed one is never read as its site's computed consequence."""
-    import ast
-    visitor = fm._StatedCalls("m", {})
-    with pytest.raises(ValueError, match="proved claims must be literal"):
-        visitor.visit(ast.parse('A = Stated("x", "s", consequence=("c",), proved=f())'))
-
-
-def test_a_claim_resting_on_an_undischarged_stated_is_conditional():
-    """`stated_conditions` from the `Stated` calls: only a proof discharges; ``irreducible``, a ``check`` or
-    ``proved=()`` leave the claims they name (and a regime) conditional."""
+def test_a_claim_resting_on_a_stated_is_conditional():
+    """`stated_conditions` from the `Stated` calls: no evidence discharges; claims it ``references`` (not checked to
+    cover the use), ``irreducible`` or a ``check`` leave the claims they name (and a regime) conditional."""
     import ast
     from dataclasses import replace
     from types import SimpleNamespace
@@ -228,18 +220,18 @@ def test_a_claim_resting_on_an_undischarged_stated_is_conditional():
     from tensor_engine.claims import FORCED_RESPONSE_NEAR_IDENTITY, LINEAR_BACKWARD_RANDOM, WEIGHT_DECAY_EQUILIBRIUM
     visitor = fm._StatedCalls("m", {})
     visitor.visit(ast.parse('''
-A = Stated("proved", "s", consequence=("c_proved",), proved=("p",))
-B = Stated("irreducible", "s", consequence=("c_irreducible",), irreducible="the user's data")
-C = Stated("empty proof", "s", consequence=("c_empty",), proved=())
+A = Stated("referenced", "s", consequence=("c_referenced",), references=("p",))
+B = Stated("irreducible", "s", consequence=("c_irreducible",), irreducible=supplied(source, x))
 D = Stated("checked", "s", consequence=("c_checked",), check="validate.x")
 '''))
     fakes = [SimpleNamespace(name=n, regime=None, identity_under=None)
-             for n in ("c_proved", "c_irreducible", "c_empty", "c_checked")]
+             for n in ("c_referenced", "c_irreducible", "c_checked")]
     fakes += [SimpleNamespace(name="r_open", regime=Stated("open regime", "s"), identity_under=None),
-              SimpleNamespace(name="r_proved", regime=Stated("proved regime", "s", proved=("p",)), identity_under=None)]
+              SimpleNamespace(name="r_referenced", regime=Stated("referenced regime", "s", references=("p",)),
+                              identity_under=None)]
     assert fm._stated_conditions(fm._sites(visitor.calls), fakes) == {
-        "c_proved": (), "c_irreducible": ("irreducible",), "c_empty": ("empty proof",), "c_checked": ("checked",),
-        "r_open": ("open regime",), "r_proved": ()}
+        "c_referenced": ("referenced",), "c_irreducible": ("irreducible",), "c_checked": ("checked",),
+        "r_open": ("open regime",), "r_referenced": ("referenced regime",)}
     # in the engine: named by a Stated's consequence (decay equilibrium, grown-map near identity); by a regime
     for claim in (WEIGHT_DECAY_EQUILIBRIUM, FORCED_RESPONSE_NEAR_IDENTITY, LINEAR_BACKWARD_RANDOM):
         assert fm.conditions(claim), claim.name
@@ -266,7 +258,8 @@ def test_every_lean_file_has_an_area():
     # a non-default library's proof root (`Claim.library`) attributes what it imports to its area
     assert areas["TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Final"] == "LrTransfer"
     assert areas["TensorEngine.Axioms.LrTransferTwoStepCert"] == "LrTransfer"
-    assert areas["TensorEngine.Proofs.SchedulesNoise"] == "Schedules"
+    # FilterKernels (P47) imports Proofs.Schedules, so the schedule proofs are shared between the two areas
+    assert areas["TensorEngine.Proofs.SchedulesNoise"] == "shared: FilterKernels, Schedules"
     assert areas["TensorEngine.Rules.Model"] == "RuleModel" and areas["TensorEngine.Ops.Norm"] == "Ops"
 
 
@@ -412,7 +405,7 @@ def test_the_static_scan_reads_inline_conditional_constant_and_prefixed_names():
 PREFIX = "mean at "
 TOP = Stated("top", "s", consequence=("c1",))
 ANNOTATED: Stated = Stated("annotated", "s")
-PROVED = Stated("proved", "s", consequence=("c3",), proved=("c4",))
+REFERENCED = Stated("referenced", "s", consequence=("c3",), references=("c4",))
 class P:
     assumes = (Stated("held", "s", special_cases=("c2",)),)
     def rule(self, op, flag):
@@ -425,12 +418,12 @@ class P:
 '''
     visitor = fm._StatedCalls("m", {"PREFIX": "mean at "})
     visitor.visit(ast.parse(source))
-    assert visitor.calls == [(["top"], "m.TOP", ("c1",), (), ()), (["annotated"], "m.ANNOTATED", (), (), ()),
-                             (["proved"], "m.PROVED", ("c3",), (), ("c4",)),
-                             (["held"], "m.P.assumes", (), ("c2",), ()),
-                             (["inline"], "m.P.rule", (), (), ()), (["x", "y"], "m.P.rule", (), (), ()),
-                             (["mean at " + fm.PREFIX_MARK], "m.P.rule", (), (), ()),
-                             (["mean at "], "m.P.rule", (), (), ())]
+    assert visitor.calls == [(["top"], "m.TOP", ("c1",), ()), (["annotated"], "m.ANNOTATED", (), ()),
+                             (["referenced"], "m.REFERENCED", ("c3",), ()),
+                             (["held"], "m.P.assumes", (), ("c2",)),
+                             (["inline"], "m.P.rule", (), ()), (["x", "y"], "m.P.rule", (), ()),
+                             (["mean at " + fm.PREFIX_MARK], "m.P.rule", (), ()),
+                             (["mean at "], "m.P.rule", (), ())]
     assert visitor.computed == ["m.P.rule", "m.P.rule"]
 
 
@@ -545,3 +538,47 @@ def test_lean_dump_credits_a_claim_only_when_the_lemmas_its_definitions_apply_ar
         return fm.claim_bridge(claim, "Fixtures", set(), set(), uses)
     assert bridge("classifier_holds_used") == ("rule model", True)
     assert bridge("classifier_holds_unused") == ("research", False)      # the shared step alone does not credit it
+
+
+_DECIDED_ONLY = {"gradient-linear lr at the training gradient", "route crossing", "expert contrast",
+                 "crossed-fan inits held"}
+
+
+def test_names_only_a_decision_records_are_decided_only_and_not_explicit_assumptions():
+    assert _DECIDED_ONLY <= fm.decided_only()
+    sites, _ = fm.stated_sites()
+    assert fm.decided_only() <= set(sites)
+    published = fm.flags(lambda area, claim: next(iter(fm.ENGINE)))
+    text = "\n".join(published)
+    stated_block = text.split("*(c) ")[1].split("*(d) ")[0]
+    decided_block = text.split("*(e) ")[1].split("`Stated(...)` calls whose name")[0]
+    for name in fm.decided_only():
+        assert f"- {name} — " in decided_block
+        assert f"- {name} — " not in stated_block
+    assert "*(e) Not an assumption" in text
+    assert not any(f"- {name} — " in decided_block for name in set(sites) - fm.decided_only())
+
+
+def test_a_name_stated_anywhere_is_never_decided_only():
+    import ast
+    source = '''
+ONLY = Stated("only decided", "s")
+LISTED = Stated("listed", "s")
+ALSO = Stated("also inline", "s")
+UNUSED = Stated("unused", "s")
+def rule(ds):
+    ds.append(Decided(ONLY.name, 1, "r"))
+    _decide(ds, LISTED, 1, "r")
+    ds += [Decided(s.name, 1, "r") for s in (ALSO,)]
+    return (LISTED,)
+class P:
+    assumes = (Stated("also inline", "s"),)
+'''
+    tree = ast.parse(source)
+    sites = {}
+    visitor = fm._StatedCalls("m", {})
+    visitor.visit(tree)
+    for names, site, _, _ in visitor.calls:
+        for name in names:
+            sites.setdefault(name, {"sites": []})["sites"].append(site)
+    assert fm.decided_only_in([tree], sites) == {"only decided"}

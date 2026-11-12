@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 
 from .. import rulelang
-from ..assumptions import MULTIPLIER_SCALE_BOUNDS
+from ..assumptions import MULTIPLIER_SCALE_BOUNDS, Decided, Decision
 from ..errors import LimitRefusal
 from ..exponents import Mono
 from ..graph import Graph, Tensor
@@ -25,6 +25,13 @@ def _multiplier(primitive, op, step):
 
 def _nonzero_finite(c: float) -> bool:
     return c != 0 and math.isfinite(c)
+
+
+def _known_scale(op) -> bool:
+    """Whether the multipliers' scale holds by construction: a constant or derived factor times a recorded table (fixed
+    across builds) of nonzero finite entries; not a loaded table or a zero entry."""
+    return "buffer" not in op.attrs and all(every_entry(op.attrs.get(key, 1.0), _nonzero_finite)
+                                            for key in ("base_factor", "table_value"))
 
 
 class Scale(Primitive):
@@ -59,11 +66,13 @@ class Scale(Primitive):
         return laws[0]
 
     def stated(self, op, assumptions=None):
-        """A constant or derived factor times a recorded table (fixed across builds) of nonzero finite entries
-        has its multipliers' scale by construction; a loaded table or a zero entry leaves the bounds stated."""
-        known = "buffer" not in op.attrs and all(every_entry(op.attrs.get(key, 1.0), _nonzero_finite)
-                                                 for key in ("base_factor", "table_value"))
-        return loaded_table_stated(self, op, assumptions) + (() if known else (MULTIPLIER_SCALE_BOUNDS,))
+        return loaded_table_stated(self, op, assumptions) + (() if _known_scale(op) else (MULTIPLIER_SCALE_BOUNDS,))
+
+    def decided(self, op, assumptions=None):
+        if not _known_scale(op):
+            return ()
+        return (Decided(MULTIPLIER_SCALE_BOUNDS.name, Decision.DERIVED,
+                        f"{op.output.name}: a fixed nonzero finite multiplier per entry"),)
 
     entry_tail = loaded_table_tail
 

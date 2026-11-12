@@ -4,13 +4,14 @@ import math
 import pytest
 
 from tensor_engine import Assumptions, Mono, activations, primitives
-from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, ROUTED_SIGN_COHERENCE, STATED_DESIDERATA,
-                                       TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT, declared_positions)
+from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, ROUTED_SIGN_COHERENCE, TESTED_USE_NONCANCELLATION,
+                                       VANISHING_Z_DOT, declared_positions)
 from tensor_engine.exponents import ONE, Envelope
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.rulelang import DIRECTIONS
 
 from tensor_engine.model_zoo import models as M
+from tests.models_pretrained import pretrained_mlp
 
 REQUIRED = ("forward", "delta", "backward", "carried", "forward_zero", "backward_zero", "changes", "init_parity")
 
@@ -103,14 +104,93 @@ def test_a_derivation_reports_its_primitives_stated_assumptions():
     stated = derive_for(M.deep_transformer(), ADAM, init_independent_of=("depth",)).stated
     assert SPREAD_ATTENTION in stated and len(stated) == len(set(stated))
     linear = derive_for(M.mlp(2), ADAM).stated
+    assert TESTED_USE_NONCANCELLATION in linear
+
+def _parallel_reuse(tied: bool):
+    """A residual block whose branch reads one weight by two uses, neither upstream of the other (``tied``), or two
+    weights."""
+    from tensor_engine import Mono
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("hidden", width=1)
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
+    m = g.norm(h, "ln")
+    a = g.linear(m, n, "W")
+    b = g.linear(g.act(m, "tanh", "t"), n, "W2", shared="W" if tied else None)
+    h = g.residual(h, g.linear(g.act(g.add(a, b, "s"), "relu", "r"), d, "W_out"), "res")
+    g.loss(g.linear(h, vocab, "head"))
+    return g
+
+
+def _two_streams():
+    """A first stream's output ``a`` read by a second stream's block: W_a writes W_a a, W_s reads the second stream,
+    both shared by its layers (`Graph.tie_depth`); ``a`` is computed before that stream and carries no use of W_a."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    first = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "first", depth=Mono.of(depth=1))
+    first = g.residual(first, g.linear(g.norm(first, "ln1"), d, "W_1"), "res1")
+    a = g.norm(first, "a")
+    second = g.stream(g.linear(g.input("cond", vocab), d, "embed2"), "second", depth=Mono.of(depth=1))
+    second = g.residual(second, g.linear(a, d, "W_a"), "res_a")
+    second = g.residual(second, g.linear(g.norm(second, "ln2"), d, "W_s"), "res_s")
+    g.loss(g.linear(g.norm(second, "ln_f"), vocab, "head"))
+    g.tie_depth("W_a", "W_s")
+    return g
+
+
+def _block_linears(graph):
+    from tensor_engine import roles
+    return {op.output.name for b in roles.blocks(graph).values() for op in b.ops if op.kind == "linear"}
+
+
+# case -> (graph, the uses whose input carries another use of their weight, read off how the graph is built)
+Z_DOT_CASES = {
+    "tied_roundtrip": (lambda: M.tied_roundtrip(True), lambda g: {"Wf"}),      # Wf reads stop_gradient(W^T c)
+    "untied_roundtrip": (lambda: M.tied_roundtrip(False), lambda g: set()),
+    "tied_head": (lambda: M.deep_transformer(tied=True), lambda g: {"unembed"}),   # reads the embedding's stream
+    "tied_depth": (lambda: M.deep_transformer(tied_depth=True), _block_linears),   # every layer reuses the block
+    "untied": (lambda: M.deep_transformer(), lambda g: set()),
+    "parallel_reuse": (lambda: _parallel_reuse(True), lambda g: set()),   # tied, but neither use feeds the other
+    "parallel_untied": (lambda: _parallel_reuse(False), lambda g: set()),
+    # W_a reads the first stream, which no layer of its own block writes into; W_s reads its own block's stream
+    "two_streams": (_two_streams, lambda g: {"W_s"}),
+    # W_in trained, the layers after it pretrained (not drawn independently of the data)
+    "pretrained": (pretrained_mlp, lambda g: {op.output.name for op in g.ops
+                                              if op.kind == "linear" and op.param.name != "W_in"}),
+}
+
+
+@pytest.mark.parametrize("case", Z_DOT_CASES)
+def test_vanishing_z_dot_is_stated_where_an_input_may_depend_on_its_weight(case):
+    """Stated for a random-init use exactly where its input carries another use of its weight (tied, or shared by the
+    layers of its block); elsewhere W is drawn independently of x (the CLT reading itself is measured by
+    tests/test_conformance.py `test_a_one_use_weight_holds_its_init_clt_reading_without_vanishing_z_dot`)."""
+    from tensor_engine import ADAM, derive_for
     from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
-    assert {VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE, TESTED_USE_NONCANCELLATION} <= set(linear)
-    bound = derive_for(M.mlp(2), ADAM)
-    without = derive_for(M.mlp(2), ADAM, Assumptions(desiderata=("nondegenerate",)))
-    moved = bound.factors != without.factors or any((r.sigma, r.mu) != (without.params[n].sigma, without.params[n].mu)
-                                                    for n, r in bound.params.items())
-    assert (STATED_DESIDERATA["non_lazy"] in bound.stated) is moved
-    assert STATED_DESIDERATA["non_lazy"] not in derive_for(M.mlp(2), ADAM, Assumptions(desiderata=())).stated
+    build, expected = Z_DOT_CASES[case]
+    graph = build()
+    d = derive_for(graph, ADAM)         # marks each use's input (`roles.refresh_weight_reads`)
+    decided = {op.output.name for op in graph.ops if op.kind == "linear" and primitives.of(op).decided(op)}
+    for premise in (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE):     # the same guard: x may depend on W
+        stated = {op.output.name for op in graph.ops
+                  if op.kind == "linear" and premise in primitives.of(op).stated(op)}
+        assert stated == expected(graph)
+        assert (premise in d.stated) == bool(stated)
+        assert not decided & stated      # a use states it or records it derived, never both
+        assert ({o.outcome for o in d.decided if o.name == premise.name} == {"derived"}) == bool(decided)
+
+
+def test_an_undrawn_tied_weight_states_both_its_dependence_and_its_undrawn_init():
+    """A constant init does not settle whether a use's input carries the weight: Wf reads W^T c with W constant, so it
+    states vanishing Z-dot beside the undrawn init's reading."""
+    from tensor_engine.assumptions import UNDRAWN_INIT_READING
+    from tensor_engine.model_zoo.models import tied_roundtrip
+    graph = tied_roundtrip(True)
+    graph.params["W"].init_law = "const"
+    op = next(op for op in graph.ops if op.output.name == "Wf")
+    assert {VANISHING_Z_DOT, UNDRAWN_INIT_READING} <= set(primitives.of(op).stated(op))
+
 
 
 @pytest.mark.parametrize("kind,bounds_stated", [
@@ -140,8 +220,11 @@ def test_multiplier_bounds_are_stated_only_where_the_multipliers_scale_is_open(k
         elif kind == "buffer":
             y.producer.attrs["buffer"] = "fixed_table"
     graph.loss(graph.linear(y, graph.dim("out"), "head"))
-    stated = derive_for(graph, ADAM).stated
+    d = derive_for(graph, ADAM)
+    stated = d.stated
     assert (MULTIPLIER_SCALE_BOUNDS in stated) is bounds_stated
+    derived = {o.outcome for o in d.decided if o.name == MULTIPLIER_SCALE_BOUNDS.name} == {"derived"}
+    assert derived is (not bounds_stated and kind != "add")     # stated or recorded derived, never both
     assert (LOADED_TABLE_ENTRIES in stated) is (kind == "buffer")
 
 
@@ -163,12 +246,11 @@ def test_tensor_program_assumptions_follow_the_linear_readings_that_use_them():
         g.loss(y)
         return set(derive_for(g, ADAM).stated)
 
-    assert VANISHING_Z_DOT in stated("dense") and VANISHING_Z_DOT in stated("conv")
-    assert VANISHING_Z_DOT not in stated("lookup") and VANISHING_Z_DOT not in stated("zero")
+    # each layer is its weight's only use, so W is independent of its input
+    assert all(VANISHING_Z_DOT not in stated(kind) for kind in ("dense", "conv", "lookup", "zero", "activation"))
     assert TESTED_USE_NONCANCELLATION in stated("zero")
-    assert VANISHING_Z_DOT not in stated("activation")
-    for kind in ("dense", "conv", "lookup", "zero", "activation"):
-        assert (RANDOM_FORWARD_INDEPENDENCE in stated(kind)) is (kind in ("dense", "conv"))
+    assert all(RANDOM_FORWARD_INDEPENDENCE not in stated(kind) for kind in ("dense", "conv", "lookup", "zero",
+                                                                  "activation"))
     # each layer reads a graph input: no trained parameter's gradient passes through its backward
     assert all(RANDOM_BACKWARD_INDEPENDENCE not in stated(kind) for kind in ("dense", "conv", "lookup", "zero"))
 
@@ -1151,6 +1233,26 @@ def test_a_derivation_through_an_activation_at_an_exact_zero_needs_no_torch():
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                          cwd=Path(__file__).resolve().parents[1])
     assert (out.returncode, out.stdout.strip()) == (0, "False"), out.stderr
+
+
+def test_scheduling_runs_with_torch_unavailable():
+    """Core coefficient derivation needs no torch, including the conditional Adam clock-bound reading."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    code = ("import sys; sys.modules['torch'] = None; "
+            "from tensor_engine.calculus import Elementwise, Identity; "
+            "from tensor_engine.sde import TrainingScale, schedule; "
+            "from tensor_engine.assumptions import REPRESENTABLE_SECOND_MOMENT; "
+            "schedule(Identity(), TrainingScale.weak_force()); "
+            "schedule(Elementwise(), TrainingScale.weak_force()); "
+            "s = schedule(Elementwise(), TrainingScale.weak_force(), betas=(0.5, 0.75), eps=2**-60); "
+            "assert REPRESENTABLE_SECOND_MOMENT in s.assumes; "
+            "assert sys.modules['torch'] is None; print('ok')")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                         cwd=Path(__file__).resolve().parents[1])
+    assert (out.returncode, out.stdout.strip()) == (0, "ok"), out.stderr
 
 
 def test_a_family_endpoint_is_its_equal_activation_and_outside_the_range_is_refused():
