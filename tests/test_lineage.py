@@ -1402,6 +1402,17 @@ def test_an_axis_one_weight_is_applied_along_is_a_copy_axis_of_it_where_its_inpu
     assert repeats("centred", "shared") == repeats("shared_mean", "grouped") == repeats("copies", "grouped") == [[], []]
 
 
+def test_a_regrouping_after_the_copy_axis_keeps_the_weight_s_entries_distinct():
+    """rows[c, b] of copies regrouped to (c, b1, b2): W still repeats along c only (a sum over b2 is a CLT sum)."""
+    g = _over_prefix("copies", "shared", "sum")
+    b1, b2 = g.dim("b1"), g.dim("b2", width=1)
+    split = g.reshape(g.tensors["W"], (g.dims["c"], b1, b2), "split")
+    g.loss(g.linear(g.feature_reduce(split, (b2,), (g.dims["c"], b1), "split_sum", "sum", (4,), False),
+                    g.dims["vocab"], "split_head"))
+    read = provenance.init_provenance(g).lineage["split"]
+    assert [lineage.repeated_along(read, axis, None) for axis in range(3)] == [["W"], [], []]
+
+
 def test_a_mix_of_copies_over_a_growing_count_is_a_law_of_large_numbers_sum():
     """sum_i w_i x over n copies of x with sigmoid weights (independent of x): x sum_i w_i ~ n E[w] x, not the CLT
     sqrt(n) the parity alone reads (odd in the values' source): the derivation reads it coherent, as executed (rms x16

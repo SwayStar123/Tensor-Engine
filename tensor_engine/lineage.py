@@ -105,14 +105,24 @@ def onto(lineage: dict, dims, out_dims) -> dict:
 def regrouped(lineage: dict, before, after) -> dict:
     """The feature dims ``before`` regrouped row-major into ``after``. An own piece covering the tensor and reading a
     contiguous block of its frame (partial on the leading axis only, the others laid out as ``before``) reads each
-    entry at its own flat offset, so it is read alike in that block laid out as ``after``; any other piece is spread."""
+    entry at its own flat offset, so it is read alike in that block laid out as ``after``. A whole one with copy axes
+    keeps them where the regrouping leaves them and the axes it reads after them alone (its frame's trailing axes
+    regrouped alike); any other piece is spread."""
+    kept = next((k for k, (a, b) in enumerate(zip(before, after)) if a != b), min(len(before), len(after)))
+    moved = tuple(range(kept, len(before)))
+
     def regroup(p):
         (i0, i1), (b0, b1) = p.image[0] if p.image else WHOLE, p.frame.block
         if (p.own and p.axes is None and p.region == whole(before) and p.image[1:] == whole(before[1:])
                 and p.frame.dims[1:] == tuple(before[1:])):
             block = (b0 + i0 * (b1 - b0), b0 + i1 * (b1 - b0))
             return replace(p, frame=Frame(tuple(after), block), region=whole(after), image=whole(after))
-        return replace(p, region=whole(after), own=False)
+        if (p.own and p.axes is not None and moved and p.axes[-len(moved):] == moved and p.region == whole(before)
+                and p.image == whole(p.frame.dims)):
+            frame = p.frame.dims[:-len(moved)] + tuple(after[kept:])
+            return replace(p, frame=Frame(frame, p.frame.block), region=whole(after), image=whole(frame),
+                           axes=p.axes[:-len(moved)] + tuple(range(kept, len(after))))
+        return replace(p, region=whole(after), own=False, axes=None)
     return {name: frozenset(map(regroup, pieces)) for name, pieces in lineage.items()}
 
 
