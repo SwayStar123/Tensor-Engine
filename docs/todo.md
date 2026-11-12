@@ -115,6 +115,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   sums batch/positions within one use or several uses (shared, depth-tied) refuses discharge until the sum lemma
   (task 129); fixed scaling counts do not certify singleton batches/positions. Missing lemma for residual / fan-in
   graphs: non-cancellation of a sum of transposed vectors (P51 4.5 sum bound or 1B, under global consumer ordering).
+  Task 129: the 4.5 sum bound is written in Lean (`transpose_sum_program`, `Proofs/TransposeBounds/Sum*.lean`), not
+  yet built or imported (branch `cl-p51-1b`); it covers a cotangent that is a sum of transposed vectors of distinct,
+  globally ordered sources of one input dimension (a norm-free residual stream unrolled to the readout), not a term
+  behind a norm Jacobian, copies, stored batch/position sums, a source used twice at a site, or 1B's product form.
+  No claim, no guard and no reach change until it builds.
   Open: a per-ray discharge (every certified fan-in must grow on every axis); the bridge "the graph in a topological
   order is a GenX program" (`transpose program bridge`, premise of the standalone band) is not in Lean. Stated, not
   derived: `uncorrelated copy gradients` (every copy sum: expand, bias, gain, norm, lerp, nGPT step, sink, depth read),

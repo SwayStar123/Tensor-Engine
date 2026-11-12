@@ -91,8 +91,8 @@ theorem sum_program_witness :
       have hk' : k = (2 : Fin 4) ∨ k = (3 : Fin 4) := by
         simpa only [mem_insert, mem_singleton] using hk
       rcases hk' with rfl | rfl
-      · exact ⟨0, by decide, by decide, rfl⟩
-      · refine ⟨1, by decide, by decide, ?_⟩
+      · exact ⟨0, mem_image.2 ⟨2, by decide, by decide⟩, by decide, rfl⟩
+      · refine ⟨1, mem_image.2 ⟨3, by decide, by decide⟩, by decide, ?_⟩
         funext i
         simp [xin, sumWitX])
     2 2 (fun _ => by decide) (fun _ => by decide) (by norm_num)

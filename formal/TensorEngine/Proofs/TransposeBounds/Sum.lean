@@ -68,7 +68,7 @@ lemma measurableSet_siteBad (hX : Meas X) (S : Finset (Fin K)) (ε R : ℝ) (d a
     blocks, forward inputs supported on the first d_w coordinates, transposed ones on the first m_w, at most `cap`
     forward uses). Sites v: transposed uses `site v` of distinct sources with d_w = dv v, whose consumer set is
     globally ordered (`GOrdered`), with at most `capS` forward and `capS` transposed uses in all, and a target
-    y = x̃^(a v) that is a forward input of every consumer. If u ≥ cap, capS,
+    y = x̃^(a v) that is a forward input of some consumer. If u ≥ cap, capS,
     (|Wc| 4·9^cap + V 4·9^capS) e^{-u} ≤ δ and u/dv ≤ ε²/(1024 J² (1 + R_v)) with |site v| ≤ J, then with probability
     ≥ 1 − δ every site has (1 − ε) D_v ≤ ‖g_v‖² ≤ (1 + R_v + ε) D_v and
     ⟨y_v, g_v⟩² ≤ (1 − (1 − ε)/(1 + R_v)) ‖y_v‖² ‖g_v‖², for g_v = `siteGrad`, D_v = `siteIn`, R_v = `siteRho`.
@@ -86,7 +86,7 @@ theorem transpose_sum_program (hX : Meas X) (Wc : Finset (Fin M)) (m d : Fin M �
     (hdist : ∀ v, Set.InjOn (fun k : Fin K => mat k) (site v : Set (Fin K)))
     (hG : ∀ v, GOrdered mat tr (consumers mat (site v)) K)
     (hy : ∀ v, ∀ G : Fin N → Fin K → ℝ, ∀ k ∈ site v,
-      ∃ f : Fin K, mat f = mat k ∧ tr f = false ∧ xin X G f = xin X G (a v))
+      ∃ f : Fin K, mat f ∈ consumers mat (site v) ∧ tr f = false ∧ xin X G f = xin X G (a v))
     (capS J : ℕ)
     (hcapS : ∀ v, (∑ w ∈ consumers mat (site v), (uses mat tr w false K).card) ≤ capS ∧
       (∑ w ∈ consumers mat (site v), (uses mat tr w true K).card) ≤ capS)
