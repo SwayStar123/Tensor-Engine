@@ -29,7 +29,7 @@ from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.keymask import Visibility
 from tensor_engine.primitives.softmax import ScoreClasses, ScoreRows, build_score_rows
 from tensor_engine.relative import started_matrices
-from tensor_engine.step_constants import step_constants
+from tensor_engine.step_constants import GAUSSIAN_ROWS, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from scipy import optimize, stats
@@ -2204,17 +2204,16 @@ def test_layer_norm_first_step_uses_centring_and_recorded_epsilon():
     from tensor_engine.primitives.norm import Norm
     from tensor_engine.step_constants import Stat
     context = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8, multiplier=lambda op: 1.0,
-                                                  init_scale=lambda op: 1.0))
-    x = Stat(2.0)
+                                                  init_scale=lambda op: 1.0), state=lambda assumption: None)
+    x = Stat(2.0, row=GAUSSIAN_ROWS)
+
+    def expected(dof, removed):     # E (1 - removed(t)) / (m + eps) over m = 4 chi^2_dof / 8 (Gaussian entries)
+        return math.sqrt(stats.chi2(dof).expect(lambda c: (1 - removed((m := 4 * c / 8) / (m + 0.25))) / (m + 0.25)))
     layer_rule = Norm().first_step(centred.producer, [x], (1.0, 0.0), context)
-    layer_ms = 4 * 7 / 8
-    layer_r = layer_ms / (layer_ms + 0.25)
-    expected_layer = 1 / math.sqrt(layer_ms + 0.25) * math.sqrt(1 - (1 + layer_r * (2 - layer_r)) / 8)
+    expected_layer = expected(7, lambda t: (1 + t * (2 - t)) / 8)
     assert layer_rule.backward(Stat(1.0))[0].rms == pytest.approx(expected_layer)
     rms_rule = Norm().first_step(rms.producer, [x], (1.0, 0.0), context)
-    rms_r = 4 / 4.25
-    expected_rms = 1 / math.sqrt(4.25) * math.sqrt(1 - rms_r * (2 - rms_r) / 8)
-    assert rms_rule.backward(Stat(1.0))[0].rms == pytest.approx(expected_rms)
+    assert rms_rule.backward(Stat(1.0))[0].rms == pytest.approx(expected(8, lambda t: t * (2 - t) / 8))
 
 
 def test_constant_rms_norm_gain_scales_prediction_and_backward():
@@ -2228,9 +2227,10 @@ def test_constant_rms_norm_gain_scales_prediction_and_backward():
     op = output.producer
     context = SimpleNamespace(init_scale=lambda operation: None, numel=lambda dims: 8)
     assert Norm().predict(op, [(2.0, 0.0)], context)[0] == 3.0
-    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8))
-    rule = Norm().first_step(op, [Stat(2.0)], (3.0, 0.0), sc)
-    assert rule.backward(Stat(1.0))[0].rms == pytest.approx(3 / 2 * math.sqrt(7 / 8))
+    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8), state=lambda assumption: None)
+    rule = Norm().first_step(op, [Stat(2.0, row=GAUSSIAN_ROWS)], (3.0, 0.0), sc)
+    # E 1/m = 8 / 6 / 4 over 8 Gaussian entries of RMS 2, of which 7/8 passes
+    assert rule.backward(Stat(1.0))[0].rms == pytest.approx(3 / 2 * math.sqrt(7 / 6))
 
 
 def test_constant_and_learned_norm_gains_multiply_in_prediction():
@@ -2349,11 +2349,11 @@ def test_layer_norm_backward_centring_constant_matches_torch(width):
     graph = Graph()
     d = graph.dim("d", width=1)
     output = graph.norm(graph.input("x", d), "ln", kind="layer", gain=False, eps=eps)
-    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: width))
-    rule = Norm().first_step(output.producer, [Stat(x.detach().square().mean().sqrt().item())], (1.0,), sc)
+    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: width), state=lambda assumption: None)
+    rule = Norm().first_step(output.producer, [Stat(x.detach().square().mean().sqrt().item(), row=GAUSSIAN_ROWS)],
+                             (1.0,), sc)
     predicted = rule.backward(Stat(1.0))[0].rms ** 2
-    # Finite-width fluctuations in the sample variance are outside this moment approximation.
-    assert measured == pytest.approx(predicted, rel=0.02)
+    assert measured == pytest.approx(predicted, rel=0.005)
 
 
 def _dropout_graph():

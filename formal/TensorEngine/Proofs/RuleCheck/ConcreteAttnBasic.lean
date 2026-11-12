@@ -47,20 +47,33 @@ def AttendClaims (A : Finset String) (r : String → ℝ) (qw qv qz : ChangeQ) (
     (∀ N : ℝ, 1 ≤ N → qz.1 N ≤ K * (n N ^ 2 * qw.1 N * qm N + n N * qw.1 N * qv.1 N)) ∧
     ∀ c (N : ℝ), 1 ≤ N → chq qz c N ≤ K * (G N * (chq qw c N * qv.1 N + qw.1 N * chq qv c N + chq qw c N * chq qv c N))
 
-/-- A smaller effective count weakens the claim: the values' mean part bounded at `eff` is bounded at any `eff'` of
-    no larger value (a coherent average reads `eff' = one`). -/
-theorem AttendClaims.of_eff_le {qw qv qz : ChangeQ} {keys eff eff' ag : Exp} (hv : val A r eff' ≤ val A r eff)
-    (h : AttendClaims A r qw qv qz keys eff ag) : AttendClaims A r qw qv qz keys eff' ag := by
+/-- The forward scale of a contraction's output is nonnegative. -/
+theorem ContractClaims.nonneg {qa qb qz : ChangeQ} {o k ag : Exp} (h : ContractClaims A r qa qb qz o k ag) :
+    Nonneg qz.1 := by
+  obtain ⟨kk, n, G, K, -, hn, -, ⟨-, nkk, na, nb, -⟩, -, hF, -⟩ := h
+  exact fun N hN => (hF N hN).symm ▸ mul_nonneg (mul_nonneg (mul_nonneg (nkk N hN) (count_nonneg hn N hN))
+    (na N hN)) (nb N hN)
+
+/-- Attention read coherent through the score-value covariance (`Assumptions.across_overlaps` entry e, P36): as
+    `AttendClaims`, the forward bound with claims.ATTENTION_SCORE_SCALE_MOMENT's second mean term, the values' scale
+    times the logits' (ql) times P = N^(2e). -/
+def AttendOverlapClaims (A : Finset String) (r : String → ℝ) (qw qv ql qz : ChangeQ) (keys eff e ag : Exp) : Prop :=
+  ∃ (n qm G : ℝ → ℝ) (Km K : ℝ), (∀ N : ℝ, 1 ≤ N → n N = N ^ val A r keys) ∧ Upper A r G ag ∧
+    (Nonneg qw.1 ∧ Nonneg qm ∧ Nonneg qv.1 ∧ Nonneg ql.1 ∧ Nonneg G ∧ ∀ c, Nonneg (chq qw c) ∧ Nonneg (chq qv c)) ∧
+    (Nonneg qz.2.1 ∧ Nonneg qz.2.2.1 ∧ Nonneg qz.2.2.2.1 ∧ Nonneg qz.2.2.2.2) ∧
+    (∀ N : ℝ, 1 ≤ N → qm N * N ^ val A r eff ≤ Km * qv.1 N) ∧
+    (∀ N : ℝ, 1 ≤ N → qz.1 N ≤ K * (n N ^ 2 * qw.1 N * qm N
+      + n N ^ 2 * qw.1 N * (qv.1 N * ql.1 N * N ^ (2 * val A r e)) + n N * qw.1 N * qv.1 N)) ∧
+    ∀ c (N : ℝ), 1 ≤ N → chq qz c N ≤ K * (G N * (chq qw c N * qv.1 N + qw.1 N * chq qv c N + chq qw c N * chq qv c N))
+
+/-- A smaller effective count weakens only the common-part premise, keeping every actual quantity unchanged. -/
+theorem AttendOverlapClaims.weaken_eff {qw qv ql qz : ChangeQ} {keys eff eff' e ag : Exp}
+    (h : AttendOverlapClaims A r qw qv ql qz keys eff e ag) (hle : val A r eff' ≤ val A r eff) :
+    AttendOverlapClaims A r qw qv ql qz keys eff' e ag := by
   obtain ⟨n, qm, G, Km, K, hn, hG, hnn, hz, hcommon, hF, hid⟩ := h
   refine ⟨n, qm, G, Km, K, hn, hG, hnn, hz, fun N hN => ?_, hF, hid⟩
-  exact (mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le hN hv) (hnn.2.1 N hN)).trans (hcommon N hN)
-
-/-- The claim at the values' independent count (seq) gives the coherent average's (`one`). -/
-theorem AttendClaims.coherent (hr : ∀ a, 0 ≤ r a) {qw qv qz : ChangeQ} {keys ag : Exp}
-    (h : AttendClaims A r qw qv qz keys (Attn.seq 1) ag) : AttendClaims A r qw qv qz keys one ag :=
-  h.of_eff_le (by
-    rw [val_one]; unfold Exp.val Attn.seq
-    exact Finset.sum_nonneg fun a _ => by simp only [get_cons, get_nil]; split_ifs <;> simp [hr a])
+  exact (mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le hN hle) (hnn.2.1 N hN)).trans
+    (hcommon N hN)
 
 /-- A reshape: claims.RESHAPE_FORWARD (the same entries). -/
 def ReshapeClaims (A : Finset String) (r : String → ℝ) (qx qy : ChangeQ) : Prop :=

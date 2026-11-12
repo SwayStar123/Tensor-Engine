@@ -18,6 +18,7 @@ from ..param_geometry import (LOOKUP_ENCODINGS, LookupLaw, is_lookup_input, memb
                               use_terms)
 from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
 from ..netsor import MatMul, Outside
+from ..overlap import Carry, Role
 from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
@@ -307,6 +308,21 @@ class Linear(Primitive):
     def param_transposed(self, op):
         return bool(op.attrs.get("transpose"))
 
+    def overlap_carry(self, op, i):
+        # a fresh i.i.d. Gaussian matrix in its stored orientation, applied position-wise and whole (no conv, routing,
+        # group or embedding option): ids in, a lookup (of the whole ids: a slot axis repeats rows); else a map over its
+        # in_dims, the leading axes kept
+        x, p = op.inputs[0], op.param
+        options = {"kernel", "spatial", "support", "support_over", "batched", "embedding", "transpose",
+                    "execution_transpose"}
+        if (p is None or not p.is_matrix or p.zero_init or p.pretrained or p.tied or p.group_dims or op.value_mapped
+                or p.init_law not in (None, "normal") or any(op.attrs.get(key) for key in options)):
+            return None
+        if is_lookup_input(x):
+            return Carry(Role.LOOKUP) if x.dims == p.in_dims else None
+        prefix = len(x.dims) - len(p.in_dims)
+        return Carry(Role.MAP, tuple(range(prefix, len(x.dims))), tuple(range(prefix)) + (None,) * len(p.out_dims))
+
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 1})  # W x (a convolution, a lookup): degree one in x and in W
 
@@ -559,7 +575,9 @@ class Linear(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..init_law import InitLaw
-        from ..step_constants import GradientLaw, StepRule, dense_columns, mixed_gaussian, with_profile, within_member
+        from ..along import INDEPENDENT, structured
+        from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, dense_columns, mixed_gaussian, with_profile,
+                                      within_member)
         if op.attrs.get("transpose") or op.attrs.get("kernel") is not None:
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a transposed (tied) or convolutional "
                                    "use")
@@ -581,7 +599,7 @@ class Linear(Primitive):
             # outputs); a one-hot input has no gradient
             orthogonal_rows = rows if ctx.init_law == InitLaw.ORTHOGONAL else None
             if selects:
-                return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0, profile=None),)
+                return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0, profile=None, along=INDEPENDENT, radial=1.0),)
             mixed = mixed_gaussian(g, factor ** 2 * sigma ** 2 * stacked * g.rms ** 2, fan_in, orthogonal_rows)
             if g.member is not None and g.member.over in op.inputs[0].dims:     # a sum over a member's own coordinates
                 mixed = within_member(mixed, g.member)
@@ -598,7 +616,16 @@ class Linear(Primitive):
             return GradientLaw(rows, columns, factor * ctx.multiplier(op), g, uses, True, None if selects else x, stored,
                                not selects, 0.0 if selects else sc.pair_correlation(x),
                                sc.coherence(op, x, g, None if selects else fan_in), members=members)
-        return StepRule(backward, gradient=gradient, inherit=True)
+        # independent zero-mean rows: entries independent along the output axes, whatever the input's; input axes it
+        # carries (not summed) keep their correlation, not derived here
+        carried = len(op.inputs[0].dims) > len(summed_side(op))
+        # given a summed input row of fixed mean square (one-hot, normalised), a Gaussian weight independent of it gives
+        # i.i.d. Gaussian outputs of one variance
+        fixed = selects or (isinstance(x.row, frozenset) and x.row <= set(summed_side(op)))
+        gaussian = (fixed and ctx.init_law == InitLaw.GAUSSIAN and drawn(p) and not input_may_depend_on_weight(op))
+        return StepRule(backward, gradient=gradient, inherit=True, row=GAUSSIAN_ROWS if gaussian else None,
+                        structured=True, along=None if carried and structured(x.along) else INDEPENDENT,
+                        vanishing=x.vanishing)
 
     def _row_profile(self, op, profile, copies, rows):
         """The weight rows' profile: the output profile's, the same on every prefix coordinate (a profile that differs

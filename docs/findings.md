@@ -9,6 +9,10 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 No lr exponent along a growing key count holds for every token Gram and loss (`KEY_COUNT_SCORE_RATE`); Gaussian scores
 spread with a largest weight keys^(-1+o(1)); converged scores need not spread: at the critical rate trained attention concentrates after three updates ([P49](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t), [log](findings_log.md#2026-11-10--no-lr-exponent-along-the-keys-holds-for-every-token-gram-and-loss-gaussian-scores-spread-without-c--keys), [noncancellation](findings_log.md#2026-11-10--spread-attentions-derivative-needs-an-exact-noncancellation-condition-uniformly-over-realizable-grams-one-step-convergence-over-keys--widthgamma-holds-iff-gamma--12-beta)).
 
+A norm's first-step backward averages 1/(m + eps) over chi² where its rows are derived i.i.d. Gaussian (n/(n − 2)
+more energy, which flipped QK-norm's κ ratio at head_dim 8), reads a normalised row's fixed m exactly, and
+states m at its mean elsewhere ([log](findings_log.md#2026-11-12--qk-norms-κ-sign-flip-a-norms-backward-read-1e-m-for-e-1m)).
+
 LayerNorm's backward was read as attained through an RMS claim that does not cover centring; it now reads its own,
 and every norm backward's attainment is conditional on its stated share ([log](findings_log.md#2026-11-11--layernorms-backward-was-read-as-attained-through-an-rms-claim-that-does-not-cover-centring)).
 
@@ -98,12 +102,21 @@ missed, off along seq once T ≫ d ([findings_log](findings_log.md#2026-11-03--a
 For the delta rule this is closed: keys and values reading one graph input meet across positions through its Gram
 (w^T (C∘C) w ≥ (Σw)²/rank), read coherent, an issue where only growing inputs carry the meeting; a self-query's own score
 is aligned in the backward too ([findings_log](findings_log.md#2026-11-07--a-delta-rules-keys-and-values-of-one-input-meet-across-positions-a-self-querys-own-score-is-aligned)).
-Softmax pooling's values and Θ(1) logits of one input are read coherent too, and so is attention's (o ~ max(T^-β/2,
-sd(z)·rank^-½) v): exact along seq at a fixed width; through token ids an issue, since past the ids' own Gram (T^-β) the
-floor is the width's overlap var(z)/d, so the read is over-estimated below the crossover and on joint rays seq ~ d
-(measured; [findings_log](findings_log.md#2026-11-08--attention-over-one-inputs-maps-reads-its-values-scale-an-issue-through-ids));
-whatever the input, an issue on every ray where the derived logits shrink as the count grows
-([findings_log](findings_log.md#2026-11-08--a-coherent-attention-read-is-an-upper-bound-where-its-logits-shrink)).
+Softmax pooling's values and Θ(1) logits of one input are read coherent. Attention over one normed input of fresh
+Gaussian maps reads its score-value covariance (P36), conditional on lambda <= s_0 and head_dim > 32 s_0 eventually
+(`Gaussian score moment regime`, stated, not checked from exponents): E o²/E v² ≍ m + λP; a lookup gives o ~ max(T^-β/2, sqrt(π),
+sd(z)·P^½) v, exponents only; β is a stated data law, P^½ derived over a fixed dense input or a normed lookup
+(max(vocab^-½, d^-½): Θ(1) over a fixed vocabulary), the 2026-11-08 issues vanish there
+and stay where P is not derived. P is over the coordinates the maps contract, q, k, v at corresponding positions,
+certified only where every op from the input declares an exact carry (`Primitive.overlap_carry`): only toy graphs
+(`attention_block`, test builders) certify; every zoo transformer, frontier replica and corpus model refuses.
+Asymptotic along a ray: below the crossover along seq measurement falls under the read; joint-ray paired differences
+to the control are uncalibrated (finite-window null and operating-point rejection rates not derived); these
+measurements refuse both agreement and separation gates; an exact executed check (weight designs, designed lookups,
+linearised about zero scores) gates the vocab ~ d and ~ d² reads instead
+([findings_log](findings_log.md#2026-11-10--attention-reads-its-score-value-covariance-m--lambda-p-exponents-only),
+[review](findings_log.md#2026-11-11--the-p36-overlap-per-contracted-gram-at-corresponding-positions-one-joint-read-unresolved),
+[vocab](findings_log.md#2026-11-11--a-lookups-overlap-is-maxvocab-12-d-12-a-fixed-vocabulary-keeps-the-values-scale)).
 
 A tied head's init logits carry a derived own-row term, d / V of their mean square; its coherent exponent at a fixed V
 holds only past d ~ V, below which the logits follow the CLT exponent ([findings_log](findings_log.md#2026-11-03--a-tied-heads-own-row-term-is-derived-its-coherent-exponent-holds-only-once-d--v)).
@@ -514,6 +527,11 @@ before they are relied on.
     measured); stated incoherent it gives alpha = 1/2. The desideratum alone does not decide between them.
   - The master theorem covers rectangular weights, per-head blocks (fixed head_dim, H ~ n), GQA / MQA, MoE experts and
     top-k at init, and trained limits for one attention layer (T steps, frozen stream) and one all-parameter step (T10).
+- **mHC first steps** (task 134): κ derives on Sinkhorn-mixed streams from second moments along the stream axis
+  and a quadrature of the executed Sinkhorn (SGD 0.62–1.50 at three and four blocks, Adam 0.77–1.25); unbounded
+  mixings, norms over at most two vanishing gates and Muon on entries correlated along fixed axes refused; a
+  normalisation whose statistic varies with a few gates is read at its mean, stated (~2x for tanh-gated writes)
+  ([log](findings_log.md#2026-11-12--mhc-first-steps-copied-streams-as-second-moments-along-fixed-axes-sinkhorn-by-quadrature)).
 - **mHC copy flow:** copy axes are positions; executed Sinkhorn keeps row copies, makes column-constant logits a
   constant matrix at any eps and row-constant ones only at eps = 0 ([log](findings_log.md#2026-11-08--copy-axes-are-positions-a-row-constant-sinkhorn-is-constant-only-at-eps--0)). Under bounded logits and small positive epsilon, Lean proves
   iteration-uniform entries and a Theta(epsilon) column-defect band. Its defect sensitivity gives an epsilon-scaled
@@ -583,16 +601,21 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [A routed expert's first-step kappa carries Theorem S's exposure; the router reads g independent of its member's output](findings_log.md#2026-11-12--a-routed-experts-first-step-kappa-carries-theorem-ss-exposure-the-router-reads-g-independent-of-its-members-output)
-- [Along MoE granularity the routed sum's coherence moves no coefficient; dw·dv is not uncorrelated](findings_log.md#2026-11-12--along-moe-granularity-the-routed-sums-coherence-moves-no-coefficient-dwdv-is-not-uncorrelated)
-- [Exact polar has a rank-independent operator bound](findings_log.md#2026-11-12--exact-polar-has-a-rank-independent-operator-bound)
-- [Cached Gram roots refute entry-based rank discharge](findings_log.md#2026-11-12--cached-gram-roots-refute-entry-based-rank-discharge)
-- [Rank probes must reduce the counted rank](findings_log.md#2026-11-12--rank-probes-must-reduce-the-counted-rank)
+- [mHC first steps: copied streams as second moments along fixed axes; Sinkhorn by quadrature](findings_log.md#2026-11-12--mhc-first-steps-copied-streams-as-second-moments-along-fixed-axes-sinkhorn-by-quadrature)
+- [QK-norm's κ sign flip: a norm's backward read 1/E m for E 1/m](findings_log.md#2026-11-12--qk-norms-κ-sign-flip-a-norms-backward-read-1e-m-for-e-1m)
 - [A sink's first-step gradient is mostly its population part; feature and sink softmaxes get κ](findings_log.md#2026-11-12--a-sinks-first-step-gradient-is-mostly-its-population-part-feature-and-sink-softmaxes-get-κ)
 - [Pool's first step: block rows hold; one input's values and logits break gradient independence by (r − 1)/D_eff](findings_log.md#2026-11-12--pools-first-step-block-rows-hold-one-inputs-values-and-logits-break-gradient-independence-by-r--1d_eff)
 - [A feature slice's zero padding is a per-row law: the diluted mean square alone doubles Adam's gain](findings_log.md#2026-11-12--a-feature-slices-zero-padding-is-a-per-row-law-the-diluted-mean-square-alone-doubles-adams-gain)
+- [Gaussian attention moments need a head bound; finite-window gates remain uncalibrated](findings_log.md#2026-11-12--gaussian-attention-moments-need-a-head-bound-finite-window-gates-remain-uncalibrated)
+- [Exact polar has a rank-independent operator bound](findings_log.md#2026-11-12--exact-polar-has-a-rank-independent-operator-bound)
+- [Cached Gram roots refute entry-based rank discharge](findings_log.md#2026-11-12--cached-gram-roots-refute-entry-based-rank-discharge)
+- [Rank probes must reduce the counted rank](findings_log.md#2026-11-12--rank-probes-must-reduce-the-counted-rank)
+- [A routed expert's first-step kappa carries Theorem S's exposure; the router reads g independent of its member's output](findings_log.md#2026-11-12--a-routed-experts-first-step-kappa-carries-theorem-ss-exposure-the-router-reads-g-independent-of-its-members-output)
+- [Along MoE granularity the routed sum's coherence moves no coefficient; dw·dv is not uncorrelated](findings_log.md#2026-11-12--along-moe-granularity-the-routed-sums-coherence-moves-no-coefficient-dwdv-is-not-uncorrelated)
 - [The desiderata are never derived: four break-it rounds refuted the absorbed-change reading](findings_log.md#2026-11-12--the-desiderata-are-never-derived-four-break-it-rounds-refuted-the-absorbed-change-reading)
+- [The P36 overlap: per contracted Gram, at corresponding positions; one joint read unresolved](findings_log.md#2026-11-11--the-p36-overlap-per-contracted-gram-at-corresponding-positions-one-joint-read-unresolved)
 - [A Muon router is refused at every reading; a mean-zero write through a per-layer buffer is stated](findings_log.md#2026-11-11--a-muon-router-is-refused-at-every-reading-a-mean-zero-write-through-a-per-layer-buffer-is-stated)
+- [Attention reads its score-value covariance, m + lambda P, exponents only](findings_log.md#2026-11-10--attention-reads-its-score-value-covariance-m--lambda-p-exponents-only)
 - [A router under an unsplit (Muon) update is not derived, no longer stated](findings_log.md#2026-11-09--a-router-under-an-unsplit-muon-update-is-not-derived-no-longer-stated)
 - [A parameter zero only by a cancellation in one use and cut in another was stepped](findings_log.md#2026-11-09--a-parameter-zero-only-by-a-cancellation-in-one-use-and-cut-in-another-was-stepped)
 - [The multi-stream residual now checks its grown response near identity; a depth stack's push states it](findings_log.md#2026-11-09--the-multi-stream-residual-now-checks-its-grown-response-near-identity-a-depth-stacks-push-states-it)

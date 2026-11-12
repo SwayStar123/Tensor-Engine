@@ -12,6 +12,7 @@ from ..capture import Law
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
+from ..overlap import Carry, Role
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from .base import (KEPT, MAPS, MOVES_COORDINATES, POSITION, POSITION_WISE, Dependence, PositionMap, Primitive, Sums,
                    Tail, UnsupportedFirstStepError, own_first, passes, rescaled)
@@ -292,6 +293,13 @@ class Reshape(Gather, Primitive):
         tail = len(pairs) - lead
         return coordinates.regrouped(held, lead, tail, y.dims[lead:len(y.dims) - tail])
 
+    def overlap_carry(self, op, i):
+        # only the identity map: every entry kept (not a pool or unfold), at its own position and coordinate
+        held = coordinates.source(op.inputs[0].name, op.inputs[0].dims)
+        identity = (self.keeps_entries(op) and op.output.dims == op.inputs[0].dims
+                    and self.held_coordinates(op, held) == held)
+        return Carry(Role.SAME) if identity else None
+
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # moves, selects or windows entries (a pool: an average or a max)
 
@@ -438,7 +446,10 @@ class Reshape(Gather, Primitive):
     def first_step(self, op, xs, y, sc):
         """A regroup keeps its entries in order; a feature selection keeps its features' laws and pads the gradient
         with zeros (`Stat.profile`); a position selection restricts the uses and scatters the signals back."""
-        from ..step_constants import StepRule, restrict_gradient, with_profile
+        from dataclasses import replace
+
+        from ..along import INDEPENDENT, structured
+        from ..step_constants import GAUSSIAN_ROWS, StepRule, restrict_gradient, with_profile
         from ..use_kernels import Uses
         source = xs[0]
         moved = {"order", "physical_shape", "physical_identity"} & set(op.attrs)     # `run` reads these first
@@ -456,7 +467,14 @@ class Reshape(Gather, Primitive):
             ms[kept] = 1.0 if g.profile is None else g.profile
             return with_profile(g, ms)
         if "position_index" not in op.attrs:
-            return StepRule(lambda g: (features(g),), abs_mean=source.abs, kurt=source.kurt, inherit=True)
+            # independent entries of one mean stay so, selected or regrouped (their order along fixed axes is not
+            # composed: a covariance is not derived); g . x = g_out . y keeps the radial share; a regroup or selection
+            # of i.i.d. Gaussian entries keeps them so, a fixed statistic's groups are not kept
+            def backward(g):
+                return (replace(features(g), along=None if structured(g.along) else INDEPENDENT),)
+            return StepRule(backward, abs_mean=source.abs, kurt=source.kurt, inherit=True, structured=True,
+                            along=None if structured(source.along) else source.along, vanishing=source.vanishing,
+                            row=GAUSSIAN_ROWS if source.row == GAUSSIAN_ROWS else None)
         axis, index = op.attrs["position_index"]
         if axis != 1:
             raise self._unsupported(op, f"selection on axis {axis}, not the position axis")

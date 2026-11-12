@@ -27,6 +27,7 @@ its spread over draw seeds. Grouped weights without a route (`grouped_block`): g
 step size exact, but `function_space` rms over-reads (Adam 1.17-1.19, Muon 1.30-1.33; the dense W_o in the same
 block 0.93, and the coherent part alone 1.08), so the module's rms lower bound fails for grouped weights: unexplained.
 
+
 ## 2026-11-12 — Along MoE granularity the routed sum's coherence moves no coefficient; dw·dv is not uncorrelated
 
 Task 132. On the g-scaled MoE (N, k ∝ g, expert hidden ∝ 1/g; normalised sigmoid or softmax router, shared expert or
@@ -42,35 +43,67 @@ fixed) the term adds as k; it moved W_down's lr in 34 of 784 derivations. The al
 mHC scalar-gate param rows whose set changes with the seeds (8 at seeds 1-3, 7 at 0-2); none fails the gate's se-aware
 check.
 
-## 2026-11-12 — Exact polar has a rank-independent operator bound
 
-PR #190 review, by inspection: ||P(M)||_op <= 1 for every rank, including zero, independently of momentum history.
-An explicit per-primitive certificate restores the square nominal-full-rank operator bound, equal-transform grafts
-and clipping only, at matching stored/use fans and no manifold or raw steps. Undeclared compositions refuse by
-default; entry formulas confer no certificate. Coefficient/attainment conditions, decay, retraction and grown-map
-near identity remain stated. Regression:
-`test_exact_square_polar_operator_bound_needs_no_rank_premise` checks the emitted-lr rank-one step and histories.
-This refines the blanket operator-premise retention below without restoring entry-based rank discharge.
+## 2026-11-12 — mHC first steps: copied streams as second moments along fixed axes; Sinkhorn by quadrature
 
-## 2026-11-12 — Cached Gram roots refute entry-based rank discharge
+Task 134. `Stat.along` carries a tensor's mean and covariance over its fixed-size axes (copies, mixed streams, a gate's
+mean). A normalisation's input gradient carries its orthogonality as a radial share (`Stat.radial`). The share is exact
+through: scalings, gains, streams and feature reshapes; a product's factors (both keep it, the lost direction then
+oblique); a positively homogeneous activation (relu, leaky relu, abs: (g o f'(x)) . x = g . f(x)); one summand of a sum,
+by its squared cosine with the sum including the means' cross term; a sum over copies along growing axes, which loses
+its projection on the copied direction. It is not derived, and refused where a read uses it, for: another activation; a
+second split of a share whose first split had a cross term (the lost direction is not the summand's); a normalisation
+over some fixed axes only (orthogonal per group); a broadcast factor. A normalisation reads its statistic m by its row
+law (`Stat.row`: chi^2 over Gaussian rows, exact over a fixed statistic), else at its mean (stated,
+`NORM_STATISTIC_AT_MEAN`); where m varies per use with a fixed count of gates (copies read or written by them, mixed
+streams) that reading's Jensen gap is not O(1/n): about 2x for tanh-gated writes over four streams (strict xfails).
+Over at most two zero-mean gates copied along features (`Stat.vanishing`) E 1/m is infinite and the norm refuses (tanh
+over two streams had read W_post 0.16 SGD, 0.49 Adam). Where a gate sum reaches 0 the eps share of the radial part at
+those uses is not carried (stated; the tanh read's gates measure 4e-7 SGD, 1.6e-3 Adam where 0 is predicted, strict
+xfails); bare zero-mean gates' read stays within budget. A quadrature of E[1 / m] over the
+gates' law was tried and removed: the backward's factors downstream carry the same per-use draw (the read's S), so the
+mean of 1 / m read independently of them was off by up to ~10^4 where S has density at 0.
+Sinkhorn's moments and Jacobian are scrambled-Sobol expectations through the executed op over the logits' Gaussian
+law (init logit RMS ≈ 0.95 in `multi_stream`: not the uniform matrix), shift-averaged (an exact symmetry).
 
-PR #190 review, by inspection: quarter-power Kronecker with r = sqrt(n) and cached roots maps a flat rank-r
-gradient followed by a flat rank-one gradient (both Frobenius norm g n) to Q2 = sqrt(r/2) u v^T at damping
-eps = (g n)^2/r. Its entry RMS is attained, but the emitted step exceeds the counted-rank budget by sqrt(r/2).
-Removed the entry-based discharge entirely, including its rank probes and descriptor premise deletion. All flat
-readings retain their counted-rank and spectrum premises; even exact polar loses the assumption-free shortcut.
-Graph-read ranks and rank-one/aligned readings keep their existing scope. Regression:
-`test_cached_quarter_power_roots_keep_the_capped_rank_premise` executes both gradients through `torch_ops.linear`
-and `EngineOptimizer`. This supersedes the earlier probe guard below.
+Block 0 is exact: the read gate (a normalised read of copies) and the Sinkhorn logits (a source-constant cotangent)
+get no gradient, measured 0 to rounding (predicted up to sqrt(tens of eps) of the cancelled scale, float64).
+Measured / predicted (24 seeds):
+- `multi_stream(blocks=3)`: Adam 0.77–1.25; SGD 0.63–1.50 (`S_post2` 1.50, `W_pre2` 0.63, `S_pre2` 0.62, `ln_f` 0.74).
+- `multi_stream(blocks=4)`: Adam 0.81–1.19; SGD 0.62–1.39, later blocks' gates low (`S_res1` 0.62, `S_head_pre`
+  0.64, `W_res1` 0.66, `W_head_pre` 0.67; 11 of 37 groups below 0.85).
+- independent (not copied) streams: SGD 0.62–1.41 (`W_post0` 1.41).
+- gates times a branch, normalised over streams and features (statistic at its mean): sigmoid gates 0.78 SGD, 0.89
+  Adam; tanh gates 0.55 SGD, 0.82 Adam (the stated gap, strict xfail).
+- streams mixed, a random bias, a write, normalised: `W_post` 1.22 SGD, 1.12 Adam.
+The later gates' misses are those statistics read at their mean and the ratio-of-expectations reading of a normalised
+read whose values' coefficients vary per use. Shifted reads of copies: c = 0.5 1.05 / 1.07 (SGD / Adam), c = -0.5
+0.36 ± 0.34 / 0.65, c = 2 1.35 / 1.19. Not mHC's: `ln_f` (embed → norm(gain) → head measures 0.73 ± 0.06 under SGD), Adam's readout of
+a normalised nonzero-mean tensor (a shifted read 1.25, a relu of the read 1.24 with the embedding 0.76), and the GQA
+embedding under Muon (1.25, on master too).
+An unbounded (sigmoid) mixing of streams was ×2–8 off and is refused. Entrywise steps read only each entry's marginal,
+so correlation along fixed axes changes nothing for them; steps that are not entrywise refuse correlated or underived
+entries. That refuses Muon on heads repeated along a fixed axis, a deliberate tightening: the independent reading had
+measured W_o 1.03, W_v 0.83.
+## 2026-11-12 — QK-norm's κ sign flip: a norm's backward read 1/E m for E 1/m
 
-## 2026-11-12 — Rank probes must reduce the counted rank
-
-PR #190 review, by inspection: at resolved block fans a^(1/10), the cap a^(1/3)b^(1/5) leaves the counted rank
-unchanged. Equality of the entry readings then gave no evidence for dropping `full_rank_gradient`. Exact polar
-with actual-RMS matching on a rank-one gradient has operator scale mu n, exceeding the full-rank budget mu sqrt(n).
-`pins_flat_rank` now requires a provably lower counted rank before comparing entries; it tries another accepted
-probe or retains the premise. Superseded by the cached-Gram-roots entry above (probes removed);
-`test_rank_retention_is_independent_of_axis_names_and_entry_normalization` keeps the premise at these fans.
+Task 134. On Llama (width 32, head_dim 8, seq 32, batch 4, Adam, 16 paired seeds) the engine put W_q's and W_k's κ
+0.935× lower with QK-norm than without; measured 1.072 ± 0.023 and 1.044 ± 0.028. `Norm.first_step` read the
+backward's 1/(m + eps) at m's mean. Over n i.i.d. Gaussian entries m ~ chi²_n / n and E 1/m = n/(n − 2) / E m (the
+Jensen gap of claim `rms_norm_backward_lower_init`): a third more at n = 8, so the radial loss (7/8) is a net gain
+(7/6). The norm now reads m by a row law derived from structure (`Stat.row`). I.i.d. Gaussian rows: a dense input, or
+a Gaussian-init linear map of a one-hot row or of a row with a fixed statistic; m is averaged over chi² (`chi2_mean`,
+n − 1 for LayerNorm via `centred_mean_square`; E 1/m = ∞ refused). A norm's output has a fixed statistic while
+eps ≤ 1e-3 ms (`FIXED_EPS`), read exactly. Anything else reads m at its mean, stated (`NORM_STATISTIC_AT_MEAN`):
+sums, gates, products, and a Gaussian linear of a dense input (a chi² scale mixture). A norm's signal has no radial
+part along its input (`Stat.removed`), so a norm of a norm projects once (SGD gain 0.98 of measured; twice: 0.86).
+Llama κ A/B is now 1.080 for W_q and W_k (W_q 47.90 / 44.35 vs measured 50.87 / 47.46; was 41.48 / 44.34); W_v and
+w1 stay at 1.000. Zoo `mlp`, `gpt` unchanged; `transformer` moves where its first norm reads the embedding (+1–2%).
+Open: the stream before the mlp / final norms is a sum of independent Gaussian rows in a GPT at init; averaging there
+brought `gpt(1)`'s gradient mean squares to 0.98–1.02 of measured (from 0.91–0.96), but a sum's row law is not derived,
+so it reads at the mean, and Llama's W_q / W_k sit 6% below measured from it. With QK-norm and no positional signal
+(zoo `transformer`, vocab 32 = seq) the query-side signal is 17% low (4% at vocab 1024): repeated tokens' keys make it
+coherent. The radial share at q̂ / k̂ is not 1/n (W_q passes 4% more, W_k 6% less than an uncorrelated cotangent).
 
 ## 2026-11-12 — A sink's first-step gradient is mostly its population part; feature and sink softmaxes get κ
 
@@ -113,6 +146,58 @@ projection fills the zero rows with a floor r²/n (LayerNorm (1 + r²)/n): kept 
 executed (review), with it 0.95-0.98 at widths 64-256. Rope pairs straddling the slice mix by position: refused.
 `concat.predict` reads feature parts unweighted although `concat_forward` is size-weighted (todo).
 
+## 2026-11-12 — Gaussian attention moments need a head bound; finite-window gates remain uncalibrated
+
+P36's Gaussian comparison E o²/E v² ≍ m + λP requires lambda <= s_0 and head_dim > 32 s_0 eventually
+(`results/pro_checks/p36_check.md`, section 3). Fixed scalar heads at score factor 100 can violate the predicted
+N^-1 mean-square ratio through rare concentrated rows. `Gaussian score moment regime` now explicitly states this
+unverified hypothesis on every overlap read; structure certifies the Gram, not the Gaussian remainder. The
+bounded-score Lean theorem does not prove the Gaussian case.
+
+The fixed-vocabulary Lean examples now encode the collision floor: m ≍ π, P ≍ max(π, 1/d), with a nonshrinking
+common part even for shrinking scores. Their common-part hypotheses use effective count 1. The trained theorem's
+stronger q_v / T base-point bound remains an explicit assumption, not a consequence for a fixed vocabulary.
+
+All affected finite-window slope measurements are measurement-only: causal/window bias, the finite-window null
+and operating-point rejection rates remain underived. The inherited 0.15 separation gates are withdrawn;
+`Check` refuses gates on explicitly uncalibrated measurements. No coefficient agreement or separation is claimed.
+The changed branch is gated exactly instead, on the executed output linearised about zero scores: T = d², weight
+designs with the init's second moments and designed lookup tables give m, P = 1/d and E|attend(back(z), v)|² = λA|v|²
+in closed form; vocab ~ d² separates P's 1/d rows floor from the collision chance, head_dim ~ d makes the
+collision-capped common part set the read. The derived exponents match; the coherent read and an uncapped common part
+fail. The output at Θ(1) scores is not executed: it rests on the stated score regime.
+
+## 2026-11-12 — Exact polar has a rank-independent operator bound
+
+PR #190 review, by inspection: ||P(M)||_op <= 1 for every rank, including zero, independently of momentum history.
+An explicit per-primitive certificate restores the square nominal-full-rank operator bound, equal-transform grafts
+and clipping only, at matching stored/use fans and no manifold or raw steps. Undeclared compositions refuse by
+default; entry formulas confer no certificate. Coefficient/attainment conditions, decay, retraction and grown-map
+near identity remain stated. Regression:
+`test_exact_square_polar_operator_bound_needs_no_rank_premise` checks the emitted-lr rank-one step and histories.
+This refines the blanket operator-premise retention below without restoring entry-based rank discharge.
+
+## 2026-11-12 — Cached Gram roots refute entry-based rank discharge
+
+PR #190 review, by inspection: quarter-power Kronecker with r = sqrt(n) and cached roots maps a flat rank-r
+gradient followed by a flat rank-one gradient (both Frobenius norm g n) to Q2 = sqrt(r/2) u v^T at damping
+eps = (g n)^2/r. Its entry RMS is attained, but the emitted step exceeds the counted-rank budget by sqrt(r/2).
+Removed the entry-based discharge entirely, including its rank probes and descriptor premise deletion. All flat
+readings retain their counted-rank and spectrum premises; even exact polar loses the assumption-free shortcut.
+Graph-read ranks and rank-one/aligned readings keep their existing scope. Regression:
+`test_cached_quarter_power_roots_keep_the_capped_rank_premise` executes both gradients through `torch_ops.linear`
+and `EngineOptimizer`. This supersedes the earlier probe guard below.
+
+## 2026-11-12 — Rank probes must reduce the counted rank
+
+PR #190 review, by inspection: at resolved block fans a^(1/10), the cap a^(1/3)b^(1/5) leaves the counted rank
+unchanged. Equality of the entry readings then gave no evidence for dropping `full_rank_gradient`. Exact polar
+with actual-RMS matching on a rank-one gradient has operator scale mu n, exceeding the full-rank budget mu sqrt(n).
+`pins_flat_rank` now requires a provably lower counted rank before comparing entries; it tries another accepted
+probe or retains the premise. Superseded by the cached-Gram-roots entry above (probes removed);
+`test_rank_retention_is_independent_of_axis_names_and_entry_normalization` keeps the premise at these fans.
+
+
 ## 2026-11-12 — The desiderata are never derived: four break-it rounds refuted the absorbed-change reading
 
 Task 110. Recording non-lazy tensors / nondegenerate reads derived rested on `absorption` knowing every change an op
@@ -120,6 +205,25 @@ ignores. Each break-it round found more (a key bias under softmax; a gate, gain 
 into a feature or group softmax; lerp of equal operands; attend over key-constant values), each measured still at
 float32 rounding while recorded derived, one with a wrong scores factor (n^-1). Both are now stated wherever they
 apply, every member named open where none is shown; failures stay FAILED.
+
+## 2026-11-11 — A lookup's overlap is max(vocab^-1/2, d^-1/2): a fixed vocabulary keeps the values' scale
+
+Break-it pass on #205. The lookup branch read P^½ = d^-½, ignoring the ids: one-hot ids share an id with chance
+π ≥ 1/vocab, so P ≥ max(π, 1/d) (p36 3(b)). Raw torch at vocab 8: rms(attn)/rms(v) 0.50, 0.48, 0.48 at d = 32, 128,
+512 against the old read 0.18, 0.09, 0.04. Now P^½ = max(vocab^-½, d^-½) (`LookupLaw.collision`, None where unordered):
+`attention_block`'s fixed vocabulary reads Θ(1). The same collision floors m at π, even with shrinking scores.
+Also refused now: ids with an unconsumed slot axis (repeated rows, P = Θ(1)) and norms over batch or positions.
+The 4096-id measurements (V ≫ d) are uncalibrated; on the joint ray they sit near the d^-½ pre-asymptote,
+so those tests grow the vocab.
+
+## 2026-11-11 — The P36 overlap: per contracted Gram, at corresponding positions; one joint read unresolved
+
+Review of #205. P is the Gram over the coordinates the q, k, v maps contract (heads kept apart: d^-1/2, not
+(heads·d)^-1/2), the norm over exactly those; q, k, v must read H at the same positions (keys with batch and
+position swapped meet the values nowhere). Paired slope differences to the own-values control are uncalibrated:
+shared finite-window bias cancellation is underived. Token ids measured -0.02 ± 0.02; normed 2-feature dense
+inputs +0.12 ± 0.03 (held-out +0.13 ± 0.03). These establish no agreement; the operating-point null remains open.
+
 ## 2026-11-11 — A Muon router is refused at every reading; a mean-zero write through a per-layer buffer is stated
 
 Task 110 break-it. The unsplit-router refusal fired only at the init reading on member-private values: at the training
@@ -228,6 +332,23 @@ term's lower side, which `route_flip` never reads (`upper_only` rows): neither i
 over-steps nothing; a step below its derived update is a `NotMaximal` (`solve.peak_sized_step`), and only a trained step
 below its attained reading rests on `SGD_PEAK`.
 
+## 2026-11-10 — tied_roundtrip's R init is 1 since #142
+
+R reads a = Wᵀc ~ n^-1/2, so init 1 keeps z3 = Σ R a Θ(1) (before #142 it was n^-1/2); W's rules are unchanged. The frozen posthoc data is updated.
+
+## 2026-11-10 — Attention reads its score-value covariance, m + lambda P, exponents only
+
+Task 105 (gpt-6-pro p36, checked: `results/pro_checks/p36_check.md`). Over one exactly normed input of fresh Gaussian
+q, k, v maps, lambda <= s_0 and head_dim > 32 s_0 eventually, E o²/E v² ≍ m + λP, m = wᵀCw, P = wᵀ(C∘C)w.
+Lean covers the linearised moment and an exact upper bound under bounded scores and remainder domination;
+the Gaussian comparison is cited under the stated head bound. Through a normed d-wide lookup m ≍ π, P ≍ max(π, 1/d),
+so β is a stated data law. `attend` reads exponents only (constants too loose: at ζ = 0 the output is no function of
+(m, P)); elsewhere the coherent read and its issue stay.
+
+Open: below the crossover T^-β ≍ var(scores)·P (undetermined constant) measurement falls under the read, unreported:
+4096 ids, d = 32, seq 64..1024 derived 0, measured -0.219 ± 0.010; β = ½, d = 64 -0.193 ± 0.006 (strict xfail); joint
+ray -0.370 vs -½; unnormed dense keeps its issue (-0.384).
+
 ## 2026-11-10 — Independent gradients hold the decay radius only when centred
 
 Review of P46. `weight_decay_equilibrium` claimed K_a = Theta(1) for W-independent i.i.d. gradients through a
@@ -311,6 +432,7 @@ AdEMAMix's slow term needs β3² < β2, which the paper's defaults break; its α
 floor misses underflow after clock transfer (R8: bf16, base betas (0.5, 0.75), eps 2^-60, gaps scaled by 2^-40,
 g = 2^-49 gives step 2048 > sqrt(2)). The numerical premise is stated at rendered betas, eps and state dtype.
 
+
 ## 2026-11-09 — Step damping and SGD's lr sizing read a state at no one time; a true-init step-1 gradient alone does not fix damping
 
 Task 102 item 4. `ParamResult.grad_init` reads every parameter at its steady grown part with activations at init. SGD's
@@ -354,6 +476,7 @@ per-position weight-ratio premise of P_eff = Theta(M) moved into `routed sign co
 `selected-mean centering` carries its own uniformity premise. Non-lazy tensors whose attained change reaches their natural scale now state `attained change not cancelled`.
 A desideratum the derived point violates (a lazy tensor, a read vanishing on a ray: the half-depth stacks' softmax
 scores) stays stated, its members named `failed`, never dropped as derived.
+
 
 ## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
 

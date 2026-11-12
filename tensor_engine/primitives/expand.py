@@ -6,7 +6,13 @@ output dim larger than its source repeats each feature, as torch.repeat_interlea
 read from the dims, which may coincide (e.g. as many kv heads as copies of each)."""
 from __future__ import annotations
 
+import math
+from dataclasses import replace
+
+import numpy as np
+
 from .. import rulelang
+from ..along import ALONG_ENTRIES, fixed_size
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
@@ -133,15 +139,63 @@ class Expand(Gather, Primitive):
         return xs[0]
 
     def first_step(self, op, xs, y, sc):
-        from dataclasses import replace
-
+        from ..along import INDEPENDENT, Along, structured
         from ..step_constants import StepRule
+        from .base import UnsupportedFirstStepError
         copies = sc.ctx.numel(op.output.dims) / sc.ctx.numel(op.inputs[0].dims)
-        # the gradient of a feature sums over its copies' gradients, taken independent (a random linear map's rows differ per
-        # copy): ms times the copies (claim BROADCAST_BACKWARD_SUM, the independent part)
+        x, size = xs[0].along, fixed_size(op.inputs[0].dims, sc.ctx)
+        entries = _fixed_map(op, sc.ctx)
+        identity = entries is not None and np.array_equal(entries, np.arange(size)[:, None])
+        # claim EXPAND_FORWARD: the same entries, so the copies' second moments along fixed axes are the input's, at
+        # one coordinate of the growing axes (one index of an input fixed axis copied into a growing one: averaged)
+        repeats = entries is None or any(len(np.unique(k)) < len(k) for k in entries.T)
+        if x is None or identity or (x.cov is None and not repeats):
+            along = x
+        elif entries is None or x.mean is None:
+            along = None
+        else:
+            second = x.second(size)
+            along = Along(x.mean, np.mean([second[np.ix_(k, k)] for k in entries.T], axis=0) - x.mean ** 2)
+
+        # an input of fixed axes only, copied along growing ones: the sum over the copies is the gradient's projection
+        # on the copied direction, which a gradient orthogonal to the output loses (`_projected`)
+        projects = copies > 1 and not any(d.size.powers for d in op.inputs[0].dims)
+
         def backward(g):
-            return (g if copies == 1 else replace(g, rms=g.rms * copies ** 0.5, abs_mean=None, kurt=3.0),)
-        return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)      # claim EXPAND_FORWARD: the same entries
+            # the gradient of a feature sums over its copies' gradients: independent ones add in mean square (claim
+            # BROADCAST_BACKWARD_SUM, the independent part), those along fixed axes as their covariance says; its
+            # radial share follows from g_in . c = g . x
+            if copies == 1:
+                return (g,)
+            if g.along is None and repeats:
+                raise UnsupportedFirstStepError(self.kind, op, "copies along fixed axes whose gradients' correlation "
+                                                "is not derived (a rule that derives none read a correlated gradient)")
+            if projects and g.radial != 1.0:
+                out = _projected(op, g, x, entries, repeats, size, sc.ctx.numel(op.output.dims), copies)
+            elif g.along is None or g.along.cov is None:
+                out = replace(g, rms=g.rms * copies ** 0.5, along=None if structured(g.along) else INDEPENDENT)
+            else:
+                summed = np.zeros((size, size))
+                for k in entries.T:                 # each index of the axes copied into growing ones: its own entries
+                    gathered = np.zeros((len(entries), size))
+                    gathered[np.arange(len(entries)), k] = 1.0
+                    summed += gathered.T @ g.along.second(len(entries)) @ gathered
+                per = float(np.mean(np.diag(summed)))
+                growing = copies * size / entries.size      # the copies along growing axes, independent
+                out = replace(g, rms=g.rms * math.sqrt(growing * per), along=Along(0.0, summed / per))
+            if g.radial is None:
+                radial = None
+            elif out.rms > 0:
+                radial = g.radial * copies * g.rms ** 2 / out.rms ** 2
+            else:
+                radial = 1.0
+            return (replace(out, abs_mean=None, kurt=3.0, radial=radial),)
+        # fixed entries copied along growing axes scale the per-use mean square by the sum of their squares; zero-mean
+        # independent ones (an odd law of a centred Gaussian) reach 0
+        gates = projects and xs[0].along is not None and xs[0].along.cov is None and xs[0].along.mean == 0.0
+        vanishing = size if gates else xs[0].vanishing
+        return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True, structured=True, along=along,
+                        vanishing=vanishing)
 
     def limit(self, op, model, xs, layer, name):
         # a fixed linear map (new axes of copies, repeated entries); a growing axis repeated by a fixed ratio repeats
@@ -153,6 +207,50 @@ class Expand(Gather, Primitive):
         copies = tuple(d for d, src in zip(op.output.dims, op.attrs["sources"])
                        if src is None or (model.layout.grows(d) and not model.layout.grows(dims_in[src])))
         return model.linear_map(op, xs[0], model.fn(op), name, sums=copies)
+
+
+def _projected(op, g, x, entries, repeats, size: int, coordinates: int, copies: float):
+    """The input gradient of fixed entries c copied along growing axes, x = c (x) 1, under g = h - a (h . x^) x^ of
+    radial share q = (1 - a)^2 (h of covariance C over the entries): N [C - a (C P + P C) + a^2 tr(C P) P] with
+    P = E[c^ c^T] read at the ratio of expectations S_c / tr S_c (exact for a deterministic direction)."""
+    from ..along import Along
+    from .base import UnsupportedFirstStepError
+    if g.radial is None or g.along is None or x is None or x.mean is None or repeats or entries.shape[1] != 1:
+        raise UnsupportedFirstStepError(op.kind, op, "a gradient orthogonal to copies along growing axes whose "
+                                        "orthogonality, correlation or copied direction is not derived")
+    order = np.argsort(entries[:, 0])               # the output entry each input entry is copied to
+    cg = Along(0.0, g.along.cov).fluctuation_cov(size)[np.ix_(order, order)]
+    second = x.second(size)
+    p = second / np.trace(second)
+    a = 1.0 - math.sqrt(g.radial)
+    shared = float(np.trace(cg @ p))
+    cov = cg - a * (cg @ p + p @ cg) + a * a * shared * p
+    energy = coordinates / (coordinates - (2 * a - a * a) * shared)     # g's energy over h's
+    per = float(np.mean(np.diag(cov)))
+    if per <= 0.0:
+        return replace(g, rms=0.0, along=Along(0.0))
+    return replace(g, rms=g.rms * math.sqrt(copies * energy * per), along=Along(0.0, None if size == 1 else cov / per))
+
+
+def _fixed_map(op, ctx) -> np.ndarray | None:
+    """(output fixed entry, index of the input fixed axes copied into growing output axes) -> the flattened input entry
+    over its fixed axes (None: more entries than `along.ALONG_ENTRIES`)."""
+    x, out, sources = op.inputs[0].dims, op.output.dims, op.attrs["sources"]
+    out_fixed = [j for j, d in enumerate(out) if not d.size.powers]
+    dropped = [i for i, d in enumerate(x) if not d.size.powers and sources.index(i) not in out_fixed]
+    shape = [ctx.size(out[j]) for j in out_fixed] + [ctx.size(x[i]) for i in dropped]
+    if math.prod(shape) > ALONG_ENTRIES:
+        return None
+    grid = np.indices(shape, dtype=np.int64)
+    flat = np.zeros(grid.shape[1:], dtype=np.int64)
+    for i, d in enumerate(x):
+        if d.size.powers:
+            continue
+        j = sources.index(i)
+        index = (grid[len(out_fixed) + dropped.index(i)] if i in dropped
+                 else grid[out_fixed.index(j)] // (ctx.size(out[j]) // ctx.size(d)))
+        flat = flat * ctx.size(d) + index
+    return flat.reshape(math.prod(shape[:len(out_fixed)]), -1)
 
 
 def placed_sources(n_in: int, n_out: int, new: tuple[int, ...]) -> list:
