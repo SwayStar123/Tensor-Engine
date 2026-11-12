@@ -5308,10 +5308,10 @@ def _ratio_read(op: Op, read, attained: bool) -> Read:
 def _vanishing_replaced(d: Derivation) -> tuple[tuple, dict]:
     """``d.stated`` with each ratio read's `RegimeRead.vanishing` alternative beside the stated where that read (times
     `RegimeRead.moved_by`'s trained over init scale) vanishes on a ray, in its place where it vanishes on every ray of
-    the graph's axes and ``replaces`` (the stated stays while
-    another op's read keeps it); and what it dropped, by the trained parameters upstream of the read
-    (`Derivation.fixed_step_stated`): the graph's axes leave out batch and duration, along which a schedule moves the
-    step."""
+    the graph's and evaluated scales' axes and ``replaces`` (the stated stays while another op's read keeps it); and
+    what it dropped, by the trained parameters upstream of the read (`Derivation.fixed_step_stated`): a later schedule
+    can introduce further axes along which it moves the step."""
+    axes = None
     by_stated: dict = {}
     dropped: dict[str, dict] = {}
     for op in d.graph.ops:
@@ -5322,7 +5322,11 @@ def _vanishing_replaced(d: Derivation) -> tuple[tuple, dict]:
             scale = _ratio_read(op, read, False).scale(d)
             if read.moved_by is not None:
                 scale = scale + d.trained(read.moved_by.name) - d.forward[read.moved_by.name]
-            every = read.replaces and vanishes_on_every_ray(scale, d.graph.scaling_axes)
+            if read.replaces and axes is None:
+                axes = d.graph.scaling_axes | {
+                    axis for s in d.scales.values() for part in (s.sigma, s.mu, s.grown) if part is not None
+                    for axis in part.axes} | {axis for factor in d.evaluated_factors.values() for axis in factor.axes}
+            every = read.replaces and vanishes_on_every_ray(scale, axes | scale.axes)
             found = () if alternative is None or _vanishing_ray(scale) is None else (alternative,) if every else (
                 kept, alternative)
             by_stated.setdefault(kept, {}).update(dict.fromkeys(found or (kept,)))

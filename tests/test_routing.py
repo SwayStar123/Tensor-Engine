@@ -1542,6 +1542,40 @@ def test_evaluation_refreshes_row_exclusion_after_a_late_auxiliary_loss(resolved
     assert "boundary avoidance" in names and "two-scale selection" not in names
 
 
+@pytest.mark.parametrize("resolved", [False, True], ids=["evaluate", "evaluate_resolved"])
+@pytest.mark.parametrize("schedule_axis", [None, "duration", "batch"], ids=["fixed", "duration", "batch"])
+def test_evaluation_keeps_boundary_avoidance_on_schedule_rays(resolved, schedule_axis):
+    """A schedule introduced through ParamScales must be checked even though the graph only carries width:
+    min(1, sqrt(D/n)) is order one on D = n, so two-scale selection cannot replace boundary avoidance globally."""
+    g = Graph()
+    members = g.dim("members", base_size=8)
+    h = g.input("h", g.dim("hidden", width=1), encoding="dense")
+    z = g.linear(h, members, "U")
+    values = g.input("values", (members, g.dim("features", base_size=8)), encoding="dense")
+    routed = g.route(g.act(z, "sigmoid", "scores"), values, members, g.dim("top", base_size=2), "routed")
+    g.loss(routed)
+    schedule = Mono.from_dict({schedule_axis: Fraction(-1, 2)}) if schedule_axis else ONE
+    step = Mono.of(width=-1) + schedule
+    scales = {"U": rules.ParamScales(Mono.of(width=-1), step, step)}
+    d = (evaluate_resolved(g, scales, solve.resolve_assumptions(g, Assumptions()), {}) if resolved
+         else evaluate(g, scales))
+    assert g.scaling_axes == {"width"} and routed.producer.attrs["rows_excluded"]
+    assert d.forward[z.name] == Mono.of(width=Fraction(-1, 2)) and d.delta[z.name] == schedule
+    assert d.forward[h.name] == d.trained(h.name) == ONE
+    (read, ray), = _margin_reads(d).items()
+    ratio = read.scale(d)
+    assert read.tensor == z.name and ray is not None
+    assert ratio == mono_min([ONE, Mono.of(width=Fraction(-1, 2)) - schedule])
+    assert ratio.at({"width": 1}) == Fraction(-1, 2)
+    if schedule_axis:
+        assert ratio.at({"width": 1, schedule_axis: 1}) == 0
+        assert ratio.at({schedule_axis: 1}) == 0
+    names = {s.name for s in d.stated}
+    assert "two-scale selection" in names
+    assert ("boundary avoidance" in names) == (schedule_axis is not None)
+    assert (BOUNDARY_AVOIDANCE in d.fixed_step_stated.get("U", ())) == (schedule_axis is None)
+
+
 def test_a_moving_lr_along_duration_states_boundary_avoidance_again():
     """`route_flips.MoE` drops boundary avoidance for two-scale selection at a fixed lr; scheduled along duration (the
     router's lr then moves with D, so its trained scale shrinks and the lr -> 0) the router's rule states it again."""
