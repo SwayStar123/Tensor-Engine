@@ -1113,6 +1113,8 @@ class BuiltPart:
     # the built part relative to the change: 0 (all of it, the operator-norm bound), negative (a vanishing part), None
     # (no built part, or no change)
     share: Scale | None = field(init=False)
+    # the evaluated built part where it is not at most the change on every ray (the share's clip at 1 then acts)
+    exceeds: Scale | None = field(init=False, default=None)
 
     def __post_init__(self):
         notes = []
@@ -1122,6 +1124,7 @@ class BuiltPart:
             self.share = ONE
         else:
             self.share = _relative(self.built, self.change, notes)
+            self.exceeds = None if self.built.le(self.change) else self.built
         self.truncated = tuple(dict.fromkeys((*self.truncated, *notes)))
 
     def __str__(self) -> str:
@@ -1350,10 +1353,11 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
 
 
 # how `derive_propagation` notes a built share it reads at an upper bound: its streams' pre-fixed point
-# (`fixpoint.bounded`), a ratio past the scale cap (`_relative`), or the whole change built where its evaluation does
-# not settle
+# (`fixpoint.bounded`), a ratio past the scale cap (`_relative`), a built part evaluated above the change, or the
+# whole change built where its evaluation does not settle
 BOUND_READ = "read at a pre-fixed point of its streams above their least fixed point (an upper bound)"
 RATIO_READ = "read with the whole's parts lowered or dropped (an upper bound)"
+CLIP_READ = "read at the change (the built part is at most the change: the operator-norm bound)"
 WHOLE_CHANGE_READ = "read as the whole change built (the operator-norm bound)"
 
 
@@ -1363,7 +1367,9 @@ def derive_propagation(d) -> Propagation:
     a share) but its maximality unchecked, noted in ``d.joint_optimality_unchecked``, one note per cause: its
     evaluation's streams have a least fixed point that jumps inside the cone and are read at a pre-fixed point above it
     (`BuiltPart.bounded`); a ratio it rests on outgrows the scale cap and is read above its value
-    (`BuiltPart.truncated`); or its evaluation does not settle and it is read as the whole change built. A use whose
+    (`BuiltPart.truncated`); its built part is evaluated above the change on some ray (`BuiltPart.exceeds`: the premise
+    that a built part is at most the change is not derived there, and the share's clip at 1 reads it at the change); or
+    its evaluation does not settle and it is read as the whole change built. A use whose
     own evaluation outgrows the scale cap is read as the whole change built, recorded in ``d.capped_shares``."""
     from . import solve
     parts = built_parts(d)
@@ -1376,7 +1382,9 @@ def derive_propagation(d) -> Propagation:
             causes = ([f"its evaluation's streams jump inside the cone ({'; '.join(p.bounded)}): {BOUND_READ}"]
                       * bool(p.bounded)
                       + [f"a ratio outgrows the scale cap ({'; '.join(p.truncated)}): {RATIO_READ}"]
-                      * bool(p.truncated))
+                      * bool(p.truncated)
+                      + [f"its built part {p.exceeds} exceeds the change {p.change} on some ray: {CLIP_READ}"]
+                      * (p.exceeds is not None))
         else:
             shares[p.use] = ONE
             causes = [f"its evaluation does not settle: {WHOLE_CHANGE_READ}"]

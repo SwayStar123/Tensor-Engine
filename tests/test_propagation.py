@@ -106,6 +106,36 @@ def test_a_share_whose_evaluation_does_not_settle_is_the_whole_change_built(monk
                 f"built share of W_side: its evaluation does not settle: {provenance.WHOLE_CHANGE_READ}")]
 
 
+def test_a_built_part_evaluated_above_the_change_is_read_at_the_change_and_stated(monkeypatch):
+    """The certificate's premise, a built part at most the change, is checked where the share is formed. A forward
+    built part n^1/2 above W_side's input change (monkeypatched: no shipped graph is known to give one) is read at
+    the change (share 1) and named in `joint_optimality_unchecked`; the real parts, at most their changes, are not."""
+    g, d = audited(W * F(-3, 2))
+    real = provenance.built_parts
+    assert all(p.exceeds is None for p in real(d))
+    above = W * F(1, 2)
+
+    def exceeding(derivation):
+        return [replace(p, built=p.change + above) if p.use == "W_side" else p for p in real(derivation)]
+
+    monkeypatch.setattr(provenance, "built_parts", exceeding)
+    assert derive_propagation(d) == Propagation()
+    change = parts(d)["W_side"].change
+    assert [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of W_side:")] == [
+        Verdict(Checked.BOUNDED, tuple(op.param.name for op in g.ops if op.output.name == "W_side"),
+                f"built share of W_side: its built part {change + above} exceeds the change {change} on some ray: "
+                f"{provenance.CLIP_READ}")]
+
+
+def test_a_built_part_above_the_change_on_one_ray_only_exceeds():
+    """`BuiltPart.exceeds` is the exact check on every ray (`Envelope.le`): a built part below the change along width
+    and above it along depth exceeds, although its share is below 1 on the width axis."""
+    change, depth = W, Mono.of(depth=1)
+    part = provenance.BuiltPart("u", "W", "x", change, mono_max([W * F(1, 2), depth]))
+    assert part.exceeds == part.built and part.share.get("width") == F(-1, 2) and part.share.get("depth") == 0
+    assert provenance.BuiltPart("u", "W", "x", change, mono_min([W, depth])).exceeds is None
+
+
 def test_a_capped_share_in_an_unsettled_evaluation_is_recorded_capped(monkeypatch):
     """W_side's built evaluation outgrew the scale cap in an evaluation that did not settle: it is read at the bound and
     recorded capped (`solve._derived_propagation` pins it), with no note of its own."""

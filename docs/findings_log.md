@@ -8,7 +8,7 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 Task 132. c(s), b(s): the changes and built parts evaluated at shares s (both nondecreasing in s); T(s) = min(1,
 b(s) / c(s)). The system in absolute sizes reads a use's built size as min(c, b): W's action on a change is at most
 its coherent gain on the whole change (the operator-norm bound), which is what the clip at 1 states; b <= c itself is
-not checked (the forward built part of `_built_through_opposite_uses` has no proof of it). If T(s) <= s, then c(s) is
+checked where the share is formed and stated where it fails (`BuiltPart.exceeds`). If T(s) <= s, then c(s) is
 also the least fixed point with the built sizes held at c(s) s, and min(c(s), b(s)) <= c(s) s: the sizes read are a
 pre-fixed point of that system, so (Knaster-Tarski) at least its least fixed point, the sizes reached from no change.
 The fixed-point test `_derived_propagation` already makes is that certificate, from either start. Shares are not
