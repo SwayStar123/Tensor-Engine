@@ -2888,7 +2888,8 @@ def above_somewhere(x: Mono | Envelope, y: Mono | Envelope) -> bool:
 
 def eps_damped_at_init(graph: Graph, d: Derivation, optimizer) -> list[str]:
     """The trained parameters with a damped step whose init-scale gradient is below the gradient its eps is sized at on
-    some ray (`EPS_DAMPED_ONSET`); every one with a damped step where the init-scale evaluation does not settle."""
+    some ray (`EPS_DAMPED_ONSET`); every one with a damped step where the init-scale evaluation does not settle or is
+    refused."""
     eps = {name: r.eps_gradient or r.grad for name, r in d.params.items() if r.mu is not None and r.grad is not None
            and optimizer.transform_for(r.param, r.geometry).eps(ONE, ONE, ONE) is not None}
     if not eps:
@@ -2896,7 +2897,7 @@ def eps_damped_at_init(graph: Graph, d: Derivation, optimizer) -> list[str]:
     try:
         at_init = evaluate_resolved(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT),
                                     d.evaluated_factors, unsettled=True)
-    except ScaleTooComplex:     # no init-scale gradient read: stated on every damped step
+    except DerivationError:     # no init-scale gradient read (over the cap, or undetermined): stated on every one
         return list(eps)
     if at_init.unsettled:
         return list(eps)
