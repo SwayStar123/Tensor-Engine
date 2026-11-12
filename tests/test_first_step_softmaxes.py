@@ -18,12 +18,12 @@ import torch
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for
 from tensor_engine.claims import SINK_SOFTMAX_BACKWARD_SECOND_MOMENT
 from tensor_engine.graph import DENSE
-from tensor_engine.primitives import feature_softmax, sink_softmax
+from tensor_engine.primitives import feature_softmax, sink_softmax, softmax
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.softmax import row_law, softmax_draws
 from tensor_engine.step_constants import Stat, StepContext
-from tensor_engine.validate import measure_first_step
-from tests.step_constants_cases import assert_gains_within, hashed_seeds, predict
+from tensor_engine.validate import _backward_pass, measure_first_step
+from tests.step_constants_cases import assert_gains_within, hashed_seeds, predict, sampling_sds
 
 GATE_BASE = {"vocab": 64, "d": 64, "n": 8}
 SINK_BASE = {"feats": 16, "vocab": 16, "d": 32, "heads": 8, "head_dim": 2, "classes": 8}
@@ -41,9 +41,10 @@ def gated_mlp() -> Graph:
     return g
 
 
-def sink_attention(keys: str = "dense", values: str = "dense", zero_init: bool = True) -> Graph:
-    """Causal attention with a learned sink per head; queries from dense inputs, keys and values from dense inputs
-    (uncorrelated across positions) or a token lookup (``"tokens"``: two positions share a token, so correlated)."""
+def sink_attention(keys: str = "dense", values: str = "dense", zero_init: bool = True, sink: bool = True) -> Graph:
+    """Causal attention with a learned sink per head (``sink``; else a plain softmax, the control); queries from dense
+    inputs, keys and values from dense inputs (uncorrelated across positions) or a token lookup (``"tokens"``: two
+    positions share a token, so correlated)."""
     g = Graph()
     feats, vocab, d = g.dim("feats"), g.dim("vocab"), g.dim("d", width=1)
     heads, hd = g.dim("heads"), g.dim("head_dim", width=1)
@@ -53,23 +54,28 @@ def sink_attention(keys: str = "dense", values: str = "dense", zero_init: bool =
     q, k, v = (g.linear(x, (heads, hd), name) for x, name in ((dense, "W_q"), (source[keys], "W_k"),
                                                               (source[values], "W_v")))
     scores = g.contract(q, k, over=hd, name="scores", scale=Mono.of(width=-1))
-    probs = g.sink_softmax(scores, "probs", sink="sink", mask="causal", zero_init=zero_init)
+    probs = (g.sink_softmax(scores, "probs", sink="sink", mask="causal", zero_init=zero_init) if sink
+             else g.softmax(scores, "probs"))
     g.loss(g.linear(g.attend(probs, v, "attended"), g.dim("classes"), "W_out"))
     return g
 
 
+GRAPHS = {"gate": (gated_mlp, GATE_BASE), "sink": (sink_attention, SINK_BASE),
+          "plain": (functools.partial(sink_attention, sink=False), SINK_BASE)}
+
+
 @functools.cache
 def _measured(name, optimizer, batch, seq, count):
-    graph, base = {"gate": (gated_mlp, GATE_BASE), "sink": (sink_attention, SINK_BASE)}[name]
+    graph, base = GRAPHS[name]
     derivation = derive_for(graph(), optimizer, init_independent_of=("depth",))
     return tuple(measure_first_step(graph(), optimizer, base, {"width": 1.0}, batch=batch, seq=seq, seed=s,
                                     derivation=derivation) for s in hashed_seeds(count, SEED_BLOCK))
 
 
-def _check(name, optimizer, batch, seq, count=100, keep=lambda key: True):
-    graph, base = {"gate": (gated_mlp, GATE_BASE), "sink": (sink_attention, SINK_BASE)}[name]
+def _check(name, optimizer, batch, seq, count=100, keep=lambda key: True, gaps=()):
+    graph, base = GRAPHS[name]
     sc = predict(graph(), optimizer, base, {"width": 1.0}, batch, seq)
-    assert_gains_within(sc, _measured(name, optimizer, batch, seq, count), keep, lambda key: TOLERANCE)
+    assert_gains_within(sc, _measured(name, optimizer, batch, seq, count), keep, lambda key: TOLERANCE, gaps)
     return sc
 
 
@@ -146,10 +152,64 @@ def test_sink_attention_has_the_measured_first_step(optimizer):
     assert sink_softmax.SINK_ROWS in sc.rules_stated
 
 
+# the attention layer's open SGD gap at 16 x 8 uses (readout and values under-predicted: 0.64 with the sink, 0.56 with
+# a plain softmax): not the sink's, pinned so that it shows when it closes
+OPEN_LARGE_BATCH = {("W_out", 0), ("W_v", 0)}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", ["sink", "plain"])
+def test_the_attention_layers_open_sgd_gap_at_16_by_8_is_pinned(name):
+    _check(name, SGD, 16, 8, 150, gaps=OPEN_LARGE_BATCH)
+
+
+@functools.cache
+def _score_energy(sink, count=300):
+    """The executed E Sum_k dS_tk^2 (per row) over E dP_tk^2 (per entry) at the attention layer (``sink``; else the
+    plain-softmax control), 4 x 8 uses: (ratio of the means, its relative standard error)."""
+    graph = sink_attention(sink=sink)
+    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
+    rows, entries = [], []
+    for seed in hashed_seeds(count, SEED_BLOCK + 1):
+        _, _, _, rec, _ = _backward_pass(graph, ADAM, SINK_BASE, {"width": 1.0}, batch=4, seq=8, seed=seed,
+                                         base_depth=None, data=None, derivation=derivation,
+                                         init_independent_of=("depth",))
+        rows.append(float((rec["scores"][0].grad ** 2).sum(2).mean()))
+        entries.append(float((rec["probs"][0].grad ** 2).mean()))
+    per_seed = np.array(rows) / np.array(entries)
+    return float(np.mean(rows) / np.mean(entries)), float(per_seed.std() / math.sqrt(count) / per_seed.mean())
+
+
+def _check_score_energy(sink):
+    """The engine's score-gradient row energy per unit weight-gradient variance (`ScoreRows.energy`: the claims' row
+    energy over the row law) against the executed one, within 10% (twice the plain softmax's measured 4% on this
+    quantity here) plus the sampling margin."""
+    sc = predict(sink_attention(sink=sink), ADAM, SINK_BASE, {"width": 1.0}, 4, 8)
+    ratio, error = _score_energy(sink)
+    predicted = sc.backward["scores"][0] / sc.backward["probs"][0]
+    assert abs(predicted / ratio - 1) <= 0.10 + sampling_sds(300, 1) * error, (predicted, ratio, error)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("sink", [True, False])
+def test_the_score_rows_energy_is_the_executed_one(sink):
+    _check_score_energy(sink)
+
+
+@pytest.mark.slow
+def test_score_rows_without_the_sink_slot_fail_the_energy_check(monkeypatch):
+    """Mutant: the rows' energy averaged over draws without the sink slot (17% above the sink rows' here)."""
+    true = softmax._mean_row_energy.__wrapped__
+    monkeypatch.setattr(softmax, "_mean_row_energy", lambda g, c, rms, sink, energy: true(g, c, rms, None, energy))
+    with pytest.raises(AssertionError):
+        _check_score_energy(True)
+
+
 @pytest.mark.slow
 def test_a_sink_gradient_without_its_population_part_fails_the_comparison(monkeypatch):
     """Mutant: the sink's population gradient (it shrinks every weight, coherently over the uses) dropped. At 16 x 8
-    uses it is most of the sink's SGD gain: the rule passes there and the mutant does not."""
+    uses it is most of the sink's SGD gain: the rule passes there (the other gains: the pinned gap above) and the
+    mutant does not."""
     def sink(key):
         return key[0] == "sink"
     _check("sink", SGD, 16, 8, 150, sink)

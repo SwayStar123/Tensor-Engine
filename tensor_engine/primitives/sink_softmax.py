@@ -262,7 +262,9 @@ SINK_ROWS = Stated(
     "sink rows",
     "first-step sink attention: `SCORE_ROWS` with a sink slot at the sink's init logit 0 in every row's normaliser, "
     "keys and values uncorrelated across positions (checked); the sink logit's gradient -p_sink <p, dP> per use read "
-    "Gaussian at the row law's second moments (claim `sink_softmax_backward_second_moment`)")
+    "Gaussian at the row law's second moments (claim `sink_softmax_backward_second_moment`), plus its population part "
+    "(`sink_shrink` through `step_constants.population_gradient`: derived, its linearised softmax and isotropic "
+    "Jacobian not proved; no claim), its spread over the init not read")
 CORRELATED_KEYS = ("keys correlated across positions: their common score part shifts every key against the sink logit, "
                    "which the row law (key-centred scores) does not carry")
 
@@ -297,7 +299,8 @@ def sink_moments(law: RowLaw, values: np.ndarray) -> tuple[np.ndarray, np.ndarra
 
 def sink_shrink(law: RowLaw, values: np.ndarray) -> np.ndarray:
     """E[p_sink,t Sum_k V_kk p_tk^2] per row t: minus the derivative in the sink logit of half the row's weight energy
-    at the values' variances."""
+    at the values' variances, the energy derivative `step_constants.population_gradient` reads (derived, not proved:
+    no claim covers it; stated in `SINK_ROWS`)."""
     diagonal = np.diag(np.diag(values))
     return sum(sign * law.within(left, "l", [(diagonal, "kl")], "t") for sign, left in ((1, "k"), (-1, "ak")))
 
