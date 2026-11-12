@@ -3,6 +3,7 @@ gain."""
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from fractions import Fraction
 from typing import Literal, get_args
 
@@ -28,11 +29,11 @@ NORM_PROFILE_FLOOR = Stated(
     "a normalisation's backward of a gradient with a per-coordinate scale (`Stat.profile`) gives each coordinate "
     "p_i (1 - a) + b of its mean square (`Norm._profile_floor`, to O(1/n^2)); the floor's entries (y_i <y, g> / n, a "
     "product of Gaussians at one use) are read with the gradient's own shape law")
-NORM_STATISTIC_LAW = Stated(
-    "normalisation statistic's law",
-    "a normalisation's backward averages its 1/(m + eps) over the statistic m's law, Gamma-matched to n i.i.d. entries "
-    "(n - 1 centred) with the input's mean square and kurtosis (exact for Gaussian entries: chi^2; entries sharing a "
-    "random scale spread m more); the per-use scale's spread is not carried into the gradient's kurtosis")
+NORM_STATISTIC_AT_MEAN = Stated(
+    "normalisation statistic at its mean",
+    "a normalisation's backward reads 1/(m + eps) at the statistic's mean where its input's rows are neither i.i.d. "
+    "Gaussian of one variance (chi^2 law, averaged) nor of a fixed statistic: the Jensen gap E 1/m >= 1/E m is O(1/n), "
+    "its size for non-Gaussian entries not derived (the left tail of m, its correlation with an upstream elementwise gate)")
 
 
 def _per_statistic(op, t, reduce):
@@ -410,7 +411,8 @@ class Norm(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import GradientLaw, StepRule, Stat, dense_columns, gamma_mean, scaled, with_profile
+        from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, Stat, chi2_mean, dense_columns, scaled,
+                                      with_profile)
         refuse_unknown_gain(op)
         kind = op.attrs.get("norm_kind", "rms")
         if kind == "l2":
@@ -418,8 +420,7 @@ class Norm(Primitive):
         _feature_statistics(op)
         ctx, x = sc.ctx, xs[0]
         n, eps = reduction_count(op, ctx), _eps(op, ctx)
-        # LayerNorm's expected centred mean square (claim `centred_mean_square`, n - 1 degrees of freedom); RMSNorm uses
-        # the uncentred one
+        # LayerNorm's expected centred mean square (claim `centred_mean_square`); RMSNorm uses the uncentred one
         ms = CENTRED_MEAN_SQUARE.evaluate(ms=x.rms ** 2, n=n) if kind == "layer" else x.rms ** 2
         r = ms / (ms + eps)
         fixed_gain = abs(op.attrs.get("constant_gain", 1.0))
@@ -434,33 +435,52 @@ class Norm(Primitive):
         # y includes epsilon attenuation.  The input Jacobian needs the gains,
         # not that attenuation a second time.
         gain = fixed_gain * mapped_gain
+        over = op.attrs["over"]
+        dims = frozenset(e for e in over.extents if isinstance(e, Dim))
+        grouped = over.groups == 1 and len(dims) == len(over.extents)
+        # the statistic's degrees of freedom over Gaussian entries: n, centred n (1 - 1/n) (claim `centred_mean_square`)
+        dof = n * CENTRED_MEAN_SQUARE.evaluate(ms=1.0, n=n) if kind == "layer" else n
+        gaussian = x.row == GAUSSIAN_ROWS
+        fixed = kind == "rms" and grouped and isinstance(x.row, frozenset) and x.row <= dims
         # At one statistic m the backward keeps (1 - t(2-t)/n) / (m + eps) of an uncorrelated gradient's mean square,
         # t = m/(m+eps) (claim `rms_norm_backward_lower_init`; LayerNorm also removes the constant direction:
-        # (1 + t(2-t))/n, claim `layer_norm_backward_lower_init`). Its mean over m's Gamma-matched law (stated), not at
-        # m's mean: E 1/m exceeds 1/E m by n/(n-2) for n Gaussian entries (Jensen; claim `rms_norm_backward_lower_init`).
-        dof = n - 1 if kind == "layer" else n
+        # (1 + t(2-t))/n, claim `layer_norm_backward_lower_init`), averaged over m's law: chi^2_dof over Gaussian rows
+        # (E 1/m = dof/(dof-2) / E m, the claim's Jensen gap), m itself over a fixed statistic, else m at its mean (stated)
 
         def expected(f):
-            return gamma_mean(lambda m: f(m / (m + eps)) / (m + eps), ms, dof, x.kurt, pole=eps == 0)
+            if gaussian:
+                return chi2_mean(lambda m: f(m / (m + eps)) / (m + eps), ms, dof, eps)
+            return f(r) / (ms + eps)
 
         def backward(g):
-            sc.state(NORM_STATISTIC_LAW)
-            if g.profile is None:
-                removed = (lambda t: (1 + t * (2 - t)) / n) if kind == "layer" else (lambda t: t * (2 - t) / n)
-                return (scaled(g, abs(gain) * math.sqrt(expected(lambda t: 1 - removed(t)))),)
-            sc.state(NORM_PROFILE_FLOOR)
-            floor = self._profile_floor(op, g, kind, expected, n)
-            return (with_profile(scaled(g, abs(gain)), floor),)
+            if not (gaussian or fixed):
+                sc.state(NORM_STATISTIC_AT_MEAN)
+            if g.profile is not None:
+                sc.state(NORM_PROFILE_FLOOR)
+                return (with_profile(scaled(g, abs(gain)), self._profile_floor(op, g, kind, expected, n)),)
+            # a signal from a normalisation of this output over the same groups has no radial (from LayerNorm, no
+            # constant) part left to remove (to O(eps / ms)): the projection applies once
+            done = g.removed[2] if g.removed is not None and g.removed[:2] == (op.output.name, dims) else frozenset()
+            radial = 0.0 if "radial" in done else 1.0
+            centre = 1.0 / n if kind == "layer" and "constant" not in done else 0.0
+            kept = expected(lambda t: 1 - centre - radial * t * (2 - t) / n)
+            directions = frozenset({"radial", "constant"} if kind == "layer" else {"radial"})
+            return (replace(scaled(g, abs(gain) * math.sqrt(kept)), removed=(op.inputs[0].name, dims, directions)),)
+
+        # a normalised row has a fixed statistic over each group; normalised Gaussian rows' entries have kurtosis
+        # 3 dof / (dof + 2) (the coordinates of a uniform direction)
+        kurt = 3 * dof / (dof + 2) if gaussian else x.kurt
 
         def gradient(g):
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
-            xhat = Stat(math.sqrt(r), x.rho, kurt=x.kurt, rho_across=x.rho_across,
+            xhat = Stat(math.sqrt(r), x.rho, kurt=kurt, rho_across=x.rho_across,
                         uses=x.uses, positions=x.positions)
             multiplier = ctx.multiplier(op) * fixed_gain * map_derivative
             return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier, g, uses, False, xhat,
                                corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g))
-        return StepRule(backward, gradient=None if op.param is None else gradient, kurt=x.kurt, inherit=True)
+        return StepRule(backward, gradient=None if op.param is None else gradient, kurt=kurt, inherit=True,
+                        row=dims if grouped else None)
 
     def _profile_floor(self, op, g, kind, expected, n):
         """Each coordinate's gradient mean square through the normalisation, per unit of g's: with dx_i = (g_i - [mean g]

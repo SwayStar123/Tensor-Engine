@@ -7,16 +7,24 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 Task 134. On Llama (width 32, head_dim 8, seq 32, batch 4, Adam, 16 paired seeds) the engine put W_q's and W_k's κ
 0.935× lower with QK-norm than without; measured 1.072 ± 0.023 and 1.044 ± 0.028. `Norm.first_step` took the
-backward's 1/(m + eps) at m's mean (a concentration step). The statistic of n Gaussian entries is chi²_n / n, and
-E 1/m = n/(n − 2) / E m (Jensen's direction, already in claim `rms_norm_backward_lower_init`): a third more energy at
-n = 8, so the radial loss (7/8) became a gain (7/6). The rule now averages over m's law, Gamma-matched to the input's
-mean square and kurtosis (`step_constants.gamma_mean`; stated `NORM_STATISTIC_LAW`; E 1/m = ∞ refused). Llama κ
-A/B now 1.080 for both (W_q 50.07 / 46.36 vs measured 50.87 / 47.45; was 41.48 / 44.34); W_v, w1 unchanged at 1.000.
-Every norm moves (n = 32: +3.4% in rms): the gradient mean squares of a GPT block now match execution at every
-tensor (0.98–1.02, were 0.91–0.96); its W_o, W_v, W_down gains go from +5–7% to +10–11% over measured, an error of
-the gain law the old rule offset. Open: with QK-norm and no positional signal (zoo `transformer`, vocab 32 = seq) the
-query-side signal is 17% low (4% at vocab 1024): repeated tokens' identical keys make it coherent; and the radial
-share at q̂ / k̂ is not 1/n (W_q passes 4% more, W_k 6% less than an uncorrelated cotangent).
+backward's 1/(m + eps) at m's mean. Over n i.i.d. Gaussian entries m ~ chi²_n / n and E 1/m = n/(n − 2) / E m (the
+Jensen gap of claim `rms_norm_backward_lower_init`): a third more at n = 8, so the radial loss (7/8) is a net gain
+(7/6). The norm now reads its statistic by a row law derived from structure (`Stat.row`): a Gaussian-init linear map of
+a one-hot or normalised row (or a dense input) gives i.i.d. Gaussian rows, averaged over chi² (`chi2_mean`, n − 1
+for LayerNorm via `centred_mean_square`; E 1/m = ∞ refused); a normalised row's statistic is fixed (read exactly, its
+entries' kurtosis 3 dof / (dof + 2)); anything else (sums, gates, products) reads m at its mean, stated
+(`NORM_STATISTIC_AT_MEAN`). A first version Gamma-matched m from the kurtosis: wrong for non-Gaussian entries (E 1/m
+lives in the left tail: products 1.57 vs 2.0, ReLU infinite but accepted, ReLU→norm W₁ 1.34× over) and its quadrature
+went negative below Gamma shape 1 (review of 97af4d98b). A norm's signal also carries that it has no radial part
+along its input (`Stat.removed`), so a norm of a norm projects once (SGD gain 0.98 of measured; twice: 0.86).
+Llama κ A/B now 1.080 for W_q and W_k (W_q 47.90 / 44.35 vs measured 50.87 / 47.46; was 41.48 / 44.34); W_v, w1
+unchanged at 1.000. Zoo `mlp`, `gpt` unchanged (gpt(2) to 3e-14, float reassociation); `transformer` moves only where
+its first norm reads the embedding (embed +1–2%). Open: the stream before mlp / final norms is a sum of independent
+Gaussian rows in a GPT at init, and averaging there brought every gradient mean square of `gpt(1)` to 0.98–1.02 of
+measured (from 0.91–0.96), but a sum's row law is not derived (independence of the summands), so it reads at the mean;
+Llama's W_q / W_k sit 6% below measured from it. With QK-norm and no positional signal (zoo `transformer`, vocab 32 =
+seq) the query-side signal is 17% low (4% at vocab 1024): repeated tokens' keys make it coherent. The radial share at
+q̂ / k̂ is not 1/n (W_q passes 4% more, W_k 6% less than an uncorrelated cotangent).
 
 ## 2026-11-12 — A sink's first-step gradient is mostly its population part; feature and sink softmaxes get κ
 

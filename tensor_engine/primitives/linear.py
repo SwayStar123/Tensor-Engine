@@ -556,7 +556,7 @@ class Linear(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..init_law import InitLaw
-        from ..step_constants import GradientLaw, StepRule, dense_columns, mixed_gaussian, with_profile
+        from ..step_constants import GAUSSIAN_ROWS, GradientLaw, StepRule, dense_columns, mixed_gaussian, with_profile
         if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
                                    "grouped use")
@@ -586,7 +586,11 @@ class Linear(Primitive):
             return GradientLaw(rows, columns, factor * ctx.multiplier(op), g, uses, True, None if selects else x, stored,
                                not selects, 0.0 if selects else sc.pair_correlation(x),
                                sc.coherence(op, x, g, None if selects else fan_in))
-        return StepRule(backward, gradient=gradient, inherit=True)
+        # given a summed input row of fixed mean square (one-hot, normalised), a Gaussian weight independent of it gives
+        # i.i.d. Gaussian outputs of one variance
+        fixed = selects or (isinstance(x.row, frozenset) and x.row <= set(summed_side(op)))
+        gaussian = (fixed and ctx.init_law == InitLaw.GAUSSIAN and drawn(p) and not input_may_depend_on_weight(op))
+        return StepRule(backward, gradient=gradient, inherit=True, row=GAUSSIAN_ROWS if gaussian else None)
 
     def _row_profile(self, op, profile, copies, rows):
         """The weight rows' profile: the output profile's, the same on every prefix coordinate (a profile that differs

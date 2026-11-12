@@ -104,12 +104,12 @@ def test_rms_norm_states_the_radial_share_only():
 
 
 def first_step_coefficient(graph, h):
-    """The shipped first-step backward factor squared (`Norm.first_step`: ms(dx) / ms(u)) given the input's statistic
-    (kurtosis 1: m is its mean square exactly, no average over m's law)."""
+    """The shipped first-step backward factor squared (`Norm.first_step`: ms(dx) / ms(u)) at the input's RMS (no row
+    law: m read at its mean)."""
     op = next(op for op in graph.ops if op.kind == "norm")
     context = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: h.shape[-1], multiplier=lambda op: 1.0,
                                                   init_scale=lambda op: 1.0), state=lambda assumption: None)
-    rule = Norm().first_step(op, [Stat(h.pow(2).mean().sqrt().item(), kurt=1.0)], None, context)
+    rule = Norm().first_step(op, [Stat(h.pow(2).mean().sqrt().item())], None, context)
     return rule.backward(Stat(1.0))[0].rms ** 2
 
 
