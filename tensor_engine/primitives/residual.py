@@ -8,8 +8,8 @@ stream / block structure would need a stream norm op.
 from __future__ import annotations
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Coherence,
-                           Stated)
+from ..assumptions import (NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE,
+                           UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
 from ..errors import UnsupportedMeasurementError
@@ -21,8 +21,8 @@ from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, 
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from .base import (BUFFERS_DIFFER, IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare,
                    OwnGains, Primitive, Sums, backward_sum, buffers_differ, constant_start, derived_factor, equal,
-                   identical_share, mix, passes, rescaled, stream_depth_sums, undeclared, weight_gradient, param_axes,
-                   same_axes, suffix_axes)
+                   identical_share, mix, passes, rescaled, stream_depth_sums, summed_stated, undeclared,
+                   weight_gradient, param_axes, same_axes, suffix_axes)
 
 
 def _floored_end(branch):
@@ -235,9 +235,9 @@ class Residual(Primitive):
         return (BaseCount("depth", f"blocks of stream {start}", op.attrs["depth"], graph.base_depths.get(start)),)
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        if not _normalized(op):
-            return ()
-        return NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, NORMALIZED_STREAM_TRANSPORT
+        own = ((NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, NORMALIZED_STREAM_TRANSPORT) if _normalized(op)
+               else ())
+        return own + summed_stated(op, (UNCORRELATED_COPY_GRADIENTS,), COPIES)
 
     def issues(self, op, assumptions):
         if not _normalized(op) or _floored_end(op.inputs[1]):

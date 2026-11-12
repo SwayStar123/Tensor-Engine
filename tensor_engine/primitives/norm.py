@@ -8,7 +8,7 @@ from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE,
-                           NORM_EPS_DOMINANCE_BEYOND_SAMPLE, SHARED_BATCH_MEAN, Coherence)
+                           NORM_EPS_DOMINANCE_BEYOND_SAMPLE, SHARED_BATCH_MEAN, UNCORRELATED_COPY_GRADIENTS, Coherence)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
 from ..exponents import ONE, Mono, mono_max
@@ -19,7 +19,7 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
 from ..rulelang import semantics
 from .base import (ANY, FEATURES, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap,
                    Primitive, Sums, backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
-                   rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
+                   rescaled, summed_stated, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
 
 
 def _per_statistic(op, t, reduce):
@@ -133,7 +133,8 @@ class Norm(Primitive):
     def stated(self, op, assumptions=None):
         centred = op.attrs.get("norm_kind", "rms") == "layer"     # its backward also annihilates the constant exactly
         return (super().stated(op, assumptions) + (NORM_EPS_DOMINANCE_BEYOND_SAMPLE,)
-                + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
+                + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ())
+                + summed_stated(op, (UNCORRELATED_COPY_GRADIENTS,), COPIES))
 
     @staticmethod
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | Reduction | None = None,

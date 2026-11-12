@@ -8,7 +8,7 @@ from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from .base import (KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive, Sums, Tail,
                    bounded, constant_start, derived_scale_tail, init_value, mapped_parameter, param_along, passes,
-                   refuse_unknown_gain, rescaled, same_axes, sign_symmetric_draw, weight_gradient)
+                   refuse_unknown_gain, rescaled, same_axes, sign_symmetric_draw, summed_stated, weight_gradient)
 from .dependence import param_copies, pointwise
 
 

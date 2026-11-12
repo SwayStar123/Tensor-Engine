@@ -7,6 +7,7 @@ read from the dims, which may coincide (e.g. as many kv heads as copies of each)
 from __future__ import annotations
 
 from .. import lineage, rulelang
+from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present

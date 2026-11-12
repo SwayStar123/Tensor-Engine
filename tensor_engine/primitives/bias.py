@@ -12,7 +12,7 @@ from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcas
 from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
                    Primitive, Sums, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
                    param_axes, passes, released_zeros_stated, rescaled, same_axes, scaled_tail, sign_symmetric_draw,
-                   stored_std, suffix_axes, weight_gradient, weight_std)
+                   stored_std, suffix_axes, summed_stated, weight_gradient, weight_std)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 from .dependence import param_copies, pointwise
