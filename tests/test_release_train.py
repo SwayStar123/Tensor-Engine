@@ -826,7 +826,6 @@ def test_final_record_contains_complete_typed_config(tmp_path, monkeypatch):
     cfg, path = _tiny_config(
         tmp_path,
         "typed-final",
-        gauge="unit",
         role_lr={"hidden": 2.0},
         transfer_source="own",
         duration_factor=4.0,
@@ -834,7 +833,7 @@ def test_final_record_contains_complete_typed_config(tmp_path, monkeypatch):
     assert train_main(path) == 0
     final = json.loads((tmp_path / "runs" / cfg.name / "final.json").read_text())
     assert final["config"] == cfg.__dict__
-    assert final["gauge"] == "unit"
+    assert final["transfer_source"] == "own"
     assert final["role_lr"] == {"hidden": 2.0}
     assert final["duration_factor"] == 4.0
 

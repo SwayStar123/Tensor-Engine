@@ -334,7 +334,6 @@ def base_config(variant, stage, arch, arm, width, depth, lr, seed, *, nodes=None
         "ckpt_minutes": 30,
         "deterministic": False,
         "engine_hold_betas": False,
-        "gauge": "mup",
         "role_lr": {},
         "transfer_source": "",
         "duration_factor": 1.0,
@@ -344,8 +343,6 @@ def base_config(variant, stage, arch, arm, width, depth, lr, seed, *, nodes=None
 
 def run_name(c):
     suffix = "-beta" if c["engine_hold_betas"] else ""
-    if c.get("gauge", "mup") != "mup":
-        suffix += f"-{c['gauge']}"
     if c.get("duration_factor", 1) != 1:
         suffix += f"-Dx{c['duration_factor']:g}"
     if c.get("scan_role"):
@@ -441,7 +438,7 @@ def target_sp_center(rows, arch, target_params):
     return round(2 * (slope * math.log2(target_params) + intercept)) / 2
 
 
-def fitted_role_lrs(rows, arch, gauge):
+def fitted_role_lrs(rows, arch):
     role_lrs = {}
     for role in TUNED_ROLES:
         candidates = [
@@ -449,7 +446,6 @@ def fitted_role_lrs(rows, arch, gauge):
             for row in rows
             if row.get("stage") == "X"
             and row.get("arch") == arch
-            and row.get("gauge", "mup") == gauge
             and row.get("scan_role") == role
             and all(
                 row.get("role_lr", {}).get(done) == role_lrs[done] for done in role_lrs
@@ -463,48 +459,41 @@ def fitted_role_lrs(rows, arch, gauge):
             by_multiplier.setdefault(multiplier, []).append(analyze.measured_loss(row))
         xs = sorted(math.log2(value) for value in by_multiplier)
         ys = [sum(by_multiplier[2**x]) / len(by_multiplier[2**x]) for x in xs]
-        best = xs[analyze.finite_min(ys, f"{arch} {gauge} {role} role scan")]
+        best = xs[analyze.finite_min(ys, f"{arch} {role} role scan")]
         role_lrs[role] = 2 ** (round(2 * best) / 2)
     return role_lrs
 
 
-def proxy_lr(rows, arch, arm="engine", gauge="mup"):
-    """P's grid in the μP gauge; the unit gauge's own global grid in X."""
+def proxy_lr(rows, arch, arm="engine"):
+    """The best lr of P's seed-1 grid."""
     candidates = [
         row
         for row in rows
-        if row.get("arch") == arch
-        and row.get("arm") == arm
-        and row.get("seed") == 1
-        and (
-            row.get("stage") == "P" if gauge == "mup"
-            else row.get("stage") == "X" and row.get("gauge") == gauge and not row.get("role_lr")
-        )
+        if row.get("arch") == arch and row.get("arm") == arm and row.get("seed") == 1 and row.get("stage") == "P"
     ]
     optimum = analyze.best_lr(candidates)
     if optimum is None:
-        raise ValueError(f"missing {arch} {arm} {gauge} proxy results")
+        raise ValueError(f"missing {arch} {arm} proxy results")
     return optimum
 
 
 def qualifying_transfers(rows):
-    """Exploratory step 5: the best-point runs of (b) and (c), per gauge, that are not worse than (a) by DeepSeek's Δ
+    """Exploratory step 5: the best-point runs of (b) and (c) that are not worse than (a) by DeepSeek's Δ
     in val loss (val selects every constant), paired by seed at DeepSeek's seed count."""
     if not any(row.get("stage") == "X" and row.get("arch") == "deepseek" for row in rows):
         return []    # Δ and n are asked of P once exploratory runs exist
     design = analyze.arch_design(rows, "deepseek")
     delta, count = design["delta"], design["seeds"]
+    runs = [row for row in rows if row.get("stage") == "X" and row.get("arch") == "deepseek"]
+    own = analyze.compared_seeds(analyze.seed_losses([row for row in runs if row.get("transfer_source") == "own"]), count)
+    if own is None:
+        return []
     qualifying = []
-    for gauge in ("mup", "unit"):
-        runs = [row for row in rows if row.get("stage") == "X" and row.get("arch") == "deepseek" and row.get("gauge") == gauge]
-        own = analyze.compared_seeds(analyze.seed_losses([row for row in runs if row.get("transfer_source") == "own"]), count)
-        if own is None:
-            continue
-        for source in ("llama-zero", "llama-retuned"):
-            point = analyze.transfer_point([row for row in runs if row.get("transfer_source") == source], source)
-            losses = analyze.compared_seeds(analyze.seed_losses(point), count)
-            if losses is not None and verdicts.non_inferior(losses, own, delta):
-                qualifying.append(point)
+    for source in ("llama-zero", "llama-retuned"):
+        point = analyze.transfer_point([row for row in runs if row.get("transfer_source") == source], source)
+        losses = analyze.compared_seeds(analyze.seed_losses(point), count)
+        if losses is not None and verdicts.non_inferior(losses, own, delta):
+            qualifying.append(point)
     return qualifying
 
 
@@ -864,107 +853,83 @@ def generate(variant, stage, phase, results):
                                         configs.append(dense)
                         else:
                             configs.append(c)
-    elif phase == "xglobal":
-        for arch in ("llama", "deepseek"):
-            w, d = PROTOCOL["proxy"][arch]
-            for lr in half_grid(PROTOCOL["centres"][arch]["engine"], 9):    # the μP gauge's global grid is P's
-                c = base_config(variant, "X", arch, "engine", w, d, lr, 1)
-                c["gauge"] = "unit"
-                configs.append(c)
-    elif phase == "xglobal-seeds":
-        for arch in ("llama", "deepseek"):
-            w, d = PROTOCOL["proxy"][arch]
-            lr = proxy_lr(rows, arch, gauge="unit")
-            for seed in (2, 3):
-                c = base_config(variant, "X", arch, "engine", w, d, lr, seed)
-                c["gauge"] = "unit"
-                configs.append(c)
     elif phase == "xroles":
         for arch in ("llama", "deepseek"):
             w, d = PROTOCOL["proxy"][arch]
-            for gauge in ("mup", "unit"):
-                lr = proxy_lr(rows, arch, gauge=gauge)
-                fixed = fitted_role_lrs(rows, arch, gauge)
-                roles = TUNED_ROLES
-                if len(fixed) == len(roles):
-                    continue
-                role = roles[len(fixed)]
-                for octave in (-2, -1, 0, 1, 2):
-                    c = base_config(variant, "X", arch, "engine", w, d, lr, 1)
-                    role_lr = {**fixed, role: 2**octave}
-                    c.update(gauge=gauge, role_lr=role_lr, scan_role=role)
-                    configs.append(c)
+            lr = proxy_lr(rows, arch)
+            fixed = fitted_role_lrs(rows, arch)
+            roles = TUNED_ROLES
+            if len(fixed) == len(roles):
+                continue
+            role = roles[len(fixed)]
+            for octave in (-2, -1, 0, 1, 2):
+                c = base_config(variant, "X", arch, "engine", w, d, lr, 1)
+                role_lr = {**fixed, role: 2**octave}
+                c.update(role_lr=role_lr, scan_role=role)
+                configs.append(c)
     elif phase == "xfinal":
         for arch in ("llama", "deepseek"):
             w, d = PROTOCOL["proxy"][arch]
             seeds = range(2, analyze.arch_seed_count(rows, "deepseek") + 2) if arch == "deepseek" else PROTOCOL["seeds"]
-            for gauge in ("mup", "unit"):
-                for seed in seeds:
-                    c = base_config(
-                        variant,
-                        "X",
-                        arch,
-                        "engine",
-                        w,
-                        d,
-                        proxy_lr(rows, arch, gauge=gauge),
-                        seed,
-                    )
-                    role_lr = fitted_role_lrs(rows, arch, gauge)
-                    if len(role_lr) != 5:
-                        raise ValueError(f"missing {arch} {gauge} role scans")
-                    c.update(gauge=gauge, role_lr=role_lr, transfer_source="own")
-                    configs.append(c)
+            for seed in seeds:
+                c = base_config(
+                    variant,
+                    "X",
+                    arch,
+                    "engine",
+                    w,
+                    d,
+                    proxy_lr(rows, arch),
+                    seed,
+                )
+                role_lr = fitted_role_lrs(rows, arch)
+                if len(role_lr) != 5:
+                    raise ValueError(f"missing {arch} role scans")
+                c.update(role_lr=role_lr, transfer_source="own")
+                configs.append(c)
     elif phase == "xtransfer":
         w, d = PROTOCOL["proxy"]["deepseek"]
         count = analyze.arch_seed_count(rows, "deepseek")
-        for gauge in ("mup", "unit"):
-            center = proxy_lr(rows, "llama", gauge=gauge)
-            for source, lrs in (
-                ("llama-zero", [center]),
-                ("llama-retuned", half_grid(center, 7)),
-            ):
-                for lr in lrs:
-                    for seed in range(2, count + 2) if source == "llama-zero" else (1,):
-                        c = base_config(
-                            variant, "X", "deepseek", "engine", w, d, lr, seed
-                        )
-                        c.update(
-                            gauge=gauge,
-                            role_lr={**fitted_role_lrs(rows, "llama", gauge), "other": 1.0},
-                            transfer_source=source,
-                        )
-                        configs.append(c)
+        center = proxy_lr(rows, "llama")
+        for source, lrs in (
+            ("llama-zero", [center]),
+            ("llama-retuned", half_grid(center, 7)),
+        ):
+            for lr in lrs:
+                for seed in range(2, count + 2) if source == "llama-zero" else (1,):
+                    c = base_config(
+                        variant, "X", "deepseek", "engine", w, d, lr, seed
+                    )
+                    c.update(
+                        role_lr={**fitted_role_lrs(rows, "llama"), "other": 1.0},
+                        transfer_source=source,
+                    )
+                    configs.append(c)
     elif phase == "xtransfer-seeds":
         w, d = PROTOCOL["proxy"]["deepseek"]
         count = analyze.arch_seed_count(rows, "deepseek")
-        for gauge in ("mup", "unit"):
-            candidates = [
-                row
-                for row in rows
-                if row.get("stage") == "X"
-                and row.get("arch") == "deepseek"
-                and row.get("gauge") == gauge
-                and row.get("transfer_source") == "llama-retuned"
-                and row.get("seed") == 1
-            ]
-            if not candidates:
-                raise ValueError(f"missing {gauge} retuned transfer grid")
-            point = analyze.best_point(candidates)
-            if not point:
-                print(f"xtransfer-seeds: skipping the {gauge} gauge, its retuned grid diverged at every point", file=sys.stderr)
-                continue    # the source does not qualify, as in xtarget
-            lr = point[0]["log2_lr"]
-            for seed in range(2, count + 2):
-                c = base_config(
-                    variant, "X", "deepseek", "engine", w, d, lr, seed
-                )
-                c.update(
-                    gauge=gauge,
-                    role_lr={**fitted_role_lrs(rows, "llama", gauge), "other": 1.0},
-                    transfer_source="llama-retuned",
-                )
-                configs.append(c)
+        candidates = [
+            row
+            for row in rows
+            if row.get("stage") == "X"
+            and row.get("arch") == "deepseek"
+            and row.get("transfer_source") == "llama-retuned"
+            and row.get("seed") == 1
+        ]
+        if not candidates:
+            raise ValueError("missing retuned transfer grid")
+        point = analyze.best_point(candidates)
+        if not point:    # the source does not qualify, as in xtarget
+            print("xtransfer-seeds: no runs, the retuned grid diverged at every point", file=sys.stderr)
+        for seed in range(2, count + 2) if point else ():
+            c = base_config(
+                variant, "X", "deepseek", "engine", w, d, point[0]["log2_lr"], seed
+            )
+            c.update(
+                role_lr={**fitted_role_lrs(rows, "llama"), "other": 1.0},
+                transfer_source="llama-retuned",
+            )
+            configs.append(c)
     elif phase == "xtarget":
         qualifying = qualifying_transfers(rows)
         if not qualifying:
@@ -972,7 +937,7 @@ def generate(variant, stage, phase, results):
         chosen = min(qualifying, key=compared_val_mean)[0]    # val selects
         w, d = _shape("T", "deepseek", variant)[0]
         c = base_config(variant, "XT", "deepseek", "engine", w, d, chosen["log2_lr"], 1)
-        c.update(gauge=chosen["gauge"], transfer_source=chosen["transfer_source"], role_lr=chosen["role_lr"])
+        c.update(transfer_source=chosen["transfer_source"], role_lr=chosen["role_lr"])
         configs.append(c)
     else:
         raise ValueError(f"unsupported phase {phase}")
@@ -987,7 +952,6 @@ def generate(variant, stage, phase, results):
                 )
             c["micro_seqs"] = calibration[key]
         c.setdefault("stop_at_step", None)
-        c.setdefault("gauge", "mup")
         c.setdefault("role_lr", {})
         if not c["name"]:
             c["name"] = run_name(c)
@@ -1021,8 +985,6 @@ def main(argv=None):
             "tiny",
             "gpuresume",
             "requeue",
-            "xglobal",
-            "xglobal-seeds",
             "xroles",
             "xfinal",
             "xtransfer",
