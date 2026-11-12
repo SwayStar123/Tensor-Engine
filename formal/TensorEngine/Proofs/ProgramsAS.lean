@@ -12,10 +12,16 @@
    coupling), `Cor` / `Exec` (general NETSOR⊤, MLP training, executed networks), `Block` (block programs),
    `StableDefs` / `StableLip` / `StableCalc` / `Stable` (the Lipschitz-stable class, its calculus and estimates, the
    rank-free master theorem), `StableMlp` / `StableCor` (the MLP programs are in that class; the rank-free a.s.
-   corollaries), `WitnessDefs` / `Witness` (the strictness witnesses). -/
+   corollaries), `WitnessDefs` / `Witness` (the strictness witnesses), `YangDefs` / `Yang` (Yang's
+   `assm:asRankStab`, TP3's and TP1/TP2's forms, gives the rank hypotheses), `Initial` (Gaussian initial vectors,
+   via `Programs/Initial/`), `ScalarDefs` / `Scalar` (width-dependent scalars, rank-free route). -/
+import TensorEngine.Proofs.Programs.Degenerate.BPLikeWitness
 import TensorEngine.Proofs.ProgramsAS.Block
+import TensorEngine.Proofs.ProgramsAS.Initial
+import TensorEngine.Proofs.ProgramsAS.Scalar
 import TensorEngine.Proofs.ProgramsAS.StableCor
 import TensorEngine.Proofs.ProgramsAS.Witness
+import TensorEngine.Proofs.ProgramsAS.Yang
 
 namespace TensorEngine
 
@@ -29,6 +35,12 @@ theorem as_coupling_identity_holds : as_coupling_identity :=
 
 theorem netsor_general_master_as_identity_holds : netsor_general_master_as_identity :=
   ProgramsAS.netsor_general_master_as
+
+theorem netsor_bplike_master_as_identity_holds : netsor_bplike_master_as_identity :=
+  ProgramsAS.netsor_bplike_master_as
+
+theorem netsor_bplike_witness_identity_holds : netsor_bplike_witness_identity :=
+  ⟨Programs.bplike_witness, Programs.not_fwdThenBwd_witness, Programs.pl_witPhi⟩
 
 theorem netsor_moment_master_rate_identity_holds : netsor_moment_master_rate_identity :=
   ProgramsAS.netsor_moment_master_rate
@@ -44,6 +56,10 @@ theorem netsor_rank_stability_rate_identity_holds : netsor_rank_stability_rate_i
         fun hMF => Rate.rankStableI_of_degMomentFree mat tr σ hI hφ hψ
           (Programs.GenX.degMomentFree_of_momentFree mat tr σ φ ψ hMF K),
         Rate.rankStableG_of_rankStableI mat tr σ hI⟩⟩
+
+theorem netsor_asrankstab_bridge_identity_holds : netsor_asrankstab_bridge_identity :=
+  fun mat tr σ _ _ hφ hψ _ => ⟨fun P _ W hW hlaw hY => ProgramsAS.rankStableG_of_yang hφ hψ P W hW hlaw hY,
+    ProgramsAS.rankStableI_summable_of_yang hφ hψ, ProgramsAS.rankStableI_summable_of_yangCond mat tr σ hφ hψ⟩
 
 theorem netsor_mlp_sgd_step_rate_identity_holds : netsor_mlp_sgd_step_rate_identity :=
   ProgramsAS.netsor_mlp_sgd_step_rate
@@ -73,5 +89,11 @@ theorem rank_stability_witness_identity_holds : rank_stability_witness_identity 
   ⟨ProgramsAS.Witness.witness_strict, ProgramsAS.Witness.witness_rank_fails⟩
 
 theorem block_master_rate_identity_holds : block_master_rate_identity := ProgramsAS.block_master_rate
+
+theorem netsor_initial_vectors_identity_holds : netsor_initial_vectors_identity :=
+  ProgramsAS.netsor_initial_vectors
+
+theorem netsor_initial_scalars_identity_holds : netsor_initial_scalars_identity :=
+  ProgramsAS.netsor_initial_scalars
 
 end TensorEngine

@@ -982,29 +982,33 @@ pivots included (`netsor_zdot_identification`).
 
 | Paper theorem | Lean (nearest) | Differences (Lean vs paper) | Paper errors | Status |
 |---|---|---|---|---|
-| TP1 NETSOR / NETSOR⁻ / ∘ | `netsor_general_master_as` (tr ≡ false), `netsor_reuse_limit_kernel` | stronger: O(n⁻²), any coupling, transposes, σ per use; weaker: PL vs controlled (G5), inputs by an unstated encoding (G1) | 9a#7: eqn:U's n^{2k−1} should be n^k, so the a.s. step as printed fails; corrected, the proof stands | PARTIAL: G1, G5 |
-| TP1 NETSOR⁺ / ∘⁺ / self-param. | `netsor_moment_master_rate`, `netsor_moment_master_stable_as`, `netsor_moment_master_theorem` | rank hyp. on zero-pivot uses only (`RankStableI SummableRate`), or none at degree 1 (`StableLipAt`); no external Θ, input C-vars (G1); JointPL / StableLipAt ⊂ parameter-controlled (G5); `assm:asRankStab` ⇒ Lean's rank hypotheses not formalised (G4) | — | PARTIAL: G1, G4, G5 |
+| TP1 NETSOR / NETSOR⁻ / ∘ | `netsor_general_master_as` (tr ≡ false), `netsor_reuse_limit_kernel` | stronger: O(n⁻²), any coupling, transposes, σ per use; weaker: PL vs controlled (G5); Gaussian inputs N(μ, Σ): `netsor_initial_vectors` | 9a#7: eqn:U's n^{2k−1} should be n^k, so the a.s. step as printed fails; corrected, the proof stands | PARTIAL: G5 |
+| TP1 NETSOR⁺ / ∘⁺ / self-param. | `netsor_moment_master_rate`, `netsor_moment_master_stable_as`, `netsor_moment_master_theorem` | rank hyp. on zero-pivot uses only (`RankStableI SummableRate`), or none at degree 1 (`StableLipAt`); no external Θ; initial vectors by `netsor_initial_vectors` (rank hyp. on the encoding); input C-vars only deterministic, rank-free (`netsor_initial_scalars`, G1); JointPL / StableLipAt ⊂ parameter-controlled (G5); `assm:asRankStab` (conditional form: if HᵀH/n → C̊ a.s.) ⇒ `RankStableI SummableRate` under the product coupling (`netsor_asrankstab_bridge` (2), by induction over the uses) | — | PARTIAL: G1, G5 |
 | TP1 VarDim | `netsor_master_vardim_real_pl`, `cdc_master_real_ratios`, `block_master_rate` | ratios must converge; a.s. only for commensurate sizes (G9); PL (G5) | 9a#5 typo; 9a#11 extension unproved | PARTIAL: G5, G9 |
-| TP2 NETSOR⊤ (BP-like) | `netsor_general_master_as`; `netsor_transpose_master_theorem` (2) | no BP-like hypothesis needed, but the limit carries Ż: "c* = 0 ⇒ Gaussian" only for FwdThenBwd, "BP-like ⇒ c* = 0" not stated (G2); readouts are input G-vars with covariance (G1); PL (G5); σ = 0 allowed (stronger) | 9a#2 typo | PARTIAL: G1, G2, G5 |
-| TP2 NETSOR⊤⁺, simplified ⁺, VarDim(⁺) | as TP1 NETSOR⁺ / VarDim | as above + G2; simplified ⁺ tests any vectors with parameters (G1); rank hypothesis bridge (G4) | typos | PARTIAL: G1, G2, G4, G5, G9 |
-| TP3 NETSOR⊤ | `netsor_general_master_theorem`, `netsor_general_master_as` | stronger: any coupling, O(n⁻²); weaker: PL vs polynomially bounded (G5); 𝒱 by encoding (G1); Z = Yang's (`netsor_zdot_identification`) | — | PARTIAL: G1, G5 |
+| TP2 NETSOR⊤ (BP-like) | `netsor_bplike_master_as` (`Programs.BPLike`) | stronger: O(n⁻²), any coupling, σ per use (0 allowed), forward inputs only even in v (paper: independent of v); weaker: PL vs polynomially bounded (G5); readouts by a local encoding (input means: `netsor_initial_vectors`) | 9a#2 typo; 9a#21: `defn:BPlike` read literally excludes its own backprop remark and admits v, g¹ = Wᵀv, g² = Wg¹, whose limit has E Z^{g²}Z^v = σ² Var Z^v ≠ 0 (Σ says 0); `BPLike` is a sufficient G-var-level form of the semantic reading (joint-flip parity of each φ_k on all of ℝ^k) | PARTIAL: G5 |
+| TP2 NETSOR⊤⁺, simplified ⁺, VarDim(⁺) | as TP1 NETSOR⁺ / VarDim | as above; BP-like Gaussian limit only for NETSOR⊤ at equal dimensions; simplified ⁺ tests any vectors with parameters (G1); TP2's conditional `assm:asRankStab` as TP1's | typos | PARTIAL: G1, G2, G5, G9 |
+| TP3 NETSOR⊤ | `netsor_general_master_theorem`, `netsor_general_master_as` | stronger: any coupling, O(n⁻²); weaker: PL vs polynomially bounded (G5); 𝒱: `netsor_initial_vectors`; Z = Yang's (`netsor_zdot_identification`) | — | PARTIAL: G5 |
 | TP3 modes | Lʳ: `netsor_master_vardim_real_pl` (moment-free, any ratios, square included) | conditional means (incl. quadratically bounded ψ [X:50-71]), one- and multi-coordinate distribution [X:89-116] (G6); bounded discontinuous ψ, linear parameter control of ⁺ mean convergence [X:150-161] (G5) | — | PARTIAL: G5, G6 |
-| TP3 rank stability | `netsor_rank_stability(_rate)` | exact at every n under `DegMomentFree` (stronger) but only for inputs of zero-pivot uses; any y, y^i (G4); Yang's Z by `netsor_zdot_identification` | — | PARTIAL: G4 |
-| TP3 NETSOR⊤⁺ PL | `netsor_moment_master_theorem`, `netsor_moment_master_rate` | ψ PL vs polynomially bounded (G5); "Yang's rank stability ⇒ `RankStableI SummableRate`" argued under the product coupling, not formalised (G4); random 𝒞, continuous parameter-only moments (G1) | — | PARTIAL: G1, G4, G5 |
+| TP3 rank stability | `netsor_rank_stability_general`, `netsor_rank_stability(_rate)` | stronger: exact at every n, NETSOR⊤⁺ under `DegMomentFree` (every executed row is a limit row); TP1/TP2 zero stability too (f ≥ 0 PL, averages → 0 in prob.); weaker: y, y^i continuous functions of the G-var row (G5); Yang's Z by `netsor_zdot_identification` | — | PARTIAL: G5 |
+| TP3 NETSOR⊤⁺ PL | `netsor_moment_master_theorem`, `netsor_moment_master_rate` | ψ PL vs polynomially bounded (G5); Yang's rank stability ⇒ `RankStableG` (any coupling) and `RankStableI SummableRate` (product coupling) (`netsor_asrankstab_bridge` (1)); random 𝒞, continuous parameter-only moments (G1) | — | PARTIAL: G1, G5 |
 | TP3 NETSOR⊤⁺ PC | `netsor_moment_master_stable` (`MsStab` / `AvgStab`), `netsor_moment_master_stable_as` (`StableLipAt`, a.s.): no rank hyp., degree 1; `netsor_piecewise_master_theorem` (`RankStableG`, in prob., kinks without atoms) | no external Θ (G1); PC class (G5); degree > 1 (G7, G8) | 9a#3 "Fix a NETSOR⊤ program" | PARTIAL: G1, G5, G7, G8 |
-| TP3 NoRS = TP4 7.4 = TP2b | `netsor_moment_master_moments` (every degree ⇔ `MomBdd`), `_zdot` (`ZdotMom` ⇒ `MomBdd`), `_rank_opp` (`RankStableOpp`), `netsor_moment_stable_all_degrees` (one orientation, `MsStab`), `netsor_moment_master_stable_as` (a.s., degree 1, `StableLipAt`) | every degree ⇔ `MomBdd`, proved sufficient: `ZdotMom`, `RankStableOpp`, one orientation with `MsStab` (G7); a.s. beyond degree 1 / `StableLipAt` (G8); initial scalars (G1, G7); Def 7.3 / Rem F.2: `netsor_zdot_identification` | TP3's proof has a gap (tp3 9a#12, #13, #15; findings 2026-10-31); TP4b §4.8's integrated-program comparison is an independent route. No counterexample | PARTIAL: G1, G7, G8 |
+| TP3 NoRS = TP4 7.4 = TP2b | `netsor_moment_master_moments` (every degree ⇔ `MomBdd`), `_zdot` (`ZdotMom` ⇒ `MomBdd`), `_rank_opp` (`RankStableOpp`), `netsor_moment_stable_all_degrees` (one orientation, `MsStab`), `netsor_moment_master_stable_as` (a.s., degree 1, `StableLipAt`) | every degree ⇔ `MomBdd`, proved sufficient: `ZdotMom`, `RankStableOpp`, one orientation with `MsStab` (G7); a.s. beyond degree 1 / `StableLipAt` (G8); initial scalars: deterministic, `StableLipAt` only (`netsor_initial_scalars`), with initial vectors open (G1, G7); Def 7.3 / Rem F.2 by `netsor_zdot_identification` | TP3's proof has a gap (tp3 9a#12, #13, #15; findings 2026-10-31); TP4b §4.8's integrated-program comparison is an independent route. No counterexample | PARTIAL: G1, G7, G8 |
 | TP3 VarDim NETSOR⊤ / ⁺ | `netsor_master_vardim_real_pl`, `cdc_plus_master_real_ratios`, `cdc_plus_master_commensurate` (`RankStableG`), `cdc_zdot_identification` (moment-free) | in prob. and Lʳ at real ratios; ⁺ at real ratios: degree 1, feedback class; PC form (G5); a.s. (G9); Yang's Z with moments at real ratios (G3) | 9a#3; 9a#12b variance /n vs /m | PARTIAL: G3, G5, G9 |
 | TP4b NE⊗OR⊤ | no language with OuterNonlin; instances `adam_net_avg_limit`, `adam_batch_limit`, `attention_adam_limit`, …; `Outer.outer_lln` (order 2, in prob., Q Lipschitz in u and of quadratic growth in w) | no general theorem; order ≥ 3 (Baranyai); a.s.; L^p non-Gaussian; Õ(n^-1/2) (G10); instances need no rank hyp. | 9a#7 undefined l in the domain | OPEN (instances PARTIAL): G10 |
 
 ### Gaps, in dependency order
 
 **L** = Lean engineering on existing machinery; **H** = hard: a gpt-6-pro prompt in the PR that opens it.
-- **G1 (L)** Initial vectors (Gaussian, any covariance) by a stated encoding (G-vars of fresh matrices on a constant,
-  then affine Nonlins); initial / random scalars and external parameters Θ under the existing rank hypotheses or
-  rank-free routes; continuous parameter-only moments. Rank-free scalars feeding nonlinearities belong to G7 (TP3's
-  necessity example uses θ = e^-n).
-- **G2 (L, after G1)** "BP-like ⇒ every c*_tk = 0", so the limit is N(μ, Σ) of `eqn:extendedMuSigma`: a joint sign flip
-  of the readouts and every coordinate odd in them, invariant through the Cholesky / Ż recursion (0⁻¹ = 0 included).
+- **G1 (L)** Done: Gaussian initial vectors, rows iid N(μ, S), S ⪰ 0 (`netsor_initial_vectors`: exact encoding by
+  fresh matrices on the input 1, law at every n, Z^v = μ + √S ξ_(<d) ⊥ Ẑ, rate ideals and a.s.; rank hypothesis on
+  the encoding, not IV-native); deterministic scalars c n → c₀ on the `StableLipAt` route (`netsor_initial_scalars`,
+  witness c_i·g). Open: initial vectors on the `StableLipAt` route and with scalars together; scalars under
+  `RankStableG/I` (row-map parameters extended by the scalars); random scalars; external Θ; continuous
+  parameter-only moments. Rank-free JointPL scalars belong to G7 (TP3's necessity example uses θ = e^-n).
+- **G2 (L) done** `netsor_bplike_master_as`: BP-like ⇒ every c* = 0 (joint sign flip of the readouts and
+  transposed uses, `thetaStarG_cfree`) ⇒ the limit is N(0, Σ) of `eqn:extendedMuSigma`, zero pivots included;
+  witness beyond FwdThenBwd `netsor_bplike_witness` (BP-like in Lean's even-in-v sense). Open: the NETSOR⊤⁺ and
+  VarDim BP-like forms.
 - **G3 (L)** Square programs COVERED (`netsor_zdot_identification`, moments and zero pivots allowed): Ẑ is a linear
   image of ξ with Yang's covariance, independent across classes; Ż_k is the combination of earlier opposite-class
   inputs with E[x̃^t Ż_k] = E[Ẑ_t x̃^k], equal to Rem F.2's C⁺b and to Σ_t E[∂_tΦ] x̃^t for every differentiable PL
@@ -1012,8 +1016,11 @@ pivots included (`netsor_zdot_identification`).
   definition (the Yang reading of θ̊ = E ψ needs PL ψ, `momStar_eq`). Lean sums over all earlier opposite-class uses,
   TP4 over those in Z^x's unwinding: equivalent, the others get coefficient 0. No counterexample at a zero pivot.
   Open: VarDim with moments at real ratios (ρ in Ż; `cdc_zdot_identification` is moment-free).
-- **G4 (L)** Rank stability for any vectors y, y^i (NETSOR⊤ with PL φ: `rowmap_surj` plus continuity); Yang's
-  `assm:asRankStab` ⇒ `RankStableI SummableRate` under the product coupling.
+- **G4 (L), closed** `netsor_rank_stability_general`: every executed row is a limit row (`DegMomentFree`), so rank
+  and zero stability hold exactly at every n for continuous y, y^i (discontinuous: G5). `netsor_asrankstab_bridge`:
+  TP3's `assm:asRankStab` ⇒ `RankStableG` (any coupling), ⇒ `RankStableI SummableRate` (product coupling: the
+  zero-pivot events are independent, second Borel–Cantelli); TP1/TP2's conditional form ⇒ `RankStableI SummableRate`
+  (product coupling, induction over the uses). No witness beyond `DegMomentFree` is formalised.
 - **G5 (H)** Nonlinearity classes beyond PL: polynomially bounded (TP2, TP3), controlled (TP1), parameter-controlled
   (TP1–3), discontinuous included; the piecewise theorem covers kinks without atoms. Prove, or give the counterexample
   where a discontinuity meets an atom of Z.
@@ -1087,8 +1094,9 @@ conjecture). Paper errors there: tp4b 9a#1–3 (Lemma 3.1.5 false).
   moment without ε; under `RankStableG`, round 3: every use with a ZERO limit pivot has a zero empirical pivot with
   probability → 1, implied by `NonDegenerateG`). `netsor_rank_stability`: rank stability holds whenever the zero-pivot
   uses and the earlier uses of their classes do not read moments (then the relation is exact at every width), so for
-  all general NETSOR⊤ (`GenX.rankStableG_of_momentFree`). The Adam limits use this through the frozen ideal program
-  (inputs read the limit moments m*, `GenX.phiFrozen`): moment-free, so its master theorem needs no rank hypothesis
+  all general NETSOR⊤ (`GenX.rankStableG_of_momentFree`); for any continuous vectors and zero stability,
+  `netsor_rank_stability_general`; from Yang's `assm:asRankStab`, `netsor_asrankstab_bridge`. The Adam limits use
+  this through the frozen ideal program (inputs read the limit moments m*, `GenX.phiFrozen`): moment-free, so its master theorem needs no rank hypothesis
   (`GenX.good_frozen_of_jointPL`), with the moment program's limit rows (`GenX.thetaStar_frozen`; shared rows
   `Degenerate/FrozenRows.lean`); the executed-vs-frozen closeness is one theorem for programs whose inputs read
   outer events (`GenX.rows_close`, `Degenerate/FrozenClose.lean`; `frozen_close` for moment-only inputs, as Muon's).

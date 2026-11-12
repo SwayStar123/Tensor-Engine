@@ -589,6 +589,57 @@ NETSOR_RANK_STABILITY = Claim(
 """,
 )
 
+NETSOR_RANK_STABILITY_GENERAL = Claim(
+    name="netsor_rank_stability_general",
+    used_by=("TP3's rank stability (`thm:rankstabilitymain`) and TP1/TP2's zero stability "
+             "(`lemma:zerofunStability`) for any vectors of a general NETSOR⊤ program (docs/formalization.md, L4 "
+             "coverage, G4)"),
+    statement=("Exact at every width and draw. (1) NETSOR⊤+ (φ, ψ jointly pseudo-Lipschitz) whose zero-limit-pivot "
+               "uses and the earlier uses of their classes do not read the moments (`Programs.GenX.DegMomentFree`): "
+               "(a) every executed G-var row is a limit row zG K θ* ξ; (b) rank stability: for continuous y, "
+               "f_1..f_m of the G-var row, Z^y = Σ b_i Z^(f_i) a.s. implies y = Σ b_i f_i at every row; (c) zero "
+               "stability: f >= 0 pseudo-Lipschitz whose average tends to 0 in probability (weaker than Yang's a.s. "
+               "hypothesis, so the theorem is stronger) vanishes at every row. (2) (b) and (c) for general NETSOR⊤ "
+               "(pseudo-Lipschitz φ), where y, f_i cover G-vars, inputs and other vectors. Proof: zero-pivot uses "
+               "are exact (`Programs.GenX.exact_of_momentFree`), so their G-var relation holds at every limit row "
+               "(master theorem on the squared residual, continuity), then `Programs.GenX.rowmap_surj`; a "
+               "continuous function vanishing a.e. on the limit rows vanishes on all. Z is Lean's (G3); "
+               "discontinuous y, f are not covered."),
+    terms=(),
+    lean_identity="""
+(∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
+  Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ), Programs.GenX.DegMomentFree mat tr σ φ ψ K →
+    (∀ (n : ℕ) (Ws : Programs.Idx M n → ℝ) (j : Fin n), ∃ ξ,
+      Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ
+        = Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws j) ∧
+    (∀ (m : ℕ) (y : (Fin K → ℝ) → ℝ) (f : Fin m → (Fin K → ℝ) → ℝ) (b : Fin m → ℝ),
+      Continuous y → (∀ i, Continuous (f i)) →
+      (∀ᵐ ξ ∂(Programs.stdPi K), y (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ)
+          = ∑ i, b i * f i (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ)) →
+      ∀ (n : ℕ) (Ws : Programs.Idx M n → ℝ) (j : Fin n),
+        y (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws j)
+          = ∑ i, b i * f i (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws j)) ∧
+    (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → (∀ x, 0 ≤ f x) →
+      (∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw M n
+          {Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i)) / n|})
+          Filter.atTop (nhds 0)) →
+      ∀ (n : ℕ) (Ws : Programs.Idx M n → ℝ) (j : Fin n),
+        f (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws j) = 0)) ∧
+∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
+  (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) → ∀ (K : ℕ),
+  (∀ (m : ℕ) (y : (Fin K → ℝ) → ℝ) (f : Fin m → (Fin K → ℝ) → ℝ) (b : Fin m → ℝ),
+    Continuous y → (∀ i, Continuous (f i)) →
+    (∀ᵐ ξ ∂(Programs.stdPi K), y (Programs.zG mat tr σ φ K (Programs.thetaStarG mat tr σ φ K K) ξ)
+        = ∑ i, b i * f i (Programs.zG mat tr σ φ K (Programs.thetaStarG mat tr σ φ K K) ξ)) →
+    ∀ (n : ℕ) (Ws : Programs.Idx M n → ℝ) (j : Fin n),
+      y (Programs.gvarsT mat tr σ φ n K Ws j) = ∑ i, b i * f i (Programs.gvarsT mat tr σ φ n K Ws j)) ∧
+  (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → (∀ x, 0 ≤ f x) →
+    (∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw M n
+        {Ws | ε ≤ |(∑ i, f (Programs.gvarsT mat tr σ φ n K Ws i)) / n|}) Filter.atTop (nhds 0)) →
+    ∀ (n : ℕ) (Ws : Programs.Idx M n → ℝ) (j : Fin n), f (Programs.gvarsT mat tr σ φ n K Ws j) = 0)
+""",
+)
+
 NETSOR_MOMENT_MASTER_STABLE = Claim(
     name="netsor_moment_master_stable",
     used_by=("the NETSOR⊤+ master theorem with NO rank or nondegeneracy hypothesis for the nonlinearities of training "
@@ -1714,6 +1765,7 @@ CLAIMS: tuple[Claim, ...] = (NETSOR_RESAMPLE_LAW, NETSOR_REUSE_MASTER_THEOREM, N
                              NETSOR_TRANSPOSE_ZDOT, NETSOR_USED_ONCE_FROM_REUSE, NETSOR_GENERAL_RESAMPLE_LAW,
                              NETSOR_GENERAL_MASTER_THEOREM, NETSOR_GENERAL_SPECIAL_CASES,
                              NETSOR_HYPOTHESES_SATISFIABLE, NETSOR_MOMENT_MASTER_THEOREM, NETSOR_RANK_STABILITY,
+                             NETSOR_RANK_STABILITY_GENERAL,
                              NETSOR_MOMENT_MASTER_STABLE, NETSOR_MLP_SGD_STEP_LIMIT_FREE, NETSOR_MLP_T_STEPS_FREE,
                              NETSOR_MLP_T_STEPS_EXECUTED_FREE,
                              NETSOR_FIRST_USE_PIVOT,
@@ -1759,7 +1811,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.resampleGen_joint", "Programs.resampleGen_law",
     "Programs.rowInv_succ", "Programs.resGen_eq_rowmap", "Programs.locPL_stG", "Programs.cvp_norm_parG",
     "Programs.gramG_stage", "Programs.thetaHatG_cvp", "Programs.netsorGen_master", "Programs.limit_unique",
-    "Programs.cholRec_classmap", "Programs.gvarsT_false", "Programs.zG_false",
+    "Programs.cholRec_classmap", "Programs.gvarsT_false",
     "Programs.netsorGen_reduces_to_reuse", "Programs.netsorGen_agrees_fwdThenBwd",
     "Programs.nonDegenerateG_example", "Programs.gia_fails_example",
     "Programs.Training.lln_param", "Programs.Training.outLimit_eq_map",

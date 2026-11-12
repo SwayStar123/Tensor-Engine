@@ -208,6 +208,40 @@ def netsor_rank_stability_identity : Prop :=
         Programs.GenX.RankStableG mat tr σ φ ψ K) ∧
       (Programs.GenX.MomentFree φ → Programs.GenX.RankStableG mat tr σ φ ψ K)
 
+/-- Exact at every width and draw. (1) NETSOR⊤+ (φ, ψ jointly pseudo-Lipschitz) whose zero-limit-pivot uses and the earlier uses of their classes do not read the moments (`Programs.GenX.DegMomentFree`): (a) every executed G-var row is a limit row zG K θ* ξ; (b) rank stability: for continuous y, f_1..f_m of the G-var row, Z^y = Σ b_i Z^(f_i) a.s. implies y = Σ b_i f_i at every row; (c) zero stability: f >= 0 pseudo-Lipschitz whose average tends to 0 in probability (weaker than Yang's a.s. hypothesis, so the theorem is stronger) vanishes at every row. (2) (b) and (c) for general NETSOR⊤ (pseudo-Lipschitz φ), where y, f_i cover G-vars, inputs and other vectors. Proof: zero-pivot uses are exact (`Programs.GenX.exact_of_momentFree`), so their G-var relation holds at every limit row (master theorem on the squared residual, continuity), then `Programs.GenX.rowmap_surj`; a continuous function vanishing a.e. on the limit rows vanishes on all. Z is Lean's (G3); discontinuous y, f are not covered.
+    Used by: TP3's rank stability (`thm:rankstabilitymain`) and TP1/TP2's zero stability (`lemma:zerofunStability`) for any vectors of a general NETSOR⊤ program (docs/formalization.md, L4 coverage, G4). -/
+def netsor_rank_stability_general_identity : Prop :=
+  (∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
+    Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ), Programs.GenX.DegMomentFree mat tr σ φ ψ K →
+      (∀ (n : ℕ) (Ws : Programs.Idx M n → ℝ) (j : Fin n), ∃ ξ,
+        Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ
+          = Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws j) ∧
+      (∀ (m : ℕ) (y : (Fin K → ℝ) → ℝ) (f : Fin m → (Fin K → ℝ) → ℝ) (b : Fin m → ℝ),
+        Continuous y → (∀ i, Continuous (f i)) →
+        (∀ᵐ ξ ∂(Programs.stdPi K), y (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ)
+            = ∑ i, b i * f i (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ)) →
+        ∀ (n : ℕ) (Ws : Programs.Idx M n → ℝ) (j : Fin n),
+          y (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws j)
+            = ∑ i, b i * f i (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws j)) ∧
+      (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → (∀ x, 0 ≤ f x) →
+        (∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw M n
+            {Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i)) / n|})
+            Filter.atTop (nhds 0)) →
+        ∀ (n : ℕ) (Ws : Programs.Idx M n → ℝ) (j : Fin n),
+          f (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws j) = 0)) ∧
+  ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
+    (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) → ∀ (K : ℕ),
+    (∀ (m : ℕ) (y : (Fin K → ℝ) → ℝ) (f : Fin m → (Fin K → ℝ) → ℝ) (b : Fin m → ℝ),
+      Continuous y → (∀ i, Continuous (f i)) →
+      (∀ᵐ ξ ∂(Programs.stdPi K), y (Programs.zG mat tr σ φ K (Programs.thetaStarG mat tr σ φ K K) ξ)
+          = ∑ i, b i * f i (Programs.zG mat tr σ φ K (Programs.thetaStarG mat tr σ φ K K) ξ)) →
+      ∀ (n : ℕ) (Ws : Programs.Idx M n → ℝ) (j : Fin n),
+        y (Programs.gvarsT mat tr σ φ n K Ws j) = ∑ i, b i * f i (Programs.gvarsT mat tr σ φ n K Ws j)) ∧
+    (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → (∀ x, 0 ≤ f x) →
+      (∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw M n
+          {Ws | ε ≤ |(∑ i, f (Programs.gvarsT mat tr σ φ n K Ws i)) / n|}) Filter.atTop (nhds 0)) →
+      ∀ (n : ℕ) (Ws : Programs.Idx M n → ℝ) (j : Fin n), f (Programs.gvarsT mat tr σ φ n K Ws j) = 0)
+
 /-- Master theorem for NETSOR⊤+ with mean-square stable nonlinearities, in probability, with NO rank or nondegeneracy hypothesis. NETSOR⊤+ program (`Programs.GenX.gvarsT` with the input map `Programs.GenX.xM σ φ ψ`): as in general NETSOR⊤ (M square n x n matrices with iid N(0, 1) entries, `Programs.matsLaw`; g^k = `Ops.linear (1/√n) W_(mat k) x̃^k` or `Ops.linearT (1/√n) W_(mat k) x̃^k` when `tr k`), with scalar moments: m_b = (1/n) Σ_i ψ_b(m_0, ..., m_(b-1); g^0_i, ..., g^(b-1)_i) (`Programs.GenX.momF`; a moment may use earlier moments), and inputs x̃^k_j = σ_k φ_k(m_0, ..., m_(k-1); g^0_j, ..., g^(k-1)_j): the earlier moments enter the nonlinearities as coefficients (the output of a network and its loss derivative in a training step, inner products ⟨x, x̄⟩_n of a weight update, normalisations). Hypotheses (none on the joint regularity of ψ in the moments): every input nonlinearity φ_k (k < K) is mean-square stable at the limit moments m* (`Programs.GenX.MsStab`, m*_b = `Programs.GenX.momStar … K b` = E ψ_b(m*_(<b); Z^(b))): φ_k(m*; ·) is pseudo-Lipschitz and, for every width-indexed array G obeying the master theorem with a pseudo-Lipschitz limit row map (`Programs.GenX.Good`), every array G' whose columns are close to G's in mean square in probability, and every moment vector m → m* in probability, φ_k(m; G'_i) − φ_k(m*; G_i) → 0 in mean square in probability; and every moment nonlinearity ψ_b (b <= K) has stable averages (`Programs.GenX.AvgStab`: (1/n) Σ_i ψ_b(m; G'_i) − (1/n) Σ_i ψ_b(m*; G_i) -> 0 in probability under the same conditions). The class (`Degenerate/FrozenStab.lean`) contains every Lipschitz function of the row (`msStab_lip`) and is closed under sums and differences, Lipschitz compositions (`msStab_comp`), coefficients continuous in the moments (`msStab_smul`) and products with a BOUNDED stable factor (`msStab_mul_bdd`, by truncation and empirical uniform integrability); products of two stable functions have stable averages (`avgStab_mul`). E.g. ℓ'(m) v act'(h) with act' bounded Lipschitz and ℓ' continuous, act(h̄ − η m g act'(h)) with act Lipschitz, inner products ⟨x, x̄⟩_n of such inputs. A product of two unbounded G-vars as an input (x = g g') is not in the class. Then (1) for every test function f pseudo-Lipschitz of DEGREE 1 (|f(u) − f(u')| <= L (1 + ‖u‖ + ‖u'‖) ‖u − u'‖: second moments and inner products of G-vars included) and ε > 0: P(|(1/n) Σ_i f(g^0_i, ..., g^(K-1)_i) − E f(Z)| >= ε) -> 0, Z = `Programs.GenX.zG K θ* ξ` the limit row map of `netsor_moment_master_theorem`; (2) every moment m_b (b <= K) converges in probability to m*_b. Higher-degree test functions are not covered (the comparison below controls G-var differences in mean square only). Proof: the FROZEN program (every moment in the inputs replaced by its limit value, `Programs.GenX.phiFrozen`) is moment-free, hence rank stable (`netsor_rank_stability`), so its master theorem holds at every stage (`Programs.GenX.good_frozen`; its G-vars read ψ only through inputs that ignore it, so it is also the frozen program of ψ frozen at m*, `Programs.GenX.psiFrozen`, jointly pseudo-Lipschitz as each ψ_b(m*; ·) is), and it has the same limit parameters (`Programs.GenX.thetaStar_frozen`: the original limit row map reads the moments from the limit parameters, which are m*). On the same matrices the original program's G-vars stay within o(1) of the frozen program's in mean square in probability (`Programs.Stab.gvars_msClose`, the operator-norm bound discharged), by induction over instructions with the moments: at instruction k the earlier G-vars are close, so the earlier moments converge (AvgStab) and the inputs are close (MsStab). Degree-1 test averages then transfer (`Programs.Stab.avg_limit_transfer`). Gaussian weights, square n x n matrices; no rate.
     Used by: the NETSOR⊤+ master theorem with NO rank or nondegeneracy hypothesis for the nonlinearities of training programs (`netsor_mlp_sgd_step_limit_free`, `netsor_mlp_t_steps_free`), including the degenerate uses that read a moment, which `netsor_moment_master_theorem` needs rank stability for. -/
 def netsor_moment_master_stable_identity : Prop :=
