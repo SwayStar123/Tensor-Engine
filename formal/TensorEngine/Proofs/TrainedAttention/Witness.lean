@@ -18,7 +18,7 @@
    the embedding, the norms, the sizes and the embedding / gain history are non-degenerate, the attention weights are zero
    (so the attention part's quantities are 0), and the probability space is a point (no Gaussian law: the Gaussian
    operator-norm event is covered by `trained_attention_gaussian_event` and the earlier round-4 witness of `Mlp2`). The
-   axis `seq` is not grown: the value-independence claim `fZ` (E[1_E ms(attn)] ≤ K_Z q_v / T) needs T distinct tokens, but
+   axis `seq` is not grown: the claim `fZ` at its common part (E[1_E ms(attn)] ≤ K_Z q_v / T) needs T distinct tokens, but
    the engine's vocabulary has size Θ(1) (`Scales.sV`), so with T → ∞ the tokens repeat and the attention output's init
    scale is Θ(ms v), not ms v / T
    (`tests/test_claims_trained_attention.py::test_repeated_tokens_break_value_independence`); a seq-growing witness would
@@ -368,9 +368,10 @@ theorem randBase : RandBase A r p V H D T net E 1 1 1 1 where
       show meanSquare (H N * D N) (inst N).Z = 0
       rw [Z_eq]
       simp [meanSquare_eq]
-    rw [h]
+    rw [h, one_mul]
     have h5 := (prefix_nonneg scales).2.2.1 N hN
-    positivity
+    exact (div_nonneg h5 (Nat.cast_nonneg _)).trans (common_le_zBound zero_le_one (prefix_nonneg scales).1.1
+      (prefix_nonneg scales).2.1.1 (prefix_nonneg scales).2.2.1 N hN)
   fU := fun N hN => by
     rw [tE_eq_unit]
     show meanSquare (V N) (inst N).lg ≤ _

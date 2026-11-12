@@ -412,6 +412,31 @@ def test_a_clock_bound_record_must_match_the_rendered_betas_and_eps():
             groups(betas, eps)
 
 
+def test_a_horizon_bound_record_needs_its_betas_eps_and_rendered_betas_above_half():
+    """A rule carrying `sde.horizon_bound_record` certifies its base betas and eps, both clocks on B/D, and only the
+    sizes whose rendered betas stay in [1/2, 1) (`adam_horizon_bound`: c_i h <= 1/2): `param_groups` refuses the rest."""
+    from tensor_engine.sde import horizon_bound_record
+    optimizer = Chain(Elementwise())
+    graph = mlp(biases=False)
+    rule = parameterize(derive_for(graph, optimizer), optimizer, training=ranged(Mono.of(tokens="-1/2")))["W_h1"]
+    assert rule.one_minus_beta1 == rule.one_minus_beta2 == Mono.of(batch=1, tokens=-1)
+    rule = replace(rule, decided=(horizon_bound_record((0.9, 0.85), 1e-8),))
+
+    def groups(betas, eps, batch):
+        return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
+                            {"width": 2, "batch": batch, "tokens": 1}, 0.1, optimizer=optimizer, graph=graph,
+                            base_eps=eps, base_betas=betas)
+    assert groups((0.9, 0.85), 1e-8, 2)[0]["betas"] == pytest.approx((0.8, 0.7))
+    with pytest.raises(ValueError, match="needs rendered betas >= 1/2"):
+        groups((0.9, 0.85), 1e-8, 4)        # a 4x shorter run: 1 - beta2 = 0.6
+    for betas, eps in (((0.9, 0.8), 1e-8), ((0.9, 0.85), 1e-6)):
+        with pytest.raises(ValueError, match="moving-beta step bound was decided at other betas or eps"):
+            groups(betas, eps, 2)
+    rule = replace(rule, one_minus_beta1=Mono())        # a fixed b1: c1 grows with the run
+    with pytest.raises(ValueError, match="needs both beta clocks on the run's step clock"):
+        groups((0.9, 0.85), 1e-8, 2)
+
+
 def test_declared_clocks_reach_the_rendered_betas():
     """Declared memory clocks are the rule's beta clocks, and `param_groups` renders them: 4x the tokens at a fixed
     batch (h = 1/4) gives 1 - beta1 = 0.2 h^(1/2) and 1 - beta2 = 0.4 h^2."""

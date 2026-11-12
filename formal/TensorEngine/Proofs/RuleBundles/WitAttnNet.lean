@@ -1,4 +1,4 @@
-/- NON-VACUITY WITNESS for `attn_plain_adam_bounds_derived` on a GROWING ray (round 4): every hypothesis of the theorem
+/- NON-VACUITY WITNESS for `attn_plain_adam_bounds` on a GROWING ray (round 4): every hypothesis of the theorem
    is discharged by an explicit instance, so the theorem's conclusion holds for it (`attn_witness_bounds`).
 
    The ray: axes "width" and "seq", both with rate 1 (T ~ N keys, widths ~ N). The attention row is the witness of
@@ -10,10 +10,11 @@
 
    What this shows: the hypotheses (size laws as `SizeTheta`, exponents, the exact forward equalities, the lower
    bounds, the product bounds) are jointly satisfiable on a growing ray. It is a zero-history witness: it does not
-   show that a trained network meets the independence hypotheses. -/
+   show that a trained network meets the independence hypotheses, and its weights are independent of its values,
+   so the attention claim's score-value covariance term is not exercised. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.RuleBundles.Restate
+import TensorEngine.Proofs.RuleCheck.ConcreteAttn
 import TensorEngine.Proofs.RuleBundles.WitAttend
 import TensorEngine.Proofs.RuleBundles.WitStatic
 
@@ -158,7 +159,28 @@ theorem aq8_tied : aq 8 = atData.qZ := qZ_static.symm
 
 theorem upper_one_fn : Upper anA anr (fun _ => (1 : ℝ)) one := ⟨1, fun N hN => by simp⟩
 
-/-- **Every hypothesis of `attn_plain_adam_bounds_derived` holds for the witness, so its conclusion does.** -/
+/-- On the witness's ray, mean plus noise (its weights are independent of its values, `AttendReal`) bounds the output
+    with the covariance term too. -/
+private theorem attendOverlap_of_meanNoise {qw qv ql qz : ChangeQ} {keys eff e ag : Exp}
+    (h : AttendClaims anA anr qw qv qz keys eff ag) (hl : Nonneg ql.1) :
+    AttendOverlapClaims anA anr qw qv ql qz keys eff e ag := by
+  obtain ⟨n, qm, G, Km, K, hn, hG, ⟨nw, nm, nv, nG, nch⟩, hz, hcommon, hF, hid⟩ := h
+  refine ⟨n, qm, G, Km, |K|, hn, hG, ⟨nw, nm, nv, hl, nG, nch⟩, hz, hcommon, fun N hN => ?_,
+    fun c N hN => (hid c N hN).trans ?_⟩
+  · have hn2 : 0 ≤ n N ^ 2 * qw.1 N := mul_nonneg (sq_nonneg _) (nw N hN)
+    have ha := mul_nonneg hn2 (nm N hN)
+    have hb := mul_nonneg hn2 (mul_nonneg (mul_nonneg (nv N hN) (hl N hN))
+      (Real.rpow_nonneg (by linarith : (0 : ℝ) ≤ N) (2 * val anA anr e)))
+    have hc := mul_nonneg (mul_nonneg (count_nonneg hn N hN) (nw N hN)) (nv N hN)
+    calc qz.1 N ≤ K * (n N ^ 2 * qw.1 N * qm N + n N * qw.1 N * qv.1 N) := hF N hN
+      _ ≤ |K| * (n N ^ 2 * qw.1 N * qm N + n N * qw.1 N * qv.1 N) :=
+        mul_le_mul_of_nonneg_right (le_abs_self K) (add_nonneg ha hc)
+      _ ≤ _ := mul_le_mul_of_nonneg_left (by linarith) (abs_nonneg K)
+  · exact mul_le_mul_of_nonneg_right (le_abs_self K) (mul_nonneg (nG N hN) (add_nonneg (add_nonneg
+      (mul_nonneg ((nch c).1 N hN) (nv N hN)) (mul_nonneg (nw N hN) ((nch c).2 N hN)))
+      (mul_nonneg ((nch c).1 N hN) ((nch c).2 N hN))))
+
+/-- **Every hypothesis of `attn_plain_adam_bounds` holds for the witness, so its conclusion does.** -/
 theorem attn_witness_bounds :
     ∀ i (hi : i < Attn.vals.length), ChangeR anA anr (aq i) Attn.vals[i] := by
   have hx : ChangeR anA anr (aq 0) (one, none, none, none, none) :=
@@ -216,8 +238,11 @@ theorem attn_witness_bounds :
   have hunembed : LinearInitClaims anA anr (aq 12) (aq 13) (Attn.width (-1)) (Attn.width (-1)) (Attn.width (-1)) one
       (Attn.width 1) (Attn.width 1) [Attn.width 1] :=
     linearInit_static _ _ _ _ _ _ _ af12 af13 (fun _ _ => zero_le_one) (fun N _ => rfl)
-  exact (attn_plain_adam_bounds_derived anr_nonneg aq hx hxl hembed hembed_low hln hW_q hW_k hW_v hscores hprobs
-    (atWitnessG anA anr (by simpa using val_as 1)) aq7_tied aq5_tied aq8_tied hmerge hW_o hres hres_low hln_f
-    hunembed).2
+  have hattn : AttendClaims anA anr (aq 7) (aq 5) (aq 8) (Attn.seq 1) (Attn.seq 1) (Attn.seq 1) := by
+    rw [aq7_tied, aq5_tied, aq8_tied]
+    exact (atWitnessG anA anr (by simpa using val_as 1)).claims
+  exact attn_plain_adam_bounds anr_nonneg aq hx hxl hembed hembed_low hln hW_q hW_k hW_v hscores hprobs
+    ((attendOverlap_of_meanNoise hattn hscores.nonneg).weaken_eff (by simp [val_as]))
+    hmerge hW_o hres hres_low hln_f hunembed
 
 end TensorEngine.Rules.Bundles

@@ -29,7 +29,8 @@
      (FwdHyp, DeltaHyp, BwdHyp, LowHyp) derived from the proven claim identities for the executed ops (quantities:
      expected mean squares of random tensors); `LinkNode.lean`, `LinkMlp2.lean`: the MLP corollary with every
      per-op claim so discharged (`mlp2_relu_adam_bounds_real`); `LinkBundles.lean`, `LinkContract.lean`: the other
-     corollaries' bundles; `LinkActions.lean`: the independent and flat (Muon) update actions;
+     corollaries' bundles; `LinkActions.lean`: the independent and flat (Muon) update actions; `LinkAttendOverlap.lean`:
+     attention's overlap read from the exact-output bound under bounded scores;
    * `Proofs/RuleCheck/Concrete.lean`, `ConcreteAttn.lean`, `ConcreteDeep.lean`: the derived exponents of three
      concrete networks (an MLP, an attention block, a deep pre-norm transformer with its residual stream) as upper
      bounds, computed by the kernel, given only the claims;
@@ -48,6 +49,7 @@ import TensorEngine.Proofs.RuleCheck.ConcreteMuon
 import TensorEngine.Proofs.RuleCheck.Link
 import TensorEngine.Proofs.RuleCheck.Link2
 import TensorEngine.Proofs.RuleCheck.LinkActions
+import TensorEngine.Proofs.RuleCheck.LinkAttendOverlap
 import TensorEngine.Proofs.RuleCheck.LinkBundles
 import TensorEngine.Proofs.RuleCheck.LinkBundlesRuleClaims
 import TensorEngine.Proofs.RuleCheck.LinkContract
