@@ -538,6 +538,9 @@ Since done (`docs/done.md`):
   backward homogeneity for every primitive; a real branched enforcement; that S still contains the exact set once an enforced
   solve holds bound variables at their terms (`solve._term_splits`): unproved, and true only at the fixed point's divisor
   scales where a split rests on a `Frozen` term (the conflict text then says so). Todo P0.7.5 follow-ups.
+- [x] Previous-solve fixed point (task 117, 2026-11-10; statement and gaps: claim `fixed_point_certificate`):
+  `lower_feasible`, `contains_sound` (`Proofs/Solver/FixedPoint.lean`); per certified derivation
+  `Solver.<Name>.fixed_point_greatest` and `fixed_point_rejects_flipped`.
 
 ## Rule fixes from the Tensor Programs limit (round 2)
 - [x] Init coherence under weight reuse: `Assumptions.init_coherent` defaults to `provenance.init_coherence` (derived
