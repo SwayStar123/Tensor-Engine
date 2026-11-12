@@ -2778,6 +2778,36 @@ def peak_sized_step(name: str, r: ParamResult, degree: Fraction) -> NotMaximal |
                       "a step not linear in the gradient (normalised), which one gradient scale sizes")
 
 
+def damped_onset_issues(graph: Graph, d: Derivation, optimizer) -> list[NotMaximal | str]:
+    """`peak_sized_step`'s counterpart for a damped step not linear in its gradient (Adam): its eps sits at the
+    training-scale gradient, so where the init-scale one is below it on some ray the first steps are eps-dominated,
+    linear in the gradient and below their derived update by the ratio, a deficit that can sustain itself
+    (tests/test_delta_mixers_gate.py)."""
+    damped = {name: r for name, r in d.params.items() if r.mu is not None and r.grad is not None
+              and not optimizer.sized_by_peak(r.param, r.geometry)
+              and optimizer.transform_for(r.param, r.geometry).eps(ONE, ONE, ONE) is not None}
+    if not damped:
+        return []
+    try:
+        at_init = evaluate_resolved(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT),
+                                    d.evaluated_factors, unsettled=True)
+    except ScaleTooComplex as error:
+        return [f"the init-scale evaluation the damped steps' onset is read from outgrew the scale cap ({error})"]
+    if at_init.unsettled:
+        return ["the init-scale evaluation the damped steps' onset is read from did not settle: "
+                + "; ".join(at_init.unsettled)]
+    issues = []
+    for name, r in damped.items():
+        damped_at, init = r.eps_gradient or r.grad, at_init.params[name].grad if name in at_init.params else None
+        if init is not None and above_somewhere(damped_at, init):
+            issues.append(NotMaximal(
+                f"{name}'s damped step has its eps sized at the training-scale gradient {damped_at}, above its "
+                f"init-scale one {init}: at init the step is eps-dominated, linear in its gradient, and below its "
+                f"derived update by ({init} / {damped_at}) on the rays where that ratio is below 1", (name,),
+                "an eps sized at the init-scale gradient"))
+    return issues
+
+
 def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                 init: dict[str, Mono | str] | None) -> Derivation:
     stepped = unstepped_graph(graph, init)              # `_for`'s entries name only what the derivation steps
@@ -2852,6 +2882,8 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
                 _decide(d, INIT_SIZED_STEP, Decision.BOUNDED, f"{name}: below its update in training (NotMaximal)")
             else:
                 _decide(d, INIT_SIZED_STEP, Decision.DERIVED, f"{name}: its two gradients agree on every ray")
+    if d.assumptions.gradient_scale == GradientScale.TRAINING:
+        d.issues.extend(damped_onset_issues(graph, d, optimizer))
     from .onset import alignment_params, onset
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
     on = onset(graph, zero)             # with the graph's zero inits (`onset.zero_params`)

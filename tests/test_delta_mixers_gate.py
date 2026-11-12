@@ -15,11 +15,11 @@ import pytest
 
 from experiments.tp_engine_check import base_lr
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, limit_reference, parameterize
+from tensor_engine.assumptions import NotMaximal
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine.onset import orders
 from tensor_engine.parameterization import PRODUCT_COEFFICIENTS
 from tensor_engine.provenance import built_parts
-from tensor_engine.solve import peak_sized_step
 
 BASE = {"in": 8, "d": 16, "heads": 4, "dk": 4, "dv": 4, "hv": 16, "out": 8, "rank": 4}
 STEPS = 3
@@ -71,13 +71,11 @@ def real(rows) -> list:
 @pytest.mark.parametrize("opt", [SGD, ADAM], ids=lambda o: o.name)
 def test_the_kda_bottleneck_takes_the_readouts_and_the_input_layers_rules(opt):
     """f_down's input change is built through f_down^T (share 1: the cut removes nothing a weight reads along width),
-    so f_down's rule is the readout W_out's (muP's n^-1 init) and f_up's the input layer W_in's. Under SGD both steps
-    are sized at their training gradients, n^1/2 above their init ones, which the engine names (`peak_sized_step`)."""
+    so f_down's rule is the readout W_out's (muP's n^-1 init) and f_up's the input layer W_in's. Both steps are below
+    their derived updates at init, which the engine names (the test below)."""
     d = derived(True, opt)
     assert d.unresolved == []
-    sized = [] if opt is ADAM else [peak_sized_step(n, r, opt.noise_powers(r.param, r.geometry)[0])
-                                    for n, r in d.params.items() if n in ("f_down", "f_up")]
-    assert d.issues == sized
+    assert [(type(i), i.params) for i in d.issues] == [(NotMaximal, ("f_down",)), (NotMaximal, ("f_up",))]
     assert d.assumptions.propagation == Propagation()
     assert {p.use: p.share for p in built_parts(d)}["f_down"] == ONE
     rules = parameterize(d, opt)
@@ -90,7 +88,7 @@ def test_the_cuts_reading_of_the_bottleneck_input_saturates_the_limit():
     n^1/2 above the engine's), every other rule the engine's. h's change, built through f_down^T, is then read by
     f_down coherently at an n^1/2-too-large init: the decay's pre-activation grows and the limit leaves the bounded
     maps' domain at step 1. Under the engine's own rules it does not over three steps, and every row off the decay path
-    agrees (the decay path's own rows: the xfail below)."""
+    agrees (the decay path's own rows: the test below)."""
     d = derived(True, ADAM)
     cut = derive_for(mixer(True), ADAM, Assumptions(propagation=Propagation((("f_down", None),))))
     assert cut.params["f_down"].sigma == d.params["f_down"].sigma + (W * F(1, 2))
@@ -99,19 +97,23 @@ def test_the_cuts_reading_of_the_bottleneck_input_saturates_the_limit():
     assert [r for r in real(engine_rows(True, ADAM)) if r[1] not in DECAY_PATH] == []
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="task 133: the bottleneck's init gradients are n^-1/2 below its trained ones (f_down's a "
-                          "CLT sum through the random f_up; f_up's input c = f_down h is n^-1/2 at init), and Adam's "
-                          "eps at the trained ones damps the first steps by that much; the deficit sustains itself "
-                          "(f_up never aligns with the decay's gradient at a fixed step), so the decay's change is "
-                          "n^-1/2 in the limit, not Theta(1). SGD's same deficit is a named issue "
-                          "(`solve.peak_sized_step`)")
-def test_the_kda_decay_learns_at_the_engines_order_in_the_limit():
-    assert real(engine_rows(True, ADAM)) == []
+def test_the_engine_names_the_damped_onset_the_limit_shows():
+    """The bottleneck's init gradients are n^-1/2 below its trained ones (f_down's a CLT sum through the random f_up;
+    f_up's input c = f_down h is n^-1/2 at init), so Adam's eps at the trained ones damps the first steps by that much.
+    In the limit the deficit sustains itself (f_up never aligns with the decay's gradient at a fixed step): the decay
+    path's changes stay n^-1/2 over three steps. The engine names exactly those two steps (`solve.damped_onset_issues`,
+    SGD's counterpart `solve.peak_sized_step`)."""
+    d = derived(True, ADAM)
+    assert [i.params for i in d.issues] == [("f_down",), ("f_up",)]
+    assert all("damped step" in i for i in d.issues)
+    rows = real(engine_rows(True, ADAM))
+    assert {name for _, name, *_ in rows} == DECAY_PATH
+    assert {(name, step, tp - engine) for quantity, name, step, engine, tp in rows if quantity == "delta"} == {
+        (name, step, F(-1, 2)) for name in DECAY_PATH for step in range(1, STEPS + 1)}
 
 
 def test_eps_at_the_onset_gradients_closes_the_kda_decay_deficit():
-    """The xfail above is Adam's eps alone: each eps lowered to the smallest parameter-gradient order of the undamped
+    """The deficit above is Adam's eps alone: each eps lowered to the smallest parameter-gradient order of the undamped
     onset recurrence (`onset.orders`, damping off: f_down n^-1/2, f_up n^-3/2 at step 1, n^1/2 below the trained
     ones), every row of the limit agrees over three steps."""
     d = derived(True, ADAM)
