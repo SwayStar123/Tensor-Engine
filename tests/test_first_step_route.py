@@ -11,9 +11,11 @@ import numpy as np
 import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Graph, architecture_part, derive_for, parameterize
+from tensor_engine.exponents import ONE
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.model_zoo.models import topk_moe
 from tensor_engine.primitives import route as route_module
+from tensor_engine.primitives.grouped import GROUPED_BASE, grouped_block
 from tensor_engine.primitives.route import MOE_BASE, ROUTED_DRAW, WEIGHTS, moe_block
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -24,6 +26,7 @@ from tests.test_cross_arch import _dense_twin
 BATCH, SEQ = 4, 8
 SEED_BLOCK = 21                     # `hashed_seeds` block of this file
 SEEDS = 64
+SEQ_GROUPED = 16
 OPTIMIZERS = {"adam": ADAM, "sgd": SGD}
 # the model error of a gain: the router's score gradient <g, v_e> reads g independent of the selected member's own
 # output, which the final norm projects g off (unnormalised weights: -9%, findings 2026-11-12); the Gamma-matched root
@@ -32,7 +35,10 @@ OPTIMIZERS = {"adam": ADAM, "sgd": SGD}
 BUDGET = {"adam": 0.12, "sgd": 0.15}
 # a norm gain's (the vector class, `step_constants` docstring: 0.5-0.94 of the measurement), as on the dense twin
 GAPS = {("ln_f", 0)}
-VARIANTS = {"2/8 normalised": (2, 8, True), "1/4 unnormalised": (1, 4, False)}
+VARIANTS = {"2/8 normalised": (2, 8, True), "1/4 unnormalised": (1, 4, False), "1/32 unnormalised": (1, 32, False)}
+# the low-exposure gaps (`route.ROUTED_DRAW`): at k / N = 1 / 32 on 32 positions the experts read +18-21% and the router
+# +26% (the Gamma-matched root over few kept uses of a relu-sparse input; the router's own-output share)
+LOW_EXPOSURE = {"1/32 unnormalised": {("expert_up", 0), ("expert_down", 0), ("gate", 0)}}
 
 
 def moe(variant):
@@ -45,9 +51,9 @@ def base(variant):
     return {"vocab": 64, "d_model": 32, "ff": 64, "experts": members, "topk": top}
 
 
-def measure(graph, optimizer, sizes, groups=None, seeds=SEEDS, batch=BATCH, block=SEED_BLOCK):
+def measure(graph, optimizer, sizes, groups=None, seeds=SEEDS, batch=BATCH, block=SEED_BLOCK, seq=SEQ):
     derivation = derive_for(graph, optimizer, init_independent_of=("depth",))
-    return [measure_first_step(graph, optimizer, sizes, {}, batch=batch, seq=SEQ, seed=s, derivation=derivation,
+    return [measure_first_step(graph, optimizer, sizes, {}, batch=batch, seq=seq, seed=s, derivation=derivation,
                                groups=groups) for s in hashed_seeds(seeds, block)]
 
 
@@ -60,17 +66,18 @@ def predicted(optimizer, variant):
     return predict(moe(variant), OPTIMIZERS[optimizer], base(variant), {}, BATCH, SEQ)
 
 
-def assert_moe(sc, ms, optimizer):
-    assert_gains_within(sc, ms, lambda key: True, lambda key: BUDGET[optimizer], gaps=GAPS)
+def assert_moe(sc, ms, optimizer, variant=None):
+    gaps = GAPS | LOW_EXPOSURE.get(variant, set())
+    assert_gains_within(sc, ms, lambda key: True, lambda key: BUDGET[optimizer], gaps=gaps)
 
 
-@pytest.mark.parametrize("variant", VARIANTS)
-@pytest.mark.parametrize("optimizer", OPTIMIZERS)
+@pytest.mark.parametrize(("optimizer", "variant"), [(o, v) for o in OPTIMIZERS for v in VARIANTS
+                                                   if v not in LOW_EXPOSURE or o == "adam"])
 def test_routed_gains_match_the_executed_first_step(optimizer, variant):
     sc = predicted(optimizer, variant)
     assert {("expert_up", 0), ("expert_down", 0), ("gate", 0)} <= set(sc.params)
     assert ROUTED_DRAW in sc.stated
-    assert_moe(sc, measured(optimizer, variant), optimizer)
+    assert_moe(sc, measured(optimizer, variant), optimizer, variant)
 
 
 @functools.cache
@@ -101,20 +108,29 @@ def drawn_laws(monkeypatch, mutate=None):
     return laws
 
 
-@pytest.mark.parametrize("variant", VARIANTS)
-def test_each_expert_is_exposed_at_the_rules_exposure(monkeypatch, variant):
-    """The draw selects each member at the fraction its rules' `Exposure` gives (k / N at the base), and the expert
-    signal's mean square carries it: ROUTE_BACKWARD_VALUES's c^2 E[sum_S w^2] / N of the routed output's."""
+def test_the_draw_selects_each_member_at_its_rules_exposure_off_the_base(monkeypatch):
+    """At twice the base width (experts 8 -> 16, k fixed) the executed draw's selection frequency is the rules'
+    `Exposure` evaluated there (its constant times its growth), and the experts' laws carry it (`Routed.selected`)."""
+    graph = topk_moe(True, top=2, normalize=True, members=8)
     laws = drawn_laws(monkeypatch)
-    sc = predicted("adam", variant)
-    assert len(laws) == 1
-    derivation = derive_for(moe(variant), ADAM)
-    exposure = parameterize(derivation, ADAM)["expert_down"].exposure
-    assert exposure.constant == laws[0].exposure          # the base shape: the exposure's growth is 1
-    top, members, _ = VARIANTS[variant]
-    assert laws[0].exposure == top / members
-    signal = sc.params[("expert_down", 0)].law.delta.rms ** 2 / sc.backward["routed"][0]
-    assert signal == pytest.approx(laws[0].factors[WEIGHTS].ms)
+    sc = predict(graph, ADAM, base("2/8 normalised"), {"width": 2}, BATCH, SEQ)
+    exposure = parameterize(derive_for(graph, ADAM), ADAM)["expert_down"].exposure
+    assert exposure.scale != ONE
+    expected = float(exposure.constant) * exposure.scale.value(_ratios_of({"width": 2}))
+    assert laws[0].exposure == pytest.approx(expected) == 1 / 8
+    assert sc.params[("expert_down", 0)].law.delta.member.selected == laws[0].exposure
+
+
+def test_the_draws_standard_error_matches_its_spread_across_seeds(monkeypatch):
+    """`Factor.se` against the spread of the routed sum's and the scores' path mean squares over 8 draw seeds."""
+    laws = drawn_laws(monkeypatch)
+    for seed in range(8):
+        monkeypatch.setattr(route_module, "DRAW_SEED", seed)
+        predicted("adam", "1/4 unnormalised")
+    for read in (lambda law: law.out, lambda law: law.factors["scores"]):
+        ms, se = np.array([read(law).ms for law in laws]), np.mean([read(law).se for law in laws])
+        assert 0.005 < se < 0.02
+        assert 0.4 * se < ms.std(ddof=1) / ms.mean() < 2.5 * se        # chi(7) / sqrt(7) within [0.4, 1.6] at 99%
 
 
 def test_the_gain_gate_catches_expert_uses_read_as_every_position(monkeypatch):
@@ -237,3 +253,92 @@ def test_the_routed_kappa_carries_theorem_s_exposure(optimizer, power):
     exposure = TWIN["topk"] / TWIN["experts"]
     for name, ratio in kappa_ratios(OPTIMIZERS[optimizer], {**TWIN, "vocab": 4096}, 64).items():
         assert ratio == pytest.approx(exposure ** power, rel=0.01), name
+
+
+# ----- a sum of routed paths, and grouped weights without a route -----------------------------------------------------
+
+def two_paths():
+    """One member-private map read by two paths whose sum the route weights: up -> relu -> down1 plus up -> tanh ->
+    down2."""
+    g = Graph()
+    vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
+    experts, topk = g.dim("experts", base_size=8), g.dim("topk", base_size=2)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    x = g.norm(h, "ln")
+    scores = g.act(g.linear(x, experts, "gate"), "sigmoid", "scores")
+    up = g.grouped(x, experts, ff, "up")
+    values = g.add(g.grouped(g.act(up, "relu", "r1"), experts, d, "down1"),
+                   g.grouped(g.act(up, "tanh", "r2"), experts, d, "down2"), "values")
+    h = g.add(h, g.route(scores, values, experts, topk, "routed", normalize=True), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"))
+    return g
+
+
+def test_a_sum_of_routed_paths_keeps_its_member_factor():
+    """The two paths' gradients at ``up`` carry one factor per member and use: their sum keeps it (heavy-tailed, not a
+    Gaussian's kurtosis 3), so a rank-reading step on it is refused, not drawn as dense."""
+    sc = predict(two_paths(), ADAM, base("2/8 normalised"), {}, BATCH, SEQ)
+    delta = sc.params[("up", 0)].law.delta
+    assert delta.member.over.name == "experts" and delta.kurt > 3 * 3
+    with pytest.raises(FirstStepRefused, match="misses its members' masks"):
+        predict(two_paths(), MUON, base("2/8 normalised"), {}, BATCH, SEQ)
+
+
+def stacked(grouped: bool):
+    """x -> heads x head_dim -> silu -> merged -> W_out: a broadcast grouped weight merged, or one linear map onto the
+    merged dims (the same function at init: a stacked matrix)."""
+    g = Graph()
+    heads, head_dim, merged = g.dim("heads"), g.dim("head_dim", width=1), g.dim("merged", width=1)
+    x = g.norm(g.linear(g.input("tokens", g.dim("vocab")), g.dim("d_model", width=1), "embed"), "ln")
+    if grouped:
+        h = g.reshape(g.act(g.grouped(x, heads, head_dim, "W"), "silu", "a"), (merged,), "merge")
+    else:
+        h = g.act(g.linear(x, merged, "W"), "silu", "a")
+    g.loss(g.linear(h, g.dim("vocab_out"), "W_out"))
+    return g
+
+
+STACKED = {"vocab": 64, "d_model": 32, "heads": 4, "head_dim": 16, "merged": 64, "vocab_out": 64}
+
+
+@pytest.mark.parametrize("optimizer", OPTIMIZERS)
+def test_a_broadcast_grouped_weight_steps_as_its_stacked_matrix(optimizer):
+    """Under an entrywise step a broadcast group of 4 members is its stacked (4 x 16) x 32 matrix: the gain, the step's
+    size and the function-space step are the plain linear map's (`GradientLaw.members` in `ParamStep` and in
+    `function_space`'s Jacobian fluctuation over the members' rows)."""
+    opt = OPTIMIZERS[optimizer]
+    a, b = (predict(stacked(grouped), opt, STACKED, {}, BATCH, SEQ) for grouped in (True, False))
+    assert a.params[("W", 0)].law.members == 4 and b.params[("W", 0)].law.members == 1
+    assert a.params[("W", 0)].gain == pytest.approx(b.params[("W", 0)].gain, rel=1e-9)
+    assert a.params[("W", 0)].step_fro == pytest.approx(b.params[("W", 0)].step_fro, rel=1e-9)
+    for name in ({"W"}, None):
+        assert a.function_space(name) == pytest.approx(b.function_space(name), rel=1e-9)
+
+
+GROUPED_SEEDS = 32
+GROUPED_BUDGET = {"adam": 0.12, "muon": 0.15}          # the step_constants convention for Adam / Muon gains
+
+
+@functools.cache
+def grouped_measured(optimizer):
+    opt = {"adam": ADAM, "muon": MUON}[optimizer]
+    groups = {name: [name] for name in ("W_q", "W_block")}
+    return measure(grouped_block(), opt, GROUPED_BASE, groups, seeds=GROUPED_SEEDS, batch=2, block=SEED_BLOCK + 4,
+                   seq=SEQ_GROUPED)
+
+
+@pytest.mark.parametrize("optimizer", ["adam", "muon"])
+def test_grouped_block_steps_match_the_executed_first_step(optimizer):
+    """`grouped.grouped_block` (per-head broadcast and batched groups, no route): gains within the budget, the step's
+    size within 2%. Its function-space rms over-reads (Adam 1.17-1.19, Muon 1.30-1.33; the dense W_o 0.93), the
+    module docstring's lower bound failing for grouped weights (findings 2026-11-12): pinned, failing when it closes."""
+    opt = {"adam": ADAM, "muon": MUON}[optimizer]
+    sc, ms = predict(grouped_block(), opt, GROUPED_BASE, {}, 2, SEQ_GROUPED), grouped_measured(optimizer)
+    assert_gains_within(sc, ms, lambda key: key[0] in ("W_q", "W_block"), lambda key: GROUPED_BUDGET[optimizer])
+    k = sampling_sds(GROUPED_SEEDS, 2)
+    for name in ("W_q", "W_block"):
+        fro = np.array([m.step_fro[(name, 0)] for m in ms])
+        se = fro.std() / fro.mean() / np.sqrt(len(fro))
+        assert abs(sc.params[(name, 0)].step_fro / fro.mean() - 1) <= 0.02 + k * se
+        rms = np.array([m.rms[name] for m in ms])
+        assert sc.function_space({name})["rms"] / rms.mean() > 1.1, name

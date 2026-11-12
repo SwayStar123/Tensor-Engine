@@ -317,8 +317,10 @@ before they are relied on.
   add as sqrt(k) until k ~ 16 D (a fitted c ≈ 1/16, not derived) and coherently past it, so the aligned reading
   over-states them at k << D (conservative, not maximal) (2026-11-12).
 - A routed expert's first-step kappa against its dense layer's is Theorem S's sqrt(exposure) (Adam) and exposure (SGD)
-  once its K e uses are many and incoherent; the router's score gradient is within ±13% at init, off by the share of
-  the selected member's output in what a downstream norm or the loss reads (2026-11-12).
+  once its K e uses are many and incoherent. The routed gains hold within 6% (experts) and 13% (router) at
+  k / N = 2 / 8 and 1 / 4 on 32 positions; they over-read as the exposure falls (+21% / +25% at 1 / 32, +40% / +45% at
+  256 positions); the router's score gradient is off by the share of the selected member's output in what a
+  downstream norm or the loss reads. Grouped weights' `function_space` rms over-reads (1.17-1.33) (2026-11-12).
 - A derivation drops finite-width terms its claims contain (`Derivation.crossovers`, 2026-11-03); a dropped term lowers
   or raises a row by the sign with which its rule reads the claim, derived per row by probing (2026-11-04). Nearly
   every reached row is a tie of a claim-free and a claim-reading path, so its RMS² is a polynomial in the paths' claim

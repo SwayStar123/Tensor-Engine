@@ -49,7 +49,8 @@ probe's); these observations are not the regression acceptance bands. Tests allo
 gains and 30% for SGD, plus three measured standard errors (other fixtures declare their own bands). The vector class
 (norm gains and biases) is 0.5-0.94 of the measurement at widths 64-256; ``rms`` is a lower bound
 except where the rules over- or under-state the cross-use structure: Adam hidden 0.59-0.87 of the measurement, vector 0.45-0.69,
-Muon / HyperP hidden 0.39-0.61 (rising with width).
+Muon / HyperP hidden 0.39-0.61 (rising with width); grouped weights over-read it (Adam 1.17-1.19, Muon 1.30-1.33 on
+`grouped.grouped_block`, findings 2026-11-12).
 """
 from __future__ import annotations
 
@@ -94,13 +95,16 @@ class Routed:
     """A gradient a route's selection supports (`route.carried_selections`): per member of ``over`` and use, a factor
     shared by the member's coordinates (zero where the member is not selected) times a signal independent of it, both in
     the Stat's moments. ``factor``: that factor's kurtosis E r^4 / (E r^2)^2 and E|r| / sqrt(E r^2), which a sum over
-    a member's own coordinates keeps (`within_member`); None: not one factor (the scores' path). ``chain``: on the path
-    from the route's scores to their ranking tensor, each op's input gradient by its output's name, read on the route's
-    draw (`route.routed_law`); ``over`` None: a gradient on that path a map over the members has spread off the
-    selection."""
+    a member's own coordinates keeps (`within_member`: a batched group's backward, a sum of paths that carry it); None:
+    not one factor (the scores' path). ``chain``: on the path from the route's scores to their ranking tensor, each op's
+    input gradient by its output's name, read on the route's draw (`route.routed_law`); ``over`` None: a gradient on
+    that path a map over the members has spread off the selection. ``selected``: the fraction of (member, use) entries
+    the selection keeps (the exposure k / N; 1: spread), whose count over a parameter's uses `expected_l1` conditions
+    on."""
     over: object                                        # graph.Dim, or None
     factor: tuple[float, float] | None
     chain: Mapping[str, "Stat"] = field(default_factory=dict)
+    selected: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -569,8 +573,21 @@ def expected_l1(law: GradientLaw) -> float:
         return rows * k * c * d.rms * columns
     if law.uses == 1:
         return rows * k * d.abs * columns
-    nu = max(d.kurt * x.kurt / 3.0 - 1.0, 0.0)
-    return rows * law.cols * k * c * d.rms * x.rms * gamma_root_var(law.effective_uses, nu)
+    p = 1.0 if d.member is None else d.member.selected
+    nu = max(p * d.kurt * x.kurt / 3.0 - 1.0, 0.0)
+    return rows * law.cols * k * c * d.rms * x.rms * masked_root(law.effective_uses, nu, p)
+
+
+def masked_root(k: float, nu: float, p: float) -> float:
+    """E sqrt(Sum_{u <= k} m_u w_u) for k uses kept independently with probability p (a route's selection, `Routed`),
+    whose energies w have mean 1 over all uses and variance ``nu`` (over p^-2) among the kept: given the count M ~
+    Binomial(k, p) of kept uses, the Gamma-matched root of M of them (`gamma_root_var`), exactly averaged over M; for
+    p = 1, `gamma_root_var`. A non-integer k (correlated uses) is rounded for the count."""
+    if p >= 1.0:
+        return gamma_root_var(k, nu)
+    n = int(round(k))
+    pmf = np.exp(_log_binom_pmf(n, p))
+    return float(sum(pmf[m] * gamma_root_var(m, nu) for m in range(1, n + 1))) / math.sqrt(p)
 
 
 def expected_f2(law: GradientLaw) -> float:
@@ -634,6 +651,7 @@ class StepContext:
     loss_rows: int = 1                                  # the loss's rows, batch x its positions: the mean loss's divisor
     stated: dict = field(default_factory=dict)          # the assumptions the rules applied (`state`), in order
     forward: dict = field(default_factory=dict)         # tensor name -> its latest forward Stat (this layer's)
+    draws: dict = field(default_factory=dict)           # the routes' draws (`route.routed_law`) by route and scale
 
     def state(self, assumption: Stated) -> None:
         """Record an assumption a rule applied (reported by `StepConstants.stated`)."""
@@ -1532,6 +1550,18 @@ def _correlated(stat: Stat) -> Stat:
     return replace(stat, rho=stat.uses.mean, rho_across=stat.uses.across_mean)
 
 
+def _merged_routed(out: Stat, members: list) -> Stat:
+    """The sum of routed paths (`Routed`) that carry one factor per member and use, the same on every path: that factor
+    times their summed signals (`within_member`); any other mix (a dense path, the scores' path, two selections) is
+    refused."""
+    first = members[0]
+    if any(m is None or m.chain or m.factor is None or (m.over, m.factor, m.selected) !=
+           (first.over, first.factor, first.selected) for m in members):
+        raise FirstStepRefused("gradient paths of one tensor that do not carry one route's member factor alike "
+                               "(`Stat.member`): their sum's law is not derived")
+    return within_member(out, first)
+
+
 def _total(parts: list[Stat]) -> Stat:
     """The gradient of a tensor read by several ops: independent paths add in mean square (a single path keeps its mean absolute
     value, several are read as Gaussian); the use correlations, the Jacobian sharing and its anisotropy are the energy-weighted
@@ -1573,6 +1603,9 @@ def _total(parts: list[Stat]) -> Stat:
                sum(wi * p.share for wi, p in zip(w, active_parts)), any(p.mixed for p in active_parts),
                sum(wi * p.inv_width for wi, p in zip(w, active_parts)), positions=positions,
                loss_kernel=loss_kernel, key_uses=key_uses)
+    routed = [p.member for p in active_parts]
+    if any(m is not None for m in routed):
+        out = _merged_routed(out, routed)
     profiles = [p.profile for p in active_parts if p.profile is not None]
     if not profiles:
         return out

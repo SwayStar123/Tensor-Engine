@@ -13,8 +13,9 @@ across members (claims.SPARSE_ALIGNED_SUM's regime); when only k of the G member
 routed group: `Graph.route` sets the op's ``support`` = k from the dims), that aligned sum is supported on the k active
 members: (k + G) / 2 over the gradient's RMS taken over all members, not G. A batched use sums
 nothing over the members (each member's input gradient is its own output gradient's): the linear map's rule.
-Its first step (`Linear.first_step`) is one member's law times the member count; a routed member's signal carries
-its selection (`step_constants.Stat.member`).
+Its first step (`Linear.first_step`) is one member's law times the member count. A routed signal
+(`step_constants.Stat.member`) keeps its member factor through a batched use (`within_member`: the sum is over the
+member's own outputs) and loses it through a broadcast one (the sum is over the members).
 """
 from __future__ import annotations
 

@@ -222,10 +222,19 @@ ROUTED_DRAW = Stated(
     "maps to the scores and the executed route; the members' outputs projected on the output gradient i.i.d. standard "
     "Gaussians (member-private values, checked; gradient independence). Two uses' factors correlate as a function of "
     "their ranking tensors' correlation, interpolated on a grid (an indicator's mean correlation read as one value, as "
-    "`mapped_uses`). Monte Carlo error O(positions^-1/2). The selection is piecewise constant: only the selected "
-    "weights' derivatives, through the maps' derivatives at the selected entries, reach the router. The selection's "
-    "dependence on the members' and the router's input coordinates (through the router's row, O(1 / fan-in) per "
-    "coordinate) is dropped")
+    "`mapped_uses`). Its own relative standard error (`Factor.se`) is about 1.1% on the routed sum, 1.1-1.5% on the "
+    "scores' path, under 0.3% on the values' factor at 2^14 positions (the spread across draw seeds agrees). The "
+    "selection is piecewise constant: only the selected weights' derivatives, through the maps' derivatives at the "
+    "selected entries, reach the router. The selection's dependence on the members' and the router's input coordinates "
+    "(through the router's row, O(1 / fan-in) per coordinate) is dropped. A parameter's kept uses are counted as "
+    "independent Bernoulli(k / N) (`step_constants.masked_root`, exact given that): a router that reads tokens keeps "
+    "a member's uses on the few tokens routed to it, which the count misses and which grows with the batch. Measured "
+    "(predicted over executed gains, `topk_moe`, 32 positions; findings 2026-11-12): experts within +6% and the "
+    "router within 13% at k / N = 2 / 8 and 1 / 4; +10% and +14% at 1 / 8; +15% and +5% at 2 / 32 normalised; "
+    "+18-21% and +26% at 1 / 32; at 256 positions +18% and +12% at 2 / 32, +40% and +45% at 1 / 32. The excess "
+    "grows as the exposure falls: the Gamma-matched root over few kept uses of a relu-sparse input (+8% at K k / N "
+    "= 1), the token concentration, and the router's own-output share (`<g, v_e>` reads g independent of v_e, which a "
+    "downstream norm or the loss sees)")
 
 ZERO_SELECTION_BIAS = Stated(
     "selection bias zero at the first step",
@@ -557,11 +566,12 @@ class Route(Primitive):
             x = replace(values, rms=values.rms * math.sqrt(f.ms), abs_mean=values.rms * f.abs,
                         uses=hadamard(v_uses, mapped[name]))
             return replace(product_stat(sc, g, x, count=d), abs_mean=math.sqrt(d) * g.rms * values.rms * f.abs,
-                           kurt=f.kurt, member=Routed(over if f.selected else None, None, chain))
+                           kurt=f.kurt, member=Routed(over, None, chain, law.exposure) if f.selected else
+                           Routed(None, None, chain))
 
         def backward(g):
             r = factor_stat(weights, mapped[WEIGHTS], g.positions)
-            dv = replace(product_stat(sc, g, r), member=Routed(over, (r.kurt, r.abs / r.rms)))
+            dv = replace(product_stat(sc, g, r), member=Routed(over, (r.kurt, r.abs / r.rms), selected=law.exposure))
             chain: dict = {}
             chain.update({cop.output.name: path(g, cop.inputs[0].name, chain) for cop in law.chain})
             return path(g, op.inputs[0].name, chain), dv
@@ -641,7 +651,7 @@ class Route(Primitive):
 
 
 # `routed_law`'s draw: positions, and the grid of ranking-tensor correlations its factors' correlations are read on
-DRAW_POSITIONS = 1 << 14
+DRAW_POSITIONS, DRAW_SEED = 1 << 14, 0
 CORRELATIONS = np.linspace(-1.0, 1.0, 21)
 WEIGHTS = "weights"                         # `RoutedLaw.factors`' key of the values' factor r = c w_e 1[e in S]
 
@@ -656,6 +666,7 @@ class Factor:
     kurt: float
     correlation: object                     # vectorised: correlation -> correlation
     selected: bool = True
+    se: float = 0.0                         # the draw's relative standard error of ``ms`` (`relative_se`)
 
 
 @dataclass(frozen=True)
@@ -705,11 +716,15 @@ def routed_law(op: Op, sc) -> RoutedLaw:
     if op.attrs["selection_bias"]:
         sc.state(ZERO_SELECTION_BIAS)
     n, k, scale = ctx.size(over), executed_k(op, ctx), executed_scale(op, ctx)
-    generator = torch.Generator().manual_seed(0)
+    rms = sc.forward[t.name].rms
+    key = (id(op), rms, n, k, scale)            # a depth stack's layers at one ranking scale share the draw
+    if key in sc.draws:
+        return sc.draws[key]
+    generator = torch.Generator().manual_seed(DRAW_SEED)
 
     def normal(*shape):
         return torch.randn(*shape, generator=generator, dtype=torch.float64)
-    ranking = normal(DRAW_POSITIONS, 1, n) * sc.forward[t.name].rms
+    ranking = normal(DRAW_POSITIONS, 1, n) * rms
     other, y = normal(DRAW_POSITIONS, 1, n), normal(DRAW_POSITIONS, 1, n, 1)
 
     def run(r):
@@ -730,7 +745,11 @@ def routed_law(op: Op, sc) -> RoutedLaw:
         mask = torch.zeros(DRAW_POSITIONS, 1, n, dtype=torch.float64).scatter_(-1, index, 1.0)
         return out.detach().reshape(-1).numpy(), {name: g.numpy() for name, g in grads.items()}, mask.numpy()
     out, factors, mask = run(ranking)
-    pairs = [run(rho * ranking + math.sqrt(1.0 - rho * rho) * other)[1] for rho in CORRELATIONS]
+    cross = {name: [] for name in factors}          # E f f' at each grid correlation, accumulated one run at a time
+    for rho in CORRELATIONS:
+        paired = run(rho * ranking + math.sqrt(1.0 - rho * rho) * other)[1]
+        for name, f in factors.items():
+            cross[name].append(float(np.mean(f * paired[name])))
 
     def factor(name, f):
         ms = float(np.mean(f * f))
@@ -739,15 +758,24 @@ def routed_law(op: Op, sc) -> RoutedLaw:
         # off the selection only rounding (normalised weights cancel a softmax's normaliser exactly)
         off = float(np.max(np.abs(f[mask.reshape(f.shape) == 0.0]), initial=0.0))
         selected = off <= 1e-9 * float(np.max(np.abs(f)))
-        grid = np.array([float(np.mean(f * p[name])) / ms for p in pairs])
+        grid = np.array(cross[name]) / ms
 
         def correlation(z, grid=grid):
             return np.interp(z, CORRELATIONS, grid)
-        return Factor(ms, float(np.mean(np.abs(f))), float(np.mean(f ** 4)) / ms ** 2, correlation, selected)
+        return Factor(ms, float(np.mean(np.abs(f))), float(np.mean(f ** 4)) / ms ** 2, correlation, selected,
+                      relative_se(np.sum(f * f, axis=-1)))
     ms = float(np.mean(out * out))
-    routed = Factor(ms, float(np.mean(np.abs(out))), float(np.mean(out ** 4)) / ms ** 2, None)
-    return RoutedLaw(float(mask.mean()), routed, {name: factor(name, f) for name, f in factors.items()}, tuple(chain),
-                     t.name)
+    routed = Factor(ms, float(np.mean(np.abs(out))), float(np.mean(out ** 4)) / ms ** 2, None,
+                    se=relative_se(out * out))
+    law = RoutedLaw(float(mask.mean()), routed, {name: factor(name, f) for name, f in factors.items()}, tuple(chain),
+                    t.name)
+    sc.draws[key] = law
+    return law
+
+
+def relative_se(energies) -> float:
+    """The Monte Carlo standard error of the mean of the draw's per-position ``energies``, over that mean."""
+    return float(np.std(energies) / np.mean(energies) / math.sqrt(len(energies)))
 
 
 ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant", "support_spreads")

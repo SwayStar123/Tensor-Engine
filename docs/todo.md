@@ -16,8 +16,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   Open: `architecture_part` cannot check its optimizer against the one the models' rules were rendered for (rules
   record none). Open in its κ: sink attention over keys or values correlated across positions (token inputs) and a drawn sink;
   a route under a rank-reading or drawn step (Muon: its Gaussian draw misses the members' masks) or whose ranking tensor
-  is not a random map's own rows (refused); a selection bias read at zero (stated); the router's score gradient reads
-  g independent of the selected member's output (±13% at init, findings 2026-11-12).
+  is not a random map's own rows (refused); a selection bias read at zero (stated); the routed gains' excess at low
+  exposure (+21% / +25% at k / N = 1 / 32, +40% / +45% at 256 positions: relu-sparse roots over few kept uses, token
+  concentration, the router's own-output share; findings 2026-11-12); grouped weights' rms over-read (1.17-1.33).
   First-step gaps left by concat / slice: a law per feature column (feature concat of parts of unequal mean square,
   refused), the joint law of several signal parts along positions (refused), a gradient profile through expand / mix /
   contract (undeclared: refused) or into a weight shared by prefix coordinates of unequal profile (refused); `Concat.predict` weights feature parts alike against `concat_forward` (size-weighted).

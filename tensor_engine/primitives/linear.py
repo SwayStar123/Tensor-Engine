@@ -164,7 +164,9 @@ def spatial(op, ctx) -> dict:
 class Linear(Primitive):
     kind = "linear"
     first_step_profile = MAPS  # `Stat.profile`: its random map flattens it; the gradient law reads it per row
-    first_step_routed = True        # `within_member` on a member's own coordinates; its law reads the masked signal
+    # an input that keeps the group (a batched group's) sums a member's own outputs: `within_member`; one without it
+    # (a broadcast group's) sums the members: dense. Its law reads the masked signal
+    first_step_routed = True
     sums = Sums.DECLARED
     equivariant = True
     affine = True
