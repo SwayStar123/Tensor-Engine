@@ -2,7 +2,6 @@
    from table columns before every transposed use of C, so the concatenated transposed table of C keeps its Gram form
    against the span's complement (rank ≤ d) and against the span (rank ≤ cS), each outside probability
    2·9^r e^{-u}, r the number of transposed uses of C (`site_tail_perp`, `site_tail_span`; `table_tail`). -/
-import TensorEngine.Proofs.Programs.General.X.MlpNet
 import TensorEngine.Proofs.TransposeBounds.SumProj
 
 open Finset MeasureTheory

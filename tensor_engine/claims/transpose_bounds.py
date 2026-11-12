@@ -14,8 +14,8 @@ from fractions import Fraction
 from .core import Claim, claim_exports
 
 AREA = "TransposeBounds"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TransposeBounds.Limit", "TensorEngine.Proofs.TransposeBounds.Program",
-                                 "TensorEngine.Proofs.TransposeBounds.SumExec", "TensorEngine.Proofs.VardimReal.Coupled")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TransposeBounds.Limit", "TensorEngine.Proofs.TransposeBounds.SumExec",
+                                 "TensorEngine.Proofs.VardimReal.Coupled")
 LEAN_OPENS = ("Finset", "MeasureTheory", "Filter", "Topology")
 EXTRA_THEOREMS: tuple[str, ...] = ("TransposeBounds.sandwich_witness", "TransposeBounds.unordered_witness",
                                    "TransposeBounds.radial_witness", "TransposeBounds.separated_witness",
@@ -163,7 +163,7 @@ def _band(constants, rho, counts, sources, delta, d):
 TRANSPOSE_EVENT_PROGRAM = Claim(
     name="transpose_event_program",
     used_by=("chronology.analyse / ordered (standalone per-vector ordering and cap certificates) and "
-             "chronology.band (finite-width band with exact source multiplicities); no stored-gradient discharge"),
+             "chronology.Chronology.band (finite-width band with exact source multiplicities); no stored-gradient discharge"),
     statement=("P51 Theorem 1A on the executed program (GenX): matrix-vector uses Ops.linear / Ops.linearT of iid "
                "Gaussian sources (N x N), every input a measurable function of earlier outputs and of fixed data "
                "(norms, empirical moments, gates and the loss gradient allowed). Certified source w: the top-left "

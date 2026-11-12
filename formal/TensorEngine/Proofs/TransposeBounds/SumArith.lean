@@ -1,7 +1,7 @@
 /- Arithmetic and finite-sum steps of P51 §4.5 (a sum of transposed vectors): a symmetric idempotent matrix contracts
    (`proj_sq_le`), vectors with ‖b_k‖² ≤ c_k² Δ_k sum to ‖Σ b_k‖² ≤ (Σ c_k²)(Σ Δ_k) (`sum_family_sq_le`), and the site
    arithmetic under u/d ≤ ε²/(1024 J (1 + R)) (`site_arith`). -/
-import TensorEngine.Proofs.TransposeBounds.Event
+import Mathlib.Analysis.InnerProductSpace.PiL2
 
 open Finset
 
