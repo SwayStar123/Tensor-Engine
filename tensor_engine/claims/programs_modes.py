@@ -35,10 +35,10 @@ NETSOR_GENERAL_MODES = Claim(
                "`conj:NetsorTMeanConvergence`); (3) E ψ(row_β) → E ψ(Z) uniformly in β; (4) under any coupling of "
                "the widths and any sub-σ-algebra B, E[average | B] → E ψ(Z) in L¹, and a.s. for bounded ψ. (5) For "
                "every r, r distinct rows → r iid copies of Z in distribution (all bounded continuous tests of the "
-               "r×k matrix), uniformly over injective tuples; r = 1 is one row. Proof: the program is the one-class "
-               "VarDim program (L^r from `netsor_master_vardim_real_pl`; its equivariance gives (1)); conditional "
-               "Jensen, dominated convergence of tail suprema; exchangeable sampling (o(n^r) coincidences) on "
-               "products of bounded PL tests, tightness and a point-separating algebra. Open: discontinuous ψ (G5)."),
+               "r×k matrix), uniformly over injective tuples. Proof: the program is the one-class VarDim program "
+               "(`netsor_master_vardim_real_pl`); conditional Jensen, dominated convergence of tail suprema; "
+               "exchangeable sampling on products of bounded PL tests, tightness and a point-separating algebra. "
+               "Open: initial vectors 𝒱; discontinuous ψ (G5)."),
     terms=(),
     lean_identity=f"""
 ∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),

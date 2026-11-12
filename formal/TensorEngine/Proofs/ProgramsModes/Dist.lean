@@ -4,6 +4,7 @@
    averages). `rows_dist`: the r×k matrix → r iid copies of Z (tightness from the rows' first moments; the algebra
    spanned by such products separates points: `ProbabilityMeasure.tendsto_of_tight_of_separatesPoints`). -/
 import Mathlib.MeasureTheory.Measure.LevyConvergence
+import TensorEngine.Proofs.Programs.Univ.Layered.Inputs
 import TensorEngine.Proofs.ProgramsModes.Mean
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
@@ -16,11 +17,6 @@ namespace TensorEngine.ProgramsModes
 open Programs
 
 variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} {K : ℕ}
-
-lemma pl_const_mul {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hf : Limits.PseudoLipschitz f L p) (a : ℝ) :
-    Limits.PseudoLipschitz (fun u => a * f u) (|a| * |L|) p := fun u v => by
-  rw [← mul_sub, abs_mul, mul_assoc, mul_assoc]
-  exact mul_le_mul_of_nonneg_left (by simpa only [mul_assoc] using hf.abs_const u v) (abs_nonneg _)
 
 /-- **r distinct rows converge jointly to r iid copies of Z** on products of bounded pseudo-Lipschitz tests,
     uniformly over injective tuples. -/
@@ -41,7 +37,8 @@ theorem rows_prod (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz 
   have hg1 : ∀ i x, |g i x| ≤ 1 := fun i x => by
     rw [abs_mul, abs_inv, abs_of_pos hC0, inv_mul_le_iff₀ hC0, mul_one]
     exact hfC i x
-  have hgpl : ∀ i, Limits.PseudoLipschitz (g i) (|C⁻¹| * |Ls i|) (ps i) := fun i => pl_const_mul (hpl i) _
+  have hgpl : ∀ i, Limits.PseudoLipschitz (g i) (|C⁻¹| * |Ls i|) (ps i) := fun i =>
+    Univ.pl_const_mul _ (hpl i)
   have hgm : ∀ i, Measurable (g i) := fun i => (hgpl i).continuous.measurable
   have hG : ∀ n, Measurable (gvarsT mat tr σ φ n K) := fun n =>
     measurable_gvarsT (mat := mat) (tr := tr) (σ := σ) hφm (n := n) K
@@ -97,32 +94,6 @@ theorem rows_prod (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz 
     _ < ε / 2 + ε / 2 := add_lt_add h1 h2
     _ = ε := add_halves ε
 
-lemma pl_mul {k : ℕ} {f h : (Fin k → ℝ) → ℝ} {Lf Lh Cf Ch : ℝ} {pf ph : ℕ} (hf : Limits.PseudoLipschitz f Lf pf)
-    (hh : Limits.PseudoLipschitz h Lh ph) (hCf : ∀ x, |f x| ≤ Cf) (hCh : ∀ x, |h x| ≤ Ch) :
-    Limits.PseudoLipschitz (fun u => f u * h u) (|Cf| * |Lh| + |Ch| * |Lf|) (pf + ph) := fun u v => by
-  have hB : (1 : ℝ) ≤ 1 + ‖u‖ + ‖v‖ := by linarith [norm_nonneg u, norm_nonneg v]
-  set B := 1 + ‖u‖ + ‖v‖
-  set d := ‖u - v‖
-  have hd : 0 ≤ d := norm_nonneg _
-  have q1 : |Cf| * (|Lh| * B ^ ph * d) ≤ |Cf| * |Lh| * B ^ (pf + ph) * d := by
-    calc |Cf| * (|Lh| * B ^ ph * d) = (|Cf| * |Lh| * d) * B ^ ph := by ring
-      _ ≤ (|Cf| * |Lh| * d) * B ^ (pf + ph) :=
-          mul_le_mul_of_nonneg_left (pow_le_pow_right₀ hB (by omega)) (by positivity)
-      _ = _ := by ring
-  have q2 : |Ch| * (|Lf| * B ^ pf * d) ≤ |Ch| * |Lf| * B ^ (pf + ph) * d := by
-    calc |Ch| * (|Lf| * B ^ pf * d) = (|Ch| * |Lf| * d) * B ^ pf := by ring
-      _ ≤ (|Ch| * |Lf| * d) * B ^ (pf + ph) :=
-          mul_le_mul_of_nonneg_left (pow_le_pow_right₀ hB (by omega)) (by positivity)
-      _ = _ := by ring
-  calc |f u * h u - f v * h v| = |f u * (h u - h v) + h v * (f u - f v)| := by ring_nf
-    _ ≤ |f u| * |h u - h v| + |h v| * |f u - f v| := by
-        rw [← abs_mul, ← abs_mul]
-        exact abs_add_le _ _
-    _ ≤ |Cf| * (|Lh| * B ^ ph * d) + |Ch| * (|Lf| * B ^ pf * d) :=
-        add_le_add (mul_le_mul ((hCf u).trans (le_abs_self _)) (hh.abs_const u v) (abs_nonneg _) (abs_nonneg _))
-          (mul_le_mul ((hCh v).trans (le_abs_self _)) (hf.abs_const u v) (abs_nonneg _) (abs_nonneg _))
-    _ ≤ _ := by linarith
-
 /-- Products of bounded pseudo-Lipschitz tests of the r rows. -/
 def prodTests (r K : ℕ) : Set ((Fin r → Fin K → ℝ) →ᵇ ℝ) :=
   {G | ∃ g : Fin r → (Fin K → ℝ) → ℝ, (∀ i, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (g i) L p) ∧
@@ -139,7 +110,7 @@ lemma mul_mem_prodTests {r K : ℕ} {G H : (Fin r → Fin K → ℝ) →ᵇ ℝ}
   choose Lh ph hLh using hhpl
   choose Cg hCg using hgb
   choose Ch hCh using hhb
-  refine ⟨fun i u => g i u * h i u, fun i => ⟨_, _, pl_mul (hLg i) (hLh i) (hCg i) (hCh i)⟩,
+  refine ⟨fun i u => g i u * h i u, fun i => ⟨_, _, Programs.PseudoLipschitz.mul' (hLg i) (hLh i)⟩,
     fun i => ⟨Cg i * Ch i, fun x => ?_⟩, fun x => ?_⟩
   · rw [abs_mul]
     exact mul_le_mul (hCg i x) (hCh i x) (abs_nonneg _) ((abs_nonneg _).trans (hCg i x))
