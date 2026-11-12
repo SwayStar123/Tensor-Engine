@@ -991,7 +991,7 @@ p ∈ [1,∞). In either setup, if the initial scalars are all Õ(n^-1/2) then c
 | TP3 rank stability | `netsor_rank_stability(_rate)` | exact at every n (stronger), but only for the inputs of zero-pivot uses; any y, y^i and ker K = ker K̊ missing (G4) | — | PARTIAL |
 | TP3 NETSOR⊤⁺ PL | `netsor_moment_master_theorem`, `netsor_moment_master_rate` | `RankStableI SummableRate` ⇐ Yang's rank stability under the product coupling; random 𝒞 missing (G1); A3(1) continuous-only parameter moments (G1) | — | COVERED (with G1) |
 | TP3 NETSOR⊤⁺ param.-controlled | `netsor_moment_master_stable(_as)`, `netsor_piecewise_master_theorem` | no rank hyp. (stronger); row-Lipschitz ⊂ PC, degree-1 tests, no external Θ (G1, G5, G8) | — | PARTIAL |
-| TP3 NoRS = TP4 Thm 7.4 = TP2b | `netsor_moment_master_moments` (every degree ⇔ `MomBdd`), `_zdot` (`ZdotMom` ⇒ `MomBdd`), `_rank_opp` (`RankStableOpp`), `netsor_moment_master_stable_as` (a.s., degree 1, `StableLipAt`) | rank-free at every degree only under `RankStableOpp` (G7); a.s. beyond `StableLipAt` / degree 1 (G8); initial scalars (G1); Def 7.3 / Rem F.2 Ż at zero pivots (G3) | TP3's proof has a gap (`lemma:ADeltah` asserted, cases 1–2 condition on the core set only, P:3932 normalisation; tp3 9a#12, #13, #15; findings 2026-10-31); TP4 and TP2b inherit it. No counterexample; numerics agree | PARTIAL |
+| TP3 NoRS = TP4 Thm 7.4 = TP2b | `netsor_moment_master_moments` (every degree ⇔ `MomBdd`), `_zdot` (`ZdotMom` ⇒ `MomBdd`), `_rank_opp` (`RankStableOpp`), `netsor_moment_master_stable_as` (a.s., degree 1, `StableLipAt`) | rank-free at every degree only under `RankStableOpp` (G7); a.s. beyond `StableLipAt` / degree 1 (G8); initial scalars: deterministic, `StableLipAt` route only (`netsor_initial_scalars`, G1); Def 7.3 / Rem F.2 Ż at zero pivots (G3) | TP3's proof has a gap (`lemma:ADeltah` asserted, cases 1–2 condition on the core set only, P:3932 normalisation; tp3 9a#12, #13, #15; findings 2026-10-31); TP4 and TP2b inherit it. No counterexample; numerics agree | PARTIAL |
 | TP3 VarDim NETSOR⊤ / ⁺ | `netsor_master_vardim_real_pl`, `cdc_plus_master_real_ratios`, `cdc_plus_master_commensurate` | in probability and Lʳ only; ⁺ at real ratios: degree 1, feedback class (G9) | — | PARTIAL |
 | TP4b Thm 2.6.10 | no language with OuterNonlin; instances `adam_net_avg_limit`, `adam_batch_limit`, `attention_adam_limit`, …; `Outer.outer_lln` (order 2, in prob.) | no general theorem; order ≥ 3 (Baranyai); a.s.; L^p non-Gaussian; Õ(n^-1/2) (G10); instances need no rank hyp. | — | OPEN (instances PARTIAL) |
 
@@ -1001,9 +1001,10 @@ Effort: **L** = Lean engineering on existing machinery; **H** = hard, a gpt-6-pr
 - **G1 (L)** Inputs and scalars. Done: Gaussian initial vectors, rows iid N(μ, S) (any S) independent of the
   matrices (`netsor_initial_vectors`, `Programs/Initial/`): exact encoding by d fresh matrices on the input 1 and
   v = μ + √S ξ inside φ, ψ; law equal at every n; limit row (μ + √S ξ_(<d), Z); bad events in every rate ideal
-  and a.s., moment-free or under the encoding's `RankStableI`. Open: initial / random scalars θ → θ̊ (a.s. or in
-  probability, width-dependent; only under rank hypotheses or on the rank-free routes, the rank-free JointPL case is
-  G7), external parameters Θ in φ and ψ, A3(1) continuous parameter-only moments.
+  and a.s., moment-free or under the encoding's `RankStableI`. Done: deterministic width-dependent scalars c n → c₀
+  (n^-a factors) on the rank-free `StableLipAt` route (`netsor_initial_scalars`, degree-1 tests, every rate ideal,
+  a.s.). Open: scalars under `RankStableG/I` with JointPL φ (needs the row-map parameters extended by the scalars),
+  random scalars, external parameters Θ in φ and ψ, A3(1) continuous parameter-only moments.
 - **G2 (L)** TP2's Gaussian limit: BP-like ⇒ every c*_tk = 0 ⇒ the limit is N(μ, Σ) with `eqn:extendedMuSigma`.
 - **G3 (L)** Def 7.3 / Rem F.2: Lean's Ż equals Yang's at zero opposite-class pivots (pseudoinverse form).
 - **G4 (L)** Rank and zero stability for any vectors (ker K = ker K̊), NETSOR⊤ and rank-stable NETSOR⊤⁺.

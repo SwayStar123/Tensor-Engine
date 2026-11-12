@@ -7,6 +7,7 @@ import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
 import TensorEngine.Proofs.ProgramsAS.StableDefs
 import TensorEngine.Proofs.ProgramsAS.WitnessDefs
 import TensorEngine.Proofs.Programs.Initial.Defs
+import TensorEngine.Proofs.ProgramsAS.ScalarDefs
 open MeasureTheory
 open ProbabilityTheory
 open scoped MatrixOrder
@@ -393,5 +394,26 @@ def netsor_initial_vectors_identity : Prop :=
         (∀ (f : (Fin (d + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
           ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ j, f (Fin.append ((q n ω).1 j) (Programs.IV.gvarsV mat tr σ φ ψ n (q n ω).1 K (q n ω).2 j))) / n) Filter.atTop (nhds (∫ ξ, f (Programs.IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ) ∂(Programs.stdPi (d + K))))) ∧
         ∀ᵐ ω ∂P, ∀ b ≤ K, Filter.Tendsto (fun n => Programs.IV.momV ψ (q n ω).1 (Programs.IV.gvarsV mat tr σ φ ψ n (q n ω).1 K (q n ω).2) b) Filter.atTop (nhds (Programs.IV.momLimV mat tr σ φ ψ μ (CFC.sqrt S) K b))))
+
+/-- NETSOR⊤+ whose inputs and moments read r deterministic scalars c n at width n (`ProgramsAS.xS`: σ_k φ_k(c n; m; g_j), ψ_b(c n; m; g_j)) with c n → c₀. Hypotheses: (scalars, moments) as one coefficient vector (`joinS`) is `StableLipAt 0` for the inputs and `StableLipAt 1` for the moments at (c₀, m*), m* the limit moments of the program at c₀ (`atS`). No rank hypothesis. (1) For every rate ideal I, degree-1 test averages and every moment have bad events in I against the limits of the program at c₀; (2) a.s. under any coupling. Proof: `frozen_close_I` with the scalar errors joined to the moment errors (`scalar_close_I`). Not covered: random scalars, and the rank-hypothesis (JointPL) route, which needs the row-map parameters extended by the scalars.
+    Used by: TP IV Setup 7.2's initial scalars, chiefly the width-dependent factors n^-a of abc-parametrizations and schedules (c n → c₀), in the rank-free master theorem: extends `netsor_moment_master_stable_as`. -/
+def netsor_initial_scalars_identity : Prop :=
+  ∀ {M r : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
+    (φ ψ : (k : ℕ) → (Fin r → ℝ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (c : ℕ → Fin r → ℝ) (c₀ : Fin r → ℝ) (K : ℕ),
+    Filter.Tendsto c Filter.atTop (nhds c₀) →
+    (∀ k < K, ProgramsAS.StableLipAt 0 (ProgramsAS.joinS φ k)
+      (Fin.append c₀ fun b : Fin k => Programs.GenX.momStar mat tr σ (ProgramsAS.atS φ c₀) (ProgramsAS.atS ψ c₀) K b)) →
+    (∀ b ≤ K, ProgramsAS.StableLipAt 1 (ProgramsAS.joinS ψ b)
+      (Fin.append c₀ fun b' : Fin b => Programs.GenX.momStar mat tr σ (ProgramsAS.atS φ c₀) (ProgramsAS.atS ψ c₀) K b')) →
+    (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I →
+      (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+        I (fun n => Programs.matsLaw M n {Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT mat tr (ProgramsAS.xS σ φ ψ c) n K Ws i)) / n - ∫ ξ, f (Programs.GenX.zG mat tr σ (ProgramsAS.atS φ c₀) K (Programs.GenX.thetaStarG mat tr σ (ProgramsAS.atS φ c₀) (ProgramsAS.atS ψ c₀) K K) ξ) ∂(Programs.stdPi K)|})) ∧
+      (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+        I (fun n => Programs.matsLaw M n {Ws | ε ≤ |Programs.GenX.momF (ProgramsAS.atS ψ (c n)) (Programs.GenX.gvarsT mat tr (ProgramsAS.xS σ φ ψ c) n K Ws) b - Programs.GenX.momStar mat tr σ (ProgramsAS.atS φ c₀) (ProgramsAS.atS ψ c₀) K b|}))) ∧
+    (∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx M n → ℝ),
+      (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
+      (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
+        ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ i, f (Programs.GenX.gvarsT mat tr (ProgramsAS.xS σ φ ψ c) n K (W n ω) i)) / n) Filter.atTop (nhds (∫ ξ, f (Programs.GenX.zG mat tr σ (ProgramsAS.atS φ c₀) K (Programs.GenX.thetaStarG mat tr σ (ProgramsAS.atS φ c₀) (ProgramsAS.atS ψ c₀) K K) ξ) ∂(Programs.stdPi K)))) ∧
+      ∀ᵐ ω ∂P, ∀ b ≤ K, Filter.Tendsto (fun n => Programs.GenX.momF (ProgramsAS.atS ψ (c n)) (Programs.GenX.gvarsT mat tr (ProgramsAS.xS σ φ ψ c) n K (W n ω)) b) Filter.atTop (nhds (Programs.GenX.momStar mat tr σ (ProgramsAS.atS φ c₀) (ProgramsAS.atS ψ c₀) K b)))
 
 end TensorEngine

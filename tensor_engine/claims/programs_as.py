@@ -25,7 +25,8 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.ProductMeasure", "TensorEn
                                  "TensorEngine.Proofs.Programs.Degenerate.FrozenDefs",
                                  "TensorEngine.Proofs.ProgramsAS.StableDefs",
                                  "TensorEngine.Proofs.ProgramsAS.WitnessDefs",
-                                 "TensorEngine.Proofs.Programs.Initial.Defs")
+                                 "TensorEngine.Proofs.Programs.Initial.Defs",
+                                 "TensorEngine.Proofs.ProgramsAS.ScalarDefs")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "scoped MatrixOrder")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
@@ -698,11 +699,53 @@ NETSOR_INITIAL_VECTORS = Claim(
 """,
 )
 
+_S_X = "(ProgramsAS.xS σ φ ψ c)"
+_S_P = "mat tr σ (ProgramsAS.atS φ c₀) (ProgramsAS.atS ψ c₀) K"
+_S_AVG = "(∑ i, f (Programs.GenX.gvarsT mat tr " + _S_X + " n K {0} i)) / n"
+_S_MOM = "Programs.GenX.momF (ProgramsAS.atS ψ (c n)) (Programs.GenX.gvarsT mat tr " + _S_X + " n K {0}) b"
+_S_LIM = ("∫ ξ, f (Programs.GenX.zG mat tr σ (ProgramsAS.atS φ c₀) K (Programs.GenX.thetaStarG " + _S_P + " K) ξ) "
+          "∂(Programs.stdPi K)")
+_S_MLIM = "Programs.GenX.momStar " + _S_P + " b"
+
+NETSOR_INITIAL_SCALARS = Claim(
+    name="netsor_initial_scalars",
+    used_by=("TP IV Setup 7.2's initial scalars, chiefly the width-dependent factors n^-a of abc-parametrizations "
+             "and schedules (c n → c₀), in the rank-free master theorem: extends `netsor_moment_master_stable_as`"),
+    statement=("NETSOR⊤+ whose inputs and moments read r deterministic scalars c n at width n "
+               "(`ProgramsAS.xS`: σ_k φ_k(c n; m; g_j), ψ_b(c n; m; g_j)) with c n → c₀. Hypotheses: (scalars, "
+               "moments) as one coefficient vector (`joinS`) is `StableLipAt 0` for the inputs and `StableLipAt 1` "
+               "for the moments at (c₀, m*), m* the limit moments of the program at c₀ (`atS`). No rank hypothesis. "
+               "(1) For every rate ideal I, degree-1 test averages and every moment have bad events in I against the "
+               "limits of the program at c₀; (2) a.s. under any coupling. Proof: `frozen_close_I` with the scalar "
+               "errors joined to the moment errors (`scalar_close_I`). Not covered: random scalars, and the "
+               "rank-hypothesis (JointPL) route, which needs the row-map parameters extended by the scalars."),
+    terms=(),
+    lean_identity=f"""
+∀ {{M r : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
+  (φ ψ : (k : ℕ) → (Fin r → ℝ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (c : ℕ → Fin r → ℝ) (c₀ : Fin r → ℝ) (K : ℕ),
+  Filter.Tendsto c Filter.atTop (nhds c₀) →
+  (∀ k < K, ProgramsAS.StableLipAt 0 (ProgramsAS.joinS φ k)
+    (Fin.append c₀ fun b : Fin k => Programs.GenX.momStar {_S_P} b)) →
+  (∀ b ≤ K, ProgramsAS.StableLipAt 1 (ProgramsAS.joinS ψ b)
+    (Fin.append c₀ fun b' : Fin b => Programs.GenX.momStar {_S_P} b')) →
+  (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I →
+    (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+      I (fun n => Programs.matsLaw M n {{Ws | ε ≤ |{_S_AVG.format("Ws")} - {_S_LIM}|}})) ∧
+    (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+      I (fun n => Programs.matsLaw M n {{Ws | ε ≤ |{_S_MOM.format("Ws")} - {_S_MLIM}|}}))) ∧
+  ({_coupling("M")}
+    (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
+      ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {_S_AVG.format("(W n ω)")}) Filter.atTop (nhds ({_S_LIM}))) ∧
+    ∀ᵐ ω ∂P, ∀ b ≤ K, Filter.Tendsto (fun n => {_S_MOM.format("(W n ω)")}) Filter.atTop (nhds ({_S_MLIM})))
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (AS_RATE_IDEALS, AS_COUPLING, NETSOR_GENERAL_MASTER_AS, NETSOR_MOMENT_MASTER_RATE,
                              NETSOR_MOMENT_MASTER_STABLE_AS, NETSOR_RANK_STABILITY_RATE, NETSOR_MLP_SGD_STEP_RATE,
                              NETSOR_MLP_T_STEPS_AS, NETSOR_MLP_SGD_STEP_FREE_AS, NETSOR_MLP_T_STEPS_FREE_AS,
                              NETSOR_MLP_T_STEPS_EXECUTED_AS, NETSOR_MLP_T_STEPS_EXECUTED_FREE_AS,
                              NETSOR_MLP_TANH_LOGISTIC_AS, NETSOR_MLP_STEP_EXECUTED_FREE_AS,
-                             RANK_STABILITY_WITNESS, BLOCK_MASTER_RATE, NETSOR_INITIAL_VECTORS)
+                             RANK_STABILITY_WITNESS, BLOCK_MASTER_RATE, NETSOR_INITIAL_VECTORS,
+                             NETSOR_INITIAL_SCALARS)
 
 __all__ = claim_exports(globals())
