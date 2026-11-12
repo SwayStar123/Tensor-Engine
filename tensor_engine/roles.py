@@ -17,12 +17,32 @@ from .primitives.base import MOVES_COORDINATES, Passes
 from .rulelang import Flag, walk
 
 
+# the key's leading ``field:value`` entries (`parameter_roles`); the stream writes, outputs or inputs follow
+GEOMETRY_FIELDS = ("position", "side", "fan_in", "fan_out", "vector", "group")
+
+
 @dataclass(frozen=True)
 class ParamRole:
     """A parameter group's name-independent structural key and the groups that multiply its output."""
 
     role_key: tuple[str, ...]
     gates: tuple[str, ...] = ()
+
+    @property
+    def geometry(self) -> dict[str, str]:
+        """The key's `GEOMETRY_FIELDS` by field."""
+        return dict(entry.split(":", 1) for entry in self.role_key[:len(GEOMETRY_FIELDS)])
+
+    @property
+    def paths(self) -> tuple[str, ...]:
+        """The stream writes and outputs it reaches with their paths, or its input encoding and streams started."""
+        return self.role_key[len(GEOMETRY_FIELDS):]
+
+
+def destination(path: str) -> str:
+    """A `ParamRole.paths` entry without its primitive labels: the stream write (its stream and the structure feeding
+    the last parameter op) or the output it reaches; an input entry is its own."""
+    return path.rsplit(":", 1)[0] if path.startswith(("stream:", "output:")) else path
 
 
 def carried(op: Op) -> tuple:
@@ -602,6 +622,28 @@ class _RoleStructure:
             pending.extend(op.inputs)
         return found
 
+    def writers(self, tensors, *, enter: bool = False) -> set[str]:
+        """The trainable groups writing ``tensors`` (`shares`), each walked upstream without crossing a stream
+        (``enter``: the given tensors are walked even if they are streams)."""
+        found: set[str] = set()
+        seen: set[int] = set()
+        pending = list(tensors)
+        entered = {id(value) for value in pending} if enter else set()
+        while pending:
+            value = pending.pop()
+            if id(value) in seen or value.producer is None or (id(value) in self.streams and id(value) not in entered):
+                continue
+            seen.add(id(value))
+            op, primitive = value.producer, of(value.producer)
+            if op.param is not None and op.param.trainable:
+                found.add(op.param.name)
+                pending += [op.inputs[i] for i in primitive.parameter_multiplied_inputs(op)]
+                pending += _summands(op) if primitive.rescaling(op).param_summand else []
+            else:
+                factors = _pure_factors(op)
+                pending += [t for i, t in enumerate(op.inputs) if i not in factors]
+        return found
+
     def gates(self) -> dict[str, set[str]]:
         gates: dict[str, set[str]] = {name: set() for name in self.graph.params}
         for op in self.graph.ops:
@@ -657,8 +699,101 @@ def parameter_roles(graph: Graph) -> dict[str, ParamRole]:
             where = tuple(sorted({path for op in uses[name] for path in structure.destinations(op)}))
         position = "input" if encodings else "output" if where and all(p.startswith("output:") for p in where) \
             else "hidden"
-        key = (f"position:{position}", f"side:{sides.get(name, 'none')}",
-               f"fan_in:{structure.powers(g.read_fan_in)}", f"fan_out:{structure.powers(g.fan_out)}",
-               f"vector:{str(g.vector).lower()}", f"group:{structure.powers(param.group)}", *where)
+        fields = (position, sides.get(name, "none"), structure.powers(g.read_fan_in), structure.powers(g.fan_out),
+                  str(g.vector).lower(), structure.powers(param.group))
+        key = tuple(f"{field}:{value}" for field, value in zip(GEOMETRY_FIELDS, fields)) + where
         result[name] = ParamRole(key, tuple(sorted(gates[name])))
     return result
+
+
+def _pure_factors(op: Op) -> set[int]:
+    """The operands that only multiply another (`Primitive.multiplicative_inputs`): a gate, a routing or mixing
+    weight."""
+    pairs = of(op).multiplicative_inputs(op)
+    return {factor for _, factor in pairs} - {value for value, _ in pairs}
+
+
+def _junction(op: Op) -> bool:
+    """Whether ``op`` sums contributions into its output: a stream update, a sum of operands (`sums_operands`) or an
+    op adding its parameter (`Rescaling.param_summand`, a bias)."""
+    primitive = of(op)
+    return primitive.stream_role == "update" or primitive.sums_operands or primitive.rescaling(op).param_summand
+
+
+def _summands(op: Op) -> list[Tensor]:
+    """A junction's summed inputs: those its output carries (`Primitive.carried`) that are no pure factor."""
+    carried_ids = {id(t) for t in of(op).carried(op)}
+    factors = _pure_factors(op)
+    return [t for i, t in enumerate(op.inputs) if id(t) in carried_ids and i not in factors]
+
+
+def shares(graph: Graph) -> dict[str, tuple[str, ...]]:
+    """For each trainable group, the trainable groups writing one of its output modes additively: to first order only
+    the sum of their rates on the mode is identified (C1, C2 of `docs/research/cross_arch_constants.md`).
+
+    A mode is a tensor contributions are summed into: a residual stream, one mode for every write into it and what it
+    starts from (the solver's one accumulated change per stream; depth-muP's 1/L per block is the flat split of its
+    rate), or the output of any other sum of operands (`sums_operands`) or of an op adding its parameter
+    (`Rescaling.param_summand`). A group writes a mode when its op's output reaches a summand (an input the output
+    carries, `Primitive.carried`, not a pure factor of `multiplicative_inputs`) through ops without a trainable
+    parameter, or through a parameter op adding its parameter or multiplying its input by it
+    (`parameter_multiplied_inputs`), not crossing a stream (a frozen parameter op is a fixed map, passed). A junction's
+    own trainable parameter writes its mode. Groups gating one another (`ParamRole.gates`, either way) are not
+    shares: their split is a data statistic. A loss on several outputs sums losses, not outputs: no mode."""
+    structure = _RoleStructure(graph)
+    modes: dict[int, set[str]] = {}
+    for op in graph.ops:
+        if not _junction(op):
+            continue
+        if id(op) in structure.writes:
+            stream = structure.write_stream(op)
+            start = stream.producer is not None and of(stream.producer).stream_role == "start"
+            origin = [stream, stream.producer.inputs[0]] if start else [stream]     # a start's input is a stream tensor
+            mode = modes.setdefault(id(stream), structure.writers(origin, enter=True))
+        else:
+            mode = modes.setdefault(id(op.output), set())
+        mode |= structure.writers(_summands(op))
+        if op.param is not None and op.param.trainable:
+            mode.add(op.param.name)
+    gates = structure.gates()
+    found: dict[str, set[str]] = {name: set() for name, p in graph.params.items() if p.trainable}
+    for writers in modes.values():
+        for name in writers:
+            found[name] |= {other for other in writers
+                            if other != name and other not in gates[name] and name not in gates[other]}
+    return {name: tuple(sorted(others)) for name, others in found.items()}
+
+
+def factor_chains(graph: Graph) -> list[tuple[str, ...]]:
+    """The trainable matrix groups composed into one map, input side first: each factor's op reads the previous one's
+    output through one-input ops adding no structure to a role path (`Primitive.role_path` None: reshapes, norms,
+    gains, frozen maps), not through a stream, and each factor is used by one op. A factor feeding several maps starts
+    a chain for each."""
+    streams = stream_tensors(graph)
+    uses = Counter(op.param.name for op in graph.ops if op.param is not None)
+
+    def factor(op: Op) -> bool:
+        return op.param is not None and op.param.trainable and op.param.is_matrix and uses[op.param.name] == 1
+
+    previous: dict[int, Op] = {}
+    for op in graph.ops:
+        if not factor(op) or len(op.inputs) != 1 or of(op).role_path(op, 0) is not None:
+            continue
+        value = op.inputs[0]
+        while value.producer is not None and id(value) not in streams:
+            producer = value.producer
+            if factor(producer):
+                previous[id(op)] = producer
+                break
+            if len(producer.inputs) != 1 or of(producer).role_path(producer, 0) is not None:
+                break
+            value = producer.inputs[0]
+    feeding = {id(op) for op in previous.values()}
+    chains = []
+    for op in graph.ops:
+        if id(op) in previous and id(op) not in feeding:
+            chain = [op]
+            while id(chain[0]) in previous:
+                chain.insert(0, previous[id(chain[0])])
+            chains.append(tuple(member.param.name for member in chain))
+    return chains
