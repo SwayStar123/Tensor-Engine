@@ -103,7 +103,7 @@ def problems(texts: dict[str, bytes], patterns: dict[str, tuple[re.Pattern, ...]
 def cite(texts: dict[str, bytes], citations: dict[str, str]) -> dict[str, bytes]:
     """Each mention of a cited path, with its backticks, `:line` anchors (inside or after the backticks) and a `9a` /
     `9b` note item (anchors into the dropped file), replaced by the citation. A citation holds no quote, backtick,
-    backslash, brace, pipe or Lean comment delimiter, so it is safe in any string literal, table or comment it lands in."""
+    backslash, brace, pipe or Lean comment delimiter, so it is safe in any string literal, table or comment."""
     unsafe = [path for path, citation in citations.items() if re.search(r"[\"'`\\{}|\n]|-/|/-", citation)]
     if unsafe:
         raise ValueError(f"citations with an unsafe character: {unsafe}")
