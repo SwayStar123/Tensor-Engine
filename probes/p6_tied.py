@@ -3,7 +3,8 @@ vocab 50304 and vocab 256. Width and depth traced (256/512, 1/2), as the release
 import sys
 from common import *
 
-for vocab in (50304, 256):
+import os
+for vocab in [int(v) for v in os.environ.get("VOCABS", "50304,256").split(",")]:
     results = {}
     for tie in (False, True):
         builder = lambda width, depth, tie=tie, vocab=vocab: VLlama(width, depth, vocab, 128, 64, True, "silu", tie)
