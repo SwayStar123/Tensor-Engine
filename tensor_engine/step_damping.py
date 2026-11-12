@@ -10,7 +10,8 @@ from .exponents import ONE, Mono, mono_max
 from .graph import Graph
 from .nondegeneracy import onset_of
 from .param_geometry import param_geometry
-from .provenance import BOUND_READ, CLIP_READ, RATIO_READ, WHOLE_CHANGE_READ, scoped, zero_set
+from .provenance import (BOUND_READ, CLIP_READ, PRE_FIXED_READ, RATIO_READ, WHOLE_CHANGE_READ, scoped,
+                         zero_set)
 from .solve import UNSETTLED_SHARES, Derivation, evaluate_resolved, evaluate_with_shares
 
 # statuses from the most to the least exact: "undetermined" reads a value resting on no checked bound
@@ -252,7 +253,7 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
         shares = [note.reason for note in evaluated.joint_optimality_unchecked
                   if note.reason.startswith("built share of ")]
         bounded = [f"step damping at step {k}: {i}" for i in (*evaluated.issues, *shares)
-                   if i.startswith(UNSETTLED_SHARES) or i.endswith((WHOLE_CHANGE_READ, BOUND_READ, RATIO_READ, CLIP_READ))]
+                   if i.startswith(UNSETTLED_SHARES) or i.endswith((WHOLE_CHANGE_READ, BOUND_READ, RATIO_READ, CLIP_READ, PRE_FIXED_READ))]
         bounded_reasons += bounded
         read = "upper_bound" if bounded else "exact"
         step = {t: Estimate(v, _worse(read, *(uncertain_updates[p] for p in update_dependencies[t]

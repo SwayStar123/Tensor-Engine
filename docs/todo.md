@@ -105,14 +105,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   input, so `Reshape.axis_links` refuses every 2-D conv to token front-end (hf_vit, timm-ViT, the UNet; out of the
   limit's reach before too): record a spatial linear's executed layout (`Linear.output_layout`).
   → `research/tp_calculator.md` "The limit as the reference"
-- **Capped built shares (DeepSeek / Adam, task 131's Llama-MoE).** A ratio past the cap (`through - grad`, a share)
-  is read at a sound upper bound (`provenance._relative`), and a built sweep that outgrows the cap is rerun at coarser
-  ratios (`_coarsened`). moe1 / moe4 at 6bb97bc still cap in the share's own evaluation (router 33, w1 / w3 37
-  monomials, ~118 s); the coarser ratios are not run on them yet. Not reached by any budget: the gradient's part
-  through the use (`_backward` with seeds) and the forward built part; a bound there needs rounding inside
-  `exponents.normal` (unsound under a later negation, and not a monotone sweep map) or an exact compact form
-  (`results/pro_prompts/P65_*` B3, the dual min-of-max). The router's held init there: the coupled rules' evaluation
-  has a stream-gradient loop (`solve._backward`) growing by a constant per sweep, with the shares pinned.
+- **Bounded built shares on task 131's Llama-MoE.** At 8f2e3d9 nothing caps (the built sweeps outgrew the cap 15-22
+  times a use, at claim-exponent sums, and fit at coarser ratios), in ~1350 s (118 s pinned). Three things remained,
+  each changed since and not rerun: mu[w2]'s sampled rule missed a step solve (now a sample: an envelope missing it is
+  not identified, the product is kept); the halved share steps only approached a flat piece of the map (its value
+  is now tried, and shares that do not settle are read at the last iterate implying at most itself); the router's
+  floated init makes a backward stream loop expansive in a sub-cone no sample ray enters (g > 2L, n ~ 6-9 L: held,
+  sound). The joint rule is neither a min nor a max of its pieces: exact reconstruction is
+  `results/pro_prompts/P75_*`. The wall time is not addressed.
 - **Bounded built shares' owners.** A `Checked.BOUNDED` verdict names the use's own parameter
   (`solve._output_param`); the rules that rest on the bound are those of the trained parameters upstream of the use's
   input (their updates' changes take its coherent gain) and the use's init. Name those.

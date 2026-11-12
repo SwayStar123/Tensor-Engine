@@ -1396,6 +1396,7 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
 BOUND_READ = "read at a pre-fixed point of its streams above their least fixed point (an upper bound)"
 RATIO_READ = "read with the whole's parts lowered or dropped (an upper bound)"
 CLIP_READ = "read at the change (the built part is at most the change: the operator-norm bound)"
+PRE_FIXED_READ = "read at shares at or above the ones they imply (an upper bound)"
 WHOLE_CHANGE_READ = "read as the whole change built (the operator-norm bound)"
 
 

@@ -17,7 +17,9 @@ fixed point is not certified, no start is proved to reach the least fixed point 
 coherent built term has no finite fixed point in shares (c = max(c0, gain s c): the truth s = 1/gain reads c0).
 What refuses task 131's moe1 / moe4 is the scale cap, not the start (read off the code, not re-run): a capped use is
 pinned and the derivation at the bound is returned; the overflow is `through - grad`, a negated envelope gradient.
-It is now read at a sound upper bound (`provenance._relative`), stated `built shares bounded`.
+It is now read at a sound upper bound (`provenance._relative`), stated `built shares bounded`. Shares that do not settle
+are read at the last iterate with T(s) <= s (`solve._implied_at_most`), not at the whole change; an iterate below the
+shares it implies is never accepted.
 
 ## 2026-11-12 — A jumping built share has no envelope; the per-axis product under-read it, a pre-fixed point bounds it
 

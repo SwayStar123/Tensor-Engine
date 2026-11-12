@@ -102,7 +102,8 @@ from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
 from .provenance import (COHERENT_AVERAGE, averages, gradient_premises, backward_regimes, broadcast_parameter_means,
                          coherent_averages, copy_common, correlated_operands, damp_propagation, derive_propagation,
-                         extrapolate_propagation, init_coherence, nonlinear_gradients, stated_for, along_ray)
+                         extrapolate_propagation, init_coherence, nonlinear_gradients, stated_for, along_ray,
+                         PRE_FIXED_READ)
 from .rules import Assumptions, Channel, ParamScales
 
 STREAM_OPS = primitives.stream_kinds()       # ("stream", "residual"): the kinds with a `Primitive.stream_role`
@@ -4659,6 +4660,9 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             if base is None or None in itertools.chain(*steps):
                 component_failed = True
                 break
+            for i, (fwd, bwd) in enumerate(steps):      # certified solves too: the envelope must reproduce them
+                samples[tuple(x + h * (j == i) for j, x in enumerate(ray))] = fwd
+                samples[tuple(x - h * (j == i) for j, x in enumerate(ray))] = bwd
             for v in candidates:
                 slope = []
                 for fwd, bwd in steps:
@@ -5103,8 +5107,11 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     consumer of a tensor can grow to the largest size (the gauge freedom of a network) the share is 0 and the first step
     is the fixed point. Where one cannot (a pinned init, a fixed multiplier) the map from shares to shares is
     decreasing, so a plain iteration can oscillate: it switches to halving the step (exact for the piecewise-linear
-    maps of exponents, whose slopes are -1). Shares that still do not settle are read as the whole change built, the
-    larger coherent gain and so the stricter stability constraint, and reported. A use whose own evaluation outgrows the
+    maps of exponents, whose slopes are -1); where the halved steps' implied shares stop moving (a flat piece of the
+    map, which halving only approaches) they are tried themselves. Shares that still do not settle are read at the last
+    iterate at or above the shares it implied (`_implied_at_most`: an upper bound of every size, stated; the whole
+    change built, the larger coherent gain and so the stricter stability constraint, is the first such iterate), or as
+    the whole change built and reported where there is none. A use whose own evaluation outgrows the
     scale cap (`Derivation.capped_shares`) is read as the whole change built from then on, reported, and the others are
     iterated to their fixed point: every size is monotone in a share, so the pin only over-estimates (pinned for good:
     a capped use read at the bound can imply the capped share again, a cycle). A pin taken at a transient iterate is
@@ -5128,11 +5135,13 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     def iterate(step, shares):
         """(the derivation at the fixed point, None), or (the last derivation, why the shares are not derived)."""
         seen, trail, weight, derivation = [], [], Fraction(1), None
+        last = None         # the shares the previous iterate implied
+        bound = None        # (the last iterate at or above the shares it implied, not the default's; its derivation)
         evaluations = {}
         pinned = {}     # use -> why: read as the whole change built for good once its evaluation outgrew the scale cap
 
         def evaluate(current):
-            nonlocal weight, seen, trail
+            nonlocal weight, seen, trail, last, bound
             if current not in evaluations:
                 key = step, tuple((use, exact_key(share)) for use, share in current.shares), exact_key(current.default)
                 if key not in stepped:
@@ -5147,7 +5156,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
             new = {use: why for use, why in result.capped_shares.items() if use not in pinned}
             if new:         # a new pin changes the map: its earlier iterates are not revisits, nor a damped trail
                 pinned.update(new)
-                weight, seen, trail = Fraction(1), [], []
+                weight, seen, trail, last, bound = Fraction(1), [], [], None, None
             if derived is None:
                 return result, None
             return result, Propagation(tuple((use, s) for use, s in derived.shares if use not in pinned),
@@ -5162,13 +5171,23 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
             out.capped_shares = dict(pinned)
             return out, None
 
+        def bounded():
+            """`fixed` at ``bound``, its shares stated an upper bound."""
+            at, derivation = bound
+            out, _ = fixed(derivation)
+            with message():
+                note = Verdict(Checked.BOUNDED, None, f"built share of every use: the shares did not settle; at {at} "
+                                                      f"they imply at most themselves: {PRE_FIXED_READ}")
+            out.joint_optimality_unchecked = [*derivation.joint_optimality_unchecked, note]
+            return out, None
+
         for _ in range(MAX_FIXED_POINT_ITERATIONS):
             try:
                 derivation, derived = evaluate(shares)
             except ScaleTooComplex as error:
                 if shares == Propagation():
                     raise
-                return derivation, f"are not derived ({error})"
+                return bounded() if bound is not None else (derivation, f"are not derived ({error})")
             if not derivation.settled:               # shares read off an unsettled evaluation would be meaningless
                 if shares == Propagation():
                     return derivation, "are not derived: the residual streams did not settle"
@@ -5177,6 +5196,13 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
             try:
                 if derived == shares:
                     return fixed(derivation)
+                if weight != 1 and derived == last:      # a flat piece of the map: its value is the fixed point
+                    there, implied_there = evaluate(derived)
+                    if implied_there == derived:
+                        return fixed(there)
+                last = derived
+                if shares != Propagation() and _implied_at_most(derived, shares):
+                    bound = shares, derivation
                 if derived in seen and weight == 1:      # revisiting a state: oscillating
                     if floated is not None and floated(derivation) and any(
                             isinstance(share, Envelope) for p in (shares, derived) for _, share in p.shares):
@@ -5193,8 +5219,8 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                             return fixed(derivation)
                 shares = damp_propagation(shares, derived, weight)
             except ScaleTooComplex as error:
-                return derivation, f"are not derived ({error})"
-        return derivation, f"did not settle ({shares})"
+                return bounded() if bound is not None else (derivation, f"are not derived ({error})")
+        return bounded() if bound is not None else (derivation, f"did not settle ({shares})")
 
     start = start if start is not None else Propagation()
     derivation, why = iterate(step, start)
@@ -5209,6 +5235,17 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
         derivation = unread.pop(final) if final in unread else final(replace(assumptions, propagation=Propagation()))
     return _with_issues(derivation, [f"{UNSETTLED_SHARES}{why}: read as the whole change built (the operator-norm "
                                      f"bound)"])
+
+
+def _implied_at_most(implied: Propagation, shares: Propagation) -> bool:
+    """Whether the shares a derivation at ``shares`` implies are at most ``shares``, use by use and on every ray (no
+    built part is below every share). Then every size that derivation reads is at least the size reached from no
+    change (the sizes are nondecreasing in a share, and a pre-fixed point of them: `docs/findings_log.md`,
+    2026-11-12), a fixed point or not."""
+    def at_most(a, b) -> bool:
+        return a is None or b is not None and a.le(b)
+    uses = {use for p in (implied, shares) for use, _ in p.shares}
+    return at_most(implied.default, shares.default) and all(at_most(implied.share(u), shares.share(u)) for u in uses)
 
 
 def _with_issues(derivation, issues: list[str]):

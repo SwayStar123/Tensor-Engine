@@ -359,6 +359,7 @@ class _Solved:
     settled: bool = True
     final: bool = False
     capped_shares: dict = field(default_factory=dict)
+    joint_optimality_unchecked: list = field(default_factory=list)
 
 
 def _step(maps):
@@ -441,24 +442,105 @@ def test_a_pin_taken_at_the_extrapolated_limit_restarts_plain_steps(monkeypatch)
                                                                        Propagation((("u", W * F(-1, 3)),))]
 
 
-def test_shares_that_never_settle_are_read_as_the_whole_change_built(monkeypatch):
+def _bound_note(shares: Propagation) -> Verdict:
+    return Verdict(Checked.BOUNDED, None, f"built share of every use: the shares did not settle; at {shares} they "
+                                          f"imply at most themselves: {provenance.PRE_FIXED_READ}")
+
+
+def test_shares_that_never_settle_are_read_at_the_last_iterate_above_the_shares_it_implies(monkeypatch):
+    """The implied share falls by n^-1/7 at every step: no fixed point is reached, but every iterate implies less than
+    itself, so each bounds every size from above. The last one evaluated is returned, stated, with no issue."""
     n = [0]
 
     def implied(d):
         n[0] += 1
         return Propagation((("u", W * F(-n[0], 7)),))           # never repeats
     monkeypatch.setattr(solve, "derive_propagation", implied)
-    step, _ = _step(None)
+    step, calls = _step(None)
     result = solve._derived_propagation(Assumptions(), step)
-    assert result.assumptions.propagation == Propagation()
+    last = Propagation((("u", W * F(1 - solve.MAX_FIXED_POINT_ITERATIONS, 7)),))
+    assert result.assumptions.propagation == last == calls[-1]
+    assert result.issues == [] and result.joint_optimality_unchecked == [_bound_note(last)]
+
+
+def test_shares_that_rise_and_never_settle_are_read_as_the_whole_change_built(monkeypatch):
+    """Negative control: the implied share rises towards 1 at every step (n^-1, n^-1/2, n^-1/3, ...), so every iterate
+    is below the share it implies: read there, the sizes would be under-stated. None is accepted: the shares are read
+    as the whole change built, with the issue."""
+    n = [0]
+
+    def implied(d):
+        n[0] += 1
+        return Propagation((("u", W * F(-1, n[0])),))
+    monkeypatch.setattr(solve, "derive_propagation", implied)
+    step, calls = _step(None)
+    result = solve._derived_propagation(Assumptions(), step)
+    assert all(solve._implied_at_most(later, earlier) is False for earlier, later in zip(calls[1:], calls[2:]))
+    assert result.assumptions.propagation == Propagation() and result.joint_optimality_unchecked == []
     assert any("did not settle" in i for i in result.issues)
 
 
-def test_a_restarted_iteration_evaluates_each_exact_shares_once_and_the_fallback_reuses_the_default_result(monkeypatch):
-    """The cheap step settles at the default shares; the final step never settles (its implied share drifts by n^-1/7
-    each time), so it is iterated from the cheap fixed point and again from the start, then read at the default shares.
-    The two runs walk the same shares and the fallback is the default shares' result: each is evaluated once, and the
-    fallback carries no note `implied` appended to that result."""
+def test_implied_at_most_compares_use_by_use_on_every_ray():
+    low, high = Propagation((("u", W * F(-1, 2)),)), Propagation((("u", W * F(-1, 4)),))
+    assert solve._implied_at_most(low, high) and not solve._implied_at_most(high, low)
+    assert solve._implied_at_most(Propagation((("u", None),)), low)                     # no built part: below any
+    assert not solve._implied_at_most(low, Propagation((("u", None),)))
+    assert not solve._implied_at_most(Propagation(), low)                               # the default 1 against u's share
+    crossing = Propagation((("u", Mono.of(depth=F(-1, 2))),))                           # below low along depth only
+    assert not solve._implied_at_most(crossing, low) and not solve._implied_at_most(low, crossing)
+
+
+def test_a_flat_piece_of_the_share_map_is_reached_by_trying_its_value(monkeypatch):
+    """u's plain steps oscillate (1 <-> n^-1/2); every other share implies the envelope min(n^-1/3, L^-1/3). The halved
+    steps only approach it (and envelopes are not extrapolated); once two of them imply the same shares, those are
+    tried and are the fixed point."""
+    flat = mono_min([W * F(-1, 3), Mono.of(depth=F(-1, 3))])
+
+    def implied(d):
+        u = d.assumptions.propagation.share("u")
+        if u == ONE:
+            return Propagation((("u", W * F(-1, 2)),))
+        return Propagation() if u == W * F(-1, 2) else Propagation((("u", flat),))
+    monkeypatch.setattr(solve, "derive_propagation", implied)
+    step, calls = _step(None)
+    result = solve._derived_propagation(Assumptions(), step)
+    assert result.assumptions.propagation == Propagation((("u", flat),)) == calls[-1]
+    assert result.issues == [] and result.joint_optimality_unchecked == []
+    assert len(calls) == 5      # 1, n^-1/2, two halved steps, the flat value
+
+
+def test_a_restarted_iteration_evaluates_each_exact_shares_once(monkeypatch):
+    """The cheap step settles at the default shares; the final step never settles (its implied share falls by n^-1/7
+    each time), so it is iterated from the cheap fixed point, each shares evaluated once, and read at its last
+    iterate, which implies less than itself (stated)."""
+    drift = [Propagation()]
+
+    def implied(d):
+        if not d.final:
+            return Propagation()
+        level = drift.index(d.assumptions.propagation)
+        if level + 1 == len(drift):
+            drift.append(Propagation((("u", W * F(-(level + 1), 7)),)))
+        return drift[level + 1]
+    monkeypatch.setattr(solve, "derive_propagation", implied)
+    step, _ = _step(None)
+    calls = []
+
+    def final(a):
+        calls.append(a.propagation)
+        return _Solved(a, final=True)
+    result = solve._derived_propagation(Assumptions(), step, final=final)
+    assert len(calls) == len(set(calls)) == solve.MAX_FIXED_POINT_ITERATIONS and calls[0] == Propagation()
+    last = drift[solve.MAX_FIXED_POINT_ITERATIONS - 1]
+    assert result.assumptions.propagation == last
+    assert result.issues == [] and result.joint_optimality_unchecked == [_bound_note(last)]
+
+
+def test_a_final_step_that_never_settles_from_below_reuses_the_default_result(monkeypatch):
+    """The final step's implied share rises at every step (never at most the iterate): it is iterated from the cheap
+    fixed point and again from the start, then read at the default shares. The two runs walk the same shares and the
+    fallback is the default shares' result: each is evaluated once, and the fallback carries no note `implied`
+    appended to that result."""
     drift = [Propagation()]
 
     def implied(d):
@@ -467,7 +549,7 @@ def test_a_restarted_iteration_evaluates_each_exact_shares_once_and_the_fallback
         d.issues.append("a note implied() adds")
         level = drift.index(d.assumptions.propagation)
         if level + 1 == len(drift):
-            drift.append(Propagation((("u", W * F(-(level + 1), 7)),)))
+            drift.append(Propagation((("u", W * F(-1, level + 1)),)))
         return drift[level + 1]
     monkeypatch.setattr(solve, "derive_propagation", implied)
     step, _ = _step(None)
