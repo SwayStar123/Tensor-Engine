@@ -4,6 +4,8 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
+import numpy as np
+
 from .. import lineage, provenance, rulelang
 from ..capture import shifted
 from ..graph import Dim, Graph, Tensor
@@ -16,6 +18,27 @@ from .base import (ALL, CARRIES, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_W
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 from .dependence import param_copies, pointwise
+
+
+def _random_bias_along(op, x, std: float, ctx):
+    """The along of x + b for a zero-mean b of entry std ``std``, independent per coordinate of its own dims and
+    shared along the output's other fixed axes: second moments add (x's mean diluted)."""
+    from ..along import Along, checked_entries, fixed_dims, structured
+    out_fixed = fixed_dims(op.output.dims)
+    shared = [d for d in out_fixed if d not in op.param.shape]
+    if not structured(x.along) and not shared:
+        mean = x.along.mean
+        return Along(None if mean is None else mean * x.rms / math.hypot(x.rms, std))
+    size = math.prod(ctx.size(d) for d in out_fixed)
+    if x.along is None or x.along.mean is None or not checked_entries(size):
+        return None
+    grid = np.indices([ctx.size(d) for d in out_fixed]).reshape(len(out_fixed), -1)
+    own = grid[[i for i, d in enumerate(out_fixed) if d not in shared]]
+    same = np.all(own[:, :, None] == own[:, None, :], axis=0).astype(float)      # entries sharing b's coordinate
+    ms = x.rms ** 2 + std ** 2
+    second = (x.rms ** 2 * x.along.second(size) + std ** 2 * same) / ms
+    mean = x.along.mean * x.rms / math.sqrt(ms)
+    return Along(mean, second - mean ** 2)
 
 
 class Bias(Primitive):
@@ -217,7 +240,7 @@ class Bias(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..along import Along, structured
+        from ..along import Along, summand_cosines
         from ..step_constants import Column, GradientLaw, Stat, StepRule, mix_uses, sum_kurtosis, summand_radial
         ctx, p = sc.ctx, op.param
         positions = xs[0].positions
@@ -236,13 +259,11 @@ class Bias(Primitive):
         # correlated), the kurtosis exact; E|y| a Gaussian's of the predicted RMS (exact for a Gaussian or zero x, else
         # read as `add` reads a sum); entries independent along fixed axes where x's are, x's mean diluted
         b = Stat(abs(std), 1.0, uses=sc.constant_uses(positions), positions=positions)
-        x = xs[0].along
-        along = None if structured(x) else Along(None if x.mean is None else
-                                                 x.mean * xs[0].rms / math.hypot(xs[0].rms, std))
-        # the gradient's radial share is along the output: x is one summand of it
-        return StepRule(lambda g: (replace(g, radial=summand_radial(g, xs[0].rms ** 2, xs[0].rms ** 2 + std ** 2)),),
-                        gradient=gradient, kurt=sum_kurtosis(xs[0], b),
-                        uses=mix_uses(sc, [(xs[0], xs[0].rms ** 2), (b, std ** 2)]), structured=True, along=along)
+        # the gradient's radial share is along the output, of which x is one summand (b zero-mean: no cross term)
+        cosine = summand_cosines([(xs[0].along, xs[0].rms), (Along(0.0), abs(std))])[0]
+        return StepRule(lambda g: (replace(g, radial=summand_radial(g, cosine)),), gradient=gradient,
+                        kurt=sum_kurtosis(xs[0], b), uses=mix_uses(sc, [(xs[0], xs[0].rms ** 2), (b, std ** 2)]),
+                        structured=True, along=_random_bias_along(op, xs[0], std, ctx))
 
     def limit(self, op, model, xs, layer, name):
         parameter = model.param(op, layer)

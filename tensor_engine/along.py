@@ -54,6 +54,11 @@ def fixed_size(dims, ctx) -> int:
     return ctx.numel(fixed_dims(dims))
 
 
+def checked_entries(size: int) -> bool:
+    """Whether an explicit covariance over ``size`` fixed entries is within `ALONG_ENTRIES`."""
+    return size <= ALONG_ENTRIES
+
+
 def elementwise_size(op, alongs, ctx) -> int | None:
     """The fixed entries an entrywise ``op``'s operand alongs combine over: 1 where none carries a covariance (no matrix
     is built), the output's where every operand has its dims, None for a covariance broadcast onto other dims."""
@@ -113,3 +118,24 @@ def sum_rms(parts: list[tuple[Along, float]]) -> float:
     """The RMS of a sum of independent tensors with derived means (each part: its along and RMS)."""
     mean = sum(a.mean * r for a, r in parts)
     return math.sqrt(sum(r * r * (1.0 - a.mean ** 2) for a, r in parts) + mean ** 2)
+
+
+def summand_cosines(parts: list[tuple[Along | None, float]]) -> list[float | None]:
+    """cos^2 between each independent summand x_i of y = sum x_i and y, per coordinate (each part: its along and RMS):
+    (E x_i^2 + E x_i (E y - E x_i))^2 / (E x_i^2 E y^2), the cross term from the derived means; ms_i / ms_y where at
+    most one summand may have a nonzero mean (no cross term). None where a cross term is not derived."""
+    means = [None if a is None else a.mean for a, _ in parts]
+    if sum(m is None or m != 0.0 for m in means) <= 1:
+        ms = sum(r * r for _, r in parts)
+        return [r * r / ms if ms > 0 else 0.0 for _, r in parts]
+    if None in means:
+        return [None] * len(parts)
+    total = sum(m * r for m, (_, r) in zip(means, parts))
+    ms = sum_rms(parts) ** 2
+    out = []
+    for m, (_, r) in zip(means, parts):
+        cosine = (r * r + m * r * (total - m * r)) ** 2 / (r * r * ms) if r > 0 and ms > 0 else 0.0
+        if cosine > 1.0 + 1e-9:         # Cauchy-Schwarz: a correlation of independent summands with their sum
+            raise ValueError(f"a summand's squared cosine with its sum is {cosine:.6g} > 1")
+        out.append(min(cosine, 1.0))
+    return out

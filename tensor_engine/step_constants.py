@@ -132,8 +132,8 @@ class Stat:
     # its entries' second moments over its fixed-size feature axes (`along.Along`; None: not derived, possibly correlated)
     along: Along | None = field(default=Along(), compare=False, repr=False)
     # a gradient's: E (g . x)^2 / E g^2 per unit vector x along its forward tensor (1: independent of it; 0: orthogonal
-    # to it at every use, as a normalisation's input gradient)
-    radial: float = 1.0
+    # to it at every use, as a normalisation's input gradient; None: not derived)
+    radial: float | None = 1.0
     # backward signals only: each feature coordinate's mean square over ``rms``^2 (row-major over the tensor's dims, mean
     # 1), the same at every use (a slice's zero padding, `Reshape.first_step`); coordinate i is sqrt(profile_i) times a
     # variable with this Stat's other moments. None: alike. Each primitive declares its map (`Primitive.first_step_profile`)
@@ -171,11 +171,15 @@ def with_profile(stat: Stat, ms: np.ndarray) -> Stat:
     return replace(scaled(stat, math.sqrt(mean)), profile=None if flat else profile)
 
 
-def summand_radial(g: Stat, part: float, total: float) -> float:
-    """The radial share of ``g`` along one summand of mean square ``part`` of its forward tensor (mean square
-    ``total``), the other summands independent of it: g's lost share along the sum, times the summand's squared cosine
-    with it."""
-    return 1.0 - (1.0 - g.radial) * (part / total if total > 0 else 0.0)
+def summand_radial(g: Stat, cosine: float | None) -> float | None:
+    """The radial share of ``g`` along one summand of its forward tensor whose squared cosine with it is ``cosine``
+    (`along.summand_cosines`; None: not derived): g's lost share along the sum times that cosine. None where either is
+    not derived and g has lost any."""
+    if g.radial == 1.0:
+        return 1.0
+    if g.radial is None or cosine is None:
+        return None
+    return 1.0 - (1.0 - g.radial) * cosine
 
 
 def gaussian(ms: float) -> Stat:
@@ -1547,7 +1551,8 @@ def _total(parts: list[Stat]) -> Stat:
                sum(wi * p.share for wi, p in zip(w, active_parts)), any(p.mixed for p in active_parts),
                sum(wi * p.inv_width for wi, p in zip(w, active_parts)), positions=positions,
                loss_kernel=loss_kernel, key_uses=key_uses, along=_merged_along(active_parts, w),
-               radial=sum(wi * p.radial for wi, p in zip(w, active_parts)))
+               radial=None if any(p.radial is None for p in active_parts)
+               else sum(wi * p.radial for wi, p in zip(w, active_parts)))
     profiles = [p.profile for p in active_parts if p.profile is not None]
     if not profiles:
         return out

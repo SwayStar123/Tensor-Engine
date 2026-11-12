@@ -113,6 +113,10 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
         # with radial share q = (1 - a)^2 along the output y (h of covariance cg over the targets) loses its terms
         # along y: -a [(cg A) (x) A + A (x) (cg A)] / Y + a^2 A (x) A Z / Y^2 with A_to = y_t . x_o, Y = |y|^2,
         # Z = sum cg_ss' y_s . y_s', read at the ratio of expectations over the weights (exact for copies)
+        if g.radial is None:
+            raise UnsupportedFirstStepError(op.kind, op, "a gradient whose orthogonality to the weighted sum (a later "
+                                            "normalisation's, through summands of underived means or per group) is "
+                                            "not derived")
         a = 1.0 - math.sqrt(g.radial)
         main = np.einsum("ts,op->otps", cg, x2)
         projected = np.einsum("oa,atbs,bp->otps", x2, w2, x2)

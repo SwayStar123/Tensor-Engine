@@ -167,13 +167,18 @@ class Mul(Primitive):
         # independent factors: the correlation of the product across uses is the product of the factors' (claims.MUL_FORWARD)
         out = Uses(ua.within * ub.within, ua.across_matrix * ub.across_matrix)
         # and so are their second moments along fixed axes, for operands over the output's dims (else not derived)
+        same = all(t.dims == op.output.dims for t in op.inputs)
+
         def along(p, q):
             size = elementwise_size(op, (p, q), sc.ctx)
             return None if size is None else product(p, q, size)
 
         def backward(g):
             # claims.MUL_FORWARD / MUL_BACKWARD: independent factors; the gradient of one factor is g times the other
-            return tuple(replace(product_stat(sc, g, other), along=along(g.along, other.along), radial=1.0)
+            # (g o b) . a = g . y with E y^2 = E a^2 E b^2: each factor's gradient keeps g's radial share (over the
+            # output's dims; a broadcast factor sums over the others, not derived)
+            radial = g.radial if same or g.radial == 1.0 else None
+            return tuple(replace(product_stat(sc, g, other), along=along(g.along, other.along), radial=radial)
                          for other in (b, a))
         # E|ab| = E|a| E|b|
         return StepRule(backward, abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out, structured=True,

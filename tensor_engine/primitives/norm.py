@@ -448,9 +448,10 @@ class Norm(Primitive):
         # fixed width.
 
         def backward(g):
-            # the input gradient is orthogonal to the input at every use, up to the eps share (1 - r) of the radial part
+            # the input gradient is orthogonal to the input at every use, up to the eps share (1 - r) of the radial part;
+            # one statistic per fixed-axis group makes it orthogonal per group, which one share does not represent
             removed = (1 + r * (2 - r)) / n if kind == "layer" else r * (2 - r) / n
-            radial = (1 - r) ** 2 * g.radial
+            radial = None if g.radial is None or not whole else (1 - r) ** 2 * g.radial
             if g.profile is None:
                 return (replace(scaled(g, abs(gain) / math.sqrt(ms + eps) * math.sqrt(1 - removed)), radial=radial),)
             sc.state(NORM_PROFILE_FLOOR)

@@ -67,7 +67,7 @@ SINKHORN_QUADRATURE = Stated(
     "Gaussian entries of the predicted fluctuation RMS (a mean every entry shares cancels in the row normalisation), "
     "read by scrambled-Sobol quasi-Monte Carlo (`SAMPLES` draws, seed 0) through `torch_ops.sinkhorn` and its autograd "
     "Jacobian, averaged over the cyclic shifts of rows and columns (an exact symmetry); its error is not bounded: "
-    "re-scrambling over 6 seeds at n = 4 moved the moments by a relative 0 to 8e-4 (review of task 134); across two "
+    "re-scrambling over 6 seeds at n = 4 moves the moments by a relative 0 to 8e-4; across two "
     "uses the logits' fluctuations are equicorrelated by their use correlation; the cotangent is read as Gaussian given "
     "its covariance and independent of the logits (gradient independence)")
 SAMPLES = 1 << 12

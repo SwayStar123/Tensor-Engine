@@ -143,7 +143,7 @@ class Offset(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..along import Along, elementwise_size, sum_rms, summed
+        from ..along import Along, elementwise_size, sum_rms, summand_cosines, summed
         from ..step_constants import Stat, StepRule, mix_uses, summand_radial
         x, c = xs[0], _constant(op)
         ms = x.rms ** 2
@@ -163,10 +163,10 @@ class Offset(Primitive):
         along = summed(parts, elementwise_size(op, (x.along,), sc.ctx))
         # a derived mean of x adds its cross term 2 c E x to the mean square
         rms = None if x.along is None or x.along.mean is None else sum_rms(parts)
-        total = ms + c * c if rms is None else rms ** 2
+        cosine = summand_cosines(parts)[0]
 
         def backward(g):                    # x is one summand of the output, along which g's radial share is
-            return (replace(g, radial=summand_radial(g, ms, total)),)
+            return (replace(g, radial=summand_radial(g, cosine)),)
         return StepRule(backward, abs_mean=abs_mean, kurt=kurt, uses=uses, structured=True, along=along, rms=rms)
 
     def limit(self, op, model, xs, layer, name):
