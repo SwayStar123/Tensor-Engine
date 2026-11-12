@@ -2815,18 +2815,36 @@ def _count_scale(graph: Graph, count, inferred: tuple[Mono, ...] | None = None) 
         Mono.from_dict({axis: power for axis, power in term.powers if power > 0}) for term in scale))
 
 
+MAX_COUNT_TERMS = 128    # beyond this bound, keep USE_SUM_NONCANCELLATION rather than expand the count
+
+
+def _count_product(scales: list[tuple[Mono, ...]]) -> tuple[Mono, ...] | None:
+    """Combine and deduplicate one factor at a time; an oversized bound stays unresolved."""
+    terms = (ONE,)
+    for scale in scales:
+        combined = {}
+        for left in terms:
+            for right in scale:
+                combined[left + right] = None
+                if len(combined) > MAX_COUNT_TERMS:
+                    return None
+        terms = tuple(combined)
+    return terms
+
+
 def _raw_scale(graph: Graph, count, inferred: tuple[Mono, ...] | None = None) -> tuple[Mono, ...] | None:
     """An upper bound on a per-example count's scale, the max of these terms, negative powers kept (a floor quotient
     may vanish only for a nonnegative numerator, and a divisor needs its exact scale; lengths have an O(1) rounding
     term): of a layout entry or `count_value` expression ("batch" is one per example, "infer", a batch axis that may
     hold merged positions, ``inferred``); None where it is not known (a traced extent of no recorded scale, a remainder,
     a slice of a growing count from a start or to a stop it does not bound, an uncertified divisor or one with no
-    largest term, a convolution whose window grows)."""
+    largest term, a convolution whose window grows, a product exceeding `MAX_COUNT_TERMS`). Dimension and input
+    extents include their executor's minimum-one clamp before any count arithmetic; bare monomials stay algebraic."""
     from .graph import Dim
     if count is None:
         count = graph.seq
     if isinstance(count, Dim):
-        count = count.size
+        return tuple(dict.fromkeys((ONE, count.size)))
     if isinstance(count, Mono):
         return (count,)
     if count == "infer":
@@ -2837,7 +2855,7 @@ def _raw_scale(graph: Graph, count, inferred: tuple[Mono, ...] | None = None) ->
         raise ValueError(f"unknown count {count!r}")
     if count[0] == "input":
         scale = graph.position_extents.get(count[1:], (None, None))[1]
-        return None if scale is None else (scale,)
+        return None if scale is None else tuple(dict.fromkeys((ONE, scale)))
     kind, *args = count
     if kind == "pool":
         *args, ceil_mode = args                     # a flag: rounding up adds at most one, the same scale
@@ -2862,7 +2880,7 @@ def _raw_scale(graph: Graph, count, inferred: tuple[Mono, ...] | None = None) ->
     if kind == "add":
         return tuple(dict.fromkeys(term for scale in scales for term in scale))
     if kind == "mul":
-        return tuple(dict.fromkeys(sum(terms, ONE) for terms in itertools.product(*scales)))
+        return _count_product(scales)
     if kind in ("conv", "pool") and not any(_grows(scale) for scale in scales[1:2] + scales[3:]):
         scales = [scales[0], scales[2]]             # (source + O(1)) // stride + 1
     elif kind != "floordiv":
@@ -2886,19 +2904,23 @@ def _positive_count_scale(graph: Graph, count, inferred: tuple[Mono, ...] | None
     do not certify it. None keeps `USE_SUM_NONCANCELLATION` where the resulting position count is unresolved."""
     from .graph import Dim
     if isinstance(count, Dim):
-        return None if count.base_size is not None and count.base_size <= 0 else (count.size,)
+        return None if count.base_size is not None and count.base_size <= 0 else _raw_scale(graph, count, inferred)
     if _is_int(count):
         return (ONE,) if count > 0 else None
     if not isinstance(count, tuple) or count[0] == "input":
         return _raw_scale(graph, count, inferred)
     kind, *args = count
     if kind in ("add", "mul"):
-        scales = [_positive_count_scale(graph, arg, inferred) for arg in args]
-        if None in scales or (kind == "add" and not scales):
+        scales = []
+        for arg in args:
+            scale = _positive_count_scale(graph, arg, inferred)
+            if scale is None:
+                return None
+            scales.append(scale)
+        if kind == "add" and not scales:
             return None
-        terms = (term for scale in scales for term in scale) if kind == "add" else (
-            sum(terms, ONE) for terms in itertools.product(*scales))
-        return tuple(dict.fromkeys(terms))
+        return (tuple(dict.fromkeys(term for scale in scales for term in scale)) if kind == "add"
+                else _count_product(scales))
     if kind == "slice":
         source, start, stop, step = args
         if (start is None and stop is None

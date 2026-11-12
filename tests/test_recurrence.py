@@ -1107,6 +1107,123 @@ def test_use_sum_noncancellation_keeps_unrecorded_position_change_premise(layout
         assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
 
 
+@pytest.mark.parametrize("leaf_kind", ["dimension", "input extent"])
+def test_use_sum_noncancellation_clamps_each_extent_before_multiplying(leaf_kind):
+    """max(1, round(64/r)) * r grows as r; unit per-use gradients can have mean only 2/r."""
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    from tensor_engine.solve import _positive_count_scale, _raw_scale
+    from tensor_engine.torch_ops import Context
+
+    g = Graph()
+    d = g.dim("d", base_size=1)
+    shrinking = g.dim("shrinking", base_size=64, width=-1)
+    growing = g.dim("growing", base_size=1, width=1)
+    x = g.input("x", d, encoding="dense")
+    if leaf_kind == "dimension":
+        leaves = (shrinking, growing)
+    else:
+        g.position_extents = {("x", 1): (64, shrinking.size), ("x", 2): (1, growing.size)}
+        leaves = (("input", "x", 1), ("input", "x", 2))
+    count = ("mul", *leaves)
+    x.layout = ("batch", count, d) if leaf_kind == "dimension" else ("batch", *leaves, d)
+    y = g.linear(x, g.dim("out", base_size=1), "W")
+    g.loss(y)
+    for leaf, dim in zip(leaves, (shrinking, growing)):
+        expected = {ONE, dim.size}
+        assert set(_raw_scale(g, leaf)) == expected
+        assert set(_positive_count_scale(g, leaf, None)) == expected
+    for r in (128, 256, 512):
+        shape = Shape({name: dim.base_size for name, dim in g.dims.items()}, {"width": r}, {})
+        ctx = Context(size=lambda dim: shape.size(g, dim.name), base_size=lambda dim: dim.base_size,
+                      factor=lambda op: 1.0, init_scale=lambda op: 1.0, multiplier=lambda op: 1.0,
+                      base_residuals=lambda op: 1, base_std={}, ratios=shape.ratios,
+                      position_extents=g.position_extents)
+        assert [ctx.position_count(leaf) for leaf in leaves] == [1, r]
+        assert ctx.position_count(count) == r
+        values = torch.ones(1, r, 1, dtype=torch.float64)
+        values[:, r // 2 + 1:] = -1
+        if leaf_kind == "input extent":
+            values = values[:, None]
+        w = torch.zeros(1, 1, dtype=torch.float64, requires_grad=True)
+        output = of(y.producer).run(y.producer, [values], w, ctx).flatten()
+        positive, = torch.autograd.grad(output[0], w, retain_graph=True)
+        negative, = torch.autograd.grad(output[-1], w, retain_graph=True)
+        mean, = torch.autograd.grad(output.mean(), w)
+        assert (positive.item(), negative.item(), mean.item()) == (1.0, -1.0, 2 / r)
+    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
+        assert USE_SUM_NONCANCELLATION in derivation.stated
+        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+
+
+@pytest.mark.parametrize("reading", ["upper bound", "positive scale"])
+def test_count_products_deduplicate_before_expanding(monkeypatch, reading):
+    """Thirty identical two-term factors have 31 distinct powers; do not enumerate 2^30 choices."""
+    from tensor_engine.solve import _positive_count_scale, _raw_scale
+
+    g = Graph()
+    length = g.dim("length", base_size=1, seq=1)
+    factors = (("add", length, 1),) * 30
+    count = ("mul", *factors)
+    add = Mono.__add__
+    operations = 0
+
+    def bounded_add(left, right):
+        nonlocal operations
+        operations += 1
+        assert operations <= 4096, "count analysis expanded duplicate combinations"
+        return add(left, right)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Mono, "__add__", bounded_add)
+        scale = (_raw_scale(g, count) if reading == "upper bound"
+                 else _positive_count_scale(g, count, None))
+    assert set(scale) == {Mono.of(seq=power) for power in range(31)}
+
+
+def test_use_sum_noncancellation_keeps_large_uncertified_divisor_premise():
+    """The reported thirty-factor zero product leaves stride one and a genuinely growing count."""
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    from tensor_engine.graph import count_value
+
+    g = Graph()
+    d, length = g.dim("d"), g.dim("length", seq=1)
+    stride = ("add", 1, ("mul", 0, *(("add", length, 1) for _ in range(30))))
+    count = ("floordiv", length, stride)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", count, d)
+    g.loss(g.linear(x, g.dim("out"), "W"))
+    for T in (16, 64, 256):
+        def leaf(expr):
+            assert expr == length
+            return T
+        assert count_value(stride, leaf) == 1
+        assert count_value(count, leaf) == T
+    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
+        assert USE_SUM_NONCANCELLATION in derivation.stated
+        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+
+
+def test_use_sum_noncancellation_keeps_count_product_limit_premise():
+    """Distinct powers beyond the expansion cap remain unresolved on both count-analysis paths."""
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    from tensor_engine.solve import MAX_COUNT_TERMS, _positive_count_scale, _raw_scale
+
+    g = Graph()
+    d = g.dim("d")
+    count = ("mul", *(("add", ONE, Mono.of(seq=2 ** k)) for k in range(MAX_COUNT_TERMS.bit_length())))
+    assert _raw_scale(g, count) is None
+    assert _positive_count_scale(g, count, None) is None
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", count, d)
+    g.loss(g.linear(x, g.dim("out"), "W"))
+    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
+        assert USE_SUM_NONCANCELLATION in derivation.stated
+        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+
+
 @pytest.mark.parametrize("numerator", [-1, ("mul", -1, 1)])
 def test_use_sum_noncancellation_keeps_signed_floor_rounding_premise(numerator):
     """A negative numerator rounds down to -1 even when its ratio tends to zero, so the layout has T positions."""
