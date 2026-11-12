@@ -296,6 +296,14 @@ class Decided:
             raise ValueError(f"decided obligation {self.name!r}: a name and a reason")
 
 
+EXCHANGE_EXECUTION_ARITHMETIC = Stated(
+    "exchange execution arithmetic",
+    "Exchange certificates prove identities of real update formulas. Equality of finite-precision trajectories "
+    "additionally assumes that both runs' intermediates and states remain representable without losing nonzero "
+    "contributions to underflow, and that rounding commutes with the rescaling. The derivation checks neither "
+    "premise; finite inputs and outputs alone do not establish them, nor does validation at another dtype or scale.")
+
+
 @dataclass(frozen=True)
 class Monotonicity:
     """Whether a direction map T is monotone, <T(A) - T(B), A - B> >= 0 for all A, B (its mean response under any
@@ -350,7 +358,7 @@ class BroadcastMean:
 
 
 def attained_divisors(names) -> Stated:
-    """Forward scales read negatively whose claimed upper bound is not known to be attained (`solve._build`)."""
+    """Forward scales read negatively whose claimed upper bound is not known to be attained (`solve.build`)."""
     return Stated("attained divisors",
                   f"Rules divide by the forward scales of {', '.join(sorted(names))}, which rest on a claim whose bound "
                   "is not attained: they are read as attained; where one is below its bound, the quotient is larger "
@@ -379,13 +387,16 @@ def one_sided_gradient_coefficients(readers) -> Stated:
                   "and epsilon is larger than the gradient it tracks.")
 
 
-def previous_solve_fixed_point(saturations, trained) -> Stated:
-    """Rows of the final solve built from the previous solve's scales (`solve.Frozen`)."""
+def previous_solve_fixed_point(saturations, trained, off: dict) -> Stated:
+    """Rows of the final solve built from the previous solve's scales (`solve.Frozen`); ``off``: the reads whose scale
+    at the returned point differs from the one held (`frozen_reads.mismatched`)."""
     reads = [f"{label} {', '.join(sorted(names))}" for label, names in
              (("saturation divisors", saturations), ("trained scales", trained)) if names]
     return Stated("previous-solve fixed point",
                   f"{len(saturations) + len(trained)} reads ({'; '.join(reads)}) are held at the previous solve's "
-                  "value; the fixed point is self-consistent, not proved maximal or start-independent (todo P0.10 (b))")
+                  "value; the fixed point is self-consistent, not proved maximal or start-independent (todo P0.10 (b))"
+                  + "".join(f"; not exact for {name}: held at {read}, its scale at the returned point is {returned}"
+                            for name, (read, returned) in off.items()))
 
 
 PRODUCT_KEPT = "per-axis product kept, joint optimality is not checked"
@@ -907,9 +918,12 @@ MOVING_BETA_STEP_BOUND = Stated(
     "representable second moment premise), for the gradients training produces. Proved over every gradient "
     "history (`adam_clock_bound`) for Adam's step on one clock from base betas 0 <= b1 < b2 < 1 and a base eps "
     "> 0 given to `sde.schedule(betas=, eps=)`, conditional on the separate representable second moment premise "
-    "(at eps = 0 a zero state and gradient step by 0/0); elsewhere the worst "
-    "case can be unbounded (b1^2 >= b2, different clocks, b1 fixed, a warmup moving b2 alone).",
-    special_cases=("adam_clock_bound",),
+    "(at eps = 0 a zero state and gradient step by 0/0); and through the run's own steps (`adam_horizon_bound`: "
+    "|step| <= (1 + c1) e^(c2), c_i = (1 - b_i) x steps) when both betas run on the step clock 1 - beta ~ B/D from "
+    "base and rendered betas in [1/2, 1), under the same eps and premise and the stated run shape (`run within its "
+    "declared steps`). Elsewhere the worst case can be "
+    "unbounded (b1^2 >= b2 past the run's steps, different clocks, b1 fixed, a warmup moving b2 alone).",
+    special_cases=("adam_clock_bound", "adam_horizon_bound"),
 )
 
 REPRESENTABLE_SECOND_MOMENT = Stated(
@@ -917,6 +931,13 @@ REPRESENTABLE_SECOND_MOMENT = Stated(
     "The executed second-moment update g² stays representable (no underflow to zero) at the rendered betas, eps "
     "and state dtype: stated, neither checked at execution nor derived (a base-betas eps floor does not establish "
     "it after the clock transfer).",
+)
+
+RUN_WITHIN_STEPS = Stated(
+    "run within its declared steps",
+    "The run takes at most its declared D/B optimizer steps, at betas constant from its first step (no resumed or "
+    "longer run, no betas changed within it): `adam_horizon_bound` holds only through them, and its step is "
+    "unbounded past them when b2 <= b1^2. Neither the schedule nor the rendered groups can check it.",
 )
 
 ATTAINED_STEP_MAGNITUDE = Stated(

@@ -48,6 +48,27 @@ routed change along N still measured N^0.44 (32 seeds) above the reading's ceili
 fires at every reading wherever the selection is not fixed. A write odd in its block's own draw but computed from a
 per-layer buffer was read mean zero (√L) with nothing stated; a buffer set from the block's weights (sign of W_l's first
 column) adds coherently (slope +0.48 at L = 16–256). Such writes now state `writes mean zero over depth`.
+
+## 2026-11-11 — A refused desideratum reading a held divisor is met from a lower start
+
+Task 117. `attention_block` (Adam, independent activations, value_independence 1/2) with embed (init seq^-1/2), W_o
+(n^-1/2) and ln_f's gain frozen has two fixed points. From res's read 1, ln_f's non-lazy bound asks res's change
+seq^-1/4 to reach 1: stability refuses the desiderata on seq and the order's point stays (W_v n^-1/2, res 1). From
+res = seq^-1/4 they hold (W_v seq^-1/4 n^-1/2, res seq^-1/4), every desideratum met. `frozen_reads.greatest` had
+certified the rows and dropped the statement; the refused conflict was outside it. Now a refused solve keeps the
+statement unless its named conflict pins only given inits and each of its desiderata is a formal one that tightens
+as a read falls (`stays_refused`). Stated where the conflict pins per-axis inits a lower read moves: `moe_block` and
+`readout_into_stack` (Adam, nGPT, ...; the same rules). Executed: merge's forward under the two rules differs by
+exactly seq^-1/4 (`tests/test_frozen_reads.py`). Within the certified class (rows and, where a desiderata solve was
+refused, its conflict monotone in the reads) no such pair exists: lower reads only tighten the rows and the conflict.
+
+## 2026-11-10 — The held reads' fixed point is exact only on the axes after coupled rules
+
+Task 117. `readout_into_stack(final_norm=True)` (Adam, Muon, HyperP, nGPT) reads mid.res at outer^-1/2 while the
+coupled rules give min(1, inner^1/2 outer^-1/2): equal on each axis, larger inside the cone; the stated fixed point
+names it. Caveat of `frozen_reads.greatest`: the returned point is the greatest fixed point only under the final
+solve's other pins (stream lowering, exchange and symmetric rows, coupled rules); lower ones can exist.
+
 ## 2026-11-11 — p29–p35 triage: two silent tp bugs, the rest stated-assumption fixes
 
 gpt-6-pro's unverified p29–p35, each verdict checked on the shipped code (task 106; repros in the PRs).
