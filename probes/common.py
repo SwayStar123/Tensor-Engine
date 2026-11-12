@@ -37,7 +37,8 @@ from tensor_engine import ADAM, MultiplierFree, UnitInit, derive_for, parameteri
 from tensor_engine.exponents import Mono
 from experiments.release import arms
 
-TRACE_BATCH = arms.TRACE_BATCH
+import os
+TRACE_BATCH = int(os.environ.get("TB", arms.TRACE_BATCH))
 
 
 def derive_rules(builder, vocab, seq, axes, gauges=("mup",), batch=128, tokens=10**9):

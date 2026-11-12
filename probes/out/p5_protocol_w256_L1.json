@@ -1,0 +1,526 @@
+{
+ "mup": {
+  "groups": {
+   "tok.weight": {
+    "name": "tok.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "in"
+   },
+   "blocks.0.attn_norm.weight": {
+    "name": "blocks.0.attn_norm.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "vector"
+   },
+   "blocks.0.wq.weight": {
+    "name": "blocks.0.wq.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   "blocks.0.wk.weight": {
+    "name": "blocks.0.wk.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   "blocks.0.wv.weight": {
+    "name": "blocks.0.wv.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   "blocks.0.wo.weight": {
+    "name": "blocks.0.wo.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "write"
+   },
+   "blocks.0.mlp_norm.weight": {
+    "name": "blocks.0.mlp_norm.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "vector"
+   },
+   "blocks.0.w1.weight": {
+    "name": "blocks.0.w1.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   "blocks.0.w3.weight": {
+    "name": "blocks.0.w3.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   "blocks.0.w2.weight": {
+    "name": "blocks.0.w2.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "write"
+   },
+   "norm.weight": {
+    "name": "norm.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "vector"
+   },
+   "out.weight": {
+    "name": "out.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "out"
+   }
+  },
+  "raw_std": {
+   "tok.weight": 1.000177441789194,
+   "blocks.0.attn_norm.weight": 0.0,
+   "blocks.0.wq.weight": 0.03611971607918692,
+   "blocks.0.wk.weight": 0.036170123302937986,
+   "blocks.0.wv.weight": 0.03587092686132469,
+   "blocks.0.wo.weight": 0.03593655016444268,
+   "blocks.0.mlp_norm.weight": 0.0,
+   "blocks.0.w1.weight": 0.03596687293713486,
+   "blocks.0.w3.weight": 0.036091404621783604,
+   "blocks.0.w2.weight": 0.021824184187331806,
+   "norm.weight": 0.0,
+   "out.weight": 0.03606683141906849
+  },
+  "effective_std": {
+   "tok.weight": 1.000177441789194,
+   "blocks.0.attn_norm.weight": 0.0,
+   "blocks.0.wq.weight": 0.03611971607918692,
+   "blocks.0.wk.weight": 0.036170123302937986,
+   "blocks.0.wv.weight": 0.03587092686132469,
+   "blocks.0.wo.weight": 0.03593655016444268,
+   "blocks.0.mlp_norm.weight": 0.0,
+   "blocks.0.w1.weight": 0.03596687293713486,
+   "blocks.0.w3.weight": 0.036091404621783604,
+   "blocks.0.w2.weight": 0.021824184187331806,
+   "norm.weight": 0.0,
+   "out.weight": 0.03606683141906849
+  },
+  "rules": {
+   "tok.weight": {
+    "init_std": "1",
+    "multiplier": "1",
+    "lr": "B^(1/2) D^(-1/2)",
+    "eps": "B^(-1/2) n^-1",
+    "weight_decay": "B^(1/2) D^(-1/2)"
+   },
+   "blocks.0.attn_norm.weight": {
+    "init_std": "1",
+    "multiplier": "1",
+    "lr": "B^(1/2) D^(-1/2)",
+    "eps": "B^(-1/2) L^-1 n^-1",
+    "weight_decay": "B^(1/2) D^(-1/2)"
+   },
+   "blocks.0.wq.weight": {
+    "init_std": "n^(-1/2)",
+    "multiplier": "1",
+    "lr": "B^(1/2) D^(-1/2) n^-1",
+    "eps": "B^(-1/2) L^-1 n^-1",
+    "weight_decay": "B^(1/2) D^(-1/2) n"
+   },
+   "blocks.0.wk.weight": {
+    "init_std": "n^(-1/2)",
+    "multiplier": "1",
+    "lr": "B^(1/2) D^(-1/2) n^-1",
+    "eps": "B^(-1/2) L^-1 n^-1",
+    "weight_decay": "B^(1/2) D^(-1/2) n"
+   },
+   "blocks.0.wv.weight": {
+    "init_std": "n^(-1/2)",
+    "multiplier": "1",
+    "lr": "B^(1/2) D^(-1/2) n^-1",
+    "eps": "B^(-1/2) L^-1 n^-1",
+    "weight_decay": "B^(1/2) D^(-1/2) n"
+   },
+   "blocks.0.wo.weight": {
+    "init_std": "L^-1 n^(-1/2)",
+    "multiplier": "1",
+    "lr": "B^(1/2) L^-1 D^(-1/2) n^-1",
+    "eps": "B^(-1/2) n^-1",
+    "weight_decay": "B^(1/2) L D^(-1/2) n"
+   },
+   "blocks.0.mlp_norm.weight": {
+    "init_std": "1",
+    "multiplier": "1",
+    "lr": "B^(1/2) D^(-1/2)",
+    "eps": "B^(-1/2) L^-1 n^-1",
+    "weight_decay": "B^(1/2) D^(-1/2)"
+   },
+   "blocks.0.w1.weight": {
+    "init_std": "n^(-1/2)",
+    "multiplier": "1",
+    "lr": "B^(1/2) D^(-1/2) n^-1",
+    "eps": "B^(-1/2) L^-1 n^-1",
+    "weight_decay": "B^(1/2) D^(-1/2) n"
+   },
+   "blocks.0.w3.weight": {
+    "init_std": "n^(-1/2)",
+    "multiplier": "1",
+    "lr": "B^(1/2) D^(-1/2) n^-1",
+    "eps": "B^(-1/2) L^-1 n^-1",
+    "weight_decay": "B^(1/2) D^(-1/2) n"
+   },
+   "blocks.0.w2.weight": {
+    "init_std": "L^-1 n^(-1/2)",
+    "multiplier": "1",
+    "lr": "B^(1/2) L^-1 D^(-1/2) n^-1",
+    "eps": "B^(-1/2) n^-1",
+    "weight_decay": "B^(1/2) L D^(-1/2) n"
+   },
+   "norm.weight": {
+    "init_std": "1",
+    "multiplier": "1",
+    "lr": "B^(1/2) D^(-1/2)",
+    "eps": "B^(-1/2) n^-1",
+    "weight_decay": "B^(1/2) D^(-1/2)"
+   },
+   "out.weight": {
+    "init_std": "n^-1",
+    "multiplier": "1",
+    "lr": "B^(1/2) D^(-1/2) n^-1",
+    "eps": "B^(-1/2)",
+    "weight_decay": "B^(1/2) D^(-1/2) n"
+   }
+  }
+ },
+ "unit": {
+  "groups": {
+   "tok.weight": {
+    "name": "tok.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "in"
+   },
+   "blocks.0.attn_norm.weight": {
+    "name": "blocks.0.attn_norm.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "vector"
+   },
+   "blocks.0.wq.weight": {
+    "name": "blocks.0.wq.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   "blocks.0.wk.weight": {
+    "name": "blocks.0.wk.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   "blocks.0.wv.weight": {
+    "name": "blocks.0.wv.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   "blocks.0.wo.weight": {
+    "name": "blocks.0.wo.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "write"
+   },
+   "blocks.0.mlp_norm.weight": {
+    "name": "blocks.0.mlp_norm.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "vector"
+   },
+   "blocks.0.w1.weight": {
+    "name": "blocks.0.w1.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   "blocks.0.w3.weight": {
+    "name": "blocks.0.w3.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   "blocks.0.w2.weight": {
+    "name": "blocks.0.w2.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "write"
+   },
+   "norm.weight": {
+    "name": "norm.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "vector"
+   },
+   "out.weight": {
+    "name": "out.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "out"
+   }
+  },
+  "raw_std": {
+   "tok.weight": 1.000177441789194,
+   "blocks.0.attn_norm.weight": 0.0,
+   "blocks.0.wq.weight": 0.03611971607918692,
+   "blocks.0.wk.weight": 0.036170123302937986,
+   "blocks.0.wv.weight": 0.03587092686132469,
+   "blocks.0.wo.weight": 0.03593655016444268,
+   "blocks.0.mlp_norm.weight": 0.0,
+   "blocks.0.w1.weight": 0.03596687293713486,
+   "blocks.0.w3.weight": 0.036091404621783604,
+   "blocks.0.w2.weight": 0.021824184187331806,
+   "norm.weight": 0.0,
+   "out.weight": 0.03606683141906849
+  },
+  "effective_std": {
+   "tok.weight": 1.000177441789194,
+   "blocks.0.attn_norm.weight": 0.0,
+   "blocks.0.wq.weight": 0.03611971607918692,
+   "blocks.0.wk.weight": 0.036170123302937986,
+   "blocks.0.wv.weight": 0.03587092686132469,
+   "blocks.0.wo.weight": 0.03593655016444268,
+   "blocks.0.mlp_norm.weight": 0.0,
+   "blocks.0.w1.weight": 0.03596687293713486,
+   "blocks.0.w3.weight": 0.036091404621783604,
+   "blocks.0.w2.weight": 0.021824184187331806,
+   "norm.weight": 0.0,
+   "out.weight": 0.03606683141906849
+  },
+  "rules": {
+   "tok.weight": {
+    "init_std": "1",
+    "multiplier": "1",
+    "lr": "B^(1/2) D^(-1/2)",
+    "eps": "B^(-1/2) n^-1",
+    "weight_decay": "B^(1/2) D^(-1/2)"
+   },
+   "blocks.0.attn_norm.weight": {
+    "init_std": "1",
+    "multiplier": "1",
+    "lr": "B^(1/2) D^(-1/2)",
+    "eps": "B^(-1/2) L^-1 n^-1",
+    "weight_decay": "B^(1/2) D^(-1/2)"
+   },
+   "blocks.0.wq.weight": {
+    "init_std": "1",
+    "multiplier": "n^(-1/2)",
+    "lr": "B^(1/2) D^(-1/2) n^(-1/2)",
+    "eps": "B^(-1/2) L^-1 n^(-3/2)",
+    "weight_decay": "B^(1/2) D^(-1/2) n^(1/2)"
+   },
+   "blocks.0.wk.weight": {
+    "init_std": "1",
+    "multiplier": "n^(-1/2)",
+    "lr": "B^(1/2) D^(-1/2) n^(-1/2)",
+    "eps": "B^(-1/2) L^-1 n^(-3/2)",
+    "weight_decay": "B^(1/2) D^(-1/2) n^(1/2)"
+   },
+   "blocks.0.wv.weight": {
+    "init_std": "1",
+    "multiplier": "n^(-1/2)",
+    "lr": "B^(1/2) D^(-1/2) n^(-1/2)",
+    "eps": "B^(-1/2) L^-1 n^(-3/2)",
+    "weight_decay": "B^(1/2) D^(-1/2) n^(1/2)"
+   },
+   "blocks.0.wo.weight": {
+    "init_std": "1",
+    "multiplier": "L^-1 n^(-1/2)",
+    "lr": "B^(1/2) D^(-1/2) n^(-1/2)",
+    "eps": "B^(-1/2) L^-1 n^(-3/2)",
+    "weight_decay": "B^(1/2) D^(-1/2) n^(1/2)"
+   },
+   "blocks.0.mlp_norm.weight": {
+    "init_std": "1",
+    "multiplier": "1",
+    "lr": "B^(1/2) D^(-1/2)",
+    "eps": "B^(-1/2) L^-1 n^-1",
+    "weight_decay": "B^(1/2) D^(-1/2)"
+   },
+   "blocks.0.w1.weight": {
+    "init_std": "1",
+    "multiplier": "n^(-1/2)",
+    "lr": "B^(1/2) D^(-1/2) n^(-1/2)",
+    "eps": "B^(-1/2) L^-1 n^(-3/2)",
+    "weight_decay": "B^(1/2) D^(-1/2) n^(1/2)"
+   },
+   "blocks.0.w3.weight": {
+    "init_std": "1",
+    "multiplier": "n^(-1/2)",
+    "lr": "B^(1/2) D^(-1/2) n^(-1/2)",
+    "eps": "B^(-1/2) L^-1 n^(-3/2)",
+    "weight_decay": "B^(1/2) D^(-1/2) n^(1/2)"
+   },
+   "blocks.0.w2.weight": {
+    "init_std": "1",
+    "multiplier": "L^-1 n^(-1/2)",
+    "lr": "B^(1/2) D^(-1/2) n^(-1/2)",
+    "eps": "B^(-1/2) L^-1 n^(-3/2)",
+    "weight_decay": "B^(1/2) D^(-1/2) n^(1/2)"
+   },
+   "norm.weight": {
+    "init_std": "1",
+    "multiplier": "1",
+    "lr": "B^(1/2) D^(-1/2)",
+    "eps": "B^(-1/2) n^-1",
+    "weight_decay": "B^(1/2) D^(-1/2)"
+   },
+   "out.weight": {
+    "init_std": "1",
+    "multiplier": "n^-1",
+    "lr": "B^(1/2) D^(-1/2)",
+    "eps": "B^(-1/2) n^-1",
+    "weight_decay": "B^(1/2) D^(-1/2)"
+   }
+  }
+ }
+}

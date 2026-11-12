@@ -1,0 +1,34 @@
+mup: build 13.2s; target scale {'width': 256, 'depth': 1, 'batch': 128, 'tokens': 529218560}; trace bases {'width': 256, 'depth': 1, 'batch': 128, 'tokens': 529218560}; reference {'batch_seqs': 128, 'tokens': 529218560}
+unit: build 13.1s; target scale {'width': 256, 'depth': 1, 'batch': 128, 'tokens': 529218560}; trace bases {'width': 256, 'depth': 1, 'batch': 128, 'tokens': 529218560}; reference {'batch_seqs': 128, 'tokens': 529218560}
+
+== param_groups diff (mup vs unit) ==
+groups differing: 0 of 12
+
+== std per parameter ==
+param                                             raw mup     raw unit      eff mup     eff unit
+tok.weight                                        1.00018      1.00018      1.00018      1.00018
+blocks.0.attn_norm.weight                               0            0            0            0
+blocks.0.wq.weight                              0.0361197    0.0361197    0.0361197    0.0361197
+blocks.0.wk.weight                              0.0361701    0.0361701    0.0361701    0.0361701
+blocks.0.wv.weight                              0.0358709    0.0358709    0.0358709    0.0358709
+blocks.0.wo.weight                              0.0359366    0.0359366    0.0359366    0.0359366
+blocks.0.mlp_norm.weight                                0            0            0            0
+blocks.0.w1.weight                              0.0359669    0.0359669    0.0359669    0.0359669
+blocks.0.w3.weight                              0.0360914    0.0360914    0.0360914    0.0360914
+blocks.0.w2.weight                              0.0218242    0.0218242    0.0218242    0.0218242
+norm.weight                                             0            0            0            0
+out.weight                                      0.0360668    0.0360668    0.0360668    0.0360668
+
+== weights bitwise equal? ==
+all parameters bitwise identical
+max abs diff of raw weights: 0.0
+
+== rules diff (mup vs unit) ==
+DIFF blocks.0.wq.weight {'init_std': ('n^(-1/2)', '1'), 'multiplier': ('1', 'n^(-1/2)'), 'lr': ('B^(1/2) D^(-1/2) n^-1', 'B^(1/2) D^(-1/2) n^(-1/2)'), 'eps': ('B^(-1/2) L^-1 n^-1', 'B^(-1/2) L^-1 n^(-3/2)'), 'weight_decay': ('B^(1/2) D^(-1/2) n', 'B^(1/2) D^(-1/2) n^(1/2)')}
+DIFF blocks.0.wk.weight {'init_std': ('n^(-1/2)', '1'), 'multiplier': ('1', 'n^(-1/2)'), 'lr': ('B^(1/2) D^(-1/2) n^-1', 'B^(1/2) D^(-1/2) n^(-1/2)'), 'eps': ('B^(-1/2) L^-1 n^-1', 'B^(-1/2) L^-1 n^(-3/2)'), 'weight_decay': ('B^(1/2) D^(-1/2) n', 'B^(1/2) D^(-1/2) n^(1/2)')}
+DIFF blocks.0.wv.weight {'init_std': ('n^(-1/2)', '1'), 'multiplier': ('1', 'n^(-1/2)'), 'lr': ('B^(1/2) D^(-1/2) n^-1', 'B^(1/2) D^(-1/2) n^(-1/2)'), 'eps': ('B^(-1/2) L^-1 n^-1', 'B^(-1/2) L^-1 n^(-3/2)'), 'weight_decay': ('B^(1/2) D^(-1/2) n', 'B^(1/2) D^(-1/2) n^(1/2)')}
+DIFF blocks.0.wo.weight {'init_std': ('L^-1 n^(-1/2)', '1'), 'multiplier': ('1', 'L^-1 n^(-1/2)'), 'lr': ('B^(1/2) L^-1 D^(-1/2) n^-1', 'B^(1/2) D^(-1/2) n^(-1/2)'), 'eps': ('B^(-1/2) n^-1', 'B^(-1/2) L^-1 n^(-3/2)'), 'weight_decay': ('B^(1/2) L D^(-1/2) n', 'B^(1/2) D^(-1/2) n^(1/2)')}
+DIFF blocks.0.w1.weight {'init_std': ('n^(-1/2)', '1'), 'multiplier': ('1', 'n^(-1/2)'), 'lr': ('B^(1/2) D^(-1/2) n^-1', 'B^(1/2) D^(-1/2) n^(-1/2)'), 'eps': ('B^(-1/2) L^-1 n^-1', 'B^(-1/2) L^-1 n^(-3/2)'), 'weight_decay': ('B^(1/2) D^(-1/2) n', 'B^(1/2) D^(-1/2) n^(1/2)')}
+DIFF blocks.0.w3.weight {'init_std': ('n^(-1/2)', '1'), 'multiplier': ('1', 'n^(-1/2)'), 'lr': ('B^(1/2) D^(-1/2) n^-1', 'B^(1/2) D^(-1/2) n^(-1/2)'), 'eps': ('B^(-1/2) L^-1 n^-1', 'B^(-1/2) L^-1 n^(-3/2)'), 'weight_decay': ('B^(1/2) D^(-1/2) n', 'B^(1/2) D^(-1/2) n^(1/2)')}
+DIFF blocks.0.w2.weight {'init_std': ('L^-1 n^(-1/2)', '1'), 'multiplier': ('1', 'L^-1 n^(-1/2)'), 'lr': ('B^(1/2) L^-1 D^(-1/2) n^-1', 'B^(1/2) D^(-1/2) n^(-1/2)'), 'eps': ('B^(-1/2) n^-1', 'B^(-1/2) L^-1 n^(-3/2)'), 'weight_decay': ('B^(1/2) L D^(-1/2) n', 'B^(1/2) D^(-1/2) n^(1/2)')}
+DIFF out.weight {'init_std': ('n^-1', '1'), 'multiplier': ('1', 'n^-1'), 'lr': ('B^(1/2) D^(-1/2) n^-1', 'B^(1/2) D^(-1/2)'), 'eps': ('B^(-1/2)', 'B^(-1/2) n^-1'), 'weight_decay': ('B^(1/2) D^(-1/2) n', 'B^(1/2) D^(-1/2)')}
