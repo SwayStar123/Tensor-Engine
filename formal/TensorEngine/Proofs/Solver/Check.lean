@@ -129,12 +129,13 @@ structure PruningTrace where
   after : List PruningDesideratum
   steps : List PruningStep
 
-/-- A Farkas decomposition using exactly the paired LP rows, and optionally one source row. -/
+/-- A Farkas decomposition using exactly the paired LP rows, and optionally one source row (the forms compared
+term by term whatever their order: `Σ y_r row_r - target` cleans to nothing). -/
 def implicationOk (rows : List Row) (source : Option Row) (target : Row)
     (dual : List (Nat × Rat)) : Bool :=
   let assumptions := rows ++ source.toList
   dual.all (fun d => decide (0 ≤ d.2)) &&
-    clean (combine assumptions dual) == clean target.form &&
+    (clean (combine assumptions dual ++ target.form.map fun e => (e.1, -1 * e.2))).isEmpty &&
     decide (dualBound assumptions dual ≤ target.bound)
 
 /-- Check one indexed rewrite and return its resulting state. -/

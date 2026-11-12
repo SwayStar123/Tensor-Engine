@@ -70,6 +70,7 @@ from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, mono_max, mono_min
 from ..netsor import Outside
+from ..overlap import Carry
 from ..graph import DENSE
 from ..param_geometry import is_lookup_input
 
@@ -485,6 +486,11 @@ class Primitive:
         `norm eps dominance`."""
         return False
 
+    def overlap_carry(self, op: Op, i: int) -> Carry | None:
+        """How the output carries input i's values and positions exactly, for P36's overlap read (`overlap.Role`);
+        None (the default): undeclared, so no overlap is read through the op."""
+        return None
+
     def averaging(self, op: Op, i: int) -> Averaging | None:
         """How input i enters the output when the op weights and sums it over positions (None: it does not)."""
         return None
@@ -707,7 +713,7 @@ class Primitive:
             op = replace(op, attrs={**op.attrs, "depth": Mono()})
         reading = _DepthReading(op, derivation)
         p = None if op.param is None else derivation.params[op.param.name]
-        xs = [derivation.forward[t.name] for t in op.inputs]
+        xs = [derivation.forward[t.name] for t in rules.operands(op)]
         self.forward(op, xs, p, reading)
         return reading.required, self.delta(op, xs, dxs, p, reading)
 

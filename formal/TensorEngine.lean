@@ -103,3 +103,4 @@ import TensorEngine.Axioms.StepShare
 import TensorEngine.Axioms.SignStein
 import TensorEngine.Axioms.GrownMap
 import TensorEngine.Axioms.GateLevel
+import TensorEngine.Axioms.AttentionScale

@@ -181,7 +181,7 @@ def test_moving_beta_step_bound_is_stated_when_beta2_moves_and_differs_from_beta
 
     assert stated(Elementwise())                                     # slow: both clocks scale, betas not declared equal
     assert proved(Elementwise(), betas=(0.9, 0.95), eps=1e-8)        # one clock, b2 slower: adam_clock_bound (e)
-    assert stated(Elementwise(), betas=(0.9, 0.85))                  # kappa = 3/2: unbounded once h >= 2 - kappa
+    assert stated(Elementwise(), betas=(0.9, 0.85))                  # kappa = 3/2 and no eps: outside both bounds
     assert stated(Elementwise(), betas=(0.9, 1.0))                   # b2 = 1: outside (e)
     assert stated(Elementwise(), betas=(-0.5, 0.9))                  # b1 < 0: h > 1, outside (e)
     assert stated(AdEMAMix(), betas=(0.9, 0.95))                     # not Adam's step: the slow term

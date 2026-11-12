@@ -52,13 +52,14 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      WEIGHT_DECAY_EQUILIBRIUM)
 from .errors import DerivationError
 from .exponents import ONE, Mono, Scale, mono_min
-from .grades import Expression, Grade, Norm, State
+from .grades import Expression, Formed, Grade, Homogeneity, Norm, State
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .linear_filter import Filter
 from .newton_schulz import Orthogonaliser
 from .param_geometry import (UNRECORDED, ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector,
                              use_terms)
 from .unit_ball import UnitBall
+from .working_precision import working_dtype
 
 if TYPE_CHECKING:
     from .solve import ParamResult
@@ -169,6 +170,13 @@ class Optimizer:
         to lr * radius, whatever the gradient's size."""
         manifold = self.manifold_for(param, geometry)
         return self.transform_for(param, geometry).linear and (manifold is None or manifold.step == ManifoldStep.RAW)
+
+    def homogeneity_for(self, param, geometry: ParamGeometry) -> Homogeneity | None:
+        """How this parameter's executed step scales (`Transform.homogeneity`); None on a manifold (its radius is fixed)
+        or under gradient-coupled L2 (the weight joins the gradient)."""
+        if self.manifold_for(param, geometry) is not None or self.gradient_coupled_l2_for(param, geometry):
+            return None
+        return self.transform_for(param, geometry).homogeneity
 
     def records_for(self, param, geometry: ParamGeometry) -> tuple[Expression, tuple[Expression, ...] | None]:
         """This parameter's executed step per unit lr and the quantities its eps is added to (None: undamped), read off
@@ -307,6 +315,20 @@ class GapOrder(Choice):
     SLOW = "slow"                               # a = 1: K steps, retained in the t = k/K limit
     BEYOND = "beyond the horizon"               # a > 1: longer than the run; init and bias correction set its state
     OFF_HORIZON = "off the horizon"             # not a power of D/B (e.g. memory kept in examples, B^p)
+
+
+def scaled_l2(u, dim=None, *, mean: bool = False):
+    """(u / n, n) for the l2 norm (``mean``: the RMS) n of u over ``dim`` (all dims; kept), found after dividing by the
+    max-abs in at least float32; n = 0 gives (0, 0). Results use u's dtype (n may exceed its range)."""
+    import torch
+
+    dims = tuple(range(u.ndim)) if dim is None else dim
+    working = u.to(working_dtype(Formed.FLOAT32, u.dtype))
+    top = working.abs().amax(dim=dims, keepdim=True)
+    scaled = working / top.masked_fill(top == 0, 1)
+    square = scaled.square()
+    size = (square.mean(dim=dims, keepdim=True) if mean else square.sum(dim=dims, keepdim=True)).sqrt()
+    return (scaled / size.masked_fill(size == 0, 1)).to(u.dtype), (top * size).to(u.dtype)
 
 
 def horizon_power(clock: Mono) -> Fraction | None:
@@ -501,14 +523,20 @@ class Transform:
     normalises_after_filter = False  # the direction is normalised after its momentum filter
     weight_relative = False # the step is a multiple of the weight's own RMS: ``entry`` is per unit of it (`Chain.lr`)
     # the premise that its clip of the step's RMS stays inactive (`update_norms.Clipped`), refused where the RMS grows
-    # (`clip_binds`); None: no clip, or the step is renormalised (`UnitRMS`, normalised `Relative`, `PostSecondMoment`)
+    # (`clip_binds`); None: no clip, or each step is divided by its own RMS (`UnitRMS` "actual", normalised `Relative`).
+    # A composite exposes each part's whose clip reaches the step's size (`Wrapper`'s inner, `Grafted`'s norm)
     clip_premise: Stated | None = None
     keeps_second_moment = False     # executes a running second moment, whatever sizes the final step
     second_moment_sized = False     # a running second moment sets the step size
+    # its real update formula is the homogeneous map its records grade (`homogeneity`): it compares no magnitude with
+    # a fixed positive constant (including dtype.tiny) and picks no solver-dependent basis. False unless declared:
+    # a wrapper whose own map is exactly homogeneous declares its inner's (not inherited, `Wrapper`)
+    covariant = False
     memory_class = MemoryClass.SLOW
     linear = False          # the step is a linear map of the gradient history (homogeneity degree 1 is not enough)
-    # the quantities its one eps is added to, nodes of its output (`grades`; None: undamped)
-    damping: tuple[Expression, ...] | None = None
+    # the quantities its one eps is added to, nodes of its output (`grades`), each with where it and its eps are formed
+    # in its execution (`grades.Formed`); None: undamped
+    damped_quantities: tuple[tuple[Expression, Formed], ...] | None = None
     # its fixed-memory response follows the stated centred law, of its output's gradient grade (`sde.schedule`)
     centred_response = False
     # whether its stateless direction map is monotone (`assumptions.Monotonicity`), which a positive semidefinite mean
@@ -545,6 +573,17 @@ class Transform:
     def output(self) -> Expression:
         """Its executed step per unit lr over its states (`grades`)."""
         raise NotImplementedError(f"transform {self}: no grade record")
+
+    @property
+    def damping(self) -> tuple[Expression, ...] | None:
+        """The quantities of `damped_quantities`."""
+        return None if self.damped_quantities is None else tuple(q for q, _ in self.damped_quantities)
+
+    @property
+    def homogeneity(self) -> Homogeneity | None:
+        """How its real update formula scales, read off its records (`grades.Homogeneity.of`); None where it is not
+        `covariant` or does not execute (a nominal step: nothing to scale)."""
+        return Homogeneity.of(self.output, self.damping) if self.covariant and self.executable else None
 
     @property
     def gradient_free_step(self) -> bool:
@@ -794,6 +833,7 @@ class Wrapper(Transform):
     # filtered gradient, its unit rows, its one-use direction and its signs carry over (`keeps_row_space`, `unit_rows`,
     # `one_use_direction`, `keeps_sign`)
     scalar_multiple = False
+    covariant = False       # not the inner's: a wrapper whose own map is exactly homogeneous declares it
 
     executable = _inner("executable")
     entrywise = _inner("entrywise")
@@ -804,7 +844,7 @@ class Wrapper(Transform):
     keeps_second_moment = _inner("keeps_second_moment")
     second_moment_sized = _inner("second_moment_sized")
     output = _inner("output")
-    damping = _inner("damping")
+    damped_quantities = _inner("damped_quantities")
     centred_response = _inner("centred_response")
     structure = _inner("structure")
     cap = _inner("cap")
@@ -936,6 +976,7 @@ class Identity(Transform):
     memory_class: MemoryClass = MemoryClass.SLOW
     output = MOMENTUM
     centred_response = True
+    covariant = True
 
     def __post_init__(self):
         try:
@@ -1196,6 +1237,11 @@ class Elementwise(Transform):
     keeps_sign = True           # g over a positive per-entry, factored or block denominator, or Sign(g)
 
     @property
+    def covariant(self):
+        # Factored V floors sum(R) at dtype.tiny, independently of the gradient and eps scales.
+        return self.moment is not SecondMoment.FACTORED
+
+    @property
     def bias_corrected(self) -> bool:
         return self.damped
 
@@ -1249,11 +1295,11 @@ class Elementwise(Transform):
         return MOMENTUM / self.divisor
 
     @property
-    def damping(self):
-        # eps on sqrt(V), or (power 2) on g^2 entering V's statistics
+    def damped_quantities(self):
+        # eps on sqrt(V), or (power 2) on g^2 entering V's statistics, in the state's dtype
         if not self.damped:
             return None
-        return (self.divisor if self.power == 1 else self._estimate,)
+        return ((self.divisor if self.power == 1 else self._estimate, Formed.STATE),)
 
     @property
     def keeps_second_moment(self):
@@ -2016,6 +2062,7 @@ class Orthogonal(Transform):
     keeps_row_space = True      # U V^T: the polar factor of M has M's row space (the damping only scales M)
     one_use_direction = OneUseDirection.GRADIENT      # M_1 a positive multiple of G: p(s) u v^T
     row_blocks = RowBlocks.SPANNED      # p(M M^T) M = M p(M^T M); ||M||_F + eps is D's
+    covariant = True            # the exact polar's rank cut is relative to the top singular value
 
     def __post_init__(self):
         try:
@@ -2056,8 +2103,9 @@ class Orthogonal(Transform):
         return Norm(self.orthogonalised, "||M||_F")      # `orthogonalise` divides by ||M||_F + eps
 
     @property
-    def damping(self):
-        return None if self.orthogonaliser.rules.eps_inert else (self._norm,)
+    def damped_quantities(self):
+        rules = self.orthogonaliser.rules
+        return None if rules.eps_inert else ((self._norm, rules.formed),)
 
     @functools.cached_property
     def output(self):
@@ -2288,6 +2336,8 @@ class Kronecker(Transform):
     every: int = 10          # executed: steps between inverse roots
     memory_class: MemoryClass = MemoryClass.SLOW
     bias_corrected = True
+    covariant = True        # eps enters L + eps I and its clamp alike: both the damped Grams' grade
+    formed = Formed.FLOAT32     # where its damped Grams, their inverse roots and its step are formed (`execute`)
 
     spectral = True
     keeps_second_moment = True
@@ -2311,8 +2361,8 @@ class Kronecker(Transform):
         return State("L", Grade(second=2)), State("R", Grade(second=2))
 
     @property
-    def damping(self):
-        return self._grams      # (L + eps I), (R + eps I)
+    def damped_quantities(self):
+        return tuple((gram, self.formed) for gram in self._grams)      # (L + eps I), (R + eps I)
 
     @functools.cached_property
     def output(self):
@@ -2419,10 +2469,11 @@ class Kronecker(Transform):
         state["m"].mul_(b1).add_(g, alpha=1 - b1)
         stat_correction = _bias_correction(state, "stat", b2)
         m_correction = _bias_correction(state, "m", b1)
+        working = working_dtype(self.formed, g.dtype)
         if (t - 1) % self.every == 0:
-            state["PL"] = self.inverse_root(state["L"] / stat_correction, self.e_left, eps)
-            state["PR"] = self.inverse_root(state["R"] / stat_correction, self.e_right, eps)
-        return state["PL"] @ (state["m"] / m_correction) @ state["PR"]
+            state["PL"] = self.inverse_root((state["L"] / stat_correction).to(working), self.e_left, eps)
+            state["PR"] = self.inverse_root((state["R"] / stat_correction).to(working), self.e_right, eps)
+        return (state["PL"] @ (state["m"] / m_correction).to(working) @ state["PR"]).to(g.dtype)
 
     def first_step(self, law, betas):
         """Shampoo's first step: L = G G^T and R = G^T G (bias-corrected, so the statistics are the first gradient's), so
@@ -2488,7 +2539,11 @@ class Rotated(Transform):
     bias_corrected = True
     keeps_second_moment = True
     second_moment_sized = True
+    # not covariant: its eps also enters eigh(L + eps I) at sqrt(v)'s grade, not L's, and a degenerate eigenspace's
+    # basis is the solver's choice (`DEGENERATE_EIGENBASIS`), which a rescaled L need not repeat
+    covariant = False
     second_moment_bias_corrected = True
+    eigenbasis_formed = Formed.FLOAT32      # where it decomposes L + eps I and R + eps I (`execute`)
 
     def second_moment_statistics(self, geometry):
         return GRAM_STATISTICS
@@ -2518,9 +2573,10 @@ class Rotated(Transform):
         return State("v", Grade(second=2)) ** Fraction(1, 2)
 
     @property
-    def damping(self):
-        # sqrt(v) + eps; the eps in eigh(L + eps I) shifts every eigenvalue alike, so it moves no eigenvector
-        return (self._root,)
+    def damped_quantities(self):
+        # sqrt(v) + eps in the state's dtype; the eps in eigh(L + eps I) shifts every eigenvalue alike, so it moves no
+        # eigenvector
+        return ((self._root, Formed.STATE),)
 
     @functools.cached_property
     def output(self):
@@ -2646,10 +2702,11 @@ class Rotated(Transform):
         _bias_correction(state, "stat", b2)
         m_correction = _bias_correction(state, "m", b1)
         if (t - 1) % self.every == 0:
-            left_eye = torch.eye(g.shape[0], device=g.device, dtype=g.dtype)
-            right_eye = torch.eye(g.shape[1], device=g.device, dtype=g.dtype)
-            state["QL"] = torch.linalg.eigh(state["L"] + eps * left_eye)[1]
-            state["QR"] = torch.linalg.eigh(state["R"] + eps * right_eye)[1]
+            working = working_dtype(self.eigenbasis_formed, g.dtype)
+            left_eye = torch.eye(g.shape[0], device=g.device, dtype=working)
+            right_eye = torch.eye(g.shape[1], device=g.device, dtype=working)
+            state["QL"] = torch.linalg.eigh(state["L"].to(working) + eps * left_eye)[1].to(g.dtype)
+            state["QR"] = torch.linalg.eigh(state["R"].to(working) + eps * right_eye)[1].to(g.dtype)
         ql, qr = state["QL"], state["QR"]
         rotated = ql.T @ g @ qr
         state["v"].mul_(b2).addcmul_(rotated, rotated, value=1 - b2)
@@ -2735,9 +2792,17 @@ class Grafted(Transform):
                                for key, found in parts.items() for statistic in found)
 
     @property
-    def damping(self):
-        parts = tuple(q for part in (self.norm, self.direction) if part.damping is not None for q in part.damping)
+    def damped_quantities(self):
+        parts = tuple(q for part in (self.norm, self.direction) for q in part.damped_quantities or ())
         return parts or None
+
+    @property
+    def clip_premise(self):
+        return self.norm.clip_premise       # the step's Frobenius norm is the norm part's; the direction's is divided out
+
+    @property
+    def covariant(self):
+        return self.norm.covariant and self.direction.covariant     # ||Q1|| Q2 / ||Q2||: both parts' states run
 
     @property
     def keeps_row_space(self):
@@ -2851,16 +2916,18 @@ class Grafted(Transform):
         return self.norm.vectors()
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
+        import torch
+
         self._executed()
         norm = self.norm.execute(g, state.setdefault("norm", {}), t, betas, eps, weight=weight)
         direction = self.direction.execute(g, state.setdefault("direction", {}), t, betas, eps, weight=weight)
-        requested_norm = norm.norm()
-        direction_norm = direction.norm()
+        requested_norm = scaled_l2(norm.to(working_dtype(Formed.FLOAT32, norm.dtype)))[1]
+        unit, direction_norm = scaled_l2(direction.to(working_dtype(Formed.FLOAT32, direction.dtype)))
         if direction_norm == 0:
             if requested_norm == 0:
                 return direction.clone()
             raise ValueError(f"graft {self.name}: zero direction with nonzero requested norm")
-        return direction * (requested_norm / direction_norm)
+        return (unit * requested_norm.to(unit.dtype)).to(direction.dtype)
 
     def momentum_filter(self, betas):
         return self.direction.momentum_filter(betas)     # each step a positive multiple of the direction's
@@ -3452,6 +3519,16 @@ class Assignment(Optimizer):
         coupled decay is a pure lr rescaling). A spectral ball is no radius: decay stays the optimizer's."""
         optimizer, manifold = self._update(r.param, r.geometry)
         return optimizer.weight_decay(r, lr, radius) if manifold is None or not manifold.fixed_radius else None
+
+
+def update_descriptors(optimizer: Optimizer, params: dict) -> dict:
+    """Each stepped parameter's update as data: the transform it runs, its manifold, gradient-coupled L2 and declared
+    memory clocks. Everything `parameterize` reads of ``optimizer`` for the parameter (lr, eps, weight decay, the records
+    and step `exchange` checks, the schedules) is a function of these, so equal data render equal rules."""
+    return {name: (optimizer.transform_for(r.param, r.geometry), optimizer.manifold_for(r.param, r.geometry),
+                   optimizer.gradient_coupled_l2_for(r.param, r.geometry),
+                   optimizer.memory_clocks_for(r.param, r.geometry))
+            for name, r in params.items() if r.mu is not None}
 
 
 class Sphere(Assignment):

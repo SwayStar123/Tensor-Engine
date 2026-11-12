@@ -14,7 +14,7 @@ import torch
 from tensor_engine import Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import Assumptions, Structure
 from tensor_engine.calculus import (ADAM, MUON, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise, OneUseDirection,
-                                    Orthogonal, executed_transforms, transform_named, transform_rule_data,
+                                    Identity, Orthogonal, executed_transforms, transform_named, transform_rule_data,
                                     with_settings)
 from tensor_engine.claims import update_norms as update_norm_claims
 from tensor_engine.claims.update_norms import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN
@@ -252,6 +252,17 @@ def test_rank_one_gradient_rms_by_shape_and_by_actual():
     actual = UnitRMS(by="actual").execute(g, {}, 1, (0.9, 0.99), 1e-7).pow(2).mean().sqrt().item()
     assert shape == pytest.approx(0.2 / math.sqrt(rows) * newton_schulz_polynomial(1.0), rel=1e-3)
     assert actual == pytest.approx(0.2, rel=1e-5)
+
+
+@pytest.mark.parametrize("transform", [UnitRMS(Identity(memory_class="fixed"), by="actual"), Balanced()],
+                         ids=["unit_rms_actual", "balanced"])
+def test_a_normalised_step_is_exactly_degree_zero_down_to_tiny_gradients(transform):
+    """Regression: the step's normalisation has no absolute floor above the dtype's smallest normal, so a gradient
+    2^-110 (~1e-33) times smaller gives the identical step (its RMS below 1e-30, its rows' norms on both sides)."""
+    gen = torch.Generator().manual_seed(0)
+    g = torch.randn(7, 8, generator=gen, dtype=torch.float64) * torch.logspace(-3, 3, 7, dtype=torch.float64)[:, None]
+    big, tiny = (transform.execute(g * scale, {}, 1, BETAS, 1e-8) for scale in (1.0, 2.0 ** -110))
+    assert torch.equal(big, tiny)
 
 
 def test_engine_optimizer_momentum_reaches_the_wrapped_transform():
@@ -650,7 +661,6 @@ def test_a_clip_on_sgd_is_refused_where_the_step_rms_grows_and_stated_elsewhere(
     alone only while it is inactive. Heavy-ball SGD on slow memory sums ~ D / B lags, so its derived step RMS (update
     over lr) grows along tokens: the clip binds there, refused. On fixed memory it falls along both: SGD's rule, on the
     stated clip premise. A gradient-free inner (Adam) is bounded, so it keeps its rule under the premise."""
-    from tensor_engine.calculus import Identity
     from tensor_engine.sde import Undetermined
     from tensor_engine.update_norms import UPDATE_CLIPPING
     scale = TrainingScale.weak_force()
@@ -670,8 +680,10 @@ def test_a_clip_on_sgd_is_refused_where_the_step_rms_grows_and_stated_elsewhere(
 
 def test_a_wrapper_over_a_clip_keeps_its_cap_unless_it_renormalises_the_step():
     """A8: the cap is read through a wrapper that leaves the step's RMS alone (`Corrected`), refused
-    on `schedule` and in `Chain.lr` exactly as the bare clip; a wrapper that divides the step's RMS out declares none."""
-    from tensor_engine.calculus import SGD, Identity
+    on `schedule` and in `Chain.lr` exactly as the bare clip, and through one that rescales it by a shape constant or
+    a running moment of the clipped steps (`UnitRMS` by shape, `PostSecondMoment`); a wrapper that divides each step's
+    RMS out declares none."""
+    from tensor_engine.calculus import SGD
     from tensor_engine.filter_transforms import Corrected
     from tensor_engine.errors import DerivationError
     from tensor_engine.model_zoo.models import mlp
@@ -690,17 +702,35 @@ def test_a_wrapper_over_a_clip_keeps_its_cap_unless_it_renormalises_the_step():
         with pytest.raises(DerivationError, match="its step RMS grows like .*, so its clip may bind"):
             Chain(wrapper).lr(grown, Mono())
     fixed = Clipped(Identity(memory_class="fixed"))
-    for wrapper in (UnitRMS(Clipped(Identity())), UnitRMS(fixed, by="actual"), Relative(fixed),
-                    PostSecondMoment(fixed)):
+    for wrapper in (UnitRMS(Clipped(Identity())), PostSecondMoment(fixed)):
+        assert wrapper.clip_premise == UPDATE_CLIPPING, wrapper
+    for wrapper in (UnitRMS(fixed, by="actual"), Relative(fixed)):
         assert wrapper.clip_premise is None, wrapper
     assert Relative(Clipped(Identity()), normalised=False).clip_premise == UPDATE_CLIPPING
+
+
+def test_a_graft_exposes_its_norm_parts_clip_premise_not_its_directions():
+    """The graft's step has its norm part's Frobenius norm, so that part's clip reaches it (refused in `Chain.lr` where
+    the RMS grows); the direction part's size is divided out."""
+    from tensor_engine.calculus import Grafted
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.model_zoo.models import mlp
+    from tensor_engine.update_norms import UPDATE_CLIPPING
+    clipped_norm = Grafted(Clipped(Identity()), Elementwise())
+    assert clipped_norm.clip_premise == UPDATE_CLIPPING
+    assert Grafted(Identity(), Clipped(Elementwise())).clip_premise is None
+    d = derive_for(mlp(), ADAM)
+    r = next(r for r in d.params.values() if r.param.is_matrix)
+    grown = replace(r, grad=n, grad_init=None)
+    with pytest.raises(DerivationError, match="its step RMS grows like .*, so its clip may bind"):
+        Chain(clipped_norm).lr(grown, Mono())
 
 
 def test_a_clip_on_sgd_is_refused_where_its_width_step_grows():
     """A8 along the derivation's axes: SGD's step is its gradient, so the clip binds where that grows along an axis
     (refused, naming it); where it falls the rule is SGD's. The derivation of an MLP has none growing; one is made by
     raising a parameter's output gradient by the width."""
-    from tensor_engine.calculus import SGD, Identity
+    from tensor_engine.calculus import SGD
     from tensor_engine.errors import DerivationError
     from tensor_engine.model_zoo.models import mlp
     clipped = Chain(Clipped(Identity()))
@@ -1225,3 +1255,88 @@ def test_a_shared_beta_over_a_filter_of_two_tails_refuses_at_construction():
     with pytest.raises(ValueError, match="at most one geometric tail"):
         PostSecondMoment(AdEMAMix(), "entry", beta=None)
     PostSecondMoment(Elementwise(), "entry", beta=None)        # one tail: built
+
+
+# ----- normalisation in the extremes of the dtype's range ------------------------------------------------------------
+
+EXTREME_ENTRIES = [(torch.float32, 1e-30), (torch.float32, 1e-40), (torch.float32, 1e30), (torch.float16, 1e-7),
+                   (torch.bfloat16, 1e-30)]
+
+
+@pytest.mark.parametrize("side", ["in", "out"])
+@pytest.mark.parametrize("iterations", [1, 11])
+def test_large_fp16_line_norms_and_balanced_steps_stay_in_range(side, iterations):
+    """A line of 65536 ones has norm 256 although summing its squares in fp16 overflows."""
+    from tensor_engine.calculus import scaled_l2
+
+    g = torch.ones((2, 65536) if side == "in" else (65536, 2), dtype=torch.float16)
+    dim = 1 if side == "in" else 0
+    assert torch.isinf(g.square().sum(dim=dim)).all()
+    unit, norm = scaled_l2(g, dim)
+    assert unit.dtype == norm.dtype == g.dtype
+    assert torch.equal(norm, torch.full_like(norm, 256))
+    assert torch.equal(unit, g / 256)
+    rms_unit, rms = scaled_l2(g, dim, mean=True)
+    assert rms_unit.dtype == rms.dtype == g.dtype
+    assert torch.equal(rms_unit, g) and torch.equal(rms, torch.ones_like(rms))
+    step = Balanced.balance(g, iterations=iterations, side=side)
+    assert step.dtype == g.dtype and torch.isfinite(step).all()
+    torch.testing.assert_close(step, g, rtol=torch.finfo(g.dtype).eps, atol=0)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
+def test_unit_rms_actual_normalises_tiny_inputs_and_their_halves(dtype):
+    """Squaring 1e-30 underflows in both dtypes; max scaling still gives the requested RMS and degree zero."""
+    transform = UnitRMS(Identity(memory_class="fixed"), by="actual", gamma=0.2)
+    g = torch.full((8, 6), 1e-30, dtype=dtype)
+    assert not g.square().any()
+    step = transform.execute(g, {}, 1, BETAS, 1e-8)
+    half_step = transform.execute(g / 2, {}, 1, BETAS, 1e-8)
+    assert step.dtype == dtype
+    assert torch.equal(step, torch.full_like(g, transform.gamma))
+    assert step.double().square().mean().sqrt().item() == pytest.approx(transform.gamma, rel=torch.finfo(dtype).eps)
+    assert torch.equal(step, half_step)
+
+
+@pytest.mark.parametrize("dtype, entry", EXTREME_ENTRIES)
+def test_unit_rms_actual_hits_its_rms_and_stays_degree_zero_at_any_magnitude(dtype, entry):
+    transform = UnitRMS(Identity(memory_class="fixed"), by="actual", gamma=0.2)
+    g = torch.full((8, 6), entry, dtype=dtype) * torch.linspace(1, 2, 6).to(dtype)
+    step = transform.execute(g, {}, 1, (0.9, 0.99), 1e-8)
+    assert step.pow(2).double().mean().sqrt().item() == pytest.approx(0.2, rel=1e-3)
+    assert torch.equal(step, transform.execute(g * 2, {}, 1, (0.9, 0.99), 1e-8))
+
+
+def test_unit_rms_actual_preserves_mixed_fp16_energy_before_squaring():
+    """The small entries carry one fifth of the energy even though their individual fp16 squares vanish."""
+    transform = UnitRMS(Identity(memory_class="fixed"), by="actual", gamma=1)
+    g = torch.full((4096, 4096), 2 ** -13, dtype=torch.float16)
+    g[0, 0] = 1
+    assert g[0, 1].square() == 0
+    step = transform.execute(g, {}, 1, (0, 0), 0)
+    assert step.dtype == g.dtype and torch.isfinite(step).all()
+    rms = math.sqrt((1 + (g.numel() - 1) * 2 ** -26) / g.numel())
+    expected_top = torch.tensor(1 / rms, dtype=g.dtype)
+    expected_small = torch.tensor(2 ** -13 / rms, dtype=g.dtype)
+    assert torch.equal(step[0, 0], expected_top)
+    assert torch.equal(step[0, 1:], expected_small.expand_as(step[0, 1:]))
+    assert torch.equal(step[1:], expected_small.expand_as(step[1:]))
+    assert torch.equal(step, transform.execute(g / 2, {}, 1, (0, 0), 0))
+
+
+@pytest.mark.parametrize("dtype, entry", EXTREME_ENTRIES)
+def test_balanced_and_clip_survive_any_magnitude(dtype, entry):
+    g = torch.full((8, 6), entry, dtype=dtype) * torch.linspace(1, 2, 6).to(dtype)
+    balanced = Balanced.balance(g)
+    assert torch.isfinite(balanced).all()
+    assert torch.equal(balanced, Balanced.balance(g * 2))
+    clipped = Clipped(Identity(memory_class="fixed")).execute(g, {}, 1, (0.9, 0.99), 1e-8)
+    assert torch.isfinite(clipped).all() and clipped.abs().max() > 0
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
+def test_normalisations_map_a_zero_gradient_to_a_zero_step(dtype):
+    g = torch.zeros(4, 4, dtype=dtype)
+    for transform in (UnitRMS(Identity(memory_class="fixed"), by="actual"), Clipped(Identity(memory_class="fixed"))):
+        assert not transform.execute(g, {}, 1, (0.9, 0.99), 1e-8).any()
+    assert not Balanced.balance(g).any()

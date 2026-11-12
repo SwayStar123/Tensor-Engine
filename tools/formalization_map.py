@@ -171,8 +171,11 @@ ASSUMPTION_DISPOSITIONS = {
     "mars approximate correction": "conditional modelling assumption — the approximate form's gain is the invariant; the exact form and global clip are not executed",
     "moving-beta step bound": "conditional modelling assumption: a step sized by a running second moment stays O(1) as b2 "
                               "moves; decided at the use (adam_clock_bound) for Adam's step on one clock from base "
-                              "betas 0 <= b1 < b2 < 1 and eps > 0 given to schedule(betas=, eps=), unbounded in the "
-                              "worst case at b1^2 >= b2",
+                              "betas 0 <= b1 < b2 < 1 and eps > 0 given to schedule(betas=, eps=), and through the "
+                              "run's steps (adam_horizon_bound) on the step clock from betas in [1/2, 1); past "
+                              "them unbounded in the worst case at b1^2 >= b2",
+    "run within its declared steps": "run-shape premise, stated, not checkable from a schedule — at most D/B "
+                                     "steps at constant betas, which adam_horizon_bound's decision needs",
     "representable second moment": "numerical premise, stated, neither checked nor derived — the executed (1 - b2) g^2 "
                                     "does not underflow at the rendered betas, eps and state dtype (Lean's reals do "
                                     "not underflow)",
@@ -556,6 +559,12 @@ ASSUMPTION_DISPOSITIONS = {
     "step sized at the init gradient": "conditional regime assumption — stated under `GradientScale.INIT` on each gradient-linear step whose training-scale gradient exceeds its init-scale one on some ray (or does not settle): the lr sized at the init gradient over-steps once training grows it (tests/test_gradient_peak.py)",
     "step falling with the gradient": "conditional modelling assumption — a step falling with the gradient is sized at the training scale; its damping caps the peak at the constant `calculus.falling_step_cap` (closed form for Shampoo-like damping, checked on executed steps at degrees -1 and -2 and numerically at other powers, not proved); another damping shape is capped without a number; an undamped one is refused",
     "per-token positions": "conditional modelling assumption — the ray coupling of the graph's positions axis to the tokens per step is not visible in the IR (an axis named batch or tokens is refused); tests/test_rule_findings.py section 5",
+    "score remainder": "conditional regime — the exact attention output within a constant of its linearised bound, "
+                       "proved under bounded scores and remainder domination; the Gaussian case is cited only "
+                       "under its stated head bound",
+    "Gaussian score moment regime": "conditional regime — lambda <= s_0 and head_dim > 32 s_0 eventually; "
+                                    "not checked from exponents or base constants, and not proved by the "
+                                    "bounded-score Lean theorem",
     "spread attention": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys), and a noncancelling output gradient (`claims.SOFTMAX_DERIVATIVE_NONCANCELLATION`)",
     "key-count score rate": "conditional modelling assumption — the logit lr along a growing count depends on the input Gram and the loss (P42)",
     "spread feature softmax": "conditional modelling assumption — O(1) logits put a factor e^{sigma sqrt(2 ln N)} on "
@@ -587,11 +596,16 @@ ASSUMPTION_DISPOSITIONS = {
                                         "weight, `solve.unattained_gradients`) are one-sided"),
     "previous-solve fixed point": ("solver approximation, not proved — the final solve's `solve.Frozen` rows read "
                                    "saturation divisors and trained scales at the previous solve's value; the fixed "
-                                   "point is self-consistent, not shown maximal or start-independent (todo P0.10 (b))"),
+                                   "point is self-consistent, not shown maximal; dropped where `frozen_reads.greatest` "
+                                   "certifies the returned point the greatest fixed point (todo P0.10 (b))"),
     "exchange midpoint": ("solver choice, exact — a tie class only the operand walk ranks, whose orders differ by an "
                           "exact rescaling of the loss (`rescaling.Rescalings.exact`), is taken at the mean of their "
                           "solutions "
                           "(`solve._order_choices`): the gauge point no spelling picks"),
+    "exchange execution arithmetic": ("conditional numerical assumption — `exchange.certify` proves real update "
+                                      "identities; finite-precision trajectory equality additionally requires "
+                                      "representable intermediates and states without lost underflow contributions, "
+                                      "and rounding that commutes with the rescaling; neither is checked"),
     "order selection": ("solver choice, stated, not derived — an order within a depth (operand walk or read counts) "
                         "picks between points no rescaling of the loss relates and no automorphism of the graph "
                         "exchanges (`solve._order_choices`); stated on each rule it decides"),
@@ -1341,7 +1355,7 @@ def stated_sites() -> tuple[dict[str, dict], list[str]]:
     return dict(sites), computed
 
 
-DECIDERS = ("Decided", "_decide")     # the calls that record a decided obligation
+DECIDERS = ("Decided", "decide")     # the calls that record a decided obligation
 
 
 def _calls_decider(node) -> bool:
@@ -1350,7 +1364,7 @@ def _calls_decider(node) -> bool:
 
 
 def _references(tree, idents: set[str]) -> tuple[set[str], set[str]]:
-    """The identifiers of ``idents`` this module (stated, decided): uses inside a `Decided` / `_decide` call (or a
+    """The identifiers of ``idents`` this module (stated, decided): uses inside a `Decided` / `decide` call (or a
     comprehension building them from it) name a decided obligation; any other use, such as placing one in a stated
     list, states it."""
     stated: set[str] = set()
