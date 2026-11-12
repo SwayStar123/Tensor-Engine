@@ -97,8 +97,8 @@ certified only where every op from the input declares an exact carry (`Primitive
 (`attention_block`, test builders) certify; every zoo transformer, frontier replica and corpus model refuses.
 Asymptotic along a ray: below the crossover along seq measurement falls under the read; joint-ray paired differences
 to the control are uncalibrated (finite-window null and operating-point rejection rates not derived); these
-measurements refuse both agreement and separation gates; an exact executed check (weight designs, two-basis lookup)
-gates the vocab ~ d read instead
+measurements refuse both agreement and separation gates; an exact executed check (weight designs, designed lookups,
+linearised about zero scores) gates the vocab ~ d and ~ d² reads instead
 ([findings_log](findings_log.md#2026-11-10--attention-reads-its-score-value-covariance-m--lambda-p-exponents-only),
 [review](findings_log.md#2026-11-11--the-p36-overlap-per-contracted-gram-at-corresponding-positions-one-joint-read-unresolved),
 [vocab](findings_log.md#2026-11-11--a-lookups-overlap-is-maxvocab-12-d-12-a-fixed-vocabulary-keeps-the-values-scale)).

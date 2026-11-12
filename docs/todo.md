@@ -109,9 +109,13 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     executed ops only for bounded scores (`attention_exact_moment_dominated`), not Gaussian ones.
   - Joint ray, shared vs own-values paired slopes (normed dense +0.12 ± 0.03, held-out +0.13; token ids -0.02 ±
     0.02): recorded, not gated (finite-window null not derived). The executed gate is exact instead
-    (`test_executed_growing_vocabulary_reads_its_score_value_covariance`): weight designs with the init's second
-    moments and a two-basis lookup give m, P = 1/d and λA on the executed ops; the Gaussian rows' own 1/d overlap
-    and the regime where the overlap term alone sets the read (vocab ≫ d) have no executed check.
+    (`test_executed_growing_vocabulary_reads_its_score_value_covariance`): on the output linearised about zero scores,
+    weight designs with the init's second moments give m, P and λA in closed form; vocab ~ d² separates P's rows
+    floor from the collision chance (λP alone sets the read), head_dim ~ d the collision-capped common part.
+    Unseparated: the exact output at Θ(1) scores (the stated score regime); Gaussian lookup rows (the tables are
+    designs whose P is 1/d exactly, as Gaussian rows' is in mean, not draws); the T^-β common part (every design has T ≥ vocab, so
+    the cap binds); P's collision arm alone setting its exponent (vocab growing slower than d); the fixed-size dense
+    input's Θ(1).
   - Reach: exact head-split reshapes (row-major regroups with the maps' contracted coordinates tracked) would let real
     models certify; each needs its own exact carry, not a path patch.
   - The TP calculator does not reach seq growth (`attend.limit` at a fixed count).

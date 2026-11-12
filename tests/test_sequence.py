@@ -154,25 +154,37 @@ def _sylvester(n: int) -> torch.Tensor:
     return h
 
 
-def _designed_score_value_read(ratio: int, g: Graph, d, eps: float = 1e-7) -> dict:
-    """attention_block's last query at ``ratio`` x the base (d_model 8, head_dim 2, T = 64 ratio^2, vocab 2 d_model),
-    executed over weight designs reproducing the engine init's second moments exactly: the lookup's columns are the
-    standard basis (scaled to unit RMS) and the Sylvester-Hadamard rows (C^2 = 1 for one id, 1 / d across the two
-    bases, 0 within one); W_v gives head h the coordinates of block h, W_k head h block h + j (run j), so the heads
-    and runs sum W^T W exactly to the init's expectation; q at the last position is +-eps alpha e_r, E q q^T the init's.
-    The linear term is the central difference of the executed attention outputs (scores +-eps z about 0)."""
-    n, hd = 8 * ratio, 2
-    heads, T = n // hd, 64 * ratio ** 2
-    model = GraphModel(g, d, parameterize(d, ADAM), Shape(dict(vocab=16, d_model=8, heads=4, head_dim=hd),
-                                                          AxisRatios({"width": float(ratio)}), {})).double()
+def _two_bases(n: int) -> torch.Tensor:
+    """2n ids: the standard basis (unit RMS) and the Sylvester-Hadamard rows (C^2 = 1 for one id, 1 / n across the two
+    bases, 0 within one)."""
+    return torch.cat((n ** .5 * torch.eye(n, dtype=torch.float64), _sylvester(n)), 1)
+
+
+def _signed_frame(n: int) -> torch.Tensor:
+    """n^2 ids: +- the Hadamard rows signed by n / 2 Hadamard sign patterns, a tight frame of unit-RMS columns
+    (sum x x^T = n^2 I) whose sum is 0: P = 1/n exactly at equal counts, m = 0, collisions 1/n^2."""
+    h = _sylvester(n)
+    rows = torch.cat([h * s for s in h[:n // 2]])
+    return torch.cat((rows, -rows)).T
+
+
+def _designed_score_value_read(ratio: int, g: Graph, d, base: dict, table, eps: float = 1e-7) -> dict:
+    """attention_block's last query at ``ratio`` x ``base`` (T = 64 ratio^2 positions over the ids of ``table``, each
+    equally often), executed over weight designs reproducing the engine init's second moments exactly: W_v gives head h
+    the coordinates of block h, W_k head h block h + j (run j), so the heads and runs sum W^T W exactly to the init's
+    expectation; q at the last position is +-eps alpha e_r, E q q^T the init's. The linear term is the central
+    difference of the executed attention outputs (scores +-eps z about 0)."""
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, AxisRatios({"width": float(ratio)}), {})).double()
+    n, heads, hd = (model.shape.size(g, name) for name in ("d_model", "heads", "head_dim"))
+    T, embed = 64 * ratio ** 2, table(n)
     ops = {name: g.tensors[name].producer for name in ("W_q", "W_k", "W_v")}
     gain = {name: model.use_multiplier(op) for name, op in ops.items()}
     sigma = {name: gain[name] * stored_std(op, model.ctx) for name, op in ops.items()}     # effective entry std
     stored = lambda name: model.params[model.key(name, 0)]  # noqa: E731
-    tokens = torch.arange(T).remainder(2 * n).unsqueeze(0)
+    tokens = torch.arange(T).remainder(embed.shape[1]).unsqueeze(0)
     blocks = torch.eye(n, dtype=torch.float64).reshape(heads, hd, n)
     with torch.no_grad():
-        stored("embed").copy_(torch.cat((n ** .5 * torch.eye(n, dtype=torch.float64), _sylvester(n)), 1))
+        stored("embed").copy_(embed)
         stored("W_v").copy_(n ** .5 * sigma["W_v"] * blocks / gain["W_v"])
         stored("W_q").zero_()
         _, recorded = model(tokens, record=True)
@@ -205,43 +217,76 @@ def _designed_score_value_read(ratio: int, g: Graph, d, eps: float = 1e-7) -> di
     second = torch.einsum("ksh,kth->hst", scores, scores) / len(scores)
     assert (second - second[:, -1:, -1:] / gram[-1, -1] * gram).abs().max() <= 1e-12 * second.abs().max()
     c = gram / gram[-1, -1]
-    same = (tokens[0][:, None] == tokens[0][None, :]).double()
-    across = ((tokens[0][:, None] < n) != (tokens[0][None, :] < n)).double()
-    torch.testing.assert_close(c * c, same + across / n, rtol=0, atol=1e-12)
     energy = v.square().sum((1, 2)).mean()
     read = dict(m=mean.square().sum() / energy, lam=scores[:, -1].square().mean(), P=w @ (c * c) @ w,
                 A=torch.trace(c @ jacobian @ c @ jacobian), R=executed.square().sum((1, 2)).mean() / energy)
-    # claims.attention_score_scale_moment (3) on the executed ops: E |attend(back(z), v)|^2 = lambda A |v|^2
-    assert abs(read["R"].sqrt() - (read["lam"] * read["A"]).sqrt()) <= bound.square().sum((1, 2)).mean().sqrt()
-    return {key: value.item() for key, value in read.items()} | dict(width=n)
+    # claims.attention_score_scale_moment (3) on the executed ops: E |attend(back(z), v)|^2 = lambda A |v|^2, R and
+    # the bound both relative to the values' RMS
+    gap = bound.square().sum((1, 2)).mean().sqrt() / energy.sqrt()
+    assert abs(read["R"].sqrt() - (read["lam"] * read["A"]).sqrt()) <= gap
+    return {key: value.item() for key, value in read.items()} | dict(width=n, collision=1 / embed.shape[1])
+
+
+_HEADS_BASE = dict(vocab=16, d_model=8, heads=4, head_dim=2)
+_TWO_BASES_MEAN = (lambda n: 1 / (2 * n), lambda n: 1 + n ** -.5)     # m = lead (d) x correction (d), correction -> 1
+# graph, base sizes, the ids' table, m's closed form (None: the table's ids sum to 0, m = 0), whether the table
+# separates P's rows floor 1/d from the collision chance 1/vocab, and whether the collision-capped common part alone
+# sets the read
+_DESIGNS = {
+    # vocab 2d: the common part and lambda P both width^-1/2 (tied), P's two arms both 1/d
+    "two_bases": dict(build=lambda: attention_block(seq=N(2), vocab=N(1)), base=_HEADS_BASE, table=_two_bases,
+                      mean=_TWO_BASES_MEAN, floor=False, capped=False),
+    # vocab d^2: P = 1/d is the rows floor, collisions 1/d^2; m = 0, so lambda P alone sets the read
+    "signed_frame": dict(build=lambda: attention_block(seq=N(2), vocab=N(2)), base={**_HEADS_BASE, "vocab": 64},
+                         table=_signed_frame, mean=None, floor=True, capped=False),
+    # head_dim ~ width: scores width^-1/2, lambda P width^-2, so the common part (collision-capped) sets the read
+    "growing_head": dict(build=lambda: attention_block(grow="head_dim", seq=N(2), vocab=N(1)), base=_HEADS_BASE,
+                         table=_two_bases, mean=_TWO_BASES_MEAN, floor=False, capped=True),
+}
 
 
 @pytest.mark.usefixtures("one_thread")
-def test_executed_growing_vocabulary_reads_its_score_value_covariance():
-    """vocab ~ width, T = width^2, scores Theta(1): the engine reads max(common part, sd(scores) P^1/2) with P^1/2 =
-    max(vocab^-1/2, d^-1/2) = width^-1/2. Executed exactly (`_designed_score_value_read`): m = (1 + d^-1/2) / 2d,
-    P = 1/d (collisions 1/(2d) plus cross-basis overlaps 1/(2d)), lambda's and P's slopes those of the derived scores
-    and overlap, m + lambda A inside claims.attention_score_scale_moment (4)'s bracket, so the linearised read is
-    width^-1/2 as derived; the coherent read (Theta(1)) fails the comparison. Both terms are width^-1/2 here, so the
-    common part's collision cap is not separated from the overlap term."""
-    g = attention_block(seq=N(2), vocab=N(1))
+@pytest.mark.parametrize("design", _DESIGNS)
+def test_executed_growing_vocabulary_reads_its_score_value_covariance(design, monkeypatch):
+    """T = width^2, vocab ~ width or width^2: the engine reads max(common part, sd(scores) P^1/2),
+    P^1/2 = max(vocab^-1/2, d^-1/2). Executed exactly (`_designed_score_value_read`, linearised about zero scores):
+    m in closed form, P = 1/d (two_bases: collisions 1/(2d) plus cross-basis overlaps; signed_frame: the rows floor
+    alone, collisions 1/d^2), lambda's and P's slopes those of the derived scores and overlap, m + lambda A inside
+    claims.attention_score_scale_moment (4)'s bracket, so the read's exponent is the derived one. Controls: the coherent
+    read fails every design; a common part under-sized by dropping its collision cap fails growing_head."""
+    case = _DESIGNS[design]
+    g = case["build"]()
     d = derive_for(g, ADAM)
     (overlap,) = [value for name, value in across_overlaps(g) if name == "attn"]
-    reads = [_designed_score_value_read(ratio, g, d) for ratio in (1, 2)]
+    reads = [_designed_score_value_read(ratio, g, d, case["base"], case["table"]) for ratio in (1, 2)]
     for r in reads:
-        assert r["m"] * 2 * r["width"] == pytest.approx(1 + r["width"] ** -.5, rel=1e-12)
         assert r["P"] * r["width"] == pytest.approx(1, rel=1e-12)
+        if case["mean"] is None:
+            assert r["m"] <= 1e-12 * r["lam"] * r["P"]
+        else:
+            lead, correction = case["mean"]
+            assert r["m"] == pytest.approx(lead(r["width"]) * correction(r["width"]), rel=1e-12)
+        assert r["lam"] <= 1
         mid = r["m"] + r["lam"] * r["A"]
         assert (r["m"] + r["lam"] * r["P"]) / (1 + 2 * r["lam"]) <= mid <= r["m"] + r["lam"] * r["P"]
-    slope = lambda key: math.log(reads[1][key] / reads[0][key]) / math.log(2)  # noqa: E731
+    slope = lambda f: math.log(f(reads[1]) / f(reads[0])) / math.log(2)  # noqa: E731
     width = lambda m: float(m.get("width"))  # noqa: E731
-    assert slope("lam") == pytest.approx(2 * width(d.forward["scores"]), abs=1e-12)
-    assert slope("P") == pytest.approx(2 * width(overlap), abs=1e-12)
-    common = -.5               # half m's leading exponent: m d = (1 + d^-1/2) / 2, asserted above
-    executed = max(common, slope("lam") / 2 + slope("P") / 2)
-    assert width(d.forward["attn"] - d.forward["W_v"]) == pytest.approx(executed, abs=1e-12)
-    coherent = derive_for(g, ADAM, Assumptions(across_overlaps=()))
-    assert width(coherent.forward["attn"] - coherent.forward["W_v"]) != pytest.approx(executed, abs=1e-12)
+    assert slope(lambda r: r["lam"]) == pytest.approx(2 * width(d.forward["scores"]), abs=1e-12)
+    assert slope(lambda r: r["P"]) == pytest.approx(2 * width(overlap), abs=1e-12)
+    assert (slope(lambda r: r["P"]) != pytest.approx(slope(lambda r: r["collision"]), abs=1e-12)) == case["floor"]
+    # reading m + lambda A's exponent from slope("P") rests on bracket (4) and lambda <= 1 (both asserted above):
+    # m + lambda A is then within 3x of m + lambda P, whose exponent is the larger of lambda P's (lambda and P exact
+    # powers: lambda's slope is the derived scores', not assumed flat) and m's (its closed form's leading power)
+    terms = [slope(lambda r: r["lam"] * r["P"]) / 2]
+    if case["mean"] is not None:
+        terms.append(slope(lambda r: case["mean"][0](r["width"])) / 2)
+    executed = max(terms)
+    read = lambda derivation: width(derivation.forward["attn"] - derivation.forward["W_v"])  # noqa: E731
+    assert read(d) == pytest.approx(executed, abs=1e-12)
+    assert read(derive_for(g, ADAM, Assumptions(across_overlaps=()))) != pytest.approx(executed, abs=1e-12)
+    if case["capped"]:      # the read is the collision-capped common part: without the cap it is under-sized
+        monkeypatch.setattr("tensor_engine.overlap.mean_collision", lambda op: None)
+        assert read(derive_for(case["build"](), ADAM)) < executed
 
 
 def _unit_scaled_attention(free_axes: tuple | None) -> Graph:
