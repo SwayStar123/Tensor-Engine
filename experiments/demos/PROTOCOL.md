@@ -94,8 +94,11 @@ repeated. `python -m experiments.demos.plan jobs PHASE` lists a phase's runs fro
   engine's derived multipliers (`Derivation.factors`, which the baselines lack) are listed, not read.
 - `python -m experiments.demos.analyze --root ROOT` computes every verdict.
 
-Open before the GPU run: gate 2.1's 16 compared seeds were registered for its τ = 0.125; their power at τ = 1/12 is
-not computed here (`experiments/coupled_optimum.gate_rates` at the W landscapes' law is the tool).
+Open before the GPU run: gate 2.1's 16 compared seeds were registered for its τ = 0.125, and at τ = 1/12 they are
+underpowered. `coupled_optimum.law_count` (drift 0, 200 draws, seed 7; release PROTOCOL "Gate 2.1, size and power"'s
+laws at widths 256–2048) needs these compared seeds for 0.95 power, release τ 0.125 → τ 1/12, with the Engine's pass
+rate at 16 in parentheses: cubic 21 (0.79) → 39 [37, 49] (0.19); grid edge 23 (0.68) → 30 [29, 37] (0.245); quartic
+double well 42 (0.03) → 44 [42, 54] (0.015). Raising the count, or registering τ = 1/8, is the owner's decision before W2.
 
 ## Predictions
 
