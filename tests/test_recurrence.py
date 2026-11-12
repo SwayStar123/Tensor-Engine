@@ -1010,6 +1010,10 @@ USE_COUNTS = {   # graph -> the parameters that sum over a count per example not
         ("mul", ("pool", g.seq, 1, Mono.of(seq=2), 0, 1, True), g.seq),))), MLP_PARAMS),
     "T // T[::2]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
         ("floordiv", g.seq, ("slice", g.seq, None, None, 2)),))), set()),
+    "T[::(T + 1)]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.seq, None, None, ("add", g.seq, 1)),))), set()),
+    "T[::(2 * T)]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.seq, None, None, ("mul", 2, g.seq)),))), set()),
     "slice to a stop": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, None, 4, None),))),
                         set()),
     "slice from a start": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, 1, None, None),))),
@@ -1066,6 +1070,43 @@ def test_use_sum_noncancellation_follows_each_use_s_own_counts(case):
     found = [{name for name, stated in derivation.param_stated.items() if USE_SUM_NONCANCELLATION in stated}
              for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD))]
     assert found == [expected] * 3
+
+
+@pytest.mark.parametrize("stride_kind", ["signed cancellation", "zero product", "vanishing quotient", "empty slice"])
+@pytest.mark.parametrize("length_kind", ["slice", "floordiv", "conv", "pool"])
+def test_use_sum_noncancellation_keeps_uncertified_divisor_premise(stride_kind, length_kind):
+    """Each stride is exactly one, so the layout has T positions, not a fixed count. An unattained upper bound
+    on the stride would omit the premise needed for unit per-use gradients whose mean is only 2/T."""
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    from tensor_engine.graph import count_value
+    g = Graph(seq=Mono.of(seq=1))
+    d, length = g.dim("d"), g.dim("length", seq=1)
+    x = g.input("x", d, encoding="dense")
+    stride = {
+        "signed cancellation": ("add", length, ("mul", -1, length), 1),
+        "zero product": ("add", ("mul", 0, length), 1),
+        "vanishing quotient": ("add", ("mul", ("floordiv", 1, length), length, length), 1),
+        "empty slice": ("add", ("mul", ("slice", length, 1, 1, None), length), 1),
+    }[stride_kind]
+    count = {
+        "slice": ("slice", length, None, None, stride),
+        "floordiv": ("floordiv", length, stride),
+        "conv": ("conv", length, 1, stride, 0, 1),
+        "pool": ("pool", length, 1, stride, 0, 1, False),
+    }[length_kind]
+    x.layout = ("batch", count, d)
+    g.loss(g.linear(x, g.dim("out"), "W"))
+    for T in (16, 64, 256):
+        def leaf(expr):
+            assert expr == length
+            return T
+        assert count_value(stride, leaf) == 1
+        assert count_value(count, leaf) == T
+    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
+        assert USE_SUM_NONCANCELLATION in derivation.stated
+        assert {name for name, stated in derivation.param_stated.items()
+                if USE_SUM_NONCANCELLATION in stated} == {"W"}
 
 
 def test_an_unknown_count_atom_is_refused():

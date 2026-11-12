@@ -2820,7 +2820,7 @@ def _raw_scale(graph: Graph, count, inferred: tuple[Mono, ...] | None = None) ->
     may vanish, and a divisor needs its exact scale; a slice, convolution or pool length keeps at least ONE): of a
     layout entry or `count_value` expression ("batch" is one per example, "infer", a batch axis that may hold merged
     positions, ``inferred``); None where it is not known (a traced extent of no recorded scale, a remainder, a slice of
-    a growing count from a start or to a stop it does not bound, a divisor with no largest term, a
+    a growing count from a start or to a stop it does not bound, an uncertified divisor or one with no largest term, a
     convolution whose window grows)."""
     from .graph import Dim
     if count is None:
@@ -2865,12 +2865,43 @@ def _raw_scale(graph: Graph, count, inferred: tuple[Mono, ...] | None = None) ->
         scales = [scales[0], scales[2]]             # (source + O(1)) // stride + 1
     elif kind != "floordiv":
         return None
-    source, divisor = scales
+    source = scales[0]
+    divisor = _positive_count_scale(graph, args[2] if kind in ("conv", "pool") else args[1], inferred)
+    if divisor is None:
+        return None
     divisor = [term for term in divisor if not any(_dominates(other, term) for other in divisor if other != term)]
     if len(divisor) != 1:
         return None
     quotient = tuple(dict.fromkeys(term - divisor[0] for term in source))
     return quotient if count[0] == "floordiv" else tuple(dict.fromkeys(quotient + (ONE,)))   # a length is at least one
+
+
+def _positive_count_scale(graph: Graph, count, inferred: tuple[Mono, ...] | None) -> tuple[Mono, ...] | None:
+    """Certify a positive divisor's scale, rather than divide by an upper bound. Positive leaves, sums, products and
+    full forward slices preserve attainment; signed arithmetic, zero factors and other lengths/quotients do not
+    certify it. None keeps `USE_SUM_NONCANCELLATION` where the resulting position count is unresolved."""
+    from .graph import Dim
+    if isinstance(count, Dim):
+        return None if count.base_size is not None and count.base_size <= 0 else (count.size,)
+    if _is_int(count):
+        return (ONE,) if count > 0 else None
+    if not isinstance(count, tuple) or count[0] == "input":
+        return _raw_scale(graph, count, inferred)
+    kind, *args = count
+    if kind in ("add", "mul"):
+        scales = [_positive_count_scale(graph, arg, inferred) for arg in args]
+        if None in scales or (kind == "add" and not scales):
+            return None
+        terms = (term for scale in scales for term in scale) if kind == "add" else (
+            sum(terms, ONE) for terms in itertools.product(*scales))
+        return tuple(dict.fromkeys(terms))
+    if kind == "slice":
+        source, start, stop, step = args
+        if (start is None and stop is None
+                and _positive_count_scale(graph, source, inferred) is not None
+                and _positive_count_scale(graph, ONE if step is None else step, inferred) is not None):
+            return _raw_scale(graph, count, inferred)
+    return None
 
 
 def _dominates(a: Mono, b: Mono) -> bool:
