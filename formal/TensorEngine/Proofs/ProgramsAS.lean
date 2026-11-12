@@ -14,8 +14,8 @@
    rank-free master theorem), `StableMlp` / `StableCor` (the MLP programs are in that class; the rank-free a.s.
    corollaries), `WitnessDefs` / `Witness` (the strictness witnesses), `YangDefs` / `Yang` (Yang's
    `assm:asRankStab`, TP3's and TP1/TP2's forms, gives the rank hypotheses; `YangWitness`, a program it covers beyond
-   `DegMomentFree`), `Initial` (Gaussian initial vectors,
-   via `Programs/Initial/`), `ScalarDefs` / `Scalar` (width-dependent scalars, rank-free route). -/
+   `DegMomentFree`), `Initial` (Gaussian initial vectors and BP-like programs with input G-vars, via
+   `Programs/Initial/`), `ScalarDefs` / `Scalar` (width-dependent scalars, rank-free route). -/
 import TensorEngine.Proofs.Programs.Degenerate.BPLikeWitness
 import TensorEngine.Proofs.ProgramsAS.Block
 import TensorEngine.Proofs.ProgramsAS.Initial
@@ -42,7 +42,8 @@ theorem netsor_bplike_master_as_identity_holds : netsor_bplike_master_as_identit
   ProgramsAS.netsor_bplike_master_as
 
 theorem netsor_bplike_witness_identity_holds : netsor_bplike_witness_identity :=
-  ⟨Programs.bplike_witness, Programs.not_fwdThenBwd_witness, Programs.pl_witPhi⟩
+  ⟨Programs.bplike_witness, Programs.not_fwdThenBwd_witness, Programs.pl_witPhi, Programs.bplike_witness2,
+    Programs.not_fwdThenBwd_witness2, Programs.pl_wit2Phi⟩
 
 theorem netsor_moment_master_rate_identity_holds : netsor_moment_master_rate_identity :=
   ProgramsAS.netsor_moment_master_rate
@@ -99,6 +100,9 @@ theorem block_master_rate_identity_holds : block_master_rate_identity := Program
 
 theorem netsor_initial_vectors_identity_holds : netsor_initial_vectors_identity :=
   ProgramsAS.netsor_initial_vectors
+
+theorem netsor_bplike_inputs_identity_holds : netsor_bplike_inputs_identity :=
+  ProgramsAS.netsor_bplike_inputs
 
 theorem netsor_initial_scalars_identity_holds : netsor_initial_scalars_identity :=
   ProgramsAS.netsor_initial_scalars
