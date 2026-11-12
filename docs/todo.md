@@ -15,7 +15,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   exported by the engine (theory only); PROTOCOL's vacuous unit-gauge arm fixed. → `research/cross_arch_conversion.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** A gap table against each paper's statement,
   then every gap closed or the paper's error recorded. → `cloud_leads/136.md`, todo P0.4
-- **R4 Release readiness (task 135).** The public-tree export, the `docs/papers/` licence audit, a quickstart that runs
+- **R4 Release readiness (task 135).** The public-tree export, the paper-transcription licence audit, a quickstart that runs
   as tests, and the release checklist. Owner actions: licence, PyPI, the public push. → `cloud_leads/135.md`
 - **R5 The review queue.** #161, #170, #175, #179 → #189 → #201 → #208, #190, #205, #206, #210, #213, #215, after a
   Claude review and a cloud verification each; the TP-gaps stack #187 → #188 → #191 → #193 → #194 → #195 → #196.

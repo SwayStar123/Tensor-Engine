@@ -28,8 +28,7 @@ open, such as the O(1) base lr, is reported as undetermined. Experiments only va
 pip install -e ".[torch]"       # from a clone; Python >= 3.11. Without [torch]: the IR, the solver, the rules
 ```
 
-Licence: Apache-2.0 (`LICENSE`, `NOTICE`). The paper transcriptions in `docs/papers/` carry their papers' licences
-(`docs/papers/licences.md`).
+Licence: Apache-2.0 (`LICENSE`, `NOTICE`).
 
 ## Scaling rules in plain language
 
@@ -596,9 +595,9 @@ After editing a claim, run
 ## Release
 
 The public repository is one squashed commit of the tree `tools/release_tree.py` exports: the files of HEAD on its
-allowlist. It refuses while a shipped file holds a secret-shaped string, a local path or a mention of a file the export
-drops, or while a `docs/papers/licences.md` row is not `ship`; `tests/test_release_tree.py` keeps secrets and local
-paths out of the tree at every commit.
+allowlist, each reference to a paper source rewritten into the paper's citation. It refuses while a shipped file holds
+a secret-shaped string, a local path or a mention of a file the export drops; `tests/test_release_tree.py` keeps
+secrets and local paths out of the tree at every commit.
 
 1. Set the version in `tensor_engine/_version.py`.
 2. `python tools/release_tree.py <empty dir>`: fix every blocker it lists, commit, rerun until it writes the tree.
@@ -611,5 +610,4 @@ paths out of the tree at every commit.
 4. On the Windows reference machine: `python -m pytest tests/test_behaviour_dump_execution.py` (the execution golden).
 5. Squash: the exported tree becomes the public repository's single commit, `Tensor Engine <version>`.
 
-Owner actions: the public push of that commit, the PyPI upload of the checked artifacts, and the open
-`docs/papers/licences.md` rows (CC BY-SA files: ship under CC BY-SA or paraphrase).
+Owner actions: the public push of that commit and the PyPI upload of the checked artifacts.

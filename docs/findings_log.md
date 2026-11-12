@@ -1535,7 +1535,7 @@ B^0.500 matches. Reproduce: `python -m experiments.fuzz.optim cases`.
 ## 2026-11-04 — The theory fuzzer finds two coefficient bugs, an unchecked batch rule and a validator artefact
 
 Random graphs (40 seeds, all primitive kinds, four optimizers, width / depth / seq) and optimizer chains on frozen
-quadratics against the derivation, TP and closed forms (`results/fuzz/REPORT.md`; per-item cases in `docs/todo.md`):
+quadratics against the derivation, TP and closed forms (`docs/research/fuzz_report.md`; per-item cases in `docs/todo.md`):
 - A learned position table's gradient is seq^-1, not seq^0; a scalar gain before a norm has a zero gradient.
 - HyperP's sphere step assumes a full-rank gradient it does not state (width^+0.5 at vocab 64).
 - Fixed-memory Lion / Muon measure the (B/D)^½ the engine derives only for fixed-β Adam (open, Q1).
@@ -1934,7 +1934,7 @@ with the experts. The router's exponents in the feature_softmax conformance case
 ## 2026-11-02 — SP's one-step argmin collapse depends on the selection
 
 Contradicts Hayou's `thm:std-noHP` (`docs/papers/mup_lr_proof.md:96`: SP, every one-step argmin on [0, η̄] →P 0) with
-its footnote's extension to trainable W_0, V (`mup_lr_proof.md:9`, [setup.tex:8]); with frozen endpoints at L = 1 the
+its footnote's extension to trainable W_0, V (`docs/papers/mup_lr_proof.md:9`, [setup.tex:8]); with frozen endpoints at L = 1 the
 output is linear in η and the theorem holds. The witness is the paper's SP network at L = 1, d = 1 (`stepOutput_eq`:
 plain GD on (A, u, v) at one η; the executed second input column stays 0), m = 1, Ky = −1, η̄ = 2. The contradiction
 rests on a reading: the footnote prescribes W_0's lr only for μP (η·n); we read SP's extension as the common η on W_0
@@ -3207,7 +3207,7 @@ lead 2, while parity reads S x S@i as odd (lead 3/2). Such sums, and maps renami
 
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 
-All 205 `PAPER_CLAIM_RECORDS` fields now parse from literal TeX lines in `docs/papers` (categorical depth-coherence
+All 205 `PAPER_CLAIM_RECORDS` fields now parse from literal TeX lines of the paper transcriptions (categorical depth-coherence
 claims as quoted sentences naming the category; numbers a binding needs from their own anchored line); none is left
 unsourced. Sourcing dropped what the papers do not state: Complete(d)P's QK-norm lr (no table row; its QK-norm ε cell is
 depth-only, width part constant, as recorded), Yao et al.'s own-update coherence (implicit in the limit's drift term,
@@ -8734,4 +8734,4 @@ The final (pre-unembedding) norm gain's gradient is the hidden-state gradient
 grad x width = 0.044 constant over widths 128-8192. CompleteP's reference code (after its
 epsilon fix) uses eps/m_N for ln_f, agreeing with the engine. Likely a table error.
 
-[Correction: the nanoGPT-mup code claim above is an external source and was not checked in `docs/papers/`; the paper-table mismatch remains (`docs/papers/complete_d_p.md:72-79`).]
+[Correction: the nanoGPT-mup code claim above is an external source and was not transcribed; the paper-table mismatch remains (`docs/papers/complete_d_p.md:72-79`).]

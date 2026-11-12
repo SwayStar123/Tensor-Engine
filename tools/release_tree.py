@@ -1,9 +1,10 @@
-"""The public release tree: the files of HEAD on an allowlist, for the squashed release commit.
-`python tools/release_tree.py <empty dir>` writes it. It refuses while a shipped file holds a secret-shaped string, a
-local path, a mention of a dropped file or a private term, or while a `docs/papers/licences.md` row is not `ship`.
-The excluded paths and private terms live in `release_private.py` beside this file, itself never exported."""
+"""The public release tree: the files of HEAD on an allowlist, for the squashed release commit, with each reference to
+a cited file (a paper's source) rewritten into its citation. `python tools/release_tree.py <empty dir>` writes it. It
+refuses while a shipped file holds a secret-shaped string, a local path, a mention of a dropped file or a private term.
+The excluded paths, citations and private terms live in `release_private.py` beside this file, never exported."""
 from __future__ import annotations
 
+import collections
 import importlib.util
 import io
 import re
@@ -16,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ROOT_FILES = {"LICENSE", "NOTICE", "README.md", "pyproject.toml", "MANIFEST.in", ".gitignore", ".gitattributes"}
 DIRS = ("tensor_engine/", "tests/", "tools/", "formal/", "experiments/", "docs/")
 PRIVATE = Path(__file__).with_name("release_private.py")
-LICENCES = "docs/papers/licences.md"
+DROPPED = "names a dropped file"
 AWS_EXAMPLES = ("AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")  # AWS's documented example pair
 # a literal of letters and digits, 16+: quoted, or unquoted and not code (a call, an attribute, a hex number)
 VALUE = (r"\s*[:=]\s*(?:(?P<q>['\"])(?=[\w/+=-]*[0-9])(?=[\w/+=-]*[A-Za-z])[\w/+=-]{16,}(?P=q)|"
@@ -69,45 +70,60 @@ def head_files(root: Path = ROOT) -> dict[str, tuple[int, bytes]]:
 
 
 def problems(texts: dict[str, bytes], patterns: dict[str, tuple[re.Pattern, ...]],
-             names: frozenset[str] = frozenset()) -> list[str]:
+             names: frozenset[str] = frozenset(), detail: bool = False) -> list[str]:
     """`path:line: kind`, once per line and kind, for each pattern match in a text file and each mention of one of
-    ``names`` (dropped files, which a shipped file must not point at)."""
-    lowered = {name.lower() for name in names}
+    ``names`` (dropped files, and dirs ending in `/` with anything below them), which a shipped file must not name;
+    with ``detail``, `path:line: kind: 'match'` once per match (never a secret's text)."""
+    lowered = {name.rstrip("/").lower() for name in names}
     if names:
-        patterns = patterns | {"names a dropped file": (re.compile(r"(?<![\w/])(?:" + "|".join(
-            map(re.escape, sorted(names, key=len, reverse=True))) + r")(?![\w/])", re.I),)}
+        patterns = patterns | {DROPPED: (re.compile(r"(?<![\w/])(?:" + "|".join(
+            re.escape(name.rstrip("/")) + (r"(?:/[\w./-]*)?" if name.endswith("/") else "")
+            for name in sorted(names, key=len, reverse=True)) + r")(?![\w/])", re.I),)}
     found = {}
     for path, data in sorted(texts.items()):
         if b"\0" in data:
             continue
         text = data.decode("utf-8", errors="replace")
         for kind, group in patterns.items():
-            if kind == "names a dropped file" and not any(name in text.lower() for name in lowered):
+            if kind == DROPPED and not any(name in text.lower() for name in lowered):
                 continue
             for match in (match for pattern in group for match in pattern.finditer(text)):
                 if not (kind == "secret" and set(re.findall(r"[\w/+=-]+", match.group())) & set(AWS_EXAMPLES)):
-                    found[f"{path}:{text.count(chr(10), 0, match.start()) + 1}: {kind}"] = None
+                    shown = f": {match.group()!r}" if detail and kind != "secret" else ""
+                    found[f"{path}:{text.count(chr(10), 0, match.start()) + 1}: {kind}{shown}"] = None
     return list(found)
 
 
-def paper_stems(paths) -> list[str]:
-    return [m.group(1) for path in paths if (m := re.fullmatch(r"docs/papers/([^/]+)\.md", path))
-            and m.group(1) not in {"index", "licences"}]
+def cite(texts: dict[str, bytes], citations: dict[str, str]) -> dict[str, bytes]:
+    """Each mention of a cited path, with its backticks, `:line` anchors and a `9a` / `9b` note item (anchors into the
+    dropped file), replaced by the citation. A citation holds no quote, backtick, backslash, brace or pipe, so it is
+    safe inside any string literal or table it lands in."""
+    unsafe = [path for path, citation in citations.items() if re.search(r"[\"'`\\{}|\n]", citation)]
+    if unsafe:
+        raise ValueError(f"citations with an unsafe character: {unsafe}")
+    if not citations:
+        return texts
+    keys = sorted(citations, key=len, reverse=True)
+    pattern = re.compile(r"`?(?<![\w/])(" + "|".join(map(re.escape, keys)) +
+                         r")(?![\w/])(?::\d+(?:-\d+)?(?:, ?\d+(?:-\d+)?)*)?`?(?: 9[ab](?: item \d+)?)?")
+    encoded = [key.encode() for key in keys]
+    return {path: data if b"\0" in data or not any(key in data for key in encoded) else
+            pattern.sub(lambda match: citations[match.group(1)], data.decode("utf-8", "surrogateescape"))
+            .encode("utf-8", "surrogateescape") for path, data in texts.items()}
 
 
-def licence_rows(text: str) -> list[tuple[str, str]]:
-    """(file stem, verdict) per row of the licence table."""
-    return re.findall(r"^\| ([a-z0-9_]+) \|.*\| ([a-z-]+) \| \d+ \|\r?$", text, flags=re.M)
+def export(head: dict[str, tuple[int, bytes]], rules) -> dict[str, tuple[int, bytes]]:
+    """The public files of ``head``, cited."""
+    files = {path: entry for path, entry in head.items() if public(path, rules.EXCLUDE)}
+    cited = cite({path: data for path, (_, data) in files.items()}, rules.citations(head))
+    return {path: (mode, cited[path]) for path, (mode, _) in files.items()}
 
 
-def blockers(texts: dict[str, bytes], dropped: set[str], terms: dict[str, tuple[re.Pattern, ...]]) -> list[str]:
-    """Why the tree cannot be released."""
-    rows = licence_rows(texts[LICENCES].decode("utf-8"))
-    verdicts = dict(rows)
-    licence = ([f"{LICENCES}: duplicate rows"] if len(rows) != len(verdicts) else []) + [
-        f"docs/papers/{stem}.md: no licence row" for stem in sorted(set(paper_stems(texts)) - set(verdicts))] + [
-        f"docs/papers/{stem}.md: {verdict}" for stem, verdict in sorted(verdicts.items()) if verdict != "ship"]
-    return problems(texts, GENERIC | terms, frozenset(dropped)) + licence
+def blockers(head: dict[str, tuple[int, bytes]], files: dict[str, tuple[int, bytes]], rules) -> list[str]:
+    """Why the tree cannot be released, per match: the generic detectors, the private terms, and mentions of a dropped
+    file or of a cited dir (a reference the citation table does not map)."""
+    names = frozenset(set(head) - set(files)) | frozenset(rules.CITED_DIRS)
+    return problems({path: data for path, (_, data) in files.items()}, GENERIC | rules.TERMS, names, detail=True)
 
 
 def main(out: Path) -> int:
@@ -117,12 +133,16 @@ def main(out: Path) -> int:
     if out.exists() and any(out.iterdir()):
         sys.exit(f"{out} is not empty")
     head = head_files()
-    files = {path: entry for path, entry in head.items() if public(path, rules.EXCLUDE)}
-    found = blockers({path: data for path, (_, data) in files.items()}, set(head) - set(files), rules.TERMS)
+    files = export(head, rules)
+    found = blockers(head, files, rules)
     if found:
         print("\n".join(found))
-        print(f"refused: {len(found)} release blockers; nothing written")
+        counts = sorted(collections.Counter(line.split(": ")[1] for line in found).items())
+        print(f"refused: {len(found)} release blockers ({', '.join(f'{kind} {n}' for kind, n in counts)}); "
+              "nothing written")
         return 1
+    mode, ignore = files[".gitignore"]
+    files[".gitignore"] = mode, ignore + "".join(f"{line}\n" for line in rules.CITED_DIRS).encode()
     for path, (mode, data) in files.items():
         (out / path).parent.mkdir(parents=True, exist_ok=True)
         (out / path).write_bytes(data)

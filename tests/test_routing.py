@@ -1402,7 +1402,7 @@ def _route_case_derivation(optimizer):
 
 
 def test_a_routed_members_selection_ends_where_p_k_over_n_falls_below_one():
-    """A7 (results/fuzz/REPORT.md): along the experts at a fixed number of tokens per step each member is selected by
+    """A7 (docs/research/fuzz_report.md): along the experts at a fixed number of tokens per step each member is selected by
     P k / N positions, which falls with N; below one a member goes unselected at some steps, which `balanced exposure`
     (conditioned on a selected position) does not read. Each member use states it and its change, and what reads it,
     leaves its exponent 0 for -1 at c = P k / N = 1 (B T k / N at the case's counts), along the experts only, and is

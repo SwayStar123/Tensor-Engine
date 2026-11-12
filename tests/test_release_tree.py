@@ -1,5 +1,6 @@
-"""The public release tree (`tools/release_tree.py`): the allowlist, the generic detectors and the refusal. Holds in
-this repository and in the exported one (where the private list is absent and nothing is excluded)."""
+"""The public release tree (`tools/release_tree.py`): the allowlist, the generic detectors, the citation rewrite and
+the refusal. Holds in this repository and in the exported one (where the private list is absent, nothing is excluded
+and nothing is left to cite)."""
 import os
 import re
 import subprocess
@@ -21,7 +22,9 @@ def head():
 
 @pytest.fixture(scope="module")
 def export(head):
-    return {path: data for path, (_, data) in head.items() if release_tree.public(path, EXCLUDE)}
+    """The public tree's texts: here the export, in the exported tree itself."""
+    files = release_tree.export(head, RULES) if RULES else head
+    return {path: data for path, (_, data) in files.items()}
 
 
 @pytest.mark.parametrize("path, shipped", [
@@ -89,33 +92,57 @@ def test_mentions_of_dropped_files_are_found():
     assert release_tree.problems({"x.md": text}, {}, frozenset({"notes/a.md"})) == ["x.md:1: names a dropped file"]
 
 
-def test_every_paper_file_has_one_licence_verdict(export):
-    rows = release_tree.licence_rows(export[release_tree.LICENCES].decode("utf-8"))
-    assert sorted(stem for stem, _ in rows) == sorted(release_tree.paper_stems(export))
-    assert {verdict for _, verdict in rows} <= {"ship", "paraphrase", "owner-decides"}
+def test_mentions_below_a_dropped_dir_are_found():
+    text = b"see `lib/a.md`\nand lib/\nnot mylib/a.md\n"
+    assert release_tree.problems({"x.md": text}, {}, frozenset({"lib/"})) == ["x.md:1: names a dropped file",
+                                                                             "x.md:2: names a dropped file"]
 
 
-TABLE = ("| file | source | licence | verdict | quoted words |\n|---|---|---|---|---|\n"
-         "| a | arXiv 1 | CC BY 4.0 | {} | 3 |\n")
+CITATIONS = {"lib/a.md": "A Paper (arXiv:2001.00001)"}
+
+
+@pytest.mark.parametrize("text, cited", [
+    ("see `lib/a.md`.", "see A Paper (arXiv:2001.00001)."),
+    ("(`lib/a.md:3,7-9`, §4.1)", "(A Paper (arXiv:2001.00001), §4.1)"),
+    ("rows (lib/a.md:72, 83) and `lib/a.md` 9b item 4;",
+     "rows (A Paper (arXiv:2001.00001)) and A Paper (arXiv:2001.00001);"),
+    ("_SOURCE = \"lib/a.md\"", "_SOURCE = \"A Paper (arXiv:2001.00001)\""),
+    ("not mylib/a.md, lib/a.mdx or lib/b.md", "not mylib/a.md, lib/a.mdx or lib/b.md"),
+])
+def test_cite_rewrites_each_reference_into_its_citation(text, cited):
+    assert release_tree.cite({"x.py": text.encode()}, CITATIONS) == {"x.py": cited.encode()}
+
+
+@pytest.mark.parametrize("citation", ["Don't (arXiv:1)", 'a "b"', "a `b`", "a|b", "a {b}"])
+def test_cite_refuses_a_citation_unsafe_in_a_string_or_table(citation):
+    with pytest.raises(ValueError, match="unsafe"):
+        release_tree.cite({}, {"lib/a.md": citation})
 
 
 class Rules:
-    EXCLUDE = ("internal/",)
+    EXCLUDE = ("internal/", "lib/")
+    CITED_DIRS = ("lib/",)
     TERMS = {"term": (re.compile("hidden"),)}
 
+    @staticmethod
+    def citations(head):
+        return CITATIONS
 
-@pytest.mark.parametrize("verdict, readme, code", [
-    ("ship", b"readme\n", 0), ("paraphrase", b"readme\n", 1), ("ship", b"the hidden word\n", 1),
-    ("ship", b"see internal/x.md\n", 1),
+
+@pytest.mark.parametrize("readme, code", [
+    (b"readme, after `lib/a.md`\n", 0), (b"the hidden word\n", 1), (b"see internal/x.md\n", 1),
+    (b"see lib/b.md\n", 1),  # a reference with no citation
 ])
-def test_main_writes_the_tree_only_without_blockers(verdict, readme, code, tmp_path, monkeypatch):
-    files = {"README.md": (0o644, readme), "docs/papers/a.md": (0o644, b"# a\n"),
-             "tools/run.sh": (0o755, b"#!/bin/sh\n"), release_tree.LICENCES: (0o644, TABLE.format(verdict).encode()),
-             "internal/x.md": (0o644, b"private\n")}
+def test_main_writes_the_cited_tree_only_without_blockers(readme, code, tmp_path, monkeypatch):
+    files = {"README.md": (0o644, readme), ".gitignore": (0o644, b"build/\n"), "tools/run.sh": (0o755, b"#!/bin/sh\n"),
+             "internal/x.md": (0o644, b"private\n"), "lib/a.md": (0o644, b"# a\n"), "lib/b.md": (0o644, b"# b\n")}
     monkeypatch.setattr(release_tree, "private", lambda: Rules)
     monkeypatch.setattr(release_tree, "head_files", lambda: files)
     assert release_tree.main(tmp_path) == code
     written = {path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file()}
-    assert written == (set(files) - {"internal/x.md"} if code == 0 else set())
+    assert written == ({"README.md", ".gitignore", "tools/run.sh"} if code == 0 else set())
+    if code == 0:
+        assert (tmp_path / "README.md").read_bytes() == b"readme, after A Paper (arXiv:2001.00001)\n"
+        assert (tmp_path / ".gitignore").read_bytes() == b"build/\nlib/\n"
     if code == 0 and os.name == "posix":  # Windows keeps no executable bit
         assert (tmp_path / "tools/run.sh").stat().st_mode & 0o777 == 0o755

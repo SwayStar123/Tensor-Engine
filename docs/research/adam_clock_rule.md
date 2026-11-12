@@ -447,7 +447,7 @@ terminal-optimality certificate until interventions identify the mechanism.
 ## Is a constant decay horizon final-loss optimal? (external, unverified)
 External derivation (gpt-pro 2026-10-16; raw text
 not public). This bears on todo P0.11
-"Power Lines decay conflict" ([Power Lines](../papers/power_lines.md), $\tau_{\rm opt}\propto{\rm TPP}^{-0.527}$). Notation: $u=\eta\lambda N$
+"Power Lines decay conflict" (Power Lines, `docs/papers/power_lines.md`; $\tau_{\rm opt}\propto{\rm TPP}^{-0.527}$). Notation: $u=\eta\lambda N$
 (decay exposure; here $\lambda$ is the decay coefficient $\lambda_{\rm wd}$), $\tau=1/u$.
 
 **Claimed, conditional on the model (fixed $B$, $D\to\infty$; unverified).** Hypotheses: SGD on a quadratic with weight decay $\rho=\lambda_{\rm wd}$, step $\eta$ and

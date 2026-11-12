@@ -133,7 +133,7 @@
   freezes every `onset.untrained` one. Open: `research/theory_fuzzer.md`.
 - **The TP limit as the reference (task 81, 2026-11-06).** `tp.reference.limit_reference` checks a derivation's
   exponents per row against the limit and lists what is out of reach; swept over the zoo, the corpus and 40 fuzz graphs
-  (`results/tp_reference/REPORT.md`). Fixed from it: feature_reduce's limit and per-dim LLN / CLT sums, W(Wᵀc)
+  (`docs/research/tp_reference_report.md`). Fixed from it: feature_reduce's limit and per-dim LLN / CLT sums, W(Wᵀc)
   coherence, untrained parameters held at init (dead normalised top-1 routers, softmax-cancelled key biases), onset's
   step forward (zero-init parameters at zero), per-row norm eps crossovers held by the limit, built parts stopping at
   fixed-size tensors, the rank-regime and RoPE / regroup / no-rule refusals; open rows (nondegeneracy, bound,
@@ -251,7 +251,7 @@
   optimizer chains, measured against the derivation and the TP limit with a calibrated gate (band 0.20; held-out 0/20
   conformance runs, 0/11 kinds fire; planted mutants recovered 168/171 at ±1/2, 153/171 at ±1/4), ddmin shrinking.
   Fixed `validate`'s dropout-mask redraw across the step; added dropout's conformance case. Findings and math
-  questions in `results/fuzz/REPORT.md`; follow-ups in todo.
+  questions in `docs/research/fuzz_report.md`; follow-ups in todo.
 - **The local AbsInt obligations (task 72, 2026-11-05).** All 35 local queue entries proved in Lean or corrected
   (findings 2026-11-05 "Task 72"); 49 obligations stated and proved, incl. softmax (fixed keys, row-stochastic law)
   and n-part concat with a law; `Node.missingFact`; softplus family in `Ops`; composed witnesses on Mlp2, CatNorm,
@@ -1375,7 +1375,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.8.5 Rule-model drift.** Already closed by T14 E (f27eefb): the grown-part term is in `Rules.forward` with its
   soundness and a branch-coverage gate; the stale todo / checklist entries were removed (2026-10-07).
 
-- **P0.11.2 Paper-note contradictions (2026-10-07).** Corrected or marked as interpretation every listed note against its source-anchored `docs/papers/` reference.
+- **P0.11.2 Paper-note contradictions (2026-10-07).** Corrected or marked as interpretation every listed note against its source-anchored paper transcription reference.
 
 - **P0.9 / P0.7.5 Python follow-ups (2026-10-07).** Ported nondegeneracy dual selection to `lp.Polyhedron`; clarified infeasibility messages. UD10 is deferred during the frontend rewrite.
 

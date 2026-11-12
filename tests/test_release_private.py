@@ -6,14 +6,42 @@ from tools import release_tree
 RULES = release_tree.private()
 
 
+@pytest.fixture(scope="module")
+def head():
+    return release_tree.head_files()
+
+
+@pytest.fixture(scope="module")
+def export(head):
+    return {path: data for path, (_, data) in release_tree.export(head, RULES).items()}
+
+
 def test_the_private_list_excludes_itself():
     assert {"tools/release_private.py", "tests/test_release_private.py"} <= set(RULES.EXCLUDE)
     assert not release_tree.public("tools/release_private.py", RULES.EXCLUDE)
 
 
-def test_the_export_names_no_private_line():
-    export = {path: data for path, (_, data) in release_tree.head_files().items()
-              if release_tree.public(path, RULES.EXCLUDE)}
+def test_every_paper_and_cited_note_has_a_safe_citation(head):
+    citations = RULES.citations(head)
+    papers = {path for path in head if path.startswith(RULES.PAPERS) and path.endswith(".md")}
+    assert set(citations) == papers - {f"{RULES.PAPERS}index.md", RULES.CITATIONS} | {"docs/research/lr_large_scale.md"}
+    assert all(not release_tree.public(path, RULES.EXCLUDE) for path in citations)
+    release_tree.cite({}, citations)  # raises on an unsafe citation
+
+
+def test_the_export_references_no_cited_path(head, export):
+    """Every reference to a paper's source or a cited note became its citation (the other dropped files are release
+    blockers, listed by the CLI)."""
+    found = release_tree.problems(export, {}, frozenset(RULES.citations(head)) | frozenset(RULES.CITED_DIRS))
+    assert not found, "\n".join(found)
+
+
+def test_a_reference_in_code_becomes_its_citation(head, export):
+    assert b'_TP5 = "docs/papers/tp5.md"' in head["tests/references.py"][1]
+    assert '_TP5 = "Tensor Programs V: ' in export["tests/references.py"].decode("utf-8")
+
+
+def test_the_export_names_no_private_line(export):
     found = release_tree.problems(export, {"private line": RULES.TERMS["private line"]})
     assert not found, "\n".join(found)
 
