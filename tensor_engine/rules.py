@@ -30,7 +30,8 @@ import functools
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
-from .assumptions import (ROUTED_SIGN_COHERENCE, TESTED_USE_NONCANCELLATION, UPDATE_INPUT_ALIGNMENT,
+from .assumptions import (FRACTIONAL_UPDATE_OPERATOR, INDEPENDENT_UPDATE_OPERATOR, ROUTED_SIGN_COHERENCE,
+                          SIGN_UPDATE_OPERATOR, TESTED_USE_NONCANCELLATION, UPDATE_INPUT_ALIGNMENT,
                           VALUE_CHANGE_COHERENCE, Assumptions, Choice, Coherence, ExactRank, GradientScale,
                           Propagation, Stated, Structure, coherence, declared_positions)
 from . import claims
@@ -337,6 +338,22 @@ def tested_use_stated(how: Structure | str, positions: Mono, fan_in: Mono, route
         return ()
     coherent = routed and claims.core.growing(positions)
     return TESTED_USE_NONCANCELLATION, declared_positions(positions), *((ROUTED_SIGN_COHERENCE,) if coherent else ())
+
+
+def grown_operator(fi: Mono, fo: Mono, how: Structure | str) -> tuple[Stated, ...] | None:
+    """What reading a grown map's update operator at its tested gain (`update_gains`) rests on, the per-matrix part of
+    `GROWN_MAP_NEAR_IDENTITY`. None where even its largest gain (P_eff = 1) is below the floor every normalised update's
+    RMS operator norm has (claims.NORMALIZED_UPDATE_OPERATOR): refuted. Nothing where its smallest gain (P_eff = fan_in)
+    reaches that claim's ceiling fan_in or the update is flat, whose gain is its operator norm
+    (claims.FLAT_UPDATE_ACTION). Otherwise the structure's reading (a str structure: a fractional coherence)."""
+    floor = mono_max(claims.NORMALIZED_UPDATE_OPERATOR.exponent(fan_in=fi, fan_out=fo))
+    if not floor.le(mono_max(update_gains(fi, fo, how))):
+        return None
+    if fi.le(mono_max(update_gains(fi, fo, how, positions=fi))) or how == Structure.FLAT:
+        return ()
+    if not isinstance(how, Structure):
+        return (FRACTIONAL_UPDATE_OPERATOR,)
+    return ({Structure.SIGN: SIGN_UPDATE_OPERATOR, Structure.INDEPENDENT: INDEPENDENT_UPDATE_OPERATOR}[how],)
 
 
 @gain_helper

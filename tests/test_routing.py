@@ -1364,15 +1364,18 @@ def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_t
     """A read met only through the attained part of a change rests on that part not being cancelled by the unattained
     rest: decided where the rest is strictly smaller (the first route's own change, read by its tanh: the flip term
     n^-1/2 under the held Theta(1)), stated otherwise (the second block's reads below the flip, where the unattained
-    part is bounded only by the whole change). The second route's tanh reads no attained change (its rule needs a new
-    exact minimum at the attained-change variables, `solve._attained_change`), so it rests on neither."""
+    part is bounded only by the whole change, and the second route's tanh: its attained change, through an exact
+    minimum at the attained-change variables that joins the LP, `solve._attained_change`, is Theta(1) beside an
+    unattained part of the same size)."""
     d = derive_for(_stacked_moe(squashed=True), ADAM)
     first, second = ([r for r in d.reads if r.tensor == name] for name in ("routed0", "routed1"))
     assert first[0].change_attained and not Mono().le(d.forward["routed0"] + first[0].gain)
     assert d.attained_delta["routed0"] == Mono() and d.unattained_delta["routed0"] == Mono.of(width=Fraction(-1, 2))
-    assert not second[0].change_attained and d.regimes()[second[0]] == "unknown"
+    assert second[0].change_attained and d.regimes()[second[0]] is None
+    assert d.attained_delta["routed1"] == d.unattained_delta["routed1"] == Mono()
     uncancelled = solve._uncancelled_reads(d)
-    assert {(r.op, r.tensor) for r in uncancelled} == {("scores1", "router1"), ("hidden1", "view1")}
+    assert {(r.op, r.tensor) for r in uncancelled} == {("scores1", "router1"), ("hidden1", "view1"),
+                                                         ("squash1", "routed1")}
     (stated,) = [s for s in d.stated if s.name == "attained change not cancelled"]
     assert stated == attained_change_uncancelled([f"{r.tensor} (read by {r.op})" for r in uncancelled]
                                                  + [f"{name} (non-lazy)" for name in d.uncancelled_non_lazy()])

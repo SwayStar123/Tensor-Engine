@@ -353,6 +353,7 @@ ASSUMPTION_DISPOSITIONS = {
     "bounded radial share": "conditional modelling assumption — the radial component depends on the current input and update",
     "bounded centred share": "conditional modelling assumption — a centred norm's backward annihilates the constant direction and shrinks the output's to its eps scale (layer_norm_backward); the cotangent's share there depends on the consumers and the current input, at init it is ~2/n for a pairwise uncorrelated cotangent (layer_norm_backward_lower_init)",
     "crossed-fan inits held": "decided, never stated (`Derivation.decided`) — bounded: a held crossed-fan init is an `assumptions.NotMaximal` below its joint stable bound (`solve._crossed_init_held`), failed where not below it",
+    "grown update operator": "decided, never stated (`Derivation.decided`) — derived where a grown map's tested gain reaches the Frobenius ceiling (claims.NORMALIZED_UPDATE_OPERATOR) or its transform's history-wide operator bound is within it, failed where its gain is below the floor; otherwise stated per structure (the grown update operator: sign, independent, fractional coherence readings)",
     "expert contrast": "decided, never stated (`Derivation.decided`) — derived: the flip term's lower side, which `claims.route_flips.ROUTE_FLIP` (`Claim.unattained`) never reads",
     "gradient-linear lr at the training gradient": "decided, never stated (`Derivation.decided`) — bounded: a step sized at a training-scale gradient above its init-scale one is the `assumptions.NotMaximal` gap at init (`solve.peak_sized_step`)",
     "route crossing": "decided, never stated (`Derivation.decided`) — derived: the flip term's lower side, which `claims.route_flips.ROUTE_FLIP` (`Claim.unattained`) never reads",
@@ -403,11 +404,17 @@ ASSUMPTION_DISPOSITIONS = {
         "width set by the base lr; the zero-init writes' depth bound reads the larger"),
     "first-order change": "conditional modelling assumption — neglecting higher-order update products requires a small-step regime",
     "flat_gradient_spectrum": "conditional modelling assumption — gradient singular values depend on data and training state",
+    "capped_rank_gradient": "conditional modelling assumption — whether a capped step's gradient reaches its counted rank at the trained sizes is not fixed by the graph's use count",
     "full_rank_gradient": "conditional modelling assumption — whether per-step batch x positions exceed the fans, and the inputs and backward signals span them, at the trained sizes is not fixed by the graph's use count",
     "fresh masks": "conditional modelling assumption — mask resampling is an executor/data-stream choice",
     "gaussian_rotated_gradient": "conditional modelling assumption — Gaussianity after rotation is a distributional approximation",
     "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent; the linked identities hold for a fixed score gradient dS, so they give the rule's reading conditionally on dS, which this independence licenses",
-    "grown-map near identity": "conditional modelling assumption — the grown map's full operator-norm deviation from the identity is not derived from the propagated direction",
+    "grown-map near identity": "conditional modelling assumption — the block's full Jacobian change (init factors, update operators, sandwiched gate term) within K / L at every depth on one event; a 1/L update-gain budget does not give it (counterexample tested); the certificates are proved (claims.GROWN_DEPTH_CERTIFICATE, claims.GROWN_STEP_CERTIFICATE), their hypotheses are not derived",
+    "grown update operator: decay": "conditional modelling assumption — decoupled decay moves W by lr wd W, whose operator depends on the trained weight's spectrum, not fixed by the graph",
+    "grown update operator: retraction": "conditional modelling assumption — a constraint's retraction term depends on the trained weight; raw spheres lack a certified invariant radius, raw Stiefel iterates can lose equal singular values under post-step coordinate scaling, and non-raw steps change the transform's direction",
+    "grown update operator: sign": "conditional modelling assumption — a sign update's operator needs best-direction coherence P_* and t = O(fan_out); tested positions do not certify it (rank-one counterexample tested)",
+    "grown update operator: independent": "conditional modelling assumption — random-matrix asymptotics (Bai-Yin) for iid Rademacher / normalised Gaussian updates, not formalised; refuted for draw-then-normalise heavy tails",
+    "grown update operator: fractional coherence": "conditional modelling assumption — only the deterministic bounds max(sqrt(n), n / sqrt(m)) <= ||U||_R <= n are proved",
     "grown response unchecked": ("conditional modelling assumption — a stream update with no near-identity check "
                                  "(a depth stack's push) sums its blocks' grown-map changes linearly; a uniform "
                                  "mixture compounds a per-entry action a as L^(a - 1), bounded only for a <= 1, an "
@@ -586,11 +593,16 @@ ASSUMPTION_DISPOSITIONS = {
                                         "weight, `solve.unattained_gradients`) are one-sided"),
     "previous-solve fixed point": ("solver approximation, not proved — the final solve's `solve.Frozen` rows read "
                                    "saturation divisors and trained scales at the previous solve's value; the fixed "
-                                   "point is self-consistent, not shown maximal or start-independent (todo P0.10 (b))"),
+                                   "point is self-consistent, not shown maximal; dropped where `frozen_reads.greatest` "
+                                   "certifies the returned point the greatest fixed point (todo P0.10 (b))"),
     "exchange midpoint": ("solver choice, exact — a tie class only the operand walk ranks, whose orders differ by an "
                           "exact rescaling of the loss (`rescaling.Rescalings.exact`), is taken at the mean of their "
                           "solutions "
                           "(`solve._order_choices`): the gauge point no spelling picks"),
+    "exchange execution arithmetic": ("conditional numerical assumption — `exchange.certify` proves real update "
+                                      "identities; finite-precision trajectory equality additionally requires "
+                                      "representable intermediates and states without lost underflow contributions, "
+                                      "and rounding that commutes with the rescaling; neither is checked"),
     "order selection": ("solver choice, stated, not derived — an order within a depth (operand walk or read counts) "
                         "picks between points no rescaling of the loss relates and no automorphism of the graph "
                         "exchanges (`solve._order_choices`); stated on each rule it decides"),
@@ -1339,7 +1351,7 @@ def stated_sites() -> tuple[dict[str, dict], list[str]]:
     return dict(sites), computed
 
 
-DECIDERS = ("Decided", "_decide")     # the calls that record a decided obligation
+DECIDERS = ("Decided", "decide")     # the calls that record a decided obligation
 
 
 def _calls_decider(node) -> bool:
@@ -1348,7 +1360,7 @@ def _calls_decider(node) -> bool:
 
 
 def _references(tree, idents: set[str]) -> tuple[set[str], set[str]]:
-    """The identifiers of ``idents`` this module (stated, decided): uses inside a `Decided` / `_decide` call (or a
+    """The identifiers of ``idents`` this module (stated, decided): uses inside a `Decided` / `decide` call (or a
     comprehension building them from it) name a decided obligation; any other use, such as placing one in a stated
     list, states it."""
     stated: set[str] = set()

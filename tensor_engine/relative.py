@@ -17,9 +17,10 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import Stated
-from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wrapper
+from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wrapper, _inner, scaled_l2
 from .exponents import ONE
-from .grades import Grade, Norm, State
+from .grades import Formed, Grade, Norm, State
+from .working_precision import working_dtype
 
 RELATIVE_WEIGHT_SCALE = Stated(
     "relative step weight scale",
@@ -45,6 +46,7 @@ class Relative(Wrapper):
     entrywise = False           # RMS(W) and the normalisation couple the entries
     own_assumptions = (RELATIVE_WEIGHT_SCALE,)
     scalar_multiple = True
+    covariant = _inner("covariant")     # its clamp is in units of RMS(W_1)
 
     def __post_init__(self):
         super().__post_init__()
@@ -133,7 +135,7 @@ class Relative(Wrapper):
 
         if weight is None:
             raise ValueError(f"transform {self.name}: a weight-relative step needs the weight it updates")
-        rms = weight.pow(2).mean().sqrt()
+        rms = scaled_l2(weight.to(working_dtype(Formed.FLOAT32, weight.dtype)), mean=True)[1].reshape(())
         if "weight_rms" not in state:
             if rms == 0:
                 raise ValueError(f"transform {self.name}: zero weight at its first step has no scale to step relative to")
@@ -142,8 +144,7 @@ class Relative(Wrapper):
         u = self._inner_step(g, state, t, betas, eps, weight)
         if not self.normalised:
             return u * scale
-        size = u.pow(2).mean().sqrt()
-        return u * (scale / size.clamp_min(torch.finfo(u.dtype).tiny))       # a zero step stays zero (no host sync)
+        return scaled_l2(u, mean=True)[0] * scale       # a zero step stays zero (no host sync)
 
 
 # Both papers put their decay inside the normalised direction; here decay is decoupled and acts before the step (which

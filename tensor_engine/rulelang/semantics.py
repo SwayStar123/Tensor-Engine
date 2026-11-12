@@ -412,7 +412,7 @@ def _eval_Do(node, env) -> list:
 
 
 @contextlib.contextmanager
-def _unrecorded():
+def unrecorded():
     """Evaluation of what Lean does not read (`walk(lean=True)`): its branches are not the model's."""
     saved = _recording[:]
     _recording.clear()
@@ -425,7 +425,7 @@ def _unrecorded():
 def _eval_Under(node, env) -> list:
     count = None
     if node.over is not None:
-        with _unrecorded():
+        with unrecorded():
             count = _one(evaluate(node.over, env), "summed count")
     read_under(*node.stated, over=count)
     return evaluate(node.e, env)
@@ -443,7 +443,7 @@ def _eval_UpdateGains(node, env) -> list:
 
 def _eval_OnTestedInput(node, env) -> list:
     if node.fan_in is not None:
-        with _unrecorded():
+        with unrecorded():
             fan_in = _one(evaluate(node.fan_in, env), "fan_in")
             positions = ONE if node.positions is None else _one(evaluate(node.positions, env), "positions")
         routed = node.routed is not None and holds(node.routed, env)

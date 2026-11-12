@@ -326,3 +326,15 @@ def test_a_step_falling_with_the_gradient_states_its_damping_cap(monkeypatch, e_
     monkeypatch.setattr(Kronecker, "eps", lambda self, g, fi, fo: None)
     with pytest.raises(DerivationError, match="without bound"):
         optimizer.assumptions_for(graph.params["W_h1"], param_geometry(graph)["W_h1"])
+
+
+@pytest.mark.parametrize("dtype, entry", [(torch.float32, 1e-30), (torch.float32, 1e-40), (torch.float32, 1e30),
+                                          (torch.float16, 1e-7), (torch.bfloat16, 1e-30)])
+def test_normalised_relative_step_hits_the_weights_rms_at_any_gradient_magnitude(dtype, entry):
+    transform = Relative(Identity(memory_class="fixed"))
+    weight = torch.full((8, 6), 0.5, dtype=dtype)
+    g = torch.full((8, 6), entry, dtype=dtype) * torch.linspace(1, 2, 6).to(dtype)
+    step = transform.execute(g, {}, 1, BETAS, 0.0, weight=weight)
+    assert step.pow(2).double().mean().sqrt().item() == pytest.approx(0.5, rel=1e-3)
+    assert torch.equal(step, transform.execute(g * 2, {}, 1, BETAS, 0.0, weight=weight))
+    assert not transform.execute(torch.zeros_like(g), {}, 1, BETAS, 0.0, weight=weight).any()
