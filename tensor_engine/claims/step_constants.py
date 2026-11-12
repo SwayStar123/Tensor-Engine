@@ -260,8 +260,8 @@ SOFTMAX_BACKWARD_SECOND_MOMENT = ConstClaim(
     name="softmax_backward_second_moment",
     used_by=_USED_BY_SIDE + ": the backward constant of softmax attention (the score gradient of uncorrelated weight gradients)",
     statement=("The softmax backward map as executed (`Ops.causalSoftmaxBackRow`: dS_k = P_k (dP_k - Sum_j P_j dP_j) on the "
-               "q + 1 unmasked keys of row q, for any scores s) applied to weight gradients dP_k that are pairwise uncorrelated, mean "
-               "zero, second moment sigma^2 (attention's dP_qk = <dO_q, v_k> at init: independent values): exactly "
+               "q + 1 unmasked keys of row q, for any scores s) applied to weight gradients dP_k that are pairwise uncorrelated with "
+               "second moment sigma^2 (attention's dP_qk = <dO_q, v_k> at init: independent values): exactly "
                "E dS_k^2 = sigma^2 P_k^2 (1 - 2 P_k + Sum_j P_j^2) (the masked keys have P = 0, so the sum "
                "runs over the unmasked ones and a masked key's gradient is 0). Summed over the row: "
                "Sum_k E dS_k^2 = sigma^2 Sum_k P_k^2 (1 - 2 P_k + S) with S = Sum_j P_j^2; at uniform weights P = 1/K it is "
@@ -274,7 +274,6 @@ SOFTMAX_BACKWARD_SECOND_MOMENT = ConstClaim(
   (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (σ : ℝ) (dP : Fin T → Ω → ℝ),
   (∀ k, MemLp (dP k) 2) →
   (∀ k k', k ≠ k' → ∫ ω, dP k ω * dP k' ω = 0) →
-  (∀ k, ∫ ω, dP k ω = 0) →
   (∀ k, ∫ ω, (dP k ω) ^ 2 = σ ^ 2) →
   ∀ k, ∫ ω, (Ops.causalSoftmaxBackRow q s (fun k' => dP k' ω) k) ^ 2
     = σ ^ 2 * (Ops.causalSoftmaxRow q s k) ^ 2 *
