@@ -8,6 +8,8 @@ from __future__ import annotations
 import numpy as np
 from scipy.stats import binom, t as student
 
+from experiments.reporting import quadratic_vertex
+
 LEVEL = 0.05
 MIN_SEEDS = 3  # seeds per T for any interval or test
 DEFAULT_INTERVAL = ("percentile", "basic", "jackknife_t")  # a verdict excludes a value only when every one does
@@ -88,19 +90,17 @@ def parabola_optima(grid, M):
     grid, M = np.asarray(grid, float), np.asarray(M, float)
     best = M.argmin(1)
     start = np.clip(best - 1, 0, len(grid) - 3)
-    xs = grid[start[:, None] + np.arange(3)] - grid[start + 1][:, None]
+    xs = grid[start[:, None] + np.arange(3)]
     ys = np.take_along_axis(M, start[:, None] + np.arange(3), 1)
-    with np.errstate(all="ignore"):
-        a, b, _ = np.linalg.solve(xs[:, :, None] ** np.array([2, 1, 0]), ys[:, :, None])[..., 0].T
-        vertex = grid[start + 1] - b / (2 * a)
-        ok = (
-            np.isfinite(ys).all(1)
-            & (a > 0)
-            & (best > 0)
-            & (best < len(grid) - 1)
-            & (vertex >= grid[0])
-            & (vertex <= grid[-1])
-        )
+    vertex, a = quadratic_vertex(xs, ys, method="interpolate")
+    ok = (
+        np.isfinite(ys).all(1)
+        & (a > 0)
+        & (best > 0)
+        & (best < len(grid) - 1)
+        & (vertex >= grid[0])
+        & (vertex <= grid[-1])
+    )
     return np.where(ok, vertex, grid[best]), ok
 
 
