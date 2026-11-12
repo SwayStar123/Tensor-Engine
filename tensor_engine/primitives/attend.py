@@ -240,7 +240,7 @@ class Attend(Primitive):
         # the rows' classes the softmax read (`softmax.ScoreClasses`); the values' zero positions enter through their
         # covariance; the output's rms and uses follow this key-centred law, `predict` the uncentred score RMS
         score_rms, constant = classified(op, xs[0].score_classes, score_rms, visible)
-        law = row_law(visible, score_rms, ATTEND_DEGREE, constant)
+        law = row_law(visible, score_rms, ATTEND_DEGREE, constant, mask.sink)
         probs, v = op.inputs
         d = sc.ctx.numel(v.dims[len(probs.dims):])                   # the value dims dp sums over
         ms_v = xs[1].rms ** 2
@@ -351,7 +351,7 @@ def _transport_uses(uses, law: RowLaw, scale):
     return Uses(within / scale, across / scale)
 
 
-def _mean_cosine(cov: np.ndarray, power: np.ndarray, single: float) -> float:
+def mean_cosine(cov: np.ndarray, power: np.ndarray, single: float) -> float:
     """The rows' mean off-diagonal covariance over their mean power, as consumers read it (exact for equal live powers):
     the mean cosine over distinct rows of nonzero power (a zero row has no direction and no covariance) times
     (L - 1) / (T - 1) for L such rows of T; ``single`` for one row."""
@@ -366,7 +366,7 @@ def _mean_cosine(cov: np.ndarray, power: np.ndarray, single: float) -> float:
 
 def attend_overlap(law: RowLaw) -> float:
     overlap = law.pairs("a", "a", [], "tu")
-    return _mean_cosine(overlap, np.diag(overlap), 0.0)
+    return mean_cosine(overlap, np.diag(overlap), 0.0)
 
 
 def attend_out(queries, keys, score_rms, value_rms, value_rho, mask):
@@ -374,7 +374,7 @@ def attend_out(queries, keys, score_rms, value_rms, value_rho, mask):
     # its row mass (below 1 with a sink)
     energy, overlap, mass = attend_moments(queries, keys, round(score_rms, 3), mask)
     power = (1 - value_rho) * energy + value_rho * np.diag(mass)
-    return value_rms * math.sqrt(float(power.mean())), _mean_cosine((1 - value_rho) * overlap + value_rho * mass,
+    return value_rms * math.sqrt(float(power.mean())), mean_cosine((1 - value_rho) * overlap + value_rho * mass,
                                                                      power, 1.0)
 
 

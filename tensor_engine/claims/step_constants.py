@@ -26,7 +26,9 @@ normalised sphere step divides by). Gaussian constants enter only through the ex
   * `step_norm_mean`: E ||x|| over K iid Gaussian inputs is at most sigma sqrt(K) (Jensen) and exactly sqrt(2/pi) sigma at K = 1
     (the chi mean sigma sqrt(2) Gamma((K + 1)/2) / Gamma(K / 2) between them is classical, not proved here);
   * `softmax_backward_second_moment`: the exact second moment of the softmax backward map for uncorrelated weight
-    gradients, Sum_k p_k^2 (1 - 2 p_k + Sum_j p_j^2) sigma^2 (attention's backward constant).
+    gradients, Sum_k p_k^2 (1 - 2 p_k + Sum_j p_j^2) sigma^2 (attention's backward constant);
+  * `sink_softmax_backward_second_moment`: the same for a sink row's scores, and the sink logit's gradient's
+    sigma^2 p_sink^2 Sum_j p_j^2.
 
 What is NOT stated here: the forward and backward constants of linear maps, norms, activations and attention are the exact
 identities of areas Linear, Norm, Elementwise, ActLower and Attention (`linear_init_forward`, `rms_norm_backward`,
@@ -241,10 +243,15 @@ STEP_NORM_MEAN = ConstClaim(
 """,
 )
 
-def softmax_row_backward_energy(p):
-    """Sum_k E dS_k^2 / sigma^2 = Sum_k p_k^2 (1 - 2 p_k + Sum_j p_j^2) along the last axis: the claim's row energy."""
+def softmax_backward_energies(p):
+    """E dS_k^2 / sigma^2 = p_k^2 (1 - 2 p_k + Sum_j p_j^2) per entry k of the last axis: the claim's identity."""
     p = np.asarray(p, dtype=float)
-    return (p ** 2 * (1.0 - 2.0 * p + (p ** 2).sum(axis=-1, keepdims=True))).sum(axis=-1)
+    return p ** 2 * (1.0 - 2.0 * p + (p ** 2).sum(axis=-1, keepdims=True))
+
+
+def softmax_row_backward_energy(p):
+    """Sum_k E dS_k^2 / sigma^2 along the last axis: the claim's row energy."""
+    return softmax_backward_energies(p).sum(axis=-1)
 
 
 SOFTMAX_BACKWARD_SECOND_MOMENT = ConstClaim(
@@ -270,6 +277,37 @@ SOFTMAX_BACKWARD_SECOND_MOMENT = ConstClaim(
   ∀ k, ∫ ω, (Ops.causalSoftmaxBackRow q s (fun k' => dP k' ω) k) ^ 2
     = σ ^ 2 * (Ops.causalSoftmaxRow q s k) ^ 2 *
         (1 - 2 * Ops.causalSoftmaxRow q s k + ∑ j, (Ops.causalSoftmaxRow q s j) ^ 2)
+""",
+)
+
+_SINK_DENOMINATOR = "(∑ i, Real.exp (s i) + Real.exp b)"
+_SINK_P = "Real.exp (s {k}) / " + _SINK_DENOMINATOR
+
+SINK_SOFTMAX_BACKWARD_SECOND_MOMENT = ConstClaim(
+    name="sink_softmax_backward_second_moment",
+    used_by=_USED_BY_SIDE + ": the backward constants of sink attention (the scores' and the sink logit's gradients)",
+    statement=("A sink softmax row over n keys (`sink_softmax`: P_k = exp(s_k) / (Sum_j exp(s_j) + exp(b)), P_sink = "
+               "exp(b) / (Sum_j exp(s_j) + exp(b)), the sink slot's weight discarded) applied to weight gradients dP_k that "
+               "are pairwise uncorrelated, mean zero, second moment sigma^2. (1) The scores' gradient dS_k = P_k (dP_k - "
+               "Sum_j P_j dP_j) (the block softmax derivative over the keys and the sink slot, whose dP is 0: "
+               "`sink_softmax_normalisation`) has E dS_k^2 = sigma^2 P_k^2 (1 - 2 P_k + Sum_j P_j^2), "
+               "`softmax_backward_second_moment`'s form at weights summing to 1 - P_sink. (2) The sink logit's gradient "
+               "db = -P_sink Sum_j P_j dP_j (its derivative -P_k P_sink, `sink_softmax_normalisation`) has E db^2 = "
+               "sigma^2 P_sink^2 Sum_j P_j^2. The weights are fixed (deterministic): the engine averages them over the "
+               "assumed score law by quadrature."),
+    terms=(),
+    formula=softmax_row_backward_energy,
+    lean_identity=PROBABILITY + """
+  (n : ℕ) (s : Fin n → ℝ) (b σ : ℝ) (dP : Fin n → Ω → ℝ),
+  (∀ k, MemLp (dP k) 2) →
+  (∀ k k', k ≠ k' → ∫ ω, dP k ω * dP k' ω = 0) →
+  (∀ k, ∫ ω, dP k ω = 0) →
+  (∀ k, ∫ ω, (dP k ω) ^ 2 = σ ^ 2) →
+  (∀ k, ∫ ω, (""" + _SINK_P.format(k="k") + """ * (dP k ω - ∑ j, """ + _SINK_P.format(k="j") + """ * dP j ω)) ^ 2
+    = σ ^ 2 * (""" + _SINK_P.format(k="k") + """) ^ 2 *
+        (1 - 2 * (""" + _SINK_P.format(k="k") + """) + ∑ j, (""" + _SINK_P.format(k="j") + """) ^ 2)) ∧
+  ∫ ω, (Real.exp b / """ + _SINK_DENOMINATOR + """ * ∑ j, """ + _SINK_P.format(k="j") + """ * dP j ω) ^ 2
+    = σ ^ 2 * (Real.exp b / """ + _SINK_DENOMINATOR + """) ^ 2 * ∑ j, (""" + _SINK_P.format(k="j") + """) ^ 2
 """,
 )
 
@@ -430,8 +468,8 @@ READOUT_COHERENCE = ConstClaim(
 )
 
 CLAIMS = (STEP_GAUSSIAN_ATOMS, STEP_FIRST_ORDER_GAIN, STEP_GAIN_GAUSSIAN, STEP_FUNCTION_SPACE_SIGN, STEP_NORM_MEAN,
-          SOFTMAX_BACKWARD_SECOND_MOMENT, STEP_FUNCTION_SPACE_COHERENT, READOUT_COHERENCE,
-          QUINTIC_DIVIDED_DIFFERENCE)
+          SOFTMAX_BACKWARD_SECOND_MOMENT, SINK_SOFTMAX_BACKWARD_SECOND_MOMENT, STEP_FUNCTION_SPACE_COHERENT,
+          READOUT_COHERENCE, QUINTIC_DIVIDED_DIFFERENCE)
 
 # further Lean theorems whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = (
