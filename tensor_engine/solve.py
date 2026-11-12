@@ -4659,6 +4659,9 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             if base is None or None in itertools.chain(*steps):
                 component_failed = True
                 break
+            for i, (fwd, bwd) in enumerate(steps):      # certified solves too: the envelope must reproduce them
+                samples[tuple(x + h * (j == i) for j, x in enumerate(ray))] = fwd
+                samples[tuple(x - h * (j == i) for j, x in enumerate(ray))] = bwd
             for v in candidates:
                 slope = []
                 for fwd, bwd in steps:

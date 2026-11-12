@@ -53,7 +53,7 @@ from . import fixpoint, lineage, rule_memo
 from .assumptions import BroadcastMean, Checked, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
 from .errors import ScaleTooComplex
-from .exponents import ONE, Mono, mono_max
+from .exponents import ONE, Mono, Scale, _groups, message, mono_max, mono_min
 from .bitmask import Registry
 from .graph import Graph, Param, Tensor, along_scale
 from .param_geometry import is_lookup_input
@@ -1254,9 +1254,9 @@ def built_parts(d) -> list[BuiltPart]:
                         seeds.setdefault(v.inputs[0], []).append(gx)
             ctx.unsettled = []
             through, _ = solve._backward(graph, acts, scales, ctx, seeds)
-            scaled = {}
+            scaled, truncated = {}, []
             for name, s in scales.items():
-                built = mono_max((through[o.output] - grad[o.output]).min(ONE) for o in graph.ops
+                built = mono_max(_relative(through[o.output], grad[o.output], truncated) for o in graph.ops
                                  if o.param is graph.params[name] and through[o.output] is not None
                                  and grad[o.output] is not None)
                 scaled[name] = s if s.mu is None else replace(s, mu=None if built is None else s.mu + built)
@@ -1277,8 +1277,26 @@ def built_parts(d) -> list[BuiltPart]:
         parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole,
                                mono_max(v for v in (built, forward) if v is not None),
                                settled and ctx.settled and built_settled and forward_settled,
-                               bounded=bounds + forward_bounds))
+                               bounded=tuple(dict.fromkeys(truncated)) + bounds + forward_bounds))
     return parts
+
+
+def _relative(part: Scale, whole: Scale, truncated: list[str]) -> Scale:
+    """``part`` relative to ``whole``, at most 1: the min over whole's groups G of part - G. Past the scale cap, the min
+    over its first groups (in `exponents` form order) within it: dropping a group raises the min, so an upper bound
+    (a share read so is sound: every size is monotone in a share), noted in ``truncated``."""
+    try:
+        return (part - whole).min(ONE)
+    except ScaleTooComplex as error:
+        bound = ONE
+        for group in _groups(whole):
+            try:
+                bound = (part - mono_min(group)).min(bound)
+            except ScaleTooComplex:
+                break
+        with message():
+            truncated.append(f"a gradient's part relative to its whole {whole} ({error}) read at {bound}")
+        return bound
 
 
 def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None, bool, tuple[str, ...]]:
@@ -1378,25 +1396,31 @@ def damp_propagation(old: Propagation, new: Propagation, weight) -> Propagation:
 
 def extrapolate_propagation(trail: list[Propagation]) -> Propagation | None:
     """Aitken's extrapolation of three successive damped iterates to their limit, per use and per axis: exact when the
-    shares move along one linear piece of the (piecewise linear) map, where the damped sequence is geometric. A use whose
-    share is None or an envelope in any of the three, or does not move, keeps its latest value. None if nothing
-    moves."""
+    shares move along one linear piece of the (piecewise linear) map, where the damped sequence is geometric. Envelopes
+    of one shape are extrapolated monomial by monomial (in form order: the caller checks the limit is a fixed point). A
+    use whose share is None in any of the three, of differing shapes, or does not move, keeps its latest value. None if
+    nothing moves."""
     a, b, c = trail[-3:]
     uses = sorted({u for p in (a, b, c) for u, _ in p.shares})
     shares = []
     for use in uses:
-        x0, x1, x2 = a.share(use), b.share(use), c.share(use)
-        if not all(isinstance(x, Mono) for x in (x0, x1, x2)):
-            shares.append((use, x2))
+        forms = [None if x is None else _groups(x) for x in (a.share(use), b.share(use), c.share(use))]
+        if None in forms or len({tuple(map(len, f)) for f in forms}) > 1:
+            shares.append((use, c.share(use)))
             continue
-        d1, d2 = x1 - x0, x2 - x1
-        limit = {}
-        for axis in x2.axes | d1.axes | d2.axes:
-            e1, e2 = d1.get(axis), d2.get(axis)
-            limit[axis] = x2.get(axis) if e1 == e2 else x2.get(axis) - e2 * e2 / (e2 - e1)
-        shares.append((use, Mono.from_dict(limit).min(ONE)))
+        limit = mono_max(mono_min(_aitken(*ms) for ms in zip(*gs)) for gs in zip(*forms))
+        shares.append((use, limit.min(ONE)))
     out = Propagation(tuple((u, m) for u, m in shares if m != c.default), c.default)
     return None if out == c else out
+
+
+def _aitken(x0: Mono, x1: Mono, x2: Mono) -> Mono:
+    d1, d2 = x1 - x0, x2 - x1
+    limit = {}
+    for axis in x2.axes | d1.axes | d2.axes:
+        e1, e2 = d1.get(axis), d2.get(axis)
+        limit[axis] = x2.get(axis) if e1 == e2 else x2.get(axis) - e2 * e2 / (e2 - e1)
+    return Mono.from_dict(limit)
 
 
 # ----- sums over copies: is there a common part? (`Assumptions.copy_common`) ---------------------------------------------
