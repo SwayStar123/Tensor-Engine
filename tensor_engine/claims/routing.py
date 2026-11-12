@@ -49,8 +49,9 @@ ROUTE_NORMALIZER = Claim(
 ROUTE_FORWARD = Claim(
     name="route_forward",
     used_by=("the route primitive's forward (the routed sum at init) and its change in the local channel (the members' "
-             "own changes; that they meet the hypotheses, conditionally uncorrelated with mean zero, is stated, "
-             "`route.UNCORRELATED_MEMBERS`, not derived)"),
+             "own changes, alone or times the weights' changes as the weights; that they meet the hypotheses, "
+             "conditionally uncorrelated with mean zero, is stated, "
+             "`route.UNCORRELATED_MEMBERS`, `route.UNCORRELATED_OWN_CHANGES`, not derived)"),
     statement=("out = c sum_{j < k} w_j y_j over the k selected members, the weights w_j deterministic and the "
                "members' outputs y_j in L^2 pairwise uncorrelated (E[y_i y_j] = 0 for i != j, e.g. independent with "
                "mean zero): E[out^2] = c^2 sum_j w_j^2 E[y_j^2], exactly. At init this holds conditionally on the "
@@ -425,8 +426,9 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- route -----
     ("route", "forward", "route_forward", 0, "factor+x1"): "exact",
     ("route", "forward", "route_forward", 0, "factor+x0+x1"): "exact",
-    # the members' own changes (local channel)
-    **{("route", "delta", "route_forward", 0, role): _OWN for role in ("dx1+factor", "dx1+factor+x0")},
+    # the members' own changes (local channel), alone or times the weights' changes
+    **{("route", "delta", "route_forward", 0, role): _OWN
+       for role in ("dx1+factor", "dx1+factor+x0", "dx0+dx1+factor-x0", "dx0+dx1+factor")},
     ("route", "backward", "route_backward_values", 0, "in1: factor+g"): "exact",
     ("route", "backward", "equicorrelated_sum", 0, "in0: factor+g+gain-x0+x1"):
         "upper_only: the coherent term needs g aligned with the members' deviations v_e - u (training alignment)",
@@ -450,11 +452,12 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
         (2, ("dx0+dx1+factor+gain-x0", "dx0+dx1+factor+gain"))) for role in roles},
     **{("route", "delta", "route_weight_change", 0, role):
        "upper_only: the weights' change times the members' deviation from the mean, at most the values' scale"
-       for role in ("dx0+factor+gain-x0+x1", "dx0+dx1+factor+gain-x0")},
+       for role in ("dx0+factor+gain-x0+x1", "dx0+dx1+factor+gain-x0", "dx0+dx1+factor-x0")},
     # the normaliser S (a factor of every normalised weight's term), two-sided for positive scores
     **{("route", direction, "route_normalizer", 0, role): "lower: route_normalizer" for direction, role in (
         ("forward", "factor+x1"), ("backward", "in0: factor+g+gain-x0+x1"), ("backward", "in1: factor+g"),
-        ("delta", "dx0+dx1+factor+gain-x0"), ("delta", "dx0+factor+gain-x0+x1"), ("delta", "dx0+factor-x0+x1"),
+        ("delta", "dx0+dx1+factor+gain-x0"), ("delta", "dx0+dx1+factor-x0"), ("delta", "dx0+factor+gain-x0+x1"),
+        ("delta", "dx0+factor-x0+x1"),
         ("delta", "dx1+factor"), ("delta", "dx1+factor+gain"))},
     ("route", "backward", "route_weight_change", 0, "in0: factor+g+gain-x0+x1"):
         "upper_only: the score gradient c <g, v_e - u> / S: |v_e - u| is at most the values' scale, not below",
