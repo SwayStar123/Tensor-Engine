@@ -321,7 +321,13 @@ ASSUMPTION_DISPOSITIONS = {
         "fails for delta < 0, dropping a ~tau^2 p_X(20) E|d| floor"
     ),
     "LayerNorm uncorrelated coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes a zero off-diagonal sum sum_{i != j} E[x_i x_j]; moment propagation remains open (P0.10.1); the backward's centring term for an uncorrelated cotangent is layer_norm_backward_lower_init",
-    "random backward independence": "conditional modelling assumption — the CLT size of W0^T g needs the backward signal's dependence on W0 neither to cancel it nor to exceed it by more than a constant; with every forward use of W0 before every transposed one it holds in the width limit within [1, 1 + rho] (P39, Lean for the engine's limit row map: TransposeBounds.transpose_sandwich_limit (moment-free programs; no shipped graph is in that class; the route is P51 Theorem 1A, unformalised)), in any order a square W0 can cancel it; Lean proves width-limit special cases at Gaussian init",
+    "random backward independence": ("conditional modelling assumption at init — the CLT size of W0^T g needs the "
+        "backward signal's dependence on W0 neither to cancel it nor to exceed it by more than a constant; retained "
+        "at every use: every stored parameter gradient sums transposed vectors. Lean bounds each ordered vector (P51 "
+        "Theorem 1A, research toward task 129's sum lemma), which does not discharge it"),
+    "trained random backward independence": "conditional modelling assumption, refuted in general — the trained gradient correlates with W0 (P48 6.4, P51 7.1: a 2/5 ratio at zero drift, an SGD ratio growing with the horizon); read at training gradient scale, never discharged",
+    "gaussian backward law": "conditional modelling assumption, not proved — a formed gradient read as a Gaussian law in a step constant (`step_constants.gaussian_read`); the claims give its second moment only",
+    "uncorrelated copy gradients": "conditional modelling assumption — a copy sum read CLT needs pairwise uncorrelated copies; identical copies (expand -> tanh -> quadratic loss) sum coherently",
     "update-input alignment": ("conditional modelling assumption — the muP LLN reading (recipe step 3): an aligned "
                                "update acts on its tested input with gain fan_in; Lean proves the exact rank-one "
                                "action and, under a tight nonzero alignment law, the readout exponent 1/2"),
