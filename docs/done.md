@@ -1,4 +1,8 @@
 # Done
+- **MoE granularity, route part (task 132, 2026-11-12).** The routed sum's coherence moves no coefficient along g
+  (test_routed_sum_coherence_moves_no_coefficient_along_granularity); a sqrt(k) reading of dw·dv was refuted by
+  break-it and reverted, with a negative control; `tools/axis_rule_diff.py` diffs the engine's rules along an axis
+  against SP and width-only muP. Goal 1 (task 131's moe1/moe4) stays blocked: `docs/todo.md`.
 - **Exact limits of geometric stream sweeps (task 115, 2026-11-11).** DeepSeek's mHC built sweeps approach their fixed
   point geometrically; the exact solve refused them only because its free pass held 36-72 monomials (cap 32), so they
   swept to the 200-sweep cap unsettled. A `free` block now holds four times the cap (a tractability budget fitted to
