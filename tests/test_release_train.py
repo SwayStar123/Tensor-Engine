@@ -15,6 +15,7 @@ import torch
 import torch.distributed.checkpoint
 from torch.distributed.tensor import DTensor
 import torch.nn.functional as F
+from torch.nn.utils import parametrize
 
 from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import Llama
@@ -31,7 +32,7 @@ from experiments.release.config import RunConfig
 from experiments.release.data import Order, Shards
 from experiments.release.train import Throughput, _eval_windows, _load, _save, digest, is_logged, next_logged
 from experiments.release.train import main as train_main
-from tensor_engine import ADAM, derive_for, lint, trace
+from tensor_engine import ADAM, UnitInit, derive_for, lint, parameterize, trace
 from tensor_engine.exponents import Mono
 
 
@@ -1114,6 +1115,71 @@ def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
         else:
             assert all(rules[name].exposure.scale != Mono() for name in finding.params), finding
     assert derivation.issues == []
+
+
+def _effective(model):
+    """{original name: (stored tensor, the tensor the forward reads)}."""
+    tensors = {}
+    for path, module in model.named_modules():
+        if "parametrizations" in path.split("."):
+            continue    # a parametrization's own modules: its original is read below
+        prefix = f"{path}." if path else ""
+        for name, parameter in module.named_parameters(recurse=False):
+            tensors[prefix + name] = (parameter, parameter)
+        if parametrize.is_parametrized(module):
+            for name, parametrization in module.parametrizations.items():
+                tensors[prefix + name] = (parametrization.original, getattr(module, name))
+    return tensors
+
+
+@pytest.mark.parametrize("arch", ["llama", "deepseek"])
+def test_unit_gauge_trains_the_mup_trajectory(tmp_path, monkeypatch, arch):
+    """Why the exploratory arm has no unit-gauge runs (PROTOCOL change log 2026-11-12): off the trace base, `UnitInit`
+    stores weight / α under a forward multiplier α with lr / α, ε α and wd α, so plain AdamW trains the μP trajectory
+    (`docs/research/cross_arch_constants.md` Proposition 4). Exact in real arithmetic; here within fp64 rounding."""
+    cfg, _ = _tiny_config(tmp_path, f"gauge-{arch}", arch, width=128, depth=2,
+                          **({"experts": 8} if arch == "deepseek" else {}))
+    traced, derivation, rules = arms._engine(cfg)
+    unit_rules = parameterize(derivation, ADAM, UnitInit(), training=arms.engine_training(traced, derivation))
+    mup_model, mup_groups, _ = build(cfg)
+    monkeypatch.setattr(arms, "_engine", lambda _: (traced, derivation, unit_rules))
+    unit_model, unit_groups, _ = build(cfg)
+    ratios = traced.ratios(target_scale(cfg))
+    assert any(ratio != 1 for ratio in ratios.values())
+    alphas = traced.parameter_multipliers(unit_model, unit_rules, ratios)
+    assert alphas and not traced.parameter_multipliers(mup_model, rules, ratios)
+    mup, unit = _effective(mup_model), _effective(unit_model)
+    for name, (stored, read) in unit.items():
+        torch.testing.assert_close(read, mup[name][1], rtol=1e-6, atol=0)    # the fp32 init's rounding of α W
+    by_name = {group["name"]: group for group in mup_groups}
+    for group in unit_groups:
+        alpha, reference = alphas.get(group["name"], 1.0), by_name[group["name"]]
+        assert group["lr"] * alpha == pytest.approx(reference["lr"], rel=1e-12)
+        assert group["eps"] == pytest.approx(reference["eps"] * alpha, rel=1e-12)
+        assert group["weight_decay"] == pytest.approx(reference["weight_decay"] * alpha, rel=1e-12)
+        assert group["betas"] == reference["betas"]
+    mup_model.double()
+    unit_model.double()
+    with torch.no_grad():    # start both from one fp64 point: what remains is the update's own rounding
+        for name, alpha in alphas.items():
+            unit[name][0].copy_(mup[name][1] / alpha)
+    starts = {name: read.detach().clone() for name, (_, read) in _effective(mup_model).items()}
+    data = torch.randint(0, cfg.vocab, (5, 2, cfg.seq + 1), generator=torch.Generator().manual_seed(0))
+    losses = {}
+    for label, model, groups in (("mup", mup_model, mup_groups), ("unit", unit_model, unit_groups)):
+        optimizer = torch.optim.AdamW(groups)
+        losses[label] = []
+        for batch in data:
+            optimizer.zero_grad(set_to_none=True)
+            logits = model(batch[:, :-1])
+            loss, terms = train.training_loss(model, logits, batch[:, 1:])
+            (loss + sum(terms, logits.new_zeros(()))).backward()
+            optimizer.step()
+            losses[label].append(loss.item())
+    assert losses["unit"] == pytest.approx(losses["mup"], rel=1e-12)
+    for name, (_, read) in _effective(unit_model).items():
+        reference = _effective(mup_model)[name][1]
+        assert (read - reference).norm() <= 1e-9 * (reference - starts[name]).norm() + 1e-12, name
 
 
 @pytest.mark.parametrize("tamper", ["not_plain", "ungrouped"])

@@ -858,10 +858,9 @@ def generate(variant, stage, phase, results):
             w, d = PROTOCOL["proxy"][arch]
             lr = proxy_lr(rows, arch)
             fixed = fitted_role_lrs(rows, arch)
-            roles = TUNED_ROLES
-            if len(fixed) == len(roles):
+            if len(fixed) == len(TUNED_ROLES):
                 continue
-            role = roles[len(fixed)]
+            role = TUNED_ROLES[len(fixed)]
             for octave in (-2, -1, 0, 1, 2):
                 c = base_config(variant, "X", arch, "engine", w, d, lr, 1)
                 role_lr = {**fixed, role: 2**octave}

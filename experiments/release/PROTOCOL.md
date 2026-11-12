@@ -357,10 +357,9 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
 
   A target set is 5 SP grid + n SP + n Engine + n β control + 2 transfer = 3n + 7 runs per architecture (one n for
   both) against the Compute table's 13-run target set, at its per-run T cost; no contingency; 0.78 / 1.22 GPU-h per
-  Llama / DeepSeek P run (`sweep.run_gpu_hours`); the
-  exploratory arm's n-dependent DeepSeek P-shape runs are 3n (own, zero-shot and retuned seeds), 3n + 32 in
-  all (arms (d) and d-init add about 42). From r ≈ 0.25 the budget is far beyond what the ladder carries (Compute); n is driven by TOST (non-inferiority
-  alone needs about 20% fewer). r is measured from Stage 2's P runs first; `ACCEPT_SEEDS` stays the gate before the
+  Llama / DeepSeek P run (`sweep.run_gpu_hours`); the exploratory arm's n-dependent DeepSeek P-shape runs are 3n
+  (own, zero-shot and retuned seeds), 3n + 32 in all (arms (d) and d-init add about 42). From r ≈ 0.25 the budget is
+  far beyond what the ladder carries (Compute); n is driven by TOST (non-inferiority alone needs about 20% fewer). r is measured from Stage 2's P runs first; `ACCEPT_SEEDS` stays the gate before the
   target phase; the budget decision is the user's then. Accepting the counts, or registering a wider Δ with a source
   before any stage, is that decision.
 - **Blur of a measured optimum in loss.** Excess loss κ·E(x̂ − x*)²/2 = σ·SE²/(2rh²): ≈ 0.18 σ·r at s = 3, so
@@ -506,18 +505,23 @@ Arm (d) runs only when the engine exports the role key with branch membership an
 measured. It tests whether the init-κ ratio predicts the conversion as well as the measured step-200 κ.
 - **Inputs:** `tensor_engine.architecture_part(llama, deepseek, ADAM, betas=…, batch=…, seq_len=…)`
   (`tensor_engine.cross_arch`) on the two P models' `GraphModel`s, at the Engine arm's betas, P batch and sequence
-  length. Per DeepSeek group it gives the matched Llama group(s), κ on each side at init (the aligned function-space
-  step constant of `step_constants`, or undetermined with the reason where the engine refuses a primitive), the exact
-  exposures e_h and e_g, the factorised share (1/m of the matched rate for one of m factors, a stated policy), `shares`
-  and the gates. It is theory only; c*_A,g, α̂ and the conversion arithmetic stay as in (d).
+  length. Per DeepSeek group h it gives the matched Llama groups g, κ on each side at init (`KAPPA_AT_INIT`: the
+  aligned first-step output change of `step_constants`, or undetermined with the reason where the engine refuses a
+  primitive), the exposure ratios e_h / e_g, the factorised share s_h, `shares` and the gates. It is theory only; c*_A,g
+  and α̂ stay as in (d).
+- **Conversion** (the export's first-order rule, κ_h c_h = s_h Σ_g κ_g c_g, under `FACTORISED_RATE_SPLIT`):
+  c_B,h = s_h · Σ_g c*_A,g · (κ_g / κ_h) · (e_h / e_g)^(1/(α̂+1)), with s_h = 1/m for one of m factors of a composed
+  map and 1 otherwise. With one match, s_h = 1 and e_g = 1 this is (d)'s formula.
+- **κ in one definition per arm:** (d) takes both sides' κ from the step-200 directional derivative, d-init both from
+  the init aligned step, so each ratio κ_g / κ_h compares like with like and the definitions' units cancel.
 - **U:** (d)'s unmatched and gated groups, plus the matched groups whose engine κ is undetermined on either side (these
   keep their zero-shot constant).
 - **Runs:** d0-init and d1-init as (d)'s d0 and d1, 3 seeds; the replacement regrets are (d)'s (they do not depend on
   κ), so D = d0-init − a.
 - **Rule:** (d)'s pass / fail / void rule and its secondary rule, unchanged. Reported next to (d): both verdicts and
   the paired gap d0-init − d0.
-- It runs only when the export gives κ on both models (single groups it leaves undetermined join U); otherwise it
-  stays registered but not run, as (d) does.
+- It runs when at least one matched non-gated group has κ determined on both sides; otherwise it stays registered but
+  not run, as (d) does.
 
 Neither (d) nor d-init has runner code yet: no sweep phase, κ probe or conversion code exists.
 
@@ -1322,17 +1326,9 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   eigenvalue-ratio bound, `_skipped_screen_bound`). Checked at the planned counts (Llama 66, DeepSeek 6758) on the
   tie, two-reach and cycle families' cone edges. A looser K⁺ (an undecided excess) only passes more rows; the count's
   power rests on the recorded functionals, tried before the screen.
-- 2026-11-12, before any exploratory run (unit gauge dropped; d-init added; task 134): the unit-gauge exploratory runs
-  were vacuous. The audit's reason ("at the proxy every ratio is 1") is wrong: at P the trace ratios are width 2, depth
-  8 (Llama) / 2 (DeepSeek), experts 2, so `UnitInit` stores different weights (57 of 75 Llama, 72 of 154 DeepSeek
-  tensors) under forward multipliers α ∈ {2^-3.5, ½, 2^-½} (DeepSeek 2^-1.5, ½, 2^-½) with lr / α, ε·α and wd·α; betas,
-  roles and derived factors are equal. Every group is plain AdamW, so Proposition 4 applies: executed (CPU, release P
-  shapes with vocab 512, seq 64, 30 / 20 Adam steps, fp64, the same base constants), α × stored weight equals μP's
-  weight to fp32 init rounding (≤ 6·10⁻⁸ relative) and the trajectories agree to it (losses ≤ 3·10⁻⁹ / 4·10⁻⁸ apart,
-  weights ≤ 3·10⁻⁶ / 7·10⁻⁵ of their movement, besides two zero-init mHC biases that move < 10⁻¹²). Same base constants, same training: the unit-gauge grid, role scans,
-  transfers and H1 sum would repeat the μP runs. Dropped from the procedure and the code (`RunConfig.gauge`, the
-  xglobal phases, collect's unit rows); H1 is restated as untested (it needs unit-scaled ops, another model). Added
-  d-init: arm (d) with the engine's init κ from `tensor_engine.architecture_part`, to test whether the init κ ratio
-  predicts the conversion as well as the measured one. Cost recomputed from the run counts and
-  `sweep.run_gpu_hours`: the old "about 100" for both gauges counted 67 Llama + 93 DeepSeek runs, 166 GPU-h; now 72
-  for (a)–(c), 37 for (d) (was "about 25" for its 30 runs), 15 for d-init, about 123 in all.
+- 2026-11-12, before any exploratory run (unit gauge dropped; d-init added; task 134): the unit-gauge runs were
+  vacuous. Off the trace base `UnitInit` stores weight / α under a forward multiplier α with lr / α, ε α, wd α, so on
+  this all-AdamW arm it trains the μP trajectory (Proposition 4; exact in real arithmetic, noise-level in bf16; pinned
+  in fp64 by `tests/test_release_train.py::test_unit_gauge_trains_the_mup_trajectory`). Dropped from the procedure and
+  code; H1 is untested (it needs unit-scaled ops). Added d-init, (d) with the engine's init κ, to test whether it
+  predicts the conversion as well as the measured κ. Cost recomputed from run counts: 166 GPU-h before, about 123 now.
