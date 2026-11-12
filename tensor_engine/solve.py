@@ -76,9 +76,10 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
                          split_groups, violates as _violates)
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, input_names, sym
-from .assumptions import (CONTRACTED_CONCAT_AXIS, CROSSED_FAN_INITS, DEPTH_COHERENCE, DESIDERATA, EXACT_CANCELLATION,
-                          GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, INIT_SIZED_STEP,
-                          INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, SGD_PEAK,
+from .assumptions import (CONTRACTED_CONCAT_AXIS, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE,
+                          DESIDERATA, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
+                          GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP, INPUT_PROPORTIONAL_UPDATE,
+                          LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
                           TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Checked,
                           Coherence, Decided, Decision, ExactRank, GradientScale, NotDerived, NotMaximal, Propagation,
                           Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors, entry_name, held,
@@ -101,6 +102,7 @@ from .parametric import ParametricBranch, ParametricFamily, ParametricPin, Param
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
+from .calculus import ManifoldStep, flat_rank_premise, read_rank
 from .provenance import (COHERENT_AVERAGE, averages, gradient_premises, backward_regimes, broadcast_parameter_means,
                          coherent_averages, copy_common, correlated_operands, damp_propagation, derive_propagation,
                          extrapolate_propagation, init_coherence, nonlinear_gradients, stated_for, along_axis)
@@ -382,6 +384,9 @@ class Derivation(DesiderataReport):
     deviation: dict[tuple[str, str], Mono | None] = field(default_factory=dict)
     # each residual stream's accumulated change per propagated channel (PROP, PROP_GROWN), the fixed point `_sweep` ends at
     streams: dict[str, dict] = field(default_factory=dict)
+    # by use output, each grown map's update-operator reading of its transform's step (`_grown_maps`; the step's other
+    # parts: `_descriptor_operators`): () certified, the stated readings, None refuted
+    grown_operators: dict[str, tuple[Stated, ...] | None] = field(default_factory=dict)
     # the output names of the parameter uses a gradient reaches (`_param_uses`; at the init scale, copies broken too)
     gradient_uses: frozenset[str] = frozenset()
     # derive's own arguments (init_independent_of, init), so `uniqueness.report` can re-run the solves it made
@@ -2900,6 +2905,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
     graph = d.graph                     # without the parameters it does not step (`unstepped_graph`)
     geometry = param_geometry(graph)
+    _descriptor_operators(d, optimizer, geometry)
     readings = _use_crossovers(d, optimizer, geometry)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
     d.issues.extend(overdrive_issues(d, optimizer))
@@ -3015,6 +3021,60 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     d.param_stated = by_param
     d.rises = _rises(graph, d, optimizer, geometry)
     return d
+
+
+def _descriptor_operators(d: Derivation, optimizer, geometry) -> None:
+    """The descriptor's evidence on its grown maps (`_grown_maps`), whose readings cover the transform's step only.
+    Flat readings retain rank and spectrum premises unless a primitive's history-wide operator bound alone proves
+    the tested ceiling; entry exponents do not certify the executed history. Each use's reading is a premise of its
+    parameter (`param_stated`, so `Rule.assumes`). The executed step's other parts are stated: decoupled decay
+    wherever the engine derives one (`Assignment.weight_decay`: no fixed radius), sized by the init (lr wd = Theta(1)),
+    not the update, so no update ceiling bounds it; a constraint's retraction unless the Frobenius ceiling
+    (claims.NORMALIZED_UPDATE_OPERATOR) bounds a raw step and the constraint's retraction is nonexpansive
+    (`Constraint.nonexpansive_retraction`). Normalised and tangent steps are not the transform's own step."""
+    from .primitives.linear import read_fans
+    bounded = set()
+    for op in d.graph.ops:
+        if (reading := d.grown_operators.get(op.output.name)) is None:     # not a grown map, or refuted
+            continue
+        p = op.param
+        transform, manifold = optimizer.transform_for(p, geometry[p.name]), optimizer.manifold_for(p, geometry[p.name])
+        (fi, fo), how = read_fans(op), rules.param_structure(op, d.assumptions)
+        rank = rules.update_rank(op, d.assumptions)
+        gain = mono_max(rules.update_gains(fi, fo, how, positions=fi, rank=rank))
+        raw = manifold is None or manifold.step == ManifoldStep.RAW
+        if how == transform.structure == Structure.FLAT:
+            spectrum = tuple(s for s in transform.assumes if s.gradient_rank)     # what its entry rule rests on
+            bound = transform.operator_bound(fi, fo)
+            # The bound covers the transform at the stored entry rule's lr, not a manifold's normalized step.
+            same_fans = fi == geometry[p.name].read_fan_in and fo == p.fan_out
+            certified = (bound is not None and same_fans and raw
+                         and (bound - transform.entry(ONE, fi, fo)).le(gain))
+            reading = () if certified else tuple(dict.fromkeys(reading + spectrum))
+            d.grown_operators[op.output.name] = reading
+            bounded |= {op.output.name} if certified else set()
+        bounded_retraction = manifold is not None and raw and manifold.nonexpansive_retraction and fi.le(gain)
+        if bounded_retraction:
+            decide(d, RETRACTED_UPDATE_OPERATOR, Decision.DERIVED, f"{op.output.name}: a raw step under the Frobenius "
+                   f"ceiling, retracted nonexpansively ({manifold.constraint}: ||P(x) - W||_F <= ||x - W||_F)")
+        parts = ((RETRACTED_UPDATE_OPERATOR,) if manifold is not None and not bounded_retraction else ()) + (
+            (DECAYED_UPDATE_OPERATOR,) if manifold is None or not manifold.fixed_radius else ())
+        d.param_stated[p.name] = tuple(dict.fromkeys(d.param_stated.get(p.name, ()) + reading + parts))
+    _decide_grown_operators(d, bounded)
+
+
+def _decide_grown_operators(d: Derivation, bounded: set[str]) -> None:
+    """Record each grown map whose reading (`Derivation.grown_operators`) is decided, not stated: () derived, by a
+    history-wide operator bound (``bounded`` uses, `Transform.operator_bound`) or by its tested gain reaching the
+    Frobenius ceiling fan_in (claims.NORMALIZED_UPDATE_OPERATOR); None failed (its issue, `_grown_operator_issues`)."""
+    for use, reading in d.grown_operators.items():
+        if reading is None:
+            decide(d, GROWN_UPDATE_OPERATOR, Decision.FAILED, f"{use}: its RMS operator norm outgrows its tested gain "
+                   "(claims.NORMALIZED_UPDATE_OPERATOR's floor)")
+        elif not reading:
+            decide(d, GROWN_UPDATE_OPERATOR, Decision.DERIVED, f"{use}: " + (
+                "its transform's history-wide operator bound is within its tested gain" if use in bounded else
+                "its tested gain reaches the Frobenius ceiling fan_in (claims.NORMALIZED_UPDATE_OPERATOR)"))
 
 
 def decide(d: Derivation, obligation: Stated, outcome: Decision, reason: str) -> None:
@@ -3258,7 +3318,11 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     them. ``optimizer``: the step a sliced parameter's row slices take (`parts.row_block_steps`; None: not derived,
     `parameterize` refuses an optimizer whose step would change it). An unsettled result (`Derivation.unsettled`) is a
     diagnostic: its raw ``params`` / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it)."""
-    return _derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init, optimizer)
+    d = _derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init, optimizer)
+    # no descriptor reads the grown maps here (`_descriptor_operators`): their readings are stated or decided as read
+    d.stated = tuple(dict.fromkeys(d.stated + tuple(s for reading in d.grown_operators.values() for s in reading or ())))
+    _decide_grown_operators(d, set())
+    return d
 
 
 def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_independent_of: tuple[str, ...],
@@ -5865,12 +5929,16 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         structure = dict(assumptions.structures).get(name, assumptions.update_alignment)
         params[name] = (ParamResult(param, s.sigma, None, None, geometry[name], structure) if name in free
                         else ParamResult(param, s.sigma, s.mu, param_grads[name], geometry[name], structure))
+    grown = _grown_maps(graph, assumptions, change)
+    ctx.issues.extend(_grown_operator_issues(grown, assumptions))
+
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
 
     d = Derivation(graph, assumptions, params, source=graph,
                    forward={t.name: v for t, v in fwd.items()},
                    delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()}, streams=streams,
+                   grown_operators={op.output.name: reading for op, reading in grown},
                    attained_delta=ctx.attained_change, unattained_delta=ctx.unattained_change,
                    attained_own=ctx.attained_own,
                    own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
@@ -6193,6 +6261,52 @@ def _grown_starts_off(streams: tuple[str, ...]) -> Stated:
                   "the zero-init writes at their grown size (claims.LINEAR_ZERO_INIT_GROWN), a state at no one time: "
                   "the init-time gradient with the writes at zero is not read, so its zero-init writes keep the init "
                   "bound: not derived, non-maximal after the first step")
+
+
+def _grown_maps(graph: Graph, a: Assumptions, change: dict[Tensor, dict]) -> list[tuple[Op, tuple[Stated, ...] | None]]:
+    """The trained matrix uses in a growing stream's branches whose grown part acts on a propagated stream change (the
+    maps `GROWN_MAP_NEAR_IDENTITY` is about), each with its update operator's reading (`rules.grown_operator`). A flat
+    reading rests on its counted rank (`calculus.flat_rank_premise`) and the descriptor's spectrum premises
+    (`_descriptor_operators`)."""
+    from .primitives.linear import read_fans
+    branches = [t for op in _growing_updates(graph) if change[op.output][Channel.PROP_GROWN] is not None
+                for t in op.inputs[1:]]
+    out = []
+    for op in Graph.upstream_ops(tuple(branches)):
+        x = op.inputs[0] if op.inputs else None
+        if (op.param is None or not op.param.trainable or not op.param.is_matrix or not primitives.of(op).applies_matrix
+                or x not in change or change[x][Channel.PROP] is None and change[x][Channel.PROP_GROWN] is None):
+            continue
+        how = rules.param_structure(op, a)
+        reading = rules.grown_operator(*read_fans(op), how)
+        if reading == () and how == Structure.FLAT:
+            reading = _flat_rank_reading(graph, op, rules.update_rank(op, a))
+        out.append((op, reading))
+    return out
+
+
+def _flat_rank_reading(graph: Graph, op: Op, rank) -> tuple[Stated, ...]:
+    """What a flat use's counted rank rests on: `calculus.flat_rank_premise`, where a rank marked read
+    (`ExactRank.read`) is evidence only as this graph's own reading (`read_rank`, its premises stated); one the graph
+    does not read is a declared rank."""
+    if isinstance(rank, ExactRank) and rank.read:
+        try:
+            reading = read_rank(param_geometry(graph)[op.param.name], None)
+        except ValueError:          # no reading here (unknown base sizes, a tie): the rank is only declared
+            reading = None
+        if reading is not None and reading.rank == rank:
+            return reading.stated
+        rank = ExactRank(rank.r)
+    premise = flat_rank_premise(rank)
+    return () if premise is None else (premise,)
+
+
+def _grown_operator_issues(grown: list[tuple[Op, tuple[Stated, ...] | None]], a: Assumptions) -> list[str]:
+    """The grown maps (`_grown_maps`) whose tested gain is refuted as their operator scale: the forced response is not
+    certified."""
+    return [f"{op.output.name}: its {rules.param_structure(op, a)} update's RMS operator norm outgrows its tested gain "
+            "(claims.NORMALIZED_UPDATE_OPERATOR's floor), so `grown-map near identity` at that gain is false and the "
+            "stream's grown-map response is not certified" for op, reading in grown if reading is None]
 
 
 def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], required: dict) -> tuple:

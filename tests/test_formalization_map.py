@@ -184,6 +184,18 @@ def test_every_intentionally_unconnected_flag_has_a_reason():
         assert f"- {name} — {fm.ASSUMPTION_DISPOSITIONS[name]}" in published
 
 
+def test_published_retraction_disposition_includes_raw_spheres():
+    name = "grown update operator: retraction"
+    reason = fm.ASSUMPTION_DISPOSITIONS[name]
+    assert "raw spheres lack a certified invariant radius" in reason
+    assert "raw Stiefel iterates can lose equal singular values under post-step coordinate scaling" in reason
+    generated = next(line for line in fm.flags(lambda *_: "rule") if line.startswith(f"- {name} — "))
+    assert generated.startswith(f"- {name} — {reason}. At ")
+    published = fm.DOC.read_text(encoding="utf-8").splitlines()
+    line = next(line for line in published if line.startswith(f"- {name} — "))
+    assert line == generated
+
+
 def test_only_the_serialised_assumption_loader_builds_a_computed_name():
     _, computed = fm.stated_sites()
     assert set(computed) == {"rules_data._load_stated"}

@@ -53,7 +53,7 @@ BALANCED_FLAT_SPECTRUM = Stated(
     "value; a sign outer product only after three normalisations or more, claims.BALANCED_RANK_ONE_SIGN, so with fewer "
     "the first step is read on the gradient's draw, `step_constants.drawn_step`); comparable singular values for R > 1 "
     "require comparable, nearly orthogonal terms, as for Muon's flat spectrum.",
-    special_cases=("balanced_rank_one_sign",))
+    special_cases=("balanced_rank_one_sign",), gradient_rank=True)
 
 DENSE_RANK_ONE_FACTOR = Stated(
     "dense rank-one factor",
@@ -62,7 +62,7 @@ DENSE_RANK_ONE_FACTOR = Stated(
     "then exactly sign(a) sign(b)^T at unit RMS (claims.BALANCED_RANK_ONE_SIGN). n_b < n nonzero entries dilute its "
     "action by sqrt(n_b / n) and the kept rows by sqrt(kept / m): a smaller step than the sign rule reads when the "
     "input is sparse.",
-    consequence=("balanced_rank_one_sign",))
+    consequence=("balanced_rank_one_sign",), gradient_rank=True)
 
 CLIP_AS_MULTIPLIER = Stated(
     "clip_as_multiplier",
@@ -119,6 +119,10 @@ class UnitRMS(Wrapper):
     @property
     def own_assumptions(self):
         return () if self.by == "actual" or self._shape_fixed else (NOMINAL_SHAPE_RMS,)
+
+    @property
+    def fixed_multiple(self) -> bool:
+        return self.by == "shape" and self._shape_fixed    # gamma / rho a function of the shape alone
 
     @property
     def _shape_fixed(self) -> bool:
@@ -239,6 +243,10 @@ class Clipped(Wrapper):
     def execute(self, g, state, t, betas, eps, *, weight=None):
         u = self._inner_step(g, state, t, betas, eps, weight)
         return u / (scaled_l2(u, mean=True)[1] / self.d).clamp_min(1.0)
+
+    def operator_bound(self, fi, fo):
+        # The executed scalar is in [0, 1], including while the clip binds.
+        return self.inner.operator_bound(fi, fo)
 
     def unit_ball(self):
         """The inner's where the clip cannot bind on it: every point of a radius-1 ball has entries, so RMS, at most 1
@@ -422,7 +430,7 @@ SIGN_FULL_RANK = Stated(
     "Newton-Schulz of Sign(M) is flat over min(fan_in, fan_out) directions once M holds two or more rank-one terms "
     "(uses, or momentum history), whose mixed modes it lifts while they stay above its crossover: measured flat below "
     "n ~ 10^3 (findings_log 2026-10-30, tests/test_update_norms.py). Beyond, the flat rule (emitted at every width) is "
-    "open.", rank_one_lift=True)        # a first step with one use is rank one: above the flat rule
+    "open.", rank_one_lift=True, gradient_rank=True)        # a first step with one use is rank one: above the flat rule
 SIGN_RANK_ONE_STEP = Stated(
     "sign_rank_one_step",
     "For M exactly rank one (one use, no momentum) Newton-Schulz of Sign(M) is the sign outer product, aligned on its "
@@ -458,7 +466,8 @@ class SignOrthogonal(Orthogonal):
     def __post_init__(self):
         super().__post_init__()
         if isinstance(self.rank, Mono) and self.rank != ONE:
-            raise ValueError(f"SignOrthogonal rank {self.rank}: Sign(M) keeps no rank cap; use 'one', 'full' or 'auto'")
+            raise ValueError(f"SignOrthogonal rank {self.rank}: Sign(M) keeps no rank cap; use 'one', 'full' or "
+                             "'auto'")
 
     @classmethod
     def variants(cls):

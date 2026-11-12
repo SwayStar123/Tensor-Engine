@@ -103,8 +103,9 @@ def test_grown_near_identity_is_stated_only_on_a_growing_stream():
 def test_grown_near_identity_premise_and_certificate_hypothesis_are_the_full_operator_norm():
     reading = GROWN_MAP_NEAR_IDENTITY.statement
     hypothesis = next(line for line in FORCED_RESPONSE_NEAR_IDENTITY.lean_identity.splitlines() if "A L l - 1" in line)
-    assert "full operator norm" in reading and "||A_l^(L) - I||" in reading
-    assert "not implied by one propagated direction" in reading
+    assert "||A_l^(L) - I|| <= K / L" in reading and "sandwiched gate term" in reading
+    assert GROWN_MAP_NEAR_IDENTITY.special_cases == ("grown_depth_certificate", "grown_step_certificate",
+                                                     "grown_block_jacobian")
     assert hypothesis.strip() == "(∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p) →"
     assert "‖A L l - 1‖ ≤ K * (L : ℝ) ^ p" in FORCED_RESPONSE_NEAR_IDENTITY.lean_scaling
     assert "u l" not in hypothesis

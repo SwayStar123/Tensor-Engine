@@ -172,7 +172,8 @@ def orthogonal_saturated_branch() -> Stated:
         "fixed K beside a growing r this is a finite-range premise (polar is asymptotically exact only with K >~ "
         "log r / (2 log a)); past r ~ a^(2K) the derived rule is "
         "`Orthogonal(branch='linear')` (`ORTHOGONAL_LINEAR_BRANCH`).",
-        consequence=("newton_schulz_spectral", "newton_schulz_band", "muon_rank_cap"), special_cases=("rank_window",))
+        consequence=("newton_schulz_spectral", "newton_schulz_band", "muon_rank_cap"), special_cases=("rank_window",),
+        gradient_rank=True)
 
 
 ORTHOGONAL_LINEAR_BRANCH = Stated(
@@ -181,7 +182,7 @@ ORTHOGONAL_LINEAR_BRANCH = Stated(
     f"flat rank-r spectrum, r >> a^(2K) = {NEWTON_SCHULZ_LINEAR_GAIN ** 2:.3g}), where fixed-K Newton-Schulz is "
     "linear: the update is a^K G / ||G||_F, singular values a^K r^-1/2, entries independent of r. "
     "It needs a derived diffuse input law: a frame caps the gradient's rank, and a shared mean gives a direction "
-    "with a Theta(1) share of ||G||_F^2, which the quintic lifts.")
+    "with a Theta(1) share of ||G||_F^2, which the quintic lifts.", gradient_rank=True)
 EXACT_POLAR_SPECTRUM = Stated(
     "exact polar unit spectrum",
     "The exact polar factor (`newton_schulz.polar`) has unit singular values on every direction of its input above "
@@ -243,6 +244,7 @@ class OrthogonaliserRules:
     formed: Formed
     spectrum: Callable              # branch ("polar" or "linear") -> what its output spectrum rests on
     flat_spectrum: bool             # its ||O||_F^2 ~ r needs r comparable singular values (`calculus.FLAT_SPECTRUM`)
+    unit_operator_bound: bool = False  # ||O(G)||_op <= 1 for every G, without rank or spectrum premises
 
 
 class Orthogonaliser(Choice):
@@ -272,7 +274,7 @@ RULES = {
         lambda g, eps: polar(g), lambda s: (np.asarray(s) > 0).astype(float), POLAR_MONOTONICITY, POLAR_HIGHER,
         _polar_first_step, _polar_record, _polar_span_core, proved_op=False, linear_branch=False, eps_inert=True,
         formed=Formed.FLOAT32,
-        spectrum=lambda branch: EXACT_POLAR_SPECTRUM, flat_spectrum=False),
+        spectrum=lambda branch: EXACT_POLAR_SPECTRUM, flat_spectrum=False, unit_operator_bound=True),
 }
 
 
