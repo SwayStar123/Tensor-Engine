@@ -15,6 +15,9 @@
   (#151) and write-mean (#154) readings in the sweep (`Rules/SplitForward.lean`, `GOp.split`); the differential sends solve's
   split per op and compares exactly. `splitForward_sound`, and the split hypothesis from `linear_init_coherent` /
   `sum_of_mean_plus_noise` on the executed ops for any scale list, with fair-sign witnesses.
+- **The gates' levels in Lean (task 107 goal 1, 2026-11-10).** On task 104's gates: 1a.1's certified two-cone
+  rejection (`two_cone_level`, `polar_shift`, `certified_distance_formula`) and 2.1's drift bounds under any divergence
+  (`drift_level`, `sign_tail_domination`), each given its Gaussian law as a stated assumption the reports print.
 - **Centred norm backward (2026-11-11).** LayerNorm / BatchNorm / GroupNorm read `layer_norm_backward` (Lean, on
   `Ops.layernormVjp`) instead of the RMS claim and state `bounded centred share`; norm backward attainment is
   `conditional` on the stated share (≥ 3 entries); a gain zero at init is a structural zero that never changes (fixed)
