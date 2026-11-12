@@ -583,6 +583,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [Along MoE granularity the routed sum's coherence moves no coefficient; dw·dv is not uncorrelated](findings_log.md#2026-11-12--along-moe-granularity-the-routed-sums-coherence-moves-no-coefficient-dwdv-is-not-uncorrelated)
+- [One weight along a prefix axis is a copy where its input correlates; the binary coherence verdict leaves open cases](findings_log.md#2026-11-12--one-weight-along-a-prefix-axis-is-a-copy-where-its-input-correlates-the-binary-coherence-verdict-leaves-open-cases)
 - [Gaussian attention moments need a head bound; finite-window gates remain uncalibrated](findings_log.md#2026-11-12--gaussian-attention-moments-need-a-head-bound-finite-window-gates-remain-uncalibrated)
 - [Exact polar has a rank-independent operator bound](findings_log.md#2026-11-12--exact-polar-has-a-rank-independent-operator-bound)
 - [Cached Gram roots refute entry-based rank discharge](findings_log.md#2026-11-12--cached-gram-roots-refute-entry-based-rank-discharge)

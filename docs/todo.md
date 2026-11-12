@@ -176,6 +176,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 - **Test-result cache (task 111).** The fast tier is 20 min of real computing per PR: reuse a pass only when all the test
   ran is unchanged, shown by mutation checks; trains and release always run in full.
+- **Copy-axis coherence: open cases (findings 2026-11-12 'One weight along a prefix axis is a copy...').** Under-stated:
+  `contract` over a copy axis, an rms norm over a fixed head of copies, a broadcast random bias. Over-stated: a
+  partly correlated prefix axis, expand as a spread piece, copy times centred factor, cancelling means. A sum over
+  a copy axis and an own axis needs a mixed (coherent x CLT) verdict.
 - **Crossed-fan "stable" reads only the spectral uses' bounds.** `solve._crossed_init_held` checks the held init
   against min(fan_in^-1/2, fan_out^1/2 / fan_in) of its spectral uses (`sigma.le(bound)`, NotDerived otherwise); a
   non-convex per-axis row elsewhere in the joint solve (an envelope's max of pieces) is not read, so "stable" is
