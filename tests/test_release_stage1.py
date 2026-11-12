@@ -1,4 +1,5 @@
 import argparse
+from collections import Counter
 import copy
 from dataclasses import replace
 from datetime import timedelta
@@ -516,6 +517,37 @@ def test_the_gate_fails_an_update_vanishing_like_the_decay_and_excludes_the_deca
             assert all(row["slope_failure"] is None and not row["low_side"][0]["D2_rejects"] for row in rows.values())
     reasons = unscaled["looks"][-1]["reasons"]
     assert unscaled["verdict"] == "FAIL" and reasons == ["underpowered at the cap: engine delta blocks.stream"]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("power", [0.6, 0.9])
+def test_the_gate_passes_no_look_of_an_update_vanishing_faster_than_the_decay(tmp_path, power):
+    """The negative control beyond H_dec: the engine arm with lr ~ width^-power, power above DECAY, at
+    VANISHING_LOOKS. Its change rows lie outside K and outside d⊙K, where no level bounds a pass (the decay
+    exclusion's null is the n^-DECAY family alone; PROTOCOL change log 2026-11-11, design): no look passes and the
+    check fails."""
+    code, mutant = _vanishing_gate(tmp_path, power)
+    assert [look["verdict"] for look in mutant["looks"]].count("PASS") == 0
+    assert mutant["verdict"] == "FAIL" and code == 1
+
+
+@pytest.mark.slow
+def test_the_unscaled_engine_arm_passes_at_the_looks_its_selector_pilot_plans(tmp_path):
+    """The positive control (rows only, VANISHING_WIDTHS, the registered design): the unscaled engine arm's selector
+    pilot (`coord.py --selector`, its own seeds) plans n0 and the cap by the registered rule (`seeds.plan`); at those
+    looks the unscaled arm passes, and the arm with lr ~ width^-DECAY passes no look and fails."""
+    widths = ",".join(map(str, VANISHING_WIDTHS))
+    engine = dict(ARMS=("engine",), skip_conformance=True)
+    _, pilot = _run_coord(tmp_path / "selector", widths, 2, selector=True, **engine)
+    plan = seeds.plan(pilot)
+    assert not isinstance(plan, str), plan
+    looks = {"llama": (plan["n0"], plan["cap"])}
+    _, unscaled = _run_coord(tmp_path / "unscaled", widths, 2, gate=True, LOOKS=looks, **engine)
+    code, mutant = _run_coord(tmp_path / "mutant", widths, 2, gate=True, LOOKS=looks,
+                              build=_vanishing(float(coord.DECAY)), **engine)
+    assert unscaled["schedule"] == plan["looks"] and unscaled["verdict"] == "PASS", unscaled["looks"][-1]["reasons"]
+    assert [look["verdict"] for look in mutant["looks"]].count("PASS") == 0
+    assert mutant["verdict"] == "FAIL" and code == 1
 
 
 def test_coord_fails_an_undetermined_prediction(tmp_path):
@@ -1932,6 +1964,56 @@ def test_decay_exclusion_rejects_an_undecayed_law_and_not_one_inside_the_decayed
     assert np.asarray(decayed["centre"]) == pytest.approx(z.mean(axis=0), rel=1e-9)
     held, _, _ = _excluded(law * ratios ** -float(coord.DECAY) * noise, mix)
     assert not held["D2_rejects"] and not held["D2_undetermined"]
+
+
+SEQUENTIAL_LOOKS = coord.look_schedule(8, 32)    # 8, 12, 16, 23, 32 seeds: the synthetic sequential controls' looks
+
+
+def _sequential(mean_square, mix, rng):
+    """One run of the sequential rule on a low-side row RMS^2 = ``mean_square`` at Llama's widths (0.5 % noise, the
+    seeds nested across SEQUENTIAL_LOOKS, each look's levels for one fit beside its slope check): "FAIL" at the first
+    certified lack-of-fit rejection, "PASS" at the first look whose fit passes (`coord.fit_passes`) with its decay
+    excluded (`coord.decay_exclusion`), else "continue" (underpowered at the cap). The row's one-sided slope check is
+    not read: it is open on the side these laws fall."""
+    ratios = _ratios("llama")
+    drops = [0.5] if mix is None else [float(x) for x in _drops("llama")]
+    scale = np.sqrt(mean_square(np.asarray(ratios)))
+    rms = scale * (1 + NOISE * rng.standard_normal((SEQUENTIAL_LOOKS[-1], len(ratios))))
+    for look, n in enumerate(SEQUENTIAL_LOOKS):
+        fit, decayed = (coord.low_side(e, 2, drops, ratios, rms[:n], mix) for e in (0, -coord.DECAY))
+        if "unidentifiable" in fit or "unidentifiable" in decayed:      # seed-limited: no decision at this look
+            continue
+        passed = coord.fit_passes(fit, coord.test_level(2, look), coord.pass_level(look))
+        if fit["D2_rejects"]:
+            return "FAIL"
+        if passed and coord.decay_exclusion({**fit, "decayed": decayed}, coord.pass_level(look))["D2_rejects"]:
+            return "PASS"
+    return "continue"
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("mix", [None, TIE_MIX], ids=["exact law", "tie"])
+def test_the_looks_pass_a_law_that_holds_and_none_vanishing_at_least_like_the_decay(mix):
+    """The sequential rule's controls on synthetic rows through the shipped tests (`_sequential`, 100 runs each),
+    rates within four binomial standard errors. Positive: the law 0.05 + 0.15 / r is failed by a certified
+    lack-of-fit rejection at most at the looks' summed fail levels, and every other run passes by the cap. Negative:
+    the law times n^-δ passes at most at the looks' summed pass levels, for δ = DECAY (H_dec itself, the bound
+    `claims.SPENT_LEVEL` proves) and for the faster δ = 0.6 and 0.9, which lie outside H_dec (its null is the n^-DECAY
+    family alone), so nothing proved bounds their pass: they rest on the lack-of-fit and t-tests (PROTOCOL change log
+    2026-11-11, design)."""
+    draws = 100
+    rng = np.random.default_rng(11)
+    fail = sum(coord.test_level(2, look) for look in range(len(SEQUENTIAL_LOOKS)))
+    passing = sum(coord.pass_level(look) for look in range(len(SEQUENTIAL_LOOKS)))
+
+    def allowed(level):
+        return level + 4 * math.sqrt(level * (1 - level) / draws)
+
+    held = Counter(_sequential(lambda r: 0.05 + 0.15 / r, mix, rng) for _ in range(draws))
+    assert held["FAIL"] / draws <= allowed(fail) and held["continue"] == 0, held
+    for decay in (float(coord.DECAY), 0.6, 0.9):
+        found = Counter(_sequential(lambda r: (0.05 + 0.15 / r) * r ** (-2 * decay), mix, rng) for _ in range(draws))
+        assert found["PASS"] / draws <= allowed(passing), (decay, found)
 
 
 def _look_row(mean_square, seeds, rng, noise=NOISE):

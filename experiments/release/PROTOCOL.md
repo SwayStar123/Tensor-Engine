@@ -236,11 +236,25 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     every slope margin being within 0.15 at look k (noncentral t; an exact law's decay exclusion noncentral F; a mix's
     directional noncentral t at its two-cone distance from ±d⊙K). n₀ is the least identifiable n with P₀ ≥ ½; the cap
     four √2-steps past the first look with P_k ≥ 0.95.
+  - **Selector pilot** (the registered procedure; it sets the looks and nothing else). Once per model, before any gate
+    seed, from a committed checkout at the registered widths, steps and design:
+    `python -m experiments.release.coord --arch ARCH --selector --out DIR/ARCH.selector.json` (seeds 10⁶ to 10⁶ +
+    p_max + 2: Llama 7, DeepSeek 6; rows and module_conformance), then
+    `python -m experiments.release.seeds DIR/ARCH.selector.json`. The printed n₀ and cap are registered as printed, in
+    one commit: `coord.LOOKS[ARCH]`, the model out of `coord.LOOKS_PENDING`, the Looks bullet's "Registered" line and
+    the table cell (a test ties the three), with the pilot's commit, device and the planner's output in the change
+    log. Any device, recorded: the looks are a cost choice, so a CPU pilot is admissible; `--skip-conformance` only
+    where module_conformance outgrows the box, which leaves its margins unplanned (the cap may then fall short: a
+    failure as underpowered, never a pass). The pilot is run once: its output is final, and it is not repeated,
+    extended or re-read at other seeds. "No plan" (an undetermined row, P₀ < ½ below 10⁶ seeds, no cap) is reported
+    as a finding and the model's gate stays refused. Until then `coord.py --gate` refuses the model.
   - **Constants.** None is derived; each was registered before the data it is read on and is never re-tuned on pilot
     data. SLOPE_TOLERANCE = 0.15: the slope error a two-sided row tolerates, registered with the gate before any
     measurement (it predates the change log's 2026-10-29 entry); rows without a crossover have no derived finite-width
     term to set it. DECAY = 0.3 (user decision, 2026-11-06): the slowest vanishing the gate must exclude, twice
-    SLOPE_TOLERANCE, so a decayed row misses the two-sided band by a full tolerance; slower decays are not covered.
+    SLOPE_TOLERANCE, so a decayed row misses the two-sided band by a full tolerance; slower decays are not covered,
+    and faster ones are outside the exclusion's null (the n^−0.3 family alone): they are left to the lack-of-fit and
+    t-tests, with no registered bound on passing them (open; change log 2026-11-11, design).
     TOLERANCE = 0.4 (module_conformance's allowance, registered with it before any stage ran): the rule mutations
     conformance is checked against move a module's exponent by a multiple of ½ (a √fan_in or a √count misplaced),
     which 0.4 fails with 0.1 left for finite width. Derived finite-width terms for the uncrossed rows and for
@@ -588,14 +602,15 @@ The table is generated: `python -m experiments.release.sweep --compute-table` pr
   n-dependent DeepSeek P-shape runs add 6n at the chosen n), plus at most one DeepSeek T run in Stage 3.
 - **W's compared seeds:** each adds 144 / 288 / 576 GPU-h (small / medium / large: 7 lrs × 4 widths × 2 arms × 2
   architectures).
-- **Gate 1a.1** (Stage 1a, not in the totals): a measurement is one one-block model, 10 steps of 8 × 128 tokens and
-  two recording forwards; measurements = seeds × widths × 3 arms: Llama's registered 46-seed pilot 828 and its
-  expected gate 66 × 6 × 3 = 1188; DeepSeek's registered 55920-seed pilot 838 800 and its expected gate 6758 × 5 × 3 =
-  101 370 (change log 2026-11-10, pilot size). The FLOP model at the assumed MFU gives
-  ≈ 0.003 GPU-h for Llama's pilot and gate (0.03 GPU-s per 4096 measurement), ≈ 2.0 for DeepSeek's pilot and ≈ 0.24 for its gate: start-up and launch overhead dominate these runs and are not measured on a GPU (Stage 1b's throughput is
-  not theirs). Measured on CPU (2 threads of a loaded 4-core box, 2026-11-09), one measurement takes 0.3 / 0.5 / 1.6
-  / 4.8 / 18 / 71 s at Llama 128–4096 and 2.2 / 3.7 / 7.5 / 17 / 50 s at DeepSeek 128–2048: Llama's pilot and gate
-  ≈ 9 CPU-h at 46 + 66 seeds. Derivations and probes per coord run: Running on JUPITER, Stage 1a.
+- **Gate 1a.1** (Stage 1a, not in the totals): a measurement is one one-block model, 10 steps at the registered
+  design (Llama 1 × 64 tokens, DeepSeek 1 × 32) and two recording forwards; measurements = seeds × widths × 3 arms.
+  The selector pilots: Llama 7 × 6 × 3 = 126, DeepSeek 6 × 5 × 3 = 90. The gate: at most cap × widths × 3 per model,
+  the cap pending the selector pilot (change log 2026-11-11, design). Start-up and launch overhead dominate on a GPU
+  and are not measured there (Stage 1b's throughput is not theirs). Measured on CPU at the earlier 8 × 128 tokens, an
+  upper bound for this design (2 threads of a loaded 4-core box, 2026-11-09): one measurement takes 0.3 / 0.5 / 1.6 /
+  4.8 / 18 / 71 s at Llama 128–4096 and 2.2 / 3.7 / 7.5 / 17 / 50 s at DeepSeek 128–2048, so Llama's selector pilot
+  is at most ≈ 0.6 CPU-h and each further seed ≈ 5 CPU-min. Derivations and probes per coord run: Running on JUPITER,
+  Stage 1a.
 
 | variant | D_W | d_L (Llama / DeepSeek) | T Llama | T DeepSeek | W | L | D | P | T (incl. β control) | total (+15%) | days on 32 GPUs |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -1305,3 +1320,38 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   eigenvalue-ratio bound, `_skipped_screen_bound`). Checked at the planned counts (Llama 66, DeepSeek 6758) on the
   tie, two-reach and cycle families' cone edges. A looser K⁺ (an undecided excess) only passes more rows; the count's
   power rests on the recorded functionals, tried before the screen.
+- 2026-11-11, before any release stage ran (design, decay test and looks; task 125, owner decision of that day;
+  written 2026-11-12 on the consolidated branch; it replaces the count of 2026-11-04 to 2026-11-10 and the decay-power
+  rule above): at 8 × 128 uses per step the binding crossovers sat at widths ≈ 1600–3200, inside the measured
+  window, so on one-reach rows the decayed family lay inside the null cone and no seed count could exclude it.
+  - Design (`design.py`): Llama 1 × 64 positions, vocabulary 64; DeepSeek 1 × 32, vocabulary 64 (`design.search`:
+    the largest powers of two with every reaching crossover below width 128). `design.certificate` certifies per
+    low-side row, before any seed, that d⊙K meets K only at 0 in the coordinates the decay test reads; a failing
+    design, or an arm whose evaluation is refused, refuses every run. The certificate is about power only: no level
+    rests on it. The gate now tests n ≫ uses; the release regime, uses ≫ n, is not tested.
+  - Decay test (`coord.decay_exclusion`): a row passes only if H_dec: E y ∈ d⊙K (its law times n^−0.3) is rejected
+    by the certified lack-of-fit test on the shifted law, beside a > 0 and no lack-of-fit failure.
+  - Levels (`claims.SPENT_LEVEL`): α_A = 0.025 over the tests whose rejection fails the engine (Bonferroni over a
+    run's tests and both models), α_B = 0.025 for those whose rejection is needed to pass (each at the full share).
+  - Looks: n_k = ⌈n₀·2^{k/2}⌉ up to a registered cap, look k at 2^−(k+1) of each share; `coord.py` has no option that
+    sets a look, a count or a cap, publishes once and replays a decided look from its checkpoint. n₀ and the cap come
+    from the selector pilot ("Selector pilot", the registered procedure) and are pending for both models
+    (`coord.LOOKS_PENDING`: `--gate` refuses them). Gate 2.1 takes registered looks alike: 24 / 34 / 48 / 68 / 96
+    compared seeds at 2^−(k+1) of each of its four shares ("Gate 2.1, size and power").
+  - Deleted: the count, its confidence regions, the confidence pilot, the registered pilot sizes and
+    `seed_options.py`. Kept: the selector pilot, for n₀ and the cap only.
+  - Guarantee, against the registered one. Failing a correct engine by a rejection: ≤ α_A at any covariance
+    (was ≤ 0.05 over all tests). Passing an engine with a ≤ 0, or whose RMS on a low-side row is its law times
+    n^−0.3: ≤ α_B = 0.025, with no pilot, plan or power calculation in the bound (was a miss ≤ 0.05 conditional on the
+    count's coverage, another 0.05, with rows the count found undetectable failed outright since the entry above).
+    A row whose decay cannot be excluded still never passes: it fails as underpowered at the cap. Weaker in one
+    respect, open: a decay faster than n^−0.3 lies outside H_dec, so α_B does not bound passing it; the count's
+    power, read off the lack-of-fit test against K, grew with the distance from K, and nothing registered replaces
+    that. At δ = ½ and 1 a mixed row's decayed law is the law's own terms with a = 0, which the t-test holds
+    (`test_coord_mixed_low_side_fails_an_update_vanishing_with_width`); other rates rest on the lack-of-fit test's
+    power. Negative controls at δ = 0.6
+    and 0.9 are tests (`test_the_looks_pass_a_law_that_holds_and_none_vanishing_at_least_like_the_decay`,
+    `test_the_gate_passes_no_look_of_an_update_vanishing_faster_than_the_decay`); a test whose null is the whole
+    family δ ≥ 0.3 is not derived.
+  - Not yet run on this branch: the selector pilots, the calibrations and the controls above, the Lean build of
+    `Proofs/GateLevel/Looks.lean`.
