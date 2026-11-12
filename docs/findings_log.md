@@ -3,7 +3,7 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-12 — Pool's first step: block rows hold; one input's values and logits break gradient independence by (r − 1)/d
+## 2026-11-12 — Pool's first step: block rows hold; one input's values and logits break gradient independence by (r − 1)/D_eff
 
 Task 134. `Pool.first_step` reads each output as a softmax row over its block's slots (overlap: two channel halves,
 block 0 over r slots, the last block's first half unread) and carries the attend's and the score rows' transports.
@@ -13,10 +13,17 @@ overlap's per-position gradient profiles within 2% (block 0 of the logits' 5% lo
 +5 to +8% at uniform weights: `expected_l1`'s Gamma root takes one use's kurtosis while a block's r uses share one
 signal (open, in `step_constants`). Values and logits as maps of one input h break two stated independences at
 finite width: the output's mean square is 8% high (h's per-position scale and the maps' row overlap), and the logits'
-gradient p (v − out) g carries v = W_v h, correlated with W_z's input h: a coherent part per block of relative energy
-≈ (r − 1)/d, SGD's W_z gain 1.33× the rule's (numpy: 1.36×). At DeepSeek's HCA (r = 128, head dim 128) it is O(1).
-`function_space` refuses parameters used at different position extents (a pool's bias, or parameters on both sides
-of a pool); group constants read the gains alone.
+gradient p (v − out) g carries v = W_v h, correlated with W_z's input h: W_z's SGD gradient energy is 1 + (r − 1)/D_eff
+times the rule's, D_eff the participation ratio of h, not the head dim (numpy, uniform weights, full-rank h: d_in 128
+r 32 1.24 vs 1.24, d_in 512 r 32 1.06 vs 1.06, d_in 1024 r 128 1.13 vs 1.12; small d_in runs above it, d_in 32 r 4
+1.13–1.16 vs 1.09). The test's 1.33× has h = W_in x of rank 16 (D_eff ≈ 10, simulated 1.37–1.42). DeepSeek-V4's
+compressor maps the full-width stream (the transformers reference: `kv_proj`, `gate_proj` from `hidden_size`, 4096;
+`docs/papers/deepseek_v4.md` does not record the width), so at HCA (r = 128) it is ≈ 127/D_eff, a few percent for a full-rank stream; O(1) only for a stream whose participation
+ratio is O(r) or whose positions are correlated. The rule states it (`pool.POOLED_SHARED_INPUT`) when the values and
+logits read one graph input. `function_space` refuses parameters used at different position extents (a pool's bias,
+or parameters on both sides of a pool: every real pooled model); group constants read the gains alone. The kurtoses
+read each slot's value variance and count every key (an unread one's gradient is exactly zero).
+
 ## 2026-11-12 — The desiderata are never derived: four break-it rounds refuted the absorbed-change reading
 
 Task 110. Recording non-lazy tensors / nondegenerate reads derived rested on `absorption` knowing every change an op

@@ -4,7 +4,8 @@ pooled positions, plain, overlapped and with a positional bias, at random and at
 
 The values and the logits are maps of independent inputs, so the rule's stated independence of the values from the
 logits and of the logits' gradient from their map's input holds by construction; maps of one input break both at
-finite width (findings 2026-11-12), which the last test pins as an open gap.
+finite width by (r - 1) / D_eff, D_eff the participation ratio of the logit map's input (findings 2026-11-12,
+`pool.POOLED_SHARED_INPUT`), which a test pins as an open gap.
 """
 import functools
 
@@ -92,6 +93,7 @@ def test_pool_gains_match_the_executed_first_step(optimizer, variant):
     assert_gains_within(sc, ms, lambda key: True, lambda key: GAIN_BUDGET)
     assert_group_constants(sc, ms)
     assert {s.name for s in sc.stated} >= {"independent score rows", "pooled first-step law"}
+    assert pool_module.POOLED_SHARED_INPUT not in sc.stated
     if VARIANTS[variant][1]:        # the bias is used at the T / r blocks, W_v and W_z at the T positions
         with pytest.raises(NotImplementedError, match="needs both templates on the loss's positions"):
             sc.function_space()
@@ -167,10 +169,56 @@ def test_the_profile_gate_catches_a_wrapped_boundary(monkeypatch):
 
 def test_maps_of_one_input_are_an_open_gap_of_sgds_logit_map():
     """Values and logits maps of one input, at uniform weights: the logits' gradient p (v - out) g carries v = W_v h,
-    correlated with W_z's input h, a coherent part per block of relative energy ~ (r - 1) / d that gradient independence
-    drops (SGD's W_z gain measured 1.33x the rule's at r = 4, d = 32). Fails when the gap closes."""
-    assert_gains_within(predicted("sgd", "uniform", shared=True), measured("sgd", "uniform", shared=True),
-                        lambda key: True, lambda key: GAIN_BUDGET, gaps={("W_z", 0)})
+    correlated with W_z's input h, a coherent part per block that adds (r - 1) / D_eff to W_z's SGD gradient energy,
+    D_eff the participation ratio of h (here h = W_in x of rank feats = 16, D_eff ~ 10: measured 1.33x the rule's at
+    r = 4; a full-rank h has D_eff ~ its width). The rule states it (`pool.POOLED_SHARED_INPUT`); fails when the gap
+    closes."""
+    sc = predicted("sgd", "uniform", shared=True)
+    assert pool_module.POOLED_SHARED_INPUT in sc.stated
+    assert_gains_within(sc, measured("sgd", "uniform", shared=True), lambda key: True, lambda key: GAIN_BUDGET,
+                        gaps={("W_z", 0)})
+
+
+def test_slot_kurtoses_match_explicit_coefficients_at_unequal_value_variances():
+    """`pool._slot_kurtoses` against each draw's explicit coefficient matrices (output c = p sigma; logit factor of slot s
+    c_k = p_s (delta_sk - p_k) sigma_k), read by claims.WEIGHTED_SUM_FOURTH_MOMENT at kurtosis 9, value variances
+    (1, 1, 4, 1/4) and a fifth key no row reads (its gradients exactly zero), over the same weight draws."""
+    from tensor_engine.claims import WEIGHTED_SUM_FOURTH_MOMENT
+    kappa, variances = 9.0, np.array([1.0, 1.0, 4.0, 0.25, 1.0])
+    predicted_kurt = pool_module._slot_kurtoses(softmax.row_law([[True] * 4 + [False]], 1.0, 2), variances, kappa)
+    p = softmax.softmax_draws(4, 1.0)
+    sigma = np.sqrt(np.sort(variances[:4]))         # the rule's slot order; the draws are exchangeable
+
+    def moments(c):                                 # E x^2, E x^4 per draw of x = sum_k c_k v_k
+        return (c ** 2).sum(-1), WEIGHTED_SUM_FOURTH_MOMENT.formula((c ** 2).sum(-1), (c ** 4).sum(-1), kappa)
+    out2, out4 = moments(p * sigma)
+    factor = p[:, :, None] * (np.eye(4) - p[:, None, :]) * sigma           # (draw, slot s, k)
+    logit2, logit4 = moments(factor)
+    keys = 5                                        # every key, the unread one's moments zero
+    expected = [out4.mean() / out2.mean() ** 2,
+                keys * (p ** 4).sum(-1).mean() / (p ** 2).sum(-1).mean() ** 2,
+                keys * logit4.sum(-1).mean() / logit2.sum(-1).mean() ** 2]
+    np.testing.assert_allclose(predicted_kurt, expected, rtol=1e-9)
+
+
+def strided_graph():
+    """No pool: x -> W_in, every other position kept, read out by W_out: the logits sit at T / 2 positions."""
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("feats"), encoding=DENSE), g.dim("d", width=1), "W_in")
+    g.loss(g.linear(g.slice(h, h.dims, "strided", position_index=(1, slice(0, None, 2))), g.dim("classes"), "W_out"))
+    return g
+
+
+def test_the_loss_uses_are_the_logits_positions_without_a_pool():
+    """`StepConstants.uses` is the loss's rows, batch x the logits' positions, for any op that changes the extent (here
+    a strided slice to T / 2), so `function_space`'s aligned step reads those uses, against the executed one."""
+    g = strided_graph()
+    sc = predict(g, ADAM, BASE, {}, BATCH, SEQ)
+    assert sc.uses == BATCH * SEQ // 2
+    derivation = derive_for(g, ADAM, init_independent_of=("depth",))
+    ms = [measure_first_step(g, ADAM, BASE, {}, batch=BATCH, seq=SEQ, seed=s, derivation=derivation,
+                             groups={"all": list(g.params)}) for s in hashed_seeds(120, SEED_BLOCK + 2)]
+    assert_aligned(sc, ms)
 
 
 def test_refusals_name_what_is_missing():

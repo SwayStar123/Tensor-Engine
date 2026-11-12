@@ -89,6 +89,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
+- **Pooled first steps (task 134).** `function_space` refuses every real pooled model (parameters on both sides of a
+  pool, or a pool's bias: templates at different position extents need both on the loss's positions); the shared-input
+  gap of `pool.POOLED_SHARED_INPUT` and `expected_l1`'s one-use kurtosis are open (findings 2026-11-12).
 - **Generality audit 2 (task 88), wrong results and silent overreach.** Pool position counts, delta-rule memory,
   unchecked rank "full", BatchNorm SCALE, claims cited outside their domain; each has a strict
   xfail. → `research/generality_audit.md` "1.", "2."

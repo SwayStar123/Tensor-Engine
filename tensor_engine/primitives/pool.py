@@ -27,6 +27,7 @@ is the logits'. The number of the pooled tensor's positions is T / r: the per-op
 from __future__ import annotations
 
 import collections
+import functools
 import math
 
 import numpy as np
@@ -57,6 +58,13 @@ POOLED_FIRST_STEP = Stated(
     "independent across slots; the overlap's two channel halves and the positional bias's slots at their "
     "energy-weighted mean law (exact for second moments: a sign step's gain reads their mean variance, high by the "
     "Jensen gap of their unequal variances)")
+POOLED_SHARED_INPUT = Stated(
+    "pooled values and logits of one input",
+    "a pool whose values and logits read one graph input is read with its logits' gradient p (v - out) g independent "
+    "of the logit map's input h: v, a map of h, adds a coherent part per block, (r - 1) / D_eff of that map's gradient "
+    "energy (D_eff the participation ratio of h: its width for a full-rank input of independent positions, less for a "
+    "low-rank or position-correlated one; r the slots per output), and at random logits the weights correlate with "
+    "the values: SGD lr overstated, Adam / Muon eps understated")
 
 
 SIZE = Var("block_size")        # how the entries pooled per output grow (2r with overlap: the same exponent)
@@ -291,9 +299,11 @@ class Pool(Primitive):
         correlation, power = attend_output_correlation(law, within)
         rows = build_score_rows(visible, rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
         rows = None if rows is None else replace(rows, values=within)
-        out_kurt, value_kurt, logit_kurt = _slot_kurtoses(law, values.kurt)
+        out_kurt, value_kurt, logit_kurt = _slot_kurtoses(law, np.diag(within), values.kurt)
         sc.state(SCORE_ROWS)
         sc.state(POOLED_FIRST_STEP)
+        if _graph_inputs(op.inputs[0]) & _graph_inputs(op.inputs[1]):
+            sc.state(POOLED_SHARED_INPUT)
 
         def to_values(w, a):            # dv_s = p_s g: the attend's transport of its query signals onto its keys
             return attend_value_covariance(law, w), attend_between_sequence_covariance(law, a)
@@ -322,17 +332,19 @@ class Pool(Primitive):
                            rho_across=uses.across_mean, uses=uses, positions=len(cov[0]), loss_kernel=kernel,
                            share=share, score_rows=None, key_uses=None)
 
-        # a gradient shared by every output stays shared on the logits in proportion to the pair correlation of their
-        # factor p (v - out) (as `step_constants.product_stat`'s); on the values the weights keep it (as the attend's)
-        if rows is not None:
+        @functools.cache
+        def logit_share():
+            # a gradient shared by every output stays shared on the logits in proportion to the pair correlation of
+            # their factor p (v - out) (as `step_constants.product_stat`'s); on the values the weights keep it (as the
+            # attend's)
             ones = np.ones((keys.rows, keys.rows))
             _, factor = normalised([keys.fold(m) for m in to_logits(ones, ones)])
-            logit_share = sc.pair_correlation(Stat(1.0, uses=factor, positions=keys.positions))
+            return sc.pair_correlation(Stat(1.0, uses=factor, positions=keys.positions))
 
         def logit_gradient(g, gather):
             if rows is None:            # one slot per output: its weight is 1, whatever its logit
                 return silent(g, len(gather(within)))
-            return carried(g, g.rms ** 2 * values.rms ** 2, to_logits, gather, logit_kurt, g.share * logit_share)
+            return carried(g, g.rms ** 2 * values.rms ** 2, to_logits, gather, logit_kurt, g.share * logit_share())
 
         def backward(g):
             return (carried(g, g.rms ** 2, to_values, keys.fold, value_kurt, g.share), logit_gradient(g, keys.fold))
@@ -477,25 +489,34 @@ class _SlotKeys:
         return sum(m[np.ix_(s + blocks, s + blocks)] for s in starts) / len(starts)
 
 
-def _slot_kurtoses(law, kappa: float) -> tuple[float, float, float]:
-    """The kurtoses of the output, of the weights p_s and of p_s (v_s - out) over the slots of ``law``'s rows, for
-    values independent across slots of kurtosis ``kappa`` (claims.WEIGHTED_SUM_FOURTH_MOMENT for fixed weights;
-    claims.SOFTMAX_BACKWARD_SECOND_MOMENT's p_s^2 (1 - 2 p_s + Sum p^2) per slot), averaged over each row's fixed-seed
-    weight draws (`softmax.softmax_draws`)."""
+def _slot_kurtoses(law, variances: np.ndarray, kappa: float) -> tuple[float, float, float]:
+    """The kurtoses of the output, of the weights p_s and of p_s (v_s - out) over ``law``'s keys, for values independent
+    across keys of kurtosis ``kappa`` and the keys' relative ``variances`` (claims.WEIGHTED_SUM_FOURTH_MOMENT for fixed
+    weights, the variances in the coefficients; claims.SOFTMAX_BACKWARD_SECOND_MOMENT's p_s^2 (1 - 2 p_s + Sum p^2) per
+    slot at unit variances), averaged over each row's fixed-seed weight draws (`softmax.softmax_draws`). The gradients'
+    are over every key: one no row reads has an exactly zero gradient."""
     from ..claims import WEIGHTED_SUM_FOURTH_MOMENT
     from .softmax import softmax_draws
     fourth = WEIGHTED_SUM_FOURTH_MOMENT.formula
     moments = np.zeros((3, 2))      # (output, weight, logit factor) x (second, fourth moment), summed over the rows
-    for (gaussian, constant, rms), count in collections.Counter(law.compositions).items():
+    rows = collections.Counter((c, tuple(sorted(variances[seen]))) for c, seen in zip(law.compositions, law.visible))
+    for ((gaussian, constant, rms), row_variances), count in rows.items():
         p = softmax_draws(gaussian, rms, constant)
-        s2, s4 = (p ** 2).sum(axis=1), (p ** 4).sum(axis=1)
-        energy = p ** 2 * (1 - 2 * p + s2[:, None])         # Sum_k c_k^2 for slot s: c = p_s (e_s - p)
-        quartic = p ** 4 * ((1 - p) ** 4 + s4[:, None] - p ** 4)
+        a = p ** 2 * np.array(row_variances)                    # c^2 for the output's c = p sigma
+        a2 = a ** 2
+        s2, s4 = a.sum(axis=1), a2.sum(axis=1)
+        energy = a * (1 - 2 * p) + p ** 2 * s2[:, None]         # Sum_k c_k^2 for slot s: c = p_s (e_s - p) sigma
+        quartic = a2 * ((1 - p) ** 4 - p ** 4) + p ** 4 * s4[:, None]
         moments += count * np.array([[s2.mean(), fourth(s2, s4, kappa).mean()],
-                                     [s2.mean(), s4.mean()],
+                                     [(p ** 2).sum(axis=1).mean(), (p ** 4).sum(axis=1).mean()],
                                      [energy.sum(axis=1).mean(), fourth(energy, quartic, kappa).sum(axis=1).mean()]])
-    slots = law.visible.sum()
-    return tuple(float(n * m4 / m2 ** 2) for n, (m2, m4) in zip((len(law.compositions), slots, slots), moments))
+    keys = law.visible.shape[1]
+    return tuple(float(n * m4 / m2 ** 2) for n, (m2, m4) in zip((len(law.compositions), keys, keys), moments))
+
+
+def _graph_inputs(t: Tensor) -> set[Tensor]:
+    """The graph inputs a tensor is computed from (itself if it is one)."""
+    return {x for x in (t, *(i for op in Graph.upstream_ops((t,)) for i in op.inputs)) if x.producer is None}
 
 
 def _slots(op, step):
