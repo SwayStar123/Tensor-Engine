@@ -12,8 +12,6 @@ from tensor_engine import torch_ops
 from tensor_engine.exponents import ONE, Mono
 from tests.frontier_replicas_shared import CAPPED_ISSUE, pinned_uses
 
-GROWN_MAP = "update's RMS operator norm outgrows its tested gain"  # `solve._descriptor_operators`'s issue
-
 
 RS = np.array([1.0, 2.0, 4.0])
 
@@ -170,7 +168,9 @@ def test_registered_deepseek_case_derives_sinkhorn_eps_at_inverse_composed_depth
     # grown maps whose update's operator norm outgrows its tested gain
     capped = [i for i in derivation.unresolved if CAPPED_ISSUE.fullmatch(str(i))]
     grown = [i for i in derivation.unresolved if i not in capped]
-    assert all(GROWN_MAP in str(i) for i in grown), grown
+    # the grown issues are exactly the refuted grown maps (`solve._grown_operator_issues`)
+    refuted = {name for name, reading in derivation.grown_operators.items() if reading is None}
+    assert sorted(str(i).split(": its ", 1)[0] for i in grown) == sorted(refuted), grown
     pinned = pinned_uses(capped)
     shares = derivation.assumptions.propagation
     assert pinned and len(pinned) == len(capped) and all(shares.share(use) == ONE for use in pinned)
