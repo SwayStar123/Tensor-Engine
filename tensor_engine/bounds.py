@@ -112,10 +112,14 @@ def forward_reach(graph, marks) -> dict[str, tuple]:
     return reached
 
 
-def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
-    """Per matrix with one primitive-declared outer-product use at the derivation's counts (`_one_use`), the signed
-    difference of total first-step update gain under the executed ``optimizer`` at rank one and at its resolved rank.
-    Unknown counts and overlapping executions refuse before constructing a parameter's control.
+def rank_one_lifts(d, axis: str, optimizer, executed=None) -> dict[str, Fraction]:
+    """Per matrix with one primitive-declared outer-product use (`_one_use`) at the derivation's counts, else at those
+    of ``executed`` (a graph with the run's counts, `validate.at_measurement`), the signed difference of total
+    first-step update gain under the executed ``optimizer`` at rank one and at its resolved rank.
+    A matrix with several uses has no lift and is never refused. Where one use is possible (counted one, or unknown)
+    and the rank-one reading differs from the resolved one, a step the transform's gains do not describe (a constraint
+    without `Constraint.rank_one_gain_from` the transform: a tangent step whose rules do not read its LMO) refuses; an unknown count, overlapping executions or a
+    missing outer-product certificate refuse only a lift the readings do not show to be zero.
     A step's entry per unit lr is read through the optimizer's own lr (stored update - lr: `Chain.lr`'s transform entry,
     or a manifold's, e.g. a normalised sphere's radius, whatever the rank).
     Only the rank varies: a one-use step's P_eff is the declared one under both
@@ -123,61 +127,84 @@ def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
     P_eff-diluted (sign) structure, refused; so is a damping-regime change (`_damping_change`). The rank-one
     reading moves the settings a transform's rules tie to its rank
     (`Transform.at_rank`: linear-branch Orthogonal is polar at a fixed rank), which a user's own setting would not.
-    Coupled L2 refuses a nonzero lift: graph uses count data-gradient terms, not the added weight's directions.
-    Constraints must declare that these transform gains apply; tangent steps have no such certificate."""
-    for name, r in d.params.items():
-        if r.mu is None:
-            continue
-        manifold = optimizer.manifold_for(r.param, r.geometry)
-        if manifold is not None and not manifold.rank_one_gain_from_transform:
-            raise ValueError(f"{name}: its {manifold.step} constrained step has no transform-derived first-step "
-                             "rank-one gain certificate; keep its stated step assumptions")
+    Coupled L2 refuses a nonzero lift: graph uses count data-gradient terms, not the added weight's directions."""
     lifted = {}
-    in_blocks = {}
-    for stream, block in roles.blocks(d.graph).items():
-        for op in block.ops:
-            in_blocks.setdefault(op, []).append(stream)
     for name, r in d.params.items():
         if r.mu is None or not r.param.is_matrix:
             continue
-        one = _one_use(executed_uses(d.graph, name, in_blocks), axis)
+        one, unknown = _one_use_at(d.graph, name, axis)
+        if one is None and executed is not None:
+            one, unknown = _one_use_at(executed, name, axis)
         if one is False:
-            continue
+            continue        # several outer products: no rank-one first step
         if one is None:
-            raise ValueError(f"{name}: its executed uses per step at the measured counts are unknown (`ParamGeometry."
-                             "base_uses`, `Graph.base_depths`), so whether its first gradient is rank one is not decided")
+            try:
+                lift = _lift(name, r, optimizer, axis)
+            except ValueError as error:
+                raise ValueError(f"{unknown} ({error})") from error
+            if lift is not None:
+                raise ValueError(unknown)
+            continue
+        lift = _lift(name, r, optimizer, axis)
+        if lift is None:
+            continue
         uses = [op for op in d.graph.ops if op.param is not None and op.param.name == name
                 and not op.attrs.get("parameter_detached")]
         if len(uses) != 1 or not primitives.of(uses[0]).gradient_outer_product(uses[0]):
             raise ValueError(f"{name}: its gradient has no primitive-declared single outer-product certificate; "
                              "keep its stated step assumptions")
-        one_optimizer = optimizer.with_settings_for(r.param, r.geometry, moving=True, rank="one")
-        fi, fo = r.geometry.read_fan_in, r.geometry.fan_out
-        readings = [(opt, opt.structure_for(r.param, r.geometry), opt.rank_for(r.param, r.geometry))
-                    for opt in (one_optimizer, optimizer)]
-        damping = _damping_change(name, r, optimizer, one_optimizer, axis)
-        sign_change = readings[0][1] != readings[1][1] and Structure.SIGN in (readings[0][1], readings[1][1])
-        if damping is None and readings[0][1:] == readings[1][1:] and one_optimizer.lr(r, ONE) == optimizer.lr(r, ONE):
-            continue        # the same action and entry: no lift
-
-        def gain(opt, how, rank):
-            lr = opt.lr(r, ONE)     # the gauge's multiplier and a relative step's weight scale cancel in the difference
-            if isinstance(lr, Undetermined):
-                raise ValueError(f"{name}: its lr is not derived ({lr}), so neither is its rank-one lift")
-            return max(g.get(axis) for g in update_gains(fi, fo, how, rank=rank)) - lr.get(axis)
-        lift = gain(*readings[0]) - gain(*readings[1])
-        if lift == 0 and damping is None and not sign_change:
-            continue
-        if damping is not None:
-            raise ValueError(damping)
-        if sign_change:
-            raise ValueError(f"{name}: a rank-one step changes its structure to or from sign, whose action reads the "
-                             "use's P_eff; its first-step lift is not derived")
-        if optimizer.gradient_coupled_l2_for(r.param, r.geometry):
-            raise ValueError(f"{name}: coupled-l2-rank: gradient-coupled L2 can add a full-rank weight to the data "
-                             "gradient; its first-step rank-one lift is not derived")
         lifted[name] = lift
     return lifted
+
+
+def _one_use_at(graph, name: str, axis: str) -> tuple[bool | None, str]:
+    """`_one_use` at ``graph``'s counts, and why it is undecided where it is None."""
+    in_blocks = {}
+    for stream, block in roles.blocks(graph).items():
+        for op in block.ops:
+            in_blocks.setdefault(op, []).append(stream)
+    try:
+        return _one_use(executed_uses(graph, name, in_blocks), axis), (
+            f"{name}: its executed uses per step at the measured counts are unknown (`ParamGeometry.base_uses`, "
+            "`Graph.base_depths`), so whether its first gradient is rank one is not decided")
+    except ValueError as error:         # overlapping blocks or incomparable counts: not derived
+        return None, str(error)
+
+
+def _lift(name: str, r, optimizer, axis: str) -> Fraction | None:
+    """``name``'s first-step lift at rank one (`rank_one_lifts`); None where the readings show none. Refuses a lift
+    they do not derive (a damping-regime change, a sign structure change, coupled L2)."""
+    one_optimizer = optimizer.with_settings_for(r.param, r.geometry, moving=True, rank="one")
+    fi, fo = r.geometry.read_fan_in, r.geometry.fan_out
+    readings = [(opt, opt.structure_for(r.param, r.geometry), opt.rank_for(r.param, r.geometry))
+                for opt in (one_optimizer, optimizer)]
+    damping = _damping_change(name, r, optimizer, one_optimizer, axis)
+    sign_change = readings[0][1] != readings[1][1] and Structure.SIGN in (readings[0][1], readings[1][1])
+    if damping is None and readings[0][1:] == readings[1][1:] and one_optimizer.lr(r, ONE) == optimizer.lr(r, ONE):
+        return None         # the same action and entry: the rules already read the first step's rank
+    manifold = optimizer.manifold_for(r.param, r.geometry)
+    if manifold is not None and not manifold.rank_one_gain_from(optimizer.transform_for(r.param, r.geometry)):
+        raise ValueError(f"{name}: its {manifold.step} constrained step has no transform-derived first-step "
+                         "rank-one gain certificate, and its rules read another rank; keep its stated step "
+                         "assumptions")
+
+    def gain(opt, how, rank):
+        lr = opt.lr(r, ONE)     # the gauge's multiplier and a relative step's weight scale cancel in the difference
+        if isinstance(lr, Undetermined):
+            raise ValueError(f"{name}: its lr is not derived ({lr}), so neither is its rank-one lift")
+        return max(g.get(axis) for g in update_gains(fi, fo, how, rank=rank)) - lr.get(axis)
+    lift = gain(*readings[0]) - gain(*readings[1])
+    if lift == 0 and damping is None and not sign_change:
+        return None
+    if damping is not None:
+        raise ValueError(damping)
+    if sign_change:
+        raise ValueError(f"{name}: a rank-one step changes its structure to or from sign, whose action reads the "
+                         "use's P_eff; its first-step lift is not derived")
+    if optimizer.gradient_coupled_l2_for(r.param, r.geometry):
+        raise ValueError(f"{name}: coupled-l2-rank: gradient-coupled L2 can add a full-rank weight to the data "
+                         "gradient; its first-step rank-one lift is not derived")
+    return lift
 
 
 def executed_uses(graph, name: str, in_blocks) -> tuple[Mono, int | None]:

@@ -229,6 +229,10 @@ class Dual(Transform):
             return dataclasses.replace(self._of(leads[0]).unit_ball(), uses=self.uses)
         return UnitBall.of(self.kind, self.flipped)
 
+    @property
+    def rules_read_lmo(self):
+        return True     # its rules read `direction`, its unit ball's LMO (polar for a spectral block: no branch)
+
     def direction(self, u, eps: float = 1e-7):
         """The unit-norm step of the momentum-filtered gradient ``u`` (stateless): the LMO of `unit_ball`, damped by
         eps for lines and its orthogonaliser's for an operator norm. In a max of uses' norms, `max_norm.step`: the

@@ -213,6 +213,10 @@ class Corrected(Wrapper):
         return self.inner.unit_ball()
 
     @property
+    def rules_read_lmo(self):
+        return self.inner.rules_read_lmo
+
+    @property
     def monotonicity(self):
         return self.inner.monotonicity      # the inner's map on c_t
 

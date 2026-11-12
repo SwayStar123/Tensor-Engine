@@ -53,7 +53,9 @@ def test_first_one_use_lift_is_the_control_rules_gain_difference(graph, optimize
 
 
 def test_tangent_steps_refuse_transform_rank_one_certificates(monkeypatch):
-    """Linear/polar metadata changes the old lift by 1/2, but neither branch executes on a tangent step."""
+    """Linear/polar metadata changes the old lift by 1/2, but neither branch executes on a tangent step: it runs the
+    spectral ball's exact LMO, U V^T. The polar branch's rules read that (`Transform.rules_read_lmo`; its lift is 0,
+    the entry scale cancelling the action gain); the linear branch's do not, so its one-use step is refused."""
     import torch
     from tensor_engine.calculus import TANGENT_STEP
     from tensor_engine.torch_optim import EngineOptimizer, update_config
@@ -81,10 +83,39 @@ def test_tangent_steps_refuse_transform_rank_one_certificates(monkeypatch):
         assert opt.state[weight]["tangent_gap"] <= opt.param_groups[0]["tangent_gap"]
         assert not torch.equal(weight, torch.eye(16, dtype=torch.float64))
         steps.append(weight.detach().clone())
+        if branch == "polar":
+            assert rank_one_lifts(d, "width", optimizer) == {}
+            assert bounds(d, d, "width", optimizer) == bounds(d, d, "width", None)
+            continue
         for read in (lambda: rank_one_lifts(d, "width", optimizer), lambda: bounds(d, d, "width", optimizer)):
             with pytest.raises(ValueError, match="tangent constrained step has no transform-derived first-step"):
                 read()
     assert torch.equal(*steps)
+
+
+@pytest.mark.parametrize("branch, batch, full_rank_rules, refused", [
+    ("linear", 1, True, True), ("linear", 4, False, False), ("polar", 1, True, False)])
+def test_a_tangent_step_is_refused_only_where_it_needs_an_underived_lift(branch, batch, full_rank_rules, refused):
+    """At batch = sequence = 1 a tangent-step matrix has one use. Rules read at full rank (a derivation without the
+    fans' base sizes, `_one_use`) then need a lift: a linear-branch Muon's is not derived for the LMO a tangent step
+    executes, so it is refused (the negative control); polar Muon's rules read that LMO (lift 0): measured. At batch 4
+    every matrix sums four outer products: no lift, measured."""
+    from tensor_engine.calculus import Assignment, Manifold
+    from tensor_engine.param_geometry import is_matrix, is_vector
+    from tensor_engine.validate import measure
+
+    muon = Chain(Orthogonal(branch=branch))
+    optimizer = Assignment([(is_vector, ADAM, None), (is_matrix, muon, Manifold(step="tangent"))], "tangent muon")
+    graph = dense_tanh_mlp()
+    d = derive_for(_one_use(dense_tanh_mlp()), optimizer) if full_rank_rules else None
+    base = {"in": 64, "hidden": 64, "out": 64}
+    run = lambda: measure(graph, optimizer, "width", (1, 2), base, {}, batch=batch, seq=1, seeds=1,  # noqa: E731
+                          derivation=d)
+    if refused:
+        with pytest.raises(ValueError, match="tangent constrained step has no transform-derived first-step"):
+            run()
+    else:
+        assert run()[3].first_step is optimizer
 
 
 def test_an_undeclared_constraint_refuses_transform_rank_one_certificates():
@@ -171,20 +202,13 @@ def test_a_vector_control_leaves_the_unused_matrix_transform_alone():
     assert control.lr(r, ONE) == optimizer.lr(r, ONE)
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, MUON, ADAMUON])
-def test_unknown_uses_refuse_before_constructing_any_control(monkeypatch, optimizer):
-    import tensor_engine.calculus as calculus
-
+@pytest.mark.parametrize("optimizer", [ADAM, MUON])
+def test_unknown_uses_need_no_count_without_a_lift(optimizer):
+    """Adam's and Muon's readings are the same at rank one: an unknown count leaves nothing to refuse (ADAMUON's lift
+    is refused, `test_an_unknown_use_count_refuses_a_lift`)."""
     d = derive_for(dense_tanh_mlp(), optimizer)
-    original = calculus.with_settings
-
-    def no_control(transform, moving=False, **settings):
-        assert not moving, "no control may be constructed without proven eligibility"
-        return original(transform, moving, **settings)
-
-    monkeypatch.setattr(calculus, "with_settings", no_control)
-    with pytest.raises(ValueError, match="uses per step at the measured counts are unknown"):
-        rank_one_lifts(d, "width", optimizer)
+    assert all(r.geometry.base_uses is None for r in d.params.values())
+    assert rank_one_lifts(d, "width", optimizer) == {}
 
 
 def test_a_primitive_must_declare_its_outer_product_certificate(monkeypatch):
@@ -202,7 +226,7 @@ def test_a_primitive_must_declare_its_outer_product_certificate(monkeypatch):
 def test_an_undeclared_linear_layout_has_no_outer_product_certificate():
     graph = _one_use(dense_tanh_mlp())
     d = derive_for(graph, ADAMUON)
-    op = next(op for op in d.graph.ops if op.param is not None)
+    op = next(op for op in d.graph.ops if op.param is not None and op.param.name == "W_h1")   # the lifted one
     assert of(op).gradient_outer_product(op)
     op.attrs["unproved_layout"] = True
     assert not of(op).gradient_outer_product(op)
@@ -644,17 +668,19 @@ def _overlapping_streams():
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=lambda o: o.name)
-def test_overlapping_stream_blocks_refuse_even_an_unchanged_action(optimizer):
+def test_overlapping_stream_blocks_refuse_only_a_lift(optimizer):
+    """An undecided count is refused only where the readings show a lift: Adam's and Muon's actions do not change at
+    rank one, so their first step is measured (the POLAR_RMS lift below is refused)."""
     from tensor_engine.validate import measure
 
     g = _overlapping_streams().along({"width": Fraction(1), "outer_depth": Fraction(1)})
     d = derive_for(g, optimizer)
     base = {name: dim.base_size for name, dim in g.dims.items()}
-    for read in (lambda: rank_one_lifts(d, "t", optimizer), lambda: bounds(d, d, "t", optimizer),
-                 lambda: measure(g, optimizer, "t", (1, 2), base, {"outer": 1, "inner": 1},
-                                 batch=1, seq=1, seeds=1, derivation=d)):
-        with pytest.raises(ValueError, match="W: overlapping-stream-blocks"):
-            read()
+    assert rank_one_lifts(d, "t", optimizer) == {}
+    assert bounds(d, d, "t", optimizer) == bounds(d, d, "t", None)
+    _, _, data, executed = measure(g, optimizer, "t", (1, 2), base, {"outer": 1, "inner": 1}, batch=1, seq=1,
+                                   seeds=1, derivation=d)
+    assert executed.first_step is optimizer and set(data) == {1, 2}
 
 
 def test_overlapping_stream_blocks_refuse_a_lift_on_a_joint_width_depth_ray():

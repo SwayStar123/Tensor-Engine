@@ -146,7 +146,7 @@ class Optimizer:
             return ("coupled-l2-statistic: moments read g + lambda W, whose joint entry scale, support and law "
                     "are not derived from the data gradient")
         if statistics and not isinstance(statistics, str) and geometry.gradient_support not in ("full", "columns"):
-            return ("gradient-support-statistic: no single primitive-declared gradient application; "
+            return ("gradient-support-statistic: no primitive-declared full or column support; "
                     "the stored statistic's support and scale are not derived")
         return statistics
 
@@ -402,7 +402,8 @@ class TransformRuleData:
 
     @property
     def uncorrected_damped_moment(self) -> bool:
-        return self.transform.uncorrected_damped_moment
+        """The transform's, where the executed step keeps its damping (a tangent step drops it)."""
+        return self.transform.uncorrected_damped_moment and self.damping is not None
 
     def __str__(self):
         return str(self.transform)
@@ -624,6 +625,11 @@ class Transform:
         """The ball whose maximiser of <u, A> (its LMO) this direction is, applied to the filtered gradient u
         (`filtered`): what a tangent step (`ManifoldStep.TANGENT`) maximises over. None: the direction is no LMO."""
         return None
+
+    @property
+    def rules_read_lmo(self) -> bool:
+        """Whether its rank and entry rules read the exact LMO of its `unit_ball`, which a tangent step executes."""
+        return False
 
     def filtered(self, g, state: dict, betas):
         """The momentum-filtered gradient its LMO acts on (a transform with a `unit_ball`), updating ``state``."""
@@ -1365,6 +1371,10 @@ class Elementwise(Transform):
         second moment: a preconditioner, not a norm."""
         return None if self.damped else UnitBall("entries")
 
+    @property
+    def rules_read_lmo(self):
+        return not self.damped      # the sign is the ℓ∞ ball's LMO exactly
+
     def filtered(self, g, state, betas):
         """Lion's sign argument, b1 m + (1 - b1) g, then m <- b2 m + (1 - b2) g."""
         if self.damped:
@@ -2085,6 +2095,10 @@ class Orthogonal(Transform):
     def unit_ball(self):
         """U V^T is the spectral ball's LMO (exactly; Newton-Schulz approximates it)."""
         return UnitBall("matrix")
+
+    @property
+    def rules_read_lmo(self):
+        return self.branch == "polar"   # unit singular values: U V^T's; the linear branch's are not
 
     def _mu(self, betas) -> float:
         """The executed momentum: ``momentum`` on fixed memory, else the emitted beta1 (the slow clock)."""
@@ -3038,9 +3052,11 @@ class Constraint:
     # -(<W, U> / r^2) W to first order (Stiefel: -W sym(W^T U) / s^2), a binding clip changes the singular values
     keeps_row_space = False
     undamped = False            # its step drops the transform's damping (eps None): nothing to attain
-    # Whether the transform's rank-dependent entry/action rules also describe this constrained step.
-    rank_one_gain_from_transform = False
     assumes: tuple = ()         # what it rests on whatever the inner step (`stated_for` adds what depends on it)
+
+    def rank_one_gain_from(self, transform: Transform) -> bool:
+        """Whether ``transform``'s rank-dependent entry and action rules also describe this constrained step."""
+        return False
 
     @staticmethod
     def holds(param) -> bool:
@@ -3107,10 +3123,9 @@ class Manifold(Constraint):
     def undamped(self) -> bool:
         return self.step == "tangent"
 
-    @property
-    def rank_one_gain_from_transform(self) -> bool:
-        # Tangent steps run filtered() and unit_ball(), not the transform whose rank/entry rules are being read.
-        return self.step in (ManifoldStep.RAW, ManifoldStep.NORMALIZED)
+    def rank_one_gain_from(self, transform):
+        # a tangent step runs the exact LMO of the transform's unit ball on filtered(), not the transform
+        return self.step != ManifoldStep.TANGENT or transform.rules_read_lmo
 
     def lr(self, r, inner_lr: Callable[[], Mono]) -> Mono:
         """The lr on the sphere (``inner_lr``: the transform's own, for raw and tangent steps)."""

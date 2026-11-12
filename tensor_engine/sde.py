@@ -356,13 +356,13 @@ class Undetermined:
 
 
 def sparse_batch_law(name: str, geometry) -> Undetermined | None:
-    """Refuse the generic entrywise batch law without one declared full-support application. A lookup reads columns of
+    """Refuse the generic entrywise batch law without primitive-declared full gradient support. A lookup reads columns of
     the ids its batch holds, so the read share and the gradient on a read column move with B as the batch's ids fill
     the table, which the minibatch-mean law (every entry a mean of B samples) does not describe."""
     if geometry.gradient_support == "full":
         return None
     if not geometry.lookup_only:
-        return Undetermined(f"{name}: no single primitive-declared full gradient support; its entrywise batch law "
+        return Undetermined(f"{name}: no primitive-declared full gradient support; its entrywise batch law "
                             "is not derived")
     return Undetermined(f"{name}: a lookup's step reads the columns of the ids its batch holds; how that support and "
                         "the gradient on a read column scale with the batch is not derived")
@@ -906,7 +906,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     # a clock outlasting the run averages the run's steps (`_averaging`); only an uncorrected running second moment
     # (whichever beta it runs on) is then set by its zero init, V ~ (D/B)^(1-a) E g^2, which b does not read
     # (zero-init V mis-sizes eps wherever V is in the damping, renormalised step or not)
-    uncorrected = data.uncorrected_damped_moment and data.damping is not None
+    uncorrected = data.uncorrected_damped_moment
     if uncorrected and GapOrder.BEYOND in orders and not moment_error:
         moment_error = (f"transform {name}: its uncorrected running second moment under a clock outlasting the run "
                         "(gap order above 1 in D/B) is set by its zero init (pro answer p15 Lemma 3, unverified)")

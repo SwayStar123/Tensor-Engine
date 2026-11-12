@@ -373,6 +373,14 @@ class _DepthReading:
         self.required.append(expr)
 
 
+def per_entry_support(op: Op) -> str | None:
+    """`Primitive.gradient_support` of a per-entry parameter map (every stored coordinate multiplies or offsets its own
+    entries, so each meets the backward signal): "full", unless it is a slice of a larger stored parameter, a grouped
+    one or a routed member's (their other coordinates or tokens are another use's)."""
+    sliced = op.attrs.get("param_slice") is not None or "support_over" in op.attrs
+    return None if sliced or op.param.group_dims else "full"
+
+
 class Primitive:
     kind: str = ""                          # the `Op.kind` it handles
     claims: tuple[str, ...] = ()            # names of the claims its rules read (`primitives.CLAIMS_USED`)

@@ -16,7 +16,8 @@ reads, its distinct ids capped by its uses (`ParamGeometry.read_fan_in`; ONE whi
 one-hot dim grows. The optimizer calculus and the fan-in predicates read that; the stored shape is still `fan_in`.
 
 Detached applications contribute to the forward norm, but not gradient support, use counts or input-set bounds.
-Dense entry/batch laws and stored-statistic scales require one primitive-declared gradient application.
+Dense entry/batch laws and stored-statistic scales require primitive-declared full support of every gradient
+application (or one column lookup's).
 
 Each parameter's norm (`ParamNorm`, what `calculus.Dual` takes steepest-descent steps in) is read off its forward uses:
 every primitive says how it applies each stored axis of its parameter (`Primitive.param_roles`). Uses that read it
@@ -284,7 +285,8 @@ class ParamGeometry:
     """``fan_in`` / ``fan_out``: the fans' sizes as exponents over the scaling axes (fan-in ONE for a vector);
     ``input_norm``: "ℓ1" (some use reads one-hot / position-index data) or "RMS"; ``vector``: no fan-in;
     ``lookup_only``: every gradient-contributing use is a column lookup in the stored orientation;
-    ``gradient_support``: full or columns only for a single declared gradient application (None: unproved);
+    ``gradient_support``: full where every gradient application declares it, columns for one column lookup (None:
+    unproved);
     ``uses``: the hard number of per-step
     outer-product terms (batch x sequence positions, summed over the parameter's uses) in its gradient, as an
     exponent over the scaling axes. A sum of K outer products has rank at most K without any independence
@@ -410,6 +412,15 @@ def summed(what: str, counts) -> tuple[Mono, int | None]:
     return total, None if None in bases else sum(bases)
 
 
+def _support(declared: list) -> str | None:
+    """A parameter's gradient support from its applications' (`Primitive.gradient_support`): full where every one is
+    (their union, each sample's gradient dense), one column lookup's columns; else None (a lookup beside a dense use
+    mixes two entry laws on the read columns)."""
+    if declared and all(support == "full" for support in declared):
+        return "full"
+    return declared[0] if declared == ["columns"] else None
+
+
 def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     """Every parameter's `ParamGeometry`."""
     from .input_set import distinct_inputs, drifting, use_bound
@@ -461,7 +472,7 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
                                   _param_norm(p, applied.get(name, [])), None if None in bounds else tuple(bounds),
                                   _base(p.in_dims), _base(p.out_dims), base_uses, tuple(routed.get(name, ())),
                                   drifts.get(name, False),
-                                  supports[name][0] if len(supports.get(name, ())) == 1 else None)
+                                  _support(supports.get(name, ())))
     return out
 
 

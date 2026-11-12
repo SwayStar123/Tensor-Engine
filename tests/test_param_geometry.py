@@ -68,6 +68,23 @@ def test_detached_applications_do_not_enlarge_gradient_support(detach_lookup):
     assert geometry.read_fan_in == (geometry.fan_in if detach_lookup else ONE)
 
 
+def test_per_entry_parameters_have_full_gradient_support():
+    """Norm gains, gains, lerp weights, nGPT steps and sink logits map each stored coordinate to its own entries, so
+    every coordinate meets the backward signal (`primitives.base.per_entry_support`): full, also where two such
+    applications share one (HDiT's q / k scale). A slice of a larger stored parameter is not, nor is a lookup beside a
+    dense use (a tied embedding: two entry laws on the read columns)."""
+    from tensor_engine.primitives import sink_softmax
+
+    hdit = M.hdit_graph()
+    assert {name: param_geometry(hdit)[name].gradient_support for name in ("map_in", "fac", "enc.scale")} == {
+        "map_in": "full", "fac": "full", "enc.scale": "full"}
+    assert param_geometry(M.prenorm_mlp_stack(stream="normalized"))["step"].gradient_support == "full"
+    assert param_geometry(sink_softmax.conformance_graph())["sink"].gradient_support == "full"
+    assert param_geometry(M.lookup_mlp(vocab_grows=True, tied=True))["embed"].gradient_support is None
+    next(op for op in hdit.ops if op.param is not None and op.param.name == "map_in").attrs["param_slice"] = (0, 1)
+    assert param_geometry(hdit)["map_in"].gradient_support is None
+
+
 def test_adapters_and_routers_by_their_fans():
     """LoRA's A (d -> r) has a fixed fan-out, B (r -> d) a fixed fan-in; a router (d -> experts) a fixed fan-out:
     their geometry is that of a head / a stem, and an assignment treats them so."""

@@ -73,8 +73,12 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   Refused (r5): a nonzero rank-one lift where a parameter's executed uses (depth-tied layers included) are unrecorded;
   range event rates of block statistics and eps-floored v (`Stored.law`); a lookup's gradient and v along batch
   (`sde.sparse_batch_law`; position tables included, whose support is full).
-  Refused (r6): transform-derived first-step rank certificates on tangent or undeclared constraints; all running
-  second-moment event rates until their temporal law and clock are derived (scale exponents remain stated).
+  Refused (r6): a first-step rank-one lift on an undeclared constraint, or on a tangent step whose rules do not read
+  its LMO (`Transform.rules_read_lmo`); all running second-moment event rates until their temporal law and clock are
+  derived (scale exponents remain stated).
+  Open (gradient support): `Primitive.gradient_support` is declared by Linear, Bias and the per-entry maps (Norm,
+  Gain, Lerp, nGPT Residual, SinkSoftmax); Pool, ShortConv, DepthRead, conv kernels and a lookup beside a dense use
+  (tied embedding / head: two entry laws on the read columns) still refuse their batch law and range rows.
 - **Optimizer-calculus upgrade follow-ups (task 79).** Grades, α, clocks, fixed-β certificates and exact polar landed;
   open: formalise what the fixed-memory rules state (p16, fast-state diffusion limit, polar PD), quintic Muon under an
   isotropic law, mixed fixed/slow clocks, typed claims. → `research/optimizer_calculus.md` "Open (task 79)"; SCG items

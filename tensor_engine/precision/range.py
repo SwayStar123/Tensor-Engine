@@ -229,7 +229,7 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
             # A constant support exponent does not establish dense support either (e.g. a fixed vocabulary).
             input_law = (_support_law(name) if r.geometry.lookup_only else
                          None if r.geometry.gradient_support == "full" else
-                         Undetermined(f"{name}: no single primitive-declared full gradient support; its "
+                         Undetermined(f"{name}: no primitive-declared full gradient support; its "
                                       "whole-tensor entry law is not derived"))
             support = (input_law if r.geometry.gradient_support is None and not r.geometry.lookup_only else
                        r.geometry.read_fan_in - r.geometry.fan_in)

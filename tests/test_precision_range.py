@@ -337,8 +337,8 @@ def test_loss_scale_refuses_an_unproved_entry_law():
     assert scale.why == law.reason
 
 
-@pytest.mark.parametrize("undeclared", [False, True], ids=["multiple-applications", "undeclared-primitive"])
-def test_gradient_support_discharge_requires_one_declared_application(monkeypatch, undeclared):
+@pytest.mark.parametrize("undeclared", [False, True], ids=["lookup-beside-a-dense-use", "undeclared-primitive"])
+def test_gradient_support_discharge_requires_declared_support(monkeypatch, undeclared):
     from tensor_engine.primitives import of
     from tensor_engine.primitives.base import Primitive
 
@@ -375,8 +375,9 @@ def test_coupled_l2_moments_refuse_the_data_gradients_sparse_scale_and_support(g
     rules = parameterize(d, optimizer, gauge, training=training)
     tensors, stated = stored_tensors(d, optimizer, gauge, training=training)
     gradient = by_key(tensors)[Kind.GRADIENT, "embed", TRAINED]
+    base_point = {axis: low for axis, low, _ in training.axis_ranges}    # batch and tokens at the scale's base
     for n in (64, 256):
-        ratios = {"width": n}
+        ratios = {"width": n, **base_point}
         magnitude = gradient.rms.value(ratios)
         signs = torch.ones(n, n, dtype=torch.float64)
         signs[:, 1::2] = -1
