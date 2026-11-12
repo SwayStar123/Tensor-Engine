@@ -161,15 +161,19 @@ COMPUTED_LINKS = {"assumptions.bounded_input_range": _range_claims, "assumptions
 ASSUMPTION_DISPOSITIONS = {
     "a shared input's Gram across positions": "conditional modelling assumption — averages meeting across positions through one input are read coherent while that input's Gram is Theta(1) in mean square; the rank bound it rests on is proved (claims.DELTA_RULE_SHARED_PROJECTION), its size is a data-law statistic",
     "ademamix slow clock": "conditional transfer regime — the slow EMA runs on the first-moment clock; the paper's mixed fast/slow memory is not a memory class",
-    "ademamix slow-moment bound": "conditional modelling assumption, not proved: the step is O(1) by homogeneity; a bound uniform in the gradients needs beta3^2 < beta2 (counterexample tested)",
+    "ademamix slow-moment bound": "conditional modelling assumption, not discharged: the paper's defaults break ademamix_slow_moment's criterion",
     "block_moments_comparable": "conditional modelling assumption, not proved: a row-normalised orthogonal step keeps comparable singular values (exact for an exact polar factor)",
     "entry_moments_spread": "conditional modelling assumption, not proved: an entrywise-normalised flat update stays flat; checked by width conformance",
     "entry_reweight_aligned": "conditional modelling assumption, not proved: an entrywise reweighting of an aligned step stays aligned on its own input",
     "factored second moment tracks g^2": "conditional modelling assumption — exact on a rank-one gradient (tested); the many-use reading is a heuristic",
     "gradient-cut parameter": "structural fact, not a modelling assumption — every gradient path from the loss is cut (a stop-gradient, a detached use) or passes a tensor the loss ignores (`onset.gradient_free`), so the gradient is exactly zero",
     "mars approximate correction": "conditional modelling assumption — the approximate form's gain is the invariant; the exact form and global clip are not executed",
-    "moving-beta step bound": "conditional modelling assumption, not proved for b1 != b2: a second-moment-normalised "
-                              "step stays O(1) as b2 moves (false for a spike after zeros); proved for b1 = b2",
+    "moving-beta step bound": "conditional modelling assumption: a second-moment-normalised step stays O(1) as b2 "
+                              "moves; proved (adam_clock_bound) for Adam's step on one clock from base betas "
+                              "0 <= b1 < b2 < 1 given to schedule(betas=), unbounded in the worst case at b1^2 >= b2",
+    "representable second moment": "numerical premise, stated, neither checked nor derived — the executed (1 - b2) g^2 "
+                                    "does not underflow at the rendered betas, eps and state dtype (Lean's reals do "
+                                    "not underflow)",
     "bounded input range at " + PREFIX_MARK: ("structural at init, derived from the graph "
                                               "(`primitives.base.entry_tail`): "
                                               "an on-range activation's input lies a.s. in an O(1) range; its "
@@ -241,8 +245,14 @@ ASSUMPTION_DISPOSITIONS = {
     "head-averaged scores": "conditional modelling assumption: head scores, score changes and shares read as averages "
     "over a growing head count (shown for canonical-rate SGD in P43, not formalised); their maxima over heads grow "
     "polylogarithmically",
-    "decay equilibrium": "conditional modelling assumption — `claims.WEIGHT_DECAY_EQUILIBRIUM` is proved for updates "
-    "orthogonal to the weight; training gradients depend on W",
+    "decay equilibrium": "conditional modelling assumption — the update's decay-weighted coherence K_a = Theta(1); "
+    "proved for a one-pole linear step on an exactly scale-invariant weight (`claims.DECAY_TANGENT_MOMENTUM`, the "
+    "linked special case), refuted for unbiased noise, sign and Adam updates (`claims.DECAY_COHERENCE_CERTIFICATE`, "
+    "`claims.DECAY_ADAM_TANGENT_ORBIT`)",
+    "decay equilibrium on a scale-invariant weight": "proved where the graph decides it — an exact one-parameter gauge "
+    "and a one-pole linear step at fixed beta (`claims.DECAY_TANGENT_MOMENTUM`)",
+    "decay step stationarity": "conditional modelling assumption, not proved — a decayed weight's update size stays at "
+    "its derived scale through training, and 0 < lr wd < 1",
     "first-step coherence ratios": "conditional modelling assumption, not proved: ratio-of-expectations closures and "
     "the matrix Daleckii-Krein step of the first-step diagnostics",
     "write/erasure path noncancellation": "conditional modelling assumption — the two gradient paths are bounded "
@@ -250,14 +260,18 @@ ASSUMPTION_DISPOSITIONS = {
     "loss reads every output entry": "diagnostic convention, not proved, documented in the liveness module docstring (`liveness.LOSS_READS_ALL`, not reported per result): the default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots",
     "centred fixed-memory response law": ("conditional transfer regime — the readout's response and matching laws "
                                           "(grades p_a, p_b, its filter's gain and squared-weight ratio) are "
-                                          "stated, not proved; `claims.SDE_FIXED_MEAN_RESPONSE`, "
+                                          "stated, not proved, and conditional on nonzero response and covariance "
+                                          "asymptotics homogeneity does not give (P47 4); "
+                                          "`claims.SDE_FIXED_MEAN_RESPONSE`, "
                                           "`claims.SDE_FIXED_INTEGRATED_COVARIANCE` and `claims.SDE_FIXED_MATCHING` "
                                           "prove only their exponent arithmetic"),
-    "centred response with nonzero susceptibility": "conditional transfer regime — the transform's stationary response must react linearly to a weak force",
+    "centred response with nonzero susceptibility": ("conditional transfer regime — the transform's stationary response "
+                                                     "must react linearly, with positive susceptibility, to a weak force; "
+                                                     "centring does not give it (P47 5(a))"),
     "fast-state diffusion limit": ("conditional transfer regime — a readout of a filter faster than the run converges "
-                                   "jointly with the parameters to a diffusion; pro answer p15 proves ODE limits at a "
-                                   "fixed force only, p16 the nondegenerate limit for sign and the exact polar factor "
-                                   "on a noisy quadratic only (both unverified)"),
+                                   "jointly with the parameters to a diffusion with a corrector drift; proved on paper "
+                                   "in subclasses only (P47 4, (FV) for a < 1/4; pro_answers_open/P47 item 2 for every "
+                                   "a < 1); refused where a run-clock tail carries the filter's DC gain"),
     "nondegenerate Gaussian innovations": ("conditional modelling assumption — iid Gaussian innovations with "
                                            "lambda_min(Sigma) > 0 and a Lipschitz mean gradient, read by the "
                                            "fixed-memory readout certificate"),
@@ -644,8 +658,9 @@ ASSUMPTION_DISPOSITIONS = {
                                    "on the ops by `frontend._probe_effective_positions`; no rule reads it"),
     "regular map of a constant parameter": ("frontend representation — an elementwise map of a constant-initialised "
                                             "parameter (f, f' finite and nonzero there) is read as that parameter"),
-    "transform response degree": ("derived record — the centred response degree read from the executed step's grade "
-                                  "(`grades.Expression`); it feeds the stated centred fixed-memory response law"),
+    "transform response degree": ("conditional transfer regime — the executed step's grade (`grades.Expression`) read "
+                                  "as its centred response degree, which homogeneity does not fix (P47 4); it feeds "
+                                  "the stated centred fixed-memory response law"),
     "two-moment dominance": ("conditional transfer regime — the first moment's dominance over the noise is compared "
                              "at the corners of stated axis ranges (`sde.TrainingScale.moments`), not between them"),
     "validation-only spectra": "validation input — measured spectra change diagnostic gains only; group constants use unprobed theory",
@@ -689,6 +704,9 @@ OUTSIDE_THE_DERIVATION = frozenset({
     "query cross-row correlation unconfirmed"})
 
 RESEARCH_AREA_REASONS = {
+    "FilterKernels": "finite-level facts for sde.BETA_CLOCK_KEPT / FILTERED_RMS (P47); cited by assumptions, not read by a rule",
+    "FilterStates": "finite-step facts for sde.FIXED_MEMORY_RESPONSE / SLOW_MEMORY_RESPONSE (P47); cited, not read by a rule",
+    "FilterWitnesses": "counterexamples to universal response readings (P47); cited by assumptions, not read by a rule",
     "Solver": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
     "DepthRay": "joint width-depth research verifying the derived depth exponents (tested against derive_for); no rule reads it",
     "Steps": "worked training-step theory, not a shipped rule",
@@ -722,6 +740,9 @@ RESEARCH_AREA_REASONS = {
     "Readouts": ("aligned-update exponent at a readout, a consequence of the stated update-input alignment that "
                  "`rules.tested_use_stated` records where `rules.update_gains` reads an aligned update (no rule "
                  "computes from it), and supporting lemmas toward p20 (in-law coupled composition) nothing cites"),
+    "Decay": ("the weight-decay equilibrium's coherence: the tangent-momentum theorem `parameterize` cites as "
+              "`DECAY_EQUILIBRIUM_TANGENT`'s proof, and the certificates and witnesses refuting K_a = Theta(1) in "
+              "general; no rule computes from them"),
     "Vardim": "variable-dimension limit research validating the TP calculator, not a shipped rule",
     "HyperFeedback": "research context for the 2026-11-06 gain-1-cycle finding, not a rule",
     "AdamBatch": "Adam batch-limit research, not a shipped rule",
