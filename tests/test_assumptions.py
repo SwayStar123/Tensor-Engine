@@ -9,7 +9,8 @@ import pytest
 from tensor_engine import (Assumptions, Beta, BroadcastMean, Coherence, GradientScale, JointLaw, Mono, Propagation,
                            Structure, TrainingScale)
 from tensor_engine import rules
-from tensor_engine.assumptions import HEAD_AVERAGED_SCORES, SPREAD_ATTENTION, DataLaw, Rung, Stated
+from tensor_engine.assumptions import (GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES, SPREAD_ATTENTION, DataLaw, Rung,
+                                        Stated)
 from tensor_engine.solve import CHANNELS
 
 STRING_FIELDS = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence",
@@ -72,6 +73,12 @@ def test_duplicate_broadcast_means_raise():
     with pytest.raises(ValueError, match="duplicate broadcast_means outputs.*use"):
         Assumptions(broadcast_means=(("use", BroadcastMean(Mono())),
                                      ("use", BroadcastMean(Mono.of(width=-1)))))
+
+
+def test_duplicate_across_overlaps_raise():
+    """Two overlaps for one average would read differently in Python (the last) and Lean (`find?`: the first)."""
+    with pytest.raises(ValueError, match=r"duplicate across_overlaps outputs \['attn'\]"):
+        Assumptions(across_overlaps=(("attn", Mono.of(width="-1/2")), ("attn", Mono())))
 
 
 def test_helpers_accept_strings_and_members():
@@ -335,3 +342,18 @@ def test_spread_attention_states_its_operative_hypotheses():
     for title in ("Spread attention's derivative", "Trained attention at the critical keys rate"):
         assert f'"{title}' in text
         _findings_entry(f"2026-11-10 — {title}")
+
+
+def test_attention_prose_keeps_the_gaussian_head_bound_and_collision_and_calibration_scope():
+    """Guard the corrected mathematical scope against reverting to the earlier unconditional prose."""
+    from tensor_engine.claims import ATTENTION_SCORE_SCALE_MOMENT
+    entry = _findings_entry("2026-11-12 — Gaussian attention moments need a head bound")
+    for text in (entry, GAUSSIAN_SCORE_MOMENT_REGIME.statement, ATTENTION_SCORE_SCALE_MOMENT.statement):
+        assert "lambda <= s_0" in text and "head_dim > 32 s_0 eventually" in text
+    assert "bounded-score Lean theorem does not prove the Gaussian case" in entry
+    assert "m ≍ π, P ≍ max(π, 1/d)" in entry
+    assert "q_v / T base-point bound remains an explicit assumption" in entry
+    assert "No coefficient agreement or separation is claimed" in entry
+    claim = ATTENTION_SCORE_SCALE_MOMENT.statement
+    assert "exactly E[o_j^2] = sigma_v^2 (m + lambda A)" in claim
+    assert "not m + lambda P" in claim and "for every draw" in claim

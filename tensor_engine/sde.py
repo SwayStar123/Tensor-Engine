@@ -9,11 +9,12 @@ from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from .assumptions import (BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, MOVING_BETA_STEP_BOUND,
-                          REPRESENTABLE_SECOND_MOMENT, Choice, Decided, Decision, Stated)
+                          REPRESENTABLE_SECOND_MOMENT, RUN_WITHIN_STEPS, Choice, Decided, Decision, Stated)
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Optimizer,
                        ResponseScope, StepForm, Transform, TransformRuleData, clip_binds, horizon_power,
                        transform_rule_data)
-from .claims import (ADAM_CLOCK_BOUND, SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
+from .claims import (ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
+                     SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
                      SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .errors import DerivationError
@@ -880,6 +881,18 @@ def clock_bound_record(betas: tuple[float, float], eps: float) -> Decided:
                    f"eps {eps} > 0")
 
 
+def horizon_bound_record(betas: tuple[float, float], eps: float) -> Decided:
+    """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` on the run's step clock (`adam_horizon_bound`), under
+    `RUN_WITHIN_STEPS`; `torch_bridge.param_groups` requires its base betas and eps to match and its rendered betas
+    to stay in [1/2, 1)."""
+    return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
+                   f"{ADAM_HORIZON_BOUND.name}: Adam's step through the run's D/B steps, both betas on the step "
+                   f"clock from base betas {betas[0]}, {betas[1]} in [1/2, 1) and eps {eps} > 0: |step| <= "
+                   "(1 + c1) e^(c2), c_i = (1 - beta_i) x steps, the same at every size whose rendered betas stay "
+                   ">= 1/2 but possibly astronomical (at b2 <= b1^2 the worst case itself grows like "
+                   "e^((c2 - 2 c1)/2)), under `run within its declared steps`")
+
+
 def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
              betas: tuple[float, float] | None = None, eps: float | None = None, exposure: Exposure = Exposure(),
              parameter_scale: Mono | None = None, zero_init: bool | None = None) -> ScheduleExponents:
@@ -956,12 +969,20 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         # kappa = (1 - b2)/(1 - b1) < 1 of base betas 0 <= b1 < b2 < 1 (BETA_CLOCK_KEPT), and
         # `torch_bridge.param_groups` renders only betas in [0, 1): 0 < h <= 1, kappa h < 1
         one_slow_clock = beta1 == beta2 and betas is not None and 0 <= betas[0] < betas[1] < 1
-        proved = one_slow_clock and damped and data.transform.step_form is StepForm.ADAM
+        adam_step = damped and data.transform.step_form is StepForm.ADAM
+        proved = one_slow_clock and adam_step
+        # adam_horizon_bound: both complements are c_i B/D (the step clock, whatever the exposure), so every step
+        # of the run has t h <= 1; c_i h <= 1/2 is betas >= 1/2, at the base here and as rendered in `param_groups`
+        run_clock = (adam_step and not proved and not equal_betas and beta1 == beta2 == horizon
+                     and betas is not None and all(0.5 <= b < 1 for b in betas))
         if proved and not equal_betas:     # decided at this use, under its guard
             decided.append(clock_bound_record(betas, eps))
+        elif run_clock:
+            decided.append(horizon_bound_record(betas, eps))
+            assumptions.append(RUN_WITHIN_STEPS)
         elif not (equal_betas and damped):
             assumptions.append(MOVING_BETA_STEP_BOUND)
-        if proved or (equal_betas and damped):
+        if proved or run_clock or (equal_betas and damped):
             assumptions.append(REPRESENTABLE_SECOND_MOMENT)
     eps_response = scale.epsilon_response or EpsilonResponse.CO_SCALED
     scope = data.response_scope
