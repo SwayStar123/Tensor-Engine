@@ -664,7 +664,7 @@ NETSOR_INITIAL_VECTORS = Claim(
                "μ) independent of the M matrices (`IV.ivLaw`); inputs σ_k φ_k(m; v_j, g_j), moments ψ_b(m; v_j, "
                "g_j). (1) Exactly at every n: the encoding (d fresh matrices on the input 1, then v = μ + √S ξ "
                "inside φ, ψ) has G-vars (ξ, g), and (μ + √S ξ, first M matrices) has law `ivLaw`. (2) The limit row "
-               "`IV.zV` (ξ ~ N(0, I)) has v = μ + √S ξ_(<d) and reads ξ_(<d) only through it, so Z^v ⊥ Ẑ "
+               "`IV.zV` (ξ ~ N(0, I)) has v = μ + √S ξ_(<d) and reads ξ_(<d) only through it (the Lean form of Z^v ⊥ Ẑ) "
                "(TP IV Def 7.3). (3) φ, ψ jointly PL (`IV.JointPLV`), inputs moment-free or the ENCODING `RankStableI "
                "I` (a hypothesis on the encoded program, not stated natively): PL test averages of (v_j, g_j) and "
                "the moments have bad events in I; with I = `SummableRate`, a.s. under any coupling of law `ivLaw`. "
