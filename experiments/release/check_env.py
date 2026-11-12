@@ -138,7 +138,7 @@ def _compile_deepseek():
 def _trace_arch(arch):
     cfg = RunConfig(**_target_config(arch))
     started = time.perf_counter()
-    traced, derivation, _ = arms._engine(cfg)
+    traced, derivation, _ = arms.engine(cfg)
     findings = lint(traced, ADAM, training=arms.engine_training(traced, derivation), derivation=derivation)
     return {
         "seconds": time.perf_counter() - started,

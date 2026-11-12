@@ -2309,7 +2309,7 @@ def test_ordinary_prediction_honours_the_arms_init_where_the_trace_reads_a_zero(
     weight zero at construction must not change the SP prediction, nor the engine's cached graph."""
     cfg = coord._config(_coord_args(), "llama", "sp", 128, 1, [128, 256, 512])
     traced, derivation = predicted(cfg)
-    engine = arms._engine
+    engine = arms.engine
 
     def built_zero(cfg):
         traced, derivation, rules = engine(cfg)
@@ -2317,19 +2317,19 @@ def test_ordinary_prediction_honours_the_arms_init_where_the_trace_reads_a_zero(
         graph.params["out.weight"].zero_init = True
         return replace(traced, graph=graph), derivation, rules
 
-    monkeypatch.setattr(arms, "_engine", built_zero)
+    monkeypatch.setattr(arms, "engine", built_zero)
     _, honoured = predicted(cfg)
     assert honoured.graph.params["out.weight"].zero_init is False
     assert traced.graph.params["out.weight"].zero_init is False
     logits = traced.graph.loss_inputs[0].name
     assert honoured.forward[logits] == derivation.forward[logits] and honoured.delta[logits] == derivation.delta[logits]
     ordinary_init_std = arms.ordinary_init_std
-    monkeypatch.setattr(arms, "_engine", engine)
+    monkeypatch.setattr(arms, "engine", engine)
     monkeypatch.setattr(arms, "ordinary_init_std", lambda cfg, shapes, name, parameter: (
         0.0 if name == "out.weight" else ordinary_init_std(cfg, shapes, name, parameter)))
     _, zeroed = predicted(cfg)
     assert zeroed.graph.params["out.weight"].zero_init is True and zeroed.forward[logits] != derivation.forward[logits]
-    assert arms._engine(cfg)[0].graph.params["out.weight"].zero_init is False    # the cached trace is not mutated
+    assert arms.engine(cfg)[0].graph.params["out.weight"].zero_init is False    # the cached trace is not mutated
 
 
 def test_ordinary_scales_reject_an_init_zero_at_some_sizes_only(monkeypatch):

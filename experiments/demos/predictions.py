@@ -79,7 +79,7 @@ def _variant(variant):
     """(the variant's dump, its engine rules or None where the engine refuses it)."""
     cfg = proxy_config(variant)
     try:
-        traced, derivation, rules = arms._engine(cfg)
+        traced, derivation, rules = arms.engine(cfg)
     except arms.EngineRefusal as refusal:
         return {"refused": str(refusal)}, None
     axes = varied_axes(cfg)

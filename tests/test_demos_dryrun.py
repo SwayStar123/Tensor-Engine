@@ -58,7 +58,7 @@ def tiny(variant, arm="engine"):
 def test_variant_derives_builds_and_steps(variant):
     cfg = tiny(variant)
     try:
-        _, derivation, _ = arms._engine(cfg)
+        _, derivation, _ = arms.engine(cfg)
     except arms.EngineRefusal as refusal:    # names the unresolved issues or the undetermined rule
         if str(refusal) != BLOCKERS.get(variant):
             pytest.fail(f"{variant}: blocker for {OWNER.get(variant, 'task 134')}: {refusal}")

@@ -76,7 +76,7 @@ def initialize(cfg, model):
             nest_(cfg, model, info)
         return info
     with torch.random.fork_rng(devices=[]):    # tracing draws random inputs: the init must not depend on the cache state
-        traced, derivation, rules = _engine(cfg)
+        traced, derivation, rules = engine(cfg)
     scale = target_scale(cfg)
     traced.init_(model, rules, scale)
     info = {
@@ -249,11 +249,11 @@ def _engine_key(cfg):
 
 def derived(cfg):
     """(traced, derivation, rules) of ``cfg``'s engine arm as derived: unresolved issues and undetermined coefficients
-    included (`_engine` refuses them)."""
+    included (`engine` refuses them)."""
     return _cached_engine(_engine_key(cfg), cfg.gauge)
 
 
-def _engine(cfg):
+def engine(cfg):
     traced, derivation, rules = derived(cfg)
     if derivation.unresolved:
         raise EngineRefusal(f"engine derivation issues: {derivation.unresolved}")
@@ -293,7 +293,7 @@ def predicted(cfg):
     """(traced, derivation) of ``cfg``'s arm on the engine's trace: the engine's derivation, or `solve.evaluate` of the
     SP / μP arm's own scales (`ordinary_scales`) under Adam's structure, on a copy of the graph (`Derivation.graph`)
     zero at init exactly where the arm's init is (the trace reads zeros off the model as constructed)."""
-    traced, derivation, _ = _engine(cfg)
+    traced, derivation, _ = engine(cfg)
     if cfg.arm == "engine":
         return traced, derivation
     scales = ordinary_scales(cfg, traced, ADAM)
@@ -374,7 +374,7 @@ def _update_entry(optimizer, param, geometry):
 def engine_conformance(cfg, **options):
     """``validate.module_conformance`` of the engine's rules for ``cfg`` (ratios, seeds, steps, base_lr, device)."""
     builder, example = _builders(_engine_key(cfg))
-    traced, derivation, rules = _engine(cfg)
+    traced, derivation, rules = engine(cfg)
     return module_conformance(builder, example, traced, derivation, rules, ADAM, **options)
 
 

@@ -40,7 +40,7 @@ def pair_part(name, configure=predictions.proxy_config):
 def refusal(cfg):
     """Why the engine arm refuses ``cfg`` (`arms.EngineRefusal`), or None."""
     try:
-        arms._engine(cfg)
+        arms.engine(cfg)
     except arms.EngineRefusal as refused:
         return str(refused)
     return None

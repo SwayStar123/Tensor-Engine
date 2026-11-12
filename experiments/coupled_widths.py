@@ -53,7 +53,7 @@ def init_draws(cfg):
     `arms.ordinary_init_std`), ``role`` is `arms.engine_roles` of the engine's trace (graph structure, the same for
     every arm). A tensor with no random draw (zero, constant, rescaled to an exact RMS or orthogonal: a fixed norm) is
     left out; one whose std cannot be read raises."""
-    traced, _, rules = arms._engine(cfg)
+    traced, _, rules = arms.engine(cfg)
     roles = arms.engine_roles(traced)
     model = arms.construct(cfg, fast=False, indexer_loss=cfg.arch == "deepseek")
     info = arms.initialize(cfg, model)
