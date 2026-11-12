@@ -35,8 +35,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 - **Volume:** the hand-written declaration lines. Not counted:
   - generated Lean: the claims' statements and axiom checks, `Rules/Claims/`, and the generated certificate
     proofs (reported in their own column);
-  - files that nothing imports: `AttentionLimit/NetFloat.lean`, which a test runs, and the known orphan
-    `AttentionLimit/NetGenEq.lean`.
+  - `AttentionLimit/NetFloat.lean` (run by the `attnnetcheck` executable) and `AttentionLimit/NetGenEq.lean`, which
+    no area root uses.
 
 **Bridges**, best first:
 

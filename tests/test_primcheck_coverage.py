@@ -3,14 +3,16 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tomllib
 
 import filelock
 import pytest
+import torch
 
-from tests.lean_runner import LAKE, failure, requires_lean
+from tests.lean_runner import ALLOWED_AXIOMS, LAKE, check, failure, floats, requires_lean, runner
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,7 +21,7 @@ OPS = "TensorEngine.Ops."
 
 
 def _reachable(declarations, roots, *, proofs=False):
-    """Proof dependencies only reject sorry; they never earn runtime coverage."""
+    """Runtime references, or with `proofs` every reference; proof dependencies never earn coverage."""
     seen, pending = set(), list(roots)
     while pending:
         name = pending.pop()
@@ -32,12 +34,15 @@ def _reachable(declarations, roots, *, proofs=False):
     return seen
 
 
-def _certificate_refusal(theorem, declarations, covered):
+def _certificate_refusal(theorem, covered):
     equation = theorem["statement"]["equation"]
     if equation["refusal"]:
         return equation["refusal"]
-    if "sorryAx" in _reachable(declarations, {theorem["name"]}, proofs=True):
+    axioms = set(theorem["axioms"])
+    if "sorryAx" in axioms:
         return "unfinished_proof"
+    if axioms - ALLOWED_AXIOMS:
+        return f"nonstandard_axioms:{sorted(axioms - ALLOWED_AXIOMS)}"
     missing = set(equation["rhs"]) - covered
     if missing:
         return f"uncovered_rhs:{sorted(missing)}"
@@ -77,7 +82,7 @@ def _coverage(dumps):
                 if not equation or equation["lhs"] not in ops - covered:
                     continue
                 # Preserve all RHS dependencies; unknown operations must block certification.
-                if _certificate_refusal(theorem, declarations, covered) is None:
+                if _certificate_refusal(theorem, covered) is None:
                     additions.add(equation["lhs"])
         if not additions:
             return ops, covered
@@ -161,10 +166,9 @@ def test_every_executable_op_has_primcheck_coverage(tmp_path, coverage_build):
     dumps = []
     for exe in exes:
         path = recorded / f"{exe['name']}.jsonl"
-        assert path.is_file(), f"no differential queries for {exe['name']}"
-        cases = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-        cases = [case for case in cases if not case["answer"].startswith("error:")]
-        assert cases, f"no successful differential queries for {exe['name']}"
+        assert path.is_file(), f"no checked differential queries for {exe['name']}"
+        lines = dict.fromkeys(path.read_text(encoding="utf-8").splitlines())
+        cases = [json.loads(line) for line in lines]
         dumps.append(_export(tmp_path / exe["name"], [exe["root"], *modules], cases=cases))
     ops, covered = _coverage(dumps)
     missing = sorted(ops - covered)
@@ -175,7 +179,7 @@ def test_every_executable_op_has_primcheck_coverage(tmp_path, coverage_build):
             statement = declaration.get("statement")
             equation = statement and statement["equation"]
             if equation and equation["lhs"] in missing:
-                reason = _certificate_refusal(declaration, declarations, covered)
+                reason = _certificate_refusal(declaration, covered)
                 refusals.append(f"{declaration['name']}: {reason}")
     runtime_refusals = [str(refusal) for dump in dumps for refusal in dump["observations"]["refusals"]
                        if refusal["op"] in missing]
@@ -273,7 +277,8 @@ def run (_ : String) : Parser (List Float) :=
 ], ids=["proof-argument", "type-argument", "local-proof"])
 def test_erased_arguments_do_not_earn_executable_coverage(tmp_path, coverage_build, source):
     dump = _fixture_export(tmp_path, coverage_build, source)
-    assert OPS + "gainVjpX" in _declaration(dump, "run")["proofBody"]
+    declarations = {d["name"]: d for d in dump["declarations"]}
+    assert OPS + "gainVjpX" in _reachable(declarations, {"run"}, proofs=True)
     assert OPS + "gainVjpX" not in _coverage([dump])[1]
 
 
@@ -368,7 +373,7 @@ def run (_ : String) : Parser (List Float) := pure [Ops.gainVjpX 2 3]
     "def shadow (gainVjpX : Float) : Parser (List Float) := pure [gainVjpX]\ndef run (_ : String) := shadow 2",
     "def unused : Float := gainVjpX 2 3\ndef run (_ : String) : Parser (List Float) := pure []",
     "structure Box where\n  get : Float\ndef run (_ : String) : Parser (List Float) := pure [(Box.mk 2).get]",
-    "def run (_ : String) : Parser (List Float) := pure [(#[2.0] : Array Float).get ⟨0, by decide⟩]",
+    "def run (_ : String) : Parser (List Float) := pure [(some (2.0 : Float)).get (by decide)]",
 ], ids=["namespace", "opened-namespace", "local-let", "local-binder", "unused", "projection", "receiver"])
 def test_rejects_decoys_and_local_shadowing(tmp_path, coverage_build, source):
     dump = _fixture_export(tmp_path, coverage_build, source)
@@ -378,14 +383,13 @@ def test_rejects_decoys_and_local_shadowing(tmp_path, coverage_build, source):
 
 
 @requires_lean
-@pytest.mark.parametrize("scope", ["section", "namespace Ambient", "namespace Ambient\nsection"])
-@pytest.mark.parametrize("include", ["include h", ""])
-def test_rejects_elaborated_ambient_hypotheses(tmp_path, coverage_build, scope, include):
-    ends = "\n".join("end" for _ in scope.splitlines())
+@pytest.mark.parametrize("scope,ends", [("section", "end"), ("namespace Ambient", "end Ambient"),
+                                        ("namespace Ambient\nsection", "end\nend Ambient")])
+def test_rejects_elaborated_ambient_hypotheses(tmp_path, coverage_build, scope, ends):
     dump = _fixture_export(tmp_path, coverage_build, f"""
 {scope}
 variable (h : False)
-{include}
+include h
 theorem bogus (dy w : ℝ) : gainVjpX dy w = biasAdd dy w := False.elim h
 {ends}
 def run (_ : String) : Parser (List Float) := pure [biasAdd 2 3]
@@ -454,7 +458,52 @@ def run (_ : String) : Parser (List Float) := pure [gainMul 2 3]
     covered = _coverage([dump])[1]
     assert OPS + "gainVjpX" not in covered
     declarations = {d["name"]: d for d in dump["declarations"]}
-    assert _certificate_refusal(declarations["bogus"], declarations, covered) == refusal
+    assert _certificate_refusal(declarations["bogus"], covered) == refusal
+
+
+@requires_lean
+@pytest.mark.parametrize("source,axiom", [
+    ("axiom bad {α : Type} [Mul α] (u w : α) : gainVjpX u w = gainMul u u\n"
+     "theorem bogus {α : Type} [Mul α] (u w : α) : gainVjpX u w = gainMul u u := bad u w", r"bad"),
+    ("theorem bogus {α : Type} [Mul α] (u w : α) : gainVjpX u w = gainMul u w :=\n"
+     "  have _h : (2 : Nat) + 2 = 4 := by native_decide\n  rfl", r"bogus\._native\.native_decide\.\w+"),
+], ids=["declared-axiom", "native-decide"])
+def test_nonstandard_axioms_are_refused(tmp_path, coverage_build, source, axiom):
+    """The certificate's shape is accepted; only its axiom closure refuses it."""
+    dump = _fixture_export(tmp_path, coverage_build, source + """
+def run (_ : String) : Parser (List Float) := pure [gainMul 2 3]
+""")
+    bogus = _declaration(dump, "bogus")
+    assert bogus["statement"]["equation"]["refusal"] is None
+    extra = set(bogus["axioms"]) - ALLOWED_AXIOMS
+    assert extra and all(re.fullmatch(axiom, name) for name in extra), extra
+    covered = _coverage([dump])[1]
+    assert OPS + "gainMul" in covered
+    assert OPS + "gainVjpX" not in covered
+    assert _certificate_refusal(bogus, covered).startswith("nonstandard_axioms:")
+
+
+@requires_lean
+def test_witnesses_come_only_from_checked_queries(tmp_path, coverage_build, monkeypatch):
+    """A query whose answer `check` never compared is not recorded, so its op earns no witness from it."""
+    exes, modules = coverage_build
+    exe = next(e for e in exes if e["name"] == "primcheck_elementwise")
+    monkeypatch.setenv("TE_PRIMCHECK_CASES_DIR", str(tmp_path))
+    x, w = torch.tensor([2.0], dtype=torch.float64), torch.tensor([3.0], dtype=torch.float64)
+    gain, gain_vjp = runner(exe["name"])([["gain", "1", *floats(x), *floats(w)],
+                                           ["gain_vjp_x", "1", *floats(x), *floats(w)]])
+    check([gain], [x * w], "gain")
+    lines = (tmp_path / f"{exe['name']}.jsonl").read_text(encoding="utf-8").splitlines()
+    checked = [json.loads(line) for line in lines]
+    assert [case["query"] for case in checked] == [gain.primcheck_case[1]]
+    _, query, answer = gain_vjp.primcheck_case
+    witnessed = {}
+    for name, cases in (("checked", checked), ("all", [*checked, {"query": query, "answer": answer}])):
+        dump = _export(tmp_path / name, [exe["root"], *modules], cases=cases)
+        witnessed[name] = {witness["op"] for witness in dump["observations"]["witnesses"]}
+    assert OPS + "gainMul" in witnessed["checked"]
+    assert OPS + "gainVjpX" not in witnessed["checked"]
+    assert OPS + "gainVjpX" in witnessed["all"]
 
 
 @requires_lean

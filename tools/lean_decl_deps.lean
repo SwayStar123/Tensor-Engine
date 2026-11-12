@@ -37,8 +37,8 @@
      theorem <name> <module> <start line> <group> <group> ...
      apply <name> <applied theorem>
 
-   Coverage mode (TE_PRIMCHECK_OUT): write resolved dependencies, parametric equation summaries,
-   and observable mutation witnesses on TE_PRIMCHECK_CASES queries. The coverage test imports one
+   Coverage mode (TE_PRIMCHECK_OUT): write resolved dependencies, parametric equation summaries with their
+   axioms, and observable mutation witnesses on TE_PRIMCHECK_CASES queries. The coverage test imports one
    primcheck per probe because their root `main`s clash.
 
    Readers tell these apart from declaration lines by their first token. -/
@@ -509,7 +509,11 @@ unsafe def dumpPrimcheck (outFile : String) : MetaM Unit := do
   -- Include inline regression declarations too: they are elaborated in this probe, not imported.
   for (n, _) in env.constants.map₂.toList do
     entries := entries.push (n, env.mainModule)
+  -- Equation lemmas (`f.eq_1`) are realized in every module that unfolds `f`: keep one entry per name.
+  let mut emitted : NameSet := {}
   for (n, mod) in entries do
+    if emitted.contains n then continue
+    emitted := emitted.insert n
     let some info := env.find? n | continue
     let (kind, value) := match info with
       | .defnInfo v => ("definition", v.value)
@@ -524,6 +528,9 @@ unsafe def dumpPrimcheck (outFile : String) : MetaM Unit := do
     let candidate := kind == "theorem" &&
       info.type.getUsedConstants.any (fun c => (`TensorEngine.Ops).isPrefixOf c)
     let statement ← if candidate then equationData env info.type else pure Json.null
+    let axioms ← if candidate then
+        pure (toJson ((← collectAxioms n).toList.map toString |>.mergeSort (· < ·)))
+      else pure Json.null
     let type ← if candidate then
         withOptions (fun opts => opts.setBool `pp.fullNames true) do
           pure (toJson (← ppExpr info.type).pretty)
@@ -535,7 +542,7 @@ unsafe def dumpPrimcheck (outFile : String) : MetaM Unit := do
       ("body", toJson (body.eraseDups.map toString)),
       ("proofBody", constantNames value),
       ("typeConstants", constantNames info.type),
-      ("type", type), ("statement", statement)]
+      ("type", type), ("statement", statement), ("axioms", axioms)]
   let observations ← observableOps runtime (ops.map String.toName) (depClosure runtime #[`run])
   IO.FS.writeFile outFile (Json.mkObj [
     ("ops", toJson ops), ("opsModules", toJson opsModules),
@@ -545,7 +552,9 @@ unsafe def dumpPrimcheck (outFile : String) : MetaM Unit := do
 end DeclDeps
 
 -- one command walks every root's definitions and proofs: no heartbeat budget (a tool, not a proof)
+-- synchronous kernel checks: a replay clone the kernel rejects throws (and is refused) instead of being logged
 set_option maxHeartbeats 0 in
+set_option Elab.async false in
 #eval (do
   if let some outFile ← IO.getEnv "TE_PRIMCHECK_OUT" then
     DeclDeps.dumpPrimcheck outFile
