@@ -9,10 +9,10 @@ from ..capture import shifted
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
-from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
-                   Primitive, Sums, Tail, equal, heavier, mix, own_first, passes, released_zeros_stated, rescaled,
-                   pairwise_contractions, param_along, scaled_tail, stored_std, weight_gradient, weight_std, param_axes,
-                   same_axes, suffix_axes)
+from .base import (ALL, CARRIES, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN,
+                   Dependence, Primitive, Sums, Tail, equal, heavier, mix, own_first, passes, released_zeros_stated,
+                   rescaled, pairwise_contractions, param_along, scaled_tail, stored_std, weight_gradient, weight_std,
+                   param_axes, same_axes, suffix_axes)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 from .dependence import param_copies, pointwise
@@ -20,6 +20,7 @@ from .dependence import param_copies, pointwise
 
 class Bias(Primitive):
     kind = "bias"
+    first_step_profile = CARRIES  # `Stat.profile`: elementwise
     sums = Sums.DECLARED
     elementwise = True
     layout_preserving = True

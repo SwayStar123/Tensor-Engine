@@ -13,8 +13,8 @@ from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import (KEPT, MOVES_COORDINATES, POSITION, POSITION_WISE, Dependence, PositionMap, Primitive, Sums, Tail,
-                   UnsupportedFirstStepError, own_first, passes, rescaled)
+from .base import (KEPT, MAPS, MOVES_COORDINATES, POSITION, POSITION_WISE, Dependence, PositionMap, Primitive, Sums,
+                   Tail, UnsupportedFirstStepError, own_first, passes, rescaled)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -89,6 +89,7 @@ def _keeps_positions(op) -> bool:
 
 class Reshape(Gather, Primitive):
     kind = "reshape"
+    first_step_profile = MAPS  # `Stat.profile`: a selection pads it; a regroup keeps its order
     carries_copies = True                   # a kept axis moves its slices whole
     affine = True
 
@@ -435,42 +436,94 @@ class Reshape(Gather, Primitive):
         return UnsupportedFirstStepError(self.kind, op, f"{op.output.name}: {reason}")
 
     def first_step(self, op, xs, y, sc):
-        if "position_index" in op.attrs:
-            from ..step_constants import StepRule, restrict_gradient
-            from ..use_kernels import Uses
-            source = xs[0]
-            axis, index = op.attrs["position_index"]
-            if axis != 1:
-                raise self._unsupported(op, f"selection on axis {axis}, not the position axis")
-            if np.asarray(index).dtype == bool:
-                raise self._unsupported(op, "boolean position masks have no first-step law")
-            if source.positions is None:
-                raise self._unsupported(op, "position selection needs first-step statistics with a concrete extent")
-            selected = np.atleast_1d(np.arange(source.positions)[index])
-            selection = np.zeros((len(selected), source.positions))
-            selection[np.arange(len(selected)), selected] = 1.0
-            uses = sc.uses_of(source)
-            within = uses.within[np.ix_(selected, selected)]
-            scale = float(np.diag(within).mean())       # the selected positions' mean variance: renormalised to unit
-            if scale <= 0:
-                raise ValueError(f"{op.output.name}: selected positions carry no variance")
-            out_uses = Uses(within / scale, uses.across_matrix[np.ix_(selected, selected)] / scale)
+        """A regroup keeps its entries in order; a feature selection keeps its features' laws and pads the gradient
+        with zeros (`Stat.profile`); a position selection restricts the uses and scatters the signals back."""
+        from ..step_constants import StepRule, restrict_gradient, with_profile
+        from ..use_kernels import Uses
+        source = xs[0]
+        moved = {"order", "physical_shape", "physical_identity"} & set(op.attrs)     # `run` reads these first
+        kept = None if moved else self._kept_features(op, sc)
 
-            def backward(g):
-                # a scatter of the selected positions' signals onto the source axis (repeated indices accumulate)
-                return (restrict_gradient(sc, g, lambda m: selection.T @ m @ selection, source.positions),)
-            return StepRule(backward, abs_mean=source.abs * math.sqrt(scale), kurt=source.kurt, uses=out_uses,
-                            positions=len(selected), rms=source.rms * math.sqrt(scale))
-        if op.attrs.get("slice") or "physical_index" in op.attrs:
-            raise self._unsupported(op, "non-bijective selection requires first-step gradient statistics")
-        from ..step_constants import StepRule
-        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)
+        def features(g):
+            if kept is None:
+                if moved and g.profile is not None:
+                    raise self._unsupported(op, f"a gradient's coordinate profile through {sorted(moved)}: its map of "
+                                                "features is not derived")
+                return g                    # a row-major regroup: the profile's order is the output's
+            if g.score_rows is not None:
+                raise self._unsupported(op, "a score gradient's row moments under a feature selection")
+            ms = np.zeros(kept.size)        # the scatter: n ms(input) = m ms(output) (claims.RESHAPE_BACKWARD_SCATTER)
+            ms[kept] = 1.0 if g.profile is None else g.profile
+            return with_profile(g, ms)
+        if "position_index" not in op.attrs:
+            return StepRule(lambda g: (features(g),), abs_mean=source.abs, kurt=source.kurt, inherit=True)
+        axis, index = op.attrs["position_index"]
+        if axis != 1:
+            raise self._unsupported(op, f"selection on axis {axis}, not the position axis")
+        if np.asarray(index).dtype == bool:
+            raise self._unsupported(op, "boolean position masks have no first-step law")
+        if source.positions is None:
+            raise self._unsupported(op, "position selection needs first-step statistics with a concrete extent")
+        selected = np.atleast_1d(np.arange(source.positions)[index])
+        selection = np.zeros((len(selected), source.positions))
+        selection[np.arange(len(selected)), selected] = 1.0
+        uses = sc.uses_of(source)
+        within = uses.within[np.ix_(selected, selected)]
+        scale = float(np.diag(within).mean())       # the selected positions' mean variance: renormalised to unit
+        if scale <= 0:
+            raise ValueError(f"{op.output.name}: selected positions carry no variance")
+        out_uses = Uses(within / scale, uses.across_matrix[np.ix_(selected, selected)] / scale)
+
+        def backward(g):
+            # a scatter of the selected positions' signals onto the source axis (repeated indices accumulate)
+            return (restrict_gradient(sc, features(g), lambda m: selection.T @ m @ selection, source.positions),)
+        return StepRule(backward, abs_mean=source.abs * math.sqrt(scale), kurt=source.kurt, uses=out_uses,
+                        positions=len(selected), rms=source.rms * math.sqrt(scale))
+
+    def _kept_features(self, op, sc) -> np.ndarray | None:
+        """Which input features (row-major) a selection keeps, as `run` selects them; None: every one, in order."""
+        x = op.inputs[0]
+        shape = [sc.ctx.size(d) for d in x.dims]
+        kept = np.ones(shape, dtype=bool)
+        if "physical_index" in op.attrs:
+            axis, index = op.attrs["physical_index"]
+            k = _feature_axis(x, axis)
+            if k is None:
+                raise self._unsupported(op, f"an index on executed axis {axis}, which is not one of its features")
+            mask = np.zeros(shape[k], dtype=bool)
+            mask[index] = True
+            kept &= mask.reshape([-1 if a == k else 1 for a in range(len(shape))])
+        elif op.attrs.get("select"):
+            layout = x.physical_layout
+            if layout is not None and tuple(layout[len(layout) - len(x.dims):]) != x.dims:
+                raise self._unsupported(op, f"{x.name}'s features are not its trailing axes in {layout}")
+            for k, (start, stop) in op.attrs["select"].items():
+                mask = np.zeros(shape[k], dtype=bool)
+                mask[round(start * shape[k]):round(stop * shape[k])] = True        # `run`'s rounding
+                kept &= mask.reshape([-1 if a == k else 1 for a in range(len(shape))])
+        elif sc.ctx.numel(op.output.dims) != kept.size:
+            raise self._unsupported(op, f"{sc.ctx.numel(op.output.dims)} output features for {kept.size} input ones "
+                                        "without a recorded selection (`select`): `run` does not execute it")
+        if kept.all():
+            return None
+        if np.count_nonzero(kept) != sc.ctx.numel(op.output.dims):
+            raise self._unsupported(op, f"keeps {np.count_nonzero(kept)} features for an output of "
+                                        f"{sc.ctx.numel(op.output.dims)}")
+        return kept.reshape(-1)
 
     def limit(self, op, model, xs, layer, name):
         return model.linear_map(op, xs[0], model.fn(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef
+
+
+def _feature_axis(x, axis: int) -> int | None:
+    """The feature axis of ``x`` at executed axis ``axis`` (its recorded layout, else the canonical (batch, position,
+    *dims)), or None where that axis is not a feature dim placed once."""
+    layout = x.physical_layout or ("batch", "position", *x.dims)
+    entry = layout[axis] if -len(layout) <= axis < len(layout) else None
+    return x.dims.index(entry) if isinstance(entry, Dim) and x.dims.count(entry) == 1 else None
 
 
 def _base_count(dims) -> int | None:
@@ -483,20 +536,15 @@ def _kept(op) -> dict | None:
     """The fraction of each feature axis a slice keeps (``feature_select``; `Reshape.run`'s feature selection or physical
     index, in the input's executed layout), or None where the selected executed axis is not a feature dim placed once."""
     x = op.inputs[0]
-    layout = x.physical_layout or ("batch", None, *x.dims)
-
-    def axis_of(position: int) -> int | None:
-        entry = layout[position] if -len(layout) <= position < len(layout) else None
-        return x.dims.index(entry) if isinstance(entry, Dim) and x.dims.count(entry) == 1 else None
     kept = dict(op.attrs.get("feature_select", {}))
     for k, interval in op.attrs.get("select", {}).items():
-        axis = axis_of(2 + k)
+        axis = _feature_axis(x, 2 + k)
         if axis is None:
             return None
         kept[axis] = tuple(interval)
     if "physical_index" in op.attrs:
         position, index = op.attrs["physical_index"]
-        axis = axis_of(position)
+        axis = _feature_axis(x, position)
         n = None if axis is None else x.dims[axis].base_size
         if n is None or not isinstance(index, int):
             return None

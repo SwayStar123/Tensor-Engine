@@ -223,6 +223,9 @@ class Dependence:
     across_moment: bool = False
 
 
+CARRIES, MAPS = "carries", "maps"           # `Primitive.first_step_profile`
+
+
 class UnsupportedFirstStepError(NotImplementedError):
     """A builder-reachable op variant whose first-step law is explicitly not implemented."""
 
@@ -587,6 +590,10 @@ class Primitive:
     # The solver gives every stream op's output the stream's single accumulated change.
     stream_role: str | None = None
     first_step_excluded: str | None = None   # why the primitive has no `first_step` rule
+    # how its first-step backward treats a gradient's per-coordinate scale (`step_constants.Stat.profile`): CARRIES
+    # (elementwise in the features or mixing positions only: each input of the output's dims gets it), MAPS (its rule
+    # sets each input's); None: a profiled gradient is refused
+    first_step_profile: str | None = None
     joins_operands: bool = False            # concatenates its operands: no structure of its own in a role path
     sums_operands: bool = False             # adds its operands (possibly weighted): x + f(x) through it is a skip
     output_factor: bool = False             # its "factor" attr multiplies its whole output (a constant can fuse in)

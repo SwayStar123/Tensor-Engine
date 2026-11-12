@@ -8,13 +8,14 @@ from ..capture import shifted
 from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..rulelang import DX, G, ONE_, X, claim, present
-from .base import (KEPT, MASKED, POSITIVE, RELEASED, Dependence, PositionMap, Primitive, Sums, every_entry,
+from .base import (CARRIES, KEPT, MASKED, POSITIVE, RELEASED, Dependence, PositionMap, Primitive, Sums, every_entry,
                    loaded_table_stated, loaded_table_tail, own_first, same_axes)
 from .dependence import pointwise
 
 
 class Offset(Primitive):
     kind = "offset"
+    first_step_profile = CARRIES  # `Stat.profile`: elementwise
     elementwise = True
     layout_preserving = True
     equivariant = True
@@ -142,7 +143,7 @@ class Offset(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..along import Along, fixed_dims, structured, summed
+        from ..along import Along, fixed_dims, structured, sum_rms, summed
         from ..step_constants import Stat, StepRule, mix_uses
         x, c = xs[0], _constant(op)
         ms = x.rms ** 2
@@ -158,10 +159,12 @@ class Offset(Primitive):
             abs_mean = abs(c)
         kurt = (x.kurt * ms ** 2 + 6 * ms * c * c + c ** 4) / (ms + c * c) ** 2 if ms + c * c > 0 else 3.0
         # x and a deterministic constant (mean sign(c), no fluctuation): second moments along fixed axes add
-        along = summed([(x.along, x.rms), (Along(math.copysign(1.0, c)), abs(c))],
-                       sc.ctx.numel(fixed_dims(op.output.dims)) if structured(x.along) else 1)
+        parts = [(x.along, x.rms), (Along(math.copysign(1.0, c)), abs(c))]
+        along = summed(parts, sc.ctx.numel(fixed_dims(op.output.dims)) if structured(x.along) else 1)
+        # a derived mean of x adds its cross term 2 c E x to the mean square
+        rms = None if x.along is None or x.along.mean is None else sum_rms(parts)
         return StepRule(lambda g: (replace(g, radial=1.0),), abs_mean=abs_mean, kurt=kurt, uses=uses, structured=True,
-                        along=along)
+                        along=along, rms=rms)
 
     def limit(self, op, model, xs, layer, name):
         import torch

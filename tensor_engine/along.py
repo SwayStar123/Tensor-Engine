@@ -89,12 +89,18 @@ def summed(parts: list[tuple[Along | None, float]], size: int) -> Along | None:
     if any(a is None for a, _ in parts):
         return None
     means = [a.mean for a, _ in parts]
-    mean = None if None in means else sum(m * r for m, (_, r) in zip(means, parts))
-    total = math.sqrt(sum(r * r for _, r in parts))
+    if None in means:
+        return Along() if all(a.cov is None for a, _ in parts) else None
+    mean = sum(m * r for m, (_, r) in zip(means, parts))
     if all(a.cov is None for a, _ in parts):
-        return Along(None if mean is None else mean / total if total > 0 else 0.0)
-    if mean is None:
-        return None
+        total = sum_rms(parts)
+        return Along(mean / total if total > 0 else 0.0)
     second = sum(r * r * a.second(size) for a, r in parts) + (mean ** 2 - sum((m * r) ** 2 for m, (_, r) in zip(
         means, parts)))
     return of_second(second, mean)[1]
+
+
+def sum_rms(parts: list[tuple[Along, float]]) -> float:
+    """The RMS of a sum of independent tensors with derived means (each part: its along and RMS)."""
+    mean = sum(a.mean * r for a, r in parts)
+    return math.sqrt(sum(r * r * (1.0 - a.mean ** 2) for a, r in parts) + mean ** 2)

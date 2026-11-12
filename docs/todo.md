@@ -13,6 +13,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   Delta Attention, and MoE granularity g. GPU runs on the owner's vast.ai credit. → `cloud_leads/131.md`–`133.md`
 - **R2 Cross-architecture transfer, the architecture part (task 134).** Theorem S's κ_h, e_h, shares and role matching
   exported by the engine (theory only); PROTOCOL's vacuous unit-gauge arm fixed. → `research/cross_arch_conversion.md`
+  Open in its κ: sink attention over keys or values correlated across positions (token inputs) and a drawn sink.
+  First-step gaps left by concat / slice: a law per feature column (feature concat of parts of unequal mean square,
+  refused), the joint law of several signal parts along positions (refused), a gradient profile through expand / mix /
+  contract (undeclared: refused) or into a weight shared by prefix coordinates of unequal profile (refused); `Concat.predict` weights feature parts alike against `concat_forward` (size-weighted).
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** A gap table against each paper's statement,
   then every gap closed or the paper's error recorded. → `cloud_leads/136.md`, todo P0.4
 - **R4 Release readiness (task 135).** The public-tree export, the `docs/papers/` licence audit, a quickstart that runs
@@ -89,6 +93,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
+- **Pooled first steps (task 134).** `function_space` refuses every real pooled model (parameters on both sides of a
+  pool, or a pool's bias: templates at different position extents need both on the loss's positions); the shared-input
+  gap of `pool.POOLED_SHARED_INPUT` and `expected_l1`'s one-use kurtosis are open (findings 2026-11-12).
 - **Generality audit 2 (task 88), wrong results and silent overreach.** Pool position counts, delta-rule memory,
   unchecked rank "full", BatchNorm SCALE, claims cited outside their domain; each has a strict
   xfail. → `research/generality_audit.md` "1.", "2."

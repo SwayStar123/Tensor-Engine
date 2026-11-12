@@ -6,12 +6,13 @@ from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..netsor import Identity
-from .base import POSITION_WISE, Dependence, Primitive, Sums, own_first, rescaled, same_axes
+from .base import CARRIES, POSITION_WISE, Dependence, Primitive, Sums, own_first, rescaled, same_axes
 from .dependence import pointwise
 
 
 class Stream(Primitive):
     kind = "stream"
+    first_step_profile = CARRIES  # `Stat.profile`: the identity
     layout_preserving = True
     equivariant = True
     affine = True

@@ -56,7 +56,7 @@ def hashed_seeds(count, block):
 
 
 def measure(graph, optimizer, base, ratios, batch, seq, seeds, **kw):
-    # the seeds share one derivation (what `measure_first_step` derives by default for each); `_backward_pass` only reads it
+    # the seeds share one derivation (what `measure_first_step` derives by default for each); `backward_pass` only reads it
     if "derivation" not in kw:
         default = inspect.signature(measure_first_step).parameters["init_independent_of"].default
         kw["derivation"] = derive_for(graph, optimizer, init_independent_of=kw.get("init_independent_of", default))
@@ -113,19 +113,28 @@ def test_source_position_index_uses_its_own_extent_for_correlation_and_lookup_co
         sc.lookup_columns(source, uses=6, delta=Stat(1.0, uses=Uses(np.eye(3), 0.0), positions=3))
 
 
+def _position_selection(index):
+    """A position selection of a two-feature input (`Graph.slice`'s ``position_index``)."""
+    g = Graph()
+    width = g.dim("width")
+    return g.slice(g.input("x", width, encoding="dense"), (width,), "selected", position_index=(1, index)).producer
+
+
+def _selection_context():
+    """A first-step context reading each Stat's own uses, at two features."""
+    return SimpleNamespace(uses_of=lambda stat: stat.uses,
+                           ctx=SimpleNamespace(size=lambda d: 2, numel=lambda dims: 2 ** len(dims)))
+
+
 @pytest.mark.parametrize(("correlation", "expected_variance"), [(0.0, 2.0), (0.5, 3.0)])
 def test_repeated_position_selection_accumulates_independent_and_correlated_gradients(
         correlation, expected_variance):
-    from types import SimpleNamespace
-
     from tensor_engine.primitives.reshape import Reshape
     from tensor_engine.step_constants import Stat
     from tensor_engine.use_kernels import Uses
 
     source = Stat(1.0, uses=Uses(np.eye(3), 0.0), positions=3)
-    op = SimpleNamespace(attrs={"position_index": (1, [0, 0])}, output=SimpleNamespace(name="selected"))
-    sc = SimpleNamespace(uses_of=lambda stat: stat.uses)
-    rule = Reshape().first_step(op, [source], None, sc)
+    rule = Reshape().first_step(_position_selection([0, 0]), [source], None, _selection_context())
     output_covariance = np.array([[1.0, correlation], [correlation, 1.0]])
     gradient = rule.backward(Stat(1.0, uses=Uses(output_covariance, 0.0), positions=2))[0]
     transported_covariance = gradient.rms ** 2 * gradient.uses.within
@@ -137,15 +146,12 @@ def test_repeated_position_selection_accumulates_independent_and_correlated_grad
 def test_position_selection_scatters_the_signals_and_their_loss_kernel():
     """The selected positions' signals and loss kernel scatter onto the source axis, both renormalised by the signals'
     mean variance there (the kernel keeps its scale relative to the signals)."""
-    from types import SimpleNamespace
-
     from tensor_engine.primitives.reshape import Reshape
     from tensor_engine.step_constants import Stat
     from tensor_engine.use_kernels import Uses
 
     source = Stat(1.0, uses=Uses(np.eye(3), 0.0), positions=3)
-    op = SimpleNamespace(attrs={"position_index": (1, [0, 2])}, output=SimpleNamespace(name="selected"))
-    rule = Reshape().first_step(op, [source], None, SimpleNamespace(uses_of=lambda stat: stat.uses))
+    rule = Reshape().first_step(_position_selection([0, 2]), [source], None, _selection_context())
     gradient = rule.backward(Stat(1.0, uses=Uses(np.diag([2.0, 4.0]), 0.0), positions=2,
                                   loss_kernel=Uses(np.diag([1.0, 3.0]), 0.0)))[0]
     np.testing.assert_allclose(gradient.uses.within, np.diag([1.0, 0.0, 2.0]))
@@ -260,17 +266,16 @@ def test_the_gain_gate_fires_beyond_its_margin_and_refuses_an_unresolved_one():
         assert_gains_within(*gains(1.0, 0.5, 40), lambda key: True, tol)
 
 
-def test_concat_exclusion_states_each_axis_missing_law():
-    reason = PRIMITIVES["concat"].first_step_excluded
-    assert "feature axis: needs size-weighted forward marginal statistics and sliced backward statistics" in reason
-    assert "position axis with several parts carrying signal: needs the joint cross-part-use law" in reason
-    from tensor_engine.primitives.base import UnsupportedFirstStepError
+def test_a_feature_concat_of_parts_of_different_scale_is_refused():
+    """A linear's output joined with its tanh (a smaller mean square) differs per feature at every use: a law per column
+    that no consumer's first-step rule reads (`Concat.first_step`)."""
     g = Graph()
     width = g.dim("width")
-    a, b = g.input("a", width, encoding="dense"), g.input("b", width, encoding="dense")
-    features = g.concat([a, b], (g.dim("both"),), "features").producer
-    with pytest.raises(UnsupportedFirstStepError, match="concat.*feature axis.*position axis"):
-        PRIMITIVES["concat"].first_step(features, [], None, None)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
+    joined = g.concat([h, g.act(h, "tanh", name="act")], (g.dim("both"),), "both")
+    g.loss(g.linear(joined, g.dim("classes"), "W_out"))
+    with pytest.raises(NotImplementedError, match="concat.*feature parts of mean squares"):
+        predict(g, ADAM, {"in": 8, "width": 8, "both": 16, "classes": 3}, {}, 2, 3)
 
 
 def test_pairwise_key_concat_fails_before_using_query_positions_as_key_positions():
@@ -291,7 +296,7 @@ def test_pairwise_key_concat_fails_before_using_query_positions_as_key_positions
     model = GraphModel(g, d, parameterize(d, ADAM), Shape({"source": 4, "head": 4, "classes": 3}, {}, {}))
     logits, _ = model(None, inputs={"x": torch.randn(2, 3, 4)})
     assert logits[0].shape == (2, 3, 3)
-    with pytest.raises(NotImplementedError, match="concat.*joint cross-part-use law.*changed position count"):
+    with pytest.raises(NotImplementedError, match="concat.*several parts carrying signal: their uses' cross-part"):
         predict(g, ADAM, {"source": 4, "head": 4, "classes": 3}, {}, 2, 3)
 
 
@@ -418,11 +423,14 @@ def test_attention_queries_at_another_extent_than_the_loss_length_are_rejected()
         predict(_rectangular_attention(query_extent=6, keys=4), ADAM, base, {}, 4, 4)
 
 
-def test_sink_attention_has_no_first_step():
-    from tensor_engine.primitives.sink_softmax import conformance_graph
-    with pytest.raises(NotImplementedError, match=r"sink attention needs the joint per-key attention-mass moments"):
-        predict(conformance_graph(), ADAM, {"feats": 8, "d": 8, "heads": 2, "head_dim": 4, "classes": 3}, {"width": 1},
-                2, 4)
+def test_sink_attention_has_first_step_constants():
+    """Measured in tests/test_first_step_softmaxes.py; here: every parameter, the sink included, gets a gain."""
+    from tensor_engine.primitives.sink_softmax import SINK_ROWS, conformance_graph
+    sc = predict(conformance_graph(), ADAM, {"feats": 8, "d": 8, "heads": 2, "head_dim": 4, "classes": 3}, {"width": 1},
+                 2, 4)
+    assert {name for name, _ in sc.params} == {"W_in", "W_q", "W_k", "W_v", "W_out", "sink"}
+    assert all(math.isfinite(p.gain) and p.gain > 0 for p in sc.params.values())
+    assert SINK_ROWS in sc.rules_stated
 
 
 def _block_local(queries, keys, size):
@@ -1399,21 +1407,11 @@ def test_merged_gradients_preserve_and_validate_the_position_extent():
         _total([with_kernel, source])
 
 
-def test_sink_attention_rejects_missing_joint_attention_mass_law():
-    assert "joint per-key attention-mass moments" in PRIMITIVES["sink_softmax"].first_step_excluded
-    with pytest.raises(NotImplementedError, match=r"sink_softmax.*joint per-key attention-mass moments"):
-        PRIMITIVES["sink_softmax"].first_step(None, [], None, None)
-
-
-def test_pool_first_step_rejects_unknown_position_count_nonuniform_and_overlap_moments():
-    primitive = PRIMITIVES["pool"]
-    reason = primitive.first_step_excluded
-    assert "T / ratio positions" in reason
-    assert "batch * seq_len" in reason
-    assert "logits and positional bias laws" in reason
-    assert "boundary block" in reason
-    with pytest.raises(NotImplementedError, match="pool"):
-        primitive.first_step(None, [], None, None)
+def test_softmax_exclusions_name_only_what_is_not_derived():
+    """A sink softmax has a rule (its refusals are per graph: tests/test_first_step_softmaxes.py); a feature softmax
+    refuses only its grouped (position-axis) variant."""
+    assert PRIMITIVES["sink_softmax"].first_step_excluded is None
+    assert "groups of a position axis" in PRIMITIVES["feature_softmax"].first_step_excluded
 
 
 def test_an_excluded_primitive_raises_with_its_reason():

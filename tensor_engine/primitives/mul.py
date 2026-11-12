@@ -10,13 +10,14 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import (KEPT, NONNEGATIVE, POSITION_WISE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier, rescaled,
-                   scaled_tail, subgaussian, weaker, same_axes)
+from .base import (CARRIES, KEPT, NONNEGATIVE, POSITION_WISE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
+                   rescaled, scaled_tail, subgaussian, weaker, same_axes)
 from .dependence import pointwise
 
 
 class Mul(Primitive):
     kind = "mul"
+    first_step_profile = CARRIES  # `Stat.profile`: elementwise, per input of the output's dims
     elementwise = True
     layout_preserving = True
     equivariant = True

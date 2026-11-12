@@ -2,7 +2,7 @@
 by the `primcheck_attention` executable) against torch autograd of `tensor_engine.torch_ops` (float64).
 
 The backward maps are compared with the gradients torch computes for the torch_ops functions GraphModel executes
-(`torch.autograd.grad` of `contract`, `causal_softmax`, `attend`), never with a reimplementation. Each torch
+(`torch.autograd.grad` of `contract`, `causal_softmax`, `sink_softmax`, `attend`), never with a reimplementation. Each torch
 call runs on full multi-head tensors (lead dims, Tq != Tk, n_over > 1 flattening, extra value dims); the Lean ops
 work on one head, so each head is one case. Helpers and tolerance: tests/lean_runner.py (|lean - torch| <=
 1e-12 * (1 + |torch|); both sides agree up to summation-order rounding).
@@ -20,6 +20,7 @@ from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.primitives.attend import attend
 from tensor_engine.primitives.depth_read import KEY_EPS, depth_read
 from tensor_engine.primitives.pool import pool
+from tensor_engine.primitives.sink_softmax import sink_softmax
 
 import pytest
 import torch
@@ -129,6 +130,63 @@ def test_softmax_backward_uniform(lean):
         expected = (row - row.mean()) / (q + 1)
         assert (out.view(T, T)[q, : q + 1] - expected).abs().max() < 1e-12
         assert bool((out.view(T, T)[q, q + 1:] == 0).all())
+
+
+def test_sink_softmax_forward_and_backward(lean):
+    """`sink_softmax` (causal) and its gradients to the scores and the sink logit (summed over the queries), per head:
+    a sink below, near and far above the scores (the max shift over the row and its slot), nonzero incoming gradients
+    at masked positions (they must not leak), and a dropped slot (the weights sum below 1, so the plain softmax's
+    backward differs)."""
+    g = torch.Generator().manual_seed(17)
+    forward, back, refs_f, refs_b = [], [], [], []
+    for T, heads, scale, sink in [(1, 1, 1.0, 0.0), (4, 2, 1.0, -3.0), (6, 3, 2.0, 0.5), (5, 1, 1.0, 900.0),
+                                  (3, 2, 300.0, 0.0)]:
+        s = randn(g, 1, heads, T, T, scale=scale).requires_grad_()
+        b = (randn(g, heads) + sink).requires_grad_()
+        P = sink_softmax(s, b, causal=True)
+        dP = randn(g, *P.shape)
+        dS, db = _grads(P, (s, b), dP)
+        for h in range(heads):
+            forward.append(["sinkSoftmax", str(T), *floats(s.detach()[0, h]), *floats(b.detach()[h])])
+            refs_f.append(P.detach()[0, h])
+            back.append(["sinkSoftmaxBack", str(T), *floats(s.detach()[0, h]), *floats(b.detach()[h]),
+                         *floats(dP[0, h])])
+            refs_b.append(torch.cat([dS[0, h].reshape(-1), db[h].reshape(1)]))
+    check(lean(forward), refs_f, "sink softmax")
+    outs = lean(back)
+    check(outs, refs_b, "sink softmax backward")
+    # the sink is seen: at a sink near the scores the plain softmax's backward is not the sink's
+    T = 4
+    s = randn(g, 1, 1, T, T).requires_grad_()
+    dP = randn(g, 1, 1, T, T)
+    (plain,) = _grads(causal_softmax(s.movedim(1, -1)), (s,), dP.movedim(1, -1))
+    (got,) = lean([["sinkSoftmaxBack", str(T), *floats(s.detach()[0, 0]), *floats(0.0), *floats(dP[0, 0])]])
+    assert (got[:-1] - plain[0, 0].reshape(-1)).abs().max() > 1e-3
+
+
+def test_unmasked_sink_softmax_rows_are_the_last_causal_row(lean):
+    """`sink_softmax` with causal=False (after a keymask; Tq != Tk): each torch row is the Lean causal row q = Tk - 1,
+    which sees every key (the other rows' incoming gradient 0, so the sink gradient is that row's alone)."""
+    g = torch.Generator().manual_seed(18)
+    forward, back, refs_f, refs_b = [], [], [], []
+    for Tq, Tk, sink in [(3, 5, 0.0), (6, 2, -1.0), (1, 4, 2.0)]:
+        s = randn(g, 1, 2, Tq, Tk).requires_grad_()
+        b = (randn(g, 2) + sink).requires_grad_()
+        P = sink_softmax(s, b)
+        dP = randn(g, *P.shape)
+        dS = torch.autograd.grad(P, s, dP, retain_graph=True)[0]
+        for h in range(2):
+            for q in range(Tq):
+                rows, grads = torch.zeros(Tk, Tk, dtype=torch.float64), torch.zeros(Tk, Tk, dtype=torch.float64)
+                rows[-1], grads[-1] = s.detach()[0, h, q], dP[0, h, q]
+                forward.append(["sinkSoftmax", str(Tk), *floats(rows), *floats(b.detach()[h])])
+                refs_f.append(P.detach()[0, h, q])
+                back.append(["sinkSoftmaxBack", str(Tk), *floats(rows), *floats(b.detach()[h]), *floats(grads)])
+                (db,) = torch.autograd.grad(P[0, h, q], b, dP[0, h, q], retain_graph=True)
+                refs_b.append(torch.cat([dS[0, h, q], db[h].reshape(1)]))
+    # the last row (and, after it, the sink gradient) of each Lean output
+    check([out[-len(ref):] for out, ref in zip(lean(forward), refs_f)], refs_f, "unmasked sink softmax")
+    check([out[-len(ref):] for out, ref in zip(lean(back), refs_b)], refs_b, "unmasked sink softmax backward")
 
 
 def test_attend_backward(lean):

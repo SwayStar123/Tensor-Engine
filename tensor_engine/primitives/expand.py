@@ -142,6 +142,7 @@ class Expand(Gather, Primitive):
 
         from ..along import INDEPENDENT, Along, structured
         from ..step_constants import StepRule
+        from .base import UnsupportedFirstStepError
         copies = sc.ctx.numel(op.output.dims) / sc.ctx.numel(op.inputs[0].dims)
         x, size = xs[0].along, _fixed_size(op.inputs[0].dims, sc.ctx)
         entries = _fixed_map(op, sc.ctx)
@@ -158,6 +159,9 @@ class Expand(Gather, Primitive):
             # BROADCAST_BACKWARD_SUM, the independent part), those along fixed axes as their covariance says
             if copies == 1:
                 return (g,)
+            if g.along is None and entries is not None and len(entries) > size:
+                raise UnsupportedFirstStepError(self.kind, op, "copies along fixed axes whose gradients' correlation "
+                                                "is not derived (a rule that derives none read a correlated gradient)")
             if g.along is None or g.along.cov is None or entries is None:
                 return (replace(g, rms=g.rms * copies ** 0.5, abs_mean=None, kurt=3.0, radial=1.0,
                                 along=None if structured(g.along) else INDEPENDENT),)

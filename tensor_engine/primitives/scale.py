@@ -9,7 +9,7 @@ from ..graph import Graph, Tensor
 from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
-from .base import (KEPT, MASKED, POSITION, Dependence, OwnGains, PositionMap, Primitive, Sums, every_entry,
+from .base import (CARRIES, KEPT, MASKED, POSITION, Dependence, OwnGains, PositionMap, Primitive, Sums, every_entry,
                    loaded_table_stated, loaded_table_tail, passes, rescaled, same_axes)
 from .dependence import pointwise
 from .offset import _constant, table_rows
@@ -23,6 +23,7 @@ def _multiplier(primitive, op, step):
 
 class Scale(Primitive):
     kind = "scale"
+    first_step_profile = CARRIES  # `Stat.profile`: a constant factor
     elementwise = True
     layout_preserving = True
     equivariant = True

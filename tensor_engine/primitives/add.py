@@ -7,14 +7,15 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import (KEPT, MASKED, NONNEGATIVE, POSITION_WISE, POSITIVE, RELEASED, SHIFTS, ZERO, Dependence, Primitive,
-                   Sums, equal, heavier, mix, own_sum, passes, released_zeros_stated, rescaled, scaled_tail,
+from .base import (CARRIES, KEPT, MASKED, NONNEGATIVE, POSITION_WISE, POSITIVE, RELEASED, SHIFTS, ZERO, Dependence,
+                   Primitive, Sums, equal, heavier, mix, own_sum, passes, released_zeros_stated, rescaled, scaled_tail,
                    union_restrictions, visible_keys, same_axes)
 from .dependence import pointwise
 
 
 class Add(Primitive):
     kind = "add"
+    first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient
     elementwise = True
     layout_preserving = True
     equivariant = True
@@ -135,7 +136,7 @@ class Add(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..along import fixed_dims, structured, summed
+        from ..along import fixed_dims, structured, sum_rms, summed
         from ..step_constants import StepRule, mix_uses, sum_kurtosis
         uses = mix_uses(sc, [(x, x.rms ** 2) for x in xs]) if sum(x.rms ** 2 for x in xs) > 0 else None
         # independent operands over the output's dims: second moments along fixed axes add (else not derived)
@@ -146,9 +147,14 @@ class Add(Primitive):
         else:
             along = summed([(x.along, x.rms) for x in xs], sc.ctx.numel(fixed_dims(op.output.dims))) if same() else None
 
+        # derived nonzero means add their cross term to the mean square
+        parts = [(x.along, x.rms) for x in xs]
+        means = [None if a is None else a.mean for a, _ in parts]
+        rms = sum_rms(parts) if None not in means and any(means) else None
+
         def backward(g):                                    # claims.ADD_BACKWARD
             return (replace(g, radial=1.0, along=g.along if not structured(g.along) or same() else None),) * 2
-        return StepRule(backward, kurt=sum_kurtosis(xs[0], xs[1]), uses=uses, structured=True, along=along)
+        return StepRule(backward, kurt=sum_kurtosis(xs[0], xs[1]), uses=uses, structured=True, along=along, rms=rms)
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.add(xs[0], xs[1], name)
