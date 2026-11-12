@@ -72,9 +72,9 @@ lemma measurableSet_siteBad (hX : Meas X) (S : Finset (Fin K)) (ε R : ℝ) (d a
     u/dv ≤ ε²/(1024 J (1 + R_v)) with |site v| ≤ J, then with probability ≥ 1 − δ every site has
     (1 − ε) D_v ≤ ‖g_v‖² ≤ (1 + R_v + ε) D_v and ⟨y_v, g_v⟩² ≤ (1 − (1 − ε)/(1 + R_v)) ‖y_v‖² ‖g_v‖², for
     g_v = `siteGrad`, D_v = `siteIn`, R_v = `siteRho`. capS counts every use of every consumer (each token and batch
-    row), so the width needed grows with them. Not covered: a skip connection's identity term and norm Jacobians in
-    pre-norm residual blocks (cotangents not of the form Σ Tᵀδ), copies and fold sums, stored batch and position sums,
-    a source used twice at one site (`hdist`), tied embeddings and multi-step programs (`GOrdered` fails), trained
+    row), so the width needed grows with them. A norm-free residual stream's skip unrolls into such a sum; a norm
+    Jacobian on the stream (pre-norm blocks) does not, nor do copies and fold sums, stored batch and position sums, a
+    source used twice at one site (`hdist`), tied embeddings and multi-step programs (`GOrdered` fails), or trained
     matrices. -/
 theorem transpose_sum_program (hX : Meas X) (Wc : Finset (Fin M)) (m d : Fin M → ℕ)
     (hpF : ∀ w ∈ Wc, ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = false →

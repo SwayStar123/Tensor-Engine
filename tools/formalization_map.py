@@ -298,7 +298,8 @@ ASSUMPTION_DISPOSITIONS = {
         "backward signal's dependence on W0 neither to cancel it nor to exceed it by more than a constant; retained "
         "for stored parameter gradients, whose accumulated sums lack a certificate. The standalone "
         "`chronology.ordered` API certifies ordered per-vector uses conditional on the transpose program bridge "
-        "(P51 Theorem 1A, TransposeBounds.transpose_event_program); it does not discharge this assumption"),
+        "(P51 Theorem 1A, TransposeBounds.transpose_event_program); it does not discharge this assumption, nor does "
+        "the matrix fan-in sum lemma (P51 4.5, TransposeBounds.transpose_sum_program), which no guard reads yet"),
     "trained random backward independence": "conditional modelling assumption, refuted in general — the trained gradient correlates with W0 (P48 6.4, P51 7.1: a 2/5 ratio at zero drift, an SGD ratio growing with the horizon); read at training gradient scale, never discharged",
     "transpose program bridge": ("conditional modelling assumption, not in Lean — an ordered init pass read as a "
         "GenX program; an explicit premise of standalone `chronology.ordered` certificates, not substituted for "

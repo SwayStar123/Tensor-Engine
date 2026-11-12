@@ -396,11 +396,13 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "exceeds it by more than a constant; sums read through it, including a stored parameter gradient's batch and "
     "position accumulation, are assumed not to cancel at leading order. The standalone `chronology.ordered` "
     "certificate concerns per-vector norms only (P51 Theorem 1A, claims.TRANSPOSE_EVENT_PROGRAM: within "
-    "[1 - eps, 1 + rho + eps] of the CLT size); stored gradients retain this reading until a sum lemma is proved. "
+    "[1 - eps, 1 + rho + eps] of the CLT size). The sum lemma (P51 4.5, claims.TRANSPOSE_SUM_PROGRAM) covers a fan-in "
+    "of distinct matrices, not batch, position or copy sums, and no guard reads it yet. "
     "Out of order a square W0 can "
     "cancel it or exceed 1 + rho (P51 6.1). At training gradient scale: `trained random backward independence`.",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
-                   "transpose_sandwich", "transpose_sandwich_limit", "transpose_unordered", "transpose_event_program"),
+                   "transpose_sandwich", "transpose_sandwich_limit", "transpose_unordered", "transpose_event_program",
+                   "transpose_sum_program"),
     trained=TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
 )
 

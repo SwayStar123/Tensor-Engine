@@ -115,8 +115,8 @@ def _summed(graph: Graph, gradients: Mapping[str, frozenset[int]], repeated, liv
     gradient (the output gradients `Primitive.param_activation` multiplies and sums over batch/positions, also across
     shared or depth-tied uses), copies (`Primitive.backward_copies`), a position read (unless elementwise: a mix, a
     fold, a gather that may repeat), or coordinates summed into a parameter's gradient (`_contracts`). ``live``: the
-    tensors whose gradient is computed. The theorem bounds each transposed vector, not sums of them (P51 4.5 / 1B are
-    not in Lean; task 129's sum lemma would discharge them)."""
+    tensors whose gradient is computed. The theorem bounds each transposed vector, not sums of them; P51 4.5
+    (claims.TRANSPOSE_SUM_PROGRAM) bounds a fan-in of distinct matrices but no guard reads it yet."""
     from .primitives import of
     contributions: dict[str, int] = {}
     for name in [t.name for t in graph.loss_inputs] + [block.stream.name for block in repeated] + [

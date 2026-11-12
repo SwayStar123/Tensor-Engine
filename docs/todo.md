@@ -112,14 +112,14 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   per-vector certificate (Lean `transpose_sandwich_program`, P51 1A); it cannot discharge stored gradients' sums.
   A parameter view counts as a matrix use only
   when it is the whole stored tensor (frontend `whole_view`); a slice keeps the statement. A parameter whose gradient
-  sums batch/positions within one use or several uses (shared, depth-tied) refuses discharge until the sum lemma
-  (task 129); fixed scaling counts do not certify singleton batches/positions. Missing lemma for residual / fan-in
-  graphs: non-cancellation of a sum of transposed vectors (P51 4.5 sum bound or 1B, under global consumer ordering).
-  Task 129: the 4.5 sum bound is written in Lean (`transpose_sum_program`, `Proofs/TransposeBounds/Sum*.lean`), not
-  yet built or imported (branch `cl-p51-1b`); it covers a cotangent that is a sum of transposed vectors of distinct,
+  sums batch/positions within one use or several uses (shared, depth-tied) refuses discharge, which task 129's sum
+  lemma does not lift; fixed scaling counts do not certify singleton batches/positions.
+  Task 129: the 4.5 sum bound is proved in Lean (claim `transpose_sum_program`, `Proofs/TransposeBounds/Sum*.lean`,
+  statement-reviewed; d ≥ 1024 J (1 + R) u / ε², u ≥ every consumer use, so tokens and batch rows raise the width); it
+  covers a cotangent that is a sum of transposed vectors of distinct,
   globally ordered sources of one input dimension (a norm-free residual stream unrolled to the readout), not a term
   behind a norm Jacobian, copies, stored batch/position sums, a source used twice at a site, or 1B's product form.
-  No claim, no guard and no reach change until it builds.
+  Next: a per-use guard in `chronology` reading it (engine side, not started), reach measured before and after.
   Open: a per-ray discharge (every certified fan-in must grow on every axis); the bridge "the graph in a topological
   order is a GenX program" (`transpose program bridge`, premise of the standalone band) is not in Lean. Stated, not
   derived: `uncorrelated copy gradients` (every copy sum: expand, bias, gain, norm, lerp, nGPT step, sink, depth read),

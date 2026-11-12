@@ -2,6 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/TransposeBounds.lean. -/
 import TensorEngine.Proofs.TransposeBounds.Limit
 import TensorEngine.Proofs.TransposeBounds.Program
+import TensorEngine.Proofs.TransposeBounds.SumExec
 import TensorEngine.Proofs.VardimReal.Coupled
 open Finset
 open MeasureTheory
@@ -86,8 +87,8 @@ def transpose_event_core_identity : Prop :=
     ∀ (ρ x ε : ℝ), 0 ≤ ρ → 0 ≤ x → 0 < ε → ε ≤ 1 → x ≤ ε ^ 2 / (64 * (1 + ρ)) →
       5 * x + 4 * Real.sqrt x ≤ ε ∧ 4 * (1 + Real.sqrt ρ) * Real.sqrt x + 8 * x ≤ ε
 
-/-- P51 Theorem 1A on the executed program (GenX): matrix-vector uses Ops.linear / Ops.linearT of iid Gaussian sources (N x N), every input a measurable function of earlier outputs and of fixed data (norms, empirical moments, gates and the loss gradient allowed). Certified source w: the top-left m_w x d_w block (m_w, d_w <= N), forward inputs supported on the first d_w coordinates, transposed inputs on the first m_w, every forward use before every transposed use within the K instructions, at most `cap` uses in each direction (vectors, positions included); the band is about Ops.linearT on that block (`linearT_topBlk`: √(N/d) times the padded square op the program executes). If u >= cap, |Wc| 4 9^cap e^-u <= delta and u / d_w <= eps^2 / (64 (1 + m_w / d_w)) for every certified w (0 < eps <= 1), then with probability >= 1 - delta, simultaneously over every transposed use: (1 - eps) rho_w Q <= R <= (1 + rho_w + eps) rho_w Q (R = |y|^2 / d, rho Q = |delta|^2 / d, rho_w = m_w / d_w). The theorem holds for every fixed X; integrating it over the data and randomness independent of the matrices (Fubini, X jointly measurable in them) and reading the engine's pass as such a program are not formalised (assumptions.TRANSPOSE_PROGRAM_BRIDGE); the engine checks only the asymptotic ray reading, with delta fixed. On a scaling ray the reading of rms(W^T g) at sigma + f/2 + gamma + kappa (claims.LINEAR_BACKWARD_RANDOM) is then a tolerated two-sided size where rho_w = O(1) and (1 + rho*)(max cap + log |Wc|) = o(min_w d_w). Witness (`TransposeBounds.program_witness`): the theorem instantiated, all hypotheses discharged, for two matrices (matrix 1 uncertified, transposed before forward), certified source 0 rectangular and padded (m = 2^15, rho_w = 1/16, d = 2^19 < N = 2^20) with two forward then two transposed uses among K = 6, moment feedback in the inputs, eps = 1/10, delta = 1/2: the bad event has probability <= 1/2.
-    Used by: chronology.ordered (the guard reading the hypotheses: forward-before-transposed order, cap); discharges RANDOM_BACKWARD_INDEPENDENCE's init reading at a certified use read per vector.
+/-- P51 Theorem 1A on the executed program (GenX): matrix-vector uses Ops.linear / Ops.linearT of iid Gaussian sources (N x N), every input a measurable function of earlier outputs and of fixed data (norms, empirical moments, gates and the loss gradient allowed). Certified source w: the top-left m_w x d_w block (m_w, d_w <= N), forward inputs supported on the first d_w coordinates, transposed inputs on the first m_w, every forward use before every transposed use within the K instructions, at most `cap` uses in each direction (vectors, positions included); the band is about Ops.linearT on that block (`linearT_topBlk`: √(N/d) times the padded square op the program executes). If u >= cap, |Wc| 4 9^cap e^-u <= delta and u / d_w <= eps^2 / (64 (1 + m_w / d_w)) for every certified w (0 < eps <= 1), then with probability >= 1 - delta, simultaneously over every transposed use: (1 - eps) rho_w Q <= R <= (1 + rho_w + eps) rho_w Q (R = |y|^2 / d, rho Q = |delta|^2 / d, rho_w = m_w / d_w). The theorem holds for every fixed X; integrating it over the data and randomness independent of the matrices (Fubini, X jointly measurable in them) and reading the engine's pass as such a program are not formalised (assumptions.TRANSPOSE_PROGRAM_BRIDGE). The standalone chronology certificate checks asymptotic ordering and caps; its finite-width band counts every independent member and refuses unresolved multiplicities, including untied layer copies. Stored parameter gradients retain RANDOM_BACKWARD_INDEPENDENCE because the theorem does not control their sums. On a scaling ray the per-vector reading of rms(W^T g) at sigma + f/2 + gamma + kappa (claims.LINEAR_BACKWARD_RANDOM) is then a tolerated two-sided size where rho_w = O(1) and (1 + rho*)(max cap + log |Wc|) = o(min_w d_w). Witness (`TransposeBounds.program_witness`): the theorem instantiated, all hypotheses discharged, for two matrices (matrix 1 uncertified, transposed before forward), certified source 0 rectangular and padded (m = 2^15, rho_w = 1/16, d = 2^19 < N = 2^20) with two forward then two transposed uses among K = 6, moment feedback in the inputs, eps = 1/10, delta = 1/2: the bad event has probability <= 1/2.
+    Used by: chronology.analyse / ordered (standalone per-vector ordering and cap certificates) and chronology.band (finite-width band with exact source multiplicities); no stored-gradient discharge.
     Read by (generated): chronology.Chronology.band. -/
 def transpose_event_program_identity : Prop :=
   (∀ {m d N : ℕ} (W : Fin N → Fin N → ℝ) (δ : Fin m → ℝ),
@@ -115,6 +116,43 @@ def transpose_event_program_identity : Prop :=
           ≤ (1 + m w / d w + ε) *
             ((∑ i, TransposeBounds.topV (m w) (Programs.GenX.xin X (Programs.GenX.gvarsT mat tr X N K W) k) i ^ 2) /
               d w))}
+      ≤ ENNReal.ofReal δ
+
+/-- P51 §4.5 on the executed program (GenX, as transpose_event_program): a sum of transposed vectors does not cancel. Certified sources w in Wc as there (top-left m_w x d_w blocks, supported inputs, at most `cap` forward uses). A site v: transposed uses of distinct certified sources (its consumers) with a common d_w = dv (0 < dv <= N), every forward use of any consumer before every transposed use of any consumer (GOrdered), at most capS forward and capS transposed uses over the consumers, a target y that is a forward input of some consumer. If u >= capS, (|Wc| 2 9^cap + V 4 9^capS) e^-u <= delta and u / dv <= eps^2 / (1024 J (1 + R_v)) with |site| <= J (0 < eps <= 1), then with probability >= 1 - delta every site has (1 - eps) D <= |g|^2 <= (1 + R + eps) D and <y, g>^2 <= (1 - (1 - eps) / (1 + R)) |y|^2 |g|^2, g = sum_k T_k^T delta_k (`siteGrad`), D = sum_k |delta_k|^2, R = sum_k m_k / dv. capS counts every use (each token and batch row), so the width needed grows with them. A norm-free residual stream's skip unrolls into such a sum. Not covered: a norm Jacobian on the stream (pre-norm blocks), copies and fold sums, stored batch and position sums, a source used twice at one site, tied embeddings and multi-step programs (not GOrdered), trained matrices. Witness (`TransposeBounds.sum_program_witness`): two rectangular sources (m = 2^15, d = 2^19 < N = 2^20, R = 1/8) summed at one site, moment feedback in both transposed inputs, a random second forward input, u = 7, eps = delta = 1/2.
+    Used by: RANDOM_BACKWARD_INDEPENDENCE (research toward its per-use discharge at a gradient fan-in of matrices: no guard reads it yet); read by no rule. -/
+def transpose_sum_program_identity : Prop :=
+  ∀ {M N K : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : Programs.GenX.InMap), Programs.GenX.Meas X →
+    ∀ (Wc : Finset (Fin M)) (m d : Fin M → ℕ),
+    (∀ w ∈ Wc, ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = false →
+      ∀ i : Fin N, d w ≤ (i : ℕ) → Programs.GenX.xin X G t i = 0) →
+    (∀ w ∈ Wc, ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = true →
+      ∀ i : Fin N, m w ≤ (i : ℕ) → Programs.GenX.xin X G t i = 0) →
+    ∀ (cap : ℕ), (∀ w ∈ Wc, (TransposeBounds.uses mat tr w false K).card ≤ cap) →
+    ∀ {V : ℕ} (site : Fin V → Finset (Fin K)) (dv : Fin V → ℕ) (a : Fin V → ℕ),
+    (∀ v, 0 < dv v ∧ dv v ≤ N) →
+    (∀ v, ∀ k ∈ site v, mat k ∈ Wc ∧ tr k = true ∧ d (mat k) = dv v) →
+    (∀ v, Set.InjOn (fun k : Fin K => mat k) (site v : Set (Fin K))) →
+    (∀ v, TransposeBounds.GOrdered mat tr (TransposeBounds.consumers mat (site v)) K) →
+    (∀ v, ∀ G : Fin N → Fin K → ℝ, (site v).Nonempty →
+      ∃ f : Fin K, mat f ∈ TransposeBounds.consumers mat (site v) ∧ tr f = false ∧
+        Programs.GenX.xin X G f = Programs.GenX.xin X G (a v)) →
+    ∀ (capS J : ℕ),
+    (∀ v, (∑ w ∈ TransposeBounds.consumers mat (site v), (TransposeBounds.uses mat tr w false K).card) ≤ capS ∧
+      (∑ w ∈ TransposeBounds.consumers mat (site v), (TransposeBounds.uses mat tr w true K).card) ≤ capS) →
+    (∀ v, (site v).card ≤ J) → 1 ≤ J →
+    ∀ {u ε δ : ℝ}, (capS : ℝ) ≤ u → 0 < ε → ε ≤ 1 →
+    ((Wc.card : ℝ) * (2 * 9 ^ cap) + V * (4 * 9 ^ capS)) * Real.exp (-u) ≤ δ →
+    (∀ v, u / dv v ≤ ε ^ 2 / (1024 * J * (1 + TransposeBounds.siteRho mat m (dv v) (site v)))) →
+    Programs.matsLaw M N {W | ∃ v, ¬ (
+      (1 - ε) * TransposeBounds.siteIn mat tr X m (site v) W ≤
+        ∑ j, TransposeBounds.siteGrad mat tr X m (dv v) (site v) W j ^ 2 ∧
+      ∑ j, TransposeBounds.siteGrad mat tr X m (dv v) (site v) W j ^ 2
+        ≤ (1 + TransposeBounds.siteRho mat m (dv v) (site v) + ε) * TransposeBounds.siteIn mat tr X m (site v) W ∧
+      (∑ j, TransposeBounds.topV (dv v) (Programs.GenX.xin X (Programs.GenX.gvarsT mat tr X N K W) (a v)) j *
+          TransposeBounds.siteGrad mat tr X m (dv v) (site v) W j) ^ 2
+        ≤ (1 - (1 - ε) / (1 + TransposeBounds.siteRho mat m (dv v) (site v)))
+          * (∑ j, TransposeBounds.topV (dv v) (Programs.GenX.xin X (Programs.GenX.gvarsT mat tr X N K W) (a v)) j ^ 2)
+          * ∑ j, TransposeBounds.siteGrad mat tr X m (dv v) (site v) W j ^ 2)}
       ≤ ENNReal.ofReal δ
 
 /-- A use of a matrix in any order of its uses (P39, no ordering): ξ_t, dir_t the opposite orientation's Gaussians and directions (orthonormal), X the use's input, H its Gaussian part with ‖H‖² = q ‖X‖² (q = 1 forward, fan_out / fan_in transposed; h = the use's input over output size: fan_in / fan_out forward, fan_out / fan_in transposed), with no orthogonality between H and the directions. Then Z = H + √(q h) Σ_t ⟨ξ_t, X⟩ dir_t has q (1 - √h)_+² ‖X‖² ≤ ‖Z‖² ≤ q (1 + √h)² ‖X‖². Witness (`TransposeBounds.unordered_witness`): the limit of a square W used transposed, forward, then transposed on X = h - c: ‖Z‖² / ‖X‖² = ((2 - c)² + 1) / ((1 - c)² + 1), 1/2 at c = 2 (below the ordered lower end), 5/2 at c = 0 (above the ordered upper end). The lower constant, 0 for h >= 1, is approached only as programs lengthen (P39, witnessed for square W). Not formalised: the limit row map's form.

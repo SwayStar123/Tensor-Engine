@@ -4,7 +4,8 @@ engine's limit row map, the real-ratio recursion `VardimReal.Spec.stage`, with i
 (`Limit.lean`, `Width.lean`). Special cases of `RANDOM_BACKWARD_INDEPENDENCE` and the norm's `bounded radial share`;
 no rule reads them. `TRANSPOSE_EVENT_CORE` (`Event.lean`) is P51's deterministic step, an abstract inequality not tied
 to `VardimReal.execute`; `TRANSPOSE_EVENT_PROGRAM` is P51 Theorem 1A on the executed program (`Program.lean`), which
-the per-use guard `chronology.ordered` reads."""
+the per-use guard `chronology.ordered` reads. `TRANSPOSE_SUM_PROGRAM` is P51 §4.5 (sums of transposed vectors at a
+gradient fan-in, `Sum.lean`), which no guard reads yet."""
 from __future__ import annotations
 
 import math
@@ -14,13 +15,13 @@ from .core import Claim, claim_exports
 
 AREA = "TransposeBounds"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TransposeBounds.Limit", "TensorEngine.Proofs.TransposeBounds.Program",
-                                 "TensorEngine.Proofs.VardimReal.Coupled")
+                                 "TensorEngine.Proofs.TransposeBounds.SumExec", "TensorEngine.Proofs.VardimReal.Coupled")
 LEAN_OPENS = ("Finset", "MeasureTheory", "Filter", "Topology")
 EXTRA_THEOREMS: tuple[str, ...] = ("TransposeBounds.sandwich_witness", "TransposeBounds.unordered_witness",
                                    "TransposeBounds.radial_witness", "TransposeBounds.separated_witness",
                                    "TransposeBounds.sandwich_limit_witness",
                                    "TransposeBounds.sandwich_limit_reuse_witness", "TransposeBounds.event_witness",
-                                   "TransposeBounds.program_witness")
+                                   "TransposeBounds.program_witness", "TransposeBounds.sum_program_witness")
 
 _SPACE = "∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E]"
 
@@ -220,6 +221,63 @@ TRANSPOSE_EVENT_PROGRAM = Claim(
 
 )
 
+TRANSPOSE_SUM_PROGRAM = Claim(
+    name="transpose_sum_program",
+    used_by=("RANDOM_BACKWARD_INDEPENDENCE (research toward its per-use discharge at a gradient fan-in of matrices: "
+             "no guard reads it yet); read by no rule"),
+    statement=("P51 §4.5 on the executed program (GenX, as transpose_event_program): a sum of transposed vectors does "
+               "not cancel. Certified sources w in Wc as there (top-left m_w x d_w blocks, supported inputs, at most "
+               "`cap` forward uses). A site v: transposed uses of distinct certified sources (its consumers) with a "
+               "common d_w = dv (0 < dv <= N), every forward use of any consumer before every transposed use of any "
+               "consumer (GOrdered), at most capS forward and capS transposed uses over the consumers, a target y that "
+               "is a forward input of some consumer. If u >= capS, (|Wc| 2 9^cap + V 4 9^capS) e^-u <= delta and "
+               "u / dv <= eps^2 / (1024 J (1 + R_v)) with |site| <= J (0 < eps <= 1), then with probability >= "
+               "1 - delta every site has (1 - eps) D <= |g|^2 <= (1 + R + eps) D and <y, g>^2 <= (1 - (1 - eps) / "
+               "(1 + R)) |y|^2 |g|^2, g = sum_k T_k^T delta_k (`siteGrad`), D = sum_k |delta_k|^2, R = sum_k m_k / dv. "
+               "capS counts every use (each token and batch row), so the width needed grows with them. A norm-free "
+               "residual stream's skip unrolls into such a sum. Not covered: a norm Jacobian on the stream (pre-norm "
+               "blocks), copies and fold sums, stored batch and position sums, a source used twice at one site, tied embeddings and multi-step programs "
+               "(not GOrdered), trained matrices. Witness (`TransposeBounds.sum_program_witness`): two rectangular "
+               "sources (m = 2^15, d = 2^19 < N = 2^20, R = 1/8) summed at one site, moment feedback in both "
+               "transposed inputs, a random second forward input, u = 7, eps = delta = 1/2."),
+    terms=(),
+    lean_identity="""
+∀ {M N K : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : Programs.GenX.InMap), Programs.GenX.Meas X →
+  ∀ (Wc : Finset (Fin M)) (m d : Fin M → ℕ),
+  (∀ w ∈ Wc, ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = false →
+    ∀ i : Fin N, d w ≤ (i : ℕ) → Programs.GenX.xin X G t i = 0) →
+  (∀ w ∈ Wc, ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = true →
+    ∀ i : Fin N, m w ≤ (i : ℕ) → Programs.GenX.xin X G t i = 0) →
+  ∀ (cap : ℕ), (∀ w ∈ Wc, (TransposeBounds.uses mat tr w false K).card ≤ cap) →
+  ∀ {V : ℕ} (site : Fin V → Finset (Fin K)) (dv : Fin V → ℕ) (a : Fin V → ℕ),
+  (∀ v, 0 < dv v ∧ dv v ≤ N) →
+  (∀ v, ∀ k ∈ site v, mat k ∈ Wc ∧ tr k = true ∧ d (mat k) = dv v) →
+  (∀ v, Set.InjOn (fun k : Fin K => mat k) (site v : Set (Fin K))) →
+  (∀ v, TransposeBounds.GOrdered mat tr (TransposeBounds.consumers mat (site v)) K) →
+  (∀ v, ∀ G : Fin N → Fin K → ℝ, (site v).Nonempty →
+    ∃ f : Fin K, mat f ∈ TransposeBounds.consumers mat (site v) ∧ tr f = false ∧
+      Programs.GenX.xin X G f = Programs.GenX.xin X G (a v)) →
+  ∀ (capS J : ℕ),
+  (∀ v, (∑ w ∈ TransposeBounds.consumers mat (site v), (TransposeBounds.uses mat tr w false K).card) ≤ capS ∧
+    (∑ w ∈ TransposeBounds.consumers mat (site v), (TransposeBounds.uses mat tr w true K).card) ≤ capS) →
+  (∀ v, (site v).card ≤ J) → 1 ≤ J →
+  ∀ {u ε δ : ℝ}, (capS : ℝ) ≤ u → 0 < ε → ε ≤ 1 →
+  ((Wc.card : ℝ) * (2 * 9 ^ cap) + V * (4 * 9 ^ capS)) * Real.exp (-u) ≤ δ →
+  (∀ v, u / dv v ≤ ε ^ 2 / (1024 * J * (1 + TransposeBounds.siteRho mat m (dv v) (site v)))) →
+  Programs.matsLaw M N {W | ∃ v, ¬ (
+    (1 - ε) * TransposeBounds.siteIn mat tr X m (site v) W ≤
+      ∑ j, TransposeBounds.siteGrad mat tr X m (dv v) (site v) W j ^ 2 ∧
+    ∑ j, TransposeBounds.siteGrad mat tr X m (dv v) (site v) W j ^ 2
+      ≤ (1 + TransposeBounds.siteRho mat m (dv v) (site v) + ε) * TransposeBounds.siteIn mat tr X m (site v) W ∧
+    (∑ j, TransposeBounds.topV (dv v) (Programs.GenX.xin X (Programs.GenX.gvarsT mat tr X N K W) (a v)) j *
+        TransposeBounds.siteGrad mat tr X m (dv v) (site v) W j) ^ 2
+      ≤ (1 - (1 - ε) / (1 + TransposeBounds.siteRho mat m (dv v) (site v)))
+        * (∑ j, TransposeBounds.topV (dv v) (Programs.GenX.xin X (Programs.GenX.gvarsT mat tr X N K W) (a v)) j ^ 2)
+        * ∑ j, TransposeBounds.siteGrad mat tr X m (dv v) (site v) W j ^ 2)}
+    ≤ ENNReal.ofReal δ
+""",
+)
+
 TRANSPOSE_UNORDERED = Claim(
     name="transpose_unordered",
     used_by="RANDOM_BACKWARD_INDEPENDENCE (special case: its upper side in any order of uses); read by no rule",
@@ -282,7 +340,7 @@ RADIAL_SHARE_BOUND = Claim(
 """,
 )
 
-CLAIMS = (TRANSPOSE_SANDWICH, TRANSPOSE_SANDWICH_LIMIT, TRANSPOSE_EVENT_CORE, TRANSPOSE_EVENT_PROGRAM, TRANSPOSE_UNORDERED,
-          RADIAL_SHARE_BOUND)
+CLAIMS = (TRANSPOSE_SANDWICH, TRANSPOSE_SANDWICH_LIMIT, TRANSPOSE_EVENT_CORE, TRANSPOSE_EVENT_PROGRAM,
+          TRANSPOSE_SUM_PROGRAM, TRANSPOSE_UNORDERED, RADIAL_SHARE_BOUND)
 
 __all__ = claim_exports(globals())
