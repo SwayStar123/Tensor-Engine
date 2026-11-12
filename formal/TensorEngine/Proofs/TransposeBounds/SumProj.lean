@@ -34,23 +34,59 @@ lemma projC_add_projS (d : ℕ) (i j : Fin N) :
     projC F q d i j + projS F q i j = if i = j ∧ (i : ℕ) < d then 1 else 0 := by
   simp only [projC, projS, sub_add_cancel]
 
-/-- PLAN. Symmetry: `mul_comm` termwise. Idempotence: expand with `projS_apply` (z := fun k => projS F q k j), swap
-    sums, use `hon` (Σ_k q_t k q_t' k = [t = t' ∧ q_t ≠ 0]) and that q_t = 0 kills its own term. Trace:
-    Σ_i Σ_t q_t i² = Σ_t [q_t ≠ 0] = (F.filter (q · ≠ 0)).card ≤ F.card (as in `projC_trace`). -/
+/-- The span projection of an orthonormal-or-zero family has rank at most the size of the family. -/
 lemma isProjLe_projS (hon : ∀ t ∈ F, ∀ t' ∈ F, ∑ i, q t i * q t' i = if t = t' ∧ q t ≠ 0 then 1 else 0) :
     IsProjLe F.card (projS F q) := by
-  sorry
+  classical
+  have hsym : ∀ i j, projS F q i j = projS F q j i := fun i j => by
+    exact sum_congr rfl fun t _ => mul_comm _ _
+  have hq : ∀ t ∈ F, ∀ i, ∑ j, projS F q i j * q t j = q t i := by
+    intro t ht i
+    rw [projS_apply]
+    have hsum : ∑ t' ∈ F, q t' i * ∑ j, q t' j * q t j = if q t = 0 then 0 else q t i := by
+      rw [sum_congr rfl fun t' ht' => by rw [hon t' ht' t ht]]
+      by_cases h0 : q t = 0
+      · simp [h0, ite_and, ht]
+      · simp [h0, ite_and, ht]
+    rw [hsum]
+    split_ifs with h0
+    · rw [h0, Pi.zero_apply]
+    · rfl
+  have hidem : ∀ i j, ∑ k, projS F q i k * projS F q k j = projS F q i j := by
+    intro i j
+    rw [projS_apply]
+    have hinner : ∀ t ∈ F, ∑ k, q t k * projS F q k j = q t j := fun t ht => by
+      rw [← hq t ht j]
+      exact sum_congr rfl fun k _ => by
+        rw [hsym k j]
+        ring
+    exact sum_congr rfl fun t ht => by rw [hinner t ht]
+  have htr : ∑ i, projS F q i i = ((F.filter fun t => q t ≠ 0).card : ℝ) := by
+    simp only [projS]
+    rw [sum_comm, sum_congr rfl fun t ht => hon t ht t ht]
+    simp only [true_and]
+    rw [sum_boole]
+  exact ⟨hsym, hidem, _, card_filter_le _ _, htr⟩
 
 end ProjS
 
 /-! ### A linear map killing a class's inputs kills its directions -/
 
-/-- PLAN. Strong induction on t, the proof of `gsDir_support` with `L` in place of the coordinate evaluation:
-    `Programs.gsDir_eq`, `map_smul`, `gsRes`, `map_sub`, `map_sum`; each summand is `gsCoef • gsDir s`, zero by the
-    induction hypothesis when `cl s = cl t` and by `Programs.gsCoef_of_ne` otherwise. -/
+/-- A linear map killing a class's inputs through t also kills its Gram–Schmidt direction at t. -/
 lemma gsDir_ker {C n : ℕ} (cl : ℕ → Fin C) (x : ℕ → Fin n → ℝ) (L : (Fin n → ℝ) →ₗ[ℝ] (Fin n → ℝ)) :
     ∀ t, (∀ a ≤ t, cl a = cl t → L (x a) = 0) → L (gsDir cl x t) = 0 := by
-  sorry
+  intro t
+  induction t using Nat.strong_induction_on with
+  | _ t ih =>
+  intro hx
+  have hsum : L (∑ s ∈ range t, gsCoef cl x t s • gsDir cl x s) = 0 := by
+    rw [map_sum]
+    refine sum_eq_zero fun s hs => ?_
+    have hst := mem_range.1 hs
+    by_cases hm : cl s = cl t
+    · rw [map_smul, ih s hst (fun a ha hc => hx a (ha.trans hst.le) (hc.trans hm)), smul_zero]
+    · rw [Programs.gsCoef_of_ne cl x hm, zero_smul, map_zero]
+  rw [Programs.gsDir_eq, map_smul, gsRes, map_sub, hsum, hx t le_rfl rfl, sub_zero, smul_zero]
 
 /-! ### The consumer set -/
 
@@ -85,15 +121,34 @@ def mmat (C : Finset (Fin M)) (t : ℕ) : Fin 2 := if mat t ∈ C ∧ tr t = fal
 /-- The merged class map's direction flag: every instruction counts as forward. -/
 def mtr : ℕ → Bool := fun _ => false
 
+lemma mmat_eq_zero (C : Finset (Fin M)) (t : ℕ) :
+    mmat mat tr C t = 0 ↔ mat t ∈ C ∧ tr t = false := by
+  by_cases h : mat t ∈ C ∧ tr t = false
+  · simp [mmat, h]
+  · simp [mmat, h]
+
 lemma usesC_false (C : Finset (Fin M)) : usesC mat tr C false K = uses (mmat mat tr C) mtr 0 false K := by
   ext t
   by_cases h : mat t ∈ C ∧ tr t = false <;> simp [usesC, uses, mmat, mtr, h]
 
-/-- PLAN. `Finset.card_eq_sum_card_fiberwise` with f := fun t => mat t, then `filter_filter` to identify each fibre
-    with `uses mat tr w b K`. -/
+/-- The uses of the consumer set are counted by summing the uses of each consumer. -/
 lemma card_usesC (C : Finset (Fin M)) (b : Bool) :
     (usesC mat tr C b K).card = ∑ w ∈ C, (uses mat tr w b K).card := by
-  sorry
+  have hf : ∀ w ∈ C, (usesC mat tr C b K).filter (fun t => mat t = w) = uses mat tr w b K := by
+    intro w hw
+    ext t
+    simp only [usesC, uses, filter_filter, mem_filter, mem_univ, true_and]
+    constructor
+    · rintro ⟨⟨_, hb⟩, hm⟩
+      exact ⟨hm, hb⟩
+    · rintro ⟨hm, hb⟩
+      have hmem : mat t ∈ C := by
+        rw [hm]
+        exact hw
+      exact ⟨⟨hmem, hb⟩, hm⟩
+  rw [card_eq_sum_card_fiberwise (f := fun t : Fin K => mat t) (s := usesC mat tr C b K) (t := C)
+    (fun t ht => (mem_filter.1 ht).2.1)]
+  exact sum_congr rfl fun w hw => congrArg Finset.card (hf w hw)
 
 variable (G : Fin N → Fin K → ℝ) (C : Finset (Fin M))
 
@@ -104,33 +159,77 @@ lemma merged_orthon : ∀ t ∈ usesC mat tr C false K, ∀ t' ∈ usesC mat tr 
   rw [usesC_false]
   exact qd_orthon (mmat mat tr C) mtr X G
 
-/-- PLAN. `qd_support (mmat mat tr C) mtr X G` at w := 0, b := false; its hypothesis is `hx`, since
-    `mmat mat tr C t = 0 ↔ mat t ∈ C ∧ tr t = false`. -/
+/-- The merged forward directions inherit the common coordinate support of the consumer inputs. -/
 lemma merged_support {d : ℕ}
     (hx : ∀ t < K, mat t ∈ C → tr t = false → ∀ i : Fin N, d ≤ (i : ℕ) → xin X G t i = 0) :
     ∀ t ∈ usesC mat tr C false K, ∀ i : Fin N, d ≤ (i : ℕ) →
       qd (cls (mmat mat tr C) mtr) X G t i = 0 := by
-  sorry
+  have hs : ∀ t < K, mmat mat tr C t = 0 → mtr t = false →
+      ∀ i : Fin N, d ≤ (i : ℕ) → xin X G t i = 0 := by
+    intro t ht hm _
+    obtain ⟨hmem, htr⟩ := (mmat_eq_zero mat tr C t).1 hm
+    exact hx t ht hmem htr
+  intro t ht i hi
+  rw [usesC_false] at ht
+  obtain ⟨hm, hb⟩ := (mem_filter.1 ht).2
+  exact qd_support (mmat mat tr C) mtr X G hs t t.isLt hm hb i hi
 
-/-- The complement projection of the merged forward span kills every consumer forward input.
-    PLAN. `xin_span (mmat mat tr C) mtr X G` (w := 0, b := false) writes xin t as Σ_{s ≤ t, merged} ⟨q̃_s, x⟩ q̃_s;
-    push the sum through (`mul_sum`, `sum_comm`), each term is 0 by `projC_q` (with `merged_orthon`,
-    `merged_support`), the index s : Fin (t + 1) read as ⟨s, _⟩ : Fin K in `usesC`. -/
+/-- The complement projection of the merged forward span kills every consumer forward input. -/
 lemma projC_merged_xin {d : ℕ}
     (hx : ∀ t < K, mat t ∈ C → tr t = false → ∀ i : Fin N, d ≤ (i : ℕ) → xin X G t i = 0)
     {t : ℕ} (ht : t < K) (hm : mat t ∈ C) (htr : tr t = false) (i : Fin N) :
     ∑ j, projC (usesC mat tr C false K) (fun s => qd (cls (mmat mat tr C) mtr) X G s) d i j * xin X G t j = 0 := by
-  sorry
+  have hmt : mmat mat tr C t = 0 := (mmat_eq_zero mat tr C t).2 ⟨hm, htr⟩
+  rw [xin_span (mmat mat tr C) mtr X G hmt (show mtr t = false from rfl)]
+  simp only [Finset.sum_apply, mul_sum]
+  rw [sum_comm]
+  refine sum_eq_zero fun s _ => ?_
+  by_cases hs : mmat mat tr C s = 0 ∧ mtr s = false
+  · simp only [if_pos hs, Pi.smul_apply, smul_eq_mul]
+    have hst := s.isLt
+    let sK : Fin K := ⟨s, by omega⟩
+    have hsC : mat s ∈ C ∧ tr s = false := (mmat_eq_zero mat tr C s).1 hs.1
+    have hmem : sK ∈ usesC mat tr C false K := mem_filter.2 ⟨mem_univ _, hsC⟩
+    have hq := projC_q (merged_orthon mat tr X G C) (merged_support mat tr X G C hx) hmem i
+    calc
+      _ = dot (qd (cls (mmat mat tr C) mtr) X G s) (xin X G t) *
+          ∑ j, projC (usesC mat tr C false K)
+            (fun a => qd (cls (mmat mat tr C) mtr) X G a) d i j *
+              qd (cls (mmat mat tr C) mtr) X G s j := by
+        rw [mul_sum]
+        exact sum_congr rfl fun j _ => by ring
+      _ = 0 := by rw [hq, mul_zero]
+  · simp only [if_neg hs, Pi.zero_apply, mul_zero, sum_const_zero]
 
-/-- The complement projection of the merged forward span kills every per-matrix forward direction of a consumer.
-    PLAN. `gsDir_ker (cls mat tr) (xin X G)` with L := the linear map z ↦ (i ↦ Σ_j projC … i j * z j)
-    (`Matrix.toLin'` or an explicit `LinearMap`); its hypothesis at a ≤ t with `cls mat tr a = cls mat tr t`
-    (`cls_eq_iff`: mat a = w, tr a = false) is `projC_merged_xin`. Then `qd = (√N)⁻¹ • gsDir` and `map_smul`. -/
+/-- The complement projection of the merged forward span kills every per-matrix forward direction of a consumer. -/
 lemma projC_merged_qd {d : ℕ}
     (hx : ∀ t < K, mat t ∈ C → tr t = false → ∀ i : Fin N, d ≤ (i : ℕ) → xin X G t i = 0)
     {t : ℕ} (ht : t < K) (hm : mat t ∈ C) (htr : tr t = false) (i : Fin N) :
     ∑ j, projC (usesC mat tr C false K) (fun s => qd (cls (mmat mat tr C) mtr) X G s) d i j
       * qd (cls mat tr) X G t j = 0 := by
-  sorry
+  let P := projC (usesC mat tr C false K) (fun s => qd (cls (mmat mat tr C) mtr) X G s) d
+  let L : (Fin N → ℝ) →ₗ[ℝ] (Fin N → ℝ) :=
+    { toFun := fun z i => ∑ j, P i j * z j
+      map_add' := fun u v => by
+        funext i
+        change ∑ j, P i j * (u j + v j) = (∑ j, P i j * u j) + ∑ j, P i j * v j
+        simp only [mul_add, sum_add_distrib]
+      map_smul' := fun c z => by
+        funext i
+        change ∑ j, P i j * (c * z j) = c * ∑ j, P i j * z j
+        rw [mul_sum]
+        exact sum_congr rfl fun j _ => by ring }
+  have hker : L (gsDir (cls mat tr) (xin X G) t) = 0 := by
+    apply gsDir_ker (cls mat tr) (xin X G) L t
+    intro a ha hc
+    obtain ⟨hma, htra⟩ := (cls_eq_iff mat tr).1 hc
+    have hmem : mat a ∈ C := by
+      rw [hma]
+      exact hm
+    funext j
+    exact projC_merged_xin mat tr X G C hx (ha.trans_lt ht) hmem (htra.trans htr) j
+  have hq : L (qd (cls mat tr) X G t) = 0 := by
+    rw [qd, map_smul, hker, smul_zero]
+  exact congrFun hq i
 
 end TensorEngine.TransposeBounds

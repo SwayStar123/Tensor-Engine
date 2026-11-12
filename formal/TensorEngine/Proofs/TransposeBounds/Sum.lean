@@ -17,16 +17,52 @@ namespace TensorEngine.TransposeBounds
 
 variable {M N K : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : InMap)
 
-/-- The failure of a site's band is a measurable event of the answers.
-    PLAN. As `hSm` in `transpose_sandwich_program`: with `hF := measurable_Fprog mat tr X hX (n := N) K`,
-    `measurable_xin_of hX hF k` and `measurable_colOf_of hF k` make Din, Σ_j Γ_j², Σ_j y_j Γ_j and Σ_j [j < d] y_j²
-    measurable in A (finite sums, `measurable_pi_apply`; the `if (j : ℕ) < d` by cases); `SiteOK` is a conjunction
-    of three `≤` between measurable functions (`measurableSet_le`, `.and`, `.not`). -/
+/-- The failure of a site's band is a measurable event of the answers. -/
 lemma measurableSet_siteBad (hX : Meas X) (S : Finset (Fin K)) (ε R : ℝ) (d a : ℕ) :
     MeasurableSet {A : Fin N → Fin K → ℝ | ¬ SiteOK ε R d (∑ k ∈ S, ∑ i, xin X (Fprog mat tr X K A) k i ^ 2)
       (xin X (Fprog mat tr X K A) a)
       (fun j => ∑ k ∈ S, if (j : ℕ) < d then √N * colOf (Fprog mat tr X K A) k j else 0)} := by
-  sorry
+  have hF := measurable_Fprog mat tr X hX (n := N) K
+  have hx := fun k => measurable_xin_of hX hF k
+  have hg := fun k => measurable_colOf_of hF k
+  have hD : Measurable fun A : Fin N → Fin K → ℝ =>
+      ∑ k ∈ S, ∑ i, xin X (Fprog mat tr X K A) k i ^ 2 := by
+    refine Finset.measurable_sum _ fun k _ => Finset.measurable_sum _ fun i _ => ?_
+    exact ((measurable_pi_apply i).comp (hx k)).pow_const 2
+  have hΓ : ∀ j : Fin N, Measurable fun A : Fin N → Fin K → ℝ =>
+      ∑ k ∈ S, if (j : ℕ) < d then √N * colOf (Fprog mat tr X K A) k j else 0 := by
+    intro j
+    refine Finset.measurable_sum _ fun k _ => ?_
+    by_cases hj : (j : ℕ) < d
+    · simp only [hj, ite_true]
+      exact measurable_const.mul ((measurable_pi_apply j).comp (hg k))
+    · simp only [hj, ite_false]
+      exact measurable_const
+  have hΓ2 : Measurable fun A : Fin N → Fin K → ℝ =>
+      ∑ j, (∑ k ∈ S, if (j : ℕ) < d then √N * colOf (Fprog mat tr X K A) k j else 0) ^ 2 :=
+    Finset.measurable_sum _ fun j _ => (hΓ j).pow_const 2
+  have hdot : Measurable fun A : Fin N → Fin K → ℝ =>
+      ∑ j, xin X (Fprog mat tr X K A) a j *
+        (∑ k ∈ S, if (j : ℕ) < d then √N * colOf (Fprog mat tr X K A) k j else 0) :=
+    Finset.measurable_sum _ fun j _ => ((measurable_pi_apply j).comp (hx a)).mul (hΓ j)
+  have hy2 : Measurable fun A : Fin N → Fin K → ℝ =>
+      ∑ j : Fin N, if (j : ℕ) < d then xin X (Fprog mat tr X K A) a j ^ 2 else 0 := by
+    refine Finset.measurable_sum _ fun j _ => ?_
+    by_cases hj : (j : ℕ) < d
+    · simp only [hj, ite_true]
+      exact ((measurable_pi_apply j).comp (hx a)).pow_const 2
+    · simp only [hj, ite_false]
+      exact measurable_const
+  have hb : Measurable fun A : Fin N → Fin K → ℝ =>
+      SiteOK ε R d (∑ k ∈ S, ∑ i, xin X (Fprog mat tr X K A) k i ^ 2)
+        (xin X (Fprog mat tr X K A) a)
+        (fun j => ∑ k ∈ S, if (j : ℕ) < d then √N * colOf (Fprog mat tr X K A) k j else 0) := by
+    unfold SiteOK
+    exact (measurableSet_setOfPred.1 (measurableSet_le (measurable_const.mul hD) (hΓ2.div_const _))).and
+      ((measurableSet_setOfPred.1 (measurableSet_le (hΓ2.div_const _) (measurable_const.mul hD))).and
+        (measurableSet_setOfPred.1
+          (measurableSet_le (hdot.pow_const 2) ((measurable_const.mul hy2).mul hΓ2))))
+  exact measurableSet_setOfPred.2 hb.not
 
 /-- **P51 §4.5 on the executed program.** Sources w ∈ Wc as in `transpose_sandwich_program` (top-left m_w × d_w
     blocks, forward inputs supported on the first d_w coordinates, transposed ones on the first m_w, at most `cap`
