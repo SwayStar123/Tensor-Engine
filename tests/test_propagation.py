@@ -16,7 +16,8 @@ from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, der
                            rules, solve)
 from tensor_engine.assumptions import Checked, Verdict
 from tensor_engine.errors import ScaleTooComplex
-from tensor_engine.exponents import ONE, mono_max, mono_min
+from tensor_engine import exponents
+from tensor_engine.exponents import ONE, mono_max, mono_min, witness
 from tensor_engine import provenance
 from tensor_engine.provenance import (built_parts, contractions, damp_propagation, derive_propagation,
                                       extrapolate_propagation)
@@ -544,3 +545,56 @@ def test_the_two_consumer_fixed_point_equations_have_one_solution():
         for A, B in consumers:
             xu = x(T, A, B)
             assert abs(xu - min(A, B + T - xu)) < F(1, 10 ** 6) or xu == A
+
+
+# ----- a gradient's part relative to its whole past the scale cap (`provenance._relative`) -------------------------
+
+def relative_case():
+    """(part, whole, their exact ratio capped at 1: 20 monomials) over three axes."""
+    n, depth, g = Mono.of(n=1), Mono.of(depth=1), Mono.of(g=1)
+    whole = mono_max([mono_min([n, depth]), mono_min([depth * F(1, 2), g]), mono_min([n * F(1, 2), g * 2])])
+    part = mono_max([mono_min([n * F(1, 2), depth]), mono_min([g * F(1, 2), n])])
+    return part, whole, (part - whole).min(ONE)
+
+
+def monomials(x) -> int:
+    return sum(map(len, exponents._groups(x)))
+
+
+def test_relative_part_is_exact_within_the_cap():
+    part, whole, exact = relative_case()
+    notes = []
+    assert exponents.exact_key(provenance._relative(part, whole, notes)) == exponents.exact_key(exact)
+    assert notes == []
+
+
+@pytest.mark.parametrize("cap", [3, 6, 8, 12, 19])
+def test_relative_part_past_the_cap_is_an_upper_bound(cap, monkeypatch):
+    """Under a cap below the exact ratio's size the reading never raises, is at least the exact ratio on every ray
+    (`Envelope.le`), at most 1, within the cap, and noted."""
+    part, whole, exact = relative_case()
+    assert monomials(exact) > cap
+    notes = []
+    with monkeypatch.context() as m:
+        m.setattr(exponents, "MAX_MONOMIALS", cap)
+        bound = provenance._relative(part, whole, notes)
+    assert exact.le(bound) and bound.le(ONE)
+    assert monomials(bound) <= cap
+    assert len(notes) == 1 and "an upper bound" in notes[0]
+
+
+def test_relative_part_read_from_the_wrong_side_under_states(monkeypatch):
+    """Negative controls: the whole raised instead of lowered (a monomial above each of its groups), and the exact
+    ratio's per-axis product, both fall below the exact ratio on a joint ray; `_relative`'s bound has no such ray."""
+    part, whole, exact = relative_case()
+    above = mono_max(Mono.from_dict({a: max(m.get(a) for m in g) for a in whole.axes})
+                     for g in exponents._groups(whole))
+    assert whole.le(above)
+    assert witness(exact, (part - above).min(ONE)) is not None
+    n, depth = Mono.of(n=1), Mono.of(depth=1)
+    ratio = (ONE - mono_max([n, depth])).min(ONE)
+    product = Mono.from_dict({a: ratio.get(a) for a in ratio.axes})
+    assert witness(ratio, product) is not None
+    with monkeypatch.context() as m:
+        m.setattr(exponents, "MAX_MONOMIALS", 8)
+        assert witness(exact, provenance._relative(part, whole, [])) is None

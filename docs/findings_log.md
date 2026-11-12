@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-12 — A built share is certified by T(s) <= s, not by the side the iteration starts from
+
+Task 132. With c(s), b(s) the changes and built parts evaluated at shares s (both nondecreasing in s) and
+T(s) = min(1, b(s) / c(s)): if T(s) <= s, then c(s) is also the least fixed point with the built sizes held at
+c(s) s, and b(s) <= c(s) s, so every size read is a pre-fixed point of the system in absolute sizes (Knaster-Tarski:
+at least the least one, the sizes reached from no change). The fixed-point test `_derived_propagation` already makes
+is that certificate, from either start. Shares are not order-preserving (a lower share is read against a smaller
+change), so T is not monotone: an iterate that is not a fixed point is not certified, the least fixed point is not
+proved reached from either side (open, P65), and a stream led by its coherent built term has no finite fixed point in
+shares (c = max(c0, gain s c): the truth s = 1/gain reads c0). Task 131's moe1 / moe4 cap elsewhere, by the code
+path (not re-run): a capped use is pinned and the derivation at the bound returned, so the bound is evaluable; the
+cap is `through - grad` (negating an envelope gradient), now read at a sound upper bound (`provenance._relative`).
+
 ## 2026-11-12 — A jumping built share has no envelope; the per-axis product under-read it, a pre-fixed point bounds it
 
 Task 132. A built-part evaluation scales every update by its share (<= 0), which can turn a block's gain on its stream

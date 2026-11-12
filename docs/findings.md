@@ -559,6 +559,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A built share is certified by T(s) <= s, not by the side the iteration starts from](findings_log.md#2026-11-12--a-built-share-is-certified-by-ts--s-not-by-the-side-the-iteration-starts-from)
 - [A jumping built share has no envelope; the per-axis product under-read it, a pre-fixed point bounds it](findings_log.md#2026-11-12--a-jumping-built-share-has-no-envelope-the-per-axis-product-under-read-it-a-pre-fixed-point-bounds-it)
 - [The desiderata are never derived: four break-it rounds refuted the absorbed-change reading](findings_log.md#2026-11-12--the-desiderata-are-never-derived-four-break-it-rounds-refuted-the-absorbed-change-reading)
 - [A Muon router is refused at every reading; a mean-zero write through a per-layer buffer is stated](findings_log.md#2026-11-11--a-muon-router-is-refused-at-every-reading-a-mean-zero-write-through-a-per-layer-buffer-is-stated)

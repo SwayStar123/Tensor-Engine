@@ -105,11 +105,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   input, so `Reshape.axis_links` refuses every 2-D conv to token front-end (hf_vit, timm-ViT, the UNet; out of the
   limit's reach before too): record a spatial linear's executed layout (`Linear.output_layout`).
   → `research/tp_calculator.md` "The limit as the reference"
-- **Capped built shares (DeepSeek / Adam, task 131's Llama-MoE).** Built-part streams that jump or outgrow the cap are
-  bounded at pre-fixed points (task 132); what still caps is an upstream parameter's share `through - grad` in
-  `provenance.built_parts` (negating an envelope gradient: 34 > 32 on moe1 / moe4's w1, w3). Its min over the
-  gradient's leading groups is a sound bound but then `_verify_sampled_rules` fails (mu[w2] rendered −5/32, certified
-  −1/8 at granularity 9/8). The Llama-MoE derivation went 43 s -> 168 s with the bounds.
+- **Capped built shares (DeepSeek / Adam, task 131's Llama-MoE).** A part relative to its whole past the cap
+  (`through - grad`, a share) is read at a sound upper bound (`provenance._relative`: the whole's groups exact, at a
+  monomial below, or dropped). Not run on moe1 / moe4 yet (written on the local PC): the earlier leading-groups bound
+  got past the cap, then `_verify_sampled_rules` failed (mu[w2] rendered −5/32, certified −1/8 at granularity 9/8)
+  and the share iteration did not settle (476 s). Open theory: the least fixed point's certificate and the best
+  bound under a budget (`results/pro_prompts/P65_*`).
 - **Bounded built shares, executed.** Check `built shares bounded` through the shipped ops (`validate.measure` on
   jumping_stream raises KeyError 'stream' for a hand-written stream graph) and find a real graph just outside the guard
   (a no-threshold or non-monotone built stream) for a negative control.

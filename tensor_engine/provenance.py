@@ -53,7 +53,7 @@ from . import fixpoint, lineage, rule_memo
 from .assumptions import BroadcastMean, Checked, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
 from .errors import ScaleTooComplex
-from .exponents import ONE, Mono, mono_max
+from .exponents import ONE, Mono, Scale, _groups, message, mono_max, mono_min
 from .bitmask import Registry
 from .graph import Graph, Param, Tensor, along_scale
 from .param_geometry import is_lookup_input
@@ -1119,7 +1119,7 @@ class BuiltPart:
             return None
         if self.capped is not None:     # the bound, unsubtracted: negating an envelope change can outgrow the cap
             return ONE
-        return (self.built - self.change).min(ONE)
+        return _relative(self.built, self.change, [])       # past the cap an upper bound, noted by `built_parts`
 
     def __str__(self) -> str:
         share = "none" if self.share is None else str(self.share)
@@ -1254,9 +1254,9 @@ def built_parts(d) -> list[BuiltPart]:
                         seeds.setdefault(v.inputs[0], []).append(gx)
             ctx.unsettled = []
             through, _ = solve._backward(graph, acts, scales, ctx, seeds)
-            scaled = {}
+            scaled, truncated = {}, []
             for name, s in scales.items():
-                built = mono_max((through[o.output] - grad[o.output]).min(ONE) for o in graph.ops
+                built = mono_max(_relative(through[o.output], grad[o.output], truncated) for o in graph.ops
                                  if o.param is graph.params[name] and through[o.output] is not None
                                  and grad[o.output] is not None)
                 scaled[name] = s if s.mu is None else replace(s, mu=None if built is None else s.mu + built)
@@ -1274,11 +1274,42 @@ def built_parts(d) -> list[BuiltPart]:
         except ScaleTooComplex as error:        # this use alone is read at the bound; the others keep their shares
             parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole, whole, settled, str(error)))
             continue
-        parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole,
-                               mono_max(v for v in (built, forward) if v is not None),
+        built = mono_max(v for v in (built, forward) if v is not None)
+        if built is not None:
+            _relative(built, whole, truncated)      # the share (`BuiltPart.share`): its bound past the cap is noted
+        parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole, built,
                                settled and ctx.settled and built_settled and forward_settled,
-                               bounded=bounds + forward_bounds))
+                               bounded=tuple(dict.fromkeys(truncated)) + bounds + forward_bounds))
     return parts
+
+
+def _relative(part: Scale, whole: Scale, truncated: list[str]) -> Scale:
+    """``part`` relative to ``whole``, at most 1: min(1, min over whole's groups G of part / min G), exactly where that
+    fits the scale cap. Past it each group that does not fit is read at a monomial below it (`solve._floor`) or, where
+    that does not fit either, dropped, the groups leading ``whole`` on an axis first: lowering or dropping a group
+    raises the min, so an upper bound (sound: every size is monotone in a share), noted in ``truncated``."""
+    from . import solve
+    try:
+        return (part - whole).min(ONE)
+    except ScaleTooComplex as error:
+        why = error
+    groups = [mono_min(g) for g in _groups(whole)]
+    axes = sorted(part.axes | whole.axes)
+    leading = [g for g in groups if any(g.get(a) == whole.get(a) for a in axes)]
+    bound, loosened = ONE, 0
+    for g in leading + [g for g in groups if g not in leading]:
+        for below in (g, solve._floor(g)):
+            try:
+                bound = (part - below).min(bound)
+                break
+            except ScaleTooComplex:
+                continue
+        loosened += below is not g
+    if loosened:
+        with message():
+            truncated.append(f"a part relative to its whole {whole} ({why}) read at {bound}: an upper "
+                             f"bound, {loosened} of the whole's {len(groups)} parts lowered or dropped")
+    return bound
 
 
 def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None, bool, tuple[str, ...]]:
