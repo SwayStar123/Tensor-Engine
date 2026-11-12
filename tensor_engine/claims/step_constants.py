@@ -27,6 +27,8 @@ normalised sphere step divides by). Gaussian constants enter only through the ex
     (the chi mean sigma sqrt(2) Gamma((K + 1)/2) / Gamma(K / 2) between them is classical, not proved here);
   * `softmax_backward_second_moment`: the exact second moment of the softmax backward map for uncorrelated weight
     gradients, Sum_k p_k^2 (1 - 2 p_k + Sum_j p_j^2) sigma^2 (attention's backward constant).
+  * `weighted_sum_fourth_moment`: E (Sum_k c_k v_k)^4 = 3 (Sum c^2)^2 + (kappa - 3) Sum c^4 for independent unit v of
+    fourth moment kappa (a pool's kurtoses).
 
 What is NOT stated here: the forward and backward constants of linear maps, norms, activations and attention are the exact
 identities of areas Linear, Norm, Elementwise, ActLower and Attention (`linear_init_forward`, `rms_norm_backward`,
@@ -273,6 +275,30 @@ SOFTMAX_BACKWARD_SECOND_MOMENT = ConstClaim(
 """,
 )
 
+def weighted_sum_fourth_moment(c2, c4, kappa):
+    """E (Sum_k c_k v_k)^4 from Sum c^2 and Sum c^4 for independent zero-mean unit v of fourth moment ``kappa``."""
+    return 3 * c2 ** 2 + (kappa - 3) * c4
+
+
+WEIGHTED_SUM_FOURTH_MOMENT = ConstClaim(
+    name="weighted_sum_fourth_moment",
+    used_by=_USED_BY_SIDE + ": the kurtoses of a pool's output and gradients (`pool._slot_kurtoses`)",
+    statement=("For independent zero-mean v_k of second moment 1 and fourth moment kappa and fixed weights c (a pool's "
+               "softmax weights p for its output, p_s (e_s - p) for its logits' gradient): E (Sum_k c_k v_k)^4 = "
+               "3 (Sum_k c_k^2)^2 + (kappa - 3) Sum_k c_k^4, the fourth moment of an independent sum "
+               "(`SignStein.sum_fourth`). The weights' law, which the engine averages over by fixed-seed draws, is not "
+               "part of it."),
+    terms=(),
+    formula=weighted_sum_fourth_moment,
+    lean_identity=PROBABILITY + """
+  (n : ℕ) (v : Fin n → Ω → ℝ) (c : Fin n → ℝ) (κ : ℝ),
+  iIndepFun v → (∀ k, MemLp (v k) 4) → (∀ k, ∫ ω, v k ω = 0) → (∀ k, ∫ ω, v k ω ^ 2 = 1) →
+  (∀ k, ∫ ω, v k ω ^ 4 = κ) →
+  ∫ ω, (∑ k, c k * v k ω) ^ 4 = 3 * (∑ k, c k ^ 2) ^ 2 + (κ - 3) * ∑ k, c k ^ 4
+""",
+)
+
+
 def shared_energy_factor(shared: float, share: float) -> float:
     """The coherent function-space energy of a step over its aligned energy: 1 + share^2 (R - 1), R = K tr((S M)^2) / tr(S M)^2
     (`use_kernels.Coherence.shared`) and ``share`` the correlation of two uses' Jacobians to the logits (the claim's prose
@@ -430,7 +456,7 @@ READOUT_COHERENCE = ConstClaim(
 )
 
 CLAIMS = (STEP_GAUSSIAN_ATOMS, STEP_FIRST_ORDER_GAIN, STEP_GAIN_GAUSSIAN, STEP_FUNCTION_SPACE_SIGN, STEP_NORM_MEAN,
-          SOFTMAX_BACKWARD_SECOND_MOMENT, STEP_FUNCTION_SPACE_COHERENT, READOUT_COHERENCE,
+          SOFTMAX_BACKWARD_SECOND_MOMENT, WEIGHTED_SUM_FOURTH_MOMENT, STEP_FUNCTION_SPACE_COHERENT, READOUT_COHERENCE,
           QUINTIC_DIVIDED_DIFFERENCE)
 
 # further Lean theorems whose axioms the tests check
