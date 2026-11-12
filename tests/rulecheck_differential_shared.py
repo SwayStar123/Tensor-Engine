@@ -314,7 +314,7 @@ def grouped_routed_graph(*, zero_init: bool = False) -> Graph:
     inp, members = g.dim("in", width=1), g.dim("members", groups=1)
     active, out = g.dim("active", experts=1), g.dim("out", width=1)
     y = g.grouped(g.input("x", inp, encoding="dense"), members, out, "W_group", zero_init=zero_init)
-    y.producer.attrs.update(support_over=members, support=active.size)
+    y.producer.attrs.update(support_over=members, support=active.size, support_spreads=())
     g.loss(g.linear(g.reshape(y, (g.dim("flat", width=1, groups=1),), "flat"), g.dim("classes"), "W_out"))
     return g
 
@@ -390,7 +390,7 @@ def routed_linear_graph(*, transpose: bool = False) -> Graph:
         op = g.linear(g.input("x", out, encoding="dense"), (block, inp), "WT", shared="W").producer
     else:
         op = g.linear(g.input("x", inp, encoding="dense"), (block, out), "W").producer
-    op.attrs.update(support_over=block, support=Mono())
+    op.attrs.update(support_over=block, support=Mono(), support_spreads=())
     g.loss(op.output)
     return g
 
