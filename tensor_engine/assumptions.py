@@ -534,6 +534,24 @@ UNDRAWN_INIT_READING = Stated(
     "inputs of nonzero mean.",
 )
 
+FACTORISED_RATE_SPLIT = Stated(
+    "factorised rate split",
+    "A group matched to the m factors of one composed map (`roles.factor_chains`), or the reverse, conserves its "
+    "first-order output rate over them, split flat as C1's shared mode (docs/research/cross_arch_constants.md): "
+    "sum_i kappa_i c_i = kappa_g c_g, each factor carrying 1/m of it. A matching policy, not derived: the split among "
+    "the factors is a flat direction to first order only. A gain or norm weight between the factors is a separate "
+    "multiplier, matched on its own, outside the conserved sum.",
+)
+
+KAPPA_AT_INIT = Stated(
+    "kappa at init",
+    "A group's kappa is its first step's output change at init along -dL/df per unit base lr "
+    "(`StepConstants.function_space` aligned, exact to first order, at most the whole change ||Delta f||), with "
+    "Adam's sqrt(B_g) inside; not Theorem S's directional derivative at a trained checkpoint. Its ratio stands for "
+    "kappa_g / kappa_h as in (Q), where the rate reducing each mode's residual is the gradient-aligned one, and only "
+    "while each group's step keeps its init alignment.",
+)
+
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
     "The backward product W0^T g of a random init matrix is read at its CLT size over fan-out "

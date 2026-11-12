@@ -1190,8 +1190,7 @@ def test_unfold_limit_rejects():
         "limit": (lambda: rule.limit(op, None, [], 0, "unfold@0"),
                   f"unfold@0: unfold TP requires {covariance} statistics"),
         "predict": (lambda: rule.predict(op, [], None), f"{op.output.name}: unfold moment statistics are not implemented"),
-        "first_step": (lambda: rule.first_step(op, [], None, None),
-                       f"{op.output.name}: unfold requires first-step gradient statistics"),
+        "first_step": (lambda: rule.first_step(op, [], None, None), rule.first_step_excluded),
         "limit_fluctuation": (lambda: rule.limit_fluctuation(op, None, 0, None, None),
                               f"{op.output.name}: unfold fluctuation requires {covariance} statistics"),
     }

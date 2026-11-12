@@ -16,8 +16,10 @@ a base-constant vector $c\in\mathbb R_{>0}^{G_X}$ (lr constants; the $\epsilon$ 
 functionals). $R_X(c)$ is the init-averaged expected terminal loss; $c^*_X$ a minimiser.
 
 **Role matching $\pi$** is a partial injection $G_A\to G_B$ defined from structure only: equal `ParamGeometry`
-(fan growth, input norm, lookup-only, vector), equal assigned transform and manifold, equal derived exponents
-(`Rule`), and the same stream position (reads a graph input, written to the loss, inside a residual branch).
+(fan growth, input norm, lookup-only, vector), equal assigned transform and manifold, equal derived forward exponents
+(`Rule` init and multiplier; the lr / ε / decay exponents carry the gradient's scale, which the Jacobian and exposure
+changes move), and the same stream position (reads a graph input, written to the loss, inside a residual branch);
+executed as `cross_arch.architecture_part`.
 For Llama → V4.1 this matches embedding, head and final gain, K / V ↔ the shared KV latent (both fixed fan-out when
 the GQA KV heads are held fixed), W_o ↔ `wo_b`, the FFN gate / up / down ↔ the shared expert, and the FFN ↔ each
 routed expert up to the exposure $k/N$ of its gradient (`claims.ROUTE_BACKWARD_VALUES`). Unmatched in B: router,

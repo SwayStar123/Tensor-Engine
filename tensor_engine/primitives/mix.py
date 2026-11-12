@@ -20,6 +20,7 @@ from __future__ import annotations
 import math
 
 from .. import lineage, provenance, rulelang, rules
+from ..errors import FirstStepRefused
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, VALUES_GRADIENT_INDEPENDENCE,
                            Coherence, Stated)
 from ..capture import averaged
@@ -341,9 +342,9 @@ class Mix(Primitive):
         from ..step_constants import StepRule, product_stat, scaled
         from ..use_kernels import Uses
         if op.attrs.get("keys") is not None:
-            raise NotImplementedError("first-step coefficients of mix over pair values: the weights are shared over the keys")
+            raise FirstStepRefused("first-step coefficients of mix over pair values: the weights are shared over the keys")
         if op.attrs.get("targets"):
-            raise NotImplementedError("first-step coefficients of mix with target dims: each value feeds every target")
+            raise FirstStepRefused("first-step coefficients of mix with target dims: each value feeds every target")
         w, x = xs
         s = sc.ctx.factor(op)
         n = sc.ctx.numel(op.attrs["over"])

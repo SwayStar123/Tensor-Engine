@@ -22,6 +22,7 @@ import math
 from typing import Literal, get_args
 
 from .. import rulelang, rules
+from ..errors import FirstStepRefused
 from ..assumptions import Stated
 from ..capture import averaged
 from ..exponents import ONE, Mono
@@ -194,11 +195,11 @@ class Dropout(Primitive):
         if not sc.ctx.training:
             return StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True)
         if op.attrs["per"] != "coordinate":
-            raise NotImplementedError("first-step coefficients of dropout with one mask per example: the mask scales a whole "
-                                      "example's gradient at once, so the gradient entries are not independent given the mask")
+            raise FirstStepRefused("first-step coefficients of dropout with one mask per example: the mask scales a whole "
+                                   "example's gradient at once, so the gradient entries are not independent given the mask")
         if op.inputs[0] in sc.ctx.notes:
-            raise NotImplementedError("first-step coefficients of dropout on attention probabilities: attend reads the "
-                                      "softmax's weights (`ctx.notes`), not the dropped ones")
+            raise FirstStepRefused("first-step coefficients of dropout on attention probabilities: attend reads the "
+                                   "softmax's weights (`ctx.notes`), not the dropped ones")
         q = 1.0 - rate(op, sc.ctx)
 
         def masked(stat):

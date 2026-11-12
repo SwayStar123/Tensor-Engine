@@ -8,6 +8,7 @@ from functools import reduce
 import numpy as np
 
 from .. import lineage, provenance, rulelang, rules
+from ..errors import FirstStepRefused
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, TRAINED_GAIN_READING,
                            UNDRAWN_INIT_READING, VANISHING_Z_DOT, Decided, Decision)
 from ..crossover import BaseCount
@@ -557,8 +558,8 @@ class Linear(Primitive):
         from ..init_law import InitLaw
         from ..step_constants import GradientLaw, StepRule, dense_columns, mixed_gaussian, with_profile
         if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
-            raise NotImplementedError(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
-                                      "grouped use")
+            raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
+                                   "grouped use")
         ctx, p, x = sc.ctx, op.param, xs[0]
         factor, sigma, selects = ctx.factor(op), weight_std(op, ctx), _selects(op)
         rows, fan_in = ctx.numel(p.out_dims), ctx.numel(summed_side(op))
