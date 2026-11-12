@@ -22,7 +22,8 @@ through the Jacobian they share (claim `step_function_space_coherent`; `use_kern
 spectral transforms `ParamStep.coupling`). The constants read from the claims (area StepConstants, proved in Lean): the sign step's
 sqrt(2/pi) (`step_gaussian_atoms`), the expected gains of Gaussian backward signals (`step_gain_gaussian`), Muon's p^5(1)
 (`step_first_order_gain`), the chi mean of an input norm (`step_norm_mean`), the softmax backward second moment
-(`softmax_backward_second_moment`), the rank-cap bracket of a Muon step (`muon_rank_cap`).
+(`softmax_backward_second_moment`, a sink row's `sink_softmax_backward_second_moment`), the rank-cap bracket of a Muon
+step (`muon_rank_cap`).
 
 Assumptions (each says where a mismatch with a measurement could come from): (1) coordinates of forward tensors and of
 backward signals are Gaussian with the predicted second moments (the width limit at init; `gp_limit`); (2) the backward
@@ -218,6 +219,33 @@ def product_stat(sc: "StepContext", g: Stat, x: Stat, count: float = 1.0) -> Sta
                   rho=uses.mean, rho_across=uses.across_mean, uses=uses,
                   loss_kernel=times_x(g.loss_kernel), share=g.share * sc.pair_correlation(x), score_rows=None)
     return out if count == 1 else replace(out, abs_mean=None, kurt=3.0, mixed=True)
+
+
+def _unit_diagonal(m) -> np.ndarray:
+    m = np.array(m, dtype=float)
+    np.fill_diagonal(m, 1.0)
+    return m
+
+
+def mapped_uses(z: Uses, h: Callable) -> Uses:
+    """The uses of a position-wise map's output whose correlation across uses is ``h`` (vectorised) of its input's ``z``,
+    entry by entry (a use stays fully correlated with itself): two uses that held the same index (correlation 1) still do,
+    two that did not now share only h(0), so the spread of the correlation shrinks by (1 - h(0))^2."""
+    shrink = (1.0 - float(h(0.0))) ** 2
+    spread = None if z.spread_within is None else shrink * z.spread_within
+    return Uses(_unit_diagonal(h(z.within)), h(z.across_matrix), spread, shrink * z.spread_across)
+
+
+def mapped_signal(sc: "StepContext", g: Stat, z: Uses, hd: Callable, factor: float, abs_mean: float,
+                  kurt: float) -> Stat:
+    """``g`` through a position-wise map's backward factor independent of it: RMS times ``factor``, the given mean absolute
+    value and kurtosis, the correlation of two uses times that of their factors (``hd`` of the inputs' ``z``; a use's
+    factor is fully correlated with itself, so the gradient's own diagonal stays), and a shared gradient keeps hd(0)."""
+    gu = sc.uses_of(g)
+    within, across = gu.within * _unit_diagonal(hd(z.within)), gu.across_matrix * hd(z.across_matrix)
+    return replace(g, rms=g.rms * factor, abs_mean=abs_mean, kurt=kurt, rho=mean_offdiagonal(within),
+                   rho_across=float(across.mean()), uses=Uses(within, across), share=g.share * float(hd(0.0)),
+                   score_rows=None)
 
 
 def _correlation(mixed: np.ndarray, parts: int) -> np.ndarray:
