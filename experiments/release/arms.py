@@ -12,7 +12,7 @@ import torch
 import torch.nn as nn
 
 from experiments.models.deepseek import DeepSeekV41, Dims, MoE
-from experiments.models.llama import Llama
+from experiments.models.llama import SCAN_CHUNK, DeltaMixer, Llama, RoutedSwiGLU
 from tensor_engine import (
     ADAM,
     Assumptions,
@@ -43,20 +43,21 @@ def _dims(cfg):
     return Dims(**cfg.dims)
 
 
-def construct(cfg, *, sparse_moe=None, indexer_loss=False):
+def construct(cfg, *, fast=None, indexer_loss=False):
+    """``fast`` (default on): the training executors (DeepSeek's sparse MoE, Llama's chunked scan and sparse experts)
+    in place of the traced reference paths they match (`assert_fast_matches_reference`)."""
     torch.manual_seed(cfg.seed)
+    fast = True if fast is None else fast
     if cfg.arch == "llama":
-        return Llama(
-            cfg.width, cfg.depth, cfg.vocab, cfg.seq, cfg.head_dim, cfg.qk_norm
-        )
-    sparse = True if sparse_moe is None else sparse_moe
+        return Llama(cfg.width, cfg.depth, cfg.vocab, cfg.seq, cfg.head_dim, cfg.qk_norm, cfg.mixer, cfg.granularity,
+                     fast)
     return DeepSeekV41(
         cfg.width,
         cfg.depth,
         cfg.experts,
         vocab=cfg.vocab,
         dims=_dims(cfg),
-        sparse_moe=sparse,
+        sparse_moe=fast,
         indexer_loss=indexer_loss,
     )
 
@@ -140,8 +141,8 @@ def _require_adamw_executes_rules(rules, model, groups):
         raise ValueError(f"engine groups missing an AdamW hyperparameter (torch would default it): {incomplete}")
 
 
-def build(cfg, *, sparse_moe=None, indexer_loss=False):
-    model = construct(cfg, sparse_moe=sparse_moe, indexer_loss=indexer_loss)
+def build(cfg, *, fast=None, indexer_loss=False):
+    model = construct(cfg, fast=fast, indexer_loss=indexer_loss)
     info = initialize(cfg, model)
     return model, make_groups(cfg, model, info), info
 
@@ -185,8 +186,8 @@ def _ordinary_groups(cfg, model, base_lr, shapes):
 def _width_scaled_shapes(cfg):
     base_cfg = _replace_width(cfg, cfg.mup_base_width)
     twice_cfg = _replace_width(cfg, 2 * cfg.mup_base_width)
-    one_model = construct(base_cfg, sparse_moe=False)
-    two_model = construct(twice_cfg, sparse_moe=False)
+    one_model = construct(base_cfg, fast=False)
+    two_model = construct(twice_cfg, fast=False)
     one = dict(one_model.named_parameters())
     two = dict(two_model.named_parameters())
     result = {}
@@ -220,13 +221,15 @@ def _replace_width(cfg, width):
     return replace(cfg, width=width)
 
 
-SCALE_FIELDS = {"width": "width", "depth": "depth", "batch": "batch_seqs", "tokens": "tokens", "experts": "experts"}
+SCALE_FIELDS = {"width": "width", "depth": "depth", "batch": "batch_seqs", "tokens": "tokens", "experts": "experts",
+                "granularity": "granularity"}
+TRACED_ONLY = ("experts", "granularity")    # scaling axes only where the config traces them
 
 
 def target_scale(cfg):
     """Absolute target values of every traced scaling axis; batch / tokens bases are the config's reference."""
     return {axis: getattr(cfg, field) for axis, field in SCALE_FIELDS.items()
-            if axis != "experts" or "experts" in cfg.trace_axes}
+            if axis not in TRACED_ONLY or axis in cfg.trace_axes}
 
 
 def _engine_key(cfg):
@@ -240,6 +243,8 @@ def _engine_key(cfg):
         cfg.experts,
         tuple((name, tuple(values)) for name, values in sorted(cfg.trace_axes.items())),
         (cfg.reference["batch_seqs"], cfg.reference["tokens"]),
+        cfg.mixer,
+        cfg.granularity,
     )
 
 
@@ -252,12 +257,12 @@ TRACE_BATCH = 8    # the trace's per-step uses equal coord's run; other stages' 
 
 def _builders(key):
     """The model builder and example input the engine traces; module conformance rebuilds the model with them."""
-    arch, dims_items, vocab, seq, head_dim, qk_norm, experts, axes_items, _ = key
+    arch, dims_items, vocab, seq, head_dim, qk_norm, experts, axes_items, _, mixer, granularity = key
     axes = dict(axes_items)
     example = lambda model: (torch.randint(0, vocab, (TRACE_BATCH, seq)),)
-    if arch == "llama":
-        builder = lambda width, depth: Llama(
-            width, depth, vocab, seq, head_dim, qk_norm
+    if arch == "llama":    # a traced granularity axis passes its own values
+        builder = lambda width, depth, granularity=granularity: Llama(
+            width, depth, vocab, seq, head_dim, qk_norm, mixer, granularity
         )
     else:
         dims = Dims(**dict(dims_items))
@@ -427,34 +432,43 @@ def apply_role_lr(traced, groups, roles, role_lr):
         group["role"] = role
 
 
-def assert_sparse_matches_dense(model, *_):
+def _fast_switch(module):
+    """(the attribute selecting ``module``'s training executor, its input width, a sequence length it accepts); None:
+    it has none."""
+    if isinstance(module, MoE):
+        return "sparse_moe", module.router.in_features, 16
+    if isinstance(module, DeltaMixer):
+        return "fast", module.wo.out_features, 2 * SCAN_CHUNK
+    if isinstance(module, RoutedSwiGLU):
+        return "fast", module.width, 16
+    return None
+
+
+def assert_fast_matches_reference(model):
+    """Every training executor of ``model`` (`_fast_switch`) matches its traced reference path in float64: the output
+    and each parameter's gradient, within 1e-10 of their largest entry."""
     generator = torch.Generator().manual_seed(1729)
     for name, module in model.named_modules():
-        if not isinstance(module, MoE):
+        if (switch := _fast_switch(module)) is None:
             continue
-        dense = copy.deepcopy(module).double()
-        sparse = copy.deepcopy(module).double()
-        dense.sparse_moe = False
-        sparse.sparse_moe = True
-        width = module.router.in_features
-        x = torch.randn(2, 16, width, dtype=torch.float64, generator=generator)
-        cotangent = torch.randn(2, 16, width, dtype=torch.float64, generator=generator)
-        dense_out, sparse_out = dense(x), sparse(x)
-        dense_out.backward(cotangent)
-        sparse_out.backward(cotangent)
-        scale = float(dense_out.detach().abs().max())
-        if not torch.allclose(dense_out, sparse_out, rtol=0, atol=1e-10 * scale):
-            raise RuntimeError(f"{name}: sparse MoE output differs from dense output")
-        for (param_name, left), (_, right) in zip(
-            dense.named_parameters(), sparse.named_parameters()
-        ):
+        attribute, width, seq = switch
+        reference = copy.deepcopy(module).double()
+        fast = copy.deepcopy(module).double()
+        setattr(reference, attribute, False)
+        setattr(fast, attribute, True)
+        x = torch.randn(2, seq, width, dtype=torch.float64, generator=generator)
+        cotangent = torch.randn(2, seq, width, dtype=torch.float64, generator=generator)
+        reference_out, fast_out = reference(x), fast(x)
+        reference_out.backward(cotangent)
+        fast_out.backward(cotangent)
+        scale = float(reference_out.detach().abs().max())
+        if not torch.allclose(reference_out, fast_out, rtol=0, atol=1e-10 * scale):
+            raise RuntimeError(f"{name}: the fast executor's output differs from the reference path's")
+        for (param_name, left), (_, right) in zip(reference.named_parameters(), fast.named_parameters()):
             grad_scale = float(left.grad.detach().abs().max())
-            if not torch.allclose(
-                left.grad, right.grad, rtol=0, atol=1e-10 * grad_scale
-            ):
-                raise RuntimeError(
-                    f"{name}.{param_name}: sparse MoE gradient differs from dense gradient"
-                )
+            if not torch.allclose(left.grad, right.grad, rtol=0, atol=1e-10 * grad_scale):
+                raise RuntimeError(f"{name}.{param_name}: the fast executor's gradient differs from the reference "
+                                   "path's")
 
 
 def parameter_counts(model):
@@ -476,12 +490,14 @@ def parameter_counts(model):
 def flops_per_token(cfg, model):
     _, nonembedding = parameter_counts(model)
     active = nonembedding
+    for module in model.modules():    # the sparse dispatch computes k of the N experts
+        if isinstance(module, (MoE, RoutedSwiGLU)):
+            routed = sum(parameter.numel() for parameter in module.parameters(recurse=False) if parameter.ndim == 3)
+            active -= routed * (1 - module.k / module.router.out_features)
     if cfg.arch == "deepseek":
-        routed_total = sum(
-            module.w_gate.numel() + module.w_up.numel() + module.w_down.numel()
-            for module in model.modules()
-            if isinstance(module, MoE)
-        )
-        active -= routed_total * (1 - 2 / cfg.experts)
-    attention = (6 if cfg.arch == "llama" else 42) * cfg.depth * cfg.seq * cfg.width
-    return 6 * active + 6 * cfg.vocab * cfg.width + attention
+        sequence = 42 * cfg.depth * cfg.seq * cfg.width
+    elif cfg.mixer == "attention":
+        sequence = 6 * cfg.depth * cfg.seq * cfg.width
+    else:    # `chunked_delta_rule`'s matmuls per position, forward and backward: ~ 3 (10 SCAN_CHUNK + 6 head_dim) width
+        sequence = 3 * cfg.depth * cfg.width * (10 * SCAN_CHUNK + 6 * cfg.head_dim)
+    return 6 * active + 6 * cfg.vocab * cfg.width + sequence

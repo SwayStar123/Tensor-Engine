@@ -55,7 +55,7 @@ def init_draws(cfg):
     left out; one whose std cannot be read raises."""
     traced, _, rules = arms._engine(cfg)
     roles = arms.engine_roles(traced)
-    model = arms.construct(cfg, sparse_moe=False, indexer_loss=cfg.arch == "deepseek")
+    model = arms.construct(cfg, fast=False, indexer_loss=cfg.arch == "deepseek")
     info = arms.initialize(cfg, model)
     if cfg.arm == "engine":
         plan = {name: (kind, value) for name, kind, value in traced.init_plan(model, rules, arms.target_scale(cfg))}

@@ -213,18 +213,18 @@ def _assumed_mfu(arch, width):
 
 
 @cache
-def _flops_per_token(arch, width, depth, seq, vocab, experts):
-    # Match arms.flops_per_token without allocating storage.
+def _flops_per_token(arch, width, depth, seq, vocab, experts, mixer="attention", granularity=0, head_dim=64):
+    # Match arms.flops_per_token without allocating storage; QK-norm changes neither parameters nor FLOPs.
     with torch.device("meta"):
         if arch == "llama":
-            model = Llama(width, depth, vocab, seq)
+            model = Llama(width, depth, vocab, seq, head_dim, mixer == "attention", mixer, granularity)
         else:
             model = DeepSeekV41(
                 width, depth, experts, vocab=vocab, dims=Dims(**DEEPSEEK_DIMS)
             )
     cfg = SimpleNamespace(
         arch=arch, depth=depth, seq=seq, width=width,
-        vocab=vocab, experts=experts,
+        vocab=vocab, experts=experts, mixer=mixer, head_dim=head_dim,
     )
     return arms.flops_per_token(cfg, model)
 
@@ -305,6 +305,8 @@ def base_config(variant, stage, arch, arm, width, depth, lr, seed, *, nodes=None
         "seq": 1024,
         "head_dim": 64,
         "qk_norm": arch == "llama",
+        "mixer": "attention",
+        "granularity": 0,
         "log2_lr": lr,
         "seed": seed,
         "batch_seqs": batch,
@@ -528,7 +530,8 @@ def seed_counts(variant, results):
 def config_gpu_hours(config):
     """A run's GPU-hours at the assumed MFU (the PROTOCOL's Compute arithmetic, no contingency)."""
     flops = _flops_per_token(
-        config["arch"], config["width"], config["depth"], config["seq"], config["vocab"], config["experts"]
+        config["arch"], config["width"], config["depth"], config["seq"], config["vocab"], config["experts"],
+        config["mixer"], config["granularity"], config["head_dim"],
     ) * config["tokens"]
     return flops / (PROTOCOL["peak_flops"] * _assumed_mfu(config["arch"], config["width"])) / 3600
 

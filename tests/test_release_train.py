@@ -22,7 +22,7 @@ from experiments.release import arms, train
 from experiments.release.arms import (
     target_scale,
     _width_scaled_shapes,
-    assert_sparse_matches_dense,
+    assert_fast_matches_reference,
     build,
     construct,
     initialize,
@@ -392,7 +392,7 @@ def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch):
     logged = {group["name"]: group for group in start["engine"]["groups"]}
     model, _, info = build(replace(cfg, role_lr={"hidden": 1.0}, engine_hold_betas=False))
     ratios = info["traced"].ratios(target_scale(cfg))
-    for name in ("blocks.0.wq.weight", "out.weight"):
+    for name in ("blocks.0.mixer.wq.weight", "out.weight"):
         engine_name = info["traced"].engine_name(name)
         expected = info["rules"][engine_name].lr.value(ratios) * 2**cfg.log2_lr
         multiplier = 3.0 if logged[name]["role"] == "hidden" else 1.0
@@ -485,7 +485,7 @@ def test_release_dims_trace_derives_and_sparse_execution_matches():
     derivation = derive_for(traced.graph, ADAM)
     assert derivation.issues == []
     model = DeepSeekV41(256, 1, 4, vocab=512, dims=dims, sparse_moe=True)
-    assert_sparse_matches_dense(model)
+    assert_fast_matches_reference(model)
 
 
 def test_llama_smoke_dims_trace_derives_with_sdpa_gqa():
@@ -524,15 +524,15 @@ def test_shards_windows_cross_file_boundaries(tmp_path):
 
 def test_sparse_moe_matches_dense_and_checker_fires(monkeypatch):
     model = DeepSeekV41(64, 1, 4, dims=Dims(), sparse_moe=True)
-    assert_sparse_matches_dense(model)
+    assert_fast_matches_reference(model)
     original = torch.Tensor.index_add_
 
     def perturbed(tensor, dim, index, source, *args, **kwargs):
         return original(tensor, dim, index, source * 1.01, *args, **kwargs)
 
     monkeypatch.setattr(torch.Tensor, "index_add_", perturbed)
-    with pytest.raises(RuntimeError, match="sparse MoE"):
-        assert_sparse_matches_dense(model)
+    with pytest.raises(RuntimeError, match="fast executor"):
+        assert_fast_matches_reference(model)
 
 
 def test_sparse_moe_runs_forward_and_backward_under_bf16_autocast():
@@ -597,8 +597,8 @@ def test_mup_classifies_every_parameter_from_its_shape(arch):
     kinds = _width_scaled_shapes(cfg)
     from experiments.release.arms import construct
 
-    small = dict(construct(cfg, sparse_moe=False).named_parameters())
-    large = dict(construct(cfg.__class__(**(cfg.__dict__ | {"width": 128})), sparse_moe=False).named_parameters())
+    small = dict(construct(cfg, fast=False).named_parameters())
+    large = dict(construct(cfg.__class__(**(cfg.__dict__ | {"width": 128})), fast=False).named_parameters())
     for name, parameter in small.items():
         ratios = [] if parameter.ndim < 2 else [b / a for a, b in zip(parameter.shape[-2:], large[name].shape[-2:])]
         expected = {
@@ -608,7 +608,7 @@ def test_mup_classifies_every_parameter_from_its_shape(arch):
         }.get(tuple(ratios))
         if ratios == [1, 2]:
             path = name.rsplit(".", 1)[0]
-            expected = "input" if isinstance(construct(cfg, sparse_moe=False).get_submodule(path), torch.nn.Embedding) else "output"
+            expected = "input" if isinstance(construct(cfg, fast=False).get_submodule(path), torch.nn.Embedding) else "output"
         if parameter.ndim < 2:
             expected = "vector"
         assert kinds[name] == expected, name

@@ -263,7 +263,7 @@ def draw_tokens(cfg, device):
 def run_sample(args, cfg, traced, positions):
     """`measure` of one freshly built model of ``cfg`` on the tokens its seed draws (one model in memory at a time)."""
     # the traced dense MoE (train checks sparse equals it), with the indexer loss train.py builds
-    model, groups, _ = build(cfg, sparse_moe=False, indexer_loss=cfg.arch == "deepseek")
+    model, groups, _ = build(cfg, fast=False, indexer_loss=cfg.arch == "deepseek")
     model.to(args.device)
     return measure(model, groups, draw_tokens(cfg, args.device), args.steps, traced.stacks, positions)
 

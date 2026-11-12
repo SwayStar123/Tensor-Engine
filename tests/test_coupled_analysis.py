@@ -529,7 +529,7 @@ def feature_config(arm, design, seed, k=0):
 
 
 def built(cfg):
-    model = arms.construct(cfg, sparse_moe=False)
+    model = arms.construct(cfg, fast=False)
     arms.initialize(cfg, model)
     return {name: p.detach().clone() for name, p in model.named_parameters()}
 
@@ -567,7 +567,7 @@ def test_init_features_are_centred_at_their_derived_variance(arm, design):
 def test_the_engine_arm_features_use_the_plan_stds_and_a_tensor_without_a_known_std_raises(monkeypatch):
     cfg = feature_config("engine", "coupled", 2)
     draws = coupled_widths.init_draws(cfg)
-    model = arms.construct(cfg, sparse_moe=False)
+    model = arms.construct(cfg, fast=False)
     info = arms.initialize(cfg, model)
     plan = {name: (kind, value) for name, kind, value in info["traced"].init_plan(model, info["rules"],
                                                                                     arms.target_scale(cfg))}
