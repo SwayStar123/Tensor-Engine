@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import itertools
 import random
+import re
 from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
@@ -11,7 +12,7 @@ import pytest
 from scipy.optimize import linprog
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, solve, validate
-from tensor_engine.exponents import (ONE, Affine, Envelope, Var, _groups, _positive_ray, _violation, mono_max,
+from tensor_engine.exponents import (ONE, Affine, Envelope, Var, _groups, _positive_ray, _violation, free, mono_max,
                                         mono_min, witness)
 from tensor_engine.bounds import LOWER, UPPER
 from tensor_engine.errors import DerivationError, ScaleTooComplex
@@ -476,6 +477,19 @@ def test_a_scale_beyond_the_size_bound_is_reported_not_normalised():
     axes = [Mono.of(**{f"a{i}": 1}) for i in range(7)]
     with pytest.raises(ScaleTooComplex, match="42 monomials"):
         mono_max([mono_min([a, b]) for i, a in enumerate(axes) for b in axes[i + 1:]])
+
+
+def test_a_free_block_holds_more_than_the_size_bound_and_its_forms_stay_bounded_outside():
+    """Inside `free` the median of 7 axes (42 monomials) is formed; the same form outside is refused: the bound is read
+    at each call, not cached with the form."""
+    axes = [Mono.of(**{f"a{i}": 1}) for i in range(7)]
+
+    def median():
+        return mono_max([mono_min([a, b]) for i, a in enumerate(axes) for b in axes[i + 1:]])
+    with free(["s"]):
+        assert sum(map(len, _groups(median()))) == 42
+    with pytest.raises(ScaleTooComplex, match=re.escape("42 monomials (more than 32)")):
+        median()
 
 
 def _has_positive_ray(rows) -> bool:

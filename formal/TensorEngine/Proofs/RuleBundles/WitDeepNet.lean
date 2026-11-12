@@ -16,7 +16,6 @@ import TensorEngine.Proofs.RuleBundles.WitStatic
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
-set_option linter.unusedVariables false
 set_option maxHeartbeats 8000000
 
 open MeasureTheory ProbabilityTheory
@@ -151,16 +150,16 @@ theorem dnR1_qb : dnR1.qb = st (fun _ => 1) := by
   show (EQL dnΩ dnn dnL dnR1.B, EQL dnΩ dnn dnL (dnR1.DB 0), EQL dnΩ dnn dnL (dnR1.DB 1),
     EQL dnΩ dnn dnL (dnR1.DB 2),
     EQL dnΩ dnn dnL (dnR1.DB 3)) = _
-  have hz : ∀ c : Fin 4, EQL dnΩ dnn dnL (dnR1.DB c) = fun _ => 0 := fun c => EQL_zero _ (fun N l ω i => rfl)
-  rw [EQL_coin dnR1.B (fun _ l => Sum.inr (Sum.inl l)) (fun N l ω i => rfl), hz 0, hz 1, hz 2, hz 3]
+  have hz : ∀ c : Fin 4, EQL dnΩ dnn dnL (dnR1.DB c) = fun _ => 0 := fun c => EQL_zero _ (fun _ _ _ _ => rfl)
+  rw [EQL_coin dnR1.B (fun _ l => Sum.inr (Sum.inl l)) (fun _ _ _ _ => rfl), hz 0, hz 1, hz 2, hz 3]
   rfl
 
 theorem dnR2_qb : dnR2.qb = st (fun _ => 1) := by
   show (EQL dnΩ dnn dnL dnR2.B, EQL dnΩ dnn dnL (dnR2.DB 0), EQL dnΩ dnn dnL (dnR2.DB 1),
     EQL dnΩ dnn dnL (dnR2.DB 2),
     EQL dnΩ dnn dnL (dnR2.DB 3)) = _
-  have hz : ∀ c : Fin 4, EQL dnΩ dnn dnL (dnR2.DB c) = fun _ => 0 := fun c => EQL_zero _ (fun N l ω i => rfl)
-  rw [EQL_coin dnR2.B (fun _ l => Sum.inr (Sum.inr l)) (fun N l ω i => rfl), hz 0, hz 1, hz 2, hz 3]
+  have hz : ∀ c : Fin 4, EQL dnΩ dnn dnL (dnR2.DB c) = fun _ => 0 := fun c => EQL_zero _ (fun _ _ _ _ => rfl)
+  rw [EQL_coin dnR2.B (fun _ l => Sum.inr (Sum.inr l)) (fun _ _ _ _ => rfl), hz 0, hz 1, hz 2, hz 3]
   rfl
 
 theorem streamChg_zero {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] {n : ℝ → ℕ} (D : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ)
@@ -223,15 +222,14 @@ theorem d_nonneg_9 : Nonneg d9 := fun N hN => by
   show 0 ≤ pw dnA dnr one N * N ^ val dnA dnr one * d1 N * d1 N
   unfold d1; positivity
 
-theorem upper_one_fn' : Upper dnA dnr (fun _ => (1 : ℝ)) one := ⟨1, fun N hN => by simp⟩
+theorem upper_one_fn' : Upper dnA dnr (fun _ => (1 : ℝ)) one := ⟨1, fun _ _ => by simp⟩
 
 /-- **Every hypothesis of `deep_adam_bounds_derived_orth` holds for the witness, so its conclusion does.** -/
 theorem deep_witness_bounds :
     ∀ i (hi : i < Deep.vals.length), ChangeR dnA dnr (dq i) Deep.vals[i] := by
-  have e0 : dq 0 = st d1 := rfl
   have hx : ChangeR dnA dnr (dq 0) (one, none, none, none, none) :=
-    ⟨⟨1, fun N hN => by simp [dq, st, d1]⟩, fun N hN => rfl, fun N hN => rfl, fun N hN => rfl, fun N hN => rfl⟩
-  have hxl : Lower dnA dnr (dq 0).1 one := ⟨1, one_pos, fun N hN => by simp [dq, st, d1]⟩
+    ⟨⟨1, fun _ _ => by simp [dq, st, d1]⟩, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl⟩
+  have hxl : Lower dnA dnr (dq 0).1 one := ⟨1, one_pos, fun _ _ => by simp [dq, st, d1]⟩
   have hembed : LinearInitClaims dnA dnr (dq 0) (dq 1) one one one one one one [one] :=
     linearInit_static one one one one one one [one] d1 d1 d_nonneg_1 (fun N _ => by
       show d1 N = dlin one one one d1 N
@@ -245,7 +243,7 @@ theorem deep_witness_bounds :
     norm_static one one d1 d1 d_nonneg_1 d_nonneg_1 (fun _ => 1) upper_one_fn' (fun _ _ => zero_le_one) 1
       (fun N _ => by simp [d1])
   have hln_attn_low : NormLower dnA dnr (dq 3) one :=
-    normLower_static one d1 (fun _ => 1) 1 ⟨1, one_pos, fun N hN => by simp⟩ one_pos (fun N _ => by simp [d1])
+    normLower_static one d1 (fun _ => 1) 1 ⟨1, one_pos, fun _ _ => by simp⟩ one_pos (fun N _ => by simp [d1])
   have hlin : ∀ (σ μ gr k fi pg : Exp) (gs : List Exp) (fx fy : ℝ → ℝ), Nonneg fx →
       (∀ N : ℝ, 1 ≤ N → fy N = pw dnA dnr k N * pw dnA dnr σ N * (N ^ val dnA dnr fi * fx N)) →
       LinearInitClaims dnA dnr (st fx) (st fy) σ μ gr k fi pg gs := fun σ μ gr k fi pg gs fx fy h e =>
@@ -272,7 +270,7 @@ theorem deep_witness_bounds :
   have hscores : ContractClaims dnA dnr (dq 7) (dq 8) (dq 9) one one one :=
     contract_static one one one d1 d1 d9 d_nonneg_1 d_nonneg_1 (fun N _ => rfl) d_nonneg_9
   have hprobs : SoftmaxClaims dnA dnr (dq 9) (dq 10) one :=
-    softmax_static one d9 d1 1 (fun N hN => by simp [d1])
+    softmax_static one d9 d1 1 (fun _ _ => by simp [d1])
   have hmerge : ReshapeClaims dnA dnr (dq 11) (dq 12) :=
     reshape_static d1 d1 1 d_nonneg_1 (fun N _ => by simp)
   have hW_o : LinearInitClaims dnA dnr (dq 12) (dq 13) (Deep.width (-1 / 2)) (Deep.width (-1)) (Deep.width (-1)) one
