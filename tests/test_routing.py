@@ -1457,10 +1457,8 @@ def test_a_zero_selection_bias_reads_the_scores_contrast():
         assert {BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION} <= set(statements)
 
 
-@pytest.mark.parametrize("resolved", [False, True], ids=["evaluate", "evaluate_resolved"])
-def test_selection_premises_follow_each_ranking_read_to_its_parameters(resolved):
-    """Separate increasing and decreasing rankings share an input parameter: it needs both premises, each ranking's
-    parameter needs only its own, and an independent loss branch needs neither."""
+def _mixed_ranking_reads():
+    """Increasing and decreasing rankings share an input parameter; a third loss branch is independent."""
     g = Graph()
     one, hidden = g.dim("one", base_size=1), g.dim("hidden", width=1)
     members, top = g.dim("members", base_size=8), g.dim("top", base_size=2)
@@ -1476,9 +1474,16 @@ def test_selection_premises_follow_each_ranking_read_to_its_parameters(resolved)
               for name in ("increasing", "decreasing")}
     scales.update({name: rules.ParamScales(ONE, Mono.of(width=-2), Mono.of(width=-2))
                    for name in ("shared", "independent")})
+    return g, scales
+
+
+@pytest.mark.parametrize("resolved", [False, True], ids=["evaluate", "evaluate_resolved"])
+def test_selection_premises_follow_each_ranking_read_to_its_parameters(resolved):
+    """Each read contributes its own premises, including to a parameter shared with another read."""
+    g, scales = _mixed_ranking_reads()
     d = (evaluate_resolved(g, scales, solve.resolve_assumptions(g, Assumptions()), {}) if resolved
          else evaluate(g, scales))
-    assert d.forward[h.name] == d.trained(h.name) == ONE
+    assert d.forward["shared"] == d.trained("shared") == ONE
     for name, excluded in (("increasing", True), ("decreasing", False)):
         assert g.tensors[f"{name}_route"].producer.attrs["rows_excluded"] == excluded
         assert d.forward[name] == Mono.of(width=Fraction(-1, 2)) and d.trained(name) == ONE
@@ -1487,6 +1492,62 @@ def test_selection_premises_follow_each_ranking_read_to_its_parameters(resolved)
     for name, expected in (("shared", premises), ("increasing", {TWO_SCALE_SELECTION}),
                            ("decreasing", {BOUNDARY_AVOIDANCE}), ("independent", set())):
         assert premises & set(d.param_stated.get(name, ())) == expected
+    assert d.fixed_step_stated == {"shared": (BOUNDARY_AVOIDANCE,), "increasing": (BOUNDARY_AVOIDANCE,)}
+
+
+@pytest.mark.parametrize("entry", ["evaluate", "evaluate_resolved", "derive_for"])
+def test_mixed_ranking_reads_restore_boundary_avoidance_for_a_duration_schedule(entry):
+    """A decreasing read keeping boundary avoidance cannot erase an increasing read's schedule obligation."""
+    g, scales = _mixed_ranking_reads()
+    if entry == "derive_for":
+        d = derive_for(g, ADAM, init={name: s.sigma for name, s in scales.items()})
+    elif entry == "evaluate_resolved":
+        d = evaluate_resolved(g, scales, solve.resolve_assumptions(g, Assumptions()), {})
+    else:
+        d = evaluate(g, scales)
+    assert BOUNDARY_AVOIDANCE in d.stated
+    assert BOUNDARY_AVOIDANCE not in d.param_stated["increasing"]
+    assert d.fixed_step_stated == {"shared": (BOUNDARY_AVOIDANCE,), "increasing": (BOUNDARY_AVOIDANCE,)}
+    held = parameterize(d, ADAM)
+    scheduled = parameterize(d, ADAM, training=TrainingScale.weak_force())
+    assert scheduled["increasing"].lr.get("tokens") == Fraction(-1, 2)
+    assert BOUNDARY_AVOIDANCE not in held["increasing"].assumes
+    assert {BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION} <= set(scheduled["increasing"].assumes)
+    assert BOUNDARY_AVOIDANCE in scheduled["decreasing"].assumes
+    assert {BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION}.isdisjoint(scheduled["independent"].assumes)
+    moved = {name: replace(s, mu=s.mu + Mono.of(tokens=Fraction(-1, 2))) for name, s in d.scales.items()}
+    along_duration = evaluate(g, moved, d.assumptions, d.evaluated_factors)
+    ratios = {r.tensor: r.scale(along_duration) for r in _margin_reads(along_duration)}
+    assert ratios["increasing"].at({"width": 1, "tokens": 1}) == 0
+
+
+@pytest.mark.parametrize("coupled", [False, True], ids=["no l2", "gradient-coupled l2"])
+def test_mixed_ranking_reads_restore_boundary_avoidance_for_gradient_coupled_l2(coupled, monkeypatch):
+    """L2 must restore the increasing read's premise even though the decreasing read already states it globally."""
+    from tensor_engine import parameterization
+    g, scales = _mixed_ranking_reads()
+    opt = Chain(Elementwise(), gradient_coupled_l2=coupled)
+    d = derive_for(g, opt, init={name: s.sigma for name, s in scales.items()})
+    assert BOUNDARY_AVOIDANCE in d.stated
+    assert TWO_SCALE_SELECTION in d.param_stated["increasing"]
+    assert (BOUNDARY_AVOIDANCE in d.param_stated["increasing"]) == coupled
+    assert d.fixed_step_stated == {"shared": (BOUNDARY_AVOIDANCE,), "increasing": (BOUNDARY_AVOIDANCE,)}
+    schedules = parameterization.parameter_schedules
+
+    def fixed(*args, **kwargs):
+        return {name: replace(s, lr=ONE, eps=ONE, weight_decay=ONE, one_minus_beta1=ONE, one_minus_beta2=ONE)
+                for name, s in schedules(*args, **kwargs).items()}
+
+    monkeypatch.setattr(parameterization, "parameter_schedules", fixed)
+    training = TrainingScale(Mono.of(batch="-1/2", tokens="-1/2"), Mono.of(batch="-1/2"),
+                             axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)), mean_noise_ratio=1)
+    rendered = parameterize(d, opt, training=training)
+    assert rendered["increasing"].lr.axes.isdisjoint({"batch", "tokens"})
+    assert rendered["increasing"].gradient_coupled_l2 == coupled
+    assert (BOUNDARY_AVOIDANCE in rendered["increasing"].assumes) == coupled
+    assert {BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION} <= set(rendered["shared"].assumes)
+    assert BOUNDARY_AVOIDANCE in rendered["decreasing"].assumes
+    assert {BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION}.isdisjoint(rendered["independent"].assumes)
 
 
 class _SoftmaxRouterMoE(route_flips.MoE):

@@ -344,8 +344,8 @@ class Derivation(DesiderataReport):
     # What each trained parameter rests on: ratio reads computed from it and backward regimes (`derive`), and the
     # optimizer transform's assumptions (`derive_for`).
     param_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
-    # What `_vanishing_replaced` dropped from ``stated`` on a fixed step, by the trained parameters upstream of the
-    # read: `parameterize` states it again where a schedule moves such a parameter's step along batch or duration (its
+    # What each ratio read dropped on a fixed step, by its upstream trained parameters, even if another read keeps it
+    # globally: `parameterize` states it again where a schedule moves a parameter's step along batch or duration (its
     # lr, eps, decay or betas set the read's trained scale); `derive_for` states it at once for a parameter under
     # gradient-coupled L2, which steps every row (p34 Lemma 5).
     fixed_step_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
@@ -2731,8 +2731,6 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
             by_param[name] = tuple(dict.fromkeys(by_param[name] + d.fixed_step_stated.get(name, ())))
             used += d.fixed_step_stated.get(name, ())
     d.stated = tuple(dict.fromkeys(d.stated + used + capture_stated + readouts))
-    d.fixed_step_stated = {name: left for name, ss in d.fixed_step_stated.items()
-                           if (left := tuple(s for s in ss if s not in d.stated))}
     d.param_stated = by_param
     d.rises = _rises(graph, d, optimizer, geometry)
     return d
@@ -5338,8 +5336,9 @@ def _vanishing_replaced(d: Derivation) -> tuple[tuple, dict, dict]:
                     if found == (alternative,):
                         dropped.setdefault(o.param.name, {})[kept] = None
     stated = tuple(dict.fromkeys(r for s in d.stated for r in by_stated.get(s, (s,))))
+    # A statement kept by another read cannot discharge this read's restoration obligation.
     return (stated, {name: tuple(ss) for name, ss in by_param.items()},
-            {name: left for name, ss in dropped.items() if (left := tuple(s for s in ss if s not in stated))})
+            {name: tuple(ss) for name, ss in dropped.items()})
 
 
 def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str, ParamScales],
