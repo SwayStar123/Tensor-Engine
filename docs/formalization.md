@@ -1004,8 +1004,8 @@ opposite-class pivots).
   necessity example uses θ = e^-n).
 - **G2 (L) done** `netsor_bplike_master_as`: BP-like ⇒ every c* = 0 (joint sign flip of the readouts and
   transposed uses, `thetaStarG_cfree`) ⇒ the limit is N(0, Σ) of `eqn:extendedMuSigma`, zero pivots included;
-  witness beyond FwdThenBwd `netsor_bplike_witness`. Open: the
-  NETSOR⊤⁺ and VarDim BP-like forms.
+  witness beyond FwdThenBwd `netsor_bplike_witness` (BP-like in Lean's even-in-v sense). Open: the NETSOR⊤⁺ and
+  VarDim BP-like forms.
 - **G3 (L)** Lean's Ż = Def 7.3 / Rem F.2's at zero opposite-class pivots (pseudoinverse form); moment-free square case
   from `cdc_zdot_identification`.
 - **G4 (L)** Rank stability for any vectors y, y^i (NETSOR⊤ with PL φ: `rowmap_surj` plus continuity); Yang's

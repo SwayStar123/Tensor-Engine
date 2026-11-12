@@ -1,4 +1,4 @@
-/- A BP-like program outside FwdThenBwd (W is used forward, transposed, then forward again on a function of the
+/- A `BPLike` program (its last forward input is even in, not independent of, v) outside FwdThenBwd (W is used forward, transposed, then forward again on a function of the
    transposed output), with pseudo-Lipschitz tanh nonlinearities: `netsor_bplike_master_as` applies to it. -/
 import TensorEngine.Proofs.Programs.Degenerate.BPLike
 import TensorEngine.Proofs.Programs.General.X.MlpTanh

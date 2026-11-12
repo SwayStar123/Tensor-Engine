@@ -65,7 +65,7 @@ def netsor_bplike_master_as_identity : Prop :=
           ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ i, ψ (Programs.gvarsT mat tr σ φ n K (W n ω) i)) / n) Filter.atTop
             (nhds (∫ ξ, ψ (Programs.mv (Programs.limStage (Programs.cls mat tr) σ φ K) ξ) ∂(Programs.stdPi K))))
 
-/-- A BP-like program outside FwdThenBwd with pseudo-Lipschitz nonlinear φ: h = W_in 1, h² = W tanh h, v = W_r 1 (readout), g³ = Wᵀ(tanh′(h²) v), g⁴ = W(tanh h + (g³)²), a forward use of W after its transposed use on an input that reads the transposed output (`Programs.witMat`, `witTr`, `witPhi`, `witRd`).
+/-- A `Programs.BPLike` program (its last forward input is even in, not independent of, v) outside FwdThenBwd with pseudo-Lipschitz nonlinear φ: h = W_in 1, h² = W tanh h, v = W_r 1 (readout), g³ = Wᵀ(tanh′(h²) v), g⁴ = W(tanh h + (g³)²), a forward use of W after its transposed use on an input that reads the transposed output (`Programs.witMat`, `witTr`, `witPhi`, `witRd`).
     Used by: non-vacuity of `netsor_bplike_master_as` beyond `netsor_transpose_master_theorem`. -/
 def netsor_bplike_witness_identity : Prop :=
   Programs.BPLike Programs.witMat Programs.witTr Programs.witPhi Programs.witRd 5 ∧

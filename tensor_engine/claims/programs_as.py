@@ -264,7 +264,7 @@ NETSOR_BPLIKE_MASTER_AS = Claim(
 NETSOR_BPLIKE_WITNESS = Claim(
     name="netsor_bplike_witness",
     used_by="non-vacuity of `netsor_bplike_master_as` beyond `netsor_transpose_master_theorem`",
-    statement=("A BP-like program outside FwdThenBwd with pseudo-Lipschitz nonlinear φ: h = W_in 1, h² = W tanh h, "
+    statement=("A `Programs.BPLike` program (its last forward input is even in, not independent of, v) outside FwdThenBwd with pseudo-Lipschitz nonlinear φ: h = W_in 1, h² = W tanh h, "
                "v = W_r 1 (readout), g³ = Wᵀ(tanh′(h²) v), g⁴ = W(tanh h + (g³)²), a forward use of W after its "
                "transposed use on an input that reads the transposed output (`Programs.witMat`, `witTr`, `witPhi`, "
                "`witRd`)."),
