@@ -691,12 +691,13 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 - [x] Round 4, the bundles (`claims/rule_bundles.py`): `AttendClaims` and `ResidualClaims` derived for a real attention
   row / residual stack (`attend_claims_real`, `residual_claims_real`, worst-case `attend_coherent_bound`, value
   independence as a token-Gram condition `attend_linear_values`, depth sums coherent L² / orthogonal L
-  `residual_depth_sums`), restated concrete theorems `attn_plain_adam_bounds_derived`, `deep_adam_bounds_derived(_orth)`.
+  `residual_depth_sums`), restated concrete theorem `deep_adam_bounds_derived(_orth)` (`attn_plain_adam_bounds` keeps
+  `AttendOverlapClaims` as a hypothesis: its q, k, v share one input, so P is not independent of V).
   Still assumed: probabilities independent of values (init), product bounds of GIA type, branch and propagated-change
   orthogonality (engine finding 8), a representative query row. Sizes are `SizeTheta` counts (T keys, L blocks; the
   ratio L/N^d absorbed into the multiplier). Witnesses on growing rays (Rademacher coins, zero history, so the
   independence / orthogonality hypotheses of trained networks are not shown): `atWitness_claims` (T = ⌈N⌉+1 keys),
-  `rsWitness_claims` (L = ⌈N⌉+1 blocks), `attn_witness_bounds` (every hypothesis of `attn_plain_adam_bounds_derived` on
+  `rsWitness_claims` (L = ⌈N⌉+1 blocks), `attn_witness_bounds` (every hypothesis of `attn_plain_adam_bounds` on
   {width, seq}), `deep_witness_bounds` (`deep_adam_bounds_derived(_orth)` on {width, depth}). Weak by design: only the
   key count and the block count grow (value / stream width 1), the deep witness has one key, the other tensors are
   zero-change scalar quantities, attention weights deterministic, ρ = 0, depth sums zero: they show joint satisfiability
@@ -781,8 +782,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
     gradients, Gaussian init sd·Z, P(op-norm event^c) ≤ Σ over the six matrices of (9e^−8)^(m+n),
     `trained_attention_gaussian_event`): the engine's exponents bound every tensor and change; hypotheses: Θ sizes and the
     engine's scales, the norms' inputs bounded below on the event (`LowEv`: its probability is a hypothesis), the query row
-    attends all keys, three base-point (init) forward claims (scores CLT `fS`, value independence `fZ`, logits CLT `fU`),
-    integrability, H ≤ β;
+    attends all keys, three base-point (init) forward claims (scores CLT `fS`, common part plus score-value covariance
+    `fZ`, logits CLT `fU`), integrability, H ≤ β;
   - `rule_model_attn_plain_adam_trained` (+ natural): the same with heads growing, where the per-head share condition
     `HeadSup` and score bounds |S| ≤ M0, |dS| ≤ M1 are HYPOTHESES: the operator-norm event does not imply them for growing H
     (`trained_attention_heads_finding`, `heads_concentration`: a matrix with one nonzero row puts all of W dx in one head, H
@@ -792,7 +793,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
     logarithmically and no exponent is violated. A proof-technique limit, not an engine bug; whether the softmax rule
     survives an adversarial one-head concentration is open;
   - consistent with finding 9: upper bounds only, no attainment asserted, no hypothesis implies nonzero step-1 scores;
-  - the trained embedding is covered for a fixed vocabulary (V = Θ(1)); `fZ` (value independence) needs distinct tokens:
+  - the trained embedding is covered for a fixed vocabulary (V = Θ(1)); `fZ`'s common part (q_v / T) needs distinct tokens:
     with Θ(1) vocabulary and T → ∞, ms(Z) is Θ(ms v), not ms v / T (`test_repeated_tokens_break_value_independence`),
     so no seq-growing witness;
   - witness (`trained_attention_nonvacuous`): width ray, V = 1, H = 1, D = ⌈N⌉, T = 2, a one-point space, nonzero Adam

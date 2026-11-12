@@ -224,6 +224,8 @@ namespace TensorEngine
 #print axioms Rules.evaluate_sound_lower
 #print axioms Rules.Attn.evaluate_eq
 #print axioms Rules.attn_plain_adam_bounds
+#print axioms Rules.forward_attend_overlap_sound
+#print axioms Rules.nodeHyp_attendOverlap
 #print axioms Rules.delta_norm_gen_sound
 #print axioms Rules.normOutput_chParam
 #print axioms Rules.deltaHyp_norm_sound
@@ -285,6 +287,7 @@ namespace TensorEngine
 #print axioms Rules.fwdHyp_softmax_of_claim
 #print axioms Rules.fwdHyp_attend_of_claim
 #print axioms Rules.fwdHyp_attend_coherent_of_claim
+#print axioms Rules.fwdHyp_attend_overlap_of_claim
 #print axioms Rules.dominantInputSize_mem
 #print axioms Rules.fwdHyp_concat_of_claim
 #print axioms Rules.deltaHyp_add_of_claim

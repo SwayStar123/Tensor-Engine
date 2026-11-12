@@ -6,6 +6,7 @@ import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive, derive_for, parameterize, primitives, rules, solve
 from tensor_engine import nondegeneracy as nd
+from tensor_engine.exponents import mono_max
 from tensor_engine.activations import ACTIVATIONS, at_zero
 from tensor_engine.claims import attainment
 from tensor_engine.assumptions import (GROWN_MAP_ATTAINMENT, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE,
@@ -93,14 +94,14 @@ def test_a_zero_input_to_a_norm_passes_gradients_but_is_flagged():
 
 def test_a_fixed_norm_eps_outgrowing_its_moment_is_reported():
     """The attention output `attn_norm` normalises starts at seq^-1/2 (an average over the keys of values of their own
-    tokens), so its fixed eps outgrows the second moment along seq; over values of the queries' tokens it reads their
-    scale (an upper bound through ids: the issue), so no crossover; deep_transformer's norms read order-one inputs."""
+    tokens), so its fixed eps outgrows the second moment along seq; over values of the queries' tokens, a vocabulary
+    growing like the width, the read is max(seq^-1/2, width^-1/2) (P36, `overlap.overlap`), each term constant along
+    the other's axis, so no single-axis crossover; deep_transformer's norms read order-one inputs."""
     d = derive_for(attention_block(output="norm", unit=True, own_values=True), ADAM)
     assert d.issues == [] and d.eps_crossovers() == {("attn_norm", "seq")}
-    shared = derive_for(attention_block(output="norm", unit=True), ADAM)
-    assert shared.forward["attn"] == shared.forward["W_v"] and shared.eps_crossovers() == set()
-    (issue,) = shared.issues
-    assert issue.startswith("attn: ") and "through 'tokens' only: ids" in issue
+    shared = derive_for(attention_block(output="norm", unit=True, vocab=Mono.of(width=1)), ADAM)
+    assert shared.forward["attn"] - shared.forward["W_v"] == mono_max([Mono.of(seq="-1/2"), Mono.of(width="-1/2")])
+    assert shared.issues == [] and shared.eps_crossovers() == set()
     assert derive_for(deep_transformer(), ADAM).eps_crossovers() == set()
 
 

@@ -1,9 +1,12 @@
-/- The rule-level corollaries restated with the derived bundles (round 4): `attn_plain_adam_bounds` and
-   `deep_adam_bounds` (Proofs/RuleCheck/ConcreteAttn.lean, ConcreteDeep.lean) with their `AttendClaims` and
+/- The rule-level corollary restated with the derived bundles (round 4): `deep_adam_bounds`
+   (Proofs/RuleCheck/ConcreteDeep.lean, whose attend has no across overlap) with its `AttendClaims` and
    `ResidualClaims` hypotheses replaced by the REAL attention row (`AttendReal`) and the REAL residual stacks
    (`ResidualReal`) whose quantities they are (`q i = ...`: the graph's tensor quantities are those of the real
-   objects; the representative branch's are the layer averages, the values' the key average). Each also states the
-   evaluator's run (`EvaluatesTo`) whose values bound the real network.
+   objects; the representative branch's are the layer averages, the values' the key average). It also states the
+   evaluator's run (`EvaluatesTo`) whose values bound the real network. `attn_plain_adam_bounds` has no such form:
+   its attend reads the score-value covariance (for one fixed shared input W_v is independent of (W_q, W_k); what
+   fails is `AttendReal`'s cross-mass bound ρ at the values' common part when λP is comparable), and its
+   `AttendOverlapClaims` stays a hypothesis. The same ρ is a hypothesis here.
 
    Remaining hypotheses, besides the other per-op bundles (unchanged, derived separately by Link3-9 / LinkBundles):
    * attention: the weights a random probability row independent of the values; the values' second moment
@@ -30,38 +33,6 @@ namespace TensorEngine.Rules.Bundles
 open Exp Claims
 
 variable {A : Finset String} {r : String → ℝ}
-
-/-- **`attn_plain_adam_bounds` with the attention bundle derived** (new hypotheses: the real attention row `R` whose
-    quantities are tensors 7 (weights), 5 (values) and 8 (output)). -/
-theorem attn_plain_adam_bounds_derived (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
-    (hx : ChangeR A r (q 0) (one, none, none, none, none)) (hxl : Lower A r (q 0).1 one)
-    (hembed : LinearInitClaims A r (q 0) (q 1) one one one one one one [one])
-    (hembed_low : LinearInitLower A r (q 0) (q 1) one one one)
-    (hln : NormClaims A r (q 1) (q 2) one one)
-    (hW_q : LinearInitClaims A r (q 2) (q 3) (Attn.width (-1/2)) (Attn.width (-1)) (Attn.width (-1)) one
-      (Attn.width 1) (Attn.width (1/2)) [Attn.width 1])
-    (hW_k : LinearInitClaims A r (q 2) (q 4) (Attn.width (-1/2)) (Attn.width (-1)) (Attn.width (-1)) one
-      (Attn.width 1) (Attn.width (1/2)) [Attn.width 1])
-    (hW_v : LinearInitClaims A r (q 2) (q 5) (Attn.width (-1/2)) (Attn.width (-1)) (Attn.width (-1)) one
-      (Attn.width 1) (Attn.width (1/2)) [Attn.width 1])
-    (hscores : ContractClaims A r (q 3) (q 4) (q 6) one one one)
-    (hprobs : SoftmaxClaims A r (q 6) (q 7) (Attn.seq 1))
-    {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {T d : ℝ → ℕ}
-    (R : AttendReal A r (Attn.seq 1) (Attn.seq 1) (Attn.seq 1) Ω T d)
-    (h7 : q 7 = R.D.qP) (h5 : q 5 = R.D.qV) (h8 : q 8 = R.D.qZ)
-    (hmerge : ReshapeClaims A r (q 8) (q 9))
-    (hW_o : LinearInitClaims A r (q 9) (q 10) (Attn.width (-1/2)) (Attn.width (-1)) (Attn.width (-1)) one
-      (Attn.width 1) (Attn.width (1/2)) [Attn.width 1])
-    (hres : AddClaims A r (q 1) (q 10) (q 11))
-    (hres_low : ∃ c : ℝ, 0 < c ∧ ∀ N : ℝ, 1 ≤ N → c * (q 1).1 N ≤ (q 11).1 N)
-    (hln_f : NormClaims A r (q 11) (q 12) one one)
-    (hunembed : LinearInitClaims A r (q 12) (q 13) (Attn.width (-1)) (Attn.width (-1)) (Attn.width (-1)) one
-      (Attn.width 1) (Attn.width 1) [Attn.width 1]) :
-    EvaluatesTo 1 Attn.ops Attn.vals ∧ ∀ i (hi : i < Attn.vals.length), ChangeR A r (q i) Attn.vals[i] := by
-  have hattn : AttendClaims A r (q 7) (q 5) (q 8) (Attn.seq 1) one (Attn.seq 1) := by
-    rw [h7, h5, h8]; exact R.claims.coherent hr
-  exact ⟨Attn.evaluates, attn_plain_adam_bounds hr q hx hxl hembed hembed_low hln hW_q hW_k hW_v hscores hprobs hattn
-    hmerge hW_o hres hres_low hln_f hunembed⟩
 
 /-- **`deep_adam_bounds` with the attention and both residual bundles derived** (new hypotheses: the real attention
     row, and the two real residual stacks, the attention sublayers' (tensors 2, 13, 14) and the MLP sublayers'

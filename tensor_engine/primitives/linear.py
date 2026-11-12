@@ -15,6 +15,7 @@ from ..param_geometry import (LOOKUP_ENCODINGS, LookupLaw, is_lookup_input, memb
                               use_terms)
 from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
 from ..netsor import MatMul, Outside
+from ..overlap import Carry, Role
 from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
@@ -326,6 +327,21 @@ class Linear(Primitive):
 
     def param_transposed(self, op):
         return bool(op.attrs.get("transpose"))
+
+    def overlap_carry(self, op, i):
+        # a fresh i.i.d. Gaussian matrix in its stored orientation, applied position-wise and whole (no conv, routing,
+        # group or embedding option): ids in, a lookup (of the whole ids: a slot axis repeats rows); else a map over its
+        # in_dims, the leading axes kept
+        x, p = op.inputs[0], op.param
+        options = {"kernel", "spatial", "support", "support_over", "batched", "embedding", "transpose",
+                    "execution_transpose"}
+        if (p is None or not p.is_matrix or p.zero_init or p.pretrained or p.tied or p.group_dims or op.value_mapped
+                or p.init_law not in (None, "normal") or any(op.attrs.get(key) for key in options)):
+            return None
+        if is_lookup_input(x):
+            return Carry(Role.LOOKUP) if x.dims == p.in_dims else None
+        prefix = len(x.dims) - len(p.in_dims)
+        return Carry(Role.MAP, tuple(range(prefix, len(x.dims))), tuple(range(prefix)) + (None,) * len(p.out_dims))
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 1})  # W x (a convolution, a lookup): degree one in x and in W

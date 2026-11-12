@@ -43,15 +43,19 @@ from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.primitives.attend import attend
 
 import math
+from fractions import Fraction
 import re
 
 import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, assumptions, derive_for, parameterize, torch_ops
+from tensor_engine import ADAM, Mono, assumptions, derive_for, parameterize, torch_ops
 from tensor_engine.assumptions import HEAD_AVERAGED_SCORES, Stated
 from tensor_engine.claim_readers import used_by_references
+from tensor_engine.exponents import mono_max
+from tensor_engine.provenance import across_overlaps
+from tensor_engine.solve import MAX_STREAM_ITERATIONS
 from tensor_engine.claims import (CLAIMS, RULE_MODEL_ATTN_HD_ADAM_TRAINED, RULE_MODEL_ATTN_HD_ADAM_TRAINED_NATURAL,
                                   RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED, RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL,
                                   TRAINED_ATTENTION_ADAM_ENTRIES, TRAINED_ATTENTION_CHI_LOWER,
@@ -112,7 +116,8 @@ def test_scales_are_the_derived_rules(grow):
     """`Scales` is stated with the engine's derived scales: init std width^-1/2 and lr width^-1 for W_q, W_k, W_v, W_o, the
     embedding / norm gains at init 1 and lr 1, the unembedding at init and lr width^-1; and the forward exponents are those
     of `Attn.vals` (heads) / `AttnHd.vals` (head_dim): the scores width^0 resp. width^-1/2, attention weights seq^-1,
-    the attention output, merge and W_o 1 (q, k and v of one token input, read coherent), logits width^-1/2."""
+    the attention output, merge and W_o one read (P36, `test_attention_read_is_the_lean_models`) at most the coherent
+    end 1 the Lean claims record, logits width^-1/2."""
     d, rules = _derived(grow)
     val = lambda m, n: m.value({"width": float(n), "seq": float(SEQ)})   # noqa: E731
     for name, init, lr in (("embed", 0.0, 0.0), ("ln", 0.0, 0.0), ("ln_f", 0.0, 0.0), ("W_q", -0.5, -1.0),
@@ -121,9 +126,78 @@ def test_scales_are_the_derived_rules(grow):
         assert math.isclose(val(r.init_std, 64), 64 ** init) and math.isclose(val(r.lr, 64), 64 ** lr), name
     fwd = {k: str(v) for k, v in d.forward.items()}
     assert fwd["scores"] == ("1" if grow == "heads" else "n^(-1/2)")
-    assert (fwd["probs"], fwd["attn"], fwd["merge"], fwd["W_o"], fwd["unembed"]) == (
-        "seq^-1", "1", "1", "1", "n^(-1/2)")
+    read = d.forward["attn"]
+    # P36: the values' common part seq^(-beta/2) or sd(scores) P^1/2 over the lookup's rows (P ~ max(1 / vocab,
+    # 1 / d_model)); its fixed vocabulary also floors m at 1 / vocab, even when scores shrink.
+    common = Mono()
+    assert read == mono_max([common, d.forward["scores"] + dict(across_overlaps(d.graph))["attn"]])
+    assert (fwd["probs"], d.forward["merge"], d.forward["W_o"], fwd["unembed"]) == ("seq^-1", read, read, "n^(-1/2)")
+    assert read.le(Mono())
     assert str(d.factors["scores"]) == ("1" if grow == "heads" else "n^-1")
+
+
+def _componentwise(scale) -> Mono:
+    """The Lean model's value of a scale (`Exp.max`): exact for a monomial, the componentwise max of a max's terms."""
+    if isinstance(scale, Mono):
+        return scale
+    assert scale.kind == "max", scale
+    terms = scale.terms
+    return Mono.from_dict({a: max(m.get(a) for m in terms) for t in terms for a in t.axes})
+
+
+@pytest.mark.lean
+@pytest.mark.parametrize("grow,name", [("heads", "attn_plain_adam"), ("head_dim", "attn_head_dim_adam")])
+def test_attention_read_is_the_lean_models(grow, name):
+    """The hand-written Lean models `Attn.ops` / `AttnHd.ops` evaluate (`rulecheck`'s `sweep_builtin`) every tensor's
+    forward scale and change to the engine's derivation: equal where it is one power law, its componentwise max where it
+    is piecewise (the attention read, P36), which bounds it on every ray."""
+    from .lean_runner import build_exe, run_exe
+    from .rulecheck_differential_shared import _parse_opt, final_values
+    (answer,) = run_exe(build_exe("rulecheck"), [f"sweep_builtin name={name} strict=0 cap={MAX_STREAM_ITERATIONS}"])
+    assert answer.startswith("ok "), answer
+    fields = dict(tok.split("=", 1) for tok in answer[3:].split(" "))
+    lean = [[_parse_opt(v) for v in t.split("~")] for t in fields["vals"].split(";")]
+    engine = final_values(attention_block(grow=grow), ADAM)
+    assert len(lean) == len(engine)
+    for (tensor, ours), theirs in zip(engine.items(), lean):
+        assert [None if s is None else _componentwise(s) for s in ours] == theirs, tensor
+        assert all(s is None or s.le(t) for s, t in zip(ours, theirs)), tensor
+    # The fixed vocabulary floors the mean too, so both head growth choices keep the values' scale.
+    assert engine["attn"][0] == Mono()
+
+
+@pytest.mark.lean
+@pytest.mark.parametrize("grow,name", [("heads", "attn_plain_adam"), ("head_dim", "attn_head_dim_adam")])
+def test_attention_builtin_operation_matches_the_collision_capped_python_read(grow, name):
+    """Compare the actual attend operands, structural floor, common count and raw read before taking envelopes."""
+    from types import SimpleNamespace
+
+    from tensor_engine import rules
+    from tensor_engine.overlap import mean_collision
+    from tensor_engine.rulelang.vocabulary import VARS
+    from .lean_runner import build_exe, run_exe
+    from .rulecheck_differential_shared import _call, _parse_opt
+
+    d, _ = _derived(grow)
+    op = d.graph.tensors["attn"].producer
+    operands = rules.operands(op)
+    xs = [d.forward[t.name] for t in operands]
+    (answer,) = run_exe(build_exe("rulecheck"),
+                        [f"sweep_builtin name={name} node=7 strict=1 cap={MAX_STREAM_ITERATIONS}"])
+    assert answer.startswith("ok "), answer
+    fields = dict(tok.split("=", 1) for tok in answer[3:].split())
+    tensors = [*(t for t in d.graph.tensors.values() if t.producer is None), *(o.output for o in d.graph.ops)]
+    assert [int(i) for i in fields["in"].split(".")] == [tensors.index(t) for t in operands]
+    assert [_parse_opt(v) for v in fields["xs"].split(";")] == xs
+    assert _parse_opt(fields["mean_collision"]) == mean_collision(op) == Mono()
+    env = SimpleNamespace(op=op, a=d.assumptions)
+    assert _parse_opt(fields["effective_count"]) == VARS["across_effective_count"](env) == Mono()
+    _, expected = _call({"forward": rules.forward}, "forward", op, xs, [], None, None, None, None,
+                        d.assumptions, "shared")
+    assert expected == ((Mono(),), (), ())
+    assert tuple(_parse_opt(v) for v in fields["terms"].split(";")) == expected[0]
+    # In particular, shrinking logits cannot erase a fixed table's mean as T grows.
+    assert d.forward["attn"] == d.forward["W_v"]
 
 
 class Block:

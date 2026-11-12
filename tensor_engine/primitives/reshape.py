@@ -12,6 +12,7 @@ from ..capture import Law
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
+from ..overlap import Carry, Role
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from .base import (KEPT, MOVES_COORDINATES, POSITION, POSITION_WISE, Dependence, PositionMap, Primitive, Sums, Tail,
                    UnsupportedFirstStepError, own_first, passes, rescaled)
@@ -290,6 +291,13 @@ class Reshape(Gather, Primitive):
         lead = next((k for k, pair in enumerate(pairs) if pair != (k, k)), len(pairs))
         tail = len(pairs) - lead
         return coordinates.regrouped(held, lead, tail, y.dims[lead:len(y.dims) - tail])
+
+    def overlap_carry(self, op, i):
+        # only the identity map: every entry kept (not a pool or unfold), at its own position and coordinate
+        held = coordinates.source(op.inputs[0].name, op.inputs[0].dims)
+        identity = (self.keeps_entries(op) and op.output.dims == op.inputs[0].dims
+                    and self.held_coordinates(op, held) == held)
+        return Carry(Role.SAME) if identity else None
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # moves, selects or windows entries (a pool: an average or a max)
