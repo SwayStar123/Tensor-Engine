@@ -173,8 +173,8 @@ def flush_gradient(gain, tiny: Fraction) -> float:
 
 
 def vanishes(eps, tiny: Fraction) -> bool:
-    """Whether eps added to a zero denominator in the state's format rounds to zero (torch Adam's for-loop and foreach
-    paths and EngineOptimizer add it in the state's dtype)."""
+    """Whether eps added to a zero denominator in the format of ``tiny`` rounds to zero (torch Adam's for-loop and
+    foreach paths add it in the state's dtype; EngineOptimizer in each damped quantity's `grades.Precision`)."""
     return Fraction(eps) <= tiny / 2
 
 

@@ -1919,7 +1919,8 @@ class Orthogonal(Transform):
 
     @functools.cached_property
     def _norm(self) -> Expression:
-        return Norm(self.orthogonalised, "||M||_F")      # `orthogonalise` divides by ||M||_F + eps
+        # `orthogonalise` divides by ||M||_F + eps in its working precision
+        return Norm(self.orthogonalised, "||M||_F", self.orthogonaliser.rules.precision)
 
     @property
     def damping(self):

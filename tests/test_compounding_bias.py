@@ -345,3 +345,14 @@ def test_onsets_solve_their_conditions():
                                                                                       "accumulate"}
     with pytest.raises(ValueError):
         onsets(e, Base(update=1e-2, micro_batches=4), sizes, store, 0.5)
+
+
+def test_every_second_moment_step_adds_its_eps_in_the_store_format():
+    """`onsets`' flush and eps conditions read the store format: each executed running-second-moment step adds its eps
+    to a quantity formed in the state's dtype (`grades.Precision`), so a flushed entry's divisor is that eps."""
+    from tensor_engine.calculus import executed_transforms
+    from tensor_engine.grades import Precision
+    normalised = [t for t in executed_transforms() if t.second_moment_normalised]
+    assert normalised
+    for t in normalised:
+        assert any(q.precision is Precision.STATE for q in t.damping), t.name

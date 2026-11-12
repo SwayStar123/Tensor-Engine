@@ -30,7 +30,6 @@ from tools.desiderata_scan import MODEL_ZOO
 from tests.test_liveness import FUSED, fused_attention_graph
 
 EIGH = ("shampoo", "soap")      # their eigendecompositions have no CPU bf16 / fp16 kernel
-DIVIDES = tuple(k for k in KINDS if transform_named(k).damping is not None)   # divide by (a quantity that is 0) + eps
 RELATIVE = tuple(k for k in KINDS if transform_named(k).weight_relative)     # no scale to step relative to at 0
 SEEDS = (0, 1, 2)
 BETAS = (0.9, 0.99)    # each group carries its own (`EngineOptimizer`)
@@ -89,18 +88,37 @@ def test_a_weight_relative_step_refuses_a_zero_init(kind):
                          "eps": DEFAULT_EPS}]).step()
 
 
-@pytest.mark.parametrize("kind", [kind for kind in KINDS if kind not in EIGH + RELATIVE])
+def eps_vanishes(kind, dtype, eps) -> bool:
+    """Whether ``eps`` rounds away where it is added to some damped quantity of ``kind`` (0 at a zero gradient), formed
+    in that quantity's declared `grades.Precision` of the state ``dtype``: the step is then 0/0."""
+    return any(vanishes(eps, FORMAT_OF[q.precision.dtype(dtype)].min_subnormal)
+               for q in transform_named(kind).damping or ())
+
+
+ZERO_INIT_KINDS = [kind for kind in KINDS if kind not in EIGH + RELATIVE]
+
+
+@pytest.mark.parametrize("kind", ZERO_INIT_KINDS)
 def test_a_vanishing_eps_turns_the_zero_init_deadlock_into_nan(kind):
-    """The deadlock's exact zero needs eps > 0 in the state's dtype (`compounding.vanishes`): fp16 states with
-    eps = 1e-8 <= tiny / 2 give 0/0 = NaN for every direction that divides by the running scale, not a silent escape;
-    in fp32 the same eps survives and the zero stays."""
+    """The deadlock's exact zero needs eps > 0 where it is added (`compounding.vanishes`): fp16 states with eps = 1e-8
+    <= tiny / 2 give 0/0 = NaN for every direction that adds it to a quantity formed in fp16, not a silent escape; one
+    formed in float32 (Newton-Schulz's ||M||_F + eps) keeps it, and in fp32 states it survives everywhere: the zero
+    stays."""
     assert vanishes(1e-8, FORMAT_OF[torch.float16].min_subnormal) and not vanishes(1e-8, FORMAT_OF[torch.float32].min_subnormal)
     for dtype in (torch.float16, torch.float32):
         W = torch.zeros(6, 5, dtype=dtype, requires_grad=True)
         W.grad = torch.zeros_like(W)
         EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw", "weight_decay": 0.01, "betas": BETAS, "eps": 1e-8}]).step()
-        assert torch.isnan(W).any().item() == (dtype == torch.float16 and kind in DIVIDES), (kind, dtype)
-        assert dtype == torch.float16 and kind in DIVIDES or (W == 0).all()
+        nan = eps_vanishes(kind, dtype, 1e-8)
+        assert torch.isnan(W).any().item() == nan, (kind, dtype)
+        assert nan or (W == 0).all()
+
+
+def test_the_vanishing_eps_cases_cover_both_precisions():
+    """Some tested direction forms a damped quantity in fp16 (NaN) and some divides only in float32 (zero stays)."""
+    damped = [kind for kind in ZERO_INIT_KINDS if transform_named(kind).damping is not None]
+    outcomes = {eps_vanishes(kind, torch.float16, 1e-8) for kind in damped}
+    assert outcomes == {True, False}
 
 
 def test_the_zero_product_condition_is_stated_where_the_deadlock_claim_is_made():

@@ -36,11 +36,12 @@ import numpy as np
 
 from .assumptions import Choice, Monotonicity, Stated
 from .claims.updates import NEWTON_SCHULZ_BAND
-from .grades import Expression, Polynomial
+from .grades import Expression, Polynomial, Precision
 
 NEWTON_SCHULZ = (3.4445, -4.7750, 2.0315)      # Muon's quintic: s -> a s + b s^3 + c s^5 per singular value
 NEWTON_SCHULZ_STEPS = 5
 NEWTON_SCHULZ_EPS = 1e-7
+WORKING = Precision.FLOAT32     # spectral normalisation's dtype: half precision runs in float32
 NEWTON_SCHULZ_LINEAR_GAIN = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS     # p_K'(0) = a^K: the map's slope at zero
 
 
@@ -109,9 +110,8 @@ def polar(g):
 
 
 def _working(g):
-    """Working precision for spectral normalisation: half precision runs in float32."""
-    import torch
-    return g.float() if torch.finfo(g.dtype).bits < 32 else g
+    """``g`` in `WORKING` precision."""
+    return g.to(WORKING.dtype(g.dtype))
 
 
 def _rank_tolerance(x, s):
@@ -237,6 +237,7 @@ class OrthogonaliserRules:
     proved_op: bool
     linear_branch: bool             # below a^-K its map is linear (`ORTHOGONAL_LINEAR_BRANCH`)
     eps_inert: bool                 # invariant to a positive scale of its input: the damping eps sets nothing
+    precision: Precision            # where its input is normalised (by ||G||_F + eps) and orthogonalised (`_working`)
     spectrum: Callable              # branch ("polar" or "linear") -> what its output spectrum rests on
     flat_spectrum: bool             # its ||O||_F^2 ~ r needs r comparable singular values (`calculus.FLAT_SPECTRUM`)
 
@@ -261,11 +262,13 @@ RULES = {
     Orthogonaliser.NEWTON_SCHULZ: OrthogonaliserRules(
         lambda g, eps: orthogonalise(g, eps=eps), newton_schulz_polynomial, QUINTIC_MONOTONICITY, ORTHOGONAL_HIGHER,
         _quintic_first_step, _quintic_record, _quintic_span_core, proved_op=True, linear_branch=True, eps_inert=False,
+        precision=WORKING,
         spectrum=lambda branch: orthogonal_saturated_branch() if branch == "polar" else ORTHOGONAL_LINEAR_BRANCH,
         flat_spectrum=True),
     Orthogonaliser.EXACT_POLAR: OrthogonaliserRules(
         lambda g, eps: polar(g), lambda s: (np.asarray(s) > 0).astype(float), POLAR_MONOTONICITY, POLAR_HIGHER,
         _polar_first_step, _polar_record, _polar_span_core, proved_op=False, linear_branch=False, eps_inert=True,
+        precision=WORKING,
         spectrum=lambda branch: EXACT_POLAR_SPECTRUM, flat_spectrum=False),
 }
 
