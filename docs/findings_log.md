@@ -7,14 +7,14 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 Task 132. A built-part evaluation scales every update by its share (<= 0), which can turn a block's gain on its stream
 from above 1 to one whose sign changes inside the cone: its least fixed point jumps (the whole change where the gain
-exceeds 1, less elsewhere), so no envelope is it and only continuous upper bounds exist. The per-axis product kept
-before under-read it (`tests/test_propagation.py` jumping_stream: per axis −3/8, on the ray depth = width/2 exactly 0,
-read off each ray's own evaluation). The built sweeps now read such a stream at a pre-fixed point (`fixpoint.bounded`:
-the undecided group's threshold; where the solve is refused or outgrows the cap, the derivation's own streams, which
-the scaled-down map keeps below themselves, checked): sound on every ray by Knaster–Tarski and monotonicity in shares,
-noted, maximality unchecked. On task 131's Llama-MoE (moe1, moe4) the router's share now derives; w1 / w3 still cap,
-in the upstream shares `through - grad` (negating an envelope gradient: 34 monomials).
-
+exceeds 1, less elsewhere), so no envelope is it and only continuous upper bounds exist. The per-axis product shipped
+before under-read it (`tests/test_propagation.py` jumping_stream: n^-5/16 at dd690b8; on the ray depth = width/2 the
+share that ray's own evaluation implies is 0). The built sweeps now read such a stream at a pre-fixed point
+(`fixpoint.bounded`: the undecided group's threshold, in a final solve only; where the solve is refused or outgrows
+the cap, the derivation's own streams, used only above the last iterate on a map checked monotone, its sweep checked
+below them): sound by Knaster–Tarski and monotonicity in shares, stated (`built shares bounded`), maximality
+unchecked. Not yet checked through the shipped ops (open). Task 131's Llama-MoE still caps in the upstream shares
+`through - grad` (negating an envelope gradient: 34 monomials).
 ## 2026-11-12 — The desiderata are never derived: four break-it rounds refuted the absorbed-change reading
 
 Task 110. Recording non-lazy tensors / nondegenerate reads derived rested on `absorption` knowing every change an op

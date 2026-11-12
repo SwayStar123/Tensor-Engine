@@ -1337,7 +1337,7 @@ def derive_propagation(d) -> Propagation:
             shares[p.use] = ONE
         why = (f"its evaluation's streams jump inside the cone ({'; '.join(p.bounded)}): {BOUND_READ}" if p.settled
                else f"its evaluation does not settle: {WHOLE_CHANGE_READ}")
-        note = Verdict(Checked.KEPT, (solve._output_param(d.graph, p.use),), f"built share of {p.use}: {why}")
+        note = Verdict(Checked.BOUNDED, (solve._output_param(d.graph, p.use),), f"built share of {p.use}: {why}")
         if note not in d.joint_optimality_unchecked:
             d.joint_optimality_unchecked.append(note)
     return Propagation(tuple((use, share) for use, share in shares.items() if share != ONE))

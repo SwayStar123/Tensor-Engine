@@ -206,8 +206,9 @@ Envelope algebra and comparisons are exact over nonnegative scaling rays. A poly
 axes is argued, not proved. Coupled rules use verified regional atlases for encoded fixed-support components when
 exploration completes; exact and sampled components compose per variable. Budget exhaustion, support changes, and
 unrepresentable maps retain distinct sampled diagnostics. A residual stream's least fixed point is solved exactly
-where `fixpoint`'s rule decides it; it can jump inside the cone (a block gain crossing 1 at n = L), which is refused;
-such built shares are read per axis.
+where `fixpoint`'s rule decides it; it can jump inside the cone (a block gain crossing 1 at n = L), which is refused
+for a derivation's own streams and read at a checked pre-fixed point for a built share (an upper bound, `built shares
+bounded`; the per-axis product shipped before under-read it).
 
 Stacked optimizer transforms use each independent matrix block's geometry. Score clipping is per score coordinate
 when those coordinates retain independent parameter slices through reshapes, but not when an expand copies one slice.
@@ -558,6 +559,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A jumping built share has no envelope; the per-axis product under-read it, a pre-fixed point bounds it](findings_log.md#2026-11-12--a-jumping-built-share-has-no-envelope-the-per-axis-product-under-read-it-a-pre-fixed-point-bounds-it)
 - [The desiderata are never derived: four break-it rounds refuted the absorbed-change reading](findings_log.md#2026-11-12--the-desiderata-are-never-derived-four-break-it-rounds-refuted-the-absorbed-change-reading)
 - [A Muon router is refused at every reading; a mean-zero write through a per-layer buffer is stated](findings_log.md#2026-11-11--a-muon-router-is-refused-at-every-reading-a-mean-zero-write-through-a-per-layer-buffer-is-stated)
 - [A router under an unsplit (Muon) update is not derived, no longer stated](findings_log.md#2026-11-09--a-router-under-an-unsplit-muon-update-is-not-derived-no-longer-stated)

@@ -101,7 +101,7 @@ def test_a_share_whose_evaluation_does_not_settle_is_the_whole_change_built(monk
                                                                        for p in real(derivation)])
     assert derive_propagation(d) == Propagation()
     assert [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of W_side:")] == [
-        Verdict(Checked.KEPT, tuple(op.param.name for op in g.ops if op.output.name == "W_side"),
+        Verdict(Checked.BOUNDED, tuple(op.param.name for op in g.ops if op.output.name == "W_side"),
                 f"built share of W_side: its evaluation does not settle: {provenance.WHOLE_CHANGE_READ}")]
 
 
@@ -136,6 +136,10 @@ def jumping_stream():
     return g, solve.evaluate(g, scales)
 
 
+# jumping_stream's W_a share as dd690b8 shipped it: the per-axis product (each axis's own evaluation)
+SHIPPED_PER_AXIS = W * F(-5, 16)
+
+
 def _ray_share(d, rates) -> Fraction | None:
     """W_a's built share on the ray ``rates`` alone (`provenance.along_ray`: one ray, where its evaluation settles)."""
     found = [p for p in built_parts(provenance.along_ray(d, rates)) if p.use == "W_a"]
@@ -145,9 +149,9 @@ def _ray_share(d, rates) -> Fraction | None:
 
 def test_a_jumping_built_share_is_bounded_jointly_where_the_per_axis_product_under_reads():
     """jumping_stream's W_a: its built evaluation is read at a pre-fixed point of its streams (`fixpoint.bounded`), an
-    upper bound on the share on every ray (each ray's own evaluation is exact there), below the operator-norm bound
-    where width grows alone, and noted. The per-axis product the engine kept before (each axis alone, 0 along depth where W_a contracts nothing)
-    reads below the joint share where depth grows with width: unsound."""
+    upper bound on the share each ray's own evaluation implies at it, below the operator-norm bound where width grows
+    alone, and noted. The per-axis product the engine shipped (`SHIPPED_PER_AXIS`) reads below that share where depth
+    grows with width: unsound."""
     g, d = jumping_stream()
     assert d.settled
     (p,) = [p for p in built_parts(d) if p.use == "W_a"]
@@ -156,12 +160,11 @@ def test_a_jumping_built_share_is_bounded_jointly_where_the_per_axis_product_und
     assert [n.reason for n in d.joint_optimality_unchecked if n.reason.startswith("built share of W_a:")] == [
         f"built share of W_a: its evaluation's streams jump inside the cone ({'; '.join(p.bounded)}): "
         f"{provenance.BOUND_READ}"]
-    product = Mono.from_dict({axis: _ray_share(d, {axis: F(1)}) or 0 for axis in ("width", "depth")})
     rays = [{"width": F(1), "depth": F(k, 4)} for k in range(9)]
     exact = [_ray_share(d, ray) for ray in rays]
     assert all(e <= share.at(ray) for e, ray in zip(exact, rays))
     assert share.at(rays[0]) < 0                # below the operator-norm bound where width grows alone
-    assert any(e > product.at(ray) for e, ray in zip(exact, rays))
+    assert any(e > SHIPPED_PER_AXIS.at(ray) for e, ray in zip(exact, rays))
 
 
 def test_without_the_bound_a_jumping_built_evaluation_does_not_settle(monkeypatch):

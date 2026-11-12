@@ -13,6 +13,7 @@ n = Mono.of
 x, y = n(x=1), n(y=1)
 RAYS = [{"width": Fraction(1), "depth": Fraction(0)}, {"width": Fraction(0), "depth": Fraction(1)},
         {"width": Fraction(1), "depth": Fraction(2)}]
+GRID = [{"width": Fraction(w), "depth": Fraction(d)} for w in range(7) for d in range(7) if w or d]    # 48 rays
 
 
 def test_a_contraction_with_a_floor_solves_to_the_geometric_sum():
@@ -190,7 +191,7 @@ def test_bounded_solves_are_pre_fixed_points_above_the_kleene_limit_and_exact_wh
             exact += 1
             continue
         assert raised
-        for ray in RAYS:
+        for ray in GRID:
             star = {v: found[v].at(ray) for v in system}
             assert all(value <= star[v] for v, value in _applied(system, ray, star).items())
             iterate = dict.fromkeys(system, Fraction(0))

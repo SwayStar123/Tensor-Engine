@@ -403,6 +403,10 @@ CROSSED_FAN_INITS = Stated(
 PER_AXIS_PRODUCT_KEPT = Stated(
     "per-axis product kept",
     ". The joint rule is not derived: the per-axis product is returned, its joint maximality not checked")
+BUILT_SHARE_BOUNDED = Stated(
+    "built shares bounded",
+    ". Each built share is read at an upper bound (`provenance.derive_propagation`): every size is monotone in a "
+    "share, so the rules resting on it are stable; their maximality is not checked")
 
 
 class Checked(StrEnum):
@@ -413,6 +417,7 @@ class Checked(StrEnum):
     SAMPLED = SAMPLED_COUPLED_RULES.name
     HELD = "crossed fan's init held"
     KEPT = PER_AXIS_PRODUCT_KEPT.name
+    BOUNDED = BUILT_SHARE_BOUNDED.name
 
 
 @dataclass(frozen=True)
@@ -430,7 +435,8 @@ class Verdict:
         return f"{self.reason}; {PRODUCT_KEPT}" if self.kind in (Checked.HELD, Checked.KEPT) else self.reason
 
 
-_JOINT_RULES = {Checked.SAMPLED: SAMPLED_COUPLED_RULES, Checked.KEPT: PER_AXIS_PRODUCT_KEPT}
+_JOINT_RULES = {Checked.SAMPLED: SAMPLED_COUPLED_RULES, Checked.KEPT: PER_AXIS_PRODUCT_KEPT,
+                Checked.BOUNDED: BUILT_SHARE_BOUNDED}
 
 
 def joint_rule(kind: Checked, reasons: str) -> Stated:

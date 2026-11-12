@@ -56,15 +56,7 @@ def least_fixed_point(system: dict[str, Scale]) -> dict[str, Scale]:
     where an equation is not monotone, can be negative (no floor: not a self-map of w >= 0), or its least solution is
     not decided on every ray. Inside `bounded`, a pre-fixed point of the system above the least one: each variable's
     bound is a pre-fixed point in it for every value of the later ones, so the back-substituted values are one."""
-    variables = frozenset(system)
-    for v, scale in system.items():
-        for m in _monomials(scale):
-            if any(m.get(w) < 0 for w in variables):
-                with message():
-                    raise Unsolved(f"{v}'s map is not monotone: its piece {m} decreases in a variable")
-        if not ONE.le(scale):
-            with message():
-                raise Unsolved(f"{v}'s map {scale} is negative on some ray: no floor at 0, not a self-map of v >= 0")
+    check_monotone(system)
     solved, remaining = [], dict(system)
     for v in system:
         closed = _least(v, remaining.pop(v))
@@ -74,6 +66,18 @@ def least_fixed_point(system: dict[str, Scale]) -> dict[str, Scale]:
     for v, closed in reversed(solved):
         values[v] = substituted(closed, values)
     return {v: values[v] for v in system}
+
+
+def check_monotone(system: dict[str, Scale]) -> None:
+    """Raise `Unsolved` unless ``system`` is a monotone self-map of the variables' range w >= 0."""
+    for v, scale in system.items():
+        for m in _monomials(scale):
+            if any(m.get(w) < 0 for w in system):
+                with message():
+                    raise Unsolved(f"{v}'s map is not monotone: its piece {m} decreases in a variable")
+        if not ONE.le(scale):
+            with message():
+                raise Unsolved(f"{v}'s map {scale} is negative on some ray: no floor at 0, not a self-map of v >= 0")
 
 
 def _monomials(scale: Scale) -> list[Mono]:

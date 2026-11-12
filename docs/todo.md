@@ -110,8 +110,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `provenance.built_parts` (negating an envelope gradient: 34 > 32 on moe1 / moe4's w1, w3). Its min over the
   gradient's leading groups is a sound bound but then `_verify_sampled_rules` fails (mu[w2] rendered −5/32, certified
   −1/8 at granularity 9/8). The Llama-MoE derivation went 43 s -> 168 s with the bounds.
-- **Bounded built shares are noted as `Checked.KEPT`**, whose text says "per-axis product kept": give bounds (the
-  operator-norm one too) their own kind and statement.
+- **Bounded built shares, executed.** Check `built shares bounded` through the shipped ops (`validate.measure` on
+  jumping_stream raises KeyError 'stream' for a hand-written stream graph) and find a real graph just outside the guard
+  (a no-threshold or non-monotone built stream) for a negative control.
 - **Premises into export and codegen.** `coefficient_premises` carries the per-axis product premises to every
   consumer; extend it to every stated premise on a coefficient (inits held on joint rays too) and to
   `Traced.apply_multipliers` (owner: separate task).

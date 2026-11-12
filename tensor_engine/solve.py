@@ -3338,10 +3338,11 @@ def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[
                                                        list[NotMaximal | NotDerived]]:
     """Every rule ``d`` returns where several axes grow together and does not certify on the cone, stated with the
     coefficients it applies to (also by parameter or factor, for `parameterization.coefficient_premises`): its
-    `Verdict`s (sampled coupled rules, per-axis products kept, inits held among them) and the other solved inits held
-    (`Derivation.held_inits`); and the crossed fans' inits held (`Checked.HELD`), stable but below their joint stable
-    bound, as `NotMaximal` issues (`_crossed_init_held`)."""
-    notes: dict[Checked, dict[str, list[str]]] = {kind: {} for kind in (Checked.HELD, Checked.KEPT, Checked.SAMPLED)}
+    `Verdict`s (sampled coupled rules, per-axis products kept, built shares bounded, inits held among them) and the
+    other solved inits held (`Derivation.held_inits`); and the crossed fans' inits held (`Checked.HELD`), stable but
+    below their joint stable bound, as `NotMaximal` issues (`_crossed_init_held`)."""
+    notes: dict[Checked, dict[str, list[str]]] = {kind: {} for kind in (Checked.HELD, Checked.KEPT, Checked.SAMPLED,
+                                                                         Checked.BOUNDED)}
     for verdict in (*d.joint_optimality_unchecked, *d.coupled.values()):
         if verdict.kind in notes:
             for name in (*d.params, *d.factors) if verdict.owners is None else verdict.owners:
@@ -3376,6 +3377,7 @@ def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[
             lambda name: Stated("inits held on joint rays", name + held_text), held)
     state(Checked.KEPT)
     state(Checked.SAMPLED)
+    state(Checked.BOUNDED)
     return tuple(stated), by_param, issues
 
 
@@ -4741,7 +4743,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
 
 RULE_KINDS = ("sigma", "mu", "alpha")
 # the statements `_held_stated` makes, whose per-parameter forms `_derive_for` keeps out of `Derivation.stated`
-HELD_KINDS = (Checked.SAMPLED.value, Checked.KEPT.value, "inits held on joint rays")
+HELD_KINDS = (Checked.SAMPLED.value, Checked.KEPT.value, Checked.BOUNDED.value, "inits held on joint rays")
 # those of them qualifying a coefficient as a per-axis product whose joint optimality is not checked
 PRODUCT_KEPT_KINDS = (Checked.KEPT.value,)
 ATLAS = "certified fixed-support atlas"     # a component's provenance (`_couplings`)
@@ -5294,29 +5296,45 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         old, current = _leaves(before), _leaves(streams)
         changes = {p for p, v in current.items() if v is not None}
         moving = {p for p in changes if old.get(p) != current[p]}
+        bounds = fixpoint.bounds()
+        mark = None if bounds is None else len(bounds)
         try:
             if moving != changes:
                 _least_fixed_point(sweep, streams, moving)
+                if mark is not None:
+                    del bounds[mark:]       # the filter's solution is discarded, so are its bounds
             least = _least_fixed_point(sweep, streams, changes)
             results = sweep(least, checking)
         except (NotUniform, Unsolved, ScaleTooComplex) as error:     # the last: the solution outgrew the scale cap
+            if mark is not None:
+                del bounds[mark:]
             if sweeping() and final:
                 raise NotUniform(f"the exact least fixed point refused inside a swept step: {error}") from None
             if not sweeping():
                 refusal.append(error)
             return None
-        if results[3] != least and not (fixpoint.bounds() is not None and _below(results[3], least)):
+        bounded = mark is not None and len(bounds) > mark      # this solve read a group at its threshold
+        if bounded and not final:       # the sweeps may still reach the exact fixed point: bound only when they stop
+            del bounds[mark:]
+            return None
+        if results[3] != least and not (bounded and _below(results[3], least)):
             with message():
                 raise RuntimeError(f"the solved least fixed point {least} is not "
-                                   f"{'one' if fixpoint.bounds() is None else 'a pre-fixed point'} of the sweep: it "
-                                   f"returns {results[3]}")
+                                   f"{'a pre-fixed point' if bounded else 'one'} of the sweep: it returns "
+                                   f"{results[3]}")
         return results
 
     def above(why):
-        """The sweep's results at ``ceiling`` inside `fixpoint.bounded` where it is a pre-fixed point, or None."""
-        if ceiling is None or fixpoint.bounds() is None:
+        """The sweep's results at ``ceiling`` inside `fixpoint.bounded`, or None. Sound where the last iterate is below
+        it, its sweep is below it and the sweep's map above the iterate's floor is certified monotone
+        (`_least_fixed_point` without the solve): the sweeps from the iterate then stay below it."""
+        if ceiling is None or fixpoint.bounds() is None or not streams or not _below(streams, ceiling):
             return None
-        results = sweep(ceiling, checking)
+        try:
+            _least_fixed_point(sweep, streams, {p for p, v in _leaves(streams).items() if v is not None}, solve=False)
+            results = sweep(ceiling, checking)
+        except (NotUniform, Unsolved, ScaleTooComplex):
+            return None
         if not _below(results[3], ceiling):
             return None
         with message():
@@ -5370,9 +5388,9 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     return unsettled(ctx, lambda: f"did not reach a fixed point within {sweeps} sweeps; last state: {streams}")
 
 
-def _least_fixed_point(sweep, streams: dict, solved: set) -> dict:
+def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) -> dict:
     """The streams' least fixed point above ``streams`` (an iterate: below it) in the changes at the paths ``solved``,
-    the others held, solved exactly.
+    the others held, solved exactly (``solve`` False: ``streams``, once the map is checked).
 
     Each solved change x_j becomes b_j + s_j, b_j a monomial below x_j (a floor keeps the state a monomial: x_j + s_j
     would carry x_j's pieces through the pass) and s_j an `exponents.free` axis. One sweep of that state (requirements
@@ -5404,10 +5422,14 @@ def _least_fixed_point(sweep, streams: dict, solved: set) -> dict:
         at_iterate = {axes[p]: current[p] - base[p] for p in solved}
         if not all(current[p].le(substituted(mapped[p], at_iterate)) for p in solved):
             raise Unsolved("the iterate is not below its sweep (the sweep falls along the iterates)")
+        system = {axes[p]: mono_max([current[p] - base[p], mapped[p] - base[p]]) for p in solved}
+        if not solve:
+            fixpoint.check_monotone(system)
+            return streams
         bounds = fixpoint.bounds()
         mark = None if bounds is None else len(bounds)
         with free_budget():
-            found = least_fixed_point({axes[p]: mono_max([current[p] - base[p], mapped[p] - base[p]]) for p in solved})
+            found = least_fixed_point(system)
     except CertificateValidationError:
         raise
     except (NotUniform, DerivationError) as error:
