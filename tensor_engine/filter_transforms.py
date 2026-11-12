@@ -37,7 +37,8 @@ ADEMAMIX_SLOW_BOUND = Stated(
     "claimed: beta2 = 0 (v_hat = g^2, so the slow term m2 / (|g| + eps) is g / (|g| + eps), bounded, "
     "only at beta3 = 0; at beta3 > 0 a spike's m2 outlives it over a divisor eps, unbounded) and the factored and block estimators "
     "(whose denominator at an entry reads other entries' history: beta3^2 < beta2 does not bound the slow term) are "
-    "stated, not decided.",
+    "stated, not decided. On a slow clock the bound's constant grows as the gaps shrink, Adam's too "
+    "(`ADEMAMIX_CLOCK`).",
     special_cases=("ademamix_slow_moment",),
 )
 MARS_APPROXIMATE = Stated(

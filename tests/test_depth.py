@@ -42,7 +42,7 @@ def check(d, alpha, completep, vector_eps):
 def test_free_branch_scale_derives_complete_p():
     """No alpha given: maximality (every block keeps learning) selects alpha = 1."""
     d = derive(deep_transformer(biases=True), init_independent_of=("depth",))
-    assert d.issues == [] and d.lazy() == {}
+    assert d.unresolved == [] and d.lazy() == {}
     assert d.factors["res_attn"] == d.factors["res_mlp"] == ref.COMPLETEP_BRANCH_SCALE[Fraction(1)]
     check(d, Fraction(1), ref.COMPLETEP_ALPHA_ONE, "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE")
 
@@ -50,7 +50,7 @@ def test_free_branch_scale_derives_complete_p():
 def test_imposed_alpha_half_gives_depth_mup_and_lazy_blocks():
     """alpha = 1/2 is stable and matches Complete(d)P's alpha=1/2 rules, but every block is lazy (CompleteP D3)."""
     d = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True), init_independent_of=("depth",))
-    assert d.issues == []
+    assert d.unresolved == []
     check(d, Fraction(1, 2), ref.COMPLETEP_ALPHA_HALF, "COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF")
     lazy = d.lazy()
     assert set(lazy) >= {"W_q", "W_up", "act", "W_down", "attn"}
@@ -89,7 +89,7 @@ def test_incoherent_local_changes_limit_depth_correction_to_stream_writers(monke
     patch_depth_coherence(monkeypatch, local="independent")
     d = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True), init_independent_of=("depth",))
     rules = parameterize(d, ADAM)
-    assert d.issues == [] and d.lazy() == {}
+    assert d.unresolved == [] and d.lazy() == {}
     for name in ("W_o", "W_down", "b_o", "b_down"):
         assert rules[name].lr.get("depth") == Fraction(-1, 2)
     for name in ("W_q", "W_k", "W_v", "W_up", "ln_attn", "ln_mlp", "q_norm"):
@@ -108,7 +108,7 @@ def test_prop_coherence_separates_alpha_one_from_alpha_half(monkeypatch):
     def rules(alpha, prop):
         patch_depth_coherence(monkeypatch, prop=prop)
         d = derive(deep_transformer(branch_scale=Mono.of(depth=alpha), biases=True), init_independent_of=("depth",))
-        assert d.issues == []
+        assert d.unresolved == []
         return {k: (r.lr, r.eps, r.init_std) for k, r in parameterize(d, ADAM).items()}
     assert rules("-1", "aligned") == rules("-1", "independent")
     rules("-1/2", "independent")
@@ -133,4 +133,4 @@ def test_depth_coherence_recorded_reference_table_consistency():
     choices = {(t.partner.owner, t.gain) for t in lazy.undetermined() if t.axis == "depth"}
     assert {("res_attn", Fraction(-1, 2)), ("res_mlp", Fraction(-1, 2))} <= choices
     half = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2")), init_independent_of=("depth",))
-    assert half.issues == [] and half.lazy()["W_down"] == Mono.of(depth="-1/2")
+    assert half.unresolved == [] and half.lazy()["W_down"] == Mono.of(depth="-1/2")

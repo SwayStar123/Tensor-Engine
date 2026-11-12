@@ -183,9 +183,9 @@ def test_a_param_issue_keeps_its_type_and_params_through_copy_and_pickle():
     import copy
     import pickle
     from tensor_engine.assumptions import NotMaximal
-    issue = NotMaximal("w: a slice below its maximum", ("w",))
+    issue = NotMaximal("w: a slice below its maximum", ("w",), "split w")
     for copied in (copy.deepcopy(issue), pickle.loads(pickle.dumps(issue))):
-        assert (type(copied), copied, copied.params) == (NotMaximal, issue, ("w",))
+        assert (type(copied), copied, copied.params, copied.fix) == (NotMaximal, issue, ("w",), "split w")
 
 
 def test_a_slice_below_its_maximum_is_linted_as_not_maximal():
@@ -435,7 +435,7 @@ def test_a_step_no_eps_can_hold_moves_each_slice_by_its_gradient(optimizer):
     steps = parts.row_block_steps(d, optimizer)
     assert steps.issues == [] and steps.eps_gradients == {}
     assert steps.shifts == {"fused.weight": {a: d.grad[a] - d.grad[z], z: ONE}}
-    (issue,) = [i for i in d.issues if isinstance(i, NotMaximal)]
+    (issue,) = [i for i in d.issues if isinstance(i, NotMaximal) and "row slices" in i]
     mu = d.params["fused.weight"].mu + steps.shifts["fused.weight"][a]
     assert f"update scale from width^{mu.get('width')}" in issue and f"{a} by its rule times" in issue
 

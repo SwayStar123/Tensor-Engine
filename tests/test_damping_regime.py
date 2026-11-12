@@ -165,9 +165,9 @@ def test_registered_deepseek_case_derives_sinkhorn_eps_at_inverse_composed_depth
 
     (derivation,) = derived
     # its only issues: the uses whose built-share evaluation outgrew the scale cap, pinned at the operator-norm bound
-    pinned = pinned_uses(derivation.issues)
+    pinned = pinned_uses(derivation.unresolved)
     shares = derivation.assumptions.propagation
-    assert pinned and len(pinned) == len(derivation.issues) and all(shares.share(use) == ONE for use in pinned)
+    assert pinned and len(pinned) == len(derivation.unresolved) and all(shares.share(use) == ONE for use in pinned)
     sinkhorns = [op for op in derivation.graph.ops if op.kind == "sinkhorn"]
     assert sinkhorns and all(op.attrs["eps"] > 0 for op in sinkhorns)
     inverse_depth = Mono.of(depth=Fraction(-1))
