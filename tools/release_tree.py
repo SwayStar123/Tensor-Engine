@@ -1,12 +1,14 @@
 """The public release tree: the files of HEAD on an allowlist, for the squashed release commit, with each reference to
 a cited file (a paper's source) rewritten into its citation. `python tools/release_tree.py <empty dir>` writes it. It
 refuses while a shipped file holds a secret-shaped string, a local path, a mention of a dropped file or a private term.
-The excluded paths, citations and private terms live in `release_private.py` beside this file, never exported."""
+The excluded paths, citations and private terms live beside this file, in its `.private.py` sibling."""
 from __future__ import annotations
 
 import collections
 import importlib.util
 import io
+import itertools
+import json
 import re
 import subprocess
 import sys
@@ -16,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 ROOT_FILES = {"LICENSE", "NOTICE", "README.md", "pyproject.toml", "MANIFEST.in", ".gitignore", ".gitattributes"}
 DIRS = ("tensor_engine/", "tests/", "tools/", "formal/", "experiments/", "docs/")
-PRIVATE = Path(__file__).with_name("release_private.py")
+PRIVATE = Path(__file__).with_suffix(".private.py")  # never exported
 DROPPED = "names a dropped file"
 AWS_EXAMPLES = ("AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")  # AWS's documented example pair
 # a literal of letters and digits, 16+: quoted, or unquoted and not code (a call, an attribute, a hex number)
@@ -48,10 +50,10 @@ GENERIC = {
 
 
 def private():
-    """`release_private` (EXCLUDE, TERMS), or None where it is absent: the exported tree."""
+    """The private list (EXCLUDE, CITED_DIRS, TERMS, citations), or None where it is absent: the exported tree."""
     if not PRIVATE.exists():
         return None
-    spec = importlib.util.spec_from_file_location("release_private", PRIVATE)
+    spec = importlib.util.spec_from_file_location("release_tree_private", PRIVATE)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -72,11 +74,12 @@ def head_files(root: Path = ROOT) -> dict[str, tuple[int, bytes]]:
 def problems(texts: dict[str, bytes], patterns: dict[str, tuple[re.Pattern, ...]],
              names: frozenset[str] = frozenset(), detail: bool = False) -> list[str]:
     """`path:line: kind`, once per line and kind, for each pattern match in a text file and each mention of one of
-    ``names`` (dropped files, and dirs ending in `/` with anything below them), which a shipped file must not name;
-    with ``detail``, `path:line: kind: 'match'` once per match (never a secret's text)."""
+    ``names`` (dropped files, and dirs ending in `/` with anything below them, behind any prefix such as `./` or a URL),
+    which a shipped file must not name; with ``detail``, `path:line: kind: 'match'` once per match (never a secret's
+    text)."""
     lowered = {name.rstrip("/").lower() for name in names}
     if names:
-        patterns = patterns | {DROPPED: (re.compile(r"(?<![\w/])(?:" + "|".join(
+        patterns = patterns | {DROPPED: (re.compile(r"(?<!\w)(?:" + "|".join(
             re.escape(name.rstrip("/")) + (r"(?:/[\w./-]*)?" if name.endswith("/") else "")
             for name in sorted(names, key=len, reverse=True)) + r")(?![\w/])", re.I),)}
     found = {}
@@ -84,8 +87,9 @@ def problems(texts: dict[str, bytes], patterns: dict[str, tuple[re.Pattern, ...]
         if b"\0" in data:
             continue
         text = data.decode("utf-8", errors="replace")
+        lower = text.lower()
         for kind, group in patterns.items():
-            if kind == DROPPED and not any(name in text.lower() for name in lowered):
+            if kind == DROPPED and not any(name in lower for name in lowered):
                 continue
             for match in (match for pattern in group for match in pattern.finditer(text)):
                 if not (kind == "secret" and set(re.findall(r"[\w/+=-]+", match.group())) & set(AWS_EXAMPLES)):
@@ -95,35 +99,58 @@ def problems(texts: dict[str, bytes], patterns: dict[str, tuple[re.Pattern, ...]
 
 
 def cite(texts: dict[str, bytes], citations: dict[str, str]) -> dict[str, bytes]:
-    """Each mention of a cited path, with its backticks, `:line` anchors and a `9a` / `9b` note item (anchors into the
-    dropped file), replaced by the citation. A citation holds no quote, backtick, backslash, brace or pipe, so it is
-    safe inside any string literal or table it lands in."""
-    unsafe = [path for path, citation in citations.items() if re.search(r"[\"'`\\{}|\n]", citation)]
+    """Each mention of a cited path, with its backticks, `:line` anchors (inside or after the backticks) and a `9a` /
+    `9b` note item (anchors into the dropped file), replaced by the citation. A citation holds no quote, backtick,
+    backslash, brace, pipe or Lean comment end, so it is safe in any string literal, table or comment it lands in."""
+    unsafe = [path for path, citation in citations.items() if re.search(r"[\"'`\\{}|\n]|-/", citation)]
     if unsafe:
         raise ValueError(f"citations with an unsafe character: {unsafe}")
     if not citations:
         return texts
     keys = sorted(citations, key=len, reverse=True)
-    pattern = re.compile(r"`?(?<![\w/])(" + "|".join(map(re.escape, keys)) +
-                         r")(?![\w/])(?::\d+(?:-\d+)?(?:, ?\d+(?:-\d+)?)*)?`?(?: 9[ab](?: item \d+)?)?")
+    anchor = r"(?::\d+(?:-\d+)?(?:, ?\d+(?:-\d+)?)*)?"
+    pattern = re.compile(r"`?(?<![\w/])(" + "|".join(map(re.escape, keys)) + r")(?![\w/])" + anchor + "`?" + anchor +
+                         r"(?: 9[ab](?:\.\d+)*(?: item \d+)?)?")
     encoded = [key.encode() for key in keys]
     return {path: data if b"\0" in data or not any(key in data for key in encoded) else
             pattern.sub(lambda match: citations[match.group(1)], data.decode("utf-8", "surrogateescape"))
             .encode("utf-8", "surrogateescape") for path, data in texts.items()}
 
 
+def unlisted(data: bytes, dropped: set[str]) -> bytes:
+    """A JSON object keyed by repository paths without the dropped ones' keys, when re-serialising it reproduces the
+    committed bytes (else unchanged: its mentions then block the export)."""
+    try:
+        listing = json.loads(data)
+    except ValueError:
+        return data
+    if not isinstance(listing, dict) or not set(listing) & dropped:
+        return data
+    for indent, end in itertools.product((None, 1, 2, 4), ("", "\n")):
+        if (json.dumps(listing, indent=indent, ensure_ascii=False) + end).encode() == data:
+            kept = {key: value for key, value in listing.items() if key not in dropped}
+            return (json.dumps(kept, indent=indent, ensure_ascii=False) + end).encode()
+    return data
+
+
 def export(head: dict[str, tuple[int, bytes]], rules) -> dict[str, tuple[int, bytes]]:
-    """The public files of ``head``, cited."""
+    """The public files of ``head``: cited, path-keyed JSON listings without the dropped paths."""
     files = {path: entry for path, entry in head.items() if public(path, rules.EXCLUDE)}
-    cited = cite({path: data for path, (_, data) in files.items()}, rules.citations(head))
+    dropped = set(head) - set(files)
+    listed = {path: unlisted(data, dropped) if path.endswith(".json") else data for path, (_, data) in files.items()}
+    cited = cite(listed, rules.citations(head))
     return {path: (mode, cited[path]) for path, (mode, _) in files.items()}
 
 
 def blockers(head: dict[str, tuple[int, bytes]], files: dict[str, tuple[int, bytes]], rules) -> list[str]:
     """Why the tree cannot be released, per match: the generic detectors, the private terms, and mentions of a dropped
-    file or of a cited dir (a reference the citation table does not map)."""
-    names = frozenset(set(head) - set(files)) | frozenset(rules.CITED_DIRS)
-    return problems({path: data for path, (_, data) in files.items()}, GENERIC | rules.TERMS, names, detail=True)
+    file (by path, or by a file name no other file of HEAD has) or of a cited dir (a reference the citation table does
+    not map)."""
+    dropped = set(head) - set(files)
+    names = collections.Counter(path.rsplit("/", 1)[-1] for path in head)
+    unique = {path.rsplit("/", 1)[-1] for path in dropped if names[path.rsplit("/", 1)[-1]] == 1}
+    return problems({path: data for path, (_, data) in files.items()}, GENERIC | rules.TERMS,
+                    frozenset(dropped | unique) | frozenset(rules.CITED_DIRS), detail=True)
 
 
 def main(out: Path) -> int:
@@ -142,6 +169,7 @@ def main(out: Path) -> int:
               "nothing written")
         return 1
     mode, ignore = files[".gitignore"]
+    ignore += b"" if ignore.endswith(b"\n") else b"\n"
     files[".gitignore"] = mode, ignore + "".join(f"{line}\n" for line in rules.CITED_DIRS).encode()
     for path, (mode, data) in files.items():
         (out / path).parent.mkdir(parents=True, exist_ok=True)

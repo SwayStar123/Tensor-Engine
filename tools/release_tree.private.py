@@ -10,7 +10,7 @@ CITED_DIRS = (PAPERS,)
 # note, and this list with its test
 EXCLUDE = ("CLAUDE.md", "results/", "docs/cloud_leads/", "docs/cloud_tasks.md", PAPERS,
            "docs/research/lr_large_scale.md", "tests/test_paper_references.py", "tests/test_reverse_audit.py",
-           "tools/release_private.py", "tests/test_release_private.py")
+           "tools/release_tree.private.py", "tests/test_release_private.py")
 TERMS = {
     "internal process": tuple(re.compile(term, re.I) for term in (
         "cloud_leads", "cloud_tasks", "ccpool", "codex", r"CTO\.md", "pro_prompts", "pro_answers", "pro-answers",

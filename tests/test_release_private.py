@@ -1,4 +1,4 @@
-"""The private half of the release check (`tools/release_private.py`): never exported, so it may name what it hides."""
+"""The private half of the release check (`tools/release_tree.private.py`, never exported): it names what it hides."""
 import pytest
 
 from tools import release_tree
@@ -17,8 +17,8 @@ def export(head):
 
 
 def test_the_private_list_excludes_itself():
-    assert {"tools/release_private.py", "tests/test_release_private.py"} <= set(RULES.EXCLUDE)
-    assert not release_tree.public("tools/release_private.py", RULES.EXCLUDE)
+    assert {"tools/release_tree.private.py", "tests/test_release_private.py"} <= set(RULES.EXCLUDE)
+    assert release_tree.PRIVATE.name == "release_tree.private.py"
 
 
 def test_every_paper_and_cited_note_has_a_safe_citation(head):

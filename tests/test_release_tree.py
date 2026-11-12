@@ -28,7 +28,7 @@ def export(head):
 
 
 @pytest.mark.parametrize("path, shipped", [
-    ("tensor_engine/graph.py", True), ("docs/papers/tp5.md", True), ("LICENSE", True), ("NOTICE", True),
+    ("tensor_engine/graph.py", True), ("docs/todo.md", True), ("LICENSE", True), ("NOTICE", True),
     ("README.md", True), ("README.md.bak", False), ("notes.txt", False), ("references/papers/tp5/main.tex", False),
 ])
 def test_the_allowlist(path, shipped):
@@ -81,7 +81,7 @@ def test_each_generic_detector_fires(kind, text):
     "token_budget = 2e9; max_tokens = 4096; token_ids = torch.arange(16)",
     "secret_sauce = compute_value_v2(x); password_hash = sha256_of_input_v2; seed_token=0x1234abcd5678ef90",
     r"$X:\Omega\to\mathbb R$, the map f:\R^n\to\R, a map F:\Omega\to\R, T:\Theta\to\Theta, a \\ b \\ c",
-    "https://arxiv.org/abs/2203.03466, https://api.github.com/users/octocat, path /a/b/c, docs/papers/tp5.md",
+    "https://arxiv.org/abs/2203.03466, https://api.github.com/users/octocat, path /a/b/c, docs/todo.md",
 ])
 def test_detectors_ignore_examples_placeholders_code_and_tex(text):
     assert release_tree.problems({"x.md": text.encode()}, release_tree.GENERIC) == []
@@ -93,9 +93,9 @@ def test_mentions_of_dropped_files_are_found():
 
 
 def test_mentions_below_a_dropped_dir_are_found():
-    text = b"see `lib/a.md`\nand lib/\nnot mylib/a.md\n"
-    assert release_tree.problems({"x.md": text}, {}, frozenset({"lib/"})) == ["x.md:1: names a dropped file",
-                                                                             "x.md:2: names a dropped file"]
+    text = b"see `lib/a.md`\nand lib/\nnot mylib/a.md\nhttps://host/blob/main/lib/a.md, ./lib/b.md\n"
+    assert release_tree.problems({"x.md": text}, {}, frozenset({"lib/"})) == [
+        "x.md:1: names a dropped file", "x.md:2: names a dropped file", "x.md:4: names a dropped file"]
 
 
 CITATIONS = {"lib/a.md": "A Paper (arXiv:2001.00001)"}
@@ -107,16 +107,24 @@ CITATIONS = {"lib/a.md": "A Paper (arXiv:2001.00001)"}
     ("rows (lib/a.md:72, 83) and `lib/a.md` 9b item 4;",
      "rows (A Paper (arXiv:2001.00001)) and A Paper (arXiv:2001.00001);"),
     ("_SOURCE = \"lib/a.md\"", "_SOURCE = \"A Paper (arXiv:2001.00001)\""),
+    ("`lib/a.md`:62 and `lib/a.md` 9a.1", "A Paper (arXiv:2001.00001) and A Paper (arXiv:2001.00001)"),
     ("not mylib/a.md, lib/a.mdx or lib/b.md", "not mylib/a.md, lib/a.mdx or lib/b.md"),
 ])
 def test_cite_rewrites_each_reference_into_its_citation(text, cited):
     assert release_tree.cite({"x.py": text.encode()}, CITATIONS) == {"x.py": cited.encode()}
 
 
-@pytest.mark.parametrize("citation", ["Don't (arXiv:1)", 'a "b"', "a `b`", "a|b", "a {b}"])
+@pytest.mark.parametrize("citation", ["Don't (arXiv:1)", 'a "b"', "a `b`", "a|b", "a {b}", "a -/ b"])
 def test_cite_refuses_a_citation_unsafe_in_a_string_or_table(citation):
     with pytest.raises(ValueError, match="unsafe"):
         release_tree.cite({}, {"lib/a.md": citation})
+
+
+def test_path_keyed_json_listings_lose_the_dropped_paths():
+    listing = b'{\n "a.py": 1,\n "lib/a.md": 2\n}\n'
+    assert release_tree.unlisted(listing, {"lib/a.md"}) == b'{\n "a.py": 1\n}\n'
+    assert release_tree.unlisted(listing, {"x.md"}) == listing
+    assert release_tree.unlisted(b'{ "lib/a.md":2}', {"lib/a.md"}) == b'{ "lib/a.md":2}'  # not reproducible: kept
 
 
 class Rules:
@@ -131,10 +139,10 @@ class Rules:
 
 @pytest.mark.parametrize("readme, code", [
     (b"readme, after `lib/a.md`\n", 0), (b"the hidden word\n", 1), (b"see internal/x.md\n", 1),
-    (b"see lib/b.md\n", 1),  # a reference with no citation
+    (b"see lib/b.md\n", 1), (b"see `b.md`\n", 1),  # a reference with no citation, by path or by its unique name
 ])
 def test_main_writes_the_cited_tree_only_without_blockers(readme, code, tmp_path, monkeypatch):
-    files = {"README.md": (0o644, readme), ".gitignore": (0o644, b"build/\n"), "tools/run.sh": (0o755, b"#!/bin/sh\n"),
+    files = {"README.md": (0o644, readme), ".gitignore": (0o644, b"build/"), "tools/run.sh": (0o755, b"#!/bin/sh\n"),
              "internal/x.md": (0o644, b"private\n"), "lib/a.md": (0o644, b"# a\n"), "lib/b.md": (0o644, b"# b\n")}
     monkeypatch.setattr(release_tree, "private", lambda: Rules)
     monkeypatch.setattr(release_tree, "head_files", lambda: files)
