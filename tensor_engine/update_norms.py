@@ -38,11 +38,12 @@ from dataclasses import dataclass
 from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, Stated, Structure
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
-                       _checked_rank, _entails_attainment, _linear_map, _rank_cap, read_rank)
+                       _checked_rank, _entails_attainment, _inner, _linear_map, _rank_cap, read_rank, scaled_l2)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .errors import DerivationError
 from .exponents import ONE, Mono, mono_max, mono_min
-from .grades import Expression, Norm
+from .grades import Expression, Formed, Norm
+from .working_precision import working_dtype
 
 BALANCED_FLAT_SPECTRUM = Stated(
     "balanced_flat_spectrum",
@@ -52,7 +53,7 @@ BALANCED_FLAT_SPECTRUM = Stated(
     "value; a sign outer product only after three normalisations or more, claims.BALANCED_RANK_ONE_SIGN, so with fewer "
     "the first step is read on the gradient's draw, `step_constants.drawn_step`); comparable singular values for R > 1 "
     "require comparable, nearly orthogonal terms, as for Muon's flat spectrum.",
-    special_cases=("balanced_rank_one_sign",))
+    special_cases=("balanced_rank_one_sign",), gradient_rank=True)
 
 DENSE_RANK_ONE_FACTOR = Stated(
     "dense rank-one factor",
@@ -61,7 +62,7 @@ DENSE_RANK_ONE_FACTOR = Stated(
     "then exactly sign(a) sign(b)^T at unit RMS (claims.BALANCED_RANK_ONE_SIGN). n_b < n nonzero entries dilute its "
     "action by sqrt(n_b / n) and the kept rows by sqrt(kept / m): a smaller step than the sign rule reads when the "
     "input is sparse.",
-    consequence=("balanced_rank_one_sign",))
+    consequence=("balanced_rank_one_sign",), gradient_rank=True)
 
 CLIP_AS_MULTIPLIER = Stated(
     "clip_as_multiplier",
@@ -82,7 +83,11 @@ class UnitRMS(Wrapper):
     gamma: float = 0.2
     by: str = "shape"
     scalar_multiple = True
-    clip_premise = None         # the rescale to a target RMS sets the step's size, as the clip would
+    covariant = _inner("covariant")     # gamma over a shape constant or the step's own RMS
+
+    @property
+    def clip_premise(self):
+        return None if self.by == "actual" else self.inner.clip_premise    # "actual" divides the clipped RMS out
 
     def lag_response(self, t, uses):
         """The inner's for "shape" (a fixed per-shape rescale); none for "actual" (each step renormalised)."""
@@ -114,6 +119,10 @@ class UnitRMS(Wrapper):
     @property
     def own_assumptions(self):
         return () if self.by == "actual" or self._shape_fixed else (NOMINAL_SHAPE_RMS,)
+
+    @property
+    def fixed_multiple(self) -> bool:
+        return self.by == "shape" and self._shape_fixed    # gamma / rho a function of the shape alone
 
     @property
     def _shape_fixed(self) -> bool:
@@ -164,10 +173,8 @@ class UnitRMS(Wrapper):
     def execute(self, g, state, t, betas, eps, *, weight=None):
         u = self._inner_step(g, state, t, betas, eps, weight)
         if self.by == "shape":
-            rho = self._shape_rms(*g.shape)
-        else:
-            rho = u.pow(2).mean().sqrt().clamp_min(1e-30)
-        return u * (self.gamma / rho)
+            return u * (self.gamma / self._shape_rms(*g.shape))
+        return scaled_l2(u, mean=True)[0] * self.gamma      # a zero step stays zero
 
     def first_step(self, law, betas):
         """Q'(G) = gamma Q(G) / rho: gain and step size are the inner transform's times gamma / rho (claim `unit_rms_rescale`), rho
@@ -216,6 +223,7 @@ class Clipped(Wrapper):
     own_assumptions = (UPDATE_CLIPPING,)
     clip_premise = UPDATE_CLIPPING
     scalar_multiple = True
+    covariant = False       # RMS(U) is compared with the fixed d
 
     def __post_init__(self):
         super().__post_init__()
@@ -234,7 +242,11 @@ class Clipped(Wrapper):
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
         u = self._inner_step(g, state, t, betas, eps, weight)
-        return u / (u.pow(2).mean().sqrt() / self.d).clamp_min(1.0)
+        return u / (scaled_l2(u, mean=True)[1] / self.d).clamp_min(1.0)
+
+    def operator_bound(self, fi, fo):
+        # The executed scalar is in [0, 1], including while the clip binds.
+        return self.inner.operator_bound(fi, fo)
 
     def unit_ball(self):
         """The inner's where the clip cannot bind on it: every point of a radius-1 ball has entries, so RMS, at most 1
@@ -300,6 +312,7 @@ class Balanced(Transform):
     side: str = "in"
     executable = True
     normalises_after_filter = True
+    covariant = True        # tau is relative to the mean row norm
     output = MOMENTUM / Norm(MOMENTUM, "row and column norms")     # alternating l2 normalisations (`balance`)
 
     def below_damping_degree(self):
@@ -383,12 +396,18 @@ class Balanced(Transform):
     @staticmethod
     def balance(g, tau: float = 1e-3, iterations: int = 11, side: str = "in"):
         """Sinkhorn-balance a matrix, normalising rows last (columns when ``side="out"``)."""
+        import torch
+
         if side == "out":
             return Balanced.balance(g.T, tau, iterations, "in").T
-        rho = g.norm(dim=1, keepdim=True)
-        update = g * (rho > tau * rho.mean())
+        # Row RMS removes the common sqrt(row length); scale the mean reduction to avoid overflow too.
+        comparison = g.to(working_dtype(Formed.FLOAT32, g.dtype))
+        rho = scaled_l2(comparison, 1, mean=True)[1]
+        top = rho.amax()
+        mean = (rho / top.masked_fill(top == 0, 1)).mean() * top
+        update = g * (rho > tau * mean)
         for k in range(iterations):
-            update = update / update.norm(dim=1 - k % 2, keepdim=True).clamp_min(1e-30)
+            update = scaled_l2(update, 1 - k % 2)[0]
         return update * update.shape[1] ** 0.5
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
@@ -411,7 +430,7 @@ SIGN_FULL_RANK = Stated(
     "Newton-Schulz of Sign(M) is flat over min(fan_in, fan_out) directions once M holds two or more rank-one terms "
     "(uses, or momentum history), whose mixed modes it lifts while they stay above its crossover: measured flat below "
     "n ~ 10^3 (findings_log 2026-10-30, tests/test_update_norms.py). Beyond, the flat rule (emitted at every width) is "
-    "open.", rank_one_lift=True)        # a first step with one use is rank one: above the flat rule
+    "open.", rank_one_lift=True, gradient_rank=True)        # a first step with one use is rank one: above the flat rule
 SIGN_RANK_ONE_STEP = Stated(
     "sign_rank_one_step",
     "For M exactly rank one (one use, no momentum) Newton-Schulz of Sign(M) is the sign outer product, aligned on its "
@@ -447,7 +466,8 @@ class SignOrthogonal(Orthogonal):
     def __post_init__(self):
         super().__post_init__()
         if isinstance(self.rank, Mono) and self.rank != ONE:
-            raise ValueError(f"SignOrthogonal rank {self.rank}: Sign(M) keeps no rank cap; use 'one', 'full' or 'auto'")
+            raise ValueError(f"SignOrthogonal rank {self.rank}: Sign(M) keeps no rank cap; use 'one', 'full' or "
+                             "'auto'")
 
     @classmethod
     def variants(cls):
@@ -576,11 +596,11 @@ class PostSecondMoment(Wrapper):
     flipped: bool = False           # stored (in, out) (`transposed`): it executes the transposed block
     inner_unit_rows: bool = False   # set by `resolved`: the inner's rows have fixed norms (`Transform.unit_rows`)
     normalises_after_filter = True
+    covariant = _inner("covariant")     # its eps is a damping of its records (`damping`)
     second_moment_normalised = True
     second_moment_bias_corrected = False    # uncorrected, as published
     centred_response = False
     weight_relative = False         # the division removes a weight-relative inner's scale
-    clip_premise = None             # and renormalises a clipped step
     spectral = False                # D Q is not U f(S) V^T
 
     def __post_init__(self):
@@ -640,9 +660,9 @@ class PostSecondMoment(Wrapper):
         return self.inner.output / self._root
 
     @property
-    def damping(self):
-        # the group's one eps: the inner's and sqrt(V)'s (`SHARED_DAMPING`)
-        return (*(self.inner.damping or ()), self._root)
+    def damped_quantities(self):
+        # the group's one eps: the inner's and sqrt(V)'s (`SHARED_DAMPING`), V in the state's dtype
+        return (*(self.inner.damped_quantities or ()), (self._root, Formed.STATE))
 
     def needs_attained_step(self, capture_kept=True):
         return not _entails_attainment(self.own_assumptions)    # its own eps damps the step whatever the inner

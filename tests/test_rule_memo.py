@@ -50,7 +50,7 @@ def memo_off(monkeypatch):
                         lambda compute, op, xs, change, live, frozen, ctx: compute(op, xs, change, live, frozen, ctx))
     monkeypatch.setattr(rule_memo, "forward_terms", lambda compute, op, xs, p, ctx: compute(op, xs, p, ctx))
     monkeypatch.setattr(rule_memo, "once", lambda key, kept, compute: compute())
-    monkeypatch.setattr(solve, "_built", solve._build)
+    monkeypatch.setattr(solve, "_built", solve.build)
 
 
 def free_multiplier_case():

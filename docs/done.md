@@ -4,6 +4,9 @@
   fixed rank, the TP limit's, not the cut's), and pass module conformance and coord at the release levels. P52-P54:
   the init memory read's CLT condition, `TRAINED_MEMORY` (aligned trained memory an upper bound), the erasure horizon's
   hypotheses and domains (1/θ only on θ ≤ 1; eq. (34) is read nowhere); the refereed laws executed on the shipped scan.
+- **Task 117 (2026-11-11): solver statements certified, rules unchanged.** Grid (165): previous-solve fixed point 93
+  -> 9 models (`frozen_reads.greatest`, Lean per derivation), exchange midpoint 10 -> 0 (`exchange.certify`, per update
+  descriptor), held inits 115 -> 104 (`solve._float_held`, chained onto certified reads). Grid derive +12 %.
 - **Exact limits of geometric stream sweeps (task 115, 2026-11-11).** DeepSeek's mHC built sweeps approach their fixed
   point geometrically; the exact solve refused them only because its free pass held 36-72 monomials (cap 32), so they
   swept to the 200-sweep cap unsettled. A `free` block now holds four times the cap (a tractability budget fitted to

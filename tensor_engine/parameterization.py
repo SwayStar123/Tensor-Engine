@@ -13,11 +13,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 
-from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY, PER_TOKEN_POSITIONS,
-                          PRODUCT_KEPT, UNREACHED_PARAMETER, Decided, Decision, Stated)
+from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
+                          EXCHANGE_EXECUTION_ARITHMETIC, PER_TOKEN_POSITIONS, PRODUCT_KEPT, UNREACHED_PARAMETER, Decided,
+                          Decision, Stated)
 from .capture import Capture
 from .errors import DerivationError
-from .calculus import DecayRadius, Optimizer
+from .calculus import DecayRadius, Optimizer, update_descriptors
 from .exponents import ONE, Envelope, Mono
 from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
@@ -137,6 +138,31 @@ def rule_for(rules: Mapping[str, Rule], name: str, trainable: bool) -> Rule:
     return rules[name]
 
 
+def refusal(d: Derivation, optimizer: Optimizer,
+            training: TrainingScale | Mapping[str, TrainingScale] | None = None) -> Exception | None:
+    """The error `parameterize` refuses ``d`` with under ``optimizer`` and ``training`` (None: it renders it)."""
+    if d.assumptions.grown_starts and steps_grow_with_gradient(d.graph, optimizer):
+        streams = ", ".join(d.assumptions.grown_starts)
+        return ValueError(f"the derivation reads streams {streams} at their start's change, which a step growing with "
+                          "the gradient does not support: derive it with derive_for(graph, optimizer), which reads "
+                          "them at their init")
+    if (why := row_steps_mismatch(d, optimizer)) is not None:
+        return ValueError(f"{why}: derive it with derive_for(graph, optimizer)")
+    if not d.settled:
+        return DerivationError("coefficients not derived: the derivation's fixed points did not settle ("
+                               + "; ".join(d.unsettled) + ")")
+    if training and d.graph.positions.axes & (B + D).axes:
+        return ValueError(f"graph positions {d.graph.positions} grow with the training batch/tokens; they must be per "
+                          "token")
+    for name, r in d.params.items():
+        if r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry):
+            if training is None:
+                return ValueError(f"{name}: gradient-coupled L2 requires batch/duration training assumptions")
+            if r.sigma is None:
+                return ValueError(f"{name}: gradient-coupled L2 requires a derived parameter scale")
+    return None
+
+
 def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
                  decay_radius: DecayRadius | str = DecayRadius.UPDATE) -> dict[str, Rule]:
@@ -164,33 +190,18 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     A derivation whose sliced parameters' row-block steps are not ``optimizer``'s (`parts.row_steps_mismatch`), or whose
     fixed points did not settle (`Derivation.unsettled`: its scales rest on no fixed point), is refused.
     """
-    if d.assumptions.grown_starts and steps_grow_with_gradient(d.graph, optimizer):
-        streams = ", ".join(d.assumptions.grown_starts)
-        raise ValueError(f"the derivation reads streams {streams} at their start's change, which a step growing with "
-                         "the gradient does not support: derive it with derive_for(graph, optimizer), which reads "
-                         "them at their init")
-    if (why := row_steps_mismatch(d, optimizer)) is not None:
-        raise ValueError(f"{why}: derive it with derive_for(graph, optimizer)")
-    if not d.settled:
-        raise DerivationError("coefficients not derived: the derivation's fixed points did not settle ("
-                         + "; ".join(d.unsettled) + ")")
+    if (error := refusal(d, optimizer, training)) is not None:
+        raise error
     rules = {}
     invariant = None        # the exactly scale-invariant parameters, found once where a decay needs them
-    positions = d.graph.positions
-    if training and positions.axes & (B + D).axes:
-        raise ValueError(f"graph positions {positions} grow with the training batch/tokens; they must be per token")
-    per_token = (PER_TOKEN_POSITIONS,) if positions != ONE else ()
+    per_token = (PER_TOKEN_POSITIONS,) if d.graph.positions != ONE else ()
     exposures = parameter_exposures(d.graph, d.trained_uses)
     roles = parameter_roles(d.graph)
     coupled = {name: r for name, r in d.params.items()
                if r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry)}
-    for name, r in coupled.items():
-        if training is None:
-            raise ValueError(f"{name}: gradient-coupled L2 requires batch/duration training assumptions")
-        if r.sigma is None:
-            raise ValueError(f"{name}: gradient-coupled L2 requires a derived parameter scale")
     schedules = {} if training is None else parameter_schedules(
         d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
+    descriptors = update_descriptors(optimizer, d.params) if d.exchange_certificates else {}
     premises = coefficient_premises(d)
     dropped = [name for name in d.unstepped if name not in d.params]
     source_roles = parameter_roles(d.source) if dropped else {}
@@ -227,7 +238,10 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         transform = optimizer.transform_for(r.param, r.geometry)
         manifold = optimizer.manifold_for(r.param, r.geometry)
         plain = manifold is None and transform.plain_step
-        stated = d.param_stated.get(name, ())
+        # Certificates are conditional on execution arithmetic and bound to their update descriptors.
+        exchanges = tuple(EXCHANGE_EXECUTION_ARITHMETIC if c.descriptors == descriptors else c.stated
+                          for c in d.exchange_certificates if name in c.params)
+        stated = d.param_stated.get(name, ()) + exchanges
         # a determined SDE lr factor is a trajectory match; transferring a tuned optimum with it is stated on top
         transfer = () if extra is None or isinstance(extra.lr, Undetermined) else (OPTIMUM_TRANSFER,)
         scheduled = () if extra is None else extra.assumes + per_token + transfer
