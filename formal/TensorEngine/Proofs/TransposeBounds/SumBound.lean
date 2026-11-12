@@ -64,7 +64,6 @@ theorem use_split {w : Fin M} (hO : Ordered mat tr w K) {m d : ℕ}
     have h := sum_coef_sq mat tr X G hmk htk
     rw [sum_fin_succ_filter hk (fun s => mat s = w ∧ tr s = true) (fun s => dot (q s) x ^ 2), sum_filter,
       sum_filter] at h
-    beta_reduce at h
     rw [← h]
     refine sum_congr rfl fun s _ => ?_
     show (if mat s = w ∧ tr s = true then (if (s : ℕ) ≤ k then c s else 0) else 0) ^ 2 = _
@@ -308,7 +307,7 @@ private lemma site_remainder_orth {F H : Finset (Fin K)} {q r : Fin K → Fin N 
 
 private lemma site_coeff_norm (S : Finset (Fin K)) (c : Fin K → Fin K → ℝ)
     (hdist : Set.InjOn (fun k : Fin K => mat k) (S : Set (Fin K)))
-    (hc : ∀ k ∈ S, ∀ s, ¬ (mat s = mat k ∧ tr s = true) → c k s = 0) :
+    (hc : ∀ k ∈ S, ∀ s : Fin K, ¬ (mat s = mat k ∧ tr s = true) → c k s = 0) :
     ∑ s, (∑ k ∈ S, c k s) ^ 2 = ∑ k ∈ S, ∑ s, c k s ^ 2 := by
   classical
   have hcross : ∀ k ∈ S, ∀ l ∈ S, l ≠ k → ∀ s, c k s * c l s = 0 := by
@@ -378,7 +377,7 @@ private lemma site_pair_sq_le (p h : Fin N → ℝ) {a b D : ℝ}
   nlinarith only [hp, hh, hcross]
 
 private lemma site_coeff_support (S : Finset (Fin K)) (c : Fin K → Fin K → ℝ)
-    (hc : ∀ k ∈ S, ∀ s, ¬ (mat s = mat k ∧ tr s = true) → c k s = 0)
+    (hc : ∀ k ∈ S, ∀ s : Fin K, ¬ (mat s = mat k ∧ tr s = true) → c k s = 0)
     {k : Fin K} (hk : k ∈ S) :
     ∀ s, s ∉ usesC mat tr (consumers mat S) true K → c k s = 0 := by
   classical
@@ -710,7 +709,7 @@ theorem site_resampled (S : Finset (Fin K)) (m : Fin M → ℕ) {d : ℕ} (hdN :
   obtain ⟨hdec, hAB⟩ := site_family_geometry S F H q r d z p
     (fun k j => if (j : ℕ) < d then √N * colOf G k j else 0) hon hsH hsF hkill
     (fun k hk => (hsplit k hk).2.2.1) (fun k hk => (hsplit k hk).2.2.2.1)
-  have hc : ∀ k ∈ S, ∀ s, ¬ (mat s = mat k ∧ tr s = true) → c k s = 0 :=
+  have hc : ∀ k ∈ S, ∀ s : Fin K, ¬ (mat s = mat k ∧ tr s = true) → c k s = 0 :=
     fun k hk => (hsplit k hk).1
   have hcn : ∑ s, (∑ k ∈ S, c k s) ^ 2 = ∑ k ∈ S, ∑ i, xin X G k i ^ 2 := by
     rw [site_coeff_norm mat tr S c hdist hc]

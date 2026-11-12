@@ -39,10 +39,10 @@ lemma measurableSet_siteBad (hX : Meas X) (S : Finset (Fin K)) (ε R : ℝ) (d a
     · simp only [hj, ite_false]
       exact measurable_const
   have hΓ2 : Measurable fun A : Fin N → Fin K → ℝ =>
-      ∑ j, (∑ k ∈ S, if (j : ℕ) < d then √N * colOf (Fprog mat tr X K A) k j else 0) ^ 2 :=
+      ∑ j : Fin N, (∑ k ∈ S, if (j : ℕ) < d then √N * colOf (Fprog mat tr X K A) k j else 0) ^ 2 :=
     Finset.measurable_sum _ fun j _ => (hΓ j).pow_const 2
   have hdot : Measurable fun A : Fin N → Fin K → ℝ =>
-      ∑ j, xin X (Fprog mat tr X K A) a j *
+      ∑ j : Fin N, xin X (Fprog mat tr X K A) a j *
         (∑ k ∈ S, if (j : ℕ) < d then √N * colOf (Fprog mat tr X K A) k j else 0) :=
     Finset.measurable_sum _ fun j _ => ((measurable_pi_apply j).comp (hx a)).mul (hΓ j)
   have hy2 : Measurable fun A : Fin N → Fin K → ℝ =>
@@ -119,7 +119,7 @@ theorem transpose_sum_program (hX : Meas X) (Wc : Finset (Fin M)) (m d : Fin M �
     simp only [Set.mem_preimage, hSbad, Set.mem_iUnion]
     refine ⟨v, fun hOK => hnot ?_⟩
     rw [← (gvarsT_eq_Fprog mat tr X W K).1] at hOK
-    exact site_exec mat tr X W (site v) m (hdv v).1 (hdv v).2 (fun k hk => (hsW v k hk).2.1)
+    exact site_exec mat tr X W (site v) m (hdv v).2 (fun k hk => (hsW v k hk).2.1)
       (fun k hk => hpB (mat k) (hsW v k hk).1 _ k k.isLt rfl (hsW v k hk).2.1) hOK
   rw [← Measure.map_apply (measurable_ansR mat tr X hX K) hSm, ansR_law mat tr X hX K,
     Measure.map_apply (measurable_ansS mat tr X hX K) hSm]

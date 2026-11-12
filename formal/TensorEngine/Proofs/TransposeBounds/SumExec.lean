@@ -24,7 +24,7 @@ def siteGrad (m : Fin M → ℕ) (d : ℕ) (S : Finset (Fin K)) (W : Idx M N →
     (topV (m (mat k)) (xin X (gvarsT mat tr X N K W) k)) j
 
 /-- **The tie.** `SiteOK` of the executed G-vars (crop_d √N g units) gives the site inequalities for `siteGrad`. -/
-theorem site_exec (W : Idx M N → ℝ) (S : Finset (Fin K)) (m : Fin M → ℕ) {d : ℕ} (hd : 0 < d) (hdN : d ≤ N)
+theorem site_exec (W : Idx M N → ℝ) (S : Finset (Fin K)) (m : Fin M → ℕ) {d : ℕ} (hdN : d ≤ N)
     (hST : ∀ k ∈ S, tr k = true)
     (hpB : ∀ k ∈ S, ∀ i : Fin N, m (mat k) ≤ (i : ℕ) → xin X (gvarsT mat tr X N K W) k i = 0)
     {a : ℕ} {ε R : ℝ}

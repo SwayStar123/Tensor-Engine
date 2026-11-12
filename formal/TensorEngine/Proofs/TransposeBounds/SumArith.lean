@@ -73,7 +73,7 @@ theorem sum_family_sq_le {ι : Type*} {N : ℕ} (S : Finset ι) (b : ι → Fin 
   rw [hΔsq] at hcs
   have hvsum : ‖∑ k ∈ S, v k‖ ^ 2 = ∑ j, (∑ k ∈ S, b k j) ^ 2 := by
     rw [EuclideanSpace.real_norm_sq_eq]
-    simp only [WithLp.ofLp_sum, Finset.sum_apply, v, WithLp.ofLp_toLp]
+    simp only [WithLp.ofLp_sum, Finset.sum_apply, v]
   rw [hvsum] at hsq
   exact hsq.trans hcs
 

@@ -134,7 +134,7 @@ lemma usesC_false (C : Finset (Fin M)) : usesC mat tr C false K = uses (mmat mat
 /-- The uses of the consumer set are counted by summing the uses of each consumer. -/
 lemma card_usesC (C : Finset (Fin M)) (b : Bool) :
     (usesC mat tr C b K).card = ∑ w ∈ C, (uses mat tr w b K).card := by
-  have hf : ∀ w ∈ C, (usesC mat tr C b K).filter (fun t => mat t = w) = uses mat tr w b K := by
+  have hf : ∀ w ∈ C, (usesC mat tr C b K).filter (fun t : Fin K => mat t = w) = uses mat tr w b K := by
     intro w hw
     ext t
     simp only [usesC, uses, filter_filter, mem_filter, mem_univ, true_and]
