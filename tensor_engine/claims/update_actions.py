@@ -205,6 +205,34 @@ ADAM_CLOCK_BOUND = Claim(
 """,
 )
 
+ADAM_HORIZON_BOUND = Claim(
+    name="adam_horizon_bound",
+    discharges=("moving-beta step bound",),
+    used_by=("`sde.schedule`: decides `moving-beta step bound` at the use for Adam's step when both betas run on the "
+             "run's own step clock (1 - beta ~ B/D) from base betas in [1/2, 1) and base eps > 0, where "
+             "`adam_clock_bound` (e) does not apply (b1 > b2)"),
+    statement=("Adam's executed step (`Ops.adamUpdate`, Lean `Rules.Actions.adamDir`) at betas 1 - c1 h, 1 - c2 h "
+               "constant over the run, one entry, every gradient sequence, eps >= 0, with c1, c2 > 0, c1 h <= 1/2, "
+               "c2 h <= 1/2 and count t >= 1 inside the horizon t h <= 1 (pro answer P59 (10), (11): the pathwise "
+               "part of its universal upper bracket (50); refereed). (a) The bias-corrected weights: the first "
+               "moment's are at most (1 + c1)/t, the second moment's at least e^(-2 c2)/t. (b) |step| <= (1 + c1) "
+               "e^(c2), with no relation between the betas (b1^2 >= b2 included). (c) The horizon is needed: at "
+               "c1 = 1, c2 = 2 and every h <= 1/4 the step exceeds every M >= 2 e^2 at eps = 0, only at counts with "
+               "t h > 1. The constant is exponential in c2 = (1 - b2) x steps: an O(1) bound along the clock, not a "
+               "small one. Not covered: (50)'s expectation form E u^2 <= C_univ R (its martingale inputs P47 "
+               "(12), (13) are not formalised), betas below 1/2, betas changing within a run, a fixed b1."),
+    terms=(),
+    lean_identity="""
+(∀ (x c : ℝ), 0 < x → x ≤ 1 / 2 → ∀ t : ℕ, 1 ≤ t → (t : ℝ) * x ≤ c → ∀ k : ℕ,
+  Rules.Actions.adamW (1 - x) t k ≤ (1 + c) / t ∧ Real.exp (-(2 * c)) / t ≤ Rules.Actions.adamW (1 - x) t k) ∧
+(∀ (c1 c2 h ε : ℝ), 0 < c1 → 0 < c2 → 0 < h → c1 * h ≤ 1 / 2 → c2 * h ≤ 1 / 2 → 0 ≤ ε →
+  ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t → (t : ℝ) * h ≤ 1 →
+  |Ops.adamUpdate (1 - c1 * h) (1 - c2 * h) ε (fun k => g (k - 1)) t| ≤ (1 + c1) * Real.exp c2) ∧
+(∀ (h M : ℝ), 0 < h → h ≤ 1 / 4 → 2 * Real.exp 2 ≤ M →
+  ∃ (t : ℕ) (g : ℕ → ℝ), 1 < (t : ℝ) * h ∧ M < |Ops.adamUpdate (1 - 1 * h) (1 - 2 * h) 0 (fun k => g (k - 1)) t|)
+""",
+)
+
 ADEMAMIX_SLOW_MOMENT = Claim(
     name="ademamix_slow_moment",
     used_by=("`ADEMAMIX_SLOW_BOUND`'s statement (`filter_transforms.AdEMAMix` at alpha > 0, its degree-0 entries): "
@@ -399,7 +427,8 @@ SGD_ACTIONS = Claim(
     lean_identity="Rules.Actions.SgdActionsStatement",
 )
 
-CLAIMS = (BOUNDED_MATRIX_ACTION, MUON_OPERATOR_NORM, ADAM_DIRECTION_BOUND, ADAM_CLOCK_BOUND, ADEMAMIX_SLOW_MOMENT,
+CLAIMS = (BOUNDED_MATRIX_ACTION, MUON_OPERATOR_NORM, ADAM_DIRECTION_BOUND, ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
+          ADEMAMIX_SLOW_MOMENT,
           SIGN_ROW_ACTION, SIGN_GAUSSIAN_MODEL,
           UPDATE_GAINS_COVER,
           ADAM_ACTIONS, SIGN_COHERENT_ACTIONS, MUON_ACTIONS, SGD_ACTIONS)

@@ -1,6 +1,7 @@
-"""Adam and AdEMAMix step bounds along moving beta clocks (claims `adam_clock_bound`, `ademamix_slow_moment`; pro
-answer P45), on the executed steps (`Elementwise.execute`, `AdEMAMix.execute`) with
-per-step betas. Each refutation runs its counterexample; each bound is checked at the extremal history attaining it."""
+"""Adam and AdEMAMix step bounds along moving beta clocks (claims `adam_clock_bound`, `adam_horizon_bound`,
+`ademamix_slow_moment`; pro answers P45, P59 (10)), on the executed steps (`Elementwise.execute`,
+`AdEMAMix.execute`) with per-step betas. Each refutation runs its counterexample; each bound is checked at the
+extremal history attaining it."""
 from __future__ import annotations
 
 import math
@@ -11,21 +12,23 @@ import torch
 
 from tensor_engine import Mono
 from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND, REPRESENTABLE_SECOND_MOMENT, Decision, Rung
-from tensor_engine.calculus import Elementwise
-from tensor_engine.claims import ADAM_CLOCK_BOUND
-from tensor_engine.filter_transforms import AdEMAMix
+from tensor_engine.calculus import Elementwise, MemoryClocks, transform_rule_data
+from tensor_engine.claims import ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND
+from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.sde import TrainingScale, schedule
 
 
 
 def _clock(scheduled) -> str:
     """How `schedule` treats the moving-beta step bound at this use: "decided" (an `adam_clock_bound` record in
-    `ScheduleExponents.decided`, not stated), "stated", or "" (neither: equal betas at a positive eps)."""
+    `ScheduleExponents.decided`, not stated), "horizon" (an `adam_horizon_bound` record), "stated", or "" (neither:
+    equal betas at a positive eps)."""
     stated = MOVING_BETA_STEP_BOUND in scheduled.assumes
     records = [o for o in scheduled.decided if o.name == MOVING_BETA_STEP_BOUND.name]
-    assert not (stated and records) and all(o.outcome is Decision.DERIVED and o.reason.startswith(
-        f"{ADAM_CLOCK_BOUND.name}:") for o in records)
-    return "decided" if records else "stated" if stated else ""
+    assert not (stated and records) and len(records) <= 1 and all(o.outcome is Decision.DERIVED for o in records)
+    if not records:
+        return "stated" if stated else ""
+    return {ADAM_CLOCK_BOUND.name: "decided", ADAM_HORIZON_BOUND.name: "horizon"}[records[0].reason.split(":")[0]]
 
 def _steps(transform, gradients, betas, eps=0.0, dtype=torch.float64):
     """The executed step after each update; ``betas``: one (b1, b2) pair, or one per update."""
@@ -192,6 +195,72 @@ def test_the_local_criterion_bounds_a_switching_schedule():
         assert max(abs(u) for u in _steps(Elementwise(), g, pairs)) <= math.sqrt(c) * (1 + 1e-12)
     # sharp: a fixed endpoint pair approaches it
     assert _cs_squared(1 - h0, 1 - 1.5 * h0, 20_000) == pytest.approx(clock_k(1.5, h0), rel=1e-6)
+
+
+@pytest.mark.parametrize("c1, c2, steps", [(1.0, 2.0, 4), (1.0, 2.0, 400), (0.5, 0.5, 1), (3.0, 0.2, 50),
+                                           (0.3, 5.0, 200), (10.0, 10.0, 2000)])
+def test_the_step_on_the_run_clock_stays_below_the_horizon_bound(c1, c2, steps):
+    """`adam_horizon_bound` (a), (b): at betas 1 - c_i / steps >= 1/2 the executed step through the run's steps is
+    at most (1 + c1) e^(c2), whatever the betas' relation: on the extremal history of a count (which attains S_t at
+    eps = 0) and on random, spike and growing histories at eps > 0; the weights obey P59 (11)."""
+    a, b = 1 - c1 / steps, 1 - c2 / steps
+    assert min(a, b) >= 0.5
+    bound = (1 + c1) * math.exp(c2)
+    for t in sorted({t for t in (1, 2, steps // 3 + 1, steps) if t <= steps}):
+        got = _steps(Elementwise(), _extremal(a, b, t), (a, b))[-1]
+        assert got == pytest.approx(math.sqrt(_cs_squared(a, b, t)), rel=1e-9)
+        assert got <= bound
+        first = [(1 - a) * a ** (t - 1 - k) / (1 - a ** t) for k in range(t)]
+        second = [(1 - b) * b ** (t - 1 - k) / (1 - b ** t) for k in range(t)]
+        assert max(first) <= (1 + c1) / t * (1 + 1e-12) and min(second) >= math.exp(-2 * c2) / t * (1 - 1e-12)
+    rng = torch.Generator().manual_seed(3)
+    for g in (torch.randn(steps, generator=rng).tolist(), [1.0] + [0.0] * (steps - 1),
+              [(-1.0) ** k * 2.0 ** (k % 7) for k in range(steps)]):
+        assert max(abs(u) for u in _steps(Elementwise(), g, (a, b), eps=1e-8)) <= bound
+
+
+def test_the_horizon_bound_fails_outside_each_hypothesis():
+    """`adam_horizon_bound` (c) and the edges of its hypotheses, on the executed step at the extremal history: past
+    the run's steps (c1 = 1, c2 = 2, h = 1/4: count 50 exceeds 2 e^2, count 4 does not); a beta below 1/2
+    (c2 h = 0.9975); a clock faster than the run's (1 - beta = c steps^-1/2) and a fixed b1, where the step at the
+    run's last count grows with the steps (no size-uniform constant)."""
+    def last(a, b, t):
+        return _steps(Elementwise(), _extremal(a, b, t), (a, b))[-1]
+
+    assert last(0.75, 0.5, 4) <= 2 * math.exp(2) < last(0.75, 0.5, 50)
+    c1, c2 = 0.4, 3.99
+    assert last(1 - c1 / 4, 1 - c2 / 4, 4) > (1 + c1) * math.exp(c2)
+    fast = [last(1 - n ** -0.5, 1 - 2 * n ** -0.5, n) for n in (100, 400, 1600)]
+    assert fast[1] > 1.25 * fast[0] and fast[2] > 1.25 * fast[1]
+    fixed = [last(0.9, 1 - 1 / n, n) for n in (100, 1600)]
+    assert fixed[1] > 3.5 * fixed[0]
+
+
+def test_the_run_clock_decides_the_bound_only_inside_its_hypotheses():
+    """`schedule` decides the moving-beta step bound by `adam_horizon_bound` where `adam_clock_bound` (e) does not
+    reach (b1 > b2), exactly when both betas run on the step clock B/D from base betas in [1/2, 1) at eps > 0 on
+    Adam's own step; every edge of `test_the_horizon_bound_fails_outside_each_hypothesis` stays stated."""
+    scale = TrainingScale(Mono.of(tokens=-1))
+
+    def clock(transform=Elementwise(), betas=(0.9, 0.85), eps=1e-8):
+        return _clock(schedule(transform, scale, betas=betas, eps=eps))
+
+    def clocked(first, second):
+        return transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(first, second))
+
+    step, fast = Mono.of(batch=1, tokens=-1), Mono.of(batch="1/2", tokens="-1/2")
+    assert clock() == clock(betas=(0.9, 0.8)) == clock(betas=(0.75, 0.5)) == clock(clocked(step, step)) == "horizon"
+    assert REPRESENTABLE_SECOND_MOMENT in schedule(Elementwise(), scale, betas=(0.9, 0.85), eps=1e-8).assumes
+    assert clock(betas=(0.9, 0.95)) == "decided"                     # (e) keeps its sharper kappa^-1/2
+    assert clock(betas=(0.9, 0.4)) == clock(betas=(0.4, 0.3)) == "stated"        # a base beta below 1/2
+    assert clock(betas=(1.0, 0.9)) == "stated"                       # b1 = 1: c1 = 0
+    assert clock(eps=None) == clock(eps=0.0) == "stated"             # 0/0 at a zero state
+    assert clock(clocked(fast, fast)) == "stated"                    # a clock faster than the run's
+    assert clock(clocked(Mono.of(tokens=-1), Mono.of(tokens=-1))) == "stated"    # not the step clock along the batch
+    assert clock(clocked(step, step * 2)) == "stated"                # different clocks
+    assert clock(Elementwise(memory_class="hybrid")) == "stated"     # b1 fixed
+    for other in (AdEMAMix(), Corrected(Elementwise()), Elementwise(moment="rows")):
+        assert clock(other) == "stated"                              # not Adam's per-entry step
 
 
 def _slow(transform, gradients, betas):
