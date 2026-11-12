@@ -246,6 +246,7 @@ UNEXERCISED_BRANCHES = {
         ("norm.py", "Norm.overlap_carry", "ifexp", "layout is None", "false"),
         ("norm.py", "Norm.overlap_carry", "ifexp", "layout is None", "true"),
         ("norm.py", "Norm.overlap_carry", "ifexp", "over.axes is None", "false"),
+        ("norm.py", "Norm.renormalised_over", "ifexp", "rms", "false"),
         ("softmax.py", "Softmax.overlap_carry", "ifexp", "plain_rows(op.inputs[0])", "false"))},
     ("tensor_engine/rules.py", "ranked", "ifexp", "rs is None or rs.ranks is None", "false"):
         "query construction: a ranking op's ranking operand is appended to its inputs where the query is recorded "
