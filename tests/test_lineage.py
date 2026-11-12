@@ -10,7 +10,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, derive_for, parameterize, provenance, validate
+from tensor_engine import ADAM, derive_for, lineage, parameterize, provenance, validate
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.primitives.keymask import keymask, objective
@@ -1333,6 +1333,73 @@ def test_a_mix_reads_its_weights_and_values_as_independent():
     g.loss(g.mix(g.act(u, "tanh", name="w"), u, n, "sum"))
     (found,) = correlated_operands(g)[0]
     assert str(found) == _correlated("sum", "mix", "w", "W", "W")
+
+
+def _over_prefix(source: str, weight: str, consumer: str):
+    """rows[c, b] = sum_a W[b, a] u[c, a] (``weight`` "shared": one W along c; "grouped": W[c, b, a], one per c) summed
+    over c (``consumer`` "sum": plainly; "mix": with sigmoid weights), a, b, c growing. ``source``: u's c entries are
+    "copies" of one map of a token embedding, relu's of independent maps of it ("shared_mean"), or those maps
+    ("centred")."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d")
+    a, b, c = (g.dim(name, width=1) for name in "abc")
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    if source == "copies":
+        u = g.expand(g.linear(x, a, "W_in"), (c, a), "u", new=(0,))
+    else:
+        u = g.linear(x, (c, a), "W_in")
+        u = g.act(u, "relu", name="u") if source == "shared_mean" else u
+    rows = g.linear(u, b, "W", over=(a,)) if weight == "shared" else g.grouped(u, c, b, "W")
+    if consumer == "sum":
+        out = g.feature_reduce(rows, (c,), (b,), "summed", "sum", (2,), False)
+    else:
+        out = g.mix(g.act(g.linear(g.input("other", vocab), c, "W_w"), "sigmoid", name="w"), rows, c, "summed")
+    g.loss(g.linear(out, vocab, "head"))
+    return g
+
+
+@pytest.mark.parametrize("source, weight, consumer, coherent", [
+    ("copies", "shared", "sum", True), ("shared_mean", "shared", "sum", True), ("shared_mean", "shared", "mix", True),
+    ("centred", "shared", "sum", False), ("shared_mean", "grouped", "sum", False),
+    ("shared_mean", "grouped", "mix", False)])
+def test_a_sum_along_an_axis_one_weight_is_applied_along_follows_its_input_s_correlation(source, weight, consumer,
+                                                                                        coherent):
+    """sum_c W u_c = W sum_c u_c: every c reads the same entries of W, so the sum over c is coherent where u's entries
+    along c are (copies: exactly C rows; relu's shared mean: W (C mu + O(sqrt C)), rms x C) and a CLT sum where they
+    are not (centred u: sum_c u_c ~ sqrt C). A weight per c (grouped) is a CLT sum whatever u: its terms are
+    independent and odd in their own W_c. The executed growth of rms(sum) / rms(rows) from C = 32 to 256 is the
+    derivation's (a relu sum's finite-C deficit sqrt((C^2 mu^2 + C var) ratio) is 3% of it)."""
+    from fractions import Fraction
+    g = _over_prefix(source, weight, consumer)
+    (verdict,) = [c for c in provenance.init_coherence(g) if c.op == "summed"]
+    assert verdict.coherent == coherent
+    derivation = derive_for(g, ADAM)
+    count = g.dims["c"].size.get("width")
+    exponent = (derivation.forward["summed"] - derivation.forward["W"]).get("width")
+    assert exponent == (count if coherent else count * Fraction(1, 2))
+    growth = []
+    for ratio in (2, 16):
+        squares = []
+        for seed in range(4):       # one draw of W: the sum's mean square over b = 64 entries is 18% off at C = 32
+            torch.manual_seed(seed)
+            model = GraphModel(g, derivation, parameterize(derivation, ADAM),
+                               Shape({"vocab": 256, "d": 16, "a": 4, "b": 32, "c": 16}, {"width": ratio}, {})).double()
+            measured = _measured_rms(model, batch=4)
+            squares.append((measured["summed"][0] / measured["W"][0]) ** 2)
+        growth.append(math.sqrt(sum(squares) / len(squares)))
+    assert abs(growth[1] / growth[0] / 8 ** float(exponent) - 1) < 0.15
+
+
+def test_an_axis_one_weight_is_applied_along_is_a_copy_axis_of_it_where_its_input_correlates():
+    """`Linear.lineage` on rows[c, b] = sum_a W[b, a] u[c, a]: W repeats along c for correlated u (never along its own
+    b), reads as distinct entries for a centred u, and a weight per c is its own entries at every c."""
+    def repeats(source, weight):
+        g = _over_prefix(source, weight, "sum")
+        read = provenance.init_provenance(g).lineage["W"]
+        return [lineage.repeated_along(read, axis, None) for axis in (0, 1)]
+    assert repeats("copies", "shared") == repeats("shared_mean", "shared") == [["W"], []]
+    assert repeats("centred", "shared") == repeats("shared_mean", "grouped") == repeats("copies", "grouped") == [[], []]
 
 
 def test_a_mix_of_copies_over_a_growing_count_is_a_law_of_large_numbers_sum():
