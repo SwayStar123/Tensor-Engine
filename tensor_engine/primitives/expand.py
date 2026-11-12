@@ -6,7 +6,12 @@ output dim larger than its source repeats each feature, as torch.repeat_interlea
 read from the dims, which may coincide (e.g. as many kv heads as copies of each)."""
 from __future__ import annotations
 
+import math
+
+import numpy as np
+
 from .. import rulelang
+from ..along import ALONG_ENTRIES, fixed_dims
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
@@ -135,13 +140,35 @@ class Expand(Gather, Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
+        from ..along import INDEPENDENT, Along, structured
         from ..step_constants import StepRule
         copies = sc.ctx.numel(op.output.dims) / sc.ctx.numel(op.inputs[0].dims)
-        # the gradient of a feature sums over its copies' gradients, taken independent (a random linear map's rows differ per
-        # copy): ms times the copies (claim BROADCAST_BACKWARD_SUM, the independent part)
+        x, size = xs[0].along, _fixed_size(op.inputs[0].dims, sc.ctx)
+        entries = _fixed_map(op, sc.ctx)
+        # claim EXPAND_FORWARD: the same entries, so the copies' second moments along fixed axes are the input's
+        if x is None or (entries is not None and np.array_equal(entries, np.arange(size))):
+            along = x
+        elif entries is None or x.mean is None:
+            along = None if structured(x) or entries is None else Along()
+        else:
+            along = Along(x.mean, x.second(size)[np.ix_(entries, entries)] - x.mean ** 2)
+
         def backward(g):
-            return (g if copies == 1 else replace(g, rms=g.rms * copies ** 0.5, abs_mean=None, kurt=3.0),)
-        return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)      # claim EXPAND_FORWARD: the same entries
+            # the gradient of a feature sums over its copies' gradients: independent ones add in mean square (claim
+            # BROADCAST_BACKWARD_SUM, the independent part), those along fixed axes as their covariance says
+            if copies == 1:
+                return (g,)
+            if g.along is None or g.along.cov is None or entries is None:
+                return (replace(g, rms=g.rms * copies ** 0.5, abs_mean=None, kurt=3.0, radial=1.0,
+                                along=None if structured(g.along) else INDEPENDENT),)
+            gathered = np.zeros((len(entries), size))
+            gathered[np.arange(len(entries)), entries] = 1.0
+            summed = gathered.T @ g.along.second(len(entries)) @ gathered
+            per = float(np.mean(np.diag(summed)))
+            growing = copies * size / len(entries)          # the copies along growing axes, independent
+            return (replace(g, rms=g.rms * math.sqrt(growing * per), abs_mean=None, kurt=3.0, radial=1.0,
+                            along=Along(0.0, summed / per)),)
+        return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True, structured=True, along=along)
 
     def limit(self, op, model, xs, layer, name):
         # a fixed linear map (new axes of copies, repeated entries); a growing axis repeated by a fixed ratio repeats
@@ -153,6 +180,29 @@ class Expand(Gather, Primitive):
         copies = tuple(d for d, src in zip(op.output.dims, op.attrs["sources"])
                        if src is None or (model.layout.grows(d) and not model.layout.grows(dims_in[src])))
         return model.linear_map(op, xs[0], model.fn(op), name, sums=copies)
+
+
+def _fixed_size(dims, ctx) -> int:
+    return ctx.numel(fixed_dims(dims))
+
+
+def _fixed_map(op, ctx) -> np.ndarray | None:
+    """The flattened input entry over its fixed axes that each flattened output entry over its fixed axes copies (None:
+    an input fixed axis copied into a growing output axis, or more entries than `along.ALONG_ENTRIES`)."""
+    x, out, sources = op.inputs[0].dims, op.output.dims, op.attrs["sources"]
+    out_fixed = [j for j, d in enumerate(out) if not d.size.powers]
+    if _fixed_size(out, ctx) > ALONG_ENTRIES:
+        return None
+    grid = np.indices([ctx.size(out[j]) for j in out_fixed], dtype=np.int64)
+    flat = np.zeros(grid.shape[1:], dtype=np.int64)
+    for i, d in enumerate(x):
+        if d.size.powers:
+            continue
+        j = sources.index(i)
+        if j not in out_fixed:
+            return None
+        flat = flat * ctx.size(d) + grid[out_fixed.index(j)] // (ctx.size(out[j]) // ctx.size(d))
+    return flat.reshape(-1)
 
 
 def placed_sources(n_in: int, n_out: int, new: tuple[int, ...]) -> list:

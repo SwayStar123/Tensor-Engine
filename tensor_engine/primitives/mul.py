@@ -156,15 +156,29 @@ class Mul(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
+        from dataclasses import replace
+
+        from ..along import fixed_dims, product, structured
         from ..step_constants import StepRule, product_stat
         from ..use_kernels import Uses
         a, b = xs
         ua, ub = sc.uses_of(a), sc.uses_of(b)
         # independent factors: the correlation of the product across uses is the product of the factors' (claims.MUL_FORWARD)
         out = Uses(ua.within * ub.within, ua.across_matrix * ub.across_matrix)
-        # claims.MUL_FORWARD / MUL_BACKWARD: independent factors; E|ab| = E|a| E|b|; the gradient of one factor is g times the other
-        return StepRule(lambda g: (product_stat(sc, g, b), product_stat(sc, g, a)), abs_mean=a.abs * b.abs,
-                        kurt=a.kurt * b.kurt, uses=out)
+        # and so are their second moments along fixed axes, for operands over the output's dims (else not derived)
+        same = all(t.dims == op.output.dims for t in op.inputs)
+        size = sc.ctx.numel(fixed_dims(op.output.dims))
+
+        def along(p, q):
+            return product(p, q, size) if same or not (structured(p) or structured(q)) else None
+
+        def backward(g):
+            # claims.MUL_FORWARD / MUL_BACKWARD: independent factors; the gradient of one factor is g times the other
+            return tuple(replace(product_stat(sc, g, other), along=along(g.along, other.along), radial=1.0)
+                         for other in (b, a))
+        # E|ab| = E|a| E|b|
+        return StepRule(backward, abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out, structured=True,
+                        along=along(a.along, b.along))
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)

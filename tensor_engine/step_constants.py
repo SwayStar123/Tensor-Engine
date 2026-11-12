@@ -55,6 +55,7 @@ from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 import numpy as np
 
 from . import constants
+from .along import INDEPENDENT, Along, structured
 from .assumptions import FIRST_STEP_COHERENCE_RATIOS, DataLaw, SpectralProbe, Stated
 from . import init_law
 from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
@@ -125,6 +126,11 @@ class Stat:
     # scores and the softmax weights read from them: their operands' position classes (`softmax.ScoreClasses`; None: one
     # law, independent keys, or dropped by an op that is not position-wise)
     score_classes: ScoreClasses | None = field(default=None, compare=False, repr=False)
+    # its entries' second moments over its fixed-size feature axes (`along.Along`; None: not derived, possibly correlated)
+    along: Along | None = field(default=Along(), compare=False, repr=False)
+    # a gradient's: E (g . x)^2 / E g^2 per unit vector x along its forward tensor (1: independent of it; 0: orthogonal
+    # to it at every use, as a normalisation's input gradient)
+    radial: float = 1.0
 
     @property
     def abs(self) -> float:
@@ -154,7 +160,8 @@ def mixed_gaussian(g: Stat, ms: float, fan_in: float | None = None, orthogonal_r
     correlations of the uses kept (the same matrix acts on every use), and now a random Jacobian. ``fan_in``: the map's
     input size, which it adds to the Jacobian's anisotropy (`inv_width`, the recursion of claim `readout_coherence`);
     ``orthogonal_rows``: the map is an orthogonal init matrix with that fan-out (`haar_inv_width`), else Gaussian."""
-    out = replace(g, rms=math.sqrt(max(ms, 0.0)), abs_mean=None, kurt=3.0, mixed=True, score_rows=None, key_uses=None)
+    out = replace(g, rms=math.sqrt(max(ms, 0.0)), abs_mean=None, kurt=3.0, mixed=True, score_rows=None, key_uses=None,
+                  along=INDEPENDENT, radial=1.0)
     if fan_in is None:
         return out
     w = (wishart_inv_width(g.inv_width, fan_in) if orthogonal_rows is None
@@ -518,6 +525,10 @@ class StepRule:
     positions: int | None = None        # output position extent when it is not the first input's
     rms: float | None = None            # output RMS where it depends on concrete position extents
     classes: ScoreClasses | None = None     # its output's score classes, if not its first input's
+    # the rule derives its output's `Stat.along` (``along``) and its backward's along and radial; otherwise an output or
+    # input gradient is independent along its fixed axes where all it is computed from is, and not derived else
+    structured: bool = False
+    along: Along | None = None
 
 
 @dataclass
@@ -1187,8 +1198,10 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                 f"first-step constants of {op.output.name}: it reads {p}'s own rows (`own_rows`); its init moment is "
                 f"{moment}, and neither the first step's joint gradient law of {p}'s two uses (whose sum this use's "
                 f"input correlates with the rows) nor its backward through them is: untie {p} for first-step constants")
+        reads = of(op).first_step_reads_along(op, xs)
         for c in model.correlated.get(op.output.name, ()):   # the rules' kurtosis and use mixing read independence
-            c.reject("first-step constant")
+            if c.along not in reads:
+                c.reject("first-step constant")
         y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
         y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
         rule = of(op).first_step(op, xs, y, sc)
@@ -1207,9 +1220,12 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         uses = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
         classes = rule.classes if rule.classes is not None else xs[0].score_classes if rule.inherit else None
         positions = rule.positions if rule.positions is not None else (xs[0].positions if xs else sc.seq_len)
+        along = rule.along if rule.structured else _undeclared(xs)
+        if factor < 0 and along is not None and along.mean:
+            along = replace(along, mean=-along.mean)
         stat = _correlated(Stat(y[0] if rule.rms is None else rule.rms, y[1], rule.abs_mean, rule.kurt, y1[1], uses,
                                 spectrum=None if probe is None else probe.forward.get((op.output.name, layer)),
-                                positions=positions, score_classes=classes))
+                                positions=positions, score_classes=classes, along=along))
         stats.append(stat)
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)
@@ -1238,7 +1254,8 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                 continue
             for i, gi in zip(ins, rules_[iid].backward(g)):
                 if i is not None:
-                    grads[i].append(gi)
+                    grads[i].append(gi if rules_[iid].structured else
+                                    replace(gi, along=None if structured(g.along) else INDEPENDENT, radial=1.0))
         return totals[::-1]
     totals = sweep(seed)
     # the Jacobian's Gram matrix across uses is the backward structure of an i.i.d. loss gradient; it differs from the signals'
@@ -1273,6 +1290,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
             transform = group["transform"]
             jacobian = g.rms ** 2 * model.op_scale.get((op, layer), 1.0) ** 2 / loss_unit if loss_unit else 0.0
             rendered = group["betas"]                       # the user's, by the group's clock rules
+            _law_entries(op, law, transform.entrywise)
             in_context = replace(law, context=sc)          # a step read on its draw states DRAWN_STEP in sc
             response, ratio = transform.first_step(in_context, rendered), transform.action_ratio(in_context, rendered)
             out[key] = ParamStep(op.param.name, layer, law, response, group["lr"] / base_lr,
@@ -1333,6 +1351,34 @@ def _loss_stat(classes: int, ms: float, rows: int, positions: int = 1, target_pr
                 kernel, positions=positions, loss_kernel=kernel)
 
 
+def _undeclared(xs: Sequence[Stat]) -> Along | None:
+    """The along of a tensor computed by a rule that derives none from ``xs``: independent entries (their mean not
+    derived) where every one of ``xs`` has independent entries, else not derived."""
+    return None if any(structured(x.along) for x in xs) else Along()
+
+
+def _law_entries(op, law: GradientLaw, entrywise: bool) -> None:
+    """Refuses a law whose input or signal entries have a derived covariance along fixed axes (copies, mixed streams)
+    for a step that is not ``entrywise`` (spectral maps, draws, row and column normalisations read independent entries),
+    and for an entrywise one where their mean squares differ: it reads each entry's marginal law, the same for every
+    entry. An underived along (`Stat.along` None: a rule that derives none read a correlated tensor) keeps the
+    independent reading, as before the along was carried."""
+    from .primitives.base import UnsupportedFirstStepError
+    for what, stat in (("input", law.x), ("signal", law.delta)):
+        if stat is None or stat.along is None or stat.along.cov is None:
+            continue
+        if not entrywise:
+            raise UnsupportedFirstStepError(op.kind, op, f"its gradient's {what} entries are correlated along fixed "
+                                            "axes (copies or mixed streams), which a step that is not entrywise does "
+                                            "not read")
+        diagonal = np.diag(stat.along.cov) + (stat.along.mean or 0.0) ** 2
+        # one mean square up to the rounding of moments composed through cancelling sums (a 1e-6 spread moves the
+        # entrywise gain, a sum of square roots, by ~1e-12)
+        if not np.allclose(diagonal, diagonal.mean(), rtol=1e-6, atol=0.0):
+            raise UnsupportedFirstStepError(op.kind, op, f"its gradient's {what} entries along fixed axes are not of "
+                                            "one mean square")
+
+
 def _correlated(stat: Stat) -> Stat:
     """``stat`` with its uses' mean correlations (within: off-diagonal) as ``rho`` / ``rho_across`` when they span several
     positions; one position has no within-sequence pair, so its scalar readings stand."""
@@ -1381,7 +1427,22 @@ def _total(parts: list[Stat]) -> Stat:
                     for wi, p in zip(w, active_parts)), uses,
                 sum(wi * p.share for wi, p in zip(w, active_parts)), any(p.mixed for p in active_parts),
                 sum(wi * p.inv_width for wi, p in zip(w, active_parts)), positions=positions,
-                loss_kernel=loss_kernel, key_uses=key_uses)
+                loss_kernel=loss_kernel, key_uses=key_uses, along=_merged_along(active_parts, w),
+                radial=sum(wi * p.radial for wi, p in zip(w, active_parts)))
+
+
+def _merged_along(parts: Sequence[Stat], weights: Sequence[float]) -> Along | None:
+    """The along of a sum of independent zero-mean gradients: their covariances weighted by energy (not derived where
+    one's is not)."""
+    if any(p.along is None for p in parts):
+        return None
+    sizes = {len(p.along.cov) for p in parts if p.along.cov is not None}
+    if not sizes:
+        return INDEPENDENT
+    if len(sizes) > 1:
+        raise ValueError(f"merged gradient paths carry covariances over different fixed sizes {sorted(sizes)}")
+    (size,) = sizes
+    return Along(0.0, sum(wi * replace(p.along, mean=0.0).fluctuation_cov(size) for wi, p in zip(weights, parts)))
 
 
 def _input_stat(t, sc) -> Stat:

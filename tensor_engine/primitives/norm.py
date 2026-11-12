@@ -396,6 +396,9 @@ class Norm(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
+        from dataclasses import replace
+
+        from ..along import fixed_dims
         from ..step_constants import GradientLaw, StepRule, Stat, dense_columns, scaled
         refuse_unknown_gain(op)
         kind = op.attrs.get("norm_kind", "rms")
@@ -416,6 +419,13 @@ class Norm(Primitive):
         mapped_gain, map_derivative = (mapped_parameter(parameter_map, init_gain)
                                        if parameter_map is not None else (init_gain, 1.0))
         mapped_gain = abs(mapped_gain)
+        # one statistic per position divides every entry alike, keeping the correlation along fixed axes it reduces
+        # over; LayerNorm's centring removes the mean (a nonzero one: not derived); fixed axes it does not reduce over
+        # get statistics of their own, which change a correlation across them
+        reduced = {d.name for d in op.attrs["over"].extents if isinstance(d, Dim)}
+        whole = op.attrs["over"].groups == 1 and {d.name for d in fixed_dims(op.inputs[0].dims)} <= reduced
+        kept = x.along is not None and (whole or x.along.cov is None) and not (kind == "layer" and x.along.mean)
+        along = x.along if kept else None
         # y includes epsilon attenuation.  The input Jacobian needs the gains,
         # not that attenuation a second time.
         gain = fixed_gain * mapped_gain
@@ -425,18 +435,21 @@ class Norm(Primitive):
         # fixed width.
 
         def backward(g):
+            # the input gradient is orthogonal to the input at every use, up to the eps share (1 - r) of the radial part
             removed = (1 + r * (2 - r)) / n if kind == "layer" else r * (2 - r) / n
-            return (scaled(g, abs(gain) / math.sqrt(ms + eps) * math.sqrt(1 - removed)),)
+            return (replace(scaled(g, abs(gain) / math.sqrt(ms + eps) * math.sqrt(1 - removed)),
+                            radial=(1 - r) ** 2 * g.radial),)
 
         def gradient(g):
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
             xhat = Stat(math.sqrt(r), x.rho, kurt=x.kurt, rho_across=x.rho_across,
-                        uses=x.uses, positions=x.positions)
+                        uses=x.uses, positions=x.positions, along=along)
             multiplier = ctx.multiplier(op) * fixed_gain * map_derivative
             return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier, g, uses, False, xhat,
                                corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g))
-        return StepRule(backward, gradient=None if op.param is None else gradient, kurt=x.kurt, inherit=True)
+        return StepRule(backward, gradient=None if op.param is None else gradient, kurt=x.kurt, inherit=True,
+                        structured=True, along=along)
 
     def limit(self, op, model, xs, layer, name):
         """The normalisation (the executor's, without its gain), then the gain as a product. An L2 norm over growing

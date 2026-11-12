@@ -552,6 +552,7 @@ class Linear(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..init_law import InitLaw
+        from ..along import INDEPENDENT, structured
         from ..step_constants import GradientLaw, StepRule, dense_columns, mixed_gaussian
         if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
             raise NotImplementedError(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
@@ -565,7 +566,7 @@ class Linear(Primitive):
             # claims.LINEAR_BACKWARD_RANDOM: E (k W^T delta)_j^2 = k^2 sigma^2 Sum_i E delta_i^2 (Gaussian: a sum over the
             # outputs); a one-hot input has no gradient
             orthogonal_rows = rows if ctx.init_law == InitLaw.ORTHOGONAL else None
-            return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0) if selects else
+            return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0, along=INDEPENDENT, radial=1.0) if selects else
                     mixed_gaussian(g, factor ** 2 * sigma ** 2 * rows * g.rms ** 2, fan_in, orthogonal_rows),)
 
         def gradient(g):
@@ -574,7 +575,11 @@ class Linear(Primitive):
             return GradientLaw(rows, columns, factor * ctx.multiplier(op), g, uses, True, None if selects else x, stored,
                                not selects, 0.0 if selects else sc.pair_correlation(x),
                                sc.coherence(op, x, g, None if selects else fan_in))
-        return StepRule(backward, gradient=gradient, inherit=True)
+        # independent zero-mean rows: entries independent along the output axes, whatever the input's; input axes it
+        # carries (not summed) keep their correlation, not derived here
+        carried = len(op.inputs[0].dims) > len(summed_side(op))
+        return StepRule(backward, gradient=gradient, inherit=True, structured=True,
+                        along=None if carried and structured(x.along) else INDEPENDENT)
 
     def limit(self, op, model, xs, layer, name):
         f = model.factor(op)

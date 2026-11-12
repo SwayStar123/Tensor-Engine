@@ -1,0 +1,100 @@
+"""Second moments of a tensor's entries along its fixed-size feature axes, which `step_constants.Stat` carries where
+entries along such an axis are not independent: copies of one tensor (mHC's streams), their mixings and writes, a
+Sinkhorn matrix, a gate's shared mean."""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+
+# the largest flattened fixed-axes size whose covariance (its square) is built; a larger one is refused
+ALONG_ENTRIES = 1 << 12
+
+
+@dataclass(frozen=True)
+class Along:
+    """A tensor's entries over its fixed-size feature axes (flattened in dims order), per unit mean square: every entry
+    has mean ``mean`` (E y / RMS; None: not derived) and the fluctuations covariance ``cov`` (None: independent,
+    (1 - mean^2) I), the same at every coordinate of its other feature axes, along which entries are independent. At
+    two uses the fluctuations are read as correlated by the tensor's fluctuation use correlation (`fluctuation`),
+    separable from ``cov``: exact for copies of one tensor and for independent entries."""
+    mean: float | None = None
+    cov: np.ndarray | None = field(default=None, compare=False)
+
+    def second(self, size: int) -> np.ndarray:
+        """E[y_a y_b] / E y^2 over the ``size`` flattened entries."""
+        if self.mean is None:
+            raise ValueError("second moments along fixed axes need the entries' mean")
+        cov = (1.0 - self.mean ** 2) * np.eye(size) if self.cov is None else self.cov
+        if cov.shape != (size, size):
+            raise ValueError(f"a covariance of shape {cov.shape} over {size} fixed entries")
+        return self.mean ** 2 + cov
+
+    def fluctuation_cov(self, size: int) -> np.ndarray:
+        """The fluctuations' covariance per unit mean square (``cov``, or the independent one)."""
+        return self.second(size) - self.mean ** 2
+
+
+INDEPENDENT = Along(0.0)        # independent zero-mean entries
+
+
+def structured(along: Along | None) -> bool:
+    """Whether entries along the fixed axes may be correlated beyond a shared mean (an explicit or underived covariance)."""
+    return along is None or along.cov is not None
+
+
+def fixed_dims(dims) -> tuple:
+    """The dims of fixed size (no scaling), in order."""
+    return tuple(d for d in dims if not d.size.powers)
+
+
+def checked_size(size: int, what: str) -> int:
+    if size > ALONG_ENTRIES:
+        raise NotImplementedError(f"{what}: a covariance over {size} fixed entries exceeds the cap of {ALONG_ENTRIES}")
+    return size
+
+
+def of_second(second: np.ndarray, mean: float) -> tuple[float, Along]:
+    """(the mean square per entry, its `Along`) of an unnormalised second-moment matrix E[y_a y_b] and mean E y."""
+    ms = float(np.mean(np.diag(second)))
+    if ms <= 0.0:
+        return 0.0, INDEPENDENT
+    m = mean / math.sqrt(ms)
+    return ms, Along(m, None if len(second) == 1 else second / ms - m * m)     # one entry: nothing to correlate
+
+
+def fluctuation(u: np.ndarray, mean: float) -> np.ndarray:
+    """The fluctuations' correlation at two uses from the entries' ``u`` and their mean ratio (a deterministic tensor's
+    has no fluctuation to correlate: ones)."""
+    m2 = mean ** 2
+    return (np.asarray(u) - m2) / (1.0 - m2) if m2 < 1.0 else np.ones_like(np.asarray(u, dtype=float))
+
+
+def product(a: Along | None, b: Along | None, size: int) -> Along | None:
+    """The along of the entrywise product of independent tensors over the same ``size`` fixed entries."""
+    if a is None or b is None:
+        return None
+    mean = 0.0 if 0.0 in (a.mean, b.mean) else None if None in (a.mean, b.mean) else a.mean * b.mean
+    if a.cov is None and b.cov is None:
+        return Along(mean)
+    if a.mean is None or b.mean is None:
+        return None
+    return of_second(a.second(size) * b.second(size), mean)[1]
+
+
+def summed(parts: list[tuple[Along | None, float]], size: int) -> Along | None:
+    """The along of a sum of independent tensors (each part: its along and RMS) over the same ``size`` fixed entries:
+    second moments add, with the cross terms of their means."""
+    if any(a is None for a, _ in parts):
+        return None
+    means = [a.mean for a, _ in parts]
+    mean = None if None in means else sum(m * r for m, (_, r) in zip(means, parts))
+    total = math.sqrt(sum(r * r for _, r in parts))
+    if all(a.cov is None for a, _ in parts):
+        return Along(None if mean is None else mean / total if total > 0 else 0.0)
+    if mean is None:
+        return None
+    second = sum(r * r * a.second(size) for a, r in parts) + (mean ** 2 - sum((m * r) ** 2 for m, (_, r) in zip(
+        means, parts)))
+    return of_second(second, mean)[1]

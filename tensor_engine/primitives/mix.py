@@ -18,6 +18,9 @@ scale w g.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
+
+import numpy as np
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, VALUES_GRADIENT_INDEPENDENCE,
@@ -40,6 +43,87 @@ ORTHOGONAL_TERMS = Stated(
     "takes its terms w_i x_i pairwise orthogonal (E[w_i x_i w_j x_j] = 0 for i != j, claims.WEIGHTED_SUM_ORTHOGONAL), "
     "as a contraction takes its coordinates; the parity analysis shows only E[w_i x_i] = 0, and terms built from "
     "rows of one random matrix are orthogonal, others need not be")
+
+STREAM_MOMENTS = Stated(
+    "stream second moments",
+    "a weighted sum over a fixed-size axis whose values are correlated along it (copies, mixed streams) is read from "
+    "second moments: weights independent of the values' coordinates (they read them through a fresh map's "
+    "contraction: the width limit), entries' moments along fixed axes separable from those across uses "
+    "(`along.Along`: exact for copies and independent entries), a sum of several terms Gaussian, and the gradient of "
+    "a normalised read orthogonal to it at each use with the ratio of expectations over the weights for its "
+    "projection (exact for copies)")
+
+
+def _streamed(op, xs) -> bool:
+    """Whether a mix's first step reads its operands' second moments along the summed axis (`mixed_stream`): fixed
+    summed and target dims, growing other value dims, weights and values with derived means, and values correlated
+    along the summed axis or target dims to feed."""
+    w, x = (t.along for t in xs)
+    fixed = all(not d.size.powers for d in (*op.attrs["over"], *op.attrs["targets"]))
+    rest = op.inputs[1].dims[len(op.attrs["over"]):]
+    return (fixed and all(d.size.powers for d in rest) and "values_order" not in op.attrs and op.attrs.get("keys") is None
+            and w is not None and w.mean is not None and x is not None and x.mean is not None
+            and (x.cov is not None or bool(op.attrs["targets"])))
+
+
+def mixed_stream(sc, w, x, over: int, targets: int, rest: int, scale: float):
+    """y[t, r] = scale sum_o w[o, t] x[o, r] from second moments (`STREAM_MOMENTS`): w over (over, targets) and x over
+    (over) carry their `along.Along`, x's ``rest`` other coordinates are independent. Returns the output's `Stat` and
+    the backward map g -> (dw, dx)."""
+    from ..along import Along, fluctuation, of_second
+    from ..step_constants import Stat, product_stat, scaled
+    from ..use_kernels import Uses
+    from .base import UnsupportedFirstStepError
+    mw, mx = w.along.mean, x.along.mean
+    w2 = w.along.second(over * targets).reshape(over, targets, over, targets)
+    x2 = x.along.second(over)
+    cw, cx = w2 - mw ** 2, x2 - mx ** 2
+    uw, ux = sc.uses_of(w), sc.uses_of(x)
+    vw = [fluctuation(m, mw) for m in (uw.within, uw.across_matrix)]
+    vx = [fluctuation(m, mx) for m in (ux.within, ux.across_matrix)]
+    # E[y_t y_t'] = sum_oo' E[w_ot w_o't'] E[x_o x_o'] (units ms_w ms_x); across uses the means, the weights' and the
+    # values' fluctuations weigh the fluctuation correlations
+    ms, along = of_second(np.einsum("otps,op->ts", w2, x2), over * mw * mx)
+    parts = (over * over * mw ** 2 * mx ** 2, mw ** 2 * cx.sum(), mx ** 2 * np.einsum("otpt->", cw) / targets,
+             np.einsum("otpt,op->", cw, cx) / targets)
+
+    def correlation(a, b):
+        return (parts[0] + parts[1] * b + parts[2] * a + parts[3] * a * b) / sum(parts)
+    single = over == 1 and targets == 1
+    out = Stat(abs(scale) * w.rms * x.rms * math.sqrt(ms),
+               abs_mean=abs(scale) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
+               uses=Uses(correlation(vw[0], vx[0]), correlation(vw[1], vx[1])),
+               along=replace(along, mean=math.copysign(along.mean, scale)))
+
+    def backward(g):
+        if g.along is None:
+            raise UnsupportedFirstStepError("mix", None, "a weighted sum of correlated streams whose output gradient's "
+                                            "correlation along fixed axes is not derived")
+        cg = Along(0.0, g.along.cov).fluctuation_cov(targets)
+        # values: dx_o = scale sum_t w_ot g_t (claim WEIGHTED_SUM_VJP), across uses its fluctuation part weighs the
+        # weights'; a normalised read's orthogonality moves it by O(1 / rest), not carried
+        ms_x, dx_along = of_second(np.einsum("otps,ts->op", w2, cg), 0.0)
+        d0, d1 = mw ** 2 * cg.sum(), np.einsum("otos,ts->", cw, cg) / over
+        factor = Uses(*((d0 + d1 * v) / (d0 + d1) for v in vw))
+        dx = product_stat(sc, g, Stat(w.rms * math.sqrt(ms_x), abs_mean=w.abs, kurt=w.kurt, uses=factor))
+        if targets > 1:                                     # a sum over the targets
+            dx = replace(dx, abs_mean=None, kurt=3.0, mixed=True)
+        # weights: dw_ot = scale sum_r g_tr x_or over the rest (claim COEFFICIENT_GRADIENT); a gradient orthogonal to
+        # the output at each use (radial share q < 1) loses (1 - q) of its projection on it, read at the ratio of
+        # expectations over the weights
+        q = g.radial
+        if q < 1.0 and not np.allclose(cg, np.eye(targets)):
+            raise UnsupportedFirstStepError("mix", None, "a normalised read of targets correlated along fixed axes")
+        main = np.einsum("ts,op->otps", cg, x2)
+        projected = np.einsum("oa,atbs,bp->otps", x2, w2, x2)
+        trace = np.einsum("otpt,po->", w2, x2)
+        dw2 = main - (1.0 - q) * projected / trace
+        energy = rest * targets / (rest * targets - (1.0 - q))     # g's energy over its orthogonal part's
+        ms_w, dw_along = of_second(dw2.reshape(over * targets, over * targets), 0.0)
+        dw = product_stat(sc, g, replace(x, rms=x.rms * math.sqrt(energy * ms_w)), rest)
+        return tuple(replace(scaled(d, abs(scale)), along=a, radial=1.0) for d, a in ((dw, dw_along), (dx, dx_along)))
+    return out, backward
+
 
 VALUES, OVER = Input(1), Var("over_size")
 AXIS = "copy_axis"                  # the summed dim, when it is one (`Mix.mix`)
@@ -337,11 +421,22 @@ class Mix(Primitive):
         (rw, pw), (rx, px) = xs
         return rw * rx * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), pw * px
 
+    def first_step_reads_along(self, op, xs):
+        streamed = _streamed(op, xs) and xs[1].along.cov is not None
+        return frozenset((1, d.name) for d in op.attrs["over"]) if streamed else frozenset()
+
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule, product_stat, scaled
         from ..use_kernels import Uses
         if op.attrs.get("keys") is not None:
             raise NotImplementedError("first-step coefficients of mix over pair values: the weights are shared over the keys")
+        if _streamed(op, xs):
+            ctx = sc.ctx
+            sc.state(STREAM_MOMENTS)
+            out, backward = mixed_stream(sc, *xs, ctx.numel(op.attrs["over"]), ctx.numel(op.attrs["targets"]),
+                                         ctx.numel(op.inputs[1].dims[len(op.attrs["over"]):]), ctx.factor(op))
+            return StepRule(backward, rms=out.rms, abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
+                            structured=True, along=out.along)
         if op.attrs.get("targets"):
             raise NotImplementedError("first-step coefficients of mix with target dims: each value feeds every target")
         w, x = xs

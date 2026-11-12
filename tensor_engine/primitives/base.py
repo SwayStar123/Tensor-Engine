@@ -1041,6 +1041,11 @@ class Primitive:
         states why in ``first_step_excluded``."""
         raise UnsupportedFirstStepError(self.kind, op, self.first_step_excluded)
 
+    def first_step_reads_along(self, op: Op, xs: list) -> frozenset:
+        """The (input, dim name) pairs along which its `first_step` on inputs ``xs`` reads the input's entries'
+        correlation (`step_constants.Stat.along`): a provenance record of correlated entries there does not refuse."""
+        return frozenset()
+
     # ----- Lipschitz certificates (`lipschitz.certify`) -----------------------------------------------------------
     def lipschitz(self, op: Op, xs: list, weight, ctx):
         """The op's `lipschitz.OpBound` on the balls of its inputs' magnitude bounds, from the inputs'

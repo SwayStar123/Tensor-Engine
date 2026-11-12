@@ -380,8 +380,9 @@ class Act(Primitive):
 
         import numpy as np
 
+        from ..along import Along
         from ..constants import (act_abs, act_corr_map, act_derivative_abs, act_derivative_kurtosis, act_derivative_rms,
-                                 act_kurtosis)
+                                 act_kurtosis, act_moment)
         from ..step_constants import StepRule
         from ..use_kernels import Uses, mean_offdiagonal
         fn, r = executed(op), xs[0].rms
@@ -408,8 +409,46 @@ class Act(Primitive):
             return (replace(g, rms=g.rms * act_derivative_rms(fn, r), abs_mean=g.abs * act_derivative_abs(fn, r),
                             kurt=g.kurt * act_derivative_kurtosis(fn, r), rho=mean_offdiagonal(within),
                             rho_across=float(across.mean()),
-                            uses=Uses(within, across), share=g.share * float(hd(0.0)), score_rows=None),)
-        return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=out)
+                            uses=Uses(within, across), share=g.share * float(hd(0.0)), score_rows=None,
+                            along=_derivative_along(hd, correlation, g.along), radial=1.0),)
+        correlation = _input_correlation(xs[0].along)
+        mean = act_moment(fn, 1, r) / math.sqrt(act_moment(fn, 2, r))
+        along = (None if correlation is _UNDERIVED else Along(mean) if correlation is None
+                 else Along(mean, with_unit_diagonal(h(correlation)) - mean ** 2))
+        return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=out, structured=True,
+                        along=along)
 
     def limit(self, op, model, xs, layer, name):
         return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)
+
+
+_UNDERIVED = object()
+
+
+def _input_correlation(along):
+    """The correlation of an activation's zero-mean Gaussian input entries along its fixed axes (None: independent);
+    `_UNDERIVED` where it is not derived or the entries have a nonzero mean or unequal variances (no Mehler map)."""
+    import numpy as np
+    if along is None or along.mean:
+        return _UNDERIVED
+    if along.cov is None:
+        return None
+    if not np.allclose(np.diag(along.cov), 1.0, rtol=0.0, atol=1e-12):
+        return _UNDERIVED
+    return along.cov
+
+
+def _derivative_along(hd, correlation, g):
+    """The along of fn'(x) g: the gradient's covariance times the backward factors' Mehler map of the input's
+    correlation (independent factors along independent inputs keep only their mean, hd(0))."""
+    import numpy as np
+
+    from ..along import INDEPENDENT, Along
+    if g is None or correlation is _UNDERIVED:
+        return None
+    if g.cov is None and correlation is None:
+        return INDEPENDENT
+    size = len(g.cov if correlation is None else correlation)
+    factor = hd(np.eye(size) if correlation is None else correlation)
+    np.fill_diagonal(factor, 1.0)
+    return Along(0.0, factor * (np.eye(size) if g.cov is None else g.cov))

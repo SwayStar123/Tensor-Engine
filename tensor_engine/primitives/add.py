@@ -133,9 +133,20 @@ class Add(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
+        from dataclasses import replace
+
+        from ..along import fixed_dims, structured, summed
         from ..step_constants import StepRule, mix_uses, sum_kurtosis
         uses = mix_uses(sc, [(x, x.rms ** 2) for x in xs]) if sum(x.rms ** 2 for x in xs) > 0 else None
-        return StepRule(lambda g: (g, g), kurt=sum_kurtosis(xs[0], xs[1]), uses=uses)     # claims.ADD_BACKWARD
+        # independent operands over the output's dims: second moments along fixed axes add (else not derived)
+        same = all(t.dims == op.output.dims for t in op.inputs)
+        flat = not any(structured(x.along) for x in xs)
+        along = (summed([(x.along, x.rms) for x in xs], sc.ctx.numel(fixed_dims(op.output.dims))) if same or flat
+                 else None)
+
+        def backward(g):                                    # claims.ADD_BACKWARD
+            return (replace(g, radial=1.0, along=g.along if same or not structured(g.along) else None),) * 2
+        return StepRule(backward, kurt=sum_kurtosis(xs[0], xs[1]), uses=uses, structured=True, along=along)
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.add(xs[0], xs[1], name)
