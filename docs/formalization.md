@@ -987,7 +987,7 @@ opposite-class pivots).
 | TP2 NETSOR⊤ (BP-like) | `netsor_bplike_master_as` (`Programs.BPLike`) | stronger: O(n⁻²), any coupling, σ per use (0 allowed), forward inputs only even in v (paper: independent of v); weaker: PL vs polynomially bounded (G5); readouts by a local encoding (input means: `netsor_initial_vectors`) | 9a#2 typo; 9a#21: `defn:BPlike` read literally excludes its own backprop remark and admits v, g¹ = Wᵀv, g² = Wg¹, whose limit has E Z^{g²}Z^v = σ² Var Z^v ≠ 0 (Σ says 0); `BPLike` is a sufficient G-var-level form of the semantic reading (joint-flip parity of each φ_k on all of ℝ^k) | PARTIAL: G5 |
 | TP2 NETSOR⊤⁺, simplified ⁺, VarDim(⁺) | as TP1 NETSOR⁺ / VarDim | as above; BP-like Gaussian limit only for NETSOR⊤ at equal dimensions; simplified ⁺ tests any vectors with parameters (G1); TP2's conditional `assm:asRankStab` as TP1's | typos | PARTIAL: G1, G2, G5, G9 |
 | TP3 NETSOR⊤ | `netsor_general_master_theorem`, `netsor_general_master_as` | stronger: any coupling, O(n⁻²); weaker: PL vs polynomially bounded (G5); 𝒱: `netsor_initial_vectors`; Z = Yang's at zero pivots (G3) | — | PARTIAL: G3, G5 |
-| TP3 modes | Lʳ: `netsor_master_vardim_real_pl` (moment-free, any ratios, square included) | conditional means (incl. quadratically bounded ψ [X:50-71]), one- and multi-coordinate distribution [X:89-116] (G6); bounded discontinuous ψ, linear parameter control of ⁺ mean convergence [X:150-161] (G5); Z identification (G3) | — | PARTIAL: G3, G5, G6 |
+| TP3 modes | `netsor_general_modes` (moment-free NETSOR⊤: rows exchangeable; Lʳ; E ψ(row_β); conditional means, L¹ and, ψ bounded, a.s.; one row in distribution; r rows on product tests), `netsor_master_vardim_real_pl` | stronger: PL ψ in every Lʳ (paper: bounded ψ in L¹), uniform in the row, any coupling; weaker: r rows only on products of bounded PL tests (G6); bounded discontinuous or quadratically bounded non-PL ψ [X:50-71], ⁺ mean convergence [X:150-161] (G5); Z identification (G3) | — | PARTIAL: G3, G5, G6 |
 | TP3 rank stability | `netsor_rank_stability_general`, `netsor_rank_stability(_rate)` | stronger: exact at every n, NETSOR⊤⁺ under `DegMomentFree` (every executed row is a limit row); TP1/TP2 zero stability too (f ≥ 0 PL, averages → 0 in prob.); weaker: y, y^i continuous functions of the G-var row (G5); Lean's Z (G3) | — | PARTIAL: G3, G5 |
 | TP3 NETSOR⊤⁺ PL | `netsor_moment_master_theorem`, `netsor_moment_master_rate` | ψ PL vs polynomially bounded (G5); Yang's rank stability ⇒ `RankStableG` (any coupling) and `RankStableI SummableRate` (product coupling) (`netsor_asrankstab_bridge` (1)); random 𝒞, continuous parameter-only moments (G1); G3 | — | PARTIAL: G1, G3, G5 |
 | TP3 NETSOR⊤⁺ PC | `netsor_moment_master_stable` (`MsStab` / `AvgStab`), `netsor_moment_master_stable_as` (`StableLipAt`, a.s.): no rank hyp., degree 1; `netsor_piecewise_master_theorem` (`RankStableG`, in prob., kinks without atoms) | no external Θ (G1); PC class (G5); degree > 1 (G7, G8); G3 | 9a#3 "Fix a NETSOR⊤ program" | PARTIAL: G1, G3, G5, G7, G8 |
@@ -1018,8 +1018,10 @@ opposite-class pivots).
 - **G5 (H)** Nonlinearity classes beyond PL: polynomially bounded (TP2, TP3), controlled (TP1), parameter-controlled
   (TP1–3), discontinuous included; the piecewise theorem covers kinks without atoms. Prove, or give the counterexample
   where a discontinuity meets an atom of Z.
-- **G6 (L, after G5 for discontinuous ψ)** TP3's modes: L¹ and conditional means from a.s. by dominated convergence;
-  multi-coordinate convergence in distribution (needs row exchangeability).
+- **G6 (L, after G5 for discontinuous ψ)** Done for moment-free NETSOR⊤ (`netsor_general_modes`): the program is
+  the one-class VarDim program (Lʳ; equivariance ⇒ exchangeable rows), conditional Jensen and tail-supremum
+  dominated convergence, Portmanteau, o(n^r) coincidences. Open: r rows for every bounded continuous test of
+  ℝ^{r×k} (tightness and a separating algebra, or Lévy on `EuclideanSpace`).
 - **G7 (H)** No rank stability, every degree, in probability: `JointPL φ ψ → NoRank.ZdotMom` (first missing lemma;
   (M1)+(M2) proposed, P0.4), or TP4b's integrated-program comparison; with initial scalars. Decides TP3 NoRS / TP4 7.4.
 - **G8 (H, after G7)** a.s. at every degree, no rank hypothesis, outside `StableLipAt`: rated higher-moment closeness
