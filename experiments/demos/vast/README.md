@@ -51,7 +51,7 @@ memory, lower `micro_seqs` for that variant in `plan.config` and commit before c
 
 ## Cost
 
-`plan cost` uses `sweep.config_gpu_hours`'s FLOP model at the release's assumed MFU (0.25 / 0.35 / 0.40 at widths
-≤ 512 / ≤ 1024 / above). Hand arithmetic of the same model gives about 1820 GPU-hours, 2090 with the 15% contingency:
-about $3.1k at $1.5 per GPU-hour, $4.2k at $2. W2 (16 compared seeds, three arms) is 93% of it. The assumed MFU is
+`python -m experiments.demos.plan cost --usd-per-gpu-hour <price>` prints the estimate: `sweep.config_gpu_hours`'s
+FLOP model at the release's assumed MFU (0.25 / 0.35 / 0.40 at widths ≤ 512 / ≤ 1024 / above), before extensions and
+divergences, with 15% contingency. W2 (gate 2.1's 16 compared seeds, three arms) dominates it. The assumed MFU is
 unmeasured: the smoke phase measures it, and the delta mixers' chunked scan may run far below it.

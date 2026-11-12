@@ -65,12 +65,12 @@ repeated. `python -m experiments.demos.plan jobs PHASE` lists a phase's runs fro
 | phase | runs |
 |---|---|
 | smoke | each variant's Engine arm at d2048, 40 steps: measured MFU and peak memory |
-| P | proxy d256: 9 points around the arm's release centre (Engine 2⁻⁸, SP / μP 2⁻¹⁰), seeds 1–3 |
+| P | proxy d256: 9 points around the arm's release centre (Engine 2⁻⁸, SP / μP 2⁻¹⁰), seeds 1–3 (seed 1's best is the proxy optimum; seeds 2–3 are W2's, run early) |
 | Px | seed 1's two points beyond the grid edge where its best is an edge |
 | W1 | d512, d1024, d2048: 7 points centred on the proxy optimum (seed 1's best at d256, its zero-shot transfer), seed 1 |
 | Wx | as Px at d512–d2048 |
 | W2 | every width: gate 2.1's compared seeds 2–17 on seed 1's finite block (`sweep.finite_block`) |
-| X | cross-variant: B at A's proxy optimum, every width, seeds 1–17 (mostly already on B's grid) |
+| X | cross-variant: B at A's proxy optimum and at its own, every width, seeds 1–17 (mostly already on B's grid) |
 
 ## Statistics
 
@@ -85,12 +85,13 @@ repeated. `python -m experiments.demos.plan jobs PHASE` lists a phase's runs fro
   without a prediction.
 - **Cross-variant cost** (per pair, arm and width): B at A's proxy optimum minus B at its own, paired over seeds
   2–17, `verdicts.interval` (one-sided 0.05 bounds), with its count of diverged pairs. Reported, not a gate.
+- A cell whose seed-1 grid diverged everywhere is undetermined (`plan.Diverged`): no later phase runs it.
 - **Prediction rule** (the stated reading that turns exponents into drift directions; not a theorem): for an SP / μP
   arm, δ_p is its update entry exponent minus the engine's along the axis, per trained parameter
   (`predictions.drift`). If the engine's coefficients keep the optimum fixed, a global base lr can follow only a
   compromise of the mismatched groups: its slope is read within [−max δ_p, −min δ_p]; "falls" if every nonzero δ_p is
-  positive, "rises" if every one is negative, "mixed" otherwise, "none" if all vanish. Init mismatches are listed, not
-  read.
+  positive, "rises" if every one is negative, "mixed" otherwise, "none" if all vanish. Init mismatches and the
+  engine's derived multipliers (`Derivation.factors`, which the baselines lack) are listed, not read.
 - `python -m experiments.demos.analyze --root ROOT` computes every verdict.
 
 Open before the GPU run: gate 2.1's 16 compared seeds were registered for its τ = 0.125; their power at τ = 1/12 is

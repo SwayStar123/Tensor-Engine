@@ -36,10 +36,22 @@ TOKENS = 2**28                         # every run's training tokens, at batch 2
 GRANULARITY_TRACE = [1, 2]             # the routed variants' traced granularity axis
 POINTS = {"proxy": 9, "width": 7}      # half-octave lr grid points
 PROXY_SEEDS = (1, 2, 3)
-COMPARED = list(sweep.w_compared_seeds())    # gate 2.1's compared seeds 2..17, on seed 1's finite block
+COMPARED = sweep.w_compared_seeds()    # gate 2.1's compared seeds 2..17, on seed 1's finite block
 TAU = verdicts.drift_tolerance(math.log2(WIDTHS[-1] / PROXY))    # ±τ octaves per doubling over the 3 doublings
 SMOKE_STEPS = 40
 PHASES = ("smoke", "P", "Px", "W1", "Wx", "W2", "X")
+CONTINGENCY = sweep.PROTOCOL["contingency"]
+
+
+class Diverged(ValueError):
+    """Every seed-1 run of a grid diverged: the cell is undetermined (a result, not an error)."""
+
+
+def best(values, what):
+    """The index of the least of ``values``; `Diverged` when none is finite."""
+    if not any(math.isfinite(value) for value in values):
+        raise Diverged(f"{what}: every run diverged")
+    return min(range(len(values)), key=values.__getitem__)
 
 
 def config(variant, arm, width, log2_lr, seed):
@@ -67,7 +79,10 @@ def smoke(variant):
 
 
 def variant_of(row):
-    return next(name for name, shape in VARIANTS.items() if all(row[key] == value for key, value in shape.items()))
+    found = [name for name, shape in VARIANTS.items() if all(row[key] == value for key, value in shape.items())]
+    if not found:
+        raise ValueError(f"{row['name']} is none of the demos' variants")
+    return found[0]
 
 
 def finished(root):
@@ -101,10 +116,10 @@ def seed_one(rows, variant, arm, width):
 def extension(rows, variant, arm, width):
     """The two lrs beyond the registered grid's edge where seed 1's grid-only best lies on it (else none)."""
     found, grid = seed_one(rows, variant, arm, width)
-    best = grid[analyze.finite_min([found[lr] for lr in grid], f"{variant} {arm} d{width} seed 1")]
-    if best == grid[0]:
+    lowest = grid[best([found[lr] for lr in grid], f"{variant} {arm} d{width} seed 1")]
+    if lowest == grid[0]:
         return [grid[0] - 1, grid[0] - 0.5]
-    return [grid[-1] + 0.5, grid[-1] + 1] if best == grid[-1] else []
+    return [grid[-1] + 0.5, grid[-1] + 1] if lowest == grid[-1] else []
 
 
 def curve(rows, variant, arm, width):
@@ -120,7 +135,7 @@ def curve(rows, variant, arm, width):
 def proxy_optimum(rows, variant, arm):
     """Seed 1's best lr at the proxy, its extension included: the base constant every width receives zero-shot."""
     lrs, values = curve(rows, variant, arm, PROXY)
-    return lrs[analyze.finite_min(values, f"{variant} {arm} proxy seed 1")]
+    return lrs[best(values, f"{variant} {arm} proxy seed 1")]
 
 
 def block(rows, variant, arm, width):
@@ -142,13 +157,15 @@ def _phase_runs(phase, rows, variant, arm):
         return [config(variant, arm, width, lr, 1) for width in WIDTHS[1:]
                 for lr in registered(rows, variant, arm, width)]
     if phase == "Wx":
-        return [config(variant, arm, width, lr, 1) for width in WIDTHS[1:] for lr in extension(rows, variant, arm, width)]
+        return [config(variant, arm, width, lr, 1) for width in WIDTHS[1:]
+                for lr in extension(rows, variant, arm, width)]
     if phase == "W2":
         return [config(variant, arm, width, lr, seed) for width in WIDTHS for lr in block(rows, variant, arm, width)
                 for seed in COMPARED]
-    if phase == "X":    # B at A's proxy optimum, zero-shot at every width
-        return [config(variant, arm, width, proxy_optimum(rows, a, arm), seed)
-                for a, b in PAIRS.values() if b == variant for width in WIDTHS for seed in (1, *COMPARED)]
+    if phase == "X":    # B at A's proxy optimum and at its own, zero-shot at every width (most are on B's grid)
+        return [config(variant, arm, width, proxy_optimum(rows, source, arm), seed)
+                for a, b in PAIRS.values() if b == variant for source in (a, b) for width in WIDTHS
+                for seed in (1, *COMPARED)]
     raise ValueError(f"unknown phase {phase!r}: one of {PHASES}")
 
 
@@ -164,8 +181,8 @@ def phase_configs(phase, rows):
         except verdicts.Pending as wait:
             pending.append(wait)
             continue
-        except ValueError as error:
-            notes.append(f"{variant} {arm}: {error}")
+        except Diverged as undetermined:
+            notes.append(f"{variant} {arm}: {undetermined}")
             continue
         configs.update((c["name"], c) for c in runs)
     if pending:
@@ -196,8 +213,8 @@ def write_jobs(root, phase):
 
 
 def planned():
-    """(phase, config, runs) of every phase before extensions, divergences and the cross-variant runs off the shared
-    lattice (CONTINGENCY covers them): its lr only labels the config."""
+    """(phase, config, runs) of every phase before extensions and divergences (CONTINGENCY covers them), X as if none
+    of its runs were on B's grid: its lr only labels the config."""
     lr = 0.0
     out = [("smoke", smoke(variant), 1) for variant in VARIANTS]
     for variant, arm in cells():
@@ -207,15 +224,14 @@ def planned():
         for width in WIDTHS[1:]:
             wide = config(variant, arm, width, lr, 1)
             out += [("W1", wide, POINTS["width"]), ("W2", wide, POINTS["width"] * len(COMPARED))]
+    for _, b in PAIRS.values():
+        out += [("X", config(b, arm, width, lr, 1), 1 + len(COMPARED)) for arm in ARMS for width in WIDTHS]
     return out
-
-
-CONTINGENCY = sweep.PROTOCOL["contingency"]
 
 
 def cost_table(usd_per_gpu_hour):
     """The planned GPU-hours per variant and phase at `sweep`'s assumed MFU (`sweep.config_gpu_hours`)."""
-    phases = [phase for phase in PHASES if phase not in ("Px", "Wx", "X")]
+    phases = [phase for phase in PHASES if phase not in ("Px", "Wx")]
     hours = {(variant, phase): 0.0 for variant in VARIANTS for phase in phases}
     for phase, c, runs in planned():
         hours[variant_of(c), phase] += sweep.config_gpu_hours(c) * runs

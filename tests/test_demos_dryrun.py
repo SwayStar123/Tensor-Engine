@@ -3,13 +3,16 @@ graph check, derives without unresolved issues, builds every arm's groups with i
 the traced paths, and takes two AdamW steps; the plan's phases follow the finished runs."""
 from dataclasses import replace
 import math
+import random
+from types import SimpleNamespace
 
 import pytest
 import torch
 import torch.nn.functional as F
 
 from experiments import verdicts
-from experiments.demos import plan, predictions
+from experiments.demos import analyze, plan, predictions
+from experiments.demos.vast import run
 from experiments.models import llama
 from experiments.release import arms, sweep
 from experiments.release.config import RunConfig
@@ -35,7 +38,7 @@ def test_variant_derives_builds_and_steps(variant):
     cfg = tiny(variant)
     try:
         _, derivation, _ = arms._engine(cfg)
-    except RuntimeError as refusal:    # `arms._cached_engine`'s refusal names the unresolved issues
+    except arms.EngineRefusal as refusal:    # names the unresolved issues or the undetermined rule
         pytest.fail(f"{variant}: blocker for {OWNER.get(variant, 'task 134')}: {refusal}")
     assert derivation.unresolved == []
     for arm in plan.ARMS:
@@ -138,9 +141,70 @@ def test_drift_prediction_reads_the_sign_of_every_update_mismatch():
     assert predictions.drift(engine, entries(a=-2, b=0, c=0), "width")["direction"] == "mixed"
 
 
+def _curves(variant, arm, loss):
+    """Finished records of a full width curve set: P's grid and every width's 7 points, seeds 1 and COMPARED."""
+    rows = []
+    for width in plan.WIDTHS:
+        centre = sweep.PROTOCOL["centres"]["llama"][arm] if width == plan.PROXY else -9.0
+        grid = sweep.half_grid(centre, plan.POINTS["proxy" if width == plan.PROXY else "width"])
+        rows += [{**plan.config(variant, arm, width, lr, seed), "val_loss": loss(lr, seed)}
+                 for lr in grid for seed in (1, *plan.COMPARED)]
+    return rows
+
+
+def test_width_verdicts_pass_a_fixed_optimum_and_leave_a_diverged_grid_undetermined(monkeypatch):
+    monkeypatch.setattr(plan, "VARIANTS", {"qk": plan.VARIANTS["qk"]})
+    monkeypatch.setattr(plan, "ARMS", ("engine", "sp"))
+    rows = _curves("qk", "engine", lambda lr, seed: (lr + 9) ** 2 / 4 + 3 + random.Random(f"{lr} {seed}").gauss(0, 1e-4))
+    rows += _curves("qk", "sp", lambda lr, seed: math.inf)
+    data = {"variants": {"qk": {"drift": {"sp": {"width": {"direction": "falls"}}}}}}
+    found = analyze.width_verdicts(rows, data)
+    assert found["qk", "engine"][:2] == ("fixed", "PASS") and abs(found["qk", "engine"][2]) < 1e-3
+    assert found["qk", "sp"][:2] == ("falls", "undetermined")
+
+
+class _Store:
+    def __init__(self, objects):
+        self.objects = dict(objects)
+
+    def list(self, prefix):
+        return [(key, None, len(data), None) for key, data in self.objects.items() if key.startswith(prefix)]
+
+    def get(self, key):
+        return SimpleNamespace(data=self.objects[key])
+
+    def put(self, key, data):
+        self.objects[key] = data
+
+
+def test_synchronise_restores_and_uploads_finished_runs_only(tmp_path):
+    for name in ("local", "started"):
+        (tmp_path / "runs" / name).mkdir(parents=True)
+        for record in run.RECORDS[:-1]:
+            (tmp_path / "runs" / name / record).write_text(f"{name} {record}")
+    (tmp_path / "runs" / "local" / "final.json").write_text("local final")
+    store = _Store({f"{run.PREFIX}remote/{record}": f"remote {record}".encode() for record in run.RECORDS})
+    run.synchronise(store, tmp_path)
+    assert (tmp_path / "runs" / "remote" / "final.json").read_text() == "remote final.json"
+    assert store.objects[f"{run.PREFIX}local/final.json"] == b"local final"
+    assert not any(key.startswith(f"{run.PREFIX}started/") for key in store.objects)
+
+
+def test_trainer_env_holds_one_gpu_and_neither_rendezvous_nor_credentials(monkeypatch):
+    for key, value in {"RANK": "3", "LOCAL_RANK": "1", "MASTER_PORT": "1", "TORCHELASTIC_RUN_ID": "x",
+                       "R2_SECRET_ACCESS_KEY": "s", "CUDA_VISIBLE_DEVICES": "4,5,6", "RELEASE_ROOT": "/r"}.items():
+        monkeypatch.setenv(key, value)
+    env = run.trainer_env(1)
+    assert env["CUDA_VISIBLE_DEVICES"] == "5" and env["RELEASE_ROOT"] == "/r"
+    assert not {"RANK", "LOCAL_RANK", "MASTER_PORT", "TORCHELASTIC_RUN_ID", "R2_SECRET_ACCESS_KEY"} & env.keys()
+
+
 @pytest.mark.slow
-def test_registered_predictions_are_current():
-    """PROTOCOL.md's generated block and predictions.json equal the engine's current derivations."""
-    stale = [path.name for path, text in predictions.outputs().items()
+def test_registered_predictions_are_current_and_qk_norm_is_the_null_control():
+    """PROTOCOL.md's generated block and predictions.json equal the engine's current derivations, and the engine
+    changes no QK-norm rule along width (the registered null control, PROTOCOL "Questions" 1)."""
+    data = predictions.generate()
+    stale = [path.name for path, text in predictions.outputs(data).items()
              if not path.exists() or path.read_text(encoding="utf-8") != text]
     assert stale == [], f"stale {stale}: python -m experiments.demos.predictions --write"
+    assert data["pairs"]["qk_norm"]["same_along_width"]

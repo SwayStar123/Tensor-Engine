@@ -58,12 +58,9 @@ class Attention(nn.Module):
 
 
 class DeltaMixer(nn.Module):
-    """A gated delta-rule mixer: Gated DeltaNet (``mixer="gdn"``: one decay per head, from a width-to-heads projection)
-    or Kimi Delta Attention (``"kda"``: a decay per key channel through a fixed rank-``head_dim`` bottleneck, as
-    `experiments.models.kimi.KDA`). Otherwise identical: q / k / v projections, short causal convolutions + SiLU,
-    L2-normalised q / k, a sigmoid write strength per head, the bounded decay exp(-5 sigmoid(logit + bias)) (K3 Eq. 5),
-    the delta rule, a head-wise RMSNorm and a full-rank sigmoid output gate. The bias is a constant 1-D parameter (an
-    init the SP / μP arms read as constructed); K3's per-head e^A temperature on the logit is left out."""
+    """Gated DeltaNet (``mixer="gdn"``: one decay per head) or Kimi Delta Attention (``"kda"``: a decay per key channel
+    through a fixed rank-``head_dim`` bottleneck), otherwise identical (PROTOCOL.md "Model"). The decay bias is a
+    constant 1-D parameter, an init the SP / μP arms read as constructed."""
 
     def __init__(self, width: int, head_dim: int, mixer: str, fast: bool):
         super().__init__()
@@ -98,12 +95,13 @@ class DeltaMixer(nn.Module):
         return self.wo((gate * o).reshape(batch, seq, -1))
 
 
-def chunked_delta_rule(q, k, v, decay, beta, chunk=SCAN_CHUNK):
-    """`torch_ops.delta_rule` (erasing, decay and beta given) by tiles of ``chunk`` positions: in a tile the writes
+def chunked_delta_rule(q, k, v, decay, beta):
+    """`torch_ops.delta_rule` (erasing, decay and beta given) by tiles of SCAN_CHUNK positions: in a tile the writes
     solve one unit lower-triangular system (the WY form, from the tile's cumulative decay Γ), across tiles the state
     recurs. Computed in float32 at least, outside autocast; decay at least e^DECAY_LOG_FLOOR (`bounded_decay`), so
-    Γ^-1 stays finite."""
+    Γ^-1 stays finite (the backward's largest term, a tile's sum of Γ^-1-scaled products, keeps ~400x headroom)."""
     batch, seq, heads, _ = q.shape
+    chunk, out_dtype = SCAN_CHUNK, v.dtype
     if seq % chunk:
         raise ValueError(f"chunked_delta_rule: sequence {seq} is not a multiple of the tile {chunk}")
     tiles = seq // chunk
@@ -133,7 +131,7 @@ def chunked_delta_rule(q, k, v, decay, beta, chunk=SCAN_CHUNK):
             outs.append(qd[:, :, i] @ state + reads[:, :, i] @ u)
             state = end[:, :, i].transpose(-1, -2) * state + carried[:, :, i] @ u
         out = torch.stack(outs, 2).permute(0, 2, 3, 1, 4).reshape(batch, seq, heads, -1)
-    return out.to(v.dtype)
+    return out.to(out_dtype)
 
 
 class SwiGLU(nn.Module):
@@ -169,24 +167,25 @@ class RoutedSwiGLU(nn.Module):
     def forward(self, z):
         scores = torch.sigmoid(self.router(z))
         if self.fast:
-            return self._sparse(z, scores)
+            return sparse_swiglu_route(z, scores, self.k, self.w1, self.w3, self.w2)
         hidden = F.silu(grouped_linear(z, self.w1)) * grouped_linear(z, self.w3)
         return route(scores, grouped_linear(hidden, self.w2, batched=True), self.k)
 
-    @torch.compiler.disable
-    def _sparse(self, z, scores):
-        """The dense path's `route`, computing only the selected experts."""
-        selected = scores.detach().topk(self.k, dim=-1).indices
-        weights = scores.gather(-1, selected)
-        weights = (weights / weights.sum(-1, keepdim=True)).reshape(-1, self.k)
-        flat, selected = z.reshape(-1, self.width), selected.reshape(-1, self.k)
-        out = torch.zeros_like(flat)
-        for expert in range(self.w1.shape[0]):
-            token, slot = torch.where(selected == expert)
-            x = flat.index_select(0, token)
-            y = F.linear(F.silu(F.linear(x, self.w1[expert])) * F.linear(x, self.w3[expert]), self.w2[expert])
-            out.index_add_(0, token, (y * weights[token, slot, None]).to(out.dtype))
-        return out.view_as(z)
+
+@torch.compiler.disable
+def sparse_swiglu_route(x, scores, k, w_gate, w_up, w_down, scale=1.0, bias=None):
+    """`route` (normalised) over SwiGLU experts w_down silu(w_gate x) * (w_up x), computing only the selected ones."""
+    selected = (scores if bias is None else scores + bias).detach().topk(k, dim=-1).indices
+    weights = scores.gather(-1, selected)
+    weights = (weights / weights.sum(-1, keepdim=True) * scale).reshape(-1, k)
+    flat, selected = x.reshape(-1, x.shape[-1]), selected.reshape(-1, k)
+    out = torch.zeros_like(flat)
+    for expert in range(w_gate.shape[0]):
+        token, slot = torch.where(selected == expert)
+        member = flat.index_select(0, token)
+        value = F.linear(F.silu(F.linear(member, w_gate[expert])) * F.linear(member, w_up[expert]), w_down[expert])
+        out.index_add_(0, token, (value * weights[token, slot, None]).to(out.dtype))
+    return out.view_as(x)
 
 
 class LlamaBlock(nn.Module):

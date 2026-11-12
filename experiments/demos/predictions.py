@@ -54,13 +54,16 @@ def _entries(scales, axes):
                    for kind, value in (("init", s.sigma), ("update", s.mu))} for name, s in scales.items()}
 
 
-def drift(engine, arm, axis):
+def drift(engine, arm, axis, factors=()):
     """An arm's predicted base-lr optimum drift along ``axis`` from its update mismatches δ_p = arm − engine (both
     trained): "none" (every δ_p = 0), "falls" (every nonzero δ_p > 0: its updates outgrow the engine's), "rises" (every
     nonzero δ_p < 0) or "mixed"; its slope in octaves per doubling read within [−max δ_p, −min δ_p] (PROTOCOL
-    "Prediction rule"). Init mismatches are listed, not read."""
+    "Prediction rule"). Init mismatches and the engine's derived ``factors`` ({tensor: exponent}, multipliers the arm
+    lacks) are listed, not read."""
     update = {name: arm[name]["update"][axis] - entry["update"][axis] for name, entry in engine.items()
               if entry["update"] is not None and arm[name]["update"] is not None}
+    if not update:
+        raise ValueError("no parameter trains in both arms")
     init = {name: "zero init differs" if (entry["init"] is None) != (arm[name]["init"] is None)
             else arm[name]["init"][axis] - entry["init"][axis]
             for name, entry in engine.items() if entry["init"] is not None or arm[name]["init"] is not None}
@@ -68,7 +71,8 @@ def drift(engine, arm, axis):
     direction = "none" if not signs else "mixed" if len(signs) == 2 else "falls" if True in signs else "rises"
     return {"direction": direction, "interval": [str(-max(update.values())), str(-min(update.values()))],
             "update": {name: str(delta) for name, delta in sorted(update.items()) if delta},
-            "init": {name: str(delta) for name, delta in sorted(init.items()) if delta}}
+            "init": {name: str(delta) for name, delta in sorted(init.items()) if delta},
+            "factors": {name: str(exponent) for name, exponent in sorted(dict(factors).items()) if exponent}}
 
 
 def _variant(variant):
@@ -76,7 +80,7 @@ def _variant(variant):
     cfg = proxy_config(variant)
     try:
         traced, derivation, rules = arms._engine(cfg)
-    except RuntimeError as refusal:    # `arms._cached_engine`'s refusal: unresolved issues or an undetermined rule
+    except arms.EngineRefusal as refusal:
         return {"refused": str(refusal)}, None
     axes = varied_axes(cfg)
     engine = _entries(derivation.params, axes)
@@ -87,7 +91,9 @@ def _variant(variant):
         "rules": {name: {c: None if getattr(rule, c) is None else str(getattr(rule, c)) for c in COEFFICIENTS}
                   for name, rule in sorted(rules.items())},
         "factors": {name: str(factor) for name, factor in sorted(derivation.factors.items())},
-        "drift": {arm: {axis: drift(engine, scales, axis) for axis in axes} for arm, scales in baselines.items()},
+        "drift": {arm: {axis: drift(engine, scales, axis, {name: factor.get(axis)
+                                                            for name, factor in derivation.factors.items()})
+                        for axis in axes} for arm, scales in baselines.items()},
     }
     return dump, rules
 
@@ -110,15 +116,20 @@ def _pair(a, b, dumps, rules):
         return {"refused": [v for v in (a, b) if rules[v] is None]}
     axes = sorted(set(dumps[a]["axes"]) | set(dumps[b]["axes"]))
     targets = arms.target_scale(proxy_config(a)), arms.target_scale(proxy_config(b))
-    shifts = {axis: math.log2(targets[1][axis] / targets[0][axis]) for axis in targets[0].keys() & targets[1].keys()
+    shifts = {axis: targets[1][axis] / targets[0][axis] for axis in targets[0].keys() & targets[1].keys()
               if targets[0][axis] != targets[1][axis]}
+    diff = _rule_diff(rules[a], rules[b], axes)
     pair = {"A": a, "B": b, "only_A": sorted(rules[a].keys() - rules[b].keys()),
-            "only_B": sorted(rules[b].keys() - rules[a].keys()), "rule_diff": _rule_diff(rules[a], rules[b], axes)}
+            "only_B": sorted(rules[b].keys() - rules[a].keys()), "rule_diff": diff,
+            "same_along_width": not any("width" in moved for coefficients in diff.values()
+                                        for moved in coefficients.values())}
     if not shifts:
         pair["cross"] = None    # a structural change: the engine leaves the O(1) base constants open
         return pair
-    (axis, octaves), = shifts.items()
-    octaves = Fraction(octaves)
+    (axis, ratio), = shifts.items()
+    octaves = Fraction(math.log2(ratio))
+    if 2.0 ** float(octaves) != ratio:
+        raise ValueError(f"{a} -> {b}: {axis} ratio {ratio} is not a power of 2")
     pair["shift"] = {"axis": axis, "log2_ratio": str(octaves), "octaves": {
         name: moved for name, rule in sorted(rules[b].items())
         if (moved := {c: str(e * octaves) for c in COEFFICIENTS
@@ -155,8 +166,8 @@ def render(data):
         diff = pair["rule_diff"]
         width_diff = [p for p, coefficients in diff.items() if any("width" in axes for axes in coefficients.values())]
         lines.append(f"- Engine rule diff, shared parameters: {len(diff)} differ ({len(width_diff)} along width); "
-                     f"only in A: {len(pair['only_A'])}, only in B: {len(pair['only_B'])}."
-                     + ("" if width_diff else " No shared parameter's rule changes along width."))
+                     f"only in A: {len(pair['only_A'])}, only in B: {len(pair['only_B'])}. Along width the shared "
+                     f"rules are {'identical' if pair['same_along_width'] else 'different'}.")
         for parameter, coefficients in diff.items():
             for coefficient, axes in coefficients.items():
                 lines.append(f"  - `{parameter}` {coefficient}: " + ", ".join(
@@ -176,17 +187,18 @@ def render(data):
                              for arm, found in pair["cross"].items() if arm != "engine") + ".")
         lines.append("")
     lines += ["### Width transfer, per variant", "",
-              "| variant | stated | arm | axis | predicted optimum drift | slope interval | mismatched updates |",
-              "|---|---|---|---|---|---|---|"]
+              "| variant | stated | arm | axis | predicted optimum drift | slope interval | mismatched updates | "
+              "engine factors (unread) |", "|---|---|---|---|---|---|---|---|"]
     for variant, dump in data["variants"].items():
         if "refused" in dump:
-            lines.append(f"| {variant} | refused: {dump['refused']} | | | | | |")
+            lines.append(f"| {variant} | refused: {dump['refused']} | | | | | | |")
             continue
-        lines.append(f"| {variant} | {len(dump['stated'])} | Engine | width | fixed (within ±τ) | | |")
+        lines.append(f"| {variant} | {len(dump['stated'])} | Engine | width | fixed (within ±τ) | | | |")
         for arm, axes in dump["drift"].items():
             for axis, found in axes.items():
                 lines.append(f"| {variant} | | {'SP' if arm == 'sp' else 'μP'} | {axis} | {found['direction']} | "
-                             f"{_interval(found)} | {', '.join(f'`{p}` {d}' for p, d in found['update'].items())} |")
+                             f"{_interval(found)} | {', '.join(f'`{p}` {d}' for p, d in found['update'].items())} | "
+                             f"{', '.join(f'`{t}` {e}' for t, e in found['factors'].items())} |")
     return "\n".join([*lines, "", END])
 
 
@@ -197,8 +209,8 @@ def _spliced(text, block):
     return head + block + rest.split(END, 1)[1]
 
 
-def outputs():
-    data = generate()
+def outputs(data):
+    """{path: its generated text} of ``data`` (`generate`)."""
     return {JSON: json.dumps(data, indent=1, sort_keys=True) + "\n",
             PROTOCOL: _spliced(PROTOCOL.read_text(encoding="utf-8"), render(data))}
 
@@ -210,7 +222,7 @@ def main(argv=None):
     mode.add_argument("--check", action="store_true")
     args = parser.parse_args(argv)
     stale = []
-    for path, text in outputs().items():
+    for path, text in outputs(generate()).items():
         if args.write:
             path.write_text(text, encoding="utf-8")
         elif not path.exists() or path.read_text(encoding="utf-8") != text:

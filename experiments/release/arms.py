@@ -43,11 +43,10 @@ def _dims(cfg):
     return Dims(**cfg.dims)
 
 
-def construct(cfg, *, fast=None, indexer_loss=False):
+def construct(cfg, *, fast=True, indexer_loss=False):
     """``fast`` (default on): the training executors (DeepSeek's sparse MoE, Llama's chunked scan and sparse experts)
     in place of the traced reference paths they match (`assert_fast_matches_reference`)."""
     torch.manual_seed(cfg.seed)
-    fast = True if fast is None else fast
     if cfg.arch == "llama":
         return Llama(cfg.width, cfg.depth, cfg.vocab, cfg.seq, cfg.head_dim, cfg.qk_norm, cfg.mixer, cfg.granularity,
                      fast)
@@ -141,7 +140,7 @@ def _require_adamw_executes_rules(rules, model, groups):
         raise ValueError(f"engine groups missing an AdamW hyperparameter (torch would default it): {incomplete}")
 
 
-def build(cfg, *, fast=None, indexer_loss=False):
+def build(cfg, *, fast=True, indexer_loss=False):
     model = construct(cfg, fast=fast, indexer_loss=indexer_loss)
     info = initialize(cfg, model)
     return model, make_groups(cfg, model, info), info
@@ -366,6 +365,10 @@ def engine_conformance(cfg, **options):
     return module_conformance(builder, example, traced, derivation, rules, ADAM, **options)
 
 
+class EngineRefusal(RuntimeError):
+    """The engine arm cannot run: an unresolved derivation issue or an undetermined coefficient."""
+
+
 @lru_cache(maxsize=None)
 def _cached_engine(key, gauge):
     builder, example = _builders(key)
@@ -375,7 +378,7 @@ def _cached_engine(key, gauge):
                    scale_bases={"batch": batch, "tokens": tokens})
     derivation = derive_for(traced.graph, ADAM)
     if derivation.unresolved:
-        raise RuntimeError(f"engine derivation issues: {derivation.unresolved}")
+        raise EngineRefusal(f"engine derivation issues: {derivation.unresolved}")
     gauge_object = MultiplierFree() if gauge == "mup" else UnitInit()
     rules = parameterize(derivation, ADAM, gauge_object, training=engine_training(traced, derivation))
     for name, rule in rules.items():
@@ -387,7 +390,7 @@ def _cached_engine(key, gauge):
             "one_minus_beta2",
         ):
             if isinstance(getattr(rule, coefficient), Undetermined):
-                raise RuntimeError(f"{name}: {coefficient} is undetermined")
+                raise EngineRefusal(f"{name}: {coefficient} is undetermined")
     return traced, derivation, rules
 
 
@@ -498,6 +501,6 @@ def flops_per_token(cfg, model):
         sequence = 42 * cfg.depth * cfg.seq * cfg.width
     elif cfg.mixer == "attention":
         sequence = 6 * cfg.depth * cfg.seq * cfg.width
-    else:    # `chunked_delta_rule`'s matmuls per position, forward and backward: ~ 3 (10 SCAN_CHUNK + 6 head_dim) width
-        sequence = 3 * cfg.depth * cfg.width * (10 * SCAN_CHUNK + 6 * cfg.head_dim)
+    else:    # `chunked_delta_rule`'s matmuls per position, forward and backward: 3 (8 SCAN_CHUNK + 6 head_dim) width
+        sequence = 3 * cfg.depth * cfg.width * (8 * SCAN_CHUNK + 6 * cfg.head_dim)
     return 6 * active + 6 * cfg.vocab * cfg.width + sequence

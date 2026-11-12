@@ -14,7 +14,8 @@ from experiments.demos import plan, predictions
 
 def curve(rows, variant, arm, width):
     """Gate 2.1's input at one width (as `collect._seed_curves`): seed 1's finite block and the compared seeds' losses
-    there, a diverged run's inf a missing value; `verdicts.Pending` while a run is absent."""
+    there, a diverged run's inf a missing value; `verdicts.Pending` while a run is absent, `plan.Diverged` where every
+    seed-1 run diverged."""
     lrs = plan.block(rows, variant, arm, width)
     found = plan.losses(rows, variant, arm, width)
     if missing := [(lr, seed) for seed in plan.COMPARED for lr in lrs if (lr, seed) not in found]:
@@ -32,7 +33,7 @@ def drift_test(curves, axis, tolerance, expected):
     ±tolerance), "falls" / "rises" (one-sided), anything else no test (verdict None)."""
     try:
         found = verdicts.optimum_drift(_mirrored(curves) if expected == "rises" else curves, axis, tolerance)
-    except ValueError as error:    # a complete width whose seed-mean interpolant has no interior minimum
+    except ValueError as error:    # the data's failure, as `collect._arm21` reads it (no interior minimum, ...)
         return "FAIL", None, str(error)
     sign = -1 if expected == "rises" else 1
     slope = None if found["slope"] is None else sign * found["slope"]
@@ -50,7 +51,11 @@ def width_verdicts(rows, data):
         if "refused" in dump:
             continue
         expected = "fixed" if arm == "engine" else dump["drift"][arm]["width"]["direction"]
-        curves = [curve(rows, variant, arm, width) for width in plan.WIDTHS]
+        try:
+            curves = [curve(rows, variant, arm, width) for width in plan.WIDTHS]
+        except plan.Diverged as undetermined:
+            out[variant, arm] = (expected, "undetermined", None, str(undetermined))
+            continue
         out[variant, arm] = (expected, *drift_test(curves, axis, plan.TAU, expected))
     return out
 
@@ -67,14 +72,17 @@ def pair_verdicts(rows, data):
             continue
         octaves = float(pair["shift"]["log2_ratio"]) if pair["cross"] else 1.0
         for arm in plan.ARMS:
-            expected = None if pair["cross"] is None else "fixed" if arm == "engine" else \
-                pair["cross"][arm]["direction"]
-            curves = [curve(rows, variant, arm, plan.PROXY) for variant in (a, b)]
+            expected = None if pair["cross"] is None else "fixed" if arm == "engine" else pair["cross"][arm]["direction"]
+            try:
+                curves = [curve(rows, variant, arm, plan.PROXY) for variant in (a, b)]
+                lrs = plan.proxy_optimum(rows, a, arm), plan.proxy_optimum(rows, b, arm)
+            except plan.Diverged as undetermined:
+                out[name, arm] = (expected, "undetermined", None, str(undetermined), {})
+                continue
             test = drift_test(curves, [0.0, octaves], verdicts.drift_tolerance(octaves), expected)
             costs = {}
             for width in plan.WIDTHS:
                 found = plan.losses(rows, b, arm, width)
-                lrs = plan.proxy_optimum(rows, a, arm), plan.proxy_optimum(rows, b, arm)
                 if missing := [(lr, seed) for seed in plan.COMPARED for lr in lrs if (lr, seed) not in found]:
                     raise verdicts.Pending(f"{name} {arm} d{width} lacks B's runs (lr, seed) {missing}", missing)
                 d = verdicts.differences({s: found[lrs[0], s] for s in plan.COMPARED},
@@ -95,7 +103,7 @@ def report(root):
               "|---|---|---|---|---|---|---|"]
     for (name, arm), (expected, verdict, slope, bounds, costs) in pair_verdicts(rows, data).items():
         lines.append(f"| {name} | {arm} | {expected or 'none'} | {verdict or 'no test'} | {slope} | {bounds} | "
-                     + ", ".join(f"d{w} {bounds} ({diverged} diverged)" for w, (bounds, diverged) in costs.items())
+                     + ", ".join(f"d{w} {cost} ({diverged} diverged)" for w, (cost, diverged) in costs.items())
                      + " |")
     return "\n".join(lines)
 
