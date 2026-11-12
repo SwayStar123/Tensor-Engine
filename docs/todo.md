@@ -113,14 +113,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   input, so `Reshape.axis_links` refuses every 2-D conv to token front-end (hf_vit, timm-ViT, the UNet; out of the
   limit's reach before too): record a spatial linear's executed layout (`Linear.output_layout`).
   → `research/tp_calculator.md` "The limit as the reference"
-- **MoE granularity (task 132).** Task 131's moe1 / moe4 refuse: w1 / w3's built shares cap (34-37 monomials). Root:
-  read at the operator-norm bound, their own coherent gain (min(n^1/2, g^1/2) per change) closes a stream loop of gain
-  L^-1/2 g^1/2, above 1 where g > L, so their evaluation jumps and the share is pinned at the bound. Needs the share
-  iteration's starting side derived (the bound is the greatest fixed point). Draft: `cl-132-built-shares`. Open too:
-  the routed change row at the training reading sits ~ -1/2 below 0 at k << D with no crossover recorded.
-- **DeepSeek / Adam's capped built shares.** V4.1's nine and V4's six uses' built-part evaluations exceed the monomial
-  cap (33–38 > 32) and are pinned at the operator-norm bound (task 102: the others keep exact shares); the experts'
-  inputs keep init g^-½ n^-½. A smaller form of those evaluations would derive them.
+- **DeepSeek / Adam's capped built shares (also task 131's moe1 / moe4).** V4.1's nine and V4's six uses' built-part
+  evaluations exceed the monomial cap (33–38 > 32) and are pinned at the operator-norm bound (task 102: the others keep
+  exact shares); the experts' inputs keep init g^-½ n^-½. A jumping built share's least fixed point jumps, so it has no
+  envelope: those streams are bounded at pre-fixed points (`cl-132-built-shares`). What still caps moe1 / moe4's w1 / w3
+  is the upstream share `through - grad` in `provenance.built_parts`: negating an envelope gradient gives 34 > 32 monomials.
 - **Per-axis built shares.** `provenance.derive_propagation` reads a share whose evaluation does not settle per axis
   and keeps the product, checking neither joint optimality nor joint stability: the product can under-read the joint
   share (DeepSeek-V4's experts: g^-½ per axis, 1 at n = g). Derive the joint share or bound it soundly.

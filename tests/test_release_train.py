@@ -1102,7 +1102,7 @@ def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
     and starved groups, whose exposure the rules carry (`training=`); nothing dead, lazy, vanishing or undetermined."""
     cfg, _ = _tiny_config(tmp_path, f"lint-{arch}", arch)
     traced, derivation, rules = arms._engine(cfg)
-    findings = lint(traced, ADAM, training=arms.engine_training(traced, derivation), derivation=derivation)
+    findings = lint(traced, ADAM, training=arms.engine_training(traced.graph, derivation), derivation=derivation)
     # smoke dims (the release dims trace needs > 10 GB): lint reads the graph's structure, not its sizes
     assert {finding.kind for finding in findings} <= {"gauge", "starved"}, "\n".join(map(str, findings))
     _, groups, _ = arms.build(cfg)

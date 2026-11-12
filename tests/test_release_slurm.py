@@ -91,7 +91,7 @@ def test_trace_probe_uses_release_shapes_and_cached_engine(monkeypatch):
         return ["dead parameter x"] if len(linted) == 2 else []
 
     monkeypatch.setattr(check_env.arms, "_engine", fake_engine)
-    monkeypatch.setattr(check_env.arms, "engine_training", lambda traced, derivation: ("training", traced))
+    monkeypatch.setattr(check_env.arms, "engine_training", lambda graph, derivation: ("training", graph))
     monkeypatch.setattr(check_env, "lint", fake_lint)
     llama = check_env._trace_arch("llama")
     deepseek = check_env._trace_arch("deepseek")

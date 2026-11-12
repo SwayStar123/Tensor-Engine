@@ -445,9 +445,13 @@ def routeSwapped : Expr :=
 def routeFlip : Expr :=
   (.ite (.and (.not (.absent (.change 2))) (.not (.or (.flag .heldSelection) (.flag .selectsAll)))) (.claim Claims.ROUTE_FLIP (.cons "jump" routeForward (.cons "excess" routeSwapped .nil)) false) .none)
 
+/-- `primitives.route.PRODUCT` -/
+def routeProduct : Expr :=
+  (.sum routeDaDb routeGain)
+
 /-- `primitives.route.HELD` -/
 def routeHeld : Expr :=
-  (.sum (.cat (.cat routeWeights routeMembersChange) (.sum routeDaDb routeGain)) (.var .factor))
+  (.sum (.cat (.cat routeWeights routeMembersChange) routeProduct) (.var .factor))
 
 /-- `primitives.route.DELTA` -/
 def routeDelta : Expr :=

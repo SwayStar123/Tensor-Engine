@@ -12,10 +12,11 @@ moves. That row measures below the engine's 0 at CPU sizes (init -0.48 ± 0.01, 
 crossover; after 50 trained Adam steps -0.32 ± 0.02, 6 seeds, no crossover recorded at the training reading: open).
 Reading the members' own changes times the weights' changes (dw_e dv_e) as sqrt(k) was refuted: on unnormalised
 weights their cross-member correlation is O(1/D), so the effective count rises like 1 + c k / D (d_model 2: count
-1.0 -> 3.0 over k = 2..64, slope 0.15 ± 0.02) and along g (D fixed) the term adds as k; it moved W_down's lr in 34 of
-784 derivations. The aligned upper bound stays (test_unnormalised_routed_product_is_not_uncorrelated). The "6 DeepSeek
-experts-axis misses" (#49, train 10) are 3-seed mHC scalar-gate param rows whose set changes with the seeds (8 at
-seeds 1-3, 7 at 0-2); none fails the gate's se-aware check.
+1.0 -> 3.0 over k = 2..64, slope 0.15 ± 0.01, 24 seeds; randomly signed terms read -0.007 ± 0.009) and along g (D
+fixed) the term adds as k; it moved W_down's lr in 34 of 784 derivations. The aligned upper bound stays
+(test_unnormalised_routed_product_is_not_uncorrelated). The "6 DeepSeek experts-axis misses" (#49, train 10) are 3-seed
+mHC scalar-gate param rows whose set changes with the seeds (8 at seeds 1-3, 7 at 0-2); none fails the gate's se-aware
+check.
 
 ## 2026-11-12 — Exact polar has a rank-independent operator bound
 
