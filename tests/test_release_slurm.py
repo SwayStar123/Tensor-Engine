@@ -1,7 +1,6 @@
 """CPU checks for release Slurm launch logic and environment probe wiring."""
 
-from __future__ import types
-import annotations
+from __future__ import annotations
 
 import json
 import os
@@ -10,6 +9,7 @@ import shlex
 import shutil
 import signal
 import subprocess
+import types
 import sys
 import time
 from pathlib import Path
