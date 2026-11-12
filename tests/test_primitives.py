@@ -475,6 +475,33 @@ def test_backward_regimes_skip_uses_the_loss_gradient_does_not_reach():
     assert _carriers(g) == set()
 
 
+@pytest.mark.parametrize("gradient_scale", ["init", "training"])
+def test_a_parameters_own_gradient_uses_its_regimes_trained_reading(monkeypatch, gradient_scale):
+    """A regime on the parameter's own reading follows the same scale switch as a backward-path regime."""
+    from tensor_engine import ADAM, derive_for
+    from tensor_engine.assumptions import Stated
+    from tensor_engine.claims.core import read_under
+    from tensor_engine.primitives.linear import Linear
+    from tensor_engine.provenance import _gradient_flow
+
+    graph = _readout_chain()
+    d = derive_for(graph, ADAM, Assumptions(gradient_scale=gradient_scale))
+    trained = Stated("trained own reading", "a trained parameter-gradient premise")
+    init = Stated("init own reading", "an init parameter-gradient premise", trained=trained)
+    original, stated = Linear.param_activation, Linear.stated
+
+    def reading(self, op, xs, a, factor=ONE):
+        read_under(init)
+        return original(self, op, xs, a, factor)
+
+    monkeypatch.setattr(Linear, "param_activation", reading)
+    monkeypatch.setattr(Linear, "stated", lambda self, op, a: stated(self, op, a) + (init,))
+    _, own, _, _, _ = _gradient_flow(graph, d.assumptions, d.scales)
+    expected, other = (init, trained) if gradient_scale == "init" else (trained, init)
+    assert own
+    assert all(expected in regimes and other not in regimes for regimes in own.values())
+
+
 def test_backward_regimes_fail_closed_on_a_parameter_reading_an_unstated_regime(monkeypatch):
     """A parameter's own gradient reading (`rules.param_activation`) may rest only on regimes its op's `stated` gives the
     parameter: a linear whose reading rests on another makes `backward_regimes` raise instead of dropping it."""

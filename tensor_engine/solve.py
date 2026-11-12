@@ -99,7 +99,8 @@ from .parametric import ParametricBranch, ParametricFamily, ParametricPin, Param
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
-from .provenance import (COHERENT_AVERAGE, averages, gradient_premises, backward_regimes, broadcast_parameter_means,
+from .provenance import (COHERENT_AVERAGE, averages, gradient_premises, backward_regimes, backward_regimes_at,
+                         broadcast_parameter_means,
                          coherent_averages, copy_common, correlated_operands, damp_propagation, derive_propagation,
                          extrapolate_propagation, init_coherence, nonlinear_gradients, stated_for, along_axis)
 from .rules import Assumptions, Channel, ParamScales
@@ -2808,7 +2809,9 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
             d.unsettled += (why,)
             d.issues.append(why)
         # its gradients are read below even so: ``d`` is unsettled, so no rule is rendered from them (`parameterize`)
-        init_regimes = backward_regimes(graph, init_scale, d.scales)
+        peaked = [name for name, r in d.params.items()
+                  if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry)]
+        init_regimes = backward_regimes_at(graph, d.assumptions, d.scales, GradientScale.INIT, peaked)
         # the readings of a gradient resting on a premise, or through an op not linear in its input, may be wrong
         premised = set(gradient_premises(graph, d.assumptions, d.scales)) | nonlinear_gradients(graph, d.assumptions,
                                                                                                 d.scales)
@@ -2834,6 +2837,11 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
         # same lr over-steps by their ratio
         training = evaluate_resolved(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING),
                                      d.evaluated_factors, unsettled=True)
+        peaked = [name for name, r in d.params.items()
+                  if r.mu is not None and r.grad is not None and optimizer.sized_by_peak(r.param, r.geometry)]
+        regimes = backward_regimes_at(graph, d.assumptions, d.scales, GradientScale.TRAINING, peaked)
+        for name, stated in regimes.items():
+            d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + stated))
         # the readings of a gradient resting on a premise, or through an op not linear in its input, may be wrong
         premised = set(gradient_premises(graph, d.assumptions, d.scales)) | nonlinear_gradients(graph, d.assumptions,
                                                                                                 d.scales)

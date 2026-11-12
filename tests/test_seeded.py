@@ -97,7 +97,7 @@ def test_the_schedule_puts_heavy_ball_in_the_square_root_regime():
     lr's heavy-ball gain is checked by `test_heavy_ball_displacement_is_iso_horizon`.)"""
     exponents = schedule(Identity(), TrainingScale.weak_force())
     x, momentum = (Mono.of(tokens=e.get("tokens")) for e in (exponents.lr, exponents.one_minus_beta1))
-    growth = EscapeScaling(x, Mono(), momentum).growth
+    growth = EscapeScaling(x, Mono(), momentum, gradient_regimes=()).growth
     assert growth == x * Fraction(1, 2)      # the sqrt(x) branch of x / max(sqrt x, 1 - beta1, lr wd)
     rates = {}
     for tokens in (4 ** 6, 4 ** 8):
@@ -337,6 +337,23 @@ def test_coupling_exponents_follow_the_derivation():
     assert coupling(complete, SGD, "W_a", "W_b") == Mono()
 
 
+def test_the_seeded_escape_states_the_training_backward_reading_it_evaluates():
+    """The escape reads the pair's training-scale gradients, so its statements carry that scale's backward reading,
+    whatever scale the derivation itself was read at."""
+    from dataclasses import replace
+
+    from tensor_engine.assumptions import GradientScale, TRAINED_RANDOM_BACKWARD_INDEPENDENCE
+    from tensor_engine.solve import evaluate_resolved
+
+    graph = _linear_chain()
+    derived = derive_for(graph, SGD)
+    at_init = evaluate_resolved(graph, derived.scales, replace(derived.assumptions, gradient_scale=GradientScale.INIT),
+                                derived.evaluated_factors)
+    assert TRAINED_RANDOM_BACKWARD_INDEPENDENCE not in at_init.stated
+    for d in (derived, at_init):
+        assert TRAINED_RANDOM_BACKWARD_INDEPENDENCE in escape_scaling(d, SGD, "W_1", "W_2", decayed=False).stated
+
+
 def test_a_training_state_the_engine_cannot_evaluate_leaves_lambda_undetermined(monkeypatch):
     """Each failure of `blocks`' training state is a reported undetermined lambda, as `path_change`'s is: a factor
     no gradient reaches (held at its init: `onset.untrained`), a frozen one, a state without its gradient, and the
@@ -524,8 +541,8 @@ def test_lint_reports_the_seeded_escape():
     assert sgd.params == ("W_1", "W_2") and "'copies'" in sgd.reason and "EXACT_COPIES" in sgd.reason
     assert sgd.scaling == (f"escapes after ln(c / s) / lambda steps, lambda ~ {scaling.growth} (heavy ball: coupling "
                            f"x ~ {scaling.coupling}, 1 - beta1 ~ {scaling.momentum}, decay lr wd ~ {scaling.decay}), "
-                           f"seed s ~ u {scaling.seed} (u the unit roundoff); assumes pair saddle, uniform "
-                           "rounding position")
+                           f"seed s ~ u {scaling.seed} (u the unit roundoff); assumes "
+                           f"{', '.join(item.name for item in scaling.stated)}")
     (adam,) = [f for f in lint(graph, ADAM) if f.kind == "seeded"]
     assert adam.scaling.startswith("escape time undetermined") and "not linear in the gradient" in adam.scaling
     # where only the decay leaves lambda undetermined (here unequal lr wd exponents), the finding is conditional on it
@@ -539,9 +556,11 @@ def test_lint_reports_the_seeded_escape():
                                       f"{undecayed.momentum}), seed")
     assert "; under a nonzero one undetermined (lambda is undetermined: W_1 and W_2 have different" in finding.scaling
     assert not [f for f in lint(_copied_pair(right_zero=False), SGD) if f.kind == "seeded"]
-    (tanh,) = [f for f in lint(curved.neuron("tanh"), SGD) if f.kind == "seeded"]
+    tanh_graph = curved.neuron("tanh")
+    (tanh,) = [f for f in lint(tanh_graph, SGD) if f.kind == "seeded"]
+    tanh_scaling = escape_scaling(derive_for(tanh_graph, SGD), SGD, *tanh.params)
     assert "coupling x ~ 1, path curvature ~ 1," in tanh.scaling and tanh.scaling.endswith(
-        "assumes pair saddle, uniform rounding position, path curvature")
+        f"assumes {', '.join(item.name for item in tanh_scaling.stated)}")
 
 
 def test_escape_scaling_steps_are_the_pair_crossing_at_its_scaled_coupling_and_seed():
@@ -550,22 +569,23 @@ def test_escape_scaling_steps_are_the_pair_crossing_at_its_scaled_coupling_and_s
     the engine's exponents is `test_shipped_escape_is_width_free_and_the_null_never_escapes`."""
     x0, s0, cross = 0.3, 1e-6, -0.5
     for pair_coupling, seed in ((Mono(), Mono.of(width=Fraction(1, 2))), (Mono.of(width=-1), Mono())):
-        scaling = EscapeScaling(pair_coupling, seed)
+        scaling = EscapeScaling(pair_coupling, seed, gradient_regimes=())
         assert scaling.power == -pair_coupling
         assert [item.name for item in scaling.stated] == ["pair saddle", "uniform rounding position"]
         for n in (1, 4, 16, 64):
             lr = x0 * pair_coupling.value({"width": n}) / -cross       # x = lr |cross| for equal rates
             executed = _pair_escape(lr, lr, cross, s0 * seed.value({"width": n}), 1.0)
             assert executed == math.ceil(scaling.steps(x0, s0, {"width": n}))
-    fixed = EscapeScaling(Mono(), Mono.of(width=Fraction(1, 2)))
+    fixed = EscapeScaling(Mono(), Mono.of(width=Fraction(1, 2)), gradient_regimes=())
     times = [fixed.steps(x0, s0, {"width": 4 ** k}) for k in range(4)]
     # x = Theta(1): only the log carries width, t falls by (1/2) ln 4 / lambda per factor 4
     assert np.diff(times) == pytest.approx([-0.5 * math.log(4) / math.log1p(x0)] * 3)
-    vanishing = EscapeScaling(Mono.of(width=-1), Mono())
+    vanishing = EscapeScaling(Mono.of(width=-1), Mono(), gradient_regimes=())
     # x -> 0: t ~ n ln(1/s0) / x0, the power law n^power times the log
     assert vanishing.steps(x0, s0, {"width": 1e6}) / 1e6 == pytest.approx(math.log(1 / s0) / x0, rel=1e-5)
     # heavy ball with decay: steps are the executed crossing, lambda ~ x / max(sqrt x, 1 - beta1, lr wd)
-    decayed = EscapeScaling(Mono.of(width=-1), Mono(), Mono.of(width=Fraction(-1, 2)), Mono.of(width=-1))
+    decayed = EscapeScaling(Mono.of(width=-1), Mono(), Mono.of(width=Fraction(-1, 2)), Mono.of(width=-1),
+                            gradient_regimes=())
     assert decayed.growth == Mono.of(width=Fraction(-1, 2))
     for n in (1, 16, 256):
         lr = x0 * decayed.coupling.value({"width": n}) / -cross
@@ -575,9 +595,9 @@ def test_escape_scaling_steps_are_the_pair_crossing_at_its_scaled_coupling_and_s
         steps = [decayed.steps(x0, s0, {"width": n}, threshold, 0.9, 0.2) for threshold in (1e-3, 1.0)]
         assert late - early == pytest.approx(steps[1] - steps[0], abs=1.5)
     with pytest.raises(ValueError, match="grows along width"):
-        EscapeScaling(Mono.of(width=1), Mono())
+        EscapeScaling(Mono.of(width=1), Mono(), gradient_regimes=())
     with pytest.raises(ValueError, match="outgrows the coupling"):
-        EscapeScaling(Mono.of(width=-1), Mono(), Mono(), Mono.of(width=Fraction(-1, 2)))
+        EscapeScaling(Mono.of(width=-1), Mono(), Mono(), Mono.of(width=Fraction(-1, 2)), gradient_regimes=())
 
 
 def _tolerance(lam: float, seeds: int, means: int = 2) -> float:

@@ -243,7 +243,7 @@ def test_independent_rows_take_unequal_key_variances():
     op = next(op for op in _attention_graph(mask="none").ops if op.kind == "contract")
     ctx = Context(size=lambda d: 1, base_size=None, factor=lambda op: 1.0, init_scale=None, multiplier=None,
                   base_residuals=None, base_std={}, seq_len=4, ratios={}, position_extents={})
-    sc = StepContext(ctx, 2, 4)
+    sc = StepContext(ctx, 2, 4, tracked=frozenset())
     keys = Stat(1.0, positions=4, uses=Uses(np.diag([0.5, 1.5, 1.0, 1.0]), 0.0))
     rule = of(op).first_step(op, [Stat(1.0, positions=4), keys], None, sc)
     assert rule.classes is not None and rule.classes.one_law

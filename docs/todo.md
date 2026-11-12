@@ -119,7 +119,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   or check it on the user's module; the rest are irreducible with a reason. Counted per model by a tool.
   Batches #164 #167-#169 in review; general mechanisms next: attainment by dominance (task 112), dependence and
   symmetry analysis (task 113), theorems P39-P47 (gpt-6-pro).
-  Random backward independence (tasks 121, 123): init and trained readings stated at every use. Lean
+  Random backward independence (tasks 121, 123): readers state each gradient scale they read; first-step random
+  maps also state `backward CLT constant` (exact init mean square, `step_constants.mixed_gaussian`). Lean
   `transpose_sandwich_program` (P51 1A) bounds each ordered transposed vector, but every stored parameter gradient
   sums them (batch, positions, shared or depth-tied uses), so nothing is discharged until the sum lemma (task 129,
   P51 4.5 / 1B, under global consumer ordering). The per-use guard that would read it is on `cl-208-chronology`

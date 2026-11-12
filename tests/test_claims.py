@@ -223,7 +223,8 @@ def _softplus_mlp():
     return g
 
 
-def test_every_reader_of_a_regime_claim_states_the_regime():
+@pytest.mark.parametrize("gradient_scale", ["init", "training"])
+def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
     """A claim whose exponent reading is conditional on a `Stated` regime (`Claim.regime`) is reported with it: for
     each primitive that reads the claim (`claim_readers.readers`), every op of its kinds in graphs where the derivation
     reads the claim states the regime (a backward reading: per input whose gradient reads it, on a trained parameter
@@ -231,7 +232,7 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
     fails: extend the graphs or this test."""
     import inspect
 
-    from tensor_engine import ADAM, SGD, Graph, Mono, derive_for
+    from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for
     from tensor_engine.assumptions import GradientScale
     from tensor_engine.claim_readers import readers
     from tensor_engine.claims.core import claims_used
@@ -263,8 +264,8 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
     read_in = []                                    # per run: its graph, derivation and the claims it read
     for graph, optimizer in runs:
         with claims_used() as read:
-            derivation = derive_for(graph, optimizer)
-        assert derivation.assumptions.gradient_scale == GradientScale.TRAINING
+            derivation = derive_for(graph, optimizer, Assumptions(gradient_scale=gradient_scale))
+        assert derivation.assumptions.gradient_scale == GradientScale(gradient_scale)
         read_in.append((graph, derivation, {claim.name for claim in read}))
     regime_claims = [claim for claim in CLAIMS.values() if claim.regime is not None]
     assert regime_claims
@@ -285,8 +286,8 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
                 assert readers_, f"no op of {sorted(kinds)} reads {claim.name} in its backward ({label})"
                 checked = 0
                 for graph, op, derivation, inputs in readers_:
-                    # every run here is at training gradient scale: the regime's trained reading (`Stated.trained`)
-                    regime = claim.regime.trained or claim.regime
+                    regime = ((claim.regime.trained or claim.regime)
+                              if derivation.assumptions.gradient_scale == GradientScale.TRAINING else claim.regime)
                     for i in inputs:
                         upstream = _trained_upstream(op.inputs[i], op)
                         checked += bool(upstream)

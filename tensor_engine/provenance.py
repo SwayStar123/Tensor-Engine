@@ -45,7 +45,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from fractions import Fraction
 from itertools import product
 
@@ -962,6 +962,10 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
     from .claims.core import claims_used, regimes_read
     from .roles import blocks
     training = assumptions.gradient_scale == GradientScale.TRAINING
+
+    def readings(regimes):
+        return tuple(dict.fromkeys((r.trained or r) if training else r for r in regimes))
+
     flows, own, reads = {}, {}, {}      # flows: op -> (input, the regimes its gradient rests on) per input reached
     for op in graph.ops:                # at unit tensor scales: the regimes read and the flow do not depend on them
         p = scales[op.param.name] if op.param is not None else None
@@ -969,14 +973,13 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
         unit = [ONE] * len(op.inputs)
         with claims_used(), regimes_read(len(op.inputs)) as regimes:   # out of any enclosing log
             grads = rules.backward(op, unit, ONE, p, factor, assumptions)
-        flows[op] = [(t.name, tuple(dict.fromkeys((r.trained or r) if training else r
-                                                  for index, r in regimes if index == i)))
+        flows[op] = [(t.name, readings(r for index, r in regimes if index == i))
                      for i, (t, grad) in enumerate(zip(op.inputs, grads)) if grad is not None]
         trained = op.param is not None and op.param.trainable
         if trained:
             with claims_used(), regimes_read(1) as regimes:      # one gradient: the parameter's
                 activation = rules.param_activation(op, unit, assumptions)
-            own[op] = tuple(dict.fromkeys(r for _, r in regimes))
+            own[op] = readings(r for _, r in regimes)
             stated = primitives.of(op).stated(op, assumptions)
             unstated = [r.name for _, r in regimes if r not in stated]
             if unstated:
@@ -1014,6 +1017,13 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
             break
         entering = reached
     return flows, own, reads, live, upstream
+
+
+def backward_regimes_at(graph: Graph, assumptions, scales: dict, gradient_scale: GradientScale,
+                        parameters: Iterable[str]) -> dict[str, tuple[Stated, ...]]:
+    """Backward regimes at ``gradient_scale``, restricted to the parameters a reader evaluates."""
+    regimes = backward_regimes(graph, replace(assumptions, gradient_scale=gradient_scale), scales)
+    return {name: regimes[name] for name in parameters if name in regimes}
 
 
 def backward_regimes(graph: Graph, assumptions, scales: dict) -> dict[str, tuple[Stated, ...]]:

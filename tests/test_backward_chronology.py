@@ -2,7 +2,8 @@
 executed through the shipped ops (float64 `torch_ops`, torch autograd): a use's backward product W^T g against its CLT
 size s^2 fan_out ms(g) (claims.LINEAR_BACKWARD_RANDOM). No rule reads the bounds (they bound each transposed vector, not
 the sums every stored parameter gradient takes: task 129), so the assumption stays stated on every program here.
-Calibration, each check at level ``ALPHA``: the ordered program's checks are exact chi^2 tests (their docstring). The
+Calibration, each check at level ``ALPHA``: the ordered program uses exact chi^2 tests and a Laurent-Massart upper
+tail under the Gaussian CLT null (weighted chi-squares, each covariance bounded by its trace). The
 tied moments and ratios and the alternation's ratio and paired drop are studentized, (stat - truth) / se with se from
 the same seeds; their critical values are upper confidence bounds (confidence 1 - ALPHA, an order statistic) on the
 (1 - ALPHA) quantiles of that statistic over ``CALIBRATION`` seed batches of an exact reduced model, drawn from a
@@ -26,7 +27,7 @@ from scipy.stats import binom, chi2, norm
 
 from tensor_engine import Assumptions, Graph, derive_for, torch_ops
 from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE
-from tensor_engine.calculus import SGD
+from tensor_engine.calculus import ADAM, SGD
 
 WIDTHS = (128, 256, 512)
 SEEDS = 8
@@ -149,6 +150,29 @@ def _ordered_graph(act: str, rho: int) -> Graph:
     return g
 
 
+@pytest.mark.parametrize("gradient_scale", ["init", "training"])
+@pytest.mark.parametrize("optimizer", [ADAM, SGD])
+def test_cross_scale_readers_state_both_backward_readings(gradient_scale, optimizer):
+    """Damping reads INIT even under Adam; onset reads INIT at step one and TRAINING thereafter and at steady state."""
+    from tensor_engine.onset import orders
+    from tensor_engine.step_damping import damping
+
+    d = derive_for(_ordered_graph("tanh", 2), optimizer, Assumptions(gradient_scale=gradient_scale))
+    assert RANDOM_BACKWARD_INDEPENDENCE in damping(d, optimizer).derivation.stated
+    stated = orders(d, optimizer).stated
+    assert RANDOM_BACKWARD_INDEPENDENCE in stated
+    assert TRAINED_RANDOM_BACKWARD_INDEPENDENCE in stated
+
+
+@pytest.mark.parametrize("gradient_scale", ["init", "training"])
+def test_peak_comparisons_state_the_other_backward_reading(gradient_scale):
+    """SGD's peak comparison reads E's gradient at both scales and attributes both readings to E alone."""
+    d = derive_for(_ordered_graph("tanh", 2), SGD, Assumptions(gradient_scale=gradient_scale))
+    for regime in (RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE):
+        assert regime in d.stated
+        assert {name for name, stated in d.param_stated.items() if regime in stated} == {"E"}
+
+
 @pytest.mark.parametrize("act, rho", [("identity", 2), ("tanh", 2), ("tanh", 1)])
 def test_an_ordered_program_lies_in_the_sandwich(act, rho):
     """Exact conditioning on the forward outputs Y = W X (g depends on W through W U only): W P_X^perp is independent of
@@ -160,6 +184,13 @@ def test_an_ordered_program_lies_in_the_sandwich(act, rho):
     the engine states the reading at init, and its trained reading at training scale."""
     for n in WIDTHS:
         runs = _check_ordered(n, rho, act)
+        # Gaussian CLT null: weighted chi-squares with n columns; bound each seed's covariance by its trace.
+        weights = np.array([run["clt"] for run in runs])
+        ratio = sum(run["total"] for run in runs) / weights.sum()
+        weights /= weights.sum()
+        u = math.log(1 / ALPHA)
+        clt_upper = 1 + 2 * math.sqrt(u * float(weights @ weights) / n) + 2 * u * weights.max() / n
+        assert ratio > clt_upper, (n, rho, act, ratio, clt_upper)
         if act == "identity":
             first = sum(run["first"] for run in runs)
             assert _chi2_holds(first, SEEDS * (rho * n + n - 1)), (n, first)

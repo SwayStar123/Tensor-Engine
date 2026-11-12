@@ -1447,7 +1447,7 @@ def released_zeros_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
 
 def summed_stated(op: Op, stated: tuple[Stated, ...], over) -> tuple[Stated, ...]:
     """``stated`` where ``op``'s trained parameter's gradient sums over a growing count ``over`` (a rule
-    expression), as its rule's `rulelang.broadcast_pick` reads it; the two must agree (`provenance.backward_regimes`
+    expression), as its rule's `rulelang.broadcast_pick` reads it; the two must agree (`provenance._gradient_flow`
     fails closed)."""
     trained = op.param is not None and op.param.trainable
     return stated if trained and core.growing(semantics.quantity(over, op)) else ()

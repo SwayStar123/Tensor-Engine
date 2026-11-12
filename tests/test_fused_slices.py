@@ -494,7 +494,8 @@ def test_unit_row_muon_over_unequal_slices_is_bracketed():
     from tests.test_streammix import mhc_derivation
     d = mhc_derivation(MUON)
     name = "h.0.hc_attn.fn.weight"
-    (blocks,) = [b for p, b in parts._slice_gradients(d, MUON, parts.slices_of(d.graph), {name}) if p == name]
+    (blocks,) = [b for p, b in parts._slice_gradients(d, MUON, parts.slices_of(d.graph), {name}, parts.RowBlockSteps())
+                if p == name]
     ratios = sorted((g for g, _ in blocks.values()), key=lambda g: g.get("depth"))
     assert [g.get("depth") for g in ratios] == [-2, -1, -1]
     (issue,) = [i for i in d.issues if name in i.params]
@@ -525,8 +526,22 @@ ENVELOPE, DEPTH = Mono().max(Mono.of(depth=1, width=-1)), Mono.of(depth=1)
 
 
 def tied_gradients(d, optimizer):
-    (blocks,) = [b for p, b in parts._slice_gradients(d, optimizer, parts.slices_of(d.graph), {"W_p"}) if p == "W_p"]
+    (blocks,) = [b for p, b in parts._slice_gradients(d, optimizer, parts.slices_of(d.graph), {"W_p"}, parts.RowBlockSteps())
+                if p == "W_p"]
     return {reader: g for reader, (g, _) in blocks.items()}
+
+
+@pytest.mark.parametrize("gradient_scale", ["init", "training"])
+def test_peak_slice_gradients_report_the_init_backward_reading(gradient_scale):
+    from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE
+
+    d = derive_for(tied_halves(), SGD, Assumptions(gradient_scale=gradient_scale))
+    steps = parts.RowBlockSteps()
+    assert parts._slice_gradients(d, SGD, parts.slices_of(d.graph), {"W_p"}, steps)
+    assert RANDOM_BACKWARD_INDEPENDENCE in d.stated + steps.stated
+    if gradient_scale == "training":
+        assert RANDOM_BACKWARD_INDEPENDENCE in steps.stated
+        assert {name for name, stated in steps.param_stated.items() if RANDOM_BACKWARD_INDEPENDENCE in stated} == {"W_p"}
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=lambda o: o.name)

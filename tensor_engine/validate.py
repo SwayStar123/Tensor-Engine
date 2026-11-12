@@ -46,7 +46,7 @@ from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
 from .rules import reselects
 from .primitives.keymask import objective
-from .provenance import scoped, zero_set
+from .provenance import backward_regimes_at, scoped, zero_set
 from .solve import Derivation, derive_for, evaluate_resolved
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
@@ -787,11 +787,14 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads = d
+    gradient_regimes = ()
     # the other reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, step_damping.py)
     if gradient_scale != d.assumptions.gradient_scale:
         with scoped(zero_set(d)):
             other = replace(d.assumptions, gradient_scale=GradientScale(gradient_scale))
             grads = evaluate_resolved(graph, d.scales, other, d.evaluated_factors)
+            regimes = backward_regimes_at(graph, d.assumptions, d.scales, other.gradient_scale, d.params)
+            gradient_regimes = tuple(r for rs in regimes.values() for r in rs)
     d = held_reading(d)
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
@@ -848,7 +851,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             floor = engine_slope(bound.floor, axis, ratios)
             if floor >= engine:
                 bound, floor = None, None       # its attained part leads over these ratios: two-sided here
-        checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor, stated=d.stated))
+        stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ())
+        checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
+                            stated=tuple(dict.fromkeys(stated))))
     return checks
 
 

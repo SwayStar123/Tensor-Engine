@@ -784,9 +784,16 @@ def test_muon_hidden_updates_are_finite_rank():
     assert rows["W_in"].agrees and rows["W_out"].agrees     # a fixed side caps the rank either way
 
 
-def only_transient(orders) -> bool:
-    """`orders` states the transient reading and, where some order rests on it, the training-scale alignment only."""
-    return orders.stated == (TRANSIENT_PROPAGATION, *((TRAINED_ALIGNMENT,) if orders.trained_alignment else ()))
+def states_transient_and_gradient_regimes(orders, derivation) -> bool:
+    """The recurrence reports transient/alignment premises and the gradient regimes at both scales."""
+    expected = {TRANSIENT_PROPAGATION}
+    if orders.trained_alignment:
+        expected.add(TRAINED_ALIGNMENT)
+    for scale in (GradientScale.INIT, GradientScale.TRAINING):
+        regimes = provenance.backward_regimes(derivation.graph, replace(derivation.assumptions, gradient_scale=scale),
+                                               derivation.scales)
+        expected.update(r for name, rs in regimes.items() if derivation.params[name].mu is not None for r in rs)
+    return set(orders.stated) == expected
 
 def test_first_steps_of_zero_init_readout():
     f = first_steps(mlp_zero_readout())
@@ -797,8 +804,9 @@ def test_first_steps_of_zero_init_readout():
 def test_rank_bottleneck_onset_from_the_graph():
     """Rank-bottleneck transient orders for normalised and gradient-linear steps."""
     g = lora_stack()
-    sign = orders(derive_for(g, ADAM), ADAM, damping=False)
-    assert only_transient(sign)
+    d = derive_for(g, ADAM)
+    sign = orders(d, ADAM, damping=False)
+    assert states_transient_and_gradient_regimes(sign, d)
     f = first_steps(g, orders=sign)
     assert {p: f["update_order"][p] for p in ("W_up_A", "W_up_B")} == {"W_up_A": 2, "W_up_B": 1}
     assert f["delta_order"]["unembed"] == f["delta_order"]["W_up_A"] == 2
@@ -806,8 +814,9 @@ def test_rank_bottleneck_onset_from_the_graph():
     assert sign.at("grad", "W_up_B", 1) == sign.steady["grad"]["W_up_B"] - n(width="1/2")
     adapters = {"W_up_A", "W_up_B", "W_down_A", "W_down_B"}
     for opt, damping in ((SGD, True), (ADAM, True)):
-        o = orders(derive_for(g, opt), opt, damping=damping)
-        assert only_transient(o)
+        d = derive_for(g, opt)
+        o = orders(d, opt, damping=damping)
+        assert states_transient_and_gradient_regimes(o, d)
         assert adapters.isdisjoint(first_steps(g, orders=o)["update_order"])
         # The final two entries are the independently witnessed fixed point, not merely a late transient.
         for quantity in ("grad", "update", "tensor_grad", "delta"):
@@ -863,7 +872,7 @@ def test_nonproduct_persistent_deficit_does_not_claim_product_onset(monkeypatch)
 
     assert result.first("update", "W_h1") is None
     assert result.at("update", "W_h1", 100) == result.steady["update"]["W_h1"] - n(width=1)
-    assert only_transient(result)
+    assert states_transient_and_gradient_regimes(result, derivation)
     assert not hasattr(result, "logarithmic_onset_coefficient")
 
 
@@ -1040,7 +1049,7 @@ def test_orders_reach_the_derivation_without_a_deficit(build, opt, damping):
     late = [(q, name) for q in ("grad", "update", "tensor_grad", "delta") for name in o.steady[q]
             if o.first(q, name) is None and o.steady[q][name] is not None]
     assert late == []
-    assert only_transient(o)
+    assert states_transient_and_gradient_regimes(o, d)
 
 
 def test_orders_read_zero_inits_from_the_derivation():

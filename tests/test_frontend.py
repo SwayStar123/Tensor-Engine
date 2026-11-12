@@ -1163,7 +1163,7 @@ def test_multihead_attention_appended_key_value_positions_execute(option, append
     attend_op = next(op for op in attention_ops if op.kind == "attend")
     # the ops' source-axis handling, on operands of equal per-position variance (the full pipeline with appended zero keys:
     # `test_multihead_attention_appended_zero_keys_have_first_step_constants`)
-    sc = StepContext(_context(3, extents, notes={softmax_op.output: (0.0, Visibility("none"))}), 2, 3)
+    sc = StepContext(_context(3, extents, notes={softmax_op.output: (0.0, Visibility("none"))}), 2, 3, tracked=frozenset())
     queries, source = Stat(1.0, positions=3), Stat(1.0, positions=keys)
     rows = of(softmax_op).first_step(softmax_op, [queries], None, sc).backward(
         Stat(1.0, positions=3, key_uses=np.eye(keys)))[0].score_rows
@@ -3047,7 +3047,7 @@ def test_step_constant_input_positions_follow_the_ratios():
     graph = Graph()
     x = graph.input("x", graph.dim("feature"), encoding="dense")
     graph.position_extents[("x", 1)] = (4, Mono.of(position=1))
-    assert _input_positions(x, StepContext(_context(3, graph.position_extents, {"position": 2}), 2, 3)) == 8
+    assert _input_positions(x, StepContext(_context(3, graph.position_extents, {"position": 2}), 2, 3, tracked=frozenset())) == 8
 
 
 def test_an_input_extent_that_is_not_a_power_law_is_known_at_the_base_shape_only():
@@ -9428,7 +9428,7 @@ def test_cross_attention_key_count_is_the_source_extent_without_appended_positio
     from tensor_engine.primitives.keymask import Visibility
     from tensor_engine.step_constants import Stat, StepContext
 
-    sc = StepContext(_context(3, extents, notes={softmax_op.output: (0.0, Visibility("none"))}), 2, 3)
+    sc = StepContext(_context(3, extents, notes={softmax_op.output: (0.0, Visibility("none"))}), 2, 3, tracked=frozenset())
     rows = of(softmax_op).first_step(softmax_op, [Stat(1.0, positions=3)], None, sc).backward(
         Stat(1.0, positions=3))[0].score_rows
     assert rows.visible.shape == (3, 5) and rows.visible.all()

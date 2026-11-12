@@ -55,7 +55,8 @@ from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 import numpy as np
 
 from . import constants
-from .assumptions import FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, DataLaw, SpectralProbe, Stated
+from .assumptions import (BACKWARD_CLT_CONSTANT, FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, DataLaw,
+                          SpectralProbe, Stated)
 from . import init_law
 from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
@@ -164,7 +165,10 @@ def mixed_gaussian(sc: "StepContext", to, g: Stat, ms: float, fan_in: float | No
     random Jacobian. ``fan_in``: the map's input size, which it adds to the Jacobian's anisotropy (`inv_width`, the
     recursion of claim `readout_coherence`); ``orthogonal_rows``: the map is an orthogonal init matrix with that fan-out
     (`haar_inv_width`), else Gaussian."""
-    out = gaussian_read(sc, to, replace(g, rms=math.sqrt(max(ms, 0.0)), mixed=True, score_rows=None, key_uses=None))
+    formed = replace(g, rms=math.sqrt(max(ms, 0.0)), mixed=True, score_rows=None, key_uses=None)
+    if sc.reads(to, formed):
+        sc.state(BACKWARD_CLT_CONSTANT)
+    out = gaussian_read(sc, to, formed)
     if fan_in is None:
         return out
     w = (wishart_inv_width(g.inv_width, fan_in) if orthogonal_rows is None
@@ -538,12 +542,11 @@ class StepContext:
     ctx: object                                         # torch_ops.Context
     batch: int
     seq_len: int
+    tracked: frozenset[str]                             # tensors a trained gradient reads (`onset.gradient_tracked`)
     token_probs: Sequence[float] | None = None          # unigram probabilities of a one-hot token input (None: uniform)
     loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
     loss_rows: int = 1                                  # the loss's rows, batch x its positions: the mean loss's divisor
     stated: dict = field(default_factory=dict)          # the assumptions the rules applied (`state`), in order
-    # the tensors a trained parameter's gradient reads (`onset.gradient_tracked`); empty: nothing is stated
-    tracked: frozenset[str] = frozenset()
 
     def state(self, assumption: Stated) -> None:
         """Record an assumption a rule applied (reported by `StepConstants.stated`)."""
@@ -1172,8 +1175,9 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         raise NotImplementedError("first-step constants for depth-tied parameters require aggregation of shared-use gradient laws")
     ctx = replace(model.ctx, seq_len=seq_len, notes={})
     data = data or DataLaw()
-    sc = StepContext(ctx, batch, seq_len, data.tokens,
-                     tracked=frozenset(name for name, flag in gradient_tracked(graph).items() if flag))
+    sc = StepContext(ctx, batch, seq_len,
+                     tracked=frozenset(name for name, flag in gradient_tracked(graph).items() if flag),
+                     token_probs=data.tokens)
     state: dict = {}                        # tensor -> instance id of its current producer (None: a graph input)
     instances: list[tuple] = []             # (op, layer, input instance ids)
     for t in graph.tensors.values():

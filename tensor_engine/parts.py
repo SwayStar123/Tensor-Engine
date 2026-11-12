@@ -15,7 +15,7 @@ from .calculus import ManifoldPer, RowBlocks
 from .exponents import ONE, Envelope, Mono
 from .graph import Graph, Op, Tensor
 from .primitives import of
-from .provenance import init_provenance, scoped, zero_set
+from .provenance import backward_regimes_at, init_provenance, scoped, zero_set
 
 
 @dataclass(frozen=True)
@@ -126,7 +126,7 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
         s.param for s in coupled if steps_of[s.param].row_blocks not in (RowBlocks.OWN, RowBlocks.POOLED)]
     if shared:
         _state(steps, ROW_BLOCK_SPECTRA, shared)
-    for name, by_reader in _slice_gradients(d, optimizer, slices, {s.param for s in coupled if s.reason is None}):
+    for name, by_reader in _slice_gradients(d, optimizer, slices, {s.param for s in coupled if s.reason is None}, steps):
         r, transform = d.params[name], steps_of[name]
         gradients = [g for g, _ in by_reader.values()]
         if len(set(gradients)) == 1:
@@ -193,12 +193,12 @@ def _accepted(steps: RowBlockSteps, name: str, shift: dict) -> str | None:
 
 
 def _state(steps: RowBlockSteps, statement: Stated, params: list[str]) -> None:
-    steps.stated += (statement,)
+    steps.stated = tuple(dict.fromkeys(steps.stated + (statement,)))
     for name in dict.fromkeys(params):
-        steps.param_stated[name] = steps.param_stated.get(name, ()) + (statement,)
+        steps.param_stated[name] = tuple(dict.fromkeys(steps.param_stated.get(name, ()) + (statement,)))
 
 
-def _slice_gradients(d, optimizer, slices: Slices, coupled: set[str]):
+def _slice_gradients(d, optimizer, slices: Slices, coupled: set[str], steps: RowBlockSteps):
     """(parameter, {slice: (its gradient, its rows)}) of the ``coupled`` split parameters, at ``d``'s point on the
     split graph; a step sized by the run's largest gradient (`Optimizer.sized_by_peak`) reads each slice's largest,
     init or training scale. Refused (`solve.Unsettled`) where the split graph's evaluation does not settle."""
@@ -209,6 +209,12 @@ def _slice_gradients(d, optimizer, slices: Slices, coupled: set[str]):
     peaked = {name for name in coupled if optimizer.sized_by_peak(d.params[name].param, d.params[name].geometry)}
     at_init = (solve.evaluated_copy(d, slices.graph, assumptions, slices.copies, GradientScale.INIT)
                if peaked and d.assumptions.gradient_scale is GradientScale.TRAINING else None)
+    if at_init is not None:
+        names = [name for name, part in slices.parts.items() if part.param in peaked]
+        regimes = backward_regimes_at(slices.graph, assumptions, at_init.scales, GradientScale.INIT, names)
+        for name, stated in regimes.items():
+            for regime in stated:
+                _state(steps, regime, [slices.parts[name].param])
     roots = {s.param: d.graph.ops[s.root].output for s in slices.found if s.param in coupled}
     blocks: dict[str, dict[str, tuple[Mono, Mono]]] = {}
     for name, part in slices.parts.items():

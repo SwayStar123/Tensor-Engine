@@ -103,7 +103,7 @@ def test_source_position_index_uses_its_own_extent_for_correlation_and_lookup_co
     source = graph.input("source_positions", vocabulary, encoding="position_index")
     context = Context(size=lambda d: 10, base_size=None, factor=lambda op: 1.0, init_scale=None, multiplier=None,
                       base_residuals=None, base_std={}, seq_len=3, position_extents={(source.name, 2): (5, Mono())})
-    sc = StepContext(context, batch=2, seq_len=3)
+    sc = StepContext(context, batch=2, seq_len=3, tracked=frozenset())
     input_stat = _input_stat(source, sc)
     assert input_stat.rho_across == pytest.approx(1 / 5)
     columns = sc.lookup_columns(source, uses=10, delta=Stat(1.0, uses=Uses(np.eye(5), 0.0), positions=5))
@@ -1264,7 +1264,7 @@ def test_pair_correlation_uses_the_tensor_position_extent():
     from tensor_engine.step_constants import Stat, StepContext
     from tensor_engine.use_kernels import Uses, equicorrelated
 
-    sc = StepContext(SimpleNamespace(), batch=2, seq_len=3)
+    sc = StepContext(SimpleNamespace(), batch=2, seq_len=3, tracked=frozenset())
     x = Stat(1.0, uses=Uses(equicorrelated(5, 0.4), 0.1), positions=5)
     assert sc.pair_correlation(x) == pytest.approx((4 * 0.4 + 5 * 0.1) / 9)
 
@@ -1291,7 +1291,7 @@ def test_coherence_refuses_a_gradient_without_a_loss_kernel():
     from tensor_engine.step_constants import Stat, StepContext
     from tensor_engine.use_kernels import Uses
 
-    sc = StepContext(SimpleNamespace(), batch=2, seq_len=3)
+    sc = StepContext(SimpleNamespace(), batch=2, seq_len=3, tracked=frozenset())
     op = SimpleNamespace(kind="linear", attrs={})
     x = Stat(1.0, uses=Uses(np.eye(5), 0.0), positions=5)
     with pytest.raises(UnsupportedFirstStepError, match="linear.*carries no loss kernel"):
@@ -1305,7 +1305,7 @@ def test_add_mixes_source_axis_spreads_at_the_source_extent():
     from tensor_engine.step_constants import Stat, StepContext
     from tensor_engine.use_kernels import Uses
 
-    sc = StepContext(SimpleNamespace(), batch=2, seq_len=3)
+    sc = StepContext(SimpleNamespace(), batch=2, seq_len=3, tracked=frozenset())
     source_spread = np.diag([1.0, 2.0, 3.0, 4.0, 5.0])
     a = Stat(1.0, uses=Uses(np.eye(5), 0.0), positions=5)
     b = Stat(1.0, uses=Uses(np.eye(5), 0.0, source_spread), positions=5)
@@ -1339,7 +1339,7 @@ def test_auxiliary_stats_keep_the_source_position_extent():
         base_std={},
         unit=True,
     )
-    sc = StepContext(ctx, batch=2, seq_len=3)
+    sc = StepContext(ctx, batch=2, seq_len=3, tracked=frozenset())
     within = equicorrelated(5, 0.25)
     across = np.full((5, 5), 0.1)
     source_uses = Uses(within, across)
@@ -1369,7 +1369,7 @@ def test_zero_backward_stats_keep_the_source_position_extent():
     from tensor_engine.step_constants import Stat, StepContext
     from tensor_engine.use_kernels import Uses
 
-    sc = StepContext(SimpleNamespace(), batch=2, seq_len=3)
+    sc = StepContext(SimpleNamespace(), batch=2, seq_len=3, tracked=frozenset())
     gradient = Stat(1.0, uses=Uses(np.eye(5), 0.0), positions=5)
     for kind in ("zero", "stop_gradient"):
         rule = PRIMITIVES[kind].first_step(None, [gradient], None, sc)
@@ -1526,7 +1526,7 @@ def test_a_drawn_first_step_is_stated_exactly_where_a_transform_reads_the_draw(t
     """`DRAWN_STEP` is stated in the law's step context (`GradientLaw.context`) by every transform step read on the
     gradient's draw (`_gradient_draw`), and not by those with a closed form over the law."""
     from tensor_engine.step_constants import DRAWN_STEP, StepContext
-    sc = StepContext(None, 1, 1)
+    sc = StepContext(None, 1, 1, tracked=frozenset())
     getattr(transform, method)(dataclasses.replace(_law(uses), context=sc), DEFAULT_BETAS)
     assert (DRAWN_STEP in sc.stated) == reads
 
@@ -1537,7 +1537,7 @@ def test_a_spectral_read_of_one_rank_one_pair_states_no_drawn_step(uses, exact):
     R = 1): no draw is assumed. Several uses read the draw; a drawn entry read (`gradient_matrix`) always does."""
     from tensor_engine.calculus import Orthogonal
     from tensor_engine.step_constants import DRAWN_STEP, StepContext, gradient_matrix
-    sc = StepContext(None, 1, 1)
+    sc = StepContext(None, 1, 1, tracked=frozenset())
     law = dataclasses.replace(_law(uses), context=sc)
     Orthogonal().first_step(law, DEFAULT_BETAS)
     assert (DRAWN_STEP not in sc.stated) == exact
@@ -2641,10 +2641,8 @@ GAUSSIAN_READS = {
 
 @pytest.mark.parametrize("case", GAUSSIAN_READS)
 def test_a_gradient_read_as_a_gaussian_law_is_stated_where_a_trained_parameter_reads_it(monkeypatch, case):
-    """Every first-step rule reading a formed gradient as Gaussian goes through `step_constants.gaussian_read` (a site
-    reading it on its own is missing from ``reads``), which states `GAUSSIAN_BACKWARD_LAW` exactly where a trained
-    parameter's gradient reads it: not off the data, a stop_gradient or frozen projections. An expand's copy sum states
-    `UNCORRELATED_COPY_GRADIENTS` where its gradient is read."""
+    """The listed chains' Gaussian-read sites and gates match ``GAUSSIAN_READS``; their Gaussian-law statement and
+    expand's copy-sum statement follow those gates."""
     from tensor_engine import step_constants as module
     from tensor_engine.assumptions import GAUSSIAN_BACKWARD_LAW, UNCORRELATED_COPY_GRADIENTS
     build, frozen, base, seq, expected = GAUSSIAN_READS[case]
@@ -2663,6 +2661,34 @@ def test_a_gradient_read_as_a_gaussian_law_is_stated_where_a_trained_parameter_r
     assert reads == expected
     assert (GAUSSIAN_BACKWARD_LAW in stated) is any(expected.values())
     assert (UNCORRELATED_COPY_GRADIENTS in stated) is expected.get("E", False)
+
+
+@pytest.mark.parametrize("cut, detached", [(False, False), (True, False), (False, True)])
+@pytest.mark.parametrize("gradient_scale", ["init", "training"])
+def test_first_step_random_map_states_its_exact_clt_constant(cut, detached, gradient_scale):
+    """The head's transposed read states its exact CLT mean square only when W_in's gradient reads it."""
+    from tensor_engine.assumptions import BACKWARD_CLT_CONSTANT, Assumptions
+
+    graph = _chain(cut=cut, detached=detached)
+    d = derive_for(graph, ADAM, Assumptions(gradient_scale=gradient_scale))
+    model = GraphModel(graph, d, parameterize(d, ADAM),
+                       Shape({"in": 8, "hidden": 16, "out": 4}, {"width": 1.0}, {}))
+    stated = step_constants(model, ADAM, betas=DEFAULT_BETAS).stated
+    assert (BACKWARD_CLT_CONSTANT in stated) is (not cut and not detached)
+
+
+@pytest.mark.parametrize("tracked, ms", [(True, 4.0), (False, 4.0), (True, 0.0)])
+def test_random_map_constant_and_gaussian_law_have_the_same_read_gate(tracked, ms):
+    """Both constant-level assumptions use the formed gradient's energy and its tensor's trained reader."""
+    from types import SimpleNamespace
+
+    from tensor_engine.assumptions import BACKWARD_CLT_CONSTANT, GAUSSIAN_BACKWARD_LAW
+    from tensor_engine.step_constants import Stat, StepContext, mixed_gaussian
+
+    sc = StepContext(None, 1, 1, tracked=frozenset({"x"}) if tracked else frozenset())
+    formed = mixed_gaussian(sc, SimpleNamespace(name="x"), Stat(1.0), ms)
+    assert formed.rms ** 2 == pytest.approx(ms)
+    assert set(sc.stated) == ({BACKWARD_CLT_CONSTANT, GAUSSIAN_BACKWARD_LAW} if tracked and ms > 0 else set())
 
 
 def test_probe_group_constants_use_unprobed_theory():
@@ -2771,7 +2797,7 @@ def test_mixed_use_correlations_absorb_rounding_only():
     500 unit-correlation terms); a correlation outside [-1, 1] or a NaN fails loudly."""
     from tensor_engine.step_constants import StepContext, Stat, mix_uses
     from tensor_engine.use_kernels import Uses
-    sc = StepContext(None, batch=1, seq_len=2)
+    sc = StepContext(None, batch=1, seq_len=2, tracked=frozenset())
     unit = Stat(1.0, uses=Uses(np.ones((2, 2)), 1.0), positions=2)
     energies = [1000.0] + [0.3] * 499         # small weights added to a large partial sum: each rounds the same way
     total = sum(energies)

@@ -12,6 +12,8 @@ from tests.step_constants_cases import (
     test_op_scales_are_composed_in_forward_and_backward_constants,
     test_dense_input_default_is_gaussian_and_can_be_stated_explicitly,
     test_a_gradient_read_as_a_gaussian_law_is_stated_where_a_trained_parameter_reads_it,
+    test_first_step_random_map_states_its_exact_clt_constant,
+    test_random_map_constant_and_gaussian_law_have_the_same_read_gate,
     test_probe_group_constants_use_unprobed_theory,
     test_depth_tied_constants_raise_before_any_uses_are_dropped,
     test_scaled_attention_metadata_is_explicitly_unsupported,
