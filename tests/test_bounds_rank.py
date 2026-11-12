@@ -713,37 +713,114 @@ def test_a_tied_parameter_counts_every_layer_it_runs_in():
         assert (read(geometry), read(one_layer)) == (entry, under)
 
 
-def test_a_tied_parameters_executed_update_matches_its_layer_counted_rank():
-    """Executed control: 4 tied layers, 128 positions (L T = 512 above every fan, T alone below the larger ones). Muon's
-    executed step on the shared W's summed gradient has entry RMS slope -1/2 along width, the rank read from L T
-    (full); the one-layer count's rank T reading gives -1."""
-    import torch
-    from tensor_engine.parameterization import parameterize
-    from tensor_engine.torch_model import GraphModel, Shape
-    from tensor_engine.torch_optim import EngineOptimizer, update_config
+@pytest.mark.parametrize("layers, tokens, entry", [(4, 128, Fraction(-1, 2)), (2, 4, Fraction(-1))],
+                         ids=["layers-above-widths", "layers-below-widths"])
+def test_a_tied_parameters_measured_change_matches_its_layer_counted_rank(layers, tokens, entry):
+    """Executed through `measure` (W trained alone, widths 64-256). L T = 512 above every width: the rank is read full,
+    entry n^-1/2; L T = 8 below them: a fixed rank, entry n^-1. In both, the measured change of W's output matches the
+    engine's exponent. Negative control: W stepped with the lr its one-layer count reads (rank T, so entry n^-1: the
+    lr n^1/2 larger where L T is above the widths) moves that change's slope by +1/2, and the check fails."""
+    from dataclasses import replace
+    from tensor_engine.validate import compare, measure
 
-    layers, tokens, widths = 4, 128, (64, 128, 256)
-    d = derive_for(_looped(layers, tokens, widths[0]), AUTO_MUON)
+    g = _looped(layers, tokens, 64)
+    g.freeze("B", "head")
+    d = derive_for(g, AUTO_MUON)
     r = d.params["W"]
-    entry = AUTO_MUON.transform_for(r.param, r.geometry).entry(ONE, r.geometry.read_fan_in, r.geometry.fan_out)
-    assert entry == Mono.of(width=Fraction(-1, 2))
-    rms = []
-    for n in widths:
-        torch.manual_seed(0)
-        model = GraphModel(d.graph, d, parameterize(d, AUTO_MUON),
-                           Shape({"n": widths[0], "out": 8}, {"width": n / widths[0], "depth": 1.0},
-                                 {"stream": layers})).double()
-        (out,), _ = model(None, inputs={"x": torch.randn(1, tokens, n, dtype=torch.float64)})
-        out.square().sum().backward()
-        weight = model.params["W__0"]
-        assert torch.linalg.matrix_rank(weight.grad).item() == n        # L T terms: full rank at every width
-        before = weight.detach().clone()
-        step = EngineOptimizer([{**update_config(AUTO_MUON, r.param, r.geometry), "params": [weight], "lr": 1.0,
-                                 "betas": (0.9, 0.95), "eps": 1e-8}])
-        step.step()
-        rms.append((weight.detach() - before).square().mean().sqrt().item())
-    slope = np.polyfit(np.log(widths), np.log(rms), 1)[0]
-    assert abs(slope - float(entry.get("width"))) < 0.05
+
+    def entry_at(geometry):
+        return AUTO_MUON.transform_for(r.param, geometry).entry(ONE, geometry.read_fan_in, geometry.fan_out)
+    assert entry_at(r.geometry).get("width") == entry
+    one_layer = entry_at(replace(r.geometry, uses=ONE, base_uses=tokens))
+    ratios, base = (1, 2, 4), {name: dim.base_size for name, dim in d.graph.dims.items()}
+
+    def delta_error(edit=None) -> float:
+        _, rules, data, executed = measure(d.graph, AUTO_MUON, "width", ratios, base, {"stream": layers}, batch=1,
+                                           seq=tokens, seeds=2, derivation=d, edit_rules=edit)
+        rows = {ratio: {("delta", "W"): row[("delta", "W")]} for ratio, row in data.items()}
+        (check,) = compare(d.graph, d, "width", ratios, rows, rules, step=1, first_step=executed.first_step)
+        return check.error
+
+    assert abs(delta_error()) < 0.15
+    shift = (entry_at(r.geometry) - one_layer).get("width")    # the one-layer reading's lr over the derived one
+    if shift == 0:
+        return                                      # L T below the widths: both counts read a fixed rank along width
+
+    def one_layer_lr(rules):
+        rules["W"] = replace(rules["W"], lr=rules["W"].lr + Mono.of(width=shift))
+        return rules
+    assert shift == Fraction(1, 2)
+    assert delta_error(one_layer_lr) > 0.35
+
+
+def _conditioned(layers: int, tokens: int) -> Graph:
+    """A looped block whose tied W reads the stream, beside a tied projection P of an input computed before the stream
+    (a conditioning vector, an encoder's output) and a tied lookup K of the graph's ids, both inside the block."""
+    g = Graph()
+    n, vocab = g.dim("n", width=1, base_size=64), g.dim("vocab", base_size=32)
+    x, c, ids = g.input("x", n, encoding="dense"), g.input("c", n, encoding="dense"), g.input("ids", vocab)
+    h = g.stream(x, "stream", depth=Mono.of(depth=1))
+    mixed = g.add(g.add(g.linear(h, n, "W"), g.linear(c, n, "P"), "wp"), g.linear(ids, n, "K"), "mixed")
+    h = g.residual(h, g.act(mixed, "tanh", "t"), "res")
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head"))
+    g.tie_depth("W", "P", "K")
+    return at_measurement(g, {name: dim.base_size for name, dim in g.dims.items()}, {"stream": layers}, batch=1,
+                          seq=tokens)
+
+
+def test_a_tied_use_counts_layers_only_where_its_input_changes_between_them():
+    """Sum_l delta_l x_l^T has L B T terms where x_l is each layer's stream (W), but B T where every layer reads the same
+    x: a projection of an input computed before the stream (P, a cross-attention K / V of an encoder's output, a
+    looped DiT's adaLN projection) or a lookup of the graph's ids (K, whose rows read are then one layer's too). The
+    executed check (`measure`) counts the same, and at B T = 1 P keeps its first-step lift."""
+    from tensor_engine.validate import measure
+
+    layers, tokens = 8, 16
+    geometry = param_geometry(_conditioned(layers, tokens))
+    assert {name: geometry[name].base_uses for name in ("W", "P", "K")} == {
+        "W": layers * tokens, "P": tokens, "K": tokens}
+    assert (geometry["W"].uses, geometry["P"].uses) == (Mono.of(depth=1), ONE)
+    assert geometry["K"].base_read_fan_in == min(32, tokens)
+    d = derive_for(_conditioned(layers, tokens), AUTO_MUON)
+    base = {name: dim.base_size for name, dim in d.graph.dims.items()}
+    measure(d.graph, AUTO_MUON, "width", (1, 2), base, {"stream": layers}, batch=1, seq=tokens, seeds=1,
+            derivation=d)
+    single = derive_for(_conditioned(layers, 1), LIFTED)
+    assert "P" in rank_one_lifts(single, "width", LIFTED) and "W" not in rank_one_lifts(single, "width", LIFTED)
+
+
+def test_a_tied_use_reads_every_layers_distinct_inputs():
+    """A looped position-wise block on one-hot ids (V = 64, width 256, 8 layers, 512 positions): each layer's stream
+    takes at most V values, but the tied W meets L V = 512 > n distinct inputs over the layers, so its rank is the
+    fan (Muon's entry n^-1/2), not V (n^-1)."""
+    from tensor_engine.calculus import read_rank
+
+    g = Graph()
+    n, vocab = g.dim("n", width=1, base_size=256), g.dim("vocab", base_size=64)
+    h = g.stream(g.linear(g.input("ids", vocab), n, "E"), "stream", depth=Mono.of(depth=1))
+    h = g.residual(h, g.act(g.linear(h, n, "W"), "tanh", "t"), "res")
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head"))
+    g.tie_depth("W")
+    geometry = param_geometry(at_measurement(g, {name: dim.base_size for name, dim in g.dims.items()},
+                                             {"stream": 8}, batch=1, seq=512))["W"]
+    assert geometry.input_set == (Mono.of(depth=1), 8 * 64)
+    reading = read_rank(geometry, AUTO_MUON.transform)
+    assert (reading.rank, reading.base) == ("full", 256)
+
+
+def test_a_routed_members_count_is_not_verified_from_one_step():
+    """A routed expert's rank rests on its routing share of the step's uses (`param_geometry.use_terms`), which no one
+    executed step reproduces: `counted_uses` refuses rather than compare the step's count with the unshared one."""
+    from tensor_engine.errors import UnsupportedMeasurementError
+    from tensor_engine.primitives.route import moe_block
+    from tensor_engine.validate import counted_uses
+
+    g = moe_block()
+    d = derive_for(at_measurement(g, {name: dim.base_size or 16 for name, dim in g.dims.items()}, {}, batch=2,
+                                  seq=8), AUTO_MUON)
+    assert d.params["W_up"].geometry.routed != (None,)
+    with pytest.raises(UnsupportedMeasurementError, match="W_up: use-count: a routed member"):
+        counted_uses(d, AUTO_MUON, {})
 
 
 def _overlapping_streams():

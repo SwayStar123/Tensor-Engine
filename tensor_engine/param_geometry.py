@@ -291,7 +291,7 @@ class ParamGeometry:
     unproved);
     ``uses``: the hard number of per-step
     outer-product terms (batch x sequence positions, summed over the parameter's uses, each times the layers a
-    depth-tied parameter runs in: `Graph.tie_depth`, `Graph.base_depths`) in its gradient, as an
+    depth-tied use reading its stream runs in: `_tied_layers`) in its gradient, as an
     exponent over the scaling axes. A sum of K outer products has rank at most K without any independence
     assumption: the use count of the rank reading (`calculus.read_rank`). ``input_sets``: each use's (bound, base) on
     the distinct inputs it reads per step (`input_set.distinct_inputs`; None: some use's are unbounded), which caps
@@ -430,16 +430,34 @@ def _support(declared: list) -> str | None:
     return declared[0] if declared == ["columns"] else None
 
 
+def _tied_layers(graph: Graph, op, streams, terms: tuple[Mono, int | None], bound):
+    """A depth-tied use's outer-product terms and distinct inputs over the layers it runs in (``streams``: its blocks,
+    and whether it meets a different input at each layer, `roles.containing`). With a different input at each of the
+    stream's L layers: L times one layer's terms and inputs. With the same input at every layer (one computed before
+    the block, or by tied deterministic block ops from it) its gradient is sum_l delta_l x^T: one layer's. In several
+    streams' blocks (nested or sibling) how often the executor's walk repeats it is not derived: its base count
+    unknown, its inputs unbounded."""
+    from .primitives import of
+    count, base = terms
+    if len(streams) > 1:
+        return count, None, None
+    if not streams or not streams[0][1]:
+        return count, base, bound
+    stream = streams[0][0]
+    start = graph.tensors[stream].producer
+    depth, layers = of(start).stream_depth(start), graph.base_depths.get(stream)
+    if bound is not None:
+        bound = (bound[0] + depth, None if None in (bound[1], layers) else bound[1] * layers)
+    return count + depth, None if None in (base, layers) else base * layers, bound
+
+
 def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     """Every parameter's `ParamGeometry`."""
     from .input_set import distinct_inputs, drifting, use_bound
     from .primitives import of
-    from .roles import blocks
+    from .roles import containing
     distinct, moving = distinct_inputs(graph), drifting(graph)
-    in_blocks: dict[int, list[str]] = {}  # op -> the streams whose repeated block holds it
-    for stream, block in blocks(graph).items():
-        for op in block.ops:
-            in_blocks.setdefault(id(op), []).append(stream)
+    held = containing(graph)
     uses: dict[str, list[bool]] = {}      # per parameter: whether each use is a column lookup
     counts: dict[str, list] = {}          # per parameter: each use's (hard outer-product terms, at the base build)
     inputs: dict[str, list] = {}          # per parameter: each use's bound on its distinct inputs (None: unbounded)
@@ -463,19 +481,12 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
                 "must not shrink along any axis"
             )
         base = graph.base_uses.get(op.output.name)
-        if op.param.name in graph.depth_tied:     # the executor runs a tied use once in each layer of its stream
-            streams = in_blocks.get(id(op), ())
-            for stream in streams:
-                start = graph.tensors[stream].producer
-                count += of(start).stream_depth(start)
-                layers = graph.base_depths.get(stream)
-                base = None if None in (base, layers) else base * layers
-            if len(streams) > 1:          # nested blocks: how often the executor's walk repeats the use is not derived
-                base = None
-        counts.setdefault(op.param.name, []).append((count, base))
-        routed.setdefault(op.param.name, []).append(member_share(op))
         matrix_use = of(op).applies_matrix and len(op.inputs) == 1
         bound = use_bound(op, distinct) if matrix_use else None
+        if op.param.name in graph.depth_tied:
+            count, base, bound = _tied_layers(graph, op, held.get(id(op), ()), (count, base), bound)
+        counts.setdefault(op.param.name, []).append((count, base))
+        routed.setdefault(op.param.name, []).append(member_share(op))
         inputs.setdefault(op.param.name, []).append(bound)
         drifts[op.param.name] = drifts.get(op.param.name, False) or (bound is not None
                                                                      and op.inputs[0].name in moving)

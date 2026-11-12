@@ -39,6 +39,8 @@ class Block:
     stream: Tensor          # the stream-start tensor
     ops: list[Op]
     updates: list[Op]       # the block's residual ops that update this stream
+    # ids of its ops meeting a different input at each layer (`layer_varying`); the rest meet the same one every layer
+    varying: frozenset[int] = frozenset()
 
     @property
     def output(self) -> Tensor:
@@ -78,7 +80,32 @@ def blocks(graph: Graph) -> dict[str, Block]:
             if id(op) in needed:
                 needed.update(id(produced[id(t)]) for t in op.inputs if id(t) in produced)
         ops = [op for op in span if id(op) in needed]
-        out[name] = Block(start.output, ops, [o for o in ops if id(o) in own])
+        out[name] = Block(start.output, ops, [o for o in ops if id(o) in own], _layer_varying(graph, start.output, ops))
+    return out
+
+
+def _layer_varying(graph: Graph, stream: Tensor, ops: list[Op]) -> frozenset[int]:
+    """The block ops whose input differs between layers: it depends on the stream, or on a block op with a per-layer
+    (untied, `Graph.tie_depth`) parameter or one that may draw fresh randomness (`PositionMap.rows` None, which also
+    takes a cross-position read: conservative). Every other block op reads the same input at every layer: one
+    computed before the block, or by tied, deterministic block ops from it."""
+    varies, out = {id(stream)}, set()
+    for op in ops:
+        if any(id(t) in varies for t in op.inputs):
+            out.add(id(op))
+            varies.add(id(op.output))
+        elif (op.param is not None and op.param.name not in graph.depth_tied) or of(op).position_map(op).rows is None:
+            varies.add(id(op.output))
+    return frozenset(out)
+
+
+def containing(graph: Graph) -> dict[int, list[tuple[str, bool]]]:
+    """Per op (by id) in some stream's repeated block: each such stream, and whether the op meets a different input at
+    each of its layers (`Block.varying`) or the same one at every layer."""
+    out: dict[int, list[tuple[str, bool]]] = {}
+    for name, block in blocks(graph).items():
+        for op in block.ops:
+            out.setdefault(id(op), []).append((name, id(op) in block.varying))
     return out
 
 

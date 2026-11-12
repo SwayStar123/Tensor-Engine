@@ -587,10 +587,19 @@ def _stored_lead(x, lead: tuple) -> tuple:
 
 def counted_uses(d: Derivation, optimizer, lifted) -> dict[str, ParamGeometry]:
     """The parameters whose rules rest on their declared use count (`ParamGeometry.uses`): a first-step lift (one use,
-    `bounds.rank_one_lifts`) or a rank read off the counts (`Optimizer.rank_reading`)."""
-    return {name: r.geometry for name, r in d.params.items()
-            if name in lifted or (r.mu is not None and r.param.is_matrix and r.geometry.base_uses is not None
-                                  and optimizer.rank_reading(r.param, r.geometry) is not None)}
+    `bounds.rank_one_lifts`) or a rank read off the counts (`calculus.read_rank`: a reading with a uses term; the
+    full-rank premise's checks only the distinct-input cap). A routed member's count is its routing share, which no
+    one executed step reproduces: refused."""
+    def reads_uses(r) -> bool:
+        reading = optimizer.rank_reading(r.param, r.geometry)
+        return reading is not None and any(term.input == "uses" for term in reading.terms)
+    out = {name: r.geometry for name, r in d.params.items()
+           if name in lifted or (r.mu is not None and r.param.is_matrix and r.geometry.base_uses is not None
+                                 and reads_uses(r))}
+    if routed := sorted(name for name, g in out.items() if any(share is not None for share in g.routed)):
+        raise UnsupportedMeasurementError(f"{', '.join(routed)}: use-count: a routed member's rank rests on its "
+                                          "routing share of the step's uses, which one executed step does not show")
+    return out
 
 
 def _expected_uses(counted: dict[str, ParamGeometry], ratios: Mapping[str, float]) -> dict[str, int]:
@@ -599,9 +608,24 @@ def _expected_uses(counted: dict[str, ParamGeometry], ratios: Mapping[str, float
             for name, g in counted.items()}
 
 
+def _distinct_inputs(x, xs, executions: int, reason: str) -> int:
+    """The distinct inputs a depth-tied use's ``executions`` read: counted on the inputs recorded per execution; a
+    stream's start (recorded once) holds each layer's stream, a tensor computed before the block one value."""
+    if len(xs) == executions:
+        distinct = []
+        for value in xs:
+            if not any(torch.equal(value, seen) for seen in distinct):
+                distinct.append(value)
+        return len(distinct)
+    if len(xs) != 1:
+        raise UnsupportedMeasurementError(reason + f"{len(xs)} recorded inputs for {executions} executions")
+    return executions if x.producer is not None and of(x.producer).stream_role == "start" else 1
+
+
 def _verify_use_counts(graph, expected: Mapping[str, int], values, size) -> None:
     """Check each declared use count (`counted_uses`) against the gradient-contributing inputs and executions, copies
-    and tied layers included."""
+    included; a depth-tied use counts each distinct input its executions recorded (the same input at every layer sums
+    to one layer's outer products)."""
     from .input_set import further_uses
 
     for name, declared in expected.items():
@@ -627,7 +651,7 @@ def _verify_use_counts(graph, expected: Mapping[str, int], values, size) -> None
                 counts.append(value.numel() // features * copies)
             if not executions or not counts or len(set(counts)) != 1:
                 raise UnsupportedMeasurementError(reason + f"inconsistent executed counts {counts}")
-            total += counts[0] * executions if name in graph.depth_tied else counts[0]
+            total += counts[0] * (_distinct_inputs(x, xs, executions, reason) if name in graph.depth_tied else 1)
         if total != declared:
             raise ValueError(f"{name}: use-count: executed {total} outer-product terms per step; the derivation "
                              f"declares {declared}")

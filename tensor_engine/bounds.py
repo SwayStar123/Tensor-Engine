@@ -158,15 +158,12 @@ def _one_use_at(d, name: str, axis: str) -> tuple[bool | None, str]:
     """`_one_use` at the parameter's executed use count (`ParamGeometry.uses` / ``base_uses``, tied layers included),
     and why it is undecided where it is None. Refuses a use in overlapping blocks: the executor's walk can repeat it
     through a different containing stream."""
-    containing: dict[int, list[str]] = {}
-    for stream, block in roles.blocks(d.graph).items():
-        for op in block.ops:
-            containing.setdefault(id(op), []).append(stream)
+    held = roles.containing(d.graph)
     for op in d.graph.ops:
         if op.param is not None and op.param.name == name and not op.attrs.get("parameter_detached"):
-            if len(streams := containing.get(id(op), ())) > 1:
+            if len(streams := held.get(id(op), ())) > 1:
                 return None, (f"{name}: overlapping-stream-blocks: use {op.output.name!r} belongs to streams "
-                              f"{', '.join(streams)}; its executed-use count is not derived")
+                              f"{', '.join(s for s, _ in streams)}; its executed-use count is not derived")
     geometry = d.params[name].geometry
     return _one_use((geometry.uses, geometry.base_uses), axis), (
         f"{name}: its executed uses per step at the measured counts are unknown (`ParamGeometry.base_uses`, "
