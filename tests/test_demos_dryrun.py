@@ -1,0 +1,146 @@
+"""The demos' variants on CPU at tiny sizes (experiments/demos/PROTOCOL.md): every variant traces through the frontend's
+graph check, derives without unresolved issues, builds every arm's groups with its training executors checked against
+the traced paths, and takes two AdamW steps; the plan's phases follow the finished runs."""
+from dataclasses import replace
+import math
+
+import pytest
+import torch
+import torch.nn.functional as F
+
+from experiments import verdicts
+from experiments.demos import plan, predictions
+from experiments.models import llama
+from experiments.release import arms, sweep
+from experiments.release.config import RunConfig
+
+pytestmark = pytest.mark.usefixtures("one_thread")
+
+# the engine work each variant's derivation belongs to (docs/cloud_leads/132.md, 133.md, 134.md)
+OWNER = {"moe1": "task 132", "moe4": "task 132", "gdn": "task 133", "kda": "task 133"}
+
+
+def tiny(variant, arm="engine"):
+    """The variant's run config at CPU sizes: width 32 (heads of 8), one block, 2 scan tiles of positions."""
+    c = plan.config(variant, arm, plan.PROXY, sweep.PROTOCOL["centres"]["llama"][arm], 1)
+    tokens = 2 * 4 * 2 * llama.SCAN_CHUNK
+    c.update(width=32, depth=1, vocab=64, seq=2 * llama.SCAN_CHUNK, head_dim=8, batch_seqs=4, micro_seqs=4,
+             tokens=tokens, reference={"batch_seqs": 4, "tokens": tokens}, mup_base_width=32, compile=False,
+             trace_axes={**c["trace_axes"], "width": [32, 64]})
+    return RunConfig(**c)
+
+
+@pytest.mark.parametrize("variant", plan.VARIANTS)
+def test_variant_derives_builds_and_steps(variant):
+    cfg = tiny(variant)
+    try:
+        _, derivation, _ = arms._engine(cfg)
+    except RuntimeError as refusal:    # `arms._cached_engine`'s refusal names the unresolved issues
+        pytest.fail(f"{variant}: blocker for {OWNER.get(variant, 'task 134')}: {refusal}")
+    assert derivation.unresolved == []
+    for arm in plan.ARMS:
+        model, groups, _ = arms.build(replace(cfg, arm=arm))
+        arms.assert_fast_matches_reference(model)
+        optimizer = torch.optim.AdamW(groups)
+        before = [p.detach().clone() for p in model.parameters()]
+        tokens = torch.randint(0, cfg.vocab, (cfg.batch_seqs, cfg.seq + 1), generator=torch.Generator().manual_seed(0))
+        for _ in range(2):
+            optimizer.zero_grad()
+            logits = model(tokens[:, :-1])
+            loss = F.cross_entropy(logits.flatten(0, 1), tokens[:, 1:].flatten())
+            loss.backward()
+            optimizer.step()
+            assert math.isfinite(loss.item()), (variant, arm)
+        moved = [not torch.equal(a, b) for a, b in zip(before, model.parameters())]
+        assert all(moved), (variant, arm, [n for (n, _), m in zip(model.named_parameters(), moved) if not m])
+
+
+@pytest.mark.parametrize("variant", ["gdn", "kda", "moe4"])
+def test_the_fast_executor_check_fires_on_a_perturbed_executor(variant, monkeypatch):
+    """Negative control: a fast path off by 1% is refused."""
+    model = arms.construct(tiny(variant))
+    arms.assert_fast_matches_reference(model)
+    if variant == "moe4":
+        original = torch.Tensor.index_add_
+        monkeypatch.setattr(torch.Tensor, "index_add_",
+                            lambda tensor, dim, index, source, *a, **k: original(tensor, dim, index, 1.01 * source, *a, **k))
+    else:
+        original = llama.chunked_delta_rule
+        monkeypatch.setattr(llama, "chunked_delta_rule", lambda *a, **k: 1.01 * original(*a, **k))
+    with pytest.raises(RuntimeError, match="fast executor"):
+        arms.assert_fast_matches_reference(model)
+
+
+@pytest.mark.parametrize("decay_shape", ["head", "channel"])
+def test_chunked_delta_rule_matches_the_scan_across_tiles_and_bounded_decays(decay_shape):
+    """`chunked_delta_rule` equals `torch_ops.delta_rule` in float64 over 4 tiles, with decays down to the bounded map's
+    floor e^-5 (a tile's cumulative decay at its extreme)."""
+    generator = torch.Generator().manual_seed(3)
+    B, T, H, d = 2, 4 * llama.SCAN_CHUNK, 3, 5
+    q, k = (F.normalize(torch.randn(B, T, H, d, dtype=torch.float64, generator=generator), dim=-1) for _ in range(2))
+    v = torch.randn(B, T, H, d, dtype=torch.float64, generator=generator)
+    logits = 8 * torch.randn(B, T, H, *((d,) if decay_shape == "channel" else ()), dtype=torch.float64,
+                             generator=generator)
+    decay = llama.bounded_decay(logits)
+    beta = torch.sigmoid(torch.randn(B, T, H, dtype=torch.float64, generator=generator))
+    expected = llama.delta_rule(q, k, v, decay, beta)
+    assert torch.allclose(llama.chunked_delta_rule(q, k, v, decay, beta), expected, rtol=0,
+                          atol=1e-10 * float(expected.abs().max()))
+    assert float(decay.min()) < math.exp(-4.9)
+
+
+def _rows(optimum, losses=None):
+    """Finished-run records of every phase-P run, val loss (log2 lr - ``optimum``)^2 unless ``losses`` names it."""
+    rows = []
+    for variant, arm in plan.cells():
+        for c in plan._phase_runs("P", [], variant, arm):
+            loss = (losses or {}).get((variant, arm, c["log2_lr"]), (c["log2_lr"] - optimum) ** 2)
+            rows.append({**c, "val_loss": loss})
+    return rows
+
+
+def test_phases_centre_the_width_grids_on_the_proxy_optimum_and_extend_at_an_edge():
+    rows = _rows(-9.0)
+    assert plan.phase_configs("Px", rows) == ([], [])
+    configs, _ = plan.phase_configs("W1", rows)
+    grid = sweep.half_grid(-9.0, plan.POINTS["width"])
+    assert {(c["width"], c["log2_lr"]) for c in configs} == {(w, lr) for w in plan.WIDTHS[1:] for lr in grid}
+    assert len(configs) == len(plan.VARIANTS) * len(plan.ARMS) * len(plan.WIDTHS[1:]) * len(grid)
+    with pytest.raises(verdicts.Pending):
+        plan.phase_configs("W2", rows)
+    configs, _ = plan.phase_configs("Px", _rows(-20.0))    # below every arm's grid: each extends below its edge
+    for arm in plan.ARMS:
+        edge = sweep.half_grid(sweep.PROTOCOL["centres"]["llama"][arm], plan.POINTS["proxy"])[0]
+        found = {(plan.variant_of(c), c["log2_lr"]) for c in configs if c["arm"] == arm}
+        assert found == {(v, lr) for v in plan.VARIANTS for lr in (edge - 1, edge - 0.5)}, arm
+
+
+def test_compared_seeds_run_on_seed_ones_finite_block():
+    rows = _rows(-9.0)
+    widths = plan.WIDTHS[1:]
+    rows += [{**c, "val_loss": math.inf if c["log2_lr"] == -7.5 else (c["log2_lr"] + 9) ** 2}
+             for c in plan.phase_configs("W1", rows)[0]]
+    configs, _ = plan.phase_configs("W2", rows)
+    wide = {c["log2_lr"] for c in configs if c["width"] in widths}
+    assert wide == {-10.5, -10.0, -9.5, -9.0, -8.5, -8.0}    # the diverged -7.5 ends the block
+    assert {c["seed"] for c in configs} == set(plan.COMPARED)
+
+
+def test_drift_prediction_reads_the_sign_of_every_update_mismatch():
+    def entries(**updates):
+        return {name: {"init": {"width": 0}, "update": {"width": u}} for name, u in updates.items()}
+
+    engine = entries(a=-1, b=-1, c=0)
+    assert predictions.drift(engine, entries(a=0, b=0, c=0), "width")["direction"] == "falls"
+    assert predictions.drift(engine, entries(a=0, b=-1, c=0), "width")["interval"] == ["-1", "0"]
+    assert predictions.drift(engine, entries(a=-1, b=-1, c=0), "width")["direction"] == "none"
+    assert predictions.drift(engine, entries(a=-2, b=-1, c=0), "width")["direction"] == "rises"
+    assert predictions.drift(engine, entries(a=-2, b=0, c=0), "width")["direction"] == "mixed"
+
+
+@pytest.mark.slow
+def test_registered_predictions_are_current():
+    """PROTOCOL.md's generated block and predictions.json equal the engine's current derivations."""
+    stale = [path.name for path, text in predictions.outputs().items()
+             if not path.exists() or path.read_text(encoding="utf-8") != text]
+    assert stale == [], f"stale {stale}: python -m experiments.demos.predictions --write"
