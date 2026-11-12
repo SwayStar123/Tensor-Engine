@@ -35,7 +35,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     implied by PATH_MIX) would shrink K further (an SDP per β), not implemented.
   - Gate 2.1 (PROTOCOL "Gate 2.1, size and power"): 16 compared seeds registered (user, 2026-11-09); local C⁰
     estimand and a joint t across widths (task 104): 0.95 drift-0 power at 11 (toy) / 21 / 23 / 31 (mnar) / 42
-    (double well) / 58 (diverge) seeds. Open, P50 (`results/pro_prompts/`): an interpolant with C⁰ locality and the
+    (double well) / 58 (diverge) seeds. Open, P50: an interpolant with C⁰ locality and the
     not-a-knot spline's accuracy (the double well and the toy's widths 64 / 128 read 1.5–3× worse); the best exact cut
     at a masked grid end (signs need k + m); a test within 1 + o(1) of the delta-method oracle. The joint t is conservative
     at a dropped end and at a knot (a box bounds both terms / pieces; split the box there: power only). P38's joint sign-flip
@@ -302,7 +302,7 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   tanh / GELU asymptotics. Discharge needs graph-decided fan-in independence, conditional symmetry and fixed κ, C.
 - **ConcreteAttn's unreproduced `decide` failure.** #155 / #169 saw `RuleCheck/ConcreteAttn.lean:79,81,209` fail at
   60c1846 (error text not recorded); its import closure is unchanged since, and a42bbef builds it with and without the
-  cache on Linux. Reproducing needs that session's command, host and log; Windows (`D:\Lean\locked`) is untried.
+  cache on Linux. Reproducing needs that session's command, host and log; Windows (the Windows lock wrapper) is untried.
 - **Lean refactors.** Helper duplicates, TorchLean / FloatLib. → `formalization.md` "Open Lean refactors and tooling"
 - **Lean module splits left (task 116).** Split `Proofs/StreamMix.lean` after #180 and `Proofs/Elementwise.lean`
   after #179 merge (open PRs change them).

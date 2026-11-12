@@ -542,7 +542,7 @@ KNOWN_DISAGREEMENTS.update({
         "for every parameter is a constant choice at the paper's one width, which states no width rule."),
 })
 
-# Unverified external claims: the `origin/pro-answers` branch (pro-model answers) and a reader's derivation (not
+# Unverified external claims: external derivations (P-numbered) and a reader's derivation (not
 # papers: no `docs/papers` source, so outside `PAPER_CLAIM_RECORDS` and its source check). Measured values:
 # `python -m experiments.fuzz.optim cases`.
 
@@ -571,7 +571,7 @@ PRO_ANSWER_CLAIMS = {
     # 2026-11-04), keyed (readout, gamma).
     "P16_NORMALISED_EMA_LR": {(readout, gamma): P16_LR(gamma) for readout in ("sign", "polar")
                               for gamma in (Fraction(0), Fraction(1, 4), Fraction(1, 2), Fraction(3, 4), Fraction(1))},
-    # Reader's derivation (docs/cloud_leads/73.md), unverified. B ~ T^b with 0 <= b <= 2/3 (alpha is capped at 1 for
+    # Reader's derivation, unverified. B ~ T^b with 0 <= b <= 2/3 (alpha is capped at 1 for
     # b > 2/3), so steps ~ T^(1-b), alpha ~ T^(b-2/3), lr ~ 1/steps ~ T^(b-1), wd ~ T^-w; recorded
     # per axis, B and T as separate exponents. w = 0 is the reader's claim. The full theorem (main:1454-1473) admits
     # every w >= 0 only under the literal global A3, which leaves only constant f (papers 9a.1); w = 0 is forced
@@ -608,7 +608,7 @@ KNOWN_DISAGREEMENTS.update({
         "(unverified): the lower-bound question is ill-posed (a minimiser outside the ball gives e(a) = 0 for every a), "
         "so the paper's alpha has no lower-bound support."),
     ("READER_SCG_BATCH_FAMILY", "one_minus_beta1"): (
-        "The reader's derivation (docs/cloud_leads/73.md), not the paper's corollary, with the paper's alpha: a "
+        "The reader's derivation, not the paper's corollary, with the paper's alpha: a "
         "differing assumption. The engine's slow class puts 1 - beta1 on the run's step clock, B / D; the reader's B "
         "T^-2/3 is the Theorem's sufficient choice at the Corollary's eps ~ T^-1/3, an upper-bound parameter at fixed "
         "T, not a trajectory match: B T^-2/3 = (B / D) T^1/3 for every batch exponent, so along B ~ T^2/3 it is "

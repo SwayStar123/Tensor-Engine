@@ -43,7 +43,7 @@ analogue containing the grown-A and grown-B pieces; transfer to the engine's dB_
 - **Source claims (fixed unscaled Adam ε):** raw hidden changes are O(1/n); the n²-rescaled channel has an
   infinitesimal-SGD limit with the rate-free bound.
 
-## Second follow-up: two SGD steps (same source, unverified; raw text `external/2026-10-12:staged/results/hdepth_two_step.txt`)
+## Second follow-up: two SGD steps (same source, unverified; raw text not public)
 
 - **Source claims (two-step SGD):** in the width-first tanh model with untied Gaussian blocks, fixed positive RMS ε,
   a positive embedding rate, and a loss gradient nonzero at 0 and bounded away from 0 and ∞ at the first trained output
@@ -69,7 +69,7 @@ analogue containing the grown-A and grown-B pieces; transfer to the engine's dB_
 
 ## Third follow-up: two actual-Adam steps on a ReLU stack (same source, unverified)
 
-Raw text `external/2026-10-12b:staged/results/hdepth_adam_relu_two_step.txt` (commit aec2d407). Checked here: the indicator-variance identity E Var(1{G1>0} | G0) = arccos(r²)/(2π) and the
+Raw text not public (commit aec2d407). Checked here: the indicator-variance identity E Var(1{G1>0} | G0) = arccos(r²)/(2π) and the
 counterexample ratio 1 + (L − 1)2/π.
 
 - **Source claims (two Adam steps, ReLU, width first):** untied pre-norm ReLU stack, loss −y, actual bias-corrected
@@ -91,7 +91,7 @@ counterexample ratio 1 + (L − 1)2/π.
 
 ## Fourth follow-up: learned norm gains, decay, finite-width projection error (same source, unverified)
 
-Raw text `external/2026-10-13:staged/results/hdepth_learned_gains.txt` (commit c2f48db9; condensed transcription).
+Raw text not public (commit c2f48db9; condensed transcription).
 Spot-checked: the score example (42), the softmax bound (43) and A_t² for fixed betas (38).
 
 - **Learned gains break HDEPTH at an order-one gain step:** per-coordinate gains after the RMS norm, one actual Adam
@@ -127,7 +127,7 @@ Spot-checked: the score example (42), the softmax bound (43) and A_t² for fixed
 
 ## Fifth follow-up: the optimizer-gauge map, G0, boundary rates (same source, unverified)
 
-Raw text `external/2026-10-13b:staged/results/hdepth_g0_gauge.txt` (commit 3f3e19b1; condensed transcription).
+Raw text not public (commit 3f3e19b1; condensed transcription).
 Supersedes the fourth follow-up's "Engine" bullet.
 
 - **Gauge map (exact, finite width, multistep):** storing C = cB scales Adam's state (m_B = c m_C, v_B = c² v_C), so the
@@ -152,7 +152,7 @@ Supersedes the fourth follow-up's "Engine" bullet.
 
 ## Sixth follow-up: non-laziness at the boundary rates, Adam's storage covariance (same source, unverified)
 
-Raw text `external/2026-10-13c:staged/results/hdepth_nonlazy_gauge.txt` (condensed transcription).
+Raw text not public (condensed transcription).
 
 - **Non-lazy (one step, width first, ReLU, loss −y, explicit residual c = c0 L^−α, h = L^(α−1), rates A, B ∝ h/n, gains
   ∝ h, bounded normalised ε):** split x_L¹ − x_L⁰ = Δe + Σ O_ℓ + Σ P_ℓ exactly (O: own update at the old input, P:
@@ -175,7 +175,7 @@ Raw text `external/2026-10-13c:staged/results/hdepth_nonlazy_gauge.txt` (condens
 
 ## Seventh follow-up: two steps with learned gains (same source, unverified)
 
-Raw text `external/2026-10-13f:staged/results/hdepth_h2_two_step.txt` (condensed transcription).
+Raw text not public (condensed transcription).
 
 - **Not closed.** No unconditional two-step theorem and no counterexample. Numerically (α = ½, n = 64–128,
   L = 64–1024, eight seeds, rate constants 0.2) the step-2 propagated coherence is 0.91–1.06 and the direct channel
@@ -193,7 +193,7 @@ Raw text `external/2026-10-13f:staged/results/hdepth_h2_two_step.txt` (condensed
 
 ## Eighth follow-up: the attention sublayer's bounds (same source, unverified)
 
-Raw text `external/2026-10-13f:staged/results/attention_a1_bounds.txt` (condensed transcription).
+Raw text not public (condensed transcription).
 
 - **Source claims, fixed head count (deterministic, given operator-norm bounds on W_q, W_k, W_v, W_o, a gain bound G
   and RMS ε_R > 0; constants depend on H, G, ε_R and those bounds):** the four bounds of the depth recursion (forward F,
@@ -215,7 +215,7 @@ Raw text `external/2026-10-13f:staged/results/attention_a1_bounds.txt` (condense
 
 ## Ninth follow-up: normalised streams with learned steps (same source, unverified)
 
-Raw text `external/2026-10-13h:staged/results/p2_normalized_stream.txt` (condensed transcription). Setting: nGPT-style
+Raw text not public (condensed transcription). Setting: nGPT-style
 h_{l+1} = Norm(h_l + c a_l ⊙ (Norm(F_l(h_l)) − h_l)), c = L^−α, a_l a learned per-coordinate step.
 
 - **Source claims:** depth-independent a_l(0) is compatible with stable, nonzero stream learning at α = ½. Three
@@ -231,7 +231,7 @@ h_{l+1} = Norm(h_l + c a_l ⊙ (Norm(F_l(h_l)) − h_l)), c = L^−α, a_l a lea
 
 ## Tenth follow-up: attention coherence at α = ½ (same source, unverified)
 
-Raw text `external/2026-10-13h:staged/results/p3_attention_coherence.txt` (condensed transcription).
+Raw text not public (condensed transcription).
 
 - **Source claims:** split the propagated change into the initial map on the actual moved inputs (Q_j) and a remainder
   from the changed Q/K/V/O and gains (E_j). Actual Adam's update bounds and attention's smoothness give
@@ -262,7 +262,7 @@ Raw text `external/2026-10-13h:staged/results/p3_attention_coherence.txt` (conde
 
 ## Eleventh follow-up: finite-Sinkhorn mHC mixing (same source, unverified)
 
-Raw text `external/2026-10-13h:staged/results/p1_finite_sinkhorn.txt` (condensed transcription).
+Raw text not public (condensed transcription).
 
 - Source map: Z ∈ ℝ^{r×r} (r streams), ‖Z‖_∞ ≤ H, A = exp(Z); K rounds of row then column division by sum + ε (ε ≥ 0);
   a final exact column division, so M is column-stochastic and P = Mᵀ row-stochastic.
@@ -283,7 +283,7 @@ Raw text `external/2026-10-13h:staged/results/p1_finite_sinkhorn.txt` (condensed
   stays unverified.
 
 ## Multi-step (external, 2026-10-15, unverified)
-Raw text `external/2026-10-15c:staged/results/q5_hdepth_multistep.txt`.
+Raw text not public.
 - **An adversarial loss family gives κ = Θ(L) after three steps.** $\kappa^{s\to t}=\|\sum_lP_l^{s\to t}\|_n^2/
   \sum_l\|P_l^{s\to t}\|_n^2$ with $P_l^{s\to t}=c[F_l^t(h_l^t)-F_l^t(h_l^s)]$, $c=L^{-1/2}$. Setting: $F=B\tanh(AN(x))$,
   iid $N(0,1/n)$ $A,B$, fixed gains, $h_0=\mathbf1$; three SGD steps at any prescribed positive stored lr
@@ -305,7 +305,7 @@ Raw text `external/2026-10-15c:staged/results/q5_hdepth_multistep.txt`.
 - **Joint ray.** Needs $L\,\epsilon_{n,L,T}=O(1)$ for the Gram error.
 
 ## Ordinary-training depth theory (external, 2026-10-15, unverified)
-External, unverified (2026-10-15; raw text `external/2026-10-15d:staged/results/qA_depth_theory_ordinary_training.txt`).
+External, unverified (2026-10-15; raw text not public).
 Constants depend on a fixed horizon $T$, the data, optimizer constants and the stated regularity.
 
 **Proved (source's statements).**
@@ -345,8 +345,8 @@ $\ell=(w+r)^2/2$, $\eta=(1+\beta_1)(r+\epsilon)$ gives $m_2=0$ with $g_1\ne0$. S
 assumptions ($\ell=e^{f^4}$ has an infinite-second-moment embedding update).
 
 ## Nonzero-init prefix bound and role non-degeneracy (external, 2026-10-16, unverified)
-External, unverified (2026-10-16; raw text `external/2026-10-16a:staged/results/qF_causal_proxy_lemma.txt`,
-`external/2026-10-16b:staged/results/qG_role_nondegeneracy.txt`). Condensed transcriptions; width-first limits throughout.
+External, unverified (2026-10-16; raw text not public;
+not public). Condensed transcriptions; width-first limits throughout.
 
 **F: prefix bound at α = ½, nonzero-init MLP (proved for one input and one SGD step; the source's statement).**
 Hypotheses: $h_{l+1}=h_l+cB_l\phi(A_lN_\nu(h_l))$, $c=L^{-1/2}$, $A,B$ iid $N(0,1/n)$ (nonzero), $\phi$ = tanh or ReLU, embedding

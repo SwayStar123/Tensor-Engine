@@ -700,11 +700,12 @@ class Traced:
             raise ValueError(f"scaling axis {invalid!r} must have a finite positive target value")
         unknown = sorted(set(scale) - set(self.bases))
         if unknown:
-            raise ValueError(f"unknown scaling axis {unknown[0]!r}: no base value was recorded by the trace")
+            raise ValueError(f"unknown scaling axis {unknown[0]!r}: no base value was recorded by the trace; "
+                             f"scale keys are the traced axes {sorted(self.bases)}")
         required = set(self.bases) if required is None else required
         missing = sorted(required - set(scale))
         if missing:
-            raise ValueError(f"missing scaling axis {missing[0]!r}")
+            raise ValueError(f"missing scaling axis {missing[0]!r}; scale needs a target for each of {sorted(required)}")
         unavailable = sorted(required - set(self.bases))
         if unavailable:
             raise ValueError(f"scaling axis {unavailable[0]!r} has no base value recorded by the trace")
@@ -799,20 +800,23 @@ class Traced:
             if param is None:
                 if p.requires_grad or self.base_init.get(self.engine_name(name)) != ("const", 0.0):
                     raise ValueError(f"{name}: the traced forward never reads it (and it is not a frozen zero), "
-                                     "so the engine has no rule for it")
+                                     "so the engine has no rule for it; make the forward read it, or freeze it as zeros")
                 continue
             sizes = self._built_sizes(param, storage[param.name], ratios, tuple(p.shape))
             if sizes is None:
-                raise ValueError(f"{name}: {tuple(p.shape)} is not its shape at scale {dict(scale)}")
+                raise ValueError(f"{name}: {tuple(p.shape)} is not its shape at scale {dict(scale)}; "
+                                 "build the model at the scale you pass")
             built[param.name] = sizes
         absent = sorted(set(self.graph.params) - set(built))
         if absent:
-            raise ValueError(f"the model has no parameter for engine parameters {absent}: it is not the traced model")
+            raise ValueError(f"the model has no parameter for engine parameters {absent}: it is not the traced model; "
+                             "pass the module that was traced, built the same way")
         for prefix, axis in self.stacks.items():
             blocks = {block for name, _ in named
                       if (block := stack_block(prefix, self.stack_outside[prefix], name)) is not None}
             if len(blocks) != ratios[axis]:
-                raise ValueError(f"stack {prefix!r} has {len(blocks)} blocks, not {axis} = {scale[axis]}")
+                raise ValueError(f"stack {prefix!r} has {len(blocks)} blocks, not {axis} = {scale[axis]}; "
+                                 "build the model with that many blocks or pass its depth in scale")
         return built, ratios
 
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
@@ -968,7 +972,8 @@ class Traced:
             path, attribute = original.rsplit(".", 1) if "." in original else ("", original)
             module = model.get_submodule(path) if path else model
             if parametrize.is_parametrized(module, attribute):
-                raise ValueError(f"{original}: a parameterization is already registered; apply multipliers only once")
+                raise ValueError(f"{original}: a parameterization is already registered; apply multipliers only once; "
+                                 "build a fresh model to apply them again")
             registrations.append((module, attribute, value))
 
         reached = self.reached.tensors

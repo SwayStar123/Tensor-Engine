@@ -1309,7 +1309,7 @@ def test_pilot_size_refuses_a_run_that_is_not_a_selector(tmp_path, monkeypatch):
 
 
 def test_a_near_singular_but_well_posed_row_is_decided_at_the_count():
-    """Codex's case through fit → count → gate: an exact law a + b / r at Llama's ratios (p = 4) whose lack-of-fit
+    """A reviewer's case through fit → count → gate: an exact law a + b / r at Llama's ratios (p = 4) whose lack-of-fit
     noise has covariance s² diag(100 ε, 1, 1, 1) in the residual coordinates (through the map's right inverse; the
     law's own terms carry a's spread). A 400-seed pilot powers it at the fewest seeds, 5. There the residual scatter
     is near singular in floats half the time, which a float rank test refused (the row undetermined); `coord.low_side`

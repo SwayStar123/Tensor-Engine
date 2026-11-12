@@ -530,8 +530,8 @@ def test_a_flat_router_the_route_does_not_read_is_not_refused(held):
 SPREAD_CASES = {     # (growing, positive, bias, N, k): the spread brackets hold only fixed, positive, unbiased
     "fixed": (False, True, False, 3, 2),
     "growing": (True, True, False, 3, 2),
-    "biased": (False, True, True, 3, 2),      # Codex #167: scores (1, 1/n, 1/n), bias (-2, 0, 0)
-    "signed": (False, False, False, 2, 2),    # Codex #168: scores (1, -1 + 1/n)
+    "biased": (False, True, True, 3, 2),      # review #167: scores (1, 1/n, 1/n), bias (-2, 0, 0)
+    "signed": (False, False, False, 2, 2),    # review #168: scores (1, -1 + 1/n)
 }
 
 

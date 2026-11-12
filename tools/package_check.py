@@ -17,7 +17,8 @@ from email.policy import compat32
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SDIST_EXTRAS = {"pyproject.toml", "README.md", "MANIFEST.in"}
+LICENCE_FILES = {"LICENSE", "NOTICE"}
+SDIST_EXTRAS = {"pyproject.toml", "README.md", "MANIFEST.in", *LICENCE_FILES}
 SDIST_GENERATED = re.compile(r"PKG-INFO|setup\.cfg|tensor_engine\.egg-info/.*")
 NO_TORCH_BLOCKS = ("hand-built-ir",)
 
@@ -111,6 +112,8 @@ def check_contents(sdist: Path, wheel: Path, tracked: set[str] | None = None) ->
         metadata_names = [name for name in archive.namelist() if name.endswith(".dist-info/METADATA")]
         require(len(metadata_names) == 1, f"wheel has {len(metadata_names)} METADATA files")
         metadata = archive.read(metadata_names[0])
+        licences = {name.rsplit("/", 1)[1] for name in archive.namelist() if ".dist-info/licenses/" in name}
+    require(licences == LICENCE_FILES, f"wheel licence files are {sorted(licences)}, expected {sorted(LICENCE_FILES)}")
     sdist_files = sdist_contents(sdist)
     readme = normalize_newlines(sdist_files["README.md"])
     require(metadata_description(metadata) == readme,

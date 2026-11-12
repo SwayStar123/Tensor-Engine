@@ -3,7 +3,7 @@
 Interpretive note (task 73, item 3). Paper entries: `docs/papers/scg_batch.md`, `docs/papers/scg_trust_region.md`.
 Anchors: `[main:N]` = `references/papers/scg_batch/main_arxiv.tex:N` (Islamov et al.); `[tr:N]` =
 `references/papers/scg_trust_region/main.tex:N` (Kovalev); `[p9:N]`, `[p15:N]` =
-`origin/pro-answers:pro_answers/p9.txt`, `p15.txt`; `[REPORT.md:N]` = `results/fuzz/REPORT.md`. Derivations marked *(derived here)* are ours, unreviewed.
+answers p9, p15 (unverified); `[REPORT.md:N]` = `results/fuzz/REPORT.md`. Derivations marked *(derived here)* are ours, unreviewed.
 
 ## 0. Dictionary
 
@@ -207,7 +207,7 @@ one value below c.
 For the optimizer-calculus upgrade; sources: §4 above and the β-clock check (findings 2026-11-05).
 
 - Extend Q1 (A10): lr ∝ (h1·B/D)^1/2 for a step normalised after a filter of first clock h1 ∈ [B/D, 1] (heuristic,
-  §7); gate on Q1′ (§9; prompt `results/pro_prompts/P16_normalised_step_any_clock.md`). Done (task 79, p16 unverified):
+  §7); gate on Q1′ (§9; problem P16). Done (task 79, p16 unverified):
   `docs/research/optimizer_calculus.md`.
 - Fuzzer-bug-fix task: `schedule` runs the β1 check (`_filter_gain`) only when output[0] or damping[0] is nonzero
   (sde.py:558). Repro: `_filter_gain(transform_rule_data(Elementwise(damped=False, memory_class="slow")), Mono.of(batch=1,

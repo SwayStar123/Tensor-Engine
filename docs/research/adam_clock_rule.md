@@ -1,7 +1,7 @@
 # Adam's batch / duration rule as a two-moment normalisation (external, 2026-10-12)
 
 Unverified transcription of a gpt-6-astra-pro result (proofs not in the repo); raw source texts:
-`external/2026-10-12:staged/results/` (git tag on github.com/SwayStar123/Tensor-Engine, commit ecedb9f6). Follows the finding that the
+not public. Follows the finding that the
 engine's SDE factors fix noise and memory clocks but not the rescaled force (findings 2026-10-12).
 
 ## Source claims
@@ -32,7 +32,7 @@ engine's SDE factors fix noise and memory clocks but not the rescaled force (fin
   post-transition relaxation times κ1 Δs ≳ ½ log D + log(|m0|/σ); with κ1 Δs fixed, a drift-then-noise run cannot be
   treated as two independent regimes (nor without a state reset).
 - **Weight decay:** a fixed retention clock T η_peak λ ∫ρ gives λ ∝ 1/(T η_peak) (algebraic matching, not
-  optimality). The external, unverified `external/2026-10-16b:staged/results/qJ_decay_horizon.txt` says this is
+  optimality). The external, unverified answer qJ says this is
   final-loss optimal only at spectral matching α = β = min(β0, 2), where α = (q − 1)/p and β0 = (s − 1)/p (q = 2p + 1 for a smooth target);
   otherwise exposure grows as log D or decays as D^−c. It also says joint η/λ optimisation cannot yield Power Lines'
   polynomial horizon, while fixed-η fits can; Power Lines fits λ at a per-model lr.
@@ -46,7 +46,7 @@ engine's SDE factors fix noise and memory clocks but not the rescaled force (fin
 
 ## Follow-up (external, 2026-10-12): regime identification, memory classes, other optimizers
 
-Unverified; raw source `external/2026-10-12:staged/results/adam_clock_followup_c1c4.txt`. Arithmetic of
+Unverified; raw source not public. Arithmetic of
 Theorem 4's bounds, the spectral exponents and the C1 exponents checked here; proofs not.
 
 - **The regime is a task / trajectory statistic.** An exact two-neuron family has identical architecture, init and
@@ -81,7 +81,7 @@ Theorem 4's bounds, the spectral exponents and the C1 exponents checked here; pr
 
 ## Second follow-up (external, 2026-10-12): fixed-momentum Muon, Lion, sign; hybrid Adam beyond weak force
 
-Unverified; raw text `external/2026-10-12:staged/results/adam_clock_followup_e1e4.txt`. Spot-checked here: the
+Unverified; raw text not public. Spot-checked here: the
 filter constants (S2 = 0.02564, J = 4.983 for sign of a 0.95 EMA), the zero-third-moment counterexample and a⁵.
 
 - **Fixed-β certificate.** With filter weights w (Muon's Nesterov input: w0 = 1 − μ², wj = (1 − μ)μ^{j+1} for lags j ≥ 1; Lion's
@@ -109,7 +109,7 @@ filter constants (S2 = 0.02564, J = 4.983 for sign of a 0.95 EMA), the zero-thir
 
 ## Third follow-up (external, 2026-10-12): the executed quintic's width rule, Muon's third cumulant, middle memory
 
-Unverified; raw text `external/2026-10-12b:staged/results/quintic_width_memory.txt` (commit aec2d407). Checked here: a⁵ = 484.876, C5 = 29998.1, the scalar bounds below on
+Unverified; raw text not public (commit aec2d407). Checked here: a⁵ = 484.876, C5 = 29998.1, the scalar bounds below on
 a grid only (the source's Sturm certificate is unchecked), and the Nesterov 0.95 constants (N_cov = 8.194 B, w0/√S2 = 0.559).
 
 - **Executed map:** five Frobenius-normalised quintic steps act on singular values t_i = s_i/(‖Y‖F + ε_NS) by
@@ -134,7 +134,7 @@ a grid only (the source's Sturm certificate is unchecked), and the Nesterov 0.95
 
 ## Fourth follow-up (external, 2026-10-12): Muon's spectral contract
 
-Unverified; raw text `external/2026-10-12c:staged/results/muon_spectral_contract.txt` (commit 5f8a0494). Checked
+Unverified; raw text not public (commit 5f8a0494). Checked
 here: the Nesterov 0.95 filter constants S2 = Σw² = 0.03039, S4 = Σw⁴ = 1.127·10⁻⁴, N_cov/B = S2²/S4 = 8.194 (weights
 as in the second follow-up; the EMA's S2 = 0.02564 there is a different filter), and the γ = 0 threshold row (p = L).
 
@@ -157,7 +157,7 @@ as in the second follow-up; the EMA's S2 = 0.02564 there is a different filter),
 
 ## Fifth follow-up (external, 2026-10-13): Muon's local lr assumption, composition, measurement
 
-Unverified; raw text `external/2026-10-13:staged/results/muon_local_depth.txt` (commit c2f48db9; condensed
+Unverified; raw text not public (commit c2f48db9; condensed
 transcription). Spot-checked: f(1), E_U and the lr table of the rank-4 frame example, and the generic sketch radii.
 
 - **The minimal local assumption:** the aligned-polar lr η0 = √m /(s_n √tr C) moves the layer output by √κ_in,
@@ -183,7 +183,7 @@ transcription). Spot-checked: f(1), E_U and the lr table of the rank-4 frame exa
 
 ## Sixth follow-up (external, 2026-10-13): role-specific capture, depth coherence
 
-Unverified; raw text `external/2026-10-13b:staged/results/muon_role_depth.txt` (commit 3f3e19b1; condensed
+Unverified; raw text not public (commit 3f3e19b1; condensed
 transcription).
 
 - **Input law per role:** κ_in uses the input of the actual forward use: Q/K/V and MLP up/gate read the normalised
@@ -217,7 +217,7 @@ transcription).
 
 ## Seventh follow-up (external, 2026-10-13): structural capture certificates
 
-Unverified; raw text `external/2026-10-13d:staged/results/muon_graph_certificates.txt` (condensed transcription).
+Unverified; raw text not public (condensed transcription).
 Notation: Y the filtered gradient, U its quintic image, f the scalar quintic composition, C the input second moment
 with frame gap C ⪰ c (tr C / r) P_S (r the frame rank, 0 < c ≤ 1), b0 the fraction of ‖Y‖F² inside that frame, v0 a
 lower bound on ‖Y‖F / (‖Y‖F + ε_NS), X the layer's input matrix (one column per example).
@@ -261,7 +261,7 @@ lower bound on ‖Y‖F / (‖Y‖F + ε_NS), X the layer's input matrix (one co
 
 ## Eighth follow-up (external, 2026-10-13): fixed-momentum batch / duration rules
 
-Unverified condensed transcription (`external/2026-10-13e:staged/results/b1_fixed_momentum_batch.txt`); arithmetic
+Unverified condensed transcription (raw text not public); arithmetic
 checks are not retained.
 
 - **Matching conditions:** with h = B/D, the stationary mean update b_B and integrated covariance Γ_B must keep
@@ -291,7 +291,7 @@ checks are not retained.
 
 ## Ninth follow-up (external, 2026-10-13): Adam under asymmetric token noise
 
-Unverified condensed transcription (`external/2026-10-13g:staged/results/b2_adam_asymmetric.txt`); arithmetic checks are
+Unverified condensed transcription (raw text not public); arithmetic checks are
 not retained. Notation: κ3 the standardised token third cumulant, e = ε √B / σ, h = B/D, A_D = σ a / √D the weak-force
 convention, b_{0,B} the stationary mean update at zero force, J its force response, Γ the integrated covariance.
 
@@ -351,7 +351,7 @@ retraction terms remain undetermined where that response is not stated.
 
 ## External two-moment comparison (2026-10-15, unverified)
 
-Raw source `external/2026-10-15e:staged/results/qC_batch_duration_theory.txt`, section 3. The engine matches Adam's
+Raw source not public, section 3. The engine matches Adam's
 `lr = c h b/a`, `eps = e b`, fixed-memory normaliser `sqrt(h)`, horizon-memory normaliser `h`, and decoupled decay
 `lambda ~ h/lr`; Lion needs joint, not marginal, covariance data and therefore remains underived.
 Declared clocks require stated response exponents satisfying $2m-\Gamma=h$. Under the stated post-filter laws,
@@ -367,7 +367,7 @@ balance is stated only where the response is the engine's own, and a nonlinear f
 the zero of the mean update, so those are undetermined (conservative, not derived).
 
 ## The 0.36 duration exponent: third follow-up (external, gpt-pro 2026-10-15, unverified)
-Raw text `external/2026-10-15c:staged/results/q6_duration_exponent.txt` (hypotheses and discriminating measurements
+Raw text not public (hypotheses and discriminating measurements
 there). It re-derives the cooldown formula above and adds two candidates: fast-mixing executed-update mean and
 integrated-covariance scaling ($D^{-0.64}$ and $D^{-0.28}$), or a second moment lagging behind integrably decaying
 gradient energy under a horizon-long $\beta_2$ with a fast $\beta_1$ ($\gamma=1-\nu/2$ for $\mathbb Eg^2\propto s^{-\nu}$,
@@ -428,7 +428,7 @@ Extending the result to RMS or Muon requires uniform susceptibility and covarian
 engine must require validated response declarations.
 
 ## Joint-transition compiler (external, gpt-pro 2026-10-15, unverified)
-External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15e:staged/results/qC_batch_duration_theory.txt`). Details
+External, unverified (gpt-pro 2026-10-15; raw text not public). Details
 (normaliser constants, schedules, the 0.36 interventions) stay in the raw text; $h=B/D$.
 
 **Conditional.** Hypotheses: the optimizer is one joint transition of slow and fast states sharing the gradient innovation;
@@ -446,7 +446,7 @@ terminal-optimality certificate until interventions identify the mechanism.
 
 ## Is a constant decay horizon final-loss optimal? (external, unverified)
 External derivation (gpt-pro 2026-10-16; raw text
-`external/2026-10-16b:staged/results/qJ_decay_horizon.txt`). This bears on todo P0.11
+not public). This bears on todo P0.11
 "Power Lines decay conflict" ([Power Lines](../papers/power_lines.md), $\tau_{\rm opt}\propto{\rm TPP}^{-0.527}$). Notation: $u=\eta\lambda N$
 (decay exposure; here $\lambda$ is the decay coefficient $\lambda_{\rm wd}$), $\tau=1/u$.
 

@@ -157,7 +157,7 @@ SLOW_MEMORY_RESPONSE = Stated(
     "The filter clocks scale with the horizon (1 - beta_i = c_i B/D) and the bias-corrected state converges jointly "
     "with the parameters from its zero init, entrance included (equations: findings 2026-11-10); proved on paper for "
     "Adam (e >= 0, 0/0 read as 0) under Lipschitz F, bounded elliptic Lipschitz Sigma^1/2 and uniform fourth moments "
-    "(P47 1), for sign with Sigma_ii >= lambda > 0 (pro_answers_open/P47 item 1, refereed); assumed for other "
+    "(P47 1), for sign with Sigma_ii >= lambda > 0 (external derivation P47 item 1, refereed); assumed for other "
     "readouts.",
 )
 CENTRED_RESPONSE_SUSCEPTIBILITY = Stated(
@@ -216,7 +216,7 @@ FAST_STATE_DIFFUSION_LIMIT = Stated(
     "A readout of a filter faster than the run (fixed memory, or a clock between fixed and B/D) converges jointly "
     "with the parameters to a diffusion in the parameter alone, with a Poisson-corrector drift and convergent "
     "effective coefficients: proved on paper only in subclasses (P47 4, its moving-variance case for a < 1/4; every a "
-    "< 1 in pro_answers_open/P47 item 2, refereed), false for general fast Adam (findings 2026-11-10). At finite K "
+    "< 1 in external derivation P47 item 2, refereed), false for general fast Adam (findings 2026-11-10). At finite K "
     "the readout's filtered mean-to-noise ratio, vanishing only as (B/D)^((1 - a)/2) on a clock (B/D)^a, moves the "
     "optimal lr (measured on sign: findings 2026-11-06).",
 )

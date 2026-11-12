@@ -29,6 +29,8 @@ def write_wheel(path: Path, package: bytes = b"value = 1\n", markdown: bool = Tr
         content_type = "text/markdown" if markdown else "text/plain"
         metadata = f"Description-Content-Type: {content_type}\r\n\r\n".encode() + description
         archive.writestr("fake.dist-info/METADATA", metadata)
+        for name in licences:
+            archive.writestr(f"fake.dist-info/licenses/{name}", b"text")
 
 
 def complete_sdist(path: Path, package: bytes = b"value = 1\n") -> None:
@@ -37,6 +39,8 @@ def complete_sdist(path: Path, package: bytes = b"value = 1\n") -> None:
         "pyproject.toml": b"project",
         "README.md": README,
         "MANIFEST.in": b"manifest",
+        "LICENSE": b"licence",
+        "NOTICE": b"notice",
     })
 
 
@@ -70,6 +74,10 @@ def test_check_contents_accepts_exact_tiny_archives_and_rejects_changes(tmp_path
     with zipfile.ZipFile(wheel, "a") as archive:
         archive.writestr("tensor_engine/untracked.py", b"")
     with pytest.raises(PackageCheckError, match="untracked.py"):
+        check_contents(sdist, wheel, tracked)
+
+    write_wheel(wheel, licences=("LICENSE",))
+    with pytest.raises(PackageCheckError, match="wheel licence files"):
         check_contents(sdist, wheel, tracked)
 
 

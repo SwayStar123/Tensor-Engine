@@ -22,6 +22,15 @@ The engine is **theory-only**. A rule comes from the graph, the per-primitive ru
 transform and stated assumptions, never from a training run or a fitted constant. Anything the theory leaves
 open, such as the O(1) base lr, is reported as undetermined. Experiments only validate the rules.
 
+## Install
+
+```bash
+pip install -e ".[torch]"       # from a clone; Python >= 3.11. Without [torch]: the IR, the solver, the rules
+```
+
+Licence: Apache-2.0 (`LICENSE`, `NOTICE`). The paper transcriptions in `docs/papers/` carry their papers' licences
+(`docs/papers/licences.md`).
+
 ## Scaling rules in plain language
 
 What the engine assumes (modelling choices are `Assumptions` fields; the stated assumptions a derivation read are in
@@ -59,15 +68,18 @@ What they imply for the `model_zoo` graphs (derived, not looked up):
 The primary path is **trace → inspect/export coefficients → apply them → validate → transfer**. The engine derives
 relative scaling laws; tune the remaining O(1) base constants on a small model, then reuse those constants at scale.
 
-Only names in `tensor_engine.__all__` are public API.
+Only names in `tensor_engine.__all__` are public API; every other module is internal (importable by path for the
+repository's tests, tools and experiments, with no stability promise). Every code block in this section runs as a
+test (`tests/test_library_api.py`, fast tier).
 
-### 1. Trace a model and derive coefficients
+### Quickstart
+
+Trace a model at two widths, derive its coefficients and the assumptions they rest on, and train the target model:
 
 ```python
-import json
 import torch
 from torch import nn
-from tensor_engine import ADAM, derive_for, export_rules, format_table, parameterize, trace
+from tensor_engine import ADAM, EngineOptimizer, derive_for, format_table, parameterize, trace
 
 class MLP(nn.Module):
     def __init__(self, width):
@@ -83,7 +95,31 @@ example = lambda model: (torch.randn(2, 8),)
 traced = trace(MLP, example, widths=(4, 8), layouts={"x": "BF"})
 derivation = derive_for(traced.graph, ADAM)
 rules = parameterize(derivation, ADAM)
-print(format_table(rules))
+print(format_table(rules))                      # init std, multiplier, lr, eps, wd, betas per parameter
+for assumption in derivation.stated:            # what the coefficients rest on
+    print(f"{assumption.name}: {assumption.statement}")
+
+model, scale = MLP(64), {"width": 64}           # the target, built at its scale
+traced.init_(model, rules, scale)
+traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
+optimizer = EngineOptimizer(traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8,
+                                                base_betas=(0.9, 0.99), optimizer=ADAM))
+x, y = torch.randn(32, 8), torch.randn(32, 2)
+for _ in range(3):
+    optimizer.zero_grad()
+    (model(x) - y).square().mean().backward()
+    optimizer.step()
+```
+
+The base constants (`base_lr`, `base_eps`, ...) are the O(1) numbers the theory leaves open: tune them on a small
+model and reuse them at scale (section 3).
+
+### 1. Export the coefficients
+
+```python
+import json
+from tensor_engine import export_rules
+
 rule_document = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases,
                              include_provenance=True)
 json.dumps(rule_document)  # versioned, JSON-safe coefficients for another trainer
@@ -297,8 +333,7 @@ Geometry is three independent choices (`geometry.py`):
 The presets are data: `mup`, `unit`, `hyperp`, `ngpt`, `synthesis`. `EngineOptimizer` executes any of them:
 
 ```python
-from tensor_engine import EngineOptimizer, derive_for
-from tensor_engine.geometry import PRESETS
+from tensor_engine import PRESETS, EngineOptimizer, derive_for
 
 geometry = PRESETS["hyperp"]
 rules = parameterize(derive_for(traced.graph, geometry.optimizer), geometry.optimizer, geometry.gauge)
@@ -354,6 +389,29 @@ numerical steps are in `MinWidth.approximations`. Factor 2, delta 0.25:
 | relu chain, layers 0 to 3 | 15, 52, 89, 127 |
 | tanh chain, layers 0 to 3 | 15, 78, 7.1e3, 1.5e4 |
 | residual MLP, largest over matrices (relu / tanh) | 624 / 157 |
+
+## Ablation-transfer demos (pending)
+
+Zero-shot lr transfer along width on one Llama skeleton, under three ablations in which only an engine-decided factor
+changes:
+
+- **QK-norm on vs off:** the registered null control; the engine predicts no rule change along width.
+- **Gated DeltaNet vs Kimi Delta Attention:** the token mixer.
+- **MoE granularity g:** N = 8g experts, k = 2g active, expert width ∝ 1/g.
+
+Arms: Engine, SP and μP, with base constants tuned on a d = 256 proxy and reused at d up to 2048, plus a cross-variant
+arm (variant A's tuned constants used on variant B). The predictions come from the engine's rule diffs between paired
+variants, never hand-written. Planned interface: the models in `experiments/models/llama.py`, the protocol in
+`experiments/demos/PROTOCOL.md`, a CPU dry run in `tests/test_demos_dryrun.py` (every variant traces, derives, builds
+its groups and takes two steps) and the GPU bundle in `experiments/demos/vast/`. Not landed yet; no results.
+
+## Cross-architecture transfer: the architecture part (pending)
+
+`docs/research/cross_arch_conversion.md`'s Theorem S splits each role's optimal base constant into an architecture
+part (the output step per unit constant κ_h and the data exposure e_h) and a data part (α and ρ_h, tuned on the
+source model). A library function will export the architecture part for any pair of traced models (κ_h, e_h, the role
+match and the groups sharing each output mode) and report what it cannot match. It is theory only: the data part
+stays the user's. Not landed yet.
 
 ## What it covers
 
@@ -426,6 +484,10 @@ questions, such as the duration exponent γ, are in [`docs/findings.md`](docs/fi
 - **Trained networks:** the derived exponents are proved to bound a trained 2-layer relu MLP under Adam or
   Muon, with no gradient-independence assumption.
 
+Status (`docs/formalization_map.md`): 215 of 1071 claims are read by the engine's rules (single source). Every claim's
+proof uses only Lean's three standard axioms: no `sorry`, no `native_decide` (`tests/test_claims.py`). Verify it with
+`python tools/lean_cache.py build --no-cache` (Lean 4.34.1, Mathlib v4.34.1; about 70 min on 4 cores).
+
 Checklist and gaps: [`docs/formalization.md`](docs/formalization.md). What each Lean area verifies, and through
 which bridge: [`docs/formalization_map.md`](docs/formalization_map.md). It separately reports hand-written Lean
 reachable from single-source claim roots and from the sampled differential-test rule model; line volume is dominated
@@ -453,11 +515,6 @@ pip install -e ".[experiments]"        # also matplotlib, for the experiments th
 ```
 
 `highspy` (the LP solver of the derivation) is a runtime dependency and comes with the base install.
-
-Release checklist: update `tensor_engine/_version.py`, run the full tests and `python tools/package_check.py`
-(builds the sdist and wheel from HEAD twice, checks they reproduce, installs each into fresh venvs with and without
-`[torch]` and runs the library workflow there). The check uses the active pip configuration (for example,
-`PIP_EXTRA_INDEX_URL` for a CPU-only torch index) and never uploads.
 
 ```bash
 python -m experiments.coord_check --axis depth
@@ -536,4 +593,23 @@ refuses loudly.
 After editing a claim, run
 `python -m tensor_engine.claims --write` to regenerate the Lean statements.
 
-Design principles and the full project brief: [`CLAUDE.md`](CLAUDE.md).
+## Release
+
+The public repository is one squashed commit of the tree `tools/release_tree.py` exports: the tracked files of HEAD
+on its allowlist, without the internal paths (`EXCLUDE`). It refuses while the tree holds an internal-process pointer,
+a private-line term, a local path or a secret-shaped string, or while a `docs/papers/licences.md` row is not `ship`;
+`tests/test_release_tree.py` keeps the last three out of the tree at every commit.
+
+1. Set the version in `tensor_engine/_version.py`.
+2. `python tools/release_tree.py <empty dir>`: fix every blocker it lists, commit, rerun until it writes the tree.
+3. In the exported tree (`git init`, one commit), on Linux: the full suite
+   (`pip install -r tests/requirements-corpus.txt`, then `python -m pytest -n auto --dist loadfile`),
+   `python tools/package_check.py` (builds the sdist and wheel twice, checks they reproduce, installs each into fresh
+   venvs with and without `[torch]` and runs this README's library workflow; it uses the active pip configuration and
+   never uploads), and Lean with `python tools/lean_cache.py build --no-cache` plus `lake build TwoStepCert` in
+   `formal/`.
+4. On the Windows reference machine: `python -m pytest tests/test_behaviour_dump_execution.py` (the execution golden).
+5. Squash: the exported tree becomes the public repository's single commit, `Tensor Engine <version>`.
+
+Owner actions: the public push of that commit, the PyPI upload of the checked artifacts, and the open
+`docs/papers/licences.md` rows (CC BY-SA files: ship under CC BY-SA or paraphrase).
