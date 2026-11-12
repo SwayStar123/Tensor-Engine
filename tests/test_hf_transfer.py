@@ -538,7 +538,7 @@ def test_engine_refuses_a_derivation_with_issues(model, monkeypatch):
     traced = h.engine(model, TOY)[0]
 
     monkeypatch.setattr(h, "trace", lambda *args, **kwargs: traced)
-    monkeypatch.setattr(h, "derive_for", lambda graph, optimizer: types.SimpleNamespace(issues=["synthetic issue"]))
+    monkeypatch.setattr(h, "derive_for", lambda graph, optimizer: types.SimpleNamespace(issues=["synthetic issue"], unresolved=["synthetic issue"]))
     with pytest.raises(RuntimeError, match="derivation issues"):
         h.engine.__wrapped__(model, TOY)
 

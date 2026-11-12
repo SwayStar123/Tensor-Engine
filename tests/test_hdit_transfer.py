@@ -585,7 +585,7 @@ def test_validation_and_test_batches_are_fixed_and_cover_every_image_once(tmp_pa
 @pytest.fixture
 def real_derivation(toy, monkeypatch):
     """`hdit_engine` with its derivation replaced by an issue-free stand-in (tests pass the rules to use)."""
-    derivation = types.SimpleNamespace(issues=[], factors=toy.factors, stated=["s"], coupled={},
+    derivation = types.SimpleNamespace(issues=[], unresolved=[], factors=toy.factors, stated=["s"], coupled={},
                                        joint_optimality_unchecked=[])
     monkeypatch.setattr(hd, "derive_for", lambda graph, optimizer: derivation)
     return derivation
@@ -598,7 +598,7 @@ def patched(monkeypatch, rules):
 def test_engine_refuses_a_derivation_with_issues(toy, real_derivation, monkeypatch):
     patched(monkeypatch, toy.rules)
     assert ht.derive_engine(TOY).rules == toy.rules
-    monkeypatch.setattr(hd, "derive_for", lambda graph, optimizer: types.SimpleNamespace(issues=["synthetic issue"]))
+    monkeypatch.setattr(hd, "derive_for", lambda graph, optimizer: types.SimpleNamespace(issues=["synthetic issue"], unresolved=["synthetic issue"]))
     with pytest.raises(RuntimeError, match="derivation issues"):
         ht.derive_engine(TOY)
 

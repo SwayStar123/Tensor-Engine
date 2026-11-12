@@ -43,6 +43,40 @@ position sums can cancel under every optimizer (p29 11A), trained keys can lengt
 router's coarse margin is surely 0 (two-scale selection, p34 Thm 8, only where the graph keeps unselected rows at
 init), no balancer establishes balanced exposure (p35 Thm 1–2). Stream transport (p32): see its own entry.
 A: p31 (init transport tight at fixed n), the delta-rule state cap for any keys (p30 Thm 8), γ = Θ(1) bias steps (p35).
+## 2026-11-10 — Two unsound discharges: a fixed member count under a biased selection, and slices without spread energy
+
+Codex review of #179 (and of #167, independently). (1) Over a fixed member count the spread-routing bracket
+s_max / RMS(scores) >= 1 needs the selected maximum to be the global one: under a selection bias, scores (1/n, 1/n, 1)
+with bias (2, 2, 0) select S = 2/n and the normalised route's score gradient grows as n (5, 50, 500 at n = 10, 100,
+1000, executed); signed scores rank a small top the same way. It is now dropped only for an unbiased selection of
+scores with a derived nonnegative floor. (2) A growing count of slice flips does not spread the energy: a random gain
+on a one-hot position input is one draw, and hardswish of it is all zero with probability Phi(-3) at every width. The
+symmetry certificate now needs entries alike in law along the sliced axis (a linear map's rows). Re-review: a
+nonnegative floor does not give S > 0 (and, found by the break-it pass, a positive floor alone does not bound the
+ratio: sigmoid(tanh) + relu(u) with u growing sharpens the weights, so the scores must also be capped) (relu scores of two members, both selected, are both 0 with probability 1/4,
+measured 0.248; the executed route returns NaN), so the bracket needs a floor at a positive constant; and a shared
+parameter's value covers every use that can draw a storage copy (its first use, and, the depths unknown, every use in
+a repeated block: a deeper stream draws further layers), checked against GraphModel.initial_params at 1-3 blocks per
+stream: copies of differing laws are an atom but no flip. Count 6696 → 6698: Mixtral and Qwen3-MoE's
+softmax routers have no constant floor.
+
+## 2026-11-09 — A dependence analysis discharges 0.56 assumptions per model, not the estimated 1.1–1.25
+
+Task 113, `tools/assumption_reach.py` over 195 models. Symmetric activation input 123 → 13 models (110 instances; the
+rest read pretrained weights, a fused gate/up split by a reshape, or a random bias). Not dischargeable from init facts:
+uncorrelated selected members (22) and LayerNorm uncorrelated coordinates (7) are also read at trained scale (the
+route's forward sum and flip, LayerNorm's mean accumulation), and the LayerNorm inputs are residual streams or group /
+batch statistics anyway. Vanishing Z-dot stays at 26: every remaining use reads a tied, depth-tied or pretrained
+weight. Symmetry must hold entry by entry along a growing axis: a flip reaching an activation through a scalar (s = w·x
+gating a nonnegative h) leaves the width average conditional on s, which the pairing bound does not cover.
+## 2026-11-11 — A Muon router is refused at every reading; a mean-zero write through a per-layer buffer is stated
+
+Task 110 break-it. The unsplit-router refusal fired only at the init reading on member-private values: at the training
+reading (the weights' change summed aligned over k) or with values through an identity activation, Muon's router-only
+routed change along N still measured N^0.44 (32 seeds) above the reading's ceiling 0.32; Adam 0.05 conforms. It now
+fires at every reading wherever the selection is not fixed. A write odd in its block's own draw but computed from a
+per-layer buffer was read mean zero (√L) with nothing stated; a buffer set from the block's weights (sign of W_l's first
+column) adds coherently (slope +0.48 at L = 16–256). Such writes now state `writes mean zero over depth`.
 
 ## 2026-11-11 — LayerNorm's backward was read as attained through an RMS claim that does not cover centring
 
@@ -53,6 +87,60 @@ rounding level for that cotangent at d = 64..1024, and master stated nothing cov
 `conditional` on its stated shares, read by `layer_norm_backward` itself (no graph check establishes the uncorrelated
 cotangent the `*_lower_init` constants need), and needs ≥ 3 entries; no coefficient changes. Break-it and review: a gain zero at init cut the gradient the engine read as
 live (fixed: a structural zero that never changes; learned, selections included: now refused). Tests: tests/test_centred_norm_backward.py, tests/test_norm_zero_gain.py.
+## 2026-11-09 — A router under an unsplit (Muon) update is not derived, no longer stated
+
+Task 110. `unsplit router update` stated a reading the 2026-10-31 entry measures failing (Muon's router-only change
+above the rule beyond its finite-size factors; `test_muon_router_change_exceeds_its_rises`). The route now reports
+those parameters' coefficients `NotDerived` unless the route selects a fixed k of fixed N members: there the split
+is the coherent sum over k, a bound, stated `fixed-count router update`. Along a growing N at fixed k Muon's routed
+change measures N^0.44 above the reading (unnormalised 0.52, NorMuon 0.48; Adam conforms), so that is refused too. Golden: moe / muon and
+moe / hyperp at init_grads; no rule changes.
+
+## 2026-11-09 — A parameter zero only by a cancellation in one use and cut in another was stepped
+
+Task 110. `onset._live_gradients` dropped invariant uses only when every use was invariant, so a key bias also read
+detached was stepped on a cancellation zero (a ~u residue Adam makes full-size). Invariant uses now drop per use: it
+is not stepped, stated `gradient-cut parameter`; a structural cut alone states nothing. (No unstepped residue is read.)
+
+## 2026-11-09 — The multi-stream residual now checks its grown response near identity; a depth stack's push states it
+
+Task 110. hyper_residual now carries the residual's L^-1 row (nonexpansive transport in l1, Gronwall, unformalised;
+it binds nowhere in the zoo). depth_push's uniform mixture compounds an action a as L^(a - 1), so it, and any update
+whose row does not fire (a non-aligned grown sum), states `grown response unchecked`.
+
+## 2026-11-09 — Per-layer buffers were read as a CLT sum over depth, an under-estimate where their values coincide
+
+Task 110. Writes differing only through a per-layer buffer (values not in the graph) were read as √L; coinciding
+buffers add as L. They are now read coherently, the stability bound: `NotMaximal` for the loss, stated `per-layer
+buffers coincide` where a divisor or nondegenerate / non-lazy row reads the sum as attained. A write mixing such a
+buffer with a random branch is tracked too (`roles.buffered_parts`); `depth_share` reads its attained init with the
+buffers differing, so frozen blocks writing L^-1 (r_l + b_l) report their fading (executed: L^-1/2, L^0 if they
+coincide). A write left out of `depth_tied` keeps the part identical in every block whatever the buffers hold (and a
+wholly identical one stays coherent): before, `norm(c)` + b_l, or `norm(c)` alone, derived L^-1/2 and grew L^1/2. A buffer in what weighs the writes (a hyper-residual's write weights) counts the same way.
+
+## 2026-11-09 — Gemma 3's sandwich norms run eps-dominated at a width-constant moment: base constants, not exponents
+
+Task 110. `validate.norm_eps_dominance` refutes `norm eps dominance` on hf_gemma3 at `rms_norm_3` / `rms_norm_5`
+(after o_proj, down_proj; smallest row moment / eps 0.76, 0.004). The derivation reads both inputs Θ(1) (exponent 0,
+no crossover); the module's absolute init std 0.02 at width 8 gives fan_in σ² = 3.2e-3 per unnormalised linear, so
+v → o lands at ms ≈ 7e-6 and gelu(gate)·up → down at ≈ 2e-8 (measured). The engine keeps σ·√fan_in, so the regime is
+the same at every width of the family; with the moment's exponent 0, ms/(ms + eps) and 1/(ms + eps) are width
+constants: every exponent holds on both branches, only the attained readings' constant (eps ≤ ms) fails. At Gemma's
+own widths (fan_in σ² ≈ 0.46) the moments clear eps. The check stays refuted; the assumption stays stated.
+Proved since (`rms_norm_output_lower`, `rms_norm_backward_lower_init`): ms(out) ≥ (lo/2)·min(1, ms/eps) per draw,
+lo·m² ≤ (M + eps·m)·E ms(out) for a random input (m = E ms, M = E ms²), and 1 ≤ (E ms + eps)·E[1/(ms + eps)]. So at a
+moment of exponent 0 the backward's attained reading needs only the moment's upper bound, not dominance. The forward's
+does not move: attained bounds are expectations (the rule model's `Lower` on E ms), and E ms alone bounds
+E[ms/(ms + eps)] by nothing (ms ∈ {0, m/p} gives ≤ p). It needs M ≤ κm² with κ width-uniform, which the engine does
+not state, and the input attained, which the norm's term (no x) does not read; `InitStructure`'s per-draw
+renormalisation needs a per-draw bound. Every norm keeps the forward reading, so every norm still states it.
+
+## 2026-11-09 — Three bounds the assumption triage tightened: eps above the noise, route crossings, the peak convention
+
+`adam_eps_above_noise` is a case of `exact zero products`. A route crossing and an expert contrast bound only the flip
+term's lower side, which `route_flip` never reads (`upper_only` rows): neither is stated. The SGD peak convention
+over-steps nothing; a step below its derived update is a `NotMaximal` (`solve.peak_sized_step`), and only a trained step
+below its attained reading rests on `SGD_PEAK`.
 
 ## 2026-11-09 — Step damping and SGD's lr sizing read a state at no one time; a true-init step-1 gradient alone does not fix damping
 
@@ -86,6 +174,18 @@ read was unsafe at n = g).
 Also `tied_roundtrip`'s R (reads W^T c, c fixed-size): init n^-1/2 -> 1, every limit row agreeing under SGD and Adam
 (without the cut V1's step-1 gradient disagrees;
 `test_a_reader_of_a_transpose_onto_a_fixed_size_code_takes_the_clt_init`).
+## 2026-11-09 — Vanishing Z-dot was over-stated; spread routing is decided only over fixed members with positive, unbiased-selected scores
+
+Task 110. The CLT reading of W x at init is exact where W is drawn independently of x, so `vanishing Z-dot` is stated
+only where x may depend on W (pretrained, tied upstream, or depth-tied reading a stream its block writes). Spread
+routing weights are size-independent at fixed member count N for positive scores selected without a bias (S / s_max in
+[1, k], s_max / s_RMS in [1, N^1/2], sqrt(sum w^2) in [k^-1/2, 1]), so the route states them unless all three hold: a
+bias can select scores far below their RMS (score gradient ~ n), signed scores' sum can cancel (weights ~ n); the
+per-position weight-ratio premise of P_eff = Theta(M) moved into `routed sign coherence` (stated where M grows), and
+`selected-mean centering` carries its own uniformity premise. Non-lazy tensors whose attained change reaches their natural scale now state `attained change not cancelled`.
+A desideratum the derived point violates (a lazy tensor, a read vanishing on a ray: the half-depth stacks' softmax
+scores) stays stated, its members named `failed`, never dropped as derived.
+
 ## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
 
 P49 (gpt-6-pro, pro_answers/p49.txt; referee pro_answers/verify/p49.md: 14 correct, one gap repaired by sigma_0 = 1),

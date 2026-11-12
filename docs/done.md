@@ -1,4 +1,10 @@
 # Done
+- **Measurable dependence and sign-flip symmetry (task 113, 2026-11-09).** `measurable`: per tensor at init the atoms it
+  may depend on, exact parity per certified flip (`Primitive.flip_parity`) and slice-wise oddness; init-only readings
+  discharged per use (`Primitive.certificates`). Symmetric activation input 123 → 13 models, spread routing 20 → 22 (the
+  fixed-member bracket now needs scores floored at a positive constant and capped): 6806 → 6698 stated, 34.90 → 34.35 per model. Atoms, parity and
+  slice signs checked bitwise on 14 executed graphs, odd slots on every primitive's tapes; the alike flag only through
+  its energy spread at two widths (4 graphs), not as an exchangeability test.
 - **Exact limits of geometric stream sweeps (task 115, 2026-11-11).** DeepSeek's mHC built sweeps approach their fixed
   point geometrically; the exact solve refused them only because its free pass held 36-72 monomials (cap 32), so they
   swept to the 200-sweep cap unsettled. A `free` block now holds four times the cap (a tractability budget fitted to
@@ -53,6 +59,9 @@
   projection, MLP body) under every frontier optimizer; the replica's attention and MoE bodies stay covered fast by
   the Muon case only. Exact-LP layer, atlas affine sums, release-gate statistics (cached t quantiles, `argmin_reach`
   reuse, a BVLS bound screen) with identical results. Derivation golden byte-identical.
+- **Assumption reach and triage (task 110, 2026-11-09).** `Stated` evidence (only an assumption its input type declares,
+  supplied at the use, leaves unchecked at this head), `Derivation.decided`, `tools/assumption_reach.py`; triage
+  table in #155.
 - **Exact gate nulls (task 104, 2026-11-09).** Gate 1a.1: P37's two-cone lack-of-fit test against the exact path-mix
   cone, certified rejections, power rule re-derived; registered pilots minimise pilot + count (Llama 7 + 274 → 46 +
   66, DeepSeek 2800 + 17419 → 55920 + 6758).

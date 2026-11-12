@@ -620,12 +620,17 @@ def test_an_aliased_input_keeps_its_slots_symbol():
 @pytest.mark.parametrize("fn", sorted(ACTIVATIONS))
 def test_symmetric_input_lower_bounds_state_their_reading(fn):
     """The activations whose attained forward row pairs phi(z) with phi(-z) (`positivity.READINGS`) state the symmetric
-    input reading; the others do not."""
+    input reading on a shifted input (an offset breaks every sign flip); on a fresh random map's output, odd under its
+    flip, only relu6's (it also reads a Gaussian's fourth moment) stays stated (`positivity.SYMMETRIC_READS`)."""
     from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT
     paired = {key[4].split(":")[0] for key, reading in positivity.READINGS.items() if reading is SYMMETRIC_ACT_INPUT}
     assert paired == {"gelu", "gelu_tanh", "silu", "relu6", "hardswish", "hardsigmoid"}
-    assert all((SYMMETRIC_ACT_INPUT in derive_for(_act(fn, before), ADAM).stated) == (fn in paired)
+    assert {key[4].split(":")[0] for key in positivity.SYMMETRIC_READS} == paired - {"relu6"}
+    assert all((SYMMETRIC_ACT_INPUT in derive_for(_act(fn, before), ADAM).stated) == (fn == "relu6")
                for before in _act_inputs(fn))
+    if fn in paired:
+        shifted = _divided(lambda g, h: g.act(g.offset(h, "shift", value=1.0), fn, "act"))
+        assert SYMMETRIC_ACT_INPUT in derive_for(shifted, ADAM).stated
 
 
 GRAPHS += [make for name, make in CONFIGURATIONS.items() if name not in REFUSED]
