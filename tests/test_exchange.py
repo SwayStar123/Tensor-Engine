@@ -16,7 +16,7 @@ import torch
 
 from tensor_engine import Assumptions, Mono, derive_for, parameterize
 from tensor_engine import exchange, solve, torch_bridge
-from tensor_engine.assumptions import EXCHANGE_EXECUTION_ARITHMETIC, NORM_EPS_DOMINANCE
+from tensor_engine.assumptions import EXCHANGE_EXECUTION_ARITHMETIC, NORM_EPS_DOMINANCE, Decision
 from tensor_engine.calculus import (ADAM, MUON, SGD, Chain, Elementwise, Grafted, Identity, Kronecker, MemoryClass,
                                     Orthogonal, executed_transforms)
 from tensor_engine.dual import Dual
@@ -263,6 +263,8 @@ def test_exchange_certificates_keep_the_execution_arithmetic_premise(optimizer):
     assert d.exchange_certificates
     assert d.stated.count(EXCHANGE_EXECUTION_ARITHMETIC) == 1
     assert not [s for s in d.stated if s.name == EXCHANGE_MIDPOINT]
+    assert [(o.name, o.outcome) for o in d.decided if o.name == EXCHANGE_MIDPOINT] == [(EXCHANGE_MIDPOINT,
+                                                                                       Decision.DERIVED)]
     rules = parameterize(d, optimizer)
     for name in ("U", "W"):
         assert rules[name].assumes.count(EXCHANGE_EXECUTION_ARITHMETIC) == 1
@@ -493,6 +495,7 @@ def test_a_factored_absolute_floor_keeps_the_exchange_statement(wrap, power):
     assert not d.exchange_certificates
     assert d.uncertified_exchanges == {("U", "W"): REFUSED}
     assert [s.statement.split(":")[0] for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["U, W"]
+    assert not [o for o in d.decided if o.name == EXCHANGE_MIDPOINT]
 
 
 def test_a_rescaling_through_a_norm_rests_on_its_eps():

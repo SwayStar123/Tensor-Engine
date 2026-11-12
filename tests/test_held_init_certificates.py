@@ -10,7 +10,7 @@ import pytest
 from scipy import stats
 
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive, derive_for, frozen_reads, solve
-from tensor_engine.assumptions import NotMaximal
+from tensor_engine.assumptions import Decision, NotMaximal
 from tensor_engine.graph import along_scale
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, hourglass, prenorm_attention_block
 from tensor_engine.validate import BATCH, SEQ, measure
@@ -53,11 +53,14 @@ def test_held_inits_proved_maximal_are_not_stated(monkeypatch, make, rays):
     check = d.held_check
     assert d.held_inits and d.held_maximal == d.held_inits and not check.unchecked and check.held is None
     assert not [s for s in d.stated if s.name == HELD] and not held_stated(d)
+    (decided,) = [o for o in d.decided if o.name == HELD]
+    assert decided.outcome is Decision.DERIVED and decided.reason.startswith(", ".join(d.held_maximal) + ": ")
     assert {f"sigma[{name}]" for name in check.inits} <= set(check.floated)
     assert all(solve.same(rule, solve._returned(d, label)) for label, rule in check.floated.items())
     before = unchecked(monkeypatch, make, ADAM, assumptions=assumptions)
     assert rules(before) == rules(d)
     assert held_stated(before) == set(d.held_inits) and not before.held_maximal
+    assert not [o for o in before.decided if o.name == HELD]
     assert not any(op.free_axes is not None for op in make().free_scales) or not rays
     for ray in rays:            # independently, on sampled joint rays: the single-axis derivation along each
         rates = dict(zip(check.axes, map(Fraction, ray)))

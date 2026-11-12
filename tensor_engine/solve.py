@@ -3481,7 +3481,8 @@ def _held_outcome(graph: Graph, d: Derivation) -> None:
             "joint-ray rows (pins and constants as there, no enforced desiderata), their certified lexicographic "
             "maximum over the whole cone moves "
             + "; ".join(f"{label} to {rule} (returned {_returned(d, label)})" for label, rule in gap.items()),
-            tuple(sorted(owners & set(d.params)))))
+            tuple(sorted(owners & set(d.params))),
+            f"the inits {', '.join(check.inits)} solved on the joint rays (floated, as the atlas floats them)"))
 
 
 def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[str, tuple[Stated, ...]],

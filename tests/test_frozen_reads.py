@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from tensor_engine import ADAM, Mono, derive_for, frozen_reads, solve
-from tensor_engine.assumptions import Assumptions
+from tensor_engine.assumptions import Assumptions, Decision
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.exponents import Affine, NotUniform, Var, mono_min, swept
 from tensor_engine.model_zoo.models import attention_block, readout_into_stack, transformer
@@ -77,10 +77,12 @@ def test_a_certified_fixed_point_states_nothing_and_keeps_its_rules(monkeypatch)
     assert all(known[v.owner] == Mono() for v in built.frozen_reads)
     assert frozen_reads.greatest(graph, assumptions, known, zero, grown, built)
     assert not _stated(d) and not d.issues
+    assert [(o.name, o.outcome) for o in d.decided if o.name == FIXED_POINT] == [(FIXED_POINT, Decision.DERIVED)]
     monkeypatch.setattr(frozen_reads, "greatest", lambda *args: False)
     uncertified = derive_for(transformer(), ADAM)
     assert _rules(uncertified) == _rules(d)
     assert all(any(s.name == FIXED_POINT for s in uncertified.param_stated[name]) for name in built.frozen_params)
+    assert not [o for o in uncertified.decided if o.name == FIXED_POINT]
 
 
 def test_a_read_off_the_returned_point_is_named_in_the_statement(monkeypatch):
