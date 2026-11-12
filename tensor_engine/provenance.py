@@ -641,7 +641,8 @@ class Correlated:
     ``repeated_ids``: through ids that may repeat, whose Gram stays Theta(1) where the values do not decorrelate
     (value_independence 0), which settles it; ``logits``: an across meeting's `Dependence.logits`, over ``count``;
     ``across``: a meeting only across positions (not at the same ones); ``overlap``: there, the exponent of P^1/2 of
-    its shared input (`overlap.overlap`), None where not derived."""
+    its shared input (`overlap.overlap`), None where not derived; ``along``: (operand, dim) of a reading of one
+    operand's entries along a dim as uncorrelated."""
     op: str
     kind: str
     reason: str
@@ -655,6 +656,7 @@ class Correlated:
     count: Mono | None = None
     across: bool = False
     overlap: Mono | None = None
+    along: tuple[int, str] | None = None
 
     def __str__(self) -> str:
         return f"{self.op}: {self.kind} {self.reason}"
@@ -779,10 +781,10 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             random = sorted(lineages[t.name].keys() - inputs)
             if repeated:
                 record(f"reads the entries of {t.name} along {dim.name} as uncorrelated at init, but they read "
-                       f"{_names(repeated)} at more than one coordinate along it", repeated)
+                       f"{_names(repeated)} at more than one coordinate along it", repeated, along=(i, dim.name))
             elif random and not zero_mean(t.name, prov):
                 record(f"reads the entries of {t.name} along {dim.name} as uncorrelated at init, but no flip of "
-                       f"{_names(random)} makes them odd: they may share a nonzero mean", random)
+                       f"{_names(random)} makes them odd: they may share a nonzero mean", random, along=(i, dim.name))
             elif inputs & lineages[t.name].keys():
                 stated.append(INDEPENDENT_DATA)
         for i, dim in dependence.uncorrelated:

@@ -579,6 +579,7 @@ class Linear(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..init_law import InitLaw
+        from ..along import INDEPENDENT, structured
         from ..step_constants import GAUSSIAN_ROWS, GradientLaw, StepRule, dense_columns, mixed_gaussian, with_profile
         if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
@@ -594,7 +595,7 @@ class Linear(Primitive):
             # outputs); a one-hot input has no gradient
             orthogonal_rows = rows if ctx.init_law == InitLaw.ORTHOGONAL else None
             if selects:
-                return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0, profile=None),)
+                return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0, profile=None, along=INDEPENDENT, radial=1.0),)
             mixed = mixed_gaussian(g, factor ** 2 * sigma ** 2 * rows * g.rms ** 2, fan_in, orthogonal_rows)
             if g.profile is None:
                 return (mixed,)
@@ -609,11 +610,16 @@ class Linear(Primitive):
             return GradientLaw(rows, columns, factor * ctx.multiplier(op), g, uses, True, None if selects else x, stored,
                                not selects, 0.0 if selects else sc.pair_correlation(x),
                                sc.coherence(op, x, g, None if selects else fan_in))
+        # independent zero-mean rows: entries independent along the output axes, whatever the input's; input axes it
+        # carries (not summed) keep their correlation, not derived here
+        carried = len(op.inputs[0].dims) > len(summed_side(op))
         # given a summed input row of fixed mean square (one-hot, normalised), a Gaussian weight independent of it gives
         # i.i.d. Gaussian outputs of one variance
         fixed = selects or (isinstance(x.row, frozenset) and x.row <= set(summed_side(op)))
         gaussian = (fixed and ctx.init_law == InitLaw.GAUSSIAN and drawn(p) and not input_may_depend_on_weight(op))
-        return StepRule(backward, gradient=gradient, inherit=True, row=GAUSSIAN_ROWS if gaussian else None)
+        return StepRule(backward, gradient=gradient, inherit=True, row=GAUSSIAN_ROWS if gaussian else None,
+                        structured=True, along=None if carried and structured(x.along) else INDEPENDENT,
+                        vanishing=x.vanishing)
 
     def _row_profile(self, op, profile, copies, rows):
         """The weight rows' profile: the output profile's, the same on every prefix coordinate (a profile that differs
