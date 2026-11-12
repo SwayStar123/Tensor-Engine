@@ -1156,35 +1156,32 @@ def _state_uncancelled(graph: Graph, d: Derivation, non_lazy: bool) -> None:
 
 
 def _decide_desiderata(graph: Graph, d: Derivation) -> None:
-    """State each applying desideratum's open and failed members, also on the rules it bound (`Derivation.bound`);
-    record FAILED if any failed, DERIVED if none is open."""
+    """State each applying desideratum, also on the rules it bound (`Derivation.bound`), naming its open and failed
+    members; record FAILED if any failed. Where every member reads attained the members are named open all the same:
+    that reading rests on `absorption` knowing every change an op ignores, which break-it rounds keep refuting (lerp of
+    equal operands, attend over values equal at every key; todo), so it is never recorded derived."""
     covered = [t.name for t in graph.tensors.values()
                if t.producer is not None and not _in_stream(t.producer) and d.delta[t.name] is not None]
     regimes = d.regimes()
     read = [r for r in d.reads if r.enforced]
+    named = [f"{r.tensor} (read by {r.op})" for r in read]
     # an op absorbing every change reaching it (`absorption`) is constant in its parameters' updates
     silent = [f"{op.output.name} (absorbs every change)" for op in graph.ops if op.attrs.get("silent")]
-    cases = {"non_lazy": (non_lazy_tensors, covered + silent, d.unattained_non_lazy() + d.exempt_non_lazy(),
-                          list(d.lazy()) + silent,
-                          "every covered tensor's attained change reaches its natural scale (given `attained change not "
-                          "cancelled` where it states one)"),
-             "nondegenerate": (nondegenerate_reads, read,
+    cases = {"non_lazy": (non_lazy_tensors, covered, d.unattained_non_lazy() + d.exempt_non_lazy(),
+                          list(d.lazy()) + silent),
+             "nondegenerate": (nondegenerate_reads, named,
                                [f"{r.tensor} (read by {r.op})" for r in read if regimes[r] == "unknown"],
-                               [f"{r.tensor} (read by {r.op})" for r in d.degenerate()],
-                               "every enforced read has an attained alternative of scale Theta(1)")}
+                               [f"{r.tensor} (read by {r.op})" for r in d.degenerate()])}
     for family in d.assumptions.desiderata:
-        statement, applies, open_members, failed, derived = cases[family]
-        if not applies:
+        statement, members, open_members, failed = cases[family]
+        if not members and not failed:
             continue
-        item = statement(open_members, failed)
-        if open_members or failed:
-            d.stated += (item,)
-            for name in d.bound.get(family, ()):      # the rules it moved rest on its open and failed members
-                d.param_stated[name] = d.param_stated.get(name, ()) + (item,)
+        item = statement(open_members if open_members or failed else members, failed)
+        d.stated += (item,)
+        for name in d.bound.get(family, ()):      # the rules it moved rest on its open and failed members
+            d.param_stated[name] = d.param_stated.get(name, ()) + (item,)
         if failed:
             d.decided += (Decided(item.name, Decision.FAILED, "; ".join(sorted(failed))),)
-        elif not open_members:
-            d.decided += (Decided(item.name, Decision.DERIVED, derived),)
 
 
 def _decided_by_ops(graph: Graph, assumptions: Assumptions) -> tuple[Decided, ...]:
