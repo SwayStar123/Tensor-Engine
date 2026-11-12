@@ -361,9 +361,9 @@ class Undetermined:
 
 
 def sparse_batch_law(name: str, geometry) -> Undetermined | None:
-    """Refuse the generic entrywise batch law without primitive-declared full gradient support. A lookup reads columns of
-    the ids its batch holds, so the read share and the gradient on a read column move with B as the batch's ids fill
-    the table, which the minibatch-mean law (every entry a mean of B samples) does not describe."""
+    """Refuse the generic entrywise batch law without primitive-declared full gradient support. A lookup reads the
+    columns of the ids its batch holds, so the read share and the gradient on a read column move with B as the batch's
+    ids fill the table, which the minibatch-mean law (every entry a mean of B samples) does not describe."""
     if geometry.gradient_support == "full":
         return None
     if not geometry.lookup_only:

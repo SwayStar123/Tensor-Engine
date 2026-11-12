@@ -117,9 +117,10 @@ def rank_one_lifts(d, axis: str, optimizer, executed=None) -> dict[str, Fraction
     of ``executed`` (a graph with the run's counts, `validate.at_measurement`), the signed difference of total
     first-step update gain under the executed ``optimizer`` at rank one and at its resolved rank.
     A matrix with several uses has no lift and is never refused. Where one use is possible (counted one, or unknown)
-    and the rank-one reading differs from the resolved one, a step the transform's gains do not describe (a constraint
-    without `Constraint.rank_one_gain_from` the transform: a tangent step whose rules do not read its LMO) refuses; an unknown count, overlapping executions or a
-    missing outer-product certificate refuse only a lift the readings do not show to be zero.
+    and the rank-one reading differs from the resolved one, a step the transform's gains do not describe (no
+    `Constraint.rank_one_gain_from` the transform: a tangent step whose rules do not read its LMO) refuses; an unknown
+    count, overlapping executions or a missing outer-product certificate refuse only a lift the readings do not show
+    to be zero.
     A step's entry per unit lr is read through the optimizer's own lr (stored update - lr: `Chain.lr`'s transform entry,
     or a manifold's, e.g. a normalised sphere's radius, whatever the rank).
     Only the rank varies: a one-use step's P_eff is the declared one under both
