@@ -14,10 +14,8 @@ Theory (claims in `claims/routing.py`):
   sum is k^(-1/2) of a member's output;
 * change: the weights' change times the values plus the weights times the values' change (claims.MUL_DELTA), summed
   over the k selected members aligned (`Assumptions.activation_alignment`), except, on member-private values
-  (`member_values`), the members' own changes, alone or times the weights' changes (claims.ROUTE_FORWARD), and, at the
-  init reading, the weights' part off the output gradient (claims.ROUTE_WEIGHTS_SPLIT), which add as sqrt(k) (the
-  members' coherent changes, each descending the one output gradient, are one-signed along it: their aligned sum is
-  attained there); a normalised weight's change is (score change) / S
+  (`member_values`), the members' own changes (claims.ROUTE_FORWARD) and, at the init reading, the weights' part off the
+  output gradient (claims.ROUTE_WEIGHTS_SPLIT), which add as sqrt(k); a normalised weight's change is (score change) / S
   (claims.ROUTE_WEIGHT_CHANGE); a re-selection adds the flip term (claims.ROUTE_FLIP): the routed sum over the
   members that swap, times the root of the fraction that do, min(1, (step / margin)^beta), the step and margin read at
   the ranking tensor (`rules.ranking_tensor`: the selection and that ratio are invariant under the order-preserving maps
@@ -207,10 +205,9 @@ UNCORRELATED_MEMBERS = Stated(
 UNCORRELATED_OWN_CHANGES = Stated(
     "uncorrelated members' own changes",
     "member-private values (`member_values`): each selected member's own change (its init's CLT action; on a "
-    "member-private input its update's and grown map's fluctuations, mean zero given what the members share and the "
-    "weights' changes), alone or times its weight's change, and, at the init reading, the weights' terms off the "
-    "output gradient are uncorrelated across the members, so each adds as sqrt(k) (the products' effective member "
-    "count measures near 1, not k: tests/test_routing.py `test_routed_product_adds_uncorrelated`)",
+    "member-private input its update's and grown map's fluctuations, mean zero given what the members share) and, at "
+    "the init reading, the weights' terms off the output gradient are uncorrelated across the members, so each adds "
+    "as sqrt(k)",
     consequence=("route_forward", "route_weights_split"))
 
 SELECTION_BIAS = Stated(
@@ -241,10 +238,6 @@ WEIGHTS = If(And(MEMBER_VALUES, Not(TRAINING)),
 # a member-private use's own changes (its local channel, `linear.SPLIT_DELTA`) are uncorrelated across the members
 OWN = And(MEMBER_VALUES, And(str_eq(Str("channel"), "local"), present_(DVALUES)))
 MEMBERS_CHANGE = If(OWN, claim("ROUTE_FORWARD", scale=ONE_, weight=WEIGHT, top=TOP, value=DVALUES), Sum(A_DB, GAIN))
-# both changes: the own changes (local channel) times the weights' changes add uncorrelated (claims.ROUTE_FORWARD,
-# the weights' changes as its weights), the rest aligned (an upper bound: normalised, sum_e dw_e = 0 cancels their
-# common part)
-PRODUCT = If(OWN, present("ROUTE_FORWARD", scale=ONE_, weight=DWEIGHT, top=TOP, value=DVALUES), Sum(DA_DB, GAIN))
 # the routed sum at init: the selected members' outputs uncorrelated (claims.ROUTE_FORWARD), or aligned where the
 # average is coherent (the Cauchy-Schwarz bound over the top k, `rules.average_coherence`)
 FORWARD = If(COHERENT_AVERAGE, claim("WEIGHTED_SUM_COHERENT", size=TOP, weight=WEIGHT, x=VALUES, factor=K),
@@ -257,7 +250,7 @@ RANKING, STEP = Input(2), Change(2)
 SWAPPED = Saturate(Times(Sub(STEP, RANKING), Str("route_margin_exponent")), ONE_)
 FLIP = If(And(present_(STEP), Not(Or(Flag("held_selection"), Flag("selects_all")))),
           claim("ROUTE_FLIP", jump=FORWARD, excess=SWAPPED), NOTHING)
-HELD = Sum(Cat(WEIGHTS, MEMBERS_CHANGE, PRODUCT), K)      # the change at the selection held
+HELD = Sum(Cat(WEIGHTS, MEMBERS_CHANGE, Sum(DA_DB, GAIN)), K)      # the change at the selection held
 DELTA = Cat(HELD, FLIP)
 # c <g, v_e - u> / S summed over the value coordinates: aligned in training, else independent terms
 SUMMED = SumGains(Var("output_size"), Str("gradient_coherence"))

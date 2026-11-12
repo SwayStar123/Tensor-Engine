@@ -433,10 +433,6 @@ def routeWeights : Expr :=
 def routeMembersChange : Expr :=
   (.ite (.and (.flag .memberValues) (.and (.strIn (.var .channel) ["local"]) (.not (.absent (.change 1))))) (.claim Claims.ROUTE_FORWARD (.cons "scale" .unit (.cons "weight" routeWeight (.cons "top" routeTop (.cons "value" (.change 1) .nil)))) false) (.sum routeADb routeGain))
 
-/-- `primitives.route.PRODUCT` -/
-def routeProduct : Expr :=
-  (.ite (.and (.flag .memberValues) (.and (.strIn (.var .channel) ["local"]) (.not (.absent (.change 1))))) (.claim Claims.ROUTE_FORWARD (.cons "scale" .unit (.cons "weight" routeDweight (.cons "top" routeTop (.cons "value" (.change 1) .nil)))) true) (.sum routeDaDb routeGain))
-
 /-- `primitives.route.FORWARD` -/
 def routeForward : Expr :=
   (.ite (.flag .coherentAverage) (.claim Claims.WEIGHTED_SUM_COHERENT (.cons "size" routeTop (.cons "weight" routeWeight (.cons "x" (.input 1) (.cons "factor" (.var .factor) .nil)))) false) (.claim Claims.ROUTE_FORWARD (.cons "scale" (.var .factor) (.cons "weight" routeWeight (.cons "top" routeTop (.cons "value" (.input 1) .nil)))) false))
@@ -451,7 +447,7 @@ def routeFlip : Expr :=
 
 /-- `primitives.route.HELD` -/
 def routeHeld : Expr :=
-  (.sum (.cat (.cat routeWeights routeMembersChange) routeProduct) (.var .factor))
+  (.sum (.cat (.cat routeWeights routeMembersChange) (.sum routeDaDb routeGain)) (.var .factor))
 
 /-- `primitives.route.DELTA` -/
 def routeDelta : Expr :=

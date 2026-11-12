@@ -2120,96 +2120,46 @@ def test_granularity_conformance_scores_frozen():
                       ratios, data)
 
 
-def _product_slopes(graph, assumptions, step: int, base_lr: float, seeds: int, ratios, monkeypatch):
+def _product_counts(graph, base: dict, base_lr: float, seeds: int, ratios, monkeypatch):
     """The derivation and, per seed, the slope along granularity of half the log effective member count
-    |sum_e x_e|^2 / sum_e |x_e|^2 (summed over the positions) of the routed product x_e = dw_e dv_e over the selected
-    members (claims.MUL_DELTA's da db, normalised weights), read off the scores and values the shipped route op
-    (`torch_ops.route`) receives in `measure`'s passes just before and after its update ``step``."""
+    |sum_e x_e|^2 / sum_e |x_e|^2 (over the positions) of the routed product x_e = dw_e dv_e (MUL_DELTA's da db) over
+    the selected members, read off the scores and values the shipped route op receives around `measure`'s first step."""
     calls, executed = [], torch_ops.route
     with monkeypatch.context() as patch:
         patch.setattr(torch_ops, "route", lambda s, v, k, *a, **kw: calls.append((s.detach().double(),
                                                                                   v.detach().double(), k))
                       or executed(s, v, k, *a, **kw))
-        d, _, _, _ = measure(graph, ADAM, "granularity", ratios, MOE_BASE, {}, seeds=seeds, step=step,
-                             base_lr=base_lr, assumptions=assumptions, batch=GRANULARITY["batch"],
-                             seq=GRANULARITY["seq"])
-    passes = step + 1           # per seed: the earlier updates' passes, then the measured step's before and after
-    assert len(calls) == len(ratios) * seeds * passes
+        d, _, _, _ = measure(graph, ADAM, "granularity", ratios, base, {}, seeds=seeds, base_lr=base_lr,
+                             assumptions=INIT, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"])
+    assert len(calls) == 2 * len(ratios) * seeds       # per seed: the passes before and after the step
+    normalize = next(op for op in d.graph.ops if op.kind == "route").attrs["normalize"]
     halves = np.empty((len(ratios), seeds))
-    for i in range(len(ratios) * seeds):
-        (s0, v0, k), (s1, v1, _) = calls[(i + 1) * passes - 2:(i + 1) * passes]
+    for i, ((s0, v0, k), (s1, v1, _)) in enumerate(zip(calls[::2], calls[1::2])):
         held = torch.zeros_like(s0).scatter(-1, s0.topk(k, dim=-1).indices, 1.0)      # no bias: the executed draw
-        w0, w1 = (s * held / (s * held).sum(-1, keepdim=True) for s in (s0, s1))
+        w0, w1 = (s * held / ((s * held).sum(-1, keepdim=True) if normalize else 1) for s in (s0, s1))
         x = (w1 - w0).unsqueeze(-1) * (v1 - v0)                                     # (..., N, D)
         halves.flat[i] = 0.5 * math.log(x.sum(-2).pow(2).sum().item() / x.pow(2).sum().item())
-    slopes = np.polyfit(np.log(ratios), halves, 1)[0]
-    return d, slopes
+    return d, np.polyfit(np.log(ratios), halves, 1)[0]
 
 
-@pytest.mark.parametrize("reading, step, base_lr", [
-    ("init", 1, 1e-3), pytest.param("training", 20, 1e-2, marks=pytest.mark.slow)], ids=["init", "trained"])
-def test_routed_product_adds_uncorrelated(reading, step, base_lr, monkeypatch):
-    """Granularity without a shared expert (k = 2 to 32 of N = 4 to 64, d_model 32, Adam): the routed product's members
-    (claims.MUL_DELTA's da db) add as the derivation reads them, uncorrelated (claims.ROUTE_FORWARD on the own changes;
-    sum_e dw_e = 0 centres the rest), within the selected-mean centering's rise (`_rise`), at the init reading's first
-    step and after 19 updates at 10x the base lr under the training reading (the library default); their aligned
-    reading (task 37's, `activation_gain`) fails by its whole sqrt(k). The measured count (per position: 0.66 at k = 2
-    to 0.99 at 32 at init, 0.70 to 1.14 trained) against k aligned. 8 seeds init, 6 trained: the t margins clear the
-    aligned reading by more than 10 se. The product moves no coefficient (next test)."""
-    ratios, seeds = (1, 2, 4, 8, 16), 8 if reading == "init" else 6
-    d, slopes = _product_slopes(moe_block(shared_act=None), Assumptions(gradient_scale=reading), step, base_lr, seeds,
-                                ratios, monkeypatch)
-    derived, aligned = _count_checks(slopes, d)
-    rise = _rise(d, "granularity", MOE_BASE, GRANULARITY["batch"] * GRANULARITY["seq"], ratios)
-    assert _rising(derived, rise, seeds, ratios), (derived, rise)
-    assert not _rising(aligned, rise, seeds, ratios), aligned
-
-
-def _count_checks(slopes, d) -> tuple[Check, Check]:
-    """The per-seed count slopes (`_product_slopes`) against the derived reading of the product's sum over the k
-    members (claims.ROUTE_FORWARD: gain k^1/2) and the aligned one (`rules.sum_gains`: k), each as the slope of half
-    the log count, its gain less 1/2."""
+def test_unnormalised_routed_product_is_not_uncorrelated(monkeypatch):
+    """Why the routed product (MUL_DELTA's da db) stays read aligned: on unnormalised weights at d_model 2 its members'
+    terms correlate at order 1 / D, so its effective member count rises with k (2 to 64) above what a sqrt(k) reading
+    (claims.ROUTE_FORWARD) allows (measured 0.15 +- 0.01 against 0, 24 seeds), and within the aligned bound."""
     from tensor_engine.claims.routing import ROUTE_FORWARD
+    ratios, seeds, base = (1, 2, 4, 8, 16, 32), 24, {**MOE_BASE, "d_model": 2}
+    d, slopes = _product_counts(moe_block(shared_act=None, normalize=False), base, 1e-1, seeds, ratios, monkeypatch)
     k = d.graph.dims["topk"].size
     aligned = max(rules.sum_gains(k, "aligned"), key=lambda m: m.get("granularity")).get("granularity")
-    se = float(slopes.std(ddof=1) / math.sqrt(len(slopes)))
-    return tuple(Check("delta", "routed product", float(gain) - 0.5, float(slopes.mean()), se, len(slopes))
-                 for gain in (dict(ROUTE_FORWARD.terms[0])["top"], aligned))
+    se = float(slopes.std(ddof=1) / math.sqrt(seeds))
+    rise = _rise(d, "granularity", base, GRANULARITY["batch"] * GRANULARITY["seq"], ratios)
 
-
-@pytest.mark.slow
-def test_the_product_count_check_errs_at_its_level():
-    """Calibrated at `test_routed_product_adds_uncorrelated`'s init operating point (k = 2 to 32, 32 coordinates, 32
-    positions, 8 seeds) on synthetic products x_e = dw_e a_e, dw centred over the k members: members' terms a_e
-    equicorrelated at 1 / k (the centering's extreme, (k - 1) / k: the edge `_rise` allows) fail the derived check
-    at most at LEVEL, uncorrelated ones never, and one-signed |dw_e| a (the aligned reading's) pass it at most at
-    LEVEL, each within four binomial standard errors."""
-    from tensor_engine.validate import at_measurement
-    batch, seq = GRANULARITY["batch"], GRANULARITY["seq"]
-    d = derive_for(at_measurement(moe_block(shared_act=None), MOE_BASE, {}, batch=batch, seq=seq), ADAM, INIT)
-    ratios, seeds, draws, width = (1, 2, 4, 8, 16), 8, 2000, MOE_BASE["d_model"]
-    rise = _rise(d, "granularity", MOE_BASE, batch * seq, ratios)
-    rng = np.random.default_rng(5)
-    halves = {law: np.empty((draws, seeds, len(ratios))) for law in ("edge", "uncorrelated", "aligned")}
-    for j, ratio in enumerate(ratios):
-        k = MOE_BASE["topk"] * ratio
-        for chunk in range(0, draws, 100):
-            shape = (100, seeds, batch * seq, k)
-            dw = rng.standard_normal(shape)
-            dw -= dw.mean(-1, keepdims=True)
-            own = rng.standard_normal((*shape, width)).astype(np.float32)
-            common = rng.standard_normal((*shape[:-1], 1, width)).astype(np.float32)
-            for law, a, w in (("edge", np.sqrt(1 / k) * common + np.sqrt(1 - 1 / k) * own, dw),
-                              ("uncorrelated", own, dw), ("aligned", common, np.abs(dw))):
-                x = w[..., None] * a
-                count = (x.sum(-2) ** 2).sum((-2, -1)) / (x ** 2).sum((-3, -2, -1))
-                halves[law][chunk:chunk + 100, :, j] = 0.5 * np.log(count)
-    rates = {}
-    for law, h in halves.items():
-        slopes = np.polyfit(np.log(ratios), h.reshape(-1, len(ratios)).T, 1)[0].reshape(draws, seeds)
-        rates[law] = np.mean([not _rising(_count_checks(s, d)[0], rise, seeds, ratios) for s in slopes])
-    se = 4 * math.sqrt(LEVEL * (1 - LEVEL) / draws)
-    assert rates["edge"] <= LEVEL + se and rates["uncorrelated"] <= se and 1 - rates["aligned"] <= LEVEL + se, rates
+    def reading(gain) -> Check:
+        """The count's half-log slope against a sum over the k members of gain k^gain."""
+        return Check("delta", "routed product", float(gain) - 0.5, float(slopes.mean()), se, seeds)
+    uncorrelated, bound = reading(dict(ROUTE_FORWARD.terms[0])["top"]), reading(aligned)
+    assert uncorrelated.error > rise + _band(uncorrelated, seeds, ratios), uncorrelated
+    assert bound.error <= rise + _band(bound, seeds, ratios), bound
 
 
 def _route_reading(monkeypatch, held) -> None:
@@ -2222,11 +2172,10 @@ def _route_reading(monkeypatch, held) -> None:
 
 
 def test_routed_sum_coherence_moves_no_coefficient_along_granularity(monkeypatch):
-    """The audit's route sqrt(k) risk for fine-grained MoE: every MUL_DELTA term of the routed change read
-    uncorrelated over the k members (claims.ROUTE_FORWARD), or every one aligned (`activation_gain`), the inits and lrs
-    the derivation prescribes along granularity and along width x granularity (no shared expert; Adam and SGD, both
-    readings) are the shipped rule's: each member's maximal update sets them, not the routed sum. Only the routed change
-    row moves (0 shipped, -1/2 uncorrelated), so the patch bites."""
+    """Normalised routing: every MUL_DELTA term of the routed change read uncorrelated over the k members
+    (claims.ROUTE_FORWARD), or every one aligned, leaves the inits and lrs along granularity and width x granularity (no
+    shared expert; Adam, SGD; both readings) at the shipped rule's, which each member's own update sets. Only the
+    routed change row moves, so the patch bites."""
     from tensor_engine import rulelang
     from tensor_engine.primitives import route as module
 
