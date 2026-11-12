@@ -414,7 +414,8 @@ NETSOR_ASRANKSTAB_BRIDGE = Claim(
                "x̃^u is in the span of the earlier ones, its empirical pivot 0 a.s. for large n; then a.s. eventually "
                "-> in probability, and second Borel–Cantelli (`as_coupling`). (2) by induction over u: summable "
                "earlier pivots give summable, hence a.s., Gram convergence, the premise with C̊ = the limit Gram. "
-               "Z is Lean's (G3). No witness beyond `DegMomentFree` is formalised."),
+               "Z is Lean's (G3). Not vacuous beyond `DegMomentFree` and `NonDegenerateG`: "
+               "`netsor_asrankstab_witness`."),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
@@ -426,6 +427,27 @@ NETSOR_ASRANKSTAB_BRIDGE = Claim(
     Rate.RankStableI Rate.SummableRate mat tr σ φ ψ K) ∧
   (ProgramsAS.YangRankStableCond mat tr σ φ ψ (Measure.infinitePi fun n => Programs.matsLaw M n) (fun n ω => ω n) K →
     Rate.RankStableI Rate.SummableRate mat tr σ φ ψ K)
+""",
+)
+
+_YW = "ProgramsAS.ywMat ProgramsAS.ywTr ProgramsAS.ywSig ProgramsAS.ywPhi ProgramsAS.ywPsi"
+
+NETSOR_ASRANKSTAB_WITNESS = Claim(
+    name="netsor_asrankstab_witness",
+    used_by="non-vacuity of `netsor_asrankstab_bridge` beyond `DegMomentFree` and `NonDegenerateG`",
+    statement=("One matrix W used forward four times on x̃⁰ = x̃¹ = x̃³ = 1 and x̃² = (1 + m²) 1, m = (1/n) Σ_i (g⁰_i)² "
+               "(`ProgramsAS.ywMat`, `ywTr`, `ywSig`, `ywPhi`, `ywPsi`; φ, ψ jointly pseudo-Lipschitz). Use 2 has a "
+               "zero limit pivot, reads a random moment and is used again, so the program is neither "
+               "`DegMomentFree` nor `NonDegenerateG`. Every input is a multiple >= 1 of the ones vector at every "
+               "width and in the limit, so both of Yang's forms hold exactly under every coupling and horizon, and "
+               "the bridge gives `RankStableG` and `RankStableI SummableRate`."),
+    terms=(),
+    lean_identity=f"""
+¬ Programs.GenX.DegMomentFree {_YW} 4 ∧ ¬ Programs.GenX.NonDegenerateG {_YW} 4 ∧
+  Programs.GenX.JointPL ProgramsAS.ywPhi ∧ Programs.GenX.JointPL ProgramsAS.ywPsi ∧
+  (∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx 1 n → ℝ) (K : ℕ),
+    ProgramsAS.YangRankStable {_YW} P W K ∧ ProgramsAS.YangRankStableCond {_YW} P W K) ∧
+  Programs.GenX.RankStableG {_YW} 4 ∧ Rate.RankStableI Rate.SummableRate {_YW} 4
 """,
 )
 
@@ -837,6 +859,7 @@ NETSOR_INITIAL_SCALARS = Claim(
 CLAIMS: tuple[Claim, ...] = (AS_RATE_IDEALS, AS_COUPLING, NETSOR_GENERAL_MASTER_AS, NETSOR_BPLIKE_MASTER_AS,
                              NETSOR_BPLIKE_WITNESS, NETSOR_MOMENT_MASTER_RATE,
                              NETSOR_MOMENT_MASTER_STABLE_AS, NETSOR_RANK_STABILITY_RATE, NETSOR_ASRANKSTAB_BRIDGE,
+                             NETSOR_ASRANKSTAB_WITNESS,
                              NETSOR_MLP_SGD_STEP_RATE,
                              NETSOR_MLP_T_STEPS_AS, NETSOR_MLP_SGD_STEP_FREE_AS, NETSOR_MLP_T_STEPS_FREE_AS,
                              NETSOR_MLP_T_STEPS_EXECUTED_AS, NETSOR_MLP_T_STEPS_EXECUTED_FREE_AS,

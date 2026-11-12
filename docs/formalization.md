@@ -1016,7 +1016,8 @@ opposite-class pivots).
   TP3's `assm:asRankStab` ⇒ `RankStableG` (any coupling), ⇒ `RankStableI SummableRate` (product coupling: the
   zero-pivot events are independent, second Borel–Cantelli); TP1/TP2's conditional form ⇒ `RankStableI SummableRate`
   (product coupling, induction over the uses). Open: the bridge for VarDim (n, m → ∞, n/m → α; TP1/TP2's form) to
-  `cdc_plus_master_commensurate`'s `RankStableG`; a witness beyond `DegMomentFree` (a zero-pivot use reading a moment).
+  `cdc_plus_master_commensurate`'s `RankStableG`. Witness beyond `DegMomentFree` and `NonDegenerateG`:
+  `netsor_asrankstab_witness` (a zero-pivot use reading a random moment, used again; both forms hold exactly).
 - **G5 (H)** Nonlinearity classes beyond PL: polynomially bounded (TP2, TP3), controlled (TP1), parameter-controlled
   (TP1–3), discontinuous included; the piecewise theorem covers kinks without atoms. Prove, or give the counterexample
   where a discontinuity meets an atom of Z.
