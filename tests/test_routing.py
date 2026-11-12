@@ -31,7 +31,7 @@ from scipy.stats import binom, poisson
 
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, EngineOptimizer, Exposure, Graph, Mono, Propagation,
                            copies, derive_for, export_rules, rules, trace)
-from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
+from tensor_engine.activations import ACTIVATIONS, bounded_decay, sqrt_softplus
 from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EXACT_CANCELLATION,
                                        LOSS_INVARIANT_PARAMETER, ROUTED_SELECTION, ROUTED_SIGN_COHERENCE,
                                        SUMMED_ROUTER_UPDATE, UNSPLIT_ROUTER_UPDATE, ExactRank, GradientScale)
@@ -1369,6 +1369,30 @@ def test_a_vanishing_margin_off_a_linear_readout_keeps_boundary_avoidance():
     assert ray is not None and "two-scale selection" not in names and "boundary avoidance" in names
 
 
+class _DecreasingRouterMoE(route_flips.MoE):
+    """The shipped decreasing retention gate used as router scores."""
+
+    def forward(self, x):
+        h = self.embed(x)
+        a = self.norm(h)
+        values = grouped_linear(F.gelu(grouped_linear(a, self.w_up)), self.w_down, batched=True)
+        return self.head(self.norm_f(h + route(bounded_decay(self.router(a)), values, self.top)))
+
+
+def test_a_decreasing_ranking_map_keeps_boundary_avoidance():
+    """Decreasing scores select the bottom logits, so linear top-k's two-scale replacement does not apply."""
+    _, d = _traced_derivation(_DecreasingRouterMoE)
+    op = next(op for op in d.graph.ops if op.kind == "route")
+    assert rules.ranking_tensor(op.inputs[0]) is op.inputs[0]
+    assert not op.attrs["rows_excluded"]
+    names = {s.name for s in d.stated}
+    assert "boundary avoidance" in names and "two-scale selection" not in names
+    assert BOUNDARY_AVOIDANCE in d.param_stated[route_flips.ROUTER]
+    logits = torch.tensor([-3.0, 2.0, 1.0, -0.5], dtype=torch.float64) / 8
+    assert set(torch.topk(bounded_decay(logits), 2).indices.tolist()) == {0, 3}
+    assert set(torch.topk(logits, 2).indices.tolist()) == {1, 2}
+
+
 def test_a_zero_selection_bias_reads_the_scores_contrast():
     """A zero (equal) selection bias leaves the order the logits': the margin is read there and vanishes as without a
     bias; two-scale selection holds only while the bias stays equal, so boundary avoidance stays beside it."""
@@ -1443,6 +1467,35 @@ def test_a_ranking_moving_unselected_rows_states_boundary_avoidance_alone(model_
     assert not torch.allclose(factors, factors[0, 0].expand_as(factors), rtol=1e-3, atol=0)
 
 
+@pytest.mark.parametrize("resolved", [False, True], ids=["evaluate", "evaluate_resolved"])
+def test_evaluation_refreshes_row_exclusion_after_a_late_auxiliary_loss(resolved):
+    """A logits loss registered after route construction gives every row a gradient, invalidating zero coarse scores."""
+    g = Graph()
+    hidden, one = g.dim("hidden", width=1), g.dim("one", base_size=1)
+    members = g.dim("members", base_size=8)
+    h = g.input("h", hidden, encoding="dense")
+    z = g.linear(h, members, "U")
+    values = g.grouped(g.input("x", one, encoding="dense"), members, one, "V")
+    g.params["V"].trainable = False
+    routed = g.route(g.act(z, "sigmoid", "scores"), values, members, g.dim("top", base_size=2),
+                     "routed", scale=ONE)
+    assert routed.producer.attrs["rows_excluded"]
+    g.loss(routed)
+    g.loss(z)
+    scales = {"U": rules.ParamScales(Mono.of(width=-1), Mono.of(width=-1), Mono.of(width=-1)),
+              "V": rules.ParamScales(ONE, None)}
+    d = (evaluate_resolved(g, scales, solve.resolve_assumptions(g, Assumptions()), {}) if resolved
+         else evaluate(g, scales))
+    assert not routed.producer.attrs["rows_excluded"]
+    assert "support_over" not in z.producer.attrs
+    assert d.forward[z.name] == Mono.of(width=Fraction(-1, 2)) and d.trained(z.name) == ONE
+    assert d.forward[h.name] == d.trained(h.name) == ONE
+    (read, ray), = _margin_reads(d).items()
+    assert read.tensor == z.name and ray is not None
+    names = {s.name for s in d.stated}
+    assert "boundary avoidance" in names and "two-scale selection" not in names
+
+
 def test_a_moving_lr_along_duration_states_boundary_avoidance_again():
     """`route_flips.MoE` drops boundary avoidance for two-scale selection at a fixed lr; scheduled along duration (the
     router's lr then moves with D, so its trained scale shrinks and the lr -> 0) the router's rule states it again."""
@@ -1512,12 +1565,11 @@ def _detached_router_graph():
     return g
 
 
-def test_an_input_moved_by_another_reader_keeps_boundary_avoidance():
-    """std(A) = n^-1, std(U) = n^-1/2 under SGD: the logits' init (n^-1) vanishes against their trained scale and the
-    graph excludes the unselected rows, yet the other loss moves h by more than its init, so a never-selected member's
-    score U_e h moves by U_e Delta h with its row at init. Executed (shipped `GraphModel`, `EngineOptimizer`, float64):
-    those rows stay exactly at init while their scores' change has the derivation's slope of the init row's reading of
-    the input's change (U's forward times h's trained over init scale), not the margin's; boundary avoidance stays."""
+@pytest.mark.parametrize("ratio", [1, 4])
+def test_an_input_moved_by_another_reader_keeps_boundary_avoidance(ratio):
+    """Fixed dyadic weights in the shipped executor: h_i = 1/n, sum_i U_ei = c_e, and the auxiliary loss moves each
+    h_i by -eta. A predetermined never-selected row stays fixed but its score moves by exactly -eta c_e at both
+    widths, rather than vanishing with its init score c_e/n. No sampled survivors or fitted slope."""
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
     g = _detached_router_graph()
     d = derive_for(g, SGD, init={"A": Mono.of(t=-1), "U": Mono.of(t=Fraction(-1, 2))})
@@ -1527,34 +1579,37 @@ def test_an_input_moved_by_another_reader_keeps_boundary_avoidance():
     names = {s.name for s in d.stated}
     assert "boundary avoidance" in names and "two-scale selection" not in names
     rules = parameterize(d, SGD)
-    ratios, changes = (1, 16), []
-    for ratio in ratios:
-        moves = []
-        for seed in range(8):
-            torch.manual_seed(seed)
-            model = GraphModel(g, d, rules, Shape({"one": 1, "d": 64, "experts": 8, "top": 2}, {"t": ratio}, {})).double()
-            optimizer = EngineOptimizer(param_groups(model, 0.5, optimizer=SGD, base_betas=(0.9, 0.99)))
-            x = {"x": torch.ones(1, 1, 1, dtype=torch.float64)}
-            u0, selected = model.params["U__0"].detach().clone(), set()
+    model = GraphModel(g, d, rules, Shape({"one": 1, "d": 64, "experts": 8, "top": 2}, {"t": ratio}, {})).double()
+    n, eta, member = 64 * ratio, 0.5, 2
+    root = math.isqrt(n)
+    signs = torch.ones(n, dtype=torch.float64)
+    signs[(n + root) // 2:] = -1
+    coefficients = torch.arange(1, 9, dtype=torch.float64) / 8
+    with torch.no_grad():
+        model.params["A__0"].fill_(1 / n)
+        model.params["U__0"].copy_(coefficients[:, None] * signs[None, :] / root)
+        model.params["V__0"].copy_(torch.arange(1, 9, dtype=torch.float64).reshape(8, 1, 1))
+    u0 = model.params["U__0"].detach().clone()
+    optimizer = EngineOptimizer(param_groups(model, eta, optimizer=SGD, base_betas=(0.9, 0.99)))
+    x = {"x": torch.ones(1, 1, 1, dtype=torch.float64)}
+    optimizer.zero_grad()
+    (h, routed), rec = model(None, inputs=x, record=True)
+    h0, z0 = h.detach().clone(), rec["U"][0].flatten()
+    assert torch.equal(z0, coefficients / n)
+    assert set(torch.topk(z0, 2).indices.tolist()) == {6, 7}
+    (h.sum() + routed.sum()).backward()
+    assert torch.count_nonzero(model.params["U__0"].grad[member]) == 0
+    optimizer.step()
+    (h, _), rec = model(None, inputs=x, record=True)
+    z = rec["U"][0].flatten()
+    assert member not in torch.topk(z, 2).indices.tolist()
+    assert torch.equal(model.params["U__0"][member], u0[member])
+    dh = (h.detach() - h0).flatten()
+    assert torch.equal(dh, torch.full_like(dh, -eta))
+    contribution = torch.dot(u0[member], dh)
+    assert contribution == -eta * coefficients[member]
+    assert z[member] - z0[member] == contribution
 
-            def scores():
-                (h, routed), rec = model(None, inputs=x, record=True)
-                selected.update(torch.topk(rec["U"][0].flatten(), 2).indices.tolist())
-                return h, routed, rec["U"][0].detach().flatten()
-
-            z0 = scores()[2]
-            for _ in range(3):
-                optimizer.zero_grad()
-                h, routed, _ = scores()
-                (h.sum() + routed.sum()).backward()
-                optimizer.step()
-            z = scores()[2]
-            never = [e for e in range(8) if e not in selected]
-            assert never and torch.equal(model.params["U__0"][never], u0[never])
-            moves += (z - z0)[never].tolist()
-        changes.append(float(np.sqrt(np.mean(np.square(moves)))))
-    slope = math.log(changes[1] / changes[0]) / math.log(ratios[1] / ratios[0])
-    assert abs(slope - float(moved.get("t"))) < 0.25 and abs(slope - float(d.forward["U"].get("t"))) > 0.5
 
 def _route_case_derivation(optimizer):
     """The route conformance case's graph at its measurement's counts, derived, with the case's (batch, seq)."""

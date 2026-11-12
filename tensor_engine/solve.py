@@ -4649,6 +4649,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     An evaluation whose fixed points are not reached is refused (`Unsettled`); ``unsettled`` returns it as a diagnostic
     (`Derivation.unsettled`, its rows the last iterate's: no prediction).
     """
+    refresh_routed_support(graph)
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
     _check_averages(graph, assumptions)
@@ -5206,6 +5207,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
     """`evaluate` at assumptions already resolved, e.g. a derivation's own with another gradient scale: its shipped
     scales re-read with nothing re-derived and nothing reported. Refused where it did not settle (`_settled`) unless
     ``unsettled``."""
+    refresh_routed_support(graph)
     with _scoped({}):
         return _resolved(graph, scales, assumptions, factors, unsettled)
 

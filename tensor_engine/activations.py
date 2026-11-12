@@ -19,7 +19,7 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
 * ``odd``: phi(-x) = -phi(x), so it keeps an input's parity under a sign flip of a random source (`provenance`).
 * ``monotone`` / ``one_signed``: phi is monotone / never changes sign, which keeps a readout's coherence coefficient
   (`assumptions.readout_coherence`) at every base constant when it is also odd or one-signed (`Act.coherence_sign`).
-  ``strictly_monotone``: phi has no flat piece, so it keeps (or reverses) its inputs' order (`Act.order_preserving`).
+  ``strictly_increasing``: phi strictly preserves its inputs' order (`Act.order_preserving`).
 * ``nonnegative``: phi(x) >= 0 at every input (one-signed of that sign), the floor `primitives.base.entry_floor` reads.
 * ``zero_at_zero`` / ``flat_at_zero``: phi(0) == 0 / phi'(0) == 0 for the executed function (torch's relu'(0) is
   0), which the structural-zero analysis reads (`onset`).
@@ -250,7 +250,7 @@ class Activation:
     formulas: tuple[Callable, ...] = ()
     odd: bool = False
     monotone: bool = False
-    strictly_monotone: bool = False
+    strictly_increasing: bool = False
     one_signed: bool = False
     nonnegative: bool = False
     forward_claim: str | None = None
@@ -313,7 +313,7 @@ def _leaky_relu(slope: float) -> Activation:
     family."""
     return Activation("homogeneous", _with_option("torch.nn.functional.leaky_relu", "negative_slope", slope),
                       lambda x: _leaky_relu_numpy(x, slope), modules=("torch.nn.LeakyReLU",),
-                      functions=("torch.nn.functional.leaky_relu",), monotone=True, strictly_monotone=True,
+                      functions=("torch.nn.functional.leaky_relu",), monotone=True, strictly_increasing=True,
                       forward_claim="ACT_LEAKY_RELU_FORWARD",
                       derivative_at_zero=slope, breakpoints=(0.0,), gaussian_mean_nonzero=True, lipschitz=1.0,
                       magnitude=(0.0, 1.0, None),
@@ -366,7 +366,7 @@ def member(fn: str, options: dict) -> tuple[str, dict]:
 
 ACTIVATIONS: dict[str, Activation] = _Registry({
     "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",), odd=True,
-                           monotone=True, strictly_monotone=True, preserves_values=True, lipschitz=1.0,
+                           monotone=True, strictly_increasing=True, preserves_values=True, lipschitz=1.0,
                            magnitude=(0.0, 1.0, None)),
     "relu": Activation("homogeneous", "torch.nn.functional.relu", lambda x: np.maximum(x, 0.0),
                        modules=("torch.nn.ReLU",), functions=("torch.nn.functional.relu", "torch.relu"),
@@ -392,7 +392,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                             gaussian_mean_nonzero=True, lipschitz=1.5, magnitude=(0.0, 1.0, None)),
     "tanh": Activation("bounded_input", "torch.tanh", np.tanh, modules=("torch.nn.Tanh",),
                        functions=("torch.tanh", "torch.nn.functional.tanh"), methods=("tanh",), odd=True, monotone=True,
-                       strictly_monotone=True,
+                       strictly_increasing=True,
                        forward_claim="ACT_BOUNDED_FORWARD", lipschitz=1.0, magnitude=(0.0, 1.0, 1.0)),
     "gelu": Activation("bounded_input", "torch.nn.functional.gelu",
                        lambda x: 0.5 * x * (1.0 + _erf(x / math.sqrt(2.0))),
@@ -419,7 +419,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                        gaussian_mean_nonzero=True, lipschitz=1.09984, magnitude=(0.0, 1.0, None)),
     "sigmoid": Activation("bounded_input", "torch.sigmoid", lambda x: 1.0 / (1.0 + np.exp(-x)),
                           modules=("torch.nn.Sigmoid",), functions=("torch.sigmoid", "torch.nn.functional.sigmoid"),
-                          methods=("sigmoid",), monotone=True, strictly_monotone=True, one_signed=True,
+                          methods=("sigmoid",), monotone=True, strictly_increasing=True, one_signed=True,
                           nonnegative=True, forward_claim="ACT_SIGMOID_FORWARD", zero_at_zero=False,
                           derivative_at_zero=0.25, positive_floor="bounded_input", strictly_positive=True,
                           gaussian_mean_nonzero=True,
@@ -436,7 +436,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     # input range |x| <= M (e^M; `assumptions.bounded_input_range`, else `subgaussian_input`), hence its own
     # claims
     "exp": Activation("bounded_input", "torch.exp", np.exp, functions=("torch.exp",), methods=("exp",), monotone=True,
-                      strictly_monotone=True, one_signed=True, nonnegative=True, forward_claim="ACT_EXP_FORWARD",
+                      strictly_increasing=True, one_signed=True, nonnegative=True, forward_claim="ACT_EXP_FORWARD",
                       zero_at_zero=False,
                       lipschitz_claim="ACT_EXP_LIPSCHITZ", backward_claim="ACT_EXP_BACKWARD",
                       positive_floor="bounded_input", strictly_positive=True,
@@ -452,7 +452,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     # exp(g_min sigmoid(x)) in [e^g_min, 1] (claims.BOUNDED_DECAY_FORWARD): O(1) whatever its input, like sigmoid
     "bounded_decay": Activation("bounded_input", _BOUNDED_DECAY_EXECUTOR, _bounded_decay_numpy,
                                 functions=("tensor_engine.activations.bounded_decay",), monotone=True,
-                                strictly_monotone=True, one_signed=True, nonnegative=True,
+                                one_signed=True, nonnegative=True,
                                 forward_claim="BOUNDED_DECAY_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=-1.25 * math.exp(-2.5),
                                 positive_floor="always", gaussian_mean_nonzero=True, lipschitz=0.30197,
@@ -462,7 +462,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     # O(1)-input requirement. Executed as F.softplus (beta 1; x itself above its threshold 20, jumping by
     # log(1 + e^-20) ~ 2e-9 there: ACT_SOFTPLUS_LIPSCHITZ)
     "softplus": Activation("bounded_input", "torch.nn.functional.softplus", _softplus,
-                           functions=("torch.nn.functional.softplus",), monotone=True, strictly_monotone=True,
+                           functions=("torch.nn.functional.softplus",), monotone=True, strictly_increasing=True,
                            one_signed=True, nonnegative=True, forward_claim="ACT_SOFTPLUS_FORWARD",
                            zero_at_zero=False, derivative_at_zero=0.5, lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ",
                            backward_claim="ACT_SOFTPLUS_BACKWARD", positive_floor="bounded_input",
@@ -470,7 +470,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                            lipschitz=1.0, magnitude=(math.log(2), 1.0, None)),
     "sqrt_softplus": Activation("bounded_input", sqrt_softplus, lambda x: np.sqrt(_softplus(x)),
                                 functions=("tensor_engine.activations.sqrt_softplus",), monotone=True,
-                                strictly_monotone=True, one_signed=True, nonnegative=True,
+                                strictly_increasing=True, one_signed=True, nonnegative=True,
                                 forward_claim="ACT_SOFTPLUS_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=0.25 / math.sqrt(math.log(2)),
                                 lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ", backward_claim="ACT_SOFTPLUS_BACKWARD",
@@ -481,7 +481,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     # floored at a positive constant m (`assumptions.positive_input_floor`, `primitives.base.entry_floor`); refused
     # elsewhere. ms(sqrt x) = mean(x): O(1) on an O(1) input
     "sqrt": Activation("bounded_input", "torch.sqrt", np.sqrt, functions=("torch.sqrt",), methods=("sqrt",),
-                       monotone=True, strictly_monotone=True, one_signed=True, nonnegative=True,
+                       monotone=True, strictly_increasing=True, one_signed=True, nonnegative=True,
                        forward_claim="ACT_SQRT_FORWARD",
                        lipschitz_claim="ACT_SQRT_LIPSCHITZ", backward_claim="ACT_SQRT_BACKWARD",
                        gaussian_mean_nonzero=True, floored=True),

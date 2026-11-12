@@ -522,10 +522,8 @@ class Primitive:
         return weights_logits(op.inputs[kept[0]]) if kept else None
 
     def order_preserving(self, op: Op, dim: Dim) -> bool:
-        """Whether, per position, each output entry along ``dim`` is one strictly monotone function of input 0's entry
-        there (the same for every entry), so the order along ``dim`` is input 0's (a decreasing map reverses it: the
-        top-k cutoff becomes the bottom-k one, at the same margin scale): what a top-k reads
-        (`rules.ranking_tensor`)."""
+        """Whether, per position, each output entry along ``dim`` is one strictly increasing function of input 0's
+        entry there (the same for every entry), so top-k selects the same entries (`rules.ranking_tensor`)."""
         return False
 
     # ----- theory (`rules`): exponents are `Mono`, or `Affine` while the solver builds its linear program ----------

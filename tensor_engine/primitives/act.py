@@ -267,7 +267,7 @@ class Act(Primitive):
         return held                         # each entry where it was
 
     def order_preserving(self, op, dim):
-        return ACTIVATIONS[op.attrs["fn"]].strictly_monotone
+        return ACTIVATIONS[op.attrs["fn"]].strictly_increasing
 
     def noncancelling(self, op):
         # positive entries: a strictly positive phi, or a floored one on its positive floor (sqrt(0) = 0)
