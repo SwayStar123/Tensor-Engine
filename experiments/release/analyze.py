@@ -13,6 +13,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 from experiments import verdicts
+from experiments.reporting import quadratic_vertex
 from experiments.verdicts import Pending
 from . import sweep
 
@@ -174,8 +175,8 @@ def parabola_fit(xs, ys):
     i = interior_minimum(ys)
     if i is None:
         raise ValueError("the curve lacks a finite interior minimum")
-    a, b, _ = np.polyfit(np.asarray(xs[i - 1 : i + 2]), np.asarray(ys[i - 1 : i + 2]), 2)
-    vertex = float(-b / (2 * a)) if a > 0 else float(xs[i])    # a flat top: the grid point
+    vertex, a = quadratic_vertex(np.asarray(xs[i - 1 : i + 2]), np.asarray(ys[i - 1 : i + 2]))
+    vertex = vertex if a > 0 else float(xs[i])    # a flat top: the grid point
     return vertex, vertex - xs[i]
 
 

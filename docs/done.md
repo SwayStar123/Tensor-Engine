@@ -1,4 +1,16 @@
 # Done
+- **Exact limits of geometric stream sweeps (task 115, 2026-11-11).** DeepSeek's mHC built sweeps approach their fixed
+  point geometrically; the exact solve refused them only because its free pass held 36-72 monomials (cap 32), so they
+  swept to the 200-sweep cap unsettled. A `free` block now holds four times the cap (a tractability budget fitted to
+  DeepSeek, 2x was not enough; not derived): every built sweep settles within 5 sweeps, test_damping_regime's DeepSeek
+  case 7474 s -> 816 s, short of the brief's 10 minutes (todo). Derivation-time refusals are unchanged (threshold rule,
+  uncapped too); derivation golden byte-identical. The brief's verify-the-limit jump was not built: a verified limit
+  need not be the least fixed point (`_creeping`).
+- **Moonshots 4 (task 106, 2026-11-11).** p29–p35 triaged on the shipped code (A/B/C with repros), reviews addressed.
+  tp: the loss seed carries the logits' series, per-row parity sources, a shared-matrix pair refused, noise-decided
+  selections reported, smooth-map noise as a Lipschitz bound. Use-sum noncancellation stated per use (unknown counts
+  conservative), the p29 gate generalised; the state cap read by the erasure horizon; two-scale selection triggered
+  from the graph. Lean: decay weights (read by `effective_memory`), ordered-scales top-k, the shared-matrix moment.
 - **The gates' levels in Lean (task 107 goal 1, 2026-11-10).** On task 104's gates: 1a.1's certified two-cone
   rejection (`two_cone_level`, `polar_shift`, `certified_distance_formula`) and 2.1's drift bounds under any divergence
   (`drift_level`, `sign_tail_domination`), each given its Gaussian law as a stated assumption the reports print.
