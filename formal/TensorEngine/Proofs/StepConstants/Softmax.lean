@@ -12,7 +12,7 @@ namespace StepConstants
 theorem softmax_backward_moment {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (σ : ℝ) (dP : Fin T → Ω → ℝ)
     (hL2 : ∀ k, MemLp (dP k) 2) (horth : ∀ k k', k ≠ k' → ∫ ω, dP k ω * dP k' ω = 0)
-    (_hmean : ∀ k, ∫ ω, dP k ω = 0) (hvar : ∀ k, ∫ ω, (dP k ω) ^ 2 = σ ^ 2) (k : Fin T) :
+    (hvar : ∀ k, ∫ ω, (dP k ω) ^ 2 = σ ^ 2) (k : Fin T) :
     ∫ ω, (Ops.causalSoftmaxBackRow q s (fun k' => dP k' ω) k) ^ 2
       = σ ^ 2 * (Ops.causalSoftmaxRow q s k) ^ 2 *
           (1 - 2 * Ops.causalSoftmaxRow q s k + ∑ j, (Ops.causalSoftmaxRow q s j) ^ 2) := by

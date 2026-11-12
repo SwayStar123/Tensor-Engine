@@ -56,7 +56,7 @@ def hashed_seeds(count, block):
 
 
 def measure(graph, optimizer, base, ratios, batch, seq, seeds, **kw):
-    # the seeds share one derivation (what `measure_first_step` derives by default for each); `_backward_pass` only reads it
+    # the seeds share one derivation (what `measure_first_step` derives by default for each); `backward_pass` only reads it
     if "derivation" not in kw:
         default = inspect.signature(measure_first_step).parameters["init_independent_of"].default
         kw["derivation"] = derive_for(graph, optimizer, init_independent_of=kw.get("init_independent_of", default))

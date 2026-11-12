@@ -22,7 +22,7 @@ from tensor_engine.primitives import feature_softmax, sink_softmax, softmax
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.softmax import row_law, softmax_draws
 from tensor_engine.step_constants import Stat, StepContext
-from tensor_engine.validate import _backward_pass, measure_first_step
+from tensor_engine.validate import backward_pass, measure_first_step
 from tests.step_constants_cases import assert_gains_within, hashed_seeds, predict, sampling_sds
 
 GATE_BASE = {"vocab": 64, "d": 64, "n": 8}
@@ -171,7 +171,7 @@ def _score_energy(sink, count=300):
     derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
     rows, entries = [], []
     for seed in hashed_seeds(count, SEED_BLOCK + 1):
-        _, _, _, rec, _ = _backward_pass(graph, ADAM, SINK_BASE, {"width": 1.0}, batch=4, seq=8, seed=seed,
+        _, _, _, rec, _ = backward_pass(graph, ADAM, SINK_BASE, {"width": 1.0}, batch=4, seq=8, seed=seed,
                                          base_depth=None, data=None, derivation=derivation,
                                          init_independent_of=("depth",))
         rows.append(float((rec["scores"][0].grad ** 2).sum(2).mean()))
@@ -182,8 +182,8 @@ def _score_energy(sink, count=300):
 
 def _check_score_energy(sink):
     """The engine's score-gradient row energy per unit weight-gradient variance (`ScoreRows.energy`: the claims' row
-    energy over the row law) against the executed one, within 10% (twice the plain softmax's measured 4% on this
-    quantity here) plus the sampling margin."""
+    energy over the row law) against the executed one, within 10% plus the sampling margin (the plain softmax's
+    measured error on this quantity here is 4%, the sink's 6.5%)."""
     sc = predict(sink_attention(sink=sink), ADAM, SINK_BASE, {"width": 1.0}, 4, 8)
     ratio, error = _score_energy(sink)
     predicted = sc.backward["scores"][0] / sc.backward["probs"][0]

@@ -53,8 +53,8 @@ theorem step_norm_mean_identity_holds : step_norm_mean_identity := by
   exact ⟨hup, StepConstants.norm_mean_lower σ Z hZ, hK, fun hK0 => StepConstants.norm_mean_exact hK0 σ Z hZ⟩
 
 theorem softmax_backward_second_moment_identity_holds : softmax_backward_second_moment_identity := by
-  intro Ω _ _ T q s σ dP hL2 horth hmean hvar k
-  exact StepConstants.softmax_backward_moment T q s σ dP hL2 horth hmean hvar k
+  intro Ω _ _ T q s σ dP hL2 horth hvar k
+  exact StepConstants.softmax_backward_moment T q s σ dP hL2 horth hvar k
 
 theorem sink_softmax_backward_second_moment_identity_holds : sink_softmax_backward_second_moment_identity := by
   intro Ω _ _ T q s b σ dP hL2 horth hvar
