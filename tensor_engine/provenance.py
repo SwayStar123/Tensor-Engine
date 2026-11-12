@@ -177,6 +177,15 @@ def zero_mean(name: str, out) -> bool:
             or odd_product(without_sources(out.parity[name], out.pretrained), {}))
 
 
+def correlated_along(t: Tensor, axis: int, out) -> bool:
+    """Whether ``t``'s entries along feature ``axis`` are correlated at init, so a sum over it is coherent: they read
+    one source entry at several coordinates along it, or no flip of a random source makes them odd (they may share a
+    nonzero mean). A graph input's entries are uncorrelated as stated (`INDEPENDENT_DATA`)."""
+    read = out.lineage[t.name]
+    return bool(lineage.repeated_along(read, axis, t.dims[axis].base_size)
+                or read.keys() - out.inputs and not zero_mean(t.name, out))
+
+
 def shared_sources(p: Mapping, q: Mapping) -> list[str]:
     """Sources both depend on (non-even in both): what can make E[a b] nonzero."""
     p, q = Parity.of(p), Parity.of(q)

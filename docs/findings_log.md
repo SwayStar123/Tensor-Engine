@@ -3,6 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-12 — One weight along a prefix axis is a copy where its input correlates; the binary coherence verdict leaves open cases
+
+y[h,m] = Σ_i W[m,i] x[h,i] with one W along h: Cov(y[h1,m], y[h2,m]) = σ² E⟨x_h1, x_h2⟩, so a sum over h is coherent
+where x correlates along h. Master framed W over (h, m) and read it CLT (+½ instead of +1, executed: copies, a relu's
+shared mean, a mix). `Linear.lineage` now makes h a copy axis of W where `provenance.correlated_along(x, h)`.
+Break-it, executed, still open (`tests/test_lineage.py` holds the fixed cases):
+- under-stated on master and branch: `contract` over an axis both operands copy along (−1 vs −½: Contract reads parity
+  only); an rms norm over a fixed head of copies (`coupled("scaled")` hides the repetition); a random bias broadcast
+  along a prefix axis (no copy piece);
+- over-stated by the branch (master right): a prefix axis only part of which correlates (the copy axis is decided for
+  the whole axis); expand copies along h1 making W a copy along h2 (expand is a spread piece); a copy times an
+  independent centred factor; relu means that cancel exactly (`zero_mean`'s parity heuristic);
+- a sum over a copy axis and W's own axis together is C√B: the binary verdict reads +2 (master +1, truth 1.5).
+
 ## 2026-11-12 — Gaussian attention moments need a head bound; finite-window gates remain uncalibrated
 
 P36's Gaussian comparison E o²/E v² ≍ m + λP requires lambda <= s_0 and head_dim > 32 s_0 eventually
