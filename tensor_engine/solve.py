@@ -2808,9 +2808,31 @@ UPPER_BOUND_MEAN = ("; the parameter's gradient is read at its largest order, an
                     "smaller, a gradient-scaled lr is too small and eps larger than the gradient it tracks")
 
 
-def _count_scale(graph: Graph, count) -> tuple[Mono, ...] | None:
+class _CountAnalysis:
+    """Share upper-bound and attainment work for one graph snapshot, without hashing nested expressions."""
+
+    def __init__(self, graph: Graph):
+        self.graph = graph
+        self.memo = {}
+
+    def raw(self, count) -> tuple[Mono, ...] | None:
+        return self._read(count, False)
+
+    def positive(self, count) -> tuple[Mono, ...] | None:
+        return self._read(count, True)
+
+    def _read(self, count, positive: bool) -> tuple[Mono, ...] | None:
+        key = (positive, id(count))
+        if key not in self.memo:
+            scale = (_positive_count_scale(self.graph, count, self) if positive
+                     else _raw_scale(self.graph, count, self))
+            self.memo[key] = (count, scale)    # retain temporary expressions so their ids cannot be reused
+        return self.memo[key][1]
+
+
+def _count_scale(graph: Graph, count, analysis: _CountAnalysis | None = None) -> tuple[Mono, ...] | None:
     """`_raw_scale` with each term's negative powers dropped (a count read as growing or not)."""
-    scale = _raw_scale(graph, count)
+    scale = (analysis or _CountAnalysis(graph)).raw(count)
     return None if scale is None else tuple(dict.fromkeys(
         Mono.from_dict({axis: power for axis, power in term.powers if power > 0}) for term in scale))
 
@@ -2832,7 +2854,7 @@ def _count_product(scales: list[tuple[Mono, ...]]) -> tuple[Mono, ...] | None:
     return terms
 
 
-def _raw_scale(graph: Graph, count) -> tuple[Mono, ...] | None:
+def _raw_scale(graph: Graph, count, analysis: _CountAnalysis | None = None) -> tuple[Mono, ...] | None:
     """An upper bound on a per-example count's scale, the max of these terms, negative powers kept (a floor quotient
     may vanish only for a nonnegative numerator, and a divisor needs its exact scale; lengths have an O(1) rounding
     term): of a layout entry or `count_value` expression ("batch" grows with the batch size; the example axis is removed
@@ -2840,6 +2862,8 @@ def _raw_scale(graph: Graph, count) -> tuple[Mono, ...] | None:
     a slice of a growing count from a start or to a stop it does not bound, an uncertified divisor or one with no
     largest term, a convolution whose window grows, a product exceeding `MAX_COUNT_TERMS`). Dimension and input
     extents include their executor's minimum-one clamp before any count arithmetic; bare monomials stay algebraic."""
+    if analysis is None:
+        return _CountAnalysis(graph).raw(count)
     from .graph import Dim
     if count is None:
         count = graph.seq
@@ -2867,16 +2891,19 @@ def _raw_scale(graph: Graph, count) -> tuple[Mono, ...] | None:
         source, start, stop, step = args
         if _is_int(step) and step < 0:              # a reversed slice: its stop bounds as a forward start does
             start, stop, step = stop, start, -step
-        scale = _raw_scale(graph, source)
-        if _grows(scale) and _positive_count_scale(graph, ONE if step is None else step) is None:
+        scale = analysis.raw(source)
+        step = ONE if step is None else step
+        if _grows(scale) and analysis.positive(step) is None:
             return None                            # a stop bounds a growing slice only after its direction is known
         nonnegative = [_is_int(bound) and bound >= 0 for bound in (start, stop)]
         if not _grows(scale) or nonnegative[1] or (_is_int(start) and start < 0 and stop is None):
             return (ONE,)                                   # a fixed count, or at most |start| or stop of it
         if not (start is None or nonnegative[0]) or not (stop is None or _is_int(stop)):
             return None
-        args, kind = (source, ONE if step is None else step), "floordiv"
-    scales = [_raw_scale(graph, arg) for arg in args]
+        args, kind = (source, step), "floordiv"
+        scales = [scale, analysis.raw(step)]
+    else:
+        scales = [analysis.raw(arg) for arg in args]
     if None in scales:
         return None
     if kind == "add":
@@ -2888,34 +2915,36 @@ def _raw_scale(graph: Graph, count) -> tuple[Mono, ...] | None:
     elif kind != "floordiv":
         return None
     source = scales[0]
-    divisor = _positive_count_scale(graph, args[2] if kind in ("conv", "pool") else args[1])
+    divisor = analysis.positive(args[2] if kind in ("conv", "pool") else args[1])
     if divisor is None:
         return None
     divisor = [term for term in divisor if not any(_dominates(other, term) for other in divisor if other != term)]
     if len(divisor) != 1:
         return None
     quotient = tuple(dict.fromkeys(term - divisor[0] for term in source))
-    if count[0] == "floordiv" and _positive_count_scale(graph, args[0]) is not None:
+    if count[0] == "floordiv" and analysis.positive(args[0]) is not None:
         return quotient
     return tuple(dict.fromkeys(quotient + (ONE,)))   # signed floors can round away from zero: -1 // T = -1
 
 
-def _positive_count_scale(graph: Graph, count) -> tuple[Mono, ...] | None:
+def _positive_count_scale(graph: Graph, count, analysis: _CountAnalysis | None = None) -> tuple[Mono, ...] | None:
     """Certify positivity and an attained count scale, rather than divide by an upper bound. Positive leaves, sums,
     products and full forward slices preserve attainment; signed arithmetic, zero factors and other lengths/quotients
     do not certify it. None keeps `USE_SUM_NONCANCELLATION` where the resulting position count is unresolved."""
+    if analysis is None:
+        return _CountAnalysis(graph).positive(count)
     from .graph import Dim
     if isinstance(count, Dim):
-        return None if count.base_size is not None and count.base_size <= 0 else _raw_scale(graph, count)
+        return None if count.base_size is not None and count.base_size <= 0 else analysis.raw(count)
     if _is_int(count):
         return (ONE,) if count > 0 else None
     if not isinstance(count, tuple) or count[0] == "input":
-        return _raw_scale(graph, count)
+        return analysis.raw(count)
     kind, *args = count
     if kind in ("add", "mul"):
         scales = []
         for arg in args:
-            scale = _positive_count_scale(graph, arg)
+            scale = analysis.positive(arg)
             if scale is None:
                 return None
             scales.append(scale)
@@ -2926,9 +2955,9 @@ def _positive_count_scale(graph: Graph, count) -> tuple[Mono, ...] | None:
     if kind == "slice":
         source, start, stop, step = args
         if (start is None and stop is None
-                and _positive_count_scale(graph, source) is not None
-                and _positive_count_scale(graph, ONE if step is None else step) is not None):
-            return _raw_scale(graph, count)
+                and analysis.positive(source) is not None
+                and analysis.positive(ONE if step is None else step) is not None):
+            return analysis.raw(count)
     return None
 
 
@@ -2973,9 +3002,10 @@ def _lead_scales(graph: Graph) -> dict[str, tuple[Mono, ...] | None]:
     """Count only certified physical layouts, including feature placement. Missing layouts and inferred axes keep
     the premise; neither input counts nor pair counts certify an unrecorded output's feature placement."""
     scales = {}
+    analysis = _CountAnalysis(graph)
     for t in graph.tensors.values():
         entries = None if t.physical_layout is None else _layout_lead(t)
-        scales[t.name] = None if entries is None else _count_scale(graph, entries)
+        scales[t.name] = None if entries is None else _count_scale(graph, entries, analysis)
     return scales
 
 

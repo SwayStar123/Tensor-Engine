@@ -1260,6 +1260,66 @@ def test_count_products_deduplicate_before_expanding(monkeypatch, reading):
     assert set(scale) == {Mono.of(seq=power) for power in range(31)}
 
 
+@pytest.mark.parametrize("start", [1, None], ids=["drop-prefix", "full-slice"])
+@pytest.mark.parametrize("reading", ["upper bound", "positive scale", "layouts", "derivation"])
+def test_nested_slice_count_analysis_visits_nodes_linearly(monkeypatch, start, reading):
+    """Thirty slices take linear work, including cross-calls between upper bounds and attained scales."""
+    import tensor_engine.solve as solve
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    from tensor_engine.graph import count_value
+
+    g = Graph(seq=Mono.of(seq=1))
+    d, length = g.dim("d"), g.dim("length", seq=1)
+    depth = 30
+    count = length
+    for _ in range(depth):
+        count = ("slice", count, start, None, None)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", count, d)
+    y = g.linear(x, g.dim("out"), "W")
+    g.loss(y)
+    for T in (64, 128):
+        def leaf(expr):
+            assert expr is length
+            return T
+        assert count_value(count, leaf) == (T - depth if start == 1 else T)
+
+    operations = 0
+    leaf_visits = 0
+
+    def bounded(function):
+        def read(graph, expr, *args):
+            nonlocal operations, leaf_visits
+            operations += 1
+            leaf_visits += int(expr is length)
+            assert operations <= 16 * (depth + 1), "nested count analysis repeated a subtree"
+            return function(graph, expr, *args)
+        return read
+
+    with monkeypatch.context() as patch:
+        patch.setattr(solve, "_raw_scale", bounded(solve._raw_scale))
+        patch.setattr(solve, "_positive_count_scale", bounded(solve._positive_count_scale))
+        expected = {ONE, Mono.of(seq=1)}
+        if reading == "upper bound":
+            assert set(solve._raw_scale(g, count)) == expected
+        elif reading == "positive scale":
+            scale = solve._positive_count_scale(g, count)
+            if start == 1:
+                assert scale is None             # dropping a prefix need not leave a positive count
+            else:
+                assert set(scale) == expected
+        elif reading == "layouts":
+            scales = solve._lead_scales(g)
+            assert set(scales[x.name]) == expected
+            assert set(scales[y.name]) == expected
+        else:
+            derivation = derive(g)
+            assert USE_SUM_NONCANCELLATION in derivation.stated
+            assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+    if reading != "derivation":
+        assert leaf_visits <= 2, "input/output layouts or the two readings repeated the base count"
+
+
 def test_use_sum_noncancellation_keeps_large_uncertified_divisor_premise():
     """The reported thirty-factor zero product leaves stride one and a genuinely growing count."""
     from tensor_engine import SGD
