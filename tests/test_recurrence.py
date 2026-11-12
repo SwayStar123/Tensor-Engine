@@ -1076,12 +1076,15 @@ def test_the_trained_memory_reading_is_stated_only_over_a_growing_memory(own_val
     assert TRAINED_MEMORY not in derive_for(conformance_graph(), ADAM).stated
 
 
+@pytest.mark.parametrize("grows", [("heads",), ("dk",), ("heads", "dk"), ()], ids=["heads", "dk", "both", "fixed"])
 @pytest.mark.parametrize("per_channel", [True, False])
-def test_only_a_per_channel_decay_states_its_pooled_init_energy(per_channel):
+def test_only_a_per_channel_decay_states_its_pooled_init_energy(per_channel, grows):
     """`DeltaRule.predict` reads one E[alpha^2] for every channel: a per-channel decay states that its energy is not
-    computed (`CHANNEL_DECAY_ENERGY`); a per-head (scalar) decay's is exact and states nothing."""
+    computed (`CHANNEL_DECAY_ENERGY`); a per-head (scalar) decay's is exact and states nothing. Read from the decay's
+    axes, whichever of heads and dk grow."""
     g = Graph()
-    heads, dk, dv = g.dim("heads"), g.dim("dk", width=1), g.dim("dv")
+    heads, dk = (g.dim(name, **({"width": 1} if name in grows else {})) for name in ("heads", "dk"))
+    dv = g.dim("dv")
     q, v = g.input("q", (heads, dk), encoding="dense"), g.input("v", (heads, dv), encoding="dense")
     gate = g.input("decay", (heads, dk) if per_channel else (heads,), encoding="dense")
     op = g.delta_rule(q, q, v, gate, None, "o").producer

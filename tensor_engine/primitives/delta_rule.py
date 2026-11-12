@@ -40,7 +40,7 @@ from ..exponents import ONE, Envelope, Mono, Scale, mono_max, mono_min
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const, extent, least
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
-                        Item, Le, Let, Need, Not, Or, Ref, Regime, Require, Str, Sub, Sum, SumGains, Term, Under,
+                        Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, SumGains, Term, Under,
                         activation_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
 from .base import (Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_sum, gradient_formed,
@@ -112,9 +112,10 @@ CHANNEL_DECAY_ENERGY = Stated(
     "per-channel decay energy",
     "a per-channel decay's init state energy (`DeltaRule.predict`, the init RMS constant) is read at the channels' "
     "pooled E[alpha^2], exact for channels of one law drawn afresh at each position; with unequal or persistent "
-    "channel laws (Kimi Delta Attention's) the energy is not computed (P54: no rank law) and the constant is low "
-    "(executed 2.12 against 1.60 at rho = (1, 1, 0, 0), tests/test_delta_rule_memory_laws.py::"
-    "test_f_channel_decay_breaks_the_isotropic_rank_law)")
+    "channel laws (Kimi Delta Attention's) the energy is not computed (P54: no rank law) and the constant can be low: "
+    "without erasure the pooled geometric law sum_t E[alpha^2]^t underestimates the channels' mean energy by "
+    "convexity (Jensen); with erasure no direction is proved (one point measured above it, "
+    "tests/test_delta_rule_memory_laws.py::test_f_channel_decay_breaks_the_isotropic_rank_law)")
 
 INTEGRABLE_READ = Stated(
     "integrable normalised read",
@@ -213,10 +214,10 @@ CHANGE = Let("key", activation_gain(KEY_SIZE),
 DELTA = Do(If(Flag("erase"), Do(KEY_STEP, TRAINED_CONTRACTION), NOTHING), CHANGE)
 
 
-# the decay has no key channel (one per head): its size falls below the query's
-SCALAR_DECAY = Not(Le(Item("size", "q"), Item("size", "decay")))
+# the decay carries the key channel axis (its dims are q's, recorded by the builder as attrs[per]); else one per head
+CHANNEL_DECAY = str_eq(Str("per"), "channel")
 # the count of each sum a gradient claim's argument reads
-SUMMED = dict(key_sum=KEY_SIZE, value_sum=VALUE_SIZE, memory_sum=MEMORY, channel_sum=If(SCALAR_DECAY, KEY_SIZE, ONE_))
+SUMMED = dict(key_sum=KEY_SIZE, value_sum=VALUE_SIZE, memory_sum=MEMORY, channel_sum=If(CHANNEL_DECAY, ONE_, KEY_SIZE))
 
 
 def _summed(name: str, paths: int) -> Expr:
@@ -253,7 +254,7 @@ GRADIENT = Let("key", If(COHERENT, _gain(KEY_SIZE, "aligned"), _gain(KEY_SIZE, S
                            (("v",), _gradient("DELTA_RULE_BACKWARD_VALUE", **_GRADIENT)),
                            (("beta",), _paths("DELTA_RULE_BACKWARD_BETA", **_GRADIENT)),
                            (("decay",), _paths("DELTA_RULE_BACKWARD_DECAY", **_GRADIENT,
-                                               channel_sum=If(SCALAR_DECAY, Ref("key"), ONE_))))))))
+                                               channel_sum=If(CHANNEL_DECAY, ONE_, Ref("key")))))))))
 
 
 WRITE_ERASURE_NONCANCELLATION = Stated(
@@ -339,7 +340,7 @@ class DeltaRule(Primitive):
 
     def stated(self, op, assumptions=None):
         decay = "decay" in op.attrs["slots"]
-        channels = decay and not semantics.condition(SCALAR_DECAY, op)
+        channels = decay and semantics.condition(CHANNEL_DECAY, op)
         return (tuple(a for a in self.assumes if op.attrs["erase"] or decay or a is not EFFECTIVE_MEMORY)
                 + ((WRITE_ERASURE_NONCANCELLATION,) if op.attrs["erase"] else ())
                 + ((CHANNEL_DECAY_ENERGY,) if channels else ()))
@@ -348,7 +349,7 @@ class DeltaRule(Primitive):
         """The state's sum over the memory and the read q . S and erasure k . S over dk, at the rule's own readings
         (`_read_sum`); backward (`backward_sum`, claims.DELTA_RULE_BACKWARD_*), the state gradient's sum over the
         memory, the query's S do, the key's G v, the write strength's and a per-channel decay's over dv, the value's
-        G^T k, the write strength's and the erasure's k^T G over dk, a scalar decay's (`SCALAR_DECAY`) over dk x dv.
+        G^T k, the write strength's and the erasure's k^T G over dk, a per-head decay's (not `CHANNEL_DECAY`) over dk x dv.
         The shipped executor (`torch_ops.delta_rule`) runs the scan in at least float32: these describe a kernel
         accumulating in the run's format."""
         key_size, value_size, memory = (semantics.quantity(e, op) for e in (KEY_SIZE, VALUE_SIZE, MEMORY))
@@ -363,7 +364,7 @@ class DeltaRule(Primitive):
             sums += (_read_sum("erasure", key_size, keys, op, d),)
         if not any(slots.values()):
             return sums
-        scalar = "decay" in slots and semantics.condition(SCALAR_DECAY, op)
+        scalar = "decay" in slots and not semantics.condition(CHANNEL_DECAY, op)
         value_channels = slots["q"] or slots["k"] or slots.get("beta") or (slots.get("decay") and not scalar)
         key_channels = erase or slots["v"] or slots.get("beta")     # with erasure the state gradient sums k^T G
         gradients = (("value-channel gradient", value_size, value_channels),
@@ -398,7 +399,7 @@ class DeltaRule(Primitive):
         lead = q.dims[:-1]
         if not v.dims or v.dims[:-1] != lead:
             raise ValueError(f"delta_rule {name}: v {v.dims} must be (*{lead}, dv)")
-        inputs, slots = [q, k, v], ["q", "k", "v"]
+        inputs, slots, per = [q, k, v], ["q", "k", "v"], {}
         if beta is not None:
             if beta.dims != lead:
                 raise ValueError(f"delta_rule {name}: beta {beta.dims} must be the lead dims {lead}")
@@ -410,6 +411,7 @@ class DeltaRule(Primitive):
                                  "(per head)")
             inputs.append(decay)
             slots.append("decay")
+            per = {"per": "channel" if decay.dims == q.dims else "head"}
         derived = effective_memory(graph.seq, q.dims[-1].size, decay is not None, erase)
         if memory is None:
             memory = derived
@@ -425,7 +427,7 @@ class DeltaRule(Primitive):
             raise ValueError(f"delta_rule {name}: memory {memory} exceeds the sequence {graph.seq} on some ray: a "
                              "state cannot hold more positions than exist")
         return graph._op(DeltaRule.kind, tuple(inputs), v.dims, name, memory=memory,
-                         erase=bool(erase), slots=tuple(slots))
+                         erase=bool(erase), slots=tuple(slots), **per)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet("delta_rule", forward=FORWARD, delta=DELTA, backward=Each(GRADIENT))
