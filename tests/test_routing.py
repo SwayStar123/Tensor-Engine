@@ -34,7 +34,8 @@ from tensor_engine import (ADAM, MUON, SGD, Assumptions, EngineOptimizer, Exposu
 from tensor_engine.activations import ACTIVATIONS, bounded_decay, sqrt_softplus
 from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EXACT_CANCELLATION,
                                        LOSS_INVARIANT_PARAMETER, ROUTED_SELECTION, ROUTED_SIGN_COHERENCE,
-                                       SUMMED_ROUTER_UPDATE, UNSPLIT_ROUTER_UPDATE, ExactRank, GradientScale)
+                                       SUMMED_ROUTER_UPDATE, TWO_SCALE_SELECTION, UNSPLIT_ROUTER_UPDATE, ExactRank,
+                                       GradientScale)
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import RANK_READING, Assignment, Chain, Elementwise, Orthogonal, _outer_products
 from tensor_engine.capture import ROW_SPACE_SHARE
@@ -1319,7 +1320,7 @@ def test_a_vanishing_init_margin_states_the_two_scale_selection(pinned):
     member never selected keeps coarse score 0 surely and the derivation states p34 Theorem 8's lexicographic selection
     in place of boundary avoidance; pinned to a Theta(1) gap the init does not vanish and boundary avoidance stays.
     The trigger is the derivation's own forward and change at the ranking tensor."""
-    d = route_flips.traced_rules(pinned=pinned)[1]
+    _, d, rendered = route_flips.traced_rules(pinned=pinned)
     (read, ray), = _margin_reads(d).items()
     vanishing = not d.delta[read.tensor].le(d.forward[read.tensor])
     assert vanishing == (ray is not None)
@@ -1327,6 +1328,9 @@ def test_a_vanishing_init_margin_states_the_two_scale_selection(pinned):
     names = {s.name for s in d.stated}
     assert ("two-scale selection" in names) == vanishing
     assert ("boundary avoidance" in names) != vanishing
+    for statements in (d.param_stated[route_flips.ROUTER], rendered[route_flips.ROUTER].assumes):
+        assert (TWO_SCALE_SELECTION in statements) == vanishing
+        assert (BOUNDARY_AVOIDANCE in statements) != vanishing
 
 
 class _AbsRouterMoE(route_flips.MoE):
@@ -1390,6 +1394,8 @@ def test_a_decreasing_ranking_map_keeps_boundary_avoidance():
     names = {s.name for s in d.stated}
     assert "boundary avoidance" in names and "two-scale selection" not in names
     assert BOUNDARY_AVOIDANCE in d.param_stated[route_flips.ROUTER]
+    rule = parameterize(d, ADAM)[route_flips.ROUTER]
+    assert BOUNDARY_AVOIDANCE in rule.assumes and TWO_SCALE_SELECTION not in rule.assumes
     logits = torch.tensor([-3.0, 2.0, 1.0, -0.5], dtype=torch.float64) / 8
     assert set(torch.topk(bounded_decay(logits), 2).indices.tolist()) == {0, 3}
     assert set(torch.topk(logits, 2).indices.tolist()) == {1, 2}
@@ -1447,6 +1453,40 @@ def test_a_zero_selection_bias_reads_the_scores_contrast():
     assert read.tensor == route_flips.ROUTER and ray is not None
     names = {s.name for s in d.stated}
     assert {"two-scale selection", "boundary avoidance"} <= names
+    for statements in (d.param_stated[route_flips.ROUTER], parameterize(d, ADAM)[route_flips.ROUTER].assumes):
+        assert {BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION} <= set(statements)
+
+
+@pytest.mark.parametrize("resolved", [False, True], ids=["evaluate", "evaluate_resolved"])
+def test_selection_premises_follow_each_ranking_read_to_its_parameters(resolved):
+    """Separate increasing and decreasing rankings share an input parameter: it needs both premises, each ranking's
+    parameter needs only its own, and an independent loss branch needs neither."""
+    g = Graph()
+    one, hidden = g.dim("one", base_size=1), g.dim("hidden", width=1)
+    members, top = g.dim("members", base_size=8), g.dim("top", base_size=2)
+    x = g.input("x", one, encoding="dense")
+    h = g.linear(x, hidden, "shared")
+    values = g.input("values", (members, one), encoding="dense")
+    for name, activation in (("increasing", "sigmoid"), ("decreasing", "bounded_decay")):
+        z = g.linear(h, members, name)
+        scores = g.act(z, activation, f"{name}_scores")
+        g.loss(g.route(scores, values, members, top, f"{name}_route"))
+    g.loss(g.linear(x, one, "independent"))
+    scales = {name: rules.ParamScales(Mono.of(width=-1), Mono.of(width=-1), Mono.of(width=-1))
+              for name in ("increasing", "decreasing")}
+    scales.update({name: rules.ParamScales(ONE, Mono.of(width=-2), Mono.of(width=-2))
+                   for name in ("shared", "independent")})
+    d = (evaluate_resolved(g, scales, solve.resolve_assumptions(g, Assumptions()), {}) if resolved
+         else evaluate(g, scales))
+    assert d.forward[h.name] == d.trained(h.name) == ONE
+    for name, excluded in (("increasing", True), ("decreasing", False)):
+        assert g.tensors[f"{name}_route"].producer.attrs["rows_excluded"] == excluded
+        assert d.forward[name] == Mono.of(width=Fraction(-1, 2)) and d.trained(name) == ONE
+    premises = {BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION}
+    assert premises <= set(d.stated)
+    for name, expected in (("shared", premises), ("increasing", {TWO_SCALE_SELECTION}),
+                           ("decreasing", {BOUNDARY_AVOIDANCE}), ("independent", set())):
+        assert premises & set(d.param_stated.get(name, ())) == expected
 
 
 class _SoftmaxRouterMoE(route_flips.MoE):
@@ -1573,6 +1613,8 @@ def test_evaluation_keeps_boundary_avoidance_on_schedule_rays(resolved, schedule
     names = {s.name for s in d.stated}
     assert "two-scale selection" in names
     assert ("boundary avoidance" in names) == (schedule_axis is not None)
+    assert TWO_SCALE_SELECTION in d.param_stated["U"]
+    assert (BOUNDARY_AVOIDANCE in d.param_stated["U"]) == (schedule_axis is not None)
     assert (BOUNDARY_AVOIDANCE in d.fixed_step_stated.get("U", ())) == (schedule_axis is None)
 
 
