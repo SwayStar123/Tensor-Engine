@@ -8,7 +8,7 @@ from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE,
-                           NORM_EPS_DOMINANCE_BEYOND_SAMPLE, SHARED_BATCH_MEAN, Coherence)
+                           NORM_EPS_DOMINANCE_BEYOND_SAMPLE, SHARED_BATCH_MEAN, Coherence, Stated)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
 from ..exponents import ONE, Mono, mono_max
@@ -17,9 +17,16 @@ from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rul
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
-from .base import (ANY, FEATURES, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap,
-                   Primitive, Sums, backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
-                   rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
+from .base import (ANY, FEATURES, MAPS, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap,
+                   Primitive, Sums, UnsupportedFirstStepError, backward_sum, constant_start, gradient_formed,
+                   mapped_parameter, passes, refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes,
+                   same_axes, suffix_axes)
+
+NORM_PROFILE_FLOOR = Stated(
+    "normalisation's profile floor",
+    "a normalisation's backward of a gradient with a per-coordinate scale (`Stat.profile`) gives each coordinate "
+    "p_i (1 - a) + b of its mean square (`Norm._profile_floor`, to O(1/n^2)); the floor's entries (y_i <y, g> / n, a "
+    "product of Gaussians at one use) are read with the gradient's own shape law")
 
 
 def _per_statistic(op, t, reduce):
@@ -68,6 +75,7 @@ KINDS = get_args(Kind)
 
 class Norm(Primitive):
     kind = "norm"
+    first_step_profile = MAPS  # `Stat.profile`: its projection adds a floor to every coordinate
     sums = Sums.DECLARED
     layout_preserving = True
     equivariant = True
@@ -396,7 +404,7 @@ class Norm(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import GradientLaw, StepRule, Stat, dense_columns, scaled
+        from ..step_constants import GradientLaw, StepRule, Stat, dense_columns, scaled, with_profile
         refuse_unknown_gain(op)
         kind = op.attrs.get("norm_kind", "rms")
         if kind == "l2":
@@ -426,7 +434,11 @@ class Norm(Primitive):
 
         def backward(g):
             removed = (1 + r * (2 - r)) / n if kind == "layer" else r * (2 - r) / n
-            return (scaled(g, abs(gain) / math.sqrt(ms + eps) * math.sqrt(1 - removed)),)
+            if g.profile is None:
+                return (scaled(g, abs(gain) / math.sqrt(ms + eps) * math.sqrt(1 - removed)),)
+            sc.state(NORM_PROFILE_FLOOR)
+            floor = self._profile_floor(op, g, kind, r, n)          # its mean is 1 - removed
+            return (with_profile(scaled(g, abs(gain) / math.sqrt(ms + eps)), floor),)
 
         def gradient(g):
             rows = ctx.numel(op.param.shape)
@@ -437,6 +449,18 @@ class Norm(Primitive):
             return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier, g, uses, False, xhat,
                                corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g))
         return StepRule(backward, gradient=None if op.param is None else gradient, kurt=x.kurt, inherit=True)
+
+    def _profile_floor(self, op, g, kind, r, n):
+        """Each coordinate's gradient mean square through the normalisation, per unit of g's: with dx_i = (g_i - [mean g]
+        - y_i <y, g> / n) / rho, E y^2 = r, to O(1/n^2): p_i (1 - a) + b, a = 2r / n (LayerNorm (2 + 2r) / n), b = r^2 / n
+        (LayerNorm (1 + r^2) / n), whose mean over a unit-mean profile is the rule's 1 - removed. A profile's zero rows
+        get the floor b (`NORM_PROFILE_FLOOR`)."""
+        over = op.attrs["over"]
+        if over.groups != 1 or set(over.extents) != set(op.output.dims):
+            raise UnsupportedFirstStepError(self.kind, op, "a gradient profile (`Stat.profile`) through a normalisation "
+                                                           "over other than all of its features")
+        a, b = ((2 + 2 * r) / n, (1 + r * r) / n) if kind == "layer" else (2 * r / n, r * r / n)
+        return g.profile * (1 - a) + b
 
     def limit(self, op, model, xs, layer, name):
         """The normalisation (the executor's, without its gain), then the gain as a product. An L2 norm over growing

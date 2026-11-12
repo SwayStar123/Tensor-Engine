@@ -113,19 +113,28 @@ def test_source_position_index_uses_its_own_extent_for_correlation_and_lookup_co
         sc.lookup_columns(source, uses=6, delta=Stat(1.0, uses=Uses(np.eye(3), 0.0), positions=3))
 
 
+def _position_selection(index):
+    """A position selection of a two-feature input (`Graph.slice`'s ``position_index``)."""
+    g = Graph()
+    width = g.dim("width")
+    return g.slice(g.input("x", width, encoding="dense"), (width,), "selected", position_index=(1, index)).producer
+
+
+def _selection_context():
+    """A first-step context reading each Stat's own uses, at two features."""
+    return SimpleNamespace(uses_of=lambda stat: stat.uses,
+                           ctx=SimpleNamespace(size=lambda d: 2, numel=lambda dims: 2 ** len(dims)))
+
+
 @pytest.mark.parametrize(("correlation", "expected_variance"), [(0.0, 2.0), (0.5, 3.0)])
 def test_repeated_position_selection_accumulates_independent_and_correlated_gradients(
         correlation, expected_variance):
-    from types import SimpleNamespace
-
     from tensor_engine.primitives.reshape import Reshape
     from tensor_engine.step_constants import Stat
     from tensor_engine.use_kernels import Uses
 
     source = Stat(1.0, uses=Uses(np.eye(3), 0.0), positions=3)
-    op = SimpleNamespace(attrs={"position_index": (1, [0, 0])}, output=SimpleNamespace(name="selected"))
-    sc = SimpleNamespace(uses_of=lambda stat: stat.uses)
-    rule = Reshape().first_step(op, [source], None, sc)
+    rule = Reshape().first_step(_position_selection([0, 0]), [source], None, _selection_context())
     output_covariance = np.array([[1.0, correlation], [correlation, 1.0]])
     gradient = rule.backward(Stat(1.0, uses=Uses(output_covariance, 0.0), positions=2))[0]
     transported_covariance = gradient.rms ** 2 * gradient.uses.within
@@ -137,15 +146,12 @@ def test_repeated_position_selection_accumulates_independent_and_correlated_grad
 def test_position_selection_scatters_the_signals_and_their_loss_kernel():
     """The selected positions' signals and loss kernel scatter onto the source axis, both renormalised by the signals'
     mean variance there (the kernel keeps its scale relative to the signals)."""
-    from types import SimpleNamespace
-
     from tensor_engine.primitives.reshape import Reshape
     from tensor_engine.step_constants import Stat
     from tensor_engine.use_kernels import Uses
 
     source = Stat(1.0, uses=Uses(np.eye(3), 0.0), positions=3)
-    op = SimpleNamespace(attrs={"position_index": (1, [0, 2])}, output=SimpleNamespace(name="selected"))
-    rule = Reshape().first_step(op, [source], None, SimpleNamespace(uses_of=lambda stat: stat.uses))
+    rule = Reshape().first_step(_position_selection([0, 2]), [source], None, _selection_context())
     gradient = rule.backward(Stat(1.0, uses=Uses(np.diag([2.0, 4.0]), 0.0), positions=2,
                                   loss_kernel=Uses(np.diag([1.0, 3.0]), 0.0)))[0]
     np.testing.assert_allclose(gradient.uses.within, np.diag([1.0, 0.0, 2.0]))
@@ -260,17 +266,16 @@ def test_the_gain_gate_fires_beyond_its_margin_and_refuses_an_unresolved_one():
         assert_gains_within(*gains(1.0, 0.5, 40), lambda key: True, tol)
 
 
-def test_concat_exclusion_states_each_axis_missing_law():
-    reason = PRIMITIVES["concat"].first_step_excluded
-    assert "feature axis: needs size-weighted forward marginal statistics and sliced backward statistics" in reason
-    assert "position axis with several parts carrying signal: needs the joint cross-part-use law" in reason
-    from tensor_engine.primitives.base import UnsupportedFirstStepError
+def test_a_feature_concat_of_parts_of_different_scale_is_refused():
+    """A linear's output joined with its tanh (a smaller mean square) differs per feature at every use: a law per column
+    that no consumer's first-step rule reads (`Concat.first_step`)."""
     g = Graph()
     width = g.dim("width")
-    a, b = g.input("a", width, encoding="dense"), g.input("b", width, encoding="dense")
-    features = g.concat([a, b], (g.dim("both"),), "features").producer
-    with pytest.raises(UnsupportedFirstStepError, match="concat.*feature axis.*position axis"):
-        PRIMITIVES["concat"].first_step(features, [], None, None)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
+    joined = g.concat([h, g.act(h, "tanh", name="act")], (g.dim("both"),), "both")
+    g.loss(g.linear(joined, g.dim("classes"), "W_out"))
+    with pytest.raises(NotImplementedError, match="concat.*feature parts of mean squares"):
+        predict(g, ADAM, {"in": 8, "width": 8, "both": 16, "classes": 3}, {}, 2, 3)
 
 
 def test_pairwise_key_concat_fails_before_using_query_positions_as_key_positions():
@@ -291,7 +296,7 @@ def test_pairwise_key_concat_fails_before_using_query_positions_as_key_positions
     model = GraphModel(g, d, parameterize(d, ADAM), Shape({"source": 4, "head": 4, "classes": 3}, {}, {}))
     logits, _ = model(None, inputs={"x": torch.randn(2, 3, 4)})
     assert logits[0].shape == (2, 3, 3)
-    with pytest.raises(NotImplementedError, match="concat.*joint cross-part-use law.*changed position count"):
+    with pytest.raises(NotImplementedError, match="concat.*several parts carrying signal: their uses' cross-part"):
         predict(g, ADAM, {"source": 4, "head": 4, "classes": 3}, {}, 2, 3)
 
 

@@ -6,9 +6,9 @@ from ..assumptions import PRODUCT_CHANGE_MOMENTS
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
-from .base import (KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive, Sums, Tail,
-                   bounded, constant_start, derived_scale_tail, init_value, mapped_parameter, param_along, passes,
-                   refuse_unknown_gain, rescaled, weight_gradient, same_axes)
+from .base import (CARRIES, KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive,
+                   Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter, param_along,
+                   passes, refuse_unknown_gain, rescaled, weight_gradient, same_axes)
 from .dependence import param_copies, pointwise
 
 
@@ -27,6 +27,7 @@ def aligned(op, w):
 
 class Gain(Primitive):
     kind = "gain"
+    first_step_profile = CARRIES  # `Stat.profile`: elementwise
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS,)     # its change x w: claims.GAIN_DELTA
     elementwise = True
