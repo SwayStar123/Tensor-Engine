@@ -133,11 +133,29 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;
   `tests/file_times.json`'s slow / lean classes are estimates until a complete `--write-file-times` run.
   → `research/engine_speed.md`
-- **(C) Attention's score-scale floor.** q, k, v of one input read o ~ max(T^-β/2, sd(z)·rank^-½) v; attend reads
-  Θ(1) (`Dependence.across`), exact along seq at a fixed width, an over-estimate below the crossover and on joint rays
-  seq ~ d (the ids issue; strict xfails), and wherever the derived logits shrink (the logits issue). Its rule needs the
-  scores' scale and the Gram's width part (a rule-language input), then the attention constants; position_reduce a
-  nonnegative op's mean. → findings 2026-11-08, P36 (#143)
+- **(C) Attention's score-scale floor, open part.** attend reads max(m^½, sd(z)·P^½) only where every op from one
+  normed shared input to the average declares an exact carry (`Primitive.overlap_carry`, `overlap.overlap`; task 105).
+  Only toy graphs certify: `attention_block` variants, the grid's attn_plain / attn_scaled / attn_norm_unit and the
+  test builders; over a lookup P ~ max(1 / vocab, 1 / d), so their fixed vocabularies read P^½ = 1 (sd(z), not
+  sd(z)·d^-½), and slotted ids or a norm executed over batch / positions refuse. Every zoo transformer, frontier replica and HF / timm / diffusers corpus model refuses (head-split
+  reshapes, value biases, expand, streams, dropout, grouped maps), so their reads stay coherent and stated. Open: P not
+  derived elsewhere stays an issue; below the crossover along seq the flat read over-estimates (strict xfail; -0.19 /
+  -0.22; undetermined constant). β stays a data assumption; no constant from m + λP. Also position_reduce a
+  nonnegative op's mean. → findings 2026-11-10, P36 (#143)
+  - Lean: the overlap branch is sound given its claim (`forward_attend_overlap_sound`); the claim is derived on
+    executed ops only for bounded scores (`attention_exact_moment_dominated`), not Gaussian ones.
+  - Joint ray, shared vs own-values paired slopes (normed dense +0.12 ± 0.03, held-out +0.13; token ids -0.02 ±
+    0.02): recorded, not gated (finite-window null not derived). The executed gate is exact instead
+    (`test_executed_growing_vocabulary_reads_its_score_value_covariance`): on the output linearised about zero scores,
+    weight designs with the init's second moments give m, P and λA in closed form; vocab ~ d² separates P's rows
+    floor from the collision chance (λP alone sets the read), head_dim ~ d the collision-capped common part.
+    Unseparated: the exact output at Θ(1) scores (the stated score regime); Gaussian lookup rows (the tables are
+    designs whose P is 1/d exactly, as Gaussian rows' is in mean, not draws); the T^-β common part (every design has T ≥ vocab, so
+    the cap binds); P's collision arm alone setting its exponent (vocab growing slower than d); the fixed-size dense
+    input's Θ(1).
+  - Reach: exact head-split reshapes (row-major regroups with the maps' contracted coordinates tracked) would let real
+    models certify; each needs its own exact carry, not a path patch.
+  - The TP calculator does not reach seq growth (`attend.limit` at a fixed count).
 - **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage
   rules. → `formalization.md` "Open work by todo item" P0.2 (composition theorem)
 - **Batch / duration critical path.** The axis with the weakest evidence.

@@ -75,7 +75,8 @@ from .roles import refresh_weight_reads
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
-from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, input_names, sym
+from .claims.attainment import (SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, operand_names,
+                                sym)
 from .assumptions import (CONTRACTED_CONCAT_AXIS, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE,
                           DESIDERATA, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
                           GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP, INPUT_PROPORTIONAL_UPDATE,
@@ -103,9 +104,10 @@ from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, flat_rank_premise, read_rank
-from .provenance import (COHERENT_AVERAGE, averages, gradient_premises, backward_regimes, broadcast_parameter_means,
-                         coherent_averages, copy_common, correlated_operands, damp_propagation, derive_propagation,
-                         extrapolate_propagation, init_coherence, nonlinear_gradients, stated_for, along_axis)
+from .provenance import (COHERENT_AVERAGE, across_overlaps, averages, gradient_premises, backward_regimes,
+                         broadcast_parameter_means, coherent_averages, copy_common, correlated_operands,
+                         damp_propagation, derive_propagation, extrapolate_propagation, init_coherence,
+                         nonlinear_gradients, score_readers, stated_for, along_axis)
 from .rules import Assumptions, Channel, ParamScales
 
 if TYPE_CHECKING:
@@ -870,7 +872,8 @@ def _symbolic_forward(op: Op, concrete: ParamScales | None, a: Assumptions, ctx)
     same = rule_memo.token(a)
     found = rule_memo.once(("symbolic forward", op, id(same), read), same,
                            lambda: Symbolic().run(op, "forward", None, a, params, (True,) * len(op.inputs)))
-    values = {f"x{name}": Affine.var(Var("F", t.name)) for name, t in zip(input_names(op), op.inputs, strict=True)}
+    values = {f"x{name}": Affine.var(Var("F", t.name))
+              for name, t in zip(operand_names(op), rules.operands(op), strict=True)}
     values |= {k: Affine.var(Var(k, op.param.name)) for k, on in zip(kinds, read or ()) if on}
     if any(SYM + "factor" in f.term.axes for f in found or ()):
         values["factor"] = ctx.factor(op)
@@ -912,7 +915,7 @@ def _role_terms(op: Op, concrete: ParamScales | None, a: Assumptions, known: dic
     param = None if concrete is None else ParamScales(
         *(Affine.var(Var(kind, name)) if getattr(concrete, kind) is not None else None
           for kind in ("sigma", "mu", "grown")))
-    terms = _forward(op, [Affine.var(Var("F", t.name)) for t in op.inputs], param, ctx, own, means)
+    terms = _forward(op, [Affine.var(Var("F", t.name)) for t in rules.operands(op)], param, ctx, own, means)
     if len(terms) != count:
         raise DerivationError(f"{op.output.name}: symbolic forward alternatives do not match the scale rule")
     return [term if isinstance(term, Affine) else Affine(term) for term in terms]
@@ -1409,7 +1412,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         name = op.param.name if op.param else None
         ctx.divided.update(op.inputs[read.input_index].name for read in primitives.of(op).regime_reads(op)
                            if read.divisor and read.input_index is not None)
-        xs = [fwd[t] for t in op.inputs]
+        xs = [fwd[t] for t in rules.operands(op)]
         ctx.operands, ctx.reads, ctx.parameter = op.inputs, [], name
         with claims_used() as used:      # reset however the op's rules end
             ctx.used_known = False
@@ -1450,7 +1453,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 suffix = f" ({label} {', '.join(repr(name) for name in parameters)})" if parameters else ""
                 why = f"{op.kind} op {out.name!r} has imposed scale on input {index}{suffix}"
                 imposed.append((op.factor.axes, Desideratum("imposed_scale", tuple(-term for term in terms), why)))
-            exact_inputs = [exact[t] for t in op.inputs]
+            exact_inputs = [exact[t] for t in rules.operands(op)]
             # (a stream read in training has no exact init form: its rule's requirements are read at the bound above)
             # (a use split by its own fraction is a max of terms: no exact form)
             exact_terms = list(dict.fromkeys(rule_forward(op, exact_inputs, live.get(name), ctx)
@@ -1468,8 +1471,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                     own = None if own_of.get(out) is None else _own_scales(graph, op, at_known,
                                                                             OwnExponents(live, ctx))
                     # (the inputs at the previous solve's scales, as a single-term rule reads them; exact forms above)
-                    fallback = _forward(op, [known.get(t.name, x) for t, x in zip(op.inputs, xs)], live.get(name), ctx,
-                                        own, means_of.get(out))
+                    fallback = _forward(op, [known.get(t.name, x) for t, x in zip(rules.operands(op), xs)],
+                                        live.get(name), ctx, own, means_of.get(out))
                     why = f"{out.name} is exactly unit scale at init"
                     if len(fallback) == 1:
                         ctx.frozen = True               # built from the previous solve's scales
@@ -4085,9 +4088,13 @@ def _check_broadcast_means(graph: Graph, assumptions: Assumptions) -> None:
 
 def _check_assumed_names(graph: Graph, assumptions: Assumptions) -> None:
     """Refuses assumptions naming an op the graph does not have."""
-    unknown = sorted(set(assumptions.coherent_averages or ()) - set(averages(graph)))
-    if unknown:
-        raise DerivationError(f"coherent_averages names no average of this graph (`Dependence.averaged`): {unknown}")
+    for field, known, what in (("coherent_averages", averages(graph), "average of this graph (`Dependence.averaged`)"),
+                               ("across_overlaps", score_readers(graph),
+                                "average of this graph reading its score-value covariance (`RuleSet.reads_logits`)")):
+        unknown = sorted({entry if isinstance(entry, str) else entry[0] for entry in getattr(assumptions, field) or ()}
+                         - set(known))
+        if unknown:
+            raise DerivationError(f"{field} names no {what}: {unknown}")
     unknown_means = sorted(dict(assumptions.broadcast_means or ()).keys()
                            - dict(broadcast_parameter_means(graph)).keys())
     if unknown_means:
@@ -4147,6 +4154,12 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     if assumptions.coherent_averages is None:
         assumptions = replace(assumptions, coherent_averages=coherent_averages(graph))
     _check_assumed_names(graph, assumptions)
+    if assumptions.across_overlaps is None:
+        coherent = set(assumptions.coherent_averages)
+        derived = tuple(entry for entry in across_overlaps(graph) if entry[0] in coherent)
+        assumptions = replace(assumptions, across_overlaps=derived)
+    elif ignored := sorted({name for name, _ in assumptions.across_overlaps} - set(assumptions.coherent_averages)):
+        raise DerivationError(f"across_overlaps names averages not read coherent (`coherent_averages`): {ignored}")
     inferred_means = dict(broadcast_parameter_means(graph))
     supplied_means = dict(assumptions.broadcast_means or ())
     for name, mean in supplied_means.items():
@@ -4186,7 +4199,7 @@ def along_graph(graph: Graph, rates: dict[str, Fraction]) -> Graph:
 def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                        graph: Graph, projected: Graph) -> Assumptions:
     """The assumptions' exponent-valued settings along a sampled direction, mapped as `Graph.along` maps the graph's
-    scales (the rank caps of flat updates)."""
+    scales (the rank caps of flat updates, the averages' score-value overlaps, the broadcast means)."""
     prop = assumptions.propagation
     if prop is not None:
         def along(m):
@@ -4203,7 +4216,12 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
     return replace(assumptions, propagation=prop, init_coherent=coherent,
                    update_ranks=tuple((name, ExactRank(along_scale(m.r, rates)) if isinstance(m, ExactRank)
                                       else along_scale(m, rates)) for name, m in assumptions.update_ranks),
-                   sinkhorn_defect_decay=along_scale(assumptions.sinkhorn_defect_decay, rates))
+                   sinkhorn_defect_decay=along_scale(assumptions.sinkhorn_defect_decay, rates),
+                   across_overlaps=None if assumptions.across_overlaps is None else tuple(
+                       (name, along_scale(m, rates)) for name, m in assumptions.across_overlaps),
+                   broadcast_means=None if assumptions.broadcast_means is None else tuple(
+                       (name, m if m.exponent is None else replace(m, exponent=along_scale(m.exponent, rates)))
+                       for name, m in assumptions.broadcast_means))
 
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
@@ -6716,9 +6734,13 @@ def _across_issues(graph: Graph, fwd: dict, assumptions: Assumptions) -> list[st
     """The coherent `Dependence.across` reads left an upper bound: by their inputs' Gram (`Correlated.issue`), else by
     their weights' logits shrinking on a ray where the count grows (the score-value covariance then falls with them, o ~
     max(count^-beta/2, sd(logits) r^-1/2) v over an input of rank r, the first the values' common part at
-    value_independence beta, findings 2026-11-08): at beta 0 that part is the values' scale, and the read holds."""
+    value_independence beta, findings 2026-11-08): at beta 0 that part is the values' scale, and the read holds. A rule
+    reading that covariance at a derived overlap (`Assumptions.across_overlaps`) decides both."""
     issues, beta = [], Beta(assumptions.value_independence)
+    decided = dict(assumptions.across_overlaps or ())
     for c in correlated_operands(graph)[0]:
+        if c.op in decided:
+            continue
         if c.issue and not (c.repeated_ids and beta == "0"):
             issues.append(c.issue + _eps_uncertified(graph, fwd, c.op))
         elif beta != "0" and c.logits is not None and (
@@ -6950,7 +6972,7 @@ def _incoherent(a: Assumptions, op: Op) -> Assumptions:
 def _evaluated_forward(graph: Graph, op: Op, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],
                        ctx: _EvalContext) -> list:
     """The op's forward terms at its inputs' evaluated scales ``fwd`` (`_forward`, its own rows at `_own_scales`)."""
-    xs, p = [fwd[t] for t in op.inputs], scales.get(op.param.name if op.param else None)
+    xs, p = [fwd[t] for t in rules.operands(op)], scales.get(op.param.name if op.param else None)
     algebra = OwnExponents(scales, ctx)
     own = _own_scales(graph, op, fwd, algebra) if reads_own_row(op, ctx.assumptions) else None
     means = _write_means(graph, op, fwd, algebra)
@@ -6992,7 +7014,7 @@ def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, Para
             continue
         x, p = fwd[target.inputs[0]], scales[target.param.name]
         own = _own_component(graph, target, fwd, algebra)
-        o, xs = mono_max(own.scales) if own.scales else None, [fwd[t] for t in target.inputs]
+        o, xs = mono_max(own.scales) if own.scales else None, [fwd[t] for t in rules.operands(target)]
         if own.missing and (o is None or o.le(x)):
             issues[target.output.name] = (
                 f"assumed: {target.output.name}'s input carries {target.param.name}'s own row at the input's scale "
@@ -7050,7 +7072,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
     for op in graph.ops:
         out = op.output
         name = op.param.name if op.param else None
-        xs = [fwd[t] for t in op.inputs]
+        xs = [fwd[t] for t in rules.operands(op)]
         zero[out] = primitives.of(op).forward_zero(op, [zero[t] for t in op.inputs], _zero_init(scales.get(name)))
         read = _start_change(op, change, ctx.assumptions, all(zero[t] for t in op.inputs[1:]))
         if forward is not None:     # read, not run: its callers record no crossovers (`_crossovers` refuses a context without them)

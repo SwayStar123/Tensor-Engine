@@ -115,10 +115,21 @@ inductive FwdHypPrim (A : Finset String) (r : String → ℝ) : OpInfo → Optio
       FwdHypPrim A r op p ctx (qx :: rest) qz
   | attend {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {kx : Exp} {eff : Exp} {qw : ℝ → ℝ} {qs : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qz : ℝ → ℝ} {qm : ℝ → ℝ} {n : ℝ → ℝ} (hk : op.kind = "attend") (hkeys : op.keys = some kx)
       (heff : effectiveCount kx (averageCoherence op ctx.assumptions ctx.assumptions.valueIndependence) = pure eff)
+      (hao : acrossOverlapOf op ctx.assumptions = none)
       (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r kx) (h0 : Nonneg qw ∧ Nonneg qm ∧ Nonneg qs) (Km : ℝ)
       (hcommon : ∀ N : ℝ, 1 ≤ N → qm N * N ^ val A r eff ≤ Km * qs N) (K : ℝ)
       (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (n N ^ 2 * qw N * qm N + n N * qw N * qs N)) :
       FwdHypPrim A r op p ctx (qw :: qs :: rest) qz
+  | attendOverlap {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {kx eff e : Exp} {qw qs ql : ℝ → ℝ}
+      {rest : List (ℝ → ℝ)} {qz qm n : ℝ → ℝ} (hk : op.kind = "attend") (hkeys : op.keys = some kx)
+      (hcoh : op.outputName ∈ ctx.assumptions.coherentAverages)
+      (heff : acrossEffectiveCount op ctx.assumptions kx = pure eff)
+      (hao : acrossOverlapOf op ctx.assumptions = some e)
+      (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r kx) (h0 : Nonneg qw ∧ Nonneg qm ∧ Nonneg qs ∧ Nonneg ql) (Km : ℝ)
+      (hcommon : ∀ N : ℝ, 1 ≤ N → qm N * N ^ val A r eff ≤ Km * qs N) (K : ℝ)
+      (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (n N ^ 2 * qw N * qm N
+        + n N ^ 2 * qw N * (qs N * ql N * N ^ (2 * val A r e)) + n N * qw N * qs N)) :
+      FwdHypPrim A r op p ctx (qw :: qs :: ql :: rest) qz
   | lerp {op : OpInfo} {σ : Exp} {μ : Option Exp} {g : Option Exp} {ctx : Ctx} {qa : ℝ → ℝ} {qb : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qz : ℝ → ℝ} {qw : ℝ → ℝ} (hk : op.kind = "lerp") (hw : Upper A r qw σ)
       (h0 : Nonneg qa ∧ Nonneg qb ∧ Nonneg qw) (K : ℝ)
       (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qa N + qw N * qb N + qw N * qa N)) :

@@ -30,6 +30,13 @@ theorem pureLike_sumGains (size : Exp) (how : String) (d : Exp) : PureLike (sumG
   pl_tac
   all_goals exact this _ _ _
 
+theorem pureLike_acrossEffectiveCount (op : OpInfo) (a : Assumptions) (keys : Exp) :
+    PureLike (acrossEffectiveCount op a keys) := by
+  unfold acrossEffectiveCount
+  have := pureLike_effectiveCount
+  pl_tac
+  all_goals exact this _ _ _
+
 theorem pureLike_updateGains (fi fo : Exp) (how : String) (pos : Exp) (rk : Option RankSetting) :
     PureLike (updateGains fi fo how pos rk) := by
   unfold updateGains flatCapped Claim.present Claim.exponent
