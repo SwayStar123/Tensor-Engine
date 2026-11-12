@@ -6,8 +6,9 @@ Role matching. Criterion: equal `ParamRole.geometry` fields (`MATCHED_FIELDS`), 
 exponents on the axes both models scale. Step exponents (lr, eps, decay) carry the gradient's scale, which Theorem S's
 Jacobian and exposure changes move, so they are differences; so is the member count (routed experts) and any axis one
 model alone scales (heads and experts are told apart by axis name only). Among candidates, the closest path agreement
-decides (`AGREEMENTS`; a destination names the write, `roles.parameter_roles`, and a path embeds only by inserting
-structure its write lacks in the other model, `_embedded`): a component with one candidate each matches; units
+decides (`AGREEMENTS`). Paths compare only into aligned writes: the two models' stream writes and outputs are first
+aligned by their feeding structure (`_align`, never by place), and a path embeds only by inserting structure its write
+lacks in the other model (`_embedded`). A component with one candidate each matches; units
 identical in geometry and paths pair in graph order; the rest is ambiguous. Factorised maps (`roles.factor_chains`)
 then match a group of the other model the single matching left over (or gave to a chain member) through their
 composite (side `roles.chain_side`), under `FACTORISED_RATE_SPLIT`; its exponents are not compared. Chains share no
@@ -17,15 +18,15 @@ match a gate; the difference names the product.
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
+from itertools import count
 
 from .assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT, DataLaw, Stated
 from .exponents import Envelope, Mono, normal
 from .param_geometry import param_geometry
 from .parameterization import Status
-from .roles import (chain_side, destination_structures, factor_chains, parameter_roles, product_labels, shares,
-                    split_path)
+from .roles import Write, chain_side, factor_chains, product_labels, role_writes, shares, split_path
 from .sde import Exposure, Undetermined
 from .errors import FirstStepRefused
 from .step_constants import step_constants
@@ -71,19 +72,26 @@ class ArchitecturePart:
     stated: tuple[Stated, ...]
 
 
+@dataclass(frozen=True, order=True)
+class _Reach:
+    """One of a group's `ParamRole.paths` into one write (or the outputs): ``write`` the id `_align` gives it (one id
+    for two aligned writes), -1 for an input entry; ``structure`` its own model's `roles.Write.structure`, not compared."""
+    path: str
+    write: int
+    structure: Counter = field(compare=False)
+
+
 @dataclass(frozen=True)
 class _Unit:
     """A group, or a chain's composite, as the matcher reads it: ``forward`` and ``stepping`` the
-    `FORWARD_COEFFICIENTS` and `STEP_COEFFICIENTS` exponents on the common axes, None for a composite (not compared);
-    ``structures``: its model's `roles.destination_structures`."""
+    `FORWARD_COEFFICIENTS` and `STEP_COEFFICIENTS` exponents on the common axes, None for a composite (not compared)."""
     names: tuple[str, ...]
     geometry: tuple[str, ...]
     step: tuple[str, str] | None
     forward: tuple | None
     stepping: tuple | None
-    paths: tuple[str, ...]
+    paths: tuple[_Reach, ...]
     group: str
-    structures: dict[str, Counter]
 
 
 def _on_axes(x, axes: set[str]):
@@ -96,13 +104,16 @@ def _on_axes(x, axes: set[str]):
 
 
 class _Model:
-    """One model's stepped groups (graph order) as units, its factor chains' composites and its shares."""
+    """One model's stepped groups (graph order) as units, its factor chains' composites and its shares; ``roles`` and
+    ``reached`` its `roles.role_writes`, ``ids`` its writes' `_align` ids."""
 
-    def __init__(self, model, optimizer, axes: set[str]):
+    def __init__(self, model, optimizer, axes: set[str], roles, reached, ids: dict[Write, int]):
         graph = model.graph
-        self.graph, self.rules = graph, model.rules
-        structures = destination_structures(graph)
-        self.roles = parameter_roles(graph)
+        self.graph, self.rules, self.roles = graph, model.rules, roles
+        self.reaches = {name: tuple(sorted(
+            [_Reach(path, ids[write], Counter(write.structure)) for path, writes in reached[name].items()
+             for write in writes] + [_Reach(path, -1, Counter()) for path in role.paths if path not in reached[name]]))
+            for name, role in roles.items()}
         geometry = param_geometry(graph)
         order = list(dict.fromkeys(op.param.name for op in graph.ops if op.param is not None))
         self.stepped = [name for name in order if self.rules[name].status is Status.STEPPED]
@@ -114,7 +125,7 @@ class _Model:
             forward, stepping = (tuple(_on_axes(getattr(self.rules[name], c), axes) for c in coefficients)
                                  for coefficients in (FORWARD_COEFFICIENTS, STEP_COEFFICIENTS))
             self.units[name] = _Unit((name,), tuple(role.geometry[f] for f in MATCHED_FIELDS), step, forward,
-                                     stepping, role.paths, role.geometry["group"], structures)
+                                     stepping, self.reaches[name], role.geometry["group"])
         self.chains = [self._composite(chain) for chain in factor_chains(graph)
                        if all(name in self.units for name in chain)]
         self.shares = shares(graph)
@@ -130,8 +141,7 @@ class _Model:
         steps = {self.units[name].step for name in chain}
         groups = {self.units[name].group for name in chain}
         return _Unit(chain, tuple(geometry[f] for f in MATCHED_FIELDS), steps.pop() if len(steps) == 1 else None,
-                     None, None, self.roles[chain[0 if reads else -1]].paths,
-                     groups.pop() if len(groups) == 1 else "const", self.units[chain[0]].structures)
+                     None, None, self.reaches[chain[0 if reads else -1]], groups.pop() if len(groups) == 1 else "const")
 
 
 def _compatible(a: _Unit, b: _Unit) -> bool:
@@ -139,17 +149,49 @@ def _compatible(a: _Unit, b: _Unit) -> bool:
             and (a.forward is None or b.forward is None or a.forward == b.forward))
 
 
-def _embedded(short: _Unit, long: _Unit) -> list[tuple[tuple[str, ...], tuple[str, ...]]]:
-    """The (labels, labels) pairs of a ``short`` path embedded in a ``long`` one of the same destination
-    (`roles.split_path`): the long path's labels are the short one's with some inserted, and what is inserted is
-    structure the long side's destination has beyond the short side's (`roles.destination_structures`). So a path into
-    the same structure embeds in none longer, and an empty path embeds only where all the longer one passes is new."""
+def _align(source: set[Write], target: set[Write]) -> tuple[dict[Write, int], dict[Write, int], list[str]]:
+    """Each model's writes (and outputs) by id, aligned by structure: an equal write shares its id, else the one write
+    of the other model on the same terminal whose structure nests with it (one's labels the other's with some
+    inserted), when that pair is a component of its own; every other write gets an id of its own and is reported."""
+    fresh = count()
+    ids: tuple[dict[Write, int], dict[Write, int]] = ({}, {})
+    for write in sorted(source & target):
+        ids[0][write] = ids[1][write] = next(fresh)
+    edges = {(x, y) for x in source - target for y in target - source if x.terminal == y.terminal
+             and (Counter(x.structure) <= Counter(y.structure) or Counter(y.structure) <= Counter(x.structure))}
+    components = _components(edges)
     found = []
-    for x, u in map(split_path, short.paths):
-        for y, v in map(split_path, long.paths):
+    for xs, ys in components:
+        if len(xs) == len(ys) == 1:
+            ids[0][next(iter(xs))] = ids[1][next(iter(ys))] = next(fresh)
+        else:
+            found.append(f"ambiguous by structure: source writes {sorted(map(_shown, xs))} <-> target writes "
+                         f"{sorted(map(_shown, ys))}")
+    nested = {write for xs, ys in components for write in xs | ys}
+    for side, writes, label in ((0, source, "source"), (1, target, "target")):
+        for write in sorted(writes - set(ids[side])):
+            ids[side][write] = next(fresh)
+            if write not in nested:
+                found.append(f"{label} write without a structural counterpart: {_shown(write)}")
+    return *ids, found
+
+
+def _shown(write: Write) -> str:
+    return f"{write.terminal}{{{','.join(write.structure)}}}"
+
+
+def _embedded(short: _Unit, long: _Unit) -> list[tuple[tuple[str, ...], tuple[str, ...]]]:
+    """The (labels, labels) pairs of a ``short`` path embedded in a ``long`` one into the same (aligned) write and
+    destination (`roles.split_path`): the long path's labels are the short one's with some inserted, and what is
+    inserted is structure the long side's write has beyond the short side's. So a path into the same structure embeds
+    in none longer, and an empty path embeds only where all the longer one passes is new."""
+    found = []
+    for r in short.paths:
+        for q in long.paths:
+            (x, u), (y, v) = split_path(r.path), split_path(q.path)
             rest = iter(v)
-            if x == y and u != v and all(label in rest for label in u) and (
-                    Counter(v) - Counter(u) <= long.structures[y] - short.structures[x]):
+            if r.write == q.write >= 0 and x == y and u != v and all(label in rest for label in u) and (
+                    Counter(v) - Counter(u) <= q.structure - r.structure):
                 found.append((u, v))
     return found
 
@@ -315,8 +357,8 @@ def _differences(source: _Unit, target: _Unit, source_products: frozenset[str],
     """What a match leaves different: the paths one side alone has, a product one side passes and the other does not
     (a gate inserted on an embedded path), the member group counts, the step coefficients' exponents on the common axes
     (a composite's are not compared)."""
-    found = [f"source only: {p}" for p in source.paths if p not in target.paths]
-    found += [f"target only: {p}" for p in target.paths if p not in source.paths]
+    found = [f"source only: {r.path}" for r in source.paths if r not in target.paths]
+    found += [f"target only: {r.path}" for r in target.paths if r not in source.paths]
     if source.paths != target.paths:
         for side, labels in (("target", _inserted_products(source, target, target_products)),
                              ("source", _inserted_products(target, source, source_products))):
@@ -340,7 +382,11 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
     gets every kappa undetermined with the refusal; matching, exposures and shares are reported regardless."""
     source_axes, target_axes = source.graph.scaling_axes, target.graph.scaling_axes
     common = source_axes & target_axes
-    a, b = _Model(source, optimizer, common), _Model(target, optimizer, common)
+    (roles_a, reached_a), (roles_b, reached_b) = role_writes(source.graph), role_writes(target.graph)
+    ids_a, ids_b, writes = _align(*({w for paths in reached.values() for ws in paths.values() for w in ws}
+                                    for reached in (reached_a, reached_b)))
+    a = _Model(source, optimizer, common, roles_a, reached_a, ids_a)
+    b = _Model(target, optimizer, common, roles_b, reached_b, ids_b)
     matcher = _Matcher(a, b)
     kappa_a, stated_a = _kappas(source, optimizer, betas, batch, seq_len, data)
     kappa_b, stated_b = _kappas(target, optimizer, betas, batch, seq_len, data)
@@ -368,4 +414,4 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
     axes += [f"scaled by the target only: {sorted(target_axes - source_axes)}"] if target_axes - source_axes else []
     policy = (FACTORISED_RATE_SPLIT,) if any(g.factors or len(g.matches) > 1 for g in groups.values()) else ()
     stated = tuple(dict.fromkeys((KAPPA_AT_INIT, *stated_a, *stated_b, *policy)))
-    return ArchitecturePart(groups, unmatched_sources, tuple(axes), stated)
+    return ArchitecturePart(groups, unmatched_sources, (*axes, *writes), stated)

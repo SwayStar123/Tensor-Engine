@@ -52,10 +52,18 @@ def product_labels(graph: Graph) -> frozenset[str]:
     return frozenset(found)
 
 
+@dataclass(frozen=True, order=True)
+class Write:
+    """A stream write or the outputs as a path's destination names it by structure: ``terminal`` (the stream, or
+    "output") and ``structure``, the sorted primitive labels of everything feeding the write's branch (or the output),
+    back to the streams and the graph's inputs (`_RoleStructure.structure`)."""
+    terminal: str
+    structure: tuple[str, ...]
+
+
 def split_path(path: str) -> tuple[str, tuple[str, ...]]:
-    """A `ParamRole.paths` entry as its destination (the stream write: its stream, its place among the stream's writes
-    and the structure feeding the last parameter op; or the output) and the primitive labels on the way; an input entry
-    is its own, unlabelled."""
+    """A `ParamRole.paths` entry as its destination (the stream write, with its stream and the structure feeding the
+    last parameter op, or the output) and the primitive labels on the way; an input entry is its own, unlabelled."""
     if not path.startswith(("stream:", "output:")):
         return path, ()
     where, labels = path.rsplit(":", 1)
@@ -539,26 +547,19 @@ class _RoleStructure:
         self.graph = graph
         self.streams = stream_tensors(graph)
         self.writes = {id(op): split for op in graph.ops if (split := _skip_branch(op)) is not None}
-        written: Counter = Counter()
-        self.write_index: dict[int, int] = {}       # a write's place among its stream's writes, in graph order
         self.consumers: dict[int, list[tuple[Op, int]]] = {}
         for op in graph.ops:
             for index, value in enumerate(op.inputs):
                 self.consumers.setdefault(id(value), []).append((op, index))
         self.starts = [op.output for op in graph.ops if of(op).stream_role == "start"]
         for op in graph.ops:
-            if id(op) in self.writes:
-                stream = self.write_stream(op)
-                self.write_index[id(op)] = written[id(stream)]
-                written[id(stream)] += 1
-                if all(stream is not item for item in self.starts):
-                    self.starts.append(stream)
+            if id(op) in self.writes and all(self.write_stream(op) is not item for item in self.starts):
+                self.starts.append(self.write_stream(op))
         # what the graph returns and what its losses read (a hand-built graph returns nothing), each once
         self.outputs = list({id(value): value for value in (*graph.return_inputs, *graph.loss_inputs)}.values())
         self.returned = {id(value) for value in self.outputs}
         self.terminals = self.returned | {id(op.output) for op in graph.ops if id(op) in self.writes}
         self.tails: dict[int, str] = {}
-        self.structures: dict[str, Counter] = {}    # by destination (`destinations`)
         self.cones: dict[int, Counter] = {}
         self.identities: dict[int, str] = {}
         self.stream_axes = {axis for start in self.starts for dim in start.dims for axis in dim.size.axes}
@@ -631,16 +632,15 @@ class _RoleStructure:
             self.cones[id(tensor)] = found
         return self.cones[id(tensor)]
 
-    def destinations(self, op: Op) -> tuple[str, ...]:
+    def destinations(self, op: Op) -> dict[str, set[Write]]:
         """The stream writes and graph outputs ``op``'s output reaches, each with the primitives passed on the way
-        and, for a write, its place among its stream's writes and the structure feeding the last parameter op on the
-        path. Records each destination's `structure` (of every write or output it names: their union)."""
-        found: set[str] = set()
+        and, for a write, the structure feeding the last parameter op on the path; by path, the `Write`s reached."""
+        found: dict[str, set[Write]] = {}
         completed: set[tuple[int, tuple[str, ...], int]] = set()
 
-        def record(destination: str, fed: Tensor, path: tuple[str, ...]) -> None:
-            self.structures[destination] = self.structures.get(destination, Counter()) | self.structure(fed)
-            found.add(f"{destination}:" + "/".join(path))
+        def record(terminal: str, destination: str, fed: Tensor, path: tuple[str, ...]) -> None:
+            write = Write(terminal, tuple(sorted(self.structure(fed).elements())))
+            found.setdefault(f"{destination}:" + "/".join(path), set()).add(write)
 
         def visit(value: Tensor, path: tuple[str, ...], last: Op, active: frozenset[int]) -> None:
             state = (id(value), path, id(last))
@@ -651,12 +651,10 @@ class _RoleStructure:
                 raise ValueError(f"structural role cycle at {producer} output {value.name!r}")
             active = active | {id(value)}
             if value.producer is not None and id(value.producer) in self.writes:
-                write = value.producer
-                identity = self.stream_identity(self.write_stream(write))
-                destination = f"stream:{identity}:write[{self.write_index[id(write)]}]:{self.tail(last.inputs[0])}"
-                record(destination, self.writes[id(write)][1], path)
+                terminal = f"stream:{self.stream_identity(self.write_stream(value.producer))}:write"
+                record(terminal, f"{terminal}:{self.tail(last.inputs[0])}", self.writes[id(value.producer)][1], path)
             elif id(value) in self.returned:
-                record("output", value, path)
+                record("output", "output", value, path)
             else:
                 for consumer, input_index in self.consumers.get(id(value), ()):
                     label = None if id(consumer) in self.writes else of(consumer).role_path(consumer, input_index)
@@ -665,7 +663,7 @@ class _RoleStructure:
             completed.add(state)
 
         visit(op.output, (), op, frozenset())
-        return tuple(sorted(found))
+        return found
 
     def upstream_params(self, tensor: Tensor, *, nearest: bool, trainable_only: bool = False) -> set[str]:
         """Parameter groups feeding ``tensor`` without crossing a stream: every one, or the nearest on each path."""
@@ -705,12 +703,19 @@ class _RoleStructure:
 
 
 def parameter_roles(graph: Graph) -> dict[str, ParamRole]:
-    """Derive transfer roles and gates from graph structure; names are never read, only reported as gates.
+    """`role_writes`' roles."""
+    return role_writes(graph)[0]
+
+
+def role_writes(graph: Graph) -> tuple[dict[str, ParamRole], dict[str, dict[str, frozenset[Write]]]]:
+    """Each group's role and, by its stream-write or output path, the `Write`s that path reaches.
+
+    Derive transfer roles and gates from graph structure; names are never read, only reported as gates.
 
     A key is the group's geometry, stream side and either its input (encoding and stream started) or the stream
     writes and outputs (returned or read by a loss) it reaches, each with the primitives passed on the way and, for a
-    write, its place among its stream's writes (so a mixer's output projection differs from an MLP's, whatever gates
-    them) and the structure feeding the last parameter op before the stream.
+    write, the structure feeding the last parameter op before the stream (so attention's output projection differs
+    from an MLP's; two writes ending in one primitive, a gated mixer and a SwiGLU, are told apart by their `Write`s).
     Scaling axes enter by exponent, a stream's axes apart from the others (`powers`), and outputs without index, so
     models match whatever their spelling; two non-stream axes (heads, experts) with equal exponents are not told apart.
     Gates: trainable groups feeding the factor operand of a multiplicative primitive (`multiplicative_inputs`), and
@@ -728,7 +733,7 @@ def parameter_roles(graph: Graph) -> dict[str, ParamRole]:
     for op in graph.ops:
         if op.param is not None:
             uses[op.param.name].append(op)
-    result = {}
+    result, reached_writes = {}, {}
     for name, param in graph.params.items():
         g = geometry[name]
         encodings = sorted({t.encoding for op in uses[name] for t in op.inputs
@@ -739,25 +744,21 @@ def parameter_roles(graph: Graph) -> dict[str, ParamRole]:
             started = sorted({structure.stream_identity(start) for start in reached
                               if not any(other is not start and depends_on(start, other) for other in reached)})
             where = (f"input:{','.join(encodings)}", f"starts:{'|'.join(started) or '-'}")
+            reached_writes[name] = {}
         else:
-            where = tuple(sorted({path for op in uses[name] for path in structure.destinations(op)}))
+            found: dict[str, set[Write]] = {}
+            for op in uses[name]:
+                for path, writes in structure.destinations(op).items():
+                    found.setdefault(path, set()).update(writes)
+            where = tuple(sorted(found))
+            reached_writes[name] = {path: frozenset(writes) for path, writes in found.items()}
         position = "input" if encodings else "output" if where and all(p.startswith("output:") for p in where) \
             else "hidden"
         fields = (position, sides.get(name, "none"), structure.powers(g.read_fan_in), structure.powers(g.fan_out),
                   str(g.vector).lower(), structure.powers(param.group))
         key = tuple(f"{field}:{value}" for field, value in zip(GEOMETRY_FIELDS, fields)) + where
         result[name] = ParamRole(key, tuple(sorted(gates[name])))
-    return result
-
-
-def destination_structures(graph: Graph) -> dict[str, Counter]:
-    """By `split_path` destination of the parameters' paths, the primitive labels of the whole structure feeding it
-    (`_RoleStructure.structure`: a write's branch, an output's computation)."""
-    structure = _RoleStructure(graph)
-    for op in graph.ops:
-        if op.param is not None:
-            structure.destinations(op)
-    return structure.structures
+    return result, reached_writes
 
 
 def _pure_factors(op: Op) -> set[int]:

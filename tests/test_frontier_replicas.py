@@ -202,8 +202,8 @@ def test_gpt_token_and_position_embeddings_and_attention_output_have_different_r
     roles = parameter_roles(gpt.graph)
     assert roles["wte.weight"].role_key[6:] == ("input:one_hot", "starts:ancestors:-;outputs:1")
     assert roles["wpe.weight"].role_key[6:] == ("input:position_index", "starts:ancestors:-;outputs:1")
-    assert roles["h.0.c_proj.weight"].role_key[6:] == (f"{STREAM}[0]:attend[0]:",)
-    assert roles["h.0.c_out.weight"].role_key[6:] == (f"{STREAM}[1]:act[0]=gelu:",)
+    assert roles["h.0.c_proj.weight"].role_key[6:] == (f"{STREAM}attend[0]:",)
+    assert roles["h.0.c_out.weight"].role_key[6:] == (f"{STREAM}act[0]=gelu:",)
     assert roles["h.0.c_proj.weight"].role_key[:6] == roles["h.0.c_out.weight"].role_key[:6]
 
 

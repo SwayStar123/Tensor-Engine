@@ -10,7 +10,7 @@ from tensor_engine.assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT
 from tensor_engine.graph import POSITION_INDEX
 from tensor_engine.model_zoo.models import (gated_residual, gpt, lookup_mlp, multi_stream, prenorm_attention_block,
                                             prenorm_mlp_stack, topk_moe, tied_roundtrip, two_heads)
-from tensor_engine.roles import chain_side, factor_chains, parameter_roles, shares, stream_sides
+from tensor_engine.roles import chain_side, factor_chains, parameter_roles, role_writes, shares, stream_sides
 from tensor_engine.sde import Exposure, Undetermined
 from tensor_engine.step_constants import FirstStepRefused, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
@@ -322,18 +322,58 @@ DELTA_BASE = {"vocab": 32, "d": 32, "rank": 8, "heads": 2, "dk": 16, "ff": 64}
 
 
 def test_writes_into_one_stream_are_told_apart_however_they_are_gated():
-    """Both writes of the gated pair end in a product: the mixer's output map and the MLP's still differ in role, and
-    no MLP group is matched to a mixer group (W_gate's one label used to embed in the decay map's path) when the MLPs
-    differ; the mixers match group for group, the low-rank decay as W_a's factors."""
+    """Both writes of the gated pair end in a product: the mixer's output map and the MLP's share a key but reach
+    writes of different structure, and no MLP group is matched to a mixer group (W_gate's one label used to embed in
+    the decay map's path) when the MLPs differ; the mixers match group for group, the low-rank decay as W_a's factors."""
     source, target = _delta_block(low_rank=False, gated_mlp=False), _delta_block(low_rank=True, gated_mlp=True)
-    roles = parameter_roles(target)
-    assert roles["W_o"].geometry == roles["W_down"].geometry and roles["W_o"].paths != roles["W_down"].paths
+    roles, reached = role_writes(target)
+    assert roles["W_o"].role_key == roles["W_down"].role_key
+    assert reached["W_o"].keys() == reached["W_down"].keys() and reached["W_o"] != reached["W_down"]
     part = _part(source, target, DELTA_BASE, depth={"stream": 1})
     for name in ("W_q", "W_k", "W_v", "W_g", "W_o"):
         assert ([m.name for m in part.groups[name].matches], part.groups[name].agreement) == ([name], "exact key")
     for name in ("ln_mlp", "W_up", "W_gate", "W_down"):
         assert (part.groups[name].matches, part.groups[name].unmatched) == ((), "no candidate"), name
     assert set(part.unmatched_sources) == {"ln_mlp", "W_up", "W_down"}
+
+
+def _gated_blocks(order: list[str], layers: int) -> Graph:
+    """Skip-add blocks in ``order``: a gated mixer mx_o((mx_a x) * sigmoid(mx_g x)), a SwiGLU w2(silu(w1 x) * w3 x)
+    (both end in a product before one map of one geometry), and "extra", a ReLU MLP in layer 0 only."""
+    g = Graph()
+    vocab, d, ff = g.dim("vocab"), g.dim("d", width=1), g.dim("ff", width=1)
+    h = g.linear(g.input("tok", vocab), d, "embed")
+    for layer in range(layers):
+        for kind in order if layer == 0 else [k for k in order if k != "extra"]:
+            x = g.norm(h, f"n_{kind}{layer}")
+            if kind == "mixer":
+                o = g.mul(g.linear(x, d, f"mx_a{layer}"), g.act(g.linear(x, d, f"mx_g{layer}"), "sigmoid"),
+                          f"mxm{layer}")
+                write = g.linear(o, d, f"mx_o{layer}")
+            elif kind == "glu":
+                u = g.mul(g.act(g.linear(x, ff, f"w1_{layer}"), "silu"), g.linear(x, ff, f"w3_{layer}"), f"glm{layer}")
+                write = g.linear(u, d, f"w2_{layer}")
+            else:
+                write = g.linear(g.act(g.linear(x, ff, f"x_up{layer}"), "relu"), d, f"x_down{layer}")
+            h = g.add(h, write, f"r_{kind}{layer}")
+    g.loss(g.linear(g.norm(h, "lnf"), vocab, "head"))
+    return g
+
+
+@pytest.mark.parametrize("target_order, layers", [(["extra", "mixer", "glu"], 2), (["glu", "mixer"], 1)],
+                         ids=["extra-write-in-front", "reordered"])
+def test_writes_align_by_structure_not_by_place(target_order, layers):
+    """A write added in front, or the blocks reordered: each mixer and SwiGLU group still matches its own (by place,
+    the mixer took the preceding SwiGLU's groups at exact key); the added MLP has no counterpart and is reported."""
+    part = _part(_gated_blocks(["mixer", "glu"], layers), _gated_blocks(target_order, layers),
+                 {"vocab": 64, "d": 32, "ff": 32}, seq_len=4)
+    for layer in range(layers):
+        for name in (f"mx_a{layer}", f"mx_g{layer}", f"mx_o{layer}", f"w1_{layer}", f"w3_{layer}", f"w2_{layer}"):
+            assert ([m.name for m in part.groups[name].matches], part.groups[name].agreement) == ([name], "exact key")
+    extra = {name for name in ("n_extra0", "x_up0", "x_down0") if name in part.groups}
+    assert all(part.groups[name].unmatched == "no candidate" for name in extra)
+    assert ("target write without a structural counterpart: stream:ancestors:-;outputs:1:write{act[0]=relu}"
+            in part.differences) == bool(extra)
 
 
 def test_a_low_rank_map_takes_its_side_from_its_own_stream_contact():
