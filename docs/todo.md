@@ -13,8 +13,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   Delta Attention, and MoE granularity g. GPU runs on the owner's vast.ai credit. → `cloud_leads/131.md`–`133.md`
 - **R2 Cross-architecture transfer, the architecture part (task 134).** Theorem S's κ_h, e_h, shares and role matching
   exported by the engine (theory only); PROTOCOL's vacuous unit-gauge arm fixed. → `research/cross_arch_conversion.md`
-- **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** A gap table against each paper's statement,
-  then every gap closed or the paper's error recorded. → `cloud_leads/136.md`, todo P0.4
+- **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** Gap table and G1–G4, G6 done
+  (`formalization.md` "Master Theorem coverage"). Open: G1 remainders, G5 and G7–G10 (gpt-6-pro prompts P59–P66,
+  answers pending), the BP-like ⁺ / VarDim forms, VarDim Ż with moments. → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** The public-tree export, the `docs/papers/` licence audit, a quickstart that runs
   as tests, and the release checklist. Owner actions: licence, PyPI, the public push. → `cloud_leads/135.md`
 - **R5 The review queue.** #161, #170, #175, #179 → #189 → #201 → #208, #190, #205, #206, #210, #213, #215, after a
