@@ -229,6 +229,8 @@ _ASSUMED_EXEMPT = {      # reviewed: the prose's hypothesis is one the claim's u
                             "branch's Stated), not of this identity",
     "transformer_adam_limit_program": "eps > 0 is a hypothesis: the claim holds for every eps > 0 a config sets; "
                                       "eps = 0 is outside it",
+    "projected_form": "a deterministic identity for the statistic `Gaussian gate seeds` names; the Gaussian law is a "
+                      "hypothesis of that Stated's consequences (two_cone_level, ...), not of this identity",
 }
 
 
