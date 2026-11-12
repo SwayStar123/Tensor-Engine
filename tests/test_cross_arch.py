@@ -1,0 +1,211 @@
+"""`roles.shares`, `roles.factor_chains` and `cross_arch.architecture_part`: shares and chains on graphs whose answer is
+known by construction, role matching between small models, and the exported kappa / exposure against the engine's own
+first-step constants and rules."""
+import pytest
+
+from tensor_engine import ADAM, Graph, Mono, architecture_part, derive_for, parameterize
+from tensor_engine.assumptions import FACTORISED_RATE_SPLIT
+from tensor_engine.graph import POSITION_INDEX
+from tensor_engine.model_zoo.models import gated_residual, gpt, lookup_mlp, prenorm_mlp_stack, topk_moe, two_heads
+from tensor_engine.roles import factor_chains, parameter_roles, shares
+from tensor_engine.sde import Exposure, Undetermined
+from tensor_engine.step_constants import step_constants
+from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_optim import DEFAULT_BETAS
+from tensor_engine.validate import _ratios_of
+
+GPT_BASE = {"vocab": 64, "ctx": 16, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64, "rank": 16}
+
+
+def _model(graph, base, depth=None):
+    derivation = derive_for(graph, ADAM)
+    return GraphModel(graph, derivation, parameterize(derivation, ADAM),
+                      Shape(base, _ratios_of({"width": 1.0}), depth or {}))
+
+
+def _part(source, target, base, batch=2, seq_len=8, depth=None):
+    return architecture_part(_model(source, base, depth), _model(target, base, depth), ADAM, betas=DEFAULT_BETAS,
+                             batch=batch, seq_len=seq_len)
+
+
+def _readout(added: bool = False, second: bool = False) -> Graph:
+    """x -> W (-> + b if ``added``) -> loss; ``second``: a second readout W2 concatenated beside."""
+    g = Graph()
+    x, out = g.input("x", g.dim("in")), g.dim("out")
+    y = g.linear(g.act(g.linear(x, g.dim("hidden", width=1), "W_in"), "relu"), out, "W")
+    y = g.bias(y, "b") if added else y
+    if second:
+        y = g.concat([y, g.linear(x, out, "W2")], (g.dim("both"),), "both")
+    g.loss(y)
+    return g
+
+
+def _gpt(n_layers: int = 2, latent: bool = False) -> Graph:
+    """`model_zoo.models.gpt` without biases; ``latent``: each query projection factorised through a fixed rank and a
+    norm (W_qb(norm(W_qa a)), MLA's query path)."""
+    g = Graph()
+    vocab, ctx, rank = g.dim("vocab"), g.dim("ctx"), g.dim("rank")
+    d, heads, head_dim = g.dim("d_model", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    d_ff = g.dim("d_ff", width=1)
+    x = g.add(g.linear(g.input("tokens", vocab), d, "wte"),
+              g.linear(g.input("positions", ctx, encoding=POSITION_INDEX), d, "wpe"), "embed")
+    for i in range(n_layers):
+        a = g.norm(x, f"ln1_{i}")
+        q = (g.linear(g.norm(g.linear(a, rank, f"W_qa{i}"), f"q_norm{i}"), (heads, head_dim), f"W_qb{i}") if latent
+             else g.linear(a, (heads, head_dim), f"W_q{i}"))
+        k, v = (g.linear(a, (heads, head_dim), f"W_{c}{i}") for c in "kv")
+        scores = g.contract(q, k, over=head_dim, name=f"scores{i}", scale=None, free_axes=("width",))
+        o = g.attend(g.softmax(scores, f"probs{i}"), v, f"attn{i}")
+        x = g.add(x, g.linear(g.reshape(o, (d,), f"merge{i}"), d, f"W_o{i}"), f"res_attn{i}")
+        u = g.act(g.linear(g.norm(x, f"ln2_{i}"), d_ff, f"W_up{i}"), "gelu", name=f"act{i}")
+        x = g.add(x, g.linear(u, d, f"W_down{i}"), f"res_mlp{i}")
+    g.loss(g.linear(g.norm(x, "ln_f"), vocab, "head"))
+    return g
+
+
+def _dense_twin(stream: bool) -> Graph:
+    """A dense, ungated residual ReLU MLP: on a declared stream with `gated_residual`'s dims (``stream``), else a skip
+    add with `topk_moe`'s."""
+    g = Graph()
+    vocab = g.dim("vocab")
+    d = g.dim("d" if stream else "d_model", width=1)
+    ff = g.dim("d_ff" if stream else "ff", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    h = g.stream(h, "stream", depth=Mono.of(depth=1)) if stream else h
+    branch = g.linear(g.act(g.linear(g.norm(h, "ln"), ff, "W_up"), "relu", name="act"), d, "W_down")
+    h = g.residual(h, branch, "res") if stream else g.add(h, branch, "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"))
+    return g
+
+
+# ----- shares -------------------------------------------------------------------------------------------------------
+
+def test_an_added_group_shares_the_output_mode_it_writes():
+    """C1: a bias added to W's output writes W's mode; without it W shares nothing."""
+    assert shares(_readout())["W"] == ()
+    assert {name: found for name, found in shares(_readout(added=True)).items() if found} == {"W": ("b",), "b": ("W",)}
+
+
+def test_two_modes_share_only_where_a_group_is_added():
+    """C2: two readouts side by side (a concatenation joins, it does not sum) and a bias on one of them."""
+    found = shares(_readout(added=True, second=True))
+    assert (found["W"], found["b"], found["W2"]) == (("b",), ("W",), ())
+
+
+def test_a_multiplicative_gate_is_a_gate_not_a_share():
+    gated = gated_residual()
+    found, roles = shares(gated), parameter_roles(gated)
+    assert "W_gate" in roles["W_down"].gates and "W_gate" not in found["W_down"]
+    assert found["W_down"] == ("embed",)       # the branch and the embedding write one stream
+
+
+def test_every_write_into_one_stream_is_one_mode():
+    """Two blocks' attention and MLP writes (and the embeddings the skip adds start from) into one residual stream are
+    one mode, a declared stream's start and its block's write too; a plain sum of two readouts is its own mode."""
+    writers = {"wte", "wpe"} | {f"{p}{i}" for p in ("W_o", "b_o", "W_down", "b_down") for i in (0, 1)}
+    found = shares(gpt(2))
+    for name in writers:
+        assert set(found[name]) == writers - {name}, name
+    assert set(found["W_q0"]) == {"b_q0"}          # its own bias' sum, not the stream
+    assert shares(prenorm_mlp_stack())["W_b"] == ("W_e",)
+    assert shares(two_heads())["W_main"] == ("W_side",)
+
+
+def test_factor_chains_are_maps_composed_through_transparent_ops():
+    assert factor_chains(_gpt(2, latent=True)) == [("W_qa0", "W_qb0"), ("W_qa1", "W_qb1")]
+    assert factor_chains(_gpt(2)) == []
+
+
+# ----- role matching ------------------------------------------------------------------------------------------------
+
+def test_identical_models_match_name_blind_layer_by_layer():
+    """The target's parameters renamed: the matching reads no name, so it is the renaming, with each layer's groups
+    paired in graph order."""
+    source, target = _gpt(2), _gpt(2)
+    renaming = {name: f"p{index}" for index, name in enumerate(target.params)}
+    target.params = {renaming[name]: param for name, param in target.params.items()}
+    for name, param in zip(renaming, target.params.values()):
+        param.name = renaming[name]
+    part = _part(source, target, GPT_BASE)
+    assert {(name, renaming[name]) for name in source.params} == {
+        (group.matches[0].name, renamed) for renamed, group in part.groups.items()}
+    assert {group.agreement for group in part.groups.values()} == {"exact key"}
+    assert part.unmatched_sources == {} and part.differences == ()
+    assert FACTORISED_RATE_SPLIT not in part.stated
+
+
+@pytest.mark.parametrize("factorised", ["target", "source"])
+def test_a_factorised_query_matches_the_plain_one_with_a_flat_split(factorised):
+    plain, latent = _gpt(2), _gpt(2, latent=True)
+    part = _part(plain, latent, GPT_BASE) if factorised == "target" else _part(latent, plain, GPT_BASE)
+    for i in range(2):
+        chain = (f"W_qa{i}", f"W_qb{i}")
+        if factorised == "target":
+            for member in chain:
+                group = part.groups[member]
+                assert ([m.name for m in group.matches], group.factors, group.share) == ([f"W_q{i}"], chain, 0.5)
+            assert part.groups[f"q_norm{i}"].unmatched == "no candidate"
+        else:
+            group = part.groups[f"W_q{i}"]
+            assert (tuple(m.name for m in group.matches), group.factors, group.share) == (chain, (), 1)
+            assert part.unmatched_sources[f"q_norm{i}"] == "no candidate"
+    assert FACTORISED_RATE_SPLIT in part.stated
+
+
+def test_a_gated_branch_matches_its_groups_at_their_destination_and_reports_the_gate():
+    part = _part(_dense_twin(stream=True), gated_residual(), {"vocab": 64, "d": 32, "d_ff": 64, "one": 1}, batch=4,
+                 seq_len=1, depth={"stream": 2})
+    roles = parameter_roles(gated_residual())
+    for name in ("W_up", "W_down"):
+        group = part.groups[name]
+        assert ([m.name for m in group.matches], group.agreement) == ([name], "shared destination")
+        assert group.gates == roles[name].gates and "W_gate" in group.gates
+    assert part.groups["W_gate"].unmatched == "no candidate"
+    assert part.groups["embed"].agreement == "exact key"
+
+
+def test_routed_experts_match_the_dense_mlp_up_to_their_exposure():
+    """The exposure ratio e_h / e_g is the rules' own (exact: a rational times a monomial); the member count is a
+    difference, not a criterion."""
+    base = {"vocab": 64, "d_model": 32, "ff": 64, "experts": 1, "topk": 1}
+    source, target = _model(_dense_twin(stream=False), base), _model(topk_moe(growing_experts=True), base)
+    part = architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=4, seq_len=1)
+    for routed, dense in (("expert_up", "W_up"), ("expert_down", "W_down")):
+        group, (match,) = part.groups[routed], part.groups[routed].matches
+        assert match.name == dense and group.exposure == target.rules[routed].exposure != Exposure()
+        h, g = target.rules[routed].exposure, source.rules[dense].exposure
+        assert match.exposure == Exposure(h.scale - g.scale, h.constant / g.constant)
+        assert any(d.startswith("group: const (source)") for d in group.differences)
+    assert part.groups["gate"].unmatched == "no candidate"
+
+
+# ----- kappa --------------------------------------------------------------------------------------------------------
+
+def test_kappa_is_the_aligned_first_step_whose_ratios_are_the_group_constants():
+    base = {key: GPT_BASE[key] for key in ("vocab", "ctx", "d_model", "heads", "head_dim", "d_ff")}
+    source, target = _model(gpt(1), base), _model(gpt(1), base)
+    part = architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=8)
+    constants = step_constants(target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=8)
+    stepped = sorted({name for name, _ in constants.params})
+    ratios = constants.group_constants({name: [name] for name in stepped}, "head")
+    for name in stepped:
+        group = part.groups[name]
+        assert group.kappa == constants.function_space({name})["aligned"]
+        assert group.kappa / part.groups["head"].kappa == pytest.approx(1 / ratios[name], rel=1e-12)
+        assert group.matches[0].kappa == pytest.approx(group.kappa, rel=1e-12)     # the same model on both sides
+    unstepped = set(target.graph.params) - set(stepped)
+    assert unstepped == {"b_k0"}
+    assert part.groups["b_k0"].unmatched == "not stepped (unstepped)"
+    assert isinstance(part.groups["b_k0"].kappa, Undetermined)
+
+
+def test_a_refusing_model_reports_kappa_undetermined_with_the_refusal_and_everything_else():
+    base = {"vocab": 32, "hidden": 32, "out": 8}
+    source, target = _model(lookup_mlp(), base), _model(lookup_mlp(tied=True), base)
+    with pytest.raises(NotImplementedError) as refused:
+        step_constants(target, ADAM, betas=DEFAULT_BETAS, batch=4)
+    part = architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=4, seq_len=1)
+    expected = Undetermined(f"first-step constants refused: {refused.value}")
+    assert all(group.kappa == expected for group in part.groups.values())
+    assert part.groups["W_h"].matches[0].name == "W_h" and isinstance(part.groups["W_h"].matches[0].kappa, float)
+    assert part.groups["embed"].unmatched == "no candidate"     # tied to the readout: another role

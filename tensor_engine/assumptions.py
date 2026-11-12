@@ -534,6 +534,14 @@ UNDRAWN_INIT_READING = Stated(
     "inputs of nonzero mean.",
 )
 
+FACTORISED_RATE_SPLIT = Stated(
+    "factorised rate split",
+    "A group matched to the m factors of one composed map (`roles.factor_chains`), or the reverse, conserves its "
+    "first-order output rate over them, split flat as C1's shared mode (docs/research/cross_arch_constants.md): "
+    "sum_i kappa_i c_i = kappa_g c_g, each factor carrying 1/m of it. A matching policy, not derived: the split among "
+    "the factors is a flat direction to first order only.",
+)
+
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
     "The backward product W0^T g of a random init matrix is read at its CLT size over fan-out "
