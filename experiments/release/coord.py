@@ -999,7 +999,9 @@ def decay_contrast(direction, power, e, ratios, seeds):
     at the two widths with τ ≤ κ, so E x = τ f_W / c − f_1 ≤ 0: H_slow holds every such law, inside K's box or not.
     The mirror (f_W ≥ ρ f_1, τ ≥ κ) is the raising mix. x is linear in y, so under `assumptions.GAUSSIAN_GATE_SEEDS`
     its t is exactly Student's at E x = 0 and smaller below: level ≤ the look's pass level on all of H_slow. Not
-    covered: a law whose end ratio lies beyond ρ on the closed side (it fails the slope check or the lack of fit)."""
+    covered: a deviation on the closed side (a law past ρ there, decayed; growth on a row no crossover reaches): only
+    the fail-class slope check and lack of fit read it, which bound no wrong pass (PROTOCOL 1a.1, change log
+    2026-11-12)."""
     q, c, lowers = contrast_constant(direction, power, e, ratios)
     ys = np.asarray(seeds, dtype=float) ** float(q)
     if len(ys) < 2 or not (np.isfinite(ys).all() and (ys > 0).all()):

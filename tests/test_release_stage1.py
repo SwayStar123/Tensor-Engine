@@ -577,7 +577,8 @@ KEYS = [(quantity, name) for quantity in ("forward", "delta") for name in ("bloc
 
 # A row measured on its derived exponent, seeds agreeing exactly: the slope check holds (`coord.judge`).
 _ON_THE_EXPONENT = {"direction": None, "measured": 0.0, "predicted": 0.0,
-                    "slope": {"se": 0.0, "seeds": 3}, "decay_bound": {"mean": 1.0, "se": 0.0, "df": 2}}
+                    "slope": {"se": 0.0, "seeds": 3},
+                    "decay_bound": {"power": "1", "constant": 1.0, "mean": 1.0, "se": 0.0, "df": 2}}
 
 
 def _judged(arm, derivation, widths, rms):
@@ -926,13 +927,12 @@ def test_coord_reads_a_row_on_a_gain_one_cycle_as_a_mix():
     assert fit["decayed"]["mix"] == {**fit["mix"], "lead": str(-2 * coord.DECAY)}
 
 
-def test_a_mix_of_five_reaches_leaves_the_decay_exclusion_undetermined():
+def test_a_mix_of_five_reaches_leaves_the_decay_not_excluded_at_ten_seeds():
     """The cost of `crossover.PATH_MIX`'s products at a real row's shape (llama's residual stream change: four tied
     reaches crossing at 12.57, one at 4.57, coefficient 1, power 2, gap 1/2): for the change 0.05 + 0.15/r at 10 seeds
     the five-factor family's wider wedge d⊙K sits nearer (its planned noncentrality, `seeds.decay_noncentrality`, is a
-    fraction of one reach's) and its certificate's support search runs out, so the decay exclusion is undetermined, not
-    a rejection, and the row does not pass; with one of those reaches the same exclusion is certified and the row
-    passes. Both laws hold."""
+    fraction of one reach's), so the decay exclusion does not reject and the row does not pass; with one of those
+    reaches the same exclusion is certified and the row passes. Both laws hold."""
     key = ("delta", "out.weight")
     derivation = _derivation("mup")[1]
 
@@ -953,7 +953,7 @@ def test_a_mix_of_five_reaches_leaves_the_decay_exclusion_undetermined():
         found[name] = row, fit
     assert found["one"][0]["passed"] is True and found["one"][1]["decay"]["D2_rejects"] is True
     five = found["five"][1]["decay"]
-    assert found["five"][0]["passed"] is False and five["D2_rejects"] is False and five["D2_undetermined"] is True
+    assert found["five"][0]["passed"] is False and five["D2_rejects"] is False
     assert 0 < seeds.decay_noncentrality(found["five"][1]) < seeds.decay_noncentrality(found["one"][1]) / 2
 
 
@@ -1965,11 +1965,12 @@ def test_decay_exclusion_rejects_an_undecayed_law_and_not_one_inside_the_decayed
     assert not held["D2_rejects"] and not held["D2_undetermined"]
 
 
-@pytest.mark.parametrize("direction, power", [(None, None), (crossover.LOWERS, 2), (crossover.RAISES, -2)])
+@pytest.mark.parametrize("direction, power", [(None, None), (crossover.LOWERS, 2), (crossover.RAISES, -2),
+                                              (crossover.RAISES, 2)])
 def test_the_decay_bound_holds_its_level_at_the_registered_decay_and_rejects_the_undecayed_row(direction, power):
     """`coord.decay_contrast` on a pure power law RMS ~ n^(e + shift) at Llama's widths (0.5 % noise, 8 seeds, the
-    first look's pass level), for a row no crossover reaches (RMS itself, read as vanishing), a lowered row (RMS^2)
-    and a raised one (RMS^-2, growing): at the registered rate, the null's boundary, it rejects at its level within
+    first look's pass level), for a row no crossover reaches (RMS itself, read as vanishing), a lowered row (RMS^2),
+    a raised one (RMS^-2, growing) and a raised mix (RMS^2, the contrast negated, `coord.contrast_constant`): at the registered rate, the null's boundary, it rejects at its level within
     four binomial standard errors; twice as fast it rejects no more; undecayed it rejects every time."""
     rng = np.random.default_rng(5)
     ratios = np.asarray(_ratios("llama"))
@@ -1989,7 +1990,9 @@ def test_the_decay_bound_holds_its_level_at_the_registered_decay_and_rejects_the
 def test_an_uncrossed_row_vanishing_like_the_decay_does_not_pass_inside_its_band():
     """A row no crossover reaches (the mup stream at init) carries a decay bound (`coord.criteria`): measured 0.3
     below its derived exponent (three seeds, 20 % noise; the bound's null boundary) the bound rejects at most at its
-    level and the row never passes; on its exponent the bound rejects and the row passes."""
+    level and the row never passes (its slope check is unpowered there too); on its exponent the bound rejects and the
+    row passes, and with only its decay bound swapped for a decayed draw's, which does not reject, `coord.judge` fails
+    it although its slope check still holds: the pass needs the bound."""
     derivation = _derivation("mup")[1]
     key = ("forward", "blocks.stream")
     assert key not in derivation.crossover_reach("width")
@@ -2007,6 +2010,9 @@ def test_an_uncrossed_row_vanishing_like_the_decay_does_not_pass_inside_its_band
     assert sum(r["decay_bound"]["rejects"] for r in decayed) <= 3      # level 0.0125 at the first look, 40 draws
     held = row(0.0, NOISE, np.random.default_rng(0))
     assert held["decay_bound"]["rejects"] and held["passed"]
+    unbounded = {**held, "decay_bound": dict(next(r["decay_bound"] for r in decayed if not r["decay_bound"]["rejects"]))}
+    coord.judge([unbounded], 0, 0)
+    assert _slope_holds(unbounded) and unbounded["slope_powered"] and not unbounded["passed"]
 
 
 SEQUENTIAL_LOOKS = coord.look_schedule(8, 32)    # 8, 12, 16, 23, 32 seeds: the synthetic sequential controls' looks
@@ -2073,9 +2079,9 @@ def _look_row(mean_square, seeds, rng, noise=NOISE):
 def test_a_look_fails_on_a_rejection_passes_when_every_row_passes_and_otherwise_continues_to_the_cap():
     """`coord.decide` on rows judged through `coord.criteria` from synthetic RMS: a row whose law and decay exclusion
     hold passes the look; one whose decay is not yet excluded (3 seeds at 5 % noise) continues, and fails as
-    underpowered at the last look; a lack-of-fit rejection (RMS ~ n^-0.3 at 30 seeds), an undetermined or a missing
-    row, a gated arm without tensors, or a conformance failure fails at once; an underpowered conformance check
-    continues."""
+    underpowered at the last look; a lack-of-fit rejection (RMS ~ n^-0.3 at 30 seeds), a missing row, a gated arm
+    without tensors, or a conformance failure fails at once; a row undetermined for want of seeds (one seed) and an
+    underpowered conformance check continue."""
     rng = np.random.default_rng(0)
     gated = {"mup": ["out.weight"]}
     passing = _look_row(lambda r: 0.05 + 0.15 / r, 10, rng)
@@ -2091,8 +2097,10 @@ def test_a_look_fails_on_a_rejection_passes_when_every_row_passes_and_otherwise_
     assert decayed["low_side"][0]["D2_rejects"]
     verdict, reasons = coord.decide([decayed], gated, [], ([], []), False)
     assert verdict == "FAIL" and reasons == [f"mup delta out.weight: lack of fit rejects {FOURTH_ORDER}"]
-    undetermined = _look_row(lambda r: 0.05 + 0.15 / r, 1, rng)
-    assert coord.decide([undetermined], gated, [], None, False)[0] == "FAIL"
+    undetermined = _look_row(lambda r: 0.05 + 0.15 / r, 1, rng)       # one seed: undetermined for want of seeds
+    assert undetermined["undetermined"] and undetermined["seed_limited"]
+    assert coord.decide([undetermined], gated, [], None, False)[0] == "continue"
+    assert coord.decide([undetermined], gated, [], None, True)[0] == "FAIL"
     assert coord.decide([passing], gated, [("mup", "forward", "out.weight")], None, False) == (
         "FAIL", ["mup forward out.weight: missing"])
     assert coord.decide([passing], {**gated, "sp": []}, [], None, False) == ("FAIL", ["sp: no gated tensors"])

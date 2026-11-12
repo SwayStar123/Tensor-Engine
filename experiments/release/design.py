@@ -9,9 +9,13 @@ from fractions import Fraction
 from itertools import product
 import json
 import math
+from pathlib import Path
+import sys
 from typing import NamedTuple
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from tensor_engine import Mono
 
@@ -127,8 +131,8 @@ def _bounded(direction, power, e, reached, mix, ratios):
     (`coord.contrast_constant`). A mix: one `coord.polar_support` bound, on (c e_1 − e_W)·f / f_W over its atoms
     (negated where the decay raises y), decided and negative. An unmixed row: y = a r^(q e) (1 + Σ_k β_k r^−rate_k),
     one term per reach, 0 ≤ β_k ≤ ratio_k^rate_k (the mix's one-factor atom, rate_k = p (leading − dropped)); f_W /
-    f_1 is linear-fractional in β, so its least value over the box is at a vertex, each bounded below in interval
-    arithmetic."""
+    f_1 is linear-fractional in β, so its extreme over the box (least where the decay lowers y, else greatest) is at a
+    vertex, each bounded outward in interval arithmetic."""
     q, c, lowers = coord.contrast_constant(direction, power, e, ratios)
     if mix is not None:
         fit = {"ratios": list(ratios), "mix": {**mix, "lead": str(q * e)}}
@@ -149,10 +153,14 @@ def _bounded(direction, power, e, reached, mix, ratios):
         beta = coord.iv.exp(rate * coord.iv.log(coord._interval(Fraction(_ratio(r)))))
         terms.append((beta * coord.iv.exp(-rate * last), beta * coord.iv.exp(-rate * first)))
     lead = coord.iv.exp(coord._interval(q * e) * (last - first))
-    least = min(coord._endpoint(lead * (1 + sum(t[0] for t in picked)) / (1 + sum(t[1] for t in picked)), 0)
-                for picked in (tuple(t for t, on in zip(terms, vertex) if on)
-                               for vertex in product((False, True), repeat=len(terms))))
-    return None if least > c else f"at its box's corner the law's end ratio {float(least):.4g} is within the bound {c:.4g}"
+    # the bound needs every law's end ratio past c on its undecayed side: above where the decay lowers y, below if not
+    worst = (min if lowers else max)(
+        coord._endpoint(lead * (1 + sum(t[0] for t in picked)) / (1 + sum(t[1] for t in picked)), 0 if lowers else 1)
+        for picked in (tuple(t for t, on in zip(terms, vertex) if on)
+                       for vertex in product((False, True), repeat=len(terms))))
+    if (worst > c) if lowers else (worst < c):
+        return None
+    return f"at its box's corner the law's end ratio {float(worst):.4g} is within the bound {c:.4g}"
 
 
 def _row(arm, derivation, key, reached, widths, cache):

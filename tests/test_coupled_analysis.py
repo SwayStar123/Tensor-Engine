@@ -683,8 +683,8 @@ def feature_record(rho, dependence, seed):
         rms = y ** 0.5
         fit = coord.low_side(0.0, 2.0, [1.0], RATIOS, rms)
         record["designs"][design] = {"criteria": [{"arm": "engine", "quantity": "forward", "tensor": "x",
-                                                   "undetermined": None, "reported": False, "slope": None,
-                                                   "low_side": [fit],
+                                                   "undetermined": None, "reported": False,
+                                                   "direction": crossover.LOWERS, "slope": None, "low_side": [fit],
                                                    "rms": {str(w): rms[:, i].tolist() for i, w in enumerate(WIDTHS)}}]}
         controls["designs"][design] = {"engine": {str(w): [{"init": {"hidden": float(c[s, i, 0])},
                                                             "data": float(c[s, i, 1])} for s in range(SEEDS)]

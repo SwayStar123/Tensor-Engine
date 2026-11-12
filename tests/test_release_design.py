@@ -68,18 +68,26 @@ def test_a_mixed_rows_separation_is_certified_by_both_polar_bounds(registered):
 
 
 def test_a_mixed_row_whose_sections_overlap_does_not_certify(pilot):
+    """The pilot's crossovers sit at 12.57 x the base width, so the family also reaches end ratios far past the decay
+    bound's constant: that refusal (`design._bounded`) follows the overlap's."""
     (record,) = [r for r in design.certificate(pilot, WIDTHS, coord.STEPS)
                  if (r["arm"], r["tensor"], r["quantity"]) == ("engine", "blocks.stream", "delta")]
-    assert record["bounds"] is None and "the sections overlap" in record["reasons"][-1]
+    overlap, unpowered = record["reasons"][-2:]
+    assert record["bounds"] is None and "the sections overlap" in overlap
+    assert unpowered.startswith("the decay bound has no power on K")
     k, decayed = record["k"], record["decayed"]
     assert k[0] <= decayed[1] and decayed[0] <= k[1]
 
 
-def test_a_mixed_row_with_disjoint_sections_but_a_crossover_in_the_window_fails_on_the_crossover_alone(pilot):
+def test_a_mixed_row_with_disjoint_sections_but_a_crossover_in_the_window_fails_on_the_crossover_not_the_separation(
+        pilot):
+    """Its sections are disjoint, so d ⊙ K is separated; the crossover at 12.57 x the base width fails it, and with it
+    the decay bound's power (a law at that crossover weight ends within the bound's constant)."""
     (record,) = [r for r in design.certificate(pilot, WIDTHS, coord.STEPS)
                  if (r["arm"], r["tensor"], r["quantity"]) == ("engine", "out.weight", "delta")]
     assert record["bounds"][0] <= 0 and record["bounds"][1] < 0
-    assert len(record["reasons"]) == 1 and "at or above the smallest width" in record["reasons"][0]
+    window, unpowered = record["reasons"]
+    assert "at or above the smallest width" in window and unpowered.startswith("the decay bound has no power on K")
 
 
 TIE = {"rate": "1", "atoms": [[], [["1/2", 4.0]], [["1", 4.0]]]}    # a tie's family: 1, √(1 + β / r), 1 + β / r

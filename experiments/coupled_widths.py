@@ -278,7 +278,7 @@ def rejections(fit, means, n, level, reps, seed=0, shift=0):
             if (ys <= 0).any():
                 raise ValueError("a draw of RMS^power is not positive: Gaussian noise does not fit this sigma")
             for draw in ys.transpose(1, 0, 2):
-                found = coord.low_side(e - shift, fit["power"], drops, fit["ratios"], draw ** (1 / fit["power"]),
+                found = coord.low_side(e + shift, fit["power"], drops, fit["ratios"], draw ** (1 / fit["power"]),
                                        fit.get("mix"))
                 if "unidentifiable" in found:
                     raise ValueError(found["unidentifiable"])

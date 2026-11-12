@@ -227,7 +227,8 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     linear in y, so under Gaussian seeds its t is exactly Student's on the boundary and smaller inside: level ≤ the
     look's pass level on all of H_slow, and ≤ α_B over the nested looks by the union bound (`spent_level`; a
     pass-class test takes no Bonferroni divisor, so the data-dependent test count does not enter). Not in H_slow: a
-    law past the derived end ratio on the closed side, which the slope check and the lack of fit test.
+    deviation on the closed side (a law past the derived end ratio there; growth on a row no crossover reaches), which
+    only the fail-class slope check and lack of fit read: no bound on passing it (change log 2026-11-12).
   - **Levels.** Two shares (`claims.SPENT_LEVEL`): α_A = 0.025 for tests whose rejection fails the engine (slope
     checks, lack of fit, module_conformance), Bonferroni over a run's such tests and the two models; α_B = 0.025 for
     tests whose rejection is needed to pass (the decay bound, a > 0, the decay exclusion), each at the full share:
@@ -265,7 +266,8 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     data. SLOPE_TOLERANCE = 0.15: the slope error a two-sided row tolerates, registered with the gate before any
     measurement (it predates the change log's 2026-10-29 entry); rows without a crossover have no derived finite-width
     term to set it. DECAY = 0.3 (user decision, 2026-11-06): the slowest vanishing the gate must exclude, twice
-    SLOPE_TOLERANCE, so a decayed row misses the two-sided band by a full tolerance; slower decays are not covered,
+    SLOPE_TOLERANCE, so a decayed row misses the two-sided band by a full tolerance in expectation (the band's margin
+    admits up to a second tolerance, so the band alone bounds no wrong pass); slower decays are not covered,
     and faster ones are in the decay bound's null.
     TOLERANCE = 0.4 (module_conformance's allowance, registered with it before any stage ran): the rule mutations
     conformance is checked against move a module's exponent by a multiple of ½ (a √fan_in or a √count misplaced),
@@ -730,7 +732,7 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    sbatch --account="$ACCOUNT" experiments/release/slurm/reference.sbatch small
    ```
 
-8. **Stage 2, SMALL** (after `collect --stage 1b` wrote `calibration/micro.json`; ≈ 3977 GPU-h; ≥ 5.2 days on 32 GPUs:
+8. **Stage 2, SMALL** (after `collect --stage 1b` wrote `calibration/micro.json`; ≈ 5302 GPU-h; ≥ 6.9 days on 32 GPUs:
    phases run in sequence, each as long as its longest run, ≈ 2 h for the targets on one node). `advance.sh` submits
    one phase at a time (one array per node count and MaxArraySize slice, together ≤ 8 nodes) and a follow-up job
    (≤ 30 min) that submits the next; a failure
@@ -760,8 +762,8 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    "${release_python[@]}" -m experiments.release.collect --stage 2 --root "$RELEASE_ROOT"
    ```
 
-9. **Stage 3, MEDIUM** (only after every Stage 2 gate passes and the user approves; ≈ 10061 GPU-h, less the P and D
-   it shares with the pilot; ≥ 13.1 days on 32 GPUs, the Llama target ≈ 9 h per run on 4 nodes). Gate 2.4 reads FLAG
+9. **Stage 3, MEDIUM** (only after every Stage 2 gate passes and the user approves; ≈ 12712 GPU-h, less the P and D
+   it shares with the pilot; ≥ 16.6 days on 32 GPUs, the Llama target ≈ 9 h per run on 4 nodes). Gate 2.4 reads FLAG
    unless the Engine is non-inferior to the β control within Δ; after reviewing it, record the row you accepted (a re-collect that changes it voids that):
 
    ```bash
@@ -1368,7 +1370,16 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
     `claims.DECAY_CONTRAST_NULL`): its null holds every law on the row's open side decayed by δ ≥ 0.3, whatever its
     constants, at level α_B over the looks. The planner sizes the looks on it too, and `design.certificate`
     certifies its power on K (`design._bounded`). The decay exclusion stays a pass-class test: for a lowering family
-    it is now implied in coverage, and it may be dropped once the bound's power is measured. Not covered: a law past
-    the derived end ratio on the closed side, decayed (the slope check and the lack of fit are its tests).
-  - Not yet run on this branch: the selector pilots, the calibrations and the controls, the Lean build of
-    `Proofs/GateLevel/Looks.lean` and `DecayBound.lean`.
+    it is now implied in coverage, and it may be dropped once the bound's power is measured. Not covered: a deviation
+    of 0.3 on a row's closed side (a law past the derived end ratio there, decayed; growth on a row no crossover
+    reaches): the band's margin admits up to 2 × SLOPE_TOLERANCE, so the fail-class slope check alone passes it, in
+    simulations of the looks from the first powered one, with probability 0.009 / 0.034 / 0.084 / 0.20 / 0.27 at
+    per-seed CV 2 / 5 / 10 / 20 / 30 % (0.34-0.71 at +0.25). Open: a mirrored contrast on the closed side (both sides
+    where no crossover reaches) would bound it at α_B under the same claim's mirror conjunct.
+  - Open: Llama's registered design is refused by the bound's certificate (`design.py --arch llama`, with and
+    without `--search`). On the delta `blocks.stream` row of both arms (mixed, five reaches, lead 0, r = 32) the
+    family's atom with every crossover at its bound has end ratio ≈ 0.085, below c = 32^−0.6 ≈ 0.125, so a correct
+    engine at those crossover weights lies in H_slow. `design.search` shrinks a design only for crossovers at or above
+    the smallest width, so it proposes none. No gate run until a design certifies.
+  - Run on this branch: the Lean builds of `Proofs/GateLevel/Looks.lean` and `DecayBound.lean`. Not yet run: the
+    selector pilots and the calibrations.

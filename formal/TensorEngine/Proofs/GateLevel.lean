@@ -1,9 +1,7 @@
 /- Proofs of the generated claim statements of area GateLevel (`TensorEngine/Generated/GateLevel.lean`, generated from
    `tensor_engine/claims/gate_level.py`): the release gates' finite-sample levels; the proofs and witnesses are in
    `Proofs/GateLevel/*.lean`. -/
-import TensorEngine.Proofs.GateLevel.Compose
 import TensorEngine.Proofs.GateLevel.DecayBound
-import TensorEngine.Proofs.GateLevel.Drift
 import TensorEngine.Proofs.GateLevel.Looks
 import TensorEngine.Proofs.GateLevel.SignReach
 

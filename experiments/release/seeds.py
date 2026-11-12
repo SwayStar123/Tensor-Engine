@@ -143,6 +143,9 @@ def plan(pilot):
                     if row["undetermined"]]
     if undetermined:
         return "undetermined rows fail the gate: " + "; ".join(undetermined)
+    unbounded = [f"{row['arm']} {row['quantity']} {row['tensor']}" for row in rows if row["decay_bound"] is None]
+    if unbounded:      # `coord.decay_contrast`: fewer than two seeds, or an RMS zero or not finite; such a row never passes
+        return "rows without a decay bound never pass: " + "; ".join(unbounded)
     record = pilot["conformance"]
     if record is not None and (record["error"] or not record["checks"]):
         return f"module_conformance: {record['error'] or 'the pilot ran no checks'}"

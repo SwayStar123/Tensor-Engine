@@ -29,12 +29,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     decay n^-0.3 excluded (`coord.decay_exclusion`), over registered looks. → PROTOCOL change log 2026-11-11 (design).
     A decay bound per row (`coord.decay_contrast`, Lean `decay_contrast_null`) holds every law on the row's open
     side decayed by δ ≥ 0.3 in its null, in or out of K's box, on uncrossed rows too; the planner sizes on it.
-    Open, in order: (1) nothing on the branch has run since #170's final head was merged in: tests, calibrations,
-    `claims --write`, the Lean build (`Looks.lean`, `DecayBound.lean`). (2) The selector pilot, then `coord.LOOKS`
+    Open, in order: (1) the registered design is refused: the bound has no power on delta `blocks.stream` (a law of
+    its five-reach family at its crossover bounds ends at ratio 0.085 < c = 0.125), and `design.search` cannot shrink
+    a design for that refusal (PROTOCOL change log 2026-11-12). (1b) A 0.3 deviation on a closed side, or growth on an
+    uncrossed row, has no pass bound (slope band alone): a mirrored contrast. (2) The selector pilot, then `coord.LOOKS`
     (pending: `--gate` refuses the model). (3) The decay exclusion is implied in coverage by the bound for a lowering
     family: drop it, with its certificate and planner term, once the bound's power is measured (it costs seeds).
     (4) `design.certificate` separates K from d⊙K, the float screen reads the outer wedge K⁺ ⊇ d⊙K: certify against
-    K⁺ (power only). (5) An uncrossed row is bounded on the vanishing side only.
+    K⁺ (power only).
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its coord run stops at SP
     (`solve.Unsettled`, task 102); its decoder stream cannot be shown free of a slow decay; its gate, checks and
     selector pilot are refused while its SP arm's evaluation is (`design.refusal`; diagnostics run beside it); the experts' and hc's
