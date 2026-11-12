@@ -1790,7 +1790,7 @@ def test_requeue_run_is_sized_to_two_signal_slices(tmp_path):
     )
     slice_seconds = (spec["minutes"] - spec["lead_minutes"]) * 60
     assert config["tokens"] / rate == pytest.approx(spec["slices"] * slice_seconds, rel=1e-3)
-    assert config["tokens"] < 5_000_000_000    # was 20B: about ten requeue cycles and never finished
+    assert slice_seconds < config["tokens"] / rate < 3 * slice_seconds    # requeues once at least, ends within three
 
 
 def test_tuning_gpu_hours_follow_the_protocol_per_arm(tmp_path):

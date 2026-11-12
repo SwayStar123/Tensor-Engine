@@ -28,6 +28,27 @@ def test_derivation_behaviour_matches_golden():
     assert_behaviour_matches_golden("derivation")
 
 
+def test_certified_exchange_golden_keeps_the_execution_arithmetic_premise():
+    """The published certified example must disclose its unchecked finite-precision premise."""
+    import ast
+    from tensor_engine import derive_for
+    from tensor_engine.assumptions import EXCHANGE_EXECUTION_ARITHMETIC
+    from tests.derivation_grid import derivation_cases
+
+    label = "deep_normalized_alpha_half / sgd / default"
+    _, make, optimizer, assumptions, _ = next(case for case in derivation_cases() if case[0] == label)
+    derived = derive_for(make(), optimizer, assumptions)
+    assert derived.exchange_certificates
+    assert derived.stated.count(EXCHANGE_EXECUTION_ARITHMETIC) == 1
+
+    golden = behaviour_dump.golden_path("derivation").read_text(encoding="utf-8")
+    example = golden.split(f"=== {label}\n", 1)[1].split("\n=== ", 1)[0]
+    stated = ast.literal_eval(next(line.removeprefix("  stated=") for line in example.splitlines()
+                                  if line.startswith("  stated=")))
+    assert stated.count(EXCHANGE_EXECUTION_ARITHMETIC.name) == 1
+    assert stated == [assumption.name for assumption in derived.stated]
+
+
 @pytest.mark.parametrize("plain", [False, True])
 def test_frozen_rules_round_trip_plain_step(monkeypatch, tmp_path, plain):
     from types import SimpleNamespace
