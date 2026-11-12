@@ -939,7 +939,7 @@ scalars. ∪_d TP4's pseudo-Lipschitz degree d = ∪_p `Limits.PseudoLipschitz _
 coupling of the widths (`as_coupling`). The limit is a PL map of a standard Gaussian with Ż coefficients
 c*_tk = E[ξ_t res_k] (Stein form `netsor_moment_zdot_stein`; Yang's form `netsor_yang_zdot` needs nonzero
 opposite-class pivots). It satisfies Yang's recursive definition of Z (TP4 Def 7.3 / Rem F.2) at every k, zero
-pivots included (`netsor_zdot_identification`).
+pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
 
 ### Statements
 
@@ -1124,7 +1124,7 @@ conjecture). Paper errors there: tp4b 9a#1–3 (Lemma 3.1.5 false).
   restriction does not apply to it). Discharged in Lean for tanh (gelu / silu satisfy it, not formalized)
 - [x] Yang form of the Ż coefficients for any number of correlated uses: dual directions, back substitution,
   Σ_t c*_tk dir_t = Σ_j a_j x̃^j(Z) pointwise, a_j = E[∂res_k/∂Ẑ_j] (`netsor_yang_zdot`)
-- [x] Lean's limit satisfies Yang's definition of Z (TP4 Def 7.3 / Rem F.2) at every NETSOR⊤+ program, zero pivots
+- [x] Lean's limit satisfies Yang's definition of Z (TP4 Def 7.3 / Rem F.2) at every NETSOR⊤+ program (θ̊ as Yang's for PL ψ), zero pivots
   included: Ẑ covariance and independence, adjunction E[x̃^t Ż_k] = E[Ẑ_t x̃^k], every solution of C a = b (so
   C⁺b), every unwinding's E[∂Φ], an unwinding exists for differentiable φ (`netsor_zdot_identification`;
   Gram-Schmidt across a class, `Programs.gs_bilin0_cross`)

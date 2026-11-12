@@ -36,7 +36,7 @@ include hφ
 
 /-- x̃^a as an element of the pseudo-Lipschitz functions of the row. -/
 def xP (K a : ℕ) : plSub K :=
-  ⟨xStar mat tr σ φ ψ K a, by
+  ⟨xStar mat tr σ ψ (φ := φ) K a, by
     obtain ⟨L, p, h⟩ := (locPL_inp_zGM mat tr σ φ hφ (thetaStarG mat tr σ φ ψ K K) a).pl_at
     exact LocPL.of_pl h⟩
 
@@ -118,12 +118,12 @@ lemma zdP_apply {K k : ℕ} (hk : k < K) (ξ : Fin K → ℝ) :
 /-- **Adjunction**: E[x̃^t Ż_k] = Σ_(t' opposite) E[ξ_t' x̃^k] L_tt' = E[Ẑ_t x̃^k]. -/
 theorem zdot_adjoint {K k : ℕ} (hk : k < K) {t : ℕ} (ht : t < k) (htc : cls mat tr t = oppClass mat tr k) :
     l2Form K (xP mat tr σ ψ hφ K t) (zdP mat tr σ ψ hφ K k)
-      = ∫ ξ, zHat mat tr σ φ ψ K t ξ * xStar mat tr σ φ ψ K k ξ ∂(stdPi K) := by
+      = ∫ ξ, zHat mat tr σ φ ψ K t ξ * xStar mat tr σ ψ (φ := φ) K k ξ ∂(stdPi K) := by
   have htK : t < K := ht.trans hk
   obtain ⟨Lx, px, hx⟩ := (xP mat tr σ ψ hφ K k).2.pl
-  have hint : ∀ s : Fin K, Integrable (fun ξ : Fin K → ℝ => ξ s * xStar mat tr σ φ ψ K k ξ) (stdPi K) :=
+  have hint : ∀ s : Fin K, Integrable (fun ξ : Fin K → ℝ => ξ s * xStar mat tr σ ψ (φ := φ) K k ξ) (stdPi K) :=
     fun s => integrable_coord_mul_pl s hx
-  have hR : ∫ ξ, zHat mat tr σ φ ψ K t ξ * xStar mat tr σ φ ψ K k ξ ∂(stdPi K)
+  have hR : ∫ ξ, zHat mat tr σ φ ψ K t ξ * xStar mat tr σ ψ (φ := φ) K k ξ ∂(stdPi K)
       = ∑ s : Fin K, (if cls mat tr s = cls mat tr t then cholK mat tr σ φ ψ K K t s else 0)
           * cxU mat tr σ φ ψ K K k s := by
     unfold zHat
@@ -134,7 +134,6 @@ theorem zdot_adjoint {K k : ℕ} (hk : k < K) {t : ℕ} (ht : t < k) (htc : cls 
     congr 1
     unfold cxU
     simp only [eg_fin _ s.isLt, Fin.eta]
-    rfl
   rw [hR, zdP, map_sum, sum_fin_lt hk.le (fun s => l2Form K (xP mat tr σ ψ hφ K t)
     ((if cls mat tr s = oppClass mat tr k then cxU mat tr σ φ ψ K K k s else 0) • dP mat tr σ ψ hφ K s))]
   refine Finset.sum_congr rfl fun s _ => ?_
@@ -152,7 +151,7 @@ theorem zdot_span {K k : ℕ} (hk : k < K) :
     ∃ b : ℕ → ℝ, zdP mat tr σ ψ hφ K k
       = ∑ t : Fin k, (if cls mat tr t = oppClass mat tr k then b t else 0) • xP mat tr σ ψ hφ K t := by
   set g : Fin k → ((Fin K → ℝ) → ℝ) := fun r =>
-    if cls mat tr r = oppClass mat tr k then xStar mat tr σ φ ψ K r else 0 with hg
+    if cls mat tr r = oppClass mat tr k then xStar mat tr σ ψ (φ := φ) K r else 0 with hg
   have hmem : ((zdP mat tr σ ψ hφ K k : plSub K) : (Fin K → ℝ) → ℝ) ∈ Submodule.span ℝ (Set.range g) := by
     simp only [zdP, dP, Submodule.coe_sum, Submodule.coe_smul]
     refine Submodule.sum_mem _ fun t _ => ?_
@@ -162,7 +161,6 @@ theorem zdot_span {K k : ℕ} (hk : k < K) :
       rintro f ⟨r, hr, hrc, rfl⟩
       refine ⟨⟨r, lt_of_le_of_lt hr t.isLt⟩, ?_⟩
       simp only [hg, hrc.trans htc, if_true]
-      rfl
     · rw [zero_smul]
       exact Submodule.zero_mem _
   obtain ⟨f, hf⟩ := (Submodule.mem_span_range_iff_exists_fun ℝ).1 hmem
@@ -178,7 +176,7 @@ theorem zdot_unique {K k : ℕ} (hk : k < K) (a : ℕ → ℝ)
     (ha : ∀ t < k, cls mat tr t = oppClass mat tr k →
       ∑ t' : Fin k, (if cls mat tr t' = oppClass mat tr k then
           a t' * gramG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) t t' else 0)
-        = ∫ ξ, zHat mat tr σ φ ψ K t ξ * xStar mat tr σ φ ψ K k ξ ∂(stdPi K)) :
+        = ∫ ξ, zHat mat tr σ φ ψ K t ξ * xStar mat tr σ ψ (φ := φ) K k ξ ∂(stdPi K)) :
     zdP mat tr σ ψ hφ K k
       = ∑ t : Fin k, (if cls mat tr t = oppClass mat tr k then a t else 0) • xP mat tr σ ψ hφ K t := by
   obtain ⟨b, hb⟩ := zdot_span mat tr σ ψ hφ hk
@@ -398,7 +396,7 @@ theorem zHat_stein {K k t : ℕ} (hk : k ≤ K) (ht : t < K) (Φ : (Fin k → �
 lemma sum_xP_apply {K k : ℕ} (c : ℕ → ℝ) (ξ : Fin K → ℝ) :
     ((∑ t : Fin k, (if cls mat tr t = oppClass mat tr k then c t else 0) • xP mat tr σ ψ hφ K t : plSub K) :
         (Fin K → ℝ) → ℝ) ξ
-      = ∑ t : Fin k, if cls mat tr t = oppClass mat tr k then c t * xStar mat tr σ φ ψ K t ξ else 0 := by
+      = ∑ t : Fin k, if cls mat tr t = oppClass mat tr k then c t * xStar mat tr σ ψ (φ := φ) K t ξ else 0 := by
   simp only [Submodule.coe_sum, Submodule.coe_smul, Finset.sum_apply, Pi.smul_apply, smul_eq_mul]
   refine Finset.sum_congr rfl fun t _ => ?_
   split_ifs <;> simp [xP]
@@ -407,7 +405,7 @@ lemma sum_xP_apply {K k : ℕ} (c : ℕ → ℝ) (ξ : Fin K → ℝ) :
 theorem zG_span {K k : ℕ} (hk : k < K) :
     ∃ b : ℕ → ℝ, ∀ ξ, zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
       = zHat mat tr σ φ ψ K k ξ + ∑ t : Fin k, if cls mat tr t = oppClass mat tr k then
-          b t * xStar mat tr σ φ ψ K t ξ else 0 := by
+          b t * xStar mat tr σ ψ (φ := φ) K t ξ else 0 := by
   obtain ⟨b, hb⟩ := zdot_span mat tr σ ψ hφ hk
   refine ⟨b, fun ξ => ?_⟩
   have h := congrArg (fun f : plSub K => (f : (Fin K → ℝ) → ℝ) ξ) hb
@@ -446,7 +444,7 @@ theorem zG_congr {K k : ℕ} (hk : k ≤ K) {ξ ξ' : Fin K → ℝ}
     (Φ = x̃^k ∘ R, R a linear generalised inverse of ξ ↦ Ẑ_<k). -/
 theorem unwinding_exists (hφd : ∀ a (v : Fin a → ℝ), Differentiable ℝ (φ a v)) {K k : ℕ} (hk : k < K) :
     ∃ Φ : (Fin k → ℝ) → ℝ, Differentiable ℝ Φ ∧ (∃ (L : ℝ) (p : ℕ), PseudoLipschitz Φ L p) ∧
-      ∀ ξ, xStar mat tr σ φ ψ K k ξ = Φ (fun j : Fin k => zHat mat tr σ φ ψ K j ξ) := by
+      ∀ ξ, xStar mat tr σ ψ (φ := φ) K k ξ = Φ (fun j : Fin k => zHat mat tr σ φ ψ K j ξ) := by
   set A : (Fin K → ℝ) →ₗ[ℝ] (Fin k → ℝ) := (zHatL mat tr σ φ ψ K k : (Fin K → ℝ) →ₗ[ℝ] (Fin k → ℝ))
   obtain ⟨R, hR⟩ : ∃ R : (Fin k → ℝ) →ₗ[ℝ] (Fin K → ℝ), ∀ ξ, A (R (A ξ)) = A ξ := by
     obtain ⟨S, hS⟩ := A.rangeRestrict.exists_rightInverse_of_surjective (LinearMap.range_rangeRestrict A)
@@ -459,7 +457,7 @@ theorem unwinding_exists (hφd : ∀ a (v : Fin a → ℝ), Differentiable ℝ (
     rw [LinearMap.comp_apply, h1]
     exact h2
   set Rc := LinearMap.toContinuousLinearMap R
-  have hXd : Differentiable ℝ (xStar mat tr σ φ ψ K k) := by
+  have hXd : Differentiable ℝ (xStar mat tr σ ψ (φ := φ) K k) := by
     unfold xStar zG
     exact (differentiable_inpM σ φ hφd _ K k).comp
       (differentiable_pi.2 fun j => differentiable_stGM mat tr σ φ hφd K _ j 0)
@@ -474,7 +472,7 @@ theorem unwinding_exists (hφd : ∀ a (v : Fin a → ℝ), Differentiable ℝ (
     rw [e]
     exact LocPL.finset_sum _ fun j _ => (LocPL.const _).mul (LocPL.of_pl (pseudoLipschitz_coord j))
   obtain ⟨L, p, hpl⟩ := (LocPL.comp_pl hx (F := fun i _ u => R u i) hRc).pl_at
-  refine ⟨fun u => xStar mat tr σ φ ψ K k (R u), hXd.comp Rc.differentiable, ⟨L, p, hpl⟩, fun ξ => ?_⟩
+  refine ⟨fun u => xStar mat tr σ ψ (φ := φ) K k (R u), hXd.comp Rc.differentiable, ⟨L, p, hpl⟩, fun ξ => ?_⟩
   refine inpM_congr σ _ fun c hc => zG_congr mat tr σ ψ hφ hk.le (fun j => ?_) c hc
   have h := congrFun (hR ξ) j
   simp only [A, ContinuousLinearMap.coe_coe, zHatL_apply] at h
@@ -491,34 +489,34 @@ theorem zdot_identification (K : ℕ) :
     ∀ k (hk : k < K),
       (∃ b : ℕ → ℝ, ∀ ξ, zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
           = zHat mat tr σ φ ψ K k ξ + ∑ t : Fin k, if cls mat tr t = oppClass mat tr k then
-              b t * xStar mat tr σ φ ψ K t ξ else 0) ∧
+              b t * xStar mat tr σ ψ (φ := φ) K t ξ else 0) ∧
       (∀ t < k, cls mat tr t = oppClass mat tr k →
-        ∫ ξ, xStar mat tr σ φ ψ K t ξ
+        ∫ ξ, xStar mat tr σ ψ (φ := φ) K t ξ
             * (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩ - zHat mat tr σ φ ψ K k ξ) ∂(stdPi K)
-          = ∫ ξ, zHat mat tr σ φ ψ K t ξ * xStar mat tr σ φ ψ K k ξ ∂(stdPi K)) ∧
+          = ∫ ξ, zHat mat tr σ φ ψ K t ξ * xStar mat tr σ ψ (φ := φ) K k ξ ∂(stdPi K)) ∧
       (∀ a : ℕ → ℝ, (∀ t < k, cls mat tr t = oppClass mat tr k →
           ∑ t' : Fin k, (if cls mat tr t' = oppClass mat tr k then
               a t' * gramG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) t t' else 0)
-            = ∫ ξ, zHat mat tr σ φ ψ K t ξ * xStar mat tr σ φ ψ K k ξ ∂(stdPi K)) →
+            = ∫ ξ, zHat mat tr σ φ ψ K t ξ * xStar mat tr σ ψ (φ := φ) K k ξ ∂(stdPi K)) →
         ∀ ξ, zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
           = zHat mat tr σ φ ψ K k ξ + ∑ t : Fin k, if cls mat tr t = oppClass mat tr k then
-              a t * xStar mat tr σ φ ψ K t ξ else 0) ∧
+              a t * xStar mat tr σ ψ (φ := φ) K t ξ else 0) ∧
       (∀ Φ : (Fin k → ℝ) → ℝ, Differentiable ℝ Φ → (∃ (L : ℝ) (p : ℕ), PseudoLipschitz Φ L p) →
-        (∀ ξ, xStar mat tr σ φ ψ K k ξ = Φ (fun j : Fin k => zHat mat tr σ φ ψ K j ξ)) →
+        (∀ ξ, xStar mat tr σ ψ (φ := φ) K k ξ = Φ (fun j : Fin k => zHat mat tr σ φ ψ K j ξ)) →
         ∀ ξ, zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
           = zHat mat tr σ φ ψ K k ξ + ∑ t : Fin k, if cls mat tr t = oppClass mat tr k then
               (∫ η, fderiv ℝ Φ (fun j : Fin k => zHat mat tr σ φ ψ K j η) (Pi.single t 1) ∂(stdPi K))
-                * xStar mat tr σ φ ψ K t ξ else 0) ∧
+                * xStar mat tr σ ψ (φ := φ) K t ξ else 0) ∧
       ((∀ a (v : Fin a → ℝ), Differentiable ℝ (φ a v)) →
         ∃ Φ : (Fin k → ℝ) → ℝ, Differentiable ℝ Φ ∧ (∃ (L : ℝ) (p : ℕ), PseudoLipschitz Φ L p) ∧
-          ∀ ξ, xStar mat tr σ φ ψ K k ξ = Φ (fun j : Fin k => zHat mat tr σ φ ψ K j ξ)) := by
+          ∀ ξ, xStar mat tr σ ψ (φ := φ) K k ξ = Φ (fun j : Fin k => zHat mat tr σ φ ψ K j ξ)) := by
   have hU : ∀ k (hk : k < K) (a : ℕ → ℝ), (∀ t < k, cls mat tr t = oppClass mat tr k →
       ∑ t' : Fin k, (if cls mat tr t' = oppClass mat tr k then
           a t' * gramG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) t t' else 0)
-        = ∫ ξ, zHat mat tr σ φ ψ K t ξ * xStar mat tr σ φ ψ K k ξ ∂(stdPi K)) →
+        = ∫ ξ, zHat mat tr σ φ ψ K t ξ * xStar mat tr σ ψ (φ := φ) K k ξ ∂(stdPi K)) →
       ∀ ξ, zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
         = zHat mat tr σ φ ψ K k ξ + ∑ t : Fin k, if cls mat tr t = oppClass mat tr k then
-            a t * xStar mat tr σ φ ψ K t ξ else 0 := fun k hk a ha ξ => by
+            a t * xStar mat tr σ ψ (φ := φ) K t ξ else 0 := fun k hk a ha ξ => by
     have h := congrArg (fun f : plSub K => (f : (Fin K → ℝ) → ℝ) ξ) (zdot_unique mat tr σ ψ hφ hk a ha)
     simp only [zdP_apply mat tr σ ψ hφ hk ξ, sum_xP_apply] at h
     linarith
@@ -539,7 +537,7 @@ theorem zdot_identification (K : ℕ) :
       congr 1
       refine Finset.sum_congr rfl fun t _ => ?_
       simp only [Fin.is_lt, dif_pos, Fin.eta, D]
-    · rw [show (fun ξ => zHat mat tr σ φ ψ K t ξ * xStar mat tr σ φ ψ K k ξ)
+    · rw [show (fun ξ => zHat mat tr σ φ ψ K t ξ * xStar mat tr σ ψ (φ := φ) K k ξ)
           = fun ξ => zHat mat tr σ φ ψ K t ξ * Φ (fun j : Fin k => zHat mat tr σ φ ψ K j ξ) by
         funext ξ
         rw [hΦ ξ],

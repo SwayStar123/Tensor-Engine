@@ -943,7 +943,7 @@ NETSOR_ZDOT_IDENTIFICATION = Claim(
                "every a with C a = b (C_tt' = E x̃^t x̃^t', b_t = E Ẑ_t x̃^k) gives Ż_k at every row, so Rem F.2's "
                "C⁺b does; (5) every differentiable PL unwinding x̃^k = Φ(Ẑ_<k) gives Ż_k = Σ_t E[∂_tΦ] x̃^t "
                "(eqn:Zdot); (6) one exists if φ is differentiable in the row. By induction over k, (1), (2), (4) are "
-               "Yang's recursive definition (σ_W² in x̃, θ̊ = E ψ); unused earlier uses get coefficient 0."),
+               "Yang's recursive definition (σ_W² in x̃; θ̊ = E ψ read as Yang's for PL ψ); unused earlier uses get coefficient 0 (prose, not stated)."),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
@@ -959,29 +959,29 @@ NETSOR_ZDOT_IDENTIFICATION = Claim(
   ∀ k (hk : k < K),
     (∃ b : ℕ → ℝ, ∀ ξ, Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
         = Programs.GenX.zHat mat tr σ φ ψ K k ξ + ∑ t : Fin k, if Programs.cls mat tr t = Programs.oppClass mat tr k
-            then b t * Programs.GenX.xStar mat tr σ φ ψ K t ξ else 0) ∧
+            then b t * Programs.GenX.xStar mat tr σ ψ (φ := φ) K t ξ else 0) ∧
     (∀ t < k, Programs.cls mat tr t = Programs.oppClass mat tr k →
-      ∫ ξ, Programs.GenX.xStar mat tr σ φ ψ K t ξ
+      ∫ ξ, Programs.GenX.xStar mat tr σ ψ (φ := φ) K t ξ
           * (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
             - Programs.GenX.zHat mat tr σ φ ψ K k ξ) ∂(Programs.stdPi K)
-        = ∫ ξ, Programs.GenX.zHat mat tr σ φ ψ K t ξ * Programs.GenX.xStar mat tr σ φ ψ K k ξ ∂(Programs.stdPi K)) ∧
+        = ∫ ξ, Programs.GenX.zHat mat tr σ φ ψ K t ξ * Programs.GenX.xStar mat tr σ ψ (φ := φ) K k ξ ∂(Programs.stdPi K)) ∧
     (∀ a : ℕ → ℝ, (∀ t < k, Programs.cls mat tr t = Programs.oppClass mat tr k →
         ∑ t' : Fin k, (if Programs.cls mat tr t' = Programs.oppClass mat tr k then
             a t' * Programs.GenX.gramG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) t t' else 0)
-          = ∫ ξ, Programs.GenX.zHat mat tr σ φ ψ K t ξ * Programs.GenX.xStar mat tr σ φ ψ K k ξ
+          = ∫ ξ, Programs.GenX.zHat mat tr σ φ ψ K t ξ * Programs.GenX.xStar mat tr σ ψ (φ := φ) K k ξ
               ∂(Programs.stdPi K)) →
       ∀ ξ, Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
         = Programs.GenX.zHat mat tr σ φ ψ K k ξ + ∑ t : Fin k, if Programs.cls mat tr t = Programs.oppClass mat tr k
-            then a t * Programs.GenX.xStar mat tr σ φ ψ K t ξ else 0) ∧
+            then a t * Programs.GenX.xStar mat tr σ ψ (φ := φ) K t ξ else 0) ∧
     (∀ Φ : (Fin k → ℝ) → ℝ, Differentiable ℝ Φ → (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz Φ L p) →
-      (∀ ξ, Programs.GenX.xStar mat tr σ φ ψ K k ξ = Φ (fun j : Fin k => Programs.GenX.zHat mat tr σ φ ψ K j ξ)) →
+      (∀ ξ, Programs.GenX.xStar mat tr σ ψ (φ := φ) K k ξ = Φ (fun j : Fin k => Programs.GenX.zHat mat tr σ φ ψ K j ξ)) →
       ∀ ξ, Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
         = Programs.GenX.zHat mat tr σ φ ψ K k ξ + ∑ t : Fin k, if Programs.cls mat tr t = Programs.oppClass mat tr k
             then (∫ η, fderiv ℝ Φ (fun j : Fin k => Programs.GenX.zHat mat tr σ φ ψ K j η) (Pi.single t 1)
-                ∂(Programs.stdPi K)) * Programs.GenX.xStar mat tr σ φ ψ K t ξ else 0) ∧
+                ∂(Programs.stdPi K)) * Programs.GenX.xStar mat tr σ ψ (φ := φ) K t ξ else 0) ∧
     ((∀ a (v : Fin a → ℝ), Differentiable ℝ (φ a v)) →
       ∃ Φ : (Fin k → ℝ) → ℝ, Differentiable ℝ Φ ∧ (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz Φ L p) ∧
-        ∀ ξ, Programs.GenX.xStar mat tr σ φ ψ K k ξ = Φ (fun j : Fin k => Programs.GenX.zHat mat tr σ φ ψ K j ξ))
+        ∀ ξ, Programs.GenX.xStar mat tr σ ψ (φ := φ) K k ξ = Φ (fun j : Fin k => Programs.GenX.zHat mat tr σ φ ψ K j ξ))
 """,
 )
 
