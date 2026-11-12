@@ -92,7 +92,11 @@ import TensorEngine.Axioms.SinkhornSensitivity
 import TensorEngine.Axioms.HyperFeedback
 import TensorEngine.Axioms.HyperDepth
 import TensorEngine.Axioms.Readouts
+import TensorEngine.Axioms.Decay
 import TensorEngine.Axioms.RouteFlips
+import TensorEngine.Axioms.FilterKernels
+import TensorEngine.Axioms.FilterWitnesses
+import TensorEngine.Axioms.FilterStates
 import TensorEngine.Axioms.SpreadAttention
 import TensorEngine.Axioms.HeadScores
 import TensorEngine.Axioms.StepShare
