@@ -143,8 +143,8 @@ class Offset(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..along import Along, elementwise_size, sum_rms, summand_cosines, summed
-        from ..step_constants import Stat, StepRule, mix_uses, summand_radial
+        from ..along import Along, elementwise_size, shifted_energy, sum_rms, summand_cosines, summed
+        from ..step_constants import Stat, StepRule, mix_uses, summand_gradient
         x, c = xs[0], _constant(op)
         ms = x.rms ** 2
         positions = x.positions
@@ -163,11 +163,15 @@ class Offset(Primitive):
         along = summed(parts, elementwise_size(op, (x.along,), sc.ctx))
         # a derived mean of x adds its cross term 2 c E x to the mean square
         rms = None if x.along is None or x.along.mean is None else sum_rms(parts)
+        if along is not None and along.cov is None and x.along.law is not None and rms is not None:
+            shifted = x.along.law                   # independent entries keep a law, shifted
+            along = replace(along, law=lambda z: (shifted(z) * x.rms + c) / rms)
         cosine = summand_cosines(parts)[0]
 
         def backward(g):                    # x is one summand of the output, along which g's radial share is
-            return (replace(g, radial=summand_radial(g, cosine)),)
-        return StepRule(backward, abs_mean=abs_mean, kurt=kurt, uses=uses, structured=True, along=along, rms=rms)
+            return (summand_gradient(g, cosine),)
+        return StepRule(backward, abs_mean=abs_mean, kurt=kurt, uses=uses, structured=True, along=along, rms=rms,
+                        energy=shifted_energy(x, c))
 
     def limit(self, op, model, xs, layer, name):
         import torch

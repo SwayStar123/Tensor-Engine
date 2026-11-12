@@ -33,8 +33,10 @@ from tensor_engine.validate import _ratios_of, measure_first_step
 from tests.step_constants_cases import hashed_seeds
 
 BASE = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64, "half": 16, "joined": 64}
-BATCH, SEQ, SEEDS, SEED_BLOCK = 2, 4, 24, 5
-BUDGET = {"adam": 0.15, "sgd": 0.30, "muon": 0.15}
+BATCH, SEQ, SEEDS, SEED_BLOCK = 2, 4, 48, 5
+# the model error of the stated first-step readings (`step_constants`: 15% for sign and spectral gains; SGD's gain is the
+# energy, twice the sign gain's relative error, so 25%), plus two measured standard errors
+BUDGET = {"adam": 0.15, "sgd": 0.25, "muon": 0.15}
 OPTIMIZERS = {"adam": ADAM, "sgd": SGD, "muon": MUON}
 ZERO = 1e-9
 PREDICTED_ZERO = math.sqrt(64 * np.finfo(float).eps)
@@ -86,16 +88,45 @@ def _shifted_read(shift, values="sigmoid"):
     return g
 
 
-def _written(whole):
+def _written(whole, gate_fn="sigmoid"):
     """Gates times a branch, written into the streams and normalised over the streams and features (``whole``) or per
-    stream: the write gates' gradient is orthogonal to the gates (whole) or zero (per stream)."""
+    stream: the write gates' gradient is orthogonal to the gates (whole) or zero (per stream); the normalisation's
+    statistic varies per use with the gates (tanh: by a factor of two in its expected inverse)."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
     e = g.linear(g.input("tokens", vocab), d, "embed")
-    gate = g.act(g.bias(g.linear(e, (n,), "W_post"), "S_post"), "sigmoid", name="C")
+    gate = g.act(g.bias(g.linear(e, (n,), "W_post"), "S_post"), gate_fn, name="C")
     write = g.mul(g.expand(gate, (n, d), "Cx", new=(1,)), g.expand(g.linear(e, d, "W_b"), (n, d), "bx", new=(0,)),
                   "write")
     g.loss(g.linear(g.norm(write, "ny", gain=False, over=(n, d) if whole else (d,)), vocab, "head"))
+    return g
+
+
+def _read_through(fn):
+    """Copies of tanh values read by a gate, an activation, a normalisation: a positively homogeneous one keeps the
+    read's orthogonality to it (the read gate's gradient is zero), another does not derive it."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    v = g.expand(g.act(g.linear(g.input("tokens", vocab), d, "embed"), "tanh", name="v"), (n, d), "copies", new=(0,))
+    gate = g.act(g.bias(g.linear(g.norm(v, "vh", gain=False), (n,), "W_pre"), "S_pre"), "sigmoid", name="A")
+    g.loss(g.linear(g.norm(g.act(g.mix(gate, v, n, "read"), fn, name="post"), "ln", gain=False), vocab, "head"))
+    return g
+
+
+def _nested_sum(shift):
+    """A read of sigmoid copies plus two sigmoid tensors (one shifted by ``shift``), summed in two adds, normalised:
+    the second split of a share whose first split had a cross term of means."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    e = g.linear(g.input("tokens", vocab), d, "embed")
+    v = g.expand(g.act(e, "sigmoid", name="v"), (n, d), "copies", new=(0,))
+    gate = g.act(g.bias(g.linear(g.norm(v, "vh", gain=False), (n,), "W_pre"), "S_pre"), "sigmoid", name="A")
+    first = g.act(g.linear(e, d, "W_s1"), "sigmoid", name="s1")
+    if shift:
+        first = g.offset(first, "shift", value=shift)
+    second = g.act(g.linear(e, d, "W_s2"), "sigmoid", name="s2")
+    total = g.add(g.add(g.mix(gate, v, n, "read"), first, "a1"), second, "a2")
+    g.loss(g.linear(g.norm(total, "ln", gain=False), vocab, "head"))
     return g
 
 
@@ -129,6 +160,11 @@ CASES = {
     "shifted_read_tanh": (lambda: _shifted_read(0.5, "tanh"), BASE, {}),
     "written_whole": (lambda: _written(True), BASE, {}),
     "written_per_stream": (lambda: _written(False), BASE, {}),
+    "written_tanh": (lambda: _written(True, "tanh"), BASE, {}),
+    "relu_read": (lambda: _read_through("relu"), BASE, {}),
+    "gelu_read": (lambda: _read_through("gelu"), BASE, {}),
+    "nested_sum": (lambda: _nested_sum(0.0), BASE, {}),
+    "nested_sum_negative": (lambda: _nested_sum(-1.0), BASE, {}),
     "mixed_biased_written": (_mixed_biased_written, BASE, {}),
     "parallel_block": (parallel_block, {"vocab": 64, "d_model": 32, "d_ff": 64, "heads": 4, "kv_heads": 1,
                                         "head_dim": 8}, {}),
@@ -173,7 +209,7 @@ def _misses(case, name, predicted, params=None):
         if pred <= PREDICTED_ZERO * total:
             if abs(mean) > ZERO * total:
                 misses.append((key, pred, mean))
-        elif abs(pred / mean - 1.0) > BUDGET[name] + 3.0 * se / mean:
+        elif abs(pred / mean - 1.0) > BUDGET[name] + 2.0 * se / mean:
             misses.append((key, pred, mean))
     return misses
 
@@ -414,14 +450,18 @@ def test_sinkhorn_reads_its_logits_fluctuation_about_their_mean():
 @pytest.mark.parametrize(("case", "name"), [("shifted_read", "sgd"), ("shifted_read", "adam"),
                                             ("shifted_read_negative", "adam"), ("shifted_read_tanh", "adam"),
                                             ("written_whole", "sgd"), ("written_whole", "adam"),
+                                            ("written_tanh", "sgd"), ("written_tanh", "adam"),
+                                            ("relu_read", "sgd"), ("relu_read", "adam"),
                                             ("mixed_biased_written", "sgd"), ("mixed_biased_written", "adam")])
 def test_summands_and_factors_carry_a_normalisation_orthogonality(case, name):
     """A shifted read of copies of nonzero mean: the read's cosine with the shifted tensor carries the means' cross
     term (a share by mean squares alone was 28x off); compared on its gates, the parameters the share reaches (Adam's
-    readout of the shifted, normalised read measures 1.25 its prediction, a law of the readout's input not read here).
+    readout of the shifted, normalised read measures 1.25 its prediction, and of a normalised relu of the read 1.24 with
+    the embedding 0.76: laws of a readout's nonzero-mean input not read here). A relu of the read keeps its orthogonality
+    exactly (the gate's gradient is zero).
     Gates times a branch normalised over streams and features: each factor keeps the orthogonality, and the gates' sum
     over the features loses its projection on them."""
-    gates = {"W_pre", "S_pre"} if case.startswith("shifted_read") else None
+    gates = {"W_pre", "S_pre"} if case.startswith(("shifted_read", "relu_read")) else None
     assert _misses(case, name, _predict(case, name), gates) == []
 
 
@@ -441,3 +481,15 @@ def test_a_per_stream_normalisation_of_written_gates_is_refused():
     represent; the sum over the features that reads it refuses."""
     with pytest.raises(UnsupportedFirstStepError, match="expand.*orthogonality, correlation or copied direction"):
         _predict("written_per_stream", "adam")
+
+
+@pytest.mark.parametrize(("case", "match"), [
+    ("gelu_read", "mix.*orthogonality to the weighted sum"),
+    ("nested_sum", "mix.*orthogonality to the weighted sum"),
+    ("nested_sum_negative", "mix.*orthogonality to the weighted sum")])
+def test_a_share_not_derived_is_refused_where_read(case, match):
+    """An activation that is not positively homogeneous (gelu), and a second split of a share whose first had a cross
+    term of means (the lost direction is not the summand's): the share is not derived, and the read refuses."""
+    for name in ("sgd", "adam"):
+        with pytest.raises(UnsupportedFirstStepError, match=match):
+            _predict(case, name)

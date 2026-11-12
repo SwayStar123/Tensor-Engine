@@ -103,7 +103,7 @@ class Stream(Primitive):
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule
         return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True,     # the identity
-                        structured=True, along=xs[0].along)
+                        structured=True, along=xs[0].along, energy=xs[0].energy)
 
     def limit(self, op, model, xs, layer, name):
         return xs[0]

@@ -171,9 +171,10 @@ class Gain(Primitive):
                           if "parameter_map" in op.attrs else 1.0)
             return GradientLaw(rows, dense_columns(1, uses, x), ctx.multiplier(op) * derivative, g, uses, False, x,
                                corr=sc.pair_correlation(x), coherence=sc.coherence(op, x, g))
-        # one init value for every entry: second moments along fixed axes per unit mean square are x's
+        # one init value for every entry: second moments along fixed axes per unit mean square, and the energy's law,
+        # are x's
         return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt, inherit=True,     # claims.GAIN_BACKWARD
-                        structured=True, along=x.along)
+                        structured=True, along=x.along, energy=x.energy)
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output),

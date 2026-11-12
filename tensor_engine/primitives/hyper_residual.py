@@ -389,10 +389,8 @@ class HyperResidual(Primitive):
         """The mixed streams sum_j M_jk X_j and the write scale c_k b as two weighted sums of second moments
         (`mix.mixed_stream`, `mix.STREAM_MOMENTS`: over the n sources into n targets, and over one source into the n
         targets), independent (the branch reads the stream through fresh weights), added."""
-        from dataclasses import replace
-
-        from ..along import summand_cosines, summed
-        from ..step_constants import StepRule, mix_uses, sum_kurtosis, summand_radial
+        from ..along import summand_cosines, summed, summed_energy
+        from ..step_constants import StepRule, mix_uses, sum_kurtosis, summand_gradient
         from .base import UnsupportedFirstStepError
         from .mix import STREAM_MOMENTS, mixed_stream
         stream, mixing, write, branch = xs
@@ -402,7 +400,7 @@ class HyperResidual(Primitive):
         sc.state(STREAM_MOMENTS)
         ctx = sc.ctx
         n, features = ctx.size(op.inputs[0].dims[0]), ctx.numel(op.inputs[3].dims)
-        mixed, mix_back = mixed_stream(sc, op, mixing, stream, n, n, features, 1.0)
+        mixed, mix_back = mixed_stream(sc, op, mixing, stream, n, n, features, 1.0, op.attrs["defect"] is None)
         written, write_back = mixed_stream(sc, op, write, branch, 1, n, features, ctx.factor(op))
         parts = [(mixed, mixed.rms ** 2), (written, written.rms ** 2)]
 
@@ -410,12 +408,13 @@ class HyperResidual(Primitive):
 
         def backward(g):
             # each part is one summand of the output, along which g's radial share is (as `add`'s)
-            d_mixing, d_stream = mix_back(replace(g, radial=summand_radial(g, cosines[0])))
-            d_write, d_branch = write_back(replace(g, radial=summand_radial(g, cosines[1])))
+            d_mixing, d_stream = mix_back(summand_gradient(g, cosines[0]))
+            d_write, d_branch = write_back(summand_gradient(g, cosines[1]))
             return d_stream, d_mixing, d_write, d_branch
         return StepRule(backward, rms=math.hypot(mixed.rms, written.rms), kurt=sum_kurtosis(mixed, written),
                         uses=mix_uses(sc, parts), structured=True,
-                        along=summed([(mixed.along, mixed.rms), (written.along, written.rms)], n))
+                        along=summed([(mixed.along, mixed.rms), (written.along, written.rms)], n),
+                        energy=summed_energy([(part.energy, part.along, part.rms) for part in (mixed, written)]))
 
     # ----- the infinite-width limit ----------------------------------------------------------------------------------
     def limit(self, op, model, xs, layer, name):

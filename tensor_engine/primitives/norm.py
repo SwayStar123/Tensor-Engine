@@ -6,6 +6,8 @@ import math
 from fractions import Fraction
 from typing import Literal, get_args
 
+import numpy as np
+
 from .. import lineage, provenance, rulelang, rules
 from ..errors import FirstStepRefused
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE,
@@ -72,6 +74,33 @@ def _eps(op, ctx=None) -> float:
 
 Kind = Literal["rms", "l2", "layer"]
 KINDS = get_args(Kind)
+
+
+NORM_ENERGY = Stated(
+    "normalised energy read as its mean",
+    "a normalisation's statistic is read at its expected mean square (1 / E|y|^2 for E[1 / |y|^2]) where the input's "
+    "per-use mean square varies over uses by a law not derived (`along.Energy`: a read of streams whose coefficients "
+    "vary per use, a mixing without exact column sums); the error is not bounded here")
+NORM_ENERGY_QUADRATURE = Stated(
+    "normalised energy by quadrature",
+    "where the input's per-use mean square varies over uses with fixed-count gates of a derived law (`along.Energy`), "
+    "the backward reads E[1 / |y|^2] on a fixed scrambled-Sobol draw of the gates (`along.DRAWS`, seeded by the op), "
+    "its error not bounded here; the gradient is independent of the statistic (gradient independence)")
+
+
+def _inverse_energy(energy, sc) -> tuple[float, float, float]:
+    """For the input's per-use mean square E (`along.Energy`, over its mean): E[1 / E], and the factors a gradient
+    divided by sqrt(E) per use takes on its mean absolute value, E[E^-1/2] / sqrt(E[1 / E]), and on its kurtosis,
+    E[E^-2] / E[1 / E]^2. 1 where it concentrates or its law is not derived (stated)."""
+    if not energy.derived:
+        sc.state(NORM_ENERGY)
+        return 1.0, 1.0, 1.0
+    if energy.samples is None:
+        return 1.0, 1.0, 1.0
+    sc.state(NORM_ENERGY_QUADRATURE)
+    inverse = float(np.mean(1.0 / energy.samples))
+    return (inverse, float(np.mean(energy.samples ** -0.5)) / math.sqrt(inverse),
+            float(np.mean(energy.samples ** -2.0)) / inverse ** 2)
 
 
 class Norm(Primitive):
@@ -407,7 +436,7 @@ class Norm(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..along import Along, fixed_dims
+        from ..along import CONCENTRATED, Along, fixed_dims
         from ..step_constants import GradientLaw, StepRule, Stat, dense_columns, scaled, with_profile
         refuse_unknown_gain(op)
         kind = op.attrs.get("norm_kind", "rms")
@@ -434,6 +463,7 @@ class Norm(Primitive):
         # correlation across them
         reduced = {d.name for d in op.attrs["over"].extents if isinstance(d, Dim)}
         whole = op.attrs["over"].groups == 1 and {d.name for d in fixed_dims(op.inputs[0].dims)} <= reduced
+        inverse, root, fourth = _inverse_energy(x.energy, sc)
         kept = x.along is not None and (whole or x.along.cov is None)
         if not kept or (kind == "layer" and x.along.mean and x.along.cov is not None):
             along = None
@@ -452,11 +482,15 @@ class Norm(Primitive):
             # one statistic per fixed-axis group makes it orthogonal per group, which one share does not represent
             removed = (1 + r * (2 - r)) / n if kind == "layer" else r * (2 - r) / n
             radial = None if g.radial is None or not whole else (1 - r) ** 2 * g.radial
+            factor = abs(gain) * math.sqrt(inverse / (ms + eps))        # E[1 / |y|^2] over E|y|^2's inverse
+            spread = {"radial": radial, "kurt": g.kurt * fourth}       # a per-use scale: a scale mixture
             if g.profile is None:
-                return (replace(scaled(g, abs(gain) / math.sqrt(ms + eps) * math.sqrt(1 - removed)), radial=radial),)
+                out = scaled(g, factor * math.sqrt(1 - removed))
+                return (replace(out, abs_mean=out.abs * root, **spread),)
             sc.state(NORM_PROFILE_FLOOR)
             floor = self._profile_floor(op, g, kind, r, n)          # its mean is 1 - removed
-            return (replace(with_profile(scaled(g, abs(gain) / math.sqrt(ms + eps)), floor), radial=radial),)
+            out = with_profile(scaled(g, factor), floor)
+            return (replace(out, abs_mean=out.abs * root, **spread),)
 
         def gradient(g):
             rows = ctx.numel(op.param.shape)
@@ -467,6 +501,7 @@ class Norm(Primitive):
             return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier, g, uses, False, xhat,
                                corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g))
         return StepRule(backward, gradient=None if op.param is None else gradient, kurt=x.kurt, inherit=True,
+                        energy=CONCENTRATED,
                         structured=True, along=along)
 
     def _profile_floor(self, op, g, kind, r, n):

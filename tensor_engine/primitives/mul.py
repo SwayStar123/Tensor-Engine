@@ -159,30 +159,27 @@ class Mul(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..along import elementwise_size, product
+        from ..along import elementwise_size, product, product_energy
         from ..step_constants import StepRule, product_stat
         from ..use_kernels import Uses
         a, b = xs
         ua, ub = sc.uses_of(a), sc.uses_of(b)
         # independent factors: the correlation of the product across uses is the product of the factors' (claims.MUL_FORWARD)
         out = Uses(ua.within * ub.within, ua.across_matrix * ub.across_matrix)
-        # and so are their second moments along fixed axes, for operands over the output's dims (else not derived)
-        same = all(t.dims == op.output.dims for t in op.inputs)
-
-        def along(p, q):
-            size = elementwise_size(op, (p, q), sc.ctx)
-            return None if size is None else product(p, q, size)
+        # and so are their second moments along fixed axes (`Graph.mul` takes operands of the output's dims)
+        size = elementwise_size(op, (a.along, b.along), sc.ctx)
 
         def backward(g):
-            # claims.MUL_FORWARD / MUL_BACKWARD: independent factors; the gradient of one factor is g times the other
-            # (g o b) . a = g . y with E y^2 = E a^2 E b^2: each factor's gradient keeps g's radial share (over the
-            # output's dims; a broadcast factor sums over the others, not derived)
-            radial = g.radial if same or g.radial == 1.0 else None
-            return tuple(replace(product_stat(sc, g, other), along=along(g.along, other.along), radial=radial)
+            # claims.MUL_FORWARD / MUL_BACKWARD: independent factors; the gradient of one factor is g times the other.
+            # (g o b) . a = g . y with E y^2 = E a^2 E b^2: each factor's gradient keeps g's radial share exactly, its
+            # lost direction y o b (oblique)
+            radial = {"radial": 1.0, "oblique": False} if g.radial == 1.0 else {"radial": g.radial, "oblique": True}
+            gsize = elementwise_size(op, (g.along, a.along, b.along), sc.ctx)
+            return tuple(replace(product_stat(sc, g, other), along=product(g.along, other.along, gsize), **radial)
                          for other in (b, a))
         # E|ab| = E|a| E|b|
         return StepRule(backward, abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out, structured=True,
-                        along=along(a.along, b.along))
+                        along=product(a.along, b.along, size), energy=product_energy(a.energy, b.energy))
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)

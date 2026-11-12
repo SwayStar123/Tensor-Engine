@@ -134,24 +134,21 @@ class Add(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from dataclasses import replace
-
-        from ..along import elementwise_size, sum_rms, summand_cosines, summed
-        from ..step_constants import StepRule, mix_uses, sum_kurtosis, summand_radial
+        from ..along import elementwise_size, sum_rms, summand_cosines, summed, summed_energy
+        from ..step_constants import StepRule, mix_uses, sum_kurtosis, summand_gradient
         uses = mix_uses(sc, [(x, x.rms ** 2) for x in xs]) if sum(x.rms ** 2 for x in xs) > 0 else None
         # independent operands over the output's dims: second moments along fixed axes add (else not derived)
         parts = [(x.along, x.rms) for x in xs]
-        size = elementwise_size(op, [a for a, _ in parts], sc.ctx)
-        along = None if size is None else summed(parts, size)
+        along = summed(parts, elementwise_size(op, [a for a, _ in parts], sc.ctx))
         # derived nonzero means add their cross term to the mean square, and to each summand's cosine with the sum
         means = [None if a is None else a.mean for a, _ in parts]
         rms = sum_rms(parts) if None not in means and any(means) else None
         cosines = summand_cosines(parts)
 
         def backward(g):                                    # claims.ADD_BACKWARD
-            kept = g.along if elementwise_size(op, (g.along,), sc.ctx) is not None else None
-            return tuple(replace(g, radial=summand_radial(g, cosine), along=kept) for cosine in cosines)
-        return StepRule(backward, kurt=sum_kurtosis(xs[0], xs[1]), uses=uses, structured=True, along=along, rms=rms)
+            return tuple(summand_gradient(g, cosine) for cosine in cosines)
+        return StepRule(backward, kurt=sum_kurtosis(xs[0], xs[1]), uses=uses, structured=True, along=along, rms=rms,
+                        energy=summed_energy([(x.energy, x.along, x.rms) for x in xs]))
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.add(xs[0], xs[1], name)

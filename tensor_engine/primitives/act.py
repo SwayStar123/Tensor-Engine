@@ -9,8 +9,8 @@ from fractions import Fraction
 import numpy as np
 
 from .. import claims, provenance, rulelang, rules
-from ..along import INDEPENDENT, Along
-from ..activations import ACTIVATIONS, key, member
+from ..along import INDEPENDENT, UNDERIVED_ENERGY, Along, Energy
+from ..activations import ACTIVATIONS, function, key, member, numpy_functions
 from ..assumptions import Stated, bounded_data, bounded_input_range, positive_input_floor, subgaussian_input
 from ..capture import Law
 from ..errors import DerivationError
@@ -394,13 +394,36 @@ class Act(Primitive):
             # their fn' factors (Mehler's map of the derivative), so a shared (mean) gradient keeps (E fn')^2 / E fn'^2 = hd(0)
             return (replace(mapped_signal(sc, g, z, hd, act_derivative_rms(fn, r), g.abs * act_derivative_abs(fn, r),
                                           g.kurt * act_derivative_kurtosis(fn, r)),
-                            along=_derivative_along(hd, correlation, g.along), radial=1.0),)
+                            along=_derivative_along(hd, correlation, g.along), **radial(g)),)
         # the output's correlation across uses is the activation's Mehler map of its input's, and so is that of its
         # entries along fixed axes, about the activation's mean
+        activation = ACTIVATIONS[op.attrs["fn"]]
+
+        def radial(g):
+            # (g o f'(x)) . x = g . f(x) for a positively homogeneous f, whose f'^2 and x^2 are independent (f' reads
+            # the sign): the share is kept exactly, its lost direction now f(x)'s (oblique) unless f is the identity;
+            # another activation's share is not derived
+            if g.radial == 1.0:
+                return {"radial": 1.0, "oblique": False}
+            if activation.scale != "homogeneous":
+                return {"radial": None}
+            return {"radial": g.radial, "oblique": g.oblique or not activation.preserves_values}
         h, correlation = act_corr_map(fn, r), _input_correlation(xs[0].along)
-        mean = act_moment(fn, 1, r) / math.sqrt(act_moment(fn, 2, r))
+        root = math.sqrt(act_moment(fn, 2, r))
+        mean = act_moment(fn, 1, r) / root
+        numpy = function(numpy_functions(), fn, lambda a: a.numpy)
+
+        def law(normal):
+            return numpy(r * normal) / root
+        # f(S v) = |S| f(+-v) for a homogeneous f: of a symmetric (zero-mean) input the energy's law is kept; otherwise
+        # it is not derived where the input's varies
+        energy = xs[0].energy
+        symmetric = xs[0].along is not None and xs[0].along.mean == 0.0
+        if not (energy.derived and energy.samples is None) and not (activation.scale == "homogeneous" and symmetric):
+            energy = UNDERIVED_ENERGY
         return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=mapped_uses(z, h),
-                        structured=True, along=_forward_along(xs[0].along, correlation, h, mean))
+                        structured=True, along=_forward_along(xs[0].along, correlation, h, mean, law),
+                        energy=Energy(energy.samples, derived=energy.derived))
 
     def limit(self, op, model, xs, layer, name):
         return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)
@@ -422,13 +445,13 @@ def _input_correlation(along):
     return along.cov
 
 
-def _forward_along(along, correlation, h, mean):
-    """The output's along: independent entries stay independent (their mean the activation's of a zero-mean input,
-    not derived for a nonzero one); correlated ones take the Mehler map of their correlation."""
+def _forward_along(along, correlation, h, mean, law):
+    """The output's along: independent entries stay independent (their mean and law the activation's of a zero-mean
+    Gaussian input, not derived for a nonzero one); correlated ones take the Mehler map of their correlation."""
     if along is None:
         return None
     if along.cov is None:
-        return Along() if along.mean else Along(mean)
+        return Along() if along.mean else Along(mean, law=law)
     if correlation is _UNDERIVED:
         return None
     second = h(correlation)

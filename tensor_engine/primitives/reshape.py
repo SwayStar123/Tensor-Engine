@@ -464,6 +464,7 @@ class Reshape(Gather, Primitive):
             def backward(g):
                 return (replace(features(g), along=None if structured(g.along) else INDEPENDENT),)
             return StepRule(backward, abs_mean=source.abs, kurt=source.kurt, inherit=True, structured=True,
+                            energy=source.energy,
                             along=None if structured(source.along) else source.along)
         axis, index = op.attrs["position_index"]
         if axis != 1:

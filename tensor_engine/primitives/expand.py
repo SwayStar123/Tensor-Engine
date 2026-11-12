@@ -139,7 +139,7 @@ class Expand(Gather, Primitive):
         return xs[0]
 
     def first_step(self, op, xs, y, sc):
-        from ..along import INDEPENDENT, Along, structured
+        from ..along import CONCENTRATED, INDEPENDENT, Along, copied_energy, structured
         from ..step_constants import StepRule
         from .base import UnsupportedFirstStepError
         copies = sc.ctx.numel(op.output.dims) / sc.ctx.numel(op.inputs[0].dims)
@@ -183,9 +183,19 @@ class Expand(Gather, Primitive):
                 per = float(np.mean(np.diag(summed)))
                 growing = copies * size / entries.size      # the copies along growing axes, independent
                 out = replace(g, rms=g.rms * math.sqrt(growing * per), along=Along(0.0, summed / per))
-            radial = None if g.radial is None else g.radial * copies * g.rms ** 2 / out.rms ** 2 if out.rms else 1.0
+            if g.radial is None:
+                radial = None
+            elif out.rms > 0:
+                radial = g.radial * copies * g.rms ** 2 / out.rms ** 2
+            else:
+                radial = 1.0
             return (replace(out, abs_mean=None, kurt=3.0, radial=radial),)
-        return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True, structured=True, along=along)
+        if any(d.size.powers for d in op.inputs[0].dims):
+            energy = xs[0].energy              # copies of a tensor with growing axes: the same mean square
+        else:                                   # fixed entries copied along growing axes: the mean of their squares
+            energy = copied_energy(xs[0], size, op.output.name) if projects else CONCENTRATED
+        return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True, structured=True, along=along,
+                        energy=energy)
 
     def limit(self, op, model, xs, layer, name):
         # a fixed linear map (new axes of copies, repeated entries); a growing axis repeated by a fixed ratio repeats

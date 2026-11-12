@@ -57,7 +57,7 @@ from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 import numpy as np
 
 from . import constants
-from .along import INDEPENDENT, Along, structured
+from .along import CONCENTRATED, INDEPENDENT, UNDERIVED_ENERGY, Along, Energy, structured
 from .assumptions import FIRST_STEP_COHERENCE_RATIOS, DataLaw, SpectralProbe, Stated
 from .errors import FirstStepRefused
 from . import init_law
@@ -132,8 +132,12 @@ class Stat:
     # its entries' second moments over its fixed-size feature axes (`along.Along`; None: not derived, possibly correlated)
     along: Along | None = field(default=Along(), compare=False, repr=False)
     # a gradient's: E (g . x)^2 / E g^2 per unit vector x along its forward tensor (1: independent of it; 0: orthogonal
-    # to it at every use, as a normalisation's input gradient; None: not derived)
+    # to it at every use, as a normalisation's input gradient; None: not derived); ``oblique``: that share came from a
+    # summand split with a cross term of means, so its lost direction is not the tensor's own (`summand_gradient`)
     radial: float | None = 1.0
+    oblique: bool = False
+    # its per-use mean square's variation over uses (`along.Energy`), which a normalisation reads as concentrated
+    energy: Energy = field(default=CONCENTRATED, compare=False, repr=False)
     # backward signals only: each feature coordinate's mean square over ``rms``^2 (row-major over the tensor's dims, mean
     # 1), the same at every use (a slice's zero padding, `Reshape.first_step`); coordinate i is sqrt(profile_i) times a
     # variable with this Stat's other moments. None: alike. Each primitive declares its map (`Primitive.first_step_profile`)
@@ -171,15 +175,17 @@ def with_profile(stat: Stat, ms: np.ndarray) -> Stat:
     return replace(scaled(stat, math.sqrt(mean)), profile=None if flat else profile)
 
 
-def summand_radial(g: Stat, cosine: float | None) -> float | None:
-    """The radial share of ``g`` along one summand of its forward tensor whose squared cosine with it is ``cosine``
-    (`along.summand_cosines`; None: not derived): g's lost share along the sum times that cosine. None where either is
-    not derived and g has lost any."""
+def summand_gradient(g: Stat, cosine: tuple[float | None, bool]) -> Stat:
+    """``g`` handed to one summand of its forward tensor (``cosine``: its squared cosine with the sum and whether the
+    split is oblique, `along.summand_cosines`): g's lost radial share times that cosine. Not derived (None) where either
+    is not, or where g's share already came from an oblique split: its lost direction is then not its tensor's, and a
+    radial share does not record which it is."""
+    value, oblique = cosine
     if g.radial == 1.0:
-        return 1.0
-    if g.radial is None or cosine is None:
-        return None
-    return 1.0 - (1.0 - g.radial) * cosine
+        return replace(g, oblique=False)
+    if g.radial is None or value is None or g.oblique:
+        return replace(g, radial=None)
+    return replace(g, radial=1.0 - (1.0 - g.radial) * value, oblique=oblique)
 
 
 def gaussian(ms: float) -> Stat:
@@ -609,6 +615,7 @@ class StepRule:
     # input gradient is independent along its fixed axes where all it is computed from is, and not derived else
     structured: bool = False
     along: Along | None = None
+    energy: Energy | None = None        # its output's (`Stat.energy`); None: concentrated where its inputs' are
 
 
 @dataclass
@@ -1320,11 +1327,16 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         classes = rule.classes if rule.classes is not None else xs[0].score_classes if rule.inherit else None
         positions = rule.positions if rule.positions is not None else (xs[0].positions if xs else sc.seq_len)
         along = rule.along if rule.structured else _undeclared(xs)
-        if factor < 0 and along is not None and along.mean:
-            along = replace(along, mean=-along.mean)
+        if factor < 0 and along is not None:
+            flipped = along.law
+            along = replace(along, mean=None if along.mean is None else -along.mean,
+                            law=None if flipped is None else lambda z: -flipped(z))
+        energy = rule.energy
+        if energy is None:
+            energy = CONCENTRATED if all(x.energy.derived and x.energy.samples is None for x in xs) else UNDERIVED_ENERGY
         stat = _correlated(Stat(y[0] if rule.rms is None else rule.rms, y[1], rule.abs_mean, rule.kurt, y1[1], uses,
                                 spectrum=None if probe is None else probe.forward.get((op.output.name, layer)),
-                                positions=positions, score_classes=classes, along=along))
+                                positions=positions, score_classes=classes, along=along, energy=energy))
         stats.append(stat)
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)
@@ -1552,7 +1564,8 @@ def _total(parts: list[Stat]) -> Stat:
                sum(wi * p.inv_width for wi, p in zip(w, active_parts)), positions=positions,
                loss_kernel=loss_kernel, key_uses=key_uses, along=_merged_along(active_parts, w),
                radial=None if any(p.radial is None for p in active_parts)
-               else sum(wi * p.radial for wi, p in zip(w, active_parts)))
+               else sum(wi * p.radial for wi, p in zip(w, active_parts)),
+               oblique=any(p.oblique and p.radial != 1.0 for p in active_parts))
     profiles = [p.profile for p in active_parts if p.profile is not None]
     if not profiles:
         return out

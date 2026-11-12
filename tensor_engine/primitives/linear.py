@@ -556,7 +556,7 @@ class Linear(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..init_law import InitLaw
-        from ..along import INDEPENDENT, structured
+        from ..along import GAUSSIAN, INDEPENDENT, structured
         from ..step_constants import GradientLaw, StepRule, dense_columns, mixed_gaussian, with_profile
         if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
@@ -590,8 +590,9 @@ class Linear(Primitive):
         # independent zero-mean rows: entries independent along the output axes, whatever the input's; input axes it
         # carries (not summed) keep their correlation, not derived here
         carried = len(op.inputs[0].dims) > len(summed_side(op))
-        return StepRule(backward, gradient=gradient, inherit=True, structured=True,
-                        along=None if carried and structured(x.along) else INDEPENDENT)
+        # W (S v) = S W v: the per-use energy's variation passes
+        return StepRule(backward, gradient=gradient, inherit=True, structured=True, energy=x.energy,
+                        along=None if carried and structured(x.along) else GAUSSIAN)
 
     def _row_profile(self, op, profile, copies, rows):
         """The weight rows' profile: the output profile's, the same on every prefix coordinate (a profile that differs
