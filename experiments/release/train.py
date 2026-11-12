@@ -407,12 +407,12 @@ def main(path):
     order = Order(train.windows(cfg.seq), cfg.seed)
     model = arms.construct(
         cfg,
-        sparse_moe=not cfg.dense_moe_benchmark,
+        fast=not cfg.dense_moe_benchmark,
         indexer_loss=cfg.arch == "deepseek",
     )
     info = arms.initialize(cfg, model)
-    if cfg.arch == "deepseek" and not cfg.dense_moe_benchmark:
-        arms.assert_sparse_matches_dense(model)
+    if not cfg.dense_moe_benchmark:
+        arms.assert_fast_matches_reference(model)
     model.to(device)
     stacks = model.blocks if cfg.arch == "llama" else list(model.enc) + list(model.dec)
     if cfg.act_ckpt:

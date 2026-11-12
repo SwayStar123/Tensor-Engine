@@ -2263,11 +2263,11 @@ def test_coord_trains_every_objective_the_graph_takes_as_a_loss_input():
     stacks = {"enc": "depth", "dec": "depth"}    # DeepSeekV41's block stacks, as traced
     cfg = coord._config(_coord_args(arch="deepseek", log2_lr=-10), "deepseek", "sp", 128, 1, [128, 256])
     tokens = torch.randint(0, cfg.vocab, (2, cfg.seq + 1), generator=torch.Generator().manual_seed(0))
-    model, groups, _ = arms.build(cfg, sparse_moe=False, indexer_loss=True)
+    model, groups, _ = arms.build(cfg, fast=False, indexer_loss=True)
     indexer = {name: p.detach().clone() for name, p in model.named_parameters() if ".indexer." in name}
     coord.measure(model, groups, tokens, 1, stacks, {})
     assert indexer and all(not torch.equal(p, dict(model.named_parameters())[name]) for name, p in indexer.items())
-    model, groups, _ = arms.build(cfg, sparse_moe=False)
+    model, groups, _ = arms.build(cfg, fast=False)
     with pytest.raises(ValueError, match="0 indexer terms for the forward's [1-9][0-9]* objectives"):
         coord.measure(model, groups, tokens, 1, stacks, {})
 

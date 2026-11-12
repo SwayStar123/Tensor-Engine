@@ -501,6 +501,24 @@ class Transform:
         """Its step size does not scale with the gradient: its output's gradient grade is 0 in every regime."""
         return {grade.gradient for grade in self.output.grades} == {0}
 
+    @property
+    def pins_flat_rank(self) -> bool:
+        """Flat entry/attainment readings retain counted rank. Only a separate primitive operator bound can avoid
+        that premise for an upper bound; entry exponents do not certify cached history (`with_rank_premise`)."""
+        return self.structure == Structure.FLAT and self.cap != ONE
+
+    @property
+    def fixed_multiple(self) -> bool:
+        """Its step is a fixed (gradient-free) multiple of its inner part's, so its coefficients rest on that part's
+        rank exactly as the part's own do: it adds no counted-rank premise of its own (`with_rank_premise`). The
+        shape-constant subset of `Wrapper.scalar_multiple`."""
+        return False
+
+    def operator_bound(self, fi: Mono, fo: Mono) -> Mono | None:
+        """A rank-independent RMS operator upper-bound exponent per unit lr, for every input and history.
+        None unless this primitive explicitly certifies it; wrappers must declare their own bound."""
+        return None
+
     def needs_attained_step(self, capture_kept: bool = True) -> bool:
         """Whether its derived step rests on `attained step magnitude`: it is damped (eps enters its step) or its size
         is gradient-free, and none of its own assumptions entails it; not ``capture_kept``, its capture is the
@@ -656,6 +674,19 @@ def _entails_attainment(assumptions) -> bool:
     return any(ATTAINED_STEP_MAGNITUDE in s.entails for s in assumptions)
 
 
+def with_rank_premise(transform: Transform, assumptions: tuple, rank_source: tuple) -> tuple:
+    """``assumptions`` plus the flat step's counted-rank premise, unless ``rank_source``
+    (the assumptions of the part whose rank the step has) already premises that rank or the step is a fixed multiple
+    of that part's (`Transform.fixed_multiple`)."""
+    if transform.fixed_multiple:
+        return assumptions
+    premise = flat_rank_premise(transform.cap)
+    sourced = any(s in RANK_PREMISES or s.rank_one_lift for s in rank_source)
+    if premise is None or sourced or not transform.pins_flat_rank:
+        return assumptions
+    return (*assumptions, premise)
+
+
 def reduced(assumptions) -> tuple:
     """``assumptions`` without repeats and without those another of them entails (`Stated.entails`)."""
     unique = tuple(dict.fromkeys(assumptions))
@@ -736,7 +767,7 @@ class Wrapper(Transform):
 
     @property
     def assumes(self):
-        return reduced(self.inner.assumes + tuple(self.own_assumptions))
+        return reduced(with_rank_premise(self, self.inner.assumes + tuple(self.own_assumptions), self.inner.assumes))
 
     @property
     def keeps_row_space(self):
@@ -1343,22 +1374,39 @@ FLAT_SPECTRUM = Stated(
     "sets the effective rank by its decay (findings 2026-10-02). For `Ops.orthogonalise` ||O||_F^2 ~ r is proved "
     "in part (the upper half for any spectrum, the lower half under the saturated branch's hypothesis); nothing is "
     "proved for calculus.Rotated.",
-    consequence=("muon_operator_norm", "muon_rank_cap", "newton_schulz_spectral", "newton_schulz_band"))
+    consequence=("muon_operator_norm", "muon_rank_cap", "newton_schulz_spectral", "newton_schulz_band"),
+    gradient_rank=True)
 FLAT_GRADIENT_SPECTRUM = Stated(
     "flat_gradient_spectrum",
     "A gradient block of rank R has its Frobenius norm spread evenly over its r = min(R, b_in, b_out) singular values "
     "(claims.FLAT_SINGULAR_VALUE), which Shampoo and two-sided SOAP at a rank other than one map; a decaying "
     "gradient spectrum breaks it like Muon's flat spectrum.",
-    consequence=("flat_singular_value",))
+    consequence=("flat_singular_value",), gradient_rank=True)
 FULL_RANK_GRADIENT = Stated(
     "full_rank_gradient",
     "Each step's gradient has rank R >= every fan: uses per step at least both fans, inputs and backward signals "
     "spanning them (a fixed-size input set such as vocab < width caps R). Declared uses per step and distinct inputs "
-    "set the rank instead (`declared_rank`, `full_rank_reading`); with neither it is stated.")
+    "set the rank instead (`declared_rank`, `full_rank_reading`); with neither it is stated.", gradient_rank=True)
+CAPPED_RANK_GRADIENT = Stated(
+    "capped_rank_gradient",
+    "Each step's gradient reaches its counted rank min(R, b_in, b_out) (a declared `ExactRank`: r): a cap bounds it "
+    "above only. Declared counts below the cap set the rank instead (`declared_rank`); otherwise it is stated.",
+    gradient_rank=True)
 RANK_ONE_GRADIENT = Stated(
     "rank_one_gradient",
     "Each step's gradient has rank Θ(1): a fixed number of examples and positions per step as the fans grow (Qiu et "
-    "al.'s model; the Tensor Programs limit's fixed batch).")
+    "al.'s model; the Tensor Programs limit's fixed batch).", gradient_rank=True)
+
+
+RANK_PREMISES = (FULL_RANK_GRADIENT, CAPPED_RANK_GRADIENT, RANK_ONE_GRADIENT)
+
+
+def flat_rank_premise(cap) -> Stated | None:
+    """The premise of a flat step's counted rank: no cap, `FULL_RANK_GRADIENT`; a
+    declared cap or rank, `CAPPED_RANK_GRADIENT`; none for rank one or a rank read off the graph (`RANK_READING`)."""
+    if cap == ONE or (isinstance(cap, ExactRank) and cap.read):
+        return None
+    return FULL_RANK_GRADIENT if cap is None else CAPPED_RANK_GRADIENT
 
 
 def _checked_rank(owner: str, rank, block=None):
@@ -1382,25 +1430,28 @@ RANK_READING = Stated(
     "rank reading",
     "rank='auto' reads the gradient's rank r = min(R, b_in, b_out) at the base build: R the parameter's outer-product "
     "terms per step summed over its uses (a routed member's: the share k / N selecting it), capped by the distinct "
-    "inputs they read (a vocab smaller than the width), b_in, b_out its read fans. r is the term smallest there, with "
-    "its exponents (`ExactRank`: not re-minned with the fans by exponents); a shrinking R (a routed share) holds until "
+    "inputs they read (a vocab smaller than the width), b_in, b_out its read fans. These counts bound the rank above, "
+    "read as the rank only if the terms' inputs and backward signals span r directions. r is the term smallest there, "
+    "with its exponents (`ExactRank`: not re-minned with the fans by exponents); a shrinking R (a routed share) holds until "
     "it falls below one term per step (`ROUTED_SELECTION`). Past a crossover (`Derivation.crossovers`) "
     "another term is the smallest and its regime's exponents apply: the derived ones do not transfer across it. Read "
-    "at step one (one lag); past it the momentum history lifts R (`LAG_LIFT`).")
+    "at step one (one lag); past it the momentum history lifts R (`LAG_LIFT`).", gradient_rank=True)
 
 LAG_LIFT = Stated(
     "lag lift",
     "Past step one R is L R, L = sum_k a_k^2 / a_0(1)^2 over the outermost transform's per-lag amplitudes "
     "(`Transform.lag_response`), within [min(1, inf_t L_t), sup_t L_t] of its partial counts (`lag_bounds`); each "
     "side's crossing is the more conservative end's. Premise: the lags bring fresh directions while L R is below the "
-    "term it meets. Without a per-lag response L is undetermined and each crossing R could move is unknown.")
+    "term it meets. Without a per-lag response L is undetermined and each crossing R could move is unknown.",
+    gradient_rank=True)
 
 INPUT_SET_DRIFT = Stated(
     "input set drift",
     "Past step one a distinct-input cap V whose inputs depend on trained parameters is not a bound: their values drift "
     "across the momentum window, so the lags' inputs span more than V directions (measured on tanh(W_in E[tok]): "
     "||O||_F^2 up to x3 over the horizon at a large lr); where it is a term its crossings past step one are unknown, "
-    "like an undetermined lift's. A cap on fixed inputs (a lookup through parameter-free ops) holds at every step.")
+    "like an undetermined lift's. A cap on fixed inputs (a lookup through parameter-free ops) holds at every step.",
+    gradient_rank=True)
 
 
 @dataclass(frozen=True)
@@ -1640,6 +1691,10 @@ def full_rank_reading(geometry: ParamGeometry) -> RankReading | None:
                        (*fans, cap), tuple((axis, r.get(axis)) for axis in axes), geometry.input_drifts)
 
 
+def _cap_size(cap: Mono | ExactRank) -> Mono:
+    return cap.r if isinstance(cap, ExactRank) else cap
+
+
 def counts_declared(geometry: ParamGeometry) -> bool:
     """Whether the graph declares every count rank "auto" reads (`read_rank`): the uses per step (a trace's or a
     measurement's base_uses), the fans' and the distinct inputs' base sizes, a routed share. There a rank "full" that
@@ -1649,10 +1704,13 @@ def counts_declared(geometry: ParamGeometry) -> bool:
     return None not in bases and UNRECORDED not in geometry.routed
 
 
-def declared_rank(assumes: tuple, geometry: ParamGeometry) -> bool:
-    """Whether rules resting on ``assumes`` read their rank "auto": they rest on a full rank (`FULL_RANK_GRADIENT`) and
-    the graph declares the counts that read it (`counts_declared`), which cap R, so they are used, not overridden."""
-    return FULL_RANK_GRADIENT in assumes and counts_declared(geometry)
+def declared_rank(assumes: tuple, geometry: ParamGeometry, transform: Transform) -> bool:
+    """Whether rules resting on ``assumes`` read their rank "auto": they rest on a full or capped rank
+    (`FULL_RANK_GRADIENT`, `CAPPED_RANK_GRADIENT`), the graph declares the counts that read it (`counts_declared`), and
+    under ``transform``'s cap those counts bind below it (else the cap stays, its premise stated)."""
+    if not {FULL_RANK_GRADIENT, CAPPED_RANK_GRADIENT} & set(assumes) or not counts_declared(geometry):
+        return False
+    return transform.cap is None or read_rank(geometry, transform).chosen.size.le(_cap_size(transform.cap))
 
 
 def full_rank_premise(assumes: tuple, geometry: ParamGeometry) -> RankReading | None:
@@ -1961,6 +2019,12 @@ class Orthogonal(Transform):
         (sing,) = FLAT_SINGULAR_VALUE.exponent(frob=ONE, rank=rank)
         return _spectral_entry(sing, rank, fi, fo)
 
+    def operator_bound(self, fi, fo):
+        # Only the square, nominal-full-rank polar rule: ||P(M)||_op <= 1 at every rank, including zero.
+        if self.cap is None and fi == fo and self.branch == "polar" and self.orthogonaliser.rules.unit_operator_bound:
+            return ONE
+        return None
+
     def eps(self, g, fi, fo):
         if self.orthogonaliser.rules.eps_inert:
             return None
@@ -2260,7 +2324,7 @@ DEGENERATE_EIGENBASIS = Stated(
     "eigh picks any orthonormal basis of a repeated eigenvalue's eigenspace (on rank-deficient statistics, as on every "
     "non-square first step, the null space) by roundoff, so a gradient reaching it is normalised per coordinate of an "
     "arbitrary basis and the step is no exact function of L, R, the gradient and eps (tests/test_grades.py). Read as "
-    "changing no exponent: another basis re-mixes O(1) entries within the space.")
+    "changing no exponent: another basis re-mixes O(1) entries within the space.", gradient_rank=True)
 
 
 @dataclass(frozen=True)
@@ -2570,7 +2634,7 @@ class Grafted(Transform):
         probe = (Mono.of(gradient=1), Mono.of(fan_in=1), Mono.of(fan_out=1))
         epses = {eps for part in (self.norm, self.direction) if (eps := part.eps(*probe)) is not None}
         shared = (SHARED_DAMPING,) if len(epses) == 2 else ()
-        return reduced(norm + self.direction.assumes + shared)
+        return reduced(with_rank_premise(self, norm + self.direction.assumes + shared, self.direction.assumes))
 
     @property
     def structure(self):
@@ -2598,6 +2662,13 @@ class Grafted(Transform):
     def transposed(self):
         return Grafted(self.norm.transposed(), self.direction.transposed())
 
+    @property
+    def fixed_multiple(self) -> bool:
+        return self.norm == self.direction        # equal parts execute the same step: the graft adds no scale
+
+    def operator_bound(self, fi, fo):
+        return self.direction.operator_bound(fi, fo) if self.fixed_multiple else None
+
     def resolved(self, geometry):
         return Grafted(self.norm.resolved(geometry), self.direction.resolved(geometry))
 
@@ -2609,6 +2680,12 @@ class Grafted(Transform):
     def entry(self, g, fi, fo):
         (out,) = GRAFT_NORM.exponent(norm_entry=self.norm.entry(g, fi, fo))
         return out
+
+    def full_rank(self):
+        return Grafted(self.norm.full_rank(), self.direction.full_rank())
+
+    def full_rank_rms(self, rows, cols):
+        return self.norm.full_rank_rms(rows, cols)      # its Frobenius norm is the norm part's
 
     def eps(self, g, fi, fo):
         """Its parts' one eps: the smaller damped quantity's on every ray (`SHARED_DAMPING`)."""
@@ -2766,7 +2843,7 @@ class Chain(Optimizer):
     def _unresolved(self, param, geometry: ParamGeometry) -> Transform:
         """Its transform for ``param`` with a full rank the graph's counts read (`declared_rank`)."""
         transform = self.transform if param.is_matrix else self.vectors
-        if transform.unresolved_rank or not declared_rank(transform.assumes, geometry):    # "auto": no assumes yet
+        if transform.unresolved_rank or not declared_rank(transform.assumes, geometry, transform):  # "auto": no assumes
             return transform
         return with_settings(transform, rank="auto")
 
@@ -2903,6 +2980,8 @@ class Constraint:
     constraint = None           # `EngineOptimizer`'s group key: how the retraction goes beyond the sphere's
     fixed_radius = True         # the radius replaces weight decay and the second-moment normalisation
     caps_spectral_norm = False  # `Assignment.lr` checks the derived step fits under the init's spectral norm
+    # its retraction is the Frobenius nearest point of a convex set holding the decayed W: ||P(x) - W||_F <= ||x - W||_F
+    nonexpansive_retraction = False
     # the step leaves the transform's row space by a share no bound controls (docs/todo.md item 13): a retraction adds
     # -(<W, U> / r^2) W to first order (Stiefel: -W sym(W^T U) / s^2), a binding clip changes the singular values
     keeps_row_space = False
@@ -2981,10 +3060,11 @@ class Manifold(Constraint):
         return r.mu - r.sigma if self.step == "normalized" else inner_lr()
 
     def stated_for(self, structure, cap):
-        """A normalised step's lr is its update's entry scale, which a flat update's counted rank sets (a rank-r
-        normalised step's spectral norm is ~ R / sqrt(r)): at no cap, `FULL_RANK_GRADIENT`."""
-        full = self.step == "normalized" and structure == Structure.FLAT and cap is None
-        return self.assumes + ((FULL_RANK_GRADIENT,) if full else ())
+        """A normalised step's lr is its update's entry scale, so a flat update's operator carries its actual rank:
+        its counted rank is a premise (`flat_rank_premise`) unless it is one or read off the graph."""
+        read = cap == ONE or (isinstance(cap, ExactRank) and cap.read)
+        pinned = self.step == "normalized" and structure == Structure.FLAT and not read
+        return self.assumes + ((flat_rank_premise(cap),) if pinned else ())
 
     def eps(self, inner):
         return None if self.undamped else inner()
@@ -3052,6 +3132,7 @@ class SpectralBall(Constraint):
     constraint = "spectral_ball"
     fixed_radius = False
     caps_spectral_norm = True
+    nonexpansive_retraction = True      # clipping singular values at r is the Frobenius projection onto the ball
     description = "spectral-norm ball with raw steps"
 
 
@@ -3070,7 +3151,8 @@ class Assignment(Optimizer):
         for applies, optimizer, manifold in self.rules:
             if applies(param, geometry):
                 manifold = manifold if manifold is not None and manifold.holds(param) else None
-                if declared_rank(self._manifold_stated(param, geometry, optimizer, manifold), geometry):
+                stated = self._manifold_stated(param, geometry, optimizer, manifold)
+                if declared_rank(stated, geometry, optimizer.transform_for(param, geometry)):
                     optimizer = optimizer.with_settings(rank="auto")
                 if manifold is not None and manifold.step == "tangent":
                     transform = optimizer.transform_for(param, geometry)

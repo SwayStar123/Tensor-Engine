@@ -6,6 +6,8 @@ from dataclasses import MISSING, asdict, dataclass, fields
 import json
 from pathlib import Path
 
+from experiments.models.llama import MIXERS
+
 
 @dataclass(frozen=True)
 class RunConfig:
@@ -57,6 +59,8 @@ class RunConfig:
     scan_role: str | None = None
     dense_moe_benchmark: bool = False
     nested_init: bool = False    # draw every random init tensor as a nested slice keyed by the seed
+    mixer: str = "attention"     # Llama's token mixer
+    granularity: int = 0         # Llama's FFN: 0 dense SwiGLU, g > 0 routed experts at granularity g
 
     def __post_init__(self):
         choices = {
@@ -65,6 +69,7 @@ class RunConfig:
             "arm": {"sp", "mup", "engine"},
             "parallel": {"ddp", "fsdp"},
             "gauge": {"mup", "unit"},
+            "mixer": set(MIXERS),
         }
         for name, allowed in choices.items():
             if getattr(self, name) not in allowed:
@@ -75,6 +80,10 @@ class RunConfig:
             raise ValueError(
                 f"name must be a non-empty run directory name, got {self.name!r}"
             )
+        if isinstance(self.granularity, bool) or not isinstance(self.granularity, int) or self.granularity < 0:
+            raise ValueError(f"granularity must be a non-negative integer, got {self.granularity!r}")
+        if self.arch != "llama" and (self.mixer != "attention" or self.granularity):
+            raise ValueError("mixer and granularity are Llama variants")
         if len(self.betas) != 2:
             raise ValueError(f"betas must contain two values, got {self.betas!r}")
         object.__setattr__(

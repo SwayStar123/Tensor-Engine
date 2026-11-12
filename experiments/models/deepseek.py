@@ -32,6 +32,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from experiments.models.llama import sparse_swiglu_route
 from tensor_engine.activations import sqrt_softplus
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.keymask import keymask, objective
@@ -106,29 +107,14 @@ class MoE(nn.Module):
     def forward(self, x):
         scores = sqrt_softplus(self.router(x))
         if self.sparse_moe:
-            routed = self._sparse(x, scores)
+            routed = sparse_swiglu_route(x, scores, self.k, self.w_gate, self.w_up, self.w_down, self.scale,
+                                         self.balance)
             return routed + self.shared_down(F.silu(self.shared_gate(x)) * self.shared_up(x))
         hidden = F.silu(grouped_linear(x, self.w_gate)) * grouped_linear(x, self.w_up)
         routed = route(scores, grouped_linear(hidden, self.w_down, batched=True), self.k, normalize=True,
                        scale=self.scale, bias=self.balance)
         return routed + self.shared_down(F.silu(self.shared_gate(x)) * self.shared_up(x))
 
-    @torch.compiler.disable
-    def _sparse(self, x, scores):
-        selected = (scores + self.balance).detach().topk(self.k, dim=-1).indices
-        weights = scores.gather(-1, selected)
-        weights = weights / weights.sum(dim=-1, keepdim=True) * self.scale
-        flat_x = x.reshape(-1, x.shape[-1])
-        flat_selected = selected.reshape(-1, self.k)
-        flat_weights = weights.reshape(-1, self.k)
-        output = torch.zeros_like(flat_x)
-        for expert in range(self.w_gate.shape[0]):
-            token, slot = torch.where(flat_selected == expert)
-            expert_x = flat_x.index_select(0, token)
-            hidden = F.silu(F.linear(expert_x, self.w_gate[expert])) * F.linear(expert_x, self.w_up[expert])
-            value = F.linear(hidden, self.w_down[expert]) * flat_weights[token, slot, None]
-            output.index_add_(0, token, value.to(output.dtype))
-        return output.view_as(x)
 
 
 class GroupedOutput(nn.Module):

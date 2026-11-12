@@ -220,7 +220,8 @@ class Stated:
     rules read at its asymptote 1, its closed form (op, size, uses, degrees) -> the factor (`crossover.Rise`).
     ``rank_one_lift``: the rule it accompanies reads an update flat over min(fan_in, fan_out) directions, so a rank-one
     step (a first step with one use) is larger by that rank's square root (`bounds`); declared on the assumption, not
-    derived; not part of its identity.
+    derived; not part of its identity. ``gradient_rank``: it is a premise on the gradient's rank or spectrum (what a
+    flat update's operator reads, `solve._descriptor_operators`); not part of its identity.
 
     Evidence (`rung` validates it; at most one kind): ``references``: claims listing it in `Claim.discharges`.
     ``check``: a `validate` function listing it in ``checks``. ``irreducible``: set by `supplied` where the input
@@ -232,6 +233,7 @@ class Stated:
     entails: tuple = field(default=(), compare=False, repr=False)
     rise: Callable | None = field(default=None, compare=False, repr=False)
     rank_one_lift: bool = field(default=False, compare=False, repr=False)
+    gradient_rank: bool = field(default=False, compare=False, repr=False)
     references: tuple[str, ...] = ()
     check: str = ""
     irreducible: Irreducible | None = None
@@ -645,13 +647,66 @@ GROWN_MAP_ATTAINMENT = Stated(
 
 GROWN_MAP_NEAR_IDENTITY = Stated(
     "grown-map near identity",
-    "For every depth L and block l, assume the grown map's full operator norm ||A_l^(L) - I|| is at most its "
-    "engine-computed aligned action scale (not implied by one propagated direction or by low rank). A residual "
-    "requires that scale at most L^-1 (claims.FORCED_RESPONSE_NEAR_IDENTITY); a multi-stream residual requires the "
-    "same, its transport being nonexpansive in l1, up to the stream count (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT; the "
-    "e^K bound by discrete Gronwall is not formalised); an update without the applied check states `grown response "
-    "unchecked`.",
+    "For one K over every depth L and block l, on one common event, the grown map has ||A_l^(L) - I|| <= K / L "
+    "(claims.FORCED_RESPONSE_NEAR_IDENTITY at p = -1); a multi-stream residual requires the same, its transport being "
+    "nonexpansive in l1, up to the stream count (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT; the e^K bound by discrete "
+    "Gronwall is not formalised), and does not supply it (an exact consensus mix still compounds (1 + a)^L). The engine "
+    "checks only a block's tested change against L^-1, which does not bound the sandwiched gate term W2^0 (D - D0) "
+    "W1^0, the init factors or each update's operator (`grown update operator`); claims.GROWN_STEP_CERTIFICATE's "
+    "sufficient budgets (first layer 1 / (L sqrt(h))) are not checked. An update without the applied check states "
+    "`grown response unchecked`.",
     consequence=("forced_response_near_identity",),
+    special_cases=("grown_depth_certificate", "grown_step_certificate", "grown_block_jacobian"),
+)
+
+# decided, never stated (`Derivation.decided`): a grown map's update operator certified at its tested gain, or refuted
+GROWN_UPDATE_OPERATOR = Stated(
+    "grown update operator",
+    "A grown map's update RMS operator norm is within a constant of its tested gain: the per-matrix part of `grown-map "
+    "near identity`, decided per use (`solve._decide_grown_operators`) or stated by structure (below).")
+
+# The update-operator part of `GROWN_MAP_NEAR_IDENTITY`, per update structure (`rules.grown_operator`)
+SIGN_UPDATE_OPERATOR = Stated(
+    "grown update operator: sign",
+    "A sign-like update's RMS operator norm is within a constant of its tested gain n / sqrt(t), t = min(P_eff, n). In "
+    "the Gaussian sign model (S_ij = sign(g_i^T Lambda^1/2 h_j), iid Gaussian g_i, h_j, Lambda != 0) a theorem (not "
+    "formalised) gives, with probability >= 1 - 6 exp(-min(m, n) / (128 pi^2)), F / (64 pi^1.5) <= ||S||_op <= 512 F, "
+    "F = max(sqrt(m n / P_*), sqrt(m) + sqrt(n)), P_* <= P_eff the best-direction coherence; so this needs t = O(P_*) "
+    "and t = O(fan_out), and tested positions do not certify it. That event is per matrix, not the common one over "
+    "depths `grown-map near identity` assumes.",
+    special_cases=("normalized_update_operator",),
+)
+
+INDEPENDENT_UPDATE_OPERATOR = Stated(
+    "grown update operator: independent",
+    "An independent update's RMS operator norm is within a constant of its tested gain sqrt(n): for iid Rademacher or "
+    "normalised Gaussian entries it is sqrt(n) (1 + sqrt(n / m)) (1 + o_P(1)) as sqrt(m) + sqrt(n) -> infinity, "
+    "uniformly in the aspect ratio (Bai-Yin, not formalised; a distributional limit, not a samplewise bound nor the "
+    "common event over depths `grown-map near identity` assumes), so this needs fan_in = O(fan_out); entries drawn iid "
+    "and then normalised can be heavy-tailed and outgrow it.",
+    special_cases=("normalized_update_operator",),
+)
+
+# The parts of an executed step outside its transform's (`solve._descriptor_operators` states them)
+RETRACTED_UPDATE_OPERATOR = Stated(
+    "grown update operator: retraction",
+    "A constrained step's executed change adds its retraction's term (a sphere's: a multiple of W), whose RMS operator "
+    "is assumed within the transform's tested gain: along a spectrally coherent W it can exceed it by ~sqrt(n). "
+    "A raw sphere also needs its iterates to stay on the fixed-radius set; the executed zero-vector handling does not "
+    "establish this invariant. A raw Stiefel step also needs equal singular values at the previous iterate; "
+    "post-step coordinate scaling can break this invariant even when the stored radius is reset to its new norm.")
+
+DECAYED_UPDATE_OPERATOR = Stated(
+    "grown update operator: decay",
+    "Decoupled weight decay adds -lr wd W to the step; its RMS operator lr wd ||W||_R is assumed within the "
+    "transform's tested gain. The engine's lr wd = Theta(1) sizes it by the init, not the update (~sqrt(L) over an "
+    "update at depth L), and a spectrally coherent W (||W||_op ~ ||W||_F) adds ~sqrt(n).")
+
+FRACTIONAL_UPDATE_OPERATOR = Stated(
+    "grown update operator: fractional coherence",
+    "An update read with a fractional coherence has its RMS operator norm within a constant of its tested gain (only "
+    "the bounds max(sqrt(n), n / sqrt(m)) <= ||U||_R <= n are proved).",
+    special_cases=("normalized_update_operator",),
 )
 
 # Exact arithmetic (`copies.exact_copies`, `solve.derive_for`). A zero that is a product with an exact zero (the zero-init
