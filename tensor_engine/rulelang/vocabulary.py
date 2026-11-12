@@ -200,6 +200,8 @@ FLAGS: dict[str, Callable] = {
     "has_param": lambda env: env.p is not None,
     # the op declares a parameter, whatever the call reads
     "owns_param": lambda env: env.op.param is not None,
+    # norm: a fixed zero gain, so its output is the constant 0
+    "zero_gain": lambda env: env.op.attrs.get("constant_gain", 1.0) == 0,
     # inputs 0 and 1 are the same tensor (a self-contraction)
     "same_inputs": lambda env: len(env.op.inputs) >= 2 and env.op.inputs[0] is env.op.inputs[1],
     # true only while the solver builds its LP (the factor is a variable); never in the Mono-only Lean model

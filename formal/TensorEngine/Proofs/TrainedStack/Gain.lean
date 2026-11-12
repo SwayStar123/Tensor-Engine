@@ -16,7 +16,6 @@ import TensorEngine.Proofs.TrainedDeep.GainsRay
 import TensorEngine.Proofs.TrainedDeep.Gauss
 import TensorEngine.Proofs.TrainedDeep.HypCore
 
-set_option linter.unusedVariables false
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false

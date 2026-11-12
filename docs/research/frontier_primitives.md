@@ -45,8 +45,8 @@ contraction queries.
     row-normalised states, the weighted-L2 bound needs the marginal-oscillation summability (H_osc); Lean targets
     listed there; eps > 0: S3 and (H_osc) proved (`Proofs/SinkhornSensitivity/`);
   - S5b (copied-stream column sums, eps > 0): proved, eps C rho^(K-1) (claims.SINKHORN_COLUMN_SENSITIVITY);
-  - the DeepSeek P3.2 damping case now derives, but its damping step hits `ScaleTooComplex` (33 > 32 monomials in
-    `route.delta` via the `MUL_DELTA` present claim); `tests/test_damping_regime.py` pins it;
+  - the DeepSeek P3.2 damping case: capped built shares pinned at the bound, the damping report runs (P3.2 an expected
+    failure);
   - centered backward remains conservative for input-dependent or random Jacobians (`dropout`, `delta_rule`, `route`,
     `pool`, `depth_read`); each can tighten only with an additional law for its masks, selections, winners, state, or
     mixing weights. RoPE remains conservative when its rotary dimension is the copy axis because its

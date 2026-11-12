@@ -12,7 +12,6 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedStack.GainThm
 import TensorEngine.Proofs.TrainedStack.Witness
 
-set_option linter.unusedVariables false
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
@@ -51,15 +50,15 @@ theorem pngain_gainHist {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb
   have hb1' : b1 < 1 := by nlinarith [sq_nonneg b1]
   have hb2' : 0 < b2 := lt_of_le_of_lt (sq_nonneg b1) hb
   exact ⟨b1, b2, ε, t, fun _ N => c * N ^ a, fun _ N => c * N ^ (0 : ℝ), fun N => |c * N ^ a|,
-    fun N => |c * N ^ (0 : ℝ)|, hb1, hb1', hb2', hb2, hε, ht, fun s _ _ N => ⟨le_rfl, le_rfl⟩,
-    fun l => ⟨fun _ _ _ _ => 1, fun N ω j => rfl, fun N ω j => rfl⟩,
-    ⟨fun _ _ _ _ => 1, fun N ω j => rfl, fun N ω j => rfl⟩, hup, hupF⟩
+    fun N => |c * N ^ (0 : ℝ)|, hb1, hb1', hb2', hb2, hε, ht, fun _ _ _ _ => ⟨le_rfl, le_rfl⟩,
+    fun _ => ⟨fun _ _ _ _ => 1, fun _ _ _ => rfl, fun _ _ _ => rfl⟩,
+    ⟨fun _ _ _ _ => 1, fun _ _ _ => rfl, fun _ _ _ => rfl⟩, hup, hupF⟩
 
 theorem gainHist_measurable (b1 b2 ε : ℝ) (t : ℕ) (c a : ℝ) : GainMeas (gainHist b1 b2 ε t c a) :=
-  fun N => ⟨aestronglyMeasurable_const, aestronglyMeasurable_const⟩
+  fun _ => ⟨aestronglyMeasurable_const, aestronglyMeasurable_const⟩
 
 theorem gainHist_fix (b1 b2 ε : ℝ) (t : ℕ) (c a : ℝ) (N : ℝ) (τ : Om N → Om N) :
-    GainFix (gainHist b1 b2 ε t c a) N τ := fun ω => ⟨rfl, rfl⟩
+    GainFix (gainHist b1 b2 ε t c a) N τ := fun _ => ⟨rfl, rfl⟩
 
 /-- **The gain steps are nonzero**: for c ≠ 0 at every width N > 0 (and the grown part when t >= 2). -/
 theorem gain_nonzero {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1) (hε : 0 ≤ ε) {t : ℕ}
@@ -94,8 +93,8 @@ theorem witness_one_gain {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (h
   have hb2' : 0 < b2 := lt_of_le_of_lt (sq_nonneg b1) hb
   exact prenorm_trained_one_gain_natural r_nonneg (histNet_base0 hb1 hb1' hb2' hb2 hε ht c)
     (pngain_gainHist hb1 hb hb2 hε ht c 0 (uS := 0) (by ring)) (wnet_isGauss _ _) indep_Ze hasLaw_Ze
-    (fun N l hl => indep_Za hl) (fun N l hl => hasLaw_Za hl) (fun N l hl => indep_Zb hl)
-    (fun N l hl => hasLaw_Zb hl) indep_Zo hasLaw_Zo
+    (fun _ _ hl => indep_Za hl) (fun _ _ hl => hasLaw_Za hl) (fun _ _ hl => indep_Zb hl)
+    (fun _ _ hl => hasLaw_Zb hl) indep_Zo hasLaw_Zo
 
 /-- **`prenorm_gain_adam_trained_alpha_half_sym` has instances with nonzero histories** (the blocks' gains' lr c depth^-1/2). -/
 theorem witness_half_gain {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1) (hε : 0 ≤ ε) {t : ℕ}
@@ -110,13 +109,13 @@ theorem witness_half_gain {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (
   have hb2' : 0 < b2 := lt_of_le_of_lt (sq_nonneg b1) hb
   exact prenorm_trained_half_sym_gain_natural r_nonneg (histNetH_base0 hb1 hb1' hb2' hb2 hε ht c)
     (pngain_gainHist hb1 hb hb2 hε ht c (-(1 / 2)) (by rw [val_depth]; push_cast; ring)) (wnet_isGauss _ _)
-    measurable_Ze (fun N l hl => measurable_Za l N) (fun N l hl => measurable_Zb l N) measurable_Zo indep_Ze hasLaw_Ze
-    (fun N l hl => indep_Za hl) (fun N l hl => hasLaw_Za hl) (fun N l hl => indep_Zb hl) (fun N l hl => hasLaw_Zb hl)
+    measurable_Ze (fun N l _ => measurable_Za l N) (fun N l _ => measurable_Zb l N) measurable_Zo indep_Ze hasLaw_Ze
+    (fun _ _ hl => indep_Za hl) (fun _ _ hl => hasLaw_Za hl) (fun _ _ hl => indep_Zb hl) (fun _ _ hl => hasLaw_Zb hl)
     indep_Zo hasLaw_Zo (wnet_measM _ _).toAE (fun _ => gainHist_measurable b1 b2 ε t c _)
     (gainHist_measurable b1 b2 ε t c 0)
     (fun N l hl => by
       obtain ⟨τ, hτ⟩ := wnet_bsym (fun N => N ^ (-(1 / 2 : ℝ))) (Hist.adamHalf b1 b2 ε t c) N l hl
-      exact ⟨τ, hτ, fun j => gainHist_fix b1 b2 ε t c _ N τ⟩)
+      exact ⟨τ, hτ, fun _ => gainHist_fix b1 b2 ε t c _ N τ⟩)
 
 /-- **The mixed statement (Muon matrices, Adam gains) has instances**, alpha = 1: nonzero Muon and gain histories. -/
 theorem witness_one_muon_gain {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1) (hε : 0 ≤ ε) {t : ℕ}
@@ -129,8 +128,8 @@ theorem witness_one_muon_gain {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b
       + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + d3 N))) :=
   prenorm_trained_one_muon_gain_natural r_nonneg (muonNet_core0 ks εm t c) (muonNet_muon ks hεm ht c)
     (pngain_gainHist hb1 hb hb2 hε ht c 0 (uS := 0) (by ring)) (wnet_isGauss _ _) indep_Ze hasLaw_Ze
-    (fun N l hl => indep_Za hl) (fun N l hl => hasLaw_Za hl) (fun N l hl => indep_Zb hl)
-    (fun N l hl => hasLaw_Zb hl) indep_Zo hasLaw_Zo
+    (fun _ _ hl => indep_Za hl) (fun _ _ hl => hasLaw_Za hl) (fun _ _ hl => indep_Zb hl)
+    (fun _ _ hl => hasLaw_Zb hl) indep_Zo hasLaw_Zo
 
 /-- The same, alpha = 1/2 (sign-symmetric). -/
 theorem witness_half_muon_gain {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1) (hε : 0 ≤ ε) {t : ℕ}
@@ -143,13 +142,13 @@ theorem witness_half_muon_gain {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < 
       + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + d3 N))) :=
   prenorm_trained_half_muon_sym_gain_natural r_nonneg (muonNetH_core0 ks εm t c) (muonNetH_muon ks hεm ht c)
     (pngain_gainHist hb1 hb hb2 hε ht c (-(1 / 2)) (by rw [val_depth]; push_cast; ring)) (wnet_isGauss _ _)
-    measurable_Ze (fun N l hl => measurable_Za l N) (fun N l hl => measurable_Zb l N) measurable_Zo indep_Ze hasLaw_Ze
-    (fun N l hl => indep_Za hl) (fun N l hl => hasLaw_Za hl) (fun N l hl => indep_Zb hl) (fun N l hl => hasLaw_Zb hl)
+    measurable_Ze (fun N l _ => measurable_Za l N) (fun N l _ => measurable_Zb l N) measurable_Zo indep_Ze hasLaw_Ze
+    (fun _ _ hl => indep_Za hl) (fun _ _ hl => hasLaw_Za hl) (fun _ _ hl => indep_Zb hl) (fun _ _ hl => hasLaw_Zb hl)
     indep_Zo hasLaw_Zo (wnet_measM _ _).toAE (fun _ => gainHist_measurable b1 b2 ε t c _)
     (gainHist_measurable b1 b2 ε t c 0)
     (fun N l hl => by
       obtain ⟨τ, hτ⟩ := wnet_bsym (fun N => N ^ (-(1 / 2 : ℝ))) (Hist.muon ks εm t c (-(1 / 2))) N l hl
-      exact ⟨τ, hτ, fun j => gainHist_fix b1 b2 ε t c _ N τ⟩)
+      exact ⟨τ, hτ, fun _ => gainHist_fix b1 b2 ε t c _ N τ⟩)
 
 /-! Non-vacuity witness for the alpha = 1/2 Muon and learned-gain theorems under HORTH and HDEPTH
    (`prenorm_trained_half_muon_natural`, `prenorm_trained_half_gain_natural`, `prenorm_trained_half_muon_gain_natural`):
@@ -165,7 +164,7 @@ open TensorEngine.Rules Exp Trained.Witness
 abbrev EvH : ∀ N, Set (Om N) := PNEvent Lb Ze Za Zb Zo
 
 theorem measurableSet_evH : ∀ N, MeasurableSet (EvH N) :=
-  measurableSet_pnEvent measurable_Ze (fun N l hl => measurable_Za l N) (fun N l hl => measurable_Zb l N) measurable_Zo
+  measurableSet_pnEvent measurable_Ze (fun N l _ => measurable_Za l N) (fun N l _ => measurable_Zb l N) measurable_Zo
 
 theorem muonNetH_core (ks : ℕ) (ε : ℝ) (t : ℕ) (c : ℝ) :
     PNCore (muonNetH ks ε t c) Lb EvH A r (PreNorm.depth (-1/2)) :=
@@ -193,7 +192,7 @@ theorem wnet_halfSG (κ : ℝ → ℝ) (hs : Hist) (b1 b2 ε : ℝ) (t : ℕ) (c
   ⟨(wnet_measM _ _).toAE, fun _ => gainHist_measurable b1 b2 ε t c _, gainHist_measurable b1 b2 ε t c 0,
     measurableSet_evH, fun N l hl => by
       obtain ⟨τ, hτ⟩ := wnet_bsym κ hs N l hl
-      exact ⟨τ, hτ, fun j => gainHist_fix b1 b2 ε t c _ N τ⟩⟩
+      exact ⟨τ, hτ, fun _ => gainHist_fix b1 b2 ε t c _ N τ⟩⟩
 
 /-- **HDEPTH and HORTH of the absorbed network, nonzero Muon matrix and Adam gain histories.** -/
 theorem muonNetH_halfG0 {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1) (hε : 0 ≤ ε) {t : ℕ}
@@ -230,8 +229,8 @@ theorem witness_half_muon_hdepth (ks : ℕ) {ε : ℝ} (hε : 0 ≤ ε) {t : ℕ
       + (Lb N : ENNReal) * (2 * ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + m N)))
       + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + d3 N))) :=
   prenorm_trained_half_muon_natural r_nonneg (muonNetH_core0 ks ε t c) (muonNetH_muon ks hε ht c) (wnet_isGauss _ _)
-    measurable_Ze (fun N l hl => measurable_Za l N) (fun N l hl => measurable_Zb l N) measurable_Zo indep_Ze hasLaw_Ze
-    (fun N l hl => indep_Za hl) (fun N l hl => hasLaw_Za hl) (fun N l hl => indep_Zb hl) (fun N l hl => hasLaw_Zb hl)
+    measurable_Ze (fun N l _ => measurable_Za l N) (fun N l _ => measurable_Zb l N) measurable_Zo indep_Ze hasLaw_Ze
+    (fun _ _ hl => indep_Za hl) (fun _ _ hl => hasLaw_Za hl) (fun _ _ hl => indep_Zb hl) (fun _ _ hl => hasLaw_Zb hl)
     indep_Zo hasLaw_Zo (muonNetH_half0 ks hε ht c)
 
 /-- **`prenorm_trained_half_gain_natural` has instances with nonzero matrix and gain histories.** -/
@@ -247,8 +246,8 @@ theorem witness_half_gain_hdepth {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb : b1 ^ 2 
   have hb2' : 0 < b2 := lt_of_le_of_lt (sq_nonneg b1) hb
   exact prenorm_trained_half_gain_natural r_nonneg (histNetH_base0 hb1 hb1' hb2' hb2 hε ht c)
     (pngainH hb1 hb hb2 hε ht c) (wnet_isGauss _ _)
-    measurable_Ze (fun N l hl => measurable_Za l N) (fun N l hl => measurable_Zb l N) measurable_Zo indep_Ze hasLaw_Ze
-    (fun N l hl => indep_Za hl) (fun N l hl => hasLaw_Za hl) (fun N l hl => indep_Zb hl) (fun N l hl => hasLaw_Zb hl)
+    measurable_Ze (fun N l _ => measurable_Za l N) (fun N l _ => measurable_Zb l N) measurable_Zo indep_Ze hasLaw_Ze
+    (fun _ _ hl => indep_Za hl) (fun _ _ hl => hasLaw_Za hl) (fun _ _ hl => indep_Zb hl) (fun _ _ hl => hasLaw_Zb hl)
     indep_Zo hasLaw_Zo (histNetH_halfG0 hb1 hb hb2 hε ht c)
 
 /-- **`prenorm_trained_half_muon_gain_natural` has instances with nonzero Muon and gain histories.** -/
@@ -262,8 +261,8 @@ theorem witness_half_muon_gain_hdepth {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb : b1
       + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + d3 N))) :=
   prenorm_trained_half_muon_gain_natural r_nonneg (muonNetH_core0 ks εm t c) (muonNetH_muon ks hεm ht c)
     (pngainH hb1 hb hb2 hε ht c) (wnet_isGauss _ _)
-    measurable_Ze (fun N l hl => measurable_Za l N) (fun N l hl => measurable_Zb l N) measurable_Zo indep_Ze hasLaw_Ze
-    (fun N l hl => indep_Za hl) (fun N l hl => hasLaw_Za hl) (fun N l hl => indep_Zb hl) (fun N l hl => hasLaw_Zb hl)
+    measurable_Ze (fun N l _ => measurable_Za l N) (fun N l _ => measurable_Zb l N) measurable_Zo indep_Ze hasLaw_Ze
+    (fun _ _ hl => indep_Za hl) (fun _ _ hl => hasLaw_Za hl) (fun _ _ hl => indep_Zb hl) (fun _ _ hl => hasLaw_Zb hl)
     indep_Zo hasLaw_Zo (muonNetH_halfG0 hb1 hb hb2 hε ht c ks hεm)
 
 end TensorEngine.Rules.TrainedDeep.Witness

@@ -29,6 +29,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.xarch_common import TASKS, cached_run, load
+from experiments.reporting import quadratic_vertex
 
 OFFSETS = (-3, -2, -1, 0, 1, 2)       # initial grid: octaves around the task's centre for the arm
 
@@ -41,7 +42,7 @@ def _validate_grid_coordinate(name, value, *, positive=False):
 
 def fit_optimum(log2_lrs, losses):
     """Vertex of a parabola in (log2 lr, log loss) through the minimum and up to two neighbours each
-    side; None at a grid edge or if not convex (as experiments/lr_transfer.py)."""
+    side; None at a grid edge or if not convex."""
     x, y = np.asarray(log2_lrs, float), np.log(np.asarray(losses, float))
     finite = np.isfinite(y)
     if not finite.any():
@@ -50,8 +51,8 @@ def fit_optimum(log2_lrs, losses):
     if i == 0 or i == len(x) - 1 or not (finite[i - 1] and finite[i + 1]):
         return None
     keep = [k for k in range(max(0, i - 2), min(len(x), i + 3)) if finite[k]]
-    a, b, _ = np.polyfit(x[keep], y[keep], 2)
-    return float(-b / (2 * a)) if a > 0 else None
+    vertex, a = quadratic_vertex(x[keep], y[keep])
+    return vertex if a > 0 else None
 
 
 def mean_val(records, log2_lr):
