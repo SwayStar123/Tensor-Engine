@@ -660,6 +660,30 @@ def test_norm_overlap_carry_reads_its_own_gain_law(law, pretrained, zero, admitt
     assert of(bare).overlap_carry(bare, 0) is None
 
 
+def test_overlap_carries_refuse_outside_their_exact_cases():
+    """Each `overlap_carry` arm the Lean differential sees only through the `mean_collision` field
+    (tests.test_rulecheck.UNEXERCISED_BRANCHES): a zero-init map, a lookup over part of its ids, a norm whose
+    executed axes are unverified (no layout) or another axis than its named one, and a softmax over upstream-masked
+    keys refuse; their exact counterparts carry."""
+    from tensor_engine.overlap import Role
+    from tensor_engine.primitives import of
+    carry = lambda t: of(t.producer).overlap_carry(t.producer, 0)  # noqa: E731
+    g = Graph(seq=N(1))
+    d, table, slots = g.dim("d", width=1), g.dim("table"), g.dim("slots")
+    x = g.input("x", d, encoding="dense")
+    assert carry(g.linear(x, d, "zero", zero_init=True)) is None and carry(g.linear(x, d, "W")).role == Role.MAP
+    assert carry(g.linear(g.input("ids", (slots, table)), d, "slotted", over=(table,))) is None
+    assert carry(g.linear(g.input("tokens", table), d, "embed")).role == Role.LOOKUP
+    y = g.linear(x, d, "Y")
+    assert carry(g.norm(y, "named", over=Reduction.of(g, (d,), "named", ((2,), 3)))).role == Role.NORM
+    assert carry(g.norm(y, "positions", over=Reduction.of(g, (d,), "positions", ((1,), 3)))) is None
+    y.layout = None                         # executed axes not verified
+    assert carry(g.norm(y, "unverified", over=Reduction.of(g, (d,), "unverified", ((2,), 3)))) is None
+    scores = g.contract(x, x, over=d, name="scores", scale=None)
+    assert carry(g.softmax(g.keymask(scores, "window", "window", count=4), "masked", mask="none")) is None
+    assert carry(g.softmax(scores, "rows")).role == Role.ROWS
+
+
 @pytest.mark.usefixtures("one_thread")
 def test_a_nonconstant_norm_gain_executes_a_rank_one_lookup_and_refuses_the_isotropic_carry():
     """The kept gain (sqrt(d), 0, ...) makes P = 1 at V=d^3, T=d^2, even though the lookup was isotropic."""
