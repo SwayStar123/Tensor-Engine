@@ -17,9 +17,9 @@ from experiments.tp_engine_check import base_lr
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, limit_reference, parameterize
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine.onset import orders
-from tensor_engine.parameterization import PRODUCT_COEFFICIENTS
 from tensor_engine.provenance import built_parts
 from tensor_engine.solve import peak_sized_step
+from tests.delta_mixer_helpers import coefficients
 
 BASE = {"in": 8, "d": 16, "heads": 4, "dk": 4, "dv": 4, "hv": 16, "out": 8, "rank": 4}
 STEPS = 3
@@ -42,10 +42,6 @@ def mixer(channel: bool) -> Graph:
     o = g.delta_rule(q, k, v, g.act(pre, "bounded_decay", "decay"), beta, "o")
     g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"))
     return g
-
-
-def coefficients(rule) -> tuple:
-    return tuple(getattr(rule, c) for c in PRODUCT_COEFFICIENTS)
 
 
 def limit(d, opt, rules=None, steps=STEPS):

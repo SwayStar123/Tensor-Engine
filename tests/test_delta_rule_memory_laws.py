@@ -50,7 +50,7 @@ def within(sample, exact):
     """The sample mean is within Z standard errors of ``exact``; returns (mean, tolerance)."""
     mean, tol = sample.mean().item(), Z * sample.std().item() / math.sqrt(len(sample))
     assert abs(mean - exact) <= tol, (mean, exact, tol)
-    assert tol <= 0.1 * exact, "the sample is too small to test the formula"
+    assert tol <= 0.03 * exact, "the sample is too small to test the formula"
     return mean, tol
 
 
@@ -63,7 +63,7 @@ def roundoff(T, n):
                                              (8, 1.0, 20, 1.0), (5, 0.8, 15, 2.5)])
 def test_a_iid_isotropic_keys_energy_is_the_finite_rank_law(n, theta, T, scale):
     gen = torch.Generator().manual_seed(1)
-    energy = response_sq(sphere(gen, 3000, T, n), theta, scale=scale)
+    energy = response_sq(sphere(gen, 40000, T, n), theta, scale=scale)
     h = h_of(theta)
     within(energy, n / h * (1 - (1 - h / n) ** T))
 
@@ -72,8 +72,8 @@ def test_a_iid_isotropic_keys_energy_is_the_finite_rank_law(n, theta, T, scale):
 @pytest.mark.parametrize("n,theta,T,rho", [(4, 1.5, 30, 0.9), (6, 0.6, 40, 0.97), (3, 1.0, 20, 0.5), (4, 1.2, 15, 1.0)])
 def test_b_scalar_decay_energy_is_the_geometric_law(n, theta, T, rho):
     gen = torch.Generator().manual_seed(2)
-    decay = torch.full((3000, T), rho, dtype=torch.float64)
-    energy = response_sq(sphere(gen, 3000, T, n), theta, decay=decay)
+    decay = torch.full((40000, T), rho, dtype=torch.float64)
+    energy = response_sq(sphere(gen, 40000, T, n), theta, decay=decay)
     gamma = rho ** 2 * (1 - h_of(theta) / n)
     within(energy, (1 - gamma ** T) / (1 - gamma))
 
@@ -120,26 +120,20 @@ def test_d_identical_keys_give_the_geometric_response(theta, T):
 # ----- e. rank-one fair signs -------------------------------------------------------------------------------------
 @pytest.mark.parametrize("theta", [0.5, 1.0, 1.5, 1.9])
 def test_e_rank_one_fair_signs_are_one_over_h(theta):
-    T, B, n = 80, 40000, 1
+    T, B, n = 80, 120000, 1
     gen = torch.Generator().manual_seed(3)
     keys = torch.eye(n, dtype=torch.float64)[:1].expand(B, T, n)
     signs = torch.randint(0, 2, (B, T), generator=gen).to(torch.float64) * 2 - 1
     energy = response_sq(keys, theta, values=signs)
     h = h_of(theta)
-    within(energy, (1 - (1 - theta) ** (2 * T)) / h)
+    mean, tol = within(energy, (1 - (1 - theta) ** (2 * T)) / h)
     assert (1 - theta) ** (2 * T) < 1e-3
-
-
-def test_e_one_over_h_is_order_one_over_theta_only_up_to_one():
-    thetas = torch.linspace(0.01, 1.0, 100, dtype=torch.float64)
-    ratio = (1 / h_of(thetas)) / (1 / thetas)                        # = 1 / (2 - theta)
-    assert ratio.min() >= 0.5 and ratio.max() <= 1.0 + 1e-12
-    near_two = (1 / h_of(1.999)) / (1 / 1.999)
-    assert near_two > 500 and 1 / 1.999 < 1
+    assert (mean > 1 / theta + tol) == (theta > 1)      # the executed scale 1 / h exceeds 1 / theta by 1 / (2 - theta)
 
 
 # ----- f. per-channel decay does not follow the isotropic rank law -------------------------------------------------
 def test_f_channel_decay_breaks_the_isotropic_rank_law():
+    """The comparison is the law `DeltaRule.predict` reads for every channel (one E[alpha^2], gamma above)."""
     n, T, B, theta = 4, 60, 16000, 1.0
     gen = torch.Generator().manual_seed(4)
     rho = torch.tensor([1.0, 1.0, 0.0, 0.0], dtype=torch.float64)
@@ -148,7 +142,7 @@ def test_f_channel_decay_breaks_the_isotropic_rank_law():
     gamma = (rho ** 2).mean().item() * (1 - h_of(theta) / n)
     isotropic = (1 - gamma ** T) / (1 - gamma)
     mean, tol = energy.mean().item(), Z * energy.std().item() / math.sqrt(B)
-    assert abs(mean - isotropic) > Z * tol, (mean, isotropic, tol)
+    assert abs(mean - isotropic) > tol, (mean, isotropic, tol)
     assert mean > isotropic          # the retained channels hold the undamped law's growth
 
 

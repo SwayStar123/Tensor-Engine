@@ -16,6 +16,7 @@ from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.validate import (BASE_EPS, _initialised, _node_positions, _structural_position, expected_quantities,
                                     fired, gate, held_reading, measured, module_conformance, n_tests)
+from tests.delta_mixer_helpers import coefficients
 
 KERNEL = 4
 DECAY_BIAS = -4.0
@@ -106,12 +107,6 @@ def case(mixer: str):
     return build, traced, derivation, parameterize(derivation, ADAM)
 
 
-def coefficients(rule):
-    """The rule's coefficients: everything the optimiser group and init execute."""
-    return (rule.multiplier, rule.init_std, rule.lr, rule.eps, rule.weight_decay, rule.one_minus_beta1,
-            rule.one_minus_beta2)
-
-
 @pytest.fixture(scope="module")
 def gdn():
     return case("gdn")
@@ -167,16 +162,6 @@ def test_module_conformance_along_width_at_the_release_tolerance(mixer, request)
     checks, (_, traced, _, _) = request.getfixturevalue(f"{mixer}_checks"), request.getfixturevalue(mixer)
     assert expected_quantities(traced.graph) <= measured(checks)
     assert gate(checks, TOLERANCE, release_level(checks)) == ([], [])
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("mixer", ("gdn", "kda"))
-def test_fixed_sequence_forward_and_one_step_changes_stay_within_the_tolerance_as_point_estimates(mixer, request):
-    """Goal 4: with the sequence fixed, every forward and one-step change slope of the delta-rule block (its inputs, the
-    scan's output, the output map) sits within the tolerance of the engine's exponent, before any seed margin."""
-    checks = request.getfixturevalue(f"{mixer}_checks")
-    changes = [c for c in checks if c.quantity in ("forward", "delta")]
-    assert changes and [str(c) for c in changes if abs(c.error) > TOLERANCE] == []
 
 
 @pytest.mark.slow

@@ -30,7 +30,8 @@ from tensor_engine.geometry import HYPERP
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.primitives import of
-from tensor_engine.primitives.delta_rule import DeltaRule, conformance_graph, effective_memory
+from tensor_engine.primitives.delta_rule import (TRAINED_MEMORY, DeltaRule, conformance_graph,
+                                                  effective_memory)
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.assumptions import Coherence
@@ -1058,9 +1059,12 @@ def test_a_growing_memory_over_a_fixed_vocabularys_ids_is_read_coherent(own_valu
 
 def test_the_trained_memory_reading_is_stated_only_over_a_growing_memory():
     """`TRAINED_MEMORY` (P53: no universal trained alignment): stated where the memory grows, not over a fixed one,
-    where its aligned and CLT readings agree in exponent."""
-    from tensor_engine.primitives.delta_rule import TRAINED_MEMORY
-    assert TRAINED_MEMORY in derive_for(_ids_graph(False), ADAM).stated
+    where its aligned and CLT readings agree in exponent. Stating it leaves the exponents: the read's one-step change
+    gains the memory's whole derived count over the value's (the aligned reading)."""
+    growing = _ids_graph(False)
+    derived = derive_for(growing, ADAM)
+    assert TRAINED_MEMORY in derived.stated
+    assert derived.delta["o"] - derived.delta["W_v"] == effective_memory(growing.seq, Mono.of(), False, False)
     assert TRAINED_MEMORY not in derive_for(conformance_graph(), ADAM).stated
 
 
