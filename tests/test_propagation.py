@@ -14,7 +14,7 @@ import pytest
 from experiments.tp_engine_check import base_lr
 from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, fixpoint, limit_reference,
                            rules, solve)
-from tensor_engine.assumptions import Checked, Verdict
+from tensor_engine.assumptions import BUILT_SHARE_BOUNDED, Checked, Verdict
 from tensor_engine.errors import ScaleTooComplex
 from tensor_engine import exponents
 from tensor_engine.exponents import ONE, mono_max, mono_min, witness
@@ -547,54 +547,79 @@ def test_the_two_consumer_fixed_point_equations_have_one_solution():
             assert abs(xu - min(A, B + T - xu)) < F(1, 10 ** 6) or xu == A
 
 
-# ----- a gradient's part relative to its whole past the scale cap (`provenance._relative`) -------------------------
+# ----- a part relative to its whole past the scale cap (`provenance._relative`) --------------------------------------
 
 def relative_case():
-    """(part, whole, their exact ratio capped at 1: 20 monomials) over three axes."""
+    """(part, whole, their exact ratio capped at 1: 14 monomials) over three axes; each of the whole's groups has a
+    monomial below it that grows (`solve._floor`)."""
     n, depth, g = Mono.of(n=1), Mono.of(depth=1), Mono.of(g=1)
-    whole = mono_max([mono_min([n, depth]), mono_min([depth * F(1, 2), g]), mono_min([n * F(1, 2), g * 2])])
-    part = mono_max([mono_min([n * F(1, 2), depth]), mono_min([g * F(1, 2), n])])
+    whole = mono_max([mono_min([n * 2 + depth, n + depth * 2]), mono_min([depth * 2 + g, depth + g * 2]),
+                      mono_min([n + g * 2, n * 2 + g])])
+    part = mono_max([mono_min([n, depth]), mono_min([g, n * F(1, 2) + depth * F(1, 2)])])
     return part, whole, (part - whole).min(ONE)
 
 
-def monomials(x) -> int:
-    return sum(map(len, exponents._groups(x)))
-
-
-def test_relative_part_is_exact_within_the_cap():
-    part, whole, exact = relative_case()
-    notes = []
-    assert exponents.exact_key(provenance._relative(part, whole, notes)) == exponents.exact_key(exact)
-    assert notes == []
-
-
-@pytest.mark.parametrize("cap", [3, 6, 8, 12, 19])
-def test_relative_part_past_the_cap_is_an_upper_bound(cap, monkeypatch):
-    """Under a cap below the exact ratio's size the reading never raises, is at least the exact ratio on every ray
-    (`Envelope.le`), at most 1, within the cap, and noted."""
-    part, whole, exact = relative_case()
-    assert monomials(exact) > cap
+def relative_under(cap: int, monkeypatch, floor=None):
+    """(`_relative`'s reading of `relative_case` under ``cap`` monomials, its notes), ``floor`` replacing
+    `solve._floor`."""
+    part, whole, _ = relative_case()
     notes = []
     with monkeypatch.context() as m:
         m.setattr(exponents, "MAX_MONOMIALS", cap)
-        bound = provenance._relative(part, whole, notes)
-    assert exact.le(bound) and bound.le(ONE)
-    assert monomials(bound) <= cap
-    assert len(notes) == 1 and "an upper bound" in notes[0]
+        if floor is not None:
+            m.setattr(solve, "_floor", floor)
+        return provenance._relative(part, whole, notes), notes
 
 
-def test_relative_part_read_from_the_wrong_side_under_states(monkeypatch):
-    """Negative controls: the whole raised instead of lowered (a monomial above each of its groups), and the exact
-    ratio's per-axis product, both fall below the exact ratio on a joint ray; `_relative`'s bound has no such ray."""
+@pytest.mark.parametrize("cap", [11, 12, 13])
+def test_relative_part_is_exact_where_only_the_negated_whole_outgrows_the_cap(cap, monkeypatch):
+    """The ratio fits these caps but its direct form (the whole negated first) does not: every group is read exactly,
+    with no note."""
     part, whole, exact = relative_case()
-    above = mono_max(Mono.from_dict({a: max(m.get(a) for m in g) for a in whole.axes})
-                     for g in exponents._groups(whole))
-    assert whole.le(above)
-    assert witness(exact, (part - above).min(ONE)) is not None
-    n, depth = Mono.of(n=1), Mono.of(depth=1)
-    ratio = (ONE - mono_max([n, depth])).min(ONE)
-    product = Mono.from_dict({a: ratio.get(a) for a in ratio.axes})
-    assert witness(ratio, product) is not None
-    with monkeypatch.context() as m:
-        m.setattr(exponents, "MAX_MONOMIALS", 8)
-        assert witness(exact, provenance._relative(part, whole, [])) is None
+    with monkeypatch.context() as m, pytest.raises(ScaleTooComplex):
+        m.setattr(exponents, "MAX_MONOMIALS", cap)
+        (part - whole).min(ONE)
+    assert relative_under(cap, monkeypatch) == (exact, [])
+
+
+@pytest.mark.parametrize("cap, floors", [(4, True), (5, True), (6, False), (9, True), (10, True)])
+def test_relative_part_past_the_cap_is_an_upper_bound(cap, floors, monkeypatch):
+    """Under a cap below the exact ratio's size the reading is at least the exact ratio on every ray (`Envelope.le`),
+    at most 1, not 1, and noted. ``floors``: a group read at the monomial below it changes the bound (the reading
+    differs from the one whose floors are far below every group, as good as dropped)."""
+    _, _, exact = relative_case()
+    bound, notes = relative_under(cap, monkeypatch)
+    assert exact.le(bound) and bound.le(ONE) and bound not in (exact, ONE)
+    assert len(notes) == 1 and "lowered or dropped" in notes[0]
+    dropped, _ = relative_under(cap, monkeypatch, floor=lambda group: Mono.of(n=-100, depth=-100, g=-100))
+    assert (bound != dropped) == floors
+
+
+@pytest.mark.parametrize("cap", [4, 5])
+def test_relative_part_with_a_group_read_from_above_under_states(cap, monkeypatch):
+    """Negative control: a group read at a monomial above it (the greatest power per axis) instead of below it gives
+    a ratio below the exact one on some ray; `_relative`'s own reading has no such ray."""
+    _, _, exact = relative_case()
+
+    def above(group):
+        return Mono.from_dict({a: max(m.get(a) for m in exponents._groups(group)[0]) for a in group.axes})
+    assert witness(exact, relative_under(cap, monkeypatch, floor=above)[0]) is not None
+    assert witness(exact, relative_under(cap, monkeypatch)[0]) is None
+
+
+def test_a_ratio_read_past_the_cap_states_built_shares_bounded(monkeypatch):
+    """Every ratio `built_parts` takes outgrowing the cap (a cap of 0 inside `_relative` only): each share is read at
+    1 with its own note (`RATIO_READ`, not the streams' `BOUND_READ`), and the derivation states `built shares
+    bounded`."""
+    real = provenance._relative
+
+    def outgrown(part, whole, notes):
+        with monkeypatch.context() as m:
+            m.setattr(exponents, "MAX_MONOMIALS", 0)
+            return real(part, whole, notes)
+    monkeypatch.setattr(provenance, "_relative", outgrown)
+    d = derive_for(M.two_heads(), ADAM)
+    notes = [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of ")]
+    assert notes and all(n.kind is Checked.BOUNDED and n.reason.endswith(provenance.RATIO_READ) for n in notes)
+    assert all(p.share == ONE and p.truncated for p in built_parts(d) if p.built is not None)
+    assert BUILT_SHARE_BOUNDED.name in {s.name for s in d.stated}

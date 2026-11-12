@@ -53,7 +53,7 @@ from . import fixpoint, lineage, rule_memo
 from .assumptions import BroadcastMean, Checked, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
 from .errors import ScaleTooComplex
-from .exponents import ONE, Mono, Scale, _groups, message, mono_max, mono_min
+from .exponents import ONE, Envelope, Mono, Scale, _groups, message, mono_max
 from .bitmask import Registry
 from .graph import Graph, Param, Tensor, along_scale
 from .param_geometry import is_lookup_input
@@ -1108,18 +1108,21 @@ class BuiltPart:
     built: Mono | None       # the exponent of its built part (None: no part is built through this weight)
     settled: bool = True     # the evaluations it was read off reached their fixed points
     capped: str | None = None   # why its own evaluation outgrew the scale cap (`built` is then the change: the bound)
-    bounded: tuple[str, ...] = ()   # why `built` is an upper bound (`fixpoint.bounded`): a stream read above its least
-                                    # fixed point
+    bounded: tuple[str, ...] = ()   # the streams `built` was read off above their least fixed point (`fixpoint.bounded`)
+    truncated: tuple[str, ...] = ()     # the ratios (an update's built part, the share) read above their value
+    # the built part relative to the change: 0 (all of it, the operator-norm bound), negative (a vanishing part), None
+    # (no built part, or no change)
+    share: Scale | None = field(init=False)
 
-    @property
-    def share(self) -> Mono | None:
-        """The built part relative to the change: 0 (all of it, the operator-norm bound), negative (a vanishing part),
-        None (no built part, or no change)."""
+    def __post_init__(self):
+        notes = []
         if self.change is None or self.built is None:
-            return None
-        if self.capped is not None:     # the bound, unsubtracted: negating an envelope change can outgrow the cap
-            return ONE
-        return _relative(self.built, self.change, [])       # past the cap an upper bound, noted by `built_parts`
+            self.share = None
+        elif self.capped is not None:   # the bound, unsubtracted: negating an envelope change can outgrow the cap
+            self.share = ONE
+        else:
+            self.share = _relative(self.built, self.change, notes)
+        self.truncated = tuple(dict.fromkeys((*self.truncated, *notes)))
 
     def __str__(self) -> str:
         share = "none" if self.share is None else str(self.share)
@@ -1223,7 +1226,9 @@ def built_parts(d) -> list[BuiltPart]:
     built part of a change built through another weight's transpose is counted for this one too. Its sweeps run inside
     `fixpoint.bounded`: a stream whose least fixed point jumps inside the cone, or whose solve outgrows the scale cap, is
     read at a pre-fixed point above it (a threshold, or the derivation's own streams: every update scaled by a share <= 0,
-    the sweep at them returns at most them), so the built part is an upper bound there (`BuiltPart.bounded`)."""
+    the sweep at them returns at most them), so the built part is an upper bound there (`BuiltPart.bounded`). A
+    trained parameter's built part of its gradient, and the share, are ratios: one that outgrows the scale cap is read
+    above its value (`_relative`, `BuiltPart.truncated`)."""
     from . import rules, solve
     from .primitives import of
     graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors
@@ -1254,12 +1259,14 @@ def built_parts(d) -> list[BuiltPart]:
                         seeds.setdefault(v.inputs[0], []).append(gx)
             ctx.unsettled = []
             through, _ = solve._backward(graph, acts, scales, ctx, seeds)
-            scaled, truncated = {}, []
+            scaled, truncated = dict(scales), []
             for name, s in scales.items():
+                if s.mu is None:        # not trained: no update to scale
+                    continue
                 built = mono_max(_relative(through[o.output], grad[o.output], truncated) for o in graph.ops
                                  if o.param is graph.params[name] and through[o.output] is not None
                                  and grad[o.output] is not None)
-                scaled[name] = s if s.mu is None else replace(s, mu=None if built is None else s.mu + built)
+                scaled[name] = replace(s, mu=None if built is None else s.mu + built)
             key = tuple((name, rule_memo.param_key(s)) for name, s in scaled.items())
             if key in swept and not regimes_active():   # (a replay would skip the regimes read inside `regimes_read`)
                 swept[key][3].replay()
@@ -1274,12 +1281,10 @@ def built_parts(d) -> list[BuiltPart]:
         except ScaleTooComplex as error:        # this use alone is read at the bound; the others keep their shares
             parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole, whole, settled, str(error)))
             continue
-        built = mono_max(v for v in (built, forward) if v is not None)
-        if built is not None:
-            _relative(built, whole, truncated)      # the share (`BuiltPart.share`): its bound past the cap is noted
-        parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole, built,
+        parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole,
+                               mono_max(v for v in (built, forward) if v is not None),
                                settled and ctx.settled and built_settled and forward_settled,
-                               bounded=tuple(dict.fromkeys(truncated)) + bounds + forward_bounds))
+                               bounded=bounds + forward_bounds, truncated=tuple(truncated)))
     return parts
 
 
@@ -1293,7 +1298,7 @@ def _relative(part: Scale, whole: Scale, truncated: list[str]) -> Scale:
         return (part - whole).min(ONE)
     except ScaleTooComplex as error:
         why = error
-    groups = [mono_min(g) for g in _groups(whole)]
+    groups = [g[0] if len(g) == 1 else Envelope((g,)) for g in _groups(whole)]
     axes = sorted(part.axes | whole.axes)
     leading = [g for g in groups if any(g.get(a) == whole.get(a) for a in axes)]
     bound, loosened = ONE, 0
@@ -1307,8 +1312,8 @@ def _relative(part: Scale, whole: Scale, truncated: list[str]) -> Scale:
         loosened += below is not g
     if loosened:
         with message():
-            truncated.append(f"a part relative to its whole {whole} ({why}) read at {bound}: an upper "
-                             f"bound, {loosened} of the whole's {len(groups)} parts lowered or dropped")
+            truncated.append(f"a part relative to its whole {whole} ({why}) read at {bound}: {loosened} of the "
+                             f"whole's {len(groups)} parts lowered or dropped")
     return bound
 
 
@@ -1345,32 +1350,40 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
 
 
 # how `derive_propagation` notes a built share it reads at an upper bound: its streams' pre-fixed point
-# (`fixpoint.bounded`), or the whole change built where its evaluation does not settle
+# (`fixpoint.bounded`), a ratio past the scale cap (`_relative`), or the whole change built where its evaluation does
+# not settle
 BOUND_READ = "read at a pre-fixed point of its streams above their least fixed point (an upper bound)"
+RATIO_READ = "read with the whole's parts lowered or dropped (an upper bound)"
 WHOLE_CHANGE_READ = "read as the whole change built (the operator-norm bound)"
 
 
 def derive_propagation(d) -> Propagation:
     """The `Propagation` a derivation implies: the built share of every contraction's input change (`built_parts`), the
     whole change built (0) for every use not listed. A share read at an upper bound is sound (every size is monotone in
-    a share) but its maximality unchecked, noted in ``d.joint_optimality_unchecked``: one whose evaluation's streams
-    have a least fixed point that jumps inside the cone, at a pre-fixed point above it (`BuiltPart.bounded`); one whose
-    evaluation does not settle, as the whole change built. A use whose own evaluation outgrows the scale cap is read as
-    the whole change built, recorded in ``d.capped_shares``."""
+    a share) but its maximality unchecked, noted in ``d.joint_optimality_unchecked``, one note per cause: its
+    evaluation's streams have a least fixed point that jumps inside the cone and are read at a pre-fixed point above it
+    (`BuiltPart.bounded`); a ratio it rests on outgrows the scale cap and is read above its value
+    (`BuiltPart.truncated`); or its evaluation does not settle and it is read as the whole change built. A use whose
+    own evaluation outgrows the scale cap is read as the whole change built, recorded in ``d.capped_shares``."""
     from . import solve
     parts = built_parts(d)
     shares = {p.use: p.share for p in parts if p.change is not None}
     d.capped_shares = {p.use: p.capped for p in parts if p.capped is not None}
     for p in parts:
-        if p.change is None or p.capped is not None or p.settled and not p.bounded:
+        if p.change is None or p.capped is not None:
             continue
-        if not p.settled:
+        if p.settled:
+            causes = ([f"its evaluation's streams jump inside the cone ({'; '.join(p.bounded)}): {BOUND_READ}"]
+                      * bool(p.bounded)
+                      + [f"a ratio outgrows the scale cap ({'; '.join(p.truncated)}): {RATIO_READ}"]
+                      * bool(p.truncated))
+        else:
             shares[p.use] = ONE
-        why = (f"its evaluation's streams jump inside the cone ({'; '.join(p.bounded)}): {BOUND_READ}" if p.settled
-               else f"its evaluation does not settle: {WHOLE_CHANGE_READ}")
-        note = Verdict(Checked.BOUNDED, (solve._output_param(d.graph, p.use),), f"built share of {p.use}: {why}")
-        if note not in d.joint_optimality_unchecked:
-            d.joint_optimality_unchecked.append(note)
+            causes = [f"its evaluation does not settle: {WHOLE_CHANGE_READ}"]
+        for why in causes:
+            note = Verdict(Checked.BOUNDED, (solve._output_param(d.graph, p.use),), f"built share of {p.use}: {why}")
+            if note not in d.joint_optimality_unchecked:
+                d.joint_optimality_unchecked.append(note)
     return Propagation(tuple((use, share) for use, share in shares.items() if share != ONE))
 
 

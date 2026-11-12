@@ -111,6 +111,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   got past the cap, then `_verify_sampled_rules` failed (mu[w2] rendered −5/32, certified −1/8 at granularity 9/8)
   and the share iteration did not settle (476 s). Open theory: the least fixed point's certificate and the best
   bound under a budget (`results/pro_prompts/P65_*`).
+- **Bounded built shares' owners.** A `Checked.BOUNDED` verdict names the use's own parameter
+  (`solve._output_param`); the rules that rest on the bound are those of the trained parameters upstream of the use's
+  input (their updates' changes take its coherent gain) and the use's init. Name those.
 - **Bounded built shares, executed.** Check `built shares bounded` through the shipped ops (`validate.measure` on
   jumping_stream raises KeyError 'stream' for a hand-written stream graph) and find a real graph just outside the guard
   (a no-threshold or non-monotone built stream) for a negative control.

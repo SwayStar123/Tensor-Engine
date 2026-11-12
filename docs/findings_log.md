@@ -5,16 +5,19 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-12 — A built share is certified by T(s) <= s, not by the side the iteration starts from
 
-Task 132. With c(s), b(s) the changes and built parts evaluated at shares s (both nondecreasing in s) and
-T(s) = min(1, b(s) / c(s)): if T(s) <= s, then c(s) is also the least fixed point with the built sizes held at
-c(s) s, and b(s) <= c(s) s, so every size read is a pre-fixed point of the system in absolute sizes (Knaster-Tarski:
-at least the least one, the sizes reached from no change). The fixed-point test `_derived_propagation` already makes
-is that certificate, from either start. Shares are not order-preserving (a lower share is read against a smaller
-change), so T is not monotone: an iterate that is not a fixed point is not certified, the least fixed point is not
-proved reached from either side (open, P65), and a stream led by its coherent built term has no finite fixed point in
-shares (c = max(c0, gain s c): the truth s = 1/gain reads c0). Task 131's moe1 / moe4 cap elsewhere, by the code
-path (not re-run): a capped use is pinned and the derivation at the bound returned, so the bound is evaluable; the
-cap is `through - grad` (negating an envelope gradient), now read at a sound upper bound (`provenance._relative`).
+Task 132. c(s), b(s): the changes and built parts evaluated at shares s (both nondecreasing in s); T(s) = min(1,
+b(s) / c(s)). The system in absolute sizes reads a use's built size as min(c, b): W's action on a change is at most
+its coherent gain on the whole change (the operator-norm bound), which is what the clip at 1 states; b <= c itself is
+not checked (the forward built part of `_built_through_opposite_uses` has no proof of it). If T(s) <= s, then c(s) is
+also the least fixed point with the built sizes held at c(s) s, and min(c(s), b(s)) <= c(s) s: the sizes read are a
+pre-fixed point of that system, so (Knaster-Tarski) at least its least fixed point, the sizes reached from no change.
+The fixed-point test `_derived_propagation` already makes is that certificate, from either start. Shares are not
+order-preserving (a lower share is read against a smaller change), so T is not monotone: an iterate that is not a
+fixed point is not certified, no start is proved to reach the least fixed point (open, P65), and a stream led by its
+coherent built term has no finite fixed point in shares (c = max(c0, gain s c): the truth s = 1/gain reads c0).
+What refuses task 131's moe1 / moe4 is the scale cap, not the start (read off the code, not re-run): a capped use is
+pinned and the derivation at the bound is returned; the overflow is `through - grad`, a negated envelope gradient.
+It is now read at a sound upper bound (`provenance._relative`), stated `built shares bounded`.
 
 ## 2026-11-12 — A jumping built share has no envelope; the per-axis product under-read it, a pre-fixed point bounds it
 
