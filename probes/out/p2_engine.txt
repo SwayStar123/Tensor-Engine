@@ -13,3 +13,52 @@ Thread 0x00007fddb61a56c0 (most recent call first):
 Thread 0x00007fde9c52b740 (most recent call first):
   File "<string>", line ??? in __hash__
   <invalid frame>
+Timeout (0:30:00)!
+Thread 0x00007fddb61a56c0 (most recent call first):
+  File "/usr/local/lib/python3.13/threading.py", line 363 in wait
+  File "/usr/local/lib/python3.13/threading.py", line 660 in wait
+  File "/usr/local/lib/python3.13/site-packages/tqdm/_monitor.py", line 69 in run
+  File "/usr/local/lib/python3.13/threading.py", line 1044 in _bootstrap_inner
+  File "/usr/local/lib/python3.13/threading.py", line 1015 in _bootstrap
+
+Thread 0x00007fde9c52b740 (most recent call first):
+  File "/usr/local/lib/python3.13/dataclasses.py", line 1672 in _replace
+  File "/usr/local/lib/python3.13/dataclasses.py", line 1645 in replace
+  File "/home/user/Tensor-Engine/tensor_engine/lineage.py", line 58 in <genexpr>
+  File "/home/user/Tensor-Engine/tensor_engine/lineage.py", line 58 in spread
+  File "/home/user/Tensor-Engine/tensor_engine/lineage.py", line 92 in onto
+  File "/home/user/Tensor-Engine/tensor_engine/primitives/base.py", line 784 in <genexpr>
+  File "/home/user/Tensor-Engine/tensor_engine/lineage.py", line 50 in merged
+  File "/home/user/Tensor-Engine/tensor_engine/primitives/base.py", line 784 in lineage
+  File "/home/user/Tensor-Engine/tensor_engine/provenance.py", line 449 in _sweep
+  File "/home/user/Tensor-Engine/tensor_engine/provenance.py", line 354 in _init_provenance
+  File "/home/user/Tensor-Engine/tensor_engine/provenance.py", line 336 in <lambda>
+  File "/home/user/Tensor-Engine/tensor_engine/provenance.py", line 319 in _cached
+  File "/home/user/Tensor-Engine/tensor_engine/provenance.py", line 336 in init_provenance
+  File "/home/user/Tensor-Engine/tensor_engine/roles.py", line 254 in _computed_block_means
+  File "/home/user/Tensor-Engine/tensor_engine/roles.py", line 249 in <lambda>
+  File "/home/user/Tensor-Engine/tensor_engine/provenance.py", line 328 in <lambda>
+  File "/home/user/Tensor-Engine/tensor_engine/provenance.py", line 319 in _cached
+  File "/home/user/Tensor-Engine/tensor_engine/provenance.py", line 328 in cached
+  File "/home/user/Tensor-Engine/tensor_engine/roles.py", line 248 in _block_means
+  File "/home/user/Tensor-Engine/tensor_engine/roles.py", line 347 in _identical
+  File "/home/user/Tensor-Engine/tensor_engine/roles.py", line 373 in compute
+  File "/home/user/Tensor-Engine/tensor_engine/provenance.py", line 328 in <lambda>
+  File "/home/user/Tensor-Engine/tensor_engine/provenance.py", line 319 in _cached
+  File "/home/user/Tensor-Engine/tensor_engine/provenance.py", line 328 in cached
+  File "/home/user/Tensor-Engine/tensor_engine/roles.py", line 374 in buffered_writes
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 6640 in _mean_parts
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 6656 in _write_means
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 6702 in _evaluated_forward
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 6810 in _propagate
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 5555 in _pass
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 5343 in sweep
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 5387 in _sweep_changes
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 5302 in round_
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 5312 in <lambda>
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 5488 in _jump
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 5312 in _sweep
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 6395 in _probed_rows
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 6286 in _reach
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 468 in crossover_reach
+  File "/home/user/Tensor-Engine/probes/p2_coord_reading.py", line 30 in <module>
