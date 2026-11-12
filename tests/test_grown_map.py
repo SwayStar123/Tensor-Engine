@@ -549,8 +549,8 @@ def test_a_fresh_kronecker_step_cannot_discharge_its_counted_rank(power):
     assert excess == CAP.get("width") * (Fraction(1, 2) - 2 * power)
     for n in (64, 256, 1024):
         at, rule, r = {"width": n, "depth": 1}, parameterize(d, optimizer)["W_a"], d.params["W_a"]
-        x = r.activation.value(at) * torch.ones(1, n, **DOUBLE)
-        delta = r.grad_out.value(at) * torch.ones(1, n, **DOUBLE)
+        x = torch.ones(1, n, **DOUBLE)
+        delta = r.grad.value(at) * torch.ones(1, n, **DOUBLE)
         w = torch.randn(n, n, generator=torch.Generator().manual_seed(n), **DOUBLE) / math.sqrt(n)
         step = _executed_step(optimizer, d, "W_a", w, x, delta, rule.lr.value(at))
         bound = r.mu.value(at) * _tested_gain(d, "W_a", n)
@@ -581,7 +581,7 @@ def test_a_carried_rank_rests_on_the_transforms_own_spectrum_premises():
         signs = (torch.ones(1, n, **DOUBLE), torch.ones(1, n, **DOUBLE).index_fill(1, torch.arange(1, n, 2), -1.0))
         grads = []
         for sign in signs:
-            x, delta = r.activation.value(at) * sign, r.grad_out.value(at) * sign
+            x, delta = sign, r.grad.value(at) * sign
             grads.append(delta.T @ x)
             engine.zero_grad()
             (torch_ops.linear(x, p, 1, 1) * delta).sum().backward()
@@ -725,8 +725,8 @@ def test_decay_at_the_engines_coefficients_outgrows_an_aligned_step():
     rule, r = parameterize(d, SGD)["W_a"], d.params["W_a"]
     gen = torch.Generator().manual_seed(n)
     w = rule.init_std.value(at) * torch.randn(n, n, generator=gen, **DOUBLE)
-    x = r.activation.value(at) * torch.randn(1, n, generator=gen, **DOUBLE)
-    delta = r.grad_out.value(at) * torch.randn(1, n, generator=gen, **DOUBLE)
+    x = torch.randn(1, n, generator=gen, **DOUBLE)
+    delta = r.grad.value(at) * torch.randn(1, n, generator=gen, **DOUBLE)
     lr, bound = rule.lr.value(at), r.mu.value(at) * _tested_gain(d, "W_a", n)
     plain = _executed_step(SGD, d, "W_a", w, x, delta, lr)
     decayed = _executed_step(SGD, d, "W_a", w, x, delta, lr, weight_decay=c / lr)
@@ -841,8 +841,8 @@ def test_a_tangent_step_is_not_its_transforms_and_states_its_retraction():
     at, rule, r = {"width": n, "depth": 1}, parameterize(d, optimizer)["W_a"], d.params["W_a"]
     gen = torch.Generator().manual_seed(0)       # the LMO's rank, and so this ratio, varies with the draw
     w = _coherent(n, gen)
-    x = r.activation.value(at) * torch.randn(1, n, generator=gen, **DOUBLE)
-    delta = r.grad_out.value(at) * torch.randn(1, n, generator=gen, **DOUBLE)
+    x = torch.randn(1, n, generator=gen, **DOUBLE)
+    delta = r.grad.value(at) * torch.randn(1, n, generator=gen, **DOUBLE)
     step = _executed_step(optimizer, d, "W_a", w, x, delta, rule.lr.value(at))
     assert _rms_below(step, torch.linalg.svd(step)[2][0]) >= 2 * r.mu.value(at) * _tested_gain(d, "W_a", n)
 
