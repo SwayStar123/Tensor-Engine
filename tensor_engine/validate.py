@@ -1152,8 +1152,9 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                 position, role = _structural_position(traced, base_positions, t.name)
                                 return _recorded_values(stepper, t.name, position, role)
 
+                            ratios_now = traced.ratios(scale)
                             _verify_rank_one_uses(d.graph, lifted, input_values,
-                                                  lambda dim: round(dim.base_size * dim.size.value(traced.ratios(scale))))
+                                                  lambda dim: round(dim.base_size * dim.size.value(ratios_now)))
                         if step == 0:
                             layers: dict[str, list[float]] = {}     # per engine parameter, averaged per seed
                             for torch_name, p in model.named_parameters():
