@@ -20,6 +20,8 @@ namespace TensorEngine
 #print axioms l2_norm_output_lower_scaling_holds
 #print axioms rms_norm_backward_lower_init_identity_holds
 #print axioms rms_norm_backward_lower_init_scaling_holds
+#print axioms layer_norm_backward_lower_init_identity_holds
+#print axioms layer_norm_backward_lower_init_scaling_holds
 #print axioms l2_norm_backward_lower_init_identity_holds
 #print axioms l2_norm_backward_lower_init_scaling_holds
 #print axioms softmax_spread_lower_identity_holds
@@ -43,6 +45,7 @@ namespace TensorEngine
 #print axioms fresh_weight_conditioning_witness
 #print axioms fresh_weight_conditioning_sum_witness
 #print axioms rms_norm_backward_lower_init_independent
+#print axioms layer_norm_backward_lower_init_independent
 #print axioms l2_norm_backward_lower_init_independent
 #print axioms softmax_backward_lower_init_independent
 #print axioms attend_noise_lower_independent

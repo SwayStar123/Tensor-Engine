@@ -332,7 +332,7 @@ def test_engine_coefficients_for_gain_square_linear_fixed_readout():
     graph, _ = _graph()
     derivation = derive_for(graph, ADAM)
     rules = parameterize(derivation, ADAM)
-    assert str(derivation.params["gain"].grad_out) == "n^-1"
+    assert str(derivation.params["gain"].grad) == "n^-1"
     assert str(rules["gain"].lr) == "1"
     assert str(rules["gain"].eps) == "n^-1"
     assert str(rules["square"].init_std) == "n^(-1/2)"

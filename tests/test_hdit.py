@@ -3,6 +3,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Envelope, Mono, derive, parameterize
+from tensor_engine.assumptions import Checked
 from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
@@ -49,7 +50,7 @@ def test_hdit_traces_and_gets_consistent_width_rules():
     t = trace(HDiT, lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), (32, 64), {"x": "BCHW", "c_noise": "BF"}, check=False)
     d = derive(t.graph, optimizer=ADAM)
     r = parameterize(d, ADAM)
-    assert d.issues == [] and d.lazy() == {}
+    assert d.unresolved == [] and d.lazy() == {}
     for name in ("down.0.attn.qkv_proj.weight", "merge.proj.weight", "split.proj.weight", "mapping.up_proj.weight"):
         assert (r[name].init_std, r[name].lr) == (n("-1/2"), n(-1)), name
     # zero-initialised in HDiT (out/down projections, AdaNorm linears): same lr, init stays 0
@@ -63,7 +64,7 @@ def test_hdit_traces_and_gets_consistent_width_rules():
 
 def test_each_stack_derives_its_own_branch_scale(hdit_derivation):
     d = hdit_derivation
-    assert d.issues == [] and d.lazy() == {}
+    assert d.unresolved == [] and d.lazy() == {}
     assert d.factors["enc.res_attn"] == d.factors["dec.res_ff"] == Mono.of(depth_outer=-1)
     assert d.factors["mid.res_attn"] == Mono.of(depth_mid=-1)
     r = parameterize(d, ADAM)
@@ -77,12 +78,12 @@ def test_shared_conditioning_couples_stack_depths(hdit_half_derivation):
     so its lr must shrink with both depths; each stack's own weights see only their own depth."""
     d = hdit_half_derivation
     r = parameterize(d, ADAM)
-    assert d.issues == []
+    assert d.unresolved == []
     # min over the two stacks, not the conservative product of both depths
     lr = r["time_in"].lr
     assert isinstance(lr, Envelope) and "mu[time_in]" in d.coupled
-    assert (d.coupled["mu[time_in]"].startswith("certified for fixed-support component")
-            or "sampled-on-budget" in d.coupled["mu[time_in]"])
+    assert (d.coupled["mu[time_in]"].kind is Checked.CERTIFIED
+            or "sampled-on-budget" in d.coupled["mu[time_in]"].reason)
     for outer, mid in ((16, 4), (4, 16), (9, 9)):
         expected = max(outer, mid) ** -0.5          # the deeper stack binds
         assert abs(lr.value({"width": 1, "depth_outer": outer, "depth_mid": mid}) - expected) < 1e-12
@@ -96,7 +97,7 @@ def test_hdit_depth_from_code_gives_each_stack_its_own_axis():
     """From ordinary code with the stacks declared: each stack's zero-initialised output projections
     get lr ~ 1/L of that stack's own depth; nothing else carries a depth factor in its lr."""
     _, d, r = declared_stacks()
-    assert d.issues == [] and d.lazy() == {}
+    assert d.unresolved == [] and d.lazy() == {}
     for name, axis in (("down.0.attn.out_proj.weight", "depth_outer"), ("up.0.ff.down_proj.weight", "depth_outer"),
                        ("mid.0.ff.down_proj.weight", "depth_mid")):
         assert r[name].lr == n(-1) + Mono.of(**{axis: -1}), name
@@ -151,7 +152,7 @@ def test_independent_level_widths_derive_cross_level_rules():
               axes={"width_outer": (32, 64), "width_mid": (64, 128)}, check=False)
     d = derive(t.graph, optimizer=ADAM)
     r = parameterize(d, ADAM)
-    assert d.issues == [] and d.lazy() == {} and d.joint_optimality_unchecked == []
+    assert d.unresolved == [] and d.lazy() == {} and d.joint_optimality_unchecked == []
     assert sorted(d.coupled) == ["sigma[merge.proj.weight]", "sigma[split.proj.weight]"]
     o = lambda p: Mono.of(width_outer=p)  # noqa: E731
     m = lambda p: Mono.of(width_mid=p)    # noqa: E731
@@ -174,7 +175,7 @@ def test_four_axis_mid_stack_is_sized_by_its_trained_stream():
         axes={"width_outer": (32, 64), "width_mid": (64, 128), "depth_outer": (1, 2), "depth_mid": (1, 2)}, check=False)
     d = derive(t.graph, optimizer=ADAM)
     r = parameterize(d, ADAM)
-    assert d.issues == [] and d.joint_optimality_unchecked == []
+    assert d.unresolved == [] and d.joint_optimality_unchecked == []
     for name in ("mid.0.attn.out_proj.weight", "mid.0.ff.down_proj.weight"):
         assert r[name].lr == Mono.of(depth_mid=-1, width_mid=-1), name
     o = lambda p: Mono.of(width_outer=p)  # noqa: E731

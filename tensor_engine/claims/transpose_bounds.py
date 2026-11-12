@@ -190,8 +190,8 @@ RADIAL_SHARE_BOUND = Claim(
                "reading (P39): a finite Gaussian-init Tensor Program of fixed length, a fixed consumer set at fixed "
                "aspect ratios, width limit; the executed cos^2(g, y) converges to the limit share only for positive "
                "limit energies E G^2 E Y^2 > 0 (the cosine's quotient). A consumer's backward built from its own "
-               "output can make the share Theta(1); one that does not depend on it (a cubic loss on W y: every "
-               "covariance E[xi X] is E[xi^3] = 0) leaves it ~1/n."),
+               "output can make the share Theta(1), but need not: a cubic loss on W y has the backward h^2, built from "
+               "its forward output, yet every relevant covariance E[xi X] is E[xi^3] = 0, so the share stays ~1/n."),
     terms=(),
     # the product bound over the consumers' ratios, or the separated bound R / (1 + R)
     evaluator=lambda _, ratios=None, R=None: (R / (1 + R) if R is not None

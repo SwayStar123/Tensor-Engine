@@ -566,7 +566,7 @@ def toy_rules():
 def test_engine_refuses_issues_and_undetermined_rules(monkeypatch):
     derivation, rules = toy_rules()
     assert hf.derived_rules(derivation, ADAM).keys() == rules.keys()
-    issues = types.SimpleNamespace(issues=["missing rule"])
+    issues = types.SimpleNamespace(issues=["missing rule"], unresolved=["missing rule"])
     with pytest.raises(RuntimeError, match="derivation issues"):
         hf.derived_rules(issues, ADAM)
     broken = {**rules, "W_in": dataclasses.replace(rules["W_in"], eps=Undetermined("no theory"))}

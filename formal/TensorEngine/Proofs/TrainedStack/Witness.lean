@@ -10,7 +10,6 @@ import TensorEngine.Proofs.StepConstants.Gain
 import TensorEngine.Proofs.TrainedDeep.Witness6
 import TensorEngine.Proofs.TrainedStack.CoreC
 
-set_option linter.unusedVariables false
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
@@ -81,7 +80,7 @@ noncomputable def mlr (c a : ℝ) (fo fi : ℝ → ℕ) (N : ℝ) : ℝ := c * N
 noncomputable def mst (ks : ℕ) (ε c a : ℝ) (fo fi : ℝ → ℕ) (N : ℝ) : ℝ :=
   -(mlr c a fo fi N) * oOnes ks ε (fo N) (fi N)
 noncomputable def mgr (ks : ℕ) (ε : ℝ) (t : ℕ) (c a : ℝ) (fo fi : ℝ → ℕ) (N : ℝ) : ℝ :=
-  -∑ s ∈ Finset.Ico 1 t, mlr c a fo fi N * oOnes ks ε (fo N) (fi N)
+  -∑ _s ∈ Finset.Ico 1 t, mlr c a fo fi N * oOnes ks ε (fo N) (fi N)
 
 /-- The Muon history: embedding and readout at a = 0, the blocks at N^a. -/
 noncomputable def Hist.muon (ks : ℕ) (ε : ℝ) (t : ℕ) (c a : ℝ) : Hist :=
@@ -117,10 +116,10 @@ theorem hist_muon (ks : ℕ) {ε : ℝ} (hε : 0 ≤ ε) {t : ℕ} (ht : 1 ≤ t
     (hu : uS = 2 * a) : PNMuon (wnet κ (Hist.muon ks ε t c a)) A r uS :=
   ⟨ks, ε, t, fun _ => mlr c 0 n d0, fun _ => mlr c a m n, fun _ => mlr c a n m, fun _ => mlr c 0 d3 n,
     fun N => |mlr c 0 n d0 N|, fun N => |mlr c a m n N|, fun N => |mlr c a n m N|, fun N => |mlr c 0 d3 n N|, hε, ht,
-    fun s _ _ N => ⟨le_rfl, le_rfl, le_rfl, le_rfl⟩,
+    fun _ _ _ _ => ⟨le_rfl, le_rfl, le_rfl, le_rfl⟩,
     muonStep_ones pos_n pos_d0 hε (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl),
-    fun l => muonStep_ones pos_n pos_n hε (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl),
-    fun l => muonStep_ones pos_n pos_n hε (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl),
+    fun _ => muonStep_ones pos_n pos_n hε (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl),
+    fun _ => muonStep_ones pos_n pos_n hε (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl),
     muonStep_ones pos_d3 pos_n hε (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl),
     ub_mlr c 0 pos_n pos_d0 (by ring), ub_mlr c a pos_n pos_n hu, ub_mlr c a pos_n pos_n hu,
     ub_mlr c 0 pos_d3 pos_n (by ring)⟩
@@ -173,8 +172,8 @@ theorem witness_one_muon (ks : ℕ) {ε : ℝ} (hε : 0 ≤ ε) {t : ℕ} (ht : 
       + (Lb N : ENNReal) * (2 * ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + m N)))
       + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + d3 N))) :=
   prenorm_trained_one_muon_natural r_nonneg (muonNet_core0 ks ε t c) (muonNet_muon ks hε ht c) (wnet_isGauss _ _)
-    indep_Ze hasLaw_Ze (fun N l hl => indep_Za hl) (fun N l hl => hasLaw_Za hl) (fun N l hl => indep_Zb hl)
-    (fun N l hl => hasLaw_Zb hl) indep_Zo hasLaw_Zo
+    indep_Ze hasLaw_Ze (fun _ _ hl => indep_Za hl) (fun _ _ hl => hasLaw_Za hl) (fun _ _ hl => indep_Zb hl)
+    (fun _ _ hl => hasLaw_Zb hl) indep_Zo hasLaw_Zo
 
 /-- **`prenorm_trained_half_muon_sym_natural` has instances with a nonzero Muon history.** -/
 theorem witness_half_muon (ks : ℕ) {ε : ℝ} (hε : 0 ≤ ε) {t : ℕ} (ht : 1 ≤ t) (c : ℝ) :
@@ -184,8 +183,8 @@ theorem witness_half_muon (ks : ℕ) {ε : ℝ} (hε : 0 ≤ ε) {t : ℕ} (ht :
       + (Lb N : ENNReal) * (2 * ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + m N)))
       + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + d3 N))) :=
   prenorm_trained_half_muon_sym_natural r_nonneg (muonNetH_core0 ks ε t c) (muonNetH_muon ks hε ht c)
-    (wnet_isGauss _ _) measurable_Ze (fun N l hl => measurable_Za l N) (fun N l hl => measurable_Zb l N) measurable_Zo
-    indep_Ze hasLaw_Ze (fun N l hl => indep_Za hl) (fun N l hl => hasLaw_Za hl) (fun N l hl => indep_Zb hl)
-    (fun N l hl => hasLaw_Zb hl) indep_Zo hasLaw_Zo (wnet_measM _ _).toAE (fun N l hl => wnet_bsym _ _ N l hl)
+    (wnet_isGauss _ _) measurable_Ze (fun N l _ => measurable_Za l N) (fun N l _ => measurable_Zb l N) measurable_Zo
+    indep_Ze hasLaw_Ze (fun _ _ hl => indep_Za hl) (fun _ _ hl => hasLaw_Za hl) (fun _ _ hl => indep_Zb hl)
+    (fun _ _ hl => hasLaw_Zb hl) indep_Zo hasLaw_Zo (wnet_measM _ _).toAE (fun N l hl => wnet_bsym _ _ N l hl)
 
 end TensorEngine.Rules.TrainedDeep.Witness

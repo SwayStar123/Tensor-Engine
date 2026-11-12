@@ -32,7 +32,7 @@ EMBED = {"sgd": (n, None), "adam": (ONE, Mono.of(width=-1)), "muon": (Mono.of(wi
 
 def _rules(graph, opt):
     d = derive_for(graph, opt)
-    assert d.issues == []
+    assert d.unresolved == []
     return d, parameterize(d, opt)
 
 

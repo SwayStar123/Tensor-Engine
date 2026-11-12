@@ -1,7 +1,7 @@
 """P39 (`claims.transpose_bounds`) on the executed ops at init (`torch_ops.linear`, `torch_ops.norm`, autograd): the
 ordered sandwich's upper end, a transposed use cancelled below its CLT size once its matrix's uses are out of order,
-and the radial share of a norm's output gradient at the product bound or, for a backward not built from the output,
-vanishing. Every band is derived at the test's width: the ordered sandwich from its chi-square law, the vanishing share
+and the radial share of a norm's output gradient at the product bound or, for a backward built from the output whose
+relevant covariances vanish, vanishing. Every band is derived at the test's width: the ordered sandwich from its chi-square law, the vanishing share
 by Bernstein from an exact bound on its mean, the others by Chebyshev from exact finite-width moments (Wick's formula).
 Where a replaced statement predicted otherwise, that prediction lies outside the band."""
 import functools
@@ -23,7 +23,7 @@ CHEBYSHEV = 1e-3    # each Chebyshev band's false-failure probability (no higher
 
 
 def _chi2_band(dof: int) -> tuple[float, float]:
-    """Laurent-Massart: chi2_k lies in [k - 2 sqrt(k t), k + 2 sqrt(k t) + 2 t] but with probability 2 e^-t."""
+    """Laurent-Massart: chi2_k lies in [k - 2 sqrt(k t), k + 2 sqrt(k t) + 2 t] except with probability 2 e^-t."""
     return dof - 2 * math.sqrt(dof * TAIL), dof + 2 * math.sqrt(dof * TAIL) + 2 * TAIL
 
 
@@ -223,7 +223,7 @@ def test_a_norm_output_gradient_at_init_reaches_the_radial_product_bound(consume
               Fraction(refuted).limit_denominator())
 
 
-def test_a_backward_not_built_from_the_norm_output_has_a_vanishing_radial_share():
+def test_a_backward_whose_covariances_with_the_output_vanish_has_a_vanishing_radial_share():
     """y = RMSNorm(x) -> h = A y, loss sum h^3 / 3: the backward input h^2 depends on A's forward output, yet every
     covariance E[xi X] = E[xi^3] = 0, so the Z-dot term and the radial share vanish (`radial_share_bound` is an upper
     bound, not attained: a backward built from the output can, not must, make the share Theta(1)). Exact bound (e = y /

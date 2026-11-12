@@ -7,7 +7,7 @@ from functools import reduce
 
 from .. import lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, TRAINED_GAIN_READING,
-                           VANISHING_Z_DOT)
+                           UNDRAWN_INIT_READING, VANISHING_Z_DOT)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -19,9 +19,9 @@ from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, claim, present_, str_eq)
-from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap,
-                   Primitive, Sums, Tail, bounded, derived_factor, gradient_formed, param_along,
-                   passes, rescaled, stored_std, weight_gradient, weight_std)
+from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap, Primitive, Sums,
+                   Tail, bounded, derived_factor, gradient_formed, param_along, passes, rescaled, sign_symmetric_draw,
+                   stored_std, weight_gradient, weight_std)
 from .route import support_stated
 
 
@@ -203,7 +203,9 @@ class Linear(Primitive):
         rows = _row_law(op).stated if _selects(op) else ()       # the gradient's `read_share`
         if provenance.zero_at_init(op.param):
             return self.assumes + update + rows
-        return self.assumes + (() if _selects(op) else (VANISHING_Z_DOT,)) + update + rows
+        forward = () if _selects(op) else (VANISHING_Z_DOT,)
+        undrawn = () if drawn(op.param) else (UNDRAWN_INIT_READING,)
+        return self.assumes + forward + undrawn + update + rows
 
     def certificates(self, op):
         return {VANISHING_Z_DOT: measurable.independent_of_weight}
@@ -279,8 +281,7 @@ class Linear(Primitive):
         # at every size for a product of three or more Gaussians (W3 W2 W1 x). Bounded
         # weights would keep a sub-Gaussian x independent along the fan-in, but the init law is chosen at `init_`, so W
         # is read Gaussian. A pretrained, constant or kept W is not that law
-        if (op.param.pretrained is not None or op.param.tied
-                or op.param.init_law not in (None, "normal") and not op.param.zero_init):
+        if op.param.pretrained is not None or op.param.tied or not (op.param.zero_init or sign_symmetric_draw(op)):
             return None
         p = op.param          # untied, so used as declared: a transposed use is a shared one
         return Tail(SUBGAUSSIAN, param_along(op, p.group_dims + p.out_dims)) if bounded(tails[0]) else None
@@ -390,10 +391,6 @@ class Linear(Primitive):
         # through a fixed-size sum whose sign the parities do not follow: mixed
         return provenance.par_generic(y, *(sweep.out.parity[t.name] for t in sweep.fed[(p.name, not transpose)]))
 
-    def backward_parity(self, op, g, xs, p):
-        # J = W whatever the input: W^T g flips with W and g only
-        return [provenance.par_mul(g, p), *super().backward_parity(op, g, xs, p)[1:]]
-
     def change_coherence(self, op, trained, assumptions, zero):
         if provenance.kind_of(op.param) == "nn" or not provenance.grows(summed_side(op)) or op.param.name in zero:
             return None
@@ -421,17 +418,16 @@ class Linear(Primitive):
         routed = support_stated(op)
         sums = [Accumulation("forward", fi, d.trained(y) - factor - entry - d.trained(x), trained)]
         if gradient_formed(op, d, 0):
-            p = d.params[op.param.name]
-            contribution, = self.backward(op, [d.trained(x)], p.grad_out, s, factor, d.assumptions)
+            g = d.grad[y]           # this use's output gradient (not the parameter's gradient)
+            contribution, = self.backward(op, [d.trained(x)], g, s, factor, d.assumptions)
             members = () if op.attrs.get("batched") else op.param.group_dims     # dx = sum_g W_g^T dy_g
             summed = members + (op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims)
             active = share if over in summed else ONE
             sums.append(Accumulation("input gradient", fo + total_size(members) + active,
-                                     contribution - factor - entry - p.grad_out + active / 2,
+                                     contribution - factor - entry - g + active / 2,
                                      trained + ((ALIGNED_MEMBERS,) if members else ()) + (routed if over in summed else ())))
         if op.param.trainable:
-            gradient = weight_gradient(op, d, semantics.quantity(POSITIONS, op), share)
-            sums.append(replace(gradient, assumes=gradient.assumes + routed))
+            sums.append(weight_gradient(op, d, semantics.quantity(POSITIONS, op)))
         return tuple(sums)
 
     def base_counts(self, op, graph):
@@ -580,6 +576,11 @@ class Linear(Primitive):
         return model.tape.scale(_product(op, model, xs[0], layer, name, f), f, name)
 
 
+def drawn(p) -> bool:
+    """Whether ``p``'s init is an i.i.d. zero-mean draw: not a constant or a module's kept tensor (`init_law.base_law`)."""
+    return p.init_law in (None, "normal")
+
+
 def _selects(op) -> bool:
     """Whether the op's input is a one-hot graph input, so the map selects one weight column."""
     return is_lookup_input(op.inputs[0])
@@ -614,6 +615,12 @@ def _row_gradient(op, d) -> Accumulation:
     """A lookup's weight gradient: the one-hot contraction gives id t's row the output gradients at the positions
     holding t (the other positions add exact zeros): `weight_gradient` over the share of an example's uses one id
     holds (`param_geometry.LookupLaw`)."""
+    from .route import selects_every_member       # cycle: route imports base
+    if "support_over" in op.attrs and not selects_every_member(op):
+        raise NotImplementedError(
+            f"{op.output.name}: a routed lookup's row gradient needs the routing's dependence on the looked-up id "
+            "(independent of it: the id's share times k / N; the router reading the id's own embedding: all or none "
+            "of the id's positions), which the graph structure does not give")
     law = _row_law(op)
     s = weight_gradient(op, d, semantics.quantity(POSITIONS, op), law.share(op.inputs[0].size, sequence_uses(op)))
     return replace(s, what="row gradient", assumes=s.assumes + law.stated)

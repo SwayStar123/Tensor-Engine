@@ -9,9 +9,9 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
 from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
-                   Primitive, Sums, Tail, equal, heavier, mix, own_first, passes, released_zeros_stated, rescaled,
-                   param_along, scaled_tail, stored_std, weight_gradient, weight_std, param_axes, same_axes,
-                   suffix_axes)
+                   Primitive, Sums, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
+                   param_axes, passes, released_zeros_stated, rescaled, same_axes, scaled_tail, sign_symmetric_draw,
+                   stored_std, suffix_axes, weight_gradient, weight_std)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 from .dependence import param_copies, pointwise
@@ -134,9 +134,7 @@ class Bias(Primitive):
     # ----- structural zeros: x + b ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):
         # a shift of x is a shift of x + b of the same kind; a change of b is a shift the same at every position
-        from . import of                  # cycle: primitives imports bias
-        producer = op.inputs[0].producer
-        implicit_keys = producer is not None and of(producer).bilinear_score
+        implicit_keys = bool(pairwise_contractions(op.inputs[0]))  # seen through pair-keeping ops
         # an implicit-keys producer has no key axis to index; an explicit one is the output's last axis, which a
         # bias (indexed by a suffix of the output's dims) covers exactly when it has dims
         key_constant = implicit_keys or not op.attrs.get("bias_dims", op.param.out_dims)
@@ -160,10 +158,22 @@ class Bias(Primitive):
         return provenance.par_generic(xs[0]) if _shifts(op, sweep) else xs[0]
 
     def lineage(self, op, ins, sweep):
+        # a drawn b's entries: each stored axis at the axis it is added along (`axis_links`), repeated along the
+        # others; a stored axis no output axis indexes (a table's rows read at fixed indices) is gathered
         read = super().lineage(op, ins, sweep)
-        if not _reread_draw(op, sweep):
+        p = op.param
+        if p.name in sweep.out.zero or _shifts(op, sweep):
             return read
-        return lineage.merged([read, lineage.source(op.param.name, op.output.dims)])
+        bias = lineage.source(p.name, p.shape)
+        if op.attrs.get("param_slice") is not None:
+            bias = lineage.sliced(bias, {0: op.attrs["param_slice"]})
+        to = [None] * len(p.shape)
+        for group in self.axis_links(op):
+            outs = [s[1] for s in group if s[0] == "out"] or [s[2] for s in group if s[0] == "in"]
+            for slot in group:
+                if slot[0] in ("param", "attr") and len(outs) == 1:
+                    to[len(p.group_dims) + slot[2]] = outs[0]
+        return lineage.merged([read, lineage.moved(bias, tuple(to), len(op.output.dims))])
 
     def law(self, op, ins, sweep):
         return None if _shifts(op, sweep) else ins[0]      # plus zero or an independent Gaussian vector
@@ -260,7 +270,7 @@ def _shifts(op, sweep) -> bool:
     """Whether the bias is neither zero nor a sign-symmetric draw at init (a traced "const" or "rescaled" law, a
     pretrained value)."""
     p = op.param
-    return p.name not in sweep.out.zero and (p.pretrained is not None or p.init_law not in (None, "normal"))
+    return p.name not in sweep.out.zero and not sign_symmetric_draw(op)
 
 
 def _reread_draw(op, sweep) -> bool:

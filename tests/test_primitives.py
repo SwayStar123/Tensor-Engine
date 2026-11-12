@@ -9,6 +9,7 @@ from tensor_engine.primitives.base import Primitive
 from tensor_engine.rulelang import DIRECTIONS
 
 from tensor_engine.model_zoo import models as M
+from tests.models_pretrained import pretrained_mlp
 
 REQUIRED = ("forward", "delta", "backward", "carried", "forward_zero", "backward_zero", "changes", "init_parity")
 
@@ -117,6 +118,23 @@ def _parallel_reuse(tied: bool):
     return g
 
 
+def _two_streams():
+    """A first stream's output ``a`` read by a second stream's block: W_a writes W_a a, W_s reads the second stream,
+    both shared by its layers (`Graph.tie_depth`); ``a`` is computed before that stream and carries no use of W_a."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    first = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "first", depth=Mono.of(depth=1))
+    first = g.residual(first, g.linear(g.norm(first, "ln1"), d, "W_1"), "res1")
+    a = g.norm(first, "a")
+    second = g.stream(g.linear(g.input("cond", vocab), d, "embed2"), "second", depth=Mono.of(depth=1))
+    second = g.residual(second, g.linear(a, d, "W_a"), "res_a")
+    second = g.residual(second, g.linear(g.norm(second, "ln2"), d, "W_s"), "res_s")
+    g.loss(g.linear(g.norm(second, "ln_f"), vocab, "head"))
+    g.tie_depth("W_a", "W_s")
+    return g
+
+
 def _block_linears(graph):
     from tensor_engine import roles
     return {op.output.name for b in roles.blocks(graph).values() for op in b.ops if op.kind == "linear"}
@@ -131,6 +149,11 @@ Z_DOT_CASES = {
     "untied": (lambda: M.deep_transformer(), lambda g: set()),
     "parallel_reuse": (lambda: _parallel_reuse(True), lambda g: set()),   # tied, but neither use feeds the other
     "parallel_untied": (lambda: _parallel_reuse(False), lambda g: set()),
+    # W_a reads the first stream, which no layer of its own block writes into; W_s reads its own block's stream
+    "two_streams": (_two_streams, lambda g: {"W_s"}),
+    # W_in trained, the layers after it pretrained (not drawn independently of the data)
+    "pretrained": (pretrained_mlp, lambda g: {op.output.name for op in g.ops
+                                              if op.kind == "linear" and op.param.name != "W_in"}),
 }
 
 
@@ -143,11 +166,26 @@ def test_vanishing_z_dot_is_stated_where_an_input_may_depend_on_its_weight(case)
     from tensor_engine import ADAM, derive_for, measurable
     build, expected = Z_DOT_CASES[case]
     graph = build()
+    d = derive_for(graph, ADAM)
     facts = measurable.analyse(graph)
     stated = {op.output.name for op in graph.ops
               if op.kind == "linear" and VANISHING_Z_DOT in measurable.stated(op, facts)}
     assert stated == expected(graph)
-    assert (VANISHING_Z_DOT in derive_for(graph, ADAM).stated) == bool(stated)
+    assert (VANISHING_Z_DOT in d.stated) == bool(stated)
+    decided = {op.output.name for op in graph.ops if op.kind == "linear" and measurable.decided(op, facts)}
+    assert not decided & stated      # a use states it or records it derived, never both
+    assert ({o.outcome for o in d.decided if o.name == VANISHING_Z_DOT.name} == {"derived"}) == bool(decided)
+
+
+def test_an_undrawn_tied_weight_states_both_its_dependence_and_its_undrawn_init():
+    """A constant init does not settle whether a use's input carries the weight: Wf reads W^T c with W constant, so it
+    states vanishing Z-dot beside the undrawn init's reading."""
+    from tensor_engine.assumptions import UNDRAWN_INIT_READING
+    from tensor_engine.model_zoo.models import tied_roundtrip
+    graph = tied_roundtrip(True)
+    graph.params["W"].init_law = "const"
+    op = next(op for op in graph.ops if op.output.name == "Wf")
+    assert {VANISHING_Z_DOT, UNDRAWN_INIT_READING} <= set(primitives.of(op).stated(op))
 
 
 def test_tensor_program_assumptions_follow_the_linear_readings_that_use_them():
@@ -1151,6 +1189,26 @@ def test_a_derivation_through_an_activation_at_an_exact_zero_needs_no_torch():
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                          cwd=Path(__file__).resolve().parents[1])
     assert (out.returncode, out.stdout.strip()) == (0, "False"), out.stderr
+
+
+def test_scheduling_runs_with_torch_unavailable():
+    """Core coefficient derivation needs no torch, including the conditional Adam clock-bound reading."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    code = ("import sys; sys.modules['torch'] = None; "
+            "from tensor_engine.calculus import Elementwise, Identity; "
+            "from tensor_engine.sde import TrainingScale, schedule; "
+            "from tensor_engine.assumptions import REPRESENTABLE_SECOND_MOMENT; "
+            "schedule(Identity(), TrainingScale.weak_force()); "
+            "schedule(Elementwise(), TrainingScale.weak_force()); "
+            "s = schedule(Elementwise(), TrainingScale.weak_force(), betas=(0.5, 0.75), eps=2**-60); "
+            "assert REPRESENTABLE_SECOND_MOMENT in s.assumes; "
+            "assert sys.modules['torch'] is None; print('ok')")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                         cwd=Path(__file__).resolve().parents[1])
+    assert (out.returncode, out.stdout.strip()) == (0, "ok"), out.stderr
 
 
 def test_a_family_endpoint_is_its_equal_activation_and_outside_the_range_is_refused():

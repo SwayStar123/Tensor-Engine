@@ -32,7 +32,7 @@ from tensor_engine.model_zoo.torch_models import MLP
 from tensor_engine.precision.accumulation import accumulation_errors
 from tensor_engine.rules import sum_gains
 from tensor_engine.primitives import PRIMITIVES, of
-from tensor_engine.primitives.base import Accumulation, Primitive, Sums, UndeclaredSums
+from tensor_engine.primitives.base import Accumulation, Primitive, Sums, UndeclaredSums, derived_factor
 from tensor_engine.primitives.delta_rule import UNCORRELATED_SCORES, conformance_graph as delta_rule_graph
 from tensor_engine.primitives.depth_read import UNCORRELATED, attnres_graph, source_keys
 from tensor_engine.primitives.feature_reduce import ALIGNED_CHANGES
@@ -1011,6 +1011,20 @@ def test_inconsistent_positions_raise():
     g.loss(g.linear(g.input("x", g.dim("in", width=1), encoding="dense"), g.dim("out"), "W"))
     with pytest.raises(ValueError, match="exceeds the hard use count"):
         accumulation_errors(derive(g), BF16, "nearest")
+
+
+def test_a_linear_use_reads_its_own_output_gradient():
+    """A detached parameter gets no gradient, yet its use's input-gradient gain reads the use's own output gradient."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    y = g.linear(g.linear(g.input("x", d, encoding="dense"), d, "W_in"), d, "W")
+    y.producer.attrs["parameter_detached"] = True
+    g.loss(g.linear(y, d, "W_out"))
+    d = derive_for(g, ADAM)
+    assert d.params["W"].mu is None and d.grad["W"] is not None
+    op = next(op for op in d.graph.ops if op.output.name == "W")
+    (gain,) = [s.gain for s in of(op).accumulations(op, d) if s.what == "input gradient"]
+    assert gain == d.grad[op.inputs[0].name] - d.grad["W"] - derived_factor(op, d) - d.scales["W"].trained
 
 
 def _per_sequence_lookups():

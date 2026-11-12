@@ -55,7 +55,7 @@ def derivation(alpha: str, opt: str):
     imposed = Mono.of(depth="-1/2") if alpha == "half" else None          # None: the engine derives alpha = 1
     graph = prenorm_mlp_stack(imposed)
     d = derive_for(graph, OPTIMIZERS[opt], Assumptions(), init_independent_of=("depth",) if imposed else ())
-    assert not d.issues, d.issues
+    assert not d.unresolved, d.unresolved
     return graph, d, parameterize(d, OPTIMIZERS[opt])
 
 

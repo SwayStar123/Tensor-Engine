@@ -67,7 +67,7 @@ class Facts:
 
 def analyse(graph: Graph, init: dict | None = None) -> Facts:
     """The facts of every tensor at init (``init``: `derive`'s, default the enclosing `provenance.memoized`'s)."""
-    return provenance.cached("measurable", graph, init, lambda given: _analyse(graph, given))
+    return provenance._cached("measurable", graph, init, lambda given: _analyse(graph, given))
 
 
 def _values(graph: Graph, zero: frozenset, blocks) -> dict[str, str | None]:
@@ -245,6 +245,16 @@ def stated(op: Op, facts: Facts, assumptions=None) -> tuple:
     from .primitives import of
     found = {s for s, holds in of(op).certificates(op).items() if holds(facts, op)}
     return tuple(s for s in of(op).stated(op, assumptions) if s not in found)
+
+
+def decided(op: Op, facts: Facts, assumptions=None) -> tuple:
+    """The readings of ``op``'s `stated` its certificates discharge at this use, recorded derived (`Derivation.decided`)."""
+    from .assumptions import Decided, Decision
+    from .primitives import of
+    stated = of(op).stated(op, assumptions)
+    owner = op.output.name if op.param is None else op.param.name
+    return tuple(Decided(s.name, Decision.DERIVED, f"{owner}: `measurable.{holds.__name__}` at {op.output.name}")
+                 for s, holds in of(op).certificates(op).items() if s in stated and holds(facts, op))
 
 
 def independent_of_weight(facts: Facts, op: Op) -> bool:

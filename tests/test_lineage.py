@@ -942,7 +942,7 @@ def test_completep_s_squared_relu_derives_exponents_and_reads_its_init_moment_as
     from tensor_engine.model_zoo.models import completep_transformer
     graph = completep_transformer()
     found, stated = correlated_operands(graph)
-    assert [str(c) for c in found] == [_correlated("act_squared", "mul", "act", "act", "W_up")]
+    assert [str(c) for c in found] == [_correlated("act_squared", "mul", "act", "act", "W_up", "b_up")]
     assert stated == (noncancelling(found), GAUSSIAN_SOURCE)
     derivation = derive_for(graph, ADAM)
     assert noncancelling(found) in derivation.stated
@@ -1601,7 +1601,8 @@ def test_attention_with_a_zero_init_operand_meets_nothing_at_init(zero):
 
 def test_copies_along_a_fixed_contracted_dim_are_stated():
     """q, k copied twice along a fixed dim and contracted over it: the score's moment is 2x the CLT reading, which lineage
-    cannot tell from a rotation (RoPE's q, k read alike): stated, naming the operands, dims and sources."""
+    cannot tell from a rotation (RoPE's q, k read alike): stated, naming the operands, the copied dim (not half, whose
+    coordinates the copies keep) and sources."""
     from tensor_engine.graph import Graph
     g = Graph()
     vocab, d, half, two = g.dim("vocab"), g.dim("d", width=1), g.dim("half"), g.dim("two")
@@ -1611,8 +1612,7 @@ def test_copies_along_a_fixed_contracted_dim_are_stated():
     g.loss(g.linear(g.attend(g.softmax(scores, "probs"), g.linear(x, d, "W_v"), "attn"), vocab, "head"))
     found, stated = correlated_operands(g)
     assert found == [] and [s.name for s in stated] == [UNCORRELATED_COORDINATES.name]
-    assert stated[0].statement.startswith("scores (q along half: 'W_q'), scores (q along two: 'W_q'), "
-                                          "scores (k along half: 'W_k'), scores (k along two: 'W_k'): ")
+    assert stated[0].statement.startswith("scores (q along two: 'W_q'), scores (k along two: 'W_k'): ")
     derivation = derive_for(g, ADAM)
     assert stated[0] in derivation.stated
     torch.manual_seed(0)
