@@ -500,6 +500,8 @@ def test_spread_routing_is_stated_for_a_sigmoid_router_at_any_member_count(growi
     assert routed and all(SPREAD_ROUTING in support_stated(op) for op in routed)
     assert SPREAD_ROUTING in primitives.of(route_op).stated(route_op)
     assert SPREAD_ROUTING in derive_for(graph, ADAM).stated
+
+
 def _spread_route(growing: bool, positive: bool, bias: bool, members: int, top: int) -> Graph:
     """A routed block over ``members`` experts selecting ``top``: scores in a positive capped bracket (``positive``:
     sigmoid(tanh(logits))) or the router's signed logits, selected on the scores plus a bias (``bias``) or on them."""
