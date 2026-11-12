@@ -41,6 +41,19 @@ CONSTRAINTS = (None, "stiefel", "spectral_ball")
 TANGENT_DEFAULTS = {"tangent_gap": 1e-3, "tangent_iterations": 5000}      # a tangent group's (`tangent.steepest`)
 
 
+def _onto(vector: torch.Tensor, radius: torch.Tensor, norms: torch.Tensor) -> torch.Tensor:
+    """``vector`` scaled by radius / norms in binary mantissa and exponent parts, rounded to storage once at the end,
+    so no intermediate under- or overflows the storage dtype; a zero norm keeps its zero vector zero."""
+    denominator = torch.where(norms == 0, torch.ones_like(norms), norms)
+    v, ve = torch.frexp(vector.double())
+    r, re = torch.frexp(radius.double())
+    n, ne = torch.frexp(denominator.double())
+    scaled = v * (r / n)
+    exponent = torch.where(scaled == 0, 0, ve + re - ne)
+    first = torch.div(exponent, 2, rounding_mode="floor")      # two halves: neither power of two overflows alone
+    return torch.ldexp(torch.ldexp(scaled, first), exponent - first).to(vector.dtype)
+
+
 def update_config(optimizer: Optimizer, param, geometry, side: str = "in") -> dict:
     """How the engine descriptor updates one parameter (``param``: the engine Param; ``geometry``: its
     `param_geometry.ParamGeometry`; ``side``: which of its vectors run along the residual stream, the unit vectors of a
@@ -192,7 +205,7 @@ class EngineOptimizer(torch.optim.Optimizer):
                 u, s, vh = torch.linalg.svd(m, full_matrices=False)
                 m.copy_((u * s.clamp(max=state["radius"])) @ vh)
         elif group["sphere"]:
-            m.mul_(state["radius"] / self._norms(m, group["per"], group["side"]).clamp_min(1e-12))
+            m.copy_(_onto(m, state["radius"], self._norms(m, group["per"], group["side"])))
 
     @staticmethod
     def _members(group, p) -> tuple[int, int]:
@@ -277,5 +290,5 @@ class EngineOptimizer(torch.optim.Optimizer):
         u = group["transform"].execute(g.reshape(rows, -1), state, state["t"], group["betas"], group.get("eps"),
                                        weight=weight.reshape(rows, -1))
         if group["sphere"] and group["step"] == "normalized":
-            u = u * state["radius"] / self._norms(u, group["per"], group["side"]).clamp_min(1e-12)
+            u = _onto(u, state["radius"], self._norms(u, group["per"], group["side"]))
         return u
