@@ -14,6 +14,8 @@ from .dependence import pointwise
 
 
 class Add(Primitive):
+    gradient_positionwise = True  # each input's VJP is the identity
+    gradient_span_preserving = True
     kind = "add"
     elementwise = True
     layout_preserving = True

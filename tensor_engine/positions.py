@@ -81,11 +81,24 @@ def extent_scale(graph, extent) -> Mono:
 def position_axes(tensor) -> tuple[Mono, ...] | None:
     """The scaling of each position axis of ``tensor``'s recorded layout (between the batch and its features), None
     where it is unrecorded or an extent is not a plain size."""
-    layout = tensor.physical_layout
-    axes = None if layout is None else layout[1:len(layout) - len(tensor.dims)]
+    prefix = position_layout(tensor)
+    axes = None if prefix is None else prefix[1:]
     if axes is None or not all(isinstance(a, (Mono, Dim, int)) for a in axes):
         return None
     return tuple(extent_scale(None, a) for a in axes)
+
+
+def position_layout(tensor) -> tuple | None:
+    """Verified batch/token axes, excluding features and a primitive's internal source axes."""
+    if tensor.producer is not None:
+        from .primitives import of
+        prefix = of(tensor.producer).output_position_layout(tensor.producer)
+        if prefix is not None:
+            return prefix
+    layout = tensor.physical_layout
+    if layout is not None:
+        return layout[:len(layout) - len(tensor.dims)]
+    return None
 
 
 def selected_count(source: Mono, index) -> Mono:
@@ -145,8 +158,12 @@ def _count(graph, tensor, inputs: list[Mono]) -> Mono:
 
     op = tensor.producer
     layout = tensor.physical_layout
-    recorded = None if layout is None or "infer" in layout else \
-        sum((extent_scale(graph, e) for e in layout), ONE) - tensor.size
+    prefix = None if op is None else of(op).output_position_layout(op)
+    if prefix is not None:
+        recorded = sum((extent_scale(graph, e) for e in prefix), ONE)
+    else:
+        recorded = None if layout is None or "infer" in layout else \
+            sum((extent_scale(graph, e) for e in layout), ONE) - tensor.size
     if op is None:
         return graph.seq if recorded is None else recorded
     return of(op).position_count(op, inputs, recorded=recorded)
@@ -319,7 +336,8 @@ def gradient_reach(graph, known) -> dict:
             for loss, share in losses.items():
                 passed = of(op).gradient_share(op, index, share, inputs, output)
                 passed = replace(passed, base_full=passed.base_full and share.base_full,
-                                 rank_uses=passed.rank_uses and share.rank_uses)
+                                 rank_uses=passed.rank_uses and share.rank_uses
+                                 and of(op).gradient_span_preserving)
                 into[loss] = passed if loss not in into else union(into[loss], passed, x.name)
     return reach
 

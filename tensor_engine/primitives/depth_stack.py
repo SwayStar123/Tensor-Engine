@@ -23,6 +23,7 @@ from .. import rulelang
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
+from ..positions import position_layout
 from ..rulelang import DX, G, X, Attr, Expr, Need, Sum, Term, claim
 from .base import MOVES_COORDINATES, POSITION_WISE, Dependence, Primitive, Sums, own_first, same_axes
 from .dependence import Gather
@@ -47,6 +48,8 @@ def stack_depth(t: Tensor) -> Mono:
 
 
 class DepthStack(Gather, Primitive):
+    gradient_positionwise = True  # the first source's VJP is the identity
+    gradient_span_preserving = True
     kind = "depth_stack"
     affine = True
     first_step_excluded = (
@@ -63,6 +66,14 @@ class DepthStack(Gather, Primitive):
 
     def position_map(self, op):
         return POSITION_WISE  # its entries are one position's block sums
+
+    def output_position_layout(self, op):
+        x = op.inputs[0]
+        prefix = position_layout(x)
+        if (prefix is None or len(prefix) != 2 or prefix[0] != "batch"
+                or x.physical_layout != (*prefix, *x.dims)):
+            raise ValueError(f"{op.output.name}: depth stack needs (batch, positions, *features) before its source axis")
+        return prefix  # execution inserts the internal source axis at index 2
 
     @staticmethod
     def depth_stack(graph: Graph, x: Tensor, name: str, depth: Mono = ONE) -> Tensor:

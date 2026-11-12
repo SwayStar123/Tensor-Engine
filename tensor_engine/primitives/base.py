@@ -71,7 +71,7 @@ from ..exponents import ONE, Mono, Scale, mono_max, mono_min
 from ..netsor import Outside
 from ..graph import DENSE
 from ..param_geometry import is_lookup_input
-from ..positions import FULL, Reach, effective_positions, parameter_count
+from ..positions import FULL, Reach, effective_positions, parameter_count, position_layout
 
 if TYPE_CHECKING:
     from ..graph import Dim, Op, Tensor
@@ -399,6 +399,8 @@ class Primitive:
     tp_layout_transform: bool = False     # TP rule validates and converts a physical layout to its tape layout
     elementwise: bool = False             # each output entry reads only the inputs' entries at the same place
     covers_inputs: bool = False           # a gradient at every output position reaches every input's (to leading order)
+    gradient_positionwise: bool = False   # VJP preserves reached positions; locality of the forward is insufficient
+    gradient_span_preserving: bool = False  # VJP also preserves the cotangent span (e.g. the identity)
     sums: Sums | str | None = None        # stated by every primitive; a str names undeclared sums (they raise)
     # a normalisation of exp-logits: (its count's expression, the inputs its logits read; None: every input)
     normalises: tuple[Any, tuple[int, ...] | None] | None = None
@@ -416,6 +418,10 @@ class Primitive:
         count of a tensor with no recorded layout its changes: `validate._lead_entries`). Default: none known."""
         return PositionMap()
 
+    def output_position_layout(self, op: Op) -> tuple | None:
+        """Batch/token axes when an internal axis prevents recording the ordinary physical output layout."""
+        return None
+
     def position_count(self, op: Op, inputs: list[Mono], parameter: Mono | None = None,
                        recorded: Mono | None = None) -> Mono:
         """Inherit tensor positions; a parameter defaults to the supplied output count before its internal sums.
@@ -427,9 +433,7 @@ class Primitive:
             raise ValueError(f"{op.output.name}: inputs have different position counts {inputs}; a position "
                              "broadcast's backward sum over the extra positions is not carried (docs/todo.md)")
         if not changes and len(op.inputs) > 1:
-            layouts = [tensor.physical_layout for tensor in op.inputs]
-            prefixes = [None if layout is None else layout[:len(layout) - len(tensor.dims)]
-                        for tensor, layout in zip(op.inputs, layouts)]
+            prefixes = [position_layout(tensor) for tensor in op.inputs]
             if prefixes[0] is None or any(prefix != prefixes[0] for prefix in prefixes[1:]):
                 raise ValueError(f"{op.output.name}: position correspondence not derived: input position axes "
                                  f"{prefixes} do not establish a join without position broadcasting")
@@ -441,10 +445,10 @@ class Primitive:
 
     def gradient_share(self, op: Op, index: int, reach: Reach, inputs: list[Mono], output: Mono) -> Reach:
         """The `Reach` at input ``index`` of a gradient with ``reach`` at the output (`positions.gradient_reach`): the
-        same through a position-wise map, all from certified complete coverage where the primitive declares it
-        (`covers_inputs`); else refused. Equal leading powers do not certify complete coverage."""
-        if self.position_map(op).rows is not None:
-            return reach
+        same only where the primitive declares its VJP preserves support, all from certified complete coverage
+        (`covers_inputs`); else refused. Forward locality certifies neither support nor cotangent span."""
+        if self.gradient_positionwise and self.position_map(op).rows is not None:
+            return replace(reach, rank_uses=reach.rank_uses and self.gradient_span_preserving)
         if reach == FULL and reach.base_full and self.covers_inputs:
             return Reach.of(ONE)  # position coverage alone supplies no automatic-rank permission
         raise ValueError(f"{op.output.name}: a gradient reaching {reach.share} of its positions has no derived share "

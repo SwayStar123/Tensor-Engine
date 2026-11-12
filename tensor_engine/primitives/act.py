@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import functools
 import math
+from dataclasses import replace
 from fractions import Fraction
 
 from .. import claims, provenance, rulelang, rules
@@ -152,6 +153,7 @@ def _registered() -> rulelang.RuleSet:
 
 
 class Act(Primitive):
+    gradient_span_preserving = True  # gradient_share permits it only for a declared identity
     kind = "act"
     elementwise = True
     equivariant = True
@@ -162,6 +164,13 @@ class Act(Primitive):
 
     def position_map(self, op):
         return POSITION_WISE  # elementwise
+
+    def gradient_share(self, op, index, reach, inputs, output):
+        activation = ACTIVATIONS[op.attrs["fn"]]
+        if not activation.nonzero_derivative:
+            raise ValueError(f"{op.output.name}: activation gradient support not derived: its VJP has no "
+                             "everywhere-nonzero derivative declaration")
+        return replace(reach, rank_uses=reach.rank_uses and activation.preserves_values)
 
     @property
     def rule_set(self):

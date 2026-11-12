@@ -11,6 +11,8 @@ from .dependence import pointwise
 
 
 class Stream(Primitive):
+    gradient_positionwise = True  # the identity
+    gradient_span_preserving = True
     kind = "stream"
     layout_preserving = True
     equivariant = True

@@ -14,6 +14,8 @@ from .dependence import pointwise
 
 
 class Offset(Primitive):
+    gradient_positionwise = True  # input VJP is the identity, including recorded tables
+    gradient_span_preserving = True
     kind = "offset"
     elementwise = True
     layout_preserving = True

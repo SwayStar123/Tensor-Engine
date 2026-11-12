@@ -19,6 +19,8 @@ from .dependence import param_copies, pointwise
 
 
 class Bias(Primitive):
+    gradient_positionwise = True  # input VJP is the identity
+    gradient_span_preserving = True
     kind = "bias"
     sums = Sums.DECLARED
     elementwise = True

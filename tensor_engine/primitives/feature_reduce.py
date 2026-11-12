@@ -40,6 +40,7 @@ OPERATIONS = get_args(Operation)
 
 
 class FeatureReduce(Primitive):
+    gradient_positionwise = True  # VJP broadcasts a nonzero cotangent to the reduced feature coordinates
     kind = "feature_reduce"
     claims = ("EQUICORRELATED_SUM",)
     affine = True

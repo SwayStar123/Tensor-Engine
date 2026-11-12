@@ -17,6 +17,7 @@ from ..capture import join_scaled, leading_indices
 from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
+from ..positions import position_layout
 from ..rulelang import G, Cat, Change, Do, Input, Need, Require, Str, Sub, Sum, SumGains, Var
 from ..rulelang import semantics
 from .base import (MOVES_COORDINATES, POSITION_WISE, Dependence, DepthShare, Primitive, Sums, backward_sum,
@@ -28,6 +29,7 @@ STACK, ENTRY, DEPTH = Input(0), Input(1), Need(Var("stack_depth"), "the stream's
 
 
 class DepthPush(Gather, Primitive):
+    gradient_positionwise = True  # each source receives its own slot's gradient
     kind = "depth_push"
     affine = True
     first_step_excluded = (
@@ -43,6 +45,9 @@ class DepthPush(Gather, Primitive):
 
     def position_map(self, op):
         return POSITION_WISE  # appends one position's block sum
+
+    def output_position_layout(self, op):
+        return position_layout(op.inputs[0])
 
     def sum_rule(self, op, d):
         """Its forward concatenates; backward, an entry's gradient sums the reads of every later block over the stack's

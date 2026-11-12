@@ -159,6 +159,14 @@ COMPUTED_LINKS = {"assumptions.bounded_input_range": _range_claims, "assumptions
 
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
+    "depth-source gradient position noncancellation": (
+        "conditional modelling assumption, not proved: at each reached token the depth read's value and key paths "
+        "do not cancel an entire source's cotangent; positive weights alone do not establish this for a nonzero "
+        "query, and the premise supplies no automatic-rank permission"),
+    "weighted-sum gradient position noncancellation": (
+        "conditional modelling assumption, not proved: with a structurally nonzero other operand and no position "
+        "broadcasting, each mix VJP's feature sum does not cancel a reached position's cotangent; unknown masks "
+        "and physical-key sums refuse, and this premise supplies no automatic-rank permission"),
     "a shared input's Gram across positions": "conditional modelling assumption — averages meeting across positions through one input are read coherent while that input's Gram is Theta(1) in mean square; the rank bound it rests on is proved (claims.DELTA_RULE_SHARED_PROJECTION), its size is a data-law statistic",
     "ademamix slow clock": "conditional transfer regime — the slow EMA runs on the first-moment clock; the paper's mixed fast/slow memory is not a memory class",
     "ademamix slow-moment bound": "conditional modelling assumption, not proved: the step is O(1) by homogeneity; a bound uniform in the gradients needs beta3^2 < beta2 (counterexample tested)",

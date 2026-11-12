@@ -53,6 +53,8 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   entry is its member at the option's default, ``ACTIVATIONS[key(name, {option: value})]`` the member at ``value``.
 * ``readout_bracket``: the executed Lean derivative and proved facts used to instantiate the uniform reflected
   Gaussian derivative bracket for an SGD readout certificate, or None when those facts are unavailable.
+* ``nonzero_derivative``: the VJP multiplier is nonzero at every finite input, including the selected derivative at
+  kinks; absent declarations refuse position-support inference. Strict monotonicity alone does not imply this.
 
 `at_zero` evaluates phi(0) == 0 and phi'(0) == 0 on the executed function, for the test that the declared facts
 match it.
@@ -265,6 +267,7 @@ class Activation:
     readout_bracket: ReadoutBracketFacts | None = None
     breakpoints: tuple[float, ...] = ()      # non-smooth input locations, for Gaussian quadrature
     preserves_values: bool = False           # the executed activation returns its input unchanged
+    nonzero_derivative: bool = False         # every finite input, including the executed derivative at kinks
     strictly_positive: bool = False          # every finite executed output is positive
     gaussian_mean_nonzero: bool | None = None # exact property under a nondegenerate centred Gaussian
     lipschitz: float | None = None           # sup |phi'|, rounded up (required unless on_range)
@@ -315,7 +318,8 @@ def _leaky_relu(slope: float) -> Activation:
                       lambda x: _leaky_relu_numpy(x, slope), modules=("torch.nn.LeakyReLU",),
                       functions=("torch.nn.functional.leaky_relu",), monotone=True, strictly_monotone=True,
                       forward_claim="ACT_LEAKY_RELU_FORWARD",
-                      derivative_at_zero=slope, breakpoints=(0.0,), gaussian_mean_nonzero=True, lipschitz=1.0,
+                      derivative_at_zero=slope, nonzero_derivative=True,
+                      breakpoints=(0.0,), gaussian_mean_nonzero=True, lipschitz=1.0,
                       magnitude=(0.0, 1.0, None),
                       parameter=Parameter("negative_slope", 0.01, 0.0, 1.0, "s", ((0.0, "relu"), (1.0, "identity")),
                                           _leaky_relu))
@@ -366,7 +370,8 @@ def member(fn: str, options: dict) -> tuple[str, dict]:
 
 ACTIVATIONS: dict[str, Activation] = _Registry({
     "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",), odd=True,
-                           monotone=True, strictly_monotone=True, preserves_values=True, lipschitz=1.0,
+                           monotone=True, strictly_monotone=True, preserves_values=True, nonzero_derivative=True,
+                           lipschitz=1.0,
                            magnitude=(0.0, 1.0, None)),
     "relu": Activation("homogeneous", "torch.nn.functional.relu", lambda x: np.maximum(x, 0.0),
                        modules=("torch.nn.ReLU",), functions=("torch.nn.functional.relu", "torch.relu"),

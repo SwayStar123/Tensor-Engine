@@ -159,6 +159,7 @@ def spatial(op, ctx) -> dict:
 
 
 class Linear(Primitive):
+    gradient_positionwise = True  # conditional on the backward rule's stated noncancellation readings
     kind = "linear"
     sums = Sums.DECLARED
     equivariant = True

@@ -63,6 +63,12 @@ QUERY_UPDATE = Stated(
     "structure's gain over the features, `rules.update_gains`), so the logits change by mu plus the predicted "
     "diluted action, including its independent fluctuation term")
 
+GRADIENT_POSITION_NONCANCELLATION = Stated(
+    "depth-source gradient position noncancellation",
+    "At each reached token, the value and key paths of a depth read do not cancel an entire source's cotangent. "
+    "Positive source weights alone do not prove this once the query is nonzero. Full token/source coverage is "
+    "conditional on this operating-point premise; it supplies no automatic-rank permission.")
+
 
 KEY_EPS = 1e-12             # the keys' RMS normalisation (`source_keys`)
 
@@ -125,11 +131,12 @@ def _partial(op) -> bool:
 
 
 class DepthRead(Primitive):
+    covers_inputs = True  # conditional on GRADIENT_POSITION_NONCANCELLATION, never a rank certificate
     kind = "depth_read"
     first_step_excluded = (
         "a softmax mixture over the depth stack's entries, an axis the first-step `Stat` does not carry (see "
         "depth_stack), with a zero-initialised pseudo-query")
-    assumes = (UNCORRELATED, QUERY_UPDATE, NORM_EPS_DOMINANCE)       # the keys are RMS-normalised sources
+    assumes = (UNCORRELATED, QUERY_UPDATE, NORM_EPS_DOMINANCE, GRADIENT_POSITION_NONCANCELLATION)
     normalises = (SOURCES, None)        # logits w . RMSNorm(v_s): the query, its parameter, and every source
 
     def axis_links(self, op):
@@ -147,6 +154,11 @@ class DepthRead(Primitive):
 
     def position_map(self, op):
         return POSITION_WISE  # mixes one position's entries
+
+    def output_layout(self, op):
+        from ..positions import position_layout
+        prefix = position_layout(op.inputs[0])
+        return None if prefix is None else (*prefix, *op.output.dims)
 
     def sum_rule(self, op, d):
         """Per source the key's mean square over the features (aligned) and its logit w . u over them (a trainable
