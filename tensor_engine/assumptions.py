@@ -926,9 +926,12 @@ MOVING_BETA_STEP_BOUND = Stated(
     "representable second moment premise), for the gradients training produces. Proved over every gradient "
     "history (`adam_clock_bound`) for Adam's step on one clock from base betas 0 <= b1 < b2 < 1 and a base eps "
     "> 0 given to `sde.schedule(betas=, eps=)`, conditional on the separate representable second moment premise "
-    "(at eps = 0 a zero state and gradient step by 0/0); elsewhere the worst "
-    "case can be unbounded (b1^2 >= b2, different clocks, b1 fixed, a warmup moving b2 alone).",
-    special_cases=("adam_clock_bound",),
+    "(at eps = 0 a zero state and gradient step by 0/0); and through the run's own steps (`adam_horizon_bound`: "
+    "|step| <= (1 + c1) e^(c2), c_i = (1 - b_i) x steps) when both betas run on the step clock 1 - beta ~ B/D from "
+    "base and rendered betas in [1/2, 1), under the same eps and premise and the stated run shape (`run within its "
+    "declared steps`). Elsewhere the worst case can be "
+    "unbounded (b1^2 >= b2 past the run's steps, different clocks, b1 fixed, a warmup moving b2 alone).",
+    special_cases=("adam_clock_bound", "adam_horizon_bound"),
 )
 
 REPRESENTABLE_SECOND_MOMENT = Stated(
@@ -936,6 +939,13 @@ REPRESENTABLE_SECOND_MOMENT = Stated(
     "The executed second-moment update g² stays representable (no underflow to zero) at the rendered betas, eps "
     "and state dtype: stated, neither checked at execution nor derived (a base-betas eps floor does not establish "
     "it after the clock transfer).",
+)
+
+RUN_WITHIN_STEPS = Stated(
+    "run within its declared steps",
+    "The run takes at most its declared D/B optimizer steps, at betas constant from its first step (no resumed or "
+    "longer run, no betas changed within it): `adam_horizon_bound` holds only through them, and its step is "
+    "unbounded past them when b2 <= b1^2. Neither the schedule nor the rendered groups can check it.",
 )
 
 ATTAINED_STEP_MAGNITUDE = Stated(
