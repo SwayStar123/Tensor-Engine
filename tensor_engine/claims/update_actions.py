@@ -213,13 +213,15 @@ ADAM_HORIZON_BOUND = Claim(
              "`adam_clock_bound` (e) does not apply (b1 > b2)"),
     statement=("Adam's executed step (`Ops.adamUpdate`, Lean `Rules.Actions.adamDir`) at betas 1 - c1 h, 1 - c2 h "
                "constant over the run, one entry, every gradient sequence, eps >= 0, with c1, c2 > 0, c1 h <= 1/2, "
-               "c2 h <= 1/2 and count t >= 1 inside the horizon t h <= 1 (pro answer P59 (10), (11): the pathwise "
-               "part of its universal upper bracket (50); refereed). (a) The bias-corrected weights: the first "
+               "c2 h <= 1/2 and count t >= 1 inside the horizon t h <= 1: the finite-horizon envelope (10), (11) "
+               "that the P59 prompt takes as given (from P45, P47) and its answer uses as (24) in its upper bracket "
+               "(50), proved here, the first moment's weight bound sharpened from (11)'s e^(2 c1)/t. (a) The bias-corrected weights: the first "
                "moment's are at most (1 + c1)/t, the second moment's at least e^(-2 c2)/t. (b) |step| <= (1 + c1) "
                "e^(c2), with no relation between the betas (b1^2 >= b2 included). (c) The horizon is needed: at "
-               "c1 = 1, c2 = 2 and every h <= 1/4 the step exceeds every M >= 2 e^2 at eps = 0, only at counts with "
-               "t h > 1. The constant is exponential in c2 = (1 - b2) x steps: an O(1) bound along the clock, not a "
-               "small one. Not covered: (50)'s expectation form E u^2 <= C_univ R (its martingale inputs P47 "
+               "c1 = 1, c2 = 2 and every h <= 1/4 the step exceeds every M >= 2 e^2 at every eps >= 0, only at "
+               "counts with t h > 1. The constant is fixed along the clock but exponential in c2 = (1 - b2) x steps, "
+               "and at b2 <= b1^2 the worst case itself grows like e^((c2 - 2 c1)/2) (numerically about 1e174 at betas 0.999, "
+               "0.99 over 1e5 steps): a size-uniform bound, possibly an astronomical one. Not covered: (50)'s expectation form E u^2 <= C_univ R (its martingale inputs P47 "
                "(12), (13) are not formalised), betas below 1/2, betas changing within a run, a fixed b1."),
     terms=(),
     lean_identity="""
@@ -228,8 +230,8 @@ ADAM_HORIZON_BOUND = Claim(
 (∀ (c1 c2 h ε : ℝ), 0 < c1 → 0 < c2 → 0 < h → c1 * h ≤ 1 / 2 → c2 * h ≤ 1 / 2 → 0 ≤ ε →
   ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t → (t : ℝ) * h ≤ 1 →
   |Ops.adamUpdate (1 - c1 * h) (1 - c2 * h) ε (fun k => g (k - 1)) t| ≤ (1 + c1) * Real.exp c2) ∧
-(∀ (h M : ℝ), 0 < h → h ≤ 1 / 4 → 2 * Real.exp 2 ≤ M →
-  ∃ (t : ℕ) (g : ℕ → ℝ), 1 < (t : ℝ) * h ∧ M < |Ops.adamUpdate (1 - 1 * h) (1 - 2 * h) 0 (fun k => g (k - 1)) t|)
+(∀ (h ε M : ℝ), 0 < h → h ≤ 1 / 4 → 0 ≤ ε → 2 * Real.exp 2 ≤ M →
+  ∃ (t : ℕ) (g : ℕ → ℝ), 1 < (t : ℝ) * h ∧ M < |Ops.adamUpdate (1 - 1 * h) (1 - 2 * h) ε (fun k => g (k - 1)) t|)
 """,
 )
 

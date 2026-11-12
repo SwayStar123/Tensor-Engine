@@ -237,6 +237,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Open: the oracle model on `Ops.adamUpdate` (filtration, conditional moments), P47's (12) and (13) (martingale
     energy, the denominator's lower tail), then (50)'s two-case assembly. It bears on `FILTERED_RMS`'s upper half,
     not on the O(1) step bound; its oracle hypotheses are not readable from a schedule.
+  - b1 > b2 with b1² < b2 (1 < κ < 2) on the step clock: decided by `adam_horizon_bound` under `RUN_WITHIN_STEPS`,
+    though `adam_clock_bound`'s all-time K bound needs no run shape and has an O(1) constant; route it there.
   - moving-beta step bounds (P45, task 114d): the `adam_clock_bound` and `adam_horizon_bound` discharges are
     reachable only via
     `schedule(betas=, eps=)`, conditional on `representable second moment` at rendered coefficients and state dtype

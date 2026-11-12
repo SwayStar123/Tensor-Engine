@@ -1,7 +1,8 @@
-/- Adam's step on the run's own clock (claim `adam_horizon_bound`; pro answer P59 (10), (11), the pathwise part of its
-   universal upper bracket (50)). With 1 - β₁ = c₁ h, 1 - β₂ = c₂ h, c₁ h ≤ 1/2, c₂ h ≤ 1/2 and t h ≤ 1, the
-   bias-corrected weights obey w_k ≤ (1 + c₁)/t and u_k ≥ e^(-2c₂)/t, so S_t ≤ (1 + c₁) e^(c₂) over every gradient
-   history, with no relation between the betas. Past the horizon the bound fails (`adamDir_past_horizon`). -/
+/- Adam's step on the run's own clock (claim `adam_horizon_bound`): the finite-horizon envelope (10), (11) that the P59
+   prompt takes as given and its answer uses as (24) in the upper bracket (50), proved here. With 1 - β₁ = c₁ h,
+   1 - β₂ = c₂ h, c₁ h ≤ 1/2, c₂ h ≤ 1/2 and t h ≤ 1, the bias-corrected weights obey w_k ≤ (1 + c₁)/t and
+   u_k ≥ e^(-2c₂)/t, so S_t ≤ (1 + c₁) e^(c₂) over every gradient history, with no relation between the betas. Past
+   the horizon the bound fails at every ε ≥ 0 (`adamDir_past_horizon`). -/
 import TensorEngine.Proofs.UpdateActions.AdamClock
 
 namespace TensorEngine.Rules.Actions
@@ -115,16 +116,33 @@ theorem abs_adamDir_horizon_le {c1 c2 h ε : ℝ} (hc1 : 0 < c1) (hc2 : 0 < c2) 
   (abs_adamDir_le_cs (b1 := 1 - c1 * h) (b2 := 1 - c2 * h) (by linarith) (by linarith [mul_pos hc1 hh])
     (by linarith) (by linarith [mul_pos hc2 hh]) hε g ht).trans (adamCS_horizon_le hc1 hc2 hh h1 h2 ht hth)
 
-/-- **The horizon is needed:** on the clocks c₁ = 1, c₂ = 2 (β₂ ≤ β₁² at every h) the step exceeds every M ≥ 2 e²,
-    and only at counts past the horizon. -/
-theorem adamDir_past_horizon {h : ℝ} (hh : 0 < h) (hh1 : h ≤ 1 / 4) {M : ℝ} (hM : 2 * Real.exp 2 ≤ M) :
-    ∃ (t : ℕ) (g : ℕ → ℝ), 1 < (t : ℝ) * h ∧ M < |adamDir (1 - 1 * h) (1 - 2 * h) 0 g t| := by
-  obtain ⟨t, g, ht, hgt⟩ := adamDir_unbounded (a := 1 - 1 * h) (b := 1 - 2 * h) (by linarith) (by linarith)
-    (by linarith) (by linarith) (by nlinarith [sq_nonneg h]) M
+/-- **An unstable pair is unbounded at every ε ≥ 0:** the extremal history scaled by Mε + 1 swamps ε. -/
+theorem adamDir_unbounded_eps {a b ε : ℝ} (ha0 : 0 ≤ a) (ha1 : a < 1) (hb0 : 0 < b) (hb1 : b < 1)
+    (hba : b ≤ a ^ 2) (hε : 0 ≤ ε) {M : ℝ} (hM : 0 ≤ M) : ∃ t g, 1 ≤ t ∧ M < |adamDir a b ε g t| := by
+  obtain ⟨t, ht, hS⟩ := adamCS_unbounded ha0 ha1 hb0 hb1 hba (M + 1)
+  have hL : 0 ≤ M * ε + 1 := by positivity
+  refine ⟨t, fun k => (M * ε + 1) * (adamW a t k / adamW b t k), ht, ?_⟩
+  rw [adamDir_extremal hb0 hb1 hL ht]
+  set S := adamCS a b t
+  have hden : 0 < (M * ε + 1) * S + ε := by nlinarith
+  have hgap : 0 < S * (S - M) - 1 := by nlinarith
+  have key : M < (M * ε + 1) * S ^ 2 / ((M * ε + 1) * S + ε) := by
+    rw [lt_div_iff₀ hden]
+    nlinarith [mul_nonneg hL hgap.le]
+  exact lt_of_lt_of_le key (le_abs_self _)
+
+/-- **The horizon is needed:** on the clocks c₁ = 1, c₂ = 2 (β₂ ≤ β₁² at every h) the step exceeds every M ≥ 2 e² at
+    every ε ≥ 0, and only at counts past the horizon. -/
+theorem adamDir_past_horizon {h ε : ℝ} (hh : 0 < h) (hh1 : h ≤ 1 / 4) (hε : 0 ≤ ε) {M : ℝ}
+    (hM : 2 * Real.exp 2 ≤ M) :
+    ∃ (t : ℕ) (g : ℕ → ℝ), 1 < (t : ℝ) * h ∧ M < |adamDir (1 - 1 * h) (1 - 2 * h) ε g t| := by
+  obtain ⟨t, g, ht, hgt⟩ := adamDir_unbounded_eps (a := 1 - 1 * h) (b := 1 - 2 * h) (by linarith) (by linarith)
+    (by linarith) (by linarith) (by nlinarith [sq_nonneg h]) hε
+    (M := M) (by linarith [Real.exp_pos 2])
   refine ⟨t, g, ?_, hgt⟩
   by_contra hle
   have hbound := abs_adamDir_horizon_le (c1 := 1) (c2 := 2) (by norm_num) (by norm_num) hh (by linarith)
-    (by linarith) le_rfl g ht (not_lt.1 hle)
+    (by linarith) hε g ht (not_lt.1 hle)
   linarith
 
 end TensorEngine.Rules.Actions

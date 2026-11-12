@@ -1,5 +1,5 @@
 """Adam and AdEMAMix step bounds along moving beta clocks (claims `adam_clock_bound`, `adam_horizon_bound`,
-`ademamix_slow_moment`; pro answers P45, P59 (10)), on the executed steps (`Elementwise.execute`,
+`ademamix_slow_moment`; pro answer P45 and the envelope P59's prompt takes as given), on the executed steps (`Elementwise.execute`,
 `AdEMAMix.execute`) with per-step betas. Each refutation runs its counterexample; each bound is checked at the
 extremal history attaining it."""
 from __future__ import annotations
@@ -204,7 +204,7 @@ def test_the_step_on_the_run_clock_stays_below_the_horizon_bound(c1, c2, steps):
     """`adam_horizon_bound` (a), (b): at betas 1 - c_i / steps >= 1/2 the executed step through the run's steps is
     at most (1 + c1) e^(c2), whatever the betas' relation (b2 <= b1^2 in five cases): on the extremal history of a
     count (which attains S_t at eps = 0) and on random, spike and growing histories at eps > 0; the weights obey
-    P59 (11). The step bound is loose (an exponential constant); the weight bounds are the tight part."""
+    the claim's (a): first at most (1 + c1)/t (sharper than P59 (11)'s e^(2 c1)/t), second at least e^(-2 c2)/t. The step bound is loose (an exponential constant); the weight bounds are the tight part."""
     a, b = 1 - c1 / steps, 1 - c2 / steps
     assert min(a, b) >= 0.5
     bound = (1 + c1) * math.exp(c2)
@@ -223,13 +223,14 @@ def test_the_step_on_the_run_clock_stays_below_the_horizon_bound(c1, c2, steps):
 
 def test_the_horizon_bound_fails_outside_each_hypothesis():
     """`adam_horizon_bound` (c) and a violation of each hypothesis, on the executed step at the extremal history:
-    past the run's steps (c1 = 1, c2 = 2, h = 1/4: count 50 exceeds 2 e^2, count 4 does not); a beta far below 1/2
-    (c2 h = 0.9975; the 1/2 itself is not sharp); a clock faster than the run's (1 - beta = c steps^-1/2) and a
+    past the run's steps (c1 = 1, c2 = 2, h = 1/4: count 50 exceeds 2 e^2, count 4 does not, at eps = 0 and at the
+    gate's eps > 0 on a scaled history); a beta far below 1/2 (c2 h = 0.9975; the 1/2 itself is not sharp); a clock faster than the run's (1 - beta = c steps^-1/2) and a
     fixed b1, where the step at the run's last count grows with the steps (no size-uniform constant)."""
-    def last(a, b, t):
-        return _steps(Elementwise(), _extremal(a, b, t), (a, b))[-1]
+    def last(a, b, t, eps=0.0, scale=1.0):
+        return _steps(Elementwise(), [scale * g for g in _extremal(a, b, t)], (a, b), eps=eps)[-1]
 
     assert last(0.75, 0.5, 4) <= 2 * math.exp(2) < last(0.75, 0.5, 50)
+    assert last(0.75, 0.5, 4, 1e-8, 1e8) <= 2 * math.exp(2) < last(0.75, 0.5, 50, 1e-8, 1e8)     # at the gate's eps
     c1, c2 = 0.4, 3.99
     assert last(1 - c1 / 4, 1 - c2 / 4, 4) > (1 + c1) * math.exp(c2)
     fast = [last(1 - n ** -0.5, 1 - 2 * n ** -0.5, n) for n in (100, 400, 1600)]

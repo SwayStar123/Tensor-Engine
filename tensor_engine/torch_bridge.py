@@ -13,7 +13,7 @@ import torch
 from .graph import Graph, Param
 from .parameterization import Rule, rule_for
 from .assumptions import MOVING_BETA_STEP_BOUND
-from .sde import Undetermined, clock_bound_record, horizon_bound_record
+from .sde import H, Undetermined, clock_bound_record, horizon_bound_record
 from .param_geometry import ParamGeometry, param_geometry
 from .roles import stream_sides
 
@@ -77,6 +77,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if invalid:
             index, beta = invalid[0]
             raise ValueError(f"{name}: rendered beta{index}={beta} is outside [0, 1)")
+        if on_run_clock and not rule.one_minus_beta1 == rule.one_minus_beta2 == H:     # c_i fixed only on B/D
+            raise ValueError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) needs both beta clocks "
+                             f"on the run's step clock {H}, got {beta_factors}")
         if on_run_clock and min(betas) < 0.5:      # `adam_horizon_bound` needs c_i h <= 1/2 at this size
             raise ValueError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) needs rendered betas "
                              f">= 1/2, got {betas}")

@@ -888,8 +888,9 @@ def horizon_bound_record(betas: tuple[float, float], eps: float) -> Decided:
     return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
                    f"{ADAM_HORIZON_BOUND.name}: Adam's step through the run's D/B steps, both betas on the step "
                    f"clock from base betas {betas[0]}, {betas[1]} in [1/2, 1) and eps {eps} > 0: |step| <= "
-                   "(1 + c1) e^(c2), c_i = (1 - beta_i) x steps (exponential in c2, not small), the same at every "
-                   "size whose rendered betas stay >= 1/2")
+                   "(1 + c1) e^(c2), c_i = (1 - beta_i) x steps, the same at every size whose rendered betas stay "
+                   ">= 1/2 but possibly astronomical (at b2 <= b1^2 the worst case itself grows like "
+                   "e^((c2 - 2 c1)/2)), under `run within its declared steps`")
 
 
 def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
