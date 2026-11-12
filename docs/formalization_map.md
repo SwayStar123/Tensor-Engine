@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (29743 of 334575 lines); **claim-count share: 20%** (215 of 1063 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46417 of 334575 lines).
+- **single-source (claims the engine reads): 9%** (29743 of 334571 lines); **claim-count share: 20%** (215 of 1063 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46417 of 334571 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 38177 lines, of which 20223 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -70,7 +70,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 47753 | 14.3% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 100347 | 30.0% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| extra | 100343 | 30.0% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
 | research | 106947 | 32.0% | none (research) |
 | unreached | 3038 | 0.9% | none (no root uses it) |
 
@@ -109,7 +109,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | shared: Vardim, VardimPL | 3195 | 0% | extra | - | - | 0 (0) |
 | TransformerAdam | 3171 | 0% | research | 0 / 10 | - | 101 (0) |
 | VardimPL | 2918 | 0% | research | 0 / 11 | - | 139 (0) |
-| RuleBundles | 2657 | 34% | extra | 1 / 13 | primitives | 179 (0) |
+| RuleBundles | 2653 | 34% | extra | 1 / 13 | primitives | 179 (0) |
 | RatesPair | 2309 | 0% | extra | 0 / 3 | - | 115 (0) |
 | NetLaw | 2272 | 0% | research | 0 / 23 | - | 391 (0) |
 | Composition | 2271 | 6% | cited | 1 / 7 | primitives | 272 (0) |
@@ -376,13 +376,13 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - first-step coherence ratios — conditional modelling assumption, not proved: ratio-of-expectations closures and the matrix Daleckii-Krein step of the first-step diagnostics. At `assumptions.FIRST_STEP_COHERENCE_RATIOS`, `step_constants.FIRST_STEP_COHERENCE_RATIOS`
 - fixed-memory offset condition — conditional transfer regime — the centred limit needs b_B = o(sqrt(h)); a sufficient scalar condition is checked over stated ranges when its inputs are given, else left unchecked. At `sde._fixed_offset_assumption`
 - fixed-memory stationary response — conditional transfer regime — fixed-memory factors require a stationary averaged response and integrated covariance. At `sde.FIXED_MEMORY_RESPONSE`
-- full_rank_gradient — conditional modelling assumption — whether per-step batch x positions exceed the fans, and the inputs and backward signals span them, at the trained sizes is not fixed by the graph's use count. At `calculus.FULL_RANK_GRADIENT`, `solve.FULL_RANK_GRADIENT`, `update_norms.FULL_RANK_GRADIENT`
+- full_rank_gradient — conditional modelling assumption — whether per-step batch x positions exceed the fans, and the inputs and backward signals span them, at the trained sizes is not fixed by the graph's use count. At `calculus.FULL_RANK_GRADIENT`, `update_norms.FULL_RANK_GRADIENT`
 - gaussian entries — conditional modelling assumption — stored entries i.i.d. Gaussian (exact at a Gaussian init); sets event fractions and stall fractions, not exponents. At `assumptions.GAUSSIAN_ENTRIES`, `precision.range.GAUSSIAN_ENTRIES`, `precision.rounding.GAUSSIAN_ENTRIES`, `precision.stagnation.GAUSSIAN_ENTRIES`
 - gaussian_rotated_gradient — conditional modelling assumption — Gaussianity after rotation is a distributional approximation. At `gradient_spectrum.GAUSSIAN_GRADIENT`, `calculus.GAUSSIAN_GRADIENT`
 - gradient-cut parameter — structural fact, not a modelling assumption — every gradient path from the loss is cut (a stop-gradient, a detached use) or passes a tensor the loss ignores (`onset.gradient_free`), so the gradient is exactly zero. At `assumptions.GRADIENT_CUT_PARAMETER`, `solve.GRADIENT_CUT_PARAMETER`
 - gradient-linear lr at the training gradient — conditional modelling assumption — the update sits below maximal by the init-scale / training-scale gradient ratio until training aligns the sum. At `assumptions.TRAINING_GRADIENT_LR`, `solve.TRAINING_GRADIENT_LR`
 - grown update operator: decay — conditional modelling assumption — decoupled decay moves W by lr wd W, whose operator depends on the trained weight's spectrum, not fixed by the graph. At `assumptions.DECAYED_UPDATE_OPERATOR`, `solve.DECAYED_UPDATE_OPERATOR`
-- grown update operator: retraction — conditional modelling assumption — a constraint's retraction term after a non-raw step depends on the trained weight, not fixed by the graph. At `assumptions.RETRACTED_UPDATE_OPERATOR`, `solve.RETRACTED_UPDATE_OPERATOR`
+- grown update operator: retraction — conditional modelling assumption — a constraint's retraction term depends on the trained weight; raw spheres lack a certified invariant radius, raw Stiefel iterates can lose equal singular values under post-step coordinate scaling, and non-raw steps change the transform's direction. At `assumptions.RETRACTED_UPDATE_OPERATOR`, `solve.RETRACTED_UPDATE_OPERATOR`
 - grown-map attainment — conditional modelling assumption — nothing proves it: `claims.FORCED_RESPONSE_EXACT` shows only that some forcing attains a fixed recurrence's Gram bound, not that the engine's grown-map depth sum is attained. At `assumptions.GROWN_MAP_ATTAINMENT`, `bounds.GROWN_MAP_ATTAINMENT`, `nondegeneracy.GROWN_MAP_ATTAINMENT`, `solve.GROWN_MAP_ATTAINMENT`
 - head-averaged scores — conditional modelling assumption: head scores, score changes and shares read as averages over a growing head count (shown for canonical-rate SGD in P43, not formalised); their maxima over heads grow polylogarithmically. At `assumptions.HEAD_AVERAGED_SCORES`, `primitives.attend.HEAD_AVERAGED_SCORES`
 - hybrid two-moment limit — conditional transfer regime — hybrid memory requires a joint limit of the fixed first-moment filter and the B/D second-moment clock. At `sde.HYBRID_LIMIT`
