@@ -5,7 +5,7 @@ from functools import cache
 
 import pytest
 
-from tensor_engine import derive_for, parameterize
+from tensor_engine import derive_for, parameterize, validate
 from tensor_engine.assumptions import Rung, Stated
 from tensor_engine.claims import CLAIMS
 from tests.derivation_grid import (ASSUMPTIONS, GRAPHS, OPTIMIZERS, RULE_SETTINGS, derivation_cases,
@@ -103,27 +103,68 @@ def test_analyse_of_an_unknown_model_raises():
         reach.analyse("other:x")
 
 
-@pytest.mark.parametrize("field, value, rung", [("proved", (next(iter(CLAIMS)),), Rung.PROVED),
-                                                ("check", "conformance", Rung.CHECKED),
-                                                ("irreducible", "a fact about the data", Rung.IRREDUCIBLE)])
-def test_one_discharged_assumption_moves_exactly_that_one(field, value, rung):
-    d, rules_list = derived("attn_plain", "adam")
-    before = reach.describe(reach.rests_on(d, rules_list))
-    target = next(s for s in d.stated if s.rung is Rung.STATED)
-
+def _move(d, rules_list, target, **evidence):
     def move(items):
-        return tuple(replace(s, **{field: value}) if s.name == target.name else s for s in items)
+        return tuple(replace(s, **evidence) if s.name == target.name else s for s in items)
 
     moved = replace(d, stated=move(d.stated), param_stated={p: move(items) for p, items in d.param_stated.items()})
-    moved_rules = [{p: replace(rule, assumes=move(rule.assumes)) for p, rule in rules.items()} for rules in rules_list]
+    return moved, [{p: replace(rule, assumes=move(rule.assumes)) for p, rule in rules.items()} for rules in rules_list]
+
+
+def _first_stated(d):
+    return next(s for s in d.stated if s.rung is Rung.STATED)
+
+
+@pytest.mark.parametrize("evidence", [{"proved": ("does_not_exist",)}, {"check": "does_not_exist"},
+                                      {"proved": (next(iter(CLAIMS)),)}, {"check": "conformance"}])
+def test_evidence_that_does_not_discharge_the_assumption_raises(evidence):
+    d, rules_list = derived("attn_plain", "adam")
+    moved, moved_rules = _move(d, rules_list, _first_stated(d), **evidence)
+    with pytest.raises(ValueError, match="registered claim|does not declare|not a validate function"):
+        reach.describe(reach.rests_on(moved, moved_rules))
+
+
+def test_a_claim_that_declares_the_discharge_moves_exactly_that_one(monkeypatch):
+    d, rules_list = derived("attn_plain", "adam")
+    before = reach.describe(reach.rests_on(d, rules_list))
+    target = _first_stated(d)
+    name = next(iter(CLAIMS))
+    monkeypatch.setitem(CLAIMS, name, replace(CLAIMS[name], discharges=(target.name,)))
+    moved, moved_rules = _move(d, rules_list, target, proved=(name,))
+    after = reach.describe(reach.rests_on(moved, moved_rules))
+    assert {n for n in before if before[n] != after[n]} == {target.name}
+    assert after[target.name]["rung"] == Rung.PROVED
+    expected = by_rung(before)
+    expected[Rung.STATED] -= 1
+    expected[Rung.PROVED] += 1
+    assert by_rung(after) == expected
+    assert reach.unchecked(after) == reach.unchecked(before) - 1
+
+
+def test_a_declared_check_still_counts_unchecked_at_this_head(monkeypatch):
+    d, rules_list = derived("attn_plain", "adam")
+    before = reach.describe(reach.rests_on(d, rules_list))
+    target = _first_stated(d)
+    monkeypatch.setattr(validate.conformance, "checks", (target.name,), raising=False)
+    moved, moved_rules = _move(d, rules_list, target, check="conformance")
+    after = reach.describe(reach.rests_on(moved, moved_rules))
+    assert after[target.name]["rung"] == Rung.CHECKED
+    assert reach.unchecked(after) == reach.unchecked(before)
+
+
+def test_one_irreducible_assumption_moves_exactly_that_one():
+    d, rules_list = derived("attn_plain", "adam")
+    before = reach.describe(reach.rests_on(d, rules_list))
+    target = _first_stated(d)
+    moved, moved_rules = _move(d, rules_list, target, irreducible="a fact about the data")
     after = reach.describe(reach.rests_on(moved, moved_rules))
     assert after.keys() == before.keys()
-    assert after[target.name]["rung"] == rung
+    assert after[target.name]["rung"] == Rung.IRREDUCIBLE
     changed = {name for name in before if before[name] != after[name]}
     assert changed == {target.name}
     expected = by_rung(before)
     expected[Rung.STATED] -= 1
-    expected[rung] += 1
+    expected[Rung.IRREDUCIBLE] += 1
     assert by_rung(after) == expected
     assert reach.unchecked(after) == reach.unchecked(before) - 1
 
@@ -139,11 +180,11 @@ def test_an_instance_matching_no_family_raises():
         reach.describe({"no such assumption anywhere": (Stated("no such assumption anywhere", "s"), [])})
 
 
-def test_prefix_instances_resolve_to_their_longest_family():
-    prefixes = [n for n in reach.inventory() if n.endswith(reach.PREFIX_MARK)]
-    assert prefixes
-    for prefix in prefixes:
-        assert reach.family(prefix.removesuffix(reach.PREFIX_MARK) + "some tensor") in prefixes
+def test_prefix_instances_resolve_to_their_longest_family(monkeypatch):
+    short, long = f"outer {reach.PREFIX_MARK}", f"outer inner {reach.PREFIX_MARK}"
+    monkeypatch.setattr(reach, "inventory", lambda: (short, long))
+    assert reach.family("outer inner x") == long
+    assert reach.family("outer x") == short
 
 
 def test_compare_reports_the_difference_of_two_dumps():
@@ -196,3 +237,10 @@ def test_every_inventory_family_has_a_row_and_unexercised_ones_are_marked():
     assert unexercised
     for f in unexercised:
         assert f"| {f} | unexercised | 0 | 0 |" in text
+
+
+def test_compare_reports_a_family_removed_from_the_inventory():
+    dump = {"m": {"gone assumption": {"rung": "stated", "family": "gone assumption", "params": ["w"]}}}
+    other = {"m": {}}
+    out = reach.compare(dump, other)
+    assert "| gone assumption (removed from the inventory) | 1 | - |" in out

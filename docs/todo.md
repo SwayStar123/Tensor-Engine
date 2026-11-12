@@ -66,8 +66,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   xfail. → `research/generality_audit.md` "1.", "2."
 - **Optimizer-calculus upgrade follow-ups (task 79).** Grades, α, clocks, fixed-β certificates and exact polar landed;
   open: formalise what the fixed-memory rules state (p16, fast-state diffusion limit, polar PD), quintic Muon under an
-  isotropic law, mixed fixed/slow clocks, typed claims. → `research/optimizer_calculus.md` "Open (task 79)"; SCG items
-  → `research/scg_batch.md` "Open (todo, 2026-11-05)"
+  isotropic law, mixed fixed/slow clocks, typed claims. P47 (task 114d): the coloured limit of a filter whose DC gain
+  rides a run-clock tail (mixed-clock Lion, refused) and fixed memory's off-family ODE limit (6f) are not derived.
+  → `research/optimizer_calculus.md` "Open (task 79)"; SCG items → `research/scg_batch.md` "Open (todo, 2026-11-05)"
 - **The TP limit as the reference: leftovers.** The reference and the sweep are done (task 81); open: step-1
   transients, uncertified nondegeneracy means, unheld crossovers, out-of-reach ops; a linear over a growing prefix
   axis crashes the limit (gaussian.py shapes) and, with the prefix a copy axis, `derive_for` (copies.py KeyError);
@@ -76,6 +77,21 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   input, so `Reshape.axis_links` refuses every 2-D conv to token front-end (hf_vit, timm-ViT, the UNet; out of the
   limit's reach before too): record a spatial linear's executed layout (`Linear.output_layout`).
   → `research/tp_calculator.md` "The limit as the reference"
+- **DeepSeek / Adam's capped built shares.** V4.1's nine and V4's six uses' built-part evaluations exceed the monomial
+  cap (33–38 > 32) and are pinned at the operator-norm bound (task 102: the others keep exact shares); the experts'
+  inputs keep init g^-½ n^-½. A smaller form of those evaluations would derive them.
+- **Per-axis built shares.** `provenance.derive_propagation` reads a share whose evaluation does not settle per axis
+  and keeps the product, checking neither joint optimality nor joint stability: the product can under-read the joint
+  share (DeepSeek-V4's experts: g^-½ per axis, 1 at n = g). Derive the joint share or bound it soundly.
+- **Premises into export and codegen.** `coefficient_premises` carries the per-axis product premises to every
+  consumer; extend it to every stated premise on a coefficient (inits held on joint rays too) and to
+  `Traced.apply_multipliers` (owner: separate task).
+- **Stream solves past the free-pass budget.** A stream whose exact solve outgrows a `free` block's budget (four times
+  the cap, fitted to DeepSeek: a model needing more repeats the refit) still sweeps to the 200-sweep cap, unsettled. A
+  verified limit of an observed geometric phase is no proof (`_creeping`: a fixed point, not the least); `swept`
+  accepting an envelope whose one piece moves would be. test_damping_regime's DeepSeek case is 816 s against task
+  115's 10 min (derivation ~265 s, damping's evaluations ~540 s; 98 exact solves over 33 distinct states: a memo would
+  cut them).
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 103: fast tier −28 to −37 % against master on two
   4-core hosts, 39:05 -> 24:44 and 51:58 -> 36:48; #148's release-gate Monte Carlo adds ~13 CPU-min at its counts);
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;
@@ -107,6 +123,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   T >= 2 score-convergence thresholds (P49 at beta = 2/3: gamma < 3/(4 zeta_T) vs failure from 3/(4T)), spread
   at the engine's derived keys rate past t = 2, and any `spread attention` discharge (data and loss facts).
   `rule_model_attn_plain_adam_trained`'s N-independent `HeadSup`, M0, M1 (refuted at growing heads) as polylog-in-H bounds.
+  - Decay equilibrium after P46: proved only for one-pole linear steps on exactly scale-invariant weights (eps-free
+    norms, rare); K_a = Theta(1) for Adam / sign / Muon and eps-floored norms has no theorem (counterexamples give
+    Theta(N)), and `decay step stationarity` is unproved. The uniform-noise teacher theorem (P46 item 3) and A's
+    variable-step pathwise bound are not formalised, nor the open answer's Gaussian-noise teacher, burn-in, sign
+    four-cycle and invariant-sigma-field accumulation (probabilistic).
 - **Centred norm backward leftovers (#207).** Each currently stated or refused, not derived:
   - hand-written centring (`x − mean x`) into an RMSNorm cancels across two backward paths; only the generic
     `correlated operands do not cancel` covers it;
@@ -133,6 +154,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   it read apart (a packed random `in_proj_bias`) are then read coherently, an upper bound (a joint flip of apart
   sources is not modelled). `Bias.law` reads a random bias as Gaussian under every init law.
   → `research/tp_calculator.md`
+- **The init-scale reading (`ParamResult.grad_init`) is a state at no one time.** Step damping's step-1 gradient and
+  steps, and SGD's `grad_peak`, read it; damping refuses `readout_into_stack` under Adam / Muon / mixes. Derive them
+  from onset's true-init states (`onset._forward_at`) or justify the reading (SGD's is a theory question). → findings
+  2026-11-09 'Step damping and SGD's lr sizing read a state at no one time'
 - **P0.6 Cross-architecture validation.** Explain HyperP's small systematic negative lr drift on every vision task
   (−0.18 to −0.28 octaves per doubling, width and depth; findings 2026-10-03) using the sphere-step rank probe;
   packaged for JUPITER (`experiments/p06_jupiter.py`), not run. Runs: P2.17a-b.
@@ -141,6 +166,12 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   → `research/reference_audit.md`
 - **P0.13 Optimizer calculus follow-ups.** Memory classes (Adafactor, AdEMAMix), drawn first steps above
   `DRAWN_ENTRIES`, AdaMuon / NorMuon, capture on a manifold. → `research/optimizer_calculus.md`
+  - moving-beta step bounds (P45, task 114d): the `adam_clock_bound` discharge is reachable only via
+    `schedule(betas=, eps=)`, conditional on `representable second moment` at rendered coefficients and state dtype
+    (`parameter_schedules` and the optimizer descriptor carry no base betas or eps), and `ademamix
+    slow-moment bound` (a transform assumption) is never discharged; per-step-beta `adamDirS`, `ademamixDir` and
+    `slowDir` are Python-checked mirrors without a Lean differential; kappa in (1, 2) toward h -> 0, the bounded-horizon certificate
+    (P45 R8), the AdEMAMix warmup refutation (R6) and P47's stochastic L^p bound are not in Lean.
   - AdEMAMix first-moment correction: the whole-filter `bias_corrected` is inherited True, but the slow EMA α·ema(β3)
     is uncorrected (constant-gradient step 0.56 off settled at t = 400). No exponent changes today (the corrected fast
     EMA dominates `sde._filter_gain`, its only reader); False would break clocks beyond the run. Declare the uncorrected
@@ -181,6 +212,27 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   S-1: fixed points with no exact solve (refused `_least_fixed_point`, copy deviations, stream noise and gradients)
   still iterate under `MAX_STREAM_ITERATIONS`, `INTERIOR_SWEEPS`, `PROBE_SWEEPS`.
 
+- **Moonshots 4 opens (task 106, 2026-11-11).** Open items per proof; the p29 diffuse read and the p34 route-flips notes have their
+  own items. gpt-6-pro prompts: P52-P58.
+  - p29: use-sum noncancellation counts are conservative where a traced position change has no recorded layout; the
+    cone / finite-Gram certificates (task 114e) could discharge it per use. The diffuse read: item (C). Declared
+    position law and per-primitive Gram carrying; the read scale between fixed-rank and spherical inputs: P52; the
+    trained averaged-loss read: P53.
+  - p30: the decay horizon is invariant to its claim at a fixed gap; the aligned count and the trained-key lower
+    bound are read from `EFFECTIVE_MEMORY`, not derived (the state cap bounds the weights' energy, not their sum); the
+    aligned count: P54.
+  - p31 / p32: trained transport along executed streams: P55.
+  - p33: explicit-parameter Adam / Muon read the gradient's leading order without a cancellation check; the Lipschitz
+    noise bound uses sup|φ'| (conservative); a shared-matrix pair's CLT is refused, not computed (P56), and its Lean
+    joint CLT is open beyond the second moment; the particle-level null reads 11 of 120 (≈0.09) at 128 per unit against
+    nominal 0.05; at 64 per unit the loss seed's series moved it from 10 to 14 of 120 on one draw
+    (`tests/test_tp_particle_level.py` at cl-moon-4-p33 b2cbd8acc6c7).
+  - p34: row exclusion is checked from the graph, not in Lean; `TWO_SCALE_SELECTION` for a fixed lr (Props 17–18) and
+    frozen-program convergence stay stated; the router input's positive trained RMS: P58.
+  - p35: exposure: P57.
+  - Infrastructure: `tools/lean_imports.py --write` exits 1 at f7ddf61eb on master's own SignStein / StepShare
+    modules (redundant external imports; seen by the p30 and p33 runs).
+
 ## Verification (Lean)
 
 Detail: `formalization.md` "Open work by todo item", one heading per number.
@@ -205,6 +257,10 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 - **Lean build tooling (task 109 leftovers).** A plain `lake build` does not upload (only `lean_cache.py build`
   does); `lean_cache.py` has not run on Windows (needs `R2_*` there; the lock and `.cmd` paths are untested); every warm build
   re-reads 2,408 module objects (~40 s).
+
+- **P47 diffusion limits (task 114d).** Open in Lean (paper proofs exist): joint slow/hybrid Adam limits, slow sign
+  under moving covariance, fast Adam for 0 < a < 1; the stationary-state W2 and sign-susceptibility criterion in general (need SDE convergence /
+  Wasserstein theory the proofs here do not build); finite-level pieces are in FilterKernels / FilterStates / FilterWitnesses.
 
 ## Later
 
