@@ -56,6 +56,18 @@ def test_orthogonalise(lean):
     check(lean(cases), refs, "orthogonalise")
 
 
+def test_orthogonalise_function_wrapper(lean):
+    """Exercise the function wrapper itself as well as the stored implementation."""
+    gen = torch.Generator().manual_seed(5)
+    cases, refs = [], []
+    for m, n in [(1, 1), (2, 3), (3, 2)]:
+        for steps in (0, 1, 2):
+            w = randn(gen, m, n)
+            cases.append(["orthogonalise_fn", str(m), str(n), str(steps), *floats(0.3), *floats(w)])
+            refs.append(orthogonalise(w, steps=steps, eps=0.3))
+    check(lean(cases), refs, "orthogonalise function wrapper")
+
+
 def test_orthogonalise_exposes_semantics(lean):
     """The comparison can see the transpose, the eps term and the step count."""
     g = torch.Generator().manual_seed(1)

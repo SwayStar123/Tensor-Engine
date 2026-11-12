@@ -33,6 +33,7 @@ from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.primitives.attend import attend
 
 import math
+import subprocess
 
 import numpy as np
 import pytest
@@ -47,7 +48,7 @@ from tensor_engine.claims import (ATTENTION_ADAM_FIRST_STEP, ATTENTION_BACKWARD_
                                   ATTENTION_T_STEPS_LIMIT)
 from tensor_engine.graph import Graph
 
-from .lean_runner import decode, failure, floats, requires_lean, run_lean_file
+from .lean_runner import build_exe, decode, failure, floats, requires_lean
 from .tp_helpers import _limit_exact, _limit_m, _moment
 
 D = torch.float64
@@ -522,8 +523,7 @@ def test_lean_network_matches_torch_ops():
     backward maps, evaluated on Float; over ℝ it is the network the proofs are about, `NetGenEq.lean`) agrees with
     torch_ops and torch autograd SGD in float64: outputs, scores, attention weights and the gradient at the attention
     probabilities along T steps."""
-    # the Float network is the un-memoised generic definition (closures over closures), so its cost grows like n^7:
-    # S = 2, n = 3, one SGD step is already ~10 s in the interpreter
+    # the Float network is the un-memoised generic definition (closures over closures), so its cost grows like n^7
     S, n, T, eta = 2, 3, 1, 0.35
     g = torch.Generator().manual_seed(31)
     H = torch.randn(S, n, generator=g, dtype=D)
@@ -533,7 +533,8 @@ def test_lean_network_matches_torch_ops():
     ref = _torch_reference(H, W, v, y, eta, T)
     tokens = [str(S), str(n), str(T), *floats(eta), *floats(y), *floats(H), *[t for w in W for t in floats(w)],
               *floats(v)]
-    proc = run_lean_file("TensorEngine/Proofs/AttentionLimit/NetFloat.lean", " ".join(tokens) + "\n", timeout=600)
+    proc = subprocess.run([str(build_exe("attnnetcheck"))], input=" ".join(tokens) + "\n", capture_output=True,
+                          text=True, encoding="utf-8", timeout=600)
     assert proc.returncode == 0, failure(proc)
     lines = proc.stdout.strip().splitlines()
     assert len(lines) == T + 1
