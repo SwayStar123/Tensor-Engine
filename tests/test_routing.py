@@ -504,6 +504,29 @@ def _spread_route(growing: bool, positive: bool, bias: bool, members: int, top: 
     return g
 
 
+def _top_one_with_aux_scores() -> Graph:
+    """A normalised top-1 route over growing positive-score experts whose scores also feed the logits, so the router
+    trains under Muon though the route's selected weight is identically 1."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    experts = g.dim("experts", base_size=4, width=1)
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
+    routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=1), "routed")
+    g.loss(g.add(g.linear(g.add(x, routed, "res"), vocab, "head"), g.linear(scores, vocab, "aux"), "logits"))
+    return g
+
+
+@pytest.mark.parametrize("held", [True, False])
+def test_a_flat_router_the_route_does_not_read_is_not_refused(held):
+    """With its selection held, a normalised top-1 route's weight is identically 1 (`Route.invariance`): it reads no
+    change of the scores, so the Muon router's flat update is not refused there. Without the held selection a finite
+    change re-selects, which the route reads: refused."""
+    d = derive_for(_top_one_with_aux_scores(), MUON, Assumptions(held_selection=held))
+    refused = [i.params for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i]
+    assert refused == ([] if held else [("router", "embed")])
+
+
 SPREAD_CASES = {     # (growing, positive, bias, N, k): the spread brackets hold only fixed, positive, unbiased
     "fixed": (False, True, False, 3, 2),
     "growing": (True, True, False, 3, 2),

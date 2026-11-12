@@ -4903,10 +4903,11 @@ class _EvalContext(_Channels):
         self.weak_params: set[str] = set()                    # parameters with no attained update (`_sweep` fills it)
         self.unattained: set[Tensor] = set()                  # tensors with no attained gradient (`_sweep` fills it)
         self.certified_map = False      # a pass on `exponents.free` axes through the rule language only (`_pass`)
-        self.required: dict[tuple[str, str], set[str]] = {}   # by `reading`, the requirements its rule applied
+        # by `reading`, the requirements its rule applied and met where checked (a failed one is a violation)
+        self.required: dict[tuple[str, str], set[str]] = {}
 
     def require_le(self, expr: Mono, bound: Mono, why: str) -> None:
-        if self.reading is not None:
+        if self.checking and self.reading is not None and expr.le(bound):
             self.required.setdefault(self.reading, set()).add(why)
         if self.checking and not expr.le(bound):
             issue = f"violated: {why} (scale {expr})"
@@ -5815,22 +5816,26 @@ def _buffer_issues(graph: Graph, a: Assumptions) -> list[NotMaximal]:
     return out
 
 
+def _buffers_coincide(updates: list[Op]) -> Stated:
+    """The coherent sum of `_buffered_updates`' writes read as attained (by a rule dividing by a tensor computed from the
+    stream they write, a requested nondegenerate / non-lazy row, or a reading an evaluation cannot see): attained only
+    if the buffers' values coincide."""
+    return Stated("per-layer buffers coincide",
+                  f"{', '.join(op.output.name for op in updates)}: their per-layer fixed buffers are read as the same "
+                  "in every block, so the writes (or their part read as identical in every block) add coherently over "
+                  "depth (L), which a reading may take as attained (a divisor computed from the stream, the "
+                  "nondegenerate or non-lazy rows); it is attained only if the buffers' values coincide (a "
+                  "sign-symmetric per-block draw gives sqrt L)")
+
+
 def _buffers_attained(d: Derivation, divided: frozenset[str]) -> tuple[Stated, ...]:
-    """Where a reading takes the coherent sum of `_buffered_updates` as attained: a rule dividing by a tensor computed
-    from the stream they write (``divided``), or a requested nondegenerate / non-lazy row. Attained only if the
-    buffers' values coincide."""
+    """`_buffers_coincide` where the solve reads the coherent sum as attained: a rule dividing by a tensor computed
+    from the stream the buffered updates write (``divided``), or a requested nondegenerate / non-lazy row."""
     from .roles import depends_on
     updates = _buffered_updates(d.graph, d.assumptions)
-    divisors = sorted(name for name in divided for op in updates if depends_on(d.graph.tensors[name], op.output))
+    divisors = [name for name in divided for op in updates if depends_on(d.graph.tensors[name], op.output)]
     rows = [f for f in ("nondegenerate", "non_lazy") if f in d.assumptions.desiderata]
-    if not updates or not (divisors or rows):
-        return ()
-    readers = [*(f"divisor {name}" for name in dict.fromkeys(divisors)), *(f"the {f} rows" for f in rows)]
-    return (Stated("per-layer buffers coincide",
-                   f"{', '.join(op.output.name for op in updates)}: their per-layer fixed buffers are read as the same "
-                   "in every block, so the writes (or their part read as identical in every block) add coherently "
-                   f"over depth (L), which {', '.join(readers)} read as attained; it is attained only if the buffers' "
-                   "values coincide (a sign-symmetric per-block draw gives sqrt L)"),)
+    return (_buffers_coincide(updates),) if updates and (divisors or rows) else ()
 
 
 def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
@@ -5939,7 +5944,7 @@ def _grown_starts_off(streams: tuple[str, ...]) -> Stated:
 def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], required: dict) -> tuple:
     """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
     order, then those the ops reading correlated operands as independent rest on (`provenance.correlated_operands`);
-    ``required``: the requirements each rule applied (`_EvalContext.required`)."""
+    ``required``: the requirements each rule applied and met (`_EvalContext.required`)."""
     copied = (copies.COPY_DEVIATION,) if copies.flows(graph) else ()
     stated = [*graph.stated, *copied, *(s for op in graph.ops for s in primitives.of(op).stated(op, assumptions)),
               *correlated_operands(graph)[1],
@@ -5956,6 +5961,9 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
     # Reliance is not tracked per desideratum row: any requested nondegeneracy on a growing stream with a grown term.
     if "nondegenerate" in assumptions.desiderata and grown:
         stated.append(GROWN_MAP_ATTAINMENT)
+    # an evaluation does not see which readings take the buffered writes' coherent sum as attained: any may
+    if buffered := _buffered_updates(graph, assumptions):
+        stated.append(_buffers_coincide(buffered))
     return tuple(dict.fromkeys(stated))
 
 
@@ -5977,16 +5985,20 @@ def _latent_decided(graph: Graph, a: Assumptions, change: dict[Tensor, dict], re
                         "coinciding, the coherent bound, reported NotMaximal"),) if bounded else ()))
 
 
-def _bounds_grown_response(op: Op, required: dict) -> bool:
-    """Whether the stream update's change rule applied (``required``, `_EvalContext.required`) a bound of what it adds
-    by its incoming stream change (a `Require` against ``Change(0)``: the per-block grown action at most L^-1 relative
-    to it, `GROWN_MAP_NEAR_IDENTITY`)."""
+def _near_identity_checks(op: Op) -> set[str]:
+    """The requirements of the stream update's change rule that bound what it adds by its incoming stream change (a
+    `Require` against ``Change(0)``: the per-block grown action at most L^-1 relative to it, `GROWN_MAP_NEAR_IDENTITY`)."""
     from .rulelang import Change, Require, walk
     rule_set = primitives.of(op).rule_set
-    checks = set() if rule_set is None else {
+    return set() if rule_set is None else {
         node.why.format(kind=op.kind, name=op.output.name) for node in walk(rule_set.delta)
         if isinstance(node, Require) and isinstance(node.bound, Change) and node.bound.index == 0}
-    return bool(checks & required.get((op.output.name, "delta"), set()))
+
+
+def _bounds_grown_response(op: Op, required: dict) -> bool:
+    """Whether the stream update's change rule met (``required``, `_EvalContext.required`) a near-identity check
+    (`_near_identity_checks`)."""
+    return bool(_near_identity_checks(op) & required.get((op.output.name, "delta"), set()))
 
 
 def _grown_response_unchecked(updates: list[str]) -> Stated:

@@ -576,3 +576,23 @@ def test_residual_grown_branch_without_a_stream_change_reads_the_coherent_sum():
     ctx = _DeltaContext(rules.Channel.PROP_GROWN, Mono.of(depth=-1))
     assert rules.delta(op, [Mono(), Mono()], [None, Mono()], None, ctx) == [Mono()]
     assert ctx.requirements == []
+
+
+@pytest.mark.parametrize("graph", [lambda: prenorm_mlp_stack(Mono.of(depth=-1)), conformance_graph])
+def test_a_failed_near_identity_check_keeps_the_grown_response_unchecked(monkeypatch, graph):
+    """The L^-1 row checked at an excessive action (each block's change raised by L^1/2 where the evaluation tests it)
+    fails: the violation is reported, the grown response stays stated unchecked and is not recorded derived."""
+    excess = Mono.of(depth=Fraction(1, 2))
+    original = solve._EvalContext.require_le
+
+    def raised(self, expr, bound, why):
+        grown = self.checking and self.reading is not None and self.reading[1] == "delta" and isinstance(expr, Mono)
+        checks = solve._near_identity_checks(self.graph.tensors[self.reading[0]].producer) if grown else set()
+        return original(self, expr + excess if why in checks else expr, bound, why)
+
+    monkeypatch.setattr(solve._EvalContext, "require_le", raised)
+    g = graph()
+    derivation = derive_for(g, ADAM, init_independent_of=("depth",))
+    assert any(issue.startswith("violated: ") for issue in derivation.issues)
+    assert "grown response unchecked" not in {o.name for o in derivation.decided}
+    assert "grown response unchecked" in {s.name for s in derivation.stated}

@@ -154,9 +154,16 @@ def _unsplit(op: Op, assumptions) -> dict[str, Structure | str]:
     reading of the weights' change (split at the init reading on member-private values, the aligned sum otherwise) is
     derived or a bound for it; under Muon the router-only change measures above both along N, and above the split
     along k (findings 2026-10-31, 2026-11-10, 2026-11-11)."""
-    if assumptions is None or _fixed_selection(op):
+    if assumptions is None or _fixed_selection(op) or _scores_unread(op, assumptions):
         return {}
     return {name: how for name, how in _trained_uses(op, 0, assumptions, False).items() if how not in SPLIT_STRUCTURES}
+
+
+def _scores_unread(op: Op, assumptions) -> bool:
+    """Whether the route reads no change of its scores (`Route.invariance`): normalised weights over one selected
+    member are identically 1, exactly for small changes (`LOCAL`), and at every change where the selection is held."""
+    kinds = Route().invariance(op, frozenset(), [frozenset(), frozenset()])[0]
+    return ALL <= kinds and (LOCAL not in kinds or assumptions.held_selection)
 
 
 def _unsplit_reason(op: Op, unsplit: dict) -> str:

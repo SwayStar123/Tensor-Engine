@@ -960,3 +960,13 @@ def test_slices_of_a_reread_bias_are_read_coherently_as_a_bound():
                   check=False).graph
         scores = next(c for c in init_coherence(g) if c.op.endswith("scores"))
         assert "attn.in_proj_bias" in reread_params(g) and scores.coherent == random
+
+
+def test_an_evaluation_of_buffered_writes_states_their_attainment_premise():
+    """`evaluate` keeps the buffered writes' coherent bound (its `NotMaximal`) and, unable to see which readings take
+    it as attained, states `per-layer buffers coincide`, as the derivation does."""
+    from tensor_engine.solve import evaluate
+    d = derive_for(_buffered_branch(), ADAM)
+    e = evaluate(d.graph, d.scales, d.assumptions, d.evaluated_factors)
+    assert any(isinstance(i, NotMaximal) and "read as coinciding" in i for i in e.issues)
+    assert "per-layer buffers coincide" in {s.name for s in d.stated} & {s.name for s in e.stated}
