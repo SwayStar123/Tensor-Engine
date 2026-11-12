@@ -307,8 +307,10 @@ before they are relied on.
 - A routed matrix use's members' own changes add as √k (member-private input), not aligned; at init the weights' change
   splits along the output gradient (aligned, D^-1/2) and off it (√k), a crossover near k ~ D (2026-10-31); its
   centred moments are proved, and the centering lowers the off part by (k − 1)/k in mean square (2026-11-04).
-- Along MoE granularity the routed sum's coherence (sqrt(k) or aligned) moves no coefficient; the members' own changes
-  times the weights' changes add coherently past k ~ D on unnormalised routes, so they stay read aligned (2026-11-12).
+- Along MoE granularity on normalised routes the routed sum's coherence (sqrt(k) or aligned) moves no coefficient; on
+  unnormalised ones it moved W_down's lr (34 of 784 derivations). The members' own changes times the weights' changes
+  add as sqrt(k) until k ~ 16 D (a fitted c ≈ 1/16, not derived) and coherently past it, so the aligned reading
+  over-states them at k << D (conservative, not maximal) (2026-11-12).
 - A derivation drops finite-width terms its claims contain (`Derivation.crossovers`, 2026-11-03); a dropped term lowers
   or raises a row by the sign with which its rule reads the claim, derived per row by probing (2026-11-04). Nearly
   every reached row is a tie of a claim-free and a claim-reading path, so its RMS² is a polynomial in the paths' claim

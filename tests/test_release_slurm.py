@@ -9,7 +9,6 @@ import shlex
 import shutil
 import signal
 import subprocess
-import types
 import sys
 import time
 from pathlib import Path
@@ -76,14 +75,16 @@ def test_run_requeue_target_handles_array_and_plain_jobs():
 
 def test_trace_probe_uses_release_shapes_and_cached_engine(monkeypatch):
     seen = []
-    traced = types.SimpleNamespace(graph=object())
+    traced = object()
 
     class Derivation:
         issues = ()
 
+    derivation = Derivation()
+
     def fake_engine(config):
         seen.append(config)
-        return traced, Derivation(), object()
+        return traced, derivation, object()
 
     linted = []
 
@@ -92,7 +93,7 @@ def test_trace_probe_uses_release_shapes_and_cached_engine(monkeypatch):
         return ["dead parameter x"] if len(linted) == 2 else []
 
     monkeypatch.setattr(check_env.arms, "_engine", fake_engine)
-    monkeypatch.setattr(check_env.arms, "engine_training", lambda graph, derivation: ("training", graph))
+    monkeypatch.setattr(check_env.arms, "engine_training", lambda derivation: ("training", derivation))
     monkeypatch.setattr(check_env, "lint", fake_lint)
     llama = check_env._trace_arch("llama")
     deepseek = check_env._trace_arch("deepseek")
@@ -101,7 +102,7 @@ def test_trace_probe_uses_release_shapes_and_cached_engine(monkeypatch):
     assert seen[1].dims == check_env.DEEPSEEK_DIMS
     assert llama["issues"] == [] and llama["seconds"] >= 0
     assert deepseek["issues"] == [] and deepseek["seconds"] >= 0
-    assert [(g, o, t) for g, o, t, _ in linted] == [(traced, check_env.ADAM, ("training", traced.graph))] * 2    # as the train test lints
+    assert [(g, o, t) for g, o, t, _ in linted] == [(traced, check_env.ADAM, ("training", derivation))] * 2    # as the train test lints
     assert (llama["lint_findings"], deepseek["lint_findings"]) == (0, 1)
     assert deepseek["lint_messages"] == ["dead parameter x"]
     assert llama["cumulative_peak_rss_gib"] > 0

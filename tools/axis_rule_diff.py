@@ -132,7 +132,7 @@ def main():
     args = parser.parse_args()
     module, attribute = args.graph.split(":")
     derivation = derive_for(getattr(import_module(module), attribute)(), ADAM)
-    rules = parameterize(derivation, ADAM, MultiplierFree(), training=arms.engine_training(derivation.graph, derivation))
+    rules = parameterize(derivation, ADAM, MultiplierFree(), training=arms.engine_training(derivation))
     values = tuple(args.values)
     print(format_diff(diff(derivation, rules, tuple(args.axis), values), values))
 

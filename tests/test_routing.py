@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import dataclasses
 import functools
 import io
 import itertools
@@ -53,7 +54,7 @@ from tensor_engine.primitives import of
 from tensor_engine import roles
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.desiderata import _vanishing_ray
-from tensor_engine.exponents import ray_label
+from tensor_engine.exponents import Envelope, ray_label
 from tensor_engine.linting import lint
 from tensor_engine.model_zoo.models import topk_moe
 from tensor_engine import onset
@@ -2166,15 +2167,13 @@ def _product_counts(graph, base: dict, base_lr: float, seeds: int, ratios, monke
     return d, *(np.polyfit(np.log(ratios), h, 1)[0] for h in (halves, nulls))
 
 
-def _product_exponent(monkeypatch, held) -> Fraction:
-    """The routed change's exponent in granularity when the weights' and values' changes' product term is ``held``
-    alone (`_route_reading`; the selection held, so no flip term). On the normalised route: the unnormalised graph's
-    lr absorbs the term (its routed change reads 1 under every reading), while the sum gain over the k members is the
-    same on both."""
-    with monkeypatch.context() as patch:
-        _route_reading(patch, held)
-        graph = moe_block(shared_act=None).along({"granularity": Fraction(1)}, axis="t")
-        return derive_for(graph, ADAM, replace(INIT, held_selection=True)).delta["routed"].get("t")
+def _subexpressions(expr):
+    """``expr`` and every rule-language expression below it."""
+    yield expr
+    if dataclasses.is_dataclass(expr):
+        for field in dataclasses.fields(expr):
+            for child in (value if isinstance(value := getattr(expr, field.name), tuple) else (value,)):
+                yield from _subexpressions(child)
 
 
 def _uncorrelated_product():
@@ -2185,36 +2184,50 @@ def _uncorrelated_product():
                             value=module.DVALUES)
 
 
-def _product_row(monkeypatch, slopes, held, uncorrelated: Fraction) -> Check:
-    """The count's half-log slope against a reading's granularity exponent over the uncorrelated one's (the count is
-    the routed sum's amplitude over the members' rms, whose exponents the readings share)."""
-    seeds = len(slopes)
-    reading = _product_exponent(monkeypatch, held) - uncorrelated
-    return Check("delta", "routed product", float(reading), float(slopes.mean()),
-                 float(slopes.std(ddof=1) / math.sqrt(seeds)), seeds)
+def _product_excess(monkeypatch) -> set:
+    """The granularity exponent by which the shipped route rule's product term (`route.PRODUCT`, a part of
+    `Route.rule_set`'s change) exceeds the refuted uncorrelated reading's, both evaluated by `rulelang.semantics` on
+    every route use of the unnormalised graph's derivation whose change is a scale (the others are the solve's
+    symbolic iterates), with the rule's own arguments there."""
+    from tensor_engine import rulelang
+    from tensor_engine.primitives import route as module
+    from tensor_engine.rulelang import semantics
+    assert module.PRODUCT in set(_subexpressions(module.Route.rule_set.delta))
+    calls, executed = [], semantics.delta
+    with monkeypatch.context() as patch:
+        patch.setattr(semantics, "delta", lambda rs, op, *args: calls.append((op, *args))
+                      or executed(rs, op, *args))
+        derive_for(moe_block(shared_act=None, normalize=False), ADAM, INIT)
+
+    def term(expr, call):
+        rules = rulelang.RuleSet("route", forward=module.FORWARD, delta=expr, backward=(), ranks=0)
+        return semantics.delta(rules, *call)
+    scaled = [call for call in calls if call[0].kind == "route" and all(
+        isinstance(t, (Mono, Envelope)) for t in term(module.Route.rule_set.delta, call))]
+    return {term(module.PRODUCT, call)[0].get("granularity") - term(_uncorrelated_product(), call)[0].get("granularity")
+            for call in scaled if term(module.Route.rule_set.delta, call)}
 
 
 def test_unnormalised_routed_product_is_not_uncorrelated(monkeypatch):
-    """Why the routed product (MUL_DELTA's da db, `route.PRODUCT`) stays read aligned: on unnormalised weights at
-    d_model 2 its members' terms correlate at order 1 / D, so its effective member count rises with k (2 to 64) at
-    slope 0.15 against the uncorrelated 0 (24 seeds, the measured value in findings_log), within the aligned bound. The
-    slopes are the derived routed-change exponents of the shipped term and of the refuted reading, both in
-    granularity units, so re-landing the refuted reading in `route.PRODUCT` fails the shipped row."""
-    from tensor_engine.primitives import route as module
+    """Why the routed product (MUL_DELTA's da db, `route.PRODUCT`) is not read as sqrt(k) (claims.ROUTE_FORWARD): on
+    unnormalised weights at d_model 2 its members' terms correlate at order 1 / D, so the effective member count
+    rises with k (2 to 64) at slope 0.15 ± 0.01 (24 seeds; the statistic's null on randomly signed terms reads 0)
+    against the uncorrelated 0. The shipped rule reads the product above the uncorrelated one (evaluated on the
+    measured graph's route uses). Pins only "above uncorrelated": the count is at most k, so the aligned level the
+    rule reads is no checked equality."""
     ratios, seeds, base = (1, 2, 4, 8, 16, 32), 24, {**MOE_BASE, "d_model": 2}
     d, slopes, null = _product_counts(moe_block(shared_act=None, normalize=False), base, 1e-1, seeds, ratios,
                                       monkeypatch)
-    refuted_held = _uncorrelated_product()
-    uncorrelated = _product_exponent(monkeypatch, refuted_held)
     rise = _rise(d, "granularity", base, GRANULARITY["batch"] * GRANULARITY["seq"], ratios)
-    refuted = _product_row(monkeypatch, slopes, refuted_held, uncorrelated)
-    shipped = _product_row(monkeypatch, slopes, module.PRODUCT, uncorrelated)
-    assert shipped.engine > refuted.engine == 0
-    zero = Check("delta", "routed product, random signs", 0.0, float(null.mean()),
-                 float(null.std(ddof=1) / math.sqrt(seeds)), seeds)
-    assert zero.error <= _band(zero, seeds, ratios), zero      # the statistic's null: no estimator bias
-    assert refuted.error > rise + _band(refuted, seeds, ratios), refuted
-    assert shipped.error <= rise + _band(shipped, seeds, ratios), shipped
+
+    def reading(values, expected):
+        return Check("delta", "routed product", expected, float(values.mean()),
+                     float(values.std(ddof=1) / math.sqrt(seeds)), seeds)
+    zero, uncorrelated = reading(null, 0.0), reading(slopes, 0.0)       # sqrt(k): exactly k_eff = 1
+    assert abs(zero.error) <= _band(zero, seeds, ratios), zero          # the statistic's null: no estimator bias
+    assert uncorrelated.error > rise + _band(uncorrelated, seeds, ratios), uncorrelated
+    excess = _product_excess(monkeypatch)
+    assert min(excess) >= 0 < max(excess), excess      # never below the uncorrelated, above it where k grows
 
 
 def _route_reading(monkeypatch, held) -> None:

@@ -20,7 +20,7 @@ VALUES = (2, 4, 8)
 def derived():
     derivation = derive_for(moe_block(), ADAM)
     return derivation, parameterize(derivation, ADAM, MultiplierFree(),
-                                    training=arms.engine_training(derivation.graph, derivation))
+                                    training=arms.engine_training(derivation))
 
 
 def rows_of(derivation, rules, axes):
