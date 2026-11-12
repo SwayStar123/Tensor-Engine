@@ -331,7 +331,7 @@ def test_rules_hold_on_the_executed_ops(seed):
                 if not basis:
                     continue
                 if op.kind == "norm":
-                    assert rule.stated == {0: (NORM_EPS_DOMINANCE,)}, name
+                    assert rule.stated == ({0: (NORM_EPS_DOMINANCE,)} if of(op).floored(op) else {}), name
                 if any(NORM_EPS_DOMINANCE in stated for stated in rule.stated.values()):
                     op = replace(op, attrs={**op.attrs, "eps": NEGLIGIBLE_EPS, "default_eps": False})
                 weights = torch.randn(len(basis), generator=gen, dtype=torch.float64).tolist()
