@@ -85,11 +85,12 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Premises into export and codegen.** `coefficient_premises` carries the per-axis product premises to every
   consumer; extend it to every stated premise on a coefficient (inits held on joint rays too) and to
   `Traced.apply_multipliers` (owner: separate task).
-- **Geometric stream approaches, proved.** A stream approaching its fixed point geometrically while the exact solve
-  refuses (its pass outgrows the 32-monomial cap) runs to the 200-sweep cap, twice per built sweep: test_damping_regime's
-  DeepSeek case takes over an hour (step 1's built sweeps). An observed geometric phase can still meet a hidden piece
-  (`_creeping`; halving into a capping piece), so only a proof may stop it: `swept` must accept the envelope whose one
-  piece moves (mixed signs), or the solve must fit the cap.
+- **Stream solves past the free-pass budget.** A stream whose exact solve outgrows a `free` block's budget (four times
+  the cap, fitted to DeepSeek: a model needing more repeats the refit) still sweeps to the 200-sweep cap, unsettled. A
+  verified limit of an observed geometric phase is no proof (`_creeping`: a fixed point, not the least); `swept`
+  accepting an envelope whose one piece moves would be. test_damping_regime's DeepSeek case is 816 s against task
+  115's 10 min (derivation ~265 s, damping's evaluations ~540 s; 98 exact solves over 33 distinct states: a memo would
+  cut them).
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 103: fast tier −28 to −37 % against master on two
   4-core hosts, 39:05 -> 24:44 and 51:58 -> 36:48; #148's release-gate Monte Carlo adds ~13 CPU-min at its counts);
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;
