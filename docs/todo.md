@@ -5,6 +5,23 @@ beliefs: `docs/findings.md`). The generality rule is CLAUDE.md "Design principle
 never add them. Item numbers are stable because code and docs cite them: cite as P0.7, P1.7, P2.12, "todo 27"
 (numbers 7 and 8 occur in P0 and P1). An item that changes predictions lands with tests and a findings entry.
 
+## Focus: the open-source release (owner, 2026-11-12)
+
+The goal is a few paths fully working, not breadth. Everything below this section waits unless it blocks an item here.
+- **R1 Ablation-transfer demos (tasks 131–133).** Zero-shot lr transfer along width on one Llama skeleton, Engine vs
+  SP vs μP, with predictions generated from rule dumps: QK-norm on / off (the null control), Gated DeltaNet vs Kimi
+  Delta Attention, and MoE granularity g. GPU runs on the owner's vast.ai credit. → `cloud_leads/131.md`–`133.md`
+- **R2 Cross-architecture transfer, the architecture part (task 134).** Theorem S's κ_h, e_h, shares and role matching
+  exported by the engine (theory only); PROTOCOL's vacuous unit-gauge arm fixed. → `research/cross_arch_conversion.md`
+- **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** A gap table against each paper's statement,
+  then every gap closed or the paper's error recorded. → `cloud_leads/136.md`, todo P0.4
+- **R4 Release readiness (task 135).** The public-tree export, the `docs/papers/` licence audit, a quickstart that runs
+  as tests, and the release checklist. Owner actions: licence, PyPI, the public push. → `cloud_leads/135.md`
+- **R5 The review queue.** #161, #170, #175, #179 → #189 → #201 → #208, #190, #205, #206, #210, #213, #215, after a
+  Claude review and a cloud verification each.
+- **Paused (breadth):** DeepSeek release-readiness (item 27's DeepSeek part, P0.10.2's DeepSeek misses, the mix law),
+  frontier primitives beyond the demo mixers, P0.6, theory moonshots not on R1–R3.
+
 ## Now: the library path and the release
 
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
