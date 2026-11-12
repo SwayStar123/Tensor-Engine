@@ -340,7 +340,5 @@ def test_stated_names_what_each_law_covers_and_the_vector_like_set():
         assert claim in orthogonal.statement
     for statement in (uniform.statement, orthogonal.statement):
         assert "vector-like parameters (W_in, W_out, b_h1, b_in, b_out)" in statement
-        assert "standalone per-vector `chronology` certificate" in statement
-        assert "`random backward independence` remains stated on stored gradients" in statement
         assert "W_h1" not in statement
     assert "vector-like" not in stated("uniform", _hidden_only())[0].statement

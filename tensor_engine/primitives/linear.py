@@ -5,8 +5,8 @@ import math
 from dataclasses import replace
 from functools import reduce
 
-from .. import chronology, lineage, measurable, provenance, rulelang, rules
-from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, RANDOM_BACKWARD_INDEPENDENCE,
+from .. import lineage, measurable, provenance, rulelang, rules
+from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION,
                            TRAINED_GAIN_READING, VANISHING_Z_DOT)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
@@ -207,17 +207,6 @@ class Linear(Primitive):
 
     def certificates(self, op):
         return {VANISHING_Z_DOT: measurable.independent_of_weight}
-
-    def matrix_use(self, op):
-        """W x or W^T x per vector (a lookup: a one-hot column; a convolution: its unfolded patches). A parameter view
-        other than the whole stored tensor (a selection, a value-changing map) or a renormalised column ball reads
-        another matrix: uncounted. A use without a view reads the stored tensor, the declared shape once every view
-        is whole."""
-        p, mapped = op.param, op.attrs.get("parameter_map")
-        if mapped is not None and not mapped.whole or p.ball is not None:
-            return None
-        return chronology.MatrixUse(bool(op.attrs.get("transpose")), p.fan_out, p.fan_in, op.attrs.get("uses", ONE),
-                                    op.attrs.get("positions", ONE))
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
     @staticmethod

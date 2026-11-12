@@ -108,16 +108,12 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   logits is strictly positive without one (no such floor kind): Mixtral and Qwen3-MoE state it again.
   The act backward lower bounds pair phi'(z) with phi'(-z) on a Gaussian, but no input-law reading is stated for them
   (`positivity.READINGS` lists forward keys only): pre-existing, found in review.
-  Random backward independence (tasks 121, 123): init and trained readings stay stated. `chronology` is a standalone
-  per-vector certificate (Lean `transpose_sandwich_program`, P51 1A); it cannot discharge stored gradients' sums.
-  A parameter view counts as a matrix use only
-  when it is the whole stored tensor (frontend `whole_view`); a slice keeps the statement. A parameter whose gradient
-  sums batch/positions within one use or several uses (shared, depth-tied) refuses discharge until the sum lemma
-  (task 129); fixed scaling counts do not certify singleton batches/positions. Missing lemma for residual / fan-in
-  graphs: non-cancellation of a sum of transposed vectors (P51 4.5 sum bound or 1B, under global consumer ordering).
-  Open: a per-ray discharge (every certified fan-in must grow on every axis); the bridge "the graph in a topological
-  order is a GenX program" (`transpose program bridge`, premise of the standalone band) is not in Lean. Stated, not
-  derived: `uncorrelated copy gradients` (every copy sum: expand, bias, gain, norm, lerp, nGPT step, sink, depth read),
+  Random backward independence (tasks 121, 123): init and trained readings stated at every use. Lean
+  `transpose_sandwich_program` (P51 1A) bounds each ordered transposed vector, but every stored parameter gradient
+  sums them (batch, positions, shared or depth-tied uses), so nothing is discharged until the sum lemma (task 129,
+  P51 4.5 / 1B, under global consumer ordering). The per-use guard that would read it is on `cl-208-chronology`
+  (source identity, order, caps, whole views, per-vector reads); the bridge "the pass in a topological order is a
+  GenX program" is not in Lean. Stated, not derived: `uncorrelated copy gradients` (every copy sum: expand, bias, gain, norm, lerp, nGPT step, sink, depth read),
   `gaussian backward law` (every formed gradient read Gaussian in a step constant, `step_constants.gaussian_read`).
   Still unstated: forward first-step sums read Gaussian (mix's and bias's kurtosis 3); the reach tool does not count
   step-constant Stateds.

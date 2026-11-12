@@ -3,12 +3,11 @@ unordered bounds and the radial share of a norm's output gradient (`Core.lean`),
 engine's limit row map, the real-ratio recursion `VardimReal.Spec.stage`, with its finite-width reading
 (`Limit.lean`, `Width.lean`). Special cases of `RANDOM_BACKWARD_INDEPENDENCE` and the norm's `bounded radial share`;
 no rule reads them. `TRANSPOSE_EVENT_CORE` (`Event.lean`) is P51's deterministic step, an abstract inequality not tied
-to `VardimReal.execute`; `TRANSPOSE_EVENT_PROGRAM` is P51 Theorem 1A on the executed program (`Program.lean`), which
-the per-use guard `chronology.ordered` reads."""
+to `VardimReal.execute`; `TRANSPOSE_EVENT_PROGRAM` is P51 Theorem 1A on GenX programs (`Program.lean`), research toward
+task 129's sum lemma (P51 Theorem 1B)."""
 from __future__ import annotations
 
 import math
-from fractions import Fraction
 
 from .core import Claim, claim_exports
 
@@ -151,18 +150,10 @@ TRANSPOSE_EVENT_CORE = Claim(
 """,
 )
 
-def _band(constants, rho, counts, sources, delta, d):
-    """P51 Theorem 1A's band (1 - eps, 1 + rho + eps) of R / (rho Q) at u / d = eps^2 / (tail (1 + rho)),
-    u = max(f_w, b_w) log net + log(union M / delta); None where eps > 1 (the theorem is silent)."""
-    u = max(counts) * math.log(constants["net"]) + math.log(constants["union"] * sources / delta)
-    eps = math.sqrt(constants["tail"] * (1 + rho) * u / d)
-    return None if eps > 1 else (1 - eps, 1 + rho + eps)
-
-
 TRANSPOSE_EVENT_PROGRAM = Claim(
     name="transpose_event_program",
-    used_by=("chronology.analyse / ordered (standalone per-vector ordering and cap certificates) and "
-             "chronology.band (finite-width band with exact source multiplicities); no stored-gradient discharge"),
+    used_by=("read by no rule: research toward task 129's sum lemma (P51 Theorem 1B), which would discharge "
+             "RANDOM_BACKWARD_INDEPENDENCE where transposed vectors are summed (every stored parameter gradient)"),
     statement=("P51 Theorem 1A on the executed program (GenX): matrix-vector uses Ops.linear / Ops.linearT of iid "
                "Gaussian sources (N x N), every input a measurable function of earlier outputs and of fixed data "
                "(norms, empirical moments, gates and the loss gradient allowed). Certified source w: the top-left "
@@ -175,20 +166,13 @@ TRANSPOSE_EVENT_PROGRAM = Claim(
                "(1 - eps) rho_w Q <= R <= (1 + rho_w + eps) rho_w Q (R = |y|^2 / d, rho Q = |delta|^2 / d, "
                "rho_w = m_w / d_w). The theorem holds for every fixed X; integrating it over the data and randomness "
                "independent of the matrices (Fubini, X jointly measurable in them) and reading the engine's pass as "
-               "such a program are not formalised (assumptions.TRANSPOSE_PROGRAM_BRIDGE). The standalone chronology "
-               "certificate checks asymptotic ordering and caps; its finite-width band counts every independent "
-               "member and refuses unresolved multiplicities, including untied layer copies. Stored parameter "
-               "gradients retain RANDOM_BACKWARD_INDEPENDENCE because the theorem does not control their sums. "
-               "On a scaling ray the per-vector reading of rms(W^T g) at "
-               "sigma + f/2 + gamma + kappa (claims.LINEAR_BACKWARD_RANDOM) is then a tolerated two-sided size where rho_w = O(1) and "
-               "(1 + rho*)(max cap + log |Wc|) = o(min_w d_w). Witness (`TransposeBounds.program_witness`): the "
+               "such a program are not formalised. The theorem bounds each transposed vector, not their sums, so it "
+               "verifies no engine reading: every stored parameter gradient sums them. Witness (`TransposeBounds.program_witness`): the "
                "theorem instantiated, all hypotheses discharged, for two matrices (matrix 1 uncertified, "
                "transposed before forward), certified source 0 rectangular and padded (m = 2^15, rho_w = 1/16, "
                "d = 2^19 < N = 2^20) with two forward then two transposed uses among K = 6, moment feedback in the "
                "inputs, eps = 1/10, delta = 1/2: the bad event has probability <= 1/2."),
     terms=(),
-    constants=(("tail", Fraction(64)), ("net", Fraction(9)), ("union", Fraction(4))),
-    evaluator=_band,
     lean_identity="""
 (∀ {m d N : ℕ} (W : Fin N → Fin N → ℝ) (δ : Fin m → ℝ),
   Ops.linearT (1 / Real.sqrt d) (TransposeBounds.topBlk m d W) δ =

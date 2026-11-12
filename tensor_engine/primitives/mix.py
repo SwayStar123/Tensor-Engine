@@ -143,9 +143,6 @@ class Mix(Primitive):
         # with `keys`, the values at the key positions are read, not just this position's
         return POSITION_WISE if op.attrs.get("keys") is None else PositionMap()
 
-    def backward_copies(self, op):
-        return bool(op.attrs.get("targets"))     # the values' gradient sums w_ik g_k over the targets
-
     def sum_rule(self, op, d):
         """sum_i w_i x_i over the summed dims (`product_sum`; orthogonal terms at init unless provenance finds them
         coherent); backward, the weights' sum_r g_r x_r over the values' other coordinates (and the keys) and the

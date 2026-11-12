@@ -220,20 +220,6 @@ def test_stated_links_name_claims():
     assert linked and linked <= set(CLAIMS), linked - set(CLAIMS)
 
 
-def test_transpose_audit_does_not_claim_to_discharge_stored_gradient_readings():
-    from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, TRANSPOSE_PROGRAM_BRIDGE
-
-    init = fm.ASSUMPTION_DISPOSITIONS[RANDOM_BACKWARD_INDEPENDENCE.name]
-    bridge = fm.ASSUMPTION_DISPOSITIONS[TRANSPOSE_PROGRAM_BRIDGE.name]
-    assert "retained for stored parameter gradients" in init
-    assert "standalone" in init and "per-vector" in init
-    assert "not in Lean" in bridge and "explicit premise of standalone" in bridge
-    assert "not substituted for random backward independence" in bridge
-    for disposition in (init, bridge):
-        assert "discharged per use" not in disposition
-        assert "discharges random backward independence" not in disposition
-
-
 def test_every_symbol_a_disposition_names_exists():
     import re
     named = {s for text in fm.ASSUMPTION_DISPOSITIONS.values() for s in re.findall(r"`([^`]+)`", text)}

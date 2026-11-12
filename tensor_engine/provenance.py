@@ -54,7 +54,7 @@ from .assumptions import BroadcastMean, Propagation, Stated, Structure
 from .claims.core import regimes_active
 from .exponents import ONE, Mono, mono_max
 from .bitmask import Registry
-from .graph import Graph, Op, Param, Tensor, along_scale
+from .graph import Graph, Param, Tensor, along_scale
 from .param_geometry import is_lookup_input
 
 # ----- parity algebra (absent = even, -1 odd, 0 mixed) ------------------------------------------
@@ -925,19 +925,26 @@ def change_coherence(graph: Graph, assumptions=None) -> list[ChangeCoherence]:
 
 # ----- the regimes backward readings rest on, given to the parameters whose gradients pass them --------------------
 
-def backward_reads(graph: Graph, assumptions, scales: dict) -> dict[Op, dict[int, tuple[Stated, ...]]]:
-    """Per op, each input its gradient reaches -> the regimes that gradient rests on (`claims.core.regimes_read`), at
-    unit tensor scales: neither depends on them. A parameter's own gradient reading (`rules.param_activation`) must
-    read only regimes its op's `Primitive.stated` gives the parameter (raises otherwise)."""
+def backward_regimes(graph: Graph, assumptions, scales: dict) -> dict[str, tuple[Stated, ...]]:
+    """The regimes each trained parameter's gradient rests on: an op's backward regimes (`claims.core.regimes_read`,
+    at training gradient scale their trained readings, `Stated.trained`) whose input gradient the loss's gradient
+    reaches, given to the trained parameters upstream of that input along the gradient's flow (stop_gradient and frozen
+    parameters cut it; a repeated block is upstream of its own stream). A parameter's own gradient reading
+    (`rules.param_activation`) must read only regimes its op's `Primitive.stated` gives the parameter (raises
+    otherwise)."""
     from . import primitives, rules
+    from .assumptions import GradientScale
     from .claims.core import claims_used, regimes_read
-    out = {}
-    for op in graph.ops:
+    from .roles import blocks
+    trained = assumptions.gradient_scale == GradientScale.TRAINING
+    flows = {}       # op -> (input, the regimes its gradient rests on) for each input the gradient reaches
+    for op in graph.ops:                # at unit tensor scales: the regimes read and the flow do not depend on them
         p = scales[op.param.name] if op.param is not None else None
         with claims_used(), regimes_read(len(op.inputs)) as regimes:   # out of any enclosing log
             grads = rules.backward(op, [ONE] * len(op.inputs), ONE, p, ONE if op.has_factor else None, assumptions)
-        out[op] = {i: tuple(dict.fromkeys(r for index, r in regimes if index == i))
-                   for i, grad in enumerate(grads) if grad is not None}
+        flows[op] = [(t.name, tuple(dict.fromkeys((r.trained or r) if trained else r
+                                                  for index, r in regimes if index == i)))
+                     for i, (t, grad) in enumerate(zip(op.inputs, grads)) if grad is not None]
         if op.param is not None and op.param.trainable:
             with claims_used(), regimes_read(1) as regimes:      # one gradient: the parameter's
                 rules.param_activation(op, [ONE] * len(op.inputs), assumptions)
@@ -946,27 +953,6 @@ def backward_reads(graph: Graph, assumptions, scales: dict) -> dict[Op, dict[int
             if unstated:
                 raise RuntimeError(f"{op.param.name}'s gradient reading at {op.output.name} rests on {unstated}, "
                                    f"which its {op.kind}'s stated lacks")
-    return out
-
-
-def _held(assumptions, reads: dict) -> dict:
-    """At training scale use each regime's trained reading (`Stated.trained`); at init retain the stated readings.
-    Per-vector chronology certificates cannot discharge stored parameter gradients' sums."""
-    from .assumptions import GradientScale
-    if assumptions.gradient_scale == GradientScale.TRAINING:
-        return {op: {i: tuple(dict.fromkeys(r.trained or r for r in regimes)) for i, regimes in found.items()}
-                for op, found in reads.items()}
-    return reads
-
-
-def backward_regimes(graph: Graph, assumptions, scales: dict) -> dict[str, tuple[Stated, ...]]:
-    """The regimes each trained parameter's gradient rests on: an op's backward regimes (`backward_reads`, as `_held`
-    reads them) whose input gradient the loss's gradient reaches, given to the trained parameters upstream of that input
-    along the gradient's flow (stop_gradient and frozen parameters cut it; a repeated block is upstream of its own
-    stream)."""
-    from .roles import blocks
-    flows = {op: [(op.inputs[i].name, regimes) for i, regimes in found.items()]
-             for op, found in _held(assumptions, backward_reads(graph, assumptions, scales)).items()}
     repeated = blocks(graph).values()
     live, todo = set(), [t.name for t in graph.loss_inputs]
     while todo:                         # back from the loss along the flow; a block's output feeds its stream

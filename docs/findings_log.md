@@ -3,15 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-12 — Stored gradient sums retain RBI; finite-width bands count independent sources
+## 2026-11-12 — Stored gradient sums keep RBI everywhere: Theorem 1A discharges nothing
 
-PR #208 review: every live trainable parameter seeds a batch/position sum, so per-vector chronology certificates
-remove no reported parameter assumptions. Removed the inactive replacement plumbing. The standalone band now
-counts fixed grouped members and refuses symbolic member counts or untied layer copies with
-`UnknownSourceMultiplicity`; scaling exponents do not determine an execution's layer count. The GenX bridge remains
-an explicit premise. Regressions: `test_many_independent_members_cannot_share_a_single_source_probability_budget`,
-`test_a_finite_width_band_refuses_unresolved_untied_layer_copies`, and
-`test_stored_gradient_readings_do_not_use_per_vector_chronology`.
+PR #208 review (r2): a parameter shared by two uses sums their transposed vectors in its stored gradient, and
+Wᵀ(softmax(a) − softmax(−a)) cancels to Θ(n⁻²) against a CLT Θ(n⁻¹). Every stored gradient also sums batch and
+positions, so W^T g of any transposed use reaches a sum: Theorem 1A's per-vector band discharges RBI at no use. The
+per-use guard (`chronology`, the `transpose program bridge` premise) was removed from the engine and kept on
+`cl-208-chronology` for task 129's sum lemma.
 
 ## 2026-11-11 — Three readings were unstated: copy sums, fixed-fan-out readouts, Gaussian gradient laws
 

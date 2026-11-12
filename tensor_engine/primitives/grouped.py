@@ -17,7 +17,6 @@ nothing over the members (each member's input gradient is its own output gradien
 from __future__ import annotations
 
 import functools
-from dataclasses import replace
 
 from .. import rulelang
 from ..exponents import ONE, Mono
@@ -88,16 +87,6 @@ class Grouped(Linear):
 
     def capture_law(self, op, laws, scales):
         return laws[0]
-
-    def matrix_use(self, op):
-        """A broadcast use applies the members stacked, one (G out x in) matrix; a batched one each member to its own
-        input, one source per member."""
-        use = super().matrix_use(op)
-        if use is None:
-            return use
-        if op.attrs["batched"]:
-            return replace(use, members=op.param.group_dims)
-        return replace(use, rows=use.rows + op.param.group)
 
     # ----- theory: the linear map's per member; a broadcast use's backward sums over the members --------------------
     rule_set = rulelang.RuleSet(

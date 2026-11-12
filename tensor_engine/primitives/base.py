@@ -443,11 +443,6 @@ class Primitive:
         """The readings of `stated` a fact of `measurable` discharges at this use: reading -> query(facts, op)."""
         return {}
 
-    def matrix_use(self, op: Op):
-        """The matrix-vector product its forward makes of its parameter (`chronology.MatrixUse`; its backward to input
-        0 is the transposed one), None where it reads the parameter otherwise: an uncounted access."""
-        return None
-
     def base_counts(self, op: Op, graph) -> tuple:
         """The counts its rules pass to claims (`crossover.BaseCount`), with their values at the trace's base build
         where it knows them: what locates a crossover the derivation's exponents drop (`crossover.crossovers`). A claim
@@ -726,11 +721,6 @@ class Primitive:
         a common part adds coherently, an independent one as a CLT sum (claims.BROADCAST_BACKWARD_SUM;
         `provenance.copy_common` derives whether the common part exists)."""
         return ()
-
-    def backward_copies(self, op: Op) -> bool:
-        """Whether its backward sums the gradients of several output vectors read off one input vector (copies, or
-        weighted copies): `chronology` keeps a transposed use upstream of it read under its stated reading."""
-        return bool(self.copy_axes(op, repeated=True))
 
     def keeps_history(self, op: Op) -> bool:
         """For a stream-starting op: whether its stream keeps what every block writes as a separate entry that every
@@ -1406,7 +1396,7 @@ def released_zeros_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
 
 def summed_stated(op: Op, stated: tuple[Stated, ...], over) -> tuple[Stated, ...]:
     """``stated`` where ``op``'s trained parameter's gradient sums over a growing count ``over`` (a rule
-    expression), as its rule's `rulelang.broadcast_pick` reads it; the two must agree (`provenance.backward_reads`
+    expression), as its rule's `rulelang.broadcast_pick` reads it; the two must agree (`provenance.backward_regimes`
     fails closed)."""
     trained = op.param is not None and op.param.trainable
     return stated if trained and core.growing(semantics.quantity(over, op)) else ()

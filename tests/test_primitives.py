@@ -255,17 +255,14 @@ def _readout_chain(cut=None, out_width=0, zero_init=True):
 @pytest.mark.parametrize("gradient_scale", ["init", "training"])
 def test_random_backward_independence_rests_on_the_parameters_upstream_of_the_reading(gradient_scale):
     """Only V's gradient passes through W^T g; W's and R's do not (the use's own parameter is not upstream of it), and
-    a zero-init R reads no random backward. The ordered per-vector use does not certify V's stored gradient sum,
-    so V retains the reading at both init and training scales, without substituting the program bridge."""
+    a zero-init R reads no random backward. Each scale states its own reading only."""
     from tensor_engine import ADAM, derive_for
-    from tensor_engine.assumptions import TRANSPOSE_PROGRAM_BRIDGE
 
     assumptions = Assumptions(gradient_scale=gradient_scale)
     d = derive_for(_readout_chain(), ADAM, assumptions)
     assert _carried(d, _random_backward(assumptions)) == {"V"}
     other = TRAINED_RANDOM_BACKWARD_INDEPENDENCE if gradient_scale == "init" else RANDOM_BACKWARD_INDEPENDENCE
     assert _carried(d, other) == set()
-    assert _carried(d, TRANSPOSE_PROGRAM_BRIDGE) == set()
 
 
 def test_derive_reports_the_backward_regimes_without_an_optimizer():
@@ -525,8 +522,7 @@ def test_tied_transformer_states_random_backward_independence_at_init():
 @pytest.mark.parametrize("vocab_grows", [True, False], ids=["growing_vocab", "fixed_vocab"])
 def test_a_tied_head_states_random_backward_independence_at_any_vocabulary(vocab_grows):
     """embed -> W -> relu -> ln_f -> the tied head embed^T: ln_f, W and embed rest on the head's random backward at a
-    growing or fixed vocabulary alike (embed, tied, is never certified); W^T's is certified at init (`chronology`: W
-    is a separate source, used in order)."""
+    growing or fixed vocabulary alike."""
     from tensor_engine import Graph
     g = Graph()
     vocab, d = g.dim("vocab", **({"width": 1} if vocab_grows else {})), g.dim("d_model", width=1)
