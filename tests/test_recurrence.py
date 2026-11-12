@@ -1059,10 +1059,10 @@ USE_COUNTS = {   # graph -> the parameters that sum over a count per example not
 def test_use_sum_noncancellation_follows_each_use_s_own_counts(case):
     """The count is each use's own, per example, on the public `derive` path as on `derive_for`'s: its layout's
     position entries wherever its features sit, exact count expressions (a product, a slice bounded by its stop, a
-    slice, convolution or pool length of at least one, a pool's ceil_mode flag, a pool's T / block with a block growing
+    rounding term in slice, convolution or pool lengths, a pool's ceil_mode flag, a pool's T / block with a block growing
     as T^1/2), a broadcast sum's largest operand, a pairwise tensor's query x key pairs, its growing broadcast copies
-    (heads: W_in's; W_out contracts them), and a position change no layout records: stated where a count may grow, read
-    fixed where none of the graph's does."""
+    (heads: W_in's; W_out contracts them), and a position change no layout records: stated where a count may grow
+    or has no established bound."""
     from tensor_engine import SGD
     from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     build, expected = USE_COUNTS[case]
@@ -1070,6 +1070,85 @@ def test_use_sum_noncancellation_follows_each_use_s_own_counts(case):
     found = [{name for name, stated in derivation.param_stated.items() if USE_SUM_NONCANCELLATION in stated}
              for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD))]
     assert found == [expected] * 3
+
+
+@pytest.mark.parametrize("layout", ["unrecorded", "padded infer", "downstream infer"])
+def test_use_sum_noncancellation_keeps_unrecorded_position_change_premise(layout):
+    """Padding inserts T positions without changing features. Neither an absent layout nor an inferred axis
+    establishes a fixed count; the executed mean gradient is only 1/(T+1) of the real input position's."""
+    from types import SimpleNamespace
+
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    g = Graph()
+    d, padding = g.dim("d"), g.dim("padding", seq=1)
+    x = g.input("x", d, encoding="dense")
+    padded = g.spatial_transform(x, "padded", ("pad", (0, 0, 0, padding), 0.0))
+    z = g.reshape(padded, padded.dims, "merged") if layout == "downstream infer" else padded
+    if layout != "unrecorded":
+        z.layout = ("infer", d)
+    g.loss(g.linear(z, g.dim("out"), "W"))
+    for T in (15, 63, 255):
+        def size(dim):
+            assert dim == padding
+            return T
+        unit = torch.zeros(1, 1, 8, dtype=torch.float64)
+        unit[..., 0] = 1
+        values = of(padded.producer).run(padded.producer, [unit], None, SimpleNamespace(size=size))
+        assert values.shape == (1, T + 1, 8)
+        w = torch.zeros(8, dtype=torch.float64, requires_grad=True)
+        y = values @ w
+        one = torch.autograd.grad(y[0, 0], w, retain_graph=True)[0]
+        mean = torch.autograd.grad(y.mean(), w)[0]
+        assert torch.equal(one, unit[0, 0])
+        assert torch.equal(mean, one / (T + 1))
+    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
+        assert USE_SUM_NONCANCELLATION in derivation.stated
+        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+
+
+@pytest.mark.parametrize("numerator", [-1, ("mul", -1, 1)])
+def test_use_sum_noncancellation_keeps_signed_floor_rounding_premise(numerator):
+    """A negative numerator rounds down to -1 even when its ratio tends to zero, so the layout has T positions."""
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    from tensor_engine.graph import count_value
+    g = Graph()
+    d, length = g.dim("d"), g.dim("length", seq=1)
+    count = ("mul", -1, ("floordiv", numerator, length), length)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", count, d)
+    g.loss(g.linear(x, g.dim("out"), "W"))
+    for T in (16, 64, 256):
+        def leaf(expr):
+            assert expr == length
+            return T
+        assert count_value(count, leaf) == T
+    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
+        assert USE_SUM_NONCANCELLATION in derivation.stated
+        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+
+
+@pytest.mark.parametrize("step", [("mul", -1, 1), ("add", -2, 1)])
+def test_use_sum_noncancellation_keeps_unresolved_slice_direction_premise(step):
+    """The expression step is -1: [:3:step] grows as T-4, even though its stop is a positive constant."""
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    from tensor_engine.graph import count_value
+    g = Graph()
+    d, length = g.dim("d"), g.dim("length", seq=1)
+    count = ("slice", length, None, 3, step)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", count, d)
+    g.loss(g.linear(x, g.dim("out"), "W"))
+    for T in (16, 64, 256):
+        def leaf(expr):
+            assert expr == length
+            return T
+        assert count_value(count, leaf) == T - 4
+    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
+        assert USE_SUM_NONCANCELLATION in derivation.stated
+        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
 
 
 @pytest.mark.parametrize("stride_kind", ["signed cancellation", "zero product", "vanishing quotient", "empty slice"])

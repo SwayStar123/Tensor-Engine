@@ -2817,11 +2817,11 @@ def _count_scale(graph: Graph, count, inferred: tuple[Mono, ...] | None = None) 
 
 def _raw_scale(graph: Graph, count, inferred: tuple[Mono, ...] | None = None) -> tuple[Mono, ...] | None:
     """An upper bound on a per-example count's scale, the max of these terms, negative powers kept (a floor quotient
-    may vanish, and a divisor needs its exact scale; a slice, convolution or pool length keeps at least ONE): of a
-    layout entry or `count_value` expression ("batch" is one per example, "infer", a batch axis that may hold merged
-    positions, ``inferred``); None where it is not known (a traced extent of no recorded scale, a remainder, a slice of
-    a growing count from a start or to a stop it does not bound, an uncertified divisor or one with no largest term, a
-    convolution whose window grows)."""
+    may vanish only for a nonnegative numerator, and a divisor needs its exact scale; lengths have an O(1) rounding
+    term): of a layout entry or `count_value` expression ("batch" is one per example, "infer", a batch axis that may
+    hold merged positions, ``inferred``); None where it is not known (a traced extent of no recorded scale, a remainder,
+    a slice of a growing count from a start or to a stop it does not bound, an uncertified divisor or one with no
+    largest term, a convolution whose window grows)."""
     from .graph import Dim
     if count is None:
         count = graph.seq
@@ -2848,6 +2848,8 @@ def _raw_scale(graph: Graph, count, inferred: tuple[Mono, ...] | None = None) ->
         if _is_int(step) and step < 0:              # a reversed slice: its stop bounds as a forward start does
             start, stop, step = stop, start, -step
         scale = _raw_scale(graph, source, inferred)
+        if _grows(scale) and _positive_count_scale(graph, ONE if step is None else step, inferred) is None:
+            return None                            # a stop bounds a growing slice only after its direction is known
         nonnegative = [_is_int(bound) and bound >= 0 for bound in (start, stop)]
         if not _grows(scale) or nonnegative[1] or (_is_int(start) and start < 0 and stop is None):
             return (ONE,)                                   # a fixed count, or at most |start| or stop of it
@@ -2873,13 +2875,15 @@ def _raw_scale(graph: Graph, count, inferred: tuple[Mono, ...] | None = None) ->
     if len(divisor) != 1:
         return None
     quotient = tuple(dict.fromkeys(term - divisor[0] for term in source))
-    return quotient if count[0] == "floordiv" else tuple(dict.fromkeys(quotient + (ONE,)))   # a length is at least one
+    if count[0] == "floordiv" and _positive_count_scale(graph, args[0], inferred) is not None:
+        return quotient
+    return tuple(dict.fromkeys(quotient + (ONE,)))   # signed floors can round away from zero: -1 // T = -1
 
 
 def _positive_count_scale(graph: Graph, count, inferred: tuple[Mono, ...] | None) -> tuple[Mono, ...] | None:
-    """Certify a positive divisor's scale, rather than divide by an upper bound. Positive leaves, sums, products and
-    full forward slices preserve attainment; signed arithmetic, zero factors and other lengths/quotients do not
-    certify it. None keeps `USE_SUM_NONCANCELLATION` where the resulting position count is unresolved."""
+    """Certify positivity and an attained count scale, rather than divide by an upper bound. Positive leaves, sums,
+    products and full forward slices preserve attainment; signed arithmetic, zero factors and other lengths/quotients
+    do not certify it. None keeps `USE_SUM_NONCANCELLATION` where the resulting position count is unresolved."""
     from .graph import Dim
     if isinstance(count, Dim):
         return None if count.base_size is not None and count.base_size <= 0 else (count.size,)
@@ -2921,7 +2925,13 @@ def _grows(scale: tuple[Mono, ...] | None) -> bool:
 def _no_count_grows(graph: Graph) -> bool:
     """Whether no position count of ``graph`` may grow: its ``seq``, ``positions`` and per-example ``uses``, its traced
     extents (`Graph.position_extents`), its contractions' key and query counts and its recorded layouts' position
-    entries (an inferred batch axis holds only positions some other entry counts)."""
+    entries. Every position change must have an explicit fixed layout before an inferred batch axis can be read
+    as fixed; feature sizes alone do not bound the positions a primitive can insert."""
+    for op in graph.ops:
+        if primitives.of(op).position_map(op).changes:
+            lead = None if op.output.physical_layout is None else _layout_lead(op.output)
+            if lead is None or _grows(_count_scale(graph, lead)):
+                return False
     counts = [graph.seq, _per_example(graph.positions), _per_example(graph.uses),
               *(("input", *key) for key in graph.position_extents),
               *(op.attrs[side] for op in graph.ops for side in ("keys", "queries") if side in op.attrs),
@@ -2955,9 +2965,8 @@ def _lead_scales(graph: Graph, counts_fixed: bool) -> dict[str, tuple[Mono, ...]
     """An upper bound on the scale of each tensor's positions per example: its recorded layout's (`_layout_lead`), a
     pairwise tensor's query x key pairs (`contracted_pairs`), a graph input's ``seq`` (the default layout,
     `validate._lead_entries`), else the largest of the inputs of the op making it (a broadcast keeps the most). A
-    position change with no recorded layout, and an inferred batch axis, are fixed where ``counts_fixed``
-    (`_no_count_grows`) and the change does not shrink the features (which a regroup could move into positions); else
-    None."""
+    position change with no recorded layout is unresolved. An inferred batch axis is fixed only where
+    ``counts_fixed`` (`_no_count_grows`) establishes fixed counts throughout the graph."""
     scales: dict[str, tuple[Mono, ...] | None] = {}
 
     def lead(t: Tensor) -> tuple[Mono, ...] | None:
@@ -2972,11 +2981,7 @@ def _lead_scales(graph: Graph, counts_fixed: bool) -> dict[str, tuple[Mono, ...]
         if t.producer is None or not t.producer.inputs:
             return _count_scale(graph, graph.seq)
         if primitives.of(t.producer).position_map(t.producer).changes:
-            # a change that keeps or grows the features cannot move growing ones into positions; one that shrinks them
-            # may (over-stated where it does not, e.g. a convolution from growing to fixed channels)
-            x = t.producer.inputs[0]
-            shrinks = any(power > 0 for _, power in (x.size - t.size).powers)
-            return (ONE,) if not shrinks and counts_fixed else None
+            return None
         found = [scales[x.name] for x in t.producer.inputs]
         return None if None in found else tuple(dict.fromkeys(term for scale in found for term in scale))
 
