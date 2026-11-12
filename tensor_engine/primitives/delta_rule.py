@@ -15,8 +15,10 @@ output (*lead, dv). Positions are implicit (the executor scans them).
 Theory (claims in `tensor_engine.claims.recurrence`). Unrolled exactly (claims.DELTA_RULE_UNROLL) the read is
 o_t = sum_s beta_s (q_t . Phi(t, s) k_s) v_s: a contraction over dk (q . k, like `contract`) followed by an
 unnormalised sum over the effective memory of positions (like `attend` without the softmax normalisation). At init
-both sums are CLT sums (random-sign scores, claims.DELTA_RULE_READOUT_MOMENT), aligned once trained. The memory is the
-op's ``memory``, by default min(sequence, decay horizon Theta(1), erasure horizon Theta(dk)) (`effective_memory`);
+both sums are CLT sums (random-sign scores, claims.DELTA_RULE_READOUT_MOMENT; the memory's coherent where P52 says,
+`UNCORRELATED_SCORES`), read aligned once trained (over a growing memory an upper bound, `TRAINED_MEMORY`). The
+memory is the op's ``memory``, by default min(sequence, decay horizon Theta(1), erasure horizon Theta(dk))
+(`effective_memory`);
 an erasing scan whose memory grows, default or declared, is refused (`UNVALIDATED_ERASING_MEMORY`).
 With erasure the transition is a contraction exactly when beta ||k||^2 <= 2 (claims.DELTA_RULE_CONTRACTION): the rule
 requires beta ||k||^2 = O(1) at init and once trained, and reads beta and the key's length Theta(1) (a desideratum:
@@ -46,19 +48,34 @@ UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
     "at init the delta rule's scores q_t . Phi(t, s) k_s are pairwise uncorrelated across the positions s they "
     "weight, and the sums over the key and value channels are sums of independent mean-zero terms, so all three "
-    "sums are CLT sums (claims.DELTA_RULE_READOUT_MOMENT's hypothesis; keys and values of one input are read coherent, "
-    "`Dependence.across`); once trained they are read aligned. With q and k one tensor the key sum is read aligned at "
-    "every position: exact at its own (claims.DELTA_RULE_SELF_READ), and at the others while the keys' Gram across "
-    "positions is Theta(1), an upper bound for keys reading only inputs whose features grow")
+    "sums are CLT sums (claims.DELTA_RULE_READOUT_MOMENT's hypothesis). Keys and values of one input meet across "
+    "positions: with Gaussian projections independent of each other and of the inputs, a fixed unit probe and "
+    "nonnegative weights, the memory sum's mean square is n mu, mu = H2 + f (H1^2 - H2) (P52; H1, H2 the weights' sum "
+    "and sum of squares, f = tr(E[u u^T]^2) over the input directions u), so the CLT reading is exact in exponent iff "
+    "(N - 1) f = O(1), N = H1^2 / H2: at a fixed memory, or for diffuse inputs (f ~ 1/d) over a memory of at most d "
+    "(a fixed-rank signal under noise: mu within [1/5, 2] of max(H2, H1^2 (m_tau + 1/d)), d >= 9). Over a growing "
+    "memory of a fixed-rank input (f >= 1/r) or of a fixed vocabulary's embedded ids (f = pi + (1 - pi) / d, pi the "
+    "ids' collision chance; table independent of the ids) it is coherent, and read so from the graph "
+    "(`Dependence.across`, `provenance.GRAM_ACROSS_POSITIONS`). A typical input's (not the mean-square) reading also "
+    "needs zeta = min(f^1/2, N^-1/2) -> 0. Once trained they are read aligned (`TRAINED_MEMORY`). With q and k one "
+    "tensor the key sum is read aligned at every position: exact at its own (claims.DELTA_RULE_SELF_READ), and at the "
+    "others while the keys' Gram across positions is Theta(1), an upper bound for keys reading only inputs whose "
+    "features grow")
 
 EFFECTIVE_MEMORY = Stated(
     "effective memory",
     "the delta rule's state holds min(sequence, decay horizon, erasure horizon) past positions (the op's ``memory`` "
     "unless declared). The decay's horizon is read Theta(1), certified only for a gate whose rule establishes a "
     "contraction gap (`DeltaRule.issues` reports one that does not); a decay -> 0 shortens it (an over-estimate). The "
-    "erasure's, at init with random keys, is ~ dk / (beta ||k||^2 (2 - beta ||k||^2)) (`DeltaRule.predict`), read "
-    "Theta(dk) at beta ||k||^2 bounded away from 0 and 2; trained keys are read at that horizon, not derived (aligned "
-    "keys erase faster)",
+    "erasure's (P54; h = theta (2 - theta), theta = beta ||k||^2 in (0, 2)): for keys i.i.d. across positions and "
+    "centred, the response R_T to a common value change has E||R_T||^2 -> r / h (r the keys' covariance rank), "
+    "(r / h) [1 - (1 - h / r)^T] for isotropic keys, and with a scalar decay rho (Gated DeltaNet) "
+    "(1 - gamma^T) / (1 - gamma), gamma = rho^2 (1 - h / r) (`DeltaRule.predict`'s growth at r = dk); its count "
+    "min(T, ||R_T||^2) is within (1 - e^-1) / 4 of min(T, r / h) for centrally symmetric isotropic keys. Read "
+    "Theta(dk) (r = dk) at theta bounded away from 0 and 2. Not covered: biased keys (their mean and covariance do "
+    "not fix it), a per-channel decay (Kimi Delta Attention's: no rank law), and trained keys, which have no "
+    "dimension-only ceiling (perpendicular keys reach T); rank-one fair-sign keys give 1 / h, of order 1 / theta "
+    "only for theta <= 1, identical keys min(T, theta^-2). Trained keys are read at the init horizon, not derived",
     consequence=("delta_rule_state_bound",))
 
 FIRST_ORDER_CHANGE = Stated(
@@ -71,14 +88,26 @@ FIRST_ORDER_CHANGE = Stated(
 UNVALIDATED_ERASING_MEMORY = (
     "an erasing scan's change rules fail conformance at a growing memory: measured over a fixed-memory control at the "
     "same sequence, one step's value and read changes fall below the rules' readings, where a non-erasing scan's "
-    "conform (tests/test_recurrence.py::test_a_growing_memory_along_width). Keep the memory fixed: give the scan a "
-    "decay without declaring a growing memory, or keep its sequence or key dim fixed")
+    "conform (tests/test_recurrence.py::test_a_growing_memory_along_width); the dk / h horizon such a memory reads is "
+    "certified only for i.i.d. centred keys (`EFFECTIVE_MEMORY`). Keep the memory fixed: give the scan a decay "
+    "without declaring a growing memory, or keep its sequence or key dim fixed")
 
 GRADIENT_INDEPENDENCE = Stated(
     "scan gradient independence",
     "the delta rule's backward sums over the key and value channels and the memory are read with the output gradient "
-    "independent of its state and scores at init (CLT sums) and completely aligned with them in training; a real "
-    "backward pass computes the gradient from a forward pass that used them")
+    "independent of its state and scores at init (CLT sums) and completely aligned with them in training (over a "
+    "growing memory an upper bound, `TRAINED_MEMORY`); a real backward pass computes the gradient from a forward pass "
+    "that used them")
+
+TRAINED_MEMORY = Stated(
+    "trained memory alignment",
+    "the delta rule's sum over a growing memory is read aligned in training (`activation_alignment`, the training "
+    "gradient's coherence): the count H1 of its weights, the Cauchy-Schwarz upper bound, not derived. P53 certifies a "
+    "trained memory sum only for deterministic weights and an L2 projection of its terms onto one common component "
+    "whose size and the residual sum's second moment are bounded uniformly along the scaling, verified for the joint "
+    "trained law: sqrt(H2) with no common component, H1 with one of order 1, sqrt(H2 + H1^2 / d) with one of order "
+    "d^-1/2. Input geometry alone does not fix it (admissible losses on one input law give different first-step "
+    "exponents), and the diffuse averaged-loss classification is open")
 
 INTEGRABLE_READ = Stated(
     "integrable normalised read",
@@ -114,7 +143,8 @@ def _gain(size, how) -> Term:
 
 
 def _memory_gain(how) -> If:
-    return If(str_eq(how, "aligned"), Term(MOMENT, 0, 2), Term(MOMENT, 1, 2))
+    """The memory's sum at coherence ``how``; aligned, over a growing memory, under `TRAINED_MEMORY`."""
+    return If(str_eq(how, "aligned"), Under((TRAINED_MEMORY,), Term(MOMENT, 0, 2), over=MEMORY), Term(MOMENT, 1, 2))
 
 
 def _contraction(beta: Expr, k: Expr) -> Require:
@@ -318,7 +348,8 @@ class DeltaRule(Primitive):
         coherent = op.inputs[0] is op.inputs[1] or rules.init_coherent(op, d.assumptions)
         keys = Coherence.ALIGNED if coherent else Coherence.INDEPENDENT
         positions = rules.average_coherence(op, d.assumptions, Coherence.INDEPENDENT)
-        sums = (_read_sum("memory", memory, positions, op, d), _read_sum("read", key_size, keys, op, d))
+        sums = (_read_sum("memory", memory, positions, op, d, (TRAINED_MEMORY,)),
+                _read_sum("read", key_size, keys, op, d))
         if erase:
             sums += (_read_sum("erasure", key_size, keys, op, d),)
         if not any(slots.values()):
@@ -602,10 +633,15 @@ class DeltaRule(Primitive):
         channels exchangeable and sign-symmetric, ||k|| fixed; source correlations across positions are read as 0 (a
         lower rho). E[S_t S_t^T] = sigma_t I, sigma_t = g sigma_(t-1) + E[beta^2] k^2 v^2, g = E[alpha^2] psi;
         E[S_u | S_t] = (E[alpha] phi)^(u - t) S_t; erasure: psi = 1 - 2 E[beta] k^2 + E[beta^2] dk k^4,
-        phi = 1 - E[beta] k^2 (else 1); a gate's mean is rho^1/2 rms. The sigma recursion is verified in Lean for
-        random gates and a fixed key norm (`DeltaMemory.erasure_predict_sigma`, under its hypotheses: isotropic
-        unit-key directions, inputs independent across positions, centred values, one E[A^2] per channel); the
-        iterated mean and the aggregation are not. g > 1 (a state growing with T) is refused."""
+        phi = 1 - E[beta] k^2 (else 1); a gate's mean is rho^1/2 rms. For fixed gates g is P54's gamma =
+        rho^2 (1 - h / r) at r = dk. One E[alpha^2] is read for every channel: exact for a scalar decay (P54's
+        D = rho I) and for channel gates of one E[A^2] drawn afresh at each position (Lean's hypothesis); a per-channel
+        decay with unequal or persistent channel laws (Kimi Delta Attention's) does not inherit this rank law (P54) and
+        is not computed (executed: channels (1, 1, 0, 0), n = 4, theta = 1, T = 60 measure 2.12 against this law's
+        1.60, tests/test_delta_rule_memory_laws.py). The sigma recursion is verified in Lean for random gates and a
+        fixed key norm (`DeltaMemory.erasure_predict_sigma`, under its hypotheses: isotropic unit-key directions,
+        inputs independent across positions, centred values, one E[A^2] per channel); the iterated mean and the
+        aggregation are not. g > 1 (a state growing with T) is refused."""
         s = dict(zip(op.attrs["slots"], xs))
         dk = ctx.numel(op.inputs[0].dims[-1:])
         (q, rho_q), (k, rho_k), (v, rho_v) = s["q"], s["k"], s["v"]
@@ -700,15 +736,15 @@ def conformance_graph() -> Graph:
     return g
 
 
-def _read_sum(what: str, length: Mono, init: Coherence, op, d) -> Accumulation:
+def _read_sum(what: str, length: Mono, init: Coherence, op, d, trained: tuple = ()) -> Accumulation:
     """One of the read's sums at the forward rule's init coherence (`UNCORRELATED_SCORES`) and, once the output
-    changes, the delta rule's (`activation_alignment`, `TRAINED_GAIN_READING`): the output's scale difference gives
-    only their product (key x memory), not each sum's gain."""
+    changes, the delta rule's (`activation_alignment`, `TRAINED_GAIN_READING`, ``trained`` where ``length`` grows):
+    the output's scale difference gives only their product (key x memory), not each sum's gain."""
     gain = rules.aligned_gain(length, init)
     if d.delta.get(op.output.name) is None:
         return Accumulation(what, length, gain, (UNCORRELATED_SCORES,))
     change = rules.aligned_gain(length, d.assumptions.activation_alignment)
-    aligned = (ACTIVATION_ALIGNMENT,) if claim_registry.core.growing(length) else ()
+    aligned = (ACTIVATION_ALIGNMENT, *trained) if claim_registry.core.growing(length) else ()
     return Accumulation(what, length, mono_max([gain, change]), (UNCORRELATED_SCORES, TRAINED_GAIN_READING, *aligned))
 
 
