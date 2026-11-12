@@ -77,13 +77,14 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, input_names, sym
 from .assumptions import (CONTRACTED_CONCAT_AXIS, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE,
-                          DESIDERATA, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
-                          GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP, INPUT_PROPORTIONAL_UPDATE,
-                          LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
-                          TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Checked,
-                          Coherence, Decided, Decision, ExactRank, GradientScale, NotDerived, NotMaximal, Propagation,
-                          Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors, entry_name, held,
-                          joint_rule, name_fields, non_lazy_tensors, nondegenerate_reads, one_sided_gradient_coefficients,
+                          DESIDERATA, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
+                          GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
+                          INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE,
+                          RETRACTED_UPDATE_OPERATOR, SGD_PEAK, TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT,
+                          UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision, ExactRank,
+                          GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict,
+                          attained_change_uncancelled, attained_divisors, entry_name, held, joint_rule, name_fields,
+                          non_lazy_tensors, nondegenerate_reads, one_sided_gradient_coefficients,
                           previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
@@ -2885,6 +2886,25 @@ def above_somewhere(x: Mono | Envelope, y: Mono | Envelope) -> bool:
     return not x.le(y)
 
 
+def eps_damped_at_init(graph: Graph, d: Derivation, optimizer) -> list[str]:
+    """The trained parameters with a damped step whose init-scale gradient is below the gradient its eps is sized at on
+    some ray (`EPS_DAMPED_ONSET`); every one with a damped step where the init-scale evaluation does not settle."""
+    eps = {name: r.eps_gradient or r.grad for name, r in d.params.items() if r.mu is not None and r.grad is not None
+           and optimizer.transform_for(r.param, r.geometry).eps(ONE, ONE, ONE) is not None}
+    if not eps:
+        return []
+    try:
+        at_init = evaluate_resolved(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT),
+                                    d.evaluated_factors, unsettled=True)
+    except ScaleTooComplex:     # no init-scale gradient read: stated on every damped step
+        return list(eps)
+    if at_init.unsettled:
+        return list(eps)
+    # an exactly zero init gradient (None) is the structural onset's (`onset`), not a damping
+    return [name for name, g in eps.items() if name in at_init.params and at_init.params[name].grad is not None
+            and above_somewhere(g, at_init.params[name].grad)]
+
+
 def peak_sized_step(name: str, r: ParamResult, degree: Fraction) -> NotMaximal | None:
     """A step of gradient ``degree`` sized at the peak of ``r``'s two gradients is below its derived update while the
     gradient sits at the smaller one: at init where the training one is the larger, in training where the init one is.
@@ -2974,6 +2994,9 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
                 decide(d, INIT_SIZED_STEP, Decision.BOUNDED, f"{name}: below its update in training (NotMaximal)")
             else:
                 decide(d, INIT_SIZED_STEP, Decision.DERIVED, f"{name}: its two gradients agree on every ray")
+    if d.assumptions.gradient_scale == GradientScale.TRAINING:
+        for name in eps_damped_at_init(graph, d, optimizer):
+            d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (EPS_DAMPED_ONSET,)))
     from .onset import alignment_params, onset
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
     on = onset(graph, zero)             # with the graph's zero inits (`onset.zero_params`)
