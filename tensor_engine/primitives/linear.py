@@ -169,6 +169,7 @@ class Linear(Primitive):
     def gradient_support(self, op):
         # Only the ordinary, ungrouped matrix application: no kernel, routing or parameter view (`input_reads_weight`:
         # `roles`' annotation of another use upstream, which the use counts read)
+        # input_reads_weight: dead once #179 removes the annotation; whichever of #175 / #179 merges second drops it
         declared = {"transpose", "factor", "free_axes", "positions", "uses", "parameter_detached",
                     "input_reads_weight"}
         if len(op.inputs) != 1 or op.param.group_dims or not set(op.attrs) <= declared:
@@ -226,7 +227,7 @@ class Linear(Primitive):
                 or input_may_depend_on_weight(op)):
             return ()
         return (Decided(VANISHING_Z_DOT.name, Decision.DERIVED,
-                        f"{op.param.name}: independent of its input at init"),)
+                        f"{op.output.name} (weight {op.param.name}): independent of its input at init"),)
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
     @staticmethod

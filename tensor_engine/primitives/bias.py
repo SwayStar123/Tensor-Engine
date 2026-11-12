@@ -27,6 +27,7 @@ class Bias(Primitive):
 
     def gradient_support(self, op):
         # An unsliced bias receives the backward signal at every stored coordinate.
+        # input_reads_weight: dead once #179 removes the annotation; whichever of #175 / #179 merges second drops it
         declared = {"uses", "param_slice", "parameter_detached", "input_reads_weight"}
         return "full" if set(op.attrs) <= declared and op.attrs.get("param_slice") is None else None
 

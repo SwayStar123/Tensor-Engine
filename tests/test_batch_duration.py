@@ -392,6 +392,27 @@ def test_gradient_coupled_l2_reaches_parameterized_rule_and_groups():
     assert groups[0]["gradient_coupled_l2"] is True
 
 
+def test_a_clock_bound_record_must_match_the_rendered_betas_and_eps():
+    """A rule carrying `schedule`'s moving-beta decision (`sde.clock_bound_record`) certifies only the base betas and
+    eps it was decided at: `param_groups` renders those, and refuses others."""
+    from dataclasses import replace
+
+    from tensor_engine.sde import clock_bound_record
+    optimizer = Chain(Elementwise())
+    graph = mlp(biases=False)
+    rule = parameterize(derive_for(graph, optimizer), optimizer, training=ranged(Mono.of(tokens="-1/2")))["W_h1"]
+    rule = replace(rule, decided=(clock_bound_record((0.9, 0.95), 1e-8),))
+
+    def groups(betas, eps):
+        return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
+                            {"width": 2, "batch": 16, "tokens": 4096}, 0.1, optimizer=optimizer, graph=graph,
+                            base_eps=eps, base_betas=betas)
+    assert groups((0.9, 0.95), 1e-8)[0]["betas"]
+    for betas, eps in (((0.9, 0.99), 1e-8), ((0.9, 0.95), 1e-6)):
+        with pytest.raises(ValueError, match="moving-beta step bound was decided at other betas or eps"):
+            groups(betas, eps)
+
+
 def test_declared_clocks_reach_the_rendered_betas():
     """Declared memory clocks are the rule's beta clocks, and `param_groups` renders them: 4x the tokens at a fixed
     batch (h = 1/4) gives 1 - beta1 = 0.2 h^(1/2) and 1 - beta2 = 0.4 h^2."""
