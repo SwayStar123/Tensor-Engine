@@ -42,6 +42,16 @@
      theorem <name> <module> <start line> <group> <group> ...
      apply <name> <applied theorem>
 
+   Every requested root's statement shape, through `∧` and the project definitions at its head (`statement`):
+
+     hypothesis <root> <kind> <the hypothesis>
+     conclusion <root> <head constant, or - for none>
+
+   A hypothesis is a `Prop` binder (kind `input`), or a binder whose type bundles a proof with its data (`bundle`:
+   `carriesProof`). Kind `base` instead of `input`: a closed lower bound (`c < N`, `c ≤ N`) on a variable the
+   conclusions use only as the base of real powers, a scale every large width satisfies. With TE_STATEMENTS_ONLY set
+   the dump holds these lines and the `requested-root` ones only (the map decides the groups from them first).
+
    Readers tell these apart from declaration lines by their first token. -/
 import TensorEngine
 import TensorEngine.Rules.Protocol
@@ -210,6 +220,98 @@ def oneSided (moduleOf : ModuleOf) (upper lower : Array Name) (root : Name) : Me
   let heads ← conclusionHeads moduleOf (upper ++ lower) 8 (← getConstInfo root).type
   return heads.any upper.contains != heads.any lower.contains
 
+/-- (bases, others): the free variables of `e` occurring as the base of a real power `b ^ (x : ℝ)`, and those
+    occurring anywhere else. -/
+partial def occurrences (e : Expr) (acc : FVarIdSet × FVarIdSet) : FVarIdSet × FVarIdSet :=
+  if e.isAppOfArity ``HPow.hPow 6 && (e.getArg! 4).isFVar && (e.getArg! 1).isConstOf ``Real then
+    occurrences (e.getArg! 5) (acc.1.insert (e.getArg! 4).fvarId!, acc.2)
+  else match e with
+    | .fvar id => (acc.1, acc.2.insert id)
+    | .app f a => occurrences a (occurrences f acc)
+    | .lam _ t b _ => occurrences b (occurrences t acc)
+    | .forallE _ t b _ => occurrences b (occurrences t acc)
+    | .letE _ t v b _ => occurrences b (occurrences v (occurrences t acc))
+    | .mdata _ b => occurrences b acc
+    | .proj _ _ b => occurrences b acc
+    | _ => acc
+
+/-- Whether a binder's type bundles a proof with its data: it mentions, through project definitions, `Subtype` or a
+    project structure with a `Prop` field. A library type (`Fin n`, `NNReal`) is a domain, not a hypothesis. -/
+def carriesProof (env : Environment) (moduleOf : ModuleOf) (type : Expr) : MetaM Bool := do
+  let mut seen : NameSet := {}
+  let mut todo : Array Name := type.getUsedConstants
+  while !todo.isEmpty do
+    let c := todo.back!
+    todo := todo.pop
+    if seen.contains c then continue
+    seen := seen.insert c
+    if c == ``Subtype then return true
+    if (projectModule moduleOf c).isNone then continue
+    match env.find? c with
+    | some (.defnInfo v) => todo := todo ++ v.value.getUsedConstants
+    | some (.inductInfo v) =>
+      for ctor in v.ctors do
+        let proofField ← forallTelescope (← getConstInfo ctor).type fun fields _ =>
+          fields.anyM fun field => do isProp (← inferType field)
+        if proofField then return true
+    | _ => pure ()
+  return false
+
+/-- A statement's hypotheses (printed, with the variable a closed lower bound bounds), proof-bundling binders
+    (printed) and conclusions. -/
+structure Statement where
+  hypotheses : Array (String × Option FVarId) := #[]
+  bundles : Array String := #[]
+  conclusions : Array Expr := #[]
+
+/-- The variable `b` of a hypothesis `c < b` or `c ≤ b` with `c` closed. -/
+def lowerBounded (type : Expr) : Option FVarId :=
+  if (type.isAppOfArity ``LT.lt 4 || type.isAppOfArity ``LE.le 4) && type.appArg!.isFVar
+      && !type.appFn!.appArg!.hasFVar then
+    some type.appArg!.fvarId!
+  else
+    none
+
+def oneLine (e : Expr) : MetaM String := do
+  return ((← ppExpr e).pretty 1000000).replace "\n" " "
+
+/-- The shape of a statement: its binders' hypotheses and its conclusions, through `∧` and a project definition at
+    the head (up to `fuel` times). An `∃` is a conclusion: it pins nothing by itself. -/
+partial def statement (env : Environment) (moduleOf : ModuleOf) (fuel : Nat) (e : Expr) (acc : Statement) :
+    MetaM Statement :=
+  forallTelescope e fun xs body => do
+    let mut acc := acc
+    for x in xs do
+      let type ← inferType x
+      if ← isProp type then
+        acc := { acc with hypotheses := acc.hypotheses.push (← oneLine type, lowerBounded type) }
+      else if ← carriesProof env moduleOf type then
+        acc := { acc with bundles := acc.bundles.push (← oneLine type) }
+    if body.isAppOfArity ``And 2 then
+      return ← statement env moduleOf fuel body.appArg! (← statement env moduleOf fuel body.appFn!.appArg! acc)
+    if let some head := body.getAppFn.constName? then
+      if fuel > 0 && (projectModule moduleOf head).isSome then
+        if let some unfolded ← unfoldDefinition? body then
+          return ← statement env moduleOf (fuel - 1) unfolded acc
+    return { acc with conclusions := acc.conclusions.push body }
+
+/-- The `hypothesis` and `conclusion` lines of a root. -/
+def statementLines (env : Environment) (moduleOf : ModuleOf) (root : Name) : MetaM (Array String) := do
+  let found ← statement env moduleOf 8 (← getConstInfo root).type {}
+  let (bases, others) := found.conclusions.foldl (fun acc c => occurrences c acc) (({}, {}) : FVarIdSet × FVarIdSet)
+  let mut out : Array String := #[]
+  for (text, bounded) in found.hypotheses do
+    let kind := match bounded with
+      | some v => if bases.contains v && !others.contains v then "base" else "input"
+      | none => "input"
+    out := out.push s!"hypothesis {root} {kind} {text}"
+  for text in found.bundles do
+    out := out.push s!"hypothesis {root} bundle {text}"
+  for c in found.conclusions do
+    let head := (c.getAppFn.constName?.map toString).getD "-"
+    out := out.push s!"conclusion {root} {head}"
+  return out
+
 /-- The constants (space-separated) an environment variable names; each must exist. -/
 def namesOf (var : String) : MetaM (Array Name) := do
   let names := ((((← IO.getEnv var).getD "").splitOn " ").filter (· ≠ "")).toArray.map String.toName
@@ -240,7 +342,6 @@ def dumpDeps : MetaM Unit := do
       byModule := byModule.insert mod names
       for n in names do
         moduleOf := moduleOf.insert n mod
-  let table := useTable env moduleOf project
   let mut demote : Std.HashMap Name String := {}
   if let some file := ← IO.getEnv "TE_DEMOTE" then
     for line in (← IO.FS.readFile file).splitOn "\n" do
@@ -274,6 +375,14 @@ def dumpDeps : MetaM Unit := do
   for (root, _) in requestedRoots do
     if (← oneSided moduleOf upper lower root) then
       oneSidedRoots := oneSidedRoots.push root
+  let mut statements : Array String := #[]
+  for (root, _) in requestedRoots do
+    statements := statements ++ (← statementLines env moduleOf root)
+  if (← IO.getEnv "TE_STATEMENTS_ONLY").isSome then
+    let requested := requestedRoots.map fun (root, _) => s!"requested-root {root}"
+    IO.FS.writeFile outFile ("\n".intercalate (requested ++ statements).toList ++ "\n")
+    return
+  let table := useTable env moduleOf project
   -- the statement-based group: theorem roots whose statement mentions a function of the evaluator
   let mut modelRoots : Array Name := #[]
   if (← IO.getEnv "TE_MODEL_ENTRY").isSome then
@@ -304,7 +413,7 @@ def dumpDeps : MetaM Unit := do
       reach := reach.insert n ((reach.getD n #[]).push group)
     for n in depClosure table (roots.foldl (fun acc r => acc ++ table.getD r #[]) #[]) do
       users := users.insert n ((users.getD n #[]).push group)
-  let mut out : Array String := #[]
+  let mut out : Array String := statements
   for (n, mod) in project do
     let some ranges ← findDeclarationRanges? n | continue
     let line := s!"{mod} {ranges.range.pos.line} {ranges.range.endPos.line} " ++

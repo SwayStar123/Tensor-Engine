@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-12 — Totality is derived from the Lean statement: most undeclared read claims are not total
+
+The map now reads each claim theorem's statement in Lean (`lean_decl_deps.lean`: `hypothesis` / `conclusion` lines)
+and credits an undeclared claim as exact when it is total: no theorem assumes anything of its inputs, and each
+concludes only equations, equivalences or derivatives. The one hypothesis that is not on an input is a closed lower
+bound on the scale's base (`0 < N`, with `N` only the base of real powers). Undecided shapes stay `undeclared`, each
+with its reason in the map. Reading the statements (not yet a Lean run): of the 103 undeclared claims the engine
+computes from, about ten are total and unconditional (`rope_rotation`, `add_backward`, `residual_backward`,
+`weighted_sum_vjp`, the two delta-rule backward claims, `route_backward_values`, three `sde_*` exponent identities),
+four are total but rest on a `Stated` (conditional), and the rest assume something of their inputs (integrability,
+independence, positive counts, orthogonality). So "never said" mostly hid real domain hypotheses; the generated map
+holds the measured counts. No coefficient changes.
+
 ## 2026-11-12 — Engine credit drops to 5 of 172 claims: undeclared bounds no longer count
 
 The formalisation map now credits a claim the engine computes from only when its `bounds` are declared exact and no

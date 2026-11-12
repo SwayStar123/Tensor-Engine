@@ -192,7 +192,7 @@ def test_a_special_case_equality_does_not_make_a_coherent_bound_exact():
     assert fm.claim_category(bound, "StreamMix", ("primitives.mix.forward",)) == fm.ONE_SIDED
 
 
-def test_undeclared_bounds_never_take_an_engine_bridge(monkeypatch):
+def test_undeclared_bounds_take_no_engine_bridge_unless_lean_finds_the_claim_total(monkeypatch):
     from dataclasses import replace
     from tensor_engine.claims import LINEAR_INIT_FORWARD
     claim = replace(LINEAR_INIT_FORWARD, bounds=None)
@@ -206,8 +206,64 @@ def test_undeclared_bounds_never_take_an_engine_bridge(monkeypatch):
     assert fm.claim_bridge(claim, "Linear", (), model_roots) == (fm.UNDECLARED, False)
     assert fm.claim_bridge(claim, "Linear", (), set(), uses) == (fm.UNDECLARED, True)
     assert fm.UNDECLARED in fm.ORDER and fm.UNDECLARED not in fm.ENGINE
+    # total: read as exact, so it takes the bridge, unless it is conditional as a declared-exact claim would be
+    total = frozenset({claim.name})
+    assert fm.conditions(claim) and fm._demoted(claim, "rule", total) == fm.CONDITIONAL
     monkeypatch.setattr(fm, "CLAIMS", {claim.name: claim})
     assert fm.demoted_roots() == dict.fromkeys(model_roots, fm.UNDECLARED)
+    assert fm.demoted_roots(total) == dict.fromkeys(model_roots, fm.CONDITIONAL)
+    monkeypatch.setattr(fm, "conditions", lambda claim: ())
+    for bridge in fm.ENGINE:
+        assert fm._demoted(claim, bridge, total) == bridge
+    assert fm.claim_category(claim, "Linear", ("rules.forward",), total=total) == "rule"
+    assert fm.claim_bridge(claim, "Linear", (), model_roots, total=total) == (fm.MODEL_BRIDGE, False)
+    assert fm.claim_bridge(claim, "Linear", (), set(), uses, total=total) == ("rule", True)
+    assert fm.demoted_roots(total) == {}
+    assert fm._demoted(replace(claim, bounds=Bounds.UPPER), "rule", total) == fm.ONE_SIDED
+
+
+_STATEMENTS = {     # theorem -> its `hypothesis` (kind, text) and `conclusion` (head) lines
+    "plain": ([], ["Eq", "Iff", "HasDerivAt"]),
+    "scaled": ([("base", "0 < N")], ["Eq"]),
+    "restricted": ([("base", "0 < N"), ("input", "ξ ≤ 0")], ["Eq"]),
+    "bundled": ([("bundle", "Setup")], ["Eq"]),
+    "bounded": ([], ["Eq", "LE.le"]),
+    "opaque": ([], ["-"]),
+    "empty": ([], []),
+}
+
+
+def _statement_claim(name, *theorems, bounds=None):
+    from types import SimpleNamespace
+    return SimpleNamespace(name=name, bounds=bounds, theorems=lambda: list(theorems))
+
+
+def test_a_claim_is_total_when_no_theorem_restricts_an_input_and_each_concludes_exactly(tmp_path, monkeypatch):
+    dump = tmp_path / "deps.txt"
+    dump.write_text("".join(
+        f"requested-root TensorEngine.{name}\n" + "".join(f"hypothesis TensorEngine.{name} {kind} {text}\n"
+                                                         for kind, text in hypotheses)
+        + "".join(f"conclusion TensorEngine.{name} {head}\n" for head in conclusions)
+        for name, (hypotheses, conclusions) in _STATEMENTS.items()), encoding="utf-8")
+    statements = fm.read_statements(dump)
+    assert statements == {f"TensorEngine.{name}": shape for name, shape in _STATEMENTS.items()}
+    assert fm.read_deps(dump) == []
+    expected = {
+        ("plain",): None,
+        ("plain", "scaled"): None,                                  # a lower bound on the scale's base is no input
+        ("plain", "restricted"): (fm.HYPOTHESIS_TEXT["input"], "ξ ≤ 0"),
+        ("bundled",): (fm.HYPOTHESIS_TEXT["bundle"], "Setup"),
+        ("scaled", "bounded"): ("a conclusion that is no equation, equivalence or derivative", "LE.le"),
+        ("opaque",): ("a conclusion that is no equation, equivalence or derivative", "-"),
+        ("empty",): ("a conclusion that is no equation, equivalence or derivative", "-"),
+        ("plain", "absent"): ("a theorem the dump does not list", "absent"),
+    }
+    claims = {"_".join(theorems): _statement_claim("_".join(theorems), *theorems) for theorems in expected}
+    for theorems, reason in expected.items():
+        assert fm.not_total(claims["_".join(theorems)], statements) == reason, theorems
+    declared = _statement_claim("declared", "plain", bounds=Bounds.UPPER)      # a declaration is never overridden
+    monkeypatch.setattr(fm, "CLAIMS", claims | {"declared": declared})
+    assert fm.total_claims(statements) == {"plain", "plain_scaled"}
 
 
 def test_a_claim_resting_on_a_stated_is_conditional():
@@ -277,13 +333,20 @@ def test_published_claim_categories_respect_current_demotions():
     expected = {f"{area}.{c.name}" for area, module in AREAS.items() for c in module.CLAIMS}
     assert set(published) == expected
     readers, mentions = claim_readers.readers(), claim_readers.mentions()
+    # the claims Lean found total, and the reason given for every undeclared one
+    statements = doc.split("### Claims without declared bounds", 1)[1].split("###", 1)[0]
+    total = frozenset(name.split(".", 1)[1] for name in re.findall(
+        r"`([^`]+)`", re.search(r"^- \*\*total\*\* \(\d+\): (.*)$", statements, re.M).group(1)))
+    assert all(fm.CLAIMS[name].bounds is None for name in total)
     credited = read_count = 0
     for area, module in AREAS.items():
         for claim in module.CLAIMS:
             category = published[f"{area}.{claim.name}"]
             if category in fm.ENGINE:
-                assert fm._demoted(claim, category) == category, claim.name
-            direct = fm.claim_category(claim, area, readers.get(claim.name, ()), mentions.get(claim.name, ()))
+                assert fm._demoted(claim, category, total) == category, claim.name
+            if category == fm.UNDECLARED:
+                assert f"`{area}.{claim.name}` (`" in statements, claim.name
+            direct = fm.claim_category(claim, area, readers.get(claim.name, ()), mentions.get(claim.name, ()), total)
             if direct in (fm.CONDITIONAL, fm.ONE_SIDED, fm.UNDECLARED):
                 assert category == direct, claim.name
             read = bool({r.split(".")[0] for r in readers.get(claim.name, ())} - set(fm.VALIDATION_MODULES))
@@ -351,7 +414,10 @@ def test_the_dump_is_read_by_line_kind(tmp_path):
                     "requested-root TensorEngine.Proofs.A.t\n"
                     "theorem TensorEngine.Proofs.A.t TensorEngine.Proofs.A 7\n"
                     "theorem TensorEngine.Proofs.A.l TensorEngine.Proofs.B 3 rule rule_model\n"
-                    "apply TensorEngine.Proofs.A.t TensorEngine.Proofs.A.l\n", encoding="utf-8")
+                    "apply TensorEngine.Proofs.A.t TensorEngine.Proofs.A.l\n"
+                    "hypothesis TensorEngine.Proofs.A.t input ∀ (j : Fin n), 0 ≤ x j\n"
+                    "conclusion TensorEngine.Proofs.A.t Eq\n", encoding="utf-8")
+    assert fm.read_statements(dump) == {"TensorEngine.Proofs.A.t": ([("input", "∀ (j : Fin n), 0 ≤ x j")], ["Eq"])}
     assert fm.read_model_roots(dump) == {"TensorEngine.Proofs.A.t"}
     assert fm.read_requested_roots(dump) == {"TensorEngine.Proofs.A.t"}
     assert fm.read_uses(dump, {"M": "A"}) == fm.Uses(
@@ -451,6 +517,21 @@ _USED, _USER, _READER = (_NAME(n) for n in ("classifier_literal_table", "classif
 _CREDIT_ROOTS = (("research", "classifier_holds_used"), ("research", "classifier_holds_unused"),
                  ("rule_model", "classifier_uses_step"), ("rule_model", "classifier_uses_lemma"))
 _DEMOTED, _KEPT = _NAME("classifier_pure_model_function"), _NAME("classifier_effectiveCount_via_predicate")  # exact
+_SHAPES = {      # fixture theorem -> (its hypotheses' kinds, its conclusions' heads)
+    "shape_total": ([], ["Eq"]),
+    "shape_base_bound": (["base"], ["Eq"]),                      # 0 < N, N only the base of real powers
+    "shape_exponent_bound": (["base", "input"], ["Eq"]),         # ξ ≤ 0 restricts an exponent
+    "shape_base_upper_bound": (["input"], ["Eq"]),               # N ≤ 1: no large width satisfies it
+    "shape_base_elsewhere": (["input"], ["Eq"]),                 # N is also a factor, so 0 < N restricts an input
+    "shape_guarded_holds": (["base", "input"], ["Eq", "Eq"]),    # through the definition: 1 ≤ N, then 0 ≤ ξ
+    "shape_index": ([], ["Eq"]),                                 # Fin n is a domain
+    "shape_bundle": (["bundle"], ["Eq"]),                        # a project structure with a proof field
+    "shape_bundle_proved": ([], ["Eq"]),                         # the same structure, its field proved
+    "shape_subtype": (["bundle"], ["Eq"]),
+    "shape_inequality": ([], ["LE.le"]),
+    "shape_equivalence": ([], ["Iff"]),
+    "shape_existence": ([], ["Exists"]),                         # an existence pins nothing
+}
 _SIDED = {_NAME("upper_count"): True, _NAME("lower_count"): True,
           _NAME("backward_linear_sound"): True,                                  # ∃ m, ... ∧ Upper
           _NAME("classifier_literal_table"): False, _KEPT: False}
@@ -463,7 +544,7 @@ def fixture_dump(tmp_path_factory):
     import subprocess
     tmp = tmp_path_factory.mktemp("fixture_dump")
     roots, areas, dump, demote = tmp / "roots.txt", tmp / "areas.txt", tmp / "deps.txt", tmp / "demote.txt"
-    probes = {_NAME(n) for n in _ABOUT_MODEL | _NOT_ABOUT_MODEL} | set(_SIDED)
+    probes = {_NAME(n) for n in _ABOUT_MODEL | _NOT_ABOUT_MODEL | set(_SHAPES)} | set(_SIDED)
     roots.write_text("".join(f"probe {n} {'Fixtures' if n == _USED else '-'}\n" for n in sorted(probes))
                      + f"user {_USER} Fixtures\nuser {_READER} Fixtures\n"
                      + "".join(f"{group} {_NAME(n)} Fixtures\n" for group, n in _CREDIT_ROOTS), encoding="utf-8")
@@ -508,6 +589,20 @@ def test_lean_dump_finds_one_sided_conclusions(fixture_dump):
     for root in about_model:
         found = groups[uses.theorems[root][:2]]
         assert fm.ONE_SIDED in found and fm.MODEL_BRIDGE not in found, root
+
+
+@requires_lean
+def test_lean_dump_reads_hypotheses_and_conclusions_from_the_statement(fixture_dump):
+    from types import SimpleNamespace
+    statements = fm.read_statements(fixture_dump[0])
+    found = {name: ([kind for kind, _ in statements[_NAME(name)][0]], statements[_NAME(name)][1]) for name in _SHAPES}
+    assert found == _SHAPES
+    assert statements[_NAME("shape_exponent_bound")][0] == [("base", "0 < N"), ("input", "ξ ≤ 0")]
+    reads, concludes = statements[_READER]                                      # a Prop structure is a hypothesis
+    assert [kind for kind, _ in reads] == ["input"] and concludes == ["Eq"]
+    total = {name for name in _SHAPES if fm.not_total(
+        SimpleNamespace(theorems=lambda name=name: [f"Rules.{name}"]), statements) is None}
+    assert total == {"shape_total", "shape_base_bound", "shape_index", "shape_bundle_proved", "shape_equivalence"}
 
 
 @requires_lean

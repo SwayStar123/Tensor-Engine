@@ -30,6 +30,10 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
   project modules in `Rules.Protocol`'s import closure (decided from the import graph, not from names). Such a root
   counts for the rule model, and so does everything it uses, whichever area it is filed under. The area name never
   decides: a theorem whose statement is not about the model stays `extra` even inside RuleCheck.
+- **Totality evidence:** a claim without declared `bounds` takes an engine bridge only when Lean finds it total:
+  no theorem of the claim assumes anything of its inputs, and each concludes only equations, equivalences or
+  derivatives. Lean reads this from the statement (section "Claims without declared bounds", which gives every
+  `undeclared` claim's reason); nothing is declared by hand.
 - **Attribution:** a declaration's lines count once, for the best bridge among the roots that use it. A lemma shared
   by an engine-read claim and a research claim counts as engine.
 - **Volume:** the hand-written declaration lines. Not counted:

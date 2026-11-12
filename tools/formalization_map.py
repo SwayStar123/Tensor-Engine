@@ -30,7 +30,8 @@ A declaration's lines count for the best bridge among the roots that reach it, i
 7. ``conditional``: would take a bridge above, but rests on hypotheses no use discharges (declared, or an
    undischarged `Stated` naming it in ``consequence`` or serving as its regime: `conditions`) or a degenerate
    witness.
-8. ``undeclared``: would take an engine bridge, but declares no ``bounds``.
+8. ``undeclared``: would take an engine bridge, but declares no ``bounds`` and its Lean statements do not show it
+   total (below).
 9. ``TP``: a claim read only by the Tensor Programs limit calculator (`tensor_engine/tp/`), whose limits the TP
    comparison (`tp/compare.py`) checks against the engine's exponents: validation, not the engine.
 10. ``serves demoted``: a claim whose proof, via use, serves only demoted (one-sided, conditional, undeclared) roots.
@@ -40,8 +41,15 @@ A declaration's lines count for the best bridge among the roots that reach it, i
 14. ``research``: a claim nothing reads or cites.
 15. ``unreached``: declarations no root uses.
 
-Claims without declared ``bounds`` are ``undeclared``, outside the engine bridges. An exact declaration qualifies
-only when every attainment premise linked through ``consequence``, ``regime`` or ``identity_under`` is discharged.
+A claim without declared ``bounds`` is ``undeclared``, outside the engine bridges, unless Lean finds it *total*
+(`not_total`, from the dump's `hypothesis` / `conclusion` lines): every theorem of the claim assumes nothing of its
+inputs and concludes only equations, equivalences or derivatives (`EXACT_HEADS`). A hypothesis is any `Prop` binder
+of the statement (through `∧` and the project definitions at its head) and any binder whose type bundles a
+proof with its data (`Subtype`, a project structure with a `Prop` field); the one hypothesis that is not on an input
+is a closed lower bound (`0 < N`) on a variable the conclusions use only as the base of real powers: the scale, which
+the engine never supplies and every large width satisfies. A total claim is read as exact. An exact claim, declared
+or total, qualifies only when every attainment premise linked through ``consequence``, ``regime`` or
+``identity_under`` is discharged.
 
 A claim's bridge is its own category (who reads it, upgraded to ``rule model`` by its statement), or, credited *via
 use*, a better engine bridge when its proof lies inside that bridge's roots' proofs: each of its theorems is used by
@@ -51,7 +59,8 @@ bridge any of these ways is ``undeclared``, ``conditional`` or ``one-sided`` ins
 files such roots, and every model root whose conclusion is one-sided, under those groups, never the rule model's. Demotion is per root:
 a demoted claim's proof lines that an engine root also uses still count for that root's bridge.
 
-Run: ``python -m tools.formalization_map --write`` (runs Lean, ~20 min; ``--deps FILE`` reuses a dump). Needs the
+Run: ``python -m tools.formalization_map --write`` (runs Lean twice: the statement lines, which decide the total
+claims, then the dump, ~20 min; ``--deps FILE`` reuses a dump). Needs the
 built formal/ tree. Generated Lean (the claims' statements and axiom checks, `Rules/Claims/`, and the generated
 certificate proofs) is reported in its own column, never in the headline's hand-written volume.
 """
@@ -78,7 +87,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 
 from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_stem
-from tensor_engine.claims.core import Bounds, History
+from tensor_engine.claims.core import History
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMAL = ROOT / "formal"
@@ -124,7 +133,7 @@ BRIDGE_TEXT = {
     "certificate": "generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound)",
     "one-sided": "would verify the engine, but concludes only an upper or lower bound",
     "conditional": "would verify the engine, but rests on hypotheses training breaks or a degenerate witness",
-    "undeclared": "would verify the engine, but has no declared bounds",
+    "undeclared": "would verify the engine, but has no declared bounds and its statements do not show it total",
     "TP": "TP comparison (`tp/compare.py`): validation tooling, not the engine",
     "serves demoted": "its proof serves only demoted engine roots (one-sided, conditional or undeclared)",
     "named": "engine code names it, computes nothing from it",
@@ -842,16 +851,18 @@ def _top(label: str) -> str:
     return label.split(".")[0]
 
 
-def claim_category(claim, area: str, readers: tuple[str, ...], mentions: tuple[str, ...] = ()) -> str:
+def claim_category(claim, area: str, readers: tuple[str, ...], mentions: tuple[str, ...] = (),
+                   total: frozenset[str] = frozenset()) -> str:
     """Who computes from the claim (``readers``) or only names it (``mentions``); an engine bridge of a conditional
-    claim is `CONDITIONAL`, and undeclared bounds earn no engine credit."""
+    claim is `CONDITIONAL`, and undeclared bounds earn engine credit only for a claim Lean finds ``total``
+    (`total_claims`)."""
     tops = {_top(r) for r in readers}
     executor = tops & set(EXECUTOR_MODULES)
     validation = tops & set(VALIDATION_MODULES)
     if tops - executor - validation:
-        return _demoted(claim, "rule")
+        return _demoted(claim, "rule", total)
     if executor:
-        return _demoted(claim, "executor")
+        return _demoted(claim, "executor", total)
     if validation:
         return "TP"
     if mentions:
@@ -861,32 +872,32 @@ def claim_category(claim, area: str, readers: tuple[str, ...], mentions: tuple[s
     return "research"
 
 
-def _demoted(claim, bridge: str) -> str:
+def _demoted(claim, bridge: str, total: frozenset[str] = frozenset()) -> str:
     if bridge not in ENGINE:
         return bridge
-    if claim.bounds is None:
+    if claim.bounds is None and claim.name not in total:
         return UNDECLARED
     if conditions(claim):
         return CONDITIONAL
     if claim.one_sided:
         return ONE_SIDED
-    return bridge if claim.bounds is Bounds.EXACT else UNDECLARED
+    return bridge
 
 
 def claim_bridge(claim, area: str, readers: tuple[str, ...], model_roots: set[str], uses: Uses | None = None,
-                 mentions: tuple[str, ...] = ()) -> tuple[str, bool]:
+                 mentions: tuple[str, ...] = (), total: frozenset[str] = frozenset()) -> tuple[str, bool]:
     """(bridge, credited via use). Directly: `claim_category`, upgraded to the rule model when a `_holds` theorem's
     statement is about the model (Lean's `model-root` evidence). Via use (`use_category` over the dump's ``uses``): a
     better engine bridge whose roots' proofs use the claim's proof, so it verifies part of their engine computation.
     An undeclared, conditional or one-sided claim never takes an engine bridge (`_demoted`)."""
-    category = claim_category(claim, area, readers, mentions)
+    category = claim_category(claim, area, readers, mentions, total)
     if ORDER.index(category) > ORDER.index(MODEL_BRIDGE) and any(f"TensorEngine.{t}" in model_roots
                                                                  for t in claim.theorems()):
-        category = _demoted(claim, MODEL_BRIDGE)
+        category = _demoted(claim, MODEL_BRIDGE, total)
     used = None if uses is None else use_category(claim, area, category, uses)
-    if used is None or _demoted(claim, used) == category:
+    if used is None or _demoted(claim, used, total) == category:
         return category, False
-    return _demoted(claim, used), True
+    return _demoted(claim, used, total), True
 
 
 def _cites_live_code(used_by: str) -> bool:
@@ -948,13 +959,14 @@ def certificate_modules() -> set[str]:
             for generator, _ in CERTIFICATE_BRIDGES for name in _certified_names(generator)}
 
 
-def roots() -> list[tuple[str, str, str]]:
-    """(Lean root, category, area) for every root: claim theorems, extra theorems, differential-test modules."""
+def roots(total: frozenset[str] = frozenset()) -> list[tuple[str, str, str]]:
+    """(Lean root, category, area) for every root: claim theorems, extra theorems, differential-test modules.
+    ``total``: the claims Lean finds total (`total_claims`)."""
     readers, mentions = claim_readers.readers(), claim_readers.mentions()
     out = []
     for area, module in AREAS.items():
         for claim in module.CLAIMS:
-            category = claim_category(claim, area, readers.get(claim.name, ()), mentions.get(claim.name, ()))
+            category = claim_category(claim, area, readers.get(claim.name, ()), mentions.get(claim.name, ()), total)
             out += [(f"TensorEngine.{t}", category, area) for t in claim.theorems()]
         out += [(f"TensorEngine.{t}", "extra", area) for t in module.EXTRA_THEOREMS]
     out += [(f"module:{m}", category, "-") for m, category in DIFFERENTIAL_MODULES.items()]
@@ -962,10 +974,10 @@ def roots() -> list[tuple[str, str, str]]:
     return out
 
 
-def demoted_roots() -> dict[str, str]:
+def demoted_roots(total: frozenset[str] = frozenset()) -> dict[str, str]:
     """Theorem -> its disposition outside the engine bridges, including undeclared bounds."""
-    return {f"TensorEngine.{t}": _demoted(c, MODEL_BRIDGE) for c in CLAIMS.values()
-            if _demoted(c, MODEL_BRIDGE) != MODEL_BRIDGE for t in c.theorems()}
+    return {f"TensorEngine.{t}": _demoted(c, MODEL_BRIDGE, total) for c in CLAIMS.values()
+            if _demoted(c, MODEL_BRIDGE, total) != MODEL_BRIDGE for t in c.theorems()}
 
 
 def sidedness_mismatches(one_sided_roots: set[str]) -> list[str]:
@@ -974,7 +986,8 @@ def sidedness_mismatches(one_sided_roots: set[str]) -> list[str]:
             and any(f"TensorEngine.{t}" in one_sided_roots for t in c.theorems())]
 
 
-def run_lean(root_list: list[tuple[str, str, str]], out: Path) -> None:
+def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[str] | None) -> None:
+    """The dump of `lean_decl_deps.lean`. ``total`` None: only its statement lines, which decide ``total``."""
     lake = shutil.which("lake")
     if lake is None:
         raise SystemExit("lake not found: the map needs the built formal/ tree")
@@ -982,7 +995,8 @@ def run_lean(root_list: list[tuple[str, str, str]], out: Path) -> None:
     others = sorted({c.library for c in CLAIMS.values()} - {DEFAULT_LIBRARY})
     texts = {"roots": "\n".join(f"{category.replace(' ', '_')} {r} {area}" for r, category, area in root_list) + "\n",
              "areas": "\n".join(f"{module} {area}" for module, area in file_areas().items()) + "\n",
-             "demote": "".join(f"{root} {group}\n" for root, group in demoted_roots().items()),
+             "demote": "".join(f"{root} {group}\n"
+                               for root, group in demoted_roots(total or frozenset()).items()),
              "deps": "".join(f"import {m}\n" for library in others for m in axiom_modules(library))
              + (ROOT / "tools" / "lean_decl_deps.lean").read_text(encoding="utf-8")}
     paths = {}
@@ -996,7 +1010,7 @@ def run_lean(root_list: list[tuple[str, str, str]], out: Path) -> None:
                    TE_MODEL_ENTRY=" ".join(MODEL_EVALUATOR), TE_MODEL_ALGEBRA=MODEL_ALGEBRA,
                    TE_MODEL_GROUP=MODEL_BRIDGE.replace(" ", "_"), TE_DEMOTE=paths["demote"],
                    TE_UPPER=" ".join(UPPER_PREDICATES), TE_LOWER=" ".join(LOWER_PREDICATES),
-                   TE_ONE_SIDED_GROUP=ONE_SIDED)
+                   TE_ONE_SIDED_GROUP=ONE_SIDED, **({"TE_STATEMENTS_ONLY": "1"} if total is None else {}))
         proc = subprocess.run([lake, "env", "lean", paths["deps"]], cwd=FORMAL, env=env,
                               capture_output=True, text=True, encoding="utf-8")
     finally:
@@ -1006,7 +1020,9 @@ def run_lean(root_list: list[tuple[str, str, str]], out: Path) -> None:
         raise SystemExit(proc.stdout[-4000:] + proc.stderr[-4000:])
 
 
-ROOT_LINES = ("model-root ", "one-sided-root ", "requested-root ", "theorem ", "apply ")
+ROOT_LINES = ("model-root ", "one-sided-root ", "requested-root ", "theorem ", "apply ", "hypothesis ", "conclusion ")
+EXACT_HEADS = ("Eq", "Iff", "HasDerivAt")       # conclusions that pin their subject (a derivative is unique)
+HYPOTHESIS_TEXT = {"input": "a hypothesis on an input", "bundle": "a binder bundling a proof with its data"}
 
 
 def read_deps(path: Path) -> list[tuple[str, int, int, list[str]]]:
@@ -1035,6 +1051,42 @@ def read_requested_roots(path: Path) -> set[str]:
     """The explicitly requested declaration roots confirmed present by the dumper."""
     return {line.split()[1] for line in path.read_text(encoding="utf-8").splitlines()
             if line.startswith("requested-root ")}
+
+
+def read_statements(path: Path) -> dict[str, tuple[list[tuple[str, str]], list[str]]]:
+    """Requested root -> (its hypotheses as (kind, text), its conclusions' heads): the dump's `hypothesis` and
+    `conclusion` lines."""
+    out = {root: ([], []) for root in read_requested_roots(path)}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("hypothesis "):
+            _, root, kind, text = line.split(" ", 3)
+            out[root][0].append((kind, text))
+        elif line.startswith("conclusion "):
+            _, root, head = line.split()
+            out[root][1].append(head)
+    return out
+
+
+def not_total(claim, statements) -> tuple[str, str] | None:
+    """Why Lean's statements do not show the claim exact on every input, as (reason, the hypothesis or conclusion
+    head), or None when they do: the first of its theorems that assumes something of an input (every hypothesis but
+    a `base` one), concludes something other than `EXACT_HEADS`, or is not in the dump."""
+    for theorem in claim.theorems():
+        if (shape := statements.get(f"TensorEngine.{theorem}")) is None:
+            return "a theorem the dump does not list", theorem
+        hypotheses, conclusions = shape
+        for kind, text in hypotheses:
+            if kind != "base":
+                return HYPOTHESIS_TEXT[kind], text
+        for head in conclusions or ["-"]:
+            if head not in EXACT_HEADS:
+                return "a conclusion that is no equation, equivalence or derivative", head
+    return None
+
+
+def total_claims(statements) -> frozenset[str]:
+    """The claims without declared ``bounds`` that Lean's statements show exact on every input (`not_total`)."""
+    return frozenset(c.name for c in CLAIMS.values() if c.bounds is None and not_total(c, statements) is None)
 
 
 class Uses(NamedTuple):
@@ -1174,10 +1226,14 @@ def line_categories(deps, generated=None) -> dict[str, dict[int, str]]:
 # ------------------------------------------------------------------------------------------------ report
 
 def report(deps_file: Path | None = None) -> str:
-    root_list = roots()
     if deps_file is None:
         deps_file = Path(tempfile.gettempdir()) / "te_lean_decl_deps.txt"
-        run_lean(root_list, deps_file)
+        run_lean(roots(), deps_file, None)
+        found = total_claims(read_statements(deps_file))
+        run_lean(roots(found), deps_file, found)
+    statements = read_statements(deps_file)
+    by_statement = total_claims(statements)
+    root_list = roots(by_statement)
     deps = read_deps(deps_file)
     model_roots = read_model_roots(deps_file)
     if mismatched := sidedness_mismatches(read_one_sided_roots(deps_file)):
@@ -1207,7 +1263,8 @@ def report(deps_file: Path | None = None) -> str:
     generated_certificates = sum(v["certificate"] for v in generated.values())
     claims = [c for module in AREAS.values() for c in module.CLAIMS]
     uses = read_uses(deps_file, areas)
-    credits = {c.name: claim_bridge(c, area, readers.get(c.name, ()), model_roots, uses, mentions.get(c.name, ()))
+    credits = {c.name: claim_bridge(c, area, readers.get(c.name, ()), model_roots, uses, mentions.get(c.name, ()),
+                                    by_statement)
                for area, module in AREAS.items() for c in module.CLAIMS}
 
     def bridge(area, c):
@@ -1282,9 +1339,31 @@ def report(deps_file: Path | None = None) -> str:
             via = sum(n.endswith("*(via use)*") for n in by_cat[c])
             out.append(f"- **{c}** ({len(by_cat[c])}{f', {via} via use' if via else ''}): " + ", ".join(by_cat[c]))
     out.append("")
+    out += totality_section(statements, by_statement, credits)
     out += model_statement_section(root_list, model_roots)
     out += flags(bridge)
     return "\n".join(out) + "\n"
+
+
+def totality_section(statements, total: frozenset[str], credits) -> list[str]:
+    """The claims without declared ``bounds``: those Lean finds total, and why each `undeclared` one is not."""
+    area_of = {c.name: area for area, module in AREAS.items() for c in module.CLAIMS}
+    out = ["### Claims without declared bounds", "",
+           "Such a claim is read as exact, so it can take an engine bridge, only when Lean finds it total: no theorem "
+           "of the claim assumes anything of its inputs (a `Prop` binder, or a binder bundling a proof with its data: "
+           "a `Subtype`, a project structure with a `Prop` field), and each concludes only "
+           + ", ".join(f"`{h}`" for h in EXACT_HEADS) + ". Not a hypothesis on an input: a closed lower bound "
+           "(`0 < N`) on a variable the conclusions use only as the base of real powers. Read from the statement, "
+           "through `∧` and the project definitions at its head; what that does not decide (an `∃`, a `let`, an "
+           "opaque predicate) leaves the claim `undeclared`.", "",
+           f"- **total** ({len(total)}): " + ", ".join(f"`{area_of[n]}.{n}`" for n in area_of if n in total)]
+    reasons: dict[str, list[str]] = defaultdict(list)
+    for name, area in area_of.items():
+        if credits[name][0] == UNDECLARED:
+            reason, detail = not_total(CLAIMS[name], statements)
+            reasons[reason].append(f"`{area}.{name}` (`{detail if len(detail) <= 60 else detail[:59] + '…'}`)")
+    out += [f"- **`undeclared` for {reason}** ({len(found)}): " + ", ".join(found) for reason, found in reasons.items()]
+    return out + [""]
 
 
 def model_statement_section(root_list, model_roots: set[str]) -> list[str]:

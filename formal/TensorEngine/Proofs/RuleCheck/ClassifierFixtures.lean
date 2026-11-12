@@ -1,4 +1,5 @@
 /- Regression fixtures for the statement classifier in `tools/lean_decl_deps.lean`. -/
+import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import TensorEngine.Rules.Claims.AddForward
 import TensorEngine.Rules.Gains
 import TensorEngine.Proofs.TrainedDeep.ModelBasic
@@ -56,5 +57,42 @@ theorem classifier_uses_step : (⟨PreNorm.vals.length, rfl⟩ : { n : Nat // n 
     PreNorm.vals.length := classifier_step (p := (· = PreNorm.vals.length)) ⟨_, rfl⟩
 
 theorem classifier_uses_lemma : PreNorm.vals.length = 10 ∧ True := ⟨classifier_lemma_used, trivial⟩
+
+/-! Statement shapes (`hypothesis` / `conclusion` lines): what a statement assumes of its inputs, and what it
+    concludes. -/
+
+theorem shape_total (N ξ : ℝ) : N ^ ξ = N ^ ξ := rfl
+
+theorem shape_base_bound (N ξ : ℝ) (_ : 0 < N) : N ^ ξ = N ^ ξ := rfl
+
+theorem shape_exponent_bound (N ξ : ℝ) (_ : 0 < N) (_ : ξ ≤ 0) : N ^ ξ = N ^ ξ := rfl
+
+theorem shape_base_upper_bound (N ξ : ℝ) (_ : N ≤ 1) : N ^ ξ = N ^ ξ := rfl
+
+theorem shape_base_elsewhere (N ξ : ℝ) (_ : 0 < N) : N ^ ξ * N = N ^ ξ * N := rfl
+
+def ShapeGuarded : Prop := (∀ x : ℝ, x = x) ∧ ∀ N ξ : ℝ, 1 ≤ N → 0 ≤ ξ → N ^ ξ = N ^ ξ
+
+theorem shape_guarded_holds : ShapeGuarded := ⟨fun _ => rfl, fun _ _ _ _ => rfl⟩
+
+theorem shape_index (n : ℕ) (i : Fin n) : i = i := rfl
+
+structure ShapeBundle where
+  size : ℕ
+  positive : 0 < size
+
+def shapeWitness : ShapeBundle := ⟨1, Nat.one_pos⟩
+
+theorem shape_bundle (b : ShapeBundle) : b.size = b.size := rfl
+
+theorem shape_bundle_proved : shapeWitness.size = shapeWitness.size := rfl
+
+theorem shape_subtype (x : { n : Nat // 0 < n }) : x.1 = x.1 := rfl
+
+theorem shape_inequality (N ξ : ℝ) : N ^ ξ ≤ N ^ ξ := le_refl _
+
+theorem shape_equivalence (x y : ℝ) : x = y ↔ y = x := eq_comm
+
+theorem shape_existence : ∃ x : ℝ, x = x := ⟨0, rfl⟩
 
 end TensorEngine.Rules

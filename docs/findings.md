@@ -9,8 +9,9 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 No lr exponent along a growing key count holds for every token Gram and loss (`KEY_COUNT_SCORE_RATE`); Gaussian scores
 spread with a largest weight keys^(-1+o(1)); converged scores need not spread: at the critical rate trained attention concentrates after three updates ([P49](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t), [log](findings_log.md#2026-11-10--no-lr-exponent-along-the-keys-holds-for-every-token-gram-and-loss-gaussian-scores-spread-without-c--keys), [noncancellation](findings_log.md#2026-11-10--spread-attentions-derivative-needs-an-exact-noncancellation-condition-uniformly-over-realizable-grams-one-step-convergence-over-keys--widthgamma-holds-iff-gamma--12-beta)).
 
-Formalisation credit counts only claims whose bounds are shown to cover the engine's reads: 5 of 172 read claims
-today, pending derived totality ([log](findings_log.md#2026-11-12--engine-credit-drops-to-5-of-172-claims-undeclared-bounds-no-longer-count)).
+Formalisation credit counts only claims shown to cover the engine's reads: declared exact, or found total by Lean
+from the statement. It was 5 of 172 read claims before totality was derived; most undeclared read claims do assume
+something of their inputs ([log](findings_log.md#2026-11-12--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total), [drop](findings_log.md#2026-11-12--engine-credit-drops-to-5-of-172-claims-undeclared-bounds-no-longer-count)).
 
 LayerNorm's backward was read as attained through an RMS claim that does not cover centring; it now reads its own,
 and every norm backward's attainment is conditional on its stated share ([log](findings_log.md#2026-11-11--layernorms-backward-was-read-as-attained-through-an-rms-claim-that-does-not-cover-centring)).
@@ -343,8 +344,8 @@ before they are relied on.
   Classical.choice / Quot.sound; the scan enforces it.
   - **Rules from claims:** the rules compute from single-source claims.
   - **What the Lean verifies:** [the generated map](formalization_map.md) gives current claim categories and line shares.
-    Engine credit requires declared exact bounds and discharged premises; `undeclared`, `one-sided` and `conditional`
-    claims receive no engine credit. Noncoherent linear init still assumes weight-input independence and vanishing Z-dot.
+    Engine credit requires exact bounds (declared, or a statement Lean finds total) and discharged premises;
+    `undeclared`, `one-sided` and `conditional` claims receive no engine credit. Noncoherent linear init still assumes weight-input independence and vanishing Z-dot.
     No engine `Stated` is proved yet, so every regime-read claim is conditional.
   - **Noise scale (SGD):** McCandlish's quadratic-model result is a claim;
     `sde.regime` derives the noise / signal
@@ -561,6 +562,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Totality is derived from the Lean statement: most undeclared read claims are not total](findings_log.md#2026-11-12--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total)
 - [Engine credit drops to 5 of 172 claims: undeclared bounds no longer count](findings_log.md#2026-11-12--engine-credit-drops-to-5-of-172-claims-undeclared-bounds-no-longer-count)
 - [The desiderata are never derived: four break-it rounds refuted the absorbed-change reading](findings_log.md#2026-11-12--the-desiderata-are-never-derived-four-break-it-rounds-refuted-the-absorbed-change-reading)
 - [A Muon router is refused at every reading; a mean-zero write through a per-layer buffer is stated](findings_log.md#2026-11-11--a-muon-router-is-refused-at-every-reading-a-mean-zero-write-through-a-per-layer-buffer-is-stated)
