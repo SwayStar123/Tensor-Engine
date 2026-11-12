@@ -18,7 +18,6 @@ import TensorEngine.Proofs.RuleCheck.Witness
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
-set_option linter.unusedVariables false
 set_option maxHeartbeats 4000000
 
 open MeasureTheory ProbabilityTheory
@@ -59,7 +58,7 @@ instance (N : ℝ) : IsProbabilityMeasure (volume : Measure (rsΩ N)) :=
 /-- The witness's stack: start 1, branches the coins' signs, multiplier N^-1, no change. -/
 noncomputable def rsData : ResData rsΩ rsn rsL where
   X := fun _ _ _ => 1
-  B := fun N l ω _ => coin l ω
+  B := fun _ l ω _ => coin l ω
   DX := fun _ _ _ _ => 0
   DB := fun _ _ _ _ _ => 0
   kf := fun N => N ^ (-1 : ℝ)
@@ -97,10 +96,10 @@ noncomputable def rsBase : ResidualBase rsA rsr (Deep.depth (-1)) (Deep.depth 1)
     rw [val_depth, rpow_sq_eq (by linarith : (0 : ℝ) < N)]
     push_cast
     norm_num⟩
-  hX2 := fun N i => MemLp.of_discrete
-  hB2 := fun N l i => MemLp.of_discrete
-  hDX2 := fun c N i => MemLp.of_discrete
-  hDB2 := fun c N l i => MemLp.of_discrete
+  hX2 := fun _ _ => MemLp.of_discrete
+  hB2 := fun _ _ _ => MemLp.of_discrete
+  hDX2 := fun _ _ _ => MemLp.of_discrete
+  hDB2 := fun _ _ _ _ => MemLp.of_discrete
   horthX := fun N l => cross_const_coin N l
   horthB := fun N l l' h => cross_coin_coin N l l' h
 

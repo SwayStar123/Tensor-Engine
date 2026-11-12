@@ -278,6 +278,14 @@ def test_parabola_optima_is_quadratic_optimum_vectorised_and_flags_unusable_rows
     ]  # non-finite neighbour: unusable
 
 
+@pytest.mark.parametrize("boundary", [-2.0, 2.0])
+def test_parabola_optima_returns_boundary_grid_best_as_unusable(boundary):
+    grid = np.arange(-4, 5) * 0.5
+    optima, ok = parabola_optima(grid, ((grid - boundary) ** 2 + 1)[None])
+    assert optima.tolist() == [boundary]
+    assert ok.tolist() == [False]
+
+
 def test_mode_counts_count_runs_above_the_seed_median_margin():
     V = 1 + np.array(
         [
