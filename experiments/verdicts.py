@@ -15,6 +15,8 @@ import numpy as np
 from scipy import integrate, special, stats
 
 from experiments import quantiles
+from tensor_engine.assumptions import GAUSSIAN_DRIFT_SEEDS
+from tensor_engine.claims import DRIFT_LEVEL
 from tensor_engine.validate import t_isf
 
 LEVEL = 0.05    # each one-sided test's rate under its null
@@ -340,8 +342,8 @@ def argmin_reach(grid, table, sign, slope_level, gap_level, sign_level):
     (``table``: seeds × grid losses, a non-finite loss missing): the far end of the m surviving the slope test
     (``slope_level``) and the gap test to each grid point (``gap_level`` / points), each a t where every seed has its
     support, else certified signs (``sign_level`` split the same way; a level 0 never cuts); the end opposite ``sign``
-    is always kept, a knot by either piece. It errs only outward. Method and level: PROTOCOL "Gate 2.1, size and
-    power"."""
+    is always kept, a knot by either piece. It errs only outward. Method and level (the signs' `claims.SIGN_REACH_LEVEL`):
+    PROTOCOL "Gate 2.1, size and power"."""
     table = np.asarray(table, dtype=float)
     n, points = table.shape
     if n < 2:
@@ -505,7 +507,7 @@ def joint_reach(curves, weights, regions, level, thresholds):
     return max(best, value.max(initial=-math.inf))
 
 
-DRIFT_LEVELS = {"slope": Fraction(3, 500), "gap": Fraction(3, 125), "joint": Fraction(3, 200), "sign": Fraction(1, 200)}
+DRIFT_LEVELS = {share: DRIFT_LEVEL.value(share) for share in ("slope", "gap", "joint", "sign")}
 """Gate 2.1's shares of LEVEL: the per-width t's slope and gap tests (each over the W widths, the gaps over the points
 too), the joint t over widths, the per-width sign tests (over the W widths)."""
 
@@ -514,8 +516,9 @@ def optimum_drift(curves, axis, tolerance, levels=DRIFT_LEVELS):
     """Gate 2.1 on ``curves``, per width (its grid, its seeds × grid losses, a non-finite loss missing): {"slope": the OLS
     slope against ``axis`` of the `point_optimum`s (None where one is), "bounds": one-sided bounds on θ = Σ a_k m*_k
     (`joint_reach` over the box from each width's opposite grid end to its `argmin_reach`, at ``levels``' shares, the
-    per-width ones over W), "fixed" / "falls": `drift_verdicts` of the bounds}. Method and level: PROTOCOL "Gate 2.1,
-    size and power"."""
+    per-width ones over W), "fixed" / "falls": `drift_verdicts` of the bounds, "assumes": the law the level rests on}.
+    Level ≤ LEVEL under any divergence (`claims.DRIFT_LEVEL`) given `assumptions.GAUSSIAN_DRIFT_SEEDS`; method: PROTOCOL
+    "Gate 2.1, size and power"."""
     z = np.asarray(axis, dtype=float) - np.mean(axis)
     a = z / (z @ z)
     used = np.flatnonzero(a)
@@ -530,7 +533,7 @@ def optimum_drift(curves, axis, tolerance, levels=DRIFT_LEVELS):
         bounds.append(side * joint_reach([curves[k] for k in used], side * a[used], regions, float(levels["joint"]),
                                          thresholds[side]))
     return {"slope": None if None in optima else float(a @ optima), "bounds": bounds,
-            **drift_verdicts(bounds, tolerance)}
+            **drift_verdicts(bounds, tolerance), "assumes": GAUSSIAN_DRIFT_SEEDS.statement}
 
 
 def differences(losses, reference):
