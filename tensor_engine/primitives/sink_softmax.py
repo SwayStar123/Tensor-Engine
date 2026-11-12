@@ -28,7 +28,7 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
                         present)
 from ..rulelang import semantics
 from . import softmax
-from .base import (MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, Sums, gradient_formed,
+from .base import (FULL, MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, Sums, gradient_formed,
                    contracted_pairs, same_axes, visible_counts, weight_gradient)
 from .softmax import MASKS, Mask, logit_support, readable, row_visibility, softmax_pairs, softmax_sums
 
@@ -158,7 +158,7 @@ class SinkSoftmax(Primitive):
         return [False], False
 
     def gradient_share(self, op, index, reach, inputs, output):
-        if reach.share != ONE:
+        if reach != FULL or not reach.base_full:
             return super().gradient_share(op, index, reach, inputs, output)
         return logit_support(op, inputs[0])
 

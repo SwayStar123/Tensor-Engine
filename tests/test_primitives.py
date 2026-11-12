@@ -659,7 +659,8 @@ def _mix_graph(cut=None, targets=False, grown=True):
     if cut == "stop_gradient":
         h = g.stop_gradient(h, "h_detached")
     w = g.act(g.linear(h, (streams, n) if targets else (streams,), "Ww"), "sigmoid", "w")
-    g.loss(g.linear(g.mix(w, g.linear(h, (streams, n), "Wx"), streams, "read"), out, "R"))
+    values = g.act(g.linear(h, (streams, n), "Wx"), "sigmoid", "values")
+    g.loss(g.linear(g.mix(w, values, streams, "read"), out, "R"))
     if cut == "frozen":
         g.freeze("Ww")
     return g
@@ -897,10 +898,10 @@ def _hyper_graph(width=False, streams=False):
     xh = g.norm(X, "xh", gain=False)
     A, C = (g.act(g.linear(xh, (n,), "W_" + name), "sigmoid", name=name) for name in ("pre", "post"))
     B = g.sinkhorn(g.linear(xh, (n, n), "W_res"), n, n, "B")
-    h = g.norm(g.mix(A, X, n, "read"), "ln")
+    h = g.norm(g.mix(A, g.act(X, "sigmoid", "read_values"), n, "read"), "ln")
     branch = g.linear(g.act(g.linear(h, d_ff, "W_up"), "relu", name="act"), d, "W_down")
     X = g.hyper_residual(X, B, C, branch, "res")
-    g.loss(g.linear(g.norm(g.mix(A, X, n, "collapse"), "ln_f"), vocab, "head"))
+    g.loss(g.linear(g.norm(g.mix(A, g.act(X, "sigmoid", "collapse_values"), n, "collapse"), "ln_f"), vocab, "head"))
     return g
 
 

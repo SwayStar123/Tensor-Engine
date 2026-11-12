@@ -511,13 +511,14 @@ def test_mlp_width_leaky_relu(slope):
 
 
 def _floored_sqrt() -> Graph:
-    """An MLP whose hidden layers are sqrt(h * h + 1): sqrt's input floored at 1
+    """An MLP whose hidden layers are sqrt(sigmoid(h)^2 + 1): sqrt's input floored at 1
     (`assumptions.positive_input_floor`)."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.input("x", d_in)
     for i in range(2):
         z = g.bias(g.linear(h, n, f"W{i}"), f"b{i}")
+        z = g.act(z, "sigmoid", f"positive{i}")
         h = g.act(g.offset(g.mul(z, z, f"sq{i}"), f"one{i}", value=1.0), "sqrt", f"s{i}")
     g.loss(g.bias(g.linear(h, d_out, "W_out"), "b_out"))
     return g
@@ -1411,14 +1412,14 @@ def test_a_depth_sum_upper_bound_fires_on_its_closed_side():
 
 
 def test_pool_coupled_maps_refuse_an_uncalibrated_conformance_claim():
-    """The coupled W_z graph, including overlap, stays unchecked until its own null and power law is derived."""
+    """The conditional gradient rank calibration supplies no finite-size cross-entropy slope allowance."""
     case = _cases()["pool"]
     assert dict(case.kwargs)["seeds"] == 14
     assert {op.attrs["overlap"] for op in case.graph().ops if op.kind == "pool"} == {False, True}
     assert case.allowance is None
     assert case.deviations() == ()
-    assert "operating-point null/power calibration" in case.calibration_refusal
-    # Even perfectly matching diagnostics cannot supply the missing coupled null law.
+    assert "finite-size cross-entropy slope allowance" in case.calibration_refusal
+    # Perfect diagnostics and a conditional gradient null cannot supply the missing slope allowance.
     perfect = tuple(Check("param", name, 0.0, 0.0, 0.01, 14) for name in ("W_z", "W_z2"))
     for checks in ((), perfect):
         with pytest.raises(ValueError, match="pool operating-point calibration not derived:.*including overlap"):
@@ -1434,7 +1435,7 @@ def test_an_underived_allowance_cannot_certify_even_without_a_refusal_message():
 
 
 def test_uncalibrated_cases_have_no_statistical_mutation_claims():
-    """Mutation gates require an established allowance; diagnostics remain in the measured case inventory."""
+    """The slope mutation inventory requires an established slope allowance; diagnostics remain available."""
     uncalibrated = {kind for kind, case in _cases().items() if case.allowance is None}
     assert "pool" in uncalibrated
     assert not uncalibrated & {param.values[0] for param in _mutation_ids()}
@@ -1487,6 +1488,140 @@ def test_uniform_pool_logit_gradient_has_an_exact_operating_point_null_and_power
                 assert probability >= POWER
             fired = np.count_nonzero((readings[:, column] < low) | (readings[:, column] > high))
             assert stats.binom.ppf(tail, draws, probability) <= fired <= stats.binom.ppf(1 - tail, draws, probability)
+
+
+def _coupled_pool_diagonal_kernel(model, record, name):
+    """Per-output-position VJP for W_z[c,c], retaining the coupled h and v and the reused overlap slots."""
+    from tensor_engine import rules
+
+    op = model.graph.tensors[name].producer
+    values, logits = op.inputs
+    h = record[logits.producer.inputs[0].name][0].detach()
+    v = record[values.name][0].detach()
+    batch, seq, channels = v.shape
+    block = model.ctx.size(op.attrs["block"])
+    count = seq // block
+    hs = h.reshape(batch, count, block, h.shape[-1])
+    vs = v.reshape(batch, count, block, channels)
+    exponent = rules.backward(op, [ONE, ONE], ONE, None, ONE, Assumptions())[1]
+    assert exponent == -op.attrs["block"].size
+    inverse = block ** float(exponent.get("compression"))
+    if not op.attrs["overlap"]:
+        kernel = ((vs - vs.mean(2, keepdim=True)) * hs).sum(2)[None] * inverse
+    else:
+        half = channels // 2
+        previous, current = vs[:, :-1, :, :half], vs[..., half:]
+        # First output has r finite slots; later outputs have 2r, with the preceding block reused.
+        mean = torch.cat((current[:, :1].mean(2),
+                          (previous.sum(2) + current[:, 1:].sum(2)) * (inverse / 2)), dim=1)
+        weights = torch.full((1, count, 1, 1), inverse / 2, dtype=v.dtype)
+        weights[:, :1] = inverse
+        first = torch.zeros_like(current.sum(2))
+        first[:, 1:] = ((previous - mean[:, 1:, None]) * weights[:, 1:] * hs[:, :-1]).sum(2)
+        last = ((current - mean[:, :, None]) * weights * hs).sum(2)
+        kernel = torch.stack((first, last))
+    z_op = logits.producer
+    return kernel * model.use_multiplier(z_op) * model.factor(z_op)
+
+
+def _coupled_pool_ce_cotangent(pooled, head, targets, factor):
+    """Exact cross-entropy pullback for Gaussian readout draws, conditional on the two pooled value maps."""
+    logits = torch.einsum("bnc,skc->sbnk", pooled, head) * factor
+    error = logits.softmax(-1) - torch.nn.functional.one_hot(targets, head.shape[1])
+    return torch.einsum("sbnk,skc->sbnc", error, head) * factor / targets.numel()
+
+
+def _coupled_pool_energy(diagonal, norm):
+    return (diagonal.square() / norm).sum((-1, -2))
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("axis", ["width", "compression"])
+def test_coupled_pool_cross_entropy_has_an_exact_rank_null_and_mutation_power(axis):
+    """Condition on the actual coupled h, W_v h and targets at B=8,T=32,14 seeds, for both pool branches.
+    Each independent panel has one executed Gaussian readout and 39 analytic readouts from the same init law.
+    Their summed 14-seed energies are exchangeable: a strict minimum/maximum among 40 fires with exactly 2/40
+    probability. Separate panels make the 128 rejection indicators binomial. No asymptotic slope allowance is
+    inferred. The VJP retains centered shared-input moments, the first block and overlap's common readout;
+    separate branch hooks test both r^+/-1/2 backward errors against the SAME independent reference panels."""
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.primitives.base import stored_std
+
+    case = _cases()["pool"]
+    settings = dict(case.kwargs)
+    batch, seq, seeds = settings["batch"], settings["seq"], settings["seeds"]
+    assert (batch, seq, seeds) == (8, 32, 14)
+    draws, panel, alpha = 128, 40, 2 / 40
+    tail = 0.001 / (2 * 2 * 4 * 3 * 2)  # simultaneous binomial bands, both axes and branches
+    graph = case.graph()
+    derivation = derive_for(graph, ADAM, Assumptions(gradient_scale="init"))
+    rules = parameterize(derivation, ADAM)
+    names = ("pooled", "pooled_overlap")
+    for ratio in (1, 2, 4, 8):
+        shape = Shape(settings["base"], {axis: ratio}, {})
+        channels, block = shape.size(graph, "d"), shape.size(graph, "block")
+        reference_energy = np.zeros((2, draws, panel))
+        observed_energy = np.zeros((2, draws, 3))
+        for seed in range(seeds):
+            torch.manual_seed(182100 + seed + 100 * ratio + 1000 * (axis == "compression"))
+            model = GraphModel(graph, derivation, rules, shape).double()
+            x = torch.randn(batch, seq, settings["base"]["feats"], dtype=torch.float64)
+            _, record = model(None, record=True, inputs={"x": x})
+            y = record["pooled_sum"][0]
+            kernels = [_coupled_pool_diagonal_kernel(model, record, name) for name in names]
+            norms = [kernel.square().sum((0, 1, 2)) for kernel in kernels]
+            assert all(torch.all(norm > 0) for norm in norms)  # no dropped coordinates or regularization
+            read_op = graph.tensors["W_out"].producer
+            sigma = stored_std(read_op, model.ctx)
+            assert sigma > 0
+            heads = torch.randn(draws, panel, settings["base"]["classes"], channels, dtype=torch.float64) * sigma
+            targets = torch.randint(settings["base"]["classes"], y.shape[:2])
+            factor = model.use_multiplier(read_op) * model.factor(read_op)
+            flat_heads = heads.flatten(0, 1)
+            # Bounded working storage; every reference is an analytic VJP, never an autograd calibration fit.
+            for start in range(0, draws * panel, 32):
+                cot = _coupled_pool_ce_cotangent(y.detach(), flat_heads[start:start + 32], targets, factor)
+                for branch, (kernel, norm) in enumerate(zip(kernels, norms)):
+                    diagonal = torch.einsum("sbnc,pbnc->spc", cot, kernel)
+                    reference_energy[branch].reshape(-1)[start:start + 32] += \
+                        _coupled_pool_energy(diagonal, norm).numpy()
+            # Execute the readout primitive and actual CE, then pull its cotangents through the shipped pooled graph.
+            expanded = y[None].expand(draws, *y.shape)
+            logits = torch.vmap(lambda features, head: of(read_op).run(
+                read_op, [features], head * model.use_multiplier(read_op), model.ctx))(expanded, heads[:, 0])
+            losses = torch.nn.functional.cross_entropy(
+                logits.flatten(0, -2), targets[None].expand(draws, *targets.shape).reshape(-1), reduction="none")
+            cotangent, = torch.autograd.grad(losses.sum() / targets.numel(), expanded, retain_graph=True)
+            analytic_cot = _coupled_pool_ce_cotangent(y.detach(), heads[:, 0], targets, factor)
+            torch.testing.assert_close(cotangent, analytic_cot)
+            for branch, (name, kernel, norm) in enumerate(zip(names, kernels, norms)):
+                op = graph.tensors[name].producer
+                z_name = op.inputs[1].name
+                weight = model.params[z_name + "__0"]
+                expected = torch.einsum("sbnc,pbnc->spc", analytic_cot, kernel)
+                for column, shift in enumerate((0.0, 0.5, -0.5)):
+                    multiplier = block ** shift
+                    handle = record[z_name][0].register_hook(lambda g, m=multiplier: g * m)
+                    try:
+                        gradient, = torch.autograd.grad(y, weight, cotangent, retain_graph=True, is_grads_batched=True)
+                    finally:
+                        handle.remove()
+                    diagonal = gradient.reshape(draws, kernel.shape[0], channels, channels).diagonal(dim1=-2, dim2=-1)
+                    torch.testing.assert_close(diagonal, expected * multiplier)
+                    observed_energy[branch, :, column] += _coupled_pool_energy(diagonal, norm).detach().numpy()
+        for branch, name in enumerate(names):
+            references = reference_energy[branch, :, 1:]
+            # A tie would invalidate the continuous rank null; never resolve one with jitter or a fallback.
+            assert not np.any(observed_energy[branch, :, 0, None] == references)
+            low, high = references.min(1), references.max(1)
+            for column in range(3):
+                observed = observed_energy[branch, :, column]
+                fired = np.count_nonzero((observed < low) | (observed > high))
+                if column == 0:
+                    assert stats.binom.ppf(tail, draws, alpha) <= fired <= stats.binom.ppf(1 - tail, draws, alpha), name
+                else:
+                    assert fired >= stats.binom.ppf(tail, draws, POWER), (name, ratio, column, fired)
+                    assert fired / draws >= POWER, (name, ratio, column, fired)
 
 
 def test_a_multi_stream_mixing_s_own_gradient_over_copies_is_an_upper_bound():

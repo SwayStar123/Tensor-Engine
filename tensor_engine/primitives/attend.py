@@ -209,7 +209,8 @@ class Attend(Primitive):
         # every weight gets g . v; a value gets the gradient of the queries whose weight on it is nonzero
         weights = op.inputs[0]
         logits = weights_logits(weights)
-        if reach.share != ONE or index == 1 and logits is None and visible_counts(weights, ZERO) is not None:
+        if (reach != FULL or not reach.base_full
+                or index == 1 and logits is None and visible_counts(weights, ZERO) is not None):
             return super().gradient_share(op, index, reach, inputs, output)
         if index == 0 or logits is None:
             return FULL

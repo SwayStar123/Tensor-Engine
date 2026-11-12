@@ -292,13 +292,12 @@ class Pool(Primitive):
     def conformance_case(self):
         from ..validate import ConformanceCase
         base = {"feats": 16, "d": 32, "d2": 64, "block": 2, "classes": 8}
-        # Unchecked, including overlap: the 14-seed coupled graph has no derived operating-point calibration.
+        # Conditional CE gradient ranks are calibrated separately; no finite-size slope allowance is established.
         return ConformanceCase(conformance_graph, allowance=None, axes=("width", "compression"),
                                kwargs=(("base", base), ("seq", 32), ("batch", 8), ("seeds", 14),
                                        ("gradient_scale", "init")),
-                               calibration_refusal="pool operating-point calibration not derived: the coupled maps' "
-                               "centered-logit moment law, derived finite-size allowance and operating-point null/power "
-                               "calibration, including overlap, are unestablished")
+                               calibration_refusal="pool operating-point calibration not derived for the slope gate: "
+                               "a finite-size cross-entropy slope allowance, including overlap, is unestablished")
 
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):

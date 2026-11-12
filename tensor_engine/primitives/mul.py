@@ -11,7 +11,7 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..rulelang import DX, G, X, Change, Input, claim, present
 from .base import (KEPT, NONNEGATIVE, POSITION_WISE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier, rescaled,
-                   scaled_tail, subgaussian, weaker, same_axes)
+                   everywhere_nonzero, scaled_tail, subgaussian, weaker, same_axes)
 from .dependence import pointwise
 
 
@@ -33,9 +33,13 @@ class Mul(Primitive):
         return POSITION_WISE
 
     def gradient_share(self, op, index, reach, inputs, output):
-        # A forward position map proves no nonzero support for the other operand in this input's VJP.
+        if everywhere_nonzero(op.inputs[1 - index]):
+            return reach  # the entrywise VJP multiplies by a certified nonzero entry
         raise ValueError(f"{op.output.name}: product gradient support not derived at input "
                          f"{op.inputs[index].name}: the other operand's nonzero support is not certified")
+
+    def everywhere_nonzero(self, op):
+        return all(everywhere_nonzero(x) for x in op.inputs)
 
     def multiplicative_inputs(self, op):
         return ((0, 1), (1, 0))

@@ -18,6 +18,7 @@ scale w g.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, VALUES_GRADIENT_INDEPENDENCE,
@@ -32,7 +33,13 @@ from ..rulelang import (DX, G, K, NOTHING, X, Absent, Attr, Cat, Change, Deviati
                         claim, common_part, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
 from .base import (ALL, POSITION_WISE, SCALE, Dependence, OwnGains, PositionMap, Primitive, Sums, backward_sum,
-                   derived_factor, gradient_formed, passes, product_sum, rescaled)
+                   derived_factor, everywhere_nonzero, gradient_formed, passes, product_sum, rescaled)
+
+GRADIENT_POSITION_NONCANCELLATION = Stated(
+    "weighted-sum gradient position noncancellation",
+    "With a structurally nonzero other operand and no position broadcasting, the feature sums in each mix VJP "
+    "do not cancel an entire reached position's cotangent. This is an operating-point assumption, not a support "
+    "or rank theorem; unknown operand masks and sums over physical key positions are refused.")
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -95,7 +102,7 @@ def mix(weights, values):
 class Mix(Primitive):
     kind = "mix"
     equivariant = True                      # permuting copies jointly in the weights and values permutes the output
-    assumes = (ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS)
+    assumes = (ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS, GRADIENT_POSITION_NONCANCELLATION)
     output_factor = True
 
     def axis_links(self, op):
@@ -144,7 +151,8 @@ class Mix(Primitive):
         return POSITION_WISE if op.attrs.get("keys") is None else PositionMap()
 
     def gradient_share(self, op, index, reach, inputs, output):
-        # A weighted sum's VJP can vanish wherever the other operand vanishes.
+        if op.attrs.get("keys") is None and everywhere_nonzero(op.inputs[1 - index]):
+            return replace(reach, rank_uses=False)
         raise ValueError(f"{op.output.name}: weighted-sum gradient support not derived at input "
                          f"{op.inputs[index].name}: the other operand's nonzero support is not certified")
 

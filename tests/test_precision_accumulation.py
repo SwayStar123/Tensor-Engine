@@ -38,7 +38,6 @@ from tensor_engine.primitives.depth_read import UNCORRELATED, attnres_graph, sou
 from tensor_engine.primitives.feature_reduce import ALIGNED_CHANGES
 from tensor_engine.assumptions import ALIGNED_MEMBERS
 from tensor_engine.primitives.hyper_residual import FIXED_MIXING, conformance_graph as hyper_graph
-from tensor_engine.primitives.mix import ORTHOGONAL_TERMS
 from tensor_engine.primitives.pool import SPREAD_POOLING
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.primitives.residual import UNCORRELATED_WRITES
@@ -130,12 +129,13 @@ def grouped() -> Graph:
 
 
 def mixed() -> Graph:
-    """sigmoid weights (n x k targets) and values (n x m) from separate linear maps of one input, mixed over n."""
+    """Positive sigmoid weights (n x k targets) and values (n x m), mixed over n with proved operand support."""
     g = Graph()
     x = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in"), "ln", gain=False)
     n, k, m = g.dim("n", width=1), g.dim("k"), g.dim("m")
     w = g.act(g.linear(x, (n, k), "W_w"), "sigmoid", name="weights")
-    g.loss(g.linear(g.mix(w, g.linear(x, (n, m), "W_v"), n, "mix"), g.dim("out"), "W_out"))
+    values = g.act(g.linear(x, (n, m), "W_v"), "sigmoid", "values")
+    g.loss(g.linear(g.mix(w, values, n, "mix"), g.dim("out"), "W_out"))
     return g
 
 
@@ -468,7 +468,7 @@ def _grouped_input_gradient(model, rec):
 
 def _mix_forward(model, rec):
     f = model.factor(model.graph.tensors["mix"].producer)
-    terms = (rec["weights"][..., None] * rec["W_v"][..., None, :]).movedim(2, -1)    # (B, T, k, m, n)
+    terms = (rec["weights"][..., None] * rec["values"][..., None, :]).movedim(2, -1)    # (B, T, k, m, n)
     return terms, f * terms.sum(-1), rec["mix"]
 
 
@@ -723,7 +723,7 @@ TR, STRUCTURAL = (TRAINED_GAIN_READING,), ()
 NORMALISED = (UNCORRELATED_WRITES, NORMALIZED_STREAM_TRANSPORT)
 HAND = {
     "mix": ("mix", mixed, "mix", "training", [
-        ("forward", W, W, (ORTHOGONAL_TERMS,) + TR), ("weights gradient", ONE, ONE, TR),
+        ("forward", W, W, TR), ("weights gradient", ONE, ONE, TR),
         ("values gradient", ONE, ONE, TR)]),
     "route": ("route", moe_block, "routed", "training", [
         ("forward", G, G, (UNCORRELATED_MEMBERS,) + TR), ("normaliser", G, G, (SPREAD_ROUTING,)),

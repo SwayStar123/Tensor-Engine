@@ -175,6 +175,182 @@ def test_a_mix_has_no_implicit_gradient_support(index, partial, pairs):
         of(mixed.producer).gradient_share(mixed.producer, index, reach, [ONE, ONE], ONE)
 
 
+@pytest.mark.parametrize("optimizer", [ADAM, SGD])
+@pytest.mark.parametrize("length", [ONE, Mono.of(length=1)])
+def test_a_product_of_sigmoids_preserves_proved_gradient_positions(optimizer, length):
+    import torch
+    from tensor_engine.positions import FULL, Reach
+    from tensor_engine.primitives import of
+
+    graph = Graph(seq=length)
+    features = graph.dim("features", base_size=3)
+    a, b = (graph.act(graph.input(name, features, encoding="dense"), "sigmoid", name + "_positive")
+            for name in ("a", "b"))
+    product = graph.mul(a, b, "product")
+    graph.loss(graph.linear(product, graph.dim("classes", base_size=2), "W"))
+    for reach in (FULL, Reach.of(Mono.of(length=-1))):
+        for index in (0, 1):
+            assert of(product.producer).gradient_share(product.producer, index, reach, [length] * 2, length) == reach
+    assert derive_for(graph, optimizer).issues == []
+
+    x, y = (torch.randn(2, 5, 3, dtype=torch.float64, requires_grad=True) for _ in range(2))
+    positive = x.sigmoid(), y.sigmoid()
+    out = of(product.producer).run(product.producer, positive, None, None)
+    grads = torch.autograd.grad(out.sum(), (x, y))
+    for gradient, own, other in zip(grads, positive, reversed(positive)):
+        torch.testing.assert_close(gradient, own * (1 - own) * other)
+        assert torch.all(gradient > 0)
+
+
+@pytest.mark.parametrize("kind", ["mul", "mix"])
+def test_a_sigmoid_of_masked_logits_is_not_a_nonzero_multiplier(kind):
+    """Strict positivity on finite arguments cannot discharge sigmoid(-inf)'s exact zero mask."""
+    import torch
+    from tensor_engine.positions import FULL
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import everywhere_nonzero
+
+    graph = Graph()
+    one, dot = graph.dim("one", base_size=1), graph.dim("dot", base_size=2)
+    q, k = (graph.input(name, (one, dot), encoding="dense") for name in ("q", "k"))
+    scores = graph.contract(q, k, dot, "scores")
+    gate = graph.act(graph.keymask(scores, "diagonal", "window", count=1), "sigmoid", "gate")
+    values = graph.input("values", one, encoding="dense")
+    out = graph.mul(gate, values, "product") if kind == "mul" else graph.mix(gate, values, one, "mixed")
+    assert everywhere_nonzero(gate) is False
+    with pytest.raises(ValueError, match="gradient support not derived"):
+        of(out.producer).gradient_share(out.producer, 1, FULL, [ONE, ONE], ONE)
+    masked = torch.full((1, 3, 3, 1), float("-inf"), dtype=torch.float64)
+    masked[:, torch.arange(3), torch.arange(3)] = 0
+    actual = of(gate.producer).run(gate.producer, [masked], None, None)
+    assert torch.equal(actual[..., 0], torch.eye(3, dtype=torch.float64)[None] / 2)
+
+
+@pytest.mark.parametrize("index", [0, 1])
+@pytest.mark.parametrize("targets", [False, True])
+@pytest.mark.parametrize("partial", [False, True])
+def test_a_positive_mix_states_feature_noncancellation_and_preserves_position_support(index, targets, partial):
+    from tensor_engine.positions import FULL, Reach
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.mix import GRADIENT_POSITION_NONCANCELLATION
+
+    length = Mono.of(length=1)
+    graph = Graph(seq=length)
+    over, features = graph.dim("over", base_size=2), graph.dim("features", width=1, base_size=4)
+    w = graph.act(graph.input("w", (over, features) if targets else over, encoding="dense"), "sigmoid", "weights")
+    v = graph.act(graph.input("v", (over, features), encoding="dense"), "sigmoid", "values")
+    out = graph.mix(w, v, over, "mixed")
+    reach = Reach.of(Mono.of(length=-1)) if partial else FULL
+    actual = of(out.producer).gradient_share(out.producer, index, reach, [length] * 2, length)
+    assert actual == reach
+    assert actual.rank_uses is False
+    graph.loss(graph.linear(out, graph.dim("classes", base_size=2), "W"))
+    result = derive_for(graph, ADAM)
+    assert result.issues == []
+    assert GRADIENT_POSITION_NONCANCELLATION in result.stated
+
+
+def test_a_positive_mix_still_refuses_physical_key_broadcasting():
+    from tensor_engine.positions import FULL
+    from tensor_engine.primitives import of
+
+    graph = Graph()
+    over = graph.dim("over")
+    w, v = (graph.act(graph.input(name, over, encoding="dense"), "sigmoid", name + "_positive")
+            for name in ("w", "v"))
+    out = graph.mix(w, v, over, "mixed", keys=ONE)
+    for index in (0, 1):
+        with pytest.raises(ValueError, match="weighted-sum gradient support not derived"):
+            of(out.producer).gradient_share(out.producer, index, FULL, [ONE, ONE], ONE)
+
+
+@pytest.mark.parametrize("sink", [False, True])
+def test_attention_cannot_restore_full_coverage_from_equal_powers(sink):
+    from dataclasses import replace
+    from tensor_engine.positions import FULL
+    from tensor_engine.primitives import of
+
+    graph = Graph()
+    features = graph.dim("features")
+    q, k = (graph.input(name, features, encoding="dense") for name in ("q", "k"))
+    scores = graph.contract(q, k, features, "scores")
+    probabilities = (graph.sink_softmax if sink else graph.softmax)(scores, "probabilities", mask="none")
+    attended = graph.attend(probabilities, k, "attended")
+    uncertain = replace(FULL, base_full=False)
+    for tensor, counts in ((probabilities, [ONE]), (attended, [ONE, ONE])):
+        op = tensor.producer
+        for index in range(len(op.inputs)):
+            with pytest.raises(ValueError, match="no derived share"):
+                of(op).gradient_share(op, index, uncertain, counts, ONE)
+
+
+@pytest.mark.parametrize("shorten", [False, True])
+@pytest.mark.parametrize("sink", [False, True])
+def test_causal_support_cannot_be_expanded_into_concatenated_banks(shorten, sink):
+    """The second bank gets zero keys, or just its first key after shortening the first bank by one."""
+    import torch
+    from tensor_engine.primitives import of
+
+    length = Mono.of(length=1)
+    graph = Graph(seq=length)
+    features = graph.dim("features", base_size=3)
+    q, x1, x2 = (graph.input(name, features, encoding="dense") for name in ("q", "x1", "x2"))
+    if shorten:
+        x1 = graph.slice(x1, x1.dims, "shortened", position_index=(1, slice(None, -1)))
+    keys = [graph.linear(x, features, "K" + str(i)) for i, x in enumerate((x1, x2))]
+    scores = graph.concat([graph.contract(q, k, features, "score" + str(i)) for i, k in enumerate(keys)],
+                          (), "scores", along="positions")
+    values = graph.concat([graph.linear(x, features, "V" + str(i)) for i, x in enumerate((x1, x2))],
+                          (features,), "values", along="positions")
+    probs = (graph.sink_softmax if sink else graph.softmax)(scores, "probs", mask="causal")
+    attended = graph.attend(probs, values, "attended")
+    graph.loss(graph.linear(attended, graph.dim("classes", base_size=2), "readout"))
+    for read in (bind, lambda g: derive_for(g, ADAM), lambda g: derive_for(g, SGD)):
+        with pytest.raises(ValueError, match="(values|scores): a gradient reaching.*no derived share"):
+            read(graph)
+
+    # Execute the reviewed composition with arbitrary weights; no refused coefficients are substituted.
+    for tokens in (3, 5):
+        first = tokens - int(shorten)
+        a = torch.ones(1, first, 3, dtype=torch.float64)
+        b = torch.ones(1, tokens, 3, dtype=torch.float64)
+        w1, w2 = (torch.eye(3, dtype=torch.float64, requires_grad=True) for _ in range(2))
+        banks = a @ w1, b @ w2
+        joined = of(values.producer).run(values.producer, banks, None, None)
+        joined.retain_grad()
+        logits = torch.zeros(1, tokens, first + tokens, dtype=torch.float64, requires_grad=True)
+        p = of(probs.producer).run(probs.producer, [logits], torch.tensor(0.0) if sink else None, None)
+        output = of(attended.producer).run(attended.producer, [p, joined], None, None)
+        output.sum().backward()
+        reached = joined.grad[:, first:].abs().sum(-1) != 0
+        expected = torch.zeros_like(reached)
+        expected[:, :int(shorten)] = True
+        assert torch.equal(reached, expected)
+        if shorten:
+            assert torch.all(w2.grad > 0)
+        else:
+            assert torch.equal(w2.grad, torch.zeros_like(w2.grad))
+
+
+def test_full_scaling_power_is_not_an_interval_or_intersection_certificate():
+    from dataclasses import replace
+    from tensor_engine.positions import FULL
+    from tensor_engine.primitives import of
+
+    graph = Graph()
+    features = graph.dim("features")
+    parts = [graph.input(name, features, encoding="dense") for name in ("a", "b")]
+    joined = graph.concat(parts, (features,), "joined", along="positions")
+    primitive = of(joined.producer)
+    for index in (0, 1):
+        assert primitive.gradient_share(joined.producer, index, FULL, [ONE, ONE], ONE).base_full
+        with pytest.raises(ValueError, match="no derived share"):
+            primitive.gradient_share(joined.producer, index, replace(FULL, base_full=False), [ONE, ONE], ONE)
+    uncertain = replace(FULL, base_full=False)
+    with pytest.raises(ValueError, match="overlap is not derived"):
+        uncertain.within(uncertain, "intersection")
+
+
 @pytest.mark.parametrize("metadata", ["singleton", "different_keys", "unrecorded_weights", "unrecorded_values",
                                       "recorded_output", "fixed_keys"])
 def test_attend_refuses_an_unproved_key_position_correspondence(metadata):

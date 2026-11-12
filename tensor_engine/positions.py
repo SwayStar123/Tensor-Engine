@@ -27,10 +27,10 @@ class Reach:
 
     def within(self, support: "Reach", where: str) -> "Reach":
         """Intersect with a full support or the very same established masks; counts alone cannot prove overlap."""
-        if self == FULL:
+        if self == FULL and self.base_full:
             return replace(support, base_full=self.base_full and support.base_full,
                            rank_uses=self.rank_uses and support.rank_uses)
-        if support == FULL:
+        if support == FULL and support.base_full:
             return replace(self, base_full=self.base_full and support.base_full,
                            rank_uses=self.rank_uses and support.rank_uses)
         if self.support and self.support == support.support and self == support:

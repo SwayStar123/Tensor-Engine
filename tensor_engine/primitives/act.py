@@ -273,6 +273,9 @@ class Act(Primitive):
         # positive entries: a strictly positive phi, or a floored one on its positive floor (sqrt(0) = 0)
         return ACTIVATIONS[op.attrs["fn"]].strictly_positive or entry_floor(op.output) == POSITIVE
 
+    def everywhere_nonzero(self, op):
+        return ACTIVATIONS[op.attrs["fn"]].strictly_positive or super().everywhere_nonzero(op)
+
     def invariance(self, op, out, copies):
         # an activation returning its input unchanged passes every change as it is
         return [passes(out, ALL if ACTIVATIONS[op.attrs["fn"]].preserves_values else ())]

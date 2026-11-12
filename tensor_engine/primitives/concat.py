@@ -68,7 +68,7 @@ class Concat(Gather, Primitive):
     builders = ("concat",)
 
     sums = Sums.NONE  # joins operands
-    covers_inputs = True  # each part's positions are output positions
+    covers_inputs = True  # only a certified complete output reaches every concatenated interval (base.gradient_share)
 
     def position_map(self, op):
         # a positions concat places each part's positions after the previous part's

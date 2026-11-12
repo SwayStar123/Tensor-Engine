@@ -152,7 +152,7 @@ class Softmax(Primitive):
         return [False] * len(op.inputs), None
 
     def gradient_share(self, op, index, reach, inputs, output):
-        if reach.share != ONE:
+        if reach != FULL or not reach.base_full:
             return super().gradient_share(op, index, reach, inputs, output)
         return logit_support(op, inputs[0])
 

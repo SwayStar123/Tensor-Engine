@@ -441,11 +441,11 @@ class Primitive:
 
     def gradient_share(self, op: Op, index: int, reach: Reach, inputs: list[Mono], output: Mono) -> Reach:
         """The `Reach` at input ``index`` of a gradient with ``reach`` at the output (`positions.gradient_reach`): the
-        same through a position-wise map, all from all where the primitive declares it (`covers_inputs`); else refused
-        (a mask or selection states its own support)."""
+        same through a position-wise map, all from certified complete coverage where the primitive declares it
+        (`covers_inputs`); else refused. Equal leading powers do not certify complete coverage."""
         if self.position_map(op).rows is not None:
             return reach
-        if reach.share == ONE and self.covers_inputs:
+        if reach == FULL and reach.base_full and self.covers_inputs:
             return Reach.of(ONE)  # position coverage alone supplies no automatic-rank permission
         raise ValueError(f"{op.output.name}: a gradient reaching {reach.share} of its positions has no derived share "
                          f"at input {op.inputs[index].name}'s")
@@ -767,6 +767,10 @@ class Primitive:
         """The floor of every output entry at every size and step given its inputs' (`entry_floor`): POSITIVE (at
         least a positive constant the graph fixes, almost surely), NONNEGATIVE, or None (none derived, the default)."""
         return None
+
+    def everywhere_nonzero(self, op: Op) -> bool:
+        """Every output entry is nonzero at every position and step; unknown producers refuse by default."""
+        return entry_floor(op.output) == POSITIVE
 
     def exact_quantities(self, op: Op) -> tuple[str, ...]:
         """Which of forward / grad / delta of the output equal those of the node holding the input, entry for entry
@@ -1627,6 +1631,13 @@ def entry_floor(t) -> str | None:
     for op in _upstream(t, out):
         out[op] = of(op).entry_floor(op, [None if x.producer is None else out[x.producer] for x in op.inputs])
     return None if t.producer is None else out[t.producer]
+
+
+def everywhere_nonzero(t) -> bool:
+    """Read the producer's nonzero declaration on unrestricted finite streams; inputs alone establish no support."""
+    from . import of
+    return (t.producer is not None and visible_keys(t) is None
+            and of(t.producer).everywhere_nonzero(t.producer))
 
 
 def _assumed_data(x) -> bool:
